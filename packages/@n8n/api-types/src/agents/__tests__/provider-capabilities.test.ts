@@ -2,6 +2,7 @@ import {
 	acceptedMimeTypesFromCapabilities,
 	getProviderAttachmentCapabilities,
 	isAttachmentMediaTypeSupported,
+	isAwsBedrockAnthropicModel,
 	resolveModelCapabilities,
 	resolvePromptCaching,
 } from '../provider-capabilities';
@@ -142,14 +143,66 @@ describe('resolveModelCapabilities', () => {
 		expect(resolveModelCapabilities('openrouter/anthropic/claude-sonnet-4.5')).toMatchObject({
 			promptCaching: 'ttl',
 		});
-		expect(resolveModelCapabilities('azure-openai/anthropic/my-claude')).toMatchObject({
-			promptCaching: 'ttl',
-		});
 		expect(resolveModelCapabilities(undefined)).toMatchObject({
 			thinking: false,
 			promptCaching: false,
 			attachments: { image: false, pdf: false, audio: false },
 		});
+	});
+
+	it.each([
+		'aws-bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0',
+		'aws-bedrock/us.anthropic.claude-opus-4-6-v1',
+		'aws-bedrock/global.anthropic.claude-sonnet-5-5',
+		'aws-bedrock/arn:aws:bedrock:eu-west-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0',
+		'aws-bedrock/arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.anthropic.claude-3-7-sonnet-20250219-v1:0',
+	])('resolves Claude capabilities for the Bedrock model %s', (modelId) => {
+		expect(resolveModelCapabilities(modelId)).toEqual({
+			thinking: 'budgetTokens',
+			promptCaching: true,
+			webSearch: false,
+			providerTools: [],
+			attachments: { image: true, pdf: false, audio: false },
+		});
+	});
+
+	it.each([
+		'aws-bedrock/amazon.nova-pro-v1:0',
+		'aws-bedrock/meta.llama3-3-70b-instruct-v1:0',
+		'aws-bedrock/mistral.mistral-large-2407-v1:0',
+		'aws-bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0',
+		'aws-bedrock/us.anthropic.claude-3-haiku-20240307-v1:0',
+		'aws-bedrock/arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3d4e5f6',
+		'aws-bedrock',
+	])('resolves the default capabilities for the Bedrock model %s', (modelId) => {
+		expect(resolveModelCapabilities(modelId)).toEqual({
+			thinking: false,
+			promptCaching: false,
+			webSearch: false,
+			providerTools: [],
+			attachments: { image: false, pdf: false, audio: false },
+		});
+	});
+
+	it('gives a Claude deployment on Foundry the Claude capabilities and other deployments none', () => {
+		expect(resolveModelCapabilities('azure-openai/anthropic/my-claude')).toEqual({
+			thinking: 'budgetTokens',
+			promptCaching: 'ttl',
+			webSearch: false,
+			providerTools: [],
+			attachments: { image: true, pdf: false, audio: false },
+		});
+		expect(resolveModelCapabilities('azure-openai/gpt-6-luna')).toMatchObject({
+			thinking: false,
+			promptCaching: false,
+			attachments: { image: false, pdf: false, audio: false },
+		});
+	});
+
+	it('does not treat a Bedrock model name behind another provider as Claude on Bedrock', () => {
+		expect(isAwsBedrockAnthropicModel('custom/us.anthropic.claude-sonnet-4-5-20250929-v1:0')).toBe(
+			false,
+		);
 	});
 
 	it('falls back to default capabilities for prototype property names', () => {

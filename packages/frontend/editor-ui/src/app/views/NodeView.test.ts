@@ -1,6 +1,6 @@
 import { createTestNode, createTestWorkflow, mockNodeTypeDescription } from '@/__tests__/mocks';
 import type { AddedNodesAndConnections } from '@/Interface';
-import { cleanup, waitFor } from '@testing-library/vue';
+import { cleanup, waitFor, within } from '@testing-library/vue';
 import { flushPromises } from '@vue/test-utils';
 import userEvent from '@testing-library/user-event';
 import {
@@ -21,28 +21,33 @@ import { useNodeTypesStore } from '../stores/nodeTypes.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
-import { renderComponent } from '@/__tests__/render';
+import { createComponentRenderer, renderComponent } from '@/__tests__/render';
+import AboutModal from '@/app/components/AboutModal.vue';
+import { useInstanceRegistryStore } from '@n8n/frontend-module-instance-registry';
 import NodeView from './NodeView.vue';
 import {
+	GOOGLE_GMAIL_NODE_TYPE,
 	NODE_CREATOR_OPEN_SOURCES,
 	NO_OP_NODE_TYPE,
 	SET_NODE_TYPE,
 	SPLIT_IN_BATCHES_NODE_TYPE,
 	STICKY_NODE_TYPE,
-	VIEWS,
 } from '../constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { WorkflowIdKey, WorkflowDocumentStoreKey } from '../constants/injectionKeys';
 import { computed, defineComponent, nextTick, shallowRef } from 'vue';
 import { nodeViewEventBus } from '@/app/event-bus';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import type { Project } from '@/features/collaboration/projects/projects.types';
+import type { Project, ProjectSharingData } from '@/features/collaboration/projects/projects.types';
 import { useHistoryStore } from '@/app/stores/history.store';
 import {
 	AddConnectionCommand,
 	AddNodeCommand,
 	AddNodeGroupCommand,
 	BulkCommand,
+	historyBus,
 } from '@/app/models/history';
+import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import { useCanvasStore } from '@/app/stores/canvas.store';
 import { DEFAULT_NODE_SIZE, snapPositionToGrid } from '@/app/utils/nodeViewUtils';
@@ -151,6 +156,7 @@ vi.mock('@/features/ndv/shared/views/NodeDetailsView.vue', () => ({
 }));
 
 describe('NodeView', () => {
+	const renderAboutModal = createComponentRenderer(AboutModal);
 	const loopReplacementBatch: AddedNodesAndConnections = {
 		nodes: [
 			{ type: SPLIT_IN_BATCHES_NODE_TYPE, name: 'Loop Over Items' },
@@ -239,6 +245,10 @@ describe('NodeView', () => {
 					LazyEmptyCanvasComposer: {
 						template: '<div data-test-id="empty-canvas-composer-stub" />',
 					},
+					FocusSidebar: defineComponent({
+						props: { selectedNodes: { type: Array<{ id: string }>, default: () => [] } },
+						template: `<div data-test-id="focus-sidebar-stub">{{ selectedNodes.map((node) => node.id).join(',') }}</div>`,
+					}),
 					WorkflowCanvas: defineComponent({
 						emits: [
 							'copy:nodes',
@@ -247,6 +257,7 @@ describe('NodeView', () => {
 							'run:workflow',
 							'cursor:position',
 							'create:sticky',
+							'update:selected-nodes',
 						],
 						setup(_, { emit, expose }) {
 							const canvasStore = useCanvasStore();
@@ -269,6 +280,10 @@ describe('NodeView', () => {
 							<button data-test-id="canvas-stub-replace-first" @click="replaceFirstNode" />
 							<button data-test-id="canvas-stub-select-first-group" @click="selectFirstGroup" />
 							<button
+								data-test-id="canvas-stub-select-nodes"
+								@click="$emit('update:selected-nodes', [{ id: 'n0' }, { id: 'n1' }])"
+							/>
+							<button
 								data-test-id="canvas-stub-set-viewport"
 								@click="$emit('viewport:change', { x: 0, y: 0, zoom: 1 }, { width: 1000, height: 1000 })"
 							/>
@@ -287,6 +302,21 @@ describe('NodeView', () => {
 			},
 		});
 	}
+
+	it('gives the selection of its canvas to its own focus sidebar', async () => {
+		routeMock.meta = { nodeView: true };
+		useWorkflowsListStore().addWorkflow(
+			createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+		);
+		const { findByTestId } = renderNodeView();
+
+		const focusSidebar = await findByTestId('focus-sidebar-stub');
+		expect(focusSidebar).toHaveTextContent(/^$/);
+
+		await userEvent.click(await findByTestId('canvas-stub-select-nodes'));
+
+		await waitFor(() => expect(focusSidebar).toHaveTextContent('n0,n1'));
+	});
 
 	describe('Node group creation and output-plus behavior', () => {
 		function addReplacementNodeTypes() {
@@ -1033,6 +1063,80 @@ describe('NodeView', () => {
 		});
 	});
 
+	describe('Revert of a node version change', () => {
+		const payload = (): RevertChangeNodeVersionPayload => ({
+			nodeId: 'set-1',
+			restoreTo: { name: 'Set', typeVersion: 1, parameters: { mode: 'manual' } },
+			fromVersion: 2,
+			connections: [],
+			onBeforeRevert: vi.fn(),
+			onStale: vi.fn(),
+		});
+
+		beforeEach(() => {
+			workflowDocumentStore.setNodes([
+				createTestNode({
+					id: 'set-1',
+					type: SET_NODE_TYPE,
+					name: 'Set',
+					typeVersion: 2,
+					parameters: { mode: 'raw' },
+				}),
+			]);
+			useNodeTypesStore().setNodeTypes([
+				mockNodeTypeDescription({ name: SET_NODE_TYPE, version: [1, 2] }),
+			]);
+		});
+
+		it('reverts the node inside the emit on an editable canvas', async () => {
+			routeMock.meta = { nodeView: true };
+			useWorkflowsListStore().addWorkflow(
+				createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+			);
+			const { findByTestId } = renderNodeView();
+			await findByTestId('canvas-stub-replace-first');
+			expect(workflowDocumentStore.getNodeById('set-1')?.typeVersion).toBe(2);
+			const revert = payload();
+			// The store mutates the node in place, so keep what the handler receives.
+			const onBeforeRevert = vi.fn((live: RevertChangeNodeVersionPayload['restoreTo']) => ({
+				typeVersion: live.typeVersion,
+				parameters: { ...live.parameters },
+			}));
+
+			historyBus.emit('revertChangeNodeVersion', { ...revert, onBeforeRevert });
+
+			expect(onBeforeRevert).toHaveBeenCalledTimes(1);
+			expect(onBeforeRevert).toHaveReturnedWith({ typeVersion: 2, parameters: { mode: 'raw' } });
+			expect(workflowDocumentStore.getNodeById('set-1')).toMatchObject({
+				typeVersion: 1,
+				parameters: { mode: 'manual' },
+			});
+		});
+
+		it.each([
+			['canvas', () => (routeMock.name = VIEWS.DEMO)],
+			['route', () => (routeMock.meta = { nodeView: true, readOnlyCanvas: true })],
+		])('ignores the revert on a read-only %s', async (_, makeReadOnly) => {
+			useWorkflowsListStore().addWorkflow(
+				createTestWorkflow({ id: 'w0', scopes: ['workflow:read', 'workflow:update'] }),
+			);
+			makeReadOnly();
+			const { findByTestId } = renderNodeView();
+			await findByTestId('canvas-stub-replace-first');
+			const revert = payload();
+
+			historyBus.emit('revertChangeNodeVersion', revert);
+
+			expect(revert.onBeforeRevert).not.toHaveBeenCalled();
+			// A read-only canvas keeps the entry: the revert can still run once editing is back.
+			expect(revert.onStale).not.toHaveBeenCalled();
+			expect(workflowDocumentStore.getNodeById('set-1')).toMatchObject({
+				typeVersion: 2,
+				parameters: { mode: 'raw' },
+			});
+		});
+	});
+
 	// Experiment cleanup (158_build_manually_by_default)
 	describe('Empty canvas composer', () => {
 		function setInstanceAi({ setupCompleted }: { setupCompleted: boolean }) {
@@ -1147,6 +1251,25 @@ describe('NodeView', () => {
 		});
 	});
 
+	it.each([
+		['Linux', '{Control>}{Alt>}o{/Alt}{/Control}'],
+		['Macintosh', '{Meta>}{Alt>}o{/Alt}{/Meta}'],
+	])('opens the About dialog with the canvas shortcut on %s and closes it', async (os, keys) => {
+		vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(os);
+		vi.spyOn(useInstanceRegistryStore(), 'fetchClusterInfo').mockResolvedValue();
+		renderNodeView();
+		const { findByRole, queryByRole } = renderAboutModal();
+		const about = { name: 'About n8n' };
+		expect(queryByRole('dialog', about)).not.toBeInTheDocument();
+
+		await userEvent.keyboard(keys);
+		const dialog = await findByRole('dialog', about);
+		expect(dialog).toBeVisible();
+
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
+		await waitFor(() => expect(queryByRole('dialog', about)).not.toBeInTheDocument());
+	});
+
 	describe('Modal prefetch', () => {
 		const CANVAS_MODALS: LazyModalKey[] = [
 			WORKFLOW_PUBLISH_MODAL_KEY,
@@ -1239,6 +1362,26 @@ describe('NodeView', () => {
 			renderNodeView();
 
 			await waitFor(() => expect(fetchForProject).not.toHaveBeenCalled());
+		});
+
+		it('reads the policies of a saved workflow through the workflow', async () => {
+			useWorkflowsListStore().addWorkflow(createTestWorkflow({ id: 'w0' }));
+			workflowDocumentStore.setHomeProject({ id: 'team', name: 'Team' } as ProjectSharingData);
+
+			renderNodeView();
+
+			await waitFor(() =>
+				expect(fetchForProject).toHaveBeenCalledWith('team', { workflowId: 'w0' }),
+			);
+		});
+
+		it('reads the policies of a new workflow through its project', async () => {
+			workflowDocumentStore.setHomeProject({ id: 'team', name: 'Team' } as ProjectSharingData);
+
+			renderNodeView();
+
+			await waitFor(() => expect(fetchForProject).toHaveBeenCalledWith('team'));
+			expect(fetchForProject).not.toHaveBeenCalledWith('team', expect.anything());
 		});
 	});
 
@@ -1531,6 +1674,44 @@ describe('NodeView', () => {
 					'Pasted',
 				]),
 			);
+		});
+
+		describe('pasting an unnamed node', () => {
+			const connections = {
+				Start: { main: [[{ node: 'Gmail', type: NodeConnectionTypes.Main, index: 0 }]] },
+				Gmail: { main: [[{ node: 'Gmail1', type: NodeConnectionTypes.Main, index: 0 }]] },
+			};
+
+			beforeEach(async () => {
+				workflowDocumentStore.setNodes([]);
+				useNodeTypesStore().setNodeTypes([
+					mockNodeTypeDescription({ name: MANUAL_TRIGGER_NODE_TYPE, group: ['trigger'] }),
+					mockNodeTypeDescription({ name: GOOGLE_GMAIL_NODE_TYPE, displayName: 'Gmail' }),
+				]);
+				const nodes = [
+					createTestNode({ type: GOOGLE_GMAIL_NODE_TYPE, name: '' }),
+					createTestNode({ type: MANUAL_TRIGGER_NODE_TYPE, name: 'Start' }),
+					createTestNode({ type: GOOGLE_GMAIL_NODE_TYPE, name: 'Gmail' }),
+				];
+				renderNodeView();
+				pasteText(JSON.stringify({ nodes, connections }));
+				await waitFor(() => expect(deferred).toBeDefined());
+				await deferred?.();
+			});
+
+			it('assigns a unique name and keeps the connection between named nodes', () => {
+				expect(workflowDocumentStore.allNodes.map((node) => node.name).sort()).toEqual([
+					'Gmail',
+					'Gmail1',
+					'Start',
+				]);
+				expect(workflowDocumentStore.connectionsBySourceNode.Start).toEqual(connections.Start);
+			});
+
+			// DEVP-337: Import filters connections before it assigns Gmail1. Remove .fails after the fix.
+			it.fails('keeps the connection to the generated name', () => {
+				expect(workflowDocumentStore.connectionsBySourceNode).toEqual(connections);
+			});
 		});
 
 		it('pastes a restricted node and warns that it is restricted', async () => {

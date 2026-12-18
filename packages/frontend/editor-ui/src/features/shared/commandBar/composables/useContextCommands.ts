@@ -2,7 +2,7 @@ import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { N8nIcon } from '@n8n/design-system';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { isContextSkillsEnabled } from '@/features/settings/context/context.utils';
 import { skillNavigationQuery } from '@/features/settings/context/skills.telemetry';
 import type { CommandGroup, CommandBarItem } from '../types';

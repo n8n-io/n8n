@@ -74,19 +74,18 @@ Separate subcommands (not rules) verify that the curated single-instance librari
 # Verify an already-installed closure (e.g. a pruned production tree)
 pnpm --dir packages/quality/policy/code-health exec tsx src/cli.ts verify-closure <dir>
 
-# Reproduce the `npm install` graph of published tarballs and verify that
+# Verify the `npm install` graph of published tarballs
 pnpm --dir packages/quality/policy/code-health exec tsx src/cli.ts verify-npm-install <pkgName>...
 
 # Scopes CI uses: packages changed since a ref, or every publishable package.
-# `--report-only` downgrades a finding to a warning and exits 0 (what CI passes today, while the
-# curated-lib backlog is worked down).
+# `--report-only` downgrades a finding to a warning and exits 0. Release CI runs without it.
 pnpm --dir packages/quality/policy/code-health exec tsx src/cli.ts verify-npm-install --changed=origin/master
-pnpm --dir packages/quality/policy/code-health exec tsx src/cli.ts verify-npm-install --all --report-only
+pnpm --dir packages/quality/policy/code-health exec tsx src/cli.ts verify-npm-install --all
 ```
 
-`verify-npm-install` packs each target with `pnpm pack` and installs it with npm, because root
-`pnpm.overrides` — which hide duplication locally and in `pnpm deploy` — do not travel in a
-published tarball.
+`verify-npm-install` packs each target with `pnpm pack` and installs it with npm in a scratch
+directory. The scratch install copies the workspace's `form-data` pin so a new registry version
+does not change that check. It does not copy other pnpm overrides or change published tarballs.
 
 On a finding it prints every physical copy with the package that pulled it in, then the fix options
 that apply to those requirers: move the library to `peerDependencies` (`catalog:`) in one of our

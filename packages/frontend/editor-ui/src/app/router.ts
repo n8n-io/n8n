@@ -12,7 +12,9 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useSSOStore } from '@/features/settings/sso/sso.store';
-import { EnterpriseEditionFeature, VIEWS, EDITABLE_CANVAS_VIEWS } from '@/app/constants';
+import { EnterpriseEditionFeature, EDITABLE_CANVAS_VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { SERVICE_ACCOUNT_ROUTE_PATH } from '@/features/settings/users/users.constants';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { middleware } from '@/app/utils/rbac/middleware';
 import type { RouterMiddleware } from '@/app/types/router';
@@ -64,6 +66,8 @@ const SettingsPersonalView = async () =>
 	await import('@/features/core/auth/views/SettingsPersonalView.vue');
 const SettingsUsersView = async () =>
 	await import('@/features/settings/users/views/SettingsUsersView.vue');
+const SettingsServiceAccountView = async () =>
+	await import('@/features/settings/users/views/SettingsServiceAccountView.vue');
 const SettingsResolversView = async () => await import('@/features/resolvers/ResolversView.vue');
 const SettingsCommunityNodesView = async () =>
 	await import('@/features/settings/communityNodes/views/SettingsCommunityNodesView.vue');
@@ -767,6 +771,30 @@ export const routes: RouteRecordRaw[] = [
 						getProperties() {
 							return {
 								feature: 'users',
+							};
+						},
+					},
+				},
+			},
+			{
+				// See SERVICE_ACCOUNT_ROUTE_PARAM for why the parameter is not `:id`.
+				path: SERVICE_ACCOUNT_ROUTE_PATH,
+				name: VIEWS.SERVICE_ACCOUNT_SETTINGS,
+				component: SettingsServiceAccountView,
+				meta: {
+					middleware: ['authenticated', 'rbac', 'custom'],
+					middlewareOptions: {
+						rbac: {
+							scope: 'serviceAccount:read',
+						},
+						// The page shows only with the service accounts feature flag.
+						custom: () => useSettingsStore().isServiceAccountsEnabled,
+					},
+					telemetry: {
+						pageCategory: 'settings',
+						getProperties() {
+							return {
+								feature: 'service-accounts',
 							};
 						},
 					},

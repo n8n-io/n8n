@@ -1,4 +1,5 @@
-export { Z, type ZodClass, type ZodArrayClass } from './zod-class';
+export { Z, type DtoParseParams, type ZodClass, type ZodArrayClass } from './zod-class';
+export { isoDateTime } from './schemas/iso-date-time.schema';
 export type * from './datetime';
 export * from './dto';
 export type * from './push';
@@ -6,9 +7,11 @@ export type * from './scaling';
 export type * from './process-internals';
 export * from './frontend-settings';
 export type * from './user';
+export type * from './service-accounts';
 export * from './consent';
 export type * from './api-keys';
 export type * from './community-node-types';
+export * from './oauth';
 export type * from './quick-connect';
 export * from './agents/index';
 export * from './skills/index';
@@ -168,6 +171,7 @@ export type { BannerName } from './schemas/banner-name.schema';
 export { ViewableMimeTypes } from './schemas/binary-data.schema';
 export { passwordSchema, createPasswordSchema } from './schemas/password.schema';
 export { n8nIdSchema } from './schemas/id.schema';
+export { isGeneratedWorkflowId, isValidSourceWorkflowId } from './schemas/workflow-id.schema';
 export {
 	agentExecutionIdParamSchema,
 	agentIdParamSchema,
@@ -183,6 +187,8 @@ export {
 	dataTableIdParamSchema,
 	executionIdParamSchema,
 	executionLimitPolicyIdParamSchema,
+	executionLimitPolicyScopeParamSchema,
+	type ExecutionLimitPolicyAssignableScope,
 	nodeTypePolicyIdParamSchema,
 	nodeTypePolicyScopeIdParamSchema,
 	folderIdParamSchema,
@@ -248,6 +254,7 @@ export type {
 } from './schemas/dependency-counts.schema';
 
 export type { ProjectType, ProjectIcon, ProjectRelation } from './schemas/project.schema';
+export { projectTypeSchema } from './schemas/project.schema';
 
 export {
 	isSourceControlledFileStatus,
@@ -263,7 +270,9 @@ export {
 export {
 	policyViolationSchema,
 	type PolicyViolation,
+	type PolicyViolationManagedBy,
 	POLICY_VIOLATION_KIND,
+	POLICY_VIOLATION_MANAGED_BY,
 	POLICY_VIOLATION_SUBJECT_TYPE,
 } from './schemas/policy-violation.schema';
 export { publicApiUploadedFileSchema } from './schemas/public-api-uploaded-file.schema';
@@ -354,6 +363,8 @@ export {
 export {
 	WorkflowPublicationStatusSchema,
 	type WorkflowPublicationStatus,
+	WorkflowPublicationDetailsSchema,
+	type WorkflowPublicationDetails,
 	WorkflowListPublicationStatusSchema,
 	type WorkflowListPublicationStatus,
 } from './schemas/workflow-publication-status.schema';
@@ -435,6 +446,7 @@ export {
 	buildCredentialDestinationGrantKey,
 	buildDataTablesSessionGrantKey,
 	buildOwnedDataTableGrantKey,
+	buildAppBindSessionGrantKey,
 	buildWorkflowActionSessionGrantKey,
 	buildWorkspaceSessionGrantKey,
 	buildCleanupTestExecutionsSessionGrantKey,
@@ -464,6 +476,7 @@ export {
 	workflowsArchivedPayloadSchema,
 	ASSISTANT_TRACE_EVENT,
 	assistantTracePayloadSchema,
+	instanceAiNodeVersionChangesResultSchema,
 	agentSpawnedPayloadSchema,
 	agentActivitySchema,
 	agentChangeSchema,
@@ -518,12 +531,11 @@ export {
 	INSTANCE_AI_DRAFT_WORKFLOW_PREVIEW_ENABLED_VARIANT,
 	INSTANCE_AI_SETUP_PANEL_FLAG,
 	INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
-	INSTANCE_AI_CONCISE_STYLE_FLAG,
-	INSTANCE_AI_CONCISE_STYLE_ENABLED_VARIANT,
 	INSTANCE_AI_NODE_USAGE_FLAG,
-	INSTANCE_AI_APPROVAL_MODES_FLAG,
+	NODE_VERSION_PICKER_FLAG,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	INSTANCE_AI_CLOUD_BROWSER_FLAG,
+	INSTANCE_AI_SANDBOX_FILES_FLAG,
 	INSTANCE_CONTEXT_SURFACE_DEPTH,
 	instanceContextSurfaceSchema,
 	instanceContextReachSchema,
@@ -548,6 +560,7 @@ export {
 	instanceGatewayResourceDecisionSchema,
 	instanceAiSandboxProviderSchema,
 	instanceAiConnectionSchema,
+	INSTANCE_AI_LEGACY_MODEL_CONNECTION_NAME,
 	isInstanceAiSandboxProvider,
 	INSTANCE_AI_MODEL_CREDENTIAL_TYPES,
 	INSTANCE_AI_SEARCH_CREDENTIAL_TYPES,
@@ -634,6 +647,7 @@ export {
 	findSeedFolderIssues,
 	applyBranchReadOnlyOverrides,
 	resolveInstanceAiPermissions,
+	instanceAiPermissionModeSchema,
 	deriveInstanceAiSetupState,
 	INSTANCE_AI_THREAD_SOURCES,
 	UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW_STATUSES, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
@@ -649,6 +663,15 @@ export {
 	agentFeedbackToolInputSchema,
 	INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH,
 } from './schemas/instance-ai.schema';
+export {
+	addInstanceAiEvalAgentUsage,
+	instanceAiEvalAgentSubAgentUsageSchema,
+	instanceAiEvalAgentTurnTimingSchema,
+	instanceAiEvalAgentUsageSchema,
+	type InstanceAiEvalAgentSubAgentUsage,
+	type InstanceAiEvalAgentTurnTiming,
+	type InstanceAiEvalAgentUsage,
+} from './schemas/instance-ai-eval-agent-usage.schema';
 
 export type {
 	InstanceAiPromptConfiguration,
@@ -729,6 +752,9 @@ export type {
 	InstanceAiSkillUpdatePayload,
 	InstanceAiErrorEvent,
 	AssistantTracePayload,
+	InstanceAiNodeVersionChange,
+	InstanceAiNodeVersionChangesResult,
+	InstanceAiNodeVersionOutcome,
 	McpTool,
 	McpToolAnnotations,
 	McpToolCallRequest,
@@ -781,6 +807,7 @@ export type {
 	InstanceAiProviderConnection,
 	InstanceAiSandboxProvider,
 	InstanceAiConnectionUpdate,
+	InstanceAiModelConnectionUpdate,
 	InstanceAiMcpConnectionResponse,
 	InstanceAiMcpConnectionFailureReason,
 	InstanceAiMcpConnectionToolResponse,
@@ -838,6 +865,8 @@ export type {
 	InstanceAiEvalAgentScenarioSeed,
 	InstanceAiEvalAgentSkippedFeature,
 	InstanceAiEvalAgentExecutionResult,
+	InstanceAiEvalAgentBackgroundWake,
+	InstanceAiEvalAgentBackgroundWakes,
 	InstanceAiEvalAgentThreadEcho,
 	InstanceAiEvalAgentThreadTurn,
 	InstanceAiEvalAgentRunOptions,
@@ -889,6 +918,8 @@ export type {
 	AssistantUsageResponse,
 	AssistantUsageUser,
 	AssistantUsageUsersResponse,
+	AssistantUsageProject,
+	AssistantUsageProjectsResponse,
 } from './schemas/assistant-usage.schema';
 
 export {
@@ -1021,6 +1052,7 @@ export {
 
 export {
 	AGENT_EVALS_FLAG,
+	AGENTS_MODEL_COMPARISON_FLAG,
 	agentEvalColumnMappingSchema,
 	agentEvalRunStatusSchema,
 	agentEvalResultStatusSchema,
@@ -1089,6 +1121,35 @@ export type {
 	ApplyPreviewSuggestionOptions,
 	ApplyPreviewSuggestionResult,
 } from './schemas/agent-evals.schema';
+export {
+	goldCaseStateSchema,
+	GoldCaseStateDto,
+	modelRefSchema,
+	MODEL_COMPARISON_MAX_MODELS,
+	MODEL_COMPARISON_MAX_REPEATS,
+	MODEL_COMPARISON_MAX_RUNS,
+	MODEL_COMPARISON_MIN_REPEATS,
+	StartModelComparisonDto,
+	modelComparisonStatusSchema,
+	modelComparisonRunStatusSchema,
+	modelComparisonRunVerdictSchema,
+} from './schemas/agent-model-comparison.schema';
+export type {
+	GoldCaseState,
+	GoldCaseRecord,
+	ModelRef,
+	ModelComparisonStatus,
+	ModelComparisonRunStatus,
+	ModelComparisonRunVerdict,
+	SkippedCase,
+	ModelComparisonEstimate,
+	ModelAggregate,
+	ModelAggregateDelta,
+	ModelComparisonCaseRun,
+	ModelComparisonCaseRow,
+	ModelComparisonReport,
+	ModelComparisonSummary,
+} from './schemas/agent-model-comparison.schema';
 
 export {
 	aiInsightsStatusSchema,
@@ -1177,6 +1238,7 @@ export {
 export type { InstanceAiEventLifecycle } from './schemas/instance-ai-event-lifecycle';
 export * from './inbox';
 export * from './model-priority';
+export * from './model-snapshot';
 
 export {
 	RsaPublicJwkSchema,
@@ -1213,18 +1275,20 @@ export {
 	type ScimTransferTargetsResponse,
 } from './schemas/scim-config.schema';
 export {
-	DEFAULT_EXECUTION_LIMIT_SETTINGS,
 	EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING,
+	EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD,
 	EXECUTION_LIMIT_PERIOD_UNITS,
 	executionLimitMaxExecutionsSchema,
 	executionLimitPeriodUnitSchema,
-	executionLimitSettingsSchema,
 	type ExecutionLimitPeriodUnit,
-	type ExecutionLimitSettings,
 } from './schemas/execution-limit-settings.schema';
 
 export {
 	AGENT_SAFE_TESTING_FLAG,
+	AGENT_SAFE_TESTING_TEST_VARIANT,
+	AGENT_TEST_CHAT_SIMULATOR_FLAG,
+	testChatSimulatorSchema,
+	type TestChatSimulator,
 	toolCallRouteSchema,
 	toolCallReasonSchema,
 	toolCallEvidenceSchema,
@@ -1254,3 +1318,5 @@ export type {
 	AgentTestRunCommitActionResult,
 	AgentTestRunCommitResponse,
 } from './schemas/agent-safe-testing.schema';
+
+export type { ExecutionAgentRun } from './execution-agent-run';

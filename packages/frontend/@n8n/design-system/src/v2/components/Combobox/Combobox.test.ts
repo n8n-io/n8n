@@ -1,9 +1,10 @@
 import userEvent from '@testing-library/user-event';
 import { render, waitFor, within } from '@testing-library/vue';
-import { nextTick, ref } from 'vue';
+import { h, nextTick, ref } from 'vue';
 
-import type { ComboboxItem, ComboboxSizes } from './Combobox.types';
+import type { ComboboxItem, ComboboxOptionBase, ComboboxSizes } from './Combobox.types';
 import Combobox from './Combobox.vue';
+import N8nComboboxItem from './ComboboxItem.vue';
 
 function options(...labels: string[]) {
 	return labels.map((label) => ({ label, value: label }));
@@ -78,7 +79,7 @@ describe('v2/components/Combobox', () => {
 			const wrapper = render(Combobox, {
 				props: {
 					items: options('Option 1', 'Option 2', 'Option 3'),
-					icon: 'search',
+					icon: { type: 'icon', value: 'search' },
 				},
 			});
 			expect(wrapper.container.querySelector('svg')).toBeInTheDocument();
@@ -232,13 +233,131 @@ describe('v2/components/Combobox', () => {
 			});
 			expect(wrapper.getByTestId('combobox').className).toContain(expected);
 		});
+
+		test.each([
+			[undefined, '12px'],
+			['mini', '10px'],
+			['small', '10px'],
+			['medium', '10px'],
+			['large', '12px'],
+			['xlarge', '12px'],
+		] as const)('size %s uses a %s chevron', (size, width) => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Option 1'),
+					size,
+				},
+			});
+			const chevron = wrapper.getByTestId('combobox').querySelector('[data-icon="chevron-down"]');
+			expect(chevron).toHaveAttribute('width', width);
+			expect(chevron).toHaveAttribute('height', width);
+		});
+
+		test.each([
+			[undefined, '12px'],
+			['mini', '10px'],
+			['small', '10px'],
+			['medium', '10px'],
+			['large', '12px'],
+			['xlarge', '12px'],
+		] as const)('size %s uses a %s clear icon', (size, width) => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Option 1'),
+					modelValue: 'Option 1',
+					clearable: true,
+					size,
+				},
+			});
+			const clearIcon = wrapper
+				.getByRole('button', { name: 'Clear selection' })
+				.querySelector('[data-icon="x"]');
+			expect(clearIcon).toHaveAttribute('width', width);
+			expect(clearIcon).toHaveAttribute('height', width);
+		});
+
+		test.each([
+			['mini', '12px'],
+			['small', '12px'],
+			['medium', '14px'],
+			['large', '16px'],
+			['xlarge', '20px'],
+		] as const)('size %s uses a %s leading icon and emoji', async (size, width) => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: [
+						{ value: '1', label: 'Personal', icon: { type: 'icon' as const, value: 'user' } },
+						{ value: '2', label: 'Team', icon: { type: 'emoji' as const, value: '🚀' } },
+					],
+					modelValue: '2',
+					defaultOpen: true,
+					size,
+				},
+			});
+
+			const anchor = wrapper.getByTestId('combobox');
+			expect(within(anchor).getByText('🚀')).toHaveStyle({
+				width,
+				height: width,
+				fontSize: width,
+			});
+
+			const { popover } = await getPopoverContainer();
+			expect(popover.querySelector('[data-icon="user"]')).toHaveAttribute('width', width);
+			expect(within(popover).getByText('🚀')).toHaveStyle({
+				width,
+				height: width,
+				fontSize: width,
+			});
+		});
+
+		it('uses a large leading icon when an item omits iconSize', async () => {
+			render(Combobox, {
+				props: {
+					items: [
+						{ value: '1', label: 'Personal', icon: { type: 'icon' as const, value: 'user' } },
+					],
+					defaultOpen: true,
+					size: 'mini',
+				},
+				slots: {
+					item: ({ item }: { item: ComboboxOptionBase }) => h(N8nComboboxItem, item),
+				},
+			});
+
+			const { popover } = await getPopoverContainer();
+			const icon = popover.querySelector('[data-icon="user"]');
+			expect(icon).toHaveAttribute('width', '16px');
+			expect(icon).toHaveAttribute('height', '16px');
+		});
+
+		it('lets an item override the large icon size', async () => {
+			render(Combobox, {
+				props: {
+					items: [
+						{ value: '1', label: 'Personal', icon: { type: 'icon' as const, value: 'user' } },
+					],
+					defaultOpen: true,
+					size: 'large',
+				},
+				slots: {
+					item: ({ item }: { item: ComboboxOptionBase }) =>
+						h(N8nComboboxItem, { ...item, iconSize: 'small' }),
+				},
+			});
+
+			const { popover } = await getPopoverContainer();
+			const icon = popover.querySelector('[data-icon="user"]');
+			expect(icon).toHaveAttribute('width', '12px');
+			expect(icon).toHaveAttribute('height', '12px');
+		});
 	});
 
 	describe('item types', () => {
 		it('should render items with icons', async () => {
 			const items = [
-				{ value: '1', label: 'Option 1', icon: 'check' as const },
-				{ value: '2', label: 'Option 2', icon: 'users' as const },
+				{ value: '1', label: 'Option 1', icon: { type: 'icon' as const, value: 'check' } },
+				{ value: '2', label: 'Option 2', icon: { type: 'icon' as const, value: 'users' } },
 			];
 
 			render(Combobox, {
@@ -250,10 +369,53 @@ describe('v2/components/Combobox', () => {
 			expect(popover.querySelector('[data-icon="check"]')).toBeVisible();
 		});
 
+		it('should render an emoji in the menu and the trigger', async () => {
+			const items = [
+				{ value: '1', label: 'Personal', icon: { type: 'icon' as const, value: 'user' } },
+				{ value: '2', label: 'Team', icon: { type: 'emoji' as const, value: '🚀' } },
+			];
+
+			const wrapper = render(Combobox, {
+				props: { items, modelValue: '2', defaultOpen: true },
+			});
+
+			const { popover } = await getPopoverContainer();
+			const option = within(popover).getByRole('option', { name: 'Team' });
+			const anchor = wrapper.getByTestId('combobox');
+			const icon = popover.querySelector('[data-icon="user"]');
+			expect(icon).toBeVisible();
+			expect(icon).toHaveAttribute('width', '16px');
+			expect(icon).toHaveAttribute('height', '16px');
+			expect(option).toHaveTextContent('🚀');
+			const emoji = within(option).getByText('🚀');
+			expect(emoji).toHaveAttribute('aria-hidden', 'true');
+			expect(emoji).toHaveStyle({ width: '16px', height: '16px', fontSize: '16px' });
+			expect(anchor).toHaveTextContent('🚀');
+			expect(within(anchor).getByText('🚀')).toHaveAttribute('aria-hidden', 'true');
+		});
+
+		it('should lower the opacity of a disabled emoji', async () => {
+			const items = [
+				{
+					value: '1',
+					label: 'Team',
+					icon: { type: 'emoji' as const, value: '🚀' },
+					disabled: true,
+				},
+			];
+
+			render(Combobox, {
+				props: { items, defaultOpen: true },
+			});
+
+			const { popover } = await getPopoverContainer();
+			expect(within(popover).getByText('🚀')).toHaveClass('disabled');
+		});
+
 		it('should render the selected item icon in the trigger', async () => {
 			const items = [
-				{ value: '1', label: 'Option 1', icon: 'check' as const },
-				{ value: '2', label: 'Option 2', icon: 'users' as const },
+				{ value: '1', label: 'Option 1', icon: { type: 'icon' as const, value: 'check' } },
+				{ value: '2', label: 'Option 2', icon: { type: 'icon' as const, value: 'users' } },
 			];
 
 			const wrapper = render(Combobox, {

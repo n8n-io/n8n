@@ -199,31 +199,46 @@ describe('observation log store', () => {
 		).resolves.toEqual(result.inserted);
 	});
 
-	it('ignores child-only drops while the parent remains active', async () => {
+	it('drops a child observation while its parent and siblings remain active', async () => {
 		const store = new InMemoryMemory();
 		const [parent] = await store.appendObservationLogEntries([
-			{ observationScopeId: 'thread-1', marker: 'important', text: 'Open case' },
-		]);
-		const [child] = await store.appendObservationLogEntries([
 			{
 				observationScopeId: 'thread-1',
-				marker: 'completion',
-				text: 'Case closed',
+				marker: 'important',
+				text: 'Open case',
+				createdAt: new Date('2026-05-12T10:00:00Z'),
+			},
+		]);
+		const [noisyChild, keptChild] = await store.appendObservationLogEntries([
+			{
+				observationScopeId: 'thread-1',
+				marker: 'info',
+				text: 'Checked status page',
 				parentId: parent.id,
+				createdAt: new Date('2026-05-12T10:01:00Z'),
+			},
+			{
+				observationScopeId: 'thread-1',
+				marker: 'critical',
+				text: 'Requires user approval before deploy',
+				parentId: parent.id,
+				createdAt: new Date('2026-05-12T10:02:00Z'),
 			},
 		]);
 
 		const result = await store.applyObservationLogReflection(
 			{ observationScopeId: 'thread-1' },
-			{ drop: [child.id], merge: [] },
+			{ drop: [noisyChild.id], merge: [] },
 		);
 
-		expect(result.droppedIds).toEqual([]);
+		expect(result.droppedIds).toEqual([noisyChild.id]);
 		const active = await store.getActiveObservationLog({
 			observationScopeId: 'thread-1',
 		});
-		expect(active).toHaveLength(2);
-		expect(active).toEqual(expect.arrayContaining([parent, child]));
+		expect(active).toEqual([parent, keptChild]);
+		await expect(
+			store.getObservationLog({ observationScopeId: 'thread-1', status: 'dropped' }),
+		).resolves.toMatchObject([{ id: noisyChild.id, status: 'dropped' }]);
 	});
 
 	it('supersedes children when their parent is merged', async () => {

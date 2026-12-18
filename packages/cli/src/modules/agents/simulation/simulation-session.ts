@@ -134,6 +134,8 @@ interface ActiveToolCall {
 	actionMode: ToolActionMode;
 	blocked?: ToolCallSimulation;
 	readThrough?: boolean;
+	/** Aborts when the run stops. */
+	signal?: AbortSignal;
 }
 
 type ToolClassification =
@@ -192,6 +194,8 @@ export class SimulationSession {
 
 	private readonly committingActions = new Set<string>();
 
+	private admittedTurnCount = 0;
+
 	constructor(init: SimulationSessionInit) {
 		this.testChatId = init.testChatId;
 		this.world = init.world;
@@ -206,6 +210,12 @@ export class SimulationSession {
 	/** Store that this chat is a test chat before the turn runs, so a later turn never runs live. */
 	async markTestChat(): Promise<void> {
 		await this.markTestChatFn?.();
+		this.admittedTurnCount++;
+	}
+
+	/** The number of turns that stored the marker. A turn that fails before that never ran. */
+	admittedTurns(): number {
+		return this.admittedTurnCount;
 	}
 
 	get runtimeCacheKey(): string {
@@ -315,7 +325,10 @@ export class SimulationSession {
 		this.committingActions.delete(actionId);
 	}
 
-	readonly interceptor: ToolCallInterceptor = async ({ tool, toolCallId, input }, run) => {
+	readonly interceptor: ToolCallInterceptor = async (
+		{ tool, toolCallId, input, abortSignal },
+		run,
+	) => {
 		const classification = classifyTool(tool);
 		if (classification.type === 'local') {
 			this.recordLocalCall(toolCallId);
@@ -336,6 +349,7 @@ export class SimulationSession {
 			evidence: new Set(),
 			actionMode,
 			readThrough: this.allowReadThrough && actionMode === 'read_through',
+			...(abortSignal ? { signal: abortSignal } : {}),
 		};
 		let output: unknown;
 		try {
@@ -382,8 +396,15 @@ export class SimulationSession {
 			webSearch: this.webSearch,
 			disableProviderTools: true,
 			configureToolAdditionalData: (additionalData, context) => {
+				const { world } = this;
 				additionalData.credentialsHelper = new TestRunCredentialsHelper(
 					additionalData.credentialsHelper,
+					world?.credentialValues
+						? async (credentialType) => {
+								const signal = this.activeCalls.getStore()?.signal;
+								return await world.credentialValues?.(credentialType, signal ? { signal } : {});
+							}
+						: undefined,
 				);
 				additionalData.evalLlmMockHandler = this.createHttpHandler(context.toolName);
 				additionalData.evalNodeMockHandler = this.nodeGuard;

@@ -483,7 +483,7 @@ function parseBuilderWriteConfig(incoming: unknown, currentConfig: AgentJsonConf
 			success: false as const,
 			error: new z.ZodError([
 				{
-					code: z.ZodIssueCode.custom,
+					code: 'custom',
 					path: ['model'],
 					message: 'Model cannot be cleared once set',
 				},
@@ -837,8 +837,8 @@ export class AgentsBuilderToolsService {
 		track: BuilderTrackFn,
 	): BuiltTool {
 		return buildFinishSetupTool({
-			// The card offers only what the agent can save. The general list also
-			// holds the user's personal credentials, which agents cannot use.
+			// The card offers only what the agent can save. That list includes a
+			// personal-route credential the user can use in this project.
 			credentialService: {
 				list: async (options) =>
 					await this.listSetupCredentials(credentialProvider, user, options?.type),
@@ -1444,7 +1444,7 @@ export class AgentsBuilderToolsService {
 					renameLegacyWriteConfigKey,
 					z.object({
 						config: z
-							.preprocess(parseJsonStringInput, z.record(z.unknown()))
+							.preprocess(parseJsonStringInput, z.record(z.string(), z.unknown()))
 							.describe('Top-level fields to set'),
 						baseConfigHash: z.string().nullable().describe(BASE_CONFIG_HASH_FIELD_DESCRIPTION),
 					}),

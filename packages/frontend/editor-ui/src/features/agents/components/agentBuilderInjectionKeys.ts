@@ -18,6 +18,7 @@ export const AGENT_BUILDER_STANDALONE_KEY: InjectionKey<boolean> = Symbol('agent
 
 export const OPEN_AGENT_PREVIEW_KEY: InjectionKey<{
 	open: (sessionId?: string) => Promise<boolean>;
+	canOpen: ComputedRef<boolean>;
 	isRunnable: ComputedRef<boolean>;
 	validationIssues: ComputedRef<AgentConfigValidationIssue[]>;
 }> = Symbol('openAgentPreview');

@@ -92,6 +92,7 @@ import { User, type UserKind } from './user';
 import { Variables } from './variables';
 import { WebhookEntity } from './webhook-entity';
 import {
+	type CredentialDependencyInfo,
 	WorkflowDependency,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 } from './workflow-dependency-entity';
@@ -104,6 +105,7 @@ import {
 	WorkflowPublicationReason,
 } from './workflow-publication-outbox';
 import { WorkflowPublicationRetryState } from './workflow-publication-retry-state';
+import { WorkflowTriggerRegistration } from './workflow-trigger-registration';
 import {
 	WorkflowPublicationTriggerStatus,
 	type WorkflowPublicationTriggerStatusType,
@@ -201,6 +203,7 @@ export {
 	SharedWorkflow,
 	TagEntity,
 	User,
+	type CredentialDependencyInfo,
 	WorkflowDependency,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 	WorkflowEntity,
@@ -214,6 +217,7 @@ export {
 	WorkflowPublicationReason,
 	UNPUBLISH_VERSION_SENTINEL,
 	WorkflowPublicationRetryState,
+	WorkflowTriggerRegistration,
 	WorkflowPublicationTriggerStatus,
 	type WorkflowPublicationTriggerStatusType,
 	type WorkflowPublicationTriggerKind,
@@ -295,6 +299,7 @@ export const entities = {
 	WorkflowHistory,
 	WorkflowPublicationOutbox,
 	WorkflowPublicationRetryState,
+	WorkflowTriggerRegistration,
 	WorkflowPublicationTriggerStatus,
 	WorkflowPublishedVersion,
 	WorkflowPublishHistory,

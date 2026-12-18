@@ -1,24 +1,36 @@
 import { JsonColumn, WithCreatedAt } from '@n8n/db';
-import { Column, Entity, PrimaryGeneratedColumn } from '@n8n/typeorm';
+import { Column, Entity, Index, PrimaryGeneratedColumn } from '@n8n/typeorm';
 
-import type { ExecutionLimitChange } from './execution-limits.types';
+import type { ExecutionLimitPolicyScope } from './execution-limit-policy-scope-assignment.entity';
+import type {
+	ExecutionLimitAuditAction,
+	ExecutionLimitPolicyValues,
+} from './execution-limits.types';
 
 @Entity('execution_limit_audit')
+@Index(['policyId', 'createdAt'])
+@Index(['projectId', 'createdAt'])
 export class ExecutionLimitAudit extends WithCreatedAt {
 	@PrimaryGeneratedColumn()
 	id: number;
 
+	@Column({ type: 'varchar', length: 16 })
+	action: ExecutionLimitAuditAction;
+
+	@Column({ type: 'uuid' })
+	policyId: string;
+
 	@Column({ type: 'varchar', length: 36, nullable: true })
 	projectId: string | null;
 
-	@Column({ type: 'varchar', length: 32 })
-	field: ExecutionLimitChange['field'];
+	@Column({ type: 'varchar', length: 32, nullable: true })
+	scope: ExecutionLimitPolicyScope | null;
 
 	@JsonColumn({ nullable: true })
-	oldValue: ExecutionLimitChange['oldValue'];
+	before: ExecutionLimitPolicyValues | null;
 
 	@JsonColumn({ nullable: true })
-	newValue: ExecutionLimitChange['newValue'];
+	after: ExecutionLimitPolicyValues | null;
 
 	@Column({ type: 'uuid', nullable: true })
 	updatedBy: string | null;

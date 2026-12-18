@@ -12,7 +12,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the project.
+    description: The ID of the project
     name: projectId
     in: path
 requestBody:
@@ -30,7 +30,7 @@ requestBody:
                 userId:
                   type: string
                   minLength: 1
-                  description: The unique identifier of the user.
+                  description: The unique identifier of the user
                   example: 91765f0d-3b29-45df-adb9-35b23937eb92
                 role:
                   type: string

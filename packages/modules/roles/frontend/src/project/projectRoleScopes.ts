@@ -33,6 +33,7 @@ export const SCOPE_TYPES: ProjectResource[] = [
 	'projectAiPreference',
 	'projectSkill',
 	'sourceControl',
+	'promotions',
 ];
 
 export const SCOPES: Record<ProjectResource, ProjectRoleScope[]> = Object.fromEntries(

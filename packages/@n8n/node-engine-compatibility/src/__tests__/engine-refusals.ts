@@ -63,10 +63,10 @@ export const engineRefusals: EngineRefusal[] = [
 		check: { code: 'RETRY_ON_FAIL' },
 	},
 	{
-		name: 'a node has Execute Once on',
-		workflow: fromTrigger('Node', [{ ...noOp('Node'), executeOnce: true }]),
-		engineError: 'Execute Once',
-		check: { code: 'EXECUTE_ONCE' },
+		name: 'a Split In Batches node has Execute Once on',
+		workflow: fromTrigger('Loop', [{ ...splitInBatches('Loop'), executeOnce: true }]),
+		engineError: 'Split In Batches node with Execute Once',
+		check: { code: 'SPLIT_IN_BATCHES_EXECUTE_ONCE' },
 	},
 	{
 		name: 'a Merge node uses mode chooseBranch',
@@ -117,14 +117,12 @@ export const engineRefusals: EngineRefusal[] = [
 		check: { code: 'SPLIT_IN_BATCHES_BATCH_SIZE' },
 	},
 	{
-		// The converter checks only connections that leave a node the trigger reaches.
-		// An AI sub-node is not reached, so its connection is dropped, not refused.
 		name: 'a node the trigger reaches has a connection other than main',
 		workflow: v1Workflow([TRIGGER, noOp('Tool'), node('Agent', '@n8n/n8n-nodes-langchain.agent')], {
 			[TRIGGER.name]: mainTo('Tool'),
 			Tool: { ai_tool: [[{ node: 'Agent', type: 'ai_tool', index: 0 }]] },
 		}),
-		engineError: 'connection, which is not supported yet',
+		engineError: 'A node reached over a "main" connection cannot also be a sub-node',
 		check: { code: 'NON_MAIN_CONNECTION' },
 	},
 	{

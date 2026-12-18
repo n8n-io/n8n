@@ -1,6 +1,7 @@
 import type { JSONObject, SerializableAgentState } from '@n8n/agents';
 import {
 	resolveModelCapabilities,
+	type AgentBackgroundJobSignal,
 	type AgentExecutionUsage,
 	type AgentExecutionUsageEntry,
 	type AgentSseEvent,
@@ -17,18 +18,29 @@ import { randomUUID } from 'node:crypto';
 import { buffer as streamToBuffer } from 'node:stream/consumers';
 
 import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
+import { CredentialsService } from '@/credentials/credentials.service';
 
 import { AgentChatAttachmentService } from '../agent-chat-attachment.service';
 import { AgentChatExecutionService } from '../agent-chat-execution.service';
 import { AgentConversationStateService } from '../agent-conversation-state.service';
 import { AgentExecutionService, type StartExecutionParams } from '../agent-execution.service';
 import { AgentFormattedTurnError } from '../agent-formatted-turn.error';
+import { AgentRunTracingService, modelIdFromSnapshot } from '../agent-run-tracing.service';
+import { CloudBrowserAvailabilityService } from '../cloud-browser/cloud-browser-availability.service';
+import { CloudBrowserSessionManager } from '../cloud-browser/cloud-browser-session-manager';
 import type { ClaimedAgentMessage } from '../agent-message-queue.service';
 import { AgentMessageQueueService } from '../agent-message-queue.service';
 import { AgentFileBridge, attachmentToBinaryData } from '../agent-file-bridge.service';
 import { AgentSandboxFilesService } from '../agent-sandbox-files.service';
+import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import { chatErrorCode, emitChunkEvents } from '../agent-sse-stream';
 import { AgentTurnExecutionService, type AgentTurnRequest } from '../agent-turn-execution.service';
+import { AgentBackgroundJobService } from '../background/agent-background-job.service';
+import {
+	type BackgroundSubAgentRunContext,
+	SubAgentBackgroundRunner,
+} from '../background/sub-agent-background-runner';
+import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentChatAttachment } from '../entities/agent-chat-attachment.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
@@ -46,6 +58,7 @@ import { AgentThreadGrantRepository } from '../repositories/agent-thread-grant.r
 import type { StoredAttachmentRef } from '../types/agent-chat-attachment';
 import type { AgentExecutionAdmission } from '../types/agent-queued-message';
 import type { FormattedTurnError } from '../types/agent-turn-outcome';
+import { createAgentCredentialProvider } from '../utils/agent-credential-provider';
 import { systemChatMemoryResourceId } from '../utils/agent-memory-scope';
 import { buildInboundUserMessage } from '../utils/inbound-attachments';
 import {
@@ -56,6 +69,7 @@ import {
 } from '../utils/agent-thread-access';
 import { canUseSystemAgent } from './system-agent-access';
 import { SystemAgentHostEventChannel } from './system-agent-host-events';
+import { SystemAgentRegistrationService } from './system-agent-registration.service';
 import { SystemAgentRegistry } from './system-agent-registry';
 import type {
 	SystemAgentAfterThreadDeletion,
@@ -85,6 +99,8 @@ interface SystemMessageInput {
 	messageId?: string;
 	/** A machine turn: it stays out of the transcript. */
 	hidden?: boolean;
+	/** The ended jobs that a hidden turn reports. The chat shows them as a step. */
+	backgroundJobSignal?: AgentBackgroundJobSignal;
 }
 
 interface ResumeParams {
@@ -112,6 +128,11 @@ interface ResumeHandle {
 }
 
 /** The workspace lease of one turn, bound to the source that gave it. */
+/** The execution of a turn. `id` is not set until the runtime starts the turn. */
+interface TurnExecution {
+	id?: string;
+}
+
 interface TurnWorkspace {
 	lease: unknown;
 	/** Report the turn outcome to the source. It never throws. */
@@ -163,6 +184,13 @@ export class SystemAgentExecutionService {
 		private readonly sandboxFiles: AgentSandboxFilesService,
 		private readonly fileBridge: AgentFileBridge,
 		private readonly binaryDataAccess: BinaryDataAccessService,
+		private readonly backgroundRunner: SubAgentBackgroundRunner,
+		private readonly agentRegistrationService: SystemAgentRegistrationService,
+		private readonly credentialsService: CredentialsService,
+		private readonly agentRunTracing: AgentRunTracingService,
+		private readonly cloudBrowserAvailability: CloudBrowserAvailabilityService,
+		private readonly backgroundJobService: AgentBackgroundJobService,
+		private readonly cloudBrowserSessions: CloudBrowserSessionManager,
 	) {}
 
 	resourceIdFor(user: Pick<User, 'id'>): string {
@@ -173,6 +201,42 @@ export class SystemAgentExecutionService {
 		const provider = this.registry.get(agentId);
 		if (!provider) throw new NotFoundError(`Agent "${agentId}" not found`);
 		return provider;
+	}
+
+	/**
+	 * The OTel telemetry of a turn, as for a project-agent run. The SDK prefers
+	 * telemetry that the agent sets itself, such as the LangSmith trace of the
+	 * Assistant, so a turn reports to one backend only. Tracing is best effort.
+	 */
+	private async tracingOptionsOf(
+		provider: SystemAgentProvider,
+		thread: AgentExecutionThread,
+		user: User,
+		handle: SystemAgentTurnHandle,
+		source: string | undefined,
+	) {
+		try {
+			const telemetry = await this.agentRunTracing.build({
+				agentId: thread.agentId,
+				projectId: thread.projectId,
+				threadId: thread.id,
+				userId: user.id,
+				source: source ?? SYSTEM_CHAT_SOURCE,
+				modelId: modelIdFromSnapshot(handle.agent.snapshot.model),
+				recordContent: provider.recordsTraceContent?.() ?? false,
+			});
+			return telemetry ? { telemetry } : {};
+		} catch (error) {
+			this.logger.warn('Failed to set up tracing for a system agent turn', {
+				threadId: thread.id,
+				error,
+			});
+			return {};
+		}
+	}
+
+	isUserFacing(agentId: string): boolean {
+		return this.registry.get(agentId)?.visibility === 'user';
 	}
 
 	/** Throws NotFoundError when no provider is registered for the id. */
@@ -262,10 +326,11 @@ export class SystemAgentExecutionService {
 		if (!projectId) throw new UserError('A new session needs a working project');
 		const provider = await this.assertCanUse(params.agentId, params.user, projectId);
 		if (owned) return { provider, thread: owned };
+		let isNew = false;
 		const thread = await this.txRunner.run({}, async (ctx) => {
 			let created: AgentExecutionThread;
 			try {
-				({ thread: created } = await this.threadRepository.findOrCreate(
+				({ thread: created, created: isNew } = await this.threadRepository.findOrCreate(
 					params.threadId ?? randomUUID(),
 					provider.agentId,
 					provider.name,
@@ -292,7 +357,27 @@ export class SystemAgentExecutionService {
 			}
 			return created;
 		});
+		if (isNew) await this.reportThreadEvent(provider, 'onThreadCreated', params.user, thread);
 		return { provider, thread };
+	}
+
+	/** Tell the provider that a user created or deleted a thread. A failure is logged. */
+	private async reportThreadEvent(
+		provider: SystemAgentProvider | undefined,
+		hook: 'onThreadCreated' | 'onThreadDeleted',
+		user: User,
+		thread: AgentExecutionThread,
+	): Promise<void> {
+		try {
+			await provider?.[hook]?.({ user, thread });
+		} catch (error) {
+			this.logger.warn('System agent thread callback failed', {
+				agentId: thread.agentId,
+				threadId: thread.id,
+				hook,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
 	}
 
 	/**
@@ -368,6 +453,7 @@ export class SystemAgentExecutionService {
 	async deleteThread(agentId: string, user: User, threadId: string): Promise<void> {
 		const thread = await this.getThread(agentId, user, threadId);
 		await this.deleteOwnedThread(thread, user.id);
+		await this.reportThreadEvent(this.registry.get(agentId), 'onThreadDeleted', user, thread);
 	}
 
 	/**
@@ -716,6 +802,7 @@ export class SystemAgentExecutionService {
 		const attachments = payload.attachments ?? [];
 		const hostEvents = this.createHostEventChannel(thread, send);
 		const workspace = await this.acquireWorkspace(provider, thread, user);
+		const turnExecution: TurnExecution = { id: admission.executionId };
 		const controller = new AbortController();
 		// Until the runtime takes the turn, the claim signal (Stop, lost ownership) stops provider setup.
 		// The runtime then links the claim signal itself, so the link ends with setup.
@@ -743,7 +830,9 @@ export class SystemAgentExecutionService {
 						emitHostEvent: hostEvents.emit,
 						emitTransientHostEvent: hostEvents.emitTransient,
 						...this.threadFilesOf(thread, resourceId),
-						...(await this.sandboxFilesOf(thread, resourceId)),
+						...(await this.sandboxFilesOf(provider, thread, resourceId)),
+						cloudBrowserSupported: this.cloudBrowserSupportedFor(provider),
+						...this.backgroundJobsOf(provider, thread, user, resourceId, turnExecution),
 						executionId: admission.executionId,
 						message: payload.message,
 						attachments,
@@ -770,10 +859,12 @@ export class SystemAgentExecutionService {
 			send,
 			controller,
 			admission,
+			backgroundJobSignal: payload.backgroundJobSignal,
 			prepare: async () => ({
 				type: 'start',
 				input,
 				options: {
+					...(await this.tracingOptionsOf(provider, thread, user, handle, claim.recording.source)),
 					...runOptionsOf(handle),
 					persistence: { threadId: thread.id, resourceId, hostMetadata: handle.hostMetadata },
 					// The claim signal stops the turn only until the runtime admits it.
@@ -824,6 +915,8 @@ export class SystemAgentExecutionService {
 		const send = params.send ?? (() => {});
 		const hostEvents = this.createHostEventChannel(thread, send);
 		const workspace = await this.acquireWorkspace(provider, thread, params.user);
+		// A resume turn gets its execution when the runtime starts it.
+		const turnExecution: TurnExecution = {};
 		const handle = await this.prepareOrRelease(
 			workspace,
 			hostEvents,
@@ -842,7 +935,9 @@ export class SystemAgentExecutionService {
 					emitHostEvent: hostEvents.emit,
 					emitTransientHostEvent: hostEvents.emitTransient,
 					...this.threadFilesOf(thread, resourceId),
-					...(await this.sandboxFilesOf(thread, resourceId)),
+					...(await this.sandboxFilesOf(provider, thread, resourceId)),
+					cloudBrowserSupported: this.cloudBrowserSupportedFor(provider),
+					...this.backgroundJobsOf(provider, thread, params.user, resourceId, turnExecution),
 					runId,
 					toolCallId: pending.toolCallId,
 					checkpointHostMetadata,
@@ -873,11 +968,15 @@ export class SystemAgentExecutionService {
 			hostEvents,
 			send,
 			controller,
-			onExecutionStarted: params.onExecutionStarted,
+			onExecutionStarted: (id, threadId, inputMessageIds) => {
+				turnExecution.id = id;
+				params.onExecutionStarted?.(id, threadId, inputMessageIds);
+			},
 			prepare: async () => ({
 				type: 'resume',
 				resumeData: params.resumeData,
 				options: {
+					...(await this.tracingOptionsOf(provider, thread, params.user, handle, recording.source)),
 					...runOptionsOf(handle),
 					runId,
 					toolCallId: pending.toolCallId,
@@ -945,6 +1044,7 @@ export class SystemAgentExecutionService {
 				...(input.messageId ? { messageId: input.messageId } : {}),
 				...(input.options ? { options: input.options } : {}),
 				...(input.hidden ? { hidden: true } : {}),
+				...(input.backgroundJobSignal ? { backgroundJobSignal: input.backgroundJobSignal } : {}),
 			},
 		};
 	}
@@ -994,7 +1094,40 @@ export class SystemAgentExecutionService {
 			executionId: latest.id,
 			userId: user.id,
 			surface: 'system',
+			// Background jobs of the thread keep running. The user stops them on their own.
+			scope: 'foreground',
 		});
+	}
+
+	/**
+	 * Answers the approval or the user action that a background job of the thread waits for. The job runs on
+	 * as the parent turn started it.
+	 */
+	async resumeBackgroundJob({
+		user,
+		thread,
+		job,
+		toolCallId,
+		resumeData,
+	}: {
+		user: User;
+		thread: AgentExecutionThread;
+		job: AgentBackgroundJob;
+		toolCallId: string;
+		resumeData: unknown;
+	}): Promise<void> {
+		if (!job.subAgentId) throw new UserError('This background approval is no longer available');
+		const provider = this.getProvider(thread.agentId);
+		await this.backgroundRunner.resume(
+			job,
+			{
+				token: toolCallId,
+				resumeData: provider.normalizeResumeData
+					? provider.normalizeResumeData(resumeData)
+					: resumeData,
+			},
+			this.backgroundRunContextOf(thread, user, job.subAgentId),
+		);
 	}
 
 	/** The Agents state of the thread that the provider builds the turn with. */
@@ -1012,12 +1145,118 @@ export class SystemAgentExecutionService {
 		};
 	}
 
-	/** The sandbox files of project agents, with the same flag and caps. Set only when the flag is on. */
+	/**
+	 * Starts background jobs of the turn with the runner that project agents use.
+	 * Only a sub-agent that the provider declares can start.
+	 */
+	private backgroundJobsOf(
+		provider: SystemAgentProvider,
+		thread: AgentExecutionThread,
+		user: User,
+		resourceId: string,
+		turnExecution: TurnExecution,
+	): Pick<SystemAgentStartTurn, 'startBackgroundJob' | 'listRunningBackgroundJobs'> {
+		return {
+			listRunningBackgroundJobs: async () => {
+				try {
+					const jobs = await this.backgroundJobService.listCurrentGroupForThread(
+						thread.agentId,
+						thread.id,
+						{ includePaused: true },
+					);
+					return jobs
+						.filter(({ status }) => ['running', 'suspended', 'paused'].includes(status))
+						.map(({ id, title }) => ({ id, title }));
+				} catch (error) {
+					// The list only informs the agent, so the turn continues without it.
+					this.logger.warn('Failed to list the running background jobs of a system agent thread', {
+						agentId: thread.agentId,
+						threadId: thread.id,
+						error: error instanceof Error ? error.message : String(error),
+					});
+					return [];
+				}
+			},
+			startBackgroundJob: async ({
+				subAgentId,
+				title,
+				goal,
+				context,
+				cloudBrowserAllowedCredentials,
+			}) => {
+				const subAgent = provider.subAgents?.find(({ id }) => id === subAgentId);
+				if (!subAgent) {
+					throw new NotFoundError(`"${subAgentId}" is not a sub-agent of this agent`);
+				}
+
+				// The first job makes the row, so instances that never start a job have none.
+				await this.agentRegistrationService.ensureInstanceAgent(
+					subAgent.id,
+					subAgent.name,
+					subAgent.config,
+					'first-use',
+				);
+
+				const receipt = await this.backgroundRunner.spawn(
+					{
+						subAgentId,
+						source: { agentId: subAgentId },
+						taskName: title,
+						goal,
+						...(context !== undefined ? { context } : {}),
+						parentThreadId: thread.id,
+						parentResourceId: resourceId,
+						// A sandbox of the sub-agent belongs to this thread only.
+						parentSandboxPrincipalHash: hashAgentSandboxPrincipal({
+							type: 'project-session',
+							projectId: thread.projectId,
+							sessionId: thread.id,
+						}),
+						...(turnExecution.id !== undefined
+							? { sourceExecutionId: turnExecution.id, parentExecutionId: turnExecution.id }
+							: {}),
+					},
+					this.backgroundRunContextOf(thread, user, subAgentId),
+				);
+				// The job needs many steps before it creates a credential, so the list is here in time.
+				if (receipt.status === 'started' && cloudBrowserAllowedCredentials) {
+					this.cloudBrowserSessions.setAllowedCredentials(
+						receipt.childThreadId,
+						cloudBrowserAllowedCredentials,
+					);
+				}
+				return receipt;
+			},
+		};
+	}
+
+	/** How a background job of the thread runs, when it starts and when it resumes. */
+	private backgroundRunContextOf(
+		thread: AgentExecutionThread,
+		user: User,
+		subAgentId: string,
+	): { projectId: string; parentAgentId: string } & BackgroundSubAgentRunContext {
+		return {
+			projectId: thread.projectId,
+			parentAgentId: thread.agentId,
+			credentialProvider: createAgentCredentialProvider(
+				this.credentialsService,
+				thread.projectId,
+				user,
+				subAgentId,
+			),
+			runType: 'production',
+			user,
+		};
+	}
+
+	/** The sandbox files of project agents, with the same caps. Set only when the provider uses them. */
 	private async sandboxFilesOf(
+		provider: SystemAgentProvider,
 		thread: AgentExecutionThread,
 		resourceId: string,
 	): Promise<Pick<SystemAgentStartTurn, 'sandboxFiles'>> {
-		if (!(await this.sandboxFiles.isEnabled())) return {};
+		if (!(await provider.usesSandboxFiles?.())) return {};
 		return {
 			sandboxFiles: {
 				maxImportBytes: this.sandboxFiles.maxImportBytes,
@@ -1120,6 +1359,14 @@ export class SystemAgentExecutionService {
 						: 'upload',
 			createdAt: file.createdAt,
 		}));
+	}
+
+	/** Whether the instance can run a cloud browser. Checked only for a provider that can turn it on. */
+	private cloudBrowserSupportedFor(provider: Pick<SystemAgentProvider, 'isCloudBrowserEnabled'>) {
+		return (
+			provider.isCloudBrowserEnabled !== undefined &&
+			this.cloudBrowserAvailability.isSupportedOnInstance()
+		);
 	}
 
 	/** The file reads and writes of a turn, in the system chat of the thread's owner. */
@@ -1402,6 +1649,7 @@ export class SystemAgentExecutionService {
 		send,
 		controller,
 		admission,
+		backgroundJobSignal,
 		onExecutionStarted,
 		prepare,
 	}: {
@@ -1415,6 +1663,8 @@ export class SystemAgentExecutionService {
 		controller: AbortController;
 		/** Set when the queue admitted the turn. A resume admits its own turn. */
 		admission?: AgentExecutionAdmission;
+		/** Only a hidden turn that reports ended jobs has one. */
+		backgroundJobSignal?: AgentBackgroundJobSignal;
 		onExecutionStarted?: ExecutionStartedCallback;
 		prepare: () => Promise<AgentTurnRequest>;
 	}): Promise<void> {
@@ -1447,6 +1697,7 @@ export class SystemAgentExecutionService {
 				context: { projectId: thread.projectId, agentId: thread.agentId, threadId: thread.id },
 				// The reads of the system chat find the sandbox files of the turn by this resource.
 				fileResourceId: resourceId,
+				...(backgroundJobSignal ? { backgroundJobSignal } : {}),
 				chatSurface: 'system',
 				chatController: controller,
 				...(handle.onCompletingBoundary
@@ -1454,6 +1705,14 @@ export class SystemAgentExecutionService {
 					: {}),
 				onExecutionStarted: (id, threadId, inputMessageIds) => {
 					executionId = id;
+					try {
+						handle.onExecutionStarted?.(id);
+					} catch (error) {
+						this.logger.warn('System agent execution-started hook failed', {
+							threadId: thread.id,
+							error,
+						});
+					}
 					onExecutionStarted?.(id, threadId, inputMessageIds);
 				},
 				onRecorderCreated: (recorder) => hostEvents.attach(recorder),

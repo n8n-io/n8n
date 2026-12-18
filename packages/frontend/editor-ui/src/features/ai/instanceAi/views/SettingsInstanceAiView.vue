@@ -1,6 +1,7 @@
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, useId } from 'vue';
 import {
+	N8nAlertDialog,
 	N8nBadge,
 	N8nButton,
 	N8nCallout,
@@ -8,6 +9,7 @@ import {
 	N8nEnterpriseReadinessBadge,
 	N8nExternalLink,
 	N8nLink,
+	N8nSelect2,
 	N8nSettingsEnableRow,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
@@ -17,9 +19,11 @@ import {
 	N8nSettingsSection,
 	N8nSwitch,
 	N8nText,
+	N8nTooltip,
 	type EmptyStateIconCards,
+	type SelectValue,
 } from '@n8n/design-system';
-import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import {
 	DEFAULT_INSTANCE_AI_PERMISSIONS,
 	type InstanceAiPermissions,
@@ -29,7 +33,8 @@ import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
 import { useAsyncState } from '@vueuse/core';
-import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useMessage } from '@/app/composables/useMessage';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -42,11 +47,17 @@ import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMc
 import { useEnvManagedSwitches } from '../composables/useEnvManagedSwitches';
 import { useInstanceAiConfiguration } from '../composables/useInstanceAiConfiguration';
 import { useInstanceCredentialTest } from '../composables/useInstanceCredentialTest';
+import { useModelConnectionLabels } from '@/features/ai/instanceAi/composables/useModelConnectionLabels';
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import { useSetupPageViewTelemetry } from '../instanceAiSetup.telemetry';
-import { INSTANCE_AI_SWITCH_ENV_VARS, type InstanceAiConnectionKind } from '../constants';
+import {
+	INSTANCE_AI_PERMISSIONS_ENV_VAR,
+	INSTANCE_AI_SWITCH_ENV_VARS,
+	type InstanceAiConnectionKind,
+} from '../constants';
 import ConnectionDialog from '../components/settings/ConnectionDialog.vue';
 import LockableSwitchSettingsRow from '../components/settings/LockableSwitchSettingsRow.vue';
+import ModelConnectionRows from '@/features/ai/instanceAi/components/settings/ModelConnectionRows.vue';
 import SandboxSettingsRow from '../components/settings/SandboxSettingsRow.vue';
 import SavedLoginsSettingsRows from '@/features/ai/instanceAi/components/settings/SavedLoginsSettingsRows.vue';
 
@@ -59,6 +70,7 @@ const settingsStore = useSettingsStore();
 const credentialsStore = useCredentialsStore();
 const store = useInstanceAiSettingsStore();
 const { isTestingCredential, testSavedCredential } = useInstanceCredentialTest();
+const { connectionLabel } = useModelConnectionLabels();
 const {
 	modelCredential,
 	modelConfigured: isModelConfigured,
@@ -68,7 +80,17 @@ const {
 	searchState,
 } = useInstanceAiConfiguration();
 
-const { isEnvManaged, envManagedReason, isSandboxLockedOff } = useEnvManagedSwitches();
+const {
+	isEnvManaged,
+	envManagedReason,
+	permissionEnvManagedReason,
+	modelTrainingEnvManagedReason,
+	isSandboxLockedOff,
+} = useEnvManagedSwitches();
+
+// A locked select can't take focus, so its tooltip never opens; screen readers get the group's reason instead.
+const permissionEnvReasonIdPrefix = useId();
+const permissionEnvReasonId = (groupId: string) => `${permissionEnvReasonIdPrefix}-${groupId}-env`;
 
 const { isEnabled: isCloudBrowserExperimentEnabled } = useInstanceAiCloudBrowserExperiment();
 
@@ -117,6 +139,30 @@ const isSearchEnvManaged = computed(
 	() => isSelfManaged.value && (store.settings?.searchEnvConfigured ?? false),
 );
 
+/** The saved model connections: the active one, then the others by label. */
+const modelConnections = computed(() => {
+	const activeId = store.settings?.modelCredentialId;
+	return (
+		store.instanceModelCredentials
+			.map((connection) => ({ connection, label: connectionLabel(connection) }))
+			// Old connections share one name, so the ID keeps their order the same after each save
+			.sort(
+				(a, b) =>
+					Number(b.connection.id === activeId) - Number(a.connection.id === activeId) ||
+					a.label.localeCompare(b.label) ||
+					a.connection.id.localeCompare(b.connection.id),
+			)
+			.map(({ connection }) => connection)
+	);
+});
+// A connection from the environment replaces the saved connections, so the list does not apply
+const showModelConnectionRows = computed(
+	() =>
+		showCredentialsRows.value &&
+		!isModelConnectionEnvManaged.value &&
+		modelConnections.value.length > 0,
+);
+
 const modelValue = computed(() => {
 	if (isModelConnectionEnvManaged.value)
 		return i18n.baseText('instanceAi.onboarding.foundOnServer');
@@ -131,8 +177,18 @@ const modelDescription = computed<{ key: BaseTextKey; warning: boolean } | null>
 	if (isModelConnectionEnvManaged.value)
 		return { key: 'settings.n8nAgent.modelCredential.env.description', warning: false };
 	if ((store.settings?.modelCredentialId && store.settings.modelName) || isOff.value) return null;
-	return { key: 'settings.n8nAgent.modelCredential.missing.description', warning: true };
+	return { key: 'settings.n8nAgent.modelConnections.empty.description', warning: true };
 });
+// The section has the title "Model", so the row names the state
+const modelRowTitle = computed<BaseTextKey>(() => {
+	if (isModelConnectionEnvManaged.value) return 'settings.n8nAgent.modelConnections.env.title';
+	if (!isModelConfigured.value) return 'settings.n8nAgent.modelConnections.empty.title';
+	return 'settings.n8nAgent.modelCredential.label';
+});
+/** Connections are saved and none is active, so the Assistant does not respond. */
+const modelSectionWarning = computed(
+	() => showModelConnectionRows.value && !isModelConfigured.value,
+);
 
 const searchValue = computed(() => {
 	if (isSearchEnvManaged.value) return i18n.baseText('instanceAi.onboarding.foundOnServer');
@@ -285,6 +341,13 @@ function permissionOptionsFor(key: keyof InstanceAiPermissions) {
 	return PERMISSION_OPTIONS;
 }
 
+function permissionItems(key: keyof InstanceAiPermissions) {
+	return permissionOptionsFor(key).map((option) => ({
+		value: option,
+		label: i18n.baseText(PERMISSION_OPTION_LABEL[option]),
+	}));
+}
+
 /** Exactly one dialog can be active; transitions between steps never observe an all-closed state. */
 const activeDialog = ref<InstanceAiConnectionKind | null>(null);
 /** True while walking through the missing setup items, so saving one dialog opens the next. */
@@ -306,10 +369,83 @@ function setDialogOpen(kind: InstanceAiConnectionKind, isOpen: boolean) {
 	}
 }
 
-function openModelDialog() {
+/** What the model dialog does. Without a mode, the dialog picks the mode from the saved state. */
+type ModelDialogMode = 'new' | 'edit' | 'model';
+const modelDialogMode = ref<ModelDialogMode>();
+const modelDialogConnectionId = ref<string>();
+/** The active connection when the dialog opened, to tell a switch from a model change. */
+let modelDialogPreviousActiveId: string | null = null;
+
+function openModelDialog(mode?: ModelDialogMode, connectionId?: string) {
 	if (isModelReadOnly.value) return;
 	setupChain.value = false;
+	modelDialogMode.value = mode;
+	modelDialogConnectionId.value = connectionId;
+	modelDialogPreviousActiveId = store.settings?.modelCredentialId ?? null;
 	activeDialog.value = 'model';
+}
+
+function showModelDialogResult() {
+	const mode = modelDialogMode.value;
+	if (mode === 'new') {
+		toast.showMessage({
+			title: i18n.baseText('settings.n8nAgent.modelConnections.toast.added'),
+			type: 'success',
+		});
+	} else if (mode === 'edit') {
+		toast.showMessage({
+			title: i18n.baseText('settings.n8nAgent.modelConnections.toast.saved'),
+			type: 'success',
+		});
+	} else if (mode === 'model' && modelDialogConnectionId.value !== modelDialogPreviousActiveId) {
+		const connection = modelConnections.value.find(
+			({ id }) => id === modelDialogConnectionId.value,
+		);
+		if (!connection) return;
+		toast.showMessage({
+			title: i18n.baseText('settings.n8nAgent.modelConnections.toast.setActive', {
+				interpolate: { name: connectionLabel(connection) },
+			}),
+			type: 'success',
+		});
+	}
+}
+
+function onConnectionAction(action: string, id: string) {
+	if (action === 'delete') askToDeleteConnection(id);
+	else openModelDialog(action === 'edit' ? 'edit' : 'model', id);
+}
+
+const connectionToDelete = ref<{ id: string; name: string } | null>(null);
+const isDeletingConnection = ref(false);
+
+function askToDeleteConnection(id: string) {
+	const connection = modelConnections.value.find((candidate) => candidate.id === id);
+	if (!connection || id === store.settings?.modelCredentialId) return;
+	connectionToDelete.value = { id, name: connectionLabel(connection) };
+}
+
+function onDeleteDialogOpenChange(open: boolean) {
+	if (!open && !isDeletingConnection.value) connectionToDelete.value = null;
+}
+
+async function deleteConnection() {
+	const connection = connectionToDelete.value;
+	if (!connection) return;
+	isDeletingConnection.value = true;
+	try {
+		if (!(await credentialsStore.deleteCredential({ id: connection.id }))) throw new Error();
+		await store.refreshInstanceModelCredentials();
+		toast.showMessage({
+			title: i18n.baseText('settings.n8nAgent.modelConnections.toast.deleted'),
+			type: 'success',
+		});
+	} catch (error) {
+		toast.showError(error, i18n.baseText('settings.n8nAgent.modelConnections.toast.deleteError'));
+	} finally {
+		isDeletingConnection.value = false;
+		connectionToDelete.value = null;
+	}
 }
 
 function openSandboxDialog() {
@@ -368,6 +504,10 @@ async function continueSetup() {
 	const next = await nextSetupDialog();
 	if (!setupChain.value) return;
 	setupChain.value = next !== null;
+	if (next === 'model') {
+		modelDialogMode.value = undefined;
+		modelDialogConnectionId.value = undefined;
+	}
 	activeDialog.value = next;
 	// The admin saves this credential in its dialog, so the walkthrough does not test it again.
 	if (next === 'model' || next === 'sandbox') credentialsToTest.delete(next);
@@ -376,8 +516,9 @@ async function continueSetup() {
 	isEnabling.value = false;
 }
 
-async function handleDialogSaved() {
+async function handleDialogSaved(kind: InstanceAiConnectionKind) {
 	if (setupChain.value) await continueSetup();
+	else if (kind === 'model') showModelDialogResult();
 }
 
 function credentialTypeLabel(type: string) {
@@ -392,18 +533,15 @@ async function enableEnvironmentSandboxIfNeeded(): Promise<boolean> {
 
 useSetupPageViewTelemetry('settings');
 
-// With approval modes on, Ask first can be confirmed by the automatic check of Auto mode.
-const permissionsDescription = computed(() => {
-	const description = i18n.baseText('settings.n8nAgent.permissions.description');
-	return store.approvalModesAvailable
-		? `${description} ${i18n.baseText('settings.n8nAgent.permissions.askFirst.description')}`
-		: description;
-});
+// Ask first can be confirmed by the automatic check of Auto mode.
+const permissionsDescription = computed(
+	() =>
+		`${i18n.baseText('settings.n8nAgent.permissions.description')} ${i18n.baseText('settings.n8nAgent.permissions.askFirst.description')}`,
+);
 
 onMounted(() => {
 	documentTitle.set(i18n.baseText('settings.n8nAgent'));
 	void store.fetch();
-	void store.fetchPreferences();
 	void credentialsStore.fetchCredentialTypes(false);
 });
 
@@ -455,6 +593,11 @@ function handleBrowserUseToggle(value: boolean) {
 	void store.save();
 }
 
+function handleSandboxEgressToggle(value: boolean) {
+	store.setField('sandboxEgressEnabled', value);
+	void store.save();
+}
+
 function handleCloudBrowserToggle(value: boolean) {
 	store.setField('cloudBrowserEnabled', value);
 	void store.save();
@@ -465,8 +608,10 @@ function handleMcpAccessToggle(value: boolean) {
 	void store.save();
 }
 
-function handlePermissionChange(key: keyof InstanceAiPermissions, value: InstanceAiPermissionMode) {
-	store.setPermission(key, value);
+function handlePermissionChange(key: keyof InstanceAiPermissions, value: SelectValue | undefined) {
+	const mode = permissionOptionsFor(key).find((option) => option === value);
+	if (mode === undefined) return;
+	store.setPermission(key, mode);
 	void store.save();
 }
 
@@ -565,17 +710,58 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 						@update:enabled="onEnabledChange"
 					/>
 				</N8nSettingsRowGroup>
-				<N8nSettingsRowGroup v-if="isEnabled && (showCredentialsRows || showSandboxRow)">
+			</N8nSettingsSection>
+
+			<!-- The connections have their own section, so a long list does not push the other settings apart. -->
+			<N8nSettingsSection
+				v-if="isEnabled && showCredentialsRows"
+				data-test-id="n8n-agent-model-section"
+			>
+				<!-- The title slot holds the whole header, so the button sits to the right of the title and the description. -->
+				<template #title>
+					<div :class="$style.sectionHeader">
+						<div :class="$style.sectionHeading">
+							<N8nText tag="h2" step="md" color="text-dark">
+								{{ i18n.baseText('settings.n8nAgent.modelCredential.label') }}
+							</N8nText>
+							<N8nText
+								size="small"
+								:color="modelSectionWarning ? 'warning' : 'text-base'"
+								data-test-id="n8n-agent-model-section-description"
+							>
+								{{
+									modelSectionWarning
+										? i18n.baseText('settings.n8nAgent.modelCredential.missing.description')
+										: i18n.baseText('settings.n8nAgent.modelConnections.description')
+								}}
+							</N8nText>
+						</div>
+						<N8nButton
+							v-if="showModelConnectionRows && store.canManageInstanceCredentials"
+							variant="outline"
+							size="medium"
+							:label="i18n.baseText('instanceAi.modelConnections.action.add')"
+							data-test-id="n8n-agent-model-connections-add"
+							@click="openModelDialog('new')"
+						/>
+					</div>
+				</template>
+				<ModelConnectionRows
+					v-if="showModelConnectionRows"
+					:connections="modelConnections"
+					:active-id="store.settings?.modelCredentialId ?? null"
+					:can-manage="store.canManageInstanceCredentials"
+					@action="onConnectionAction"
+				/>
+				<N8nSettingsRowGroup v-else>
 					<N8nSettingsRow
-						v-if="showCredentialsRows"
-						:class="{ [$style.dim]: isOff }"
-						:clickable="!isOff && isModelConfigured && !isModelReadOnly"
+						:clickable="isModelConfigured && !isModelReadOnly"
 						data-test-id="n8n-agent-model-row"
-						@click="openModelDialog"
+						@click="openModelDialog()"
 					>
 						<template #info>
 							<N8nText bold size="medium" color="text-dark">
-								{{ i18n.baseText('settings.n8nAgent.modelCredential.label') }}
+								{{ i18n.baseText(modelRowTitle) }}
 							</N8nText>
 							<N8nText
 								v-if="modelDescription"
@@ -585,7 +771,7 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 								{{ i18n.baseText(modelDescription.key) }}
 							</N8nText>
 						</template>
-						<template v-if="!isOff" #action>
+						<template #action>
 							<N8nButton
 								v-if="!isModelConfigured"
 								variant="solid"
@@ -606,11 +792,18 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 							<N8nSettingsRowConfigure v-else :value="modelValue" />
 						</template>
 					</N8nSettingsRow>
+				</N8nSettingsRowGroup>
+			</N8nSettingsSection>
 
+			<N8nSettingsSection
+				v-if="isEnabled && showSandboxRow"
+				:title="i18n.baseText('settings.n8nAgent.sandbox.label')"
+				:description="i18n.baseText('settings.n8nAgent.sandbox.description')"
+				data-test-id="n8n-agent-sandbox-section"
+			>
+				<N8nSettingsRowGroup>
 					<SandboxSettingsRow
-						v-if="showSandboxRow"
-						:class="{ [$style.dim]: isOff }"
-						:disabled="isOff"
+						titled
 						@configure="openSandboxDialog"
 						@enable="enableEnvironmentSandboxIfNeeded"
 					/>
@@ -672,6 +865,18 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 					</N8nSettingsRow>
 
 					<LockableSwitchSettingsRow
+						v-if="store.settings?.sandboxEnabled"
+						:title="i18n.baseText('settings.n8nAgent.sandboxEgress.label')"
+						:description="i18n.baseText('settings.n8nAgent.sandboxEgress.description')"
+						:enabled="!isOff && (store.settings?.sandboxEgressEnabled ?? true)"
+						:disabled="store.isSaving || isOff"
+						:lock-reason="isOff ? undefined : envManagedReason('sandboxEgressEnabled')"
+						switch-test-id="n8n-agent-sandbox-egress-toggle"
+						reason-test-id="n8n-agent-sandbox-egress-env-reason"
+						@update:enabled="handleSandboxEgressToggle"
+					/>
+
+					<LockableSwitchSettingsRow
 						:title="i18n.baseText('settings.n8nAgent.browserUse.label')"
 						:description="i18n.baseText('settings.n8nAgent.browserUse.description')"
 						:enabled="!isOff && (store.settings?.browserUseEnabled ?? true)"
@@ -705,20 +910,16 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 				:description="i18n.baseText('settings.n8nAgent.mcp.description')"
 			>
 				<N8nSettingsRowGroup>
-					<N8nSettingsRow
+					<LockableSwitchSettingsRow
 						:title="i18n.baseText('settings.n8nAgent.mcpAccess.label')"
 						:description="i18n.baseText('settings.n8nAgent.mcpAccess.description')"
-					>
-						<template #action>
-							<N8nSwitch
-								:model-value="!isOff && isMcpAccessEnabled"
-								:disabled="store.isSaving || isOff"
-								:aria-label="i18n.baseText('settings.n8nAgent.mcpAccess.label')"
-								data-test-id="n8n-agent-mcp-access-toggle"
-								@update:model-value="handleMcpAccessToggle"
-							/>
-						</template>
-					</N8nSettingsRow>
+						:enabled="!isOff && isMcpAccessEnabled"
+						:disabled="store.isSaving || isOff"
+						:lock-reason="isOff ? undefined : envManagedReason('mcpAccessEnabled')"
+						switch-test-id="n8n-agent-mcp-access-toggle"
+						reason-test-id="n8n-agent-mcp-access-env-reason"
+						@update:enabled="handleMcpAccessToggle"
+					/>
 				</N8nSettingsRowGroup>
 			</N8nSettingsSection>
 
@@ -756,24 +957,44 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 									<N8nText size="small" color="text-dark">
 										{{ i18n.baseText(`settings.n8nAgent.permissions.${key}` as BaseTextKey) }}
 									</N8nText>
-									<N8nSelect
-										:class="$style.permissionSelect"
-										:model-value="store.getPermission(key)"
-										size="small"
-										:disabled="store.isSaving || isGroupLocked(group)"
-										:data-test-id="`n8n-agent-permission-${key}`"
-										@update:model-value="
-											handlePermissionChange(key, $event as InstanceAiPermissionMode)
-										"
-									>
-										<N8nOption
-											v-for="option in permissionOptionsFor(key)"
-											:key="option"
-											:value="option"
-											:label="i18n.baseText(PERMISSION_OPTION_LABEL[option])"
-										/>
-									</N8nSelect>
+									<div :class="$style.permissionSelect">
+										<N8nTooltip
+											:disabled="!permissionEnvManagedReason(key)"
+											:content="permissionEnvManagedReason(key)"
+										>
+											<N8nSelect2
+												:items="permissionItems(key)"
+												:model-value="store.getPermission(key)"
+												size="small"
+												:disabled="
+													store.isSaving ||
+													isGroupLocked(group) ||
+													store.isEnvManagedPermission(key)
+												"
+												:aria-describedby="
+													store.isEnvManagedPermission(key)
+														? permissionEnvReasonId(group.id)
+														: undefined
+												"
+												:data-test-id="`n8n-agent-permission-${key}`"
+												@update:model-value="handlePermissionChange(key, $event)"
+											/>
+										</N8nTooltip>
+									</div>
 								</div>
+								<N8nText
+									v-if="group.keys.some((key) => store.isEnvManagedPermission(key))"
+									:id="permissionEnvReasonId(group.id)"
+									size="small"
+									color="text-light"
+									:data-test-id="`n8n-agent-permission-group-${group.id}-env-reason`"
+								>
+									{{
+										i18n.baseText('settings.n8nAgent.permissions.envManaged', {
+											interpolate: { envVar: INSTANCE_AI_PERMISSIONS_ENV_VAR },
+										})
+									}}
+								</N8nText>
 							</div>
 						</template>
 					</N8nSettingsRow>
@@ -857,22 +1078,18 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 				data-test-id="n8n-agent-model-training-section"
 			>
 				<N8nSettingsRowGroup>
-					<N8nSettingsRow
+					<LockableSwitchSettingsRow
 						:title="i18n.baseText('settings.n8nAgent.modelTraining.label')"
 						:description="i18n.baseText('settings.n8nAgent.modelTraining.description')"
 						:max-description-lines="3"
+						:enabled="isModelTrainingAllowed"
+						:disabled="!store.canManageAiUsage || isSavingModelTraining"
+						:lock-reason="modelTrainingEnvManagedReason"
 						data-test-id="n8n-agent-model-training-row"
-					>
-						<template #action>
-							<N8nSwitch
-								:model-value="isModelTrainingAllowed"
-								:disabled="!store.canManageAiUsage || isSavingModelTraining"
-								:aria-label="i18n.baseText('settings.n8nAgent.modelTraining.label')"
-								data-test-id="n8n-agent-model-training-toggle"
-								@update:model-value="handleModelTrainingToggle"
-							/>
-						</template>
-					</N8nSettingsRow>
+						switch-test-id="n8n-agent-model-training-toggle"
+						reason-test-id="n8n-agent-model-training-env-reason"
+						@update:enabled="handleModelTrainingToggle"
+					/>
 				</N8nSettingsRowGroup>
 			</N8nSettingsSection>
 
@@ -910,8 +1127,10 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 			kind="model"
 			:open="activeDialog === 'model'"
 			:setup="setupChain"
+			:model-mode="modelDialogMode"
+			:model-connection-id="modelDialogConnectionId"
 			@update:open="setDialogOpen('model', $event)"
-			@saved="handleDialogSaved"
+			@saved="handleDialogSaved('model')"
 		/>
 		<ConnectionDialog
 			v-if="showSandboxRow && !isSandboxEnvManaged"
@@ -919,7 +1138,7 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 			:open="activeDialog === 'sandbox'"
 			:setup="showCredentialsRows && setupChain"
 			@update:open="setDialogOpen('sandbox', $event)"
-			@saved="handleDialogSaved"
+			@saved="handleDialogSaved('sandbox')"
 		/>
 		<ConnectionDialog
 			v-if="showCredentialsRows && !isSearchEnvManaged"
@@ -927,7 +1146,23 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 			:open="activeDialog === 'search'"
 			:setup="setupChain"
 			@update:open="setDialogOpen('search', $event)"
-			@saved="handleDialogSaved"
+			@saved="handleDialogSaved('search')"
+		/>
+		<N8nAlertDialog
+			:open="connectionToDelete !== null"
+			:title="i18n.baseText('instanceAi.modelConnections.delete.title')"
+			:description="
+				i18n.baseText('instanceAi.modelConnections.delete.description', {
+					interpolate: { name: connectionToDelete?.name ?? '' },
+				})
+			"
+			:action-label="i18n.baseText('instanceAi.modelConnections.delete.confirm')"
+			action-variant="destructive"
+			:cancel-label="i18n.baseText('generic.cancel')"
+			:loading="isDeletingConnection"
+			data-test-id="n8n-agent-model-connection-delete-dialog"
+			@action="deleteConnection"
+			@update:open="onDeleteDialogOpenChange"
 		/>
 	</N8nSettingsLayout>
 </template>
@@ -937,6 +1172,21 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
+}
+
+// The header of the Model section: the title and the description on the left, the action on the right
+.sectionHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--sm);
+}
+
+.sectionHeading {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	min-width: 0;
 }
 
 .dim {
@@ -967,7 +1217,9 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 	gap: var(--spacing--sm);
 }
 
+// The select root is full width. This box keeps the control on the right.
+// The tooltip trigger must fill the box, or the select shrinks inside it.
 .permissionSelect {
-	width: 11rem;
+	flex: 0 0 11rem;
 }
 </style>

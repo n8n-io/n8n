@@ -119,6 +119,7 @@ import {
 	extractDateFilterConstraints,
 	findDateFilterViolations,
 	formatWriteLedger,
+	isMockErrorSentinel,
 	isPlaceholderHost,
 } from '../mock-handler';
 import { extractNodeConfig } from '../node-config';
@@ -982,6 +983,70 @@ describe('earlier writes ledger', () => {
 // Provider-shape normalization — deterministic backstop wired into the handler
 // ---------------------------------------------------------------------------
 
+describe('endless page loops', () => {
+	const driveRequest = {
+		url: 'https://www.googleapis.com/drive/v3/files',
+		method: 'GET',
+	} as IHttpRequestOptions;
+	const driveNode = { name: 'Drive', type: 'n8n-nodes-base.googleDrive' } as INode;
+
+	it('leaves out a null nextPageToken in a Google answer, as Google does on the last page', async () => {
+		llmSubmits({ type: 'json', body: { files: [{ id: 'f1' }], nextPageToken: null } });
+		const handler = createLlmMockHandler();
+
+		const result = await callHandler(handler, driveRequest, driveNode);
+
+		expect(result.body).toEqual({ files: [{ id: 'f1' }] });
+	});
+
+	it('keeps a null nextPageToken in an answer from a host that is not Google', async () => {
+		llmSubmits({ type: 'json', body: { items: [], nextPageToken: null } });
+		const handler = createLlmMockHandler();
+
+		const result = await callHandler(handler, {
+			url: 'https://api.mygoogleapis.com/v1/items',
+			method: 'GET',
+		} as IHttpRequestOptions);
+
+		expect(result.body).toEqual({ items: [], nextPageToken: null });
+	});
+
+	it('stops serving one cached answer after 200 repeats, with a mock error', async () => {
+		llmSubmits({ type: 'json', body: { files: [] } });
+		const handler = createLlmMockHandler();
+		await callHandler(handler, driveRequest, driveNode);
+
+		const repeats = await Promise.all(
+			Array.from({ length: 201 }, async () => await callHandler(handler, driveRequest, driveNode)),
+		);
+
+		expect(repeats.slice(0, 200).every((r) => !isMockErrorSentinel(r))).toBe(true);
+		expect(repeats[200].body).toMatchObject({ _evalMockError: true });
+		expect((repeats[200].body as { message: string }).message).toContain('200');
+	});
+
+	it('starts the repeat count again when the node sends a different request', async () => {
+		llmSubmits({ type: 'json', body: { files: [] } });
+		llmSubmits({ type: 'json', body: { files: [] } });
+		const handler = createLlmMockHandler();
+		const otherRequest = { ...driveRequest, qs: { q: 'other' } } as IHttpRequestOptions;
+		const repeat = async (times: number) =>
+			await Promise.all(
+				Array.from(
+					{ length: times },
+					async () => await callHandler(handler, driveRequest, driveNode),
+				),
+			);
+
+		await callHandler(handler, driveRequest, driveNode);
+		const before = await repeat(150);
+		await callHandler(handler, otherRequest, driveNode);
+		const after = await repeat(150);
+
+		expect([...before, ...after].every((r) => !isMockErrorSentinel(r))).toBe(true);
+	});
+});
+
 describe('provider-shape normalization', () => {
 	const geminiRequest = {
 		url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent',
@@ -1666,6 +1731,152 @@ describe('normalizeDriveResumableInit', () => {
 
 		expect(result.body).toEqual({ id: 'file123' });
 		expect(result.headers.location).toBeUndefined();
+	});
+});
+
+describe('S3 bucket location lookup', () => {
+	const s3Node = { name: 'List Bucket Files', type: 'n8n-nodes-base.awsS3' } as INode;
+	const bucketListing =
+		'<?xml version="1.0" encoding="UTF-8"?>\n<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Name>leads</Name><Contents><Key>leads.csv</Key></Contents></ListBucketResult>';
+
+	it.each([
+		{
+			label: 'location in qs',
+			request: {
+				url: 'https://leads.s3.eu-west-1.amazonaws.com/',
+				method: 'get',
+				qs: { location: '' },
+			},
+			region: 'eu-west-1',
+		},
+		{
+			label: 'location in the URL',
+			request: { url: 'https://leads.s3.us-east-1.amazonaws.com/?location=', method: 'GET' },
+			region: 'us-east-1',
+		},
+		{
+			label: 'host without a region, no method set',
+			request: { url: 'https://leads.s3.amazonaws.com/', qs: { location: '' } },
+			region: 'us-east-1',
+		},
+		{
+			label: 'path-style host for a bucket name with a dot',
+			request: {
+				url: 'https://s3.eu-central-1.amazonaws.com/my.leads',
+				method: 'GET',
+				qs: { location: '' },
+			},
+			region: 'eu-central-1',
+		},
+		{
+			label: 'path-style host without a region',
+			request: { url: 'https://s3.amazonaws.com/my.leads?location=', method: 'GET' },
+			region: 'us-east-1',
+		},
+		{
+			label: 'dual-stack host',
+			request: { url: 'https://leads.s3.dualstack.eu-west-1.amazonaws.com/?location=' },
+			region: 'eu-west-1',
+		},
+		{
+			label: 'FIPS host',
+			request: { url: 'https://leads.s3-fips.us-east-2.amazonaws.com/?location=' },
+			region: 'us-east-2',
+		},
+		{
+			label: 'FIPS dual-stack path-style host',
+			request: { url: 'https://s3-fips.dualstack.us-gov-west-1.amazonaws.com/my.leads?location=' },
+			region: 'us-gov-west-1',
+		},
+		{
+			label: 'legacy dash-region host',
+			request: { url: 'https://leads.s3-ap-southeast-2.amazonaws.com/?location=' },
+			region: 'ap-southeast-2',
+		},
+		{
+			label: 'bucket name shaped like a region, host without a region',
+			request: { url: 'https://eu-west-1.s3.amazonaws.com/?location=' },
+			region: 'us-east-1',
+		},
+	])(
+		'answers the region lookup with a LocationConstraint document ($label)',
+		async ({ request, region }) => {
+			llmSubmits({ type: 'text', textBody: bucketListing, contentType: 'application/xml' });
+			const handler = createLlmMockHandler();
+
+			const result = await callHandler(handler, request as IHttpRequestOptions, s3Node);
+
+			expect(result.body).toBe(
+				`<?xml version="1.0" encoding="UTF-8"?>\n<LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${region}</LocationConstraint>`,
+			);
+			expect(result.headers['content-type']).toBe('application/xml');
+		},
+	);
+
+	it.each([
+		{
+			label: 'the bucket listing itself',
+			request: { url: 'https://leads.s3.eu-west-1.amazonaws.com/', qs: { 'list-type': 2 } },
+		},
+		{
+			label: 'a write to the bucket',
+			request: {
+				url: 'https://leads.s3.eu-west-1.amazonaws.com/?location=',
+				method: 'PUT',
+			},
+		},
+		{
+			label: 'a location query to another AWS service',
+			request: { url: 'https://ec2.us-east-1.amazonaws.com/', qs: { location: '' } },
+		},
+		{
+			label: 'a location query to a host outside AWS',
+			request: { url: 'https://api.weather.test/v1/forecast?location=Berlin' },
+		},
+		{
+			label: 'a location query to an S3-compatible host outside AWS',
+			request: { url: 'https://leads.s3.wasabisys.com/?location=' },
+		},
+		{
+			label: 'a request whose URL does not parse',
+			request: { url: 'leads.s3.amazonaws.com/?location=' },
+		},
+	])('leaves $label to the model', async ({ request }) => {
+		llmSubmits({ type: 'text', textBody: bucketListing, contentType: 'application/xml' });
+		const handler = createLlmMockHandler();
+
+		const result = await callHandler(
+			handler,
+			{ method: 'GET', ...request } as IHttpRequestOptions,
+			s3Node,
+		);
+
+		expect(result.body).toBe(bucketListing);
+	});
+
+	it('keeps an error the model serves for the region lookup', async () => {
+		const noSuchBucket =
+			'<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>NoSuchBucket</Code></Error>';
+		llmSubmits({
+			type: 'error',
+			statusCode: 404,
+			textBody: noSuchBucket,
+			contentType: 'application/xml',
+		});
+		const handler = createLlmMockHandler();
+
+		const result = await callHandler(
+			handler,
+			{
+				url: 'https://leads.s3.eu-west-1.amazonaws.com/',
+				method: 'GET',
+				qs: { location: '' },
+			} as IHttpRequestOptions,
+			s3Node,
+		);
+
+		expect(result.statusCode).toBe(404);
+		expect(result.body).toBe(noSuchBucket);
 	});
 });
 

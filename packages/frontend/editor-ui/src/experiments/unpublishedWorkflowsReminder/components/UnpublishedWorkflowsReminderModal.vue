@@ -9,8 +9,8 @@ import {
 	N8nDialog,
 	N8nDialogBody,
 	N8nIcon,
-	N8nSettingsRow,
-	N8nSettingsRowGroup,
+	N8nItem,
+	N8nItemGroup,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
@@ -85,23 +85,26 @@ onMounted(() => {
 			<N8nText tag="p" color="text-base">
 				{{ i18n.baseText('experiments.unpublishedWorkflowsReminder.modal.description') }}
 			</N8nText>
-			<N8nSettingsRowGroup :class="$style.rows">
-				<N8nSettingsRow
+			<N8nItemGroup as="ul" :class="$style.rows">
+				<N8nItem
 					v-for="workflow in store.modalWorkflows"
 					:key="workflow.id"
-					:title="workflow.name"
-					:class="[$style.row, workflow.status === 'failed' && $style.failed]"
+					:class="$style.row"
 					data-test-id="unpublished-workflows-reminder-row"
 				>
-					<template #visual>
-						<N8nIcon
-							:icon="UNPUBLISHED_WORKFLOWS_REMINDER_STATUS_ICONS[workflow.status]"
-							size="large"
-						/>
+					<template #media>
+						<span :class="[$style.status, workflow.status === 'failed' && $style.failed]">
+							<N8nIcon
+								:icon="UNPUBLISHED_WORKFLOWS_REMINDER_STATUS_ICONS[workflow.status]"
+								size="large"
+							/>
+						</span>
 					</template>
-					<template #info>
-						<N8nText bold color="text-dark" :class="$style.name">{{ workflow.name }}</N8nText>
-						<N8nText size="small" color="text-light">
+					<template #title>
+						<N8nText bold step="sm" color="text-dark">{{ workflow.name }}</N8nText>
+					</template>
+					<template #description>
+						<N8nText step="sm" color="text-light">
 							<I18nT
 								v-if="workflow.status === 'ready'"
 								keypath="experiments.unpublishedWorkflowsReminder.status.readyTestedAt"
@@ -114,7 +117,7 @@ onMounted(() => {
 							</template>
 						</N8nText>
 					</template>
-					<template #action>
+					<template #actions>
 						<N8nButton
 							variant="outline"
 							:icon="workflow.status === 'ready' ? undefined : 'n8n-assistant'"
@@ -127,8 +130,8 @@ onMounted(() => {
 							{{ i18n.baseText(UNPUBLISHED_WORKFLOWS_REMINDER_CTA_KEYS[workflow.status]) }}
 						</N8nButton>
 					</template>
-				</N8nSettingsRow>
-			</N8nSettingsRowGroup>
+				</N8nItem>
+			</N8nItemGroup>
 		</N8nDialogBody>
 	</N8nDialog>
 </template>
@@ -140,19 +143,13 @@ onMounted(() => {
 	gap: var(--spacing--sm);
 }
 
-.name {
-	display: block;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-/* Rows sit flush in the dialog body, with full-width dividers and one above the first row. */
+/* Rows sit flush in the dialog body, with a divider above the first row. */
 .body .rows {
 	border: none;
 	border-top: var(--border-width) solid var(--border-color--subtle);
 	border-radius: 0;
 	background: transparent;
+	--n8n-item-group--shadow: none;
 	/* The group clips for its rounded corners. Without them, clipping only cuts the focus ring
 	   of the buttons at the right edge. */
 	overflow: visible;
@@ -162,22 +159,20 @@ onMounted(() => {
 	padding-inline: 0;
 }
 
-.row > [data-test-id='settings-row-divider'] {
-	left: 0;
-	right: 0;
-}
-
-/* Unpublished workflows stay neutral. Green would read as already published. The margin
-   widens the row gap to 12px, as in the design. */
-.row [data-test-id='settings-row-visual'] {
-	margin-inline-end: var(--spacing--4xs);
-	border-color: var(--border-color);
+/* Unpublished workflows stay neutral. Green would read as already published. */
+.status {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--spacing--xl);
+	height: var(--spacing--xl);
+	border: var(--border-width) solid var(--border-color);
 	border-radius: var(--radius--xs);
 	background: var(--background--subtle);
 	color: var(--text-color--subtle);
 }
 
-.failed [data-test-id='settings-row-visual'] {
+.failed {
 	border-color: var(--border-color--danger);
 	background: var(--background--danger);
 	color: var(--icon-color--danger);

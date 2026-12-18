@@ -122,8 +122,8 @@ describe('Instance AI prompt version requests', () => {
 		const base = { message: 'Build a workflow', timeZone: 'UTC' };
 		expect(InstanceAiSendMessageRequest.safeParse(base).success).toBe(true);
 		expect(
-			InstanceAiSendMessageRequest.parse({ ...base, promptVersion: ' concise@1 ' }).promptVersion,
-		).toBe('concise@1');
+			InstanceAiSendMessageRequest.parse({ ...base, promptVersion: ' default@1 ' }).promptVersion,
+		).toBe('default@1');
 		for (const promptVersion of ['', '   ', 'x'.repeat(129)]) {
 			expect(InstanceAiSendMessageRequest.safeParse({ ...base, promptVersion }).success).toBe(
 				false,
@@ -1930,5 +1930,59 @@ describe('instanceAiEvalAgentRunOptionsSchema pinned clock', () => {
 		{ now: '2027-09-13T09:00:00Z', timezone: '+05:00' },
 	])('rejects %o', (options) => {
 		expect(instanceAiEvalAgentRunOptionsSchema.safeParse(options).success).toBe(false);
+	});
+});
+
+describe('model connection target', () => {
+	const connection = { type: 'openAiApi', data: { apiKey: 'k' } };
+
+	it.each([
+		// Older clients send no target
+		{},
+		{ id: null },
+		{ id: 'credential-id' },
+		{ id: null, name: 'EU production', use: false },
+		{ id: 'credential-id', use: true },
+	])('accepts the target %o on a save and on a check', (target) => {
+		const modelConnection = { ...connection, ...target };
+
+		expect(
+			InstanceAiAdminSettingsUpdateRequest.safeParse({ modelConnection }).data?.modelConnection,
+		).toEqual(modelConnection);
+		expect(
+			InstanceAiVerifyModelRequest.safeParse({ connection: modelConnection }).data?.connection,
+		).toEqual(modelConnection);
+	});
+
+	it('trims the name of a connection', () => {
+		const modelConnection = { ...connection, name: '  EU production  ' };
+
+		expect(
+			InstanceAiAdminSettingsUpdateRequest.safeParse({ modelConnection }).data?.modelConnection
+				?.name,
+		).toBe('EU production');
+	});
+
+	it.each([
+		['a name of two characters after the trim', { name: ' EU ' }],
+		['a name of 129 characters', { name: 'a'.repeat(129) }],
+		['an empty target', { id: '' }],
+	])('rejects %s', (_case, target) => {
+		expect(
+			InstanceAiAdminSettingsUpdateRequest.safeParse({
+				modelConnection: { ...connection, ...target },
+			}).success,
+		).toBe(false);
+	});
+
+	it('keeps the target fields off the sandbox and search connections', () => {
+		const result = InstanceAiAdminSettingsUpdateRequest.safeParse({
+			searchConnection: { type: 'braveSearchApi', data: { apiKey: 'k' }, id: 'credential-id' },
+		});
+
+		expect(result.data?.searchConnection).toEqual({
+			type: 'braveSearchApi',
+			data: { apiKey: 'k' },
+		});
 	});
 });

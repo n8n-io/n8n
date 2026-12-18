@@ -5,6 +5,7 @@ import {
 	type AgentSimulationGym,
 	AgentSimulationGymProvider,
 	type AgentSimulationGymTenant,
+	type GymCredentialFields,
 	type GymRequest,
 	type GymResponse,
 } from '../gym/agent-simulation-gym';
@@ -13,6 +14,16 @@ import type { OutboundRequest, SimulatedAgent } from '../tool-simulation.contrac
 
 const VENDORS_BY_NODE: Record<string, string> = { 'n8n-nodes-base.slackTool': 'slack' };
 const VENDORS_BY_HOST: Record<string, string> = { 'slack.com': 'slack' };
+const CREDENTIAL_FIELDS: Record<string, GymCredentialFields> = {
+	slackApi: { vendor: 'slack', signingSecretField: 'signatureSecret' },
+	slackOAuth2Api: { vendor: 'slack', signingSecretField: 'signatureSecret' },
+	siteApi: { vendor: 'site', urlFields: { domain: 'https://gym.site.test' } },
+	slackSiteApi: {
+		vendor: 'slack',
+		signingSecretField: 'signatureSecret',
+		urlFields: { domain: 'https://gym.slack.test' },
+	},
+};
 
 /** A tenant that keeps Slack messages, so a later read sees an earlier write. */
 function fakeTenant(id: string): AgentSimulationGymTenant & { closed: boolean } {
@@ -35,6 +46,9 @@ function fakeTenant(id: string): AgentSimulationGymTenant & { closed: boolean } 
 			if (path === '/api/broken') throw new Error('engine crashed');
 			return { statusCode: 501, headers: {}, body: {} };
 		},
+		async signingSecret(vendor: string) {
+			return vendor === 'slack' ? `signing-secret-of-${id}` : undefined;
+		},
 		async close() {
 			this.closed = true;
 		},
@@ -46,6 +60,7 @@ function setup({ bound = true } = {}) {
 	const gym: AgentSimulationGym = {
 		vendorForNodeType: vi.fn(async (nodeType: string) => VENDORS_BY_NODE[nodeType]),
 		vendorForHost: vi.fn(async (host: string) => VENDORS_BY_HOST[host]),
+		credentialFields: vi.fn(async (credentialType: string) => CREDENTIAL_FIELDS[credentialType]),
 		openTenant: vi.fn(async (id: string) => {
 			const tenant = fakeTenant(id);
 			tenants.push(tenant);
@@ -166,6 +181,29 @@ describe('GymSimulationBackend', () => {
 			expect(reply).toMatchObject({ outcome: 'served', evidence: [evidence] });
 		},
 	);
+
+	it('tells the Gym which node sends the request, so the Gym can select the vendor', async () => {
+		const { backend, gym } = setup();
+		const world = await backend.openWorld(openInput);
+
+		await world.handleRequest(post('from the Slack node'), {
+			...call,
+			nodeType: 'n8n-nodes-base.slack',
+		});
+
+		expect(gym.vendorForHost).toHaveBeenCalledWith('slack.com', 'n8n-nodes-base.slack', undefined);
+	});
+
+	it('limits the Gym to the providers of the chat', async () => {
+		const { backend, gym } = setup();
+		const world = await backend.openWorld({ ...openInput, providers: ['slack'] });
+
+		await backend.describeTools(agent, { providers: ['slack'] });
+		await world.handleRequest(post('only Slack'), call);
+
+		expect(gym.vendorForNodeType).toHaveBeenCalledWith('n8n-nodes-base.slackTool', ['slack']);
+		expect(gym.vendorForHost).toHaveBeenCalledWith('slack.com', undefined, ['slack']);
+	});
 
 	it('keeps each set-cookie value apart instead of joining them into one cookie', async () => {
 		const { backend } = setup();
@@ -418,6 +456,24 @@ describe('GymSimulationBackend', () => {
 			expect(handle).not.toHaveBeenCalled();
 		});
 
+		it('closes the world when the tenant never finishes its close', async () => {
+			const { backend, gym, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			vi.spyOn(tenants[0], 'close').mockReturnValue(new Promise(() => {}));
+
+			const closed = backend.closeWorld(world.worldId);
+			const settled = expect(closed).rejects.toThrow('The test world did not answer in time.');
+			await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
+
+			await settled;
+			expect(vi.getTimerCount()).toBe(0);
+			await expect(world.handleRequest(post('after close'), call)).resolves.toEqual({
+				outcome: 'unavailable',
+				detail: 'The test world is closed.',
+			});
+			expect(gym.vendorForHost).not.toHaveBeenCalled();
+		});
+
 		it('waits for a slow reply that comes before the deadline', async () => {
 			const { backend, tenants } = setup();
 			const world = await backend.openWorld(openInput);
@@ -490,6 +546,205 @@ describe('GymSimulationBackend', () => {
 			await expect(backend.openWorld(openInput)).rejects.toThrow(
 				'No module provides the test world.',
 			);
+		});
+	});
+
+	describe('credential values of a world', () => {
+		it.each(['slackApi', 'slackOAuth2Api'])(
+			'gives %s the secret the tenant signs Slack events with',
+			async (credentialType) => {
+				const { backend } = setup();
+				const world = await backend.openWorld(openInput);
+
+				await expect(world.credentialValues?.(credentialType)).resolves.toEqual({
+					signatureSecret: `signing-secret-of-${world.worldId}`,
+				});
+			},
+		);
+
+		it('gives no value to a credential type without a signing secret', async () => {
+			const { backend } = setup();
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.credentialValues?.('githubApi')).resolves.toBeUndefined();
+		});
+
+		it('gives the fields that build the URL the values that the provider declares', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			const signingSecret = vi.spyOn(tenants[0], 'signingSecret');
+
+			await expect(world.credentialValues?.('siteApi')).resolves.toEqual({
+				domain: 'https://gym.site.test',
+			});
+			expect(signingSecret).not.toHaveBeenCalled();
+		});
+
+		it('asks the Gym only about the providers of the test chat', async () => {
+			const { backend, gym } = setup();
+			const world = await backend.openWorld({ ...openInput, providers: ['slack'] });
+
+			await world.credentialValues?.('slackApi');
+
+			expect(gym.credentialFields).toHaveBeenCalledWith('slackApi', ['slack']);
+		});
+
+		it('asks the tenant for no secret after the world closes', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			const signingSecret = vi.spyOn(tenants[0], 'signingSecret');
+			await backend.closeWorld(world.worldId);
+
+			await expect(world.credentialValues?.('slackApi')).resolves.toBeUndefined();
+			expect(signingSecret).not.toHaveBeenCalled();
+		});
+
+		it('gives no value when the world closes while the tenant looks up the secret', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			let answer: (secret: string) => void = () => {};
+			vi.spyOn(tenants[0], 'signingSecret').mockReturnValue(
+				new Promise((resolve) => {
+					answer = resolve;
+				}),
+			);
+
+			const values = world.credentialValues?.('slackApi');
+			await backend.closeWorld(world.worldId);
+			answer('secret-of-a-closed-world');
+
+			await expect(values).resolves.toBeUndefined();
+		});
+
+		it('gives no value when the tenant fails', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			vi.spyOn(tenants[0], 'signingSecret').mockRejectedValue(new Error('engine crashed'));
+
+			await expect(world.credentialValues?.('slackApi')).resolves.toBeUndefined();
+		});
+
+		it('keeps the URL fields when the secret lookup fails', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			vi.spyOn(tenants[0], 'signingSecret').mockRejectedValue(new Error('engine crashed'));
+
+			await expect(world.credentialValues?.('slackSiteApi')).resolves.toEqual({
+				domain: 'https://gym.slack.test',
+			});
+		});
+
+		it('gives the URL fields and the secret of a credential type that declares both', async () => {
+			const { backend } = setup();
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.credentialValues?.('slackSiteApi')).resolves.toEqual({
+				domain: 'https://gym.slack.test',
+				signatureSecret: `signing-secret-of-${world.worldId}`,
+			});
+		});
+
+		it('asks the tenant for no secret when the run already stopped', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			const signingSecret = vi.spyOn(tenants[0], 'signingSecret');
+			const run = new AbortController();
+			run.abort();
+
+			await expect(
+				world.credentialValues?.('slackApi', { signal: run.signal }),
+			).resolves.toBeUndefined();
+			expect(signingSecret).not.toHaveBeenCalled();
+		});
+
+		it('stops waiting for the secret when the run stops', async () => {
+			vi.useFakeTimers();
+			try {
+				const { backend, tenants } = setup();
+				const world = await backend.openWorld(openInput);
+				vi.spyOn(tenants[0], 'signingSecret').mockReturnValue(new Promise(() => {}));
+				const run = new AbortController();
+				let settled = false;
+
+				const values = world.credentialValues?.('slackApi', { signal: run.signal });
+				void values?.finally(() => {
+					settled = true;
+				});
+				run.abort();
+				await vi.advanceTimersByTimeAsync(0);
+
+				expect(settled).toBe(true);
+				await expect(values).resolves.toBeUndefined();
+				expect(vi.getTimerCount()).toBe(0);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('asks the tenant for no secret when the world closes during the field lookup', async () => {
+			const { backend, gym, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			const signingSecret = vi.spyOn(tenants[0], 'signingSecret');
+			let answer: (fields: GymCredentialFields) => void = () => {};
+			vi.mocked(gym.credentialFields).mockReturnValue(
+				new Promise((resolve) => {
+					answer = resolve;
+				}),
+			);
+
+			const values = world.credentialValues?.('slackApi');
+			await backend.closeWorld(world.worldId);
+			answer({ vendor: 'slack', signingSecretField: 'signatureSecret' });
+
+			await expect(values).resolves.toBeUndefined();
+			expect(signingSecret).not.toHaveBeenCalled();
+		});
+
+		it('waits one deadline for the whole lookup, not one for each step', async () => {
+			vi.useFakeTimers();
+			try {
+				const { backend, gym, tenants } = setup();
+				const world = await backend.openWorld(openInput);
+				vi.mocked(gym.credentialFields).mockImplementation(
+					async () =>
+						await new Promise((resolve) =>
+							setTimeout(
+								() => resolve({ vendor: 'slack', signingSecretField: 'signatureSecret' }),
+								GYM_CALL_TIMEOUT_MS - 1_000,
+							),
+						),
+				);
+				vi.spyOn(tenants[0], 'signingSecret').mockReturnValue(new Promise(() => {}));
+				let settled = false;
+
+				const values = world.credentialValues?.('slackApi');
+				void values?.finally(() => {
+					settled = true;
+				});
+				await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
+
+				expect(settled).toBe(true);
+				await expect(values).resolves.toBeUndefined();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('stops waiting at the deadline when the tenant never answers', async () => {
+			vi.useFakeTimers();
+			try {
+				const { backend, tenants } = setup();
+				const world = await backend.openWorld(openInput);
+				vi.spyOn(tenants[0], 'signingSecret').mockReturnValue(new Promise(() => {}));
+
+				const values = world.credentialValues?.('slackApi');
+				await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
+
+				await expect(values).resolves.toBeUndefined();
+				expect(vi.getTimerCount()).toBe(0);
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 	});
 });

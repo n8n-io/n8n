@@ -6,15 +6,23 @@ import { jsonParse } from 'n8n-workflow';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
-import { BadRequestError, InternalServerError } from '@n8n/errors';
+import { BadRequestError, InternalServerError, UserError } from '@n8n/errors';
+import { readWorkflowMetadataFile } from '@/modules/n8n-packages';
+import {
+	entityIdOfSegment,
+	PACKAGE_ENTITY_LAYOUT,
+	workflowMetadataFilePath,
+} from '@/modules/n8n-packages/io/manifest-entry';
+import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
 import type { ManifestEntry, PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
 import { containerMoves, isUnder, projectHolding, staleWorkflowTargets } from './branch-placement';
 import type { BranchLayout, ContainerMove } from './branch-placement';
-import { writeImportManifest } from './import-manifest-bridge';
+import { rewriteImportManifestAfterRemoval, writeImportManifest } from './import-manifest-bridge';
+import { isMissingDirectory } from './promotion-working-directory.service';
 import { PromotionsWorkflowsMovedCrossProjectError } from './promotions-selective-push.error';
 
 const selectivePushOptionsSchema = z.object({
@@ -76,6 +84,7 @@ export class WorkingCopyUpdater {
 	constructor(
 		private readonly instanceSettings: InstanceSettings,
 		private readonly logger: Logger,
+		private readonly packageImportConfig: PackageImportConfig,
 	) {
 		this.logger = this.logger.scoped('promotions');
 	}
@@ -138,6 +147,52 @@ export class WorkingCopyUpdater {
 	 */
 	async readBranchLayout(exportFolder: string): Promise<BranchLayout> {
 		return (await this.scanBranch(exportFolder)).state;
+	}
+
+	/**
+	 * Removes the folders that the branch names for the project ID, whatever the project is
+	 * called now, then writes the import manifest again. False when the branch does not hold
+	 * the project. `beforeWrite` runs just before the first removal and can stop it by throwing.
+	 */
+	async removeProjectFolder(
+		exportFolder: string,
+		projectId: string,
+		beforeWrite: () => void,
+	): Promise<boolean> {
+		const { directory } = PACKAGE_ENTITY_LAYOUT.projects;
+		const projectsFolder = await this.resolveContained(exportFolder, directory);
+		const entries = await fs
+			.readdir(projectsFolder, { withFileTypes: true })
+			.catch((error: unknown) => {
+				if (isMissingDirectory(error)) return null;
+				throw error;
+			});
+		// A symbolic link stays in the list, so the scan refuses it.
+		const folders = (entries ?? []).filter(
+			(entry) =>
+				(entry.isDirectory() || entry.isSymbolicLink()) &&
+				entityIdOfSegment(entry.name) === projectId,
+		);
+		if (folders.length === 0) return false;
+
+		const { state } = await this.scanBranch(exportFolder);
+		const targets = folders.map(({ name }) => `${directory}/${name}`);
+		const other = state.projects?.find(
+			({ id, target }) =>
+				id !== projectId && targets.some((t) => target === t || isUnder(target, t)),
+		);
+		if (other) {
+			throw new BadRequestError(
+				`"${other.target}" on the branch holds another project. Remove it and retry.`,
+			);
+		}
+
+		beforeWrite();
+		for (const folder of folders) {
+			await fs.rm(path.join(projectsFolder, folder.name), { recursive: true });
+		}
+		await rewriteImportManifestAfterRemoval(exportFolder, this.instanceSettings.instanceId);
+		return true;
 	}
 
 	private async scanBranch(exportFolder: string): Promise<ScannedBranch> {
@@ -296,6 +351,7 @@ export class WorkingCopyUpdater {
 	): Promise<ScannedBranch> {
 		try {
 			const branch = await this.scanBranch(exportFolder);
+			await this.assertMetadataOfOtherProjects(exportFolder, branch.state, selection.projectId);
 			this.assertDeletionsOnBranch(branch.state, selection);
 			this.assertNoCrossProjectMoves(branch.state, selection);
 			return branch;
@@ -304,6 +360,49 @@ export class WorkingCopyUpdater {
 			this.logger.error('Failed to scan the selective push working copy', { error });
 			throw new InternalServerError(
 				'Failed to apply the selection to the branch. Check the server logs for details.',
+			);
+		}
+	}
+
+	/**
+	 * The derive of the pushed slice checks the metadata file of each workflow of the project,
+	 * after the write. Apply reads the file of every workflow. A damaged file of another project
+	 * would pass this push and fail the next Apply, so check those files before the write. The
+	 * workflows come from the `workflow.json` files of the branch, not from `manifest.json`.
+	 */
+	private async assertMetadataOfOtherProjects(
+		exportFolder: string,
+		branch: BranchLayout,
+		projectId: string,
+	): Promise<void> {
+		const projectTarget = branch.projects?.find((p) => p.id === projectId)?.target;
+		const others = (branch.workflows ?? []).filter(
+			({ target }) => !projectTarget || !isUnder(target, projectTarget),
+		);
+		if (others.length === 0) return;
+
+		const base = await this.resolveContained(exportFolder, '.');
+		const source = { readFile: async (file: string) => await fs.readFile(path.join(base, file)) };
+		for (const { target } of others) {
+			await this.assertWithinEntryLimit(base, workflowMetadataFilePath(target));
+			try {
+				await readWorkflowMetadataFile(source, target);
+			} catch (error) {
+				if (error instanceof UserError) throw new BadRequestError(error.message);
+				throw error;
+			}
+		}
+	}
+
+	/**
+	 * Apply refuses a file above the per-file import limit before it reads it, with this message.
+	 * A missing file passes here, so the metadata read names it as missing.
+	 */
+	private async assertWithinEntryLimit(base: string, entryPath: string): Promise<void> {
+		const stats = await fs.lstat(path.join(base, entryPath)).catch(() => null);
+		if (stats && stats.size > this.packageImportConfig.maxEntryBytes) {
+			throw new BadRequestError(
+				`Package entry "${entryPath}" exceeds the maximum allowed uncompressed size per entry`,
 			);
 		}
 	}
