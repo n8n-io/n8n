@@ -1135,6 +1135,8 @@ const isSafeTestingEnabled = useAgentSafeTestingFlag();
 const panelChatMode = computed<'test' | undefined>(() =>
 	isSafeTestingEnabled.value ? 'test' : undefined,
 );
+/** Test scenarios are cached for each saved agent version. */
+const testScenariosVersionKey = computed(() => agent.value?.versionId ?? configHash.value ?? null);
 const heldActionsState = useAgentHeldActions({
 	projectId,
 	agentId,
@@ -3930,19 +3932,25 @@ useKeybindings({
 					@schedule-test-chat="startNewPreviewSession"
 					@update:streaming="standalonePreviewStreaming = $event"
 				>
-					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt, simulationBackend }">
 						<AgentTestRunEmptyState
 							:agent-config="localConfig"
-							:agent-name="localConfig?.name || agentName"
+							:project-id="projectId"
+							:agent-id="agentId"
+							:version-key="testScenariosVersionKey"
+							:before-generate="beforeTestScenariosGenerate"
+							:simulation-backend="simulationBackend"
 							@select-prompt="sendPrompt"
 						/>
 					</template>
 					<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
 						<AgentHeldActionsTray
+							:agent-id="agentId"
 							:reply-id="groupId"
 							:actions="extractHeldActions(toolCalls)"
 							:committed="heldActionsState.committedByReply.value[groupId]"
 							:busy="heldActionsState.committingReplyId.value === groupId"
+							:complete="complete"
 							:run-disabled="!complete || !effectiveSessionId"
 							@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
 						/>
@@ -4100,10 +4108,17 @@ useKeybindings({
 							@schedule-test-run-again="onRunScheduleTestAgain"
 							@schedule-test-chat="startNewPreviewSession"
 						>
-							<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
+							<template
+								v-if="isSafeTestingEnabled"
+								#empty-state="{ sendPrompt, simulationBackend }"
+							>
 								<AgentTestRunEmptyState
 									:agent-config="localConfig"
-									:agent-name="localConfig?.name || agentName"
+									:project-id="projectId"
+									:agent-id="agentId"
+									:version-key="testScenariosVersionKey"
+									:before-generate="beforeTestScenariosGenerate"
+									:simulation-backend="simulationBackend"
 									@select-prompt="sendPrompt"
 								/>
 							</template>
@@ -4112,10 +4127,12 @@ useKeybindings({
 							</template>
 							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
 								<AgentHeldActionsTray
+									:agent-id="agentId"
 									:reply-id="groupId"
 									:actions="extractHeldActions(toolCalls)"
 									:committed="heldActionsState.committedByReply.value[groupId]"
 									:busy="heldActionsState.committingReplyId.value === groupId"
+									:complete="complete"
 									:run-disabled="!complete || !effectiveSessionId"
 									@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
 								/>

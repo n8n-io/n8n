@@ -192,6 +192,54 @@ describe('saving and restoring a Gym world', () => {
 		}
 	});
 
+	it('restores a world again while an import of it that passed the deadline still runs', async () => {
+		vi.useFakeTimers();
+		try {
+			// Like the TypeScript AI Gym: an import waits for its services, then takes the tenant
+			// ID, and fails when a live tenant holds that ID.
+			const live = new Set<string>();
+			let loadServices!: () => void;
+			const servicesLoaded = new Promise<void>((resolve) => (loadServices = resolve));
+			const gym = mock<AgentSimulationGym>({
+				importTenant: vi.fn(async (id: string) => {
+					await servicesLoaded;
+					if (live.has(id)) throw new Error(`tenant ${id} already exists`);
+					live.add(id);
+					return mock<AgentSimulationGymTenant>({
+						id,
+						close: vi.fn(async () => {
+							live.delete(id);
+						}),
+					});
+				}),
+			});
+			const provider = new AgentSimulationGymProvider();
+			provider.bind(gym);
+			const logger = mock<Logger>();
+			logger.scoped.mockReturnValue(logger);
+			const backend = new GymSimulationBackend(
+				provider,
+				logger,
+				new SimulationBackendRegistry(),
+				mock<TelemetryProxy>(),
+			);
+
+			const first = backend.restoreWorld('world-1', {}, openInput);
+			const failed = expect(first).rejects.toThrow('did not answer in time');
+			await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
+			await failed;
+
+			const retry = backend.restoreWorld('world-1', {}, openInput);
+			loadServices();
+
+			await expect(retry).resolves.toMatchObject({ worldId: 'world-1' });
+			expect(gym.importTenant).toHaveBeenCalledTimes(2);
+			expect([...live]).toEqual(['world-1']);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('cannot save or restore with a Gym that has no export and import', async () => {
 		const tenant = mock<AgentSimulationGymTenant>({ id: 'tenant-1', export: undefined });
 		const gym = mock<AgentSimulationGym>({ importTenant: undefined });

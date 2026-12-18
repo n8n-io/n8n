@@ -39,15 +39,6 @@ const PER_REQUEST_KINDS = new Set<SimulatedTool['kind']>(['workflow']);
 
 const HTTP_SCHEMES = new Set(['http:', 'https:']);
 
-/**
- * Credential types with a field for the secret that the service signs its events with. The
- * trigger node of the service checks an event against this field.
- */
-const SIGNING_SECRET_FIELDS: Record<string, { vendor: string; field: string }> = {
-	slackApi: { vendor: 'slack', field: 'signatureSecret' },
-	slackOAuth2Api: { vendor: 'slack', field: 'signatureSecret' },
-};
-
 /** A Gym call that does not settle in this time is reported as unavailable. */
 export const GYM_CALL_TIMEOUT_MS = 30_000;
 
@@ -85,6 +76,13 @@ export class GymSimulationBackend implements SimulationBackend {
 
 	/** Worlds of the LLM mock that this backend opened because the Gym did not load. */
 	private readonly fallbackOnlyWorlds = new Set<string>();
+
+	/**
+	 * The imports that passed their deadline, by world ID. Each one ends when the tenant that it
+	 * opens is closed. The Gym cannot import a tenant ID that is in use, so a new import of the
+	 * world waits for it.
+	 */
+	private readonly lateImports = new Map<string, Promise<void>>();
 
 	constructor(
 		private readonly gymProvider: AgentSimulationGymProvider,
@@ -203,21 +201,34 @@ export class GymSimulationBackend implements SimulationBackend {
 	): Promise<SimulationWorld> {
 		const gym = this.gymProvider.get();
 		if (!gym) throw new UnexpectedError(GYM_MISSING);
-		if (!gym.importTenant) {
+		const importTenant = gym.importTenant?.bind(gym);
+		if (!importTenant) {
 			throw new OperationalError('The test world of this instance cannot restore a saved world.');
 		}
 		// This main can still hold an older copy of the world. The Gym cannot import a tenant ID
 		// that is in use, so the older copy closes first.
 		await this.closeWorld(worldId);
-		const importing = gym.importTenant(worldId, saved);
+		// An earlier restore of this world can pass its deadline while its import still runs. That
+		// import can still open the tenant ID, so this import starts after its tenant is closed.
+		const earlier = this.lateImports.get(worldId);
+		const importing = (async () => {
+			await earlier;
+			return await importTenant(worldId, saved);
+		})();
 		try {
 			return this.worldOf(gym, await beforeDeadline(importing), input);
 		} catch (error) {
 			// The import cannot stop. A tenant that it opens after the deadline is closed at once.
-			void importing.then(
-				async (late) => await late.close(),
-				() => undefined,
-			);
+			const late: Promise<void> = importing
+				.then(
+					async (tenant) => await tenant.close(),
+					() => undefined,
+				)
+				.catch(() => undefined)
+				.finally(() => {
+					if (this.lateImports.get(worldId) === late) this.lateImports.delete(worldId);
+				});
+			this.lateImports.set(worldId, late);
 			throw error;
 		}
 	}
@@ -234,7 +245,7 @@ export class GymSimulationBackend implements SimulationBackend {
 			backend: this.id,
 			handleRequest: async (request, call) => await this.handleRequest(gym, world, request, call),
 			credentialValues: async (credentialType, call) =>
-				await this.credentialValues(tenant, credentialType, call?.signal),
+				await this.credentialValues(gym, tenant, credentialType, input.providers, call?.signal),
 		};
 	}
 
@@ -268,22 +279,54 @@ export class GymSimulationBackend implements SimulationBackend {
 	}
 
 	/**
+	 * The values that the provider of the vendor declares for a credential type: the fields that
+	 * the node builds its URL from, and the secret that the trigger node checks events with.
+	 *
 	 * A tool waits for these values before it sends a request. So a Gym that fails or never
 	 * settles gives no value: the credential keeps its placeholder and the tool call goes on.
 	 * A stopped run neither starts nor waits for the lookup.
 	 */
 	private async credentialValues(
+		gym: AgentSimulationGym,
 		tenant: AgentSimulationGymTenant,
 		credentialType: string,
+		providers: string[] | undefined,
 		signal: AbortSignal | undefined,
 	): Promise<Record<string, string> | undefined> {
-		const signing = SIGNING_SECRET_FIELDS[credentialType];
-		if (!signing || signal?.aborted || !this.isOpen(tenant)) return undefined;
+		if (signal?.aborted || !this.isOpen(tenant)) return undefined;
+		// One deadline for the whole lookup, so a Gym that never settles holds the tool call once.
+		const deadline = new AbortController();
+		const timer = setTimeout(() => deadline.abort(), GYM_CALL_TIMEOUT_MS);
 		try {
-			const secret = await beforeDeadline(tenant.signingSecret(signing.vendor), signal);
-			// closeWorld can run while the tenant looks up the secret.
-			if (!secret || !this.isOpen(tenant)) return undefined;
-			return { [signing.field]: secret };
+			const fields = await untilSettled(
+				gym.credentialFields(credentialType, providers),
+				signal,
+				deadline.signal,
+			);
+			if (!fields) return undefined;
+			const values: Record<string, string> = { ...fields.urlFields };
+			if (fields.signingSecretField) {
+				// The run can stop, or closeWorld can run, while the Gym looks up the fields.
+				if (signal?.aborted || !this.isOpen(tenant)) return undefined;
+				// A failed secret lookup must not drop the URL fields: the tool still needs its host.
+				try {
+					const secret = await untilSettled(
+						tenant.signingSecret(fields.vendor),
+						signal,
+						deadline.signal,
+					);
+					if (secret) values[fields.signingSecretField] = secret;
+				} catch (error) {
+					if (signal?.aborted) return undefined;
+					this.logger.warn('The test world gave no signing secret', {
+						credentialType,
+						error: error instanceof Error ? error.message : String(error),
+					});
+				}
+			}
+			// closeWorld can run while the tenant looks up the values.
+			if (!this.isOpen(tenant) || Object.keys(values).length === 0) return undefined;
+			return values;
 		} catch (error) {
 			if (signal?.aborted) return undefined;
 			this.logger.warn('The test world gave no credential value', {
@@ -291,6 +334,8 @@ export class GymSimulationBackend implements SimulationBackend {
 				error: error instanceof Error ? error.message : String(error),
 			});
 			return undefined;
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 

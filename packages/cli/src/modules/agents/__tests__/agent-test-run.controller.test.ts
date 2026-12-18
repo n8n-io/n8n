@@ -6,7 +6,7 @@ import {
 	AgentTestWorldResourceMapperFieldsRequestDto,
 } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { EventService, Publisher } from '@n8n/backend-services';
+import type { EventService, Publisher, TelemetryProxy } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
 import type { AuthenticatedRequest, User } from '@n8n/db';
 import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
@@ -354,7 +354,12 @@ describe('AgentTestRunController', () => {
 		const runtimeCache = mock<AgentRuntimeCacheService>();
 		runtimeCache.getRuntime.mockResolvedValue(mock<AgentRuntime>({ agent }));
 
-		const commitService = new HeldActionCommitService(mock<Logger>(), sessions, runtimeCache);
+		const commitService = new HeldActionCommitService(
+			mock<Logger>(),
+			sessions,
+			runtimeCache,
+			mock<TelemetryProxy>(),
+		);
 		const controller = new AgentTestRunController(
 			mock<SafeTestingFlagGate>(),
 			sessions,

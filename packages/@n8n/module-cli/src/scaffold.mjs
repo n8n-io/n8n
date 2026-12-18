@@ -33,22 +33,21 @@ export const substitutionsFor = (name) => {
 	};
 };
 
-/** Reads `templates/<stack>/<file>` and writes the result into the new package. */
+/** Reads `templates/<stack>/<template>` and gives back its text with each `{{key}}` replaced. */
+export const renderTemplate = (templateDir, template, substitutions) =>
+	readFileSync(join(templateDir, template), 'utf8').replace(/\{\{(\w+)\}\}/g, (_match, key) => {
+		if (!(key in substitutions)) {
+			throw new ScaffoldError(`Template ${template} uses unknown {{${key}}}`);
+		}
+		return substitutions[key];
+	});
+
+/** Renders each template and writes the result into the new package. */
 export const writeTemplates = (templateDir, targetDir, files, substitutions) => {
 	for (const [template, target] of files) {
-		const body = readFileSync(join(templateDir, template), 'utf8').replace(
-			/\{\{(\w+)\}\}/g,
-			(_match, key) => {
-				if (!(key in substitutions)) {
-					throw new ScaffoldError(`Template ${template} uses unknown {{${key}}}`);
-				}
-				return substitutions[key];
-			},
-		);
-
 		const absolute = join(targetDir, target);
 		mkdirSync(dirname(absolute), { recursive: true });
-		writeFileSync(absolute, body);
+		writeFileSync(absolute, renderTemplate(templateDir, template, substitutions));
 	}
 };
 

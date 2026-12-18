@@ -57,9 +57,9 @@ describe('McpServerSnapshotService', () => {
 		const { service, gate, servers, tools, connections, blocks, toolsService } = setup();
 		gate.isEnabled.mockResolvedValue(true);
 		servers.listActiveForSnapshot.mockResolvedValue([
-			{ id: 's1', projectId: 'p1' },
-			{ id: 's2', projectId: 'p1' },
-			{ id: 's3', projectId: 'p2' },
+			{ id: 's1', projectId: 'p1', versionId: 'v-s1' },
+			{ id: 's2', projectId: 'p1', versionId: 'v-s2' },
+			{ id: 's3', projectId: 'p2', versionId: 'v-s3' },
 		]);
 		servers.countServersWithoutTools.mockResolvedValue(1);
 		tools.listByActiveServers.mockResolvedValue([

@@ -150,6 +150,11 @@ export const ClaimMappingSchema = z.object({
 	scopes: claimSource.default('scope'),
 	/** Tells the logins of one service account apart. The default is the token id. */
 	subIdentity: claimName.default('jti'),
+	/**
+	 * `person` or `service`. When absent, n8n detects a machine token from its claims. No default:
+	 * a stored document must not freeze the detection rules.
+	 */
+	kind: claimSource.optional(),
 });
 export type ClaimMapping = z.infer<typeof ClaimMappingSchema>;
 
@@ -171,7 +176,12 @@ const IdentityV1Schema = z.object({
 	missingSubIdentity: z.enum(['accept', 'refuse']).default('accept'),
 });
 export const IdentitySchema = IdentityV1Schema.extend({
-	provision: z.object({ person: z.enum(['off', 'jit']).default('off') }).prefault({}),
+	provision: z
+		.object({
+			person: z.enum(['off', 'jit']).default('off'),
+			service: z.enum(['off', 'jit']).default('off'),
+		})
+		.prefault({}),
 });
 export type TrustedSourceIdentity = z.infer<typeof IdentitySchema>;
 
@@ -310,6 +320,8 @@ export const TrustedSourceConfigSchema = z
 		const { authentication, identity } = config;
 		const provisionPerson =
 			config.version === 1 ? config.identity.provision.human : config.identity.provision.person;
+		// Stryker disable next-line ConditionalExpression,StringLiteral: a v1 document has no service setting, so the branch only narrows the type
+		const provisionService = config.version === 1 ? 'off' : config.identity.provision.service;
 		if (
 			authentication.type === 'oauth2' &&
 			authentication.discovery.mode === 'manual' &&
@@ -342,7 +354,10 @@ export const TrustedSourceConfigSchema = z
 				path: ['identity', 'linkByEmail'],
 			});
 		}
-		if (provisionPerson === 'jit' && identity.roleMapping.mode === 'off') {
+		if (
+			(provisionPerson === 'jit' || provisionService === 'jit') &&
+			identity.roleMapping.mode === 'off'
+		) {
 			ctx.addIssue({
 				code: 'custom',
 				message: 'jit provisioning requires a role-mapping mode',
@@ -470,7 +485,7 @@ export const configMigrations: Record<number, ConfigMigration> = {
 					: config.surfaces,
 			identity: {
 				...config.identity,
-				provision: { person: config.identity.provision.human },
+				provision: { person: config.identity.provision.human, service: 'off' },
 			},
 		};
 	},

@@ -16,14 +16,18 @@ parameters:
         - user
         - project
         - instance
+      description: Return only the preferences of this scope
     required: false
+    description: Return only the preferences of this scope
     name: scope
     in: query
   - schema:
       type: string
       minLength: 1
       maxLength: 36
+      description: Return only the preferences of this project. Use it with no scope or with the `project` scope.
     required: false
+    description: Return only the preferences of this project. Use it with no scope or with the `project` scope.
     name: projectId
     in: query
 responses:
