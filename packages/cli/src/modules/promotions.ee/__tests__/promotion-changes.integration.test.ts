@@ -1625,6 +1625,39 @@ describe('resources in the preview', () => {
 		}
 	}, 30_000);
 
+	it('lists a credential that was deleted after the Promote preview as missing, not hidden', async () => {
+		const owner = await createOwner();
+		const project = await createTeamProject('Billing', owner);
+		const environments = await createInstanceEnvironments(['promote']);
+		await exportPreviewBaseline(environments.promote, owner);
+		const credential = await saveCredential(
+			{
+				name: 'Billing API',
+				type: 'httpHeaderAuth',
+				data: { name: 'Authorization', value: '={{ $json.token }}' },
+			},
+			{ project, role: 'credential:owner' },
+		);
+		const projectAdmin = await createProjectMemberWithAccess(owner, project, 'project:admin', {
+			whoCanPromote: 'projectAdmins',
+		});
+		const agent = server.publicApiAgentWithCookie(projectAdmin);
+		const endpoint = `/promotions/projects/${project.id}/changes/promote`;
+		const key = `credential:${credential.id}`;
+		const summary = (await agent.get(endpoint).expect(200)).body;
+		expect(summary.resources).toEqual(
+			expect.arrayContaining([expect.objectContaining({ key, change: 'added' })]),
+		);
+
+		await Container.get(CredentialsRepository).delete(credential.id);
+		const { body } = await agent
+			.post(`${endpoint}/details`)
+			.send({ commitSha: summary.commitSha, keys: [key, 'credential:'] })
+			.expect(200);
+
+		expect(body).toEqual({ details: [], missingKeys: [key, 'credential:'], hiddenKeys: [] });
+	}, 30_000);
+
 	it('shows on Apply a credential that was promoted without a workflow and that this instance lacks', async () => {
 		const owner = await createOwner();
 		const project = await createTeamProject('Billing', owner);
@@ -1644,31 +1677,38 @@ describe('resources in the preview', () => {
 			credentialIds: [credential.id],
 		});
 		await Container.get(CredentialsRepository).delete(credential.id);
-		const agent = server.publicApiAgentWithCookie(owner);
+		// A project admin has no global credential:read, and the credential is not on this instance.
+		const projectAdmin = await createProjectMemberWithAccess(owner, project, 'project:admin', {
+			whoCanApply: 'projectAdmins',
+		});
 		const endpoint = `/promotions/projects/${project.id}/changes/apply`;
 		const key = `credential:${credential.id}`;
-		const summary = (await agent.get(endpoint).expect(200)).body;
 
-		expect(summary.resources).toEqual(
-			expect.arrayContaining([expect.objectContaining({ key, change: 'added' })]),
-		);
+		for (const user of [owner, projectAdmin]) {
+			const agent = server.publicApiAgentWithCookie(user);
+			const summary = (await agent.get(endpoint).expect(200)).body;
 
-		const { body } = await agent
-			.post(`${endpoint}/details`)
-			.send({ commitSha: summary.commitSha, keys: [key] })
-			.expect(200);
+			expect(summary.resources).toEqual(
+				expect.arrayContaining([expect.objectContaining({ key, change: 'added' })]),
+			);
 
-		expect(body).toEqual({
-			missingKeys: [],
-			hiddenKeys: [],
-			details: [
-				expect.objectContaining({
-					key,
-					before: null,
-					after: expect.objectContaining({ id: credential.id, name: 'Billing API' }),
-				}),
-			],
-		});
+			const { body } = await agent
+				.post(`${endpoint}/details`)
+				.send({ commitSha: summary.commitSha, keys: [key] })
+				.expect(200);
+
+			expect(body).toEqual({
+				missingKeys: [],
+				hiddenKeys: [],
+				details: [
+					expect.objectContaining({
+						key,
+						before: null,
+						after: expect.objectContaining({ id: credential.id, name: 'Billing API' }),
+					}),
+				],
+			});
+		}
 	}, 30_000);
 
 	it('returns both sides of a project whose id has a colon', async () => {

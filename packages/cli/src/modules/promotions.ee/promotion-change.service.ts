@@ -27,6 +27,7 @@ import { diffDataTableSchema } from '@/modules/n8n-packages/entities/data-table/
 import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
 import { PACKAGE_ENTITY_LAYOUT, entityIdOfSegment } from '@/modules/n8n-packages/io/manifest-entry';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
+import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { NO_APPLY_PACKAGE_MESSAGE } from './constants';
@@ -209,7 +210,17 @@ export class PromotionChangeService {
 			},
 			projectId,
 		);
-		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex);
+		// The summary lists the visible credentials, so their details need no other check. On Apply,
+		// such a credential can be one that this instance lacks, and that the scope check rejects.
+		const visibleKeys = new Set(
+			[...visibleCredentialIds].map((id) => resourceKey('credential', id)),
+		);
+		const hiddenKeys = await unreadableCredentialKeys(
+			user,
+			keys.filter((key) => !visibleKeys.has(key)),
+			namedCredentialIds(branchPackage?.manifest),
+			branchIndex,
+		);
 		// A resource can disappear after the summary, for example when a local workflow is deleted.
 		const missingKeys = keys.filter(
 			(key) => !hiddenKeys.has(key) && !branchIndex.has(key) && !instanceIndex.has(key),
@@ -270,7 +281,13 @@ export class PromotionChangeService {
 			{ manifest: instance.manifest, blobByPath: blobsByPath(instance.files) },
 			projectIds,
 		);
-		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex, instanceIndex);
+		const hiddenKeys = await unreadableCredentialKeys(
+			user,
+			keys,
+			namedCredentialIds(branchManifest),
+			branchIndex,
+			instanceIndex,
+		);
 		const unindexed = keys.filter((key) => !branchIndex.has(key) && !instanceIndex.has(key));
 		// A deleted project also deletes its data tables that no workflow uses. The preview shows
 		// their schema, so the detail holds their current content.
@@ -414,6 +431,7 @@ export class PromotionChangeService {
 export async function unreadableCredentialKeys(
 	user: User,
 	keys: readonly string[],
+	branchCredentialIds: ReadonlySet<string>,
 	primaryIndex: SideIndex,
 	fallbackIndex?: SideIndex,
 ): Promise<Set<string>> {
@@ -421,12 +439,14 @@ export async function unreadableCredentialKeys(
 	const credentialPrefix = resourceKey('credential', '');
 	for (const key of keys) {
 		const resource = primaryIndex.get(key) ?? fallbackIndex?.get(key);
-		// A side can leave out a credential of another project. Its key still names it.
+		// A side can leave out a credential of another project that the branch holds. Its key
+		// still names it. A key that the branch does not hold is missing, not hidden.
+		const keyId = key.startsWith(credentialPrefix) ? key.slice(credentialPrefix.length) : '';
 		const credentialId =
 			resource?.type === 'credential'
 				? resource.id
-				: !resource && key.startsWith(credentialPrefix)
-					? key.slice(credentialPrefix.length)
+				: !resource && branchCredentialIds.has(keyId)
+					? keyId
 					: undefined;
 		if (credentialId === undefined) continue;
 		const canRead = await userHasScopes(user, ['credential:read'], false, {
@@ -439,6 +459,14 @@ export async function unreadableCredentialKeys(
 		if (!canRead) hidden.add(key);
 	}
 	return hidden;
+}
+
+/** The credentials that a branch manifest names: its own files and the ones its workflows require. */
+export function namedCredentialIds(manifest: PackageManifest | null | undefined): Set<string> {
+	return new Set([
+		...(manifest?.credentials ?? []).map(({ id }) => id),
+		...(manifest?.requirements?.credentials ?? []).map(({ id }) => id),
+	]);
 }
 
 /** The credentials of a derived package by id. Its reader drops the values that do not travel. */
