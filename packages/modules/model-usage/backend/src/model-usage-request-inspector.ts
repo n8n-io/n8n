@@ -24,6 +24,11 @@ const USAGE_STREAM_TYPES = [
 	'application/vnd.amazon.eventstream',
 ];
 
+/** Takes the records of model calls, and counts the calls whose response held no usage. */
+export interface ModelCallRecorder extends ModelUsageSink {
+	countCallWithoutUsage(apiFormat: string): void;
+}
+
 /** Vertex AI serves Anthropic models on its own path, as a host with its own prices. */
 const VERTEX_ANTHROPIC_PATH = /\/publishers\/anthropic\/models\//;
 
@@ -46,12 +51,12 @@ function billedProvider(request: ModelUsageRequest, call: DetectedModelCall, usa
 
 /**
  * Returns an inspector for a node request that is a model call, else `undefined`. The inspector
- * reads the usage from the response and writes one record to `sink`. A response without usage
- * writes nothing.
+ * reads the usage from the response and writes one record to `recorder`. A response without
+ * usage writes nothing, and is counted.
  */
 export function inspectModelCall(
 	request: ModelUsageRequest,
-	sink: ModelUsageSink,
+	recorder: ModelCallRecorder,
 ): ModelUsageResponseInspector | undefined {
 	const call = detectModelCall(request.url, request.requestBody);
 	if (!call) return undefined;
@@ -65,7 +70,10 @@ export function inspectModelCall(
 	let reader: UsageReader | undefined;
 
 	const report = (usage: ParsedUsage | undefined) => {
-		if (!usage) return;
+		if (!usage) {
+			recorder.countCallWithoutUsage(call.format);
+			return;
+		}
 		const record = createModelUsageRecord(
 			{
 				provider: billedProvider(request, call, usage),
@@ -85,7 +93,7 @@ export function inspectModelCall(
 			},
 			request.context,
 		);
-		if (record) sink.write(record);
+		if (record) recorder.write(record);
 	};
 
 	return {

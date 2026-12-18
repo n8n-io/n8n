@@ -156,6 +156,11 @@ export class ModelUsageCollector implements ModelUsageSink {
 		if (this.writeAtOnce || this.buffer.length >= FLUSH_SIZE) void this.flush();
 	}
 
+	/** Counts a model call that a node sent, whose response held no usage to record. */
+	countCallWithoutUsage(apiFormat: string) {
+		this.emitMetric('model-usage-call-without-usage', { apiFormat });
+	}
+
 	/** Writes the buffer. A call while a write runs waits for it, then writes what is left. */
 	async flush() {
 		if (this.flushing) await this.flushing;

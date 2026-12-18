@@ -8,7 +8,12 @@ import { ModelUsageModule } from '../model-usage.module';
 
 describe('ModelUsageModule', () => {
 	const entry = Container.get(ModuleMetadata).get('model-usage');
-	const collector = { start: vi.fn(), shutdown: vi.fn(), write: vi.fn() };
+	const collector = {
+		start: vi.fn(),
+		shutdown: vi.fn(),
+		write: vi.fn(),
+		countCallWithoutUsage: vi.fn(),
+	};
 
 	beforeEach(() => {
 		vi.clearAllMocks();

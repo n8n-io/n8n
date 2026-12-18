@@ -1,7 +1,7 @@
-import type { ModelUsageRecord, ModelUsageSink } from '@n8n/ai-utilities/model-usage';
+import type { ModelUsageRecord } from '@n8n/ai-utilities/model-usage';
 import type { ModelUsageRequest } from 'n8n-core';
 
-import { inspectModelCall } from '../model-usage-request-inspector';
+import { inspectModelCall, type ModelCallRecorder } from '../model-usage-request-inspector';
 
 const context = {
 	callerType: 'node' as const,
@@ -64,11 +64,16 @@ function eventStreamFrame(eventType: string, payload: object) {
 
 describe('inspectModelCall', () => {
 	let written: ModelUsageRecord[];
-	let sink: ModelUsageSink;
+	let withoutUsage: string[];
+	let sink: ModelCallRecorder;
 
 	beforeEach(() => {
 		written = [];
-		sink = { write: (record) => written.push(record) };
+		withoutUsage = [];
+		sink = {
+			write: (record) => written.push(record),
+			countCallWithoutUsage: (apiFormat) => withoutUsage.push(apiFormat),
+		};
 	});
 
 	/** Sends a whole response through a new inspector and returns the one record it wrote. */
@@ -352,9 +357,16 @@ describe('inspectModelCall', () => {
 		expect(record.outputTokens).toBeGreaterThan(0);
 	});
 
-	it('writes nothing for a model call whose response has no usage', () => {
+	it('writes nothing for a model call whose response has no usage, and counts it', () => {
 		inspectModelCall(request({}), sink)?.onResponse({ error: { message: 'overloaded' } });
 
 		expect(written).toEqual([]);
+		expect(withoutUsage).toEqual(['openai']);
+	});
+
+	it('counts no call without usage for a response that has usage', () => {
+		inspectModelCall(request({}), sink)?.onResponse(openAiCompletion);
+
+		expect(withoutUsage).toEqual([]);
 	});
 });

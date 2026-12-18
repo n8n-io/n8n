@@ -10,6 +10,8 @@ export interface ModelUsageMetricsEventMap {
 	'model-usage-write-failed': Record<string, never>;
 	/** Records that are never stored: the buffer was full, or the record cannot be stored. */
 	'model-usage-records-dropped': { reason: 'buffer_full' | 'unstorable' };
+	/** A node request was a model call, but its response held no usage, so it is not recorded. */
+	'model-usage-call-without-usage': { apiFormat: string };
 }
 
 declare module '@n8n/backend-services' {

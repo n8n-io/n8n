@@ -418,6 +418,14 @@ describe('ModelUsageCollector', () => {
 			]);
 		});
 
+		it('reports a model call without usage by its API format', () => {
+			const withoutUsage = emitted('model-usage-call-without-usage');
+
+			collector.countCallWithoutUsage('anthropic');
+
+			expect(withoutUsage).toEqual([{ apiFormat: 'anthropic' }]);
+		});
+
 		it('reports the written rows and how many of them have no price', async () => {
 			const written = emitted('model-usage-rows-written');
 
