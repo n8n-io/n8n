@@ -69,6 +69,10 @@ translations-output/
 
 - `nodes/<node type>.json` has a `header` section and a `nodeView` section. A scoped node type, such
   as `@n8n/n8n-nodes-langchain.agent`, is in a subfolder, for example `nodes/@n8n/`.
+- A key can have `resource` and `operation` after the parameter name, for example
+  `messageId.resource.draft.displayName`. This key is a more specific text for a parameter that
+  shows only for that resource or operation. The key without them, `messageId.displayName`, is the
+  text for the other cases.
 - `credentials/<credential type>.json` has the keys of one credential type. The script writes these
   files only with `--includeCredentials`.
 - With `--includeCredentials`, the script also writes the parent types of each credential type. The
@@ -82,6 +86,7 @@ The script writes these lines to stderr:
 
 - A hint for each trigger node that the selection leaves out.
 - With `--includeCredentials`, a line for each credential type that the input does not have.
+- The number of keys with texts that the files cannot keep apart. See Limits.
 - A summary with the number of files and keys.
 
 ## Translate the files
@@ -89,14 +94,13 @@ The script writes these lines to stderr:
 1. Copy the `nodes` folder and the `credentials` folder into your language folder. The language
    folder is in `N8N_LOCALES_DIR`, for example `<N8N_LOCALES_DIR>/es/`.
 2. Translate the values. Do not change the keys.
-3. For a value that is an object, translate each value. Keep each key. Each key is the English text.
-4. Keep these parts as they are:
+3. Keep these parts as they are:
    - Each expression in `{{ ... }}`, for example `{{ $json.id }}`.
    - Each HTML tag with its attributes, for example `<a href="..." target="_blank">` and `</a>`.
 
    Translate all other text. This includes the text between an opening tag and its closing tag.
-5. An empty value shows the English text.
-6. A key that you delete shows the English text.
+4. An empty value shows the English text.
+5. A key that you delete shows the English text.
 
 The `header.defaultName` value is the name of a new node on the canvas. The key exists only when the
 default name is not the same as the node name.
@@ -105,6 +109,9 @@ default name is not the same as the node name.
 
 - A tool variant is a copy of a node for AI agents, for example `n8n-nodes-base.gmailTool`. A tool
   variant stays in English.
+- A file has one text for each key. The text of a key can differ between the versions of a node. A
+  resource or an operation can keep the texts apart. When it cannot, the file has the text of the
+  newest version. The other versions stay in English.
 - The script overwrites the files that have the same name in the output folder.
 - Text that is not in a node description stays in English. Examples are the options that load from
   the server, subtitles and error messages.

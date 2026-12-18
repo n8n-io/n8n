@@ -69,6 +69,12 @@ export function run({ argv, stderr }) {
 		);
 	}
 
+	if (result.conflictCount > 0) {
+		stderr.write(
+			`Keys with texts that the files cannot keep apart: ${result.conflictCount}. Each of these keys has the text of the newest node version. The other texts stay in English.\n`,
+		);
+	}
+
 	stderr.write(
 		`Node files: ${result.nodeFiles.length}. Credential files: ${result.credentialFiles.length}. Keys: ${result.keyCount}. Output folder: ${outputDir}.\n`,
 	);
@@ -86,18 +92,18 @@ function readJsonArray(filePath) {
 function toOutputFiles(outputDir, { nodeFiles, credentialFiles }) {
 	return [
 		...nodeFiles.map(({ type, content }) => ({
-			path: resolveOutputPath(outputDir, 'nodes', type),
+			path: resolveOutputPath({ outputDir, folder: 'nodes', type }),
 			content,
 		})),
 		...credentialFiles.map(({ type, content }) => ({
-			path: resolveOutputPath(outputDir, 'credentials', type),
+			path: resolveOutputPath({ outputDir, folder: 'credentials', type }),
 			content,
 		})),
 	];
 }
 
 // A type name comes from the input file, so the path must stay inside its folder.
-function resolveOutputPath(outputDir, folder, type) {
+function resolveOutputPath({ outputDir, folder, type }) {
 	const folderPath = resolve(outputDir, folder);
 	const filePath = resolve(folderPath, `${type}.json`);
 	if (!filePath.startsWith(`${folderPath}${sep}`)) {

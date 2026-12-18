@@ -20,6 +20,10 @@ import { USAGE } from './extract-node-translations.lib.mjs';
 
 const SCRIPT_PATH = fileURLToPath(new URL('./extract-node-translations.mjs', import.meta.url));
 
+const CONFLICT_MESSAGE_START = 'Keys with texts that the files cannot keep apart: ';
+const CONFLICT_MESSAGE_END =
+	'Each of these keys has the text of the newest node version. The other texts stay in English.';
+
 const temporaryDirectories = [];
 
 afterEach(() => {
@@ -268,7 +272,7 @@ describe('node file', () => {
 		});
 	});
 
-	it('writes an object for a key with two English texts and a string for equal texts', () => {
+	it('writes the text of the newest version when the texts of a key differ between versions', () => {
 		const result = extractFiles({
 			nodes: [
 				nodeVersion({
@@ -283,11 +287,16 @@ describe('node file', () => {
 		});
 
 		const { nodeView } = result.nodeFile();
-		assert.deepEqual(nodeView['messageId.displayName'], {
-			'Draft ID': 'Draft ID',
-			'Message ID': 'Message ID',
-		});
+		assert.equal(nodeView['messageId.displayName'], 'Draft ID');
 		assert.equal(nodeView['threadId.displayName'], 'Thread');
+		assert.equal(
+			result.stderr,
+			[
+				`${CONFLICT_MESSAGE_START}1. ${CONFLICT_MESSAGE_END}`,
+				`Node files: 1. Credential files: 0. Keys: 4. Output folder: ${result.outputDir}.`,
+				'',
+			].join('\n'),
+		);
 	});
 
 	it('keeps the parameters of every version', () => {
@@ -304,13 +313,10 @@ describe('node file', () => {
 		});
 	});
 
-	it('writes an object for a display name that differs between versions', () => {
+	it('writes the display name of the newest version when the display names differ', () => {
 		const result = extractFiles({ nodes: setVersions });
 
-		assert.deepEqual(result.nodeFile('n8n-nodes-base.set').header.displayName, {
-			'Edit Fields (Set)': 'Edit Fields (Set)',
-			Set: 'Set',
-		});
+		assert.equal(result.nodeFile('n8n-nodes-base.set').header.displayName, 'Edit Fields (Set)');
 	});
 
 	it('leaves out a key whose only text is empty', () => {
@@ -321,7 +327,7 @@ describe('node file', () => {
 		assert.equal('query.description' in result.nodeFile().nodeView, false);
 	});
 
-	it('keeps an empty text apart when another text exists for the same key', () => {
+	it('writes the non-empty text when another version has an empty text for the same key', () => {
 		const result = extractFiles({
 			nodes: [
 				nodeVersion({
@@ -335,18 +341,13 @@ describe('node file', () => {
 			],
 		});
 
-		assert.deepEqual(result.nodeFile().nodeView['query.description'], {
-			'Search text': 'Search text',
-		});
+		assert.equal(result.nodeFile().nodeView['query.description'], 'Search text');
 	});
 
-	it('writes defaultName for every version when one default name differs from its display name', () => {
+	it('writes the defaultName of the newest version when one default name differs from its display name', () => {
 		const result = extractFiles({ nodes: setVersions });
 
-		assert.deepEqual(result.nodeFile('n8n-nodes-base.set').header.defaultName, {
-			'Edit Fields': 'Edit Fields',
-			Set: 'Set',
-		});
+		assert.equal(result.nodeFile('n8n-nodes-base.set').header.defaultName, 'Edit Fields');
 	});
 
 	it('writes no defaultName when every default name equals its display name', () => {
@@ -355,21 +356,199 @@ describe('node file', () => {
 		assert.equal('defaultName' in result.nodeFile().header, false);
 	});
 
-	it('sorts the keys of each section and the texts of each object', () => {
+	it('sorts the keys of each section', () => {
 		const result = extractFiles({
-			nodes: [
-				nodeVersion({
-					version: 1,
-					properties: [parameter('zeta', 'Z'), parameter('alpha', 'A')],
-				}),
-				nodeVersion({ version: 2, properties: [parameter('zeta', 'Zed')] }),
-			],
+			nodes: [nodeVersion({ properties: [parameter('zeta', 'Z'), parameter('alpha', 'A')] })],
 		});
 
 		const file = result.nodeFile();
 		assert.deepEqual(Object.keys(file), ['header', 'nodeView']);
 		assert.deepEqual(Object.keys(file.nodeView), Object.keys(file.nodeView).sort());
-		assert.deepEqual(Object.keys(file.nodeView['zeta.displayName']), ['Z', 'Zed']);
+	});
+
+	it('writes the same file when the order of the versions in the input changes', () => {
+		const versions = [
+			nodeVersion({ version: 1, properties: [parameter('query', 'First')] }),
+			nodeVersion({ version: 2, properties: [parameter('query', 'Second')] }),
+			nodeVersion({ version: 2, properties: [parameter('query', 'Alpha')] }),
+		];
+
+		const result = extractFiles({ nodes: versions });
+		const reversed = extractFiles({ nodes: [...versions].reverse() });
+
+		assert.deepEqual(reversed.nodeFile(), result.nodeFile());
+		assert.equal(result.nodeFile().nodeView['query.displayName'], 'Alpha');
+	});
+
+	describe('parameters with the same name', () => {
+		const show = (displayOptions) => ({ displayOptions: { show: displayOptions } });
+
+		it('writes the common text without a context and the other text with the resource', () => {
+			const result = extractFiles({
+				nodes: [
+					nodeVersion({
+						properties: [
+							parameter(
+								'messageId',
+								'Message ID',
+								show({ resource: ['message'], operation: ['get'] }),
+							),
+							parameter(
+								'messageId',
+								'Message ID',
+								show({ resource: ['message'], operation: ['delete'] }),
+							),
+							parameter('messageId', 'Draft ID', show({ resource: ['draft'], operation: ['get'] })),
+						],
+					}),
+				],
+			});
+
+			assert.deepEqual(result.nodeFile().nodeView, {
+				'messageId.displayName': 'Message ID',
+				'messageId.resource.draft.displayName': 'Draft ID',
+			});
+			assert.equal(result.stderr.includes(CONFLICT_MESSAGE_START), false);
+		});
+
+		it('writes a key with the resource for the texts of the options of a dropdown', () => {
+			const operation = (resource, action) => ({
+				displayName: 'Operation',
+				name: 'operation',
+				type: 'options',
+				default: 'create',
+				options: [{ name: 'Create', value: 'create', action }],
+				...show({ resource: [resource] }),
+			});
+
+			const result = extractFiles({
+				nodes: [
+					nodeVersion({
+						properties: [
+							operation('draft', 'Create a draft'),
+							operation('label', 'Create a label'),
+							operation('message', 'Create a message'),
+						],
+					}),
+				],
+			});
+
+			const { nodeView } = result.nodeFile();
+			assert.equal(nodeView['operation.options.create.action'], 'Create a draft');
+			assert.equal(nodeView['operation.resource.label.options.create.action'], 'Create a label');
+			assert.equal(
+				nodeView['operation.resource.message.options.create.action'],
+				'Create a message',
+			);
+			assert.equal(result.stderr.includes(CONFLICT_MESSAGE_START), false);
+		});
+
+		it('writes a key with the operation for a parameter that another operation also uses', () => {
+			const update = parameter(
+				'columnToMatchOn',
+				'Column to Match On',
+				show({ operation: ['update'] }),
+			);
+			const upsert = parameter('columnToMatchOn', 'Unique Column', show({ operation: ['upsert'] }));
+
+			const result = extractFiles({ nodes: [nodeVersion({ properties: [update, upsert] })] });
+
+			assert.deepEqual(result.nodeFile().nodeView, {
+				'columnToMatchOn.displayName': 'Column to Match On',
+				'columnToMatchOn.operation.upsert.displayName': 'Unique Column',
+			});
+		});
+
+		it('writes a key with the resource and the operation when no broader key fits', () => {
+			const messageGet = parameter(
+				'messageId',
+				'Message ID',
+				show({ resource: ['message'], operation: ['get'] }),
+			);
+			const messageSend = parameter(
+				'messageId',
+				'Message ID',
+				show({ resource: ['message'], operation: ['send'] }),
+			);
+			const draftGet = parameter(
+				'messageId',
+				'Draft ID',
+				show({ resource: ['draft'], operation: ['get'] }),
+			);
+			const draftSend = parameter(
+				'messageId',
+				'Draft ID to send',
+				show({ resource: ['draft'], operation: ['send'] }),
+			);
+
+			const result = extractFiles({
+				nodes: [nodeVersion({ properties: [messageGet, messageSend, draftGet, draftSend] })],
+			});
+
+			assert.deepEqual(result.nodeFile().nodeView, {
+				'messageId.displayName': 'Message ID',
+				'messageId.resource.draft.displayName': 'Draft ID',
+				'messageId.resource.draft.operation.send.displayName': 'Draft ID to send',
+			});
+			assert.equal(result.stderr.includes(CONFLICT_MESSAGE_START), false);
+		});
+
+		it('writes a key with the operation for the text of an older version', () => {
+			const result = extractFiles({
+				nodes: [
+					nodeVersion({
+						version: 1,
+						properties: [parameter('table', 'Table', show({ operation: ['insert'] }))],
+					}),
+					nodeVersion({ version: 2, properties: [parameter('table', 'Table name')] }),
+				],
+			});
+
+			assert.deepEqual(result.nodeFile().nodeView, {
+				'table.displayName': 'Table name',
+				'table.operation.insert.displayName': 'Table',
+			});
+			assert.equal(result.stderr.includes(CONFLICT_MESSAGE_START), false);
+		});
+
+		it('does not write a key that would change the text of another version', () => {
+			const result = extractFiles({
+				nodes: [
+					nodeVersion({
+						version: 1,
+						properties: [parameter('table', 'Table', show({ operation: ['insert'] }))],
+					}),
+					nodeVersion({
+						version: 2,
+						properties: [parameter('table', 'Table name', show({ operation: ['insert'] }))],
+					}),
+				],
+			});
+
+			assert.deepEqual(result.nodeFile().nodeView, { 'table.displayName': 'Table name' });
+			assert.ok(result.stderr.includes(`${CONFLICT_MESSAGE_START}1. `), result.stderr);
+		});
+
+		it('writes the first text in sorted order when a context cannot tell the texts apart', () => {
+			const result = extractFiles({
+				nodes: [
+					nodeVersion({ properties: [parameter('query', 'Second'), parameter('query', 'First')] }),
+				],
+			});
+
+			assert.equal(result.nodeFile().nodeView['query.displayName'], 'First');
+			assert.ok(result.stderr.includes(`${CONFLICT_MESSAGE_START}1. `), result.stderr);
+		});
+
+		it('ignores a resource or an operation with a dot in its value', () => {
+			const dotted = parameter('table', 'Table v1', show({ operation: ['v1.0'] }));
+
+			const result = extractFiles({
+				nodes: [nodeVersion({ properties: [dotted, parameter('table', 'Table')] })],
+			});
+
+			assert.deepEqual(result.nodeFile().nodeView, { 'table.displayName': 'Table' });
+		});
 	});
 });
 
