@@ -6,6 +6,9 @@ import { parseArgs } from 'node:util';
 
 import { extractNodeTranslations, USAGE } from './extract-node-translations.lib.mjs';
 
+// Some Windows tools save a byte order mark at the start of a text file.
+const BYTE_ORDER_MARK = /^\uFEFF/;
+
 const OPTIONS = {
 	nodes: { type: 'string' },
 	credentials: { type: 'string' },
@@ -66,7 +69,7 @@ export function run({ argv, stderr }) {
 function readJsonArray(filePath) {
 	let parsed;
 	try {
-		parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+		parsed = JSON.parse(readFileSync(filePath, 'utf8').replace(BYTE_ORDER_MARK, ''));
 	} catch (error) {
 		throw new Error(`Cannot read ${filePath}: ${error.message}`);
 	}

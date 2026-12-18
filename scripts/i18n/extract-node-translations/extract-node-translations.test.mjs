@@ -773,6 +773,29 @@ describe('command line', () => {
 		assert.ok(result.stderr.endsWith(USAGE), result.stderr);
 	});
 
+	it('reads an input file that starts with a byte order mark', () => {
+		const directory = createDirectory();
+		const nodesPath = join(directory, 'nodes.json');
+		const credentialsPath = join(directory, 'credentials.json');
+		const outputDir = join(directory, 'output');
+		writeFileSync(nodesPath, `\uFEFF${JSON.stringify(cliNodes)}`);
+		writeJson(credentialsPath, cliCredentials);
+
+		const result = runScript([
+			'--nodes',
+			nodesPath,
+			'--credentials',
+			credentialsPath,
+			'--node',
+			'n8n-nodes-base.gmail',
+			'--output',
+			outputDir,
+		]);
+
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(existsSync(join(outputDir, 'nodes', 'n8n-nodes-base.gmail.json')));
+	});
+
 	it('exits with 1 when an input file is a JSON object, not an array', () => {
 		const directory = createDirectory();
 		const nodesPath = join(directory, 'nodes.json');
