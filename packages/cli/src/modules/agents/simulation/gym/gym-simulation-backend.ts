@@ -69,6 +69,15 @@ interface GymWorld {
  * When the Gym cannot serve a call, the LLM mock makes up the reply, and the reply carries the
  * reason. When the Gym does not load, the LLM mock answers every call. Without the LLM mock such
  * a call is blocked. Nothing ever goes to the real service.
+ *
+ * A call falls back only when the Gym has no answer for it: an MCP or web search call, a host or
+ * a node that the Gym does not have, a route that the Gym answers with 501, or a sign-in that the
+ * Gym does not accept (401). The LLM mock does not read or change the tenant. So a later Gym read
+ * does not see a write that the LLM mock answered, and the two worlds can disagree. Each reply of
+ * the LLM mock is recorded as made up, with its reason.
+ *
+ * A held write never goes to the Gym later. When the user runs it from the test chat, it goes to
+ * the real service one time, whichever backend answered it during the chat.
  */
 @Service()
 export class GymSimulationBackend implements SimulationBackend {
@@ -518,7 +527,8 @@ export class GymSimulationBackend implements SimulationBackend {
 		if (!fallback || !scope) return unserved;
 		let mock: SimulationWorld;
 		try {
-			// No deadline: only a stopped run ends this wait.
+			// No deadline here, as for a test chat on the LLM mock: each model call of the LLM mock has
+			// its own time limit. A stopped run ends this wait at once.
 			mock = await untilSettled(this.fallbackWorldOf(world, scope, fallback), call.signal);
 		} catch (error) {
 			if (call.signal?.aborted) throw stoppedError();
