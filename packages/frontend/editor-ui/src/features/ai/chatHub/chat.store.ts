@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { CHAT_SESSIONS_PAGE_SIZE } from './constants';
 import { EnterpriseEditionFeature } from '@/app/constants/enterprise';
-import { computed, ref } from 'vue';
+import { computed, h, ref } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
 import { useI18n } from '@n8n/i18n';
 import {
@@ -75,6 +75,8 @@ import {
 	PROVIDER_CREDENTIAL_TYPE_MAP,
 	type ChatHubN8nModel,
 	type ChatHubSessionType,
+	type ChatSendMessageResponse,
+	type PolicyViolation,
 } from '@n8n/api-types';
 import type {
 	CredentialsMap,
@@ -96,7 +98,13 @@ import {
 	createFakeAgent,
 	chunkFilesBySize,
 } from './chat.utils';
-import { useToast } from '@n8n/composables/useToast';
+import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
+import {
+	getPolicyViolations,
+	PolicyViolationToastBody,
+} from '@n8n/frontend-module-type-availability-policies';
+import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
+import { RESTRICTED_IMPORT_TOAST_CLASS } from '@/app/composables/useRestrictedImportToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { createRunExecutionData, deepCopy, type INode } from 'n8n-workflow';
 import { IN_PROGRESS_EXECUTION_ID, CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
@@ -112,6 +120,8 @@ export const useChatStore = defineStore(STORES.CHAT_HUB, () => {
 	const toast = useToast();
 	const telemetry = useTelemetry();
 	const i18n = useI18n();
+	const { labelOf } = usePolicyViolationLabels();
+	let policyToast: NotificationHandle | undefined;
 
 	const agents = ref<ChatModelsResponse | null>(null);
 	let pendingAgentsFetch: Promise<ChatModelsResponse> | null = null;
@@ -514,11 +524,58 @@ export const useChatStore = defineStore(STORES.CHAT_HUB, () => {
 		);
 	}
 
+	/** One policy toast at a time, so a warning on each send does not stack. */
+	function showPolicyToast(title: string, description: string, violations: PolicyViolation[]) {
+		policyToast?.close();
+		const handle: NotificationHandle = toast.showMessage(
+			{
+				duration: 0,
+				position: 'top-right',
+				customClass: RESTRICTED_IMPORT_TOAST_CLASS,
+				onClose: () => {
+					if (policyToast === handle) policyToast = undefined;
+				},
+				message: h(PolicyViolationToastBody, { title, description, violations, labelOf }),
+			},
+			false,
+		);
+		policyToast = handle;
+	}
+
+	/** A send the policy no longer limits makes the earlier policy toast stale. */
+	function warnIfToolsDropped(response: ChatSendMessageResponse) {
+		if (!response.droppedTools) {
+			policyToast?.close();
+			return;
+		}
+
+		const { toolNames, violations } = response.droppedTools;
+		showPolicyToast(
+			i18n.baseText('chatHub.warning.toolsDropped.title'),
+			i18n.baseText('chatHub.warning.toolsDropped.description', {
+				interpolate: { tools: toolNames.join(', ') },
+			}),
+			violations,
+		);
+	}
+
+	/** `showMessage` skips its own telemetry for the custom body, so send the event `showError` would send. */
+	function showPolicyRefusal(violations: PolicyViolation[]) {
+		const title = i18n.baseText('chatHub.error.sendMessageFailed');
+		showPolicyToast(title, i18n.baseText('chatHub.error.policyBlocked'), violations);
+		telemetry.track('Instance FE emitted error', {
+			error_title: title,
+			error_message: violations.map(({ message }) => message).join('; '),
+			caused_by_credential: false,
+		});
+	}
+
 	async function handleApiError(error: unknown) {
 		if (!streaming.value) {
 			return;
 		}
 
+		const violations = getPolicyViolations(error);
 		const cause =
 			error instanceof ResponseError
 				? new Error(getErrorMessageByStatusCode(error.httpStatusCode, error.message))
@@ -526,7 +583,11 @@ export const useChatStore = defineStore(STORES.CHAT_HUB, () => {
 					? new Error(i18n.baseText('chatHub.error.noConnection'))
 					: error;
 
-		toast.showError(cause, i18n.baseText('chatHub.error.sendMessageFailed'));
+		if (violations) {
+			showPolicyRefusal(violations);
+		} else {
+			toast.showError(cause, i18n.baseText('chatHub.error.sendMessageFailed'));
+		}
 
 		const { sessionId } = streaming.value;
 		streaming.value = undefined;
@@ -679,7 +740,7 @@ export const useChatStore = defineStore(STORES.CHAT_HUB, () => {
 					},
 				);
 			} else {
-				await sendMessageApi(rootStore.restApiContext, payload);
+				warnIfToolsDropped(await sendMessageApi(rootStore.restApiContext, payload));
 			}
 
 			// Note: Actual streaming content comes via Push events using pushConnection store.
@@ -780,11 +841,13 @@ export const useChatStore = defineStore(STORES.CHAT_HUB, () => {
 					},
 				});
 			} else {
-				await editMessageApi(rootStore.restApiContext, {
-					sessionId,
-					editId,
-					payload,
-				});
+				warnIfToolsDropped(
+					await editMessageApi(rootStore.restApiContext, {
+						sessionId,
+						editId,
+						payload,
+					}),
+				);
 			}
 
 			// Note: Actual streaming content comes via Push events
@@ -851,11 +914,13 @@ export const useChatStore = defineStore(STORES.CHAT_HUB, () => {
 					},
 				});
 			} else {
-				await regenerateMessageApi(rootStore.restApiContext, {
-					sessionId,
-					retryId,
-					payload,
-				});
+				warnIfToolsDropped(
+					await regenerateMessageApi(rootStore.restApiContext, {
+						sessionId,
+						retryId,
+						payload,
+					}),
+				);
 			}
 
 			// Note: Actual streaming content comes via Push events

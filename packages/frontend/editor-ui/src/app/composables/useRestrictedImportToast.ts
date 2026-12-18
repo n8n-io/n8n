@@ -22,7 +22,8 @@ import {
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 
-const RESTRICTED_IMPORT_TOAST_CLASS = 'content-toast restricted-import-toast';
+/** Styled in `app/css/_global.scss` for toasts whose body is `PolicyViolationToastBody`. */
+export const RESTRICTED_IMPORT_TOAST_CLASS = 'content-toast restricted-import-toast';
 
 type DescriptionOf = (node: INode) => INodeTypeDescription | null;
 

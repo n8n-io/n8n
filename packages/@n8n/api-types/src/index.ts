@@ -101,6 +101,7 @@ export {
 	ChatHubSemanticSearchSettings,
 	type ChatProviderSettingsDto,
 	type ChatSendMessageResponse,
+	type ChatHubDroppedTools,
 	type ChatReconnectResponse,
 	ChatReconnectRequest,
 	type ChatArtifact,

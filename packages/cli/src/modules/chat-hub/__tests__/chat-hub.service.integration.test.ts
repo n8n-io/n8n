@@ -29,6 +29,7 @@ import { ExecutionPersistence } from '../../../executions/execution-persistence'
 import { WorkflowExecutionService } from '../../../workflows/workflow-execution.service';
 import { ChatHubAgentRepository } from '../chat-hub-agent.repository';
 import { ChatHubExecutionWatcherService } from '../chat-hub-execution-watcher.service';
+import { ChatHubWorkflowService } from '../chat-hub-workflow.service';
 import { ChatHubService } from '../chat-hub.service';
 import { ChatHubMessageRepository } from '../chat-message.repository';
 import { ChatHubSessionRepository } from '../chat-session.repository';
@@ -61,6 +62,18 @@ beforeEach(async () => {
 afterAll(async () => {
 	await testDb.terminate();
 });
+
+/** Makes the next prepared reply workflow report a dropped tool, as a policy would. */
+function stubDroppedTools() {
+	const droppedTools = { toolNames: ['My date tool'], violations: [] };
+	const workflowService = Container.get(ChatHubWorkflowService);
+	const prepare = workflowService.prepareReplyWorkflow.bind(workflowService);
+	vi.spyOn(workflowService, 'prepareReplyWorkflow').mockImplementationOnce(async (...args) => ({
+		...(await prepare(...args)),
+		droppedTools,
+	}));
+	return droppedTools;
+}
 
 describe('chatHub', () => {
 	let chatHubService: ChatHubService;
@@ -984,6 +997,47 @@ describe('chatHub', () => {
 				expect(messages[1]?.previousMessageId).toBe(messageId);
 			});
 
+			it('should return the tools the workflow left out for a policy', async () => {
+				const droppedTools = stubDroppedTools();
+				spyExecute.mockImplementationOnce(async (_user, workflowData, executionData, stream) => {
+					const executionId = await executionPersistence.createRecordWithoutRun({
+						finished: false,
+						mode: 'chat',
+						status: 'running',
+						workflowId: workflowData.id,
+						data: executionData,
+						workflowData,
+					});
+					setTimeout(() => stream!.end());
+					setTimeout(() => finishRun({} as IRun));
+					return { executionId };
+				});
+				spyExecute.mockRejectedValue(Error());
+
+				const result = await chatHubService.sendHumanMessage(
+					member,
+					{
+						userId: member.id,
+						sessionId,
+						messageId,
+						message: 'Test message',
+						model: { provider: 'anthropic', model: 'claude-3-5-sonnet-20241022' },
+						credentials: {
+							anthropicApi: { id: anthropicCredential.id, name: anthropicCredential.name },
+						},
+						previousMessageId: null,
+						attachments: [],
+					},
+					{
+						authToken: 'authtoken',
+						method: 'POST',
+						endpoint: '/api/chat/message',
+					},
+				);
+
+				expect(result).toEqual(droppedTools);
+			});
+
 			it('should respond and persist an error chunk sent from workflow execution', async () => {
 				// First call: main message execution with stream
 				spyExecute.mockImplementationOnce(async (_user, workflowData, executionData, stream) => {
@@ -1364,6 +1418,79 @@ describe('chatHub', () => {
 				// because it's sent as the current chat input, not as part of memory restoration
 				const userMessages = messageValues.filter((m) => m.type === 'user');
 				expect(userMessages).toHaveLength(0);
+			});
+
+			it('should return the tools the regenerated workflow left out for a policy', async () => {
+				const respond = (content: string) =>
+					spyExecute.mockImplementationOnce(async (_user, workflowData, executionData, stream) => {
+						const executionId = await executionPersistence.createRecordWithoutRun({
+							finished: false,
+							mode: 'chat',
+							status: 'running',
+							workflowId: workflowData.id,
+							data: executionData,
+							workflowData,
+						});
+						setTimeout(() => stream!.write('{"type":"begin","metadata":{}}\n'));
+						setTimeout(() =>
+							stream!.write(`{"type":"item","content":"${content}","metadata":{}}\n`),
+						);
+						setTimeout(() => stream!.write('{"type":"end","metadata":{}}\n'));
+						setTimeout(() => stream!.end());
+						setTimeout(async () => {
+							await executionRepository.updateExistingExecution(executionId, {
+								status: 'success',
+							});
+						});
+						setTimeout(() => finishRun({} as IRun));
+						return { executionId };
+					});
+				const model = { provider: 'anthropic', model: 'claude-3-5-sonnet-20241022' } as const;
+				const credentials = {
+					anthropicApi: { id: anthropicCredential.id, name: anthropicCredential.name },
+				};
+				const requestContext = {
+					authToken: 'authtoken',
+					method: 'POST',
+					endpoint: '/api/chat/message',
+				};
+
+				respond('AI response');
+				spyExecute.mockRejectedValueOnce(Error());
+				await chatHubService.sendHumanMessage(
+					member,
+					{
+						userId: member.id,
+						sessionId,
+						messageId,
+						message: 'Hello',
+						model,
+						credentials,
+						previousMessageId: null,
+						attachments: [],
+					},
+					requestContext,
+				);
+				const messages = await retryUntil(async () => {
+					const messages = await messagesRepository.getManyBySessionId(sessionId);
+					expect(messages[1]?.status).toBe('success');
+					return messages;
+				});
+
+				const droppedTools = stubDroppedTools();
+				respond('Regenerated');
+
+				const result = await chatHubService.regenerateAIMessage(
+					member,
+					{ userId: member.id, sessionId, retryId: messages[1].id, model, credentials },
+					requestContext,
+				);
+
+				expect(result).toEqual(droppedTools);
+				await retryUntil(async () => {
+					const messages = await messagesRepository.getManyBySessionId(sessionId);
+					expect(messages.find((m) => m.retryOfMessageId)?.status).toBe('success');
+				});
 			});
 		});
 
