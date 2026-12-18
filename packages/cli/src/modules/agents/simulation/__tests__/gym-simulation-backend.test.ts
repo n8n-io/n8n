@@ -1002,6 +1002,25 @@ describe('GymSimulationBackend', () => {
 			expect(tenants[0].closed).toBe(true);
 		});
 
+		it('logs a failed close of the LLM mock world and still closes the Gym world', async () => {
+			const fallback = llmMock();
+			fallback.backend.closeWorld = vi.fn().mockRejectedValue(new Error('close failed'));
+			const { backend, logger, tenants } = setup({ fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+			await world.handleRequest(get('/v1/items', 'api.example.com'), call);
+
+			await expect(backend.closeWorld(world.worldId)).resolves.toBeUndefined();
+			await new Promise(setImmediate);
+
+			expect(tenants[0].closed).toBe(true);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to close the LLM mock world of a test chat',
+				{
+					error: 'close failed',
+				},
+			);
+		});
+
 		it('reports the call as unavailable when the LLM mock cannot open a world, and tries again', async () => {
 			const fallback = llmMock();
 			fallback.backend.openWorld.mockRejectedValueOnce(new Error('no model'));
