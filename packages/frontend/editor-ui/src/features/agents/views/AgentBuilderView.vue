@@ -1330,6 +1330,8 @@ const {
 	telemetry: builderTelemetry,
 });
 
+const isOverStorageLimit = computed(() => knowledgeStorage.value.state === 'over');
+
 async function refreshAgentAfterIntegrationChange(
 	targetProjectId: string = projectId.value,
 	targetAgentId: string = agentId.value,
@@ -3725,6 +3727,7 @@ useKeybindings({
 			:config-validation-status="configValidation?.status ?? null"
 			:config-validation-issues="configValidation?.issues ?? []"
 			:before-publish="refreshValidationBeforePublish"
+			:is-over-storage-limit="isOverStorageLimit"
 			:tasks="areSetupTasksVisible && !isAiPanelFullWidth ? setupTasks : undefined"
 			@setup-task-action="onSetupTaskAction"
 			@header-action="onHeaderAction"
@@ -4038,6 +4041,7 @@ useKeybindings({
 					:agent-name="agent?.name ?? agentName"
 					:editing-locked="isEditingLocked"
 					:before-publish="flushBeforePublish"
+					:is-over-storage-limit="isOverStorageLimit"
 					@close="onCloseVersionHistory"
 					@reverted="onReverted"
 					@published="onPublished"
