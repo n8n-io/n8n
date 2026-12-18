@@ -212,6 +212,7 @@ describe('a test chat on the TypeScript AI Gym', () => {
 			workflowRepository,
 			mock<ChatIntegrationRegistry>(),
 			mock<CredentialsFinderService>(),
+			mock<TelemetryProxy>(),
 			simulatorFlag,
 		);
 	}

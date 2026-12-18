@@ -319,6 +319,11 @@ export class CanvasPage extends BasePage {
 		await responsePromise;
 	}
 
+	async openUnpublishModal(): Promise<void> {
+		await this.clickByTestId('version-menu-button');
+		await this.clickByTestId('version-menu-item-unpublish');
+	}
+
 	async openShareModal(): Promise<void> {
 		await this.clickByTestId('workflow-menu');
 		await this.clickByTestId('workflow-menu-item-share');

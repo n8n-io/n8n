@@ -109,7 +109,9 @@ import {
 	ProjectTypes,
 } from '@/features/collaboration/projects/projects.types';
 import type { PathItem } from '@n8n/design-system';
-import { useI18n } from '@n8n/i18n';
+// Experiment cleanup (169_clarify_publishing): restore `useI18n` from '@n8n/i18n' and `const i18n = useI18n();`
+import { useClarifyPublishingI18n } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingI18n';
+// EOF Experiment cleanup
 import { getResourcePermissions } from '@n8n/permissions';
 import { createEventBus } from '@n8n/utils/event-bus';
 import debounce from 'lodash/debounce';
@@ -158,7 +160,9 @@ const WORKFLOWS_SORT_MAP = {
 	nameDesc: 'name:desc',
 } as const;
 
-const i18n = useI18n();
+// Experiment cleanup (169_clarify_publishing)
+const i18n = useClarifyPublishingI18n();
+// EOF Experiment cleanup
 const route = useRoute();
 const router = useRouter();
 const message = useMessage();
@@ -202,15 +206,15 @@ const { fetchWorkflowStatuses } = useSelfHealingStatus();
 const { readOnlyEnv, projectPermissions } = useWorkflowsEmptyState();
 const { hasKnownInstanceContent } = useEmptyStateDetection();
 const emptinessResolved = ref(false);
-// The shared page counts only shared workflows, so it never shows onboarding.
-const isOnboardingPage = computed(
+// Overview and Shared with you both have no project ID.
+const isOverviewPage = computed(
 	() => projectPages.isOverviewSubPage && !projectPages.isSharedSubPage,
 );
 
 // Pinia state persists across in-app navigation, so any already-known content
 // keeps the chrome instant; only a hard page load starts with unknown counts.
 const deferChromeForOnboarding = computed(
-	() => isOnboardingPage.value && !hasKnownInstanceContent.value && !emptinessResolved.value,
+	() => isOverviewPage.value && !hasKnownInstanceContent.value && !emptinessResolved.value,
 );
 
 // We render component in a loading state until initialization is done
@@ -794,7 +798,7 @@ const onFolderDeleted = async (payload: {
 
 const showInsights = computed(() => {
 	return (
-		projectPages.isOverviewSubPage &&
+		isOverviewPage.value &&
 		insightsStore.isSummaryEnabled &&
 		(workflowListResources.value.length > 0 ||
 			(!personalizedTemplatesV2Store.isFeatureEnabled() &&
@@ -888,7 +892,7 @@ const initialize = async () => {
 		currentFolderId.value = route.params.folderId as string | null;
 
 		// Fetched in parallel to avoid a second round-trip on first run
-		const emptinessUnknown = isOnboardingPage.value && !hasKnownInstanceContent.value;
+		const emptinessUnknown = isOverviewPage.value && !hasKnownInstanceContent.value;
 
 		await Promise.all([
 			fetchWorkflows(),
@@ -900,7 +904,7 @@ const initialize = async () => {
 
 		// Stale case: stores showed content but the fresh workflow count is 0,
 		// so the remaining counts are still needed to pick the right state.
-		if (!emptinessUnknown && foldersStore.totalWorkflowCount === 0 && isOnboardingPage.value) {
+		if (!emptinessUnknown && foldersStore.totalWorkflowCount === 0 && isOverviewPage.value) {
 			loading.value = true;
 			await fetchEmptyStateData();
 		}

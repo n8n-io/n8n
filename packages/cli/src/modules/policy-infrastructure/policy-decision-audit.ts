@@ -174,6 +174,33 @@ export function decisionAudit<Point extends EnforcementPoint>({
 	};
 }
 
+/** The default text console only prints the message, not the audit fields. */
+export function formatDecisionAuditMessage(
+	line: PolicyDecisionAudit,
+	violations: readonly PolicyViolation[],
+): string {
+	if (line.outcome === 'checkFailure') {
+		return `Policy could not be verified for ${line.point}, so it was blocked`;
+	}
+
+	const reasons = new Set(
+		violations.map(({ kind, scope, resetsAt }) => {
+			const fields = [scope && `scope=${scope}`, resetsAt && `resetsAt=${resetsAt}`].filter(
+				Boolean,
+			);
+			return fields.length > 0 ? `${kind}[${fields.join(' ')}]` : kind;
+		}),
+	);
+	const details = [
+		line.workflowId && `workflowId=${line.workflowId}`,
+		line.agentId && `agentId=${line.agentId}`,
+		line.projectId && `projectId=${line.projectId}`,
+		`violations=${[...reasons].join('+')}`,
+	].filter(Boolean);
+
+	return `Policy blocked ${line.point} (${details.join(', ')})`;
+}
+
 /**
  * The actor as the log streaming event records it. `user` is always the accountable human, or
  * `null` when there is none, and stays a field of its own so the relay can redact it.

@@ -38,15 +38,6 @@ const PER_REQUEST_KINDS = new Set<SimulatedTool['kind']>(['workflow']);
 
 const HTTP_SCHEMES = new Set(['http:', 'https:']);
 
-/**
- * Credential types with a field for the secret that the service signs its events with. The
- * trigger node of the service checks an event against this field.
- */
-const SIGNING_SECRET_FIELDS: Record<string, { vendor: string; field: string }> = {
-	slackApi: { vendor: 'slack', field: 'signatureSecret' },
-	slackOAuth2Api: { vendor: 'slack', field: 'signatureSecret' },
-};
-
 /** A Gym call that does not settle in this time is reported as unavailable. */
 export const GYM_CALL_TIMEOUT_MS = 30_000;
 
@@ -60,8 +51,15 @@ interface FallbackScope {
 	loggedReasons: Set<ToolCallFallbackReason>;
 }
 
-interface GymWorld extends FallbackScope {
+interface GymWorld {
 	tenant: AgentSimulationGymTenant;
+	/** The AI Gym providers of the chat. Absent: all of them. */
+	providers: string[] | undefined;
+	/**
+	 * The chat that opened the world. A restored world does not have it. Then a call that the Gym
+	 * cannot serve gets the unserved reply, and no telemetry event is sent.
+	 */
+	scope?: FallbackScope;
 	/** The world of the LLM mock that answers what the Gym cannot. Opens on the first such call. */
 	fallbackWorld?: Promise<SimulationWorld>;
 }
@@ -175,14 +173,63 @@ export class GymSimulationBackend implements SimulationBackend {
 		}
 		// A new world after a restart must not reuse a tenant a previous world held.
 		const tenant = await gym.openTenant(`agent-test-${input.testChatId}-${randomUUID()}`);
-		const world: GymWorld = { tenant, input, loggedReasons: new Set() };
+		return this.worldOf(gym, tenant, input.providers, input);
+	}
+
+	async saveWorld(worldId: string): Promise<string | undefined> {
+		const tenant = this.worlds.get(worldId)?.tenant;
+		if (!tenant) throw new UnexpectedError('The test world is closed.');
+		return tenant.export ? await beforeDeadline(tenant.export()) : undefined;
+	}
+
+	async restoreWorld(
+		worldId: string,
+		saved: unknown,
+		{ providers }: SimulatorScope = {},
+	): Promise<SimulationWorld> {
+		const gym = this.gymProvider.get();
+		if (!gym) throw new UnexpectedError(GYM_MISSING);
+		if (!gym.importTenant) {
+			throw new OperationalError('The test world of this instance cannot restore a saved world.');
+		}
+		// This main can still hold an older copy of the world. The Gym cannot import a tenant ID
+		// that is in use, so the older copy closes first.
+		await this.closeWorld(worldId);
+		const importing = gym.importTenant(worldId, saved);
+		try {
+			return this.worldOf(gym, await beforeDeadline(importing), providers);
+		} catch (error) {
+			// The import cannot stop. A tenant that it opens after the deadline is closed at once.
+			void importing.then(
+				async (late) => await late.close(),
+				() => undefined,
+			);
+			throw error;
+		}
+	}
+
+	/**
+	 * Without `input` (a restored world), the LLM mock does not answer for the world, because it
+	 * does not know the agent or the first message of the chat.
+	 */
+	private worldOf(
+		gym: AgentSimulationGym,
+		tenant: AgentSimulationGymTenant,
+		providers: string[] | undefined,
+		input?: OpenWorldInput,
+	): SimulationWorld {
+		const world: GymWorld = {
+			tenant,
+			providers,
+			...(input ? { scope: { input, loggedReasons: new Set() } } : {}),
+		};
 		this.worlds.set(tenant.id, world);
 		return {
 			worldId: tenant.id,
 			backend: this.id,
 			handleRequest: async (request, call) => await this.handleRequest(gym, world, request, call),
 			credentialValues: async (credentialType, call) =>
-				await this.credentialValues(tenant, credentialType, call?.signal),
+				await this.credentialValues(gym, tenant, credentialType, providers, call?.signal),
 		};
 	}
 
@@ -215,22 +262,54 @@ export class GymSimulationBackend implements SimulationBackend {
 	}
 
 	/**
+	 * The values that the provider of the vendor declares for a credential type: the fields that
+	 * the node builds its URL from, and the secret that the trigger node checks events with.
+	 *
 	 * A tool waits for these values before it sends a request. So a Gym that fails or never
 	 * settles gives no value: the credential keeps its placeholder and the tool call goes on.
 	 * A stopped run neither starts nor waits for the lookup.
 	 */
 	private async credentialValues(
+		gym: AgentSimulationGym,
 		tenant: AgentSimulationGymTenant,
 		credentialType: string,
+		providers: string[] | undefined,
 		signal: AbortSignal | undefined,
 	): Promise<Record<string, string> | undefined> {
-		const signing = SIGNING_SECRET_FIELDS[credentialType];
-		if (!signing || signal?.aborted || !this.isOpen(tenant)) return undefined;
+		if (signal?.aborted || !this.isOpen(tenant)) return undefined;
+		// One deadline for the whole lookup, so a Gym that never settles holds the tool call once.
+		const deadline = new AbortController();
+		const timer = setTimeout(() => deadline.abort(), GYM_CALL_TIMEOUT_MS);
 		try {
-			const secret = await beforeDeadline(tenant.signingSecret(signing.vendor), signal);
-			// closeWorld can run while the tenant looks up the secret.
-			if (!secret || !this.isOpen(tenant)) return undefined;
-			return { [signing.field]: secret };
+			const fields = await untilSettled(
+				gym.credentialFields(credentialType, providers),
+				signal,
+				deadline.signal,
+			);
+			if (!fields) return undefined;
+			const values: Record<string, string> = { ...fields.urlFields };
+			if (fields.signingSecretField) {
+				// The run can stop, or closeWorld can run, while the Gym looks up the fields.
+				if (signal?.aborted || !this.isOpen(tenant)) return undefined;
+				// A failed secret lookup must not drop the URL fields: the tool still needs its host.
+				try {
+					const secret = await untilSettled(
+						tenant.signingSecret(fields.vendor),
+						signal,
+						deadline.signal,
+					);
+					if (secret) values[fields.signingSecretField] = secret;
+				} catch (error) {
+					if (signal?.aborted) return undefined;
+					this.logger.warn('The test world gave no signing secret', {
+						credentialType,
+						error: error instanceof Error ? error.message : String(error),
+					});
+				}
+			}
+			// closeWorld can run while the tenant looks up the values.
+			if (!this.isOpen(tenant) || Object.keys(values).length === 0) return undefined;
+			return values;
 		} catch (error) {
 			if (signal?.aborted) return undefined;
 			this.logger.warn('The test world gave no credential value', {
@@ -238,6 +317,8 @@ export class GymSimulationBackend implements SimulationBackend {
 				error: error instanceof Error ? error.message : String(error),
 			});
 			return undefined;
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 
@@ -278,7 +359,7 @@ export class GymSimulationBackend implements SimulationBackend {
 	): Promise<SimulatedReply> {
 		const { tenant } = world;
 		const { signal, actionMode, nodeType } = call;
-		const { providers } = world.input;
+		const { providers } = world;
 		// A stopped run neither starts nor waits for a reply. The session then blocks the call.
 		if (signal?.aborted) throw stoppedError();
 		if (!this.isOpen(tenant)) return WORLD_CLOSED;
@@ -408,7 +489,7 @@ export class GymSimulationBackend implements SimulationBackend {
 			return { outcome: 'unavailable', detail: 'The request is too large for the test world.' };
 		}
 
-		this.track(world.input, request, call, { servedBy: 'gym', vendor });
+		if (world.scope) this.track(world.scope.input, request, call, { servedBy: 'gym', vendor });
 		// The tool call's action mode decides, not the HTTP method: a search can use POST. So
 		// `world_write` shows only on a call that n8n holds as a send or change.
 		const evidence: ToolCallEvidence = actionMode === 'write_hold' ? 'world_write' : 'world_read';
@@ -435,14 +516,15 @@ export class GymSimulationBackend implements SimulationBackend {
 		vendor?: string,
 	): Promise<SimulatedReply> {
 		const fallback = this.fallback();
-		if (!fallback) return unserved;
+		const { scope } = world;
+		if (!fallback || !scope) return unserved;
 		let mock: SimulationWorld;
 		try {
-			mock = await untilSettled(this.fallbackWorldOf(world, fallback), call.signal, NEVER);
+			mock = await untilSettled(this.fallbackWorldOf(world, scope, fallback), call.signal, NEVER);
 		} catch (error) {
 			if (call.signal?.aborted) throw stoppedError();
 			this.logger.warn('The LLM mock did not open a world for a test chat', {
-				agentId: world.input.agent.agentId,
+				agentId: scope.input.agent.agentId,
 				error: error instanceof Error ? error.message : String(error),
 			});
 			return { outcome: 'unavailable', detail: 'The LLM mock could not start.' };
@@ -450,15 +532,16 @@ export class GymSimulationBackend implements SimulationBackend {
 		if (!this.isOpen(world.tenant)) return WORLD_CLOSED;
 		const reply = await mock.handleRequest(request, call);
 		if (!this.isOpen(world.tenant)) return WORLD_CLOSED;
-		return this.asFallback(reply, world, request, call, reason, vendor);
+		return this.asFallback(reply, scope, request, call, reason, vendor);
 	}
 
 	/** The LLM mock sees the same agent and first message as the Gym world, so its replies fit. */
 	private async fallbackWorldOf(
 		world: GymWorld,
+		scope: FallbackScope,
 		fallback: SimulationBackend,
 	): Promise<SimulationWorld> {
-		world.fallbackWorld ??= fallback.openWorld(world.input).catch((error: unknown) => {
+		world.fallbackWorld ??= fallback.openWorld(scope.input).catch((error: unknown) => {
 			// A later call can try again.
 			world.fallbackWorld = undefined;
 			throw error;

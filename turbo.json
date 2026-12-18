@@ -244,6 +244,59 @@
 				"../../nodes-base/nodes/N8n/**"
 			]
 		},
+		// The tests of `@n8n/module-cli` read files in other packages: the files that the scaffolder
+		// edits, the frontend module preset, and each frontend module, which `src/conformance.test.mjs`
+		// compares with the templates. Turbo hashes only the package by default, so a change to one of
+		// these files alone would replay a cached result. These entries are here and not in a package
+		// `turbo.json`, because `janitor affected-packages` reads extra inputs only from the root file.
+		// Keep this list in step with `registrationFiles`, `backendRegistrationFiles` and `PRESET_DIR`
+		// in `packages/@n8n/module-cli/src/`.
+		"@n8n/module-cli#test": {
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"../../frontend/@n8n/frontend-vite-config/index.ts",
+				"../../frontend/@n8n/frontend-vite-config/module.ts",
+				"../../frontend/@n8n/frontend-vite-config/package.json",
+				"../../frontend/editor-ui/package.json",
+				"../../frontend/editor-ui/tsconfig.json",
+				"../../frontend/editor-ui/src/app/modules.manifest.ts",
+				"../../cli/package.json",
+				"../../cli/src/modules/modules.manifest.ts",
+				"../../@n8n/backend-common/src/modules/modules.config.ts",
+				"../../modules/**",
+				"!../../modules/**/node_modules/**",
+				"!../../modules/**/{dist,coverage,.turbo}/**",
+				"!../../modules/**/*.tsbuildinfo",
+				"!../../modules/**/.stylelintcache",
+				"!../../modules/**/junit.xml"
+			]
+		},
+		"@n8n/module-cli#test:unit": {
+			"dependsOn": ["^build", "build", "@n8n/vitest-config#build:test-tooling", "//#test-inputs"],
+			"outputs": ["coverage/**", "*.xml"],
+			"env": ["COVERAGE_ENABLED", "COVERAGE_SCOPE", "CHANGED_FILES", "VITEST_SHARD"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"../../frontend/@n8n/frontend-vite-config/index.ts",
+				"../../frontend/@n8n/frontend-vite-config/module.ts",
+				"../../frontend/@n8n/frontend-vite-config/package.json",
+				"../../frontend/editor-ui/package.json",
+				"../../frontend/editor-ui/tsconfig.json",
+				"../../frontend/editor-ui/src/app/modules.manifest.ts",
+				"../../cli/package.json",
+				"../../cli/src/modules/modules.manifest.ts",
+				"../../@n8n/backend-common/src/modules/modules.config.ts",
+				"../../modules/**",
+				"!../../modules/**/node_modules/**",
+				"!../../modules/**/{dist,coverage,.turbo}/**",
+				"!../../modules/**/*.tsbuildinfo",
+				"!../../modules/**/.stylelintcache",
+				"!../../modules/**/junit.xml"
+			]
+		},
 		"test:unit:changed": {
 			"dependsOn": [
 				"^build",

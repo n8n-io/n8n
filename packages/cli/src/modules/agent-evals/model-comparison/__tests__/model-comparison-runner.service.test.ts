@@ -70,6 +70,7 @@ const plan = (overrides: Partial<ComparisonPlan> = {}): ComparisonPlan => ({
 	skipped: [],
 	totalRuns: 4,
 	estimatedCostUsd: null,
+	safeTestingEnabled: true,
 	...overrides,
 });
 

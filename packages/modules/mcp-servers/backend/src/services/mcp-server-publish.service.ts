@@ -94,14 +94,15 @@ export class McpServerPublishService {
 				},
 				async ({ server, previous, ctx }) => {
 					if (!previous || previous.slug === server.slug) return null;
-					// A blocked person has no access, so only the connections of the other people end.
+					// A blocked person has no access, so only the connections of the other people end. The
+					// Test URL uses the draft slug, which a publish does not change, so its connections stay.
 					const [connections, blocks] = await Promise.all([
-						this.connections.listByServer(serverId, ctx),
+						this.connections.listByServer(serverId, ctx, 'published'),
 						this.blocks.listByServer(serverId, ctx),
 					]);
 					const blocked = new Set(blocks.map((block) => block.userId));
 					const connectionCount = connections.filter((c) => !blocked.has(c.userId)).length;
-					await this.connections.deleteForServer(serverId, ctx);
+					await this.connections.deleteForServer(serverId, ctx, 'published');
 					// The tokens of both URLs go in the transaction, so a failure keeps the old URL, and a
 					// URL that a server takes back never revives old tokens.
 					await this.refreshTokens.deleteForResource(this.resources.serverUrl(previous), ctx);
