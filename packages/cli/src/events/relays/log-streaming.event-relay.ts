@@ -1,6 +1,5 @@
 import { EventService, EventRelay } from '@n8n/backend-services';
 import { UserRepository } from '@n8n/db';
-import { Redactable } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 import type { JsonValue, RelatedAgentRun, WorkflowExecuteMode } from 'n8n-workflow';
@@ -14,6 +13,7 @@ import type { EventNamesAuditType } from '@/eventbus/event-message-classes';
 import { EventMessageGeneric } from '@/eventbus/event-message-classes/event-message-generic';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import type { RelayEventMap, UserLike, WorkflowActionSource } from '@/events/maps/relay.event-map';
+import { Redactable } from '@/events/relays/redactable';
 import type {
 	PolicyAttachment,
 	PolicyRule,
@@ -281,6 +281,8 @@ export class LogStreamingEventRelay extends EventRelay {
 			'trusted-source-created': (event) => this.trustedSourceCreated(event),
 			'trusted-source-updated': (event) => this.trustedSourceUpdated(event),
 			'trusted-source-deleted': (event) => this.trustedSourceDeleted(event),
+			'trusted-source-service-account-provisioned': (event) =>
+				this.trustedSourceServiceAccountProvisioned(event),
 			'sso-trusted-source-changed': (event) => this.ssoTrustedSourceChanged(event),
 			'scim-settings-updated': (event) => this.scimSettingsUpdated(event),
 			'scim-deprovisioning-policy-updated': (event) => this.scimDeprovisioningPolicyUpdated(event),
@@ -2375,6 +2377,16 @@ export class LogStreamingEventRelay extends EventRelay {
 	// #endregion
 
 	// #region Trusted sources
+
+	private trustedSourceServiceAccountProvisioned(
+		event: RelayEventMap['trusted-source-service-account-provisioned'],
+	) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.service-account.provisioned',
+			// No person created the account, so name the system as the actor.
+			payload: { userId: null, ...event },
+		});
+	}
 
 	@Redactable()
 	private trustedSourceCreated({

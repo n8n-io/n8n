@@ -2,6 +2,7 @@ import {
 	AgentJsonConfigSchema,
 	RunnableAgentJsonConfigSchema,
 	findToolGuardrailRefIssues,
+	getVectorStoreToolName,
 	findReservedToolCatalogNameCollisions,
 	findVectorStoreToolNameCollisions,
 	formatAgentConfigZodError,
@@ -555,28 +556,36 @@ describe('AgentJsonConfigSchema — vectorStores', () => {
 		}
 	});
 
-	it('rejects vector store names that collide after sanitization (- vs _)', () => {
-		const result = AgentJsonConfigSchema.safeParse({
-			...minimalConfig,
-			vectorStores: [
-				{
-					provider: 'qdrant',
-					name: 'docs-a',
-					credential: 'qdrant-cred',
-					useWhen: 'Use A',
-					embedding,
-					collectionName: 'a',
-				},
-				{
-					provider: 'postgres',
-					name: 'docs_a',
-					credential: 'postgres-cred',
-					useWhen: 'Use B',
-					embedding,
-					tableName: 'b',
-				},
-			],
-		});
+	const twoVectorStores = (nameA: string, nameB: string) => ({
+		...minimalConfig,
+		vectorStores: [
+			{
+				provider: 'qdrant',
+				name: nameA,
+				credential: 'qdrant-cred',
+				useWhen: 'Use A',
+				embedding,
+				collectionName: 'a',
+			},
+			{
+				provider: 'postgres',
+				name: nameB,
+				credential: 'postgres-cred',
+				useWhen: 'Use B',
+				embedding,
+				tableName: 'b',
+			},
+		],
+	});
+
+	it('accepts vector store names that differ only in - and _, as their tool names differ', () => {
+		expect(AgentJsonConfigSchema.safeParse(twoVectorStores('docs-a', 'docs_a')).success).toBe(true);
+	});
+
+	it('rejects vector store names whose tool names are the same after truncation', () => {
+		const result = AgentJsonConfigSchema.safeParse(
+			twoVectorStores(`${'a'.repeat(57)}-one`, `${'a'.repeat(57)}-two`),
+		);
 		expect(result.success).toBe(false);
 		if (!result.success) {
 			expect(result.error.issues[0].message).toBe(
@@ -677,6 +686,24 @@ describe('AgentJsonConfigSchema — vectorStores', () => {
 			},
 		);
 
+		it('compares the runtime name of a node tool', () => {
+			const collisions = findVectorStoreToolNameCollisions({
+				tools: [
+					{
+						type: 'node',
+						name: 'search docs',
+						node: {
+							nodeType: 'n8n-nodes-base.httpRequest',
+							nodeTypeVersion: 1,
+							nodeParameters: {},
+						},
+					},
+				],
+				vectorStores: [{ ...vectorStore, name: 'docs' }],
+			});
+			expect(collisions).toEqual(['search_docs']);
+		});
+
 		it('flags a collision with an explicit workflow tool name', () => {
 			const collisions = findVectorStoreToolNameCollisions({
 				tools: [{ type: 'workflow', workflow: 'wf-1', name: 'search_product_docs' }],
@@ -685,12 +712,19 @@ describe('AgentJsonConfigSchema — vectorStores', () => {
 			expect(collisions).toEqual(['search_product_docs']);
 		});
 
-		it('accounts for hyphen-to-underscore sanitization', () => {
-			const collisions = findVectorStoreToolNameCollisions({
-				tools: [{ type: 'custom', id: 'search_docs_a' }],
-				vectorStores: [{ ...vectorStore, name: 'docs-a' }],
-			});
-			expect(collisions).toEqual(['search_docs_a']);
+		it('keeps hyphens in the derived tool name, as the SDK does', () => {
+			expect(
+				findVectorStoreToolNameCollisions({
+					tools: [{ type: 'workflow', workflow: 'wf-1', name: 'search_docs-a' }],
+					vectorStores: [{ ...vectorStore, name: 'docs-a' }],
+				}),
+			).toEqual(['search_docs-a']);
+			expect(
+				findVectorStoreToolNameCollisions({
+					tools: [{ type: 'custom', id: 'search_docs_a' }],
+					vectorStores: [{ ...vectorStore, name: 'docs-a' }],
+				}),
+			).toEqual([]);
 		});
 
 		it('returns no collisions when tool names differ', () => {
@@ -744,6 +778,16 @@ describe('AgentJsonConfigSchema — vectorStores', () => {
 				{ index: 2, toolType: 'node', name: 'call_tool' },
 				{ index: 3, toolType: 'node', name: 'find_tools' },
 			]);
+		});
+	});
+
+	describe('getVectorStoreToolName', () => {
+		it('prefixes with search_ and keeps dashes, as the SDK does', () => {
+			expect(getVectorStoreToolName('docs-a')).toBe('search_docs-a');
+		});
+
+		it('truncates the name to 64 characters, as the SDK does', () => {
+			expect(getVectorStoreToolName('a'.repeat(80))).toBe(`search_${'a'.repeat(57)}`);
 		});
 	});
 });
