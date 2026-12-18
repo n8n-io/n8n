@@ -21,6 +21,7 @@ import { properties as promotionProperties } from './promotion.generated';
 import { properties as roleProperties } from './role.generated';
 import { properties as roleMappingRuleProperties } from './roleMappingRule.generated';
 import { properties as securityPolicyProperties } from './securityPolicy.generated';
+import { properties as settingsAssistantProperties } from './settingsAssistant.generated';
 import { properties as settingsLdapProperties } from './settingsLdap.generated';
 import { properties as settingsOtelProperties } from './settingsOtel.generated';
 import { properties as settingsRateLimitProperties } from './settingsRateLimit.generated';
@@ -112,6 +113,7 @@ export const properties: INodeProperties[] = [
 	...roleProperties,
 	...roleMappingRuleProperties,
 	...securityPolicyProperties,
+	...settingsAssistantProperties,
 	...settingsLdapProperties,
 	...settingsOtelProperties,
 	...settingsRateLimitProperties,

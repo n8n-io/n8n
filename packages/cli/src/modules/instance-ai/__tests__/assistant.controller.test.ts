@@ -12,6 +12,7 @@ import type { Publisher } from '@n8n/backend-services';
 import type { InstanceAiApprovalModeService } from '../approval-review/approval-mode.service';
 import { AssistantController } from '../assistant.controller';
 import type { InstanceAiBrowserSessionService } from '../browser/instance-ai-browser-session.service';
+import { InstanceAiAdminSettingsService } from '../instance-ai-admin-settings.service';
 import type { InstanceAiErrorReporterService } from '../instance-ai-error-reporter.service';
 import type { InstanceAiModelCatalogService } from '../instance-ai-model-catalog.service';
 import type { InstanceAiModelService } from '../instance-ai-model.service';
@@ -29,14 +30,18 @@ describe('AssistantController', () => {
 	const instanceAiErrorReporter = mock<InstanceAiErrorReporterService>();
 	const approvalModeService = mock<InstanceAiApprovalModeService>();
 
-	const controller = new AssistantController(
+	const adminSettingsService = new InstanceAiAdminSettingsService(
 		settingsService,
-		modelService,
-		modelCatalogService,
 		browserSessionService,
 		moduleRegistry,
 		publisher,
 		instanceAiErrorReporter,
+	);
+	const controller = new AssistantController(
+		settingsService,
+		modelService,
+		modelCatalogService,
+		adminSettingsService,
 		approvalModeService,
 	);
 
@@ -179,7 +184,7 @@ describe('AssistantController', () => {
 
 			await expect(
 				controller.updateAdminSettings(req, res, { enabled: false }),
-			).resolves.toBeDefined();
+			).resolves.toMatchObject({ enabled: false, browserUseEnabled: false });
 			expect(publisher.publishCommand).toHaveBeenCalledWith({
 				command: 'reload-instance-ai-settings',
 			});
@@ -197,7 +202,7 @@ describe('AssistantController', () => {
 			};
 			const publishError = new Error('publish failed');
 			settingsService.updateAdminSettings.mockResolvedValue(committedSettings as never);
-			publisher.publishCommand.mockRejectedValue(publishError);
+			publisher.publishCommand.mockRejectedValueOnce(publishError);
 
 			await expect(controller.updateAdminSettings(req, res, { enabled: false })).resolves.toBe(
 				committedSettings,
@@ -213,12 +218,13 @@ describe('AssistantController', () => {
 
 	describe('reloadAdminSettings', () => {
 		it('should apply side effects from the reloaded local flags', async () => {
-			settingsService.isInstanceAiEnabled.mockReturnValue(false);
+			settingsService.isInstanceAiEnabled.mockReturnValue(true);
 			settingsService.isBrowserUseEnabled.mockReturnValue(false);
 
 			await controller.reloadAdminSettings();
 
 			expect(settingsService.reloadFromDb).toHaveBeenCalled();
+			expect(publisher.publishCommand).not.toHaveBeenCalled();
 			expect(settingsService.getAdminSettings).not.toHaveBeenCalled();
 			expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('instance-ai');
 			expect(moduleRegistry.refreshModuleSettings).toHaveBeenCalledWith('knowledge');

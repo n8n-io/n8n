@@ -2837,7 +2837,7 @@ export const instanceAiPermissionModeSchema = z.enum([
 
 export type InstanceAiPermissionMode = z.infer<typeof instanceAiPermissionModeSchema>;
 
-const instanceAiPermissionsSchema = z.object({
+export const instanceAiPermissionsSchema = z.object({
 	createWorkflow: instanceAiPermissionModeSchema,
 	updateWorkflow: instanceAiPermissionModeSchema,
 	runWorkflow: instanceAiPermissionModeSchema,

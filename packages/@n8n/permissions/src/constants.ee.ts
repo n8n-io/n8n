@@ -168,6 +168,7 @@ export const API_KEY_RESOURCES = {
 	saml: ['manage'] as const,
 	oidc: ['manage'] as const,
 	otel: ['manage'] as const,
+	instanceAi: ['manage'] as const,
 	ldap: ['manage', 'sync'] as const,
 	project: ['create', 'update', 'delete', 'list', 'export', 'manageMembers'] as const,
 	user: ['read', 'list', 'create', 'changeRole', 'changeLocale', 'delete'] as const,
