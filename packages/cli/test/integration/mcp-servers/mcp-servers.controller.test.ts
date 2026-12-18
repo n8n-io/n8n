@@ -449,6 +449,14 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 			oauthClientId: 'client-1',
 			clientName: 'Claude Code',
 		});
+		// The Test URL uses the draft slug, so a publish does not end its connections.
+		await createMcpServerConnection({
+			serverId: server.id,
+			userId: roleUsers['project:admin'].id,
+			oauthClientId: 'client-1',
+			clientName: 'Claude Code',
+			target: 'preview',
+		});
 		await createMcpServerBlock({
 			serverId: server.id,
 			userId: roleUsers['project:viewer'].id,
@@ -465,7 +473,7 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 			slug: 'revenue-tools',
 		});
 		// The save changes only the draft: the connections stay until the publish.
-		expect(await findMcpServerConnections(server.id)).toHaveLength(3);
+		expect(await findMcpServerConnections(server.id)).toHaveLength(4);
 		expect(emit).not.toHaveBeenCalledWith('mcp-server-url-changed', expect.anything());
 
 		await publish(response.body.data.draftVersionId);
@@ -475,10 +483,13 @@ describe('PATCH /projects/:projectId/mcp-servers/:serverId', () => {
 				.data,
 		).toEqual({ available: false, reason: 'reserved' });
 		await ownerAgent.post(serversPath()).send({ name: 'Other', slug: 'sales-tools' }).expect(409);
-		// Connections were cleared, while blocks stayed.
-		expect(await findMcpServerConnections(server.id)).toHaveLength(0);
+		// The connections of the server URL were cleared, while blocks and the Test URL row stayed.
+		expect(await findMcpServerConnections(server.id)).toEqual([
+			expect.objectContaining({ userId: roleUsers['project:admin'].id, target: 'preview' }),
+		]);
 		expect(await findMcpServerBlocks(server.id)).toHaveLength(1);
-		// The connection of the blocked viewer was not active, so it does not count.
+		// The connection of the blocked viewer was not active, so it does not count. The Test URL row
+		// does not count either.
 		expect(emit).toHaveBeenCalledWith('mcp-server-url-changed', {
 			serverId: server.id,
 			userId: roleUsers['project:editor'].id,
