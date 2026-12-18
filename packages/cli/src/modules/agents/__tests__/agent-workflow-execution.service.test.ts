@@ -74,6 +74,7 @@ import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
 import type { AgentClusterService } from '../agent-cluster.service';
 import type { AgentTurnGate } from '../queue/agent-turn-gate.service';
+import { AgentTurnTimeoutError } from '../agent-turn-timeout.error';
 
 const aiConfigMock = mock<AiConfig>();
 
@@ -598,6 +599,38 @@ describe('AgentWorkflowExecutionService', () => {
 			expect(executionService.startExecutionRecording).not.toHaveBeenCalled();
 		},
 	);
+
+	it('stops a workflow run at the turn time limit and fails the node', async () => {
+		const { service, agentRepository, reconstructionService, executionService } = makeService();
+		const execution = new AbortController();
+		executionService.getAbortSignal.mockReturnValue(execution.signal);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		const runtime = makeRuntime([{ type: 'finish', finishReason: 'cancelled' }]);
+		let runSignal: AbortSignal | undefined;
+		runtime.agent.stream.mockImplementation(
+			async (_input, options: { abortSignal?: AbortSignal }) => {
+				runSignal = options.abortSignal;
+				execution.abort(new AgentTurnTimeoutError(5));
+				return {
+					runId: 'runtime-run-1',
+					stream: makeReadableStream([{ type: 'finish', finishReason: 'cancelled' }]),
+				};
+			},
+		);
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(runtime);
+
+		await expect(
+			service.executeForWorkflow(agentId, 'hello', 'execution-1', 'thread-1', projectId),
+		).rejects.toThrow('limit of 5 seconds');
+
+		expect(runSignal).toBe(execution.signal);
+		expect(executionService.finalizeExecution).toHaveBeenCalledWith(
+			'execution-1',
+			expect.objectContaining({
+				record: expect.objectContaining({ finishReason: 'cancelled', error: null }),
+			}),
+		);
+	});
 
 	it('records the collection count in the run telemetry of a stored agent', async () => {
 		const {

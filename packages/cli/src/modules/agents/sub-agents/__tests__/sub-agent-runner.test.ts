@@ -36,6 +36,7 @@ import type { AgentExecutionService } from '../../agent-execution.service';
 import type { AgentMessageQueueService } from '../../agent-message-queue.service';
 import type { AgentChatExecutionService } from '../../agent-chat-execution.service';
 import { AgentTurnExecutionService } from '../../agent-turn-execution.service';
+import { AgentTurnTimeoutError } from '../../agent-turn-timeout.error';
 import type { AgentToolApprovalService } from '../../agent-tool-approval.service';
 import { AgentRuntimeReconstructionService } from '../../agent-runtime-reconstruction.service';
 import {
@@ -231,6 +232,52 @@ describe('SubAgentRunner', () => {
 		});
 
 		expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledTimes(1);
+	});
+
+	it('stops a background child at its own time limit and fails it', async () => {
+		const execution = new AbortController();
+		agentExecutionService.getAbortSignal.mockReturnValue(execution.signal);
+		let childSignal: AbortSignal | undefined;
+		childAgent.stream.mockImplementation(async (_input, options) => {
+			childSignal = options?.abortSignal;
+			execution.abort(new AgentTurnTimeoutError(5));
+			return makeStreamResult([{ type: 'finish', finishReason: 'cancelled' }]);
+		});
+
+		// A background child has no parent signal.
+		await expect(
+			runner.run(spawnRequest, { parentAgentId, projectId, credentialProvider, runType: 'test' }),
+		).rejects.toBeInstanceOf(AgentTurnTimeoutError);
+
+		expect(childSignal?.aborted).toBe(true);
+		expect(agentExecutionService.finalizeExecution).toHaveBeenCalledWith(
+			'agent-execution-1',
+			expect.objectContaining({
+				record: expect.objectContaining({ finishReason: 'cancelled', error: null }),
+			}),
+		);
+	});
+
+	it('keeps the result of a child that finished just before its time limit fired', async () => {
+		const execution = new AbortController();
+		agentExecutionService.getAbortSignal.mockReturnValue(execution.signal);
+		childAgent.stream.mockImplementation(async () => {
+			execution.abort(new AgentTurnTimeoutError(5));
+			return makeStreamResult(defaultStreamChunks);
+		});
+
+		const result = await runner.run(spawnRequest, {
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'test',
+		});
+
+		expect(result.status).toBe('completed');
+		expect(agentExecutionService.finalizeExecution).toHaveBeenCalledWith(
+			'agent-execution-1',
+			expect.objectContaining({ record: expect.objectContaining({ finishReason: 'stop' }) }),
+		);
 	});
 
 	it('records the model calls of the child for its own agent, thread and execution', async () => {

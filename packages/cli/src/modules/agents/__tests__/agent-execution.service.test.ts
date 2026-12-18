@@ -1117,6 +1117,39 @@ describe('AgentExecutionService', () => {
 			}
 		});
 
+		it('keeps the outcome of a turn that finished just before the time limit fired', async () => {
+			vi.useFakeTimers();
+			agentsConfig.turnTimeoutSeconds = 5;
+			try {
+				await startSnapshotExecution();
+				agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
+
+				// The turn sent its finish chunk, then the limit fired during finalization.
+				vi.advanceTimersByTime(5_000);
+				expect(service.getAbortSignal('execution-1').aborted).toBe(true);
+
+				await service.finalizeExecution('execution-1', {
+					threadId: 'thread-1',
+					agentId: 'agent-1',
+					agentName: 'Agent',
+					projectId: 'project-1',
+					userMessage: 'Run',
+					record: makeMessageRecord({ finishReason: 'stop' }),
+				});
+
+				expect(agentExecutionRepository.updateIfRunning).toHaveBeenCalledWith(
+					'execution-1',
+					expect.objectContaining({ status: 'success', error: null }),
+					{ ownerKey: 'instance-a' },
+					expect.anything(),
+					undefined,
+				);
+			} finally {
+				agentsConfig.turnTimeoutSeconds = 0;
+				vi.useRealTimers();
+			}
+		});
+
 		it('stops local turns with an interrupted error', async () => {
 			await startSnapshotExecution();
 			const signal = service.getAbortSignal('execution-1');
