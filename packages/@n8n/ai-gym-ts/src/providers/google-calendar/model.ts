@@ -10,9 +10,10 @@ export const SCOPE =
 /** Limits of the reference Gym: longer text is cut, as it cuts text into its buffers. */
 export const MAX_TEXT = 256;
 export const MAX_LOCATION = 128;
-export const MAX_ID = 96;
 export const MAX_PAGE = 2500;
 export const DEFAULT_PAGE = 250;
+/** A limit of this Gym, not of the reference Gym: the attendees of one event. */
+export const MAX_ATTENDEES = 100;
 
 export const KIND = { calendar: 'gcal.calendar', event: 'gcal.event' } as const;
 

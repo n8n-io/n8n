@@ -169,6 +169,36 @@ describe('Google Calendar', () => {
 		expect(bodyOf(reply).error).toMatchObject({ errors: [{ reason: 'duplicate' }] });
 	});
 
+	it.each([
+		[{ id: 'abc' }, 'Invalid resource id value.'],
+		[{ id: 'Upper12' }, 'Invalid resource id value.'],
+		[{ id: 'a'.repeat(1025) }, 'Invalid resource id value.'],
+		[{ status: 'done' }, 'invalid status'],
+		[{ attendees: ['ann@acme.test'] }, 'each attendee needs an email'],
+		[{ attendees: [{ displayName: 'Ann' }] }, 'each attendee needs an email'],
+		[
+			{ attendees: Array.from({ length: 101 }, (_, n) => ({ email: `p${n}@acme.test` })) },
+			'too many attendees',
+		],
+	])('refuses an event with %j', async (fields, message) => {
+		const reply = await api(
+			'POST',
+			EVENTS,
+			meeting('2026-12-15T09:00:00Z', '2026-12-15T10:00:00Z', fields),
+		);
+		expect(reply?.statusCode).toBe(400);
+		expect(bodyOf(reply).error).toMatchObject({ message });
+		expect(bodyOf(await api('GET', EVENTS)).items).toEqual([]);
+	});
+
+	it('keeps a long event ID as sent, and takes status tentative', async () => {
+		const id = 'a'.repeat(200);
+		const event = await create(
+			meeting('2026-12-15T09:00:00Z', '2026-12-15T10:00:00Z', { id, status: 'tentative' }),
+		);
+		expect(event).toMatchObject({ id, status: 'tentative' });
+	});
+
 	it('answers 501 for a repeating event, and saves nothing', async () => {
 		const reply = await api(
 			'POST',
@@ -212,7 +242,7 @@ describe('Google Calendar', () => {
 				}),
 			);
 			await create({
-				id: 'hol1',
+				id: 'holi1',
 				summary: 'Holiday',
 				start: { date: '2026-12-10' },
 				end: { date: '2026-12-11' },
@@ -223,7 +253,7 @@ describe('Google Calendar', () => {
 			bodyOf(await api('GET', `${EVENTS}${query}`)).items?.map((item) => item.id);
 
 		it('lists the newest event first', async () => {
-			expect(await ids('')).toEqual(['hol1', 'talk1', 'sync1']);
+			expect(await ids('')).toEqual(['holi1', 'talk1', 'sync1']);
 		});
 
 		it('keeps the events that overlap the time range', async () => {
@@ -234,16 +264,20 @@ describe('Google Calendar', () => {
 		it('finds by text in the summary, location or attendees, without case', async () => {
 			expect(await ids('?q=ROOM')).toEqual(['sync1']);
 			expect(await ids('?q=bob%40')).toEqual(['talk1']);
-			expect(await ids('?iCalUID=hol1%40google.com')).toEqual(['hol1']);
+			expect(await ids('?iCalUID=holi1%40google.com')).toEqual(['holi1']);
 		});
 
 		it('sorts by start time when the node asks for it', async () => {
-			expect(await ids('?orderBy=startTime&singleEvents=true')).toEqual(['hol1', 'sync1', 'talk1']);
+			expect(await ids('?orderBy=startTime&singleEvents=true')).toEqual([
+				'holi1',
+				'sync1',
+				'talk1',
+			]);
 		});
 
 		it('pages with a token, as the node pages', async () => {
 			const first = bodyOf(await api('GET', `${EVENTS}?maxResults=2`));
-			expect(first.items?.map((item) => item.id)).toEqual(['hol1', 'talk1']);
+			expect(first.items?.map((item) => item.id)).toEqual(['holi1', 'talk1']);
 			expect(first.nextPageToken).toBe(Buffer.from('c:2').toString('base64url'));
 			const second = bodyOf(
 				await api('GET', `${EVENTS}?maxResults=2&pageToken=${first.nextPageToken}`),
@@ -321,7 +355,7 @@ describe('Google Calendar', () => {
 
 		it('sorts by update time, the oldest change first', async () => {
 			await api('PATCH', `${EVENTS}/talk1`, { summary: 'Interview 2' });
-			expect(await ids('?orderBy=updated')).toEqual(['hol1', 'sync1', 'talk1']);
+			expect(await ids('?orderBy=updated')).toEqual(['holi1', 'sync1', 'talk1']);
 		});
 
 		it('keeps the events changed since updatedMin, deleted ones too', async () => {
@@ -344,6 +378,28 @@ describe('Google Calendar', () => {
 			expect(bodyOf(reply).error).toMatchObject({ message: 'invalid pageToken' });
 		});
 
+		it('answers 410 to a change of an event that is deleted', async () => {
+			await api('DELETE', `${EVENTS}/talk1`);
+			const reply = await api('PATCH', `${EVENTS}/talk1`, { summary: 'Back' });
+			expect(reply?.statusCode).toBe(410);
+			expect(bodyOf(reply).error).toMatchObject({ errors: [{ reason: 'deleted' }] });
+		});
+
+		it('records a change to status cancelled as a delete', async () => {
+			const reply = await api('PATCH', `${EVENTS}/talk1`, { status: 'cancelled' });
+			expect(reply?.statusCode).toBe(200);
+			const types = (await tenant.events()).events.map((event) => event.type);
+			expect(types.at(-1)).toBe('event.deleted');
+			expect(await ids('')).toEqual(['holi1', 'sync1']);
+		});
+
+		it('refuses a syncToken together with a filter or an order', async () => {
+			const { nextSyncToken } = bodyOf(await api('GET', EVENTS));
+			const reply = await api('GET', `${EVENTS}?syncToken=${String(nextSyncToken)}&q=team`);
+			expect(reply?.statusCode).toBe(400);
+			expect(bodyOf(reply).error).toMatchObject({ message: 'syncToken cannot be used with q' });
+		});
+
 		it('answers 410 for an event that is deleted already', async () => {
 			expect((await api('DELETE', `${EVENTS}/talk1`))?.statusCode).toBe(204);
 			const again = await api('DELETE', `${EVENTS}/talk1`);
@@ -364,8 +420,8 @@ describe('Google Calendar', () => {
 				status: 'cancelled',
 				sequence: 1,
 			});
-			expect(await ids('')).toEqual(['hol1', 'sync1']);
-			expect(await ids('?showDeleted=true')).toEqual(['hol1', 'talk1', 'sync1']);
+			expect(await ids('')).toEqual(['holi1', 'sync1']);
+			expect(await ids('?showDeleted=true')).toEqual(['holi1', 'talk1', 'sync1']);
 			expect((await api('DELETE', `${EVENTS}/nope`))?.statusCode).toBe(404);
 			expect(await tenant.state('google-calendar')).toMatchObject({
 				events: expect.arrayContaining([

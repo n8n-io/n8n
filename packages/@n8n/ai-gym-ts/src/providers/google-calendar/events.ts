@@ -14,7 +14,7 @@ import {
 	flag,
 	formatTime,
 	KIND,
-	MAX_ID,
+	MAX_ATTENDEES,
 	MAX_LOCATION,
 	MAX_PAGE,
 	nowSeconds,
@@ -35,6 +35,19 @@ import {
 } from './replies';
 
 const MEET_LINK = 'https://meet.google.com/abc-defg-hij';
+
+/** The values of `status` that Google accepts. */
+const STATUSES = ['confirmed', 'tentative', 'cancelled'];
+
+/**
+ * An event ID of the client: 5 to 1024 lowercase letters and digits. Google accepts only the
+ * letters `a` to `v` (base32hex). The reference Gym and the conformance cases also use `w` to
+ * `z`, so this Gym accepts them too.
+ */
+const EVENT_ID = /^[a-z0-9]{5,1024}$/;
+
+/** The parameters that Google refuses together with `syncToken`. */
+const NOT_WITH_SYNC_TOKEN = ['timeMin', 'timeMax', 'updatedMin', 'q', 'iCalUID', 'orderBy'];
 
 /** `/calendars/{calendar}/events` and the routes under it. `tail` is the path after `/events`. */
 export function events(
@@ -87,10 +100,14 @@ function insertEvent(
 ): ServiceReply {
 	if (request.rawBody === '' || request.invalidJson) return badRequest('invalid JSON');
 	const body = request.fields ?? {};
+	const clientId = text(body.id, Number.POSITIVE_INFINITY);
+	if (clientId !== undefined && !EVENT_ID.test(clientId)) {
+		return badRequest('Invalid resource id value.', 'invalid');
+	}
 	const now = nowSeconds(context);
 	const event: CalendarEvent = {
 		calendarId: calendar.id,
-		id: text(body.id, MAX_ID) || newEventId(context, calendar),
+		id: clientId ?? newEventId(context, calendar),
 		status: 'confirmed',
 		start: {},
 		end: {},
@@ -101,9 +118,8 @@ function insertEvent(
 		updated: now,
 		sequence: 0,
 	};
-	const failure = applyTimes(body, calendar, event, false);
+	const failure = applyTimes(body, calendar, event, false) ?? applyFields(body, event);
 	if (failure) return badRequest(failure);
-	applyFields(body, event);
 	if (repeats(body)) return notServed(`${request.path} with recurrence`);
 	if (findEvent(context, calendar, event.id)) {
 		return apiError(409, 'duplicate', 'The requested identifier already exists.');
@@ -130,7 +146,10 @@ function newEventId(context: ServiceContext, calendar: Calendar): string {
 	}
 }
 
-/** PATCH and PUT: the reference Gym merges both, and raises the sequence. */
+/**
+ * PATCH and PUT: the reference Gym merges both, and raises the sequence. A deleted event
+ * answers 410, as Google does. A change to `status: cancelled` is a delete.
+ */
 function patchEvent(
 	context: ServiceContext,
 	request: ParsedRequest,
@@ -140,26 +159,29 @@ function patchEvent(
 	if (request.invalidJson) return badRequest('invalid JSON');
 	const stored = findEvent(context, calendar, id);
 	if (!stored) return notFound('event');
+	if (stored.status === 'cancelled') return deleted();
 	const event: CalendarEvent = { ...stored, start: { ...stored.start }, end: { ...stored.end } };
 	if (request.rawBody !== '') {
 		const body = request.fields ?? {};
-		const failure = applyTimes(body, calendar, event, true);
+		const failure = applyTimes(body, calendar, event, true) ?? applyFields(body, event);
 		if (failure) return badRequest(failure);
-		applyFields(body, event);
 		if (repeats(body)) return notServed(`${request.path} with recurrence`);
 	}
-	saveChange(context, calendar, event, 'event.updated');
-	return reply(200, eventJson(event, calendar), 'event.updated');
+	const change = event.status === 'cancelled' ? 'event.deleted' : 'event.updated';
+	saveChange(context, calendar, event, change);
+	return reply(200, eventJson(event, calendar), change);
 }
 
 /** A deleted event stays, as `cancelled`: a list with `showDeleted=true` shows it. */
 function deleteEvent(context: ServiceContext, calendar: Calendar, id: string): ServiceReply {
 	const stored = findEvent(context, calendar, id);
 	if (!stored) return notFound('event');
-	if (stored.status === 'cancelled') return apiError(410, 'deleted', 'Resource has been deleted');
+	if (stored.status === 'cancelled') return deleted();
 	saveChange(context, calendar, { ...stored, status: 'cancelled' }, 'event.deleted');
 	return noContent('event.deleted');
 }
+
+const deleted = () => apiError(410, 'deleted', 'Resource has been deleted');
 
 function saveChange(
 	context: ServiceContext,
@@ -208,7 +230,8 @@ function readTime(value: unknown, calendarZone: string): EventTime | string {
 	return 'start/end needs date or dateTime';
 }
 
-function applyFields(body: Record<string, unknown>, event: CalendarEvent) {
+/** Reads the other fields. Returns the message of a 400, or `undefined`. */
+function applyFields(body: Record<string, unknown>, event: CalendarEvent): string | undefined {
 	for (const field of [
 		'summary',
 		'description',
@@ -222,11 +245,21 @@ function applyFields(body: Record<string, unknown>, event: CalendarEvent) {
 	const location = text(body.location, MAX_LOCATION);
 	if (location !== undefined) event.location = location;
 	const status = text(body.status);
-	if (status) event.status = status;
-	if (Array.isArray(body.attendees)) event.attendees = body.attendees;
+	if (status) {
+		if (!STATUSES.includes(status)) return 'invalid status';
+		event.status = status;
+	}
+	if (Array.isArray(body.attendees)) {
+		if (body.attendees.length > MAX_ATTENDEES) return 'too many attendees';
+		const valid = (attendee: unknown) =>
+			isRecord(attendee) && typeof attendee.email === 'string' && attendee.email !== '';
+		if (!body.attendees.every(valid)) return 'each attendee needs an email';
+		event.attendees = body.attendees;
+	}
 	if (isRecord(body.conferenceData) && 'createRequest' in body.conferenceData) {
 		event.hangoutLink = MEET_LINK;
 	}
+	return undefined;
 }
 
 export function eventJson(event: CalendarEvent, calendar: Calendar): Record<string, unknown> {
@@ -276,6 +309,8 @@ function listOptions(query: URLSearchParams) {
 	// A sync token holds the time of the last page that gave it: the changes since then.
 	const syncedAt = query.has('syncToken') ? decodePageToken(query.get('syncToken')) : undefined;
 	if (syncedAt === undefined && query.has('syncToken')) return 'invalid syncToken';
+	const mixed = query.has('syncToken') && NOT_WITH_SYNC_TOKEN.find((name) => query.has(name));
+	if (mixed) return `syncToken cannot be used with ${mixed}`;
 	if (timeMin !== undefined && timeMax !== undefined && timeMax <= timeMin) {
 		return 'timeMax must be later than timeMin';
 	}
@@ -342,6 +377,9 @@ function listEvents(
 		timeZone: calendar.timeZone,
 		updated: formatTime(nowSeconds(context)),
 		items: page.map((event) => eventJson(event, calendar)),
+		// The sync token is the time of the last page, in the format of a page token. It does
+		// not hold the query, as a Google token does. A change to an earlier page while the
+		// client reads the next pages is older than the token, so a list with it misses it.
 		...(next < found.length
 			? { nextPageToken: encodePageToken(next) }
 			: { nextSyncToken: encodePageToken(nowSeconds(context)) }),
