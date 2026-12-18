@@ -263,4 +263,19 @@ export class EngineConfig {
 	 */
 	@Env('N8N_HP_ENGINE_TENANT_ID')
 	hpEngineTenantId: string = '';
+
+	/**
+	 * ID of the `n8nApi` credential that HP Engine data table nodes use to reach this
+	 * instance's public API. n8n attaches it to `dataTable` / `dataTableTool` nodes when
+	 * deploying, and the engine resolves it through the Control Plane endpoint.
+	 */
+	@Env('N8N_HP_ENGINE_N8N_API_CREDENTIAL_ID')
+	hpEngineN8nApiCredentialId: string = '';
+
+	/**
+	 * Bearer token the HP Engine sends to `/rest/hp-engine/internal/credentials/resolve`
+	 * (its `--cp-token-file`). Empty disables the endpoint.
+	 */
+	@Env('N8N_HP_ENGINE_CONTROL_PLANE_TOKEN')
+	hpEngineControlPlaneToken: string = '';
 }

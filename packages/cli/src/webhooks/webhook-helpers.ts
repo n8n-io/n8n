@@ -1635,7 +1635,12 @@ export async function executeWebhook(
 
 		// A run that fails before it starts, e.g. on a credential check, is finalized and
 		// removed before `run()` returns, so there is no execution left to wait on.
-		if (!pendingEngineV2Response && !Container.get(ActiveExecutions).has(executionId)) {
+		// HP Engine runs live in wfrt-rs, never in ActiveExecutions: they are awaited below.
+		if (
+			!pendingEngineV2Response &&
+			!isExecutionIdHp(executionId) &&
+			!Container.get(ActiveExecutions).has(executionId)
+		) {
 			if (!responder.hasResponded) {
 				Container.get(Logger).warn('Webhook execution failed before it started', {
 					executionId,

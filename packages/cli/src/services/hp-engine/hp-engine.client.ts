@@ -33,6 +33,12 @@ const DEFAULT_TENANT_ID = 'default';
 const VALID_TENANT_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const SCOPED_WORKFLOW_PREFIX_PATTERN = /^hp_[0-9a-f]{16}_/;
 
+/** Node types that call this instance's public API from `wfrt-rs` with an `n8nApi` credential. */
+const N8N_API_CREDENTIAL_NODE_TYPES = new Set([
+	'n8n-nodes-base.dataTable',
+	'n8n-nodes-base.dataTableTool',
+]);
+
 export class HpEngineRequestError extends Error {
 	constructor(
 		message: string,
@@ -243,13 +249,7 @@ export class HpEngineClient {
 		}
 
 		const remoteWorkflowId = this.toRemoteWorkflowId(workflowData.id);
-		const workflowJson = JSON.stringify({
-			id: remoteWorkflowId,
-			name: workflowData.name,
-			nodes: workflowData.nodes,
-			connections: workflowData.connections,
-			settings: workflowData.settings ?? {},
-		});
+		const workflowJson = this.toEngineWorkflowJson(remoteWorkflowId, workflowData);
 		const hash = createHash('sha256').update(workflowJson).digest('hex');
 		const cached = this.compiledCache.get(hash);
 		if (cached) return { hash, wfbc: cached };
@@ -284,13 +284,7 @@ export class HpEngineClient {
 	 */
 	async ensureWorkflowDeployed(workflowData: IWorkflowBase): Promise<void> {
 		const remoteWorkflowId = this.toRemoteWorkflowId(workflowData.id);
-		const workflowJson = JSON.stringify({
-			id: remoteWorkflowId,
-			name: workflowData.name,
-			nodes: workflowData.nodes,
-			connections: workflowData.connections,
-			settings: workflowData.settings ?? {},
-		});
+		const workflowJson = this.toEngineWorkflowJson(remoteWorkflowId, workflowData);
 		const hash = createHash('sha256').update(workflowJson).digest('hex');
 		if (this.deployedVersionByWorkflow.get(remoteWorkflowId) === hash) {
 			return;
@@ -699,6 +693,40 @@ export class HpEngineClient {
 		} catch {
 			return false;
 		}
+	}
+
+	/**
+	 * Serializes a workflow for `wfrt-rs`. Data table nodes have no credential in n8n, so the
+	 * configured `n8nApi` credential is attached to them by reference: the engine resolves it
+	 * through the Control Plane endpoint and never receives the key in the workflow.
+	 */
+	private toEngineWorkflowJson(remoteWorkflowId: string, workflowData: IWorkflowBase): string {
+		const credentialId = this.engineConfig.hpEngineN8nApiCredentialId;
+		const nodes = credentialId
+			? workflowData.nodes.map((node) =>
+					N8N_API_CREDENTIAL_NODE_TYPES.has(node.type) && !node.credentials?.n8nApi
+						? {
+								...node,
+								credentials: {
+									...node.credentials,
+									n8nApi: { id: credentialId, name: 'n8n API (HP engine)' },
+								},
+							}
+						: node,
+				)
+			: workflowData.nodes;
+		return JSON.stringify({
+			id: remoteWorkflowId,
+			name: workflowData.name,
+			nodes,
+			connections: workflowData.connections,
+			settings: workflowData.settings ?? {},
+		});
+	}
+
+	/** Drops the cached deploy hash so the next `ensureWorkflowDeployed` deploys again. */
+	forgetDeployment(workflowId: string): void {
+		this.deployedVersionByWorkflow.delete(this.toRemoteWorkflowId(workflowId));
 	}
 
 	clearCache(): void {

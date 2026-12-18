@@ -135,7 +135,8 @@ function parseCheckJsonOutput(raw: string): HpWorkflowCompatibilityReport {
 /**
  * Node types whose state lives in this n8n instance, so wfrt-rs cannot run them.
  * Data tables and the n8n API node are not listed: wfrt-rs runs them natively
- * against this instance's public API (WFRT_N8N_BASE_URL / WFRT_N8N_API_KEY).
+ * against this instance's public API with the n8nApi credential named by
+ * N8N_HP_ENGINE_N8N_API_CREDENTIAL_ID (attached in HpEngineClient on deploy).
  * Sub-workflow calls stay here until wfrt-rs deploys the called workflows too.
  */
 const N8N_INSTANCE_BOUND_NODE_TYPES = new Set([
@@ -277,9 +278,8 @@ export class HpEngineCompatibilityService {
 		workflowData: IWorkflowBase,
 		options?: { installedNodes?: readonly string[] },
 	): Promise<{ route: boolean; report: HpWorkflowCompatibilityReport }> {
-		// Nodes that read or write state that only this n8n instance holds (data tables,
-		// other workflows, the instance API). wfrt-rs cannot reach that state, so a run that
-		// contains one must stay on n8n even when wfc-rs reports the node as native.
+		// Nodes that need state wfrt-rs cannot reach (other workflows, evaluations) keep the
+		// run on n8n even when wfc-rs reports the node as native.
 		const instanceBoundNodes = workflowData.nodes
 			.filter((node) => !node.disabled && N8N_INSTANCE_BOUND_NODE_TYPES.has(node.type))
 			.map((node) => node.name);

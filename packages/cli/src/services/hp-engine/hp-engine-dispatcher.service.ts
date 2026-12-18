@@ -20,7 +20,7 @@ import { createRunExecutionData, WorkflowOperationError } from 'n8n-workflow';
 import { createExecutionIdHp, type ExecutionIdHp } from '@/executions/execution-id';
 import type { ResumableExecution } from '@/interfaces';
 
-import { HpEngineClient } from './hp-engine.client';
+import { HpEngineClient, HpEngineRequestError } from './hp-engine.client';
 import { HpEngineCompatibilityService } from './hp-engine-compatibility.service';
 import type {
 	HpExecutionMode,
@@ -180,12 +180,26 @@ export class HpEngineDispatcher {
 		this.recordWorkflowSnapshot(executionId, data.workflowData);
 
 		const input = extractTriggerInput(data);
-		await this.client.startExecution({
-			workflowId: data.workflowData.id,
-			executionId,
-			mode: toHpMode(data.executionMode),
-			input,
-		});
+		const start = async () =>
+			await this.client.startExecution({
+				workflowId: data.workflowData.id,
+				executionId,
+				mode: toHpMode(data.executionMode),
+				input,
+			});
+		try {
+			await start();
+		} catch (error) {
+			// wfrt-rs lost the workflow (for example it restarted without persisted deploys)
+			// while this client still holds it as deployed: deploy again and retry once.
+			if (!(error instanceof HpEngineRequestError) || error.status !== 404) throw error;
+			this.logger.debug('HP Engine does not know the workflow; redeploying', {
+				workflowId: data.workflowData.id,
+			});
+			this.client.forgetDeployment(data.workflowData.id);
+			await this.client.ensureWorkflowDeployed(data.workflowData);
+			await start();
+		}
 
 		return executionId;
 	}
