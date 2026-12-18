@@ -428,7 +428,9 @@ export class SimulationSessionService {
 	): Promise<WorldLostReason | undefined> {
 		// A reset that the user asked for starts a new world on purpose.
 		if (this.wasReset(owner, seenReset)) return undefined;
-		if (worldless || !(await this.keepsWorldState(this.backendFor(choice)))) return undefined;
+		// A session without a world keeps the reason of the turn that lost the world, if any.
+		if (worldless) return worldless.lostWorld;
+		if (!(await this.keepsWorldState(this.backendFor(choice)))) return undefined;
 		const reason = restored?.lost ?? 'world_missing';
 		this.logger.info('[SafeTesting] A test chat lost its world and starts a new one', {
 			agentId: owner.agentId,
@@ -534,6 +536,8 @@ export class SimulationSessionService {
 				generation,
 				// Only a world can replace the saved one. A session without a world never saves.
 				...(world && replaces !== undefined ? { replaces } : {}),
+				// The next turn tries to open a world again. That world then gets the message.
+				...(!world && lostWorld ? { lostWorld } : {}),
 			},
 		);
 	}
@@ -1210,6 +1214,11 @@ interface CachedSession {
 	choice: TestChatSimulatorChoice;
 	/** When the session opened, in milliseconds since the epoch. */
 	createdAt: number;
+	/**
+	 * Why the chat lost its world, set only on a session without a world. The turn that opens
+	 * the next world gives it to that world, so the user still gets the lost-world message.
+	 */
+	lostWorld?: WorldLostReason;
 }
 
 const LOST_WORLD_NEXT =
