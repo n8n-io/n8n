@@ -21,6 +21,34 @@ column.
   includes `reasoningTokens`. Do not add them up.
 - `ModelUsageRepository` is the only reader and writer of the table.
 
+## Capture
+
+Three kinds of capture points report calls. They get their hooks only with capture on.
+
+- **Agents and the n8n Assistant** report through the process sink that `init()` sets.
+- **Model nodes**, such as the LangChain chat models, find the collector at
+  `additionalData['model-usage'].sink`. The module gives it in `context()`.
+- **Nodes that call a model over HTTP**, such as the HTTP Request node, vendor nodes and community
+  nodes. The request helpers in `n8n-core` ask `additionalData['model-usage'].inspectRequest` about
+  each request. The detector decides whether the request is a model call. For a model call, the
+  inspector reads the usage from the whole or streamed response and writes one record with
+  `capturedBy: 'http'`.
+
+For HTTP calls:
+
+- The host that bills the call is AWS Bedrock for both Bedrock formats, `google-vertex-anthropic`
+  for Claude on Vertex AI, else the provider of the node credential (a DeepSeek credential in the
+  OpenAI format means `deepseek`), else the provider of the response format.
+- The model is the one in the response, else the requested one, else `unknown`.
+- The inspector reads SSE, line-delimited JSON (Ollama), JSON and the AWS event stream. A stream
+  that stops early records what it read.
+- A stream without usage gets an estimate of one token for each 4 characters, and the row has
+  `usageEstimated`. There is no tokenizer, because it would block the event loop.
+- A response without usage records nothing. The
+  `n8n_model_usage_calls_without_usage_total{api_format}` counter counts these calls.
+- Core never shows the inspector a request of a language model sub-node, because LangChain
+  capture records it. So no call is counted twice.
+
 ## Retention
 
 The `model-usage-pruning` system task deletes calls older than the retention period. It runs every
