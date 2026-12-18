@@ -4832,7 +4832,7 @@
 	"instanceRoles.option.mcpManage": "MCP manage",
 	"instanceRoles.option.aiAssistantUse": "n8n Assistant use",
 	"instanceRoles.option.aiAssistantManage": "n8n Assistant manage",
-	"instanceRoles.option.limitsManage": "Limits manage",
+	"instanceRoles.option.limitsManage": "Manage workflow limits",
 	"instanceRoles.option.includedIn": "Included in {option}",
 	"instanceRoles.option.mandatory": "Every role can look up other users",
 	"instanceRoles.description.settings.manage": "View and change instance-wide settings",
