@@ -197,7 +197,29 @@ describe('step journal (integration)', () => {
 		]);
 	});
 
-	it.todo('labels the entries that a step appends in its second round with round 1');
+	it('labels the entries that a step appends in its second round with round 1', async () => {
+		const executionId = await runWorkflow(
+			{
+				execute: async ({ appendToJournal, continuation }) => {
+					await appendToJournal([{ continued: continuation !== undefined }]);
+					if (continuation) return { outputs: [[{ json: { ok: true } }]] };
+					return { actions: { actions: [], payload: 'first round' } };
+				},
+			},
+			'completed',
+		);
+
+		expect(
+			(await loadEntries(executionId)).map(({ attempt, round, payload }) => ({
+				attempt,
+				round,
+				payload,
+			})),
+		).toEqual([
+			{ attempt: 1, round: 0, payload: { continued: false } },
+			{ attempt: 1, round: 1, payload: { continued: true } },
+		]);
+	});
 
 	it('deletes the entries with their execution', async () => {
 		const executionId = await runWorkflow(
