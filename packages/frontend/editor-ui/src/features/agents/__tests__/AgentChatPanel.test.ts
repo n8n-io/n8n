@@ -1599,6 +1599,9 @@ describe('AgentChatPanel', () => {
 			await card.get('button').trigger('click');
 			await nextTick();
 			expect(card.text()).toContain('Check deployment status');
+			const rowMeta = card.get('li [aria-live="off"]');
+			expect(rowMeta.attributes('aria-hidden')).toBeUndefined();
+			expect(rowMeta.text()).toBe('0:35');
 
 			await card.get('[data-testid="agent-wakeup-timers-stop"]').trigger('click');
 			expect(cancelWakeupsMock).toHaveBeenCalledOnce();
