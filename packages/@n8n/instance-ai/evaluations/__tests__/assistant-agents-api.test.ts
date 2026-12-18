@@ -143,8 +143,7 @@ describe('N8nClient on the Agents runtime', () => {
 			{
 				path: '/rest/assistant/eval/threads/t-1/overrides',
 				method: 'PUT',
-				// The Assistant agent has no observer threshold override.
-				body: { promptVersion: 'v7' },
+				body: { promptVersion: 'v7', observerThresholdTokens: 1000 },
 			},
 			{
 				path: '/rest/agents/system/assistant/chat?projectId=p-1',
@@ -294,6 +293,49 @@ describe('N8nClient on the Agents runtime', () => {
 		await expect(client.assistantAgents()?.getUsage('t-1')).resolves.toEqual(usage);
 	});
 
+	it('reads the delegated sessions of a thread from the Assistant eval prefix', async () => {
+		const sessions = [
+			{
+				threadId: 'child-1',
+				agentId: 'assistant',
+				parentThreadId: 't-1',
+				activeExecutionId: null,
+				messages: [
+					{
+						id: 'child-exec:assistant',
+						role: 'assistant',
+						executionId: 'child-exec',
+						executionStatus: 'success',
+						content: [{ type: 'text', text: 'Found it.' }],
+					},
+				],
+			},
+		];
+		mockN8n([
+			[
+				'GET',
+				'/rest/assistant/eval/threads/t-1/delegated-sessions',
+				{ json: { data: { sessions } } },
+			],
+		]);
+		const client = await agentsClient();
+
+		await expect(client.assistantAgents()?.getDelegatedSessions('t-1')).resolves.toEqual(sessions);
+	});
+
+	it('reads no delegated sessions from an n8n build without the route', async () => {
+		mockN8n([
+			[
+				'GET',
+				'/rest/assistant/eval/threads/t-1/delegated-sessions',
+				{ status: 404, text: 'Cannot GET' },
+			],
+		]);
+		const client = await agentsClient();
+
+		await expect(client.assistantAgents()?.getDelegatedSessions('t-1')).resolves.toEqual([]);
+	});
+
 	it('cancels the active execution, and does nothing when no turn runs', async () => {
 		const calls = mockN8n([
 			[
@@ -346,6 +388,17 @@ describe('N8nClient on the Agents runtime', () => {
 		]);
 	});
 
+	it('reads the thread memory from the Assistant eval prefix', async () => {
+		const memory = { observations: [], cursor: null };
+		const calls = mockN8n([
+			['GET', '/rest/assistant/eval/threads/t-1/memory', { json: { data: memory } }],
+		]);
+		const client = await agentsClient();
+
+		await expect(client.getThreadMemory('t-1')).resolves.toEqual(memory);
+		expect(afterLogin(calls)[0].path).toBe('/rest/assistant/eval/threads/t-1/memory');
+	});
+
 	it('keeps the mock-execution routes on the Instance AI prefix', async () => {
 		const calls = mockN8n([
 			[
@@ -370,9 +423,6 @@ describe('N8nClient on the Agents runtime', () => {
 		);
 		await expect(client.confirmAction('r-1', { kind: 'approval', approved: true })).rejects.toThrow(
 			/not available on the Agents runtime/,
-		);
-		await expect(client.getThreadMemory('t-1')).rejects.toThrow(
-			'N8nClient.getThreadMemory is not available on the Agents runtime',
 		);
 		await expect(client.getThreadMessages('t-1')).resolves.toEqual({
 			threadId: 't-1',

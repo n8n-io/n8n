@@ -16,7 +16,7 @@ export type NodeRequestScope = <T>(work: () => Promise<T>) => Promise<T>;
 /**
  * Per-thread overrides of Assistant turns. The turn environment factory reads
  * the credential settings for both runtimes. The Assistant agent also reads the
- * prompt version. Each method returns "no override" here,
+ * prompt version and the observer threshold. Each method returns "no override" here,
  * so normal runtime keeps its default behavior.
  *
  * To supply overrides, extend this class and register the instance with
@@ -54,6 +54,11 @@ export class AssistantTurnOverrides {
 
 	/** The prompt profile version of the thread. `undefined` uses the instance setting. */
 	getPromptVersion(_threadId: string): string | undefined {
+		return undefined;
+	}
+
+	/** The observer threshold of the thread, in tokens. `undefined` uses the configured threshold. */
+	getObserverThresholdTokens(_threadId: string): number | undefined {
 		return undefined;
 	}
 }

@@ -32,6 +32,7 @@ import {
 } from '../builder-tool-names';
 import { agentSkillSchema } from '../agents/agent-skill.schema';
 import type { AgentBackgroundJobDto } from '../agents/background-job';
+import type { AgentPersistedMessageDto } from '../agents/types';
 import { clientMintedAgentIdSchema } from '../agents/dto';
 import type { McpToolPermissions } from './mcp-tool-permissions.schema';
 import { threadTitleSearchSchema } from './thread-title-search.schema';
@@ -3966,7 +3967,25 @@ export class InstanceAiAssistantEvalCreateThreadRequest extends Z.class({
  */
 export class InstanceAiAssistantEvalThreadOverridesRequest extends Z.class({
 	promptVersion: instanceAiPromptVersionSchema.optional(),
+	/** Lowers the observer threshold of the thread, so a short eval thread compacts. */
+	observerThresholdTokens: z.number().int().min(1000).max(1_000_000).optional(),
 }) {}
+
+/** A run that an Assistant agent thread delegated, with the history of its child thread. */
+export interface InstanceAiAssistantEvalDelegatedSession {
+	threadId: string;
+	/** The sub-agent that ran: the browser agent, or the Assistant agent for an inline copy. */
+	agentId: string;
+	parentThreadId: string;
+	messages: AgentPersistedMessageDto[];
+	/** The running execution of the child thread, or null when it runs nothing. */
+	activeExecutionId: string | null;
+}
+
+/** Every delegated session under an Assistant agent thread, nested ones included, parents first. */
+export interface InstanceAiAssistantEvalDelegatedSessionsResponse {
+	sessions: InstanceAiAssistantEvalDelegatedSession[];
+}
 
 /** The id an authored seed gives a data table, agent or folder. ≥8 chars: the
  *  restore remaps ids by whole-document string replace, and a short id would risk

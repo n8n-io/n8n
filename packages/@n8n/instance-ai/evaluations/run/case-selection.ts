@@ -97,27 +97,6 @@ export function selectCases(
 			);
 		}
 	}
-	// The Assistant agent has no observer threshold override, so a compaction
-	// case cannot compact its short thread there. Skip it rather than report it
-	// as not judged.
-	if (args.assistantRuntime === 'agents') {
-		const skippedCompaction: string[] = [];
-		testCasesWithFiles = testCasesWithFiles.filter(({ testCase, fileSlug }) => {
-			if (!testCase.requiresMemoryCompaction) return true;
-			skippedCompaction.push(fileSlug);
-			return false;
-		});
-		if (skippedCompaction.length > 0) {
-			logger.warn(
-				`Assistant agent: skipping ${String(skippedCompaction.length)} selected case(s) that need memory compaction (the Assistant agent has no observer threshold override, so the case cannot compact its short thread): ${skippedCompaction.join(', ')}`,
-			);
-		}
-		if (testCasesWithFiles.length === 0) {
-			throw new Error(
-				'--assistant-runtime agents supports none of the selected test cases (all need memory compaction) — nothing to run.',
-			);
-		}
-	}
 	if (!args.buildViaMcp && !prebuiltManifest) {
 		// Reject invalid configuration before provisioning lanes or recording results.
 		for (const { testCase } of testCasesWithFiles) resolveEvalPromptVersion(testCase);

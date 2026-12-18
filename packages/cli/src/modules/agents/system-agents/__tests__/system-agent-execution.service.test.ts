@@ -2597,6 +2597,51 @@ describe('SystemAgentExecutionService', () => {
 			expect(provider.authorizeUser).not.toHaveBeenCalled();
 		});
 
+		it('lists the delegated sessions under a usable thread, parents first', async () => {
+			const { service, threadRepository } = setup();
+			threadRepository.findByParentThreadId.mockImplementation(async (parentId) => {
+				if (parentId === 'thread-1') {
+					return [
+						mock<AgentExecutionThread>({
+							id: 'child-1',
+							agentId: AGENT_ID,
+							projectId: 'project-1',
+						}),
+					];
+				}
+				if (parentId === 'child-1') {
+					return [
+						mock<AgentExecutionThread>({
+							id: 'grandchild-1',
+							agentId: 'browser',
+							projectId: 'project-1',
+						}),
+					];
+				}
+				return [];
+			});
+
+			await expect(service.getDelegatedSessions(AGENT_ID, user, 'thread-1')).resolves.toEqual([
+				{ id: 'child-1', agentId: AGENT_ID, projectId: 'project-1', parentThreadId: 'thread-1' },
+				{
+					id: 'grandchild-1',
+					agentId: 'browser',
+					projectId: 'project-1',
+					parentThreadId: 'child-1',
+				},
+			]);
+		});
+
+		it('lists no delegated sessions under a thread the user does not own', async () => {
+			const { service, threadRepository } = setup();
+			threadRepository.findOwnedById.mockResolvedValue(null);
+
+			await expect(service.getDelegatedSessions(AGENT_ID, user, 'thread-1')).rejects.toThrow(
+				NotFoundError,
+			);
+			expect(threadRepository.findByParentThreadId).not.toHaveBeenCalled();
+		});
+
 		it('refuses a thread the user does not own', async () => {
 			const { service, threadRepository } = setup();
 			threadRepository.findOwnedById.mockResolvedValue(null);

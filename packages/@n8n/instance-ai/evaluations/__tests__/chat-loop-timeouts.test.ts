@@ -174,6 +174,7 @@ describe('waitForAllActivity under a budget', () => {
 			})),
 			resume: vi.fn(),
 			getUsage: vi.fn(),
+			getDelegatedSessions: vi.fn(async () => []),
 		};
 		const client = { ...makeClient(), assistantAgents: () => agents } as unknown as N8nClient & {
 			cancelRun: ReturnType<typeof vi.fn>;

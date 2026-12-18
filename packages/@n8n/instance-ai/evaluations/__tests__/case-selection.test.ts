@@ -35,33 +35,8 @@ describe('selectCases on the Assistant agent', () => {
 	});
 	afterEach(() => vi.unstubAllEnvs());
 
-	it('skips the cases that need memory compaction and names them', () => {
-		const { args, logger } = setup('agents');
-
-		const { testCasesWithFiles } = selectCases(
-			args,
-			[entry('plain'), entry('compaction-a', true), entry('compaction-b', true)],
-			logger,
-		);
-
-		expect(testCasesWithFiles.map(({ fileSlug }) => fileSlug)).toEqual(['plain']);
-		expect(logger.warn).toHaveBeenCalledWith(
-			expect.stringMatching(
-				/skipping 2 .*no observer threshold override.*compaction-a, compaction-b/,
-			),
-		);
-	});
-
-	it('throws when every selected case needs memory compaction', () => {
-		const { args, logger } = setup('agents');
-
-		expect(() => selectCases(args, [entry('compaction-a', true)], logger)).toThrow(
-			/--assistant-runtime agents supports none of the selected test cases/,
-		);
-	});
-
-	it('keeps the compaction cases on the Instance AI runtime', () => {
-		const { args, logger } = setup('instance-ai');
+	it.each(['instance-ai', 'agents'] as const)('keeps the compaction cases on %s', (runtime) => {
+		const { args, logger } = setup(runtime);
 
 		const { testCasesWithFiles } = selectCases(
 			args,

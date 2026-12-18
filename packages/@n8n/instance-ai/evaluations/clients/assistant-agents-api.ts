@@ -11,6 +11,7 @@ import type {
 	AgentChatMessagesResponse,
 	AgentThreadUsageResponse,
 	InstanceAiAssistantEvalCreateThreadRequest,
+	InstanceAiAssistantEvalDelegatedSession,
 	InstanceAiAssistantEvalThreadOverridesRequest,
 	InstanceAiConfirmRequest,
 	InstanceAiHandoffContext,
@@ -28,7 +29,7 @@ export const ASSISTANT_AGENT_BASE = '/rest/agents/system/assistant';
 /** Eval-only routes of the Assistant agent. Same bodies as `/rest/instance-ai/eval`. */
 export const ASSISTANT_AGENT_EVAL_BASE = '/rest/assistant/eval';
 
-/** Turn overrides of a thread: the prompt version. */
+/** Turn overrides of a thread: the prompt version and the observer threshold. */
 export type AssistantEvalThreadOverridesBody = InstanceAiAssistantEvalThreadOverridesRequest;
 
 /** The fields of an Agents chat message that the harness sets. */
@@ -108,6 +109,17 @@ const messagesResponseSchema = z.object({
 		}),
 	),
 	activeExecutionId: z.string().nullable().optional(),
+});
+
+const delegatedSessionsResponseSchema = z.object({
+	sessions: z.array(
+		messagesResponseSchema.pick({ messages: true }).extend({
+			threadId: z.string(),
+			agentId: z.string(),
+			parentThreadId: z.string(),
+			activeExecutionId: z.string().nullable(),
+		}),
+	),
 });
 
 const usageSchema = z.object({
@@ -259,6 +271,24 @@ export class AssistantAgentsApi {
 		return messagesResponseSchema.parse(
 			unwrapData(await this.transport.request(`${ASSISTANT_AGENT_BASE}/chat/${threadId}/messages`)),
 		);
+	}
+
+	/**
+	 * GET /rest/assistant/eval/threads/:threadId/delegated-sessions. An n8n
+	 * build without the route answers 404: then the harness sees no sub-agent
+	 * work, as before.
+	 */
+	async getDelegatedSessions(threadId: string): Promise<InstanceAiAssistantEvalDelegatedSession[]> {
+		try {
+			return delegatedSessionsResponseSchema.parse(
+				unwrapData(
+					await this.transport.request(`${this.evalBase}/threads/${threadId}/delegated-sessions`),
+				),
+			).sessions;
+		} catch (error: unknown) {
+			if (isRecord(error) && error.status === 404) return [];
+			throw error;
+		}
 	}
 
 	/** GET /rest/agents/system/assistant/chat/:threadId/usage */

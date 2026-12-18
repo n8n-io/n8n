@@ -1,6 +1,12 @@
-import type { AgentPersistedMessageDto, AgentThreadUsageResponse } from '@n8n/api-types';
+import type {
+	AgentPersistedMessageDto,
+	AgentThreadUsageResponse,
+	InstanceAiAssistantEvalDelegatedSession,
+} from '@n8n/api-types';
 
+import { getPendingAgentIds } from '../harness/chat-loop';
 import {
+	eventsFromDelegatedSessions,
 	eventsFromHistory,
 	runDebugFromUsage,
 	syncEventsFromHistory,
@@ -421,6 +427,156 @@ describe('syncEventsFromHistory', () => {
 			['Build it', ['exec-1']],
 			['Rename it', ['exec-2']],
 		]);
+	});
+});
+
+describe('delegated sessions', () => {
+	/** A turn that hands the build to an inline copy of the Assistant agent. */
+	const delegatingTurn: AgentPersistedMessageDto = {
+		id: 'exec-1:assistant',
+		role: 'assistant',
+		executionId: 'exec-1',
+		executionStatus: 'success',
+		createdAt: new Date(T0 + 1_000).toISOString(),
+		content: [
+			{
+				type: 'tool-call',
+				toolCallId: 'call-delegate',
+				toolName: 'delegate_subagent',
+				input: { subAgentId: 'assistant', taskName: 'Build', goal: 'Build the Slack digest' },
+				output: { status: 'completed', threadId: 'child-1', answer: 'Built wf-9.' },
+				state: 'output-available',
+				startTime: T0 + 1_100,
+				endTime: T0 + 9_000,
+			},
+			{ type: 'text', text: 'The workflow is ready.', startTime: T0 + 9_100 },
+		],
+	};
+
+	function childSession(
+		overrides: Partial<InstanceAiAssistantEvalDelegatedSession> = {},
+	): InstanceAiAssistantEvalDelegatedSession {
+		return {
+			threadId: 'child-1',
+			agentId: 'assistant',
+			parentThreadId: 'thread-1',
+			activeExecutionId: null,
+			messages: [
+				userMessage('child-user', 'Build the Slack digest', T0 + 1_200),
+				{
+					id: 'child-exec:assistant',
+					role: 'assistant',
+					executionId: 'child-exec',
+					executionStatus: 'success',
+					createdAt: new Date(T0 + 1_300).toISOString(),
+					content: [
+						{
+							type: 'tool-call',
+							toolCallId: 'child-build',
+							toolName: 'workflow_builder_build_workflow',
+							input: { prompt: 'Slack digest' },
+							output: { success: true, workflowId: 'wf-9' },
+							state: 'output-available',
+							startTime: T0 + 1_400,
+							endTime: T0 + 8_000,
+						},
+						{ type: 'text', text: 'Built wf-9.', startTime: T0 + 8_100 },
+					],
+				},
+			],
+			...overrides,
+		};
+	}
+
+	it('rebuilds the child tool calls under the child agent id, between a spawn and a completion', () => {
+		const events = eventsFromDelegatedSessions([childSession()]);
+
+		expect(events.map((event) => event.type)).toEqual([
+			'agent-spawned',
+			'tool-call',
+			'tool-result',
+			'agent-completed',
+		]);
+		for (const event of events) expect(event.data.agentId).toBe('child-1');
+		expect(events[0].data.payload).toEqual({ role: 'assistant', parentId: 'agent-001', tools: [] });
+		expect(events[3].data.payload).toEqual({ status: 'completed', result: 'Built wf-9.' });
+	});
+
+	it('finds the workflow that a delegated run built, and shows its tool call in the transcript', () => {
+		const events: CapturedEvent[] = [marker('Build it', T0)];
+
+		syncEventsFromHistory(events, { messages: [delegatingTurn] }, [childSession()]);
+
+		expect(extractOutcomeFromEvents(events).workflowIds).toContain('wf-9');
+		const types = events.map((event) => event.type);
+		// The child's work sits between the delegation call and its result.
+		expect(types.indexOf('agent-spawned')).toBeGreaterThan(types.indexOf('tool-call'));
+		expect(types.lastIndexOf('agent-completed')).toBeLessThan(types.lastIndexOf('tool-result'));
+		const text = transcriptAsText(buildTranscriptFromEvents({ events }));
+		expect(text).toContain('delegate_subagent');
+		expect(text).toContain('workflow_builder_build_workflow');
+		expect(getPendingAgentIds(events)).toEqual([]);
+	});
+
+	it('leaves a running child open, so it still counts as pending', () => {
+		const events = eventsFromDelegatedSessions([childSession({ activeExecutionId: 'child-exec' })]);
+
+		expect(events.map((event) => event.type)).not.toContain('agent-completed');
+		expect(getPendingAgentIds(events)).toEqual(['child-1']);
+	});
+
+	it('leaves a child that waits on a card open, and completes it once the card has an answer', () => {
+		const card = (answered: boolean) =>
+			childSession({
+				messages: [
+					userMessage('child-user', 'Delete wf-9', T0 + 1_200),
+					{
+						id: 'child-exec:assistant',
+						role: 'assistant',
+						executionId: 'child-exec',
+						executionStatus: 'success',
+						createdAt: new Date(T0 + 1_300).toISOString(),
+						content: [
+							{
+								type: 'tool-call',
+								toolCallId: 'child-delete',
+								toolName: 'workflows_delete',
+								suspendPayload: { requestId: 'req-child', message: 'Delete?' },
+								startTime: T0 + 1_400,
+								...(answered ? { output: { success: true }, endTime: T0 + 5_000 } : {}),
+							},
+						],
+					},
+				],
+			});
+
+		const waiting = eventsFromDelegatedSessions([card(false)]);
+		expect(waiting.map((event) => event.type)).not.toContain('agent-completed');
+		expect(getPendingAgentIds(waiting)).toEqual(['child-1']);
+
+		const answered = eventsFromDelegatedSessions([card(true)]);
+		expect(answered.map((event) => event.type)).toContain('agent-completed');
+		expect(getPendingAgentIds(answered)).toEqual([]);
+	});
+
+	it('names the delegating child as the parent of a nested child', () => {
+		const nested = childSession({
+			threadId: 'grandchild-1',
+			agentId: 'browser',
+			parentThreadId: 'child-1',
+		});
+
+		const events = eventsFromDelegatedSessions([childSession(), nested]);
+
+		const spawned = events.filter((event) => event.type === 'agent-spawned');
+		expect(spawned.map((event) => event.data.payload)).toEqual([
+			{ role: 'assistant', parentId: 'agent-001', tools: [] },
+			{ role: 'browser', parentId: 'child-1', tools: [] },
+		]);
+	});
+
+	it('skips a child thread with no execution yet', () => {
+		expect(eventsFromDelegatedSessions([childSession({ messages: [] })])).toEqual([]);
 	});
 });
 

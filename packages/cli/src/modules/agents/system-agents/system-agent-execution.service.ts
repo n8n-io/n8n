@@ -153,6 +153,8 @@ function runOptionsOf(handle: SystemAgentTurnHandle) {
 
 type SessionRef = Pick<AgentExecutionThread, 'id' | 'agentId' | 'projectId'>;
 
+export type DelegatedSessionRef = SessionRef & { parentThreadId: string };
+
 /**
  * Runs code-defined instance agents on the Agents runtime. A conversation is
  * a private session (`accessScope = 'user'`). Its `projectId` is the working
@@ -566,13 +568,22 @@ export class SystemAgentExecutionService {
 		}
 	}
 
+	/** The child sessions of the delegated runs under a thread that the user can use, parents first. */
+	async getDelegatedSessions(
+		agentId: string,
+		user: User,
+		threadId: string,
+	): Promise<DelegatedSessionRef[]> {
+		return await this.findDescendantSessions(await this.getUsableThread(agentId, user, threadId));
+	}
+
 	/** Child sessions of delegated runs, level by level. A child stays in the project of its parent. */
-	private async findDescendantSessions(root: SessionRef): Promise<SessionRef[]> {
-		const descendants: SessionRef[] = [];
+	private async findDescendantSessions(root: SessionRef): Promise<DelegatedSessionRef[]> {
+		const descendants: DelegatedSessionRef[] = [];
 		const visited = new Set([root.id]);
 		let level = [root];
 		while (level.length > 0) {
-			const next: SessionRef[] = [];
+			const next: DelegatedSessionRef[] = [];
 			for (const parent of level) {
 				for (const child of await this.threadRepository.findByParentThreadId(
 					parent.id,
@@ -580,7 +591,12 @@ export class SystemAgentExecutionService {
 				)) {
 					if (visited.has(child.id)) continue;
 					visited.add(child.id);
-					next.push({ id: child.id, agentId: child.agentId, projectId: child.projectId });
+					next.push({
+						id: child.id,
+						agentId: child.agentId,
+						projectId: child.projectId,
+						parentThreadId: parent.id,
+					});
 				}
 			}
 			descendants.push(...next);

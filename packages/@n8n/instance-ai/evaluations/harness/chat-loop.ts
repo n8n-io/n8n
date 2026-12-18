@@ -133,8 +133,9 @@ export async function waitForAllActivity(config: WaitConfig): Promise<void> {
 
 	const agents = config.client.assistantAgents();
 	if (agents) {
-		// No hidden follow-up turns and no background tasks on the Agents runtime, and no route
-		// that reports memory tasks: the quiet polls give the observer its time.
+		// No hidden follow-up turns on the Agents runtime, and no route that reports memory
+		// tasks: the quiet polls give the observer its time. The wait also covers the
+		// delegated runs, background ones included.
 		await waitForAssistantAgentActivity({
 			client: agents,
 			threadId: config.threadId,
