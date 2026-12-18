@@ -1,7 +1,9 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore, getTooltip, hoverTooltipTrigger } from '@/__tests__/utils';
 import ParameterInputList from './ParameterInputList.vue';
+import { ResponseError } from '@n8n/rest-api-client';
 import { createTestingPinia } from '@pinia/testing';
+import { captureException } from '@sentry/vue';
 import { fireEvent, waitFor } from '@testing-library/vue';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import * as workflowHelpers from '@/app/composables/useWorkflowHelpers';
@@ -12,6 +14,8 @@ import {
 	useWorkflowDocumentStore,
 	createWorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
+
+vi.mock('@sentry/vue', () => ({ captureException: vi.fn() }));
 
 vi.mock('@/app/stores/workflowDocument.store', async (importOriginal) => ({
 	...(await importOriginal()),
@@ -1743,22 +1747,42 @@ describe('ParameterInputList', () => {
 	 * Ensures the component degrades gracefully when async loading fails.
 	 */
 	describe('Async Loading Errors', () => {
-		it('should handle async loading errors gracefully', async () => {
+		async function renderWithLoadingError(error: Error) {
+			vi.mocked(captureException).mockClear();
+			vi.spyOn(console, 'error').mockImplementation(() => {});
 			ndvStore.activeNode = TEST_NODE_NO_ISSUES;
-			const { container, findByText, findByTestId } = renderComponent({
+			const { findByText } = renderComponent({
 				props: {
-					parameters: TEST_PARAMETERS,
+					parameters: FIXED_COLLECTION_PARAMETERS,
 					nodeValues: TEST_NODE_VALUES,
 				},
+				global: {
+					stubs: {
+						LazyFixedCollectionParameter: {
+							name: 'LazyFixedCollectionParameter',
+							render() {
+								throw error;
+							},
+						},
+					},
+				},
 			});
-			await flushPromises();
 
-			// Component should render even if async components fail
-			expect(container.querySelector('.parameter-input-list-wrapper')).toBeInTheDocument();
-			// Suspense stub should wrap async components
-			expect(await findByTestId('suspense-stub')).toBeInTheDocument();
-			// Parameter labels should still be visible
-			expect(await findByText('Test Fixed Collection')).toBeInTheDocument();
+			expect(await findByText('parameterInputList.loadingError')).toBeInTheDocument();
+		}
+
+		it('shows the loading error without reporting a stale import to Sentry', async () => {
+			await renderWithLoadingError(new TypeError('Failed to fetch dynamically imported module'));
+
+			expect(captureException).not.toHaveBeenCalled();
+		});
+
+		it('reports a server error to Sentry once with the loading error tag', async () => {
+			const error = new ResponseError('Internal Server Error', { httpStatusCode: 500 });
+			await renderWithLoadingError(error);
+
+			expect(captureException).toHaveBeenCalledTimes(1);
+			expect(captureException).toHaveBeenCalledWith(error, { tags: { asyncLoadingError: true } });
 		});
 
 		it('should render lazy collection components', async () => {

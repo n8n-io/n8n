@@ -29,6 +29,7 @@ import {
 	MODAL_CONFIRM,
 	WAIT_NODE_TYPE,
 } from '@/app/constants';
+import { shouldReportError } from '@/app/plugins/sentry';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useNodeSettingsParameters } from '@/features/ndv/settings/composables/useNodeSettingsParameters';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
@@ -144,11 +145,13 @@ onErrorCaptured((e, component) => {
 	}
 	asyncLoadingError.value = true;
 	console.error(e);
-	captureException(e, {
-		tags: {
-			asyncLoadingError: true,
-		},
-	});
+	if (shouldReportError(e)) {
+		captureException(e, {
+			tags: {
+				asyncLoadingError: true,
+			},
+		});
+	}
 	// Don't propagate the error further
 	return false;
 });
