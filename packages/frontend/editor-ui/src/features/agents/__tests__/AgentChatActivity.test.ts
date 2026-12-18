@@ -139,6 +139,9 @@ vi.mock('@n8n/i18n', () => {
 				'The plan change was rejected. Expand this step for details.',
 			'agents.chat.toolNames.webSearch': 'Web search',
 			'agents.chat.toolNames.flagMemory': 'Memory noted',
+			'agents.chat.toolNames.wakeup': 'Scheduling',
+			'agents.chat.toolNames.wakeupCancel': 'Cancelling wakeup',
+			'agents.chat.toolNames.wakeupList': 'Checking schedule',
 			'agents.chat.toolStep.inputRejected': 'Invalid input',
 			'instanceAi.tools.agent_builder_search_nodes': 'Search nodes',
 			'agents.chat.difficulty.low': 'Low',
@@ -784,6 +787,44 @@ describe('AgentChatActivity', () => {
 		expect(completed.text()).toContain('Memory noted');
 		expect(completed.find('button').exists()).toBe(false);
 		expect(completed.find('[data-test-id="ai-activity-tool-details"]').exists()).toBe(false);
+	});
+
+	it('shows wakeup_timers list and cancel action labels in chat while staying expandable', () => {
+		const running = mountSteps([
+			{
+				tool: 'wakeup_timers',
+				toolCallId: 'tc-wakeup-running',
+				state: TOOL_CALL_STATE.RUNNING,
+				input: { action: 'list' },
+			},
+		]);
+		expect(running.text()).toContain('Scheduling');
+
+		const listed = mountSteps([
+			{
+				tool: 'wakeup_timers',
+				toolCallId: 'tc-wakeup-list',
+				state: TOOL_CALL_STATE.DONE,
+				input: { action: 'list' },
+				output: { timers: [] },
+			},
+		]);
+		expect(listed.text()).toContain('Checking schedule');
+		expect(listed.text()).not.toContain('Scheduling');
+		expect(listed.find('button').exists()).toBe(true);
+
+		const cancelled = mountSteps([
+			{
+				tool: 'wakeup_timers',
+				toolCallId: 'tc-wakeup-cancel',
+				state: TOOL_CALL_STATE.DONE,
+				input: { action: 'cancel', timerId: 'timer-1' },
+				output: { cancelled: true, timerId: 'timer-1' },
+			},
+		]);
+		expect(cancelled.text()).toContain('Cancelling wakeup');
+		expect(cancelled.text()).not.toContain('Scheduling');
+		expect(cancelled.find('button').exists()).toBe(true);
 	});
 
 	it('shows one Fix with Assistant callout with deduplicated failures', async () => {
