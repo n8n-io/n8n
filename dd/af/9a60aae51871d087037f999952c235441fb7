@@ -1,0 +1,61 @@
+packages/@n8n/module-cli/src/templates/frontend/README.md.template
+  s_062f347c2508c0::t_62402a92b934df 23
+  s_062f347c2508c0::t_75c5a3a3f29b94 24,28-29
+packages/modules/engine-v2/frontend/README.md
+  s_062f347c2508c0::t_75c5a3a3f29b94 66,71-72
+  s_062f347c2508c0::t_62402a92b934df 65,67
+packages/modules/instance-registry/frontend/README.md
+  s_062f347c2508c0::t_62402a92b934df 18
+  s_062f347c2508c0::t_75c5a3a3f29b94 19
+packages/modules/log-streaming.ee/frontend/README.md
+  s_062f347c2508c0::t_62402a92b934df 29
+  s_062f347c2508c0::t_75c5a3a3f29b94 30,34-35
+packages/modules/mcp/frontend/README.md
+  s_062f347c2508c0::t_62402a92b934df 23
+  s_062f347c2508c0::t_75c5a3a3f29b94 24,28-29
+packages/@n8n/module-cli/frontend-module-guide.md
+  s_062f347c2508c0::t_3e70e61d5c9a9e 743-771,781-782
+packages/modules/insights/frontend/README.md
+  s_062f347c2508c0::t_75c5a3a3f29b94 34,38-39
+  s_062f347c2508c0::t_62402a92b934df 33
+packages/modules/mcp-servers/frontend/README.md
+  s_062f347c2508c0::t_75c5a3a3f29b94 24,28-29
+  s_062f347c2508c0::t_62402a92b934df 23
+packages/modules/inbox/frontend/README.md
+  s_062f347c2508c0::t_62402a92b934df 69
+  s_062f347c2508c0::t_75c5a3a3f29b94 70,74-75
+packages/modules/otel/frontend/README.md
+  s_062f347c2508c0::t_62402a92b934df 33
+  s_062f347c2508c0::t_75c5a3a3f29b94 34
+packages/modules/api-keys/frontend/README.md
+  s_062f347c2508c0::t_75c5a3a3f29b94 58,62-63
+  s_062f347c2508c0::t_62402a92b934df 57
+packages/modules/execution-limits/frontend/README.md
+  s_062f347c2508c0::t_62402a92b934df 23
+  s_062f347c2508c0::t_75c5a3a3f29b94 24,34-35
+packages/modules/promotions/frontend/README.md
+  s_062f347c2508c0::t_75c5a3a3f29b94 35,39-40
+  s_062f347c2508c0::t_62402a92b934df 34
+packages/modules/apps/frontend/README.md
+  s_062f347c2508c0::t_75c5a3a3f29b94 24,28-29
+  s_062f347c2508c0::t_62402a92b934df 23
+packages/modules/roles/frontend/README.md
+  s_062f347c2508c0::t_62402a92b934df 48
+  s_062f347c2508c0::t_75c5a3a3f29b94 49,53-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ddaf9a60aae51871d087037f999952c235441fb7",
+  "prompts": {},
+  "sessions": {
+    "s_062f347c2508c0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "79801ce2-27c8-476e-8c17-b6cf60854079",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

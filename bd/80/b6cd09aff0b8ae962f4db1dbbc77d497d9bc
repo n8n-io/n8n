@@ -1,0 +1,27 @@
+packages/nodes-base/nodes/Microsoft/SharePoint/test/transport/index.test.ts
+  s_979579b45cd5ed::t_7a59f65452ea92 453-462,512-513,521-529
+  s_979579b45cd5ed::t_526d58cca04ee1 530
+packages/nodes-base/nodes/Microsoft/SharePoint/transport/index.ts
+  s_979579b45cd5ed::t_7a59f65452ea92 201-204
+packages/nodes-base/nodes/Microsoft/Teams/v2/helpers/message-filters.ts
+  s_979579b45cd5ed::t_7a59f65452ea92 11,162-163,336
+packages/nodes-base/nodes/Microsoft/Teams/test/trigger/message-filters.test.ts
+  s_979579b45cd5ed::t_f67b425722bd6a 743-745,748
+  s_979579b45cd5ed::t_7a59f65452ea92 25,747,752
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bd80b6cd09aff0b8ae962f4db1dbbc77d497d9bc",
+  "prompts": {},
+  "sessions": {
+    "s_979579b45cd5ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d46085c7-21f2-43a2-b653-130250f1ca8d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
