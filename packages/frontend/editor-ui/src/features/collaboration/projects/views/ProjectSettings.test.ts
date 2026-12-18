@@ -59,6 +59,12 @@ const { emitters, addEmitter } = useEmitters<
 	'projectMembersTable' | 'n8nUserSelect' | 'n8nIconPicker'
 >();
 
+const restApi = vi.hoisted(() => ({ getServiceAccounts: vi.fn() }));
+vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	...restApi,
+}));
+
 vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({
 		track: mockTrack,
@@ -119,6 +125,7 @@ vi.mock('../components/ProjectMembersTable.vue', () => ({
 			'<div data-test-id="members-total">{{ data.count }}</div>' +
 			'<div data-test-id="members-ids">{{ data.items.map((item) => item.id).join(",") }}</div>' +
 			'<div data-test-id="members-page">{{ tableOptions?.page }}</div>' +
+			'<div data-test-id="members-labels">{{ data.items.map((item) => `${item.firstName}: ${item.email}`).join(",") }}</div>' +
 			'</div>',
 	}),
 }));
@@ -150,7 +157,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 				return {};
 			},
 			template:
-				'<div data-test-id="project-members-select" :data-disabled="disabled" :data-loading="loading" :data-user-ids="users.map((u) => u.id).join(\',\')">' +
+				'<div data-test-id="project-members-select" :data-disabled="disabled" :data-loading="loading" :data-user-ids="users.map((u) => u.id).join(\',\')" :data-user-labels="users.map((u) => `${u.fullName ?? u.firstName}: ${u.email}`).join(\',\')" :data-disabled-user-ids="users.filter((u) => u.disabled).map((u) => u.id).join(\',\')">' +
 				'<input data-test-id="project-members-select-query" @input="remoteMethod?.($event.target.value)" />' +
 				'</div>',
 		}),
@@ -1949,6 +1956,216 @@ describe('ProjectSettings', () => {
 			await nextTick();
 
 			expect(getByTestId('members-count').textContent).toBe('1');
+		});
+	});
+	describe('service accounts', () => {
+		const serviceAccount = {
+			id: 'sa-1',
+			name: 'Deploy bot',
+			description: null,
+			role: 'global:member',
+			clientId: 'client-1',
+			disabled: false,
+			lastUsedAt: null,
+			createdAt: '2026-01-01T00:00:00.000Z',
+			createdBy: null,
+		};
+
+		/** Turns on the flag and gives the current user the scope to list service accounts. */
+		function allowServiceAccounts({ flag = true, scope = true } = {}) {
+			settingsStore.isServiceAccountsEnabled = flag;
+			const rbacStore = mockedStore(useRBACStore);
+			rbacStore.hasScope.mockImplementation(
+				(checked) => scope && checked === 'serviceAccount:list',
+			);
+		}
+
+		beforeEach(() => {
+			restApi.getServiceAccounts.mockReset();
+			restApi.getServiceAccounts.mockResolvedValue({ items: [serviceAccount], count: 1 });
+		});
+
+		it('lists people only, with the flag off', async () => {
+			allowServiceAccounts({ flag: false });
+			const { getByTestId } = renderComponent();
+			await nextTick();
+
+			expect(restApi.getServiceAccounts).not.toHaveBeenCalled();
+			expect(getByTestId('project-members-select').getAttribute('data-user-ids')).toBe(
+				'2,current-user',
+			);
+		});
+
+		it('lists people only, without the scope to list service accounts', async () => {
+			allowServiceAccounts({ scope: false });
+			const { getByTestId } = renderComponent();
+			await nextTick();
+
+			expect(restApi.getServiceAccounts).not.toHaveBeenCalled();
+			expect(getByTestId('project-members-select').getAttribute('data-user-ids')).not.toContain(
+				'sa-1',
+			);
+		});
+
+		it('lists service accounts in the picker, marked as service accounts', async () => {
+			allowServiceAccounts();
+			const { getByTestId } = renderComponent();
+
+			await waitFor(() =>
+				expect(getByTestId('project-members-select').getAttribute('data-user-labels')).toContain(
+					'Deploy bot: Service account',
+				),
+			);
+			expect(restApi.getServiceAccounts).toHaveBeenCalledWith(expect.anything(), {
+				skip: 0,
+				take: 50,
+				search: undefined,
+			});
+		});
+
+		it('still lists people when the service accounts cannot load', async () => {
+			allowServiceAccounts();
+			restApi.getServiceAccounts.mockRejectedValue(new Error('Not found'));
+			const { getByTestId } = renderComponent();
+
+			await waitFor(() => expect(restApi.getServiceAccounts).toHaveBeenCalled());
+			await waitFor(() =>
+				expect(getByTestId('project-members-select').getAttribute('data-user-ids')).toBe(
+					'2,current-user',
+				),
+			);
+			expect(mockShowError).not.toHaveBeenCalled();
+		});
+
+		it('shows the search error when the people cannot load', async () => {
+			allowServiceAccounts();
+			usersStore.fetchUsers.mockRejectedValue(new Error('Server error'));
+			renderComponent();
+
+			await waitFor(() =>
+				expect(mockShowError).toHaveBeenCalledWith(expect.any(Error), expect.any(String)),
+			);
+		});
+
+		it('marks a disabled service account as disabled in the picker', async () => {
+			allowServiceAccounts();
+			restApi.getServiceAccounts.mockResolvedValue({
+				items: [
+					serviceAccount,
+					{ ...serviceAccount, id: 'sa-2', name: 'Legacy sync', disabled: true },
+				],
+				count: 2,
+			});
+			const { getByTestId } = renderComponent();
+
+			await waitFor(() =>
+				expect(getByTestId('project-members-select').getAttribute('data-user-ids')).toContain(
+					'sa-2',
+				),
+			);
+			expect(getByTestId('project-members-select').getAttribute('data-disabled-user-ids')).toBe(
+				'sa-2',
+			);
+		});
+
+		it('searches service accounts with the same query as people', async () => {
+			allowServiceAccounts();
+			const { getByTestId } = renderComponent();
+			await waitFor(() => expect(restApi.getServiceAccounts).toHaveBeenCalledTimes(1));
+
+			await userEvent.type(getByTestId('project-members-select-query'), 'deploy');
+
+			await waitFor(() =>
+				expect(restApi.getServiceAccounts).toHaveBeenLastCalledWith(expect.anything(), {
+					skip: 0,
+					take: 50,
+					search: 'deploy',
+				}),
+			);
+		});
+
+		it('adds a service account with a role, and lists it as a service account', async () => {
+			allowServiceAccounts();
+			projectsStore.addMember.mockResolvedValue(undefined);
+			const { getByTestId } = renderComponent();
+			await waitFor(() =>
+				expect(getByTestId('project-members-select').getAttribute('data-user-ids')).toContain(
+					'sa-1',
+				),
+			);
+
+			emitters.n8nUserSelect.emit('update:model-value', 'sa-1');
+
+			await waitFor(() =>
+				expect(projectsStore.addMember).toHaveBeenCalledWith('123', {
+					userId: 'sa-1',
+					role: 'project:admin',
+				}),
+			);
+			expect(getByTestId('members-labels').textContent).toContain('Deploy bot: Service account');
+			expect(getByTestId('project-members-select').getAttribute('data-user-ids')).not.toContain(
+				'sa-1',
+			);
+		});
+
+		it('marks a service account in the member list', async () => {
+			allowServiceAccounts({ flag: false });
+			projectsStore.currentProject = {
+				...(projectsStore.currentProject as Project),
+				relations: [
+					...(projectsStore.currentProject as Project).relations,
+					{
+						id: 'sa-1',
+						firstName: 'Deploy bot',
+						lastName: '',
+						email: '',
+						kind: 'service',
+						role: 'project:viewer',
+					},
+				],
+			};
+
+			const { getByTestId } = renderComponent();
+			await nextTick();
+
+			expect(getByTestId('members-labels').textContent).toContain('Deploy bot: Service account');
+			expect(getByTestId('members-labels').textContent).toContain('John: john@example.com');
+		});
+
+		it('changes the role of a service account and removes it', async () => {
+			allowServiceAccounts();
+			projectsStore.currentProject = {
+				...(projectsStore.currentProject as Project),
+				relations: [
+					...(projectsStore.currentProject as Project).relations,
+					{
+						id: 'sa-1',
+						firstName: 'Deploy bot',
+						lastName: '',
+						email: '',
+						kind: 'service',
+						role: 'project:viewer',
+					},
+				],
+			};
+			projectsStore.updateMemberRole.mockResolvedValue(undefined);
+			projectsStore.removeMember.mockResolvedValue(undefined);
+			mockConfirm.mockResolvedValue(MODAL_CONFIRM);
+			const { getByTestId } = renderComponent();
+			await nextTick();
+
+			emitters.projectMembersTable.emit('update:role', { userId: 'sa-1', role: 'project:editor' });
+			await waitFor(() =>
+				expect(projectsStore.updateMemberRole).toHaveBeenCalledWith(
+					'123',
+					'sa-1',
+					'project:editor',
+				),
+			);
+
+			emitters.projectMembersTable.emit('action', { action: 'remove', userId: 'sa-1' });
+			await waitFor(() => expect(projectsStore.removeMember).toHaveBeenCalledWith('123', 'sa-1'));
+			await waitFor(() => expect(getByTestId('members-ids').textContent).toBe('1'));
 		});
 	});
 });

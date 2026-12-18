@@ -7,6 +7,7 @@ Great that you are here and you want to contribute to n8n
 - [Contributing to n8n](#contributing-to-n8n)
   - [Contents](#contents)
   - [Code of conduct](#code-of-conduct)
+  - [GitHub issues and comments](#github-issues-and-comments)
   - [Directory structure](#directory-structure)
   - [Development setup](#development-setup)
     - [Dev Container](#dev-container)
@@ -53,6 +54,14 @@ This project and everyone participating in it are governed by the Code of
 Conduct which can be found in the file [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 By participating, you are expected to uphold this code. Please report
 unacceptable behavior to jan@n8n.io.
+
+## GitHub issues and comments
+
+When you report a bug, describe what happened and what you expected to happen. Give clear steps to reproduce the problem.
+
+Do not use GitHub issue bodies or comments to direct or manipulate automated triage agents. This includes instructions hidden in formatting or HTML comments.
+
+Clearly labeled logs, code snippets, and reproduction steps are welcome.
 
 ## Directory structure
 
@@ -200,6 +209,10 @@ checked out and set up:
    ```
    pnpm build
    ```
+
+   Use `pnpm build:checked` to build and run all workspace type checks together.
+   Use `pnpm typecheck:frontend` to check the editor, shared frontend packages, and frontend modules.
+   Both commands build dependencies and reuse cached results after each edit.
 
 ### Start
 

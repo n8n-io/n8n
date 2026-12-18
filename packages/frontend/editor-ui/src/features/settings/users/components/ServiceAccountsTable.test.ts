@@ -13,6 +13,7 @@ const account = (overrides: Partial<ServiceAccountResponse> = {}): ServiceAccoun
 	clientId: 'client-1',
 	disabled: false,
 	lastUsedAt: null,
+	projects: [],
 	createdAt: '2026-12-12T10:00:00.000Z',
 	createdBy: null,
 	...overrides,
@@ -31,9 +32,31 @@ describe('ServiceAccountsTable', () => {
 		expect(screen.getByText('Member')).toBeInTheDocument();
 		expect(screen.getByTestId('service-account-last-used')).toHaveTextContent('Never');
 		expect(screen.getByText('12 Dec 2026')).toBeInTheDocument();
-		for (const column of ['Name', 'Instance role', 'Last used', 'Created']) {
+		for (const column of ['Name', 'Instance role', 'Projects', 'Last used', 'Created']) {
 			expect(screen.getByRole('columnheader', { name: column })).toBeInTheDocument();
 		}
+	});
+
+	it('shows the team projects of each account, and "None" without one', () => {
+		renderComponent({
+			props: {
+				items: [
+					account({
+						projects: [
+							{ id: 'p-1', name: 'Platform' },
+							{ id: 'p-2', name: 'Product research' },
+						],
+					}),
+					account({ id: 'sa-2', name: 'Legacy sync' }),
+				],
+				count: 2,
+			},
+		});
+
+		const [withProjects, without] = screen.getAllByTestId('service-account-projects');
+		expect(withProjects).toHaveTextContent('Platform, Product research');
+		expect(withProjects).toHaveAttribute('title', 'Platform, Product research');
+		expect(without).toHaveTextContent('None');
 	});
 
 	it('marks only a disabled account as disabled', () => {
@@ -57,12 +80,30 @@ describe('ServiceAccountsTable', () => {
 		expect(screen.getByTestId('service-account-last-used')).not.toHaveTextContent('Never');
 	});
 
+	it.each([
+		[false, 'Disable'],
+		[true, 'Enable'],
+	])('offers %s → %s and delete in the menu', async (disabled, toggle) => {
+		const { emitted } = renderComponent({
+			props: { items: [account({ disabled })], count: 1 },
+		});
+
+		await userEvent.click(screen.getByRole('button', { name: 'Actions for Deploy bot' }));
+		expect(await screen.findByText('Delete')).toBeInTheDocument();
+		expect(screen.getByText('Open')).toBeInTheDocument();
+		await userEvent.click(screen.getByText(toggle));
+
+		expect(emitted().action).toEqual([
+			[expect.objectContaining({ id: 'sa-1' }), disabled ? 'enable' : 'disable'],
+		]);
+	});
+
 	it('opens an account when its row is clicked', async () => {
 		const { emitted } = renderComponent({ props: { items: [account()], count: 1 } });
 
 		await userEvent.click(screen.getByText('Member'));
 
-		expect(emitted().open).toEqual([[expect.objectContaining({ id: 'sa-1' })]]);
+		expect(emitted().action).toEqual([[expect.objectContaining({ id: 'sa-1' }), 'open']]);
 	});
 
 	it('makes the name a link, so that the keyboard and a new tab work too', () => {

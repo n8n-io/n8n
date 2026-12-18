@@ -7,10 +7,13 @@ import { createComponentRenderer } from '@/__tests__/render';
 import AgentModelPicker from '@/features/agents/components/model-picker/AgentModelPicker.vue';
 import ModelPickerList from '@/features/agents/components/model-picker/ModelPickerList.vue';
 import {
+	builtInProviderDisplay,
 	filterModels,
 	getPresets,
+	toInstalledPickerModels,
 	toPickerModels,
 	type ModelPickerModel,
+	type ModelPickerProvider,
 } from '@/features/agents/components/model-picker/modelPicker.utils';
 import type { AgentModelOption, AgentModelsByProvider } from '@/features/agents/model-providers';
 import { AI_GATEWAY_MANAGED_TAG, type AgentCatalogModel } from '@n8n/api-types';
@@ -18,6 +21,23 @@ import { AI_GATEWAY_MANAGED_TAG, type AgentCatalogModel } from '@n8n/api-types';
 configure({ testIdAttribute: 'data-testid' });
 
 // The real form brings the credential editor. This one saves at once.
+vi.mock('@n8n/frontend-module-type-availability-policies', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/frontend-module-type-availability-policies')>()),
+	RestrictedMenuItemMarker: {
+		name: 'RestrictedMenuItemMarker',
+		props: ['nodeTypeName', 'restriction', 'kind', 'telemetrySource'],
+		emits: ['contactAdmin'],
+		template:
+			'<span data-testid="restricted-marker" @click="$emit(\'contactAdmin\', \'project\')">{{ nodeTypeName }}</span>',
+	},
+	ContactAdminModal: {
+		name: 'ContactAdminModal',
+		props: ['open', 'typeName', 'audience', 'kind', 'telemetrySource'],
+		template:
+			'<div v-if="open" data-testid="contact-admin-modal">{{ typeName }} {{ audience }}</div>',
+	},
+}));
+
 vi.mock('@/features/agents/components/model-picker/ModelPickerCredentialForm.vue', async () => {
 	const { defineComponent, h } = await import('vue');
 	return {
@@ -39,6 +59,8 @@ function model(overrides: Partial<ModelPickerModel> & { id: string }): ModelPick
 	return {
 		key: `${provider}/${overrides.id}`,
 		provider,
+		providerName: provider,
+		icon: {},
 		name: overrides.id,
 		cost: { input: 1, output: 1 },
 		contextTokens: 100_000,
@@ -94,6 +116,39 @@ describe('modelPicker.utils', () => {
 				},
 			} satisfies AgentModelsByProvider);
 			expect(rows.map((row) => row.snapshot)).toEqual([false, true]);
+		});
+	});
+
+	describe('toInstalledPickerModels', () => {
+		it('should make one row for each chat model of an installed node', () => {
+			const rows = toInstalledPickerModels([
+				{
+					nodeType: 'CUSTOM.gatewayChatModel',
+					displayName: 'Gateway Chat Model',
+					credentialTypes: ['gatewayApi'],
+					credentialId: 'gateway-cred',
+					credentials: [{ id: 'gateway-cred', name: 'Gateway' }],
+					models: [
+						{ id: 'Llama 3 70B', name: 'Llama 3 70B' },
+						{ id: 'alibaba/qwen3-vl-embedding-8b', name: 'Qwen3 VL Embedding' },
+						{ id: 'bge-reranker-v2', name: 'BGE Reranker' },
+					],
+					isLoading: false,
+					unavailable: false,
+				},
+			]);
+
+			expect(rows, 'an agent cannot run embedding or rerank models').toEqual([
+				{
+					key: 'installed:CUSTOM.gatewayChatModel/Llama 3 70B',
+					provider: 'installed:CUSTOM.gatewayChatModel',
+					providerName: 'Gateway Chat Model',
+					icon: { credentialType: 'gatewayApi', nodeType: 'CUSTOM.gatewayChatModel' },
+					id: 'Llama 3 70B',
+					name: 'Llama 3 70B',
+					snapshot: false,
+				},
+			]);
 		});
 	});
 
@@ -282,9 +337,10 @@ describe('AgentModelPicker', () => {
 		expect(within(dialog).queryByTestId('agent-model-picker-show-all')).toBeNull();
 	});
 
-	const providers = [
+	const providers: ModelPickerProvider[] = [
 		{
-			provider: 'openai' as const,
+			provider: 'openai',
+			...builtInProviderDisplay('openai'),
 			selectedId: AI_GATEWAY_MANAGED_TAG,
 			credentials: [
 				{ id: AI_GATEWAY_MANAGED_TAG, name: 'Gateway credits' },
@@ -292,7 +348,8 @@ describe('AgentModelPicker', () => {
 			],
 		},
 		{
-			provider: 'anthropic' as const,
+			provider: 'anthropic',
+			...builtInProviderDisplay('anthropic'),
 			selectedId: 'anthropic-1',
 			credentials: [{ id: 'anthropic-1', name: 'Anthropic account' }],
 		},
@@ -583,6 +640,93 @@ describe('AgentModelPicker', () => {
 		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
 		await screen.findByRole('menuitem', { name: /^OpenAI/ });
 		expect(screen.queryByRole('menuitem', { name: /Create credential/ })).toBeNull();
+	});
+
+	it('should not offer to create a credential for an installed node', async () => {
+		const user = userEvent.setup();
+		const installed: ModelPickerProvider = {
+			provider: 'installed:CUSTOM.gatewayChatModel',
+			name: 'Gateway Chat Model',
+			icon: { credentialType: 'gatewayApi', nodeType: 'CUSTOM.gatewayChatModel' },
+			selectedId: 'gateway-cred',
+			credentials: [{ id: 'gateway-cred', name: 'Gateway account' }],
+		};
+		renderComponent({
+			props: {
+				models,
+				selected: { provider: installed.provider, model: 'mistral-small-4', name: 'Mistral' },
+				credentialName: 'Gateway account',
+				providers: [...providers, installed],
+				canCreateCredential: true,
+			},
+		});
+
+		await user.click(await screen.findByTestId('agent-model-picker-credential'));
+		await screen.findByRole('menuitem', { name: /Gateway account/ });
+		expect(
+			screen.queryByRole('menuitem', { name: /Create credential/ }),
+			'the credential form knows only the built-in providers',
+		).toBeNull();
+	});
+
+	it('should list a restricted installed node last, marked and without credentials', async () => {
+		const user = userEvent.setup();
+		const locked: ModelPickerProvider = {
+			provider: 'installed:CUSTOM.lockedChatModel',
+			name: 'Locked Chat Model',
+			icon: { credentialType: 'lockedApi', nodeType: 'CUSTOM.lockedChatModel' },
+			selectedId: null,
+			credentials: [],
+			restriction: { name: 'lockedApi', available: false, scope: 'project' },
+		};
+		renderComponent({ props: { models, selected: null, providers: [locked, ...providers] } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
+		await screen.findByRole('menuitem', { name: /^OpenAI/ });
+
+		const rows = screen.getAllByRole('menuitem').map((row) => row.textContent ?? '');
+		expect(rows.at(-1), 'a restricted node goes after the usable providers').toMatch(
+			/^Locked Chat Model/,
+		);
+		const lockedRow = screen.getByRole('menuitem', { name: /Locked Chat Model/ });
+		expect(lockedRow).toHaveAttribute('aria-disabled', 'true');
+		expect(within(lockedRow).getByTestId('restricted-marker')).toHaveTextContent(
+			'Locked Chat Model',
+		);
+		expect(
+			within(dialog).getByTestId('agent-model-picker-providers'),
+			'only the usable providers count',
+		).toHaveTextContent('2');
+	});
+
+	it('should close the Providers menu when the user contacts an admin about a restricted node', async () => {
+		const user = userEvent.setup();
+		const locked: ModelPickerProvider = {
+			provider: 'installed:CUSTOM.lockedChatModel',
+			name: 'Locked Chat Model',
+			icon: { credentialType: 'lockedApi', nodeType: 'CUSTOM.lockedChatModel' },
+			selectedId: null,
+			credentials: [],
+			restriction: { name: 'lockedApi', available: false, scope: 'project' },
+		};
+		renderComponent({ props: { models, selected: null, providers: [...providers, locked] } });
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
+		await user.click(await screen.findByTestId('restricted-marker'));
+
+		await waitFor(() =>
+			expect(
+				screen.queryByRole('menuitem', { name: /^OpenAI/ }),
+				'the menu must not stay open over the dialog',
+			).toBeNull(),
+		);
+		expect(screen.getByTestId('contact-admin-modal')).toHaveTextContent(
+			'Locked Chat Model project',
+		);
 	});
 
 	it('should not show the create button in the empty state without permission', async () => {

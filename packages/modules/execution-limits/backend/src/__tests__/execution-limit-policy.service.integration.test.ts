@@ -45,7 +45,7 @@ describe('ExecutionLimitPolicyService', () => {
 					ACTOR,
 				);
 
-				const { projectCount, ...stored } = policy;
+				const { projectCount, scopes, ...stored } = policy;
 				expect(stored).toEqual({
 					id: expect.any(String),
 					name: 'Free tier',
@@ -53,6 +53,7 @@ describe('ExecutionLimitPolicyService', () => {
 					maxExecutions: 50,
 				});
 				expect(projectCount).toBe(0);
+				expect(scopes).toEqual([]);
 				expect(await findPolicyRow(policy.id)).toEqual(stored);
 			});
 
@@ -191,7 +192,7 @@ describe('ExecutionLimitPolicyService', () => {
 
 				const policy = await policyService.updatePolicy(policyId, { name: ' New ' }, ACTOR);
 
-				const { projectCount, ...stored } = policy;
+				const { projectCount, scopes, ...stored } = policy;
 				expect(stored).toEqual({
 					id: policyId,
 					name: 'New',
@@ -199,7 +200,17 @@ describe('ExecutionLimitPolicyService', () => {
 					maxExecutions: 10,
 				});
 				expect(projectCount).toBe(1);
+				expect(scopes).toEqual([]);
 				expect(await findPolicyRow(policyId)).toEqual(stored);
+			});
+
+			it('returns the current scopes of the policy', async () => {
+				const policyId = await insertPolicy({ name: 'Old' });
+				await assignPolicyToScope(policyId, 'newProjects');
+
+				const policy = await policyService.updatePolicy(policyId, { name: 'New' }, ACTOR);
+
+				expect(policy.scopes).toEqual(['newProjects']);
 			});
 
 			it('rejects a name that another policy has', async () => {
@@ -333,6 +344,7 @@ describe('ExecutionLimitPolicyService', () => {
 				const project = await createTeamProject();
 				const source = await insertPolicy({ name: 'Source', maxExecutions: 40 });
 				await assignPolicyToProject(source, project.id);
+				await assignPolicyToScope(source, 'newProjects');
 
 				const copy = await policyService.duplicatePolicy(source, ' Copy ', ACTOR);
 
@@ -342,6 +354,7 @@ describe('ExecutionLimitPolicyService', () => {
 					periodUnit: 'month',
 					maxExecutions: 40,
 					projectCount: 0,
+					scopes: [],
 				});
 				expect(copy.id).not.toBe(source);
 				expect((await assignments().findAllAssignments({})).map((row) => row.policyId)).toEqual([
@@ -452,6 +465,7 @@ describe('ExecutionLimitPolicyService', () => {
 				periodUnit: 'month',
 				maxExecutions: 100,
 				projectCount: 1,
+				scopes: [],
 			});
 		});
 

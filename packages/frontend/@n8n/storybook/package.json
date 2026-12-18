@@ -37,6 +37,7 @@
     "@storybook/vue3-vite": "catalog:storybook",
     "@types/node": "catalog:",
     "@types/react": "18.3.31",
+    "@typescript/native": "catalog:typescript-tooling",
     "@vitejs/plugin-vue": "catalog:frontend",
     "@vitest/browser-playwright": "catalog:",
     "@vitest/coverage-v8": "catalog:",

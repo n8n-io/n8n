@@ -838,6 +838,27 @@ describe('CredentialsView', () => {
 			expect(credentialsStore.fetchAllCredentials).toHaveBeenCalled();
 		});
 
+		it('keeps the "Shared with me" filter when it refetches credentials', async () => {
+			enableDynamicCredentials();
+			const credentialsStore = mockedStore(useCredentialsStore);
+			const credential = buildPrivateUnconnectedCredential();
+			credentialsStore.allCredentials = [credential];
+			credentialsStore.getCredentialById = vi.fn().mockReturnValue(credential);
+			mockAuthorize.mockResolvedValue(true);
+			await router.push({ name: VIEWS.SHARED_CREDENTIALS });
+
+			const { getByTestId } = renderComponent();
+			await flushPromises();
+			credentialsStore.fetchAllCredentials.mockClear();
+
+			await userEvent.click(getByTestId('credential-card-connect'));
+			await flushPromises();
+
+			expect(credentialsStore.fetchAllCredentials).toHaveBeenCalledWith(
+				expect.objectContaining({ onlySharedWithMe: true, includeGlobal: true }),
+			);
+		});
+
 		it('does not refetch credentials when the Connect flow is cancelled or fails', async () => {
 			enableDynamicCredentials();
 			const credentialsStore = mockedStore(useCredentialsStore);

@@ -508,6 +508,20 @@ export class ProjectService {
 		return await this.projectRepository.getAccessibleProjects(user.id);
 	}
 
+	async getAccessibleProjectsByExactName(
+		user: User,
+		name: string,
+		type?: ProjectType,
+	): Promise<Project[]> {
+		if (hasGlobalScope(user, 'project:read')) {
+			return await this.projectRepository.findAllProjectsByExactName(name, {
+				type,
+				...this.serviceAccountListOptions(),
+			});
+		}
+		return await this.projectRepository.getAccessibleProjectsByExactName(user.id, name, type);
+	}
+
 	async getAccessibleProjectsAndCount(
 		user: User,
 		options: ProjectListOptions,

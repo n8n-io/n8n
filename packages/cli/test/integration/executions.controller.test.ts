@@ -28,7 +28,7 @@ import {
 	getAllExecutions,
 } from './shared/db/executions';
 import { createCustomRoleWithScopeSlugs } from './shared/db/roles';
-import { createMember, createOwner } from './shared/db/users';
+import { createMember, createOwner, createUser } from './shared/db/users';
 import { setupTestServer } from './shared/utils';
 
 mockInstance(WaitTracker);
@@ -222,6 +222,24 @@ describe('GET /executions/:id', () => {
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body.data).toBeDefined();
+	});
+
+	test('names the person who started the execution, without the raw account ID', async () => {
+		const person = await createUser({ firstName: 'Ada', lastName: 'Lovelace' });
+		const workflow = await createWorkflow({}, owner);
+		const execution = await createExecution({ startedById: person.id }, workflow);
+
+		const response = await testServer
+			.authAgentFor(owner)
+			.get(`/executions/${execution.id}`)
+			.expect(200);
+
+		expect(response.body.data.runBy).toEqual({
+			kind: 'user',
+			firstName: 'Ada',
+			lastName: 'Lovelace',
+		});
+		expect(response.body.data).not.toHaveProperty('startedById');
 	});
 
 	describe('push session fields', () => {

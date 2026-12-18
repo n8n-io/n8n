@@ -608,6 +608,92 @@ describe('SubAgentRunner', () => {
 		});
 	});
 
+	describe('run end', () => {
+		const runContext = () => ({
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'production' as const,
+		});
+
+		function withRunEnd(onRunEnd: (threadId: string) => Promise<void>) {
+			reconstructionService.reconstructFromResolvedSource.mockResolvedValue({
+				agent: childAgent as never,
+				toolRegistry: new Map(),
+				mcpServerAttributions: new Map(),
+				onRunEnd,
+			});
+		}
+
+		it("waits for the runtime's run end hook for the child thread before it returns", async () => {
+			let endRun = () => {};
+			const onRunEnd = vi.fn(
+				async () =>
+					await new Promise<void>((resolve) => {
+						endRun = resolve;
+					}),
+			);
+			withRunEnd(onRunEnd);
+			let returned = false;
+
+			const running = runner.run(spawnRequest, runContext()).then((result) => {
+				returned = true;
+				return result;
+			});
+			await vi.waitFor(() => expect(onRunEnd).toHaveBeenCalled());
+			expect(returned).toBe(false);
+			endRun();
+			const result = await running;
+
+			expect(onRunEnd).toHaveBeenCalledWith(result.threadId);
+		});
+
+		it('returns the answer when the run end hook fails', async () => {
+			withRunEnd(vi.fn(async () => await Promise.reject(new Error('gateway down'))));
+
+			const result = await runner.run(spawnRequest, runContext());
+
+			expect(result.status).toBe('completed');
+		});
+
+		it('does not end the run of a child that waits for the user', async () => {
+			const onRunEnd = vi.fn(async () => {});
+			withRunEnd(onRunEnd);
+			childAgent.stream.mockResolvedValue(
+				makeStreamResult([
+					{
+						type: 'tool-call-suspended',
+						runId: 'child-run-1',
+						toolCallId: 'tool-call-1',
+						toolName: 'approval_action',
+						input: {},
+						suspendPayload: { type: 'approval' },
+						resumeSchema: { type: 'object' },
+					},
+					{ type: 'finish', finishReason: 'tool-calls' },
+				]),
+			);
+
+			const result = await runner.run(spawnRequest, runContext());
+
+			expect(result.status).toBe('suspended');
+			expect(onRunEnd).not.toHaveBeenCalled();
+		});
+
+		it('does not end the run of a child that a stop paused', async () => {
+			const onRunEnd = vi.fn(async () => {});
+			withRunEnd(onRunEnd);
+			childAgent.stream.mockResolvedValue(
+				makeStreamResult([{ type: 'finish', finishReason: 'paused' }]),
+			);
+
+			const result = await runner.run(spawnRequest, runContext());
+
+			expect(result.status).toBe('paused');
+			expect(onRunEnd).not.toHaveBeenCalled();
+		});
+	});
+
 	it('rebuilds the child through the shared reconstruction service and runs it with a fresh prompt', async () => {
 		agentExecutionService.startExecutionRecording.mockImplementation(
 			async (_params, startedAt) => ({
@@ -706,6 +792,24 @@ describe('SubAgentRunner', () => {
 		const startedAt = agentExecutionService.startExecutionRecording.mock.calls[0][1];
 		const finalizedRecord = agentExecutionService.finalizeExecution.mock.calls[0][1].record;
 		expect(startedAt.getTime()).toBe(finalizedRecord.startTime);
+	});
+
+	it('forwards attributionUserId and publishedById to sub-agent reconstruction', async () => {
+		await runner.run(spawnRequest, {
+			parentAgentId,
+			projectId,
+			credentialProvider,
+			runType: 'production',
+			attributionUserId: 'caller-1',
+			publishedById: 'publisher-1',
+		});
+
+		expect(reconstructionService.reconstructFromResolvedSource).toHaveBeenCalledWith(
+			expect.objectContaining({
+				attributionUserId: 'caller-1',
+				publishedById: 'publisher-1',
+			}),
+		);
 	});
 
 	it('appends the MCP registry attribution to the child answer and forwards it to the parent', async () => {

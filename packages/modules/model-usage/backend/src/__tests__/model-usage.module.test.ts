@@ -36,6 +36,18 @@ describe('ModelUsageModule', () => {
 		expect(entry?.instanceTypes).toEqual(['main', 'worker']);
 	});
 
+	it.each([true, false])(
+		'tells the frontend whether capture is on (%s) and the retention period',
+		async (enabled) => {
+			Container.set(ModelUsageConfig, { enabled, retentionDays: 14 });
+
+			await expect(new ModelUsageModule().settings()).resolves.toEqual({
+				enabled,
+				retentionDays: 14,
+			});
+		},
+	);
+
 	it('registers the model usage entity', async () => {
 		const { ModelUsageEntity } = await import('../database/entities/model-usage.entity.js');
 
@@ -67,9 +79,21 @@ describe('ModelUsageModule', () => {
 		expect(getModelUsageSink()).toBe(collector);
 	});
 
-	it('registers the pruning task, also with capture off', async () => {
+	it('registers only the pruning task with capture off', async () => {
 		const { ModelUsagePruningTask } = await import('../model-usage-pruning.task.js');
+		Container.set(ModelUsageConfig, { enabled: false, retentionDays: 31 });
 
 		await expect(new ModelUsageModule().systemTasks()).resolves.toEqual([ModelUsagePruningTask]);
+	});
+
+	it('registers the pruning and the repricing tasks with capture on', async () => {
+		const { ModelUsagePruningTask } = await import('../model-usage-pruning.task.js');
+		const { ModelUsageRepricingTask } = await import('../model-usage-repricing.task.js');
+		Container.set(ModelUsageConfig, { enabled: true, retentionDays: 31 });
+
+		await expect(new ModelUsageModule().systemTasks()).resolves.toEqual([
+			ModelUsagePruningTask,
+			ModelUsageRepricingTask,
+		]);
 	});
 });
