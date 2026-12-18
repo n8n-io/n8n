@@ -11,7 +11,7 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the agent.
+    description: The ID of the agent
     name: agentId
     in: path
 requestBody:
@@ -27,32 +27,57 @@ requestBody:
           baseConfigHash:
             type: string
             nullable: true
+            description: The concurrency token from the retrieve operation. Required when `configHash` is empty. A stale token returns a conflict.
           configHash:
             type: string
             nullable: true
-          id: {}
-          name: {}
-          projectId: {}
-          project: {}
-          availableInMCP: {}
-          isArchived: {}
-          versionId: {}
-          activeVersionId: {}
-          createdAt: {}
-          updatedAt: {}
-          tools: {}
-          activeVersion: {}
-          parentFolder: {}
-          parentFolderId: {}
-          isRunnable: {}
-          hasPublishHistory: {}
-          hasVersionHistory: {}
-          skills: {}
-          skillHashes: {}
-          outdatedSkillIds: {}
-          skillVersions: {}
-          collectTraces: {}
-          adopted: {}
+            description: The concurrency token that the retrieve operation returns. Required when `baseConfigHash` is empty. The server uses `baseConfigHash` when both are set.
+          id:
+            readOnly: true
+          name:
+            readOnly: true
+          projectId:
+            readOnly: true
+          project:
+            readOnly: true
+          availableInMCP:
+            readOnly: true
+          isArchived:
+            readOnly: true
+          versionId:
+            readOnly: true
+          activeVersionId:
+            readOnly: true
+          createdAt:
+            readOnly: true
+          updatedAt:
+            readOnly: true
+          tools:
+            readOnly: true
+          activeVersion:
+            readOnly: true
+          parentFolder:
+            readOnly: true
+          parentFolderId:
+            readOnly: true
+          isRunnable:
+            readOnly: true
+          hasPublishHistory:
+            readOnly: true
+          hasVersionHistory:
+            readOnly: true
+          skills:
+            readOnly: true
+          skillHashes:
+            readOnly: true
+          outdatedSkillIds:
+            readOnly: true
+          skillVersions:
+            readOnly: true
+          collectTraces:
+            readOnly: true
+          adopted:
+            readOnly: true
         required:
           - config
         additionalProperties: false

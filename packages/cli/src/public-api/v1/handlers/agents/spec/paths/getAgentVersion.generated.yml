@@ -11,13 +11,13 @@ parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the agent.
+    description: The ID of the agent
     name: agentId
     in: path
   - schema:
       type: string
     required: true
-    description: The ID of the agent version.
+    description: The ID of the agent version
     name: versionId
     in: path
 responses:
