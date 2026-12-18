@@ -110,7 +110,10 @@ export class WorkflowTriggerLeaseHolder
 		}
 	}
 
-	/** Arms the node in the turn of its workflow. Returns `false` when `signal` aborts before the turn comes. */
+	/**
+	 * Arms the node in the turn of its workflow. Returns `false` when `signal` aborts before the
+	 * turn comes or before the trigger starts. A start that ends after the abort is disarmed then.
+	 */
 	private async arm(
 		signal: AbortSignal,
 		workflow: Workflow,
@@ -118,20 +121,51 @@ export class WorkflowTriggerLeaseHolder
 		addTriggers: () => Promise<void>,
 	): Promise<boolean> {
 		const workflowId = workflow.id;
-		return await this.inWorkflowTurn(workflowId, signal, async () => {
+		let armed = false;
+		await this.inWorkflowTurn(workflowId, signal, async () => {
 			workflow.overrideStaticData(
 				await this.workflowStaticDataService.getStaticDataById(workflowId),
 			);
 			workflow.staticData.__dataChanged = false;
 			await workflow.expression.acquireIsolate();
-			try {
-				this.registry.shareStaticData(workflow, new Set([nodeId]));
-				await addTriggers();
-			} finally {
-				await workflow.expression.releaseIsolate();
+			const start = (async () => {
+				try {
+					this.registry.shareStaticData(workflow, new Set([nodeId]));
+					await addTriggers();
+				} finally {
+					await workflow.expression.releaseIsolate();
+				}
+			})();
+			// A trigger that never starts must not keep the lease or the turn of the workflow.
+			const started = await Promise.race([
+				start.then(() => true),
+				this.aborted(signal).then(() => false),
+			]);
+			if (!started) {
+				this.disarmLateStart(start, workflowId, nodeId);
+				return;
 			}
 			await this.workflowStaticDataService.saveStaticData(workflow);
+			armed = true;
 		});
+		return armed;
+	}
+
+	/** Disarms the node once a start abandoned on a lease abort ends. Saves no static data, since no run of the node was allowed. */
+	private disarmLateStart(start: Promise<void>, workflowId: string, nodeId: string) {
+		const extra = { workflowId, nodeId };
+		this.logger.warn('Leased workflow trigger did not start before its lease ended', extra);
+		void start
+			.then(
+				async () => await this.registry.removeTriggers(workflowId, new Set([nodeId])),
+				() => {},
+			)
+			.catch((error: unknown) => {
+				this.logger.error('Failed to disarm a leased workflow trigger that started late', {
+					error,
+					...extra,
+				});
+			});
 	}
 
 	/** Disarms only this node, in the turn of its workflow or after the turn timeout, and saves the static data. */

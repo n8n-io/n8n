@@ -269,6 +269,27 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		expect(workflowStaticDataService.saveStaticData).toHaveBeenCalledTimes(2);
 	});
 
+	it('returns when its lease aborts while its trigger is still starting, lets the next node of the workflow arm, and disarms the late start', async () => {
+		const [second] = publishNodes(nodeId, 'node-2');
+		const finishStart = blockOnce(registry.addTriggers);
+
+		const held = holder.hold(lease);
+		await vi.waitFor(() => expect(registry.addTriggers).toHaveBeenCalledTimes(1));
+		const secondHeld = holder.hold(second);
+		lease.abort();
+
+		await expect(held).resolves.toBeUndefined();
+		expect(lease.ready).not.toHaveBeenCalled();
+		await untilReady(second);
+		expect(registry.removeTriggers).not.toHaveBeenCalled();
+
+		finishStart();
+		await vi.waitFor(() => expectOwnNodeDisarmed());
+		expect(workflowStaticDataService.saveStaticData).toHaveBeenCalledTimes(1);
+		second.abort();
+		await secondHeld;
+	});
+
 	it.each([
 		['succeeds', () => {}],
 		['fails', () => registry.removeTriggers.mockRejectedValue(new Error('close failed'))],
