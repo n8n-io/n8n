@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/collaboration/projects/views/ProjectSettings.test.ts
+  s_bc8c702bc683f3::t_3f8ff9ac519a4b 1865
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "986099ca7ef4e546b514ea671c3e887b05c16b37",
+  "prompts": {},
+  "sessions": {
+    "s_bc8c702bc683f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a087ce62-0d73-438b-beff-a537416206c9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Yuliia Pominchuk <yuliia.pominchuk@n8n.io>"
+    }
+  }
+}
