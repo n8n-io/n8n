@@ -677,8 +677,8 @@ export class InstanceAiAdapterService {
 			/** Effective data-sharing setting for this run. Absent → the env value. */
 			allowSendingParameterValues?: boolean;
 			// Experiment cleanup (P-GROX-1816 automation mining)
-			/** Per-user automation mining gate. True → node runs show at least
-			 *  `AUTOMATION_MINING_NODE_OUTPUT_MAX_CHARS` of output. */
+			/** Per-user automation mining gate. True → the `read_node` tool and the
+			 *  mining helpers are wired. */
 			automationMiningEnabled?: boolean;
 		},
 	): InstanceAiContext {
@@ -715,9 +715,6 @@ export class InstanceAiAdapterService {
 			allowSendingParameterValues = this.allowSendingParameterValues,
 			automationMiningEnabled,
 		} = options ?? {};
-		const nodeOutputMaxChars = automationMiningEnabled
-			? Math.max(this.nodeOutputMaxChars, AUTOMATION_MINING_NODE_OUTPUT_MAX_CHARS)
-			: this.nodeOutputMaxChars;
 
 		// Record gateway availability once per context. Fire-and-forget: the
 		// underlying config is cached process-wide (1h TTL) so this rarely hits
@@ -801,7 +798,7 @@ export class InstanceAiAdapterService {
 						allowSendingParameterValues,
 						projectId,
 						runNodeRequests,
-						nodeOutputMaxChars,
+						this.nodeOutputMaxChars,
 					)
 				: undefined,
 			conversationHistoryService: conversationHistory,
@@ -1218,7 +1215,9 @@ export class InstanceAiAdapterService {
 							projectId,
 						}),
 				);
-				return redactExecuteNodeResult(result, allowSendingParameterValues, nodeOutputMaxChars);
+				// Experiment cleanup (P-GROX-1816 automation mining): `read_node` asks for more.
+				const maxOutputChars = Math.max(nodeOutputMaxChars, request.minOutputChars ?? 0);
+				return redactExecuteNodeResult(result, allowSendingParameterValues, maxOutputChars);
 			},
 		};
 	}
@@ -5946,9 +5945,6 @@ export function formatExecutionError(
  * specific data if needed.
  */
 const MAX_NODE_OUTPUT_BYTES = 5_000;
-
-/** Experiment cleanup (P-GROX-1816 automation mining): the lowest node output limit while the flag is on. */
-export const AUTOMATION_MINING_NODE_OUTPUT_MAX_CHARS = 50_000;
 
 export function truncateNodeOutput(items: unknown[]): unknown[] | unknown {
 	const truncated = capItemsBySerializedSize(items, MAX_NODE_OUTPUT_BYTES);

@@ -79,8 +79,10 @@ The method below is yours to adapt. These seven are not:
 6. **Pointers, not payloads.** In the chat, refer to records by title, sender
    role and date. Never paste message bodies, email addresses, phone numbers,
    full names of people other than the user, or credentials into your reply.
-7. **The seed question is asked.** Skip it only when the user dismisses it or
-   the thread already answers it. Their answer is the lens.
+7. **The seed question is asked, and its answer is the consent.** Read no
+   content before the answer, and nothing outside what it covers. If the user
+   dismisses it, read nothing. Skip it only when the thread already answers
+   it. Their answer is also the lens.
 
 ## When to talk to the user
 
@@ -103,10 +105,13 @@ Check, do not assume:
   automation estate. A workflow whose name or nodes touch Slack, Gmail or
   Notion may already produce what you are about to read. Read one with
   `get_workflow_as_code` only when a later record points at it.
-- Check access before the seed question: one read with limit 1 per connected
-  tool, using `read_node`. A credential that exists but cannot read (for
-  example "insufficient scope") is reported as not readable, with the
-  reconnect it needs.
+- Check access before the seed question with listing reads only, which
+  return names and never content: Slack `channel` → `getAll`, Gmail `label` →
+  `getAll`, Notion `page` → `search` with no query. Use `read_node` with a
+  small limit. A credential that exists but cannot list (for example
+  "insufficient scope") is reported as not readable, with the reconnect it
+  needs. Read no message, email or page content before the user answers the
+  seed question.
 
 Tell the user in one or two sentences what you can and cannot read. If none
 of the three is readable, offer to connect them through the normal credential
@@ -121,10 +126,11 @@ before reading anything, with only the questions the readable tools need:
   repetitive?" with options drawn from what you can already see (the channels,
   labels and databases in the listing), not four generic buckets. Set
   `freeTextLabel` to `Tell me where the boring work is`.
-- **Slack**: a `multi` question "Which channels should I read?" Before asking,
-  search the last 30 days for messages from the user (a read search) and
-  preselect the three channels where they post most. Offer up to eight work
-  channels. Leave direct messages out.
+- **Slack**: a `multi` question "Which channels should I read?" with up to
+  eight work channels from the listing, and first the option `The channels
+  where I post most`. When the user picks that option, search the last 30
+  days for their own messages after the answer, and read the three channels
+  where they post most; say which. Leave direct messages out.
 - **Gmail**: a `single` question "Which mail should I read?" with "Sent mail
   and mail sent to me" (default) and "Only one label". Drafts, spam and trash
   are excluded in both.
@@ -132,9 +138,10 @@ before reading anything, with only the questions the readable tools need:
   from what the integration can see. A long running page (a daily log, a
   meeting notes page) is offered by name; it is often the best source.
 
-The window is the last 30 days unless the user picks another. If the user
-dismisses the question, infer the seed from the activity, use the defaults
-above, say so, and do not ask again.
+The window is the last 30 days unless the user picks another. The answer is
+the user's consent to the scope: read only what it covers. If the user
+dismisses the question, read nothing. Say in one sentence what you would read
+and that you will start when they choose, then stop.
 
 ### 3. First pass: one source, read whole, in its own unit
 

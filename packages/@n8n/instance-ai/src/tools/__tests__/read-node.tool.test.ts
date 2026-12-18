@@ -93,6 +93,7 @@ describe('read_node', () => {
 				credentials: { slackOAuth2Api: { id: 'cred-1', name: 'Slack' } },
 			},
 			timeoutMs: undefined,
+			minOutputChars: 50_000,
 		});
 	});
 

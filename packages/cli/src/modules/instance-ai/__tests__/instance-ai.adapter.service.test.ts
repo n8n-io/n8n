@@ -119,7 +119,6 @@ import {
 	resolveMetricProviders,
 	truncateNodeOutput,
 	redactExecuteNodeResult,
-	AUTOMATION_MINING_NODE_OUTPUT_MAX_CHARS,
 	truncateResultData,
 } from '../instance-ai.adapter.service';
 import { LlmJudgeProviderRegistry } from '@/evaluation.ee/llm-judge-provider-registry';
@@ -862,11 +861,7 @@ describe('redactExecuteNodeResult', () => {
 		});
 
 		it('shows every item under a higher limit', () => {
-			const result = redactExecuteNodeResult(
-				successResult(items),
-				true,
-				AUTOMATION_MINING_NODE_OUTPUT_MAX_CHARS,
-			);
+			const result = redactExecuteNodeResult(successResult(items), true, 50_000);
 
 			expect(result).toMatchObject({ status: 'success' });
 			expect(result).not.toHaveProperty('truncated');

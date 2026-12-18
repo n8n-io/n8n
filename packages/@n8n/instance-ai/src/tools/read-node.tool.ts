@@ -103,6 +103,9 @@ const READ_NODE_DESCRIPTION =
 	"`operation` explicitly. Read the node with `get_node_types` first. Use it to read the user's tools for " +
 	'automation mining; it never posts, sends, updates or deletes.';
 
+/** The output limit of a read, in characters: a 30-day read needs more than the usual 5,000. */
+export const READ_NODE_OUTPUT_MAX_CHARS = 50_000;
+
 /** The read totals of one turn, counted by the tool, never by the model. */
 export interface ReadNodeTotals {
 	reads: number;
@@ -162,6 +165,7 @@ export function createReadNodeTool(context: InstanceAiContext) {
 				version: input.version,
 				config: input.config,
 				timeoutMs: input.timeoutMs,
+				minOutputChars: READ_NODE_OUTPUT_MAX_CHARS,
 			});
 			totals.reads++;
 			const success = result.status === 'success' ? result : undefined;

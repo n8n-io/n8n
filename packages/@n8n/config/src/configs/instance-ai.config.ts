@@ -190,8 +190,7 @@ export class InstanceAiConfig {
 	/**
 	 * Most characters of output items (compact JSON) that one `execute_node` or `read_node`
 	 * run shows the model. Whole items are kept until the next one would pass the limit.
-	 * Experiment cleanup (P-GROX-1816 automation mining): while the automation mining flag
-	 * is on, the limit is at least 50,000.
+	 * Experiment cleanup (P-GROX-1816 automation mining): `read_node` runs show at least 50,000.
 	 */
 	@Env('N8N_INSTANCE_AI_NODE_OUTPUT_MAX_CHARS')
 	nodeOutputMaxChars: number = 5_000;
