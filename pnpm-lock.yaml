@@ -949,7 +949,7 @@ catalogs:
       specifier: ^3.5.47
       version: 3.5.47
     '@vue/language-core':
-      specifier: 3.3.12
+      specifier: ^3.3.12
       version: 3.3.12
     '@vue/test-utils':
       specifier: ^2.4.6
@@ -1207,7 +1207,7 @@ overrides:
   prosemirror-view@<1.42.3: 1.42.3
   '@vue/compiler-dom@<3.5.46': ^3.5.47
   '@vue/shared@<3.5.46': 3.5.47
-  '@vue/language-core@3.x <3.3.12': 3.3.12
+  '@vue/language-core@3.x <3.3.12': ^3.3.12
   pdf-parse>@napi-rs/canvas: 1.0.11
   '@icetee/ftp>xregexp': npm:empty-npm-package@1.0.0
   toml@<5.0.1: 5.0.1
@@ -27612,7 +27612,7 @@ packages:
     peerDependencies:
       '@microsoft/api-extractor': '>=7'
       '@rspack/core': ^1
-      '@vue/language-core': 3.3.12
+      '@vue/language-core': ^3.3.12
       esbuild: ^0.28.1
       rolldown: '*'
       rollup: '>=3'
