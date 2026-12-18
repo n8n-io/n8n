@@ -1,4 +1,4 @@
-import { TSESTree } from '@typescript-eslint/utils';
+import { ASTUtils, TSESLint, TSESTree } from '@typescript-eslint/utils';
 
 import {
 	createRule,
@@ -25,6 +25,9 @@ const DANGEROUS_CHILD_PROCESS_FUNCTIONS = new Set([
 	'fork',
 ]);
 
+/** Helpers that tsc emits around `require` for namespace and default imports. */
+const TSC_IMPORT_HELPERS = new Set(['__importStar', '__importDefault']);
+
 const isChildProcessModule = (node: TSESTree.Node | null): boolean => {
 	const modulePath = getModulePath(node);
 	return modulePath !== null && CHILD_PROCESS_MODULES.has(modulePath);
@@ -50,63 +53,99 @@ export const NoDangerousFunctionsRule = createRule({
 	},
 	defaultOptions: [],
 	create(context) {
-		// Local names bound to dangerous named imports, e.g. `import { exec as run }` -> `run`.
-		const dangerousLocalNames = new Map<string, string>();
-		// Local names bound to the whole module, e.g. `import * as cp` or `const cp = require(...)`.
-		const namespaceNames = new Set<string>();
+		const { sourceCode } = context;
 
-		const recordDestructuredModule = (pattern: TSESTree.ObjectPattern) => {
-			for (const property of pattern.properties) {
-				if (
-					property.type !== AST_NODE_TYPES.Property ||
-					property.key.type !== AST_NODE_TYPES.Identifier ||
-					!DANGEROUS_CHILD_PROCESS_FUNCTIONS.has(property.key.name)
-				) {
-					continue;
-				}
+		// Resolve each binding through scope at the call. A shadowing binding is
+		// then a different variable, and the declaration order does not matter.
+		const findDefinition = (identifier: TSESTree.Identifier) =>
+			ASTUtils.findVariable(sourceCode.getScope(identifier), identifier.name)?.defs[0];
 
-				if (property.value.type === AST_NODE_TYPES.Identifier) {
-					dangerousLocalNames.set(property.value.name, property.key.name);
-				}
+		/** `require('child_process')`, `await import('child_process')` and the tsc wrappers of `require`. */
+		const isChildProcessModuleExpression = (node: TSESTree.Node | null | undefined): boolean => {
+			if (node?.type === AST_NODE_TYPES.AwaitExpression) {
+				return (
+					node.argument.type === AST_NODE_TYPES.ImportExpression &&
+					isChildProcessModule(node.argument.source)
+				);
 			}
+
+			if (node?.type !== AST_NODE_TYPES.CallExpression) return false;
+
+			if (
+				node.callee.type === AST_NODE_TYPES.Identifier &&
+				TSC_IMPORT_HELPERS.has(node.callee.name)
+			) {
+				return isChildProcessModuleExpression(node.arguments[0]);
+			}
+
+			return (
+				(isDirectRequireCall(node) || isRequireMemberCall(node)) &&
+				isChildProcessModule(node.arguments[0] ?? null)
+			);
+		};
+
+		/** Whether an expression is the whole module, e.g. `cp` in `import * as cp` or `const cp = require(...)`. */
+		const isChildProcessModuleReference = (node: TSESTree.Expression): boolean => {
+			if (node.type === AST_NODE_TYPES.MemberExpression) {
+				// `__importDefault(require(...)).default` is the module.
+				return (
+					ASTUtils.getPropertyName(node) === 'default' && isChildProcessModuleReference(node.object)
+				);
+			}
+
+			if (node.type !== AST_NODE_TYPES.Identifier) return isChildProcessModuleExpression(node);
+
+			const definition = findDefinition(node);
+
+			if (definition?.type === TSESLint.Scope.DefinitionType.ImportBinding) {
+				return (
+					definition.parent.type === AST_NODE_TYPES.ImportDeclaration &&
+					CHILD_PROCESS_MODULES.has(definition.parent.source.value) &&
+					definition.node.type !== AST_NODE_TYPES.ImportSpecifier
+				);
+			}
+
+			return (
+				definition?.type === TSESLint.Scope.DefinitionType.Variable &&
+				definition.node.id === definition.name &&
+				isChildProcessModuleExpression(definition.node.init)
+			);
+		};
+
+		/** The module member an identifier is bound to, e.g. `exec` for `run` in `import { exec as run }`. */
+		const getChildProcessMemberName = (identifier: TSESTree.Identifier): string | null => {
+			const definition = findDefinition(identifier);
+			let name: string | null = null;
+
+			if (
+				definition?.type === TSESLint.Scope.DefinitionType.ImportBinding &&
+				definition.parent.type === AST_NODE_TYPES.ImportDeclaration &&
+				CHILD_PROCESS_MODULES.has(definition.parent.source.value) &&
+				definition.node.type === AST_NODE_TYPES.ImportSpecifier &&
+				definition.node.imported.type === AST_NODE_TYPES.Identifier
+			) {
+				name = definition.node.imported.name;
+			} else if (
+				definition?.type === TSESLint.Scope.DefinitionType.Variable &&
+				definition.node.id.type === AST_NODE_TYPES.ObjectPattern &&
+				isChildProcessModuleExpression(definition.node.init)
+			) {
+				// A default value, as in `{ exec: run = fallback }`, wraps the binding in an `AssignmentPattern`.
+				const property = definition.node.id.properties.find(
+					(candidate) =>
+						candidate.type === AST_NODE_TYPES.Property &&
+						(candidate.value === definition.name ||
+							(candidate.value.type === AST_NODE_TYPES.AssignmentPattern &&
+								candidate.value.left === definition.name)),
+				);
+				name =
+					property?.type === AST_NODE_TYPES.Property ? ASTUtils.getPropertyName(property) : null;
+			}
+
+			return name;
 		};
 
 		return {
-			ImportDeclaration(node) {
-				if (!CHILD_PROCESS_MODULES.has(node.source.value)) return;
-
-				for (const specifier of node.specifiers) {
-					if (
-						specifier.type === AST_NODE_TYPES.ImportSpecifier &&
-						specifier.imported.type === AST_NODE_TYPES.Identifier &&
-						DANGEROUS_CHILD_PROCESS_FUNCTIONS.has(specifier.imported.name)
-					) {
-						dangerousLocalNames.set(specifier.local.name, specifier.imported.name);
-					} else if (
-						specifier.type === AST_NODE_TYPES.ImportNamespaceSpecifier ||
-						specifier.type === AST_NODE_TYPES.ImportDefaultSpecifier
-					) {
-						namespaceNames.add(specifier.local.name);
-					}
-				}
-			},
-
-			VariableDeclarator(node) {
-				if (
-					node.init?.type !== AST_NODE_TYPES.CallExpression ||
-					!(isDirectRequireCall(node.init) || isRequireMemberCall(node.init)) ||
-					!isChildProcessModule(node.init.arguments[0] ?? null)
-				) {
-					return;
-				}
-
-				if (node.id.type === AST_NODE_TYPES.ObjectPattern) {
-					recordDestructuredModule(node.id);
-				} else if (node.id.type === AST_NODE_TYPES.Identifier) {
-					namespaceNames.add(node.id.name);
-				}
-			},
-
 			NewExpression(node) {
 				if (node.callee.type === AST_NODE_TYPES.Identifier && node.callee.name === 'Function') {
 					context.report({ node, messageId: 'noFunctionConstructor' });
@@ -126,28 +165,28 @@ export const NoDangerousFunctionsRule = createRule({
 						context.report({ node, messageId: 'noFunctionConstructor' });
 						return;
 					}
-
-					const originalName = dangerousLocalNames.get(callee.name);
-					if (originalName) {
-						context.report({ node, messageId: 'noChildProcess', data: { name: originalName } });
-					}
-
-					return;
 				}
 
-				if (
-					callee.type === AST_NODE_TYPES.MemberExpression &&
-					!callee.computed &&
-					callee.object.type === AST_NODE_TYPES.Identifier &&
-					namespaceNames.has(callee.object.name) &&
-					callee.property.type === AST_NODE_TYPES.Identifier &&
-					DANGEROUS_CHILD_PROCESS_FUNCTIONS.has(callee.property.name)
-				) {
-					context.report({
-						node,
-						messageId: 'noChildProcess',
-						data: { name: callee.property.name },
-					});
+				// tsc compiles a call of a named import to `(0, child_process_1.exec)(...)`.
+				const target =
+					callee.type === AST_NODE_TYPES.SequenceExpression ? callee.expressions.at(-1) : callee;
+
+				let name: string | null = null;
+				if (target?.type === AST_NODE_TYPES.Identifier) {
+					name = getChildProcessMemberName(target);
+				} else if (target?.type === AST_NODE_TYPES.MemberExpression) {
+					const memberName = ASTUtils.getPropertyName(target);
+					if (
+						memberName !== null &&
+						DANGEROUS_CHILD_PROCESS_FUNCTIONS.has(memberName) &&
+						isChildProcessModuleReference(target.object)
+					) {
+						name = memberName;
+					}
+				}
+
+				if (name !== null && DANGEROUS_CHILD_PROCESS_FUNCTIONS.has(name)) {
+					context.report({ node, messageId: 'noChildProcess', data: { name } });
 				}
 			},
 		};
