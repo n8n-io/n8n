@@ -87,6 +87,7 @@ vi.mock('@n8n/design-system', async () => {
 			template: `
 				<div v-if="open" role="alertdialog">
 					<h2>{{ title }}</h2>
+					<slot />
 					<button data-test-id="confirm-action" @click="$emit('action')">{{ actionLabel }}</button>
 					<button data-test-id="confirm-cancel" @click="$emit('cancel')" />
 				</div>
@@ -279,6 +280,30 @@ describe('SettingsServiceAccountView', () => {
 			),
 		);
 		expect(toast.showError).not.toHaveBeenCalled();
+	});
+
+	it('names the secret and its creation in the revoke dialog', async () => {
+		api.getServiceAccountCredentials.mockResolvedValue([
+			credential('c1', {
+				name: 'Design team',
+				createdAt: new Date(2026, 11, 14, 9, 28).toISOString(),
+				createdBy: { id: 'u-1', firstName: 'Jan', lastName: 'Ostrowka', email: 'jan@example.com' },
+			}),
+			credential('c2', { createdAt: new Date(2026, 11, 15, 10, 5).toISOString() }),
+		]);
+		renderComponent();
+
+		await userEvent.click(await screen.findByTestId('revoke-client-secret-c1'));
+		const details = screen.getByTestId('revoke-client-secret-details');
+		expect(details).toHaveTextContent('Design team');
+		expect(details).toHaveTextContent('Created 14 Dec 2026, 09:28 by Jan Ostrowka');
+
+		await userEvent.click(screen.getByTestId('confirm-cancel'));
+		await userEvent.click(screen.getByTestId('revoke-client-secret-c2'));
+		// n8n created the second secret, so its line has no name.
+		expect(screen.getByTestId('revoke-client-secret-details')).toHaveTextContent(
+			/Created 15 Dec 2026, 10:05$/,
+		);
 	});
 
 	it('revokes a secret after a confirmation', async () => {

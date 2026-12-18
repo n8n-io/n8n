@@ -6547,6 +6547,8 @@
 	"settings.serviceAccounts.secrets.revoke": "Revoke",
 	"settings.serviceAccounts.secrets.revoke.label": "Revoke {name}",
 	"settings.serviceAccounts.secrets.revokeDialog.title": "Revoke client secret?",
+	"settings.serviceAccounts.secrets.revokeDialog.created": "Created {date}",
+	"settings.serviceAccounts.secrets.revokeDialog.createdBy": "Created {date} by {name}",
 	"settings.serviceAccounts.secrets.revokeDialog.description": "Integrations using this secret won’t be able to get new tokens. Existing tokens may still work. Other client secrets won’t change. You can’t undo this.",
 	"settings.serviceAccounts.secrets.revokeDialog.action": "Revoke secret",
 	"settings.serviceAccounts.secrets.revoked": "Client secret revoked",

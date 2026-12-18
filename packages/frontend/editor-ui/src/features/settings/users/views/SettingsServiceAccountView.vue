@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import dateformat from 'dateformat';
 import {
 	MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS,
 	type ServiceAccountCredentialCreatedResponse,
@@ -34,6 +35,7 @@ import {
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { SERVICE_ACCOUNT_ROUTE_PARAM } from '@/features/settings/users/users.constants';
+import { creatorName } from '@/features/settings/users/users.utils';
 import {
 	useServiceAccountActions,
 	useServiceAccountMenu,
@@ -110,6 +112,19 @@ function onTabChange(tab: AccountTab) {
 function onUpdated(updated: ServiceAccountResponse) {
 	account.value = updated;
 	documentTitle.set(updated.name);
+}
+
+/** "Created {date}, {time} by {name}", without the name when no user created the secret. */
+function createdLine(credential: ServiceAccountCredentialResponse): string {
+	const date = dateformat(credential.createdAt, 'd mmm yyyy, HH:MM');
+	const name = creatorName(credential.createdBy);
+	return name
+		? i18n.baseText('settings.serviceAccounts.secrets.revokeDialog.createdBy', {
+				interpolate: { date, name },
+			})
+		: i18n.baseText('settings.serviceAccounts.secrets.revokeDialog.created', {
+				interpolate: { date },
+			});
 }
 
 function goBack() {
@@ -382,7 +397,17 @@ onMounted(load);
 				@update:open="(open: boolean) => !open && !revokeInProgress && (revoking = null)"
 				@cancel="!revokeInProgress && (revoking = null)"
 				@action="onRevoke"
-			/>
+			>
+				<!-- Names the secret, so that the admin revokes the right one. -->
+				<div
+					v-if="revoking"
+					:class="$style.revokeDetails"
+					data-test-id="revoke-client-secret-details"
+				>
+					<N8nText bold color="text-dark">{{ revoking.name }}</N8nText>
+					<N8nText step="xs" color="text-base">{{ createdLine(revoking) }}</N8nText>
+				</div>
+			</N8nAlertDialog>
 		</template>
 	</N8nSettingsLayout>
 </template>
@@ -415,6 +440,12 @@ onMounted(load);
 
 .clientIdInput {
 	width: 360px;
+}
+
+.revokeDetails {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
 }
 
 .column {

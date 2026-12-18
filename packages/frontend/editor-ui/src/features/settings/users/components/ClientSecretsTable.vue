@@ -6,6 +6,7 @@ import { N8nBadge, N8nButton, N8nText } from '@n8n/design-system';
 import { N8nDataTableServer } from '@n8n/design-system/legacy';
 import type { TableHeader } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
+import { creatorName } from '@/features/settings/users/users.utils';
 
 type BadgeVariant = 'success' | 'warning' | 'subtle';
 
@@ -69,14 +70,6 @@ const headers = computed<Array<TableHeader<ServiceAccountCredentialResponse>>>((
 ]);
 
 const formatDate = (iso: string) => dateformat(iso, 'd mmm yyyy');
-
-/** The name of the user who created a secret. Empty when n8n created it or the user was deleted. */
-function creatorName({ createdBy }: ServiceAccountCredentialResponse): string {
-	if (!createdBy) return '';
-	return (
-		[createdBy.firstName, createdBy.lastName].filter(Boolean).join(' ') || (createdBy.email ?? '')
-	);
-}
 </script>
 
 <template>
@@ -114,14 +107,14 @@ function creatorName({ createdBy }: ServiceAccountCredentialResponse): string {
 			<div :class="$style.cell">
 				<N8nText color="text-dark">{{ formatDate(item.createdAt) }}</N8nText>
 				<N8nText
-					v-if="creatorName(item)"
+					v-if="creatorName(item.createdBy)"
 					step="xs"
 					color="text-light"
 					:class="$style.ellipsis"
 					:data-test-id="`client-secret-created-by-${item.id}`"
 					>{{
 						i18n.baseText('settings.serviceAccounts.secrets.createdBy', {
-							interpolate: { name: creatorName(item) },
+							interpolate: { name: creatorName(item.createdBy) },
 						})
 					}}</N8nText
 				>
