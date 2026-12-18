@@ -25,23 +25,23 @@ const removeSelectedNodesMock = vi.fn();
 const selectedNodesRef = { value: [] as Array<{ id: string }> };
 // Mutable so tests can drive zoom-based gating.
 const viewportRef = { value: { x: 0, y: 0, zoom: 1 } };
-vi.mock('@vue-flow/core', () => ({
+vi.mock('@xyflow/vue', () => ({
 	Handle: {
 		name: 'Handle',
-		props: ['id', 'type', 'position', 'connectable', 'connectableStart', 'connectableEnd'],
+		props: ['id', 'type', 'position', 'isConnectable', 'isConnectableStart', 'isConnectableEnd'],
 		render() {
 			const handle = this as unknown as {
 				id: string;
-				connectable: boolean;
-				connectableStart: boolean;
-				connectableEnd: boolean;
+				isConnectable: boolean;
+				isConnectableStart: boolean;
+				isConnectableEnd: boolean;
 			};
 			return h('div', {
 				class: 'vue-flow__handle',
 				'data-handle-id': handle.id,
-				'data-connectable': String(handle.connectable),
-				'data-connectable-start': String(handle.connectableStart),
-				'data-connectable-end': String(handle.connectableEnd),
+				'data-connectable': String(handle.isConnectable),
+				'data-connectable-start': String(handle.isConnectableStart),
+				'data-connectable-end': String(handle.isConnectableEnd),
 			});
 		},
 	},

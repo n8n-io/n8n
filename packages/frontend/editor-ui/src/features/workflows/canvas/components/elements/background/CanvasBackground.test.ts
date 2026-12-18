@@ -1,7 +1,8 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import CanvasBackground from './CanvasBackground.vue';
+import { withVueFlowProvider } from '@/features/workflows/canvas/__tests__/utils';
 
-const renderComponent = createComponentRenderer(CanvasBackground);
+const renderComponent = createComponentRenderer(withVueFlowProvider(CanvasBackground));
 
 describe('CanvasBackground', () => {
 	it('should render the background with the correct gap', () => {
@@ -12,6 +13,18 @@ describe('CanvasBackground', () => {
 
 		expect(background).toBeInTheDocument();
 		expect(html()).toMatchSnapshot();
+	});
+
+	it('should place the dots where Vue Flow 1 placed them', () => {
+		const { container } = renderComponent({
+			props: { striped: false, viewport: { x: 0, y: 0, zoom: 1 } },
+		});
+
+		// Vue Flow 1 moved the pattern 1px more than half a grid step
+		expect(container.querySelector('pattern')).toHaveAttribute(
+			'patternTransform',
+			'translate(-9,-9)',
+		);
 	});
 
 	it('should render the striped pattern when striped is true', () => {

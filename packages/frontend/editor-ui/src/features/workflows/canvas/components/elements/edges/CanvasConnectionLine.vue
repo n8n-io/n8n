@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 /* eslint-disable vue/no-multiple-template-root */
-import type { ConnectionLineProps } from '@vue-flow/core';
-import { BaseEdge } from '@vue-flow/core';
+import type { ConnectionLineProps } from '@xyflow/vue';
+import { BaseEdge } from '@xyflow/vue';
 import { computed, onMounted, ref, useCssModule } from 'vue';
 import { getEdgeRenderData } from './utils';
 import { useCanvas } from '../../../composables/useCanvas';
@@ -38,10 +38,20 @@ const edgeStyle = computed(() => ({
 }));
 
 const renderData = computed(() =>
-	getEdgeRenderData(props, {
-		connectionType: connectionType.value,
-		useBezierPath: isEmptyGroupInputDrag.value,
-	}),
+	getEdgeRenderData(
+		{
+			sourceX: props.fromX,
+			sourceY: props.fromY,
+			sourcePosition: props.fromPosition,
+			targetX: props.toX,
+			targetY: props.toY,
+			targetPosition: props.toPosition,
+		},
+		{
+			connectionType: connectionType.value,
+			useBezierPath: isEmptyGroupInputDrag.value,
+		},
+	),
 );
 
 const segments = computed(() => renderData.value.segments);

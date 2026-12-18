@@ -1,5 +1,5 @@
 import { waitFor } from '@testing-library/vue';
-import { defineComponent, h, ref } from 'vue';
+import { defineComponent, h, nextTick, ref } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import WorkflowCanvas from './WorkflowCanvas.vue';
 import { createEventBus } from '@n8n/utils/event-bus';
@@ -19,6 +19,8 @@ import {
 } from '@/app/stores/workflowDocument.store';
 import type { IWorkflowDb } from '@/Interface';
 import * as vueuse from '@vueuse/core';
+import { setupVueFlow } from '@xyflow/vue';
+import { mockMeasuredNodeSize } from '@/features/workflows/canvas/__tests__/utils';
 
 // Instantiates a store that derives the workflow id from the route. These tests run
 // without a router, so resolve the id directly.
@@ -36,6 +38,12 @@ vi.mock('@vueuse/core', async () => {
 		...actual,
 		throttledRef: vi.fn(actual.throttledRef as typeof vueuse.throttledRef),
 	};
+});
+
+// WorkflowCanvas creates the Vue Flow store of the canvas. Spy on it to reach the store.
+vi.mock('@xyflow/vue', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@xyflow/vue')>();
+	return { ...actual, setupVueFlow: vi.fn(actual.setupVueFlow) };
 });
 
 function setupWorkflow(workflow: IWorkflowDb) {
@@ -118,10 +126,14 @@ describe('WorkflowCanvas', () => {
 			connections: { 'Node 1': { main: [[{ node: 'Node 2', type: 'main', index: 0 }]] } },
 		});
 		setupWorkflow(workflow);
+		mockMeasuredNodeSize();
 
 		const { container } = renderComponent();
 
 		await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
+		// jsdom has no ResizeObserver to report the node sizes, so measure the nodes again
+		vi.mocked(setupVueFlow).mock.results[0].value.updateNodeInternals(['1', '2']);
+		await nextTick();
 
 		expect(container.querySelector('[data-id="1"]')).toBeInTheDocument();
 		expect(container.querySelector('[data-id="2"]')).toBeInTheDocument();
