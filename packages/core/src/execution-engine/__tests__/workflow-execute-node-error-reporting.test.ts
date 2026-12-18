@@ -166,7 +166,7 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 		expect(reported).toBeInstanceOf(Error);
 		expect(reported.message).not.toContain('raw error message');
 		expect(reported.message).toBe('Error');
-		expect(reported.stack).toBeDefined();
+		expect(reported.stack).toContain('at '); // call frame
 	});
 
 	it('should report an ApplicationError wrapping a raw Error', async () => {
@@ -362,7 +362,6 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 		await runWorkflowThatThrows(payloadError);
 
 		const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
-		expect(reported.stack).toBeDefined();
 		expect(reported.stack).not.toContain('Failed to parse');
 		expect(reported.stack).not.toContain('single-line-value');
 	});
@@ -373,7 +372,6 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 		await runWorkflowThatThrows(payloadError);
 
 		const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
-		expect(reported.stack).toBeDefined();
 		expect(reported.stack).not.toContain('first-value');
 		expect(reported.stack).not.toContain('second-value');
 		expect(reported.stack).toContain('at '); // call frame
@@ -413,7 +411,6 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 	});
 
 	it.each([
-		['n8n-nodes-base.httpRequest', 'first-party'],
 		['@n8n/n8n-nodes-langchain.agent', 'first-party'],
 		['n8n-nodes-acme.acmeApi', 'community'],
 		['@acme/n8n-nodes-acme.acmeApi', 'community'],

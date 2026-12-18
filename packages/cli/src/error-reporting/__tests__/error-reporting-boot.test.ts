@@ -92,7 +92,7 @@ describe('initErrorReporting', () => {
 		},
 	);
 
-	it('uses the development environment when ENVIRONMENT is empty, the same as the editor', async () => {
+	it('uses the development environment when ENVIRONMENT is empty', async () => {
 		globalConfig.sentry.environment = '';
 
 		try {
