@@ -7,6 +7,7 @@ import { useI18n } from '@n8n/i18n';
 import type {
 	AgentConfigValidationIssue,
 	AgentFileDto,
+	AgentKnowledgeCollectionDto,
 	KnowledgeFileContentDto,
 } from '@n8n/api-types';
 
@@ -67,6 +68,8 @@ const props = defineProps<{
 	agentFiles: AgentFileDto[];
 	agentFilesLoading: boolean;
 	agentFilesUploading: boolean;
+	agentCollections: AgentKnowledgeCollectionDto[];
+	agentCollectionsLoading: boolean;
 	knowledgeBaseEnabled: boolean;
 	deletingAgentFileId?: string | null;
 	loadAgentFileContent: (file: KnowledgeFileSummary) => Promise<KnowledgeFileContentDto>;
@@ -157,6 +160,8 @@ const emit = defineEmits<{
 	'remove-skill': [id: string];
 	'upload-files': [files: File[]];
 	'delete-file': [file: AgentFileDto];
+	'set-collection-membership': [collectionId: string, added: boolean];
+	'reload-collections': [];
 	'add-vector-store': [];
 	'edit-vector-store': [vectorStore: AgentJsonVectorStoreConfig];
 	'remove-vector-store': [vectorStore: AgentJsonVectorStoreConfig];
@@ -586,9 +591,13 @@ defineExpose({ onSetupTaskAction });
 						:project-id="projectId"
 						:agent-id="agentId"
 						:agent-name="localConfig?.name"
-						:agent-unsaved="agentUnsaved"
-						:ensure-agent-persisted="ensureAgentPersisted"
+						:collections="agentCollections"
+						:loading="agentCollectionsLoading"
 						:disabled="childrenDisabled"
+						@set-membership="
+							(collectionId, added) => emit('set-collection-membership', collectionId, added)
+						"
+						@reload="emit('reload-collections')"
 					/>
 					<AgentMemoryEntriesPanel
 						v-if="!agentUnsaved"

@@ -8,6 +8,7 @@ import {
 	MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES,
 	MAX_AGENT_KNOWLEDGE_BASE_SIZE_GB,
 	type AgentFileDto,
+	type AgentKnowledgeCollectionDto,
 	type FrontendModuleSettings,
 } from '@n8n/api-types';
 
@@ -72,6 +73,37 @@ vi.mock('./useKnowledgeApi', () => ({
 	warmAgentKnowledgeSandbox: warmSandboxMock,
 }));
 
+const {
+	listCollectionsMock,
+	addCollectionMock,
+	removeCollectionMock,
+	fetchProjectCollectionsMock,
+} = vi.hoisted(() => ({
+	listCollectionsMock: vi.fn(),
+	addCollectionMock: vi.fn(),
+	removeCollectionMock: vi.fn(),
+	fetchProjectCollectionsMock: vi.fn(),
+}));
+vi.mock('./useAgentApi', () => ({
+	listAgentKnowledgeCollections: listCollectionsMock,
+	addAgentKnowledgeCollection: addCollectionMock,
+	removeAgentKnowledgeCollection: removeCollectionMock,
+}));
+vi.mock('@/features/shared/knowledge/collections.api', () => ({
+	fetchProjectCollections: fetchProjectCollectionsMock,
+}));
+
+function makeCollection(id: string, usedByAgent = false): AgentKnowledgeCollectionDto {
+	return {
+		id,
+		name: `Collection ${id}`,
+		description: null,
+		fileCount: 3,
+		totalSizeBytes: 1024,
+		usedByAgent,
+	};
+}
+
 function makeFile(name: string, size?: number) {
 	const file = new File(['x'], name, { type: 'text/plain' });
 	if (size !== undefined) {
@@ -113,6 +145,7 @@ function setup(overrides: Partial<UseAgentKnowledgeDeps> = {}) {
 		initialized: ref(true),
 		isUnsaved: ref(false),
 		isKnowledgeBaseEnabled: computed(() => true),
+		isCollectionsEnabled: computed(() => true),
 		isStaleAgentTarget,
 		ensureAgentPersisted,
 		telemetry,
@@ -130,6 +163,178 @@ describe('useAgentKnowledge', () => {
 		deleteAgentFileMock.mockResolvedValue(undefined);
 		warmSandboxMock.mockResolvedValue({ accepted: true });
 		openAgentConfirmationModalSpy.mockResolvedValue(MODAL_CONFIRM);
+		// The mocks keep the server state, as the composable reads the list again after a change.
+		let server = [makeCollection('a', true), makeCollection('b')];
+		const setOnServer = (id: string, usedByAgent: boolean) => {
+			server = server.map((item) => (item.id === id ? { ...item, usedByAgent } : item));
+			return { success: true };
+		};
+		listCollectionsMock.mockImplementation(async () => server);
+		addCollectionMock.mockImplementation(async (_context, _projectId, _agentId, id: string) =>
+			setOnServer(id, true),
+		);
+		removeCollectionMock.mockImplementation(async (_context, _projectId, _agentId, id: string) =>
+			setOnServer(id, false),
+		);
+	});
+
+	describe('collections', () => {
+		const usedIds = (knowledge: ReturnType<typeof setup>['knowledge']) =>
+			knowledge.agentCollections.value.filter((c) => c.usedByAgent).map((c) => c.id);
+
+		it('loads the collections of the agent', async () => {
+			const { knowledge } = setup();
+
+			await knowledge.fetchAgentCollections();
+
+			expect(listCollectionsMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1');
+			expect(usedIds(knowledge)).toEqual(['a']);
+			expect(knowledge.agentCollectionsLoading.value).toBe(false);
+		});
+
+		it('does nothing while collections are off', async () => {
+			const { knowledge } = setup({ isCollectionsEnabled: computed(() => false) });
+
+			await knowledge.fetchAgentCollections();
+
+			expect(listCollectionsMock).not.toHaveBeenCalled();
+		});
+
+		it('reports a failed load', async () => {
+			listCollectionsMock.mockRejectedValue(new Error('boom'));
+			const { knowledge } = setup();
+
+			await knowledge.fetchAgentCollections();
+
+			expect(showErrorSpy).toHaveBeenCalledWith(
+				expect.any(Error),
+				'settings.context.collections.error.load',
+			);
+		});
+
+		it('shows an add at once and keeps it', async () => {
+			const { knowledge } = setup();
+			await knowledge.fetchAgentCollections();
+
+			await knowledge.setCollectionMembership('b', true);
+
+			expect(addCollectionMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1', 'b');
+			expect(usedIds(knowledge)).toEqual(['a', 'b']);
+		});
+
+		it('puts the collection back and reports the error when a remove fails', async () => {
+			removeCollectionMock.mockRejectedValue(new Error('nope'));
+			const { knowledge } = setup();
+			await knowledge.fetchAgentCollections();
+
+			await knowledge.setCollectionMembership('a', false);
+
+			expect(usedIds(knowledge)).toEqual(['a']);
+			expect(showErrorSpy).toHaveBeenCalledWith(
+				expect.any(Error),
+				'agents.builder.collections.removeError',
+			);
+		});
+
+		it('ignores a second request for a collection while its first request runs', async () => {
+			const add = createDeferredPromise<{ success: boolean }>();
+			addCollectionMock.mockReturnValue(add.promise);
+			const { knowledge } = setup();
+			await knowledge.fetchAgentCollections();
+
+			const first = knowledge.setCollectionMembership('b', true);
+			await knowledge.setCollectionMembership('b', false);
+			add.resolve({ success: true });
+			await first;
+
+			expect(removeCollectionMock).not.toHaveBeenCalled();
+		});
+
+		it('drops a list read that overlaps a request, and reads the list again after it', async () => {
+			const remove = createDeferredPromise<{ success: boolean }>();
+			removeCollectionMock.mockReturnValue(remove.promise);
+			const { knowledge } = setup();
+			await knowledge.fetchAgentCollections();
+
+			const removing = knowledge.setCollectionMembership('a', false);
+			// The server still has the collection while the remove runs.
+			await knowledge.fetchAgentCollections();
+			expect(usedIds(knowledge)).toEqual([]);
+
+			remove.resolve({ success: true });
+			await removing;
+			await vi.waitFor(() => expect(listCollectionsMock).toHaveBeenCalledTimes(3));
+			expect(usedIds(knowledge)).toEqual(['a']);
+		});
+
+		it('ignores a request from before a reset', async () => {
+			const oldRemove = createDeferredPromise<{ success: boolean }>();
+			removeCollectionMock.mockReturnValueOnce(oldRemove.promise);
+			const { knowledge } = setup();
+			await knowledge.fetchAgentCollections();
+			const removing = knowledge.setCollectionMembership('a', false);
+
+			knowledge.reset();
+			await knowledge.fetchAgentCollections();
+			oldRemove.reject(new Error('nope'));
+			await removing;
+
+			expect(usedIds(knowledge)).toEqual(['a']);
+			expect(showErrorSpy).not.toHaveBeenCalled();
+		});
+
+		describe('agent that is not saved yet', () => {
+			it('lists the collections of the project, without the agent route', async () => {
+				fetchProjectCollectionsMock.mockResolvedValue([makeCollection('z')]);
+				const { knowledge } = setup({ isUnsaved: ref(true) });
+
+				await knowledge.fetchAgentCollections();
+
+				expect(fetchProjectCollectionsMock).toHaveBeenCalledWith(expect.anything(), 'p1');
+				expect(listCollectionsMock).not.toHaveBeenCalled();
+				expect(knowledge.agentCollections.value.map((c) => c.id)).toEqual(['z']);
+			});
+
+			it('saves the agent before it adds the first collection, then reads the agent list', async () => {
+				fetchProjectCollectionsMock.mockResolvedValue([makeCollection('b')]);
+				const save = createDeferredPromise<void>();
+				const isUnsaved = ref(true);
+				const { knowledge, deps } = setup({ isUnsaved });
+				vi.mocked(deps.ensureAgentPersisted).mockImplementation(async () => {
+					await save.promise;
+				});
+				await knowledge.fetchAgentCollections();
+
+				const adding = knowledge.setCollectionMembership('b', true);
+				expect(usedIds(knowledge)).toEqual(['b']);
+				expect(addCollectionMock).not.toHaveBeenCalled();
+
+				isUnsaved.value = false;
+				save.resolve();
+				await adding;
+
+				expect(addCollectionMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1', 'b');
+				await vi.waitFor(() =>
+					expect(listCollectionsMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1'),
+				);
+			});
+
+			it('takes the collection back and reports the error when the agent cannot be saved', async () => {
+				fetchProjectCollectionsMock.mockResolvedValue([makeCollection('b')]);
+				const { knowledge, deps } = setup({ isUnsaved: ref(true) });
+				vi.mocked(deps.ensureAgentPersisted).mockRejectedValue(new Error('nope'));
+				await knowledge.fetchAgentCollections();
+
+				await knowledge.setCollectionMembership('b', true);
+
+				expect(usedIds(knowledge)).toEqual([]);
+				expect(showErrorSpy).toHaveBeenCalledWith(
+					expect.any(Error),
+					'agents.builder.collections.addError',
+				);
+				expect(addCollectionMock).not.toHaveBeenCalled();
+			});
+		});
 	});
 
 	describe('fetchAgentFiles', () => {

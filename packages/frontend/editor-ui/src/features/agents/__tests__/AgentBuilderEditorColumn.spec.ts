@@ -179,14 +179,7 @@ vi.mock('../components/AgentKnowledgeCollectionsPanel.vue', () => ({
 	default: {
 		name: 'AgentKnowledgeCollectionsPanel',
 		template: '<div data-testid="agent-collections-panel" />',
-		props: [
-			'projectId',
-			'agentId',
-			'agentName',
-			'agentUnsaved',
-			'ensureAgentPersisted',
-			'disabled',
-		],
+		props: ['projectId', 'agentId', 'agentName', 'collections', 'loading', 'disabled'],
 	},
 }));
 
@@ -331,6 +324,8 @@ async function mountColumn(
 			agentFiles: [],
 			agentFilesLoading: false,
 			agentFilesUploading: false,
+			agentCollections: [],
+			agentCollectionsLoading: false,
 			loadAgentFileContent: vi.fn(),
 			knowledgeBaseEnabled: overrides.knowledgeBaseEnabled ?? true,
 			appliedSkills: [],
@@ -798,25 +793,21 @@ describe('AgentBuilderEditorColumn', () => {
 		).toBe('agents.builder.files.titleTooltip');
 	});
 
-	it.each([
-		{ agentUnsaved: false, ensureAgentPersisted: undefined },
-		{ agentUnsaved: true, ensureAgentPersisted: vi.fn(async () => {}) },
-	])(
+	it.each([{ agentUnsaved: false }, { agentUnsaved: true }])(
 		'shows the collections panel on the Knowledge tab when agentUnsaved is $agentUnsaved',
-		async ({ agentUnsaved, ensureAgentPersisted }) => {
+		async ({ agentUnsaved }) => {
 			collectionsEnabled.value = true;
 			const wrapper = await mountColumn({
 				activeMainTab: 'knowledge',
 				agentUnsaved,
-				ensureAgentPersisted,
 			});
 
 			expect(wrapper.findComponent({ name: 'AgentKnowledgeCollectionsPanel' }).props()).toEqual({
 				projectId: 'project-1',
 				agentId: 'agent-1',
 				agentName: 'Agent',
-				agentUnsaved,
-				ensureAgentPersisted,
+				collections: [],
+				loading: false,
 				disabled: false,
 			});
 		},

@@ -1,13 +1,24 @@
 import { ref, type ComputedRef, type Ref } from 'vue';
-import type { AgentFileDto, KnowledgeFileContentDto } from '@n8n/api-types';
+import type {
+	AgentFileDto,
+	AgentKnowledgeCollectionDto,
+	KnowledgeFileContentDto,
+} from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
+import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { uploadRejectionReports } from '@/features/shared/knowledge/knowledgeUploadChecks';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
+import { fetchProjectCollections } from '@/features/shared/knowledge/collections.api';
 import { useAgentConfirmationModal } from './useAgentConfirmationModal';
 import type { KnowledgeUploadClientFailureReason } from './useAgentTelemetry';
+import {
+	addAgentKnowledgeCollection,
+	listAgentKnowledgeCollections,
+	removeAgentKnowledgeCollection,
+} from './useAgentApi';
 import {
 	deleteAgentFile,
 	getAgentFileContent,
@@ -37,6 +48,8 @@ export interface UseAgentKnowledgeDeps {
 	isUnsaved: Ref<boolean>;
 	/** Whether the backend offers the file knowledge base. */
 	isKnowledgeBaseEnabled: ComputedRef<boolean>;
+	/** Whether the collections of the knowledge base are on. */
+	isCollectionsEnabled: ComputedRef<boolean>;
 	/**
 	 * The host's stale-target guard. A call captures its target at call time;
 	 * the user may have switched agents before it resolves, and the result must
@@ -49,8 +62,9 @@ export interface UseAgentKnowledgeDeps {
 }
 
 /**
- * The knowledge files of the agent open in the builder: the list, the upload
- * with its client-side checks, the deletion and the sandbox warm-up. The host
+ * The knowledge of the agent open in the builder: the file list, the upload
+ * with its client-side checks, the deletion, the sandbox warm-up and the
+ * collections of the agent. The host
  * owns the agent and project identity and hands over its guards.
  */
 export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
@@ -65,6 +79,15 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 	const agentFilesUploading = ref(false);
 	const deletingAgentFileId = ref<string | null>(null);
 	const lastKnowledgeSandboxWarmupKey = ref<string | null>(null);
+
+	const agentCollections = ref<AgentKnowledgeCollectionDto[]>([]);
+	const agentCollectionsLoading = ref(false);
+	/**
+	 * Collections of the current agent with an add or remove request that is still running. An agent
+	 * switch makes a new set, so a request from an earlier visit cannot change the current one.
+	 */
+	let busyCollectionIds = new Set<string>();
+	const { next: nextCollectionsRead, invalidate: invalidateCollectionsRead } = useLatestFetch();
 
 	async function fetchAgentFiles(
 		targetProjectId: string = deps.projectId.value,
@@ -81,6 +104,85 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		} finally {
 			if (!deps.isStaleAgentTarget(targetProjectId, targetAgentId)) {
 				agentFilesLoading.value = false;
+			}
+		}
+	}
+
+	/**
+	 * A read that returns while a request runs is dropped, because the server can answer before it
+	 * applies the request. The last request to finish reads the list again.
+	 */
+	async function fetchAgentCollections(
+		targetProjectId: string = deps.projectId.value,
+		targetAgentId: string = deps.agentId.value,
+	) {
+		if (!deps.isCollectionsEnabled.value) return;
+		const isLatest = nextCollectionsRead();
+		agentCollectionsLoading.value = true;
+		try {
+			// The agent route answers 404 for a new agent, so the project route lists its collections.
+			const list = deps.isUnsaved.value
+				? await fetchProjectCollections(rootStore.restApiContext, targetProjectId)
+				: await listAgentKnowledgeCollections(
+						rootStore.restApiContext,
+						targetProjectId,
+						targetAgentId,
+					);
+			if (isLatest() && busyCollectionIds.size === 0) {
+				agentCollections.value = list;
+			}
+		} catch (error) {
+			if (isLatest()) {
+				showError(error, locale.baseText('settings.context.collections.error.load'));
+			}
+		} finally {
+			if (isLatest()) {
+				agentCollectionsLoading.value = false;
+			}
+		}
+	}
+
+	function setCollectionUsedByAgent(collectionId: string, usedByAgent: boolean) {
+		agentCollections.value = agentCollections.value.map((collection) =>
+			collection.id === collectionId ? { ...collection, usedByAgent } : collection,
+		);
+	}
+
+	/**
+	 * The change shows at once, and a failed request puts the previous state back. A second click
+	 * on the same collection waits for the first request. The first add saves a new agent, as the
+	 * first file upload does.
+	 */
+	async function setCollectionMembership(collectionId: string, added: boolean) {
+		if (busyCollectionIds.has(collectionId)) return;
+		const targetProjectId = deps.projectId.value;
+		const targetAgentId = deps.agentId.value;
+		const busy = busyCollectionIds;
+		const isStale = () => busy !== busyCollectionIds;
+		busy.add(collectionId);
+		setCollectionUsedByAgent(collectionId, added);
+		try {
+			if (deps.isUnsaved.value) {
+				await deps.ensureAgentPersisted();
+			}
+			const request = added ? addAgentKnowledgeCollection : removeAgentKnowledgeCollection;
+			await request(rootStore.restApiContext, targetProjectId, targetAgentId, collectionId);
+		} catch (error) {
+			if (isStale()) return;
+			setCollectionUsedByAgent(collectionId, !added);
+			showError(
+				error,
+				locale.baseText(
+					added ? 'agents.builder.collections.addError' : 'agents.builder.collections.removeError',
+				),
+			);
+		} finally {
+			// After an agent switch, the host already read the new agent's list.
+			if (!isStale()) {
+				busy.delete(collectionId);
+				if (busy.size === 0) {
+					void fetchAgentCollections(targetProjectId, targetAgentId);
+				}
 			}
 		}
 	}
@@ -211,6 +313,10 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		agentFilesLoading.value = false;
 		agentFilesUploading.value = false;
 		deletingAgentFileId.value = null;
+		agentCollections.value = [];
+		agentCollectionsLoading.value = false;
+		busyCollectionIds = new Set();
+		invalidateCollectionsRead();
 	}
 
 	return {
@@ -218,7 +324,11 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		agentFilesLoading,
 		agentFilesUploading,
 		deletingAgentFileId,
+		agentCollections,
+		agentCollectionsLoading,
 		fetchAgentFiles,
+		fetchAgentCollections,
+		setCollectionMembership,
 		uploadFiles,
 		deleteFile,
 		loadFileContent,
