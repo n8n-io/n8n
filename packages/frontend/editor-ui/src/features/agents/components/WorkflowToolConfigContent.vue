@@ -4,7 +4,7 @@ import { computed, inject, onBeforeUnmount, onMounted, ref, toRaw, watch } from 
 import dateformat from 'dateformat';
 import {
 	N8nButton,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nIcon,
 	N8nIconButton,
 	N8nInput,
@@ -384,7 +384,7 @@ defineExpose({
 				</div>
 
 				<div v-if="mode === 'list'" :class="$style.controlInput">
-					<N8nCombobox2
+					<N8nCombobox
 						id="workflow-tool-target"
 						:model-value="selectedOptionId"
 						:items="workflowItems"
@@ -402,7 +402,7 @@ defineExpose({
 							</div>
 							<template v-else>{{ item.label }}</template>
 						</template>
-					</N8nCombobox2>
+					</N8nCombobox>
 				</div>
 				<div v-else :class="$style.controlInput">
 					<N8nInput

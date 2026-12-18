@@ -93,7 +93,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 				</div>
 			`,
 		}),
-		N8nCombobox2: defineComponent({
+		N8nCombobox: defineComponent({
 			props: {
 				modelValue: { type: String, default: '' },
 				items: { type: Array, default: () => [] },
