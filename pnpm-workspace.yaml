@@ -417,10 +417,6 @@ catalogs:
   typescript:
     tsdown: ^0.23.10
     typescript: 7.1.2
-  # The Instance AI diagnostics worker imports typescript/unstable/async in the sandbox.
-  # Match SANDBOX_TYPESCRIPT_VERSION until the worker moves to the 7.1 API.
-  typescript-sandbox:
-    typescript: 7.0.2
   # Side-by-side TS7: tsgo `tsc` for typecheck/build, plus the real TS6 JS API
   # (as `typescript`) for tooling that needs the programmatic compiler API —
   # e.g. @typescript-eslint/typescript-estree, which TS7 does not yet provide.
