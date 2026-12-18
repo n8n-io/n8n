@@ -1,5 +1,4 @@
 <script setup lang="ts" generic="T extends LimitDraft">
-import { executionLimitMaxExecutionsSchema } from '@n8n/api-types';
 import { N8nSettingsRowGroup, N8nSettingsSaveBar, N8nSettingsSection } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import isEqual from 'lodash/isEqual';
@@ -35,12 +34,7 @@ const hasPendingEdit = ref(false);
 const adjustment = ref<WholeNumberAdjustment>();
 const isSaving = ref(false);
 
-const hasInvalidLimit = computed(() => {
-	const { maxExecutions } = draft.value;
-	return (
-		maxExecutions !== null && !executionLimitMaxExecutionsSchema.safeParse(maxExecutions).success
-	);
-});
+const hasInvalidLimit = computed(() => Number.isNaN(draft.value.maxExecutions));
 const fieldErrors = computed<Partial<Record<keyof T, string>>>(() => {
 	if (hasPendingEdit.value || !hasInvalidLimit.value) return props.errors;
 	return {
@@ -74,7 +68,6 @@ function update(patch: Partial<T> | LimitDraft) {
 }
 
 function discard() {
-	fields.value?.commit();
 	adjustment.value = undefined;
 	draft.value = props.value;
 }
