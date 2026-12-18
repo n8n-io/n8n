@@ -136,11 +136,8 @@ const MODEL_PARAMETER_NAMES = new Set(['modelId', 'model', 'modelName']);
 const activeNode = computed(() => ndvStore.value.activeNode);
 
 onErrorCaptured((e, component) => {
-	if (
-		!['LazyFixedCollectionParameter', 'LazyCollectionParameter'].includes(
-			component?.$options.name as string,
-		)
-	) {
+	const type = component?.$.type;
+	if (type !== LazyFixedCollectionParameter && type !== LazyCollectionParameter) {
 		return;
 	}
 	asyncLoadingError.value = true;

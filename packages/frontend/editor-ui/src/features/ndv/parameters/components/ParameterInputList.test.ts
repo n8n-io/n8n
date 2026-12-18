@@ -1747,55 +1747,66 @@ describe('ParameterInputList', () => {
 	 * Ensures the component degrades gracefully when async loading fails.
 	 */
 	describe('Async Loading Errors', () => {
-		async function renderWithLoadingError(error: Error) {
+		const collectionParameters: INodeProperties[] = [
+			{
+				displayName: 'Test Collection',
+				name: 'testCollection',
+				type: 'collection',
+				default: {},
+				options: [],
+			},
+		];
+
+		afterEach(() => {
+			vi.doUnmock('./FixedCollection/FixedCollectionParameter.vue');
+			vi.doUnmock('./Collection/CollectionParameter.vue');
+			vi.restoreAllMocks();
+		});
+
+		// Throw when Vue reads the component. Vitest wraps errors thrown by the mock factory.
+		function failedImport(error: Error) {
+			return () => ({
+				__esModule: true,
+				get default() {
+					throw error;
+				},
+			});
+		}
+
+		async function renderWithLoadingError(parameters: INodeProperties[]) {
 			vi.mocked(captureException).mockClear();
 			vi.spyOn(console, 'error').mockImplementation(() => {});
+			const errorHandler = vi.fn();
 			ndvStore.activeNode = TEST_NODE_NO_ISSUES;
 			const { findByText } = renderComponent({
-				props: {
-					parameters: FIXED_COLLECTION_PARAMETERS,
-					nodeValues: TEST_NODE_VALUES,
-				},
-				global: {
-					stubs: {
-						LazyFixedCollectionParameter: {
-							name: 'LazyFixedCollectionParameter',
-							render() {
-								throw error;
-							},
-						},
-					},
-				},
+				props: { parameters, nodeValues: TEST_NODE_VALUES },
+				global: { stubs: { Suspense: false }, config: { errorHandler } },
 			});
 
 			expect(await findByText('parameterInputList.loadingError')).toBeInTheDocument();
+			expect(errorHandler).not.toHaveBeenCalled();
 		}
 
 		it('shows the loading error without reporting a stale import to Sentry', async () => {
-			await renderWithLoadingError(new TypeError('Failed to fetch dynamically imported module'));
+			const error = new TypeError('Failed to fetch dynamically imported module');
+			vi.doMock('./FixedCollection/FixedCollectionParameter.vue', failedImport(error));
+
+			await renderWithLoadingError(FIXED_COLLECTION_PARAMETERS);
 
 			expect(captureException).not.toHaveBeenCalled();
 		});
 
 		it('reports a server error to Sentry once with the loading error tag', async () => {
 			const error = new ResponseError('Internal Server Error', { httpStatusCode: 500 });
-			await renderWithLoadingError(error);
+			vi.doMock('./Collection/CollectionParameter.vue', failedImport(error));
+
+			await renderWithLoadingError(collectionParameters);
 
 			expect(captureException).toHaveBeenCalledTimes(1);
 			expect(captureException).toHaveBeenCalledWith(error, { tags: { asyncLoadingError: true } });
 		});
 
 		it('should render lazy collection components', async () => {
-			const collectionParameters: INodeProperties[] = [
-				{
-					displayName: 'Test Collection',
-					name: 'testCollection',
-					type: 'collection',
-					default: {},
-					options: [],
-				},
-			];
-
 			ndvStore.activeNode = TEST_NODE_NO_ISSUES;
 			const { findByTestId } = renderComponent({
 				props: {
