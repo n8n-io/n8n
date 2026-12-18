@@ -180,3 +180,26 @@ describe('jsonSchemaToZod JSON Schema output', () => {
 		expect(schema.safeParse({}).success).toBe(false);
 	});
 });
+
+test('rejects a missing value when the default is invalid, like zod 3', () => {
+	const schema = jsonSchemaToZod({
+		type: 'object',
+		required: ['name'],
+		properties: { name: { type: 'string', default: 5 } },
+	});
+
+	expect(schema.safeParse({}).success).toBe(false);
+});
+
+test('keeps the pattern property schema in JSON Schema', () => {
+	const schema = jsonSchemaToZod({
+		type: 'object',
+		properties: {},
+		patternProperties: { '^x-': { type: 'string' } },
+	});
+
+	expect(schema.safeParse({ 'x-id': 'a' }).success).toBe(true);
+	expect(z.toJSONSchema(schema, { io: 'input' })).toMatchObject({
+		additionalProperties: { type: 'string' },
+	});
+});

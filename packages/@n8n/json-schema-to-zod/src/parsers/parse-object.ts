@@ -171,7 +171,13 @@ export function parseObject(
 	let output: z.ZodType;
 	if (propertiesSchema) {
 		if (hasPatternProperties) {
-			output = keepOpen(zodSchema!);
+			// The catchall holds the pattern schemas, so the meta keeps its JSON Schema, not `{}`.
+			const catchall = (zodSchema as z.ZodObject)._zod.def.catchall!;
+			const { $schema, ...catchallJsonSchema } = z.toJSONSchema(catchall, {
+				io: 'input',
+				unrepresentable: 'any',
+			});
+			output = zodSchema!.meta({ additionalProperties: catchallJsonSchema });
 		} else if (additionalProperties) {
 			if (additionalProperties instanceof z.ZodNever) {
 				output = closedObject(propertiesSchema.shape);
