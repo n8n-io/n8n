@@ -12630,6 +12630,7 @@
 	"agents.builder.storage.fullFilesOnly": "This agent reached its {limit} storage limit. To add more, remove files.",
 	"agents.builder.storage.over": "This agent went over its {limit} storage limit. Until you remove files or collections, knowledge is off in the test chat and publishing is blocked.",
 	"agents.builder.storage.overFilesOnly": "This agent went over its {limit} storage limit. Until you remove files, knowledge is off in the test chat and publishing is blocked.",
+	"agents.builder.storage.collectionDoesNotFit": "This collection needs {needed}, but this agent has {left} left of its {limit}.",
 	"agents.builder.storage.addDisabled": "No storage left. Remove files or collections to make room.",
 	"agents.builder.storage.refusal.title": "Not enough storage",
 	"agents.builder.storage.refusal.files": "These files need {needed}, but this agent has {left} left of its {limit}. Remove files or collections to make room.",

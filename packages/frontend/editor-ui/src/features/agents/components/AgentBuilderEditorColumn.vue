@@ -611,6 +611,8 @@ defineExpose({ onSetupTaskAction });
 						:loading="agentCollectionsLoading"
 						:disabled="childrenDisabled"
 						:add-disabled-reason="storageAddDisabledReason"
+						:available-bytes="knowledgeStorage.availableBytes"
+						:limit-bytes="knowledgeStorage.limitBytes"
 						@set-membership="
 							(collectionId, added) => emit('set-collection-membership', collectionId, added)
 						"

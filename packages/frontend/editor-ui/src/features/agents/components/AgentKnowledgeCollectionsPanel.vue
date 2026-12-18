@@ -35,6 +35,9 @@ const props = defineProps<{
 	disabled?: boolean;
 	/** Disables the add button and shows this reason in its tooltip. */
 	addDisabledReason?: string;
+	/** The storage that the agent has left. Without it, the picker does not check the sizes. */
+	availableBytes?: number;
+	limitBytes?: number;
 }>();
 
 const emit = defineEmits<{
@@ -86,6 +89,21 @@ const sandboxDisabledReason = computed(() =>
 const collectionsUsedByAgent = computed(() =>
 	props.collections.filter(({ usedByAgent }) => usedByAgent),
 );
+
+// A collection that the agent uses already counts in its total, so only new ones are checked.
+function notEnoughStorageReason({ usedByAgent, totalSizeBytes }: AgentKnowledgeCollectionDto) {
+	const { availableBytes, limitBytes } = props;
+	if (usedByAgent || availableBytes === undefined || limitBytes === undefined) return undefined;
+	if (totalSizeBytes <= availableBytes) return undefined;
+	return i18n.baseText('agents.builder.storage.collectionDoesNotFit', {
+		interpolate: {
+			needed: formatStorageSize(totalSizeBytes),
+			left: formatStorageSize(availableBytes),
+			limit: formatMbOrGb(limitBytes),
+		},
+	});
+}
+
 const pickerItems = computed<CollectionConnectionItem[]>(() =>
 	props.collections.map((collection) => ({
 		id: `collection:${collection.id}`,
@@ -95,11 +113,11 @@ const pickerItems = computed<CollectionConnectionItem[]>(() =>
 		description: collection.description,
 		status: 'none',
 		attached: collection.usedByAgent,
-		addDisabledReason: sandboxDisabledReason.value,
-		summary: i18n.baseText('settings.context.collections.fileCount', {
+		addDisabledReason: sandboxDisabledReason.value ?? notEnoughStorageReason(collection),
+		summary: `${i18n.baseText('settings.context.collections.fileCount', {
 			interpolate: { count: collection.fileCount },
 			adjustToNumber: collection.fileCount,
-		}),
+		})} · ${formatStorageSize(collection.totalSizeBytes)}`,
 	})),
 );
 

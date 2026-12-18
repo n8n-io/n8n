@@ -201,8 +201,8 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		await userEvent.click(result.getByTestId('agent-collections-add'));
 
 		expect(result.getAllByTestId('picker-row').map((row) => row.textContent?.trim())).toEqual([
-			'Collection aAbout asettings.context.collections.fileCount 3',
-			'Collection bAbout bsettings.context.collections.fileCount 3',
+			'Collection aAbout asettings.context.collections.fileCount 3 · 600 MB',
+			'Collection bAbout bsettings.context.collections.fileCount 3 · 600 MB',
 		]);
 
 		await userEvent.click(result.getByTestId('picker-add-b'));
@@ -226,6 +226,34 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		await userEvent.click(result.getByTestId('picker-remove-a'));
 
 		expect(emitted(result, 'set-membership')).toEqual([['a', false]]);
+	});
+
+	it('disables a collection that does not fit, with the space left, and keeps the ones that fit', async () => {
+		const MB = 1024 * 1024;
+		const result = render({
+			collections: [
+				collection('a', true),
+				collection('b'),
+				{ ...collection('c'), totalSizeBytes: 100 * MB },
+			],
+			availableBytes: 100 * MB,
+			limitBytes: 1536 * MB,
+		});
+		await userEvent.click(result.getByTestId('agent-collections-add'));
+
+		const reasons = Object.fromEntries(
+			result
+				.getAllByTestId('picker-row')
+				.map((row) => [
+					row.textContent?.slice(0, 12),
+					row.getAttribute('data-add-disabled-reason'),
+				]),
+		);
+		expect(reasons).toEqual({
+			'Collection a': null,
+			'Collection b': 'agents.builder.storage.collectionDoesNotFit 600 MB,100 MB,1.5 GB',
+			'Collection c': null,
+		});
 	});
 
 	it('shows the sandbox callout at the top of the picker while no sandbox is configured', async () => {
