@@ -4,6 +4,8 @@ import { InstanceRegistryProxyService } from '@n8n/backend-services';
 import type { AgentsConfig } from '@n8n/config';
 import { mock } from 'vitest-mock-extended';
 
+import type { AgentChatResumeService } from '../agent-chat-resume.service';
+import type { AgentClusterService } from '../agent-cluster.service';
 import type { AgentMessageQueueConsumer } from '../agent-message-queue-consumer.service';
 import type { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import { AgentQueueLifecycle } from '../queue/agent-queue-lifecycle.service';
@@ -11,23 +13,28 @@ import { AgentQueueMetrics } from '../queue/agent-queue-metrics';
 import { AgentWorkerCapacity } from '../queue/agent-worker-capacity.service';
 import type { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
 import type { AgentTurnQueue, AgentTurnJobHandlers } from '../queue/agent-turn-queue.service';
+import type { QueuedTurnRunner } from '../queue/queued-turn-runner';
 
 describe('AgentQueueLifecycle', () => {
 	const turnQueue = mock<AgentTurnQueue>();
 	const consumer = mock<AgentMessageQueueConsumer>();
+	const queuedTurns = mock<QueuedTurnRunner>();
 	let backgroundJobs: AgentBackgroundJobService;
 	let capacity: AgentWorkerCapacity;
 	let registry: InstanceRegistryProxyService;
 	const refreshRegistration = vi.fn(async () => {});
 
-	function setup(placement: Partial<AgentTurnPlacement>) {
+	function setup(placement: Partial<AgentTurnPlacement>, isLeader = true) {
 		return new AgentQueueLifecycle(
 			mock<AgentTurnPlacement>(placement),
+			mock<AgentClusterService>({ isLeader }),
 			turnQueue,
 			consumer,
+			queuedTurns,
 			registry,
 			{ workerConcurrency: 3 } as AgentsConfig,
 			mockLogger(),
+			mock<AgentChatResumeService>(),
 			capacity,
 			backgroundJobs,
 			new AgentQueueMetrics(),
@@ -58,6 +65,19 @@ describe('AgentQueueLifecycle', () => {
 		expect(registry.localCapabilities()).toEqual([]);
 	});
 
+	it('removes stale turn requests only on the leader', async () => {
+		const leader = setup({ dispatchEnabled: true }, true);
+		await leader.startOnMain();
+		expect(queuedTurns.removeStaleRequests).toHaveBeenCalledOnce();
+		await leader.stop();
+
+		queuedTurns.removeStaleRequests.mockClear();
+		const follower = setup({ dispatchEnabled: true }, false);
+		await follower.startOnMain();
+		expect(queuedTurns.removeStaleRequests).not.toHaveBeenCalled();
+		await follower.stop();
+	});
+
 	it('does nothing on a worker that runs no agent turns', async () => {
 		await setup({ runsTurnsOnWorker: false }).startOnWorker();
 		expect(turnQueue.process).not.toHaveBeenCalled();
@@ -73,6 +93,9 @@ describe('AgentQueueLifecycle', () => {
 		const handlers = turnQueue.process.mock.calls[0][1] as AgentTurnJobHandlers;
 		await handlers.drain({ threadId: 'thread' });
 		expect(consumer.drainForJob).toHaveBeenCalledWith('thread');
+		await handlers.request({ requestId: 'request' });
+		expect(queuedTurns.startWorker).toHaveBeenCalledOnce();
+		expect(queuedTurns.runJob).toHaveBeenCalledWith('request');
 	});
 
 	it('stops pulling jobs while background sub-agents fill the worker', async () => {

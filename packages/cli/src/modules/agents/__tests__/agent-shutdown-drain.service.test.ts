@@ -6,6 +6,8 @@ import type { AgentExecutionService } from '../agent-execution.service';
 import { AgentShutdownDrain, BACKGROUND_JOB_SHUTDOWN_ERROR } from '../agent-shutdown-drain.service';
 import type { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import type { AgentWorkerCapacity } from '../queue/agent-worker-capacity.service';
+import type { InProcessTurnRunner } from '../queue/in-process-turn-runner';
+import type { QueuedTurnRunner } from '../queue/queued-turn-runner';
 import { testCluster } from './test-utils/cluster';
 
 describe('AgentShutdownDrain', () => {
@@ -15,12 +17,16 @@ describe('AgentShutdownDrain', () => {
 	const setup = ({
 		localIds = () => [],
 		backgroundRuns = () => 0,
+		requestTurns = () => 0,
+		followedTurns = () => 0,
 		jobIds = () => [],
 		activeJobs = () => 0,
 		instanceType = 'main',
 	}: {
 		localIds?: () => string[];
 		backgroundRuns?: () => number;
+		requestTurns?: () => number;
+		followedTurns?: () => number;
 		/** Turns that an `agent-turns` job started. */
 		jobIds?: () => string[];
 		activeJobs?: () => number;
@@ -34,6 +40,11 @@ describe('AgentShutdownDrain', () => {
 		const backgroundJobs = mock<AgentBackgroundJobService>();
 		Object.defineProperty(backgroundJobs, 'localRunCount', { get: backgroundRuns });
 		backgroundJobs.stopLocalRuns.mockResolvedValue(1);
+		const inProcessTurns = mock<InProcessTurnRunner>();
+		Object.defineProperty(inProcessTurns, 'runningCount', { get: requestTurns });
+		const queuedTurns = mock<QueuedTurnRunner>();
+		Object.defineProperty(queuedTurns, 'runningCount', { get: () => 0 });
+		Object.defineProperty(queuedTurns, 'followedCount', { get: followedTurns });
 		const capacity = mock<AgentWorkerCapacity>();
 		Object.defineProperty(capacity, 'activeJobs', { get: activeJobs });
 		const drain = new AgentShutdownDrain(
@@ -42,6 +53,8 @@ describe('AgentShutdownDrain', () => {
 			executionService,
 			testCluster({ queue: true, instanceType }),
 			backgroundJobs,
+			inProcessTurns,
+			queuedTurns,
 			capacity,
 		);
 		return { drain, executionService, backgroundJobs };
@@ -134,6 +147,40 @@ describe('AgentShutdownDrain', () => {
 		expect(executionService.interruptLocalExecutions).toHaveBeenCalledExactlyOnceWith({
 			agentTurnJobsOnly: true,
 		});
+	});
+
+	it('waits for request turns that have no execution yet', async () => {
+		let requestTurns = 1;
+		const { drain, executionService } = setup({ requestTurns: () => requestTurns });
+
+		let finished = false;
+		const done = drain.drain().then(() => {
+			finished = true;
+		});
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(finished).toBe(false);
+		requestTurns = 0;
+		await vi.advanceTimersByTimeAsync(AgentShutdownDrain.POLL_INTERVAL_MS);
+		await done;
+
+		expect(executionService.interruptLocalExecutions).not.toHaveBeenCalled();
+	});
+
+	it('waits for turns that run on a worker while a caller of this process waits', async () => {
+		let followed = 1;
+		const { drain, executionService } = setup({ followedTurns: () => followed });
+
+		let finished = false;
+		const done = drain.drain().then(() => {
+			finished = true;
+		});
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(finished).toBe(false);
+		followed = 0;
+		await vi.advanceTimersByTimeAsync(AgentShutdownDrain.POLL_INTERVAL_MS);
+		await done;
+
+		expect(executionService.interruptLocalExecutions).not.toHaveBeenCalled();
 	});
 
 	it('waits for background sub-agents that run without a turn of their own', async () => {

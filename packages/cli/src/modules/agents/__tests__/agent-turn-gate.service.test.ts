@@ -2,7 +2,7 @@ import type { AgentsConfig } from '@n8n/config';
 
 import type { AgentMainMemory } from '../queue/agent-main-memory.service';
 import { AgentQueueMetrics, type AgentQueueMetricEvent } from '../queue/agent-queue-metrics';
-import { AgentTurnGate } from '../queue/agent-turn-gate.service';
+import { AgentTurnGate, requestTurnClass, TURN_PRIORITY } from '../queue/agent-turn-gate.service';
 
 function setup({
 	mainMaxTurns = 20,
@@ -288,5 +288,17 @@ describe('AgentTurnGate', () => {
 				expect(full).toBeLessThanOrEqual(AgentTurnGate.MAX_RETRY_AFTER_SECONDS);
 			}
 		});
+	});
+
+	it('orders request kinds by urgency', () => {
+		expect(TURN_PRIORITY[requestTurnClass('chat-resume')]).toBeLessThan(
+			TURN_PRIORITY[requestTurnClass('app-chat')],
+		);
+		expect(TURN_PRIORITY[requestTurnClass('app-chat')]).toBeLessThan(
+			TURN_PRIORITY[requestTurnClass('webhook-respond')],
+		);
+		expect(TURN_PRIORITY[requestTurnClass('webhook-respond')]).toBeLessThan(
+			TURN_PRIORITY[requestTurnClass('task-run')],
+		);
 	});
 });
