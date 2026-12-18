@@ -45,5 +45,6 @@ export const ASSISTANT_BROWSER_AGENT = {
 		name: ASSISTANT_BROWSER_AGENT_NAME,
 		model: '',
 		instructions: INSTRUCTIONS,
+		config: { promptCaching: { enabled: true, anthropic: { ttl: '5m' } } },
 	} satisfies StoredAgentConfig,
 };
