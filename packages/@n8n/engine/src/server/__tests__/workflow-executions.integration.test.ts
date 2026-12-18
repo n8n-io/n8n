@@ -1099,7 +1099,12 @@ describe('GET /api/workflow-executions/:id/progress (integration)', () => {
 		const progressBody = progress.body as Body;
 		// The full read also reports the spawned step. The progress read reports
 		// the graph steps only, because it has no workflow to name a tool from.
-		expect(fullSteps.map(({ kind }) => kind)).toEqual([...Array(7).fill('graph'), 'spawned']);
+		// The steps can have the same creation time, so do not examine the order
+		// of the graph steps against the spawned step.
+		expect(fullSteps.map(({ kind }) => kind).sort()).toEqual([
+			...Array(7).fill('graph'),
+			'spawned',
+		]);
 		expect(progressBody.steps).toHaveLength(7);
 		expect(progressBody.steps).toEqual(
 			fullSteps
