@@ -389,6 +389,16 @@ export type FrontendModuleSettings = {
 		enabled: boolean;
 	};
 
+	/**
+	 * Client settings for the model usage module. Present only when the module is active.
+	 */
+	'model-usage'?: {
+		/** Whether n8n records the AI model calls of this instance. */
+		enabled: boolean;
+		/** How many days n8n keeps the recorded calls. A read range can be at most this long. */
+		retentionDays: number;
+	};
+
 	skills?: {
 		skillSyncEnabled: boolean;
 		skillSyncManagedByEnv: boolean;
@@ -553,6 +563,13 @@ export type FrontendModuleSettings = {
 		 * PostHog flag `KNOWLEDGE_COLLECTIONS_FLAG`.
 		 */
 		collectionsEnabled?: boolean;
+		/**
+		 * Whether the admin collections switch is on. Off by default on the
+		 * Enterprise plan, on for other plans.
+		 */
+		collectionsSwitchEnabled?: boolean;
+		/** Whether environment variables control the collections switch. */
+		collectionsManagedByEnv?: boolean;
 		/**
 		 * Whether the sandbox is on and has a connection, so agents can search
 		 * knowledge files and collections.

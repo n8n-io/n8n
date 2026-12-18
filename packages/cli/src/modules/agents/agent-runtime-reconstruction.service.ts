@@ -119,6 +119,7 @@ import { buildMcpClientForServer } from './json-config/mcp-client-factory';
 import { resolveCredentialAwareModelConfig } from './json-config/model-config';
 import { AgentRepository } from './repositories/agent.repository';
 import { AgentSecureRuntime } from './runtime/agent-secure-runtime';
+import { SafeTestingFlagGate } from './simulation/safe-testing-flag-gate';
 import { createN8nDelegateSubAgentTool } from './sub-agents/delegate-sub-agent-tool';
 import { SubAgentRunner } from './sub-agents/sub-agent-runner';
 import { buildToolRegistry, type ReferencedToolKind, type ToolRegistry } from './tool-registry';
@@ -259,6 +260,12 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	/** The thread of the turn that delegated this run. Only delegated runs have one. */
 	parentThreadId?: string;
 	/**
+	 * Publisher of a production run. Used as the personal-route fallback for
+	 * production runs, including n8n Chat and Public API calls with an
+	 * attribution user. Project credentials do not need this id.
+	 */
+	publishedById?: string;
+	/**
 	 * The stored agent's service account (`agents.identityId`). Workflow tools stamp it
 	 * for attribution in log events only. Absent for inline agents.
 	 */
@@ -280,6 +287,11 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	rootSessionId?: string;
 	rootSessionCapUsd?: number;
 	budgetForwarded?: boolean;
+	/**
+	 * The safe testing flag of `user`, when the caller already read it. It turns the MCP guard on
+	 * in the preview chat. When it is absent, the reconstruction reads the flag.
+	 */
+	safeTestingEnabled?: boolean;
 }
 
 interface RuntimeReconstructionOptions extends ReconstructAgentRuntimeParams {
@@ -329,6 +341,12 @@ interface ToolRunIdentity {
 	agentId?: string;
 	integrationType?: string;
 	userId?: string;
+	/**
+	 * User the credential check uses. The interactive or attribution user, or
+	 * the publisher when a published run has neither. Absent closes the
+	 * personal route.
+	 */
+	actingUserId?: string;
 	previewChat?: boolean;
 	publishedN8nChat?: boolean;
 	agentServiceAccountId?: string;
@@ -441,6 +459,15 @@ function workflowToolAttribution({
 	};
 }
 
+type SafeTestingScope = Pick<RuntimeReconstructionOptions, 'runType' | 'previewChat' | 'user'>;
+
+/** Only a preview chat test run of an interactive user can use the MCP guard. */
+function canUseSafeTesting(
+	options: SafeTestingScope,
+): options is SafeTestingScope & { user: User } {
+	return options.runType === 'test' && options.previewChat === true && options.user !== undefined;
+}
+
 /** The guardrail kinds whose check runs on an LLM rather than a local pattern. */
 const MODEL_BASED_KINDS = new Set<AgentToolGuardrailKind>([
 	'jailbreak',
@@ -527,6 +554,7 @@ export class AgentRuntimeReconstructionService {
 			attributionUserId,
 			abortSignal,
 			ctx,
+			safeTestingEnabled,
 		}: {
 			/** Pass false when the caller cannot resume a suspended run (workflow executions). */
 			supportsHitl?: boolean;
@@ -540,6 +568,8 @@ export class AgentRuntimeReconstructionService {
 			attributionUserId?: string;
 			abortSignal?: AbortSignal;
 			ctx?: OperationContext;
+			/** Pre-resolved safe testing flag from the runtime cache so the key and the guard match. */
+			safeTestingEnabled?: boolean;
 		} = {},
 	): Promise<ReconstructedAgentRuntime & { userToolAccessSnapshot?: UserToolAccessSnapshot }> {
 		if (!agentEntity.schema) {
@@ -609,6 +639,9 @@ export class AgentRuntimeReconstructionService {
 			subAgentDelegation,
 			user,
 			attributionUserId,
+			...(runType === 'production' && agentEntity.activeVersion?.publishedById
+				? { publishedById: agentEntity.activeVersion.publishedById }
+				: {}),
 			...(agentEntity.identityId ? { agentServiceAccountId: agentEntity.identityId } : {}),
 			instrumentation,
 			abortSignal,
@@ -617,6 +650,7 @@ export class AgentRuntimeReconstructionService {
 			allowBackgroundTasks,
 			allowPlanTools,
 			...(goalBasedFlags !== undefined ? { goalBasedFlags } : {}),
+			...(safeTestingEnabled !== undefined ? { safeTestingEnabled } : {}),
 			previewChat,
 		});
 		return {
@@ -708,7 +742,6 @@ export class AgentRuntimeReconstructionService {
 	private async loadAgentUsableCredentialIds(projectId: string, user: User): Promise<Set<string>> {
 		const usable = await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(user, {
 			projectId,
-			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
 		return new Set(usable.map((credential) => credential.id));
@@ -746,7 +779,7 @@ export class AgentRuntimeReconstructionService {
 			}
 			const usableIds = credentialIds.length > 0 ? await loadUsableIds() : undefined;
 			if (usableIds && !credentialIds.every((id) => usableIds.has(id))) {
-				return denied('The tool uses a credential that agents cannot use yet');
+				return denied('The tool uses a credential that this agent cannot use');
 			}
 			return { credentialIds, workflowIds: [] };
 		}
@@ -889,8 +922,19 @@ export class AgentRuntimeReconstructionService {
 	}
 
 	private async reconstructRuntime(
-		options: RuntimeReconstructionOptions,
+		input: RuntimeReconstructionOptions,
 	): Promise<ReconstructedAgentRuntime> {
+		const options: RuntimeReconstructionOptions = {
+			...input,
+			safeTestingEnabled:
+				input.safeTestingEnabled ??
+				(canUseSafeTesting(input)
+					? await raceWithAbort(
+							async () => await this.isSafeTestingEnabled(input),
+							input.abortSignal,
+						)
+					: false),
+		};
 		const unavailable = [...(options.unavailableTools ?? [])];
 		const needsGoalBasedFlags =
 			options.runtimeProfile === 'top-level' &&
@@ -1180,22 +1224,26 @@ export class AgentRuntimeReconstructionService {
 			integrationType,
 			user,
 			attributionUserId,
+			publishedById,
 			previewChat,
 			supportsHitl,
 			runtimeProfile,
 			skillIdsByWorkflowId,
 			instrumentation,
 			credentialProvider,
+			safeTestingEnabled,
 		} = options;
-		// Test chat only, when enabled: the network calls of node tools go through the guard.
+		// Test chat only, when safe testing is on: the network calls of node tools go through the guard.
 		// An evaluation run sets its own handler for node tools (and MCP), so the guard stays off for it.
 		const guardActive = isMcpGuardActive(
 			runType,
 			instrumentation?.mcpFetch !== undefined ||
 				instrumentation?.configureToolAdditionalData !== undefined,
 			previewChat,
+			safeTestingEnabled,
 		);
 		const canResume = supportsHitl ?? runtimeProfile === 'top-level';
+		const interactiveUserId = attributionUserId ?? user?.id;
 		return {
 			projectId,
 			workflowToolExecutionMode,
@@ -1203,7 +1251,8 @@ export class AgentRuntimeReconstructionService {
 			usePublishedWorkflowVersion: runType === 'production',
 			agentId: memoryOwnerAgentId,
 			integrationType,
-			userId: attributionUserId ?? user?.id,
+			userId: interactiveUserId,
+			actingUserId: runType === 'production' ? publishedById : user?.id,
 			previewChat,
 			publishedN8nChat:
 				runType === 'production' &&
@@ -1298,6 +1347,7 @@ export class AgentRuntimeReconstructionService {
 			options.runType,
 			instrumentation?.mcpFetch !== undefined,
 			options.previewChat,
+			options.safeTestingEnabled,
 		);
 		return async (server: AgentJsonMcpServerConfig) =>
 			await buildMcpClientForServer(server, {
@@ -1310,7 +1360,7 @@ export class AgentRuntimeReconstructionService {
 				projectId,
 				// A guarded call can wait for a hydration. Give every call of the chat more time than the MCP SDK default.
 				...(guardActive && { callTimeoutMs: GUARDED_CALL_TIMEOUT_MS }),
-				// Test chat only, when enabled: Linear and Notion MCP go through the read-only guard.
+				// Test chat only, when safe testing is on: Linear and Notion MCP go through the read-only guard.
 				proxyFetch: guardActive
 					? withMcpGuard(aiMcpFetch, memoryOwnerAgentId, {
 							// The hydration agent uses the model of the agent under test.
@@ -1444,6 +1494,7 @@ export class AgentRuntimeReconstructionService {
 					agentId: runIdentity.agentId,
 					instrumentToolAdditionalData,
 					guardModel: runIdentity.guardModel,
+					actingUserId: runIdentity.actingUserId,
 				});
 			}
 			return null;
@@ -1522,6 +1573,7 @@ export class AgentRuntimeReconstructionService {
 			agentId,
 			integrationType,
 			userId,
+			actingUserId: runIdentity.actingUserId,
 			previewChat,
 			publishedN8nChat,
 			agentServiceAccountId,
@@ -1554,6 +1606,15 @@ export class AgentRuntimeReconstructionService {
 		return await Container.get(AgentTraceCollectionService).canSendFeedback(
 			options.memoryOwnerAgentId,
 		);
+	}
+
+	/**
+	 * The safe testing flag of the user turns the MCP guard on. It is the same PostHog flag that
+	 * shows safe testing in the editor, so the two cannot disagree.
+	 */
+	private async isSafeTestingEnabled(options: SafeTestingScope): Promise<boolean> {
+		if (!canUseSafeTesting(options)) return false;
+		return await Container.get(SafeTestingFlagGate).isEnabled(options.user);
 	}
 
 	/** Whether the run gets the cloud browser tools. */
@@ -1940,6 +2001,8 @@ export class AgentRuntimeReconstructionService {
 			workflowToolExecutionMode,
 			subAgentDelegation,
 			user,
+			attributionUserId,
+			publishedById,
 			instrumentation,
 			backgroundTasksEnabled,
 		} = params;
@@ -1952,6 +2015,8 @@ export class AgentRuntimeReconstructionService {
 			workflowToolExecutionMode,
 			delegation: subAgentDelegation,
 			user,
+			attributionUserId,
+			publishedById,
 			instrumentation,
 			abortSignal: params.abortSignal,
 		};
@@ -2028,6 +2093,8 @@ export class AgentRuntimeReconstructionService {
 		delegation: SubAgentDelegationConfig;
 		parentWorkspaceHandle?: AgentSandboxRuntime;
 		user?: User;
+		attributionUserId?: string;
+		publishedById?: string;
 		instrumentation?: AgentRuntimeInstrumentation;
 		rootSessionId?: string;
 		rootSessionCapUsd?: number;
@@ -2046,6 +2113,8 @@ export class AgentRuntimeReconstructionService {
 			delegation,
 			parentWorkspaceHandle,
 			user,
+			attributionUserId,
+			publishedById,
 			instrumentation,
 			rootSessionId,
 			rootSessionCapUsd,
@@ -2070,6 +2139,8 @@ export class AgentRuntimeReconstructionService {
 				workflowToolExecutionMode,
 				...(parentWorkspaceHandle !== undefined ? { parentWorkspaceHandle } : {}),
 				user,
+				attributionUserId,
+				publishedById,
 				instrumentation,
 				parentBudget: config.config?.guardrails?.budget,
 				runBackgroundSubAgent,
@@ -2132,6 +2203,8 @@ export class AgentRuntimeReconstructionService {
 		workflowToolExecutionMode: WorkflowToolExecutionMode;
 		delegation: SubAgentDelegationConfig;
 		user?: User;
+		attributionUserId?: string;
+		publishedById?: string;
 		instrumentation?: AgentRuntimeInstrumentation;
 		parentWorkspaceHandle?: AgentSandboxRuntime;
 		rootSessionCapUsd?: number;

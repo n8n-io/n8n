@@ -131,6 +131,16 @@ export interface SubAgentRunContext {
 	 */
 	user?: User;
 	/**
+	 * Attribution user of the parent run (published n8n Chat or Public API).
+	 * Inherited so child tool checks use the same acting user as the parent.
+	 */
+	attributionUserId?: string;
+	/**
+	 * Publisher of the parent run. A published parent has no interactive user,
+	 * so the child uses this id for the personal route.
+	 */
+	publishedById?: string;
+	/**
 	 * Runtime instrumentation of the delegating parent run. Threaded into the
 	 * child's reconstruction so delegated runs share the parent's seams
 	 * (model fetch, MCP fetch, tool execution contexts).
@@ -480,6 +490,10 @@ export class SubAgentRunner {
 				rootSessionCapUsd: context.rootSessionCapUsd,
 				budgetForwarded: context.budgetForwarded,
 				user: context.user,
+				...(context.attributionUserId !== undefined
+					? { attributionUserId: context.attributionUserId }
+					: {}),
+				...(context.publishedById !== undefined ? { publishedById: context.publishedById } : {}),
 				parentThreadId: operation.request.parentThreadId,
 				instrumentation: context.instrumentation,
 				...(sandboxPrincipalHash !== undefined ? { sandboxPrincipalHash } : {}),

@@ -11,7 +11,13 @@ vi.mock('openid-client', async () => ({
 
 import type { OidcConfigDto, ProvisioningConfigDto } from '@n8n/api-types';
 import { LicenseState } from '@n8n/backend-common';
-import { createTeamProject, getProjectRoleForUser, testDb } from '@n8n/backend-test-utils';
+import { CacheService, JwtService } from '@n8n/backend-services';
+import {
+	createTeamProject,
+	getProjectRoleForUser,
+	testDb,
+	testModules,
+} from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import {
 	AuthIdentityRepository,
@@ -36,12 +42,14 @@ import { License } from '@/license';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
 import { OIDC_CLIENT_SECRET_REDACTED_VALUE } from '@/modules/sso-oidc/constants';
 import { OidcService } from '@/modules/sso-oidc/oidc.service.ee';
-import { JwtService } from '@n8n/backend-services';
 import { createCustomRoleWithScopes, createScope } from '@test-integration/db/roles';
 import { createUser, createUserShell } from '@test-integration/db/users';
 
 beforeAll(async () => {
+	// Each settings save also writes the trusted source of the provider.
+	await testModules.loadModules(['inbound-auth-core']);
 	await testDb.init();
+	await Container.get(CacheService).init();
 });
 
 afterAll(async () => {
@@ -65,7 +73,10 @@ describe('OIDC service', () => {
 
 	describe('loadConfig', () => {
 		beforeEach(() => {
-			discoveryMock.mockResolvedValue({});
+			// The save reads the issuer of the provider from the discovery result.
+			discoveryMock.mockResolvedValue(
+				new real_odic_client.Configuration({ issuer: 'https://example.com' }, 'test-client-id'),
+			);
 		});
 
 		it('should initialize with default config', () => {

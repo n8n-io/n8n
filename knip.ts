@@ -203,8 +203,6 @@ const config: KnipConfig = {
 				'@n8n/composables',
 				'@n8n/stores',
 				'@n8n/utils',
-				// Runs in the typecheck script; knip does not link the binary to the package here.
-				'vue-tsc',
 			],
 		}),
 		'packages/frontend/@n8n/design-system': pkg({

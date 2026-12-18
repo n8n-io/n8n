@@ -33,7 +33,7 @@ const usersStore = useUsersStore();
 const documentTitle = useDocumentTitle();
 
 const share = ref<McpServerShare | null>(null);
-const state = ref<'loading' | 'ready' | 'notFound' | 'error'>('loading');
+const state = ref<'loading' | 'ready' | 'notFound' | 'unpublished' | 'error'>('loading');
 
 const slug = computed(() => String(route.params.slug ?? ''));
 const latestFetch = useLatestFetch();
@@ -66,8 +66,11 @@ async function load() {
 		documentTitle.set(share.value.name);
 	} catch (error) {
 		if (!isLatest()) return;
-		state.value =
-			error instanceof ResponseError && error.httpStatusCode === 404 ? 'notFound' : 'error';
+		if (error instanceof ResponseError && error.httpStatusCode === 404) {
+			state.value = error.meta?.reason === 'unpublished' ? 'unpublished' : 'notFound';
+		} else {
+			state.value = 'error';
+		}
 		documentTitle.set(i18n.baseText('mcpServers.share.title'));
 	}
 }
@@ -109,8 +112,13 @@ function onPublicClick(payload: {
 		<N8nCard v-else-if="state !== 'ready' || !share" :class="$style.card">
 			<div :class="$style.message" data-test-id="mcp-share-not-found">
 				<N8nIcon icon="circle-help" size="xlarge" />
-				<N8nText tag="h1" step="lg" bold>{{ failureText.title }}</N8nText>
-				<N8nText color="text-light">{{ failureText.description }}</N8nText>
+				<N8nText v-if="state === 'unpublished'" tag="h1" step="lg" bold>
+					{{ i18n.baseText('mcpServers.share.unpublished') }}
+				</N8nText>
+				<template v-else>
+					<N8nText tag="h1" step="lg" bold>{{ failureText.title }}</N8nText>
+					<N8nText color="text-light">{{ failureText.description }}</N8nText>
+				</template>
 			</div>
 		</N8nCard>
 
