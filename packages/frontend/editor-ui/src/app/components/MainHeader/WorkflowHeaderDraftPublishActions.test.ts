@@ -14,6 +14,7 @@ import { nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { onTestFinished } from 'vitest';
 import WorkflowHeaderDraftPublishActions from '@/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue';
+import { TIME } from '@/app/constants/durations';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
@@ -942,33 +943,28 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 			it('ignores the action when the workflow needs no review', async () => {
 				setWorkflowReviewGates();
 				setupEnabledPublishButton();
+				vi.useFakeTimers({ toFake: ['setTimeout'] });
+				onTestFinished(() => {
+					vi.useRealTimers();
+				});
 
 				const { queryByRole } = openWithRouteAction();
+				await vi.advanceTimersByTimeAsync(10 * TIME.SECOND);
 
-				await waitFor(() =>
-					expect(useRouter().replace).toHaveBeenCalledWith({ query: { keep: '1' } }),
-				);
+				expect(useRouter().replace).toHaveBeenCalledWith({ query: { keep: '1' } });
 				await flushPromises();
 				expect(queryByRole('dialog', { name: 'Submit for review' })).not.toBeInTheDocument();
 			});
 
-			it('opens submit for review when the fresh review status arrives after a stale one', async () => {
+			it('opens submit for review once the header allows it after the status fetch', async () => {
 				setWorkflowReviewGates();
 				setupEnabledPublishButton();
-				const afterMove: Awaited<ReturnType<typeof fetchWorkflowReviewRequests>> = {
-					count: 0,
-					data: [],
-					reviewRequiredBy: 'project',
-				};
-				let resolveLatestFetch: (value: typeof afterMove) => void = () => {};
-				vi.mocked(fetchWorkflowReviewRequests)
-					.mockResolvedValue(afterMove)
-					.mockResolvedValueOnce(afterMove)
-					.mockReturnValueOnce(new Promise((resolve) => (resolveLatestFetch = resolve)));
+				await setServerReviewRequirement('project');
+				collaborationStore.shouldBeReadOnly = true;
 
 				const { findByRole } = openWithRouteAction();
 				await flushPromises();
-				resolveLatestFetch(afterMove);
+				collaborationStore.shouldBeReadOnly = false;
 
 				expect(await findByRole('dialog', { name: 'Submit for review' })).toBeInTheDocument();
 			});

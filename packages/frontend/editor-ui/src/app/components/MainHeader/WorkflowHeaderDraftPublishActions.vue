@@ -984,15 +984,15 @@ watch(
 	async (ready) => {
 		if (!ready) return;
 		const workflowId = props.id;
-		const fetchedBefore = reviewStatusStore.fetchedCount(workflowId);
 		void refetchReviewStatus();
-		const isFresh = await until(
-			() => reviewStatusStore.fetchedCount(workflowId) > fetchedBefore,
-		).toBe(true, { timeout: 10 * TIME.SECOND, throwOnTimeout: false });
+		const canSubmit = await until(showSubmitForReview).toBe(true, {
+			timeout: 10 * TIME.SECOND,
+			throwOnTimeout: false,
+		});
 		const { action: _action, ...query } = route.query;
 		void router.replace({ query });
-		if (!isFresh || props.id !== workflowId) return;
-		if (showSubmitForReview.value) await onPublishButtonClick();
+		if (!canSubmit || props.id !== workflowId) return;
+		await onPublishButtonClick();
 	},
 	{ immediate: true },
 );

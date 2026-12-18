@@ -22,7 +22,6 @@ export const useWorkflowReviewStatusStore = defineStore('workflowReviewStatus', 
 	const reviewRequiredByWorkflowId = ref<Record<string, WorkflowReviewRequirementLevel | null>>({});
 	// Latest-wins: only the most recently started fetch may write its outcome.
 	const latestSequenceByWorkflowId: Record<string, number> = {};
-	const fetchedCountByWorkflowId = ref<Record<string, number>>({});
 
 	const latestReviewRequest = (workflowId: string): WorkflowReviewRequestForWorkflow | null => {
 		return latestReviewByWorkflowId.value[workflowId] ?? null;
@@ -48,13 +47,6 @@ export const useWorkflowReviewStatusStore = defineStore('workflowReviewStatus', 
 	): WorkflowReviewRequirementLevel | null | undefined =>
 		reviewRequiredByWorkflowId.value[workflowId];
 
-	const fetchedCount = (workflowId: string): number =>
-		fetchedCountByWorkflowId.value[workflowId] ?? 0;
-
-	const markFetched = (workflowId: string): void => {
-		fetchedCountByWorkflowId.value[workflowId] = fetchedCount(workflowId) + 1;
-	};
-
 	/** True when a newer fetch has started since this one. */
 	const isStale = (workflowId: string, sequence: number): boolean =>
 		sequence !== latestSequenceByWorkflowId[workflowId];
@@ -73,7 +65,6 @@ export const useWorkflowReviewStatusStore = defineStore('workflowReviewStatus', 
 			if (isStale(workflowId, sequence)) return;
 			latestReviewByWorkflowId.value[workflowId] = response.data[0] ?? null;
 			reviewRequiredByWorkflowId.value[workflowId] = response.reviewRequiredBy;
-			markFetched(workflowId);
 		} catch (error) {
 			if (isStale(workflowId, sequence)) return;
 			if (
@@ -83,7 +74,6 @@ export const useWorkflowReviewStatusStore = defineStore('workflowReviewStatus', 
 				// Access or feature revoked — fall back to the local preference.
 				delete latestReviewByWorkflowId.value[workflowId];
 				delete reviewRequiredByWorkflowId.value[workflowId];
-				markFetched(workflowId);
 				return;
 			}
 			// Transient error: keep the last known status. This is a background
@@ -124,7 +114,6 @@ export const useWorkflowReviewStatusStore = defineStore('workflowReviewStatus', 
 		openReviewRequest,
 		hasOpenReview,
 		reviewRequiredBy,
-		fetchedCount,
 		fetchStatus,
 		setOpenReview,
 	};
