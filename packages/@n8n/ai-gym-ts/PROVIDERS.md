@@ -60,6 +60,10 @@ export const jiraProvider: ProviderDefinition = {
 - `n8n.credentialTypes` names the credential types the service stands in for. Set
   `signingSecretField` when the trigger node checks a signature (for example `signatureSecret`
   of `slackApi`): the test chat fills that field with the secret of the tenant.
+- `n8n.mcpServers` maps the URL of each MCP server of the product to the service that answers
+  it, for example `{ 'https://mcp.linear.app/mcp': 'linear' }`. The host must be an exact host of
+  that service. A test chat sends an agent MCP server on that host to the service, and blocks an
+  MCP server on any other host.
 - `sharedHostDefault: true` makes a service answer a host that several services share, whatever
   the node. Use it only when its token is valid for each API on that host.
 - `version`: a Gym keeps the saved records of another version, or of a provider it does not

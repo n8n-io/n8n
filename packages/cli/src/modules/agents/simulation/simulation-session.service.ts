@@ -399,11 +399,13 @@ export class SimulationSessionService {
 	private async lostWorldReason(
 		owner: SessionOwner,
 		choice: TestChatSimulatorChoice,
-		restored: { lost: WorldLostReason } | undefined,
+		restored: Exclude<RestoreOutcome, { session: SimulationSession }>,
 		worldless: CachedSession | undefined,
 	): Promise<WorldLostReason | undefined> {
 		// A reset that the user asked for starts a new world on purpose.
 		if (this.resetChats.delete(sessionKey(owner))) return undefined;
+		// As on the main that ran the earlier turns, new connections start a new world on purpose.
+		if (restored && 'connectionsChanged' in restored) return undefined;
 		if (worldless || !(await this.keepsWorldState(this.backendFor(choice)))) return undefined;
 		const reason = restored?.lost ?? 'world_missing';
 		this.logger.info('[SafeTesting] A test chat lost its world and starts a new one', {
@@ -669,6 +671,7 @@ export class SimulationSessionService {
 					heldActions,
 					marked: entry.marked,
 					createdAt: entry.createdAt,
+					...(entry.bindingDigest !== undefined ? { bindingDigest: entry.bindingDigest } : {}),
 				},
 				world,
 			);
@@ -813,7 +816,15 @@ export class SimulationSessionService {
 				let world: SimulationWorld | undefined;
 				try {
 					unrestorable = revision;
-					const described = await this.describeAgent(owner.agentId, owner.projectId);
+					const describedAgent = await this.describeAgent(owner.agentId, owner.projectId);
+					// The saved world holds what came through the connections that it was opened with.
+					const binding = backend.worldDependsOnDraftConnections
+						? await this.bindingFor(describedAgent.config, owner.user)
+						: undefined;
+					if (binding && binding.digest !== saved.bindingDigest) {
+						return { connectionsChanged: true, replaces: revision };
+					}
+					const described = binding ? withBindingGaps(describedAgent, binding) : describedAgent;
 					world = await backend.restoreWorld(saved.worldId, saved.world, {
 						ownerId: owner.user.id,
 						testChatId: owner.testChatId,
@@ -833,6 +844,7 @@ export class SimulationSessionService {
 							{
 								marked: saved.marked,
 								choice: saved.choice,
+								...(binding ? { bindingDigest: binding.digest } : {}),
 								createdAt: saved.createdAt,
 								revision,
 								generation,
@@ -1135,6 +1147,8 @@ function withBindingGaps(described: DescribedAgent, binding: ConnectionBinding):
 type RestoreOutcome =
 	| { session: SimulationSession }
 	| { lost: WorldLostReason; replaces?: number }
+	/** The connections of the draft changed since the save, so the saved world does not apply. */
+	| { connectionsChanged: true; replaces: number }
 	| undefined;
 
 interface CachedSession {
@@ -1196,6 +1210,11 @@ interface SavedTestChatMeta {
 	heldActions: HeldActionDescriptor[];
 	marked: boolean;
 	createdAt: number;
+	/**
+	 * The digest of the connections that the world was opened with, so that a restore on another
+	 * main knows the same world. Only for a backend whose world depends on them.
+	 */
+	bindingDigest?: string;
 }
 
 interface SavedTestChat extends SavedTestChatMeta {
@@ -1221,7 +1240,8 @@ function isSavedTestChat(value: unknown): value is SavedTestChat {
 		Array.isArray(value.heldActions) &&
 		value.heldActions.every((action) => isRecord(action) && typeof action.actionId === 'string') &&
 		typeof value.marked === 'boolean' &&
-		typeof value.createdAt === 'number'
+		typeof value.createdAt === 'number' &&
+		(value.bindingDigest === undefined || typeof value.bindingDigest === 'string')
 	);
 }
 

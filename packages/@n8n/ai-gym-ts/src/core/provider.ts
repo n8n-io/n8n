@@ -60,6 +60,12 @@ export interface ProviderDefinition {
 		nodeTypes: Record<string, string>;
 		/** n8n credential type to what the provider serves for it. */
 		credentialTypes: Record<string, ProviderCredentialType>;
+		/**
+		 * The URL of each MCP server of the product to the slug of the service that answers it, for
+		 * example `https://mcp.linear.app/mcp: linear`. The host must be a host of the service. An
+		 * agent MCP server on this host goes to the service in a test chat.
+		 */
+		mcpServers?: Record<string, string>;
 	};
 	/**
 	 * The code of the services, by slug, with a dynamic `import()`. The Gym calls it once, on the
