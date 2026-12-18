@@ -84,7 +84,9 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
 
 - **Read:** `databasePage` → `getAll` (with a filter on last edited time) for
   databases; `block` → `getAll` for a page's content; `page` → `search` to
-  find pages by name. The default node version is 3.
+  find pages by name, only after the user names them. `dataSource` →
+  `search` with `simple` on lists databases by name and URL only; use it
+  for the access check. The default node version is 3.
 - **Unit:** the database page, or one dated section of a long running page
   (a daily log or weekly notes page). Split long pages by date; read the
   sections in the window, not the whole history.

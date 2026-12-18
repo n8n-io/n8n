@@ -107,8 +107,10 @@ Check, do not assume:
   `get_workflow_as_code` only when a later record points at it.
 - Check access before the seed question with listing reads only, which
   return names and never content: Slack `channel` → `getAll`, Gmail `label` →
-  `getAll`, Notion `page` → `search` with no query. Use `read_node` with a
-  small limit. A credential that exists but cannot list (for example
+  `getAll`, Notion `dataSource` → `search` with no text and `simple` on
+  (database names and URLs only). Do not run Notion `page` → `search` before
+  the answer: it also returns database rows, with their property values. Use
+  `read_node` with a small limit. A credential that exists but cannot list (for example
   "insufficient scope") is reported as not readable, with the reconnect it
   needs. Read no message, email or page content before the user answers the
   seed question.
@@ -135,8 +137,10 @@ before reading anything, with only the questions the readable tools need:
   and mail sent to me" (default) and "Only one label". Drafts, spam and trash
   are excluded in both.
 - **Notion**: a `multi` question "Which pages or databases should I read?"
-  from what the integration can see. A long running page (a daily log, a
-  meeting notes page) is offered by name; it is often the best source.
+  with the databases the access check listed, and an option to name pages.
+  A long running page (a daily log, a meeting notes page) is often the best
+  source; ask the user to name one. Search pages by that name only after the
+  answer.
 
 The window is the last 30 days unless the user picks another. The answer is
 the user's consent to the scope: read only what it covers. If the user

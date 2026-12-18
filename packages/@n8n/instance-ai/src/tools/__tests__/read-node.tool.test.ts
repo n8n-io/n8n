@@ -16,6 +16,7 @@ describe('checkReadOnlyNodeRun', () => {
 		[GMAIL, { resource: 'message', operation: 'get' }],
 		[NOTION, { resource: 'databasePage', operation: 'getAll' }],
 		[NOTION, { resource: 'block', operation: 'getAll' }],
+		[NOTION, { resource: 'dataSource', operation: 'search' }],
 	])('allows the read %s %j', (nodeType, parameters) => {
 		expect(checkReadOnlyNodeRun(nodeType, parameters)).toBeUndefined();
 	});

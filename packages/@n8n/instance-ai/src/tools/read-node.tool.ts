@@ -37,6 +37,7 @@ export const READ_NODE_OPERATIONS: Readonly<
 	},
 	[NOTION]: {
 		database: ['get', 'getAll', 'search'],
+		dataSource: ['get', 'search'],
 		databasePage: ['get', 'getAll'],
 		page: ['get', 'search'],
 		block: ['getAll'],
