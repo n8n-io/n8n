@@ -27,7 +27,10 @@ import type {
 	CloudBrowserRequestAttribution,
 	CloudBrowserSiteApprovalPolicy,
 } from '../cloud-browser/cloud-browser-session-provider';
-import type { CloudBrowserLoginSaveResult } from '../cloud-browser/cloud-browser-session-manager';
+import type {
+	CloudBrowserLoginSaveResult,
+	CloudBrowserSessionEvent,
+} from '../cloud-browser/cloud-browser-session-manager';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { ToolRegistry } from '../tool-registry';
@@ -595,6 +598,11 @@ export interface SystemAgentProvider<TLease = unknown> {
 		threadId: string,
 		results: SystemAgentCloudBrowserLoginResult[],
 	): void | Promise<void>;
+	/** A cloud browser session of a background job started or ended. `threadId` is the thread that started the job. */
+	onCloudBrowserSessionEvent?(
+		job: { agentId: string; userId: string; threadId: string; jobId: string },
+		event: SystemAgentCloudBrowserSessionEvent,
+	): void;
 	/**
 	 * Who pays for a cloud browser session that `agentId` opens. `agentId` can be
 	 * this agent or one of its sub-agents. Return `undefined` to bill the agent, as
@@ -606,6 +614,8 @@ export interface SystemAgentProvider<TLease = unknown> {
 		threadId: string;
 		/** The thread of the turn that delegated the run, when a turn delegated it. */
 		parentThreadId?: string;
+		/** The background job of the run. Only background runs have one. */
+		backgroundJobId?: string;
 	}): CloudBrowserRequestAttribution | undefined;
 	/**
 	 * Returns the model that a sub-agent of this agent runs on.
@@ -639,6 +649,11 @@ export interface SystemAgentProvider<TLease = unknown> {
 	 * longer use the thread. A failing hook only logs a warning.
 	 */
 	onBackgroundJobsConsumed?(scope: { jobs: SystemAgentEndedBackgroundJob[] }): void;
+	/** Called once when a background job of this agent ends. `threadId` is the thread that started it. */
+	onBackgroundJobEnded?(
+		scope: { userId: string; threadId: string },
+		job: SystemAgentEndedBackgroundJob,
+	): void;
 	/**
 	 * Called once for each execution of a run that a turn of this agent
 	 * delegated, foreground or background, after the runner tries to store
@@ -681,6 +696,8 @@ export interface SystemAgentBackgroundJobRequest {
 /** What happened to one cloud browser login when its session ended. */
 export type SystemAgentCloudBrowserLoginResult = CloudBrowserLoginSaveResult;
 
+export type SystemAgentCloudBrowserSessionEvent = CloudBrowserSessionEvent;
+
 /** A background job that ended: it completed, failed, timed out or was cancelled. */
 export type SystemAgentEndedBackgroundJob = Pick<
 	AgentBackgroundJob,
@@ -713,6 +730,8 @@ export interface SystemAgentDelegatedRunUsageReport {
 	executionId: string;
 	/** The child thread of the delegated run. */
 	threadId: string;
+	/** The background job of the delegated run. Only background runs have one. */
+	backgroundJobId?: string;
 	/** The execution of the turn that delegated the run. */
 	parentExecutionId: string;
 	/**
@@ -740,6 +759,8 @@ export interface SystemAgentDelegatedSideCallUsageReport extends SideCallUsageRe
 	executionId: string;
 	/** The child thread of the delegated run. */
 	threadId: string;
+	/** The background job of the delegated run. Only background runs have one. */
+	backgroundJobId?: string;
 	/** The execution of the turn that delegated the run. */
 	parentExecutionId: string;
 }
