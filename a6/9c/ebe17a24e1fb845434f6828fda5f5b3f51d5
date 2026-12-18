@@ -1,0 +1,25 @@
+packages/nodes-base/credentials/common/azure-managed-identity.ts
+  s_979579b45cd5ed::t_b420b20c04dd35 14
+packages/@n8n/config/src/configs/security.config.ts
+  s_979579b45cd5ed::t_b420b20c04dd35 174-177,180
+packages/nodes-base/credentials/MicrosoftEntraAgentIdApi.credentials.ts
+  s_979579b45cd5ed::t_b420b20c04dd35 213
+packages/@n8n/config/test/config.test.ts
+  s_979579b45cd5ed::t_b420b20c04dd35 640
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a69cebe17a24e1fb845434f6828fda5f5b3f51d5",
+  "prompts": {},
+  "sessions": {
+    "s_979579b45cd5ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d46085c7-21f2-43a2-b653-130250f1ca8d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

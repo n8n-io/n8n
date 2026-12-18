@@ -1,0 +1,21 @@
+packages/frontend/editor-ui/src/app/composables/useUnpublishedByMoveToast.ts
+  s_b8b70532fa106e::t_1b3bc56f00532c 4,47,53
+packages/modules/type-availability-policies/frontend/src/transfer-preview/TransferPolicyWarning.vue
+  s_b8b70532fa106e::t_41ed9fa59001a1 158,198-199,201-204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f8e9e0e2b25a5cd17514fa9c41f8394221c62907",
+  "prompts": {},
+  "sessions": {
+    "s_b8b70532fa106e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73d536cb-9801-442e-94e5-ecba4fe7dff6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

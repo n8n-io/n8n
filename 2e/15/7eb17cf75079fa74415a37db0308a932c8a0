@@ -1,0 +1,52 @@
+packages/quality/testing/engine-parity/README.md
+  h_8fb27e0cdf6d1e 35,67,73-76,92
+packages/quality/testing/engine-parity/src/oracle/normalize.ts
+  h_8fb27e0cdf6d1e 22,105-110
+packages/quality/testing/engine-parity/src/runners/v1-runner.test.ts
+  h_8fb27e0cdf6d1e 4,44-56,78-122
+packages/quality/testing/engine-parity/src/grammar/grammar.test.ts
+  h_8fb27e0cdf6d1e 6,51-68,95-100,101-109,110-115,116-158,159-184,186,265-275,301-303
+packages/quality/testing/engine-parity/src/parity.test.ts
+  h_8fb27e0cdf6d1e 1-10,11-15,16-17,18-35,36-45
+packages/quality/testing/engine-parity/src/parity.ts
+  h_8fb27e0cdf6d1e 112-119,132-133,134,135-137
+packages/quality/testing/engine-parity/src/runners/code-runner.test.ts
+  h_8fb27e0cdf6d1e 1-48
+packages/quality/testing/engine-parity/src/runners/code-runner.ts
+  h_8fb27e0cdf6d1e 73-79
+packages/quality/testing/engine-parity/src/grammar/catalog/code.ts
+  h_8fb27e0cdf6d1e 23
+packages/quality/testing/engine-parity/src/grammar/expressions.ts
+  h_8fb27e0cdf6d1e 43,45-48,57,88,91,97-99,102-104
+packages/quality/testing/engine-parity/src/runners/v2-runner.ts
+  h_8fb27e0cdf6d1e 158
+packages/quality/testing/engine-parity/package.json
+  h_8fb27e0cdf6d1e 21
+packages/quality/testing/engine-parity/src/oracle/known-divergences.test.ts
+  h_8fb27e0cdf6d1e 1-25,26-28,29,30-31,32-42,43,44,45-49,49,50-56,57-63,64,65-93,94-119,120,121-124,125,126-129,130-141,142-143,144-214
+packages/quality/testing/engine-parity/src/oracle/known-divergences.ts
+  h_8fb27e0cdf6d1e 1,2-3,4-5,8-9,19,20-21,22,23-26,27,28,29,30,31,32-35,36,37-44,45,46-47,48-54,55-56,57,58-59,60-61,62-67,68-98,99,100-106,109-110,109,110-126,112,115,124-126,127,128,129,130-154,155,156-157,158-160,161-166,167,173,174,176
+packages/quality/testing/engine-parity/src/report/coverage.test.ts
+  h_8fb27e0cdf6d1e 1-16
+packages/quality/testing/engine-parity/src/report/coverage.ts
+  h_8fb27e0cdf6d1e 50-54
+packages/quality/testing/engine-parity/src/runners/additional-data.ts
+  h_8fb27e0cdf6d1e 24
+packages/quality/testing/engine-parity/src/runners/v1-runner.ts
+  h_8fb27e0cdf6d1e 1-2,8,10,13-19,28-54,116,135,138,145,155,169,176,184-186,188,190-191
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 11103-11105
+packages/quality/testing/engine-parity/src/grammar/arbitrary.ts
+  h_8fb27e0cdf6d1e 9,19,20,161-167,169-173,187-188,189-194,195-199,202-203,206,212,228-229,231,233-239,244,294,296-299,313-314,325
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2e157eb17cf75079fa74415a37db0308a932c8a0",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
