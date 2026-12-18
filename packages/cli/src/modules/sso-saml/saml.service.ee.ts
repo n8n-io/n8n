@@ -26,6 +26,8 @@ import type {
 
 import { AuthError, BadRequestError, ForbiddenError, UnexpectedError } from '@n8n/errors';
 import type { SsoLoginPath } from '@/events/maps/relay.event-map';
+import { InvalidSamlMetadataError } from '@/modules/inbound-auth-core/saml/invalid-saml-metadata.error';
+import { SamlValidator } from '@/modules/inbound-auth-core/saml/saml-validator';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { buildSamlClaimsContext } from '@/modules/provisioning.ee/claims-context.builder';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
@@ -40,7 +42,6 @@ import {
 
 import { SAML_PREFERENCES_DB_KEY } from './constants';
 import { InvalidSamlMetadataUrlError } from './errors/invalid-saml-metadata-url.error';
-import { InvalidSamlMetadataError } from './errors/invalid-saml-metadata.error';
 import { SamlEmailNotVerifiedError } from './errors/saml-email-not-verified.error';
 import { SamlLoginDisabledError } from './errors/saml-login-disabled.error';
 import { SamlResponseRejectedError } from './errors/saml-response-rejected.error';
@@ -53,7 +54,6 @@ import {
 } from './saml-helpers';
 import { toSamlSettings } from './saml-trusted-source';
 import { SamlTrustedSourceSyncService } from './saml-trusted-source-sync.service';
-import { SamlValidator } from './saml-validator';
 import {
 	getServiceProviderEntityId,
 	getServiceProviderInstance,
