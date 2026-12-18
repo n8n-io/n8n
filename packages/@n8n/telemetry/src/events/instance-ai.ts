@@ -674,6 +674,31 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				.describe('Who asked first for the user to have control'),
 		}),
 	},
+	CLOUD_BROWSER_CONFIGURATION_CHANGED: {
+		name: 'AI Assistant cloud browser configuration changed',
+		description:
+			'Whether the n8n Assistant can use the cloud browser on this instance, and the rules for saved logins. Fires one time for each instance with the source initial, and then when one of the properties changes. Does not fire while the n8n Assistant is off. The last event of an instance gives its current configuration.',
+		properties: z.object({
+			source: z
+				.enum(['initial', 'admin', 'system'])
+				.describe(
+					"'initial': the first report of the instance. 'admin': an admin saved the Assistant settings. 'system': something else changed it, for example the rollout or an environment variable",
+				),
+			cloud_browser_state: z
+				.enum(['available', 'disabled_by_admin', 'not_rolled_out', 'unsupported'])
+				.describe(
+					"'not_rolled_out': the rollout flag is off for the instance. 'unsupported': the instance has no AI gateway browser use, or more than one process runs agent executions",
+				),
+			saved_logins_mode: z
+				.enum(['off', 'all', 'only', 'except'])
+				.describe(
+					"The sites where users can save a login. 'only': only the listed sites. 'except': all sites but the listed ones",
+				),
+			saved_login_site_count: z
+				.number()
+				.describe("The number of listed sites for 'only' and 'except'"),
+		}),
+	},
 	DEFAULT_EDITOR_PREFERENCE_CHANGED: {
 		name: 'Default editor preference changed',
 		description: 'The user saved the default-editor preference on the n8n Assistant settings page.',

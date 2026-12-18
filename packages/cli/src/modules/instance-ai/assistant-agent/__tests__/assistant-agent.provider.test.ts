@@ -50,6 +50,7 @@ import { QuotaExhaustedStreamError } from '../../turn-setup/assistant-credits';
 import { AssistantTurnOverrides } from '../../turn-setup/assistant-turn-overrides';
 import { QUOTA_EXHAUSTED_USER_MESSAGE } from '../../user-facing-errors';
 import { AssistantAgentProvider, FILES_ONLY_MESSAGE } from '../assistant-agent.provider';
+import type { AssistantCloudBrowserTelemetryService } from '../assistant-cloud-browser-telemetry.service';
 import type { AssistantRunDebugService } from '../assistant-run-debug.service';
 import type { AssistantThreadTabsService } from '../assistant-thread-tabs.service';
 import type { AssistantUsageService } from '../../assistant-usage/assistant-usage.service';
@@ -135,6 +136,7 @@ function setup() {
 	const globalConfig = mock<GlobalConfig>({ ai: {}, agents: { tracingRecordAssistant: false } });
 	const eventService = mock<EventService>();
 	const postHogClient = mock<PostHogClient>();
+	const cloudBrowserTelemetry = mock<AssistantCloudBrowserTelemetryService>();
 	const provider = new AssistantAgentProvider(
 		logger,
 		globalConfig,
@@ -156,8 +158,10 @@ function setup() {
 		usageService,
 		eventService,
 		postHogClient,
+		cloudBrowserTelemetry,
 	);
 	return {
+		cloudBrowserTelemetry,
 		postHogClient,
 		globalConfig,
 		eventService,
@@ -392,126 +396,35 @@ describe('AssistantAgentProvider', () => {
 		});
 	});
 
-	describe('onBackgroundJobEnded', () => {
+	describe('cloud browser telemetry', () => {
 		const scope = { userId: 'user-1', threadId: 'thread-1' };
-		const job = (overrides: Partial<SystemAgentEndedBackgroundJob>) =>
-			({
-				id: 'job-1',
-				title: 'Check prices',
-				status: 'completed',
-				subAgentId: 'assistant-browser',
-				result: 'succeeded: the price is 10 EUR',
-				error: null,
-				files: null,
-				skippedFiles: null,
-				createdAt: new Date('2026-12-09T10:00:00Z'),
-				settledAt: new Date('2026-12-09T10:01:30Z'),
-				...overrides,
-			}) as SystemAgentEndedBackgroundJob;
-
-		it('reports an ended browser job to telemetry, with its outcome and duration', () => {
-			const { provider, telemetry } = setup();
-
-			provider.onBackgroundJobEnded(scope, job({}));
-
-			expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED, {
-				user_id: 'user-1',
-				thread_id: 'thread-1',
-				task_id: 'job-1',
-				outcome: 'succeeded',
-				duration_ms: 90000,
-			});
-		});
-
-		it('reports no other job', () => {
-			const { provider, telemetry } = setup();
-
-			provider.onBackgroundJobEnded(scope, job({ subAgentId: 'other-agent' }));
-
-			expect(telemetry.track).not.toHaveBeenCalled();
-		});
-	});
-
-	describe('onCloudBrowserSessionEvent', () => {
-		const job = {
-			agentId: 'assistant-browser',
-			userId: 'user-1',
-			threadId: 'thread-1',
-			jobId: 'job-1',
-		};
-		const session = { sessionId: 'session-1', openedWithSavedLogin: true };
-		const sessionProperties = {
-			user_id: 'user-1',
-			thread_id: 'thread-1',
-			task_id: 'job-1',
-			session_id: 'session-1',
-			opened_with_saved_login: true,
+		const endedJob = (subAgentId: string) =>
+			({ id: 'job-1', subAgentId, status: 'completed' }) as SystemAgentEndedBackgroundJob;
+		const job = { ...scope, agentId: 'assistant-browser', jobId: 'job-1' };
+		const event = {
+			type: 'sessionStarted' as const,
+			sessionId: 'session-1',
+			openedWithSavedLogin: false,
 		};
 
-		it('reports that a browser session started', () => {
-			const { provider, telemetry } = setup();
+		it('reports an ended browser job', () => {
+			const { provider, cloudBrowserTelemetry } = setup();
 
-			provider.onCloudBrowserSessionEvent(job, { type: 'sessionStarted', ...session });
+			provider.onBackgroundJobEnded(scope, endedJob('assistant-browser'));
+			provider.onBackgroundJobEnded(scope, endedJob('other-agent'));
 
-			expect(telemetry.track).toHaveBeenCalledWith(
-				TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SESSION_STARTED,
-				sessionProperties,
-			);
+			expect(cloudBrowserTelemetry.trackTaskEnded.mock.calls).toEqual([
+				[scope, endedJob('assistant-browser')],
+			]);
 		});
 
-		it('reports that a browser session ended, with its duration and reason', () => {
-			const { provider, telemetry } = setup();
+		it('reports the session events of the browser agent only', () => {
+			const { provider, cloudBrowserTelemetry } = setup();
 
-			provider.onCloudBrowserSessionEvent(job, {
-				type: 'sessionEnded',
-				...session,
-				reason: 'runEnded',
-				durationMs: 5000,
-			});
+			provider.onCloudBrowserSessionEvent(job, event);
+			provider.onCloudBrowserSessionEvent({ ...job, agentId: 'other-agent' }, event);
 
-			expect(telemetry.track).toHaveBeenCalledWith(
-				TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SESSION_ENDED,
-				{ ...sessionProperties, duration_ms: 5000, end_reason: 'task_ended' },
-			);
-		});
-
-		it.each([
-			{
-				details: { type: 'userTookControl' as const },
-				telemetryEvent: TELEMETRY_EVENT.INSTANCE_AI.USER_INITIATED_BROWSER_TAKEOVER,
-				properties: {},
-			},
-			{
-				details: { type: 'agentAskedForControl' as const, isLoginRequest: true },
-				telemetryEvent: TELEMETRY_EVENT.INSTANCE_AI.ASSISTANT_INITIATED_BROWSER_TAKEOVER,
-				properties: { is_login_request: true },
-			},
-			{
-				details: { type: 'userReturnedControl' as const, initiatedBy: 'agent' as const },
-				telemetryEvent: TELEMETRY_EVENT.INSTANCE_AI.USER_RETURNED_BROWSER_CONTROL,
-				properties: { initiated_by: 'assistant' },
-			},
-		])('reports the control event $details.type', ({ details, telemetryEvent, properties }) => {
-			const { provider, telemetry } = setup();
-
-			provider.onCloudBrowserSessionEvent(job, { ...details, ...session });
-
-			const { opened_with_saved_login: _saved, ...sessionOnly } = sessionProperties;
-			expect(telemetry.track).toHaveBeenCalledWith(telemetryEvent, {
-				...sessionOnly,
-				...properties,
-			});
-		});
-
-		it('reports no session of another agent', () => {
-			const { provider, telemetry } = setup();
-
-			provider.onCloudBrowserSessionEvent(
-				{ ...job, agentId: 'other-agent' },
-				{ type: 'sessionStarted', ...session },
-			);
-
-			expect(telemetry.track).not.toHaveBeenCalled();
+			expect(cloudBrowserTelemetry.trackSessionEvent.mock.calls).toEqual([[job, event]]);
 		});
 	});
 
@@ -957,7 +870,8 @@ describe('AssistantAgentProvider', () => {
 				createCredential?: InstanceAiPermissions['createCredential'];
 			} = {},
 		) {
-			const { provider, turnEnvironment, settingsService, postHogClient, telemetry } = setup();
+			const { provider, turnEnvironment, settingsService, postHogClient, cloudBrowserTelemetry } =
+				setup();
 			settingsService.isCloudBrowserEnabled.mockReturnValue(enabled);
 			settingsService.getPermissions.mockReturnValue({
 				fetchUrl,
@@ -968,7 +882,7 @@ describe('AssistantAgentProvider', () => {
 			await provider.prepareTurn(turn);
 			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
 			if (!runtime.cloudBrowser) throw new Error('The turn runtime has no cloud browser');
-			return { provider, telemetry, cloudBrowser: runtime.cloudBrowser };
+			return { provider, cloudBrowserTelemetry, cloudBrowser: runtime.cloudBrowser };
 		}
 
 		async function cloudBrowserOf(
@@ -996,7 +910,7 @@ describe('AssistantAgentProvider', () => {
 			const turn = startTurn({
 				startBackgroundJob: vi.fn(async () => startedJob),
 			});
-			const { cloudBrowser, telemetry } = await setupCloudBrowser(turn);
+			const { cloudBrowser, cloudBrowserTelemetry } = await setupCloudBrowser(turn);
 
 			await expect(
 				cloudBrowser.startTask(
@@ -1019,9 +933,9 @@ describe('AssistantAgentProvider', () => {
 					'Start URL: https://example.com/pricing',
 				].join('\n'),
 			});
-			expect(telemetry.track).toHaveBeenCalledWith(
-				TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_STARTED,
-				{ user_id: 'user-1', thread_id: 'thread-1', task_id: 'job-1' },
+			expect(cloudBrowserTelemetry.trackTaskStarted).toHaveBeenCalledWith(
+				{ userId: 'user-1', threadId: 'thread-1' },
+				'job-1',
 			);
 		});
 
@@ -1070,17 +984,14 @@ describe('AssistantAgentProvider', () => {
 			const turn = startTurn({
 				startBackgroundJob: vi.fn(async () => ({ status: 'limit-reached' as const })),
 			});
-			const { cloudBrowser, telemetry } = await setupCloudBrowser(turn);
+			const { cloudBrowser, cloudBrowserTelemetry } = await setupCloudBrowser(turn);
 
 			await expect(cloudBrowser.startTask(task, mock())).resolves.toEqual({
 				status: 'rejected',
 				message:
 					'Too many background tasks are running in this conversation. Wait for one to finish.',
 			});
-			expect(telemetry.track).not.toHaveBeenCalledWith(
-				TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_STARTED,
-				expect.anything(),
-			);
+			expect(cloudBrowserTelemetry.trackTaskStarted).not.toHaveBeenCalled();
 		});
 
 		describe('with credentials to create', () => {

@@ -138,11 +138,7 @@ import {
 	isAssistantBrowserAgent,
 } from './assistant-browser-agent';
 import { formatBackgroundJobResults, isCloudBrowserJob } from './assistant-background-job-results';
-import {
-	trackBrowserSessionEvent,
-	trackBrowserTaskEnded,
-	trackBrowserTaskStarted,
-} from './assistant-cloud-browser-telemetry';
+import { AssistantCloudBrowserTelemetryService } from './assistant-cloud-browser-telemetry.service';
 import {
 	ASSISTANT_AGENT_ID,
 	ASSISTANT_AGENT_NAME,
@@ -274,6 +270,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		private readonly usageService: AssistantUsageService,
 		private readonly eventService: EventService,
 		private readonly postHogClient: PostHogClient,
+		private readonly cloudBrowserTelemetry: AssistantCloudBrowserTelemetryService,
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.aiConfig = globalConfig.ai;
@@ -355,14 +352,15 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		scope: { userId: string; threadId: string },
 		job: SystemAgentEndedBackgroundJob,
 	): void {
-		if (isCloudBrowserJob(job)) trackBrowserTaskEnded(this.telemetry, scope, job);
+		if (isCloudBrowserJob(job)) this.cloudBrowserTelemetry.trackTaskEnded(scope, job);
 	}
 
 	onCloudBrowserSessionEvent(
 		job: { agentId: string; userId: string; threadId: string; jobId: string },
 		event: SystemAgentCloudBrowserSessionEvent,
 	): void {
-		if (isAssistantBrowserAgent(job.agentId)) trackBrowserSessionEvent(this.telemetry, job, event);
+		if (isAssistantBrowserAgent(job.agentId))
+			this.cloudBrowserTelemetry.trackSessionEvent(job, event);
 	}
 
 	/** A browser job reports back in the browser task block. Any other job gets a plain report. */
@@ -1265,8 +1263,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					'Too many background tasks are running in this conversation. Wait for one to finish.',
 			};
 		}
-		trackBrowserTaskStarted(
-			this.telemetry,
+		this.cloudBrowserTelemetry.trackTaskStarted(
 			{ userId: turn.user.id, threadId: turn.thread.id },
 			receipt.jobId,
 		);
