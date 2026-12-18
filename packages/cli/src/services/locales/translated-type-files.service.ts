@@ -17,6 +17,9 @@ export const TRANSLATED_TYPE_FILE_NAMES = ['nodes', 'credentials'] as const;
 
 type TranslatedTypeFileName = (typeof TRANSLATED_TYPE_FILE_NAMES)[number];
 
+// The pattern has only the names of the constant above, and no text from a request or a user.
+// The rule cannot see this, because it does not follow an array literal or `join`.
+// eslint-disable-next-line n8n-local-rules/no-dynamic-regexp -- the pattern is constant
 const TRANSLATED_TYPE_FILE_PATTERN = new RegExp(
 	`^(?:${TRANSLATED_TYPE_FILE_NAMES.join('|')})\\.(.+)\\.json$`,
 );
