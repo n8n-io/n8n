@@ -246,16 +246,14 @@ async function fetchProjects(
 		return {
 			items: [],
 			total: 0,
-			emptyReason: i18n.baseText(
-				'settings.promotions.projectEnvironments.addProject.error.noProject',
-			),
+			emptyReason: i18n.baseText('settings.promotions.projectEnvironments.project.reason.empty'),
 		};
 	}
 	const page = matches(packaged.map(({ id, name }) => ({ id, name })));
 	if (packaged.length === 1) return page;
 	// The server links only a repository with one project, so several are shown but not offered.
 	const disabledReason = i18n.baseText(
-		'settings.promotions.projectEnvironments.addProject.error.severalProjects',
+		'settings.promotions.projectEnvironments.project.reason.severalProjects',
 	);
 	return { ...page, items: page.items.map((item) => ({ ...item, disabledReason })) };
 }

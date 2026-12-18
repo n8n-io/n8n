@@ -177,12 +177,13 @@ function onSelect(id: string) {
 			</N8nButton>
 		</template>
 		<template #empty>
-			<N8nTooltip v-if="emptyReason && !message" placement="top">
+			<N8nTooltip v-if="emptyReason && !message" placement="left" :offset="10">
 				<template #content>{{ emptyReason }}</template>
 				<N8nText
 					:class="$style.note"
 					size="small"
 					color="text-light"
+					role="status"
 					data-test-id="promotion-project-picker-empty"
 				>
 					{{ i18n.baseText('settings.promotions.projectEnvironments.project.empty') }}

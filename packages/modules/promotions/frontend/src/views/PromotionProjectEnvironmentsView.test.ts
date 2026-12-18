@@ -628,7 +628,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 				);
 			});
 
-			it('reads the repository again on the next open and shows when the project is gone', async () => {
+			it('reads the repository again on the next open and shows the empty state when the project is gone', async () => {
 				api.fetchPromotionApplyPackageProjects
 					.mockResolvedValueOnce(repositoryProject(false))
 					.mockResolvedValueOnce(packageProjects());
@@ -687,27 +687,26 @@ describe('PromotionProjectEnvironmentsView', () => {
 				expect(projectsApi.searchProjects).not.toHaveBeenCalled();
 			});
 
-			it('shows the projects of a repository with several projects, all disabled with the reason', async () => {
+			it('shows the projects of a repository with several projects, all disabled with the reason, also a project that another environment uses', async () => {
 				api.fetchPromotionApplyPackageProjects.mockResolvedValue(
 					packageProjects(
 						{ ...returns, missing: false },
-						{ id: 'project-other', name: 'Other', missing: true },
+						{ id: 'project-billing', name: 'Billing', missing: false },
 					),
 				);
 				renderView();
 
 				const menu = await openPicker('Spare');
 				const returnsItem = await within(menu).findByRole('menuitem', { name: 'Returns' });
+				const billingItem = within(menu).getByRole('menuitem', { name: 'Billing' });
 
 				expect(returnsItem).toHaveAttribute('data-disabled');
-				expect(within(menu).getByRole('menuitem', { name: 'Other' })).toHaveAttribute(
-					'data-disabled',
-				);
-				await userEvent.hover(returnsItem);
+				expect(billingItem).toHaveAttribute('data-disabled');
+				await userEvent.hover(billingItem);
 				expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(
 					'The repository holds multiple projects. It must only contain a single project.',
 				);
-				await userEvent.click(returnsItem);
+				await userEvent.click(billingItem);
 				expect(screen.queryByTestId('promotion-project-change-dialog')).not.toBeInTheDocument();
 			});
 
