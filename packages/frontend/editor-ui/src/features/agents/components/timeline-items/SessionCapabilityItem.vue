@@ -92,7 +92,13 @@ const label = computed((): string => {
 	if (props.item.kind === 'skill') {
 		return (
 			props.item.skillName ??
-			resolveToolNameForDisplay(props.item.toolName, i18n, props.item.toolOutput, now.value)
+			resolveToolNameForDisplay(
+				props.item.toolName,
+				i18n,
+				props.item.toolOutput,
+				now.value,
+				props.pendingWakeupIds,
+			)
 		);
 	}
 	if (props.item.kind === 'workflow') {
@@ -101,7 +107,13 @@ const label = computed((): string => {
 	if (props.item.kind === 'node') {
 		return props.item.nodeDisplayName ?? formatToolNameForDisplay(props.item.toolName);
 	}
-	return resolveToolNameForDisplay(props.item.toolName, i18n, props.item.toolOutput, now.value);
+	return resolveToolNameForDisplay(
+		props.item.toolName,
+		i18n,
+		props.item.toolOutput,
+		now.value,
+		props.pendingWakeupIds,
+	);
 });
 
 const isRunning = computed(() => props.item.activityStatus === 'running');

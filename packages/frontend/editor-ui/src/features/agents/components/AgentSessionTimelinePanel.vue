@@ -572,6 +572,7 @@ useKeybindings({
 			:session-end="bounds.end"
 			:visible-kinds="selectedFilters"
 			:selected-index="highlightedIndex"
+			:pending-wakeup-ids="pendingWakeupIds"
 			@select="onChartSelect"
 		/>
 		<div :class="$style.section">

@@ -158,9 +158,38 @@ describe('formatToolNameForDisplay', () => {
 		expect(
 			resolveToolNameForDisplay('wakeup_timers', translator, {
 				status: 'scheduled',
+				timerId: 'timer-1',
 				wakeAt: futureWakeAt,
 			}),
 		).toBe('Waking up in 30m');
+
+		expect(
+			resolveToolNameForDisplay(
+				'wakeup_timers',
+				translator,
+				{
+					status: 'scheduled',
+					timerId: 'timer-1',
+					wakeAt: futureWakeAt,
+				},
+				new Date(),
+				new Set(['timer-1']),
+			),
+		).toBe('Waking up in 30m');
+
+		expect(
+			resolveToolNameForDisplay(
+				'wakeup_timers',
+				translator,
+				{
+					status: 'scheduled',
+					timerId: 'timer-1',
+					wakeAt: futureWakeAt,
+				},
+				new Date(),
+				new Set(),
+			),
+		).toMatch(/^Scheduled for /);
 
 		expect(
 			resolveToolNameForDisplay('wakeup_timers', translator, {

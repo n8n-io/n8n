@@ -93,12 +93,15 @@ function parseToolOutputRecord(output: unknown): Record<string, unknown> | undef
 	return parsed as Record<string, unknown>;
 }
 
-function extractScheduledWakeAt(output: unknown): string | undefined {
+function extractScheduledWakeup(output: unknown): { wakeAt: string; timerId?: string } | undefined {
 	const record = parseToolOutputRecord(output);
 	if (!record || record.status !== 'scheduled' || typeof record.wakeAt !== 'string') {
 		return undefined;
 	}
-	return record.wakeAt;
+	return {
+		wakeAt: record.wakeAt,
+		timerId: typeof record.timerId === 'string' ? record.timerId : undefined,
+	};
 }
 
 function wakeupActionTranslationKey(output: unknown): BaseTextKey {
@@ -157,11 +160,19 @@ export function resolveToolNameForDisplay(
 	i18n: Pick<I18nClass, 'baseText'>,
 	output?: unknown,
 	now: Date = new Date(),
+	pendingWakeupIds?: ReadonlySet<string>,
 ): string {
 	if (toolName?.trim() === WAKEUP_TOOL_NAME) {
-		const wakeAt = extractScheduledWakeAt(output);
-		if (wakeAt) {
-			const label = formatWakeupStatusLabel(wakeAt, i18n, now, { outcome: 'scheduled' });
+		const scheduled = extractScheduledWakeup(output);
+		if (scheduled) {
+			const pending =
+				pendingWakeupIds !== undefined
+					? scheduled.timerId !== undefined && pendingWakeupIds.has(scheduled.timerId)
+					: undefined;
+			const label = formatWakeupStatusLabel(scheduled.wakeAt, i18n, now, {
+				pending,
+				outcome: 'scheduled',
+			});
 			if (label) return label;
 		}
 	}
