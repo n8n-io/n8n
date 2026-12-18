@@ -4807,8 +4807,8 @@ describe('LogStreamingEventRelay', () => {
 					lastName: 'Admin',
 					role: { slug: 'global:admin' },
 				},
-				before: { whoCanApply: 'instanceAdmins' },
-				after: { whoCanApply: 'projectAdmins' },
+				before: { whoCanApprove: 'instanceAdmins' },
+				after: { whoCanApprove: 'projectAdmins' },
 			};
 
 			eventService.emit('promotion-settings-updated', event);
@@ -4821,8 +4821,8 @@ describe('LogStreamingEventRelay', () => {
 					_firstName: 'Eighth',
 					_lastName: 'Admin',
 					globalRole: 'global:admin',
-					before: { whoCanApply: 'instanceAdmins' },
-					after: { whoCanApply: 'projectAdmins' },
+					before: { whoCanApprove: 'instanceAdmins' },
+					after: { whoCanApprove: 'projectAdmins' },
 				},
 			});
 		});
