@@ -1,6 +1,5 @@
-import type { Logger } from '@n8n/backend-common';
+import type { Logger, ModuleRegistry } from '@n8n/backend-common';
 
-import type { ModelCatalogConfig } from '../model-catalog.config';
 import type { ModelCatalogFetcher } from '../model-catalog-fetcher';
 import { ModelCatalogService } from '../model-catalog.service';
 
@@ -45,10 +44,10 @@ const logger = {
 	error: vi.fn(),
 };
 
-const createService = (config: Partial<ModelCatalogConfig> = {}) =>
+const createService = ({ enabled = true } = {}) =>
 	new ModelCatalogService(
 		logger as unknown as Logger,
-		{ enabled: true, url: 'https://catalog.example.com', ...config } as ModelCatalogConfig,
+		{ eligibleModules: enabled ? ['model-catalog'] : [] } as unknown as ModuleRegistry,
 		fetcher as unknown as ModelCatalogFetcher,
 	);
 
@@ -281,7 +280,7 @@ describe('ModelCatalogService', () => {
 		});
 	});
 
-	describe('when turned off', () => {
+	describe('when the module is not enabled', () => {
 		it('makes no request and returns nothing', async () => {
 			const service = createService({ enabled: false });
 

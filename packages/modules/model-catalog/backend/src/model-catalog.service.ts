@@ -1,13 +1,15 @@
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { singleFlight } from '@n8n/utils/promise/single-flight';
 
 import type { CatalogV1, ModelV1 } from './catalog-v1.schema';
 import { catalogHostId } from './host-aliases';
-import { ModelCatalogConfig } from './model-catalog.config';
 import { ModelCatalogFetcher } from './model-catalog-fetcher';
 import { nextFreshUntil, nextRetryAt } from './refresh-schedule';
+
+/** The published catalog. n8n reads only the v1 contract at this URL. */
+const MODEL_CATALOG_URL = 'https://model-catalog.n8n.io';
 
 export interface ModelCatalogSnapshot {
 	readonly catalog: CatalogV1;
@@ -40,19 +42,27 @@ export class ModelCatalogService {
 
 	constructor(
 		logger: Logger,
-		private readonly config: ModelCatalogConfig,
+		private readonly moduleRegistry: ModuleRegistry,
 		private readonly fetcher: ModelCatalogFetcher,
 	) {
 		this.logger = logger.scoped('model-catalog');
 	}
 
+	/**
+	 * The module only runs on main, so other processes can't check that it is active. The list of
+	 * eligible modules comes from the environment and is the same on every process.
+	 */
+	private get enabled(): boolean {
+		return this.moduleRegistry.eligibleModules.includes('model-catalog');
+	}
+
 	/** Starts the first fetch. Does not wait for it. */
 	start(): void {
-		if (this.config.enabled) void this.refresh();
+		if (this.enabled) void this.refresh();
 	}
 
 	getCatalog(): ModelCatalogSnapshot | undefined {
-		if (!this.config.enabled) return undefined;
+		if (!this.enabled) return undefined;
 		this.refreshIfStale();
 		return this.current;
 	}
@@ -74,9 +84,7 @@ export class ModelCatalogService {
 	private async runRefresh(): Promise<void> {
 		try {
 			const { parseCatalog, parsePointer } = await import('./catalog-validation.js');
-			const { url } = this.config;
-
-			const pointerText = await this.fetcher.fetchPointer(url);
+			const pointerText = await this.fetcher.fetchPointer(MODEL_CATALOG_URL);
 			if (!pointerText.ok) return this.recordFailure(pointerText.reason);
 			const pointer = parsePointer(pointerText.value);
 			if (!pointer.ok) return this.recordFailure(pointer.reason);
@@ -86,7 +94,7 @@ export class ModelCatalogService {
 			// Wait for a new revision instead of a download of the same bad file on each retry.
 			if (revision === this.rejectedRevision) return this.waitForNextRevision();
 
-			const catalogText = await this.fetcher.fetchCatalog(url, revision);
+			const catalogText = await this.fetcher.fetchCatalog(MODEL_CATALOG_URL, revision);
 			if (!catalogText.ok) return this.recordFailure(catalogText.reason);
 			const catalog = parseCatalog(catalogText.value);
 			if (!catalog.ok) {

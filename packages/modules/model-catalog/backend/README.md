@@ -37,14 +37,13 @@ catalog.getCatalog(); // { catalog, revision, fetchedAt } | undefined
 - After a failure, the last good catalog stays in use. The next attempt waits 1 minute, then
   doubles up to 30 minutes.
 
-## Settings
+## Turn the catalog on or off
 
-| Env var | Purpose |
-|---|---|
-| `N8N_MODEL_CATALOG_ENABLED` | Set to `false` to turn off the catalog |
-| `N8N_MODEL_CATALOG_URL` | Base URL of a mirror of the catalog |
+The module is off by default. Set `N8N_ENABLED_MODULES=model-catalog` to turn it on, and
+`N8N_DISABLED_MODULES=model-catalog` to turn it off. When it is off, no process makes a request
+and every read returns `undefined`.
 
-`N8N_DISABLED_MODULES=model-catalog` also turns off the catalog.
+The catalog URL is a constant: `https://model-catalog.n8n.io`.
 
 ## Development
 
