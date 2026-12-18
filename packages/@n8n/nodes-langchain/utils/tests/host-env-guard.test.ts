@@ -525,7 +525,10 @@ const createContext = (testCase: Case) => {
 			(name: string, _i: number, fallback?: unknown) => parameters[name] ?? fallback ?? {},
 		);
 	ctx.logger = mock();
-	ctx.helpers = mock<ISupplyDataFunctions['helpers']>({ getSecureEgressFilter: () => mock() });
+	ctx.helpers = mock<ISupplyDataFunctions['helpers']>({
+		getSecureEgressFilter: () => mock(),
+		withGatewayCreditsBackup: (_type, fetchFn) => fetchFn,
+	});
 	return ctx;
 };
 

@@ -30,6 +30,7 @@ import type {
 	ExecuteAgentWorkflowContext,
 	IDataObject,
 	StructuredChunk,
+	NodeExecutionHint,
 } from 'n8n-workflow';
 import {
 	NodeHelpers,
@@ -55,6 +56,10 @@ import { PLACEHOLDER_EMPTY_EXECUTION_ID } from '@/constants';
 import { deepMerge } from '@/utils/deep-merge';
 
 import { NodeExecutionContext } from './node-execution-context';
+import {
+	buildGatewayCreditsBackupHint,
+	type GatewayCreditsBackupContext,
+} from './utils/request-helpers/gateway-credits-backup';
 
 /** The parts of an Agent error that the node shows. Node context stores only JSON. */
 interface StoredAgentError {
@@ -144,6 +149,40 @@ export class BaseExecuteContext extends NodeExecutionContext {
 
 	setMetadata(metadata: ITaskMetadata): void {
 		this.executeData.metadata = deepMerge(this.executeData.metadata ?? {}, metadata);
+	}
+
+	/**
+	 * What the request helpers need for the Gateway credits backup of this node run. A sub-node
+	 * shares `executeData` with its root node, so the root node's run tells the editor.
+	 * See `request-helpers/gateway-credits-backup.ts`.
+	 */
+	protected getGatewayCreditsBackupContext(
+		hints?: NodeExecutionHint[],
+	): GatewayCreditsBackupContext {
+		return {
+			node: this.node,
+			additionalData: this.additionalData,
+			getOwnCredentials: async (type) =>
+				await this._getCredentials(type, this.executeData, this.connectionInputData, 0),
+			getGatewayCredentials: async (type) => {
+				const slot = this.node.credentials?.[type];
+				if (!slot) throw new UserError(`Node does not have any credentials set for "${type}"`);
+				return await this._getCredentials(
+					type,
+					this.executeData,
+					this.connectionInputData,
+					0,
+					undefined,
+					{ ...slot, __aiGatewayManaged: true },
+				);
+			},
+			markUsed: () => {
+				const nodes = this.executeData.metadata?.gatewayCreditsFallback?.nodes ?? [];
+				if (nodes.includes(this.node.name)) return;
+				this.setMetadata({ gatewayCreditsFallback: { nodes: [...nodes, this.node.name] } });
+				hints?.push(buildGatewayCreditsBackupHint(this.node.name));
+			},
+		};
 	}
 
 	getContext(type: ContextType): IContextObject {

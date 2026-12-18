@@ -31,7 +31,7 @@ import {
 } from '@/modules/mcp-registry/registry/mcp-registry.types';
 import { checkAiGatewayEligibility } from '@/services/ai-gateway-eligibility';
 import { OwnershipService } from '@/services/ownership.service';
-import { UrlService } from '@n8n/backend-services';
+import { PostHogClient, UrlService } from '@n8n/backend-services';
 import { z } from 'zod/v3';
 
 // A malformed optional field is dropped, so that the balance still loads.
@@ -159,7 +159,26 @@ export class AiGatewayService {
 		private readonly urlService: UrlService,
 		private readonly outboundHttp: OutboundHttp,
 		private readonly credentialTypes: CredentialTypes,
+		private readonly postHogClient: PostHogClient,
 	) {}
+
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	/**
+	 * Whether a user's own credential can fall back to Gateway credits on this instance.
+	 * Only instances in the variant of the experiment get the backup. The experiment splits
+	 * by instance, so the editor and the backend see the same variant.
+	 */
+	async isOwnCredentialBackupEnabled(): Promise<boolean> {
+		try {
+			const variant = await this.postHogClient.getFeatureFlagForInstance(
+				'171_gateway_credits_adoption_nudges',
+			);
+			return variant === 'variant';
+		} catch {
+			return false;
+		}
+	}
+	// EOF Experiment cleanup
 
 	/**
 	 * Whether this instance is licensed and configured for n8n Connect.

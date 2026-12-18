@@ -30,5 +30,6 @@ export const createMockExecuteFunction = <T = IExecuteFunctions>(
 		helpers: {
 			constructExecutionMetaData,
 			getSecureEgressFilter: () => passthroughEgressFilter,
+			withGatewayCreditsBackup: (_credentialsType: string, fetchFn: unknown) => fetchFn,
 		},
 	}) as unknown as T;

@@ -294,7 +294,7 @@ export class LmChatMoonshot implements INodeType {
 		const timeout = options.timeout;
 		const configuration: ClientOptions = {
 			baseURL: credentials.url,
-			fetch: aiClientFetch,
+			fetch: this.helpers.withGatewayCreditsBackup('moonshotApi', aiClientFetch),
 			fetchOptions: {
 				dispatcher: getProxyAgent(
 					credentials.url,
