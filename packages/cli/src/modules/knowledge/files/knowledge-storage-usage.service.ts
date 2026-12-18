@@ -35,6 +35,11 @@ export class KnowledgeStorageUsageService {
 		return usedBytes.get(agentId) ?? 0;
 	}
 
+	/** Exactly at the limit is not over it. */
+	async isOverLimit(agentId: string, ctx: OperationContext): Promise<boolean> {
+		return (await this.getAgentUsedBytes(agentId, ctx)) > this.config.maxTotalSizeBytes;
+	}
+
 	/** The agents that use the collection and are not archived. */
 	async getUsageOfCollectionAgents(
 		collectionId: string,
