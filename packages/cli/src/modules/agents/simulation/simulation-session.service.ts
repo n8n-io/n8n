@@ -796,21 +796,6 @@ export class SimulationSessionService {
 	): Promise<RestoreOutcome> {
 		const store = this.worldStore;
 		if (!store) return undefined;
-		let generation: number;
-		let loaded: { revision: number; data: string } | undefined;
-		try {
-			// Read before the load: a reset after it makes the saves of the restored world fail.
-			generation = await store.generation(key);
-			loaded = await store.load(key);
-		} catch (error) {
-			this.logger.warn('[SafeTesting] Failed to load a saved world', {
-				error: error instanceof Error ? error.message : String(error),
-			});
-			return { lost: 'world_store_unavailable' };
-		}
-		// Expired, evicted, or never saved.
-		if (!loaded) return { lost: 'world_missing' };
-		let current = loaded;
 		let worldId: string | undefined;
 		// The saved world that this main cannot restore. A new world of the chat replaces it.
 		let unrestorable: number | undefined;
@@ -818,12 +803,20 @@ export class SimulationSessionService {
 			// Another main can save a newer world during a restore. The turn then takes that one.
 			for (let attempt = 0; attempt < MAX_RESTORE_ATTEMPTS; attempt++) {
 				unrestorable = undefined;
-				if (attempt > 0) {
+				let generation: number;
+				let current: { revision: number; data: string } | undefined;
+				try {
+					// Read before the load: a reset after it makes the saves of the restored world fail.
 					generation = await store.generation(key);
-					const next = await store.load(key);
-					if (!next) return { lost: 'world_missing' };
-					current = next;
+					current = await store.load(key);
+				} catch (error) {
+					this.logger.warn('[SafeTesting] Failed to load a saved world', {
+						error: error instanceof Error ? error.message : String(error),
+					});
+					return { lost: 'world_store_unavailable' };
 				}
+				// Expired, evicted, or never saved.
+				if (!current) return { lost: 'world_missing' };
 				const { revision } = current;
 				let saved: SavedTestChat;
 				try {

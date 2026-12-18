@@ -1067,6 +1067,25 @@ export function describeTestChatAcrossMains(
 				expect(lostReasons(mainB)).toEqual(['world_restore_failed']);
 			});
 
+			it('tells the user that the store does not answer when it fails on a later restore attempt', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await turn(mainA, testChatId, 'Send_Slack');
+				// A newer world seems to be saved during each restore, so main B loads again.
+				vi.spyOn(store, 'revision').mockResolvedValue(-1);
+				const load = store.load.bind(store);
+				vi.spyOn(store, 'load')
+					.mockImplementationOnce(load)
+					.mockRejectedValue(new Error('Connection is closed.'));
+
+				const read = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(read.session, read.toolCallId)).toBe(
+					LOST_WORLD_DETAILS.world_store_unavailable,
+				);
+				expect(lostReasons(mainB)).toEqual(['world_store_unavailable']);
+			});
+
 			it('says nothing after a reset that the user asked for', async () => {
 				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
 				const testChatId = newTestChat();
