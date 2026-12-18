@@ -51,6 +51,7 @@ import { MAX_ITERATIONS_STOPPED_MESSAGE } from '../utils/fatal-session-outcome';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import type { EventService } from '@n8n/backend-services';
+import { AgentQueueMetrics } from '../queue/agent-queue-metrics';
 import { testCluster } from './test-utils/cluster';
 
 const previewAccess = { accessScope: 'user' as const, ownerId: 'user-1' };
@@ -202,6 +203,7 @@ describe('AgentExecutionService', () => {
 			traceCollection,
 			eventService,
 			testCluster({ instanceKey: 'instance-a' }),
+			new AgentQueueMetrics(),
 		);
 	});
 
@@ -1523,6 +1525,7 @@ describe('AgentExecutionService', () => {
 				traceCollection,
 				eventService,
 				testCluster({ instanceKey: 'instance-a' }),
+				new AgentQueueMetrics(),
 			);
 
 			const record = makeMessageRecord({
@@ -1637,6 +1640,7 @@ describe('AgentExecutionService', () => {
 					traceCollection,
 					eventService,
 					testCluster({ instanceKey: 'instance-a' }),
+					new AgentQueueMetrics(),
 				);
 
 				const record = makeMessageRecord({
@@ -2434,6 +2438,7 @@ describe('AgentExecutionService', () => {
 				traceCollection,
 				eventService,
 				testCluster({ instanceKey: 'instance-a' }),
+				new AgentQueueMetrics(),
 			);
 			const partial = [{ type: 'text', content: 'Partial', timestamp: 1, endTime: 2 }] as const;
 			agentExecutionRepository.updateIfRunning.mockResolvedValue(true);
@@ -3757,6 +3762,7 @@ describe('AgentExecutionService', () => {
 				traceCollection,
 				eventService,
 				testCluster({ instanceKey: 'instance-a' }),
+				new AgentQueueMetrics(),
 				wakeupTimerRepository,
 			);
 
