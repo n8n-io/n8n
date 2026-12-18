@@ -1,3 +1,4 @@
+import { TOOL_CALL_FALLBACK_REASONS } from '@n8n/api-types';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod/v4';
@@ -305,6 +306,15 @@ describe('TELEMETRY_EVENT', () => {
 		])('accepts $name', ({ payload }) => {
 			expect(event.getValidationError(payload)).toBeNull();
 		});
+
+		it.each(TOOL_CALL_FALLBACK_REASONS)(
+			'accepts the fallback reason %s of @n8n/api-types',
+			(fallbackReason) => {
+				const payload = { ...request, served_by: 'llm-mock', fallback_reason: fallbackReason };
+
+				expect(event.getValidationError(payload)).toBeNull();
+			},
+		);
 
 		it.each([
 			{ name: 'a fallback without a reason', payload: { ...request, served_by: 'llm-mock' } },

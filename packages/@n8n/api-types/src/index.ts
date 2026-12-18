@@ -1290,6 +1290,7 @@ export {
 	toolCallRouteSchema,
 	toolCallReasonSchema,
 	toolCallEvidenceSchema,
+	TOOL_CALL_FALLBACK_REASONS,
 	toolCallFallbackReasonSchema,
 	toolCallSimulationSchema,
 	agentChatModeSchema,

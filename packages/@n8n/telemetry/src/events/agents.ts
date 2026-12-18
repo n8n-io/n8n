@@ -1,6 +1,7 @@
 import {
 	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
 	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
+	TOOL_CALL_FALLBACK_REASONS,
 } from '@n8n/api-types';
 import { z } from 'zod/v4';
 
@@ -2169,12 +2170,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.object({
 					served_by: z.literal('llm-mock').describe('The LLM mock made up the reply'),
 					fallback_reason: z
-						.enum([
-							'gym_unsupported_tool',
-							'gym_unknown_host',
-							'gym_auth_unsupported',
-							'gym_not_loaded',
-						])
+						.enum(TOOL_CALL_FALLBACK_REASONS)
 						.describe(
 							'gym_unsupported_tool: the Gym does not have the node, the tool kind or the route. gym_unknown_host: the Gym does not have the host. gym_auth_unsupported: the Gym did not accept the auth that n8n sent. gym_not_loaded: the Gym did not load on this instance',
 						),

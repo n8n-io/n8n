@@ -75,9 +75,10 @@ export type ToolCallEvidence = z.infer<typeof toolCallEvidenceSchema>;
 
 /**
  * Why the LLM mock made up the reply of a call in place of the AI Gym. Set only on the route
- * `simulated_made_up`. A call never falls back to the real service.
+ * `simulated_made_up`. A call never falls back to the real service. The telemetry event of a
+ * simulated test chat request uses the same list.
  */
-export const toolCallFallbackReasonSchema = z.enum([
+export const TOOL_CALL_FALLBACK_REASONS = [
 	// The Gym does not have the tool, its kind (MCP, web search) or the route of the request.
 	'gym_unsupported_tool',
 	// The Gym does not have the host of the request.
@@ -86,7 +87,8 @@ export const toolCallFallbackReasonSchema = z.enum([
 	'gym_auth_unsupported',
 	// The Gym did not load on this instance, so the LLM mock answers each call.
 	'gym_not_loaded',
-]);
+] as const;
+export const toolCallFallbackReasonSchema = z.enum(TOOL_CALL_FALLBACK_REASONS);
 export type ToolCallFallbackReason = z.infer<typeof toolCallFallbackReasonSchema>;
 
 /** The reasons that fit each route, so a payload cannot claim a blocked call was served. */
