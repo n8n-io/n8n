@@ -98,6 +98,7 @@ const account = (overrides: Partial<ServiceAccountResponse> = {}): ServiceAccoun
 	clientId: 'client-1',
 	disabled: false,
 	lastUsedAt: null,
+	projects: [],
 	createdAt: '2026-01-01T00:00:00.000Z',
 	createdBy: null,
 	...overrides,

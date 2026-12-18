@@ -10,6 +10,7 @@ import {
 	GLOBAL_MEMBER_ROLE,
 	type OperationContext,
 	Person,
+	ProjectRelationRepository,
 	type Role,
 	RoleRepository,
 	type ServiceAccount,
@@ -47,6 +48,7 @@ export class ServiceAccountManagementService {
 		private readonly serviceAccountService: ServiceAccountService,
 		private readonly ownershipService: OwnershipService,
 		private readonly credentialRepository: OAuthClientCredentialRepository,
+		private readonly projectRelationRepository: ProjectRelationRepository,
 	) {}
 
 	/**
@@ -104,14 +106,19 @@ export class ServiceAccountManagementService {
 			accounts.map(({ id }) => id),
 			{},
 		);
-		const lastUsedAt = await this.credentialRepository.findLastUsedAtByClientIds(
-			[...clientIds.values()],
-			{},
-		);
+		const [lastUsedAt, projects] = await Promise.all([
+			this.credentialRepository.findLastUsedAtByClientIds([...clientIds.values()], {}),
+			this.projectRelationRepository.findTeamProjectsByUserIds(accounts.map(({ id }) => id)),
+		]);
 		return {
 			items: accounts.map((account) => {
 				const clientId = clientIds.get(account.id) ?? null;
-				return toResponse(account, clientId, clientId ? lastUsedAt.get(clientId) : undefined);
+				return toResponse(
+					account,
+					clientId,
+					clientId ? lastUsedAt.get(clientId) : undefined,
+					projects.get(account.id) ?? [],
+				);
 			}),
 			count,
 		};
@@ -122,10 +129,18 @@ export class ServiceAccountManagementService {
 		const account = await this.findStandaloneOrFail(id);
 		const clientIds = await this.oauthClientRepository.findServiceAccountClientIds([id], {});
 		const clientId = clientIds.get(id) ?? null;
-		const lastUsedAt = clientId
-			? await this.credentialRepository.findLastUsedAtByClientIds([clientId], {})
-			: new Map<string, Date>();
-		return toResponse(account, clientId, clientId ? lastUsedAt.get(clientId) : undefined);
+		const [lastUsedAt, projects] = await Promise.all([
+			clientId
+				? this.credentialRepository.findLastUsedAtByClientIds([clientId], {})
+				: new Map<string, Date>(),
+			this.projectRelationRepository.findTeamProjectsByUserIds([id]),
+		]);
+		return toResponse(
+			account,
+			clientId,
+			clientId ? lastUsedAt.get(clientId) : undefined,
+			projects.get(id) ?? [],
+		);
 	}
 
 	/**
@@ -310,6 +325,7 @@ function toResponse(
 	account: ServiceAccount,
 	clientId: string | null,
 	lastUsedAt: Date | undefined,
+	projects: { id: string; name: string }[],
 ): ServiceAccountResponse {
 	const { createdBy } = account.details;
 	return {
@@ -320,6 +336,7 @@ function toResponse(
 		clientId,
 		disabled: account.disabled,
 		lastUsedAt: lastUsedAt?.toISOString() ?? null,
+		projects,
 		createdAt: account.createdAt.toISOString(),
 		createdBy: createdBy ? toCreator(createdBy) : null,
 	};
