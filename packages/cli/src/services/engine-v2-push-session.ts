@@ -1,3 +1,4 @@
+import type { LifecycleEvent } from '@n8n/engine';
 import type {
 	INodeExecutionData,
 	WorkflowExecuteMode,
@@ -21,6 +22,28 @@ export class EngineV2StepRun {
 	) {}
 }
 
+/** The outcome of a step, as the engine announces it. */
+export type EngineV2StepOutcome = Extract<
+	LifecycleEvent,
+	{ type: 'step:completed' | 'step:failed' }
+>;
+
+/**
+ * Which journal entries of a step are final. The entries of a round are final
+ * when the step recorded the round, and all entries are final when the run of
+ * the step ended. Before that, a later attempt can replace them.
+ */
+export class EngineV2JournalProgress {
+	/** The number of rounds that the step recorded. */
+	rounds = 0;
+	/** Whether the last run of the step ended: it completed, failed or waits. */
+	ended = false;
+
+	isFinal(round: number): boolean {
+		return this.ended || round < this.rounds;
+	}
+}
+
 /** What `executionStarted` reports about the run, prepared at dispatch. */
 export type EngineV2RunStart = {
 	/** The host's execution mode; the event only carries it as a string. */
@@ -41,8 +64,14 @@ export class EngineV2PushSession {
 	readonly steps = new Map<string, EngineV2StepRun>();
 	/** Chat model and memory calls keyed by the id of their journal entry. */
 	readonly journalRuns = new Map<string, EngineV2StepRun>();
-	/** The steps that recorded a round of actions. */
-	readonly declaringSteps = new Set<string>();
+	/** For each step that sent an event, which of its journal entries are final. */
+	readonly journalProgress = new Map<string, EngineV2JournalProgress>();
+	/**
+	 * The outcomes of spawned steps that no read reported yet. A read reports
+	 * the outcome with the input of the call and its source. If no read does,
+	 * the outcome goes out as is before the execution ends.
+	 */
+	readonly heldOutcomes = new Map<string, EngineV2StepOutcome>();
 	/**
 	 * The events of this execution that are not relayed yet, as one chain. An
 	 * event that needs a read waits on it, so the editor gets the messages in

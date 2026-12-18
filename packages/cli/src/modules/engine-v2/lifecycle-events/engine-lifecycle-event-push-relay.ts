@@ -13,8 +13,8 @@ import type { ExecutionIdV2 } from '@/executions/execution-id';
 import { Push } from '@/push';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
-import type { EngineV2PushSession } from '@/services/engine-v2-push-session';
-import { EngineV2StepRun } from '@/services/engine-v2-push-session';
+import type { EngineV2PushSession, EngineV2StepOutcome } from '@/services/engine-v2-push-session';
+import { EngineV2JournalProgress, EngineV2StepRun } from '@/services/engine-v2-push-session';
 import { getItemCountByConnectionType } from '@/utils/get-item-count-by-connection-type';
 
 /** A lifecycle event scoped to one step. */
@@ -74,13 +74,16 @@ export class EngineLifecycleEventPushRelay {
 
 	/** Relays the event now, or after the events of its execution that wait. */
 	private enqueue(update: LifecycleEvent, session: EngineV2PushSession): Promise<void> | undefined {
-		const readsRuns = this.readsSubNodeRuns(update, session);
+		this.trackJournalProgress(update, session);
+		const readsRuns = this.readsSubNodeRuns(update);
 		if (!readsRuns && !session.pending) {
 			this.isolate(update, () => this.relayOne(update, session));
 			return undefined;
 		}
 
 		const relayed = (session.pending ?? Promise.resolve()).then(async () => {
+			// A terminal event before this one released the session: the editor has the end of the run.
+			if (this.registry.get(update.executionId) !== session) return;
 			try {
 				if (readsRuns) await this.relaySubNodeRuns(update.executionId, session);
 			} catch (error) {
@@ -114,27 +117,55 @@ export class EngineLifecycleEventPushRelay {
 	}
 
 	/**
+	 * Records which journal entries of the step are final, before a read can
+	 * report them. A resumed step runs again, so its entries are not final
+	 * until the run ends.
+	 */
+	private trackJournalProgress(update: LifecycleEvent, session: EngineV2PushSession): void {
+		if (!('stepId' in update)) return;
+		let progress = session.journalProgress.get(update.stepId);
+		if (!progress) {
+			progress = new EngineV2JournalProgress();
+			session.journalProgress.set(update.stepId, progress);
+		}
+		switch (update.type) {
+			case 'step:started':
+				progress.ended = false;
+				return;
+			case 'step:round-recorded':
+				progress.rounds = Math.max(progress.rounds, update.round + 1);
+				return;
+			case 'step:completed':
+			case 'step:failed':
+			case 'step:waiting':
+				progress.ended = true;
+				return;
+		}
+	}
+
+	/**
 	 * Whether the event can change the runs of the sub-nodes:
 	 * - a run that wrote to the step journal, such as the chat model calls of
 	 *   an agent, ended or recorded a round,
 	 * - an event of a spawned step, such as a tool call. Its input is in the
-	 *   round, not in the event.
-	 *
-	 * A failure carries no `journaled` flag, so a step fails with a read only
-	 * when it recorded a round.
+	 *   round, not in the event,
+	 * - a failure. The engine does not know if the failed run wrote to the
+	 *   journal, and a failed graph step ends the execution, so this is one
+	 *   read for each execution at most.
 	 */
-	private readsSubNodeRuns(update: LifecycleEvent, session: EngineV2PushSession): boolean {
+	private readsSubNodeRuns(update: LifecycleEvent): boolean {
 		if (!('stepId' in update)) return false;
-		if (update.type === 'step:round-recorded') session.declaringSteps.add(update.stepId);
 		if (update.spawnedBy) return true;
 		if ('journaled' in update && update.journaled) return true;
-		return update.type === 'step:failed' && session.declaringSteps.has(update.stepId);
+		return update.type === 'step:failed';
 	}
 
 	/**
-	 * Reports each run of a sub-node that the editor does not have yet: its
-	 * start, and its outcome once it has one. A tool run goes in `steps`, so
-	 * the events of the tool step do not report it again.
+	 * Reports each run of a sub-node that the editor does not have yet: first
+	 * the start of each run, then the outcome of each run that has one. So a
+	 * nested agent that runs as a tool ends after the calls under it start. A
+	 * tool run goes in `steps`, so the events of the tool step do not report
+	 * it again.
 	 */
 	private async relaySubNodeRuns(executionId: string, session: EngineV2PushSession): Promise<void> {
 		const snapshot = await this.dataPlane.getExecution(executionId as ExecutionIdV2, {
@@ -143,15 +174,40 @@ export class EngineLifecycleEventPushRelay {
 		if (!snapshot?.steps) return;
 
 		const runs = toV1SubNodeRuns(snapshot.graph, snapshot.steps, snapshot.journal ?? []);
-		for (const run of runs) this.relaySubNodeRun(executionId, run, session);
+		const started: Array<{ run: SubNodeRun; reported: EngineV2StepRun }> = [];
+		for (const run of runs) {
+			const reported = this.startSubNodeRun(executionId, run, session);
+			if (reported) started.push({ run, reported });
+		}
+		for (const { run, reported } of started)
+			this.settleSubNodeRun(executionId, run, reported, session);
 	}
 
-	private relaySubNodeRun(executionId: string, run: SubNodeRun, session: EngineV2PushSession) {
-		const { taskData } = run;
-		const [known, key] = run.toolStep
-			? [session.steps, run.toolStep.id]
-			: [session.journalRuns, run.journalEntryId];
-		if (key === undefined) return;
+	/**
+	 * Sends the start of the run if the editor does not have it, and returns
+	 * the reported run. Returns nothing for a run that the editor must not
+	 * show yet:
+	 * - its parent step did not start in the editor. The read can run after
+	 *   later steps wrote to the journal, and their calls must not come before
+	 *   their own start.
+	 * - it is a journal entry that a later attempt can replace.
+	 */
+	private startSubNodeRun(
+		executionId: string,
+		run: SubNodeRun,
+		session: EngineV2PushSession,
+	): EngineV2StepRun | undefined {
+		if (!session.steps.has(run.parentStep.id)) return undefined;
+
+		const { taskData, toolStep, journalEntry } = run;
+		if (!toolStep) {
+			if (!journalEntry) return undefined;
+			const progress = session.journalProgress.get(run.parentStep.id);
+			if (!progress?.isFinal(journalEntry.round)) return undefined;
+		}
+		const [known, key] = toolStep
+			? [session.steps, toolStep.id]
+			: [session.journalRuns, journalEntry?.id ?? ''];
 
 		let reported = known.get(key);
 		if (!reported) {
@@ -159,7 +215,16 @@ export class EngineLifecycleEventPushRelay {
 			known.set(key, reported);
 			this.sendNodeExecuteBefore(executionId, run.nodeName, reported, session, taskData.source);
 		}
+		return reported;
+	}
 
+	private settleSubNodeRun(
+		executionId: string,
+		run: SubNodeRun,
+		reported: EngineV2StepRun,
+		session: EngineV2PushSession,
+	): void {
+		const { taskData } = run;
 		const { executionStatus } = taskData;
 		if (reported.settled || (executionStatus !== 'success' && executionStatus !== 'error')) return;
 
@@ -169,6 +234,7 @@ export class EngineLifecycleEventPushRelay {
 			executionIndex: reported.executionIndex,
 		});
 		reported.settled = true;
+		if (run.toolStep) session.heldOutcomes.delete(run.toolStep.id);
 	}
 
 	private relayOne(update: LifecycleEvent, session: EngineV2PushSession): void {
@@ -178,12 +244,8 @@ export class EngineLifecycleEventPushRelay {
 			case 'step:started':
 				return this.onStepStarted(update, session);
 			case 'step:completed':
-				return this.onStepSettled(update, session, {
-					status: 'success',
-					outputs: update.outputs && fromStepInputs(update.outputs),
-				});
 			case 'step:failed':
-				return this.onStepSettled(update, session, { status: 'error', error: update.error });
+				return this.onStepOutcome(update, session);
 			case 'step:waiting':
 				return this.onStepWaiting(update, session);
 			case 'step:round-recorded':
@@ -270,6 +332,27 @@ export class EngineLifecycleEventPushRelay {
 		this.sendNodeExecuteBefore(update.executionId, update.nodeName, run, session);
 	}
 
+	/**
+	 * Reports the outcome of a step. The event of a spawned step has no input
+	 * and no source, so a read reports its outcome. When the read did not, the
+	 * outcome waits for the next read.
+	 */
+	private onStepOutcome(update: EngineV2StepOutcome, session: EngineV2PushSession): void {
+		if (update.spawnedBy) {
+			if (!session.steps.get(update.stepId)?.settled) {
+				session.heldOutcomes.set(update.stepId, update);
+			}
+			return;
+		}
+		this.onStepSettled(update, session, this.outcomeOf(update));
+	}
+
+	private outcomeOf(update: EngineV2StepOutcome): StepOutcome {
+		return update.type === 'step:completed'
+			? { status: 'success', outputs: update.outputs && fromStepInputs(update.outputs) }
+			: { status: 'error', error: update.error };
+	}
+
 	private onStepSettled(
 		update: StepUpdate,
 		session: EngineV2PushSession,
@@ -324,6 +407,12 @@ export class EngineLifecycleEventPushRelay {
 		status: ExecutionStatus,
 		session: EngineV2PushSession,
 	): void {
+		// No read reported these outcomes, so they go out without the input of the call.
+		for (const held of session.heldOutcomes.values()) {
+			this.isolate(held, () => this.onStepSettled(held, session, this.outcomeOf(held)));
+		}
+		session.heldOutcomes.clear();
+
 		this.push.send(
 			{ type: 'executionFinished', data: { executionId, workflowId, status } },
 			session.pushRef,

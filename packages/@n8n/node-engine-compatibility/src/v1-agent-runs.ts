@@ -29,8 +29,8 @@ export interface SubNodeRun {
 	parentStep: StepDetail;
 	/** The tool step, when this run is a tool call. */
 	toolStep?: StepDetail;
-	/** The id of the journal entry, when this run is a chat model call or a memory call. */
-	journalEntryId?: string;
+	/** The journal entry, when this run is a chat model call or a memory call. */
+	journalEntry?: { id: string; round: number };
 	taskData: ITaskData;
 }
 
@@ -102,7 +102,7 @@ export function toSubNodeRuns(
 		runs.push({
 			nodeName: entry.payload.node,
 			parentStep,
-			journalEntryId: entry.id,
+			journalEntry: { id: entry.id, round: entry.round },
 			parentNode: entry.payload.parentNode,
 			taskData: toJournalTaskData(entry.payload),
 		});
