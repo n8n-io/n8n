@@ -19,3 +19,13 @@ export function turnDepth(): number {
 export async function runNested<T>(fn: () => Promise<T>): Promise<T> {
 	return await nesting.run(turnDepth() + 1, fn);
 }
+
+/**
+ * Run `fn` outside of any agent turn. Use it for work that an agent turn
+ * starts but does not wait for. A turn that the work starts does not run
+ * inside the place of its parent, which may end first, so it must wait for
+ * room of its own.
+ */
+export async function runDetached<T>(fn: () => Promise<T>): Promise<T> {
+	return await nesting.run(0, fn);
+}

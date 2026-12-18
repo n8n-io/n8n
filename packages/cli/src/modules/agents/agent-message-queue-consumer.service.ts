@@ -25,7 +25,7 @@ import { AgentTestRunService } from './agent-test-run.service';
 import type { AgentExecutionThread } from './entities/agent-execution-thread.entity';
 import type { AgentChatBridge } from './integrations/agent-chat-bridge';
 import { ChatIntegrationService } from './integrations/chat-integration.service';
-import { AgentTurnGate } from './queue/agent-turn-gate.service';
+import { type AgentTurnClaim, AgentTurnGate } from './queue/agent-turn-gate.service';
 import { AgentMessageQueueRepository } from './repositories/agent-message-queue.repository';
 import { canUseSystemAgent } from './system-agents/system-agent-access';
 import { SystemAgentExecutionService } from './system-agents/system-agent-execution.service';
@@ -109,7 +109,8 @@ export class AgentMessageQueueConsumer {
 	/** Run messages in queue order until the session is empty, blocked, or unavailable on this main. */
 	private async drain(threadId: string): Promise<void> {
 		while (!this.stopped) {
-			if (!(await this.consumeNext(threadId))) return;
+			// An enqueue inside an agent turn can start this drain. Its turns take claims of their own.
+			if (!(await this.gate.outsideClaims(async () => await this.consumeNext(threadId)))) return;
 			// A turn ended here, so a turn that this main held may have room now.
 			if (this.gate.hasHeldTurns) void this.scan();
 		}
@@ -118,6 +119,7 @@ export class AgentMessageQueueConsumer {
 	/** Claim and process one message. A bridge lease prevents teardown until the attempt finishes. */
 	private async consumeNext(threadId: string): Promise<boolean> {
 		let lease: ReturnType<ChatIntegrationService['acquireQueueBridge']>;
+		let turnClaim: AgentTurnClaim | undefined;
 		const controller = new AbortController();
 		try {
 			const claim = await this.chatExecutionService.withTurnLock(threadId, async (signal) => {
@@ -125,9 +127,14 @@ export class AgentMessageQueueConsumer {
 
 				const claimed = await this.queue.claimNext(threadId, async (item, thread, ctx) => {
 					if (this.stopped) return false;
-					// A true result counts as a taken turn until the turn starts, see `AgentTurnGate.CLAIM_START_MS`.
-					if (!this.gate.mayStartQueued(item.createdAt.getTime())) return false;
-					if (item.payload.kind !== 'integration') return true;
+					// The last check: a place counts as taken until the execution starts, so take it
+					// only when every other check passed.
+					const takePlace = () => {
+						turnClaim?.release();
+						turnClaim = this.gate.claimQueued(item.createdAt.getTime());
+						return turnClaim !== undefined;
+					};
+					if (item.payload.kind !== 'integration') return takePlace();
 
 					const source = item.message.origin?.source;
 					if (!source) throw new UnexpectedError('Queued integration input has no source');
@@ -143,7 +150,7 @@ export class AgentMessageQueueConsumer {
 					if (this.stopped) return false;
 
 					// Removed connections fail the item. A missing or closing bridge leaves it pending.
-					if (!connection) return true;
+					if (!connection) return takePlace();
 
 					lease = this.integrations.acquireQueueBridge(
 						thread.agentId,
@@ -151,8 +158,10 @@ export class AgentMessageQueueConsumer {
 						item.payload.credentialId,
 					);
 
-					return lease !== undefined;
+					return lease !== undefined && takePlace();
 				});
+				// The claim started the execution, so the running execution counts from now on.
+				turnClaim?.release();
 
 				if (!claimed) return null;
 
@@ -184,6 +193,7 @@ export class AgentMessageQueueConsumer {
 
 			return true;
 		} finally {
+			turnClaim?.release();
 			lease?.release();
 		}
 	}

@@ -51,7 +51,7 @@ import type { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-exec
 import { WebhookResponseRelay } from '@/scaling/webhook-response-relay';
 import type { WorkflowRunner } from '@/workflow-runner';
 
-import { runNested } from '../queue/agent-turn-nesting';
+import { runDetached, runNested } from '../queue/agent-turn-nesting';
 import {
 	detectTriggerNode,
 	inferInputSchema,
@@ -351,7 +351,15 @@ export async function executeWorkflow(
 		| 'executionMetadata'
 		| 'timeoutMs'
 		| 'actingUserId'
-	> & { executionProjectId?: string },
+	> & {
+		executionProjectId?: string;
+		/**
+		 * True when the calling agent turn does not wait for the run. An agent
+		 * turn that the run starts then waits for room of its own, as it can
+		 * outlive the caller.
+		 */
+		detached?: boolean;
+	},
 	allOutputs = false,
 	/** Sanitized tool name for eval instrumentation; set only on instrumented runs. */
 	instrumentedToolName?: string,
@@ -438,9 +446,9 @@ export async function executeWorkflow(
 		.catch(() => {});
 
 	// A Message an Agent node in the sub-workflow starts a nested turn. See `AgentTurnGate`.
-	const executionId = await runNested(
-		async () => await workflowRunner.run(runData, undefined, undefined, undefined, responsePromise),
-	);
+	const startRun = async () =>
+		await workflowRunner.run(runData, undefined, undefined, undefined, responsePromise);
+	const executionId = context.detached ? await runDetached(startRun) : await runNested(startRun);
 
 	// Backstop if the guard and `WorkflowRunner.run` ever disagree: `runMainProcess` awaits
 	// the closure before `run` returns, so a run that is still going without it left this
