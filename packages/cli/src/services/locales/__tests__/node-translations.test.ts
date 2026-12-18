@@ -2,6 +2,7 @@ import type { ICredentialType, INodeProperties, INodeTypeDescription } from 'n8n
 
 import {
 	DescriptionTranslator,
+	NodeTranslator,
 	toNodeTranslationFile,
 	type CredentialTranslationFile,
 } from '../node-translations';
@@ -129,7 +130,7 @@ describe('DescriptionTranslator', () => {
 		expect(translated.properties[0]).not.toHaveProperty('englishDisplayName');
 	});
 
-	it('gives priority to the second of two translators, and keeps the English label', () => {
+	it('gives priority to the files of the operator, and keeps the English label', () => {
 		const packageTranslator = createTranslator({
 			[GMAIL]: {
 				header: { displayName: 'Correo del paquete', description: 'Texto del paquete' },
@@ -137,6 +138,7 @@ describe('DescriptionTranslator', () => {
 					'messageId.displayName': 'ID del paquete',
 					'messageId.placeholder': 'Ejemplo del paquete',
 					'messageId.resource.draft.displayName': 'ID del borrador del paquete',
+					'removed.displayName': 'Eliminado',
 				},
 			},
 		});
@@ -147,9 +149,9 @@ describe('DescriptionTranslator', () => {
 			},
 		});
 
-		const translated = operatorTranslator.translateNode(
-			packageTranslator.translateNode(gmail([messageId, draftId])),
-		);
+		const translator = new NodeTranslator(packageTranslator, operatorTranslator);
+
+		const translated = translator.translateNode(gmail([messageId, draftId]));
 
 		expect(translated).toEqual({
 			displayName: 'Correo del operador',
@@ -172,6 +174,12 @@ describe('DescriptionTranslator', () => {
 					placeholder: 'Ejemplo del paquete',
 				},
 			],
+		});
+		// The key of the package for drafts counts as used, although the operator hides it
+		expect(translator.getSummary()).toEqual({
+			unmatchedFiles: [],
+			unmatchedKeys: 0,
+			unmatchedPackageKeys: 1,
 		});
 	});
 

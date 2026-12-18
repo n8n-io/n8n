@@ -19,6 +19,7 @@ import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 
 import { LocalesService } from '../locales.service';
 import { NodeTranslationsService } from '../node-translations.service';
+import { PackageTranslationsService } from '../package-translations.service';
 import { TranslatedTypeFilesService } from '../translated-type-files.service';
 
 const node = (name: string, displayName: string) =>
@@ -98,8 +99,12 @@ describe('TranslatedTypeFilesService', () => {
 			get knownCredentials() {
 				return knownCredentials;
 			},
+			loaderDirectories: [path.join(rootDir, 'nodes/node_modules/n8n-nodes-demo')],
 		} as unknown as LoadNodesAndCredentials;
-		const nodeTranslationsService = new NodeTranslationsService(logger, loadNodesAndCredentials);
+		const nodeTranslationsService = new NodeTranslationsService(
+			logger,
+			new PackageTranslationsService(logger, loadNodesAndCredentials),
+		);
 		localesService = new LocalesService(
 			logger,
 			mock<GlobalConfig>({ localization: { defaultLocale: 'en', localesDir } }),

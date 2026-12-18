@@ -8,6 +8,7 @@ import { mock } from 'vitest-mock-extended';
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 
 import { NodeTranslationsService } from '../node-translations.service';
+import { PackageTranslationsService } from '../package-translations.service';
 
 /** A description as a node class holds it: `name` has no package prefix. */
 const node = (name: string, displayName: string) =>
@@ -22,6 +23,8 @@ describe('NodeTranslationsService', () => {
 	let rootDir: string;
 	let knownNodes: Record<string, { className: string; sourcePath: string }>;
 	let knownCredentials: Record<string, { className: string; sourcePath: string }>;
+	/** The folders that n8n loads nodes from: the package folders and the custom folders. */
+	let loaderDirectories: string[];
 
 	const writeLocaleFile = (relativePath: string, content: string) => {
 		const file = path.join(localesDir, relativePath);
@@ -36,14 +39,25 @@ describe('NodeTranslationsService', () => {
 		logger = mock<Logger>();
 		knownNodes = {};
 		knownCredentials = {};
-		service = new NodeTranslationsService(logger, {
+		loaderDirectories = [
+			path.join(rootDir, 'custom'),
+			path.join(rootDir, 'nodes/node_modules/n8n-nodes-demo'),
+		];
+		const loadNodesAndCredentials = {
 			get knownNodes() {
 				return knownNodes;
 			},
 			get knownCredentials() {
 				return knownCredentials;
 			},
-		} as unknown as LoadNodesAndCredentials);
+			get loaderDirectories() {
+				return loaderDirectories;
+			},
+		} as unknown as LoadNodesAndCredentials;
+		service = new NodeTranslationsService(
+			logger,
+			new PackageTranslationsService(logger, loadNodesAndCredentials),
+		);
 		service.addLocale('es', path.join(localesDir, 'es'), localesDir);
 	});
 
@@ -197,10 +211,7 @@ describe('NodeTranslationsService', () => {
 			const example = node('example', 'Example');
 
 			expect(await service.translateNode('fr', 'CUSTOM.example', example)).toBe(example);
-			// The descriptions of the type files have the full node type as their name
-			const typeFileNode = node('CUSTOM.example', 'Example');
-			const translator = await service.loadPackageTranslator('fr');
-			expect(translator.translateNode(typeFileNode)).toBe(typeFileNode);
+			expect(await service.loadTranslator('fr')).toBeUndefined();
 		});
 
 		it('reads no package file for a node file that is not below a dist folder', async () => {
@@ -211,6 +222,17 @@ describe('NodeTranslationsService', () => {
 				'nodes/Example/Example.node.js',
 			);
 			writeFile(path.join(customDir, 'translations/es/nodes/example.json'), header('Ejemplo'));
+			const example = node('example', 'Example');
+
+			expect(await service.translateNode('es', 'CUSTOM.example', example)).toBe(example);
+		});
+
+		it('reads no package file from a dist folder above the folder that n8n loads nodes from', async () => {
+			// The path of the custom folder has a dist folder, and the node file is not in a package
+			const customDir = path.join(rootDir, 'dist/custom');
+			loaderDirectories = [customDir];
+			addNode('CUSTOM.example', customDir, 'Example.node.js');
+			writeFile(path.join(rootDir, 'dist/translations/es/nodes/example.json'), header('Ejemplo'));
 			const example = node('example', 'Example');
 
 			expect(await service.translateNode('es', 'CUSTOM.example', example)).toBe(example);
@@ -247,7 +269,7 @@ describe('NodeTranslationsService', () => {
 				'secret.displayName': 'Secreto',
 			});
 
-			const translator = await service.loadPackageTranslator('es');
+			const translator = (await service.loadTranslator('es'))!;
 
 			// The descriptions of the type files have the full node type as their name
 			expect(translator.translateNode(node('n8n-nodes-demo.example', 'Example')).displayName).toBe(
@@ -263,7 +285,7 @@ describe('NodeTranslationsService', () => {
 			});
 			expect(credential.properties[0].displayName).toBe('Secreto');
 			expect(logger.warn.mock.calls.map(([message]) => message)).toEqual([
-				`Skipped the translation file "${path.join(translationsDir, 'nodes/broken.json')}" of the node package "${packageDir}", because it is not a JSON object. n8n does not use its text.`,
+				`Skipped the translation file "${path.join(translationsDir, 'nodes/broken.json')}" of a node package, because it is not a JSON object. n8n does not use its text.`,
 			]);
 		});
 	});

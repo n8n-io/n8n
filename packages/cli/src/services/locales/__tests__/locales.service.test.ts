@@ -17,9 +17,8 @@ import path from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
 import { LocalesService } from '../locales.service';
-import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
-
 import { NodeTranslationsService } from '../node-translations.service';
+import type { PackageTranslationsService } from '../package-translations.service';
 
 describe('LocalesService', () => {
 	let rootDir: string;
@@ -32,10 +31,7 @@ describe('LocalesService', () => {
 			logger,
 			mock<GlobalConfig>({ localization: { defaultLocale, localesDir: configuredLocalesDir } }),
 			mock<InstanceSettings>({ staticCacheDir }),
-			new NodeTranslationsService(
-				logger,
-				mock<LoadNodesAndCredentials>({ knownNodes: {}, knownCredentials: {} }),
-			),
+			new NodeTranslationsService(logger, mock<PackageTranslationsService>()),
 		);
 
 	const writeUiCatalog = (folder: string, content: string) => {

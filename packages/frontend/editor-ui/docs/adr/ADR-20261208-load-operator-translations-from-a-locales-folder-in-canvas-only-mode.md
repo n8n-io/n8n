@@ -245,7 +245,8 @@ the same for a community package, a package in the custom folder and a folder of
 The rule relies on the `dist` folder, because the lint rule for node packages
 (`@n8n/community-nodes/n8n-object-validation`) makes each path in `n8n.nodes` and
 `n8n.credentials` start with `dist/`. A node file that is not below a `dist` folder gets no
-package file. The operator can translate such a node with a file in the locales folder.
+package file. The `dist` folder must be in a folder that n8n loads nodes from, so a `dist` folder
+in the path of the custom folder itself does not count. The operator can translate such a node with a file in the locales folder.
 
 The file of the operator has priority. n8n applies the file of the package first, and then the
 file of the operator to the result. So the text of the package shows only where the file of the
