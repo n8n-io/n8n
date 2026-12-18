@@ -170,14 +170,17 @@ onMounted(load);
 </script>
 
 <template>
+	<!-- Full width for the table of secrets. The other parts stay in the centered column. -->
 	<N8nSettingsLayout
 		show-back
+		full-width
 		:back-label="i18n.baseText('settings.serviceAccounts.detail.back')"
 		data-test-id="service-account-page"
 		@back="goBack"
 	>
 		<N8nEmptyState
 			v-if="accountFailed"
+			:class="$style.column"
 			:icon="{ type: 'icon', value: 'triangle-alert' }"
 			:heading="i18n.baseText('settings.serviceAccounts.detail.loadError')"
 			:description="i18n.baseText('settings.serviceAccounts.detail.loadError.description')"
@@ -217,21 +220,39 @@ onMounted(load);
 				</template>
 			</N8nSettingsPageHeader>
 
-			<N8nTabs
-				:model-value="activeTab"
-				:options="tabOptions"
-				:class="$style.tabs"
-				data-test-id="service-account-tabs"
-				@update:model-value="onTabChange"
-			/>
+			<div :class="$style.column">
+				<N8nCallout
+					v-if="account.disabled"
+					theme="danger"
+					data-test-id="service-account-disabled-notice"
+				>
+					{{ i18n.baseText('settings.serviceAccounts.detail.disabledNotice') }}
+					<template #trailingContent>
+						<N8nButton
+							variant="ghost"
+							size="small"
+							:label="i18n.baseText('settings.serviceAccounts.actions.enable')"
+							data-test-id="service-account-enable"
+							@click="onAction('enable')"
+						/>
+					</template>
+				</N8nCallout>
 
-			<!-- v-show keeps the tab mounted, so a save that ends after a tab change still updates the
-				page. -->
-			<ServiceAccountIdentity
-				v-show="activeTab === 'identity'"
-				:account="account"
-				@updated="onUpdated"
-			/>
+				<N8nTabs
+					:model-value="activeTab"
+					:options="tabOptions"
+					data-test-id="service-account-tabs"
+					@update:model-value="onTabChange"
+				/>
+
+				<!-- v-show keeps the tab mounted, so a save that ends after a tab change still updates
+					the page. -->
+				<ServiceAccountIdentity
+					v-show="activeTab === 'identity'"
+					:account="account"
+					@updated="onUpdated"
+				/>
+			</div>
 
 			<N8nSettingsSection
 				v-if="activeTab === 'secrets'"
@@ -373,8 +394,14 @@ onMounted(load);
 	margin-bottom: var(--spacing--sm);
 }
 
-.tabs {
-	margin-bottom: var(--spacing--lg);
+.column {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--lg);
+	width: 100%;
+	/* The width of the page header, so that the notice, the tabs and Identity line up with it. */
+	max-width: var(--settings-content--max-width, 45rem);
+	margin-inline: auto;
 }
 
 .counter {

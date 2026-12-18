@@ -103,6 +103,7 @@ const account = (overrides: Partial<ServiceAccountResponse> = {}): ServiceAccoun
 	clientId: 'client-1',
 	disabled: false,
 	lastUsedAt: null,
+	projects: [],
 	createdAt: '2026-01-01T00:00:00.000Z',
 	createdBy: null,
 	...overrides,
@@ -404,6 +405,32 @@ describe('SettingsServiceAccountView', () => {
 		expect(
 			await screen.findByRole('heading', { level: 1, name: 'Release bot' }),
 		).toBeInTheDocument();
+	});
+
+	it('tells that a disabled account cannot sign in, and enables it from the notice', async () => {
+		api.getServiceAccount.mockResolvedValue(account({ disabled: true }));
+		renderComponent();
+
+		const notice = await screen.findByTestId('service-account-disabled-notice');
+		expect(notice).toHaveTextContent(
+			'This account can’t sign in or access resources while disabled',
+		);
+		api.getServiceAccount.mockResolvedValue(account());
+		await userEvent.click(screen.getByTestId('service-account-enable'));
+
+		await waitFor(() =>
+			expect(api.enableServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
+		);
+		await waitFor(() =>
+			expect(screen.queryByTestId('service-account-disabled-notice')).not.toBeInTheDocument(),
+		);
+	});
+
+	it('shows no disabled notice for an enabled account', async () => {
+		renderComponent();
+		await screen.findByRole('heading', { level: 1 });
+
+		expect(screen.queryByTestId('service-account-disabled-notice')).not.toBeInTheDocument();
 	});
 
 	it('shows an error when the account cannot load', async () => {
