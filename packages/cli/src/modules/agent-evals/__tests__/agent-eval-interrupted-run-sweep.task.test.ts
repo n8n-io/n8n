@@ -6,7 +6,7 @@ import type { AgentEvalRunRepository } from '@n8n/db';
 import type { InstanceSettings } from 'n8n-core';
 import { mock } from 'vitest-mock-extended';
 
-import { AgentEvalInterruptedRunSweep } from '../agent-eval-interrupted-run-sweep.service';
+import { AgentEvalInterruptedRunSweepTask } from '../agent-eval-interrupted-run-sweep.task';
 
 function setup({
 	instances = [] as Array<Partial<InstanceRegistration>>,
@@ -27,29 +27,39 @@ function setup({
 		raw: [],
 		generatedMaps: [],
 	});
-	const sweep = new AgentEvalInterruptedRunSweep(
+	const task = new AgentEvalInterruptedRunSweepTask(
 		mockLogger(),
 		mock<GlobalConfig>({ multiMainSetup: { enabled: multiMain } }),
 		mock<InstanceSettings>({ hostId: 'main-new' }),
 		registry,
 		runRepository,
 	);
-	return { sweep, runRepository };
+	return { task, runRepository };
 }
 
-describe('AgentEvalInterruptedRunSweep', () => {
-	afterEach(() => vi.useRealTimers());
+describe('AgentEvalInterruptedRunSweepTask', () => {
+	it('repeats on the cluster after the registration TTL, so a crashed main is swept once its registration expires', () => {
+		const { task } = setup();
+
+		expect(task.name).toBe('agent-eval-interrupted-run-sweep');
+		expect(task.schedule).toEqual({ kind: 'interval', intervalSeconds: 120 });
+		expect(task.target).toEqual({
+			scope: 'cluster',
+			scheduler: { retryOnFailure: true },
+			leaderTimer: { runOnTakeover: true },
+		});
+	});
 
 	it('ends the runs of mains that are no longer in the registry, and keeps the others', async () => {
 		// `main-old` was this main before its restart. It is not in the registry.
-		const { sweep, runRepository } = setup({
+		const { task, runRepository } = setup({
 			instances: [
 				{ instanceType: 'main', hostId: 'main-other' },
 				{ instanceType: 'worker', hostId: 'worker-1' },
 			],
 		});
 
-		await sweep.sweep();
+		await task.run();
 
 		const [live] = runRepository.markRunningAsErrorExceptInstances.mock.calls[0];
 		expect(new Set(live)).toEqual(new Set(['main-other', 'worker-1', 'main-new']));
@@ -59,36 +69,20 @@ describe('AgentEvalInterruptedRunSweep', () => {
 		['the registry cannot be read', { registryFails: true }],
 		['the registry lists no main', { instances: [] }],
 	])('ends no run when %s', async (_case, options) => {
-		const { sweep, runRepository } = setup(options);
+		const { task, runRepository } = setup(options);
 
-		await sweep.sweep();
+		await task.run();
 
 		expect(runRepository.markRunningAsErrorExceptInstances).not.toHaveBeenCalled();
 	});
 
-	it('repeats on the leader of a multi-main setup, so a crashed main is swept once its registration expires', async () => {
-		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-		const { sweep, runRepository } = setup({
+	it('does nothing with a single main, where startup already sweeps every run', async () => {
+		const { task, runRepository } = setup({
+			multiMain: false,
 			instances: [{ instanceType: 'main', hostId: 'main-new' }],
 		});
 
-		sweep.start();
-		await vi.waitFor(() =>
-			expect(runRepository.markRunningAsErrorExceptInstances).toHaveBeenCalledOnce(),
-		);
-		await vi.advanceTimersByTimeAsync(AgentEvalInterruptedRunSweep.INTERVAL_MS);
-		expect(runRepository.markRunningAsErrorExceptInstances).toHaveBeenCalledTimes(2);
-
-		sweep.stop();
-		await vi.advanceTimersByTimeAsync(AgentEvalInterruptedRunSweep.INTERVAL_MS);
-		expect(runRepository.markRunningAsErrorExceptInstances).toHaveBeenCalledTimes(2);
-	});
-
-	it('does nothing with a single main, where startup already sweeps every run', async () => {
-		const { sweep, runRepository } = setup({ multiMain: false });
-
-		sweep.start();
-		await Promise.resolve();
+		await task.run();
 
 		expect(runRepository.markRunningAsErrorExceptInstances).not.toHaveBeenCalled();
 	});
