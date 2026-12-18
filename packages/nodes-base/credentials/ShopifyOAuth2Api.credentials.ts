@@ -81,5 +81,11 @@ export class ShopifyOAuth2Api implements ICredentialType {
 			type: 'hidden',
 			default: 'body',
 		},
+		{
+			displayName: 'Additional Body Properties',
+			name: 'additionalBodyProperties',
+			type: 'hidden',
+			default: '{"expiring":"1"}',
+		},
 	];
 }
