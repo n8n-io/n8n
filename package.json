@@ -184,7 +184,7 @@
       "mongodb": "catalog:",
       "pg@<8.21.0": "8.21.0",
       "hono@<=4.13.5": "4.13.16",
-      "linkify-it@<=5.0.2": "5.0.2",
+      "linkify-it@<=5.0.2": "5.0.4",
       "@zone-eu/mailsplit@<5.4.15": "5.4.15",
       "fast-uri": "3.1.9",
       "source-map-js": "1.2.2",
