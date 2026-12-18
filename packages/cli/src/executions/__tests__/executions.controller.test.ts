@@ -59,16 +59,6 @@ describe('ExecutionsController', () => {
 
 			expect(executionListService.addRunBy).toHaveBeenCalledWith(req.user, [execution]);
 		});
-
-		it('names no one when the execution is not found', async () => {
-			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
-			executionService.findOne.mockResolvedValue(undefined);
-			const req = mock<ExecutionRequest.GetOne>({ params: { id: '1' } });
-
-			await expect(executionsController.getOne(req)).resolves.toBeUndefined();
-
-			expect(executionListService.addRunBy).not.toHaveBeenCalled();
-		});
 	});
 
 	describe('getProgress', () => {

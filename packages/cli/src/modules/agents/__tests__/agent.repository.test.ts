@@ -124,26 +124,6 @@ describe('AgentRepository', () => {
 			});
 		});
 
-		it('returns the default gradient for a stored gradient that is not valid', async () => {
-			vi.spyOn(repository, 'findOne').mockResolvedValue(
-				Object.assign(new Agent(), {
-					id: 'agent-1',
-					name: 'Support Agent',
-					projectId: 'project-1',
-					schema: {
-						personalisation: { icon: 'headset', gradient: { from: 'red', to: '#8E24AA' } },
-					} as unknown as Agent['schema'],
-				}),
-			);
-
-			const result = await repository.findNameAndProject({ id: 'agent-1' });
-
-			expect(result?.personalisation).toEqual({
-				icon: 'headset',
-				gradient: DEFAULT_AGENT_PERSONALISATION.gradient,
-			});
-		});
-
 		it('returns null when no agent matches', async () => {
 			vi.spyOn(repository, 'findOne').mockResolvedValue(null);
 

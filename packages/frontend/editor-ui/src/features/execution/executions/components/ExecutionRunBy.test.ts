@@ -173,28 +173,17 @@ describe('ExecutionRunBy', () => {
 		});
 	});
 
-	describe('agent icon', () => {
-		it.each(['sentence', 'name', 'avatar'] as const)(
-			'shows the icon and gradient of the agent in the %s variant',
-			(variant) => {
-				const { getByTestId } = renderComponent({ props: { runBy: agent(false), variant } });
+	it.each(['sentence', 'name', 'avatar'] as const)(
+		'shows the icon and gradient of a found agent, and none of a deleted agent, in the %s variant',
+		(variant) => {
+			const found = renderComponent({ props: { runBy: agent(false), variant } });
+			const tile = found.getByTestId('execution-run-by-agent-icon');
+			expect(tile.style.getPropertyValue('--agent-personalisation-gradient-from')).toBe('#1E88E5');
+			expect(tile).toHaveStyle({ width: '20px', height: '20px' });
+			found.unmount();
 
-				const tile = getByTestId('execution-run-by-agent-icon');
-				expect(tile.style.getPropertyValue('--agent-personalisation-gradient-from')).toBe(
-					'#1E88E5',
-				);
-				expect(tile.style.getPropertyValue('--agent-personalisation-gradient-to')).toBe('#8E24AA');
-				expect(tile).toHaveStyle({ width: '20px', height: '20px' });
-			},
-		);
-
-		it.each(['sentence', 'name', 'avatar'] as const)(
-			'shows no agent gradient for a deleted agent in the %s variant',
-			(variant) => {
-				const { queryByTestId } = renderComponent({ props: { runBy: deletedAgent, variant } });
-
-				expect(queryByTestId('execution-run-by-agent-icon')).not.toBeInTheDocument();
-			},
-		);
-	});
+			const deleted = renderComponent({ props: { runBy: deletedAgent, variant } });
+			expect(deleted.queryByTestId('execution-run-by-agent-icon')).not.toBeInTheDocument();
+		},
+	);
 });

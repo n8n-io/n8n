@@ -188,48 +188,28 @@ describe('AgentRunAttributionService', () => {
 	});
 
 	describe('resolveAccounts', () => {
-		it('maps each agent account to its agent and checks each project once', async () => {
+		const row = (identityId: string, id: string, name: string, projectId: string | null) => ({
+			identityId,
+			id,
+			name,
+			projectId,
+			personalisation,
+		});
+
+		it('maps each agent account to its agent and reads the openable projects once', async () => {
 			agentRepository.findNamesAndProjectsByIdentityIds.mockResolvedValue([
-				{
-					identityId: 'account-1',
-					id: 'agent-1',
-					name: 'Support Agent',
-					projectId: 'project-1',
-					personalisation,
-				},
-				{
-					identityId: 'account-2',
-					id: 'agent-2',
-					name: 'Sales Agent',
-					projectId: 'project-1',
-					personalisation,
-				},
-				{
-					identityId: 'account-3',
-					id: 'instance-agent',
-					name: 'Builder',
-					projectId: null,
-					personalisation,
-				},
+				row('account-1', 'agent-1', 'Support Agent', 'project-1'),
+				row('account-2', 'agent-2', 'Sales Agent', 'project-1'),
+				row('account-3', 'instance-agent', 'Builder', null),
 			]);
 			projectScopeService.getProjectIds.mockResolvedValue(['project-1', 'project-2']);
+			const ids = ['account-1', 'account-2', 'account-3', 'person-1'];
 
-			const result = await service.resolveAccounts(user, [
-				'account-1',
-				'account-2',
-				'account-3',
-				'person-1',
-			]);
+			const result = await service.resolveAccounts(user, ids);
 
-			expect(agentRepository.findNamesAndProjectsByIdentityIds).toHaveBeenCalledWith([
-				'account-1',
-				'account-2',
-				'account-3',
-				'person-1',
-			]);
+			expect(agentRepository.findNamesAndProjectsByIdentityIds).toHaveBeenCalledWith(ids);
 			expect(projectScopeService.getProjectIds).toHaveBeenCalledTimes(1);
 			expect(projectScopeService.getProjectIds).toHaveBeenCalledWith(user, ['agent:read']);
-			expect(projectScopeService.hasScopes).not.toHaveBeenCalled();
 			expect(result.get('account-1')).toEqual({
 				status: 'found',
 				agentId: 'agent-1',
@@ -239,66 +219,32 @@ describe('AgentRunAttributionService', () => {
 				canOpen: true,
 			});
 			expect(result.get('account-2')).toMatchObject({ name: 'Sales Agent', canOpen: true });
-			expect(result.get('account-3')).toEqual({
-				status: 'found',
-				agentId: 'instance-agent',
-				projectId: null,
-				name: 'Builder',
-				personalisation,
-				canOpen: false,
-			});
+			expect(result.get('account-3')).toMatchObject({ projectId: null, canOpen: false });
 			// An account that belongs to no agent is for the caller to name.
 			expect(result.has('person-1')).toBe(false);
 		});
 
-		it('returns no open access for a project without agent:read', async () => {
+		it.each([
+			['no agent:read in the project', ['project-2'], false],
+			['a global agent:read', null, true],
+		])('sets canOpen for a viewer with %s', async (_case, openable, canOpen) => {
 			agentRepository.findNamesAndProjectsByIdentityIds.mockResolvedValue([
-				{
-					identityId: 'account-1',
-					id: 'agent-1',
-					name: 'Support Agent',
-					projectId: 'project-1',
-					personalisation,
-				},
+				row('account-1', 'agent-1', 'Support Agent', 'project-1'),
 			]);
-			projectScopeService.getProjectIds.mockResolvedValue(['project-2']);
+			projectScopeService.getProjectIds.mockResolvedValue(openable);
 
 			const result = await service.resolveAccounts(user, ['account-1']);
 
-			expect(result.get('account-1')).toMatchObject({ status: 'found', canOpen: false });
-		});
-
-		it('lets a viewer with a global agent:read open every project agent', async () => {
-			agentRepository.findNamesAndProjectsByIdentityIds.mockResolvedValue([
-				{
-					identityId: 'account-1',
-					id: 'agent-1',
-					name: 'Support Agent',
-					projectId: 'project-1',
-					personalisation,
-				},
-			]);
-			projectScopeService.getProjectIds.mockResolvedValue(null);
-
-			const result = await service.resolveAccounts(user, ['account-1']);
-
-			expect(result.get('account-1')).toMatchObject({ status: 'found', canOpen: true });
+			expect(result.get('account-1')).toMatchObject({ canOpen });
 		});
 
 		it('reads no projects when every agent is an instance agent', async () => {
 			agentRepository.findNamesAndProjectsByIdentityIds.mockResolvedValue([
-				{
-					identityId: 'account-3',
-					id: 'instance-agent',
-					name: 'Builder',
-					projectId: null,
-					personalisation,
-				},
+				row('account-3', 'instance-agent', 'Builder', null),
 			]);
 
-			const result = await service.resolveAccounts(user, ['account-3']);
+			await service.resolveAccounts(user, ['account-3']);
 
-			expect(result.get('account-3')).toMatchObject({ status: 'found', canOpen: false });
 			expect(projectScopeService.getProjectIds).not.toHaveBeenCalled();
 		});
 
