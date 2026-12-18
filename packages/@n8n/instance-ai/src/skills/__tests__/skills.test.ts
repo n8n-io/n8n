@@ -143,6 +143,7 @@ describe('Instance AI skills', () => {
 		expect(topLevel.sort()).toEqual([
 			'agent-builder',
 			'app-builder',
+			'automation-mining',
 			'data-table-manager',
 			'debugging-executions',
 			'instance-awareness',

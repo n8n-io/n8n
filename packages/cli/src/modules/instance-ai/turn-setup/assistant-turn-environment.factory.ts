@@ -320,6 +320,7 @@ export class AssistantTurnEnvironmentFactory {
 			preferencesNoteVariant,
 			customMcpServersEnabled,
 			unpublishedWorkflowsReminderEnabled, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+			automationMiningEnabled, // Experiment cleanup (P-GROX-1816 automation mining)
 		} = gates;
 		runtime.turnState.setSetupPanelEnabled(setupPanelEnabled);
 		// Resumed segments use the gates bound to the original turn.
@@ -365,6 +366,7 @@ export class AssistantTurnEnvironmentFactory {
 				this.turnOverrides.getCredentialTestTarget(threadId, credentialType),
 			runNodeRequests: async (work) => await this.turnOverrides.runNodeRequests(threadId, work),
 			configEvalsEnabled,
+			automationMiningEnabled, // Experiment cleanup (P-GROX-1816 automation mining)
 			setupPanelVariant,
 			mcpConnectionsAvailable,
 			nodeUsageEnabled,
@@ -567,7 +569,7 @@ export class AssistantTurnEnvironmentFactory {
 		if (!runtimeWorkspace) context.appService = undefined;
 		const skillScope: InstanceAiSkillScope = {
 			profile: selectedPrompt.profile,
-			flags: { configEvalsEnabled, instanceContextEnabled },
+			flags: { configEvalsEnabled, instanceContextEnabled, automationMiningEnabled },
 			// The agent-building skills need the build-agent tool, which needs a builder delegate.
 			agentBuildingEnabled: context.builderDelegate !== undefined,
 			appBuildingEnabled: context.appService !== undefined,

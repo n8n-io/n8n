@@ -49,6 +49,7 @@ import type {
 	ModelConfig,
 } from '../types';
 import { withModalSession } from '../utils/modal-session';
+import { createMiningHelperTool } from './mining-helpers';
 
 function resolveModalSessionModelId(
 	modelId: ModelConfig,
@@ -279,6 +280,10 @@ export async function createInstanceAgent(
 		applyAgentThinking(agent, modelId);
 	}
 	applyAgentOutputLimit(agent, modelId, options.maxOutputTokens);
+	// Experiment cleanup (P-GROX-1816 automation mining): read-only helpers for mining runs.
+	if (context.automationMiningEnabled && allOrchestratorTools.has(DOMAIN_TOOL_IDS.READ_NODE)) {
+		agent.tool(createMiningHelperTool(allOrchestratorTools.keys()));
+	}
 	if (hasDeferrableTools) {
 		// Tool catalog mode keeps the toolset fixed for the whole run, so the prompt cache
 		// survives, and a deferred tool costs one call_tool call instead of a load step.

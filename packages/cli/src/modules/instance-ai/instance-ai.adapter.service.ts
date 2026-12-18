@@ -23,6 +23,7 @@ import {
 	INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	AUTOMATION_MINING_FLAG, // Experiment cleanup (P-GROX-1816 automation mining)
 } from '@n8n/api-types';
 import type { AiGatewayConfigDto, AppResponse } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
@@ -483,6 +484,10 @@ export interface InstanceAiFeatureFlags {
 	preferencesNoteVariant?: string;
 	/** Custom MCP servers: only the variant `test` of the flag turns them on. */
 	customMcpServersEnabled: boolean;
+	// Experiment cleanup (P-GROX-1816 automation mining)
+	/** The automation mining skill. On only when the flag is true. */
+	automationMiningEnabled?: boolean;
+	// EOF Experiment cleanup
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	/** Only the `variant` arm gets the reminder hand-off instructions. */
 	unpublishedWorkflowsReminderEnabled?: boolean;
@@ -500,6 +505,8 @@ export class InstanceAiAdapterService {
 	private readonly logger: Logger;
 
 	private readonly allowSendingParameterValues: boolean;
+
+	private readonly nodeOutputMaxChars: number;
 
 	/**
 	 * Service-level cache for node type descriptions. Reads from the static JSON
@@ -589,6 +596,7 @@ export class InstanceAiAdapterService {
 	) {
 		this.logger = logger.scoped('instance-ai');
 		this.allowSendingParameterValues = globalConfig.ai.allowSendingParameterValues;
+		this.nodeOutputMaxChars = globalConfig.instanceAi.nodeOutputMaxChars;
 		this.loadNodesAndCredentials.addPostProcessor?.(async () => {
 			this.nodesCache = null;
 		});
@@ -668,6 +676,10 @@ export class InstanceAiAdapterService {
 			catalogFetch?: FetchFn;
 			/** Effective data-sharing setting for this run. Absent → the env value. */
 			allowSendingParameterValues?: boolean;
+			// Experiment cleanup (P-GROX-1816 automation mining)
+			/** Per-user automation mining gate. True → node runs show at least
+			 *  `AUTOMATION_MINING_NODE_OUTPUT_MAX_CHARS` of output. */
+			automationMiningEnabled?: boolean;
 		},
 	): InstanceAiContext {
 		const {
@@ -701,7 +713,11 @@ export class InstanceAiAdapterService {
 			modelFetch,
 			catalogFetch,
 			allowSendingParameterValues = this.allowSendingParameterValues,
+			automationMiningEnabled,
 		} = options ?? {};
+		const nodeOutputMaxChars = automationMiningEnabled
+			? Math.max(this.nodeOutputMaxChars, AUTOMATION_MINING_NODE_OUTPUT_MAX_CHARS)
+			: this.nodeOutputMaxChars;
 
 		// Record gateway availability once per context. Fire-and-forget: the
 		// underlying config is cached process-wide (1h TTL) so this rarely hits
@@ -738,6 +754,8 @@ export class InstanceAiAdapterService {
 			...(nodeVersionChangesEnabled ? { nodeVersionChangesEnabled: true } : {}),
 			...(nodeVersionChangesShownInChat ? { nodeVersionChangesShownInChat: true } : {}),
 			...(onboardingThread ? { onboardingThread: true } : {}),
+			// Experiment cleanup (P-GROX-1816 automation mining)
+			...(automationMiningEnabled ? { automationMiningEnabled: true } : {}),
 			modelId,
 			...(utilityModelId ? { utilityModelId } : {}),
 			...(onHelperUsage ? { onHelperUsage } : {}),
@@ -783,6 +801,7 @@ export class InstanceAiAdapterService {
 						allowSendingParameterValues,
 						projectId,
 						runNodeRequests,
+						nodeOutputMaxChars,
 					)
 				: undefined,
 			conversationHistoryService: conversationHistory,
@@ -976,6 +995,9 @@ export class InstanceAiAdapterService {
 			...(skillSourcesEnabled ? { skillSourcesEnabled } : {}),
 			...(workflowsInSkillsEnabled ? { workflowsInSkillsEnabled } : {}),
 			...(typeof preferencesNoteVariant === 'string' ? { preferencesNoteVariant } : {}),
+			// Experiment cleanup (P-GROX-1816 automation mining)
+			...(flags[AUTOMATION_MINING_FLAG] === true ? { automationMiningEnabled: true } : {}),
+			// EOF Experiment cleanup
 			// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 			...(flags[UNPUBLISHED_WORKFLOWS_REMINDER_FLAG] === 'variant'
 				? { unpublishedWorkflowsReminderEnabled: true }
@@ -1137,6 +1159,7 @@ export class InstanceAiAdapterService {
 		allowSendingParameterValues: boolean,
 		boundProjectId?: string,
 		runNodeRequests: NodeRequestScope = sendToNetwork,
+		nodeOutputMaxChars: number = MAX_NODE_OUTPUT_BYTES,
 	): InstanceAiExecuteNodeService {
 		const { resolveProjectId } = this.createProjectScopeHelpers(user, boundProjectId);
 		return {
@@ -1195,7 +1218,7 @@ export class InstanceAiAdapterService {
 							projectId,
 						}),
 				);
-				return redactExecuteNodeResult(result, allowSendingParameterValues);
+				return redactExecuteNodeResult(result, allowSendingParameterValues, nodeOutputMaxChars);
 			},
 		};
 	}
@@ -5924,6 +5947,9 @@ export function formatExecutionError(
  */
 const MAX_NODE_OUTPUT_BYTES = 5_000;
 
+/** Experiment cleanup (P-GROX-1816 automation mining): the lowest node output limit while the flag is on. */
+export const AUTOMATION_MINING_NODE_OUTPUT_MAX_CHARS = 50_000;
+
 export function truncateNodeOutput(items: unknown[]): unknown[] | unknown {
 	const truncated = capItemsBySerializedSize(items, MAX_NODE_OUTPUT_BYTES);
 	if (truncated === items) return items;
@@ -5975,6 +6001,7 @@ function describeExecuteNodeRedaction(reason: string): string {
 export function redactExecuteNodeResult(
 	result: ExecuteNodeResult,
 	allowSendingParameterValues: boolean,
+	maxOutputChars: number = MAX_NODE_OUTPUT_BYTES,
 ): InstanceAiExecuteNodeResult {
 	if (result.status === 'redacted') {
 		// The execution row is deleted after the read, so nothing is left to reveal.
@@ -6034,7 +6061,7 @@ export function redactExecuteNodeResult(
 	let shownItems = 0;
 	const kept = result.output.map((branch) => {
 		totalItems += branch.length;
-		const keptBranch = capItemsBySerializedSize(branch, MAX_NODE_OUTPUT_BYTES);
+		const keptBranch = capItemsBySerializedSize(branch, maxOutputChars);
 		shownItems += keptBranch.length;
 		return keptBranch;
 	});

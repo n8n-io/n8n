@@ -102,6 +102,9 @@ const loadGetSessionTool = lazyMod(
 	() =>
 		require('./orchestration/get-session.tool') as typeof import('./orchestration/get-session.tool'),
 );
+const loadReadNodeTool = lazyMod(
+	() => require('./read-node.tool') as typeof import('./read-node.tool'),
+);
 const loadStartCloudBrowserTaskTool = lazyMod(
 	() =>
 		require('./orchestration/start-cloud-browser-task.tool') as typeof import('./orchestration/start-cloud-browser-task.tool'),
@@ -231,6 +234,12 @@ function getOrchestratorDomainToolFactories(
 			DOMAIN_TOOL_IDS.EVAL_CONFIG,
 			() => loadEvalConfigTool().createEvalConfigTool(context),
 		]);
+	}
+
+	// Experiment cleanup (P-GROX-1816 automation mining): the read-only node runner of the
+	// mining skill and of its inline helpers.
+	if (context.automationMiningEnabled && context.executeNodeService) {
+		tools.push([DOMAIN_TOOL_IDS.READ_NODE, () => loadReadNodeTool().createReadNodeTool(context)]);
 	}
 
 	// Same pattern: the adapter only wires mcpService when MCP access is enabled
