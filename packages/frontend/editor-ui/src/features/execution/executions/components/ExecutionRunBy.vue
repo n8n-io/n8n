@@ -307,12 +307,17 @@ const agentRoute = computed(() => {
 }
 
 .avatarOnly {
+	--avatar-overlap: var(--spacing--3xs);
+
 	display: inline-flex;
 	align-items: center;
+	justify-content: flex-end;
+	/* Reserve the pair's width so the preceding execution indicators stay aligned. */
+	min-inline-size: calc(2 * var(--spacing--md) - var(--avatar-overlap));
 }
 
 .requester {
-	margin-inline-start: calc(-1 * var(--spacing--3xs));
+	margin-inline-start: calc(-1 * var(--avatar-overlap));
 	border-radius: 50%;
 	outline: var(--border-width) solid var(--background--surface);
 }
