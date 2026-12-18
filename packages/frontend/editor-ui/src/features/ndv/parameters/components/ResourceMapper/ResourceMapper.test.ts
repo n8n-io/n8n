@@ -5,14 +5,20 @@ import {
 	getLatestValueChangeEvent,
 } from './ResourceMapper.test.utils';
 import type { MockedStore } from '@/__tests__/utils';
-import { mockedStore, waitAllPromises } from '@/__tests__/utils';
+import {
+	clickDropdownItem,
+	getDropdownItems,
+	mockedStore,
+	waitAllPromises,
+} from '@/__tests__/utils';
 import ResourceMapper from './ResourceMapper.vue';
 import merge from 'lodash/merge';
 import userEvent from '@testing-library/user-event';
+import { screen, within } from '@testing-library/vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import type { MockInstance } from 'vitest';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import type { ResourceMapperTypeOptions, ResourceMapperValue } from 'n8n-workflow';
+import type { INodeParameters, ResourceMapperTypeOptions, ResourceMapperValue } from 'n8n-workflow';
 import { createTestNode, createTestNodeProperties } from '@/__tests__/mocks';
 import { createTestingPinia } from '@pinia/testing';
 import {
@@ -861,10 +867,11 @@ describe('ResourceMapper.vue', () => {
 		const renderWithSavedSchema = (
 			schema: Array<ReturnType<typeof savedField>>,
 			options: Partial<ResourceMapperTypeOptions>,
+			columns: INodeParameters = {},
 		) =>
 			renderComponent({
 				props: {
-					node: createTestNode({ parameters: { columns: { schema } } }),
+					node: createTestNode({ parameters: { columns: { schema, ...columns } } }),
 					parameter: createTestNodeProperties({
 						name: 'columns',
 						type: 'resourceMapper',
@@ -912,6 +919,82 @@ describe('ResourceMapper.vue', () => {
 			expect(fetchFieldsSpy).not.toHaveBeenCalled();
 			expect(getByTestId('mapping-fields-container').textContent).toContain('saved_field');
 			expect(emitted('valueChanged')).toBeUndefined();
+		});
+
+		describe('with a saved mapping', () => {
+			const savedSchema = [savedField('saved_field', true)];
+			const savedColumns = {
+				mappingMode: 'defineBelow',
+				value: { saved_field: 'kept' },
+				matchingColumns: ['saved_field'],
+			} satisfies INodeParameters;
+
+			const clickRefreshFieldList = async () => {
+				const fields = screen.getByTestId('mapping-fields-container');
+				// The first Actions button belongs to the label of the field list.
+				const [labelActions] = within(fields).getAllByRole('button', { name: 'Actions' });
+				await userEvent.click(labelActions);
+				await userEvent.click(await screen.findByText(/^Refresh .+ List$/));
+				await waitAllPromises();
+			};
+
+			const selectMappingMode = async (label: string) => {
+				const items = await getDropdownItems(screen.getByTestId('mapping-mode-select'));
+				const item = Array.from(items).find((option) => option.textContent?.includes(label));
+				await clickDropdownItem(item as Element);
+				await waitAllPromises();
+			};
+
+			beforeEach(() => {
+				// Before the first message, the test world gives no fields.
+				fetchFieldsSpy.mockResolvedValue({ fields: [] });
+			});
+
+			afterEach(() => {
+				fetchFieldsSpy.mockResolvedValue(MAPPING_COLUMNS_RESPONSE);
+			});
+
+			it('keeps the saved schema and values on Refresh field list', async () => {
+				const { getByTestId, emitted } = renderWithSavedSchema(savedSchema, {}, savedColumns);
+				await waitAllPromises();
+
+				await clickRefreshFieldList();
+
+				expect(getByTestId('mapping-fields-container').textContent).toContain('saved_field');
+				expect(emitted('valueChanged')).toBeUndefined();
+			});
+
+			it('keeps the saved schema and values on a switch back to manual mapping', async () => {
+				const { getByTestId, emitted } = renderWithSavedSchema(savedSchema, {}, savedColumns);
+				await waitAllPromises();
+
+				await selectMappingMode('Map Automatically');
+				await selectMappingMode('Map Each Column Manually');
+
+				expect(getByTestId('mapping-fields-container').textContent).toContain('saved_field');
+				const saved = getLatestValueChangeEvent(emitted())[0].value;
+				expect(saved.mappingMode).toBe('defineBelow');
+				expect(saved.schema).toEqual(savedSchema);
+				expect(saved.value).toEqual(savedColumns.value);
+				expect(saved.matchingColumns).toEqual(savedColumns.matchingColumns);
+			});
+
+			it('replaces the saved schema on Refresh field list when no test world gives the lists', async () => {
+				mockedStore(useNodeTypesStore).isParameterListSourceActive = false;
+				fetchFieldsSpy.mockResolvedValue(MAPPING_COLUMNS_RESPONSE);
+				const { getByTestId, emitted } = renderWithSavedSchema(savedSchema, {}, savedColumns);
+				await waitAllPromises();
+
+				await clickRefreshFieldList();
+
+				expect(fetchFieldsSpy).toHaveBeenCalled();
+				const fields = getByTestId('mapping-fields-container').textContent;
+				expect(fields).toContain('First name');
+				expect(fields).not.toContain('saved_field');
+				expect(getLatestValueChangeEvent(emitted())[0].value.schema.map((f) => f.id)).toEqual(
+					MAPPING_COLUMNS_RESPONSE.fields.map((f) => f.id),
+				);
+			});
 		});
 	});
 

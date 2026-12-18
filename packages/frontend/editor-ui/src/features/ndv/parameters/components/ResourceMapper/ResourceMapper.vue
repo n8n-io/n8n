@@ -437,6 +437,11 @@ async function loadAndSetFieldsToMap(
 	if (!props.node) {
 		return;
 	}
+	// Test world fields are not the real schema. Keep the saved schema, so that a refresh or a
+	// mode switch cannot prune the saved values. With no saved schema, there is nothing to keep.
+	if (nodeTypesStore.isParameterListSourceActive && state.paramValue.schema.length > 0) {
+		return;
+	}
 
 	const fetchedFields = preFetchedFields !== undefined ? preFetchedFields : await fetchFields();
 
