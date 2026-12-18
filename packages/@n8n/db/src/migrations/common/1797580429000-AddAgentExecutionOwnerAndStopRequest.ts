@@ -9,7 +9,7 @@ const stopRequestValues = ['foreground', 'all', 'session'];
  * process can detect that it lost the turn. `stopRequest` makes a stop request
  * durable: the heartbeat reads it when the pub/sub message is lost.
  */
-export class AddAgentExecutionOwnerAndStopRequest1797520723000 implements ReversibleMigration {
+export class AddAgentExecutionOwnerAndStopRequest1797580429000 implements ReversibleMigration {
 	async up({
 		isSqlite,
 		escape,
