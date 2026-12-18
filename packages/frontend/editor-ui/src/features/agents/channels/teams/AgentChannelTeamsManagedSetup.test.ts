@@ -901,7 +901,7 @@ describe('AgentChannelTeamsManagedSetup', () => {
 			await waitFor(() => expect(getByTestId('teams-bot-no-subscription')).toBeVisible());
 			expect(getByTestId('teams-bot-no-subscriptions-select')).toHaveAttribute(
 				'aria-label',
-				'agents.channels.teams.managed.createBot.noSubscriptionsFound',
+				'agents.channels.teams.managed.createBot.subscription',
 			);
 			expect(getByTestId('teams-use-own-app-from-bot-step')).toBeVisible();
 			expect(queryByTestId('teams-create-bot')).not.toBeInTheDocument();
