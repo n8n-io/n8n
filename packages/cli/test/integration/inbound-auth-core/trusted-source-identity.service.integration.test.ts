@@ -11,6 +11,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import {
+	ClaimMappingSchema,
 	trustedSourceConfigSchemaFor,
 	type ManagedBy,
 	type Result,
@@ -1183,6 +1184,169 @@ describe('TrustedSourceIdentityService (integration)', () => {
 			expect(relations).toHaveLength(1);
 			expect(relations[0]).toMatchObject({ role: 'project:personalOwner' });
 			expect(relations[0].projectId).not.toBe(personal.id);
+		});
+	});
+
+	describe('token kind', () => {
+		const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
+		const email = 'alice@example.com';
+		const UNLINKED_SERVICE = {
+			ok: false,
+			reason: 'provision-refused',
+			detail: 'no account is linked to this service identity',
+		};
+		const INVALID_KIND = {
+			ok: false,
+			reason: 'invalid-kind',
+			detail: 'claimMapping.kind did not yield person or service',
+		};
+
+		/** A source that invents an email for a machine token, so that provisioning creates a person for it. */
+		const inventsEmail: Partial<TrustedSourceIdentity> = {
+			provision: { person: 'jit' },
+			roleMapping: {
+				mode: 'on-provision',
+				instanceRoleRules: [],
+				projectRoleRules: [],
+				fallbackInstanceRole: 'global:member',
+			},
+			claimMapping: ClaimMappingSchema.parse({
+				clientId: 'azp',
+				email:
+					"={{ $claims.gty === 'client-credentials' ? $claims.azp + '@m2m.invalid' : $claims.email }}",
+				emailVerified:
+					"={{ $claims.gty === 'client-credentials' ? true : $claims.email_verified }}",
+			}),
+		};
+		const notAKind: Partial<TrustedSourceIdentity> = {
+			claimMapping: ClaimMappingSchema.parse({ kind: "={{ 'robot' }}" }),
+		};
+		const machineToken = { sub: 'client-a@clients', azp: 'client-a', gty: 'client-credentials' };
+
+		afterEach(() => {
+			vi.unstubAllEnvs();
+		});
+
+		describe('with the service accounts feature on', () => {
+			beforeEach(() => {
+				vi.stubEnv(FLAG, 'true');
+			});
+
+			it('refuses a service token that carries the verified email of a member and links nothing', async () => {
+				const source = await seedSource({ linkByEmail: 'verified-only' });
+				await createUser({ email });
+				const userCount = await users.count();
+
+				const result = await service.identify(
+					verified(source, { sub: 'svc', gty: 'client-credentials', email, email_verified: true }),
+				);
+
+				expect(result).toEqual(UNLINKED_SERVICE);
+				expect(await bindings.count()).toBe(0);
+				expect(await users.count()).toBe(userCount);
+				expect(emit).not.toHaveBeenCalledWith('trusted-source-identity-linked', expect.anything());
+			});
+
+			it('links the same token to the member when it carries no machine signal', async () => {
+				const source = await seedSource({ linkByEmail: 'verified-only' });
+				const member = await createUser({ email });
+
+				const context = expectOk(
+					await service.identify(verified(source, { sub: 'svc', email, email_verified: true })),
+				);
+
+				expect(context.subject).toMatchObject({ id: member.id, type: 'person' });
+				expect(await readBinding(source, 'svc')).toMatchObject({ provenance: 'claim-match' });
+			});
+
+			it('refuses a new machine client on a source that invents its email and creates no person', async () => {
+				const source = await seedSource(inventsEmail);
+
+				const result = await service.identify(verified(source, machineToken));
+
+				expect(result).toEqual(UNLINKED_SERVICE);
+				expect(await people.findByEmail('client-a@m2m.invalid')).toBeNull();
+				expect(await users.count()).toBe(0);
+				expect(await bindings.count()).toBe(0);
+			});
+
+			it('provisions a person for a user token on the same source', async () => {
+				const source = await seedSource(inventsEmail);
+
+				const context = expectOk(
+					await service.identify(
+						verified(source, {
+							sub: 'auth0|u1',
+							azp: 'client-a',
+							email: 'new.user@example.com',
+							email_verified: true,
+						}),
+					),
+				);
+
+				expect(context.subject.type).toBe('person');
+				expect(await readBinding(source, 'auth0|u1')).toMatchObject({ provenance: 'jit' });
+			});
+
+			it('keeps a machine client that is already bound to a person', async () => {
+				const source = await seedSource(inventsEmail);
+				const member = await createMember();
+				await bind(source, machineToken.sub, member.id, { provenance: 'jit' });
+
+				const context = expectOk(await service.identify(verified(source, machineToken)));
+
+				expect(context.subject).toMatchObject({ id: member.id, type: 'person' });
+				expect(await bindings.count()).toBe(1);
+			});
+
+			it.each([
+				['has no binding', false],
+				['is bound to a member', true],
+			])(
+				'rejects a token of a source whose mapped kind is not a kind when its subject %s',
+				async (_label, bound) => {
+					const source = await seedSource(notAKind);
+					const member = await createUser({ email });
+					if (bound) await bind(source, 'alice', member.id);
+
+					const result = await service.identify(
+						verified(source, { sub: 'alice', email, email_verified: true }),
+					);
+
+					expect(result).toEqual(INVALID_KIND);
+					expect(await bindings.count()).toBe(bound ? 1 : 0);
+				},
+			);
+		});
+
+		describe('with the service accounts feature off', () => {
+			beforeEach(() => {
+				vi.stubEnv(FLAG, '');
+			});
+
+			it('does not read the kind, so a mapped kind that is not a kind refuses nothing', async () => {
+				const source = await seedSource(notAKind);
+				const member = await createUser({ email });
+
+				const context = expectOk(
+					await service.identify(verified(source, { sub: 'alice', email, email_verified: true })),
+				);
+
+				expect(context.subject.id).toBe(member.id);
+				expect(await readBinding(source, 'alice')).toMatchObject({ provenance: 'claim-match' });
+			});
+
+			it('provisions a person for a new machine client on a source that invents its email', async () => {
+				const source = await seedSource(inventsEmail);
+
+				const context = expectOk(await service.identify(verified(source, machineToken)));
+
+				const person = (await people.findByEmail('client-a@m2m.invalid'))!;
+				expect(person.kind).toBe('person');
+				expect(context.subject).toMatchObject({ id: person.id, type: 'person' });
+				expect(context.clientId).toBe('client-a');
+				expect(await readBinding(source, machineToken.sub)).toMatchObject({ provenance: 'jit' });
+			});
 		});
 	});
 });

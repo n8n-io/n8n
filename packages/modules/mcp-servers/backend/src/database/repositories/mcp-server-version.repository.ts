@@ -57,6 +57,19 @@ export class McpServerVersionRepository {
 			.findOneBy(McpServerVersion, { id: versionId, serverId });
 	}
 
+	/** The last live version, also while the server is offline. */
+	async lastPublished(
+		serverId: string,
+		ctx: OperationContext = {},
+	): Promise<McpServerVersion | null> {
+		return await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(McpServerVersion, 'version')
+			.where('version.serverId = :serverId AND version.number IS NOT NULL', { serverId })
+			.orderBy('version.number', 'DESC')
+			.getOne();
+	}
+
 	/**
 	 * Gives the version the next number of its server. A version that has a number keeps it, so a
 	 * second publish of the same version does not renumber it. The caller holds the lock on the

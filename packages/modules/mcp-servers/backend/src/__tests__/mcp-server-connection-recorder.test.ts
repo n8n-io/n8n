@@ -67,6 +67,7 @@ describe('McpServerConnectionRecorder', () => {
 				userId: 'user-1',
 				clientName: 'Claude Code',
 				isCreator: false,
+				target: 'published',
 			});
 		});
 
@@ -85,7 +86,25 @@ describe('McpServerConnectionRecorder', () => {
 				userId: 'user-1',
 				clientName: 'Claude Code',
 				isCreator: true,
+				target: 'published',
 			});
+		});
+
+		it('writes and sends the test URL as the target of a use of the test URL', async () => {
+			const { recorder, connections, events } = setup({ name: 'Claude Code' });
+
+			await recorder.recordUse(server, 'user-1', 'client-1', 'preview');
+
+			expect(connections.insertFirstUse).toHaveBeenCalledWith(
+				{ ...key, target: 'preview' },
+				'sales-tools',
+				'Claude Code',
+				NOW,
+			);
+			expect(events.emit).toHaveBeenCalledWith(
+				'mcp-server-connected',
+				expect.objectContaining({ target: 'preview' }),
+			);
 		});
 
 		it.each([

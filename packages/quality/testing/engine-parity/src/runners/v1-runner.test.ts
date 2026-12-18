@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { handWrittenCases } from '../fixtures/hand-written';
+import { toParityCase } from '../grammar/arbitrary';
 import { normalize } from '../oracle/normalize';
 import { V1Runner } from './v1-runner';
 
@@ -38,5 +39,25 @@ describe('V1Runner', () => {
 
 		expect(outcome?.status).toBe('error');
 		expect(outcome?.error).toEqual({ node: 'A', class: 'NodeOperationError' });
+	});
+
+	it('counts only the done output of a trailing loop as terminal', async () => {
+		const { ir } = handWrittenCases['loop over items'];
+		const parityCase = toParityCase({
+			...ir,
+			nodes: ir.nodes.filter((node) => node.key !== 'After'),
+			edges: ir.edges.filter((edge) => edge.to !== 'After'),
+		});
+
+		const outcome = normalize(await runner.run(parityCase), parityCase);
+
+		expect(outcome?.terminal).toEqual([{ pass: '0' }, { pass: '1' }, { pass: '2' }]);
+	});
+
+	it('runs a loop once for each batch', async () => {
+		const outcome = await run('loop over items');
+
+		expect(outcome?.nodes.Body).toHaveLength(3);
+		expect(outcome?.terminal).toEqual([{ ran: 'yes' }, { ran: 'yes' }, { ran: 'yes' }]);
 	});
 });

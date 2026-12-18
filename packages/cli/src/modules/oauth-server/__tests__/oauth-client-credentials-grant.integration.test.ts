@@ -750,6 +750,51 @@ describe('with the feature flag on', () => {
 			});
 		});
 
+		describe('of a request that a surface admits', () => {
+			const ACCEPTED = 'service-account-request-accepted';
+
+			test.each<
+				[surface: string, resourceOf: () => string, probe: typeof probePublicApi, status: number]
+			>([
+				['public-api', () => publicApi.getResourceUrl(), probePublicApi, 200],
+				['instance-mcp', () => mcp.getResourceUrl(), probeMcp, 405],
+			])(
+				'name the service account and the surface %s',
+				async (surface, resourceOf, probe, status) => {
+					const { body } = await login(client.id, SECRET, { resource: resourceOf() });
+
+					expect((await probe(body.access_token)).statusCode).toBe(status);
+
+					expect(emitted(ACCEPTED)).toEqual([{ serviceAccountId: account.id, surface }]);
+				},
+			);
+
+			test('record nothing for the surface that refuses the token', async () => {
+				const { body } = await login(client.id, SECRET, { resource: publicApi.getResourceUrl() });
+
+				expect((await probeMcp(body.access_token)).statusCode).toBe(401);
+				expect((await probePublicApi(body.access_token)).statusCode).toBe(200);
+
+				// One event only: the MCP server refused the token, the Public API admitted it.
+				expect(emitted(ACCEPTED)).toEqual([
+					{ serviceAccountId: account.id, surface: 'public-api' },
+				]);
+			});
+
+			test('name the caller as a service account on the Public API call event', async () => {
+				const { body } = await login(client.id, SECRET);
+
+				expect((await probePublicApi(body.access_token)).statusCode).toBe(200);
+
+				// The event fires after the response is sent.
+				await vi.waitFor(() =>
+					expect(emitted('public-api-invoked')).toEqual([
+						expect.objectContaining({ userId: account.id, userKind: 'service' }),
+					]),
+				);
+			});
+		});
+
 		test('record a successful login with the client, the credential, the login id and the resource', async () => {
 			const [credential] = await credentials.findBy({ clientId: client.id });
 
