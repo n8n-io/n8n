@@ -57,6 +57,7 @@ const POSTGRES_MEMORY_TYPE = `${LANGCHAIN}.memoryPostgresChat`;
 const REDIS_MEMORY_TYPE = `${LANGCHAIN}.memoryRedisChat`;
 const MONGODB_MEMORY_TYPE = `${LANGCHAIN}.memoryMongoDbChat`;
 const STRUCTURED_OUTPUT_PARSER_TYPE = `${LANGCHAIN}.outputParserStructured`;
+const AUTOFIXING_OUTPUT_PARSER_TYPE = `${LANGCHAIN}.outputParserAutofixing`;
 const CODE_TOOL_TYPE = `${LANGCHAIN}.toolCode`;
 const THINK_TOOL_TYPE = `${LANGCHAIN}.toolThink`;
 const MCP_CLIENT_TOOL_TYPE = `${LANGCHAIN}.mcpClientTool`;
@@ -103,6 +104,12 @@ const RECALL_ANSWER = 'Your name is Flo.';
 const NO_RECALL_ANSWER = 'I do not know your name.';
 
 const PARSER_PROMPT = 'Give the result of 2+2 as JSON.';
+
+const FIX_PROMPT = 'Give the result of 2+2 as JSON, and let the parser fix it.';
+/** Not JSON, so the first parse fails and the parser asks its own model for a fix. */
+const FIX_FIRST_ANSWER = 'The answer is four.';
+/** The fixing prompt of the Auto-fixing Output Parser starts with this text. */
+const FIX_REQUEST_START = 'Instructions:';
 
 const CODE_PROMPT = 'What is 21 doubled?';
 const CODE_ANSWER = '21 doubled is 42.';
@@ -160,15 +167,32 @@ const SCRIPTS: Record<string, (request: ChatRequest) => object> = {
 	// The AI Agent adds this tool when an output parser is connected. Its schema wraps
 	// the parser schema in `output`.
 	[PARSER_PROMPT]: () => callTool('format_final_json_response', { output: { answer: 4 } }),
+	[FIX_PROMPT]: () => answer(FIX_FIRST_ANSWER),
 	[CODE_PROMPT]: toolScript('Double', { input: '21' }, '42', CODE_ANSWER),
 	[DATE_PROMPT]: toolScript('Format_Date', { date: '2024-03-05' }, '2024', DATE_ANSWER),
 	[THINK_PROMPT]: toolScript('think', { input: 'a thought' }, 'a thought', THINK_ANSWER),
 	[MCP_PROMPT]: toolScript('add', { a: 2, b: 3 }, '5', MCP_ANSWER),
 };
 
+/**
+ * The model of the output parser fixes the answer only when the fixing prompt contains
+ * the answer that the parser could not parse.
+ */
+const fixScript = (prompt: string) => () =>
+	answer(
+		prompt.includes(FIX_FIRST_ANSWER)
+			? JSON.stringify({ output: { answer: 4 } })
+			: 'The fixing prompt does not contain the first answer.',
+	);
+
 function chatCompletion(request: ChatRequest) {
 	const prompt = request.messages.findLast((message) => message.role === 'user')?.content;
-	const script = typeof prompt === 'string' ? SCRIPTS[prompt] : undefined;
+	const script =
+		typeof prompt !== 'string'
+			? undefined
+			: prompt.startsWith(FIX_REQUEST_START)
+				? fixScript(prompt)
+				: SCRIPTS[prompt];
 	if (script === undefined)
 		throw new Error(`The mock OpenAI server has no script for ${String(prompt)}`);
 	const message = script(request);
@@ -234,7 +258,11 @@ async function additionalDataFactory(
 // Workflows
 // ---------------------------------------------------------------------------
 
-type SubNode = Parameters<typeof v1Workflow>[0][number] & { connectionType: NodeConnectionType };
+type SubNode = Parameters<typeof v1Workflow>[0][number] & {
+	connectionType: NodeConnectionType;
+	/** The node that the sub-node connects to. The default is the AI Agent. */
+	connectTo?: string;
+};
 
 /** An AI Agent with the OpenAI Chat Model and `subNodes`. */
 function agentV1Workflow(
@@ -248,9 +276,9 @@ function agentV1Workflow(
 			ai_languageModel: [[{ node: 'AI Agent', type: 'ai_languageModel', index: 0 }]],
 		},
 	};
-	for (const { name, connectionType } of subNodes) {
+	for (const { name, connectionType, connectTo = 'AI Agent' } of subNodes) {
 		connections[name] = {
-			[connectionType]: [[{ node: 'AI Agent', type: connectionType, index: 0 }]],
+			[connectionType]: [[{ node: connectTo, type: connectionType, index: 0 }]],
 		};
 	}
 	return v1Workflow(
@@ -271,7 +299,7 @@ function agentV1Workflow(
 				parameters: { model: { __rl: true, mode: 'list', value: 'gpt-4.1-mini' }, options: {} },
 				credentials: { openAiApi: { id: 'openai', name: 'OpenAI' } },
 			},
-			...subNodes.map(({ connectionType: _, ...node }) => node),
+			...subNodes.map(({ connectionType: _, connectTo: __, ...node }) => node),
 		],
 		connections,
 	);
@@ -331,6 +359,63 @@ const outputParserV1Workflow = () =>
 				typeVersion: 1.3,
 				parameters: { schemaType: 'fromJson', jsonSchemaExample: '{ "answer": 4 }' },
 				connectionType: 'ai_outputParser',
+			},
+		],
+		{ hasOutputParser: true },
+	);
+
+/** A second OpenAI Chat Model, for the output parser to fix the answer with. */
+const fixModel = (connectTo: string): SubNode => ({
+	id: 'fix-model',
+	name: 'Fix Model',
+	type: OPENAI_CHAT_MODEL_TYPE,
+	typeVersion: 1.2,
+	parameters: { model: { __rl: true, mode: 'list', value: 'gpt-4.1-mini' }, options: {} },
+	credentials: { openAiApi: { id: 'openai', name: 'OpenAI' } },
+	connectionType: 'ai_languageModel',
+	connectTo,
+});
+
+/** The Structured Output Parser with "Auto-Fix Format" on, and its own model. */
+const structuredAutoFixV1Workflow = () =>
+	agentV1Workflow(
+		FIX_PROMPT,
+		[
+			{
+				id: 'parser',
+				name: 'Structured Output Parser',
+				type: STRUCTURED_OUTPUT_PARSER_TYPE,
+				typeVersion: 1.3,
+				parameters: { schemaType: 'fromJson', jsonSchemaExample: '{ "answer": 4 }', autoFix: true },
+				connectionType: 'ai_outputParser',
+			},
+			fixModel('Structured Output Parser'),
+		],
+		{ hasOutputParser: true },
+	);
+
+/** The Auto-fixing Output Parser, with its own model and a Structured Output Parser. */
+const autofixingV1Workflow = () =>
+	agentV1Workflow(
+		FIX_PROMPT,
+		[
+			{
+				id: 'autofixing-parser',
+				name: 'Auto-fixing Output Parser',
+				type: AUTOFIXING_OUTPUT_PARSER_TYPE,
+				typeVersion: 1,
+				parameters: { options: {} },
+				connectionType: 'ai_outputParser',
+			},
+			fixModel('Auto-fixing Output Parser'),
+			{
+				id: 'parser',
+				name: 'Structured Output Parser',
+				type: STRUCTURED_OUTPUT_PARSER_TYPE,
+				typeVersion: 1.3,
+				parameters: { schemaType: 'fromJson', jsonSchemaExample: '{ "answer": 4 }' },
+				connectionType: 'ai_outputParser',
+				connectTo: 'Auto-fixing Output Parser',
 			},
 		],
 		{ hasOutputParser: true },
@@ -432,6 +517,7 @@ const LANGCHAIN_NODE_TYPES = [
 	REDIS_MEMORY_TYPE,
 	MONGODB_MEMORY_TYPE,
 	STRUCTURED_OUTPUT_PARSER_TYPE,
+	AUTOFIXING_OUTPUT_PARSER_TYPE,
 	CODE_TOOL_TYPE,
 	THINK_TOOL_TYPE,
 	MCP_CLIENT_TOOL_TYPE,
@@ -576,6 +662,23 @@ describe('AI Agent sub-nodes (integration)', () => {
 
 		expect(await agentOutputOnEngineV2(outputParserV1Workflow())).toEqual(v1Items);
 	});
+
+	it.each([
+		{
+			label: 'Structured Output Parser with Auto-Fix Format on',
+			workflow: structuredAutoFixV1Workflow,
+		},
+		{ label: 'Auto-fixing Output Parser', workflow: autofixingV1Workflow },
+	])(
+		'fixes the final answer with the model of the $label on engine v2, with the same AI Agent output as engine v1',
+		async ({ workflow }) => {
+			const v1Items = await agentOutputOnEngineV1(workflow());
+			// The mock server gives valid JSON only when the parser asks its own model for a fix.
+			expect(v1Items).toEqual(output({ output: { answer: 4 } }));
+
+			expect(await agentOutputOnEngineV2(workflow())).toEqual(v1Items);
+		},
+	);
 
 	it('runs one Code Tool call on engine v2, with the same AI Agent output as engine v1', async () => {
 		const v1Items = await agentOutputOnEngineV1(codeToolV1Workflow());

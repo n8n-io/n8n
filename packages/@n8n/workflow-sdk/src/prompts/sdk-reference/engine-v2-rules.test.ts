@@ -29,6 +29,8 @@ describe('getEngineV2BuildRules', () => {
 		);
 		expect(line).toContain('`@n8n/n8n-nodes-langchain.memoryBufferWindow`');
 		expect(line).not.toContain('memoryPostgresChat');
+		expect(line).toContain('`@n8n/n8n-nodes-langchain.outputParserItemList`');
+		expect(line).not.toContain('outputParserAutofixing');
 		expect(line).toContain(
 			'`tool()`: every node whose type starts with `@n8n/n8n-nodes-langchain.vectorStore`',
 		);
