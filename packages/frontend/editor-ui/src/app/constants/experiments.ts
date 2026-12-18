@@ -1,4 +1,6 @@
 import {
+	AGENT_SAFE_TESTING_FLAG,
+	AGENT_SAFE_TESTING_TEST_VARIANT,
 	AGENTS_N8N_CHAT_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG_VARIANT,
@@ -225,6 +227,12 @@ export const MCP_PREFERENCES_ENTRY_POINTS_EXPERIMENT = createExperiment(
 
 export const AGENTS_INVOCATION_STEP_EXPERIMENT = createExperiment('153_agents_invocation_step');
 
+/** A/B test. The `test` arm runs agent test chats safely: sends and changes are held. */
+export const AGENT_SAFE_TESTING_EXPERIMENT = createExperiment(AGENT_SAFE_TESTING_FLAG, {
+	control: 'control',
+	test: AGENT_SAFE_TESTING_TEST_VARIANT,
+});
+
 export const AGENT_TEST_SCENARIOS_EXPERIMENT = createExperiment('156_agent_test_scenarios');
 
 /** Boolean flag. Shows the new model picker in the agent builder. */
@@ -382,6 +390,7 @@ export const EXPERIMENTS_TO_TRACK = [
 	AGENTS_N8N_CHAT_EXPERIMENT.name,
 	QUICKJS_EXPRESSION_SHADOW_EXPERIMENT.name,
 	AGENTS_INVOCATION_STEP_EXPERIMENT.name,
+	AGENT_SAFE_TESTING_EXPERIMENT.name,
 	AGENT_TEST_SCENARIOS_EXPERIMENT.name,
 	AGENT_MODEL_PICKER_EXPERIMENT.name,
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)

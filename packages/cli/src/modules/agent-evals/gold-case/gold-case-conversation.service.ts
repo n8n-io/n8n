@@ -43,6 +43,11 @@ export interface GoldCaseConversationOptions {
 	abortSignal?: AbortSignal;
 	/** Runs every turn of the agent on this model and credential. The simulated user keeps the saved model. */
 	modelOverride?: ModelOverride;
+	/**
+	 * The safe testing flag of the user, when the caller already read it. Every turn runs with this
+	 * value. When it is absent, each turn reads the flag.
+	 */
+	safeTestingEnabled?: boolean;
 }
 
 /**
@@ -92,6 +97,7 @@ export class GoldCaseConversationRunner {
 				sessionId,
 				abortSignal: options.abortSignal,
 				modelOverride: options.modelOverride,
+				safeTestingEnabled: options.safeTestingEnabled,
 			},
 		);
 		const result = await runSimulatedConversation({

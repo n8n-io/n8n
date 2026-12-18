@@ -98,14 +98,54 @@ export class GymSimulationBackend implements SimulationBackend {
 		if (!gym) throw new UnexpectedError(GYM_MISSING);
 		// A new world after a restart must not reuse a tenant a previous world held.
 		const tenant = await gym.openTenant(`agent-test-${input.testChatId}-${randomUUID()}`);
+		return this.worldOf(gym, tenant, input.providers);
+	}
+
+	async saveWorld(worldId: string): Promise<string | undefined> {
+		const tenant = this.tenants.get(worldId);
+		if (!tenant) throw new UnexpectedError('The test world is closed.');
+		return tenant.export ? await beforeDeadline(tenant.export()) : undefined;
+	}
+
+	async restoreWorld(
+		worldId: string,
+		saved: unknown,
+		{ providers }: SimulatorScope = {},
+	): Promise<SimulationWorld> {
+		const gym = this.gymProvider.get();
+		if (!gym) throw new UnexpectedError(GYM_MISSING);
+		if (!gym.importTenant) {
+			throw new OperationalError('The test world of this instance cannot restore a saved world.');
+		}
+		// This main can still hold an older copy of the world. The Gym cannot import a tenant ID
+		// that is in use, so the older copy closes first.
+		await this.closeWorld(worldId);
+		const importing = gym.importTenant(worldId, saved);
+		try {
+			return this.worldOf(gym, await beforeDeadline(importing), providers);
+		} catch (error) {
+			// The import cannot stop. A tenant that it opens after the deadline is closed at once.
+			void importing.then(
+				async (late) => await late.close(),
+				() => undefined,
+			);
+			throw error;
+		}
+	}
+
+	private worldOf(
+		gym: AgentSimulationGym,
+		tenant: AgentSimulationGymTenant,
+		providers: string[] | undefined,
+	): SimulationWorld {
 		this.tenants.set(tenant.id, tenant);
 		return {
 			worldId: tenant.id,
 			backend: this.id,
 			handleRequest: async (request, call) =>
-				await this.handleRequest(gym, tenant, request, { ...call, providers: input.providers }),
+				await this.handleRequest(gym, tenant, request, { ...call, providers }),
 			credentialValues: async (credentialType, call) =>
-				await this.credentialValues(gym, tenant, credentialType, input.providers, call?.signal),
+				await this.credentialValues(gym, tenant, credentialType, providers, call?.signal),
 		};
 	}
 

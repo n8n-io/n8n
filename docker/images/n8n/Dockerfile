@@ -51,11 +51,12 @@ RUN set -eu; \
     apk add --no-cache patch; \
     patch --batch --forward --fuzz=0 -p1 < /tmp/npm-compat/tar.patch; \
     rm -rf node_modules/tar node_modules/glob node_modules/minimatch node_modules/path-scurry \
-        node_modules/@isaacs/fs-minipass node_modules/chownr node_modules/yallist
+        node_modules/@isaacs/fs-minipass node_modules/chownr node_modules/yallist node_modules/brace-expansion
 # Reuse the locked packages from the deployed app, without a second registry install.
 COPY ./compiled/node_modules/.pnpm/tar@8.1.6/node_modules/tar ./node_modules/tar
 COPY ./compiled/node_modules/.pnpm/glob@14.0.9/node_modules/glob ./node_modules/glob
 COPY ./compiled/node_modules/.pnpm/minimatch@11.0.12/node_modules/minimatch ./node_modules/minimatch
+COPY ./compiled/node_modules/.pnpm/brace-expansion@5.0.13/node_modules/brace-expansion ./node_modules/brace-expansion
 COPY ./compiled/node_modules/.pnpm/path-scurry@3.0.3/node_modules/path-scurry ./node_modules/path-scurry
 COPY ./compiled/node_modules/.pnpm/@isaacs+nonrecursive-glob-match@1.1.0/node_modules/@isaacs/nonrecursive-glob-match ./node_modules/@isaacs/nonrecursive-glob-match
 RUN --network=none node /tmp/npm-compat/sync-deps.mjs && sh /tmp/npm-compat/check.sh

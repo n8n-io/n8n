@@ -1,6 +1,5 @@
 import { EventService, EventRelay } from '@n8n/backend-services';
 import { UserRepository } from '@n8n/db';
-import { Redactable } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 import type { JsonValue, RelatedAgentRun, WorkflowExecuteMode } from 'n8n-workflow';
@@ -14,6 +13,7 @@ import type { EventNamesAuditType } from '@/eventbus/event-message-classes';
 import { EventMessageGeneric } from '@/eventbus/event-message-classes/event-message-generic';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import type { RelayEventMap, UserLike, WorkflowActionSource } from '@/events/maps/relay.event-map';
+import { Redactable } from '@/events/relays/redactable';
 import type {
 	PolicyAttachment,
 	PolicyRule,
@@ -137,6 +137,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'workflow-unarchived': (event) => this.workflowUnarchived(event),
 			'agent-archived': (event) => this.agentArchived(event),
 			'mcp-server-published': (event) => this.mcpServerPublished(event),
+			'mcp-server-unpublished': (event) => this.mcpServerUnpublished(event),
 			'agent-unarchived': (event) => this.agentUnarchived(event),
 			'agent-service-account-created': (event) => this.agentServiceAccountCreated(event),
 			'agent-service-account-deleted': (event) => this.agentServiceAccountDeleted(event),
@@ -463,6 +464,19 @@ export class LogStreamingEventRelay extends EventRelay {
 	}: RelayEventMap['mcp-server-published']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.mcp-server.published',
+			payload: { userId, serverId, projectId, versionNumber, source },
+		});
+	}
+
+	private mcpServerUnpublished({
+		userId,
+		serverId,
+		projectId,
+		versionNumber,
+		source,
+	}: RelayEventMap['mcp-server-unpublished']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.mcp-server.unpublished',
 			payload: { userId, serverId, projectId, versionNumber, source },
 		});
 	}

@@ -19,7 +19,7 @@ export type Outcome = {
 	/** `success` or `error`, or the status of an engine as it is, for example `waiting`. */
 	status: string;
 	error?: { node: string; class: string };
-	/** The items of the nodes that have no outgoing connection, all runs and outputs. */
+	/** Items from all runs on outputs with no outgoing connection. */
 	terminal: Item[];
 	/** One entry for each run. */
 	nodes: Record<string, NodeRun[]>;
@@ -61,18 +61,6 @@ function normalizeRun(task: ITaskData): NodeRun {
 	};
 }
 
-/** The nodes with no outgoing connection, which hold the final output. */
-export function sinkNodes(parityCase: ParityCase): Set<string> {
-	const withOutgoing = new Set(
-		Object.entries(parityCase.workflow.connections)
-			.filter(([, byType]) => (byType.main ?? []).some((slot) => (slot?.length ?? 0) > 0))
-			.map(([source]) => source),
-	);
-	return new Set(
-		parityCase.workflow.nodes.map((node) => node.name).filter((name) => !withOutgoing.has(name)),
-	);
-}
-
 function runOrder(runData: IRunData): string[] {
 	return Object.entries(runData)
 		.flatMap(([node, tasks]) =>
@@ -107,12 +95,16 @@ export function normalize(raw: RawOutcome, parityCase: ParityCase): Outcome | un
 	if (raw.kind !== 'ran') return undefined;
 	const status = STATUS.get(raw.status) ?? raw.status;
 	const runData = status === 'error' ? withoutUnfinishedRuns(raw.runData) : raw.runData;
-	const sinks = sinkNodes(parityCase);
 	const nodes: Record<string, NodeRun[]> = {};
 	const terminal: Item[] = [];
 	for (const [name, tasks] of Object.entries(runData)) {
 		nodes[name] = tasks.map(normalizeRun);
-		if (sinks.has(name)) terminal.push(...nodes[name].flatMap((run) => run.outputs.flat()));
+		const connections = parityCase.workflow.connections[name]?.main;
+		for (const run of nodes[name]) {
+			for (const [output, items] of run.outputs.entries()) {
+				if (!connections?.[output]?.length) terminal.push(...items);
+			}
+		}
 	}
 	return {
 		status,

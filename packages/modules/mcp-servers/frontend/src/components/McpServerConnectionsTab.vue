@@ -32,7 +32,6 @@ const props = defineProps<{
 	loading: boolean;
 	/** The connections did not load. The tab offers a retry. */
 	loadFailed?: boolean;
-	/** The server has a tool, so the share page has something to list. */
 	canShare?: boolean;
 }>();
 
@@ -43,6 +42,13 @@ const toast = useToast();
 const rootStore = useRootStore();
 const { copyShareLink } = useMcpServerUrl();
 const shareDisabledReasonId = useId();
+const mustPublish = computed(() => props.server.publishState.status === 'unpublished');
+const canConnect = computed(() => mustPublish.value || props.canShare);
+const shareDisabledReason = computed(() =>
+	i18n.baseText(
+		mustPublish.value ? 'mcpServers.actions.share.unpublished' : 'mcpServers.actions.share.noTools',
+	),
+);
 
 const permissions = computed(() => getMcpServerPermissions(props.server.projectId));
 
@@ -254,26 +260,22 @@ const removeDescription = computed(() => {
 					<div :class="$style.emptyButtons">
 						<N8nTooltip
 							as-child
-							:disabled="canShare"
+							:disabled="canConnect"
 							:content="i18n.baseText('mcpServers.actions.share.noTools')"
 						>
 							<N8nButton
 								variant="outline"
 								icon="plug"
 								:label="i18n.baseText('mcpServers.actions.connect')"
-								:disabled="!canShare"
+								:disabled="!canConnect"
 								focusable-when-disabled
-								:aria-describedby="!canShare ? shareDisabledReasonId : undefined"
+								:aria-describedby="!canConnect ? shareDisabledReasonId : undefined"
 								data-test-id="mcp-server-connections-connect"
 								data-attr="mcp-server-connections-connect"
 								@click="emit('connect')"
 							/>
 						</N8nTooltip>
-						<N8nTooltip
-							as-child
-							:disabled="canShare"
-							:content="i18n.baseText('mcpServers.actions.share.noTools')"
-						>
+						<N8nTooltip as-child :disabled="canShare" :content="shareDisabledReason">
 							<N8nButton
 								variant="solid"
 								icon="share"
@@ -294,7 +296,7 @@ const removeDescription = computed(() => {
 						color="text-light"
 						data-test-id="mcp-server-connections-share-reason"
 					>
-						{{ i18n.baseText('mcpServers.actions.share.noTools') }}
+						{{ shareDisabledReason }}
 					</N8nText>
 				</div>
 			</template>
