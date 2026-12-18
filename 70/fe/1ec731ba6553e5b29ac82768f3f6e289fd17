@@ -1,0 +1,26 @@
+packages/cli/src/__tests__/load-nodes-and-credentials.test.ts
+  s_ecbd59a569d528::t_d9d189dbfd8009 248-267
+packages/cli/src/services/locales/__tests__/node-translations.service.test.ts
+  s_ecbd59a569d528::t_eb19f69c5b970d 261,269,289-297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "70fe1ec731ba6553e5b29ac82768f3f6e289fd17",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_ecbd59a569d528": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bcc1bdf0-7258-480a-a335-6832f597414a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}
