@@ -20,12 +20,12 @@ export const otelTestTraceRequestFieldDocs = {
 	exporterEndpoint: otelSettingsPublicFieldDocs.exporterEndpoint,
 	exporterTracingPath: otelSettingsPublicFieldDocs.exporterTracingPath,
 	exporterServiceName: {
-		description: 'The `service.name` resource attribute reported on the test span.',
+		description: 'The `service.name` resource attribute reported on the test span',
 		example: 'n8n',
 	},
 	exporterHeaders: otelSettingsPublicFieldDocs.exporterHeaders,
 	startupConnectivityTimeoutMs: {
-		description: 'How long, in milliseconds, to wait for the collector to respond.',
+		description: 'How long, in milliseconds, to wait for the collector to respond',
 		example: 2000,
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;

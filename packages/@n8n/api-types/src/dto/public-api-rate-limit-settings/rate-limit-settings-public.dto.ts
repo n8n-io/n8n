@@ -8,30 +8,30 @@ import { Z } from '../../zod-class';
 const fields = UpdatePublicApiRateLimitSettingsDto.schema.shape;
 
 const settingsFields = {
-	enabled: fields.enabled.openapi({ description: 'Whether Public API rate limiting is enabled.' }),
+	enabled: fields.enabled.openapi({ description: 'Whether Public API rate limiting is enabled' }),
 	globalReadLimit: fields.globalReadLimit.openapi({
 		description: 'Read requests allowed for one API key across all endpoints. Set 0 for no limit.',
 	}),
 	globalReadWindowSeconds: fields.globalReadWindowSeconds.openapi({
-		description: 'The window for the global read limit, in seconds.',
+		description: 'The window for the global read limit, in seconds',
 	}),
 	globalWriteLimit: fields.globalWriteLimit.openapi({
 		description: 'Write requests allowed for one API key across all endpoints. Set 0 for no limit.',
 	}),
 	globalWriteWindowSeconds: fields.globalWriteWindowSeconds.openapi({
-		description: 'The window for the global write limit, in seconds.',
+		description: 'The window for the global write limit, in seconds',
 	}),
 	endpointReadLimit: fields.endpointReadLimit.openapi({
 		description: 'Read requests allowed for one API key on one endpoint. Set 0 for no limit.',
 	}),
 	endpointReadWindowSeconds: fields.endpointReadWindowSeconds.openapi({
-		description: 'The window for the endpoint read limit, in seconds.',
+		description: 'The window for the endpoint read limit, in seconds',
 	}),
 	endpointWriteLimit: fields.endpointWriteLimit.openapi({
 		description: 'Write requests allowed for one API key on one endpoint. Set 0 for no limit.',
 	}),
 	endpointWriteWindowSeconds: fields.endpointWriteWindowSeconds.openapi({
-		description: 'The window for the endpoint write limit, in seconds.',
+		description: 'The window for the endpoint write limit, in seconds',
 	}),
 };
 

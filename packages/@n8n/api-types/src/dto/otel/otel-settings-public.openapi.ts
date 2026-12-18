@@ -8,7 +8,7 @@ export const otelSettingsPublicDescription =
 	'returned with their effective value. A write can repeat these values, but changing them returns 409.';
 
 export const otelSettingsPublicFieldDocs = {
-	enabled: { description: 'Whether OpenTelemetry tracing is enabled.', example: true },
+	enabled: { description: 'Whether OpenTelemetry tracing is enabled', example: true },
 	exporterProtocol: {
 		default: 'http/protobuf',
 		description:
@@ -35,7 +35,7 @@ export const otelSettingsPublicFieldDocs = {
 	},
 	exporterServiceName: {
 		minLength: 1,
-		description: 'The `service.name` resource attribute reported on every span.',
+		description: 'The `service.name` resource attribute reported on every span',
 		example: 'n8n',
 	},
 	exporterHeaders: {
@@ -49,7 +49,7 @@ export const otelSettingsPublicFieldDocs = {
 	tracesSampleRate: {
 		minimum: 0,
 		maximum: 1,
-		description: 'The ratio of traces to sample, between 0 (none) and 1 (all).',
+		description: 'The ratio of traces to sample, between 0 (none) and 1 (all)',
 		example: 1,
 	},
 	startupConnectivityTimeoutMs: {
@@ -61,7 +61,7 @@ export const otelSettingsPublicFieldDocs = {
 		example: 2000,
 	},
 	includeNodeSpans: {
-		description: 'Whether to emit a span for each node execution in addition to the workflow span.',
+		description: 'Whether to emit a span for each node execution in addition to the workflow span',
 		example: true,
 	},
 	emitWorkflowStartSpan: {
@@ -81,13 +81,13 @@ export const otelSettingsPublicFieldDocs = {
 	},
 	injectOutbound: {
 		description:
-			'Whether to inject trace context headers into outbound HTTP requests made by nodes.',
+			'Whether to inject trace context headers into outbound HTTP requests made by nodes',
 		example: true,
 	},
 	productionExecutionsOnly: {
 		description:
-			'When true, only production executions of published (active) workflows are traced, not ' +
-			'manual/test runs.',
+			'Whether to trace only production executions of published (active) workflows, not ' +
+			'manual/test runs',
 		example: true,
 	},
 } as const satisfies Record<string, ZodOpenAPIMetadata>;

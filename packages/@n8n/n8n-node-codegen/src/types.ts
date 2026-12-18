@@ -8,6 +8,7 @@ export interface Schema {
 	enum?: unknown[];
 	default?: unknown;
 	minimum?: number;
+	exclusiveMinimum?: boolean;
 	maximum?: number;
 	description?: string;
 	readOnly?: boolean;

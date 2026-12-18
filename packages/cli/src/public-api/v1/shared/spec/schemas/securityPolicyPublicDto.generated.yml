@@ -2,11 +2,11 @@ type: object
 properties:
   personalSpacePublishing:
     type: boolean
-    description: Whether members may publish workflows and agents from their personal space.
+    description: Whether members may publish workflows and agents from their personal space
     example: true
   personalSpaceSharing:
     type: boolean
-    description: Whether members may share workflows and credentials from their personal space.
+    description: Whether members may share workflows and credentials from their personal space
     example: true
   publishedPersonalWorkflowsCount:
     type: integer
@@ -32,7 +32,7 @@ properties:
           - off
           - production
           - all
-        description: Minimum execution-data redaction level enforced across the instance.
+        description: Minimum execution-data redaction level enforced across the instance
         example: production
     required:
       - floor
