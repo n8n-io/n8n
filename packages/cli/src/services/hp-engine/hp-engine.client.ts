@@ -31,6 +31,11 @@ import type {
 
 const execFileAsync = promisify(execFile);
 const MAX_COMPILED_CACHE_ENTRIES = 128;
+/**
+ * wfrt-rs runs the workflow inside `POST /_admin/executions` and answers when the run
+ * ends, so starting a run takes as long as the run itself: allow as long as `waitForRun`.
+ */
+const START_EXECUTION_TIMEOUT_MS = 60 * 60 * 1000;
 const DEFAULT_TENANT_ID = 'default';
 const VALID_TENANT_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const SCOPED_WORKFLOW_PREFIX_PATTERN = /^hp_[0-9a-f]{16}_/;
@@ -365,6 +370,7 @@ export class HpEngineClient {
 			'/_admin/executions',
 			JSON.stringify(payload),
 			'application/json',
+			START_EXECUTION_TIMEOUT_MS,
 		);
 		const text = await response.text().catch(() => '');
 		if (response.status === 409) {
