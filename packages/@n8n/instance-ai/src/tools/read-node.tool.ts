@@ -2,7 +2,7 @@
  * Experiment cleanup (P-GROX-1816 automation mining).
  *
  * `read_node` runs one node like `execute_node`, but only a read operation of a node
- * on a fixed list (`read-node-operations.ts`). Automation mining reads the user's tools with it,
+ * whose name reads (`read-node-operations.ts`). Automation mining reads the user's tools with it,
  * and the inline helpers of a mining run get it instead of `execute_node`, so a helper
  * cannot post, send, update or delete, whatever its task says.
  */
@@ -11,32 +11,35 @@ import { z } from 'zod';
 
 import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';
 import type { InstanceAiContext } from '../types';
-import { READ_NODE_APP_NAMES, READ_NODE_OPERATIONS } from './read-node-operations';
+import {
+	READ_NODE_BLOCKED_TYPES,
+	READ_NODE_PACKAGE_PREFIX,
+	READ_OPERATION_NAMES,
+} from './read-node-operations';
 import { DOMAIN_TOOL_IDS } from './tool-ids';
 
 /**
- * Why a node run is not a read on the list, or `undefined` when it is. The HTTP Request
- * node is never on the list: its method, pagination and redirect options can each send a
- * request, with the user's credential, somewhere a check of the URL does not see.
+ * Why a node run is not a read, or `undefined` when it is. The rule is in
+ * `read-node-operations.ts`: a node of n8n's own package, not blocked, with an
+ * operation whose name reads. A missing operation is refused, never left to the
+ * node's default, which often writes (Slack posts a message, Gmail sends one).
  */
 export function checkReadOnlyNodeRun(
 	nodeType: string,
 	parameters: Record<string, unknown>,
 ): string | undefined {
-	const resources = READ_NODE_OPERATIONS[nodeType];
-	if (!resources) {
-		return `read_node runs only ${Object.keys(READ_NODE_OPERATIONS).join(', ')}.`;
+	if (!nodeType.startsWith(READ_NODE_PACKAGE_PREFIX)) {
+		return "read_node runs only n8n's own nodes (n8n-nodes-base), not community or AI nodes.";
+	}
+	if (READ_NODE_BLOCKED_TYPES.has(nodeType)) {
+		return `read_node never runs ${nodeType}: it can send requests, run code or queries, or start workflows.`;
 	}
 	const { resource, operation } = parameters;
-	if (typeof resource !== 'string' || typeof operation !== 'string') {
-		return 'Set both `resource` and `operation` in the parameters: the defaults of this node write.';
+	if (typeof operation !== 'string' || (resource !== undefined && typeof resource !== 'string')) {
+		return 'Set `operation` (and `resource` when the node has one) in the parameters: the defaults of many nodes write.';
 	}
-	const operations = resources[resource];
-	if (!operations?.includes(operation)) {
-		const allowed = Object.entries(resources)
-			.map(([name, ops]) => `${name}: ${ops.join(', ')}`)
-			.join('; ');
-		return `${resource} ${operation} is not a read operation read_node allows. Allowed: ${allowed}.`;
+	if (!READ_OPERATION_NAMES.has(operation)) {
+		return `${operation} is not a read operation. read_node runs only: ${[...READ_OPERATION_NAMES].join(', ')}.`;
 	}
 	return undefined;
 }
@@ -67,10 +70,10 @@ const readNodeInputSchema = z.object({
 });
 
 const READ_NODE_DESCRIPTION =
-	`Run one read operation of the ${READ_NODE_APP_NAMES} nodes with the user's credential and return the items. ` +
-	'Only reads on a fixed list run: Slack channel history, replies and message search, Gmail messages and ' +
-	'threads, Notion pages, databases and blocks, Google Drive file search and Google Docs documents. Set `resource` and ' +
-	"`operation` explicitly. Read the node with `get_node_types` first. Use it to read the user's tools for " +
+	"Run one read operation of an n8n node (Slack, Gmail, Notion, Google Drive, Google Docs, Linear or another app) with the user's credential and return the items. " +
+	'Only operations with a read name run (get, getAll, list, search, read, history, replies and a few more); ' +
+	'HTTP Request, Code, database and community nodes never run. Set `operation` (and `resource`) explicitly. ' +
+	"Read the node with `get_node_types` first. Use it to read the user's tools for " +
 	'automation mining; it never posts, sends, updates or deletes.';
 
 /** The output limit of a read, in characters: a 30-day read needs more than the usual 5,000. */

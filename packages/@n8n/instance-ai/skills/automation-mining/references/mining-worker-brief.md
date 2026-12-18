@@ -58,7 +58,8 @@ Rules that do not bend:
   personal data into the ledger. A person appears only as the handle or role
   the source shows.
 - Who made it: for every unit, write who made each record (person, bot, app
-  ID, or unknown) and the field that shows it.
+  ID, or a guess: tool, person or either) and the field or reason that
+  shows it.
 - Counts come from listing. Never estimate.
 - An empty slice is a result. Report it as empty.
 
@@ -67,7 +68,13 @@ hand, items relayed between tools by a person, the same question answered
 again, items sorted by hand into the same buckets, rituals on a cadence, and
 an automation whose break a person keeps working around. Count work instances
 apart from units: five requests logged in one thread are five instances;
-three threads about one request are one. Not signals: anything seen once,
+three threads about one request are one. When posts under a person's name
+repeat a fixed shape (same headings, same order, same labels, or posted
+seconds after an event), mark the unit `shape: fixed` and name which parts
+are fixed and which vary; do not assume the person typed the fixed part.
+When a unit carries a date inside its text, log `dates: posted {date} ·
+in-text {date}`, plus the event date if the unit names its event. Not
+signals: anything seen once,
 social chatter, anything inferred from a tool's existence.
 
 ## Ledger format
@@ -77,7 +84,7 @@ social chatter, anything inferred from a tool's existence.
 read: {N} units, {first date} → {last date}; skipped: {what and why}
 
 ## Units
-- {id} · {date} · asked: {one line} · made by: {person | bot: name | app: id | unknown} · resolved by: {person role | named bot or workflow | nobody} · how: {one line} · tools: {list} · open: {yes/no}
+- {id} · {date} · asked: {one line} · made by: {person | bot: name | app: id | guess: tool, person or either · why} · resolved by: {person role | named bot or workflow | nobody} · how: {one line} · tools: {list} · open: {yes/no}
 
 ## Candidate patterns
 - {name} · units: {ids} · instances: {N listed, a lower bound, or unknown} · what repeats: {one line} · existing automation and how it is doing: {none | name · works | name · fails N of M} · what would kill it: {one line}

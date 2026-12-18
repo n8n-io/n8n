@@ -105,7 +105,10 @@ Check, do not assume:
 - `list_workflows`: the user's own workflows on this instance. These are the
   automation estate. A workflow whose name or nodes touch Slack, Gmail or
   Notion may already produce what you are about to read. Read one with
-  `get_workflow_as_code` only when a later record points at it.
+  `get_workflow_as_code` only when a later record points at it. This list
+  holds only this instance's workflows: the user may automate elsewhere (an
+  other n8n instance, Zapier, a tool's own rules). When it is empty, say "I
+  can see only this instance's workflows" rather than "nothing is automated".
 - Check access before asking where to read, with listing reads only, which
   return names and never content: Slack `channel` → `getAll`, Gmail `label` →
   `getAll`, Notion `dataSource` → `search` with no text and `simple` on
@@ -141,13 +144,13 @@ and passed the access check, and none for a tool that is not:
   options from the channel listing: it holds every public channel in the
   workspace, not the user's own. Set `freeTextLabel` to `Name channels`. Find
   the IDs of the channels the user names as the Slack section of
-  [mining sources](references/mining-sources.md) says, after the answer. When the user picks
-  the first option, search the last 30 days for their own messages after the
-  answer, and read the three channels where they post most; say which. Leave
-  direct messages out.
-- **Gmail**: a `single` question "Which mail should I read?" with "Sent mail
-  and mail sent to me" (default) and "Only one label". Drafts, spam and trash
-  are excluded in both.
+  [mining sources](references/mining-sources.md) says, after the answer. Leave
+  direct messages out. When the user picks the first option, rank their
+  channels after the answer, then confirm (below) before reading any.
+- **Gmail**: a `single` question "Which mail should I read?" with
+  "Conversations I replied to" (default) and "Only one label". Drafts, spam
+  and trash are excluded in both. Most mail sent to a person is notifications;
+  the threads they replied to are where their work is.
 - **Notion**: a `multi` question "Which pages or databases should I read?"
   with the databases the access check listed, and an option to name pages.
   A long running page (a daily log, a meeting notes page) is often the best
@@ -165,6 +168,17 @@ the user's consent to the scope: read only what it covers. If the user
 dismisses the question, read nothing. Say in one sentence what you would read
 and that you will start when they choose, then stop.
 
+**Confirm the Slack channels.** When the user picked "The channels where I
+post most", count their own messages per channel over the window with
+`message` → `search` (`from:me`), page by week until every message is counted
+(a cut-off search is not a count), and keep the channel IDs. Then make one
+more `ask_user` call before reading: a `multi` question "These are the
+channels where you post most. Which should I read?" with the top eight as
+options, each with its count, for example `#support (22)`, and
+`freeTextLabel` set to `Add channels`. Read what the user keeps and adds. This
+question counts as part of the where-to-read question, not as a question while
+reading.
+
 ### 3. First pass: one source, read whole, in its own unit
 
 Start at the source where work is requested, not announced: the channel or
@@ -174,6 +188,20 @@ window, top to bottom. Say what you read and what you could not. Sampling is
 what makes a miner miss tasks; if a source exceeds what you can read, split it
 by channel or by week, never skim. How to read each tool, and how to page:
 [mining sources](references/mining-sources.md).
+
+**Read the channel, not the user's messages.** A search for the user's own
+messages chooses where to read; it is never the read. Work usually starts
+with someone else's request, and only the channel history shows it. Read each
+chosen Slack channel whole with `channel` → `history`, week by week, newest
+week first. The same goes for Gmail: open the conversations, never judge from
+the list's snippets.
+
+**Never cut silently.** When a result says "showing X of Y items", read the
+rest with a narrower window before going on; a count or a read from part of a
+source is not a count or a read. Spend depth on conversations first: open
+the replies of threads with a real exchange (the user wrote in it, or three
+or more replies) before one-off posts. If a source is too big to finish, say
+which weeks you covered and which you did not.
 
 **How much one read shows.** A `read_node` result shows whole items, up to
 about 50,000 characters of JSON while this skill runs. Above that, the result
@@ -250,14 +278,21 @@ sources stay with you.
 
 ### 4. Shape check: the steering moment
 
-Stop before any deep work. Start the report (step 6). Then show the emerging
+Stop before any deep work. First settle every maker that one more read can
+settle: for a post you found by search, read it in `history` or `replies` and
+check its `bot_id` and `app_id`; for a template (below), check who posts it.
+When that read cannot settle it, the card gives a best guess with its reason. Start
+the report (step 6). Then show the emerging
 candidates as cards with real counts, at most seven, plus the trails that
 point to tools you have not read. A card is a numbered title and labelled
 lines, one or two plain sentences each:
 
 1. **Name**: the operation on the record, as a verb phrase
    - What happens: who does it, from what, into which record
-   - Made by: person, or the named bot, app or workflow, and how you know
+   - Made by: the person, or the named bot, app or workflow, and how you know;
+     when the maker fields do not settle it, a best guess: "probably a tool",
+     "probably {person}" or "{person} or a tool, not sure", with the reason in
+     one short clause
    - How often: N instances in M units over the window, or a lower bound
    - Already automated: only when something runs; name it and how it is doing
      (works · disputed · fails N of M · never ran)
@@ -271,8 +306,13 @@ which card it serves. Common trails: [mining trails](references/mining-trails.md
 
 Then ONE `ask_user` call: a `multi` question "Which ideas should I dig into?"
 with the card names (unpicked cards are dropped), and a `multi` question
-"Which other tools may I read?" with the trails and `None`. Set
-`freeTextLabel` to `You misread something`. A dropped card stays in the
+"Which other tools may I read?" with the trails and `None`. For each card
+whose maker is a guess because of a fixed shape
+([mining sources](references/mining-sources.md), *Same shape, unclear
+writer*), add a `single` question in the user's words: "These N {records} in
+{place} share one format. Do you write them, does a tool write them for
+you, or both?" with `I write them`, `A tool writes them`, `Both: a tool
+drafts, I edit`. Set `freeTextLabel` to `You misread something`. A dropped card stays in the
 report, struck, with the user's word as the reason. When you come back, show
 what their steer changed.
 
@@ -301,6 +341,15 @@ recorded with its reason:
 - *No human operation shown.* A topic, an alert, a broadcast, or a run of
   look-alike posts with no person acting in the unit is not a task. Narrow
   the line to the human part, or strike it.
+- *Same shape, unclear writer.* Look-alike records under a person's name count
+  only by the part that changes, and only once the writer is known: from the
+  maker fields or the user's answer at the shape check. If the answer is
+  "a tool writes them", treat it as *A machine made it*; if "both", the
+  person's operation is the edit.
+- *Dates inside the text.* When a record carries a date in its text, compare
+  it with the record's own time. A gap is a hint, never proof: the work may
+  happen earlier, or a tool may have stamped the date. When it matters, put
+  it in the Made by line as one short clause; otherwise leave it out.
 - *Something already does it, and does it well.* The person only checks,
   confirms, or occasionally corrects. Strike it, or keep it as an
   observation. **Covered and bad is different:** when the automation exists
@@ -331,7 +380,7 @@ Keep one report in this thread, started at the shape check and completed
 before the proposals: date, the user's answer, tools read with windows and unit
 counts, how many helpers read which slices, the cards as shown and the user's
 steer, the ledger with every instance list and every strike named
-(machine-made and user drops included), gaps (real, but not an automation),
+(machine-made and user drops included), the ranked list below the line (step 7b),
 proposals, and coverage. Send it as one message, collapsed under a short
 heading, before the verdict ask. The report lives in this thread only. When a
 later thread can read past conversations, it looks for it there first.
@@ -368,6 +417,26 @@ Close with coverage in two lines: what you read, and what you did not
 stats, copied from `readTotals` in your latest `read_node` result, never
 counted by you: reads, refused, failed, cut off, characters shown, and how
 many helpers you started.
+
+### 7b. Below the line: show what you killed, ranked
+
+Struck candidates are not hidden. After the proposals, list every candidate
+that reached the kill tests and did not become a proposal, ranked by how
+close it came, in three tiers:
+
+- **Near miss**: real, repeated, and the user's or the team's; killed by one
+  test only (a decision, no owner, already being built, the work lives in a
+  tool not read). Name the one test and what would flip it.
+- **Gap**: real, but not an automation (no owner, a decision nobody made,
+  missing docs). Say who could act.
+- **Rightly dropped**: other people's work, seen once, social, an automation
+  that works. One line each.
+
+For every near miss and gap give the instances (identifiers, count), why it
+ranked below the proposals, and the one fact that would promote it.
+
+This list is for information only: ask no questions about it. The user can
+still answer it in the free-text question below.
 
 ### 8. Verdicts, then build (only if asked)
 
@@ -428,6 +497,8 @@ Only looks like a task:
 
 - posts made by a bot, an app, or the user's own workflow, even under the
   user's name
+- look-alike posts under a person's name in a fixed format: the writer is
+  a guess until checked or asked (see *Same shape, unclear writer*)
 - alerts, reminders, broadcasts, scheduled notices, newsletters, receipts
 - a subject the channel returns to, solved differently each time
 - a decision: approving, prioritising, triaging, reviewing
@@ -442,11 +513,11 @@ channel." Four posts under the user's name, but each carries the app ID of
 the user's own n8n workflow, which a button in the tracker triggers. Already
 automated by the user; listed in the report as such, no slot.
 
-**Narrowed:** "Write the key points of each research call." A recorder bot
-writes the call summary into the notes database; the user edits a Key points
-section by hand after each call. The summary is machine-made and struck. The
-task is the key-point edit, three instances, one per call page, where the
-page history shows the user editing that section.
+**Narrowed:** "Write the comment on each weekly sales report." A scheduled
+workflow fills the report's numbers into a shared page; the user writes the
+Comment section by hand each week. The numbers are machine-made and struck.
+The task is the comment, four instances, one per report page, where the page
+history shows the user editing that section.
 
 **Built:** "Log each customer request from the support channel into the
 Requests database." Three threads, one carrying two requests, each with a

@@ -10,9 +10,9 @@ description: >-
 
 How to read each tool with `read_node`, how to page, and how to tell who made
 a record. Call `get_node_types` for each node first, as for any node you
-configure. `read_node` runs only reads on a fixed list, and only when the
-parameters name both `resource` and `operation`: the defaults of these nodes
-write, so a missing one is refused.
+configure. `read_node` runs only operations with a read name, and only when the
+parameters name the `operation` (and the `resource` when the node has one):
+the defaults of these nodes often write, so a missing one is refused.
 
 ## How much one read shows, and how to page
 
@@ -38,19 +38,37 @@ For every record that might count as human work:
    `get_workflow_as_code` and compare its output with the record: same
    channel, same shape, same time of day. A match means the user's workflow
    made it, even when the record shows the user's name.
-3. **The shape over time.** Posts at the same minute every day, or identical
+3. **Same shape, unclear writer.** Look-alike records under a person's name
+   (the same sections in the same order, the same labels, about the same
+   length) may come from a tool working for that person, even when no maker
+   field shows one. Do not count them as the person's work until the writer
+   is known.
+   - The same shape from several people is a team routine, not this user's
+     habit.
+   - Split each record into the part that stays the same and the part that
+     changes. Only the part that changes can be the person's work.
+   - When the maker fields do not settle it, ask the user once per shape at
+     the shape check (SKILL.md step 4). Until they answer, the card shows a
+     best guess with its reason.
+
+   **Dates inside the text.** When a record carries a date in its text,
+   compare it with the record's own time. When they differ, put it in the
+   card's Made by line as the reason, in one short clause, for example "the
+   date in the text is 3 days before the post". It is a hint, not proof.
+   When the dates match, or the gap changes nothing, leave it out.
+4. **The shape over time.** Posts at the same minute every day, or identical
    structure every time, point to a schedule. This alone is a hint, never
-   proof: write the maker as unknown and say why.
+   proof: write the maker as a guess and say why.
 
 Write the maker on every ledger line: `person`, `bot: <name>`,
-`app: <name or ID>`, `workflow: <workflow name>`, or `unknown`.
+`app: <name or ID>`, `workflow: <workflow name>`, or a best guess: `guess: tool`, `guess: person`, or `guess: either`, with the reason.
 
 ## Slack
 
-- **Read:** `channel` → `history` for each chosen channel in the window, with a
-  small limit; `channel` → `replies` for the threads you open; `channel` →
-  `getAll` to list channels; `message` → `search` for the user's own messages
-  (`from:` the user) when ranking channels.
+- **Read:** `channel` → `history` for each chosen channel, week by week
+  (`oldest` and `latest`), newest week first; `channel` → `replies` for the
+  threads you open; `message` → `search` for the user's own messages
+  (`from:me`) only to rank channels and find IDs, never as the read.
 - **Channel IDs:** `history` and `replies` need a channel ID; a name returns
   `channel_not_found`. The node takes no channel names. Never page through
   `channel` → `getAll` to find an ID: a company workspace has thousands of
@@ -76,10 +94,13 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
 
 ## Gmail
 
-- **Read:** `thread` → `getAll` with a search query, for example
-  `newer_than:30d -in:drafts -in:spam -in:trash (in:sent OR to:me)`, to list
-  conversations cheaply; then `thread` → `get` with simplified output on for
-  each conversation you open. Never turn simplified output off: one raw email
+- **Read:** `thread` → `getAll` with a search query to list conversations
+  cheaply; then `thread` → `get` with simplified output on for each
+  conversation, and read the conversation, not the list's snippet. For
+  "Conversations I replied to", query `newer_than:30d in:sent -in:drafts`;
+  a thread you find this way holds what arrived and what the user answered.
+  Leave out notification senders (no-reply addresses, Linear, calendar,
+  newsletters) unless the user replies to them. Never turn simplified output off: one raw email
   is larger than the limit and shows nothing.
 - **Unit:** the conversation (thread ID).
 - **Maker fields:** the simplified output keeps only From, To, Cc, Bcc and
@@ -88,7 +109,7 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
   address, the same subject every time, no reply typed by a person in the
   conversation. In the user's sent mail, a message one of their workflows
   sent often has a fixed subject; check the workflow list. When none of these
-  settles it, write the maker as unknown.
+  settles it, write the maker as a guess with its reason.
 
 ## Notion
 
@@ -129,9 +150,23 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
   does after it (a summary posted, a ticket filed), may be the task. See the
   meeting trail in [mining trails](mining-trails.md).
 
+## Linear
+
+- **Read:** `issue` → `get` with the issue ID found in a Slack post or an
+  email (for example GRO-123). It returns the title, description, state,
+  assignee, creator, team and cycle. Do not use `issue` → `getAll`: it takes
+  no filter and pages through the whole workspace. The node cannot read
+  comments. Credential: `linearOAuth2Api`, with `authentication` set to
+  `oAuth2`.
+- **Use:** follow links from what you read, to settle what an issue is and
+  who created it (a person or an integration). Linear is a trail, not a
+  first source.
+
 ## Other connected tools
 
-A trail may point at a tool beyond these, such as Linear. `read_node` does
-not run those nodes, nor the HTTP Request node. Name the trail in the report and
-in coverage, with what reading it would settle; do not read it with
-`execute_node`.
+`read_node` runs the read operations of any n8n node (operations named get,
+getAll, list, search, read, history, replies and a few more), so a trail to
+another connected tool, such as Jira or Google Sheets, can be read after the
+user agrees at the shape check. Read the node with `get_node_types` first and
+set `resource` and `operation`. It never runs HTTP Request, Code, database or
+community nodes. Never read a tool with `execute_node`.
