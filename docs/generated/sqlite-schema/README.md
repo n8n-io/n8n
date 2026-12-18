@@ -204,7 +204,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [workflow_builder_session](workflow_builder_session.md) | 9 |  | table |
 | [workflow_dependency](workflow_dependency.md) | 9 |  | table |
 | [workflow_entity](workflow_entity.md) | 20 |  | table |
-| [workflow_history](workflow_history.md) | 12 |  | table |
+| [workflow_history](workflow_history.md) | 13 |  | table |
 | [workflow_publication_outbox](workflow_publication_outbox.md) | 8 |  | table |
 | [workflow_publication_retry_state](workflow_publication_retry_state.md) | 6 |  | table |
 | [workflow_publication_trigger_status](workflow_publication_trigger_status.md) | 8 |  | table |
@@ -2689,6 +2689,7 @@ erDiagram
   TEXT connections
   datetime_3_ createdAt
   TEXT description
+  BOOLEAN isDisposable
   varchar_128_ name
   TEXT nodeGroups
   TEXT nodes

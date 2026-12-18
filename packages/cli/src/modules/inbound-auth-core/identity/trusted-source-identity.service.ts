@@ -31,12 +31,16 @@ import {
 } from '@n8n/permissions';
 import { UnexpectedError } from '@n8n/errors';
 
+import { isServiceAccountsFeatureEnabled } from '@/services/service-accounts-flag';
+
 import type { TrustedSourceIdentityEntity } from '../database/entities/trusted-source-identity.entity';
 import {
 	type InsertTrustedSourceIdentityRow,
 	TrustedSourceIdentityRepository,
 } from '../database/repositories/trusted-source-identity.repository';
 import { translateClaims } from './external-identity';
+
+const UNLINKED_SERVICE_DETAIL = 'no account is linked to this service identity';
 
 // Stamp at most once a day so a busy caller does not write on every request.
 function isStale(lastSeenAt: Date | null): boolean {
@@ -387,9 +391,13 @@ export class TrustedSourceIdentityService extends IdentityService {
 		source: TrustedSource,
 		external: ExternalIdentity,
 	): Promise<Result<Principal>> {
-		const result = await this.txRunner.run({}, async (ctx) => {
+		const result = await this.txRunner.run({}, async (ctx): Promise<Resolved> => {
 			const binding = await this.identities.findBySubject(source.id, external.subject, ctx);
 			if (binding !== null) return await this.acceptBinding(source, binding, external.raw, ctx);
+			// A machine identity never becomes a person: no email link, and no person is created.
+			if (external.kind === 'service') {
+				return { ok: false, reason: 'provision-refused', detail: UNLINKED_SERVICE_DETAIL };
+			}
 			return await this.linkOrProvision(source, external, ctx);
 		});
 		if (result.ok) {
@@ -404,7 +412,13 @@ export class TrustedSourceIdentityService extends IdentityService {
 		const { source } = verified;
 		const identity = source.config.identity;
 
-		const translated = await translateClaims(verified.claims, identity.claimMapping, this.logger);
+		// The flag is read on each request, not once at start.
+		const translated = await translateClaims(
+			verified.claims,
+			identity.claimMapping,
+			this.logger,
+			isServiceAccountsFeatureEnabled(),
+		);
 
 		if (!translated.ok) return translated;
 
