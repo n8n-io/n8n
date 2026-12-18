@@ -89,9 +89,8 @@
 			// Vize 0.715.0 read `@n8n/tournament` from its source files and not from its declaration
 			// files, and then reported a directive in that source as unused (TS2578). These entries
 			// point the type check at the declaration files that the `types` conditions of the package
-			// name. The
-			// subpath entry is necessary too: `n8n-workflow` imports `@n8n/tournament/transform`. The
-			// entries use the real path of the package and not the `node_modules` link, because
+			// name. The subpath entry is necessary too: `n8n-workflow` imports `@n8n/tournament/transform`.
+			// The entries use the real path of the package and not the `node_modules` link, because
 			// `n8n-workflow` reads it through the real path. Two paths give two copies of `Tournament`.
 			"@n8n/tournament": ["../../@n8n/tournament/dist/index.d.ts"],
 			"@n8n/tournament/*": ["../../@n8n/tournament/dist/*.d.ts"]
