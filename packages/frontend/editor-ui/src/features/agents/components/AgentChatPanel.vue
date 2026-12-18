@@ -2324,7 +2324,7 @@ onBeforeUnmount(() => {
 										:class="$style.jobProgress"
 										size="small"
 										color="text-light"
-										aria-hidden="true"
+										aria-live="off"
 									>
 										{{
 											wakeup.isNewSession
