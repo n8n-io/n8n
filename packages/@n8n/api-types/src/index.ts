@@ -1320,6 +1320,7 @@ export type {
 	ToolTestKind,
 	ToolTestCapability,
 	AgentTestRunResetResponse,
+	AgentTestWorldLookupResponse,
 	AgentTestRunToolsResponse,
 	AgentTestRunCommitRequest,
 	AgentTestRunCommitActionStatus,

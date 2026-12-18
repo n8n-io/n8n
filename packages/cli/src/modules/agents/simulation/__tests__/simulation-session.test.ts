@@ -1309,3 +1309,76 @@ describe('SimulationSession held actions and read-through', () => {
 		expect(session.getHeldAction('tc-read-2')).toBeUndefined();
 	});
 });
+
+describe('SimulationSession.routeLookup', () => {
+	const request = { url: 'https://slack.com/api/conversations.list', method: 'GET' } as const;
+
+	function lookUp(world: SimulationWorld | undefined) {
+		const session = new SimulationSession({
+			testChatId: 'chat-1',
+			world,
+			unavailableDetail: 'The simulator could not start.',
+			capabilities: [],
+		});
+		const additionalData = mock<IWorkflowExecuteAdditionalData>();
+		const lookup = session.routeLookup(additionalData);
+		return { additionalData, lookup };
+	}
+
+	it('answers a lookup from the state of the world, and marks it as a lookup', async () => {
+		const world = makeWorld({
+			outcome: 'served',
+			source: 'world_state',
+			status: 200,
+			body: { ok: true, channels: [] },
+		});
+		const { additionalData, lookup } = lookUp(world);
+
+		await expect(additionalData.evalLlmMockHandler!(request, slackNode)).resolves.toEqual({
+			body: { ok: true, channels: [] },
+			headers: {},
+			statusCode: 200,
+		});
+		expect(world.handleRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ protocol: 'http', method: 'GET', url: request.url }),
+			expect.objectContaining({ nodeType: 'n8n-nodes-base.slack', lookup: true }),
+		);
+		expect(lookup.failure()).toBeUndefined();
+	});
+
+	it.each<[string, SimulationWorld | undefined, string]>([
+		[
+			'a made-up reply',
+			makeWorld({ outcome: 'served', source: 'made_up', status: 200, body: {} }),
+			'The test world does not have this list yet.',
+		],
+		[
+			'an unsupported request',
+			makeWorld({ outcome: 'unsupported', detail: 'No route.' }),
+			'No route.',
+		],
+		['a chat without a world', undefined, 'The simulator could not start.'],
+	])('fails the lookup on %s', async (_case, world, detail) => {
+		const { additionalData, lookup } = lookUp(world);
+
+		await expect(additionalData.evalLlmMockHandler!(request, slackNode)).rejects.toThrow(detail);
+		expect(lookup.failure()).toBe(detail);
+	});
+
+	it('refuses a request that would leave for the network', async () => {
+		const { additionalData, lookup } = lookUp(makeWorld({ outcome: 'unsupported' }));
+
+		await expect(
+			additionalData.nodeRequestGuard!(request, slackNode, { library: 'axios', options: request }),
+		).rejects.toThrow('The test world does not answer this request.');
+		expect(lookup.failure()).toBe('The test world does not answer this request.');
+	});
+
+	it('gives placeholder credentials, never the stored ones', async () => {
+		const { additionalData } = lookUp(makeWorld({ outcome: 'unsupported' }));
+
+		await expect(
+			additionalData.credentialsHelper.getCredentials({ id: 'cred-1', name: 'Slack' }, 'slackApi'),
+		).rejects.toThrow('A test run does not read stored credentials.');
+	});
+});

@@ -12224,6 +12224,8 @@
 	"agents.tools.install.unresolved.title": "Couldn't add the installed tool",
 	"agents.tools.install.unresolved.message": "The node was installed but isn't available yet. Try reloading the page.",
 	"agents.tools.mcp.added": "MCP server added",
+	"agents.toolConfig.testWorldListStale": "The test chat changed. Open the list again.",
+	"agents.toolConfig.testWorldListHint": "In a test chat, these lists come from the test world, not from the real service. {hint}",
 	"agents.toolConfig.workflow.description": "When to use this workflow",
 	"agents.toolConfig.workflow.description.placeholder": "Explain to the agent when to use this workflow and what it does",
 	"agents.toolConfig.workflow.description.hint": "The LLM reads this to decide when to call the workflow.",

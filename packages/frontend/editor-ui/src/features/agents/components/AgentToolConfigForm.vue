@@ -31,6 +31,7 @@ import {
 	updateWorkflowToolRef,
 } from '../composables/useAgentToolRefAdapter';
 import { nodeToMcpServer } from '../composables/useMcpServerAdapter';
+import { useTestWorldNodeParameterLists } from '@/features/agents/composables/useTestWorldNodeParameterLists';
 import { isRestrictedByInlineTool } from '../utils/validationIssues';
 import { hitlMcpServerKey, hitlToolKey } from '../utils/hitlConfiguration';
 import type {
@@ -427,6 +428,13 @@ function handleNodeNameUpdate(name: string) {
 	nodeName.value = name;
 }
 
+// Only a node tool reaches its service through the lists. An MCP server lists its own tools.
+const { hint: testWorldListHint } = useTestWorldNodeParameterLists(() =>
+	initialNode.value && toolModalData.value?.toolRef.type === 'node'
+		? toolModalData.value.agentId
+		: undefined,
+);
+
 const credentialListeners = effectScope(true);
 credentialListeners.run(() => {
 	listenForCredentialChanges({
@@ -459,6 +467,13 @@ defineExpose({ canSave, confirm, getToolDraft, remove, changeTitle });
 			data-test-id="inline-restricted-tool-callout"
 		>
 			{{ i18n.baseText('agents.toolConfig.restrictedInlineTool' as BaseTextKey) }}
+		</N8nCallout>
+		<N8nCallout v-if="testWorldListHint" theme="info" data-test-id="test-world-list-hint">
+			{{
+				i18n.baseText('agents.toolConfig.testWorldListHint', {
+					interpolate: { hint: testWorldListHint },
+				})
+			}}
 		</N8nCallout>
 		<N8nText
 			v-if="submitCount && !canSave"

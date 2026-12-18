@@ -55,6 +55,10 @@ import type {
 	AgentTaskConfig,
 	AgentTaskDto,
 	AgentTestRunResetResponse,
+	AgentTestWorldLookupResponse,
+	AgentTestWorldOptionsRequestDto,
+	AgentTestWorldResourceLocatorRequestDto,
+	AgentTestWorldResourceMapperFieldsRequestDto,
 	AgentTestRunToolsResponse,
 	AgentIntegrationSettings,
 	AgentCatalogModel,
@@ -79,6 +83,11 @@ import { getFullApiResponse, makeRestApiRequest, request } from '@n8n/rest-api-c
 import type { IRestApiContext } from '@n8n/rest-api-client';
 import { isRecord } from '@n8n/utils/is-record';
 import { UnexpectedError } from '@n8n/errors';
+import type {
+	INodeListSearchResult,
+	INodePropertyOptions,
+	ResourceMapperFields,
+} from 'n8n-workflow';
 import type { AgentListItem } from '../agent.types';
 import type {
 	AgentCreationResource,
@@ -1403,6 +1412,28 @@ export const resetAgentTestRun = async (
 		'POST',
 		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/reset`,
 		{ sessionId },
+	);
+};
+
+/** The node setting lists that the world of a test chat answers, by the name of each route. */
+interface AgentTestWorldLists {
+	options: [AgentTestWorldOptionsRequestDto, INodePropertyOptions[]];
+	'resource-locator-results': [AgentTestWorldResourceLocatorRequestDto, INodeListSearchResult];
+	'resource-mapper-fields': [AgentTestWorldResourceMapperFieldsRequestDto, ResourceMapperFields];
+}
+
+export const getAgentTestWorldList = async <K extends keyof AgentTestWorldLists>(
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	list: K,
+	payload: AgentTestWorldLists[K][0],
+): Promise<AgentTestWorldLookupResponse<AgentTestWorldLists[K][1]>> => {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/node-parameters/${list}`,
+		payload,
 	);
 };
 

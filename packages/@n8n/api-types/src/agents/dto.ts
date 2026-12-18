@@ -5,6 +5,9 @@ import { isoDateTime } from '../schemas/iso-date-time.schema';
 
 import type { ZodOpenAPIMetadata } from '@asteasolutions/zod-to-openapi';
 
+import { OptionsRequestDto } from '../dto/dynamic-node-parameters/options-request.dto';
+import { ResourceLocatorRequestDto } from '../dto/dynamic-node-parameters/resource-locator-request.dto';
+import { ResourceMapperFieldsRequestDto } from '../dto/dynamic-node-parameters/resource-mapper-fields-request.dto';
 import {
 	MAX_AGENT_CHAT_ATTACHMENT_BASE64_LENGTH,
 	MAX_AGENT_CHAT_ATTACHMENT_FILENAME_LENGTH,
@@ -1336,6 +1339,22 @@ export class AgentTaskCancellationDto extends Z.class({
 export class AgentTestRunResetDto extends Z.class({
 	sessionId: z.string().trim().min(1),
 }) {}
+
+/** The test chat whose world fills a node setting list. Absent before the chat has a world. */
+const testWorldChatShape = { testChatId: z.string().trim().min(1).optional() };
+
+/** Request body for the items of a dropdown of a node tool, from the world of a test chat. */
+export class AgentTestWorldOptionsRequestDto extends OptionsRequestDto.extend(testWorldChatShape) {}
+
+/** Request body for the results of a resource locator of a node tool, from a test world. */
+export class AgentTestWorldResourceLocatorRequestDto extends ResourceLocatorRequestDto.extend(
+	testWorldChatShape,
+) {}
+
+/** Request body for the fields of a resource mapper of a node tool, from a test world. */
+export class AgentTestWorldResourceMapperFieldsRequestDto extends ResourceMapperFieldsRequestDto.extend(
+	testWorldChatShape,
+) {}
 
 export class AgentHitlOptionsQueryDto extends Z.class(AgentHitlOptionsQuerySchema.shape) {}
 
