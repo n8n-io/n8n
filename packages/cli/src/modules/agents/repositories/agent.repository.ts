@@ -26,7 +26,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
-import { DataSource, In, IsNull, Not, type SelectQueryBuilder } from '@n8n/typeorm';
+import { DataSource, In, IsNull, MoreThan, Not, type SelectQueryBuilder } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 
@@ -757,6 +757,16 @@ export class AgentRepository extends BaseRepository<Agent> {
 				relations: { activeVersion: true, ...(this.tagsEnabled ? { tags: true } : {}) },
 			}),
 		);
+	}
+
+	/** One page of agents for the hardening rule scan, with the published version, keyset-paged by id. */
+	async findHardeningScanPage(afterId: string | undefined, limit: number): Promise<Agent[]> {
+		return await this.find({
+			where: afterId === undefined ? {} : { id: MoreThan(afterId) },
+			relations: { activeVersion: true },
+			order: { id: 'ASC' },
+			take: limit,
+		});
 	}
 
 	/**
