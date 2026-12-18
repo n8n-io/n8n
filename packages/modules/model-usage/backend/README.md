@@ -38,7 +38,8 @@ and admins have.
 | `GET /rest/model-usage/summary` | The totals, one total for each UTC day, and the five most expensive workflows, agents (not the system agents of the n8n Assistant), users, credentials and models |
 
 - A range is `from` (included) and `to` (excluded), as ISO date-times. A range that does not end
-  after it starts, or that is longer than the retention period, gets a 400. One day of slack lets
+  after it starts, or that is longer than the retention period or one year, gets a 400. A range
+  reads every call in it, so the year limits the work also with a long retention. One day of slack lets
   calendar ranges through, such as a month that crosses a daylight saving change.
 - The summary groups users by who pays: the user of the call, or the publisher of the workflow
   for a production run. Agent names come from the agents module, through a lookup in

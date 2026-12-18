@@ -1,12 +1,13 @@
-import type {
-	ModelUsageCallItem,
-	ModelUsageCallsQueryDto,
-	ModelUsageCallsResponse,
-	ModelUsageGroup,
-	ModelUsageRangeQueryDto,
-	ModelUsageSummaryResponse,
-	ModelUsageTopGroup,
-	ModelUsageTotals,
+import {
+	MODEL_USAGE_TOP_GROUPS,
+	type ModelUsageCallItem,
+	type ModelUsageCallsQueryDto,
+	type ModelUsageCallsResponse,
+	type ModelUsageGroup,
+	type ModelUsageRangeQueryDto,
+	type ModelUsageSummaryResponse,
+	type ModelUsageTopGroup,
+	type ModelUsageTotals,
 } from '@n8n/api-types';
 import { AgentNameLookupProxy } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
@@ -20,20 +21,17 @@ import {
 } from './database/repositories/model-usage.repository';
 import { ModelUsageConfig } from './model-usage.config';
 
-/** How many days a range can be longer than the retention period. */
+/**
+ * The longest range, in days, also with a longer retention period. Each summary query reads the
+ * whole range, so a range of many years would read too many calls. The page offers one year.
+ */
+const MAX_RANGE_DAYS = 365;
+
+/** How many days a range can be longer than its limit. */
 const RANGE_SLACK_DAYS = 1;
 
 /** The number of entries in each list of top spenders. */
 const TOP_GROUP_SIZE = 5;
-
-/** Every group of the summary. A group that the response adds fails to compile until it is here. */
-const TOP_GROUPS = Object.keys({
-	workflow: true,
-	agent: true,
-	user: true,
-	credential: true,
-	model: true,
-} satisfies Record<ModelUsageTopGroup, true>) as ModelUsageTopGroup[];
 
 /** Each ID once, without the empty ones. */
 const uniqueIds = (ids: Array<string | null>): string[] => [
@@ -131,7 +129,7 @@ export class ModelUsageService {
 		// One query at a time: each one reads the whole range, and together they would take
 		// connections of the pool from the rest of n8n.
 		const top: Array<[ModelUsageTopGroup, ModelUsageGroup[]]> = [];
-		for (const groupBy of TOP_GROUPS) {
+		for (const groupBy of MODEL_USAGE_TOP_GROUPS) {
 			const groups = await this.repository.totalsByGroup(
 				{ ...range, groupBy, limit: TOP_GROUP_SIZE },
 				{},
@@ -156,7 +154,8 @@ export class ModelUsageService {
 
 	/**
 	 * The range to read. It must end after it starts, and be no longer than the retention
-	 * period: n8n deletes older calls, so a longer range would show less than it asks for. One
+	 * period (n8n deletes older calls, so a longer range would show less than it asks for) or
+	 * `MAX_RANGE_DAYS`. One
 	 * day of slack lets a calendar range through, such as a month that crosses a daylight saving
 	 * change, or whole days that end at the start of tomorrow.
 	 */
@@ -166,10 +165,13 @@ export class ModelUsageService {
 			throw new BadRequestError('The time range must end after it starts');
 		}
 		const { retentionDays } = this.config;
-		const longest = (retentionDays + RANGE_SLACK_DAYS) * Time.days.toMilliseconds;
+		const maxDays = Math.min(retentionDays, MAX_RANGE_DAYS);
+		const longest = (maxDays + RANGE_SLACK_DAYS) * Time.days.toMilliseconds;
 		if (range.to.getTime() - range.from.getTime() > longest) {
 			throw new BadRequestError(
-				`The time range can be at most ${retentionDays} days, the period that n8n keeps model calls`,
+				maxDays === retentionDays
+					? `The time range can be at most ${maxDays} days, the period that n8n keeps model calls`
+					: `The time range can be at most ${maxDays} days`,
 			);
 		}
 		return range;

@@ -6,8 +6,8 @@ import { createTakeValidator, paginationSchema } from '../pagination/pagination.
 
 /**
  * A time range of finished calls: `from` included, `to` excluded. The server rejects a range
- * that does not end after it starts, or that is longer than the retention period (plus one day,
- * for calendar ranges).
+ * that does not end after it starts, or that is longer than the retention period or one year
+ * (plus one day, for calendar ranges).
  */
 // The pattern lets an impossible offset such as `+25:00` through, so the parse is checked too.
 const dateTime = isoDateTime({ offset: true }).refine(

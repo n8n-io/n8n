@@ -71,6 +71,20 @@ describe('ModelUsageService', () => {
 			);
 		});
 
+		it('limits a range to one year, also with a longer retention period', async () => {
+			const config = new ModelUsageConfig();
+			config.retentionDays = 3650;
+			const longRetention = new ModelUsageService(repository, config, agentNames);
+			const from = '2025-01-01T00:00:00.000Z';
+
+			await expect(
+				longRetention.getSummary({ from, to: '2026-01-02T00:00:00.000Z' }),
+			).resolves.toBeDefined();
+			await expect(
+				longRetention.getSummary({ from, to: '2026-01-02T00:00:00.001Z' }),
+			).rejects.toThrow('The time range can be at most 365 days');
+		});
+
 		it('accepts a calendar month that crosses a daylight saving change', async () => {
 			// October in Berlin: 31 days and one hour.
 			await expect(
