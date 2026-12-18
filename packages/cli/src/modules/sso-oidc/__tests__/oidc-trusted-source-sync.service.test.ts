@@ -3,6 +3,7 @@ import type { OidcConfigDto } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
+import type { OperationContext } from '@n8n/db';
 import { Container } from '@n8n/di';
 import {
 	migrateToLatest,
@@ -63,6 +64,8 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 	let sync: OidcTrustedSourceSyncService;
 	const discoverIssuer = vi.fn<(s: OidcConfigDto) => Promise<string>>();
 	let stored: StoredOidcSettings;
+	let removal: SsoLoginSourceChange[];
+	const lockContext = mock<OperationContext>();
 
 	const run = async () =>
 		await sync.syncOnStartup({ readSettings: async () => stored, discoverIssuer });
@@ -139,7 +142,7 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		await run();
 
 		expect(store.saveSsoLogin).not.toHaveBeenCalled();
-		expect(store.removeSsoLogin).not.toHaveBeenCalled();
+		expect(store.removeSsoLoginIf).not.toHaveBeenCalled();
 		expect(failureEvents()).toEqual([]);
 		// An instance without OIDC reports nothing at each start.
 		expect(eventService.emit).not.toHaveBeenCalled();
@@ -150,15 +153,17 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 			// The environment variables write `{ loginEnabled: false }` when OIDC is off.
 			stored = { kind: 'none' };
 			store.findSsoLoginHolder.mockResolvedValue(holderOf(settings()));
-			store.removeSsoLogin.mockResolvedValue([
-				{ id: 'source-1', issuer: ISSUER, change: 'deleted' },
-			]);
+			// The store calls the check under its write lock, with the context of the write.
+			store.removeSsoLoginIf.mockImplementation(async (_protocol, stillApplies) =>
+				(await stillApplies(lockContext)) ? removal : undefined,
+			);
+			removal = [{ id: 'source-1', issuer: ISSUER, change: 'deleted' }];
 		});
 
 		it('removes the login from the sources and reports the removal', async () => {
 			await run();
 
-			expect(store.removeSsoLogin).toHaveBeenCalledWith('oidc');
+			expect(store.removeSsoLoginIf).toHaveBeenCalledWith('oidc', expect.any(Function));
 			expect(store.saveSsoLogin).not.toHaveBeenCalled();
 			expect(discoverIssuer).not.toHaveBeenCalled();
 			expect(logger.info).toHaveBeenCalledWith(
@@ -180,9 +185,7 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		});
 
 		it('reports a source that keeps its other surfaces', async () => {
-			store.removeSsoLogin.mockResolvedValue([
-				{ id: 'source-1', issuer: ISSUER, change: 'login-removed' },
-			]);
+			removal = [{ id: 'source-1', issuer: ISSUER, change: 'login-removed' }];
 
 			await run();
 
@@ -191,14 +194,17 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		});
 
 		it('leaves the source to a save that wrote settings during the start', async () => {
+			// The save on another main committed before this start took the write lock.
 			const readSettings = vi
-				.fn<() => Promise<StoredOidcSettings>>()
-				.mockResolvedValueOnce({ kind: 'none' })
-				.mockResolvedValue({ kind: 'settings', settings: settings() });
+				.fn<(ctx?: OperationContext) => Promise<StoredOidcSettings>>()
+				.mockImplementation(async (ctx) =>
+					ctx === lockContext ? { kind: 'settings', settings: settings() } : { kind: 'none' },
+				);
 
 			await sync.syncOnStartup({ readSettings, discoverIssuer });
 
-			expect(store.removeSsoLogin).not.toHaveBeenCalled();
+			expect(readSettings).toHaveBeenCalledWith(lockContext);
+			expect(store.removeSsoLoginIf).toHaveBeenCalledTimes(1);
 			expect(changeEvents()).toEqual([]);
 			expect(startupEvents()).toEqual([
 				{ protocol: 'oidc', outcome: 'superseded', loginEnabled: false },
@@ -206,7 +212,7 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		});
 
 		it('reports unchanged when another main removed the login first', async () => {
-			store.removeSsoLogin.mockResolvedValue([]);
+			removal = [];
 
 			await run();
 
@@ -217,7 +223,7 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 		});
 
 		it('logs and reports a failed removal', async () => {
-			store.removeSsoLogin.mockRejectedValue(new Error('lock timeout'));
+			store.removeSsoLoginIf.mockRejectedValue(new Error('lock timeout'));
 
 			await expect(run()).resolves.toBeUndefined();
 
@@ -241,7 +247,7 @@ describe('OidcTrustedSourceSyncService.syncOnStartup', () => {
 
 			await run();
 
-			expect(store.removeSsoLogin).not.toHaveBeenCalled();
+			expect(store.removeSsoLoginIf).not.toHaveBeenCalled();
 			expect(logger.warn).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalled();
 		});

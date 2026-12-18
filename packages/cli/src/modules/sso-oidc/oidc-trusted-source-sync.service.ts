@@ -28,8 +28,11 @@ import type { InvalidOidcSettingsCode, StoredOidcSettings } from './oidc-setting
 import { fromOidcSettings, toOidcSettings } from './oidc-trusted-source';
 
 export type StartupSyncSources = {
-	/** The settings row, with the client secret decrypted. */
-	readSettings: () => Promise<StoredOidcSettings>;
+	/**
+	 * The settings row, with the client secret decrypted. With `ctx`, it reads the row in the
+	 * transaction of `ctx`.
+	 */
+	readSettings: (ctx?: OperationContext) => Promise<StoredOidcSettings>;
 	/** The issuer the provider names in its discovery document. Makes a network call. */
 	discoverIssuer: (settings: OidcConfigDto) => Promise<string>;
 };
@@ -249,19 +252,23 @@ export class OidcTrustedSourceSyncService {
 		readSettings: StartupSyncSources['readSettings'],
 		context: FailureContext,
 	): Promise<StartupOutcome> {
-		// A save on another main can commit settings during the start. That save writes the source.
-		if ((await readSettings()).kind !== 'none') {
+		let removed: SsoLoginSourceChange[] | undefined;
+		try {
+			// A save on another main can commit settings during the start, and that save writes the
+			// source. The save writes under the same lock, so the read under the lock sees it.
+			removed = await store.removeSsoLoginIf(
+				'oidc',
+				async (ctx) => (await readSettings(ctx)).kind === 'none',
+			);
+		} catch (error) {
+			this.logger.error('Could not remove the OIDC login from the trusted sources', { error });
+			return this.reportFailure('write_failed', context);
+		}
+		if (!removed) {
 			this.logger.info(
 				'The OIDC settings changed during the start, so the startup check leaves the trusted source to that save',
 			);
 			return { status: 'superseded' };
-		}
-		let removed: SsoLoginSourceChange[];
-		try {
-			removed = await store.removeSsoLogin('oidc');
-		} catch (error) {
-			this.logger.error('Could not remove the OIDC login from the trusted sources', { error });
-			return this.reportFailure('write_failed', context);
 		}
 		this.reportChanges(removed, 'startup');
 		if (removed.length === 0) return { status: 'unchanged' };
