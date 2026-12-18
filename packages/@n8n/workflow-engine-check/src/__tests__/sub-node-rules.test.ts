@@ -433,15 +433,36 @@ describe('sub-node rules', () => {
 		]);
 		workflow.nodes.push(
 			node('Vector Store', '@n8n/n8n-nodes-langchain.vectorStoreInMemory'),
-			node('Reranker', '@n8n/n8n-nodes-langchain.rerankerCohere'),
+			node('Embeddings', 'n8n-nodes-custom.embeddingsCustom'),
 		);
 		workflow.connections['Vector Store'] = to('Ask', 'ai_vectorStore');
-		workflow.connections.Reranker = to('Vector Store', 'ai_reranker');
+		workflow.connections.Embeddings = to('Vector Store', 'ai_embedding');
 
 		expect(blocking(workflow)).toEqual([
 			{ code: 'AI_NODE', kind: 'temporary', nodeName: 'Vector Store' },
-			{ code: 'AI_NODE', kind: 'temporary', nodeName: 'Reranker' },
+			{ code: 'COMMUNITY_NODE', kind: 'temporary', nodeName: 'Embeddings' },
 		]);
+	});
+
+	it('accepts a vector store tool with a reranker', () => {
+		const workflow = agentWorkflow([
+			[chatModel(), 'ai_languageModel'],
+			[
+				node('Knowledge Base', '@n8n/n8n-nodes-langchain.vectorStorePGVector', {
+					typeVersion: 1.3,
+					parameters: { mode: 'retrieve-as-tool', useReranker: true },
+				}),
+				'ai_tool',
+			],
+		]);
+		workflow.nodes.push(
+			node('Embeddings', '@n8n/n8n-nodes-langchain.embeddingsOpenAi'),
+			node('Reranker', '@n8n/n8n-nodes-langchain.rerankerCohere'),
+		);
+		workflow.connections.Embeddings = to('Knowledge Base', 'ai_embedding');
+		workflow.connections.Reranker = to('Knowledge Base', 'ai_reranker');
+
+		expect(blocking(workflow)).toEqual([]);
 	});
 
 	it('reports a sub-node that connects to two agents once', () => {
