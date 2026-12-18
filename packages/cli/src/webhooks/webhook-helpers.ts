@@ -884,6 +884,8 @@ async function prepareWebhookAdditionalData({
 				resource: string;
 				grant?: OAuthResourceGrant;
 				binding?: { sourceId: string; subject: string };
+				token: string;
+				subjectId: string;
 		  }
 		| undefined;
 
@@ -914,6 +916,8 @@ async function prepareWebhookAdditionalData({
 			resource: resourceUrl,
 			grant: resource.getGrant?.(),
 			binding: await bindingOf(context.subjectClaim),
+			token,
+			subjectId: context.subject.id,
 		};
 		const { subject } = context;
 		return {
@@ -956,18 +960,14 @@ async function prepareWebhookAdditionalData({
 		additionalData.encryptedRunnerIdentity = await Container.get(
 			ExecutionContextService,
 		).buildTriggerIdentityCredentials(token, resource, grant, subject, binding);
-<<<<<<< HEAD
-=======
 
 		// The node accepted the admitted identity here. A node can still refuse an admitted
 		// token, for example the Chat trigger when another user is signed in.
 		if (admittedBy?.resource === resource && admittedBy.token === token) {
-			recordOAuthClientUse(res, admittedBy.context, token);
 			// Use the subject that the admission verified, not the one the node passes.
-			additionalData.triggerUserId = admittedBy.context.subject.id;
+			additionalData.triggerUserId = admittedBy.subjectId;
 		}
 
->>>>>>> d1a2ed89d (feat(core, editor): Show who started an execution in the execution lists (#46235))
 		const runExecutionData = getRunExecutionData();
 		if (runExecutionData) {
 			await establishExecutionContext(workflow, runExecutionData, additionalData, executionMode);

@@ -1,10 +1,6 @@
 /* eslint-disable @typescript-eslint/unbound-method -- mock-based tests intentionally reference unbound methods */
-<<<<<<< HEAD
-import type { AgentIntegrationConfig } from '@n8n/api-types';
-import type { GlobalConfig } from '@n8n/config';
-=======
 import { DEFAULT_AGENT_PERSONALISATION, type AgentIntegrationConfig } from '@n8n/api-types';
->>>>>>> d1a2ed89d (feat(core, editor): Show who started an execution in the execution lists (#46235))
+import type { GlobalConfig } from '@n8n/config';
 import {
 	AgentTagMapping,
 	LIKE_ESCAPE_CLAUSE,

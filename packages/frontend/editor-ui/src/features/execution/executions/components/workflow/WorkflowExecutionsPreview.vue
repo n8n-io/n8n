@@ -332,7 +332,6 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 			:class="$style.executionDetails"
 			:data-test-id="`execution-preview-details-${executionId}`"
 		>
-<<<<<<< HEAD
 			<div :class="$style.executionDetailsLeft">
 				<div :class="$style.executionTitle">
 					<N8nText size="large" color="text-dark" :bold="true" data-test-id="execution-time">{{
@@ -402,9 +401,9 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 							</N8nText>
 						</template>
 					</N8nText>
-					<template v-if="agentRun">
+					<template v-if="runBy">
 						<N8nText color="text-base" size="medium"> | </N8nText>
-						<ExecutionRunBy :agent-run="agentRun" data-test-id="execution-preview-agent-run" />
+						<ExecutionRunBy :run-by="runBy" data-test-id="execution-preview-agent-run" />
 					</template>
 				</div>
 				<div v-if="execution.mode === 'retry'" :class="$style.executionDetailsRetry">
@@ -441,24 +440,6 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 							executionId: execution.id,
 						},
 					}"
-=======
-			<template v-if="runBy" #statusDetails>
-				<ExecutionRunBy :run-by="runBy" data-test-id="execution-preview-agent-run" />
-			</template>
-			<template v-if="isAnnotationEnabled" #tags>
-				<WorkflowExecutionAnnotationTags :execution="headerExecution" />
-			</template>
-			<template #actions>
-				<!-- A ready fix replaces "Fix with Assistant", so the two never show together. -->
-				<N8nButton
-					v-if="isFailed && fixStatus"
-					variant="outline"
-					size="medium"
-					icon="inbox"
-					data-test-id="execution-preview-view-fix-button"
-					data-attr="execution-preview-view-fix-button"
-					@click="onViewFix"
->>>>>>> d1a2ed89d (feat(core, editor): Show who started an execution in the execution lists (#46235))
 				>
 					<N8nTooltip
 						as-child

@@ -1,11 +1,6 @@
 import { Service } from '@n8n/di';
-<<<<<<< HEAD
 import { PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
-import { DataSource } from '@n8n/typeorm';
-=======
-import { GLOBAL_AGENT_ROLE_SLUG, PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
-import { DataSource, In, Not, Raw } from '@n8n/typeorm';
->>>>>>> d1a2ed89d (feat(core, editor): Show who started an execution in the execution lists (#46235))
+import { DataSource, In } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
 
 import { BaseRepository } from './base-repository';

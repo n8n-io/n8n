@@ -2489,110 +2489,6 @@ describe('executeWebhook additional data', () => {
 			return additionalData;
 		};
 
-<<<<<<< HEAD
-=======
-		describe('Last used of the OAuth client', () => {
-			const clientUsage = mockInstance(OAuthClientUsageService);
-			const jwtService = mockInstance(JwtService);
-
-			/** A context from n8n's own authorization server, which owns the local consents. */
-			const localContext: SecurityContext = {
-				...context,
-				subjectClaim: {
-					sourceId: SYSTEM_TRUSTED_SOURCE_ID,
-					issuer: 'https://n8n.test',
-					subject: 'user-1',
-				},
-				clientId: 'client-1',
-			};
-
-			beforeEach(() => {
-				jwtService.decodeUnverified.mockReturnValue({ jti: 'token-1' });
-			});
-
-			it('records the use of a local grant when the trigger accepts the identity', async () => {
-				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
-				const res = mock<express.Response>({ headersSent: false });
-				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource(
-					request(),
-					res,
-				);
-
-				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
-				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
-
-				expect(jwtService.decodeUnverified).toHaveBeenCalledWith('the-token');
-				expect(clientUsage.recordUseWhenServed).toHaveBeenCalledWith(res, {
-					userId: 'user-1',
-					clientId: 'client-1',
-					tokenId: 'token-1',
-					accessToken: 'the-token',
-				});
-			});
-
-			it('does not record the use of a token that the trigger does not accept', async () => {
-				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
-				const { validateN8nOAuth2Token } = await resolveWithResource();
-
-				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
-
-				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
-			});
-
-			it('does not record the use when the trigger accepts a different token', async () => {
-				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
-				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
-
-				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
-				await establishTriggerIdentity!('other-token', RESOURCE_URL, 'user-1');
-
-				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
-			});
-
-			it.each([
-				{ name: 'from an external trusted source', admitted: context },
-				{
-					name: 'without a client id',
-					admitted: { ...localContext, clientId: undefined },
-				},
-			])('does not record the use of a token $name', async ({ admitted }) => {
-				admission.admitBearer.mockResolvedValue({ ok: true, context: admitted });
-				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
-
-				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
-				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
-
-				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
-			});
-
-			it('does not record the use of a token without a token id', async () => {
-				admission.admitBearer.mockResolvedValue({ ok: true, context: localContext });
-				jwtService.decodeUnverified.mockReturnValue({});
-				const { validateN8nOAuth2Token, establishTriggerIdentity } = await resolveWithResource();
-
-				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
-				await establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-1');
-
-				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
-			});
-
-			it('does not record the use of a refused token', async () => {
-				admission.admitBearer.mockResolvedValue({
-					ok: false,
-					reason: 'revoked',
-					advertised: {
-						surface: 'trigger',
-						resource: { url: RESOURCE_URL, acceptedAudiences: [RESOURCE_URL] },
-					},
-				});
-				const { validateN8nOAuth2Token } = await resolveWithResource();
-
-				await validateN8nOAuth2Token!('the-token', RESOURCE_URL);
-
-				expect(clientUsage.recordUseWhenServed).not.toHaveBeenCalled();
-			});
-		});
-
 		describe('trigger user', () => {
 			it('records the admitted subject when the trigger accepts the identity', async () => {
 				const additionalData = await resolveWithResource();
@@ -2622,7 +2518,6 @@ describe('executeWebhook additional data', () => {
 			});
 		});
 
->>>>>>> d1a2ed89d (feat(core, editor): Show who started an execution in the execution lists (#46235))
 		beforeEach(() => {
 			admission.admitBearer.mockResolvedValue({ ok: true, context });
 			trustedSourceStore.getById.mockResolvedValue(sourceWithIdentity('binding'));

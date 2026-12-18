@@ -26,15 +26,8 @@ import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resumi
 import { ExecutionNotFoundError } from '@/errors/execution-not-found-error';
 import { UnsavedManualExecutionService } from '@/execution-lifecycle/unsaved-manual-execution.service';
 import { ExecutionCancelService } from '@/executions/execution-cancel.service';
-<<<<<<< HEAD
 import { ExecutionPersistence } from '@/executions/execution-persistence';
-=======
 import { isUserInitiated } from '@/executions/execution.utils';
-import {
-	ExecutionPersistence,
-	type CreateExecutionOptions,
-} from '@/executions/execution-persistence';
->>>>>>> d1a2ed89d (feat(core, editor): Show who started an execution in the execution lists (#46235))
 import type {
 	IExecutingWorkflowData,
 	IExecutionsCurrentSummary,
@@ -83,42 +76,6 @@ export class ActiveExecutions {
 	}
 
 	/**
-	 * Add a new active execution
-	 */
-	async add(
-		executionData: IWorkflowExecutionDataProcess,
-		existingExecution?: ResumableExecution,
-	): Promise<string> {
-<<<<<<< HEAD
-		let executionStatus: ExecutionStatus = existingExecution ? 'running' : 'new';
-=======
-		return await this.add(executionData, {
-			insert: async (payload, options) =>
-				await this.executionPersistence.createForAdmittedRun(
-					payload,
-					{ policyCleared: admission },
-					onInserted ? { ...options, onInserted } : options,
-				),
-		});
-	}
-
-	/** Claims and registers a run that was admitted when it first started. Inserts no row. */
-	async addExistingRun(
-		executionData: IWorkflowExecutionDataProcess,
-		existingExecution: ResumableExecution,
-	): Promise<string> {
-		return await this.add(executionData, { existingExecution });
-	}
-
-	/** Creates and registers the row of a run that failed before it started, so it needs no admission. */
-	async addFailedStart(executionData: IWorkflowExecutionDataProcess): Promise<string> {
-		return await this.add(executionData, {
-			insert: async (payload, options) =>
-				await this.executionPersistence.createRecordWithoutRun(payload, {}, options),
-		});
-	}
-
-	/**
 	 * The account that started a new execution, for the "Started by" of the execution
 	 * lists: a person, or the service account of an agent.
 	 */
@@ -158,12 +115,14 @@ export class ActiveExecutions {
 		return { startedById: isUserInitiated(mode) ? (userId ?? null) : null };
 	}
 
-	private async add(
+	/**
+	 * Add a new active execution
+	 */
+	async add(
 		executionData: IWorkflowExecutionDataProcess,
-		start: NewExecution | { existingExecution: ResumableExecution },
+		existingExecution?: ResumableExecution,
 	): Promise<string> {
-		let executionStatus: ExecutionStatus = 'insert' in start ? 'new' : 'running';
->>>>>>> d1a2ed89d (feat(core, editor): Show who started an execution in the execution lists (#46235))
+		let executionStatus: ExecutionStatus = existingExecution ? 'running' : 'new';
 		const mode = executionData.executionMode;
 		const capacityReservation = new ConcurrencyCapacityReservation(this.concurrencyControl);
 
