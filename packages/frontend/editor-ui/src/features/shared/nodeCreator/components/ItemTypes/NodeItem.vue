@@ -51,8 +51,7 @@ const telemetry = useTelemetry();
 
 const { actions } = useNodeCreatorStore();
 const { getAddedNodesAndConnections } = useActions();
-const viewStacks = useViewStacks();
-const { activeViewStack } = viewStacks;
+const { activeViewStack } = useViewStacks();
 const { isSubNodeType } = useNodeType({
 	nodeType: props.nodeType,
 });
@@ -61,9 +60,7 @@ const restriction = computed(() => getNodeItemRestriction(props.nodeType.name));
 const { isNodeTypeIncompatible } = useWorkflowEngineV2Compatibility();
 // A policy restriction has its own popover, so it takes priority over the engine label.
 const isEngineIncompatible = computed(
-	() =>
-		!restriction.value &&
-		isNodeTypeIncompatible(props.nodeType.name, viewStacks.activeViewStack.connectionType),
+	() => !restriction.value && isNodeTypeIncompatible(props.nodeType.name),
 );
 const isDisabled = computed(() => !!restriction.value || isEngineIncompatible.value);
 const rowRef = ref<ComponentPublicInstance | null>(null);

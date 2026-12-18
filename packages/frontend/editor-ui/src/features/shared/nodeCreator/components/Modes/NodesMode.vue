@@ -124,8 +124,7 @@ function onSelected(item: INodeCreateElement) {
 	// or engine-incompatible node from opening its actions view.
 	if (
 		item.type === 'node' &&
-		(isNodeItemRestricted(item.key) ||
-			isNodeTypeIncompatible(item.key, activeViewStack.value.connectionType))
+		(isNodeItemRestricted(item.key) || isNodeTypeIncompatible(item.key))
 	) {
 		return;
 	}

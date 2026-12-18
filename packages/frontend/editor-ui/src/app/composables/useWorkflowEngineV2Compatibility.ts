@@ -29,11 +29,11 @@ export function useWorkflowEngineV2Compatibility(
 	});
 
 	/**
-	 * The output a node of this type connects with, when the caller does not know it: the
-	 * first output other than `main`, for a sub-node with fixed outputs. A node with outputs
-	 * that depend on its parameters, such as a vector store, counts as a main node.
+	 * The output that a node of this type connects with: the first output other than `main`,
+	 * for a sub-node with fixed outputs. A node with outputs that depend on its parameters,
+	 * such as a vector store, counts as a main node.
 	 */
-	function defaultConnectionType(nodeTypeName: string): string | undefined {
+	function connectionTypeOf(nodeTypeName: string): string | undefined {
 		const description = nodeTypesStore.getNodeType(nodeTypeName);
 		if (!description || typeof description.outputs === 'string') return undefined;
 		if (!NodeHelpers.isSubNodeType(description)) return undefined;
@@ -43,14 +43,11 @@ export function useWorkflowEngineV2Compatibility(
 	}
 
 	/**
-	 * Pass `connectionType` when the caller knows where the node goes, such as the sub-node
-	 * slot that the node creator was opened from.
+	 * The outputs of the node type decide if the node is a sub-node, not the place where the
+	 * node creator was opened. A drag from the output of a chat model also lists main nodes.
 	 */
-	function isNodeTypeIncompatible(nodeTypeName: string, connectionType?: string): boolean {
-		return compatibility.isNodeTypeIncompatible(
-			nodeTypeName,
-			connectionType ?? defaultConnectionType(nodeTypeName),
-		);
+	function isNodeTypeIncompatible(nodeTypeName: string): boolean {
+		return compatibility.isNodeTypeIncompatible(nodeTypeName, connectionTypeOf(nodeTypeName));
 	}
 
 	return { ...compatibility, isNodeTypeIncompatible };
