@@ -424,8 +424,9 @@ describe('Promotion Git lock files left by a stopped Git process', () => {
 		const prepared = await gitService.prepareCheckoutForPromotion(operation);
 		expect(prepared.commitSha).toBe(movedSha);
 
-		await mkdir(path.join(operation.paths.repositoryFolder, 'n8n'), { recursive: true });
-		await writeFile(path.join(operation.paths.repositoryFolder, 'n8n', 'manifest.json'), '{}');
+		const projectFolder = path.join(operation.paths.repositoryFolder, 'n8n', 'projects', 'p1');
+		await mkdir(projectFolder, { recursive: true });
+		await writeFile(path.join(projectFolder, 'project.json'), '{}');
 		const { commitSha } = await gitService.commitAndPush({
 			...operation,
 			author: { name: 'n8n', email: 'n8n@example.com' },
@@ -442,8 +443,9 @@ describe('Promotion Git lock files left by a stopped Git process', () => {
 	});
 
 	it('explains a push to the moved branch from the output that simple-git gives', async () => {
-		await mkdir(path.join(operation.paths.repositoryFolder, 'n8n'), { recursive: true });
-		await writeFile(path.join(operation.paths.repositoryFolder, 'n8n', 'manifest.json'), '{}');
+		const projectFolder = path.join(operation.paths.repositoryFolder, 'n8n', 'projects', 'p1');
+		await mkdir(projectFolder, { recursive: true });
+		await writeFile(path.join(projectFolder, 'project.json'), '{}');
 
 		const error = await gitService
 			.commitAndPush({

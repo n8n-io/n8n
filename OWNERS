@@ -277,6 +277,7 @@ packages/@n8n/stylelint-config/                         @n8n-io/qa-dx
 packages/frontend/editor-ui/src/features/ai/gateway/    @n8n-io/relay
 packages/frontend/editor-ui/src/app/composables/useAiGatewayTopUp.ts @n8n-io/relay
 packages/frontend/editor-ui/src/app/composables/useFreeAiCredits.ts @n8n-io/relay
+packages/modules/model-catalog/                         @n8n-io/relay
 
 packages/frontend/editor-ui/src/features/settings/communityNodes/ @n8n-io/nodes
 packages/frontend/editor-ui/src/features/credentials/quickConnect/ @n8n-io/nodes required

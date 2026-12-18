@@ -38,13 +38,14 @@ import {
 } from './simulation-session';
 import type { SimulationWorldStore } from './simulation-world-store';
 import { SIMULATOR_BACKENDS, TestChatSimulatorFlag } from './test-chat-simulator-flag';
-import type {
-	OpenWorldInput,
-	SimulatedAgent,
-	SimulatedTool,
-	SimulationBackend,
-	SimulationBackendId,
-	SimulationWorld,
+import {
+	type OpenWorldInput,
+	type SimulatedAgent,
+	type SimulatedTool,
+	type SimulationBackend,
+	type SimulationBackendId,
+	type SimulationWorld,
+	SimulatorUnavailableError,
 } from './tool-simulation.contracts';
 import type { TestChatSimulatorChoice } from '../types/test-chat-simulator';
 
@@ -426,7 +427,10 @@ export class SimulationSessionService {
 			try {
 				world = await backend.openWorld(worldInput(input, described, choice, input.message));
 			} catch (error) {
-				unavailableDetail = 'The simulator could not start.';
+				unavailableDetail =
+					error instanceof SimulatorUnavailableError
+						? error.message
+						: 'The simulator could not start.';
 				this.logger.warn('[SafeTesting] Failed to open a simulated world', {
 					agentId: input.agentId,
 					error: error instanceof Error ? error.message : String(error),

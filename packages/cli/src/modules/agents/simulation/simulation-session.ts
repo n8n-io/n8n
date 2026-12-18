@@ -10,7 +10,9 @@ import {
 import {
 	AGENT_TEST_RUN_MAX_HELD_ACTIONS,
 	toolCallEvidenceSchema,
+	toolCallFallbackReasonSchema,
 	type ToolCallEvidence,
+	type ToolCallFallbackReason,
 	type ToolCallReason,
 	type ToolCallSimulation,
 	type ToolTestCapability,
@@ -30,12 +32,13 @@ import { redactOutboundRequest } from './outbound-redaction';
 import { TestRunCredentialsHelper } from './test-run-credentials-helper';
 import { classifyBuiltToolAction, classifyHttpMethod } from './tool-action-classifier';
 import type { ToolActionMode } from './tool-action-classifier';
-import type {
-	OutboundRequest,
-	SimulatedReply,
-	SimulationBackendId,
-	SimulationWorld,
-	WebSearchArgs,
+import {
+	type OutboundRequest,
+	type SimulatedReply,
+	type SimulationBackendId,
+	type SimulationWorld,
+	validReply,
+	type WebSearchArgs,
 } from './tool-simulation.contracts';
 import { WEB_SEARCH_TOOL_NAME } from '../tools/built-in-tool-names';
 
@@ -130,6 +133,8 @@ interface ActiveToolCall {
 	sources: ReplySource[];
 	/** Only known values, so nothing large a backend sends is kept until the call ends. */
 	evidence: Set<ToolCallEvidence>;
+	/** The reason of the first request that the LLM mock answered in place of the AI Gym. */
+	fallbackReason?: ToolCallFallbackReason;
 	actionMode: ToolActionMode;
 	blocked?: ToolCallSimulation;
 	readThrough?: boolean;
@@ -380,7 +385,7 @@ export class SimulationSession {
 			}
 			// A failed call has no held action to run later, so it must not show as held.
 			active.evidence.delete('world_write');
-			const decision = foldSources(active.sources, active.evidence);
+			const decision = foldSources(active.sources, active.evidence, active.fallbackReason);
 			if (decision) this.recordDecision(toolCallId, decision);
 			throw error;
 		}
@@ -389,7 +394,7 @@ export class SimulationSession {
 			this.recordDecision(toolCallId, active.blocked);
 			throw new SimulationBlockedError(active.blocked);
 		}
-		const decision = foldSources(active.sources, active.evidence);
+		const decision = foldSources(active.sources, active.evidence, active.fallbackReason);
 		if (decision) this.recordDecision(toolCallId, decision);
 		if (actionMode === 'write_hold') {
 			this.recordHeldAction({
@@ -478,6 +483,15 @@ export class SimulationSession {
 		}
 		if (reply.outcome === 'served') {
 			active?.sources.push(reply.source);
+			// Only a made-up reply can be a fallback. A known value only, so no backend text is kept.
+			if (
+				active &&
+				active.fallbackReason === undefined &&
+				reply.source === 'made_up' &&
+				isToolCallFallbackReason(reply.fallbackReason)
+			) {
+				active.fallbackReason = reply.fallbackReason;
+			}
 			if (Array.isArray(reply.evidence)) {
 				// A valid list holds each value at most once, so a longer one is cut before parsing.
 				const items = reply.evidence.slice(0, toolCallEvidenceSchema.options.length);
@@ -609,37 +623,30 @@ function isToolCallEvidence(value: unknown): value is ToolCallEvidence {
 	return toolCallEvidenceSchema.safeParse(value).success;
 }
 
+function isToolCallFallbackReason(value: unknown): value is ToolCallFallbackReason {
+	return toolCallFallbackReasonSchema.safeParse(value).success;
+}
+
+/** Shown on a call that the LLM mock answered in place of the AI Gym. */
+export const FALLBACK_DETAIL =
+	'The test world cannot answer this call, so an LLM made up the reply. A later read in this chat may not show what this call wrote.';
+
 export function foldSources(
 	sources: ReplySource[],
 	reported: ReadonlySet<unknown> = new Set(),
+	fallbackReason?: ToolCallFallbackReason,
 ): ToolCallSimulation | undefined {
 	if (sources.length === 0) return undefined;
 	// Only known values pass, in the order of the enum, so the list is stable for one tool call.
 	const evidence = toolCallEvidenceSchema.options.filter((item) => reported.has(item));
+	const madeUp = sources.includes('made_up');
 	return {
-		...(sources.includes('made_up')
+		...(madeUp
 			? { route: 'simulated_made_up', reason: 'invented_by_llm' }
 			: { route: 'simulated', reason: 'served_from_world' }),
+		...(madeUp && fallbackReason ? { detail: FALLBACK_DETAIL, fallbackReason } : {}),
 		...(evidence.length > 0 ? { evidence } : {}),
 	};
-}
-
-/**
- * A served reply must be one a real service could send. Anything else is a broken backend, so the
- * call is blocked as unavailable, not recorded as served.
- */
-function validReply(reply: SimulatedReply): SimulatedReply {
-	if (reply.outcome !== 'served') return reply;
-	if (!Number.isInteger(reply.status) || reply.status < 200 || reply.status > 599) {
-		return {
-			outcome: 'unavailable',
-			detail: `The simulator sent an invalid status (${String(reply.status)}).`,
-		};
-	}
-	if (reply.source !== 'world_state' && reply.source !== 'made_up') {
-		return { outcome: 'unavailable', detail: 'The simulator sent a reply with no source.' };
-	}
-	return reply;
 }
 
 function blocked(reason: ToolCallReason, detail?: string): ToolCallSimulation {
