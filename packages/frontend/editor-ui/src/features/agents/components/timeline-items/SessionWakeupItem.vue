@@ -36,7 +36,7 @@ const isNewSession = computed(() => props.item.wakeupTimer?.mode === 'new_sessio
 
 const label = computed(() => {
 	const wakeTime = props.item.wakeupTimer?.firedAt ?? props.item.wakeupTimer?.wakeAt;
-	if (!wakeTime) return i18n.baseText('agents.chat.toolNames.wakeup');
+	if (!wakeTime) return i18n.baseText('agentSessions.timeline.wakeup');
 	const key = isNewSession.value
 		? 'agentSessions.waiting.startedNewSessionAt'
 		: 'agentSessions.waiting.wokeUpAt';
