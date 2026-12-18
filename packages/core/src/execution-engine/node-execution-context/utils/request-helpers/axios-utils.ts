@@ -67,16 +67,41 @@ export const getHostFromRequestObject = (
 
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 
+const isSameOriginOrHttpToHttpsUpgrade = (fromUrl: URL, toUrl: URL): boolean =>
+	fromUrl.origin === toUrl.origin ||
+	(fromUrl.protocol === 'http:' && toUrl.protocol === 'https:' && fromUrl.host === toUrl.host);
+
+const deleteHeaderCaseInsensitive = (
+	headers: Record<string, unknown> | undefined,
+	headerName: string,
+): void => {
+	if (!headers) {
+		return;
+	}
+
+	const targetHeader = headerName.toLowerCase();
+	for (const key of Object.keys(headers)) {
+		if (key.toLowerCase() === targetHeader) {
+			delete headers[key];
+		}
+	}
+};
+
 /** Returns an axios `beforeRedirect` callback that re-applies agents and auth headers. */
-export const getBeforeRedirectFn =
-	(
-		agentOptions: AgentOptions,
-		axiosConfig: AxiosRequestConfig,
-		proxyConfig: IHttpRequestOptions['proxy'] | string | undefined,
-		sendCredentialsOnCrossOriginRedirect: boolean,
-		allowedDomains?: string,
-	) =>
-	(redirectedRequest: Record<string, any>) => {
+export const getBeforeRedirectFn = (
+	agentOptions: AgentOptions,
+	axiosConfig: AxiosRequestConfig,
+	proxyConfig: IHttpRequestOptions['proxy'] | string | undefined,
+	sendCredentialsOnCrossOriginRedirect: boolean,
+	allowedDomains?: string,
+) => {
+	const untrustedChains = new WeakSet<object>();
+
+	return (
+		redirectedRequest: Record<string, any>,
+		_responseDetails?: Record<string, any>,
+		requestDetails?: { url?: string; headers?: Record<string, string>; method?: string },
+	) => {
 		throwIfDomainNotAllowed(redirectedRequest.href, allowedDomains);
 
 		const redirectAgentOptions: AgentOptions = {
@@ -98,18 +123,47 @@ export const getBeforeRedirectFn =
 		const originalUrl = axiosConfig.baseURL
 			? new URL(axiosConfig.url ?? '', axiosConfig.baseURL)
 			: new URL(axiosConfig.url ?? '');
-		const originalOrigin = originalUrl.origin;
-		const targetOrigin = new URL(targetUrl).origin;
+		const parsedTargetUrl = new URL(targetUrl);
+		const previousUrl =
+			requestDetails?.url !== undefined ? tryParseUrl(requestDetails.url) : originalUrl;
+		const isTrustedRedirect =
+			!untrustedChains.has(redirectedRequest) &&
+			previousUrl !== null &&
+			isSameOriginOrHttpToHttpsUpgrade(originalUrl, parsedTargetUrl) &&
+			isSameOriginOrHttpToHttpsUpgrade(previousUrl, parsedTargetUrl);
+
+		if (!isTrustedRedirect) {
+			untrustedChains.add(redirectedRequest);
+		}
+
 		// Copy auth headers
-		if (originalOrigin === targetOrigin || sendCredentialsOnCrossOriginRedirect) {
-			if (axiosConfig.headers?.Authorization) {
-				redirectedRequest.headers.Authorization = axiosConfig.headers.Authorization;
+		if (isTrustedRedirect || sendCredentialsOnCrossOriginRedirect) {
+			const authHeaderKey = searchForHeader(axiosConfig, 'authorization');
+			if (authHeaderKey && axiosConfig.headers?.[authHeaderKey]) {
+				redirectedRequest.headers ??= {};
+				redirectedRequest.headers[authHeaderKey] = axiosConfig.headers[authHeaderKey];
 			}
 			if (axiosConfig.auth) {
 				redirectedRequest.auth = `${axiosConfig.auth.username}:${axiosConfig.auth.password}`;
 			}
+		} else {
+			// Clear Basic auth and any surviving Authorization header on untrusted redirects
+			// (e.g. when axios's internal beforeRedirects.auth restores auth on return to the
+			// initial origin, or headers survive a cross-origin/subdomain redirect before this hook runs).
+			redirectedRequest.auth = undefined;
+			deleteHeaderCaseInsensitive(redirectedRequest.headers, 'authorization');
+		}
+		if (isTrustedRedirect) {
+			const cookieHeaderKey = searchForHeader(axiosConfig, 'cookie');
+			if (cookieHeaderKey && axiosConfig.headers?.[cookieHeaderKey]) {
+				redirectedRequest.headers ??= {};
+				redirectedRequest.headers[cookieHeaderKey] = axiosConfig.headers[cookieHeaderKey];
+			}
+		} else {
+			deleteHeaderCaseInsensitive(redirectedRequest.headers, 'cookie');
 		}
 	};
+};
 
 /** Builds a Digest-Auth `Authorization` header from a 401 challenge response. */
 export function digestAuthAxiosConfig(

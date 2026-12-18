@@ -195,6 +195,329 @@ describe('Request Helper Functions', () => {
 				});
 			});
 
+			test('should forward authorization and cookie headers on same-host http to https redirect when cross-origin credentials are disabled', async () => {
+				nock('http://api.example.com')
+					.get('/redirect')
+					.reply(301, '', { Location: 'https://api.example.com/test' });
+				nock('https://api.example.com')
+					.get('/test')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = await proxyRequestToAxios(workflow, additionalData, node, {
+					url: 'http://api.example.com/redirect',
+					headers: {
+						Authorization: 'Bearer secret-token',
+						Cookie: 'session=abc123',
+					},
+					sendCredentialsOnCrossOriginRedirect: false,
+					resolveWithFullResponse: true,
+				});
+
+				expect(response.statusCode).toBe(200);
+				const forwardedHeaders = JSON.parse(response.body);
+				expect(forwardedHeaders.authorization).toBe('Bearer secret-token');
+				expect(forwardedHeaders.cookie).toBe('session=abc123');
+			});
+
+			test('should strip authorization and cookie headers on https to http downgrade when cross-origin credentials are disabled', async () => {
+				nock('https://api.example.com')
+					.get('/redirect')
+					.reply(301, '', { Location: 'http://api.example.com/test' });
+				nock('http://api.example.com')
+					.get('/test')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = await proxyRequestToAxios(workflow, additionalData, node, {
+					url: 'https://api.example.com/redirect',
+					headers: {
+						Authorization: 'Bearer secret-token',
+						Cookie: 'session=abc123',
+					},
+					sendCredentialsOnCrossOriginRedirect: false,
+					resolveWithFullResponse: true,
+				});
+
+				expect(response.statusCode).toBe(200);
+				const forwardedHeaders = JSON.parse(response.body);
+				expect(forwardedHeaders.authorization).toBeUndefined();
+				expect(forwardedHeaders.cookie).toBeUndefined();
+			});
+
+			test('should strip cookie header on cross-origin redirect even when cross-origin credentials are enabled', async () => {
+				nock(baseUrl).get('/redirect').reply(301, '', { Location: 'https://otherdomain.com/test' });
+				nock('https://otherdomain.com')
+					.get('/test')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = await proxyRequestToAxios(workflow, additionalData, node, {
+					url: `${baseUrl}/redirect`,
+					headers: {
+						Authorization: 'Bearer secret-token',
+						Cookie: 'session=abc123',
+					},
+					sendCredentialsOnCrossOriginRedirect: true,
+					resolveWithFullResponse: true,
+				});
+
+				expect(response.statusCode).toBe(200);
+				const forwardedHeaders = JSON.parse(response.body);
+				expect(forwardedHeaders.authorization).toBe('Bearer secret-token');
+				expect(forwardedHeaders.cookie).toBeUndefined();
+			});
+
+			test('should strip authorization and cookie headers on http -> https -> http downgrade chain when cross-origin credentials are disabled', async () => {
+				let httpsHopHeaders: Record<string, string | string[] | undefined> | undefined;
+				nock('http://api.example.com')
+					.get('/start')
+					.reply(301, '', { Location: 'https://api.example.com/secure' });
+				nock('https://api.example.com')
+					.get('/secure')
+					.reply(
+						302,
+						function () {
+							httpsHopHeaders = this.req.headers;
+							return '';
+						},
+						{ Location: 'http://api.example.com/downgrade' },
+					);
+				nock('http://api.example.com')
+					.get('/downgrade')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = await proxyRequestToAxios(workflow, additionalData, node, {
+					url: 'http://api.example.com/start',
+					headers: {
+						Authorization: 'Bearer secret-token',
+						Cookie: 'session=abc123',
+					},
+					sendCredentialsOnCrossOriginRedirect: false,
+					resolveWithFullResponse: true,
+				});
+
+				expect(response.statusCode).toBe(200);
+				expect(httpsHopHeaders?.authorization).toBe('Bearer secret-token');
+				expect(httpsHopHeaders?.cookie).toBe('session=abc123');
+				const downgradedHeaders = JSON.parse(response.body);
+				expect(downgradedHeaders.authorization).toBeUndefined();
+				expect(downgradedHeaders.cookie).toBeUndefined();
+			});
+
+			test('should strip Basic auth and cookie on http -> https -> http downgrade chain when cross-origin credentials are disabled', async () => {
+				let httpsHopHeaders: Record<string, string | string[] | undefined> | undefined;
+				nock('http://api.example.com')
+					.get('/start')
+					.reply(301, '', { Location: 'https://api.example.com/secure' });
+				nock('https://api.example.com')
+					.get('/secure')
+					.reply(
+						302,
+						function () {
+							httpsHopHeaders = this.req.headers;
+							return '';
+						},
+						{ Location: 'http://api.example.com/downgrade' },
+					);
+				nock('http://api.example.com')
+					.get('/downgrade')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = await proxyRequestToAxios(workflow, additionalData, node, {
+					url: 'http://api.example.com/start',
+					auth: {
+						username: 'testuser',
+						password: 'testpassword',
+					},
+					headers: {
+						Cookie: 'session=abc123',
+					},
+					sendCredentialsOnCrossOriginRedirect: false,
+					resolveWithFullResponse: true,
+				});
+
+				expect(response.statusCode).toBe(200);
+				expect(httpsHopHeaders?.authorization).toBe('Basic dGVzdHVzZXI6dGVzdHBhc3N3b3Jk');
+				expect(httpsHopHeaders?.cookie).toBe('session=abc123');
+				const downgradedHeaders = JSON.parse(response.body);
+				expect(downgradedHeaders.authorization).toBeUndefined();
+				expect(downgradedHeaders.cookie).toBeUndefined();
+			});
+
+			test('should strip cookie but keep authorization on http -> https -> http downgrade chain when cross-origin credentials are enabled', async () => {
+				nock('http://api.example.com')
+					.get('/start')
+					.reply(301, '', { Location: 'https://api.example.com/secure' });
+				nock('https://api.example.com')
+					.get('/secure')
+					.reply(302, '', { Location: 'http://api.example.com/downgrade' });
+				nock('http://api.example.com')
+					.get('/downgrade')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = await proxyRequestToAxios(workflow, additionalData, node, {
+					url: 'http://api.example.com/start',
+					headers: {
+						Authorization: 'Bearer secret-token',
+						Cookie: 'session=abc123',
+					},
+					sendCredentialsOnCrossOriginRedirect: true,
+					resolveWithFullResponse: true,
+				});
+
+				expect(response.statusCode).toBe(200);
+				const downgradedHeaders = JSON.parse(response.body);
+				expect(downgradedHeaders.authorization).toBe('Bearer secret-token');
+				expect(downgradedHeaders.cookie).toBeUndefined();
+			});
+
+			test('should keep authorization and cookie on http -> https -> https redirect chain when cross-origin credentials are disabled', async () => {
+				nock('http://api.example.com')
+					.get('/start')
+					.reply(301, '', { Location: 'https://api.example.com/mid' });
+				nock('https://api.example.com')
+					.get('/mid')
+					.reply(302, '', { Location: 'https://api.example.com/final' });
+				nock('https://api.example.com')
+					.get('/final')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = await proxyRequestToAxios(workflow, additionalData, node, {
+					url: 'http://api.example.com/start',
+					headers: {
+						Authorization: 'Bearer secret-token',
+						Cookie: 'session=abc123',
+					},
+					sendCredentialsOnCrossOriginRedirect: false,
+					resolveWithFullResponse: true,
+				});
+
+				expect(response.statusCode).toBe(200);
+				const finalHeaders = JSON.parse(response.body);
+				expect(finalHeaders.authorization).toBe('Bearer secret-token');
+				expect(finalHeaders.cookie).toBe('session=abc123');
+			});
+
+			test('should not re-add credentials on http -> https -> http -> https chain after downgrade', async () => {
+				nock('http://api.example.com')
+					.get('/start')
+					.reply(301, '', { Location: 'https://api.example.com/secure' });
+				nock('https://api.example.com')
+					.get('/secure')
+					.reply(302, '', { Location: 'http://api.example.com/downgrade' });
+				nock('http://api.example.com')
+					.get('/downgrade')
+					.reply(302, '', { Location: 'https://api.example.com/reupgrade' });
+				nock('https://api.example.com')
+					.get('/reupgrade')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = await proxyRequestToAxios(workflow, additionalData, node, {
+					url: 'http://api.example.com/start',
+					headers: {
+						Authorization: 'Bearer secret-token',
+						Cookie: 'session=abc123',
+					},
+					sendCredentialsOnCrossOriginRedirect: false,
+					resolveWithFullResponse: true,
+				});
+
+				expect(response.statusCode).toBe(200);
+				const finalHeaders = JSON.parse(response.body);
+				expect(finalHeaders.authorization).toBeUndefined();
+				expect(finalHeaders.cookie).toBeUndefined();
+			});
+
+			test('should strip authorization and cookie headers on cross-origin subdomain redirect when cross-origin credentials are disabled', async () => {
+				nock('https://example.com')
+					.get('/start')
+					.reply(302, '', { Location: 'https://sub.example.com/target' });
+				nock('https://sub.example.com')
+					.get('/target')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = await proxyRequestToAxios(workflow, additionalData, node, {
+					url: 'https://example.com/start',
+					headers: {
+						Authorization: 'Bearer secret-token',
+						Cookie: 'session=abc123',
+					},
+					sendCredentialsOnCrossOriginRedirect: false,
+					resolveWithFullResponse: true,
+				});
+
+				expect(response.statusCode).toBe(200);
+				const finalHeaders = JSON.parse(response.body);
+				expect(finalHeaders.authorization).toBeUndefined();
+				expect(finalHeaders.cookie).toBeUndefined();
+			});
+
+			test('should strip authorization and cookie headers on relative redirect to a different host via Host header when cross-origin credentials are disabled', async () => {
+				nock('https://example.com').get('/start').reply(302, '', { Location: '/target' });
+				nock('https://sub.example.com')
+					.get('/target')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = await proxyRequestToAxios(workflow, additionalData, node, {
+					url: 'https://example.com/start',
+					headers: {
+						Host: 'sub.example.com',
+						Authorization: 'Bearer secret-token',
+						Cookie: 'session=abc123',
+					},
+					sendCredentialsOnCrossOriginRedirect: false,
+					resolveWithFullResponse: true,
+				});
+
+				expect(response.statusCode).toBe(200);
+				const finalHeaders = JSON.parse(response.body);
+				expect(finalHeaders.authorization).toBeUndefined();
+				expect(finalHeaders.cookie).toBeUndefined();
+			});
+
+			test('should strip cookie header but keep authorization on relative redirect to a different host via Host header when cross-origin credentials are enabled', async () => {
+				nock('https://example.com').get('/start').reply(302, '', { Location: '/target' });
+				nock('https://sub.example.com')
+					.get('/target')
+					.reply(200, function () {
+						return this.req.headers;
+					});
+
+				const response = await proxyRequestToAxios(workflow, additionalData, node, {
+					url: 'https://example.com/start',
+					headers: {
+						Host: 'sub.example.com',
+						Authorization: 'Bearer secret-token',
+						Cookie: 'session=abc123',
+					},
+					sendCredentialsOnCrossOriginRedirect: true,
+					resolveWithFullResponse: true,
+				});
+
+				expect(response.statusCode).toBe(200);
+				const finalHeaders = JSON.parse(response.body);
+				expect(finalHeaders.authorization).toBe('Bearer secret-token');
+				expect(finalHeaders.cookie).toBeUndefined();
+			});
+
 			test('should not follow redirects when configured', async () => {
 				nock(baseUrl)
 					.get('/redirect')
