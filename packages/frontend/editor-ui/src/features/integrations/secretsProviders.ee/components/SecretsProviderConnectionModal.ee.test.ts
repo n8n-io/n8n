@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { getDropdownItems } from '@/__tests__/utils';
+import { screen, within } from '@testing-library/vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import SecretsProviderConnectionModal from './SecretsProviderConnectionModal.ee.vue';
@@ -230,11 +230,9 @@ describe('SecretsProviderConnectionModal', () => {
 				},
 			});
 
-			const providerTypeSelect = container.querySelector(
-				'[data-test-id="provider-type-select"] input',
-			);
+			const providerTypeSelect = container.querySelector('[data-test-id="provider-type-select"]');
 			expect(providerTypeSelect).toBeInTheDocument();
-			expect(providerTypeSelect).not.toHaveAttribute('disabled');
+			expect(providerTypeSelect).not.toHaveAttribute('data-disabled');
 		});
 
 		it('should show connection name input', () => {
@@ -306,11 +304,9 @@ describe('SecretsProviderConnectionModal', () => {
 
 			await nextTick();
 
-			const providerTypeSelect = container.querySelector(
-				'[data-test-id="provider-type-select"] input',
-			);
+			const providerTypeSelect = container.querySelector('[data-test-id="provider-type-select"]');
 			expect(providerTypeSelect).toBeInTheDocument();
-			expect(providerTypeSelect).toHaveAttribute('disabled');
+			expect(providerTypeSelect).toHaveAttribute('data-disabled');
 		});
 	});
 
@@ -513,8 +509,8 @@ describe('SecretsProviderConnectionModal', () => {
 
 			expect(projectSelect).toBeInTheDocument();
 
-			await userEvent.click(projectSelect as HTMLElement);
-			const projectSelectDropdownItems = await getDropdownItems(projectSelect as HTMLElement);
+			await userEvent.click(within(projectSelect as HTMLElement).getByRole('combobox'));
+			const projectSelectDropdownItems = await screen.findAllByRole('option');
 
 			expect(projectSelectDropdownItems.length).toBeGreaterThan(1);
 			// The first item is "Global", so select the second item (team project)
@@ -549,8 +545,7 @@ describe('SecretsProviderConnectionModal', () => {
 			const scopeSelect = queryByTestId('secrets-provider-scope-select');
 			expect(scopeSelect).toBeInTheDocument();
 
-			const selectInput = scopeSelect?.querySelector('input');
-			expect(selectInput).toHaveAttribute('disabled');
+			expect(scopeSelect).toHaveAttribute('data-disabled');
 		});
 
 		it('should call setScopeState when sharing globally', async () => {
@@ -579,8 +574,8 @@ describe('SecretsProviderConnectionModal', () => {
 
 			expect(projectSelect).toBeInTheDocument();
 
-			await userEvent.click(projectSelect as HTMLElement);
-			const projectSelectDropdownItems = await getDropdownItems(projectSelect as HTMLElement);
+			await userEvent.click(within(projectSelect as HTMLElement).getByRole('combobox'));
+			const projectSelectDropdownItems = await screen.findAllByRole('option');
 
 			expect(projectSelectDropdownItems.length).toBeGreaterThan(0);
 			// The first item should be the "Global" option
