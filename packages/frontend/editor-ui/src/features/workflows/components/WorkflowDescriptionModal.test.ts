@@ -464,6 +464,7 @@ describe('WorkflowDescriptionModal', () => {
 				mcpManagedByEnv: false,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: true,
+				skillsEnabled: false,
 			};
 
 			const { getByTestId } = renderModal({
@@ -496,6 +497,7 @@ describe('WorkflowDescriptionModal', () => {
 				mcpManagedByEnv: false,
 				autoExposeNewWorkflows: false,
 				preferencesEnabled: true,
+				skillsEnabled: false,
 			};
 
 			const { getByTestId } = renderModal({

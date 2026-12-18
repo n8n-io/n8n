@@ -198,6 +198,70 @@ describe('OIDC settings saved before the upgrade', () => {
 	});
 });
 
+describe('OIDC turned off by environment variables', () => {
+	/** The settings row as the environment variables write it when OIDC is off. */
+	const turnOffByEnv = async () => await storeSettingsRow(JSON.stringify({ loginEnabled: false }));
+
+	it('removes the OIDC login, and deletes the source that the SSO settings created', async () => {
+		await storeSettings();
+		await start();
+		const holder = await ssoSource();
+		await turnOffByEnv();
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+
+		await start();
+
+		expect(await store.listBySurface('sso-login')).toEqual([]);
+		expect(await rows.count()).toBe(0);
+		expect(emit).toHaveBeenCalledWith('sso-trusted-source-changed', {
+			protocol: 'oidc',
+			origin: 'startup',
+			sourceId: holder.id,
+			issuer: ISSUER,
+			change: 'deleted',
+		});
+		expect(emit).toHaveBeenCalledWith('sso-trusted-source-startup-checked', {
+			protocol: 'oidc',
+			outcome: 'removed',
+			loginEnabled: false,
+		});
+		expect(oidcService.getRedactedConfig()).toMatchObject({ loginEnabled: false });
+		emit.mockRestore();
+	});
+
+	it('keeps an admin source and its other surfaces', async () => {
+		const admin = await store.create({
+			name: 'Okta triggers',
+			issuer: ISSUER,
+			config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
+		});
+		await storeSettings();
+		await start();
+		await turnOffByEnv();
+
+		await start();
+
+		const kept = await store.getById(admin.id);
+		expect(kept).toMatchObject({ name: 'Okta triggers', issuer: ISSUER });
+		expect(Object.keys(kept!.config.surfaces)).toEqual(['trigger']);
+		expect(kept!.config['sso-login']).toBeUndefined();
+	});
+
+	it('change nothing on the next start', async () => {
+		await storeSettings();
+		await start();
+		await turnOffByEnv();
+		await start();
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+
+		await start();
+
+		expect(emit).not.toHaveBeenCalledWith('sso-trusted-source-startup-checked', expect.anything());
+		expect(emit).not.toHaveBeenCalledWith('sso-trusted-source-changed', expect.anything());
+		emit.mockRestore();
+	});
+});
+
 describe('corrupt OIDC settings at startup', () => {
 	it.each([
 		['a value that is not JSON', async () => await storeSettingsRow('{not json')],

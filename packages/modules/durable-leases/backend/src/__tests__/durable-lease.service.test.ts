@@ -69,7 +69,7 @@ describe('DurableLeaseService', () => {
 		kinds.insertIfMissing.mockResolvedValue();
 		leases = mockInstance(LeaseRepository);
 		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
-		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
+		leases.fetchHeldIdsAndTokens.mockResolvedValue([]);
 		txRunner = mock<TransactionRunner>();
 		Container.set(TransactionRunner, txRunner);
 		sessions = mockInstance(LeaseSessionRepository);
@@ -153,7 +153,7 @@ describe('DurableLeaseService', () => {
 		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
 		leases.fetchStoredDigests.mockResolvedValue([]);
-		leases.fetchKeysAfter.mockResolvedValue([]);
+		leases.fetchRefsAfterId.mockResolvedValue([]);
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		await service.registerKind(kind);
 

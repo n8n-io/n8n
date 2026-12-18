@@ -1,3 +1,4 @@
+import type { FrontendModuleSettings } from '@n8n/api-types';
 import type { ModuleInterface } from '@n8n/decorators';
 import { BackendModule, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -11,6 +12,10 @@ export class ModelUsageModule implements ModuleInterface {
 	private collector: ModelUsageCollector | undefined;
 
 	async init() {
+		// Also with capture off: the calls recorded before stay readable until pruning deletes them.
+		// Only the main server mounts REST controllers, so workers never serve these routes.
+		await import('./model-usage.controller.js');
+
 		const { ModelUsageConfig } = await import('./model-usage.config.js');
 		// With capture off, the module records nothing: no sink, no request hook.
 		if (!Container.get(ModelUsageConfig).enabled) return;
@@ -20,6 +25,13 @@ export class ModelUsageModule implements ModuleInterface {
 		this.collector = Container.get(ModelUsageCollector);
 		this.collector.start();
 		setModelUsageSink(this.collector);
+	}
+
+	/** Tells the settings page whether calls are recorded, and how far back it can read them. */
+	async settings(): Promise<NonNullable<FrontendModuleSettings['model-usage']>> {
+		const { ModelUsageConfig } = await import('./model-usage.config.js');
+		const { enabled, retentionDays } = Container.get(ModelUsageConfig);
+		return { enabled, retentionDays };
 	}
 
 	async entities() {

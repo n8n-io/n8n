@@ -149,6 +149,11 @@ export const scopeInformation: Partial<Record<Scope, ScopeInformation>> = {
 		description:
 			'Allows setting and removing the instance execution limit, the default for new projects, and the limit of every project.',
 	},
+	'modelUsage:read': {
+		displayName: 'View Model Usage',
+		description:
+			'Allows viewing the AI model calls of the instance, with their tokens and estimated cost.',
+	},
 	'projectExecutionLimit:read': {
 		displayName: 'View Project Execution Limit',
 		description: 'Allows viewing the execution limit of the project.',

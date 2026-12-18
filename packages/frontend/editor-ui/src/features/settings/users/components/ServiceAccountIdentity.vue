@@ -17,6 +17,7 @@ import { type UpdateServiceAccountPayload, updateServiceAccount } from '@n8n/res
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useServiceAccountRoles } from '@/features/settings/users/composables/useServiceAccountRoles';
 import { hasPermission } from '@/app/utils/rbac/permissions';
+import { creatorName } from '@/features/settings/users/users.utils';
 
 const props = defineProps<{
 	account: ServiceAccountResponse;
@@ -154,14 +155,9 @@ async function onRoleChange(value: string) {
 
 const created = computed(() => {
 	const date = dateformat(props.account.createdAt, 'd mmm yyyy');
-	const creator = props.account.createdBy;
-	if (!creator) return date;
-	const creatorName =
-		[creator.firstName, creator.lastName].filter(Boolean).join(' ') || creator.email || '';
-	return creatorName
-		? i18n.baseText('settings.serviceAccounts.identity.createdBy', {
-				interpolate: { date, name: creatorName },
-			})
+	const name = creatorName(props.account.createdBy);
+	return name
+		? i18n.baseText('settings.serviceAccounts.identity.createdBy', { interpolate: { date, name } })
 		: date;
 });
 </script>

@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import dateformat from 'dateformat';
 import {
 	MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS,
 	type ServiceAccountCredentialCreatedResponse,
@@ -13,6 +14,7 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nCallout,
+	N8nCopyInput,
 	N8nEmptyState,
 	N8nIcon,
 	N8nSettingsLayout,
@@ -33,6 +35,7 @@ import {
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { SERVICE_ACCOUNT_ROUTE_PARAM } from '@/features/settings/users/users.constants';
+import { creatorName } from '@/features/settings/users/users.utils';
 import {
 	useServiceAccountActions,
 	useServiceAccountMenu,
@@ -111,6 +114,19 @@ function onUpdated(updated: ServiceAccountResponse) {
 	documentTitle.set(updated.name);
 }
 
+/** "Created {date}, {time} by {name}", without the name when no user created the secret. */
+function createdLine(credential: ServiceAccountCredentialResponse): string {
+	const date = dateformat(credential.createdAt, 'd mmm yyyy, HH:MM');
+	const name = creatorName(credential.createdBy);
+	return name
+		? i18n.baseText('settings.serviceAccounts.secrets.revokeDialog.createdBy', {
+				interpolate: { date, name },
+			})
+		: i18n.baseText('settings.serviceAccounts.secrets.revokeDialog.created', {
+				interpolate: { date },
+			});
+}
+
 function goBack() {
 	void router.push({ name: VIEWS.USERS_SETTINGS, query: { tab: 'service' } });
 }
@@ -170,14 +186,17 @@ onMounted(load);
 </script>
 
 <template>
+	<!-- Full width for the table of secrets. The other parts stay in the centered column. -->
 	<N8nSettingsLayout
 		show-back
+		full-width
 		:back-label="i18n.baseText('settings.serviceAccounts.detail.back')"
 		data-test-id="service-account-page"
 		@back="goBack"
 	>
 		<N8nEmptyState
 			v-if="accountFailed"
+			:class="$style.column"
 			:icon="{ type: 'icon', value: 'triangle-alert' }"
 			:heading="i18n.baseText('settings.serviceAccounts.detail.loadError')"
 			:description="i18n.baseText('settings.serviceAccounts.detail.loadError.description')"
@@ -217,27 +236,57 @@ onMounted(load);
 				</template>
 			</N8nSettingsPageHeader>
 
-			<N8nTabs
-				:model-value="activeTab"
-				:options="tabOptions"
-				:class="$style.tabs"
-				data-test-id="service-account-tabs"
-				@update:model-value="onTabChange"
-			/>
+			<div :class="$style.column">
+				<N8nCallout
+					v-if="account.disabled"
+					theme="danger"
+					data-test-id="service-account-disabled-notice"
+				>
+					{{ i18n.baseText('settings.serviceAccounts.detail.disabledNotice') }}
+					<template #trailingContent>
+						<N8nButton
+							variant="ghost"
+							size="small"
+							:label="i18n.baseText('settings.serviceAccounts.actions.enable')"
+							data-test-id="service-account-enable"
+							@click="onAction('enable')"
+						/>
+					</template>
+				</N8nCallout>
 
-			<!-- v-show keeps the tab mounted, so a save that ends after a tab change still updates the
-				page. -->
-			<ServiceAccountIdentity
-				v-show="activeTab === 'identity'"
-				:account="account"
-				@updated="onUpdated"
-			/>
+				<N8nTabs
+					:model-value="activeTab"
+					:options="tabOptions"
+					data-test-id="service-account-tabs"
+					@update:model-value="onTabChange"
+				/>
 
-			<N8nSettingsSection
-				v-if="activeTab === 'secrets'"
-				:title="i18n.baseText('settings.serviceAccounts.secrets.title')"
-			>
+				<!-- v-show keeps the tab mounted, so a save that ends after a tab change still updates
+					the page. -->
+				<ServiceAccountIdentity
+					v-show="activeTab === 'identity'"
+					:account="account"
+					@updated="onUpdated"
+				/>
+			</div>
+
+			<!-- No section title: the tab already names the section. -->
+			<N8nSettingsSection v-if="activeTab === 'secrets'">
 				<div :class="$style.toolbar">
+					<!-- The client ID is next to the secrets, because an integration needs both. -->
+					<div v-if="account.clientId" :class="$style.clientId">
+						<N8nText color="text-dark">{{
+							i18n.baseText('settings.serviceAccounts.secrets.clientId')
+						}}</N8nText>
+						<N8nCopyInput
+							:value="account.clientId"
+							:label="i18n.baseText('settings.serviceAccounts.secrets.clientId')"
+							:copy-label="i18n.baseText('settings.serviceAccounts.createDialog.copy')"
+							:copied-label="i18n.baseText('settings.serviceAccounts.createDialog.copied')"
+							:class="$style.clientIdInput"
+							data-test-id="client-secrets-client-id"
+						/>
+					</div>
 					<div :class="$style.counter">
 						<N8nText step="xs" color="text-base" role="status" data-test-id="client-secrets-count">
 							{{
@@ -348,7 +397,17 @@ onMounted(load);
 				@update:open="(open: boolean) => !open && !revokeInProgress && (revoking = null)"
 				@cancel="!revokeInProgress && (revoking = null)"
 				@action="onRevoke"
-			/>
+			>
+				<!-- Names the secret, so that the admin revokes the right one. -->
+				<div
+					v-if="revoking"
+					:class="$style.revokeDetails"
+					data-test-id="revoke-client-secret-details"
+				>
+					<N8nText bold color="text-dark">{{ revoking.name }}</N8nText>
+					<N8nText step="xs" color="text-base">{{ createdLine(revoking) }}</N8nText>
+				</div>
+			</N8nAlertDialog>
 		</template>
 	</N8nSettingsLayout>
 </template>
@@ -368,18 +427,42 @@ onMounted(load);
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	justify-content: flex-end;
+	justify-content: space-between;
 	gap: var(--spacing--sm);
 	margin-bottom: var(--spacing--sm);
 }
 
-.tabs {
-	margin-bottom: var(--spacing--lg);
+.clientId {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--sm);
+}
+
+.clientIdInput {
+	width: 360px;
+}
+
+.revokeDetails {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+}
+
+.column {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--lg);
+	width: 100%;
+	/* The width of the page header, so that the notice, the tabs and Identity line up with it. */
+	max-width: var(--settings-content--max-width, 45rem);
+	margin-inline: auto;
 }
 
 .counter {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--sm);
+	/* Stays on the right, also without a client ID. */
+	margin-inline-start: auto;
 }
 </style>

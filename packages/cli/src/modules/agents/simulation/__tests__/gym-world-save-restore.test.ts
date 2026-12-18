@@ -1,4 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -8,7 +9,12 @@ import {
 } from '../gym/agent-simulation-gym';
 import { GYM_CALL_TIMEOUT_MS, GymSimulationBackend } from '../gym/gym-simulation-backend';
 import { TsAiGym } from '../gym/ts-ai-gym';
-import type { OpenWorldInput, SimulationWorld } from '../tool-simulation.contracts';
+import { SimulationBackendRegistry } from '../simulation-backend-registry';
+import type {
+	OpenWorldInput,
+	SimulationBackend,
+	SimulationWorld,
+} from '../tool-simulation.contracts';
 
 const GENERAL = 'C01GENERAL1';
 
@@ -47,20 +53,31 @@ async function history(world: SimulationWorld) {
 	return (reply.body as { messages: Array<{ text: string }> }).messages.map(({ text }) => text);
 }
 
+/** A Gym backend, with the LLM mock only when `fallback` is given. */
+function backendOn(
+	provider: AgentSimulationGymProvider,
+	logger: Logger,
+	fallback?: SimulationBackend,
+) {
+	const registry = new SimulationBackendRegistry();
+	if (fallback) registry.register(fallback);
+	return new GymSimulationBackend(provider, logger, registry, mock<TelemetryProxy>());
+}
+
 /** A Gym backend of one main, on its own TypeScript AI Gym. */
-function startMain() {
+function startMain(fallback?: SimulationBackend) {
 	const logger = mock<Logger>();
 	logger.scoped.mockReturnValue(logger);
 	const gym = new TsAiGym(logger);
 	const provider = new AgentSimulationGymProvider();
 	provider.bind(gym);
-	return { gym, backend: new GymSimulationBackend(provider, logger) };
+	return { gym, backend: backendOn(provider, logger, fallback) };
 }
 
 describe('saving and restoring a Gym world', () => {
 	const mains: Array<ReturnType<typeof startMain>> = [];
-	const main = () => {
-		const started = startMain();
+	const main = (fallback?: SimulationBackend) => {
+		const started = startMain(fallback);
 		mains.push(started);
 		return started;
 	};
@@ -158,7 +175,7 @@ describe('saving and restoring a Gym world', () => {
 			provider.bind(gym);
 			const logger = mock<Logger>();
 			logger.scoped.mockReturnValue(logger);
-			const backend = new GymSimulationBackend(provider, logger);
+			const backend = backendOn(provider, logger);
 
 			const restoring = backend.restoreWorld('late', {});
 			const failed = expect(restoring).rejects.toThrow('did not answer in time');
@@ -174,6 +191,23 @@ describe('saving and restoring a Gym world', () => {
 		}
 	});
 
+	it('does not ask the LLM mock for a call of a restored world that the Gym cannot serve', async () => {
+		const llmMock = mock<SimulationBackend>({ id: 'llm-mock' });
+		const [mainA, mainB] = [main(), main(llmMock)];
+		const world = await mainA.backend.openWorld(openInput);
+		const saved = JSON.parse((await mainA.backend.saveWorld(world.worldId))!);
+
+		const restored = await mainB.backend.restoreWorld(world.worldId, saved);
+		const reply = await restored.handleRequest(
+			{ protocol: 'http', method: 'GET', url: 'https://unknown.example.com/items' },
+			{ toolName: 'HTTP Request', nodeType: 'n8n-nodes-base.httpRequest' },
+		);
+
+		// The restored world does not know the agent or the first message of the chat.
+		expect(reply).toMatchObject({ outcome: 'unsupported' });
+		expect(llmMock.openWorld).not.toHaveBeenCalled();
+	});
+
 	it('cannot save or restore with a Gym that has no export and import', async () => {
 		const tenant = mock<AgentSimulationGymTenant>({ id: 'tenant-1', export: undefined });
 		const gym = mock<AgentSimulationGym>({ importTenant: undefined });
@@ -182,7 +216,7 @@ describe('saving and restoring a Gym world', () => {
 		provider.bind(gym);
 		const logger = mock<Logger>();
 		logger.scoped.mockReturnValue(logger);
-		const backend = new GymSimulationBackend(provider, logger);
+		const backend = backendOn(provider, logger);
 		const world = await backend.openWorld(openInput);
 
 		await expect(backend.saveWorld(world.worldId)).resolves.toBeUndefined();

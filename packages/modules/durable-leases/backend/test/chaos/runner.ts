@@ -54,7 +54,7 @@ const CLAIM_TRIGGER = `
 	CREATE FUNCTION chaos_record_claim() RETURNS trigger AS $$
 	BEGIN
 		IF NEW."fencingToken" IS DISTINCT FROM OLD."fencingToken" THEN
-			INSERT INTO chaos_claim (key, token) VALUES (NEW.key::json->>0, NEW."fencingToken");
+			INSERT INTO chaos_claim (key, token) VALUES (NEW."workflowId", NEW."fencingToken");
 		END IF;
 		RETURN NEW;
 	END $$ LANGUAGE plpgsql;
@@ -207,7 +207,7 @@ class ScenarioRun {
 
 	private async heldBy(main: Main): Promise<HeldKey[]> {
 		const rows = await this.query<HeldKey>(
-			`SELECT l.key::json->>0 AS key, l."fencingToken" AS token FROM lease l JOIN lease_session s ON s.id = l."leaseSessionId" WHERE l."leaseKind" = '${KIND}' AND s."hostId" = '${main.hostId}'`,
+			`SELECT l."workflowId" AS key, l."fencingToken" AS token FROM lease l JOIN lease_session s ON s.id = l."leaseSessionId" WHERE l."leaseKind" = '${KIND}' AND s."hostId" = '${main.hostId}'`,
 		);
 		return rows.map((row) => ({ key: row.key, token: Number(row.token) }));
 	}
@@ -225,7 +225,7 @@ class ScenarioRun {
 	/** The number of wanted keys whose current holder is revoked, absent, or has no write after `writeId`. */
 	private async keysNotServed(writeId: number): Promise<number> {
 		const [row] = await this.query<{ missing: number }>(
-			`SELECT count(*) AS missing FROM chaos_key k WHERE NOT EXISTS (SELECT 1 FROM lease l JOIN chaos_write w ON w.key = l.key::json->>0 AND w.token = l."fencingToken" WHERE l."leaseKind" = '${KIND}' AND l.key::json->>0 = k.key AND l."leaseSessionId" IS NOT NULL AND l."revokedAt" IS NULL AND w.id > ${writeId})`,
+			`SELECT count(*) AS missing FROM chaos_key k WHERE NOT EXISTS (SELECT 1 FROM lease l JOIN chaos_write w ON w.key = l."workflowId" AND w.token = l."fencingToken" WHERE l."leaseKind" = '${KIND}' AND l."workflowId" = k.key AND l."leaseSessionId" IS NOT NULL AND l."revokedAt" IS NULL AND w.id > ${writeId})`,
 		);
 		return Number(row.missing);
 	}
@@ -295,7 +295,7 @@ class ScenarioRun {
 			`SELECT key, token, ${COMMITTED_AT_MS} AS "committedAt" FROM chaos_claim ORDER BY id`,
 		);
 		const leases = await this.query<LeaseRow>(
-			`SELECT key::json->>0 AS key, "fencingToken" FROM lease WHERE "leaseKind" = '${KIND}'`,
+			`SELECT "workflowId" AS key, "fencingToken" FROM lease WHERE "leaseKind" = '${KIND}'`,
 		);
 		const [kind] = await this.query<{ counter: number }>(
 			`SELECT "fencingTokenCounter" AS counter FROM lease_kind WHERE kind = '${KIND}'`,

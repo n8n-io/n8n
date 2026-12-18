@@ -688,6 +688,7 @@ const {
 	stop: stopBrowserTask,
 	takeControl: takeBrowserControl,
 	returnControl: returnBrowserControl,
+	findLoginToSave: findBrowserLoginToSave,
 } = useAssistantBrowserTasks(
 	() => panel.value?.backgroundJobs ?? [],
 	() => props.threadId,
@@ -727,13 +728,12 @@ provide(CloudBrowserControlKey, {
 		await takeBrowserControl(jobId);
 		setUserInControl(jobId, true);
 	},
-	returnControl: async (jobId, { note }) => {
-		await returnBrowserControl(jobId, note);
+	returnControl: async (jobId, options) => {
+		const { loginWillBeSaved } = await returnBrowserControl(jobId, options);
 		setUserInControl(jobId, false);
-		// The Assistant does not save logins yet.
-		return { ok: true, loginWillBeSaved: false };
+		return { ok: true, loginWillBeSaved };
 	},
-	findLoginToSave: async () => ({}),
+	findLoginToSave: findBrowserLoginToSave,
 });
 
 // The Browsers card in the sidebar reads these.
