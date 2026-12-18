@@ -23,6 +23,7 @@ import type { ProvisioningService } from '@/modules/provisioning.ee/provisioning
 import { Publisher, UrlService } from '@n8n/backend-services';
 import type { CacheService, EventService } from '@n8n/backend-services';
 import { InvalidSamlMetadataError } from '@/modules/inbound-auth-core/saml/invalid-saml-metadata.error';
+import { SamlResponseVerifier } from '@/modules/inbound-auth-core/saml/saml-response.verifier';
 import { SamlValidator } from '@/modules/inbound-auth-core/saml/saml-validator';
 import * as ssoHelpers from '@/sso.ee/sso-helpers';
 
@@ -208,6 +209,7 @@ describe('SamlService', () => {
 	let trustedSourceSync: MockProxy<SamlTrustedSourceSyncService>;
 	let httpRequest: Mock;
 	const validator = new SamlValidator(mock());
+	let responseVerifier: SamlResponseVerifier;
 	const logger = mockLogger();
 
 	const mockSamlConfig = {
@@ -282,10 +284,12 @@ describe('SamlService', () => {
 		// off. The event reads other services from the container.
 		vi.spyOn(ssoHelpers, 'emitSsoLoginDisabled').mockResolvedValue();
 
+		responseVerifier = new SamlResponseVerifier(validator);
 		samlService = new SamlService(
 			logger,
 			urlService,
 			validator,
+			responseVerifier,
 			personRepository,
 			settingsRepository,
 			instanceSettings,
@@ -2326,9 +2330,8 @@ describe('SamlService', () => {
 				.spyOn(samlService, 'getIdentityProviderInstance')
 				.mockReturnValue(mock<IdentityProviderInstance>());
 			const createFromMetadata = vi
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any
-				.spyOn(samlService as any, 'createIdentityProviderFromMetadata')
-				.mockResolvedValue(overrideIdp);
+				.spyOn(responseVerifier, 'identityProviderFrom')
+				.mockResolvedValue(overrideIdp as unknown as IdentityProviderInstance);
 
 			const serviceProviderInstance = mock<ServiceProviderInstance>();
 			serviceProviderInstance.parseLoginResponse.mockResolvedValue({
@@ -2369,9 +2372,10 @@ describe('SamlService', () => {
 		beforeEach(() => {
 			// The identity provider is its metadata, so an assertion can tell two of them apart.
 			createFromMetadata = vi
-				// eslint-disable-next-line @typescript-eslint/no-explicit-any
-				.spyOn(samlService as any, 'createIdentityProviderFromMetadata')
-				.mockImplementation(async (metadata) => ({ metadata }));
+				.spyOn(responseVerifier, 'identityProviderFrom')
+				.mockImplementation(
+					async (metadata) => ({ metadata }) as unknown as IdentityProviderInstance,
+				);
 			serviceProviderInstance = mock<ServiceProviderInstance>();
 			serviceProviderInstance.parseLoginResponse.mockResolvedValue({
 				samlContent: '',
