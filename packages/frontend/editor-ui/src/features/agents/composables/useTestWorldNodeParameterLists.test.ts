@@ -87,6 +87,38 @@ describe('useTestWorldNodeParameterLists', () => {
 		expect(nodeTypesApi.getResourceLocatorResults).not.toHaveBeenCalled();
 	});
 
+	it('keeps the hint of a list while another list of the form loads', async () => {
+		const store = useNodeTypesStore();
+		vi.mocked(getAgentTestWorldList)
+			.mockResolvedValueOnce({
+				result: { results: [] },
+				hint: 'Send a message in the test chat first.',
+			})
+			.mockResolvedValueOnce({ result: [{ name: 'Engineering', value: 'team-1' }] })
+			.mockResolvedValueOnce({ result: { results: [{ name: 'general', value: 'C1' }] } });
+
+		await store.getResourceLocatorResults(channels);
+		await store.getNodeParameterOptions(teams);
+		expect(hint.value).toBe('Send a message in the test chat first.');
+
+		await store.getResourceLocatorResults(channels);
+		expect(hint.value).toBeUndefined();
+	});
+
+	it('shows each different hint of the lists once', async () => {
+		const store = useNodeTypesStore();
+		vi.mocked(getAgentTestWorldList)
+			.mockResolvedValueOnce({ result: { results: [] }, hint: 'No channels yet.' })
+			.mockResolvedValueOnce({ result: [], hint: 'No teams yet.' })
+			.mockResolvedValueOnce({ result: [], hint: 'No teams yet.' });
+
+		await store.getResourceLocatorResults(channels);
+		await store.getNodeParameterOptions(teams);
+		await store.getNodeParameterOptions(teams);
+
+		expect(hint.value).toBe('No channels yet. No teams yet.');
+	});
+
 	it('loads the fields of a resource mapper from the test world', async () => {
 		const fields = { fields: [] };
 		vi.mocked(getAgentTestWorldList).mockResolvedValueOnce({ result: fields });

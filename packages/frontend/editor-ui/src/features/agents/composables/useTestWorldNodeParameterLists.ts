@@ -1,8 +1,8 @@
 import { useI18n } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import {
+	computed,
 	onScopeDispose,
-	readonly,
 	ref,
 	shallowRef,
 	toValue,
@@ -42,13 +42,18 @@ export function useShownTestChat(chat: MaybeRefOrGetter<TestWorldChat | null>) {
 /**
  * While the builder shows a test chat of the agent, the dropdowns, resource locators and resource
  * mappers of its node tools load from the test world of that chat, never from the real service.
- * `hint` tells why a list is empty.
+ * `hint` tells why lists are empty: each different hint of the lists of the form, once.
  */
 export function useTestWorldNodeParameterLists(agentId: MaybeRefOrGetter<string | undefined>) {
 	const nodeTypesStore = useNodeTypesStore();
 	const rootStore = useRootStore();
 	const i18n = useI18n();
-	const hint = ref<string>();
+	// One hint for each list, so that a load of one list keeps the hint of another list.
+	const hints = ref<Record<string, string>>({});
+	const hint = computed(() => {
+		const shown = [...new Set(Object.values(hints.value))];
+		return shown.length > 0 ? shown.join(' ') : undefined;
+	});
 
 	watch(
 		() => {
@@ -56,14 +61,18 @@ export function useTestWorldNodeParameterLists(agentId: MaybeRefOrGetter<string 
 			return chat && chat.agentId === toValue(agentId) ? chat : null;
 		},
 		(chat, _previous, onCleanup) => {
-			hint.value = undefined;
+			hints.value = {};
 			if (!chat) return;
 			let current = true;
-			const load = async <T>(request: Promise<{ result: T; hint?: string }>): Promise<T> => {
+			const load = async <T>(
+				path: string,
+				request: Promise<{ result: T; hint?: string }>,
+			): Promise<T> => {
 				const { result, hint: reason } = await request;
 				// A list of the chat that the builder showed before never reaches the settings.
 				if (!current) throw new Error(i18n.baseText('agents.toolConfig.testWorldListStale'));
-				hint.value = reason;
+				const { [path]: _replaced, ...others } = hints.value;
+				hints.value = reason ? { ...others, [path]: reason } : others;
 				return result;
 			};
 			const { projectId, testChatId } = chat;
@@ -72,10 +81,12 @@ export function useTestWorldNodeParameterLists(agentId: MaybeRefOrGetter<string 
 			const restoreSource = nodeTypesStore.setParameterListSource({
 				getOptions: async (payload) =>
 					await load(
+						payload.path,
 						getAgentTestWorldList(context, projectId, id, 'options', { ...payload, testChatId }),
 					),
 				getResourceLocatorResults: async (payload) =>
 					await load(
+						payload.path,
 						getAgentTestWorldList(context, projectId, id, 'resource-locator-results', {
 							...payload,
 							testChatId,
@@ -83,6 +94,7 @@ export function useTestWorldNodeParameterLists(agentId: MaybeRefOrGetter<string 
 					),
 				getResourceMapperFields: async (payload) =>
 					await load(
+						payload.path,
 						getAgentTestWorldList(context, projectId, id, 'resource-mapper-fields', {
 							...payload,
 							testChatId,
@@ -97,5 +109,5 @@ export function useTestWorldNodeParameterLists(agentId: MaybeRefOrGetter<string 
 		{ immediate: true },
 	);
 
-	return { hint: readonly(hint) };
+	return { hint };
 }
