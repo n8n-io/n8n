@@ -6,6 +6,8 @@ import type { IBinaryData, IRun, WorkflowExecuteMode } from 'n8n-workflow';
 
 import { DatabaseManager } from '@/binary-data/database.manager';
 
+import { retryWhileDatabaseUnreachable } from './shared/shared-hook-functions';
+
 /**
  * Whenever the execution ID is not available to the binary data service at the
  * time of writing a binary data file, its name is missing the execution ID.
@@ -85,7 +87,10 @@ export async function assignDatabaseFilesToExecution(run: IRun, executionId: str
 		const fileIds = collectDatabaseFileIds(run);
 
 		if (fileIds.length > 0) {
-			await Container.get(DatabaseManager).assignToExecution(fileIds, executionId);
+			await retryWhileDatabaseUnreachable(
+				executionId,
+				async () => await Container.get(DatabaseManager).assignToExecution(fileIds, executionId),
+			);
 		}
 	} catch (error) {
 		Container.get(Logger).error('Failed to assign binary data files to the execution', {
