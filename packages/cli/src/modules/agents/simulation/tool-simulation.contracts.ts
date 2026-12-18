@@ -41,9 +41,12 @@ export interface SimulationBackend {
 	/**
 	 * Opens a world from the parsed value of `saveWorld`, under the same world ID. The world then answers
 	 * as the saved world did. An older copy of the world that this main still holds closes first.
-	 * Optional, and only useful together with `saveWorld`.
+	 * `input` is the chat input that `openWorld` gets, so a restored world knows the agent and the
+	 * chat as the opened world did. `firstMessage` is the message of the turn that restores the
+	 * world, and empty for a restore outside a turn. Optional, and only useful together with
+	 * `saveWorld`.
 	 */
-	restoreWorld?(worldId: string, saved: unknown, scope?: SimulatorScope): Promise<SimulationWorld>;
+	restoreWorld?(worldId: string, saved: unknown, input: OpenWorldInput): Promise<SimulationWorld>;
 }
 
 export type SimulationBackendId = 'llm-mock' | 'shared-simulation-layer';

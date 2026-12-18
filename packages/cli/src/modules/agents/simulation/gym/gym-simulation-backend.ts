@@ -117,7 +117,7 @@ export class GymSimulationBackend implements SimulationBackend {
 	async restoreWorld(
 		worldId: string,
 		saved: unknown,
-		{ providers }: SimulatorScope = {},
+		input: OpenWorldInput,
 	): Promise<SimulationWorld> {
 		const gym = this.gymProvider.get();
 		if (!gym) throw new UnexpectedError(GYM_MISSING);
@@ -136,7 +136,7 @@ export class GymSimulationBackend implements SimulationBackend {
 			return await importTenant(worldId, saved);
 		})();
 		try {
-			return this.worldOf(gym, await beforeDeadline(importing), providers);
+			return this.worldOf(gym, await beforeDeadline(importing), input.providers);
 		} catch (error) {
 			// The import cannot stop. A tenant that it opens after the deadline is closed at once.
 			const late: Promise<void> = importing

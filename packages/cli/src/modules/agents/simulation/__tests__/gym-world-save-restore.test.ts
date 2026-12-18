@@ -76,7 +76,7 @@ describe('saving and restoring a Gym world', () => {
 		const saved = await mainA.backend.saveWorld(world.worldId);
 		expect(typeof saved).toBe('string');
 
-		const restored = await mainB.backend.restoreWorld(world.worldId, JSON.parse(saved!));
+		const restored = await mainB.backend.restoreWorld(world.worldId, JSON.parse(saved!), openInput);
 
 		expect(restored.worldId).toBe(world.worldId);
 		expect(await history(restored)).toEqual(['saved']);
@@ -92,12 +92,13 @@ describe('saving and restoring a Gym world', () => {
 		const onB = await mainB.backend.restoreWorld(
 			world.worldId,
 			JSON.parse((await mainA.backend.saveWorld(world.worldId))!),
+			openInput,
 		);
 		await post(onB, 'second');
 		const newer = JSON.parse((await mainB.backend.saveWorld(world.worldId))!);
 
 		await mainA.backend.closeWorld(world.worldId);
-		const back = await mainA.backend.restoreWorld(world.worldId, newer);
+		const back = await mainA.backend.restoreWorld(world.worldId, newer, openInput);
 
 		expect(await history(back)).toEqual(['second', 'first']);
 	});
@@ -109,11 +110,12 @@ describe('saving and restoring a Gym world', () => {
 		const onB = await mainB.backend.restoreWorld(
 			world.worldId,
 			JSON.parse((await mainA.backend.saveWorld(world.worldId))!),
+			openInput,
 		);
 		await post(onB, 'second');
 		const newer = JSON.parse((await mainB.backend.saveWorld(world.worldId))!);
 
-		const back = await mainA.backend.restoreWorld(world.worldId, newer);
+		const back = await mainA.backend.restoreWorld(world.worldId, newer, openInput);
 
 		expect(await history(back)).toEqual(['second', 'first']);
 		// The older copy is closed, so a request that a stale handler sends is not served.
@@ -129,6 +131,7 @@ describe('saving and restoring a Gym world', () => {
 		const saved = JSON.parse((await mainA.backend.saveWorld(world.worldId))!);
 
 		const restored = await mainB.backend.restoreWorld(world.worldId, saved, {
+			...openInput,
 			providers: ['linear'],
 		});
 
@@ -160,7 +163,7 @@ describe('saving and restoring a Gym world', () => {
 			logger.scoped.mockReturnValue(logger);
 			const backend = new GymSimulationBackend(provider, logger);
 
-			const restoring = backend.restoreWorld('late', {});
+			const restoring = backend.restoreWorld('late', {}, openInput);
 			const failed = expect(restoring).rejects.toThrow('did not answer in time');
 			await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
 			await failed;
@@ -201,12 +204,12 @@ describe('saving and restoring a Gym world', () => {
 			logger.scoped.mockReturnValue(logger);
 			const backend = new GymSimulationBackend(provider, logger);
 
-			const first = backend.restoreWorld('world-1', {});
+			const first = backend.restoreWorld('world-1', {}, openInput);
 			const failed = expect(first).rejects.toThrow('did not answer in time');
 			await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
 			await failed;
 
-			const retry = backend.restoreWorld('world-1', {});
+			const retry = backend.restoreWorld('world-1', {}, openInput);
 			loadServices();
 
 			await expect(retry).resolves.toMatchObject({ worldId: 'world-1' });
@@ -229,6 +232,6 @@ describe('saving and restoring a Gym world', () => {
 		const world = await backend.openWorld(openInput);
 
 		await expect(backend.saveWorld(world.worldId)).resolves.toBeUndefined();
-		await expect(backend.restoreWorld('tenant-1', {})).rejects.toThrow('cannot restore');
+		await expect(backend.restoreWorld('tenant-1', {}, openInput)).rejects.toThrow('cannot restore');
 	});
 });
