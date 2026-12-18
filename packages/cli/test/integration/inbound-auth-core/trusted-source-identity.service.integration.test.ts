@@ -487,6 +487,33 @@ describe('TrustedSourceIdentityService (integration)', () => {
 				expect(context.subject.id).toBe(member.id);
 				expect(warn).not.toHaveBeenCalled();
 			});
+
+			describe('for a subject that a binding resolves', () => {
+				it('accepts a service account token that has an id', async () => {
+					const source = await seedSource({ missingSubIdentity: 'refuse' });
+					const account = await createUser({ kind: 'service' });
+					await bind(source, 'deploy-bot', account.id);
+
+					const context = expectOk(
+						await service.identify(verified(source, { sub: 'deploy-bot', jti: 'token-1' })),
+					);
+
+					expect(context).toMatchObject({
+						subject: { id: account.id, type: 'service' },
+						subIdentityId: 'token-1',
+					});
+				});
+
+				it('accepts a person whose token has no id', async () => {
+					const source = await seedSource({ missingSubIdentity: 'refuse' });
+					const member = await createMember();
+					await bind(source, 'alice', member.id);
+
+					const context = expectOk(await service.identify(verified(source, { sub: 'alice' })));
+
+					expect(context.subject.id).toBe(member.id);
+				});
+			});
 		});
 	});
 
@@ -1766,6 +1793,43 @@ describe('TrustedSourceIdentityService (integration)', () => {
 					);
 				},
 			);
+
+			it('changes nothing for a token without a sub-identity on a source that requires one', async () => {
+				const team = await createTeamProject();
+				const role = await createCustomRoleWithScopeSlugs(['tag:read'], { roleType: 'global' });
+				const source = await provisioningSource(
+					{
+						mode: 'continuous',
+						instanceRoleRules: [instanceRule(role.slug, inGroup)],
+						projectRoleRules: [
+							{
+								id: 'p1',
+								expression: inGroup,
+								role: 'project:editor',
+								projectId: team.id,
+								enabled: true,
+							},
+						],
+					},
+					{ missingSubIdentity: 'refuse' },
+				);
+				const account = await createUser({ kind: 'service' });
+				const lastSeenAt = secondsAgo(7 * 86400);
+				await bind(source, machineToken.sub, account.id, { provenance: 'jit', lastSeenAt });
+				const before = await counts();
+				const { jti: _jti, ...withoutTokenId } = token;
+
+				const result = await service.identify(verified(source, withoutTokenId));
+
+				expect(rejectReason(result)).toBe('not-an-access-token');
+				// A refused request must leave the account as it was.
+				expect(await roleOf(account.id)).toBe('global:member');
+				expect(await counts()).toEqual(before);
+				expect((await readBinding(source, machineToken.sub)).lastSeenAt?.getTime()).toBe(
+					lastSeenAt.getTime(),
+				);
+				expect(emit).not.toHaveBeenCalledWith('sso-user-instance-role-updated', expect.anything());
+			});
 
 			it('writes a mapped role that a service account can have', async () => {
 				const role = await createCustomRoleWithScopeSlugs(['tag:read'], { roleType: 'global' });

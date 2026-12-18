@@ -60,6 +60,10 @@ const NO_SUB_IDENTITY: Reject = {
 	reason: 'not-an-access-token',
 	detail: 'the token has no usable sub-identity',
 };
+/** True when the source refuses a service account token that names no login. */
+const lacksRequiredSubIdentity = (source: TrustedSource, external: ExternalIdentity) =>
+	source.config.identity.missingSubIdentity === 'refuse' && external.subIdentity === undefined;
+
 const MAX_SUBJECT_LENGTH = 255;
 // Control and format characters. Postgres refuses a NUL in a query parameter.
 const isUsableSubject = (subject: string) =>
@@ -287,6 +291,9 @@ export class TrustedSourceIdentityService extends IdentityService {
 		// Before any write: a refusal does not roll the transaction back.
 		const otherKind = this.refuseOtherKind(source, external, binding.user);
 		if (otherKind !== undefined) return otherKind;
+		// The role mapping below writes roles after the commit, so a token that the source refuses
+		// must stop here.
+		if (target === 'service' && lacksRequiredSubIdentity(source, external)) return NO_SUB_IDENTITY;
 
 		// Roles that `linkPerson` mapped are for a person. A service account gets its own mapping, with its limit.
 		// A caller that already evaluated the rules passes the result, so the row is not evaluated twice.
@@ -393,9 +400,7 @@ export class TrustedSourceIdentityService extends IdentityService {
 		}
 		// The config schema refuses this. It guards the type only.
 		if (identity.roleMapping.mode === 'off') return { ok: false, reason: 'no-role' };
-		if (identity.missingSubIdentity === 'refuse' && external.subIdentity === undefined) {
-			return NO_SUB_IDENTITY;
-		}
+		if (lacksRequiredSubIdentity(source, external)) return NO_SUB_IDENTITY;
 
 		const mapped = await this.mapRoles(source, external, 'service', ctx);
 		if (!mapped.ok) return mapped;
