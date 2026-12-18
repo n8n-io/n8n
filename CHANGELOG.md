@@ -1,3 +1,15 @@
+## [3.7.3](https://github.com/n8n-io/n8n/compare/n8n@3.7.2...n8n@3.7.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **core:** Allow app previews on localhost hosts over HTTP ([#48086](https://github.com/n8n-io/n8n/issues/48086)) ([d285909](https://github.com/n8n-io/n8n/commit/d2859093de16cc1d320705d883f7fe1f6f9419e8))
+* **core:** Claim the next due scheduler task as soon as a run ends ([#48065](https://github.com/n8n-io/n8n/issues/48065)) ([ff92482](https://github.com/n8n-io/n8n/commit/ff92482223506d7c1af5a32133d28c385f15f50e))
+* **core:** Keep a waiting sub-workflow's binary data readable ([#48022](https://github.com/n8n-io/n8n/issues/48022)) ([cfb1a3e](https://github.com/n8n-io/n8n/commit/cfb1a3ed41b98ea62c3fe954f95c676ba2b76deb))
+* **core:** Keep trigger files readable to a sub-workflow not awaited ([#48003](https://github.com/n8n-io/n8n/issues/48003)) ([d3c792c](https://github.com/n8n-io/n8n/commit/d3c792cea320374895a8aa0dbbee42df29cb19ea))
+* **core:** Show the n8n favicon on app sites ([#48084](https://github.com/n8n-io/n8n/issues/48084)) ([9aa42b1](https://github.com/n8n-io/n8n/commit/9aa42b19fe983b62983961702a67bbf8671ecd59))
+
+
 ## [3.7.2](https://github.com/n8n-io/n8n/compare/n8n@3.7.1...n8n@3.7.2) (2026-12-17)
 
 
