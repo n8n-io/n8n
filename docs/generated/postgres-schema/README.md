@@ -101,6 +101,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.execution_metadata](public.execution_metadata.md) | 4 |  | BASE TABLE |
 | [public.folder](public.folder.md) | 7 |  | BASE TABLE |
 | [public.folder_tag](public.folder_tag.md) | 2 |  | BASE TABLE |
+| [public.hardening_rule_state](public.hardening_rule_state.md) | 5 |  | BASE TABLE |
 | [public.idempotency_key](public.idempotency_key.md) | 9 |  | BASE TABLE |
 | [public.insights_by_period](public.insights_by_period.md) | 6 |  | BASE TABLE |
 | [public.insights_metadata](public.insights_metadata.md) | 5 |  | BASE TABLE |
@@ -1597,6 +1598,13 @@ erDiagram
 "public.folder_tag" {
   varchar_36_ folderId FK
   varchar_36_ tagId FK
+}
+"public.hardening_rule_state" {
+  timestamp_3__with_time_zone createdAt
+  timestamp_3__with_time_zone ranAt
+  varchar_128_ ruleId
+  json scanResult
+  timestamp_3__with_time_zone updatedAt
 }
 "public.idempotency_key" {
   timestamp_3__with_time_zone createdAt

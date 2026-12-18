@@ -870,7 +870,7 @@ catalogs:
       version: 11.1.1
     vite:
       specifier: ^8.1.6
-      version: 8.3.7
+      version: 8.3.4
     vite-plugin-singlefile:
       specifier: 2.3.3
       version: 2.3.3
@@ -9660,12 +9660,18 @@ importers:
 
   packages/modules/model-usage/backend:
     dependencies:
+      '@n8n/agents':
+        specifier: workspace:*
+        version: link:../../../@n8n/agents
       '@n8n/ai-utilities':
         specifier: workspace:*
         version: link:../../../@n8n/ai-utilities
       '@n8n/backend-common':
         specifier: workspace:*
         version: link:../../../@n8n/backend-common
+      '@n8n/backend-network':
+        specifier: workspace:*
+        version: link:../../../@n8n/backend-network
       '@n8n/backend-services':
         specifier: workspace:*
         version: link:../../../@n8n/backend-services

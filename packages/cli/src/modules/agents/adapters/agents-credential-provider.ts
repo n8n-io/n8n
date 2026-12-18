@@ -36,7 +36,8 @@ function toResolvedCredential(data: unknown): ResolvedCredential & { apiKey: str
  * This is not a DI-managed singleton — a new instance is created per request,
  * scoped to a specific project. When a request user is provided, list/resolve
  * follows the same credential set as the workflow editor for that project.
- * Published runtime execution can omit the user and stays project-scoped.
+ * Published runtime execution can omit the user. It stays project-scoped, then
+ * falls back to the acting user's personal route.
  */
 export class AgentsCredentialProvider
 	implements
@@ -64,6 +65,11 @@ export class AgentsCredentialProvider
 		private readonly agentId?: string,
 		/** The `ctx` of the run that this provider serves. Empty when the caller has none. */
 		readonly ctx: OperationContext = {},
+		/**
+		 * Publisher of a run that has no interactive user. Used only when the
+		 * project does not carry the credential. Never replaces the project set.
+		 */
+		private readonly actingUserId?: string,
 	) {}
 
 	/**
@@ -78,6 +84,7 @@ export class AgentsCredentialProvider
 			this.user,
 			this.agentId,
 			ctx,
+			this.actingUserId,
 		);
 	}
 
@@ -186,9 +193,9 @@ export class AgentsCredentialProvider
 	/**
 	 * Resolve a credential by ID, then decrypt and return the usable data.
 	 *
-	 * Only credentials visible to this provider's scope are considered — the
-	 * same user-scoped intersection as `list()` when a request user is set, so
-	 * a user can never decrypt a credential they wouldn't see listed.
+	 * When a request user is set, resolve uses the same set as `list()`.
+	 * When no user is set, resolve uses project and global credentials first,
+	 * then the acting user's personal route.
 	 */
 	async resolve(credentialId: string): Promise<ResolvedCredential> {
 		const credential = await this.findCredentialEntity(credentialId);
@@ -215,10 +222,12 @@ export class AgentsCredentialProvider
 			throw new UserError(`Credential "${credentialId}" not found or not accessible`);
 		}
 		const { buildChatModelNodeModel } = await import('../json-config/chat-model-node.js');
+		const actingUserId = this.user?.id ?? this.actingUserId;
 		return await buildChatModelNodeModel({
 			projectId: this.projectId,
 			credential: { id: credential.id, name: credential.name, type: credential.type },
 			model,
+			...(actingUserId !== undefined ? { actingUserId } : {}),
 		});
 	}
 
@@ -247,27 +256,30 @@ export class AgentsCredentialProvider
 	}
 
 	/**
-	 * Same set as list(): a credential the project or global scope allows but
-	 * this user can't see must not resolve. Checks only this ID, because every
-	 * agent turn resolves its model credential and the full lists grow with the
-	 * instance.
+	 * With a request user, the same set as list(): a personal-route credential is
+	 * in it, a project credential this user cannot read is not. Without one, the
+	 * project and global credentials, then the acting user's personal route. A
+	 * project or global credential stays usable after the publisher loses their
+	 * own access to it. Checks only this ID, because every agent turn resolves its
+	 * model credential and the full lists grow with the instance.
 	 */
-	private async findCredentialEntity(credentialId: string) {
+	private async findCredentialEntity(
+		credentialId: string,
+	): Promise<Pick<CredentialsEntity, 'id' | 'name' | 'type'> | null> {
 		return await this.credentialsService.findCredentialAnAgentCanUse(
 			credentialId,
 			this.projectId,
 			this.user,
+			this.actingUserId,
 		);
 	}
 
 	private async getUserAccessibleCredentials() {
 		if (!this.user) return [];
-		// this fetches intersection of project and global credentials the user has access to
-		// credentials available to project but not user are not listed
-		// used to limit available credentials to the user's access when calling agent builder
+		// Project, global, and personal-route credentials this user can use here.
+		// A credential the project carries but this user cannot read is excluded.
 		return await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(this.user, {
 			projectId: this.projectId,
-			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
 	}

@@ -689,9 +689,8 @@ export class CredentialsService {
 	 * for workflows that have not been saved yet.
 	 * @param options.excludePersonalRoute Skip the personal route, which lets a
 	 * user bring their own personal credentials into a team project they are a
-	 * member of. Agents set this because they do not support it yet. The
-	 * instance-wide shortcut for owners and admins in their personal project
-	 * stays in place.
+	 * member of. Skill sources set this. The instance-wide shortcut for owners
+	 * and admins in their personal project stays in place.
 	 * @param options.excludeResolvable Skip credentials that need an end-user identity.
 	 */
 	async getCredentialsAUserCanUseInAWorkflow(
@@ -768,6 +767,65 @@ export class CredentialsService {
 
 		await this.populateConnectedByMe(result, user);
 		return result;
+	}
+
+	/**
+	 * Credentials in `credentialIds` that this user can use in the project only
+	 * through the personal route. A credential the project or the instance
+	 * carries is not returned. Resolvable and pending-authorization credentials
+	 * are excluded.
+	 *
+	 * Queries only `credentialIds` instead of loading all credentials for the
+	 * user and project, because execution hot paths call this per request.
+	 */
+	async findPersonalRouteCredentials(
+		userId: string,
+		projectId: string,
+		credentialIds: string[],
+	): Promise<Array<{ id: string; name: string; type: string }>> {
+		if (credentialIds.length === 0) return [];
+		const user = await this.userRepository.findOne({
+			where: { id: userId },
+			relations: ['role'],
+		});
+		if (!user) return [];
+
+		const [projectRelations, personalProject] = await Promise.all([
+			this.projectService.getProjectRelationsForUser(user),
+			this.projectService.getPersonalProject(user),
+		]);
+		if (
+			!personalProject ||
+			personalProject.id === projectId ||
+			!projectRelations.some((relation) => relation.projectId === projectId)
+		) {
+			return [];
+		}
+
+		const readableIds = await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
+			credentialIds,
+			user,
+			['credential:read'],
+		);
+		if (readableIds.size === 0) return [];
+
+		const credentials = await this.credentialsRepository.getManyByIds([...readableIds], {
+			withSharings: true,
+		});
+		return credentials
+			.filter(
+				(credential) =>
+					!credential.isResolvable &&
+					!credential.isGlobal &&
+					!credential.pendingAuthorizationExpiresAt &&
+					credential.shared.some((share) => share.projectId === personalProject.id) &&
+					!credential.shared.some((share) => share.projectId === projectId),
+			)
+			.map((credential) => ({
+				id: credential.id,
+				name: credential.name,
+				type: credential.type,
+			}));
 	}
 
 	/**
@@ -854,14 +912,39 @@ export class CredentialsService {
 
 	/**
 	 * Find one credential that an agent in this project can use, without loading
-	 * every credential. The credential must belong to the project or be global,
-	 * and must not need an end-user identity. When a user is given, the user must
-	 * also be able to read it. For one ID, this gives the same result as the
-	 * intersection of `getCredentialsAUserCanUseInAWorkflow` (with
-	 * `excludePersonalRoute` and `excludeResolvable`) and the project and global
-	 * credential lists.
+	 * every credential. Every agent turn resolves its model credential, and the
+	 * full lists grow with the instance.
+	 *
+	 * The credential belongs to the project or is global, and needs no end-user
+	 * identity. With a request user, the user must also be able to read it.
+	 * Otherwise the personal route applies: the request user's own credential, or
+	 * without a request user the acting user's (the publisher of a published run),
+	 * in a project that user belongs to.
+	 *
+	 * For one ID this gives the same result as `getCredentialsAUserCanUseInAWorkflow`
+	 * (with `excludeResolvable`) for a request user, and as the project and global
+	 * lists followed by `findPersonalRouteCredentials` without one. One exception:
+	 * without a request user, the project and global lists keep credentials that
+	 * still wait for OAuth authorization. They have no token yet, so this drops them.
 	 */
 	async findCredentialAnAgentCanUse(
+		credentialId: string,
+		projectId: string,
+		user?: User,
+		actingUserId?: string,
+	): Promise<Pick<CredentialsEntity, 'id' | 'name' | 'type'> | null> {
+		const inProject = await this.findProjectCredentialAnAgentCanUse(credentialId, projectId, user);
+		if (inProject) return inProject;
+		const personalRouteUserId = user?.id ?? actingUserId;
+		if (!personalRouteUserId) return null;
+		const [personal] = await this.findPersonalRouteCredentials(personalRouteUserId, projectId, [
+			credentialId,
+		]);
+		return personal ?? null;
+	}
+
+	/** A project or global credential that an agent can use, and the user can read when given. */
+	private async findProjectCredentialAnAgentCanUse(
 		credentialId: string,
 		projectId: string,
 		user?: User,

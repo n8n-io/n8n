@@ -398,12 +398,15 @@ export class WebhookChannelService {
 		const authentication = webhookAuthentication(channel);
 		if (authentication === 'none') return;
 		const credentialType = webhookCredentialType(channel.settings);
+		const publisherId = agent.activeVersion?.publishedById ?? undefined;
 		const credential =
 			credentialType &&
 			(await this.credentials.decryptForProject(
 				agent.projectId,
 				channel.credentialId,
 				credentialType,
+				undefined,
+				publisherId,
 			));
 		if (!authentication || !credential) {
 			// A deleted credential, or one of another type: no request may pass.

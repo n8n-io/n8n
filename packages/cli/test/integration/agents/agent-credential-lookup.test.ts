@@ -17,8 +17,8 @@ import { initCredentialsTypes } from '../shared/utils';
 
 /**
  * `findCredentialAnAgentCanUse` checks one credential. Agents used to load
- * the user's credential list and the project and global lists, and search
- * them for the ID. This test compares both ways for every user, project and
+ * the user's credential list, or the project and global lists, and search
+ * them for the ID. This test compares both ways for every caller, project and
  * credential, so the single lookup cannot give access that the lists did not.
  */
 
@@ -26,24 +26,33 @@ let service: CredentialsService;
 
 /**
  * The lookup agents used before, as `AgentsCredentialProvider.findCredentialEntity`
- * did it: intersect the user's list with the project and global lists.
+ * did it: a request user's whole list, personal route included. Without a
+ * request user, the project and global lists, then the acting user's personal route.
  */
-async function findWithLists(credentialId: string, projectId: string, user?: User) {
+async function findWithLists(
+	credentialId: string,
+	projectId: string,
+	user?: User,
+	actingUserId?: string,
+) {
 	if (user) {
 		const usable = await service.getCredentialsAUserCanUseInAWorkflow(user, {
 			projectId,
-			excludePersonalRoute: true,
 			excludeResolvable: true,
 		});
-		if (!usable.some((c) => c.id === credentialId)) return null;
+		return usable.find((c) => c.id === credentialId) ?? null;
 	}
 	const projectCredentials = await service.findAllCredentialIdsForProject(projectId);
 	const globalCredentials = await service.findAllGlobalCredentialIds();
-	return (
-		[...projectCredentials, ...globalCredentials].find(
-			(c) => c.id === credentialId && !c.isResolvable,
-		) ?? null
+	const projectMatch = [...projectCredentials, ...globalCredentials].find(
+		(c) => c.id === credentialId && !c.isResolvable,
 	);
+	if (projectMatch) return projectMatch;
+	if (!actingUserId) return null;
+	const [personal] = await service.findPersonalRouteCredentials(actingUserId, projectId, [
+		credentialId,
+	]);
+	return personal ?? null;
 }
 
 beforeAll(async () => {
@@ -119,7 +128,17 @@ it('finds the same credentials as the full lists, except ones waiting for OAuth'
 		pendingAuthorizationExpiresAt: pending(),
 	});
 
-	const users = { none: undefined, owner, admin, memberA, memberB };
+	// A request user, or a published run with no request user that acts as its publisher.
+	const callers: Record<string, { user?: User; actingUserId?: string }> = {
+		none: {},
+		owner: { user: owner },
+		admin: { user: admin },
+		memberA: { user: memberA },
+		memberB: { user: memberB },
+		'acting owner': { actingUserId: owner.id },
+		'acting memberA': { actingUserId: memberA.id },
+		'acting memberB': { actingUserId: memberB.id },
+	};
 	const projectList = {
 		ownerPersonal,
 		adminPersonal,
@@ -129,45 +148,56 @@ it('finds the same credentials as the full lists, except ones waiting for OAuth'
 		teamP2,
 	};
 
-	let found = 0;
-	const mismatches: object[] = [];
-	for (const [userLabel, user] of Object.entries(users)) {
+	const foundNow = new Set<string>();
+	const mismatches: Array<{
+		caller: string;
+		project: string;
+		credential: string;
+		before: boolean;
+		now: boolean;
+	}> = [];
+	for (const [callerLabel, { user, actingUserId }] of Object.entries(callers)) {
 		for (const [projectLabel, { id: projectId }] of Object.entries(projectList)) {
 			for (const { id, label } of [...credentials, { id: 'unknown', label: 'unknown' }]) {
-				const expected = await findWithLists(id, projectId, user);
-				const actual = await service.findCredentialAnAgentCanUse(id, projectId, user);
+				const expected = await findWithLists(id, projectId, user, actingUserId);
+				const actual = await service.findCredentialAnAgentCanUse(id, projectId, user, actingUserId);
 				if ((actual?.id ?? null) !== (expected?.id ?? null)) {
 					mismatches.push({
-						user: userLabel,
+						caller: callerLabel,
 						project: projectLabel,
 						credential: label,
 						before: Boolean(expected),
 						now: Boolean(actual),
 					});
 				}
-				if (actual) found++;
+				if (actual) foundNow.add(`${callerLabel} / ${projectLabel} / ${label}`);
 			}
 		}
 	}
 	// The one intended difference: without a request user, the project and
-	// personal lists kept credentials that wait for OAuth. They have no token
+	// global lists kept credentials that wait for OAuth. They have no token
 	// yet, so the single lookup drops them. Any other difference fails here.
-	const noLongerPending = (project: string, credential: string) => ({
-		user: 'none',
-		project,
-		credential,
+	const requestUsers = new Set(['owner', 'admin', 'memberA', 'memberB']);
+	expect(
+		mismatches.filter(
+			({ caller, credential, before, now }) =>
+				requestUsers.has(caller) || !credential.endsWith('pending') || !before || now,
+		),
+	).toEqual([]);
+	expect(mismatches).toContainEqual({
+		caller: 'none',
+		project: 'teamP1',
+		credential: 'P1 pending',
 		before: true,
 		now: false,
 	});
-	expect(mismatches).toEqual([
-		noLongerPending('ownerPersonal', 'A personal pending'),
-		noLongerPending('adminPersonal', 'A personal pending'),
-		noLongerPending('memberAPersonal', 'A personal pending'),
-		noLongerPending('teamP1', 'P1 pending'),
-		noLongerPending('teamP2', 'P2 global pending'),
-	]);
+	// The personal route: a member brings their own credential into a team project they belong to.
+	expect(foundNow).toContain('memberA / teamP1 / A personal');
+	expect(foundNow).toContain('acting memberA / teamP1 / A personal');
+	expect(foundNow).not.toContain('none / teamP1 / A personal');
+	expect(foundNow).not.toContain('acting memberB / teamP1 / A personal');
 	// Guards against a setup in which no lookup finds anything.
-	expect(found).toBeGreaterThan(20);
-	// About a thousand lookups both ways. Alone this takes a few seconds; a full
+	expect(foundNow.size).toBeGreaterThan(20);
+	// About two thousand lookups both ways. Alone this takes a few seconds; a full
 	// parallel test run can push it past the default 10 s.
-}, 60_000);
+}, 120_000);
