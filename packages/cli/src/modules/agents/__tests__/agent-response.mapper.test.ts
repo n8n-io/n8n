@@ -168,14 +168,15 @@ describe('AgentResponseMapper', () => {
 		expect(mapAgentListItem(agentFixture(null)).hasConfig).toBe(false);
 	});
 
-	describe('publishedIncludesN8nChat', () => {
-		it('is true when the published version includes n8n Chat', () => {
+	describe('n8n Chat on list items', () => {
+		it('reports Chat in the published version only', () => {
 			const item = mapAgentListItem(agentFixture({ name: 'Support' } as never));
 
+			expect(item.draftIncludesN8nChat).toBe(false);
 			expect(item.publishedIncludesN8nChat).toBe(true);
 		});
 
-		it('is false when the published version has no n8n Chat, even if the draft does', () => {
+		it('reports Chat in the draft only', () => {
 			const agent = agentFixture({ name: 'Support' } as never);
 			// The draft carries n8n Chat; the published snapshot does not.
 			Object.assign(agent, { integrations: [{ type: 'n8n_chat', credentialId: '' }] });
@@ -183,10 +184,12 @@ describe('AgentResponseMapper', () => {
 				schema: { name: 'Support', integrations: [{ type: 'slack', credentialId: 'c' }] },
 			});
 
-			expect(mapAgentListItem(agent).publishedIncludesN8nChat).toBe(false);
+			const item = mapAgentListItem(agent);
+			expect(item.draftIncludesN8nChat).toBe(true);
+			expect(item.publishedIncludesN8nChat).toBe(false);
 		});
 
-		it('is false for an unpublished agent', () => {
+		it('reports no published Chat for an unpublished agent', () => {
 			const agent = agentFixture({ name: 'Support' } as never);
 			Object.assign(agent, { activeVersionId: null, activeVersion: null });
 
