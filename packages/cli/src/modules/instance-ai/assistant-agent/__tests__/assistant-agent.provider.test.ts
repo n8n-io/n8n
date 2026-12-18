@@ -432,6 +432,61 @@ describe('AssistantAgentProvider', () => {
 		});
 	});
 
+	describe('onCloudBrowserSessionEvent', () => {
+		const job = {
+			agentId: 'assistant-browser',
+			userId: 'user-1',
+			threadId: 'thread-1',
+			jobId: 'job-1',
+		};
+		const session = { sessionId: 'session-1', openedWithSavedLogin: true };
+		const sessionProperties = {
+			user_id: 'user-1',
+			thread_id: 'thread-1',
+			task_id: 'job-1',
+			session_id: 'session-1',
+			opened_with_saved_login: true,
+		};
+
+		it('reports that a browser session started', () => {
+			const { provider, telemetry } = setup();
+
+			provider.onCloudBrowserSessionEvent(job, { type: 'sessionStarted', ...session });
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SESSION_STARTED,
+				sessionProperties,
+			);
+		});
+
+		it('reports that a browser session ended, with its duration and reason', () => {
+			const { provider, telemetry } = setup();
+
+			provider.onCloudBrowserSessionEvent(job, {
+				type: 'sessionEnded',
+				...session,
+				reason: 'runEnded',
+				durationMs: 5000,
+			});
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SESSION_ENDED,
+				{ ...sessionProperties, duration_ms: 5000, end_reason: 'task_ended' },
+			);
+		});
+
+		it('reports no session of another agent', () => {
+			const { provider, telemetry } = setup();
+
+			provider.onCloudBrowserSessionEvent(
+				{ ...job, agentId: 'other-agent' },
+				{ type: 'sessionStarted', ...session },
+			);
+
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('cloudBrowserCredentialPolicy', () => {
 		it.each([
 			{ createCredential: 'blocked' as const, policy: 'blocked' },

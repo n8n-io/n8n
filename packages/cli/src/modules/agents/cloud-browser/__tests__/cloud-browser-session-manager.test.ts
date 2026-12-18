@@ -4,7 +4,11 @@ import type { BrowserToolkit } from '@n8n/mcp-browser';
 import { mock } from 'vitest-mock-extended';
 
 import type { AiGatewayCloudBrowserSessionProvider } from '../ai-gateway-cloud-browser-session-provider';
-import { CloudBrowserSessionManager, safeErrorDetails } from '../cloud-browser-session-manager';
+import {
+	CloudBrowserSessionManager,
+	safeErrorDetails,
+	type CloudBrowserSessionEvent,
+} from '../cloud-browser-session-manager';
 import type { CloudBrowserSessionScope } from '../cloud-browser-session-provider';
 import { EventService, type PushProxy } from '@n8n/backend-services';
 
@@ -427,6 +431,88 @@ describe('CloudBrowserSessionManager', () => {
 		await call;
 		await vi.advanceTimersByTimeAsync(IDLE_MS);
 		expect(connection.disconnect).toHaveBeenCalledTimes(1);
+	});
+
+	describe('session events', () => {
+		let events: CloudBrowserSessionEvent[];
+		const onSessionEvent = (event: CloudBrowserSessionEvent) => events.push(event);
+		let browser: ReturnType<typeof fakeToolkit>;
+
+		beforeEach(() => {
+			events = [];
+			createBrowserTools.mockImplementation(() => {
+				browser = fakeToolkit();
+				return browser.toolkit;
+			});
+		});
+
+		it('tells that a session started and ended, with one id and how long it was open', async () => {
+			await manager.start(scope, {}, { onSessionEvent });
+			await vi.advanceTimersByTimeAsync(5_000);
+			await manager.release('thread-1');
+
+			const sessionId = events[0]?.sessionId;
+			expect(events).toEqual([
+				{ type: 'sessionStarted', sessionId: expect.any(String), openedWithSavedLogin: false },
+				{
+					type: 'sessionEnded',
+					sessionId,
+					openedWithSavedLogin: false,
+					reason: 'runEnded',
+					durationMs: 5_000,
+				},
+			]);
+		});
+
+		it.each([
+			['replaced', async () => await manager.start(scope, {}, { onSessionEvent })],
+			['shutdown', async () => await manager.shutdown()],
+			['idleTimeout', async () => await vi.advanceTimersByTimeAsync(IDLE_MS)],
+			[
+				'connectionLost',
+				async () => {
+					browser.drop();
+					await vi.advanceTimersByTimeAsync(0);
+				},
+			],
+		])('gives the reason %s when the session ends that way', async (reason, endSession) => {
+			await manager.start(scope, {}, { onSessionEvent });
+
+			await endSession();
+
+			const ended = events.find((event) => event.type === 'sessionEnded');
+			expect(ended).toMatchObject({ sessionId: events[0]?.sessionId, reason });
+		});
+
+		it('tells that a session opened with a saved login', async () => {
+			provider.listSavedLoginProfiles.mockResolvedValue([
+				{
+					id: 'saved-profile',
+					domain: 'github.com',
+					savedAt: new Date('2026-12-01T10:00:00.000Z'),
+					savedLocation: { regionId: 'eu-central-1' },
+				},
+			]);
+
+			await manager.start(
+				scope,
+				{ loginDomain: 'github.com', useSavedLogin: true },
+				{ isSavedLoginAllowed: async () => true, onSessionEvent },
+			);
+
+			expect(events).toEqual([expect.objectContaining({ openedWithSavedLogin: true })]);
+		});
+
+		it('keeps the session working when the hook fails', async () => {
+			const failingHook = () => {
+				throw new Error('telemetry down');
+			};
+
+			await manager.start(scope, {}, { onSessionEvent: failingHook });
+
+			expect(await toolkitOf('thread-1')).toBeDefined();
+			await expect(manager.release('thread-1')).resolves.toBeUndefined();
+		});
 	});
 
 	describe('login profiles', () => {

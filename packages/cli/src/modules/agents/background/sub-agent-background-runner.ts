@@ -267,6 +267,7 @@ export class SubAgentBackgroundRunner {
 							job.planId && job.planTaskId
 								? { planId: job.planId, planTaskId: job.planTaskId }
 								: undefined,
+						backgroundJobId: job.id,
 						shouldPause: async () => await this.jobService.shouldPause(job.id),
 						abortSignal: controller.signal,
 						selfDelegationDifficulty: metadata.difficulty,
@@ -401,6 +402,7 @@ export class SubAgentBackgroundRunner {
 						parentWorkspaceHandle: workspace?.handle,
 						rootSessionId: job.parentThreadId,
 						budgetForwarded: true,
+						backgroundJobId: job.id,
 						shouldPause: async () => await this.jobService.shouldPause(job.id),
 						beforeResume: async () => {
 							const current = await this.jobRepository.findById(job.id, {});

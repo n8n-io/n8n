@@ -1,6 +1,7 @@
 import type { CloudBrowserLiveView, CloudBrowserSessionClosedReason } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { EventService, PushProxy } from '@n8n/backend-services';
+import { randomUUID } from 'node:crypto';
 import { OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { BaseError, UserError } from '@n8n/errors';
@@ -57,12 +58,37 @@ export type CloudBrowserLoginReporter = (
 	results: CloudBrowserLoginSaveResult[],
 ) => void | Promise<void>;
 
-/** How the agent that opens a session decides about its logins, and hears what happened to them. */
-export interface CloudBrowserLoginHooks {
+/** `replaced`: the thread opened a new session. `runEnded`: the run ended. `shutdown`: n8n stopped. */
+export type CloudBrowserSessionEndReason =
+	| CloudBrowserSessionClosedReason
+	| 'replaced'
+	| 'runEnded'
+	| 'shutdown';
+
+type SessionEventDetails =
+	| { type: 'sessionStarted' }
+	| { type: 'sessionEnded'; reason: CloudBrowserSessionEndReason; durationMs: number };
+
+/** `sessionId` is not the provider's id, so it can leave n8n. */
+export type CloudBrowserSessionEvent = SessionEventDetails & {
+	sessionId: string;
+	openedWithSavedLogin: boolean;
+};
+
+/** How the agent that opens a session decides about its logins, and hears what happens in it. */
+export interface CloudBrowserSessionHooks {
 	/** Without one, saved logins are off. */
 	isSavedLoginAllowed?: CloudBrowserSavedLoginPolicy;
 	/** Called once when the run ends, and only when a login was saved, left unsaved or removed. */
 	reportLoginResults?: CloudBrowserLoginReporter;
+	onSessionEvent?: (event: CloudBrowserSessionEvent) => void;
+}
+
+/** The agent hears of these reasons, because it did not end the session itself. */
+function isClosedWithoutAgent(
+	reason: CloudBrowserSessionEndReason,
+): reason is CloudBrowserSessionClosedReason {
+	return reason !== 'replaced' && reason !== 'runEnded' && reason !== 'shutdown';
 }
 
 /** How a new session opens. */
@@ -94,6 +120,10 @@ interface ConnectedSession {
 	/** Also read when the session ends, outside a tool call. */
 	isSavedLoginAllowed: CloudBrowserSavedLoginPolicy;
 	reportLoginResults?: CloudBrowserLoginReporter;
+	onSessionEvent?: CloudBrowserSessionHooks['onSessionEvent'];
+	/** The `sessionId` of its events. */
+	eventSessionId: string;
+	openedAt: Date;
 	toolkit: BrowserToolkit;
 	/**
 	 * The adapter of the connection. It can still tell which sites the session loaded after the
@@ -214,10 +244,14 @@ export class CloudBrowserSessionManager {
 	async start(
 		scope: CloudBrowserSessionScope,
 		options: CloudBrowserStartOptions = {},
-		{ isSavedLoginAllowed = NO_SAVED_LOGINS, reportLoginResults }: CloudBrowserLoginHooks = {},
+		{
+			isSavedLoginAllowed = NO_SAVED_LOGINS,
+			reportLoginResults,
+			onSessionEvent,
+		}: CloudBrowserSessionHooks = {},
 	): Promise<CloudBrowserStartedSession> {
 		return await this.withLock(scope.threadId, async () => {
-			await this.end(scope.threadId);
+			await this.end(scope.threadId, 'replaced');
 			const { loginDomain, useSavedLogin } = options;
 			// Looked up only now: the session that ended can have replaced or deleted the saved login.
 			const savedLogin =
@@ -230,9 +264,11 @@ export class CloudBrowserSessionManager {
 				savedLogin,
 				isSavedLoginAllowed,
 				reportLoginResults,
+				onSessionEvent,
 			);
 			this.sessions.set(scope.threadId, connected);
 			this.scheduleIdleRelease(connected);
+			this.emit(connected, { type: 'sessionStarted' });
 			const { session, loginProfile } = connected;
 			return loginProfile?.savedAt ? { ...session, usesSavedLogin: loginProfile.domain } : session;
 		});
@@ -269,9 +305,9 @@ export class CloudBrowserSessionManager {
 	 * Releases the session of the thread, if it has one. The run of the thread ended, so this also
 	 * reports what happened to the logins of its sessions.
 	 */
-	async release(threadId: string) {
+	async release(threadId: string, reason: 'runEnded' | 'shutdown' = 'runEnded') {
 		await this.withLock(threadId, async () => {
-			await this.end(threadId);
+			await this.end(threadId, reason);
 			await this.reportLoginResults(threadId);
 		});
 	}
@@ -609,7 +645,7 @@ export class CloudBrowserSessionManager {
 	async shutdown() {
 		// A thread with a lock can have a start in progress. Its release waits for that start.
 		const threadIds = new Set([...this.sessions.keys(), ...this.locks.keys()]);
-		await Promise.all([...threadIds].map(async (id) => await this.release(id)));
+		await Promise.all([...threadIds].map(async (id) => await this.release(id, 'shutdown')));
 	}
 
 	private async open(
@@ -618,6 +654,7 @@ export class CloudBrowserSessionManager {
 		savedLogin: CloudBrowserLoginProfile | undefined,
 		isSavedLoginAllowed: CloudBrowserSavedLoginPolicy,
 		reportLoginResults: CloudBrowserLoginReporter | undefined,
+		onSessionEvent: CloudBrowserSessionHooks['onSessionEvent'],
 	): Promise<ConnectedSession> {
 		const provider = this.selectProvider();
 		const loginProfile =
@@ -659,6 +696,9 @@ export class CloudBrowserSessionManager {
 				provider,
 				isSavedLoginAllowed,
 				...(reportLoginResults && { reportLoginResults }),
+				...(onSessionEvent && { onSessionEvent }),
+				eventSessionId: randomUUID(),
+				openedAt: new Date(),
 				toolkit,
 				adapter,
 				...(loginProfile && { loginProfile }),
@@ -755,10 +795,9 @@ export class CloudBrowserSessionManager {
 
 	/**
 	 * Disconnects the tools from the thread's session and releases it. Call it under the lock.
-	 * Returns the id of the login profile that it deleted, if any.
 	 */
-	private async end(threadId: string, reason?: CloudBrowserSessionClosedReason): Promise<void> {
-		if (reason) this.closedReasons.set(threadId, reason);
+	private async end(threadId: string, reason: CloudBrowserSessionEndReason): Promise<void> {
+		if (isClosedWithoutAgent(reason)) this.closedReasons.set(threadId, reason);
 		else this.closedReasons.delete(threadId);
 		const connected = this.sessions.get(threadId);
 		if (!connected) return;
@@ -780,7 +819,28 @@ export class CloudBrowserSessionManager {
 			});
 		}
 		await this.releaseWithProvider(connected.provider, connected.scope, connected.session.id);
+		this.emit(connected, {
+			type: 'sessionEnded',
+			reason,
+			durationMs: Date.now() - connected.openedAt.getTime(),
+		});
 		await this.settleLoginProfile(connected, keepLoginProfile);
+	}
+
+	/** A failing hook must not stop the session. */
+	private emit(connected: ConnectedSession, event: SessionEventDetails) {
+		try {
+			connected.onSessionEvent?.({
+				...event,
+				sessionId: connected.eventSessionId,
+				openedWithSavedLogin: connected.loginProfile?.savedAt !== undefined,
+			});
+		} catch (error) {
+			this.logger.warn('A cloud browser session hook failed', {
+				threadId: connected.scope.threadId,
+				...safeErrorDetails(error),
+			});
+		}
 	}
 
 	/**

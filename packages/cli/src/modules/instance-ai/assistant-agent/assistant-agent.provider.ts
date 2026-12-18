@@ -55,6 +55,7 @@ import type {
 	SystemAgentCloudBrowserAllowedCredentials,
 	SystemAgentCloudBrowserCredentialPolicy,
 	SystemAgentCloudBrowserLoginResult,
+	SystemAgentCloudBrowserSessionEvent,
 	SystemAgentCloudBrowserSiteApprovalPolicy,
 	SystemAgentDelegatedRunUsageReport,
 	SystemAgentDelegatedSideCallUsageReport,
@@ -131,12 +132,17 @@ import {
 } from './assistant-temporary-workflow-markers';
 import { AssistantThreadTabsService } from './assistant-thread-tabs.service';
 import { AssistantTurnTracer, type AssistantTurnTrace } from './assistant-turn-trace';
-import { ASSISTANT_BROWSER_AGENT, ASSISTANT_BROWSER_AGENT_ID } from './assistant-browser-agent';
 import {
-	cloudBrowserJobOutcome,
-	formatBackgroundJobResults,
-	isCloudBrowserJob,
-} from './assistant-background-job-results';
+	ASSISTANT_BROWSER_AGENT,
+	ASSISTANT_BROWSER_AGENT_ID,
+	isAssistantBrowserAgent,
+} from './assistant-browser-agent';
+import { formatBackgroundJobResults, isCloudBrowserJob } from './assistant-background-job-results';
+import {
+	trackBrowserSessionEvent,
+	trackBrowserTaskEnded,
+	trackBrowserTaskStarted,
+} from './assistant-cloud-browser-telemetry';
 import {
 	ASSISTANT_AGENT_ID,
 	ASSISTANT_AGENT_NAME,
@@ -280,7 +286,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	 */
 	async isCloudBrowserEnabled(agentId: string): Promise<boolean> {
 		return (
-			agentId === ASSISTANT_BROWSER_AGENT_ID &&
+			isAssistantBrowserAgent(agentId) &&
 			this.settingsService.isCloudBrowserEnabled() &&
 			(await this.postHogClient.getFeatureFlagForInstance(INSTANCE_AI_CLOUD_BROWSER_FLAG)) === true
 		);
@@ -314,7 +320,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	 * Only the browser sub-agent gets them.
 	 */
 	canSaveCloudBrowserLogin(agentId: string, domain: string): boolean {
-		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return false;
+		if (!isAssistantBrowserAgent(agentId)) return false;
 		return isSavedLoginAllowed(this.settingsService.getCloudBrowserSavedLoginPolicy(), domain);
 	}
 
@@ -323,7 +329,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		threadId: string,
 		results: SystemAgentCloudBrowserLoginResult[],
 	): void {
-		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return;
+		if (!isAssistantBrowserAgent(agentId)) return;
 		this.cloudBrowserLoginsByJobThread.set(threadId, results);
 	}
 
@@ -340,23 +346,23 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		threadId: string;
 		parentThreadId?: string;
 	}): SystemAgentCloudBrowserAttribution | undefined {
-		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return undefined;
+		if (!isAssistantBrowserAgent(agentId)) return undefined;
 		if (!parentThreadId) throw new UnexpectedError('A browser job of the Assistant has no thread');
 		return { instanceAiThreadId: parentThreadId, instanceAiTaskId: threadId };
 	}
 
 	onBackgroundJobEnded(
-		{ userId, threadId }: { userId: string; threadId: string },
+		scope: { userId: string; threadId: string },
 		job: SystemAgentEndedBackgroundJob,
 	): void {
-		if (!isCloudBrowserJob(job)) return;
-		this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED, {
-			user_id: userId,
-			thread_id: threadId,
-			task_id: job.id,
-			outcome: cloudBrowserJobOutcome(job),
-			duration_ms: job.settledAt ? job.settledAt.getTime() - job.createdAt.getTime() : null,
-		});
+		if (isCloudBrowserJob(job)) trackBrowserTaskEnded(this.telemetry, scope, job);
+	}
+
+	onCloudBrowserSessionEvent(
+		job: { agentId: string; userId: string; threadId: string; jobId: string },
+		event: SystemAgentCloudBrowserSessionEvent,
+	): void {
+		if (isAssistantBrowserAgent(job.agentId)) trackBrowserSessionEvent(this.telemetry, job, event);
 	}
 
 	/** A browser job reports back in the browser task block. Any other job gets a plain report. */
@@ -1259,11 +1265,11 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					'Too many background tasks are running in this conversation. Wait for one to finish.',
 			};
 		}
-		this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_STARTED, {
-			user_id: turn.user.id,
-			thread_id: turn.thread.id,
-			task_id: receipt.jobId,
-		});
+		trackBrowserTaskStarted(
+			this.telemetry,
+			{ userId: turn.user.id, threadId: turn.thread.id },
+			receipt.jobId,
+		);
 		return { status: 'started', taskId: receipt.jobId };
 	}
 

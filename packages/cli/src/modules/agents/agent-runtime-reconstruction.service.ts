@@ -258,6 +258,8 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	attributionUserId?: string;
 	/** The thread of the turn that delegated this run. Only delegated runs have one. */
 	parentThreadId?: string;
+	/** The background job of this run. Only background runs have one. */
+	backgroundJobId?: string;
 	/**
 	 * The stored agent's service account (`agents.identityId`). Workflow tools stamp it
 	 * for attribution in log events only. Absent for inline agents.
@@ -1579,6 +1581,8 @@ export class AgentRuntimeReconstructionService {
 		projectId,
 		parentAgentIdForDelegation,
 		parentThreadId,
+		backgroundJobId,
+		user,
 	}: RuntimeDependencies): Promise<RuntimeHooks> {
 		const [
 			{ createCloudBrowserTools, getCloudBrowserPendingInputMessages },
@@ -1638,6 +1642,11 @@ export class AgentRuntimeReconstructionService {
 			},
 			reportLoginResults: async (threadId, results) =>
 				await systemAgent?.onCloudBrowserLoginsSettled?.(agentId, threadId, results),
+			onSessionEvent: (event) => {
+				if (!backgroundJobId || !user || !parentThreadId) return;
+				const job = { agentId, userId: user.id, threadId: parentThreadId, jobId: backgroundJobId };
+				systemAgent?.onCloudBrowserSessionEvent?.(job, event);
+			},
 			agentId,
 			projectId,
 			logger: this.logger,

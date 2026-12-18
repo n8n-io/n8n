@@ -600,6 +600,43 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				.describe('From the start of the task to its end. Null when the end time is not known'),
 		}),
 	},
+	BROWSER_SESSION_STARTED: {
+		name: 'AI Assistant browser session started',
+		description:
+			'A cloud browser task of the n8n Assistant opened a browser session. Agents runtime only. A task can open more than one session, or none.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The background job of the task'),
+			session_id: z.string().describe('Identifies the browser session across all its events'),
+			opened_with_saved_login: z.boolean(),
+		}),
+	},
+	BROWSER_SESSION_ENDED: {
+		name: 'AI Assistant browser session ended',
+		description:
+			'A browser session of an n8n Assistant cloud browser task ended. Agents runtime only. Does not fire for a session that is open when n8n stops without a shutdown.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The background job of the task'),
+			session_id: z.string().describe('Identifies the browser session across all its events'),
+			opened_with_saved_login: z.boolean(),
+			duration_ms: z.number(),
+			end_reason: z
+				.enum([
+					'replaced',
+					'task_ended',
+					'shutdown',
+					'idle_timeout',
+					'user_control_timeout',
+					'connection_lost',
+				])
+				.describe(
+					"'replaced': the task opened a new session. 'task_ended': the run of the task ended",
+				),
+		}),
+	},
 	DEFAULT_EDITOR_PREFERENCE_CHANGED: {
 		name: 'Default editor preference changed',
 		description: 'The user saved the default-editor preference on the n8n Assistant settings page.',

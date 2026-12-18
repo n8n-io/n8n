@@ -26,7 +26,10 @@ import type {
 	CloudBrowserRequestAttribution,
 	CloudBrowserSiteApprovalPolicy,
 } from '../cloud-browser/cloud-browser-session-provider';
-import type { CloudBrowserLoginSaveResult } from '../cloud-browser/cloud-browser-session-manager';
+import type {
+	CloudBrowserLoginSaveResult,
+	CloudBrowserSessionEvent,
+} from '../cloud-browser/cloud-browser-session-manager';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { ToolRegistry } from '../tool-registry';
@@ -588,6 +591,11 @@ export interface SystemAgentProvider<TLease = unknown> {
 		threadId: string,
 		results: SystemAgentCloudBrowserLoginResult[],
 	): void | Promise<void>;
+	/** A cloud browser session of a background job started or ended. `threadId` is the thread that started the job. */
+	onCloudBrowserSessionEvent?(
+		job: { agentId: string; userId: string; threadId: string; jobId: string },
+		event: SystemAgentCloudBrowserSessionEvent,
+	): void;
 	/**
 	 * Who pays for a cloud browser session that `agentId` opens. `agentId` can be
 	 * this agent or one of its sub-agents. Return `undefined` to bill the agent, as
@@ -678,6 +686,8 @@ export interface SystemAgentBackgroundJobRequest {
 
 /** What happened to one cloud browser login when its session ended. */
 export type SystemAgentCloudBrowserLoginResult = CloudBrowserLoginSaveResult;
+
+export type SystemAgentCloudBrowserSessionEvent = CloudBrowserSessionEvent;
 
 /** A background job that ended: it completed, failed, timed out or was cancelled. */
 export type SystemAgentEndedBackgroundJob = Pick<
