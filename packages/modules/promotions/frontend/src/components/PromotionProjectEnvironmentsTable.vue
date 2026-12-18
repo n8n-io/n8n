@@ -188,7 +188,7 @@ function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 					:environment-name="item.name"
 					:project="item.projects[0]"
 					:fetch-page="(search, skip) => fetchProjects(item, search, skip)"
-					:locked-reason="lockedReasons?.get(item.id)"
+					:locked-reason="item.projects.length ? undefined : lockedReasons?.get(item.id)"
 					:disabled="busy"
 					@select="emit('change', item, $event)"
 				/>

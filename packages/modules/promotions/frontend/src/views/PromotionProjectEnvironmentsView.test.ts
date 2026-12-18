@@ -628,6 +628,24 @@ describe('PromotionProjectEnvironmentsView', () => {
 				);
 			});
 
+			it('reads the repository again on the next open and locks when the project is gone', async () => {
+				api.fetchPromotionApplyPackageProjects
+					.mockResolvedValueOnce(repositoryProject(false))
+					.mockResolvedValueOnce(packageProjects());
+				renderView();
+
+				const menu = await openPicker('Spare');
+				expect(await within(menu).findByRole('menuitem', { name: 'Returns' })).toBeVisible();
+				await userEvent.keyboard('{Escape}');
+				await userEvent.click(picker('Spare'));
+
+				await waitFor(() => expect(picker('Spare')).toHaveAttribute('aria-disabled', 'true'));
+				expect(picker('Spare')).toHaveAccessibleDescription(
+					'This repository holds no project yet. Promote the project from the source instance first.',
+				);
+				expect(api.fetchPromotionApplyPackageProjects).toHaveBeenCalledTimes(2);
+			});
+
 			it('reads the repository again when the admin opens the picker after a failed read', async () => {
 				api.fetchPromotionApplyPackageProjects
 					.mockRejectedValueOnce(refused('Another promotion operation is running', 423))
