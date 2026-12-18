@@ -4,7 +4,6 @@ import { mockInstance } from '@n8n/backend-test-utils';
 import { ForbiddenError } from '@n8n/errors';
 import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { MessageEventBusDestinationTypeNames } from 'n8n-workflow';
-import type { MessageEventBusDestinationOptions } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -87,7 +86,7 @@ describe('LogStreamingDestinationService', () => {
 			const mockDestination = createMockDestination({ id: 'webhook-1' });
 
 			// Mock database returning destination entities
-			eventDestinationsRepository.find.mockResolvedValue([createDbEntity('webhook-1')] as any);
+			eventDestinationsRepository.findAll.mockResolvedValue([createDbEntity('webhook-1')] as any);
 
 			// Mock the messageEventBusDestinationFromDb function to return our mock destination
 			const mockedFromDb = vi.mocked(messageEventBusDestinationFromDb);
@@ -100,7 +99,7 @@ describe('LogStreamingDestinationService', () => {
 			const destinations = await service.findDestination();
 			expect(destinations).toHaveLength(1);
 			expect(destinations[0].id).toBe('webhook-1');
-			expect(eventDestinationsRepository.find).toHaveBeenCalledWith({});
+			expect(eventDestinationsRepository.findAll).toHaveBeenCalledWith({});
 			expect(messageEventBusDestinationFromDb).toHaveBeenCalledWith(
 				eventBus,
 				createDbEntity('webhook-1'),
@@ -109,7 +108,7 @@ describe('LogStreamingDestinationService', () => {
 		});
 
 		it('should handle empty database', async () => {
-			eventDestinationsRepository.find.mockResolvedValue([]);
+			eventDestinationsRepository.findAll.mockResolvedValue([]);
 
 			await service.loadDestinationsFromDb();
 
@@ -118,7 +117,7 @@ describe('LogStreamingDestinationService', () => {
 		});
 
 		it('should skip invalid destinations', async () => {
-			eventDestinationsRepository.find.mockResolvedValue([
+			eventDestinationsRepository.findAll.mockResolvedValue([
 				{
 					id: 'invalid-1',
 					destination: { invalid: 'data' },
@@ -146,8 +145,9 @@ describe('LogStreamingDestinationService', () => {
 			expect(eventDestinationsRepository.createIfNew).toHaveBeenCalledWith(
 				'webhook-1',
 				destination.serialize(),
+				{},
 			);
-			expect(eventDestinationsRepository.upsert).not.toHaveBeenCalled();
+			expect(eventDestinationsRepository.upsertDestination).not.toHaveBeenCalled();
 			expect(await service.findDestination('webhook-1')).toEqual([destination.serialize()]);
 			expect(publisher.publishCommand).toHaveBeenCalledWith({ command: 'restart-event-bus' });
 		});
@@ -167,7 +167,7 @@ describe('LogStreamingDestinationService', () => {
 			expect(original.close).not.toHaveBeenCalled();
 			expect(replacement.close).toHaveBeenCalledOnce();
 			expect(await service.findDestination('webhook-1')).toEqual([original.serialize()]);
-			expect(eventDestinationsRepository.upsert).not.toHaveBeenCalled();
+			expect(eventDestinationsRepository.upsertDestination).not.toHaveBeenCalled();
 			expect(publisher.publishCommand).not.toHaveBeenCalled();
 		});
 
@@ -220,7 +220,7 @@ describe('LogStreamingDestinationService', () => {
 			const updating = service.addDestination(replacement);
 			await new Promise(setImmediate);
 			const updatedBeforeCreationFinished =
-				eventDestinationsRepository.upsert.mock.calls.length > 0;
+				eventDestinationsRepository.upsertDestination.mock.calls.length > 0;
 			insertFinished.resolve(true);
 			await Promise.all([creating, updating]);
 
@@ -241,7 +241,7 @@ describe('LogStreamingDestinationService', () => {
 					return await insertFinished.promise;
 				});
 				if (operation === 'restart') {
-					eventDestinationsRepository.find.mockResolvedValueOnce([]);
+					eventDestinationsRepository.findAll.mockResolvedValueOnce([]);
 				}
 
 				const creating = service.createDestination(destination);
@@ -262,13 +262,13 @@ describe('LogStreamingDestinationService', () => {
 		it('should add a destination and save to database', async () => {
 			const destination = createMockDestination({ id: 'webhook-1' });
 
-			eventDestinationsRepository.upsert.mockResolvedValue({} as any);
+			eventDestinationsRepository.upsertDestination.mockResolvedValue();
 			publisher.publishCommand.mockResolvedValue();
 
 			const result = await service.addDestination(destination);
 
 			expect(result).toBe(destination);
-			expect(eventDestinationsRepository.upsert).toHaveBeenCalled();
+			expect(eventDestinationsRepository.upsertDestination).toHaveBeenCalled();
 			expect(publisher.publishCommand).toHaveBeenCalledWith({
 				command: 'restart-event-bus',
 			});
@@ -277,7 +277,7 @@ describe('LogStreamingDestinationService', () => {
 		it('should not notify instances when notifyInstances is false', async () => {
 			const destination = createMockDestination({ id: 'webhook-1' });
 
-			eventDestinationsRepository.upsert.mockResolvedValue({} as any);
+			eventDestinationsRepository.upsertDestination.mockResolvedValue();
 
 			await service.addDestination(destination, false);
 
@@ -293,7 +293,7 @@ describe('LogStreamingDestinationService', () => {
 				type: MessageEventBusDestinationTypeNames.syslog,
 			});
 			const error = new Error('Database unavailable');
-			eventDestinationsRepository.upsert.mockRejectedValueOnce(error);
+			eventDestinationsRepository.upsertDestination.mockRejectedValueOnce(error);
 
 			await expect(service.addDestination(replacement)).rejects.toThrow(error);
 
@@ -307,7 +307,7 @@ describe('LogStreamingDestinationService', () => {
 			const destination = createMockDestination({ id: 'webhook-1' });
 			const error = new Error('Database unavailable');
 			const closeError = new Error('Could not close the new destination');
-			eventDestinationsRepository.upsert.mockRejectedValueOnce(error);
+			eventDestinationsRepository.upsertDestination.mockRejectedValueOnce(error);
 			vi.mocked(destination.close).mockRejectedValueOnce(closeError);
 
 			await expect(service.addDestination(destination)).rejects.toThrow(error);
@@ -336,17 +336,15 @@ describe('LogStreamingDestinationService', () => {
 				outboundHttp,
 			);
 
-			eventDestinationsRepository.upsert.mockResolvedValue({} as any);
+			eventDestinationsRepository.upsertDestination.mockResolvedValue();
 
 			await service.addDestination(destination, false);
 
-			const data = eventDestinationsRepository.upsert.mock.calls[0][0] as {
-				id: string;
-				destination: MessageEventBusDestinationOptions;
-			};
-			expect(data.id).toBe(id);
+			const [persistedId, persistedDestination] =
+				eventDestinationsRepository.upsertDestination.mock.calls[0];
+			expect(persistedId).toBe(id);
 			// Stored verbatim: exactly the configured subset, no defaults injected, no `timeout` key
-			expect(data.destination.circuitBreaker).toEqual(circuitBreaker);
+			expect(persistedDestination.circuitBreaker).toEqual(circuitBreaker);
 		});
 
 		it('should not persist circuit breaker options when none configured', async () => {
@@ -362,15 +360,12 @@ describe('LogStreamingDestinationService', () => {
 				outboundHttp,
 			);
 
-			eventDestinationsRepository.upsert.mockResolvedValue({} as any);
+			eventDestinationsRepository.upsertDestination.mockResolvedValue();
 
 			await service.addDestination(destination, false);
 
-			const data = eventDestinationsRepository.upsert.mock.calls[0][0] as {
-				id: string;
-				destination: MessageEventBusDestinationOptions;
-			};
-			expect(data.destination.circuitBreaker).toBeUndefined();
+			const [, persistedDestination] = eventDestinationsRepository.upsertDestination.mock.calls[0];
+			expect(persistedDestination.circuitBreaker).toBeUndefined();
 		});
 	});
 
@@ -378,22 +373,22 @@ describe('LogStreamingDestinationService', () => {
 		it('should remove a destination and delete from database', async () => {
 			const destination = createMockDestination({ id: 'webhook-1', close: vi.fn() });
 
-			eventDestinationsRepository.upsert.mockResolvedValue({} as any);
-			eventDestinationsRepository.delete.mockResolvedValue({} as any);
+			eventDestinationsRepository.upsertDestination.mockResolvedValue();
+			eventDestinationsRepository.deleteById.mockResolvedValue();
 			publisher.publishCommand.mockResolvedValue();
 
-			await service.addDestination(destination);
+			await service.addDestination(destination, false);
 			await service.removeDestination('webhook-1');
 
 			expect(destination.close).toHaveBeenCalled();
-			expect(eventDestinationsRepository.delete).toHaveBeenCalledWith({ id: 'webhook-1' });
+			expect(eventDestinationsRepository.deleteById).toHaveBeenCalledWith('webhook-1', {});
 			expect(publisher.publishCommand).toHaveBeenCalledWith({
 				command: 'restart-event-bus',
 			});
 		});
 
 		it('should not notify instances when notifyInstances is false', async () => {
-			eventDestinationsRepository.delete.mockResolvedValue({} as any);
+			eventDestinationsRepository.deleteById.mockResolvedValue();
 
 			await service.removeDestination('webhook-1', false);
 
@@ -406,7 +401,7 @@ describe('LogStreamingDestinationService', () => {
 			const destination1 = createMockDestination({ id: 'webhook-1' });
 			const destination2 = createMockDestination({ id: 'webhook-2' });
 
-			eventDestinationsRepository.upsert.mockResolvedValue({} as any);
+			eventDestinationsRepository.upsertDestination.mockResolvedValue();
 			await service.addDestination(destination1);
 			await service.addDestination(destination2);
 
@@ -419,7 +414,7 @@ describe('LogStreamingDestinationService', () => {
 		it('should return empty array for non-existent destination', async () => {
 			const destination = createMockDestination({ id: 'webhook-1' });
 
-			eventDestinationsRepository.upsert.mockResolvedValue({} as any);
+			eventDestinationsRepository.upsertDestination.mockResolvedValue();
 			await service.addDestination(destination);
 
 			const result = await service.findDestination('non-existent');
@@ -434,7 +429,7 @@ describe('LogStreamingDestinationService', () => {
 				type: MessageEventBusDestinationTypeNames.syslog,
 			});
 
-			eventDestinationsRepository.upsert.mockResolvedValue({} as any);
+			eventDestinationsRepository.upsertDestination.mockResolvedValue();
 			await service.addDestination(destination1);
 			await service.addDestination(destination2);
 
@@ -451,7 +446,7 @@ describe('LogStreamingDestinationService', () => {
 				receiveFromEventBus: vi.fn().mockResolvedValue(true),
 			});
 
-			eventDestinationsRepository.upsert.mockResolvedValue({} as any);
+			eventDestinationsRepository.upsertDestination.mockResolvedValue();
 			await service.addDestination(destination);
 
 			const result = await service.testDestination('webhook-1');
@@ -472,7 +467,7 @@ describe('LogStreamingDestinationService', () => {
 			const msg = new EventMessageGeneric({ eventName: 'n8n.workflow.success' });
 			const destination = createMockDestination({ id: 'webhook-1', hasSubscribedToEvent: true });
 
-			eventDestinationsRepository.upsert.mockResolvedValue({} as any);
+			eventDestinationsRepository.upsertDestination.mockResolvedValue();
 
 			await service.addDestination(destination);
 
@@ -511,7 +506,7 @@ describe('LogStreamingDestinationService', () => {
 		it('should close all destinations', async () => {
 			const destination = createMockDestination({ id: 'webhook-1', close: vi.fn() });
 
-			eventDestinationsRepository.upsert.mockResolvedValue({} as any);
+			eventDestinationsRepository.upsertDestination.mockResolvedValue();
 			await service.addDestination(destination);
 			await service.initialize();
 			await service.close();
@@ -525,7 +520,7 @@ describe('LogStreamingDestinationService', () => {
 			// Add a destination that we can verify gets closed
 			const existingDestination = createMockDestination({ id: 'webhook-1', close: vi.fn() });
 
-			eventDestinationsRepository.upsert.mockResolvedValue({} as any);
+			eventDestinationsRepository.upsertDestination.mockResolvedValue();
 			await service.addDestination(existingDestination);
 			await service.initialize();
 
@@ -535,7 +530,7 @@ describe('LogStreamingDestinationService', () => {
 			// Mock the reload to return a new destination from DB
 			const reloadedDestination = createMockDestination({ id: 'webhook-2' });
 
-			eventDestinationsRepository.find.mockResolvedValue([createDbEntity('webhook-2')] as any);
+			eventDestinationsRepository.findAll.mockResolvedValue([createDbEntity('webhook-2')] as any);
 
 			const mockedFromDb = vi.mocked(messageEventBusDestinationFromDb);
 			mockedFromDb.mockReturnValue(reloadedDestination);
@@ -549,7 +544,7 @@ describe('LogStreamingDestinationService', () => {
 			expect(eventBus.removeListener).toHaveBeenCalledWith('message', expect.any(Function));
 			expect(eventBus.on).toHaveBeenCalledWith('message', expect.any(Function));
 			// Verify loadDestinationsFromDb was called
-			expect(eventDestinationsRepository.find).toHaveBeenCalledWith({});
+			expect(eventDestinationsRepository.findAll).toHaveBeenCalledWith({});
 			// Verify new destinations were loaded
 			const destinations = await service.findDestination();
 			expect(destinations).toHaveLength(1);

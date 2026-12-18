@@ -3,7 +3,6 @@ import { OutboundHttp } from '@n8n/backend-network';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { ForbiddenError } from '@n8n/errors';
-import type { DeleteResult } from '@n8n/typeorm';
 import type { MessageEventBusDestinationOptions } from 'n8n-workflow';
 import pLimit from 'p-limit';
 
@@ -54,7 +53,7 @@ export class LogStreamingDestinationService {
 	 * Load all destinations from database and add them to the local destinations map
 	 */
 	async loadDestinationsFromDb(): Promise<void> {
-		const savedEventDestinations = await this.eventDestinationsRepository.find({});
+		const savedEventDestinations = await this.eventDestinationsRepository.findAll({});
 		if (savedEventDestinations.length > 0) {
 			for (const destinationData of savedEventDestinations) {
 				try {
@@ -77,23 +76,19 @@ export class LogStreamingDestinationService {
 	/**
 	 * Save a destination to the database
 	 */
-	async saveDestinationToDb(destination: MessageEventBusDestination) {
-		const data = {
-			id: destination.getId(),
-			destination: destination.serialize(),
-		};
-		const dbResult = await this.eventDestinationsRepository.upsert(data, {
-			skipUpdateIfNoValuesChanged: true,
-			conflictPaths: ['id'],
-		});
-		return dbResult;
+	async saveDestinationToDb(destination: MessageEventBusDestination): Promise<void> {
+		await this.eventDestinationsRepository.upsertDestination(
+			destination.getId(),
+			destination.serialize(),
+			{},
+		);
 	}
 
 	/**
 	 * Delete a destination from the database
 	 */
-	async deleteDestinationFromDb(id: string): Promise<DeleteResult> {
-		return await this.eventDestinationsRepository.delete({ id });
+	async deleteDestinationFromDb(id: string): Promise<void> {
+		await this.eventDestinationsRepository.deleteById(id, {});
 	}
 
 	/**
@@ -108,6 +103,7 @@ export class LogStreamingDestinationService {
 				const created = await this.eventDestinationsRepository.createIfNew(
 					destination.getId(),
 					destination.serialize(),
+					{},
 				);
 				if (!created) {
 					throw new ForbiddenError('User is missing a scope required to perform this action');
@@ -170,8 +166,8 @@ export class LogStreamingDestinationService {
 	/**
 	 * Remove a destination from the local map and delete from database
 	 */
-	async removeDestination(id: string, notifyInstances: boolean = true): Promise<DeleteResult> {
-		return await this.destinationMutationMutex(async () => {
+	async removeDestination(id: string, notifyInstances: boolean = true): Promise<void> {
+		await this.destinationMutationMutex(async () => {
 			// Close and remove from local map
 			if (this.destinations[id]) {
 				await this.destinations[id].close();
@@ -185,7 +181,7 @@ export class LogStreamingDestinationService {
 			}
 
 			// Delete from database
-			return await this.deleteDestinationFromDb(id);
+			await this.deleteDestinationFromDb(id);
 		});
 	}
 
