@@ -154,6 +154,9 @@ export class AgentEvalRunnerService {
 			// Version-pinned execution is a follow-up.
 			agentVersionId: null,
 			createdById: user.id,
+			// Set before `markAsRunning`, so a multi-main sweep can end the run if
+			// this main stops while the run is still `new`.
+			runningInstanceId: this.instanceSettings.hostId,
 		});
 
 		// The run row now exists; if seeding or marking it running fails, mark the

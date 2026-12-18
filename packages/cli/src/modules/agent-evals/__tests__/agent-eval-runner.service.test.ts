@@ -364,11 +364,13 @@ describe('AgentEvalRunnerService', () => {
 
 			expect(runId).toBe('run-1');
 			// records who started it; version is left unpinned (execution runs the
-			// live agent config, so no version is claimed).
+			// live agent config, so no version is claimed). The host is recorded
+			// from the start, so a sweep can end the run while it is still `new`.
 			expect(runRepository.createRun).toHaveBeenCalledWith({
 				datasetId: 'ds-1',
 				agentVersionId: null,
 				createdById: 'user-1',
+				runningInstanceId: 'main-1',
 			});
 			// each case fed its own input as the 4th arg (caseInput)
 			expect(evalAgentExecutionService.executeWithLlmMock).toHaveBeenCalledTimes(2);

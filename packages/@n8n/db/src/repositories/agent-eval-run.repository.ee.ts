@@ -8,7 +8,15 @@ type CreateAgentEvalRunAttrs = {
 	datasetId: string;
 	agentVersionId?: string | null;
 	createdById?: string | null;
+	/** The main that creates the run, so a sweep can end it while it is still `new`. */
+	runningInstanceId?: string | null;
 };
+
+/**
+ * Statuses a run can still leave. The final updates only touch these, so a
+ * run a sweep already ended keeps its `interrupted` error.
+ */
+const INCOMPLETE_STATUSES = In(['new', 'running']);
 
 @Service()
 export class AgentEvalRunRepository extends Repository<AgentEvalRun> {
@@ -23,6 +31,7 @@ export class AgentEvalRunRepository extends Repository<AgentEvalRun> {
 			agentVersionId: attrs.agentVersionId ?? null,
 			createdById: attrs.createdById ?? null,
 			cancelRequested: false,
+			runningInstanceId: attrs.runningInstanceId ?? null,
 		});
 
 		return await this.save(run);
@@ -37,12 +46,15 @@ export class AgentEvalRunRepository extends Repository<AgentEvalRun> {
 	}
 
 	async markAsCompleted(id: string, metrics: IDataObject | null) {
-		return await this.update(id, {
-			status: 'completed',
-			completedAt: new Date(),
-			metrics,
-			runningInstanceId: null,
-		});
+		return await this.update(
+			{ id, status: INCOMPLETE_STATUSES },
+			{
+				status: 'completed',
+				completedAt: new Date(),
+				metrics,
+				runningInstanceId: null,
+			},
+		);
 	}
 
 	/**
@@ -55,14 +67,17 @@ export class AgentEvalRunRepository extends Repository<AgentEvalRun> {
 		errorDetails?: IDataObject | null,
 		metrics?: IDataObject | null,
 	) {
-		return await this.update(id, {
-			status: 'error',
-			completedAt: new Date(),
-			errorCode,
-			errorDetails: errorDetails ?? null,
-			metrics: metrics ?? null,
-			runningInstanceId: null,
-		});
+		return await this.update(
+			{ id, status: INCOMPLETE_STATUSES },
+			{
+				status: 'error',
+				completedAt: new Date(),
+				errorCode,
+				errorDetails: errorDetails ?? null,
+				metrics: metrics ?? null,
+				runningInstanceId: null,
+			},
+		);
 	}
 
 	/** Rewrites only the recorded tally — used when a result is removed from a settled run. */
@@ -71,12 +86,15 @@ export class AgentEvalRunRepository extends Repository<AgentEvalRun> {
 	}
 
 	async markAsCancelled(id: string, metrics: IDataObject | null = null) {
-		return await this.update(id, {
-			status: 'cancelled',
-			completedAt: new Date(),
-			metrics,
-			runningInstanceId: null,
-		});
+		return await this.update(
+			{ id, status: INCOMPLETE_STATUSES },
+			{
+				status: 'cancelled',
+				completedAt: new Date(),
+				metrics,
+				runningInstanceId: null,
+			},
+		);
 	}
 
 	/**
@@ -127,7 +145,7 @@ export class AgentEvalRunRepository extends Repository<AgentEvalRun> {
 	 */
 	async markAllIncompleteAsError() {
 		return await this.update(
-			{ status: In(['new', 'running']) },
+			{ status: INCOMPLETE_STATUSES },
 			{
 				status: 'error',
 				errorCode: 'interrupted',
@@ -138,12 +156,12 @@ export class AgentEvalRunRepository extends Repository<AgentEvalRun> {
 	}
 
 	/**
-	 * Mark the running runs of one instance as errored. Called on startup with
+	 * Mark the incomplete runs of one instance as errored. Called on startup with
 	 * more than one main, where another main can still run its own runs.
 	 */
 	async markIncompleteAsErrorForInstance(runningInstanceId: string) {
 		return await this.update(
-			{ status: 'running', runningInstanceId },
+			{ status: INCOMPLETE_STATUSES, runningInstanceId },
 			{
 				status: 'error',
 				errorCode: 'interrupted',
@@ -154,13 +172,13 @@ export class AgentEvalRunRepository extends Repository<AgentEvalRun> {
 	}
 
 	/**
-	 * Mark as errored the running runs of instances that are gone, that is,
+	 * Mark as errored the incomplete runs of instances that are gone, that is,
 	 * whose instance is not in `liveInstanceIds`. A main that restarts gets a new
 	 * host id, so it never sweeps the runs of its previous process itself.
 	 */
-	async markRunningAsErrorExceptInstances(liveInstanceIds: string[]) {
+	async markIncompleteAsErrorExceptInstances(liveInstanceIds: string[]) {
 		return await this.update(
-			{ status: 'running', runningInstanceId: Not(In(liveInstanceIds)) },
+			{ status: INCOMPLETE_STATUSES, runningInstanceId: Not(In(liveInstanceIds)) },
 			{
 				status: 'error',
 				errorCode: 'interrupted',

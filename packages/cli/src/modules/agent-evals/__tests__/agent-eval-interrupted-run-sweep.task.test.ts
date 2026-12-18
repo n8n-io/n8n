@@ -22,7 +22,7 @@ function setup({
 		getLocalInstance: () => null,
 	});
 	const runRepository = mock<AgentEvalRunRepository>();
-	runRepository.markRunningAsErrorExceptInstances.mockResolvedValue({
+	runRepository.markIncompleteAsErrorExceptInstances.mockResolvedValue({
 		affected: 1,
 		raw: [],
 		generatedMaps: [],
@@ -61,7 +61,7 @@ describe('AgentEvalInterruptedRunSweepTask', () => {
 
 		await task.run();
 
-		const [live] = runRepository.markRunningAsErrorExceptInstances.mock.calls[0];
+		const [live] = runRepository.markIncompleteAsErrorExceptInstances.mock.calls[0];
 		expect(new Set(live)).toEqual(new Set(['main-other', 'worker-1', 'main-new']));
 	});
 
@@ -73,7 +73,7 @@ describe('AgentEvalInterruptedRunSweepTask', () => {
 
 		await task.run();
 
-		expect(runRepository.markRunningAsErrorExceptInstances).not.toHaveBeenCalled();
+		expect(runRepository.markIncompleteAsErrorExceptInstances).not.toHaveBeenCalled();
 	});
 
 	it('does nothing with a single main, where startup already sweeps every run', async () => {
@@ -84,6 +84,6 @@ describe('AgentEvalInterruptedRunSweepTask', () => {
 
 		await task.run();
 
-		expect(runRepository.markRunningAsErrorExceptInstances).not.toHaveBeenCalled();
+		expect(runRepository.markIncompleteAsErrorExceptInstances).not.toHaveBeenCalled();
 	});
 });

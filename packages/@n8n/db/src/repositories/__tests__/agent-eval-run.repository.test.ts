@@ -144,7 +144,7 @@ describe('AgentEvalRunRepository', () => {
 			await repo.markAsCancelled('run-1', { total: 3, usage: { inputTokens: 5 } });
 
 			const callArgs = entityManager.update.mock.calls[0];
-			expect(callArgs?.[1]).toBe('run-1');
+			expect(callArgs?.[1]).toMatchObject({ id: 'run-1' });
 			expect(callArgs?.[2]).toMatchObject({
 				status: 'cancelled',
 				metrics: { total: 3, usage: { inputTokens: 5 } },

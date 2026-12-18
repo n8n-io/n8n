@@ -55,7 +55,7 @@ export class AgentEvalInterruptedRunSweepTask implements SystemTask {
 			if (!instances.some(({ instanceType }) => instanceType === 'main')) return;
 			const live = new Set(instances.map(({ hostId }) => hostId));
 			live.add(this.instanceSettings.hostId);
-			const result = await this.runRepository.markRunningAsErrorExceptInstances([...live]);
+			const result = await this.runRepository.markIncompleteAsErrorExceptInstances([...live]);
 			if (result.affected) {
 				this.logger.info('Marked eval runs of mains that are gone as interrupted', {
 					count: result.affected,
