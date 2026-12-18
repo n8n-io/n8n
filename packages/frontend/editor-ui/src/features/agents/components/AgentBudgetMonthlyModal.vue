@@ -217,7 +217,7 @@ function save() {
 					:class="$style.divider"
 					aria-hidden="true"
 				/>
-				<div v-if="showWorkflowSeafwlect" :class="$style.selectRow">
+				<div v-if="showWorkflowSelect" :class="$style.selectRow">
 					<N8nText size="medium" bold>
 						{{
 							isCloud
