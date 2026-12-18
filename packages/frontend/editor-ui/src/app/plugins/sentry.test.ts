@@ -241,7 +241,11 @@ describe('shouldReportError', () => {
 			'offline ResponseError (errorCode)',
 			new ResponseError('Network unavailable', { errorCode: NO_NETWORK_ERROR_CODE }),
 		],
-		['AxiosError', new AxiosError('Network Error')],
+		['offline AxiosError', new AxiosError('Network Error')],
+		[
+			'600 AxiosError',
+			Object.assign(new AxiosError('Invalid status'), { response: { status: 600 } }),
+		],
 		['ResizeObserver error', new Error('ResizeObserver loop limit exceeded')],
 	])('filters %s before capture and before send', (_, error) => {
 		expect(shouldReportError(error)).toBe(false);
@@ -249,10 +253,13 @@ describe('shouldReportError', () => {
 	});
 
 	it.each([
-		['500 ResponseError', new ResponseError('Internal Server Error', { httpStatusCode: 500 })],
+		['500 ResponseError', new ResponseError('Session not found', { httpStatusCode: 500 })],
+		['502 AxiosError', Object.assign(new AxiosError('Bad Gateway'), { response: { status: 502 } })],
 		['unexpected Error', new Error('Unexpected render failure')],
-	])('returns true for %s', (_, error) => {
+	])('allows %s before capture and before send', (_, error) => {
+		const event = createErrorEvent({ message: error.message });
 		expect(shouldReportError(error)).toBe(true);
+		expect(beforeSend(event, { originalException: error })).toEqual(event);
 	});
 });
 
