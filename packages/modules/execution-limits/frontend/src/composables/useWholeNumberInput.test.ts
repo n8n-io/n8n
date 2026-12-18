@@ -1,5 +1,6 @@
 import userEvent from '@testing-library/user-event';
-import { useWholeNumberInput, type WholeNumberAdjustment } from './useWholeNumberInput';
+import type { WholeNumberAdjustment } from '../utils/wholeNumber';
+import { useWholeNumberInput } from './useWholeNumberInput';
 
 const range = { min: 1, max: 2_147_483_647 };
 

@@ -20,10 +20,8 @@ import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import clamp from 'lodash/clamp';
 import { computed, ref, useId, useTemplateRef, watch } from 'vue';
 
-import {
-	useWholeNumberInput,
-	type WholeNumberAdjustment,
-} from '../composables/useWholeNumberInput';
+import { useWholeNumberInput } from '../composables/useWholeNumberInput';
+import type { WholeNumberAdjustment } from '../utils/wholeNumber';
 
 export type LimitDraft = Pick<ExecutionLimitPolicyDto, 'periodUnit' | 'maxExecutions'>;
 

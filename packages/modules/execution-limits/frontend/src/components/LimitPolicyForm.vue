@@ -4,7 +4,7 @@ import { useI18n } from '@n8n/i18n';
 import isEqual from 'lodash/isEqual';
 import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue';
 
-import type { WholeNumberAdjustment } from '../composables/useWholeNumberInput';
+import type { WholeNumberAdjustment } from '../utils/wholeNumber';
 import LimitFields, { type LimitDraft } from './LimitFields.vue';
 
 const props = withDefaults(
