@@ -1,0 +1,41 @@
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue
+  s_b8b70532fa106e::t_cc6d859b806fdb 27,73,106,941-953
+packages/frontend/editor-ui/src/app/components/MainHeader/ActionsDropdownMenu.vue
+  s_b8b70532fa106e::t_c65473887f1b45 611
+packages/frontend/editor-ui/src/app/composables/useUnpublishedByMoveToast.test.ts
+  s_b8b70532fa106e::t_fed898cd786e62 5-6,8,12,18-21,31-32,54,62,78,95-99,101-109,111-119,125,191-192,195,202-209,213,215-220,225-231,235,237
+packages/frontend/editor-ui/src/app/composables/useUnpublishedByMoveToast.ts
+  s_b8b70532fa106e::t_28c7790b1e8263 129-147
+  s_b8b70532fa106e::t_11f7dd21173b12 2,6,10,13-15,20,23-59,62,64-65,68-73,78,87,98,101-102,105-107,111,115-128,148
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.test.ts
+  s_b8b70532fa106e::t_3c2e7c3b45eec0 13,51-54,911-936,938-944,946-947
+  s_b8b70532fa106e::t_939b12d137d45d 11,937,945
+packages/frontend/editor-ui/src/features/workflow-reviews/constants.ts
+  s_b8b70532fa106e::t_5d0b7ea745ef3c 5-7
+packages/frontend/editor-ui/src/features/core/folders/components/MoveToFolderModal.vue
+  s_b8b70532fa106e::t_c65473887f1b45 285,306,341,343,373
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_b8b70532fa106e::t_a51705a2e3c53b 4050-4054
+packages/frontend/editor-ui/src/app/views/WorkflowsView.vue
+  s_b8b70532fa106e::t_c65473887f1b45 2081,2151
+packages/frontend/editor-ui/src/features/core/folders/components/MoveToFolderModal.test.ts
+  s_b8b70532fa106e::t_1b38553ae05b3f 1293,1300-1313,1357
+packages/frontend/editor-ui/src/features/core/folders/folders.types.ts
+  s_b8b70532fa106e::t_c65473887f1b45 102,120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ca38614a4d49d393991e84093bdca1ec40961c41",
+  "prompts": {},
+  "sessions": {
+    "s_b8b70532fa106e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73d536cb-9801-442e-94e5-ecba4fe7dff6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

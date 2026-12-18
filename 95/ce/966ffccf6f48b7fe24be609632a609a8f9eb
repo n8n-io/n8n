@@ -1,0 +1,9 @@
+packages/cli/src/public-api/v1/shared/spec/schemas/importBlockingIssue.generated.yml
+  ai_agent 109-113,870-874,944-948
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "95ce966ffccf6f48b7fe24be609632a609a8f9eb",
+  "prompts": {}
+}
