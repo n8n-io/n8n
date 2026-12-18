@@ -12,11 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
-import {
-	rewriteTaskRunnerImporter,
-	stripProductionFiles,
-	verifyProductionFiles,
-} from './production-closure.mjs';
+import { stripProductionFiles, verifyProductionFiles } from './production-closure.mjs';
 
 await test('remove example and test directories only from the intended pnpm packages', (t) => {
 	const app = mkdtempSync(join(tmpdir(), 'n8n-closure-'));
@@ -97,87 +93,4 @@ await test('strip the deployment without following package links or deleting run
 	assert.throws(() => verifyProductionFiles(app), /@napi-rs\/image-linux-arm64-gnu/);
 	writeFileSync(join(dep, 'leftover.js.map'), 'data');
 	assert.throws(() => verifyProductionFiles(app), /leftover.js.map/);
-});
-
-// The virtual store's lockfile uses the pnpm 12 write style: a blank line after
-// `importers:` and after the root importer key. `pnpm add` prunes packages that
-// no importer needs, so the closure must move under the workspace importer.
-const virtualStoreLockfile = [
-	'lockfileVersion: 9.0',
-	'',
-	'importers:',
-	'',
-	'  .:',
-	'    dependencies:',
-	'      ws:',
-	'        specifier: ^8.18.0',
-	'        version: 8.18.0',
-	'',
-	'packages:',
-	'',
-	'  ws@8.18.0:',
-	'    resolution: {integrity: sha512-example}',
-	'',
-].join('\n');
-
-await test('empty the root importer and record the closure under the task runner path', () => {
-	const result = rewriteTaskRunnerImporter(
-		virtualStoreLockfile,
-		'packages/@n8n/task-runner',
-		'lock.yaml',
-	);
-
-	assert.equal(
-		result,
-		[
-			'lockfileVersion: 9.0',
-			'',
-			'importers:',
-			'',
-			'  .: {}',
-			'',
-			'  packages/@n8n/task-runner:',
-			'    dependencies:',
-			'      ws:',
-			'        specifier: ^8.18.0',
-			'        version: 8.18.0',
-			'',
-			'packages:',
-			'',
-			'  ws@8.18.0:',
-			'    resolution: {integrity: sha512-example}',
-			'',
-		].join('\n'),
-	);
-});
-
-await test('keep the other importers and the rest of the lockfile unchanged', () => {
-	const lockfile = virtualStoreLockfile.replace(
-		'packages:',
-		['  packages/other:', '    dependencies: {}', '', 'packages:'].join('\n'),
-	);
-	const result = rewriteTaskRunnerImporter(lockfile, 'packages/@n8n/task-runner', 'lock.yaml');
-
-	assert.match(result, /^ {2}\.: \{\}\n\n {2}packages\/@n8n\/task-runner:\n/m);
-	assert.match(result, /\n {2}packages\/other:\n {4}dependencies: \{\}\n/);
-	assert.match(result, /\npackages:\n\n {2}ws@8\.18\.0:\n/);
-	assert.equal(result.match(/^ {2}\.: \{\}$/gm)?.length, 1);
-});
-
-await test('reject an unexpected importers layout and name the lockfile', () => {
-	const layouts = [
-		// `.:` directly after `importers:` (no blank line, as the root lockfile is written)
-		['importers:', '  .:', '    dependencies: {}', ''].join('\n'),
-		// No root importer at all
-		['importers:', '', '  packages/other:', '    dependencies: {}', ''].join('\n'),
-		// No importers block
-		['lockfileVersion: 9.0', '', 'packages: {}', ''].join('\n'),
-	];
-
-	for (const lockfile of layouts) {
-		assert.throws(
-			() => rewriteTaskRunnerImporter(lockfile, 'packages/@n8n/task-runner', 'lock.yaml'),
-			/Unexpected importers block in lock\.yaml/,
-		);
-	}
 });
