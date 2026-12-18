@@ -293,41 +293,6 @@ describe('LoadNodesAndCredentials', () => {
 		);
 	});
 
-<<<<<<< HEAD
-=======
-	describe('getPackageCredentialTypes', () => {
-		let instance: LoadNodesAndCredentials;
-
-		beforeEach(() => {
-			instance = new LoadNodesAndCredentials(
-				mock(),
-				mock(),
-				mock(),
-				mock(),
-				mock(),
-				mock(),
-				new NodeSoftExcludeService(mock(), new NodesConfig()),
-			);
-			instance.loaders.package1 = mock<DirectoryLoader>({
-				known: {
-					nodes: {},
-					credentials: {
-						exampleApi: { className: 'ExampleApi', sourcePath: 'ExampleApi.credentials.js' },
-					},
-				},
-			});
-		});
-
-		it('should return the credential types the package ships', () => {
-			expect(instance.getPackageCredentialTypes('package1')).toEqual(['exampleApi']);
-		});
-
-		it('should return an empty list for a package without a loader', () => {
-			expect(instance.getPackageCredentialTypes('unknownPackage')).toEqual([]);
-		});
-	});
-
->>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 	describe('resolveSchema', () => {
 		let instance: LoadNodesAndCredentials;
 
@@ -1367,8 +1332,6 @@ describe('LoadNodesAndCredentials', () => {
 			]);
 		});
 
-<<<<<<< HEAD
-=======
 		it.each([
 			['excluded', []],
 			['blocked', ['test-package.testNode', 'test-package.testNodeTool']],
@@ -1431,34 +1394,6 @@ describe('LoadNodesAndCredentials', () => {
 			},
 		);
 
-		it('lists the nodes of a custom extension as supported nodes of its credential', async () => {
-			const customLoader = mock<CustomDirectoryLoader>({
-				packageName: 'CUSTOM',
-				directory: '/custom',
-				known: {
-					nodes: { gatewayChatModel: { className: 'GatewayChatModel', sourcePath: 'a.node.js' } },
-					credentials: {
-						gatewayApi: {
-							className: 'GatewayApi',
-							sourcePath: 'a.credentials.js',
-							supportedNodes: ['gatewayChatModel'],
-						},
-					},
-				},
-				types: { nodes: [{ name: 'gatewayChatModel' }], credentials: [] },
-				ensureTypesLoaded: vi.fn().mockResolvedValue(undefined),
-			});
-			Object.setPrototypeOf(customLoader, CustomDirectoryLoader.prototype);
-			instance.loaders = { CUSTOM: customLoader };
-
-			await instance.postProcessLoaders();
-
-			expect(instance.knownCredentials.gatewayApi.supportedNodes).toEqual([
-				'CUSTOM.gatewayChatModel',
-			]);
-		});
-
->>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 		describe('atomic registry swap (known, loaded, types)', () => {
 			const createLoader = () =>
 				mock<NodeLoader>({

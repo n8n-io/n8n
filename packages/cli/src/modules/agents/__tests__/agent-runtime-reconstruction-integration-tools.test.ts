@@ -381,13 +381,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			mock<AiGatewayService>(),
 			skillRefs,
 			// No enforcement implementation is registered, so every evaluation comes back clear.
-<<<<<<< HEAD
-			new AgentPolicyService(new PolicyEnforcementService()),
-=======
 			new AgentPolicyService(new PolicyEnforcementService(), mock<AgentRepository>()),
-			mock<WorkflowsInSkillsFlagGate>(),
-			mock<WorkflowFinderService>(),
->>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 		);
 		agentPublishService = new AgentPublishService(
 			logger,

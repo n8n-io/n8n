@@ -1,11 +1,4 @@
-<<<<<<< HEAD
-=======
-import {
-	POLICY_VIOLATION_MANAGED_BY,
-	type PolicyViolationManagedBy,
-	type ProjectType,
-} from '@n8n/api-types';
->>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
+import { POLICY_VIOLATION_MANAGED_BY, type PolicyViolationManagedBy } from '@n8n/api-types';
 import type {
 	EnforcementPoint,
 	PolicedWorkflow,

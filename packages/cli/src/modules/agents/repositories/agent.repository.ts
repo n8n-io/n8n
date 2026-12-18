@@ -25,13 +25,8 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-<<<<<<< HEAD
 import { UnexpectedError } from '@n8n/errors';
-import { DataSource, In, IsNull, Not, type SelectQueryBuilder } from '@n8n/typeorm';
-=======
-import { ConflictError, UnexpectedError } from '@n8n/errors';
 import { DataSource, In, IsNull, MoreThan, Not, type SelectQueryBuilder } from '@n8n/typeorm';
->>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 import { randomUUID } from 'node:crypto';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 
@@ -764,8 +759,6 @@ export class AgentRepository extends BaseRepository<Agent> {
 		);
 	}
 
-<<<<<<< HEAD
-=======
 	/** One page of agents for the hardening rule scan, with the published version, keyset-paged by id. */
 	async findHardeningScanPage(afterId: string | undefined, limit: number): Promise<Agent[]> {
 		return await this.find({
@@ -776,12 +769,6 @@ export class AgentRepository extends BaseRepository<Agent> {
 		});
 	}
 
-	/** An instance agent by id. Project agents are not returned. */
-	async findInstanceAgentById(id: string): Promise<Agent | null> {
-		return await this.findOne({ where: { id, scope: 'instance' } });
-	}
-
->>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 	/**
 	 * Inserts the row of a code-defined instance agent. The row anchors threads,
 	 * executions and queue items through foreign keys. It stores no config,
