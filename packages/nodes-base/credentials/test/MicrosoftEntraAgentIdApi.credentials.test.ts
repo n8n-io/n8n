@@ -1,4 +1,5 @@
 import { OutboundHttp } from '@n8n/backend-network';
+import { SecurityConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { ICredentialDataDecryptedObject, IHttpRequestHelper } from 'n8n-workflow';
 
@@ -200,9 +201,18 @@ describe('MicrosoftEntraAgentIdApi Credential', () => {
 			scope: 'https://graph.microsoft.com/.default',
 		};
 
+		const withAccess = (enabled: boolean) => {
+			vi.spyOn(Container, 'get').mockImplementation((token: unknown) => {
+				if (token === OutboundHttp) return { requests: () => ({ request: requestMock }) };
+				if (token === SecurityConfig) return { azureManagedIdentityAccess: enabled };
+				throw new Error('unexpected DI token');
+			});
+		};
+
 		beforeEach(() => {
 			vi.stubEnv('IDENTITY_ENDPOINT', IDENTITY_ENDPOINT);
 			vi.stubEnv('IDENTITY_HEADER', 'identity-header-value');
+			withAccess(true);
 		});
 
 		afterEach(() => {
@@ -254,6 +264,15 @@ describe('MicrosoftEntraAgentIdApi Credential', () => {
 			expect(url.searchParams.get('client_id')).toBe(MANAGED_IDENTITY_CLIENT_ID);
 		});
 
+		it('sends no request when the instance does not allow the managed identity', async () => {
+			withAccess(false);
+
+			await expect(preAuthentication(managedIdentity)).rejects.toThrow(
+				'Access to the Azure managed identity of this n8n instance is disabled',
+			);
+			expect(requestMock).not.toHaveBeenCalled();
+		});
+
 		it('sends no request when the host has no managed identity', async () => {
 			vi.stubEnv('IDENTITY_ENDPOINT', '');
 
@@ -280,6 +299,7 @@ describe('MicrosoftEntraAgentIdApi Credential', () => {
 		});
 
 		it('does not read the managed identity for a credential that uses a client secret', async () => {
+			withAccess(false);
 			requestMock
 				.mockResolvedValueOnce({ access_token: 'blueprint-token' })
 				.mockResolvedValueOnce({ access_token: 'agent-token' });

@@ -637,6 +637,7 @@ describe('GlobalConfig', () => {
 			awsSystemCredentialsAccess: false,
 			awsSystemCredentialsSdkSources: 'all',
 			azureStorageCustomEndpoints: false,
+			azureManagedIdentityAccess: false,
 			enableGitNodeHooks: false,
 			enableGitNodeAllConfigKeys: false,
 			postMessageAllowedOrigins: '',
