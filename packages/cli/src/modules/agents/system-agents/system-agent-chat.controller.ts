@@ -569,8 +569,7 @@ export class SystemAgentChatController {
 			payload.shouldSaveLogin === true && job.childThreadId
 				? await this.cloudBrowserSessions.markLoginToSave(job.childThreadId, req.user.id)
 				: false;
-		// The user skipped the offer to save their login. Reported only when n8n offered it.
-		if (payload.shouldSaveLogin !== true && job.childThreadId) {
+		if (payload.shouldSaveLogin === false && job.childThreadId) {
 			await this.cloudBrowserSessions.reportLoginSaveDeclined(job.childThreadId, req.user.id);
 		}
 		if (userAction) {

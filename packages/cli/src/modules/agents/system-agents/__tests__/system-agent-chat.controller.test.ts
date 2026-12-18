@@ -871,7 +871,24 @@ describe('SystemAgentChatController', () => {
 				expect(cloudBrowserSessions.returnControlToAgent).toHaveBeenCalledExactlyOnceWith(
 					'child-thread-1',
 				);
-				// The user did not ask to save the login.
+				// The user did not ask to save the login, and saw no offer to save it.
+				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
+				expect(cloudBrowserSessions.reportLoginSaveDeclined).not.toHaveBeenCalled();
+			});
+
+			it('reports that the user skipped the offer to save the login, while they still have control', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({ status: 'suspended' }));
+				backgroundJobService.getOpenSuspension.mockResolvedValue(openSuspension('userAction'));
+
+				await controller.returnBackgroundJobCloudBrowserControl(
+					request(jobParams),
+					mock<Response>(),
+					{
+						shouldSaveLogin: false,
+					},
+				);
+
 				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
 				expect(cloudBrowserSessions.reportLoginSaveDeclined).toHaveBeenCalledWith(
 					'child-thread-1',

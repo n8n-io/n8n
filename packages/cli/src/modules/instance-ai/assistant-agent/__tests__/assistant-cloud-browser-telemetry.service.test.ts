@@ -272,6 +272,22 @@ describe('configuration', () => {
 		expect(configurationEvents(telemetry)).toHaveLength(0);
 	});
 
+	it('reports a change back to the configuration that this main process reported last', async () => {
+		const { telemetry, eventService, configuration } = setup();
+		eventService.emit('server-started', {});
+		await reportsDone();
+
+		// Another main process reported a change.
+		configuration.stored = 'another configuration';
+		eventService.emit('assistant-settings-updated', adminSave);
+		await reportsDone();
+
+		expect(configurationEvents(telemetry)).toMatchObject([
+			{ source: 'initial', cloud_browser_state: 'available' },
+			{ source: 'admin', cloud_browser_state: 'available' },
+		]);
+	});
+
 	it('sends one report when two reports run at the same time', async () => {
 		const { telemetry, eventService } = setup();
 

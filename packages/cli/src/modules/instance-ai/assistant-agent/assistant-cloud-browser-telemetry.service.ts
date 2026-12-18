@@ -58,9 +58,6 @@ type Configuration = Omit<
 /** The telemetry of the Assistant's cloud browser: its tasks, their sessions, and its configuration. */
 @Service()
 export class AssistantCloudBrowserTelemetryService {
-	/** The last report that this process knows. `undefined` until it is read. */
-	private lastReported?: string | null;
-
 	/** One report at a time, so that two reports cannot send the same change. */
 	private readonly configurationReports = createEventQueue<ConfigurationChangeSource>(
 		async (source) => await this.reportConfiguration(source),
@@ -181,17 +178,14 @@ export class AssistantCloudBrowserTelemetryService {
 			if (!this.settingsService.isAgentEnabled()) return;
 			const configuration = await this.readConfiguration();
 			const fingerprint = JSON.stringify(configuration);
-			if (fingerprint === this.lastReported) return;
 
 			// Another main process can have reported it already.
 			const stored = await this.settingsRepository.findByKey(REPORTED_CONFIGURATION_KEY);
 			const lastReported = stored?.value ?? null;
-			this.lastReported = lastReported;
 			if (fingerprint === lastReported) return;
 
 			// Stored first, so that a failed write cannot send the event again at each start.
 			await this.settingsRepository.upsertByKey(REPORTED_CONFIGURATION_KEY, fingerprint, false, {});
-			this.lastReported = fingerprint;
 			this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.CLOUD_BROWSER_CONFIGURATION_CHANGED, {
 				source: lastReported === null ? 'initial' : source,
 				...configuration,
