@@ -1,15 +1,29 @@
 import {
+	DismissModelDto,
+	GoldCaseGoalDto,
 	GoldCaseStateDto,
 	ReplayModelComparisonDto,
 	StartModelComparisonDto,
+	UndoModelDismissalDto,
 	type GoldCaseRecord,
 	type GoldCaseState,
 	type ModelComparisonEstimate,
 	type ModelComparisonReport,
 	type ModelComparisonSummary,
+	type QualityDecisions,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
-import { Body, Delete, Get, Post, Put, ProjectScope, RestController } from '@n8n/decorators';
+import {
+	Body,
+	Delete,
+	Get,
+	Patch,
+	Post,
+	Put,
+	ProjectScope,
+	Query,
+	RestController,
+} from '@n8n/decorators';
 import type { Response } from 'express';
 
 import { ModelComparisonFlagGate } from './model-comparison-flag-gate';
@@ -17,6 +31,7 @@ import { GoldCaseService } from './gold-case/gold-case.service';
 import { ModelComparisonPlanner } from './model-comparison/comparison-planner.service';
 import { ModelComparisonService } from './model-comparison/model-comparison.service';
 import { ModelComparisonRunner } from './model-comparison/model-comparison-runner.service';
+import { QualityDecisionService } from './quality-decisions/quality-decision.service';
 
 type AgentParam = { projectId: string; agentId: string };
 type ThreadParam = AgentParam & { threadId: string };
@@ -36,6 +51,7 @@ export class AgentModelComparisonController {
 		private readonly comparisons: ModelComparisonService,
 		private readonly runner: ModelComparisonRunner,
 		private readonly planner: ModelComparisonPlanner,
+		private readonly decisions: QualityDecisionService,
 	) {}
 
 	// ---- gold cases ----
@@ -50,6 +66,18 @@ export class AgentModelComparisonController {
 		await this.flagGate.assertEnabled(req.user);
 		const { projectId, agentId, threadId } = req.params;
 		return await this.goldCases.setState(req.user, projectId, agentId, threadId, payload.state);
+	}
+
+	@Patch('/:agentId/threads/:threadId/gold-case/goal')
+	@ProjectScope('agent:update')
+	async setGoldCaseGoal(
+		req: AuthenticatedRequest<ThreadParam>,
+		_res: unknown,
+		@Body payload: GoldCaseGoalDto,
+	): Promise<{ goal: string }> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId, threadId } = req.params;
+		return await this.goldCases.setGoal(req.user, projectId, agentId, threadId, payload.goal);
 	}
 
 	@Get('/:agentId/gold-cases')
@@ -153,5 +181,43 @@ export class AgentModelComparisonController {
 		const { projectId, agentId, comparisonId } = req.params;
 		await this.comparisons.remove(projectId, agentId, comparisonId);
 		return { success: true };
+	}
+
+	// ---- quality decisions ----
+
+	@Get('/:agentId/quality-decisions')
+	@ProjectScope('agent:read')
+	async listQualityDecisions(req: AuthenticatedRequest<AgentParam>): Promise<QualityDecisions> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId } = req.params;
+		return await this.decisions.list(projectId, agentId);
+	}
+
+	@Put('/:agentId/quality-decisions/dismissals')
+	@ProjectScope('agent:update')
+	async dismissModel(
+		req: AuthenticatedRequest<AgentParam>,
+		_res: unknown,
+		@Body payload: DismissModelDto,
+	): Promise<{ success: true }> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId } = req.params;
+		await this.decisions.dismiss(req.user, projectId, agentId, payload);
+		return { success: true };
+	}
+
+	// The keys are in the query: a model key has `/` and `@`, and a DELETE has no body.
+	@Delete('/:agentId/quality-decisions/dismissals')
+	@ProjectScope('agent:update')
+	async undoModelDismissal(
+		req: AuthenticatedRequest<AgentParam>,
+		res: Response,
+		@Query query: UndoModelDismissalDto,
+	): Promise<void> {
+		await this.flagGate.assertEnabled(req.user);
+		const { projectId, agentId } = req.params;
+		await this.decisions.undoDismissal(projectId, agentId, query);
+		// `end` sends the response, so the response helper adds no body.
+		res.status(204).end();
 	}
 }

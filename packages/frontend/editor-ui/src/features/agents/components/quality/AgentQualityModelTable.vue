@@ -54,6 +54,8 @@ export interface ModelTableRow {
 	failed?: string;
 	/** The model is applied to the draft: the second line says so, with Undo. */
 	applied?: boolean;
+	/** What the team decided on this model. A dismissed row has Undo instead of Apply and Keep. */
+	decision?: { kind: 'published' | 'undone' | 'dismissed'; text: string };
 	/** The run tile under the row, while the model replays its examples. */
 	run?: {
 		open: boolean;
@@ -74,6 +76,8 @@ const props = defineProps<{
 	tableLabel: string;
 	/** The column headers over the card. The first card of the tab carries them. */
 	showHead?: boolean;
+	/** The person can dismiss a model with Keep current. */
+	canKeep?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -82,6 +86,8 @@ const emit = defineEmits<{
 	remove: [id: string];
 	apply: [];
 	undo: [];
+	keep: [id: string];
+	undoDismissal: [id: string];
 	retry: [id: string];
 }>();
 
@@ -97,7 +103,8 @@ const selectable = (row: ModelTableRow) => row.kind === 'model' && !row.running 
 const isSelected = (row: ModelTableRow) => selectable(row) && row.id === props.selectedId;
 /** A finished model row grows a second line when selected, or while it is applied. */
 const hasDetail = (row: ModelTableRow) => selectable(row);
-const detailOpen = (row: ModelTableRow) => Boolean(row.applied) || isSelected(row);
+const detailOpen = (row: ModelTableRow) =>
+	Boolean(row.applied) || row.decision?.kind === 'dismissed' || isSelected(row);
 
 function select(row: ModelTableRow) {
 	if (selectable(row)) emit('select', row.id);
@@ -245,6 +252,13 @@ function formatDelta(delta: LandingDelta | null): string {
 									data-test-id="agent-quality-model-running"
 									>{{ row.running }}</N8nText
 								>
+								<N8nText
+									v-if="row.decision"
+									step="xs"
+									color="text-light"
+									data-test-id="agent-quality-decision"
+									>{{ row.decision.text }}</N8nText
+								>
 							</span>
 							<!-- A replay that could not run: the reason across the metrics, then Retry. -->
 							<span
@@ -357,7 +371,20 @@ function formatDelta(delta: LandingDelta | null): string {
 											@click.stop="emit('undo')"
 											>{{ i18n.baseText('agentQuality.models.undo') }}</N8nButton
 										>
-										<template v-else>
+										<N8nButton
+											v-else-if="row.decision?.kind === 'dismissed' && canKeep"
+											variant="outline"
+											size="small"
+											:aria-label="
+												i18n.baseText('agentQuality.decision.undoDismissalLabel', {
+													interpolate: { model: row.model ?? row.label },
+												})
+											"
+											data-test-id="agent-quality-undo-dismissal"
+											@click.stop="emit('undoDismissal', row.id)"
+											>{{ i18n.baseText('agentQuality.decision.undoDismissal') }}</N8nButton
+										>
+										<template v-else-if="row.decision?.kind !== 'dismissed'">
 											<N8nButton
 												variant="outline"
 												size="small"
@@ -369,6 +396,19 @@ function formatDelta(delta: LandingDelta | null): string {
 												data-test-id="agent-quality-model-details"
 												@click.stop="emit('open', row.id)"
 												>{{ i18n.baseText('agentQuality.models.details') }}</N8nButton
+											>
+											<N8nButton
+												v-if="canKeep"
+												variant="outline"
+												size="small"
+												:aria-label="
+													i18n.baseText('agentQuality.models.keepCurrentLabel', {
+														interpolate: { model: row.model ?? row.label },
+													})
+												"
+												data-test-id="agent-quality-keep-current"
+												@click.stop="emit('keep', row.id)"
+												>{{ i18n.baseText('agentQuality.models.keepCurrent') }}</N8nButton
 											>
 											<N8nButton
 												variant="solid"

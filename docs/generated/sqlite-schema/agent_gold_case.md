@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "agent_gold_case" ("id" varchar PRIMARY KEY NOT NULL, "agentId" varchar(36) NOT NULL, "threadId" varchar(128) NOT NULL, "state" varchar(16) NOT NULL, "userMessages" text NOT NULL, "goal" text, "createdBy" varchar, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_agent_gold_case_state" CHECK ("state" IN ('gold', 'rejected')), CONSTRAINT "FK_e556f128f7738dbc82a26d8b3ac" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, CONSTRAINT "FK_a5f6c8d2f9cf3fe1e884d2d3442" FOREIGN KEY ("createdBy") REFERENCES "user" ("id") ON DELETE SET NULL)
+CREATE TABLE "agent_gold_case" ("id" varchar PRIMARY KEY NOT NULL, "agentId" varchar(36) NOT NULL, "threadId" varchar(128) NOT NULL, "state" varchar(16) NOT NULL, "userMessages" text NOT NULL, "goal" text, "createdBy" varchar, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "source" VARCHAR(16) NOT NULL DEFAULT 'manual' CONSTRAINT "CHK_agent_gold_case_source" CHECK ("source" IN ('manual', 'automatic')), CONSTRAINT "CHK_agent_gold_case_state" CHECK ("state" IN ('gold', 'rejected')), CONSTRAINT "FK_e556f128f7738dbc82a26d8b3ac" FOREIGN KEY ("agentId") REFERENCES "agents" ("id") ON DELETE CASCADE, CONSTRAINT "FK_a5f6c8d2f9cf3fe1e884d2d3442" FOREIGN KEY ("createdBy") REFERENCES "user" ("id") ON DELETE SET NULL)
 ```
 
 </details>
@@ -20,6 +20,7 @@ CREATE TABLE "agent_gold_case" ("id" varchar PRIMARY KEY NOT NULL, "agentId" var
 | createdBy | varchar |  | true |  | [user](user.md) |  |
 | goal | TEXT |  | true |  |  |  |
 | id | varchar |  | false | [agent_model_comparison_recording](agent_model_comparison_recording.md) [agent_model_comparison_run](agent_model_comparison_run.md) |  |  |
+| source | VARCHAR(16) | 'manual' | false |  |  |  |
 | state | varchar(16) |  | false |  |  |  |
 | threadId | varchar(128) |  | false |  |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
@@ -29,6 +30,7 @@ CREATE TABLE "agent_gold_case" ("id" varchar PRIMARY KEY NOT NULL, "agentId" var
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
+| - | CHECK | CHECK ("source" IN ('manual', 'automatic')) |
 | - | CHECK | CHECK ("state" IN ('gold', 'rejected')) |
 | - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (createdBy) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE |
 | - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
@@ -58,6 +60,7 @@ erDiagram
   varchar createdBy FK
   TEXT goal
   varchar id PK
+  VARCHAR_16_ source
   varchar_16_ state
   varchar_128_ threadId
   datetime_3_ updatedAt

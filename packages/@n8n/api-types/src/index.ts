@@ -1121,6 +1121,9 @@ export type {
 } from './schemas/agent-evals.schema';
 export {
 	goldCaseStateSchema,
+	goldCaseSourceSchema,
+	GOLD_CASE_GOAL_MAX_LENGTH,
+	GoldCaseGoalDto,
 	GoldCaseStateDto,
 	modelRefSchema,
 	MODEL_COMPARISON_MAX_MODELS,
@@ -1129,12 +1132,15 @@ export {
 	MODEL_COMPARISON_MIN_REPEATS,
 	StartModelComparisonDto,
 	ReplayModelComparisonDto,
+	DismissModelDto,
+	UndoModelDismissalDto,
 	modelComparisonStatusSchema,
 	modelComparisonRunStatusSchema,
 	modelComparisonRunVerdictSchema,
 } from './schemas/agent-model-comparison.schema';
 export type {
 	GoldCaseState,
+	GoldCaseSource,
 	GoldCaseRecord,
 	ModelRef,
 	ModelComparisonStatus,
@@ -1148,6 +1154,9 @@ export type {
 	ModelComparisonCaseRow,
 	ModelComparisonReport,
 	ModelComparisonSummary,
+	PublishDecision,
+	ModelDismissal,
+	QualityDecisions,
 } from './schemas/agent-model-comparison.schema';
 
 export {

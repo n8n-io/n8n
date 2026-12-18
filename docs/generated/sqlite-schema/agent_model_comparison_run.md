@@ -124,6 +124,7 @@ erDiagram
   varchar createdBy FK
   TEXT goal
   varchar id PK
+  VARCHAR_16_ source
   varchar_16_ state
   varchar_128_ threadId
   datetime_3_ updatedAt

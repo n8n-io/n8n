@@ -724,6 +724,7 @@ defineExpose({ onSetupTaskAction });
 						:agent-id="agentId"
 						:agent-name="localConfig?.name ?? agent?.name"
 						:config="localConfig"
+						:active-version-id="agent?.activeVersionId ?? null"
 						@update:config="emit('update:config', $event)"
 					/>
 				</AgentBuilderTabPanel>

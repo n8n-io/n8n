@@ -10,6 +10,9 @@ import { Z } from '../zod-class';
 export const goldCaseStateSchema = z.enum(['gold', 'rejected']);
 export type GoldCaseState = z.infer<typeof goldCaseStateSchema>;
 
+export const goldCaseSourceSchema = z.enum(['manual', 'automatic']);
+export type GoldCaseSource = z.infer<typeof goldCaseSourceSchema>;
+
 export interface GoldCaseRecord {
 	id: string;
 	/** The original session of the gold case. */
@@ -19,7 +22,18 @@ export interface GoldCaseRecord {
 	firstUserMessage: string;
 	/** What the user wanted. `null` until the first comparison finds it. */
 	goal: string | null;
+	/** The id of the user that marked the session. `null` when the user is gone. */
+	createdBy: string | null;
+	/** The name of that user. `null` when the user is gone. */
+	createdByName: string | null;
+	source: GoldCaseSource;
 }
+
+export const GOLD_CASE_GOAL_MAX_LENGTH = 1000;
+
+export class GoldCaseGoalDto extends Z.class({
+	goal: z.string().trim().min(1).max(GOLD_CASE_GOAL_MAX_LENGTH),
+}) {}
 
 export class GoldCaseStateDto extends Z.class({
 	state: z.enum(['gold', 'rejected', 'empty']),
@@ -207,3 +221,46 @@ export interface ModelComparisonSummary {
 	/** Completed, failed and cancelled runs. */
 	finishedRuns: number;
 }
+
+// ---------------------------------------------------------------------------
+// Quality decisions
+// ---------------------------------------------------------------------------
+
+/** A model that a user published from a comparison, or a publish that a later publish undid. */
+export interface PublishDecision {
+	modelKey: string;
+	decision: 'published' | 'undone';
+	/** `null` when the user is gone. */
+	userId: string | null;
+	userName: string;
+	/** ISO time of the decision. */
+	at: string;
+	comparisonId: string;
+}
+
+/** A candidate that a user dismissed for one baseline. */
+export interface ModelDismissal {
+	baselineKey: string;
+	modelKey: string;
+	userId: string | null;
+	/** `null` when the user is gone. */
+	userName: string | null;
+	/** ISO time of the dismissal. */
+	at: string;
+	comparisonId: string;
+}
+
+export interface QualityDecisions {
+	published: PublishDecision[];
+	dismissals: ModelDismissal[];
+}
+
+export class DismissModelDto extends Z.class({
+	comparisonId: z.string().uuid(),
+	modelKey: z.string().min(1).max(512),
+}) {}
+
+export class UndoModelDismissalDto extends Z.class({
+	baselineKey: z.string().min(1).max(512),
+	modelKey: z.string().min(1).max(512),
+}) {}

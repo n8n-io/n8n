@@ -27,6 +27,16 @@ vi.mock('@/features/agents/composables/useQualityModels', () => ({
 		remove: vi.fn(),
 	}),
 }));
+vi.mock('@/features/agents/agentQualityDecisions.store', () => ({
+	useAgentQualityDecisionsStore: () => ({
+		load: vi.fn(async () => {}),
+		publishedFor: () => undefined,
+		dismissalFor: () => undefined,
+	}),
+}));
+vi.mock('@/features/agents/composables/useAgentPermissions', () => ({
+	useAgentPermissions: () => ({ canUpdate: computed(() => false) }),
+}));
 vi.mock('@/features/agents/components/AgentModelComparisonReport.vue', () => ({
 	default: { template: '<div />' },
 }));

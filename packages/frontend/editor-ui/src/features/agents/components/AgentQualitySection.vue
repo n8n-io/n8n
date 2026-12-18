@@ -6,13 +6,17 @@
  * the comparison runs, then its numbers. A finished model opens its comparison from the `comparison`
  * query, and "Apply to draft" sets the model of the agent.
  */
+import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
+import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
+import { useAgentQualityDecisionsStore } from '@/features/agents/agentQualityDecisions.store';
 import AgentModelComparisonReport from '@/features/agents/components/AgentModelComparisonReport.vue';
 import AgentQualityLanding from '@/features/agents/components/quality/AgentQualityLanding.vue';
 import type { ModelTableRow } from '@/features/agents/components/quality/AgentQualityModelTable.vue';
+import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 import { useAgentRunSidePane } from '@/features/agents/composables/useAgentRunSidePane';
 import { useModelCatalog } from '@/features/agents/composables/useModelCatalog';
 import { useQualityModels } from '@/features/agents/composables/useQualityModels';
@@ -38,6 +42,8 @@ const props = defineProps<{
 	agentName?: string;
 	/** The agent's config, so "Apply to draft" can change its model. */
 	config?: AgentJsonConfig | null;
+	/** The published version. The decisions load again when it changes. */
+	activeVersionId?: string | null;
 }>();
 
 const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] }>();
@@ -45,7 +51,10 @@ const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] 
 const i18n = useI18n();
 const route = useRoute();
 const router = useRouter();
+const toast = useToast();
 const { catalog } = useModelCatalog();
+const decisionsStore = useAgentQualityDecisionsStore();
+const { canUpdate } = useAgentPermissions(() => props.projectId);
 const sidePane = useAgentRunSidePane();
 
 // The side pane is module state. A run that a comparison opened must not stay over the test chat
@@ -184,6 +193,71 @@ const openFound = computed(() => {
 		: undefined;
 });
 
+// ---------------------------------------------------------------------------
+// Decisions
+// ---------------------------------------------------------------------------
+
+function decisionText(
+	kind: 'published' | 'undone' | 'dismissed',
+	by: { userName: string | null; at: string },
+): string {
+	return i18n.baseText(`agentQuality.decision.${kind}`, {
+		interpolate: {
+			user: by.userName ?? i18n.baseText('agentQuality.decision.unknownUser'),
+			date: convertToDisplayDate(by.at).date,
+		},
+	});
+}
+
+/** The decision that the Now row shows: what the team published. */
+const nowDecision = computed<ModelTableRow['decision']>(() => {
+	const key = currentModelKey.value;
+	const published = key ? decisionsStore.publishedFor(key) : undefined;
+	return published?.decision === 'published'
+		? { kind: 'published', text: decisionText('published', published) }
+		: undefined;
+});
+
+/** The decision of a tried row: a dismissal of it against now wins, then an undone publish. */
+function candidateDecision(modelKey: string): ModelTableRow['decision'] {
+	const baseline = currentModelKey.value;
+	const dismissal = baseline ? decisionsStore.dismissalFor(baseline, modelKey) : undefined;
+	if (dismissal) return { kind: 'dismissed', text: decisionText('dismissed', dismissal) };
+	const published = decisionsStore.publishedFor(modelKey);
+	return published?.decision === 'undone'
+		? { kind: 'undone', text: decisionText('undone', published) }
+		: undefined;
+}
+
+function loadDecisions() {
+	decisionsStore.load(props.projectId, props.agentId).catch(() => {
+		// The labels are missing until the next load. The table still works.
+	});
+}
+
+onMounted(loadDecisions);
+watch(() => [props.projectId, props.agentId, props.activeVersionId], loadDecisions);
+
+async function keepCurrent(modelKey: string) {
+	const row = tried.value.find((item) => item.modelKey === modelKey);
+	if (!row) return;
+	try {
+		await decisionsStore.dismiss(props.projectId, props.agentId, row.comparisonId, modelKey);
+	} catch (error) {
+		toast.showError(error, i18n.baseText('agentQuality.decision.error'));
+	}
+}
+
+async function undoDismissal(modelKey: string) {
+	const baseline = currentModelKey.value;
+	if (!baseline) return;
+	try {
+		await decisionsStore.undoDismissal(props.projectId, props.agentId, baseline, modelKey);
+	} catch (error) {
+		toast.showError(error, i18n.baseText('agentQuality.decision.error'));
+	}
+}
+
 const baselineRows = computed<ModelTableRow[]>(() => [
 	{
 		id: NOW_ID,
@@ -191,6 +265,7 @@ const baselineRows = computed<ModelTableRow[]>(() => [
 		label: i18n.baseText('agentQuality.landing.now'),
 		model: props.config?.model,
 		cells: nowNumbers.value ? modelCells(nowNumbers.value) : [],
+		decision: nowDecision.value,
 	},
 ]);
 
@@ -222,6 +297,7 @@ const triedRows = computed<ModelTableRow[]>(() =>
 			openable: row.hasResult,
 			removable: true,
 			applied: appliedKey.value === row.modelKey,
+			decision: candidateDecision(row.modelKey),
 			failed,
 			running: running
 				? i18n.baseText('agentQuality.models.replaying', {
@@ -386,11 +462,14 @@ function onUndo() {
 				:try-models="tryModels"
 				:try-credentials="credentialsByProvider"
 				:models-loading="catalogLoading"
+				:can-keep="canUpdate"
 				@select="select"
 				@open="openRow"
 				@remove="removeRow"
 				@apply="onApply"
 				@undo="onUndo"
+				@keep="keepCurrent"
+				@undo-dismissal="undoDismissal"
 				@retry="retry"
 				@pick-model="(selection) => tryPicked(selection.provider, selection.model)"
 				@select-credential="selectCredential"

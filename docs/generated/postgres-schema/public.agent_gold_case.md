@@ -9,6 +9,7 @@
 | createdBy | uuid |  | true |  | [public.user](public.user.md) |  |
 | goal | text |  | true |  |  | What the user wanted. Found at the first comparison |
 | id | uuid |  | false | [public.agent_model_comparison_recording](public.agent_model_comparison_recording.md) [public.agent_model_comparison_run](public.agent_model_comparison_run.md) |  | UUIDv7, made by the application |
+| source | varchar(16) | 'manual'::character varying | false |  |  | manual: a user marked the session. automatic: n8n picked it |
 | state | varchar(16) |  | false |  |  | Empty is no row. Rejected means that the user removed the gold case |
 | threadId | varchar(128) |  | false |  |  | The original session. No foreign key: the session can be deleted and the gold case stays |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
@@ -18,6 +19,7 @@
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
+| CHK_agent_gold_case_source | CHECK | CHECK (((source)::text = ANY ((ARRAY['manual'::character varying, 'automatic'::character varying])::text[]))) |
 | CHK_agent_gold_case_state | CHECK | CHECK (((state)::text = ANY ((ARRAY['gold'::character varying, 'rejected'::character varying])::text[]))) |
 | FK_a5f6c8d2f9cf3fe1e884d2d3442 | FOREIGN KEY | FOREIGN KEY ("createdBy") REFERENCES "user"(id) ON DELETE SET NULL |
 | FK_e556f128f7738dbc82a26d8b3ac | FOREIGN KEY | FOREIGN KEY ("agentId") REFERENCES agents(id) ON DELETE CASCADE |
@@ -25,6 +27,7 @@
 | agent_gold_case_agentId_not_null | n | NOT NULL "agentId" |
 | agent_gold_case_createdAt_not_null | n | NOT NULL "createdAt" |
 | agent_gold_case_id_not_null | n | NOT NULL id |
+| agent_gold_case_source_not_null | n | NOT NULL source |
 | agent_gold_case_state_not_null | n | NOT NULL state |
 | agent_gold_case_threadId_not_null | n | NOT NULL "threadId" |
 | agent_gold_case_updatedAt_not_null | n | NOT NULL "updatedAt" |
@@ -53,6 +56,7 @@ erDiagram
   uuid createdBy FK
   text goal
   uuid id
+  varchar_16_ source
   varchar_16_ state
   varchar_128_ threadId
   timestamp_3__with_time_zone updatedAt

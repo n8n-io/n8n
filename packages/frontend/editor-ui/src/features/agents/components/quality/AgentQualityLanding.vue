@@ -37,6 +37,8 @@ const props = defineProps<{
 	tryModels: AgentModelsByProvider;
 	tryCredentials: AgentCredentialsByProvider | null;
 	modelsLoading: boolean;
+	/** The person can dismiss a model with Keep current. */
+	canKeep?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -45,6 +47,8 @@ const emit = defineEmits<{
 	remove: [id: string];
 	apply: [];
 	undo: [];
+	keep: [id: string];
+	undoDismissal: [id: string];
 	retry: [id: string];
 	pickModel: [selection: AgentModelSelection];
 	selectCredential: [provider: AgentModelProvider, credentialId: string | null];
@@ -119,6 +123,9 @@ const note = computed(() => i18n.baseText('agentQuality.models.note.few'));
 					@remove="emit('remove', $event)"
 					@apply="emit('apply')"
 					@undo="emit('undo')"
+					:can-keep="canKeep"
+					@keep="emit('keep', $event)"
+					@undo-dismissal="emit('undoDismissal', $event)"
 					@retry="emit('retry', $event)"
 				/>
 			</div>

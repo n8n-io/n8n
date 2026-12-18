@@ -1,4 +1,6 @@
 import {
+	GOLD_CASE_GOAL_MAX_LENGTH,
+	GoldCaseGoalDto,
 	MODEL_COMPARISON_MAX_MODELS,
 	MODEL_COMPARISON_MAX_REPEATS,
 	MODEL_COMPARISON_MAX_RUNS,
@@ -61,5 +63,22 @@ describe('StartModelComparisonDto', () => {
 		['credential', { ...MODEL, credential: 'c'.repeat(65) }],
 	])('rejects a %s name that is too long', (_field, model) => {
 		expect(StartModelComparisonDto.safeParse({ models: [model] }).success).toBe(false);
+	});
+});
+
+describe('GoldCaseGoalDto', () => {
+	it('trims the goal', () => {
+		expect(GoldCaseGoalDto.safeParse({ goal: '  x  ' })).toMatchObject({
+			success: true,
+			data: { goal: 'x' },
+		});
+	});
+
+	it.each([
+		['an empty goal', ''],
+		['a goal of spaces', '   '],
+		['a goal over the limit', 'x'.repeat(GOLD_CASE_GOAL_MAX_LENGTH + 1)],
+	])('rejects %s', (_name, goal) => {
+		expect(GoldCaseGoalDto.safeParse({ goal }).success).toBe(false);
 	});
 });

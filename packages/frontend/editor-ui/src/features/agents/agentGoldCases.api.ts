@@ -2,7 +2,7 @@ import type { GoldCaseRecord, GoldCaseState } from '@n8n/api-types';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 
-// Both routes are gated per user on `101_agent_evals` server-side, like the eval routes.
+// Both routes are gated per user on `165_agents_model_comparison` server-side, like the eval routes.
 const agentPath = (projectId: string, agentId: string) =>
 	`/projects/${projectId}/agents/v2/${agentId}`;
 
@@ -31,5 +31,21 @@ export const setGoldCaseState = async (
 		'PUT',
 		`${agentPath(projectId, agentId)}/threads/${threadId}/gold-case`,
 		{ state },
+	);
+};
+
+/** Changes the goal of the session. The server keeps what it returns. */
+export const updateGoal = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	threadId: string,
+	goal: string,
+) => {
+	return await makeRestApiRequest<{ goal: string }>(
+		context,
+		'PATCH',
+		`${agentPath(projectId, agentId)}/threads/${threadId}/gold-case/goal`,
+		{ goal },
 	);
 };
