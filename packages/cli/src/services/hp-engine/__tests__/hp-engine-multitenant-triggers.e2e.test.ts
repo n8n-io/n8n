@@ -1410,55 +1410,254 @@ describe.skipIf(!HAS_BINARIES)(
 			expect(routedB).toBeDefined();
 		});
 
-		it('7. reproduces wfrt-rs gap: /_admin/triggers/ingest uses unscoped version_store (DEFAULT_TENANT_ID)', async () => {
-			// Gap reproduction:
-			// 1) Tenant A deploys & activates a workflow under X-Tenant-Id: tenant-a.
-			const wfId = 'wf-ingest-tenant-gap';
-			const wfA = createNativeScheduleTriggerWorkflow(wfId, 'GAP_TENANT_A');
-			await tenantA.dispatcher.activateTriggerWorkflow(wfA, {
-				triggerId: 'gap-trig',
-				protocol: 'kafka',
-			});
-			const leaseA = await tenantA.client.acquireTriggerLease('gap-trig', 'gap-owner-a');
+		it('7. enforces wfrt-rs server-side trigger isolation with identical raw workflowId (no n8n ID hashing)', async () => {
+			// Compile workflows with no n8n-side tenant ID prefix so wfrt-rs receives the exact same raw workflowId.
+			const rawCompiler = createTenantN8nInstance(baseUrl, adminToken, '');
+			const rawWfId = 'raw-shared-trigger-wf';
+			const triggerId = 'raw-shared-trigger-id';
 
-			// 2) Calling POST /_admin/triggers/ingest as tenant-a returns 404 "workflow not found"
-			//    because wfrt-server/src/triggers/ingest.rs:272,273,559 calls unscoped
-			//    version_store.is_active(&workflow_id) / pin_latest(workflow_id) (which only
-			//    checks DEFAULT_TENANT_ID) instead of is_active_for_tenant / pin_latest_for_tenant.
-			await expect(
-				tenantA.client.ingestTriggerEvents({
-					triggerId: 'gap-trig',
-					ownerId: 'gap-owner-a',
-					fencingToken: leaseA.fencingToken,
-					workflowId: wfId,
-					events: [{ dedupKey: 'gap:1', payload: { msg: 'probe' } }],
-				}),
-			).rejects.toMatchObject({ status: 404 });
+			const defaultWf = createNativeScheduleTriggerWorkflow(rawWfId, 'DEFAULT_TENANT_CANARY');
+			const wfA = createNativeScheduleTriggerWorkflow(rawWfId, 'RAW_TENANT_A');
+			const wfB = createNativeScheduleTriggerWorkflow(rawWfId, 'RAW_TENANT_B');
 
-			// 3) Furthermore, if the "default" tenant deploys a workflow with the same remote ID,
-			//    tenant-a's /_admin/triggers/ingest resolves the "default" tenant's workflow instead!
-			const remoteWfId = tenantA.client.toRemoteWorkflowId(wfId);
+			const [{ wfbc: wfbcDefault }, { wfbc: wfbcA }, { wfbc: wfbcB }] = await Promise.all([
+				rawCompiler.client.compileWorkflow(defaultWf),
+				rawCompiler.client.compileWorkflow(wfA),
+				rawCompiler.client.compileWorkflow(wfB),
+			]);
+
+			// Deploy the same raw workflowId under default, tenant-a, and tenant-b.
 			const defaultTenant = createTenantN8nInstance(baseUrl, adminToken, 'default');
-			const defaultWf = createNativeScheduleTriggerWorkflow(remoteWfId, 'LEAKED_DEFAULT_TENANT');
-			const { wfbc } = await defaultTenant.client.compileWorkflow(defaultWf);
-			await defaultTenant.client.deployWorkflow(remoteWfId, wfbc);
-			await defaultTenant.client.setWorkflowActive(remoteWfId, true);
+			await defaultTenant.client.deployWorkflow(rawWfId, wfbcDefault);
+			await defaultTenant.client.setWorkflowActive(rawWfId, true);
 
-			const leakedIngest = await tenantA.client.ingestTriggerEvents({
-				triggerId: 'gap-trig',
-				ownerId: 'gap-owner-a',
-				fencingToken: leaseA.fencingToken,
-				workflowId: wfId,
-				events: [{ dedupKey: 'gap:2', payload: { msg: 'cross-tenant-probe' } }],
-			});
-			expect(leakedIngest.accepted).toBe(1);
-			const leakedExecId = leakedIngest.results[0].executionId as ExecutionIdHp;
-			const leakedRun = await tenantA.dispatcher.waitForRun(leakedExecId, 'trigger');
-			const leakedJson = extractAllJsonFromRun(leakedRun.data.resultData.runData);
-			// Confirms the wfrt-rs bug: tenant-a executed the "default" tenant's workflow definition!
-			expect(leakedJson.some((item) => item.tenantTag === 'LEAKED_DEFAULT_TENANT')).toBe(true);
+			await tenantA.client.deployWorkflow(rawWfId, wfbcA);
+			await tenantA.client.setWorkflowActive(rawWfId, true);
 
-			await tenantA.client.releaseTriggerLease('gap-trig', 'gap-owner-a');
+			await tenantB.client.deployWorkflow(rawWfId, wfbcB);
+			await tenantB.client.setWorkflowActive(rawWfId, true);
+
+			// Register trigger config for both tenants with the same raw workflowId and triggerId.
+			const putRawConfig = async (tenantId: string) =>
+				await rawHttpRequest(
+					port,
+					'PUT',
+					`/_admin/triggers/config/${encodeURIComponent(triggerId)}`,
+					[
+						['Authorization', `Bearer ${adminToken}`],
+						['X-Tenant-Id', tenantId],
+						['Content-Type', 'application/json'],
+					],
+					JSON.stringify({
+						workflow_id: rawWfId,
+						protocol: 'kafka',
+						ack_mode: 'ack_on_durable_accept',
+						enabled: true,
+					}),
+				);
+
+			expect((await putRawConfig('tenant-a')).status).toBe(200);
+			expect((await putRawConfig('tenant-b')).status).toBe(200);
+
+			const leaseA = await tenantA.client.acquireTriggerLease(triggerId, 'raw-owner-a');
+			const leaseB = await tenantB.client.acquireTriggerLease(triggerId, 'raw-owner-b');
+
+			try {
+				const ingestRaw = async (
+					tenantId: string,
+					ownerId: string,
+					fencingToken: number,
+					events: Array<{
+						dedup_key: string;
+						payload: Record<string, unknown>;
+						execution_id?: string;
+					}>,
+				) =>
+					await rawHttpRequest(
+						port,
+						'POST',
+						'/_admin/triggers/ingest',
+						[
+							['Authorization', `Bearer ${adminToken}`],
+							['X-Tenant-Id', tenantId],
+							['Content-Type', 'application/json'],
+						],
+						JSON.stringify({
+							trigger_id: triggerId,
+							owner_id: ownerId,
+							fencing_token: fencingToken,
+							workflow_id: rawWfId,
+							events,
+						}),
+					);
+
+				const resA = await ingestRaw('tenant-a', 'raw-owner-a', leaseA.fencingToken, [
+					{ dedup_key: 'raw-iso:1', payload: { msg: 'for-a' } },
+				]);
+				const resB = await ingestRaw('tenant-b', 'raw-owner-b', leaseB.fencingToken, [
+					{ dedup_key: 'raw-iso:1', payload: { msg: 'for-b' } },
+				]);
+
+				expect(resA.status).toBe(202);
+				expect(resB.status).toBe(202);
+
+				const bodyA = JSON.parse(resA.body) as {
+					accepted: number;
+					results: Array<{ execution_id: string }>;
+				};
+				const bodyB = JSON.parse(resB.body) as {
+					accepted: number;
+					results: Array<{ execution_id: string }>;
+				};
+				expect(bodyA.accepted).toBe(1);
+				expect(bodyB.accepted).toBe(1);
+
+				const execIdA = bodyA.results[0].execution_id;
+				const execIdB = bodyB.results[0].execution_id;
+
+				const waitA = await tenantA.client.waitExecution(execIdA, 5_000);
+				const waitB = await tenantB.client.waitExecution(execIdB, 5_000);
+				expect(waitA.timedOut).toBe(false);
+				expect(waitA.outcome?.status).toBe('success');
+				expect(waitB.timedOut).toBe(false);
+				expect(waitB.outcome?.status).toBe('success');
+
+				const recA = await tenantA.client.getExecution(execIdA);
+				const recB = await tenantB.client.getExecution(execIdB);
+				expect(recA).not.toBeNull();
+				expect(recB).not.toBeNull();
+				expect(recA?.workflowId).toBe(rawWfId);
+				expect(recB?.workflowId).toBe(rawWfId);
+				expect(recA?.tenantId).toBe('tenant-a');
+				expect(recB?.tenantId).toBe('tenant-b');
+
+				const stepsA = JSON.stringify(recA?.steps ?? []);
+				const stepsB = JSON.stringify(recB?.steps ?? []);
+				expect(stepsA).toContain('RAW_TENANT_A');
+				expect(stepsA).not.toContain('RAW_TENANT_B');
+				expect(stepsA).not.toContain('DEFAULT_TENANT_CANARY');
+				expect(stepsB).toContain('RAW_TENANT_B');
+				expect(stepsB).not.toContain('RAW_TENANT_A');
+				expect(stepsB).not.toContain('DEFAULT_TENANT_CANARY');
+
+				// Cross-tenant execution_id collision returns 409 without leaking tenant info.
+				const collidedExecId = 'trig-cross-tenant-collision-id';
+				const firstCollisionRes = await ingestRaw('tenant-a', 'raw-owner-a', leaseA.fencingToken, [
+					{
+						dedup_key: 'raw-collision:a',
+						payload: { msg: 'owner-a' },
+						execution_id: collidedExecId,
+					},
+				]);
+				expect(firstCollisionRes.status).toBe(202);
+
+				const crossCollisionRes = await ingestRaw('tenant-b', 'raw-owner-b', leaseB.fencingToken, [
+					{
+						dedup_key: 'raw-collision:b',
+						payload: { msg: 'owner-b' },
+						execution_id: collidedExecId,
+					},
+				]);
+				expect(crossCollisionRes.status).toBe(409);
+				expect(crossCollisionRes.body).not.toContain('tenant-a');
+				expect(crossCollisionRes.body).not.toContain('RAW_TENANT_A');
+
+				// Verify Tenant A's execution record is intact and still owned by Tenant A.
+				const collidedWaitA = await tenantA.client.waitExecution(collidedExecId, 5_000);
+				expect(collidedWaitA.timedOut).toBe(false);
+				expect(collidedWaitA.outcome?.status).toBe('success');
+				const collidedRecA = await tenantA.client.getExecution(collidedExecId);
+				expect(collidedRecA?.tenantId).toBe('tenant-a');
+				expect(JSON.stringify(collidedRecA?.steps ?? [])).toContain('RAW_TENANT_A');
+				expect(await tenantB.client.getExecution(collidedExecId)).toBeNull();
+
+				// Cross-tenant /_admin/executions/:id/wait cannot observe another tenant's trigger completion
+				// (both already-completed and in-flight trigger executions).
+				const crossWaitCompleted = await rawHttpRequest(
+					port,
+					'GET',
+					`/_admin/executions/${encodeURIComponent(execIdA)}/wait?timeout_ms=1000`,
+					[
+						['Authorization', `Bearer ${adminToken}`],
+						['X-Tenant-Id', 'tenant-b'],
+					],
+				);
+				expect([403, 404]).toContain(crossWaitCompleted.status);
+				expect(crossWaitCompleted.body).not.toContain('tenant-a');
+				expect(crossWaitCompleted.body).not.toContain('RAW_TENANT_A');
+
+				const slowRawWfId = 'raw-slow-trigger-wait-wf';
+				const slowTriggerId = 'raw-slow-trigger-id';
+				const slowWfA = createNativeWaitTriggerWorkflow(slowRawWfId, 'SLOW_RAW_A', 10);
+				const { wfbc: slowWfbcA } = await rawCompiler.client.compileWorkflow(slowWfA);
+				await tenantA.client.deployWorkflow(slowRawWfId, slowWfbcA);
+				await tenantA.client.setWorkflowActive(slowRawWfId, true);
+				const putSlowConfig = await rawHttpRequest(
+					port,
+					'PUT',
+					`/_admin/triggers/config/${encodeURIComponent(slowTriggerId)}`,
+					[
+						['Authorization', `Bearer ${adminToken}`],
+						['X-Tenant-Id', 'tenant-a'],
+						['Content-Type', 'application/json'],
+					],
+					JSON.stringify({
+						workflow_id: slowRawWfId,
+						protocol: 'kafka',
+						ack_mode: 'ack_on_durable_accept',
+						enabled: true,
+					}),
+				);
+				expect(putSlowConfig.status).toBe(200);
+				const slowLeaseA = await tenantA.client.acquireTriggerLease(
+					slowTriggerId,
+					'raw-slow-owner-a',
+				);
+
+				try {
+					const slowIngestRes = await rawHttpRequest(
+						port,
+						'POST',
+						'/_admin/triggers/ingest',
+						[
+							['Authorization', `Bearer ${adminToken}`],
+							['X-Tenant-Id', 'tenant-a'],
+							['Content-Type', 'application/json'],
+						],
+						JSON.stringify({
+							trigger_id: slowTriggerId,
+							owner_id: 'raw-slow-owner-a',
+							fencing_token: slowLeaseA.fencingToken,
+							workflow_id: slowRawWfId,
+							events: [{ dedup_key: 'raw-slow:1', payload: { msg: 'in-flight' } }],
+						}),
+					);
+					expect(slowIngestRes.status).toBe(202);
+					const slowExecIdA = (
+						JSON.parse(slowIngestRes.body) as { results: Array<{ execution_id: string }> }
+					).results[0].execution_id;
+
+					const crossWaitInFlight = await rawHttpRequest(
+						port,
+						'GET',
+						`/_admin/executions/${encodeURIComponent(slowExecIdA)}/wait?timeout_ms=1000`,
+						[
+							['Authorization', `Bearer ${adminToken}`],
+							['X-Tenant-Id', 'tenant-b'],
+						],
+					);
+					expect([403, 404]).toContain(crossWaitInFlight.status);
+					expect(crossWaitInFlight.body).not.toContain('tenant-a');
+					expect(crossWaitInFlight.body).not.toContain('SLOW_RAW_A');
+
+					await tenantA.client.cancelExecution(slowExecIdA);
+				} finally {
+					await tenantA.client.releaseTriggerLease(slowTriggerId, 'raw-slow-owner-a');
+				}
+			} finally {
+				await tenantA.client.releaseTriggerLease(triggerId, 'raw-owner-a');
+				await tenantB.client.releaseTriggerLease(triggerId, 'raw-owner-b');
+			}
 		});
 	},
 );
