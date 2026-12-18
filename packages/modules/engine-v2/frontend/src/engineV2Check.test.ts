@@ -64,8 +64,21 @@ describe('engineV2Check.isNodeTypeSupported', () => {
 		'n8n-nodes-base.splitInBatches',
 		// Type-only: the workflow check refuses an agent before v3 and unsupported sub-nodes.
 		'@n8n/n8n-nodes-langchain.agent',
-		'@n8n/n8n-nodes-langchain.lmChatOpenAi',
 	])('reports %s as supported', (type) => {
 		expect(engineV2Check.isNodeTypeSupported(type)).toBe(true);
+	});
+
+	it.each([
+		['@n8n/n8n-nodes-langchain.lmChatOpenAi', 'ai_languageModel', true],
+		['@n8n/n8n-nodes-langchain.memoryPostgresChat', 'ai_memory', false],
+		['@n8n/n8n-nodes-langchain.memoryBufferWindow', 'ai_memory', false],
+		['@n8n/n8n-nodes-langchain.toolThink', 'ai_tool', true],
+		['@n8n/n8n-nodes-langchain.toolWorkflow', 'ai_tool', false],
+	])('reports %s on %s as supported: %s', (type, connectionType, supported) => {
+		expect(engineV2Check.isNodeTypeSupported(type, connectionType)).toBe(supported);
+	});
+
+	it('refuses a sub-node type in the main flow', () => {
+		expect(engineV2Check.isNodeTypeSupported('@n8n/n8n-nodes-langchain.lmChatOpenAi')).toBe(false);
 	});
 });

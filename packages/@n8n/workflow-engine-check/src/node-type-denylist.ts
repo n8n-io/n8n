@@ -9,6 +9,12 @@ export interface NodeTypeDenylistEntry {
 }
 
 /**
+ * The packages that n8n loads as its own nodes. Every other package is a community
+ * or custom package. CET-785 removes this rule.
+ */
+export const CORE_NODE_PACKAGES = ['n8n-nodes-base.', '@n8n/n8n-nodes-langchain.'];
+
+/**
  * Node types that engine v2 does not run yet. The first matching entry wins,
  * so exact types come before the package prefix that also matches them.
  * Remove an entry in the PR that makes engine v2 run the node.
@@ -42,6 +48,7 @@ export const NODE_TYPE_DENYLIST: readonly NodeTypeDenylistEntry[] = [
 	{ type: 'n8n-nodes-base.rabbitmqTrigger', code: 'TRIGGER_WAITS_FOR_RUN', ticket: 'CET-299' },
 	{ type: 'n8n-nodes-base.amqpTrigger', code: 'TRIGGER_WAITS_FOR_RUN', ticket: 'CET-299' },
 	{ type: 'n8n-nodes-base.mqttTrigger', code: 'TRIGGER_WAITS_FOR_RUN', ticket: 'CET-299' },
-	// The node-type rule lets the types of `ai-node-allowlist.ts` through before this entry.
+	// The node-type rule lets the AI Agent through before this entry. The rule checks only
+	// the nodes in the main flow: the sub-node rules check sub-nodes with `ai-sub-node-denylist.ts`.
 	{ type: '@n8n/n8n-nodes-langchain.', code: 'AI_NODE', ticket: 'CET-780' },
 ];

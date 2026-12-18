@@ -385,11 +385,13 @@ export const engineRefusals: EngineRefusal[] = [
  *   resolver, so it does not use the end user's credentials.
  *
  * Not refused: engine v2 runs these AI nodes, but no test covers them yet. The check
- * allows only the AI nodes of `ai-node-allowlist.ts` in `@n8n/workflow-engine-check`.
- * The rules stay until a test covers the node.
+ * refuses the sub-nodes of `ai-sub-node-denylist.ts` in `@n8n/workflow-engine-check`.
+ * An entry stays until a test covers the sub-node.
  *
  * - AI_AGENT_VERSION: an AI Agent before version 3.
  * - AI_MEMORY_NODE, AI_OUTPUT_PARSER: a memory or output parser sub-node.
- * - AI_TOOL_NOT_SUPPORTED: a tool other than the Calculator and the HTTP Request tool.
- * - AI_NODE: every other AI node, as a root or as a sub-node.
+ * - AI_TOOL_NOT_SUPPORTED: a tool on the denylist, or a tool of a node that engine v2
+ *   does not run.
+ * - AI_NODE: every AI node other than the AI Agent in the main flow, and the other
+ *   sub-nodes on the denylist.
  */

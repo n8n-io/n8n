@@ -39,6 +39,7 @@ import {
 import type { BaseTextKey } from '@n8n/i18n';
 import type { Telemetry } from '@/app/plugins/telemetry';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
+import { useViewStacks } from '@/features/shared/nodeCreator/composables/useViewStacks';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useWorkflowEngineV2Compatibility } from '@/app/composables/useWorkflowEngineV2Compatibility';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
@@ -57,7 +58,11 @@ import { CHANGE_ACTION } from '@/app/stores/workflowDocument/types';
 
 export const useActions = () => {
 	const workflowDocumentStore = injectWorkflowDocumentStore();
-	const { isNodeTypeIncompatible } = useWorkflowEngineV2Compatibility();
+	const engineV2 = useWorkflowEngineV2Compatibility();
+	const viewStacks = useViewStacks();
+	/** The sub-node slot that the node creator was opened from decides for a sub-node. */
+	const isNodeTypeIncompatible = (nodeType: string) =>
+		engineV2.isNodeTypeIncompatible(nodeType, viewStacks.activeViewStack.connectionType);
 	const nodeCreatorStore = useNodeCreatorStore();
 	const nodeTypesStore = useNodeTypesStore();
 	const uiStore = useUIStore();

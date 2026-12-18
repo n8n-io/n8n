@@ -3,9 +3,8 @@ import { NodeConnectionTypes, isTriggerNodeType, type INode } from 'n8n-workflow
 import {
 	AI_AGENT_NODE_TYPE,
 	MIN_AI_AGENT_VERSION,
-	TOOL_WORKFLOW_NODE_TYPE,
-	isSupportedSubNodeType,
-} from './ai-node-allowlist';
+	findSubNodeDenial,
+} from './ai-sub-node-denylist';
 import { finalReason, temporaryReason } from './reason';
 import { readSubNodeTrees, type SubNodeLink, type SubNodeTreeProblem } from './sub-node-trees';
 import type { EngineV2EligibilityWorkflow, EngineV2Reason } from './types';
@@ -18,9 +17,8 @@ const SPLIT_IN_BATCHES_NODE_TYPE = 'n8n-nodes-base.splitInBatches';
  *
  * Two kinds of rules:
  * - Rules that mirror the sub-node refusals of `V1WorkflowConverter`.
- * - Rules that allow only the AI nodes that engine v2 is tested with
- *   (`ai-node-allowlist.ts`). Engine v2 can run more, but the check refuses the rest
- *   until a test covers them.
+ * - Rules that refuse the sub-nodes that engine v2 does not run yet
+ *   (`ai-sub-node-denylist.ts`).
  *
  * `rooted` is the workflow from `rootWorkflow`. The sub-nodes are not in it, so the
  * rules read them from `workflow`.
@@ -105,11 +103,8 @@ function findLinkReasons(link: SubNodeLink): EngineV2Reason[] {
 		);
 	}
 
-	if (subNode.type === TOOL_WORKFLOW_NODE_TYPE) {
-		reasons.push(temporaryReason(subNode, 'AI_WORKFLOW_TOOL', 'it is a Call n8n Workflow tool'));
-	} else if (!isSupportedSubNodeType(subNode.type, connectionType)) {
-		reasons.push(unsupportedSubNodeReason(subNode, connectionType));
-	}
+	const denial = findSubNodeDenial(subNode.type, connectionType);
+	if (denial) reasons.push(temporaryReason(subNode, denial.code, denial.cause));
 
 	return reasons;
 }
@@ -121,27 +116,6 @@ function notASubNodeReason(subNode: INode, parent: INode, what: string): EngineV
 		'invalid',
 		`The "${subNode.name}" node is ${what}, so it cannot be a sub-node of "${parent.name}". Remove the connection between them.`,
 	);
-}
-
-function unsupportedSubNodeReason(subNode: INode, connectionType: string): EngineV2Reason {
-	switch (connectionType) {
-		case NodeConnectionTypes.AiMemory:
-			return temporaryReason(subNode, 'AI_MEMORY_NODE', 'it is a memory sub-node');
-		case NodeConnectionTypes.AiOutputParser:
-			return temporaryReason(subNode, 'AI_OUTPUT_PARSER', 'it is an output parser sub-node');
-		case NodeConnectionTypes.AiTool:
-			return temporaryReason(
-				subNode,
-				'AI_TOOL_NOT_SUPPORTED',
-				'engine v2 runs only some tools, and this tool is not one of them',
-			);
-		default:
-			return temporaryReason(
-				subNode,
-				'AI_NODE',
-				'engine v2 does not run this sub-node on this connection type',
-			);
-	}
 }
 
 /** A sub-node can connect to more than one node, but each reason counts once. */

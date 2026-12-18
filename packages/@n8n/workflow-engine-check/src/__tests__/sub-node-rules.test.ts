@@ -73,6 +73,15 @@ describe('sub-node rules', () => {
 			],
 		],
 		[
+			'tools that are not on the sub-node denylist',
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Think', '@n8n/n8n-nodes-langchain.toolThink'), 'ai_tool'],
+				[node('MCP Client', '@n8n/n8n-nodes-langchain.mcpClientTool'), 'ai_tool'],
+				[node('Slack', 'n8n-nodes-base.slackTool'), 'ai_tool'],
+			],
+		],
+		[
 			'a disabled memory sub-node, which engine v2 skips',
 			[
 				[chatModel(), 'ai_languageModel'],
@@ -111,20 +120,50 @@ describe('sub-node rules', () => {
 			'AI_OUTPUT_PARSER',
 		],
 		[
-			'a tool from n8n-nodes-base',
-			node('Slack', 'n8n-nodes-base.slackTool'),
+			'a tool of a node that engine v2 does not run',
+			node('Message an Agent', 'n8n-nodes-base.messageAnAgentTool'),
 			'ai_tool',
 			'AI_TOOL_NOT_SUPPORTED',
+		],
+		[
+			'an AI Agent as a tool',
+			node('Research Agent', '@n8n/n8n-nodes-langchain.agentTool', { typeVersion: 3 }),
+			'ai_tool',
+			'AI_TOOL_NOT_SUPPORTED',
+		],
+		[
+			'a human review tool',
+			node('Slack Approval', 'n8n-nodes-base.slackHitlTool'),
+			'ai_tool',
+			'AI_TOOL_NOT_SUPPORTED',
+		],
+		[
+			'the Chat approval tool',
+			node('Chat Approval', '@n8n/n8n-nodes-langchain.chatHitlTool'),
+			'ai_tool',
+			'AI_TOOL_NOT_SUPPORTED',
+		],
+		[
+			'a vector store as a tool',
+			node('Vector Store', '@n8n/n8n-nodes-langchain.vectorStorePGVector'),
+			'ai_tool',
+			'AI_TOOL_NOT_SUPPORTED',
+		],
+		[
+			'a tool from a community package',
+			node('Acme', 'n8n-nodes-acme.acmeTool'),
+			'ai_tool',
+			'COMMUNITY_NODE',
+		],
+		[
+			'the Model Selector',
+			node('Model Selector', '@n8n/n8n-nodes-langchain.modelSelector'),
+			'ai_languageModel',
+			'AI_NODE',
 		],
 		[
 			'the deprecated HTTP Request tool',
 			node('Old HTTP', '@n8n/n8n-nodes-langchain.toolHttpRequest'),
-			'ai_tool',
-			'AI_TOOL_NOT_SUPPORTED',
-		],
-		[
-			'a chat model connected as a tool',
-			chatModel('Tool Model'),
 			'ai_tool',
 			'AI_TOOL_NOT_SUPPORTED',
 		],
