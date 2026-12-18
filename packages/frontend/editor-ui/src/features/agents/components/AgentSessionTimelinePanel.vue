@@ -46,7 +46,7 @@ import type {
 	TimelineStatusFilterKey,
 } from '@/features/agents/session-timeline.types';
 import { parseApprovalInput } from '@/features/ai/shared/agentsChat/messageMappers';
-import type { ApprovalInput, ApprovalResume } from '@/features/ai/shared/agentsChat/types';
+import type { ApprovalCardResume, ApprovalInput } from '@/features/ai/shared/agentsChat/types';
 import { useI18n } from '@n8n/i18n';
 import { N8nIcon, N8nInput, type BadgeVariant } from '@n8n/design-system';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -356,7 +356,7 @@ function releasePendingApproval(identity: string) {
 	if (pendingApprovalIdentity.value === identity) pendingApprovalIdentity.value = null;
 }
 
-async function submitSessionApproval(resumeData: ApprovalResume) {
+async function submitSessionApproval(resumeData: ApprovalCardResume) {
 	const toolCallId = openApprovalItem.value?.toolCallId;
 	const identity = threadIdentity();
 	const { projectId, agentId, threadId } = props;

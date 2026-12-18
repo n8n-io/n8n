@@ -3,7 +3,7 @@ import type { Logger } from '@n8n/backend-common';
 import type { BrowserToolkit, CallToolResult, ToolContext } from '@n8n/mcp-browser';
 import { OperationalError, UserError } from '@n8n/errors';
 import { APPROVAL_RESUME_SCHEMA } from '@n8n/agents/tool';
-import { agentUserActionResumeSchema } from '@n8n/api-types';
+import { agentUserActionResumeSchema, cloudBrowserSavedLoginResumeSchema } from '@n8n/api-types';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod/v3';
 
@@ -134,6 +134,8 @@ describe('createCloudBrowserTools', () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
 		isAvailable.mockResolvedValue(true);
+		isSavedLoginAllowed.mockResolvedValue(false);
+		sessions.findSavedLogin.mockResolvedValue(undefined);
 		toolkits.clear();
 		approvedKeys.clear();
 		approvedKeys.add(hostnameKey('example.com'));
@@ -1108,6 +1110,151 @@ describe('createCloudBrowserTools', () => {
 				threadId: 'thread-1',
 				errorName: 'Error',
 			});
+		});
+	});
+
+	describe('saved logins', () => {
+		const savedLogin = {
+			id: 'saved-profile',
+			domain: 'github.com',
+			savedAt: new Date('2026-12-01T10:00:00.000Z'),
+			savedLocation: { regionId: 'eu-central-1' },
+		};
+		const savedLoginCard = {
+			type: 'approval',
+			toolName: 'browser_start_session',
+			displayName: 'Browser: accounts.github.com',
+			kind: 'cloud-browser-saved-login',
+			hostname: 'accounts.github.com',
+			savedLogin: { domain: 'github.com', savedAt: '2026-12-01T10:00:00.000Z' },
+		};
+		/** The context of a call that resumes after the user answered the saved-login card. */
+		const answered = (resumeData: unknown) => ({
+			...runContext,
+			suspendPayload: savedLoginCard,
+			resumeData,
+		});
+		const startAt = { url: 'https://accounts.github.com/login' };
+
+		beforeEach(() => {
+			isSavedLoginAllowed.mockResolvedValue(true);
+			sessions.findSavedLogin.mockResolvedValue(savedLogin);
+			sessions.start.mockImplementation(async (_scope, options) => {
+				openSessionWith('browser_navigate', {
+					content: [],
+					structuredContent: { url: 'https://github.com/' },
+				});
+				return {
+					id: 'sess-1',
+					regionId: 'eu-central-1',
+					...(options?.useSavedLogin && { usesSavedLogin: options.loginDomain }),
+				};
+			});
+		});
+
+		it('asks whether to use the saved login for the site, also when the user allowed the site', async () => {
+			approvedKeys.add(hostnameKey('accounts.github.com'));
+
+			const output = await callTool('browser_start_session', startAt);
+
+			expect(output).toBe(suspended);
+			expect(isSavedLoginAllowed).toHaveBeenCalledWith('github.com');
+			expect(sessions.findSavedLogin).toHaveBeenCalledWith('thread-1', 'user-1', 'github.com');
+			expect(suspend).toHaveBeenCalledWith(savedLoginCard, {
+				resumeSchema: cloudBrowserSavedLoginResumeSchema,
+			});
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it('asks also when the admin lets the browser open every site', async () => {
+			policy = 'always_allow';
+
+			expect(await callTool('browser_start_session', startAt)).toBe(suspended);
+		});
+
+		it('refuses at once when the admin blocks the browser', async () => {
+			policy = 'blocked';
+
+			const output = await callTool('browser_start_session', startAt);
+
+			expect(output).toEqual(failedWith('Browser access blocked by admin'));
+			expect(suspend).not.toHaveBeenCalled();
+		});
+
+		it('looks for no saved login on a site where the policy does not allow saved logins', async () => {
+			isSavedLoginAllowed.mockResolvedValue(false);
+			approvedKeys.add(hostnameKey('accounts.github.com'));
+
+			await callTool('browser_start_session', startAt);
+
+			expect(sessions.findSavedLogin).not.toHaveBeenCalled();
+			expect(suspend).not.toHaveBeenCalled();
+			expect(sessions.start).toHaveBeenCalledWith(
+				expect.anything(),
+				{ proxyCountry: undefined, loginDomain: 'github.com' },
+				{ isSavedLoginAllowed, reportLoginResults },
+			);
+		});
+
+		it('opens the session with the saved login when the user chose it, and tells the model', async () => {
+			const output = await callTool(
+				'browser_start_session',
+				startAt,
+				answered({ decision: 'useSavedLogin' }),
+			);
+
+			// The session looks up the saved login when it opens, after the session it replaces ended.
+			expect(sessions.findSavedLogin).not.toHaveBeenCalled();
+			expect(sessions.start).toHaveBeenCalledWith(
+				expect.anything(),
+				{ proxyCountry: undefined, loginDomain: 'github.com', useSavedLogin: true },
+				{ isSavedLoginAllowed, reportLoginResults },
+			);
+			expect(hostnamesAllowedInSession).toEqual(new Set(['accounts.github.com']));
+			expect(output).toEqual(
+				modelText('{"savedLogin":{"domain":"github.com"},"url":"https://github.com/"}'),
+			);
+		});
+
+		it('opens the session without the saved login when the user chose that', async () => {
+			const output = await callTool(
+				'browser_start_session',
+				startAt,
+				answered({ decision: 'withoutSavedLogin' }),
+			);
+
+			expect(sessions.start).toHaveBeenCalledWith(
+				expect.anything(),
+				{ proxyCountry: undefined, loginDomain: 'github.com' },
+				{ isSavedLoginAllowed, reportLoginResults },
+			);
+			expect(hostnamesAllowedInSession).toEqual(new Set(['accounts.github.com']));
+			expect(output).toEqual(modelText('{"url":"https://github.com/"}'));
+		});
+
+		it('opens no session when the admin blocked the browser while the card waited', async () => {
+			policy = 'blocked';
+
+			const output = await callTool(
+				'browser_start_session',
+				startAt,
+				answered({ decision: 'useSavedLogin' }),
+			);
+
+			expect(output).toEqual(failedWith('Browser access blocked by admin'));
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['denies', { decision: 'deny' }],
+			['gives an answer that cannot be read', { approved: true }],
+		])('opens no session when the user %s', async (_, resumeData) => {
+			const output = await callTool('browser_start_session', startAt, answered(resumeData));
+
+			expect(output).toEqual(
+				failedWith('The user did not allow the browser on accounts.github.com.'),
+			);
+			expect(sessions.start).not.toHaveBeenCalled();
 		});
 	});
 

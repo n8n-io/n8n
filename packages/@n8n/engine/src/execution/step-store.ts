@@ -419,7 +419,8 @@ export interface StepStore {
 	/**
 	 * Fail a step that waits on a sub-execution the engine could not start. As
 	 * `failStep`, but a compare-and-set on `waiting`: the step suspended before
-	 * the start was attempted, so no worker owns it.
+	 * the start was attempted, so no worker owns it. In an ended execution it
+	 * cancels the step instead and returns `false`.
 	 */
 	failWaitingStep(id: string, error: StepError): Promise<boolean>;
 
