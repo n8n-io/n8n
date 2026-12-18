@@ -628,21 +628,18 @@ describe('PromotionProjectEnvironmentsView', () => {
 				);
 			});
 
-			it('reads the repository again on the next open and locks when the project is gone', async () => {
+			it('reads the repository again on the next open and shows when the project is gone', async () => {
 				api.fetchPromotionApplyPackageProjects
 					.mockResolvedValueOnce(repositoryProject(false))
 					.mockResolvedValueOnce(packageProjects());
 				renderView();
 
-				const menu = await openPicker('Spare');
+				let menu = await openPicker('Spare');
 				expect(await within(menu).findByRole('menuitem', { name: 'Returns' })).toBeVisible();
 				await userEvent.keyboard('{Escape}');
-				await userEvent.click(picker('Spare'));
+				menu = await openPicker('Spare');
 
-				await waitFor(() => expect(picker('Spare')).toHaveAttribute('aria-disabled', 'true'));
-				expect(picker('Spare')).toHaveAccessibleDescription(
-					'This repository holds no project yet. Promote the project from the source instance first.',
-				);
+				expect(await within(menu).findByTestId('promotion-project-picker-empty')).toBeVisible();
 				expect(api.fetchPromotionApplyPackageProjects).toHaveBeenCalledTimes(2);
 			});
 
@@ -690,59 +687,40 @@ describe('PromotionProjectEnvironmentsView', () => {
 				expect(projectsApi.searchProjects).not.toHaveBeenCalled();
 			});
 
-			it.each([
-				{
-					case: 'holds several projects',
-					read: async () =>
-						packageProjects(
-							{ ...returns, missing: false },
-							{ id: 'project-other', name: 'Other', missing: true },
-						),
-					reason:
-						'This repository holds several projects. A project Apply environment needs a repository with one project.',
-				},
-				{
-					case: 'holds no project',
-					read: async () => packageProjects(),
-					reason:
-						'This repository holds no project yet. Promote the project from the source instance first.',
-				},
-			])(
-				'closes the list and disables the picker with the reason when the repository $case',
-				async ({ read, reason }) => {
-					api.fetchPromotionApplyPackageProjects.mockImplementation(read);
-					renderView();
-
-					await userEvent.click(await screen.findByRole('button', { name: /project of Spare$/ }));
-
-					await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
-					expect(picker('Spare')).toHaveAttribute('aria-disabled', 'true');
-					expect(picker('Spare')).toHaveAccessibleDescription(reason);
-				},
-			);
-
-			it('reads the repository again after the table reloads', async () => {
-				api.fetchPromotionApplyPackageProjects.mockResolvedValue(packageProjects());
-				renderView();
-				await userEvent.click(await screen.findByRole('button', { name: /project of Spare$/ }));
-				await waitFor(() => expect(picker('Spare')).toHaveAttribute('aria-disabled', 'true'));
-
-				api.fetchPromotionApplyPackageProjects.mockResolvedValue(repositoryProject(false));
-				await pick('Billing production', 'No project selected');
-				await userEvent.click(
-					within(await screen.findByTestId('promotion-project-change-dialog')).getByRole('button', {
-						name: 'Stop using',
-					}),
+			it('shows the projects of a repository with several projects, all disabled with the reason', async () => {
+				api.fetchPromotionApplyPackageProjects.mockResolvedValue(
+					packageProjects(
+						{ ...returns, missing: false },
+						{ id: 'project-other', name: 'Other', missing: true },
+					),
 				);
-				await waitFor(() => expect(picker('Spare')).not.toHaveAttribute('aria-disabled'));
+				renderView();
 
 				const menu = await openPicker('Spare');
-				await waitFor(() =>
-					expect(
-						within(menu)
-							.getAllByRole('menuitem')
-							.map((item) => item.textContent?.trim()),
-					).toEqual(['No project selected', 'Returns']),
+				const returnsItem = await within(menu).findByRole('menuitem', { name: 'Returns' });
+
+				expect(returnsItem).toHaveAttribute('data-disabled');
+				expect(within(menu).getByRole('menuitem', { name: 'Other' })).toHaveAttribute(
+					'data-disabled',
+				);
+				await userEvent.hover(returnsItem);
+				expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(
+					'The repository holds multiple projects. It must only contain a single project.',
+				);
+				await userEvent.click(returnsItem);
+				expect(screen.queryByTestId('promotion-project-change-dialog')).not.toBeInTheDocument();
+			});
+
+			it('shows the empty state with the reason when the repository holds no project', async () => {
+				api.fetchPromotionApplyPackageProjects.mockResolvedValue(packageProjects());
+				renderView();
+
+				const menu = await openPicker('Spare');
+				const empty = await within(menu).findByTestId('promotion-project-picker-empty');
+
+				await userEvent.hover(empty);
+				expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(
+					'The repository is still empty. Promote the project from your source instance first.',
 				);
 			});
 
@@ -757,7 +735,6 @@ describe('PromotionProjectEnvironmentsView', () => {
 				expect(
 					await within(menu).findByTestId('promotion-project-picker-message'),
 				).toHaveTextContent("Couldn't read the repository of Spare. Close the list and try again.");
-				expect(picker('Spare')).not.toHaveAttribute('aria-disabled');
 			});
 
 			it('creates the missing project in the missing projects dialog, then adds it', async () => {

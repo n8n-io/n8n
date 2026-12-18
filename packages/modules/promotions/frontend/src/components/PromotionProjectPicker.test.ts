@@ -203,53 +203,22 @@ describe('PromotionProjectPicker', () => {
 		expect(itemNames(menu)).toEqual(['No project selected']);
 	});
 
-	it('disables a locked picker and gives the reason on hover and to screen readers', async () => {
-		const fetchPage = vi.fn().mockResolvedValue(page([billing]));
-		renderPicker({ props: { fetchPage, lockedReason: 'This repository holds no project yet.' } });
-		const trigger = screen.getByRole('button', { name: /project of Shared staging/ });
+	it('shows the empty state with the reason on hover and to screen readers, without the no project option', async () => {
+		const fetchPage = vi.fn().mockResolvedValue({
+			items: [],
+			total: 0,
+			emptyReason: 'The repository is still empty.',
+		});
+		renderPicker({ props: { fetchPage } });
 
-		expect(trigger).toHaveAttribute('aria-disabled', 'true');
-		expect(trigger).toHaveAccessibleDescription('This repository holds no project yet.');
-		await userEvent.hover(trigger);
+		const menu = await openPicker();
+		const empty = await within(menu).findByTestId('promotion-project-picker-empty');
+
+		expect(empty).toHaveTextContent('No projects found The repository is still empty.');
+		expect(within(menu).queryAllByRole('menuitem')).toHaveLength(0);
+		await userEvent.hover(empty);
 		expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(
-			'This repository holds no project yet.',
-		);
-		await userEvent.click(trigger);
-		expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-		expect(fetchPage).not.toHaveBeenCalled();
-	});
-
-	it('closes the open list and keeps the focus on the trigger when the picker locks', async () => {
-		const fetchPage = vi.fn().mockResolvedValue(page([]));
-		const { rerender } = renderPicker({ props: { fetchPage } });
-		await openPicker();
-
-		await rerender({ fetchPage, lockedReason: 'This repository holds several projects.' });
-
-		await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
-		await waitFor(() =>
-			expect(screen.getByRole('button', { name: /project of Shared staging/ })).toHaveFocus(),
-		);
-	});
-
-	it('moves the focus to the locked trigger when the picker locks after the list closed', async () => {
-		const fetchPage = vi.fn().mockResolvedValue(page([]));
-		const { rerender } = renderPicker({ props: { fetchPage } });
-		await openPicker();
-		await userEvent.keyboard('{Escape}');
-		await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
-		await waitFor(() =>
-			expect(screen.getByRole('button', { name: /project of Shared staging/ })).toHaveFocus(),
-		);
-
-		await rerender({ fetchPage, lockedReason: 'This repository holds several projects.' });
-
-		await waitFor(() =>
-			expect(screen.getByRole('button', { name: /project of Shared staging/ })).toHaveFocus(),
-		);
-		expect(screen.getByRole('button', { name: /project of Shared staging/ })).toHaveAttribute(
-			'aria-disabled',
-			'true',
+			'The repository is still empty.',
 		);
 	});
 
