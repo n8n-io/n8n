@@ -30,12 +30,12 @@ export interface ModelPickerModel
 	transcription?: boolean;
 }
 
-/** A way to pay for model calls: Gateway credits or one credential. */
+/** A way to pay for model calls: one credential of a provider. Gateway credits are a credential too. */
 export interface ModelPickerConnection {
 	id: string;
 	name: string;
 	kind: 'gateway' | 'credential';
-	/** Providers this connection can call. A credential has one. */
+	/** The provider this connection calls. Each connection has one. */
 	providers: AgentModelProvider[];
 	/** Remaining Gateway credits, formatted for display. */
 	balance?: string;
@@ -88,21 +88,21 @@ export const MODEL_PICKER_FEATURES: Record<
 	},
 };
 
-export type ModelPickerCostFilter = 'any' | 'free' | 'upTo1' | 'upTo5';
+/**
+ * The stops of the Cost slider: the highest input price in USD for each million
+ * tokens. Most models cost under $1, so the stops are closer together at the low
+ * end. The last stop lists every price.
+ */
+export const MODEL_PICKER_COST_STOPS = [0, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, Infinity];
 
 export interface ModelPickerFilters {
 	search: string;
 	features: ModelPickerFeature[];
-	cost: ModelPickerCostFilter;
+	/** Highest input price in USD for each million tokens. `Infinity` lists every price. */
+	maxInputCost: number;
+	/** Lists only the models of these providers. Empty lists every provider. */
+	providers: AgentModelProvider[];
 }
-
-/** Highest input price in USD for each million tokens that a cost filter lets through. */
-const MAX_INPUT_COST: Record<ModelPickerCostFilter, number> = {
-	any: Infinity,
-	free: 0,
-	upTo1: 1,
-	upTo5: 5,
-};
 
 // ponytail: a fixed shortlist stands in for a real recommendation. The first
 // available entry wins. Replace it when the catalog reports a ranking.
@@ -180,14 +180,15 @@ export function getPresets(
 
 export function filterModels(
 	models: ModelPickerModel[],
-	{ search, features, cost }: ModelPickerFilters,
+	{ search, features, maxInputCost, providers }: ModelPickerFilters,
 ): ModelPickerModel[] {
 	const query = search.trim().toLowerCase();
 	return models.filter(
 		(model) =>
 			(!query || `${model.name} ${model.id}`.toLowerCase().includes(query)) &&
 			features.every((feature) => MODEL_PICKER_FEATURES[feature].has(model)) &&
-			(model.cost?.input ?? Infinity) <= MAX_INPUT_COST[cost],
+			(model.cost?.input ?? Infinity) <= maxInputCost &&
+			(providers.length === 0 || providers.some((provider) => model.providers.includes(provider))),
 	);
 }
 

@@ -70,31 +70,51 @@ describe('modelPicker.utils', () => {
 		expect(getPresets([])).toEqual([]);
 	});
 
-	it('should filter by search text, features, and input cost', () => {
+	it('should filter by search text, features, input cost, and provider', () => {
 		const models = [
 			model({ id: 'acme/vision-pro', vision: true, cost: { input: 3, output: 9 } }),
 			model({ id: 'acme/painter', imageOutput: true, cost: { input: 2, output: 9 } }),
 			model({ id: 'acme/thinker', reasoning: true, cost: { input: 0.5, output: 2 } }),
 			model({ id: 'acme/free', cost: { input: 0, output: 0 } }),
 		];
-		const ids = (filters: Parameters<typeof filterModels>[1]) =>
-			filterModels(models, filters).map(({ id }) => id);
+		const ids = (filters: Omit<Parameters<typeof filterModels>[1], 'providers'>) =>
+			filterModels(models, { providers: [], ...filters }).map(({ id }) => id);
 
-		expect(ids({ search: ' THINK ', features: [], cost: 'any' })).toEqual(['acme/thinker']);
+		expect(ids({ search: ' THINK ', features: [], maxInputCost: Infinity })).toEqual([
+			'acme/thinker',
+		]);
 		// Image covers both image input and image generation.
-		expect(ids({ search: '', features: ['image'], cost: 'any' })).toEqual([
+		expect(ids({ search: '', features: ['image'], maxInputCost: Infinity })).toEqual([
 			'acme/vision-pro',
 			'acme/painter',
 		]);
-		expect(ids({ search: '', features: [], cost: 'upTo1' })).toEqual(['acme/thinker', 'acme/free']);
-		expect(ids({ search: '', features: [], cost: 'free' })).toEqual(['acme/free']);
+		expect(ids({ search: '', features: [], maxInputCost: 1 })).toEqual([
+			'acme/thinker',
+			'acme/free',
+		]);
+		expect(ids({ search: '', features: [], maxInputCost: 0 })).toEqual(['acme/free']);
+
+		// A provider filter lists only the models its providers serve.
+		const byProvider = [
+			model({ id: 'anthropic/a', providers: ['anthropic'] }),
+			model({ id: 'openai/b', providers: ['openai', 'openrouter'] }),
+		];
+		const filtered = filterModels(byProvider, {
+			search: '',
+			features: [],
+			maxInputCost: Infinity,
+			providers: ['openrouter'],
+		});
+		expect(filtered.map(({ id }) => id)).toEqual(['openai/b']);
 	});
 
 	it('should keep the current connection, then prefer a credential over Gateway credits', () => {
 		const sonnet = model({ id: 'anthropic/claude-sonnet-5-5', providers: ['anthropic'] });
 
 		expect(pickConnection(sonnet, FAKE_MODEL_CONNECTIONS)?.id).toBe('anthropic-account');
-		expect(pickConnection(sonnet, FAKE_MODEL_CONNECTIONS, 'gateway')?.id).toBe('gateway');
+		expect(pickConnection(sonnet, FAKE_MODEL_CONNECTIONS, 'gateway:anthropic')?.id).toBe(
+			'gateway:anthropic',
+		);
 		expect(pickConnection(sonnet, [])).toBeUndefined();
 	});
 
@@ -244,8 +264,9 @@ describe('AgentModelPicker', () => {
 				entry.providers.includes('mistral'),
 			);
 			expect(within(all).getAllByRole('option')).toHaveLength(Math.min(100, mistralModels.length));
+			// No provider filter is set, so the button shows no count.
 			expect(within(dialog).getByTestId('agent-model-picker-providers')).toHaveTextContent(
-				'Providers · 1',
+				/^Providers$/,
 			);
 		});
 
@@ -451,50 +472,94 @@ describe('AgentModelPicker', () => {
 		const noMatch = within(dialog).getByTestId('agent-model-picker-no-match');
 		expect(noMatch).toHaveTextContent('No models match');
 
-		// Clearing the filters brings the whole list back.
-		await user.click(within(noMatch).getByRole('button', { name: 'Clear filters' }));
-		expect(listSearch(dialog)).toHaveValue('');
+		// The two ways to more models show.
+		expect(within(noMatch).getByRole('button', { name: 'Connect provider' })).toBeInTheDocument();
+		expect(within(noMatch).getByRole('button', { name: 'Change credential' })).toBeInTheDocument();
+
+		// Clearing the search brings the whole list back.
+		await user.clear(listSearch(dialog));
 		const restored = within(dialog).getByRole('listbox', { name: 'All models' });
 		expect(within(restored).getAllByRole('option')).toHaveLength(total);
 	});
 
-	it('should hide the models of a provider that the user turns off', async () => {
+	it('should filter by the highest input price with the Cost slider', async () => {
+		const user = userEvent.setup();
+		renderComponent();
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		const cost = within(dialog).getByTestId('agent-model-picker-cost');
+		expect(cost).toHaveTextContent(/^Cost$/);
+
+		// The slider starts at its last stop: any price. One step down sets a limit.
+		await user.click(cost);
+		const slider = await screen.findByRole('slider', { name: 'Max input price' });
+		expect(slider).toHaveAttribute('aria-valuetext', 'Any cost');
+		slider.focus();
+		await user.keyboard('{ArrowLeft}');
+		expect(slider).toHaveAttribute('aria-valuetext', '$15/M');
+		expect(cost).toHaveTextContent('Input up to $15/M');
+
+		// The first stop lists the free models only.
+		await user.keyboard('{Home}');
+		expect(cost).toHaveTextContent(/^Free$/);
+
+		// Clear puts the slider back on any price.
+		await user.click(screen.getByTestId('agent-model-picker-cost-clear'));
+		expect(cost).toHaveTextContent(/^Cost$/);
+	});
+
+	it('should narrow the list to the providers the user clicks, and clear the filters', async () => {
 		const user = userEvent.setup();
 		renderComponent();
 
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
 		const dialog = await screen.findByRole('dialog');
 		const providers = within(dialog).getByTestId('agent-model-picker-providers');
-		expect(providers).toHaveTextContent('Providers · 3');
+		// Every provider is listed, so the button shows no count.
+		expect(providers).toHaveTextContent(/^Providers$/);
 
-		// A model that only the Gateway credits serve is in the list.
-		const gateway = FAKE_MODEL_CONNECTIONS.filter((connection) => connection.kind === 'gateway');
-		const credentials = FAKE_MODEL_CONNECTIONS.filter(
-			(connection) => connection.kind === 'credential',
+		// A model that Anthropic does not serve is in the list.
+		const other = FAKE_MODEL_CATALOG.find(
+			(entry) => entry.providers.includes('openai') && !entry.providers.includes('anthropic'),
 		);
-		const serves = (connections: typeof FAKE_MODEL_CONNECTIONS, entry: ModelPickerModel) =>
-			connections.some((connection) =>
-				connection.providers.some((provider) => entry.providers.includes(provider)),
-			);
-		const gatewayOnly = FAKE_MODEL_CATALOG.find(
-			(entry) => serves(gateway, entry) && !serves(credentials, entry),
-		);
-		if (!gatewayOnly) throw new Error('The fake catalog has no model that only the gateway serves');
-		await user.type(listSearch(dialog), gatewayOnly.id);
+		if (!other) throw new Error('The fake catalog has no model that only OpenAI serves');
+		await user.type(listSearch(dialog), other.id);
 		expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(0);
 
+		// A provider row opens its credentials. Its checkbox narrows the list to the provider.
 		await user.click(providers);
-		await user.click(await screen.findByRole('menuitemcheckbox', { name: /Gateway credits/ }));
-
-		expect(providers).toHaveTextContent('Providers · 2');
-		// With the Gateway credits off, the search finds nothing.
-		expect(within(dialog).getByTestId('agent-model-picker-no-match')).toBeInTheDocument();
-
-		// A provider row opens its credentials. Its checkbox turns the provider off.
-		const anthropic = screen.getByRole('menuitem', { name: /Anthropic/ });
+		const anthropic = await screen.findByRole('menuitem', { name: /Anthropic/ });
+		// The row names the credential the provider uses.
+		expect(anthropic).toHaveTextContent('Anthropic account');
+		// Gateway credits are a credential of a provider, not a row of their own.
+		expect(screen.getByRole('menuitem', { name: /Moonshot/ })).toHaveTextContent('Gateway credits');
 		await user.click(within(anthropic).getByTestId('agent-model-picker-provider-checkbox'));
 
 		expect(providers).toHaveTextContent('Providers · 1');
+		expect(within(dialog).getByTestId('agent-model-picker-no-match')).toBeInTheDocument();
+		// The notice of the resource lists says that filters are applied.
+		expect(within(dialog).getByTestId('agent-model-picker-filters-applied')).toHaveTextContent(
+			'Filters are applied. Remove filters',
+		);
+
+		// Unticking the provider lists every provider again.
+		await user.click(within(anthropic).getByTestId('agent-model-picker-provider-checkbox'));
+		expect(providers).toHaveTextContent(/^Providers$/);
+		expect(within(dialog).queryByTestId('agent-model-picker-no-match')).toBeNull();
+
+		// With the filter back on, the empty page offers to clear it. The search stays.
+		await user.click(within(anthropic).getByTestId('agent-model-picker-provider-checkbox'));
+		await user.keyboard('{Escape}');
+		expect(within(dialog).getByTestId('agent-model-picker-no-match')).toBeInTheDocument();
+		await user.click(within(dialog).getByTestId('agent-model-picker-reset-filters'));
+		expect(listSearch(dialog)).toHaveValue(other.id);
+		expect(within(dialog).getAllByRole('option').length).toBeGreaterThan(0);
+
+		// Changing a credential opens the Providers menu, where each provider's credential is chosen.
+		await user.type(listSearch(dialog), ' no such model');
+		await user.click(within(dialog).getByRole('button', { name: 'Change credential' }));
+		expect(await screen.findByRole('menuitem', { name: /Anthropic/ })).toBeInTheDocument();
 	});
 
 	it('should offer every credential of a provider in the Credential field', async () => {
@@ -536,7 +601,7 @@ describe('AgentModelPicker', () => {
 
 		// The credential menu of the model is the picker's Providers menu. It ends with a way to add a provider.
 		await user.click(screen.getByTestId('agent-model-picker-connection'));
-		await user.click(await screen.findByRole('menuitem', { name: 'Add provider' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Connect provider' }));
 
 		// Every provider is offered. The ones that serve the model come first.
 		const dialog = await screen.findByRole('dialog');
@@ -567,6 +632,40 @@ describe('AgentModelPicker', () => {
 		);
 	});
 
+	it('should offer the credentials a provider already has on its connect page', async () => {
+		const user = userEvent.setup();
+		renderComponent();
+
+		// The agent starts on Claude Sonnet 5.5 with the first Anthropic credential.
+		const credential = screen.getByTestId('agent-model-picker-connection');
+		expect(credential).toHaveTextContent('Anthropic account');
+
+		// Creating a credential for Anthropic, which has four with its Gateway credits.
+		await user.click(credential);
+		const anthropic = await screen.findByRole('menuitem', { name: /Anthropic/ });
+		anthropic.focus();
+		await user.keyboard('{ArrowRight}');
+		const create = await screen.findByRole('menuitem', { name: 'Create credential' });
+		create.focus();
+		await user.keyboard('{Enter}');
+
+		const dialog = await screen.findByRole('dialog');
+		const existing = await within(dialog).findByTestId('agent-model-picker-existing-credentials');
+		expect(existing).toHaveTextContent('You already have 4 credentials for Anthropic.');
+
+		// Its button goes back to the Credential field and opens its menu, without a new credential.
+		await user.click(within(existing).getByTestId('agent-model-picker-use-existing'));
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+		const reopened = await screen.findByRole('menuitem', { name: /Anthropic/ });
+		reopened.focus();
+		await user.keyboard('{ArrowRight}');
+		const team = await screen.findByRole('menuitem', { name: 'Anthropic · Team' });
+		team.focus();
+		await user.keyboard('{Enter}');
+
+		expect(credential).toHaveTextContent('Anthropic · Team');
+	});
+
 	it('should ask for a provider when the Providers menu creates a credential', async () => {
 		const user = userEvent.setup();
 		renderComponent();
@@ -574,7 +673,7 @@ describe('AgentModelPicker', () => {
 		await user.click(screen.getByTestId('agent-model-picker-trigger'));
 		const dialog = await screen.findByRole('dialog');
 		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
-		await user.click(await screen.findByRole('menuitem', { name: 'Add provider' }));
+		await user.click(await screen.findByRole('menuitem', { name: 'Connect provider' }));
 
 		// The search takes focus and narrows the providers by name.
 		const search = within(dialog).getByPlaceholderText(/Search providers/);

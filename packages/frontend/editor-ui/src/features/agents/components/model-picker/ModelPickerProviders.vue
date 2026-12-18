@@ -9,7 +9,7 @@ import {
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, reactive } from 'vue';
+import { computed, useCssModule, useTemplateRef } from 'vue';
 
 import {
 	AGENT_MODEL_PROVIDER_DEFINITIONS,
@@ -32,7 +32,7 @@ const props = withDefaults(
 	defineProps<{
 		connections: ModelPickerConnection[];
 		/**
-		 * `filter` turns providers on and off for the picker's lists.
+		 * `filter` narrows the picker's list to the providers the user clicks.
 		 * `choose` picks the one credential that runs a model, from the same rows.
 		 */
 		mode?: 'filter' | 'choose';
@@ -52,8 +52,10 @@ const props = withDefaults(
 	},
 );
 
-/** IDs of the connections whose models the picker lists. */
+/** IDs of the credentials in use: one for each provider. */
 const enabledIds = defineModel<string[]>({ required: true });
+/** In `filter` mode, the providers the list is narrowed to. Empty lists every provider. */
+const filter = defineModel<AgentModelProvider[]>('filter', { default: () => [] });
 
 const emit = defineEmits<{
 	/** `provider` is set when the user starts from the menu of one provider. */
@@ -63,64 +65,36 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+const $style = useCssModule();
 
 function isEnabled(connection: ModelPickerConnection): boolean {
 	return enabledIds.value.includes(connection.id);
 }
 
-function setEnabled(connections: ModelPickerConnection[], enabled: boolean) {
-	const ids = connections.map((connection) => connection.id);
-	const others = enabledIds.value.filter((id) => !ids.includes(id));
-	enabledIds.value = enabled ? [...others, ...ids] : others;
-}
-
-/** The credential each provider used last, so that turning the provider back on restores it. */
-const lastCredentialIds = reactive(new Map<AgentModelProvider, string>());
-
-/** Turns on one credential of a provider and turns off the others. */
-function selectCredential(
-	provider: AgentModelProvider,
-	credentials: ModelPickerConnection[],
-	connection: ModelPickerConnection,
-) {
+/** Makes one credential the one its provider uses. */
+function selectCredential(credentials: ModelPickerConnection[], connection: ModelPickerConnection) {
 	// One write: the model value only updates after the parent re-renders.
 	const ids = credentials.map((credential) => credential.id);
 	enabledIds.value = [...enabledIds.value.filter((id) => !ids.includes(id)), connection.id];
-	lastCredentialIds.set(provider, connection.id);
 }
 
-/** Turns a provider off, or back on with the credential it used last. */
-function toggleProvider(provider: AgentModelProvider, credentials: ModelPickerConnection[]) {
-	const enabled = credentials.find(isEnabled);
-	if (enabled) {
-		lastCredentialIds.set(provider, enabled.id);
-		setEnabled(credentials, false);
-		return;
-	}
-	const last = credentials.find((connection) => connection.id === lastCredentialIds.get(provider));
-	selectCredential(provider, credentials, last ?? credentials[0]);
+/** Adds a provider to the filter, or takes it out. */
+function toggleProvider(provider: AgentModelProvider) {
+	filter.value = filter.value.includes(provider)
+		? filter.value.filter((candidate) => candidate !== provider)
+		: [...filter.value, provider];
 }
 
-const gateways = computed(() =>
-	props.connections.filter((connection) => connection.kind === 'gateway'),
-);
-
+/** Gateway credits are grouped with the other credentials of their provider. */
 const credentialsByProvider = computed(() => {
 	const groups = new Map<AgentModelProvider, ModelPickerConnection[]>();
 	for (const connection of props.connections) {
 		const provider = connection.providers[0];
-		if (connection.kind !== 'credential' || !provider) continue;
+		if (!provider) continue;
 		groups.set(provider, [...(groups.get(provider) ?? []), connection]);
 	}
 	return groups;
 });
-
-const enabledCount = computed(
-	() =>
-		gateways.value.filter(isEnabled).length +
-		[...credentialsByProvider.value.values()].filter((credentials) => credentials.some(isEnabled))
-			.length,
-);
 
 /** The menu items, and the action that each item ID runs. */
 const menu = computed(() => {
@@ -128,63 +102,32 @@ const menu = computed(() => {
 	const createLabel = i18n.baseText('agents.modelSelector.configureCredentials');
 	const choosing = props.mode === 'choose';
 
-	const gatewayItems = gateways.value.map<Item>((connection) => {
-		actions.set(connection.id, () => {
-			if (!choosing) return setEnabled([connection], !isEnabled(connection));
-			if (!isEnabled(connection)) setEnabled([connection], true);
-			emit('choose', connection.id);
-		});
-		return {
-			id: connection.id,
-			label: connection.name,
-			icon: { type: 'icon', value: 'wallet' },
-			// Choosing marks the one connection in use with the menu's check.
-			...(choosing
-				? { checked: connection.id === props.selectedId }
-				: { checkbox: true, checked: isEnabled(connection), keepOpen: true }),
-			data: {
-				balance: connection.balance
-					? i18n.baseText('aiGateway.wallet.balanceRemaining', {
-							interpolate: { balance: connection.balance },
-						})
-					: undefined,
-			},
-		};
-	});
-
 	const providerItems = [...credentialsByProvider.value].map<Item>(([provider, credentials]) => {
 		const displayName = AGENT_MODEL_PROVIDER_DEFINITIONS[provider].displayName;
 		const credentialType = getProviderCredentialTypes(provider)[0];
 
-		actions.set(`provider:${provider}`, () => toggleProvider(provider, credentials));
+		actions.set(`provider:${provider}`, () => toggleProvider(provider));
 		actions.set(`create:${provider}`, () => emit('createCredential', provider));
 
-		const chosen = choosing
-			? credentials.find((connection) => connection.id === props.selectedId)
-			: undefined;
+		// The row names the credential its provider uses. Choosing, it names the one that runs the model.
+		const inUse =
+			(choosing && credentials.find((connection) => connection.id === props.selectedId)) ||
+			credentials.find(isEnabled);
 
 		return {
 			id: `provider:${provider}`,
 			label: displayName,
-			// A click on the label turns the provider on or off. Choosing, the row only opens its credentials.
+			// A click on the label narrows the list to the provider. Choosing, the row only opens its credentials.
 			...(choosing
 				? {}
 				: {
 						checkbox: true,
-						checked: credentials.some(isEnabled),
+						checked: filter.value.includes(provider),
 						selectable: true,
 						keepOpen: true,
+						class: $style.filterRow,
 					}),
-			data: {
-				credentialType,
-				// Choosing, the provider in use names its credential, since the row itself has no check.
-				description:
-					chosen?.name ??
-					i18n.baseText('agents.modelPicker.credentialCount', {
-						adjustToNumber: credentials.length,
-						interpolate: { count: String(credentials.length) },
-					}),
-			},
+			data: { credentialType, description: inUse?.name },
 			children: [
 				{
 					id: `header:${provider}`,
@@ -197,17 +140,26 @@ const menu = computed(() => {
 				...credentials.map<Item>((connection) => {
 					actions.set(connection.id, () => {
 						// Either way it becomes the credential its provider uses, so the two menus agree.
-						selectCredential(provider, credentials, connection);
+						selectCredential(credentials, connection);
 						if (choosing) emit('choose', connection.id);
 					});
 					return {
 						id: connection.id,
 						label: connection.name,
-						// One credential per provider is on. The menu marks it with a check.
+						// One credential per provider is in use. The menu marks it with a check.
 						// Choosing, the check marks the one credential that runs the model.
 						checked: choosing ? connection.id === props.selectedId : isEnabled(connection),
 						keepOpen: !choosing,
-						data: { credentialType },
+						data: {
+							credentialType,
+							// Gateway credits show what is left, as in the shipped model selector.
+							balance:
+								connection.kind === 'gateway' && connection.balance
+									? i18n.baseText('aiGateway.wallet.balanceRemaining', {
+											interpolate: { balance: connection.balance },
+										})
+									: undefined,
+						},
 					};
 				}),
 				{
@@ -225,7 +177,6 @@ const menu = computed(() => {
 	actions.set('create', () => emit('createCredential'));
 
 	const items: Item[] = [
-		...gatewayItems,
 		...providerItems,
 		{
 			id: 'create',
@@ -239,16 +190,21 @@ const menu = computed(() => {
 	return { items, actions };
 });
 
+const dropdown = useTemplateRef('dropdown');
+/** Opens the menu from outside, for an action that sends the user to their credentials. */
+defineExpose({ open: () => dropdown.value?.open() });
+
 function onSelect(id: string) {
 	menu.value.actions.get(id)?.();
 }
 
 /**
- * A click on a provider row opens its credentials, so the row cannot also
- * toggle the provider. The checkbox of that row takes the click instead.
+ * The menu toggles a provider row only from its label: a click anywhere else on the row
+ * opens its credentials. The checkbox and the icon before the label take the click
+ * too. See `.filterRow` for the rest of the row.
  */
-function onCheckboxClick(event: MouseEvent, item: Item) {
-	if (!item.children) return;
+function onLeadingClick(event: MouseEvent, item: Item) {
+	if (!item.children || !item.checkbox) return;
 	event.stopPropagation();
 	onSelect(item.id);
 }
@@ -256,6 +212,7 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 
 <template>
 	<N8nDropdownMenu
+		ref="dropdown"
 		:items="menu.items"
 		:placement="props.placement"
 		:disabled="props.disabled"
@@ -266,9 +223,11 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 			<slot name="trigger">
 				<N8nButton variant="outline" data-testid="agent-model-picker-providers">
 					{{
-						i18n.baseText('agents.modelPicker.providers', {
-							interpolate: { count: String(enabledCount) },
-						})
+						filter.length > 0
+							? i18n.baseText('agents.modelPicker.filter.providersCount', {
+									interpolate: { count: String(filter.length) },
+								})
+							: i18n.baseText('agents.modelPicker.filter.providers')
 					}}
 					<N8nIcon icon="chevron-down" size="small" />
 				</N8nButton>
@@ -276,13 +235,12 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 		</template>
 
 		<template #item-leading="{ item, ui }">
-			<span :class="[ui.class, $style.leading]">
-				<!-- The menu item owns the checked state. This box shows it. On a provider row it also takes the click. -->
+			<span :class="[ui.class, $style.leading]" @click="onLeadingClick($event, item)">
+				<!-- The menu item owns the checked state. This box shows it. -->
 				<span
 					v-if="item.checkbox"
 					:class="$style.checkbox"
 					data-testid="agent-model-picker-provider-checkbox"
-					@click="onCheckboxClick($event, item)"
 				>
 					<N8nCheckbox
 						:model-value="item.checked"
@@ -313,10 +271,13 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 		</template>
 
 		<template #item-trailing="{ item, ui }">
-			<N8nBadge v-if="item.data?.balance" :class="ui.class">{{ item.data.balance }}</N8nBadge>
+			<!-- The same pill as the Gateway credits row of the shipped model selector. -->
+			<N8nBadge v-if="item.data?.balance" :class="ui.class" variant="success" size="xxsmall">
+				{{ item.data.balance }}
+			</N8nBadge>
 			<!-- Room for the menu's tick on unticked credentials, so the menu keeps its width when the tick moves. -->
 			<N8nIcon
-				v-else-if="item.checked === false && !item.checkbox"
+				v-if="item.checked === false && !item.checkbox"
 				icon="check"
 				size="large"
 				:class="[ui.class, $style.tickSpace]"
@@ -347,5 +308,21 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 .label {
 	display: flex;
 	flex-direction: column;
+}
+
+/*
+ * A provider row of the filter. Its label covers the whole row up to the arrow, so a
+ * click anywhere there filters, with no dead strips in the padding and the gaps of the
+ * row. Only the arrow opens the credentials. The space kept free on the right is the
+ * arrow (12px, the size of `--spacing--xs`) with the gap before it and the padding after.
+ */
+.filterRow {
+	position: relative;
+
+	.label::after {
+		content: '';
+		position: absolute;
+		inset: 0 calc(var(--spacing--xs) + var(--spacing--2xs) * 2) 0 0;
+	}
 }
 </style>
