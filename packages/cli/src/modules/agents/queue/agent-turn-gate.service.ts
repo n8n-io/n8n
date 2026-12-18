@@ -1,5 +1,6 @@
 import { AgentsConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { AgentMainMemory } from './agent-main-memory.service';
 import {
@@ -35,12 +36,37 @@ export const TURN_PRIORITY: Record<AgentTurnClass, number> = {
 };
 
 /**
- * The answer of the gate to a turn. A rejected turn carries why, and when the
- * caller can try again.
+ * The place that the gate gave to one admitted turn. It counts toward the
+ * limits of this process until the execution of the turn starts, until the
+ * caller releases it, or until `run` ends. A claim that is not in `run` stops
+ * counting after `AgentTurnGate.CLAIM_START_MS`, so that a turn that never
+ * starts cannot keep its place.
+ */
+export interface AgentTurnClaim {
+	/**
+	 * Run the turn. An agent execution that starts in `fn` takes over the place
+	 * of this claim: from then on the running execution counts, not the claim.
+	 * Work that starts no execution, such as an inline workflow agent, counts
+	 * until `fn` ends.
+	 */
+	run<T>(fn: () => Promise<T>): Promise<T>;
+	/** Stop counting the claim. Safe to call more than once. */
+	release(): void;
+}
+
+/**
+ * The answer of the gate to a turn. An admitted turn carries its claim. A
+ * rejected turn carries why, and when the caller can try again.
  */
 export type AgentTurnAdmission =
-	| { admitted: true }
+	| { admitted: true; claim: AgentTurnClaim }
 	| { admitted: false; reason: AgentTurnRejectReason | 'left'; retryAfterSeconds: number };
+
+interface PendingClaim {
+	takenAt: number;
+	/** True while the turn of the claim runs in `AgentTurnClaim.run`. It then does not expire. */
+	running: boolean;
+}
 
 export interface AgentTurnWaitOptions {
 	/** Aborts when the caller leaves. The turn then gives up its place. */
@@ -57,7 +83,8 @@ interface Waiter {
 	priority: number;
 	enqueuedAt: number;
 	deadline: number;
-	finish: (granted: boolean, reason?: AgentTurnRejectReason) => void;
+	/** Admits the turn with `claim`, or rejects it when `claim` is undefined. */
+	finish: (claim: AgentTurnClaim | undefined, reason?: AgentTurnRejectReason) => void;
 }
 
 /** Wrap `fn` so that only its first call runs. */
@@ -89,11 +116,10 @@ function once(fn: () => void): () => void {
 @Service()
 export class AgentTurnGate {
 	/**
-	 * A turn that this process took counts toward its limits until it shows as
-	 * a running turn, for at most this long. Many checks run at once after a
-	 * scan, so without this they would all see the same free room. A taken
-	 * turn that never starts, for example because its claim failed, stops
-	 * counting after this time.
+	 * A claim that is not in `AgentTurnClaim.run` counts toward the limits for
+	 * at most this long. Many checks run at once after a scan, so without the
+	 * claims they would all see the same free room. A taken turn whose caller
+	 * never releases its claim stops counting after this time.
 	 */
 	static readonly CLAIM_START_MS = 5_000;
 
@@ -136,7 +162,11 @@ export class AgentTurnGate {
 
 	static readonly MAX_RETRY_AFTER_SECONDS = 120;
 
-	private recentClaims: number[] = [];
+	/** Places of admitted turns whose execution did not start yet. */
+	private readonly claims = new Set<PendingClaim>();
+
+	/** The claim whose turn runs in the current async context, see `AgentTurnClaim.run`. */
+	private readonly claimScope = new AsyncLocalStorage<PendingClaim>();
 
 	private intakeRunning = 0;
 
@@ -156,17 +186,31 @@ export class AgentTurnGate {
 		private readonly metrics: AgentQueueMetrics,
 		private readonly memory: AgentMainMemory,
 	) {
-		// A started turn counts as a running turn from now on, so stop counting its claim.
-		// Without this, each turn counted twice for `CLAIM_START_MS`.
+		// A started turn counts as a running turn from now on, so stop counting its
+		// claim. Only the claim of the turn itself: an execution that took no claim,
+		// such as a sub-agent or a resume, starts outside of a claim or in the
+		// scope of a claim that its parent already used.
 		this.metrics.onEvent((event) => {
-			if (event.type === 'turn-started') this.recentClaims.shift();
+			if (event.type !== 'turn-started') return;
+			const own = this.claimScope.getStore();
+			if (own) this.claims.delete(own);
 		});
 	}
 
 	/**
+	 * Run `fn` outside of the claim of any turn. For work that starts turns of
+	 * its own with their own claims, such as the queue consumer, when the work
+	 * may be started from inside another turn.
+	 */
+	async outsideClaims<T>(fn: () => Promise<T>): Promise<T> {
+		return await this.claimScope.exit(fn);
+	}
+
+	/**
 	 * Wait for room for a turn that runs in this process, such as an app chat,
-	 * a webhook channel request or a scheduled task. When the turn is admitted,
-	 * it counts as taken. n8n rejects the turn when too many turns wait, when
+	 * a webhook channel request or a scheduled task. An admitted turn holds a
+	 * claim: run the turn in `claim.run`, so that it counts until its execution
+	 * starts or it ends. n8n rejects the turn when too many turns wait, when
 	 * no room comes free within the wait of its class, or when the caller
 	 * leaves. A `nested` turn never waits: its parent already holds a place.
 	 */
@@ -175,11 +219,11 @@ export class AgentTurnGate {
 		{ abortSignal, untilRoom = false }: AgentTurnWaitOptions = {},
 	): Promise<AgentTurnAdmission> {
 		const now = Date.now();
-		if (turnClass === 'nested') {
-			this.recentClaims.push(now);
-			return { admitted: true };
+		if (turnClass === 'nested') return { admitted: true, claim: this.take(now) };
+		if (this.waiters.length === 0) {
+			const claim = this.admit(now);
+			if (claim) return { admitted: true, claim };
 		}
-		if (this.waiters.length === 0 && this.admit(now)) return { admitted: true };
 		if (abortSignal?.aborted) return this.refusal('left');
 		if (!untilRoom && this.waiting() >= AgentTurnGate.MAX_WAITING) {
 			this.rejected('queue-full');
@@ -191,16 +235,16 @@ export class AgentTurnGate {
 				priority: TURN_PRIORITY[turnClass],
 				enqueuedAt: now,
 				deadline: untilRoom ? Number.POSITIVE_INFINITY : now + AgentTurnGate.maxWaitMs(turnClass),
-				finish: (granted, reason) => {
+				finish: (claim, reason) => {
 					abortSignal?.removeEventListener('abort', onAbort);
 					const index = this.waiters.indexOf(waiter);
 					if (index !== -1) this.waiters.splice(index, 1);
-					if (granted) return resolve({ admitted: true });
+					if (claim) return resolve({ admitted: true, claim });
 					if (reason) this.rejected(reason);
 					resolve(this.refusal(reason ?? 'left'));
 				},
 			};
-			const onAbort = () => waiter.finish(false);
+			const onAbort = () => waiter.finish(undefined);
 			abortSignal?.addEventListener('abort', onAbort, { once: true });
 			this.waiters.push(waiter);
 			this.waiters.sort((a, b) => a.priority - b.priority || a.enqueuedAt - b.enqueuedAt);
@@ -213,17 +257,24 @@ export class AgentTurnGate {
 	}
 
 	/**
-	 * Whether this process may start a queued message now. A true result counts
-	 * as a taken turn, so call it only right before a claim.
+	 * Take a place for a queued message, if this process may start it now.
+	 * Returns the claim of the turn, or `undefined` when the message must wait.
+	 * Call it only after every other check of the claim passed, and release the
+	 * claim when the execution started or the claim failed.
 	 *
 	 * Queued messages wait in the durable message queue, not here. A held
 	 * message keeps its place: a message queued at `queuedAt` also waits while
-	 * an older held message waits. Turns that wait in `waitForRoom` go first,
+	 * an older held message waits. A queued message counts as a chat. Turns
+	 * that wait in `waitForRoom` with the same or a higher priority go first,
 	 * because their callers hold an open request and have a time limit.
 	 */
-	mayStartQueued(queuedAt: number): boolean {
+	claimQueued(queuedAt: number): AgentTurnClaim | undefined {
 		const now = Date.now();
-		if (this.waiters.length > 0) return this.hold('main-at-limit', queuedAt);
+		const first = this.waiters[0];
+		if (first && first.priority <= TURN_PRIORITY.chat) {
+			this.hold('main-at-limit', queuedAt);
+			return undefined;
+		}
 		return this.admit(now, queuedAt);
 	}
 
@@ -241,8 +292,12 @@ export class AgentTurnGate {
 
 	/** Running agent turns here, plus turns taken that may not run yet. */
 	turnsHere(now = Date.now()): number {
-		this.recentClaims = this.recentClaims.filter((at) => now - at < AgentTurnGate.CLAIM_START_MS);
-		return this.metrics.localTurns() + this.recentClaims.length;
+		for (const claim of this.claims) {
+			if (!claim.running && now - claim.takenAt >= AgentTurnGate.CLAIM_START_MS) {
+				this.claims.delete(claim);
+			}
+		}
+		return this.metrics.localTurns() + this.claims.size;
 	}
 
 	/**
@@ -330,13 +385,12 @@ export class AgentTurnGate {
 		const now = Date.now();
 		for (const waiter of [...this.waiters]) {
 			if (now >= waiter.deadline) {
-				waiter.finish(false, this.memory.isHigh() ? 'main-memory-high' : 'wait-too-long');
+				waiter.finish(undefined, this.memory.isHigh() ? 'main-memory-high' : 'wait-too-long');
 			}
 		}
 		// No hold metric here: a waiting turn is checked four times each second.
 		while (this.waiters.length > 0 && this.blockedBy(now) === undefined) {
-			this.recentClaims.push(now);
-			this.waiters[0].finish(true);
+			this.waiters[0].finish(this.take(now));
 		}
 		if (this.waiters.length === 0) this.stopPump();
 	}
@@ -370,7 +424,7 @@ export class AgentTurnGate {
 		return undefined;
 	}
 
-	private admit(now: number, queuedAt?: number): boolean {
+	private admit(now: number, queuedAt?: number): AgentTurnClaim | undefined {
 		const blocked = this.blockedBy(now);
 		if (blocked) return this.hold(blocked, queuedAt);
 		if (queuedAt !== undefined) {
@@ -380,8 +434,26 @@ export class AgentTurnGate {
 			}
 			this.held.delete(queuedAt);
 		}
-		this.recentClaims.push(now);
-		return true;
+		return this.take(now);
+	}
+
+	private take(now: number): AgentTurnClaim {
+		const pending: PendingClaim = { takenAt: now, running: false };
+		this.claims.add(pending);
+		const release = () => {
+			this.claims.delete(pending);
+		};
+		return {
+			release,
+			run: async (fn) => {
+				pending.running = true;
+				try {
+					return await this.claimScope.run(pending, fn);
+				} finally {
+					release();
+				}
+			},
+		};
 	}
 
 	private dropStaleHolds(now: number): void {
@@ -390,10 +462,10 @@ export class AgentTurnGate {
 		}
 	}
 
-	private hold(reason: AgentTurnHoldReason, queuedAt?: number): false {
+	private hold(reason: AgentTurnHoldReason, queuedAt?: number): undefined {
 		if (queuedAt !== undefined) this.held.set(queuedAt, Date.now());
 		this.metrics.record({ type: 'turn-held', reason });
-		return false;
+		return undefined;
 	}
 
 	private skipStream(reason: AgentStreamSkipReason): undefined {

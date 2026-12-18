@@ -30,7 +30,7 @@ import type { SystemAgentExecutionService } from '../system-agents/system-agent-
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import type { AgentQueueDispatch, QueuedIntegrationMessage } from '../types/agent-queued-message';
-import type { AgentTurnGate } from '../queue/agent-turn-gate.service';
+import type { AgentTurnClaim, AgentTurnGate } from '../queue/agent-turn-gate.service';
 
 vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
 
@@ -48,6 +48,7 @@ describe('AgentMessageQueueConsumer', () => {
 	const systemAgentExecution = mock<SystemAgentExecutionService>();
 	let systemAgents: SystemAgentRegistry;
 	let gate: ReturnType<typeof mock<AgentTurnGate>>;
+	let turnClaim: ReturnType<typeof mock<AgentTurnClaim>>;
 	let consumer: AgentMessageQueueConsumer;
 
 	function claim(threadId: string, integration = false): ClaimedAgentMessage {
@@ -124,7 +125,9 @@ describe('AgentMessageQueueConsumer', () => {
 			executionId: 'execution-session',
 		});
 		gate = mock<AgentTurnGate>({ hasHeldTurns: false });
-		gate.mayStartQueued.mockReturnValue(true);
+		turnClaim = mock<AgentTurnClaim>();
+		gate.claimQueued.mockReturnValue(turnClaim);
+		gate.outsideClaims.mockImplementation(async (fn) => await fn());
 		consumer = new AgentMessageQueueConsumer(
 			queue,
 			repository,
@@ -148,7 +151,7 @@ describe('AgentMessageQueueConsumer', () => {
 	describe('turn gate', () => {
 		it('leaves a message pending when the gate holds it', async () => {
 			const item = claim('session');
-			gate.mayStartQueued.mockReturnValue(false);
+			gate.claimQueued.mockReturnValue(undefined);
 			repository.findThreadIds.mockResolvedValue(['session']);
 			let accepted: boolean | undefined;
 			queue.claimNext.mockImplementation(async (_threadId, canConsume) => {
@@ -158,6 +161,53 @@ describe('AgentMessageQueueConsumer', () => {
 			consumer.start();
 			await vi.waitFor(() => expect(accepted).toBe(false));
 			expect(chatExecutions.register).not.toHaveBeenCalled();
+		});
+
+		it('releases the place of a claimed message once its execution started', async () => {
+			const item = claim('session');
+			repository.findThreadIds.mockResolvedValue(['session']);
+			queue.claimNext
+				.mockImplementationOnce(async (_threadId, canConsume) => {
+					expect(await canConsume(item.item, item.thread, {})).toBe(true);
+					expect(turnClaim.release).not.toHaveBeenCalled();
+					return item;
+				})
+				.mockResolvedValue(null);
+			testRuns.executePreparedDraftRun.mockImplementation(async () => {
+				// The running execution counts now, not the claim.
+				expect(turnClaim.release).toHaveBeenCalled();
+				return { status: 'completed', response: '', executionId: 'execution-session' };
+			});
+			consumer.start();
+			await vi.waitFor(() => expect(testRuns.executePreparedDraftRun).toHaveBeenCalledOnce());
+		});
+
+		it('releases the place when the claim of the message fails', async () => {
+			const item = claim('session');
+			repository.findThreadIds.mockResolvedValue(['session']);
+			queue.claimNext.mockImplementationOnce(async (_threadId, canConsume) => {
+				expect(await canConsume(item.item, item.thread, {})).toBe(true);
+				throw new Error('Commit failed');
+			});
+			consumer.start();
+			await vi.waitFor(() => expect(turnClaim.release).toHaveBeenCalled());
+		});
+
+		it('takes no place for an integration message whose bridge is not available', async () => {
+			const item = claim('session', true);
+			repository.findThreadIds.mockResolvedValue(['session']);
+			repository.findPublishedConnection.mockResolvedValue(
+				mock<AgentIntegrationConfig>({ type: 'slack', credentialId: 'credential' }),
+			);
+			integrations.acquireQueueBridge.mockReturnValue(undefined);
+			let accepted: boolean | undefined;
+			queue.claimNext.mockImplementationOnce(async (_threadId, canConsume) => {
+				accepted = await canConsume(item.item, item.thread, {});
+				return null;
+			});
+			consumer.start();
+			await vi.waitFor(() => expect(accepted).toBe(false));
+			expect(gate.claimQueued).not.toHaveBeenCalled();
 		});
 
 		it('scans the queue when a turn ends on a main that holds turns', async () => {
