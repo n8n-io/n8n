@@ -1,3 +1,11 @@
+## [1.123.111](https://github.com/n8n-io/n8n/compare/n8n@1.123.110...n8n@1.123.111) (2026-12-18)
+
+
+### Bug Fixes
+
+* **FTP Node:** Fix "Class could not be found" error when the node loads ([#47929](https://github.com/n8n-io/n8n/issues/47929)) ([1083415](https://github.com/n8n-io/n8n/commit/1083415d314455ca02acc01ce59c39f1df7fadf7))
+
+
 ## [1.123.110](https://github.com/n8n-io/n8n/compare/n8n@1.123.109...n8n@1.123.110) (2026-12-16)
 
 
