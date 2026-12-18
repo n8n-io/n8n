@@ -1,3 +1,4 @@
+import { createDispatcherTransport } from '@n8n/backend-network/transport';
 import { EngineConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
@@ -170,10 +171,51 @@ export class HpEngineClient {
 
 	private readonly deployedVersionByWorkflow = new Map<string, string>();
 
+	/**
+	 * `POST /_admin/executions` answers only when the run ends, which can take longer than the
+	 * 5 minutes undici waits for response headers by default. Each call keeps its own limit
+	 * through the AbortController in `fetchAdmin`; this only lifts undici's own cap.
+	 */
+	private readonly engineFetch = createDispatcherTransport({
+		proxy: false,
+		timeouts: {
+			headersTimeout: START_EXECUTION_TIMEOUT_MS,
+			bodyTimeout: START_EXECUTION_TIMEOUT_MS,
+		},
+	}).asCustomFetch();
+
 	constructor(private readonly engineConfig: EngineConfig) {}
 
 	private getBaseUrl(): string {
 		return this.engineConfig.hpEngineBaseUrl.replace(/\/+$/, '');
+	}
+
+	/** Whether `N8N_HP_ENGINE_NODE_URLS` names the nodes of a clustered engine. */
+	isClustered(): boolean {
+		return this.engineConfig.hpEngineNodeUrls.trim().length > 0;
+	}
+
+	/** Direct URLs of every engine node; the base URL alone when the engine is not clustered. */
+	getNodeBaseUrls(): string[] {
+		const urls = this.engineConfig.hpEngineNodeUrls
+			.split(',')
+			.map((url) => url.trim().replace(/\/+$/, ''))
+			.filter((url) => url.length > 0);
+		return urls.length > 0 ? urls : [this.getBaseUrl()];
+	}
+
+	/**
+	 * Runs `fn` against every engine node. A clustered engine does not replicate deploys, so
+	 * each node needs its own. Succeeds when at least one node succeeds, so a node that is
+	 * restarting does not stop runs; it gets the workflow again on its next 404.
+	 */
+	private async onEveryNode<T>(fn: (baseUrl: string) => Promise<T>): Promise<T> {
+		const results = await Promise.allSettled(this.getNodeBaseUrls().map(fn));
+		const ok = results.find(
+			(r): r is PromiseFulfilledResult<Awaited<T>> => r.status === 'fulfilled',
+		);
+		if (ok) return ok.value;
+		throw (results[0] as PromiseRejectedResult).reason;
 	}
 
 	private hasExplicitTenantId(): boolean {
@@ -317,11 +359,24 @@ export class HpEngineClient {
 		body: BodyInit,
 		contentType: string,
 	): Promise<HpDeployWorkflowResult> {
+		return await this.onEveryNode(
+			async (baseUrl) => await this.postDeployTo(baseUrl, workflowId, body, contentType),
+		);
+	}
+
+	private async postDeployTo(
+		baseUrl: string,
+		workflowId: string,
+		body: BodyInit,
+		contentType: string,
+	): Promise<HpDeployWorkflowResult> {
 		const response = await this.fetchAdmin(
 			'POST',
 			`/_admin/deploy/${encodeURIComponent(workflowId)}`,
 			body,
 			contentType,
+			undefined,
+			baseUrl,
 		);
 		const text = await response.text();
 		if (!response.ok) {
@@ -341,11 +396,23 @@ export class HpEngineClient {
 	}
 
 	async setWorkflowActive(workflowId: string, active: boolean): Promise<void> {
+		await this.onEveryNode(
+			async (baseUrl) => await this.setWorkflowActiveOn(baseUrl, workflowId, active),
+		);
+	}
+
+	private async setWorkflowActiveOn(
+		baseUrl: string,
+		workflowId: string,
+		active: boolean,
+	): Promise<void> {
 		const response = await this.fetchAdmin(
 			'PATCH',
 			`/_admin/workflows/${encodeURIComponent(workflowId)}`,
 			JSON.stringify({ active }),
 			'application/json',
+			undefined,
+			baseUrl,
 		);
 		if (!response.ok) {
 			const text = await response.text().catch(() => '');
@@ -426,11 +493,18 @@ export class HpEngineClient {
 		};
 	}
 
-	/** Reads this tenant's lifecycle events after `after`, oldest first. */
-	async listEvents(after: number, limit: number): Promise<HpLifecycleBatch> {
+	/**
+	 * Reads this tenant's lifecycle events after `after`, oldest first, from `baseUrl` (one node
+	 * of a clustered engine, whose events stay on that node) or from the engine base URL.
+	 */
+	async listEvents(after: number, limit: number, baseUrl?: string): Promise<HpLifecycleBatch> {
 		const response = await this.fetchAdmin(
 			'GET',
 			`/_admin/events?after=${encodeURIComponent(String(after))}&limit=${encodeURIComponent(String(limit))}`,
+			undefined,
+			undefined,
+			undefined,
+			baseUrl,
 		);
 		const text = await response.text().catch(() => '');
 		if (!response.ok) {
@@ -789,8 +863,9 @@ export class HpEngineClient {
 		body?: BodyInit,
 		contentType?: string,
 		timeoutMs?: number,
+		nodeBaseUrl?: string,
 	): Promise<Response> {
-		const baseUrl = this.getBaseUrl();
+		const baseUrl = nodeBaseUrl ?? this.getBaseUrl();
 		if (!baseUrl) {
 			throw new HpEngineRequestError('N8N_HP_ENGINE_BASE_URL is not configured');
 		}
@@ -801,7 +876,7 @@ export class HpEngineClient {
 		);
 		timer.unref?.();
 		try {
-			return await fetch(`${baseUrl}${path}`, {
+			return await this.engineFetch(`${baseUrl}${path}`, {
 				method,
 				headers: this.getHeaders(contentType),
 				body,

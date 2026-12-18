@@ -99,28 +99,48 @@ export class HpEngineExecutionSync {
 		}
 	}
 
-	/** Syncs one batch. Returns true when the feed has more events waiting. */
+	/**
+	 * Syncs one batch. Returns true when the feed has more events waiting. A clustered engine
+	 * keeps each node's events on that node, so every node is read, each from its own cursor.
+	 */
 	async syncBatch(): Promise<boolean> {
-		const stored = await this.settingsRepository.findByKey(this.cursorKey);
+		if (!this.client.isClustered()) return await this.syncFeed(this.cursorKey);
+		let more = false;
+		for (const nodeUrl of this.client.getNodeBaseUrls()) {
+			try {
+				more = (await this.syncFeed(`${this.cursorKey}.${nodeUrl}`, nodeUrl)) || more;
+			} catch (error) {
+				this.logger.warn('HP Engine execution sync failed for one node; retrying', {
+					node: nodeUrl,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+		}
+		return more;
+	}
+
+	private async syncFeed(cursorKey: string, nodeUrl?: string): Promise<boolean> {
+		const stored = await this.settingsRepository.findByKey(cursorKey);
 		const after = stored ? Number(stored.value) || 0 : 0;
-		const batch = await this.client.listEvents(after, BATCH_LIMIT);
+		const batch = await this.client.listEvents(after, BATCH_LIMIT, nodeUrl);
 		if (batch.gapDetected) {
 			this.logger.warn('HP Engine lifecycle feed skipped events older than its retention', {
 				after,
 			});
 		}
+		// The feed restarted below our cursor (the node lost its events in a restart): read it
+		// from the start again. Runs already recorded are skipped.
+		if (batch.events.length === 0 && after > 0 && batch.nextCursor < after) {
+			await this.settingsRepository.upsertByKey(cursorKey, '0', false, {});
+			return true;
+		}
 
 		for (const event of batch.events) {
 			if (event.kind === 'ended') await this.recordEndedRun(event);
-			await this.settingsRepository.upsertByKey(this.cursorKey, String(event.cursor), false, {});
+			await this.settingsRepository.upsertByKey(cursorKey, String(event.cursor), false, {});
 		}
 		if (batch.events.length === 0 && batch.nextCursor > after) {
-			await this.settingsRepository.upsertByKey(
-				this.cursorKey,
-				String(batch.nextCursor),
-				false,
-				{},
-			);
+			await this.settingsRepository.upsertByKey(cursorKey, String(batch.nextCursor), false, {});
 		}
 		return batch.events.length >= BATCH_LIMIT;
 	}

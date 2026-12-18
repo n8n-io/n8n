@@ -239,6 +239,15 @@ export class EngineConfig {
 	hpEngineBaseUrl: string = '';
 
 	/**
+	 * Comma-separated direct URLs of every node of a clustered HP Engine, for example
+	 * `http://hp-engine-1:8443,http://hp-engine-2:8443,http://hp-engine-3:8443`. A cluster keeps
+	 * deployed workflows and execution events on each node, so n8n deploys to every node and reads
+	 * events from every node. Empty means one engine at `N8N_HP_ENGINE_BASE_URL`.
+	 */
+	@Env('N8N_HP_ENGINE_NODE_URLS')
+	hpEngineNodeUrls: string = '';
+
+	/**
 	 * Bearer token used to authenticate requests to the HP Engine `/_admin/*` endpoints.
 	 */
 	@Env('N8N_HP_ENGINE_ADMIN_TOKEN')

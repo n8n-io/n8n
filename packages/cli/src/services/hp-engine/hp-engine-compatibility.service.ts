@@ -274,6 +274,33 @@ export class HpEngineCompatibilityService {
 	 * Decides if a workflow should route to `wfrt-rs` (`native` only) or fall back to n8n.
 	 * Fails open to n8n if `wfc-rs check` cannot run.
 	 */
+	/**
+	 * The workflow without display-only parameters (`notice` fields). n8n fills every parameter
+	 * with its default when it runs a webhook, notices included; wfc-rs does not know them and
+	 * would send the whole node, and its AI cluster, back to n8n.
+	 */
+	withoutDisplayOnlyParameters<T extends IWorkflowBase>(workflowData: T): T {
+		let changed = false;
+		const nodes = workflowData.nodes.map((node) => {
+			let properties: INodeProperties[];
+			try {
+				properties = this.nodeTypes.getByNameAndVersion(node.type, node.typeVersion).description
+					.properties;
+			} catch {
+				return node;
+			}
+			const notices = properties
+				.filter((p) => p.type === 'notice' && node.parameters && p.name in node.parameters)
+				.map((p) => p.name);
+			if (notices.length === 0) return node;
+			changed = true;
+			const parameters = { ...node.parameters };
+			for (const name of notices) delete parameters[name];
+			return { ...node, parameters };
+		});
+		return changed ? { ...workflowData, nodes } : workflowData;
+	}
+
 	async shouldRouteToHpEngine(
 		workflowData: IWorkflowBase,
 		options?: { installedNodes?: readonly string[] },

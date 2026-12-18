@@ -171,7 +171,9 @@ export class HpEngineDispatcher {
 		if (workflowData.settings?.engineType === 'v2') {
 			return { enabled: true, route: false, reason: 'engine_v2', nodes: [] };
 		}
-		const { route, report } = await this.compatibility.shouldRouteToHpEngine(workflowData);
+		const { route, report } = await this.compatibility.shouldRouteToHpEngine(
+			this.compatibility.withoutDisplayOnlyParameters(workflowData),
+		);
 		const reported = new Set(report.nodes.map((node) => node.name));
 		// Instance-bound nodes are refused before wfc-rs runs, so they have no node report.
 		const instanceBound: HpNodeCompatibilityReport[] = report.fallbackNodes
@@ -208,17 +210,23 @@ export class HpEngineDispatcher {
 		if (!ROUTED_MODES.has(data.executionMode)) return undefined;
 		if (data.workflowData.settings?.engineType === 'v2') return undefined;
 
-		const { route, report } = await this.compatibility.shouldRouteToHpEngine(data.workflowData);
+		const workflowData = this.compatibility.withoutDisplayOnlyParameters(data.workflowData);
+		const { route, report } = await this.compatibility.shouldRouteToHpEngine(workflowData);
 		if (!route) {
 			this.logger.debug('Workflow is not HP-Engine native; falling back to n8n', {
 				workflowId: data.workflowData.id,
 				mode: report.mode,
 				fallbackNodes: report.fallbackNodes,
+				// Why each node falls back, so a fallback can be traced without re-running wfc-rs.
+				reasons: (report.nodes ?? [])
+					.filter((node) => node.status !== 'native')
+					.map((node) => ({ name: node.name, reason: node.reason, details: node.details })),
+				error: report.error,
 			});
 			return undefined;
 		}
 
-		await this.client.ensureWorkflowDeployed(data.workflowData);
+		await this.client.ensureWorkflowDeployed(workflowData);
 		const executionId = createExecutionIdHp();
 		this.recordWorkflowSnapshot(executionId, data.workflowData);
 
@@ -239,8 +247,8 @@ export class HpEngineDispatcher {
 			this.logger.debug('HP Engine does not know the workflow; redeploying', {
 				workflowId: data.workflowData.id,
 			});
-			this.client.forgetDeployment(data.workflowData.id);
-			await this.client.ensureWorkflowDeployed(data.workflowData);
+			this.client.forgetDeployment(workflowData.id);
+			await this.client.ensureWorkflowDeployed(workflowData);
 			await start();
 		}
 
@@ -266,7 +274,8 @@ export class HpEngineDispatcher {
 		if (!this.isEnabled()) return { active: false };
 		if (workflowData.settings?.engineType === 'v2') return { active: false };
 
-		const { route, report } = await this.compatibility.shouldRouteToHpEngine(workflowData);
+		const checked = this.compatibility.withoutDisplayOnlyParameters(workflowData);
+		const { route, report } = await this.compatibility.shouldRouteToHpEngine(checked);
 		if (!route) {
 			this.logger.debug('Trigger workflow is not HP-Engine native; keeping activation on n8n', {
 				workflowId: workflowData.id,
@@ -277,7 +286,7 @@ export class HpEngineDispatcher {
 			return { active: false };
 		}
 
-		await this.client.ensureWorkflowDeployed(workflowData);
+		await this.client.ensureWorkflowDeployed(checked);
 		await this.client.putTriggerConfig(trigger.triggerId, {
 			workflowId: workflowData.id,
 			protocol: trigger.protocol,
