@@ -95,7 +95,7 @@ describe('useUnpublishedByMoveToast', () => {
 		it('should replace the warning with one success toast that links to a review request', async () => {
 			const replacesMoveToast = useUnpublishedByMoveToast().showForWorkflow(
 				{ reviewRequired: true },
-				{ id: 'w1', name: '<b>x</b>' },
+				{ id: 'w1', name: '<b>{link}</b>' },
 				'Team A',
 			);
 
@@ -106,7 +106,9 @@ describe('useUnpublishedByMoveToast', () => {
 			];
 			expect({ type, title }).toEqual({ type: 'success', title: 'Workflow moved to Team A' });
 			const { container, getByRole } = renderComponent({ props: { vnode: shownMessage() } });
-			expect(container).toHaveTextContent('<b>x</b> is unpublished until you request a review');
+			expect(container).toHaveTextContent(
+				'<b>{link}</b> is unpublished until you request a review',
+			);
 			expect(container.querySelector('b')).toBeNull();
 
 			const link = getByRole('link', { name: 'request a review' });

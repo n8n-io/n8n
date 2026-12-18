@@ -27,11 +27,13 @@ export function useUnpublishedByMoveToast() {
 			query: { action: SUBMIT_FOR_REVIEW_ROUTE_ACTION },
 		};
 		// The toast mounts outside the app context, where I18nT cannot resolve the i18n instance.
+		// Split before the name goes in, so a name that contains `{link}` stays text.
 		const [beforeLink, afterLink] = i18n
 			.baseText('workflowReviews.transfer.moved.workflow.message', {
-				interpolate: { name: workflow.name, link: '{link}' },
+				interpolate: { name: '{name}', link: '{link}' },
 			})
-			.split('{link}');
+			.split('{link}')
+			.map((part) => part.replace('{name}', () => workflow.name));
 
 		toast.showMessage({
 			type: 'success',
