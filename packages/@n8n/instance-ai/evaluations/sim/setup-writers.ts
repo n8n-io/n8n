@@ -292,7 +292,9 @@ export const scenarioFaultsSchema = z
 			path: z
 				.string()
 				.optional()
-				.describe('only a call whose URL path ends with this fails ("/v1/pages")'),
+				.describe(
+					'only a call whose URL path ends with this fails ("/v1/pages"); never with a record id',
+				),
 		}),
 	)
 	.describe('Failures the scenario describes. A missing record is not a fault.');
@@ -350,9 +352,10 @@ server error is force_status with its 5xx code; revoked access, an invalid or ex
 "count" is how many of the service's next calls fail; a failure that then recovers is 1. When only the call for one
 record fails (the email to one recipient, the update of one row), give "contains": a text that only that call holds,
 copied exactly from the scenario (the recipient's address, the record's id). A workflow often looks a record up
-before it writes it, and the lookup holds the same text. So when the scenario names the operation that fails (the
-page creation, the message send), also give "path": the end of the URL path of that API call ("/v1/pages"), with no
-record id in it. A missing record is not a fault.
+before it writes it, and the lookup holds the same text. So when the scenario names the operation that fails and
+the URL path of that API call ends with a fixed part (the page creation "/v1/pages", the message send), also give
+"path": that end of the URL path. Leave "path" out when the URL path ends with a record id (the update or the delete
+of one record). A missing record is not a fault.
 
 ${WORLD_FORMAT}`;
 
