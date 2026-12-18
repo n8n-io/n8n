@@ -1,6 +1,6 @@
 import { fireEvent } from '@testing-library/vue';
 import { createComponentRenderer } from '@/__tests__/render';
-import AgentChatBusyNotice from '../components/AgentChatBusyNotice.vue';
+import AgentChatBusyNotice from '@/features/agents/components/AgentChatBusyNotice.vue';
 
 const renderComponent = createComponentRenderer(AgentChatBusyNotice);
 
