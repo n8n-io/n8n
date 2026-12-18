@@ -37,6 +37,7 @@ import type { PrometheusExecutionLimitsMetricsService } from '../execution-limit
 import type { PrometheusLeaseMetricsService } from '../lease-metrics.service';
 import type { PrometheusLicenseMetricsService } from '../license-metrics.service';
 import type { PrometheusSsoLoginMetricsService } from '../sso-login-metrics.service';
+import type { PrometheusModelUsageMetricsService } from '../model-usage-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../memory-guard-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../system-task-metrics.service';
 import type { PrometheusTokenExchangeMetricsService } from '../token-exchange-metrics.service';
@@ -90,6 +91,7 @@ describe('database pool metrics exposition', () => {
 		lease: mock<PrometheusLeaseMetricsService>({ enabled: false }),
 		license: mock<PrometheusLicenseMetricsService>({ enabled: false }),
 		ssoLogin: mock<PrometheusSsoLoginMetricsService>({ enabled: false }),
+		modelUsage: mock<PrometheusModelUsageMetricsService>({ enabled: false }),
 	};
 	let config: GlobalConfig;
 	let metrics: DbConnectionMetrics;
@@ -171,6 +173,7 @@ describe('database pool metrics exposition', () => {
 			disabledCollectors.lease,
 			disabledCollectors.license,
 			disabledCollectors.ssoLogin,
+			disabledCollectors.modelUsage,
 			Container.get(DatabaseIndependentRoutes),
 		);
 		prometheusMetrics.init(server.app);

@@ -58,7 +58,7 @@ describe('grammar', () => {
 		expect(second).toEqual(first);
 	});
 
-	it.each(['smoke', 'branching'])(
+	it.each(['smoke', 'branching', 'loops'])(
 		'makes eligible workflows with valid ports for the "%s" rule set',
 		(name) => {
 			const cases = sample(name);
@@ -77,6 +77,15 @@ describe('grammar', () => {
 		for (const parityCase of sample('smoke')) {
 			expect(parityCase.workflow.nodes.length).toBeLessThanOrEqual(limits.nodes);
 		}
+	});
+
+	it('prints branching workflows with Switch nodes as SDK code', () => {
+		const cases = sample('branching').filter(({ ir }) =>
+			ir.nodes.some((node) => node.via === 'switch'),
+		);
+
+		expect(cases.length).toBeGreaterThan(0);
+		for (const { ir } of cases) expect(toSdkCode(ir)).toContain('n8n-nodes-base.switch');
 	});
 
 	it('counts only the Switch arms that get an output', () => {
@@ -156,7 +165,7 @@ describe('grammar', () => {
 	});
 
 	it('makes cases that the SDK can print as code', () => {
-		for (const parityCase of sample('branching', 3, 20)) {
+		for (const parityCase of sample('loops', 3, 20)) {
 			expect(toSdkCode(parityCase.ir)).toContain("workflow('parity'");
 		}
 	});

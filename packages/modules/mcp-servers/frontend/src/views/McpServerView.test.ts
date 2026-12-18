@@ -26,6 +26,8 @@ const api = vi.hoisted(() => ({
 	getMcpServer: vi.fn(),
 	updateMcpServer: vi.fn(),
 	deleteMcpServer: vi.fn(),
+	revertMcpServer: vi.fn(),
+	unpublishMcpServer: vi.fn(),
 	listMcpServerConnections: vi.fn(),
 	listMcpServerVersions: vi.fn(),
 	listMcpServerPublishEvents: vi.fn(),
@@ -720,6 +722,90 @@ describe('McpServerView', () => {
 			expect(within(modal).getByTestId('mcp-client-setup')).toBeInTheDocument();
 		});
 
+		it('connects to the production URL of a published server without changes, and switches to the test URL', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server,
+				publishState: { ...server.publishState, hasPendingChanges: false },
+			});
+			const user = userEvent.setup();
+			await renderPage();
+
+			await user.click(screen.getByTestId('mcp-server-connect-button'));
+			const modal = await screen.findByTestId('mcp-server-connect-modal');
+			const setupUrl = () =>
+				within(within(modal).getByTestId('mcp-client-setup-steps')).getAllByRole('textbox')[0];
+
+			expect(setupUrl()).toHaveValue('http://localhost:5678/mcp-servers/sales-tools');
+
+			await user.click(within(modal).getByRole('radio', { name: 'Test URL' }));
+
+			expect(setupUrl()).toHaveValue('http://localhost:5678/mcp-servers/sales-tools/preview');
+		});
+
+		it('connects to the test URL of a server that was never published, with Production URL off', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server,
+				publishedSlug: null,
+				publishState: {
+					...server.publishState,
+					status: 'unpublished',
+					hasPendingChanges: true,
+					publishedVersionNumber: null,
+				},
+			});
+			const user = userEvent.setup();
+			await renderPage();
+
+			await user.click(screen.getByTestId('mcp-server-connect-button'));
+			const modal = await screen.findByTestId('mcp-server-connect-modal');
+
+			expect(
+				within(within(modal).getByTestId('mcp-client-setup-steps')).getAllByRole('textbox')[0],
+			).toHaveValue('http://localhost:5678/mcp-servers/sales-tools/preview');
+			expect(within(modal).getByRole('radio', { name: 'Production URL' })).toBeDisabled();
+		});
+
+		it('shows no setup URL to a viewer when the server is unpublished', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server,
+				publishedSlug: null,
+				publishState: {
+					...server.publishState,
+					status: 'unpublished',
+					publishedVersionNumber: null,
+				},
+			});
+			await renderPage(VIEWER);
+
+			await userEvent.click(screen.getByTestId('mcp-server-connect-button'));
+
+			const modal = await screen.findByRole('dialog', { name: 'Connect Sales tools' });
+			expect(modal).toHaveAccessibleDescription('This server is not published yet.');
+			expect(within(modal).queryByTestId('mcp-client-setup')).not.toBeInTheDocument();
+		});
+
+		it('shows only the production URL in the Connect modal to a person who cannot edit the server', async () => {
+			const user = userEvent.setup();
+			await renderPage(VIEWER);
+
+			await user.click(screen.getByTestId('mcp-server-connect-button'));
+			const modal = await screen.findByTestId('mcp-server-connect-modal');
+
+			expect(within(modal).queryByTestId('mcp-server-url-target')).not.toBeInTheDocument();
+			expect(
+				within(within(modal).getByTestId('mcp-client-setup-steps')).getAllByRole('textbox')[0],
+			).toHaveValue('http://localhost:5678/mcp-servers/sales-tools');
+		});
+
+		it('copies the production URL with the published slug while the draft has a new slug', async () => {
+			api.getMcpServer.mockResolvedValue({ ...server, slug: 'revenue-tools' });
+			await renderPage();
+
+			await openMenuItem('Copy server URL');
+
+			expect(copy).toHaveBeenLastCalledWith('http://localhost:5678/mcp-servers/sales-tools');
+		});
+
 		it('records a copy of the server URL from the Connect modal', async () => {
 			const user = userEvent.setup();
 			await renderPage();
@@ -747,6 +833,36 @@ describe('McpServerView', () => {
 
 			expect(await screen.findByTestId('mcp-server-connect-who')).toHaveTextContent(
 				'Only the owner of this personal project can connect.',
+			);
+		});
+
+		it('requires a publish for sharing but not for Connect', async () => {
+			api.getMcpServer.mockResolvedValue({
+				...server,
+				publishedSlug: null,
+				publishState: {
+					...server.publishState,
+					status: 'unpublished',
+					publishedVersionNumber: null,
+				},
+			});
+			route.name = MCP_SERVER_CONNECTIONS_VIEW;
+			await renderPage();
+			const share = await screen.findAllByRole('button', { name: 'Share' });
+			expect(share).toHaveLength(2);
+			await screen.findAllByText('Publish the server first');
+			for (const button of share) {
+				expect(button).toHaveAccessibleDescription('Publish the server first');
+				expect(button).toHaveAttribute('aria-disabled', 'true');
+				await userEvent.click(button);
+			}
+			expect(copy).not.toHaveBeenCalled();
+			for (const button of screen.getAllByRole('button', { name: 'Connect' })) {
+				expect(button).not.toHaveAttribute('aria-disabled');
+			}
+			await userEvent.click(screen.getByRole('button', { name: 'MCP server actions' }));
+			expect(await screen.findByRole('menuitem', { name: 'Copy share link' })).toHaveAttribute(
+				'data-disabled',
 			);
 		});
 
@@ -854,6 +970,7 @@ describe('McpServerView', () => {
 			);
 			await waitFor(() => expect(screen.getByTestId('rename-mcp-server-submit')).toBeEnabled());
 
+			const refreshKeyBefore = screen.getByTestId('mcp-server-contents').dataset.refreshKey;
 			await userEvent.click(screen.getByTestId('rename-mcp-server-submit'));
 
 			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), 'project-1', server.id, {
@@ -866,6 +983,10 @@ describe('McpServerView', () => {
 			// The new URL waits for the publish, so the copied URL is still the one that works.
 			await openMenuItem('Copy server URL');
 			expect(copy).toHaveBeenLastCalledWith('http://localhost:5678/mcp-servers/sales-tools');
+			// The Build tab loads the server again, so its "Server URL" panel shows the new slug.
+			expect(screen.getByTestId('mcp-server-contents').dataset.refreshKey).not.toBe(
+				refreshKeyBefore,
+			);
 			// Mount load + dialog open refresh + post-change reload.
 			expect(api.listMcpServerConnections).toHaveBeenCalledTimes(3);
 		});
@@ -1689,6 +1810,89 @@ describe('McpServerView', () => {
 				refreshKey,
 			);
 			expect(screen.queryByTestId('stub-publish-dialog')).not.toBeInTheDocument();
+		});
+
+		it('takes the server offline only after confirmation and keeps the draft available to publish', async () => {
+			api.getMcpServer.mockResolvedValue(publishedServer);
+			api.unpublishMcpServer.mockResolvedValue({
+				...server,
+				publishedSlug: null,
+				publishState: {
+					...server.publishState,
+					status: 'unpublished',
+					publishedVersionNumber: null,
+				},
+			});
+			await renderPage();
+
+			await userEvent.click(screen.getByRole('button', { name: 'Publish options' }));
+			await userEvent.click(await screen.findByRole('menuitem', { name: 'Unpublish' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Unpublish server?' });
+			expect(api.unpublishMcpServer).not.toHaveBeenCalled();
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Unpublish' }));
+
+			expect(api.unpublishMcpServer).toHaveBeenCalledWith(
+				expect.anything(),
+				'project-1',
+				server.id,
+			);
+			expect(screen.getByRole('button', { name: 'Publish' })).toBeEnabled();
+			expect(screen.queryByTestId('mcp-server-publish-indicator')).not.toBeInTheDocument();
+			expect(dialog).not.toBeInTheDocument();
+			await userEvent.click(screen.getByTestId('mcp-server-connect-button'));
+			const modal = await screen.findByRole('dialog', { name: 'Connect Sales tools' });
+			expect(modal).toHaveAccessibleDescription('This server is not published yet.');
+			expect(within(modal).getByRole('radio', { name: 'Production URL' })).toBeDisabled();
+			expect(
+				within(within(modal).getByTestId('mcp-client-setup-steps')).getAllByRole('textbox')[0],
+			).toHaveValue('http://localhost:5678/mcp-servers/sales-tools/preview');
+		});
+
+		it('restores the published draft and refreshes the tools only after confirmation', async () => {
+			api.revertMcpServer.mockResolvedValue({
+				...server,
+				name: 'Original name',
+				publishState: { ...server.publishState, hasPendingChanges: false },
+			});
+			await renderPage();
+			const contents = screen.getByTestId('mcp-server-contents');
+			const refreshKey = contents.dataset.refreshKey;
+
+			await userEvent.click(screen.getByRole('button', { name: 'Publish options' }));
+			await userEvent.click(await screen.findByRole('menuitem', { name: 'Revert changes' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Revert changes?' });
+			expect(api.revertMcpServer).not.toHaveBeenCalled();
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Revert changes' }));
+
+			expect(api.revertMcpServer).toHaveBeenCalledWith(
+				expect.anything(),
+				'project-1',
+				server.id,
+				server.draftVersionId,
+			);
+			expect(screen.getByTestId('mcp-server-name')).toHaveTextContent('Original name');
+			expect(screen.getByRole('button', { name: 'Published' })).toBeDisabled();
+			expect(contents.dataset.refreshKey).not.toBe(refreshKey);
+			expect(dialog).not.toBeInTheDocument();
+		});
+
+		it('enables Share on the Access tab when a revert restores a working tool', async () => {
+			route.name = MCP_SERVER_CONNECTIONS_VIEW;
+			api.getMcpServer.mockResolvedValueOnce({ ...server, tools: [] });
+			api.getMcpServer.mockResolvedValue(publishedServer);
+			api.revertMcpServer.mockResolvedValue({ ...publishedServer, tools: undefined });
+			await renderPage();
+			const share = screen.getByTestId('mcp-server-share-button');
+			expect(share).toHaveAccessibleDescription('Add a tool first');
+
+			await userEvent.click(screen.getByRole('button', { name: 'Publish options' }));
+			await userEvent.click(await screen.findByRole('menuitem', { name: 'Revert changes' }));
+			const dialog = await screen.findByRole('dialog', { name: 'Revert changes?' });
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Revert changes' }));
+
+			await waitFor(() => expect(share).not.toHaveAttribute('aria-disabled'));
+			await userEvent.click(share);
+			expect(copy).toHaveBeenCalledWith('http://localhost:5678/mcp-share/sales-tools');
 		});
 
 		it('loads the publish state again when a tool change moves the draft', async () => {
