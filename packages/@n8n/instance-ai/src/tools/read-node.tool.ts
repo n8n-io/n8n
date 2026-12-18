@@ -16,7 +16,6 @@ import { DOMAIN_TOOL_IDS } from './tool-ids';
 const SLACK = 'n8n-nodes-base.slack';
 const GMAIL = 'n8n-nodes-base.gmail';
 const NOTION = 'n8n-nodes-base.notion';
-const HTTP_REQUEST = 'n8n-nodes-base.httpRequest';
 
 /**
  * The read operations, by node type and resource. Each node's default resource and
@@ -45,22 +44,18 @@ export const READ_NODE_OPERATIONS: Readonly<
 	},
 };
 
-/** The only hosts an HTTP Request read may call: the Gmail API, for headers the Gmail node drops. */
-export const READ_NODE_HTTP_HOSTS: readonly string[] = [
-	'gmail.googleapis.com',
-	'www.googleapis.com',
-];
-
-/** Why a node run is not a read on the list, or `undefined` when it is. */
+/**
+ * Why a node run is not a read on the list, or `undefined` when it is. The HTTP Request
+ * node is never on the list: its method, pagination and redirect options can each send a
+ * request, with the user's credential, somewhere a check of the URL does not see.
+ */
 export function checkReadOnlyNodeRun(
 	nodeType: string,
 	parameters: Record<string, unknown>,
 ): string | undefined {
-	if (nodeType === HTTP_REQUEST) return checkReadOnlyHttpRequest(parameters);
-
 	const resources = READ_NODE_OPERATIONS[nodeType];
 	if (!resources) {
-		return `read_node runs only ${[...Object.keys(READ_NODE_OPERATIONS), HTTP_REQUEST].join(', ')}.`;
+		return `read_node runs only ${Object.keys(READ_NODE_OPERATIONS).join(', ')}.`;
 	}
 	const { resource, operation } = parameters;
 	if (typeof resource !== 'string' || typeof operation !== 'string') {
@@ -72,24 +67,6 @@ export function checkReadOnlyNodeRun(
 			.map(([name, ops]) => `${name}: ${ops.join(', ')}`)
 			.join('; ');
 		return `${resource} ${operation} is not a read operation read_node allows. Allowed: ${allowed}.`;
-	}
-	return undefined;
-}
-
-function checkReadOnlyHttpRequest(parameters: Record<string, unknown>): string | undefined {
-	const method = parameters.method ?? 'GET';
-	if (method !== 'GET') return 'read_node sends only GET requests.';
-	const { url } = parameters;
-	if (typeof url !== 'string') return 'Set `url` to a fixed Gmail API URL.';
-	let host: string;
-	try {
-		host = new URL(url).host;
-	} catch {
-		// An expression or a relative URL cannot be checked before the run.
-		return 'Set `url` to a full, fixed Gmail API URL, without expressions.';
-	}
-	if (!READ_NODE_HTTP_HOSTS.includes(host)) {
-		return `read_node calls only ${READ_NODE_HTTP_HOSTS.join(', ')}.`;
 	}
 	return undefined;
 }
@@ -120,8 +97,8 @@ const readNodeInputSchema = z.object({
 });
 
 const READ_NODE_DESCRIPTION =
-	"Run one read operation of the Slack, Gmail or Notion node with the user's credential and return the items, " +
-	'or a GET to the Gmail API with the HTTP Request node. Only reads on a fixed list run: channel history and ' +
+	"Run one read operation of the Slack, Gmail or Notion node with the user's credential and return the items. " +
+	'Only reads on a fixed list run: channel history and ' +
 	'replies, message search, Gmail messages and threads, Notion pages, databases and blocks. Set `resource` and ' +
 	"`operation` explicitly. Read the node with `get_node_types` first. Use it to read the user's tools for " +
 	'automation mining; it never posts, sends, updates or deletes.';

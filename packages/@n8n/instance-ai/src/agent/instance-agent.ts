@@ -49,7 +49,7 @@ import type {
 	ModelConfig,
 } from '../types';
 import { withModalSession } from '../utils/modal-session';
-import { createMiningHelperTool } from './mining-helpers';
+import { createMiningHelperTool, miningHelpersEnabled } from './mining-helpers';
 
 function resolveModalSessionModelId(
 	modelId: ModelConfig,
@@ -281,7 +281,13 @@ export async function createInstanceAgent(
 	}
 	applyAgentOutputLimit(agent, modelId, options.maxOutputTokens);
 	// Experiment cleanup (P-GROX-1816 automation mining): read-only helpers for mining runs.
-	if (context.automationMiningEnabled && allOrchestratorTools.has(DOMAIN_TOOL_IDS.READ_NODE)) {
+	if (
+		miningHelpersEnabled({
+			automationMiningEnabled: context.automationMiningEnabled === true,
+			hasReadNode: allOrchestratorTools.has(DOMAIN_TOOL_IDS.READ_NODE),
+			hasWorkspace: orchestrationContext?.workspace !== undefined,
+		})
+	) {
 		agent.tool(createMiningHelperTool(allOrchestratorTools.keys()));
 	}
 	if (hasDeferrableTools) {

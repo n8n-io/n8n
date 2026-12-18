@@ -19,6 +19,19 @@ export const MINING_HELPER_TOOLS: ReadonlySet<string> = new Set([
 	DOMAIN_TOOL_IDS.LIST_CREDENTIALS,
 ]);
 
+/**
+ * Whether this run gets mining helpers. Never with a sandbox workspace: the SDK adds the
+ * workspace tools (write files, run commands) after the blocklist is built, so a helper
+ * would inherit them.
+ */
+export function miningHelpersEnabled(run: {
+	automationMiningEnabled: boolean;
+	hasReadNode: boolean;
+	hasWorkspace: boolean;
+}): boolean {
+	return run.automationMiningEnabled && run.hasReadNode && !run.hasWorkspace;
+}
+
 /** At most this many helpers run for one hand-off call. */
 export const MINING_HELPER_MAX_CHILDREN = 5;
 

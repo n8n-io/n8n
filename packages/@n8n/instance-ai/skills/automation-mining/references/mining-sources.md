@@ -73,13 +73,12 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
   is larger than the limit and shows nothing.
 - **Unit:** the conversation (thread ID).
 - **Maker fields:** the simplified output keeps only From, To, Cc, Bcc and
-  Subject. When the maker matters, read the headers with the HTTP Request node
-  and the user's Gmail credential (`authentication: predefinedCredentialType`),
-  a GET to
-  `https://gmail.googleapis.com/gmail/v1/users/me/messages/<id>?format=metadata&metadataHeaders=From&metadataHeaders=Date&metadataHeaders=Auto-Submitted&metadataHeaders=List-Id&metadataHeaders=Precedence`.
-  `Auto-Submitted` other than `no`, a `List-Id`, `Precedence: bulk`, or a
-  no-reply sender → automated mail. In the user's sent mail, a message sent by
-  one of their workflows often has a fixed subject; check the workflow list.
+  Subject, and `read_node` cannot read the full headers. Tell automated mail
+  by its sender and shape: a no-reply sender, a mailing list or notification
+  address, the same subject every time, no reply typed by a person in the
+  conversation. In the user's sent mail, a message one of their workflows
+  sent often has a fixed subject; check the workflow list. When none of these
+  settles it, write the maker as unknown.
 
 ## Notion
 
@@ -101,6 +100,6 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
 ## Other connected tools
 
 A trail may point at a tool beyond these three, such as Linear or Google
-Drive. `read_node` does not run those nodes. Name the trail in the report and
+Drive. `read_node` does not run those nodes, nor the HTTP Request node. Name the trail in the report and
 in coverage, with what reading it would settle; do not read it with
 `execute_node`.

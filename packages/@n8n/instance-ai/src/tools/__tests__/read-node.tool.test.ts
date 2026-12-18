@@ -16,11 +16,6 @@ describe('checkReadOnlyNodeRun', () => {
 		[GMAIL, { resource: 'message', operation: 'get' }],
 		[NOTION, { resource: 'databasePage', operation: 'getAll' }],
 		[NOTION, { resource: 'block', operation: 'getAll' }],
-		[HTTP_REQUEST, { url: 'https://gmail.googleapis.com/gmail/v1/users/me/messages/1' }],
-		[
-			HTTP_REQUEST,
-			{ method: 'GET', url: 'https://gmail.googleapis.com/gmail/v1/users/me/threads' },
-		],
 	])('allows the read %s %j', (nodeType, parameters) => {
 		expect(checkReadOnlyNodeRun(nodeType, parameters)).toBeUndefined();
 	});
