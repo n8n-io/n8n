@@ -111,7 +111,9 @@ const UNSUPPORTED_AGENT_MODES: Record<string, string> = {
  * only from 1.6 onwards.
  */
 function resolveAgentMode(node: INode) {
-	if (typeof node.parameters?.agent === 'string') return node.parameters.agent;
+	if (typeof node.parameters?.agent === 'string' && node.parameters.agent !== '') {
+		return node.parameters.agent;
+	}
 
 	return node.typeVersion <= 1.5 ? 'conversationalAgent' : 'toolsAgent';
 }
