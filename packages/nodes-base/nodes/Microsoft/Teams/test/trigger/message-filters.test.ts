@@ -753,9 +753,11 @@ describe('message filters', () => {
 				'waits but does not read again under %s after %s, then keeps reading',
 				async (_credential, _label, authentication, failure, waitMs) => {
 					routeMessages({ [messagePath('1')]: failure, [messagePath('2')]: plainMessage });
+					const ctx = ctxWith({ authentication });
+					ctx.getCredentials.mockResolvedValue({ flow: 'agentUser' });
 
 					const { passed } = await filterChangeNotifications.call(
-						ctxWith({ authentication }),
+						ctx,
 						[notification('1'), notification('2')],
 						skipBot,
 					);
@@ -791,6 +793,22 @@ describe('message filters', () => {
 					);
 				},
 			);
+
+			it('reads again under the on-behalf-of flow of Agent ID, where core does not', async () => {
+				const answers = [throttled(), plainMessage];
+				request.mockImplementation(async () => {
+					const answer = answers.shift();
+					if (answer instanceof Error) throw answer;
+					return answer;
+				});
+				const ctx = ctxWith({ authentication: AGENT_ID_AUTH });
+				ctx.getCredentials.mockResolvedValue({ flow: 'onBehalfOf' });
+
+				const { passed } = await filterChangeNotifications.call(ctx, [notification('1')], skipBot);
+
+				expect(readPaths()).toEqual([messagePath('1'), messagePath('1')]);
+				expect(passed).toHaveLength(1);
+			});
 
 			it('pauses the next reads when the retry gets a Retry-After that does not fit', async () => {
 				const m1 = [throttled(1000), throttled(60_000)];

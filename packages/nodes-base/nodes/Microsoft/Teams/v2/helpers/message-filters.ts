@@ -159,8 +159,8 @@ type GraphReader = {
  * Graph GETs that wait and retry once after a 429, a 408, a 5xx or a network error. The waits of
  * one request share {@link RETRY_BUDGET_MS}. A declared wait that does not fit pauses the reads
  * for the rest of the request: more reads would only extend the throttle for the credential.
- * Under Service Principal and Agent ID the reader waits but does not read again, because core
- * already sent the request a second time with a fresh token after the error.
+ * Under Service Principal and Agent ID (not on-behalf-of) the reader waits but does not read
+ * again, because core already sent the request a second time with a fresh token after the error.
  */
 function createGraphReader(this: IWebhookFunctions, retry: boolean): GraphReader {
 	let budgetMs = RETRY_BUDGET_MS;
@@ -331,10 +331,12 @@ export async function filterChangeNotifications(
 	notifications: WebhookNotification[],
 	filters: MessageFilters,
 ): Promise<{ passed: WebhookNotification[]; denied?: NodeApiError; deniedCount: number }> {
-	const reader = createGraphReader.call(
-		this,
-		![SERVICE_PRINCIPAL_AUTH, AGENT_ID_AUTH].includes(getTeamsCredentialType.call(this)),
-	);
+	const type = getTeamsCredentialType.call(this);
+	// Core does not send a failed request again for the on-behalf-of flow: it has no token to renew.
+	const coreResends =
+		type === SERVICE_PRINCIPAL_AUTH ||
+		(type === AGENT_ID_AUTH && (await this.getCredentials(type)).flow !== 'onBehalfOf');
+	const reader = createGraphReader.call(this, !coreResends);
 	let userId: string | undefined;
 	if (filters.mentionsMe) {
 		// Read for each batch, not stored: a reconnected credential can belong to another user.

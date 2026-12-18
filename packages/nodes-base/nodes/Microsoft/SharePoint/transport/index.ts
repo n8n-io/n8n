@@ -119,6 +119,7 @@ type GraphRequestError = {
 	statusCode?: string | number | null;
 	message?: string;
 	code?: string;
+	headers?: IDataObject;
 	error?: { error?: GraphRequestError };
 };
 
@@ -214,8 +215,11 @@ function delegatedApiError(this: SharePointContext, error: GraphRequestError): N
 		errorOptions.httpCode = '403';
 	} else if (error.error?.error) {
 		const httpCode = error.statusCode;
+		// The Graph body that replaces the error has no headers. Keep the wait of a 429.
+		const { retryAfterMs: ms } = retryabilityFromError(error);
 		error = error.error.error;
 		error.statusCode = httpCode;
+		if (ms !== undefined) error.headers = { 'retry-after': `${Math.ceil(ms / 1000)}` };
 		errorOptions.message = error.message;
 
 		if (error.code && NOT_FOUND_CODES.includes(error.code)) {

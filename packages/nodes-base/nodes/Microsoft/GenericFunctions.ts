@@ -15,12 +15,10 @@ export function stampItemIndexOnError(error: unknown, itemIndex: number): unknow
 }
 
 /**
- * The item that the node works on. A credential field can be an expression on the
- * item (the user token of the Microsoft Entra Agent ID credential), so the request
- * must name the item. Without it, core resolves the credential for item 0.
- * ponytail: the index reaches the OneDrive and SharePoint transports through this
- * map, not through about 50 call signatures. Pass it as an argument when these nodes
- * get their own PRs.
+ * The item that the node works on. A credential field can be an expression on the item (the
+ * user token of the Agent ID credential). Without the item, core resolves it for item 0.
+ * ponytail: the index reaches the OneDrive and SharePoint transports through this map, not
+ * through about 50 call signatures. Pass it as an argument when these nodes get their own PRs.
  */
 const currentItemIndexes = new WeakMap<object, number>();
 
@@ -33,9 +31,8 @@ export function getCurrentItemIndex(context: object): number | undefined {
 }
 
 /**
- * True when the credential gives an app-only token: the Service Principal credential,
- * and the Microsoft Entra Agent ID credential when it acts as the agent identity.
- * The other flows of the Agent ID credential give a delegated token.
+ * True when the credential gives an app-only token: the Service Principal credential, and the
+ * Agent ID credential when it acts as the agent identity. Its other flows give a delegated token.
  */
 export function isAppOnlyCredential(
 	credentialType: string,

@@ -28,13 +28,11 @@ const MANAGED_IDENTITY = 'managedIdentity';
 const GUID = /^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/;
 
 /**
- * Gets an access token for one agent identity of an agent identity blueprint.
- *
- * The blueprint holds the credential. It gets a token that names the agent identity,
- * and the agent identity uses that token as its client assertion. In the agent user
- * flow, the agent identity then signs in as its own user account. In the on-behalf-of
- * flow, it exchanges the token of a signed-in user for a token that acts as that user.
- *
+ * Gets an access token for one agent identity of an agent identity blueprint. The blueprint
+ * holds the credential. It gets a token that names the agent identity, and the agent identity
+ * uses that token as its client assertion. In the agent user flow, the agent identity then signs
+ * in as its own user account. In the on-behalf-of flow, it exchanges the token of a signed-in
+ * user for a token that acts as that user.
  * Exported for unit testing and for consumers that cannot run `preAuthentication`.
  */
 export async function getAgentAccessToken(
@@ -79,8 +77,7 @@ export async function getAgentAccessToken(
 
 	const tokenUrl = `${LOGIN_HOST}/${tenantId}/oauth2/v2.0/token`;
 
-	// With a managed identity, its token is the client assertion of the blueprint. The
-	// blueprint must have a federated credential that trusts this identity.
+	// With a managed identity, its token is the client assertion of the blueprint.
 	const clientAuthentication = isManagedIdentity
 		? assertionFields(
 				await getAzureManagedIdentityToken(TOKEN_EXCHANGE_AUDIENCE, managedIdentityClientId),

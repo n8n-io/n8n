@@ -1,3 +1,4 @@
+import { retryabilityFromError } from '@n8n/backend-network';
 import type { IExecuteFunctions, INode } from 'n8n-workflow';
 import { NodeApiError, requestPath } from 'n8n-workflow';
 import type { Mock, Mocked } from 'vitest';
@@ -451,12 +452,13 @@ describe('Microsoft SharePoint v2 Transport', () => {
 	});
 
 	/** A failed request as core's `requestWithAuthentication` throws it. */
-	const coreError = (statusCode: number, code: string) =>
+	const coreError = (statusCode: number, code: string, headers: Record<string, string> = {}) =>
 		new NodeApiError(
 			mockNode,
 			Object.assign(new Error(`${statusCode} - {}`), {
 				statusCode,
 				error: { error: { code, message: 'Graph text' } },
+				response: { headers },
 			}) as never,
 		);
 
@@ -517,6 +519,20 @@ describe('Microsoft SharePoint v2 Transport', () => {
 				).rejects.toThrow(/the signed-in account may not have access/);
 			},
 		);
+
+		it('should keep the Retry-After wait of a 429 for the agent user flow of Agent ID', async () => {
+			setParams({ authentication: AGENT_ID_AUTH, resource: 'list', operation: 'get' });
+			ctx.getCredentials.mockResolvedValue({ flow: 'agentUser' });
+			mockRequestWithAuthentication.mockRejectedValue(
+				coreError(429, 'TooManyRequests', { 'retry-after': '15' }),
+			);
+
+			const thrown = await microsoftApiRequest
+				.call(ctx, 'GET', requestPath`/v1.0/sites/s/lists/l`)
+				.catch((error: unknown) => error);
+
+			expect(retryabilityFromError(thrown).retryAfterMs).toBe(15000);
+		});
 
 		it('should give "<resource> not found" for the agent user flow of Agent ID', async () => {
 			setParams({ authentication: AGENT_ID_AUTH, resource: 'list', operation: 'get' });

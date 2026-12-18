@@ -59,7 +59,6 @@ function aadstsCode(response: unknown): string {
 /**
  * POSTs one token request to a Microsoft Entra token endpoint and returns the raw
  * `access_token`. The fields are sent in the given order.
- *
  * With a `tokenName`, a refused request rejects with the name and the AADSTS number
  * of the refusal. Without it, an HTTP error status rejects as the HTTP client does.
  */
