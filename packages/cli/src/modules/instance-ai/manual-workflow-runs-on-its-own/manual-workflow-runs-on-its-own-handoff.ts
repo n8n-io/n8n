@@ -29,7 +29,7 @@ The user has a workflow that works, but it runs only when they click Execute. Th
    - If the user writes their own answer, use exactly what they wrote. If it leaves something open or is unclear, ask once more about that part only. Use the time zone of the workflow, and say it when you confirm.
 3. **Replace** the manual trigger with the trigger the user picked. Do not keep the manual trigger next to it: the Execute button still tests a workflow without one.
 4. Test the whole workflow once. If the new trigger needs a credential, set it up with the user first. If the test fails, find the cause, fix it, and test again.
-5. When the test passes, say in one sentence when it will run, with the schedule the user chose (for example, "It will run every Monday at 9:00, Berlin time"). Then say that it starts running when they publish it with the **Publish** button below. Do not say more about publishing: the card with the button explains it.
+5. When the test passes, say in one sentence when it will run, with the schedule the user chose (for example, "It will run every Monday at 9:00, Berlin time"). Then say that it starts running when they publish it with the **Publish** button below, and that publishing does not make the workflow public.
 
 ## Rules
 
