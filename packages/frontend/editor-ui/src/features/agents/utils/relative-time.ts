@@ -160,7 +160,7 @@ export function formatWakeupStatusLabel(
 	const wakeAt = new Date(iso);
 	if (Number.isNaN(wakeAt.getTime())) return '';
 	const diffMs = wakeAt.getTime() - now.getTime();
-	if (diffMs > 0) {
+	if (diffMs > 0 && options?.pending !== false) {
 		return i18n.baseText('agentSessions.waiting.wakingUpIn', {
 			interpolate: { duration: formatFutureDuration(diffMs) },
 		});

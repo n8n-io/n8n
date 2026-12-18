@@ -30,6 +30,7 @@ const props = defineProps<{
 	sessionEnd: number;
 	visibleKinds: Set<string>;
 	selectedIndex: number | null;
+	pendingWakeupIds?: ReadonlySet<string>;
 }>();
 
 const SCROLL_PADDING = 48;
@@ -160,12 +161,25 @@ function popoverName(item: TimelineItem): string {
 			return truncate(item.content ?? '', 80);
 		case 'skill':
 			return (
-				item.skillName ?? resolveToolNameForDisplay(item.toolName, i18n, item.toolOutput, now.value)
+				item.skillName ??
+				resolveToolNameForDisplay(
+					item.toolName,
+					i18n,
+					item.toolOutput,
+					now.value,
+					props.pendingWakeupIds,
+				)
 			);
 		case 'memory':
 			return memoryTimelineName(item, i18n);
 		case 'tool': {
-			return resolveToolNameForDisplay(item.toolName, i18n, item.toolOutput, now.value);
+			return resolveToolNameForDisplay(
+				item.toolName,
+				i18n,
+				item.toolOutput,
+				now.value,
+				props.pendingWakeupIds,
+			);
 		}
 		case 'workflow':
 			return item.workflowName ?? formatToolNameForDisplay(item.toolName);
