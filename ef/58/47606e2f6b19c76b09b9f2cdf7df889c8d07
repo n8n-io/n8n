@@ -1,0 +1,30 @@
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  s_aa708fed8e29dc::t_f071a271f6c5a2 1523-1524,1663,1742-1743
+packages/cli/src/modules/promotions.ee/promotion-review-changes.service.ts
+  s_aa708fed8e29dc::t_d0d6eeefc4cdc5 275,277
+packages/@n8n/api-types/src/dto/promotions/promotion-preview.dto.ts
+  s_aa708fed8e29dc::t_d0d6eeefc4cdc5 289-290
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_aa708fed8e29dc::t_d0d6eeefc4cdc5 787,841
+packages/cli/src/modules/promotions.ee/promotion-change.service.ts
+  s_aa708fed8e29dc::t_d0d6eeefc4cdc5 215,229,237,312,314
+  s_aa708fed8e29dc::t_ccee04f8cb254b 421,424-431,433
+packages/modules/promotions/frontend/src/components/preview/PromotionChangeCard.test.ts
+  s_aa708fed8e29dc::t_24bc88e90ca10b 241-259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "ef5847606e2f6b19c76b09b9f2cdf7df889c8d07",
+  "prompts": {},
+  "sessions": {
+    "s_aa708fed8e29dc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "97e3a95c-e95b-4b27-86b6-005151c9198e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
