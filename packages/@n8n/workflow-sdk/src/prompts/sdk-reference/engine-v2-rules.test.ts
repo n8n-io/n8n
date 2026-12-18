@@ -22,9 +22,18 @@ describe('getEngineV2BuildRules', () => {
 		}
 	});
 
-	it('names the AI nodes that engine v2 runs, as exceptions to the package prefix', () => {
-		expect(rules).toContain(
-			'- Engine v2 runs the AI Agent (`@n8n/n8n-nodes-langchain.agent`) of version 3 or later. Its sub-nodes can only be these, by SDK helper: `languageModel()`: every node whose type starts with `@n8n/n8n-nodes-langchain.lmChat`; `tool()`: `@n8n/n8n-nodes-langchain.toolCalculator`, `n8n-nodes-base.httpRequestTool`.',
+	it('names the AI Agent and the sub-nodes that engine v2 does not run', () => {
+		const line = rules.split('\n').find((text) => text.includes('Engine v2 runs the AI Agent'));
+		expect(line).toContain(
+			'of version 3 or later. It runs every sub-node of the AI Agent except these',
+		);
+		expect(line).toContain('with every SDK helper: `@n8n/n8n-nodes-langchain.toolWorkflow`');
+		expect(line).toContain(
+			'every node whose type matches `n8n-nodes-base.*HitlTool` (`*` is any text)',
+		);
+		expect(line).toContain('`memory()`: every node');
+		expect(line).toContain(
+			'`tool()`: every node whose type starts with `@n8n/n8n-nodes-langchain.vectorStore`',
 		);
 	});
 

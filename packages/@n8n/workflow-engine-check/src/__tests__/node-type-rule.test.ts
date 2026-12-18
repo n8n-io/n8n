@@ -190,7 +190,7 @@ describe('isNodeTypeSupported', () => {
 	it.each([
 		['an AI node, through the package prefix', '@n8n/n8n-nodes-langchain.chainLlm'],
 		['the deprecated HTTP Request tool', '@n8n/n8n-nodes-langchain.toolHttpRequest'],
-		['a language model that is not a chat model', '@n8n/n8n-nodes-langchain.lmOpenAi'],
+		['a chat model in the main flow', '@n8n/n8n-nodes-langchain.lmChatOpenAi'],
 		['a community node', 'n8n-nodes-acme.example'],
 		['a type with no package', 'example'],
 	])('refuses %s', (_case, type) => {
@@ -201,14 +201,34 @@ describe('isNodeTypeSupported', () => {
 		'n8n-nodes-base.set',
 		'n8n-nodes-base.webhook',
 		'n8n-nodes-base.splitInBatches',
-		// The AI nodes of `ai-node-allowlist.ts`. The sub-node rules check where they connect.
+		// The sub-node rules check the version of the AI Agent.
 		'@n8n/n8n-nodes-langchain.agent',
-		'@n8n/n8n-nodes-langchain.lmChatOpenAi',
-		'@n8n/n8n-nodes-langchain.lmChatAnthropic',
-		'@n8n/n8n-nodes-langchain.toolCalculator',
-		'n8n-nodes-base.httpRequestTool',
 	])('accepts %s', (type) => {
 		expect(isNodeTypeSupported(type)).toBe(true);
+	});
+
+	it.each([
+		['@n8n/n8n-nodes-langchain.lmChatOpenAi', 'ai_languageModel'],
+		['@n8n/n8n-nodes-langchain.toolCalculator', 'ai_tool'],
+		['@n8n/n8n-nodes-langchain.toolThink', 'ai_tool'],
+		['n8n-nodes-base.slackTool', 'ai_tool'],
+	])('accepts the sub-node %s on %s', (type, connectionType) => {
+		expect(isNodeTypeSupported(type, connectionType)).toBe(true);
+	});
+
+	it.each([
+		['@n8n/n8n-nodes-langchain.toolWorkflow', 'ai_tool'],
+		['@n8n/n8n-nodes-langchain.memoryBufferWindow', 'ai_memory'],
+		['@n8n/n8n-nodes-langchain.lmOpenAi', 'ai_languageModel'],
+		['n8n-nodes-base.messageAnAgentTool', 'ai_tool'],
+		['n8n-nodes-acme.acmeTool', 'ai_tool'],
+	])('refuses the sub-node %s on %s', (type, connectionType) => {
+		expect(isNodeTypeSupported(type, connectionType)).toBe(false);
+	});
+
+	it('uses the node-type rule for the main connection type', () => {
+		expect(isNodeTypeSupported('@n8n/n8n-nodes-langchain.chainLlm', 'main')).toBe(false);
+		expect(isNodeTypeSupported('n8n-nodes-base.set', 'main')).toBe(true);
 	});
 
 	// The editor asks before the node exists, so the answer must match what the check says later.
