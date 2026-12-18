@@ -32,11 +32,12 @@ import { countBy, noBlockedReasons, safeTrack, telemetryBackend } from './safe-t
 import { SimulationBackendRegistry } from './simulation-backend-registry';
 import { SimulationSession } from './simulation-session';
 import { SIMULATOR_BACKENDS, TestChatSimulatorFlag } from './test-chat-simulator-flag';
-import type {
-	SimulatedAgent,
-	SimulatedTool,
-	SimulationBackend,
-	SimulationWorld,
+import {
+	type SimulatedAgent,
+	type SimulatedTool,
+	type SimulationBackend,
+	type SimulationWorld,
+	SimulatorUnavailableError,
 } from './tool-simulation.contracts';
 import type { TestChatSimulatorChoice } from '../types/test-chat-simulator';
 
@@ -357,7 +358,10 @@ export class SimulationSessionService {
 					...(choice.providers ? { providers: choice.providers } : {}),
 				});
 			} catch (error) {
-				unavailableDetail = 'The simulator could not start.';
+				unavailableDetail =
+					error instanceof SimulatorUnavailableError
+						? error.message
+						: 'The simulator could not start.';
 				this.logger.warn('[SafeTesting] Failed to open a simulated world', {
 					agentId: input.agentId,
 					error: error instanceof Error ? error.message : String(error),
