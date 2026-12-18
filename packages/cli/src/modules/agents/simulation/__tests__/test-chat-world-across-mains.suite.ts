@@ -2,7 +2,11 @@ import type { Agent as RuntimeAgent, BuiltTool } from '@n8n/agents';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { AGENT_TEST_CHAT_SIMULATOR_FLAG } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import { PostHogClient, type CredentialsFinderService } from '@n8n/backend-services';
+import {
+	PostHogClient,
+	type CredentialsFinderService,
+	type TelemetryProxy,
+} from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { AgentsConfig, GlobalConfig } from '@n8n/config';
 import {
@@ -257,6 +261,7 @@ export function describeTestChatAcrossMains(
 				workflowRepository,
 				mock<ChatIntegrationRegistry>(),
 				mock<CredentialsFinderService>(),
+				mock<TelemetryProxy>(),
 				simulatorFlag,
 			);
 			const connected = shared && worldStore.connect ? worldStore.connect(shared) : shared;
@@ -278,7 +283,7 @@ export function describeTestChatAcrossMains(
 				name,
 				gym,
 				sessions,
-				commit: new HeldActionCommitService(logger, sessions, runtimeCache),
+				commit: new HeldActionCommitService(logger, sessions, runtimeCache, mock<TelemetryProxy>()),
 				replay,
 			};
 			mains.push(main);

@@ -17,6 +17,8 @@ export type ServiceAccountResponse = {
 	clientId: string | null;
 	/** A disabled account cannot act. An admin can enable it again. */
 	disabled: boolean;
+	/** The last login with any credential of the account. Null when it never logged in. */
+	lastUsedAt: string | null;
 	createdAt: string;
 	/** Null when n8n created the account, or when its creator was deleted. */
 	createdBy: ServiceAccountCreator | null;

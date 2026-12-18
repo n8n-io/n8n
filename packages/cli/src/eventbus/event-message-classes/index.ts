@@ -120,6 +120,7 @@ export const eventNamesAudit = [
 	'n8n.audit.workflow.unarchived',
 	'n8n.audit.agent.archived',
 	'n8n.audit.mcp-server.published',
+	'n8n.audit.mcp-server.unpublished',
 	'n8n.audit.agent.unarchived',
 	'n8n.audit.agent.service-account.created',
 	'n8n.audit.agent.service-account.deleted',
