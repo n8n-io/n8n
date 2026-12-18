@@ -50,6 +50,9 @@ import {
 import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import { useCanvasStore } from '@/app/stores/canvas.store';
+import { useNpsSurveyStore } from '@/app/stores/npsSurvey.store';
+import { useUIStore } from '@/app/stores/ui.store';
+import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import { DEFAULT_NODE_SIZE, snapPositionToGrid } from '@/app/utils/nodeViewUtils';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import type { EngineCompatibilityReason } from '@n8n/frontend-module-engine-v2';
@@ -59,11 +62,15 @@ import { usePostHog } from '@/app/stores/posthog.store';
 import { lazyModalLoaders, type LazyModalKey } from '@/app/modals/lazyModals';
 import {
 	DUPLICATE_MODAL_KEY,
+	NPS_SURVEY_MODAL_KEY,
+	TIME,
 	WORKFLOW_PUBLISH_MODAL_KEY,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	WORKFLOW_SHARE_MODAL_KEY,
 } from '@/app/constants';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
+
+vi.mock('@n8n/rest-api-client/api/npsSurvey');
 
 const mockMcpJsonNudgeGate = vi.hoisted(() => vi.fn());
 // Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
@@ -1268,6 +1275,46 @@ describe('NodeView', () => {
 
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
 		await waitFor(() => expect(queryByRole('dialog', about)).not.toBeInTheDocument());
+	});
+
+	describe('NPS survey', () => {
+		beforeEach(() => {
+			vi.useFakeTimers();
+			useSettingsStore().settings.telemetry = { enabled: true };
+			useNpsSurveyStore().setupNpsSurveyOnLogin('1', {
+				userActivated: true,
+				userActivatedAt: Date.now() - 4 * TIME.DAY,
+			});
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it.each([
+			{ save: 'first save', isFirstSave: true, nodes: [createTestNode()] },
+			{ save: 'save of an empty canvas', isFirstSave: false, nodes: [] },
+		])('does not interrupt the $save', async ({ isFirstSave, nodes }) => {
+			workflowDocumentStore.setNodes(nodes);
+			renderNodeView();
+			canvasEventBus.emit('saved:workflow', { isFirstSave });
+			await vi.advanceTimersByTimeAsync(15_000);
+
+			expect(useUIStore().activeModals).not.toContain(NPS_SURVEY_MODAL_KEY);
+		});
+
+		it('waits for the user to stop editing after a later save', async () => {
+			workflowDocumentStore.addNode(createTestNode());
+			renderNodeView();
+			canvasEventBus.emit('saved:workflow', { isFirstSave: false });
+			await vi.advanceTimersByTimeAsync(6_000);
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+			await vi.advanceTimersByTimeAsync(6_000);
+			expect(useUIStore().activeModals).not.toContain(NPS_SURVEY_MODAL_KEY);
+
+			await vi.advanceTimersByTimeAsync(4_000);
+			expect(useUIStore().activeModals).toContain(NPS_SURVEY_MODAL_KEY);
+		});
 	});
 
 	describe('Modal prefetch', () => {

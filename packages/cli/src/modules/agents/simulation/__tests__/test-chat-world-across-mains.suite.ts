@@ -223,7 +223,13 @@ export function describeTestChatAcrossMains(
 			const gymProvider = new AgentSimulationGymProvider();
 			gymProvider.bind(gym);
 			const registry = new SimulationBackendRegistry();
-			const backend = new GymSimulationBackend(gymProvider, logger);
+			// No LLM mock in the registry, so a call that the Gym cannot serve is blocked.
+			const backend = new GymSimulationBackend(
+				gymProvider,
+				logger,
+				registry,
+				mock<TelemetryProxy>(),
+			);
 			registry.register(backend);
 			const simulatorFlag = new TestChatSimulatorFlag(
 				new PostHogClient(

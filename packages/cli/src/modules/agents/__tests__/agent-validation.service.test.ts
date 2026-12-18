@@ -3130,4 +3130,99 @@ describe('human review validation', () => {
 			]),
 		);
 	});
+
+	describe('built-in tool names', () => {
+		const readFileNodeTool = {
+			type: 'node' as const,
+			name: 'read_file',
+			node: {
+				nodeType: 'n8n-nodes-base.httpRequest',
+				nodeTypeVersion: 1,
+				nodeParameters: {},
+			},
+		};
+
+		const validateWith = async (
+			scope: 'publish' | 'runtime',
+			tools: unknown[],
+			vectorStores: unknown[] = [],
+		) => {
+			const { service, agentRepository, nodeTypes } = makeService();
+			nodeTypes.getByNameAndVersion.mockReturnValue({
+				description: { properties: [] },
+			} as never);
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({ ...runnableConfig, tools, vectorStores } as never),
+			);
+			return await service.validateAgentConfiguration(
+				agentId,
+				projectId,
+				makeCredentialProvider([{ id: 'openai-main', type: 'openAiApi' }]),
+				scope,
+			);
+		};
+
+		it('reports a tool named like a built-in tool on publish', async () => {
+			const result = await validateWith('publish', [readFileNodeTool]);
+
+			expect(result.issues).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						code: 'invalid_value',
+						path: 'tools.0.name',
+						capability: { kind: 'tool', id: 'read_file', index: 0, toolType: 'node' },
+					}),
+				]),
+			);
+		});
+
+		it('keeps agents saved with a built-in tool name runnable at runtime', async () => {
+			const result = await validateWith('runtime', [readFileNodeTool]);
+
+			expect(result.issues).not.toEqual(
+				expect.arrayContaining([expect.objectContaining({ path: 'tools.0.name' })]),
+			);
+		});
+
+		const textVectorStore = {
+			provider: 'qdrant',
+			name: 'text',
+			credential: 'qdrant-cred',
+			useWhen: 'Search text',
+			embedding: { model: 'openai/text-embedding-3-small', credential: 'embed-cred' },
+			collectionName: 'text',
+		};
+
+		it('reports a vector store whose tool name is a built-in tool name on publish', async () => {
+			const result = await validateWith('publish', [], [textVectorStore]);
+
+			expect(result.issues).toEqual(
+				expect.arrayContaining([
+					{
+						code: 'invalid_value',
+						path: 'vectorStores.0.name',
+						capability: { kind: 'vectorStore', id: 'text', index: 0 },
+					},
+				]),
+			);
+		});
+
+		it('does not report a vector store with a built-in tool name at runtime', async () => {
+			const result = await validateWith('runtime', [], [textVectorStore]);
+
+			expect(result.issues).not.toEqual(
+				expect.arrayContaining([expect.objectContaining({ path: 'vectorStores.0.name' })]),
+			);
+		});
+
+		it('still reports a tool catalog name at runtime', async () => {
+			const result = await validateWith('runtime', [{ type: 'custom', id: 'find_tools' }]);
+
+			expect(result.issues).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ code: 'invalid_value', path: 'tools.0.id' }),
+				]),
+			);
+		});
+	});
 });
