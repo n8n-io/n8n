@@ -26,6 +26,8 @@ import type {
 	HpExecutionMode,
 	HpExecutionRecord,
 	HpExecutionStatus,
+	HpNodeCompatibilityReport,
+	HpRoutingExplanation,
 	HpTriggerAckMode,
 	HpTriggerBrokerProtocol,
 } from './hp-engine.types';
@@ -150,6 +152,39 @@ export class HpEngineDispatcher {
 			this.engineConfig.hpEngineBaseUrl.length > 0 &&
 			this.engineConfig.hpEngineWfcBinaryPath.length > 0
 		);
+	}
+
+	/**
+	 * Explains where a workflow would run, for the editor canvas: the same checks as
+	 * `tryRouteAndRun`, plus the per-node compiler report.
+	 */
+	async explainRouting(workflowData: IWorkflowBase): Promise<HpRoutingExplanation> {
+		if (!this.isEnabled()) return { enabled: false, route: false, reason: 'disabled', nodes: [] };
+		if (workflowData.settings?.engineType === 'v2') {
+			return { enabled: true, route: false, reason: 'engine_v2', nodes: [] };
+		}
+		const { route, report } = await this.compatibility.shouldRouteToHpEngine(workflowData);
+		const reported = new Set(report.nodes.map((node) => node.name));
+		// Instance-bound nodes are refused before wfc-rs runs, so they have no node report.
+		const instanceBound: HpNodeCompatibilityReport[] = report.fallbackNodes
+			.filter((name) => !reported.has(name))
+			.map((name) => {
+				const node = workflowData.nodes.find((n) => n.name === name);
+				return {
+					name,
+					type: node?.type ?? '',
+					typeVersion: node?.typeVersion ?? null,
+					status: 'fallback',
+					reason: 'instance_bound',
+					details: 'Needs state that only this n8n instance holds (sub-workflow or evaluation)',
+				};
+			});
+		return {
+			enabled: true,
+			route,
+			reason: route ? null : (report.error ?? 'fallback_nodes'),
+			nodes: [...report.nodes, ...instanceBound],
+		};
 	}
 
 	/**

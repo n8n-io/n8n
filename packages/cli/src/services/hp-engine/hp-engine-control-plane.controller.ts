@@ -7,6 +7,10 @@ import { Post, RestController } from '@n8n/decorators';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import type { Request, Response } from 'express';
 import { Credentials } from 'n8n-core';
+import type { IWorkflowBase } from 'n8n-workflow';
+
+import { HpEngineDispatcher } from './hp-engine-dispatcher.service';
+import type { HpRoutingExplanation } from './hp-engine.types';
 
 /** How long `wfrt-rs` may cache a resolved credential before asking again. */
 const CREDENTIAL_TTL_SECONDS = 60;
@@ -32,7 +36,29 @@ export class HpEngineControlPlaneController {
 		private readonly logger: Logger,
 		private readonly engineConfig: EngineConfig,
 		private readonly credentialsRepository: CredentialsRepository,
+		private readonly dispatcher: HpEngineDispatcher,
 	) {}
+
+	/**
+	 * Tells the editor whether the workflow on the canvas would run on the HP Engine, and
+	 * which nodes keep it on n8n. Takes the unsaved canvas state, so the answer follows edits.
+	 * Reads nothing from the database: any signed-in user may ask.
+	 */
+	@Post('/compatibility')
+	async compatibility(req: Request): Promise<HpRoutingExplanation> {
+		const body = (req.body ?? {}) as Record<string, unknown>;
+		if (!Array.isArray(body.nodes) || typeof body.connections !== 'object' || !body.connections) {
+			throw new BadRequestError('nodes and connections are required');
+		}
+		const workflowData = {
+			id: typeof body.id === 'string' && body.id ? body.id : 'canvas',
+			name: typeof body.name === 'string' ? body.name : 'canvas',
+			nodes: body.nodes,
+			connections: body.connections,
+			settings: typeof body.settings === 'object' && body.settings ? body.settings : {},
+		} as unknown as IWorkflowBase;
+		return await this.dispatcher.explainRouting(workflowData);
+	}
 
 	@Post('/internal/credentials/resolve', { skipAuth: true })
 	async resolveCredential(req: Request, res: Response) {

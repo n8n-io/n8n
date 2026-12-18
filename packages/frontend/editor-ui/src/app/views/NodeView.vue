@@ -22,6 +22,7 @@ import FocusSidebar from '@/app/components/FocusSidebar.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import CanvasRunWorkflowButton from '@/features/workflows/canvas/components/elements/buttons/CanvasRunWorkflowButton.vue';
+import HpEngineCanvasBadge from '@/features/workflows/hpEngine/HpEngineCanvasBadge.vue';
 import { useI18n } from '@n8n/i18n';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
@@ -2284,6 +2285,7 @@ onBeforeUnmount(() => {
 			/>
 			<div v-if="!isCanvasReadOnly || canExecuteOnCanvas" :class="$style.executionButtonsContainer">
 				<div :class="$style.executionButtons">
+					<HpEngineCanvasBadge v-if="!isCanvasReadOnly" />
 					<CanvasRunWorkflowButton
 						v-if="isRunWorkflowButtonVisible"
 						:disabled-reason="unusableCredentialReason"

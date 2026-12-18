@@ -23,6 +23,7 @@ import { useNodeCredentialTypeRestrictions } from '@/features/credentials/compos
 import { usePastRunRestrictions } from '@/app/composables/usePastRunRestrictions';
 import CanvasNodeStatusMark from './CanvasNodeStatusMark.vue';
 import CanvasNodeRestrictionHint from './CanvasNodeRestrictionHint.vue';
+import { useHpEngineStore } from '@/features/workflows/hpEngine/hpEngine.store';
 const {
 	size = 'large',
 	spinnerScrim = false,
@@ -58,6 +59,9 @@ const {
 	deprecatedReplacementName,
 } = useCanvasNode();
 const renderData = injectCanvasRenderData();
+const hpEngineStore = useHpEngineStore();
+// Set when this node keeps the canvas workflow off the HP engine.
+const hpEngineBlocker = computed(() => hpEngineStore.blockingNodes.get(name.value));
 
 const deprecatedTooltip = computed(() =>
 	deprecatedReplacementName.value
@@ -256,6 +260,19 @@ const groupedExecutionErrors = computed(() => {
 				/>
 			</template>
 			<N8nIcon icon="triangle-alert" :size="size" />
+		</N8nTooltip>
+	</div>
+	<div
+		v-else-if="hpEngineBlocker"
+		:class="[...commonClasses, $style.warning]"
+		data-test-id="node-hp-engine-fallback"
+	>
+		<N8nTooltip :show-after="300" placement="bottom">
+			<template #content>
+				<div>Can't run on the HP engine, so this workflow runs on n8n.</div>
+				<div>{{ hpEngineBlocker.details ?? hpEngineBlocker.reason }}</div>
+			</template>
+			<N8nIcon icon="zap" :size="size" />
 		</N8nTooltip>
 	</div>
 	<div v-else-if="executionStatus === 'unknown'" :class="hasHint ? commonClasses : undefined">

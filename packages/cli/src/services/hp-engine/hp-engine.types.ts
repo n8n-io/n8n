@@ -175,3 +175,14 @@ export interface HpTriggerHeartbeatResult {
 	health?: string;
 	reason?: string;
 }
+
+/** Where a workflow would run, as shown on the editor canvas. */
+export interface HpRoutingExplanation {
+	/** Whether this instance routes to an HP Engine at all. */
+	enabled: boolean;
+	/** True when the next manual, webhook or trigger run would go to the HP Engine. */
+	route: boolean;
+	/** Why the workflow stays on n8n: `disabled`, `engine_v2`, `fallback_nodes` or a check error. */
+	reason: string | null;
+	nodes: HpNodeCompatibilityReport[];
+}
