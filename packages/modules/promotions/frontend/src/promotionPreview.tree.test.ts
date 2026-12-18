@@ -78,6 +78,27 @@ describe('promotion preview tree', () => {
 		});
 	});
 
+	it('should place a sub-workflow that the branch holds under its project, without a lock', () => {
+		const preview = billingPreview();
+		const named = {
+			...preview,
+			resources: preview.resources.map((entry) =>
+				entry.key === 'workflow:w9'
+					? { ...entry, ownerProject: { id: 'p7', name: 'Finance' } }
+					: entry,
+			),
+		};
+
+		const withProject = buildPreviewTree(named, labels);
+
+		const section = withProject.find((item) => item.id === 'section:workflows');
+		const row = section?.children?.at(-1);
+		expect(row).toMatchObject({ id: 'locked-project:p7', label: 'Finance', plain: 'project' });
+		expect(row?.children?.map((child) => child.id)).toEqual(['workflow:w9']);
+		expect(row?.children?.[0].locked).toBeUndefined();
+		expect(withProject.find((item) => item.id === 'group:subWorkflow')).toBeUndefined();
+	});
+
 	it('should keep a sub-workflow that the check does not list in its group, without a lock', () => {
 		const group = tree.find((item) => item.id === 'group:subWorkflow');
 

@@ -60,6 +60,18 @@ properties:
     required:
       - id
       - name
+  ownerProject:
+    type: object
+    properties:
+      id:
+        type: string
+        minLength: 1
+      name:
+        type: string
+    required:
+      - id
+      - name
+    description: 'Promote only. For a workflow of another project, such as a sub-workflow that a listed workflow calls: the team project that owns it. Left out when the caller cannot read that project, or when a personal project owns the workflow.'
   revision:
     type: object
     properties:

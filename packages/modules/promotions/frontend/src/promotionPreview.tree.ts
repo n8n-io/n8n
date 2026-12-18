@@ -77,6 +77,10 @@ export function resourceIcon(type: PromotionResourceType): IconName {
 	return RESOURCE_ICONS[type];
 }
 
+/** A workflow of another project, which the preview lists only because a listed workflow calls it. */
+export const isOutsideWorkflow = (resource: PromotionResource) =>
+	resource.type === 'workflow' && resource.parentKey === null;
+
 /** Projects and folders hold other resources. */
 export const isContainer = (resource: PromotionResource) =>
 	resource.type === 'project' || resource.type === 'folder';
@@ -94,7 +98,7 @@ function groupOf(resource: PromotionResource): PreviewTreeGroup | null {
 			return null;
 		case 'workflow':
 			// Workflows outside the project appear only as sub-workflows that a listed workflow calls.
-			return resource.parentKey === null ? 'subWorkflow' : null;
+			return isOutsideWorkflow(resource) ? 'subWorkflow' : null;
 		default:
 			return resource.type;
 	}
@@ -172,9 +176,10 @@ function changedWithParents(resources: PromotionResource[]): PromotionResource[]
 type OutsideWorkflow = { item: PreviewTreeItem; project?: { id: string; name: string } };
 
 /**
- * The workflows of other projects, as locked rows. One that belongs to a project that the user may
- * know is under a row with the name of the project. The others share one row, "Other projects",
- * which comes last. The tree never shows an owner.
+ * The workflows of other projects. One that belongs to a project that the user may know is under a
+ * row with the name of the project. The others share one row, "Other projects", which comes last.
+ * The tree never shows an owner. A workflow that the check lists is locked. One that the branch
+ * already holds is not missing, so it has no lock, but it still shows its project.
  */
 function outsideWorkflowRows(
 	resources: readonly PromotionResource[],
@@ -190,6 +195,9 @@ function outsideWorkflowRows(
 	const outside: OutsideWorkflow[] = [
 		...resources.map((resource): OutsideWorkflow => {
 			const entry = dependencyOf.get(resource.key);
+			if (!entry && resource.ownerProject) {
+				return { item: toItem(resource), project: resource.ownerProject };
+			}
 			return {
 				item: toItem(
 					resource,
@@ -276,8 +284,9 @@ export function buildPreviewTree(
 	},
 	dependencies: readonly PromotionMissingDependency[] = [],
 ): PreviewTreeItem[] {
-	// Only a workflow that the check lists is locked and moves to its project. Any other workflow of
-	// another project stays in its group, as before.
+	// A workflow that the check lists is locked and moves to its project. One whose project the
+	// preview names moves there too, without a lock. Any other workflow of another project stays in
+	// its group, as before.
 	const listedWorkflows = new Set(
 		dependencies.flatMap((entry) =>
 			entry.kind === 'workflow' && entry.id ? [`workflow:${entry.id}`] : [],
@@ -289,7 +298,10 @@ export function buildPreviewTree(
 	for (const resource of preview.resources) {
 		const group = groupOf(resource);
 		if (group === null) hierarchy.push(resource);
-		else if (group === 'subWorkflow' && listedWorkflows.has(resource.key)) {
+		else if (
+			group === 'subWorkflow' &&
+			(listedWorkflows.has(resource.key) || resource.ownerProject !== undefined)
+		) {
 			outsideResources.push(resource);
 		} else {
 			const members = groups.get(group) ?? [];

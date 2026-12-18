@@ -114,16 +114,18 @@ export class PromotePreviewService {
 				visibleCredentialIds,
 			},
 		});
-		const resources = branchIndex
+		const moved = branchIndex
 			? await this.markCrossProjectMoves(projectId, compared, branchIndex)
 			: compared;
 		// The lists cover the whole project. A client uses `consumers` to keep the entries of a selection.
-		const { missingDependencies, warnings } = await this.dependencyCheck.check({
-			user,
-			manifest: instance.manifest,
-			projectIds: [projectId],
-			branchManifest: branchIndex,
-		});
+		const { missingDependencies, warnings, workflowProjects } =
+			await this.dependencyCheck.checkWithWorkflowProjects({
+				user,
+				manifest: instance.manifest,
+				projectIds: [projectId],
+				branchManifest: branchIndex,
+			});
+		const resources = withOwnerProjects(moved, workflowProjects);
 		// The branch read resolves the environment again. Name the one it read.
 		const source = previewSource(branch.input);
 		const environment = previewEnvironment(branch.input);
@@ -210,4 +212,19 @@ export class PromotePreviewService {
 				: resource;
 		});
 	}
+}
+
+/**
+ * Names the project of each workflow outside the promoted project, such as a called sub-workflow.
+ * Without it, a sub-workflow that the branch already holds shows no sign of its project.
+ */
+function withOwnerProjects(
+	resources: PromotionResource[],
+	projects: ReadonlyMap<string, { id: string; name: string }>,
+): PromotionResource[] {
+	return resources.map((resource) => {
+		if (resource.type !== 'workflow' || resource.parentKey !== null) return resource;
+		const ownerProject = projects.get(resource.id);
+		return ownerProject ? { ...resource, ownerProject } : resource;
+	});
 }
