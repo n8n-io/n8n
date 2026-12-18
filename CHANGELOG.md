@@ -1,3 +1,11 @@
+## [3.6.8](https://github.com/n8n-io/n8n/compare/n8n@3.6.7...n8n@3.6.8) (2026-12-18)
+
+
+### Bug Fixes
+
+* **Formstack Trigger Node:** Register webhooks with a handshake key ([#48135](https://github.com/n8n-io/n8n/issues/48135)) ([1453f24](https://github.com/n8n-io/n8n/commit/1453f24a975c1caaceba5dcf590a786b9a364864))
+
+
 ## [3.6.7](https://github.com/n8n-io/n8n/compare/n8n@3.6.6...n8n@3.6.7) (2026-12-18)
 
 
