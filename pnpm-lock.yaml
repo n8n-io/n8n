@@ -9840,9 +9840,6 @@ importers:
       vize:
         specifier: 'catalog:'
         version: 0.715.0(vue@3.5.47(typescript@6.0.2))
-      vue-tsc:
-        specifier: ^2.2.8
-        version: 2.2.8(patch_hash=e2aee939ccac8a57fe449bfd92bedd8117841579526217bc39aca26c6b8c317f)(typescript@6.0.2)
 
   packages/modules/otel/frontend:
     dependencies:
