@@ -126,4 +126,30 @@ describe('MemoryRedisChat', () => {
 			error: disconnectError,
 		});
 	});
+
+	it('configures a connect timeout and bounded reconnectStrategy', async () => {
+		const node = new MemoryRedisChat();
+		const context = createContext();
+
+		await node.supplyData.call(context, 0);
+
+		const options = mockCreateClient.mock.calls[0]?.[0] as {
+			socket: {
+				connectTimeout?: number;
+				reconnectStrategy?: (retries: number, cause: Error) => number | false | Error;
+			};
+		};
+		expect(options.socket.connectTimeout).toBe(10000);
+		expect(options.socket.reconnectStrategy).toBeTypeOf('function');
+
+		const strategy = options.socket.reconnectStrategy!;
+		expect(strategy(0, new Error('ECONNREFUSED'))).toBe(500);
+		expect(strategy(1, new Error('ECONNREFUSED'))).toBe(1000);
+		expect(strategy(2, new Error('ECONNREFUSED'))).toBe(2000);
+		expect(strategy(3, new Error('ECONNREFUSED'))).toBe(false);
+
+		const authError = new Error('WRONGPASS invalid username-password pair');
+		authError.name = 'ErrorReply';
+		expect(strategy(0, authError)).toBe(false);
+	});
 });

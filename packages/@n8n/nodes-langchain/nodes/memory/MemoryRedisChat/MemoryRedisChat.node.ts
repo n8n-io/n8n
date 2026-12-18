@@ -133,6 +133,13 @@ export class MemoryRedisChat implements INodeType {
 				host: credentials.host as string,
 				port: credentials.port as number,
 				tls: credentials.ssl === true,
+				connectTimeout: 10000,
+				reconnectStrategy: (retries: number, cause: Error) => {
+					if (cause?.name === 'ErrorReply' || retries >= 3) {
+						return false;
+					}
+					return Math.min(2 ** retries * 500, 2000);
+				},
 			},
 			database: credentials.database as number,
 		};
