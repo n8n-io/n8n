@@ -13,6 +13,10 @@ const LOAD_TIMEOUT_MS = 30 * Time.seconds.toMilliseconds;
 
 /** models.dev lists each price in USD for one million tokens. */
 const TOKENS_PER_LISTED_PRICE = 1_000_000;
+/** The cache write premium over the input price, for the 5-minute lifetime. */
+const CACHE_WRITE_PREMIUM = 1.25;
+/** A cache write with the 1-hour lifetime costs 2 times the input: 1.6 times the 5-minute rate. */
+const LONG_TTL_CACHE_WRITE_FACTOR = 1.6;
 
 /** The price of an Ollama model depends on the server that runs it. */
 const UNPRICED_PROVIDERS = new Set(['ollama']);
@@ -157,21 +161,33 @@ function isUsableCost({ input, output, cacheRead = 0, cacheWrite = 0 }: ModelCos
 	);
 }
 
+/**
+ * models.dev lists the cache write with the 5-minute lifetime, which Anthropic bills at 1.25 times
+ * the input. A write with the 1-hour lifetime costs 2 times the input, so 1.6 times that rate. A
+ * model without a write price pays the same premiums. The agents runtime has the same rules
+ * (`computeCost` in `@n8n/agents`), so both give a call the same cost. Only Anthropic models report
+ * cache writes.
+ */
 function toPricesPerToken(cost: ModelCost): ModelPrices {
+	const cacheWrite = cost.cacheWrite ?? cost.input * CACHE_WRITE_PREMIUM;
 	return {
 		input: cost.input / TOKENS_PER_LISTED_PRICE,
 		output: cost.output / TOKENS_PER_LISTED_PRICE,
 		...(cost.cacheRead !== undefined && { cacheRead: cost.cacheRead / TOKENS_PER_LISTED_PRICE }),
-		...(cost.cacheWrite !== undefined && { cacheWrite: cost.cacheWrite / TOKENS_PER_LISTED_PRICE }),
+		cacheWrite: cacheWrite / TOKENS_PER_LISTED_PRICE,
+		cacheWriteLongTtl: (cacheWrite * LONG_TTL_CACHE_WRITE_FACTOR) / TOKENS_PER_LISTED_PRICE,
 	};
 }
 
-/** The same prices give the same fingerprint, in any order. */
+/**
+ * The same priced models give the same fingerprint, in any order. The prices are left out: a
+ * stored cost never changes, so only a model that gets a price can price stored calls again.
+ */
 function fingerprintOf(table: PriceTable): string {
 	const hash = createHash('sha256');
 	for (const [provider, models] of [...table].sort(byKey)) {
-		for (const [model, prices] of [...models].sort(byKey)) {
-			hash.update(JSON.stringify([provider, model, prices]));
+		for (const model of [...models.keys()].sort()) {
+			hash.update(JSON.stringify([provider, model]));
 		}
 	}
 	return hash.digest('hex');

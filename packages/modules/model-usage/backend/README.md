@@ -40,6 +40,9 @@ always models.dev.
   its model. `ollama` is never priced, because its price depends on the server.
 - A call that used a unit without a price, such as a web search, also gets `NULL`: a cost without
   that unit would be too low, and it would never be corrected. models.dev has no unit prices.
+- models.dev lists the cache write with the 5-minute lifetime. A write with the 1-hour lifetime
+  costs 1.6 times that rate, and a model without a write price pays 1.25 times its input price.
+  The agents runtime uses the same rules, so both give a call the same cost.
 - Batch discounts are not priced. A call paid with Gateway credits gets the same price as other
   calls.
 
@@ -47,8 +50,9 @@ The `model-usage-repricing` system task prices the calls without a price. It run
 minutes, once for the cluster, and reads 1,000 calls at a time in call ID order. It runs only with
 `N8N_MODEL_USAGE_ENABLED` on.
 
-- After the prices change, it reads every call without a price within the retention period.
-- With the same prices, it reads only the calls since its last complete pass, minus one hour. Each
+- After a model gets a price, it reads every call without a price within the retention period.
+  A change of an existing price starts no such pass, because a stored cost never changes.
+- Otherwise, it reads only the calls since its last complete pass, minus one hour. Each
   process loads its own prices, so a worker can store calls before its prices load.
 - A pass that stops at its timeout, or fails, continues at the next run after the last call ID
   that it read.

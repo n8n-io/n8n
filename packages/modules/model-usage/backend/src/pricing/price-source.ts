@@ -31,7 +31,8 @@ export interface PriceSource {
 	lookup(call: PriceLookup): ModelPrices | undefined;
 
 	/**
-	 * Changes only when prices that are different load, so a new revision can start repricing.
+	 * Changes only when the loaded prices can price calls that the earlier prices could not, such
+	 * as a model that gets a price. A new revision starts repricing of the calls without a price.
 	 * Returns `undefined` when no prices are loaded.
 	 */
 	revision(): string | undefined;

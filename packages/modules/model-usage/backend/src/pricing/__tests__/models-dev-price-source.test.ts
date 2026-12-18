@@ -122,6 +122,17 @@ describe('ModelsDevPriceSource', () => {
 			output: 25 / 1_000_000,
 			cacheRead: 0.5 / 1_000_000,
 			cacheWrite: 6.25 / 1_000_000,
+			// models.dev lists the 5-minute write. The 1-hour write costs 1.6 times that rate.
+			cacheWriteLongTtl: 10 / 1_000_000,
+		});
+	});
+
+	it('gives a model without a cache write price the write premiums over its input price', async () => {
+		const source = await loadedSource();
+
+		expect(source.lookup(call('openai', 'gpt-4o'))).toMatchObject({
+			cacheWrite: (2.5 * 1.25) / 1_000_000,
+			cacheWriteLongTtl: (2.5 * 2) / 1_000_000,
 		});
 	});
 
@@ -170,7 +181,7 @@ describe('ModelsDevPriceSource', () => {
 		expect(source.lookup(call('openai', 'gpt-4o'))).toBeDefined();
 	});
 
-	it('loads again after a day, and changes the revision only when the prices change', async () => {
+	it('loads again after a day, and changes the revision only when the priced models change', async () => {
 		vi.useFakeTimers({ toFake: ['Date'] });
 		const fetch = vi.fn(respondWith(modelsDevResponse()));
 		const { source } = createSource(fetch);
@@ -186,11 +197,24 @@ describe('ModelsDevPriceSource', () => {
 		expect(fetch).toHaveBeenCalledTimes(2);
 		expect(source.revision()).toBe(firstRevision);
 
+		// A new price for a priced model loads, but prices no stored call again.
 		fetch.mockImplementation(respondWith(modelsDevResponse(3)));
 		vi.advanceTimersByTime(DAY_MS);
 		await source.loadIfDue();
-		expect(source.revision()).not.toBe(firstRevision);
 		expect(source.lookup(call('openai', 'gpt-4o'))?.input).toBe(3 / 1_000_000);
+		expect(source.revision()).toBe(firstRevision);
+
+		// A model that gets a price can price stored calls.
+		const withNewModel = modelsDevResponse(3);
+		withNewModel.openai.models['gpt-without-price'] = {
+			id: 'gpt-without-price',
+			name: 'No price',
+			cost: { input: 1, output: 2 },
+		} as (typeof withNewModel.openai.models)['gpt-without-price'];
+		fetch.mockImplementation(respondWith(withNewModel));
+		vi.advanceTimersByTime(DAY_MS);
+		await source.loadIfDue();
+		expect(source.revision()).not.toBe(firstRevision);
 	});
 
 	it('keeps the last good prices after a failed load, and tries again an hour later', async () => {
