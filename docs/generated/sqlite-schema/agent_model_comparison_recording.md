@@ -75,7 +75,7 @@ erDiagram
   TEXT goal
   varchar id PK
   varchar_16_ state
-  varchar_128_ threadId
+  varchar_1024_ threadId
   datetime_3_ updatedAt
   TEXT userMessages
 }

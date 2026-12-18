@@ -29,7 +29,7 @@
 | providerResponseId | varchar(255) |  | true |  |  | Response ID of the provider, such as chatcmpl-... or msg_... |
 | reasoningTokens | integer | 0 | false |  |  | Reasoning tokens. Part of outputTokens |
 | startedAt | timestamp(3) with time zone |  | true |  |  | When the call started. NULL when the capture point does not know it |
-| threadId | varchar(128) |  | true |  |  | Conversation thread of the call. NULL outside a conversation |
+| threadId | varchar(1024) |  | true |  |  | Conversation thread of the call. NULL outside a conversation |
 | units | json |  | true |  |  | Usage that is not tokens, as a map of unit to count, such as {"webSearchCall": 2} |
 | usageEstimated | boolean | false | false |  |  | Whether n8n estimated the tokens because the response did not report them |
 | userId | uuid |  | true |  |  | User who started the work. NULL for a production run. Kept after the user is deleted |
@@ -96,7 +96,7 @@ erDiagram
   varchar_255_ providerResponseId
   integer reasoningTokens
   timestamp_3__with_time_zone startedAt
-  varchar_128_ threadId
+  varchar_1024_ threadId
   json units
   boolean usageEstimated
   uuid userId
