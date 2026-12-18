@@ -177,6 +177,10 @@ export const CANVAS_NODE_GROUP_ID_PREFIX = 'group:';
 export const CANVAS_NODE_GROUP_INPUT_HANDLE = `${CanvasConnectionMode.Input}/${NodeConnectionTypes.Main}/0`;
 export const CANVAS_NODE_GROUP_OUTPUT_HANDLE = `${CanvasConnectionMode.Output}/${NodeConnectionTypes.Main}/0`;
 
+// The classes that give the type of a handle to its parts. Vue Flow 2 measures each element of a
+// node with the class `source` or `target` as a handle, so the parts cannot have those classes.
+export const CANVAS_HANDLE_PART_CLASS = { source: 'source-part', target: 'target-part' } as const;
+
 // Host override for group expansion; leaves persisted view state untouched.
 export type GroupExpansionMode = 'all' | 'errored';
 

@@ -17,6 +17,7 @@ import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vu
 import CanvasNodeStatusMark from '../nodes/render-types/parts/CanvasNodeStatusMark.vue';
 import CanvasHandleDot from '../handles/render-types/parts/CanvasHandleDot.vue';
 import {
+	CANVAS_HANDLE_PART_CLASS,
 	CANVAS_NODE_GROUP_INPUT_HANDLE,
 	CANVAS_NODE_GROUP_OUTPUT_HANDLE,
 	CanvasConnectionMode,
@@ -46,7 +47,6 @@ const props = withDefaults(
 	defineProps<{
 		data: CanvasGroupNodeData;
 		autofocusGroupId?: string | null;
-		dimensions?: { width: number; height: number };
 		selected?: boolean;
 		readOnly?: boolean;
 		/** Whether the group's members form a selection that can be converted
@@ -82,9 +82,6 @@ const titleText = useTemplateRef<HTMLElement>('titleText');
 const collapsedTitle = useTemplateRef<HTMLElement>('collapsedTitle');
 
 const group = computed(() => props.data.group);
-const isAutofocusReady = computed(
-	() => !props.dimensions || (props.dimensions.width > 0 && props.dimensions.height > 0),
-);
 const isCollapsed = computed(() => props.data.isCollapsed);
 const isDescriptionEmpty = computed(() => !group.value.description?.trim());
 const executionStatus = computed(() => props.data.executionStatus);
@@ -225,13 +222,7 @@ function onWrapperClick(event: MouseEvent) {
 async function focusTitleEdit() {
 	// Collapsed groups have no inline rename — they rename through the modal
 	// (see Canvas.onOpenGroupRenameModal).
-	if (
-		props.autofocusGroupId !== group.value.id ||
-		props.readOnly ||
-		isCollapsed.value ||
-		!isAutofocusReady.value
-	)
-		return;
+	if (props.autofocusGroupId !== group.value.id || props.readOnly || isCollapsed.value) return;
 	await nextTick();
 	titleEdit.value?.forceFocus();
 	emit('title:focused', group.value.id);
@@ -242,7 +233,7 @@ onMounted(() => {
 });
 
 watch(
-	() => [props.autofocusGroupId === group.value.id, isAutofocusReady.value],
+	() => props.autofocusGroupId === group.value.id,
 	() => {
 		void focusTitleEdit();
 	},
@@ -455,7 +446,7 @@ function onWrapperPointerDown(event: PointerEvent) {
 				:is-connectable-end="isConnectable"
 				:is-valid-connection="isValidConnection"
 			>
-				<CanvasHandleDot v-if="isConnectable" handle-classes="target" />
+				<CanvasHandleDot v-if="isConnectable" :handle-classes="CANVAS_HANDLE_PART_CLASS.target" />
 			</Handle>
 			<Handle
 				:id="CANVAS_NODE_GROUP_OUTPUT_HANDLE"
@@ -467,7 +458,7 @@ function onWrapperPointerDown(event: PointerEvent) {
 				:is-connectable-end="isConnectable"
 				:is-valid-connection="isValidConnection"
 			>
-				<CanvasHandleDot v-if="isConnectable" handle-classes="source" />
+				<CanvasHandleDot v-if="isConnectable" :handle-classes="CANVAS_HANDLE_PART_CLASS.source" />
 			</Handle>
 
 			<div

@@ -33,7 +33,7 @@ import {
 import { computed, type ComputedRef, type Ref } from 'vue';
 import {
 	computeNodeDisplaySize,
-	getEdgeTargetPosition,
+	getHandleEdgePosition,
 	getMainHandleOffset,
 	parseCanvasConnectionHandleString,
 	type CanvasRenderData,
@@ -557,7 +557,7 @@ export function useCanvasLayout(
 	/** Returns the target position used to order layout connections. */
 	function positionFromEdge(edge: LayoutConnection): XYPosition {
 		return (
-			getEdgeTargetPosition(edge, getInternalNode(edge.target)) ??
+			getHandleEdgePosition(getInternalNode(edge.target), edge.targetHandle) ??
 			findNode(edge.target)?.position ?? { x: 0, y: 0 }
 		);
 	}

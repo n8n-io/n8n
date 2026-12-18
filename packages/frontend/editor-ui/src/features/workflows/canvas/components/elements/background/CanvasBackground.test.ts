@@ -27,6 +27,19 @@ describe('CanvasBackground', () => {
 		);
 	});
 
+	it('should place the dots where Vue Flow 1 placed them at another zoom', () => {
+		const viewport = { x: 0, y: 0, zoom: 2 };
+		const { container } = createComponentRenderer(
+			withVueFlowProvider(CanvasBackground, { defaultViewport: viewport }),
+		)({ props: { striped: false, viewport } });
+
+		// Half a grid step at this zoom is 16px, and Vue Flow 1 moved the pattern 1px more
+		expect(container.querySelector('pattern')).toHaveAttribute(
+			'patternTransform',
+			'translate(-17,-17)',
+		);
+	});
+
 	it('should render the striped pattern when striped is true', () => {
 		const { getByTestId } = renderComponent({
 			props: { striped: true, viewport: { x: 0, y: 0, zoom: 1 } },

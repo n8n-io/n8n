@@ -6,7 +6,7 @@ import { type Rect, useVueFlow, useVueFlowStore, VueFlow } from '@xyflow/vue';
 import { describe, expect, it } from 'vitest';
 import { computed, defineComponent, h } from 'vue';
 import { useCanvasNodeHover } from './useCanvasNodeHover';
-import { withVueFlowProvider } from '../__tests__/utils';
+import { withVueFlowProvider } from '@/features/workflows/canvas/__tests__/utils';
 
 describe(useCanvasNodeHover, () => {
 	beforeEach(() => {

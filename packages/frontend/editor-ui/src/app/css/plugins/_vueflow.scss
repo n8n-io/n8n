@@ -68,14 +68,11 @@
 
 	&.pannable {
 		cursor: grab;
-
-		&:active {
-			cursor: grabbing;
-		}
 	}
 
-	// Vue Flow 1 used a fixed mask colour, also in dark mode
-	.vue-flow__minimap-mask {
+	// Vue Flow 1 used a fixed colour for the mask and for the nodes, also in dark mode
+	.vue-flow__minimap-mask,
+	.vue-flow__minimap-node {
 		color-scheme: light;
 	}
 
@@ -122,6 +119,13 @@
  */
 
 .vue-flow__handle {
+	// Vue Flow 2 gives pointer events only to a handle that can start or end the current
+	// connection. Vue Flow 1 gave them to each connectable handle, as this rule does.
+	&.connectable {
+		pointer-events: all;
+		cursor: crosshair;
+	}
+
 	&:not(.connectionindicator) .plus {
 		display: none;
 		position: absolute;
@@ -147,13 +151,19 @@
 	margin-top: calc(-1 * var(--spacing--2xs));
 	margin-left: calc(-1 * var(--spacing--2xs));
 	padding: var(--spacing--2xs);
+
+	// Vue Flow 2 has no rule for the cursor while the selection is dragged
+	&.dragging {
+		cursor: grabbing;
+	}
 }
 
 /**
  * Edges
  */
 
-.vue-flow__edges:has(.bring-to-front),
+// Vue Flow 2 draws all edges in one `.vue-flow__edges` element, with one `svg` for each edge
+.vue-flow__edges > svg:has(.bring-to-front),
 .vue-flow__edge-label.selected {
 	z-index: 1 !important;
 }
@@ -161,6 +171,12 @@
 /**
  * Pane
  */
+
+// Vue Flow 1 clipped the element around the pane, so the browser could not scroll the canvas to
+// an element outside the visible area that takes focus. Vue Flow 2 does not clip it.
+.vue-flow__renderer {
+	overflow: clip;
+}
 
 .vue-flow__pane {
 	cursor: grab;

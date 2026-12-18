@@ -869,8 +869,7 @@ describe('Canvas', () => {
 			// separate click sequence (detail resets to 1) and both toggle.
 			await clickHeaderAt(header, 1000);
 			await waitFor(() => expect(nodeGroupView.isGroupCollapsed('g1')).toBe(true));
-			// The collapsed title bar renders a new header element
-			await clickHeaderAt(getByTestId('canvas-node-group-header'), 1400);
+			await clickHeaderAt(header, 1400);
 
 			await waitFor(() => expect(nodeGroupView.isGroupCollapsed('g1')).toBe(false));
 			expect(useTelemetry().track).toHaveBeenCalledWith(
@@ -3540,6 +3539,59 @@ describe('Canvas', () => {
 			await waitFor(() => expect(getByTestId('canvas-minimap')).toBeVisible());
 		});
 
+		it('shows the minimap at the start of a wheel pan', async () => {
+			const { container, getByTestId } = renderComponent({
+				props: { nodes: [createCanvasNodeElement({ id: 'node-1' })] },
+			});
+			await waitFor(() => expect(getTestVueFlow().viewportInitialized.value).toBe(true));
+
+			// Vue Flow 2 gives only the start of a move for a wheel event that no other one follows
+			// in a short time, as with slow steps of a mouse wheel
+			await fireEvent.wheel(container.querySelector('.vue-flow__renderer')!, { deltaY: 100 });
+
+			await waitFor(() => expect(getByTestId('canvas-minimap')).toBeVisible());
+		});
+
+		describe('fit padding', () => {
+			// Vue Flow 2 reads a number as pixels, so each padding is the percentage that gives the
+			// space of the padding ratio of Vue Flow 1
+			it('fits the view with the space of the padding ratio 0.2', async () => {
+				let fitView: MockInstance<CanvasVueFlowInstance['fitView']> | undefined;
+				onCanvasStoreSetup = (instance) => {
+					fitView = vi.spyOn(instance, 'fitView');
+				};
+
+				renderComponent({ props: { nodes: [createCanvasNodeElement({ id: 'node-1' })] } });
+
+				await waitFor(() => expect(fitView).toHaveBeenCalledWith({ maxZoom: 1, padding: '8.3%' }));
+			});
+
+			it('fits a tidied selection with the space of the padding ratio 2', async () => {
+				let fitBounds: MockInstance<CanvasVueFlowInstance['fitBounds']> | undefined;
+				onCanvasStoreSetup = (instance) => {
+					fitBounds = vi.spyOn(instance, 'fitBounds');
+				};
+				const eventBus = createEventBus<CanvasEventBusEvents>();
+				const nodes = [
+					createCanvasNodeElement({ id: 'node-1' }),
+					createCanvasNodeElement({ id: 'node-2', position: { x: 400, y: 100 } }),
+				];
+				const { container } = renderComponent({
+					props: { nodes, eventBus, renderData: createEmptyCanvasRenderData() },
+				});
+				await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
+				const vueFlow = getTestVueFlow();
+				vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!, vueFlow.getNode('node-2')!]);
+				await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(2));
+
+				eventBus.emit('tidyUp', { source: 'canvas-button' });
+
+				await waitFor(() =>
+					expect(fitBounds).toHaveBeenCalledWith(expect.any(Object), { padding: '33.3%' }),
+				);
+			});
+		});
+
 		it('emits the viewport after a change, not the viewport before it', async () => {
 			const { container, emitted } = renderComponent({
 				props: { nodes: [createCanvasNodeElement({ id: 'node-1' })] },
@@ -3557,27 +3609,68 @@ describe('Canvas', () => {
 			);
 		});
 
-		it('keeps a multi-selection when the pointer moved between press and click', async () => {
-			const nodes = [
-				createCanvasNodeElement({ id: 'node-1' }),
-				createCanvasNodeElement({ id: 'node-2', position: { x: 300, y: 100 } }),
-			];
-			const { container } = renderComponent({ props: { nodes } });
-			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
-			const vueFlow = getTestVueFlow();
-			vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!, vueFlow.getNode('node-2')!]);
-			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(2));
-			const nodeElement = container.querySelector('[data-id="node-1"]')!;
+		describe('click on a node', () => {
+			async function renderWithTwoSelectedNodes() {
+				// The positions are on the grid, so a drag smaller than the grid moves no node
+				const nodes = [
+					createCanvasNodeElement({ id: 'node-1', position: { x: 0, y: 0 } }),
+					createCanvasNodeElement({
+						id: 'node-2',
+						position: { x: 20 * GRID_SIZE, y: 6 * GRID_SIZE },
+					}),
+				];
+				const { container, emitted } = renderComponent({ props: { nodes } });
+				await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
+				const vueFlow = getTestVueFlow();
+				vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!, vueFlow.getNode('node-2')!]);
+				await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(2));
 
-			// A drag smaller than the snap grid moves no node, so Vue Flow still reports a click
-			await fireEvent.pointerDown(nodeElement, { clientX: 10, clientY: 10 });
-			await fireEvent.click(nodeElement, { clientX: 14, clientY: 13 });
-			await nextTick();
-			expect(vueFlow.getSelectedNodes.value).toHaveLength(2);
+				return { vueFlow, emitted, nodeElement: container.querySelector('[data-id="node-1"]')! };
+			}
 
-			await fireEvent.pointerDown(nodeElement, { clientX: 10, clientY: 10 });
-			await fireEvent.click(nodeElement, { clientX: 10, clientY: 10 });
-			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(1));
+			it('ignores the click that ends a drag of the node', async () => {
+				const { vueFlow, emitted, nodeElement } = await renderWithTwoSelectedNodes();
+
+				// A drag smaller than the snap grid moves no node, so Vue Flow still reports a click
+				await fireEvent.pointerDown(nodeElement, { clientX: 10, clientY: 10 });
+				await fireEvent.mouseDown(nodeElement, { clientX: 10, clientY: 10, view: window });
+				await fireEvent.mouseMove(nodeElement, { clientX: 14, clientY: 13, view: window });
+				await fireEvent.mouseUp(nodeElement, { clientX: 14, clientY: 13, view: window });
+				await fireEvent.click(nodeElement, { clientX: 14, clientY: 13 });
+				await nextTick();
+
+				expect(emitted('click:node')).toBeUndefined();
+				expect(vueFlow.getSelectedNodes.value).toHaveLength(2);
+			});
+
+			it('handles the next click after a drag of the node', async () => {
+				const { vueFlow, emitted, nodeElement } = await renderWithTwoSelectedNodes();
+				await fireEvent.mouseDown(nodeElement, { clientX: 10, clientY: 10, view: window });
+				await fireEvent.mouseMove(nodeElement, { clientX: 14, clientY: 13, view: window });
+				await fireEvent.mouseUp(nodeElement, { clientX: 14, clientY: 13, view: window });
+				await fireEvent.click(nodeElement, { clientX: 14, clientY: 13 });
+				// The browser sends the click of a later press in a later task
+				await new Promise((resolve) => setTimeout(resolve));
+
+				await fireEvent.click(nodeElement, { clientX: 14, clientY: 13 });
+
+				expect(emitted('click:node')).toHaveLength(1);
+				await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(1));
+			});
+
+			it('handles a click whose coordinates differ from the coordinates of the press', async () => {
+				const { vueFlow, emitted, nodeElement } = await renderWithTwoSelectedNodes();
+
+				// With fractional display scaling, the browser gives fractional coordinates for the
+				// press and whole numbers for the click
+				await fireEvent.pointerDown(nodeElement, { clientX: 10.4, clientY: 10.8 });
+				await fireEvent.mouseDown(nodeElement, { clientX: 10, clientY: 10, view: window });
+				await fireEvent.mouseUp(nodeElement, { clientX: 10, clientY: 10, view: window });
+				await fireEvent.click(nodeElement, { clientX: 10, clientY: 10 });
+
+				expect(emitted('click:node')).toHaveLength(1);
+				await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(1));
+			});
 		});
 
 		it('passes the class of the caller to Vue Flow', async () => {
@@ -3614,6 +3707,40 @@ describe('Canvas', () => {
 			});
 
 			await waitFor(() => expect(vueFlow.getNode(group.id)?.selected).toBe(false));
+		});
+
+		it('selects a group again when a selection box covers its selected members', async () => {
+			workflowDocumentStore.setNodeGroups([
+				{ id: 'g1', name: 'Group 1', nodeIds: ['node-1', 'node-2'] },
+			]);
+			const group = createCanvasGroupNode({ nodeIds: ['node-1', 'node-2'] });
+			const { container } = renderComponent({
+				props: {
+					nodes: [
+						createCanvasNodeElement({ id: 'node-1' }),
+						createCanvasNodeElement({ id: 'node-2', position: { x: 200, y: 0 } }),
+						group,
+					],
+				},
+				global: { provide: { [NodeGroupViewKey as symbol]: createNodeGroupViewMock(false) } },
+			});
+			await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(3));
+			const vueFlow = getTestVueFlow();
+			vueFlow.addSelectedNodes([vueFlow.getNode(group.id)!]);
+			await waitFor(() => expect(vueFlow.getSelectedNodes.value).toHaveLength(3));
+
+			// Vue Flow 2 clears the selection in the same step as it starts the selection box. The
+			// box covers the two members, but not the title bar of the group.
+			vueFlow.removeSelectedNodes();
+			vueFlow.userSelectionActive.value = true;
+			vueFlow.addSelectedNodes([vueFlow.getNode('node-1')!, vueFlow.getNode('node-2')!]);
+			await nextTick();
+			vueFlow.userSelectionActive.value = false;
+			await nextTick();
+
+			expect(vueFlow.getSelectedNodes.value.map(({ id }) => id).sort()).toEqual(
+				['node-1', 'node-2', group.id].sort(),
+			);
 		});
 
 		it('emits the id of a node that is selected', async () => {

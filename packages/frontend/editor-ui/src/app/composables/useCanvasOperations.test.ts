@@ -11390,8 +11390,8 @@ describe('useCanvasOperations', () => {
 			await nextTick();
 
 			// Assert: Should create 2 connections:
-			// 1. CanvasConnectionEndpoints from HITL to Tool (original target)
-			// 2. CanvasConnectionEndpoints from Agent to HITL (new)
+			// 1. Connection from HITL to Tool (original target)
+			// 2. Connection from Agent to HITL (new)
 			// And delete the original connection from Agent to Tool
 			expect(addConnectionSpy).toHaveBeenCalledTimes(2);
 			expect(removeConnectionSpy).toHaveBeenCalledTimes(1);

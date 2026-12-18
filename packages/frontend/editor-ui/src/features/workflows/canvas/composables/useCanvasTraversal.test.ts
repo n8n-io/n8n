@@ -188,4 +188,29 @@ describe('useCanvasTraversal', () => {
 			]);
 		});
 	});
+
+	describe('with the nodes and edges of the Vue Flow instance', () => {
+		it('should find the nodes before and after a node', async () => {
+			const actual = await vi.importActual<typeof import('@xyflow/vue')>('@xyflow/vue');
+			mockGetIncomers.mockImplementation(actual.getIncomers);
+			mockGetOutgoers.mockImplementation(actual.getOutgoers);
+			const node = (id: string) => ({ id, position: { x: 0, y: 0 } });
+			const edge = (source: string, target: string) => ({
+				id: `${source}-${target}`,
+				source,
+				target,
+			});
+			const traversal = useCanvasTraversal(
+				mock<VueFlowInstance<CanvasNodeOrGroup, CanvasConnection>>({
+					getNodes: { value: [node('a'), node('b'), node('c')] },
+					getEdges: { value: [edge('a', 'b'), edge('b', 'c')] },
+				}),
+			);
+
+			expect(traversal.getIncomingNodes('b').map(({ id }) => id)).toEqual(['a']);
+			expect(traversal.getOutgoingNodes('b').map(({ id }) => id)).toEqual(['c']);
+			expect(traversal.getDownstreamNodes('a').map(({ id }) => id)).toEqual(['b', 'c']);
+			expect(traversal.getUpstreamNodes('c').map(({ id }) => id)).toEqual(['b', 'a']);
+		});
+	});
 });

@@ -50,6 +50,13 @@ export class CanvasPage extends BasePage {
 		return this.page.locator(`[data-test-id="canvas-node"][data-node-name="${nodeName}"]`);
 	}
 
+	/** Focuses the element of a node, as keyboard navigation does. */
+	async focusNode(nodeName: string): Promise<void> {
+		const node = this.nodeByName(nodeName).locator('xpath=..');
+		await node.focus();
+		await expect(node).toBeFocused();
+	}
+
 	nodeOverflowButton(nodeName: string): Locator {
 		return this.nodeByName(nodeName).getByTestId('overflow-node-button');
 	}
@@ -903,12 +910,16 @@ export class CanvasPage extends BasePage {
 		return this.manualChat.get();
 	}
 
+	getNodeInputHandleByType(nodeName: string, endpointType: string): Locator {
+		return this.page.locator(
+			`[data-test-id="canvas-node-input-handle"][data-connection-type="${endpointType}"][data-node-name="${nodeName}"]`,
+		);
+	}
+
 	// Input plus endpoints (to add supplemental nodes to parent inputs)
 	getInputPlusEndpointByType(nodeName: string, endpointType: string) {
-		return this.page
-			.locator(
-				`[data-test-id="canvas-node-input-handle"][data-connection-type="${endpointType}"][data-node-name="${nodeName}"] [data-test-id="canvas-handle-plus"]`,
-			)
+		return this.getNodeInputHandleByType(nodeName, endpointType)
+			.getByTestId('canvas-handle-plus')
 			.first();
 	}
 

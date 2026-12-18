@@ -92,12 +92,15 @@ import {
 } from 'n8n-workflow';
 import {
 	createCanvasConnectionHandleString,
-	getEdgeTargetPosition,
+	getHandleEdgePosition,
 	shouldIgnoreCanvasShortcut,
 	type CanvasRenderData,
 } from '../canvas.utils';
 import { CanvasNodesAddedToChatKey, CanvasRenderDataKey } from '@/app/constants/injectionKeys';
-import { reconcileEdges, reconcileNodes } from '../canvasElements.reconcile';
+import {
+	reconcileEdges,
+	reconcileNodes,
+} from '@/features/workflows/canvas/canvasElements.reconcile';
 import {
 	computed,
 	inject,
@@ -977,7 +980,17 @@ function onNodeDrag(event: NodeDragEvent) {
 	groupDrag.onNodeDrag(event);
 }
 
+// Vue Flow 2 also reports a click at the end of a drag that did not move the node, for example a
+// drag smaller than the snap grid. Vue Flow 1 did not. The browser sends that click in the task
+// that ends the drag.
+let isClickAfterNodeDrag = false;
+
 function onNodeDragStop(event: NodeDragEvent) {
+	isClickAfterNodeDrag = true;
+	setTimeout(() => {
+		isClickAfterNodeDrag = false;
+	}, 0);
+
 	const moves = groupDrag.processNodeDragStop(event);
 	if (moves.length > 0) commitManualNodePositions(moves);
 }
@@ -1293,21 +1306,8 @@ function getDeleteWholeGroupIds() {
 // Last header-click toggle, for double-click suppression in onNodeClick.
 let lastHeaderToggle: { groupId: string; at: number } | undefined;
 
-// Where the last pointer press on the canvas was. Vue Flow 2 also reports a click after a drag
-// that did not move the node, for example a drag smaller than the snap grid. Vue Flow 1 did not.
-let lastPointerDownPosition: XYPosition | undefined;
-
-function onCanvasPointerDown(event: PointerEvent) {
-	lastPointerDownPosition = { x: event.clientX, y: event.clientY };
-}
-
-function hasPointerMovedSincePress(event: MouseEvent | TouchEvent) {
-	if (!lastPointerDownPosition || !(event instanceof MouseEvent)) return false;
-	return event.clientX !== lastPointerDownPosition.x || event.clientY !== lastPointerDownPosition.y;
-}
-
 function onNodeClick({ event, node }: NodeMouseEvent) {
-	if (hasPointerMovedSincePress(event)) return;
+	if (isClickAfterNodeDrag) return;
 
 	if (isCanvasGroupNode(node)) {
 		// Modifier clicks keep VueFlow's multi-select behavior (cmd/ctrl+click).
@@ -1621,7 +1621,7 @@ onEdgeMouseMove(
 			return;
 		}
 
-		const targetY = getEdgeTargetPosition(edge, getInternalNode(edge.target))?.y;
+		const targetY = getHandleEdgePosition(getInternalNode(edge.target), edge.targetHandle)?.y;
 		if (targetY === undefined) {
 			return;
 		}
@@ -1756,11 +1756,20 @@ async function onResetZoom() {
 	await onZoomTo(defaultZoom);
 }
 
+// A wheel with Ctrl or Meta, or a trackpad pinch, zooms
+function isWheelPan(event: unknown) {
+	return event instanceof WheelEvent && !event.ctrlKey && !event.metaKey;
+}
+
+// Slow steps of a mouse wheel give only the start of a move in Vue Flow 2. Vue Flow 1 gave a
+// move for each second step, so the minimap showed.
+function onPaneMoveStart({ event }: { event: unknown }) {
+	if (isWheelPan(event)) isPaneMoving.value = true;
+}
+
 function onPaneMove({ event }: { event: unknown }) {
-	// Show the minimap when the user pans: in panning mode, or with a wheel that does not zoom.
-	// A wheel with Ctrl or Meta, or a trackpad pinch, zooms.
-	const isWheelPan = event instanceof WheelEvent && !event.ctrlKey && !event.metaKey;
-	if (isInPanningMode.value || isWheelPan) {
+	// Show the minimap when the user pans: in panning mode, or with a wheel that does not zoom
+	if (isInPanningMode.value || isWheelPan(event)) {
 		isPaneMoving.value = true;
 	}
 }
@@ -2350,6 +2359,7 @@ defineExpose({
 				@connect-end="onConnectEnd"
 				@pane-click="onClickPane"
 				@pane-context-menu="onPaneContextMenu"
+				@move-start="onPaneMoveStart"
 				@move="onPaneMove"
 				@move-end="onPaneMoveEnd"
 				@node-drag-start="onNodeDragStart"
@@ -2364,7 +2374,6 @@ defineExpose({
 				@dragover="onDragOver"
 				@drop="onDrop"
 				@viewport-change="onViewportChange"
-				@pointerdown.capture="onCanvasPointerDown"
 			>
 				<template #connection-line="connectionLineProps">
 					<CanvasConnectionLine v-bind="connectionLineProps" />
