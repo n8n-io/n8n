@@ -1,7 +1,10 @@
-import type { Logger } from '@n8n/backend-common';
-import type { OperationContext, Transaction, TransactionRunner, WorkflowRepository } from '@n8n/db';
-import { WorkflowTriggerRegistrationRepository } from '@n8n/db';
-import { UnexpectedError } from '@n8n/errors';
+import type {
+	OperationContext,
+	Transaction,
+	TransactionRunner,
+	WorkflowRepository,
+	WorkflowTriggerRegistrationRepository,
+} from '@n8n/db';
 import type { DurableLeaseService } from '@n8n/backend-module-durable-leases';
 import { mock } from 'vitest-mock-extended';
 
@@ -12,7 +15,6 @@ import { createRegistrationRow, node } from './trigger-test-utils';
 
 describe('LeaseTriggerRegistrar', () => {
 	const ctx: OperationContext = { trx: mock<Transaction>() };
-	let logger: ReturnType<typeof mock<Logger>>;
 	let policy: ReturnType<typeof mock<LeasedTriggerPolicy>>;
 	let txRunner: ReturnType<typeof mock<TransactionRunner>>;
 	let workflowRepository: ReturnType<typeof mock<WorkflowRepository>>;
@@ -23,8 +25,6 @@ describe('LeaseTriggerRegistrar', () => {
 	let committedAtAnnounce: boolean | undefined;
 
 	beforeEach(() => {
-		logger = mock<Logger>();
-		logger.scoped.mockReturnValue(logger);
 		policy = mock<LeasedTriggerPolicy>();
 		txRunner = mock<TransactionRunner>();
 		committed = false;
@@ -41,7 +41,6 @@ describe('LeaseTriggerRegistrar', () => {
 			committedAtAnnounce = committed;
 		});
 		registrar = new LeaseTriggerRegistrar(
-			logger,
 			policy,
 			txRunner,
 			workflowRepository,
@@ -51,8 +50,11 @@ describe('LeaseTriggerRegistrar', () => {
 	});
 
 	describe('register', () => {
-		it('stores the active version and a distinct registration id per node, then announces them', async () => {
-			workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
+		it('stores the published version and a distinct registration id per node, then announces them', async () => {
+			workflowRepository.lockPublishedNodeIds.mockResolvedValue({
+				versionId: 'v1',
+				nodeIds: new Set(['a', 'b']),
+			});
 			repository.upsertRegistrations.mockResolvedValue([
 				createRegistrationRow('wf', 'a'),
 				createRegistrationRow('wf', 'b'),
@@ -75,31 +77,25 @@ describe('LeaseTriggerRegistrar', () => {
 			expect(committedAtAnnounce).toBe(true);
 		});
 
-		it.each([undefined, null])(
-			'writes nothing for an unpublished workflow (%s)',
-			async (versionId) => {
-				workflowRepository.findActiveVersionIds.mockResolvedValue(
-					new Map(versionId === null ? [['wf', null]] : []),
-				);
-
-				await expect(registrar.register('wf', [node('a', 't')])).resolves.toBeUndefined();
-
-				expect(repository.upsertRegistrations).not.toHaveBeenCalled();
-				expect(leaseService.changed).not.toHaveBeenCalled();
-			},
-		);
-
-		it('logs and resolves when the announcement rejects', async () => {
-			workflowRepository.findActiveVersionIds.mockResolvedValue(new Map([['wf', 'v1']]));
-			repository.upsertRegistrations.mockResolvedValue([createRegistrationRow('wf', 'a')]);
-			leaseService.changed.mockRejectedValue(new Error('lease down'));
+		it('writes nothing for an unpublished workflow', async () => {
+			workflowRepository.lockPublishedNodeIds.mockResolvedValue(undefined);
 
 			await expect(registrar.register('wf', [node('a', 't')])).resolves.toBeUndefined();
 
-			expect(logger.warn).toHaveBeenCalledWith(
-				expect.any(String),
-				expect.objectContaining({ error: expect.objectContaining({ message: 'lease down' }) }),
-			);
+			expect(repository.upsertRegistrations).not.toHaveBeenCalled();
+			expect(leaseService.changed).not.toHaveBeenCalled();
+		});
+
+		it('rejects with the announcement error', async () => {
+			workflowRepository.lockPublishedNodeIds.mockResolvedValue({
+				versionId: 'v1',
+				nodeIds: new Set(['a']),
+			});
+			repository.upsertRegistrations.mockResolvedValue([createRegistrationRow('wf', 'a')]);
+			const error = new Error('lease down');
+			leaseService.changed.mockRejectedValue(error);
+
+			await expect(registrar.register('wf', [node('a', 't')])).rejects.toBe(error);
 		});
 
 		it('rejects and does not announce when the transaction rejects', async () => {
@@ -125,14 +121,12 @@ describe('LeaseTriggerRegistrar', () => {
 			expect(committedAtAnnounce).toBe(true);
 		});
 
-		it('rejects with an unexpected error when the announcement rejects', async () => {
+		it('rejects with the announcement error', async () => {
 			repository.deleteRegistrations.mockResolvedValue([createRegistrationRow('wf', 'a')]);
-			leaseService.changed.mockRejectedValue(new Error('lease down'));
+			const error = new Error('lease down');
+			leaseService.changed.mockRejectedValue(error);
 
-			const error = await registrar.deregister('wf', ['a']).catch((e: unknown) => e);
-
-			expect(error).toBeInstanceOf(UnexpectedError);
-			expect((error as Error).cause).toEqual(new Error('lease down'));
+			await expect(registrar.deregister('wf', ['a'])).rejects.toBe(error);
 		});
 
 		it('opens no transaction and announces nothing for no nodes', async () => {

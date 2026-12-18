@@ -1,13 +1,10 @@
 import { DurableLeaseService } from '@n8n/backend-module-durable-leases';
-import { Logger } from '@n8n/backend-common';
 import {
 	TransactionRunner,
 	WorkflowRepository,
 	WorkflowTriggerRegistrationRepository,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { UnexpectedError } from '@n8n/errors';
-import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { randomUUID } from 'node:crypto';
 import type { INode } from 'n8n-workflow';
 
@@ -18,46 +15,34 @@ import { WORKFLOW_TRIGGER_LEASE_KIND } from './workflow-trigger-lease-kind';
 @Service()
 export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 	constructor(
-		private readonly logger: Logger,
 		private readonly policy: LeasedTriggerPolicy,
 		private readonly txRunner: TransactionRunner,
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly registrationRepository: WorkflowTriggerRegistrationRepository,
 		private readonly leaseService: DurableLeaseService,
-	) {
-		this.logger = this.logger.scoped('workflow-activation');
-	}
+	) {}
 
 	handles(node: Pick<INode, 'type' | 'typeVersion'>): boolean {
 		return this.policy.isLeased(node);
 	}
 
 	async register(workflowId: string, nodes: INode[]): Promise<void> {
-		const nodeIds = [...new Set(nodes.map((node) => node.id))];
 		const rows = await this.txRunner.run({}, async (ctx) => {
-			const versionId = (await this.workflowRepository.findActiveVersionIds([workflowId], ctx)).get(
-				workflowId,
+			const published = await this.workflowRepository.lockPublishedNodeIds(workflowId, ctx);
+			const nodeIds = [...new Set(nodes.map((node) => node.id))].filter(
+				(nodeId) => published?.nodeIds.has(nodeId) === true,
 			);
-			if (!versionId) return [];
+			if (!published || nodeIds.length === 0) return [];
 			return await this.registrationRepository.upsertRegistrations(
 				workflowId,
-				versionId,
+				published.versionId,
 				nodeIds.map((nodeId) => ({ nodeId, registrationId: randomUUID() })),
 				ctx,
 			);
 		});
 		if (rows.length === 0) return;
 		const keys = rows.map(({ workflowId, nodeId }) => ({ workflowId, nodeId }));
-		try {
-			await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
-		} catch (error) {
-			// The rows are committed, and the next full sync repairs the leases.
-			this.logger.warn('Failed to announce registered workflow trigger leases', {
-				kind: WORKFLOW_TRIGGER_LEASE_KIND,
-				keyCount: keys.length,
-				error: ensureError(error),
-			});
-		}
+		await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
 	}
 
 	async deregister(workflowId: string, nodeIds: string[]): Promise<void> {
@@ -69,13 +54,7 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 		);
 		// Every requested node, deleted now or by an earlier attempt whose announcement failed.
 		const keys = [...new Set(nodeIds)].map((nodeId) => ({ workflowId, nodeId }));
-		try {
-			await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
-		} catch (error) {
-			throw new UnexpectedError('Failed to announce deregistered workflow trigger leases', {
-				cause: error,
-			});
-		}
+		await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
 	}
 
 	async registeredNodeIds(workflowId: string): Promise<Set<string>> {

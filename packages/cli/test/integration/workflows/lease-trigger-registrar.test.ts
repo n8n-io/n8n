@@ -25,8 +25,10 @@ describe('LeaseTriggerRegistrar and WorkflowTriggerLeaseSource', () => {
 	let repository: WorkflowTriggerRegistrationRepository;
 	let source: WorkflowTriggerLeaseSource;
 
-	const publishedWorkflow = async (id?: string) => {
-		const workflow = await createWorkflowWithHistory(id === undefined ? {} : { id });
+	const publishedWorkflow = async (nodeIds = ['a', 'b']) => {
+		const workflow = await createWorkflowWithHistory({
+			nodes: nodeIds.map((nodeId) => node(nodeId, 't')),
+		});
 		await setActiveVersion(workflow.id, workflow.versionId);
 		return workflow;
 	};
@@ -65,6 +67,14 @@ describe('LeaseTriggerRegistrar and WorkflowTriggerLeaseSource', () => {
 		expect(refreshed?.data.registrationId).not.toBe(before.data.registrationId);
 		const rows = await repository.findByWorkflowIds([workflow.id]);
 		expect(rows.map((row) => row.versionId)).toEqual([workflow.versionId, workflow.versionId]);
+	});
+
+	it('registers only the nodes that the published version has', async () => {
+		const workflow = await publishedWorkflow(['a']);
+
+		await registrar.register(workflow.id, [node('a', 't'), node('gone', 't')]);
+
+		expect(await registrar.registeredNodeIds(workflow.id)).toEqual(new Set(['a']));
 	});
 
 	it('rolls back a failing registration', async () => {
