@@ -748,6 +748,10 @@ export class ErrorReporter {
 			}
 		}
 
+		if (event.tags) {
+			event.tags = redactDeep(event.tags, EVENT_REDACTION_OPTIONS).value as ErrorEvent['tags'];
+		}
+
 		if (isRecord(event.extra)) {
 			const { value } = redactDeep(event.extra, EVENT_REDACTION_OPTIONS);
 			if (isRecord(value)) {
