@@ -377,7 +377,11 @@ onMounted(() => {
 		<template #header>
 			<ProjectHeader main-button="credential">
 				<InsightsSummary
-					v-if="overview.isOverviewSubPage && insightsStore.isSummaryEnabled"
+					v-if="
+						overview.isOverviewSubPage &&
+						!overview.isSharedSubPage &&
+						insightsStore.isSummaryEnabled
+					"
 					:loading="insightsStore.weeklySummary.isLoading"
 					:summary="insightsStore.weeklySummary.state"
 					time-range="week"
