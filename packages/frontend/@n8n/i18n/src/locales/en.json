@@ -14010,7 +14010,7 @@
 	"selfHealing.config.selected": "Select manually",
 	"selfHealing.config.selectedCount": "{count} workflow | {count} workflows",
 	"selfHealing.config.active": "Active",
-	"selfHealing.config.noActivity": "No failures yet",
+	"selfHealing.config.noActivity": "No investigations yet",
 	"selfHealing.config.removeTitle": "Delete self-healing configuration",
 	"selfHealing.config.removeMessage": "Delete this configuration and its investigation history and results? Other configurations can still cover these workflows.",
 	"selfHealing.config.loadError": "Couldn't load configurations. Try again.",
