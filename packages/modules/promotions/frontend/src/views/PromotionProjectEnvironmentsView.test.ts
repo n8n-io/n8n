@@ -628,9 +628,9 @@ describe('PromotionProjectEnvironmentsView', () => {
 				);
 			});
 
-			it('reads the repository again each time the admin opens the picker', async () => {
+			it('reads the repository again when the admin opens the picker after a failed read', async () => {
 				api.fetchPromotionApplyPackageProjects
-					.mockResolvedValueOnce(packageProjects())
+					.mockRejectedValueOnce(refused('Another promotion operation is running', 423))
 					.mockResolvedValueOnce(repositoryProject(false));
 				renderView();
 
@@ -680,39 +680,67 @@ describe('PromotionProjectEnvironmentsView', () => {
 							{ ...returns, missing: false },
 							{ id: 'project-other', name: 'Other', missing: true },
 						),
-					message:
+					reason:
 						'This repository holds several projects. A project Apply environment needs a repository with one project.',
 				},
 				{
 					case: 'holds no project',
 					read: async () => packageProjects(),
-					message:
+					reason:
 						'This repository holds no project yet. Promote the project from the source instance first.',
 				},
-				{
-					case: 'cannot be read',
-					read: async () =>
-						await Promise.reject(refused('Another promotion operation is running', 423)),
-					message: "Couldn't read the repository of Spare. Close the list and try again.",
-				},
 			])(
-				'shows the reason and offers no project when the repository $case',
-				async ({ read, message }) => {
+				'closes the list and disables the picker with the reason when the repository $case',
+				async ({ read, reason }) => {
 					api.fetchPromotionApplyPackageProjects.mockImplementation(read);
 					renderView();
 
-					const menu = await openPicker('Spare');
+					await userEvent.click(await screen.findByRole('button', { name: /project of Spare$/ }));
 
-					expect(
-						await within(menu).findByTestId('promotion-project-picker-message'),
-					).toHaveTextContent(message);
+					await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+					expect(picker('Spare')).toHaveAttribute('aria-disabled', 'true');
+					expect(picker('Spare')).toHaveAccessibleDescription(reason);
+				},
+			);
+
+			it('reads the repository again after the table reloads', async () => {
+				api.fetchPromotionApplyPackageProjects.mockResolvedValue(packageProjects());
+				renderView();
+				await userEvent.click(await screen.findByRole('button', { name: /project of Spare$/ }));
+				await waitFor(() => expect(picker('Spare')).toHaveAttribute('aria-disabled', 'true'));
+
+				api.fetchPromotionApplyPackageProjects.mockResolvedValue(repositoryProject(false));
+				await pick('Billing production', 'No project selected');
+				await userEvent.click(
+					within(await screen.findByTestId('promotion-project-change-dialog')).getByRole('button', {
+						name: 'Stop using',
+					}),
+				);
+				await waitFor(() => expect(picker('Spare')).not.toHaveAttribute('aria-disabled'));
+
+				const menu = await openPicker('Spare');
+				await waitFor(() =>
 					expect(
 						within(menu)
 							.getAllByRole('menuitem')
 							.map((item) => item.textContent?.trim()),
-					).toEqual(['No project selected']);
-				},
-			);
+					).toEqual(['No project selected', 'Returns']),
+				);
+			});
+
+			it('keeps the picker usable and says so when the repository cannot be read', async () => {
+				api.fetchPromotionApplyPackageProjects.mockRejectedValue(
+					refused('Another promotion operation is running', 423),
+				);
+				renderView();
+
+				const menu = await openPicker('Spare');
+
+				expect(
+					await within(menu).findByTestId('promotion-project-picker-message'),
+				).toHaveTextContent("Couldn't read the repository of Spare. Close the list and try again.");
+				expect(picker('Spare')).not.toHaveAttribute('aria-disabled');
+			});
 
 			it('creates the missing project in the missing projects dialog, then adds it', async () => {
 				api.fetchPromotionApplyPackageProjects.mockResolvedValue(repositoryProject(true));

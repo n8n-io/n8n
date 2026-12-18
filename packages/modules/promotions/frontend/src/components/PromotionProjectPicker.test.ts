@@ -191,16 +191,45 @@ describe('PromotionProjectPicker', () => {
 		const fetchPage = vi.fn().mockResolvedValue({
 			items: [],
 			total: 0,
-			message: 'This repository holds several projects.',
+			message: "Couldn't read the repository.",
 		});
 		renderPicker({ props: { fetchPage } });
 
 		const menu = await openPicker();
 
 		expect(await within(menu).findByTestId('promotion-project-picker-message')).toHaveTextContent(
-			'This repository holds several projects.',
+			"Couldn't read the repository.",
 		);
 		expect(itemNames(menu)).toEqual(['No project selected']);
+	});
+
+	it('disables a locked picker and gives the reason on hover and to screen readers', async () => {
+		const fetchPage = vi.fn().mockResolvedValue(page([billing]));
+		renderPicker({ props: { fetchPage, lockedReason: 'This repository holds no project yet.' } });
+		const trigger = screen.getByRole('button', { name: /project of Shared staging/ });
+
+		expect(trigger).toHaveAttribute('aria-disabled', 'true');
+		expect(trigger).toHaveAccessibleDescription('This repository holds no project yet.');
+		await userEvent.hover(trigger);
+		expect(await screen.findByTestId('tooltip-content')).toHaveTextContent(
+			'This repository holds no project yet.',
+		);
+		await userEvent.click(trigger);
+		expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+		expect(fetchPage).not.toHaveBeenCalled();
+	});
+
+	it('closes the open list and keeps the focus on the trigger when the picker locks', async () => {
+		const fetchPage = vi.fn().mockResolvedValue(page([]));
+		const { rerender } = renderPicker({ props: { fetchPage } });
+		await openPicker();
+
+		await rerender({ fetchPage, lockedReason: 'This repository holds several projects.' });
+
+		await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+		await waitFor(() =>
+			expect(screen.getByRole('button', { name: /project of Shared staging/ })).toHaveFocus(),
+		);
 	});
 
 	it('loads nothing after the admin closes the list during a search', async () => {

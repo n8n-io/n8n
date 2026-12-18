@@ -31,6 +31,8 @@ defineProps<{
 		search: string,
 		skip: number,
 	) => Promise<PromotionProjectPage>;
+	/** Why the picker of an environment can't offer a project, by environment id. */
+	lockedReasons?: ReadonlyMap<string, string>;
 }>();
 
 defineSlots<{ empty?: () => unknown }>();
@@ -186,6 +188,7 @@ function onAction(action: RowAction, environment: PromotionEnvironmentSummary) {
 					:environment-name="item.name"
 					:project="item.projects[0]"
 					:fetch-page="(search, skip) => fetchProjects(item, search, skip)"
+					:locked-reason="lockedReasons?.get(item.id)"
 					:disabled="busy"
 					@select="emit('change', item, $event)"
 				/>

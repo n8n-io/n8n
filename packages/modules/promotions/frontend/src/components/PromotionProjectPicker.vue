@@ -4,12 +4,14 @@ import {
 	N8nDropdownMenu,
 	N8nIcon,
 	N8nText,
+	N8nTooltip,
+	N8nVisuallyHidden,
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { useI18n } from '@n8n/i18n';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue';
 
 import type { PromotionEnvironmentProject } from '../promotionsSettings.api';
 
@@ -27,6 +29,8 @@ const props = defineProps<{
 	/** `skip` counts the projects that the list shows so far. */
 	fetchPage: (search: string, skip: number) => Promise<PromotionProjectPage>;
 	disabled?: boolean;
+	/** Why no project can be picked. The trigger is then disabled and shows the reason. */
+	lockedReason?: string;
 }>();
 
 const emit = defineEmits<{ select: [project: PromotionEnvironmentProject | undefined] }>();
@@ -43,6 +47,8 @@ const message = ref<string>();
 const loading = ref(false);
 const loadingMore = ref(false);
 let request = 0;
+const reasonId = useId();
+const lockedTrigger = useTemplateRef<{ $el?: HTMLElement }>('lockedTrigger');
 
 const noneLabel = computed(() =>
 	i18n.baseText('settings.promotions.projectEnvironments.project.none'),
@@ -55,6 +61,15 @@ const option = (project: PromotionProjectOption): DropdownMenuItemProps<string> 
 	disabled: !!project.disabledReason,
 	hoverTooltip: project.disabledReason,
 });
+
+const triggerLabel = computed(() =>
+	i18n.baseText('settings.promotions.projectEnvironments.project.label', {
+		interpolate: {
+			project: props.project?.name ?? noneLabel.value,
+			environment: props.environmentName,
+		},
+	}),
+);
 
 const items = computed<Array<DropdownMenuItemProps<string>>>(() => {
 	if (search.value) return projects.value.map(option);
@@ -91,6 +106,17 @@ async function load(append: boolean) {
 	}
 }
 
+// The reason can come with the first page. Then the list closes and the trigger keeps the focus.
+watch(
+	() => props.lockedReason,
+	async (reason) => {
+		if (!reason || !open.value) return;
+		open.value = false;
+		await nextTick();
+		lockedTrigger.value?.$el?.focus();
+	},
+);
+
 async function onOpen(value: boolean) {
 	open.value = value;
 	if (!value) return;
@@ -123,7 +149,30 @@ function onSelect(id: string) {
 </script>
 
 <template>
+	<template v-if="lockedReason">
+		<N8nTooltip as-child placement="top">
+			<template #content>{{ lockedReason }}</template>
+			<N8nButton
+				ref="lockedTrigger"
+				variant="ghost"
+				size="small"
+				:class="$style.trigger"
+				disabled
+				focusable-when-disabled
+				:aria-label="triggerLabel"
+				:aria-describedby="reasonId"
+				data-test-id="promotion-project-picker-trigger"
+			>
+				<span :class="[$style.label, { [$style.placeholder]: !project }]">
+					{{ project?.name ?? noneLabel }}
+				</span>
+				<N8nIcon icon="chevron-down" size="small" />
+			</N8nButton>
+		</N8nTooltip>
+		<N8nVisuallyHidden :id="reasonId">{{ lockedReason }}</N8nVisuallyHidden>
+	</template>
 	<N8nDropdownMenu
+		v-else
 		:model-value="open"
 		:items="items"
 		searchable
@@ -146,11 +195,7 @@ function onSelect(id: string) {
 				size="small"
 				:class="$style.trigger"
 				:disabled="disabled"
-				:aria-label="
-					i18n.baseText('settings.promotions.projectEnvironments.project.label', {
-						interpolate: { project: project?.name ?? noneLabel, environment: environmentName },
-					})
-				"
+				:aria-label="triggerLabel"
 				data-test-id="promotion-project-picker-trigger"
 			>
 				<span :class="[$style.label, { [$style.placeholder]: !project }]">

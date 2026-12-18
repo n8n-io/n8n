@@ -75,6 +75,8 @@ const instanceEnvironmentNames = ref<Partial<Record<PromotionDirection, string>>
 type ApplyPackageProjects = PromotionApplyPackageProjectListPublicDto['data'];
 /** The repository read of the open Apply picker. An empty search reads again; a search or a pick reuses it. */
 const applyReads = new Map<string, Promise<ApplyPackageProjects>>();
+/** Why an Apply picker can't offer a project, known after its first read. Kept until the table reloads. */
+const lockedReasons = ref(new Map<string, string>());
 const removal = ref<PromotionEnvironmentSummary>();
 let dialogTriggerEnvironmentId: string | undefined;
 const applyLinkingId = ref<string>();
@@ -121,6 +123,7 @@ async function load() {
 		instanceEnvironmentNames.value = Object.fromEntries(
 			instanceEnvironments.map(({ direction: value, name }) => [value, name]),
 		);
+		lockedReasons.value = new Map();
 		loadError.value = false;
 	} catch (error) {
 		loadError.value = true;
@@ -243,15 +246,15 @@ async function fetchProjects(
 		};
 	}
 	if (packaged.length !== 1) {
-		return {
-			items: [],
-			total: 0,
-			message: i18n.baseText(
+		lockedReasons.value.set(
+			environment.id,
+			i18n.baseText(
 				packaged.length
 					? 'settings.promotions.projectEnvironments.addProject.error.severalProjects'
 					: 'settings.promotions.projectEnvironments.addProject.error.noProject',
 			),
-		};
+		);
+		return { items: [], total: 0 };
 	}
 	return matches(packaged.map(({ id, name }) => ({ id, name })));
 }
@@ -539,6 +542,7 @@ async function onRemoved() {
 			:loading="isLoading"
 			:busy="busy"
 			:fetch-projects="fetchProjects"
+			:locked-reasons="lockedReasons"
 			@edit="edit"
 			@remove="openRemoveDialog"
 			@change="onProjectChange"
