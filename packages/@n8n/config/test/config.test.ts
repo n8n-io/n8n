@@ -146,6 +146,7 @@ describe('GlobalConfig', () => {
 		} as DatabaseConfig,
 		credentials: {
 			defaultName: 'My credentials',
+			managedType: '',
 			overwrite: {
 				data: '{}',
 				endpoint: '',
