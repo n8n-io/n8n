@@ -1,3 +1,15 @@
+## [3.6.7](https://github.com/n8n-io/n8n/compare/n8n@3.6.6...n8n@3.6.7) (2026-12-18)
+
+
+### Bug Fixes
+
+* **core, AI Agent Node:** Handle multi-block auto-fix replies and deduplicate retried tool actions ([#48085](https://github.com/n8n-io/n8n/issues/48085)) ([027746a](https://github.com/n8n-io/n8n/commit/027746ad2db7d0616c9e6a370782fdd788e77dc2))
+* **core:** Claim the next due scheduler task as soon as a run ends ([#48066](https://github.com/n8n-io/n8n/issues/48066)) ([146a9ef](https://github.com/n8n-io/n8n/commit/146a9ef235df259a4c488816581443efb8c4d2b1))
+* **core:** Keep a waiting sub-workflow's binary data readable ([#48021](https://github.com/n8n-io/n8n/issues/48021)) ([cba6fc6](https://github.com/n8n-io/n8n/commit/cba6fc6053214fe524afd03cc75777887219cf7f))
+* **core:** Keep trigger files readable to a sub-workflow not awaited ([#48004](https://github.com/n8n-io/n8n/issues/48004)) ([b99bf3a](https://github.com/n8n-io/n8n/commit/b99bf3a77dec44cf899ff73beeba205a21e74c6b))
+* **core:** Rebuild Postgres pool when every connection stays stuck ([#48056](https://github.com/n8n-io/n8n/issues/48056)) ([ed2baf2](https://github.com/n8n-io/n8n/commit/ed2baf210127a7a10a65cd87f90ffcca5b994586))
+
+
 ## [3.6.6](https://github.com/n8n-io/n8n/compare/n8n@3.6.5...n8n@3.6.6) (2026-12-17)
 
 
