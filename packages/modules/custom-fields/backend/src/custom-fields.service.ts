@@ -211,11 +211,19 @@ export class CustomFieldsService {
 				changedFields.push('applies_to');
 			}
 
+			// An update at the same time can add the same option label after the check.
 			const { optionsAdded, optionsRenamed } = await this.applyOptionChanges(
 				definition,
 				dto.options ?? [],
 				txCtx,
-			);
+			).catch((error: unknown) => {
+				if (isUniqueConstraintError(error)) {
+					throw new ConflictError(
+						'Another change added an option with the same label. Reload the custom field and try again.',
+					);
+				}
+				throw error;
+			});
 			if (optionsAdded + optionsRenamed > 0) changedFields.push('options');
 
 			if (changedFields.length === 0) return null;
