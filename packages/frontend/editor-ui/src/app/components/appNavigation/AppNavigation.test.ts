@@ -224,6 +224,9 @@ describe('AppNavigation', () => {
 		const { getByTestId, getAllByRole } = setup({ collapsed: false });
 
 		expect(getByTestId('app-nav-overview')).toHaveAttribute('aria-current', 'page');
+		// An item with a page is a link, not a button.
+		expect(getByTestId('app-nav-overview').tagName).toBe('A');
+		expect(getByTestId('app-nav-overview')).not.toHaveAttribute('type');
 		expect(getByTestId('app-nav-project')).not.toHaveAttribute('aria-current');
 		// One divider before the projects, one above the account menu.
 		expect(getAllByRole('separator')).toHaveLength(2);
@@ -393,6 +396,7 @@ describe('AppNavigation', () => {
 			const result = setupProjects();
 			const button = result.getByTestId('app-nav-projects');
 			expect(button.tagName).toBe('BUTTON');
+			expect(button).toHaveAttribute('type', 'button');
 
 			await openProjects(result);
 

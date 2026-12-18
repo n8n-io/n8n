@@ -567,8 +567,7 @@ onBeforeUnmount(() => {
 						<!-- An item without a page, such as Projects, is a button that opens its panel. -->
 						<component
 							:is="item.to ? RouterLink : 'button'"
-							:to="item.to"
-							:type="item.to ? undefined : 'button'"
+							v-bind="item.to ? { to: item.to } : { type: 'button' }"
 							:class="[
 								$style.railItem,
 								{
