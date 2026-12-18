@@ -146,6 +146,7 @@ describe('node setting lists of a test chat', () => {
 			ready: async () => {},
 			vendorForNodeType: async (nodeType) => (nodeType === LINEAR_TOOL ? 'linear' : undefined),
 			vendorForHost: async (host) => (host === 'api.linear.app' ? 'linear' : undefined),
+			credentialFields: async () => undefined,
 			openTenant: async (id) => ({
 				id,
 				handle,
