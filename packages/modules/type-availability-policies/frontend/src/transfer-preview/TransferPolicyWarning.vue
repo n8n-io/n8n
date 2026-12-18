@@ -2,7 +2,7 @@
 import { POLICY_VIOLATION_SUBJECT_TYPE, type PolicyViolation } from '@n8n/api-types';
 import { N8nIcon, N8nLink, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { computed, ref } from 'vue';
+import { computed, ref, useId } from 'vue';
 
 import RestrictedTypesDialog from './RestrictedTypesDialog.vue';
 import type { TransferPreview, TransferPreviewTarget } from './useTransferPreview';
@@ -133,6 +133,8 @@ const checkFailedSentence = computed(() => {
 	});
 });
 
+const headingId = useId();
+
 const hasBullets = computed(
 	() =>
 		leadingBullets.length > 0 ||
@@ -149,11 +151,11 @@ const hasBullets = computed(
 	<div v-if="hasBullets" data-test-id="transfer-policy-warning">
 		<div :class="$style.heading">
 			<N8nIcon icon="triangle-alert" color="warning" />
-			<N8nText bold color="text-dark">
+			<N8nText :id="headingId" bold color="text-dark">
 				{{ i18n.baseText('typeAvailabilityPolicies.transfer.afterMoving') }}
 			</N8nText>
 		</div>
-		<N8nText tag="ul" color="text-base" :class="$style.list">
+		<N8nText tag="ul" color="text-base" :class="$style.list" :aria-labelledby="headingId">
 			<li v-for="bullet in leadingBullets" :key="bullet">{{ bullet }}</li>
 			<li v-if="unpublishedSentence">{{ unpublishedSentence }}</li>
 			<li v-if="policySentence">

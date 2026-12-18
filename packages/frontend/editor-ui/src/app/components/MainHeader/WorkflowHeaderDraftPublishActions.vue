@@ -946,8 +946,10 @@ watch(
 		if (!ready) return;
 		const { action: _action, ...query } = route.query;
 		void router.replace({ query });
+		const workflowId = props.id;
 		await refetchReviewStatus();
-		if (showSubmitForReview.value) showSubmitForReviewDialog.value = true;
+		if (props.id !== workflowId) return;
+		if (showSubmitForReview.value) await onPublishButtonClick();
 	},
 	{ immediate: true },
 );

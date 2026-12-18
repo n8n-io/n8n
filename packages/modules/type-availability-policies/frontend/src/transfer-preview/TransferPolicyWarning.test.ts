@@ -180,6 +180,22 @@ describe('TransferPolicyWarning', () => {
 		]);
 	});
 
+	it('names one unpublished folder workflow in the singular', () => {
+		const { getByTestId } = renderComponent({
+			props: {
+				resourceType: 'folder',
+				preview: previewOf({
+					workflowsToUnpublish: [{ id: 'wf-1', name: 'Daily', reviewRequired: true }],
+				}),
+			},
+		});
+
+		expect(bullets(getByTestId(WARNING))).toEqual([
+			'1 workflow is unpublished',
+			'To publish it again, it needs to be reviewed first',
+		]);
+	});
+
 	it.each([
 		['workflow', previewOf({ workflowsToUnpublish: [{ id: 'wf-1', name: 'Daily' }] })],
 		['folder', previewOf({ unpublishReasons: [slack] })],

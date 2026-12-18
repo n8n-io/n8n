@@ -301,7 +301,11 @@ onMounted(async () => {
 					<PolicyViolationTypeIcon :violation="violation" />
 				</template>
 			</TransferPolicyWarning>
-			<N8nText>
+			<N8nText
+				v-if="
+					!isTargetPersonalProject && (shareableCredentials.length || unShareableCredentials.length)
+				"
+			>
 				<N8nCheckbox
 					v-if="shareableCredentials.length && !isTargetPersonalProject"
 					v-model="shareUsedCredentials"
