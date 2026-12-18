@@ -21,11 +21,18 @@ const projectIdsSchema = z
 	.min(1)
 	.max(MAX_PROJECTS_PER_REQUEST, TOO_MANY_PROJECTS);
 
+const policyDescriptionSchema = z.string().trim().max(255).nullable().openapi({
+	description:
+		'An optional description of the policy, or null when the policy has none. Spaces at the start and the end are removed. A description with no other characters is stored as null.',
+	example: 'Limits for the teams on the standard plan.',
+});
+
 const policyFieldsShape = {
 	name: z.string().trim().min(1).max(128).openapi({
 		description: 'The name of the policy. Each policy has a different name.',
 		example: 'Standard team',
 	}),
+	description: policyDescriptionSchema.optional(),
 	periodUnit: executionLimitPeriodUnitSchema.openapi({
 		description: 'The period over which each project counts its executions.',
 		example: 'month',
@@ -40,6 +47,7 @@ const policyFieldsShape = {
 const executionLimitPolicySchema = z.object({
 	id: z.string().openapi({ format: 'uuid', description: 'The ID of the policy.' }),
 	...policyFieldsShape,
+	description: policyDescriptionSchema,
 	projectCount: z.number().int().min(0).openapi({
 		description:
 			'The number of team projects that have this policy. Personal projects are not counted. See `scopes`.',
@@ -107,15 +115,16 @@ export function toExecutionLimitScopePolicy(
 	policy: {
 		id: string;
 		name: string;
+		description: string | null;
 		periodUnit: ExecutionLimitPeriodUnit;
 		maxExecutions: number | null;
 	} | null,
 ): ExecutionLimitScopePolicyDto {
 	if (!policy) return { policy: null };
 
-	const { id, name, periodUnit, maxExecutions } = policy;
+	const { id, name, description, periodUnit, maxExecutions } = policy;
 
-	return { policy: { id, name, periodUnit, maxExecutions } };
+	return { policy: { id, name, description, periodUnit, maxExecutions } };
 }
 
 export class PutExecutionLimitScopePolicyDto extends Z.class(
