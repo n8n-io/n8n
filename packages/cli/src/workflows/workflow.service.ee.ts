@@ -1007,7 +1007,8 @@ export class EnterpriseWorkflowService {
 		return {
 			restricted: transfer.violations,
 			unpublishReasons: publish.violations,
-			...(requiringReview?.has(workflow.id) && { reviewRequired: true }),
+			...(publish.violations.length === 0 &&
+				requiringReview?.has(workflow.id) && { reviewRequired: true }),
 			checkFailed: hasCheckErrors(transfer) || hasCheckErrors(publish) || requiringReview === null,
 		};
 	}
@@ -1087,8 +1088,8 @@ export class EnterpriseWorkflowService {
 
 		preview.restricted = [...restricted.values()];
 		preview.workflowsToUnpublish = workflows.flatMap(({ id, name }, index) => {
-			if (requiringReview?.has(id)) return [{ id, name, reviewRequired: true as const }];
-			return decisions[index]?.publish.violations.length ? [{ id, name }] : [];
+			if (decisions[index]?.publish.violations.length) return [{ id, name }];
+			return requiringReview?.has(id) ? [{ id, name, reviewRequired: true as const }] : [];
 		});
 		return preview;
 	}

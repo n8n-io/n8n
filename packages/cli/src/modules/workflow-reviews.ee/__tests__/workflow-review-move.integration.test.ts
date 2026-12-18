@@ -14,6 +14,12 @@ import {
 	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
+import type {
+	PolicyCheckResult,
+	RegisteredPolicyCheck,
+	WorkflowPublishContext,
+} from '@n8n/decorators';
+import { PolicyCheck, PolicyCheckMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { v4 as uuid } from 'uuid';
 
@@ -36,13 +42,36 @@ import {
 	stubWorkflowValidation,
 } from './support/workflow-review-test-data';
 
+const PUBLISH_CHECK_ID = 'test-publish-deny';
+const publishRefusingProjectIds = new Set<string>();
+
+@PolicyCheck()
+class PublishDenyCheck implements RegisteredPolicyCheck {
+	readonly id = PUBLISH_CHECK_ID;
+
+	async onWorkflowPublish({ projectId }: WorkflowPublishContext): Promise<PolicyCheckResult> {
+		if (projectId === null || !publishRefusingProjectIds.has(projectId)) return { violations: [] };
+		return {
+			violations: [
+				{
+					kind: 'test-publish-denied',
+					checkId: this.id,
+					message: 'Publishing is blocked',
+					scope: 'project',
+					projectId,
+				},
+			],
+		};
+	}
+}
+
 const activeWorkflowManager = mockInstance(ActiveWorkflowManager);
 const workflowValidationService = mockInstance(WorkflowValidationService);
 
 const testServer = utils.setupTestServer({
 	endpointGroups: ['workflow-reviews', 'workflows', 'folder', 'publicApi'],
 	enabledFeatures: ['feat:workflowReviews', 'feat:folders'],
-	modules: ['workflow-reviews'],
+	modules: ['workflow-reviews', 'policy-infrastructure'],
 });
 
 let owner: User;
@@ -62,6 +91,7 @@ const recordDeactivation = (event: RelayEventMap['workflow-deactivated']) =>
 	deactivatedEvents.push(event);
 
 beforeAll(async () => {
+	expect(Container.get(PolicyCheckMetadata).getClasses()).toContain(PublishDenyCheck);
 	workflowsConfig.useWorkflowPublicationService = false;
 	await utils.initNodeTypes();
 	policyService = Container.get(WorkflowReviewPolicyService);
@@ -75,6 +105,7 @@ afterAll(() => {
 
 beforeEach(async () => {
 	vi.clearAllMocks();
+	publishRefusingProjectIds.clear();
 	testServer.license.enable('feat:workflowReviews');
 	await testDb.truncate([...REVIEW_TABLES, 'Folder']);
 	await policyService.update({ enabled: true, alwaysRequired: false });
@@ -416,6 +447,45 @@ describe('previewing a workflow move into a project that requires reviews', () =
 			checkFailed: false,
 			...(unpublishes && { reviewRequired: true }),
 		});
+	});
+});
+
+describe('previewing a move that both a policy and a missing review unpublish', () => {
+	const policyReason = [expect.objectContaining({ checkId: PUBLISH_CHECK_ID })];
+
+	beforeEach(async () => {
+		await requireProjectApproval();
+		publishRefusingProjectIds.add(teamProject.id);
+	});
+
+	test('shows only the policy reason for a workflow', async () => {
+		const { workflow } = await createPublishedWorkflow(owner);
+
+		const preview = await ownerAgent
+			.get(`/workflows/${workflow.id}/transfer-preview`)
+			.query({ destinationProjectId: teamProject.id })
+			.expect(200);
+
+		expect(preview.body.data).toEqual({
+			restricted: [],
+			unpublishReasons: policyReason,
+			checkFailed: false,
+		});
+	});
+
+	test('shows only the policy reason for a workflow in a folder', async () => {
+		const folder = await createFolder(ownerProject);
+		const { workflow } = await createPublishedWorkflow(ownerProject, {
+			name: 'Both',
+			parentFolder: folder,
+		});
+
+		const preview = await ownerAgent
+			.get(`/projects/${ownerProject.id}/folders/${folder.id}/transfer-preview`)
+			.query({ destinationProjectId: teamProject.id })
+			.expect(200);
+
+		expect(preview.body.data.workflowsToUnpublish).toEqual([{ id: workflow.id, name: 'Both' }]);
 	});
 });
 
