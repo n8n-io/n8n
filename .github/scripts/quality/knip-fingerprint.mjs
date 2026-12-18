@@ -101,12 +101,13 @@ if (import.meta.main) {
 	let result;
 	try {
 		result = collectFingerprint();
-	} catch {
-		result = {
-			eligible: false,
-			comparisonKey: null,
-			invalid: ['event, checkout or tools unavailable'],
-		};
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		console.error(
+			`Could not collect the Knip fingerprint: ${message}\n` +
+				'Run node .github/scripts/quality/knip-fingerprint.mjs in the same checkout and environment.',
+		);
+		result = { eligible: false, comparisonKey: null, invalid: [message] };
 	}
 	appendStepSummary(
 		[

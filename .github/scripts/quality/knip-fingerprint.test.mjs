@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -100,17 +100,22 @@ it('compares merge groups without a PR but never as a PR checkout', () => {
 	assert.equal(knipFingerprint(queue, event, local).comparisonKey, null);
 });
 
-it('appends an ineligible summary if the event is unavailable', (t) => {
+it('reports a missing event in the ineligible summary and stderr', (t) => {
 	const cwd = mkdtempSync(join(tmpdir(), 'knip-summary-'));
 	t.after(() => rmSync(cwd, { recursive: true, force: true }));
 	const summary = join(cwd, 'summary');
 	writeFileSync(summary, 'Previous step\n');
-	execFileSync(process.execPath, [join(import.meta.dirname, 'knip-fingerprint.mjs')], {
+	const script = join(import.meta.dirname, 'knip-fingerprint.mjs');
+	const { status, stderr } = spawnSync(process.execPath, [script], {
 		cwd,
+		encoding: 'utf8',
 		env: { ...env, GITHUB_STEP_SUMMARY: summary },
 	});
+	assert.equal(status, 0, stderr);
 	const text = readFileSync(summary, 'utf8');
 	assert.match(text, /^Previous step\n## Knip/);
 	assert.match(text, /"eligible": false/);
 	assert.match(text, /"comparisonKey": null/);
+	assert.match(text, /Missing required env var: GITHUB_EVENT_PATH/);
+	assert.match(stderr, /Missing required env var: GITHUB_EVENT_PATH/);
 });
