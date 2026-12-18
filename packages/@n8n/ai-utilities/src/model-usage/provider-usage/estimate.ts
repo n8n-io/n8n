@@ -44,9 +44,10 @@ function estimateInputTokens(request: Record<string, unknown>, countTokens: Toke
 	let tokens = 0;
 	if (Array.isArray(request.messages)) {
 		for (const message of request.messages) {
-			const { content, tool_calls: toolCalls } = asRecord(message);
-			tokens +=
-				TOKENS_PER_MESSAGE + countTokens(textOfContent(content) + textOfToolCalls(toolCalls));
+			const { content, tool_calls: toolCalls, function_call: functionCall } = asRecord(message);
+			const text =
+				textOfContent(content) + textOfToolCalls(toolCalls) + textOfFunctionCall(functionCall);
+			tokens += TOKENS_PER_MESSAGE + countTokens(text);
 		}
 		tokens += TOKENS_TO_START_ANSWER;
 	}
@@ -70,7 +71,8 @@ function streamedText(choice: unknown): string {
 		tool_calls: toolCalls,
 		function_call: functionCall,
 	} = asRecord(delta);
-	const streamedReasoning = asString(reasoningContent) ?? asString(reasoning);
+	// `||`: an empty `reasoning_content` must not hide the text in `reasoning`.
+	const streamedReasoning = asString(reasoningContent) || asString(reasoning);
 	const parts = [content, refusal, streamedReasoning, text].map((part) => asString(part) ?? '');
 	return parts.join('') + textOfToolCalls(toolCalls) + textOfFunctionCall(functionCall);
 }

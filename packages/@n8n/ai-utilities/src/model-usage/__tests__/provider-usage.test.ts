@@ -111,6 +111,14 @@ describe('parseProviderUsage', () => {
 		expect(usage).toMatchObject({ inputTokens: 32, outputTokens: 103, reasoningTokens: 94 });
 	});
 
+	it('does not count a part of the total that is neither output nor reasoning as output', () => {
+		const usage = parseProviderUsage({
+			usage: { prompt_tokens: 32, completion_tokens: 9, total_tokens: 50 },
+		});
+
+		expect(usage).toMatchObject({ inputTokens: 32, outputTokens: 9 });
+	});
+
 	it('counts reasoning as output also when a compatible server reports no total', () => {
 		const usage = parseProviderUsage({
 			usage: {
@@ -775,6 +783,25 @@ describe('createUsageReader', () => {
 			});
 		});
 
+		it('counts the legacy function calls of earlier assistant messages as input', () => {
+			const usage = readInChunks(body, 1_000_000, {
+				requestBody: {
+					messages: [
+						{ role: 'user', content: 'Hi' },
+						{
+							role: 'assistant',
+							content: null,
+							function_call: { name: 'look up', arguments: 'q' },
+						},
+					],
+				},
+				countTokens: words,
+			});
+
+			// "Hi" and the call `look upq`, 3 tokens each to frame them, 3 to start the answer.
+			expect(usage).toMatchObject({ inputTokens: 1 + 2 + 3 + 3 + 3 });
+		});
+
 		it('counts a failing token counter by length, and never throws', () => {
 			const failing: TokenCounter = () => {
 				throw new Error('tokenizer failed');
@@ -824,6 +851,17 @@ describe('createUsageReader', () => {
 
 			expect(
 				readInChunks(reasoning, 1_000_000, { requestBody: request, countTokens: words }),
+			).toMatchObject({ outputTokens: 2 + 1 });
+		});
+
+		it('counts the reasoning field when the reasoning_content field is empty', () => {
+			const empty = sse(
+				chunk({ reasoning_content: '', reasoning: 'think hard' }),
+				chunk({ content: 'Hi' }),
+			);
+
+			expect(
+				readInChunks(empty, 1_000_000, { requestBody: request, countTokens: words }),
 			).toMatchObject({ outputTokens: 2 + 1 });
 		});
 
