@@ -278,6 +278,252 @@ export class TelemetryEventRelay extends EventRelay {
 
 	private variableCreated(event: RelayEventMap['variable-created']) {
 		this.telemetry.track('User created variable', {
+<<<<<<< HEAD
+=======
+			user_id: user.id,
+			...(projectId && { project_id: projectId }),
+		});
+	}
+
+	private variableUpdated({ user, projectId }: RelayEventMap['variable-updated']) {
+		this.telemetry.track('User updated variable', {
+			user_id: user.id,
+			...(projectId && { project_id: projectId }),
+		});
+	}
+
+	private variableDeleted({ user, projectId }: RelayEventMap['variable-deleted']) {
+		this.telemetry.track('User deleted variable', {
+			user_id: user.id,
+			...(projectId && { project_id: projectId }),
+		});
+	}
+
+	// #endregion
+
+	// #region Node type policy
+
+	/**
+	 * A policy write has no acting user when configuration bootstraps it. `user_id` builds the
+	 * RudderStack user, so the literal actor is reported as a source instead of as a user id.
+	 * A user without the instance-wide manage scope can write only the policy of a project they
+	 * administer, so `project_admin` is correct for them.
+	 */
+	private async policyActor(
+		updatedBy: string,
+		kind: PolicyKind,
+	): Promise<{
+		user_id?: string;
+		source: 'user' | 'environment';
+		acting_as?: 'instance_admin' | 'project_admin';
+	}> {
+		if (updatedBy === 'environment') return { source: 'environment' };
+
+		const user = await this.findUserWithRole(updatedBy);
+		return {
+			user_id: updatedBy,
+			source: 'user',
+			...(user && {
+				acting_as: hasGlobalScope(user, POLICY_MANAGE_SCOPE[kind])
+					? 'instance_admin'
+					: 'project_admin',
+			}),
+		};
+	}
+
+	/** A failed read leaves out `acting_as`, so it never drops the event. */
+	private async findUserWithRole(userId: string) {
+		try {
+			return await this.userRepository.findByIdWithRole(userId);
+		} catch {
+			return null;
+		}
+	}
+
+	private async nodeTypePolicySaved({
+		updatedBy,
+		kind,
+		projectId,
+		before,
+		after,
+		rulesBefore,
+		rulesAfter,
+		shadowWarningCount,
+		notLoadedWarningCount,
+		blockedByInstanceWarningCount,
+		origin,
+	}: RelayEventMap['node-type-policy-saved']) {
+		if (!isPolicyKind(kind)) return;
+
+		const typeNames =
+			kind === CREDENTIAL_TYPES_KIND
+				? Object.keys(this.loadNodesAndCredentials.knownCredentials)
+				: Object.keys(this.nodeTypes.getKnownTypes());
+		const types = typeNames.map(policedTypeFor(kind, this.nodeTypes, this.loadNodesAndCredentials));
+		const resolvePackage = packageResolverFor(kind, this.loadNodesAndCredentials);
+
+		this.telemetry.track(
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
+			{
+				...(await this.policyActor(updatedBy, kind)),
+				kind,
+				...policyScope(projectId),
+				default_action: after.defaultAction,
+				previous_default_action: before?.defaultAction ?? null,
+				is_first_write: before === null,
+				...countRuleActions(rulesAfter),
+				...countSelectorKinds(rulesAfter),
+				...summarizeTypeAvailability(rulesAfter, after.defaultAction, types, resolvePackage),
+				previous_rule_count: rulesBefore?.length ?? null,
+				shadow_warning_count: shadowWarningCount,
+				not_loaded_warning_count: notLoadedWarningCount,
+				blocked_by_instance_warning_count: blockedByInstanceWarningCount,
+				version: after.version,
+				origin: origin ?? 'save',
+			},
+		);
+	}
+
+	/**
+	 * A composed save reports itself, and also emits a document event for the audit log. Only
+	 * the advanced document API reaches telemetry here, so one save stays one row.
+	 */
+	private async nodeTypePolicyDocumentCreated({
+		updatedBy,
+		kind,
+		policyId,
+		origin,
+		after,
+	}: RelayEventMap['node-type-policy-document-created']) {
+		if (origin === 'composed-save') return;
+
+		await this.trackPolicyDocument(updatedBy, kind, policyId, 'created', after.rules, null);
+	}
+
+	private async nodeTypePolicyDocumentUpdated({
+		updatedBy,
+		kind,
+		policyId,
+		origin,
+		before,
+		after,
+	}: RelayEventMap['node-type-policy-document-updated']) {
+		if (origin === 'composed-save') return;
+
+		await this.trackPolicyDocument(updatedBy, kind, policyId, 'updated', after.rules, before.rules);
+	}
+
+	private async nodeTypePolicyDocumentDeleted({
+		updatedBy,
+		kind,
+		policyId,
+		before,
+	}: RelayEventMap['node-type-policy-document-deleted']) {
+		await this.trackPolicyDocument(updatedBy, kind, policyId, 'deleted', [], before.rules);
+	}
+
+	private async trackPolicyDocument(
+		updatedBy: string,
+		kind: string,
+		policyId: string,
+		operation: 'created' | 'updated' | 'deleted',
+		rulesAfter: readonly PolicyRule[],
+		rulesBefore: readonly PolicyRule[] | null,
+	) {
+		if (!isPolicyKind(kind)) return;
+
+		this.telemetry.track(
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_UPDATED_TYPE_AVAILABILITY_POLICY_DOCUMENT,
+			{
+				...(await this.policyActor(updatedBy, kind)),
+				kind,
+				operation,
+				policy_id: policyId,
+				...countRuleActions(rulesAfter),
+				previous_rule_count: rulesBefore?.length ?? null,
+			},
+		);
+	}
+
+	private async nodeTypePolicyAttachmentsUpdated({
+		updatedBy,
+		kind,
+		projectId,
+		scopeId,
+		before,
+		after,
+	}: RelayEventMap['node-type-policy-attachments-updated']) {
+		if (!isPolicyKind(kind)) return;
+
+		this.telemetry.track(
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_UPDATED_TYPE_AVAILABILITY_POLICY_ATTACHMENTS,
+			{
+				...(await this.policyActor(updatedBy, kind)),
+				kind,
+				...policyScope(projectId),
+				scope_id: scopeId,
+				attachment_count: after.attachments.length,
+				floor_attachment_count: after.attachments.filter((a) => a.isFloor).length,
+				previous_attachment_count: before.attachments.length,
+			},
+		);
+	}
+
+	/** Only a project scope can be deleted, so the event always names its project. */
+	private async nodeTypePolicyScopeDeleted({
+		updatedBy,
+		kind,
+		projectId,
+		before,
+	}: RelayEventMap['node-type-policy-scope-deleted']) {
+		if (!isPolicyKind(kind)) return;
+
+		this.telemetry.track(
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_DELETED_TYPE_AVAILABILITY_POLICY,
+			{
+				...(await this.policyActor(updatedBy, kind)),
+				kind,
+				project_id: projectId,
+				default_action: before.defaultAction,
+				...countRuleActions(flattenRules(before.attachments)),
+			},
+		);
+	}
+
+	// #endregion
+
+	// #region Policy enforcement
+
+	/** Workflow, agent and user names stay in the audit log; only ids and type names leave. */
+	private policyDecisionBlocked(event: RelayEventMap['policy-decision-blocked']) {
+		this.telemetry.track(TELEMETRY_EVENT.POLICIES.POLICY_BLOCKED_ACTION, {
+			...(event.actorType === 'user'
+				? { user_id: event.user.id, actor_type: 'user' }
+				: { actor_type: 'system', system_reason: event.systemReason }),
+			point: event.point,
+			outcome: event.outcome,
+			duration_ms: event.durationMs,
+			check_ids: event.checkIds,
+			violation_count: event.violations.length,
+			violations: event.violations.slice(0, MAX_LISTED_VIOLATIONS).map((violation) => ({
+				check_id: violation.checkId,
+				kind: violation.kind,
+				subject_type: violation.subjectType,
+				subject:
+					violation.subjectType !== null && TYPE_NAME_SUBJECT_TYPES.has(violation.subjectType)
+						? violation.subject
+						: null,
+				scope: violation.scope,
+				managed_by: violation.managedBy,
+				matched_rule: violation.matchedRuleId !== null,
+			})),
+			target_type: policedTargetType(event),
+			workflow_id: event.workflowId,
+			agent_id: event.agentId,
+			credential_id: event.credentialId,
+			credential_type: event.credentialType,
+			consumer_node_type: event.consumerNodeType,
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 			project_id: event.projectId,
 		});
 	}

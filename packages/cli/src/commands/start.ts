@@ -19,8 +19,14 @@ import config from '@/config';
 import { EDITOR_UI_DIST_DIR, N8N_VERSION } from '@/constants';
 import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
+<<<<<<< HEAD
 import { EventService } from '@/events/event.service';
 import { EnqueuedExecutionRecoveryService } from '@/executions/enqueued-execution-recovery.service';
+=======
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
+import { Push } from '@/push';
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 import { MultiMainSetup } from '@/scaling/multi-main-setup.ee';
 import { Publisher } from '@/scaling/pubsub/publisher.service';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
@@ -262,6 +268,50 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 			Container.get(MultiMainSetup).registerEventHandlers();
 		}
+<<<<<<< HEAD
+=======
+
+		await this.executionContextHookRegistry.init();
+		// After the modules registered their sources, and after pub/sub subscribed, so no reload
+		// command published during startup is lost.
+		await Container.get(NodeSoftExcludeService).load();
+		await Container.get(LoadNodesAndCredentials).postProcessLoaders();
+	}
+
+	private async initMemoryGuard() {
+		const { enabled } = this.globalConfig.memoryGuard;
+		if (enabled && this.globalConfig.executions.mode === 'regular') {
+			await this.startMemoryGuard();
+			return;
+		}
+
+		if (enabled) this.logger.warn('Memory guard supports only regular mode, so it stays off');
+		const { removeMemoryGuardJournal } = await import('@/memory-guard/memory-guard-journal.js');
+		removeMemoryGuardJournal();
+	}
+
+	private async startMemoryGuard() {
+		// Importing the tracker registers its lifecycle handlers. Resolve it now, so
+		// that a wiring error stops startup instead of the first execution.
+		const { RunDataTracker } = await import('@/memory-guard/run-data-tracker.js');
+		Container.get(RunDataTracker);
+		if (this.globalConfig.endpoints.metrics.enable) {
+			const { PrometheusMemoryGuardMetricsService } = await import(
+				'@/metrics/prometheus/memory-guard-metrics.service.js'
+			);
+			Container.get(PrometheusMemoryGuardMetricsService).init();
+		}
+		const { MemoryGuardService } = await import('@/memory-guard/memory-guard.service.js');
+		Container.get(MemoryGuardService).init();
+		this.logger.debug('Memory guard init complete');
+	}
+
+	private async initInstanceSettingsLoader(): Promise<void> {
+		const { InstanceSettingsLoaderService } = await import(
+			'@/instance-settings-loader/instance-settings-loader.service.js'
+		);
+		await Container.get(InstanceSettingsLoaderService).init();
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 	}
 
 	async initOrchestration() {

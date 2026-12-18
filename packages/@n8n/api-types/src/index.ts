@@ -73,6 +73,30 @@ export {
 } from './schemas/source-controlled-file.schema';
 
 export {
+<<<<<<< HEAD
+=======
+	policyViolationSchema,
+	type PolicyViolation,
+	type PolicyViolationManagedBy,
+	POLICY_VIOLATION_KIND,
+	POLICY_VIOLATION_MANAGED_BY,
+	POLICY_VIOLATION_SUBJECT_TYPE,
+} from './schemas/policy-violation.schema';
+export { publicApiUploadedFileSchema } from './schemas/public-api-uploaded-file.schema';
+
+export {
+	policyCheckFailureSchema,
+	type PolicyCheckFailure,
+} from './schemas/policy-check-failure.schema';
+
+export {
+	contentImportPolicyResultSchema,
+	type ContentImportPolicyResult,
+} from './schemas/content-import-policy-result.schema';
+
+export {
+	insightsSummarySchema,
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 	type InsightsSummaryType,
 	type InsightsSummaryUnit,
 	type InsightsSummary,

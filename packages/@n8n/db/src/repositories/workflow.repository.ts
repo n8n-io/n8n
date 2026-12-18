@@ -1,6 +1,11 @@
 import { GlobalConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
+<<<<<<< HEAD
 import { DataSource, Repository, In, Like, Not, IsNull } from '@n8n/typeorm';
+=======
+import type { Scope } from '@n8n/permissions';
+import { Brackets, DataSource, In, Like, MoreThan, Not, IsNull } from '@n8n/typeorm';
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 import type {
 	SelectQueryBuilder,
 	UpdateResult,
@@ -238,8 +243,234 @@ export class WorkflowRepository extends Repository<WorkflowEntity> {
 		});
 	}
 
+<<<<<<< HEAD
 	async findByIds(workflowIds: string[], { fields }: { fields?: string[] } = {}) {
 		const options: FindManyOptions<WorkflowEntity> = {
+=======
+	async findForContentUpdate(workflowId: string, ctx: OperationContext) {
+		const manager = this.managerFor(ctx);
+		const lockRows = manager.connection.options.type === 'postgres' && !!ctx.trx;
+		return await manager.findOne(WorkflowEntity, {
+			where: { id: workflowId },
+			// Allow transfer FK checks while the transfer holds the owner row.
+			lock: lockRows ? { mode: 'for_no_key_update' } : undefined,
+		});
+	}
+
+	async findByIds(
+		workflowIds: string[],
+		{ fields, ctx = {} }: { fields?: string[]; ctx?: OperationContext } = {},
+	) {
+		if (workflowIds.length === 0) {
+			return [];
+		}
+
+		const workflows = new Map<string, WorkflowEntity>();
+		for (const chunk of chunkIds(workflowIds)) {
+			const options: FindManyOptions<WorkflowEntity> = {
+				where: { id: In(chunk) },
+			};
+
+			if (fields?.length) {
+				options.select = [...new Set(['id', ...fields])] as FindOptionsSelect<WorkflowEntity>;
+			}
+
+			for (const workflow of await this.managerFor(ctx).find(WorkflowEntity, options))
+				workflows.set(workflow.id, workflow);
+		}
+
+		return [...workflows.values()];
+	}
+
+	async findManyByAgentToolReferences(
+		projectId: string,
+		workflowIds: string[],
+		legacyWorkflowNames: string[],
+	) {
+		const where = agentToolReferenceWhere(projectId, workflowIds, legacyWorkflowNames);
+		if (where.length === 0) return [];
+
+		return await this.find({
+			where,
+			// `connections` is needed so `getWorkflowToolIncompatibilityReason` can
+			// scope its check to nodes reachable from a supported trigger; without
+			// it the backend falls back to scanning every enabled node and
+			// disagrees with the frontend picker, which fetches connections.
+			// `activeVersionId` tells the publish check whether the workflow is published.
+			select: ['id', 'name', 'nodes', 'connections', 'activeVersionId', 'isArchived'],
+		});
+	}
+
+	/**
+	 * Every workflow in the given folders, with its owner sharing. `withNodes` adds the nodes of
+	 * the draft and of the published version, for policy checks.
+	 */
+	async findInFoldersForTransfer(
+		folderIds: string[],
+		{ withNodes }: { withNodes: boolean },
+	): Promise<WorkflowEntity[]> {
+		const workflows: WorkflowEntity[] = [];
+
+		for (const chunk of chunkIds(folderIds)) {
+			workflows.push(
+				...(await this.findWithCollections(
+					{
+						select: [
+							'id',
+							'name',
+							'activeVersionId',
+							...(withNodes ? (['nodes', 'activeVersion'] as const) : []),
+						],
+						relations: { activeVersion: withNodes },
+						where: { parentFolder: { id: In(chunk) } },
+					},
+					{ shared: { project: true } },
+				)),
+			);
+		}
+
+		return workflows;
+	}
+
+	async findOneByAgentToolReference(
+		projectId: string,
+		reference: { workflowId?: string; workflowName: string },
+		options: { withActiveVersion?: boolean; ctx?: OperationContext } = {},
+	) {
+		const workflowWhere: FindOptionsWhere<WorkflowEntity> =
+			reference.workflowId !== undefined
+				? { id: reference.workflowId }
+				: { name: reference.workflowName };
+
+		return await this.managerFor(options.ctx ?? {}).findOne(WorkflowEntity, {
+			where: { ...workflowWhere, shared: { projectId } },
+			relations: options.withActiveVersion ? ['shared', 'activeVersion'] : ['shared'],
+		});
+	}
+
+	/**
+	 * Up to `take` workflow ids greater than `afterId`, in ascending order. Keyset paging:
+	 * a workflow deleted between two pages does not shift the next page, so no id is skipped.
+	 */
+	async getIdsAfter(afterId: string | undefined, take: number): Promise<string[]> {
+		const workflows = await this.find({
+			select: { id: true },
+			where: afterId === undefined ? {} : { id: MoreThan(afterId) },
+			take,
+			order: { id: 'ASC' },
+		});
+
+		return workflows.map(({ id }) => id);
+	}
+
+	/** The stored draft nodes of a workflow and the id of its live version, for a policy check. */
+	async findDraftNodesAndLiveVersionId(
+		workflowId: string,
+	): Promise<Pick<WorkflowEntity, 'id' | 'nodes' | 'activeVersionId'> | null> {
+		return await this.findOne({
+			select: { id: true, nodes: true, activeVersionId: true },
+			where: { id: workflowId },
+		});
+	}
+
+	/**
+	 * One page of workflows for the hardening rule scan, keyset-paged by id, archived ones
+	 * included. With `nodeTypes`, the page holds the workflows whose draft mentions one of them as
+	 * text, and the workflows whose published version differs from the draft. It is a text match,
+	 * so the caller checks the parsed nodes.
+	 */
+	async findHardeningScanPage(
+		afterId: string | undefined,
+		take: number,
+		nodeTypes?: string[],
+	): Promise<WorkflowEntity[]> {
+		const qb = this.createQueryBuilder('workflow')
+			.select(['workflow.id', 'workflow.activeVersionId', 'workflow.versionId', 'workflow.nodes'])
+			.orderBy('workflow.id', 'ASC')
+			.limit(take);
+
+		if (afterId !== undefined) qb.andWhere('workflow.id > :afterId', { afterId });
+
+		if (nodeTypes && nodeTypes.length > 0) {
+			const nodesText =
+				this.globalConfig.database.type === 'postgresdb'
+					? 'CAST(workflow.nodes AS TEXT)'
+					: 'workflow.nodes';
+			qb.andWhere(
+				new Brackets((sub) => {
+					nodeTypes.forEach((nodeType, index) => {
+						sub.orWhere(`${nodesText} LIKE :nodeType${index}`, {
+							[`nodeType${index}`]: `%${nodeType}%`,
+						});
+					});
+					sub.orWhere(
+						'workflow.activeVersionId IS NOT NULL AND workflow.activeVersionId <> workflow.versionId',
+					);
+				}),
+			);
+		}
+
+		return await qb.getMany();
+	}
+
+	/**
+	 * One page of workflows for the migration report scan, keyset-paged like `getIdsAfter`.
+	 * It returns only the fields the scan rules and the report read.
+	 */
+	async findMigrationScanPage(
+		afterId: string | undefined,
+		take: number,
+	): Promise<WorkflowEntity[]> {
+		return await this.find({
+			select: MIGRATION_SCAN_FIELDS,
+			where: afterId === undefined ? {} : { id: MoreThan(afterId) },
+			take,
+			order: { id: 'ASC' },
+		});
+	}
+
+	/**
+	 * One page of unarchived workflows for the engine v2 eligibility report, keyset-paged like
+	 * `getIdsAfter`. It returns the draft only.
+	 */
+	async findEngineEligibilityScanPage(
+		afterId: string | undefined,
+		take: number,
+	): Promise<WorkflowEntity[]> {
+		return await this.find({
+			select: ['id', 'nodes', 'connections', 'settings'],
+			where:
+				afterId === undefined
+					? { isArchived: false }
+					: { isArchived: false, id: MoreThan(afterId) },
+			take,
+			order: { id: 'ASC' },
+		});
+	}
+
+	/** One workflow with the fields of `findMigrationScanPage`, for a re-check after a save. */
+	async findMigrationScanWorkflow(workflowId: string): Promise<WorkflowEntity | null> {
+		return await this.findOne({ select: MIGRATION_SCAN_FIELDS, where: { id: workflowId } });
+	}
+
+	/** `workflowIds` limits the count to those workflows; `undefined` counts all. */
+	async countUnarchived(workflowIds?: string[]): Promise<number> {
+		if (workflowIds === undefined) return await this.count({ where: { isArchived: false } });
+
+		let total = 0;
+		for (const chunk of chunkIds(workflowIds)) {
+			total += await this.count({ where: { id: In(chunk), isArchived: false } });
+		}
+		return total;
+	}
+
+	/** The subset of `workflowIds` that still exists, in no particular order. */
+	async findExistingIds(workflowIds: string[], ctx: OperationContext = {}): Promise<string[]> {
+		if (workflowIds.length === 0) return [];
+
+		const workflows = await this.managerFor(ctx).find(WorkflowEntity, {
+			select: { id: true },
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 			where: { id: In(workflowIds) },
 		};
 

@@ -1,4 +1,9 @@
+<<<<<<< HEAD
 import { mock } from 'jest-mock-extended';
+=======
+import { NodesConfig } from '@n8n/config';
+import type { Logger } from '@n8n/backend-common';
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 import { RoutingNode, UnrecognizedNodeTypeError } from 'n8n-core';
 import type {
 	LoadedClass,
@@ -9,13 +14,22 @@ import type {
 
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { NodeTypes } from '@/node-types';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 describe('NodeTypes', () => {
 	const loadNodesAndCredentials = mock<LoadNodesAndCredentials>({
 		convertNodeToAiTool: LoadNodesAndCredentials.prototype.convertNodeToAiTool,
 	});
 
+<<<<<<< HEAD
 	const nodeTypes: NodeTypes = new NodeTypes(loadNodesAndCredentials);
+=======
+	const nodeTypes: NodeTypes = new NodeTypes(
+		logger,
+		loadNodesAndCredentials,
+		new NodeSoftExcludeService(mock(), new NodesConfig()),
+	);
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 
 	const nonVersionedNode: LoadedClass<INodeType> = {
 		sourcePath: '',
@@ -204,6 +218,180 @@ describe('NodeTypes', () => {
 		});
 	});
 
+<<<<<<< HEAD
+=======
+	describe('tool variants listed in NODES_EXCLUDE', () => {
+		beforeEach(() => {
+			loadNodesAndCredentials.excludeNodes = ['n8n-nodes-base.testNodeTool'];
+		});
+
+		afterEach(() => {
+			loadNodesAndCredentials.excludeNodes = [];
+		});
+
+		it('should not resolve the excluded tool variant', () => {
+			expect(() => nodeTypes.getByNameAndVersion('n8n-nodes-base.testNodeTool')).toThrow(
+				UnrecognizedNodeTypeError,
+			);
+		});
+
+		it('should still resolve the base node', () => {
+			expect(() => nodeTypes.getByNameAndVersion('n8n-nodes-base.testNode')).not.toThrow();
+		});
+
+		it('should not list versions for the excluded tool variant', () => {
+			expect(nodeTypes.getSupportedVersions('n8n-nodes-base.testNodeTool')).toBeUndefined();
+		});
+
+		it('should not describe the excluded tool variant', () => {
+			expect(() =>
+				nodeTypes.getNodeTypeDescriptions([{ name: 'n8n-nodes-base.testNodeTool', version: 1 }]),
+			).toThrow(UnrecognizedNodeTypeError);
+		});
+
+		it('should resolve the excluded tool variant to itself', () => {
+			expect(nodeTypes.resolveBaseName('n8n-nodes-base.testNodeTool')).toEqual({
+				baseName: 'n8n-nodes-base.testNodeTool',
+				isSyntheticTool: false,
+			});
+		});
+	});
+
+	describe('soft-excluded node versions', () => {
+		const description = {
+			name: 'n8n-nodes-base.sharedDescription',
+			displayName: 'Shared Description',
+			version: [1, 2],
+			usableAsTool: true,
+			properties: [],
+		} as unknown as INodeTypeDescription;
+		const sharedNode: LoadedClass<INodeType> = {
+			sourcePath: '',
+			type: { description, supplyData: undefined },
+		};
+		const loader = mock<LoadNodesAndCredentials>({ excludeNodes: [] });
+		loader.getNode.mockReturnValue(sharedNode);
+		loader.recognizesNode.mockReturnValue(false);
+
+		const softExclude = new NodeSoftExcludeService(mock(), new NodesConfig());
+		softExclude.registerSource({
+			id: 'test',
+			load: async () => [
+				{
+					nodeType: 'n8n-nodes-base.sharedDescription',
+					version: 1,
+					mode: 'blocked',
+					reason: { message: 'Blocked' },
+				},
+			],
+		});
+		const blockingNodeTypes = new NodeTypes(logger, loader, softExclude);
+
+		beforeAll(async () => {
+			await softExclude.load();
+		});
+
+		beforeEach(() => {
+			loader.loaded.nodes = {};
+		});
+
+		it('should mark only the blocked version when versions share one description', () => {
+			const blocked = blockingNodeTypes.getByNameAndVersion('n8n-nodes-base.sharedDescription', 1);
+			const open = blockingNodeTypes.getByNameAndVersion('n8n-nodes-base.sharedDescription', 2);
+
+			expect(blocked.description.deprecated).toBe(true);
+			expect(blocked.description.hidden).toBe(true);
+			expect(open.description.deprecated).toBeUndefined();
+			expect(description.deprecated).toBeUndefined();
+		});
+
+		it('should mark the blocked version of a generated tool', () => {
+			const tool = blockingNodeTypes.getByNameAndVersion('n8n-nodes-base.sharedDescriptionTool', 1);
+
+			expect(tool.description.deprecated).toBe(true);
+			expect(tool.description.name).toBe('n8n-nodes-base.sharedDescriptionTool');
+			// The tool parameters, not the base node parameters, which have none.
+			expect(Array.from(tool.description.properties, ({ name }) => name)).toEqual([
+				'toolDescription',
+			]);
+		});
+	});
+
+	describe('getSupportedVersions', () => {
+		it('should return the single version of a plain node type', () => {
+			expect(nodeTypes.getSupportedVersions('n8n-nodes-base.hitlNode')).toEqual([1]);
+		});
+
+		it('should return every version of a plain node type with a version array', () => {
+			expect(nodeTypes.getSupportedVersions('n8n-nodes-base.multiVersion')).toEqual([1, 1.1, 2]);
+		});
+
+		it('should return the nodeVersions keys of a versioned node type', () => {
+			expect(nodeTypes.getSupportedVersions('n8n-nodes-base.versioned')).toEqual([1, 2]);
+		});
+
+		it('should return undefined for an unknown node type', () => {
+			expect(nodeTypes.getSupportedVersions('n8n-nodes-base.unknownNode')).toBeUndefined();
+			expect(nodeTypes.getSupportedVersions('invalid-package.unknownNode')).toBeUndefined();
+		});
+
+		it('should resolve a Tool-suffixed name against its base node', () => {
+			expect(nodeTypes.getSupportedVersions('n8n-nodes-base.plainToolNodeTool')).toEqual([1]);
+		});
+
+		it('should not count versions that cannot be used as a tool for a Tool-suffixed name', () => {
+			// The base node exists at version 1 but is not usableAsTool, so no
+			// version can satisfy the synthetic tool wrapper …
+			expect(nodeTypes.getSupportedVersions('n8n-nodes-base.hitlNodeTool')).toEqual([]);
+			// … while HitlTool wrappers have no usability requirement.
+			expect(nodeTypes.getSupportedVersions('n8n-nodes-base.hitlNodeHitlTool')).toEqual([1]);
+		});
+
+		it('should keep only tool-capable versions of a versioned node for a Tool-suffixed name', () => {
+			expect(nodeTypes.getSupportedVersions('n8n-nodes-base.partiallyToolCapableTool')).toEqual([
+				2,
+			]);
+			expect(nodeTypes.getSupportedVersions('n8n-nodes-base.partiallyToolCapable')).toEqual([1, 2]);
+		});
+
+		it('should warn and return undefined when the node fails to load for another reason', () => {
+			loadNodesAndCredentials.getNode.mockImplementationOnce(() => {
+				throw new TypeError('boom');
+			});
+
+			expect(nodeTypes.getSupportedVersions('n8n-nodes-base.hitlNode')).toBeUndefined();
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to resolve node type while listing supported versions',
+				{ nodeType: 'n8n-nodes-base.hitlNode', error: 'boom' },
+			);
+		});
+
+		it('should warn and return undefined when name resolution surfaces a non-node value', () => {
+			// A hostile name can make `getNode` return a prototype-chain value
+			// instead of throwing; the reads after it must still fail closed.
+			loadNodesAndCredentials.getNode.mockReturnValueOnce(Object as never);
+
+			expect(nodeTypes.getSupportedVersions('n8n-nodes-base.poisoned')).toBeUndefined();
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to resolve node type while listing supported versions',
+				expect.objectContaining({ nodeType: 'n8n-nodes-base.poisoned' }),
+			);
+		});
+
+		it('should warn and return undefined when the tool-name check itself throws', () => {
+			loadNodesAndCredentials.recognizesNode.mockImplementationOnce(() => {
+				throw new TypeError('boom');
+			});
+
+			expect(nodeTypes.getSupportedVersions('constructor.anythingTool')).toBeUndefined();
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to resolve node type while listing supported versions',
+				{ nodeType: 'constructor.anythingTool', error: 'boom' },
+			);
+		});
+	});
+
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 	describe('getWithSourcePath', () => {
 		it('should return description and source path for existing node', () => {
 			const result = nodeTypes.getWithSourcePath('n8n-nodes-base.nonVersioned', 1);

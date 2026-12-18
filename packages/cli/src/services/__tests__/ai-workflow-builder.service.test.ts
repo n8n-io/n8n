@@ -1,3 +1,8 @@
+<<<<<<< HEAD
+=======
+import { NodesConfig } from '@n8n/config';
+import type { Mock, MockedClass } from 'vitest';
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 import { AiWorkflowBuilderService } from '@n8n/ai-workflow-builder';
 import type { Logger } from '@n8n/backend-common';
 import type { GlobalConfig } from '@n8n/config';
@@ -12,6 +17,7 @@ import { WorkflowBuilderService } from '@/services/ai-workflow-builder.service';
 import type { UrlService } from '@/services/url.service';
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import type { Telemetry } from '@/telemetry';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 jest.mock('@n8n/ai-workflow-builder');
 jest.mock('@n8n_io/ai-assistant-sdk');
@@ -536,3 +542,136 @@ describe('WorkflowBuilderService', () => {
 		});
 	});
 });
+<<<<<<< HEAD
+=======
+
+describe('WorkflowBuilderService - node type loading', () => {
+	const nodeTypeDescription = {
+		name: 'httpRequest',
+		displayName: 'HTTP Request',
+		description: 'Makes an HTTP request',
+		version: 1,
+		defaults: { name: 'HTTP Request' },
+		inputs: ['main'],
+		outputs: ['main'],
+		properties: [],
+		group: ['output'],
+	};
+
+	let tmpRoot: string;
+	let packageDir: string;
+
+	// LazyPackageDirectoryLoader lives in the externalized `n8n-core` dist and reads
+	// from disk through its own `fs` binding, which Vitest module mocks can't reach.
+	// So write a real fixture package and let the loader
+	// exercise the full path against the real filesystem.
+	beforeAll(() => {
+		tmpRoot = mkdtempSync(join(tmpdir(), 'n8n-ai-builder-nodes-'));
+		packageDir = join(tmpRoot, 'nodes-base');
+		mkdirSync(join(packageDir, 'dist', 'known'), { recursive: true });
+		mkdirSync(join(packageDir, 'dist', 'types'), { recursive: true });
+
+		writeFileSync(
+			join(packageDir, 'package.json'),
+			JSON.stringify({
+				name: 'n8n-nodes-base',
+				version: '1.0.0',
+				n8n: { nodes: [], credentials: [] },
+			}),
+		);
+		writeFileSync(
+			join(packageDir, 'dist', 'known', 'nodes.json'),
+			JSON.stringify({
+				httpRequest: {
+					className: 'HttpRequest',
+					sourcePath: 'dist/nodes/HttpRequest/HttpRequest.node.js',
+				},
+			}),
+		);
+		writeFileSync(join(packageDir, 'dist', 'known', 'credentials.json'), JSON.stringify({}));
+		writeFileSync(
+			join(packageDir, 'dist', 'types', 'nodes.json'),
+			JSON.stringify([nodeTypeDescription]),
+		);
+		writeFileSync(join(packageDir, 'dist', 'types', 'credentials.json'), JSON.stringify([]));
+	});
+
+	afterAll(() => {
+		rmSync(tmpRoot, { recursive: true, force: true });
+	});
+
+	beforeEach(() => {
+		MockedAiWorkflowBuilderService.mockClear();
+	});
+
+	it('should load node types through real postProcessLoaders and pass them to AiWorkflowBuilderService', async () => {
+		// Real LoadNodesAndCredentials — not mocked
+		const loadNodesAndCredentials = new LoadNodesAndCredentials(
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			mock(),
+			new NodeSoftExcludeService(mock(), new NodesConfig()),
+		);
+		loadNodesAndCredentials.excludeNodes = [];
+
+		// Real LazyPackageDirectoryLoader reading from the mocked filesystem
+		const loader = new LazyPackageDirectoryLoader(packageDir);
+		await loader.loadAll();
+		loadNodesAndCredentials.loaders[loader.packageName] = loader;
+
+		const mockAiService = mock<AiWorkflowBuilderService>();
+		(mockAiService.chat as Mock).mockReturnValue(
+			(async function* () {
+				yield { messages: ['response'] };
+			})(),
+		);
+		MockedAiWorkflowBuilderService.mockImplementation(function () {
+			return mockAiService;
+		});
+
+		const outboundHttp = mock<OutboundHttp>();
+		const transport = mock<HttpTransport>();
+		transport.asCustomFetch.mockReturnValue(vi.fn() as never);
+		outboundHttp.transport.mockReturnValue(transport);
+
+		const builderService = new WorkflowBuilderService(
+			loadNodesAndCredentials,
+			mock<License>({
+				loadCertStr: vi.fn().mockResolvedValue('cert'),
+				getConsumerId: vi.fn().mockReturnValue('consumer'),
+			}),
+			mock<GlobalConfig>({ aiAssistant: { baseUrl: '' } }),
+			mock(),
+			mock<UrlService>({ getInstanceBaseUrl: vi.fn().mockReturnValue('http://localhost') }),
+			mock(),
+			mock(),
+			mock<InstanceSettings>({ instanceId: 'test' }),
+			mock(),
+			mock(),
+			mock<SsrfProtectionConfig>(),
+			mock<SsrfProtectionService>(),
+			outboundHttp,
+		);
+
+		const mockUser = mock<IUser>();
+		mockUser.id = 'test-user';
+
+		const generator = builderService.chat(
+			{ id: '1', message: 'test', workflowContext: {} },
+			mockUser,
+		);
+		await generator.next();
+
+		// Verify AiWorkflowBuilderService received the node types from the real loading chain
+		const constructorCall = MockedAiWorkflowBuilderService.mock.calls[0];
+		const nodeTypes = constructorCall[0];
+
+		expect(nodeTypes).toHaveLength(1);
+		expect(nodeTypes[0].name).toBe('n8n-nodes-base.httpRequest');
+		expect(nodeTypes[0].displayName).toBe('HTTP Request');
+	});
+});
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))

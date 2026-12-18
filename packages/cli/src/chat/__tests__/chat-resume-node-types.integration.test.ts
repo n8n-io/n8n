@@ -1,6 +1,12 @@
+<<<<<<< HEAD
 import type { ExecutionRepository, IExecutionResponse } from '@n8n/db';
 import { mock } from 'jest-mock-extended';
 import type * as fs from 'node:fs';
+=======
+import { NodesConfig } from '@n8n/config';
+import type { IExecutionResponse } from '@n8n/db';
+import { mock } from 'vitest-mock-extended';
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 import path from 'node:path';
 import type { INodeType, IVersionedNodeType, LoadedClass, NodeLoadingDetails } from 'n8n-workflow';
 import { RESPOND_TO_CHAT_NODE_TYPE, RESPOND_TO_WEBHOOK_NODE_TYPE } from 'n8n-workflow';
@@ -8,6 +14,11 @@ import { RESPOND_TO_CHAT_NODE_TYPE, RESPOND_TO_WEBHOOK_NODE_TYPE } from 'n8n-wor
 import { LoadNodesAndCredentials } from '../../load-nodes-and-credentials';
 import { NodeTypes } from '../../node-types';
 import { ChatExecutionManager } from '../chat-execution-manager';
+<<<<<<< HEAD
+=======
+import type { ChatMessage } from '../chat-service.types';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 
 /**
  * Guards the security-critical fact the `/chat` resume allowlist depends on:
@@ -66,7 +77,15 @@ function makeRealNodeTypes(): NodeTypes {
 		).findLastCalloutIndex,
 	};
 
+<<<<<<< HEAD
 	return new NodeTypes(loader as never);
+=======
+	return new NodeTypes(
+		mock(),
+		loader as never,
+		new NodeSoftExcludeService(mock(), new NodesConfig()),
+	);
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 }
 
 function makeExecution(nodeType: string, parameters: Record<string, unknown> = {}) {

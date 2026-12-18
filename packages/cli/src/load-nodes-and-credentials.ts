@@ -32,6 +32,46 @@ import path from 'path';
 import picocolors from 'picocolors';
 
 import { CUSTOM_API_CALL_KEY, CUSTOM_API_CALL_NAME, CLI_DIR, inE2ETests } from '@/constants';
+<<<<<<< HEAD
+=======
+import {
+	CredentialTypeConflictError,
+	formatCredentialTypeConflicts,
+} from '@/errors/response-errors/credential-type-conflict.error';
+import { defaultDiscriminators, getParameterDefaults } from '@/output-schema-parameter-defaults';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
+import { createAiTools, createHitlTools } from '@/tool-generation';
+
+/**
+ * Credential type conflicts that do not block a package, keyed by credential type.
+ * The package's definition replaces the definition of the built-in package.
+ *
+ * `braveSearchApi`: core added it for Instance AI after the verified Brave Search
+ * package already used the name. Both definitions have the same `apiKey` field,
+ * and Instance AI and Agents only read that field. This is a temporary fix: the
+ * correct fix is to rename the core credential and migrate its saved credentials.
+ * Remove this entry when that is done (RLY-690).
+ */
+const ALLOWED_CREDENTIAL_TYPE_OVERRIDES: Readonly<
+	Record<string, { packageName: string; replaces: string }>
+> = {
+	braveSearchApi: {
+		packageName: '@brave/n8n-nodes-brave-search',
+		replaces: '@n8n/n8n-nodes-langchain',
+	},
+};
+
+function isAllowedCredentialTypeOverride(
+	credentialType: string,
+	packageName: string,
+	ownerPackageName: string,
+) {
+	const override = Object.hasOwn(ALLOWED_CREDENTIAL_TYPE_OVERRIDES, credentialType)
+		? ALLOWED_CREDENTIAL_TYPE_OVERRIDES[credentialType]
+		: undefined;
+	return override?.packageName === packageName && override.replaces === ownerPackageName;
+}
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 
 @Service()
 export class LoadNodesAndCredentials {
@@ -59,6 +99,7 @@ export class LoadNodesAndCredentials {
 		private readonly globalConfig: GlobalConfig,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly executionContextHookRegistry: ExecutionContextHookRegistry,
+		private readonly nodeSoftExclude: NodeSoftExcludeService,
 	) {}
 
 	async init() {
@@ -540,7 +581,37 @@ export class LoadNodesAndCredentials {
 			}
 		}
 
+<<<<<<< HEAD
 		this.createAiTools();
+=======
+		// Publish the rebuilt registry. Everything below runs synchronously until the
+		// post-processor loop, so no reader can observe a half-built registry.
+		this.known = known;
+		this.loaded = loaded;
+		this.types = types;
+
+		createAiTools(this.types, this.known);
+		createHitlTools(this.types, this.known);
+
+		// Loaders filter base nodes only. Generated tool variants are filtered here.
+		// Soft-excluded nodes are filtered here too, because they can change at runtime.
+		const isExcluded = (name: string) =>
+			this.excludeNodes.includes(name) || this.nodeSoftExclude.isNodeExcluded(name);
+		this.types.nodes = this.types.nodes.filter(({ name }) => !isExcluded(name));
+		this.types.nodes = this.nodeSoftExclude.applyToDescriptions(this.types.nodes);
+		this.known.nodes = Object.fromEntries(
+			Object.entries(this.known.nodes).filter(([name]) => !isExcluded(name)),
+		);
+		this.known.credentials = Object.fromEntries(
+			Object.entries(this.known.credentials).map(([name, credential]) => [
+				name,
+				{
+					...credential,
+					supportedNodes: credential.supportedNodes?.filter((node) => !isExcluded(node)),
+				},
+			]),
+		);
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 
 		this.injectCustomApiCallOptions();
 
@@ -555,14 +626,19 @@ export class LoadNodesAndCredentials {
 		const [packageName, nodeType] = fullNodeType.split('.');
 		const { loaders } = this;
 		const loader = loaders[packageName];
-		return !!loader && nodeType in loader.known.nodes;
+		return (
+			!!loader &&
+			nodeType in loader.known.nodes &&
+			!this.nodeSoftExclude.isNodeExcluded(fullNodeType)
+		);
 	}
 
 	getNode(fullNodeType: string): LoadedClass<INodeType | IVersionedNodeType> {
 		const [packageName, nodeType] = fullNodeType.split('.');
 		const { loaders } = this;
 		const loader = loaders[packageName];
-		if (!loader) {
+		// A loader still knows a soft-excluded node, because the exclusion can change at runtime.
+		if (!loader || this.nodeSoftExclude.isNodeExcluded(fullNodeType)) {
 			throw new UnrecognizedNodeTypeError(packageName, nodeType);
 		}
 		return loader.getNode(nodeType);
