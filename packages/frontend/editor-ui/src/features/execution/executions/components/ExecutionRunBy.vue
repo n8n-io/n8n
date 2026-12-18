@@ -4,6 +4,7 @@ import { N8nAvatar, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 import { I18nT } from 'vue-i18n';
+import { RouterLink } from 'vue-router';
 import AgentPersonalisationIcon from '@/features/agents/components/AgentPersonalisationIcon.vue';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import type { ExecutionSourceMode, ExecutionStarter } from '../executionStarter';
@@ -219,26 +220,28 @@ const agentRoute = computed(() => {
 		color="text-base"
 		size="medium"
 	>
-		<AgentPersonalisationIcon
-			v-if="agentPersonalisation"
-			:personalisation="agentPersonalisation"
-			:size="20"
-			aria-hidden="true"
-			data-test-id="execution-run-by-agent-icon"
-		/>
-		<span v-else-if="boxIcon" :class="$style.botAvatar" aria-hidden="true">
-			<N8nIcon :icon="boxIcon" :size="12" />
-		</span>
-		<N8nAvatar
-			v-else
-			:first-name="avatarName.firstName"
-			:last-name="avatarName.lastName"
-			size="xsmall"
-		/>
+		<!-- In a sentence the agent icon belongs inside the translated name slot. -->
+		<template v-if="variant === 'name' || !agentPersonalisation">
+			<AgentPersonalisationIcon
+				v-if="agentPersonalisation"
+				:personalisation="agentPersonalisation"
+				:size="20"
+				aria-hidden="true"
+				data-test-id="execution-run-by-agent-icon"
+			/>
+			<span v-else-if="boxIcon" :class="$style.botAvatar" aria-hidden="true">
+				<N8nIcon :icon="boxIcon" :size="12" />
+			</span>
+			<N8nAvatar
+				v-else
+				:first-name="avatarName.firstName"
+				:last-name="avatarName.lastName"
+				size="xsmall"
+			/>
+		</template>
 		<bdi v-if="variant === 'name'" :class="placeholder ? $style.muted : $style.name">{{
 			name
 		}}</bdi>
-		<!-- One flex item, so the gap goes after the icon only, not between the words. -->
 		<span v-else>
 			<template v-if="placeholder">{{ sentence }}</template>
 			<I18nT
@@ -247,17 +250,28 @@ const agentRoute = computed(() => {
 				scope="global"
 			>
 				<template v-if="requester" #personName>
-					<bdi :class="$style.name">{{ requester }}</bdi>
+					<span :class="[$style.name, $style.identity]">
+						<N8nAvatar :first-name="requester" size="xsmall" aria-hidden="true" />
+						<bdi>{{ requester }}</bdi>
+					</span>
 				</template>
 				<template #name>
-					<RouterLink
-						v-if="agentRoute"
-						:class="[$style.name, $style.link]"
-						data-test-id="execution-run-by-agent-link"
-						:to="agentRoute"
+					<component
+						:is="agentRoute ? RouterLink : 'span'"
+						v-if="agentPersonalisation"
+						v-bind="
+							agentRoute ? { to: agentRoute, 'data-test-id': 'execution-run-by-agent-link' } : {}
+						"
+						:class="[$style.name, $style.identity, agentRoute && $style.link]"
 					>
+						<AgentPersonalisationIcon
+							:personalisation="agentPersonalisation"
+							:size="20"
+							aria-hidden="true"
+							data-test-id="execution-run-by-agent-icon"
+						/>
 						<bdi>{{ name }}</bdi>
-					</RouterLink>
+					</component>
 					<bdi v-else :class="$style.name">{{ name }}</bdi>
 				</template>
 			</I18nT>
@@ -299,6 +313,17 @@ const agentRoute = computed(() => {
 
 .name {
 	color: var(--text-color);
+}
+
+.identity {
+	display: inline-flex;
+	align-items: baseline;
+	gap: var(--spacing--4xs);
+
+	/* Let the name set the sentence baseline, not the icon. */
+	> :first-child {
+		align-self: center;
+	}
 }
 
 .muted {

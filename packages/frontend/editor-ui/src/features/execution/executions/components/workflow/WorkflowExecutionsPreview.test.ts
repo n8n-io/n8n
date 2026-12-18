@@ -1021,7 +1021,7 @@ describe('WorkflowExecutionsPreview.vue', () => {
 					canOpen: false,
 					personalisation: DEFAULT_AGENT_PERSONALISATION,
 				},
-				'Started by Support Agent for Alice Ng',
+				/Started by Support Agent for .*Alice Ng/,
 			],
 			[
 				'a deleted agent',
