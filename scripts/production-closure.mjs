@@ -108,14 +108,3 @@ export function verifyProductionFiles(root) {
 	if (required.size) throw new Error(`Missing runtime assets: ${[...required.keys()].join(', ')}`);
 	return count;
 }
-
-// Record the task runner closure under the project's workspace path and leave
-// an empty root importer. `pnpm add` prunes packages no importer needs and
-// rewrites only the root importer. See `prepareRunner` in `build-n8n.mjs`.
-export function rewriteTaskRunnerImporter(lockfile, runnerProjectDir, lockfilePath) {
-	const rootImporter = /^importers:\n\n {2}\.:\n/m;
-	if (!rootImporter.test(lockfile)) {
-		throw new Error(`Unexpected importers block in ${lockfilePath}`);
-	}
-	return lockfile.replace(rootImporter, `importers:\n\n  .: {}\n\n  ${runnerProjectDir}:\n`);
-}
