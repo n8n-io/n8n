@@ -49,6 +49,30 @@ describe('AgentChatBusyNotice', () => {
 		expect(getByTestId('agent-chat-busy-notice-detail')).toHaveTextContent('Try again in 4 s.');
 	});
 
+	it('keeps the text that a screen reader reads in the alert the same while it counts down', async () => {
+		const { getByRole, getByTestId } = renderComponent({
+			props: { notice: { code: 'main_busy', draftKept: false, retryAt: 1_000_000 + 3_000 } },
+		});
+		const alert = getByRole('alert');
+		const announced = () =>
+			[...alert.querySelectorAll('*')]
+				.filter((element) => !element.closest('[aria-hidden="true"]'))
+				.flatMap((element) =>
+					[...element.childNodes]
+						.filter((node) => node.nodeType === Node.TEXT_NODE)
+						.map((node) => node.textContent?.trim()),
+				)
+				.filter(Boolean)
+				.join(' ');
+		const before = announced();
+
+		await vi.advanceTimersByTimeAsync(1_000);
+
+		expect(getByTestId('agent-chat-busy-notice-detail')).toHaveTextContent('Try again in 2 s.');
+		expect(announced()).toBe(before);
+		expect(before).toContain('Try again in 3 s.');
+	});
+
 	it('shows the low-memory reason without the draft hint', () => {
 		const { getByTestId, getByText } = renderComponent({
 			props: { notice: { code: 'low_memory', draftKept: false, retryAt: 1_000_000 + 10_000 } },

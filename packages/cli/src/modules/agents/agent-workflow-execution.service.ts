@@ -259,25 +259,27 @@ export class AgentWorkflowExecutionService {
 	) {}
 
 	/**
-	 * Wait for room for an agent turn that a workflow starts. A turn inside
-	 * another agent turn, such as a Message an Agent node in a workflow tool,
-	 * never waits: its parent already holds a place. A worker runs workflows
-	 * within its own job limit, so the gate applies only on mains.
+	 * Run an agent turn that a workflow starts, once the gate has room for it.
+	 * The turn holds its place until its execution starts or `turn` ends. A
+	 * turn inside another agent turn, such as a Message an Agent node in a
+	 * workflow tool, never waits: its parent already holds a place. A worker
+	 * runs workflows within its own job limit, so the gate applies only on mains.
 	 */
-	private async admitWorkflowTurn(): Promise<void> {
+	private async runWorkflowTurn<T>(turn: () => Promise<T>): Promise<T> {
 		const depth = turnDepth();
 		if (depth >= MAX_TURN_DEPTH) {
 			throw new UserError(
 				`Agents call each other more than ${MAX_TURN_DEPTH} levels deep. Remove the loop between the agent and its workflow tools.`,
 			);
 		}
-		if (this.cluster.isWorker) return;
+		if (this.cluster.isWorker) return await turn();
 		const admission = await this.gate.waitForRoom(depth > 0 ? 'nested' : 'background');
 		if (!admission.admitted) {
 			throw new OperationalError('n8n is busy running other agents. Try again in a moment.', {
 				extra: { reason: admission.reason, retryAfterSeconds: admission.retryAfterSeconds },
 			});
 		}
+		return await admission.claim.run(turn);
 	}
 
 	private normalizeWorkflowStreamError(error: unknown, outputSchema?: JSONSchema7): Error {
@@ -872,21 +874,23 @@ export class AgentWorkflowExecutionService {
 				'Message an Agent version 4 requires human review to be enabled. ' +
 					`Set N8N_AGENTS_MODULES=${AGENT_APPROVAL_MODULE} on this instance, or use version 3.1 of the node.`,
 			);
-		await this.admitWorkflowTurn();
-		return await this.executeForWorkflowInternal({
-			agentId,
-			message,
-			executionId,
-			threadId,
-			projectId,
-			telemetryUserId,
-			useDraftVersion,
-			outputSchema,
-			workflowContext,
-			sandboxScope,
-			streamObserver,
-			prepareForEval,
-		});
+		return await this.runWorkflowTurn(
+			async () =>
+				await this.executeForWorkflowInternal({
+					agentId,
+					message,
+					executionId,
+					threadId,
+					projectId,
+					telemetryUserId,
+					useDraftVersion,
+					outputSchema,
+					workflowContext,
+					sandboxScope,
+					streamObserver,
+					prepareForEval,
+				}),
+		);
 	}
 
 	/**
@@ -1320,10 +1324,39 @@ export class AgentWorkflowExecutionService {
 		runType: AgentRunTelemetryType = 'production',
 		outputSchema?: JSONSchema7,
 		workflowContext?: ExecuteAgentWorkflowContext,
-		{ streamObserver, prepareForEval }: WorkflowAgentRunOptions = {},
+		options: WorkflowAgentRunOptions = {},
 	): Promise<ExecuteAgentData> {
 		await this.settingsService.assertEnabled();
-		await this.admitWorkflowTurn();
+		// An inline agent records no execution, so its place counts until the run ends.
+		return await this.runWorkflowTurn(
+			async () =>
+				await this.runInlineForWorkflow(
+					inlineAgent,
+					message,
+					executionId,
+					threadId,
+					projectId,
+					telemetryUserId,
+					runType,
+					outputSchema,
+					workflowContext,
+					options,
+				),
+		);
+	}
+
+	private async runInlineForWorkflow(
+		inlineAgent: InlineAgentPayload,
+		message: string,
+		executionId: string,
+		threadId: string,
+		projectId: string,
+		telemetryUserId: string | undefined,
+		runType: AgentRunTelemetryType,
+		outputSchema: JSONSchema7 | undefined,
+		workflowContext: ExecuteAgentWorkflowContext | undefined,
+		{ streamObserver, prepareForEval }: WorkflowAgentRunOptions,
+	): Promise<ExecuteAgentData> {
 		const { runtimeConfig, skills, credentialProvider } = await this.prepareInlineRuntime(
 			inlineAgent,
 			projectId,

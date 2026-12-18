@@ -73,7 +73,15 @@ import type { WorkflowAgentStreamObserver } from '../workflow-agent-stream';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
 import type { AgentClusterService } from '../agent-cluster.service';
-import type { AgentTurnGate } from '../queue/agent-turn-gate.service';
+import type { AgentMainMemory } from '../queue/agent-main-memory.service';
+import { AgentQueueMetrics } from '../queue/agent-queue-metrics';
+import { AgentTurnGate } from '../queue/agent-turn-gate.service';
+
+function makeGate(mainMaxTurns = 20): AgentTurnGate {
+	return new AgentTurnGate(mock<AgentsConfig>({ mainMaxTurns }), new AgentQueueMetrics(), {
+		isHigh: () => false,
+	} as AgentMainMemory);
+}
 
 const aiConfigMock = mock<AiConfig>();
 
@@ -164,7 +172,11 @@ function makeRuntime(chunks: StreamChunk[] = [{ type: 'finish', finishReason: 's
 }
 
 function makeService(
-	options: { humanReviewEnabled?: boolean; checkpointStorage?: N8NCheckpointStorage } = {},
+	options: {
+		humanReviewEnabled?: boolean;
+		checkpointStorage?: N8NCheckpointStorage;
+		gate?: AgentTurnGate;
+	} = {},
 ) {
 	const skillRefs = createAgentSkillRefsService();
 	const settingsService = mock<AgentsSettingsService>();
@@ -229,7 +241,7 @@ function makeService(
 		mock<AgentsConfig>({ humanReviewEnabled: options.humanReviewEnabled ?? true }),
 		collectionTelemetry,
 		mock<AgentClusterService>({ isWorker: false }),
-		mock<AgentTurnGate>({ waitForRoom: vi.fn().mockResolvedValue({ admitted: true }) }),
+		options.gate ?? makeGate(),
 	);
 
 	return {
@@ -1455,6 +1467,36 @@ describe('AgentWorkflowExecutionService', () => {
 				instructions: 'Help users',
 			},
 		};
+
+		it('holds its place in the turn gate until the inline run ends', async () => {
+			const gate = makeGate(1);
+			const { service, reconstructionService } = makeService({ gate });
+			let preparing!: () => void;
+			const prepared = new Promise<void>((resolve) => (preparing = resolve));
+			let finish!: () => void;
+			const finished = new Promise<void>((resolve) => (finish = resolve));
+			reconstructionService.reconstructFromResolvedSource.mockImplementation(async () => {
+				preparing();
+				await finished;
+				return makeRuntime([{ type: 'finish', finishReason: 'stop' }]);
+			});
+
+			const execution = service.executeInlineForWorkflow(
+				inlinePayload,
+				'hello',
+				'execution-1',
+				'thread-1',
+				projectId,
+			);
+			await prepared;
+
+			// An inline run records no execution. It still counts after the claim start time.
+			expect(gate.turnsHere(Date.now() + AgentTurnGate.CLAIM_START_MS * 2)).toBe(1);
+
+			finish();
+			await execution;
+			expect(gate.turnsHere()).toBe(0);
+		});
 
 		it('runs the embedded skills and never calls the skill service', async () => {
 			const skillService = mockInstance(SkillService);

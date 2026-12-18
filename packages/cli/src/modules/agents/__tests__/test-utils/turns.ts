@@ -7,7 +7,7 @@ import type { AgentClusterService } from '../../agent-cluster.service';
 import { AgentQueuedTestStreamService } from '../../agent-queued-test-stream.service';
 import type { AgentStreamChannel } from '../../queue/agent-stream-channel.service';
 import { AgentTurnDispatcher } from '../../queue/agent-turn-dispatcher.service';
-import type { AgentTurnGate } from '../../queue/agent-turn-gate.service';
+import type { AgentTurnAdmission, AgentTurnGate } from '../../queue/agent-turn-gate.service';
 import { AgentTurnHandlers } from '../../queue/agent-turn-handlers.service';
 import type { AgentTurnPlacement } from '../../queue/agent-turn-placement.service';
 import type { AgentTurnQueue } from '../../queue/agent-turn-queue.service';
@@ -31,6 +31,14 @@ export interface TestTurnsOptions {
 	requests?: AgentTurnRequestRepository;
 	streams?: AgentQueuedTestStreamService;
 	channel?: AgentStreamChannel;
+}
+
+/** An admission whose claim runs the turn at once and holds no place. */
+export function admitted(): AgentTurnAdmission {
+	return {
+		admitted: true,
+		claim: { run: async (fn) => await fn(), release: () => {} },
+	};
 }
 
 /** An in-memory `agent_turn_request` table. Each row can be claimed once. */
@@ -73,8 +81,7 @@ export function testTurns(options: TestTurnsOptions = {}) {
 			queueFull: async () => false,
 			retryAfterSeconds: async () => 15,
 		});
-	const gate =
-		options.gate ?? mock<AgentTurnGate>({ waitForRoom: async () => ({ admitted: true }) });
+	const gate = options.gate ?? mock<AgentTurnGate>({ waitForRoom: async () => admitted() });
 	const streams =
 		options.streams ??
 		new AgentQueuedTestStreamService(
