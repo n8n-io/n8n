@@ -57,7 +57,7 @@ export class SsoOidcPublicController {
 	@ApiTags(tags)
 	@ApiResponse(200, OidcConfigurationPublicDto)
 	async getOidcConfiguration(): Promise<OidcConfigurationPublicDto> {
-		const config = await this.oidcService.loadConfig();
+		const config = await this.oidcService.loadSavedConfig();
 
 		return toOidcConfigurationPublicDto(config);
 	}

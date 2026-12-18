@@ -4276,6 +4276,7 @@ describe('LogStreamingEventRelay', () => {
 					subject: 'n8n-nodes-base.slack',
 					subjectType: null,
 					scope: null,
+					managedBy: 'admin',
 					matchedRuleId: null,
 				},
 			],
@@ -4315,6 +4316,7 @@ describe('LogStreamingEventRelay', () => {
 							subject: 'n8n-nodes-base.slack',
 							subjectType: null,
 							scope: null,
+							managedBy: 'admin',
 							matchedRuleId: null,
 						},
 					],
@@ -4777,6 +4779,28 @@ describe('LogStreamingEventRelay', () => {
 					projectId: 'project-1',
 					versionNumber: 4,
 					source: 'ui',
+				},
+			});
+		});
+
+		it('sends an audit event when a builder unpublishes a custom MCP server', () => {
+			eventService.emit('mcp-server-unpublished', {
+				userId: 'user-1',
+				source: 'assistant',
+				threadId: 'thread-1',
+				serverId: 'server-1',
+				projectId: 'project-1',
+				versionNumber: 4,
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledExactlyOnceWith({
+				eventName: 'n8n.audit.mcp-server.unpublished',
+				payload: {
+					userId: 'user-1',
+					serverId: 'server-1',
+					projectId: 'project-1',
+					versionNumber: 4,
+					source: 'assistant',
 				},
 			});
 		});

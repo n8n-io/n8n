@@ -57,6 +57,7 @@ describe('DeprecatedNodesValidationService', () => {
 		),
 		subject: nodeType,
 		subjectType: 'nodeType',
+		managedBy: 'n8n',
 	});
 
 	const expectViolations = (run: () => void, violations: ExpectedViolation[]) => {
@@ -443,6 +444,7 @@ describe('DeprecatedNodesValidationService', () => {
 			message: `Version 1 of the My Node node is deprecated. Move "${nodeName}" to a supported version.`,
 			subject: nodeType,
 			subjectType: 'nodeType',
+			managedBy: 'n8n',
 		});
 
 		const violationsOf = (run: () => void) => {
@@ -518,6 +520,7 @@ describe('DeprecatedNodesValidationService', () => {
 						'Cannot use a "n8n-nodes-base.myNode" node ("Mine"): this node type is deprecated. Replace it with a supported alternative or remove it from the workflow.',
 					subject: MY_NODE,
 					subjectType: 'nodeType',
+					managedBy: 'n8n',
 				},
 			]);
 		});
@@ -537,6 +540,7 @@ describe('DeprecatedNodesValidationService', () => {
 						'Cannot use a "n8n-nodes-base.myNode" node ("Mine"): this node type is deprecated. Replace it with a supported alternative or remove it from the workflow.',
 					subject: MY_NODE,
 					subjectType: 'nodeType',
+					managedBy: 'n8n',
 				},
 			]);
 		});
@@ -571,6 +575,7 @@ describe('DeprecatedNodesValidationService', () => {
 						'Cannot use a "n8n-nodes-base.function" node ("Func"): this node type is deprecated. Replace it with a supported alternative or remove it from the workflow.',
 					subject: 'n8n-nodes-base.function',
 					subjectType: 'nodeType',
+					managedBy: 'n8n',
 				},
 			]);
 		});

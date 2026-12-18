@@ -9,7 +9,7 @@ const violationsSchema = policyViolationSchema.array().nonempty();
  */
 export type PolicyViolationListItem = Pick<
 	PolicyViolation,
-	'kind' | 'subject' | 'subjectType' | 'scope'
+	'kind' | 'subject' | 'subjectType' | 'scope' | 'managedBy'
 > &
 	Partial<Pick<PolicyViolation, 'message' | 'checkId'>>;
 

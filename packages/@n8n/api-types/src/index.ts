@@ -270,7 +270,9 @@ export {
 export {
 	policyViolationSchema,
 	type PolicyViolation,
+	type PolicyViolationManagedBy,
 	POLICY_VIOLATION_KIND,
+	POLICY_VIOLATION_MANAGED_BY,
 	POLICY_VIOLATION_SUBJECT_TYPE,
 	DEPRECATED_NODE_VERSION_CHECK_ID,
 } from './schemas/policy-violation.schema';
@@ -1284,6 +1286,7 @@ export {
 
 export {
 	AGENT_SAFE_TESTING_FLAG,
+	AGENT_SAFE_TESTING_TEST_VARIANT,
 	AGENT_TEST_CHAT_SIMULATOR_FLAG,
 	testChatSimulatorSchema,
 	type TestChatSimulator,
@@ -1316,3 +1319,5 @@ export type {
 	AgentTestRunCommitActionResult,
 	AgentTestRunCommitResponse,
 } from './schemas/agent-safe-testing.schema';
+
+export type { ExecutionAgentRun } from './execution-agent-run';

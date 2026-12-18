@@ -1,6 +1,7 @@
 import {
 	DEPRECATED_NODE_VERSION_CHECK_ID,
 	POLICY_VIOLATION_KIND,
+	POLICY_VIOLATION_MANAGED_BY,
 	POLICY_VIOLATION_SUBJECT_TYPE,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -9,10 +10,12 @@ import { Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import isEqual from 'lodash/isEqual';
 import type { INode, INodeTypeDescription } from 'n8n-workflow';
-import { NodeHelpers, normalizeNodeShape } from 'n8n-workflow';
+import { NodeHelpers } from 'n8n-workflow';
 
 import { DeprecatedNodesError } from '@/errors/response-errors/deprecated-nodes.error';
 import { NodeTypes } from '@/node-types';
+
+import { frozenNodeFields } from './node-frozen-fields';
 
 const DEPRECATED_NODE_CHECK_ID = 'deprecated-nodes';
 
@@ -106,45 +109,13 @@ export class DeprecatedNodesValidationService {
 			}
 
 			if (
-				!isEqual(this.frozenFields(before, description), this.frozenFields(incoming, description))
+				!isEqual(frozenNodeFields(before, description), frozenNodeFields(incoming, description))
 			) {
 				violations.push({ kind: 'edited', ...violation });
 			}
 		}
 
 		this.throwIfViolations(violations, workflowId);
-	}
-
-	/** Puts a node in the shape the editor saves, so a re-save of an untouched node compares equal. */
-	private frozenFields(node: INode, description: INodeTypeDescription) {
-		const {
-			position: _position,
-			notes,
-			onError,
-			continueOnFail,
-			disabled,
-			credentials,
-			parameters,
-			...rest
-		} = normalizeNodeShape(node);
-
-		return {
-			...rest,
-			parameters:
-				NodeHelpers.getNodeParameters(
-					description.properties,
-					parameters,
-					false,
-					false,
-					node,
-					description,
-				) ?? {},
-			credentials: credentials ?? {},
-			disabled: disabled === true,
-			continueOnFail: continueOnFail === true,
-			onError: onError ?? 'stopWorkflow',
-			notes: notes ?? '',
-		};
 	}
 
 	private throwIfViolations(violations: DeprecatedNodeViolation[], workflowId?: string) {
@@ -163,6 +134,7 @@ export class DeprecatedNodesValidationService {
 				message: canMove ? this.formatVersionMessage(v) : this.formatMessage(v),
 				subject: v.nodeType,
 				subjectType: POLICY_VIOLATION_SUBJECT_TYPE.nodeType,
+				managedBy: POLICY_VIOLATION_MANAGED_BY.n8n,
 			};
 		});
 
@@ -180,7 +152,8 @@ export class DeprecatedNodesValidationService {
 			const latest = NodeHelpers.getLatestSupportedVersion(
 				this.nodeTypes.getSupportedVersions(nodeType) ?? [],
 				(version) => {
-					const { description } = NodeHelpers.getVersionedNodeType(baseType, version);
+					// Reads the version through the registry, which marks a version blocked by soft exclude.
+					const { description } = this.nodeTypes.getByNameAndVersion(baseName, version);
 					return description.deprecated !== true && description.hidden !== true;
 				},
 				baseType.description.defaultVersion,

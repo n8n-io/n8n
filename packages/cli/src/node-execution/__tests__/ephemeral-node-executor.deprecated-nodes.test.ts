@@ -1,7 +1,7 @@
+import { NodesConfig } from '@n8n/config';
 import { DynamicTool } from '@langchain/core/tools';
 import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
-import type { NodesConfig } from '@n8n/config';
 import { CredentialAccessRepository, CredentialsRepository } from '@n8n/db';
 import { NodeConnectionTypes, type INodeType, type INodeTypeDescription } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
@@ -12,6 +12,7 @@ import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 
 import { EphemeralNodeExecutor } from '../ephemeral-node-executor';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 
 const mockGetBase = vi.fn();
 
@@ -81,7 +82,11 @@ describe('EphemeralNodeExecutor with deprecated node types', () => {
 		return { sourcePath: '', type: node };
 	});
 
-	const nodeTypes = new NodeTypes(logger, loadNodesAndCredentials);
+	const nodeTypes = new NodeTypes(
+		logger,
+		loadNodesAndCredentials,
+		new NodeSoftExcludeService(mock(), new NodesConfig()),
+	);
 	const executor = new EphemeralNodeExecutor(
 		nodeTypes,
 		mockInstance(CredentialsRepository),
