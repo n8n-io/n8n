@@ -13,7 +13,6 @@ const store = {
 	handoffFor: vi.fn(
 		(_workflowId: string): { surface: string; threadId?: string } | undefined => undefined,
 	),
-	bindHandoffThread: vi.fn(),
 	forgetHandoff: vi.fn(),
 };
 vi.mock('@/experiments/manualWorkflowRunsOnItsOwn/stores/manualWorkflowRunsOnItsOwn.store', () => ({
@@ -116,7 +115,6 @@ describe('useManualWorkflowPublishOffer', () => {
 		await flushPromises();
 
 		expect(offer.value).toEqual({ id: 'wf-1', name: 'Weekly sales report', surface: 'assistant' });
-		expect(store.bindHandoffThread).not.toHaveBeenCalled();
 	});
 
 	it('does not offer in another thread than the one of the hand-off', async () => {
@@ -128,22 +126,13 @@ describe('useManualWorkflowPublishOffer', () => {
 		expect(mockGetWorkflow).not.toHaveBeenCalled();
 	});
 
-	it('binds a canvas hand-off to the thread whose message attaches the workflow', async () => {
+	it('does not offer for a canvas hand-off without a thread', async () => {
 		store.handoffFor.mockImplementation(() => ({ surface: 'success_toast' }));
 		const { offer } = useManualWorkflowPublishOffer(createThread(null, ['wf-1'], ['wf-1']));
 		await flushPromises();
 
-		expect(store.bindHandoffThread).toHaveBeenCalledWith('wf-1', 'thread-1');
-		expect(offer.value?.surface).toBe('success_toast');
-	});
-
-	it('does not offer for a canvas hand-off in a thread that does not attach the workflow', async () => {
-		store.handoffFor.mockImplementation(() => ({ surface: 'success_toast' }));
-		const { offer } = useManualWorkflowPublishOffer(createThread(null, ['wf-1']));
-		await flushPromises();
-
 		expect(offer.value).toBeNull();
-		expect(store.bindHandoffThread).not.toHaveBeenCalled();
+		expect(mockGetWorkflow).not.toHaveBeenCalled();
 	});
 
 	it('does not offer for a workflow of the thread that the user did not hand off', async () => {

@@ -1,6 +1,7 @@
 // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 import type { ManualWorkflowRunsOnItsOwnEntry } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
+import { useRouter } from 'vue-router';
 
 import { useInstanceAiHandoffCapability } from '@/features/ai/instanceAi/composables/useInstanceAiHandoffCapability';
 
@@ -24,6 +25,7 @@ export function useManualWorkflowRunsOnItsOwnHandoff() {
 	const i18n = useI18n();
 	const store = useManualWorkflowRunsOnItsOwnStore();
 	const { openWorkflow } = useInstanceAiHandoffCapability();
+	const router = useRouter();
 
 	function promptFor(workflow: ManualWorkflowRef) {
 		return i18n.baseText('experiments.manualWorkflowRunsOnItsOwn.prompt', {
@@ -40,6 +42,10 @@ export function useManualWorkflowRunsOnItsOwnHandoff() {
 			prefillType: PREFILL_TYPE,
 			context: handoffContext(workflow.id, 'toast'),
 		});
+		// The hand-off ends on the new thread. Its id binds the hand-off, so only this thread
+		// shows the Publish card. Without a thread (a failed or cancelled start), no card shows.
+		const threadId = router.currentRoute.value.params.threadId;
+		if (typeof threadId === 'string' && threadId) store.bindHandoffThread(workflow.id, threadId);
 	}
 
 	return { openFromCanvas };
