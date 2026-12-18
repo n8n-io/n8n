@@ -1,10 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
-import type {
-	ExecutionSnapshot,
-	LifecycleEvent,
-	StepDetail,
-	StepJournalEntryDetail,
-} from '@n8n/engine';
+import type { LifecycleEvent, StepDetail, StepJournalEntryDetail } from '@n8n/engine';
 import type { PushMessage } from '@n8n/api-types';
 import { mock } from 'vitest-mock-extended';
 
@@ -572,11 +567,8 @@ describe('EngineLifecycleEventPushRelay', () => {
 			...overrides,
 		});
 
-		const agentStep = (status: StepDetail['status']) =>
-			step({ id: 'agent', nodeId: 'a', status, createdAt: at(10), updatedAt: at(900) });
-
 		/** One tool call of round 0, at its position. */
-		const toolStep = (position: number, status: StepDetail['status']) =>
+		const toolStep = (position: number, approvalNode?: string) =>
 			step({
 				id: `tool-${position}`,
 				nodeId: 'calc',
@@ -590,19 +582,18 @@ describe('EngineLifecycleEventPushRelay', () => {
 					nodeName: 'Calculator',
 					type: 'ai_tool',
 					input: { expression: `${position} + 1` },
-					metadata: { itemIndex: 0 },
+					metadata: approvalNode
+						? { itemIndex: 0, parentNodeName: approvalNode }
+						: { itemIndex: 0 },
 				},
-				status,
-				outputs: status === 'completed' ? [[{ json: { response: String(position + 1) } }]] : null,
-				createdAt: at(100 + position),
-				updatedAt: at(150 + position),
+				outputs: [[{ json: { response: String(position + 1) } }]],
 			});
 
 		const modelCall = (
 			id: string,
 			round: number,
 			startMs: number,
-			stepId = 'agent',
+			{ stepId = 'agent', parentNode = 'AI Agent' } = {},
 		): StepJournalEntryDetail => ({
 			id,
 			stepId,
@@ -611,7 +602,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 			payload: {
 				type: 'sub-node-run',
 				node: 'Model',
-				parentNode: 'AI Agent',
+				parentNode,
 				connectionType: 'ai_languageModel',
 				startTime: Date.parse(at(startMs)),
 				executionTime: 40,
@@ -621,62 +612,76 @@ describe('EngineLifecycleEventPushRelay', () => {
 			createdAt: at(startMs + 40),
 		});
 
-		const snapshot = (steps: StepDetail[], journal: StepJournalEntryDetail[]) =>
-			({
-				id: EXECUTION_ID,
-				workflowId: WORKFLOW_ID,
-				status: 'running',
-				mode: 'manual',
-				hostMode: 'manual',
-				graph: {
-					nodes: [
-						{ id: 't', name: TRIGGER_NAME, type: 'trigger' },
-						{ id: 'a', name: 'AI Agent', type: 'v1-node' },
-						{ id: 'calc', name: 'Calculator', type: 'v1-node' },
-					],
-					edges: [{ from: 't', to: 'a', outputIndex: 0, inputIndex: 0 }],
-					seeded: [],
-				},
-				parent: null,
-				errorSource: null,
-				createdAt: at(0),
-				updatedAt: at(0),
-				finishedAt: null,
-				steps,
-				journal,
-			}) as unknown as ExecutionSnapshot;
-
-		/** An event of the agent step. Each run wrote its model call to the journal. */
-		const agentEvent = (
-			type: 'step:started' | 'step:round-recorded' | 'step:completed',
-			ms: number,
-		): LifecycleEvent => {
-			const fields = {
-				executionId: EXECUTION_ID,
-				stepId: 'agent',
-				nodeId: 'a',
-				nodeName: 'AI Agent',
-				iteration: 0,
-				at: at(ms),
-			};
-			if (type === 'step:started') return { type, ...fields };
-			if (type === 'step:round-recorded') return { type, ...fields, round: 0, journaled: true };
-			return { type, ...fields, outputs: [[{ json: { output: '3' } }]], journaled: true };
+		/** Makes the data plane hold these steps and journal entries. */
+		const holds = (steps: StepDetail[], journal: StepJournalEntryDetail[] = []) => {
+			vi.mocked(dataPlane.getStep).mockImplementation(async (_id, stepId) =>
+				steps.find((candidate) => candidate.id === stepId),
+			);
+			vi.mocked(dataPlane.getStepJournal).mockImplementation(
+				async (_id, stepId, { attempt, round }) =>
+					journal.filter(
+						(entry) =>
+							entry.stepId === stepId &&
+							entry.attempt === attempt &&
+							(round === undefined || entry.round === round),
+					),
+			);
 		};
 
-		const toolEvent = (
-			type: 'step:started' | 'step:completed',
-			position: number,
-		): LifecycleEvent => ({
-			...(type === 'step:completed' ? { outputs: [[{ json: { response: '1' } }]] } : {}),
-			type,
+		const agentFields = {
+			executionId: EXECUTION_ID,
+			stepId: 'agent',
+			nodeId: 'a',
+			nodeName: 'AI Agent',
+			iteration: 0,
+		};
+
+		const agentStarted: LifecycleEvent = { ...agentFields, type: 'step:started', at: at(10) };
+
+		/** The agent recorded round 0, and the model call of the round is in the journal. */
+		const roundRecorded: LifecycleEvent = {
+			...agentFields,
+			type: 'step:round-recorded',
+			at: at(100),
+			round: 0,
+			journal: { attempt: 1, round: 0 },
+		};
+
+		/** The agent completed, and the model call of round 1 is in the journal. */
+		const agentCompleted: LifecycleEvent = {
+			...agentFields,
+			type: 'step:completed',
+			at: at(900),
+			outputs: [[{ json: { output: '3' } }]],
+			journal: { attempt: 1, round: 1 },
+		};
+
+		const executionCompleted: LifecycleEvent = {
+			type: 'execution:completed',
+			executionId: EXECUTION_ID,
+			workflowId: WORKFLOW_ID,
+			at: at(950),
+		};
+
+		const toolFields = (position: number) => ({
 			executionId: EXECUTION_ID,
 			stepId: `tool-${position}`,
 			nodeId: 'calc',
 			nodeName: 'Calculator',
 			iteration: 0,
-			at: at(200),
+			at: at(200 + position),
 			spawnedBy: { stepId: 'agent', round: 0 },
+		});
+
+		const toolStarted = (position: number): LifecycleEvent => ({
+			...toolFields(position),
+			type: 'step:started',
+		});
+
+		const toolCompleted = (position: number): LifecycleEvent => ({
+			...toolFields(position),
+			type: 'step:completed',
+			outputs: [[{ json: { response: String(position + 1) } }]],
 		});
 
 		/** Each message as its type and node, to check the order. */
@@ -685,52 +690,27 @@ describe('EngineLifecycleEventPushRelay', () => {
 				'nodeName' in message.data ? `${message.type} ${message.data.nodeName}` : message.type,
 			);
 
+		const dataOf = (nodeName: string) =>
+			sentOfType('nodeExecuteAfterData')
+				.filter((message) => message.data.nodeName === nodeName)
+				.map((message) => message.data.data);
+
+		const startsOf = (nodeName: string) =>
+			sentOfType('nodeExecuteBefore').filter((message) => message.data.nodeName === nodeName);
+
 		it('reports a round with two tool calls under the agent, with the model calls and the tool input', async () => {
 			register();
-			const firstCall = modelCall('j1', 0, 30);
-			const lastCall = modelCall('j2', 1, 300);
-			vi.mocked(dataPlane.getExecution)
-				// The spawned steps of the round do not exist yet when the round is recorded.
-				.mockResolvedValueOnce(snapshot([agentStep('waiting')], [firstCall]))
-				.mockResolvedValueOnce(
-					snapshot(
-						[agentStep('waiting'), toolStep(0, 'running'), toolStep(1, 'queued')],
-						[firstCall],
-					),
-				)
-				.mockResolvedValueOnce(
-					snapshot(
-						[agentStep('waiting'), toolStep(0, 'running'), toolStep(1, 'running')],
-						[firstCall],
-					),
-				)
-				.mockResolvedValueOnce(
-					snapshot(
-						[agentStep('waiting'), toolStep(0, 'completed'), toolStep(1, 'running')],
-						[firstCall],
-					),
-				)
-				.mockResolvedValueOnce(
-					snapshot(
-						[agentStep('waiting'), toolStep(0, 'completed'), toolStep(1, 'completed')],
-						[firstCall],
-					),
-				)
-				.mockResolvedValueOnce(
-					snapshot(
-						[agentStep('completed'), toolStep(0, 'completed'), toolStep(1, 'completed')],
-						[firstCall, lastCall],
-					),
-				);
+			holds([toolStep(0), toolStep(1)], [modelCall('j1', 0, 30), modelCall('j2', 1, 300)]);
 
 			await relay.relay([
-				agentEvent('step:started', 10),
-				agentEvent('step:round-recorded', 100),
-				toolEvent('step:started', 0),
-				toolEvent('step:started', 1),
-				toolEvent('step:completed', 0),
-				toolEvent('step:completed', 1),
-				agentEvent('step:completed', 900),
+				agentStarted,
+				roundRecorded,
+				toolStarted(0),
+				toolStarted(1),
+				toolCompleted(0),
+				toolCompleted(1),
+				agentCompleted,
+				executionCompleted,
 			]);
 
 			// The recorded round shows the model call, and keeps the agent running.
@@ -750,23 +730,20 @@ describe('EngineLifecycleEventPushRelay', () => {
 				'nodeExecuteAfterData Model',
 				'nodeExecuteAfter AI Agent',
 				'nodeExecuteAfterData AI Agent',
+				'executionFinished',
 			]);
 
-			const toolStarts = sentOfType('nodeExecuteBefore').filter(
-				(message) => message.data.nodeName === 'Calculator',
-			);
+			const toolSource = [{ previousNode: 'AI Agent', previousNodeOutput: 0, previousNodeRun: 0 }];
+			const toolStarts = startsOf('Calculator');
 			expect(toolStarts.map((message) => message.data.data.source)).toEqual([
-				[{ previousNode: 'AI Agent', previousNodeOutput: 0, previousNodeRun: 0 }],
-				[{ previousNode: 'AI Agent', previousNodeOutput: 0, previousNodeRun: 0 }],
+				toolSource,
+				toolSource,
 			]);
-
-			const toolData = sentOfType('nodeExecuteAfterData').filter(
-				(message) => message.data.nodeName === 'Calculator',
-			);
-			expect(toolData.map((message) => message.data.data)).toEqual([
+			expect(dataOf('Calculator')).toEqual([
 				expect.objectContaining({
 					executionStatus: 'success',
 					executionIndex: toolStarts[0].data.data.executionIndex,
+					source: toolSource,
 					inputOverride: { ai_tool: [[{ json: { expression: '0 + 1' } }]] },
 					data: { ai_tool: [[{ json: { response: '1' } }]] },
 				}),
@@ -777,16 +754,17 @@ describe('EngineLifecycleEventPushRelay', () => {
 				}),
 			]);
 
-			const modelData = sentOfType('nodeExecuteAfterData').filter(
-				(message) => message.data.nodeName === 'Model',
-			);
-			expect(modelData.map((message) => message.data.data)).toEqual([
+			expect(dataOf('Model')).toEqual([
 				expect.objectContaining({
 					source: [{ previousNode: 'AI Agent', previousNodeRun: 0 }],
 					data: { ai_languageModel: [[{ json: { response: { generations: [] } } }]] },
 				}),
 				expect.objectContaining({ source: [{ previousNode: 'AI Agent', previousNodeRun: 0 }] }),
 			]);
+			expect(dataPlane.getStepJournal).toHaveBeenCalledWith(EXECUTION_ID, 'agent', {
+				attempt: 1,
+				round: 0,
+			});
 
 			const indexes = sentOfType('nodeExecuteBefore').map(
 				(message) => message.data.data.executionIndex,
@@ -797,24 +775,30 @@ describe('EngineLifecycleEventPushRelay', () => {
 		it('reads nothing for a graph step that wrote nothing to the journal', async () => {
 			register();
 
-			await relay.relay([agentEvent('step:started', 10), stepStarted, stepCompleted]);
+			await relay.relay([agentStarted, stepStarted, stepCompleted]);
 
-			expect(dataPlane.getExecution).not.toHaveBeenCalled();
+			expect(dataPlane.getStep).not.toHaveBeenCalled();
+			expect(dataPlane.getStepJournal).not.toHaveBeenCalled();
 		});
 
-		it('shows the model calls of an agent that fails before it declares actions', async () => {
+		it('reads every entry of the failed attempt, and does not send an entry again', async () => {
 			register();
-			vi.mocked(dataPlane.getExecution).mockResolvedValue(
-				snapshot([agentStep('failed')], [modelCall('j1', 0, 30)]),
-			);
+			holds([], [modelCall('j1', 0, 30), modelCall('j2', 1, 300)]);
 
 			await relay.relay([
-				agentEvent('step:started', 10),
-				{ ...stepFailed, stepId: 'agent', nodeId: 'a', nodeName: 'AI Agent', at: at(900) },
+				agentStarted,
+				roundRecorded,
+				{ ...stepFailed, ...agentFields, at: at(900), journal: { attempt: 1 } },
 			]);
 
+			expect(dataPlane.getStepJournal).toHaveBeenLastCalledWith(EXECUTION_ID, 'agent', {
+				attempt: 1,
+			});
 			expect(timeline()).toEqual([
 				'nodeExecuteBefore AI Agent',
+				'nodeExecuteBefore Model',
+				'nodeExecuteAfter Model',
+				'nodeExecuteAfterData Model',
 				'nodeExecuteBefore Model',
 				'nodeExecuteAfter Model',
 				'nodeExecuteAfterData Model',
@@ -822,80 +806,109 @@ describe('EngineLifecycleEventPushRelay', () => {
 			]);
 		});
 
-		it('reports a tool outcome with its input when the first read misses the tool', async () => {
+		it('logs a failed journal read and still relays the event', async () => {
 			register();
-			vi.mocked(dataPlane.getExecution)
-				.mockResolvedValueOnce(snapshot([agentStep('waiting'), toolStep(0, 'running')], []))
-				// The agent is queued again, so the read does not report its tools.
-				.mockResolvedValueOnce(snapshot([agentStep('queued'), toolStep(0, 'completed')], []))
-				.mockResolvedValueOnce(snapshot([agentStep('completed'), toolStep(0, 'completed')], []));
+			vi.mocked(dataPlane.getStepJournal).mockRejectedValueOnce(new Error('data plane is down'));
 
-			await relay.relay([
-				agentEvent('step:started', 10),
-				toolEvent('step:started', 0),
-				toolEvent('step:completed', 0),
+			await relay.relay([agentStarted, agentCompleted]);
+
+			expect(timeline()).toEqual([
+				'nodeExecuteBefore AI Agent',
+				'nodeExecuteAfter AI Agent',
+				'nodeExecuteAfterData AI Agent',
 			]);
-			expect(timeline()).toEqual(['nodeExecuteBefore AI Agent', 'nodeExecuteBefore Calculator']);
+			expect(logger.error).toHaveBeenCalled();
+		});
 
-			await relay.relay([agentEvent('step:completed', 900)]);
+		it('reports a tool call as a plain step when the read of its start fails', async () => {
+			register();
+			vi.mocked(dataPlane.getStep).mockRejectedValueOnce(new Error('data plane is down'));
 
-			const [toolData] = sentOfType('nodeExecuteAfterData').filter(
-				(message) => message.data.nodeName === 'Calculator',
-			);
-			expect(toolData.data.data).toEqual(
-				expect.objectContaining({
-					inputOverride: { ai_tool: [[{ json: { expression: '0 + 1' } }]] },
-					source: [{ previousNode: 'AI Agent', previousNodeOutput: 0, previousNodeRun: 0 }],
-				}),
-			);
-			expect(sentOfType('nodeExecuteAfter').map((message) => message.data.nodeName)).toEqual([
-				'Calculator',
-				'AI Agent',
+			await relay.relay([agentStarted, toolStarted(0), toolCompleted(0)]);
+
+			const [start] = startsOf('Calculator');
+			expect(start.data.data.source).toEqual([]);
+			expect(dataOf('Calculator')).toEqual([
+				expect.objectContaining({ source: [], data: { main: [[{ json: { response: '1' } }]] } }),
+			]);
+			expect(dataOf('Calculator')[0]).not.toHaveProperty('inputOverride');
+			expect(logger.error).toHaveBeenCalled();
+		});
+
+		it('reads the outputs of a tool call when the event has none', async () => {
+			register();
+			holds([toolStep(0)]);
+			const { outputs: _dropped, ...completed } = toolCompleted(0) as Extract<
+				LifecycleEvent,
+				{ type: 'step:completed' }
+			>;
+
+			await relay.relay([agentStarted, toolStarted(0), completed]);
+
+			expect(dataPlane.getStep).toHaveBeenCalledTimes(2);
+			expect(dataOf('Calculator')).toEqual([
+				expect.objectContaining({ data: { ai_tool: [[{ json: { response: '1' } }]] } }),
 			]);
 		});
 
-		it('reports a held tool outcome as is before the execution ends', async () => {
+		it('shows a tool behind an approval node under the approval node', async () => {
 			register();
-			vi.mocked(dataPlane.getExecution).mockResolvedValue(
-				snapshot([agentStep('queued'), toolStep(0, 'completed')], []),
+			holds([toolStep(0, 'Approve')]);
+
+			await relay.relay([agentStarted, toolStarted(0)]);
+
+			expect(startsOf('Calculator')[0].data.data.source).toEqual([
+				{ previousNode: 'Approve', previousNodeOutput: 0, previousNodeRun: 0 },
+			]);
+		});
+
+		it('shows the calls of a nested agent under its tool run', async () => {
+			register();
+			holds(
+				[toolStep(0), toolStep(1)],
+				[modelCall('j1', 0, 220, { stepId: 'tool-1', parentNode: 'Calculator' })],
 			);
 
 			await relay.relay([
-				agentEvent('step:started', 10),
-				toolEvent('step:started', 0),
-				toolEvent('step:completed', 0),
-				{
-					type: 'execution:cancelled',
-					executionId: EXECUTION_ID,
-					workflowId: WORKFLOW_ID,
-					at: at(950),
-				},
+				agentStarted,
+				toolStarted(0),
+				toolStarted(1),
+				{ ...toolCompleted(1), journal: { attempt: 1, round: 0 } } as LifecycleEvent,
 			]);
 
 			expect(timeline()).toEqual([
 				'nodeExecuteBefore AI Agent',
 				'nodeExecuteBefore Calculator',
+				'nodeExecuteBefore Calculator',
+				'nodeExecuteBefore Model',
+				'nodeExecuteAfter Model',
+				'nodeExecuteAfterData Model',
 				'nodeExecuteAfter Calculator',
 				'nodeExecuteAfterData Calculator',
-				'executionFinished',
 			]);
+			expect(dataOf('Model')).toEqual([
+				expect.objectContaining({ source: [{ previousNode: 'Calculator', previousNodeRun: 1 }] }),
+			]);
+		});
+
+		it('does not report the calls of a step that did not start in the editor', async () => {
+			register();
+			holds([], [modelCall('j1', 0, 30)]);
+
+			await relay.relay([agentCompleted]);
+
+			expect(timeline()).toEqual(['nodeExecuteAfter AI Agent', 'nodeExecuteAfterData AI Agent']);
 		});
 
 		it('sends nothing for events queued behind a read after the execution ends', async () => {
 			register();
-			vi.mocked(dataPlane.getExecution).mockResolvedValue(snapshot([agentStep('completed')], []));
-			const completed: LifecycleEvent = {
-				type: 'execution:completed',
-				executionId: EXECUTION_ID,
-				workflowId: WORKFLOW_ID,
-				at: at(950),
-			};
+			holds([]);
 
 			await relay.relay([
-				agentEvent('step:started', 10),
-				agentEvent('step:completed', 900),
-				completed,
-				completed,
+				agentStarted,
+				agentCompleted,
+				executionCompleted,
+				executionCompleted,
 				stepStarted,
 			]);
 
@@ -907,104 +920,12 @@ describe('EngineLifecycleEventPushRelay', () => {
 			]);
 		});
 
-		it('does not report the calls of a step that did not start in the editor yet', async () => {
-			register();
-			const otherAgent = step({
-				id: 'agent-b',
-				nodeId: 'a',
-				status: 'running',
-				createdAt: at(800),
-			});
-			vi.mocked(dataPlane.getExecution).mockResolvedValue(
-				snapshot([agentStep('completed'), otherAgent], [modelCall('j9', 0, 850, 'agent-b')]),
-			);
-
-			await relay.relay([agentEvent('step:started', 10), agentEvent('step:completed', 900)]);
-
-			expect(timeline()).not.toContain('nodeExecuteBefore Model');
-		});
-
-		it('does not report the calls of a round that the step did not record yet', async () => {
-			register();
-			// The agent ran round 1 and wrote its call, but a later attempt can replace it.
-			vi.mocked(dataPlane.getExecution).mockResolvedValue(
-				snapshot(
-					[agentStep('running'), toolStep(0, 'running')],
-					[modelCall('j1', 0, 30), modelCall('j2', 1, 300)],
-				),
-			);
-
-			await relay.relay([
-				agentEvent('step:started', 10),
-				agentEvent('step:round-recorded', 100),
-				toolEvent('step:started', 0),
-			]);
-
-			expect(
-				sentOfType('nodeExecuteBefore').filter((m) => m.data.nodeName === 'Model'),
-			).toHaveLength(1);
-		});
-
-		it('starts every call under a nested agent before the nested agent ends', async () => {
-			register();
-			vi.mocked(dataPlane.getExecution)
-				.mockResolvedValueOnce(snapshot([agentStep('waiting'), toolStep(0, 'running')], []))
-				.mockResolvedValueOnce(
-					snapshot(
-						[agentStep('waiting'), toolStep(0, 'completed')],
-						[modelCall('j1', 0, 120, 'tool-0')],
-					),
-				);
-
-			await relay.relay([
-				agentEvent('step:started', 10),
-				toolEvent('step:started', 0),
-				{ ...toolEvent('step:completed', 0), journaled: true } as LifecycleEvent,
-			]);
-
-			expect(timeline()).toEqual([
-				'nodeExecuteBefore AI Agent',
-				'nodeExecuteBefore Calculator',
-				'nodeExecuteBefore Model',
-				'nodeExecuteAfter Calculator',
-				'nodeExecuteAfterData Calculator',
-				'nodeExecuteAfter Model',
-				'nodeExecuteAfterData Model',
-			]);
-		});
-
-		it('relays the event as before when the read fails', async () => {
-			register();
-			vi.mocked(dataPlane.getExecution).mockRejectedValueOnce(new Error('data plane is down'));
-
-			await relay.relay([agentEvent('step:started', 10), agentEvent('step:completed', 900)]);
-
-			expect(timeline()).toEqual([
-				'nodeExecuteBefore AI Agent',
-				'nodeExecuteAfter AI Agent',
-				'nodeExecuteAfterData AI Agent',
-			]);
-			expect(logger.error).toHaveBeenCalled();
-		});
-
 		it('keeps the order of the events when an event waits for a read', async () => {
 			register();
-			vi.mocked(dataPlane.getExecution).mockResolvedValueOnce(
-				snapshot([agentStep('completed')], [modelCall('j1', 0, 30)]),
-			);
+			holds([], [modelCall('j2', 1, 300)]);
 
-			const relayed = relay.relay([
-				agentEvent('step:started', 10),
-				agentEvent('step:completed', 900),
-			]);
-			const finished = relay.relay([
-				{
-					type: 'execution:completed',
-					executionId: EXECUTION_ID,
-					workflowId: WORKFLOW_ID,
-					at: at(950),
-				},
-			]);
+			const relayed = relay.relay([agentStarted, agentCompleted]);
+			const finished = relay.relay([executionCompleted]);
 			await Promise.all([relayed, finished]);
 
 			expect(timeline()).toEqual([

@@ -1562,7 +1562,7 @@ describe('step execution (integration)', () => {
 		],
 		['no actions', { actions: [], payload: 'empty' }],
 	])(
-		'writes round 0 with %s, sets the step waiting on it and only tells the orchestrator',
+		'writes round 0 with %s, sets the step waiting on it and announces the round once',
 		async (_, round) => {
 			const { executionId, step, execution, steps, published, events } =
 				await deliverStepReadyTwice({ actions: round });
@@ -1585,7 +1585,8 @@ describe('step execution (integration)', () => {
 			]);
 			expect(steps.filter(({ kind }) => kind === 'spawned')).toEqual([]);
 			expect(published).toEqual([{ type: 'round:recorded', executionId, stepId: step.id }]);
-			expect(events.map(({ type }) => type)).toEqual(['step:started']);
+			// The second delivery writes no round, so it announces none.
+			expect(events.map(({ type }) => type)).toEqual(['step:started', 'step:round-recorded']);
 		},
 	);
 

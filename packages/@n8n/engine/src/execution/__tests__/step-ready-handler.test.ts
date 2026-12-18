@@ -94,7 +94,7 @@ function makeHandler(
 	responseSender: ExecutionResponseSender = noopExecutionResponseSender,
 	onStepSuspended?: () => void,
 	subExecutionStarter: SubExecutionStarter = makeSubExecutionStarter(),
-	stepJournalStore: StepJournalStore = { appendEntries: vi.fn() },
+	stepJournalStore: StepJournalStore = { appendEntries: vi.fn().mockResolvedValue(null) },
 ): StepReadyHandler {
 	return new StepReadyHandler(
 		executionStore,
@@ -1023,7 +1023,7 @@ describe('StepReadyHandler', () => {
 
 	it('hands the executor a function that appends to the journal of the step with the attempt of its claim', async () => {
 		const stepJournalStore: StepJournalStore = {
-			appendEntries: vi.fn().mockResolvedValue(undefined),
+			appendEntries: vi.fn().mockResolvedValue(0),
 		};
 		const executor: IStepExecutor = {
 			execute: vi.fn(async ({ appendToJournal }) => {
@@ -2559,38 +2559,75 @@ describe('StepReadyHandler lifecycle events', () => {
 	};
 
 	it.each([
-		['step:completed', { outputs: [[{ json: { ok: true } }]] }, [{ call: 1 }], true],
-		['step:completed', { outputs: [[{ json: { ok: true } }]] }, [], false],
-		['step:round-recorded', { actions: roundOfActions }, [{ call: 1 }], true],
-		['step:round-recorded', { actions: roundOfActions }, [], false],
-	])(
-		'marks %s as journaled when the run appended %#',
-		async (type, result, payloads, journaled) => {
-			const lifecycleEventPublisher = makeLifecycleEventPublisher();
-			const executor: IStepExecutor = {
-				execute: vi.fn(async ({ appendToJournal }) => {
-					await appendToJournal(payloads);
-					return result;
-				}),
-			};
-			const handler = makeHandler(
-				makeExecutionStore(),
-				makeStepStore(),
-				makeQueue(),
-				{ v1StepExecutor: executor },
-				lifecycleEventPublisher,
-			);
+		['step:completed', { outputs: [[{ json: { ok: true } }]] }, 3, { attempt: 2, round: 3 }],
+		['step:completed', { outputs: [[{ json: { ok: true } }]] }, null, undefined],
+		['step:round-recorded', { actions: roundOfActions }, 0, { attempt: 2, round: 0 }],
+		['step:round-recorded', { actions: roundOfActions }, null, undefined],
+	])('points %s to the journal round of the run %#', async (type, result, round, journal) => {
+		const lifecycleEventPublisher = makeLifecycleEventPublisher();
+		const stepJournalStore: StepJournalStore = {
+			appendEntries: vi.fn().mockResolvedValue(round),
+		};
+		const executor: IStepExecutor = {
+			execute: vi.fn(async ({ appendToJournal }) => {
+				await appendToJournal(round === null ? [] : [{ call: 1 }]);
+				return result;
+			}),
+		};
+		const handler = makeHandler(
+			makeExecutionStore(),
+			makeStepStore({ attempt: 2 }),
+			makeQueue(),
+			{ v1StepExecutor: executor },
+			lifecycleEventPublisher,
+			noopExecutionResponseSender,
+			undefined,
+			makeSubExecutionStarter(),
+			stepJournalStore,
+		);
 
-			await handler.handle(event);
+		await handler.handle(event);
 
-			const announced = vi
-				.mocked(lifecycleEventPublisher.publish)
-				.mock.calls.map(([e]) => e)
-				.find((e) => e.type === type);
-			expect(announced).toBeDefined();
-			expect(announced && 'journaled' in announced ? announced.journaled : false).toBe(journaled);
-		},
-	);
+		const announced = vi
+			.mocked(lifecycleEventPublisher.publish)
+			.mock.calls.map(([e]) => e)
+			.find((e) => e.type === type);
+		expect(announced).toBeDefined();
+		expect(announced && 'journal' in announced ? announced.journal : undefined).toEqual(journal);
+	});
+
+	it('points step:waiting to the journal round of the run', async () => {
+		const lifecycleEventPublisher = makeLifecycleEventPublisher();
+		const stepJournalStore: StepJournalStore = {
+			appendEntries: vi.fn().mockResolvedValue(1),
+		};
+		const executor: IStepExecutor = {
+			execute: vi.fn(async ({ appendToJournal }) => {
+				await appendToJournal([{ call: 1 }]);
+				const wait: WaitDeclaration = { resumeBinding: 'execution' };
+				return { wait };
+			}),
+		};
+		const handler = makeHandler(
+			makeExecutionStore(),
+			makeStepStore({ attempt: 2 }),
+			makeQueue(),
+			{ v1StepExecutor: executor },
+			lifecycleEventPublisher,
+			noopExecutionResponseSender,
+			undefined,
+			makeSubExecutionStarter(),
+			stepJournalStore,
+		);
+
+		await handler.handle(event);
+
+		expect(lifecycleEventPublisher.publish).toHaveBeenCalledWith({
+			type: 'step:waiting',
+			...stepFields,
+			journal: { attempt: 2, round: 1 },
+		});
+	});
 
 	it('names the declaring step and the round on the events of a spawned step', async () => {
 		const publisher = makeLifecycleEventPublisher();

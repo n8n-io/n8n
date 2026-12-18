@@ -32,11 +32,21 @@ const stepFields = {
 };
 
 /**
- * Set when this run of the step wrote entries to the step journal. A consumer
- * that shows the entries reads them from the data plane. Absent when the run
+ * Set when this run of the step wrote entries to the step journal. The entries
+ * of this attempt and round are final. A consumer that shows them reads them
+ * from the data plane (`GET /:id/steps/:stepId/journal`). Absent when the run
  * wrote none.
  */
-const journaled = z.literal(true).optional();
+const journal = z
+	.object({ attempt: z.number().int().positive(), round: z.number().int().nonnegative() })
+	.optional();
+
+/**
+ * The attempt that failed. The engine always sets it. The orchestrator does not
+ * know if the run wrote entries to the step journal, or in which rounds, so a
+ * consumer reads all entries of the attempt.
+ */
+const failedJournal = z.object({ attempt: z.number().int().positive() }).optional();
 
 /**
  * The error a failed step recorded, as persisted. `details` is opaque to the
@@ -86,7 +96,7 @@ export const lifecycleEventSchema = z.discriminatedUnion('type', [
 		 * them from the data plane.
 		 */
 		outputs: z.array(z.custom<JsonValue>()).optional(),
-		journaled,
+		journal,
 	}),
 	z.object({
 		type: z.literal('step:failed'),
@@ -97,9 +107,10 @@ export const lifecycleEventSchema = z.discriminatedUnion('type', [
 		 * then `stack`; the message always arrives.
 		 */
 		error: stepErrorSchema,
+		journal: failedJournal,
 	}),
 	/** The step paused until a deadline or a resume request. It has no outcome yet. */
-	z.object({ type: z.literal('step:waiting'), ...stepFields, journaled }),
+	z.object({ type: z.literal('step:waiting'), ...stepFields, journal }),
 	/**
 	 * The step declared actions, and the engine recorded them as round `round`.
 	 * The step continues when the spawned steps of the round settle. It has no
@@ -109,7 +120,7 @@ export const lifecycleEventSchema = z.discriminatedUnion('type', [
 		type: z.literal('step:round-recorded'),
 		...stepFields,
 		round: z.number().int().nonnegative(),
-		journaled,
+		journal,
 	}),
 ]);
 

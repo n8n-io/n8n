@@ -101,6 +101,14 @@ export interface StepJournalEntryDetail {
 }
 
 /**
+ * `GET /:id/steps/:stepId/journal` response: the journal entries of one step
+ * that match the query, in the order of the writes.
+ */
+export interface StepJournalResponse {
+	entries: StepJournalEntryDetail[];
+}
+
+/**
  * `GET /:id/progress` response: where the execution and its steps stand,
  * without the graph, the workflow, or what the steps produced.
  */

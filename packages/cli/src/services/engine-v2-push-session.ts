@@ -1,6 +1,7 @@
-import type { LifecycleEvent } from '@n8n/engine';
+import type { ParentRun, V1Action } from '@n8n/node-engine-compatibility';
 import type {
 	INodeExecutionData,
+	ISourceData,
 	WorkflowExecuteMode,
 	WorkflowExecutionSource,
 } from 'n8n-workflow';
@@ -14,34 +15,18 @@ export class EngineV2StepRun {
 	settled = false;
 	/** Whether the step is reported as waiting and has not resumed since. */
 	waiting = false;
+	/** The node and the run index that the sub-node runs of this step show under. */
+	parent?: ParentRun;
+	/** The call of a tool step, when the relay read it. */
+	action?: V1Action;
+	/** The source of the run. No input lineage to report for a graph step. See CAT-4265. */
+	source: ISourceData[] = [];
 
 	constructor(
 		/** Pairs this run's `nodeExecuteAfter` with its `nodeExecuteAfterData`. */
 		readonly executionIndex: number,
 		readonly startTime: number,
 	) {}
-}
-
-/** The outcome of a step, as the engine announces it. */
-export type EngineV2StepOutcome = Extract<
-	LifecycleEvent,
-	{ type: 'step:completed' | 'step:failed' }
->;
-
-/**
- * Which journal entries of a step are final. The entries of a round are final
- * when the step recorded the round, and all entries are final when the run of
- * the step ended. Before that, a later attempt can replace them.
- */
-export class EngineV2JournalProgress {
-	/** The number of rounds that the step recorded. */
-	rounds = 0;
-	/** Whether the last run of the step ended: it completed, failed or waits. */
-	ended = false;
-
-	isFinal(round: number): boolean {
-		return this.ended || round < this.rounds;
-	}
 }
 
 /** What `executionStarted` reports about the run, prepared at dispatch. */
@@ -62,16 +47,10 @@ export class EngineV2PushSession {
 	nextExecutionIndex = 0;
 	/** Step runs keyed by the engine's step id. */
 	readonly steps = new Map<string, EngineV2StepRun>();
-	/** Chat model and memory calls keyed by the id of their journal entry. */
-	readonly journalRuns = new Map<string, EngineV2StepRun>();
-	/** For each step that sent an event, which of its journal entries are final. */
-	readonly journalProgress = new Map<string, EngineV2JournalProgress>();
-	/**
-	 * The outcomes of spawned steps that no read reported yet. A read reports
-	 * the outcome with the input of the call and its source. If no read does,
-	 * the outcome goes out as is before the execution ends.
-	 */
-	readonly heldOutcomes = new Map<string, EngineV2StepOutcome>();
+	/** The ids of the journal entries whose chat model or memory call is reported. */
+	readonly journalRuns = new Set<string>();
+	/** The number of reported runs of each sub-node: tool calls, chat model and memory calls. */
+	readonly subNodeRuns = new Map<string, number>();
 	/**
 	 * The events of this execution that are not relayed yet, as one chain. An
 	 * event that needs a read waits on it, so the editor gets the messages in

@@ -1,11 +1,15 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
-import type { LifecycleEvent, StepError } from '@n8n/engine';
+import type { LifecycleEvent, StepDetail, StepError, StepJournalEntryDetail } from '@n8n/engine';
 import {
 	fromStepInputs,
 	fromV1ErrorDetails,
-	toV1SubNodeRuns,
-	type SubNodeRun,
+	isSubNodeRunJournalEntry,
+	isV1Action,
+	toJournalSource,
+	toJournalTaskData,
+	toToolCallData,
+	toToolSource,
 } from '@n8n/node-engine-compatibility';
 import type { ExecutionStatus, INodeExecutionData, ISourceData, ITaskData } from 'n8n-workflow';
 
@@ -13,14 +17,16 @@ import type { ExecutionIdV2 } from '@/executions/execution-id';
 import { Push } from '@/push';
 import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
-import type { EngineV2PushSession, EngineV2StepOutcome } from '@/services/engine-v2-push-session';
-import { EngineV2JournalProgress, EngineV2StepRun } from '@/services/engine-v2-push-session';
+import type { EngineV2PushSession } from '@/services/engine-v2-push-session';
+import { EngineV2StepRun } from '@/services/engine-v2-push-session';
 import { getItemCountByConnectionType } from '@/utils/get-item-count-by-connection-type';
 
 /** A lifecycle event scoped to one step. */
 type StepUpdate = Extract<LifecycleEvent, { stepId: string }>;
 
 type ExecutionStarted = Extract<LifecycleEvent, { type: 'execution:started' }>;
+
+type StepOutcomeUpdate = Extract<LifecycleEvent, { type: 'step:completed' | 'step:failed' }>;
 
 /**
  * How a step settled. A completed step may have no outputs: the channel
@@ -33,16 +39,20 @@ type StepOutcome =
 /** What a `nodeExecuteAfter` message reports: an outcome, or a wait with none yet. */
 type StepReport = StepOutcome | { status: 'waiting' };
 
+/** What the relay read for an event. */
+type StepRead = { entries: StepJournalEntryDetail[]; step?: StepDetail };
+
 /**
  * Relays engine lifecycle events to the editor as push messages.
  *
  * Reuses the push messages v1 runs already send, so the frontend needs no
  * engine-specific code.
  *
- * The events of an agent run carry no tool input and say nothing of the chat
- * model calls and the memory calls, which the engine writes to the step
- * journal. For those events the relay reads the execution, and builds the
- * runs of the sub-nodes with the code of the read path.
+ * An agent step shows its tool calls, chat model calls and memory calls as
+ * runs of the sub-nodes. A tool call is a spawned step: its event has no
+ * input, so the relay reads the call from the step when the step starts. A
+ * chat model call or a memory call is an entry of the step journal: an event
+ * that points to journal entries makes the relay read them.
  */
 @Service()
 export class EngineLifecycleEventPushRelay {
@@ -72,29 +82,20 @@ export class EngineLifecycleEventPushRelay {
 		await Promise.all(pending);
 	}
 
-	/** Relays the event now, or after the events of its execution that wait. */
+	/** Relays the event now, or after its read and the events of its execution that wait. */
 	private enqueue(update: LifecycleEvent, session: EngineV2PushSession): Promise<void> | undefined {
-		this.trackJournalProgress(update, session);
-		const readsRuns = this.readsSubNodeRuns(update);
-		if (!readsRuns && !session.pending) {
+		const read = this.read(update);
+		if (!read && !session.pending) {
 			this.isolate(update, () => this.relayOne(update, session));
 			return undefined;
 		}
 
-		const relayed = (session.pending ?? Promise.resolve()).then(async () => {
+		const relayed = Promise.all([session.pending, read]).then(([, found]) => {
 			// A terminal event before this one released the session: the editor has the end of the run.
 			if (this.registry.get(update.executionId) !== session) return;
-			try {
-				if (readsRuns) await this.relaySubNodeRuns(update.executionId, session);
-			} catch (error) {
-				this.logger.error('Failed to read the agent runs of an engine v2 execution', {
-					executionId: update.executionId,
-					type: update.type,
-					error,
-				});
-			}
-			// The runs go first, so the editor shows the calls under the agent before the agent ends.
-			this.isolate(update, () => this.relayOne(update, session));
+			// The calls go first, so the editor shows them under the agent before the agent ends.
+			if (found) this.isolate(update, () => this.sendJournalRuns(update, found.entries, session));
+			this.isolate(update, () => this.relayOne(update, session, found?.step));
 		});
 		session.pending = relayed;
 		void relayed.finally(() => {
@@ -117,140 +118,99 @@ export class EngineLifecycleEventPushRelay {
 	}
 
 	/**
-	 * Records which journal entries of the step are final, before a read can
-	 * report them. A resumed step runs again, so its entries are not final
-	 * until the run ends.
+	 * Starts the reads that the event needs. Returns `undefined` when it needs none.
+	 * - The journal entries that the run of the step wrote. The event points to them.
+	 * - The step, for a spawned step that starts: the event has no tool input.
+	 * - The step, for a spawned step that completed without outputs in the event.
+	 *
+	 * A failed read is logged, and the event is relayed without it.
 	 */
-	private trackJournalProgress(update: LifecycleEvent, session: EngineV2PushSession): void {
-		if (!('stepId' in update)) return;
-		let progress = session.journalProgress.get(update.stepId);
-		if (!progress) {
-			progress = new EngineV2JournalProgress();
-			session.journalProgress.set(update.stepId, progress);
-		}
-		switch (update.type) {
-			case 'step:started':
-				progress.ended = false;
-				return;
-			case 'step:round-recorded':
-				progress.rounds = Math.max(progress.rounds, update.round + 1);
-				return;
-			case 'step:completed':
-			case 'step:failed':
-			case 'step:waiting':
-				progress.ended = true;
-				return;
-		}
+	private read(update: LifecycleEvent): Promise<StepRead> | undefined {
+		if (!('stepId' in update)) return undefined;
+		const journal = 'journal' in update ? update.journal : undefined;
+		const readsStep =
+			update.spawnedBy !== undefined &&
+			(update.type === 'step:started' || (update.type === 'step:completed' && !update.outputs));
+		if (!journal && !readsStep) return undefined;
+
+		const executionId = update.executionId as ExecutionIdV2;
+		return Promise.all([
+			journal ? this.dataPlane.getStepJournal(executionId, update.stepId, journal) : [],
+			readsStep ? this.dataPlane.getStep(executionId, update.stepId) : undefined,
+		]).then(
+			([entries, step]) => ({ entries, step }),
+			(error: unknown) => {
+				this.logger.error('Failed to read the agent runs of an engine v2 execution', {
+					executionId: update.executionId,
+					type: update.type,
+					error,
+				});
+				return { entries: [] };
+			},
+		);
 	}
 
 	/**
-	 * Whether the event can change the runs of the sub-nodes:
-	 * - a run that wrote to the step journal, such as the chat model calls of
-	 *   an agent, ended or recorded a round,
-	 * - an event of a spawned step, such as a tool call. Its input is in the
-	 *   round, not in the event,
-	 * - a failure. The engine does not know if the failed run wrote to the
-	 *   journal, and a failed graph step ends the execution, so this is one
-	 *   read for each execution at most.
+	 * Reports each chat model call and memory call of the entries that the
+	 * editor does not have yet, under the run of the step that wrote it. A
+	 * step that waits and resumes writes the same entries again.
 	 */
-	private readsSubNodeRuns(update: LifecycleEvent): boolean {
-		if (!('stepId' in update)) return false;
-		if (update.spawnedBy) return true;
-		if ('journaled' in update && update.journaled) return true;
-		return update.type === 'step:failed';
-	}
-
-	/**
-	 * Reports each run of a sub-node that the editor does not have yet: first
-	 * the start of each run, then the outcome of each run that has one. So a
-	 * nested agent that runs as a tool ends after the calls under it start. A
-	 * tool run goes in `steps`, so the events of the tool step do not report
-	 * it again.
-	 */
-	private async relaySubNodeRuns(executionId: string, session: EngineV2PushSession): Promise<void> {
-		const snapshot = await this.dataPlane.getExecution(executionId as ExecutionIdV2, {
-			includeSteps: true,
-		});
-		if (!snapshot?.steps) return;
-
-		const runs = toV1SubNodeRuns(snapshot.graph, snapshot.steps, snapshot.journal ?? []);
-		const started: Array<{ run: SubNodeRun; reported: EngineV2StepRun }> = [];
-		for (const run of runs) {
-			const reported = this.startSubNodeRun(executionId, run, session);
-			if (reported) started.push({ run, reported });
-		}
-		for (const { run, reported } of started)
-			this.settleSubNodeRun(executionId, run, reported, session);
-	}
-
-	/**
-	 * Sends the start of the run if the editor does not have it, and returns
-	 * the reported run. Returns nothing for a run that the editor must not
-	 * show yet:
-	 * - its parent step did not start in the editor. The read can run after
-	 *   later steps wrote to the journal, and their calls must not come before
-	 *   their own start.
-	 * - it is a journal entry that a later attempt can replace.
-	 */
-	private startSubNodeRun(
-		executionId: string,
-		run: SubNodeRun,
-		session: EngineV2PushSession,
-	): EngineV2StepRun | undefined {
-		if (!session.steps.has(run.parentStep.id)) return undefined;
-
-		const { taskData, toolStep, journalEntry } = run;
-		if (!toolStep) {
-			if (!journalEntry) return undefined;
-			const progress = session.journalProgress.get(run.parentStep.id);
-			if (!progress?.isFinal(journalEntry.round)) return undefined;
-		}
-		const [known, key] = toolStep
-			? [session.steps, toolStep.id]
-			: [session.journalRuns, journalEntry?.id ?? ''];
-
-		let reported = known.get(key);
-		if (!reported) {
-			reported = new EngineV2StepRun(session.nextExecutionIndex++, taskData.startTime);
-			known.set(key, reported);
-			this.sendNodeExecuteBefore(executionId, run.nodeName, reported, session, taskData.source);
-		}
-		return reported;
-	}
-
-	private settleSubNodeRun(
-		executionId: string,
-		run: SubNodeRun,
-		reported: EngineV2StepRun,
+	private sendJournalRuns(
+		update: LifecycleEvent,
+		entries: StepJournalEntryDetail[],
 		session: EngineV2PushSession,
 	): void {
-		const { taskData } = run;
-		const { executionStatus } = taskData;
-		if (reported.settled || (executionStatus !== 'success' && executionStatus !== 'error')) return;
+		for (const entry of entries) {
+			const parent = session.steps.get(entry.stepId)?.parent;
+			if (!parent || session.journalRuns.has(entry.id)) continue;
+			if (!isSubNodeRunJournalEntry(entry.payload)) continue;
 
-		this.sendTaskData(executionId, run.nodeName, session, {
-			...taskData,
-			startTime: reported.startTime,
-			executionIndex: reported.executionIndex,
-		});
-		reported.settled = true;
-		if (run.toolStep) session.heldOutcomes.delete(run.toolStep.id);
+			const { node, parentNode } = entry.payload;
+			const taskData = toJournalTaskData(entry.payload);
+			const source = toJournalSource(parent, parentNode);
+			const run = this.newSubNodeRun(node, taskData.startTime, source, session);
+			session.journalRuns.add(entry.id);
+			this.sendNodeExecuteBefore(update.executionId, node, run, session);
+			this.sendTaskData(update.executionId, node, session, {
+				...taskData,
+				executionIndex: run.executionIndex,
+				source: run.source,
+			});
+		}
 	}
 
-	private relayOne(update: LifecycleEvent, session: EngineV2PushSession): void {
+	/**
+	 * A new run of a sub-node. As in the read path, its run index is the
+	 * number of runs of the sub-node so far.
+	 */
+	private newSubNodeRun(
+		nodeName: string,
+		startTime: number,
+		source: ISourceData,
+		session: EngineV2PushSession,
+	): EngineV2StepRun {
+		const index = session.subNodeRuns.get(nodeName) ?? 0;
+		session.subNodeRuns.set(nodeName, index + 1);
+		const run = new EngineV2StepRun(session.nextExecutionIndex++, startTime);
+		run.parent = { name: nodeName, run: index };
+		run.source = [source];
+		return run;
+	}
+
+	private relayOne(update: LifecycleEvent, session: EngineV2PushSession, step?: StepDetail): void {
 		switch (update.type) {
 			case 'execution:started':
 				return this.onExecutionStarted(update, session);
 			case 'step:started':
-				return this.onStepStarted(update, session);
+				return this.onStepStarted(update, session, step);
 			case 'step:completed':
 			case 'step:failed':
-				return this.onStepOutcome(update, session);
+				return this.onStepOutcome(update, session, step);
 			case 'step:waiting':
 				return this.onStepWaiting(update, session);
 			case 'step:round-recorded':
 				// The step waits for its spawned steps, but the editor shows it as
-				// running until it settles, as in a v1 run.
+				// running until it settles, as in a v1 run. Its calls went out first.
 				return;
 			case 'execution:completed':
 				return this.onExecutionFinished(update.executionId, update.workflowId, 'success', session);
@@ -314,57 +274,61 @@ export class EngineLifecycleEventPushRelay {
 		});
 	}
 
-	private onStepStarted(update: StepUpdate, session: EngineV2PushSession): void {
+	/**
+	 * Opens the run of the step. A tool call shows under its sub-node, with
+	 * the input that the read found. Without the call, the run shows as for a
+	 * graph step.
+	 */
+	private onStepStarted(update: StepUpdate, session: EngineV2PushSession, step?: StepDetail): void {
 		const known = session.steps.get(update.stepId);
 		if (known?.waiting && !known.settled) {
 			// A resumed wait. Keep the first start time: the editor's logs drop a
 			// start that matches an existing run, and would keep a newer one as a
 			// stale "running" row.
-			this.sendNodeExecuteBefore(update.executionId, update.nodeName, known, session);
+			this.sendNodeExecuteBefore(
+				update.executionId,
+				this.nodeNameOf(update, known),
+				known,
+				session,
+			);
 			known.waiting = false;
 			return;
 		}
 		if (known) return;
 
-		const run = new EngineV2StepRun(session.nextExecutionIndex++, Date.parse(update.at));
-		session.steps.set(update.stepId, run);
-
-		this.sendNodeExecuteBefore(update.executionId, update.nodeName, run, session);
+		const action = isV1Action(step?.actionContext) ? step.actionContext : undefined;
+		const parent = update.spawnedBy && session.steps.get(update.spawnedBy.stepId)?.parent;
+		let run: EngineV2StepRun;
+		if (action && parent) {
+			const source = toToolSource(parent, action, session.subNodeRuns);
+			run = this.newSubNodeRun(action.nodeName, Date.parse(update.at), source, session);
+			run.action = action;
+			session.steps.set(update.stepId, run);
+		} else {
+			run = this.newStepRun(update, session);
+		}
+		this.sendNodeExecuteBefore(update.executionId, this.nodeNameOf(update, run), run, session);
 	}
 
 	/**
-	 * Reports the outcome of a step. The event of a spawned step has no input
-	 * and no source, so a read reports its outcome. When the read did not, the
-	 * outcome waits for the next read.
+	 * Reports the outcome of a step. A tool call that completed with no
+	 * outputs in the event takes them from the read.
 	 */
-	private onStepOutcome(update: EngineV2StepOutcome, session: EngineV2PushSession): void {
-		if (update.spawnedBy) {
-			if (!session.steps.get(update.stepId)?.settled) {
-				session.heldOutcomes.set(update.stepId, update);
-			}
-			return;
-		}
-		this.onStepSettled(update, session, this.outcomeOf(update));
-	}
-
-	private outcomeOf(update: EngineV2StepOutcome): StepOutcome {
-		return update.type === 'step:completed'
-			? { status: 'success', outputs: update.outputs && fromStepInputs(update.outputs) }
-			: { status: 'error', error: update.error };
-	}
-
-	private onStepSettled(
-		update: StepUpdate,
+	private onStepOutcome(
+		update: StepOutcomeUpdate,
 		session: EngineV2PushSession,
-		outcome: StepOutcome,
+		step?: StepDetail,
 	): void {
-		const started = session.steps.get(update.stepId);
-		if (started?.settled) return;
-
 		const run = this.runFor(update, session);
-		this.sendNodeExecuteAfter(update.executionId, update.nodeName, run, session, {
+		if (run.settled) return;
+
+		const outputs = update.type === 'step:completed' ? (update.outputs ?? step?.outputs) : null;
+		this.sendNodeExecuteAfter(update.executionId, this.nodeNameOf(update, run), run, session, {
 			executionTime: this.executionTimeOf(update, run),
-			report: outcome,
+			report:
+				update.type === 'step:completed'
+					? { status: 'success', outputs: outputs ? fromStepInputs(outputs) : undefined }
+					: { status: 'error', error: update.error },
 		});
 
 		run.settled = true;
@@ -379,7 +343,7 @@ export class EngineLifecycleEventPushRelay {
 		if (started?.settled || started?.waiting) return;
 
 		const run = this.runFor(update, session);
-		this.sendNodeExecuteAfter(update.executionId, update.nodeName, run, session, {
+		this.sendNodeExecuteAfter(update.executionId, this.nodeNameOf(update, run), run, session, {
 			executionTime: this.executionTimeOf(update, run),
 			report: { status: 'waiting' },
 		});
@@ -389,11 +353,20 @@ export class EngineLifecycleEventPushRelay {
 
 	/** The run `step:started` opened, or a new one so a lost start loses nothing else. */
 	private runFor(update: StepUpdate, session: EngineV2PushSession): EngineV2StepRun {
-		const run =
-			session.steps.get(update.stepId) ??
-			new EngineV2StepRun(session.nextExecutionIndex++, Date.parse(update.at));
+		return session.steps.get(update.stepId) ?? this.newStepRun(update, session);
+	}
+
+	/** A new run of a graph step, or of a tool step whose call is not known. */
+	private newStepRun(update: StepUpdate, session: EngineV2PushSession): EngineV2StepRun {
+		const run = new EngineV2StepRun(session.nextExecutionIndex++, Date.parse(update.at));
+		run.parent = { name: update.nodeName, run: update.iteration };
 		session.steps.set(update.stepId, run);
 		return run;
+	}
+
+	/** A tool call shows under the name of its sub-node. */
+	private nodeNameOf(update: StepUpdate, run: EngineV2StepRun): string {
+		return run.action?.nodeName ?? update.nodeName;
 	}
 
 	private executionTimeOf(update: StepUpdate, run: EngineV2StepRun): number {
@@ -407,12 +380,6 @@ export class EngineLifecycleEventPushRelay {
 		status: ExecutionStatus,
 		session: EngineV2PushSession,
 	): void {
-		// No read reported these outcomes, so they go out without the input of the call.
-		for (const held of session.heldOutcomes.values()) {
-			this.isolate(held, () => this.onStepSettled(held, session, this.outcomeOf(held)));
-		}
-		session.heldOutcomes.clear();
-
 		this.push.send(
 			{ type: 'executionFinished', data: { executionId, workflowId, status } },
 			session.pushRef,
@@ -428,8 +395,6 @@ export class EngineLifecycleEventPushRelay {
 		nodeName: string,
 		run: EngineV2StepRun,
 		session: EngineV2PushSession,
-		// No input lineage to report for a graph step. See CAT-4265.
-		source: Array<ISourceData | null> = [],
 	): void {
 		this.push.send(
 			{
@@ -438,7 +403,11 @@ export class EngineLifecycleEventPushRelay {
 					executionId,
 					nodeName,
 					sequenceNumber: session.sequenceNumber++,
-					data: { startTime: run.startTime, executionIndex: run.executionIndex, source },
+					data: {
+						startTime: run.startTime,
+						executionIndex: run.executionIndex,
+						source: run.source,
+					},
 				},
 			},
 			session.pushRef,
@@ -455,17 +424,17 @@ export class EngineLifecycleEventPushRelay {
 	): void {
 		const { executionTime, report } = result;
 		const outputs = report.status === 'success' ? report.outputs : undefined;
-		// Every output slot is `main`: no other connection type exists here.
-		const data = outputs ? { main: outputs } : undefined;
 
 		const taskData: ITaskData = {
 			startTime: run.startTime,
 			executionIndex: run.executionIndex,
-			// No input lineage to report, so `source` is empty. See CAT-4265.
-			source: [],
+			source: run.source,
 			executionTime,
 			executionStatus: report.status,
-			data,
+			// A graph step has only `main` outputs. A tool call has its input and its connection type.
+			...(run.action
+				? toToolCallData(run.action, outputs)
+				: { data: outputs ? { main: outputs } : undefined }),
 			...(report.status === 'error'
 				? {
 						error: fromV1ErrorDetails(

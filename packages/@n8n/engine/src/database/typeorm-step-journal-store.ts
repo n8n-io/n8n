@@ -13,17 +13,19 @@ export class TypeOrmStepJournalStore implements StepJournalStore {
 		stepId: string,
 		attempt: number,
 		payloads: JsonValue[],
-	): Promise<void> {
-		if (payloads.length === 0) return;
+	): Promise<number | null> {
+		if (payloads.length === 0) return null;
 
 		// The payloads go in as JSON text, so a JSON `null` stays a JSON value and
-		// does not become SQL NULL.
-		await this.repo.query(
+		// does not become SQL NULL. A raw INSERT resolves to its RETURNING rows.
+		// All rows of one insert have the same round.
+		const rows: Array<{ round: number }> = await this.repo.query(
 			`INSERT INTO workflow_step_journal (id, execution_id, step_id, attempt, round, payload)
 			 SELECT entry.id, $1::uuid, $2::uuid, $3::int,
 				(SELECT count(*)::int FROM workflow_step_round WHERE step_id = $2::uuid),
 				entry.payload::jsonb
-			 FROM unnest($4::uuid[], $5::text[]) AS entry(id, payload)`,
+			 FROM unnest($4::uuid[], $5::text[]) AS entry(id, payload)
+			 RETURNING round`,
 			[
 				executionId,
 				stepId,
@@ -32,5 +34,6 @@ export class TypeOrmStepJournalStore implements StepJournalStore {
 				payloads.map((payload) => JSON.stringify(payload)),
 			],
 		);
+		return rows[0].round;
 	}
 }

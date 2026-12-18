@@ -87,8 +87,11 @@ type Dispatch =
 type StepInputs = Pick<StepExecutionRequest, 'inputs' | 'inputSources'> &
 	Pick<StepExecutionContext, 'declaringNodeId' | 'actionContext'>;
 
-/** Whether a run of a step wrote entries to the step journal. */
-type JournalWrites = { appended: boolean };
+/**
+ * The round that a run of a step labelled its step journal entries with.
+ * Absent when the run wrote no entries.
+ */
+type JournalWrites = { round?: number };
 
 type StepRun =
 	| { kind: 'outputs'; outputs: StepSlots; outputSources: StepOutputSources | null }
@@ -183,10 +186,10 @@ export class StepReadyHandler {
 		// misconfigured graph and fail the execution.
 		const dispatch = await this.dispatchFor(step, node, execution);
 
-		const journal: JournalWrites = { appended: false };
+		const journal: JournalWrites = {};
 		const run = await this.runDispatch(step, execution, node, dispatch, journal);
 
-		await this.handleRun(event, step, execution, node, run, journal.appended);
+		await this.handleRun(event, step, execution, node, run, journal.round);
 	}
 
 	private async runDispatch(
@@ -231,9 +234,11 @@ export class StepReadyHandler {
 		execution: ExecutionRecord,
 		node: GraphNode,
 		run: StepRun,
-		journaled: boolean,
+		journalRound: number | undefined,
 	): Promise<void> {
 		const lifecycleEventPublisher = this.lifecycleEventPublisherFactory.create(execution);
+		const journal =
+			journalRound !== undefined ? { journal: { attempt: step.attempt, round: journalRound } } : {};
 
 		// A step that declared actions must not declare a wait or a sub-execution.
 		// A failed read propagates, as in `dispatchFor`, and leaves the step `running`.
@@ -259,7 +264,7 @@ export class StepReadyHandler {
 					type: 'step:round-recorded',
 					...stepEventFields(step, node),
 					round,
-					...(journaled ? { journaled } : {}),
+					...journal,
 				});
 				await this.orchestrationQueue.publish({
 					type: 'round:recorded',
@@ -312,7 +317,7 @@ export class StepReadyHandler {
 			lifecycleEventPublisher.publish({
 				type: 'step:waiting',
 				...stepEventFields(step, node),
-				...(journaled ? { journaled } : {}),
+				...journal,
 			});
 			// Nudge first, so the sweeper's re-arm read runs beside the status
 			// write rather than after it. Either order is correct.
@@ -334,7 +339,7 @@ export class StepReadyHandler {
 				type: 'step:completed',
 				...stepEventFields(step, node),
 				outputs: run.outputs,
-				...(journaled ? { journaled } : {}),
+				...journal,
 			});
 		}
 
@@ -536,8 +541,13 @@ export class StepReadyHandler {
 			},
 			respond: createResponseEmitter(this.responseSender, execution),
 			appendToJournal: async (payloads) => {
-				await this.stepJournalStore.appendEntries(execution.id, step.id, step.attempt, payloads);
-				if (payloads.length > 0) journal.appended = true;
+				const round = await this.stepJournalStore.appendEntries(
+					execution.id,
+					step.id,
+					step.attempt,
+					payloads,
+				);
+				if (round !== null) journal.round = round;
 			},
 		});
 

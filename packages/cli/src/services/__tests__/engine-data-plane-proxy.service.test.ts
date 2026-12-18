@@ -2,6 +2,7 @@ import type {
 	ExecutionSnapshot,
 	ExecutionProgressSnapshot,
 	StartExecutionRequest,
+	StepDetail,
 } from '@n8n/engine';
 import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
@@ -119,6 +120,29 @@ describe('EngineDataPlaneProxyService', () => {
 		await proxy.getExecution(executionId, { includeSteps: true });
 
 		expect(provider.getExecution).toHaveBeenCalledWith(executionId, { includeSteps: true });
+	});
+
+	it('reads no step and no journal entries when no provider is registered', async () => {
+		await expect(proxy.getStep(executionId, 'step-a')).resolves.toBeUndefined();
+		await expect(proxy.getStepJournal(executionId, 'step-a', { attempt: 1 })).resolves.toEqual([]);
+	});
+
+	it('forwards a step read and a journal read to the provider', async () => {
+		const provider = mock<EngineDataPlaneProvider>();
+		const step = mock<StepDetail>({ id: 'step-a' });
+		provider.getStep.mockResolvedValue(step);
+		provider.getStepJournal.mockResolvedValue([]);
+		proxy.registerProvider(provider);
+
+		await expect(proxy.getStep(executionId, 'step-a')).resolves.toBe(step);
+		await expect(
+			proxy.getStepJournal(executionId, 'step-a', { attempt: 2, round: 1 }),
+		).resolves.toEqual([]);
+		expect(provider.getStep).toHaveBeenCalledWith(executionId, 'step-a');
+		expect(provider.getStepJournal).toHaveBeenCalledWith(executionId, 'step-a', {
+			attempt: 2,
+			round: 1,
+		});
 	});
 
 	it('reports no execution to cancel without a provider', async () => {

@@ -44,10 +44,16 @@ const every: LifecycleEvent[] = [
 	},
 	{ type: 'step:waiting', ...stepEvent },
 	{ type: 'step:started', ...stepEvent, spawnedBy: { stepId: 'step-0', round: 1 } },
-	{ type: 'step:completed', ...stepEvent, journaled: true },
-	{ type: 'step:waiting', ...stepEvent, journaled: true },
+	{ type: 'step:completed', ...stepEvent, journal: { attempt: 1, round: 0 } },
+	{ type: 'step:waiting', ...stepEvent, journal: { attempt: 2, round: 1 } },
 	{ type: 'step:round-recorded', ...stepEvent, round: 0 },
-	{ type: 'step:round-recorded', ...stepEvent, round: 2, journaled: true },
+	{ type: 'step:round-recorded', ...stepEvent, round: 2, journal: { attempt: 1, round: 2 } },
+	{
+		type: 'step:failed',
+		...stepEvent,
+		error: { name: 'Error', message: 'boom' },
+		journal: { attempt: 3 },
+	},
 ];
 
 describe('lifecycleEventSchema', () => {
@@ -124,6 +130,27 @@ describe('lifecycleEventSchema', () => {
 		});
 
 		expect(parsed.success).toBe(true);
+	});
+
+	it.each([
+		['an attempt of 0', { attempt: 0, round: 0 }],
+		['a negative round', { attempt: 1, round: -1 }],
+		['no round', { attempt: 1 }],
+	])('rejects a journal pointer with %s', (_name, journal) => {
+		expect(
+			lifecycleEventSchema.safeParse({ type: 'step:completed', ...stepEvent, journal }).success,
+		).toBe(false);
+	});
+
+	it('rejects a step:failed journal pointer with an attempt of 0', () => {
+		expect(
+			lifecycleEventSchema.safeParse({
+				type: 'step:failed',
+				...stepEvent,
+				error: { name: 'Error', message: 'boom' },
+				journal: { attempt: 0 },
+			}).success,
+		).toBe(false);
 	});
 
 	it('accepts a completed step without outputs', () => {

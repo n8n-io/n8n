@@ -144,6 +144,14 @@ export interface StepJournalEntryView {
 	createdAt: string;
 }
 
+/** Which journal entries of one step a read returns. */
+export interface StepJournalFilter {
+	/** The attempt of the step that wrote the entries. */
+	attempt: number;
+	/** The round in which the entries were written. All rounds when absent. */
+	round?: number;
+}
+
 /** An execution with its steps, read as one query so the two cannot disagree. */
 export interface ExecutionWithStepsView extends ExecutionView {
 	/** Every step of the execution, graph steps and spawned steps, oldest first. Empty if it has run none yet. */
@@ -225,4 +233,20 @@ export interface ExecutionViewStore {
 	 * @throws {ExecutionNotFoundError} if absent.
 	 */
 	loadExecutionProgressView(id: string): Promise<ExecutionProgressView>;
+
+	/**
+	 * Read view of one step of an execution, or `undefined` when the execution
+	 * has no step with that id.
+	 */
+	loadStepView(executionId: string, stepId: string): Promise<StepView | undefined>;
+
+	/**
+	 * The journal entries of one step of an execution that match `filter`, in
+	 * the order of `id`, which is the order of the writes. Empty when none match.
+	 */
+	loadStepJournal(
+		executionId: string,
+		stepId: string,
+		filter: StepJournalFilter,
+	): Promise<StepJournalEntryView[]>;
 }

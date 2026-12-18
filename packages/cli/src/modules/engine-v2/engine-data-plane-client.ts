@@ -18,6 +18,9 @@ import type {
 	StartExecutionResult,
 	SearchExecutionsRequest,
 	SearchExecutionsResponse,
+	StepDetail,
+	StepJournalEntryDetail,
+	StepJournalResponse,
 } from '@n8n/engine';
 import { mintIdentityToken, parseApprovalCallback } from '@n8n/engine';
 import { InstanceSettings } from 'n8n-core';
@@ -143,6 +146,46 @@ export class EngineDataPlaneClient implements EngineDataPlaneProvider {
 		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
 
 		return response.body as ExecutionProgressSnapshot;
+	}
+
+	async getStep(executionId: ExecutionIdV2, stepId: string): Promise<StepDetail | undefined> {
+		const response = await this.http.request<StepDetail | EngineErrorResponse>({
+			url: `/api/workflow-executions/${encodeURIComponent(executionId)}/steps/${encodeURIComponent(stepId)}`,
+			method: 'GET',
+			json: true,
+			returnFullResponse: true,
+			ignoreHttpStatusErrors: true,
+			disableFollowRedirect: true,
+		});
+
+		if (response.statusCode === 404) return undefined;
+
+		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
+
+		return response.body as StepDetail;
+	}
+
+	async getStepJournal(
+		executionId: ExecutionIdV2,
+		stepId: string,
+		filter: { attempt: number; round?: number },
+	): Promise<StepJournalEntryDetail[]> {
+		const response = await this.http.request<StepJournalResponse | EngineErrorResponse>({
+			url: `/api/workflow-executions/${encodeURIComponent(executionId)}/steps/${encodeURIComponent(stepId)}/journal`,
+			method: 'GET',
+			qs: {
+				attempt: String(filter.attempt),
+				...(filter.round !== undefined ? { round: String(filter.round) } : {}),
+			},
+			json: true,
+			returnFullResponse: true,
+			ignoreHttpStatusErrors: true,
+			disableFollowRedirect: true,
+		});
+
+		if (response.statusCode >= 300) throw this.toError(response.statusCode, response.body);
+
+		return (response.body as StepJournalResponse).entries;
 	}
 
 	/** Lists executions stored in the engine's data plane, matching `request`. */
