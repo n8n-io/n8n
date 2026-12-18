@@ -169,7 +169,12 @@ describe('GlobalConfig', () => {
 		nodes: {
 			errorTriggerType: 'n8n-nodes-base.errorTrigger',
 			include: [],
+<<<<<<< HEAD
 			exclude: [],
+=======
+			exclude: ['n8n-nodes-base.executeCommand', 'n8n-nodes-base.localFileTrigger'],
+			overrideSoftExclude: [],
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 			pythonEnabled: true,
 		},
 		publicApi: {

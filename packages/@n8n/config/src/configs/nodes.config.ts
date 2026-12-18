@@ -30,7 +30,19 @@ export class NodesConfig {
 	@Env('NODES_EXCLUDE')
 	exclude: JsonStringArray = [];
 
+<<<<<<< HEAD
 	/** Node type to use as error trigger */
+=======
+	/**
+	 * Node types that stay available when a hardening rule disables or blocks them, as a JSON
+	 * array, for example `["n8n-nodes-base.git"]`. The node's tool variants stay available too.
+	 * Restart n8n after you change it.
+	 */
+	@Env('N8N_OVERRIDE_SOFT_EXCLUDE')
+	overrideSoftExclude: JsonStringArray = [];
+
+	/** Node type name used as the default error trigger when workflow execution fails. */
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 	@Env('NODES_ERROR_TRIGGER_TYPE')
 	errorTriggerType: string = 'n8n-nodes-base.errorTrigger';
 

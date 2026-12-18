@@ -9,7 +9,13 @@ import { DeprecationService } from '@/deprecation/deprecation.service';
 import { EventMessageGeneric } from '@/eventbus/event-message-classes/event-message-generic';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-relay';
+<<<<<<< HEAD
 import { Publisher } from '@/scaling/pubsub/publisher.service';
+=======
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
+import { ExecutionStopService } from '@/scaling/execution-stop.service';
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
 import { Subscriber } from '@/scaling/pubsub/subscriber.service';
 import type { ScalingService } from '@/scaling/scaling.service';
@@ -116,7 +122,19 @@ export class Worker extends BaseCommand<z.infer<typeof flagsSchema>> {
 			}),
 		);
 
+<<<<<<< HEAD
 		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
+=======
+		// Re-register pubsub event handlers after modules have been initialized
+		// As modules can add new event handlers we need to make sure they are registered
+		Container.get(PubSubRegistry).init();
+
+		await this.executionContextHookRegistry.init();
+		// After the modules registered their sources, and after pub/sub subscribed, so no reload
+		// command published during startup is lost.
+		await Container.get(NodeSoftExcludeService).load();
+		await Container.get(LoadNodesAndCredentials).postProcessLoaders();
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 	}
 
 	async initEventBus() {

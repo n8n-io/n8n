@@ -37,6 +37,49 @@ export class ModuleRegistry {
 		'mcp',
 		'provisioning',
 		'breaking-changes',
+<<<<<<< HEAD
+=======
+		'source-control',
+		'dynamic-credentials',
+		// chat-hub is deprecated and off by default. Opt in with N8N_ENABLED_MODULES=chat-hub.
+		'sso-oidc',
+		'sso-saml',
+		'log-streaming',
+		'ldap',
+		'quick-connect',
+		'workflow-builder',
+		'favorites',
+		'redaction',
+		'instance-registry',
+		'otel',
+		'token-exchange',
+		'instance-version-history',
+		'encryption-key-manager',
+		'oauth-jwe',
+		'n8n-packages',
+		'runtime-credentials',
+		'mcp-registry',
+		'mcp-guard',
+		'workflow-reviews',
+		'inbox',
+		'promotions',
+		// skills precedes instance-ai and agents: agents keeps its skills in the
+		// skills module, so skills must start first. See `eligibleModules`.
+		'skills',
+		'instance-ai',
+		// knowledge precedes agents: a module counts as active only after its own
+		// init, and the agents module reads `isActive('knowledge')` in `settings()`.
+		'knowledge',
+		'agents',
+		// hardening-rules follows agents: its startup scan reads agents when `isActive('agents')`,
+		// and a module counts as active only after its own init.
+		'hardening-rules',
+		'agent-evals',
+		'scim',
+		'type-availability-policies',
+		'execution-ledger',
+		'execution-limits',
+>>>>>>> ae8007d47 (feat(core): Disable or block the Git node with node soft exclude (#47200))
 	];
 
 	private readonly activeModules: string[] = [];
