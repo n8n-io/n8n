@@ -29,6 +29,7 @@ export function useHiddenRoleResources() {
 		if (!settingsStore.isModuleActive('mcp-servers') || !customMcpServersEnabled()) {
 			hidden.add('mcpServer');
 		}
+		if (settingsStore.moduleSettings['custom-fields']?.enabled !== true) hidden.add('customField');
 		return hidden;
 	});
 }
