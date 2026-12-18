@@ -120,7 +120,9 @@ export function shouldReportError(error: unknown): boolean {
 }
 
 function redactSearchParams(params: URLSearchParams): string {
-	return [...params.keys()].map((key) => `${encodeURIComponent(key)}=REDACTED`).join('&');
+	return [...params.keys()]
+		.map((key) => `${encodeURIComponent(redactText(key, REDACTION_OPTIONS).text)}=REDACTED`)
+		.join('&');
 }
 
 function redactPathname(pathname: string): string {

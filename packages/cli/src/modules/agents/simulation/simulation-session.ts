@@ -39,6 +39,7 @@ import type {
 	SimulationWorld,
 	WebSearchArgs,
 } from './tool-simulation.contracts';
+import { WEB_SEARCH_TOOL_NAME } from '../tools/built-in-tool-names';
 
 // Built-ins that only touch n8n or the sandbox: they run and get no route. `call_tool` is
 // missing on purpose: the interceptor sees the dispatched tool, so a bare `call_tool` stays blocked.
@@ -75,8 +76,6 @@ const LOCAL_TOOL_NAMES: ReadonlySet<string> = new Set([
 	'workspace_list_processes',
 	'workspace_kill_process',
 ]);
-
-const WEB_SEARCH_TOOL_NAME = 'web_search';
 
 /** Decisions nobody takes (an aborted call, for example) are dropped oldest first past this. */
 const MAX_PENDING_DECISIONS = 500;

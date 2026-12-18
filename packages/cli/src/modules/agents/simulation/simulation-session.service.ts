@@ -39,6 +39,7 @@ import {
 import type { SimulationWorldStore } from './simulation-world-store';
 import { SIMULATOR_BACKENDS, TestChatSimulatorFlag } from './test-chat-simulator-flag';
 import {
+	type OpenWorldInput,
 	type SimulatedAgent,
 	type SimulatedTool,
 	type SimulationBackend,
@@ -386,7 +387,7 @@ export class SimulationSessionService {
 		let replaces: number | undefined;
 		if (thread?.testChat) {
 			// Another main can have run the earlier turns of this chat and saved its world.
-			const restored = await this.restore(input);
+			const restored = await this.restore(input, input.message);
 			if (restored && 'session' in restored) {
 				this.resetChats.delete(sessionKey(input));
 				return restored.session;
@@ -461,7 +462,6 @@ export class SimulationSessionService {
 			: undefined;
 		const described = binding ? withBindingGaps(describedAgent, binding) : describedAgent;
 		const capabilities = await this.capabilitiesFor(described, choice);
-		const { agent } = described;
 		// Read before the world opens, so a reset during the open makes the saves of this world fail.
 		const generation = await this.readGeneration(sessionKey(input));
 		let world: SimulationWorld | undefined;
@@ -473,15 +473,7 @@ export class SimulationSessionService {
 		} else {
 			try {
 				world = await backend.openWorld({
-					ownerId: input.user.id,
-					testChatId: input.testChatId,
-					// Tools n8n blocks (SSE MCP servers, custom code) stay out of the world too.
-					agent: {
-						...agent,
-						tools: agent.tools.filter((tool) => !described.hostGaps.has(tool.toolName)),
-					},
-					firstMessage: input.message,
-					...(choice.providers ? { providers: choice.providers } : {}),
+					...worldInput(input, described, choice, input.message),
 					...(lostWorld ? { lostWorld } : {}),
 				});
 			} catch (error) {
@@ -758,19 +750,26 @@ export class SimulationSessionService {
 
 	/**
 	 * Opens the world that another main saved, with its held actions. Shares a running restore.
-	 * `undefined` when the mains share no store.
+	 * `undefined` when the mains share no store. `message` is the message of the turn that
+	 * restores the world. A restore outside a turn has no message.
 	 */
-	private async restore(owner: SessionOwner): Promise<RestoreOutcome> {
+	private async restore(owner: SessionOwner, message = ''): Promise<RestoreOutcome> {
 		if (!this.worldStore) return undefined;
 		const key = sessionKey(owner);
 		const running = this.restoring.get(key);
 		if (running) return await running;
-		const restore = this.restoreSaved(owner, key).finally(() => this.restoring.delete(key));
+		const restore = this.restoreSaved(owner, key, message).finally(() =>
+			this.restoring.delete(key),
+		);
 		this.restoring.set(key, restore);
 		return await restore;
 	}
 
-	private async restoreSaved(owner: SessionOwner, key: string): Promise<RestoreOutcome> {
+	private async restoreSaved(
+		owner: SessionOwner,
+		key: string,
+		message: string,
+	): Promise<RestoreOutcome> {
 		const store = this.worldStore;
 		if (!store) return undefined;
 		let generation: number;
@@ -832,17 +831,12 @@ export class SimulationSessionService {
 				try {
 					unrestorable = revision;
 					const described = await this.describeAgent(owner.agentId, owner.projectId);
-					world = await backend.restoreWorld(saved.worldId, saved.world, {
-						ownerId: owner.user.id,
-						testChatId: owner.testChatId,
-						agent: {
-							...described.agent,
-							tools: described.agent.tools.filter((tool) => !described.hostGaps.has(tool.toolName)),
-						},
-						// The world already holds what the first message seeded.
-						firstMessage: '',
-						...(saved.choice.providers ? { providers: saved.choice.providers } : {}),
-					});
+					// The chat input that an open gives, so the restored world is the same world.
+					world = await backend.restoreWorld(
+						saved.worldId,
+						saved.world,
+						worldInput(owner, described, saved.choice, message),
+					);
 					const capabilities = await this.capabilitiesFor(described, saved.choice);
 					if ((await store.revision(key)) === revision) {
 						const session = this.cacheSession(
@@ -1271,6 +1265,24 @@ function parseSavedTestChat(data: string): SavedTestChat {
 		);
 	}
 	return saved;
+}
+
+/** What a backend gets about the test chat when it opens or restores the world of the chat. */
+function worldInput(
+	owner: SessionOwner,
+	described: DescribedAgent,
+	choice: TestChatSimulatorChoice,
+	message: string,
+): OpenWorldInput {
+	const { agent, hostGaps } = described;
+	return {
+		ownerId: owner.user.id,
+		testChatId: owner.testChatId,
+		// Tools n8n blocks (SSE MCP servers, custom code) stay out of the world too.
+		agent: { ...agent, tools: agent.tools.filter((tool) => !hostGaps.has(tool.toolName)) },
+		firstMessage: message,
+		...(choice.providers ? { providers: choice.providers } : {}),
+	};
 }
 
 interface DescribedAgent {

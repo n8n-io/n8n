@@ -41,6 +41,8 @@ import { summarizeFootprint } from './cluster-footprint';
 /** A full queue of 500 events takes under 2 s on a healthy server. */
 const SHUTDOWN_FLUSH_TIMEOUT_MS = 10_000;
 
+type FlushReason = 'scheduled' | 'shutdown';
+
 type ExecutionTrackDataKey =
 	| 'manual_error'
 	| 'manual_success'
@@ -262,12 +264,12 @@ export class Telemetry implements TelemetryTracker {
 	 * Sends the events buffered in this process and empties the buffers. Does
 	 * nothing while diagnostics are off, because nothing buffers then.
 	 */
-	flushBuffers(): void {
+	flushBuffers(reason: FlushReason = 'scheduled'): void {
 		if (!this.rudderStack) {
 			return;
 		}
 
-		this.flushWorkflowExecutionCounts();
+		this.flushWorkflowExecutionCounts(reason);
 		for (const flush of this.bufferFlushers) flush();
 		this.flushPublicApiInvocations();
 		this.flushInternalApiInvocations();
@@ -341,7 +343,7 @@ export class Telemetry implements TelemetryTracker {
 		this.internalApiInvocationsBuffer = newInternalApiInvocationsBuffer();
 	}
 
-	private flushWorkflowExecutionCounts() {
+	private flushWorkflowExecutionCounts(reason: FlushReason) {
 		const workflowIdsToReport = Object.keys(this.executionCountsBuffer).filter((workflowId) => {
 			const data = this.executionCountsBuffer[workflowId];
 			const sum =
@@ -365,6 +367,7 @@ export class Telemetry implements TelemetryTracker {
 
 			this.track('Workflow execution count', {
 				event_version: '3',
+				flush_reason: reason,
 				workflow_id: workflowId,
 				...counts,
 				trigger_counts: triggerCountRows,
@@ -544,7 +547,7 @@ export class Telemetry implements TelemetryTracker {
 
 	@OnShutdown(LOWEST_SHUTDOWN_PRIORITY)
 	async stopTracking(): Promise<void> {
-		this.flushBuffers();
+		this.flushBuffers('shutdown');
 		await Promise.all([this.postHog.stop(), this.flushQueueBeforeExit()]);
 	}
 

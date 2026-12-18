@@ -17,7 +17,7 @@ import {
 } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import clamp from 'lodash/clamp';
-import { computed, ref, useId, useTemplateRef } from 'vue';
+import { computed, ref, useId, useTemplateRef, watch } from 'vue';
 
 export type LimitDraft = Pick<ExecutionLimitPolicyDto, 'periodUnit' | 'maxExecutions'>;
 
@@ -67,11 +67,24 @@ function convertMaxExecutions(
 	return clamp(converted, 1, EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING);
 }
 
+let conversionSource: LimitDraft | undefined;
+let isConverting = false;
+
+watch(model, () => {
+	if (!isConverting) conversionSource = undefined;
+	isConverting = false;
+});
+
 function setPeriodUnit(periodUnit: ExecutionLimitPeriodUnit) {
-	const { maxExecutions, periodUnit: previousPeriodUnit } = model.value;
+	conversionSource ??= model.value;
+	isConverting = true;
 	model.value = {
 		periodUnit,
-		maxExecutions: convertMaxExecutions(maxExecutions, previousPeriodUnit, periodUnit),
+		maxExecutions: convertMaxExecutions(
+			conversionSource.maxExecutions,
+			conversionSource.periodUnit,
+			periodUnit,
+		),
 	};
 }
 

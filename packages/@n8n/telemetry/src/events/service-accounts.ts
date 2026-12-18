@@ -121,4 +121,16 @@ export const SERVICE_ACCOUNTS_TELEMETRY = defineTelemetryEvents({
 				),
 		}),
 	},
+	TRUSTED_SOURCE_PROVISIONED_SERVICE_ACCOUNT: {
+		name: 'Trusted source provisioned service account',
+		description:
+			'A trusted source created a service account at the first token of an external machine identity. No person acted.',
+		properties: z.object({
+			service_account_id: managementIds.service_account_id,
+			source_id: z.string().describe('Internal id of the trusted source'),
+			role_type: roleTypeSchema.describe(
+				"'member' is the built-in member role, 'custom' is any other role",
+			),
+		}),
+	},
 });

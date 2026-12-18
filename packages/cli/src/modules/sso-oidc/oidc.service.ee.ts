@@ -9,6 +9,7 @@ import {
 	isPerson,
 	isValidEmail,
 	GLOBAL_MEMBER_ROLE,
+	type OperationContext,
 	type Person,
 	PersonRepository,
 	SettingsRepository,
@@ -140,7 +141,7 @@ export class OidcService {
 		// Not awaited: the start does not wait for the provider. With the SSO trusted source flag on,
 		// the login refuses until a source holds it.
 		void this.trustedSourceSync.syncOnStartup({
-			readSettings: async () => await this.readStoredSettings(),
+			readSettings: async (ctx) => await this.readStoredSettings(ctx),
 			discoverIssuer: async (settings) => await this.discoverIssuer(settings),
 		});
 	}
@@ -764,8 +765,10 @@ export class OidcService {
 	}
 
 	/** The stored settings for the trusted-source sync, or why they cannot be used. */
-	private async readStoredSettings(): Promise<StoredOidcSettings> {
-		const row = await this.settingsRepository.findByKey(OIDC_PREFERENCES_DB_KEY);
+	private async readStoredSettings(ctx?: OperationContext): Promise<StoredOidcSettings> {
+		const row = ctx
+			? await this.settingsRepository.findByKeyInContext(OIDC_PREFERENCES_DB_KEY, ctx)
+			: await this.settingsRepository.findByKey(OIDC_PREFERENCES_DB_KEY);
 		return await parseStoredOidcSettings(
 			row?.value,
 			async (secret) => await this.cipher.decryptV2(secret),
