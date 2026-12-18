@@ -132,13 +132,14 @@ function parseCheckJsonOutput(raw: string): HpWorkflowCompatibilityReport {
 	};
 }
 
-/** Node types whose state lives in this n8n instance, so wfrt-rs cannot run them. */
+/**
+ * Node types whose state lives in this n8n instance, so wfrt-rs cannot run them.
+ * Data tables and the n8n API node are not listed: wfrt-rs runs them natively
+ * against this instance's public API (WFRT_N8N_BASE_URL / WFRT_N8N_API_KEY).
+ * Sub-workflow calls stay here until wfrt-rs deploys the called workflows too.
+ */
 const N8N_INSTANCE_BOUND_NODE_TYPES = new Set([
-	'n8n-nodes-base.dataTable',
-	'n8n-nodes-base.dataTableTool',
 	'n8n-nodes-base.executeWorkflow',
-	'n8n-nodes-base.n8n',
-	'n8n-nodes-base.n8nTool',
 	'n8n-nodes-base.evaluation',
 	'@n8n/n8n-nodes-langchain.toolWorkflow',
 ]);
