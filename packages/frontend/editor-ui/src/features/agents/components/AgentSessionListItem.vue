@@ -108,6 +108,8 @@ function statusLabel(status: AgentSessionStatus): string {
 			return i18n.baseText('agentSessions.status.interrupted');
 		case 'awaiting':
 			return i18n.baseText('agentSessions.status.awaiting');
+		default:
+			return status;
 	}
 }
 

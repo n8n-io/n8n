@@ -486,6 +486,15 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 		if (filters.previewOnly) this.applyPreviewFilter(query);
 	}
 
+	async findExistingIds(ids: string[]): Promise<Set<string>> {
+		if (ids.length === 0) return new Set();
+		const rows = await this.find({
+			where: { id: In(ids) },
+			select: { id: true },
+		});
+		return new Set(rows.map((row) => row.id));
+	}
+
 	private applyStatusFilter(
 		query: SelectQueryBuilder<AgentExecutionThread>,
 		status: NonNullable<AgentSessionQueryFilters['status']>,
