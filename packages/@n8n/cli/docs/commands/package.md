@@ -69,6 +69,11 @@ Skills have no published versions. The package always contains the latest saved
 version of each selected Skill and each Skill that an exported Agent uses. This also applies under
 `published-strict`. The package does not pin a skill version.
 
+Synced and stopped-sync Skills export saved content without contacting the source.
+The destination gets an editable copy. Source connections, credentials, pending
+updates, and check results stay on the source instance. Workflow references inside
+Skill content keep their source IDs.
+
 `--dependency-policy` also applies to workflows and agents. Dependencies include
 static workflow references and disabled agent references. With `fail`, include
 the required definitions in your selection. With `include-in-package`, n8n adds
@@ -264,9 +269,11 @@ content without adding versions reports `skipped`. An import with no content
 difference or writes reports `unchanged`.
 This import path keeps workflow mentions within snapshots unchanged.
 
-The exporter still uses format 2 for explicit Skill selections. This destination
-reads formats 1, 2, and 3. Destinations that do not support the package format reject
-the import. Update the destination to a version that supports that format, including format 3 for snapshots.
+Packages with Preferences or a Skill selection, such as `--skill-id`, use format 2,
+also when the selection is empty. Other packages use format 1.
+This destination reads formats 1, 2, and 3.
+Destinations that do not support the package format reject the import.
+Update the destination to a version that supports that format, including format 3 for snapshots.
 Enable Skills on the destination. Unsupported formats and files fail validation before writes.
 The main Skill definition uses Markdown. Supporting files can use any extension,
 such as `.md`, `.py`, or `.png`, with safe paths relative to the Skill folder.

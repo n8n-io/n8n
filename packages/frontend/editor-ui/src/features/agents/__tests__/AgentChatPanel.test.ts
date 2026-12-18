@@ -47,7 +47,7 @@ type PanelVm = { sendMessageFromOutside: (message: string, files?: File[]) => vo
 type FocusVm = { focusOpenInteraction: () => void; isAwaitingUserApproval: boolean };
 const isMacOsMock = ref(false);
 vi.mock('@/app/stores/posthog.store', () => ({
-	usePostHog: () => ({ isFeatureEnabled: () => false }),
+	usePostHog: () => ({ isFeatureEnabled: () => false, isVariantEnabled: () => false }),
 }));
 
 vi.mock('@n8n/composables/useDeviceSupport', () => ({
@@ -155,11 +155,6 @@ vi.mock('../composables/useAgentBackgroundJobs', () => ({
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: '/rest' } }),
 }));
-const getSessionFilesMock = vi.fn();
-vi.mock('../composables/useAgentApi', async (importOriginal) => ({
-	...(await importOriginal<typeof import('../composables/useAgentApi')>()),
-	getSessionFiles: async (...args: unknown[]) => await getSessionFilesMock(...args),
-}));
 let onHistoryLoaded: ((count: number) => void) | undefined;
 let onAgentUnavailable: (() => void) | undefined;
 let onStreamEvent: ((event: AgentSseEvent) => void) | undefined;
@@ -203,6 +198,7 @@ vi.mock('@n8n/i18n', async (importOriginal) => {
 			'agents.chat.backgroundTasks.stopAll': 'Stop all tasks',
 			'agents.chat.backgroundTasks.status.waiting': 'Waiting',
 			'agents.chat.backgroundTasks.status.suspended': 'Waiting for approval',
+			'agents.chat.backgroundTasks.status.waitingForYou': 'Waiting for you',
 			'agents.chat.backgroundTasks.approvalFor': `Approval for ${options?.interpolate?.title}`,
 			'agents.chat.backgroundTasks.status.running': 'Running',
 			'agents.chat.backgroundTasks.status.stopping': 'Stopping…',
@@ -447,6 +443,7 @@ vi.mock('../composables/useAgentTelemetry', () => ({
 		trackSubmittedMessage: trackSubmittedMessageMock,
 		trackSentMessageToN8nChatAgent: trackSentMessageToN8nChatAgentMock,
 		trackClickedNewTestChat: vi.fn(),
+		trackStartedNewTestRun: vi.fn(),
 	}),
 }));
 
@@ -502,7 +499,6 @@ describe('AgentChatPanel', () => {
 			backgroundJobsActive: boolean;
 			scheduleTestDisabledReason: string;
 			scheduleTestValidationIssues: AgentConfigValidationIssue[];
-			sessionFilesEnabled: boolean;
 			increaseBudget: (payload: {
 				field: 'monthlyBudgetUsd' | 'sessionCostCapUsd';
 				amount: number;
@@ -1531,151 +1527,6 @@ describe('AgentChatPanel', () => {
 			wrapper.findAll('[data-queue-id]').map((row) => row.attributes('data-queue-id')),
 		).toEqual(['2', '3']);
 		wrapper.unmount();
-	});
-
-	describe('session files', () => {
-		const toggle = '[data-test-id="agent-session-files-toggle"]';
-		const file = {
-			fileId: 'f-1',
-			fileName: 'reports/q1.csv',
-			mimeType: 'text/csv',
-			sizeBytes: 3,
-			source: 'sandbox',
-			createdAt: '2026-10-29T10:00:00.000Z',
-		};
-
-		// The icon button is stubbed here, so emit its click event.
-		const open = async (wrapper: ReturnType<typeof mountPanel>) => {
-			(wrapper.findComponent(toggle) as VueWrapper).vm.$emit('click', new MouseEvent('click'));
-			await flushPromises();
-		};
-
-		const mountFilesPanel = (...[overrides, ...rest]: Parameters<typeof mountPanel>) =>
-			mountPanel({ sessionFilesEnabled: true, ...overrides }, ...rest);
-
-		beforeEach(() => {
-			getSessionFilesMock.mockReset();
-			getSessionFilesMock.mockResolvedValue({ files: [file] });
-		});
-
-		it('shows the toggle for a session on every channel', () => {
-			expect(mountFilesPanel({ continueSessionId: 't1' }).find(toggle).exists()).toBe(true);
-			expect(
-				mountFilesPanel({ continueSessionId: 't1', channel: 'n8n-chat' }).find(toggle).exists(),
-			).toBe(true);
-			expect(
-				mountFilesPanel({ continueSessionId: 't1', channel: 'system' }).find(toggle).exists(),
-			).toBe(true);
-			expect(mountFilesPanel().find(toggle).exists()).toBe(false);
-		});
-
-		it('shows the toggle after the host controls of the footer', () => {
-			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'system' }, undefined, {
-				'footer-start': '<button data-testid="host-menu" />',
-			});
-
-			const html = wrapper.html();
-			expect(html.indexOf('data-testid="host-menu"')).toBeLessThan(
-				html.indexOf('data-test-id="agent-session-files-toggle"'),
-			);
-		});
-
-		it('lists system agent files with links to the system download route', async () => {
-			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'system' });
-
-			await open(wrapper);
-
-			expect(getSessionFilesMock).toHaveBeenCalledWith(
-				{ baseUrl: '/rest' },
-				'p1',
-				'a1',
-				't1',
-				'system',
-			);
-			expect(wrapper.find('[data-test-id="session-file-link"]').attributes('href')).toContain(
-				'/agents/system/a1/chat/attachments/f-1',
-			);
-		});
-
-		it('hides the toggle when the host does not give session files', () => {
-			expect(mountPanel({ continueSessionId: 't1' }).find(toggle).exists()).toBe(false);
-			expect(
-				mountPanel({ continueSessionId: 't1', channel: 'system', sessionFilesEnabled: false })
-					.find(toggle)
-					.exists(),
-			).toBe(false);
-		});
-
-		it('lists the files with a download link when opened', async () => {
-			const wrapper = mountFilesPanel({ continueSessionId: 't1' });
-
-			await open(wrapper);
-
-			expect(getSessionFilesMock).toHaveBeenCalledWith(
-				{ baseUrl: '/rest' },
-				'p1',
-				'a1',
-				't1',
-				'chat',
-			);
-			const link = wrapper.find('[data-test-id="session-file-link"]');
-			expect(link.text()).toBe('reports/q1.csv');
-			expect(link.attributes('download')).toBe('q1.csv');
-			expect(link.attributes('href')).toContain('/chat/attachments/f-1?threadId=t1');
-		});
-
-		it('lists n8n Chat files with links to the n8n Chat download route', async () => {
-			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'n8n-chat' });
-
-			await open(wrapper);
-
-			expect(getSessionFilesMock).toHaveBeenCalledWith(
-				{ baseUrl: '/rest' },
-				'p1',
-				'a1',
-				't1',
-				'n8n-chat',
-			);
-			expect(wrapper.find('[data-test-id="session-file-link"]').attributes('href')).toContain(
-				'/n8n-chat/attachments/f-1',
-			);
-		});
-
-		it('closes and clears the list when the session changes', async () => {
-			const wrapper = mountFilesPanel({ continueSessionId: 't1', channel: 'n8n-chat' });
-			await open(wrapper);
-
-			await wrapper.setProps({ continueSessionId: 't2' });
-
-			expect(wrapper.find('[data-test-id="session-file-link"]').exists()).toBe(false);
-		});
-
-		it('ignores a failed request of the previous session', async () => {
-			const previous = createDeferredPromise<{ files: Array<typeof file> }>();
-			getSessionFilesMock.mockReturnValueOnce(previous.promise);
-			const wrapper = mountFilesPanel({ continueSessionId: 't1' });
-			await open(wrapper);
-
-			await wrapper.setProps({ continueSessionId: 't2' });
-			await open(wrapper);
-			previous.reject(new Error('network'));
-			await flushPromises();
-
-			expect(wrapper.find('[data-test-id="session-files-error"]').exists()).toBe(false);
-			expect(wrapper.find('[data-test-id="session-file-link"]').exists()).toBe(true);
-		});
-
-		it('reloads the open list when a turn ends', async () => {
-			const wrapper = mountFilesPanel({ continueSessionId: 't1' });
-			await open(wrapper);
-
-			isStreamingMock.value = true;
-			await nextTick();
-			isStreamingMock.value = false;
-			await flushPromises();
-
-			expect(getSessionFilesMock).toHaveBeenCalledTimes(2);
-		});
 	});
 
 	it('renders the attach button in the composer footer when the model accepts attachments', () => {
@@ -2716,6 +2567,61 @@ describe('AgentChatPanel', () => {
 				args: { to: 'team@example.com' },
 			},
 		};
+
+		it('says a job waits for the user, not for an approval, when it waits for a user action', async () => {
+			const waitsForUser: AgentBackgroundJobDto = {
+				...job,
+				status: 'suspended',
+				userAction: {
+					runId: 'background-job-job-1',
+					toolCallId: 'token-1',
+					suspendPayload: { type: 'userAction', reason: 'Sign in.' },
+				},
+			};
+			const waitsForApproval = { ...job, id: 'job-2', status: 'suspended' as const, approval };
+			backgroundJobsMock.value = [waitsForUser, waitsForApproval];
+			const wrapper = mountPanel(
+				{ backgroundJobsActive: true, continueSessionId: 't1' },
+				document.body,
+			);
+			try {
+				expect(wrapper.get('[data-testid="agent-background-jobs"]').text()).toContain(
+					'Waiting for you',
+				);
+				await wrapper.get('[data-testid="agent-background-jobs"] button').trigger('click');
+				expect(wrapper.findAll('[aria-label="Waiting for you"]')).toHaveLength(1);
+				expect(wrapper.findAll('[aria-label="Waiting for approval"]')).toHaveLength(1);
+			} finally {
+				wrapper.unmount();
+			}
+		});
+
+		it('shows a job as running, not as waiting for the user, after the user took control', async () => {
+			backgroundJobsMock.value = [
+				{
+					...job,
+					status: 'suspended',
+					userAction: {
+						runId: 'background-job-job-1',
+						toolCallId: 'token-1',
+						suspendPayload: { type: 'userAction', reason: 'Sign in.', requestedBy: 'user' },
+					},
+				},
+			];
+			const wrapper = mountPanel(
+				{ backgroundJobsActive: true, continueSessionId: 't1' },
+				document.body,
+			);
+			try {
+				const panel = wrapper.get('[data-testid="agent-background-jobs"]');
+				expect(panel.text()).not.toContain('Waiting for');
+				await panel.get('button').trigger('click');
+				expect(wrapper.findAll('[aria-label="Waiting for you"]')).toHaveLength(0);
+				expect(wrapper.findAll('[aria-label="Running"]')).toHaveLength(1);
+			} finally {
+				wrapper.unmount();
+			}
+		});
 
 		it('restores composer focus when the pending stop disables the focused button', async () => {
 			backgroundJobsMock.value = [job];
@@ -6171,6 +6077,22 @@ describe('AgentTestDock stream lifecycle', () => {
 		} finally {
 			wrapper.unmount();
 		}
+	});
+
+	it('keeps draft text but removes references to discarded images on a session switch', async () => {
+		const wrapper = mountPreviewDock();
+		const composer = wrapper.getComponent({ name: 'ChatInputBase' });
+		composer.vm.$emit('files-selected', [new File(['shot'], 'shot.png', { type: 'image/png' })]);
+		composer.vm.$emit('update:modelValue', 'Check [Image 1] and explain [Image 2]');
+		await nextTick();
+		expect(wrapper.find('.n8n-attachment').exists()).toBe(true);
+
+		await wrapper.get('[data-testid="agent-preview-new-chat-btn"]').trigger('click');
+		await flushPromises();
+
+		expect(wrapper.find('.n8n-attachment').exists()).toBe(false);
+		expect(wrapper.get('textarea').element.value).toBe('Check and explain [Image 2]');
+		wrapper.unmount();
 	});
 
 	it('detaches an in-flight stream when the preview starts a new session', async () => {

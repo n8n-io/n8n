@@ -59,7 +59,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      checks: write
+      actions: write
       issues: write
       pull-requests: read
     steps:
@@ -362,12 +362,13 @@ jobs:
         pr-policy,
         check-pr-size,
         check-merge-queue-guard,
+        changes,
         check-static-analysis,
         check-n8n-node,
         check-knip,
         check-do-not-merge,
       ]
-    if: always() && needs.pr-policy.result != 'skipped'
+    if: always() && (github.event_name == 'merge_group' || needs.pr-policy.result != 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -377,6 +378,16 @@ jobs:
         with:
           mode: validate
           job-results: ${{ toJSON(needs) }}
+      - name: Check required merge queue jobs
+        if: >-
+          github.event_name == 'merge_group' && (
+            needs.pr-policy.result != 'success' ||
+            needs.changes.result != 'success' ||
+            needs.check-static-analysis.result != 'success' ||
+            needs.check-knip.result != 'success')
+        run: |
+          echo '::error::The merge queue requires policy, change detection, static analysis and unused dependency checks.'
+          exit 1
       - name: Pass automated release PR
         if: needs.pr-policy.outputs.skip-ci == 'true'
         run: echo 'CI is not required for automated release PRs.'

@@ -3,6 +3,23 @@ import { z } from 'zod';
 /** PostHog flag: agent draft runs are test runs that send nothing to real services. */
 export const AGENT_SAFE_TESTING_FLAG = '140_agent_safe_testing';
 
+/** The flag is multivariate. Only this variant turns safe testing on; `control` keeps it off. */
+export const AGENT_SAFE_TESTING_TEST_VARIANT = 'test';
+
+/**
+ * Per-user PostHog flag: which simulator a new test chat uses. Variants are the values of
+ * `testChatSimulatorSchema`. The optional payload `{ "providers": ["slack"] }` limits the AI Gym
+ * to these providers. Without a payload, the AI Gym serves all its built-in providers.
+ */
+export const AGENT_TEST_CHAT_SIMULATOR_FLAG = 'agent_test_chat_simulator';
+
+/**
+ * The simulator of a test chat. `llm-mock` invents each tool reply with an LLM. `gym` serves it
+ * from the AI Gym, so a later read sees an earlier write. A test chat keeps its simulator.
+ */
+export const testChatSimulatorSchema = z.enum(['llm-mock', 'gym']);
+export type TestChatSimulator = z.infer<typeof testChatSimulatorSchema>;
+
 /**
  * How a preview chat runs, chosen when it starts. `test` sends every tool call to a
  * simulation; `live` runs the draft against real services, as before safe testing.

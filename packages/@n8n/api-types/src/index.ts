@@ -270,7 +270,9 @@ export {
 export {
 	policyViolationSchema,
 	type PolicyViolation,
+	type PolicyViolationManagedBy,
 	POLICY_VIOLATION_KIND,
+	POLICY_VIOLATION_MANAGED_BY,
 	POLICY_VIOLATION_SUBJECT_TYPE,
 } from './schemas/policy-violation.schema';
 export { publicApiUploadedFileSchema } from './schemas/public-api-uploaded-file.schema';
@@ -661,6 +663,15 @@ export {
 	agentFeedbackToolInputSchema,
 	INSTANCE_AI_EVAL_SCENARIO_HINTS_MAX_LENGTH,
 } from './schemas/instance-ai.schema';
+export {
+	addInstanceAiEvalAgentUsage,
+	instanceAiEvalAgentSubAgentUsageSchema,
+	instanceAiEvalAgentTurnTimingSchema,
+	instanceAiEvalAgentUsageSchema,
+	type InstanceAiEvalAgentSubAgentUsage,
+	type InstanceAiEvalAgentTurnTiming,
+	type InstanceAiEvalAgentUsage,
+} from './schemas/instance-ai-eval-agent-usage.schema';
 
 export type {
 	InstanceAiPromptConfiguration,
@@ -1274,6 +1285,10 @@ export {
 
 export {
 	AGENT_SAFE_TESTING_FLAG,
+	AGENT_SAFE_TESTING_TEST_VARIANT,
+	AGENT_TEST_CHAT_SIMULATOR_FLAG,
+	testChatSimulatorSchema,
+	type TestChatSimulator,
 	toolCallRouteSchema,
 	toolCallReasonSchema,
 	toolCallEvidenceSchema,
@@ -1303,3 +1318,5 @@ export type {
 	AgentTestRunCommitActionResult,
 	AgentTestRunCommitResponse,
 } from './schemas/agent-safe-testing.schema';
+
+export type { ExecutionAgentRun } from './execution-agent-run';

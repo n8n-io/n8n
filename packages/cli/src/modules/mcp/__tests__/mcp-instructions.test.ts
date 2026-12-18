@@ -7,7 +7,7 @@ describe('getMcpInstructions', () => {
 		expect(instructions).toContain('read their descriptions');
 	});
 
-	test('returns intro-only string when builder is disabled', () => {
+	test('omits build guidance when the builder is disabled', () => {
 		const instructions = getMcpInstructions({ isBuilderEnabled: false });
 		expect(instructions).toContain('official MCP server for n8n');
 		expect(instructions).not.toContain('gatewayCredits');
@@ -61,7 +61,7 @@ describe('getMcpInstructions', () => {
 			expect(instructions).not.toMatch(/call get_workflow_sdk_reference with section/);
 		});
 
-		test('stays intro-only when the builder is disabled', () => {
+		test('omits group guidance when the builder is disabled', () => {
 			const instructions = getMcpInstructions({
 				isBuilderEnabled: false,
 				isN8nConnectAvailable: false,
@@ -270,6 +270,23 @@ describe('custom MCP servers', () => {
 	});
 });
 
+describe('missing tools', () => {
+	test.each([true, false])(
+		'keeps refresh guidance in the first 2048 characters (minified: %s)',
+		(useMinifiedInstructions) => {
+			const instructions = getMcpInstructions({
+				isBuilderEnabled: true,
+				isAgentsEnabled: true,
+				isCustomMcpServersEnabled: true,
+				isUserPreferencesEnabled: true,
+				useMinifiedInstructions,
+			});
+
+			expect(instructions.slice(0, 2048)).toMatch(/Tool <name> not found.*refresh the tool list/);
+		},
+	);
+});
+
 describe('minified instructions variant', () => {
 	const CLIENT_INSTRUCTIONS_LIMIT = 2048;
 	const allOptionsEnabled = {
@@ -321,7 +338,7 @@ describe('minified instructions variant', () => {
 		expect(instructions).not.toContain('until valid');
 	});
 
-	test('returns intro-only string when builder is disabled', () => {
+	test('omits build guidance when the builder is disabled', () => {
 		const instructions = getMcpInstructions({
 			isBuilderEnabled: false,
 			useMinifiedInstructions: true,

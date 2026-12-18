@@ -20,7 +20,10 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import ProjectCardBadge from '@/features/collaboration/projects/components/ProjectCardBadge.vue';
 import DependencyPill from '@/app/components/DependencyPill.vue';
 import PublicationIndicator from '@/app/components/PublicationIndicator.vue';
-import { type BaseTextKey, useI18n } from '@n8n/i18n';
+import { type BaseTextKey } from '@n8n/i18n';
+// Experiment cleanup (169_clarify_publishing): restore `useI18n` from '@n8n/i18n' and `const locale = useI18n();`
+import { useClarifyPublishingI18n } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingI18n';
+// EOF Experiment cleanup
 import type { WorkflowListPublicationStatus } from '@n8n/api-types';
 import type { StatusDotVariant } from '@n8n/design-system';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
@@ -123,7 +126,9 @@ const emit = defineEmits<{
 
 const toast = useToast();
 const message = useMessage();
-const locale = useI18n();
+// Experiment cleanup (169_clarify_publishing)
+const locale = useClarifyPublishingI18n();
+// EOF Experiment cleanup
 const router = useRouter();
 const route = useRoute();
 const telemetry = useTelemetry();
