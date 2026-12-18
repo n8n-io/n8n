@@ -538,6 +538,7 @@ export class SimulationSessionService {
 				choice,
 				...(binding ? { bindingDigest: binding.digest } : {}),
 				createdAt: Date.now(),
+				firstMessage: input.message,
 				generation,
 				// Only a world can replace the saved one. A session without a world never saves.
 				...(world && replaces !== undefined ? { replaces } : {}),
@@ -709,6 +710,7 @@ export class SimulationSessionService {
 					heldActions,
 					marked: entry.marked,
 					createdAt: entry.createdAt,
+					firstMessage: entry.firstMessage,
 				},
 				world,
 			);
@@ -775,7 +777,8 @@ export class SimulationSessionService {
 	/**
 	 * Opens the world that another main saved, with its held actions. Shares a running restore.
 	 * `undefined` when the mains share no store. `message` is the message of the turn that
-	 * restores the world. A restore outside a turn has no message.
+	 * `message` is the message of the turn that restores the world. A restore outside a turn has
+	 * no message. The world gets the first message of the chat, when the saved world has it.
 	 */
 	private async restore(owner: SessionOwner, message = ''): Promise<RestoreOutcome> {
 		if (!this.worldStore) return undefined;
@@ -848,11 +851,13 @@ export class SimulationSessionService {
 				try {
 					unrestorable = revision;
 					const described = await this.describeAgent(owner.agentId, owner.projectId);
-					// The chat input that an open gives, so the restored world is the same world.
+					// The chat input that an open gives, so the restored world is the same world. A world
+					// saved without its first message gets the message of the turn.
+					const firstMessage = saved.firstMessage ?? message;
 					world = await backend.restoreWorld(
 						saved.worldId,
 						saved.world,
-						worldInput(owner, described, saved.choice, message),
+						worldInput(owner, described, saved.choice, firstMessage),
 					);
 					const capabilities = await this.capabilitiesFor(described, saved.choice);
 					if ((await store.revision(key)) === revision) {
@@ -863,6 +868,7 @@ export class SimulationSessionService {
 								marked: saved.marked,
 								choice: saved.choice,
 								createdAt: saved.createdAt,
+								firstMessage,
 								revision,
 								generation,
 							},
@@ -1217,6 +1223,8 @@ interface CachedSession {
 	 * the next world gives it to that world, so the user still gets the lost-world message.
 	 */
 	lostWorld?: WorldLostReason;
+	/** The message that opened the world. A restore on another main gives it to the world again. */
+	firstMessage: string;
 }
 
 const LOST_WORLD_NEXT =
@@ -1250,6 +1258,8 @@ interface SavedTestChatMeta {
 	heldActions: HeldActionDescriptor[];
 	marked: boolean;
 	createdAt: number;
+	/** The message that opened the world. A main before this field saved no message. */
+	firstMessage?: string;
 }
 
 interface SavedTestChat extends SavedTestChatMeta {
@@ -1275,7 +1285,8 @@ function isSavedTestChat(value: unknown): value is SavedTestChat {
 		Array.isArray(value.heldActions) &&
 		value.heldActions.every((action) => isRecord(action) && typeof action.actionId === 'string') &&
 		typeof value.marked === 'boolean' &&
-		typeof value.createdAt === 'number'
+		typeof value.createdAt === 'number' &&
+		(value.firstMessage === undefined || typeof value.firstMessage === 'string')
 	);
 }
 

@@ -32,12 +32,13 @@ import { redactOutboundRequest } from './outbound-redaction';
 import { TestRunCredentialsHelper } from './test-run-credentials-helper';
 import { classifyBuiltToolAction, classifyHttpMethod } from './tool-action-classifier';
 import type { ToolActionMode } from './tool-action-classifier';
-import type {
-	OutboundRequest,
-	SimulatedReply,
-	SimulationBackendId,
-	SimulationWorld,
-	WebSearchArgs,
+import {
+	type OutboundRequest,
+	type SimulatedReply,
+	type SimulationBackendId,
+	type SimulationWorld,
+	validReply,
+	type WebSearchArgs,
 } from './tool-simulation.contracts';
 import { WEB_SEARCH_TOOL_NAME } from '../tools/built-in-tool-names';
 
@@ -659,24 +660,6 @@ export function foldSources(
 		...(madeUp && fallbackReason ? { detail: FALLBACK_DETAIL, fallbackReason } : {}),
 		...(evidence.length > 0 ? { evidence } : {}),
 	};
-}
-
-/**
- * A served reply must be one a real service could send. Anything else is a broken backend, so the
- * call is blocked as unavailable, not recorded as served.
- */
-function validReply(reply: SimulatedReply): SimulatedReply {
-	if (reply.outcome !== 'served') return reply;
-	if (!Number.isInteger(reply.status) || reply.status < 200 || reply.status > 599) {
-		return {
-			outcome: 'unavailable',
-			detail: `The simulator sent an invalid status (${String(reply.status)}).`,
-		};
-	}
-	if (reply.source !== 'world_state' && reply.source !== 'made_up') {
-		return { outcome: 'unavailable', detail: 'The simulator sent a reply with no source.' };
-	}
-	return reply;
 }
 
 function blocked(reason: ToolCallReason, detail?: string): ToolCallSimulation {
