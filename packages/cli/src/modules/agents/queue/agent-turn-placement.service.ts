@@ -6,10 +6,16 @@ import { InstanceRegistryProxyService } from '@n8n/backend-services';
 
 import { AgentClusterService } from '../agent-cluster.service';
 import type { AgentQueueDispatch } from '../types/agent-queued-message';
-import { AgentTurnGate } from './agent-turn-gate.service';
+import { type AgentTurnClaim, AgentTurnGate } from './agent-turn-gate.service';
 import { AgentTurnQueue } from './agent-turn-queue.service';
 
 export type QueuedTurnKind = AgentQueueDispatch['kind'];
+
+/** The claim of a turn on a worker. Workers do not use the gate of mains. */
+const WORKER_CLAIM: AgentTurnClaim = {
+	run: async (fn) => await fn(),
+	release: () => {},
+};
 
 /**
  * Turn kinds that a worker can run. The rest stay on mains.
@@ -127,14 +133,24 @@ export class AgentTurnPlacement {
 	}
 
 	/**
-	 * Whether this process may claim a queued message now. A main leaves the
-	 * turns of agent workers to them. A true result on a main counts as a taken
-	 * turn until the turn starts, see `AgentTurnGate.CLAIM_START_MS`.
+	 * Take a place for a queued message, if this process may run it now.
+	 * Returns `undefined` when the message must wait: a main leaves the turns
+	 * of agent workers to them, and holds the rest at its own limits (see
+	 * `AgentTurnGate.claimQueued`). Call it only after every other check of the
+	 * claim passed, and release the claim when the execution started or the
+	 * claim failed. A worker runs turns within its job limit, so its claim
+	 * holds no place.
 	 */
-	async mayClaim(kind: QueuedTurnKind, queuedAt: Date, platform?: string): Promise<boolean> {
-		if (this.cluster.isWorker) return this.runsTurnsOnWorker && this.isWorkerKind(kind, platform);
-		if (await this.goesToWorker(kind, platform)) return false;
-		return this.gate.mayStartQueued(queuedAt.getTime());
+	async claimQueued(
+		kind: QueuedTurnKind,
+		queuedAt: Date,
+		platform?: string,
+	): Promise<AgentTurnClaim | undefined> {
+		if (this.cluster.isWorker) {
+			return this.runsTurnsOnWorker && this.isWorkerKind(kind, platform) ? WORKER_CLAIM : undefined;
+		}
+		if (await this.goesToWorker(kind, platform)) return undefined;
+		return this.gate.claimQueued(queuedAt.getTime());
 	}
 
 	/**

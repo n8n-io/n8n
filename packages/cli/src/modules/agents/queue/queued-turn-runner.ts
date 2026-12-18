@@ -95,6 +95,12 @@ export class QueuedTurnRunner implements AgentTurnRunner {
 	 */
 	static readonly STALE_PENDING_REQUEST_MS = 24 * 60 * 60 * 1_000;
 
+	/**
+	 * Turns that `start` admits but has not sent to a worker yet, by turn ID.
+	 * `left` is set when the caller leaves in that time.
+	 */
+	private readonly admitting = new Map<string, { left: boolean }>();
+
 	/** Turns that this main waits for, by turn ID. */
 	private readonly watched = new Map<string, WatchedTurn>();
 
@@ -131,27 +137,32 @@ export class QueuedTurnRunner implements AgentTurnRunner {
 	}
 
 	async start({ turnId, payload, mustRun = false }: AgentTurnStart): Promise<void> {
-		if (this.watched.get(turnId)?.waiting) {
+		if (this.admitting.has(turnId) || this.watched.get(turnId)?.waiting) {
 			throw new UnexpectedError('An agent turn with this ID already started', {
 				extra: { turnId },
 			});
 		}
-		if (!mustRun && (await this.placement.queueFull(true))) {
-			throw new AgentTurnNotAdmittedError('queue-full', await this.placement.retryAfterSeconds());
-		}
-
-		// Read the channel before the job goes out, so that no message is missed.
-		const turn = await this.watch(turnId);
-		const claimed = new Promise<void>((resolve, reject) => {
-			turn.waiting = { claimed: resolve, reject };
-		});
-		// The caller sees the rejection through `start`.
-		claimed.catch(() => {});
-
-		const turnClass = requestTurnClass(payload.kind);
-		const priority = TURN_PRIORITY[turnClass];
+		const admission = { left: false };
+		this.admitting.set(turnId, admission);
+		let watchedTurn: WatchedTurn | undefined;
 		let maxWaitTimer: NodeJS.Timeout | undefined;
 		try {
+			if (!mustRun && (await this.placement.queueFull(true))) {
+				throw new AgentTurnNotAdmittedError('queue-full', await this.placement.retryAfterSeconds());
+			}
+
+			// Read the channel before the job goes out, so that no message is missed.
+			const turn = await this.watch(turnId);
+			watchedTurn = turn;
+			if (admission.left) throw new AgentTurnNotAdmittedError('left', 0);
+			const claimed = new Promise<void>((resolve, reject) => {
+				turn.waiting = { claimed: resolve, reject };
+			});
+			// The caller sees the rejection through `start`.
+			claimed.catch(() => {});
+
+			const turnClass = requestTurnClass(payload.kind);
+			const priority = TURN_PRIORITY[turnClass];
 			try {
 				await this.requests.createPending(turnId, payload);
 				await this.turnQueue.enqueueRequest(turnId, priority);
@@ -160,6 +171,10 @@ export class QueuedTurnRunner implements AgentTurnRunner {
 				await this.removeQuietly(turnId);
 				throw new AgentTurnNotAdmittedError('queue-full', await this.placement.retryAfterSeconds());
 			}
+
+			// From here the row exists, so `cancel` can claim it away from the workers.
+			this.admitting.delete(turnId);
+			if (admission.left) await this.giveUp(turnId, 'left');
 
 			maxWaitTimer = mustRun
 				? setTimeout(() => {
@@ -173,14 +188,23 @@ export class QueuedTurnRunner implements AgentTurnRunner {
 			maxWaitTimer.unref();
 			await claimed;
 		} finally {
+			this.admitting.delete(turnId);
 			clearTimeout(maxWaitTimer);
-			turn.waiting = undefined;
-			// A turn that no caller follows needs no channel once a worker has it.
-			if (turn.listeners.size === 0) await this.release(turnId);
+			if (watchedTurn) {
+				watchedTurn.waiting = undefined;
+				// A turn that no caller follows needs no channel once a worker has it.
+				if (watchedTurn.listeners.size === 0) await this.release(turnId);
+			}
 		}
 	}
 
 	async cancel(turnId: string): Promise<void> {
+		// No row yet, so no worker can have the turn: `start` gives it up.
+		const admission = this.admitting.get(turnId);
+		if (admission) {
+			admission.left = true;
+			return;
+		}
 		if (this.watched.get(turnId)?.waiting) {
 			await this.giveUp(turnId, 'left');
 			return;

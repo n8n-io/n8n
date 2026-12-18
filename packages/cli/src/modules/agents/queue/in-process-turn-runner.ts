@@ -3,7 +3,7 @@ import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 
 import { AgentClusterService } from '../agent-cluster.service';
-import { AgentTurnGate, requestTurnClass } from './agent-turn-gate.service';
+import { type AgentTurnClaim, AgentTurnGate, requestTurnClass } from './agent-turn-gate.service';
 import { AgentTurnHandlers } from './agent-turn-handlers.service';
 import {
 	type AgentTurnEnd,
@@ -62,17 +62,22 @@ export class InProcessTurnRunner implements AgentTurnRunner {
 		}
 		const abort = new AbortController();
 		this.turns.set(turnId, abort);
-		const admission = this.cluster.isWorker
-			? ({ admitted: true } as const)
-			: await this.gate.waitForRoom(requestTurnClass(payload.kind), {
-					abortSignal: abort.signal,
-					untilRoom: mustRun,
-				});
-		if (!admission.admitted) {
-			this.turns.delete(turnId);
-			throw new AgentTurnNotAdmittedError(admission.reason, admission.retryAfterSeconds);
+		// An agent worker has its own job limit, so the gate gives it no claim.
+		let claim: AgentTurnClaim | undefined;
+		if (!this.cluster.isWorker) {
+			const admission = await this.gate.waitForRoom(requestTurnClass(payload.kind), {
+				abortSignal: abort.signal,
+				untilRoom: mustRun,
+			});
+			if (!admission.admitted) {
+				this.turns.delete(turnId);
+				throw new AgentTurnNotAdmittedError(admission.reason, admission.retryAfterSeconds);
+			}
+			claim = admission.claim;
 		}
-		const run = this.run(turnId, payload, abort.signal).finally(() => {
+		const runTurn = async () => await this.run(turnId, payload, abort.signal);
+		const run = (claim ? claim.run(runTurn) : runTurn()).finally(() => {
+			claim?.release();
 			this.turns.delete(turnId);
 			this.running.delete(run);
 		});

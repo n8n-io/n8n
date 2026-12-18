@@ -5,6 +5,7 @@ import type { AppCallContext } from '@n8n/backend-module-apps';
 import type { User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -801,6 +802,44 @@ describe('AppAgentAdapter', () => {
 		expect(events).toEqual([expect.objectContaining({ type: 'error', retryAfterSeconds: 10 })]);
 		expect(turn.refused?.()).toBe(true);
 		expect(orchestrator.executeForChatPublished).not.toHaveBeenCalled();
+	});
+
+	it('ends the events of a visitor that left only once the turn stopped, so the slot stays held', async () => {
+		const { adapter, orchestrator } = setup();
+		const toolsStopped = createDeferredPromise();
+		let stopping = false;
+		orchestrator.executeForChatPublished.mockImplementation(async function* ({ abortSignal }) {
+			yield { type: 'text-delta', id: '1', delta: 'Hi' };
+			await new Promise<void>((resolve) => abortSignal?.addEventListener('abort', () => resolve()));
+			// The turn and its tools take a while to stop after the visitor left.
+			stopping = true;
+			await toolsStopped.promise;
+		});
+		const visitor = new AbortController();
+
+		const turn = await adapter.chat(
+			userCtx,
+			'agent-1',
+			{ message: 'Hi', sessionId: SESSION },
+			visitor.signal,
+		);
+		const iterator = turn.events[Symbol.asyncIterator]();
+		await iterator.next();
+		visitor.abort();
+		let ended = false;
+		const drained = (async () => {
+			for (let next = await iterator.next(); !next.done; next = await iterator.next());
+			ended = true;
+		})();
+
+		await vi.waitFor(() => expect(stopping).toBe(true));
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		// The controller frees the slot when the events end: not while the turn still runs.
+		expect(ended).toBe(false);
+
+		toolsStopped.resolve();
+		await drained;
+		expect(ended).toBe(true);
 	});
 
 	it('does not report a turn that ran as refused', async () => {

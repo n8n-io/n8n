@@ -136,7 +136,8 @@ export class AgentTurnDispatcher {
 	 * Subscribe, start and wait for the end of a turn. A caller that leaves
 	 * while the turn waits for room always gives up its place. A caller that
 	 * leaves while the turn runs stops it only with `stopOnLeave`, and then
-	 * gets `cancelled` without waiting for the end.
+	 * waits for the runner to end it. Without `stopOnLeave`, it gets `cancelled`
+	 * at once and the turn runs on.
 	 */
 	private async run(
 		runner: AgentTurnRunner,
@@ -156,7 +157,10 @@ export class AgentTurnDispatcher {
 		});
 		const onLeave = () => {
 			if (!admitted || stopOnLeave) void runner.cancel(turnId);
-			resolveEnd({ outcome: 'cancelled' });
+			// A turn that is stopped ends through its runner: `cancelled`, `failed`,
+			// or `lost` for a silent worker. Wait for that end, so that the caller
+			// does not free its slot while the turn and its tools still run.
+			if (!stopOnLeave) resolveEnd({ outcome: 'cancelled' });
 		};
 		abortSignal.addEventListener('abort', onLeave, { once: true });
 		try {
