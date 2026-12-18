@@ -10,7 +10,7 @@ vi.mock('redis', () => ({
 
 vi.mock('@langchain/redis', () => ({
 	RedisChatMessageHistory: class {
-		constructor(public readonly config: unknown) {}
+		constructor(_config: unknown) {}
 	},
 }));
 
@@ -118,5 +118,12 @@ describe('MemoryRedisChat', () => {
 		mockClient.disconnect.mockResolvedValueOnce(undefined);
 		await supplyData.closeFunction?.();
 		expect(mockClient.disconnect).toHaveBeenCalledTimes(1);
+
+		const disconnectError = new Error('Socket already closed');
+		mockClient.disconnect.mockRejectedValueOnce(disconnectError);
+		await supplyData.closeFunction?.();
+		expect(mockLogger.debug).toHaveBeenCalledWith('Failed to disconnect Redis client', {
+			error: disconnectError,
+		});
 	});
 });
