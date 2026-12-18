@@ -652,6 +652,11 @@ export {
 	INSTANCE_AI_THREAD_SOURCES,
 	UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW_STATUSES, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+	MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_FLAG,
+	MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_ENTRIES,
+	instanceAiManualWorkflowRunsOnItsOwnHandoffContextSchema,
+	// EOF Experiment cleanup
 	INSTANCE_AI_THREAD_SOURCE_FALLBACK,
 	INSTANCE_AI_PREFILL_TYPES,
 	INSTANCE_AI_PREFILL_TYPE_FALLBACK,
@@ -836,6 +841,10 @@ export type {
 	UnpublishedWorkflowsReminderCandidate,
 	UnpublishedWorkflowsReminderCandidatesResponse,
 	UnpublishedWorkflowsReminderShownResponse,
+	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+	ManualWorkflowRunsOnItsOwnEntry,
+	InstanceAiManualWorkflowRunsOnItsOwnHandoffContext,
 	// EOF Experiment cleanup
 	InstanceAiAutomatedMigrationOutcome,
 	InstanceAiHandoffContext,

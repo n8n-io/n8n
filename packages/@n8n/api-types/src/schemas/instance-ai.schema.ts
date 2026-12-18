@@ -2099,12 +2099,36 @@ export type InstanceAiUnpublishedWorkflowsReminderHandoffContext = z.infer<
 >;
 // EOF Experiment cleanup
 
+// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+/** The PostHog flag of the manual workflow runs on its own experiment. The editor and the server read it. */
+export const MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_FLAG = '173_manual_workflow_runs_on_its_own';
+
+/** Where the user asked the Assistant to make a manual workflow run on its own. */
+export const MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_ENTRIES = ['toast', 'assistant'] as const;
+export type ManualWorkflowRunsOnItsOwnEntry =
+	(typeof MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_ENTRIES)[number];
+
+/**
+ * Asks the Assistant to make one manual workflow run on its own.
+ * The server reads the workflow itself and adds the instructions.
+ */
+export const instanceAiManualWorkflowRunsOnItsOwnHandoffContextSchema = z.object({
+	source: z.literal('manual-workflow-runs-on-its-own'),
+	workflowId: z.string().min(1).max(64),
+	entry: z.enum(MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_ENTRIES),
+});
+export type InstanceAiManualWorkflowRunsOnItsOwnHandoffContext = z.infer<
+	typeof instanceAiManualWorkflowRunsOnItsOwnHandoffContextSchema
+>;
+// EOF Experiment cleanup
+
 export const instanceAiHandoffContextSchema = z.discriminatedUnion('source', [
 	instanceAiCredentialHandoffContextSchema,
 	instanceAiAgentPreviewHandoffContextSchema,
 	instanceAiSetupPanelExecuteHandoffContextSchema,
 	instanceAiMigrationReportHandoffContextSchema,
 	instanceAiUnpublishedWorkflowsReminderHandoffContextSchema, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	instanceAiManualWorkflowRunsOnItsOwnHandoffContextSchema, // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 ]);
 export type InstanceAiHandoffContext = z.infer<typeof instanceAiHandoffContextSchema>;
 
@@ -2250,6 +2274,8 @@ export interface InstanceAiCloudBrowserLoginToSaveResponse {
  * - `migration_report`: fix one finding of the major-version migration report
  * - `unpublished_workflows_reminder` — a workflow button in the unpublished workflows reminder (modal or workflow card).
  *   Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+ * - `manual_workflow_runs_on_its_own` — "Choose when it runs" on a manual workflow that works: the
+ *   success toast or the Assistant offer. Experiment cleanup (P-GROX-1970)
  * - `assistant_page` — first message typed on the Instance AI empty/home page
  * - `onboarding` — seeded "Welcome to n8n" thread for a new user; the greeting is stored before the first user turn
  * - `preferences_empty_state` — "Suggest preferences" on the empty AI preferences page
@@ -2280,6 +2306,7 @@ export const INSTANCE_AI_THREAD_SOURCES = [
 	'self_healing_result',
 	'migration_report',
 	'unpublished_workflows_reminder', // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	'manual_workflow_runs_on_its_own', // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 	'assistant_page',
 	'onboarding',
 	'preferences_empty_state', // Experiment cleanup (127_preferences_empty_state)
@@ -2326,6 +2353,7 @@ export type InstanceAiThreadSourcePersisted =
  * - `handoff_workflow_review` - a review of the whole workflow, from "Review with
  *   Assistant" in the workflow editor's menu
  * - `handoff_unpublished_workflows_reminder` — get one workflow from the unpublished workflows reminder running
+ * - `handoff_manual_workflow_runs_on_its_own` — make a manual workflow that works run on its own
  * - `cloud_onboarding_build` — a Cloud onboarding prompt the owner chooses to send or edit
  * - `template_adjustment` — "start from this template and help me adapt it",
  *   from the in-app template preview or an n8n.io deep link
@@ -2355,6 +2383,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'handoff_node_version_change',
 	'handoff_workflow_review',
 	'handoff_unpublished_workflows_reminder', // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	'handoff_manual_workflow_runs_on_its_own', // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 	// Experiment cleanup (162_onboarding_builds_prompt)
 	'cloud_onboarding_build',
 	// EOF Experiment cleanup

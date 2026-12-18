@@ -162,7 +162,7 @@ export function useInstanceAiHandoffCapability(): InstanceAiEditorCapability {
 				launch,
 				[attachment],
 				prepare,
-				{ newTab },
+				{ newTab, ...(opener?.context ? { context: opener.context } : {}) },
 			);
 			// A failed start loses the opener, so the panel and its version change banner open
 			// again, unless the user opened another node meanwhile. A busy start does not reopen.

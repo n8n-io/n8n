@@ -39,6 +39,28 @@ const clarifyPublishingVariant = z
 const clarifyPublishingVariantA = z
 	.enum(['variant-a'])
 	.describe('The variant of the 169_clarify_publishing feature flag that shows the button');
+// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+const manualWorkflowRunsOnItsOwnVariant = z
+	.enum(['control', 'variant'])
+	.describe('Variant of the 173_manual_workflow_runs_on_its_own feature flag');
+const manualWorkflowRunsOnItsOwnTreatmentVariant = z
+	.enum(['variant'])
+	.describe('Treatment variant of the 173_manual_workflow_runs_on_its_own feature flag');
+const manualWorkflowRunsOnItsOwnSurface = z
+	.enum(['success_toast', 'assistant'])
+	.describe(
+		"'success_toast' = the toast after a manual workflow ran successfully on the canvas; 'assistant' = the offer in the Assistant after a workflow that it built ran successfully",
+	);
+const manualWorkflowRunsOnItsOwnThreadId = z
+	.string()
+	.describe(
+		'The Assistant thread, to join the Assistant events of the thread (for example "User sent builder message")',
+	);
+const manualWorkflowRunsOnItsOwnTreatmentProperties = {
+	variant: manualWorkflowRunsOnItsOwnTreatmentVariant,
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+	'$feature/173_manual_workflow_runs_on_its_own': manualWorkflowRunsOnItsOwnTreatmentVariant,
+};
 // EOF Experiment cleanup
 
 export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
@@ -434,4 +456,86 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			to_version: z.number().describe('Version the node was on before the undo'),
 		}),
 	},
+	// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+	MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPOSED: {
+		name: 'Manual workflow runs on its own exposed',
+		description:
+			'Fires in every variant, including control, when a surface of the manual workflow runs on its own experiment shows, or would show in control: an unpublished workflow with only a manual trigger runs successfully on the canvas, or the Assistant built a workflow with only a manual trigger and the user ran it successfully. Fires once per surface and workflow in a page load.',
+		properties: z.object({
+			variant: manualWorkflowRunsOnItsOwnVariant,
+			// eslint-disable-next-line @typescript-eslint/naming-convention -- PostHog feature property
+			'$feature/173_manual_workflow_runs_on_its_own': manualWorkflowRunsOnItsOwnVariant,
+			surface: manualWorkflowRunsOnItsOwnSurface,
+			workflow_id: z.string(),
+			user_activated: z
+				.boolean()
+				.describe(
+					'The user had a successful production run of a workflow before exposure (user setting `userActivated`, as the editor knows it). Lets the analysis keep only users who were not activated at exposure',
+				),
+			thread_id: manualWorkflowRunsOnItsOwnThreadId
+				.optional()
+				.describe(
+					"Only for surface 'assistant'. " + manualWorkflowRunsOnItsOwnThreadId.description,
+				),
+		}),
+	},
+	USER_CLICKED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN: {
+		name: 'User clicked make workflow run on its own',
+		description:
+			'The user asked to make a workflow with only a manual trigger run on its own: the toast button or the Assistant offer.',
+		properties: z.object({
+			...manualWorkflowRunsOnItsOwnTreatmentProperties,
+			surface: manualWorkflowRunsOnItsOwnSurface,
+			workflow_id: z.string(),
+			destination: z
+				.enum(['assistant', 'editor'])
+				.describe("'editor' when n8n Assistant is not available on the instance"),
+			thread_id: manualWorkflowRunsOnItsOwnThreadId
+				.optional()
+				.describe(
+					"Only for surface 'assistant'. " + manualWorkflowRunsOnItsOwnThreadId.description,
+				),
+		}),
+	},
+	USER_DISMISSED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN: {
+		name: 'User dismissed make workflow run on its own',
+		description:
+			'The user chose Keep it manual on the Assistant offer to make a workflow with only a manual trigger run on its own. The success toast has no close button, so it sends no dismissal.',
+		properties: z.object({
+			...manualWorkflowRunsOnItsOwnTreatmentProperties,
+			surface: z.literal('assistant'),
+			workflow_id: z.string(),
+			thread_id: manualWorkflowRunsOnItsOwnThreadId,
+		}),
+	},
+	MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_PUBLISH_OFFER_SHOWN: {
+		name: 'Manual workflow runs on its own publish offer shown',
+		description:
+			'The Publish card showed in the Assistant thread of the manual workflow runs on its own experiment: the Assistant replaced the manual trigger and the workflow is not published yet. Treatment only. Fires once per workflow in a page load.',
+		properties: z.object({
+			...manualWorkflowRunsOnItsOwnTreatmentProperties,
+			surface: manualWorkflowRunsOnItsOwnSurface.describe(
+				'Where the user started the hand-off to the Assistant',
+			),
+			workflow_id: z.string(),
+			thread_id: manualWorkflowRunsOnItsOwnThreadId,
+		}),
+	},
+	USER_CLICKED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_PUBLISH: {
+		name: 'User clicked publish on make workflow run on its own',
+		description:
+			'The user clicked Publish on the Publish card in the Assistant thread of the manual workflow runs on its own experiment. Treatment only.',
+		properties: z.object({
+			...manualWorkflowRunsOnItsOwnTreatmentProperties,
+			surface: manualWorkflowRunsOnItsOwnSurface.describe(
+				'Where the user started the hand-off to the Assistant',
+			),
+			workflow_id: z.string(),
+			thread_id: manualWorkflowRunsOnItsOwnThreadId,
+			published: z
+				.boolean()
+				.describe('Whether the publish succeeded. A failed publish shows the usual error'),
+		}),
+	},
+	// EOF Experiment cleanup
 });

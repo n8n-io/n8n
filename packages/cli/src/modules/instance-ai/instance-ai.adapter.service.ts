@@ -23,6 +23,7 @@ import {
 	INSTANCE_AI_SETUP_PANEL_ENABLED_VARIANT,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_FLAG, // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 } from '@n8n/api-types';
 import type { AiGatewayConfigDto, AppResponse } from '@n8n/api-types';
 import { LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
@@ -486,6 +487,10 @@ export interface InstanceAiFeatureFlags {
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	/** Only the `variant` arm gets the reminder hand-off instructions. */
 	unpublishedWorkflowsReminderEnabled?: boolean;
+	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+	/** Only the `variant` arm gets the runs-on-its-own hand-off instructions. */
+	manualWorkflowRunsOnItsOwnEnabled?: boolean;
 	// EOF Experiment cleanup
 }
 
@@ -979,6 +984,11 @@ export class InstanceAiAdapterService {
 			// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 			...(flags[UNPUBLISHED_WORKFLOWS_REMINDER_FLAG] === 'variant'
 				? { unpublishedWorkflowsReminderEnabled: true }
+				: {}),
+			// EOF Experiment cleanup
+			// Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+			...(flags[MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_FLAG] === 'variant'
+				? { manualWorkflowRunsOnItsOwnEnabled: true }
 				: {}),
 			// EOF Experiment cleanup
 		};
