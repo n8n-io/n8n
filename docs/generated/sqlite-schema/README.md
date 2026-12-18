@@ -18,6 +18,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [agent_chat_subscriptions](agent_chat_subscriptions.md) | 6 |  | table |
 | [agent_checkpoints](agent_checkpoints.md) | 7 |  | table |
 | [agent_credential_dependency](agent_credential_dependency.md) | 3 |  | table |
+| [agent_custom_field_value](agent_custom_field_value.md) | 6 |  | table |
 | [agent_eval_dataset](agent_eval_dataset.md) | 10 |  | table |
 | [agent_eval_rating](agent_eval_rating.md) | 8 |  | table |
 | [agent_eval_result](agent_eval_result.md) | 16 |  | table |
@@ -76,6 +77,8 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [chat_hub_tools](chat_hub_tools.md) | 9 |  | table |
 | [credential_dependency](credential_dependency.md) | 5 |  | table |
 | [credentials_entity](credentials_entity.md) | 14 |  | table |
+| [custom_field_definition](custom_field_definition.md) | 8 |  | table |
+| [custom_field_option](custom_field_option.md) | 5 |  | table |
 | [data_table](data_table.md) | 5 |  | table |
 | [data_table_column](data_table_column.md) | 7 |  | table |
 | [deployment_key](deployment_key.md) | 7 |  | table |
@@ -204,6 +207,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [variables](variables.md) | 5 |  | table |
 | [webhook_entity](webhook_entity.md) | 6 |  | table |
 | [workflow_builder_session](workflow_builder_session.md) | 9 |  | table |
+| [workflow_custom_field_value](workflow_custom_field_value.md) | 6 |  | table |
 | [workflow_dependency](workflow_dependency.md) | 9 |  | table |
 | [workflow_entity](workflow_entity.md) | 20 |  | table |
 | [workflow_history](workflow_history.md) | 13 |  | table |
@@ -243,6 +247,10 @@ erDiagram
 "agent_checkpoints" }o--o| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_credential_dependency" |o--|| "credentials_entity" : "FOREIGN KEY (credentialId) REFERENCES credentials_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_credential_dependency" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_custom_field_value" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_custom_field_value" }o--o| "custom_field_option" : "FOREIGN KEY (optionId) REFERENCES custom_field_option (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_custom_field_value" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_custom_field_value" }o--|| "custom_field_definition" : "FOREIGN KEY (definitionId) REFERENCES custom_field_definition (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_eval_dataset" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_eval_dataset" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_eval_rating" }o--o| "user" : "FOREIGN KEY (ratedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -361,6 +369,7 @@ erDiagram
 "chat_hub_tools" }o--|| "user" : "FOREIGN KEY (ownerId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "credential_dependency" }o--|| "credentials_entity" : "FOREIGN KEY (credentialId) REFERENCES credentials_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "credentials_entity" }o--o| "dynamic_credential_resolver" : "FOREIGN KEY (resolverId) REFERENCES dynamic_credential_resolver (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
+"custom_field_option" }o--|| "custom_field_definition" : "FOREIGN KEY (definitionId) REFERENCES custom_field_definition (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "data_table" }o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "data_table_column" }o--|| "data_table" : "FOREIGN KEY (dataTableId) REFERENCES data_table (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "dynamic_credential_entry" |o--|| "dynamic_credential_resolver" : "FOREIGN KEY (resolver_id) REFERENCES dynamic_credential_resolver (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -545,6 +554,10 @@ erDiagram
 "variables" }o--o| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "workflow_builder_session" }o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "workflow_builder_session" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"workflow_custom_field_value" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"workflow_custom_field_value" }o--o| "custom_field_option" : "FOREIGN KEY (optionId) REFERENCES custom_field_option (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"workflow_custom_field_value" }o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"workflow_custom_field_value" }o--|| "custom_field_definition" : "FOREIGN KEY (definitionId) REFERENCES custom_field_definition (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "workflow_dependency" }o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "workflow_entity" }o--o| "workflow_history" : "FOREIGN KEY (activeVersionId) REFERENCES workflow_history (versionId) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 "workflow_entity" }o--o| "folder" : "FOREIGN KEY (parentFolderId) REFERENCES folder (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -696,6 +709,14 @@ erDiagram
   varchar_36_ agentId PK
   datetime_3_ createdAt
   varchar_36_ credentialId PK
+}
+"agent_custom_field_value" {
+  varchar_36_ agentId FK
+  varchar_36_ definitionId FK
+  varchar_36_ id PK
+  varchar_36_ optionId FK
+  varchar_36_ singleValueKey
+  varchar userId FK
 }
 "agent_eval_dataset" {
   varchar_36_ agentId FK
@@ -1366,6 +1387,23 @@ erDiagram
   varchar_32_ type
   datetime_3_ updatedAt
   VARCHAR_16_ usageScope
+}
+"custom_field_definition" {
+  TEXT appliesTo
+  datetime_3_ createdAt
+  varchar_36_ id PK
+  varchar_64_ key
+  varchar_128_ label
+  boolean required
+  varchar_32_ type
+  datetime_3_ updatedAt
+}
+"custom_field_option" {
+  varchar_36_ definitionId FK
+  varchar_36_ id PK
+  varchar_128_ label
+  varchar_128_ labelKey
+  INTEGER position
 }
 "data_table" {
   datetime_3_ createdAt
@@ -2684,6 +2722,14 @@ erDiagram
   TEXT previousSummary
   varchar_255_ resumeAfterRestoreMessageId
   datetime_3_ updatedAt
+  varchar userId FK
+  varchar_36_ workflowId FK
+}
+"workflow_custom_field_value" {
+  varchar_36_ definitionId FK
+  varchar_36_ id PK
+  varchar_36_ optionId FK
+  varchar_36_ singleValueKey
   varchar userId FK
   varchar_36_ workflowId FK
 }
