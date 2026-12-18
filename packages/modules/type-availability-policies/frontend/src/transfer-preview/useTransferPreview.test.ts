@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
 	fetchFolderTransferPreview: vi.fn(),
 	fetchCredentialTransferPreview: vi.fn(),
 	isModuleActive: vi.fn(),
+	settings: {} as { workflowReviews?: { enabled: boolean; alwaysRequired: boolean } },
+	enterprise: {} as { workflowReviews?: boolean },
 }));
 
 vi.mock('../type-availability-policies.api', () => ({
@@ -20,7 +22,11 @@ vi.mock('../type-availability-policies.api', () => ({
 }));
 
 vi.mock('@n8n/stores/settings.store', () => ({
-	useSettingsStore: () => ({ isModuleActive: mocks.isModuleActive }),
+	useSettingsStore: () => ({
+		isModuleActive: mocks.isModuleActive,
+		settings: mocks.settings,
+		isEnterpriseFeatureEnabled: mocks.enterprise,
+	}),
 }));
 
 const CONTEXT = { baseUrl: 'http://localhost', pushRef: 'test' };
@@ -54,6 +60,8 @@ describe('useTransferPreview', () => {
 		mocks.fetchFolderTransferPreview.mockReset();
 		mocks.fetchCredentialTransferPreview.mockReset();
 		mocks.isModuleActive.mockReset().mockReturnValue(true);
+		mocks.settings.workflowReviews = undefined;
+		mocks.enterprise.workflowReviews = undefined;
 		errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 	});
 
@@ -66,13 +74,23 @@ describe('useTransferPreview', () => {
 			target: WORKFLOW,
 			fetch: mocks.fetchWorkflowTransferPreview,
 			args: ['wf-1', 'dest-1'],
-			response: { restricted: [slackViolation], unpublishReasons: [slackViolation] },
+			response: {
+				restricted: [slackViolation],
+				unpublishReasons: [slackViolation],
+				reviewRequired: true,
+			},
 		},
 		{
 			target: FOLDER,
 			fetch: mocks.fetchFolderTransferPreview,
 			args: ['p-1', 'folder-1', 'dest-1'],
-			response: { restricted: [], workflowsToUnpublish: [{ id: 'wf-1', name: 'Daily report' }] },
+			response: {
+				restricted: [],
+				workflowsToUnpublish: [
+					{ id: 'wf-1', name: 'Daily report' },
+					{ id: 'wf-2', name: 'Weekly report', reviewRequired: true },
+				],
+			},
 		},
 		{
 			target: CREDENTIAL,
@@ -113,6 +131,47 @@ describe('useTransferPreview', () => {
 
 		expect(mocks.fetchWorkflowTransferPreview).not.toHaveBeenCalled();
 		expect(preview.value).toBeNull();
+	});
+
+	describe('when only workflow reviews are on', () => {
+		const onlyReviewsActive = (enabled: boolean, licensed = true) => {
+			mocks.isModuleActive.mockImplementation((id: string) => id === 'workflow-reviews');
+			mocks.enterprise.workflowReviews = licensed;
+			mocks.settings.workflowReviews = { enabled, alwaysRequired: false };
+		};
+
+		it.each([
+			{ target: WORKFLOW, fetch: mocks.fetchWorkflowTransferPreview },
+			{ target: FOLDER, fetch: mocks.fetchFolderTransferPreview },
+		])('fetches the preview for a $target.resourceType', async ({ target, fetch }) => {
+			onlyReviewsActive(true);
+			fetch.mockResolvedValue({ restricted: [], checkFailed: false });
+
+			useTransferPreview(target, 'dest-1');
+			await flushPromises();
+
+			expect(fetch).toHaveBeenCalledTimes(1);
+		});
+
+		it.each([
+			['the target is a credential', true, true, CREDENTIAL, mocks.fetchCredentialTransferPreview],
+			['reviews are licensed but off', false, true, WORKFLOW, mocks.fetchWorkflowTransferPreview],
+			[
+				'reviews are on but not licensed',
+				true,
+				false,
+				WORKFLOW,
+				mocks.fetchWorkflowTransferPreview,
+			],
+		])('skips the fetch when %s', async (_name, enabled, licensed, target, fetch) => {
+			onlyReviewsActive(enabled, licensed);
+
+			const { preview } = useTransferPreview(target, 'dest-1');
+			await flushPromises();
+
+			expect(fetch).not.toHaveBeenCalled();
+			expect(preview.value).toBeNull();
+		});
 	});
 
 	describe('when the inputs change', () => {

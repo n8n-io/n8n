@@ -645,6 +645,8 @@ export class LogStreamingEventRelay extends EventRelay {
 		deactivatedVersionId,
 		source,
 		loginId,
+		reason,
+		projectId,
 		loginSourceId,
 	}: RelayEventMap['workflow-deactivated']) {
 		void this.eventBus.sendAuditEvent({
@@ -656,6 +658,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				deactivatedVersionId,
 				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
+				...(reason !== undefined && { reason, projectId }),
 				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});

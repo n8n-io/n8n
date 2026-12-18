@@ -2,7 +2,6 @@ import { Service } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
 import { BaseRepository } from './base-repository';
-import { SharedWorkflow } from '../entities/shared-workflow';
 import { WorkflowHistory } from '../entities/workflow-history';
 import { WorkflowReviewRequestWorkflow } from '../entities/workflow-review-request-workflow.ee';
 import {
@@ -11,6 +10,7 @@ import {
 	type WorkflowReviewRequestState,
 } from '../entities/workflow-review-request.ee';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
+import { chunkIds } from '../utils/chunk-ids';
 
 export type WorkflowReviewRequestForWorkflowRow = Pick<
 	WorkflowReviewRequest,
@@ -170,10 +170,6 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 			.getOne();
 	}
 
-	/**
-	 * An approval counts only in the project that owns the workflow now, so a move into
-	 * another project needs a new review there.
-	 */
 	async hasApprovedReviewForVersion(
 		workflowId: string,
 		workflowVersionId: string,
@@ -188,15 +184,41 @@ export class WorkflowReviewRequestRepository extends BaseRepository<WorkflowRevi
 				'requestWorkflow',
 				'requestWorkflow.workflowReviewRequestId = request.id',
 			)
-			.innerJoin(
-				SharedWorkflow,
-				'owner',
-				'owner.workflowId = requestWorkflow.workflowId AND owner.projectId = request.projectId AND owner.role = :ownerRole',
-				{ ownerRole: 'workflow:owner' },
-			)
 			.where('requestWorkflow.workflowId = :workflowId', { workflowId })
 			.andWhere('requestWorkflow.workflowVersionId = :workflowVersionId', { workflowVersionId })
 			.andWhere('request.decision = :decision', { decision })
 			.getExists();
+	}
+
+	async findWorkflowIdsWithApprovedVersion(
+		versions: Array<{ workflowId: string; versionId: string }>,
+		ctx: OperationContext,
+	): Promise<Set<string>> {
+		const decision: WorkflowReviewRequestDecision = 'approved';
+		const approved = new Set<string>();
+
+		for (const chunk of chunkIds(versions)) {
+			const rows = await this.managerFor(ctx)
+				.createQueryBuilder(WorkflowReviewRequestWorkflow, 'requestWorkflow')
+				.innerJoin(
+					WorkflowReviewRequest,
+					'request',
+					'request.id = requestWorkflow.workflowReviewRequestId',
+				)
+				.select('requestWorkflow.workflowId', 'workflowId')
+				.addSelect('requestWorkflow.workflowVersionId', 'versionId')
+				.where('request.decision = :decision', { decision })
+				.andWhere('requestWorkflow.workflowVersionId IN (:...versionIds)', {
+					versionIds: chunk.map(({ versionId }) => versionId),
+				})
+				.getRawMany<{ workflowId: string; versionId: string }>();
+
+			const approvedPairs = new Set(rows.map((row) => `${row.workflowId}:${row.versionId}`));
+			for (const { workflowId, versionId } of chunk) {
+				if (approvedPairs.has(`${workflowId}:${versionId}`)) approved.add(workflowId);
+			}
+		}
+
+		return approved;
 	}
 }

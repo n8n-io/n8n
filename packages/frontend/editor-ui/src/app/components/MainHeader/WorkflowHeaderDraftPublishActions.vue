@@ -2,6 +2,8 @@
 import type { IWorkflowDb } from '@/Interface';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { until } from '@vueuse/core';
+import { TIME } from '@/app/constants/durations';
 import {
 	WORKFLOW_PUBLISH_MODAL_KEY,
 	WORKFLOW_HISTORY_NAME_VERSION_MODAL_KEY,
@@ -27,7 +29,7 @@ import { useUIStore } from '@/app/stores/ui.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { getActivatableTriggerNodes } from '@/app/utils/nodeTypesUtils';
 import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useWorkflowSaveStore } from '@/app/stores/workflowSave.store';
 import {
 	getLastPublishedVersion,
@@ -73,6 +75,7 @@ import { useWorkflowReviewStatusSync } from '@/features/workflow-reviews/composa
 import { useWorkflowReviewDialogPreferences } from '@/features/workflow-reviews/composables/useWorkflowReviewDialogPreferences';
 import {
 	REVIEW_INBOX_QUERY_PARAM,
+	SUBMIT_FOR_REVIEW_ROUTE_ACTION,
 	WORKFLOW_REVIEW_REQUESTS_VIEW,
 } from '@/features/workflow-reviews/constants';
 // Experiment cleanup (169_clarify_publishing)
@@ -112,6 +115,7 @@ const nodeTypesStore = useNodeTypesStore();
 // Experiment cleanup (169_clarify_publishing)
 const i18n = useClarifyPublishingI18n();
 // EOF Experiment cleanup
+const route = useRoute();
 const router = useRouter();
 const toast = useToast();
 
@@ -973,6 +977,27 @@ useKeybindings({
 		run: onUnpublish,
 	},
 });
+
+watch(
+	() =>
+		route.query.action === SUBMIT_FOR_REVIEW_ROUTE_ACTION && workflowDocumentStore.value.hydrated,
+	async (ready) => {
+		if (!ready) return;
+		const workflowId = props.id;
+		void refetchReviewStatus();
+		await until(workflowPublishState).not.toBe('publishing');
+		if (props.id !== workflowId || route.query.action !== SUBMIT_FOR_REVIEW_ROUTE_ACTION) return;
+		const canSubmit = await until(showSubmitForReview).toBe(true, {
+			timeout: 10 * TIME.SECOND,
+			throwOnTimeout: false,
+		});
+		const { action: _action, ...query } = route.query;
+		void router.replace({ query });
+		if (!canSubmit || props.id !== workflowId) return;
+		await onPublishButtonClick();
+	},
+	{ immediate: true },
+);
 
 // Experiment cleanup (169_clarify_publishing)
 // Variant A: whether the Publish button gets the first-publish styling and the message.
