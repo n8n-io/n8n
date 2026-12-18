@@ -4,6 +4,7 @@ import type { IWorkflowBase } from 'n8n-workflow';
 
 import { test, expect } from '../../../fixtures/base';
 import type { ApiHelpers } from '../../../services/api-helper';
+import { parseBody } from '../../../utils/log-streaming-sink';
 
 // Manual -> Capture Resume URL -> Slack (send and wait for approval) -> After
 const WORKFLOW_FILE = 'send-and-wait-step-bound.json';
@@ -160,6 +161,7 @@ async function mockModel(proxy: ProxyServer) {
 		httpRequest: {
 			method: 'POST',
 			path: '/v1/messages',
+			// eslint-disable-next-line id-denylist -- `string` is MockServer's body matcher field name
 			body: { type: 'STRING', string: '"tool_result"', subString: true, not: true },
 		},
 		httpResponse: anthropicMessage(
@@ -179,6 +181,7 @@ async function mockModel(proxy: ProxyServer) {
 		httpRequest: {
 			method: 'POST',
 			path: '/v1/messages',
+			// eslint-disable-next-line id-denylist -- `string` is MockServer's body matcher field name
 			body: { type: 'STRING', string: '"tool_result"', subString: true },
 		},
 		httpResponse: anthropicMessage([{ type: 'text', text: FINAL_ANSWER }], 'end_turn'),
@@ -202,15 +205,19 @@ async function startAgentAndReadButtons(api: ApiHelpers, proxy: ProxyServer) {
 	});
 }
 
-/** Returns the text of the tool results that the agent sent to the model. */
+/**
+ * Returns the text of the tool results that the agent sent to the model. Fails when there
+ * are no tool results, so that the negative checks do not pass with nothing to compare.
+ */
 async function toolResults(proxy: ProxyServer) {
 	const requests = (await proxy.getAllRequestsMade()).filter(
 		(request) => request.httpRequest?.path === '/v1/messages',
 	);
-	return requests
+	const results = requests
 		.flatMap(
 			(request) =>
-				(request.httpRequest?.body as { json?: AnthropicMessagesRequest })?.json?.messages ?? [],
+				(parseBody(request.httpRequest?.body) as AnthropicMessagesRequest | undefined)?.messages ??
+				[],
 		)
 		.flatMap((message) => (Array.isArray(message.content) ? message.content : []))
 		.filter((block) => block.type === 'tool_result')
@@ -218,6 +225,8 @@ async function toolResults(proxy: ProxyServer) {
 			typeof block.content === 'string' ? block.content : JSON.stringify(block.content),
 		)
 		.join('\n');
+	expect(results).not.toBe('');
+	return results;
 }
 
 async function agentRunAfterResume(api: ApiHelpers, executionId: string) {
