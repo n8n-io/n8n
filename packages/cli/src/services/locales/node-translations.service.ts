@@ -32,9 +32,18 @@ type LocaleFolder = {
 };
 
 /**
- * Reads the node and credential translation files of each language of the locales folder. It
- * keeps no file in memory, because the text of all nodes in all languages uses much memory. So a
- * change of a file can show before the next start of n8n, but only in a part of the editor.
+ * Applies the node and credential translation files of the locales folder to descriptions.
+ *
+ * The service holds only the folder of each language. It reads a file from disk each time a
+ * caller needs it:
+ * - `loadTranslator` reads all files of one language, for the write of the translated type files.
+ * - `translateNode` reads the file of one node type, for a request for node descriptions.
+ *
+ * The files do not stay in memory, because the parsed files of a full translation use more than
+ * 10 MB of heap for each language. In regular mode, workflow executions use the same heap.
+ *
+ * The service does not watch the folder. An operator must restart n8n after a change of a file.
+ * Without a restart, `translateNode` returns the new text while the type files have the old text.
  */
 @Service()
 export class NodeTranslationsService {
@@ -61,7 +70,8 @@ export class NodeTranslationsService {
 	 * descriptions, or nothing for a language that the locales folder does not supply. A bad file
 	 * never throws. Its node or credential type shows English text.
 	 *
-	 * The caller must not keep the translator, because it holds the files of the language.
+	 * The translator holds the parsed files of the language. The caller must release it after the
+	 * pass, so that the files of more than one language are not in memory at the same time.
 	 */
 	async loadTranslator(code: string): Promise<DescriptionTranslator | undefined> {
 		const locale = this.locales.get(code);
@@ -103,7 +113,8 @@ export class NodeTranslationsService {
 
 		const file = path.join(locale.folder, NODES_FOLDER, type + FILE_EXTENSION);
 		const result = await readLocaleFile(file, locale.realLocalesDir, MAX_FILE_SIZE_MB);
-		// No warning for a bad file, because `loadTranslator` gives it and a request must not repeat it.
+		// A file that n8n cannot use gets its warning in `loadTranslator`, when n8n writes the type
+		// files. No warning here, because each request for the node would repeat it.
 		if (result.status !== 'ok') return description;
 
 		const nodes = new Map([[type, toNodeTranslationFile(result.content)]]);
