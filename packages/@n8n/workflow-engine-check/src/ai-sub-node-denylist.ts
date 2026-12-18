@@ -23,19 +23,6 @@ export interface AiSubNodeDenylistEntry {
 const AI = '@n8n/n8n-nodes-langchain.';
 
 /**
- * Connection types of sub-nodes that no test covers under an AI Agent. The document
- * loaders and text splitters connect only to a vector store that inserts documents, and
- * the retrievers connect only to chains. Engine v2 refuses these in the main flow. A
- * reranker can connect to a vector store under an AI Agent.
- */
-const UNTESTED_CONNECTION_TYPES = [
-	NodeConnectionTypes.AiDocument,
-	NodeConnectionTypes.AiReranker,
-	NodeConnectionTypes.AiRetriever,
-	NodeConnectionTypes.AiTextSplitter,
-];
-
-/**
  * The sub-nodes that engine v2 does not run yet. Engine v2 runs every other sub-node of
  * an AI Agent of version `MIN_AI_AGENT_VERSION` or later. The first matching entry wins.
  * Remove an entry in the PR that makes engine v2 run the sub-node, with a test that
@@ -99,15 +86,6 @@ export const AI_SUB_NODE_DENYLIST: readonly AiSubNodeDenylistEntry[] = [
 			type: `${AI}${name}`,
 			code: 'AI_MEMORY_NODE',
 			cause: 'it is a memory sub-node that no test covers on engine v2 yet',
-			ticket: 'CET-780',
-		}),
-	),
-	...UNTESTED_CONNECTION_TYPES.map(
-		(connectionType): AiSubNodeDenylistEntry => ({
-			type: '*',
-			connectionType,
-			code: 'AI_NODE',
-			cause: 'it is a sub-node that no test covers under an AI Agent on engine v2 yet',
 			ticket: 'CET-780',
 		}),
 	),

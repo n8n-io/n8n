@@ -63,6 +63,7 @@ const PGVECTOR_TYPE = `${LANGCHAIN}.vectorStorePGVector`;
 const OPENAI_EMBEDDINGS_TYPE = `${LANGCHAIN}.embeddingsOpenAi`;
 const DATA_LOADER_TYPE = `${LANGCHAIN}.documentDefaultDataLoader`;
 const VECTOR_STORE_QA_TOOL_TYPE = `${LANGCHAIN}.toolVectorStore`;
+const COHERE_RERANKER_TYPE = `${LANGCHAIN}.rerankerCohere`;
 const CODE_TOOL_TYPE = `${LANGCHAIN}.toolCode`;
 const THINK_TOOL_TYPE = `${LANGCHAIN}.toolThink`;
 const MCP_CLIENT_TOOL_TYPE = `${LANGCHAIN}.mcpClientTool`;
@@ -123,6 +124,8 @@ const LIST_ANSWER = 'apple\nbanana\ncherry';
 const DOCUMENT = 'The secret word is pineapple.';
 const VECTOR_STORE_PROMPT = 'Search the knowledge base for the secret word.';
 const VECTOR_STORE_ANSWER = 'The knowledge base says the secret word is pineapple.';
+const RERANK_PROMPT = 'Search the ranked knowledge base for the secret word.';
+const RERANK_ANSWER = 'The ranked knowledge base says the secret word is pineapple.';
 const QA_PROMPT = 'Ask the knowledge base for the secret word.';
 const QA_TOOL_ANSWER = 'The QA chain found: pineapple.';
 const QA_ANSWER = 'The QA tool says the secret word is pineapple.';
@@ -196,6 +199,12 @@ const SCRIPTS: Record<string, (request: ChatRequest) => object> = {
 		{ input: 'secret word' },
 		'pineapple',
 		VECTOR_STORE_ANSWER,
+	),
+	[RERANK_PROMPT]: toolScript(
+		'Ranked_Knowledge_Base',
+		{ input: 'secret word' },
+		'pineapple',
+		RERANK_ANSWER,
 	),
 	[QA_PROMPT]: toolScript(
 		'Ask_Knowledge_Base',
@@ -560,6 +569,53 @@ const vectorStoreToolV1Workflow = () =>
 		embeddingsNode('Knowledge Base'),
 	]);
 
+/** The Postgres PGVector Store as a tool of the AI Agent, with the Cohere reranker. */
+const rerankerV1Workflow = () =>
+	agentV1Workflow(RERANK_PROMPT, [
+		{
+			...pgVectorNode('Ranked Knowledge Base', {
+				mode: 'retrieve-as-tool',
+				toolDescription: 'Searches the knowledge base',
+				useReranker: true,
+			}),
+			connectionType: 'ai_tool',
+		},
+		embeddingsNode('Ranked Knowledge Base'),
+		{
+			id: 'reranker',
+			name: 'Reranker Cohere',
+			type: COHERE_RERANKER_TYPE,
+			typeVersion: 1,
+			parameters: { modelName: 'rerank-v3.5', topN: 3 },
+			credentials: { cohereApi: { id: 'cohere', name: 'Cohere' } },
+			connectionType: 'ai_reranker',
+			connectTo: 'Ranked Knowledge Base',
+		},
+	]);
+
+/**
+ * Catches the calls of the Cohere client to its rerank API. The Cohere client has no
+ * setting for the base URL, and it uses the global `fetch`. Both engines run the node
+ * code in the process of this test. The mock gives each document the same score, and
+ * keeps the documents that it got for the assertions.
+ */
+function mockCohereRerank() {
+	const requests: Array<{ query: string; documents: unknown[] }> = [];
+	const originalFetch = globalThis.fetch;
+	const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+		const url = input instanceof Request ? input.url : String(input);
+		if (!url.startsWith('https://api.cohere.com/')) return await originalFetch(input, init);
+		if (typeof init?.body !== 'string') throw new Error('The Cohere client sent no JSON body');
+		const body = JSON.parse(init.body) as { query: string; documents: unknown[] };
+		requests.push(body);
+		const results = body.documents.map((_, index) => ({ index, relevance_score: 0.9 }));
+		return new Response(JSON.stringify({ id: 'rerank-test', results }), {
+			headers: { 'content-type': 'application/json' },
+		});
+	});
+	return { requests, restore: () => spy.mockRestore() };
+}
+
 /** The Vector Store Question Answer Tool, with the Postgres PGVector Store and its own model. */
 const vectorStoreQaToolV1Workflow = () =>
 	agentV1Workflow(QA_PROMPT, [
@@ -682,6 +738,7 @@ const LANGCHAIN_NODE_TYPES = [
 	OPENAI_EMBEDDINGS_TYPE,
 	DATA_LOADER_TYPE,
 	VECTOR_STORE_QA_TOOL_TYPE,
+	COHERE_RERANKER_TYPE,
 	CODE_TOOL_TYPE,
 	THINK_TOOL_TYPE,
 	MCP_CLIENT_TOOL_TYPE,
@@ -735,6 +792,7 @@ describe('AI Agent sub-nodes (integration)', () => {
 		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 		const mockServerUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 		credentialsByType.openAiApi = { apiKey: 'test-key', url: `${mockServerUrl}/v1` };
+		credentialsByType.cohereApi = { apiKey: 'test-key' };
 
 		mcpServer = await startMcpServer();
 		mcpEndpointUrl = `http://127.0.0.1:${(mcpServer.address() as AddressInfo).port}/mcp`;
@@ -884,6 +942,24 @@ describe('AI Agent sub-nodes (integration)', () => {
 			expect(v1Items).toEqual(output({ output: VECTOR_STORE_ANSWER }));
 
 			expect(await agentOutputOnEngineV2(vectorStoreToolV1Workflow())).toEqual(v1Items);
+		});
+
+		it('reranks the documents that the PGVector Store tool finds with the Cohere reranker on engine v2, with the same AI Agent output as engine v1', async () => {
+			const cohere = mockCohereRerank();
+			try {
+				const v1Items = await agentOutputOnEngineV1(rerankerV1Workflow());
+				expect(v1Items).toEqual(output({ output: RERANK_ANSWER }));
+				expect(await agentOutputOnEngineV2(rerankerV1Workflow())).toEqual(v1Items);
+
+				// One rerank call for each engine, with the document that the store found.
+				expect(cohere.requests).toHaveLength(2);
+				for (const request of cohere.requests) {
+					expect(request.query).toBe('secret word');
+					expect(JSON.stringify(request.documents)).toContain(DOCUMENT);
+				}
+			} finally {
+				cohere.restore();
+			}
 		});
 
 		it('answers with the Vector Store Question Answer Tool on engine v2, with the same AI Agent output as engine v1', async () => {
