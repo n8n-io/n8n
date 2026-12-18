@@ -308,7 +308,7 @@ describe('McpAgentToolsService', () => {
 				agentRepository,
 				agentTaskRepository,
 				agentSkillRefs,
-				new AgentPolicyService(new PolicyEnforcementService()),
+				new AgentPolicyService(new PolicyEnforcementService(), mock<AgentRepository>()),
 				mock<CredentialsFinderService>({
 					findCredentialForUser: async (id: string) => ({ id }) as never,
 				}),
