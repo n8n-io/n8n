@@ -4,8 +4,7 @@ Records each model call that the instance makes: the model, the tokens, an estim
 who made the call. Capture points in other packages will report the calls, and this module will
 receive the records, store them and serve them.
 
-The module has the storage and its pruning for now. Later changes add the capture, the pricing and
-the endpoints.
+The module has the storage, its pruning and the pricing for now. Later changes add the endpoints.
 
 ## Storage
 
@@ -27,6 +26,37 @@ The `model-usage-pruning` system task deletes calls older than the retention per
 hour, once for the cluster, on a main and never on a worker. It deletes 1,000 rows at a time, so a
 big backlog never locks the table for long. A run deletes batches until no old rows are left or the
 run is aborted. The table gets a row for each call, so hourly runs stop old rows from building up.
+
+## Pricing
+
+Each call gets an estimated cost in USD when the collector writes it. The prices come from a price
+source behind the `PriceSource` interface. `ModelUsagePricing` chooses the source, and today it is
+always models.dev.
+
+- The models.dev source loads in the background at the first lookup and then once a day. A lookup
+  never waits for a load. A failed load, or a response without prices, keeps the last good prices
+  and tries again an hour later. A model with a negative price is not priced.
+- A call gets `estimatedCostUsd = NULL` when no prices are loaded yet or the source does not know
+  its model. `ollama` is never priced, because its price depends on the server.
+- A call that used a unit without a price, such as a web search, also gets `NULL`: a cost without
+  that unit would be too low, and it would never be corrected. models.dev has no unit prices.
+- models.dev lists the cache write with the 5-minute lifetime. A write with the 1-hour lifetime
+  costs 1.6 times that rate, and a model without a write price pays 1.25 times its input price.
+  The agents runtime uses the same rules, so both give a call the same cost.
+- Batch discounts are not priced. A call paid with Gateway credits gets the same price as other
+  calls.
+
+The `model-usage-repricing` system task prices the calls without a price. It runs every 15
+minutes, once for the cluster, and reads 1,000 calls at a time in call ID order. It runs only with
+`N8N_MODEL_USAGE_ENABLED` on.
+
+- After a model gets a price, it reads every call without a price within the retention period.
+  A change of an existing price starts no such pass, because a stored cost never changes.
+- Otherwise, it reads only the calls since its last complete pass, minus one hour. Each
+  process loads its own prices, so a worker can store calls before its prices load.
+- A pass that stops at its timeout, or fails, continues at the next run after the last call ID
+  that it read.
+- Calls that already have a price are not priced again.
 
 ## Settings
 

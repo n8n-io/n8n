@@ -9,6 +9,10 @@ const api = vi.hoisted(() => ({
 	getServiceAccount: vi.fn(),
 	getServiceAccountCredentials: vi.fn(),
 	createServiceAccountCredential: vi.fn(),
+	revokeServiceAccountCredential: vi.fn(),
+	disableServiceAccount: vi.fn(),
+	enableServiceAccount: vi.fn(),
+	deleteServiceAccount: vi.fn(),
 }));
 vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -44,6 +48,33 @@ vi.mock('@n8n/design-system', async () => {
 		},
 		N8nDialogHeader: passThrough('N8nDialogHeader'),
 		N8nDialogTitle: passThrough('N8nDialogTitle'),
+		N8nActionDropdown: {
+			name: 'N8nActionDropdown',
+			props: { items: { type: Array, required: true } },
+			emits: ['select'],
+			template: `
+				<div>
+					<button
+						v-for="item in items"
+						:key="item.id"
+						:data-test-id="'page-action-' + item.id"
+						@click="$emit('select', item.id)"
+					/>
+				</div>
+			`,
+		},
+		N8nAlertDialog: {
+			name: 'N8nAlertDialog',
+			props: { open: Boolean, title: String, actionLabel: String },
+			emits: ['action', 'cancel'],
+			template: `
+				<div v-if="open" role="alertdialog">
+					<h2>{{ title }}</h2>
+					<button data-test-id="confirm-action" @click="$emit('action')">{{ actionLabel }}</button>
+					<button data-test-id="confirm-cancel" @click="$emit('cancel')" />
+				</div>
+			`,
+		},
 	};
 });
 
@@ -99,13 +130,14 @@ describe('SettingsServiceAccountView', () => {
 		expect(api.getServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1');
 	});
 
-	it('shows the empty state when the account has no secret', async () => {
+	it('shows the empty state and the count when the account has no secret', async () => {
 		renderComponent();
 
 		expect(await screen.findByText('No client secrets yet')).toBeInTheDocument();
+		expect(screen.getByTestId('client-secrets-count')).toHaveTextContent('0 of 5 active');
 	});
 
-	it('generates a secret and shows it one time', async () => {
+	it('generates a secret, shows it one time, and lists it', async () => {
 		api.createServiceAccountCredential.mockResolvedValue({
 			credential: credential('c1', { name: 'Production releases' }),
 			clientId: 'client-1',
@@ -129,9 +161,7 @@ describe('SettingsServiceAccountView', () => {
 		expect(api.createServiceAccountCredential).toHaveBeenCalledWith(expect.anything(), 'sa-1', {
 			name: 'Production releases',
 		});
-		// The account has a secret now, so the empty state gives way to the button.
-		expect(await screen.findByTestId('generate-client-secret-button')).toBeInTheDocument();
-		expect(screen.queryByText('No client secrets yet')).not.toBeInTheDocument();
+		expect(await screen.findByTestId('client-secrets-table')).toBeInTheDocument();
 
 		await userEvent.click(within(reveal).getByTestId('client-secret-reveal-done'));
 		expect(screen.queryByTestId('client-secret-reveal-dialog')).not.toBeInTheDocument();
@@ -171,6 +201,140 @@ describe('SettingsServiceAccountView', () => {
 
 		await userEvent.click(screen.getByRole('button', { name: 'Back to Service accounts' }));
 
+		expect(router.push).toHaveBeenCalledWith({ name: 'UsersSettings', query: { tab: 'service' } });
+	});
+
+	it('lists the secrets with the count of active ones and the hint to rotate', async () => {
+		api.getServiceAccountCredentials.mockResolvedValue([
+			credential('c1'),
+			credential('c2', { status: 'revoked', revokedAt: '2026-02-01T00:00:00.000Z' }),
+		]);
+
+		renderComponent();
+
+		expect(await screen.findByTestId('client-secrets-count')).toHaveTextContent('1 of 5 active');
+		expect(screen.getByText(/To rotate a secret/)).toBeInTheDocument();
+		expect(screen.getByTestId('generate-client-secret-button')).not.toBeDisabled();
+	});
+
+	it('stops new secrets at the limit of active secrets', async () => {
+		api.getServiceAccountCredentials.mockResolvedValue(
+			['c1', 'c2', 'c3', 'c4', 'c5'].map((id) => credential(id)),
+		);
+
+		renderComponent();
+
+		const notice = await screen.findByTestId('client-secrets-limit');
+		const generate = screen.getByTestId('generate-client-secret-button');
+		// The button stays focusable, so keyboard and screen reader users reach it and hear why it
+		// is off: it refers to the notice.
+		expect(generate).not.toHaveAttribute('disabled');
+		expect(generate).toHaveAttribute('aria-disabled', 'true');
+		expect(generate).toHaveAttribute('aria-describedby', notice.id);
+		expect(notice.id).not.toBe('');
+		generate.focus();
+		expect(generate).toHaveFocus();
+
+		await userEvent.click(generate);
+		expect(screen.queryByTestId('generate-client-secret-dialog')).not.toBeInTheDocument();
+	});
+
+	it('keeps the revoke dialog open on Cancel while the revoke runs', async () => {
+		api.getServiceAccountCredentials.mockResolvedValue([credential('c1')]);
+		let answer: (value: unknown) => void = () => {};
+		api.revokeServiceAccountCredential.mockImplementationOnce(
+			async () => await new Promise((resolve) => (answer = resolve)),
+		);
+		renderComponent();
+		await userEvent.click(await screen.findByTestId('revoke-client-secret-c1'));
+		await userEvent.click(screen.getByTestId('confirm-action'));
+
+		await userEvent.click(screen.getByTestId('confirm-cancel'));
+		expect(screen.getByText('Revoke client secret?')).toBeInTheDocument();
+
+		answer(credential('c1', { status: 'revoked' }));
+		await waitFor(() =>
+			expect(toast.showToast).toHaveBeenCalledWith(
+				expect.objectContaining({ title: 'Client secret revoked', message: 'Secret c1' }),
+			),
+		);
+		expect(toast.showError).not.toHaveBeenCalled();
+	});
+
+	it('revokes a secret after a confirmation', async () => {
+		api.getServiceAccountCredentials.mockResolvedValue([credential('c1')]);
+		renderComponent();
+		await userEvent.click(await screen.findByTestId('revoke-client-secret-c1'));
+
+		expect(screen.getByText('Revoke client secret?')).toBeInTheDocument();
+		await userEvent.click(screen.getByTestId('confirm-action'));
+
+		await waitFor(() =>
+			expect(api.revokeServiceAccountCredential).toHaveBeenCalledWith(
+				expect.anything(),
+				'sa-1',
+				'c1',
+			),
+		);
+		expect(toast.showToast).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Client secret revoked', message: 'Secret c1' }),
+		);
+		expect(api.getServiceAccountCredentials).toHaveBeenCalledTimes(2);
+	});
+
+	it('offers disable and delete in the menu of the page, and enable for a disabled account', async () => {
+		renderComponent();
+		await screen.findByRole('heading', { level: 1 });
+
+		expect(screen.getByTestId('page-action-disable')).toBeInTheDocument();
+		expect(screen.getByTestId('page-action-delete')).toBeInTheDocument();
+		expect(screen.queryByTestId('page-action-open')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('page-action-enable')).not.toBeInTheDocument();
+	});
+
+	it('disables the account from the page after a confirmation, and shows the new state', async () => {
+		renderComponent();
+		await screen.findByRole('heading', { level: 1 });
+		api.getServiceAccount.mockResolvedValue(account({ disabled: true }));
+
+		await userEvent.click(screen.getByTestId('page-action-disable'));
+		expect(screen.getByText('Disable Deploy bot?')).toBeInTheDocument();
+		await userEvent.click(screen.getByTestId('confirm-action'));
+
+		await waitFor(() =>
+			expect(api.disableServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
+		);
+		expect(await screen.findByTestId('page-action-enable')).toBeInTheDocument();
+		expect(toast.showToast).toHaveBeenCalledWith(
+			expect.objectContaining({ title: 'Service account disabled', message: 'Deploy bot' }),
+		);
+	});
+
+	it('enables a disabled account from the page without a confirmation', async () => {
+		api.getServiceAccount.mockResolvedValue(account({ disabled: true }));
+		renderComponent();
+		await screen.findByRole('heading', { level: 1 });
+		api.getServiceAccount.mockResolvedValue(account());
+
+		await userEvent.click(screen.getByTestId('page-action-enable'));
+
+		await waitFor(() =>
+			expect(api.enableServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
+		);
+		expect(await screen.findByTestId('page-action-disable')).toBeInTheDocument();
+	});
+
+	it('deletes the account from the page after a confirmation, and goes back to the list', async () => {
+		renderComponent();
+		await screen.findByRole('heading', { level: 1 });
+
+		await userEvent.click(screen.getByTestId('page-action-delete'));
+		expect(screen.getByText('Delete Deploy bot?')).toBeInTheDocument();
+		await userEvent.click(screen.getByTestId('confirm-action'));
+
+		await waitFor(() =>
+			expect(api.deleteServiceAccount).toHaveBeenCalledWith(expect.anything(), 'sa-1'),
+		);
 		expect(router.push).toHaveBeenCalledWith({ name: 'UsersSettings', query: { tab: 'service' } });
 	});
 

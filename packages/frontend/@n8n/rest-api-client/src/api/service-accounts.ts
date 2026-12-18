@@ -28,6 +28,24 @@ export async function getServiceAccounts(
 	return await makeRestApiRequest(context, 'GET', '/service-accounts', options);
 }
 
+export async function disableServiceAccount(
+	context: IRestApiContext,
+	id: string,
+): Promise<ServiceAccountResponse> {
+	return await makeRestApiRequest(context, 'POST', `/service-accounts/${id}/disable`);
+}
+
+export async function enableServiceAccount(
+	context: IRestApiContext,
+	id: string,
+): Promise<ServiceAccountResponse> {
+	return await makeRestApiRequest(context, 'POST', `/service-accounts/${id}/enable`);
+}
+
+export async function deleteServiceAccount(context: IRestApiContext, id: string): Promise<void> {
+	await makeRestApiRequest(context, 'DELETE', `/service-accounts/${id}`);
+}
+
 export async function createServiceAccount(
 	context: IRestApiContext,
 	payload: CreateServiceAccountPayload,
@@ -65,5 +83,17 @@ export async function getServiceAccountCredentials(
 		context,
 		'GET',
 		`/service-accounts/${serviceAccountId}/credentials`,
+	);
+}
+
+export async function revokeServiceAccountCredential(
+	context: IRestApiContext,
+	serviceAccountId: string,
+	credentialId: string,
+): Promise<ServiceAccountCredentialResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`/service-accounts/${serviceAccountId}/credentials/${credentialId}/revoke`,
 	);
 }
