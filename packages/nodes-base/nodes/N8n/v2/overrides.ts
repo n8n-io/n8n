@@ -255,20 +255,23 @@ export const overrides = {
 	moveRoleMappingRule: { exclude: 'Not reviewed yet' },
 	updateRoleMappingRule: { exclude: 'Not reviewed yet' },
 
-	getSecurityPolicy: { exclude: 'Not reviewed yet' },
-	updateSecurityPolicy: { exclude: 'Not reviewed yet' },
+	getSecurityPolicy: { default: true },
+	updateSecurityPolicy: {
+		flatten: 'redactionEnforcement',
+		fields: { floor: { displayName: 'Redaction Enforcement Floor', default: 'off' } },
+	},
 
 	getLdapConfiguration: { exclude: 'Not reviewed yet' },
 	getLdapSync: { exclude: 'Not reviewed yet' },
 	runLdapSync: { exclude: 'Not reviewed yet' },
 	updateLdapConfiguration: { exclude: 'Not reviewed yet' },
 
-	getOtelSettings: { exclude: 'Not reviewed yet' },
-	testOtelTrace: { exclude: 'Not reviewed yet' },
-	updateOtelSettings: { exclude: 'Not reviewed yet' },
+	getOtelSettings: {
+		default: true,
+		eslintDisable: ['n8n-nodes-base/node-param-description-miscased-id'],
+	},
 
-	getRateLimitSettings: { exclude: 'Not reviewed yet' },
-	updateRateLimitSettings: { exclude: 'Not reviewed yet' },
+	getRateLimitSettings: { default: true },
 
 	getOidcConfiguration: { exclude: 'Not reviewed yet' },
 	setOidcConfiguration: { exclude: 'Not reviewed yet' },
