@@ -9,7 +9,10 @@
 			"n8n-editor-ui",
 			"n8n-nodes-base",
 			"n8n-playwright",
-			"n8n-workflow"
+			"n8n-workflow",
+			"typescript",
+			"@typescript/typescript-linux-x64",
+			"@typescript/typescript-linux-arm64"
 		]
 	}
 }
