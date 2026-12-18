@@ -331,6 +331,10 @@ must translate, and that n8n must support, small.
   language.
 - With more than one main instance, each main writes its own files. The result must depend only on
   the installed nodes and on the content of the folder.
+- The main instances do not coordinate. An operator must mount the same files on each main and
+  must restart all mains after a change of a file. Mains with different folder content are a
+  configuration error, and n8n does not support them. While the mains restart one after the
+  other, they can have different content, and the editor can show English text.
 - Each place in the backend that writes, serves or protects the type files must use one list of
   the available languages.
 - Each user of the network can read the UI strings of the operator without sign-in. An operator
