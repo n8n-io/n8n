@@ -34,7 +34,7 @@ ledger, or it costs a fresh helper.
 
 You are reading one slice of an automation mining pass: **{tool}, {slice},
 {window}**. Credential: **{credential type} {credential id} ({name})**.
-The user's seed answer, verbatim: {seed answer}.
+The user's answer on where to read, verbatim: {user answer}.
 
 Read with `read_node` only. Call `get_node_types` first for the node. Set
 `resource` and `operation` in every call. Page by time: when a result says

@@ -1,7 +1,7 @@
 ---
 name: mining-sources
 description: >-
-  Load during automation mining to read Slack, Gmail or Notion with read_node,
+  Load during automation mining to read Slack, Gmail, Notion or Google Drive with read_node,
   page through a window, and tell whether a person, a bot, an app or a workflow
   made each record.
 ---
@@ -51,6 +51,16 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
   small limit; `channel` → `replies` for the threads you open; `channel` →
   `getAll` to list channels; `message` → `search` for the user's own messages
   (`from:` the user) when ranking channels.
+- **Channel IDs:** `history` and `replies` need a channel ID; a name returns
+  `channel_not_found`. The node takes no channel names. Never page through
+  `channel` → `getAll` to find an ID: a company workspace has thousands of
+  channels and Slack rate-limits the listing. After the user answers, find
+  each named channel's ID with `message` → `search`, query `in:#<name>`,
+  limit 1: each result carries `channel.id`. The search with `from:me` that
+  ranks the user's channels gives their IDs the same way. Private channels
+  are found only if the user is a member. If a search finds nothing, ask the
+  user for the channel link (`https://app.slack.com/client/<team>/<ID>`) and
+  read the ID from it.
 - **Unit:** the thread, keyed by the root message's `ts`.
 - **Maker fields:** history and replies return the raw message.
   - `bot_id`, `bot_profile`, or `subtype: bot_message` → a bot.
@@ -99,9 +109,29 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
   the user names but the read cannot find is not shared with the
   integration; say so and say how to share it.
 
+## Google Drive (meeting transcripts and notes)
+
+- **Read:** Google Drive `fileFolder` → `search` to find documents. Use
+  `searchMethod: query` with a Drive query, for example
+  `name contains 'Transcript' and modifiedTime > '<window start>'`, or the
+  folder the user names in the `filter` option (the trashed files are left
+  out by default). Then Google Docs
+  `document` → `get` with `simple` on for each document's text. Do not use
+  Drive `file` → `download`: it returns a file, not text you can read.
+  Credentials: `googleDriveOAuth2Api` and `googleDocsOAuth2Api`, with the
+  node's `authentication` set to `oAuth2`.
+- **Before the answer:** do not search Drive. Ask which folder or which
+  meeting series to read; search only after the answer.
+- **Unit:** one meeting: one transcript or notes document, keyed by its file
+  ID and date. Read the meetings in the window, newest first.
+- **Maker:** a transcript or notes document a recorder (Gemini, a note-taker
+  bot) writes is a machine's record; what people say in it, and what the user
+  does after it (a summary posted, a ticket filed), may be the task. See the
+  meeting trail in [mining trails](mining-trails.md).
+
 ## Other connected tools
 
-A trail may point at a tool beyond these three, such as Linear or Google
-Drive. `read_node` does not run those nodes, nor the HTTP Request node. Name the trail in the report and
+A trail may point at a tool beyond these, such as Linear. `read_node` does
+not run those nodes, nor the HTTP Request node. Name the trail in the report and
 in coverage, with what reading it would settle; do not read it with
 `execute_node`.

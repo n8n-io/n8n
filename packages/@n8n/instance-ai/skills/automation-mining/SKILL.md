@@ -1,7 +1,7 @@
 ---
 name: automation-mining
 description: >-
-  Find repeated manual work in the user's own Slack, Gmail or Notion and
+  Find repeated manual work in the user's own Slack, Gmail, Notion or Google Drive and
   propose up to five workflows, each backed by records you read. Load when the
   user asks to find automation ideas in their work, their tools, their inbox,
   their channels or their Notion, or picks "Find ideas in my work". Do not load
@@ -24,7 +24,7 @@ proposal is a candidate for the user to judge; it is not proof of demand,
 feasibility, time saved, or business value. The loop:
 
 1. Take stock of what you can read
-2. One seed question
+2. Ask where to read
 3. Read the most useful source whole, in its own units, into a ledger of candidate tasks
 4. Shape check with the user
 5. Deepen survivors: list the instances, then try to kill each candidate
@@ -41,7 +41,7 @@ to something you really read.
 - **This thread already holds a mining report** → read it before anything
   else. If its proposals are still open, offer those; mine again only when
   asked, or when the user connected a new tool.
-- **A Slack, Gmail or Notion credential exists, and the user wants ideas** →
+- **A Slack, Gmail, Notion or Google Drive credential exists, and the user wants ideas** →
   run the loop.
 - **Nothing readable, and the user won't connect anything** → you cannot mine.
   Say so and load `suggest-automations` instead. Never present its ideas as
@@ -79,14 +79,14 @@ The method below is yours to adapt. These seven are not:
 6. **Pointers, not payloads.** In the chat, refer to records by title, sender
    role and date. Never paste message bodies, email addresses, phone numbers,
    full names of people other than the user, or credentials into your reply.
-7. **The seed question is asked, and its answer is the consent.** Read no
+7. **The where-to-read question is asked, and its answer is the consent.** Read no
    content before the answer, and nothing outside what it covers. If the user
    dismisses it, read nothing. Skip it only when the thread already answers
    it. Their answer is also the lens.
 
 ## When to talk to the user
 
-Batch what is knowable up front into the seed question. Then mine silently:
+Batch what is knowable up front into the where-to-read question. Then mine silently:
 no questions while reading. Talk again only where being wrong turns
 expensive: the shape check (before deep work), a new tool (before reading
 it), and the verdicts (before anything is built). One `ask_user` call per
@@ -98,14 +98,15 @@ turn. Offer concrete options with their consequences, plus a free-text path.
 
 Check, do not assume:
 
-- `list_credentials`: which of Slack, Gmail and Notion are connected. Note any
-  other connected tool a trail may point to later, such as Linear or Google
-  Drive, but do not read it now.
+- `list_credentials`: which of Slack, Gmail, Notion and Google Drive are connected. Note any
+  other connected tool a trail may point to later, such as Linear, but do
+  not read it now. Google Drive gets no access check: its first read is the
+  search after the user answers.
 - `list_workflows`: the user's own workflows on this instance. These are the
   automation estate. A workflow whose name or nodes touch Slack, Gmail or
   Notion may already produce what you are about to read. Read one with
   `get_workflow_as_code` only when a later record points at it.
-- Check access before the seed question with listing reads only, which
+- Check access before asking where to read, with listing reads only, which
   return names and never content: Slack `channel` → `getAll`, Gmail `label` →
   `getAll`, Notion `dataSource` → `search` with no text and `simple` on
   (database names and URLs only). Do not run Notion `page` → `search` before
@@ -113,26 +114,37 @@ Check, do not assume:
   `read_node` with a small limit. A credential that exists but cannot list (for example
   "insufficient scope") is reported as not readable, with the reconnect it
   needs. Read no message, email or page content before the user answers the
-  seed question.
+  where-to-read question.
 
 Tell the user in one or two sentences what you can and cannot read. If none
-of the three is readable, offer to connect them through the normal credential
+of them is readable, offer to connect them through the normal credential
 setup and stop until one is.
 
-### 2. One seed question
+**Connect with OAuth2.** When you offer to connect a tool, offer its OAuth2
+credential type, never the token one: `slackOAuth2Api`, `gmailOAuth2`,
+`notionOAuth2Api`, `googleDriveOAuth2Api` with `googleDocsOAuth2Api`. The plain Notion credential (`notionApi`) needs an internal
+integration secret, which many workspaces do not let users create; OAuth2
+lets the user pick the pages to share in Notion's own screen. When you read
+with an OAuth2 credential, set the node's `authentication` parameter to
+`oAuth2` (Gmail uses OAuth2 by default), or the node looks for the token
+credential and fails.
 
-Mining without direction produces generic ideas. Make ONE `ask_user` call
-before reading anything, with only the questions the readable tools need:
+### 2. Ask where to read
 
-- **The seed**, always: a `single` question "Where does your work feel
-  repetitive?" with options drawn from what you can already see (the channels,
-  labels and databases in the listing), not four generic buckets. Set
-  `freeTextLabel` to `Tell me where the boring work is`.
-- **Slack**: a `multi` question "Which channels should I read?" with up to
-  eight work channels from the listing, and first the option `The channels
-  where I post most`. When the user picks that option, search the last 30
-  days for their own messages after the answer, and read the three channels
-  where they post most; say which. Leave direct messages out.
+Ask where to look, never what to automate: the user came because they do not
+know what is repetitive, so do not ask them to name it. Make ONE `ask_user`
+call before reading anything, with one question per tool that is connected
+and passed the access check, and none for a tool that is not:
+
+- **Slack**: a `multi` question "Which channels should I read?" with first
+  the option `The channels where I post most` (the default). Do not fill the
+  options from the channel listing: it holds every public channel in the
+  workspace, not the user's own. Set `freeTextLabel` to `Name channels`. Find
+  the IDs of the channels the user names as the Slack section of
+  [mining sources](references/mining-sources.md) says, after the answer. When the user picks
+  the first option, search the last 30 days for their own messages after the
+  answer, and read the three channels where they post most; say which. Leave
+  direct messages out.
 - **Gmail**: a `single` question "Which mail should I read?" with "Sent mail
   and mail sent to me" (default) and "Only one label". Drafts, spam and trash
   are excluded in both.
@@ -141,6 +153,12 @@ before reading anything, with only the questions the readable tools need:
   A long running page (a daily log, a meeting notes page) is often the best
   source; ask the user to name one. Search pages by that name only after the
   answer.
+- **Google Drive**: a `text` question "Which meeting notes or transcripts
+  should I read? Name a folder or a meeting series." Search Drive only after
+  the answer.
+- **Optional, last**: a `text` question "Anything you already find tedious?
+  (optional)". A skipped or empty answer changes nothing; read as chosen
+  above.
 
 The window is the last 30 days unless the user picks another. The answer is
 the user's consent to the scope: read only what it covers. If the user
@@ -150,7 +168,7 @@ and that you will start when they choose, then stop.
 ### 3. First pass: one source, read whole, in its own unit
 
 Start at the source where work is requested, not announced: the channel or
-mailbox where people ask each other to do things, usually the one the seed
+mailbox where people ask each other to do things, usually the one the user's
 answer names. Read it whole before considering another, every unit in the
 window, top to bottom. Say what you read and what you could not. Sampling is
 what makes a miner miss tasks; if a source exceeds what you can read, split it
@@ -216,7 +234,7 @@ five at once. Split by channel or by window, never by pattern: a helper sent
 to look for one pattern will find it. A helper starts with a fresh context and
 only read tools (`read_node`, `get_node_types`, `list_credentials`); it cannot
 write, build, or ask the user anything, and it never sees this conversation.
-So the call carries everything: the brief, the seed answer verbatim, the
+So the call carries everything: the brief, the user's answer verbatim, the
 slice, the credential id and name, the window, and the ledger format. Brief
 and ledger format: [mining worker brief](references/mining-worker-brief.md).
 Each helper returns its ledger as its final answer. Merge in the same turn,
@@ -310,7 +328,7 @@ or fewer across all tools.
 ### 6. The report
 
 Keep one report in this thread, started at the shape check and completed
-before the proposals: date, seed answer, tools read with windows and unit
+before the proposals: date, the user's answer, tools read with windows and unit
 counts, how many helpers read which slices, the cards as shown and the user's
 steer, the ledger with every instance list and every strike named
 (machine-made and user drops included), gaps (real, but not an automation),

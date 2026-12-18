@@ -1,10 +1,13 @@
 import { executeTool } from '../../__tests__/tool-test-utils';
 import type { InstanceAiContext } from '../../types';
+import { READ_NODE_OPERATIONS, READ_OPERATION_NAMES } from '../read-node-operations';
 import { checkReadOnlyNodeRun, createReadNodeTool } from '../read-node.tool';
 
 const SLACK = 'n8n-nodes-base.slack';
 const GMAIL = 'n8n-nodes-base.gmail';
 const NOTION = 'n8n-nodes-base.notion';
+const GOOGLE_DRIVE = 'n8n-nodes-base.googleDrive';
+const GOOGLE_DOCS = 'n8n-nodes-base.googleDocs';
 const HTTP_REQUEST = 'n8n-nodes-base.httpRequest';
 
 describe('checkReadOnlyNodeRun', () => {
@@ -17,6 +20,8 @@ describe('checkReadOnlyNodeRun', () => {
 		[NOTION, { resource: 'databasePage', operation: 'getAll' }],
 		[NOTION, { resource: 'block', operation: 'getAll' }],
 		[NOTION, { resource: 'dataSource', operation: 'search' }],
+		[GOOGLE_DRIVE, { resource: 'fileFolder', operation: 'search' }],
+		[GOOGLE_DOCS, { resource: 'document', operation: 'get' }],
 	])('allows the read %s %j', (nodeType, parameters) => {
 		expect(checkReadOnlyNodeRun(nodeType, parameters)).toBeUndefined();
 	});
@@ -34,6 +39,11 @@ describe('checkReadOnlyNodeRun', () => {
 		[NOTION, { resource: 'page', operation: 'create' }],
 		[NOTION, { resource: 'block', operation: 'append' }],
 		[NOTION, { resource: 'databasePage', operation: 'update' }],
+		[GOOGLE_DRIVE, { resource: 'file', operation: 'upload' }],
+		[GOOGLE_DRIVE, { resource: 'file', operation: 'share' }],
+		[GOOGLE_DRIVE, { resource: 'file', operation: 'deleteFile' }],
+		[GOOGLE_DOCS, { resource: 'document', operation: 'create' }],
+		[GOOGLE_DOCS, { resource: 'document', operation: 'update' }],
 	])('refuses the write %s %j', (nodeType, parameters) => {
 		expect(checkReadOnlyNodeRun(nodeType, parameters)).toEqual(expect.any(String));
 	});
@@ -41,6 +51,16 @@ describe('checkReadOnlyNodeRun', () => {
 	it('refuses a run that leaves resource or operation to the node default, which writes', () => {
 		expect(checkReadOnlyNodeRun(SLACK, {})).toMatch(/resource.*operation/);
 		expect(checkReadOnlyNodeRun(GMAIL, { resource: 'message' })).toMatch(/resource.*operation/);
+	});
+
+	it('lists only operations with a read name, so a write cannot be added by mistake', () => {
+		const listed = Object.entries(READ_NODE_OPERATIONS).flatMap(([nodeType, resources]) =>
+			Object.entries(resources).flatMap(([resource, operations]) =>
+				operations.map((operation) => `${nodeType} ${resource} ${operation}`),
+			),
+		);
+		const notReads = listed.filter((entry) => !READ_OPERATION_NAMES.has(entry.split(' ')[2]));
+		expect(notReads).toEqual([]);
 	});
 
 	it('refuses a node that is not on the list', () => {

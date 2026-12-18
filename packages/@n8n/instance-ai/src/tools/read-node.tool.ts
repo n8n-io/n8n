@@ -2,7 +2,7 @@
  * Experiment cleanup (P-GROX-1816 automation mining).
  *
  * `read_node` runs one node like `execute_node`, but only a read operation of a node
- * on a fixed list. Automation mining reads the user's Slack, Gmail and Notion with it,
+ * on a fixed list (`read-node-operations.ts`). Automation mining reads the user's tools with it,
  * and the inline helpers of a mining run get it instead of `execute_node`, so a helper
  * cannot post, send, update or delete, whatever its task says.
  */
@@ -11,39 +11,8 @@ import { z } from 'zod';
 
 import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';
 import type { InstanceAiContext } from '../types';
+import { READ_NODE_APP_NAMES, READ_NODE_OPERATIONS } from './read-node-operations';
 import { DOMAIN_TOOL_IDS } from './tool-ids';
-
-const SLACK = 'n8n-nodes-base.slack';
-const GMAIL = 'n8n-nodes-base.gmail';
-const NOTION = 'n8n-nodes-base.notion';
-
-/**
- * The read operations, by node type and resource. Each node's default resource and
- * operation is a write (Slack posts a message, Gmail sends one), so a run must name
- * both: a missing one is refused, never filled with the default.
- */
-export const READ_NODE_OPERATIONS: Readonly<
-	Record<string, Readonly<Record<string, readonly string[]>>>
-> = {
-	[SLACK]: {
-		channel: ['get', 'getAll', 'history', 'replies', 'member'],
-		message: ['search', 'getPermalink'],
-		user: ['info', 'getAll', 'getProfile', 'getPresence'],
-	},
-	[GMAIL]: {
-		message: ['get', 'getAll'],
-		thread: ['get', 'getAll'],
-		label: ['get', 'getAll'],
-	},
-	[NOTION]: {
-		database: ['get', 'getAll', 'search'],
-		dataSource: ['get', 'search'],
-		databasePage: ['get', 'getAll'],
-		page: ['get', 'search'],
-		block: ['getAll'],
-		user: ['get', 'getAll'],
-	},
-};
 
 /**
  * Why a node run is not a read on the list, or `undefined` when it is. The HTTP Request
@@ -98,9 +67,9 @@ const readNodeInputSchema = z.object({
 });
 
 const READ_NODE_DESCRIPTION =
-	"Run one read operation of the Slack, Gmail or Notion node with the user's credential and return the items. " +
-	'Only reads on a fixed list run: channel history and ' +
-	'replies, message search, Gmail messages and threads, Notion pages, databases and blocks. Set `resource` and ' +
+	`Run one read operation of the ${READ_NODE_APP_NAMES} nodes with the user's credential and return the items. ` +
+	'Only reads on a fixed list run: Slack channel history, replies and message search, Gmail messages and ' +
+	'threads, Notion pages, databases and blocks, Google Drive file search and Google Docs documents. Set `resource` and ' +
 	"`operation` explicitly. Read the node with `get_node_types` first. Use it to read the user's tools for " +
 	'automation mining; it never posts, sends, updates or deletes.';
 
