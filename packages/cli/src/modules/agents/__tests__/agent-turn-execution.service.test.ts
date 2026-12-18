@@ -390,6 +390,25 @@ describe('onBeforeFinalize', () => {
 		},
 	);
 
+	it('throws why this process interrupted the turn, not the plain abort of the runtime', async () => {
+		const controller = new AbortController();
+		const interrupted = new AgentExecutionInterruptedError(
+			'Agent execution stopped because n8n shut down',
+		);
+		const { executions } = await runTurn([], {
+			abortController: controller,
+			beforeStream: () => controller.abort(interrupted),
+			streamError: new DOMException('This operation was aborted', 'AbortError'),
+			expectedError: interrupted,
+		});
+
+		// The reason is for the reply text only. The turn still ends as cancelled.
+		expect(executions.finalizeExecution.mock.calls[0][1].record).toMatchObject({
+			finishReason: 'cancelled',
+			error: null,
+		});
+	});
+
 	it('records a caller cancellation without emitting a chat stop event', async () => {
 		const controller = new AbortController();
 		const { onBeforeFinalize, chunks } = await runTurn([], {

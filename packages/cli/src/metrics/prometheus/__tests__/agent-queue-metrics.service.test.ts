@@ -46,8 +46,23 @@ describe('PrometheusAgentQueueMetricsService', () => {
 	it('reads the gauges at scrape time', async () => {
 		const bridge = new AgentQueueMetrics();
 		new PrometheusAgentQueueMetricsService(config, bridge).init();
-		bridge.registerGauges({ localTurns: () => 3 });
+		bridge.registerGauges({
+			localTurns: () => 3,
+			backgroundRuns: () => 2,
+			queueCounts: async () => ({ waiting: 4, active: 1 }),
+		});
 
 		expect(await valueOf('n8n_agent_active_turns')).toBe(3);
+		expect(await valueOf('n8n_agent_active_background_runs')).toBe(2);
+		expect(await valueOf('n8n_agent_turn_queue_jobs', { state: 'waiting' })).toBe(4);
+		expect(await valueOf('n8n_agent_turn_queue_jobs', { state: 'active' })).toBe(1);
+	});
+
+	it('does not fail the scrape when the queue cannot be read', async () => {
+		const bridge = new AgentQueueMetrics();
+		new PrometheusAgentQueueMetricsService(config, bridge).init();
+		bridge.registerGauges({ queueCounts: async () => await Promise.reject(new Error('down')) });
+
+		await expect(promClient.register.metrics()).resolves.toContain('n8n_agent_active_turns');
 	});
 });

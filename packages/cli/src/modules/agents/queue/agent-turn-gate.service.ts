@@ -72,7 +72,8 @@ function once(fn: () => void): () => void {
 
 /**
  * Decides whether this process has room for one more agent turn. Every main
- * uses it, in regular mode and in queue mode.
+ * uses it, in regular mode and in queue mode. Where the turn then runs is the
+ * job of `AgentTurnPlacement`.
  *
  * The gate holds four limits of this process:
  * - running agent turns, `N8N_AGENTS_MAIN_MAX_TURNS`,
@@ -84,7 +85,8 @@ function once(fn: () => void): () => void {
  * class. n8n then rejects it with a busy error and a `Retry-After` time.
  * At most `MAX_WAITING` turns wait.
  * The limits are per process. With more than one main, each main has its
- * own room.
+ * own room. Turns that wait for an agent worker are counted in the shared
+ * agent queue instead, see `AgentTurnPlacement.queueFull`.
  */
 @Service()
 export class AgentTurnGate {
@@ -110,8 +112,8 @@ export class AgentTurnGate {
 	static readonly RECHECK_MS = 250;
 
 	/**
-	 * How long a chat or a channel request waits for its turn to start before
-	 * n8n rejects it with a busy error.
+	 * How long a chat or a channel request waits for its turn to start, here or
+	 * on an agent worker, before n8n rejects it with a busy error.
 	 */
 	static readonly MAX_WAIT_MS = 60_000;
 
@@ -119,8 +121,13 @@ export class AgentTurnGate {
 	static readonly BACKGROUND_MAX_WAIT_MS = 5 * 60_000;
 
 	/**
-	 * Maximum number of turns that wait to start on this main. Over the limit,
-	 * n8n rejects chats and channel requests with a busy error.
+	 * Maximum number of turns that wait to start. Turns for this main count on
+	 * this main. Turns for agent workers count in the shared agent queue. Over
+	 * the limit, n8n rejects chats and channel requests with a busy error.
+	 *
+	 * A stand-in for 3 × the agent turn slots of all workers. Mains cannot
+	 * see how many slots the workers have, because the instance registry only
+	 * holds capability names.
 	 */
 	static readonly MAX_WAITING = 200;
 
@@ -318,7 +325,7 @@ export class AgentTurnGate {
 		this.metrics.record({ type: 'turn-rejected', reason });
 	}
 
-	/** How long a turn of this class waits for room. */
+	/** How long a turn of this class waits for room, here or on an agent worker. */
 	static maxWaitMs(turnClass: AgentTurnClass): number {
 		return turnClass === 'background'
 			? AgentTurnGate.BACKGROUND_MAX_WAIT_MS
