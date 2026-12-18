@@ -2246,6 +2246,7 @@
 	"agentSessions.timeline.assistant": "Assistant",
 	"agentSessions.timeline.skill": "Skill",
 	"agentSessions.timeline.tool": "Tool",
+	"agentSessions.timeline.wakeup": "Wakeup",
 	"agentSessions.timeline.memory": "Memory",
 	"agentSessions.timeline.memory.recalled": "Recalled for this run",
 	"agentSessions.timeline.memory.flagged": "Flagged this run",
