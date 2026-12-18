@@ -31,6 +31,10 @@ export const SKILLS = {
 	suggestAutomations: 'suggest-automations',
 	v3Migration: 'v3-migration',
 	appBuilder: 'app-builder',
+	automationMining: 'automation-mining',
+	miningSources: 'mining-sources',
+	miningTrails: 'mining-trails',
+	miningWorkerBrief: 'mining-worker-brief',
 } as const;
 
 export type SkillId = (typeof SKILLS)[keyof typeof SKILLS];
@@ -38,7 +42,10 @@ export type SkillId = (typeof SKILLS)[keyof typeof SKILLS];
 /** What decides the active skills of a run. */
 export interface InstanceAiSkillScope {
 	profile: PromptProfile;
-	flags: Pick<InstanceAiFeatureFlags, 'configEvalsEnabled' | 'instanceContextEnabled'>;
+	flags: Pick<
+		InstanceAiFeatureFlags,
+		'configEvalsEnabled' | 'instanceContextEnabled' | 'automationMiningEnabled'
+	>;
 	/**
 	 * Whether the host gives the Assistant a builder delegate, so it can build
 	 * agents. This needs the Agents module and the Settings > Agents switch.
@@ -75,6 +82,17 @@ const SKILL_GATES: ReadonlyArray<{
 	{
 		skills: [SKILLS.appBuilder],
 		isOpen: ({ appBuildingEnabled }) => appBuildingEnabled,
+	},
+	{
+		// Experiment cleanup (P-GROX-1816 automation mining)
+		// The references sit next to the skill, so the flag must hide them too.
+		skills: [
+			SKILLS.automationMining,
+			SKILLS.miningSources,
+			SKILLS.miningTrails,
+			SKILLS.miningWorkerBrief,
+		],
+		isOpen: ({ flags }) => flags.automationMiningEnabled === true,
 	},
 	{
 		skills: [SKILLS.v3Migration],

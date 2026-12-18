@@ -72,6 +72,7 @@ import {
 	INSTANCE_AI_CONVERSATION_HISTORY_FLAG,
 	INSTANCE_AI_EMPTY_PREFERENCES_NOTE_FLAG,
 	UNPUBLISHED_WORKFLOWS_REMINDER_FLAG,
+	AUTOMATION_MINING_FLAG,
 	INSTANCE_AI_NODE_USAGE_FLAG,
 	NODE_VERSION_PICKER_FLAG,
 	INSTANCE_AI_CONVERSATION_HISTORY_ENABLED_VARIANT,
@@ -842,6 +843,28 @@ describe('redactExecuteNodeResult', () => {
 				message: 'Node "Node" uses the credential "Bot", which you cannot use',
 				description: 'Ask its owner to share this credential with you.',
 			},
+		});
+	});
+
+	// Experiment cleanup (P-GROX-1816 automation mining)
+	describe('output limit', () => {
+		// 20 items of about 1,000 characters each: about 20,000 characters in all.
+		const items = Array.from({ length: 20 }, (_, i) => ({ json: { i, text: 'x'.repeat(990) } }));
+
+		it('shows about 5,000 characters by default', () => {
+			const result = redactExecuteNodeResult(successResult(items), true);
+
+			expect(result).toMatchObject({
+				status: 'success',
+				truncated: { totalItems: 20, shownItems: 4 },
+			});
+		});
+
+		it('shows every item under a higher limit', () => {
+			const result = redactExecuteNodeResult(successResult(items), true, 50_000);
+
+			expect(result).toMatchObject({ status: 'success' });
+			expect(result).not.toHaveProperty('truncated');
 		});
 	});
 
@@ -9678,6 +9701,19 @@ describe('resolveExperimentGates', () => {
 
 		const gates = await createAdapter().resolveExperimentGates(user);
 		expect(gates.unpublishedWorkflowsReminderEnabled).toBe(enabled);
+	});
+	// EOF Experiment cleanup
+
+	// Experiment cleanup (P-GROX-1816 automation mining)
+	it.each([
+		[true, true],
+		[false, undefined],
+		[undefined, undefined],
+	])('turns on the automation mining skill when the flag is %s', async (value, enabled) => {
+		stubContainer(value === undefined ? {} : { [AUTOMATION_MINING_FLAG]: value });
+
+		const gates = await createAdapter().resolveExperimentGates(user);
+		expect(gates.automationMiningEnabled).toBe(enabled);
 	});
 	// EOF Experiment cleanup
 

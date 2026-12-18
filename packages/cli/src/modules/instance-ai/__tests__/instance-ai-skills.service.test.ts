@@ -15,7 +15,7 @@ import {
 
 const openScope: InstanceAiSkillScope = {
 	profile: resolvePromptProfile({}).profile,
-	flags: { configEvalsEnabled: true, instanceContextEnabled: true },
+	flags: { configEvalsEnabled: true, instanceContextEnabled: true, automationMiningEnabled: true },
 	agentBuildingEnabled: true,
 	appBuildingEnabled: true,
 };
@@ -37,6 +37,11 @@ const gatedSkills: Array<[string, InstanceAiSkillScope, SkillId[]]> = [
 		[SKILLS.agentBuilder, SKILLS.intentRecognition],
 	],
 	['appBuildingEnabled', { ...openScope, appBuildingEnabled: false }, [SKILLS.appBuilder]],
+	[
+		'automationMiningEnabled',
+		{ ...openScope, flags: { ...openScope.flags, automationMiningEnabled: false } },
+		[SKILLS.automationMining, SKILLS.miningSources, SKILLS.miningTrails, SKILLS.miningWorkerBrief],
+	],
 ];
 
 describe('InstanceAiSkillsService', () => {

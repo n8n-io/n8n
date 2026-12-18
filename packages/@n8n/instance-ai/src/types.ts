@@ -886,6 +886,11 @@ export interface InstanceAiExecuteNodeService {
 		 */
 		storeOutputFile?: InstanceAiStoreWorkflowFile;
 		timeoutMs?: number;
+		/**
+		 * Experiment cleanup (P-GROX-1816 automation mining): the lowest output limit, in
+		 * characters, for this run. `read_node` raises it; other callers leave it out.
+		 */
+		minOutputChars?: number;
 	}): Promise<ExecuteNodeResult>;
 }
 
@@ -2176,6 +2181,8 @@ export interface InstanceAiContext {
 	mcpService?: InstanceAiMcpService;
 	/** Optional — presence gates the `execute_node` tool. */
 	executeNodeService?: InstanceAiExecuteNodeService;
+	/** Experiment cleanup (P-GROX-1816 automation mining): the user is in the automation mining flag. */
+	automationMiningEnabled?: boolean;
 	/** Optional — wired by the host when the run has a bound project. Presence
 	 *  gates the `conversation-history` tool (orchestrator only). */
 	conversationHistoryService?: InstanceAiConversationHistoryReader;

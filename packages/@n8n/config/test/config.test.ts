@@ -403,6 +403,7 @@ describe('GlobalConfig', () => {
 			browserUseEnabled: true,
 			cloudBrowserEnabled: true,
 			observerMessageTokens: 30_000,
+			nodeOutputMaxChars: 5_000,
 			utilityModel: '',
 			approvalJudgeModel: '',
 			midRunObservation: true,

@@ -2061,6 +2061,9 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW_STATUSES = [
 export type UnpublishedWorkflowsReminderWorkflowStatus =
 	(typeof UNPUBLISHED_WORKFLOWS_REMINDER_WORKFLOW_STATUSES)[number];
 
+/** The PostHog flag of the automation mining skill (P-GROX-1816). On turns on the Assistant skill. */
+export const AUTOMATION_MINING_FLAG = '174_automation_mining';
+
 /** The PostHog flag of the unpublished workflows reminder experiment. The editor and the server read it. */
 export const UNPUBLISHED_WORKFLOWS_REMINDER_FLAG = '160_unpublished_workflows_reminder';
 

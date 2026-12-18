@@ -188,6 +188,14 @@ export class InstanceAiConfig {
 	observerMessageTokens: number = 30_000;
 
 	/**
+	 * Most characters of output items (compact JSON) that one `execute_node` or `read_node`
+	 * run shows the model. Whole items are kept until the next one would pass the limit.
+	 * Experiment cleanup (P-GROX-1816 automation mining): `read_node` runs show at least 50,000.
+	 */
+	@Env('N8N_INSTANCE_AI_NODE_OUTPUT_MAX_CHARS')
+	nodeOutputMaxChars: number = 5_000;
+
+	/**
 	 * Smaller model for n8n Assistant background tasks, such as conversation memory, thread titles, and the test data for workflow verification. Use the same `provider/model` format as `N8N_INSTANCE_AI_MODEL`, for example `anthropic/claude-haiku-5-5`.
 	 * It uses the same provider and credentials as the main model, so set a model that provider offers.
 	 * When unset, n8n uses `claude-haiku-5-5` for Anthropic and `gpt-6-luna` for OpenAI. With other providers, or with a custom base URL, it uses the main model.

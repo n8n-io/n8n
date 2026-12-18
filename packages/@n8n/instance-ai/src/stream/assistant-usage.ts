@@ -174,6 +174,8 @@ const TOOL_TIERS: Readonly<Record<BuiltInToolName, AssistantUsageTier | ActionTi
 	run_workflow_step: 'strict',
 	stop_execution: 'strict',
 	execute_node: 'strict',
+	// Experiment cleanup (P-GROX-1816 automation mining)
+	read_node: 'broad',
 	cleanup_test_executions: 'strict',
 	'eval-config': EVAL_CONFIG_ACTION_TIERS,
 
