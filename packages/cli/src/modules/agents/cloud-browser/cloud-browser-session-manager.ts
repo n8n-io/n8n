@@ -67,7 +67,10 @@ export type CloudBrowserSessionEndReason =
 
 type SessionEventDetails =
 	| { type: 'sessionStarted' }
-	| { type: 'sessionEnded'; reason: CloudBrowserSessionEndReason; durationMs: number };
+	| { type: 'sessionEnded'; reason: CloudBrowserSessionEndReason; durationMs: number }
+	| { type: 'userTookControl' }
+	| { type: 'agentAskedForControl'; isLoginRequest: boolean }
+	| { type: 'userReturnedControl'; initiatedBy: 'user' | 'agent' };
 
 /** `sessionId` is not the provider's id, so it can leave n8n. */
 export type CloudBrowserSessionEvent = SessionEventDetails & {
@@ -172,6 +175,8 @@ type SessionControl =
 	| { controlledBy: 'agent' }
 	| {
 			controlledBy: 'user';
+			/** Who asked first for the user to have control. */
+			initiatedBy: 'user' | 'agent';
 			/** The agent asked the user to sign in. The user can then save the login. */
 			isLoginRequest: boolean;
 			/** A tool call of the agent waits for the user to give control back. */
@@ -416,12 +421,18 @@ export class CloudBrowserSessionManager {
 	requestUserTakeover(threadId: string, { isLoginRequest = false } = {}): boolean {
 		const connected = this.sessions.get(threadId);
 		if (!connected) return false;
+		const previous = connected.sessionControl;
 		connected.sessionControl = {
 			controlledBy: 'user',
+			// The user can take control before the agent asks. Then they still started it.
+			initiatedBy: previous.controlledBy === 'user' ? previous.initiatedBy : 'agent',
 			isLoginRequest,
 			agentWaitingForUser: true,
 			agentToldToWait: false,
 		};
+		if (previous.controlledBy === 'agent') {
+			this.emit(connected, { type: 'agentAskedForControl', isLoginRequest });
+		}
 		this.scheduleIdleRelease(connected);
 		return true;
 	}
@@ -436,10 +447,12 @@ export class CloudBrowserSessionManager {
 		if (connected.sessionControl.controlledBy === 'agent') {
 			connected.sessionControl = {
 				controlledBy: 'user',
+				initiatedBy: 'user',
 				isLoginRequest: false,
 				agentWaitingForUser: false,
 				agentToldToWait: false,
 			};
+			this.emit(connected, { type: 'userTookControl' });
 		}
 		this.scheduleIdleRelease(connected);
 		return true;
@@ -485,7 +498,11 @@ export class CloudBrowserSessionManager {
 		}
 		const connected = this.sessions.get(threadId);
 		if (!connected) return;
+		const previous = connected.sessionControl;
 		connected.sessionControl = AGENT_CONTROL;
+		if (previous.controlledBy === 'user') {
+			this.emit(connected, { type: 'userReturnedControl', initiatedBy: previous.initiatedBy });
+		}
 		this.scheduleIdleRelease(connected);
 	}
 

@@ -637,6 +637,43 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				),
 		}),
 	},
+	USER_INITIATED_BROWSER_TAKEOVER: {
+		name: 'User initiated browser takeover',
+		description:
+			'The user took control of the cloud browser of an n8n Assistant task before the Assistant asked them to. Agents runtime only.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The background job of the task'),
+			session_id: z.string().describe('Identifies the browser session across all its events'),
+		}),
+	},
+	ASSISTANT_INITIATED_BROWSER_TAKEOVER: {
+		name: 'Assistant initiated browser takeover',
+		description:
+			'The n8n Assistant asked the user to take control of the cloud browser of a task, for example to sign in. Agents runtime only. Does not fire when the user already has control.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The background job of the task'),
+			session_id: z.string().describe('Identifies the browser session across all its events'),
+			is_login_request: z.boolean().describe('The Assistant asked the user to sign in'),
+		}),
+	},
+	USER_RETURNED_BROWSER_CONTROL: {
+		name: 'User returned browser control',
+		description:
+			'The user gave control of the cloud browser of an n8n Assistant task back to the Assistant. Agents runtime only. Does not fire when the session ends while the user has control.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string(),
+			task_id: z.string().describe('The background job of the task'),
+			session_id: z.string().describe('Identifies the browser session across all its events'),
+			initiated_by: z
+				.enum(['user', 'assistant'])
+				.describe('Who asked first for the user to have control'),
+		}),
+	},
 	DEFAULT_EDITOR_PREFERENCE_CHANGED: {
 		name: 'Default editor preference changed',
 		description: 'The user saved the default-editor preference on the n8n Assistant settings page.',

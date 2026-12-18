@@ -503,6 +503,49 @@ describe('CloudBrowserSessionManager', () => {
 			expect(events).toEqual([expect.objectContaining({ openedWithSavedLogin: true })]);
 		});
 
+		describe('control', () => {
+			/** The events after the start, without the fields that every event has. */
+			const controlEvents = () =>
+				events
+					.slice(1)
+					.map(({ sessionId: _sessionId, openedWithSavedLogin: _saved, ...details }) => details);
+
+			beforeEach(async () => {
+				await manager.start(scope, {}, { onSessionEvent });
+			});
+
+			it('tells that the user took control and gave it back', () => {
+				manager.giveControlToUser('thread-1', 'user-1');
+				manager.returnControlToAgent('thread-1');
+
+				expect(controlEvents()).toEqual([
+					{ type: 'userTookControl' },
+					{ type: 'userReturnedControl', initiatedBy: 'user' },
+				]);
+			});
+
+			it('tells that the agent asked for the user, and that the user gave control back', () => {
+				manager.requestUserTakeover('thread-1', { isLoginRequest: true });
+				manager.returnControlToAgent('thread-1');
+
+				expect(controlEvents()).toEqual([
+					{ type: 'agentAskedForControl', isLoginRequest: true },
+					{ type: 'userReturnedControl', initiatedBy: 'agent' },
+				]);
+			});
+
+			it('keeps the user as the one who started it when the agent asks after the user took control', () => {
+				manager.giveControlToUser('thread-1', 'user-1');
+				manager.requestUserTakeover('thread-1');
+				manager.returnControlToAgent('thread-1');
+
+				expect(controlEvents()).toEqual([
+					{ type: 'userTookControl' },
+					{ type: 'userReturnedControl', initiatedBy: 'user' },
+				]);
+			});
+		});
+
 		it('keeps the session working when the hook fails', async () => {
 			const failingHook = () => {
 				throw new Error('telemetry down');

@@ -57,20 +57,41 @@ export function trackBrowserSessionEvent(
 	{ userId, threadId, jobId }: TaskScope & { jobId: string },
 	event: SystemAgentCloudBrowserSessionEvent,
 ) {
-	const properties = {
+	const session = {
 		user_id: userId,
 		thread_id: threadId,
 		task_id: jobId,
 		session_id: event.sessionId,
-		opened_with_saved_login: event.openedWithSavedLogin,
 	};
-	if (event.type === 'sessionStarted') {
-		telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SESSION_STARTED, properties);
-		return;
+	switch (event.type) {
+		case 'sessionStarted':
+			telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SESSION_STARTED, {
+				...session,
+				opened_with_saved_login: event.openedWithSavedLogin,
+			});
+			return;
+		case 'sessionEnded':
+			telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SESSION_ENDED, {
+				...session,
+				opened_with_saved_login: event.openedWithSavedLogin,
+				duration_ms: event.durationMs,
+				end_reason: SESSION_END_REASONS[event.reason],
+			});
+			return;
+		case 'userTookControl':
+			telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_INITIATED_BROWSER_TAKEOVER, session);
+			return;
+		case 'agentAskedForControl':
+			telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.ASSISTANT_INITIATED_BROWSER_TAKEOVER, {
+				...session,
+				is_login_request: event.isLoginRequest,
+			});
+			return;
+		case 'userReturnedControl':
+			telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_RETURNED_BROWSER_CONTROL, {
+				...session,
+				initiated_by: event.initiatedBy === 'agent' ? 'assistant' : 'user',
+			});
+			return;
 	}
-	telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SESSION_ENDED, {
-		...properties,
-		duration_ms: event.durationMs,
-		end_reason: SESSION_END_REASONS[event.reason],
-	});
 }

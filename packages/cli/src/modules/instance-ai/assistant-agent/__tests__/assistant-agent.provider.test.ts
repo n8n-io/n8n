@@ -475,6 +475,34 @@ describe('AssistantAgentProvider', () => {
 			);
 		});
 
+		it.each([
+			{
+				details: { type: 'userTookControl' as const },
+				telemetryEvent: TELEMETRY_EVENT.INSTANCE_AI.USER_INITIATED_BROWSER_TAKEOVER,
+				properties: {},
+			},
+			{
+				details: { type: 'agentAskedForControl' as const, isLoginRequest: true },
+				telemetryEvent: TELEMETRY_EVENT.INSTANCE_AI.ASSISTANT_INITIATED_BROWSER_TAKEOVER,
+				properties: { is_login_request: true },
+			},
+			{
+				details: { type: 'userReturnedControl' as const, initiatedBy: 'agent' as const },
+				telemetryEvent: TELEMETRY_EVENT.INSTANCE_AI.USER_RETURNED_BROWSER_CONTROL,
+				properties: { initiated_by: 'assistant' },
+			},
+		])('reports the control event $details.type', ({ details, telemetryEvent, properties }) => {
+			const { provider, telemetry } = setup();
+
+			provider.onCloudBrowserSessionEvent(job, { ...details, ...session });
+
+			const { opened_with_saved_login: _saved, ...sessionOnly } = sessionProperties;
+			expect(telemetry.track).toHaveBeenCalledWith(telemetryEvent, {
+				...sessionOnly,
+				...properties,
+			});
+		});
+
 		it('reports no session of another agent', () => {
 			const { provider, telemetry } = setup();
 
