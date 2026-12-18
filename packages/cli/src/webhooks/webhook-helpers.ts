@@ -39,6 +39,7 @@ import type {
 	WorkflowExecuteMode,
 	IWorkflowExecutionDataProcess,
 	IWorkflowBase,
+	IRun,
 	WebhookResponseData,
 	IDestinationNode,
 	IUser,
@@ -1712,6 +1713,15 @@ export async function executeWebhook(
 						return runData;
 					}
 
+					// An HP Engine run never signals `responsePromise`: answer from the
+					// Respond to Webhook node's output in the run the engine returned.
+					if (responseMode === 'responseNode' && executionId && isExecutionIdHp(executionId)) {
+						if (!responder.hasResponded) {
+							responder.respondWith(hpRespondNodeResponse(workflowData, runData, responseCode));
+						}
+						return undefined;
+					}
+
 					// In v1 `responseNode` mode, `responsePromise` sends the response.
 					if (responseMode === 'responseNode' && responsePromise) {
 						await Promise.allSettled([responsePromise.promise]);
@@ -2060,4 +2070,31 @@ export function extractTracingContext(
 	if (baggage) tracingContext.baggage = baggage;
 
 	return tracingContext.traceparent || tracingContext.baggage ? tracingContext : undefined;
+}
+
+/**
+ * The response a Respond to Webhook node gave in an HP Engine run, read from its output
+ * items: the first item for `firstIncomingItem` (and body modes the engine already
+ * evaluated into its output), every item for `allIncomingItems`.
+ */
+function hpRespondNodeResponse(
+	workflowData: IWorkflowBase,
+	runData: IRun,
+	defaultCode: number,
+): { data: IDataObject | IDataObject[] | undefined; responseCode: number } {
+	const respondNode = workflowData.nodes.find(
+		(node) =>
+			node.type === 'n8n-nodes-base.respondToWebhook' &&
+			runData.data.resultData.runData[node.name] !== undefined,
+	);
+	if (!respondNode) return { data: undefined, responseCode: defaultCode };
+	const runs = runData.data.resultData.runData[respondNode.name];
+	const items: INodeExecutionData[] = runs[runs.length - 1]?.data?.main?.[0] ?? [];
+	const options = (respondNode.parameters.options ?? {}) as { responseCode?: unknown };
+	const responseCode =
+		typeof options.responseCode === 'number' ? options.responseCode : defaultCode;
+	if (respondNode.parameters.respondWith === 'allIncomingItems') {
+		return { data: items.map((item) => item.json), responseCode };
+	}
+	return { data: items[0]?.json, responseCode };
 }
