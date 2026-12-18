@@ -21,7 +21,7 @@ import { AgentChatController } from '../agent-chat.controller';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import { mockLogger } from '@n8n/backend-test-utils';
 import { testCluster } from './test-utils/cluster';
-import type { Publisher, Subscriber } from '@n8n/backend-services';
+import type { Publisher, Subscriber, TelemetryProxy } from '@n8n/backend-services';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import { AgentQueuedTestStreamService } from '../agent-queued-test-stream.service';
 import type { AgentStreamChannel } from '../queue/agent-stream-channel.service';
@@ -102,6 +102,8 @@ function makeController() {
 		agentExecutionOrchestratorService,
 		mock<N8NCheckpointStorage>(),
 		mock<SimulationSessionService>(),
+		mock<TelemetryProxy>(),
+		mockLogger(),
 	);
 
 	const messageQueue = mock<AgentMessageQueueService>();
