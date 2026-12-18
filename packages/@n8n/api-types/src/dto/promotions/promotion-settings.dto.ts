@@ -29,7 +29,7 @@ export type PromotionRequireApproval = z.infer<typeof promotionRequireApprovalSc
 
 const requireApproval = promotionRequireApprovalSchema.openapi({
 	description:
-		'Whether a promote needs a review. `whenConfigured`: each Promote environment uses its own review setting. `alwaysRequired`: every promote with a `gitlab` provider pushes a new branch and opens a merge request. A `git` provider has no reviews, so each Promote environment keeps its own setting.',
+		'Whether a promote needs a review. `whenConfigured`: each Promote environment with a `gitlab` provider uses its own review setting. `alwaysRequired`: every promote with a `gitlab` provider pushes a new branch and opens a merge request. A `git` provider has no reviews, so a promote with a `git` provider always pushes to the base branch.',
 });
 
 const reviewsEnabled = z.boolean().openapi({

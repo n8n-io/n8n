@@ -1,5 +1,6 @@
 import { Args, Flags } from '@oclif/core';
 
+import { GENERIC_GIT_REVIEW_WARNING, hasReviewSettingWithoutEffect } from './review-warning';
 import { BaseCommand } from '../../base-command';
 
 export default class PromotionEnvironmentUpdate extends BaseCommand {
@@ -24,7 +25,9 @@ export default class PromotionEnvironmentUpdate extends BaseCommand {
 		const { args, flags } = await this.parse(PromotionEnvironmentUpdate);
 		await this.execute(async () => {
 			const body = JSON.parse(this.readInput(flags)) as unknown;
-			this.output(await this.getClient(flags).updatePromotionEnvironment(args.id, body), flags);
+			const environment = await this.getClient(flags).updatePromotionEnvironment(args.id, body);
+			this.output(environment, flags);
+			if (hasReviewSettingWithoutEffect(environment)) this.logToStderr(GENERIC_GIT_REVIEW_WARNING);
 		});
 	}
 }

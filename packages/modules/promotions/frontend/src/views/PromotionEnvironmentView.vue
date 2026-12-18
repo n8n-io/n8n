@@ -125,19 +125,13 @@ const pageTitle = computed(() =>
 watch(pageTitle, (title) => documentTitle.set(title), { immediate: true });
 const providerId = computed(() => sharedProvider.value?.id ?? createdProviderId.value);
 const providerType = computed(() => sharedProvider.value?.type ?? pickedType.value);
-// "Always required" applies only to providers that can enforce a review.
-const isReviewLocked = computed(() =>
-	providerType.value && supportsPromotionReviews(providerType.value)
-		? isAlwaysRequired.value
-		: false,
+// Only a provider that supports reviews has the review setting.
+const hasReviewSetting = computed(
+	() => !!providerType.value && supportsPromotionReviews(providerType.value),
 );
+const isReviewLocked = computed(() => (hasReviewSetting.value ? isAlwaysRequired.value : false));
 const hasHostApi = computed(
 	() => !!providerType.value && isPromotionGitHostType(providerType.value),
-);
-const createBranchLabelKey = computed(() =>
-	hasHostApi.value
-		? 'settings.promotions.environment.form.createBranch.gitlab'
-		: 'settings.promotions.environment.form.createBranch.git',
 );
 const needsRepositorySelection = computed(
 	() => hasHostApi.value && !!form.remoteUrl && !form.repositoryPath,
@@ -561,16 +555,20 @@ onBeforeRouteLeave(() => {
 							/>
 
 							<N8nCheckbox
-								v-if="direction === 'promote' && !isReviewsOff"
+								v-if="direction === 'promote' && !isReviewsOff && hasReviewSetting"
 								:model-value="isReviewLocked === true || form.createBranchOnPromotion"
 								:disabled="isSaving || isReviewLocked === true"
 								data-test-id="promotion-environment-create-branch"
 								@update:model-value="form.createBranchOnPromotion = $event"
 							>
 								<template #label>
-									{{ i18n.baseText(createBranchLabelKey) }}
+									{{ i18n.baseText('settings.promotions.environment.form.createBranch.gitlab') }}
 									<N8nText :class="$style.hint" size="small" color="text-light">
-										{{ i18n.baseText(`${createBranchLabelKey}.description`) }}
+										{{
+											i18n.baseText(
+												'settings.promotions.environment.form.createBranch.gitlab.description',
+											)
+										}}
 									</N8nText>
 									<N8nText
 										v-if="isReviewLocked"

@@ -64,7 +64,10 @@ export const promotionGitPromoteSettingsSchema = z
 	.object({
 		schemaVersion: z.literal(1),
 		baseBranchName: branchNameSchema,
-		createBranchOnPromotion: z.boolean(),
+		createBranchOnPromotion: z.boolean().openapi({
+			description:
+				'When true, a promote with a `gitlab` provider pushes to a new branch created from `baseBranchName` and opens a merge request. A `git` provider has no reviews: the value is stored, but each promote pushes to `baseBranchName`. The instance review settings can override the value.',
+		}),
 	})
 	.strict();
 
