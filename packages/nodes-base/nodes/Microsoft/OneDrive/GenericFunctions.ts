@@ -15,7 +15,8 @@ import {
 	type IPollFunctions,
 	type RequestPath,
 } from 'n8n-workflow';
-import { validateUserTargetId } from '../GenericFunctions';
+import { getCurrentItemIndex, validateUserTargetId } from '../GenericFunctions';
+import { DRIVE_TARGET_CREDENTIAL_TYPES } from './constants';
 
 /**
  * Characters that OneDrive/SharePoint forbid in file names. Sending any of
@@ -61,7 +62,12 @@ export function validateOneDriveFileName(
 export type OneDriveCredentialType =
 	| 'microsoftOneDriveOAuth2Api'
 	| 'microsoftOAuth2Api'
-	| 'microsoftEntraServicePrincipalApi';
+	| (typeof DRIVE_TARGET_CREDENTIAL_TYPES)[number];
+
+/** True for the credentials that have no `/me` drive: the node then reads the "Access As" target. */
+export function usesDriveTarget(credentialType: OneDriveCredentialType): boolean {
+	return DRIVE_TARGET_CREDENTIAL_TYPES.some((type) => type === credentialType);
+}
 
 /**
  * Resolves which credential type the node is configured to use. Defaults to the
@@ -181,13 +187,15 @@ export function resolveDriveScopeRoot(
 	itemIndex = 0,
 ): RequestPath | undefined {
 	const credType = getOneDriveCredentialType.call(this);
-	if (credType !== 'microsoftEntraServicePrincipalApi') {
+	if (!usesDriveTarget(credType)) {
 		// OAuth2 credentials address the signed-in user's drive via `/me`.
 		return undefined;
 	}
 	const target = isPoll
 		? (this.getNodeParameter('resourceTarget', 'user') as string)
 		: (this.getNodeParameter('resourceTarget', itemIndex, 'user') as string);
+	// The Agent ID credential that acts as a user: the drive of that user (`/me`).
+	if (target === 'me') return undefined;
 	const id = isPoll
 		? (this.getNodeParameter(`${target}Target`, '', { extractValue: true }) as string)
 		: (this.getNodeParameter(`${target}Target`, itemIndex, '', { extractValue: true }) as string);
@@ -219,7 +227,7 @@ export async function microsoftApiRequest(
 	driveScopeRoot?: RequestPath,
 ): Promise<any> {
 	const credentialType = getOneDriveCredentialType.call(this);
-	const isServicePrincipal = credentialType === 'microsoftEntraServicePrincipalApi';
+	const isServicePrincipal = usesDriveTarget(credentialType);
 	const credentials = await this.getCredentials(credentialType);
 	const baseUrl = (
 		typeof credentials.graphApiBaseUrl === 'string' && credentials.graphApiBaseUrl !== ''
@@ -255,7 +263,15 @@ export async function microsoftApiRequest(
 		// through `requestWithAuthentication` (preAuthentication token mint +
 		// authenticate Bearer + core's single 401-retry, called exactly once here).
 		if (isServicePrincipal) {
-			return await this.helpers.requestWithAuthentication.call(this, credentialType, options);
+			// The item index lets core resolve a credential expression (the user token of
+			// the Agent ID credential) for the item that the node works on.
+			return await this.helpers.requestWithAuthentication.call(
+				this,
+				credentialType,
+				options,
+				undefined,
+				getCurrentItemIndex(this),
+			);
 		}
 		return await this.helpers.requestOAuth2.call(this, credentialType, options);
 	} catch (error) {

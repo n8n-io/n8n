@@ -345,6 +345,20 @@ export const fileFields: INodeProperties[] = [
 		},
 	},
 	{
+		displayName:
+			'Search needs a credential that acts as a user. It is not available when the Agent ID credential acts as the agent identity.',
+		name: 'searchAgentIdNotice',
+		type: 'notice',
+		default: '',
+		displayOptions: {
+			show: {
+				operation: ['search'],
+				resource: ['file'],
+				authentication: ['microsoftEntraAgentIdApi'],
+			},
+		},
+	},
+	{
 		displayName: 'Query',
 		name: 'query',
 		type: 'string',

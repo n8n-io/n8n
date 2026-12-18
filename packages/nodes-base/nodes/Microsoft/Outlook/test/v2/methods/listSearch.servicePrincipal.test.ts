@@ -54,6 +54,8 @@ describe('MicrosoftOutlookV2 - listSearch Service Principal mailbox rewrite', ()
 				method: 'GET',
 				uri: requestUrl`https://graph.microsoft.com/v1.0/users/user@example.com/mailFolders`,
 			}),
+			undefined,
+			0,
 		);
 		expect(result.results).toEqual([
 			expect.objectContaining({ name: 'Inbox', value: 'folder-inbox' }),

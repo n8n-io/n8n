@@ -12,7 +12,11 @@ import { NodeApiError, NodeConnectionTypes, NodeOperationError, requestPath } fr
 
 import { escapeODataValue } from '@utils/query-escaping';
 
-import { stampItemIndexOnError } from '../GenericFunctions';
+import {
+	isAppOnlyCredential,
+	setCurrentItemIndex,
+	stampItemIndexOnError,
+} from '../GenericFunctions';
 import { targetDescription } from './descriptions/TargetDescription';
 import { fileFields, fileOperations } from './FileDescription';
 import { folderFields, folderOperations } from './FolderDescription';
@@ -21,6 +25,7 @@ import {
 	microsoftApiRequest,
 	microsoftApiRequestAllItems,
 	resolveDriveScopeRoot,
+	usesDriveTarget,
 	validateOneDriveFileName,
 } from './GenericFunctions';
 
@@ -68,6 +73,15 @@ export class MicrosoftOneDrive implements INodeType {
 					},
 				},
 			},
+			{
+				name: 'microsoftEntraAgentIdApi',
+				required: true,
+				displayOptions: {
+					show: {
+						authentication: ['microsoftEntraAgentIdApi'],
+					},
+				},
+			},
 		],
 		properties: [
 			{
@@ -91,6 +105,12 @@ export class MicrosoftOneDrive implements INodeType {
 						value: 'microsoftEntraServicePrincipalApi',
 						description:
 							'App-only access via a Microsoft Entra app registration. Choose which user or drive to act on under "Access As".',
+					},
+					{
+						name: 'Microsoft Entra Agent ID',
+						value: 'microsoftEntraAgentIdApi',
+						description:
+							'Access as a Microsoft Entra agent identity. Choose which user or drive to act on under "Access As".',
 					},
 				],
 				default: 'microsoftOneDriveOAuth2Api',
@@ -132,7 +152,7 @@ export class MicrosoftOneDrive implements INodeType {
 		// The credential/auth selectors are `noDataExpression` (per-node); the target id
 		// itself is resolved per item inside the loop below.
 		const credentialType = getOneDriveCredentialType.call(this);
-		const isServicePrincipal = credentialType === 'microsoftEntraServicePrincipalApi';
+		const isServicePrincipal = usesDriveTarget(credentialType);
 
 		// Copy/Move under app-only need the destination drive. Resolving it can cost a
 		// `GET /<root>/drive?$select=id`, so resolve lazily and cache per scope root —
@@ -187,8 +207,28 @@ export class MicrosoftOneDrive implements INodeType {
 			return resolvedDriveId;
 		};
 
+		// App-only Microsoft Graph cannot search a drive. The Agent ID credential is
+		// app-only only when it acts as the agent identity.
+		const assertSearchAllowed = async (itemIndex: number, alternative: string) => {
+			if (!isServicePrincipal) return;
+			const credentials = await this.getCredentials(credentialType, itemIndex);
+			if (!isAppOnlyCredential(credentialType, credentials)) return;
+			const isAgentId = credentialType === 'microsoftEntraAgentIdApi';
+			throw new NodeOperationError(
+				this.getNode(),
+				isAgentId
+					? 'Search is not supported when the Agent ID credential acts as the agent identity'
+					: 'Search is not supported with the Service Principal credential',
+				{
+					itemIndex,
+					description: `App-only Microsoft Graph cannot search a drive. Use ${alternative}, or ${isAgentId ? 'a credential that acts as a user' : 'an OAuth2 credential'}.`,
+				},
+			);
+		};
+
 		for (let i = 0; i < length; i++) {
 			try {
+				setCurrentItemIndex(this, i);
 				// The target RLC accepts expressions, so resolve the app-only scope root per
 				// item — each item may address a different user/drive. `undefined` for OAuth2
 				// (uses /me). Resolving inside the try means a bad target on item N fails
@@ -357,23 +397,16 @@ export class MicrosoftOneDrive implements INodeType {
 					}
 					//https://docs.microsoft.com/en-us/onedrive/developer/rest-api/api/driveitem_search?view=odsp-graph-online
 					if (operation === 'search') {
-						if (isServicePrincipal) {
-							throw new NodeOperationError(
-								this.getNode(),
-								'Search is not supported with the Service Principal credential',
-								{
-									itemIndex: i,
-									description:
-										'App-only Microsoft Graph cannot search a drive. Use File: Get, or an OAuth2 credential.',
-								},
-							);
-						}
+						await assertSearchAllowed(i, 'File: Get');
 						const query = escapeODataValue(this.getNodeParameter('query', i));
 						responseData = await microsoftApiRequestAllItems.call(
 							this,
 							'value',
 							'GET',
 							requestPath`/root/search(q='${query}')`,
+							{},
+							{},
+							driveScopeRoot,
 						);
 						responseData = responseData.filter((item: IDataObject) => item.file);
 					}
@@ -526,23 +559,16 @@ export class MicrosoftOneDrive implements INodeType {
 					}
 					//https://docs.microsoft.com/en-us/onedrive/developer/rest-api/api/driveitem_search?view=odsp-graph-online
 					if (operation === 'search') {
-						if (isServicePrincipal) {
-							throw new NodeOperationError(
-								this.getNode(),
-								'Search is not supported with the Service Principal credential',
-								{
-									itemIndex: i,
-									description:
-										'App-only Microsoft Graph cannot search a drive. Use Folder: Get Children, or an OAuth2 credential.',
-								},
-							);
-						}
+						await assertSearchAllowed(i, 'Folder: Get Children');
 						const query = escapeODataValue(this.getNodeParameter('query', i));
 						responseData = await microsoftApiRequestAllItems.call(
 							this,
 							'value',
 							'GET',
 							requestPath`/root/search(q='${query}')`,
+							{},
+							{},
+							driveScopeRoot,
 						);
 						responseData = responseData.filter((item: IDataObject) => item.folder);
 					}

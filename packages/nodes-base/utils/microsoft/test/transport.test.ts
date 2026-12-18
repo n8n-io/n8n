@@ -4,6 +4,7 @@ import type { Mock, Mocked } from 'vitest';
 import { mockDeep } from 'vitest-mock-extended';
 
 import {
+	AGENT_ID_AUTH,
 	buildMicrosoftGraphPath,
 	createMicrosoftGraphTransport,
 	SERVICE_PRINCIPAL_AUTH,
@@ -541,6 +542,16 @@ describe('Microsoft Graph transport kernel', () => {
 			mockExecuteFunctions.getNodeParameter.mockReturnValue(SERVICE_PRINCIPAL_AUTH);
 
 			expect(getCredentialType.call(mockExecuteFunctions)).toBe(SERVICE_PRINCIPAL_AUTH);
+		});
+
+		it('should return the Agent ID credential when selected, and send the request with it', async () => {
+			mockExecuteFunctions.getNodeParameter.mockReturnValue(AGENT_ID_AUTH);
+			mockExecuteFunctions.getCredentials.mockResolvedValue({});
+			mockRequestWithAuthentication.mockResolvedValue({ value: [] });
+
+			expect(getCredentialType.call(mockExecuteFunctions)).toBe(AGENT_ID_AUTH);
+			await microsoftApiRequest.call(mockExecuteFunctions, 'GET', requestPath`/v1.0/me/chats`);
+			expect(mockRequestWithAuthentication).toHaveBeenCalledWith(AGENT_ID_AUTH, expect.anything());
 		});
 	});
 

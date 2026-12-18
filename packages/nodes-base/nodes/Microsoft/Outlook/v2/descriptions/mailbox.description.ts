@@ -20,7 +20,7 @@ export const mailboxRLC: INodeProperties = {
 	// Shared with the trigger: the action node evaluates this per input item; the
 	// trigger resolves it once per poll.
 	description:
-		'The mailbox the Service Principal should act on. In the action node this is evaluated per input item (an expression can target a different mailbox per item); the trigger resolves it once.',
+		'The mailbox the app-only credential should act on. In the action node this is evaluated per input item (an expression can target a different mailbox per item); the trigger resolves it once.',
 	modes: [
 		{
 			displayName: 'By ID',
@@ -32,7 +32,7 @@ export const mailboxRLC: INodeProperties = {
 	],
 	displayOptions: {
 		show: {
-			authentication: ['microsoftEntraServicePrincipalApi'],
+			authentication: ['microsoftEntraServicePrincipalApi', 'microsoftEntraAgentIdApi'],
 		},
 	},
 };

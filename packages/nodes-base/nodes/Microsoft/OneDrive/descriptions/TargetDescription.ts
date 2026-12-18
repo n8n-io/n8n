@@ -1,4 +1,19 @@
-import type { INodeProperties } from 'n8n-workflow';
+import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
+
+import { DRIVE_TARGET_CREDENTIAL_TYPES } from '../constants';
+
+const resourceTargetOptions: INodePropertyOptions[] = [
+	{
+		name: 'User',
+		value: 'user',
+		description: "Act on a user's OneDrive (by UPN or user ID)",
+	},
+	{
+		name: 'Drive',
+		value: 'drive',
+		description: 'Act on a specific drive (by drive ID)',
+	},
+];
 
 /**
  * App-only target selector. Service Principal (app-only) Microsoft Graph has no
@@ -17,23 +32,35 @@ export const resourceTargetParam: INodeProperties = {
 	name: 'resourceTarget',
 	type: 'options',
 	noDataExpression: true,
-	options: [
-		{
-			name: 'User',
-			value: 'user',
-			description: "Act on a user's OneDrive (by UPN or user ID)",
-		},
-		{
-			name: 'Drive',
-			value: 'drive',
-			description: 'Act on a specific drive (by drive ID)',
-		},
-	],
+	options: resourceTargetOptions,
 	default: 'user',
 	description: 'Which drive the Service Principal should act on (app-only has no personal drive)',
 	displayOptions: {
 		show: {
 			authentication: ['microsoftEntraServicePrincipalApi'],
+		},
+	},
+};
+
+/**
+ * The Agent ID credential can act as a user (its agent user, or a signed-in user).
+ * That user has a drive of its own, so this variant adds the `/me` target.
+ */
+export const agentIdResourceTargetParam: INodeProperties = {
+	...resourceTargetParam,
+	options: [
+		...resourceTargetOptions,
+		{
+			name: 'Signed-In User',
+			value: 'me',
+			description:
+				'Act on the OneDrive of the user that the credential acts as. Not available when the credential acts as the agent identity.',
+		},
+	],
+	description: 'Which drive the agent should act on',
+	displayOptions: {
+		show: {
+			authentication: ['microsoftEntraAgentIdApi'],
 		},
 	},
 };
@@ -59,7 +86,7 @@ export const userTargetRLC: INodeProperties = {
 		'The user whose OneDrive the Service Principal should act on. Evaluated per input item, so an expression can target a different user for each item.',
 	displayOptions: {
 		show: {
-			authentication: ['microsoftEntraServicePrincipalApi'],
+			authentication: [...DRIVE_TARGET_CREDENTIAL_TYPES],
 			resourceTarget: ['user'],
 		},
 	},
@@ -86,7 +113,7 @@ export const driveTargetRLC: INodeProperties = {
 		'The drive the Service Principal should act on. Evaluated per input item, so an expression can target a different drive for each item.',
 	displayOptions: {
 		show: {
-			authentication: ['microsoftEntraServicePrincipalApi'],
+			authentication: [...DRIVE_TARGET_CREDENTIAL_TYPES],
 			resourceTarget: ['drive'],
 		},
 	},
@@ -95,6 +122,7 @@ export const driveTargetRLC: INodeProperties = {
 /** The full set of app-only target params, spread into the action node. */
 export const targetDescription: INodeProperties[] = [
 	resourceTargetParam,
+	agentIdResourceTargetParam,
 	userTargetRLC,
 	driveTargetRLC,
 ];
@@ -105,6 +133,7 @@ export const targetDescription: INodeProperties[] = [
  */
 export const triggerTargetDescription: INodeProperties[] = [
 	resourceTargetParam,
+	agentIdResourceTargetParam,
 	{
 		...userTargetRLC,
 		description:

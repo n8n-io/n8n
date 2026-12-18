@@ -265,6 +265,7 @@
       "dist/credentials/MicrosoftAzureMonitorOAuth2Api.credentials.js",
       "dist/credentials/MicrosoftDataverseOAuth2Api.credentials.js",
       "dist/credentials/MicrosoftDynamicsOAuth2Api.credentials.js",
+      "dist/credentials/MicrosoftEntraAgentIdApi.credentials.js",
       "dist/credentials/MicrosoftEntraOAuth2Api.credentials.js",
       "dist/credentials/MicrosoftEntraServicePrincipalApi.credentials.js",
       "dist/credentials/MicrosoftExcelOAuth2Api.credentials.js",

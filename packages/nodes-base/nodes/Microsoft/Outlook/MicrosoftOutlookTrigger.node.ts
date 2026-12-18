@@ -78,6 +78,15 @@ When this trigger feeds an action that creates records (tasks, rows, tickets, me
 					},
 				},
 			},
+			{
+				name: 'microsoftEntraAgentIdApi',
+				required: true,
+				displayOptions: {
+					show: {
+						authentication: ['microsoftEntraAgentIdApi'],
+					},
+				},
+			},
 		],
 		polling: true,
 		inputs: [],
@@ -102,6 +111,12 @@ When this trigger feeds an action that creates records (tasks, rows, tickets, me
 						value: 'microsoftEntraServicePrincipalApi',
 						description:
 							'App-only access via a Microsoft Entra app registration. Choose which mailbox to act on under "Mailbox".',
+					},
+					{
+						name: 'Microsoft Entra Agent ID',
+						value: 'microsoftEntraAgentIdApi',
+						description:
+							'Access as a Microsoft Entra agent identity. Choose which mailbox to act on under "Mailbox".',
 					},
 				],
 				default: 'microsoftOutlookOAuth2Api',

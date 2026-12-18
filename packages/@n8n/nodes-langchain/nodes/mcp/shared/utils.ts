@@ -25,6 +25,7 @@ import {
 	NodeOperationError,
 	shouldRefreshMcpOAuth2Token,
 } from 'n8n-workflow';
+import { getAgentAccessToken } from 'n8n-nodes-base/dist/credentials/MicrosoftEntraAgentIdApi.credentials';
 
 import {
 	isMcpOAuth2Authentication,
@@ -433,6 +434,11 @@ export async function getAuthHeaders(
 		return Object.keys(headers).length > 0 ? { headers, credentials } : { credentials };
 	}
 
+	if (authentication === 'microsoftEntraAgentIdApi') {
+		const credentials = await ctx.getCredentials<ICredentialDataDecryptedObject>(authentication);
+		return { headers: await getEntraAgentIdHeaders(credentials), credentials };
+	}
+
 	let credentialType: string;
 	if (isMcpOAuth2Authentication(authentication)) {
 		credentialType = authentication;
@@ -461,6 +467,20 @@ export async function getAuthHeaders(
 
 	const headers = getMcpAuthHeaders(authentication, credentials);
 	return Object.keys(headers).length > 0 ? { headers, credentials } : { credentials };
+}
+
+// ponytail: gets a new token for every MCP client and does not store it on the credential
+// row, so each tool listing and each execution costs two or three token requests. The MCP
+// nodes do not run a credential's `preAuthentication`. Upgrade path: a core helper that
+// runs it (and saves the token) for consumers outside the HTTP request helpers.
+async function getEntraAgentIdHeaders(
+	credentials: ICredentialDataDecryptedObject,
+	headers: Record<string, string> = {},
+) {
+	const otherHeaders = Object.fromEntries(
+		Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'authorization'),
+	);
+	return { ...otherHeaders, Authorization: `Bearer ${await getAgentAccessToken(credentials)}` };
 }
 
 /**
@@ -597,7 +617,9 @@ export async function connectMcpClientForCredential(
 			? async (h) => await tryRefreshOAuth2Token(ctx, config.authentication, h)
 			: isMcpAiGatewayAuthentication(config.authentication)
 				? async (h) => await tryRefreshAiGatewayToken(ctx, config.authentication, h)
-				: undefined,
+				: config.authentication === 'microsoftEntraAgentIdApi' && credentials
+					? async (h) => await getEntraAgentIdHeaders(credentials, h)
+					: undefined,
 		signal: config.signal,
 	});
 }

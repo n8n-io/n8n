@@ -6,6 +6,7 @@ import {
 } from 'n8n-workflow';
 
 import * as file from './file';
+import { setCurrentItemIndex } from '../../../GenericFunctions';
 import * as item from './item';
 import * as list from './list';
 import type { MicrosoftSharePointType } from './node.type';
@@ -29,6 +30,7 @@ export async function router(this: IExecuteFunctions): Promise<INodeExecutionDat
 
 	for (let i = 0; i < items.length; i++) {
 		try {
+			setCurrentItemIndex(this, i);
 			switch (sharePointTypeData.resource) {
 				case 'file':
 					if (!(sharePointTypeData.operation in file)) {

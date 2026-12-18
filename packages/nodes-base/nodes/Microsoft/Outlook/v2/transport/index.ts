@@ -15,10 +15,22 @@ import { NodeOperationError, isResourceLocatorValue, requestPath, requestUrl } f
 
 import { prepareApiError, validateMailbox } from '../helpers/utils';
 
+// Credentials that get an app-only token: Microsoft Graph has no `/me` for them.
+const APP_ONLY_CREDENTIAL_TYPES = [
+	'microsoftEntraServicePrincipalApi',
+	'microsoftEntraAgentIdApi',
+] as const;
+
+type AppOnlyCredentialType = (typeof APP_ONLY_CREDENTIAL_TYPES)[number];
+
 export type OutlookCredentialType =
 	| 'microsoftOutlookOAuth2Api'
 	| 'microsoftOAuth2Api'
-	| 'microsoftEntraServicePrincipalApi';
+	| AppOnlyCredentialType;
+
+function isAppOnlyCredentialType(value: unknown): value is AppOnlyCredentialType {
+	return APP_ONLY_CREDENTIAL_TYPES.some((type) => type === value);
+}
 
 /**
  * Resolves which credential type the node is configured to use. Defaults to the
@@ -32,8 +44,7 @@ export function getOutlookCredentialType(
 ): OutlookCredentialType {
 	const authentication = this.getNodeParameter('authentication', 0);
 	if (authentication === 'microsoftOAuth2Api') return 'microsoftOAuth2Api';
-	if (authentication === 'microsoftEntraServicePrincipalApi')
-		return 'microsoftEntraServicePrincipalApi';
+	if (isAppOnlyCredentialType(authentication)) return authentication;
 	return 'microsoftOutlookOAuth2Api';
 }
 
@@ -53,7 +64,7 @@ export function resolveMailbox(
 	credentialType: OutlookCredentialType,
 	itemIndex: number,
 ): string | undefined {
-	if (credentialType !== 'microsoftEntraServicePrincipalApi') return undefined;
+	if (!isAppOnlyCredentialType(credentialType)) return undefined;
 	// loadOptions'/poll's getNodeParameter has no itemIndex arg (only execute does), so
 	// the { extractValue: true } overload can't be shared across all three contexts.
 	// Read the raw param and take the id-mode RLC value directly (this RLC has no
@@ -140,6 +151,10 @@ export async function microsoftApiRequest(
 			this,
 			credentialType,
 			uri ? { ...options, uri } : options,
+			undefined,
+			// Lets core resolve a credential expression (the user token of the Agent ID
+			// credential) for the item that the node works on.
+			itemIndex,
 		);
 	} catch (error) {
 		if (
