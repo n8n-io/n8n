@@ -290,6 +290,50 @@ describe('WorkflowTriggerLeaseHolder', () => {
 		await secondHeld;
 	});
 
+	it('starts its node again only after the late start of an earlier lease of the node is disarmed', async () => {
+		const finishStart = blockOnce(registry.addTriggers);
+		const held = holder.hold(lease);
+		await vi.waitFor(() => expect(registry.addTriggers).toHaveBeenCalledTimes(1));
+		lease.abort();
+		await held;
+
+		const next = leaseFor(nodeId);
+		const finishLateDisarm = blockOnce(registry.removeTriggers);
+		const nextHeld = holder.hold(next);
+		await flushPending();
+		finishStart();
+		await vi.waitFor(() => expectOwnNodeDisarmed());
+		await flushPending();
+
+		expect(registry.addTriggers).toHaveBeenCalledTimes(1);
+
+		finishLateDisarm();
+		await untilReady(next);
+		expect(registry.removeTriggers.mock.invocationCallOrder[0]).toBeLessThan(
+			registry.addTriggers.mock.invocationCallOrder[1],
+		);
+		next.abort();
+		await nextHeld;
+		expect(registry.removeTriggers).toHaveBeenCalledTimes(2);
+	});
+
+	it('returns without arming when its lease aborts while the late start of an earlier lease of the node is pending', async () => {
+		blockOnce(registry.addTriggers);
+		const held = holder.hold(lease);
+		await vi.waitFor(() => expect(registry.addTriggers).toHaveBeenCalledTimes(1));
+		lease.abort();
+		await held;
+
+		const next = leaseFor(nodeId);
+		const nextHeld = holder.hold(next);
+		await flushPending();
+		next.abort();
+
+		await expect(nextHeld).resolves.toBeUndefined();
+		expect(registry.addTriggers).toHaveBeenCalledTimes(1);
+		expect(next.ready).not.toHaveBeenCalled();
+	});
+
 	it.each([
 		['succeeds', () => {}],
 		['fails', () => registry.removeTriggers.mockRejectedValue(new Error('close failed'))],
