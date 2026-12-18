@@ -24,9 +24,9 @@ describe('getEngineV2BuildRules', () => {
 			'of version 3 or later. It runs every sub-node of the AI Agent except these',
 		);
 		expect(line).toContain('with every SDK helper: `@n8n/n8n-nodes-langchain.toolWorkflow`');
-		expect(line).toContain(
-			'every node whose type matches `n8n-nodes-base.*HitlTool` (`*` is any text)',
-		);
+		expect(line).toContain('`@n8n/n8n-nodes-langchain.chatHitlTool`');
+		expect(line).not.toContain('HitlTool` (`*` is any text)');
+		expect(line).not.toContain('agentTool');
 		expect(line).toContain('`memory()`: every node');
 		expect(line).toContain(
 			'`tool()`: every node whose type starts with `@n8n/n8n-nodes-langchain.vectorStore`',
