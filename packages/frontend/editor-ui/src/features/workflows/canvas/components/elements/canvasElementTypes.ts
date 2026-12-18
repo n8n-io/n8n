@@ -3,7 +3,9 @@ import type { EdgeProps, NodeProps } from '@xyflow/vue';
 import { defineComponent, inject, markRaw, provide } from 'vue';
 import type { InjectionKey, SlotsType, VNode } from 'vue';
 import {
+	CANVAS_EDGE_TYPE,
 	CANVAS_NODE_GROUP_TYPE,
+	CANVAS_NODE_TYPE,
 	type CanvasConnection,
 	type CanvasGroupNode,
 	type CanvasNode,
@@ -26,12 +28,7 @@ export const CanvasElementSlotsKey: InjectionKey<CanvasElementSlotFunctions> =
  */
 export const CanvasElementSlots = defineComponent({
 	name: 'CanvasElementSlots',
-	slots: Object as SlotsType<{
-		default: () => VNode[];
-		node: (props: NodeProps<CanvasNode>) => VNode[];
-		group: (props: NodeProps<CanvasGroupNode>) => VNode[];
-		edge: (props: EdgeProps<CanvasConnection>) => VNode[];
-	}>,
+	slots: Object as SlotsType<Required<CanvasElementSlotFunctions> & { default: () => VNode[] }>,
 	setup(_, { slots }) {
 		provide(CanvasElementSlotsKey, slots);
 		return () => slots.default?.();
@@ -71,10 +68,10 @@ const CanvasEdgeType = defineComponent({
 });
 
 export const CANVAS_NODE_TYPES = {
-	'canvas-node': markRaw(CanvasNodeType),
+	[CANVAS_NODE_TYPE]: markRaw(CanvasNodeType),
 	[CANVAS_NODE_GROUP_TYPE]: markRaw(CanvasNodeGroupType),
 };
 
 export const CANVAS_EDGE_TYPES = {
-	'canvas-edge': markRaw(CanvasEdgeType),
+	[CANVAS_EDGE_TYPE]: markRaw(CanvasEdgeType),
 };

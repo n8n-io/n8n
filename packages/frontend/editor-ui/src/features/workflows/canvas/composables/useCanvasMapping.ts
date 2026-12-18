@@ -15,7 +15,12 @@ import type {
 	CanvasNodeData,
 	NodeExecutionSnapshot,
 } from '../canvas.types';
-import { CanvasConnectionMode, CanvasNodeRenderType } from '../canvas.types';
+import {
+	CANVAS_EDGE_TYPE,
+	CANVAS_NODE_TYPE,
+	CanvasConnectionMode,
+	CanvasNodeRenderType,
+} from '../canvas.types';
 import type { CanvasNodeGroupView } from './useCanvasNodeGroupView';
 import {
 	buildCollapsedGroupByNodeId,
@@ -206,7 +211,7 @@ export function useCanvasMapping({
 
 			return {
 				id: node.id,
-				type: 'canvas-node',
+				type: CANVAS_NODE_TYPE,
 				position: applyOffset(node.position, offset),
 				data,
 				...(stickyStyle && {
@@ -226,7 +231,7 @@ export function useCanvasMapping({
 		return remapped.map((connection) => ({
 			...connection,
 			data: getConnectionData(connection),
-			type: 'canvas-edge',
+			type: CANVAS_EDGE_TYPE,
 			label: getConnectionLabel(connection),
 			markerEnd: MarkerType.ArrowClosed,
 		}));
