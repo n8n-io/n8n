@@ -276,25 +276,51 @@ export class HpEngineClient {
 	}
 
 	/**
-	 * Compiles and hot-deploys a workflow to `wfrt-rs` if its content hash changed.
+	 * Hot-deploys a workflow to `wfrt-rs` if its content hash changed.
+	 *
+	 * Sends the workflow JSON, which `wfrt-rs` compiles with the real node graph. A raw
+	 * `.wfbc` deploy is registered as a single synthetic "Webhook -> Main" plan, so the
+	 * engine would record two fake steps instead of the workflow's nodes.
 	 */
 	async ensureWorkflowDeployed(workflowData: IWorkflowBase): Promise<void> {
 		const remoteWorkflowId = this.toRemoteWorkflowId(workflowData.id);
-		const { hash, wfbc } = await this.compileWorkflow(workflowData);
+		const workflowJson = JSON.stringify({
+			id: remoteWorkflowId,
+			name: workflowData.name,
+			nodes: workflowData.nodes,
+			connections: workflowData.connections,
+			settings: workflowData.settings ?? {},
+		});
+		const hash = createHash('sha256').update(workflowJson).digest('hex');
 		if (this.deployedVersionByWorkflow.get(remoteWorkflowId) === hash) {
 			return;
 		}
-		await this.deployWorkflow(remoteWorkflowId, wfbc);
+		await this.deployWorkflowJson(remoteWorkflowId, workflowJson);
 		await this.setWorkflowActive(remoteWorkflowId, true);
 		this.deployedVersionByWorkflow.set(remoteWorkflowId, hash);
 	}
 
 	async deployWorkflow(workflowId: string, wfbc: Uint8Array): Promise<HpDeployWorkflowResult> {
+		return await this.postDeploy(workflowId, new Uint8Array(wfbc), 'application/octet-stream');
+	}
+
+	async deployWorkflowJson(
+		workflowId: string,
+		workflowJson: string,
+	): Promise<HpDeployWorkflowResult> {
+		return await this.postDeploy(workflowId, workflowJson, 'application/json');
+	}
+
+	private async postDeploy(
+		workflowId: string,
+		body: BodyInit,
+		contentType: string,
+	): Promise<HpDeployWorkflowResult> {
 		const response = await this.fetchAdmin(
 			'POST',
 			`/_admin/deploy/${encodeURIComponent(workflowId)}`,
-			new Uint8Array(wfbc),
-			'application/octet-stream',
+			body,
+			contentType,
 		);
 		const text = await response.text();
 		if (!response.ok) {
