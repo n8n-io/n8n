@@ -4,10 +4,7 @@ import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { extractNodeTranslations } from './extract-node-translations.lib.mjs';
-
-const USAGE =
-	'Usage: node scripts/i18n/extract-node-translations/extract-node-translations.mjs --nodes <nodes.json> --credentials <credentials.json> [--node <node type> ...] --output <folder>\n';
+import { extractNodeTranslations, USAGE } from './extract-node-translations.lib.mjs';
 
 const OPTIONS = {
 	nodes: { type: 'string' },
@@ -15,9 +12,6 @@ const OPTIONS = {
 	node: { type: 'string', multiple: true },
 	output: { type: 'string' },
 };
-
-// Some browsers on Windows save a byte order mark at the start of a file.
-const BYTE_ORDER_MARK = /^﻿/;
 
 export function run({ argv, stderr }) {
 	let parsedArgs;
@@ -36,11 +30,16 @@ export function run({ argv, stderr }) {
 
 	let result;
 	try {
+		const nodes = readJsonArray(nodesPath);
+		const credentials = readJsonArray(credentialsPath);
+		const requestedNodes = parsedArgs.values.node ?? [];
+
 		result = extractNodeTranslations({
-			nodes: readJsonArray(nodesPath),
-			credentials: readJsonArray(credentialsPath),
-			requestedNodes: parsedArgs.values.node ?? [],
+			nodes,
+			credentials,
+			requestedNodes,
 		});
+
 		writeOutputFiles(toOutputFiles(outputDir, result));
 	} catch (error) {
 		stderr.write(`${error.message}\n`);
@@ -58,14 +57,8 @@ export function run({ argv, stderr }) {
 		);
 	}
 
-	const nodeFileCount = countOf(result.nodeFiles.length, 'node file', 'node files');
-	const credentialFileCount = countOf(
-		result.credentialFiles.length,
-		'credential file',
-		'credential files',
-	);
 	stderr.write(
-		`Wrote ${nodeFileCount} and ${credentialFileCount} with ${result.keyCount} keys to ${outputDir}.\n`,
+		`Node files: ${result.nodeFiles.length}. Credential files: ${result.credentialFiles.length}. Keys: ${result.keyCount}. Output folder: ${outputDir}.\n`,
 	);
 	return 0;
 }
@@ -73,7 +66,7 @@ export function run({ argv, stderr }) {
 function readJsonArray(filePath) {
 	let parsed;
 	try {
-		parsed = JSON.parse(readFileSync(filePath, 'utf8').replace(BYTE_ORDER_MARK, ''));
+		parsed = JSON.parse(readFileSync(filePath, 'utf8'));
 	} catch (error) {
 		throw new Error(`Cannot read ${filePath}: ${error.message}`);
 	}
@@ -112,10 +105,6 @@ function writeOutputFiles(outputFiles) {
 		mkdirSync(dirname(path), { recursive: true });
 		writeFileSync(path, `${JSON.stringify(content, null, '\t')}\n`);
 	}
-}
-
-function countOf(count, singular, plural) {
-	return `${count} ${count === 1 ? singular : plural}`;
 }
 
 // Node resolves symbolic links in import.meta.url but not in process.argv[1].

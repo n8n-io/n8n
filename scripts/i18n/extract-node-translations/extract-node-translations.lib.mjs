@@ -1,7 +1,14 @@
+export const USAGE =
+	'Usage: node scripts/i18n/extract-node-translations/extract-node-translations.mjs --nodes <nodes.json> --credentials <credentials.json> [--node <node type> ...] --output <folder>\n';
+
 const HITL_TOOL_SUFFIX = 'HitlTool';
 const TOOL_SUFFIX = 'Tool';
 const MAX_SIMILAR_NODE_TYPES = 3;
 const MAX_SIMILAR_DISTANCE = 3;
+
+const PARAMETER_TEXT_FIELDS = ['description', 'placeholder', 'hint'];
+const OPTION_TEXT_FIELDS = ['description', 'action'];
+const BUTTON_TEXT_FIELDS = ['multipleValueButtonText', 'addOptionalFieldButtonText'];
 
 function groupByNodeType(nodes) {
 	const nodeVersionsByType = new Map();
@@ -91,7 +98,6 @@ function toLocalName(type) {
 	return type.slice(type.lastIndexOf('.') + 1).toLowerCase();
 }
 
-// The script has no dependencies, so it cannot import a distance function.
 function levenshteinDistance(a, b) {
 	let previousRow = Array.from({ length: b.length + 1 }, (_, index) => index);
 
@@ -112,26 +118,40 @@ function levenshteinDistance(a, b) {
 }
 
 export function buildNodeTranslationFile(versions) {
-	const header = new TextCollector();
-	const nodeView = new TextCollector();
+	const header = new Map();
+	const nodeView = new Map();
 
+	// Differing default names will be added to the header for translation.
+	const hasDifferentDefaultName = versions.some(
+		(version) =>
+			typeof version.defaults?.name === 'string' && version.defaults.name !== version.displayName,
+	);
+
+	// Gather the header and parameter texts from each version.
 	for (const version of versions) {
-		header.add('displayName', version.displayName);
-		header.add('description', version.description);
-	}
-	collectDefaultNameTexts(versions, header);
+		addTextToMap(header, 'displayName', version.displayName);
+		addTextToMap(header, 'description', version.description);
 
-	for (const version of versions) {
-		collectPropertyTexts(version.properties ?? [], nodeView);
+		if (hasDifferentDefaultName) {
+			addTextToMap(header, 'defaultName', version.defaults?.name);
+		}
+
+		for (const property of version.properties ?? []) {
+			collectProperty(property, nodeView, property.name);
+		}
 	}
 
-	return { header: header.toSortedEntries(), nodeView: nodeView.toSortedEntries() };
+	return { header: toTranslationEntries(header), nodeView: toTranslationEntries(nodeView) };
 }
 
 export function buildCredentialTranslationFile(credential) {
-	const collector = new TextCollector();
-	collectPropertyTexts(credential.properties ?? [], collector);
-	return collector.toSortedEntries();
+	const credentialTexts = new Map();
+
+	for (const property of credential.properties) {
+		collectProperty(property, credentialTexts, property.name);
+	}
+
+	return toTranslationEntries(credentialTexts);
 }
 
 /**
@@ -152,23 +172,6 @@ function findToolBaseType(type, nodeVersionsByType) {
 	}
 
 	return undefined;
-}
-
-/**
- * The key defaultName gives the name of a new node on the canvas. A version without it uses the
- * translated display name. That works only when the default name equals the display name in
- * every version, so the key is needed as soon as one version differs.
- */
-function collectDefaultNameTexts(versions, headerCollector) {
-	const hasDifferentDefaultName = versions.some(
-		(version) =>
-			typeof version.defaults?.name === 'string' && version.defaults.name !== version.displayName,
-	);
-	if (!hasDifferentDefaultName) return;
-
-	for (const version of versions) {
-		headerCollector.add('defaultName', version.defaults?.name);
-	}
 }
 
 /**
@@ -283,20 +286,6 @@ function matchesCredentialFilters(
 	});
 }
 
-function countKeys(nodeFiles, credentialFiles) {
-	const nodeKeyCount = nodeFiles.reduce(
-		(count, { content }) =>
-			count + Object.keys(content.header).length + Object.keys(content.nodeView).length,
-		0,
-	);
-	const credentialKeyCount = credentialFiles.reduce(
-		(count, { content }) => count + Object.keys(content).length,
-		0,
-	);
-
-	return nodeKeyCount + credentialKeyCount;
-}
-
 /**
  * Returns the translation files of the selected node types and of the credential types that they
  * use. Without requested nodes, every node type that is not a tool variant is selected.
@@ -324,46 +313,50 @@ export function extractNodeTranslations({ nodes, credentials, requestedNodes = [
 		}))
 		.filter(({ content }) => Object.keys(content).length > 0);
 
+	// Count the keys in the node and credential files to report back to the user.
+	const nodeKeyCount = nodeFiles.reduce(
+		(count, { content }) =>
+			count + Object.keys(content.header).length + Object.keys(content.nodeView).length,
+		0,
+	);
+	const credentialKeyCount = credentialFiles.reduce(
+		(count, { content }) => count + Object.keys(content).length,
+		0,
+	);
+
 	return {
 		nodeFiles,
 		credentialFiles,
 		triggerHints,
 		missingCredentialTypes: missing,
-		keyCount: countKeys(nodeFiles, credentialFiles),
+		keyCount: nodeKeyCount + credentialKeyCount,
 	};
 }
 
-// The code below copies the key rules of packages/cli/src/services/locales/node-translations.ts.
-// The script runs from a checkout without a build, so it cannot import the TypeScript reader.
-// Keep these rules the same as the reader.
-
-const PARAMETER_TEXT_FIELDS = ['description', 'placeholder', 'hint'];
-const OPTION_TEXT_FIELDS = ['description', 'action'];
-const BUTTON_TEXT_FIELDS = ['multipleValueButtonText', 'addOptionalFieldButtonText'];
-
-/** Collects the English texts of each key. One key can have more than one English text. */
-class TextCollector {
-	#textsByKey = new Map();
-
-	add(key, english) {
-		if (typeof english !== 'string') {
-			return;
-		}
-
-		if (!this.#textsByKey.has(key)) {
-			this.#textsByKey.set(key, new Set());
-		}
-		this.#textsByKey.get(key).add(english);
+/** Records an English text for a key. One key can have more than one English text. */
+function addTextToMap(textsByKey, key, english) {
+	if (typeof english !== 'string') {
+		return;
 	}
 
-	toSortedEntries() {
-		const keys = [...this.#textsByKey.keys()].sort();
-		const entries = keys
-			.map((key) => [key, toEntryValue(this.#textsByKey.get(key))])
-			.filter(([, value]) => value !== undefined);
-
-		return Object.fromEntries(entries);
+	if (!textsByKey.has(key)) {
+		textsByKey.set(key, new Set());
 	}
+	textsByKey.get(key).add(english);
+}
+
+function toTranslationEntries(textsByKey) {
+	const sortedTextsByKey = [...textsByKey.entries()].sort(([keyA], [keyB]) => {
+		if (keyA < keyB) return -1;
+		if (keyA > keyB) return 1;
+		return 0;
+	});
+
+	const entries = sortedTextsByKey
+		.map(([key, texts]) => [key, toEntryValue(texts)])
+		.filter(([, value]) => value !== undefined);
+
+	return Object.fromEntries(entries);
 }
 
 function toEntryValue(texts) {
@@ -383,44 +376,37 @@ function toEntryValue(texts) {
 	return Object.fromEntries(nonEmptyTexts.map((text) => [text, text]));
 }
 
-function collectPropertyTexts(properties, collector) {
-	for (const property of properties) {
-		collectProperty(property, collector, property.name);
-	}
-}
+function collectProperty(property, textsByKey, key) {
+	addTextToMap(textsByKey, `${key}.displayName`, property.displayName);
 
-function collectProperty(property, collector, key) {
-	collector.add(`${key}.displayName`, property.displayName);
 	for (const field of PARAMETER_TEXT_FIELDS) {
-		collector.add(`${key}.${field}`, property[field]);
+		addTextToMap(textsByKey, `${key}.${field}`, property[field]);
 	}
+
 	for (const field of BUTTON_TEXT_FIELDS) {
-		collector.add(`${key}.${field}`, property.typeOptions?.[field]);
+		addTextToMap(textsByKey, `${key}.${field}`, property.typeOptions?.[field]);
 	}
 
 	for (const option of property.options ?? []) {
-		collectOption(option, collector, key);
-	}
-}
+		// Option is INodePropertyCollection type
+		if ('values' in option) {
+			const optionsKey = `${key}.options.${option.name}`;
+			addTextToMap(textsByKey, `${optionsKey}.displayName`, option.displayName);
 
-function collectOption(option, collector, parameterKey) {
-	if ('values' in option) {
-		const key = `${parameterKey}.options.${option.name}`;
-		collector.add(`${key}.displayName`, option.displayName);
-		for (const value of option.values ?? []) {
-			collectProperty(value, collector, `${key}.values.${value.name}`);
+			for (const value of option.values ?? []) {
+				collectProperty(value, textsByKey, `${optionsKey}.values.${value.name}`);
+			}
+		} else if ('value' in option) {
+			// Option is INodePropertyOptions type
+			const optionsKey = `${key}.options.${option.value}`;
+			addTextToMap(textsByKey, `${optionsKey}.displayName`, option.name);
+
+			for (const field of OPTION_TEXT_FIELDS) {
+				addTextToMap(textsByKey, `${optionsKey}.${field}`, option[field]);
+			}
+		} else {
+			// Option is INodeProperties type, can be treated as a nested property.
+			collectProperty(option, textsByKey, `${key}.options.${option.name}`);
 		}
-		return;
 	}
-
-	if ('value' in option) {
-		const key = `${parameterKey}.options.${option.value}`;
-		collector.add(`${key}.displayName`, option.name);
-		for (const field of OPTION_TEXT_FIELDS) {
-			collector.add(`${key}.${field}`, option[field]);
-		}
-		return;
-	}
-
-	collectProperty(option, collector, `${parameterKey}.options.${option.name}`);
 }

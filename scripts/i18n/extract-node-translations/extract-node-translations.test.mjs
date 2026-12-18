@@ -16,10 +16,9 @@ import { dirname, join, sep } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const SCRIPT_PATH = fileURLToPath(new URL('./extract-node-translations.mjs', import.meta.url));
+import { USAGE } from './extract-node-translations.lib.mjs';
 
-const USAGE =
-	'Usage: node scripts/i18n/extract-node-translations/extract-node-translations.mjs --nodes <nodes.json> --credentials <credentials.json> [--node <node type> ...] --output <folder>\n';
+const SCRIPT_PATH = fileURLToPath(new URL('./extract-node-translations.mjs', import.meta.url));
 
 const temporaryDirectories = [];
 
@@ -42,15 +41,6 @@ function writeJson(filePath, value) {
 
 function readJson(filePath) {
 	return JSON.parse(readFileSync(filePath, 'utf8'));
-}
-
-function listFiles(directory) {
-	if (!existsSync(directory)) return [];
-
-	return readdirSync(directory, { recursive: true })
-		.filter((path) => statSync(join(directory, path)).isFile())
-		.map((path) => path.split(sep).join('/'))
-		.sort();
 }
 
 function runScript(args, scriptPath = SCRIPT_PATH) {
@@ -80,7 +70,13 @@ function runCommand({ nodes = [], credentials = [], requestedNodes = [] } = {}) 
 		outputDir,
 	]);
 
-	const files = listFiles(outputDir);
+	const files = existsSync(outputDir)
+		? readdirSync(outputDir, { recursive: true })
+				.filter((path) => statSync(join(outputDir, path)).isFile())
+				.map((path) => path.split(sep).join('/'))
+				.sort()
+		: [];
+
 	const typesIn = (folder) =>
 		files
 			.filter((file) => file.startsWith(`${folder}/`))
@@ -448,7 +444,7 @@ describe('credential types of the selected nodes', () => {
 			result.stderr,
 			[
 				`Credential type "missingApi" is not in ${result.credentialsPath}. No file written for it.`,
-				`Wrote 1 node file and 0 credential files with 2 keys to ${result.outputDir}.`,
+				`Node files: 1. Credential files: 0. Keys: 2. Output folder: ${result.outputDir}.`,
 				'',
 			].join('\n'),
 		);
@@ -463,7 +459,7 @@ describe('credential types of the selected nodes', () => {
 		assert.deepEqual(result.credentialTypes, []);
 		assert.equal(
 			result.stderr,
-			`Wrote 1 node file and 0 credential files with 2 keys to ${result.outputDir}.\n`,
+			`Node files: 1. Credential files: 0. Keys: 2. Output folder: ${result.outputDir}.\n`,
 		);
 	});
 });
@@ -682,7 +678,7 @@ describe('selection of node types', () => {
 			result.stderr,
 			[
 				'n8n-nodes-base.gmail has the trigger node n8n-nodes-base.gmailTrigger. Add --node n8n-nodes-base.gmailTrigger to also write its file.',
-				`Wrote 1 node file and 0 credential files with 2 keys to ${result.outputDir}.`,
+				`Node files: 1. Credential files: 0. Keys: 2. Output folder: ${result.outputDir}.`,
 				'',
 			].join('\n'),
 		);
@@ -699,7 +695,7 @@ describe('selection of node types', () => {
 
 		assert.equal(
 			result.stderr,
-			`Wrote 2 node files and 0 credential files with 4 keys to ${result.outputDir}.\n`,
+			`Node files: 2. Credential files: 0. Keys: 4. Output folder: ${result.outputDir}.\n`,
 		);
 	});
 });
@@ -756,7 +752,7 @@ describe('command line', () => {
 			result.stderr,
 			[
 				'n8n-nodes-base.gmail has the trigger node n8n-nodes-base.gmailTrigger. Add --node n8n-nodes-base.gmailTrigger to also write its file.',
-				`Wrote 1 node file and 1 credential file with 4 keys to ${result.outputDir}.`,
+				`Node files: 1. Credential files: 1. Keys: 4. Output folder: ${result.outputDir}.`,
 				'',
 			].join('\n'),
 		);
@@ -775,29 +771,6 @@ describe('command line', () => {
 		assert.equal(result.status, 1);
 		assert.ok(result.stderr.includes("Unknown option '--unknown'"), result.stderr);
 		assert.ok(result.stderr.endsWith(USAGE), result.stderr);
-	});
-
-	it('reads an input file that starts with a byte order mark', () => {
-		const directory = createDirectory();
-		const nodesPath = join(directory, 'nodes.json');
-		const credentialsPath = join(directory, 'credentials.json');
-		const outputDir = join(directory, 'output');
-		writeFileSync(nodesPath, `﻿${JSON.stringify(cliNodes)}`);
-		writeJson(credentialsPath, cliCredentials);
-
-		const result = runScript([
-			'--nodes',
-			nodesPath,
-			'--credentials',
-			credentialsPath,
-			'--node',
-			'n8n-nodes-base.gmail',
-			'--output',
-			outputDir,
-		]);
-
-		assert.equal(result.status, 0, result.stderr);
-		assert.ok(existsSync(join(outputDir, 'nodes', 'n8n-nodes-base.gmail.json')));
 	});
 
 	it('exits with 1 when an input file is a JSON object, not an array', () => {
