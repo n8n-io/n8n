@@ -26,8 +26,7 @@ export async function initErrorReporting(): Promise<void> {
 		await Container.get(ErrorReporter).init({
 			serverType: instanceTypeFromArgv(process.argv),
 			dsn: backendDsn,
-			// Use the same fallback as the editor config in `Start.generateConfigTags`
-			environment: environment || 'development',
+			environment,
 			release: `n8n@${N8N_VERSION}`,
 			serverName: deploymentName,
 			releaseDate: N8N_RELEASE_DATE,
