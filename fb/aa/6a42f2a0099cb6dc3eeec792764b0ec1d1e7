@@ -1,0 +1,32 @@
+packages/quality/testing/engine-parity/README.md
+  h_8fb27e0cdf6d1e 35,64-65,71-74,90
+packages/quality/testing/engine-parity/src/oracle/normalize.ts
+  h_8fb27e0cdf6d1e 22,105-110
+packages/quality/testing/engine-parity/src/runners/v1-runner.test.ts
+  h_8fb27e0cdf6d1e 4,44-56
+packages/quality/testing/engine-parity/src/grammar/grammar.test.ts
+  h_8fb27e0cdf6d1e 51-68,102-110,187-197
+packages/quality/testing/engine-parity/src/parity.test.ts
+  h_8fb27e0cdf6d1e 1-10,11-15,16-17,18-35,36-45
+packages/quality/testing/engine-parity/src/parity.ts
+  h_8fb27e0cdf6d1e 87-94
+packages/quality/testing/engine-parity/src/runners/code-runner.test.ts
+  h_8fb27e0cdf6d1e 1-48
+packages/quality/testing/engine-parity/src/runners/code-runner.ts
+  h_8fb27e0cdf6d1e 73-79
+packages/quality/testing/engine-parity/src/grammar/catalog/code.ts
+  h_8fb27e0cdf6d1e 23
+packages/quality/testing/engine-parity/src/grammar/expressions.ts
+  h_8fb27e0cdf6d1e 45-48,57,88,91,97-99,102-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fbaa6a42f2a0099cb6dc3eeec792764b0ec1d1e7",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
