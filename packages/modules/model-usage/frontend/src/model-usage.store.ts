@@ -84,20 +84,23 @@ export const useModelUsageStore = defineStore('modelUsage', () => {
 	}
 
 	/**
-	 * Loads a page of calls of the loaded range, with `change` merged into the current page. While a
-	 * new range loads, it does nothing: the new range starts on its first page anyway.
+	 * Loads a page of calls of the loaded range, with `change` merged into the current page. The
+	 * page changes only when its calls load, so the table never shows a page without its rows. While
+	 * a new range loads, it does nothing: the new range starts on its first page anyway.
 	 */
 	async function loadCalls(change: Partial<CallsPage> = {}) {
 		if (!range.value || loading.value) return;
-		callsPage.value = { ...callsPage.value, ...change };
+		const page = { ...callsPage.value, ...change };
 		const request = ++callsRequest;
 		callsLoading.value = true;
 		try {
 			const response = await getModelUsageCalls(rootStore.restApiContext, {
 				...range.value,
-				...callsPage.value,
+				...page,
 			});
-			if (request === callsRequest) calls.value = response;
+			if (request !== callsRequest) return;
+			callsPage.value = page;
+			calls.value = response;
 		} catch (error) {
 			if (request === callsRequest) throw error;
 		} finally {

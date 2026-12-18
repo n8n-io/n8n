@@ -135,6 +135,17 @@ describe('useModelUsageStore', () => {
 		expect(store.callsPage.skip).toBe(0);
 	});
 
+	it('keeps the shown page and its calls when the next page fails', async () => {
+		const store = useModelUsageStore();
+		await store.loadRange(7);
+		vi.mocked(getModelUsageCalls).mockRejectedValueOnce(new Error('down'));
+
+		await expect(store.loadCalls({ skip: 25, sortBy: 'durationMs' })).rejects.toThrow('down');
+
+		expect(store.callsPage).toMatchObject({ skip: 0, sortBy: 'finishedAt' });
+		expect(store.calls.count).toBe(3);
+	});
+
 	it('does nothing for a page of calls before a range is loaded', async () => {
 		await useModelUsageStore().loadCalls({ skip: 25 });
 
