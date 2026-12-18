@@ -497,7 +497,12 @@ function buildToolGuardrailApprovalContext(
 ): ToolGuardrailApprovalContext | undefined {
 	const tools = options.config.config?.guardrails?.tools ?? [];
 	const main = options.config.config?.guardrails?.main ?? [];
-	if (!tools.some((g) => g.response === 'approval') && !main.some((g) => g.response === 'approval'))
+	const budgetAlert = options.config.config?.guardrails?.budget?.alertConfigurationId;
+	if (
+		!tools.some((g) => g.response === 'approval') &&
+		!main.some((g) => g.response === 'approval') &&
+		budgetAlert === undefined
+	)
 		return undefined;
 	return {
 		agentId: options.memoryOwnerAgentId,

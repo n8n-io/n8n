@@ -300,8 +300,10 @@ describe('AgentGuardrailModal', () => {
 	it('validates on submit instead of disabling save, and keeps the form open on failure', async () => {
 		const wrapper = mountModal();
 
-		// Save stays enabled; a submit with no keywords saves nothing and
-		// names the problem.
+		// An invalid form mutes the action but does not disable it: a submit
+		// with no keywords saves nothing and names the problem.
+		expect(saveButton(wrapper).attributes('disabled')).toBeUndefined();
+		expect(saveButton(wrapper).attributes('class')).toContain('saveMuted');
 		await saveButton(wrapper).trigger('click');
 		expect(wrapper.emitted('save')).toBeUndefined();
 
@@ -313,6 +315,8 @@ describe('AgentGuardrailModal', () => {
 		expect(wrapper.get('[data-testid="agent-guardrail-keywords-tag"]').text()).toContain(
 			'internal',
 		);
+		// A valid form shows the action at full strength.
+		expect(saveButton(wrapper).attributes('class')).not.toContain('saveMuted');
 		await saveButton(wrapper).trigger('click');
 		expect(wrapper.emitted('save')).toHaveLength(1);
 	});
@@ -379,6 +383,12 @@ describe('AgentGuardrailModal', () => {
 		await saveButton(wrapper).trigger('click');
 		expect(wrapper.emitted('save')).toBeUndefined();
 		expect(wrapper.text()).toContain('agents.builder.guardrails.validation.tools');
+
+		// The switch and the picker share one bordered card.
+		const card = wrapper.get('[data-testid="agent-guardrail-tools-card"]');
+		expect(card.attributes('class')).toContain('toolsCard');
+		expect(card.find('[data-testid="agent-guardrail-tools-all"]').exists()).toBe(true);
+		expect(card.find('[data-testid="agent-guardrail-tools-picker"]').exists()).toBe(true);
 
 		// The picker lists node and workflow tools with a stable id; the legacy
 		// workflow without one is skipped.
@@ -560,20 +570,6 @@ describe('AgentGuardrailModal', () => {
 
 		await saveButton(wrapper).trigger('click');
 		expect(wrapper.emitted('save')).toBeUndefined();
-	});
-
-	it('always shows the native-tools callout below the tool selection', () => {
-		const wrapper = mountModal();
-
-		const callout = wrapper.find('[data-testid="agent-guardrail-tools-callout"]');
-		expect(callout.exists()).toBe(true);
-		expect(callout.text()).toContain('agents.builder.guardrails.tools.callout');
-		// Below the tool selection, inside the trigger group.
-		const toolsRadio = wrapper.get('[data-testid="agent-guardrail-tools-all"]');
-		expect(
-			toolsRadio.element.compareDocumentPosition(callout.element) &
-				Node.DOCUMENT_POSITION_FOLLOWING,
-		).toBeTruthy();
 	});
 
 	it('offers only the responses the kind allows: model kinds never redact', () => {
@@ -940,12 +936,10 @@ describe('AgentGuardrailModal', () => {
 
 			expect(wrapper.find('[data-testid="agent-guardrail-tools-all"]').exists()).toBe(false);
 			expect(wrapper.find('[data-testid="agent-guardrail-tools-picker"]').exists()).toBe(false);
-			expect(wrapper.find('[data-testid="agent-guardrail-tools-callout"]').exists()).toBe(false);
 
 			await setEvent(wrapper, 'beforeTool', true);
 
 			expect(wrapper.find('[data-testid="agent-guardrail-tools-all"]').exists()).toBe(true);
-			expect(wrapper.find('[data-testid="agent-guardrail-tools-callout"]').exists()).toBe(true);
 		});
 
 		it('hides the tools switch when editing a model-only guardrail', () => {
@@ -959,7 +953,6 @@ describe('AgentGuardrailModal', () => {
 			});
 
 			expect(wrapper.find('[data-testid="agent-guardrail-tools-all"]').exists()).toBe(false);
-			expect(wrapper.find('[data-testid="agent-guardrail-tools-callout"]').exists()).toBe(false);
 			expect(
 				(
 					wrapper.get('[data-testid="agent-guardrail-event-before"] input')

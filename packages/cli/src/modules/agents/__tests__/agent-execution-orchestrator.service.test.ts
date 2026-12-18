@@ -3284,6 +3284,62 @@ describe('AgentExecutionOrchestratorService', () => {
 		);
 	});
 
+	it('routes the monthly budget alert to the review on a Public API turn', async () => {
+		const { service, executionService, runtimeCacheService } = makeService();
+		executionService.canUsePublicApiThread.mockResolvedValue(true);
+		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }], undefined, {
+			enabled: true,
+			monthlyBudgetUsd: 20,
+			alertThresholdPercent: 80,
+			alertConfigurationId: 'rev-1',
+		});
+		const approvalContext = {
+			agentId,
+			projectId,
+			published: true,
+			integrations: [],
+			configurations: [{ id: 'rev-1', name: 'Review', method: 'workflow', workflowId: 'wf-9' }],
+		};
+		Object.assign(runtime, { guardrailApproval: approvalContext });
+		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+
+		await collect(
+			service.executeForPublicApiPublished({
+				agentId,
+				projectId,
+				user,
+				message: 'Hello',
+				memory: { threadId: 'thread-1', resourceId: 'public-api:user-1' },
+			}),
+		);
+
+		const options = runtime.agent.stream.mock.calls[0][1] as RunOptions & ExecutionOptions;
+		const hook = options.guardrails?.hooks.find((candidate) => candidate.after);
+		if (!hook?.before || !hook.after) throw new Error('Expected a budget guardrail hook');
+		const ctx = {
+			callId: 'call-1',
+			model: 'anthropic/claude-sonnet-5-5',
+			source: 'turn' as const,
+			input: '',
+		};
+		await hook.before(ctx);
+		// 17 crosses the alert line of 16 (80% of 20).
+		await hook.after(ctx, { promptTokens: 1, completionTokens: 1, totalTokens: 2, cost: 17 });
+
+		// The review delivery reads the month spend first, so it lands a tick later.
+		await vi.waitFor(() => {
+			expect(Container.get(AgentBudgetAlertService).notifyMonthlyThreshold).toHaveBeenCalledWith(
+				expect.objectContaining({
+					agentId,
+					alertThresholdPercent: 80,
+					alertConfigurationId: 'rev-1',
+					approvalContext,
+					monthlyBudgetUsd: 20,
+				}),
+			);
+		});
+	});
+
 	it('rejects a Public API turn with a foreign thread or memory scope', async () => {
 		const { service, executionService, runtimeCacheService } = makeService();
 		executionService.canUsePublicApiThread.mockResolvedValue(true);

@@ -9,7 +9,6 @@ import type {
 } from '@n8n/api-types';
 import {
 	N8nButton,
-	N8nCallout,
 	N8nCheckbox,
 	N8nDropdownMenu,
 	N8nIcon,
@@ -508,7 +507,6 @@ function onRemove() {
 <template>
 	<AgentModal
 		:open="open"
-		size="medium"
 		:title="name"
 		:title-placeholder="i18n.baseText('agents.builder.guardrails.name.placeholder')"
 		:editable-title="!disabled"
@@ -517,7 +515,7 @@ function onRemove() {
 		@update:title="name = $event"
 	>
 		<div :class="$style.content">
-			<div :class="$style.group" data-testid="agent-guardrail-config-group">
+			<div :class="$style.kindCard" data-testid="agent-guardrail-config-group">
 				<div :class="$style.field" data-testid="agent-guardrail-type-field">
 					<div :class="$style.inlineRow">
 						<N8nText size="medium" bold>
@@ -872,10 +870,15 @@ function onRemove() {
 					/>
 				</div>
 
+				<div :class="$style.divider" aria-hidden="true" />
+
 				<div :class="$style.field" data-testid="agent-guardrail-events">
 					<N8nText size="medium" bold>
 						{{ i18n.baseText('agents.builder.guardrails.events.label') }}
 						<N8nText color="primary" bold size="small">*</N8nText>
+					</N8nText>
+					<N8nText size="small" :color="eventsError ? 'danger' : undefined" :class="$style.hint">
+						{{ i18n.baseText('agents.builder.guardrails.events.hint') }}
 					</N8nText>
 					<div :class="$style.events">
 						<N8nCheckbox
@@ -888,12 +891,11 @@ function onRemove() {
 							@update:model-value="setEvent(event.id, $event === true)"
 						/>
 					</div>
-					<N8nText size="small" :color="eventsError ? 'danger' : undefined" :class="$style.hint">
-						{{ i18n.baseText('agents.builder.guardrails.events.hint') }}
-					</N8nText>
 				</div>
 
-				<div v-if="hasToolEvent" :class="$style.field">
+				<div v-if="hasToolEvent" :class="$style.divider" aria-hidden="true" />
+
+				<div v-if="hasToolEvent" :class="$style.toolsCard" data-testid="agent-guardrail-tools-card">
 					<div :class="$style.switchRow">
 						<div :class="$style.switchLabel">
 							<N8nText size="medium" bold>
@@ -914,7 +916,11 @@ function onRemove() {
 							@update:model-value="toolScope = $event ? 'all' : 'selected'"
 						/>
 					</div>
-					<template v-if="toolScope === 'selected'">
+					<div
+						v-if="toolScope === 'selected'"
+						:class="$style.toolSelection"
+						data-testid="agent-guardrail-tools-selection"
+					>
 						<N8nText size="small" :class="$style.hint">
 							{{ i18n.baseText('agents.builder.guardrails.tools.selectedHint') }}
 						</N8nText>
@@ -949,17 +955,8 @@ function onRemove() {
 						>
 							{{ i18n.baseText('agents.builder.guardrails.validation.tools') }}
 						</N8nText>
-					</template>
+					</div>
 				</div>
-
-				<N8nCallout
-					v-if="hasToolEvent"
-					theme="info"
-					slim
-					data-testid="agent-guardrail-tools-callout"
-				>
-					{{ i18n.baseText('agents.builder.guardrails.tools.callout') }}
-				</N8nCallout>
 			</div>
 		</div>
 
@@ -978,6 +975,7 @@ function onRemove() {
 			<N8nButton
 				variant="solid"
 				:disabled="disabled"
+				:class="{ [$style.saveMuted]: !disabled && !canSave }"
 				data-testid="agent-guardrail-save"
 				@click="onSave"
 			>
@@ -995,13 +993,13 @@ function onRemove() {
 .content {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--sm);
+	gap: var(--spacing--xl);
 }
 
 .field {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--2xs);
+	gap: var(--spacing--sm);
 }
 
 /* Element Plus natively selects a focused select's label, so the app-wide
@@ -1012,35 +1010,42 @@ function onRemove() {
 	background-color: transparent;
 }
 
-/* An outlined group of related fields, per the modal wireframe: the guardrail
-   type groups with its kind options, the run events group with the tool
-   scope. */
+/* The type row and the kind fields share one card. The line between them stays inside it. */
+.kindCard {
+	display: flex;
+	flex-direction: column;
+	border: var(--border);
+	border-radius: var(--radius--md);
+
+	> .field {
+		padding: var(--spacing--sm);
+	}
+}
+
+/* Stacks the trigger fields with the later blocks. */
 .group {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
-	padding: var(--spacing--sm);
-	border: var(--border);
-	border-radius: var(--radius--md);
 }
 
 .divider {
 	flex: initial;
-	height: 1px;
+	height: var(--border-width);
 	background-color: var(--border-color--subtle);
-	margin-inline: calc(var(--spacing--sm) * -1);
 }
 
 .events {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--2xs);
+	gap: var(--spacing--sm);
 }
 
 .kindOptions {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--2xs);
+	padding: var(--spacing--sm);
 }
 
 /* Label left, control right: the type field is one row, per the wireframe. */
@@ -1091,6 +1096,23 @@ function onRemove() {
 	width: 100%;
 }
 
+/* The tools switch and the picker share one bordered card. */
+.toolsCard {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
+	border: var(--border);
+	border-radius: var(--radius--md);
+	padding: var(--spacing--sm);
+}
+
+/* The picker's hint, select, and error group tighter than the card gap. */
+.toolSelection {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--2xs);
+}
+
 /* Element Plus sizes the pills of a large multiple select as tall boxes with
    equal padding on every side. Slim them so the horizontal padding outweighs
    the vertical, matching the N8nTag pill shape. */
@@ -1108,5 +1130,11 @@ function onRemove() {
 .addReview {
 	margin-top: var(--spacing--3xs);
 	align-self: flex-start;
+}
+
+/* The save stays clickable so submit can show the validation errors, but an
+   invalid form mutes it to the disabled look. */
+.saveMuted {
+	opacity: 0.5;
 }
 </style>
