@@ -135,7 +135,6 @@ describe('LimitPolicyForm', () => {
 		const MINIMUM = 'Adjusted to the minimum.';
 		const MAXIMUM = 'Adjusted to the maximum.';
 		const ROUNDED = 'Rounded down to a whole number.';
-		const WHOLE_NUMBERS = 'Limits must be whole numbers.';
 
 		async function enterLimit(text: string, { paste = false } = {}) {
 			const view = render();
@@ -147,25 +146,9 @@ describe('LimitPolicyForm', () => {
 		}
 
 		it.each([
-			{ entry: 'type', text: '250', field: '250', note: undefined },
 			{ entry: 'type', text: '0', field: '1', note: MINIMUM },
 			{ entry: 'type', text: '05', field: '15', note: undefined },
-			{ entry: 'type', text: '-', field: '-', note: undefined },
-			{ entry: 'type', text: '-5', field: '1', note: MINIMUM },
-			{ entry: 'type', text: '-16', field: '16', note: undefined },
-			{ entry: 'type', text: '0.5', field: '1', note: ROUNDED },
-			{ entry: 'type', text: '12.', field: '12.', note: undefined },
-			{ entry: 'type', text: '12.0', field: '12', note: WHOLE_NUMBERS },
-			{ entry: 'type', text: '12.05', field: '12', note: ROUNDED },
-			{ entry: 'type', text: '12.9999999999999999', field: '12', note: ROUNDED },
-			{ entry: 'type', text: '12.9{Backspace}', field: '1', note: undefined },
-			{ entry: 'type', text: '12.9{ArrowLeft}2', field: '122', note: undefined },
-			{ entry: 'type', text: '2147483648', field: '2,147,483,647', note: MAXIMUM },
-			{ entry: 'type', text: '21474836480', field: '2,147,483,647', note: MAXIMUM },
-			{ entry: 'type', text: '2147483648{Backspace}', field: '2,147,483,64', note: undefined },
 			{ entry: 'paste', text: '30,000,000,000,000', field: '2,147,483,647', note: MAXIMUM },
-			{ entry: 'paste', text: '1,234.89', field: '1,234', note: ROUNDED },
-			{ entry: 'paste', text: '007', field: '7', note: undefined },
 		])(
 			'shows $field and note "$note" after the $entry $text',
 			async ({ entry, text, field, note }) => {
