@@ -103,9 +103,6 @@ describe('a cancel between the suspend and the start of an awaited sub-execution
 						first = false;
 						executionCancelled.resolve();
 						await startAttempted.promise;
-					} else {
-						// A later call comes from the step handler, after the refused start.
-						startAttempted.resolve();
 					}
 					await cancelPendingSteps(id);
 				});
