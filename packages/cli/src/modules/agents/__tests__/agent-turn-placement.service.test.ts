@@ -211,9 +211,11 @@ describe('AgentTurnPlacement', () => {
 			const { placement } = setup({ mainMaxTurns: 1 });
 			const first = await placement.claimQueued('preview', recent());
 			expect(first).toBeDefined();
-			expect(await placement.claimQueued('system', recent())).toBeUndefined();
+			// One message, checked twice: a held message keeps its place, so a newer one would wait.
+			const queuedAt = recent();
+			expect(await placement.claimQueued('system', queuedAt)).toBeUndefined();
 			first?.release();
-			expect(await mayClaim(placement, 'system', recent())).toBe(true);
+			expect(await mayClaim(placement, 'system', queuedAt)).toBe(true);
 		});
 
 		it('holds a turn when the memory of this main is high', async () => {
