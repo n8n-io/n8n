@@ -32,3 +32,8 @@ enforced by Oxlint, Vize, and Stylelint; `@n8n/code-health` enforces `@/` over
 - **Dialogs & tests:** inside `N8nDialog`, prefer `:teleported="false"` on
   Element Plus popovers/selects. Render components in tests with
   `createComponentRenderer`.
+- **Where new code goes:** load `n8n:frontend-architecture` before you add a
+  component, view, composable, store, API or utils file, or add state, a
+  request or a feature that a user can see to an existing file, also when the
+  request does not mention structure. Do not load it for a local fix, a styling
+  change, a copy change or a rename.
