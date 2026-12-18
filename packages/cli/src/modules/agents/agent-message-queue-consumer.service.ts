@@ -156,8 +156,9 @@ export class AgentMessageQueueConsumer {
 	private async dispatch(threadId: string): Promise<void> {
 		if (!this.placement.dispatchEnabled || !(await this.placement.workersAvailable())) return;
 		try {
-			const kind = await this.repository.findNextPendingKind(threadId);
-			if (!kind || !this.placement.isWorkerKind(kind)) return;
+			const next = await this.repository.findNextPending(threadId);
+			// Chat platform messages go to workers only for the platforms that placement allows.
+			if (!next || !this.placement.isWorkerKind(next.kind, next.platform)) return;
 			await this.turnQueue.enqueueDrain(threadId, DRAIN_PRIORITY);
 		} catch (error) {
 			// The leader scan sends it again, and after the fallback wait a main runs it.

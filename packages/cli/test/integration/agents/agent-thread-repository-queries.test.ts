@@ -15,6 +15,7 @@ import { AgentMessageQueueRepository } from '@/modules/agents/repositories/agent
 import { AgentMessageRepository } from '@/modules/agents/repositories/agent-message.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentThreadGrantRepository } from '@/modules/agents/repositories/agent-thread-grant.repository';
+import type { AgentQueueDispatch } from '@/modules/agents/types/agent-queued-message';
 
 import { createMember } from '../shared/db/users';
 
@@ -429,6 +430,41 @@ describe('Agent thread repository queries for system agents', () => {
 
 			expect(await grantRepo.findKeys(thread.id)).toEqual(new Set(['tool-b']));
 			expect(await grantRepo.findKeys(other.id)).toEqual(new Set(['tool-a']));
+		});
+	});
+
+	describe('AgentMessageQueueRepository.findNextPending', () => {
+		async function enqueue(threadId: string, source: string, dispatch: AgentQueueDispatch) {
+			const message = await messageRepo.createInput(
+				{
+					threadId,
+					resourceId: ownerId,
+					content: { role: 'user', content: [{ type: 'text', text: 'Input' }] },
+					origin: { source },
+				},
+				{},
+			);
+			return await queueRepo.enqueue(threadId, message.id, dispatch, {});
+		}
+
+		it('returns the chat platform of a chat platform message, so placement can send it to a worker', async () => {
+			const thread = await createThread();
+			// Only `kind` matters here. The rest of an integration dispatch is not read.
+			const integration = { kind: 'integration' } as unknown as AgentQueueDispatch;
+			await enqueue(thread.id, 'slack', integration);
+
+			expect(await queueRepo.findNextPending(thread.id)).toEqual({
+				kind: 'integration',
+				platform: 'slack',
+			});
+		});
+
+		it('returns only the kind of other messages, and nothing for an empty thread', async () => {
+			const thread = await createThread();
+			expect(await queueRepo.findNextPending(thread.id)).toBeNull();
+
+			await enqueue(thread.id, 'system', { kind: 'system' });
+			expect(await queueRepo.findNextPending(thread.id)).toEqual({ kind: 'system' });
 		});
 	});
 

@@ -77,6 +77,7 @@ import { AgentTurnTimeoutError } from '../agent-turn-timeout.error';
 import type { AgentMainMemory } from '../queue/agent-main-memory.service';
 import { AgentQueueMetrics } from '../queue/agent-queue-metrics';
 import { AgentTurnGate } from '../queue/agent-turn-gate.service';
+import { MAX_TURN_DEPTH, runDetached } from '../queue/agent-turn-nesting';
 
 function makeGate(mainMaxTurns = 20): AgentTurnGate {
 	return new AgentTurnGate(mock<AgentsConfig>({ mainMaxTurns }), new AgentQueueMetrics(), {
@@ -1571,6 +1572,52 @@ describe('AgentWorkflowExecutionService', () => {
 			finish();
 			await execution;
 			expect(gate.turnsHere()).toBe(0);
+		});
+
+		it('lets a turn in a detached approval run wait for room of its own', async () => {
+			const gate = makeGate();
+			const waitForRoom = vi.spyOn(gate, 'waitForRoom');
+			const { service, reconstructionService } = makeService({ gate });
+			reconstructionService.reconstructFromResolvedSource.mockResolvedValue(
+				makeRuntime([{ type: 'finish', finishReason: 'stop' }]),
+			);
+
+			await runDetached(
+				async () =>
+					await service.executeInlineForWorkflow(
+						inlinePayload,
+						'hello',
+						'execution-1',
+						'thread-1',
+						projectId,
+					),
+			);
+
+			expect(waitForRoom).toHaveBeenCalledWith('background');
+		});
+
+		it('stops a loop between an agent and its approval workflow at the depth limit', async () => {
+			const { service, reconstructionService } = makeService();
+			reconstructionService.reconstructFromResolvedSource.mockResolvedValue(
+				makeRuntime([{ type: 'finish', finishReason: 'stop' }]),
+			);
+			const turn = async () =>
+				await service.executeInlineForWorkflow(
+					inlinePayload,
+					'hello',
+					'execution-1',
+					'thread-1',
+					projectId,
+				);
+			// Agent → approval workflow → agent → …: each turn starts the next approval run detached.
+			const loop = async (level: number): Promise<unknown> =>
+				await runDetached(async () =>
+					level === MAX_TURN_DEPTH ? await turn() : await loop(level + 1),
+				);
+
+			await expect(loop(1)).rejects.toThrow(`more than ${MAX_TURN_DEPTH} levels deep`);
+			// Below the limit, a turn in a detached run still runs.
+			await expect(runDetached(turn)).resolves.toBeDefined();
 		});
 
 		it('runs the embedded skills and never calls the skill service', async () => {
