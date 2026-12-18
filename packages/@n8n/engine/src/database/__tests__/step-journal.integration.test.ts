@@ -79,7 +79,7 @@ describe('workflow_step_journal (integration)', () => {
 		const repo = dataSource.getRepository(WorkflowStepJournal);
 		const query = vi.spyOn(repo, 'query');
 
-		await new TypeOrmStepJournalStore(repo).appendEntries(executionId, stepId, 2, [
+		const round = await new TypeOrmStepJournalStore(repo).appendEntries(executionId, stepId, 2, [
 			{ call: 1 },
 			'text',
 			null,
@@ -87,6 +87,7 @@ describe('workflow_step_journal (integration)', () => {
 		]);
 
 		expect(query).toHaveBeenCalledTimes(1);
+		expect(round).toBe(0);
 		const entries = await loadEntries(executionId);
 		expect(entries.map(({ payload }) => payload)).toEqual([{ call: 1 }, 'text', null, [1, 2]]);
 		expect(entries.map(({ stepId: id, attempt, round }) => ({ id, attempt, round }))).toEqual(
@@ -157,8 +158,9 @@ describe('workflow_step_journal (integration)', () => {
 		const repo = dataSource.getRepository(WorkflowStepJournal);
 		const query = vi.spyOn(repo, 'query');
 
-		await new TypeOrmStepJournalStore(repo).appendEntries(executionId, stepId, 1, []);
+		const round = await new TypeOrmStepJournalStore(repo).appendEntries(executionId, stepId, 1, []);
 
+		expect(round).toBeNull();
 		expect(query).not.toHaveBeenCalled();
 		expect(await loadEntries(executionId)).toEqual([]);
 	});
@@ -172,8 +174,8 @@ describe('workflow_step_journal (integration)', () => {
 		const rounds = dataSource.getRepository(WorkflowStepRound);
 		await rounds.save(rounds.create({ stepId, executionId, round: 0, actions: [], payload: {} }));
 
-		await journalStore().appendEntries(executionId, stepId, 1, [{ call: 1 }]);
-		await journalStore().appendEntries(executionId, otherStepId, 1, [{ call: 2 }]);
+		expect(await journalStore().appendEntries(executionId, stepId, 1, [{ call: 1 }])).toBe(1);
+		expect(await journalStore().appendEntries(executionId, otherStepId, 1, [{ call: 2 }])).toBe(0);
 
 		const entries = await loadEntries(executionId);
 		expect(entries.map(({ stepId: id, round }) => ({ id, round }))).toEqual([

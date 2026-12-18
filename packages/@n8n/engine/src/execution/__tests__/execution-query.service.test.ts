@@ -8,6 +8,7 @@ import type {
 	ExecutionView,
 	ExecutionProgressView,
 	ExecutionWithStepsView,
+	StepJournalEntryView,
 	StepView,
 } from '../execution-view-store';
 
@@ -20,6 +21,8 @@ function makeViewStore(overrides: Partial<ExecutionViewStore> = {}): ExecutionVi
 		loadExecutionWithStepsView: vi.fn(),
 		loadLatestExecutionWithStepsView: vi.fn(),
 		loadExecutionProgressView: vi.fn(),
+		loadStepView: vi.fn(),
+		loadStepJournal: vi.fn().mockResolvedValue([]),
 		...overrides,
 	};
 }
@@ -140,5 +143,39 @@ describe('ExecutionQueryService', () => {
 			progress,
 		);
 		expect(viewStore.loadExecutionProgressView).toHaveBeenCalledWith('exec-1');
+	});
+
+	it('getStep loads and returns the step view', async () => {
+		const step = { id: 'step-a' } as StepView;
+		const viewStore = makeViewStore({ loadStepView: vi.fn().mockResolvedValue(step) });
+
+		await expect(new ExecutionQueryService(viewStore).getStep('exec-1', 'step-a')).resolves.toBe(
+			step,
+		);
+		expect(viewStore.loadStepView).toHaveBeenCalledWith('exec-1', 'step-a');
+	});
+
+	it('getStep returns undefined when the execution has no such step', async () => {
+		const viewStore = makeViewStore({ loadStepView: vi.fn().mockResolvedValue(undefined) });
+
+		await expect(
+			new ExecutionQueryService(viewStore).getStep('exec-1', 'step-a'),
+		).resolves.toBeUndefined();
+	});
+
+	it('getStepJournal loads the entries that match the filter', async () => {
+		const entries = [{ id: 'entry-1' }] as StepJournalEntryView[];
+		const viewStore = makeViewStore({ loadStepJournal: vi.fn().mockResolvedValue(entries) });
+
+		await expect(
+			new ExecutionQueryService(viewStore).getStepJournal('exec-1', 'step-a', {
+				attempt: 2,
+				round: 1,
+			}),
+		).resolves.toBe(entries);
+		expect(viewStore.loadStepJournal).toHaveBeenCalledWith('exec-1', 'step-a', {
+			attempt: 2,
+			round: 1,
+		});
 	});
 });

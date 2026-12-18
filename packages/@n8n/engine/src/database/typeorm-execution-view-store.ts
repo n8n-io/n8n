@@ -13,6 +13,9 @@ import type {
 	ExecutionListQuery,
 	ExecutionListItemView,
 	ExecutionProgressView,
+	StepJournalEntryView,
+	StepJournalFilter,
+	StepView,
 } from '../execution/execution-view-store';
 import { LIVE_EXECUTION_STATUSES, type LiveExecutionStatus } from '../execution/execution.types';
 
@@ -37,6 +40,37 @@ const ACTION_CONTEXT_OF_STEP = `(
 )`;
 
 /**
+ * One row of `step` as a `StepView`. Built as JSON, so the timestamps come
+ * back as ISO 8601 strings.
+ */
+const STEP_VIEW = `json_build_object(
+	'id', step.id,
+	'nodeId', step.node_id,
+	'iteration', step.iteration,
+	'kind', step.kind,
+	'declaringStepId', step.declaring_step_id,
+	'round', step.round,
+	'position', step.position,
+	'actionContext', ${ACTION_CONTEXT_OF_STEP},
+	'status', step.status,
+	'outputs', step.outputs,
+	'outputSources', step.output_sources,
+	'error', step.error,
+	'createdAt', step.created_at,
+	'updatedAt', step.updated_at
+)`;
+
+/** One row of `entry` in `workflow_step_journal` as a `StepJournalEntryView`. */
+const JOURNAL_ENTRY_VIEW = `json_build_object(
+	'id', entry.id,
+	'stepId', entry.step_id,
+	'attempt', entry.attempt,
+	'round', entry.round,
+	'payload', entry.payload,
+	'createdAt', entry.created_at
+)`;
+
+/**
  * The journal entries of `execution`, in the order of `id`. The ids are
  * uuidv7, so this is the order of the writes. Served by the index on
  * `(execution_id, id)`.
@@ -44,14 +78,7 @@ const ACTION_CONTEXT_OF_STEP = `(
 const JOURNAL_OF_EXECUTION = `COALESCE(
 	(
 		SELECT json_agg(
-			json_build_object(
-				'id', entry.id,
-				'stepId', entry.step_id,
-				'attempt', entry.attempt,
-				'round', entry.round,
-				'payload', entry.payload,
-				'createdAt', entry.created_at
-			)
+			${JOURNAL_ENTRY_VIEW}
 			ORDER BY entry.id ASC
 		)
 		FROM workflow_step_journal entry
@@ -268,6 +295,39 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 		return row;
 	}
 
+	async loadStepView(executionId: string, stepId: string): Promise<StepView | undefined> {
+		const row: { step: StepView } | undefined = await this.steps
+			.createQueryBuilder('step')
+			.select(STEP_VIEW, 'step')
+			.where('step.id = :stepId', { stepId })
+			.andWhere('step.execution_id = :executionId', { executionId })
+			.getRawOne();
+		return row?.step;
+	}
+
+	/**
+	 * Served by the index on `(execution_id, id)`. The other conditions filter
+	 * the entries of the execution.
+	 */
+	async loadStepJournal(
+		executionId: string,
+		stepId: string,
+		{ attempt, round }: StepJournalFilter,
+	): Promise<StepJournalEntryView[]> {
+		const qb = this.steps.manager
+			.createQueryBuilder()
+			.select(JOURNAL_ENTRY_VIEW, 'entry')
+			.from('workflow_step_journal', 'entry')
+			.where('entry.execution_id = :executionId', { executionId })
+			.andWhere('entry.step_id = :stepId', { stepId })
+			.andWhere('entry.attempt = :attempt', { attempt });
+		if (round !== undefined) qb.andWhere('entry.round = :round', { round });
+		const rows: Array<{ entry: StepJournalEntryView }> = await qb
+			.orderBy('entry.id', 'ASC')
+			.getRawMany();
+		return rows.map(({ entry }) => entry);
+	}
+
 	private selectExecution(id: string): SelectQueryBuilder<WorkflowExecution> {
 		return this.selectExecutionColumns(this.executions.createQueryBuilder('execution')).where(
 			'execution.id = :id',
@@ -318,22 +378,7 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 				.addSelect(
 					`COALESCE(
 					json_agg(
-						json_build_object(
-							'id', step.id,
-							'nodeId', step.node_id,
-							'iteration', step.iteration,
-							'kind', step.kind,
-							'declaringStepId', step.declaring_step_id,
-							'round', step.round,
-							'position', step.position,
-							'actionContext', ${ACTION_CONTEXT_OF_STEP},
-							'status', step.status,
-							'outputs', step.outputs,
-							'outputSources', step.output_sources,
-							'error', step.error,
-							'createdAt', step.created_at,
-							'updatedAt', step.updated_at
-						)
+						${STEP_VIEW}
 						ORDER BY step.created_at ASC, step.round ASC, step.position ASC, step.node_id ASC, step.iteration ASC
 					) FILTER (WHERE step.id IS NOT NULL),
 					'[]'

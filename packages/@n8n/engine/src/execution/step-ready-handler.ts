@@ -87,6 +87,12 @@ type Dispatch =
 type StepInputs = Pick<StepExecutionRequest, 'inputs' | 'inputSources'> &
 	Pick<StepExecutionContext, 'declaringNodeId' | 'actionContext'>;
 
+/**
+ * The round that a run of a step labelled its step journal entries with.
+ * Absent when the run wrote no entries.
+ */
+type JournalWrites = { round?: number };
+
 type StepRun =
 	| { kind: 'outputs'; outputs: StepSlots; outputSources: StepOutputSources | null }
 	| { kind: 'wait'; wait: ExecutorWaitDeclaration }
@@ -160,8 +166,9 @@ export class StepReadyHandler {
 		}
 
 		// This worker won the claim, so it is the one that announces the start.
-		// The engine announces no `step:waiting` for a wait on a round or on a
-		// sub-execution. So it announces no new `step:started` when such a wait ends.
+		// A wait on a round is announced as `step:round-recorded`, and a wait on a
+		// sub-execution is not announced. So the engine announces no new
+		// `step:started` when such a wait ends.
 		const resumedFrom = step.resumeCause?.kind;
 		if (resumedFrom !== 'round' && resumedFrom !== 'subExecution') {
 			this.lifecycleEventPublisherFactory
@@ -179,9 +186,10 @@ export class StepReadyHandler {
 		// misconfigured graph and fail the execution.
 		const dispatch = await this.dispatchFor(step, node, execution);
 
-		const run = await this.runDispatch(step, execution, node, dispatch);
+		const journal: JournalWrites = {};
+		const run = await this.runDispatch(step, execution, node, dispatch, journal);
 
-		await this.handleRun(event, step, execution, node, run);
+		await this.handleRun(event, step, execution, node, run, journal.round);
 	}
 
 	private async runDispatch(
@@ -189,6 +197,7 @@ export class StepReadyHandler {
 		execution: ExecutionRecord,
 		node: GraphNode,
 		dispatch: Dispatch,
+		journal: JournalWrites,
 	): Promise<StepRun> {
 		// Only a failure to run the step fails it. A store error propagates instead —
 		// recording `failed` on a step whose side effects happened would be a lie.
@@ -203,7 +212,7 @@ export class StepReadyHandler {
 					outputSources: null,
 				};
 			}
-			const result = await this.runStep(step, execution, node, dispatch);
+			const result = await this.runStep(step, execution, node, dispatch, journal);
 			if (result.wait) {
 				return { kind: 'wait', wait: result.wait };
 			} else if (result.subExecution) {
@@ -225,8 +234,11 @@ export class StepReadyHandler {
 		execution: ExecutionRecord,
 		node: GraphNode,
 		run: StepRun,
+		journalRound: number | undefined,
 	): Promise<void> {
 		const lifecycleEventPublisher = this.lifecycleEventPublisherFactory.create(execution);
+		const journal =
+			journalRound !== undefined ? { journal: { attempt: step.attempt, round: journalRound } } : {};
 
 		// A step that declared actions must not declare a wait or a sub-execution.
 		// A failed read propagates, as in `dispatchFor`, and leaves the step `running`.
@@ -244,8 +256,16 @@ export class StepReadyHandler {
 		}
 
 		if (run.kind === 'actions') {
-			const recorded = await this.stepStore.recordRound(event.stepId, step.attempt, run.actions);
-			if (recorded) {
+			const round = await this.stepStore.recordRound(event.stepId, step.attempt, run.actions);
+			if (round !== null) {
+				// Before `round:recorded`, so the event comes before the events of the
+				// spawned steps of the round.
+				lifecycleEventPublisher.publish({
+					type: 'step:round-recorded',
+					...stepEventFields(step, node),
+					round,
+					...journal,
+				});
 				await this.orchestrationQueue.publish({
 					type: 'round:recorded',
 					executionId: event.executionId,
@@ -294,7 +314,11 @@ export class StepReadyHandler {
 
 		// A wait is no outcome: nothing settled, so no planning follows.
 		if (run.kind === 'wait') {
-			lifecycleEventPublisher.publish({ type: 'step:waiting', ...stepEventFields(step, node) });
+			lifecycleEventPublisher.publish({
+				type: 'step:waiting',
+				...stepEventFields(step, node),
+				...journal,
+			});
 			// Nudge first, so the sweeper's re-arm read runs beside the status
 			// write rather than after it. Either order is correct.
 			this.onStepSuspended();
@@ -315,6 +339,7 @@ export class StepReadyHandler {
 				type: 'step:completed',
 				...stepEventFields(step, node),
 				outputs: run.outputs,
+				...journal,
 			});
 		}
 
@@ -488,6 +513,7 @@ export class StepReadyHandler {
 			declaringNodeId,
 			actionContext,
 		}: Extract<Dispatch, { kind: 'run' }>,
+		journal: JournalWrites,
 	): Promise<StepExecutionResult> {
 		// The slots are stored without inspection: which ones fired is the
 		// settlement handler's concern. A declaration is not opaque in the same
@@ -514,8 +540,15 @@ export class StepReadyHandler {
 				...(actionContext !== undefined ? { actionContext } : {}),
 			},
 			respond: createResponseEmitter(this.responseSender, execution),
-			appendToJournal: async (payloads) =>
-				await this.stepJournalStore.appendEntries(execution.id, step.id, step.attempt, payloads),
+			appendToJournal: async (payloads) => {
+				const round = await this.stepJournalStore.appendEntries(
+					execution.id,
+					step.id,
+					step.attempt,
+					payloads,
+				);
+				if (round !== null) journal.round = round;
+			},
 		});
 
 		if (result.wait) validateWaitDeclaration(step.id, result.wait);

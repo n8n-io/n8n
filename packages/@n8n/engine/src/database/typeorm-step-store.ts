@@ -361,7 +361,7 @@ export class TypeOrmStepStore implements StepStore {
 		id: string,
 		attempt: number,
 		{ actions, payload }: ActionsDeclaration,
-	): Promise<boolean> {
+	): Promise<number | null> {
 		// The execution-row lock orders the round with the end of the execution, as
 		// in `suspendStep`.
 		return await this.repo.manager.transaction(async (manager) => {
@@ -371,11 +371,11 @@ export class TypeOrmStepStore implements StepStore {
 				 FOR SHARE`,
 				[id],
 			);
-			if (!execution) return false;
+			if (!execution) return null;
 
 			if (!isLiveExecutionStatus(execution.status)) {
 				await this.transition(id, 'running', 'cancelled', {}, { attempt, manager });
-				return false;
+				return null;
 			}
 
 			const round = await manager.count(WorkflowStepRound, { where: { stepId: id } });
@@ -386,7 +386,7 @@ export class TypeOrmStepStore implements StepStore {
 				{ waitDeclaration: { round }, waitTill: null },
 				{ attempt, manager },
 			);
-			if (!suspended) return false;
+			if (!suspended) return null;
 			await manager.insert(WorkflowStepRound, {
 				stepId: id,
 				round,
@@ -394,7 +394,7 @@ export class TypeOrmStepStore implements StepStore {
 				actions,
 				payload,
 			});
-			return true;
+			return round;
 		});
 	}
 

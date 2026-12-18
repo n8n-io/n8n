@@ -149,6 +149,8 @@ beforeAll(async () => {
 		locateResume: vi.fn(),
 		resolveStep: vi.fn(),
 		readApprovalCallback: vi.fn(),
+		getStep: vi.fn(),
+		getStepJournal: vi.fn(),
 	});
 });
 
