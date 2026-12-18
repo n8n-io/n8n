@@ -34,6 +34,8 @@ const showError = vi.hoisted(() => vi.fn());
 const startPolling = vi.hoisted(() => vi.fn());
 /** The fetch of each polling, so a test can run it. */
 const pollFetches = vi.hoisted(() => [] as Array<() => Promise<{ status: string }>>);
+/** Whether each polling still runs, so a test can end it. */
+const pollStates = vi.hoisted(() => [] as Array<{ value: boolean }>);
 
 vi.mock('@/features/agents/agentComparisons.store', () => ({
 	useAgentComparisonsStore: () => ({
@@ -72,7 +74,16 @@ vi.mock('@/features/agents/composables/useComparisonRunTiles', () => ({
 vi.mock('@/features/agents/composables/useComparisonPolling', () => ({
 	useComparisonPolling: (fetch: () => Promise<{ status: string }>) => {
 		pollFetches.push(fetch);
-		return { start: startPolling, stop: vi.fn() };
+		const polling = { value: false };
+		pollStates.push(polling);
+		return {
+			polling,
+			start: () => {
+				polling.value = true;
+				startPolling();
+			},
+			stop: vi.fn(),
+		};
 	},
 }));
 vi.mock('@n8n/stores/users.store', () => ({ useUsersStore: () => ({ currentUserId: 'user-1' }) }));
@@ -138,6 +149,7 @@ describe('useQualityModels', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		pollFetches.length = 0;
+		pollStates.length = 0;
 		state.summaries = [];
 		state.reports = reactive({}) as Record<string, unknown>;
 		comparisons.list.mockResolvedValue(undefined);
@@ -250,6 +262,56 @@ describe('useQualityModels', () => {
 			await Promise.all(pollFetches.map(async (fetch) => await fetch()));
 
 			expect(comparisons.load).not.toHaveBeenCalled();
+			scope.stop();
+		});
+
+		it('polls a finished check again when a user replays it', async () => {
+			vi.useFakeTimers();
+			state.summaries = [summary('check', { trigger: 'schedule' })];
+			state.reports['check'] = report('check');
+			const { scope } = setup();
+			await flushPromises();
+			// The check ended, so the poll of its row ended.
+			for (const polling of pollStates) polling.value = false;
+			const polls = pollFetches.length;
+
+			// The replay: the list says it runs, the report page wrote a running report and closed.
+			state.summaries = [
+				summary('check', { trigger: 'schedule', status: 'running', replaying: true }),
+			];
+			state.reports['check'] = report('check', { status: 'running' });
+			await vi.advanceTimersByTimeAsync(30_000);
+
+			expect(pollFetches.length).toBe(polls + 1);
+			scope.stop();
+		});
+
+		it('loads a finished report again while the list says it runs', async () => {
+			state.summaries = [
+				summary('check', { trigger: 'schedule', status: 'running', replaying: true }),
+			];
+			state.reports['check'] = report('check');
+
+			const { scope } = setup();
+			await flushPromises();
+			comparisons.load.mockClear();
+			await Promise.all(pollFetches.map(async (fetch) => await fetch()));
+
+			expect(comparisons.load).toHaveBeenCalledWith('project-1', 'agent-1', 'check');
+			scope.stop();
+		});
+
+		it('keeps a row that still polls', async () => {
+			vi.useFakeTimers();
+			state.summaries = [summary('cmp-1', { status: 'running' })];
+			state.reports['cmp-1'] = report('cmp-1', { status: 'running' });
+			const { scope } = setup();
+			await flushPromises();
+			const polls = pollFetches.length;
+
+			await vi.advanceTimersByTimeAsync(30_000);
+
+			expect(pollFetches.length).toBe(polls);
 			scope.stop();
 		});
 

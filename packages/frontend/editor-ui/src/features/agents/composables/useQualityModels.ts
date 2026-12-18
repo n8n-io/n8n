@@ -69,6 +69,8 @@ interface Entry {
 	modelKey: string;
 	scope: EffectScope;
 	tile: () => RowTile;
+	/** The report is polled. The poll ends when the report is over. */
+	polling: () => boolean;
 }
 
 /** How often the list of comparisons is read again, so a check that starts shows up. */
@@ -113,14 +115,21 @@ export function useQualityModels(options: {
 	/** The loads in flight. The rows of one scheduled check share its comparison, so they share one load. */
 	const loading = new Map<string, Promise<ModelComparisonReport>>();
 
-	/** Loads a report once. A report that is over does not change, so it is not loaded again. */
+	/**
+	 * Loads a report once. A report that is over does not change, so it is not loaded again, unless the
+	 * list is newer than it (a replay).
+	 */
 	async function loadReport(
 		projectId: string,
 		agentId: string,
 		comparisonId: string,
 	): Promise<{ status: string }> {
 		const known = comparisonsStore.reports[comparisonId];
-		if (known && isOver(known.status)) return known;
+		const summary = comparisonsStore.summaries.find(({ id }) => id === comparisonId);
+		// The list is newer: the comparison runs again, or it ended in another state than the report says.
+		const listIsNewer =
+			summary !== undefined && (!isOver(summary.status) || summary.status !== known?.status);
+		if (known && isOver(known.status) && !listIsNewer) return known;
 		let pending = loading.get(comparisonId);
 		if (!pending) {
 			pending = comparisonsStore
@@ -144,11 +153,30 @@ export function useQualityModels(options: {
 				ref(modelKeys),
 			);
 			// The first fetch loads the report. The polling goes on until the comparison is over.
-			useComparisonPolling(async () => await loadReport(projectId, agentId, comparisonId)).start();
-			return computed(() => rowTile(tiles.value));
+			const poll = useComparisonPolling(
+				async () => await loadReport(projectId, agentId, comparisonId),
+			);
+			poll.start();
+			return { tile: computed(() => rowTile(tiles.value)), polling: poll.polling };
 		});
 		if (!tile) throw new Error('The scope of a model row did not start.');
-		return { comparisonId, modelKey, scope, tile: () => tile.value };
+		return {
+			comparisonId,
+			modelKey,
+			scope,
+			tile: () => tile.tile.value,
+			polling: () => tile.polling.value,
+		};
+	}
+
+	/**
+	 * A row whose poll ended while its comparison runs again, or whose report is older than the list.
+	 * A replay of a finished check does that: the row polls again to take the replay and its end.
+	 */
+	function isStaleEntry(entry: Entry, summary: { id: string; status: string }): boolean {
+		if (entry.polling()) return false;
+		const report = comparisonsStore.reports[summary.id];
+		return !isOver(summary.status) || report?.status !== summary.status;
 	}
 
 	/** Makes the rows of the comparisons of the agent, and drops the rows that no comparison backs. */
@@ -171,7 +199,7 @@ export function useQualityModels(options: {
 		const next = new Map<string, Entry>();
 		for (const { summary, modelKey } of wanted) {
 			const existing = entries.value.get(modelKey);
-			if (existing?.comparisonId === summary.id) {
+			if (existing?.comparisonId === summary.id && !isStaleEntry(existing, summary)) {
 				next.set(modelKey, existing);
 				continue;
 			}
