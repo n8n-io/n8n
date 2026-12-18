@@ -4,9 +4,9 @@
   "private": true,
   "engines": {
     "node": ">=26.0.0",
-    "pnpm": ">=12.4.2"
+    "pnpm": ">=12.29.0"
   },
-  "packageManager": "pnpm@12.4.2",
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
     "prepare": "node scripts/prepare.mjs",
     "preinstall": "node scripts/block-npm-install.js",

@@ -55,6 +55,8 @@ jobs:
       - name: Compare screenshots
         id: compare
         env:
+          # Use each checkout’s pinned pnpm to read its frozen lockfile.
+          PNPM_CONFIG_PM_ON_FAIL: download
           BASE_REF: ${{ inputs.base-ref }}
           REFERENCE_DIR: ${{ runner.temp }}/visual-references
           DIFF_ARTIFACT_DIR: ${{ runner.temp }}/visual-test-diffs

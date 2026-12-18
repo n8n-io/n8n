@@ -175,6 +175,7 @@ interface Main {
 	replay: ReturnType<typeof vi.fn>;
 	/** The telemetry of the Gym backend of this main. */
 	telemetry: ReturnType<typeof mock<TelemetryProxy>>;
+	registry: SimulationBackendRegistry;
 }
 
 export interface WorldStoreUnderTest {
@@ -332,6 +333,7 @@ export function describeTestChatAcrossMains(
 				commit: new HeldActionCommitService(logger, sessions, runtimeCache, mock<TelemetryProxy>()),
 				replay,
 				telemetry,
+				registry,
 			};
 			mains.push(main);
 			return main;
@@ -674,6 +676,32 @@ export function describeTestChatAcrossMains(
 			expect(logger.warn).not.toHaveBeenCalled();
 			const saved = await store.load(keyOf(testChatId));
 			expect(JSON.parse(saved!.data)).toMatchObject({ worldId: session.worldId });
+		});
+
+		it('logs a save that cannot find the backend of the world, and does not fail', async () => {
+			const mainA = startMain('main-a');
+			const testChatId = newTestChat();
+			const { session } = await turn(mainA, testChatId, 'Send_Slack');
+			const lookup = vi.spyOn(mainA.registry, 'get').mockImplementation(() => {
+				throw new Error('Backend lookup failed');
+			});
+			// The shutdown of the main looks up the backend too.
+			onTestFinished(() => lookup.mockRestore());
+			logger.warn.mockClear();
+
+			// A save runs in the `finally` of a turn. A throw would replace the error of the turn.
+			await expect(session.saveWorld()).resolves.toBeUndefined();
+
+			expect(logger.warn).toHaveBeenCalledWith('[SafeTesting] Failed to save a simulated world', {
+				worldId: session.worldId,
+				error: 'Backend lookup failed',
+			});
+			// The next save of the session still runs.
+			lookup.mockRestore();
+			await callTool(session, 'Send_Slack');
+			const before = await store.revision(keyOf(testChatId));
+			await session.saveWorld();
+			await expect(store.revision(keyOf(testChatId))).resolves.not.toBe(before);
 		});
 
 		it('does not bring back a world that a reset cleared during its restore', async () => {

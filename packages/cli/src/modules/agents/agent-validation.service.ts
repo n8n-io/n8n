@@ -633,7 +633,16 @@ export class AgentValidationService {
 			AgentModelSchema.safeParse(model).success &&
 			!this.credentialSupportsModel(credential.type, model)
 		) {
-			issues.push(agentIssue('incompatible_credential', 'credential'));
+			issues.push(
+				getProviderPrefix(model) === CHAT_MODEL_NODE_PROVIDER
+					? issue(
+							'incompatible_credential',
+							'credential',
+							{ kind: 'agent' },
+							'chat_model_node_not_installed',
+						)
+					: agentIssue('incompatible_credential', 'credential'),
+			);
 		}
 
 		if (scope === 'publish') {

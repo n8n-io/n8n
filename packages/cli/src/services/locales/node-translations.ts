@@ -139,14 +139,24 @@ type TranslatedProperty = INodeProperties & {
 	englishDisplayName?: string;
 };
 
-/** Returns a copy with the translated label. The copy keeps the English label of a parameter. */
+/**
+ * Returns a copy with the translated label. The copy keeps the English label of a parameter.
+ *
+ * n8n can translate one description two times: first with the file of the node package, then
+ * with the file of the operator. In the second pass, `displayName` holds the text of the
+ * package, so the English label of the first pass must stay.
+ */
 function withTranslatedDisplayName(
-	property: INodeProperties,
+	property: TranslatedProperty,
 	displayName: string,
 ): TranslatedProperty {
 	if (displayName === property.displayName) return { ...property };
 
-	return { ...property, displayName, englishDisplayName: property.displayName };
+	return {
+		...property,
+		displayName,
+		englishDisplayName: property.englishDisplayName ?? property.displayName,
+	};
 }
 
 /**
@@ -360,5 +370,41 @@ export class DescriptionTranslator {
 		);
 
 		return { unmatchedFiles, unmatchedKeys };
+	}
+}
+
+export type NodeTranslationSummary = TranslationSummary & {
+	/** Count of keys in files of node packages that match no parameter. */
+	unmatchedPackageKeys: number;
+};
+
+/**
+ * Applies the files of the node packages, and then the files of the operator to the result. So
+ * the text of the operator has priority, and the text of a package shows only where the file of
+ * the operator gives no translation. A key of the operator without a resource also applies
+ * before a key of a package with a resource.
+ */
+export class NodeTranslator {
+	constructor(
+		private readonly packageTranslator: DescriptionTranslator,
+		private readonly operatorTranslator: DescriptionTranslator,
+	) {}
+
+	translateNode(description: INodeTypeDescription): INodeTypeDescription {
+		return this.operatorTranslator.translateNode(this.packageTranslator.translateNode(description));
+	}
+
+	translateCredential(credential: ICredentialType): ICredentialType {
+		return this.operatorTranslator.translateCredential(
+			this.packageTranslator.translateCredential(credential),
+		);
+	}
+
+	/** The files of a package always match a type, so only the files of the operator are listed. */
+	getSummary(): NodeTranslationSummary {
+		return {
+			...this.operatorTranslator.getSummary(),
+			unmatchedPackageKeys: this.packageTranslator.getSummary().unmatchedKeys,
+		};
 	}
 }

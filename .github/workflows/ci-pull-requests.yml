@@ -194,12 +194,19 @@ jobs:
       - name: Install format tools
         uses: ./.github/actions/setup-nodejs
         with:
-          install-command: pnpm install --frozen-lockfile --filter n8n-monorepo --ignore-scripts
+          # The setup action splits this input on spaces. Quotes would become part of the selectors.
+          install-command: >-
+            pnpm install --frozen-lockfile --ignore-scripts
+            --filter .>turbo
+            --filter .>@biomejs/biome
+            --filter .>prettier
+            --filter .>yaml
           build-command: ''
-          # Keep the partial pnpm store separate from the full install cache.
+          # Use a separate store cache when the list of tools changes.
           cache-dependency-path: |
             pnpm-lock.yaml
             package.json
+            .github/workflows/ci-pull-requests.yml
 
       - name: Check dependency policy
         run: pnpm check:dependencies

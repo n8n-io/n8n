@@ -1252,7 +1252,7 @@ export class McpService {
 
 		const searchProjectsTool = createSearchProjectsTool(
 			user,
-			this.projectRepository,
+			this.projectService,
 			this.licenseState,
 			this.telemetry,
 		);

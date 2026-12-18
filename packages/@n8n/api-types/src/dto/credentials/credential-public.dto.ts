@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
@@ -18,7 +16,7 @@ export const credentialSharedPublicSchema = z.object({
 });
 
 export const credentialPublicSchema = publicApiCredentialResponseSchema.extend({
-	description: z.string().nullable().openapi({
+	description: z.string().nullable().meta({
 		example: 'Read-only key for the reporting database',
 		description: 'Plain text description of the credential, or null.',
 	}),
@@ -49,21 +47,21 @@ export class CreateCredentialPublicDto extends Z.class({
 		.max(16)
 		.regex(/^[a-zA-Z0-9_-]+$/, 'Use only letters, digits, underscores, and hyphens for the ID')
 		.optional()
-		.openapi({
+		.meta({
 			example: 'R2DjclaysHbqn778',
 			description:
 				'An unused credential ID of 1–16 letters, digits, underscores, or hyphens. The supplied ID is preserved exactly. Omit to generate an ID.',
 		}),
-	name: z.string().openapi({
+	name: z.string().meta({
 		example: "Joe's Github Credentials",
 		description: 'The name of the credential',
 	}),
-	description: credentialDescriptionSchema.optional().openapi({
+	description: credentialDescriptionSchema.optional().meta({
 		example: 'Read-only key for the reporting database',
 		description: 'Plain text, up to 512 characters. A blank value is saved as null.',
 	}),
-	type: z.string().openapi({ example: 'githubApi', description: 'The credential type' }),
-	data: z.record(z.string(), z.unknown()).openapi({
+	type: z.string().meta({ example: 'githubApi', description: 'The credential type' }),
+	data: z.record(z.string(), z.unknown()).meta({
 		writeOnly: true,
 		example: { accessToken: 'ada612vad6fa5df4adf5a5dsf4389adsf76da7s' },
 		description:
@@ -72,7 +70,7 @@ export class CreateCredentialPublicDto extends Z.class({
 	isResolvable: z
 		.boolean()
 		.optional()
-		.openapi({ example: false, description: 'Whether this credential has resolvable fields' }),
+		.meta({ example: false, description: 'Whether this credential has resolvable fields' }),
 	createdAt: readOnlyPublicSchema({
 		type: 'string',
 		format: 'date-time',
@@ -85,48 +83,48 @@ export class CreateCredentialPublicDto extends Z.class({
 		readOnly: true,
 		example: '2022-04-29T11:02:29.842Z',
 	}),
-	projectId: z.string().optional().openapi({
+	projectId: z.string().optional().meta({
 		description: "Project to create the credential in. Defaults to the user's personal project.",
 		example: 'VmwOO9HeTEj20kxM',
 	}),
 }) {}
 
 export class UpdateCredentialPublicDto extends Z.class({
-	name: z.string().optional().openapi({
+	name: z.string().optional().meta({
 		example: 'Updated Credential Name',
 		description: 'The name of the credential',
 	}),
-	description: credentialDescriptionSchema.optional().openapi({
+	description: credentialDescriptionSchema.optional().meta({
 		example: 'Read-only key for the reporting database',
 		description:
 			'Plain text, up to 512 characters. Send null or a blank value to clear it. Omit it to keep the stored value.',
 	}),
-	type: z.string().optional().openapi({
+	type: z.string().optional().meta({
 		example: 'githubApi',
 		description: 'The credential type. If changing type, data must also be provided.',
 	}),
 	data: z
 		.record(z.string(), z.unknown())
 		.optional()
-		.openapi({
+		.meta({
 			writeOnly: true,
 			example: { accessToken: 'new_token_value' },
 			description:
 				'The credential data. Required when changing credential type. ' +
 				'Fields also accept n8n expressions, which are strings that start with "=".',
 		}),
-	isGlobal: z.boolean().optional().openapi({
+	isGlobal: z.boolean().optional().meta({
 		example: false,
 		description: 'Whether this credential is available globally',
 	}),
 	isResolvable: z
 		.boolean()
 		.optional()
-		.openapi({ example: false, description: 'Whether this credential has resolvable fields' }),
+		.meta({ example: false, description: 'Whether this credential has resolvable fields' }),
 	isPartialData: z
 		.boolean()
 		.optional()
-		.openapi({
+		.meta({
 			example: false,
 			default: false,
 			description:
@@ -136,27 +134,27 @@ export class UpdateCredentialPublicDto extends Z.class({
 }) {}
 
 export class TransferCredentialPublicDto extends Z.class({
-	destinationProjectId: z.string().openapi({
+	destinationProjectId: z.string().meta({
 		description: 'The ID of the project to transfer the credential to',
 		example: 'VmwOO9HeTEj20kxM',
 	}),
 }) {}
 
 export class CredentialTestPublicDto extends Z.class({
-	status: z.enum(['OK', 'Error']).openapi({ example: 'OK' }),
-	message: z.string().openapi({ example: 'Connection successful!' }),
+	status: z.enum(['OK', 'Error']).meta({ example: 'OK' }),
+	message: z.string().meta({ example: 'Connection successful!' }),
 }) {}
 
 export class CredentialSchemaPublicDto extends Z.class(
 	{
 		additionalProperties: z.literal(false),
 		type: z.literal('object'),
-		properties: z.record(z.string(), z.unknown()).openapi({
+		properties: z.record(z.string(), z.unknown()).meta({
 			description:
 				"JSON Schema fragment for each of the credential type's fields, keyed by field name.",
 			example: { apiKey: { type: 'string' }, domain: { type: 'string' } },
 		}),
-		required: z.array(z.string()).openapi({
+		required: z.array(z.string()).meta({
 			description:
 				'Names of the fields that a request must include. A field with a default value is not listed.',
 			example: ['apiKey', 'domain'],
