@@ -258,6 +258,7 @@ describe('NodeTranslationsService', () => {
 			const packageDir = path.join(rootDir, 'nodes/node_modules/n8n-nodes-demo');
 			addNode('n8n-nodes-demo.example', packageDir, 'dist/nodes/Example/Example.node.js');
 			addNode('n8n-nodes-demo.broken', packageDir, 'dist/nodes/Broken/Broken.node.js');
+			addNode('n8n-nodes-demo.invalid', packageDir, 'dist/nodes/Invalid/Invalid.node.js');
 			knownCredentials.demoApi = {
 				className: 'DemoApi',
 				sourcePath: path.join(packageDir, 'dist/credentials/DemoApi.credentials.js'),
@@ -265,6 +266,7 @@ describe('NodeTranslationsService', () => {
 			const translationsDir = path.join(packageDir, 'dist/translations/es');
 			writeFile(path.join(translationsDir, 'nodes/example.json'), header('Ejemplo'));
 			writeFile(path.join(translationsDir, 'nodes/broken.json'), '["an array"]');
+			writeFile(path.join(translationsDir, 'nodes/invalid.json'), '{"header":');
 			writeFile(path.join(translationsDir, 'credentials/demoApi.json'), {
 				'secret.displayName': 'Secreto',
 			});
@@ -284,8 +286,15 @@ describe('NodeTranslationsService', () => {
 				properties: [{ displayName: 'Secret', name: 'secret', type: 'string', default: '' }],
 			});
 			expect(credential.properties[0].displayName).toBe('Secreto');
-			expect(logger.warn.mock.calls.map(([message]) => message)).toEqual([
-				`Skipped the translation file "${path.join(translationsDir, 'nodes/broken.json')}" of a node package, because it is not a JSON object. n8n does not use its text.`,
+			expect(logger.warn.mock.calls).toEqual([
+				[
+					`Skipped the translation file "${path.join(translationsDir, 'nodes/broken.json')}" of a node package, because it is not a JSON object. n8n does not use its text.`,
+					undefined,
+				],
+				[
+					`Skipped the translation file "${path.join(translationsDir, 'nodes/invalid.json')}" of a node package, because n8n could not read it. n8n does not use its text.`,
+					{ error: expect.any(SyntaxError) },
+				],
 			]);
 		});
 	});
