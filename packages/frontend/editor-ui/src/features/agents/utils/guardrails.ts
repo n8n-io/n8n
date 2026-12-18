@@ -41,6 +41,172 @@ export function guardrailResponseLabelKey(response: ToolGuardrailResponse): Base
 	return `agents.builder.guardrails.response.${response}` as BaseTextKey;
 }
 
+<<<<<<< HEAD
+=======
+export type GuardrailStage = 'before' | 'after';
+
+/** Where a guardrail runs: around a tool call (`tool`) or the model call (`model`). */
+export type GuardrailTarget = 'tool' | 'model';
+
+/**
+ * One checkbox in "Where it runs". Model events and tool events can both be
+ * checked; each side is still stored as its own guardrail.
+ */
+export type GuardrailRunEvent = 'before' | 'after' | 'beforeTool' | 'afterTool';
+
+export const GUARDRAIL_RUN_EVENTS: ReadonlyArray<{
+	id: GuardrailRunEvent;
+	target: GuardrailTarget;
+	stage: GuardrailStage;
+	labelKey: BaseTextKey;
+}> = [
+	{
+		id: 'before',
+		target: 'model',
+		stage: 'before',
+		labelKey: 'agents.builder.guardrails.events.userMessage',
+	},
+	{
+		id: 'after',
+		target: 'model',
+		stage: 'after',
+		labelKey: 'agents.builder.guardrails.events.modelResponse',
+	},
+	{
+		id: 'beforeTool',
+		target: 'tool',
+		stage: 'before',
+		labelKey: 'agents.builder.guardrails.events.toolCall',
+	},
+	{
+		id: 'afterTool',
+		target: 'tool',
+		stage: 'after',
+		labelKey: 'agents.builder.guardrails.events.toolResult',
+	},
+];
+
+/** A saved `stage`. `both` is the pair, used when the kind's default is not the pair. */
+export type StoredGuardrailStage = GuardrailStage | 'both';
+
+/** The events a saved entry checks. An absent stage is the kind's default scope. */
+export function guardrailEventsForEntry(
+	kind: AgentToolGuardrailKind,
+	target: GuardrailTarget,
+	stage: StoredGuardrailStage | undefined,
+): GuardrailRunEvent[] {
+	const stages =
+		stage === undefined
+			? guardrailDefaultStages(kind, target)
+			: stage === 'both'
+				? (['before', 'after'] as const)
+				: [stage];
+	const allowed = guardrailAllowedStages(kind, target);
+	return GUARDRAIL_RUN_EVENTS.filter(
+		(event) =>
+			event.target === target && stages.includes(event.stage) && allowed.includes(event.stage),
+	).map((event) => event.id);
+}
+
+/** Create mode starts as a tool guardrail on the kind's default stages. */
+export function guardrailDefaultToolEvents(kind: AgentToolGuardrailKind): GuardrailRunEvent[] {
+	return guardrailEventsForEntry(kind, 'tool', undefined);
+}
+
+/**
+ * A new guardrail checks both model events and the kind's default tool events.
+ * A single-stage tool kind stays on that one stage, so the save omits `stage`.
+ */
+export function guardrailCreateEvents(kind: AgentToolGuardrailKind): GuardrailRunEvent[] {
+	return [
+		...guardrailEventsForEntry(kind, 'model', undefined),
+		...guardrailEventsForEntry(kind, 'tool', undefined),
+	];
+}
+
+/**
+ * A tool kind whose default scope is one stage cannot store both tool stages,
+ * except workflow, which stores the pair as `stage: 'both'`.
+ * Checking one of those boxes clears the other.
+ */
+export function guardrailToolEventsAreExclusive(kind: AgentToolGuardrailKind): boolean {
+	if (kind === 'workflow') return false;
+	const defaults = guardrailDefaultStages(kind, 'tool');
+	return !(defaults.includes('before') && defaults.includes('after'));
+}
+
+/**
+ * The `stage` to write for one side. The kind's default scope writes nothing,
+ * so a later change of that preset still reaches this guardrail. One checked
+ * stage writes that stage. Both stages write `both` when that is not the default.
+ */
+export function stageForCheckedEvents(
+	kind: AgentToolGuardrailKind,
+	target: GuardrailTarget,
+	stages: readonly GuardrailStage[],
+): StoredGuardrailStage | undefined {
+	const defaults = guardrailDefaultStages(kind, target);
+	const matchesDefault =
+		stages.length === defaults.length && defaults.every((stage) => stages.includes(stage));
+	if (matchesDefault) return undefined;
+	if (stages.length === 1) return stages[0];
+	if (stages.length > 1) return 'both';
+	return undefined;
+}
+
+/** What one modal save writes. A missing side leaves that list unchanged, except an edit that cleared its own side. */
+export type GuardrailSavePayload = {
+	tool?: AgentToolGuardrailConfig;
+	model?: AgentModelGuardrailConfig;
+};
+
+/**
+ * The stages a kind may be saved at. Wider than the default scope: a kind
+ * whose preset is one stage can still be saved at the other stage.
+ */
+export function guardrailAllowedStages(
+	_kind: AgentToolGuardrailKind,
+	_target: GuardrailTarget = 'tool',
+): GuardrailStage[] {
+	return ['before', 'after'];
+}
+
+/** The stages a kind runs at when `stage` is absent. */
+export function guardrailDefaultStages(
+	kind: AgentToolGuardrailKind,
+	target: GuardrailTarget = 'tool',
+): readonly GuardrailStage[] {
+	return target === 'model' ? MODEL_GUARDRAIL_STAGE_SCOPE[kind] : TOOL_GUARDRAIL_STAGE_SCOPE[kind];
+}
+
+function guardrailStageLabelKey(
+	stages: readonly GuardrailStage[],
+	target: GuardrailTarget = 'tool',
+): BaseTextKey {
+	const suffix = stages.length > 1 ? 'both' : stages[0];
+	return `agents.builder.guardrails.stage${target === 'model' ? '.model' : ''}.${suffix}` as BaseTextKey;
+}
+
+/**
+ * The stage choices for a kind. `default` stands for an absent `stage`, so it
+ * comes first. Every other allowed single stage follows, unless it equals the
+ * default.
+ */
+export function guardrailStageOptions(
+	kind: AgentToolGuardrailKind,
+	target: GuardrailTarget = 'tool',
+): Array<{ value: 'default' | GuardrailStage; labelKey: BaseTextKey }> {
+	const defaults = guardrailDefaultStages(kind, target);
+	const options: Array<{ value: 'default' | GuardrailStage; labelKey: BaseTextKey }> = [
+		{ value: 'default', labelKey: guardrailStageLabelKey(defaults, target) },
+	];
+	for (const stage of guardrailAllowedStages(kind, target)) {
+		if (defaults.length === 1 && defaults[0] === stage) continue;
+		options.push({ value: stage, labelKey: guardrailStageLabelKey([stage], target) });
+	}
+	return options;
+}
+>>>>>>> 98c8b9cb1 (feat(editor): Select every guardrail event by default (#47636))
 export function guardrailDisplayName(
 	{ id, name, kind }: AgentToolGuardrailConfig,
 	i18n: { baseText: (key: BaseTextKey) => string },

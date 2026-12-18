@@ -28,6 +28,12 @@ import type { AgentJsonToolRef } from '../types';
 import {
 	guardrailAllowedResponses,
 	guardrailDefaultResponse,
+<<<<<<< HEAD
+=======
+	guardrailCreateEvents,
+	guardrailDefaultToolEvents,
+	guardrailEventsForEntry,
+>>>>>>> 98c8b9cb1 (feat(editor): Select every guardrail event by default (#47636))
 	guardrailKindLabelKey,
 	guardrailResponseLabelKey,
 	piiEntityLabelKey,
@@ -44,6 +50,14 @@ import AgentWorkflowPicker from './AgentWorkflowPicker.vue';
 const props = withDefaults(
 	defineProps<{
 		open: boolean;
+<<<<<<< HEAD
+=======
+		/**
+		 * The side of the entry being edited. Create mode ignores this and starts
+		 * on both model events and the kind's default tool events.
+		 */
+		target?: GuardrailTarget;
+>>>>>>> 98c8b9cb1 (feat(editor): Select every guardrail event by default (#47636))
 		/** The saved entry in edit mode. Absent in create mode. */
 		guardrail?: AgentToolGuardrailConfig | null;
 		/** Preselected kind in create mode. */
@@ -115,8 +129,18 @@ function resetKindFields() {
 	allowSubdomains.value = false;
 	prompt.value = '';
 	threshold.value = undefined;
+<<<<<<< HEAD
 	// The new kind presets its own default response and drops the old target.
 	response.value = guardrailDefaultResponse(selectedKind.value);
+=======
+	// The new kind presets its own default response and its create-mode events.
+	// An edit keeps the kind's default tool events.
+	response.value = guardrailDefaultResponse(selectedKind.value);
+	responseStored.value = false;
+	events.value = props.guardrail
+		? guardrailDefaultToolEvents(selectedKind.value)
+		: guardrailCreateEvents(selectedKind.value);
+>>>>>>> 98c8b9cb1 (feat(editor): Select every guardrail event by default (#47636))
 	approvalConfigurationId.value = '';
 	checkWorkflowId.value = '';
 }
@@ -163,6 +187,15 @@ watch(
 			}
 		}
 		response.value = guardrail?.response ?? guardrailDefaultResponse(selectedKind.value);
+<<<<<<< HEAD
+=======
+		responseStored.value = guardrail?.response !== undefined;
+		// An edit checks the opened entry's events. The other side starts clear.
+		// Create mode checks both model events and the kind's default tool events.
+		events.value = guardrail
+			? guardrailEventsForEntry(selectedKind.value, props.target, guardrail.stage)
+			: guardrailCreateEvents(selectedKind.value);
+>>>>>>> 98c8b9cb1 (feat(editor): Select every guardrail event by default (#47636))
 		approvalConfigurationId.value = guardrail?.approvalConfigurationId ?? '';
 		toolScope.value = guardrail?.tools ? 'selected' : 'all';
 		selectedToolKeys.value = (guardrail?.tools ?? []).map(toolRefKey);
