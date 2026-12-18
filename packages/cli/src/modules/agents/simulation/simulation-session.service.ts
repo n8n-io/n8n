@@ -46,6 +46,7 @@ import {
 	type SimulationBackendId,
 	type SimulationWorld,
 	SimulatorUnavailableError,
+	type WorldLostReason,
 } from './tool-simulation.contracts';
 import type { TestChatSimulatorChoice } from '../types/test-chat-simulator';
 
@@ -116,7 +117,18 @@ export class SimulationSessionService {
 
 	private readonly opening = new Map<string, Promise<SimulationSession | undefined>>();
 
-	private readonly restoring = new Map<string, Promise<RestoreResult>>();
+	private readonly restoring = new Map<string, Promise<RestoreOutcome>>();
+
+	/**
+	 * Chats that the user reset, with the number of the reset. Their next world is new on purpose,
+	 * so it is not a lost world.
+	 */
+	private readonly resetChats = new TtlMap<string, number>(
+		HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
+		5 * Time.minutes.toMilliseconds,
+	);
+
+	private resets = 0;
 
 	/** Set when several mains serve test chats. Without it a main keeps its worlds to itself. */
 	private worldStore: SimulationWorldStore | undefined;
@@ -322,6 +334,7 @@ export class SimulationSessionService {
 	@OnShutdown()
 	async shutdown(): Promise<void> {
 		this.sessions.dispose();
+		this.resetChats.dispose();
 		// The sweep closes the expired entries, so the loop closes only the live ones.
 		this.sessions.sweep();
 		const sessions = [...this.sessions].map(([, cached]) => cached.session);
@@ -351,6 +364,8 @@ export class SimulationSessionService {
 		/** A cached session without a world. It stays when the world fails to open again. */
 		worldless?: CachedSession,
 	): Promise<SimulationSession | undefined> {
+		// Read first: a reset after this point drops the world of this turn, so the next turn uses it.
+		const seenReset = this.resetChats.get(sessionKey(input));
 		// A test chat stays one, also with the flag off. A new chat is a test run only when asked for.
 		const thread = await this.threadRepository.findTestChatState(input.testChatId);
 		if (!thread?.testChat) {
@@ -366,14 +381,6 @@ export class SimulationSessionService {
 				throw new UserError('This chat runs live. Start a new chat to run a test.');
 			}
 		}
-		let replaces: number | undefined;
-		if (thread?.testChat) {
-			// Another main can have run the earlier turns of this chat and saved its world.
-			const restored = await this.restore(input, input.message);
-			if (restored.session) return restored.session;
-			replaces = restored.replaces;
-		}
-
 		// The flag decides only when the chat starts. Later turns, a restart and another main use
 		// the simulator that the chat saved, also when the flag changed since. A test chat from
 		// before the simulator column ran on the LLM mock, so it stays there, and the mark of
@@ -383,6 +390,18 @@ export class SimulationSessionService {
 			(thread?.testChat
 				? (thread.simulator ?? LEGACY_TEST_CHAT_SIMULATOR)
 				: await this.simulatorFlag.pick(input.user));
+		let lostWorld: WorldLostReason | undefined;
+		let replaces: number | undefined;
+		if (thread?.testChat) {
+			// Another main can have run the earlier turns of this chat and saved its world.
+			const restored = await this.restore(input, input.message);
+			if (restored && 'session' in restored) {
+				this.wasReset(input, seenReset);
+				return restored.session;
+			}
+			replaces = restored?.replaces;
+			lostWorld = await this.lostWorldReason(input, choice, restored, worldless, seenReset);
+		}
 		// After a restart or an expired cache, a test chat gets a new world.
 		return await this.createSession(
 			input,
@@ -391,8 +410,64 @@ export class SimulationSessionService {
 			thread?.testChat === true,
 			undefined,
 			worldless,
+			lostWorld,
 			replaces,
 		);
+	}
+
+	/**
+	 * Why a test chat with earlier turns has no world to go on with. `undefined` when it lost
+	 * nothing: the user reset the chat, the chat never had a world, or the backend keeps no state.
+	 */
+	private async lostWorldReason(
+		owner: SessionOwner,
+		choice: TestChatSimulatorChoice,
+		restored: { lost: WorldLostReason } | undefined,
+		worldless: CachedSession | undefined,
+		seenReset: number | undefined,
+	): Promise<WorldLostReason | undefined> {
+		// A reset that the user asked for starts a new world on purpose.
+		if (this.wasReset(owner, seenReset)) return undefined;
+		// Only a world with state is saved. A saved world that this main could not restore held
+		// state, also when the backend of this main keeps no state now, as a Gym that did not load
+		// and has no LLM mock that saves its worlds.
+		const savedWorldLost = restored?.lost === 'world_restore_failed';
+		// A session without a world keeps the reason of the turn that lost the world, if any.
+		// Another main can have saved a world since then, so a failed restore of it comes first.
+		if (worldless && !savedWorldLost) return worldless.lostWorld;
+		if (!savedWorldLost && !(await this.keepsWorldState(this.backendFor(choice)))) {
+			return undefined;
+		}
+		const reason = restored?.lost ?? 'world_missing';
+		this.logger.info('[SafeTesting] A test chat lost its world and starts a new one', {
+			agentId: owner.agentId,
+			testChatId: owner.testChatId,
+			reason,
+		});
+		return reason;
+	}
+
+	/**
+	 * True when the user reset the chat. Only a turn that started after the reset clears the
+	 * mark: the reset drops the world of an earlier turn, so the next turn needs the mark too.
+	 */
+	private wasReset(owner: SessionOwner, seenReset: number | undefined): boolean {
+		const key = sessionKey(owner);
+		const reset = this.resetChats.get(key);
+		if (reset === undefined) return false;
+		if (reset === seenReset) this.resetChats.delete(key);
+		return true;
+	}
+
+	/** A backend that cannot save its worlds, or whose worlds keep no state now, loses nothing. */
+	private async keepsWorldState(backend: SimulationBackend | undefined): Promise<boolean> {
+		if (!backend?.saveWorld) return false;
+		if (!backend.worldsKeepState) return true;
+		try {
+			return await backend.worldsKeepState();
+		} catch {
+			return false;
+		}
 	}
 
 	private async createSession(
@@ -403,6 +478,7 @@ export class SimulationSessionService {
 		marked = false,
 		knownBinding?: ConnectionBinding,
 		worldless?: CachedSession,
+		lostWorld?: WorldLostReason,
 		/**
 		 * The revision of a saved world that this main could not restore. The first save of the
 		 * new world replaces it. Without it, that save fails and the turn's held actions are lost.
@@ -425,7 +501,10 @@ export class SimulationSessionService {
 			unavailableDetail = OPEN_WORLDS_FULL;
 		} else {
 			try {
-				world = await backend.openWorld(worldInput(input, described, choice, input.message));
+				world = await backend.openWorld({
+					...worldInput(input, described, choice, input.message),
+					...(lostWorld ? { lostWorld } : {}),
+				});
 			} catch (error) {
 				unavailableDetail =
 					error instanceof SimulatorUnavailableError
@@ -448,7 +527,13 @@ export class SimulationSessionService {
 		}
 		return this.cacheSession(
 			input,
-			{ world, unavailableDetail, capabilities },
+			{
+				world,
+				unavailableDetail,
+				capabilities,
+				// The message says that the chat runs on a new world, so only a world that opened gets it.
+				...(world && lostWorld ? { lostWorldDetail: LOST_WORLD_DETAILS[lostWorld] } : {}),
+			},
 			// The binding stays in this process. The backend never receives it.
 			{
 				marked,
@@ -459,6 +544,8 @@ export class SimulationSessionService {
 				generation,
 				// Only a world can replace the saved one. A session without a world never saves.
 				...(world && replaces !== undefined ? { replaces } : {}),
+				// The next turn tries to open a world again. That world then gets the message.
+				...(!world && lostWorld ? { lostWorld } : {}),
 			},
 		);
 	}
@@ -467,7 +554,7 @@ export class SimulationSessionService {
 		owner: SessionOwner,
 		init: Pick<
 			SimulationSessionInit,
-			'world' | 'unavailableDetail' | 'capabilities' | 'heldActions'
+			'world' | 'unavailableDetail' | 'capabilities' | 'heldActions' | 'lostWorldDetail'
 		>,
 		state: Omit<CachedSession, 'session' | 'key'>,
 	): SimulationSession {
@@ -693,11 +780,12 @@ export class SimulationSessionService {
 
 	/**
 	 * Opens the world that another main saved, with its held actions. Shares a running restore.
+	 * `undefined` when the mains share no store. `message` is the message of the turn that
 	 * `message` is the message of the turn that restores the world. A restore outside a turn has
 	 * no message. The world gets the first message of the chat, when the saved world has it.
 	 */
-	private async restore(owner: SessionOwner, message = ''): Promise<RestoreResult> {
-		if (!this.worldStore) return {};
+	private async restore(owner: SessionOwner, message = ''): Promise<RestoreOutcome> {
+		if (!this.worldStore) return undefined;
 		const key = sessionKey(owner);
 		const running = this.restoring.get(key);
 		if (running) return await running;
@@ -712,9 +800,9 @@ export class SimulationSessionService {
 		owner: SessionOwner,
 		key: string,
 		message: string,
-	): Promise<RestoreResult> {
+	): Promise<RestoreOutcome> {
 		const store = this.worldStore;
-		if (!store) return {};
+		if (!store) return undefined;
 		let worldId: string | undefined;
 		// The saved world that this main cannot restore. A new world of the chat replaces it.
 		let unrestorable: number | undefined;
@@ -722,16 +810,27 @@ export class SimulationSessionService {
 			// Another main can save a newer world during a restore. The turn then takes that one.
 			for (let attempt = 0; attempt < MAX_RESTORE_ATTEMPTS; attempt++) {
 				unrestorable = undefined;
-				// Read before the load: a reset after it makes the saves of the restored world fail.
-				const generation = await store.generation(key);
-				const loaded = await store.load(key);
-				if (!loaded) return {};
+				let generation: number;
+				let current: { revision: number; data: string } | undefined;
+				try {
+					// Read before the load: a reset after it makes the saves of the restored world fail.
+					generation = await store.generation(key);
+					current = await store.load(key);
+				} catch (error) {
+					this.logger.warn('[SafeTesting] Failed to load a saved world', {
+						error: error instanceof Error ? error.message : String(error),
+					});
+					return { lost: 'world_store_unavailable' };
+				}
+				// Expired, evicted, or never saved.
+				if (!current) return { lost: 'world_missing' };
+				const { revision } = current;
 				let saved: SavedTestChat;
 				try {
-					saved = parseSavedTestChat(loaded.data);
+					saved = parseSavedTestChat(current.data);
 				} catch (error) {
 					// No main can read it, so it goes. The next save then starts the chat again.
-					await store.delete(key, loaded.revision);
+					await store.delete(key, revision);
 					throw error;
 				}
 				const backend = this.backendFor(saved.choice);
@@ -747,14 +846,14 @@ export class SimulationSessionService {
 							reason: backend?.restoreWorld ? 'other_backend' : 'no_restore',
 						},
 					);
-					return { replaces: loaded.revision };
+					return { lost: 'world_restore_failed', replaces: revision };
 				}
 				worldId = saved.worldId;
 				// The saved world stays for a main with room.
-				if (!this.reserveWorld()) return {};
+				if (!this.reserveWorld()) return { lost: 'world_restore_failed' };
 				let world: SimulationWorld | undefined;
 				try {
-					unrestorable = loaded.revision;
+					unrestorable = revision;
 					const described = await this.describeAgent(owner.agentId, owner.projectId);
 					// The chat input that an open gives, so the restored world is the same world. A world
 					// saved without its first message gets the message of the turn.
@@ -765,7 +864,7 @@ export class SimulationSessionService {
 						worldInput(owner, described, saved.choice, firstMessage),
 					);
 					const capabilities = await this.capabilitiesFor(described, saved.choice);
-					if ((await store.revision(key)) === loaded.revision) {
+					if ((await store.revision(key)) === revision) {
 						const session = this.cacheSession(
 							owner,
 							{ world, capabilities, heldActions: saved.heldActions },
@@ -774,7 +873,7 @@ export class SimulationSessionService {
 								choice: saved.choice,
 								createdAt: saved.createdAt,
 								firstMessage,
-								revision: loaded.revision,
+								revision,
 								generation,
 							},
 						);
@@ -790,13 +889,16 @@ export class SimulationSessionService {
 				unrestorable = undefined;
 				if (world) await backend.closeWorld?.(world.worldId);
 			}
-			return {};
+			return { lost: 'world_restore_failed' };
 		} catch (error) {
 			this.logger.warn('[SafeTesting] Failed to restore a simulated world', {
 				worldId,
 				error: error instanceof Error ? error.message : String(error),
 			});
-			return { replaces: unrestorable };
+			return {
+				lost: 'world_restore_failed',
+				...(unrestorable !== undefined ? { replaces: unrestorable } : {}),
+			};
 		}
 	}
 
@@ -882,6 +984,7 @@ export class SimulationSessionService {
 		testChatId: string;
 	}): void {
 		const key = sessionKeyFromIds(input);
+		this.resetChats.set(key, ++this.resets);
 		const drop = () => {
 			const cached = this.sessions.get(key);
 			if (cached) this.dropSession(key, cached);
@@ -1083,6 +1186,16 @@ function withBindingGaps(described: DescribedAgent, binding: ConnectionBinding):
 	return { ...described, hostGaps };
 }
 
+/**
+ * `lost` when the mains share a store but it gives no world to go on with. `replaces` is the
+ * revision of a saved world that this main found and cannot restore, so that a new world of
+ * the chat can save over it.
+ */
+type RestoreOutcome =
+	| { session: SimulationSession }
+	| { lost: WorldLostReason; replaces?: number }
+	| undefined;
+
 interface CachedSession {
 	session: SimulationSession;
 	key: string;
@@ -1109,24 +1222,30 @@ interface CachedSession {
 	choice: TestChatSimulatorChoice;
 	/** When the session opened, in milliseconds since the epoch. */
 	createdAt: number;
+	/**
+	 * Why the chat lost its world, set only on a session without a world. The turn that opens
+	 * the next world gives it to that world, so the user still gets the lost-world message.
+	 */
+	lostWorld?: WorldLostReason;
 	/** The message that opened the world. A restore on another main gives it to the world again. */
 	firstMessage: string;
 }
+
+const LOST_WORLD_NEXT =
+	'This chat now runs on a new, empty test world, so what earlier turns wrote is gone.';
+
+/** Shown on the first tool call after a test chat lost its world. */
+export const LOST_WORLD_DETAILS: Record<WorldLostReason, string> = {
+	world_store_unavailable: `The saved test world of this chat could not be loaded. ${LOST_WORLD_NEXT}`,
+	world_missing: `The test world of this chat expired or was removed. ${LOST_WORLD_NEXT}`,
+	world_restore_failed: `The saved test world of this chat could not be opened. ${LOST_WORLD_NEXT}`,
+};
 
 const OPEN_WORLDS_FULL =
 	'This instance holds the most test worlds it can open. Try again when other test chats end.';
 
 /** A restore that keeps losing to newer saves gives up, and the turn opens a new world. */
 const MAX_RESTORE_ATTEMPTS = 3;
-
-/**
- * The restored session, or why there is none. `replaces` is the revision of a saved world that
- * this main found and cannot restore, so that a new world of the chat can save over it.
- */
-interface RestoreResult {
-	session?: SimulationSession;
-	replaces?: number;
-}
 
 const SAVED_TEST_CHAT_FORMAT = 'n8n-test-chat-world';
 

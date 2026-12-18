@@ -19,6 +19,7 @@ import {
 	SimulatorUnavailableError,
 	type SimulatorScope,
 	type ToolCallContext,
+	type WorldLostReason,
 	validReply,
 } from '../tool-simulation.contracts';
 import {
@@ -47,6 +48,8 @@ interface FallbackScope {
 	input: OpenWorldInput;
 	/** The fallback reasons that this world logged. A chat logs each reason one time. */
 	loggedReasons: Set<ToolCallFallbackReason>;
+	/** Why the chat lost its earlier world. The first answered request reports it, then it clears. */
+	lostWorld?: WorldLostReason;
 }
 
 interface GymWorld {
@@ -197,6 +200,16 @@ export class GymSimulationBackend implements SimulationBackend {
 		return this.worldOf(gym, tenant, input.providers, input);
 	}
 
+	/**
+	 * Without the Gym, the LLM mock answers each call. Such a world keeps only the scenario of the
+	 * LLM mock, and only when the LLM mock can save its worlds.
+	 */
+	async worldsKeepState(): Promise<boolean> {
+		const gym = this.gymProvider.get();
+		if (gym !== undefined && (await this.loadFailure(gym)) === undefined) return true;
+		return this.fallback()?.saveWorld !== undefined;
+	}
+
 	async saveWorld(worldId: string): Promise<string | undefined> {
 		const mockWorldId = this.fallbackOnlyWorlds.get(worldId);
 		if (mockWorldId !== undefined) {
@@ -288,7 +301,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		const world: GymWorld = {
 			tenant,
 			providers,
-			scope: { input, loggedReasons: new Set() },
+			scope: { input, loggedReasons: new Set(), lostWorld: input.lostWorld },
 			...(savedFallback === undefined ? {} : { savedFallback }),
 		};
 		this.worlds.set(tenant.id, world);
@@ -297,7 +310,7 @@ export class GymSimulationBackend implements SimulationBackend {
 			backend: this.id,
 			handleRequest: async (request, call) => await this.handleRequest(gym, world, request, call),
 			credentialValues: async (credentialType, call) =>
-				await this.credentialValues(gym, tenant, credentialType, providers, call?.signal),
+				await this.credentialValues(gym, tenant, credentialType, input.providers, call?.signal),
 		};
 	}
 
@@ -319,7 +332,7 @@ export class GymSimulationBackend implements SimulationBackend {
 		const id = worldId ?? mock.worldId;
 		this.fallbackOnlyWorlds.set(id, mock.worldId);
 		const isOpen = () => this.fallbackOnlyWorlds.get(id) === mock.worldId;
-		const scope: FallbackScope = { input, loggedReasons: new Set() };
+		const scope: FallbackScope = { input, loggedReasons: new Set(), lostWorld: input.lostWorld };
 		return {
 			worldId: id,
 			// This backend closes the world, so the session asks this backend.
@@ -570,7 +583,7 @@ export class GymSimulationBackend implements SimulationBackend {
 			return { outcome: 'unavailable', detail: 'The request is too large for the test world.' };
 		}
 
-		this.track(world.scope.input, request, call, { servedBy: 'gym', vendor });
+		this.track(world.scope, request, call, { servedBy: 'gym', vendor });
 		// The tool call's action mode decides, not the HTTP method: a search can use POST. So
 		// `world_write` shows only on a call that n8n holds as a send or change.
 		const evidence: ToolCallEvidence = actionMode === 'write_hold' ? 'world_write' : 'world_read';
@@ -667,25 +680,28 @@ export class GymSimulationBackend implements SimulationBackend {
 				nodeType: call.nodeType,
 			});
 		}
-		this.track(input, request, call, { servedBy: 'llm-mock', fallbackReason: reason, vendor });
+		this.track(scope, request, call, { servedBy: 'llm-mock', fallbackReason: reason, vendor });
 		return labeled;
 	}
 
-	/** Names, service and reason only: never the request, the reply or the host. */
+	/** Names, service and reasons only: never the request, the reply or the host. */
 	private track(
-		input: OpenWorldInput,
+		scope: FallbackScope,
 		request: OutboundRequest,
 		call: ToolCallContext,
 		outcome:
 			| { servedBy: 'gym'; vendor: string }
 			| { servedBy: 'llm-mock'; fallbackReason: ToolCallFallbackReason; vendor?: string },
 	): void {
+		const { input, lostWorld } = scope;
+		scope.lostWorld = undefined;
 		const common = {
 			agent_id: input.agent.agentId,
 			user_id: input.ownerId,
 			...(outcome.vendor ? { vendor: outcome.vendor } : {}),
 			...(call.nodeType ? { node_type: call.nodeType } : {}),
 			protocol: request.protocol,
+			...(lostWorld ? { world_lost_reason: lostWorld } : {}),
 		};
 		this.telemetry.track(
 			TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED,
