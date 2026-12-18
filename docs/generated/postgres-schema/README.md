@@ -129,7 +129,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.knowledge_file](public.knowledge_file.md) | 11 |  | BASE TABLE |
 | [public.knowledge_mcp_server_file](public.knowledge_mcp_server_file.md) | 11 |  | BASE TABLE |
 | [public.knowledge_vector_store](public.knowledge_vector_store.md) | 12 |  | BASE TABLE |
-| [public.lease](public.lease.md) | 16 |  | BASE TABLE |
+| [public.lease](public.lease.md) | 18 |  | BASE TABLE |
 | [public.lease_kind](public.lease_kind.md) | 7 |  | BASE TABLE |
 | [public.lease_session](public.lease_session.md) | 7 |  | BASE TABLE |
 | [public.mcp_registry_server](public.mcp_registry_server.md) | 7 |  | BASE TABLE |
@@ -1888,16 +1888,18 @@ erDiagram
   varchar_64_ dataHash
   integer failedStartAttempts
   bigint fencingToken
-  varchar_255_ key
+  integer id
   varchar_2048_ lastError
   timestamp_3__with_time_zone lastErrorAt
   varchar_24_ leaseKind FK
   uuid leaseSessionId
   timestamp_3__with_time_zone nextStartAttemptAt
+  varchar_64_ nodeId
   timestamp_3__with_time_zone readyAt
   timestamp_3__with_time_zone removedAt
   timestamp_3__with_time_zone revokedAt
   timestamp_3__with_time_zone updatedAt
+  varchar_36_ workflowId
 }
 "public.lease_kind" {
   timestamp_3__with_time_zone createdAt

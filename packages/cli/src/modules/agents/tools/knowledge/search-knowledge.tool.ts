@@ -23,6 +23,11 @@ import type {
 	KnowledgeToolCall,
 	KnowledgeToolCallResult,
 } from '../../agent-knowledge-usage-tracker';
+import {
+	FIND_FILE_TOOL_NAME,
+	READ_FILE_TOOL_NAME,
+	SEARCH_TEXT_TOOL_NAME,
+} from '../built-in-tool-names';
 
 interface KnowledgeToolErrorOutput {
 	error: string;
@@ -34,17 +39,6 @@ const MODEL_OUTPUT_SEARCH_MATCH_LIMIT = 8;
 const MODEL_OUTPUT_SEARCH_TEXT_CHARS = 240;
 const MODEL_OUTPUT_READ_TEXT_BUDGET = 6_000;
 const MODEL_OUTPUT_READ_RANGE_MIN_CHARS = 800;
-
-const FIND_FILE_TOOL_NAME = 'find_file';
-const SEARCH_TEXT_TOOL_NAME = 'search_text';
-const READ_FILE_TOOL_NAME = 'read_file';
-
-/** The knowledge tools in attach order. The runtime keeps them eager while they are attached. */
-export const KNOWLEDGE_TOOL_NAMES = [
-	FIND_FILE_TOOL_NAME,
-	SEARCH_TEXT_TOOL_NAME,
-	READ_FILE_TOOL_NAME,
-] as const;
 
 // The tools are eager, so every sentence goes into every model call of an agent with knowledge: keep them short.
 // Added to the descriptions only while collections are on, so that the tools read as before without them.

@@ -190,18 +190,20 @@ export class LeaseKindSync {
 		} while (cursor !== undefined);
 
 		// Stored keys are paged separately; the scoped round removes the ones the source lacks.
-		let afterKey: StoredLeaseKey | undefined;
+		let afterId: number | undefined;
 		while (true) {
 			await this.pauseBetweenRounds();
-			const keys = await this.deps.leases.fetchKeysAfter(
+			const stored = await this.deps.leases.fetchRefsAfterId(
 				this.deps.kind,
-				afterKey,
+				afterId,
 				FULL_SYNC_PAGE_SIZE,
 				{},
 			);
-			if (keys.length > 0) this.addNewRetryKeys(await this.runRound(keys));
-			if (keys.length < FULL_SYNC_PAGE_SIZE) return;
-			afterKey = keys[keys.length - 1];
+			if (stored.length > 0) {
+				this.addNewRetryKeys(await this.runRound(stored.map((lease) => lease.key)));
+			}
+			if (stored.length < FULL_SYNC_PAGE_SIZE) return;
+			afterId = stored[stored.length - 1].id;
 		}
 	}
 
