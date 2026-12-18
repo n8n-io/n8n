@@ -1,0 +1,33 @@
+scripts/i18n/extract-node-translations/extract-node-translations.test.mjs
+  s_7a3145f219cab7::t_c5fa313bc1d2f7 19,21
+  s_7a3145f219cab7::t_0b1e8f24f6ff68 73-78
+  s_7a3145f219cab7::t_fbf4fb46c919cf 447,462,681,698,755
+  s_7a3145f219cab7::t_61b3cb866aa504 79
+scripts/i18n/extract-node-translations/extract-node-translations.lib.mjs
+  s_7a3145f219cab7::t_4cc1296236e3cf 121-122,144,336,338-340,342-343,345-348,356-357,359,379
+  s_7a3145f219cab7::t_2fd99dc5149fb8 130,132-135
+  s_7a3145f219cab7::t_6dcdde9561ed3e 150
+  s_7a3145f219cab7::t_c5fa313bc1d2f7 1-3
+  s_7a3145f219cab7::t_9ef5be65b2c2cf 9-12,124-128,136-141,148-149,151-154,316-326,332,337,349-353,355,380,383,385,387,391-409
+scripts/i18n/extract-node-translations/extract-node-translations.mjs
+  s_7a3145f219cab7::t_82bbe0c79b4c3d 69
+  s_7a3145f219cab7::t_c5fa313bc1d2f7 7
+  s_7a3145f219cab7::t_fbf4fb46c919cf 61
+  s_7a3145f219cab7::t_279d8d730a54e5 33-36,38-40,42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5e99ef7044966b9b137213885e36510bfa2ba210",
+  "prompts": {},
+  "sessions": {
+    "s_7a3145f219cab7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b0460607-f54b-4bb5-9909-ae40619fd996",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}
