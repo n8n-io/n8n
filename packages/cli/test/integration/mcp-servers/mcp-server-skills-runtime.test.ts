@@ -276,7 +276,7 @@ describe('Events of a custom MCP server', () => {
 		expect(start.result).toMatchObject({
 			events: [],
 			cursor: expect.any(String),
-			nextPollMs: 30000,
+			nextPollMs: 3000,
 			truncated: false,
 		});
 		await send('warning');
@@ -312,7 +312,11 @@ describe('Events of a custom MCP server', () => {
 			events: [
 				{
 					inputSchema: {
-						properties: { severity: { anyOf: [severity, { type: 'array', items: severity }] } },
+						properties: {
+							severity: {
+								anyOf: [severity, { type: 'array', items: severity }, { type: 'object' }],
+							},
+						},
 					},
 				},
 			],
@@ -354,6 +358,49 @@ describe('Events of a custom MCP server', () => {
 		}
 	});
 
+	it('leaves out excluded values, also when they come as a list', async () => {
+		await publishEvent(['room', 'from']);
+		const provider = Container.get(ModuleRegistry).context.get('mcp-servers')
+			?.mcpEventsProvider as McpEventsProvider;
+		const listed = await modernRequest(member, 'events/list', {}, extension);
+		expect(listed.result).toMatchObject({
+			events: [
+				{
+					inputSchema: {
+						properties: {
+							from: { anyOf: [{}, {}, { properties: { not: expect.any(Object) } }] },
+						},
+					},
+				},
+			],
+		});
+		const args = { room: 'lobby', from: { not: 'ada' } };
+		const start = await poll({ arguments: args });
+		const messages = [
+			{ room: 'lobby', from: 'ada' },
+			{ room: 'lobby', from: 'linus' },
+			{ room: 'other', from: 'grace' },
+			{ room: 'lobby' },
+		];
+		for (const data of messages) {
+			await provider.send(
+				mock<Workflow>({ id: 'wf' }),
+				{ serverId, eventName: name, data },
+				{ projectId: project.id },
+			);
+		}
+		const page = await poll({ arguments: args, cursor: start.result?.cursor });
+		expect(page.result).toMatchObject({ events: [{ data: messages[1] }, { data: messages[3] }] });
+		const list = await poll({
+			arguments: { from: { not: ['ada', 'linus'] } },
+			cursor: start.result?.cursor,
+		});
+		expect(list.result).toMatchObject({ events: [{ data: messages[2] }, { data: messages[3] }] });
+		for (const invalid of [{ from: { not: [] } }, { from: { not: 1 } }, { from: { is: 'ada' } }]) {
+			expect((await poll({ arguments: invalid })).error?.code).toBe(-32602);
+		}
+	});
+
 	it('rejects an unknown filter, definition, or cursor rather than widening a subscription', async () => {
 		await publishEvent();
 		expect((await poll({ arguments: { typo: 'critical' } })).error?.code).toBe(-32602);
@@ -383,6 +430,7 @@ describe('Events of a custom MCP server', () => {
 								anyOf: [
 									{ type: 'string' },
 									{ type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 20 },
+									{ type: 'object', required: ['not'], additionalProperties: false },
 								],
 							},
 						},
