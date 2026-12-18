@@ -1,0 +1,54 @@
+packages/@n8n/api-types/src/agents/dto.ts
+  s_8f0469a42e2009::t_f0164495575e17 744-746
+  s_8f0469a42e2009::t_0adc8ff6ea7e33 186-187
+  s_8f0469a42e2009::t_61e6493d35de7c 838-843,845
+  s_8f0469a42e2009::t_247b900ad20d2a 844
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_8f0469a42e2009::t_4b530a5dc8c59b 60
+packages/@n8n/api-types/src/schemas/public-api-path-params.schema.ts
+  s_8f0469a42e2009::t_4be11b01ead902 25-27
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/archiveAgent.generated.yml
+  s_8f0469a42e2009::t_5c9cd9dc12c56c 14
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/deleteAgent.generated.yml
+  s_8f0469a42e2009::t_05d8a0156294f6 14
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/getAgent.generated.yml
+  s_8f0469a42e2009::t_09aba827a3926d 14
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/getAgentVersion.generated.yml
+  s_8f0469a42e2009::t_d6b03cb5d92271 14,20
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/listAgentExecutions.generated.yml
+  s_8f0469a42e2009::t_c38bc82210d47e 16
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/listAgentVersions.generated.yml
+  s_8f0469a42e2009::t_d5ec939fb6e808 16
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/publishAgent.generated.yml
+  s_8f0469a42e2009::t_48706be1f0669b 14
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/runAgent.generated.yml
+  s_8f0469a42e2009::t_2aff2f25a8842d 15,28,32
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/stopAgentExecution.generated.yml
+  s_8f0469a42e2009::t_c0f1f15c8c5668 15,21
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/unarchiveAgent.generated.yml
+  s_8f0469a42e2009::t_254f503c2ac11c 14
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/unpublishAgent.generated.yml
+  s_8f0469a42e2009::t_b3a1c8cecfd41d 14
+packages/cli/src/public-api/v1/handlers/agents/spec/paths/updateAgent.generated.yml
+  s_8f0469a42e2009::t_bd3af3aff901d5 14,30,34-80
+packages/nodes-base/nodes/N8n/v2/generated/agent.generated.ts
+  s_8f0469a42e2009::t_b4eb2c469b9a4a 3-1071
+packages/nodes-base/nodes/N8n/v2/generated/properties.generated.ts
+  s_8f0469a42e2009::t_f09a50c138229d 43-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "56d4d52587d57e7ea74e360ca1f0c5180962f9f8",
+  "prompts": {},
+  "sessions": {
+    "s_8f0469a42e2009": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "73f60169-92e3-443b-bd4c-b3123b50e73a",
+        "model": "grok-4.7"
+      },
+      "human_author": "Ali Elkhateeb <ali.elkhateeb@n8n.io>"
+    }
+  }
+}
