@@ -157,11 +157,21 @@ describe('Instance AI skills', () => {
 			'debugging-executions',
 			'instance-awareness',
 			'intent-recognition',
+			'model-comparison',
 			'n8n-docs-assistant',
 			'suggest-automations',
 			'v3-migration',
 			'workflow-builder',
 		]);
+	});
+
+	it('loads the bundled model-comparison skill', () => {
+		const skill = loadInstanceAiSkills().registry.skills.find(
+			({ name }) => name === 'model-comparison',
+		);
+
+		expect(skill).toMatchObject({ recommendedToolGroups: ['workflows', 'nodes'] });
+		expect(skill?.description).toContain('Gateway credits');
 	});
 
 	it('asks focused questions before proposing an unclear app', async () => {
