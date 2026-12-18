@@ -27,6 +27,8 @@ import {
 
 import { BadRequestError, ServiceUnavailableError, UnexpectedError } from '@n8n/errors';
 
+import { MANIFEST_FILE } from '@/modules/n8n-packages';
+
 import {
 	GIT_COMMAND_STALL_TIMEOUT_MS,
 	GIT_READ_CONCURRENCY,
@@ -52,6 +54,9 @@ import {
 } from './promotions-git.utils';
 import type { PromotionGitCredentials } from './promotions.types';
 import { assertWithinLimits, type TreeReadLimits } from './tree-read-limits';
+
+/** The repository path of the manifest that the export writes. A promotion commits none. */
+const PACKAGE_MANIFEST_PATH = `${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`;
 
 /** Where one environment keeps its checkout and its pinned host keys. */
 type PromotionGitPaths = {
@@ -573,8 +578,19 @@ export class PromotionsGitService {
 	/** Stages the package, including removed files, and commits it. */
 	private async commitPackage(git: SimpleGit, stagePathspec: string, commitMessage: string) {
 		await git.add(['--all', '--', stagePathspec]);
+		// Reads derive the package from the entity files. A promotion commits no manifest, and removes
+		// one that an export or an earlier promotion left, so merge requests do not conflict on it.
+		// simple-git runs `git rm -f`. Without `-f`, Git refuses the manifest that `add` just staged.
+		await git.rm(['--ignore-unmatch', '--', PACKAGE_MANIFEST_PATH]);
 		// `git commit` fails when nothing is staged. Report that as a user error, not a Git failure.
-		const staged = await git.diff(['--cached', '--name-only', '--', stagePathspec]);
+		// The removal of an old manifest alone is not a change to promote.
+		const staged = await git.diff([
+			'--cached',
+			'--name-only',
+			'--',
+			stagePathspec,
+			`:(exclude)${PACKAGE_MANIFEST_PATH}`,
+		]);
 		if (!staged.trim()) {
 			throw new BadRequestError('Nothing to promote. The branch already matches the selection.');
 		}

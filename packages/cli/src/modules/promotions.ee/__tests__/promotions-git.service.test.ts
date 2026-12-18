@@ -22,6 +22,7 @@ const { mockGit, simpleGitMock, GitError, GitPluginError } = vi.hoisted(() => {
 	const instance = {
 		env: vi.fn(),
 		add: vi.fn(),
+		rm: vi.fn(),
 		commit: vi.fn(),
 		push: vi.fn(),
 		fetch: vi.fn(),
@@ -903,7 +904,34 @@ describe('PromotionsGitService (git operations)', () => {
 		beforeEach(() => {
 			mockGit.revparse.mockResolvedValue('abc123\n');
 			mockGit.raw.mockResolvedValue('');
-			mockGit.diff.mockResolvedValue('n8n/manifest.json\n');
+			mockGit.diff.mockResolvedValue('n8n/projects/a/project.json\n');
+		});
+
+		it('removes manifest.json from the commit after it stages the package', async () => {
+			await call();
+
+			expect(mockGit.add).toHaveBeenCalledWith(['--all', '--', 'n8n']);
+			expect(mockGit.rm).toHaveBeenCalledWith(['--ignore-unmatch', '--', 'n8n/manifest.json']);
+			expect(mockGit.add.mock.invocationCallOrder[0]).toBeLessThan(
+				mockGit.rm.mock.invocationCallOrder[0],
+			);
+			expect(mockGit.rm.mock.invocationCallOrder[0]).toBeLessThan(
+				mockGit.commit.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('refuses a commit whose only change is the removal of an old manifest', async () => {
+			mockGit.diff.mockResolvedValueOnce('');
+
+			await expect(call()).rejects.toThrow('Nothing to promote');
+			expect(mockGit.diff).toHaveBeenCalledWith([
+				'--cached',
+				'--name-only',
+				'--',
+				'n8n',
+				':(exclude)n8n/manifest.json',
+			]);
+			expect(mockGit.commit).not.toHaveBeenCalled();
 		});
 
 		it('pushes to a new branch and restores the local base branch', async () => {

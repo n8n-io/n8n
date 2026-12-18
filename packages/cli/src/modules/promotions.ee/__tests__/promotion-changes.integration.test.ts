@@ -50,7 +50,6 @@ import {
 } from '@/modules/n8n-packages/__tests__/utils/test-builders';
 import { gitBlobSha } from '@/modules/n8n-packages';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
-import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import { TagService } from '@/services/tag.service';
 import { createAgent } from '@test-integration/db/agents';
 import { saveCredential } from '@test-integration/db/credentials';
@@ -279,12 +278,22 @@ it.each(['whole', 'selection'] as const)(
 			});
 		}
 
-		const manifest = packageManifestSchema.parse(
-			JSON.parse(await createFixtureGit(remoteFolder).raw(['show', 'main:n8n/manifest.json'])),
+		// The promote commits no manifest.json; the branch holds the entity files only.
+		const git = createFixtureGit(remoteFolder);
+		await expect(git.raw(['show', 'main:n8n/manifest.json'])).rejects.toThrow();
+		const committed = await git.raw(['ls-tree', '-r', '--name-only', 'main', '--', 'n8n/']);
+		// It promoted the workflow folder only, and no agents or agent folders.
+		const folderIds = await Promise.all(
+			committed
+				.split('\n')
+				.filter((filePath) => filePath.endsWith('/folder.json'))
+				.map(async (filePath) => {
+					const folder = JSON.parse(await git.raw(['show', `main:${filePath}`])) as { id: string };
+					return folder.id;
+				}),
 		);
-
-		expect(manifest.agents ?? []).toEqual([]);
-		expect(manifest.folders?.map(({ id }) => id)).toEqual([workflowFolder.id]);
+		expect(folderIds).toEqual([workflowFolder.id]);
+		expect(committed).not.toMatch(/\bagent\.json\b/);
 		const folders = Container.get(FolderRepository);
 		await folders.update(nested.id, { name: 'Local research' });
 		await agents.update('active-agent', { name: 'Local Agent' });

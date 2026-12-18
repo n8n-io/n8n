@@ -329,11 +329,7 @@ describe('PromotionsService', () => {
 				mock<InstanceSettings>({ isMultiMain: true }),
 			),
 			environmentLock,
-			new WorkingCopyUpdater(
-				mock<InstanceSettings>({ n8nFolder, instanceId: 'inst-test' }),
-				logger,
-				packageImportConfig,
-			),
+			new WorkingCopyUpdater(logger, packageImportConfig),
 			gitService,
 			projectRepository,
 			sharedWorkflowRepository,

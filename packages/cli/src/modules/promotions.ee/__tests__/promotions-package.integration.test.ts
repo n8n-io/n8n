@@ -8,7 +8,7 @@ import {
 	type PromotionDirection,
 	type PromotionProviderType,
 } from '@n8n/api-types';
-import { LicenseState } from '@n8n/backend-common';
+import { LicenseState, exists } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
 import {
 	createActiveWorkflow,
@@ -76,11 +76,7 @@ import {
 	DataTableColumnRepository,
 	DataTableService,
 } from '@n8n/backend-module-data-table';
-import {
-	PACKAGE_ENTITY_LAYOUT,
-	entityFilePath,
-	type ManifestEntityCollection,
-} from '@/modules/n8n-packages/io/manifest-entry';
+import { PACKAGE_ENTITY_LAYOUT } from '@/modules/n8n-packages/io/manifest-entry';
 import { createAgent } from '@test-integration/db/agents';
 import {
 	encryptCredentialData,
@@ -100,7 +96,6 @@ import {
 	ExportVersionPolicy,
 } from '@/modules/n8n-packages/n8n-packages.types';
 import { PackageDirectoryInventoryReader } from '@/modules/n8n-packages';
-import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import type { Publisher } from '@n8n/backend-services';
 import { FolderService } from '@/services/folder.service';
 import { ProjectService } from '@/services/project.service.ee';
@@ -275,7 +270,7 @@ beforeEach(async () => {
 		workingDirectory,
 		checkoutCleanup,
 		Container.get(PromotionEnvironmentLockService),
-		new WorkingCopyUpdater(instanceSettings, logger, Container.get(PackageImportConfig)),
+		new WorkingCopyUpdater(logger, Container.get(PackageImportConfig)),
 		gitService,
 		projectRepository,
 		Container.get(SharedWorkflowRepository),
@@ -934,11 +929,14 @@ describe('Promote and Apply', () => {
 		const inspectionGit = createFixtureGit(inspectionDir);
 		const remoteHead = (await inspectionGit.revparse(['HEAD'])).trim();
 		const pushedCommit = (await inspectionGit.log({ maxCount: 1 })).latest;
-		const manifest = packageManifestSchema.parse(
-			jsonParse(await readFile(path.join(inspectionDir, 'n8n', 'manifest.json'), 'utf-8')),
-		);
-		const projectEntry = manifest.projects?.find(({ id }) => id === project.id);
-		const workflowEntry = manifest.workflows?.find(({ id }) => id === workflow.id);
+		// The promote writes no committed manifest; the package is derived from the entity files.
+		await expect(readFile(path.join(inspectionDir, 'n8n', 'manifest.json'))).rejects.toThrow();
+		const projectEntry = (
+			await readBranchEntities(inspectionDir, PACKAGE_ENTITY_LAYOUT.projects.fileName)
+		).find(({ id }) => id === project.id);
+		const workflowEntry = (
+			await readBranchEntities(inspectionDir, PACKAGE_ENTITY_LAYOUT.workflows.fileName)
+		).find(({ id }) => id === workflow.id);
 
 		assert(projectEntry);
 		assert(workflowEntry);
@@ -962,7 +960,6 @@ describe('Promote and Apply', () => {
 		).resolves.toBeDefined();
 		expect(result.git).toEqual({ commitSha: remoteHead, branchName: 'main' });
 		expect(result.counts.workflows).toBe(1);
-		expect(manifest.agents).toBeUndefined();
 		await expect(
 			readBranchEntities(inspectionDir, PACKAGE_ENTITY_LAYOUT.agents.fileName),
 		).resolves.toEqual([]);
@@ -1370,6 +1367,59 @@ describe('Promote and Apply', () => {
 		});
 		// The preview and the Apply read one commit, so the cache derives it one time.
 		expect(inventoryRead).toHaveBeenCalledTimes(1);
+	});
+
+	it('removes the manifest.json of an older branch on the next project Promote', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		const project = await createTeamProject('Orders', owner);
+		await createWorkflow({ name: 'Process order', nodes: [], connections: {} }, project);
+		// An older n8n committed the manifest.json that the export writes.
+		await packagesService.exportPackageToDirectory(
+			{
+				user: owner,
+				projectIds: [project.id],
+				includeVariableValues: true,
+				includeTags: true,
+				dependencyPolicy: ExportDependencyPolicy.Fail,
+				versionPolicy: ExportVersionPolicy.Latest,
+			},
+			{ targetDir: path.join(remote.workingDir, 'n8n') },
+		);
+		await commitAndPushRemote(remote, 'Export from an older n8n');
+		await service.clone(environments.promote.id, owner);
+		const added = await createWorkflow(
+			{ name: 'Refund order', nodes: [], connections: {} },
+			project,
+		);
+
+		await service.promoteProjectSelection(project.id, owner, { workflowIds: [added.id] });
+
+		const { dir } = await inspectBranch(remote.bareDir);
+		await expect(readFile(path.join(dir, 'n8n', 'manifest.json'))).rejects.toThrow();
+		expect(await readBranchEntities(dir, 'workflow.json')).toContainEqual(
+			expect.objectContaining({ id: added.id }),
+		);
+	});
+
+	it('refuses a project Promote without changes on an older branch with a manifest.json', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		const project = await createTeamProject('Orders', owner);
+		const workflow = await createWorkflow(
+			{ name: 'Process order', nodes: [], connections: {} },
+			project,
+		);
+		await service.clone(environments.promote.id, owner);
+		await service.promoteProjectSelection(project.id, owner, { workflowIds: [workflow.id] });
+		// An older n8n also committed the manifest.json that the export writes.
+		await remote.git.pull('origin', 'main');
+		await writeFile(path.join(remote.workingDir, 'n8n', 'manifest.json'), '{}');
+		await commitAndPushRemote(remote, 'Add a manifest from an older n8n');
+
+		await expect(
+			service.promoteProjectSelection(project.id, owner, { workflowIds: [workflow.id] }),
+		).rejects.toThrow('Nothing to promote');
 	});
 
 	it('previews and applies an older branch whose manifest.json still holds requirement reasons', async () => {
@@ -6800,21 +6850,37 @@ describe('Promotion base branch listing', () => {
 			// The credential of the personal project is a missing dependency.
 			confirmMissingDependencies: true,
 		});
-		const manifest = packageManifestSchema.parse(
-			jsonParse(await createFixtureGit(remote.bareDir).show(['main:n8n/manifest.json'])),
+		// The promote commits no manifest. The expected files are the branch files outside the
+		// project folders, and the files in the folder of this project.
+		const branchPaths = (
+			await createFixtureGit(remote.bareDir).raw([
+				'ls-tree',
+				'-r',
+				'--name-only',
+				'main',
+				'--',
+				'n8n/',
+			])
+		)
+			.split('\n')
+			.filter(Boolean);
+		expect(branchPaths).not.toContain('n8n/manifest.json');
+		const projectsRoot = `n8n/${PACKAGE_ENTITY_LAYOUT.projects.directory}/`;
+		const projectFile = branchPaths.find(
+			(filePath) =>
+				filePath.startsWith(projectsRoot) &&
+				path.posix.basename(filePath) === PACKAGE_ENTITY_LAYOUT.projects.fileName &&
+				path.posix.basename(path.posix.dirname(filePath)).endsWith(project.id),
 		);
-		const projectEntry = manifest.projects?.find(({ id }) => id === project.id);
-		assert(projectEntry);
-		const collections = Object.keys(PACKAGE_ENTITY_LAYOUT) as ManifestEntityCollection[];
-		const expectedPaths = collections.flatMap((collection) =>
-			(manifest[collection] ?? [])
-				.filter(
-					({ target }) =>
-						!target.startsWith(`${PACKAGE_ENTITY_LAYOUT.projects.directory}/`) ||
-						target === projectEntry.target ||
-						target.startsWith(`${projectEntry.target}/`),
-				)
-				.map(({ target }) => `n8n/${entityFilePath(collection, target)}`),
+		assert(projectFile);
+		const projectFolder = path.posix.dirname(projectFile);
+		const entityFileNames = new Set<string>(
+			Object.values(PACKAGE_ENTITY_LAYOUT).map(({ fileName }) => fileName),
+		);
+		const expectedPaths = branchPaths.filter(
+			(filePath) =>
+				entityFileNames.has(path.posix.basename(filePath)) &&
+				(!filePath.startsWith(projectsRoot) || filePath.startsWith(`${projectFolder}/`)),
 		);
 
 		const files = await listBaseBranchFiles(project.id);
@@ -7103,10 +7169,19 @@ describe('Promotion base branch listing', () => {
 });
 
 describe('Promote with projects that have their own Promote environment', () => {
-	const readBranchManifest = async (bareDir: string) =>
-		packageManifestSchema.parse(
-			jsonParse(await createFixtureGit(bareDir).show(['main:n8n/manifest.json'])),
-		);
+	/** The projects and workflows on the branch. The promote commits no manifest, so read the entity files. */
+	const readBranchPackage = async (bareDir: string) => {
+		const { dir } = await inspectBranch(bareDir);
+		await expect(readFile(path.join(dir, 'n8n', 'manifest.json'))).rejects.toThrow();
+		const hasPackage = await exists(path.join(dir, 'n8n'));
+		const read = async (
+			fileName: (typeof PACKAGE_ENTITY_LAYOUT)['projects' | 'workflows']['fileName'],
+		) => (hasPackage ? await readBranchEntities(dir, fileName) : []);
+		return {
+			projects: await read(PACKAGE_ENTITY_LAYOUT.projects.fileName),
+			workflows: await read(PACKAGE_ENTITY_LAYOUT.workflows.fileName),
+		};
+	};
 	const head = async (bareDir: string) =>
 		(await createFixtureGit(bareDir).revparse(['main'])).trim();
 
@@ -7120,7 +7195,7 @@ describe('Promote with projects that have their own Promote environment', () => 
 		} = await setupProjectWithWorkflows('Orders', ['Process order']);
 		const { project: billing } = await setupProjectWithWorkflows('Billing', ['Send invoice']);
 		await service.promote(environments.promote.id, owner, { commitMessage: 'Baseline' });
-		const ordersTarget = (await readBranchManifest(remote.bareDir)).projects?.find(
+		const ordersTarget = (await readBranchPackage(remote.bareDir)).projects.find(
 			({ id }) => id === orders.id,
 		)?.target;
 		assert(ordersTarget);
@@ -7151,7 +7226,7 @@ describe('Promote with projects that have their own Promote environment', () => 
 		);
 		const paths = (await remoteGit.raw(['ls-tree', '-r', '--name-only', 'main'])).split('\n');
 		expect(paths.filter((filePath) => filePath.startsWith(`n8n/${ordersTarget}/`))).toEqual([]);
-		expect((await readBranchManifest(remote.bareDir)).projects?.map(({ id }) => id)).toEqual([
+		expect((await readBranchPackage(remote.bareDir)).projects.map(({ id }) => id)).toEqual([
 			billing.id,
 		]);
 	}, 60_000);
@@ -7169,9 +7244,9 @@ describe('Promote with projects that have their own Promote environment', () => 
 		expect(await head(remote.bareDir)).toBe(headBeforeReattach);
 		await service.promote(environments.promote.id, owner, {});
 
-		const manifest = await readBranchManifest(remote.bareDir);
-		expect(manifest.projects?.map(({ id }) => id)).toContain(orders.id);
-		expect(manifest.workflows?.map(({ id }) => id)).toContain(order.id);
+		const branchPackage = await readBranchPackage(remote.bareDir);
+		expect(branchPackage.projects.map(({ id }) => id)).toContain(orders.id);
+		expect(branchPackage.workflows.map(({ id }) => id)).toContain(order.id);
 	}, 60_000);
 
 	it('removes every project from the branch when each team project has its own Promote environment', async () => {
@@ -7197,7 +7272,7 @@ describe('Promote with projects that have their own Promote environment', () => 
 
 		await service.promote(environments.promote.id, owner, {});
 
-		expect((await readBranchManifest(remote.bareDir)).projects ?? []).toEqual([]);
+		expect((await readBranchPackage(remote.bareDir)).projects).toEqual([]);
 		const paths = (
 			await createFixtureGit(remote.bareDir).raw(['ls-tree', '-r', '--name-only', 'main'])
 		).split('\n');
@@ -7230,7 +7305,7 @@ describe('Promote with projects that have their own Promote environment', () => 
 
 		await service.promote(environments.promote.id, owner, {});
 
-		expect((await readBranchManifest(remote.bareDir)).projects?.map(({ id }) => id)).toEqual([
+		expect((await readBranchPackage(remote.bareDir)).projects.map(({ id }) => id)).toEqual([
 			orders.id,
 		]);
 	});
