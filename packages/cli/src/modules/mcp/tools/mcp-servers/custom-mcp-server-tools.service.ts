@@ -14,6 +14,7 @@ import {
 	mcpServerToolInputDescriptionSchema,
 	mcpServerToolNameSchema,
 	n8nIdSchema,
+	PublishMcpServerDto,
 	UpdateMcpServerDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
@@ -25,7 +26,7 @@ import {
 import { ProjectScopeService, TelemetryProxy, UrlService } from '@n8n/backend-services';
 import { ProjectRepository, type User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
-import { ForbiddenError, UserError } from '@n8n/errors';
+import { ForbiddenError, ResponseError, UserError } from '@n8n/errors';
 import type { Scope } from '@n8n/permissions';
 import { z } from 'zod';
 
@@ -38,7 +39,9 @@ import {
 	MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
 	MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME,
+	MCP_PUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
+	MCP_UNPUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
 	USER_CALLED_MCP_TOOL_EVENT,
@@ -49,6 +52,7 @@ import { toolResult } from '../tool-result.utils';
 
 const CANDIDATE_LIMIT_DEFAULT = 50;
 const CANDIDATE_LIMIT_MAX = 100;
+const DRAFT_NOTE = 'The change goes to the draft. Publish the server to make it live.';
 
 const projectIdField = z
 	.string()
@@ -110,16 +114,27 @@ const updateServerInput = {
 	slug: mcpServerSlugSchema
 		.optional()
 		.describe(
-			'New URL slug for /mcp-servers/<slug>. Only set when the user asks to change the server URL; ends active connections and permanently reserves the old slug.',
+			'New URL slug for /mcp-servers/<slug>. Set only on request. The Test URL changes now. The production URL changes when you publish.',
 		),
 	expectedSlug: mcpServerSlugSchema
 		.optional()
 		.describe('Optional current slug guard when changing slug'),
 } satisfies z.ZodRawShape;
 
-const deleteServerInput = {
+const serverTargetInput = {
 	serverId: serverIdField,
 	projectId: projectIdField,
+} satisfies z.ZodRawShape;
+
+const publishServerInput = {
+	...serverTargetInput,
+	draftVersionId: PublishMcpServerDto.schema.shape.draftVersionId.describe(
+		'The server.changeset.draftVersionId from get_custom_mcp_server that the user reviewed and approved.',
+	),
+	versionName: PublishMcpServerDto.schema.shape.versionName.describe('Name for this version'),
+	description: PublishMcpServerDto.schema.shape.description.describe(
+		'Optional version description',
+	),
 } satisfies z.ZodRawShape;
 
 const listCandidatesInput = {
@@ -176,7 +191,7 @@ const addWorkflowToolsInput = {
 		.boolean()
 		.prefault(false)
 		.describe(
-			'When true, allows adding an unpublished workflow that has a valid trigger (it remains broken until published). Defaults to false.',
+			'Allow an unpublished workflow with a valid trigger for testing. Publish the workflow before the server. Defaults to false.',
 		),
 } satisfies z.ZodRawShape;
 
@@ -196,7 +211,7 @@ const addAgentToolInput = {
 		.boolean()
 		.prefault(false)
 		.describe(
-			'When true, allows adding an unpublished agent (it remains broken until published). Defaults to false.',
+			'Allow an unpublished agent for testing. Publish the agent before the server. Defaults to false.',
 		),
 } satisfies z.ZodRawShape;
 
@@ -262,7 +277,8 @@ type ListServersInput = z.infer<z.ZodObject<typeof listServersInput>>;
 type GetServerInput = z.infer<z.ZodObject<typeof getServerInput>>;
 type CreateServerInput = z.infer<z.ZodObject<typeof createServerInput>>;
 type UpdateServerInput = z.infer<z.ZodObject<typeof updateServerInput>>;
-type DeleteServerInput = z.infer<z.ZodObject<typeof deleteServerInput>>;
+type ServerTargetInput = z.infer<z.ZodObject<typeof serverTargetInput>>;
+type PublishServerInput = z.infer<z.ZodObject<typeof publishServerInput>>;
 type ListCandidatesInput = z.infer<z.ZodObject<typeof listCandidatesInput>>;
 type AddWorkflowToolsInput = z.infer<z.ZodObject<typeof addWorkflowToolsInput>>;
 type AddAgentToolInput = z.infer<z.ZodObject<typeof addAgentToolInput>>;
@@ -317,7 +333,7 @@ export class McpCustomServerToolsService {
 			name: MCP_LIST_CUSTOM_MCP_SERVERS_TOOL_NAME,
 			config: {
 				description:
-					'List custom MCP servers you can access, optionally filtered to one project. Returns each server with its MCP endpoint URL, share URL, editor URL, and tool count.',
+					'List custom MCP servers you can access, optionally filtered to one project. Returns each server with its publish state, production URL, share URL, editor URL, and tool count.',
 				inputSchema: listServersInput,
 				annotations: {
 					title: 'List Custom MCP Servers',
@@ -354,7 +370,7 @@ export class McpCustomServerToolsService {
 			name: MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME,
 			config: {
 				description:
-					'Read one custom MCP server with its configured tools, broken tool reasons, and URLs. Pass toolId to inspect one tool in detail (source name, trigger inputs and settings, output fields, or node definition).',
+					'Read the draft, tools, broken tool reasons, publishState, production URL (serverUrl), Test URL (previewUrl) and pending changes (changeset) of a custom MCP server. Pass toolId to inspect one tool in detail. Before publishing, suggest testing at previewUrl. Sign in as an editor to run workflow and agent drafts. Name the workflows or agents in changeset.blockers that need publication first. Use the n8n UI to revert or view version history.',
 				inputSchema: getServerInput,
 				annotations: {
 					title: 'Get Custom MCP Server',
@@ -376,21 +392,19 @@ export class McpCustomServerToolsService {
 							input.projectId,
 							MCP_SERVER_ACTION_SCOPES.read,
 						);
-						const server = await servers.get(projectId, input.serverId);
+						const details = await servers.getWithChangeset(projectId, input.serverId);
+						const server = {
+							...this.formatServer(details),
+							serverUrl: details.serverUrl,
+							previewUrl: details.previewUrl,
+							changeset: details.changeset,
+						};
 						if (input.toolId) {
 							const tool = await tools.getToolDetail(user, projectId, server.id, input.toolId);
-							return {
-								ok: true,
-								server: this.formatServer(server),
-								tool: formatToolDetail(tool),
-							};
+							return { ok: true, server, tool: formatToolDetail(tool) };
 						}
 						const serverTools = await tools.listTools(projectId, server.id);
-						return {
-							ok: true,
-							server: this.formatServer(server),
-							tools: serverTools.map(formatTool),
-						};
+						return { ok: true, server, tools: serverTools.map(formatTool) };
 					},
 				),
 		});
@@ -398,8 +412,7 @@ export class McpCustomServerToolsService {
 		registerTool({
 			name: MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
 			config: {
-				description:
-					'Create a custom MCP server in a project. A custom MCP server exposes selected workflows, agents, or nodes of that project at a dedicated MCP URL for AI clients. Omit projectId to create it in your personal project, or call search_projects first when the user named a team project.',
+				description: `Create a custom MCP server in a project. After publication, AI clients can use selected workflows, agents, or nodes of that project at a dedicated MCP URL. Omit projectId for your personal project, or call search_projects first for a team project. ${DRAFT_NOTE}`,
 				inputSchema: createServerInput,
 				annotations: {
 					title: 'Create Custom MCP Server',
@@ -444,8 +457,7 @@ export class McpCustomServerToolsService {
 		registerTool({
 			name: MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
 			config: {
-				description:
-					'Update a custom MCP server name, description, or URL slug. Changing slug changes the server URL, ends all active client connections, and permanently reserves the old slug.',
+				description: `Update a custom MCP server name, description, or URL slug. A slug change affects the Test URL now and the production URL only after publication. ${DRAFT_NOTE}`,
 				inputSchema: updateServerInput,
 				annotations: {
 					title: 'Update Custom MCP Server',
@@ -487,11 +499,77 @@ export class McpCustomServerToolsService {
 		});
 
 		registerTool({
+			name: MCP_PUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME,
+			config: {
+				description:
+					'Publish a custom MCP server draft to production. First call get_custom_mcp_server. Suggest testing at the Test URL (previewUrl): sign in as an editor to run workflow and agent drafts. If blocked, name the workflows or agents in changeset.blockers to publish first or explain why they cannot run. Show the changeset and get explicit approval from the user before publishing. If the draft changes, repeat the review and approval.',
+				inputSchema: publishServerInput,
+				annotations: {
+					title: 'Publish Custom MCP Server',
+					readOnlyHint: false,
+					destructiveHint: false,
+					idempotentHint: false,
+					openWorldHint: false,
+				},
+			},
+			handler: async (input: PublishServerInput) =>
+				await this.run(
+					user,
+					MCP_PUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME,
+					{ serverId: input.serverId, projectId: input.projectId },
+					async () => {
+						const { serverId, projectId: requestedProjectId, ...version } = input;
+						const dto = PublishMcpServerDto.parse(version);
+						const { servers } = await this.loadServices();
+						const projectId = await this.resolveProjectId(
+							user,
+							requestedProjectId,
+							MCP_SERVER_ACTION_SCOPES.publish,
+						);
+						const server = await servers.publish(projectId, serverId, dto, actor);
+						return { ok: true, server: this.formatServer(server) };
+					},
+				),
+		});
+
+		registerTool({
+			name: MCP_UNPUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME,
+			config: {
+				description:
+					'Unpublish a custom MCP server. The production URL immediately returns 404. n8n keeps the draft, connections and blocks. First call get_custom_mcp_server, show the changeset, explain the loss of access and get explicit approval from the user.',
+				inputSchema: serverTargetInput,
+				annotations: {
+					title: 'Unpublish Custom MCP Server',
+					readOnlyHint: false,
+					destructiveHint: true,
+					idempotentHint: false,
+					openWorldHint: false,
+				},
+			},
+			handler: async (input: ServerTargetInput) =>
+				await this.run(
+					user,
+					MCP_UNPUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME,
+					{ serverId: input.serverId, projectId: input.projectId },
+					async () => {
+						const { servers } = await this.loadServices();
+						const projectId = await this.resolveProjectId(
+							user,
+							input.projectId,
+							MCP_SERVER_ACTION_SCOPES.unpublish,
+						);
+						const server = await servers.unpublish(projectId, input.serverId, actor);
+						return { ok: true, server: this.formatServer(server) };
+					},
+				),
+		});
+
+		registerTool({
 			name: MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME,
 			config: {
 				description:
 					'Delete a custom MCP server. Connected AI clients lose access immediately and its URL slug stays permanently reserved. Call only when the user explicitly asks to delete the server.',
-				inputSchema: deleteServerInput,
+				inputSchema: serverTargetInput,
 				annotations: {
 					title: 'Delete Custom MCP Server',
 					readOnlyHint: false,
@@ -500,7 +578,7 @@ export class McpCustomServerToolsService {
 					openWorldHint: false,
 				},
 			},
-			handler: async (input: DeleteServerInput) =>
+			handler: async (input: ServerTargetInput) =>
 				await this.run(
 					user,
 					MCP_DELETE_CUSTOM_MCP_SERVER_TOOL_NAME,
@@ -527,7 +605,7 @@ export class McpCustomServerToolsService {
 			name: MCP_LIST_CUSTOM_MCP_SERVER_TOOL_CANDIDATES_TOOL_NAME,
 			config: {
 				description:
-					'List workflows or agents in a custom MCP server project that can be added as tools. Workflows must be published, start with a supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger), and allow calls from other workflows. Set includeUnusable=true to see why other items cannot be added.',
+					'List workflows or agents in a custom MCP server project that can be added as tools. Workflows must start with a supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger) and allow calls from other workflows. Set includeUnusable=true to see unpublished items and other reasons for exclusion.',
 				inputSchema: listCandidatesInput,
 				annotations: {
 					title: 'List Custom MCP Server Tool Candidates',
@@ -607,8 +685,7 @@ export class McpCustomServerToolsService {
 		registerTool({
 			name: MCP_ADD_CUSTOM_MCP_SERVER_WORKFLOW_TOOLS_TOOL_NAME,
 			config: {
-				description:
-					'Add one or more project workflows as tools on a custom MCP server. Each workflow must belong to the server project, start with a supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger), allow calls from other workflows, and be published (unless allowDraft=true). When adding a single workflow, you can set toolName, description, and inputDescriptions directly.',
+				description: `Add one or more project workflows as tools on a custom MCP server. Each workflow must belong to the server project, start with a supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger), allow calls from other workflows, and be published (unless allowDraft=true). When adding a single workflow, you can set toolName, description, and inputDescriptions directly. ${DRAFT_NOTE}`,
 				inputSchema: addWorkflowToolsInput,
 				annotations: {
 					title: 'Add Custom MCP Server Workflow Tools',
@@ -670,8 +747,7 @@ export class McpCustomServerToolsService {
 		registerTool({
 			name: MCP_ADD_CUSTOM_MCP_SERVER_AGENT_TOOL_NAME,
 			config: {
-				description:
-					'Add a project Agent as a tool on a custom MCP server. The Agent must belong to the server project, not require human approvals, and be published (unless allowDraft=true). An agent tool exposes the fixed inputs message (required) and sessionId (optional).',
+				description: `Add a project Agent as a tool on a custom MCP server. The Agent must belong to the server project, not require human approvals, and be published (unless allowDraft=true). An agent tool exposes the fixed inputs message (required) and sessionId (optional). ${DRAFT_NOTE}`,
 				inputSchema: addAgentToolInput,
 				annotations: {
 					title: 'Add Custom MCP Server Agent Tool',
@@ -724,8 +800,7 @@ export class McpCustomServerToolsService {
 		registerTool({
 			name: MCP_ADD_CUSTOM_MCP_SERVER_NODE_TOOL_NAME,
 			config: {
-				description:
-					'Add a single n8n node as a tool on a custom MCP server. Use search_nodes (with usage="agentTool"), get_node_types, and list_credentials first to build a valid node configuration with project credentials and $fromAI parameters.',
+				description: `Add a single n8n node as a tool on a custom MCP server. Use search_nodes (with usage="agentTool"), get_node_types, and list_credentials first to build a valid node configuration with project credentials and $fromAI parameters. ${DRAFT_NOTE}`,
 				inputSchema: addNodeToolInput,
 				annotations: {
 					title: 'Add Custom MCP Server Node Tool',
@@ -764,8 +839,7 @@ export class McpCustomServerToolsService {
 		registerTool({
 			name: MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_ITEM_NAME,
 			config: {
-				description:
-					'Update a tool on a custom MCP server. For workflow or agent tools, pass toolName, description, and/or workflow trigger inputs (AI description/required or fixed values). For node tools, pass node to replace the node configuration.',
+				description: `Update a tool on a custom MCP server. For workflow or agent tools, pass toolName, description, and/or workflow trigger inputs (AI description/required or fixed values). For node tools, pass node to replace the node configuration. ${DRAFT_NOTE}`,
 				inputSchema: updateToolInput,
 				annotations: {
 					title: 'Update Custom MCP Server Tool',
@@ -842,8 +916,7 @@ export class McpCustomServerToolsService {
 		registerTool({
 			name: MCP_REMOVE_CUSTOM_MCP_SERVER_TOOL_NAME,
 			config: {
-				description:
-					'Remove a tool from a custom MCP server. The underlying workflow or agent stays untouched.',
+				description: `Remove a tool from a custom MCP server. The underlying workflow or agent stays untouched. ${DRAFT_NOTE}`,
 				inputSchema: removeToolInput,
 				annotations: {
 					title: 'Remove Custom MCP Server Tool',
@@ -923,6 +996,7 @@ export class McpCustomServerToolsService {
 			name: server.name,
 			slug: server.slug,
 			description: server.description,
+			publishState: server.publishState,
 			serverUrl: `${baseUrl}/mcp-servers/${liveSlug}`,
 			shareUrl: `${baseUrl}/mcp-share/${liveSlug}`,
 			editorUrl: `${baseUrl}/projects/${encodeURIComponent(server.projectId)}/mcp-servers/${encodeURIComponent(server.id)}`,
@@ -956,10 +1030,18 @@ export class McpCustomServerToolsService {
 			this.telemetry.track(USER_CALLED_MCP_TOOL_EVENT, telemetryPayload);
 			return toolResult(data, data.ok === false);
 		} catch (error) {
+			const meta =
+				toolName === MCP_PUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME &&
+				error instanceof ResponseError &&
+				!error.metaIsInternal
+					? error.meta
+					: undefined;
 			return trackAndReturnToolError(this.telemetry, telemetryPayload, error, (message) => ({
 				ok: false,
 				code: 'custom_mcp_server_tool_error',
 				error: message,
+				...(meta?.blockers !== undefined && { blockers: meta.blockers }),
+				...(meta?.changeset !== undefined && { changeset: meta.changeset }),
 			}));
 		}
 	}

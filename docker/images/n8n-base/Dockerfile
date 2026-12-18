@@ -41,13 +41,18 @@ RUN set -eu; \
     apt-get install -y --no-install-recommends \
         ca-certificates git openssh-client tini tzdata tar gzip graphicsmagick \
         libaio1t64 libatomic1 libstdc++6 libsasl2-2 libssl3t64 liblz4-1 libzstd1 libxxhash0 zlib1g \
-        libffi8 libgdbm6t64 libsqlite3-0; \
+        libffi8 libgdbm6t64 libsqlite3-0 locales; \
+    # Keep the shell and text handling of the released Debian images.
+    localedef --no-archive -i en_US -f UTF-8 /tmp/en_US.utf8; \
+    apt-get purge -y locales libc-l10n; \
+    mv /tmp/en_US.utf8 /usr/lib/locale/; \
     for f in /usr/lib/*-linux-gnu/libaio.so.1t64; do ln -s "$(basename "$f")" "${f%t64}"; done; \
     groupadd -g 1000 node; useradd -m -c node -u 1000 -g node -s /bin/sh node; chmod 0755 /home/node; \
     # Keep perl-base for c_rehash and the package inventory for scanners.
     dpkg --purge --force-remove-essential --force-depends \
         perl perl-modules-5.40 libperl5.40 liberror-perl apt sqv debian-archive-keyring libapt-pkg7.0; \
     dpkg --purge --force-remove-essential --force-depends dpkg; \
+    ln -sf bash /bin/sh; \
     rm -rf /var/lib/apt /var/cache/apt /etc/apt /var/log/* /tmp/*; \
     find /usr -type f \( -perm -4000 -o -perm -2000 \) -exec chmod ug-s {} +; \
     test -s /var/lib/dpkg/status
@@ -66,3 +71,4 @@ COPY --from=alpine-root / /
 FROM runtime AS debian
 COPY --from=debian-root / /
 ENV NPM_CONFIG_PREFIX=/usr/local
+ENV LANG=en_US.UTF-8 LANGUAGE=en_US:en LC_ALL=en_US.UTF-8

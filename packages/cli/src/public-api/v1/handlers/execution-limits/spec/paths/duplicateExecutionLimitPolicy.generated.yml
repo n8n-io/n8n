@@ -5,7 +5,7 @@ summary: 'Preview: Duplicate an execution limit policy'
 description: |-
   **Preview** — breaking changes may still occur without major version bump.
 
-  Creates a policy with the period and maximum of this policy and a new name. The copy has no projects.
+  Creates a policy with the period and maximum of this policy and a new name. The copy has no projects and no scopes, so `projectCount` is 0 and `scopes` is empty.
 
   Requires the `executionLimit:update` API key scope.
 x-required-scope: executionLimit:update

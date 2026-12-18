@@ -287,7 +287,23 @@ describe('wrapLangChainParserError', () => {
 				},
 			);
 
-			it.each([503, 429])(
+			// AGENT-1826: Upstream HTTP 524 timeouts should be classified as warnings, not errors.
+			it('sets level to warning for an upstream 524 timeout error', () => {
+				const err = Object.assign(new Error('524 status code (no body)'), { status: 524 });
+
+				const result = wrapLangChainParserError(err, node, 0, {
+					enrichNonParserErrors: true,
+					fallbackMessage: 'Model execution failed',
+				}) as NodeOperationError;
+
+				expect(result).toBeInstanceOf(NodeOperationError);
+				expect(result.level).toBe('warning');
+				expect(result.message).toBe(err.message);
+				expect(result.description).toBe('Original error: Error');
+				expect(result.context.itemIndex).toBe(0);
+			});
+
+			it.each([503, 429, 524])(
 				'sets level to warning for an error with numeric statusCode %i',
 				(statusCode) => {
 					const err = Object.assign(new Error('Provider unavailable'), { statusCode });
@@ -329,7 +345,7 @@ describe('wrapLangChainParserError', () => {
 
 			it('sets level to warning when a status 500 wrapper wraps a status 503 root cause', () => {
 				// Rule: either the original error or the deepest error in its cause chain (getRootCause)
-				// carrying numeric status/statusCode 429 or 503 classifies the wrapped error as a warning.
+				// carrying numeric status/statusCode 429, 503, or 524 classifies the wrapped error as a warning.
 				const rootCause = Object.assign(new Error('Service unavailable'), { status: 503 });
 				const wrapper = Object.assign(new Error('Wrapper failed', { cause: rootCause }), {
 					status: 500,
@@ -358,10 +374,11 @@ describe('wrapLangChainParserError', () => {
 				expect(result.level).toBe('warning');
 			});
 
-			it('keeps level as error when status or statusCode is non-numeric or not 429/503', () => {
+			it('keeps level as error when status or statusCode is non-numeric or not 429/503/524', () => {
 				const cases = [
 					Object.assign(new Error('string status'), { status: '503' }),
 					Object.assign(new Error('string statusCode'), { statusCode: '429' }),
+					Object.assign(new Error('string timeout status'), { status: '524' }),
 					Object.assign(new Error('bad gateway'), { status: 502 }),
 					Object.assign(new Error('server error'), { statusCode: 500 }),
 				];

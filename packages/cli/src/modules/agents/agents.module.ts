@@ -115,6 +115,14 @@ export class AgentsModule implements ModuleInterface {
 		const { AgentRepository } = await import('./repositories/agent.repository.js');
 		Container.get(AgentProjectLookupProxy).registerProvider(Container.get(AgentRepository));
 
+		// Model usage shows agent names through this lookup: system agents too, archived agents too.
+		const { AgentNameLookupProxy } = await import('@n8n/backend-services');
+		const agentRepository = Container.get(AgentRepository);
+		Container.get(AgentNameLookupProxy).registerProvider({
+			findNamesByIds: async (agentIds) =>
+				new Map((await agentRepository.findNamesByIds(agentIds)).map(({ id, name }) => [id, name])),
+		});
+
 		const { registerAgentUsageProvider } = await import('./register-agent-usage-provider.js');
 		registerAgentUsageProvider();
 
@@ -212,13 +220,14 @@ export class AgentsModule implements ModuleInterface {
 					logger.error('[Agents] Interrupted execution sweep failed', { error });
 				});
 
-			// A browser session ends with its process, so a browser task that waits for the user
-			// from before this start has no browser. The cloud browser runs only in a single process.
-			const { isCloudBrowserTool, CLOUD_BROWSER_RESTARTED_ERROR } = await import(
+			// A browser session and its captured secrets live in the memory of one process. A browser
+			// task that waited for the user before this start cannot continue, so it fails now and
+			// does not wait until it expires.
+			const { needsCloudBrowserSession, CLOUD_BROWSER_RESTARTED_ERROR } = await import(
 				'./cloud-browser/cloud-browser.constants.js'
 			);
 			void Container.get(AgentBackgroundJobService)
-				.failUserActionsOfEndedTools(isCloudBrowserTool, CLOUD_BROWSER_RESTARTED_ERROR)
+				.failSuspensionsOfEndedTools(needsCloudBrowserSession, CLOUD_BROWSER_RESTARTED_ERROR)
 				.catch((error: unknown) => {
 					logger.error('[Agents] Failed to end browser tasks that waited for the user', { error });
 				});

@@ -166,7 +166,7 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 		expect(reported).toBeInstanceOf(Error);
 		expect(reported.message).not.toContain('raw error message');
 		expect(reported.message).toBe('Error');
-		expect(reported.stack).toBeDefined();
+		expect(reported.stack).toContain('at ');
 	});
 
 	it('should report an ApplicationError wrapping a raw Error', async () => {
@@ -178,9 +178,9 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 		expect(mockErrorReporter.error).toHaveBeenCalledWith(
 			causeError,
 			expect.objectContaining({
+				tags: { node_type: 'n8n-nodes-base.manualTrigger', node_origin: 'first-party' },
 				extra: expect.objectContaining({
 					nodeName: 'ThrowingNode',
-					nodeType: 'n8n-nodes-base.manualTrigger',
 					nodeVersion: expect.any(Number),
 					workflowId: 'test-error',
 				}),
@@ -362,7 +362,6 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 		await runWorkflowThatThrows(payloadError);
 
 		const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
-		expect(reported.stack).toBeDefined();
 		expect(reported.stack).not.toContain('Failed to parse');
 		expect(reported.stack).not.toContain('single-line-value');
 	});
@@ -373,7 +372,6 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 		await runWorkflowThatThrows(payloadError);
 
 		const [reported] = mockErrorReporter.error.mock.calls[0] as [Error];
-		expect(reported.stack).toBeDefined();
 		expect(reported.stack).not.toContain('first-value');
 		expect(reported.stack).not.toContain('second-value');
 		expect(reported.stack).toContain('at '); // call frame
@@ -411,6 +409,33 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 		expect(options.extra).toMatchObject({ executionId: 'exec-42' });
 		expect((options.extra as { executionUrl?: string }).executionUrl).toBeUndefined();
 	});
+
+	it.each([
+		['@n8n/n8n-nodes-langchain.agent', 'first-party'],
+		['n8n-nodes-base-foo.fooApi', 'community'],
+		['n8n-nodes-acme.acmeApi', 'community'],
+		['@acme/n8n-nodes-acme.acmeApi', 'community'],
+		['CUSTOM.localNode', 'community'],
+	])(
+		'should tag the error from %s with the node type and the %s origin, and keep the IDs in extra',
+		async (nodeType, nodeOrigin) => {
+			const baseError = new UnexpectedError('boom');
+
+			await runWorkflowThatThrows(baseError, { executionId: 'exec-42' }, {}, nodeType);
+
+			expect(mockErrorReporter.error).toHaveBeenCalledTimes(1);
+			const [, options] = mockErrorReporter.error.mock.calls[0] as [
+				Error,
+				{ tags: object; extra: object },
+			];
+			expect(options.tags).toEqual({ node_type: nodeType, node_origin: nodeOrigin });
+			expect(options.extra).toMatchObject({
+				nodeName: 'ThrowingNode',
+				workflowId: 'test-error',
+				executionId: 'exec-42',
+			});
+		},
+	);
 
 	describe('Stop and Error node', () => {
 		const payload: JsonObject = { buyer: 'ACME', 'supplier-id': 'S-1', 'svix-id': 'msg_1' };
