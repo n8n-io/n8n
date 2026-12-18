@@ -181,8 +181,44 @@ describe('ExecutionLimitPolicyRepository', () => {
 			);
 
 			expect(items).toEqual([
-				{ id: alpha, name: 'Alpha', periodUnit: 'month', maxExecutions: 100, projectCount: 2 },
-				{ id: bravo, name: 'Bravo', periodUnit: 'month', maxExecutions: 100, projectCount: 1 },
+				{
+					id: alpha,
+					name: 'Alpha',
+					periodUnit: 'month',
+					maxExecutions: 100,
+					projectCount: 2,
+					scopes: [],
+				},
+				{
+					id: bravo,
+					name: 'Bravo',
+					periodUnit: 'month',
+					maxExecutions: 100,
+					projectCount: 1,
+					scopes: [],
+				},
+			]);
+		});
+
+		it('returns the scopes of each policy, sorted, without the instance scope', async () => {
+			const [alpha, bravo, charlie] = [
+				await insertPolicy({ name: 'Alpha' }),
+				await insertPolicy({ name: 'Bravo' }),
+				await insertPolicy({ name: 'Charlie' }),
+			];
+			await assignPolicyToScope(alpha, 'personalProjects');
+			await assignPolicyToScope(alpha, 'newProjects');
+			await assignPolicyToScope(bravo, 'instance');
+
+			const { items } = await repository.findSharedPoliciesWithProjectCount(
+				{ offset: 0, limit: 10 },
+				{},
+			);
+
+			expect(items.map(({ id, scopes }) => [id, scopes])).toEqual([
+				[alpha, ['newProjects', 'personalProjects']],
+				[bravo, []],
+				[charlie, []],
 			]);
 		});
 
@@ -235,7 +271,19 @@ describe('ExecutionLimitPolicyRepository', () => {
 				periodUnit: 'day',
 				maxExecutions: null,
 				projectCount: 1,
+				scopes: [],
 			});
+		});
+
+		it('finds a policy with its scope', async () => {
+			const id = await insertPolicy({ name: 'Alpha' });
+			const other = await insertPolicy({ name: 'Bravo' });
+			await assignPolicyToScope(id, 'personalProjects');
+			await assignPolicyToScope(other, 'newProjects');
+
+			const policy = await repository.findSharedPolicyWithProjectCount(id, {});
+
+			expect(policy?.scopes).toEqual(['personalProjects']);
 		});
 
 		it('returns null for an unknown id', async () => {

@@ -39,7 +39,7 @@ let tom: User;
 let project: Project;
 const roleUsers = {} as Record<AssignableProjectRole, User>;
 let ownerAgent: SuperAgentTest;
-let server: { id: string; slug: string };
+let server: { id: string; slug: string; draftVersionId: string };
 
 const agentFor = (role: AssignableProjectRole) => testServer.authAgentFor(roleUsers[role]);
 const serverPath = (serverId = server.id, projectId = project.id) =>
@@ -57,7 +57,7 @@ async function createServer(slug: string, projectId = project.id) {
 		.post(`/projects/${projectId}/mcp-servers`)
 		.send({ name: 'Support desk', slug })
 		.expect(200);
-	return response.body.data as { id: string; slug: string };
+	return response.body.data as typeof server;
 }
 
 beforeAll(async () => {
@@ -154,6 +154,8 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/tool-calls', () => {
 			items: [
 				{
 					id: expect.any(Number),
+					versionNumber: null,
+					isPreview: false,
 					toolId: null,
 					toolName: 'deleted_tool',
 					toolKind: 'workflow',
@@ -173,6 +175,8 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/tool-calls', () => {
 				},
 				{
 					id: expect.any(Number),
+					versionNumber: null,
+					isPreview: false,
 					toolId: tool.id,
 					toolName: 'create_ticket',
 					toolKind: 'workflow',
@@ -198,6 +202,65 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/tool-calls', () => {
 					{ userId: tom.id, firstName: 'Tom', lastName: 'Becker', email: 'tom@acme.com' },
 				],
 			},
+		});
+	});
+
+	it('keeps the version of each call and filters by URL before counting and paging', async () => {
+		const call = {
+			serverId: server.id,
+			toolName: 'create_ticket',
+			clientName: 'Claude Code',
+			status: 'success',
+			durationMs: 100,
+			startedAt: new Date('2026-11-24T10:00:00.000Z'),
+		} as const;
+		await createMcpServerToolCall(call);
+		await ownerAgent
+			.post(`${serverPath()}/publish`)
+			.send({ draftVersionId: server.draftVersionId, versionName: 'First version' })
+			.expect(200);
+		await createMcpServerToolCall({ ...call, versionId: server.draftVersionId });
+
+		const saved = await ownerAgent.patch(serverPath()).send({ name: 'Help desk' }).expect(200);
+		const versionId: string = saved.body.data.draftVersionId;
+		await createMcpServerToolCall({
+			...call,
+			versionId,
+			isPreview: true,
+			status: 'error',
+			errorMessage: 'The workflow failed.',
+		});
+		await ownerAgent
+			.post(`${serverPath()}/publish`)
+			.send({ draftVersionId: versionId, versionName: 'Second version' })
+			.expect(200);
+		await createMcpServerToolCall({ ...call, versionId });
+
+		const path = `${serverPath()}/tool-calls`;
+		const all = await ownerAgent.get(path).expect(200);
+		expect(all.body.data).toMatchObject({
+			total: 4,
+			items: [
+				{ isPreview: false, versionNumber: 2 },
+				{ isPreview: true, versionNumber: null },
+				{ isPreview: false, versionNumber: 1 },
+				{ isPreview: false, versionNumber: null },
+			],
+		});
+
+		const published = await ownerAgent
+			.get(path)
+			.query({ target: 'published', sortBy: 'status', sortDirection: 'asc', limit: 1, offset: 1 })
+			.expect(200);
+		expect(published.body.data).toMatchObject({
+			total: 3,
+			items: [{ isPreview: false, versionNumber: 1 }],
+		});
+
+		const preview = await ownerAgent.get(path).query({ target: 'preview' }).expect(200);
+		expect(preview.body.data).toMatchObject({
+			total: 1,
+			items: [{ isPreview: true, versionNumber: null, errorMessage: 'The workflow failed.' }],
 		});
 	});
 
@@ -499,6 +562,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/tool-calls', () => {
 	});
 
 	it('rejects invalid query parameters with 400', async () => {
+		await ownerAgent.get(`${serverPath()}/tool-calls`).query({ target: 'unknown' }).expect(400);
 		await ownerAgent.get(`${serverPath()}/tool-calls`).query({ status: 'running' }).expect(400);
 		await ownerAgent.get(`${serverPath()}/tool-calls`).query({ limit: 500 }).expect(400);
 		await ownerAgent.get(`${serverPath()}/tool-calls`).query({ offset: 10_001 }).expect(400);

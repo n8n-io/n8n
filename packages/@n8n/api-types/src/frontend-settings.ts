@@ -379,6 +379,7 @@ export type FrontendModuleSettings = {
 		/** Whether newly created workflows are auto-exposed to MCP. */
 		autoExposeNewWorkflows: boolean;
 		preferencesEnabled: boolean;
+		skillsEnabled: boolean;
 	};
 
 	/**
@@ -387,6 +388,16 @@ export type FrontendModuleSettings = {
 	'mcp-servers'?: {
 		/** Whether an instance admin allows custom MCP servers on this instance. */
 		enabled: boolean;
+	};
+
+	/**
+	 * Client settings for the model usage module. Present only when the module is active.
+	 */
+	'model-usage'?: {
+		/** Whether n8n records the AI model calls of this instance. */
+		enabled: boolean;
+		/** How many days n8n keeps the recorded calls. A read range can be at most this long. */
+		retentionDays: number;
 	};
 
 	skills?: {

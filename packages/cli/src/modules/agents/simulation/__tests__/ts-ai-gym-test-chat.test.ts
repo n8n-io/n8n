@@ -31,6 +31,7 @@ import type {
 import { NodeHelpers } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import { CredentialsService } from '@/credentials/credentials.service';
 import { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor';
 import { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
@@ -145,6 +146,7 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		mockInstance(PolicyEnforcementService),
 		mockInstance(CredentialAccessRepository),
 		mockInstance(DeprecatedNodesValidationService),
+		mockInstance(CredentialsService),
 	);
 	const user = mock<User>({ id: 'user-1', createdAt: new Date('2026-01-01') });
 	/** The threads of the database, shared by the mains. */
@@ -165,7 +167,9 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		const gymProvider = new AgentSimulationGymProvider();
 		gymProvider.bind(new TsAiGym(logger));
 		const registry = new SimulationBackendRegistry();
-		registry.register(new GymSimulationBackend(gymProvider, logger));
+		registry.register(
+			new GymSimulationBackend(gymProvider, logger, registry, mock<TelemetryProxy>()),
+		);
 		registry.register(llmMock);
 		const mainConfig = Object.assign(Object.create(globalConfig) as GlobalConfig, {
 			featureFlags: { ...globalConfig.featureFlags, override: flags },

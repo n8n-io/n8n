@@ -102,7 +102,7 @@ onMounted(async () => {
 			>
 				<template #titleTrailing>
 					<InstancePolicyBadge />
-					<N8nPreviewBadge size="xsmall" data-test-id="instance-policy-preview-badge" />
+					<N8nPreviewBadge data-test-id="instance-policy-preview-badge" />
 				</template>
 			</N8nSettingsPageHeader>
 			<N8nButton

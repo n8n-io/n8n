@@ -78,6 +78,7 @@ const pendingLink = shallowRef<{
 }>();
 const search = ref('');
 const direction = ref<PromotionDirection>();
+const projectIds = ref<string[]>([]);
 
 const directionItems = computed(() =>
 	promotionDirectionSchema.options.map((value) => ({
@@ -89,11 +90,31 @@ const addItems = computed(() =>
 	directionItems.value.map(({ value, label }) => ({ id: value, label })),
 );
 
+/** Only the projects that use an environment, because a filter on any other project shows nothing. */
+const projectItems = computed(() => {
+	const projects = new Map<string, string>();
+	for (const environment of environments.value) {
+		for (const { id, name } of environment.projects) projects.set(id, name);
+	}
+	return [...projects]
+		.map(([value, label]) => ({ value, label }))
+		.sort((a, b) => a.label.localeCompare(b.label));
+});
+// A project that no environment uses anymore leaves the list, so it must not keep filtering the table.
+const selectedProjectIds = computed(() =>
+	projectIds.value.filter((id) => projectItems.value.some(({ value }) => value === id)),
+);
+const activeFilterCount = computed(
+	() => (direction.value ? 1 : 0) + (selectedProjectIds.value.length > 0 ? 1 : 0),
+);
+
 const rows = computed(() => {
 	const term = search.value.trim().toLowerCase();
 	return environments.value.filter(
 		(environment) =>
 			(!direction.value || environment.direction === direction.value) &&
+			(selectedProjectIds.value.length === 0 ||
+				environment.projects.some(({ id }) => selectedProjectIds.value.includes(id))) &&
 			[environment.name, ...environment.projects.map((project) => project.name)].some((text) =>
 				text.toLowerCase().includes(term),
 			),
@@ -131,6 +152,17 @@ onMounted(async () => {
 
 function onDirection(value: SelectValue | undefined) {
 	direction.value = promotionDirectionSchema.safeParse(value).data;
+}
+
+function onProjects(value: SelectValue | SelectValue[] | undefined) {
+	projectIds.value = (Array.isArray(value) ? value : []).filter(
+		(id): id is string => typeof id === 'string',
+	);
+}
+
+function resetFilters() {
+	direction.value = undefined;
+	projectIds.value = [];
 }
 
 function add(value: PromotionDirection) {
@@ -380,16 +412,16 @@ async function onRemoved() {
 							:class="$style.trigger"
 							variant="outline"
 							icon="funnel"
-							:icon-only="!direction"
+							:icon-only="activeFilterCount === 0"
 							:aria-label="i18n.baseText('forms.resourceFiltersDropdown.filters')"
 							data-test-id="promotion-project-environments-filters-trigger"
 						>
-							<template v-if="direction">
+							<template v-if="activeFilterCount > 0">
 								<N8nBadge
 									variant="primary"
 									data-test-id="promotion-project-environments-filters-count"
 								>
-									1
+									{{ activeFilterCount }}
 								</N8nBadge>
 								<span>{{ i18n.baseText('forms.resourceFiltersDropdown.filters') }}</span>
 							</template>
@@ -415,10 +447,34 @@ async function onRemoved() {
 							data-test-id="promotion-project-environments-direction-filter"
 							@update:model-value="onDirection"
 						/>
-						<div v-if="direction" class="mt-s">
+						<template v-if="projectItems.length > 0">
+							<N8nInputLabel
+								:label="i18n.baseText('settings.promotions.projectEnvironments.filter.projects')"
+								:bold="false"
+								size="small"
+								color="text-base"
+								class="mt-s mb-3xs"
+							/>
+							<N8nSelect2
+								:model-value="selectedProjectIds"
+								:items="projectItems"
+								multiple
+								size="large"
+								clearable
+								:placeholder="
+									i18n.baseText('settings.promotions.projectEnvironments.filter.allProjects')
+								"
+								:aria-label="
+									i18n.baseText('settings.promotions.projectEnvironments.filter.projects')
+								"
+								data-test-id="promotion-project-environments-project-filter"
+								@update:model-value="onProjects"
+							/>
+						</template>
+						<div v-if="activeFilterCount > 0" class="mt-s">
 							<N8nLink
 								data-test-id="promotion-project-environments-filters-reset"
-								@click="direction = undefined"
+								@click="resetFilters"
 							>
 								{{ i18n.baseText('forms.resourceFiltersDropdown.reset') }}
 							</N8nLink>

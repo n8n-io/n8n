@@ -81,6 +81,7 @@ import AgentChatEmptyState from './AgentChatEmptyState.vue';
 import AgentNewTestRunButton from './AgentNewTestRunButton.vue';
 import AgentTestRunToolsNotice from './AgentTestRunToolsNotice.vue';
 import type {
+	ApprovalCardResume,
 	ChatMessage,
 	ChatMessageAttachment,
 	ToolCall,
@@ -806,7 +807,7 @@ const pendingBackgroundResponses = ref(new Set<string>());
 
 async function respondToBackgroundApproval(
 	approval: AgentBuilderOpenSuspension,
-	resumeData: { approved: boolean },
+	resumeData: ApprovalCardResume,
 ) {
 	if (pendingBackgroundResponses.value.has(approval.toolCallId)) return;
 	pendingBackgroundResponses.value.add(approval.toolCallId);
