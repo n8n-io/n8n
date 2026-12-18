@@ -88,6 +88,17 @@ export { InstanceAiRenameThreadRequestDto } from './instance-ai/instance-ai-rena
 export { UnpublishedWorkflowsReminderShownDto } from './instance-ai/unpublished-workflows-reminder.dto';
 export { TrackPageHideEventRequestDto } from './telemetry/track-page-hide-event-request.dto';
 export {
+	AssistantCreditsPublicDto,
+	AssistantProjectPagePublicDto,
+	AssistantProjectQueryPublicDto,
+	AssistantSummaryPublicDto,
+	AssistantSummaryQueryPublicDto,
+	AssistantTimePublicDto,
+	AssistantTimeQueryPublicDto,
+	AssistantUserPagePublicDto,
+	AssistantUserQueryPublicDto,
+} from './assistant/assistant-insights-public.dto';
+export {
 	AssistantSettingsPublicDto,
 	UpdateAssistantSettingsPublicDto,
 } from './assistant/assistant-settings-public.dto';

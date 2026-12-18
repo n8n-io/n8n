@@ -39,4 +39,5 @@ export const READ_SCOPE_ACTIONS = [
 	'readProviders',
 	'readEnvironments',
 	'readReviews',
+	'viewUsage',
 ] as const;
