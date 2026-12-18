@@ -28,11 +28,22 @@ properties:
   projectCount:
     type: integer
     minimum: 0
-    description: The number of projects that have this policy.
+    description: The number of team projects that have this policy. Personal projects are not counted. See `scopes`.
     example: 3
+  scopes:
+    type: array
+    items:
+      type: string
+      enum:
+        - newProjects
+        - personalProjects
+    description: The scopes that use this policy, sorted by name. With `newProjects`, each new team project gets this policy. With `personalProjects`, all personal projects use this policy. The list is empty when no scope uses the policy.
+    example:
+      - personalProjects
 required:
   - id
   - name
   - periodUnit
   - maxExecutions
   - projectCount
+  - scopes
