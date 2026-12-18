@@ -532,6 +532,12 @@ const syncedFrom = computed(() => props.data.syncedFrom ?? skillAccess.value?.sy
 const canStopSyncing = computed(
 	() => !!syncedFrom.value?.canStopSyncing && !!props.data.onStopSyncing && !!props.data.skillId,
 );
+const syncedBannerKey = computed(() => {
+	if (skillSyncEnabled.value) return 'settings.context.skills.synced.banner';
+	return canStopSyncing.value
+		? 'settings.context.skills.synced.bannerSyncOffCanStop'
+		: 'settings.context.skills.synced.bannerSyncOff';
+});
 
 /** True while a stop runs, so a second click cannot send it again. */
 const isStoppingSync = ref(false);
@@ -1910,7 +1916,7 @@ function onRemove() {
 				icon="git-branch"
 				data-testid="agent-skill-synced-banner"
 			>
-				<I18nT keypath="settings.context.skills.synced.banner" scope="global" tag="span">
+				<I18nT :keypath="syncedBannerKey" scope="global" tag="span">
 					<template #repo>
 						<a
 							:href="syncedFrom.webUrl"
