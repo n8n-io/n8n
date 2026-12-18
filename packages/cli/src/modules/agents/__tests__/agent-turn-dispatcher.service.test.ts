@@ -167,6 +167,62 @@ describe('AgentTurnDispatcher', () => {
 		expect(signal?.aborted).toBe(true);
 	});
 
+	it('waits for the runner to end a turn that it stops when the caller leaves', async () => {
+		let stopped!: () => void;
+		const { handlers, dispatcher } = testTurns();
+		handlers.handle('webhook-respond', {
+			mode: 'result',
+			run: async (_payload, { abortSignal }) => {
+				await new Promise((resolve) => abortSignal.addEventListener('abort', resolve));
+				// The turn takes a while to stop, for example a tool that is still running.
+				await new Promise<void>((resolve) => {
+					stopped = resolve;
+				});
+				return {};
+			},
+		});
+		const leave = new AbortController();
+
+		let settled = false;
+		const result = dispatcher.result(webhook, leave.signal).finally(() => {
+			settled = true;
+		});
+		await tick();
+		leave.abort();
+		await tick();
+		expect(settled).toBe(false);
+
+		stopped();
+		await expect(result).resolves.toEqual({ outcome: 'left' });
+	});
+
+	it('does not wait for a turn that keeps running when the caller leaves', async () => {
+		const { handlers, dispatcher, inProcess } = testTurns();
+		let finish!: () => void;
+		handlers.handle('chat-resume', {
+			mode: 'stream',
+			run: async () => {
+				await new Promise<void>((resolve) => {
+					finish = resolve;
+				});
+			},
+			onError: () => {},
+		});
+		const leave = new AbortController();
+
+		const streamed = dispatcher.stream(
+			mock({ kind: 'chat-resume' }),
+			{ send: () => {}, abortSignal: leave.signal },
+			{ stopOnLeave: false },
+		);
+		await tick();
+		leave.abort();
+		await streamed;
+
+		finish();
+		await inProcess.whenIdle();
+	});
+
 	it('calls onRejected for a detached turn that this process rejects', async () => {
 		const run = vi.fn();
 		const onRejected = vi.fn(async () => {});

@@ -16,11 +16,14 @@ const webhook: AgentWebhookRespondRequest = {
 	approvalBaseUrl: 'https://n8n.example.com/agent-webhook/agent-1',
 };
 
-function setup(options: { queueFull?: boolean; turnQueue?: AgentTurnQueue } = {}) {
+function setup(
+	options: { queueFull?: boolean | (() => Promise<boolean>); turnQueue?: AgentTurnQueue } = {},
+) {
+	const { queueFull = false } = options;
 	const placement = mock<AgentTurnPlacement>({
 		dispatchEnabled: true,
 		workersAvailable: async () => true,
-		queueFull: async () => options.queueFull ?? false,
+		queueFull: async () => (typeof queueFull === 'function' ? await queueFull() : queueFull),
 		retryAfterSeconds: async () => 12,
 	});
 	const gate = mock<AgentTurnGate>();
@@ -202,6 +205,52 @@ describe('QueuedTurnRunner', () => {
 		await queued.cancel('turn-1');
 
 		await expect(started).rejects.toMatchObject({ reason: 'left' });
+		expect(rows.size).toBe(0);
+	});
+
+	it('does not run a turn whose caller leaves before it is admitted', async () => {
+		let leave!: () => Promise<void>;
+		const turnQueue = mock<AgentTurnQueue>({ enqueueRequest: vi.fn(async () => {}) });
+		const { queued, handlers, requests, listening } = setup({
+			turnQueue,
+			// The caller leaves while the main checks the agent queue.
+			queueFull: async () => {
+				await leave();
+				return false;
+			},
+		});
+		leave = async () => await queued.cancel('turn-1');
+		const run = vi.fn(async () => ({}));
+		handlers.handle('webhook-respond', { mode: 'result', run });
+
+		await expect(queued.start({ turnId: 'turn-1', payload: webhook })).rejects.toEqual(
+			new AgentTurnNotAdmittedError('left', 0),
+		);
+		expect(requests.createPending).not.toHaveBeenCalled();
+		expect(turnQueue.enqueueRequest).not.toHaveBeenCalled();
+		expect(listening()).toEqual([]);
+		await queued.whenIdle();
+		expect(run).not.toHaveBeenCalled();
+	});
+
+	it('does not run a turn whose caller leaves while its row is written', async () => {
+		const { queued, handlers, requests, rows } = setup();
+		const run = vi.fn(async () => ({}));
+		handlers.handle('webhook-respond', { mode: 'result', run });
+		// The caller leaves while the row is written: no worker can claim it yet.
+		const createPending = requests.createPending.getMockImplementation()!;
+		requests.createPending.mockImplementationOnce(async (id, payload) => {
+			await queued.cancel(id);
+			await createPending(id, payload);
+		});
+
+		await expect(queued.start({ turnId: 'turn-1', payload: webhook })).rejects.toMatchObject({
+			reason: 'left',
+		});
+		// The job went out: a worker that takes it finds no row.
+		await new Promise((resolve) => setImmediate(resolve));
+		await queued.whenIdle();
+		expect(run).not.toHaveBeenCalled();
 		expect(rows.size).toBe(0);
 	});
 
