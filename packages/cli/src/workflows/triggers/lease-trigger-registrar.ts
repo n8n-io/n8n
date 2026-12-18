@@ -1,3 +1,4 @@
+import { Logger } from '@n8n/backend-common';
 import { DurableLeaseService } from '@n8n/backend-module-durable-leases';
 import {
 	TransactionRunner,
@@ -5,6 +6,7 @@ import {
 	WorkflowTriggerRegistrationRepository,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
+import { UnknownLeaseKindError } from '@n8n/leases';
 import { randomUUID } from 'node:crypto';
 import type { INode } from 'n8n-workflow';
 
@@ -20,7 +22,10 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly registrationRepository: WorkflowTriggerRegistrationRepository,
 		private readonly leaseService: DurableLeaseService,
-	) {}
+		private readonly logger: Logger,
+	) {
+		this.logger = this.logger.scoped('workflow-activation');
+	}
 
 	handles(node: Pick<INode, 'type' | 'typeVersion'>): boolean {
 		return this.policy.isLeased(node);
@@ -42,7 +47,16 @@ export class LeaseTriggerRegistrar implements AsyncTriggerRegistrar {
 		});
 		if (rows.length === 0) return;
 		const keys = rows.map(({ workflowId, nodeId }) => ({ workflowId, nodeId }));
-		await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
+		try {
+			await this.leaseService.changed(WORKFLOW_TRIGGER_LEASE_KIND, keys);
+		} catch (error) {
+			if (!(error instanceof UnknownLeaseKindError)) throw error;
+			// The rows are committed, and the first sync after the kind registers picks them up.
+			this.logger.warn('Workflow trigger lease kind is not registered yet', {
+				workflowId,
+				nodeIds: keys.map(({ nodeId }) => nodeId),
+			});
+		}
 	}
 
 	async deregister(workflowId: string, nodeIds: string[]): Promise<void> {
