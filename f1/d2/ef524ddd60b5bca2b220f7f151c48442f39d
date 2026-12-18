@@ -1,0 +1,9 @@
+packages/modules/promotions/frontend/src/components/PromotionProjectPicker.vue
+  ai_agent 214,251-256
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "f1d2ef524ddd60b5bca2b220f7f151c48442f39d",
+  "prompts": {}
+}

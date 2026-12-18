@@ -1,0 +1,30 @@
+packages/cli/src/server.ts
+  s_bcb61d51859921::t_415fa293682035 34-38,620,626-627,633
+packages/cli/src/services/locales/__tests__/translated-type-files.service.test.ts
+  s_bcb61d51859921::t_cf65b9c85e9b10 348
+  s_bcb61d51859921::t_415fa293682035 349-370
+  s_bcb61d51859921::t_5c2b268f9be9da 371
+packages/cli/src/services/locales/translated-type-files.service.ts
+  s_bcb61d51859921::t_415fa293682035 4,18-22,85-109,114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6fa465368665d2710e4d9c91dabbb2c490eb051c",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_bcb61d51859921": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6bf46c5d-9d99-46e9-a7a8-11a829d9a4ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

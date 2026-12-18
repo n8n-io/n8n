@@ -1,0 +1,28 @@
+packages/cli/src/services/locales/__tests__/translated-type-files.service.test.ts
+  s_bcb61d51859921::t_c4579d23adba27 233-256
+packages/cli/src/services/locales/translated-type-files.service.ts
+  s_bcb61d51859921::t_c4579d23adba27 4,18-19,82-106,111
+packages/cli/src/server.ts
+  s_bcb61d51859921::t_c4579d23adba27 34-38,620,626-627,633
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "775d5263f91146ad3144ed6061e9f9a80dc006e0",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_bcb61d51859921": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6bf46c5d-9d99-46e9-a7a8-11a829d9a4ce",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

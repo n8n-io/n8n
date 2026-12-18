@@ -1,0 +1,44 @@
+packages/frontend/editor-ui/src/app/views/WorkflowsView.test.ts
+  s_0a76604652ed5b::t_aad7c6d25d1c44 84-93,241-251,253,255-257,264-279
+  s_0a76604652ed5b::t_2ba0e74678a8a2 259-263
+  s_0a76604652ed5b::t_96d721301e00eb 280
+  s_0a76604652ed5b::t_9d92142f33095a 12
+packages/frontend/editor-ui/src/features/credentials/views/CredentialsView.test.ts
+  s_dc7eb5927008a5::t_64f72c3f6ecf0d 10,64-68,122-134
+packages/frontend/editor-ui/src/app/views/WorkflowsView.vue
+  s_dc7eb5927008a5::t_33b56c8f60a51f 205-206,213,797,891,903
+packages/frontend/editor-ui/src/features/credentials/views/CredentialsView.vue
+  s_c1364e45c76dbc::t_5a3c0ba24a9b09 388-392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "51ff8d3666483b3efc811d54a230bf94bee297f3",
+  "prompts": {},
+  "sessions": {
+    "s_0a76604652ed5b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fb2-18c4-7440-ba29-75f6416ce4ee",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    },
+    "s_c1364e45c76dbc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fab-f269-7990-b4df-17303ddb994a",
+        "model": "unknown"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    },
+    "s_dc7eb5927008a5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fa1-9ed2-7081-92da-7117137d666a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
