@@ -921,6 +921,9 @@ catalogs:
     '@internationalized/date':
       specifier: ^3.9.0
       version: 3.9.0
+    '@internationalized/number':
+      specifier: 3.6.2
+      version: 3.6.2
     '@pinia/testing':
       specifier: ^0.1.6
       version: 0.1.6
@@ -8647,6 +8650,9 @@ importers:
 
   packages/modules/execution-limits/frontend:
     dependencies:
+      '@internationalized/number':
+        specifier: catalog:frontend
+        version: 3.6.2
       '@n8n/api-types':
         specifier: workspace:*
         version: link:../../../@n8n/api-types
