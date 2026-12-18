@@ -8,12 +8,11 @@ export type WholeNumberAdjustment = 'minimum' | 'maximum' | 'rounded' | 'wholeNu
 
 export type WholeNumber = { value: number; adjustment?: WholeNumberAdjustment };
 
-export type WholeNumberEntry = { state: 'empty' } | { state: 'incomplete' } | WholeNumber;
-
 export function toWholeNumber(
 	entered: number,
 	range: WholeNumberRange,
-	{ wholePart = entered, hasFraction = false } = {},
+	wholePart = entered,
+	hasFraction = false,
 ): WholeNumber {
 	const value = clamp(Math.floor(wholePart), range.min, range.max);
 	if (entered < range.min) return { value, adjustment: 'minimum' };
@@ -26,9 +25,9 @@ export function useWholeNumberInput(options: {
 	locale: MaybeRefOrGetter<string>;
 	range: WholeNumberRange;
 }) {
-	const numberOptions = { maximumFractionDigits: 20, useGrouping: true };
-	const parser = computed(() => new NumberParser(toValue(options.locale), numberOptions));
-	const formatter = computed(() => new Intl.NumberFormat(toValue(options.locale), numberOptions));
+	const formatOptions = { maximumFractionDigits: 20, useGrouping: true };
+	const parser = computed(() => new NumberParser(toValue(options.locale), formatOptions));
+	const formatter = computed(() => new Intl.NumberFormat(toValue(options.locale), formatOptions));
 	const decimalSeparator = computed(
 		() => formatter.value.formatToParts(1.1).find((part) => part.type === 'decimal')?.value ?? '.',
 	);
@@ -36,26 +35,6 @@ export function useWholeNumberInput(options: {
 	let isTextEmpty = true;
 	let pendingAdjustment: WholeNumber | undefined;
 	let fractionContinuation: { typed: string; displayed: string } | undefined;
-
-	function hasFractionDigits(text: string) {
-		return /\p{Nd}/u.test(text.split(decimalSeparator.value)[1] ?? '');
-	}
-
-	function hasLeadingZero(text: string) {
-		return /^\s*0\p{Nd}/u.test(text);
-	}
-
-	function readText(text: string): WholeNumberEntry {
-		if (text.trim() === '') return { state: 'empty' };
-		const entered = parser.value.parse(text);
-		if (!Number.isFinite(entered)) return { state: 'incomplete' };
-		const hasFraction = hasFractionDigits(text);
-		const wholePart =
-			hasFraction && entered >= 1
-				? parser.value.parse(text.split(decimalSeparator.value)[0])
-				: entered;
-		return toWholeNumber(entered, options.range, { wholePart, hasFraction });
-	}
 
 	function typedText(input: HTMLInputElement, event: InputEvent | undefined) {
 		const inserted = event?.inputType === 'insertText' ? event.data : null;
@@ -74,17 +53,22 @@ export function useWholeNumberInput(options: {
 		const typed = typedText(input, inputEvent);
 		fractionContinuation = undefined;
 		pendingAdjustment = undefined;
-
 		if (inputEvent?.isComposing) return;
-		const entry = readText(typed);
-		if (!('value' in entry)) return;
-		if (!entry.adjustment && !hasLeadingZero(typed)) return;
 
-		const displayed = formatter.value.format(entry.value);
+		const entered = parser.value.parse(typed);
+		if (!Number.isFinite(entered)) return;
+		const [wholeText, fractionText = ''] = typed.split(decimalSeparator.value);
+		const hasFraction = /\p{Nd}/u.test(fractionText);
+		const wholePart = hasFraction && entered >= 1 ? parser.value.parse(wholeText) : entered;
+		const adjusted = toWholeNumber(entered, options.range, wholePart, hasFraction);
+		const hasLeadingZero = /^\s*0\p{Nd}/u.test(typed);
+		if (!adjusted.adjustment && !hasLeadingZero) return;
+
+		const displayed = formatter.value.format(adjusted.value);
 		input.value = displayed;
-		if (!entry.adjustment) return;
-		pendingAdjustment = entry;
-		if (hasFractionDigits(typed)) fractionContinuation = { typed, displayed };
+		if (!adjusted.adjustment) return;
+		pendingAdjustment = adjusted;
+		if (hasFraction) fractionContinuation = { typed, displayed };
 	}
 
 	function takeAdjustment() {
@@ -93,13 +77,11 @@ export function useWholeNumberInput(options: {
 		return adjusted;
 	}
 
-	function commit(value: number | undefined): WholeNumberEntry {
+	function commit(value: number | undefined) {
 		fractionContinuation = undefined;
-		if (value === undefined || !Number.isFinite(value)) {
-			return { state: isTextEmpty ? 'empty' : 'incomplete' };
-		}
+		if (value === undefined || !Number.isFinite(value)) return undefined;
 		return toWholeNumber(value, options.range);
 	}
 
-	return { normalizeInput, takeAdjustment, commit };
+	return { normalizeInput, takeAdjustment, commit, isEmpty: () => isTextEmpty };
 }

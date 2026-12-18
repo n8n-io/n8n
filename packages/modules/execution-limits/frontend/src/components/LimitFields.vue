@@ -124,18 +124,16 @@ function onHardLimitInput() {
 }
 
 function onHardLimitCommit(value: number | undefined) {
-	const entry = hardLimitEntry.commit(value);
+	const committed = hardLimitEntry.commit(value);
 	if (!hasPendingEdit.value && value === (model.value.maxExecutions ?? undefined)) return;
 	hasPendingEdit.value = false;
-	if (!('value' in entry)) {
-		model.value = {
-			...model.value,
-			maxExecutions: entry.state === 'empty' ? null : Number.NaN,
-		};
+	if (!committed) {
+		const maxExecutions = hardLimitEntry.isEmpty() ? null : Number.NaN;
+		model.value = { ...model.value, maxExecutions };
 		return;
 	}
-	adjustment.value = entry.adjustment;
-	model.value = { ...model.value, maxExecutions: entry.value };
+	adjustment.value = committed.adjustment;
+	model.value = { ...model.value, maxExecutions: committed.value };
 }
 
 function onHardLimitBlur() {
