@@ -1,4 +1,5 @@
 import { computed, inject } from 'vue';
+import { useStorage } from '@n8n/composables/useStorage';
 
 import { useInstanceAiSettingsStore } from '../instanceAiSettings.store';
 import { CloudBrowserTasksKey } from './useCloudBrowserTasks';
@@ -14,6 +15,7 @@ export function useLocalBrowserCoachmark() {
 	// Only the thread view provides the tasks, so the composer on the empty state never shows this.
 	const cloudBrowserTasks = inject(CloudBrowserTasksKey, undefined);
 	const settingsStore = useInstanceAiSettingsStore();
+	const dismissed = useStorage(LOCAL_BROWSER_COACHMARK_STORAGE_KEY);
 
 	// A session key appears once the first site passes its access check, so the hint waits until
 	// after that site's approval, or shows straight away for a site that needs none.
@@ -28,8 +30,13 @@ export function useLocalBrowserCoachmark() {
 			hasOpenBrowser.value &&
 			settingsStore.isBrowserUseAvailable &&
 			settingsStore.browserStatusLoaded &&
-			settingsStore.browserUseConnectionStatus === 'none',
+			settingsStore.browserUseConnectionStatus === 'none' &&
+			dismissed.value !== 'true',
 	);
 
-	return { shouldShowCoachmark };
+	function onDismissCoachmark() {
+		dismissed.value = 'true';
+	}
+
+	return { shouldShowCoachmark, onDismissCoachmark };
 }

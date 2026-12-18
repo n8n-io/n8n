@@ -38,6 +38,7 @@ vi.mock('../../composables/useLocalBrowserCoachmark', async (importOriginal) => 
 		...(await importOriginal<typeof import('../../composables/useLocalBrowserCoachmark')>()),
 		useLocalBrowserCoachmark: () => ({
 			shouldShowCoachmark: ref(false),
+			onDismissCoachmark: vi.fn(),
 		}),
 	};
 });

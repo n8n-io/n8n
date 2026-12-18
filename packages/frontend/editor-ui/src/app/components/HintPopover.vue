@@ -19,10 +19,8 @@ const props = withDefaults(
 		side?: 'top' | 'right' | 'bottom' | 'left';
 		align?: 'start' | 'center' | 'end';
 		sideOffset?: number;
-		/** Anchor the hint to the slot without making the slot a popover trigger. */
-		anchorOnly?: boolean;
 	}>(),
-	{ side: 'bottom', align: 'start', sideOffset: undefined, anchorOnly: false },
+	{ side: 'bottom', align: 'start', sideOffset: undefined },
 );
 
 const emit = defineEmits<{ viewed: []; dismissed: [] }>();
@@ -32,7 +30,6 @@ const dismissed = useStorage(props.storageKey);
 
 const open = computed(() => props.active && dismissed.value !== 'true');
 const target = useTemplateRef('target');
-const anchor = computed(() => (props.anchorOnly ? (unrefElement(target) ?? undefined) : undefined));
 
 // Emit one view for each mount. The chip hint closes and opens again with the channel modal.
 let viewEmitted = false;
@@ -66,10 +63,8 @@ function dismiss() {
 </script>
 
 <template>
-	<Slot v-if="props.anchorOnly" ref="target"><slot /></Slot>
 	<N8nPopover
 		:open="open"
-		:reference="anchor"
 		:side="props.side"
 		:align="props.align"
 		:side-offset="props.sideOffset"
@@ -79,7 +74,7 @@ function dismiss() {
 		suppress-auto-focus
 		width="calc(var(--spacing--5xl) + var(--spacing--3xl))"
 	>
-		<template v-if="!props.anchorOnly" #trigger>
+		<template #trigger>
 			<Slot ref="target"><slot /></Slot>
 		</template>
 		<template #content>

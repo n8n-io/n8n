@@ -1,9 +1,12 @@
 import { mount } from '@vue/test-utils';
-import { computed, defineComponent, ref } from 'vue';
+import { computed, defineComponent, nextTick, ref } from 'vue';
 
 import type { ToolConnectionStatus } from '@/features/shared/toolsConnection/types';
 import { CloudBrowserTasksKey, type CloudBrowserTask } from '../useCloudBrowserTasks';
-import { useLocalBrowserCoachmark } from '../useLocalBrowserCoachmark';
+import {
+	LOCAL_BROWSER_COACHMARK_STORAGE_KEY,
+	useLocalBrowserCoachmark,
+} from '../useLocalBrowserCoachmark';
 
 const { settings } = vi.hoisted(() => ({
 	settings: {
@@ -53,6 +56,17 @@ describe('useLocalBrowserCoachmark', () => {
 		settings.isBrowserUseAvailable = true;
 		settings.browserStatusLoaded = true;
 		settings.browserUseConnectionStatus = 'none';
+		localStorage.removeItem(LOCAL_BROWSER_COACHMARK_STORAGE_KEY);
+	});
+
+	it('does not show again after the user dismisses it', async () => {
+		const { coachmark } = setup([makeTask()]);
+
+		coachmark.onDismissCoachmark();
+		await nextTick();
+
+		expect(coachmark.shouldShowCoachmark.value).toBe(false);
+		expect(setup([makeTask()]).coachmark.shouldShowCoachmark.value).toBe(false);
 	});
 
 	it('shows while a task runs in an open browser', () => {
