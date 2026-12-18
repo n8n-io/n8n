@@ -79,6 +79,10 @@ export {
 	AgentProjectLookupProxy,
 	type AgentProjectLookup,
 } from './collaboration/agent-project-lookup-proxy.service';
+export {
+	AgentNameLookupProxy,
+	type AgentNameLookup,
+} from './services/agent-name-lookup-proxy.service';
 export { WorkflowProjectService } from './services/workflow-project.service';
 export {
 	OwnershipTransferHandlerRegistry,

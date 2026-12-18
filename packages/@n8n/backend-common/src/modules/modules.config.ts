@@ -17,6 +17,7 @@ export const MODULE_NAMES = [
 	// EOF Experiment cleanup
 	'provisioning',
 	'breaking-changes',
+	'hardening-rules',
 	'source-control',
 	'promotions',
 	'dynamic-credentials',
@@ -56,6 +57,7 @@ export const MODULE_NAMES = [
 	'mcp-servers',
 	'durable-leases',
 	'model-usage',
+	'model-catalog',
 ] as const;
 
 export type ModuleName = (typeof MODULE_NAMES)[number];

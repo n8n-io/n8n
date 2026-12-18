@@ -54,6 +54,7 @@ import type {
 	SystemAgentCloudBrowserAttribution,
 	SystemAgentCloudBrowserAllowedCredentials,
 	SystemAgentCloudBrowserCredentialPolicy,
+	SystemAgentCloudBrowserLoginResult,
 	SystemAgentCloudBrowserSiteApprovalPolicy,
 	SystemAgentDelegatedRunUsageReport,
 	SystemAgentDelegatedSideCallUsageReport,
@@ -79,6 +80,7 @@ import { toUserLike } from '@/utils/to-user-like';
 
 import { buildPreferencesAppliedTelemetry } from '../ai-preferences-telemetry';
 import { approvalDecisionOf } from '../assistant-audit';
+import { isSavedLoginAllowed } from '../browser/cloud-browser-saved-login-policy';
 import {
 	readAssistantConfirmationPayload,
 	trackBuilderAskedForInput,
@@ -236,6 +238,15 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	private readonly agentsConfig: AgentsConfig;
 
+	/**
+	 * What happened to the logins of each browser job, by the job's thread, until the job's result
+	 * reaches the Assistant, or is dropped because the user can no longer use the thread.
+	 */
+	private readonly cloudBrowserLoginsByJobThread = new Map<
+		string,
+		SystemAgentCloudBrowserLoginResult[]
+	>();
+
 	constructor(
 		logger: Logger,
 		globalConfig: GlobalConfig,
@@ -299,6 +310,24 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	}
 
 	/**
+	 * Saved logins follow the admin's rules in Settings > Assistant, which are off by default.
+	 * Only the browser sub-agent gets them.
+	 */
+	canSaveCloudBrowserLogin(agentId: string, domain: string): boolean {
+		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return false;
+		return isSavedLoginAllowed(this.settingsService.getCloudBrowserSavedLoginPolicy(), domain);
+	}
+
+	onCloudBrowserLoginsSettled(
+		agentId: string,
+		threadId: string,
+		results: SystemAgentCloudBrowserLoginResult[],
+	): void {
+		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return;
+		this.cloudBrowserLoginsByJobThread.set(threadId, results);
+	}
+
+	/**
 	 * A session of the browser sub-agent uses the Assistant credits: the gateway bills the
 	 * Assistant thread, and the job's thread is the task.
 	 */
@@ -335,7 +364,21 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				duration_ms: job.settledAt ? job.settledAt.getTime() - job.createdAt.getTime() : null,
 			});
 		}
-		return formatBackgroundJobResults(jobs);
+		const loginsByJobThread = new Map(
+			jobs.flatMap(({ childThreadId }) => {
+				const logins = childThreadId && this.cloudBrowserLoginsByJobThread.get(childThreadId);
+				if (!childThreadId || !logins) return [];
+				return [[childThreadId, logins] as const];
+			}),
+		);
+		return formatBackgroundJobResults(jobs, loginsByJobThread);
+	}
+
+	/** A failed delivery formats the result again, so the logins stay until the result reaches the Assistant. */
+	onBackgroundJobsConsumed({ jobs }: { jobs: SystemAgentEndedBackgroundJob[] }): void {
+		for (const { childThreadId } of jobs) {
+			if (childThreadId) this.cloudBrowserLoginsByJobThread.delete(childThreadId);
+		}
 	}
 
 	/** A sub-agent runs on the main model of the thread's owner, as a turn does. */

@@ -15,6 +15,11 @@ const projectRoleField: Partial<INodeProperties> = {
 		'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
 };
 
+const aiPreferenceWriteScope: Partial<INodeProperties> = {
+	default: 'user',
+	noDataExpression: true,
+};
+
 const globalRoleField: Partial<INodeProperties> = {
 	displayName: 'Role Name or ID',
 	type: 'options',
@@ -45,6 +50,7 @@ export const overrides = {
 	'*': {
 		fields: {
 			workflowId: workflowIdLocator,
+			aiPreferenceId: { displayName: 'AI Preference ID' },
 			idempotencyKey: {
 				hint: 'Use the same key only to retry the same request, for example {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}',
 			},
@@ -66,11 +72,9 @@ export const overrides = {
 	unpublishAgent: { exclude: 'Not reviewed yet' },
 	updateAgent: { exclude: 'Not reviewed yet' },
 
-	createAiPreference: { exclude: 'Not reviewed yet' },
-	deleteAiPreference: { exclude: 'Not reviewed yet' },
-	getAiPreference: { exclude: 'Not reviewed yet' },
-	listAiPreferences: { exclude: 'Not reviewed yet' },
-	updateAiPreference: { exclude: 'Not reviewed yet' },
+	createAiPreference: { fields: { scope: aiPreferenceWriteScope } },
+	listAiPreferences: { default: true, fields: { scope: { default: 'project' } } },
+	updateAiPreference: { fields: { scope: aiPreferenceWriteScope } },
 
 	generateAudit: {
 		default: true,
@@ -146,6 +150,7 @@ export const overrides = {
 	assignExecutionLimitPolicyProjects: { exclude: 'Not reviewed yet' },
 	createExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
 	deleteExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
+	deleteExecutionLimitScopePolicy: { exclude: 'Not reviewed yet' },
 	deleteProjectExecutionLimit: { exclude: 'Not reviewed yet' },
 	duplicateExecutionLimitPolicy: { exclude: 'Not reviewed yet' },
 	getExecutionLimitPolicy: { exclude: 'Not reviewed yet' },

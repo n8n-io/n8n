@@ -26,6 +26,7 @@ import type {
 	CloudBrowserRequestAttribution,
 	CloudBrowserSiteApprovalPolicy,
 } from '../cloud-browser/cloud-browser-session-provider';
+import type { CloudBrowserLoginSaveResult } from '../cloud-browser/cloud-browser-session-manager';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 import type { ToolRegistry } from '../tool-registry';
@@ -571,6 +572,23 @@ export interface SystemAgentProvider<TLease = unknown> {
 		agentId: string,
 	): CloudBrowserCredentialPolicy | Promise<CloudBrowserCredentialPolicy>;
 	/**
+	 * Whether the user can save a cloud browser login for `domain`, a registrable domain such
+	 * as "github.com", and use it in a later session of `agentId`. Called at each check, so a
+	 * change applies to a running job. Without this hook, or when it fails, saved logins are off.
+	 */
+	canSaveCloudBrowserLogin?(agentId: string, domain: string): boolean | Promise<boolean>;
+	/**
+	 * What happened to the cloud browser logins of `threadId`, a thread of `agentId`, when its
+	 * run ended: which were saved, left unsaved or removed. n8n reports it, not the agent, so the
+	 * system agent can trust it. Called only when something happened, before the job of the
+	 * thread is reported, and only in the process that ran the browser.
+	 */
+	onCloudBrowserLoginsSettled?(
+		agentId: string,
+		threadId: string,
+		results: SystemAgentCloudBrowserLoginResult[],
+	): void | Promise<void>;
+	/**
 	 * Who pays for a cloud browser session that `agentId` opens. `agentId` can be
 	 * this agent or one of its sub-agents. Return `undefined` to bill the agent, as
 	 * for a project agent. An error stops the session from opening.
@@ -608,6 +626,12 @@ export interface SystemAgentProvider<TLease = unknown> {
 		thread: AgentExecutionThread;
 		jobs: SystemAgentEndedBackgroundJob[];
 	}): string | undefined | Promise<string | undefined>;
+	/**
+	 * Called when the runtime marks the results of these jobs as consumed: after
+	 * it queued their message, or when it dropped them because the user can no
+	 * longer use the thread. A failing hook only logs a warning.
+	 */
+	onBackgroundJobsConsumed?(scope: { jobs: SystemAgentEndedBackgroundJob[] }): void;
 	/**
 	 * Called once for each execution of a run that a turn of this agent
 	 * delegated, foreground or background, after the runner tries to store
@@ -647,6 +671,9 @@ export interface SystemAgentBackgroundJobRequest {
 	cloudBrowserAllowedCredentials?: CloudBrowserAllowedCredentials;
 }
 
+/** What happened to one cloud browser login when its session ended. */
+export type SystemAgentCloudBrowserLoginResult = CloudBrowserLoginSaveResult;
+
 /** A background job that ended: it completed, failed, timed out or was cancelled. */
 export type SystemAgentEndedBackgroundJob = Pick<
 	AgentBackgroundJob,
@@ -654,6 +681,7 @@ export type SystemAgentEndedBackgroundJob = Pick<
 	| 'title'
 	| 'status'
 	| 'subAgentId'
+	| 'childThreadId'
 	| 'result'
 	| 'error'
 	| 'files'

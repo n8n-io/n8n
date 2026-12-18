@@ -723,6 +723,8 @@ export type RelayEventMap = ModuleEventMap & {
 
 	'public-api-invoked': {
 		userId: string;
+		/** Whether the caller is a person or a service account. */
+		userKind: UserKind;
 		route: string;
 		result: PublicApiResult;
 		apiVersion: string;
@@ -1436,6 +1438,16 @@ export type RelayEventMap = ModuleEventMap & {
 
 	// #region Trusted sources
 
+	/** A trusted source created a service account at the first token of a machine identity. Sent after the commit. */
+	'trusted-source-service-account-provisioned': {
+		serviceAccountId: string;
+		serviceAccountName: string;
+		role: string;
+		sourceId: string;
+		issuer: string;
+		subject: string;
+	};
+
 	'trusted-source-identity-linked': {
 		userId: string;
 		sourceId: string;
@@ -1621,6 +1633,12 @@ export type RelayEventMap = ModuleEventMap & {
 		clientId: string;
 		reason: ServiceAccountLoginFailureReason;
 		clientIp: string;
+	};
+
+	/** A surface admitted a request of a service account: the token was accepted and the resource authorized the account. */
+	'service-account-request-accepted': {
+		serviceAccountId: string;
+		surface: SurfaceId;
 	};
 
 	// #endregion

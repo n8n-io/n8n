@@ -3,9 +3,13 @@ import { Service } from '@n8n/di';
 import { DataSource, In, Not, IsNull } from '@n8n/typeorm';
 
 import { ExecutionLimitPolicyAssignment } from './execution-limit-policy-assignment.entity';
-import { ExecutionLimitPolicyScopeAssignment } from './execution-limit-policy-scope-assignment.entity';
+import {
+	ExecutionLimitPolicyScopeAssignment,
+	type ExecutionLimitPolicyScope,
+} from './execution-limit-policy-scope-assignment.entity';
 import { ExecutionLimitPolicy } from './execution-limit-policy.entity';
 import type {
+	AssignablePolicyScope,
 	Page,
 	PageRequest,
 	SharedPolicy,
@@ -16,12 +20,16 @@ import type {
 // Postgres returns COUNT as a string.
 type PolicyWithProjectCountRow = SharedPolicy & { projectCount: number | string };
 
-const toPolicyWithProjectCount = ({
-	projectCount,
-	...policy
-}: PolicyWithProjectCountRow): SharedPolicyWithProjectCount => ({
+const isAssignableScope = (scope: ExecutionLimitPolicyScope): scope is AssignablePolicyScope =>
+	scope !== 'instance';
+
+const toPolicyWithProjectCount = (
+	{ projectCount, ...policy }: PolicyWithProjectCountRow,
+	scopesByPolicy: Map<string, AssignablePolicyScope[]>,
+): SharedPolicyWithProjectCount => ({
 	...policy,
 	projectCount: Number(projectCount),
+	scopes: scopesByPolicy.get(policy.id) ?? [],
 });
 
 class PolicyTable extends BaseRepository<ExecutionLimitPolicy> {
@@ -95,16 +103,18 @@ export class ExecutionLimitPolicyRepository {
 		{ offset, limit }: PageRequest,
 		ctx: OperationContext,
 	): Promise<Page<SharedPolicyWithProjectCount>> {
-		const [rows, count] = await Promise.all([
-			this.queryWithProjectCount(ctx)
-				.orderBy('policy.name', 'ASC')
-				.offset(offset)
-				.limit(limit)
-				.getRawMany<PolicyWithProjectCountRow>(),
-			this.table.managerFor(ctx).countBy(ExecutionLimitPolicy, { name: Not(IsNull()) }),
-		]);
+		// Do the reads one after the other: in a transaction, they all use the same connection.
+		const rows = await this.queryWithProjectCount(ctx)
+			.orderBy('policy.name', 'ASC')
+			.offset(offset)
+			.limit(limit)
+			.getRawMany<PolicyWithProjectCountRow>();
+		const count = await this.table
+			.managerFor(ctx)
+			.countBy(ExecutionLimitPolicy, { name: Not(IsNull()) });
+		const scopesByPolicy = await this.findScopesByPolicy(ctx);
 
-		return { items: rows.map(toPolicyWithProjectCount), count };
+		return { items: rows.map((row) => toPolicyWithProjectCount(row, scopesByPolicy)), count };
 	}
 
 	async findSharedPolicyWithProjectCount(
@@ -115,7 +125,25 @@ export class ExecutionLimitPolicyRepository {
 			.andWhere('policy.id = :id', { id })
 			.getRawOne<PolicyWithProjectCountRow>();
 
-		return row ? toPolicyWithProjectCount(row) : null;
+		if (!row) return null;
+
+		return toPolicyWithProjectCount(row, await this.findScopesByPolicy(ctx));
+	}
+
+	// The scope has a unique index and the scopes are few, so one read gets every row.
+	private async findScopesByPolicy(ctx: OperationContext) {
+		const rows = await this.table.managerFor(ctx).find(ExecutionLimitPolicyScopeAssignment, {
+			select: { policyId: true, scope: true },
+			order: { scope: 'ASC' },
+		});
+
+		const scopesByPolicy = new Map<string, AssignablePolicyScope[]>();
+		for (const { policyId, scope } of rows) {
+			if (!isAssignableScope(scope)) continue;
+			scopesByPolicy.set(policyId, [...(scopesByPolicy.get(policyId) ?? []), scope]);
+		}
+
+		return scopesByPolicy;
 	}
 
 	private queryWithProjectCount(ctx: OperationContext) {

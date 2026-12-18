@@ -108,6 +108,7 @@ packages/modules/my-feature/frontend/
 ├── vite.config.ts             # vitest config + the shared source aliases
 ├── oxlint.config.mts          # lints the TypeScript and the SFC scripts
 ├── vize-lint.config.mjs       # lints the Vue templates
+├── vize-check.config.mjs      # type-checks src with `vize check`
 ├── biome.jsonc
 ├── README.md
 └── src/
@@ -586,8 +587,8 @@ resolver:
 
 - **#1** is the Vite alias. It makes the dev server and the production bundle read your module
   from `src`. A person maintains this table by hand. It does not appear without that edit.
-- **#2** makes a bare import resolve outside Vite, for `vue-tsc` and for node.
-- **#3** makes `vue-tsc` resolve the same `src` that Vite resolves.
+- **#2** makes a bare import resolve outside Vite, for `vize check` and for node.
+- **#3** makes `vize check` resolve the same `src` that Vite resolves.
 
 **Note:** the list came from the file system in the past. It does not now. Commit `fae4c98` made
 that change on purpose, and gave a table that you read and edit. If you read an older description
@@ -635,10 +636,17 @@ disagree.
 
 The `typecheck` script of each module runs two programs:
 
-1. `vue-tsc --noEmit` checks `src` with `tsconfig.json`, which extends
-   `@n8n/typescript-config/tsconfig.frontend-module.json`.
+1. `vize check -c vize-check.config.mjs` checks `src` with `tsconfig.json`, which extends
+   `@n8n/typescript-config/tsconfig.frontend-module.json`. `vize-check.config.mjs` exports
+   `vizeCheckConfig()` from `@n8n/oxlint-config/vize-check`, which gives Vize the path of the
+   TypeScript 7 checker.
 2. `tsc --noEmit -p tsconfig.vite.json` checks `vite.config.ts`. `tsconfig.vite.json` extends
    `@n8n/typescript-config/tsconfig.frontend-module-vite.json`, which extends the first base.
+
+`vize check` reads some workspace packages, such as `n8n-workflow`, from their `dist`. If a
+dependency is not built, it reports `TS2307: Cannot find module '<package>'` in many files. If
+`@n8n/oxlint-config` is not built, it stops with `failed to parse vize-check.config.mjs`. Run
+`pnpm turbo typecheck --filter=@n8n/frontend-module-<name>`. Turbo builds the dependencies first.
 
 Learn these facts about the two base files first.
 
@@ -698,7 +706,7 @@ not add to it.
 
 The types of `vite.config.ts` load `@vitest/browser`. Its `toHaveTextContent` conflicts with the
 one from `@testing-library/jest-dom` that your tests use. The type checker keeps the declaration
-that it reads first, and `vize check` and `vue-tsc` read them in a different order. So
+that it reads first, so the result depends on the order in which it reads the files. So
 `tsconfig.json` does not include `vite.config.ts`. `tsconfig.vite.json` checks it instead, and the
 `typecheck` script runs both. Do not add `vite.config.ts` to the `include` of `tsconfig.json`.
 
