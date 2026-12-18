@@ -6,6 +6,7 @@ import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
 import type { Lease, LeaseHandler } from '@n8n/leases';
 import { LeasedTriggerRegistry } from 'n8n-core';
+import type { Workflow } from 'n8n-workflow';
 
 import { LeasedTriggerStartRefusedError } from '@/errors/leased-trigger-start-refused.error';
 import { NodeTypes } from '@/node-types';
@@ -49,36 +50,17 @@ export class WorkflowTriggerLeaseHolder
 
 	async hold(lease: Lease<LeaseTransaction, typeof WORKFLOW_TRIGGER_LEASE_KIND>): Promise<void> {
 		const { dbWorkflow, workflow, workflowId, nodeId } = await this.loadLeasedTrigger(lease);
-		const extra = { workflowId, nodeId };
-
-		let startRefused = false;
-		let refuseStart: () => void = () => {};
-		const refused = new Promise<void>((resolve) => {
-			refuseStart = () => {
-				startRefused = true;
-				resolve();
-			};
-		});
+		// Aborted with what ends the hold first: a refused execution start or a trigger failure.
+		const stop = new AbortController();
 
 		const runWorkflow: TriggerRunWorkflow = async (...args) => {
 			try {
 				return await this.workflowExecutionService.runFencedWorkflow(lease, ...args);
 			} catch (error) {
-				if (error instanceof LeasedTriggerStartRefusedError) refuseStart();
+				if (error instanceof LeasedTriggerStartRefusedError) stop.abort(error);
 				throw error;
 			}
 		};
-
-		let firstFailure: Error | undefined;
-		let failRuntime: (error: Error) => void = () => {};
-		const failed = new Promise<never>((_, reject) => {
-			failRuntime = (error) => {
-				firstFailure ??= error;
-				reject(error);
-			};
-		});
-		// A failure reported while arming rejects before the race below listens.
-		failed.catch(() => {});
 
 		const additionalData = await WorkflowExecuteAdditionalData.getBase({
 			workflowId,
@@ -92,14 +74,51 @@ export class WorkflowTriggerLeaseHolder
 				additionalData,
 				resolveWorkflowData: async () =>
 					await this.contextFactory.loadPublishedWorkflowData(workflowId),
-				onTriggerFailure: ({ error }) => failRuntime(error),
+				onTriggerFailure: ({ error }) => stop.abort(error),
 				runWorkflow,
 			},
 		);
 
 		if (lease.signal.aborted) return;
 
-		const armed = await this.inWorkflowTurn(workflowId, lease.signal, async () => {
+		const armed = await this.arm(lease.signal, workflow, nodeId, async () => {
+			await this.registry.addTriggers(
+				workflowId,
+				workflow,
+				[nodeId],
+				additionalData,
+				'trigger',
+				'activate',
+				getTriggerFunctions,
+				getPollFunctions,
+			);
+		});
+		if (!armed) return;
+
+		try {
+			// A stop while arming skips ready, so the lease never becomes ready.
+			if (!stop.signal.aborted) {
+				await lease.ready();
+				await this.aborted(AbortSignal.any([lease.signal, stop.signal]));
+			}
+			const reason: unknown = stop.signal.reason;
+			if (reason instanceof Error && !(reason instanceof LeasedTriggerStartRefusedError)) {
+				throw reason;
+			}
+		} finally {
+			await this.disarm(workflow, nodeId);
+		}
+	}
+
+	/** Arms the node in the turn of its workflow. Returns `false` when `signal` aborts before the turn comes. */
+	private async arm(
+		signal: AbortSignal,
+		workflow: Workflow,
+		nodeId: string,
+		addTriggers: () => Promise<void>,
+	): Promise<boolean> {
+		const workflowId = workflow.id;
+		return await this.inWorkflowTurn(workflowId, signal, async () => {
 			workflow.overrideStaticData(
 				await this.workflowStaticDataService.getStaticDataById(workflowId),
 			);
@@ -107,50 +126,39 @@ export class WorkflowTriggerLeaseHolder
 			await workflow.expression.acquireIsolate();
 			try {
 				this.registry.shareStaticData(workflow, new Set([nodeId]));
-				await this.registry.addTriggers(
-					workflowId,
-					workflow,
-					[nodeId],
-					additionalData,
-					'trigger',
-					'activate',
-					getTriggerFunctions,
-					getPollFunctions,
-				);
+				await addTriggers();
 			} finally {
 				await workflow.expression.releaseIsolate();
 			}
 			await this.workflowStaticDataService.saveStaticData(workflow);
 		});
-		if (!armed) return;
+	}
 
-		try {
-			// A failure reported while arming throws here, so the lease never becomes ready.
-			if (firstFailure) throw firstFailure;
-			if (!startRefused) {
-				await lease.ready();
-				await Promise.race([this.aborted(lease.signal), refused, failed]);
-			}
-		} finally {
-			const disarm = async () => {
-				try {
-					// Only this node: other nodes of the workflow can be held by other leases.
-					await this.registry.removeTriggers(workflowId, new Set([nodeId]));
-				} catch (error) {
-					// Logged, not thrown, so it does not replace the error from the try block.
-					this.logger.error('Failed to disarm a leased workflow trigger', { error, ...extra });
-				}
-				await this.workflowStaticDataService.saveStaticData(workflow);
-			};
-			// A hanging arm of another node must not keep this node armed, so the disarm stops waiting for its turn.
-			const turnTimeout = new AbortController();
-			const timer = setTimeout(() => turnTimeout.abort(), DISARM_TURN_TIMEOUT_MS);
+	/** Disarms only this node, in the turn of its workflow or after the turn timeout, and saves the static data. */
+	private async disarm(workflow: Workflow, nodeId: string): Promise<void> {
+		const workflowId = workflow.id;
+		const run = async () => {
 			try {
-				const disarmedInTurn = await this.inWorkflowTurn(workflowId, turnTimeout.signal, disarm);
-				if (!disarmedInTurn) await disarm();
-			} finally {
-				clearTimeout(timer);
+				// Other nodes of the workflow can be held by other leases.
+				await this.registry.removeTriggers(workflowId, new Set([nodeId]));
+			} catch (error) {
+				// Logged, not thrown, so it does not replace the error that ended the hold.
+				this.logger.error('Failed to disarm a leased workflow trigger', {
+					error,
+					workflowId,
+					nodeId,
+				});
 			}
+			await this.workflowStaticDataService.saveStaticData(workflow);
+		};
+		// A hanging arm of another node must not keep this node armed, so the disarm stops waiting for its turn.
+		const turnTimeout = new AbortController();
+		const timer = setTimeout(() => turnTimeout.abort(), DISARM_TURN_TIMEOUT_MS);
+		try {
+			const disarmedInTurn = await this.inWorkflowTurn(workflowId, turnTimeout.signal, run);
+			if (!disarmedInTurn) await run();
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 
