@@ -149,8 +149,9 @@ export class OidcController {
 
 			const result = await this.oidcService.loginUser(callbackUrl, state, nonce);
 			if ('restart' in result) {
-				// The trusted source could not sign the user in after the code was used. Start the
-				// login again with the saved OIDC settings.
+				// The trusted source could not sign the user in after the code was used. Record the
+				// failed attempt, then start the login again with the saved OIDC settings.
+				this.emitLoginFailed(callbackUrl);
 				this.setStateAndNonceCookies(res, result.restart);
 				return res.redirect(result.restart.url.toString());
 			}
@@ -209,20 +210,27 @@ export class OidcController {
 			// Any other failure (IdP `error` response, invalid state/nonce, token or
 			// userinfo failure) must not dead-end on a blank error page. Record the
 			// failed attempt and send the user back to sign-in with a generic error.
-			// The raw provider `error_description` is untrusted, so it is never
-			// reflected; only the short `error` code is kept, for the audit reason.
 			this.logger.error('OIDC callback failed', { error });
-			const errorParam = callbackUrl.searchParams.get('error');
-			// An empty `error` value is a malformed response, not a provider error.
-			const providerError = errorParam ? errorParam.slice(0, 100) : undefined;
-			this.eventService.emit('user-login-failed', {
-				userEmail: 'unknown',
-				authenticationMethod: 'oidc',
-				reason: providerError ?? 'oidc_callback_failed',
-				reasonCode: providerError ? 'provider_error' : 'other',
-			});
+			this.emitLoginFailed(callbackUrl);
 			return res.redirect(this.urlService.getInstanceBaseUrl() + SSO_LOGIN_FAILED_REDIRECT_PATH);
 		}
+	}
+
+	/**
+	 * Records a failed callback for the audit log, telemetry and metrics. The raw provider
+	 * `error_description` is untrusted, so it is never reflected; only the short `error` code is
+	 * kept, for the audit reason.
+	 */
+	private emitLoginFailed(callbackUrl: URL) {
+		const errorParam = callbackUrl.searchParams.get('error');
+		// An empty `error` value is a malformed response, not a provider error.
+		const providerError = errorParam ? errorParam.slice(0, 100) : undefined;
+		this.eventService.emit('user-login-failed', {
+			userEmail: 'unknown',
+			authenticationMethod: 'oidc',
+			reason: providerError ?? 'oidc_callback_failed',
+			reasonCode: providerError ? 'provider_error' : 'other',
+		});
 	}
 
 	/**

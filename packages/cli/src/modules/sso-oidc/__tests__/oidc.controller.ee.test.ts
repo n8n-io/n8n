@@ -396,7 +396,45 @@ describe('OidcController', () => {
 			);
 			expect(authService.issueCookie).not.toHaveBeenCalled();
 			expect(oidcService.assertOidcLoginEnabled).not.toHaveBeenCalled();
-			expect(eventService.emit).not.toHaveBeenCalled();
+			// The failed first attempt reaches the audit log, telemetry and metrics.
+			expect(eventService.emit).toHaveBeenCalledTimes(1);
+			expect(eventService.emit).toHaveBeenCalledWith('user-login-failed', {
+				userEmail: 'unknown',
+				authenticationMethod: 'oidc',
+				reason: 'oidc_callback_failed',
+				reasonCode: 'other',
+			});
+		});
+
+		test('Should record the provider error code when a provider error restarts the login', async () => {
+			const req = mock<AuthlessRequest>({
+				originalUrl:
+					'/sso/oidc/callback?error=invalid_client&error_description=nope&state=state_value',
+				cookies: {
+					[OIDC_STATE_COOKIE_NAME]: 'state_value',
+					[OIDC_NONCE_COOKIE_NAME]: 'nonce_value',
+				},
+			});
+			const res = mock<Response>();
+			oidcService.loginUser.mockResolvedValueOnce({
+				restart: {
+					url: new URL('https://row.example.com/authorize?client_id=row-client'),
+					state: 'new_state',
+					nonce: 'new_nonce',
+				},
+			});
+
+			await controller.callbackHandler(req, res);
+
+			expect(eventService.emit).toHaveBeenCalledWith('user-login-failed', {
+				userEmail: 'unknown',
+				authenticationMethod: 'oidc',
+				reason: 'invalid_client',
+				reasonCode: 'provider_error',
+			});
+			expect(res.redirect).toHaveBeenCalledWith(
+				'https://row.example.com/authorize?client_id=row-client',
+			);
 		});
 
 		test('Should store the encrypted ID token in a cookie for RP-initiated logout', async () => {
