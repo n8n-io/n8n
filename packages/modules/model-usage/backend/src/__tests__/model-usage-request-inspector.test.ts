@@ -306,6 +306,52 @@ describe('inspectModelCall', () => {
 		expect(inspectModelCall(request(change), sink)).toBeUndefined();
 	});
 
+	it('records the long cache writes of an Anthropic call', () => {
+		const record = recordOfResponse(
+			{
+				url: 'https://api.anthropic.com/v1/messages',
+				requestBody: { model: 'claude-sonnet-4-5', messages: [], max_tokens: 10 },
+				credentialTypes: ['anthropicApi'],
+				credentialType: 'anthropicApi',
+			},
+			{
+				id: 'msg_2',
+				type: 'message',
+				model: 'claude-sonnet-4-5',
+				usage: {
+					input_tokens: 10,
+					output_tokens: 7,
+					cache_creation_input_tokens: 20,
+					cache_creation: { ephemeral_5m_input_tokens: 15, ephemeral_1h_input_tokens: 5 },
+				},
+			},
+		);
+
+		expect(record).toMatchObject({ cacheWriteTokens: 20, cacheWriteLongTtlTokens: 5 });
+	});
+
+	it('marks the counts of an OpenAI stream without usage as estimated', () => {
+		const chunk = (content: string) => ({
+			id: 'chatcmpl-5',
+			object: 'chat.completion.chunk',
+			model: 'gpt-4o',
+			choices: [{ index: 0, delta: { content } }],
+		});
+		const record = recordOfStream(
+			{
+				requestBody: {
+					model: 'gpt-4o',
+					messages: [{ role: 'user', content: 'Hello there' }],
+					stream: true,
+				},
+			},
+			sse(chunk('Hi, '), chunk('how are you?')),
+		);
+
+		expect(record).toMatchObject({ usageEstimated: true, provider: 'openai' });
+		expect(record.outputTokens).toBeGreaterThan(0);
+	});
+
 	it('writes nothing for a model call whose response has no usage', () => {
 		inspectModelCall(request({}), sink)?.onResponse({ error: { message: 'overloaded' } });
 

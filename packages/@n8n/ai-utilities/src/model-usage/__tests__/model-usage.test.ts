@@ -126,6 +126,7 @@ describe('model-usage', () => {
 					reasoningTokens: 1.4,
 					cacheReadTokens: -1,
 					cacheWriteTokens: Number.POSITIVE_INFINITY,
+					cacheWriteLongTtlTokens: 2.4,
 				}),
 			);
 
@@ -135,6 +136,7 @@ describe('model-usage', () => {
 				reasoningTokens: 1,
 				cacheReadTokens: 0,
 				cacheWriteTokens: 0,
+				cacheWriteLongTtlTokens: 2,
 			});
 		});
 

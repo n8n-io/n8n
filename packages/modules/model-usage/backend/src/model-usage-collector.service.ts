@@ -73,8 +73,11 @@ function toRow(record: ModelUsageRecord): NewModelUsageRow {
 		providerResponseId: record.providerResponseId ?? null,
 		inputTokens: record.inputTokens,
 		outputTokens: record.outputTokens,
+		reasoningTokens: record.reasoningTokens ?? 0,
 		cacheReadTokens: record.cacheReadTokens ?? 0,
 		cacheWriteTokens: record.cacheWriteTokens ?? 0,
+		cacheWriteLongTtlTokens: record.cacheWriteLongTtlTokens ?? 0,
+		usageEstimated: record.usageEstimated ?? false,
 		units: record.units ?? null,
 		// Pricing is a later step: until then, every call is stored without a price.
 		estimatedCostUsd: null,

@@ -1597,6 +1597,10 @@ export interface ModelUsageNodeRecord {
 	reasoningTokens?: number;
 	cacheReadTokens?: number;
 	cacheWriteTokens?: number;
+	/** Cache writes with the long (1 hour) lifetime, which cost more. Part of `cacheWriteTokens`. */
+	cacheWriteLongTtlTokens?: number;
+	/** The counts are estimated, because the response reported no usage. */
+	usageEstimated?: boolean;
 	units?: Partial<Record<'webSearchCall' | 'fileSearchCall' | 'codeExecutionCall', number>>;
 	startedAt?: Date;
 	finishedAt: Date;

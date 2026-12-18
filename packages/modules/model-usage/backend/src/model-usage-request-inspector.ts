@@ -76,6 +76,8 @@ export function inspectModelCall(
 				reasoningTokens: usage.reasoningTokens,
 				cacheReadTokens: usage.cacheReadTokens,
 				cacheWriteTokens: usage.cacheWriteTokens,
+				cacheWriteLongTtlTokens: usage.cacheWriteLongTtlTokens,
+				usageEstimated: usage.estimated,
 				startedAt,
 				finishedAt: new Date(),
 				capturedBy: 'http',

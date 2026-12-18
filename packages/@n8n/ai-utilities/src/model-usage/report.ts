@@ -85,6 +85,10 @@ export function createModelUsageRecord(
 				usage.cacheReadTokens === undefined ? undefined : tokenCount(usage.cacheReadTokens),
 			cacheWriteTokens:
 				usage.cacheWriteTokens === undefined ? undefined : tokenCount(usage.cacheWriteTokens),
+			cacheWriteLongTtlTokens:
+				usage.cacheWriteLongTtlTokens === undefined
+					? undefined
+					: tokenCount(usage.cacheWriteLongTtlTokens),
 			...(usage.units && { units: unitQuantities(usage.units) }),
 			startedAt: validDate(usage.startedAt),
 			// The call has finished by the time it is reported, so the report time stands in.
