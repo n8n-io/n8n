@@ -70,10 +70,13 @@ describe('engineV2Check.isNodeTypeSupported', () => {
 
 	it.each([
 		['@n8n/n8n-nodes-langchain.lmChatOpenAi', 'ai_languageModel', true],
-		['@n8n/n8n-nodes-langchain.memoryPostgresChat', 'ai_memory', false],
+		['@n8n/n8n-nodes-langchain.memoryPostgresChat', 'ai_memory', true],
 		['@n8n/n8n-nodes-langchain.memoryBufferWindow', 'ai_memory', false],
 		['@n8n/n8n-nodes-langchain.toolThink', 'ai_tool', true],
 		['@n8n/n8n-nodes-langchain.toolWorkflow', 'ai_tool', false],
+		['@n8n/n8n-nodes-langchain.vectorStorePGVector', 'ai_tool', true],
+		['@n8n/n8n-nodes-langchain.vectorStoreInMemory', 'ai_vectorStore', false],
+		['@n8n/n8n-nodes-langchain.embeddingsOpenAi', 'ai_embedding', true],
 	])('reports %s on %s as supported: %s', (type, connectionType, supported) => {
 		expect(engineV2Check.isNodeTypeSupported(type, connectionType)).toBe(supported);
 	});

@@ -1,15 +1,13 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { ExecutionLifecycleHooks, LazyPackageDirectoryLoader, WorkflowExecute } from 'n8n-core';
+import { LazyPackageDirectoryLoader } from 'n8n-core';
 import { ManualTrigger } from 'n8n-nodes-base/nodes/ManualTrigger/ManualTrigger.node';
 import type {
 	IDataObject,
 	INodeCredentials,
 	INodeType,
 	IVersionedNodeType,
-	IWorkflowBase,
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
-import { createRunExecutionData, Workflow } from 'n8n-workflow';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname } from 'node:path';
@@ -20,6 +18,7 @@ import {
 	converter,
 	mainTo,
 	makeRunWorkflow,
+	runOnEngineV1,
 	toNodeTypes,
 	TRIGGER,
 } from './acceptance-fixtures';
@@ -233,36 +232,6 @@ async function readBody(request: IncomingMessage): Promise<string> {
 	return Buffer.concat(chunks).toString('utf8');
 }
 
-async function runOnEngineV1(workflowBase: IWorkflowBase = agentWorkflow) {
-	const workflow = new Workflow({
-		id: workflowBase.id,
-		nodes: workflowBase.nodes,
-		connections: workflowBase.connections,
-		active: false,
-		nodeTypes,
-	});
-	const trigger = workflow.getNode(TRIGGER.name);
-	if (!trigger) throw new Error('The workflow has no trigger');
-
-	const mode = 'manual';
-	const executionId = 'exec-v1';
-	const additionalData = await additionalDataFactory({
-		executionId,
-		workflowId: workflowBase.id,
-		mode,
-	});
-	additionalData.hooks = new ExecutionLifecycleHooks(mode, executionId, workflowBase);
-	const runExecutionData = createRunExecutionData({
-		executionData: {
-			nodeExecutionStack: [{ node: trigger, data: { main: [[{ json: {} }]] }, source: null }],
-		},
-	});
-
-	return await new WorkflowExecute(additionalData, mode, runExecutionData).processRunExecutionData(
-		workflow,
-	);
-}
-
 describe('AI Agent (integration)', () => {
 	let container: StartedPostgreSqlContainer;
 	let server: Server;
@@ -374,7 +343,7 @@ describe('AI Agent (integration)', () => {
 			[expect.objectContaining({ json: { output: TEST_CHAT_MODEL_ANSWER } })],
 		]);
 
-		const v1Run = await runOnEngineV1();
+		const v1Run = await runOnEngineV1(agentWorkflow, nodeTypes, additionalDataFactory);
 		expect(v1Run.data.resultData.error).toBeUndefined();
 		expect(v2Items).toEqual(v1Run.data.resultData.runData['AI Agent']?.[0]?.data?.main);
 	});
@@ -438,7 +407,7 @@ describe('AI Agent (integration)', () => {
 	it('runs one Calculator call with the OpenAI Chat Model against a mock OpenAI server on engine v1 and engine v2 with the same AI Agent output', async () => {
 		const workflow = openAiAgentV1Workflow();
 
-		const v1Run = await runOnEngineV1(workflow);
+		const v1Run = await runOnEngineV1(workflow, nodeTypes, additionalDataFactory);
 		expect(v1Run.data.resultData.error).toBeUndefined();
 		const v1Items = v1Run.data.resultData.runData['AI Agent']?.[0]?.data?.main;
 		// The mock server gives the answer only after it gets the Calculator result.

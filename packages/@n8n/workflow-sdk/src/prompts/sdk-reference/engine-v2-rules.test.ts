@@ -27,10 +27,12 @@ describe('getEngineV2BuildRules', () => {
 		expect(line).toContain(
 			'every node whose type matches `n8n-nodes-base.*HitlTool` (`*` is any text)',
 		);
-		expect(line).toContain('`memory()`: every node');
-		expect(line).toContain(
-			'`tool()`: every node whose type starts with `@n8n/n8n-nodes-langchain.vectorStore`',
-		);
+		expect(line).toContain('`@n8n/n8n-nodes-langchain.memoryBufferWindow`');
+		expect(line).not.toContain('memoryPostgresChat');
+		expect(line).not.toContain('outputParserAutofixing');
+		expect(line).not.toContain('outputParserItemList');
+		expect(line).not.toContain('toolVectorStore');
+		expect(line).toContain('`tool()`: `@n8n/n8n-nodes-langchain.vectorStoreInMemory`');
 	});
 
 	it('lists the workflow-level limits that the engine check blocks', () => {

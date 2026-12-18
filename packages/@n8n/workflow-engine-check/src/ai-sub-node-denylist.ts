@@ -22,16 +22,6 @@ export interface AiSubNodeDenylistEntry {
 
 const AI = '@n8n/n8n-nodes-langchain.';
 
-/** Connection types that only the sub-nodes of vector stores and retrievers use. */
-const VECTOR_STORE_CONNECTION_TYPES = [
-	NodeConnectionTypes.AiDocument,
-	NodeConnectionTypes.AiEmbedding,
-	NodeConnectionTypes.AiReranker,
-	NodeConnectionTypes.AiRetriever,
-	NodeConnectionTypes.AiTextSplitter,
-	NodeConnectionTypes.AiVectorStore,
-];
-
 /**
  * The sub-nodes that engine v2 does not run yet. Engine v2 runs every other sub-node of
  * an AI Agent of version `MIN_AI_AGENT_VERSION` or later. The first matching entry wins.
@@ -73,39 +63,30 @@ export const AI_SUB_NODE_DENYLIST: readonly AiSubNodeDenylistEntry[] = [
 		ticket: 'CET-780',
 	},
 	{
-		type: `${AI}toolVectorStore`,
-		code: 'AI_TOOL_NOT_SUPPORTED',
-		cause: 'it is a vector store tool',
-		ticket: 'CET-1305',
-	},
-	{
-		type: `${AI}vectorStore*`,
+		type: `${AI}vectorStoreInMemory`,
 		connectionType: NodeConnectionTypes.AiTool,
 		code: 'AI_TOOL_NOT_SUPPORTED',
-		cause: 'it is a vector store as a tool',
-		ticket: 'CET-1305',
+		cause: 'it is the Simple Vector Store, which keeps the documents in the process',
+		ticket: 'CET-780',
 	},
 	{
-		type: '*',
-		connectionType: NodeConnectionTypes.AiMemory,
+		type: `${AI}vectorStoreInMemory`,
+		code: 'AI_NODE',
+		cause: 'it is the Simple Vector Store, which keeps the documents in the process',
+		ticket: 'CET-780',
+	},
+	{
+		type: `${AI}memoryBufferWindow`,
 		code: 'AI_MEMORY_NODE',
-		cause: 'it is a memory sub-node',
-		ticket: 'CET-1305',
+		cause: 'it is Simple Memory, which keeps the chat history in the process',
+		ticket: 'CET-780',
 	},
-	{
-		type: '*',
-		connectionType: NodeConnectionTypes.AiOutputParser,
-		code: 'AI_OUTPUT_PARSER',
-		cause: 'it is an output parser sub-node',
-		ticket: 'CET-1305',
-	},
-	...VECTOR_STORE_CONNECTION_TYPES.map(
-		(connectionType): AiSubNodeDenylistEntry => ({
-			type: '*',
-			connectionType,
-			code: 'AI_NODE',
-			cause: 'it is a sub-node of a vector store or a retriever',
-			ticket: 'CET-1305',
+	...['memoryLakebaseChat', 'memoryXata'].map(
+		(name): AiSubNodeDenylistEntry => ({
+			type: `${AI}${name}`,
+			code: 'AI_MEMORY_NODE',
+			cause: 'it is a memory sub-node that no test covers on engine v2 yet',
+			ticket: 'CET-780',
 		}),
 	),
 	// The text completion models. The chat models are `lmChat*`.
