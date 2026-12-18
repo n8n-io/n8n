@@ -264,6 +264,7 @@ export function describeTestChatAcrossMains(
 				workflowRepository,
 				mock<ChatIntegrationRegistry>(),
 				mock<CredentialsFinderService>(),
+				mock<TelemetryProxy>(),
 				simulatorFlag,
 			);
 			const connected = shared && worldStore.connect ? worldStore.connect(shared) : shared;
@@ -285,7 +286,7 @@ export function describeTestChatAcrossMains(
 				name,
 				gym,
 				sessions,
-				commit: new HeldActionCommitService(logger, sessions, runtimeCache),
+				commit: new HeldActionCommitService(logger, sessions, runtimeCache, mock<TelemetryProxy>()),
 				replay,
 				telemetry,
 			};
@@ -692,6 +693,52 @@ export function describeTestChatAcrossMains(
 			const read = await turn(mainA, testChatId, 'Read_Slack');
 			expect(read.session.worldId).toBe(onB.session.worldId);
 			expect(messageTexts(read.output)).toContain(MESSAGE);
+		});
+
+		it('restores the saved world for a commit on a main that holds a session without a world', async () => {
+			const mainA = startMain('main-a', { maxOpenWorlds: 1 });
+			const mainB = startMain('main-b');
+			const testChatId = newTestChat();
+			// Main A is full, so the turn of the chat on main A caches a session without a world.
+			await turn(mainA, newTestChat(), 'Send_Slack');
+			const worldless = await startTurn(mainA, testChatId);
+			expect(worldless.worldId).toBeUndefined();
+			const post = await turn(mainB, testChatId, 'Send_Slack');
+			mainA.sessions.useWorldStore(store, { maxOpenWorlds: 5 });
+
+			const committed = await commitOn(mainA, testChatId, [post.toolCallId]);
+
+			expect(committed.results).toEqual([
+				{ actionId: post.toolCallId, toolName: 'Send_Slack', status: 'done' },
+			]);
+			expect(mainA.replay).toHaveBeenCalledTimes(1);
+		});
+
+		it('gives a commit the world of a turn that opens it at the same time', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			const owner = { user, projectId: 'project-1', agentId: 'agent-1', testChatId };
+			await turn(mainA, testChatId, 'Send_Slack');
+			// The restore of the turn fails once, so the turn opens a new world.
+			vi.spyOn(mainB.gym, 'importTenant').mockRejectedValueOnce(new Error('import failed'));
+			const openTenant = mainB.gym.openTenant.bind(mainB.gym);
+			let releaseOpen!: () => void;
+			let opening!: () => void;
+			const openStarted = new Promise<void>((resolve) => (opening = resolve));
+			vi.spyOn(mainB.gym, 'openTenant').mockImplementationOnce(async (id) => {
+				opening();
+				await new Promise<void>((resolve) => (releaseOpen = resolve));
+				return await openTenant(id);
+			});
+
+			const turning = startTurn(mainB, testChatId);
+			await openStarted;
+			const getting = mainB.sessions.getSession(owner);
+			releaseOpen();
+			const [session, got] = await Promise.all([turning, getting]);
+
+			expect(got).toBe(session);
+			await expect(mainB.sessions.getSession(owner)).resolves.toBe(session);
 		});
 
 		it('lets a new world replace a saved world that this main failed to restore', async () => {

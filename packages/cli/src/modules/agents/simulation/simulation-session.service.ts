@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 
 import type { AgentJsonConfig, ToolTestCapability } from '@n8n/api-types';
 import { AI_GATEWAY_MANAGED_TAG, isCredentialAgentIntegration } from '@n8n/api-types';
-import { CredentialsFinderService } from '@n8n/backend-services';
+import { CredentialsFinderService, TelemetryProxy } from '@n8n/backend-services';
 import { Logger } from '@n8n/backend-common';
 import { WorkflowRepository, type User } from '@n8n/db';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import { Time } from '@n8n/constants';
 import { isRecord } from '@n8n/utils/is-record';
@@ -28,6 +29,7 @@ import { instrumentedRunGap } from '../tools/instrumented-run-guard';
 import { findWorkflowToolWorkflows } from '../tools/workflow-tool-workflow-resolver';
 import { nodeSimulationGap } from './non-http-node-types';
 import { SafeTestingFlagGate } from './safe-testing-flag-gate';
+import { countBy, noBlockedReasons, safeTrack, telemetryBackend } from './safe-testing-telemetry';
 import { SimulationBackendRegistry } from './simulation-backend-registry';
 import {
 	type HeldActionDescriptor,
@@ -90,6 +92,9 @@ export interface WorldStoreLimits {
 	maxOpenWorlds?: number;
 }
 
+/** The simulator of a test chat that started before n8n saved the simulator of each chat. */
+const LEGACY_TEST_CHAT_SIMULATOR: TestChatSimulatorChoice = { simulator: 'llm-mock' };
+
 /** Decides whether a draft run is a test run. A marked test chat stays one, also with the flag off. */
 @Service()
 export class SimulationSessionService {
@@ -140,6 +145,7 @@ export class SimulationSessionService {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly chatIntegrations: ChatIntegrationRegistry,
 		private readonly credentialsFinder: CredentialsFinderService,
+		private readonly telemetry: TelemetryProxy,
 		private readonly simulatorFlag: TestChatSimulatorFlag,
 	) {}
 
@@ -154,9 +160,13 @@ export class SimulationSessionService {
 	 */
 	async getSession(params: SessionOwner): Promise<SimulationSession | undefined> {
 		const key = sessionKey(params);
+		// A turn that opens the world now caches its session at the end. A restore that runs during
+		// the open would cache another world of the chat, and one of the two worlds is lost.
+		await this.opening.get(key)?.catch(() => undefined);
 		await this.dropIfStale(key);
-		// Another main can have run the last turn of the chat and saved its world.
-		if (!this.sessions.get(key)) await this.restore(params);
+		// Another main can have run the last turn of the chat and saved its world. A session without
+		// a world holds no held actions, so a restored world replaces it.
+		if (this.sessions.get(key)?.session.worldId === undefined) await this.restore(params);
 		const cached = this.sessions.get(key);
 		if (!cached) return undefined;
 		const valid = await this.isStillValid(params, cached);
@@ -364,9 +374,14 @@ export class SimulationSessionService {
 			}
 		}
 		// The flag decides only when the chat starts. Later turns, a restart and another main use
-		// the simulator that the chat saved, also when the flag changed since.
+		// the simulator that the chat saved, also when the flag changed since. A test chat from
+		// before the simulator column ran on the LLM mock, so it stays there, and the mark of
+		// this turn saves that.
 		const choice =
-			worldless?.choice ?? thread?.simulator ?? (await this.simulatorFlag.pick(input.user));
+			worldless?.choice ??
+			(thread?.testChat
+				? (thread.simulator ?? LEGACY_TEST_CHAT_SIMULATOR)
+				: await this.simulatorFlag.pick(input.user));
 		let lostWorld: WorldLostReason | undefined;
 		let replaces: number | undefined;
 		if (thread?.testChat) {
@@ -529,12 +544,15 @@ export class SimulationSessionService {
 				if (!saved) {
 					throw new UnexpectedError('Could not mark the test chat, so this test run cannot start.');
 				}
+				const firstMark = !entry.marked;
 				entry.marked = true;
 				// Another main saved a different simulator first. The next turn opens a session on it.
 				if (!sameChoice(saved, choice)) {
 					this.dropSession(key, entry);
 					throw new UserError('This test chat changed its simulator. Send the message again.');
 				}
+				// After the check: the main that saved the simulator tracks the start, with its world.
+				if (firstMark) this.trackTestRunStarted(owner, init.world, init.capabilities);
 			},
 			saveWorld: async () => await this.saveWorld(entry),
 		});
@@ -901,6 +919,26 @@ export class SimulationSessionService {
 	}): Promise<void> {
 		// A session from before the reset lives at most this long, so its saves fail until it ends.
 		await this.worldStore?.reset(sessionKeyFromIds(chat), HELD_ACTIONS_MAX_SESSION_LIFETIME_MS);
+	}
+
+	private trackTestRunStarted(
+		input: SessionOwner,
+		world: SimulationWorld | undefined,
+		capabilities: ToolTestCapability[],
+	): void {
+		const blockedReasons = capabilities.flatMap((tool) =>
+			tool.testability === 'blocked' ? [tool.reason] : [],
+		);
+		safeTrack(this.telemetry, this.logger, TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_STARTED, {
+			agent_id: input.agentId,
+			project_id: input.projectId,
+			user_id: input.user.id,
+			backend: telemetryBackend(world?.backend),
+			world_opened: world !== undefined,
+			simulated_tool_count: capabilities.length - blockedReasons.length,
+			blocked_tool_count: blockedReasons.length,
+			blocked_tools_by_reason: countBy(noBlockedReasons(), blockedReasons),
+		});
 	}
 
 	/** Testability of each tool, before the run starts, with the simulator a new chat would get. */

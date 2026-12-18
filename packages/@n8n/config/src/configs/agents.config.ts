@@ -150,9 +150,9 @@ export class AgentsConfig {
 	@Env('N8N_AGENTS_AI_SANDBOX_EGRESS_POLICY', agentSandboxEgressPolicySchema)
 	sandboxEgressPolicy: AgentSandboxEgressPolicy = 'opt-in';
 
-	/** Docker image for the Daytona sandbox (default: daytonaio/sandbox:0.5.0). */
+	/** Docker image for the Daytona sandbox. */
 	@Env('N8N_AGENTS_AI_SANDBOX_IMAGE')
-	sandboxImage: string = 'daytonaio/sandbox:0.5.0';
+	sandboxImage: string = 'daytonaio/sandbox:0.11.0';
 
 	/**
 	 * Daytona snapshot name for agent knowledge sandboxes. Falls back to image when unavailable,

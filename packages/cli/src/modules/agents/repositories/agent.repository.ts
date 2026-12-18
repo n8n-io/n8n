@@ -202,8 +202,8 @@ export class AgentRepository extends BaseRepository<Agent> {
 		return await this.managerFor(ctx).existsBy(Agent, { id, revision });
 	}
 
-	async findByProjectId(projectId: string): Promise<ProjectAgent[]> {
-		const agents = await this.find({
+	async findByProjectId(projectId: string, ctx: OperationContext = {}): Promise<ProjectAgent[]> {
+		const agents = await this.managerFor(ctx).find(Agent, {
 			where: { projectId, scope: projectScope },
 			relations: { activeVersion: true },
 			order: { updatedAt: 'DESC' },
@@ -658,13 +658,31 @@ export class AgentRepository extends BaseRepository<Agent> {
 	 * published snapshot (or `null`) in a single query, which is what the publish button uses
 	 * to compute its state (published vs. unpublished, has changes vs. up to date).
 	 */
-	async findByIdAndProjectId(id: string, projectId: string): Promise<ProjectAgent | null> {
+	async findByIdAndProjectId(
+		id: string,
+		projectId: string,
+		ctx: OperationContext = {},
+	): Promise<ProjectAgent | null> {
 		return projectAgentOrNull(
-			await this.findOne({
+			await this.managerFor(ctx).findOne(Agent, {
 				where: { id, projectId, scope: projectScope },
 				relations: { activeVersion: true, tags: true },
 			}),
 		);
+	}
+
+	/**
+	 * Reads the name and project of an agent, by its ID or by its service account.
+	 * Reads project and instance agents: an instance agent has no project. Loads no relations.
+	 */
+	async findNameAndProject(
+		by: { id: string } | { identityId: string },
+	): Promise<{ id: string; name: string; projectId: string | null } | null> {
+		const agent = await this.findOne({
+			select: { id: true, name: true, projectId: true },
+			where: by,
+		});
+		return agent ? { id: agent.id, name: agent.name, projectId: agent.projectId } : null;
 	}
 
 	async moveToFolder(

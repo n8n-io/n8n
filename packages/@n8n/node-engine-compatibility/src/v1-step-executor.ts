@@ -30,7 +30,12 @@ import {
 	UnsupportedWaitError,
 	VmExpressionEngineRequiredError,
 } from './errors';
-import { toActionsDeclaration, toEngineResponse } from './engine-actions';
+import {
+	isSpawnedStep,
+	toActionsDeclaration,
+	toEngineResponse,
+	toolExpressionContext,
+} from './engine-actions';
 import { isEngineRequest, isV1NodeStepConfig } from './guards';
 import { fromStepInputs, toStepOutputs } from './io';
 import { convergingSlots, itemLinks, relinkOutputItems } from './item-links';
@@ -39,8 +44,10 @@ import { SubWorkflowCalls } from './sub-workflow-calls';
 import { attachResponseHooks } from './v1-response-hooks';
 import type {
 	ExecutableNodeType,
+	ExpressionContext,
 	NodeRunResult,
 	RunNodeParams,
+	StepData,
 	SubNode,
 	V1NodeStepConfig,
 	V1StepExecutorDeps,
@@ -49,12 +56,11 @@ import type { DurableWaitExecuteContext } from './v1-adapters';
 import { toV1ErrorDetails } from './v1-error-details';
 import {
 	toAdditionalDataContext,
+	toStepExecution,
 	toV1ExecuteContext,
-	toV1Execution,
 	toV1Node,
 	toV1Sources,
 	toV1Workflow,
-	withSubNodes,
 } from './v1-adapters';
 import { nodeNamesById } from './v1-run-data';
 
@@ -157,16 +163,11 @@ export class V1StepExecutor implements IStepExecutor {
 			throw new UnsupportedWaitError(node.name, 'an approval');
 		}
 
-		const execution = withSubNodes(
-			toV1Execution(
-				stepData.graph,
-				stepData.outputsByNode,
-				request.node.id,
-				request.context.iteration,
-				stepData.outputSourcesByNode,
-			),
-			node.name,
-			stepConfig.subNodes,
+		const { execution, source, items, links } = this.expressionContext(
+			request,
+			stepData,
+			node,
+			stepConfig,
 		);
 		const workflow = toV1Workflow(request.context.workflowId, node, execution, this.deps.nodeTypes);
 
@@ -175,24 +176,14 @@ export class V1StepExecutor implements IStepExecutor {
 		);
 		attachResponseHooks(additionalData, request);
 
-		const links = itemLinks(
-			request.inputSources,
-			convergingSlots(stepData.graph, request.node.id),
-			nodeNamesById(stepData.graph),
-		);
 		const context = toV1ExecuteContext({
 			node,
 			workflow,
 			execution,
-			source: toV1Sources(
-				stepData.graph,
-				stepData.outputsByNode,
-				node.id,
-				request.context.iteration,
-			),
+			source,
 			additionalData,
 			stepContext: request.context,
-			itemsByConnection: fromStepInputs(request.inputs),
+			itemsByConnection: items,
 			itemLinks: links,
 			resumeToken: this.deps.resumeToken?.({ executionId: request.context.executionId }),
 			subWorkflowCalls: new SubWorkflowCalls(node, request.context, this.deps.resolveSubWorkflow),
@@ -232,7 +223,7 @@ export class V1StepExecutor implements IStepExecutor {
 							nodeResult,
 							node.name,
 							stepConfig.subNodes ?? [],
-							fromStepInputs(request.inputs)[0] ?? [],
+							items[0]?.length ?? 0,
 						),
 					};
 				}
@@ -247,6 +238,28 @@ export class V1StepExecutor implements IStepExecutor {
 				}),
 			);
 		}
+	}
+
+	private expressionContext(
+		request: StepExecutionRequest,
+		stepData: StepData,
+		node: INode,
+		stepConfig: V1NodeStepConfig,
+	): ExpressionContext {
+		if (isSpawnedStep(request)) return toolExpressionContext(request, stepData, node.name);
+
+		const { iteration } = request.context;
+
+		return {
+			execution: toStepExecution(stepData, node, stepConfig.subNodes, iteration),
+			source: toV1Sources(stepData.graph, stepData.outputsByNode, node.id, iteration),
+			items: fromStepInputs(request.inputs),
+			links: itemLinks(
+				request.inputSources,
+				convergingSlots(stepData.graph, request.node.id),
+				nodeNamesById(stepData.graph),
+			),
+		};
 	}
 
 	private validateExpressionEngine(): void {

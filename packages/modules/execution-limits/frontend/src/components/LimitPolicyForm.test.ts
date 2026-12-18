@@ -17,6 +17,7 @@ function render(
 		value?: LimitDraft;
 		submit?: (draft: LimitDraft) => Promise<void>;
 		errors?: Partial<Record<keyof LimitDraft, string>>;
+		disabled?: boolean;
 	} = {},
 	slots?: Record<string, unknown>,
 ) {
@@ -146,6 +147,18 @@ describe('LimitPolicyForm', () => {
 		expect(getByRole('radio', { name: 'Weekly' })).toBeChecked();
 		expect(getByRole('spinbutton', { name: 'Hard limit' })).toHaveValue('70');
 		expect(getByText('Unsaved changes')).toBeInTheDocument();
+	});
+
+	it('does not let the user change the limit when disabled', async () => {
+		const { getByRole, queryByTestId } = render({ disabled: true });
+
+		expect(getByRole('spinbutton', { name: 'Hard limit' })).toBeDisabled();
+		expect(getByRole('radio', { name: 'Weekly' })).toBeDisabled();
+
+		await userEvent.click(getByRole('radio', { name: 'Weekly' }));
+
+		expect(getByRole('radio', { name: 'Monthly' })).toBeChecked();
+		expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument();
 	});
 
 	it('renders the fields slot in place of the default fields', async () => {

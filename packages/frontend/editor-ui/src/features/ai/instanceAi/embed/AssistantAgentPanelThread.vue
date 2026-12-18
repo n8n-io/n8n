@@ -23,6 +23,9 @@ import { computed, provide, ref, useTemplateRef, watch, type Ref } from 'vue';
 import AgentChatPanel from '@/features/agents/components/AgentChatPanel.vue';
 import { useN8nAssistantIdentity } from '@/features/agents/n8nChatPage/composables/useN8nAssistantIdentity';
 
+import AssistantAtMentionPicker from '@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue';
+import { withoutAttachedResources } from '../assistantAgent/assistantMentionTokens';
+import { useAssistantAgentMentions } from '../assistantAgent/useAssistantAgentMentions';
 import { provideArtifactThread } from '../artifactThread';
 import {
 	ASSISTANT_AGENT_ACCEPTED_MIME_TYPES,
@@ -143,12 +146,16 @@ const handoffContext = ref<InstanceAiHandoffContext | null>(
 );
 
 /** The request fields of the current runtime, plus the agent that the user builds. */
-function clientContext(): Record<string, unknown> {
+function clientContext({ text }: { text: string }): Record<string, unknown> {
+	const reserved = reservedResources();
 	return {
 		timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 		...(rootStore.pushRef ? { pushRef: rootStore.pushRef } : {}),
 		browserUseAvailable: settingsStore.isBrowserUseAvailable,
-		attachments: [...starterReferences, props.subject],
+		attachments: [
+			...reserved,
+			...withoutAttachedResources(mentions.attachmentsFor(text), reserved),
+		],
 		subject: props.subject,
 		...(handoffContext.value ? { context: handoffContext.value } : {}),
 	};
@@ -167,7 +174,14 @@ function dismissHandoff(): void {
 	clearHandoff();
 }
 
-function onMessageAccepted({ clientContext }: { clientContext?: Record<string, unknown> }): void {
+function onMessageAccepted({
+	text,
+	clientContext,
+}: {
+	text: string;
+	clientContext?: Record<string, unknown>;
+}): void {
+	mentions.handleSent(text);
 	starterReferences = [];
 	// A newer hand-off that arrived during the send stays for the next message.
 	if (handoffContext.value && clientContext?.context === handoffContext.value) {
@@ -213,7 +227,10 @@ const turnTelemetry = useAssistantAgentTurnTelemetry({
 });
 
 function onMessageSending(message: AssistantAgentSendingMessage): void {
-	turnTelemetry.trackSubmit(messageTelemetry.trackSend(message));
+	mentions.close();
+	turnTelemetry.trackSubmit(
+		messageTelemetry.trackSend(message, mentions.sentMentionCounts(message.text)),
+	);
 }
 watch(panel, (current, previous) => {
 	if (!current || previous) return;
@@ -273,6 +290,29 @@ provideAssistantSessionFiles(
 		isStreaming: () => panel.value?.isStreaming ?? false,
 	}),
 );
+
+function reservedResources(): InstanceAiAttachment[] {
+	return [...starterReferences, props.subject];
+}
+
+const mentionPicker =
+	useTemplateRef<InstanceType<typeof AssistantAtMentionPicker>>('mentionPicker');
+const mentionArtifacts = computed(() =>
+	[...thread.producedArtifacts.values()]
+		.filter((artifact) => artifact.type === 'workflow' && !artifact.archived)
+		.map(({ id, name }) => ({ id, name })),
+);
+const mentions = useAssistantAgentMentions({
+	threadId: props.threadId,
+	projectId: () => props.subject.projectId,
+	composer: () => panel.value,
+	picker: () => mentionPicker.value,
+	artifacts: () => mentionArtifacts.value,
+	reservedResources,
+	reservedAttachmentCount: () => reservedResources().length,
+	isBlocked: () => !panel.value || panel.value.isSubmitting || panel.value.isAnsweringQuestion,
+});
+
 useBuiltWorkflowViewedTelemetry({
 	threadId: props.threadId,
 	artifactTurns: () => thread.artifactTurns,
@@ -360,6 +400,10 @@ defineExpose({
 			:connected-triggers="[]"
 			channel="system"
 			:client-context="clientContext"
+			v-model:input-draft="mentions.draft.value"
+			:inline-tokens="mentions.tokenOptions.value"
+			@keydown.capture="mentions.handleKeydown"
+			@token-query="mentions.handleTokenQuery"
 			:interaction-extensions="interactionExtensions"
 			:steer-open-cards="false"
 			:before-send="props.beforeSend"
@@ -403,6 +447,21 @@ defineExpose({
 			</template>
 			<template v-if="slots['composer-header']" #composer-header>
 				<slot name="composer-header" />
+			</template>
+			<template #composer-actions>
+				<AssistantAtMentionPicker
+					ref="mentionPicker"
+					:model-value="mentions.menuOpen.value"
+					:query="mentions.query.value"
+					:project-id="props.subject.projectId"
+					:artifacts="mentionArtifacts"
+					:input-element="mentions.menuOpen.value ? panel?.getInputElement() : null"
+					:reference="mentions.menuAnchor.value"
+					:disabled="!mentions.canUseMentions.value"
+					@update:model-value="mentions.handleMenuOpenChange"
+					@select="mentions.handleSelect"
+					@empty-search="mentions.handleEmptySearch"
+				/>
 			</template>
 			<template #footer-start>
 				<ApprovalModeSelector :thread-id="props.threadId" />
