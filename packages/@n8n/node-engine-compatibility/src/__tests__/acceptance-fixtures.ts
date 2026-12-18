@@ -320,10 +320,13 @@ export const setWorkflow = (...args: Parameters<typeof setV1Workflow>) =>
 	converter.convert(setV1Workflow(...args));
 
 /** Engine v2. Start it with a migrated Postgres database. */
-export const acceptanceRuntime = (nodeTypes = realNodeTypes) =>
+export const acceptanceRuntime = (
+	nodeTypes = realNodeTypes,
+	additionalDataFactory = testAdditionalDataFactory,
+) =>
 	new EngineTestRuntime({
 		nodeTypes,
-		additionalDataFactory: testAdditionalDataFactory,
+		additionalDataFactory,
 	});
 
 export function makeRunWorkflow(getRuntime: () => EngineTestRuntime) {
