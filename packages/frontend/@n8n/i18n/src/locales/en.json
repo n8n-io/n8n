@@ -10658,7 +10658,6 @@
 	"instanceAi.cloudBrowser.stopPopover.stop": "Stop task | Stop tasks",
 	"instanceAi.cloudBrowser.localBrowserCoachmark.title": "This task runs in a virtual browser",
 	"instanceAi.cloudBrowser.localBrowserCoachmark.body": "To use your local browser instead, click + and then Connect browser.",
-	"instanceAi.cloudBrowser.localBrowserCoachmark.gotIt": "Got it",
 	"instanceAi.cloudBrowser.savedLogins.sectionTitle": "Saved logins",
 	"instanceAi.cloudBrowser.savedLogins.title": "Saved browser logins",
 	"instanceAi.cloudBrowser.savedLogins.description": "View and delete the logins n8n Assistant saved in the browser.",
