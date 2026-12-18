@@ -32,21 +32,44 @@ export interface ModelCallRecorder extends ModelUsageSink {
 /** Vertex AI serves Anthropic models on its own path, as a host with its own prices. */
 const VERTEX_ANTHROPIC_PATH = /\/publishers\/anthropic\/models\//;
 
+/** Vertex AI serves Gemini models on this path. A service account credential names no host. */
+const VERTEX_GOOGLE_PATH = /\/publishers\/google\/models\//;
+
+/** Azure OpenAI serves deployments on this path, also when a generic credential pays. */
+const AZURE_DEPLOYMENT_PATH = /\/openai\/deployments\//;
+
+const isBedrock = (call: DetectedModelCall) =>
+	call.format === 'bedrock-converse' || call.format === 'bedrock-invoke';
+
+const isVertexAnthropic = (request: ModelUsageRequest, call: DetectedModelCall) =>
+	call.format === 'anthropic' && VERTEX_ANTHROPIC_PATH.test(request.url);
+
 /**
  * The host that bills the call. Bedrock always bills its calls, also the ones in the Anthropic
  * format. Many providers answer in the OpenAI format, so the node credential names the host better
  * than the response does: a DeepSeek credential means `deepseek`.
  */
 function billedProvider(request: ModelUsageRequest, call: DetectedModelCall, usage: ParsedUsage) {
-	if (call.format === 'bedrock-converse' || call.format === 'bedrock-invoke') return 'aws-bedrock';
-	if (call.format === 'anthropic' && VERTEX_ANTHROPIC_PATH.test(request.url)) {
-		return 'google-vertex-anthropic';
-	}
+	if (isBedrock(call)) return 'aws-bedrock';
+	if (isVertexAnthropic(request, call)) return 'google-vertex-anthropic';
+	if (VERTEX_GOOGLE_PATH.test(request.url)) return 'google-vertex';
+	if (AZURE_DEPLOYMENT_PATH.test(request.url)) return 'azure-openai';
 	return (
 		providerFromCredential(request.credentialType) ??
 		providerFromCredentials(request.credentialTypes) ??
 		usage.provider
 	);
+}
+
+/**
+ * The model that the host prices. Bedrock and Vertex AI list Claude under the ID of the path, such
+ * as `anthropic.claude-3-5-sonnet-20240620-v1:0`, while the response names the Anthropic ID.
+ */
+function billedModel(request: ModelUsageRequest, call: DetectedModelCall, usage: ParsedUsage) {
+	if (isBedrock(call) || isVertexAnthropic(request, call)) {
+		return call.model ?? usage.model ?? 'unknown';
+	}
+	return usage.model ?? call.model ?? 'unknown';
 }
 
 /**
@@ -77,7 +100,7 @@ export function inspectModelCall(
 		const record = createModelUsageRecord(
 			{
 				provider: billedProvider(request, call, usage),
-				model: usage.model ?? call.model ?? 'unknown',
+				model: billedModel(request, call, usage),
 				providerResponseId: usage.providerResponseId,
 				inputTokens: usage.inputTokens,
 				outputTokens: usage.outputTokens,
@@ -103,7 +126,11 @@ export function inspectModelCall(
 			return USAGE_STREAM_TYPES.includes(mediaType);
 		},
 		onStreamChunk: (chunk) => (reader ??= createUsageReader(readerOptions)).push(chunk),
-		// A stream that stopped early still cost tokens, so it reports what it read.
-		onStreamEnd: () => report(reader?.result()),
+		// A stream that stopped early still cost tokens, so it reports what it read. A stream that
+		// closed before any chunk read nothing, so it says nothing about the usage of the provider.
+		onStreamEnd: (complete) => {
+			if (!reader && !complete) return;
+			report(reader?.result());
+		},
 	};
 }

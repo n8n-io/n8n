@@ -89,6 +89,8 @@ export function createModelUsageRecord(
 				usage.cacheWriteLongTtlTokens === undefined
 					? undefined
 					: tokenCount(usage.cacheWriteLongTtlTokens),
+			// A value that is not a boolean would fail the write of the whole batch.
+			usageEstimated: usage.usageEstimated === true ? true : undefined,
 			...(usage.units && { units: unitQuantities(usage.units) }),
 			startedAt: validDate(usage.startedAt),
 			// The call has finished by the time it is reported, so the report time stands in.

@@ -197,7 +197,13 @@ describe('inspectModelCall', () => {
 				model: 'claude-3-5-sonnet-20240620',
 				usage: { input_tokens: 9, output_tokens: 4 },
 			},
-			{ provider: 'aws-bedrock', inputTokens: 9, outputTokens: 4 },
+			// The Bedrock ID of the path, which the Bedrock prices list, not the Anthropic ID.
+			{
+				provider: 'aws-bedrock',
+				model: 'anthropic.claude-3-5-sonnet-20240620-v1:0',
+				inputTokens: 9,
+				outputTokens: 4,
+			},
 		],
 		[
 			'Claude on Vertex AI, which bills as its own host',
@@ -210,6 +216,47 @@ describe('inspectModelCall', () => {
 			},
 			{ id: 'msg_vrtx_1', type: 'message', usage: { input_tokens: 8, output_tokens: 3 } },
 			{ provider: 'google-vertex-anthropic', model: 'claude-sonnet-4@20250514' },
+		],
+		[
+			'Claude on Vertex AI, with the model of the path over the one in the response',
+			{
+				url: 'https://us-east5-aiplatform.googleapis.com/v1/projects/p/locations/us-east5/publishers/anthropic/models/claude-sonnet-4@20250514:rawPredict',
+				requestBody: { anthropic_version: 'vertex-2023-10-16', messages: [], max_tokens: 10 },
+				credentialTypes: ['googleApi'],
+				credentials: { googleApi: { id: 'cred-7', name: 'Google' } },
+				credentialType: 'googleApi',
+			},
+			{
+				id: 'msg_vrtx_2',
+				type: 'message',
+				model: 'claude-sonnet-4-20250514',
+				usage: { input_tokens: 8, output_tokens: 3 },
+			},
+			{ provider: 'google-vertex-anthropic', model: 'claude-sonnet-4@20250514' },
+		],
+		[
+			'Gemini on Vertex AI with a service account, which bills as Vertex AI',
+			{
+				url: 'https://us-central1-aiplatform.googleapis.com/v1/projects/p/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent',
+				requestBody: { contents: [{ parts: [{ text: 'Hi' }] }] },
+				credentialTypes: ['googleApi'],
+				credentials: { googleApi: { id: 'cred-7', name: 'Google' } },
+				credentialType: 'googleApi',
+			},
+			{ usageMetadata: { promptTokenCount: 11, candidatesTokenCount: 7 } },
+			{ provider: 'google-vertex', model: 'gemini-2.5-flash' },
+		],
+		[
+			'Azure OpenAI with a generic header credential, which bills as Azure',
+			{
+				url: 'https://my-resource.openai.azure.com/openai/deployments/my-gpt-4o/chat/completions',
+				requestBody: { messages: [{ role: 'user', content: 'Hi' }] },
+				credentialTypes: ['httpHeaderAuth'],
+				credentials: { httpHeaderAuth: { id: 'cred-8', name: 'Azure key' } },
+				credentialType: 'httpHeaderAuth',
+			},
+			{ id: 'chatcmpl-3', usage: { prompt_tokens: 3, completion_tokens: 2 } },
+			{ provider: 'azure-openai', model: 'my-gpt-4o' },
 		],
 	])('records a whole response of %s', (_case, change, body, expected) => {
 		expect(recordOfResponse(change, body)).toMatchObject(expected);
@@ -285,6 +332,13 @@ describe('inspectModelCall', () => {
 		inspector?.onStreamEnd(false);
 
 		expect(written).toEqual([expect.objectContaining({ inputTokens: 12, outputTokens: 5 })]);
+	});
+
+	it('counts no call without usage for a stream that closed before any chunk', () => {
+		inspectModelCall(request({}), sink)?.onStreamEnd(false);
+
+		expect(written).toEqual([]);
+		expect(withoutUsage).toEqual([]);
 	});
 
 	it.each([

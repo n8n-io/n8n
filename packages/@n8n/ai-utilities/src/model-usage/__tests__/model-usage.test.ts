@@ -140,6 +140,16 @@ describe('model-usage', () => {
 			});
 		});
 
+		it('keeps the estimated flag only when it is true, so a bad value cannot fail a write', () => {
+			useCollectingSink();
+
+			reportModelUsage(usage({ usageEstimated: true }));
+			reportModelUsage(usage({ usageEstimated: 'yes' as unknown as boolean }));
+
+			expect(records[0].usageEstimated).toBe(true);
+			expect(records[1].usageEstimated).toBeUndefined();
+		});
+
 		it('leaves out an invalid start and takes the report time for an invalid finish', () => {
 			useCollectingSink();
 			vi.useFakeTimers({ now: FINISHED_AT });

@@ -38,11 +38,16 @@ For HTTP calls:
 - The host that bills the call is AWS Bedrock for both Bedrock formats, `google-vertex-anthropic`
   for Claude on Vertex AI, else the provider of the node credential (a DeepSeek credential in the
   OpenAI format means `deepseek`), else the provider of the response format.
-- The model is the one in the response, else the requested one, else `unknown`.
+- Vertex AI Gemini paths bill as `google-vertex`, and Azure OpenAI deployment paths as
+  `azure-openai`, also when a generic credential pays.
+- The model is the one in the response, else the requested one, else `unknown`. Bedrock and Claude
+  on Vertex AI take the model of the path first, because their prices list that ID.
 - The inspector reads SSE, line-delimited JSON (Ollama), JSON and the AWS event stream. A stream
-  that stops early records what it read.
-- A stream without usage gets an estimate of one token for each 4 characters, and the row has
-  `usageEstimated`. There is no tokenizer, because it would block the event loop.
+  that stops early records what it read. A stream that closes before any chunk records and counts
+  nothing.
+- An OpenAI-format SSE stream without usage gets an estimate of one token for each 4 characters,
+  and the row has `usageEstimated`. There is no tokenizer, because it would block the event loop.
+  Streams in other formats without usage record nothing.
 - A response without usage records nothing. The
   `n8n_model_usage_calls_without_usage_total{api_format}` counter counts these calls.
 - Core never shows the inspector a request of a language model sub-node, because LangChain
