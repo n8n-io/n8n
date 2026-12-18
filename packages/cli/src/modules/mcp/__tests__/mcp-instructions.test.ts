@@ -222,6 +222,8 @@ describe('custom MCP servers', () => {
 			'get_custom_mcp_server',
 			'create_custom_mcp_server',
 			'update_custom_mcp_server',
+			'publish_custom_mcp_server',
+			'unpublish_custom_mcp_server',
 			'delete_custom_mcp_server',
 			'list_custom_mcp_server_tool_candidates',
 			'add_custom_mcp_server_workflow_tools',
@@ -237,6 +239,32 @@ describe('custom MCP servers', () => {
 			'supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger)',
 		);
 	});
+
+	it.each([true, false])(
+		'explains testing and approval before the client cutoff (minified: %s)',
+		(useMinifiedInstructions) => {
+			const opening = getMcpInstructions({
+				isBuilderEnabled: false,
+				isCustomMcpServersEnabled: true,
+				useMinifiedInstructions,
+			}).slice(0, 2048);
+
+			for (const term of [
+				'draft',
+				'Test URL',
+				'previewUrl',
+				'blockers',
+				'changeset',
+				'explicit approval',
+				'unpublish',
+				'404',
+				'revert',
+				'version history',
+			]) {
+				expect(opening).toContain(term);
+			}
+		},
+	);
 
 	it('omits custom MCP server guidance when disabled', () => {
 		const instructions = getMcpInstructions({ isBuilderEnabled: true });

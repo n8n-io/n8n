@@ -34,6 +34,8 @@ describe('createCloudBrowserTools', () => {
 		allowed: vi.fn((_threadId: string) => allowedCredentials),
 		create: vi.fn(async () => ({ credentialId: 'cred-1' })),
 	};
+	const isSavedLoginAllowed = vi.fn(async () => false);
+	const reportLoginResults = vi.fn();
 	const logger = mock<Logger>();
 	/** The toolkit of the open session of each thread. */
 	const toolkits = new Map<string, BrowserToolkit>();
@@ -171,6 +173,8 @@ describe('createCloudBrowserTools', () => {
 			isAvailable,
 			siteApprovalPolicy,
 			credentials,
+			isSavedLoginAllowed,
+			reportLoginResults,
 			agentId: 'agent-1',
 			projectId: 'project-1',
 			logger,
@@ -874,7 +878,8 @@ describe('createCloudBrowserTools', () => {
 					threadId: 'thread-1',
 					attribution: { agentId: 'agent-1', projectId: 'project-1' },
 				},
-				{ proxyCountry: 'DE' },
+				{ proxyCountry: 'DE', loginDomain: 'example.com' },
+				{ isSavedLoginAllowed, reportLoginResults },
 			);
 			expect(toolkits.get('thread-1')?.tools[0].execute).toHaveBeenCalledWith(
 				{ url: 'https://example.com' },
@@ -1008,7 +1013,8 @@ describe('createCloudBrowserTools', () => {
 					threadId: 'thread-1',
 					attribution: { agentId: 'agent-1' },
 				},
-				{ proxyCountry: undefined },
+				{ proxyCountry: undefined, loginDomain: 'example.com' },
+				expect.anything(),
 			);
 		});
 
@@ -1037,7 +1043,8 @@ describe('createCloudBrowserTools', () => {
 					threadId: 'thread-1',
 					attribution: { instanceAiThreadId: 'parent-thread-1', instanceAiTaskId: 'thread-1' },
 				},
-				{ proxyCountry: undefined },
+				{ proxyCountry: undefined, loginDomain: 'example.com' },
+				expect.anything(),
 			);
 		});
 
@@ -1125,7 +1132,7 @@ describe('createCloudBrowserTools', () => {
 			sessions.isUserInControl.mockReturnValue(true);
 			sessions.requestUserTakeover.mockReturnValue(true);
 
-			await callTool('browser_request_user_action', { reason });
+			await callTool('browser_request_user_action', { reason, isLoginRequest: false });
 
 			// The UI then shows that the user has control, not a request of the agent.
 			expect(suspend).toHaveBeenCalledWith(
@@ -1139,26 +1146,39 @@ describe('createCloudBrowserTools', () => {
 			);
 		});
 
-		it('gives the user control and waits with the reason', async () => {
-			sessions.requestUserTakeover.mockReturnValue(true);
+		it.each([
+			['a step', false, {}],
+			['a sign-in, which the user can then save', true, { isLoginRequest: true }],
+		])(
+			'gives the user control and waits with the reason for %s',
+			async (_, isLoginRequest, loginRequestPayload) => {
+				sessions.requestUserTakeover.mockReturnValue(true);
 
-			const output = await callTool('browser_request_user_action', { reason });
+				const output = await callTool('browser_request_user_action', { reason, isLoginRequest });
 
-			expect(output).toBe(suspended);
-			expect(sessions.requestUserTakeover).toHaveBeenCalledWith('thread-1');
-			// The job waits as long as the session stays open for the user.
-			expect(suspend).toHaveBeenCalledWith(
-				{ type: 'userAction', reason, expiresAt: '2030-01-01T00:30:00.000Z' },
-				{ resumeSchema: agentUserActionResumeSchema },
-			);
-		});
+				expect(output).toBe(suspended);
+				expect(sessions.requestUserTakeover).toHaveBeenCalledWith('thread-1', { isLoginRequest });
+				// The job waits as long as the session stays open for the user.
+				expect(suspend).toHaveBeenCalledWith(
+					{
+						type: 'userAction',
+						reason,
+						expiresAt: '2030-01-01T00:30:00.000Z',
+						...loginRequestPayload,
+					},
+					{ resumeSchema: agentUserActionResumeSchema },
+				);
+			},
+		);
 
 		it('does not wait again when another call of the step waits for the user', async () => {
 			sessions.isUserInControl.mockReturnValue(true);
 			sessions.isAgentWaitingForUser.mockReturnValueOnce(true);
 			sessions.requestUserTakeover.mockReturnValue(true);
 
-			expect(await callTool('browser_request_user_action', { reason })).toEqual(
+			expect(
+				await callTool('browser_request_user_action', { reason, isLoginRequest: false }),
+			).toEqual(
 				failedWith(
 					'The user has control of the browser, so this call did not run. Another browser call waits for them. Use the browser again after that call returns.',
 				),
@@ -1183,9 +1203,9 @@ describe('createCloudBrowserTools', () => {
 			sessions.requestUserTakeover.mockReturnValue(false);
 			sessions.closedReason.mockReturnValue(closedReason);
 
-			expect(await callTool('browser_request_user_action', { reason })).toEqual(
-				failedWith(message),
-			);
+			expect(
+				await callTool('browser_request_user_action', { reason, isLoginRequest: false }),
+			).toEqual(failedWith(message));
 			expect(suspend).not.toHaveBeenCalled();
 		});
 
@@ -1193,7 +1213,7 @@ describe('createCloudBrowserTools', () => {
 			expect(
 				await callTool(
 					'browser_request_user_action',
-					{ reason },
+					{ reason, isLoginRequest: false },
 					{ hostContext: runContext.hostContext, suspend },
 				),
 			).toEqual(failedWith('The browser is not available in this run.'));
@@ -1216,7 +1236,7 @@ describe('createCloudBrowserTools', () => {
 		])('gives control back to the agent %s', async (_, resumeData, note, next) => {
 			const output = await callTool(
 				'browser_request_user_action',
-				{ reason },
+				{ reason, isLoginRequest: false },
 				returned(resumeData),
 			);
 
@@ -1232,7 +1252,7 @@ describe('createCloudBrowserTools', () => {
 
 			const output = await callTool(
 				'browser_request_user_action',
-				{ reason },
+				{ reason, isLoginRequest: false },
 				returned({ returned: true }),
 			);
 

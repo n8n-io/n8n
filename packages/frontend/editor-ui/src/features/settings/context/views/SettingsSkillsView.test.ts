@@ -189,9 +189,20 @@ function setPermissions({
 	projectsStore.getMyProjects.mockResolvedValue(undefined);
 }
 
+function setMcpSettings(mcpAccessEnabled: boolean, skillsEnabled: boolean) {
+	mockedStore(useSettingsStore).moduleSettings.mcp = {
+		mcpAccessEnabled,
+		skillsEnabled,
+		mcpManagedByEnv: false,
+		autoExposeNewWorkflows: false,
+		preferencesEnabled: false,
+	};
+}
+
 describe('SettingsSkillsView', () => {
 	beforeEach(() => {
 		createTestingPinia();
+		setMcpSettings(true, true);
 		localStorage.clear();
 		skillsStore = mockedStore(useSkillsStore);
 		skillsStore.loading = false;
@@ -1960,6 +1971,20 @@ describe('SettingsSkillsView', () => {
 			await userEvent.click(getByText('research-search'));
 			await new Promise(process.nextTick);
 		}
+
+		it.each([
+			{ access: true, skills: false },
+			{ access: false, skills: true },
+		])(
+			'hides the MCP toggle with access=$access and skills=$skills',
+			async ({ access, skills }) => {
+				setMcpSettings(access, skills);
+				mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
+				await openSkill(detail({ availableToMCP: true }));
+
+				expect(lastModalData().availableToMCP).toBeUndefined();
+			},
+		);
 
 		it('hides the toggle while the MCP skills extension is off', async () => {
 			await openSkill(detail({ availableToMCP: true }));

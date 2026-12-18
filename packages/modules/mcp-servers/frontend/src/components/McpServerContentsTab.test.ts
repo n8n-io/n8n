@@ -365,13 +365,13 @@ async function createTestRouter(initialPath = '/') {
 }
 
 const renderComponent = createComponentRenderer(McpServerContentsTab, {
-	props: { projectId: PROJECT_ID, serverId: SERVER_ID },
+	props: { projectId: PROJECT_ID, serverId: SERVER_ID, canUseTestUrl: true },
 });
 
 async function render(options?: { props?: Record<string, unknown>; path?: string }) {
 	const router = await createTestRouter(options?.path ?? '/');
 	const result = renderComponent({
-		props: { projectId: PROJECT_ID, serverId: SERVER_ID, ...options?.props },
+		props: { projectId: PROJECT_ID, serverId: SERVER_ID, canUseTestUrl: true, ...options?.props },
 		global: { plugins: [router] },
 	});
 	return Object.assign(result, { router });
@@ -527,17 +527,22 @@ describe('McpServerContentsTab', () => {
 			);
 		});
 
-		it('shows only the production URL to a project viewer, without the test URL choice', async () => {
+		it('shows only the production URL to a viewer without test access', async () => {
 			permissions.canUpdate = false;
 			api.getMcpServer.mockResolvedValue(
 				server([], true, '', { ...PUBLISHED_STATE, hasPendingChanges: true }),
 			);
-			const { findByTestId } = await render();
+			const { findByTestId, rerender } = await render({ props: { canUseTestUrl: false } });
 
 			expect(await urlValue(findByTestId)).toHaveValue(
 				'http://localhost:5678/mcp-servers/marketing-tools',
 			);
 			expect(screen.queryByTestId('mcp-server-url-target')).not.toBeInTheDocument();
+
+			await rerender({ canUseTestUrl: true });
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/marketing-tools/preview',
+			);
 		});
 	});
 

@@ -56,6 +56,7 @@ const PENDING_AGENT_ID_STATE = 'instanceAiPendingAgentId';
 const props = defineProps<{
 	projectId: string;
 	serverId: string;
+	canUseTestUrl: boolean;
 	/** The instance has the n8n Assistant, so an empty server offers to build with it. */
 	assistantAvailable?: boolean;
 	/** A new value loads the server again, after the Assistant changed it. */
@@ -843,7 +844,7 @@ onBeforeUnmount(() => {
 				<McpServerUrlField
 					v-model:target="urlTarget"
 					:server="server"
-					:can-use-test-url="canUpdate"
+					:can-use-test-url="canUseTestUrl"
 				/>
 			</McpServerPanel>
 

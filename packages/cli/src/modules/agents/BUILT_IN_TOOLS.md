@@ -11,6 +11,7 @@ Keep the number of built-in tools low. A long tool list costs tokens and makes t
 - Check the list in this document first.
 - Extend an existing tool when it covers the use case. Do not add a similar tool.
 - Update this document when you add, remove, or change a built-in tool.
+- Put the name constant in a lightweight constants module, and add it to `tools/reserved-tool-names.ts`, so that save and publish reject a user tool or a vector store with that name.
 
 ## Tool visibility
 
@@ -52,7 +53,10 @@ runtime rules still control whether the tools are attached.
 attaches them. Their names enter the eager list with them, so on an agent
 that does not get them, a user tool with one of these names stays deferred.
 A user tool never shares a name with an attached built-in tool: the SDK
-refuses two static tools with one name when the agent builds. The runtime
+refuses two static tools with one name when the agent builds. Save rejects a
+new user tool or vector store whose tool name is a built-in name. An agent that
+already uses such a name stays editable and runs until the built-in tool
+attaches. Publish reports every such name. The runtime
 sets the eager list once more after it attaches them, because the builder
 replaces the list on each call. Nothing else tells the model that an agent
 has knowledge, so the knowledge tools must not hide behind a tool search.

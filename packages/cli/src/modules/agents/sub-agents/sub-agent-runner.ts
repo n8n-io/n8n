@@ -465,6 +465,7 @@ export class SubAgentRunner {
 		let agent: BuiltAgent | undefined;
 		let finish: FinishUsage | undefined;
 		let activeRun: ActiveRun | undefined;
+		let onRunEnd: ((threadId: string) => Promise<void>) | undefined;
 		const reportSubAgentUsage = subAgentUsageReporter(context, runtimeSource.source, this.logger);
 
 		try {
@@ -536,6 +537,7 @@ export class SubAgentRunner {
 				...(forwardBudgetNotice !== undefined ? { onNotice: forwardBudgetNotice } : {}),
 			};
 			const { getPendingInputMessages } = reconstructed;
+			onRunEnd = reconstructed.onRunEnd;
 			const executionOptions = withToolGuardrails(
 				withBudgetGuardrail(
 					{
@@ -754,6 +756,15 @@ export class SubAgentRunner {
 						error: error instanceof Error ? error.message : String(error),
 					});
 				});
+				// A run that waits for the user or a stop continues later, so its tools keep what they hold.
+				if (!recorder.suspended && recorder.getMessageRecord().finishReason !== 'paused') {
+					await onRunEnd?.(threadId).catch((error: unknown) => {
+						this.logger.warn(`Failed to run the run end hook of subagent after ${operation.type}`, {
+							taskPath: operation.taskPath,
+							error: error instanceof Error ? error.message : String(error),
+						});
+					});
+				}
 			}
 		}
 	}
