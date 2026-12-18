@@ -19,7 +19,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
-import { isBuiltInRole, SERVICE_ACCOUNT_ALLOWED_SCOPES } from '@n8n/permissions';
+import { checkServiceAccountRole, isBuiltInRole } from '@n8n/permissions';
 import { randomUUID } from 'node:crypto';
 import { validate as isUuid } from 'uuid';
 
@@ -27,8 +27,6 @@ import { OAuthClientCredentialRepository } from '@/modules/oauth-server/database
 import { OAuthClientRepository } from '@/modules/oauth-server/database/repositories/oauth-client.repository';
 import { OwnershipService } from '@/services/ownership.service';
 import { ServiceAccountService } from '@/services/service-account.service';
-
-const allowedScopes: ReadonlySet<string> = new Set(SERVICE_ACCOUNT_ALLOWED_SCOPES);
 
 /**
  * Manages the standalone service accounts: create, read, update, disable,
@@ -280,7 +278,7 @@ export class ServiceAccountManagementService {
 	 */
 	private async resolveRole(slug: string): Promise<Role> {
 		if (isBuiltInRole(slug)) {
-			if (slug !== GLOBAL_MEMBER_ROLE.slug) {
+			if (!checkServiceAccountRole({ slug, scopes: [] }).ok) {
 				throw new BadRequestError(`A service account cannot have the role "${slug}"`);
 			}
 			return GLOBAL_MEMBER_ROLE;
@@ -294,12 +292,11 @@ export class ServiceAccountManagementService {
 			throw new ForbiddenError(`The role "${slug}" is not available in your current license.`);
 		}
 
-		const notAllowed = role.scopes
-			.map((scope) => scope.slug)
-			.filter((scope) => !allowedScopes.has(scope));
-		if (notAllowed.length > 0) {
+		const check = checkServiceAccountRole({ slug, scopes: role.scopes.map((scope) => scope.slug) });
+
+		if (!check.ok && check.reason === 'scopes') {
 			throw new BadRequestError(
-				`A service account cannot have the role "${slug}", because the role holds scopes that a service account cannot have: ${notAllowed.join(', ')}. Remove them from the role, or use another role.`,
+				`A service account cannot have the role "${slug}", because the role holds scopes that a service account cannot have: ${check.scopes.join(', ')}. Remove them from the role, or use another role.`,
 			);
 		}
 		return role;
