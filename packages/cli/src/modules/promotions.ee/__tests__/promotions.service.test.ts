@@ -29,13 +29,14 @@ import {
 	LockedError,
 	NotFoundError,
 	ServiceUnavailableError,
+	UserError,
 } from '@n8n/errors';
 
 import type { PackageImportPlan } from '@/modules/n8n-packages/engine/project-package-importer';
 import type {
 	InventoryProject,
 	InventoryWorkflow,
-	PackageDirectoryInventoryReader,
+	PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
 import type { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import type { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
@@ -66,6 +67,8 @@ import { ApplyPreviewService } from '../apply-preview.service';
 import type { PromotePreviewService } from '../promote-preview.service';
 import type { PromotionCredentialSelectionService } from '../promotion-credential-selection.service';
 import { GitCommitPackageReader } from '../git-commit-package-reader';
+import { NO_APPLY_PACKAGE_MESSAGE } from '../constants';
+import type { DerivedPackage, DerivedPackageReader, SliceOutside } from '../derived-package';
 import { PromotionGitError } from '../promotions-git.error';
 import { PromotionsService } from '../promotions.service';
 import type { PromotionOperationInput, ResolvedPromotionConfig } from '../promotions.types';
@@ -91,6 +94,20 @@ const emptyManifest = packageManifestSchema.parse({
 	packageFormatVersion: '1',
 	sourceN8nVersion: '1.0.0',
 	sourceId: 'inst-1',
+});
+
+/** A complete inventory. The lists that a test does not give are empty. */
+const inventoryOf = (
+	lists: Partial<PackageDirectoryInventory> = {},
+): PackageDirectoryInventory => ({
+	projects: [],
+	workflows: [],
+	folders: [],
+	credentials: [],
+	variables: [],
+	dataTables: [],
+	tags: [],
+	...lists,
 });
 
 const dependencyConsumers = [
@@ -146,6 +163,9 @@ const branchWorkflowFile = (id: string, name: string) =>
 		isArchived: false,
 	});
 
+/** The exporter writes this file next to every `workflow.json`. */
+const branchMetadataFile = JSON.stringify({ versionId: 'v1', publishedVersionId: null });
+
 describe('PromotionsService', () => {
 	const resolver = mock<PromotionEnvironmentResolver>();
 	const providersService = mock<PromotionProvidersService>();
@@ -156,7 +176,7 @@ describe('PromotionsService', () => {
 	const folderService = mock<FolderService>();
 	const credentialSelection = mock<PromotionCredentialSelectionService>();
 	const n8nPackagesService = mock<N8nPackagesService>();
-	const inventoryReader = mock<PackageDirectoryInventoryReader>();
+	const derivedPackageReader = mock<DerivedPackageReader>();
 	const packageImportConfig = mock<PackageImportConfig>();
 	const runRepository = mock<PromotionRunRepository>();
 	const reviewsService = mock<PromotionReviewsService>();
@@ -229,11 +249,35 @@ describe('PromotionsService', () => {
 
 	const holdLock = async () => await holdEnvironmentLock(environmentLock, ENVIRONMENT_ID);
 
+	/**
+	 * Sets the package that the reader derives at each commit. The reader still reads the commit
+	 * files, as on a cache miss, so a test can check the Git read.
+	 */
+	const derives = (result: DerivedPackage | null | UserError) => {
+		derivedPackageReader.readAtCommit.mockImplementation(async (_commitSha, readFiles) => {
+			await readFiles();
+			if (result instanceof UserError) throw result;
+			return result;
+		});
+		derivedPackageReader.readCommit.mockImplementation(async ({ files }) => {
+			if (result instanceof UserError) throw result;
+			if (result === null) throw new BadRequestError(NO_APPLY_PACKAGE_MESSAGE);
+			return { ...result, reader: new GitCommitPackageReader(files, result.manifest) };
+		});
+	};
+
+	/** Sets a package with this inventory and an empty manifest. */
+	const derivesInventory = (lists: Partial<PackageDirectoryInventory>) =>
+		derives({ inventory: inventoryOf(lists), manifest: emptyManifest });
+
 	beforeEach(async () => {
 		vi.clearAllMocks();
+		// A test can change the limit, so every test starts from the default.
+		packageImportConfig.maxEntryBytes = 5 * 1024 * 1024;
 		logger.scoped.mockReturnValue(logger);
 		publisher.publishCommand.mockResolvedValue();
 		folderService.getFoldersByIds.mockResolvedValue([]);
+		resolver.findProjectIdsWithOwnEnvironment.mockResolvedValue(new Set());
 		// Projects p1 and p2 exist on this instance.
 		projectRepository.findTypesByIds.mockImplementation(async (ids) =>
 			ids.filter((id) => ['p1', 'p2'].includes(id)).map((id) => ({ id, type: 'team' as const })),
@@ -245,6 +289,8 @@ describe('PromotionsService', () => {
 		// The base commit a promote resets to holds no package by default.
 		gitService.prepareCheckoutForPromotion.mockResolvedValue({ commitSha: 'b'.repeat(40) });
 		gitService.findPathsAtCommit.mockResolvedValue(new Set());
+		// The base commit holds no package files by default, so its index is empty.
+		gitService.listFilesAtCommit.mockResolvedValue(new Map());
 		// The export of a Promote has no missing dependencies by default.
 		promotePreviewService.checkExport.mockResolvedValue({
 			missingDependencies: [],
@@ -252,13 +298,16 @@ describe('PromotionsService', () => {
 			revision: 'check-revision',
 		});
 		credentialSelection.findUnreadableOwnedIds.mockResolvedValue(new Set());
+		gitService.readTreeAtCommit.mockResolvedValue(new Map());
+		// The commits hold no package by default.
+		derives(null);
 		n8nFolder = await mkdtemp(path.join(tmpdir(), 'n8n-promotions-'));
 		workingDirectory = new PromotionWorkingDirectoryService(mock<InstanceSettings>({ n8nFolder }));
 		environmentLock = new PromotionEnvironmentLockService(Container.get(LockService));
 		// Real, so that the move checks read the repository and folder mocks above.
 		applyPreviewService = new ApplyPreviewService(
 			n8nPackagesService,
-			inventoryReader,
+			derivedPackageReader,
 			mock(),
 			sharedWorkflowRepository,
 			projectRepository,
@@ -283,6 +332,7 @@ describe('PromotionsService', () => {
 			new WorkingCopyUpdater(
 				mock<InstanceSettings>({ n8nFolder, instanceId: 'inst-test' }),
 				logger,
+				packageImportConfig,
 			),
 			gitService,
 			projectRepository,
@@ -293,7 +343,7 @@ describe('PromotionsService', () => {
 			n8nPackagesService,
 			applyPreviewService,
 			promotePreviewService,
-			inventoryReader,
+			derivedPackageReader,
 			packageImportConfig,
 			runRepository,
 			reviewsService,
@@ -488,14 +538,6 @@ describe('PromotionsService', () => {
 			resolver.resolveForEnvironment.mockResolvedValue(input);
 			resolver.findInstanceEnvironmentProjectIds.mockResolvedValue(['project-a', 'project-b']);
 			await markCloned(input, 'staging');
-			inventoryReader.read.mockResolvedValue({
-				projects: [],
-				workflows: [],
-				folders: [],
-				credentials: [],
-				variables: [],
-				dataTables: [],
-			});
 			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
 			gitService.commitAndPush.mockResolvedValue({ commitSha: 'newsha' });
 			n8nPackagesService.exportPackageToDirectory.mockImplementation(
@@ -625,13 +667,14 @@ describe('PromotionsService', () => {
 		});
 
 		describe('workflows on the branch that moved to another project', () => {
-			const manifest = {
-				projects: [{ id: 'p-billing', name: 'Billing', target: 'projects/billing' }],
+			const billing = { id: 'p-billing', name: 'Billing', path: 'projects/billing' };
+			const branchInventory = inventoryOf({
+				projects: [billing],
 				workflows: [
-					{ id: 'w1', name: 'Invoices', target: 'projects/billing/workflows/w1' },
-					{ id: 'w2', name: 'Reminders', target: 'projects/billing/folders/f/workflows/w2' },
+					mock<InventoryWorkflow>({ id: 'w1', name: 'Invoices', projectId: 'p-billing' }),
+					mock<InventoryWorkflow>({ id: 'w2', name: 'Reminders', projectId: 'p-billing' }),
 				],
-			};
+			});
 
 			beforeEach(() => {
 				gitService.prepareCheckoutForPromotion.mockResolvedValue({ commitSha: 'a'.repeat(40) });
@@ -639,10 +682,10 @@ describe('PromotionsService', () => {
 					commitSha: 'a'.repeat(40),
 					lsTreeOutput: 'n8n/manifest.json',
 				});
-				gitService.findPathsAtCommit.mockResolvedValue(new Set(['n8n/manifest.json']));
-				gitService.readFilesAtCommit.mockResolvedValue(
-					new Map([['n8n/manifest.json', JSON.stringify(manifest)]]),
+				gitService.readTreeAtCommit.mockResolvedValue(
+					new Map([['manifest.json', Buffer.from('{}')]]),
 				);
+				derives({ inventory: branchInventory, manifest: emptyManifest });
 				projectRepository.findTypesByIds.mockResolvedValue([{ id: 'p-billing', type: 'team' }]);
 			});
 
@@ -668,14 +711,11 @@ describe('PromotionsService', () => {
 				await expect(refusal).rejects.not.toMatchObject({
 					message: expect.stringContaining('Ada Lovelace'),
 				});
-				// The check reads the manifest at the remote head, not the checkout on disk.
-				expect(gitService.readFilesAtCommit).toHaveBeenCalledWith(
-					expect.objectContaining({
-						commitSha: 'a'.repeat(40),
-						filePaths: ['n8n/manifest.json'],
-					}),
+				// The check derives the whole package at the remote head, not the checkout on disk.
+				expect(gitService.readTreeAtCommit).toHaveBeenCalledWith(
+					expect.objectContaining({ commitSha: 'a'.repeat(40), directory: 'n8n' }),
 				);
-				expect(gitService.readTreeAtCommit).not.toHaveBeenCalled();
+				expect(gitService.readTreeAtCommit.mock.calls[0][0].projectId).toBeUndefined();
 				expect(n8nPackagesService.exportPackageToDirectory).not.toHaveBeenCalled();
 				expect(gitService.commitAndPush).not.toHaveBeenCalled();
 			});
@@ -703,17 +743,21 @@ describe('PromotionsService', () => {
 			});
 
 			it('refuses a promote while a branch folder belongs to another team project', async () => {
-				gitService.readFilesAtCommit.mockResolvedValue(
-					new Map([
-						[
-							'n8n/manifest.json',
-							JSON.stringify({
-								...manifest,
-								folders: [{ id: 'f1', name: 'Payments', target: 'projects/billing/folders/f' }],
-							}),
-						],
-					]),
-				);
+				derivesInventory({
+					...branchInventory,
+					folders: [
+						{
+							path: 'projects/billing/folders/payments/folder.json',
+							projectId: 'p-billing',
+							folder: {
+								id: 'f1',
+								name: 'Payments',
+								parentFolderId: null,
+								resourceType: 'workflow',
+							},
+						},
+					],
+				});
 				sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(new Map());
 				folderService.getFoldersByIds.mockResolvedValue([
 					{ id: 'f1', homeProject: { id: 'p-ops', name: 'Ops', type: 'team' } },
@@ -757,61 +801,20 @@ describe('PromotionsService', () => {
 				expect(gitService.commitAndPush).toHaveBeenCalled();
 			});
 
-			it('refuses a promote when the branch manifest cannot be read', async () => {
-				gitService.readFilesAtCommit.mockResolvedValue(
-					new Map([['n8n/manifest.json', 'not json {']]),
-				);
+			// The integration tests check that the real derive names the damaged file.
+			it('stops a promote before the export when the branch package cannot be read', async () => {
+				derives(new UserError('Invalid JSON in "projects/billing/workflows/w1/workflow.json"'));
 
 				await expect(
 					service.promote(ENVIRONMENT_ID, actor, {
 						commitMessage: 'sync projects',
 					}),
-				).rejects.toMatchObject({
-					httpStatusCode: 400,
-					message: expect.stringContaining('"n8n/manifest.json" on the branch is not readable'),
-				});
-				expect(n8nPackagesService.exportPackageToDirectory).not.toHaveBeenCalled();
-			});
-
-			it.each([
-				{
-					title: 'a workflow entry without a target',
-					broken: { ...manifest, workflows: [manifest.workflows[0], { id: 'w9', name: 'Lost' }] },
-					expected:
-						'Entry 2 of "workflows" in "n8n/manifest.json" on the branch is not readable (id "w9")',
-				},
-				{
-					title: 'a workflow entry that is not an object',
-					broken: { ...manifest, workflows: ['w9'] },
-					expected: 'Entry 1 of "workflows" in "n8n/manifest.json" on the branch is not readable,',
-				},
-				{
-					title: 'a project entry without a name',
-					broken: { ...manifest, projects: [{ id: 'p-billing', target: 'projects/billing' }] },
-					expected:
-						'Entry 1 of "projects" in "n8n/manifest.json" on the branch is not readable (id "p-billing")',
-				},
-			])('refuses a promote when the branch manifest has $title', async ({ broken, expected }) => {
-				gitService.readFilesAtCommit.mockResolvedValue(
-					new Map([['n8n/manifest.json', JSON.stringify(broken)]]),
-				);
-
-				await expect(
-					service.promote(ENVIRONMENT_ID, actor, {
-						commitMessage: 'sync projects',
-					}),
-				).rejects.toMatchObject({
-					httpStatusCode: 400,
-					message: expect.stringContaining(expected),
-				});
+				).rejects.toThrow('"projects/billing/workflows/w1/workflow.json"');
 				expect(n8nPackagesService.exportPackageToDirectory).not.toHaveBeenCalled();
 			});
 
 			it('promotes when the branch package holds no workflows', async () => {
-				// The export leaves out an empty `workflows` list.
-				gitService.readFilesAtCommit.mockResolvedValue(
-					new Map([['n8n/manifest.json', JSON.stringify({ projects: manifest.projects })]]),
-				);
+				derivesInventory({ ...branchInventory, workflows: [] });
 
 				await service.promote(ENVIRONMENT_ID, actor, {
 					commitMessage: 'sync projects',
@@ -825,13 +828,14 @@ describe('PromotionsService', () => {
 					commitSha: 'a'.repeat(40),
 					lsTreeOutput: '',
 				});
-				gitService.findPathsAtCommit.mockResolvedValue(new Set());
+				gitService.readTreeAtCommit.mockResolvedValue(new Map());
+				derives(null);
 
 				await service.promote(ENVIRONMENT_ID, actor, {
 					commitMessage: 'first promote',
 				});
 
-				expect(gitService.readFilesAtCommit).not.toHaveBeenCalled();
+				expect(sharedWorkflowRepository.findOwnerProjectsByWorkflowIds).not.toHaveBeenCalled();
 				expect(gitService.commitAndPush).toHaveBeenCalled();
 			});
 
@@ -844,7 +848,7 @@ describe('PromotionsService', () => {
 				});
 
 				expect(gitService.prepareCheckoutForPromotion).not.toHaveBeenCalled();
-				expect(gitService.readFilesAtCommit).not.toHaveBeenCalled();
+				expect(gitService.readTreeAtCommit).not.toHaveBeenCalled();
 				expect(gitService.commitAndPush).toHaveBeenCalled();
 			});
 
@@ -1083,7 +1087,7 @@ describe('PromotionsService', () => {
 				});
 			});
 
-			it('pushes with the confirmation, marks the requirement rows and lists the entries in the commit message', async () => {
+			it('pushes with the confirmation, keeps the requirement rows and lists the entries in the commit message', async () => {
 				const result = await service.promote(ENVIRONMENT_ID, actor, {
 					commitMessage: 'sync projects',
 					confirmMissingDependencies: true,
@@ -1094,8 +1098,8 @@ describe('PromotionsService', () => {
 					missingDependencies: [missingCredential],
 				});
 				expect(JSON.parse(await readPackageManifest()).requirements).toEqual({
-					credentials: [{ ...requirementsWithMissing.credentials[0], reason: 'confirmed-missing' }],
-					workflows: [{ ...requirementsWithMissing.workflows[0], reason: 'missing-on-source' }],
+					credentials: [requirementsWithMissing.credentials[0]],
+					workflows: [requirementsWithMissing.workflows[0]],
 				});
 				expect(gitService.commitAndPush).toHaveBeenCalledWith(
 					expect.objectContaining({
@@ -1134,7 +1138,7 @@ describe('PromotionsService', () => {
 				expect(result).toMatchObject({ status: 'promoted', missingDependencies: [] });
 				expect(JSON.parse(await readPackageManifest()).requirements).toEqual({
 					credentials: requirementsWithMissing.credentials,
-					workflows: [{ ...requirementsWithMissing.workflows[0], reason: 'missing-on-source' }],
+					workflows: [requirementsWithMissing.workflows[0]],
 				});
 				expect(gitService.commitAndPush).toHaveBeenCalledWith(
 					expect.objectContaining({ commitMessage: 'sync projects' }),
@@ -1328,18 +1332,15 @@ describe('PromotionsService', () => {
 					settings: { schemaVersion: 1, baseBranchName: 'staging', createBranchOnPromotion: true },
 				}),
 			);
-			gitService.findPathsAtCommit.mockResolvedValue(new Set(['n8n/manifest.json']));
-			gitService.readFilesAtCommit.mockResolvedValue(
-				new Map([
-					[
-						'n8n/manifest.json',
-						JSON.stringify({
-							projects: [{ id: 'p-billing', name: 'Billing', target: 'projects/billing' }],
-							workflows: [{ id: 'w1', name: 'Invoices', target: 'projects/billing/workflows/w1' }],
-						}),
-					],
-				]),
+			gitService.readTreeAtCommit.mockResolvedValue(
+				new Map([['manifest.json', Buffer.from('{}')]]),
 			);
+			derivesInventory({
+				projects: [{ id: 'p-billing', name: 'Billing', path: 'projects/billing' }],
+				workflows: [
+					mock<InventoryWorkflow>({ id: 'w1', name: 'Invoices', projectId: 'p-billing' }),
+				],
+			});
 			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
 				new Map([['w1', mock<Project>({ id: 'p9', type: 'personal' })]]),
 			);
@@ -1350,8 +1351,8 @@ describe('PromotionsService', () => {
 				}),
 			).rejects.toThrow('"Invoices" (w1) is in a personal project here');
 			expect(gitService.listBranchTree).not.toHaveBeenCalled();
-			expect(gitService.readFilesAtCommit).toHaveBeenCalledWith(
-				expect.objectContaining({ commitSha: 'b'.repeat(40), filePaths: ['n8n/manifest.json'] }),
+			expect(gitService.readTreeAtCommit).toHaveBeenCalledWith(
+				expect.objectContaining({ commitSha: 'b'.repeat(40) }),
 			);
 			expect(gitService.commitAndPush).not.toHaveBeenCalled();
 		});
@@ -1382,6 +1383,9 @@ describe('PromotionsService', () => {
 					environmentId: ENVIRONMENT_ID,
 					credentials: { authType: 'ssh-key', privateKey: 'PRIV' },
 				}),
+				{
+					createBaseOnEmptyRemote: { author: expect.any(Object), beforePush: expect.any(Function) },
+				},
 			);
 			expect(gitService.commitAndPush).toHaveBeenCalledWith(
 				expect.objectContaining({ targetBranchName, force: false }),
@@ -1698,10 +1702,10 @@ describe('PromotionsService', () => {
 			name,
 			target: `projects/alpha/workflows/${id}`,
 		});
-		const workflowFile = (id: string) =>
+		const workflowFile = (id: string, name = id.toUpperCase()) =>
 			JSON.stringify({
 				id,
-				name: id.toUpperCase(),
+				name,
 				nodes: [],
 				connections: {},
 				versionId: `version-${id}`,
@@ -1786,6 +1790,9 @@ describe('PromotionsService', () => {
 			expect(gitService.validateBranchName).toHaveBeenCalledWith(targetBranchName);
 			expect(gitService.prepareCheckoutForPromotion).toHaveBeenCalledWith(
 				expect.objectContaining({ branchName: 'staging', environmentId: ENVIRONMENT_ID }),
+				{
+					createBaseOnEmptyRemote: { author: expect.any(Object), beforePush: expect.any(Function) },
+				},
 			);
 			expect(invalidateDescriptor).toHaveBeenCalledWith(ENVIRONMENT_ID);
 			expect(gitService.commitAndPush).toHaveBeenCalledWith(
@@ -1975,6 +1982,7 @@ describe('PromotionsService', () => {
 				'projects/alpha/project.json': JSON.stringify(alpha),
 				'projects/beta/project.json': JSON.stringify(beta),
 				'projects/beta/workflows/w1/workflow.json': branchWorkflowFile('w1', 'W1'),
+				'projects/beta/workflows/w1/workflow-metadata.json': branchMetadataFile,
 			});
 
 			ownedByP1('w1');
@@ -2057,6 +2065,7 @@ describe('PromotionsService', () => {
 				'projects/alpha/project.json': JSON.stringify(alpha),
 				'projects/beta/project.json': JSON.stringify(beta),
 				'projects/beta/workflows/w-other/workflow.json': branchWorkflowFile('w-other', 'WOther'),
+				'projects/beta/workflows/w-other/workflow-metadata.json': branchMetadataFile,
 			});
 			sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
 				new Map([['w-other', mock<Project>({ id: 'p2', name: 'Beta' })]]),
@@ -2130,6 +2139,11 @@ describe('PromotionsService', () => {
 			});
 
 			it('writes nothing and returns the lists when the caller did not confirm them', async () => {
+				// The base commit holds the project under another directory than the checkout.
+				gitService.listFilesAtCommit.mockResolvedValue(
+					new Map([['n8n/projects/alpha-p1/project.json', 'blob']]),
+				);
+
 				const result = await service.promoteProjectSelection('p1', actor, {
 					workflowIds: ['w1'],
 					commitMessage: 'm',
@@ -2141,13 +2155,23 @@ describe('PromotionsService', () => {
 					missingDependencies: [missingCredential],
 					dependencyWarnings: [brokenReference],
 				});
-				// The check reads the export of the selection and the manifest of the branch.
+				// The check reads the export of the selection and the base commit, not the checkout.
 				expect(promotePreviewService.checkExport).toHaveBeenCalledWith({
 					user: actor,
 					manifest: packageManifestSchema.parse(JSON.parse(exportedManifest)),
 					projectIds: ['p1'],
-					branchManifest: packageManifestSchema.parse(JSON.parse(branchManifest)),
+					// The check uses no project names, so the push reads no project file.
+					branchManifest: {
+						projects: [{ id: 'p1', name: 'p1', target: 'projects/alpha-p1' }],
+						workflows: [],
+						credentials: [],
+						dataTables: [],
+					},
 				});
+				expect(gitService.listFilesAtCommit).toHaveBeenCalledWith(
+					expect.objectContaining({ commitSha: 'b'.repeat(40), directory: 'n8n' }),
+				);
+				expect(gitService.readFilesAtCommit).not.toHaveBeenCalled();
 				expect(gitService.commitAndPush).not.toHaveBeenCalled();
 				expect(await readExported('manifest.json')).toBe(branchManifest);
 				await expect(stat(path.join(packageFolder, 'projects/alpha/workflows'))).rejects.toThrow();
@@ -2165,7 +2189,49 @@ describe('PromotionsService', () => {
 				});
 			});
 
-			it('writes the reasons to the manifest and lists the entries after the message of the caller', async () => {
+			it('checks against the local branch that the checkout kept when the remote branch is gone', async () => {
+				gitService.hasRemoteBranch.mockResolvedValue(false);
+				gitService.findLocalBranchHead.mockResolvedValue('d'.repeat(40));
+				gitService.listFilesAtCommit.mockResolvedValue(
+					new Map([['n8n/projects/beta-p2/credentials/key-c2/credential.json', 'blob']]),
+				);
+
+				await service.promoteProjectSelection('p1', actor, {
+					workflowIds: ['w1'],
+					commitMessage: 'm',
+				});
+
+				expect(gitService.listFilesAtCommit).toHaveBeenCalledWith(
+					expect.objectContaining({ commitSha: 'd'.repeat(40), directory: 'n8n' }),
+				);
+				expect(promotePreviewService.checkExport).toHaveBeenCalledWith(
+					expect.objectContaining({
+						branchManifest: {
+							projects: [],
+							workflows: [],
+							credentials: [{ id: 'c2', target: 'projects/beta-p2/credentials/key-c2' }],
+							dataTables: [],
+						},
+					}),
+				);
+			});
+
+			it('checks against no branch when a first push starts from an empty branch', async () => {
+				gitService.hasRemoteBranch.mockResolvedValue(false);
+				gitService.findLocalBranchHead.mockResolvedValue(undefined);
+
+				await service.promoteProjectSelection('p1', actor, {
+					workflowIds: ['w1'],
+					commitMessage: 'm',
+				});
+
+				expect(gitService.listFilesAtCommit).not.toHaveBeenCalled();
+				expect(promotePreviewService.checkExport).toHaveBeenCalledWith(
+					expect.objectContaining({ branchManifest: null }),
+				);
+			});
+
+			it('keeps the requirement rows and lists the entries after the message of the caller', async () => {
 				const result = await service.promoteProjectSelection('p1', actor, {
 					workflowIds: ['w1'],
 					commitMessage: 'm',
@@ -2175,8 +2241,8 @@ describe('PromotionsService', () => {
 				expectPushed(result);
 				expect(result.missingDependencies).toEqual([missingCredential]);
 				expect(JSON.parse(await readExported('manifest.json')).requirements).toEqual({
-					credentials: [{ ...requirementsWithMissing.credentials[0], reason: 'confirmed-missing' }],
-					workflows: [{ ...requirementsWithMissing.workflows[0], reason: 'missing-on-source' }],
+					credentials: [requirementsWithMissing.credentials[0]],
+					workflows: [requirementsWithMissing.workflows[0]],
 				});
 				expect(gitService.commitAndPush).toHaveBeenCalledWith(
 					expect.objectContaining({ commitMessage: `m\n\n${missingDependenciesSection}` }),
@@ -2227,7 +2293,7 @@ describe('PromotionsService', () => {
 				expect(result.missingDependencies).toEqual([]);
 				expect(JSON.parse(await readExported('manifest.json')).requirements).toEqual({
 					credentials: requirementsWithMissing.credentials,
-					workflows: [{ ...requirementsWithMissing.workflows[0], reason: 'missing-on-source' }],
+					workflows: [requirementsWithMissing.workflows[0]],
 				});
 				expect(gitService.commitAndPush).toHaveBeenCalledWith(
 					expect.objectContaining({ commitMessage: 'm' }),
@@ -2257,6 +2323,45 @@ describe('PromotionsService', () => {
 				workflows: Array<{ id: string }>;
 			};
 			expect(snapshot.workflows.map((w) => w.id).sort()).toEqual(['w1', 'w2']);
+		});
+
+		it('derives the slice that it writes before the commit, and pushes nothing that fails', async () => {
+			// The folder of the project must match its id, or the file is outside the slice.
+			const project = { ...alpha, target: 'projects/alpha-p1' };
+			const workflowPath = `${project.target}/workflows/w1/workflow.json`;
+			const manifest = buildManifest({
+				projects: [project],
+				workflows: [{ ...wf('w1'), target: `${project.target}/workflows/w1` }],
+			});
+			const branchFiles = {
+				'manifest.json': manifest,
+				[`${project.target}/project.json`]: JSON.stringify(project),
+				[workflowPath]: workflowFile('w1'),
+				// The branch holds a credential in the folder of another project.
+				'projects/beta-p2/credentials/key-c2/credential.json': '{"id":"c2"}',
+			};
+			const stagedWorkflow = workflowFile('w1', 'Renamed');
+			await writeExportTree(packageFolder, branchFiles);
+			mockExport({ ...branchFiles, [workflowPath]: stagedWorkflow });
+			ownedByP1('w1');
+			const refusal = new UserError('Package workflow file is not valid');
+			derivedPackageReader.read.mockRejectedValueOnce(refusal);
+
+			await expect(
+				service.promoteProjectSelection('p1', actor, {
+					workflowIds: ['w1'],
+					commitMessage: 'm',
+				}),
+			).rejects.toBe(refusal);
+
+			const [sliceSource, options] = derivedPackageReader.read.mock.calls[0];
+			// The check sees the workflow that the push stages, not the one of the branch.
+			expect((await sliceSource.readFile(workflowPath)).toString()).toBe(stagedWorkflow);
+			expect(options).toEqual({ outside: { credentialIds: new Set(['c2']) } });
+			expect(gitService.commitAndPush).not.toHaveBeenCalled();
+			// The package on disk is back to the branch.
+			expect(await readExported(workflowPath)).toBe(workflowFile('w1'));
+			expect(await readExported('manifest.json')).toBe(manifest);
 		});
 
 		it('keeps the push result and removes staging when backup cleanup fails', async () => {
@@ -2726,7 +2831,7 @@ describe('PromotionsService', () => {
 			await markCloned(input, 'dev');
 		});
 
-		it('lists the package of the branch at one commit and reads files from that commit', async () => {
+		it('lists the package of the branch at one commit', async () => {
 			gitService.listBranchTree.mockResolvedValue({
 				commitSha,
 				lsTreeOutput:
@@ -2737,7 +2842,6 @@ describe('PromotionsService', () => {
 						'100644 blob x1\tn8n/projects/other-p2/project.json',
 					].join('\0') + '\0',
 			});
-			gitService.readFilesAtCommit.mockResolvedValue(new Map([[workflowPath, '{"id":"w1"}']]));
 
 			const branch = await service.readBranchPackage('p1', 'apply');
 
@@ -2768,20 +2872,67 @@ describe('PromotionsService', () => {
 				{ entityId: 'p1', type: 'project' },
 				{ entityId: 'w1', type: 'workflow' },
 			]);
-			await expect(branch.readFiles([workflowPath])).resolves.toEqual(
-				new Map([[workflowPath, '{"id":"w1"}']]),
+		});
+
+		it('reads the project files of the index with the size limit of a package entry', async () => {
+			packageImportConfig.maxEntryBytes = 1024;
+			gitService.listBranchTree.mockResolvedValue({
+				commitSha,
+				lsTreeOutput:
+					[
+						'100644 blob p1\tn8n/projects/orders-p1/project.json',
+						'100644 blob x1\tn8n/projects/other-p2/project.json',
+					].join('\0') + '\0',
+			});
+			// The file of other-p2 is above the limit, so the Git service leaves it out.
+			gitService.readFilesAtCommit.mockResolvedValue(
+				new Map([['n8n/projects/orders-p1/project.json', '{"id":"p1","name":"Orders"}']]),
 			);
+
+			const index = await (await service.readBranchPackage('p1', 'promote')).readIndex();
+
 			expect(gitService.readFilesAtCommit).toHaveBeenCalledWith(
 				expect.objectContaining({
 					commitSha,
-					branchName: 'dev',
-					environmentId: ENVIRONMENT_ID,
-					filePaths: [workflowPath],
+					filePaths: ['n8n/projects/orders-p1/project.json', 'n8n/projects/other-p2/project.json'],
+					limits: expect.objectContaining({ maxEntryBytes: 1024 }),
 				}),
 			);
+			expect(index.projects).toEqual([
+				{ id: 'p1', name: 'Orders', target: 'projects/orders-p1' },
+				{ id: 'p2', name: 'p2', target: 'projects/other-p2' },
+			]);
 		});
 
-		it('lists a branch without commits as empty and refuses to read a file from it', async () => {
+		it('reads the slice with the credentials that the branch holds in other projects', async () => {
+			gitService.listBranchTree.mockResolvedValue({ commitSha, lsTreeOutput: '' });
+			gitService.listPathsAtCommit.mockResolvedValue([
+				'n8n/projects/orders-p1/credentials/own-c1/credential.json',
+				'n8n/projects/other-p2/credentials/key-c2/credential.json',
+				'n8n/credentials/shared-c3/credential.json',
+			]);
+			let outside: SliceOutside | undefined;
+			derivedPackageReader.readAtCommit.mockImplementation(
+				async (_commit, _readFiles, readOutside) => {
+					outside = await readOutside?.();
+					return null;
+				},
+			);
+
+			await (await service.readBranchPackage('p1', 'promote')).readPackage();
+
+			expect(derivedPackageReader.readAtCommit).toHaveBeenCalledWith(
+				{ commitSha, projectId: 'p1' },
+				expect.any(Function),
+				expect.any(Function),
+			);
+			expect(gitService.listPathsAtCommit).toHaveBeenCalledWith(
+				expect.objectContaining({ commitSha, directory: 'n8n' }),
+			);
+			expect(outside).toEqual({ credentialIds: new Set(['c2']) });
+		});
+
+		it('lists a branch without commits as empty and reads nothing from it', async () => {
 			gitService.listBranchTree.mockResolvedValue({ commitSha: null, lsTreeOutput: '' });
 
 			const branch = await service.readBranchPackage('p1', 'apply');
@@ -2793,7 +2944,13 @@ describe('PromotionsService', () => {
 				files: [],
 				hasManifest: false,
 			});
-			await expect(branch.readFiles(['n8n/manifest.json'])).rejects.toThrow('no exported package');
+			await expect(branch.readPackage()).resolves.toBeNull();
+			await expect(branch.readIndex()).resolves.toEqual({
+				projects: [],
+				workflows: [],
+				credentials: [],
+				dataTables: [],
+			});
 			expect(gitService.readFilesAtCommit).not.toHaveBeenCalled();
 		});
 
@@ -2822,9 +2979,12 @@ describe('PromotionsService', () => {
 			const commitSha = 'a'.repeat(40);
 			gitService.listBranchTree.mockResolvedValue({ commitSha, lsTreeOutput: '' });
 			gitService.readTreeAtCommit.mockResolvedValue(
-				new Map([['projects/billing/project.json', Buffer.from('{}')]]),
+				new Map([
+					['manifest.json', Buffer.from('{}')],
+					['projects/billing/project.json', Buffer.from('{}')],
+				]),
 			);
-			inventoryReader.read.mockResolvedValue({
+			derivesInventory({
 				projects: [
 					{ id: 'p-support', name: 'Support', path: 'projects/support' },
 					{ id: 'p1', name: 'Exists here', path: 'projects/exists' },
@@ -2835,11 +2995,6 @@ describe('PromotionsService', () => {
 						path: 'projects/billing',
 					},
 				],
-				workflows: [],
-				folders: [],
-				credentials: [],
-				variables: [],
-				dataTables: [],
 			});
 
 			await expect(service.listMissingProjects(ENVIRONMENT_ID)).resolves.toEqual({
@@ -2854,6 +3009,18 @@ describe('PromotionsService', () => {
 
 		it('lists no projects when the branch has no package yet', async () => {
 			gitService.listBranchTree.mockResolvedValue({ commitSha: null, lsTreeOutput: '' });
+
+			await expect(service.listMissingProjects(ENVIRONMENT_ID)).resolves.toEqual({
+				environmentId: ENVIRONMENT_ID,
+				git: null,
+				data: [],
+			});
+		});
+
+		it('lists no projects when the package folder holds no package', async () => {
+			gitService.listBranchTree.mockResolvedValue({ commitSha: 'a'.repeat(40), lsTreeOutput: '' });
+			gitService.readTreeAtCommit.mockResolvedValue(new Map([['.gitkeep', Buffer.from('')]]));
+			derives(null);
 
 			await expect(service.listMissingProjects(ENVIRONMENT_ID)).resolves.toEqual({
 				environmentId: ENVIRONMENT_ID,
@@ -3030,14 +3197,9 @@ describe('PromotionsService', () => {
 			}) as unknown as Awaited<ReturnType<N8nPackagesService['applyPackagePlan']>>;
 
 		const plan = mock<PackageImportPlan>();
-		const packageInventory = {
+		const packageInventory = inventoryOf({
 			projects: [mock<InventoryProject>({ id: 'p1' }), mock<InventoryProject>({ id: 'p2' })],
-			workflows: [],
-			folders: [],
-			credentials: [],
-			variables: [],
-			dataTables: [],
-		};
+		});
 		const checked = (applyCheck: PromotionApplyCheck) => ({
 			...applyCheck,
 			movedWorkflows: [],
@@ -3069,7 +3231,7 @@ describe('PromotionsService', () => {
 			gitService.readTreeAtCommit.mockResolvedValue(
 				new Map([['manifest.json', Buffer.from('{}')]]),
 			);
-			inventoryReader.read.mockResolvedValue(packageInventory);
+			derives({ inventory: packageInventory, manifest: emptyManifest });
 			n8nPackagesService.planPackage.mockResolvedValue(plan);
 			n8nPackagesService.applyPackagePlan.mockResolvedValue(importResult());
 			projectRepository.findTeamProjectIds.mockResolvedValue(['p1', 'p2']);
@@ -3098,9 +3260,6 @@ describe('PromotionsService', () => {
 					...entry,
 					folder: { ...entry.folder, parentFolderId: null, resourceType: 'workflow' as const },
 				})),
-				credentials: [],
-				variables: [],
-				dataTables: [],
 			});
 			const movedConflict = async () => {
 				const result = await service.apply(ENVIRONMENT_ID, actor);
@@ -3110,7 +3269,7 @@ describe('PromotionsService', () => {
 			};
 
 			it('blocks a workflow that the branch holds in another project, and names both projects', async () => {
-				inventoryReader.read.mockResolvedValue(inventoryWith([invoices('p2')]));
+				derivesInventory(inventoryWith([invoices('p2')]));
 				sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
 					new Map([['wa1', mock<Project>({ id: 'p1', name: 'Alpha', type: 'team' })]]),
 				);
@@ -3129,7 +3288,7 @@ describe('PromotionsService', () => {
 			});
 
 			it('blocks a folder that the branch holds in another project', async () => {
-				inventoryReader.read.mockResolvedValue(
+				derivesInventory(
 					inventoryWith([], [{ projectId: 'p2', folder: { id: 'f1', name: 'Payments' } }]),
 				);
 				folderService.getFoldersByIds.mockResolvedValue([
@@ -3147,7 +3306,7 @@ describe('PromotionsService', () => {
 			});
 
 			it('imports when workflows and folders stay in their own project', async () => {
-				inventoryReader.read.mockResolvedValue(
+				derivesInventory(
 					inventoryWith(
 						[invoices('p1')],
 						[{ projectId: 'p1', folder: { id: 'f1', name: 'Payments' } }],
@@ -3190,6 +3349,7 @@ describe('PromotionsService', () => {
 					tagConflictPolicy: 'rename',
 					layoutConflictPolicy: 'follow-package',
 					credentialPersonalRoute: 'exclude',
+					excludedProjectIds: new Set(),
 					projectWriteScope: 'project:update',
 					ctx: {},
 				},
@@ -3530,32 +3690,6 @@ describe('PromotionsService', () => {
 			expect(n8nPackagesService.applyPackagePlan).toHaveBeenCalledExactlyOnceWith(plan);
 		});
 
-		it('plans again without a credential that Promote marked as broken on the source, without a confirmation', async () => {
-			const warning = {
-				kind: 'credential' as const,
-				code: 'missing-on-source' as const,
-				id: 'c2',
-				name: 'Header',
-				consumers,
-			};
-			check.mockResolvedValue(
-				checked({ ...withDependency(false), missingDependencies: [], warnings: [warning] }),
-			);
-
-			const result = await service.apply(ENVIRONMENT_ID, actor);
-
-			expect(result).toMatchObject({
-				status: 'applied',
-				warnings: [warning],
-				missingDependencies: [],
-			});
-			expect(n8nPackagesService.planPackage).toHaveBeenLastCalledWith(
-				expect.objectContaining({ allowUnresolvedCredentialIds: ['c2'] }),
-				expect.any(GitCommitPackageReader),
-				'enforce',
-			);
-		});
-
 		it('writes nothing when the second plan has an issue, because the instance changed after the check', async () => {
 			check.mockResolvedValue(checked(withDependency(false)));
 			n8nPackagesService.planPackage.mockResolvedValueOnce(plan).mockResolvedValueOnce(
@@ -3631,6 +3765,25 @@ describe('PromotionsService', () => {
 			);
 		});
 
+		it('stops before deleting a project when the own Apply environments cannot be read', async () => {
+			projectRepository.findTeamProjectIds.mockResolvedValue(['p1', 'p2', 'p3']);
+			projectRepository.findTeamProjectInfoByIds.mockResolvedValue([
+				{ id: 'p3', name: 'Gamma' },
+			] as never);
+			resolver.findProjectIdsWithOwnEnvironment
+				.mockResolvedValueOnce(new Set())
+				.mockRejectedValueOnce(new Error('Settings read failed'));
+
+			await expect(
+				service.continueApply(ENVIRONMENT_ID, actor, {
+					...request,
+					confirmDestructiveChanges: true,
+				}),
+			).rejects.toThrow('Settings read failed');
+			expect(n8nPackagesService.applyPackagePlan).toHaveBeenCalledOnce();
+			expect(projectService.deleteProject).not.toHaveBeenCalled();
+		});
+
 		it('keeps importer errors and does not reconcile projects after failure', async () => {
 			n8nPackagesService.applyPackagePlan.mockRejectedValueOnce(
 				new BadRequestError('Import blocked'),
@@ -3684,17 +3837,13 @@ describe('PromotionsService', () => {
 			const foreignProject = mock<Project>({ id: 'p2', name: 'Ops', type: 'team' });
 			const alpha = { id: 'p1', name: 'Alpha' };
 			const ops = { id: 'p2', name: 'Ops' };
-			const inventory = {
+			const inventory = inventoryOf({
 				projects: [
 					{ ...alpha, path: 'projects/alpha' },
 					{ ...ops, path: 'projects/ops' },
 				],
 				workflows: [branchWorkflow, foreignWorkflow, movedWorkflow],
-				folders: [],
-				credentials: [],
-				variables: [],
-				dataTables: [],
-			};
+			});
 			const payments = (projectId: string) => ({
 				path: 'projects/any/folders/payments/folder.json',
 				projectId,
@@ -3710,7 +3859,7 @@ describe('PromotionsService', () => {
 				const input = applyInput({ scope: 'projects' });
 				resolver.resolveForProject.mockResolvedValue(input);
 				await markCloned(input, 'dev');
-				inventoryReader.read.mockResolvedValue(inventory);
+				derives({ inventory, manifest: emptyManifest });
 				sharedWorkflowRepository.findOwnerProjectsByWorkflowIds.mockResolvedValue(
 					new Map([
 						['deleted', project],
@@ -3722,7 +3871,7 @@ describe('PromotionsService', () => {
 			});
 
 			it('selects the credentials that the branch holds under the project', async () => {
-				inventoryReader.read.mockResolvedValue({
+				derivesInventory({
 					...inventory,
 					credentials: [
 						{
@@ -3753,7 +3902,7 @@ describe('PromotionsService', () => {
 			});
 
 			it('rejects a selected credential that the user cannot read', async () => {
-				inventoryReader.read.mockResolvedValue({
+				derivesInventory({
 					...inventory,
 					credentials: [
 						{
@@ -3777,7 +3926,7 @@ describe('PromotionsService', () => {
 					projectId: 'p1',
 					credential: { id, name, type: 'stripeApi' },
 				});
-				inventoryReader.read.mockResolvedValue({
+				derivesInventory({
 					...inventory,
 					credentials: [credential('c1', 'Stripe'), credential('c2', 'Payroll')],
 				});
@@ -3790,7 +3939,10 @@ describe('PromotionsService', () => {
 					applyPreviewService.build({
 						user: actor,
 						projectId: 'p1',
-						files: new Map([['manifest.json', Buffer.from(JSON.stringify(emptyManifest))]]),
+						files: {
+							commitSha: 'a'.repeat(40),
+							files: new Map([['manifest.json', Buffer.from(JSON.stringify(emptyManifest))]]),
+						},
 						instance: { manifest: emptyManifest, files: [], contents: new Map() },
 					}),
 				).rejects.toThrow('planned');
@@ -3803,7 +3955,7 @@ describe('PromotionsService', () => {
 			});
 
 			it('rejects a credential that the branch does not hold under the project', async () => {
-				inventoryReader.read.mockResolvedValue({
+				derivesInventory({
 					...inventory,
 					credentials: [
 						{
@@ -3831,8 +3983,8 @@ describe('PromotionsService', () => {
 					'other',
 				);
 
-				expect(inventoryReader.read).toHaveBeenCalledExactlyOnceWith(
-					expect.any(GitCommitPackageReader),
+				expect(derivedPackageReader.readCommit).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ commitSha: 'remotesha' }),
 				);
 				expect(sharedWorkflowRepository.findOwnerProjectsByWorkflowIds).toHaveBeenCalledWith(
 					selection.workflowIds,
@@ -3927,7 +4079,7 @@ describe('PromotionsService', () => {
 
 			it('blocks a workflow that moved into the project, and names both projects', async () => {
 				// The branch holds `moved-in` under p1, while this instance still has it in p2.
-				inventoryReader.read.mockResolvedValue({
+				derivesInventory({
 					...inventory,
 					workflows: [
 						...inventory.workflows,
@@ -3958,7 +4110,7 @@ describe('PromotionsService', () => {
 			});
 
 			it('blocks every selection while a folder of this project on the branch is elsewhere here', async () => {
-				inventoryReader.read.mockResolvedValue({ ...inventory, folders: [payments('p1')] });
+				derivesInventory({ ...inventory, folders: [payments('p1')] });
 				folderService.getFoldersByIds.mockResolvedValue([
 					{ id: 'f1', homeProject: { id: 'p2', name: 'Ops', type: 'team' } },
 				] as never);
@@ -3984,7 +4136,7 @@ describe('PromotionsService', () => {
 
 			it('applies while a folder of this project moved to another project on the branch', async () => {
 				// The import of this project never reads a folder the branch holds elsewhere.
-				inventoryReader.read.mockResolvedValue({ ...inventory, folders: [payments('p2')] });
+				derivesInventory({ ...inventory, folders: [payments('p2')] });
 				folderService.getFoldersByIds.mockResolvedValue([
 					{ id: 'f1', homeProject: { id: 'p1', name: 'Alpha', type: 'team' } },
 				] as never);
@@ -4051,7 +4203,7 @@ describe('PromotionsService', () => {
 								git: { branchName: 'dev', commitSha: 'remotesha' },
 							});
 							expect(gitService.listBranchTree).toHaveBeenCalledOnce();
-							expect(inventoryReader.read).not.toHaveBeenCalled();
+							expect(derivedPackageReader.readCommit).not.toHaveBeenCalled();
 							expect(n8nPackagesService.planPackageSelection).not.toHaveBeenCalled();
 						},
 					);

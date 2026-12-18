@@ -3,17 +3,18 @@ import type {
 	McpServerAgentToolCandidate,
 	McpServerDetailResponse,
 	McpServerResponse,
-	McpServerSkillCandidate,
 	McpServerToolCandidate,
 	McpServerToolDetailResponse,
 	McpServerToolDraftField,
 	McpServerToolResponse,
+	McpServerUrlTarget,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nButton } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
+import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { AGENT_BUILDER_VIEW } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
@@ -24,6 +25,7 @@ import { computed, h, onBeforeUnmount, onMounted, ref, useCssModule, watch } fro
 import { useRoute, useRouter } from 'vue-router';
 
 import {
+	addSkills,
 	draftTool,
 	getMcpServer,
 	getToolDetail,
@@ -35,17 +37,18 @@ import {
 	updateTool,
 } from '../mcp-servers.api';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
+import { urlTargetFor } from '../utils/server-url-target';
 import { brokenReasonText } from '../utils/tool-broken-reason';
-import { CAPABILITY_ROW_ORDER, orderCapabilityRows, type CapabilityRowKind } from './capabilities';
 import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
-import McpServerChipRow from './McpServerChipRow.vue';
+import McpServerCapabilitySubSection from './McpServerCapabilitySubSection.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
+import McpServerFilesSection from './McpServerFilesSection.vue';
 import McpServerPanel from './McpServerPanel.vue';
 import McpServerSkillDialog from './McpServerSkillDialog.vue';
 import McpServerToolChip from './McpServerToolChip.vue';
 import McpServerToolDialog from './McpServerToolDialog.vue';
-import McpSkillAddModal from './McpSkillAddModal.vue';
+import McpServerUrlField from './McpServerUrlField.vue';
 import McpWorkflowAddModal from './McpWorkflowAddModal.vue';
 
 const PENDING_AGENT_ID_STATE = 'instanceAiPendingAgentId';
@@ -64,6 +67,8 @@ const emit = defineEmits<{
 	'server-updated': [server: McpServerResponse];
 	/** The number of shareable (non-broken) tools, after each load, add, edit, and remove. */
 	'tools-changed': [count: number];
+	/** A tool add, edit, or remove moved the draft, so the publish state of the server changed. */
+	'draft-changed': [];
 }>();
 
 const i18n = useI18n();
@@ -76,6 +81,7 @@ const settingsStore = useSettingsStore();
 const latestFetch = useLatestFetch();
 /** Tool modal detail fetches: only the newest response populates the open modal. */
 const latestDetailFetch = useLatestFetch();
+const latestChangesFetch = useLatestFetch();
 /** Skill dialog detail fetches: only the newest response populates the open dialog. */
 const latestSkillFetch = useLatestFetch();
 /** Monotonic sequence for description PATCHes. */
@@ -90,6 +96,14 @@ const style = useCssModule();
 
 const server = ref<McpServerDetailResponse | null>(null);
 const loading = ref(true);
+/** The URL that the user picked in the "Server URL" panel. Without a pick, the default of the server applies. */
+const pickedUrlTarget = ref<McpServerUrlTarget | null>(null);
+const urlTarget = computed<McpServerUrlTarget>({
+	get: () => (server.value ? urlTargetFor(server.value, pickedUrlTarget.value) : 'preview'),
+	set: (target) => {
+		pickedUrlTarget.value = target;
+	},
+});
 const descriptionRevision = ref(0);
 const savingDescription = ref(false);
 const pickerOpen = ref(false);
@@ -123,21 +137,17 @@ const draftedInputDescriptions = ref<Record<string, { value: string; revision: n
 const selectedToolDetail = ref<McpServerToolDetailResponse | null>(null);
 const selectedToolDetailLoading = ref(false);
 const selectedToolDetailError = ref(false);
-const skillPickerOpen = ref(false);
-const skillCandidates = ref<McpServerSkillCandidate[]>([]);
-const skillCandidatesLoading = ref(false);
-/** The first page of skill candidates is not complete, so each search asks the backend. */
-const skillCandidatesPaged = ref(false);
-/** Skill picker fetches: only the newest response fills or closes the picker. */
-const latestSkillCandidatesFetch = useLatestFetch();
 const selectedSkillId = ref<string | null>(null);
 const selectedSkillDetail = ref<McpServerToolDetailResponse | null>(null);
 const selectedSkillDetailLoading = ref(false);
 const selectedSkillDetailError = ref(false);
 /** Tracks the last `?skill=` value already opened so closing the dialog does not reopen it. */
 const handledSkill = ref('');
+/** Aborts when the user leaves this tab, so a skill that still loads does not open after that. */
+const leftTab = new AbortController();
 
 const permissions = computed(() => getMcpServerPermissions(props.projectId));
+const serverPublished = computed(() => server.value?.publishState.status === 'published');
 const canUpdate = computed(() => permissions.value.canUpdate);
 const canCreateWorkflow = computed(() => permissions.value.canCreateWorkflow);
 const canCreateAgent = computed(() => permissions.value.canCreateAgent);
@@ -166,15 +176,10 @@ const selectedSkill = computed(
 );
 /** A skill row stores `skill:<id>` as its tool name, so a skill name never blocks a tool name. */
 const existingToolNames = computed(() => new Set(visibleTools.value.map((tool) => tool.toolName)));
-/** The backend serves no skill while skills are off, so the panel is hidden. */
+/** The backend serves no skill while skills are off, so the group is hidden. */
 const skillsEnabled = computed(() => settingsStore.isSkillsEnabled);
-const orderedCapabilityRows = computed<CapabilityRowKind[]>(() =>
-	orderCapabilityRows(CAPABILITY_ROW_ORDER, {
-		tools: nodeTools.value.length,
-		workflows: workflowTools.value.length,
-		agents: agentTools.value.length,
-	}),
-);
+/** Files need the knowledge module, which sends its settings only while it is active. */
+const filesEnabled = computed(() => settingsStore.moduleSettings.knowledge !== undefined);
 const selectedTool = computed(
 	() => visibleTools.value.find(({ id }) => id === selectedToolId.value) ?? null,
 );
@@ -293,7 +298,7 @@ watch(
 		const match = skills.find(({ toolName }) => toolName === target);
 		if (!match) return;
 		handledSkill.value = target;
-		selectedSkillId.value = match.id;
+		void openSkill(match);
 	},
 	{ immediate: true },
 );
@@ -353,46 +358,62 @@ function skillWarningReasons(skill: McpServerToolResponse): string[] {
 	];
 }
 
-async function openSkillPicker() {
-	const isLatest = latestSkillCandidatesFetch.next();
-	skillPickerOpen.value = true;
-	skillCandidatesLoading.value = true;
-	try {
-		const page = await listSkillCandidates(
-			rootStore.restApiContext,
-			props.projectId,
-			props.serverId,
-		);
-		if (!isLatest()) return;
-		skillCandidates.value = page.candidates;
-		skillCandidatesPaged.value = page.more;
-	} catch (error) {
-		if (!isLatest()) return;
-		skillPickerOpen.value = false;
-		toast.showError(error, i18n.baseText('mcpServers.skills.picker.loadError'));
-	} finally {
-		if (isLatest()) skillCandidatesLoading.value = false;
+/**
+ * Opens a skill in the skill editor of the shell, the same one as in the Skills hub. A broken
+ * skill, or a skill the editor cannot load, opens in the dialog of the server, which can remove it.
+ */
+async function openSkill(skill: McpServerToolResponse) {
+	const viewer = capabilityRegistry.tryUse(capabilities.skillViewer);
+	if (viewer && skill.targetId && !skill.brokenReason) {
+		const opened = await viewer.open({
+			skillId: skill.targetId,
+			signal: leftTab.signal,
+			...(canUpdate.value
+				? {
+						onRemove: async () => await onRemove(skill),
+						removeLabel: i18n.baseText('mcpServers.skills.remove'),
+					}
+				: {}),
+		});
+		if (opened) return;
 	}
+	selectedSkillId.value = skill.id;
 }
 
-/**
- * The picker filters the loaded skills in the browser. When the first page is not complete, a
- * skill that sorts late is not loaded, so the backend searches instead. The search does not set
- * `loading`, because the picker hides its search field while it loads.
- */
-async function onSkillSearch(query: string) {
-	if (!skillCandidatesPaged.value) return;
-	const isLatest = latestSkillCandidatesFetch.next();
+/** Opens the "Add skill" modal of the agent builder. It can also create a skill for the server. */
+async function openSkillPicker() {
+	await capabilityRegistry.use(capabilities.skillPicker).open({
+		target: 'mcp_server',
+		projectId: props.projectId,
+		listSkills: async () => {
+			const { candidates } = await listSkillCandidates(
+				rootStore.restApiContext,
+				props.projectId,
+				props.serverId,
+			);
+			return candidates.map(({ skillId, name, description, scope }) => ({
+				id: skillId,
+				name,
+				description,
+				scope,
+			}));
+		},
+		getAttachedSkills: () =>
+			skillTools.value.flatMap(({ targetId, toolName }) =>
+				targetId ? [{ id: targetId, name: toolName }] : [],
+			),
+		onAttach: addSkill,
+	});
+}
+
+async function addSkill(skillId: string) {
 	try {
-		const page = await listSkillCandidates(
-			rootStore.restApiContext,
-			props.projectId,
-			props.serverId,
-			query.trim() || undefined,
-		);
-		if (isLatest()) skillCandidates.value = page.candidates;
+		const [added] = await addSkills(rootStore.restApiContext, props.projectId, props.serverId, [
+			skillId,
+		]);
+		if (added) onToolAdded(added);
 	} catch (error) {
-		if (isLatest()) toast.showError(error, i18n.baseText('mcpServers.skills.picker.loadError'));
+		toast.showError(error, i18n.baseText('mcpServers.skills.addError'));
 	}
 }
 
@@ -441,6 +462,34 @@ function replaceTool(updated: McpServerToolResponse) {
 	server.value.tools = server.value.tools.map((tool) => (tool.id === updated.id ? updated : tool));
 }
 
+/**
+ * Tells the page that the draft changed, and loads the pencil of each chip again. A save answers
+ * with the tool, but only the list compares the draft with the published version.
+ */
+function onDraftSaved() {
+	emit('draft-changed');
+	void refreshUnpublishedChanges();
+}
+
+async function refreshUnpublishedChanges() {
+	const isLatest = latestChangesFetch.next();
+	try {
+		const next = await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId);
+		if (!isLatest() || !server.value) return;
+		// The publish state decides the default URL: a draft with changes shows the Test URL.
+		server.value.publishState = next.publishState;
+		const changes = new Map(next.tools.map((tool) => [tool.id, tool.unpublishedChange]));
+		server.value.tools = server.value.tools.map((tool) => {
+			const change = changes.get(tool.id);
+			return change === undefined || change === tool.unpublishedChange
+				? tool
+				: { ...tool, unpublishedChange: change };
+		});
+	} catch {
+		// The chips keep their pencils. The next load sets them again.
+	}
+}
+
 async function load() {
 	const isLatest = latestFetch.next();
 	loading.value = true;
@@ -458,6 +507,7 @@ async function load() {
 
 /** Loads the server again with no loading state, so the panels stay in place. */
 async function reload() {
+	latestChangesFetch.invalidate();
 	const isLatest = latestFetch.next();
 	try {
 		const next = await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId);
@@ -477,7 +527,8 @@ async function reload() {
 				old.updatedAt === tool.updatedAt &&
 				old.brokenReason === tool.brokenReason &&
 				old.toolName === tool.toolName &&
-				old.description === tool.description
+				old.description === tool.description &&
+				old.unpublishedChange === tool.unpublishedChange
 				? old
 				: tool;
 		});
@@ -537,6 +588,7 @@ async function onDescription(description: string) {
 				...server.value,
 				description: updated.description,
 				updatedAt: updated.updatedAt,
+				publishState: updated.publishState,
 			};
 		}
 		emit('server-updated', updated);
@@ -614,16 +666,14 @@ function backToPicker() {
 	void (kind === 'agent' ? openAgentPicker() : openPicker());
 }
 
-/** Closes the picker and shows the skill, for a click on a skill that the server has. */
-function onOpenAddedSkill(skillId: string) {
-	const skill = skillTools.value.find(({ targetId }) => targetId === skillId);
-	if (!skill) return;
-	skillPickerOpen.value = false;
-	selectedSkillId.value = skill.id;
+function onNodeToolSaved(updated: McpServerToolResponse) {
+	replaceTool(updated);
+	onDraftSaved();
 }
 
 function onToolAdded(added: McpServerToolResponse) {
 	if (server.value) server.value.tools = [...server.value.tools, added];
+	onDraftSaved();
 }
 
 function onWorkflowCreated(candidate: McpServerToolCandidate) {
@@ -719,6 +769,7 @@ async function onSave(tool: McpServerToolResponse, changes: UpdateMcpServerToolD
 			changes,
 		);
 		replaceTool(updated);
+		onDraftSaved();
 		if (selectedToolId.value === tool.id) selectedToolId.value = null;
 	} catch (error) {
 		toast.showError(error, i18n.baseText('mcpServers.tools.saveError'));
@@ -733,6 +784,7 @@ async function onRemove(tool: McpServerToolResponse) {
 	try {
 		await removeTool(rootStore.restApiContext, props.projectId, props.serverId, tool.id);
 		if (server.value) server.value.tools = server.value.tools.filter(({ id }) => id !== tool.id);
+		onDraftSaved();
 		if (selectedToolId.value === tool.id) selectedToolId.value = null;
 		if (selectedSkillId.value === tool.id) selectedSkillId.value = null;
 		// The toast title capitalizes its first letter, so the exact tool name goes in the message.
@@ -755,7 +807,10 @@ onMounted(() => {
 	document.addEventListener('visibilitychange', onVisibilityChange);
 });
 
-onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibilityChange));
+onBeforeUnmount(() => {
+	document.removeEventListener('visibilitychange', onVisibilityChange);
+	leftTab.abort();
+});
 </script>
 
 <template>
@@ -781,6 +836,17 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				</template>
 			</McpServerPanel>
 
+			<McpServerPanel
+				:header="i18n.baseText('mcpServers.serverUrl.title')"
+				data-test-id="mcp-server-url-panel"
+			>
+				<McpServerUrlField
+					v-model:target="urlTarget"
+					:server="server"
+					:can-use-test-url="canUpdate"
+				/>
+			</McpServerPanel>
+
 			<McpServerDescriptionPanel
 				:model-value="server.description"
 				:can-update="canUpdate"
@@ -791,114 +857,45 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 
 			<McpServerPanel
 				:header="i18n.baseText('mcpServers.server.capabilities.title')"
-				:description="i18n.baseText('mcpServers.server.capabilities.hint')"
+				header-visibility="visually-hidden"
+				:padded="false"
 				data-test-id="mcp-server-capabilities-panel"
 			>
-				<div :class="$style.rows" data-test-id="mcp-server-capabilities-rows">
-					<template v-for="row in orderedCapabilityRows" :key="row">
-						<template v-if="row === 'tools'">
-							<McpServerChipRow
-								v-if="nodeTools.length > 0 || canUpdate"
-								:label="i18n.baseText('mcpServers.tools.section.tools')"
-								:item-count="nodeTools.length"
-								:add-label="i18n.baseText('mcpServers.tools.addTool')"
-								add-button-test-id="mcp-server-add-tool"
-								add-button-attr="mcp-server-add-tool"
-								:hide-add="!canUpdate"
-								data-test-id="mcp-server-row-tools"
-								@add="nodePickerOpen = true"
-							>
-								<McpServerToolChip
-									v-for="tool in nodeTools"
-									:key="tool.id"
-									:tool="tool"
-									:highlighted="highlightedIds.has(tool.id)"
-									:warning-reasons="toolWarningReasons(tool)"
-									@click="selectedToolId = tool.id"
-								/>
-							</McpServerChipRow>
-							<N8nText v-else size="small" color="text-light" data-test-id="mcp-server-empty-tools">
-								{{ i18n.baseText('mcpServers.tools.empty.tools') }}
-							</N8nText>
-						</template>
-						<template v-else-if="row === 'workflows'">
-							<McpServerChipRow
-								v-if="workflowTools.length > 0 || canUpdate"
-								:label="i18n.baseText('mcpServers.tools.section.workflows')"
-								:item-count="workflowTools.length"
-								:add-label="i18n.baseText('mcpServers.tools.addWorkflow')"
-								add-button-test-id="mcp-server-add-workflow"
-								add-button-attr="mcp-server-add-workflow"
-								:hide-add="!canUpdate"
-								data-test-id="mcp-server-row-workflows"
-								@add="openPicker"
-							>
-								<McpServerToolChip
-									v-for="tool in workflowTools"
-									:key="tool.id"
-									:tool="tool"
-									:highlighted="highlightedIds.has(tool.id)"
-									:warning-reasons="toolWarningReasons(tool)"
-									@click="selectedToolId = tool.id"
-								/>
-							</McpServerChipRow>
-							<N8nText
-								v-else
-								size="small"
-								color="text-light"
-								data-test-id="mcp-server-empty-workflows"
-							>
-								{{ i18n.baseText('mcpServers.tools.empty.workflows') }}
-							</N8nText>
-						</template>
-						<template v-else-if="row === 'agents'">
-							<McpServerChipRow
-								v-if="agentTools.length > 0 || canAddAgents"
-								:label="i18n.baseText('mcpServers.tools.section.agents')"
-								:item-count="agentTools.length"
-								:add-label="i18n.baseText('mcpServers.tools.addAgent')"
-								add-button-test-id="mcp-server-add-agent"
-								add-button-attr="mcp-server-add-agent"
-								:hide-add="!canAddAgents"
-								data-test-id="mcp-server-row-agents"
-								@add="openAgentPicker"
-							>
-								<McpServerToolChip
-									v-for="tool in agentTools"
-									:key="tool.id"
-									:tool="tool"
-									:highlighted="highlightedIds.has(tool.id)"
-									:warning-reasons="toolWarningReasons(tool)"
-									@click="selectedToolId = tool.id"
-								/>
-							</McpServerChipRow>
-							<N8nText
-								v-else
-								size="small"
-								color="text-light"
-								data-test-id="mcp-server-empty-agents"
-							>
-								{{ i18n.baseText('mcpServers.tools.empty.agents') }}
-							</N8nText>
-						</template>
-					</template>
-				</div>
-			</McpServerPanel>
+				<McpServerCapabilitySubSection
+					:title="i18n.baseText('mcpServers.tools.section.tools')"
+					:description="i18n.baseText('mcpServers.tools.section.tools.description')"
+					:item-count="nodeTools.length"
+					:add-label="i18n.baseText('mcpServers.tools.addTool')"
+					add-button-test-id="mcp-server-add-tool"
+					add-button-attr="mcp-server-add-tool"
+					:hide-add="!canUpdate"
+					:empty-text="i18n.baseText('mcpServers.tools.empty.tools')"
+					empty-test-id="mcp-server-empty-tools"
+					data-test-id="mcp-server-row-tools"
+					@add="nodePickerOpen = true"
+				>
+					<McpServerToolChip
+						v-for="tool in nodeTools"
+						:key="tool.id"
+						:tool="tool"
+						:highlighted="highlightedIds.has(tool.id)"
+						:warning-reasons="toolWarningReasons(tool)"
+						:server-published="serverPublished"
+						@click="selectedToolId = tool.id"
+					/>
+				</McpServerCapabilitySubSection>
 
-			<McpServerPanel
-				v-if="skillsEnabled"
-				:header="i18n.baseText('mcpServers.skills.title')"
-				:description="i18n.baseText('mcpServers.skills.hint')"
-				data-test-id="mcp-server-skills-panel"
-			>
-				<McpServerChipRow
-					v-if="skillTools.length > 0 || canUpdate"
-					:label="i18n.baseText('mcpServers.skills.title')"
+				<McpServerCapabilitySubSection
+					v-if="skillsEnabled"
+					:title="i18n.baseText('mcpServers.skills.title')"
+					:description="i18n.baseText('mcpServers.skills.hint')"
 					:item-count="skillTools.length"
 					:add-label="i18n.baseText('mcpServers.skills.add')"
 					add-button-test-id="mcp-server-add-skill"
 					add-button-attr="mcp-server-add-skill"
 					:hide-add="!canUpdate"
+					:empty-text="i18n.baseText('mcpServers.skills.empty')"
+					empty-test-id="mcp-server-empty-skills"
 					data-test-id="mcp-server-row-skills"
 					@add="openSkillPicker"
 				>
@@ -908,12 +905,65 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 						:tool="skill"
 						:highlighted="highlightedIds.has(skill.id)"
 						:warning-reasons="skillWarningReasons(skill)"
-						@click="selectedSkillId = skill.id"
+						:server-published="serverPublished"
+						@click="openSkill(skill)"
 					/>
-				</McpServerChipRow>
-				<N8nText v-else size="small" color="text-light" data-test-id="mcp-server-empty-skills">
-					{{ i18n.baseText('mcpServers.skills.empty') }}
-				</N8nText>
+				</McpServerCapabilitySubSection>
+
+				<McpServerCapabilitySubSection
+					:title="i18n.baseText('mcpServers.tools.section.workflows')"
+					:description="i18n.baseText('mcpServers.tools.section.workflows.description')"
+					:item-count="workflowTools.length"
+					:add-label="i18n.baseText('mcpServers.tools.addWorkflow')"
+					add-button-test-id="mcp-server-add-workflow"
+					add-button-attr="mcp-server-add-workflow"
+					:hide-add="!canUpdate"
+					:empty-text="i18n.baseText('mcpServers.tools.empty.workflows')"
+					empty-test-id="mcp-server-empty-workflows"
+					data-test-id="mcp-server-row-workflows"
+					@add="openPicker"
+				>
+					<McpServerToolChip
+						v-for="tool in workflowTools"
+						:key="tool.id"
+						:tool="tool"
+						:highlighted="highlightedIds.has(tool.id)"
+						:warning-reasons="toolWarningReasons(tool)"
+						:server-published="serverPublished"
+						@click="selectedToolId = tool.id"
+					/>
+				</McpServerCapabilitySubSection>
+
+				<McpServerCapabilitySubSection
+					:title="i18n.baseText('mcpServers.tools.section.agents')"
+					:description="i18n.baseText('mcpServers.tools.section.agents.description')"
+					:item-count="agentTools.length"
+					:add-label="i18n.baseText('mcpServers.tools.addAgent')"
+					add-button-test-id="mcp-server-add-agent"
+					add-button-attr="mcp-server-add-agent"
+					:hide-add="!canAddAgents"
+					:empty-text="i18n.baseText('mcpServers.tools.empty.agents')"
+					empty-test-id="mcp-server-empty-agents"
+					data-test-id="mcp-server-row-agents"
+					@add="openAgentPicker"
+				>
+					<McpServerToolChip
+						v-for="tool in agentTools"
+						:key="tool.id"
+						:tool="tool"
+						:highlighted="highlightedIds.has(tool.id)"
+						:warning-reasons="toolWarningReasons(tool)"
+						:server-published="serverPublished"
+						@click="selectedToolId = tool.id"
+					/>
+				</McpServerCapabilitySubSection>
+
+				<McpServerFilesSection
+					v-if="filesEnabled"
+					:project-id="projectId"
+					:server-id="serverId"
+					:can-update="canUpdate"
+				/>
 			</McpServerPanel>
 
 			<McpServerSkillDialog
@@ -927,17 +977,6 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				@close="selectedSkillId = null"
 				@remove="selectedSkill && onRemove(selectedSkill)"
 				@retry-detail="selectedSkill && loadSkillDetail(selectedSkill.id)"
-			/>
-
-			<McpSkillAddModal
-				v-model:open="skillPickerOpen"
-				:project-id="projectId"
-				:server-id="serverId"
-				:candidates="skillCandidates"
-				:loading="skillCandidatesLoading"
-				@added="onToolAdded"
-				@search="onSkillSearch"
-				@open="onOpenAddedSkill"
 			/>
 
 			<McpServerToolDialog
@@ -985,7 +1024,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 				:existing-node-names="otherNodeNames(selectedNodeTool?.id)"
 				:can-update="canUpdate"
 				:removing="selectedNodeTool ? removingToolId === selectedNodeTool.id : false"
-				@saved="replaceTool"
+				@saved="onNodeToolSaved"
 				@remove="selectedNodeTool && onRemove(selectedNodeTool)"
 			/>
 
@@ -1032,15 +1071,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisibil
 	padding-bottom: var(--spacing--2xl);
 }
 
-.rows {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-	width: 100%;
-}
-
 .toastToolName {
-	font-family: var(--font-family--monospace);
 	overflow-wrap: anywhere;
 }
 </style>

@@ -116,12 +116,15 @@ function handleOpenGuardrail(request: OpenGuardrailRequest) {
 			guardrail: request.guardrail,
 			...(request.kind ? { kind: request.kind } : {}),
 			getGuardrails: wiring.getGuardrails,
+			getModelGuardrails: wiring.getModelGuardrails,
 			getTools: wiring.getTools,
 			getApprovalConfigurations: wiring.getApprovalConfigurations,
 			getApprovalContext: wiring.getApprovalContext,
 			getProjectId: wiring.getProjectId,
+			getAgentId: wiring.getAgentId,
 			disabled: wiring.disabled,
 			onUpdateGuardrails: wiring.onUpdateGuardrails,
+			onUpdateAllGuardrails: wiring.onUpdateAllGuardrails,
 			onExit: () => {
 				uiStore.setModalData({
 					name: props.modalName,

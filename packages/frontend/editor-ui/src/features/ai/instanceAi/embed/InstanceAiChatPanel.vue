@@ -2,9 +2,10 @@
 /**
  * Generic embeddable n8n Assistant panel: a chat scoped to one subject (an
  * agent today, a workflow later — see `InstanceAiEmbedSubject`), with its own
- * filtered thread history. It never renders artifact/preview panels — the
- * host's own surface (the agent builder, a future node editor) is the
- * artifact; "open in n8n Assistant" is the escape hatch to the full UI.
+ * filtered thread history. It never renders preview panels — the host's own
+ * surface (the agent builder, a future node editor) is the artifact; "open in
+ * n8n Assistant" is the escape hatch to the full UI. An Assistant agent thread
+ * can show the artifacts panel over the chat.
  *
  * Router-free except for that one hand-off. Provides the thread runtime
  * itself, so `InstanceAiConversation` works unchanged. Its history lives in
@@ -60,6 +61,8 @@ import { useAgentMutationRefresh } from '../composables/useAgentMutationRefresh'
 import { useArtifactLinks } from '../artifactLinks';
 import { useBuildingArtifactIds } from '../composables/useBuildingArtifactIds';
 import { useIsAgentWorking } from '../composables/useIsAgentWorking';
+import { useAssistantSandboxFilesFlag } from '../composables/useAssistantSandboxFilesFlag';
+import { useArtifactsPanelToggle } from '../composables/useArtifactsLayout';
 import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vue';
 import {
 	clearPendingThreadHandoff,
@@ -97,8 +100,10 @@ const props = withDefaults(
 		beforeNewThread?: () => Promise<void>;
 		/** Runs before every message send (e.g. flush a pending autosave). */
 		beforeSend?: () => Promise<void>;
+		/** Centers the empty state and the composer until a new agent thread gets its first message. */
+		centerEmptyState?: boolean;
 	}>(),
-	{ visible: true, closable: true, showOpenFullAssistant: true },
+	{ visible: true, closable: true, showOpenFullAssistant: true, centerEmptyState: false },
 );
 
 const emit = defineEmits<{
@@ -129,13 +134,9 @@ const subject = computed(() => props.subject);
 const { threads } = useInstanceAiEmbedThreads(subject);
 provide(INSTANCE_AI_EMBED_SUBJECT_KEY, subject);
 
-/** An agent panel lists and opens the Assistant agent threads of its agent. */
+/** An agent panel creates, lists, and opens the Assistant agent threads of its agent. */
 const usesAssistantAgent = computed(
 	() => settingsStore.isAssistantAgentEnabled && props.subject.type === 'agent',
-);
-/** For a user in the rollout, an agent panel starts its new threads on the Assistant agent. */
-const startsAssistantAgentThreads = computed(
-	() => usesAssistantAgent.value && settingsStore.newThreadsUseAssistantAgent,
 );
 /**
  * The Assistant agent threads that this panel created, and if each one is still
@@ -451,7 +452,7 @@ async function mintThread() {
 			// error — the hook owns its error UI, so just stop here.
 			return;
 		}
-		if (startsAssistantAgentThreads.value) {
+		if (usesAssistantAgent.value) {
 			// The server creates the thread with its first message.
 			if (
 				!mounted ||
@@ -725,6 +726,28 @@ async function openFullAssistant() {
 	void router.push({ name: INSTANCE_AI_THREAD_VIEW, params: { threadId } });
 }
 
+/** The artifacts panel shows over the chat of an Assistant agent thread, on request. */
+const sessionFilesEnabled = useAssistantSandboxFilesFlag();
+/** The embed hides the Artifacts section, so files and tasks are the only panel content. */
+const canShowArtifactsPanel = computed(
+	() =>
+		Boolean(activeThreadId.value) &&
+		isAgentThread.value &&
+		props.subject.type === 'agent' &&
+		(sessionFilesEnabled.value || Boolean(agentThreadRef.value?.hasTasks)),
+);
+const {
+	showArtifactsPanel: isArtifactsPanelOpen,
+	artifactsPanelToggleLabel,
+	toggleArtifactsPanel,
+} = useArtifactsPanelToggle({
+	isInLayout: () => false,
+	canShow: () => canShowArtifactsPanel.value,
+	isPreviewVisible: () => false,
+	panelSlot: computed(() => agentThreadRef.value?.artifactsPanelSlot ?? null),
+	toggleSelector: '[data-test-id="instance-ai-embed-artifacts-panel-toggle"]',
+});
+
 const currentThreadTitle = computed<string | undefined>(() => {
 	const threadId = activeThreadId.value;
 	if (!threadId) return undefined;
@@ -829,6 +852,23 @@ function handleCloseShortcut(event: KeyboardEvent) {
 		>
 			<template #actions>
 				<N8nTooltip
+					v-if="canShowArtifactsPanel"
+					:content="artifactsPanelToggleLabel"
+					placement="bottom"
+					:show-after="TOOLTIP_DELAY_MS"
+				>
+					<N8nIconButton
+						icon="list"
+						variant="ghost"
+						size="small"
+						icon-size="large"
+						:aria-label="artifactsPanelToggleLabel"
+						:aria-expanded="isArtifactsPanelOpen"
+						data-test-id="instance-ai-embed-artifacts-panel-toggle"
+						@click="toggleArtifactsPanel"
+					/>
+				</N8nTooltip>
+				<N8nTooltip
 					as-child
 					:content="i18n.baseText('instanceAi.thread.new')"
 					placement="bottom"
@@ -893,6 +933,8 @@ function handleCloseShortcut(event: KeyboardEvent) {
 				:visible="props.visible"
 				:composer-height="props.composerHeight"
 				:before-send="props.beforeSend"
+				:center-empty-state="props.centerEmptyState"
+				:show-artifacts-panel="isArtifactsPanelOpen"
 				:class="$style.conversation"
 				@update:building="onBuildingChange"
 				@update:working="emit('update:working', $event)"

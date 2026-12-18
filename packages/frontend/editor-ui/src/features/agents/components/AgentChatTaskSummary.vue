@@ -49,7 +49,7 @@ const i18n = useI18n();
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);
-	font-size: var(--font-size--sm);
+	font-size: var(--n8n-chat-message--font-size, var(--font-size--sm));
 	line-height: var(--line-height--xl);
 	overflow-wrap: anywhere;
 }
@@ -62,8 +62,6 @@ const i18n = useI18n();
 }
 
 .text {
-	--n8n-markdown--font-size--base: var(--font-size--sm);
-
 	> *:first-child > *:first-child {
 		margin-top: 0;
 	}

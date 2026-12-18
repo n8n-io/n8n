@@ -15,11 +15,14 @@ export type KnowledgeToolCall = 'file_find' | 'file_search' | 'file_read' | 'vec
  * `readFile` is the file that a successful read used, with its upload time.
  * `searchDurationMs`, `emptySearch` and `errorType` describe search calls only.
  * `preparationWait` is set when a file call reached the sandbox, also when it failed.
+ * `showedCollectionFile` is true when the output that the model sees shows at least one collection file.
+ * `targetedOnlyCollections` is true when every path that the failed call targeted is a collection path.
  */
 export type KnowledgeToolCallResult =
 	| {
 			failed: false;
 			contentChars: number;
+			showedCollectionFile?: boolean;
 			readFile?: { fileId: string; uploadedAt: string };
 			searchDurationMs?: number;
 			emptySearch?: boolean;
@@ -27,6 +30,7 @@ export type KnowledgeToolCallResult =
 	  }
 	| {
 			failed: true;
+			targetedOnlyCollections?: boolean;
 			searchDurationMs?: number;
 			errorType?: string;
 			preparationWait?: KnowledgePreparationWait;
@@ -59,6 +63,10 @@ export interface KnowledgeRunUsage {
 	vector_store_content_chars: number;
 	file_failed_count: number;
 	vector_store_failed_count: number;
+	collection_file_find_count: number;
+	collection_file_search_count: number;
+	collection_file_read_count: number;
+	collection_file_failed_count: number;
 }
 
 const usageKeyByCall: Record<KnowledgeToolCall, keyof KnowledgeRunUsage> = {
@@ -80,6 +88,12 @@ const failedKeyByCall: Record<KnowledgeToolCall, keyof KnowledgeRunUsage> = {
 	file_search: 'file_failed_count',
 	file_read: 'file_failed_count',
 	vector_store_search: 'vector_store_failed_count',
+};
+
+const showedCollectionFileKeyByCall: Partial<Record<KnowledgeToolCall, keyof KnowledgeRunUsage>> = {
+	file_find: 'collection_file_find_count',
+	file_search: 'collection_file_search_count',
+	file_read: 'collection_file_read_count',
 };
 
 /**
@@ -165,8 +179,15 @@ export class AgentKnowledgeUsageTracker {
 
 			if (result.failed) {
 				run.usage[failedKeyByCall[call]]++;
+				if (result.targetedOnlyCollections && call !== 'vector_store_search') {
+					run.usage.collection_file_failed_count++;
+				}
 			} else {
 				run.usage[contentKeyByCall[call]] += result.contentChars;
+				const showedCollectionFileKey = showedCollectionFileKeyByCall[call];
+				if (result.showedCollectionFile && showedCollectionFileKey) {
+					run.usage[showedCollectionFileKey]++;
+				}
 				if (result.readFile) {
 					recordReadFile(run, result.readFile, toolCallOrder);
 				}
@@ -329,5 +350,9 @@ function emptyUsage(): KnowledgeRunUsage {
 		vector_store_content_chars: 0,
 		file_failed_count: 0,
 		vector_store_failed_count: 0,
+		collection_file_find_count: 0,
+		collection_file_search_count: 0,
+		collection_file_read_count: 0,
+		collection_file_failed_count: 0,
 	};
 }

@@ -30,6 +30,27 @@ function makeTextTurn(text: string): MockStreamResult {
 }
 
 describe('StreamSink', () => {
+	it('emits model input and output check lifecycle chunks', async () => {
+		const write = vi.fn<StreamWriterGuard['write']>().mockResolvedValue(undefined);
+		const sink = new StreamSink(
+			{ write } as unknown as StreamWriterGuard,
+			{ modelId: 'mock/scripted' } as RunServices,
+			undefined,
+		);
+
+		await sink.emitModelCheck('input', 'start');
+		await sink.emitModelCheck('input', 'end');
+		await sink.emitModelCheck('output', 'start');
+		await sink.emitModelCheck('output', 'end');
+
+		expect(write.mock.calls.map(([chunk]) => chunk)).toEqual([
+			{ type: 'model-input-check-start' },
+			{ type: 'model-input-check-end' },
+			{ type: 'model-output-check-start' },
+			{ type: 'model-output-check-end' },
+		]);
+	});
+
 	it('retries an empty model stream without forwarding its error', async () => {
 		const model = new MockLanguageModelV3({
 			provider: 'mock',
@@ -84,5 +105,40 @@ describe('StreamSink', () => {
 			}),
 		).rejects.toHaveProperty('name', 'AI_NoOutputGeneratedError');
 		expect(model.doStreamCalls).toHaveLength(2);
+	});
+
+	it('does not snapshot buffered text that an after-model check has not released', async () => {
+		const model = new MockLanguageModelV3({
+			provider: 'mock',
+			modelId: 'scripted',
+			doStream: makeTextTurn('unchecked reply'),
+		});
+		const write = vi.fn<StreamWriterGuard['write']>().mockResolvedValue(undefined);
+		const sink = new StreamSink(
+			{ write } as unknown as StreamWriterGuard,
+			{ modelId: 'mock/scripted' } as RunServices,
+			{ modelStreamIdleTimeoutMs: 0, smoothStream: false },
+		);
+		sink.setModelOutputBuffering(true);
+
+		await sink.callModel({
+			model,
+			system: [],
+			messages: [{ role: 'user', content: 'hello' }],
+			abortSignal: new AbortController().signal,
+			hasTools: false,
+			aiTools: {},
+			aiSdkOptions: {},
+		});
+
+		expect(sink.getAbortSnapshot()).toBeUndefined();
+		expect(write.mock.calls.some(([chunk]) => chunk.type === 'text-delta')).toBe(false);
+
+		await sink.releaseBufferedModelOutput({ action: 'allow' });
+
+		expect(sink.getAbortSnapshot()).toEqual({
+			role: 'assistant',
+			content: [{ type: 'text', text: 'unchecked reply' }],
+		});
 	});
 });

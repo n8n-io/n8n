@@ -26,6 +26,9 @@ export function useRedactionHint() {
 		if (info?.reason === 'credential_inaccessible') {
 			return i18n.baseText('expressionModalInput.redacted.credentialInaccessible');
 		}
+		if (info?.reason === 'credential_deleted' && !info.canReveal) {
+			return i18n.baseText('expressionModalInput.redacted.credentialDeleted');
+		}
 		// Without permission, the generic no-permission hint applies below.
 		if (info?.reason === 'sub_workflow_redaction_policy' && info.canReveal) {
 			return i18n.baseText('expressionModalInput.redacted.subWorkflow');

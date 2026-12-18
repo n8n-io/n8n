@@ -8,12 +8,13 @@ import {
 	In,
 	ProjectRelationRepository,
 	SharedWorkflowRepository,
+	UserRepository,
 	WorkflowHistoryRepository,
 	WorkflowRepository,
 	type IWorkflowDb,
 } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
-import { PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
+import { hasGlobalScope, PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
 import { POLICY_KINDS, TELEMETRY_EVENT, type PolicyKind } from '@n8n/telemetry';
 import { checkEngineV2Eligibility } from '@n8n/workflow-engine-check';
 import { snakeCase } from 'change-case';
@@ -48,7 +49,11 @@ import { determineFinalExecutionStatus } from '@/execution-lifecycle/shared/shar
 import type { IExecutionTrackProperties } from '@/interfaces';
 import { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
-import { CREDENTIAL_TYPES_KIND } from '@/modules/type-availability-policies/constants';
+import {
+	CREDENTIAL_TYPES_KIND,
+	POLICY_MANAGE_SCOPE,
+} from '@/modules/type-availability-policies/constants';
+import { flattenRules } from '@/modules/type-availability-policies/effective-policy';
 import {
 	packageResolverFor,
 	policedTypeFor,
@@ -66,6 +71,7 @@ import { NodeTypes } from '@/node-types';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { OwnershipService } from '@/services/ownership.service';
 import { getCpuLimit, getMemoryLimit } from '@/utils/container-limits';
+import { summarizeTimeSaved, type TimeSavedSummary } from '@/workflows/time-saved-summary';
 import { detectDbVendor, detectRedisVendor } from '@/utils/detect-managed-services';
 import { detectKubernetesProvider, detectRuntime } from '@/utils/detect-runtime';
 
@@ -80,6 +86,15 @@ const SCIM_REJECTION_REPORT_INTERVAL_MS = 60 * 60 * 1000;
 
 function countWorkflowCustomTelemetryTags(workflow: IWorkflowDb | IWorkflowBase): number {
 	return workflow.settings?.customTelemetryTags?.length ?? 0;
+}
+
+function toTimeSavedProperties(summary: TimeSavedSummary) {
+	return {
+		time_saved_mode: summary.mode,
+		time_saved_per_execution: summary.perExecution,
+		time_saved_node_count: summary.nodeModes.once + summary.nodeModes.perItem,
+		time_saved_node_modes: { once: summary.nodeModes.once, per_item: summary.nodeModes.perItem },
+	};
 }
 
 function countNodesWithCustomTelemetryTags(nodes: INode[]): number {
@@ -98,16 +113,6 @@ function countPublishedEmptyGroups(workflow: IWorkflowDb): number {
 	return publishedVersion.nodeGroups.filter(
 		(group) => getEmptyGroupAnchor(group, publishedVersion.nodes) !== undefined,
 	).length;
-}
-
-/**
- * A policy write has no acting user when configuration bootstraps it. `user_id` builds the
- * RudderStack user, so the literal actor is reported as a source instead of as a user id.
- */
-function policyActor(updatedBy: string): { user_id?: string; source: 'user' | 'environment' } {
-	return updatedBy === 'environment'
-		? { source: 'environment' }
-		: { user_id: updatedBy, source: 'user' };
 }
 
 function policyScope(projectId: string | null): {
@@ -253,6 +258,7 @@ export class TelemetryEventRelay extends EventRelay {
 		private readonly ownershipService: OwnershipService,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly workflowHistoryRepository: WorkflowHistoryRepository,
+		private readonly userRepository: UserRepository,
 	) {
 		super(eventService);
 	}
@@ -287,12 +293,18 @@ export class TelemetryEventRelay extends EventRelay {
 			'variable-created': (event) => this.variableCreated(event),
 			'variable-updated': (event) => this.variableUpdated(event),
 			'variable-deleted': (event) => this.variableDeleted(event),
-			'node-type-policy-saved': (event) => this.nodeTypePolicySaved(event),
-			'node-type-policy-document-created': (event) => this.nodeTypePolicyDocumentCreated(event),
-			'node-type-policy-document-updated': (event) => this.nodeTypePolicyDocumentUpdated(event),
-			'node-type-policy-document-deleted': (event) => this.nodeTypePolicyDocumentDeleted(event),
-			'node-type-policy-attachments-updated': (event) =>
-				this.nodeTypePolicyAttachmentsUpdated(event),
+			'node-type-policy-saved': async (event) => await this.nodeTypePolicySaved(event),
+			'node-type-policy-document-created': async (event) =>
+				await this.nodeTypePolicyDocumentCreated(event),
+			'node-type-policy-document-updated': async (event) =>
+				await this.nodeTypePolicyDocumentUpdated(event),
+			'node-type-policy-document-deleted': async (event) =>
+				await this.nodeTypePolicyDocumentDeleted(event),
+			'node-type-policy-attachments-updated': async (event) =>
+				await this.nodeTypePolicyAttachmentsUpdated(event),
+			// Stryker disable next-line ArrowFunction: the scope deleted tests kill it; per-test coverage misses this map, which the relay builds once at setup
+			'node-type-policy-scope-deleted': async (event) =>
+				await this.nodeTypePolicyScopeDeleted(event),
 			'policy-decision-blocked': (event) => this.policyDecisionBlocked(event),
 			'external-secrets-provider-settings-saved': (event) =>
 				this.externalSecretsProviderSettingsSaved(event),
@@ -347,6 +359,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'n8n-package-export-failed': (event) => this.packageExportFailed(event),
 			'n8n-package-import-failed': (event) => this.packageImportFailed(event),
 			'workflow-saved': async (event) => await this.workflowSaved(event),
+			'workflow-imported': (event) => this.workflowImported(event),
 			'workflow-activated': async (event) => await this.workflowActivated(event),
 			'workflow-deactivated': (event) => this.workflowDeactivated(event),
 			'server-started': async () => await this.serverStarted(),
@@ -426,7 +439,11 @@ export class TelemetryEventRelay extends EventRelay {
 			'trusted-source-updated': (event) => this.trustedSourceUpdated(event),
 			'trusted-source-deleted': (event) => this.trustedSourceDeleted(event),
 			'trusted-source-healthy': (event) => this.trustedSourceHealthy(event),
+			'trusted-source-unhealthy': (event) => this.trustedSourceUnhealthy(event),
+			'sso-trusted-source-changed': (event) => this.ssoTrustedSourceChanged(event),
+			'sso-trusted-source-startup-checked': (event) => this.ssoTrustedSourceStartupChecked(event),
 			'trusted-source-first-authenticated': (event) => this.trustedSourceFirstAuthenticated(event),
+			'oidc-trusted-source-sync-failed': (event) => this.oidcTrustedSourceSyncFailed(event),
 			'app-created': (event) => this.appCreated(event),
 			'app-deleted': (event) => this.appDeleted(event),
 			'app-published': (event) => this.appPublished(event),
@@ -435,9 +452,14 @@ export class TelemetryEventRelay extends EventRelay {
 			'app-opened': (event) => this.appOpened(event),
 			'app-interacted': (event) => this.appInteracted(event),
 			'app-bindings-changed': (event) => this.appBindingsChanged(event),
+			'execution-limit-policy-saved': (event) => this.executionLimitPolicySaved(event),
+			'execution-limit-policy-assignments-updated': (event) =>
+				this.executionLimitPolicyAssignmentsUpdated(event),
 			'mcp-server-created': (event) => this.mcpServerCreated(event),
 			'mcp-server-updated': (event) => this.mcpServerUpdated(event),
 			'mcp-server-url-changed': (event) => this.mcpServerUrlChanged(event),
+			'mcp-server-published': (event) => this.mcpServerPublished(event),
+			'mcp-server-unpublished': (event) => this.mcpServerUnpublished(event),
 			'mcp-server-deleted': (event) => this.mcpServerDeleted(event),
 			'mcp-server-tool-added': (event) => this.mcpServerToolAdded(event),
 			'mcp-server-tool-updated': (event) => this.mcpServerToolUpdated(event),
@@ -445,6 +467,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'mcp-server-builder-action-failed': (event) => this.mcpServerBuilderActionFailed(event),
 			'mcp-server-tool-called': (event) => this.mcpServerToolCalled(event),
 			'mcp-server-skill-read': (event) => this.mcpServerSkillRead(event),
+			'mcp-server-file-read': (event) => this.mcpServerFileRead(event),
 			'mcp-server-agent-run-stopped': (event) => this.mcpServerAgentRunStopped(event),
 			'mcp-server-client-initialized': (event) => this.mcpServerClientInitialized(event),
 			'mcp-server-connected': (event) => this.mcpServerConnected(event),
@@ -650,6 +673,39 @@ export class TelemetryEventRelay extends EventRelay {
 
 	// #endregion
 
+	// #region Execution limits
+
+	private executionLimitPolicySaved(event: RelayEventMap['execution-limit-policy-saved']) {
+		this.telemetry.track(TELEMETRY_EVENT.EXECUTION_LIMITS.USER_SAVED_EXECUTION_LIMIT_POLICY, {
+			user_id: event.userId,
+			action: event.action,
+			policy_scope: event.policyScope,
+			policy_id: event.policyId,
+			period_unit: event.periodUnit,
+			max_executions: event.maxExecutions,
+			project_count: event.projectCount,
+			...toPublicApiProperties(event.publicApi),
+		});
+	}
+
+	private executionLimitPolicyAssignmentsUpdated(
+		event: RelayEventMap['execution-limit-policy-assignments-updated'],
+	) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.EXECUTION_LIMITS.USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS,
+			{
+				user_id: event.userId,
+				action: event.action,
+				target: event.target,
+				policy_id: event.policyId,
+				project_count: event.projectCount,
+				...toPublicApiProperties(event.publicApi),
+			},
+		);
+	}
+
+	// #endregion
+
 	// #region Custom MCP servers
 
 	private mcpServerCreated({
@@ -679,6 +735,48 @@ export class TelemetryEventRelay extends EventRelay {
 			server_id: serverId,
 			user_id: userId,
 			fields,
+			source,
+			thread_id: threadId,
+		});
+	}
+
+	private mcpServerPublished({
+		serverId,
+		projectId,
+		userId,
+		versionNumber,
+		capabilityCount,
+		changedCapabilityCount,
+		firstPublish,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-published']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_PUBLISHED_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			project_id: projectId,
+			user_id: userId,
+			version_number: versionNumber,
+			capability_count: capabilityCount,
+			changed_capability_count: changedCapabilityCount,
+			first_publish: firstPublish,
+			source,
+			thread_id: threadId,
+		});
+	}
+
+	private mcpServerUnpublished({
+		serverId,
+		projectId,
+		userId,
+		versionNumber,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-unpublished']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_UNPUBLISHED_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			project_id: projectId,
+			user_id: userId,
+			version_number: versionNumber,
 			source,
 			thread_id: threadId,
 		});
@@ -819,6 +917,8 @@ export class TelemetryEventRelay extends EventRelay {
 		clientName,
 		isCreator,
 		toolKind,
+		versionNumber,
+		isPreview,
 		workflowTrigger,
 		status,
 		errorReason,
@@ -835,6 +935,8 @@ export class TelemetryEventRelay extends EventRelay {
 			client_type: getMcpClientType(clientName),
 			is_creator: isCreator,
 			tool_kind: toolKind,
+			version_number: versionNumber,
+			is_preview: isPreview,
 			workflow_trigger: workflowTrigger,
 			status,
 			error_reason: errorReason,
@@ -857,6 +959,24 @@ export class TelemetryEventRelay extends EventRelay {
 			client_brand: getMcpClientBrand(clientName),
 			client_type: getMcpClientType(clientName),
 			skill_id: skillId,
+		});
+	}
+
+	private mcpServerFileRead({
+		serverId,
+		userId,
+		clientName,
+		fileId,
+		via,
+	}: RelayEventMap['mcp-server-file-read']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_READ_CUSTOM_MCP_SERVER_FILE, {
+			server_id: serverId,
+			user_id: userId,
+			client_name: clientName,
+			client_brand: getMcpClientBrand(clientName),
+			client_type: getMcpClientType(clientName),
+			file_id: fileId,
+			via,
 		});
 	}
 
@@ -901,6 +1021,7 @@ export class TelemetryEventRelay extends EventRelay {
 		userId,
 		clientName,
 		isCreator,
+		target,
 	}: RelayEventMap['mcp-server-connected']) {
 		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CONNECTED_TO_CUSTOM_MCP_SERVER, {
 			server_id: serverId,
@@ -909,6 +1030,7 @@ export class TelemetryEventRelay extends EventRelay {
 			client_brand: getMcpClientBrand(clientName),
 			client_type: getMcpClientType(clientName),
 			is_creator: isCreator,
+			target,
 		});
 	}
 
@@ -1202,6 +1324,44 @@ export class TelemetryEventRelay extends EventRelay {
 		});
 	}
 
+	private trustedSourceUnhealthy({ sourceId, reason }: RelayEventMap['trusted-source-unhealthy']) {
+		this.telemetry.track(TELEMETRY_EVENT.TRUSTED_SOURCES.TRUSTED_SOURCE_BECAME_UNHEALTHY, {
+			source_id: sourceId,
+			reason,
+		});
+	}
+
+	private ssoTrustedSourceChanged({
+		protocol,
+		origin,
+		sourceId,
+		change,
+	}: RelayEventMap['sso-trusted-source-changed']) {
+		this.telemetry.track(TELEMETRY_EVENT.TRUSTED_SOURCES.SSO_SETTINGS_CHANGED_TRUSTED_SOURCE, {
+			source_id: sourceId,
+			protocol,
+			origin,
+			change,
+		});
+	}
+
+	private ssoTrustedSourceStartupChecked({
+		protocol,
+		outcome,
+		reason,
+		loginEnabled,
+	}: RelayEventMap['sso-trusted-source-startup-checked']) {
+		this.telemetry.track(
+			TELEMETRY_EVENT.TRUSTED_SOURCES.INSTANCE_CHECKED_SSO_TRUSTED_SOURCE_AT_STARTUP,
+			{
+				protocol,
+				outcome,
+				reason: reason ?? null,
+				login_enabled: loginEnabled,
+			},
+		);
+	}
+
 	private trustedSourceFirstAuthenticated({
 		sourceId,
 		surface,
@@ -1213,6 +1373,18 @@ export class TelemetryEventRelay extends EventRelay {
 				surface,
 			},
 		);
+	}
+
+	private oidcTrustedSourceSyncFailed({
+		reason,
+		hadSource,
+		loginEnabled,
+	}: RelayEventMap['oidc-trusted-source-sync-failed']) {
+		this.telemetry.track(TELEMETRY_EVENT.TRUSTED_SOURCES.OIDC_TRUSTED_SOURCE_SYNC_FAILED, {
+			reason,
+			had_source: hadSource,
+			login_enabled: loginEnabled,
+		});
 	}
 
 	// #endregion
@@ -1266,7 +1438,44 @@ export class TelemetryEventRelay extends EventRelay {
 
 	// #region Node type policy
 
-	private nodeTypePolicySaved({
+	/**
+	 * A policy write has no acting user when configuration bootstraps it. `user_id` builds the
+	 * RudderStack user, so the literal actor is reported as a source instead of as a user id.
+	 * A user without the instance-wide manage scope can write only the policy of a project they
+	 * administer, so `project_admin` is correct for them.
+	 */
+	private async policyActor(
+		updatedBy: string,
+		kind: PolicyKind,
+	): Promise<{
+		user_id?: string;
+		source: 'user' | 'environment';
+		acting_as?: 'instance_admin' | 'project_admin';
+	}> {
+		if (updatedBy === 'environment') return { source: 'environment' };
+
+		const user = await this.findUserWithRole(updatedBy);
+		return {
+			user_id: updatedBy,
+			source: 'user',
+			...(user && {
+				acting_as: hasGlobalScope(user, POLICY_MANAGE_SCOPE[kind])
+					? 'instance_admin'
+					: 'project_admin',
+			}),
+		};
+	}
+
+	/** A failed read leaves out `acting_as`, so it never drops the event. */
+	private async findUserWithRole(userId: string) {
+		try {
+			return await this.userRepository.findByIdWithRole(userId);
+		} catch {
+			return null;
+		}
+	}
+
+	private async nodeTypePolicySaved({
 		updatedBy,
 		kind,
 		projectId,
@@ -1276,6 +1485,7 @@ export class TelemetryEventRelay extends EventRelay {
 		rulesAfter,
 		shadowWarningCount,
 		notLoadedWarningCount,
+		blockedByInstanceWarningCount,
 		origin,
 	}: RelayEventMap['node-type-policy-saved']) {
 		if (!isPolicyKind(kind)) return;
@@ -1290,7 +1500,7 @@ export class TelemetryEventRelay extends EventRelay {
 		this.telemetry.track(
 			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_SAVED_TYPE_AVAILABILITY_POLICY,
 			{
-				...policyActor(updatedBy),
+				...(await this.policyActor(updatedBy, kind)),
 				kind,
 				...policyScope(projectId),
 				default_action: after.defaultAction,
@@ -1302,6 +1512,7 @@ export class TelemetryEventRelay extends EventRelay {
 				previous_rule_count: rulesBefore?.length ?? null,
 				shadow_warning_count: shadowWarningCount,
 				not_loaded_warning_count: notLoadedWarningCount,
+				blocked_by_instance_warning_count: blockedByInstanceWarningCount,
 				version: after.version,
 				origin: origin ?? 'save',
 			},
@@ -1312,7 +1523,7 @@ export class TelemetryEventRelay extends EventRelay {
 	 * A composed save reports itself, and also emits a document event for the audit log. Only
 	 * the advanced document API reaches telemetry here, so one save stays one row.
 	 */
-	private nodeTypePolicyDocumentCreated({
+	private async nodeTypePolicyDocumentCreated({
 		updatedBy,
 		kind,
 		policyId,
@@ -1321,10 +1532,10 @@ export class TelemetryEventRelay extends EventRelay {
 	}: RelayEventMap['node-type-policy-document-created']) {
 		if (origin === 'composed-save') return;
 
-		this.trackPolicyDocument(updatedBy, kind, policyId, 'created', after.rules, null);
+		await this.trackPolicyDocument(updatedBy, kind, policyId, 'created', after.rules, null);
 	}
 
-	private nodeTypePolicyDocumentUpdated({
+	private async nodeTypePolicyDocumentUpdated({
 		updatedBy,
 		kind,
 		policyId,
@@ -1334,19 +1545,19 @@ export class TelemetryEventRelay extends EventRelay {
 	}: RelayEventMap['node-type-policy-document-updated']) {
 		if (origin === 'composed-save') return;
 
-		this.trackPolicyDocument(updatedBy, kind, policyId, 'updated', after.rules, before.rules);
+		await this.trackPolicyDocument(updatedBy, kind, policyId, 'updated', after.rules, before.rules);
 	}
 
-	private nodeTypePolicyDocumentDeleted({
+	private async nodeTypePolicyDocumentDeleted({
 		updatedBy,
 		kind,
 		policyId,
 		before,
 	}: RelayEventMap['node-type-policy-document-deleted']) {
-		this.trackPolicyDocument(updatedBy, kind, policyId, 'deleted', [], before.rules);
+		await this.trackPolicyDocument(updatedBy, kind, policyId, 'deleted', [], before.rules);
 	}
 
-	private trackPolicyDocument(
+	private async trackPolicyDocument(
 		updatedBy: string,
 		kind: string,
 		policyId: string,
@@ -1359,7 +1570,7 @@ export class TelemetryEventRelay extends EventRelay {
 		this.telemetry.track(
 			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_UPDATED_TYPE_AVAILABILITY_POLICY_DOCUMENT,
 			{
-				...policyActor(updatedBy),
+				...(await this.policyActor(updatedBy, kind)),
 				kind,
 				operation,
 				policy_id: policyId,
@@ -1369,7 +1580,7 @@ export class TelemetryEventRelay extends EventRelay {
 		);
 	}
 
-	private nodeTypePolicyAttachmentsUpdated({
+	private async nodeTypePolicyAttachmentsUpdated({
 		updatedBy,
 		kind,
 		projectId,
@@ -1382,13 +1593,34 @@ export class TelemetryEventRelay extends EventRelay {
 		this.telemetry.track(
 			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_UPDATED_TYPE_AVAILABILITY_POLICY_ATTACHMENTS,
 			{
-				...policyActor(updatedBy),
+				...(await this.policyActor(updatedBy, kind)),
 				kind,
 				...policyScope(projectId),
 				scope_id: scopeId,
 				attachment_count: after.attachments.length,
 				floor_attachment_count: after.attachments.filter((a) => a.isFloor).length,
 				previous_attachment_count: before.attachments.length,
+			},
+		);
+	}
+
+	/** Only a project scope can be deleted, so the event always names its project. */
+	private async nodeTypePolicyScopeDeleted({
+		updatedBy,
+		kind,
+		projectId,
+		before,
+	}: RelayEventMap['node-type-policy-scope-deleted']) {
+		if (!isPolicyKind(kind)) return;
+
+		this.telemetry.track(
+			TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_DELETED_TYPE_AVAILABILITY_POLICY,
+			{
+				...(await this.policyActor(updatedBy, kind)),
+				kind,
+				project_id: projectId,
+				default_action: before.defaultAction,
+				...countRuleActions(flattenRules(before.attachments)),
 			},
 		);
 	}
@@ -1426,6 +1658,7 @@ export class TelemetryEventRelay extends EventRelay {
 			credential_type: event.credentialType,
 			consumer_node_type: event.consumerNodeType,
 			project_id: event.projectId,
+			project_type: event.projectType,
 		});
 	}
 
@@ -1508,6 +1741,7 @@ export class TelemetryEventRelay extends EventRelay {
 
 	private publicApiInvoked({
 		userId,
+		userKind,
 		route,
 		result,
 		apiVersion,
@@ -1516,6 +1750,7 @@ export class TelemetryEventRelay extends EventRelay {
 	}: RelayEventMap['public-api-invoked']) {
 		this.telemetry.trackPublicApiInvocation({
 			user_id: userId,
+			user_kind: userKind,
 			route,
 			result,
 			api_version: apiVersion,
@@ -2046,8 +2281,18 @@ export class TelemetryEventRelay extends EventRelay {
 			otel_workflow_custom_tags_count: countWorkflowCustomTelemetryTags(workflow),
 			otel_nodes_with_custom_tags_count: countNodesWithCustomTelemetryTags(workflow.nodes),
 			otel_node_custom_tags_count: countNodeCustomTelemetryTags(workflow.nodes),
+			...toTimeSavedProperties(summarizeTimeSaved(workflow)),
 			uiContext,
 			source,
+		});
+	}
+
+	private workflowImported({ workflowId, userId, timeSaved }: RelayEventMap['workflow-imported']) {
+		this.telemetry.track(TELEMETRY_EVENT.WORKFLOW.INSTANCE_IMPORTED_WORKFLOW, {
+			user_id: userId,
+			workflow_id: workflowId,
+			source: 'source-control',
+			...toTimeSavedProperties(timeSaved),
 		});
 	}
 
@@ -2245,6 +2490,11 @@ export class TelemetryEventRelay extends EventRelay {
 			agents_created: counts.agents.created,
 			agents_updated: counts.agents.updated,
 			agents_skipped: counts.agents.skipped,
+			skills_created: counts.skills?.created ?? 0,
+			skills_updated: counts.skills?.updated ?? 0,
+			skills_unchanged: counts.skills?.unchanged ?? 0,
+			skills_skipped: counts.skills?.skipped ?? 0,
+			skills_deleted: counts.skills?.deleted ?? 0,
 			workflow_id_policy: options.workflowIdPolicy,
 			credential_matching_mode: options.credentialMatchingMode,
 			credential_missing_mode: options.credentialMissingMode,
@@ -2438,6 +2688,7 @@ export class TelemetryEventRelay extends EventRelay {
 			otel_workflow_custom_tags_count: countWorkflowCustomTelemetryTags(workflow),
 			otel_nodes_with_custom_tags_count: countNodesWithCustomTelemetryTags(workflow.nodes),
 			otel_node_custom_tags_count: countNodeCustomTelemetryTags(workflow.nodes),
+			...toTimeSavedProperties(summarizeTimeSaved(workflow)),
 			source,
 		});
 	}
@@ -2858,7 +3109,7 @@ export class TelemetryEventRelay extends EventRelay {
 
 			// Location settings
 			timezone: this.globalConfig.generic.timezone,
-			default_locale: this.globalConfig.defaultLocale,
+			default_locale: this.globalConfig.localization.defaultLocale,
 
 			// Feature settings
 			personalization_enabled: this.globalConfig.personalization.enabled,
@@ -3176,8 +3427,11 @@ export class TelemetryEventRelay extends EventRelay {
 		targetUserOldStatus,
 		migrationStrategy,
 		targetUserId,
+		targetUserKind,
 		migrationUserId,
 	}: RelayEventMap['user-deleted']) {
+		// Telemetry of service accounts has its own ticket.
+		if (targetUserKind === 'service') return;
 		this.telemetry.track('User deleted user', {
 			// A system deletion, for example by SCIM, has no acting user.
 			// RudderStack then gets the event under the instance id, PostHog
@@ -3254,13 +3508,19 @@ export class TelemetryEventRelay extends EventRelay {
 		this.telemetry.track(TELEMETRY_EVENT.AUTH.USER_LOGGED_OUT, { user_id: user.id });
 	}
 
-	private userLoggedIn({ user, authenticationMethod, usedMfa }: RelayEventMap['user-logged-in']) {
+	private userLoggedIn({
+		user,
+		authenticationMethod,
+		usedMfa,
+		ssoLoginPath,
+	}: RelayEventMap['user-logged-in']) {
 		// The embedded editor signs in through token exchange and reports its own events.
 		if (authenticationMethod === 'token-exchange') return;
 		this.telemetry.track(TELEMETRY_EVENT.AUTH.USER_LOGGED_IN, {
 			user_id: user.id,
 			authentication_method: authenticationMethod,
 			used_mfa: usedMfa ?? false,
+			...(ssoLoginPath && { sso_login_path: ssoLoginPath }),
 		});
 	}
 
@@ -3921,12 +4181,23 @@ export class TelemetryEventRelay extends EventRelay {
 		activeState,
 		workflowCount,
 		separate,
+		userId,
+		workflows,
 	}: RelayEventMap['server-cli-import']) {
 		this.telemetry.track('User imported workflows via server cli', {
 			active_state: activeState,
 			workflow_count: workflowCount,
 			separate,
 		});
+
+		for (const { workflowId, timeSaved } of workflows) {
+			this.telemetry.track(TELEMETRY_EVENT.WORKFLOW.INSTANCE_IMPORTED_WORKFLOW, {
+				user_id: userId,
+				workflow_id: workflowId,
+				source: 'cli',
+				...toTimeSavedProperties(timeSaved),
+			});
+		}
 	}
 
 	private serverCliExportCommand({

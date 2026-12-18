@@ -4,7 +4,7 @@ import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
 	N8nAvatar,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nIcon,
 	N8nIconButton,
 	N8nSegmentControl,
@@ -108,7 +108,7 @@ const workflowPickerItems = computed<ComboboxItem[]>(() =>
 		.map(({ id, name }) => ({
 			value: id,
 			label: name,
-			icon: 'workflow',
+			icon: { type: 'icon', value: 'workflow' },
 			disabled: reservedWorkflows.value.has(id),
 			// Keep the menu open so users can add several workflows in a row.
 			onSelect: (event: Event) => {
@@ -540,11 +540,11 @@ onBeforeRouteUpdate(async (to, from) => {
 					</N8nSettingsRowGroup>
 					<N8nSettingsRowGroup v-if="form.scope === 'selected'">
 						<N8nSettingsRow layout="custom">
-							<N8nCombobox2
+							<N8nCombobox
 								id="self-healing-workflows"
 								v-model:open="workflowPickerOpen"
 								model-value=""
-								icon="search"
+								:icon="{ type: 'icon', value: 'search' }"
 								open-on-click
 								:class="$style.searchPicker"
 								:items="workflowPickerItems"
@@ -559,7 +559,7 @@ onBeforeRouteUpdate(async (to, from) => {
 										i18n.baseText('selfHealing.config.workflowReserved')
 									}}</N8nText>
 								</template>
-							</N8nCombobox2>
+							</N8nCombobox>
 						</N8nSettingsRow>
 						<N8nSettingsRow
 							v-for="workflow in selectedWorkflows"
@@ -594,7 +594,7 @@ onBeforeRouteUpdate(async (to, from) => {
 				>
 					<N8nSettingsRowGroup>
 						<N8nSettingsRow layout="custom">
-							<N8nCombobox2
+							<N8nCombobox
 								id="self-healing-reviewers"
 								model-value=""
 								open-on-click
@@ -618,7 +618,7 @@ onBeforeRouteUpdate(async (to, from) => {
 										size="small"
 									/>
 								</template>
-							</N8nCombobox2>
+							</N8nCombobox>
 							<N8nText v-if="!hasReviewers" size="small" color="text-light" :class="$style.hint">{{
 								i18n.baseText('selfHealing.config.noReviewers')
 							}}</N8nText>

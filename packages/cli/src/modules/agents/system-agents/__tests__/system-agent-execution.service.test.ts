@@ -1,7 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { SerializableAgentState, Workspace } from '@n8n/agents';
-import { resolveModelCapabilities, type AgentSseEvent } from '@n8n/api-types';
+import {
+	resolveModelCapabilities,
+	type AgentBackgroundJobSignal,
+	type AgentSseEvent,
+} from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
 import type { TransactionRunner, User } from '@n8n/db';
 import { ConflictError, NotFoundError, UserError } from '@n8n/errors';
@@ -10,17 +14,22 @@ import { FileNotFoundError } from 'n8n-core';
 import { Readable } from 'node:stream';
 
 import type { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
+import type { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import type { AgentChatAttachmentService } from '../../agent-chat-attachment.service';
 import type { AgentChatExecutionService } from '../../agent-chat-execution.service';
 import type { AgentRunTracingService } from '../../agent-run-tracing.service';
+import type { AgentBackgroundJobService } from '../../background/agent-background-job.service';
+import type { CloudBrowserAvailabilityService } from '../../cloud-browser/cloud-browser-availability.service';
+import type { CloudBrowserSessionManager } from '../../cloud-browser/cloud-browser-session-manager';
 import { AgentConversationStateService } from '../../agent-conversation-state.service';
 import { AgentFormattedTurnError } from '../../agent-formatted-turn.error';
 import type { AgentExecutionService } from '../../agent-execution.service';
 import type { AgentFileBridge } from '../../agent-file-bridge.service';
 import type { AgentSandboxFilesService } from '../../agent-sandbox-files.service';
 import { toChatErrorEvent } from '../../agent-sse-stream';
+import { hashAgentSandboxPrincipal } from '../../agent-sandbox-principal';
 import { AgentTurnAlreadyRunningError } from '../../agent-turn-already-running.error';
 import type {
 	AgentMessageQueueService,
@@ -30,7 +39,10 @@ import type {
 	AgentTurnExecutionService,
 	AgentTurnRequest,
 } from '../../agent-turn-execution.service';
+import { AgentsCredentialProvider } from '../../adapters/agents-credential-provider';
+import type { SubAgentBackgroundRunner } from '../../background/sub-agent-background-runner';
 import type { AgentChatAttachment } from '../../entities/agent-chat-attachment.entity';
+import type { AgentBackgroundJob } from '../../entities/agent-background-job.entity';
 import type { AgentExecutionThread } from '../../entities/agent-execution-thread.entity';
 import { ExecutionRecorder, type TimelineEvent } from '../../execution-recorder';
 import type { N8NCheckpointStorage } from '../../integrations/n8n-checkpoint-storage';
@@ -46,6 +58,7 @@ import type { AgentTurnFinalizeOutcome, FormattedTurnError } from '../../types/a
 import { systemChatMemoryResourceId } from '../../utils/agent-memory-scope';
 import { executionToMessagesDto } from '../../utils/execution-to-message-mapper';
 import { SystemAgentExecutionService } from '../system-agent-execution.service';
+import type { SystemAgentRegistrationService } from '../system-agent-registration.service';
 import { SystemAgentRegistry } from '../system-agent-registry';
 import type {
 	SystemAgentProvider,
@@ -122,10 +135,12 @@ function setup(
 	checkpointStorage.getStorage.mockReturnValue(agentCheckpointStore);
 	const threadGrants = mock<AgentThreadGrantRepository>();
 	const sandboxFiles = mock<AgentSandboxFilesService>({ maxImportBytes: 200 * 1024 * 1024 });
-	sandboxFiles.isEnabled.mockResolvedValue(false);
 	const fileBridge = mock<AgentFileBridge>();
 	const binaryDataAccess = mock<BinaryDataAccessService>();
 	binaryDataAccess.assertIsAllowed.mockRejectedValue(new Error('not allowed'));
+	const backgroundRunner = mock<SubAgentBackgroundRunner>();
+	const registration = mock<SystemAgentRegistrationService>();
+	const credentialsService = mock<CredentialsService>();
 	attachmentService.findSystemAgentThreadFileByBinary.mockResolvedValue(null);
 
 	const onChunk = vi.fn();
@@ -146,6 +161,7 @@ function setup(
 	const provider = {
 		agentId: AGENT_ID,
 		name: 'Test Assistant',
+		visibility: 'user',
 		authorizeUser: vi.fn(async (_user: User) => true),
 		authorize: vi.fn(async (_user: User, _projectId: string) => true),
 		prepareTurn: vi.fn(async (_turn: SystemAgentTurn<TestLease>) => handle),
@@ -153,6 +169,15 @@ function setup(
 			async (_user: User, _error: unknown): Promise<FormattedTurnError | undefined> => undefined,
 		),
 		normalizeResumeData: vi.fn((data: unknown) => ({ normalized: data })),
+		isCloudBrowserEnabled: vi.fn(async (_agentId: string) => true),
+		usesSandboxFiles: vi.fn(async () => false),
+		subAgents: [
+			{
+				id: 'sub-agent-1',
+				name: 'Sub-agent',
+				config: { name: 'Sub-agent', model: '', instructions: 'Do the task.' },
+			},
+		],
 		...(workspace ? { workspace } : {}),
 	} satisfies SystemAgentProvider<TestLease>;
 	registry.register(provider);
@@ -171,6 +196,10 @@ function setup(
 	const logger = mock<Logger>();
 	const agentRunTracing = mock<AgentRunTracingService>();
 	agentRunTracing.build.mockResolvedValue(undefined);
+	const backgroundJobService = mock<AgentBackgroundJobService>();
+	const cloudBrowserAvailability = mock<CloudBrowserAvailabilityService>();
+	cloudBrowserAvailability.isSupportedOnInstance.mockReturnValue(true);
+	const cloudBrowserSessions = mock<CloudBrowserSessionManager>();
 	const service = new SystemAgentExecutionService(
 		logger,
 		registry,
@@ -190,13 +219,22 @@ function setup(
 		sandboxFiles,
 		fileBridge,
 		binaryDataAccess,
+		backgroundRunner,
+		registration,
+		credentialsService,
 		agentRunTracing,
+		cloudBrowserAvailability,
+		backgroundJobService,
+		cloudBrowserSessions,
 	);
 
 	return {
 		service,
 		logger,
 		agentRunTracing,
+		backgroundJobService,
+		cloudBrowserAvailability,
+		cloudBrowserSessions,
 		provider,
 		handle,
 		onChunk,
@@ -219,6 +257,8 @@ function setup(
 		sandboxFiles,
 		fileBridge,
 		binaryDataAccess,
+		backgroundRunner,
+		registration,
 	};
 }
 
@@ -281,6 +321,7 @@ describe('SystemAgentExecutionService', () => {
 				message: 'hello',
 				options: { runId: 'run-1', timeZone: 'Europe/Helsinki' },
 				hidden: true,
+				backgroundJobSignal: { tasks: [] },
 			});
 
 			expect(provider.authorize).toHaveBeenCalledWith(user, 'project-1');
@@ -297,6 +338,7 @@ describe('SystemAgentExecutionService', () => {
 					resourceId: 'system-chat:user-1',
 					options: { runId: 'run-1', timeZone: 'Europe/Helsinki' },
 					hidden: true,
+					backgroundJobSignal: { tasks: [] },
 				},
 			});
 		});
@@ -578,6 +620,243 @@ describe('SystemAgentExecutionService', () => {
 		});
 	});
 
+	describe('resumeBackgroundJob', () => {
+		const job = (subAgentId: string | null) =>
+			mock<AgentBackgroundJob>({ id: 'job-1', subAgentId, childThreadId: 'child-1' });
+		const thread = {
+			id: 'thread-1',
+			agentId: AGENT_ID,
+			projectId: 'project-1',
+		} as AgentExecutionThread;
+
+		it('runs the job on with the answer, as the parent turn started it', async () => {
+			const { service, backgroundRunner } = setup();
+			const suspended = job('sub-agent-1');
+
+			await service.resumeBackgroundJob({
+				user,
+				thread,
+				job: suspended,
+				toolCallId: 'token-1',
+				resumeData: { approved: true },
+			});
+
+			expect(backgroundRunner.resume).toHaveBeenCalledWith(
+				suspended,
+				{ token: 'token-1', resumeData: { normalized: { approved: true } } },
+				{
+					projectId: 'project-1',
+					parentAgentId: AGENT_ID,
+					credentialProvider: expect.any(AgentsCredentialProvider),
+					runType: 'production',
+					user,
+				},
+			);
+		});
+
+		it('refuses a job without a sub-agent', async () => {
+			const { service, backgroundRunner } = setup();
+
+			await expect(
+				service.resumeBackgroundJob({
+					user,
+					thread,
+					job: job(null),
+					toolCallId: 'token-1',
+					resumeData: { approved: true },
+				}),
+			).rejects.toThrow('This background approval is no longer available');
+			expect(backgroundRunner.resume).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('listRunningBackgroundJobs', () => {
+		it('lists the jobs of the thread that have not ended', async () => {
+			const { service, provider, backgroundJobService } = setup([textChunk]);
+			const jobOf = (id: string, status: AgentBackgroundJob['status']) =>
+				mock<Awaited<ReturnType<AgentBackgroundJobService['listCurrentGroupForThread']>>[number]>({
+					id,
+					title: `Task ${id}`,
+					status,
+				});
+			backgroundJobService.listCurrentGroupForThread.mockResolvedValue([
+				jobOf('running', 'running'),
+				jobOf('suspended', 'suspended'),
+				jobOf('paused', 'paused'),
+				jobOf('completed', 'completed'),
+				jobOf('failed', 'failed'),
+				jobOf('cancelled', 'cancelled'),
+			]);
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(turn.listRunningBackgroundJobs()).resolves.toEqual([
+				{ id: 'running', title: 'Task running' },
+				{ id: 'suspended', title: 'Task suspended' },
+				{ id: 'paused', title: 'Task paused' },
+			]);
+			expect(backgroundJobService.listCurrentGroupForThread).toHaveBeenCalledWith(
+				AGENT_ID,
+				'thread-1',
+				{ includePaused: true },
+			);
+		});
+
+		it('lists no jobs when they cannot be read, so the turn continues', async () => {
+			const { service, provider, backgroundJobService } = setup([textChunk]);
+			backgroundJobService.listCurrentGroupForThread.mockRejectedValue(new Error('db down'));
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(turn.listRunningBackgroundJobs()).resolves.toEqual([]);
+		});
+	});
+
+	describe('startBackgroundJob', () => {
+		const request = { subAgentId: 'sub-agent-1', title: 'Find the price', goal: 'Open the page' };
+
+		it('starts a job for an instance sub-agent under the turn', async () => {
+			const { service, provider, backgroundRunner, registration } = setup([textChunk]);
+			backgroundRunner.spawn.mockResolvedValue({
+				status: 'started',
+				jobId: 'job-1',
+				childThreadId: 'job-thread-1',
+			});
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			const receipt = await turn.startBackgroundJob({ ...request, context: 'Use EUR' });
+
+			expect(receipt).toEqual({ status: 'started', jobId: 'job-1', childThreadId: 'job-thread-1' });
+			expect(registration.ensureInstanceAgent).toHaveBeenCalledWith(
+				'sub-agent-1',
+				'Sub-agent',
+				{ name: 'Sub-agent', model: '', instructions: 'Do the task.' },
+				'first-use',
+			);
+			expect(backgroundRunner.spawn).toHaveBeenCalledWith(
+				{
+					subAgentId: 'sub-agent-1',
+					source: { agentId: 'sub-agent-1' },
+					taskName: 'Find the price',
+					goal: 'Open the page',
+					context: 'Use EUR',
+					parentThreadId: 'thread-1',
+					parentResourceId: 'system-chat:user-1',
+					parentSandboxPrincipalHash: hashAgentSandboxPrincipal({
+						type: 'project-session',
+						projectId: 'project-1',
+						sessionId: 'thread-1',
+					}),
+					sourceExecutionId: 'exec-1',
+					parentExecutionId: 'exec-1',
+				},
+				{
+					projectId: 'project-1',
+					parentAgentId: AGENT_ID,
+					credentialProvider: expect.any(AgentsCredentialProvider),
+					runType: 'production',
+					user,
+				},
+			);
+		});
+
+		const allowedCredentials = {
+			projectId: 'project-1',
+			credentials: [{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] }],
+		};
+
+		it('lets the cloud browser of the job create the credentials of the request', async () => {
+			const { service, provider, backgroundRunner, cloudBrowserSessions } = setup([textChunk]);
+			backgroundRunner.spawn.mockResolvedValue({
+				status: 'started',
+				jobId: 'job-1',
+				childThreadId: 'job-thread-1',
+			});
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await turn.startBackgroundJob({
+				...request,
+				cloudBrowserAllowedCredentials: allowedCredentials,
+			});
+
+			expect(cloudBrowserSessions.setAllowedCredentials).toHaveBeenCalledWith(
+				'job-thread-1',
+				allowedCredentials,
+			);
+		});
+
+		it('keeps no credentials for a job that did not start', async () => {
+			const { service, provider, backgroundRunner, cloudBrowserSessions } = setup([textChunk]);
+			backgroundRunner.spawn.mockResolvedValue({ status: 'limit-reached' });
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await turn.startBackgroundJob({
+				...request,
+				cloudBrowserAllowedCredentials: allowedCredentials,
+			});
+
+			expect(cloudBrowserSessions.setAllowedCredentials).not.toHaveBeenCalled();
+		});
+
+		it('refuses a sub-agent that the provider does not declare', async () => {
+			const { service, provider, backgroundRunner, registration } = setup([textChunk]);
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(
+				turn.startBackgroundJob({ ...request, subAgentId: 'other-instance-agent' }),
+			).rejects.toThrow(NotFoundError);
+			expect(registration.ensureInstanceAgent).not.toHaveBeenCalled();
+			expect(backgroundRunner.spawn).not.toHaveBeenCalled();
+		});
+
+		it('starts no job when the row of the sub-agent cannot be made', async () => {
+			const { service, provider, backgroundRunner, registration } = setup([textChunk]);
+			registration.ensureInstanceAgent.mockRejectedValue(new Error('project agent'));
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await expect(turn.startBackgroundJob(request)).rejects.toThrow('project agent');
+			expect(backgroundRunner.spawn).not.toHaveBeenCalled();
+		});
+
+		it('links a job of a resume turn to the execution of that turn', async () => {
+			const context = setup([textChunk]);
+			const { service, provider, backgroundRunner } = context;
+			context.checkpointStorage.findSuspendedForThread.mockResolvedValue(
+				suspendedCheckpoint() as never,
+			);
+			context.turnExecutionService.execute.mockImplementation(async function* (config) {
+				await config.prepare();
+				config.onExecutionStarted?.('exec-2', 'thread-1', []);
+				yield textChunk;
+			});
+			backgroundRunner.spawn.mockResolvedValue({
+				status: 'started',
+				jobId: 'job-1',
+				childThreadId: 'job-thread-1',
+			});
+			const { done } = await service.resume({
+				agentId: AGENT_ID,
+				user,
+				threadId: 'thread-1',
+				resumeData: { approved: true },
+			});
+			await done;
+			const turn = provider.prepareTurn.mock.calls[0][0];
+
+			await turn.startBackgroundJob(request);
+
+			expect(backgroundRunner.spawn).toHaveBeenCalledWith(
+				expect.objectContaining({ sourceExecutionId: 'exec-2', parentExecutionId: 'exec-2' }),
+				expect.anything(),
+			);
+		});
+	});
+
 	describe('consume', () => {
 		it('prepares the turn and runs the provider handle on the Agents runtime', async () => {
 			const {
@@ -784,13 +1063,44 @@ describe('SystemAgentExecutionService', () => {
 			expect(threadGrants.revoke).toHaveBeenCalledWith('thread-1', 'tool:run');
 		});
 
-		it('gives the turn the sandbox files of project agents only when their flag is on', async () => {
+		it.each([true, false])(
+			'tells the turn whether it can run the cloud browser (%s)',
+			async (supported) => {
+				const { service, provider, cloudBrowserAvailability } = setup([textChunk]);
+				cloudBrowserAvailability.isSupportedOnInstance.mockReturnValue(supported);
+
+				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+				expect(provider.prepareTurn.mock.calls[0][0].cloudBrowserSupported).toBe(supported);
+			},
+		);
+
+		it('does not check the instance for a provider that cannot turn the cloud browser on', async () => {
+			const { service, provider, cloudBrowserAvailability } = setup([textChunk]);
+			Object.assign(provider, { isCloudBrowserEnabled: undefined });
+
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+			expect(provider.prepareTurn.mock.calls[0][0].cloudBrowserSupported).toBe(false);
+			expect(cloudBrowserAvailability.isSupportedOnInstance).not.toHaveBeenCalled();
+		});
+
+		it('gives the turn the sandbox files of project agents only when the provider uses them', async () => {
 			const off = setup([textChunk]);
+			// The flag of project agents does not decide for a system agent.
+			off.sandboxFiles.isEnabled.mockResolvedValue(true);
 			await off.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 			expect(off.provider.prepareTurn.mock.calls[0][0].sandboxFiles).toBeUndefined();
 
+			// The hook is optional: a provider without it gets none.
+			const withoutHook = setup([textChunk]);
+			withoutHook.sandboxFiles.isEnabled.mockResolvedValue(true);
+			Reflect.deleteProperty(withoutHook.provider, 'usesSandboxFiles');
+			await withoutHook.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+			expect(withoutHook.provider.prepareTurn.mock.calls[0][0].sandboxFiles).toBeUndefined();
+
 			const on = setup([textChunk]);
-			on.sandboxFiles.isEnabled.mockResolvedValue(true);
+			on.provider.usesSandboxFiles.mockResolvedValue(true);
 			await on.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 			// The import cap of project agents, N8N_AGENTS_FILES_MAX_IMPORT_MB.
 			expect(on.provider.prepareTurn.mock.calls[0][0].sandboxFiles).toEqual({
@@ -806,7 +1116,7 @@ describe('SystemAgentExecutionService', () => {
 
 			async function importFilesOfTurn() {
 				const context = setup([textChunk]);
-				context.sandboxFiles.isEnabled.mockResolvedValue(true);
+				context.provider.usesSandboxFiles.mockResolvedValue(true);
 				await context.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 				const { sandboxFiles } = context.provider.prepareTurn.mock.calls[0][0];
 				if (!sandboxFiles) throw new Error('expected sandbox files');
@@ -891,7 +1201,7 @@ describe('SystemAgentExecutionService', () => {
 
 			async function storeOutputOfTurn() {
 				const context = setup([textChunk]);
-				context.sandboxFiles.isEnabled.mockResolvedValue(true);
+				context.provider.usesSandboxFiles.mockResolvedValue(true);
 				await context.service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 				const sandboxFiles = context.provider.prepareTurn.mock.calls[0][0].sandboxFiles;
 				if (!sandboxFiles) throw new Error('expected the sandbox files of the turn');
@@ -1047,8 +1357,8 @@ describe('SystemAgentExecutionService', () => {
 			});
 
 			it('lists the files of the thread in the scope that a read by id uses, with their origin', async () => {
-				const { service, provider, sandboxFiles, attachmentService } = setup([textChunk]);
-				sandboxFiles.isEnabled.mockResolvedValue(true);
+				const { service, provider, attachmentService } = setup([textChunk]);
+				provider.usesSandboxFiles.mockResolvedValue(true);
 				await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
 				const turnFiles = provider.prepareTurn.mock.calls[0][0].sandboxFiles;
 				const file = {
@@ -2641,7 +2951,10 @@ describe('SystemAgentExecutionService', () => {
 	});
 	describe('hidden turns', () => {
 		it('runs a hidden queued message like any other system turn', async () => {
-			const { service, provider, prepared } = setup([textChunk]);
+			const { service, provider, prepared, turnExecutionService } = setup([textChunk]);
+			const backgroundJobSignal = {
+				tasks: [{ id: 'job-1', title: 'Read page title', kind: 'subagent', status: 'completed' }],
+			} satisfies AgentBackgroundJobSignal;
 			const claim = claimFor({ followUp: true });
 			claim.payload = {
 				kind: 'system',
@@ -2649,6 +2962,7 @@ describe('SystemAgentExecutionService', () => {
 				resourceId: 'system-chat:user-1',
 				options: { followUp: true },
 				hidden: true,
+				backgroundJobSignal,
 			};
 
 			await service.consume(claim, user, new AbortController().signal, vi.fn());
@@ -2657,6 +2971,10 @@ describe('SystemAgentExecutionService', () => {
 				expect.objectContaining({ type: 'start', options: { followUp: true } }),
 			);
 			expect(prepared[0]).toMatchObject({ type: 'start', input: 'model input' });
+			// The recorder turns the signal into the step that the chat shows.
+			expect(turnExecutionService.execute).toHaveBeenCalledWith(
+				expect.objectContaining({ backgroundJobSignal }),
+			);
 		});
 	});
 
@@ -2708,6 +3026,8 @@ describe('SystemAgentExecutionService', () => {
 				executionId: 'exec-2',
 				userId: 'user-1',
 				surface: 'system',
+				// Background jobs of the thread keep running.
+				scope: 'foreground',
 			});
 		});
 

@@ -27,6 +27,9 @@ on:
       - '.github/workflows/build-windows.yml'
       - '.github/actions/setup-nodejs/**'
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: windows-latest

@@ -3,6 +3,7 @@ import {
 	applyForwardedChildChunk,
 	emptyChildTrace,
 	settleChildTrace,
+	unwrapToolCatalogCall,
 	WORKFLOW_WAIT_SUSPEND_TYPE,
 	type PersistedChildTrace,
 	type AgentBackgroundJobSignal,
@@ -43,11 +44,9 @@ function resolveTemplatesInValue(value: unknown, llmArgs: Record<string, unknown
 	if (typeof value === 'string') return resolveTemplatesInString(value, llmArgs);
 	if (Array.isArray(value)) return value.map((v) => resolveTemplatesInValue(v, llmArgs));
 	if (value !== null && typeof value === 'object') {
-		const out: Record<string, unknown> = {};
-		for (const [k, v] of Object.entries(value)) {
-			out[k] = resolveTemplatesInValue(v, llmArgs);
-		}
-		return out;
+		return Object.fromEntries(
+			Object.entries(value).map(([k, v]) => [k, resolveTemplatesInValue(v, llmArgs)]),
+		);
 	}
 	return value;
 }
@@ -136,7 +135,7 @@ function lookupJsonPath(root: Record<string, unknown>, dottedPath: string): unkn
 	let cur: unknown = root;
 	for (const seg of segments) {
 		if (cur === null || cur === undefined) return undefined;
-		if (typeof cur !== 'object') return undefined;
+		if (typeof cur !== 'object' || !Object.hasOwn(cur, seg)) return undefined;
 		cur = (cur as Record<string, unknown>)[seg];
 	}
 	return cur;
@@ -193,10 +192,12 @@ function sanitizeExecutionLogValue(value: unknown, seen = new WeakSet<object>())
 	if (seen.has(value)) return CIRCULAR_VALUE;
 	seen.add(value);
 
-	const sanitized: Record<string, unknown> = {};
-	for (const [key, item] of Object.entries(value)) {
-		sanitized[key] = isSensitiveKey(key) ? REDACTED_VALUE : sanitizeExecutionLogValue(item, seen);
-	}
+	const sanitized = Object.fromEntries(
+		Object.entries(value).map(([key, item]) => [
+			key,
+			isSensitiveKey(key) ? REDACTED_VALUE : sanitizeExecutionLogValue(item, seen),
+		]),
+	);
 
 	seen.delete(value);
 	return sanitized;
@@ -768,15 +769,18 @@ export class ExecutionRecorder {
 		this.flushReasoningBuffer();
 		this.flushTextBuffer();
 
-		const recordedInput = sanitizeExecutionLogValue(input);
+		const { toolName: effectiveName, args: effectiveInput } = unwrapToolCatalogCall(name, input);
+		const recordedInput = sanitizeExecutionLogValue(effectiveInput);
 
-		const entry = this.registry.get(name);
+		const entry = this.registry.get(effectiveName);
 		// Resolve both `$fromAI(...)` placeholders and simple `={{ $json.x }}`
 		// references in nodeParameters using the LLM's args, so the timeline
 		// shows the values the node would have run with (e.g. the actual
 		// prompt text) rather than raw template strings.
 		const llmArgs =
-			input !== null && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+			effectiveInput !== null && typeof effectiveInput === 'object'
+				? (effectiveInput as Record<string, unknown>)
+				: {};
 		const resolvedNodeParameters =
 			entry?.nodeParameters !== undefined
 				? sanitizeExecutionLogRecord(resolveTemplatesInValue(entry.nodeParameters, llmArgs))
@@ -784,7 +788,7 @@ export class ExecutionRecorder {
 		this.timeline.push({
 			type: 'tool-call',
 			kind: entry?.kind ?? 'tool',
-			name,
+			name: effectiveName,
 			toolCallId,
 			input: recordedInput,
 			output: undefined as unknown,

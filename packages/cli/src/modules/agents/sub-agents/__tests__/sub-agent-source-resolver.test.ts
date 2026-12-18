@@ -1,6 +1,6 @@
 import type { ToolDescriptor } from '@n8n/agents';
 import { type AgentJsonConfig } from '@n8n/api-types';
-import { UnexpectedError, UserError } from '@n8n/errors';
+import { NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
 import type { Mocked } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -444,6 +444,90 @@ describe('SubAgentSourceResolver', () => {
 			);
 
 			expect(result.source.config.skills).toEqual(pinnedRefs);
+		});
+	});
+
+	describe('instance sub-agent', () => {
+		// The model comes from the system agent that delegates to it.
+		const instanceConfig: AgentJsonConfig = {
+			name: 'Instance Helper',
+			model: '',
+			instructions: 'Do the task.',
+			skills: [],
+		};
+		const instanceAgent = () =>
+			makeAgent({ projectId: null, schema: instanceConfig, activeVersion: null });
+
+		it('resolves the stored config without a model or a credential', async () => {
+			agentRepository.findInstanceAgentById.mockResolvedValue(instanceAgent());
+
+			const result = await resolver.resolveInstanceAgentForRuntime(agentId);
+
+			expect(result.source).toEqual({ sourceId: agentId, config: instanceConfig });
+			expect(agentRepository.findInstanceAgentById).toHaveBeenCalledWith(agentId);
+			expect(agentRepository.findByIdAndProjectId).not.toHaveBeenCalled();
+		});
+
+		it('reads a saved background configuration without a model or a credential', async () => {
+			agentRepository.findInstanceAgentById.mockResolvedValue(instanceAgent());
+			const saved = { ...instanceConfig, instructions: 'The version the run started with.' };
+
+			const result = await resolver.resolveInstanceAgentForRuntime(
+				agentId,
+				JSON.stringify({
+					source: { sourceId: agentId, config: saved },
+					toolDescriptors: {},
+					toolCodeByName: {},
+					skills: {},
+				}),
+			);
+
+			expect(result.source.config).toEqual(saved);
+		});
+
+		it('rejects a saved background configuration of another agent', async () => {
+			agentRepository.findInstanceAgentById.mockResolvedValue(instanceAgent());
+
+			await expect(
+				resolver.resolveInstanceAgentForRuntime(
+					agentId,
+					JSON.stringify({ source: { sourceId: 'other-agent', config: instanceConfig } }),
+				),
+			).rejects.toThrow(UserError);
+		});
+
+		it('takes the service account from the row', async () => {
+			agentRepository.findInstanceAgentById.mockResolvedValue(
+				makeAgent({ projectId: null, schema: instanceConfig, identityId: 'sa-1' }),
+			);
+
+			const result = await resolver.resolveInstanceAgentForRuntime(agentId);
+
+			expect(result.agentServiceAccountId).toBe('sa-1');
+		});
+
+		it('rejects an instance agent that does not exist', async () => {
+			agentRepository.findInstanceAgentById.mockResolvedValue(null);
+
+			await expect(resolver.resolveInstanceAgentForRuntime(agentId)).rejects.toThrow(NotFoundError);
+		});
+
+		it('rejects an instance agent without a stored config', async () => {
+			agentRepository.findInstanceAgentById.mockResolvedValue(
+				makeAgent({ projectId: null, schema: null, activeVersion: null }),
+			);
+
+			await expect(resolver.resolveInstanceAgentForRuntime(agentId)).rejects.toThrow(UserError);
+		});
+
+		it('is not returned by the project sub-agent path', async () => {
+			agentRepository.findByIdAndProjectId.mockResolvedValue(null);
+			agentRepository.findInstanceAgentById.mockResolvedValue(instanceAgent());
+
+			await expect(resolver.resolveForRuntime({ agentId }, { projectId })).rejects.toThrow(
+				NotFoundError,
+			);
+			expect(agentRepository.findInstanceAgentById).not.toHaveBeenCalled();
 		});
 	});
 

@@ -34,6 +34,7 @@ import {
 	PROMOTION_KEY_COMMENT,
 	STALE_GIT_LOCK_AGE_MS,
 } from './constants';
+import { isInProjectSlice, repositoryPathsOf } from './base-branch-files';
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { deleteTrash, isMissing, moveToTrash } from './promotion-working-directory.service';
 import {
@@ -50,6 +51,7 @@ import {
 	generateSshKeyPair,
 } from './promotions-git.utils';
 import type { PromotionGitCredentials } from './promotions.types';
+import { assertWithinLimits, type TreeReadLimits } from './tree-read-limits';
 
 /** Where one environment keeps its checkout and its pinned host keys. */
 type PromotionGitPaths = {
@@ -61,20 +63,14 @@ type PromotionGitPaths = {
 	trashFolder: string;
 };
 
-type GitOperation = {
+/** The repository, checkout and branch that one Git call works on. */
+export type GitOperation = {
 	remoteUrl: string;
 	credentials: PromotionGitCredentials;
 	paths: PromotionGitPaths;
 	branchName: string;
 	/** Only for logging, so a failure points at the right environment. */
 	environmentId: string;
-};
-
-type TreeReadLimits = {
-	maxEntries: number;
-	maxEntryBytes: number;
-	maxUncompressedBytes: number;
-	maxPathLength: number;
 };
 
 type TreeEntry = { path: string; objectName: string; size: number };
@@ -445,14 +441,34 @@ export class PromotionsGitService {
 
 	/**
 	 * Reset the checkout to the latest base branch before one promotion. Returns the commit it
-	 * reset to, so later reads of the base need no second fetch.
+	 * reset to, so later reads of the base need no second fetch. With `createBaseOnEmptyRemote`, a
+	 * remote with no refs at all first gets the base branch with one empty commit by that author.
 	 */
-	async prepareCheckoutForPromotion(operation: GitOperation): Promise<{ commitSha: string }> {
+	async prepareCheckoutForPromotion(
+		operation: GitOperation,
+		{
+			createBaseOnEmptyRemote,
+		}: {
+			createBaseOnEmptyRemote?: CreateBaseOnEmptyRemote;
+		} = {},
+	): Promise<{ commitSha: string }> {
 		const { remoteUrl, credentials, paths, branchName, environmentId } = operation;
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
 				return await this.withGit(
-					{ remoteUrl, credentials, repoDir: paths.repositoryFolder, sshDir: paths.sshDir },
+					{
+						remoteUrl,
+						credentials,
+						repoDir: paths.repositoryFolder,
+						sshDir: paths.sshDir,
+						// Process-local identity, so a concurrent op can't change repo-wide config.
+						config: createBaseOnEmptyRemote
+							? [
+									`user.name=${createBaseOnEmptyRemote.author.name}`,
+									`user.email=${createBaseOnEmptyRemote.author.email}`,
+								]
+							: [],
+					},
 					async (git) => {
 						const branchRefs = await git.listRemote([
 							'--heads',
@@ -460,7 +476,11 @@ export class PromotionsGitService {
 							`refs/heads/${branchName}`,
 						]);
 						if (!branchRefs.trim()) {
-							throw new PromotionRemoteBranchMissingError(branchName);
+							// With other refs on the remote, n8n does not guess where the base branch starts.
+							if (!createBaseOnEmptyRemote || (await git.listRemote(['origin'])).trim()) {
+								throw new PromotionRemoteBranchMissingError(branchName);
+							}
+							await this.pushEmptyBaseBranch(git, branchName, createBaseOnEmptyRemote);
 						}
 
 						await git.fetch(
@@ -512,6 +532,42 @@ export class PromotionsGitService {
 		} catch (error) {
 			throw this.mapGitError(error, { environmentId, branchName });
 		}
+	}
+
+	/** The commit of the local branch, or `undefined` when the checkout has no such branch. */
+	async findLocalBranchHead({
+		paths,
+		branchName,
+		environmentId,
+	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'>): Promise<string | undefined> {
+		try {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
+				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
+				const head = (
+					await git.raw(['for-each-ref', '--format=%(objectname)', `refs/heads/${branchName}`])
+				).trim();
+				return head === '' ? undefined : head;
+			});
+		} catch (error) {
+			throw this.mapGitError(error, { environmentId, branchName });
+		}
+	}
+
+	/** Pushes one empty commit as the base branch of a remote that has no refs. */
+	private async pushEmptyBaseBranch(
+		git: SimpleGit,
+		branchName: string,
+		{ beforePush }: CreateBaseOnEmptyRemote,
+	) {
+		// An empty tree, so a review diff shows the whole package as added.
+		await git.raw(['read-tree', '--empty']);
+		const tree = (await git.raw(['write-tree'])).trim();
+		const commit = (
+			await git.raw(['commit-tree', tree, '-m', 'Create the base branch for n8n promotions'])
+		).trim();
+		beforePush();
+		// Without force, so a base branch that appeared meanwhile is never overwritten.
+		await git.push('origin', `${commit}:refs/heads/${branchName}`);
 	}
 
 	/** Stages the package, including removed files, and commits it. */
@@ -723,33 +779,82 @@ export class PromotionsGitService {
 		}
 	}
 
+	/**
+	 * Reads files of one commit. With `limits`, it lists the sizes first and reads all files in one
+	 * `cat-file --batch`. It leaves out a file above the entry limit and a path that the commit
+	 * does not hold. It reads no file when there are more paths than `maxEntries`, or when the
+	 * files together are above `maxUncompressedBytes`.
+	 */
 	async readFilesAtCommit({
 		paths,
 		branchName,
 		environmentId,
 		commitSha,
 		filePaths,
+		limits,
 	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'> & {
 		commitSha: string;
 		filePaths: readonly string[];
+		limits?: Pick<TreeReadLimits, 'maxEntries' | 'maxEntryBytes' | 'maxUncompressedBytes'>;
 	}): Promise<Map<string, string>> {
 		if (!COMMIT_SHA.test(commitSha)) {
 			throw new UnexpectedError('The commit SHA is not a Git object name');
 		}
 		if (filePaths.length === 0) return new Map();
+		// Check the count first, so a long list of paths never goes to Git.
+		if (limits && filePaths.length > limits.maxEntries) return new Map();
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
-				const git = simpleGit({
-					...BASE_GIT_OPTIONS,
-					baseDir: paths.repositoryFolder,
-					maxConcurrentProcesses: GIT_READ_CONCURRENCY,
-				});
+				const options = { ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder };
+				if (limits) {
+					const entries = blobsWithinSize(
+						await simpleGit(options).raw(['ls-tree', '-l', '-z', commitSha, '--', ...filePaths]),
+						limits.maxEntryBytes,
+					);
+					const totalBytes = entries.reduce((total, { size }) => total + size, 0);
+					if (entries.length === 0 || totalBytes > limits.maxUncompressedBytes) return new Map();
+					return new Map(
+						[...(await readBlobBatch(options, entries))].map(
+							([filePath, content]) => [filePath, content.toString('utf8')] as const,
+						),
+					);
+				}
+				const git = simpleGit({ ...options, maxConcurrentProcesses: GIT_READ_CONCURRENCY });
 				const files = await Promise.all(
 					filePaths.map(
 						async (filePath) => [filePath, await git.show([`${commitSha}:${filePath}`])] as const,
 					),
 				);
 				return new Map(files);
+			});
+		} catch (error) {
+			throw this.mapGitError(error, { environmentId, branchName });
+		}
+	}
+
+	/**
+	 * The repository paths of the regular files under `directory` at the commit. It leaves out a
+	 * symlink and reads no content, so a file of another project cannot stop it.
+	 */
+	async listPathsAtCommit({
+		paths,
+		branchName,
+		environmentId,
+		commitSha,
+		directory,
+	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'> & {
+		commitSha: string;
+		directory: string;
+	}): Promise<string[]> {
+		if (!COMMIT_SHA.test(commitSha)) {
+			throw new UnexpectedError('The commit SHA is not a Git object name');
+		}
+		try {
+			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
+				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
+				return repositoryPathsOf(
+					await git.raw(['ls-tree', '-r', '-z', commitSha, '--', `${directory}/`]),
+				);
 			});
 		} catch (error) {
 			throw this.mapGitError(error, { environmentId, branchName });
@@ -925,11 +1030,14 @@ export class PromotionsGitService {
 		commitSha,
 		directory,
 		limits,
+		projectId,
 		...operation
 	}: GitOperation & {
 		commitSha: string;
 		directory: string;
 		limits: TreeReadLimits;
+		/** Reads only the slice of this project, and checks the limits on the slice. */
+		projectId?: string;
 	}): Promise<Map<string, Buffer>> {
 		const { paths, branchName, environmentId } = operation;
 		if (!COMMIT_SHA.test(commitSha)) {
@@ -948,16 +1056,16 @@ export class PromotionsGitService {
 					'--',
 					`${directory}/`,
 				]);
-				const entries = parseTreeEntries(tree, directory);
+				const entries = parseTreeEntries(
+					tree,
+					directory,
+					projectId === undefined
+						? undefined
+						: (entryPath) => isInProjectSlice(entryPath, projectId),
+				);
 				assertWithinLimits(entries, limits);
 				if (entries.length === 0) return new Map();
-
-				const objectNames = entries.map(({ objectName }) => objectName).join('\n') + '\n';
-				const output: Buffer = await simpleGit({
-					...options,
-					input: () => objectNames,
-				}).binaryCatFile(['--batch']);
-				return splitBatchOutput(output, entries);
+				return await readBlobBatch(options, entries);
 			});
 		} catch (error) {
 			throw this.mapGitError(error, { environmentId, branchName });
@@ -1066,6 +1174,12 @@ export class PromotionsGitService {
 			: new PromotionGitError(message);
 	}
 }
+
+type CreateBaseOnEmptyRemote = {
+	author: { name: string; email: string };
+	/** Runs just before the push of the base branch. A throw stops the push. */
+	beforePush: () => void;
+};
 
 const GIT_FAILURE_MESSAGE =
 	'Could not complete the Git operation. If it keeps failing, check the n8n server logs.';
@@ -1320,45 +1434,61 @@ async function hasCommit(git: SimpleGit, commitSha: string): Promise<boolean> {
 	}
 }
 
-/** Parses `ls-tree -r -l -z`. Like a package folder on disk, the tree may hold only regular files. */
-function parseTreeEntries(output: string, directory: string): TreeEntry[] {
+/**
+ * The regular files in `ls-tree -l -z` output whose size is at most `maxBytes`. A symlink has
+ * mode 120000, and its content is the target path, not a file.
+ */
+function blobsWithinSize(output: string, maxBytes: number): TreeEntry[] {
 	return output
 		.split('\0')
 		.filter(Boolean)
-		.map((line) => {
+		.flatMap((line) => {
 			const tab = line.indexOf('\t');
 			const [mode, type, objectName, size] = line.slice(0, tab).split(/\s+/);
-			const entryPath = line.slice(tab + 1 + directory.length + 1);
-			if (type !== 'blob' || mode === '120000') {
-				throw new BadRequestError(`Package contains a disallowed entry type for "${entryPath}"`);
-			}
-			return { path: entryPath, objectName, size: Number(size) };
+			return type === 'blob' && mode !== '120000' && Number(size) <= maxBytes
+				? [{ path: line.slice(tab + 1), objectName, size: Number(size) }]
+				: [];
 		});
 }
 
-/** The package import limits, with the same messages as `DirectoryPackageReader`. */
-function assertWithinLimits(entries: TreeEntry[], limits: TreeReadLimits) {
-	if (entries.length > limits.maxEntries) {
-		throw new BadRequestError('Package contains too many entries');
-	}
-	let totalBytes = 0;
-	for (const { path: entryPath, size } of entries) {
-		if (entryPath.length > limits.maxPathLength) {
-			throw new BadRequestError('Package entry path exceeds the maximum allowed length');
-		}
-		if (size > limits.maxEntryBytes) {
-			throw new BadRequestError(
-				`Package entry "${entryPath}" exceeds the maximum allowed uncompressed size per entry`,
-			);
-		}
-		totalBytes += size;
-	}
-	if (totalBytes > limits.maxUncompressedBytes) {
-		throw new BadRequestError('Package exceeds the maximum allowed uncompressed size');
-	}
+/**
+ * Parses `ls-tree -r -l -z`. Like a package folder on disk, the tree may hold only regular files.
+ * With `select`, it checks and returns only the entries that `select` keeps.
+ */
+function parseTreeEntries(
+	output: string,
+	directory: string,
+	select?: (entryPath: string) => boolean,
+): TreeEntry[] {
+	return output
+		.split('\0')
+		.filter(Boolean)
+		.flatMap((line) => {
+			const tab = line.indexOf('\t');
+			const [mode, type, objectName, size] = line.slice(0, tab).split(/\s+/);
+			const entryPath = line.slice(tab + 1 + directory.length + 1);
+			if (select && !select(entryPath)) return [];
+			if (type !== 'blob' || mode === '120000') {
+				throw new BadRequestError(`Package contains a disallowed entry type for "${entryPath}"`);
+			}
+			return [{ path: entryPath, objectName, size: Number(size) }];
+		});
 }
 
 /** `cat-file --batch` prints `<name> <type> <size>\n<content>\n` for each object, in input order. */
+/** Reads the content of the listed blobs in one `cat-file --batch`, keyed by path. */
+async function readBlobBatch(
+	options: Partial<SimpleGitOptions>,
+	entries: TreeEntry[],
+): Promise<Map<string, Buffer>> {
+	const objectNames = entries.map(({ objectName }) => objectName).join('\n') + '\n';
+	const output: Buffer = await simpleGit({
+		...options,
+		input: () => objectNames,
+	}).binaryCatFile(['--batch']);
+	return splitBatchOutput(output, entries);
+}
+
 function splitBatchOutput(output: Buffer, entries: TreeEntry[]): Map<string, Buffer> {
 	const files = new Map<string, Buffer>();
 	let offset = 0;

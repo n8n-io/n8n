@@ -8,7 +8,7 @@ import type {
 } from 'n8n-workflow';
 import type { IWorkflowDb } from '@/Interface';
 import type { Scope } from '@n8n/permissions';
-import type { ExecutionListPagination } from '@n8n/api-types';
+import type { ExecutionAgentRun, ExecutionListPagination } from '@n8n/api-types';
 
 export type ExecutionFilterMetadata = {
 	key: string;
@@ -68,6 +68,8 @@ export interface IExecutionFlattedResponse extends IExecutionFlatted {
 	id: string;
 	/** See {@link IExecutionResponse.dataTooLargeToDisplay}. When true, `data` is empty. */
 	dataTooLargeToDisplay?: boolean;
+	/** The agent that started this execution. Absent when no agent did. */
+	agentRun?: ExecutionAgentRun;
 }
 
 export interface IExecutionPushResponse {
@@ -78,6 +80,8 @@ export interface IExecutionPushResponse {
 
 export interface IExecutionResponse extends IExecutionBase {
 	id: string;
+	/** The agent that started this execution. Absent when no agent did. */
+	agentRun?: ExecutionAgentRun;
 	data?: IRunExecutionData;
 	workflowData: IWorkflowDb;
 	executedNode?: string;
@@ -87,6 +91,9 @@ export interface IExecutionResponse extends IExecutionBase {
 }
 
 export type ExecutionSummaryWithScopes = ExecutionSummary & { scopes: Scope[] };
+
+/** Retry with the currently saved workflow, or with the workflow version that ran. */
+export type ExecutionRetryMode = 'current-workflow' | 'original-workflow';
 
 export interface IExecutionsListResponse extends ExecutionListPagination {
 	count: number;

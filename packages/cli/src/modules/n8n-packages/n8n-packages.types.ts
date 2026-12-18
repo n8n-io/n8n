@@ -1,6 +1,7 @@
 import type { AgentImportIssue } from './entities/agent/agent-import.types';
 import type {
 	ImportedAgentChannel,
+	AgentJsonSkillConfig,
 	PolicyViolation,
 	ImportedSkillSummary,
 	SkillImportCounts,
@@ -281,6 +282,11 @@ export interface ExportPackageRequest {
 	skillIds?: string[];
 	/** Include every Skill owned by the selected projects. */
 	includeSkills?: boolean;
+	/**
+	 * Writes the n8n Assistant and MCP client availability of each exported Skill. The Skills then
+	 * use the versioned shape, so the package is format 3.
+	 */
+	includeSkillAvailability?: boolean;
 	/** The caller's operation context. Audit events read the login of a service account from it. */
 	ctx?: OperationContext;
 	agentIds?: string[];
@@ -347,15 +353,16 @@ export type ImportRequest = {
 	ImportTagProperties;
 
 /**
- * Only promotions can leave a credential unresolved. A public import request with this option
- * does not compile.
+ * Only promotions can leave a credential unresolved or leave projects out. A public import
+ * request with one of these options does not compile.
  */
-type WithoutUnresolvedCredentials = {
+type PromotionOnlyOptions = {
 	allowUnresolvedCredentialIds?: never;
+	excludedProjectIds?: never;
 };
 
 export type ImportPackageRequest = ImportRequest &
-	WithoutUnresolvedCredentials & {
+	PromotionOnlyOptions & {
 		packageBuffer: Buffer;
 	};
 
@@ -417,7 +424,7 @@ export type ImportSelectionRequest = {
 } & PromotionLayoutProperties;
 
 export type ImportPackageSelectionRequest = ImportSelectionRequest &
-	WithoutUnresolvedCredentials & {
+	PromotionOnlyOptions & {
 		packageBuffer: Buffer;
 	};
 
@@ -468,6 +475,8 @@ export type PromotionLayoutProperties = {
 	 * finds, by id or by name, is used. Promotions match by id only.
 	 */
 	allowUnresolvedCredentialIds?: string[];
+	/** The package projects that the import leaves out. Omitted means none. */
+	excludedProjectIds?: ReadonlySet<string>;
 	/**
 	 * The scope that an import into an existing project needs. Omitted means `project:update`.
 	 * A project Apply uses `promotions:apply`, so that the "Who can apply" setting decides.
@@ -538,7 +547,7 @@ export interface ImportContext {
 export type ImportPackageEventOptions = Required<ImportCredentialProperties> &
 	Omit<ImportWorkflowProperties, 'idPolicy' | 'publishingPolicy'> &
 	ImportProjectProperties &
-	ResolvedImportFolderProperties &
+	Omit<ResolvedImportFolderProperties, 'excludedProjectIds'> &
 	ImportDataTableProperties &
 	ImportVariableProperties &
 	ImportTagProperties & {
@@ -603,6 +612,8 @@ export type ImportPackageEventCounts = {
 		skipped: number;
 		requirements: number;
 	};
+	/** The Skill counts of the import result. Absent when the import read no Skills. */
+	skills?: SkillImportCounts;
 };
 
 /** Per-entity counts for an export, carried on `n8n-package-exported` for telemetry. */
@@ -670,6 +681,7 @@ export interface ImportedWorkflowSummary {
 }
 
 export interface ImportedAgentSummary {
+	skillRefs?: AgentJsonSkillConfig[];
 	sourceAgentId: string;
 	localId: string;
 	name: string;

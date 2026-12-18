@@ -19,7 +19,7 @@ import type {
 } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { OperationalError, UserError } from '@n8n/errors';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import {
 	dataTableCallResultSchemas,

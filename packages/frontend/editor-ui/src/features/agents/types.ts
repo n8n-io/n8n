@@ -71,6 +71,37 @@ export interface AgentEditRequestEvent {
 
 export type AgentSendToAssistantEvent = AgentFixWithAssistantEvent | AgentEditRequestEvent;
 
+/** The saved schedule that the first message of a Preview session tests. */
+export interface AgentScheduleTest {
+	taskId: string;
+}
+
+/** A message that opens a new Preview session. `scheduleTest` makes it a test of that schedule. */
+export interface AgentPreviewPrompt {
+	text: string;
+	scheduleTest?: AgentScheduleTest;
+}
+
+/** A saved schedule to test in Preview. */
+export interface AgentTaskTestRequest {
+	objective: string;
+	taskId: string;
+	source: 'schedule' | 'schedule_modal' | 'schedule_rerun';
+}
+
+/** A saved schedule that the Test agent button offers in its menu. */
+export interface AgentScheduleTestItem {
+	id: string;
+	name: string;
+	objective: string;
+}
+
+/** The schedules the Test agent button can test, and whether one is being removed. */
+export interface AgentScheduleTestTargets {
+	schedules: AgentScheduleTestItem[];
+	removing: boolean;
+}
+
 /**
  * Agent resource type definition.
  * This extends the ModuleResources interface to add Agent as a resource type.

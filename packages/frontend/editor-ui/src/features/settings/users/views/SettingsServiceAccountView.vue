@@ -1,0 +1,203 @@
+<script lang="ts" setup>
+import { computed, onMounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import type {
+	ServiceAccountCredentialCreatedResponse,
+	ServiceAccountCredentialResponse,
+	ServiceAccountResponse,
+} from '@n8n/api-types';
+import {
+	N8nBadge,
+	N8nButton,
+	N8nCallout,
+	N8nCopyInput,
+	N8nEmptyState,
+	N8nSettingsLayout,
+	N8nSettingsPageHeader,
+	N8nSettingsSection,
+	N8nText,
+} from '@n8n/design-system';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { useI18n } from '@n8n/i18n';
+import { useToast } from '@n8n/composables/useToast';
+import { getServiceAccount, getServiceAccountCredentials } from '@n8n/rest-api-client';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
+import { SERVICE_ACCOUNT_ROUTE_PARAM } from '@/features/settings/users/users.constants';
+import ClientSecretRevealDialog from '@/features/settings/users/components/ClientSecretRevealDialog.vue';
+import GenerateClientSecretDialog from '@/features/settings/users/components/GenerateClientSecretDialog.vue';
+
+const route = useRoute();
+const router = useRouter();
+const i18n = useI18n();
+const rootStore = useRootStore();
+const documentTitle = useDocumentTitle();
+const { showError } = useToast();
+
+const id = computed(() => String(route.params[SERVICE_ACCOUNT_ROUTE_PARAM]));
+const account = ref<ServiceAccountResponse | null>(null);
+const credentials = ref<ServiceAccountCredentialResponse[]>([]);
+/** True once the credentials loaded. After a failed load, the empty state would be wrong. */
+const credentialsLoaded = ref(false);
+/** True after a failed load. The page offers a retry, and the admin can still generate a secret. */
+const credentialsFailed = ref(false);
+const generateOpen = ref(false);
+const generated = ref<ServiceAccountCredentialCreatedResponse | null>(null);
+/** True after the account failed to load. Without it, the page would stay empty. */
+const accountFailed = ref(false);
+
+function goBack() {
+	void router.push({ name: VIEWS.USERS_SETTINGS, query: { tab: 'service' } });
+}
+
+async function loadCredentials() {
+	try {
+		credentials.value = await getServiceAccountCredentials(rootStore.restApiContext, id.value);
+		credentialsLoaded.value = true;
+		credentialsFailed.value = false;
+	} catch (error) {
+		credentialsFailed.value = true;
+		showError(error, i18n.baseText('settings.serviceAccounts.secrets.loadError'));
+	}
+}
+
+async function load() {
+	accountFailed.value = false;
+	try {
+		const [loaded] = await Promise.all([
+			getServiceAccount(rootStore.restApiContext, id.value),
+			loadCredentials(),
+		]);
+		account.value = loaded;
+		documentTitle.set(loaded.name);
+	} catch (error) {
+		accountFailed.value = true;
+		showError(error, i18n.baseText('settings.serviceAccounts.detail.loadError'));
+	}
+}
+
+async function onGenerated(response: ServiceAccountCredentialCreatedResponse) {
+	generated.value = response;
+	await loadCredentials();
+}
+
+onMounted(load);
+</script>
+
+<template>
+	<N8nSettingsLayout
+		show-back
+		:back-label="i18n.baseText('settings.serviceAccounts.detail.back')"
+		data-test-id="service-account-page"
+		@back="goBack"
+	>
+		<N8nEmptyState
+			v-if="accountFailed"
+			:icon="{ type: 'icon', value: 'triangle-alert' }"
+			:heading="i18n.baseText('settings.serviceAccounts.detail.loadError')"
+			:description="i18n.baseText('settings.serviceAccounts.detail.loadError.description')"
+			:button-text="i18n.baseText('settings.serviceAccounts.secrets.retry')"
+			data-test-id="service-account-load-error"
+			@click:button="load"
+		/>
+		<template v-else-if="account">
+			<N8nSettingsPageHeader
+				:title="account.name"
+				:description="account.description ?? undefined"
+				:show-docs-link="false"
+			>
+				<template #titleTrailing>
+					<N8nBadge v-if="account.disabled" variant="outline" size="small">
+						{{ i18n.baseText('settings.serviceAccounts.status.disabled') }}
+					</N8nBadge>
+				</template>
+			</N8nSettingsPageHeader>
+
+			<N8nSettingsSection :title="i18n.baseText('settings.serviceAccounts.secrets.title')">
+				<div :class="$style.toolbar">
+					<div :class="$style.clientId">
+						<N8nText color="text-dark">{{
+							i18n.baseText('settings.serviceAccounts.secrets.clientId')
+						}}</N8nText>
+						<N8nCopyInput
+							v-if="account.clientId"
+							:value="account.clientId"
+							:label="i18n.baseText('settings.serviceAccounts.secrets.clientId')"
+							:copy-label="i18n.baseText('settings.serviceAccounts.createDialog.copy')"
+							:copied-label="i18n.baseText('settings.serviceAccounts.createDialog.copied')"
+							:class="$style.clientIdInput"
+							data-test-id="service-account-client-id"
+						/>
+					</div>
+					<N8nButton
+						v-if="credentials.length || credentialsFailed"
+						:label="i18n.baseText('settings.serviceAccounts.secrets.generate')"
+						data-test-id="generate-client-secret-button"
+						@click="generateOpen = true"
+					/>
+				</div>
+
+				<N8nCallout
+					v-if="credentialsFailed"
+					theme="danger"
+					data-test-id="client-secrets-load-error"
+				>
+					{{ i18n.baseText('settings.serviceAccounts.secrets.loadError') }}
+					<template #trailingContent>
+						<N8nButton
+							variant="ghost"
+							size="small"
+							:label="i18n.baseText('settings.serviceAccounts.secrets.retry')"
+							data-test-id="client-secrets-retry"
+							@click="loadCredentials"
+						/>
+					</template>
+				</N8nCallout>
+				<N8nEmptyState
+					v-else-if="credentialsLoaded && !credentials.length"
+					:icon="{ type: 'icon', value: 'key-round' }"
+					:heading="i18n.baseText('settings.serviceAccounts.secrets.empty.title')"
+					:description="i18n.baseText('settings.serviceAccounts.secrets.empty.description')"
+					:button-text="i18n.baseText('settings.serviceAccounts.secrets.generate')"
+					data-test-id="client-secrets-empty-state"
+					@click:button="generateOpen = true"
+				/>
+			</N8nSettingsSection>
+
+			<GenerateClientSecretDialog
+				v-model:open="generateOpen"
+				:service-account-id="account.id"
+				:disabled="account.disabled"
+				@generated="onGenerated"
+			/>
+			<ClientSecretRevealDialog
+				:generated="generated"
+				:account-name="account.name"
+				@close="generated = null"
+			/>
+		</template>
+	</N8nSettingsLayout>
+</template>
+
+<style lang="scss" module>
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--sm);
+	margin-bottom: var(--spacing--sm);
+}
+
+.clientId {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: var(--spacing--sm);
+}
+
+.clientIdInput {
+	flex: 1;
+	max-width: 480px;
+}
+</style>

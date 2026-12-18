@@ -2,7 +2,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 import type { GoogleVertexProviderSettings } from '@ai-sdk/google-vertex';
 import {
-	getGoogleVertexUnderlyingProvider,
 	parseGoogleVertexServiceAccount,
 	resolveGoogleVertexSdk,
 } from '@n8n/ai-utilities/agent-config';
@@ -16,11 +15,6 @@ import type { ProviderCredentials } from './provider-credentials';
 export { resolveGoogleVertexSdk };
 
 type VertexSettings = GoogleVertexProviderSettings & { project: string; location: string };
-
-/** Vertex models need the thinking options of their underlying API. */
-export function getGoogleVertexQuirksProvider(model: string, sdk?: string): string {
-	return getGoogleVertexUnderlyingProvider(model, sdk);
-}
 
 /** Select the Vertex API for the model. */
 export function createGoogleVertexModel(

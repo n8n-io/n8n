@@ -1,0 +1,95 @@
+{
+	"entries": [
+		"packages/frontend/editor-ui/src/app/App.vue",
+		"packages/frontend/editor-ui/src/app/layouts/WorkflowLayout.vue",
+		"packages/frontend/editor-ui/src/app/views/NodeView.vue",
+		"packages/frontend/editor-ui/src/features/execution/executions/views/WorkflowExecutionsView.vue",
+		"packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsLandingPage.vue",
+		"packages/frontend/editor-ui/src/features/execution/executions/components/workflow/WorkflowExecutionsPreview.vue",
+		"packages/frontend/editor-ui/src/features/ai/evaluation.ee/views/EvaluationsRootView.vue",
+		"packages/frontend/editor-ui/src/features/ai/evaluation.ee/views/EvaluationsListSwitcher.vue",
+		"packages/frontend/editor-ui/src/features/ai/evaluation.ee/views/TestRunDetailView.vue",
+		"packages/frontend/editor-ui/src/features/ai/evaluation.ee/views/CompareCollectionView.vue",
+		"packages/frontend/editor-ui/src/app/views/ErrorView.vue",
+		"packages/frontend/editor-ui/src/app/views/EntityNotFound.vue",
+		"packages/frontend/editor-ui/src/app/views/EntityUnAuthorised.vue",
+		"packages/frontend/editor-ui/src/app/router.ts"
+	],
+	"packageRoots": [
+		"packages/frontend/@n8n/*",
+		"packages/frontend/editor-ui",
+		"packages/modules/*/frontend"
+	],
+	"modals": {
+		"registry": "packages/frontend/editor-ui/src/app/components/Modals.vue",
+		"loaders": "packages/frontend/editor-ui/src/app/modals/lazyModals.ts",
+		"definitions": [
+			"packages/modules/*/frontend/src/*.module.ts",
+			"packages/frontend/editor-ui/src/**/modals.ts"
+		]
+	},
+	"extraModals": [],
+	"doNotFollowImports": ["packages/frontend/editor-ui/src/app/router.ts", "**/*.routes.ts"],
+	"skip": [
+		{
+			"path": "packages/frontend/editor-ui/src/app/components/app/AppSidebar.vue",
+			"reason": "WorkflowLayout.vue renders the sidebar only when isCanvasOnly is false"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowDetails.vue",
+			"reason": "MainHeader.vue renders the workflow details only when isCanvasOnly is false"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/components/app/AppCommandBar.vue",
+			"reason": "AppCommandBar.vue shows the command bar only when isCanvasOnly is false"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/layouts/SettingsLayout.vue",
+			"reason": "Canvas-only mode does not include the pages of this layout"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/layouts/AuthLayout.vue",
+			"reason": "Canvas-only mode does not include the pages of this layout"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/layouts/DemoLayout.vue",
+			"reason": "Canvas-only mode does not include the pages of this layout"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/layouts/ChatLayout.vue",
+			"reason": "Canvas-only mode does not include the pages of this layout"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/layouts/InstanceAiLayout.vue",
+			"reason": "Canvas-only mode does not include the pages of this layout"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/layouts/AgentChatLayout.vue",
+			"reason": "Canvas-only mode does not include the pages of this layout"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/features/ai/assistant/components/Chat/AskAssistantFloatingButton.vue",
+			"reason": "WorkflowLayout.vue renders the overlays only when isCanvasOnly is false"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/features/ai/chatHub/components/CanvasChatOverlay.vue",
+			"reason": "WorkflowLayout.vue renders the overlays only when isCanvasOnly is false"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/app/components/app/AppChatPanel.vue",
+			"reason": "Opens the AI Assistant. The canvas-only translations do not cover the AI Assistant"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/features/ai/assistant",
+			"reason": "The AI Assistant. The canvas-only translations do not cover it"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/features/ndv/agents",
+			"reason": "The n8n Agents settings in the node details view. The canvas-only translations do not cover n8n Agents"
+		},
+		{
+			"path": "packages/frontend/editor-ui/src/features/agents",
+			"reason": "n8n Agents. The canvas-only translations do not cover them"
+		}
+	]
+}

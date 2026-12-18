@@ -136,6 +136,7 @@ describe('WorkflowSettings save flow', () => {
 			expect(track).toHaveBeenCalledWith('User updated workflow settings', {
 				workflow_id: TEST_WORKFLOW_ID,
 				time_saved: 12,
+				time_saved_mode: 'fixed',
 				error_workflow: 'DEFAULT',
 			});
 			expect(runExternalHook).toHaveBeenCalledWith('workflowSettings.saveSettings', {

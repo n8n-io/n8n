@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import * as z4 from 'zod/v4';
 
 import { JSON_SCHEMA_DRAFT_2020_12, zodToDraft202012 } from './index';

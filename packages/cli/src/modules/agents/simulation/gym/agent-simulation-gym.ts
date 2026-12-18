@@ -4,18 +4,53 @@ import { Service } from '@n8n/di';
  * What a test chat needs from the in-process AI Gym (`@n8n/ai-gym`). The module that loads the Gym
  * binds it to `AgentSimulationGymProvider`.
  *
- * The port speaks in Gym vendors and requests, never in n8n credentials: the Gym mints the token a
- * tenant accepts and signs the request itself, so no stored secret reaches it.
+ * The port speaks in Gym vendors and requests. The Gym mints the token a tenant accepts and signs
+ * the request itself, so no stored credential reaches it. The port gives n8n only the signing
+ * secret that a world signs its events with, for example Slack's, and never a stored credential.
  */
 export interface AgentSimulationGym {
-	/** The Gym vendor that serves an n8n node type, for example `slack` for `n8n-nodes-base.slack`. */
-	vendorForNodeType(nodeType: string): Promise<string | undefined>;
+	/**
+	 * The Gym vendor that serves an n8n node type, for example `slack` for `n8n-nodes-base.slack`.
+	 * With `providers`, only a vendor of these providers counts.
+	 */
+	vendorForNodeType(nodeType: string, providers?: string[]): Promise<string | undefined>;
 
-	/** The Gym vendor that serves a host, for example `slack` for `slack.com`. */
-	vendorForHost(host: string): Promise<string | undefined>;
+	/**
+	 * The Gym vendor that serves a host, for example `slack` for `slack.com`. When more than one
+	 * vendor has the host, `nodeType` is the node that sends the request and selects its own vendor.
+	 * When its own vendor does not serve the host, the shared default of the host serves it.
+	 * `undefined` when no vendor, or no single vendor, serves the host for that node. With
+	 * `providers`, only a vendor of these providers counts.
+	 */
+	vendorForHost(host: string, nodeType?: string, providers?: string[]): Promise<string | undefined>;
+
+	/**
+	 * The fields of an n8n credential type that the test world fills, as the provider of its vendor
+	 * declares them. `undefined` when no vendor, of `providers` when given, serves the type.
+	 */
+	credentialFields(
+		credentialType: string,
+		providers?: string[],
+	): Promise<GymCredentialFields | undefined>;
 
 	/** Opens an empty tenant. Each test chat world gets its own. */
 	openTenant(id: string): Promise<AgentSimulationGymTenant>;
+
+	/**
+	 * Opens a tenant from the parsed value of `AgentSimulationGymTenant.export`, also of another
+	 * process.
+	 * Optional: a Gym without it cannot restore a saved world.
+	 */
+	importTenant?(id: string, exported: unknown): Promise<AgentSimulationGymTenant>;
+}
+
+export interface GymCredentialFields {
+	/** The Gym vendor that stands in for the credential. */
+	vendor: string;
+	/** The field that gets the secret the tenant signs the events of the vendor with. */
+	signingSecretField?: string;
+	/** The fields that the node builds its URL from, with their values in the test world. */
+	urlFields?: Record<string, string>;
 }
 
 /**
@@ -56,6 +91,18 @@ export interface AgentSimulationGymTenant {
 		request: GymRequest,
 		options?: { signal?: AbortSignal },
 	): Promise<GymResponse | undefined>;
+
+	/**
+	 * The secret this tenant signs a vendor's events with, for example Slack's signing secret.
+	 * `undefined` when the vendor has none.
+	 */
+	signingSecret(vendor: string): Promise<string | undefined>;
+
+	/**
+	 * The state of the tenant as JSON text. `AgentSimulationGym.importTenant` takes its parsed
+	 * value. `undefined`, or no method, when the tenant cannot be saved.
+	 */
+	export?(): Promise<string | undefined>;
 
 	/** Frees the tenant. Safe to call more than once. */
 	close(): Promise<void>;

@@ -23,7 +23,7 @@ export const SYSTEM_TRUSTED_SOURCE_CONFIG = {
 	},
 	identity: {
 		subject: 'n8n-user-id',
-		claimMapping: { subject: 'sub', clientId: 'client_id', scopes: 'scope' },
+		claimMapping: { subject: 'sub', clientId: 'client_id', scopes: 'scope', subIdentity: 'jti' },
 		linkByEmail: 'off',
 		provision: { person: 'off' },
 		roleMapping: { mode: 'off', instanceRoleRules: [], projectRoleRules: [] },

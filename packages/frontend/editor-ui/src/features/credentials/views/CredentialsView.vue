@@ -26,7 +26,7 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
 import pickBy from 'lodash/pickBy';
 import type { ICredentialType, ICredentialsDecrypted } from 'n8n-workflow';
-import { CREDENTIAL_EMPTY_VALUE } from 'n8n-workflow';
+import { isCredentialDataEmpty } from 'n8n-workflow';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { useCredentialsStore } from '../credentials.store';
@@ -112,9 +112,7 @@ const needsSetup = (credential: ICredentialsResponse): boolean => {
 	const dataObject = credential.data as unknown as ICredentialsDecrypted['data'];
 	if (!dataObject) return false;
 
-	if (Object.keys(dataObject).length === 0) return true;
-
-	return Object.values(dataObject).every((value) => !value || value === CREDENTIAL_EMPTY_VALUE);
+	return isCredentialDataEmpty(dataObject);
 };
 
 const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
@@ -385,7 +383,11 @@ onMounted(() => {
 		<template #header>
 			<ProjectHeader main-button="credential">
 				<InsightsSummary
-					v-if="overview.isOverviewSubPage && insightsStore.isSummaryEnabled"
+					v-if="
+						overview.isOverviewSubPage &&
+						!overview.isSharedSubPage &&
+						insightsStore.isSummaryEnabled
+					"
 					:loading="insightsStore.weeklySummary.isLoading"
 					:summary="insightsStore.weeklySummary.state"
 					time-range="week"

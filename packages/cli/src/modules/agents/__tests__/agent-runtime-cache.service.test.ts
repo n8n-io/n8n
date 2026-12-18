@@ -1,11 +1,11 @@
 import type { Mock } from 'vitest';
 import type { Agent as RuntimeAgent } from '@n8n/agents';
-import type { AgentToolGuardrailConfig } from '@n8n/api-types';
+import type { AgentModelGuardrailConfig, AgentToolGuardrailConfig } from '@n8n/api-types';
 import type { LanguageModel } from 'ai';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
 import type { GlobalConfig } from '@n8n/config';
-import type { User } from '@n8n/db';
+import type { ServiceAccount, ServiceAccountRepository, User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 import { OperationalError } from '@n8n/errors';
 
@@ -20,20 +20,29 @@ import { hashAgentSandboxPrincipal } from '../agent-sandbox-principal';
 import type { AgentSandboxRuntimeService } from '../agent-sandbox-runtime.service';
 import type { Agent, ProjectAgent } from '../entities/agent.entity';
 import type { AgentRepository } from '../repositories/agent.repository';
+import type { AgentCollectionTelemetryService } from '../agent-collection-telemetry.service';
 import type { ToolRegistry } from '../tool-registry';
 import type { WorkflowToolContext } from '../tools/workflow-tool-factory';
 import type { ToolGuardrailApprovalContext } from '../guardrail-approval';
 import { createAgentSkillRefsService, storedRunSource } from './test-utils/stored-agent-config';
 import { SimulationSession } from '../simulation/simulation-session';
+import type { SafeTestingFlagGate } from '../simulation/safe-testing-flag-gate';
 
 const agentId = 'agent-1';
 const projectId = 'project-1';
 const defaultGoalBasedFlags = { planToolsEnabled: false, backgroundTasksEnabled: false };
+const agentAccountRole = { slug: 'global:agent' };
+const agentAccount = {
+	id: 'agent-account-1',
+	kind: 'service',
+	role: agentAccountRole,
+} as unknown as ServiceAccount;
 
 function makeAgent(overrides: Partial<ProjectAgent> = {}): ProjectAgent {
 	return {
 		id: agentId,
 		projectId,
+		identityId: 'agent-account-1',
 		versionId: 'draft-version',
 		activeVersionId: null,
 		activeVersion: null,
@@ -71,8 +80,14 @@ function makeService({
 		backgroundTasksEnabled: false,
 	});
 	const globalConfig = { multiMainSetup: { enabled: multiMain } } as GlobalConfig;
+	const serviceAccountRepository = mock<ServiceAccountRepository>();
+	serviceAccountRepository.findWithRoleById.mockResolvedValue(agentAccount);
 
 	publisher.publishCommand.mockResolvedValue();
+	const collectionTelemetry = mock<AgentCollectionTelemetryService>();
+	collectionTelemetry.countCollections.mockResolvedValue(undefined);
+	const safeTestingFlagGate = mock<SafeTestingFlagGate>();
+	safeTestingFlagGate.isEnabled.mockResolvedValue(false);
 
 	const service = new AgentRuntimeCacheService(
 		mockLogger(),
@@ -83,14 +98,51 @@ function makeService({
 		sandboxRuntimeService,
 		createAgentSkillRefsService(),
 		goalBasedFlags,
+		serviceAccountRepository,
+		collectionTelemetry,
+		safeTestingFlagGate,
 	);
 
-	return { service, agentRepository, publisher, reconstructionService, goalBasedFlags };
+	return {
+		service,
+		safeTestingFlagGate,
+		collectionTelemetry,
+		agentRepository,
+		publisher,
+		reconstructionService,
+		goalBasedFlags,
+		serviceAccountRepository,
+	};
 }
 
 describe('AgentRuntimeCacheService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+	});
+
+	describe('collection_count', () => {
+		it('records the collection count in the run telemetry', async () => {
+			const { service, agentRepository, reconstructionService, collectionTelemetry } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+			collectionTelemetry.countCollections.mockResolvedValue(2);
+
+			const runtime = await service.getRuntime({ agentId, projectId });
+
+			expect(runtime.telemetryConfiguration.collection_count).toBe(2);
+			expect(collectionTelemetry.countCollections).toHaveBeenCalledWith(agentId, projectId);
+		});
+
+		it('leaves the count out when there is no count', async () => {
+			const { service, agentRepository, reconstructionService } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+			const runtime = await service.getRuntime({ agentId, projectId });
+
+			expect(runtime.telemetryConfiguration).not.toHaveProperty('collection_count');
+		});
 	});
 
 	it('reconstructs a draft runtime once and reuses the cached instance', async () => {
@@ -156,6 +208,23 @@ describe('AgentRuntimeCacheService', () => {
 		// The cache service rebuilds the runtime object explicitly, so every
 		// reconstruction field must be carried over by hand.
 		expect(runtime.toolGuardrails).toBe(toolGuardrails);
+	});
+
+	it('carries the model guardrails from the reconstruction onto the cached runtime', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const agent = makeAgent();
+		const modelGuardrails: AgentModelGuardrailConfig[] = [
+			{ kind: 'pii', id: 'pii_1', stage: 'before', response: 'block', type: 'all' },
+		];
+		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue({
+			...makeRuntime(),
+			modelGuardrails,
+		});
+
+		const runtime = await service.getRuntime({ agentId, projectId });
+
+		expect(runtime.modelGuardrails).toBe(modelGuardrails);
 	});
 
 	it('carries the guardrail model from the reconstruction onto the cached runtime', async () => {
@@ -512,6 +581,89 @@ describe('AgentRuntimeCacheService', () => {
 		);
 	});
 
+	describe('safe testing flag', () => {
+		const user = { id: 'user-1' } as User;
+		const reconstructOptions = (
+			reconstruct: AgentRuntimeReconstructionService['reconstructFromAgentEntity'],
+			call: number,
+		) => vi.mocked(reconstruct).mock.calls[call][8];
+
+		it('builds the preview runtime with the safe testing flag of the user', async () => {
+			const { service, agentRepository, reconstructionService, safeTestingFlagGate } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+			safeTestingFlagGate.isEnabled.mockResolvedValue(true);
+
+			await service.getRuntime({ agentId, projectId, previewChat: true, user });
+
+			expect(safeTestingFlagGate.isEnabled).toHaveBeenCalledWith(user);
+			expect(reconstructOptions(reconstructionService.reconstructFromAgentEntity, 0)).toMatchObject(
+				{ previewChat: true, safeTestingEnabled: true },
+			);
+		});
+
+		it('builds a new preview runtime when the flag changes', async () => {
+			const { service, agentRepository, reconstructionService, safeTestingFlagGate } =
+				makeService();
+			const guardedRuntime = makeRuntime();
+			const plainRuntime = makeRuntime();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity
+				.mockResolvedValueOnce(guardedRuntime)
+				.mockResolvedValueOnce(plainRuntime);
+			safeTestingFlagGate.isEnabled.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+
+			const first = await service.getRuntime({ agentId, projectId, previewChat: true, user });
+			const second = await service.getRuntime({ agentId, projectId, previewChat: true, user });
+
+			expect(first.agent).toBe(guardedRuntime.agent);
+			expect(second.agent).toBe(plainRuntime.agent);
+			expect(reconstructOptions(reconstructionService.reconstructFromAgentEntity, 1)).toMatchObject(
+				{ safeTestingEnabled: false },
+			);
+		});
+
+		it('uses the flag value of the caller and does not read the flag again', async () => {
+			const { service, agentRepository, reconstructionService, safeTestingFlagGate } =
+				makeService();
+			const guardedRuntime = makeRuntime();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(guardedRuntime);
+			// The flag reads as off now, as when a PostHog request fails.
+			safeTestingFlagGate.isEnabled.mockResolvedValue(false);
+			const params = { agentId, projectId, previewChat: true, user, safeTestingEnabled: true };
+
+			const first = await service.getRuntime(params);
+			const second = await service.getRuntime(params);
+
+			expect(safeTestingFlagGate.isEnabled).not.toHaveBeenCalled();
+			expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(1);
+			expect(reconstructOptions(reconstructionService.reconstructFromAgentEntity, 0)).toMatchObject(
+				{ previewChat: true, safeTestingEnabled: true },
+			);
+			expect(first.agent).toBe(guardedRuntime.agent);
+			expect(second.agent).toBe(guardedRuntime.agent);
+		});
+
+		it('does not read the flag outside the preview chat', async () => {
+			const { service, agentRepository, reconstructionService, safeTestingFlagGate } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+			await service.getRuntime({ agentId, projectId, user });
+			await service.getRuntime({ agentId, projectId, previewChat: true });
+
+			expect(safeTestingFlagGate.isEnabled).not.toHaveBeenCalled();
+			for (const call of [0, 1]) {
+				expect(
+					reconstructOptions(reconstructionService.reconstructFromAgentEntity, call),
+				).not.toHaveProperty('safeTestingEnabled');
+			}
+		});
+	});
+
 	it('keeps draft runtimes separate by integration type', async () => {
 		const { service, agentRepository, reconstructionService } = makeService();
 		const agent = makeAgent();
@@ -723,6 +875,72 @@ describe('AgentRuntimeCacheService', () => {
 		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
 	});
 
+	describe('agent account', () => {
+		it('gives a published runtime the principal of the agent account', async () => {
+			const { service, agentRepository, reconstructionService, serviceAccountRepository } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					activeVersion: {
+						schema: { name: 'Published', model: 'openai:gpt-4o', instructions: 'Ship' },
+						tools: {},
+					} as Agent['activeVersion'],
+				}),
+			);
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+			const runtime = await service.getRuntime({
+				agentId,
+				projectId,
+				usePublishedVersion: true,
+				integrationType: 'slack',
+			});
+
+			expect(serviceAccountRepository.findWithRoleById).toHaveBeenCalledWith('agent-account-1');
+			expect(runtime.agentAccount).toEqual({
+				id: 'agent-account-1',
+				type: 'service',
+				role: agentAccountRole,
+			});
+		});
+
+		it('fails a published runtime whose agent account is missing', async () => {
+			const { service, agentRepository, reconstructionService, serviceAccountRepository } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				makeAgent({
+					activeVersion: {
+						schema: { name: 'Published', model: 'openai:gpt-4o', instructions: 'Ship' },
+						tools: {},
+					} as Agent['activeVersion'],
+				}),
+			);
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+			serviceAccountRepository.findWithRoleById.mockResolvedValue(null);
+
+			await expect(
+				service.getRuntime({
+					agentId,
+					projectId,
+					usePublishedVersion: true,
+					integrationType: 'slack',
+				}),
+			).rejects.toThrow('Agent service account not found');
+		});
+
+		it('gives a draft runtime no agent account', async () => {
+			const { service, agentRepository, reconstructionService, serviceAccountRepository } =
+				makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+			const runtime = await service.getRuntime({ agentId, projectId });
+
+			expect(serviceAccountRepository.findWithRoleById).not.toHaveBeenCalled();
+			expect(runtime.agentAccount).toBeUndefined();
+		});
+	});
+
 	it('loads published snapshot data when running a published runtime', async () => {
 		const { service, agentRepository, reconstructionService } = makeService();
 		const activeVersion = {
@@ -919,5 +1137,65 @@ describe('AgentRuntimeCacheService', () => {
 			undefined,
 			expect.objectContaining({ goalBasedFlags: bothFlags }),
 		);
+	});
+});
+
+describe('AgentRuntimeCacheService model override', () => {
+	const override = { model: 'openai/gpt-4o', credential: 'cred-1' };
+
+	async function build(params: Array<{ model: string; credential: string } | undefined>) {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const agent = makeAgent();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+		reconstructionService.reconstructFromAgentEntity.mockImplementation(async () => makeRuntime());
+		for (const modelOverride of params) {
+			await service.getRuntime({ agentId, projectId, modelOverride });
+		}
+		return { agent, reconstructionService };
+	}
+
+	it('reuses the runtime of an equal override', async () => {
+		const { reconstructionService } = await build([override, { ...override }]);
+
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(1);
+	});
+
+	it('builds a runtime for each model', async () => {
+		const { reconstructionService } = await build([
+			override,
+			{ model: 'anthropic/claude-sonnet-4', credential: 'cred-2' },
+		]);
+
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
+	});
+
+	it('builds another runtime for the same model with another credential', async () => {
+		const { reconstructionService } = await build([
+			override,
+			{ ...override, credential: 'cred-9' },
+		]);
+
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not share a runtime between a run with an override and a run without', async () => {
+		const { reconstructionService } = await build([undefined, override, undefined, override]);
+
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
+	});
+
+	it('builds the runtime from the override and leaves the agent unchanged', async () => {
+		const { agent, reconstructionService } = await build([override]);
+		const [source] = reconstructionService.reconstructFromAgentEntity.mock.calls[0];
+
+		expect(source.agent.schema).toMatchObject({ model: 'openai/gpt-4o', credential: 'cred-1' });
+		expect(agent.schema).toEqual({
+			name: 'Draft',
+			model: 'openai:gpt-4o',
+			instructions: 'Help',
+			tools: [],
+			skills: [],
+		});
+		expect(source.agent).not.toBe(agent);
 	});
 });

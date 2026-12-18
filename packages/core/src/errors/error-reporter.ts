@@ -2,12 +2,22 @@ import { inTest, Logger } from '@n8n/backend-common';
 import { isAxiosError } from '@n8n/backend-network';
 import { type InstanceType } from '@n8n/constants';
 import { Service } from '@n8n/di';
-import type { ReportingOptions } from '@n8n/errors';
-import type { DataCollection, ErrorEvent, EventHint, Integration } from '@sentry/core';
+import type { ErrorLevel, ReportingOptions } from '@n8n/errors';
+import type { DataCollection, ErrorEvent, EventHint, Integration, QueryParams } from '@sentry/core';
 import type Sentry from '@sentry/node';
 import { ApplicationError, ExecutionCancelledError } from 'n8n-workflow';
 import { BaseError, UnexpectedError } from '@n8n/errors';
+import { isRecord } from '@n8n/utils/is-record';
 import { LruCache } from '@n8n/utils/lru-cache';
+import {
+	DEFAULT_PLACEHOLDER,
+	redactDeep,
+	redactText,
+	redactUrlPath,
+	type RedactionOptions,
+} from '@n8n/utils/redaction/redact-text';
+import { ALWAYS_SENSITIVE_HEADERS } from '@n8n/utils/redaction/sensitive-headers';
+import { isSensitiveKey } from '@n8n/utils/redaction/sensitive-key';
 import { createHash } from 'node:crypto';
 
 import {
@@ -98,7 +108,41 @@ const TRACING_INTEGRATIONS: Array<{
 	{ name: 'Express', injectsChannels: true, create: (sentry) => sentry.expressIntegration() },
 ];
 
-const PII_KEY_SNIPPETS = ['forwarded', '-ip', 'remote-', 'via', '-user'];
+const SENSITIVE_QUERY_PARAM_SNIPPETS = [
+	'token',
+	'secret',
+	'key',
+	'code',
+	'password',
+	'email',
+	'auth',
+	'session',
+	'sig',
+];
+
+const PII_KEY_SNIPPETS = [
+	...new Set([
+		'forwarded',
+		'-ip',
+		'remote-',
+		'via',
+		'-user',
+		...ALWAYS_SENSITIVE_HEADERS,
+		...SENSITIVE_QUERY_PARAM_SNIPPETS,
+	]),
+];
+
+const EVENT_REDACTION_OPTIONS: RedactionOptions = {
+	secrets: true,
+	detect: ['email', 'url'],
+	preserveUrlStructure: true,
+	redactSensitiveKeys: true,
+};
+
+const URL_PLACEHOLDER = 'REDACTED';
+const URL_QUERY_REDACTION_OPTIONS = { ...EVENT_REDACTION_OPTIONS, placeholder: URL_PLACEHOLDER };
+
+const MAX_QUERY_SCRUB_DEPTH = 8;
 
 const DATA_COLLECTION_WITHOUT_PII: DataCollection = {
 	userInfo: false,
@@ -226,6 +270,7 @@ export class ErrorReporter {
 
 			const { executionId } = options ?? {};
 			const context = executionId ? ` (execution ${executionId})` : '';
+			const log = this.getLogMethod(this.resolveReportLevel(error, options));
 
 			// Prevent infinite loops in cyclic cause chains.
 			const seen = new Set<Error>();
@@ -245,10 +290,28 @@ export class ErrorReporter {
 				const msg = [e.message + context, stack].join('');
 				// Default to logging the error if option is not specified
 				if (options?.shouldBeLogged ?? true) {
-					this.logger.error(msg, meta);
+					log(msg, meta);
 				}
 				e = e.cause as Error;
 			} while (e && !seen.has(e));
+		}
+	}
+
+	/** Matches the level that the Sentry path assigns to the event. */
+	private resolveReportLevel(error: Error, options?: ReportingOptions): ErrorLevel {
+		if (options?.level && options.level !== 'error') return options.level;
+		if (error instanceof ApplicationError || error instanceof BaseError) return error.level;
+		return 'error';
+	}
+
+	private getLogMethod(level: ErrorLevel) {
+		switch (level) {
+			case 'info':
+				return this.logger.info.bind(this.logger);
+			case 'warning':
+				return this.logger.warn.bind(this.logger);
+			default:
+				return this.logger.error.bind(this.logger);
 		}
 	}
 
@@ -488,6 +551,8 @@ export class ErrorReporter {
 			if (!alreadyDeduplicated && this.isDuplicateError(originalException)) return null;
 		}
 
+		this.scrubEvent(event);
+
 		return event;
 	}
 
@@ -555,6 +620,177 @@ export class ErrorReporter {
 		if (event.level === undefined || event.level === 'error') event.level = level;
 		if (extra) event.extra = { ...event.extra, ...extra };
 		if (tags) event.tags = { ...event.tags, ...tags };
+	}
+
+	private isDeniedKey(key: string): boolean {
+		if (isSensitiveKey(key)) return true;
+		const lowerKey = key.toLowerCase();
+		return PII_KEY_SNIPPETS.some((snippet) => lowerKey.includes(snippet));
+	}
+
+	private safeDecodeQueryComponent(component: string): string {
+		try {
+			return decodeURIComponent(component.replaceAll('+', ' '));
+		} catch {
+			return component;
+		}
+	}
+
+	private scrubQueryString(query: string): string {
+		// Keep bare flags and the original encoding of safe fields.
+		const scrub = (raw: string, decoded = this.safeDecodeQueryComponent(raw)) => {
+			const { text } = redactText(decoded, URL_QUERY_REDACTION_OPTIONS);
+			return text === decoded ? raw : encodeURIComponent(text);
+		};
+		const prefix = query.startsWith('?') ? '?' : '';
+		const pairs = query
+			.slice(prefix.length)
+			.split('&')
+			.map((pair) => {
+				const separator = pair.indexOf('=');
+				if (separator === -1) return scrub(pair);
+				const rawKey = pair.slice(0, separator);
+				const key = this.safeDecodeQueryComponent(rawKey);
+				const value = this.isDeniedKey(key) ? URL_PLACEHOLDER : scrub(pair.slice(separator + 1));
+				return `${scrub(rawKey, key)}=${value}`;
+			});
+		return prefix + pairs.join('&');
+	}
+
+	private scrubQuery(value: Record<string, string>): Record<string, string>;
+	private scrubQuery(value: QueryParams): QueryParams;
+	private scrubQuery(value: unknown, depth?: number): unknown;
+	private scrubQuery(value: unknown, depth = 0): unknown {
+		if (typeof value === 'string') {
+			return depth === 0
+				? this.scrubQueryString(value)
+				: redactText(value, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		if (depth >= MAX_QUERY_SCRUB_DEPTH) {
+			return value !== null && typeof value === 'object' ? DEFAULT_PLACEHOLDER : value;
+		}
+
+		if (value instanceof URLSearchParams) {
+			return this.scrubQueryString(value.toString());
+		}
+
+		const scrubEntry = (key: string, item: unknown) => [
+			redactText(key, EVENT_REDACTION_OPTIONS).text,
+			this.isDeniedKey(key) ? DEFAULT_PLACEHOLDER : this.scrubQuery(item, depth + 1),
+		];
+		if (Array.isArray(value)) {
+			return value.map((entry) => {
+				if (
+					depth === 0 &&
+					Array.isArray(entry) &&
+					entry.length === 2 &&
+					typeof entry[0] === 'string'
+				) {
+					return scrubEntry(entry[0], entry[1]);
+				}
+				return this.scrubQuery(entry, depth + 1);
+			});
+		}
+
+		if (isRecord(value)) {
+			return Object.fromEntries(Object.entries(value).map(([key, item]) => scrubEntry(key, item)));
+		}
+
+		return value;
+	}
+
+	private scrubUrl(rawUrl: string): string {
+		const url = rawUrl.trim();
+		const schemeRelative = url.startsWith('//');
+		let origin = '';
+		let pathname: string;
+		let searchParams: URLSearchParams;
+		if (!schemeRelative && url.startsWith('/')) {
+			const [path, ...query] = url.split('#', 1)[0].split('?');
+			pathname = path;
+			searchParams = new URLSearchParams(query.join('?'));
+		} else {
+			const parsed = URL.parse(schemeRelative ? `https:${url}` : url);
+			if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+				if (schemeRelative || /^https?:/i.test(url)) return DEFAULT_PLACEHOLDER;
+				return redactText(rawUrl, EVENT_REDACTION_OPTIONS).text;
+			}
+			origin = schemeRelative ? `//${parsed.host}` : parsed.origin;
+			({ pathname, searchParams } = parsed);
+		}
+
+		const path = redactText(redactUrlPath(pathname, URL_PLACEHOLDER), {
+			detect: ['email'],
+			placeholder: URL_PLACEHOLDER,
+		}).text;
+		const query = [...searchParams.keys()].map((name) => {
+			const { text } = redactText(name, URL_QUERY_REDACTION_OPTIONS);
+			return `${encodeURIComponent(text)}=${URL_PLACEHOLDER}`;
+		});
+		return origin + path + (query.length ? `?${query.join('&')}` : '');
+	}
+
+	private scrubEvent(event: ErrorEvent) {
+		if (typeof event.message === 'string') {
+			event.message = redactText(event.message, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		if (typeof event.logentry?.message === 'string') {
+			event.logentry.message = redactText(event.logentry.message, EVENT_REDACTION_OPTIONS).text;
+		}
+
+		if (event.exception?.values) {
+			for (const exception of event.exception.values) {
+				if (typeof exception.value === 'string') {
+					exception.value = redactText(exception.value, EVENT_REDACTION_OPTIONS).text;
+				}
+			}
+		}
+
+		if (isRecord(event.extra)) {
+			const { value } = redactDeep(event.extra, EVENT_REDACTION_OPTIONS);
+			if (isRecord(value)) {
+				event.extra = value;
+			}
+		}
+
+		if (event.request) {
+			if (typeof event.request.url === 'string') {
+				event.request.url = this.scrubUrl(event.request.url);
+			}
+
+			if (isRecord(event.request.headers)) {
+				event.request.headers = this.scrubQuery(event.request.headers);
+			}
+
+			if (event.request.query_string !== undefined) {
+				event.request.query_string = this.scrubQuery(event.request.query_string);
+			}
+		}
+
+		if (event.breadcrumbs) {
+			for (const breadcrumb of event.breadcrumbs) {
+				if (typeof breadcrumb.message === 'string') {
+					breadcrumb.message = redactText(breadcrumb.message, EVENT_REDACTION_OPTIONS).text;
+				}
+
+				if (isRecord(breadcrumb.data)) {
+					const { url, 'url.query': query, ...rest } = breadcrumb.data;
+					const { value } = redactDeep(rest, EVENT_REDACTION_OPTIONS);
+					if (isRecord(value)) {
+						if (url !== undefined) {
+							value.url =
+								typeof url === 'string'
+									? this.scrubUrl(url)
+									: redactDeep(url, EVENT_REDACTION_OPTIONS, 1).value;
+						}
+						if (query !== undefined) value['url.query'] = this.scrubQuery(query);
+						breadcrumb.data = value;
+					}
+				}
+			}
+		}
 	}
 
 	private async getEventLoopBlockIntegration(

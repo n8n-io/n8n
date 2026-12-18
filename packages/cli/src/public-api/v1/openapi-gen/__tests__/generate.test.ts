@@ -264,6 +264,83 @@ describe('shared schema registry', () => {
 		expect(artifact.content).not.toContain('$ref');
 	});
 
+	describe('discriminated unions', () => {
+		const target = {
+			outputPath: 'handlers/destinations/spec/paths/createDestination.generated.yml',
+			pathKey: '/destinations',
+			method: 'post' as const,
+		};
+
+		function buildWithBody(body: z.ZodTypeAny) {
+			const registry = new OpenAPIRegistry();
+			registry.registerPath({
+				method: 'post',
+				path: '/destinations',
+				request: { body: { content: { 'application/json': { schema: body } } } },
+				responses: { 200: { description: 'ok' } },
+			});
+			return buildArtifactsFromRegistry(registry, [target]);
+		}
+
+		it('writes the discriminator mapping of named variants as file paths', () => {
+			const artifacts = buildWithBody(
+				z.discriminatedUnion('type', [
+					z.object({ type: z.literal('webhook'), url: z.string() }).openapi('WebhookDestination'),
+					z.object({ type: z.literal('sentry'), dsn: z.string() }).openapi('SentryDestination'),
+				]),
+			);
+
+			const operation = artifacts.find((a) => a.outputPath === target.outputPath);
+			assert(operation, 'expected an artifact for the operation');
+			expect(parse(operation.content).requestBody.content['application/json'].schema).toEqual({
+				type: 'object',
+				oneOf: [
+					{ $ref: '../../../../shared/spec/schemas/webhookDestination.generated.yml' },
+					{ $ref: '../../../../shared/spec/schemas/sentryDestination.generated.yml' },
+				],
+				discriminator: {
+					propertyName: 'type',
+					mapping: {
+						webhook: '../../../../shared/spec/schemas/webhookDestination.generated.yml',
+						sentry: '../../../../shared/spec/schemas/sentryDestination.generated.yml',
+					},
+				},
+			});
+			expect(artifacts.map((a) => a.outputPath)).toEqual(
+				expect.arrayContaining([
+					'shared/spec/schemas/webhookDestination.generated.yml',
+					'shared/spec/schemas/sentryDestination.generated.yml',
+				]),
+			);
+		});
+
+		it('throws when a variant of a discriminated union has no name', () => {
+			const body = z.discriminatedUnion('type', [
+				z.object({ type: z.literal('webhook'), url: z.string() }).openapi('WebhookDestination'),
+				z.object({ type: z.literal('sentry'), dsn: z.string() }),
+			]);
+
+			expect(() => buildWithBody(body)).toThrow(/a variant has no name/);
+		});
+
+		it('throws when two variants have the same name', () => {
+			const body = z.object({
+				destinations: z.discriminatedUnion('type', [
+					z.object({ type: z.literal('webhook'), url: z.string() }).openapi('Destination'),
+					z.object({ type: z.literal('syslog'), host: z.string() }).openapi('SyslogDestination'),
+				]),
+				backups: z.discriminatedUnion('type', [
+					z.object({ type: z.literal('sentry'), dsn: z.string() }).openapi('Destination'),
+					z.object({ type: z.literal('syslog'), host: z.string() }).openapi('SyslogDestination'),
+				]),
+			});
+
+			expect(() => buildWithBody(body)).toThrow(
+				/`sentry` maps to .*Two variants have the same name/,
+			);
+		});
+	});
+
 	it('throws if two different shared DTOs are both named the same', () => {
 		const dtoA = makeNamedResponseDto('Widget', { id: z.string() });
 		const dtoB = makeNamedResponseDto('Widget', { label: z.string() });

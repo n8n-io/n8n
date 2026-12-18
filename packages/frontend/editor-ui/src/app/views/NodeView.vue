@@ -9,8 +9,11 @@ import {
 	watch,
 	h,
 	onBeforeUnmount,
+	shallowRef,
 	useTemplateRef,
+	inject,
 } from 'vue';
+import { CanvasLayerDepthKey } from '@/app/constants/injectionKeys';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import WorkflowCanvas from '@/features/workflows/canvas/components/WorkflowCanvas.vue';
@@ -43,6 +46,7 @@ import type {
 import type {
 	CanvasNode,
 	CanvasNodeMoveEvent,
+	CanvasNodeOrGroup,
 	ConnectStartEvent,
 	GroupExpansionMode,
 	ViewportBoundaries,
@@ -93,6 +97,7 @@ import type {
 } from 'n8n-workflow';
 import { useToast } from '@n8n/composables/useToast';
 import { AddNodeGroupCommand, historyBus } from '@/app/models/history';
+import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
 import { useHistoryStore } from '@/app/stores/history.store';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useCanvasStore } from '@/app/stores/canvas.store';
@@ -146,7 +151,7 @@ import { useWorkflowExtraction } from '@/app/composables/useWorkflowExtraction';
 import { useAgentRequestStore } from '@n8n/stores/useAgentRequestStore';
 import { needsAgentInput } from '@/app/utils/nodes/nodeTransforms';
 import { useLogsStore } from '@/app/stores/logs.store';
-import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { injectCanvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import CanvasChatButton from '@/features/workflows/canvas/components/elements/buttons/CanvasChatButton.vue';
 import { useFocusPanelStore } from '@/app/stores/focusPanel.store';
 import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/wizardSidepanel.store';
@@ -154,7 +159,7 @@ import { useEvaluationsWizardSidepanelExperiment } from '@/experiments/evaluatio
 import EvaluationsCanvasInfoCard from '@/features/ai/evaluation.ee/components/EvaluationsCanvasInfoCard/EvaluationsCanvasInfoCard.vue';
 import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { useKeybindings } from '@/app/composables/useKeybindings';
-import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
+import { type CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
 import { useActivityDetection } from '@/app/composables/useActivityDetection';
 import { usePrefetchModals } from '@/app/composables/usePrefetchModals';
@@ -200,6 +205,7 @@ const LazySetupWorkflowCredentialsButton = defineAsyncComponent(
 );
 
 const $style = useCssModule();
+const canvasEventBus = injectCanvasEventBus();
 const router = useRouter();
 const route = useRoute();
 const { canOpenNDV } = usePostMessageControls();
@@ -277,6 +283,7 @@ const {
 	renameNode,
 	revertRenameNode,
 	revertReplaceNodeParameters,
+	revertChangeNodeVersion,
 	setNodeActive,
 	setNodeSelected,
 	toggleNodesDisabled,
@@ -316,6 +323,8 @@ useKeybindings({
 
 const canvasRef = useTemplateRef('canvas');
 const isLoading = ref(true);
+// Selected nodes and groups of this canvas, for its own focus sidebar only
+const canvasSelectedNodes = shallowRef<CanvasNodeOrGroup[]>([]);
 const readOnlyNotification = ref<null | { visible: boolean }>(null);
 const fallbackNodes = ref<INodeUi[]>([]);
 
@@ -413,8 +422,12 @@ const isWriterAnotherTab = computed(() => {
 
 const showFallbackNodes = computed(() => triggerNodes.value.length === 0);
 
+const canvasLayerDepth = inject(CanvasLayerDepthKey, 0);
+/** A canvas is covered when a layer opens above its own layer. */
+const isCanvasCovered = computed(() => uiStore.canvasCoverCount > canvasLayerDepth);
+
 const keyBindingsEnabled = computed(() => {
-	return !ndvStore.value.activeNode && uiStore.activeModals.length === 0;
+	return !ndvStore.value.activeNode && uiStore.activeModals.length === 0 && !isCanvasCovered.value;
 });
 
 const isLogsPanelOpen = computed(() => logsStore.isOpen);
@@ -765,8 +778,8 @@ function onPinNodes(ids: string[], source: PinDataSource) {
 	void toggleNodesPinned(ids, source);
 }
 
-function onContextMenuAction(action: ContextMenuAction, nodeIds: string[]) {
-	canvasRef.value?.executeContextMenuAction(action, nodeIds);
+function onCanvasMenuAction(action: CanvasMenuAction, nodeIds: string[]) {
+	canvasRef.value?.executeCanvasMenuAction(action, nodeIds);
 }
 
 function addWorkflowSavedEventBindings() {
@@ -873,6 +886,13 @@ async function onRevertReplaceNodeParameters({
 	newProperties: INodeParameters;
 }) {
 	await revertReplaceNodeParameters(nodeId, currentProperties, newProperties);
+}
+
+// Must stay synchronous: the command reads what `onBeforeRevert` captured right after `emit`.
+function onRevertChangeNodeVersion(payload: RevertChangeNodeVersionPayload) {
+	if (isReadOnlyRoute.value || isCanvasReadOnly.value) return;
+
+	revertChangeNodeVersion(payload);
 }
 
 function onUpdateNodeParameters(id: string, parameters: Record<string, unknown>) {
@@ -1629,6 +1649,7 @@ function addUndoRedoEventBindings() {
 	historyBus.on('revertRemoveConnection', onRevertDeleteConnection);
 	historyBus.on('revertRenameNode', onRevertRenameNode);
 	historyBus.on('revertReplaceNodeParameters', onRevertReplaceNodeParameters);
+	historyBus.on('revertChangeNodeVersion', onRevertChangeNodeVersion);
 	historyBus.on('enableNodeToggle', onRevertToggleNodeDisabled);
 	historyBus.on('revertAddNodeGroup', onRevertAddNodeGroup);
 	historyBus.on('revertRemoveNodeGroup', onRevertRemoveNodeGroup);
@@ -1643,6 +1664,7 @@ function removeUndoRedoEventBindings() {
 	historyBus.off('revertRemoveConnection', onRevertDeleteConnection);
 	historyBus.off('revertRenameNode', onRevertRenameNode);
 	historyBus.off('revertReplaceNodeParameters', onRevertReplaceNodeParameters);
+	historyBus.off('revertChangeNodeVersion', onRevertChangeNodeVersion);
 	historyBus.off('enableNodeToggle', onRevertToggleNodeDisabled);
 	historyBus.off('revertAddNodeGroup', onRevertAddNodeGroup);
 	historyBus.off('revertRemoveNodeGroup', onRevertRemoveNodeGroup);
@@ -1881,7 +1903,15 @@ const workflowProjectId = computed(
 		projectsStore.personalProject?.id,
 );
 
-useTypeAvailability(workflowProjectId);
+// An unsaved or imported workflow can carry an id the server does not know. The store keys the
+// answer by project, so the workflow is passed only with its own home project.
+const policyWorkflowId = computed(() =>
+	!workflowsStore.isNewWorkflow && workflowDocumentStore?.value?.homeProject?.id
+		? workflowId.value
+		: undefined,
+);
+
+useTypeAvailability(workflowProjectId, policyWorkflowId);
 
 watch(
 	() => {
@@ -2142,7 +2172,7 @@ onBeforeUnmount(() => {
 	<div :class="$style.wrapper">
 		<WorkflowCanvas
 			v-if="!isLoading"
-			:id="workflowDocumentStore?.workflowId"
+			:id="workflowDocumentStore?.documentId"
 			ref="canvas"
 			:fallback-nodes="fallbackNodes"
 			:show-fallback-nodes="showFallbackNodes"
@@ -2171,6 +2201,7 @@ onBeforeUnmount(() => {
 			@update:logs:output-open="logsStore.toggleOutputOpen"
 			@update:has-range-selection="canvasStore.setHasRangeSelection"
 			@update:selected-group="canvasStore.setSelectedGroupId"
+			@update:selected-nodes="canvasSelectedNodes = $event"
 			@open:sub-workflow="onOpenSubWorkflow"
 			@click:node="onClickNode"
 			@click:node:add="onClickNodeAdd"
@@ -2352,7 +2383,8 @@ onBeforeUnmount(() => {
 				!isLoading && (experimentalNdvStore.isNdvInFocusPanelEnabled ? !isCanvasReadOnly : true)
 			"
 			:is-canvas-read-only="isCanvasReadOnly"
-			@context-menu-action="onContextMenuAction"
+			:selected-nodes="canvasSelectedNodes"
+			@canvas-menu-action="onCanvasMenuAction"
 		/>
 	</div>
 </template>

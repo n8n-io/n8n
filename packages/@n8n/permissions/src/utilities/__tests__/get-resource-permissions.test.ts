@@ -66,6 +66,7 @@ describe('permissions', () => {
 			workflowSettings: {},
 			scim: {},
 			trustedSource: {},
+			serviceAccount: {},
 		});
 	});
 	it('getResourcePermissions', () => {
@@ -211,6 +212,7 @@ describe('permissions', () => {
 			workflowSettings: {},
 			scim: {},
 			trustedSource: {},
+			serviceAccount: {},
 		};
 
 		expect(getResourcePermissions(scopes)).toEqual(permissionRecord);

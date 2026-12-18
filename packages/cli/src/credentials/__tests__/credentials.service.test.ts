@@ -33,7 +33,13 @@ import {
 import type { PolicyCleared } from '@n8n/decorators';
 import type { SecurityContext } from '@n8n/permissions';
 import type { EntityManager } from '@n8n/typeorm';
-import { CREDENTIAL_ERRORS, CredentialDataError, Credentials, type ErrorReporter } from 'n8n-core';
+import {
+	CREDENTIAL_ERRORS,
+	CredentialDataError,
+	Credentials,
+	type ErrorReporter,
+	UnrecognizedCredentialTypeError,
+} from 'n8n-core';
 import { OAuth2Api } from 'n8n-nodes-base/credentials/OAuth2Api.credentials';
 import {
 	CREDENTIAL_BLANKING_VALUE,
@@ -53,6 +59,8 @@ import { CredentialsService } from '@/credentials/credentials.service';
 import type { InstanceCredentialUseRegistry } from '@/credentials/instance-credential-use.registry';
 import * as validation from '@/credentials/validation';
 import type { CredentialsHelper } from '@/credentials-helper';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
+import { ManagedAppUnavailableError } from '@/errors/managed-app-unavailable.error';
 import type { PolicyActor } from '@/policy/policy-enforcement-backend';
 import type { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
@@ -126,6 +134,7 @@ describe('CredentialsService', () => {
 	const userRepository = mock<UserRepository>();
 	const credentialsFinderService = mock<CredentialsFinderService>();
 	const credentialsHelper = mock<CredentialsHelper>();
+	const credentialsOverwrites = mock<CredentialsOverwrites>();
 	const externalSecretsConfig = mock<ExternalSecretsConfig>();
 	const externalSecretsProviderAccessCheckService = mock<SecretsProviderAccessCheckService>();
 	const connectionStatusProxy = mock<CredentialConnectionStatusProxy>();
@@ -154,6 +163,7 @@ describe('CredentialsService', () => {
 		userRepository,
 		credentialsFinderService,
 		credentialsHelper,
+		credentialsOverwrites,
 		externalSecretsConfig,
 		externalSecretsProviderAccessCheckService,
 		connectionStatusProxy,
@@ -169,6 +179,7 @@ describe('CredentialsService', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		credentialsOverwrites.applyOverwrite.mockImplementation((_type, data) => data);
 		policyEnforcementService.enforceCredentialSave.mockResolvedValue(cleared);
 		credentialDependencyService.resolveExternalSecretsStoreDependencyFilter.mockResolvedValue(
 			undefined,
@@ -737,7 +748,7 @@ describe('CredentialsService', () => {
 			const notAString = prepare(42 as unknown as string);
 
 			await expect(notAString).rejects.toThrow(BadRequestError);
-			await expect(notAString).rejects.toThrow('Expected string, received number');
+			await expect(notAString).rejects.toThrow('Invalid input: expected string, received number');
 		});
 
 		it('accepts a description that only exceeds the cap before trimming', async () => {
@@ -1432,6 +1443,184 @@ describe('CredentialsService', () => {
 				level: 'error',
 				tags: { credentialType: credentialEntity.type },
 			});
+		});
+	});
+
+	describe('hasNoData', () => {
+		const credential = mock<CredentialsEntity>({ id: 'credential-1', type: 'ollamaApi' });
+		const credentials = mock<Credentials>({ id: credential.id });
+
+		// Required but has a default, like Ollama's base URL; the editor only stores values that
+		// differ from the default, so a credential left untouched is stored as `{}`.
+		const ollamaProperties: INodeProperties[] = [
+			{
+				displayName: 'Base URL',
+				name: 'baseUrl',
+				type: 'string',
+				required: true,
+				default: 'http://localhost:11434',
+			},
+			{
+				displayName: 'API Key',
+				name: 'apiKey',
+				type: 'string',
+				required: false,
+				default: '',
+			},
+		];
+
+		it('does not count a credential left at its type defaults as needing setup', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			credentialsHelper.getCredentialsProperties.mockReturnValue(ollamaProperties);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(false);
+		});
+
+		it('still counts a credential as needing setup when only one required field has a default', async () => {
+			// FTP: `port` is required with a default, `host` is required with none. A placeholder
+			// credential with neither set must not look ready just because `port` fills in.
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{ displayName: 'Host', name: 'host', type: 'string', required: true, default: '' },
+				{ displayName: 'Port', name: 'port', type: 'number', required: true, default: 21 },
+			]);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
+		});
+
+		it('counts a credential as needing setup when a required field is shown by an optional default', async () => {
+			// Azure OpenAI: `endpointType` is optional and not stored at its default `classic`, which
+			// shows the required `resourceName`. A credential with only an API key cannot run.
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({ apiKey: 'key' });
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{
+					displayName: 'Endpoint Type',
+					name: 'endpointType',
+					type: 'options',
+					options: [
+						{ name: 'Classic', value: 'classic' },
+						{ name: 'Microsoft Foundry', value: 'foundry' },
+					],
+					default: 'classic',
+				},
+				{ displayName: 'API Key', name: 'apiKey', type: 'string', required: true, default: '' },
+				{
+					displayName: 'Resource Name',
+					name: 'resourceName',
+					type: 'string',
+					required: true,
+					default: '',
+					displayOptions: { show: { endpointType: ['classic'] } },
+				},
+			]);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
+		});
+
+		it('does not count a required field that an admin overwrite fills in', async () => {
+			// An OAuth1 admin overwrite for `consumerKey`/`consumerSecret` is never stored in the DB;
+			// the editor strips it before saving, and only a run fills it in, via `applyOverwrite`.
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{
+					displayName: 'Consumer Key',
+					name: 'consumerKey',
+					type: 'string',
+					required: true,
+					default: '',
+				},
+				{
+					displayName: 'Consumer Secret',
+					name: 'consumerSecret',
+					type: 'string',
+					required: true,
+					default: '',
+				},
+			]);
+			credentialsOverwrites.applyOverwrite.mockReturnValue({
+				consumerKey: 'overwritten-key',
+				consumerSecret: 'overwritten-secret',
+			});
+
+			await expect(service.hasNoData(credential)).resolves.toBe(false);
+		});
+
+		it('counts a credential bound to a removed managed app as needing setup, instead of failing the caller', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({ oauthTokenData: 'token' });
+			credentialsHelper.getCredentialsProperties.mockReturnValue(ollamaProperties);
+			credentialsOverwrites.applyOverwrite.mockImplementation(() => {
+				throw new ManagedAppUnavailableError('Reconnect the credential to continue.');
+			});
+
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
+		});
+
+		it('does not count a credential as needing setup for a required field a form would not show', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({ resource: 'file' });
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{ displayName: 'Resource', name: 'resource', type: 'string', required: true, default: '' },
+				{
+					displayName: 'Folder',
+					name: 'folder',
+					type: 'string',
+					required: true,
+					default: '',
+					displayOptions: { show: { resource: ['folder'] } },
+				},
+			]);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(false);
+		});
+
+		it('counts a credential with no required field as needing setup when nothing is stored', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			credentialsHelper.getCredentialsProperties.mockReturnValue([
+				{
+					displayName: 'Server',
+					name: 'server',
+					type: 'string',
+					default: 'https://api.github.com',
+				},
+				{ displayName: 'Access Token', name: 'accessToken', type: 'string', default: '' },
+			]);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
+		});
+
+		it('judges the stored data alone when the credential type is no longer installed', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({ apiKey: 'secret' });
+			credentialsHelper.getCredentialsProperties.mockImplementation(() => {
+				throw new UnrecognizedCredentialTypeError(credential.type);
+			});
+
+			await expect(service.hasNoData(credential)).resolves.toBe(false);
+		});
+
+		it('counts unreadable data as empty, as the credentials list shows it', async () => {
+			const decryptionError = new CredentialDataError(
+				credentials,
+				CREDENTIAL_ERRORS.DECRYPTION_FAILED,
+			);
+			vi.spyOn(Credentials.prototype, 'getData').mockRejectedValueOnce(decryptionError);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
+		});
+
+		it('counts data that is not an object as empty, instead of failing the caller', async () => {
+			// Stored JSON can decrypt to a value that is not an object.
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce(
+				null as unknown as ICredentialDataDecryptedObject,
+			);
+
+			await expect(service.hasNoData(credential)).resolves.toBe(true);
+		});
+
+		it('rethrows an error other than unreadable data', async () => {
+			vi.spyOn(Credentials.prototype, 'getData').mockRejectedValueOnce(
+				new Error('connection lost'),
+			);
+
+			await expect(service.hasNoData(credential)).rejects.toThrow('connection lost');
 		});
 	});
 

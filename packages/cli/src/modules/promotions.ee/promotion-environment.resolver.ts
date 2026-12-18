@@ -1,5 +1,5 @@
 import type { PromotionDirection, PromotionProviderType } from '@n8n/api-types';
-import { promotionProviderTypeSchema } from '@n8n/api-types';
+import { promotionProviderTypeSchema, supportsPromotionReviews } from '@n8n/api-types';
 import { ProjectRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 
@@ -36,7 +36,7 @@ export class PromotionEnvironmentResolver {
 		environmentId: string,
 		direction?: PromotionDirection,
 	): Promise<PromotionOperationInput> {
-		const environment = await this.environmentRepository.findByIdWithProvider(environmentId);
+		const environment = await this.environmentRepository.findByIdWithProvider(environmentId, {});
 		if (!environment) throw new NotFoundError('Promotion environment not found');
 		return await this.toOperationInput(environment, direction);
 	}
@@ -60,7 +60,8 @@ export class PromotionEnvironmentResolver {
 			? await this.linkRepository.findForProject(projectId, direction)
 			: null;
 		const environment =
-			link?.environment ?? (await this.environmentRepository.findInstanceEnvironment(direction));
+			link?.environment ??
+			(await this.environmentRepository.findInstanceEnvironment(direction, {}));
 		if (!environment) {
 			throw new NotFoundError(
 				`No ${direction} promotion environment is configured for this instance`,
@@ -73,8 +74,17 @@ export class PromotionEnvironmentResolver {
 	async resolveInstanceEnvironment(
 		direction: PromotionDirection,
 	): Promise<PromotionOperationInput | null> {
-		const environment = await this.environmentRepository.findInstanceEnvironment(direction);
+		const environment = await this.environmentRepository.findInstanceEnvironment(direction, {});
 		return environment ? await this.toOperationInput(environment, direction) : null;
+	}
+
+	/**
+	 * The team projects with their own environment for a direction, which the instance
+	 * environment does not cover. Empty while project environments are off.
+	 */
+	async findProjectIdsWithOwnEnvironment(direction: PromotionDirection): Promise<Set<string>> {
+		if (!(await this.promotionSettings.isProjectEnvironmentsEnabled())) return new Set();
+		return new Set(await this.linkRepository.findProjectIdsWithOwnEnvironment(direction));
 	}
 
 	/**
@@ -82,10 +92,9 @@ export class PromotionEnvironmentResolver {
 	 * them while project environments are off, else those without their own environment.
 	 */
 	async findInstanceEnvironmentProjectIds(direction: PromotionDirection): Promise<string[]> {
-		if (!(await this.promotionSettings.isProjectEnvironmentsEnabled())) {
-			return await this.projectRepository.findTeamProjectIds();
-		}
-		return await this.linkRepository.findTeamProjectIdsWithoutOwnEnvironment(direction);
+		const withOwnEnvironment = await this.findProjectIdsWithOwnEnvironment(direction);
+		const teamProjectIds = await this.projectRepository.findTeamProjectIds();
+		return teamProjectIds.filter((id) => !withOwnEnvironment.has(id));
 	}
 
 	/**
@@ -133,7 +142,7 @@ export class PromotionEnvironmentResolver {
 	/**
 	 * The instance review settings override the stored setting of a Promote environment.
 	 * Reviews off push to the base branch. "Always required" pushes to a new branch, only for
-	 * GitLab: a Generic Git provider cannot enforce a review. The stored setting stays as it is,
+	 * providers that support reviews: the others cannot enforce one. The stored setting stays,
 	 * so the environment uses it again with "When configured".
 	 */
 	private async applyApprovalPolicy(
@@ -143,7 +152,7 @@ export class PromotionEnvironmentResolver {
 		if (config.direction !== 'promote') return config;
 		const policy = await this.promotionSettings.getReviewPolicy();
 		if (policy === 'perEnvironment') return config;
-		if (policy === 'alwaysRequired' && providerType !== 'gitlab') return config;
+		if (policy === 'alwaysRequired' && !supportsPromotionReviews(providerType)) return config;
 		const createBranchOnPromotion = policy === 'alwaysRequired';
 		if (config.settings.createBranchOnPromotion === createBranchOnPromotion) return config;
 		return { ...config, settings: { ...config.settings, createBranchOnPromotion } };
