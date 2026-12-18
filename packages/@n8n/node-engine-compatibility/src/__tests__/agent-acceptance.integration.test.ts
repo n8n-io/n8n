@@ -1101,7 +1101,12 @@ describe('AI Agent (integration)', () => {
 		);
 	});
 
-	/** All steps of the execution, spawned steps too. The API shows only the graph steps. */
+	/**
+	 * All steps of the execution, spawned steps too. The API shows only the graph steps.
+	 *
+	 * TODO: When CET-1302 and CET-1303 are merged, the API shows the spawned steps.
+	 * Then read the steps from the API and remove this database read.
+	 */
 	const stepsOf = async (executionId: string) =>
 		await engine.dataSource
 			.getRepository(WorkflowStepExecution)
