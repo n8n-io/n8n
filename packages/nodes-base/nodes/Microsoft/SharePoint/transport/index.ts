@@ -198,6 +198,10 @@ function servicePrincipalApiError(
 }
 
 function delegatedApiError(this: SharePointContext, error: GraphRequestError): NodeApiError {
+	// `requestWithAuthentication` (Agent ID credential) throws a NodeApiError. A second
+	// NodeApiError around it gives back the first one, without the messages from below.
+	// Its cause is the request error, which has the shape that this function reads.
+	if (error instanceof NodeApiError && error.cause) error = error.cause as GraphRequestError;
 	const errorOptions: IDataObject = {};
 	const statusCode = Number(error.statusCode ?? error.httpCode);
 	if (statusCode === 403) {

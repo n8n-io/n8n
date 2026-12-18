@@ -8,6 +8,7 @@ import { NodeApiError, NodeOperationError, requestPath } from 'n8n-workflow';
 import type { WebhookNotification } from './types';
 import { logTrigger, parseResourceIds } from './utils-trigger';
 import {
+	AGENT_ID_AUTH,
 	buildTeamsPath,
 	getTeamsCredentialType,
 	microsoftApiRequest,
@@ -158,8 +159,8 @@ type GraphReader = {
  * Graph GETs that wait and retry once after a 429, a 408, a 5xx or a network error. The waits of
  * one request share {@link RETRY_BUDGET_MS}. A declared wait that does not fit pauses the reads
  * for the rest of the request: more reads would only extend the throttle for the credential.
- * Under Service Principal the reader waits but does not read again, because core already sent the
- * request a second time with a fresh token after the error.
+ * Under Service Principal and Agent ID the reader waits but does not read again, because core
+ * already sent the request a second time with a fresh token after the error.
  */
 function createGraphReader(this: IWebhookFunctions, retry: boolean): GraphReader {
 	let budgetMs = RETRY_BUDGET_MS;
@@ -332,7 +333,7 @@ export async function filterChangeNotifications(
 ): Promise<{ passed: WebhookNotification[]; denied?: NodeApiError; deniedCount: number }> {
 	const reader = createGraphReader.call(
 		this,
-		getTeamsCredentialType.call(this) !== SERVICE_PRINCIPAL_AUTH,
+		![SERVICE_PRINCIPAL_AUTH, AGENT_ID_AUTH].includes(getTeamsCredentialType.call(this)),
 	);
 	let userId: string | undefined;
 	if (filters.mentionsMe) {

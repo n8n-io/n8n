@@ -450,6 +450,16 @@ describe('Microsoft SharePoint v2 Transport', () => {
 		});
 	});
 
+	/** A failed request as core's `requestWithAuthentication` throws it. */
+	const coreError = (statusCode: number, code: string) =>
+		new NodeApiError(
+			mockNode,
+			Object.assign(new Error(`${statusCode} - {}`), {
+				statusCode,
+				error: { error: { code, message: 'Graph text' } },
+			}) as never,
+		);
+
 	describe('permission refusals', () => {
 		it('should name the missing delegated permission on a 403 under OAuth2', async () => {
 			setParams({ authentication: 'microsoftOAuth2Api', resource: 'list', operation: 'get' });
@@ -499,16 +509,24 @@ describe('Microsoft SharePoint v2 Transport', () => {
 			async (flow) => {
 				setParams({ authentication: AGENT_ID_AUTH, resource: 'list', operation: 'get' });
 				ctx.getCredentials.mockResolvedValue({ flow });
-				mockRequestWithAuthentication.mockRejectedValue({
-					statusCode: 403,
-					error: { error: { code: 'accessDenied', message: 'Access denied' } },
-				});
+				// Core wraps the request error in a NodeApiError for this credential.
+				mockRequestWithAuthentication.mockRejectedValue(coreError(403, 'accessDenied'));
 
 				await expect(
 					microsoftApiRequest.call(ctx, 'GET', requestPath`/v1.0/sites/s/lists/l`),
 				).rejects.toThrow(/the signed-in account may not have access/);
 			},
 		);
+
+		it('should give "<resource> not found" for the agent user flow of Agent ID', async () => {
+			setParams({ authentication: AGENT_ID_AUTH, resource: 'list', operation: 'get' });
+			ctx.getCredentials.mockResolvedValue({ flow: 'agentUser' });
+			mockRequestWithAuthentication.mockRejectedValue(coreError(404, 'itemNotFound'));
+
+			await expect(
+				microsoftApiRequest.call(ctx, 'GET', requestPath`/v1.0/sites/s/lists/l`),
+			).rejects.toThrow('List not found');
+		});
 
 		it('should offer Files.Read.All for document-library items as an alternative on a 403 for item:get', async () => {
 			setParams({ authentication: 'microsoftOAuth2Api', resource: 'item', operation: 'get' });

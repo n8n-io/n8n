@@ -22,7 +22,7 @@ import {
 	type MessageFilters,
 } from '../../v2/helpers/message-filters';
 import type * as _transport from '../../v2/transport';
-import { microsoftApiRequest, SERVICE_PRINCIPAL_AUTH } from '../../v2/transport';
+import { AGENT_ID_AUTH, microsoftApiRequest, SERVICE_PRINCIPAL_AUTH } from '../../v2/transport';
 
 // The retry waits through `sleep`. The tests check the wait instead of waiting.
 vi.mock('@n8n/utils/sleep', () => ({ sleep: vi.fn(async () => {}) }));
@@ -740,15 +740,16 @@ describe('message filters', () => {
 
 		describe('retry of a failed read', () => {
 			it.each([
-				['an undeclared wait', throttled(), 1000],
-				['a short declared wait', throttled(1000), 1000],
+				['Service Principal', 'an undeclared wait', SERVICE_PRINCIPAL_AUTH, throttled(), 1000],
+				['Service Principal', 'a short declared wait', SERVICE_PRINCIPAL_AUTH, throttled(1000), 1000],
+				['Agent ID', 'an undeclared wait', AGENT_ID_AUTH, throttled(), 1000],
 			])(
-				'waits but does not read again under Service Principal after %s, then keeps reading',
-				async (_label, failure, waitMs) => {
+				'waits but does not read again under %s after %s, then keeps reading',
+				async (_credential, _label, authentication, failure, waitMs) => {
 					routeMessages({ [messagePath('1')]: failure, [messagePath('2')]: plainMessage });
 
 					const { passed } = await filterChangeNotifications.call(
-						ctxWith({ authentication: SERVICE_PRINCIPAL_AUTH }),
+						ctxWith({ authentication }),
 						[notification('1'), notification('2')],
 						skipBot,
 					);
