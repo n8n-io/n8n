@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { isVNode } from 'vue';
+import { createApp, isVNode, nextTick } from 'vue';
+import { routerKey } from 'vue-router';
+import { screen, within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
+import router from '@/app/router';
 import { useCredentialResolvers } from './useCredentialResolvers';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -197,6 +201,32 @@ describe('useCredentialResolvers', () => {
 				expect.any(Object),
 				'resolver-1',
 			);
+		});
+
+		it('should link to the workflow in the delete dialog', async ({ onTestFinished }) => {
+			const workflows = Promise.resolve([{ id: 'wf-1', name: 'My Workflow' }]);
+			vi.mocked(restApiClient.getCredentialResolverWorkflows).mockReturnValue(workflows);
+			// IAM-2058: The message box renders outside the editor app.
+			const { useMessage } = await vi.importActual<typeof import('@/app/composables/useMessage')>(
+				'@/app/composables/useMessage',
+			);
+			const { confirm, message } = useMessage();
+			onTestFinished(() => message.close());
+			mockConfirm.mockImplementationOnce(confirm);
+			const app = createApp({}).provide(routerKey, router);
+			const { deleteResolver } = app.runWithContext(useCredentialResolvers);
+
+			const deleted = deleteResolver(mockResolvers[0]);
+			await workflows;
+			await nextTick();
+
+			const dialog = within(screen.getByRole('dialog'));
+			expect(dialog.getByRole('link', { name: 'My Workflow' })).toHaveAttribute(
+				'href',
+				'/workflow/wf-1',
+			);
+			await userEvent.click(dialog.getByRole('button', { name: 'Delete' }));
+			expect(await deleted).toBe(true);
 		});
 
 		it('should pass affected workflows as VNode to confirm message', async () => {
