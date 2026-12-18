@@ -13,12 +13,12 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nCallout,
-	N8nCopyInput,
 	N8nEmptyState,
 	N8nIcon,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 	N8nSettingsSection,
+	N8nTabs,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
@@ -40,6 +40,7 @@ import {
 import type { ServiceAccountAction } from '@/features/settings/users/users.types';
 import ClientSecretRevealDialog from '@/features/settings/users/components/ClientSecretRevealDialog.vue';
 import ClientSecretsTable from '@/features/settings/users/components/ClientSecretsTable.vue';
+import ServiceAccountIdentity from '@/features/settings/users/components/ServiceAccountIdentity.vue';
 import GenerateClientSecretDialog from '@/features/settings/users/components/GenerateClientSecretDialog.vue';
 
 const route = useRoute();
@@ -87,6 +88,27 @@ const { request, confirm, cancel, confirmDialog } = useServiceAccountActions({
 function onAction(action: ServiceAccountAction) {
 	// The page has no "open" item: the user is on the page already.
 	if (account.value && action !== 'open') void request(action, account.value);
+}
+
+type AccountTab = 'identity' | 'secrets';
+/** The tab is in the URL, so a reload or a link opens the same tab. Identity is the default. */
+const activeTab = computed<AccountTab>(() =>
+	route.query.tab === 'secrets' ? 'secrets' : 'identity',
+);
+const tabOptions = computed(() => [
+	{ value: 'identity' as const, label: i18n.baseText('settings.serviceAccounts.tabs.identity') },
+	{ value: 'secrets' as const, label: i18n.baseText('settings.serviceAccounts.tabs.secrets') },
+]);
+
+function onTabChange(tab: AccountTab) {
+	void router.replace({
+		query: { ...route.query, tab: tab === 'secrets' ? 'secrets' : undefined },
+	});
+}
+
+function onUpdated(updated: ServiceAccountResponse) {
+	account.value = updated;
+	documentTitle.set(updated.name);
 }
 
 function goBack() {
@@ -195,22 +217,27 @@ onMounted(load);
 				</template>
 			</N8nSettingsPageHeader>
 
-			<N8nSettingsSection :title="i18n.baseText('settings.serviceAccounts.secrets.title')">
+			<N8nTabs
+				:model-value="activeTab"
+				:options="tabOptions"
+				:class="$style.tabs"
+				data-test-id="service-account-tabs"
+				@update:model-value="onTabChange"
+			/>
+
+			<!-- v-show keeps the tab mounted, so a save that ends after a tab change still updates the
+				page. -->
+			<ServiceAccountIdentity
+				v-show="activeTab === 'identity'"
+				:account="account"
+				@updated="onUpdated"
+			/>
+
+			<N8nSettingsSection
+				v-if="activeTab === 'secrets'"
+				:title="i18n.baseText('settings.serviceAccounts.secrets.title')"
+			>
 				<div :class="$style.toolbar">
-					<div :class="$style.clientId">
-						<N8nText color="text-dark">{{
-							i18n.baseText('settings.serviceAccounts.secrets.clientId')
-						}}</N8nText>
-						<N8nCopyInput
-							v-if="account.clientId"
-							:value="account.clientId"
-							:label="i18n.baseText('settings.serviceAccounts.secrets.clientId')"
-							:copy-label="i18n.baseText('settings.serviceAccounts.createDialog.copy')"
-							:copied-label="i18n.baseText('settings.serviceAccounts.createDialog.copied')"
-							:class="$style.clientIdInput"
-							data-test-id="service-account-client-id"
-						/>
-					</div>
 					<div :class="$style.counter">
 						<N8nText step="xs" color="text-base" role="status" data-test-id="client-secrets-count">
 							{{
@@ -341,21 +368,13 @@ onMounted(load);
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	justify-content: space-between;
+	justify-content: flex-end;
 	gap: var(--spacing--sm);
 	margin-bottom: var(--spacing--sm);
 }
 
-.clientId {
-	display: flex;
-	flex: 1;
-	align-items: center;
-	gap: var(--spacing--sm);
-}
-
-.clientIdInput {
-	flex: 1;
-	max-width: 480px;
+.tabs {
+	margin-bottom: var(--spacing--lg);
 }
 
 .counter {
