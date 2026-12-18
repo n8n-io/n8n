@@ -1560,8 +1560,33 @@ export class AgentExecutionOrchestratorService {
 			? undefined
 			: await this.getWakeDelivery(agentId, integrationType, messageContext);
 		let usageWrite: Promise<void> | undefined;
+		const shouldPersistInheritedContext =
+			Boolean(config.sourceThreadId) &&
+			config.sourceThreadId !== memory.threadId &&
+			(Boolean(messageContext) || Boolean(episodicScope));
 		const wakeConfig: ExecuteForWakeConfig = {
 			...config,
+			...(shouldPersistInheritedContext
+				? {
+						onAdmitted: async () => {
+							await config.onAdmitted?.();
+							if (messageContext) {
+								await this.integrationMessageContextService.installIncoming(
+									messageContext,
+									memory,
+									memory,
+								);
+							}
+							if (episodicScope) {
+								await this.persistIntegrationEpisodicScope(
+									memory.threadId,
+									memory.resourceId,
+									episodicScope,
+								);
+							}
+						},
+					}
+				: {}),
 			onRuntimeStarted: () => {
 				config.onRuntimeStarted?.();
 				if (!isDraft) usageWrite = this.recordProductionExecution();
@@ -2578,7 +2603,7 @@ export class AgentExecutionOrchestratorService {
 				source: setup?.source ?? integrationType,
 				abortSignal,
 				access,
-				sessionMode: 'existing',
+				sessionMode: config.sessionMode ?? 'existing',
 			},
 		);
 	}
