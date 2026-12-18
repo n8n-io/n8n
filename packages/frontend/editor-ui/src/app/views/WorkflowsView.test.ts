@@ -72,9 +72,6 @@ const router = createRouter({
 			component: { template: '<div></div>' },
 		},
 		{
-<<<<<<< HEAD
-			path: '/:projectId/folders/:folderId',
-=======
 			path: '/home/workflows',
 			name: VIEWS.WORKFLOWS,
 			component: { template: '<div></div>' },
@@ -85,9 +82,7 @@ const router = createRouter({
 			component: { template: '<div></div>' },
 		},
 		{
-			path: '/:projectId?/folders/:folderId',
-			name: VIEWS.PROJECTS_FOLDERS,
->>>>>>> f830ecbb3 (fix(editor): Hide Insights on Shared with you pages (#47925))
+			path: '/:projectId/folders/:folderId',
 			component: { template: '<div></div>' },
 		},
 		{
@@ -249,7 +244,38 @@ describe('WorkflowsView', () => {
 				const { queryByTestId } = renderComponent({ pinia });
 				await waitAllPromises();
 
-<<<<<<< HEAD
+				if (shared) {
+					expect(queryByTestId('insights-summary-tabs')).not.toBeInTheDocument();
+				} else {
+					expect(queryByTestId('insights-summary-tabs')).toBeVisible();
+				}
+				expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
+					undefined,
+					expect.any(Number),
+					expect.any(Number),
+					expect.any(String),
+					expect.any(Object),
+					false,
+					shared,
+				);
+				expect(foldersStore.fetchTotalWorkflowsAndFoldersCount).toHaveBeenCalledWith(
+					undefined,
+					undefined,
+				);
+			});
+		},
+	);
+
+	describe('fetch workflow options', () => {
+		it('should not fetch folders for overview page', async () => {
+			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
+			settingsStore.isFoldersFeatureEnabled = true;
+			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(true);
+			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+
+			renderComponent({ pinia });
+			await waitAllPromises();
+
 			expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
 				expect.any(String),
 				expect.any(Number),
@@ -281,30 +307,6 @@ describe('WorkflowsView', () => {
 			);
 		});
 	});
-=======
-				if (shared) {
-					expect(queryByTestId('insights-summary-tabs')).not.toBeInTheDocument();
-				} else {
-					expect(queryByTestId('insights-summary-tabs')).toBeVisible();
-				}
-				expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
-					undefined,
-					expect.any(Number),
-					expect.any(Number),
-					expect.any(String),
-					expect.any(Object),
-					false,
-					shared,
-				);
-				expect(foldersStore.fetchTotalWorkflowsAndFoldersCount).toHaveBeenCalledWith(
-					undefined,
-					undefined,
-					shared,
-				);
-			});
-		},
-	);
->>>>>>> f830ecbb3 (fix(editor): Hide Insights on Shared with you pages (#47925))
 
 	describe('filters', () => {
 		it('should set tag filter based on query parameters and not filter by parent folder', async () => {
