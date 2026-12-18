@@ -136,6 +136,13 @@ function extractTriggerInput(data: IWorkflowExecutionDataProcess): unknown {
  * Routes native-compatible workflows to the HP Engine (`wfrt-rs`) and falls back
  * non-native or custom-node workflows to n8n.
  */
+/** Longest a caller waits for one HP Engine run when it gives no timeout. */
+const MAX_RUN_WAIT_MS = 60 * 60 * 1000;
+
+function isAbortError(error: unknown): boolean {
+	return error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError');
+}
+
 @Service()
 export class HpEngineDispatcher {
 	private readonly workflowSnapshots = new Map<string, IWorkflowBase>();
@@ -306,13 +313,33 @@ export class HpEngineDispatcher {
 
 	/**
 	 * Waits for an HP Engine execution to finish and converts its result to an n8n `IRun`.
+	 *
+	 * With `timeoutMs`, waits once for at most that long. Without it, waits in
+	 * `N8N_HP_ENGINE_TIMEOUT_MS` slices until the run ends, for up to
+	 * {@link MAX_RUN_WAIT_MS}: a long LLM or crawl run must not fail its webhook
+	 * because one admin request timed out.
 	 */
 	async waitForRun(
 		executionId: ExecutionIdHp,
 		executionMode: WorkflowExecuteMode,
 		timeoutMs?: number,
 	): Promise<IRun | undefined> {
-		await this.client.waitExecution(executionId, timeoutMs);
+		if (timeoutMs !== undefined) {
+			await this.client.waitExecution(executionId, timeoutMs);
+		} else {
+			const deadline = Date.now() + MAX_RUN_WAIT_MS;
+			while (Date.now() < deadline) {
+				try {
+					const waited = await this.client.waitExecution(executionId);
+					if (!waited.timedOut) break;
+				} catch (error) {
+					// The admin request aborted while the run kept going: ask again.
+					if (!isAbortError(error)) throw error;
+				}
+				const current = await this.client.getExecution(executionId).catch(() => null);
+				if (current && current.status !== 'running') break;
+			}
+		}
 		const record = await this.client.getExecution(executionId);
 		if (!record) return undefined;
 		if (this.client.fromRemoteWorkflowId(record.workflowId) === null) return undefined;
