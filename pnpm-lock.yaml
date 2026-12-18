@@ -9703,6 +9703,9 @@ importers:
       '@n8n/ai-utilities':
         specifier: workspace:*
         version: link:../../../@n8n/ai-utilities
+      '@n8n/api-types':
+        specifier: workspace:*
+        version: link:../../../@n8n/api-types
       '@n8n/backend-common':
         specifier: workspace:*
         version: link:../../../@n8n/backend-common
@@ -9727,6 +9730,9 @@ importers:
       '@n8n/di':
         specifier: workspace:*
         version: link:../../../@n8n/di
+      '@n8n/errors':
+        specifier: workspace:*
+        version: link:../../../@n8n/errors
       '@n8n/typeorm':
         specifier: workspace:*
         version: link:../../../@n8n/typeorm
