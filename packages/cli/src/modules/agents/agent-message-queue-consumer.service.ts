@@ -25,6 +25,7 @@ import { AgentTestRunService } from './agent-test-run.service';
 import type { AgentExecutionThread } from './entities/agent-execution-thread.entity';
 import type { AgentChatBridge } from './integrations/agent-chat-bridge';
 import { ChatIntegrationService } from './integrations/chat-integration.service';
+import { AgentTurnGate } from './queue/agent-turn-gate.service';
 import { AgentMessageQueueRepository } from './repositories/agent-message-queue.repository';
 import { canUseSystemAgent } from './system-agents/system-agent-access';
 import { SystemAgentExecutionService } from './system-agents/system-agent-execution.service';
@@ -53,6 +54,7 @@ export class AgentMessageQueueConsumer {
 		private readonly logger: Logger,
 		private readonly systemAgents: SystemAgentRegistry,
 		private readonly systemAgentExecution: SystemAgentExecutionService,
+		private readonly gate: AgentTurnGate,
 	) {}
 
 	start(): void {
@@ -108,6 +110,8 @@ export class AgentMessageQueueConsumer {
 	private async drain(threadId: string): Promise<void> {
 		while (!this.stopped) {
 			if (!(await this.consumeNext(threadId))) return;
+			// A turn ended here, so a turn that this main held may have room now.
+			if (this.gate.hasHeldTurns) void this.scan();
 		}
 	}
 
@@ -121,6 +125,8 @@ export class AgentMessageQueueConsumer {
 
 				const claimed = await this.queue.claimNext(threadId, async (item, thread, ctx) => {
 					if (this.stopped) return false;
+					// A true result counts as a taken turn until the turn starts, see `AgentTurnGate.CLAIM_START_MS`.
+					if (!this.gate.mayStartQueued(item.createdAt.getTime())) return false;
 					if (item.payload.kind !== 'integration') return true;
 
 					const source = item.message.origin?.source;

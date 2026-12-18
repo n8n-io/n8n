@@ -7,6 +7,7 @@ import { DatabaseIndependentRoutes } from '@/services/database-independent-route
 
 import { PrometheusActiveWorkflowMetricsService } from './active-workflow-metrics.service';
 import { PrometheusAgentMetricsService } from './agent-metrics.service';
+import { PrometheusAgentQueueMetricsService } from './agent-queue-metrics.service';
 import type { PrometheusMetricsCollector } from './base';
 import { PrometheusCacheMetricsService } from './cache-metrics.service';
 import { METRICS_PATH } from './constant';
@@ -84,6 +85,7 @@ export class PrometheusMetricsService {
 		license: PrometheusLicenseMetricsService,
 		ssoLogin: PrometheusSsoLoginMetricsService,
 		modelUsage: PrometheusModelUsageMetricsService,
+		agentQueue: PrometheusAgentQueueMetricsService,
 		private readonly databaseIndependentRoutes: DatabaseIndependentRoutes,
 	) {
 		this.logger = logger.scoped('metrics');
@@ -122,6 +124,7 @@ export class PrometheusMetricsService {
 			license,
 			ssoLogin,
 			modelUsage,
+			agentQueue,
 		];
 	}
 

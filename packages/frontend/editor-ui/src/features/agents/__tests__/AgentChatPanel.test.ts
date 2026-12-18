@@ -5772,6 +5772,8 @@ describe('AgentChatPanel', () => {
 					expect.any(Function),
 					clientContext,
 					undefined,
+					// The text is not in the composer, so a busy notice does not say it is.
+					false,
 				);
 				expect(wrapper.emitted('message-accepted')).toEqual([
 					[{ text: 'fix it', files: [], clientContext }],

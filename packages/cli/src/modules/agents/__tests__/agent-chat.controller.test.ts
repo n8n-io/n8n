@@ -39,6 +39,7 @@ import type { AgentTestChatService } from '../agent-test-chat.service';
 import { AgentTestRunService } from '../agent-test-run.service';
 import type { AgentTestScenariosService } from '../agent-test-scenarios.service';
 import { AgentChatRelayService } from '../agent-chat-relay.service';
+import type { AgentTurnGate } from '../queue/agent-turn-gate.service';
 import type { AgentsService } from '../agents.service';
 import type { N8NCheckpointStorage } from '../integrations/n8n-checkpoint-storage';
 import {
@@ -134,7 +135,15 @@ function makeController() {
 		backgroundJobService,
 		chatExecutionService,
 		messageQueue,
-		new AgentChatRelayService(messageQueue, previewStreams, agentChatAttachmentService),
+		new AgentChatRelayService(
+			messageQueue,
+			previewStreams,
+			agentChatAttachmentService,
+			mock<AgentTurnGate>({
+				enterIntake: async () => () => {},
+				openStream: () => () => {},
+			}),
+		),
 		plans,
 		goalBasedTelemetry,
 		agentTestScenariosService,

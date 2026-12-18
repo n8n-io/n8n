@@ -30,6 +30,7 @@ import type { SystemAgentExecutionService } from '../system-agents/system-agent-
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import type { AgentQueueDispatch, QueuedIntegrationMessage } from '../types/agent-queued-message';
+import type { AgentTurnGate } from '../queue/agent-turn-gate.service';
 
 vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
 
@@ -46,6 +47,7 @@ describe('AgentMessageQueueConsumer', () => {
 	const sender = { send: vi.fn(), close: vi.fn(async () => {}) };
 	const systemAgentExecution = mock<SystemAgentExecutionService>();
 	let systemAgents: SystemAgentRegistry;
+	let gate: ReturnType<typeof mock<AgentTurnGate>>;
 	let consumer: AgentMessageQueueConsumer;
 
 	function claim(threadId: string, integration = false): ClaimedAgentMessage {
@@ -68,6 +70,7 @@ describe('AgentMessageQueueConsumer', () => {
 			item: mock<AgentMessageQueue>({
 				id: threadId,
 				threadId,
+				createdAt: new Date(),
 				message: mock<AgentMessageEntity>({ origin: { source: integration ? 'slack' : 'chat' } }),
 				payload: integration
 					? mock<AgentQueueDispatch>({ kind: 'integration', credentialId: 'credential' })
@@ -120,6 +123,8 @@ describe('AgentMessageQueueConsumer', () => {
 			response: '',
 			executionId: 'execution-session',
 		});
+		gate = mock<AgentTurnGate>({ hasHeldTurns: false });
+		gate.mayStartQueued.mockReturnValue(true);
 		consumer = new AgentMessageQueueConsumer(
 			queue,
 			repository,
@@ -134,10 +139,39 @@ describe('AgentMessageQueueConsumer', () => {
 			mockLogger(),
 			systemAgents,
 			systemAgentExecution,
+			gate,
 		);
 	});
 
 	afterEach(() => consumer.stop());
+
+	describe('turn gate', () => {
+		it('leaves a message pending when the gate holds it', async () => {
+			const item = claim('session');
+			gate.mayStartQueued.mockReturnValue(false);
+			repository.findThreadIds.mockResolvedValue(['session']);
+			let accepted: boolean | undefined;
+			queue.claimNext.mockImplementation(async (_threadId, canConsume) => {
+				accepted = await canConsume(item.item, item.thread, {});
+				return null;
+			});
+			consumer.start();
+			await vi.waitFor(() => expect(accepted).toBe(false));
+			expect(chatExecutions.register).not.toHaveBeenCalled();
+		});
+
+		it('scans the queue when a turn ends on a main that holds turns', async () => {
+			Object.assign(gate, { hasHeldTurns: true });
+			const item = claim('session');
+			repository.findThreadIds.mockResolvedValue([]);
+			queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+			consumer.start();
+			await vi.waitFor(() => expect(repository.findThreadIds).toHaveBeenCalledOnce());
+
+			consumer.handleQueueAvailable({ threadId: 'session' });
+			await vi.waitFor(() => expect(repository.findThreadIds).toHaveBeenCalledTimes(2));
+		});
+	});
 
 	it('registers the claimed execution under the lock and releases it before preparation', async () => {
 		const item = claim('session');

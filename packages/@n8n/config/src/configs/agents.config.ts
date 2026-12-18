@@ -3,7 +3,7 @@ import { z } from 'zod/v4';
 
 import { CommaSeparatedStringArray } from '../custom-types';
 import { Config, Env } from '../decorators';
-import { nonnegativeIntSchema } from '../schemas';
+import { nonnegativeIntSchema, positiveIntSchema } from '../schemas';
 
 export const AGENT_SANDBOX_EGRESS_POLICIES = ['disabled', 'opt-in', 'opt-out'] as const;
 export type AgentSandboxEgressPolicy = (typeof AGENT_SANDBOX_EGRESS_POLICIES)[number];
@@ -229,4 +229,13 @@ export class AgentsConfig {
 	 */
 	@Env('N8N_AGENTS_WHATSAPP_ALLOW_TEMPORARY_TOKEN')
 	whatsAppAllowTemporaryToken: boolean = false;
+
+	/**
+	 * Maximum number of agent turns that one main instance runs at the same time.
+	 * Turns over the limit wait until the main instance has room. When they wait
+	 * longer than 60 seconds, n8n rejects them with a busy error. The same number
+	 * limits how many chat messages one main instance accepts at the same time.
+	 */
+	@Env('N8N_AGENTS_MAIN_MAX_TURNS', positiveIntSchema)
+	mainMaxTurns: number = 20;
 }

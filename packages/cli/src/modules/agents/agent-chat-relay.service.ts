@@ -19,6 +19,8 @@ import { AgentMessageQueueService } from './agent-message-queue.service';
 import { AgentQueuedTestStreamService } from './agent-queued-test-stream.service';
 import { type FlushableResponse, initSseStream, toChatErrorEvent } from './agent-sse-stream';
 import type { AgentChatAttachment } from './entities/agent-chat-attachment.entity';
+import { busyEvent } from './queue/agent-busy-event';
+import { AgentTurnGate } from './queue/agent-turn-gate.service';
 import type { StoredAttachmentRef } from './types/agent-chat-attachment';
 import { resolveInboundMimeType } from './utils/inbound-attachments';
 
@@ -35,6 +37,7 @@ export class AgentChatRelayService {
 		private readonly messageQueue: AgentMessageQueueService,
 		private readonly queuedPreviewStreams: AgentQueuedTestStreamService,
 		private readonly agentChatAttachmentService: AgentChatAttachmentService,
+		private readonly gate: AgentTurnGate,
 	) {}
 
 	createChatStream(res: FlushableResponse) {
@@ -122,6 +125,18 @@ export class AgentChatRelayService {
 	/**
 	 * Enqueue a chat message and relay its execution to the browser stream.
 	 * `accept` validates the request and stores attachments. It returns nothing after it sends its own error.
+	 *
+	 * Only `N8N_AGENTS_MAIN_MAX_TURNS` messages run `accept` and the enqueue at
+	 * the same time. Other messages wait for a place, and get a `main_busy`
+	 * error when no place is free in time. The message is then not saved.
+	 *
+	 * A message gets a `queue_full` error when `AgentTurnGate.MAX_WAITING`
+	 * turns already wait on this main. It is not saved either.
+	 *
+	 * When the memory of this main is high, or it has `AgentTurnGate.MAX_STREAMS`
+	 * live streams, the message is accepted but the stream closes right after
+	 * `message-queued`. The client then loads the reply from the recorded
+	 * history, as it does after a lost stream.
 	 */
 	async relayQueuedMessage(
 		res: FlushableResponse,
@@ -135,14 +150,31 @@ export class AgentChatRelayService {
 		let accepted = false;
 		let subscription: ReturnType<AgentQueuedTestStreamService['subscribe']> | undefined;
 		let attachments: StoredAttachmentRef[] | undefined;
+		let leaveIntake: (() => void) | undefined;
+		let closeStream: (() => void) | undefined;
 		try {
+			leaveIntake = await this.gate.enterIntake(abortSignal);
+			if (!leaveIntake) {
+				if (!abortSignal.aborted) {
+					send(busyEvent('main-at-limit', this.gate.retryAfterSeconds()));
+				}
+				return;
+			}
 			const input = await accept(send, abortSignal);
 			if (!input) return;
 			attachments = input.payload.attachments;
 			abortSignal.throwIfAborted();
+			if (this.gate.waiting() >= AgentTurnGate.MAX_WAITING) {
+				this.gate.rejected('queue-full');
+				send(busyEvent('queue-full', this.gate.retryAfterSeconds()));
+				return;
+			}
+			closeStream = this.gate.openStream();
 			const result = await this.messageQueue.enqueue(input, (queueId) => {
-				subscription = this.queuedPreviewStreams.subscribe(queueId, delivery);
+				if (closeStream) subscription = this.queuedPreviewStreams.subscribe(queueId, delivery);
 			});
+			// The message is in the queue. Waiting for the reply costs this main no intake work.
+			leaveIntake();
 			if (result.status === 'duplicate') {
 				send({ type: 'done' });
 				return;
@@ -154,6 +186,8 @@ export class AgentChatRelayService {
 		} catch (error) {
 			send(toChatErrorEvent(error, 'Chat failed'));
 		} finally {
+			leaveIntake?.();
+			closeStream?.();
 			// Committed messages own their attachments, including after a disconnect.
 			if (!accepted && attachments?.length) {
 				await this.agentChatAttachmentService

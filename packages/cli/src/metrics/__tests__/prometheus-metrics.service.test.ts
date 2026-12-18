@@ -33,6 +33,7 @@ import type { PrometheusLicenseMetricsService } from '../prometheus/license-metr
 import type { PrometheusSsoLoginMetricsService } from '../prometheus/sso-login-metrics.service';
 import type { PrometheusModelUsageMetricsService } from '../prometheus/model-usage-metrics.service';
 import type { PrometheusMemoryGuardMetricsService } from '../prometheus/memory-guard-metrics.service';
+import type { PrometheusAgentQueueMetricsService } from '../prometheus/agent-queue-metrics.service';
 import type { PrometheusSystemTaskMetricsService } from '../prometheus/system-task-metrics.service';
 import type { PrometheusTokenExchangeMetricsService } from '../prometheus/token-exchange-metrics.service';
 import type { PrometheusVersionMetricsService } from '../prometheus/version-metrics.service';
@@ -83,6 +84,7 @@ describe('PrometheusMetricsService', () => {
 	let license: Mocked<PrometheusLicenseMetricsService>;
 	let ssoLogin: Mocked<PrometheusSsoLoginMetricsService>;
 	let modelUsage: Mocked<PrometheusModelUsageMetricsService>;
+	let agentQueue: Mocked<PrometheusAgentQueueMetricsService>;
 	const databaseIndependentRoutes = mock<DatabaseIndependentRoutes>();
 
 	let service: PrometheusMetricsService;
@@ -124,6 +126,7 @@ describe('PrometheusMetricsService', () => {
 			license,
 			ssoLogin,
 			modelUsage,
+			agentQueue,
 			databaseIndependentRoutes,
 		);
 
@@ -172,6 +175,7 @@ describe('PrometheusMetricsService', () => {
 		license = mock<PrometheusLicenseMetricsService>({ enabled: true });
 		ssoLogin = mock<PrometheusSsoLoginMetricsService>({ enabled: true });
 		modelUsage = mock<PrometheusModelUsageMetricsService>({ enabled: true });
+		agentQueue = mock<PrometheusAgentQueueMetricsService>({ enabled: true });
 
 		service = buildService();
 	});
