@@ -846,6 +846,75 @@ describe('ResourceMapper.vue', () => {
 		expect(fetchFieldsSpy).toHaveBeenCalledTimes(1);
 	});
 
+	describe('while a test world gives the lists', () => {
+		const savedField = (id: string, complete: boolean) => ({
+			id,
+			displayName: id,
+			required: false,
+			defaultMatch: false,
+			display: true,
+			type: 'string' as const,
+			canBeUsedToMatch: true,
+			...(complete ? { readOnly: false, removed: false } : {}),
+		});
+
+		const renderWithSavedSchema = (
+			schema: Array<ReturnType<typeof savedField>>,
+			options: Partial<ResourceMapperTypeOptions>,
+		) =>
+			renderComponent({
+				props: {
+					node: createTestNode({ parameters: { columns: { schema } } }),
+					parameter: createTestNodeProperties({
+						name: 'columns',
+						type: 'resourceMapper',
+						typeOptions: {
+							resourceMapper: {
+								mode: 'add',
+								resourceMapperMethod: 'getMappingColumns',
+								...options,
+							} as ResourceMapperTypeOptions,
+						},
+					}),
+				},
+			});
+
+		beforeEach(() => {
+			mockedStore(useNodeTypesStore).isParameterListSourceActive = true;
+		});
+
+		afterEach(() => {
+			mockedStore(useNodeTypesStore).isParameterListSourceActive = false;
+		});
+
+		it.each([
+			['the stale check', {}],
+			['the stale schema refresh on open', { refreshStaleSchemaOnOpen: true }],
+		])('keeps the saved schema and skips %s', async (_case, options) => {
+			const { getByTestId, emitted } = renderWithSavedSchema(
+				[savedField('saved_field', true)],
+				options,
+			);
+			await waitAllPromises();
+
+			expect(fetchFieldsSpy).not.toHaveBeenCalled();
+			expect(getByTestId('mapping-fields-container').textContent).toContain('saved_field');
+			expect(getByTestId('mapping-fields-container').textContent).not.toContain('First name');
+			expect(emitted('valueChanged')).toBeUndefined();
+		});
+
+		it('keeps an incomplete saved schema and skips the refresh on open', async () => {
+			const { getByTestId, emitted } = renderWithSavedSchema([savedField('saved_field', false)], {
+				refreshIncompleteSchemaOnOpen: true,
+			});
+			await waitAllPromises();
+
+			expect(fetchFieldsSpy).not.toHaveBeenCalled();
+			expect(getByTestId('mapping-fields-container').textContent).toContain('saved_field');
+			expect(emitted('valueChanged')).toBeUndefined();
+		});
+	});
+
 	it('renders initially selected matching column properly', async () => {
 		const { getByTestId } = renderComponent(
 			{
