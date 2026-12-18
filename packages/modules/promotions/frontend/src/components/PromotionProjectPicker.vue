@@ -48,6 +48,7 @@ const loading = ref(false);
 const loadingMore = ref(false);
 let request = 0;
 const reasonId = useId();
+const trigger = useTemplateRef<{ $el?: HTMLElement }>('trigger');
 const lockedTrigger = useTemplateRef<{ $el?: HTMLElement }>('lockedTrigger');
 
 const noneLabel = computed(() =>
@@ -106,11 +107,13 @@ async function load(append: boolean) {
 	}
 }
 
-// The reason can come with the first page. Then the list closes and the trigger keeps the focus.
+// The reason can come with the first page, or after the list closed. The locked trigger
+// replaces the old one, so it takes the focus when the list or the old trigger had it.
 watch(
 	() => props.lockedReason,
 	async (reason) => {
-		if (!reason || !open.value) return;
+		const hadFocus = open.value || document.activeElement === trigger.value?.$el;
+		if (!reason || !hadFocus) return;
 		open.value = false;
 		await nextTick();
 		lockedTrigger.value?.$el?.focus();
@@ -191,6 +194,7 @@ function onSelect(id: string) {
 	>
 		<template #trigger>
 			<N8nButton
+				ref="trigger"
 				variant="ghost"
 				size="small"
 				:class="$style.trigger"

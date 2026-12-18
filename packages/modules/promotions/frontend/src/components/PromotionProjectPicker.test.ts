@@ -232,6 +232,27 @@ describe('PromotionProjectPicker', () => {
 		);
 	});
 
+	it('moves the focus to the locked trigger when the picker locks after the list closed', async () => {
+		const fetchPage = vi.fn().mockResolvedValue(page([]));
+		const { rerender } = renderPicker({ props: { fetchPage } });
+		await openPicker();
+		await userEvent.keyboard('{Escape}');
+		await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+		await waitFor(() =>
+			expect(screen.getByRole('button', { name: /project of Shared staging/ })).toHaveFocus(),
+		);
+
+		await rerender({ fetchPage, lockedReason: 'This repository holds several projects.' });
+
+		await waitFor(() =>
+			expect(screen.getByRole('button', { name: /project of Shared staging/ })).toHaveFocus(),
+		);
+		expect(screen.getByRole('button', { name: /project of Shared staging/ })).toHaveAttribute(
+			'aria-disabled',
+			'true',
+		);
+	});
+
 	it('loads nothing after the admin closes the list during a search', async () => {
 		const fetchPage = vi.fn().mockResolvedValue(page([billing]));
 		renderPicker({ props: { fetchPage } });
