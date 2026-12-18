@@ -1,5 +1,5 @@
 import { defineComponent } from 'vue';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { N8nInputNumber, N8nSlider, N8nSwitch } from '@n8n/design-system';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,6 +11,15 @@ const settingsStoreState = { isCloudDeployment: false };
 
 vi.mock('@n8n/stores/settings.store', () => ({
 	useSettingsStore: () => settingsStoreState,
+}));
+
+// Every requested workflow exists unarchived unless a test says otherwise.
+const searchWorkflowsMock = vi.fn(async ({ ids }: { ids?: string[] }) =>
+	(ids ?? []).map((id) => ({ id })),
+);
+
+vi.mock('@/app/stores/workflowsList.store', () => ({
+	useWorkflowsListStore: () => ({ searchWorkflows: searchWorkflowsMock }),
 }));
 
 vi.mock('@n8n/i18n', () => ({
@@ -53,11 +62,12 @@ function config(): AgentJsonConfig {
 describe('AgentBudgetMonthlyModal', () => {
 	beforeEach(() => {
 		settingsStoreState.isCloudDeployment = false;
+		searchWorkflowsMock.mockClear();
 	});
 
 	function mountModal() {
 		return mount(AgentBudgetMonthlyModal, {
-			props: { open: true, config: config() },
+			props: { open: true, config: config(), projectId: 'project-1' },
 			global: { stubs: { AgentModal: AgentModalStub } },
 		});
 	}
@@ -75,7 +85,7 @@ describe('AgentBudgetMonthlyModal', () => {
 		const savedConfig = config();
 		savedConfig.config!.guardrails!.budget!.alertConfigurationId = 'rev-1';
 		const wrapper = mount(AgentBudgetMonthlyModal, {
-			props: { open: true, config: savedConfig },
+			props: { open: true, config: savedConfig, projectId: 'project-1' },
 			global: { stubs: { AgentModal: AgentModalStub } },
 		});
 		wrapper.getComponent(N8nSlider).vm.$emit('update:modelValue', [60]);
@@ -90,7 +100,7 @@ describe('AgentBudgetMonthlyModal', () => {
 		const saved = config();
 		saved.config!.guardrails!.budget!.alertThresholdPercent = 74;
 		const wrapper = mount(AgentBudgetMonthlyModal, {
-			props: { open: true, config: saved },
+			props: { open: true, config: saved, projectId: 'project-1' },
 			global: { stubs: { AgentModal: AgentModalStub } },
 		});
 		expect(wrapper.getComponent(N8nSlider).props('modelValue')).toEqual([70]);
@@ -112,7 +122,7 @@ describe('AgentBudgetMonthlyModal', () => {
 		const withoutSessionCap = config();
 		delete withoutSessionCap.config?.guardrails?.budget?.sessionCostCapUsd;
 		const wrapper = mount(AgentBudgetMonthlyModal, {
-			props: { open: true, config: withoutSessionCap },
+			props: { open: true, config: withoutSessionCap, projectId: 'project-1' },
 			global: { stubs: { AgentModal: AgentModalStub } },
 		});
 		wrapper.getComponent(N8nInputNumber).vm.$emit('update:modelValue', undefined);
@@ -141,7 +151,7 @@ describe('AgentBudgetMonthlyModal', () => {
 
 	it('disables the amount, the alert controls, and Save while editing is locked', () => {
 		const wrapper = mount(AgentBudgetMonthlyModal, {
-			props: { open: true, config: config(), disabled: true },
+			props: { open: true, config: config(), disabled: true, projectId: 'project-1' },
 			global: { stubs: { AgentModal: AgentModalStub } },
 		});
 
@@ -186,7 +196,7 @@ describe('AgentBudgetMonthlyModal', () => {
 
 	function mountWithReview(props: Record<string, unknown> = {}) {
 		return mount(AgentBudgetMonthlyModal, {
-			props: { open: true, config: config(), ...props },
+			props: { open: true, config: config(), projectId: 'project-1', ...props },
 			global: { stubs: selectStubs },
 		});
 	}
@@ -248,6 +258,57 @@ describe('AgentBudgetMonthlyModal', () => {
 		);
 	});
 
+	it('lists one option per workflow when several configurations point at it', async () => {
+		const wrapper = mountWithReview({
+			approvalConfigurations: [
+				{ id: 'rev-1', name: 'First alert', method: 'workflow', workflowId: 'wf-1' },
+				{ id: 'rev-2', name: 'Duplicate alert', method: 'workflow', workflowId: 'wf-1' },
+				{ id: 'rev-3', name: 'Other alert', method: 'workflow', workflowId: 'wf-2' },
+			],
+		});
+		await flushPromises();
+		const labels = wrapper.findAllComponents(OptionStub).map((option) => option.text());
+		expect(labels).toEqual(['First alert', 'Other alert']);
+	});
+
+	it('hides archived or deleted workflows once the check lands', async () => {
+		searchWorkflowsMock.mockResolvedValueOnce([{ id: 'wf-1' }]);
+		const wrapper = mountWithReview({
+			approvalConfigurations: [
+				{ id: 'rev-1', name: 'Live alert', method: 'workflow', workflowId: 'wf-1' },
+				{ id: 'rev-2', name: 'Archived alert', method: 'workflow', workflowId: 'wf-2' },
+			],
+		});
+		await flushPromises();
+		expect(searchWorkflowsMock).toHaveBeenCalledWith(
+			expect.objectContaining({
+				projectId: 'project-1',
+				ids: ['wf-1', 'wf-2'],
+				isArchived: false,
+			}),
+		);
+		expect(wrapper.text()).toContain('Live alert');
+		expect(wrapper.text()).not.toContain('Archived alert');
+	});
+
+	it('keeps the saved configuration visible under its name when its workflow is gone', async () => {
+		searchWorkflowsMock.mockResolvedValueOnce([{ id: 'wf-2' }]);
+		const withReview = config();
+		withReview.config!.guardrails!.budget!.alertConfigurationId = 'rev-1';
+		const wrapper = mountWithReview({
+			config: withReview,
+			approvalConfigurations: [
+				{ id: 'rev-1', name: 'Saved alert', method: 'workflow', workflowId: 'wf-1' },
+				{ id: 'rev-2', name: 'Live alert', method: 'workflow', workflowId: 'wf-2' },
+				{ id: 'rev-3', name: 'Dead alert', method: 'workflow', workflowId: 'wf-3' },
+			],
+		});
+		await flushPromises();
+		const labels = wrapper.findAllComponents(OptionStub).map((option) => option.text());
+		expect(labels).toEqual(['Saved alert', 'Live alert']);
+		expect(workflowSelect(wrapper)?.props('modelValue')).toBe('rev-1');
+	});
+
 	describe('on Cloud deployments', () => {
 		beforeEach(() => {
 			settingsStoreState.isCloudDeployment = true;
@@ -255,7 +316,7 @@ describe('AgentBudgetMonthlyModal', () => {
 
 		function mountCloud(props: Record<string, unknown> = {}) {
 			return mount(AgentBudgetMonthlyModal, {
-				props: { open: true, config: config(), ...props },
+				props: { open: true, config: config(), projectId: 'project-1', ...props },
 				global: { stubs: selectStubs },
 			});
 		}

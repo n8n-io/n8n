@@ -302,6 +302,7 @@ const sessionValue = computed(() => {
 		<AgentBudgetMonthlyModal
 			:open="monthlyOpen"
 			:config="config"
+			:project-id="projectId"
 			:disabled="disabled"
 			:approval-configurations="approvalConfigurations"
 			@update:open="monthlyOpen = $event"

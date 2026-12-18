@@ -6,6 +6,8 @@ import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { computed, ref, watch } from 'vue';
 
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+
 import type { AgentJsonConfig } from '../types';
 import { monthlyBudgetSave, parseBudgetAmount, snapAlertPercent } from '../utils/budget-config';
 import AgentModal from './modals/AgentModal.vue';
@@ -15,6 +17,7 @@ const props = withDefaults(
 	defineProps<{
 		open: boolean;
 		config: AgentJsonConfig | null;
+		projectId: string;
 		/** Editing locked (read-only builder): keep the modal view-only so a save cannot be dropped by the locked autosave. */
 		disabled?: boolean;
 		/** The agent's human-review configurations. Workflow entries fill the workflow select. */
@@ -35,6 +38,7 @@ type AlertDestination = 'email' | 'workflow';
 
 const i18n = useI18n();
 const settingsStore = useSettingsStore();
+const workflowsListStore = useWorkflowsListStore();
 const isCloud = computed(() => settingsStore.isCloudDeployment);
 
 const amount = ref<number | undefined>();
@@ -53,9 +57,30 @@ const showDestination = computed(() => isCloud.value && alertEnabled.value);
 const showWorkflowSelect = computed(
 	() => alertEnabled.value && (!isCloud.value || alertDestination.value === 'workflow'),
 );
-const workflowOptions = computed(() =>
-	props.approvalConfigurations.filter((configuration) => configuration.method === 'workflow'),
-);
+/**
+ * Workflow ids that still exist unarchived, or null until the check lands.
+ */
+const liveWorkflowIds = ref<Set<string> | null>(null);
+
+const workflowOptions = computed(() => {
+	// Several configurations can point at one workflow; the destination is the
+	// workflow, so each one appears once. The saved configuration stays visible
+	// under its name even when its workflow is gone; the select would otherwise
+	// show the raw configuration id.
+	const seen = new Set<string>();
+	return props.approvalConfigurations
+		.filter((configuration) => configuration.method === 'workflow')
+		.sort(
+			(a, b) =>
+				Number(b.id === alertConfigurationId.value) - Number(a.id === alertConfigurationId.value),
+		)
+		.filter((configuration) => {
+			if (seen.has(configuration.workflowId)) return false;
+			seen.add(configuration.workflowId);
+			if (configuration.id === alertConfigurationId.value) return true;
+			return liveWorkflowIds.value === null || liveWorkflowIds.value.has(configuration.workflowId);
+		});
+});
 
 const alertPercentLabel = computed(() =>
 	i18n.baseText('agents.builder.budget.alert.percent', {
@@ -76,9 +101,36 @@ watch(
 		alertPercent.value = saved === undefined ? 80 : snapAlertPercent(saved);
 		alertConfigurationId.value = budget?.alertConfigurationId ?? '';
 		reviewError.value = false;
+		void resolveLiveWorkflows();
 	},
 	{ immediate: true },
 );
+
+/** Check which alert workflows still exist unarchived; keep the saved options when the check fails. */
+async function resolveLiveWorkflows() {
+	const ids = [
+		...new Set(
+			props.approvalConfigurations
+				.filter((configuration) => configuration.method === 'workflow')
+				.map((configuration) => configuration.workflowId),
+		),
+	];
+	if (ids.length === 0) {
+		liveWorkflowIds.value = new Set();
+		return;
+	}
+	try {
+		const rows = await workflowsListStore.searchWorkflows({
+			projectId: props.projectId,
+			ids,
+			isArchived: false,
+			select: ['id'],
+		});
+		liveWorkflowIds.value = new Set(rows.map((row) => row.id));
+	} catch {
+		liveWorkflowIds.value = null;
+	}
+}
 
 function onAmount(value: number | null | undefined) {
 	amount.value = parseBudgetAmount(value);

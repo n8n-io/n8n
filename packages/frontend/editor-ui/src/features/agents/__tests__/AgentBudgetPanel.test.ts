@@ -45,6 +45,10 @@ vi.mock('@n8n/stores/settings.store', () => ({
 	useSettingsStore: () => ({ isCloudDeployment: false }),
 }));
 
+vi.mock('@/app/stores/workflowsList.store', () => ({
+	useWorkflowsListStore: () => ({ searchWorkflows: vi.fn(async () => []) }),
+}));
+
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
 		baseText: (key: string, options?: { interpolate?: Record<string, string | number> }) => {
