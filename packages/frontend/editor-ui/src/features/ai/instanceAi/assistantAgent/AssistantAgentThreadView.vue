@@ -1428,7 +1428,6 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							<Transition name="confirmation-slide">
 								<ManualWorkflowPublishOffer
 									v-if="manualPublishOffer"
-									:workflow-name="manualPublishOffer.name"
 									:publishing="isPublishingManualWorkflow"
 									@publish="publishManualWorkflow"
 								/>
