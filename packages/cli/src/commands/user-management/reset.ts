@@ -9,6 +9,7 @@ import {
 } from '@n8n/db';
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { Not } from '@n8n/typeorm';
 
 import { POLICY_BLOCKED_RESET_INSTRUCTION } from '@/constants';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
@@ -43,9 +44,11 @@ export class Reset extends BaseCommand {
 		const ownershipTransferService = Container.get(OwnershipTransferService);
 
 		// Check every source first: the moves below are separate updates with no transaction.
-		const projects = await projectRepository.find({ select: { id: true } });
+		const projects = await projectRepository.find({
+			select: { id: true },
+			where: { id: Not(personalProject.id) },
+		});
 		for (const { id } of projects) {
-			if (id === personalProject.id) continue;
 			await ownershipTransferService.enforceTransferPolicy(id, personalProject.id, {
 				kind: 'system',
 				reason: 'cli-reset',

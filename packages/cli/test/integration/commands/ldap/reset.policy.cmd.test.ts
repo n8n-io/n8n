@@ -74,15 +74,15 @@ test('ldap:reset --projectId stops before any change when a moved workflow uses 
 	);
 	const teamProject = await createTeamProject();
 
-	const error: unknown = await command
+	const error = (await command
 		.run([`--projectId=${teamProject.id}`])
-		.catch((e: unknown) => e);
+		.catch((e: unknown) => e)) as PolicyViolationError;
 	expect(error).toBeInstanceOf(PolicyViolationError);
-	expect((error as PolicyViolationError).message).toContain(`"${BLOCKED}" is blocked`);
+	expect(error.message).toContain(`"${BLOCKED}" is blocked`);
 
 	// The harness skips `catch`, where the CLI prints the recovery instruction.
 	const logError = vi.spyOn(Container.get(Logger), 'error');
-	await new Reset().catch(error as PolicyViolationError);
+	await new Reset().catch(error);
 	expect(logError).toHaveBeenCalledWith(POLICY_BLOCKED_RESET_INSTRUCTION);
 
 	await expect(getUserById(member.id)).resolves.toMatchObject({ id: member.id });
