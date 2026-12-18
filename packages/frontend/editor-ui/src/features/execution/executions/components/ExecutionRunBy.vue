@@ -220,7 +220,7 @@ const agentRoute = computed(() => {
 		color="text-base"
 		size="medium"
 	>
-		<!-- In a sentence each named identity carries its avatar inside the translated slot. -->
+		<!-- Named starters carry their avatars inside the translated name slot. -->
 		<template v-if="variant === 'name' || placeholder">
 			<AgentPersonalisationIcon
 				v-if="agentPersonalisation"
@@ -250,10 +250,7 @@ const agentRoute = computed(() => {
 				scope="global"
 			>
 				<template v-if="requester" #personName>
-					<span :class="[$style.name, $style.identity]">
-						<N8nAvatar :first-name="requester" size="xsmall" aria-hidden="true" />
-						<bdi>{{ requester }}</bdi>
-					</span>
+					<bdi :class="$style.name">{{ requester }}</bdi>
 				</template>
 				<template #name>
 					<component
@@ -263,13 +260,19 @@ const agentRoute = computed(() => {
 						"
 						:class="[$style.name, $style.identity, agentRoute && $style.link]"
 					>
-						<AgentPersonalisationIcon
-							v-if="agentPersonalisation"
-							:personalisation="agentPersonalisation"
-							:size="20"
-							aria-hidden="true"
-							data-test-id="execution-run-by-agent-icon"
-						/>
+						<span v-if="agentPersonalisation" :class="$style.agentAvatars" aria-hidden="true">
+							<AgentPersonalisationIcon
+								:personalisation="agentPersonalisation"
+								:size="20"
+								data-test-id="execution-run-by-agent-icon"
+							/>
+							<N8nAvatar
+								v-if="requester"
+								:class="$style.requester"
+								:first-name="requester"
+								size="xsmall"
+							/>
+						</span>
 						<N8nAvatar
 							v-else
 							:first-name="avatarName.firstName"
@@ -330,6 +333,16 @@ const agentRoute = computed(() => {
 	> :first-child {
 		align-self: center;
 	}
+}
+
+.agentAvatars {
+	display: inline-flex;
+}
+
+.requester {
+	margin-inline-start: calc(-1 * var(--spacing--3xs));
+	border-radius: 50%;
+	outline: var(--border-width) solid var(--background--surface);
 }
 
 .muted {
