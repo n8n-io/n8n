@@ -5,13 +5,14 @@ import omit from 'lodash/omit';
 import { nodeNameToToolName } from 'n8n-workflow';
 import type { EngineResponse, EngineResult, IDataObject } from 'n8n-workflow';
 
-import type {
-	RequestResponseMetadata,
-	ToolCallData,
-	ThinkingContentBlock,
-	RedactedThinkingContentBlock,
-	TextContentBlock,
-	ToolUseContentBlock,
+import {
+	UNKNOWN_TOOL_CALL_ID,
+	type RequestResponseMetadata,
+	type ToolCallData,
+	type ThinkingContentBlock,
+	type RedactedThinkingContentBlock,
+	type TextContentBlock,
+	type ToolUseContentBlock,
 } from './types';
 
 type AnthropicContentBlock =
@@ -498,7 +499,7 @@ export function buildSteps(
 		if (!tool.data) continue;
 
 		const toolId = tool.action.id;
-		const hasRealToolId = Boolean(toolId) && toolId !== 'unknown';
+		const hasRealToolId = Boolean(toolId) && toolId !== UNKNOWN_TOOL_CALL_ID;
 		if (hasRealToolId) {
 			if (seenToolIds.has(toolId)) continue;
 			seenToolIds.add(toolId);
