@@ -13,6 +13,7 @@ import {
 	ERROR_TRIGGER_NODE_TYPE,
 	NodeConnectionTypes,
 	NodeVersionNotFoundError,
+	STICKY_NODE_TYPE,
 	type IConnections,
 	type INode,
 	type INodeType,
@@ -587,6 +588,98 @@ describe('update-workflow MCP tool', () => {
 				[0, 0],
 				[224, 0],
 			]);
+		});
+
+		describe('when the batch or the stored canvas is not only an automatic layout', () => {
+			const twoGroups = {
+				type: 'setNodeGroups',
+				nodeGroups: [
+					{ name: 'First', nodeNames: ['A'] },
+					{ name: 'Second', nodeNames: ['B'] },
+				],
+			};
+
+			const savedPositions = () => {
+				const saved = updateMock.mock.calls[0][1] as WorkflowEntity;
+				return new Map(saved.nodes.map((node) => [node.name, node.position]));
+			};
+
+			const expectRoomBetweenGroups = (positions: Map<string, [number, number]>) => {
+				const [x1, y1] = positions.get('A')!;
+				const [x2, y2] = positions.get('B')!;
+				expect(y1).toBe(y2);
+				expect(Math.abs(x2 - x1)).toBeGreaterThan(400);
+			};
+
+			const storeAutomaticLayout = (change?: (existing: WorkflowEntity) => void) => {
+				const existing = buildExistingWorkflow();
+				existing.nodes[1].position = [224, 0];
+				change?.(existing);
+				findWorkflowMock.mockResolvedValue(existing);
+			};
+
+			test('lays out a node added without a position', async () => {
+				storeAutomaticLayout();
+				const { position: _position, ...added } = makeNode({ id: 'c', name: 'C' });
+
+				await callHandler({
+					workflowId: 'wf-1',
+					operations: [
+						{ type: 'addNode', node: added },
+						{ type: 'addConnection', source: 'B', target: 'C' },
+						twoGroups,
+					],
+				});
+
+				const positions = savedPositions();
+				expectRoomBetweenGroups(positions);
+				expect(positions.get('C')![0]).toBeGreaterThan(positions.get('B')![0]);
+			});
+
+			test('ignores sticky notes and keeps them in place', async () => {
+				storeAutomaticLayout((existing) =>
+					existing.nodes.push(
+						makeNode({ id: 'n', name: 'Note', type: STICKY_NODE_TYPE, position: [1000, 1000] }),
+					),
+				);
+
+				await callHandler({ workflowId: 'wf-1', operations: [twoGroups] });
+
+				const positions = savedPositions();
+				expectRoomBetweenGroups(positions);
+				expect(positions.get('Note')).toEqual([1000, 1000]);
+			});
+
+			test('adds room for groups that were saved without it', async () => {
+				// Before this fix, adding a group kept the spacing of the layout with no groups.
+				storeAutomaticLayout((existing) => {
+					existing.nodeGroups = [{ id: 'g1', name: 'First', nodeIds: ['a'] }];
+				});
+
+				await callHandler({
+					workflowId: 'wf-1',
+					operations: [{ type: 'addNodeGroup', name: 'Second', nodeNames: ['B'] }],
+				});
+
+				expectRoomBetweenGroups(savedPositions());
+			});
+
+			test('compares with the stored connections, not the updated ones', async () => {
+				storeAutomaticLayout();
+
+				await callHandler({
+					workflowId: 'wf-1',
+					operations: [
+						{ type: 'removeConnection', source: 'A', target: 'B' },
+						{ type: 'addConnection', source: 'B', target: 'A' },
+						twoGroups,
+					],
+				});
+
+				const positions = savedPositions();
+				expectRoomBetweenGroups(positions);
+				expect(positions.get('B')![0]).toBeLessThan(positions.get('A')![0]);
+			});
 		});
 
 		test.each([

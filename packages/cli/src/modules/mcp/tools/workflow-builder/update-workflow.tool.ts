@@ -21,6 +21,7 @@ import isEqual from 'lodash/isEqual';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
 import {
 	NodeConnectionTypes,
+	STICKY_NODE_TYPE,
 	type INode,
 	type INodeType,
 	type IWorkflowSettings,
@@ -854,27 +855,47 @@ function resolveNodeGroupViolations(
 	};
 }
 
-/** Reserve space for collapsed groups only if the canvas still matches the SDK layout. */
+const isStickyNote = (node: INode) => node.type === STICKY_NODE_TYPE;
+
+/**
+ * Reserve space for collapsed groups only if the stored canvas still has the SDK
+ * layout, with the stored groups or with no groups. Groups saved before this
+ * check have the layout with no groups. Sticky notes stay where they are.
+ */
 async function layoutUpdatedGroups(
-	{ name, nodes, connections, nodeGroups }: ApplyOperationsSuccess['workflow'],
-	previousGroups: WorkflowEntity['nodeGroups'],
+	workflow: ApplyOperationsSuccess['workflow'],
+	stored: WorkflowEntity,
 	nodeTypes: INodeTypes,
 ) {
-	const nodePorts = await resolveNodePorts({ name, nodes, connections }, nodeTypes);
-	// The SDK treats any saved position as fixed. Omit positions on the layout copy.
-	const unpositioned = nodes.map(({ position: _position, ...node }) => node as NodeJSON);
-	const layout = (groups: typeof nodeGroups) => {
+	const layout = async (
+		{ name, nodes, connections }: Pick<WorkflowEntity, 'name' | 'nodes' | 'connections'>,
+		nodeGroups: ApplyOperationsSuccess['workflow']['nodeGroups'],
+	) => {
+		// Sticky notes do not move other nodes. The SDK treats any saved position as
+		// fixed, so omit positions on the layout copy.
+		const unpositioned = nodes
+			.filter((node) => !isStickyNote(node))
+			.map(({ position: _position, ...node }) => node as NodeJSON);
+		const nodePorts = await resolveNodePorts({ name, nodes: unpositioned, connections }, nodeTypes);
 		const json = workflowBuilder
-			.fromJSON({ name, nodes: unpositioned, connections, nodeGroups: groups })
+			.fromJSON({ name, nodes: unpositioned, connections, nodeGroups })
 			.toJSON({ tidyUp: true, nodePorts });
 		return new Map(json.nodes.map((node) => [node.name, node.position]));
 	};
+	const matches = (positions: Awaited<ReturnType<typeof layout>>) =>
+		stored.nodes.every(
+			(node) => isStickyNote(node) || isEqual(node.position, positions.get(node.name)),
+		);
 
-	const previous = layout(previousGroups);
-	if (nodes.some((node) => !isEqual(node.position, previous.get(node.name)))) return;
+	if (
+		!matches(await layout(stored, stored.nodeGroups)) &&
+		!matches(await layout(stored, undefined))
+	) {
+		return;
+	}
 
-	const updated = layout(nodeGroups);
-	for (const node of nodes) {
+	const updated = await layout(workflow, workflow.nodeGroups);
+	for (const node of workflow.nodes) {
 		node.position = updated.get(node.name) ?? node.position;
 	}
 }
@@ -1388,7 +1409,7 @@ export const createUpdateWorkflowTool = (
 
 				if (result.nodeGroupsChanged && !strictOperations.some(setsNodePosition)) {
 					try {
-						await layoutUpdatedGroups(result.workflow, existingWorkflow.nodeGroups, nodeTypes);
+						await layoutUpdatedGroups(result.workflow, existingWorkflow, nodeTypes);
 					} catch (error) {
 						logger.debug('Could not lay out updated groups. Keeping node positions.', { error });
 					}
