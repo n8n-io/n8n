@@ -25,7 +25,7 @@ const FIND_FILE_TOOL_NAME = 'find_file';
 const SEARCH_TEXT_TOOL_NAME = 'search_text';
 const READ_FILE_TOOL_NAME = 'read_file';
 const FLAG_MEMORY_TOOL_NAME = 'flag_memory';
-const WAKEUP_TOOL_NAME = 'wakeup_timers';
+export const WAKEUP_TOOL_NAME = 'wakeup_timers';
 const BUILDER_TOOL_PREFIX_PATTERN = /^(?:agent|workflow)_builder_/;
 const BUILDER_TOOL_NAMES = new Set<string>([
 	...Object.values(AGENT_BUILDER_TOOL_NAMES),

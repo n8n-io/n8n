@@ -33,7 +33,11 @@ import {
 	resolveSubAgentName,
 } from '../utils/delegate-tool';
 import { getToolCallDetails } from '../utils/tool-call-details';
-import { isCompactToolName, resolveToolNameForDisplay } from '../utils/toolDisplayName';
+import {
+	WAKEUP_TOOL_NAME,
+	isCompactToolName,
+	resolveToolNameForDisplay,
+} from '../utils/toolDisplayName';
 import {
 	countIncompleteTodos,
 	isWriteTodosTool,
@@ -194,11 +198,12 @@ export function useAgentActivityItems(options: {
 		if (isWriteTodosTool(tc.tool)) return writeTodosLabel(i18n);
 		const hostLabel = hostToolStepLabel?.(tc.tool, tc.input);
 		if (hostLabel) return hostLabel;
+		const resolvedOutput =
+			isCompact || (tc.state === TOOL_CALL_STATE.DONE && tc.tool.trim() === WAKEUP_TOOL_NAME)
+				? tc.output
+				: undefined;
 		/** The compact "Memory noted" label only applies once the call has finished. */
-		return (
-			skillWorkflowName(tc.tool) ??
-			resolveToolNameForDisplay(tc.tool, i18n, isCompact ? tc.output : undefined)
-		);
+		return skillWorkflowName(tc.tool) ?? resolveToolNameForDisplay(tc.tool, i18n, resolvedOutput);
 	}
 
 	function toolStepMetadata(tc: ToolCall): string[] {
