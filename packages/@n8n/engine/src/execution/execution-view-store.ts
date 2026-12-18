@@ -1,3 +1,4 @@
+import type { JsonValue } from '../common';
 import type { StoredWorkflowGraph } from '../graph';
 import type {
 	ExecutionMode,
@@ -6,6 +7,7 @@ import type {
 	ErrorSourceLink,
 	ParentLink,
 	StepError,
+	StepKind,
 	StepSlots,
 	StepStatus,
 	WorkflowDocument,
@@ -93,6 +95,19 @@ export interface StepView {
 	id: string;
 	nodeId: string;
 	iteration: number;
+	/** A step of a graph node, or a step that runs one action of its declaring step. */
+	kind: StepKind;
+	/** The step that declared the action. `null` for a graph step. */
+	declaringStepId: string | null;
+	/** The round of the declaring step that declared the action. `null` for a graph step. */
+	round: number | null;
+	/** The place of the action in its round. `null` for a graph step. */
+	position: number | null;
+	/**
+	 * The context of the action, as the declaring step wrote it in its round.
+	 * The engine does not read it. `null` for a graph step.
+	 */
+	actionContext: JsonValue | null;
 	status: StepStatus;
 	/** Outputs of a completed step, indexed by output slot; `null` until it completes. */
 	outputs: StepSlots | null;
@@ -112,10 +127,29 @@ export interface SubExecutionView {
 	stepId: string;
 }
 
+/**
+ * One entry of the step journal: extra data of a step run that an executor
+ * wrote, such as one call of a chat model. The engine does not read the
+ * payload.
+ */
+export interface StepJournalEntryView {
+	id: string;
+	stepId: string;
+	/** The attempt of the step that wrote the entry. */
+	attempt: number;
+	/** The zero-based round of the step in which the entry was written. */
+	round: number;
+	payload: JsonValue;
+	/** ISO 8601, as for `StepView`. */
+	createdAt: string;
+}
+
 /** An execution with its steps, read as one query so the two cannot disagree. */
 export interface ExecutionWithStepsView extends ExecutionView {
-	/** Every step of the execution, oldest first. Empty if it has run none yet. */
+	/** Every step of the execution, graph steps and spawned steps, oldest first. Empty if it has run none yet. */
 	steps: StepView[];
+	/** Every journal entry of the execution, in the order of `id`, which is the order of the writes. */
+	journal: StepJournalEntryView[];
 	/** The workflow of the parent execution, or `null` for a top-level execution. */
 	parentWorkflowId: string | null;
 	/** The executions that the steps started, oldest first. */
