@@ -220,8 +220,8 @@ const agentRoute = computed(() => {
 		color="text-base"
 		size="medium"
 	>
-		<!-- In a sentence the agent icon belongs inside the translated name slot. -->
-		<template v-if="variant === 'name' || !agentPersonalisation">
+		<!-- In a sentence each named identity carries its avatar inside the translated slot. -->
+		<template v-if="variant === 'name' || placeholder">
 			<AgentPersonalisationIcon
 				v-if="agentPersonalisation"
 				:personalisation="agentPersonalisation"
@@ -258,21 +258,27 @@ const agentRoute = computed(() => {
 				<template #name>
 					<component
 						:is="agentRoute ? RouterLink : 'span'"
-						v-if="agentPersonalisation"
 						v-bind="
 							agentRoute ? { to: agentRoute, 'data-test-id': 'execution-run-by-agent-link' } : {}
 						"
 						:class="[$style.name, $style.identity, agentRoute && $style.link]"
 					>
 						<AgentPersonalisationIcon
+							v-if="agentPersonalisation"
 							:personalisation="agentPersonalisation"
 							:size="20"
 							aria-hidden="true"
 							data-test-id="execution-run-by-agent-icon"
 						/>
+						<N8nAvatar
+							v-else
+							:first-name="avatarName.firstName"
+							:last-name="avatarName.lastName"
+							size="xsmall"
+							aria-hidden="true"
+						/>
 						<bdi>{{ name }}</bdi>
 					</component>
-					<bdi v-else :class="$style.name">{{ name }}</bdi>
 				</template>
 			</I18nT>
 		</span>

@@ -1057,9 +1057,9 @@ describe('WorkflowExecutionsPreview.vue', () => {
 
 			const { getByTestId } = renderComponent({ props: { execution: executionData } });
 
-			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent(
-				'Started by Ada Lovelace',
-			);
+			const row = getByTestId('execution-preview-agent-run');
+			expect(row).toHaveTextContent(/^Started by /);
+			expect(within(row).getByText('Ada Lovelace')).toBeInTheDocument();
 		});
 
 		it('reads who started the execution from the execution, not from the list entry', () => {

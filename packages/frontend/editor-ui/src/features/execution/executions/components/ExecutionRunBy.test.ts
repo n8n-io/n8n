@@ -92,10 +92,13 @@ describe('ExecutionRunBy', () => {
 			expect(container).toHaveTextContent('Started by a deleted agent');
 		});
 
-		it('names the user', () => {
-			const { container } = renderComponent({ props: { runBy: user } });
+		it('places the user avatar after "Started by" next to the name', () => {
+			const { container, getByText } = renderComponent({ props: { runBy: user } });
 
-			expect(container).toHaveTextContent('Started by Ada Lovelace');
+			expect(container).toHaveTextContent(/^Started by /);
+			const avatar = getByText('Ada Lovelace').previousElementSibling;
+			expect(avatar).toHaveTextContent('AL');
+			expect(avatar).toHaveAttribute('aria-hidden', 'true');
 		});
 
 		it('names a user without a name', () => {
