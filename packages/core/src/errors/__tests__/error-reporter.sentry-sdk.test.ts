@@ -347,7 +347,7 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		reporter.error(
 			new UnexpectedError('Failed to persist workflow execution', {
 				extra: { workflowId, executionUrl, statusCode: 500 },
-				tags: { component: 'runner' },
+				tags: { component: 'runner', credentialType: 'googleOAuth2Api' },
 			}),
 		);
 		await flush(1000);
@@ -359,6 +359,7 @@ describe('ErrorReporter with the real Sentry SDK', () => {
 		expect(event.request?.url).toBe(`https://app.example.com/rest/workflows/${workflowId}/run`);
 		expect(event.tags).toMatchObject({
 			component: 'runner',
+			credentialType: 'googleOAuth2Api',
 			packageName: 'core',
 			server_type: 'main',
 		});

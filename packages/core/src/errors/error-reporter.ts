@@ -139,6 +139,8 @@ const EVENT_REDACTION_OPTIONS: RedactionOptions = {
 	redactSensitiveKeys: true,
 };
 
+const TAG_REDACTION_OPTIONS = { ...EVENT_REDACTION_OPTIONS, redactSensitiveKeys: false };
+
 const URL_PLACEHOLDER = 'REDACTED';
 const URL_QUERY_REDACTION_OPTIONS = { ...EVENT_REDACTION_OPTIONS, placeholder: URL_PLACEHOLDER };
 
@@ -749,7 +751,7 @@ export class ErrorReporter {
 		}
 
 		if (event.tags) {
-			event.tags = redactDeep(event.tags, EVENT_REDACTION_OPTIONS).value as ErrorEvent['tags'];
+			event.tags = redactDeep(event.tags, TAG_REDACTION_OPTIONS).value as ErrorEvent['tags'];
 		}
 
 		if (isRecord(event.extra)) {
