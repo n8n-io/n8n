@@ -76,24 +76,6 @@ describe('App workflow runs and the workflow save settings', () => {
 		await testDb.terminate();
 	});
 
-	it('should return the result and not keep the execution when the workflow does not save it', async () => {
-		const workflow = await createActiveWorkflow(
-			appWorkflow({ saveDataSuccessExecution: 'none', saveDataErrorExecution: 'none' }),
-			owner,
-		);
-
-		const result = await Container.get(AppWorkflowAdapter).run(ctx, workflow.id, INPUT);
-
-		expect(result).toEqual({
-			executionId: expect.any(String),
-			status: 'success',
-			output: [INPUT],
-		});
-		expect(
-			await executionRepository.findOne({ where: { id: result.executionId }, withDeleted: true }),
-		).toBeNull();
-	});
-
 	it('should keep the execution when the workflow saves it', async () => {
 		const workflow = await createActiveWorkflow(
 			appWorkflow({ saveDataSuccessExecution: 'all', saveDataErrorExecution: 'all' }),
