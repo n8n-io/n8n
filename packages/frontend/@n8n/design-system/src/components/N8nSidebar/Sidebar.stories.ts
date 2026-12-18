@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { computed, defineComponent, nextTick, onMounted, ref, watch, type PropType } from 'vue';
 
 import N8nButton from '../N8nButton';
@@ -42,6 +43,7 @@ const links: SidebarFile[] = [
 const meta = {
 	title: 'Core/Sidebar',
 	component: N8nSidebar,
+	tags: ['visual'],
 	parameters: {
 		docs: {
 			description: {
@@ -1253,6 +1255,21 @@ export const InDialog: Story = {
 		minWidth: 160,
 		maxWidth: 480,
 		widthStorageId: 'n8n-sidebar-dialog-width',
+	},
+};
+
+/*
+ * Open state for the visual tests. The dialog teleports to `body`, so the
+ * screenshot is of the full viewport.
+ */
+export const InDialogOpen: Story = {
+	...InDialog,
+	parameters: { ...InDialog.parameters, visual: { target: 'viewport' } },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole('button', { name: 'Open dialog' }));
+		await waitFor(
+			async () => await expect(within(document.body).getByRole('dialog')).toBeVisible(),
+		);
 	},
 };
 

@@ -1,5 +1,6 @@
-import type { StoryFn } from '@storybook/vue3-vite';
+import type { StoryContext, StoryFn } from '@storybook/vue3-vite';
 import { ref } from 'vue';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import TableHeaderControlsButton from './TableHeaderControlsButton.vue';
 
@@ -16,6 +17,7 @@ interface StoryArgs {
 export default {
 	title: 'Core/TableHeaderControlsButton',
 	component: TableHeaderControlsButton,
+	tags: ['visual'],
 };
 
 const Template: StoryFn<StoryArgs> = (args) => ({
@@ -65,6 +67,20 @@ Default.args = {
 		{ key: 'created', label: 'Created', visible: true },
 	],
 };
+
+/*
+ * Open state for the visual tests. The popover teleports to `body`, so the
+ * screenshot is of the full viewport.
+ */
+const openPopover = async ({ canvasElement }: StoryContext<StoryArgs>) => {
+	await userEvent.click(within(canvasElement).getByRole('button'));
+	await waitFor(async () => await expect(within(document.body).getByRole('dialog')).toBeVisible());
+};
+
+export const DefaultOpen = Template.bind({});
+DefaultOpen.args = Default.args;
+DefaultOpen.parameters = { visual: { target: 'viewport' } };
+DefaultOpen.play = openPopover;
 
 export const ALotOfColumnsShown = Template.bind({});
 ALotOfColumnsShown.args = {

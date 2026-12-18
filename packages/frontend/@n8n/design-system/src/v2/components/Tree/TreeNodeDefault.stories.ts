@@ -107,7 +107,7 @@ const variants: Array<{ name: string; props: VariantProps }> = [
 const meta = {
 	title: 'Experimental/Tree/TreeNodeDefault',
 	component: TreeNodeDefault,
-	tags: ['autodocs'],
+	tags: ['autodocs', 'visual'],
 	parameters: {
 		docs: {
 			source: { type: 'dynamic' },

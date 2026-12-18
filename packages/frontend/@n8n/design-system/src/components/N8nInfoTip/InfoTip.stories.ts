@@ -4,6 +4,7 @@ import N8nInfoTip from './InfoTip.vue';
 
 export default {
 	title: 'Core/InfoTip',
+	tags: ['visual'],
 	component: N8nInfoTip,
 
 	parameters: {
@@ -24,6 +25,9 @@ const Template: StoryFn = (args, { argTypes }) => ({
 });
 
 export const Default = Template.bind({});
+Default.parameters = {
+	visual: { states: [{ name: 'focus', action: 'focus', selector: 'a' }] },
+};
 
 export const Variants: StoryFn = () => ({
 	components: { N8nInfoTip },

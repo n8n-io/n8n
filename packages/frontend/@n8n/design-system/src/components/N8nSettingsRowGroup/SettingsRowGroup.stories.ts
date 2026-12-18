@@ -9,6 +9,7 @@ import N8nSwitch from '../N8nSwitch';
 
 const meta = {
 	title: 'Areas/Settings/SettingsRowGroup',
+	tags: ['visual'],
 	component: N8nSettingsRowGroup,
 	parameters: {
 		docs: {

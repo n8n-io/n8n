@@ -5,6 +5,7 @@ import N8nFormInputs from './FormInputs.vue';
 
 export default {
 	title: 'Core/FormInputs',
+	tags: ['visual'],
 	component: N8nFormInputs,
 	argTypes: {},
 	parameters: {

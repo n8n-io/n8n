@@ -6,6 +6,7 @@ import N8nRecycleScroller from './RecycleScroller.vue';
 export default {
 	title: 'Core/RecycleScroller',
 	component: N8nRecycleScroller,
+	tags: ['visual'],
 	argTypes: {},
 
 	parameters: {

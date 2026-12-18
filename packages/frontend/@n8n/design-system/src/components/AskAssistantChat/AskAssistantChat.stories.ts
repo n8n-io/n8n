@@ -5,6 +5,7 @@ import type { ChatUI, WorkflowSuggestion } from '../../types/assistant';
 
 export default {
 	title: 'Areas/Assistant/AskAssistantChat',
+	tags: ['visual'],
 	component: AskAssistantChat,
 	argTypes: {},
 };

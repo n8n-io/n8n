@@ -14,6 +14,7 @@ import N8nSetupConnection from '../N8nSetupConnection/SetupConnection.vue';
 
 const meta = {
 	title: 'Areas/Assistant/SetupPanel',
+	tags: ['visual'],
 	component: N8nSetupPanel,
 	parameters: { layout: 'centered' },
 } satisfies Meta<typeof N8nSetupPanel>;

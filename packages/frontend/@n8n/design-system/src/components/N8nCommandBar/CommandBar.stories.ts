@@ -78,8 +78,11 @@ function matches(item: CommandBarItem, query: string) {
 
 export default {
 	title: 'Core/CommandBar',
+	tags: ['visual'],
 	component: N8nCommandBar,
 	parameters: {
+		// The command bar is a dialog that teleports to `body`.
+		visual: { target: 'viewport' },
 		docs: {
 			description: {
 				component:

@@ -5,6 +5,7 @@ import N8nExternalLink from './ExternalLink.vue';
 
 export default {
 	title: 'Core/ExternalLink',
+	tags: ['visual'],
 	component: N8nExternalLink,
 	argTypes: {
 		size: {
@@ -44,6 +45,14 @@ Default.args = {
 	size: 'medium',
 	newWindow: true,
 	default: 'Visit n8n',
+};
+Default.parameters = {
+	visual: {
+		states: [
+			{ name: 'hover', action: 'hover', selector: 'a' },
+			{ name: 'focus', action: 'focus', selector: 'a' },
+		],
+	},
 };
 
 export const IconOnly = Template.bind({});

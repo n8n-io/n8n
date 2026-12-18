@@ -14,6 +14,7 @@ type RadioArgs = {
 const meta = {
 	title: 'Core/Radio',
 	component: RadioGroupItem,
+	tags: ['visual'],
 	parameters: {
 		docs: {
 			description: {
@@ -42,6 +43,14 @@ export default meta;
 type Story = StoryObj<RadioArgs>;
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: '[role="radio"]' },
+				{ name: 'focus', action: 'focus', selector: '[role="radio"]' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { RadioGroup, RadioGroupItem },
 		setup() {

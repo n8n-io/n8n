@@ -4,6 +4,7 @@ import N8nSetupConnection from './SetupConnection.vue';
 
 const meta = {
 	title: 'Areas/Assistant/SetupConnection',
+	tags: ['visual'],
 	component: N8nSetupConnection,
 	args: {
 		connected: false,

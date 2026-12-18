@@ -8,6 +8,7 @@ import N8nSettingsPageHeader from './SettingsPageHeader.vue';
 
 const meta = {
 	title: 'Areas/Settings/PageHeader',
+	tags: ['visual'],
 	component: N8nSettingsPageHeader,
 	argTypes: {
 		showDocsLink: { control: 'boolean' },

@@ -1,11 +1,13 @@
 /* eslint-disable @typescript-eslint/naming-convention */
-import type { StoryFn } from '@storybook/vue3-vite';
+import type { StoryContext, StoryFn } from '@storybook/vue3-vite';
+import { expect, userEvent, waitFor } from 'storybook/test';
 
 import N8nUserStack from './UserStack.vue';
 
 export default {
 	title: 'Core/UserStack',
 	component: N8nUserStack,
+	tags: ['visual'],
 
 	parameters: {
 		docs: {
@@ -92,6 +94,23 @@ Default.args = {
 		],
 		'Empty Group': [],
 	},
+};
+
+/*
+ * Open state for the visual tests. The hover card opens after a delay and
+ * teleports to `body`, so wait for it and take the full viewport.
+ */
+export const DefaultOpen = Template.bind({});
+DefaultOpen.args = Default.args;
+DefaultOpen.parameters = { visual: { target: 'viewport' } };
+DefaultOpen.play = async ({ canvasElement }: StoryContext) => {
+	const avatars = canvasElement.querySelector('[data-test-id="user-stack-avatars"]');
+	if (!avatars) throw new Error('UserStack: no element with data-test-id "user-stack-avatars".');
+	await userEvent.hover(avatars);
+	await waitFor(
+		async () =>
+			await expect(document.body.querySelector('[data-test-id="user-stack-list"]')).toBeVisible(),
+	);
 };
 
 export const SingleGroup = Template.bind({});

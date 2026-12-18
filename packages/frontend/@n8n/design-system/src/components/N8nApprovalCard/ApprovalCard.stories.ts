@@ -5,6 +5,7 @@ import N8nApprovalCard from './ApprovalCard.vue';
 
 const meta = {
 	title: 'Areas/Assistant/ApprovalCard',
+	tags: ['visual'],
 	component: N8nApprovalCard,
 	args: {
 		title: 'The agent wants to run the Calculator tool.',

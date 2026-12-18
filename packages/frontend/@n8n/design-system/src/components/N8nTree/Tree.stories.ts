@@ -5,6 +5,7 @@ import N8nTree from './Tree.vue';
 export default {
 	title: 'Core/Tree',
 	component: N8nTree,
+	tags: ['visual'],
 
 	parameters: {
 		docs: {

@@ -59,6 +59,7 @@ const galleryLayout = {
 
 const meta = {
 	title: 'Core/Icon',
+	tags: ['visual'],
 	component: N8nIcon,
 	argTypes: {
 		icon: {

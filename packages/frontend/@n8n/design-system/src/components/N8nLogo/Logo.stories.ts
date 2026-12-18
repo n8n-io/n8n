@@ -4,6 +4,7 @@ import N8nLogo from './Logo.vue';
 
 export default {
 	title: 'Core/Logo',
+	tags: ['visual'],
 	component: N8nLogo,
 	argTypes: {
 		size: {

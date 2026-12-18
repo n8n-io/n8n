@@ -12,6 +12,7 @@ import N8nSwitch from '../../../components/N8nSwitch';
 
 const meta = {
 	title: 'Core/Form/Form',
+	tags: ['visual'],
 	component: Form,
 	parameters: {
 		docs: {

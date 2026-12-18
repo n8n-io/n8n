@@ -5,6 +5,7 @@ import N8nIcon from '../N8nIcon';
 
 export default {
 	title: 'Core/Alert',
+	tags: ['visual'],
 	component: N8nAlert,
 	argTypes: {
 		type: {

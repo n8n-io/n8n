@@ -4,6 +4,13 @@ import N8nMarkdown from './Markdown.vue';
 import N8nCodeBlock from '../N8nCodeBlock';
 import N8nIcon from '../N8nIcon';
 
+// A local image, so the stories do not load images from the network.
+const sampleImage =
+	'data:image/svg+xml,' +
+	encodeURIComponent(
+		'<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300"><rect width="600" height="300" fill="#ff6d5a"/><rect x="40" y="40" width="200" height="120" rx="8" fill="#fff"/></svg>',
+	);
+
 /** Show icons for same-origin workflow paths and leave other links unchanged. */
 export const LinkSlot: StoryFn = (args) => ({
 	components: { N8nMarkdown, N8nIcon },
@@ -55,6 +62,7 @@ LinkSlot.args = {
 export default {
 	title: 'Core/Markdown',
 	component: N8nMarkdown,
+	tags: ['visual'],
 	argTypes: {
 		content: {
 			control: {
@@ -101,13 +109,11 @@ const Template: StoryFn = (args, { argTypes }) => ({
 export const Default = Template.bind({});
 Default.args = {
 	content:
-		'I wanted a system to monitor website content changes and notify me. So I made it using n8n.\n\nEspecially my competitor blogs. I wanted to know how often they are posting new articles. (I used their sitemap.xml file) (The below workflow may vary)\n\nIn the Below example, I used HackerNews for example.\n\nExplanation:\n\n- First HTTP Request node crawls the webpage and grabs the website source code\n- Then wait for x minutes\n- Again, HTTP Node crawls the webpage\n- If Node compares both results are equal if anything is changed. It’ll go to the false branch and notify me in telegram.\n\n**Workflow:**\n\n![](fileId:1)\n\n**Sample Response:**\n\n![](https://raw.githubusercontent.com/n8n-io/n8n/master/assets/n8n-screenshot-readme.png)\n',
+		'I wanted a system to monitor website content changes and notify me. So I made it using n8n.\n\nEspecially my competitor blogs. I wanted to know how often they are posting new articles. (I used their sitemap.xml file) (The below workflow may vary)\n\nIn the Below example, I used HackerNews for example.\n\nExplanation:\n\n- First HTTP Request node crawls the webpage and grabs the website source code\n- Then wait for x minutes\n- Again, HTTP Node crawls the webpage\n- If Node compares both results are equal if anything is changed. It’ll go to the false branch and notify me in telegram.\n\n**Workflow:**\n\n![](fileId:1)\n\n**Sample Response:**\n\n![](fileId:2)\n',
 	loading: false,
 	images: [
-		{
-			id: 1,
-			url: 'https://raw.githubusercontent.com/n8n-io/n8n/master/assets/n8n-screenshot.png',
-		},
+		{ id: 1, url: sampleImage },
+		{ id: 2, url: sampleImage },
 	],
 };
 
@@ -153,7 +159,7 @@ GfmWithCustomComponents.args = {
 		'[docs]: https://docs.n8n.io',
 		'',
 		'## Images',
-		'![Workflow editor](https://raw.githubusercontent.com/n8n-io/n8n/master/assets/n8n-screenshot-readme.png "Workflow editor")',
+		'![Workflow editor](fileId:1 "Workflow editor")',
 		'',
 		'## Blockquotes',
 		'> A blockquote with **bold text**.',
@@ -222,4 +228,5 @@ GfmWithCustomComponents.args = {
 		'<strong>Not rendered as HTML</strong>',
 	].join('\n'),
 	loading: false,
+	images: [{ id: 1, url: sampleImage }],
 };

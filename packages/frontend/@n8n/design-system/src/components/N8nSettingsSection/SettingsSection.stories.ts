@@ -9,6 +9,7 @@ import N8nSwitch from '../N8nSwitch';
 
 const meta = {
 	title: 'Areas/Settings/SettingsSection',
+	tags: ['visual'],
 	component: N8nSettingsSection,
 	parameters: {
 		docs: {

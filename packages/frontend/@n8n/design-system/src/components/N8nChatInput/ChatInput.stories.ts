@@ -18,6 +18,7 @@ import type {
 
 export default {
 	title: 'Areas/Assistant/ChatInput',
+	tags: ['visual'],
 	component: N8nChatInput,
 	argTypes: {
 		modelValue: {
@@ -114,6 +115,9 @@ export const Default = Template.bind({});
 Default.args = {
 	placeholder: 'Type your message here...',
 	maxLength: 1000,
+};
+Default.parameters = {
+	visual: { states: [{ name: 'focus', action: 'focus', selector: 'textarea' }] },
 };
 
 export const SingleLine = Template.bind({});

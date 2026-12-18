@@ -5,6 +5,7 @@ import N8nCodeBlock from './CodeBlock.vue';
 
 const meta = {
 	title: 'Core/CodeBlock',
+	tags: ['visual'],
 	component: N8nCodeBlock,
 	argTypes: {
 		language: {
@@ -28,9 +29,18 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
+/*
+ * Out of the visual tests: between runs, the code shows in Geist Mono or in a
+ * fallback font, so its screenshots are not stable.
+ */
+const UNSTABLE_FONT_TAGS = ['!visual'];
+
+export const Default: Story = {
+	tags: UNSTABLE_FONT_TAGS,
+};
 
 export const Json: Story = {
+	tags: UNSTABLE_FONT_TAGS,
 	args: {
 		code: JSON.stringify({ name: 'Example workflow', active: true }, null, 2),
 		language: 'json',
@@ -38,6 +48,7 @@ export const Json: Story = {
 };
 
 export const Python: Story = {
+	tags: UNSTABLE_FONT_TAGS,
 	args: {
 		code: `workflow = {
     "name": "Example workflow",
@@ -49,6 +60,7 @@ export const Python: Story = {
 };
 
 export const LongCode: Story = {
+	tags: UNSTABLE_FONT_TAGS,
 	args: {
 		code: `import type { INodeType, INodeTypeDescription } from 'n8n-workflow';
 

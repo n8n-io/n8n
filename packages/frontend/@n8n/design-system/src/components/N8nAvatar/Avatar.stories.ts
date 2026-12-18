@@ -4,6 +4,7 @@ import N8nAvatar from './Avatar.vue';
 
 const meta = {
 	title: 'Core/Avatar',
+	tags: ['visual'],
 	component: N8nAvatar,
 	argTypes: {
 		size: {

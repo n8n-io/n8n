@@ -1,6 +1,7 @@
-import type { StoryFn } from '@storybook/vue3-vite';
+import type { StoryContext, StoryFn } from '@storybook/vue3-vite';
 import type { PopoverContentProps } from 'reka-ui';
 import { reactive, ref } from 'vue';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import N8nPopover from './Popover.vue';
 import N8nButton from '../N8nButton/Button.vue';
@@ -20,6 +21,7 @@ const ALIGNS_FOR_ALIGNMENT_VARIANTS = ['start', 'center', 'end'] as const;
 export default {
 	title: 'Core/Popover',
 	component: N8nPopover,
+	tags: ['visual'],
 	argTypes: {
 		enableScrolling: {
 			control: 'boolean',
@@ -94,6 +96,19 @@ const Template: StoryFn = (args) => ({
 
 export const Default = Template.bind({});
 Default.args = {};
+
+/*
+ * Open state for the visual tests. The popover teleports to `body`, so the
+ * screenshot is of the full viewport.
+ */
+const openPopover = async ({ canvasElement }: StoryContext) => {
+	await userEvent.click(within(canvasElement).getByRole('button'));
+	await waitFor(async () => await expect(within(document.body).getByRole('dialog')).toBeVisible());
+};
+
+export const DefaultOpen = Template.bind({});
+DefaultOpen.parameters = { visual: { target: 'viewport' } };
+DefaultOpen.play = openPopover;
 
 const ScrollableTemplate: StoryFn = (args) => ({
 	setup() {

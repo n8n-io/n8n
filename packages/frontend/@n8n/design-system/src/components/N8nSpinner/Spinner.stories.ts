@@ -5,6 +5,7 @@ import N8nSpinner from './Spinner.vue';
 const meta = {
 	title: 'Core/Spinner',
 	component: N8nSpinner,
+	tags: ['visual'],
 	argTypes: {
 		type: {
 			control: 'select',

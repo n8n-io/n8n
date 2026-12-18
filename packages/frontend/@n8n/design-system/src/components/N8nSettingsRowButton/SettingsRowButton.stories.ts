@@ -5,6 +5,7 @@ import N8nSettingsRowButton from './SettingsRowButton.vue';
 
 const meta = {
 	title: 'Areas/Settings/SettingsRowButton',
+	tags: ['visual'],
 	component: N8nSettingsRowButton,
 } satisfies Meta<typeof N8nSettingsRowButton>;
 
@@ -12,6 +13,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'button' },
+				{ name: 'focus', action: 'focus', selector: 'button' },
+			],
+		},
+	},
 	render: (args) => ({
 		components: { N8nSettingsRowButton, N8nText },
 		setup: () => ({ args }),

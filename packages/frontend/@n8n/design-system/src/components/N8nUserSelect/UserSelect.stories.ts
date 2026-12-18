@@ -1,11 +1,13 @@
-import type { StoryFn } from '@storybook/vue3-vite';
+import type { StoryContext, StoryFn } from '@storybook/vue3-vite';
 import { action } from 'storybook/actions';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import N8nUserSelect from './UserSelect.vue';
 
 export default {
 	title: 'Core/UserSelect',
 	component: N8nUserSelect,
+	tags: ['visual'],
 	argTypes: {},
 	parameters: {
 		docs: {
@@ -59,6 +61,25 @@ Default.args = {
 	],
 	placeholder: 'Select user to transfer to',
 	currentUserId: '1',
+};
+Default.parameters = {
+	visual: {
+		states: [{ name: 'focus', action: 'focus', selector: 'input' }],
+	},
+};
+
+/*
+ * Open state for the visual tests. The dropdown teleports to `body`, so the
+ * screenshot is of the full viewport.
+ */
+export const DefaultOpen = Template.bind({});
+DefaultOpen.args = Default.args;
+DefaultOpen.parameters = { visual: { target: 'viewport' } };
+DefaultOpen.play = async ({ canvasElement }: StoryContext) => {
+	await userEvent.click(within(canvasElement).getByRole('combobox'));
+	await waitFor(
+		async () => await expect(within(document.body).getByText('Kobi Dog')).toBeVisible(),
+	);
 };
 
 export const Sizes: StoryFn = () => ({

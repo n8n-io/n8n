@@ -4,6 +4,7 @@ import N8nBlockUi from './BlockUi.vue';
 
 const meta = {
 	title: 'Core/BlockUI',
+	tags: ['visual'],
 	component: N8nBlockUi,
 	argTypes: {
 		show: {

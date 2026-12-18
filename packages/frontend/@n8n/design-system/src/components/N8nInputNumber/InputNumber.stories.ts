@@ -9,6 +9,7 @@ import N8nText from '../N8nText/Text.vue';
 
 const meta = {
 	title: 'Core/InputNumber',
+	tags: ['visual'],
 	component: InputNumber,
 	parameters: {
 		docs: {
@@ -72,6 +73,14 @@ export const Default = {
 		},
 		template: '<InputNumber v-bind="args" v-model="value" />',
 	}),
+	parameters: {
+		visual: {
+			states: [
+				{ name: 'hover', action: 'hover', selector: 'input' },
+				{ name: 'focus', action: 'focus', selector: 'input' },
+			],
+		},
+	},
 } satisfies Story;
 
 const InputNumberControlledUncontrolledDemo = defineComponent({
