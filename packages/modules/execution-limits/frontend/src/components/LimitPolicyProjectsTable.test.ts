@@ -7,15 +7,24 @@ import LimitPolicyProjectsTable from './LimitPolicyProjectsTable.vue';
 
 const renderComponent = createComponentRenderer(LimitPolicyProjectsTable);
 
-const finance = { id: 'finance-id', name: 'Finance', icon: { type: 'icon', value: 'folder' } };
+const finance = {
+	id: 'finance-id',
+	name: 'Finance',
+	icon: { type: 'icon', value: 'folder', color: 'danger' },
+};
 const sales = { id: 'sales-id', name: 'Sales Automation' };
 const columns = [
 	{ key: 'executions', label: 'Executions / hard limit', align: 'end' },
 	{ key: 'assignedAt', label: 'Assigned' },
 ] satisfies Array<{ key: string; label: string; align?: 'start' | 'end' }>;
 
-const cellSlot = ({ column }: { column: { key: string; label: string; align?: string } }) =>
-	h('span', `${column.key}:${column.label}:${column.align ?? ''}`);
+const cellSlot = ({
+	row,
+	column,
+}: {
+	row: { id: string; name: string };
+	column: { key: string; label: string; align?: string };
+}) => h('span', `${row.name}:${row.id}:${column.key}:${column.label}:${column.align ?? ''}`);
 
 function render(props: Record<string, unknown> = {}, slots: Record<string, unknown> = {}) {
 	return renderComponent({
@@ -26,17 +35,26 @@ function render(props: Record<string, unknown> = {}, slots: Record<string, unkno
 
 describe('LimitPolicyProjectsTable', () => {
 	it('shows a row for each project with the caller columns and the first column icon', () => {
-		const { container, getByText, getAllByText } = render();
+		const { container, getByText } = render();
 
 		expect(getByText('Finance')).toBeInTheDocument();
 		expect(getByText('Sales Automation')).toBeInTheDocument();
 		expect(getByText('Project')).toBeInTheDocument();
 		expect(getByText('Executions / hard limit')).toBeInTheDocument();
 		expect(getByText('Assigned')).toBeInTheDocument();
-		expect(getAllByText('executions:Executions / hard limit:end')).toHaveLength(2);
-		expect(getAllByText('assignedAt:Assigned:')).toHaveLength(2);
+		expect(
+			getByText('Finance:finance-id:executions:Executions / hard limit:end'),
+		).toBeInTheDocument();
+		expect(
+			getByText('Sales Automation:sales-id:executions:Executions / hard limit:end'),
+		).toBeInTheDocument();
+		expect(getByText('Finance:finance-id:assignedAt:Assigned:')).toBeInTheDocument();
+		expect(getByText('Sales Automation:sales-id:assignedAt:Assigned:')).toBeInTheDocument();
 
 		expect(container.querySelectorAll('[data-icon="folder"]')).toHaveLength(1);
+		expect(container.querySelector('[data-icon="folder"]')).toHaveStyle({
+			color: 'var(--color--danger)',
+		});
 		const salesRow = [...container.querySelectorAll('tr')].find((row) =>
 			row.textContent?.includes('Sales Automation'),
 		);
@@ -159,15 +177,13 @@ describe('LimitPolicyProjectsTable', () => {
 		const bulkActions = ({ selectedIds }: { selectedIds: string[] }) =>
 			h('button', `Bulk ${selectedIds.join(',')}`);
 
-		const { getByRole, getByTestId, queryByText } = render(
+		const { getByRole, getByTestId } = render(
 			{ selected: ['finance-id', 'sales-id'] },
 			{ 'bulk-actions': bulkActions },
 		);
 
 		expect(getByRole('button', { name: 'Bulk finance-id,sales-id' })).toBeInTheDocument();
 		expect(getByTestId('selected-items-info').className).toContain('selection-bar');
-
-		expect(queryByText('Bulk finance-id,sales-id')).toBeInTheDocument();
 	});
 
 	it('renders no bulk action with no selection', () => {
