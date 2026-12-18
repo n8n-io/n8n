@@ -98,6 +98,7 @@ describe('ModelComparisonPlanner', () => {
 		createProviderMock.mockReturnValue(provider);
 		readableSessions.of.mockImplementation(async (_user, _project, _agent, ids) => new Set(ids));
 		budget.remainingUsd.mockResolvedValue(null);
+		goldCases.setGoalIfEmpty.mockResolvedValue(true);
 		provider.list.mockResolvedValue([{ id: 'cred-1' }, { id: 'cred-2' }]);
 		usage.findUsageByThreadId.mockResolvedValue([{ cost: 0.1 }] as never);
 		getThreadDetail.mockResolvedValue({
@@ -304,6 +305,24 @@ describe('ModelComparisonPlanner', () => {
 
 			expect(result.cases[0].goal).toBe('Find the order');
 			expect(goldCases.setGoalIfEmpty).toHaveBeenCalledWith('c1', 'Find the order');
+		});
+
+		it('uses the goal that a user saved while the check ran', async () => {
+			source.listForAgent.mockResolvedValue([goldRow('c1', { goal: null })]);
+			checker.check.mockResolvedValue({
+				status: 'completed',
+				goal: 'Find the order',
+				verdict: 'achieved',
+				reason: null,
+				usage: null,
+				latencyMs: 1,
+			});
+			goldCases.setGoalIfEmpty.mockResolvedValue(false);
+			goldCases.findGoalsByThreads.mockResolvedValue(new Map([['thread-c1', 'Cancel the order']]));
+
+			const result = await plan({});
+
+			expect(result.cases[0].goal).toBe('Cancel the order');
 		});
 
 		it('does not call the check for a case that has a goal', async () => {

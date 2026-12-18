@@ -58,7 +58,13 @@ export class QualityDecisionService {
 			.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
 		const decisions = publishDecisions(activations, tried);
 
-		const publishedAtByModel = new Map(decisions.map((row) => [row.modelKey, row.publishedAt]));
+		// Any publish of the model supersedes an older dismissal, also a publish that is no decision.
+		const publishedAtByModel = new Map<string, Date>();
+		for (const { modelKey, at } of activations) {
+			if (!modelKey) continue;
+			const latest = publishedAtByModel.get(modelKey);
+			if (!latest || latest < at) publishedAtByModel.set(modelKey, at);
+		}
 		const visibleDismissals = dismissalRows.filter((row) => {
 			const publishedAt = publishedAtByModel.get(row.modelKey);
 			return !publishedAt || publishedAt <= row.updatedAt;

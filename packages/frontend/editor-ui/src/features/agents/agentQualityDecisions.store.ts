@@ -14,8 +14,10 @@ export const useAgentQualityDecisionsStore = defineStore('agentQualityDecisions'
 
 	const decisions = ref<QualityDecisions>({ published: [], dismissals: [] });
 
-	// The newest requested agent. A response for an agent that the user left is dropped.
+	// The newest requested agent. A change of agent clears the decisions.
 	let latestKey: string | null = null;
+	// Only the response of the newest request applies: an older one can return later and is dropped.
+	let latestRequest = 0;
 
 	function publishedFor(modelKey: string): PublishDecision | undefined {
 		return decisions.value.published.find((decision) => decision.modelKey === modelKey);
@@ -32,12 +34,13 @@ export const useAgentQualityDecisionsStore = defineStore('agentQualityDecisions'
 		// The decisions of another agent never show under this one.
 		if (latestKey !== key) decisions.value = { published: [], dismissals: [] };
 		latestKey = key;
+		const request = ++latestRequest;
 		const loaded = await decisionsApi.getQualityDecisions(
 			rootStore.restApiContext,
 			projectId,
 			agentId,
 		);
-		if (latestKey === key) decisions.value = loaded;
+		if (request === latestRequest) decisions.value = loaded;
 	}
 
 	/** The write is saved. A failed reload is no failure: the next load shows the decision. */
