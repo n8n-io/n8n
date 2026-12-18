@@ -1,5 +1,5 @@
 import type { ManualRunResponse } from '@n8n/api-types';
-import { Logger } from '@n8n/backend-common';
+import { LicenseState, Logger } from '@n8n/backend-common';
 import {
 	EventService,
 	InstanceWriteAccessService,
@@ -103,6 +103,7 @@ export class WorkflowExecutionService {
 		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
 		private readonly transactionRunner: TransactionRunner,
 		private readonly engineV2ActiveTriggers: EngineV2ActiveTriggers,
+		private readonly licenseState: LicenseState,
 	) {}
 
 	async runWorkflow(
@@ -624,6 +625,20 @@ export class WorkflowExecutionService {
 		// TODO: Remove once the FE stops sending it (CAT-1808)
 		if ('triggerToStartFrom' in payload && payload.triggerToStartFrom !== undefined) {
 			Reflect.deleteProperty(payload, 'runData');
+		}
+
+		// With redaction rules on manual runs, the editor holds `[redacted]` instead of the
+		// real values and would replay them as node input.
+		// ponytail: drop the run data, so every "Execute step" is a full run.
+		// Upgrade path: load the real run data of the previous execution on the server.
+		const { redactionRules, redactionRulesManual } = workflowData.settings ?? {};
+		if (
+			redactionRulesManual === true &&
+			redactionRules?.length &&
+			this.licenseState.isDataRedactionLicensed()
+		) {
+			Reflect.deleteProperty(payload, 'runData');
+			Reflect.deleteProperty(payload, 'dirtyNodeNames');
 		}
 
 		let data: IWorkflowExecutionDataProcess | undefined;

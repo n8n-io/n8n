@@ -330,6 +330,8 @@ export {
 	MAX_PINNED_DATA_SIZE,
 	MAX_WORKFLOW_SIZE,
 	MAX_EXPECTED_REQUEST_SIZE,
+	MAX_REDACTION_RULES,
+	MAX_REDACTION_RULE_VALUE_LENGTH,
 } from './workflows/base-workflow.dto';
 export { CreateWorkflowDto } from './workflows/create-workflow.dto';
 export { UpdateWorkflowDto } from './workflows/update-workflow.dto';

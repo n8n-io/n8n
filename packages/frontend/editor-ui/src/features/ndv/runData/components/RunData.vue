@@ -532,6 +532,10 @@ const isExecutionInTerminalState = computed(() =>
 	isTerminalExecutionStatus(currentExecution.value?.status ?? undefined),
 );
 
+// Workflow redaction rules replaced values with `[redacted]`. Do not pin or edit those.
+const isExecutionPartiallyRedacted = computed(
+	() => currentExecution.value?.data?.redactionInfo?.partial === true,
+);
 const isExecutionRedacted = computed(
 	() =>
 		hasNodeRun.value &&
@@ -746,7 +750,11 @@ const showPinButton = computed(
 );
 
 const pinButtonDisabled = computed(
-	() => hasNoData.value || hasBinaryData.value || isReadOnly.value,
+	() =>
+		hasNoData.value ||
+		hasBinaryData.value ||
+		isReadOnly.value ||
+		isExecutionPartiallyRedacted.value,
 );
 
 const pinButtonDisabledTooltip = computed(() => {
@@ -760,7 +768,9 @@ const pinButtonDisabledTooltip = computed(() => {
 		settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.DebugInEditor];
 	const canEditWorkflow =
 		!isArchivedWorkflow.value && getResourcePermissions(workflow?.scopes).workflow.update;
-	const canUseExecutionData = !redactionInfo?.isRedacted || redactionInfo.canReveal;
+	// Debug in editor fetches the revealed data, so redacted data is usable with a reveal.
+	const canUseExecutionData =
+		!(redactionInfo?.isRedacted || redactionInfo?.partial) || redactionInfo.canReveal;
 
 	if (!currentExecution.value || !hasDebugInEditor || !canEditWorkflow || !canUseExecutionData) {
 		return i18n.baseText('ndv.pinData.disabled.execution');
@@ -1699,7 +1709,8 @@ defineExpose({ enterEditMode });
 						canPinData &&
 						!isReadOnlyRoute &&
 						!readOnlyEnv &&
-						!isExecutionRedacted
+						!isExecutionRedacted &&
+						!isExecutionPartiallyRedacted
 					"
 					v-show="!editMode.enabled"
 					:title="i18n.baseText('runData.editOutput')"

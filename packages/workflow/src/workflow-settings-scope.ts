@@ -26,6 +26,8 @@ const WORKFLOW_SETTINGS_SCOPE = {
 	executionTimeout: 'live',
 	redactCallerExecutions: 'live',
 	redactionPolicy: 'live',
+	redactionRules: 'live',
+	redactionRulesManual: 'live',
 	saveDataErrorExecution: 'live',
 	saveDataSuccessExecution: 'live',
 	saveExecutionProgress: 'live',

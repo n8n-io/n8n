@@ -35,6 +35,11 @@ export interface RedactionInfo {
 	 * pessimistic guess while this is set.
 	 */
 	provisional?: boolean;
+	/**
+	 * True when workflow redaction rules replaced some values with `[redacted]`.
+	 * The rest of the data is real, so `isRedacted` stays false.
+	 */
+	partial?: boolean;
 }
 
 // DIFF: switches startData.destinationNode to a structured object, rather than just the name of the string.

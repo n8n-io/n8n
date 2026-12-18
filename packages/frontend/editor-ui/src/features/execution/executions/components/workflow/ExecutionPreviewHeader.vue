@@ -105,7 +105,9 @@ const redactionInfo = computed(
 // is deliberately not named: end-user credential data is unrevealable to
 // everyone but the executing user, so no scope can unblock it.
 const pinBlockedByRedaction = computed(
-	() => redactionInfo.value?.isRedacted === true && redactionInfo.value.canReveal !== true,
+	() =>
+		(redactionInfo.value?.isRedacted === true || redactionInfo.value?.partial === true) &&
+		redactionInfo.value.canReveal !== true,
 );
 const debugDisabledReason = computed(() => {
 	if (props.workflowPermissions.update) {

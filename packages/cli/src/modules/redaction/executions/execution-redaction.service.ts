@@ -10,6 +10,8 @@ import { isEntityNotFoundError, type Project, WorkflowRepository, type User } fr
 import { Service } from '@n8n/di';
 import {
 	channelsToPolicy,
+	jsonParse,
+	jsonStringify,
 	mergeRedactionChannels,
 	policyToChannels,
 	runDataUsedCredentialIds,
@@ -32,6 +34,7 @@ import type {
 	RedactionContext,
 } from './execution-redaction.interfaces';
 import { FullItemRedactionStrategy } from './strategies/full-item-redaction.strategy';
+import { WorkflowRulesRedactionStrategy } from './strategies/workflow-rules-redaction.strategy';
 
 const MANUAL_MODES: ReadonlySet<WorkflowExecuteMode> = new Set(['manual']);
 
@@ -67,6 +70,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly instanceRedactionEnforcementService: InstanceRedactionEnforcementService,
 		private readonly ownershipService: OwnershipService,
+		private readonly workflowRulesRedactionStrategy: WorkflowRulesRedactionStrategy,
 	) {}
 
 	/** Policies resolved by {@link resolveOversizedBasePolicies}, for the executions of one call. */
@@ -129,7 +133,10 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 		// Only executions where policy doesn't already grant access need a scope check.
 		// Shared by both the reveal and redact paths, and resolved concurrently with
 		// the credential-usability check below since neither depends on the other.
-		const needsCheck = processable.filter((e) => !this.policyAllowsReveal(e));
+		// ponytail: an execution with redaction rules always needs the check, so each node
+		// push of a manual run with `redactionRulesManual` costs one scope query.
+		// Upgrade path: resolve the scope once per execution in the push hook.
+		const needsCheck = processable.filter((e) => this.revealNeedsScope(e));
 		const uniqueWorkflowIds = [...new Set(needsCheck.map((e) => e.workflowId))];
 
 		const [revealableIds, credentialCheck] = await Promise.all([
@@ -258,7 +265,8 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 				!isOwnDynCreds &&
 				!deletedCredentialAccess.ownsData(execution) &&
 				!(policyAllowsReveal && deletedCredentialAccess.canReveal(execution));
-			const policyGrantsReveal = policyAllowsReveal || revealableIds.has(execution.workflowId);
+			const policyGrantsReveal =
+				!this.revealNeedsScope(execution) || revealableIds.has(execution.workflowId);
 			const userCanReveal = enforceCredentialUsabilityRedaction
 				? false
 				: hasDynCreds
@@ -276,6 +284,7 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 				inaccessibleCredentialIds,
 				enforceDeletedCredentialRedaction,
 				redactedBySubWorkflow: this.isRedactedBySubWorkflow(execution),
+				knownValues: options.knownValues,
 				memo: new Map(),
 			};
 			const pipeline = this.buildPipeline(execution, context, policyAllowsReveal);
@@ -292,12 +301,30 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 				const needsClone =
 					needsCredentialStrip || pipeline.some((s) => s.requiresRedaction(execution, context));
 				if (!needsClone) continue;
-				target = structuredClone(execution);
+				// The rules strategy keeps errors and dates, and `structuredClone` breaks them:
+				// an n8n error loses its `toJSON` and a luxon date becomes its internals.
+				// So clone as the push serializes, which is where this copy goes.
+				target = pipeline.includes(this.workflowRulesRedactionStrategy)
+					? jsonParse<RedactableExecution>(jsonStringify(execution, { replaceCircularRefs: true }))
+					: structuredClone(execution);
 				executions[i] = target;
 			}
 
 			for (const strategy of pipeline) {
-				await strategy.apply(target, context);
+				if (strategy !== this.workflowRulesRedactionStrategy) {
+					await strategy.apply(target, context);
+					continue;
+				}
+				try {
+					await strategy.apply(target, context);
+				} catch {
+					// Fail closed for this execution only. The error is not logged: it can hold values.
+					this.logger.error(
+						'Failed to apply workflow redaction rules, redacting the execution in full',
+						{ executionId: execution.id, workflowId: execution.workflowId },
+					);
+					await this.fullItemRedactionStrategy.apply(target, context);
+				}
 			}
 
 			if (needsCredentialStrip && target.data.executionData?.runtimeData) {
@@ -333,6 +360,9 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 *   policy=non-manual on a non-manual execution mode, or dynamic credentials,
 	 *   or a credential the viewer cannot use, or a deleted credential.
 	 *   It is never included on the reveal path (`redactExecutionData === false`).
+	 * - `WorkflowRulesRedactionStrategy` is included when items are not cleared, the
+	 *   data-redaction license is active, the workflow has redaction rules for this
+	 *   mode, and this is not the reveal path.
 	 *
 	 * Note: `NodeDefinedFieldRedactionStrategy` (node-declared `sensitiveOutputFields`)
 	 * is intentionally not wired in here. The previous always-on behaviour broke
@@ -361,6 +391,8 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 
 		if (shouldClearItems) {
 			pipeline.push(this.fullItemRedactionStrategy);
+		} else if (context.redactExecutionData !== false && this.hasRedactionRules(execution)) {
+			pipeline.push(this.workflowRulesRedactionStrategy);
 		}
 
 		return pipeline;
@@ -593,6 +625,29 @@ export class ExecutionRedactionService implements ExecutionRedaction {
 	 */
 	private policyAllowsReveal(execution: RedactableExecution): boolean {
 		return this.policyAllowsMode(this.resolvePolicy(execution), execution.mode);
+	}
+
+	/**
+	 * True when workflow redaction rules apply to this execution, from the workflow
+	 * snapshot of the run. False without the license, and for a manual execution unless
+	 * the workflow sets `redactionRulesManual`. Checks that rules are present, not that
+	 * they are valid: a malformed value puts the rules strategy in the pipeline, it
+	 * throws, and the execution is redacted in full. So a broken snapshot never shows
+	 * the data.
+	 */
+	private hasRedactionRules(execution: RedactableExecution): boolean {
+		const settings = execution.workflowData.settings;
+		const rules: unknown = settings?.redactionRules;
+		// An import can carry `null`.
+		if (rules === undefined || rules === null) return false;
+		if (Array.isArray(rules) && rules.length === 0) return false;
+		if (!this.licenseState.isDataRedactionLicensed()) return false;
+		return !MANUAL_MODES.has(execution.mode) || settings?.redactionRulesManual === true;
+	}
+
+	/** True when the user needs `execution:reveal` to see this execution without redaction. */
+	private revealNeedsScope(execution: RedactableExecution): boolean {
+		return !this.policyAllowsReveal(execution) || this.hasRedactionRules(execution);
 	}
 
 	private policyAllowsMode(

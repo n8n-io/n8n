@@ -88,6 +88,7 @@ import * as securitySettingsApi from '@n8n/rest-api-client/api/security-settings
 import type { RedactionFloor } from '@n8n/api-types';
 import { hasPermission } from '@/app/utils/rbac/permissions';
 import WorkflowCustomTelemetryTags from '@/features/workflows/components/WorkflowSettings/WorkflowCustomTelemetryTags.vue';
+import WorkflowRedactionRules from '@/features/workflows/components/WorkflowSettings/WorkflowRedactionRules.vue';
 import WorkflowSettingsRowTitle from '@/features/workflows/components/WorkflowSettings/WorkflowSettingsRowTitle.vue';
 import { useWorkflowSettingsLayout } from '@/features/workflows/components/WorkflowSettings/useWorkflowSettingsLayout';
 import { useRemoteSearch } from '@n8n/composables/useRemoteSearch';
@@ -111,6 +112,9 @@ const { isEnabled: isCredentialResolverEnabled } = useDynamicCredentials();
 const instanceRedactionFloor = ref<RedactionFloor>('off');
 // Stored redaction policy captured on open, before the floor-coercion watch can mutate it. (ENT-35)
 const originalRedactionPolicy = ref<WorkflowSettings.RedactionPolicy | undefined>(undefined);
+// Stored `redactionRulesManual` captured on open, so that Save only sends the key when the
+// workflow already had it or the user turned it on.
+const originalRedactionRulesManual = ref<boolean | undefined>(undefined);
 const canListCredentialResolvers = hasPermission(['rbac'], {
 	rbac: { scope: 'credentialResolver:list' },
 });
@@ -135,6 +139,7 @@ const nodeCreatorStore = useNodeCreatorStore();
 const posthogStore = usePostHog();
 const isLoading = ref(true);
 const hasCustomTelemetryTagErrors = ref(false);
+const hasRedactionRuleErrors = ref(false);
 const workflowCallerPolicyOptions = ref<Array<{ key: string; value: string }>>([]);
 const redactionToggleOptions = ref<Array<{ key: string; value: string }>>([
 	{
@@ -1043,6 +1048,19 @@ const convertToHMS = (num: number): ITimeoutHMS => {
 	return { hours: 0, minutes: 0, seconds: 0 };
 };
 
+const saveRedactionRules = async (redactionRules: WorkflowSettings.RedactionRule[]) => {
+	try {
+		await workflowsStore.updateWorkflow(workflowId.value, {
+			settings: { redactionRules },
+			expectedChecksum: workflowDocumentStore.value.checksum,
+		});
+		workflowDocumentStore.value.mergeSettings({ redactionRules });
+	} catch (error) {
+		toast.showError(error, i18n.baseText('workflowSettings.showError.saveSettings3.title'));
+		throw error;
+	}
+};
+
 const saveCustomTelemetryTags = async (customTelemetryTags: ICustomTelemetryTag[]) => {
 	try {
 		await workflowsStore.updateWorkflow(workflowId.value, {
@@ -1077,17 +1095,30 @@ function redactionPolicyToSave(): WorkflowSettings.RedactionPolicy | undefined {
 	return unchanged ? originalRedactionPolicy.value : channelsToPolicy({ production, manual });
 }
 
+/**
+ * `undefined` for a workflow that never had the key and has the switch off, so Save does
+ * not add it. Otherwise always a boolean: the backend merges settings, so an absent key
+ * would keep the saved value. The rules themselves are saved by their own dialog.
+ */
+function redactionRulesManualToSave(): boolean | undefined {
+	const manual = workflowSettings.value.redactionRulesManual === true;
+	return manual || originalRedactionRulesManual.value !== undefined ? manual : undefined;
+}
+
 /** A copy of the settings as Save sends them, without the checks and messages of Save. */
 function settingsToSave(): IWorkflowSettings {
 	return {
 		...workflowSettings.value,
-		...(isRedactionSettingVisible.value && { redactionPolicy: redactionPolicyToSave() }),
+		...(isRedactionSettingVisible.value && {
+			redactionPolicy: redactionPolicyToSave(),
+			redactionRulesManual: redactionRulesManualToSave(),
+		}),
 	};
 }
 
 /** Saves the settings and closes the modal. Returns true only when the save succeeds. */
 const saveSettings = async (): Promise<boolean> => {
-	if (hasCustomTelemetryTagErrors.value) return false;
+	if (hasCustomTelemetryTagErrors.value || hasRedactionRuleErrors.value) return false;
 
 	// Set that the active state should be changed. Use a copy of the form, so that a failed
 	// save keeps the form as it was, with the instance maximum for the next timeout check.
@@ -1147,6 +1178,7 @@ const saveSettings = async (): Promise<boolean> => {
 
 	if (isRedactionSettingVisible.value) {
 		data.settings.redactionPolicy = redactionPolicyToSave();
+		data.settings.redactionRulesManual = redactionRulesManualToSave();
 	}
 
 	isLoading.value = true;
@@ -1363,6 +1395,7 @@ onMounted(async () => {
 	// Capture the stored redaction policy before the floor-coercion watch can mutate it,
 	// so save can preserve the user's own value for floor-locked channels. (ENT-35)
 	originalRedactionPolicy.value = workflowSettingsData.redactionPolicy;
+	originalRedactionRulesManual.value = workflowSettingsData.redactionRulesManual;
 
 	// Fetch the instance redaction floor AFTER workflowSettings has been assigned, so
 	// the floor-coercion watch sees the loaded settings (not the initial empty object).
@@ -2198,6 +2231,36 @@ onBeforeUnmount(() => {
 										</div>
 									</template>
 								</N8nSettingsRow>
+								<WorkflowRedactionRules
+									v-model="workflowSettings.redactionRules"
+									:layout="rowLayout"
+									:is-read-only="!isDataRedactionLicensed || isWorkflowSettingsReadOnly"
+									:save-rules="saveRedactionRules"
+									@validity-change="hasRedactionRuleErrors = $event"
+								/>
+								<N8nSettingsRow v-bind="rowProps">
+									<template #info>
+										<WorkflowSettingsRowTitle
+											:title="i18n.baseText('workflowSettings.redactionRules.manual')"
+											:tooltip="i18n.baseText('workflowSettings.redactionRules.manual.tooltip')"
+											:disabled="!isDataRedactionLicensed || isWorkflowSettingsReadOnly"
+										/>
+									</template>
+									<template #action>
+										<div :class="$style.control">
+											<N8nSwitch
+												size="large"
+												:disabled="!isDataRedactionLicensed || isWorkflowSettingsReadOnly"
+												:aria-label="i18n.baseText('workflowSettings.redactionRules.manual')"
+												:model-value="workflowSettings.redactionRulesManual === true"
+												data-test-id="workflow-settings-redaction-rules-manual"
+												@update:model-value="
+													workflowSettings.redactionRulesManual = $event === true
+												"
+											/>
+										</div>
+									</template>
+								</N8nSettingsRow>
 							</template>
 						</N8nSettingsRowGroup>
 					</N8nSettingsSection>
@@ -2373,7 +2436,12 @@ onBeforeUnmount(() => {
 					@click="closeDialog"
 				/>
 				<N8nButton
-					:disabled="readOnlyEnv || !workflowPermissions.update || hasCustomTelemetryTagErrors"
+					:disabled="
+						readOnlyEnv ||
+						!workflowPermissions.update ||
+						hasCustomTelemetryTagErrors ||
+						hasRedactionRuleErrors
+					"
 					:label="i18n.baseText('workflowSettings.save')"
 					data-test-id="workflow-settings-save-button"
 					@click="saveSettings"

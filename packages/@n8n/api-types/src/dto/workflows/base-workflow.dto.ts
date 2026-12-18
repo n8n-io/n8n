@@ -63,9 +63,47 @@ const customTelemetryTagsSchema = z
 		{ message: 'Duplicate keys are not allowed in custom span attributes' },
 	);
 
+export const MAX_REDACTION_RULES = 50;
+export const MAX_REDACTION_RULE_VALUE_LENGTH = 200;
+
+/** True when the regex source compiles and does not match empty text. */
+const isUsablePattern = (source: string) => {
+	try {
+		return !new RegExp(source).test('');
+	} catch {
+		return false;
+	}
+};
+
+const redactionRuleSchema = z
+	.object({
+		kind: z.enum(['fieldName', 'pattern']),
+		value: z.string().trim().min(1).max(MAX_REDACTION_RULE_VALUE_LENGTH),
+	})
+	.refine(({ kind, value }) => kind !== 'pattern' || isUsablePattern(value), {
+		message: 'Redaction pattern must be a valid regular expression that does not match empty text',
+	});
+
+export const redactionRulesSchema = z
+	.array(redactionRuleSchema)
+	.max(MAX_REDACTION_RULES)
+	.refine(
+		(rules) => {
+			const patterns = rules.filter((rule) => rule.kind === 'pattern');
+			// Patterns that are valid alone can be invalid together, e.g. with the same group name.
+			return (
+				patterns.length === 0 ||
+				isUsablePattern(patterns.map((rule) => `(?:${rule.value})`).join('|'))
+			);
+		},
+		{ message: 'Redaction patterns cannot be combined into one regular expression' },
+	);
+
 export const workflowSettingsSchema: z.ZodType<IWorkflowSettings | null> = z
 	.object({
 		customTelemetryTags: customTelemetryTagsSchema.optional(),
+		redactionRules: redactionRulesSchema.optional(),
+		redactionRulesManual: z.boolean().optional(),
 	})
 	.loose()
 	.nullable();

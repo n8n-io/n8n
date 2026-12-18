@@ -1259,9 +1259,12 @@ export function useCanvasOperations() {
 		// the n8n Assistant during verification it is fabricated sample data, so
 		// adopting it needs the same explicit opt-in as the NDV pin button.
 		if (nextStatePinned) {
-			const displayedExecutionId = useWorkflowExecutionStateStore(
+			const displayedExecution = useWorkflowExecutionStateStore(
 				workflowDocumentStore.value.documentId,
-			).activeExecution?.id;
+			).activeExecution;
+			// Workflow redaction rules replaced values with `[redacted]`. Do not pin those.
+			if (displayedExecution?.data?.redactionInfo?.partial) return;
+			const displayedExecutionId = displayedExecution?.id;
 			const adoptsSimulatedData = pinnableNodesWithPinnedData.some(
 				({ node, pinnedData }) =>
 					!pinnedData.hasData.value &&

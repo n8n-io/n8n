@@ -20,6 +20,7 @@ import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { InstanceRedactionEnforcementService } from '../../instance-redaction-enforcement.service';
 import { ExecutionRedactionService } from '../execution-redaction.service';
 import { FullItemRedactionStrategy } from '../strategies/full-item-redaction.strategy';
+import { WorkflowRulesRedactionStrategy } from '../strategies/workflow-rules-redaction.strategy';
 
 describe('ExecutionRedactionService', () => {
 	const logger = mockInstance(Logger);
@@ -55,6 +56,7 @@ describe('ExecutionRedactionService', () => {
 			workflowRepository,
 			instanceRedactionEnforcementService,
 			ownershipService,
+			new WorkflowRulesRedactionStrategy(),
 		);
 		instanceRedactionEnforcementService.get.mockResolvedValue('off');
 		workflowRepository.findSettings.mockResolvedValue(undefined);

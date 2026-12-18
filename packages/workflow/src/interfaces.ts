@@ -4417,6 +4417,7 @@ export namespace WorkflowSettings {
 	export type CallerPolicy = 'any' | 'none' | 'workflowsFromAList' | 'workflowsFromSameOwner';
 	export type SaveDataExecution = 'DEFAULT' | 'all' | 'none';
 	export type RedactionPolicy = 'none' | 'all' | 'non-manual' | 'manual-only';
+	export type RedactionRule = { kind: 'fieldName' | 'pattern'; value: string };
 }
 
 export type WorkflowSettingsBinaryMode = typeof BINARY_MODE_SEPARATE | typeof BINARY_MODE_COMBINED;
@@ -4448,6 +4449,13 @@ export interface IWorkflowSettings {
 	 * always passes to the caller. When the setting is not set, it is on.
 	 */
 	redactCallerExecutions?: boolean;
+	/**
+	 * Values to replace with `[redacted]` when an execution is read: a field name
+	 * hides the value of every field with that name, a pattern hides every match.
+	 */
+	redactionRules?: WorkflowSettings.RedactionRule[];
+	/** Whether `redactionRules` also apply to manual executions. Off when not set. */
+	redactionRulesManual?: boolean;
 	customTelemetryTags?: ICustomTelemetryTag[];
 }
 

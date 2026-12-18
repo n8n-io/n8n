@@ -49,7 +49,7 @@ export const useExecutionDebugging = () => {
 		// getExecution sends no redaction flag, so it always returns the policy-redacted
 		// payload: every item is an empty placeholder that would overwrite real node data.
 		const redactionInfo = execution?.data?.redactionInfo;
-		if (redactionInfo?.isRedacted) {
+		if (redactionInfo?.isRedacted || redactionInfo?.partial) {
 			if (!redactionInfo.canReveal) {
 				// The preview disables the button for this, but the command bar and a pasted
 				// debug URL both reach here directly.
