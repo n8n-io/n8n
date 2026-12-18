@@ -3824,9 +3824,6 @@ importers:
       '@n8n/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config
-      '@n8n/oxlint-config':
-        specifier: workspace:*
-        version: link:../oxlint-config
       '@n8n/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config
