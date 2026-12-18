@@ -183,8 +183,8 @@ export type ListAgentsOptions = {
 
 export class RunAgentPublicDto extends Z.class(
 	{
-		message: z.string().trim().min(1).describe('The message to send to the agent.'),
-		sessionId: z.string().min(1).optional().describe('The session to continue.'),
+		message: z.string().trim().min(1).describe('The message to send to the agent'),
+		sessionId: z.string().min(1).optional().describe('The session to continue'),
 	},
 	{ strict: true },
 ) {}
@@ -741,7 +741,9 @@ const agentListItemShape = {
  */
 export class AgentListItemDto extends Z.class(agentListItemShape) {}
 
-const strippedAgentField = z.unknown().optional();
+// Accepted and ignored, so a retrieve body can be sent back. `readOnly` keeps
+// the field out of the n8n node and marks it as server-managed in the spec.
+const strippedAgentField = z.unknown().optional().openapi({ readOnly: true });
 
 const updateAgentObjectSchema = z
 	.object({
@@ -833,8 +835,14 @@ const updateAgentPublicObjectSchema = z
 		// yet, so the round-trip accepts it. The handler turns a null config
 		// into a no-op for such an agent and rejects it for one with a config.
 		config: AgentJsonConfigSchema.nullable().openapi(alsoNullable({ type: 'object' })),
-		baseConfigHash: z.string().nullable().optional(),
-		configHash: z.string().nullable().optional(),
+		baseConfigHash: z.string().nullable().optional().openapi({
+			description:
+				'The concurrency token from the retrieve operation. Required when `configHash` is empty. A stale token returns a conflict.',
+		}),
+		configHash: z.string().nullable().optional().openapi({
+			description:
+				'The concurrency token that the retrieve operation returns. Required when `baseConfigHash` is empty. The server uses `baseConfigHash` when both are set.',
+		}),
 		...serverManagedAgentResponseFields,
 	})
 	.strict();
