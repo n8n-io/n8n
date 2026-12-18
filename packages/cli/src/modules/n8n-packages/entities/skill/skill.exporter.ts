@@ -6,6 +6,7 @@ import {
 	SkillAccessService,
 	SkillService,
 	skillScopeOf,
+	type SkillAvailability,
 	type SkillRef,
 	type SkillTarget,
 } from '@/modules/skills';
@@ -29,18 +30,22 @@ export interface SkillExportRequest {
 	skillIds?: string[];
 	/** Project package targets. Without them, every skill goes to the top-level `skills/`. */
 	projectTargetsById?: Map<string, string>;
+	/** Writes the n8n Assistant and MCP client availability of each Skill. This needs format 3. */
+	includeAvailability?: boolean;
 }
 
 type SelectedSkill = {
 	target: SkillTarget;
+	availability: SkillAvailability;
 	currentVersionId?: string;
 	snapshots: Map<string, SerializedSkillSnapshot>;
 };
 
 /**
  * Writes only the saved versions that the selection needs. Snapshots (format 3) are needed
- * only when an exported Agent pins a Skill version. Without pins, each Skill is written at its
- * current version in the format 1 and 2 shape, so older destinations can still import it.
+ * only when an exported Agent pins a Skill version or the caller asks for Skill availability.
+ * Otherwise each Skill is written at its current version in the format 1 and 2 shape, so older
+ * destinations can still import it.
  */
 @Service()
 export class SkillExporter {
@@ -56,9 +61,11 @@ export class SkillExporter {
 		];
 		const entries: ManifestEntry[] = [];
 		const snapshotIds = new Map<string, string>();
-		const withSnapshots = request.agents.some(({ skills }) =>
-			skills.some(({ versionId }) => versionId),
-		);
+		const includeAvailability = request.includeAvailability === true;
+		const withSnapshots =
+			refs.length > 0 &&
+			(includeAvailability ||
+				request.agents.some(({ skills }) => skills.some(({ versionId }) => versionId)));
 		if (refs.length === 0) return { entries, snapshotIds, withSnapshots };
 		const { latest, pinned } = await this.skillService.findForExport(
 			[...new Set(refs.filter((ref) => !ref.versionId).map(({ id }) => id))],
@@ -89,7 +96,14 @@ export class SkillExporter {
 					'An Agent uses a Skill from another project. Attach a Skill from its own project, or a Global Skill, and export again.',
 				);
 			}
-			const skill: SelectedSkill = skills.get(id) ?? { target: row.target, snapshots: new Map() };
+			const skill: SelectedSkill = skills.get(id) ?? {
+				target: row.target,
+				availability: {
+					availableToAssistant: row.availableToAssistant,
+					availableToMCP: row.availableToMCP,
+				},
+				snapshots: new Map(),
+			};
 			if (!versionId) skill.currentVersionId = row.snapshotId;
 			skill.snapshots.set(row.snapshotId, {
 				versionId: row.snapshotId,
@@ -100,7 +114,7 @@ export class SkillExporter {
 			skills.set(id, skill);
 		}
 		for (const [id, skill] of skills) {
-			const serialized = serializeSkill(id, skill, withSnapshots);
+			const serialized = serializeSkill(id, skill, withSnapshots, includeAvailability);
 			const ownerProjectId = skill.target.projectId ?? undefined;
 			if (
 				request.skillIds?.includes(id) &&
@@ -136,7 +150,12 @@ export class SkillExporter {
 	}
 }
 
-function serializeSkill(id: string, skill: SelectedSkill, withSnapshots: boolean): PackageSkill {
+function serializeSkill(
+	id: string,
+	skill: SelectedSkill,
+	withSnapshots: boolean,
+	includeAvailability: boolean,
+): PackageSkill {
 	const scope = skillScopeOf(skill.target);
 	if (withSnapshots) {
 		return serializedVersionedSkillSchema.parse({
@@ -144,6 +163,7 @@ function serializeSkill(id: string, skill: SelectedSkill, withSnapshots: boolean
 			scope,
 			currentVersionId: skill.currentVersionId,
 			snapshots: [...skill.snapshots.values()],
+			...(includeAvailability ? skill.availability : {}),
 		});
 	}
 	// Without pins, every reference is a follower or a direct selection of the current version.

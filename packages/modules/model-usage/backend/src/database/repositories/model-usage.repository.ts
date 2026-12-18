@@ -6,18 +6,48 @@ import {
 	WorkflowPublishHistory,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { type BaseEntity, DataSource, In, LessThan, QueryFailedError } from '@n8n/typeorm';
+import {
+	type BaseEntity,
+	DataSource,
+	In,
+	IsNull,
+	LessThan,
+	MoreThan,
+	MoreThanOrEqual,
+	QueryFailedError,
+} from '@n8n/typeorm';
 
 import { ModelUsageEntity } from '../entities/model-usage.entity';
 
 /** About 15,500 parameters for each insert: below the limits of Postgres and SQLite. */
 const INSERT_CHUNK_SIZE = 500;
 
+/** Rows in one price update: three parameters for each row. */
+export const SET_PRICES_CHUNK_SIZE = 200;
+
 type RequiredColumns = 'callId' | 'finishedAt' | 'callerType' | 'provider' | 'model';
 
 /** A row to insert. Columns left out get NULL, or their default in the migration. */
 export type NewModelUsageRow = Pick<ModelUsageEntity, RequiredColumns> &
 	Partial<Omit<ModelUsageEntity, RequiredColumns | keyof BaseEntity>>;
+
+/** A call without a price, with the columns that its price depends on. */
+export type UnpricedRow = Pick<
+	ModelUsageEntity,
+	| 'callId'
+	| 'provider'
+	| 'model'
+	| 'finishedAt'
+	| 'inputTokens'
+	| 'outputTokens'
+	| 'cacheReadTokens'
+	| 'cacheWriteTokens'
+	| 'cacheWriteLongTtlTokens'
+	| 'units'
+>;
+
+/** The estimated cost in USD of one stored call. */
+export type CallPrice = { callId: string; estimatedCostUsd: number };
 
 /** The workflow version that an execution runs. */
 export type WorkflowVersion = { workflowId: string; versionId: string };
@@ -159,5 +189,78 @@ export class ModelUsageRepository {
 			callId: In(expired.map(({ callId }) => callId)),
 		});
 		return affected ?? 0;
+	}
+
+	/**
+	 * Up to `limit` calls without a price that finished at or after `since`, in call ID order,
+	 * after the call `afterCallId`. To read all of them, pass the last call ID of each page.
+	 */
+	async findUnpriced(
+		since: Date,
+		limit: number,
+		afterCallId: string | undefined,
+		ctx: OperationContext,
+	): Promise<UnpricedRow[]> {
+		return await this.table.managerFor(ctx).find(ModelUsageEntity, {
+			// A list, not an object: in the object form, the JSON column `units` takes a nested select.
+			select: [
+				'callId',
+				'provider',
+				'model',
+				'finishedAt',
+				'inputTokens',
+				'outputTokens',
+				'cacheReadTokens',
+				'cacheWriteTokens',
+				'cacheWriteLongTtlTokens',
+				'units',
+			],
+			// `IsNull()` is a literal `IS NULL`, not a parameter, so the partial index on calls
+			// without a price serves this query in call ID order.
+			where: {
+				estimatedCostUsd: IsNull(),
+				finishedAt: MoreThanOrEqual(since),
+				...(afterCallId !== undefined && { callId: MoreThan(afterCallId) }),
+			},
+			order: { callId: 'ASC' },
+			take: limit,
+		});
+	}
+
+	/**
+	 * Stores the cost of calls without a price, with one statement for each chunk, and returns how
+	 * many it priced. A call that has a price is never changed, also when another write priced it first.
+	 */
+	async setMissingPrices(prices: readonly CallPrice[], ctx: OperationContext): Promise<number> {
+		const manager = this.table.managerFor(ctx);
+		// An UPDATE has no alias, so the camelCase columns are quoted by hand.
+		const callIdColumn = manager.connection.driver.escape('callId');
+		const costColumn = manager.connection.driver.escape('estimatedCostUsd');
+
+		let priced = 0;
+		for (let offset = 0; offset < prices.length; offset += SET_PRICES_CHUNK_SIZE) {
+			const chunk = prices.slice(offset, offset + SET_PRICES_CHUNK_SIZE);
+			// The cast types each parameter on Postgres, which would read it as text.
+			const cases = chunk
+				.map((_, index) => `WHEN :id${index} THEN CAST(:cost${index} AS DOUBLE PRECISION)`)
+				.join(' ');
+			const parameters = Object.fromEntries(
+				chunk.flatMap(({ callId, estimatedCostUsd }, index) => [
+					[`id${index}`, callId],
+					[`cost${index}`, estimatedCostUsd],
+				]),
+			);
+
+			const { affected } = await manager
+				.createQueryBuilder()
+				.update(ModelUsageEntity)
+				.set({ estimatedCostUsd: () => `CASE ${callIdColumn} ${cases} END` })
+				.where(`${callIdColumn} IN (:...callIds)`, { callIds: chunk.map(({ callId }) => callId) })
+				.andWhere(`${costColumn} IS NULL`)
+				.setParameters(parameters)
+				.execute();
+			priced += affected ?? 0;
+		}
+		return priced;
 	}
 }

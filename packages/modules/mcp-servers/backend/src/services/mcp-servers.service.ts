@@ -8,7 +8,7 @@ import {
 	type UpdateMcpServerDto,
 } from '@n8n/api-types';
 import { EventService, ProjectScopeService } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import type { OperationContext, User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
 
@@ -33,6 +33,7 @@ import type {
 import { McpServerDraftsService } from './mcp-server-drafts.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
 import { McpServerPublishService } from './mcp-server-publish.service';
+import { McpServerToolsService } from './mcp-server-tools.service';
 
 function toResponse(server: McpServerRecord, project: McpServerProject): McpServerResponse {
 	return {
@@ -46,7 +47,7 @@ function toResponse(server: McpServerRecord, project: McpServerProject): McpServ
 		draftVersionId: server.draftVersionId,
 		publishState: {
 			status: server.publishedVersionId === null ? 'unpublished' : 'published',
-			hasPendingChanges: server.draftVersionId !== server.publishedVersionId,
+			hasPendingChanges: server.hasPendingChanges,
 			publishedVersionNumber: server.publishedVersionNumber,
 			draftVersionId: server.draftVersionId,
 		},
@@ -72,6 +73,7 @@ export class McpServersService {
 		private readonly drafts: McpServerDraftsService,
 		private readonly publishing: McpServerPublishService,
 		private readonly files: McpServerFilePort,
+		private readonly toolsService: McpServerToolsService,
 	) {}
 
 	async create(
@@ -92,7 +94,9 @@ export class McpServersService {
 			});
 			// A slug is free again after its project is deleted. Grants for the old server must not
 			// reach the new one.
-			await this.refreshTokens.deleteForResource(this.resources.serverUrl(server));
+			for (const url of [this.resources.serverUrl(server), this.resources.previewUrl(server)]) {
+				await this.refreshTokens.deleteForResource(url);
+			}
 			this.events.emit('mcp-server-created', { ...actor, serverId: server.id, projectId });
 			return server;
 		});
@@ -136,6 +140,78 @@ export class McpServersService {
 		return await this.withProject(await this.publishing.publish(projectId, serverId, dto, actor));
 	}
 
+	async unpublish(
+		projectId: string,
+		serverId: string,
+		actor: McpServerActor,
+	): Promise<McpServerResponse> {
+		if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
+		const { server, versionNumber } = await this.drafts.unpublish(
+			projectId,
+			serverId,
+			actor.userId,
+		);
+		this.events.emit('mcp-server-unpublished', { ...actor, serverId, projectId, versionNumber });
+		return await this.withProject(server);
+	}
+
+	async revert(
+		projectId: string,
+		serverId: string,
+		user: User,
+		seenDraftVersionId?: string,
+	): Promise<McpServerResponse> {
+		if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
+		const current = await this.servers.findInProject(projectId, serverId);
+		if (!current) throw new McpServerNotFoundError();
+		const draftVersionId = seenDraftVersionId ?? current.draftVersionId;
+		if (current.publishedVersionId) {
+			// A revert can bring back agents that the draft removed.
+			await this.toolsService.assertCanRestoreAgents(user, {
+				projectId,
+				serverId,
+				versionId: current.publishedVersionId,
+				draftVersionId,
+			});
+		}
+		const { server } = await this.drafts.save(
+			projectId,
+			serverId,
+			{ userId: user.id, seenDraftVersionId: draftVersionId, revert: true },
+			async ({ previous, ctx }) => {
+				await this.onDraftSlugChange(previous.slug, previous.publishedSlug, ctx);
+			},
+		);
+		return await this.withProject(server);
+	}
+
+	async restoreVersion(
+		projectId: string,
+		serverId: string,
+		versionId: string,
+		draftVersionId: string,
+		user: User,
+	): Promise<McpServerResponse> {
+		if (
+			!this.isServerId(serverId) ||
+			!mcpServerSchema.shape.draftVersionId.safeParse(versionId).success
+		) {
+			throw new McpServerNotFoundError();
+		}
+		await this.toolsService.assertCanRestoreAgents(user, {
+			projectId,
+			serverId,
+			versionId,
+			draftVersionId,
+		});
+		const { server } = await this.drafts.save(projectId, serverId, {
+			userId: user.id,
+			seenDraftVersionId: draftVersionId,
+			restoreVersionId: versionId,
+		});
+		return await this.withProject(server);
+	}
+
 	async update(
 		projectId: string,
 		serverId: string,
@@ -172,16 +248,23 @@ export class McpServersService {
 			if (!slugChanged && updatedFields.length === 0) return current;
 
 			// A URL change goes to the draft. The publish moves the server URL and ends the connections.
-			const { server } = await this.drafts.save(projectId, serverId, {
-				seenDraftVersionId: draftVersionId,
-				expectedSlug,
-				userId: actor.userId,
-				changes: {
-					...(nameChanged && { name }),
-					...(descriptionChanged && { description }),
-					...(slugChanged && { slug }),
+			const { server } = await this.drafts.save(
+				projectId,
+				serverId,
+				{
+					seenDraftVersionId: draftVersionId,
+					expectedSlug,
+					userId: actor.userId,
+					changes: {
+						...(nameChanged && { name }),
+						...(descriptionChanged && { description }),
+						...(slugChanged && { slug }),
+					},
 				},
-			});
+				async ({ previous, ctx }) => {
+					if (slugChanged) await this.onDraftSlugChange(previous.slug, slug, ctx);
+				},
+			);
 
 			if (updatedFields.length > 0) {
 				this.events.emit('mcp-server-updated', {
@@ -204,8 +287,9 @@ export class McpServersService {
 			// Count before the delete, so a failed count does not report a deleted server as failed.
 			const toolCounts = await this.tools.countByVersions([server.versionId]);
 			// The tokens go first. If their delete fails, the server stays and a retry works.
-			const publishedUrl = this.resources.publishedUrl(server);
-			if (publishedUrl !== null) await this.refreshTokens.deleteForResource(publishedUrl);
+			for (const url of await this.resources.urlsOf(server)) {
+				await this.refreshTokens.deleteForResource(url);
+			}
 			if (!(await this.servers.softDelete(projectId, server.id))) {
 				throw new McpServerNotFoundError();
 			}
@@ -240,6 +324,13 @@ export class McpServersService {
 			: { available: false, reason: status };
 	}
 
+	/** The test URL follows the draft. Clear both URLs in the save so old tokens cannot return. */
+	private async onDraftSlugChange(previous: string, slug: string | null, ctx: OperationContext) {
+		if (slug === null || slug === previous) return;
+		await this.refreshTokens.deleteForResource(this.resources.previewUrl({ slug: previous }), ctx);
+		await this.refreshTokens.deleteForResource(this.resources.previewUrl({ slug }), ctx);
+	}
+
 	private async withFailureEvent<T>(
 		action: McpServerBuilderAction,
 		actor: McpServerActor,
@@ -263,7 +354,7 @@ export class McpServersService {
 		}
 	}
 
-	private async find(projectId: string, serverId: string): Promise<McpServerRecord> {
+	async find(projectId: string, serverId: string): Promise<McpServerRecord> {
 		const server = this.isServerId(serverId)
 			? await this.servers.findInProject(projectId, serverId)
 			: null;

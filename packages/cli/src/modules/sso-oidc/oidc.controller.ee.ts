@@ -44,7 +44,7 @@ export class OidcController {
 	@Licensed('feat:oidc')
 	@GlobalScope('oidc:manage')
 	async retrieveConfiguration(_req: AuthenticatedRequest) {
-		const config = await this.oidcService.loadConfig();
+		const config = await this.oidcService.loadSavedConfig();
 		if (config.clientSecret) {
 			config.clientSecret = OIDC_CLIENT_SECRET_REDACTED_VALUE;
 		}
@@ -160,7 +160,7 @@ export class OidcController {
 
 			const { user, idToken } = await this.oidcService.loginUser(callbackUrl, state, nonce);
 
-			this.oidcService.assertOidcLoginEnabled();
+			await this.oidcService.assertOidcLoginEnabled();
 			this.authService.issueCookie(res, user, true, req.browserId);
 
 			// Persist the encrypted ID token so a later sign-out can perform OIDC

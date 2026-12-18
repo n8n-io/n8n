@@ -5,6 +5,7 @@ import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nAlertDialog,
 	N8nButton,
+	N8nPreviewBadge,
 	N8nSettingsLayout,
 	N8nSettingsPageHeader,
 } from '@n8n/design-system';
@@ -101,6 +102,7 @@ onMounted(async () => {
 			>
 				<template #titleTrailing>
 					<InstancePolicyBadge />
+					<N8nPreviewBadge data-test-id="instance-policy-preview-badge" />
 				</template>
 			</N8nSettingsPageHeader>
 			<N8nButton
