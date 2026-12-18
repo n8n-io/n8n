@@ -26,6 +26,7 @@ import type {
 	HpExecutionMode,
 	HpExecutionRecord,
 	HpExecutionStatus,
+	HpLifecycleEvent,
 	HpNodeCompatibilityReport,
 	HpRoutingExplanation,
 	HpTriggerAckMode,
@@ -316,8 +317,42 @@ export class HpEngineDispatcher {
 		if (!record) return undefined;
 		if (this.client.fromRemoteWorkflowId(record.workflowId) === null) return undefined;
 
+		return { ...this.toRun(record), mode: executionMode };
+	}
+
+	/** Maps an `ended` lifecycle event to an n8n `IRun` with status and timing but no node data. */
+	toRunFromEvent(event: HpLifecycleEvent): IRun {
+		const known: readonly string[] = ['success', 'running', 'canceled', 'crashed', 'error'];
+		const status = known.includes(event.status)
+			? toN8nStatus(event.status as HpExecutionStatus)
+			: 'error';
 		return {
-			mode: executionMode,
+			mode: toN8nMode(event.mode),
+			startedAt: new Date(event.startedAtMs),
+			stoppedAt: event.endedAtMs !== null ? new Date(event.endedAtMs) : undefined,
+			status,
+			// oxlint-disable-next-line typescript/no-deprecated -- Match the IRun shape.
+			finished: status === 'success',
+			storedAt: 'db',
+			data: createRunExecutionData({
+				resultData: {
+					runData: {},
+					...(status === 'error'
+						? {
+								error: new WorkflowOperationError(
+									'HP Engine run failed; its node data has expired',
+								),
+							}
+						: {}),
+				},
+			}),
+		};
+	}
+
+	/** Maps a finished HP Engine execution to an n8n `IRun`. */
+	toRun(record: HpExecutionRecord): IRun {
+		return {
+			mode: toN8nMode(record.mode),
 			startedAt: new Date(record.startedAtMs),
 			stoppedAt: record.stoppedAtMs !== null ? new Date(record.stoppedAtMs) : undefined,
 			status: toN8nStatus(record.status),

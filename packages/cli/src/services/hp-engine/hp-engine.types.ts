@@ -186,3 +186,29 @@ export interface HpRoutingExplanation {
 	reason: string | null;
 	nodes: HpNodeCompatibilityReport[];
 }
+
+/** One entry of the wfrt-rs lifecycle feed (`GET /_admin/events`), scoped to this tenant. */
+export interface HpLifecycleEvent {
+	cursor: number;
+	kind:
+		| 'started'
+		| 'step_completed'
+		| 'ended'
+		| 'reconciled'
+		| 'workflow_auto_deactivated'
+		| (string & {});
+	executionId: string;
+	workflowId: string;
+	tenantId: string;
+	mode: string;
+	status: string;
+	startedAtMs: number;
+	endedAtMs: number | null;
+	isSubWorkflow: boolean;
+}
+
+export interface HpLifecycleBatch {
+	events: HpLifecycleEvent[];
+	nextCursor: number;
+	gapDetected: boolean;
+}

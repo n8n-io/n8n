@@ -13,6 +13,8 @@ import type {
 	HpCompletionOutcome,
 	HpDeployWorkflowResult,
 	HpExecutionRecord,
+	HpLifecycleBatch,
+	HpLifecycleEvent,
 	HpExecutionStatus,
 	HpNodeStepResult,
 	HpStartExecutionInput,
@@ -415,6 +417,47 @@ export class HpEngineClient {
 		return {
 			timedOut: false,
 			outcome: isRecord(parsed) ? parseCompletionOutcome(parsed) : null,
+		};
+	}
+
+	/** Reads this tenant's lifecycle events after `after`, oldest first. */
+	async listEvents(after: number, limit: number): Promise<HpLifecycleBatch> {
+		const response = await this.fetchAdmin(
+			'GET',
+			`/_admin/events?after=${encodeURIComponent(String(after))}&limit=${encodeURIComponent(String(limit))}`,
+		);
+		const text = await response.text().catch(() => '');
+		if (!response.ok) {
+			throw new HpEngineRequestError(
+				`wfrt-rs listEvents failed (${response.status}): ${text.slice(0, 500)}`,
+				response.status,
+			);
+		}
+		const parsed: unknown = text ? JSON.parse(text) : {};
+		const obj = isRecord(parsed) ? parsed : {};
+		const tenantId = this.getTenantId();
+		const events = (Array.isArray(obj.events) ? obj.events : [])
+			.filter(isRecord)
+			.map(
+				(e): HpLifecycleEvent => ({
+					cursor: Number(e.cursor ?? 0),
+					kind: String(e.kind ?? ''),
+					executionId: String(e.execution_id ?? ''),
+					workflowId: String(e.workflow_id ?? ''),
+					tenantId: String(e.tenant_id ?? ''),
+					mode: String(e.mode ?? ''),
+					status: String(e.status ?? ''),
+					startedAtMs: Number(e.started_at_ms ?? 0),
+					endedAtMs: typeof e.ended_at_ms === 'number' ? e.ended_at_ms : null,
+					isSubWorkflow: e.is_sub_workflow === true,
+				}),
+			)
+			// The engine filters by X-Tenant-Id; check again so another tenant's run is never recorded.
+			.filter((e) => e.tenantId === tenantId);
+		return {
+			events,
+			nextCursor: Number(obj.next_cursor ?? after),
+			gapDetected: obj.gap_detected === true,
 		};
 	}
 

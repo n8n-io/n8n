@@ -51,6 +51,7 @@ import { Server } from '@/server';
 import { CanvasOnlyLocalesService } from '@/services/locales/canvas-only-locales.service';
 
 import { WaitTracker } from '@/wait-tracker';
+import { HpEngineExecutionSync } from '@/services/hp-engine/hp-engine-execution-sync.service';
 
 import { BaseCommand } from './base-command';
 
@@ -299,6 +300,7 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		this.logger.debug('Binary data service init complete');
 		Container.get(WaitTracker).init();
 		this.logger.debug('Wait tracker init complete');
+		Container.get(HpEngineExecutionSync).init();
 		await this.initMemoryGuard();
 		await Container.get(CredentialsOverwrites).init();
 		this.logger.debug('Credentials overwrites init complete');
