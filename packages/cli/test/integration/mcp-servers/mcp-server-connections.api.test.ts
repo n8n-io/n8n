@@ -662,6 +662,32 @@ describe('the guards of the access routes', () => {
 		expect(await refreshTokens()).toEqual(['tom-billing-desk']);
 	});
 
+	it('keeps the test connections of a server of another project when access goes back to editors', async () => {
+		const billing = await createTeamProject('Billing', owner);
+		const elsewhere = (
+			await ownerAgent
+				.post(`/projects/${billing.id}/mcp-servers`)
+				.send({ name: 'Billing desk', slug: 'billing-desk' })
+				.expect(200)
+		).body.data as { id: string };
+		await createMcpServerConnection({
+			serverId: elsewhere.id,
+			userId: tom.id,
+			oauthClientId: CURSOR,
+			clientName: 'Cursor',
+			target: 'preview',
+		});
+
+		await ownerAgent
+			.patch(`${serverPath(elsewhere.id)}/settings`)
+			.send({ previewAccess: 'editors' })
+			.expect(404);
+
+		expect(await connectionRows()).toEqual([
+			expect.objectContaining({ serverId: elsewhere.id, userId: tom.id, target: 'preview' }),
+		]);
+	});
+
 	it('answers 404 for a deleted server, with no row change', async () => {
 		const deleted = await createServer('old-desk');
 		await ownerAgent.delete(serverPath(deleted.id)).expect(200);

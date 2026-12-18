@@ -72,6 +72,9 @@ const DRAFT_TRIGGER: INode = {
 
 let editor: User;
 let viewer: User;
+/** A project member who can connect and run workflows, but cannot edit the server. */
+let runner: User;
+let runnerRole: string;
 let project: Project;
 let slug: string;
 let serverId: string;
@@ -132,6 +135,9 @@ beforeAll(async () => {
 	await Container.get(CacheService).init();
 	editor = await createMember();
 	viewer = await createMember();
+	runner = await createMember();
+	runnerRole = (await createCustomRoleWithScopeSlugs(['mcpServer:connect', 'workflow:execute']))
+		.slug;
 	await Container.get(DataSource)
 		.getRepository(OAuthClient)
 		.save({
@@ -164,6 +170,7 @@ beforeEach(async () => {
 	project = await createTeamProject('Marketing');
 	await linkUserToProject(editor, project, 'project:editor');
 	await linkUserToProject(viewer, project, 'project:viewer');
+	await linkUserToProject(runner, project, runnerRole as AssignableProjectRole);
 	setFlag(true);
 
 	// A server that was never published: only the test URL serves it.
@@ -341,13 +348,29 @@ describe('Test URL of a custom MCP server', () => {
 		expect(response.statusCode).toBe(403);
 	});
 
-	it('applies changes to test URL access to a connected viewer without a publish', async () => {
+	it('refuses a viewer who cannot run workflows when project members can use the test URL', async () => {
+		const path = `/projects/${project.id}/mcp-servers/${serverId}`;
+		await testServer
+			.authAgentFor(editor)
+			.patch(`${path}/settings`)
+			.send({ previewAccess: 'members' })
+			.expect(200);
+		const resource = await Container.get(ProtectedResourceRegistry).getByResourceUrl(testUrl());
+		if (!resource) throw new Error('The server has no test URL');
+
+		const response = await listToolsRequest(testUrl(), await tokenFor(viewer, testUrl()));
+
+		expect(response.statusCode).toBe(403);
+		expect(await resource.describeRefusal?.(viewer)).toMatchObject({ reason: 'no_preview_access' });
+	});
+
+	it('applies changes to test URL access to a connected member without a publish', async () => {
 		const path = `/projects/${project.id}/mcp-servers/${serverId}`;
 		const agent = testServer.authAgentFor(editor);
 		const before = await agent.get(path).expect(200);
 		await agent.patch(`${path}/settings`).send({ previewAccess: 'members' }).expect(200);
 
-		const client = await connect(viewer);
+		const client = await connect(runner);
 		expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['plan_campaign']);
 		await agent.patch(`${path}/settings`).send({ previewAccess: 'editors' }).expect(200);
 		await expect(client.listTools()).rejects.toMatchObject({ code: 403 });
@@ -356,7 +379,7 @@ describe('Test URL of a custom MCP server', () => {
 		expect(after.body.data.draftVersionId).toBe(before.body.data.draftVersionId);
 	});
 
-	it('does not add a viewer when access changes during the first test request', async () => {
+	it('does not add a member when access changes during the first test request', async () => {
 		const path = `/projects/${project.id}/mcp-servers/${serverId}`;
 		const agent = testServer.authAgentFor(editor);
 		await agent.patch(`${path}/settings`).send({ previewAccess: 'members' }).expect(200);
@@ -366,7 +389,7 @@ describe('Test URL of a custom MCP server', () => {
 			return 'Claude Code';
 		});
 
-		const response = await listToolsRequest(testUrl(), await tokenFor(viewer, testUrl()));
+		const response = await listToolsRequest(testUrl(), await tokenFor(runner, testUrl()));
 
 		expect(response.statusCode).toBe(200);
 		const { body } = await agent.get(`${path}/connections`).expect(200);
@@ -382,8 +405,8 @@ describe('Test URL of a custom MCP server', () => {
 		const path = `/projects/${project.id}/mcp-servers/${published.id}`;
 		const agent = testServer.authAgentFor(editor);
 		await agent.patch(`${path}/settings`).send({ previewAccess: 'members' }).expect(200);
-		const production = await connect(viewer, productionUrl(published.slug));
-		const preview = await connect(viewer, testUrl(published.slug));
+		const production = await connect(runner, productionUrl(published.slug));
+		const preview = await connect(runner, testUrl(published.slug));
 		await production.listTools();
 		await preview.listTools();
 
@@ -392,12 +415,12 @@ describe('Test URL of a custom MCP server', () => {
 		expect(body.data.connections).toHaveLength(2);
 		expect(body.data.connections).toEqual(
 			expect.arrayContaining([
-				expect.objectContaining({ userId: viewer.id, target: 'preview' }),
-				expect.objectContaining({ userId: viewer.id, target: 'published' }),
+				expect.objectContaining({ userId: runner.id, target: 'preview' }),
+				expect.objectContaining({ userId: runner.id, target: 'published' }),
 			]),
 		);
 
-		await agent.post(`${path}/blocks`).send({ userId: viewer.id }).expect(200);
+		await agent.post(`${path}/blocks`).send({ userId: runner.id }).expect(200);
 		await expect(preview.listTools()).rejects.toMatchObject({ code: 403 });
 		await expect(production.listTools()).rejects.toMatchObject({ code: 403 });
 		await preview.close();

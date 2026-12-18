@@ -33,10 +33,18 @@ export const MCP_SERVER_PREVIEW_SEGMENT = 'preview';
 
 const CONNECT_SCOPE: Scope = 'mcpServer:connect';
 export const EDITOR_PREVIEW_SCOPES: Scope[] = [CONNECT_SCOPE, 'mcpServer:update'];
+/** The test URL runs the draft as a manual run, so a project member must also run workflows. */
+export const MEMBER_PREVIEW_SCOPES: Scope[] = [CONNECT_SCOPE, 'workflow:execute'];
 
 /** Both URLs require connect. By default, the test URL also requires update. */
 function editorsOnly({ server, target }: McpServerServed): boolean {
 	return target === 'preview' && server.previewAccess !== 'members';
+}
+
+/** The scopes that a URL requires from the user. */
+function requiredScopes(served: McpServerServed): Scope[] {
+	if (served.target !== 'preview') return [CONNECT_SCOPE];
+	return editorsOnly(served) ? EDITOR_PREVIEW_SCOPES : MEMBER_PREVIEW_SCOPES;
 }
 
 /** A server as one of its URLs serves it: the published version, or the draft for the preview. */
@@ -122,8 +130,7 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 	 */
 	async canConnect(served: McpServerServed, user: ResourcePrincipal): Promise<boolean> {
 		if (await this.blocks.isBlocked(served.server.id, user.id)) return false;
-		const scopes: Scope[] = editorsOnly(served) ? EDITOR_PREVIEW_SCOPES : [CONNECT_SCOPE];
-		return await this.projectScope.hasScopes(user, served.server.projectId, scopes);
+		return await this.projectScope.hasScopes(user, served.server.projectId, requiredScopes(served));
 	}
 
 	async resolveByUrl(value: string): Promise<ProtectedResource | undefined> {
@@ -206,7 +213,7 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		});
 		if (!role) return { reason: 'not_member', projectName };
 		const reason: McpServerConnectRefusal =
-			editorsOnly(served) &&
+			served.target === 'preview' &&
 			(await this.projectScope.hasScopes(user, server.projectId, [CONNECT_SCOPE]))
 				? 'no_preview_access'
 				: 'no_connect_scope';

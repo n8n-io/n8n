@@ -109,6 +109,7 @@ const BUILDER: Scope[] = [
 	'mcpServer:publish',
 ];
 const VIEWER: Scope[] = ['mcpServer:read', 'mcpServer:list', 'mcpServer:connect'];
+const RUNNER: Scope[] = [...VIEWER, 'workflow:execute'];
 
 // The Contents tab loads the tools. Its own test covers it.
 const McpServerContentsTabStub = defineComponent({
@@ -769,13 +770,13 @@ describe('McpServerView', () => {
 			expect(within(modal).getByRole('radio', { name: 'Production URL' })).toBeDisabled();
 		});
 
-		it('offers the test URL to a viewer when the server allows project members', async () => {
+		it('offers the test URL to a member who can run workflows when the server allows project members', async () => {
 			api.listMcpServerConnections.mockResolvedValue({
 				previewAccess: 'members',
 				connections: [],
 				blocks: [],
 			});
-			await renderPage(VIEWER);
+			await renderPage(RUNNER);
 			await userEvent.click(screen.getByTestId('mcp-server-connect-button'));
 			const modal = await screen.findByTestId('mcp-server-connect-modal');
 			expect(within(modal).getByRole('radio', { name: 'Test URL' })).toBeChecked();
@@ -803,6 +804,7 @@ describe('McpServerView', () => {
 		it.each([
 			{ scenario: 'by default', previewAccess: 'editors', readOnly: false },
 			{ scenario: 'on a read-only branch', previewAccess: 'members', readOnly: true },
+			{ scenario: 'who cannot run workflows', previewAccess: 'members', readOnly: false },
 		])(
 			'shows only the production URL in the Connect modal to a viewer $scenario',
 			async ({ previewAccess, readOnly }) => {

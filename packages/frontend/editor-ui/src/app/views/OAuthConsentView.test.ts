@@ -484,8 +484,8 @@ describe('OAuthConsentView', () => {
 			],
 			[
 				'no_preview_access',
-				'Only people who can edit Sales tools can use its test URL.',
-				'Use the production URL, or ask a server editor to let project members use the test URL.',
+				"You don't have access to the test URL of Sales tools.",
+				'Use the production URL. To use the test URL, you need edit access to the server. Or a server editor must let project members use the test URL, and you need permission to run workflows.',
 			],
 			[
 				'blocked',
