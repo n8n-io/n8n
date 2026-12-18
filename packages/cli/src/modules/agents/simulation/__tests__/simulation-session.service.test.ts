@@ -15,7 +15,7 @@ import type { AgentExecutionRepository } from '../../repositories/agent-executio
 import type { AgentRepository } from '../../repositories/agent.repository';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
-import { SimulationSessionService } from '../simulation-session.service';
+import { LOST_WORLD_DETAILS, SimulationSessionService } from '../simulation-session.service';
 import type { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
 import {
 	type SimulatedAgent,
@@ -253,6 +253,24 @@ describe('SimulationSessionService', () => {
 			expect(session?.worldId).toBeUndefined();
 			expect(detailOf(session)).toBe('The simulator could not start.');
 			expect((session as unknown as { lostWorldDetail?: string }).lostWorldDetail).toBeUndefined();
+		});
+
+		it('tells the user about the lost world when a later turn opens the world after a failed open', async () => {
+			const backend = statefulBackend(true);
+			vi.mocked(backend.openWorld).mockRejectedValueOnce(new Error('gym not loaded'));
+			const { service } = setupSavedChat(backend);
+
+			const failed = await service.openForDraftRun(openInput);
+			const opened = await service.openForDraftRun({ ...openInput, message: 'Try again' });
+
+			expect(failed?.worldId).toBeUndefined();
+			expect(opened?.worldId).toBe('world-1');
+			expect(vi.mocked(backend.openWorld).mock.calls[1][0]).toEqual(
+				expect.objectContaining({ lostWorld: 'world_missing' }),
+			);
+			expect((opened as unknown as { lostWorldDetail?: string }).lostWorldDetail).toBe(
+				LOST_WORLD_DETAILS.world_missing,
+			);
 		});
 
 		it('reports no lost world on the turn after a reset that came during an earlier turn', async () => {

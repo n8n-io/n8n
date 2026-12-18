@@ -428,7 +428,14 @@ export class SimulationSessionService {
 	): Promise<WorldLostReason | undefined> {
 		// A reset that the user asked for starts a new world on purpose.
 		if (this.wasReset(owner, seenReset)) return undefined;
-		if (worldless || !(await this.keepsWorldState(this.backendFor(choice)))) return undefined;
+		// A session without a world keeps the reason of the turn that lost the world, if any.
+		if (worldless) return worldless.lostWorld;
+		// Only a world with state is saved. A saved world that this main could not restore held
+		// state, also when the backend of this main keeps no state now, as a Gym that did not load.
+		const savedWorldLost = restored?.lost === 'world_restore_failed';
+		if (!savedWorldLost && !(await this.keepsWorldState(this.backendFor(choice)))) {
+			return undefined;
+		}
 		const reason = restored?.lost ?? 'world_missing';
 		this.logger.info('[SafeTesting] A test chat lost its world and starts a new one', {
 			agentId: owner.agentId,
@@ -534,6 +541,8 @@ export class SimulationSessionService {
 				generation,
 				// Only a world can replace the saved one. A session without a world never saves.
 				...(world && replaces !== undefined ? { replaces } : {}),
+				// The next turn tries to open a world again. That world then gets the message.
+				...(!world && lostWorld ? { lostWorld } : {}),
 			},
 		);
 	}
@@ -787,21 +796,6 @@ export class SimulationSessionService {
 	): Promise<RestoreOutcome> {
 		const store = this.worldStore;
 		if (!store) return undefined;
-		let generation: number;
-		let loaded: { revision: number; data: string } | undefined;
-		try {
-			// Read before the load: a reset after it makes the saves of the restored world fail.
-			generation = await store.generation(key);
-			loaded = await store.load(key);
-		} catch (error) {
-			this.logger.warn('[SafeTesting] Failed to load a saved world', {
-				error: error instanceof Error ? error.message : String(error),
-			});
-			return { lost: 'world_store_unavailable' };
-		}
-		// Expired, evicted, or never saved.
-		if (!loaded) return { lost: 'world_missing' };
-		let current = loaded;
 		let worldId: string | undefined;
 		// The saved world that this main cannot restore. A new world of the chat replaces it.
 		let unrestorable: number | undefined;
@@ -809,12 +803,20 @@ export class SimulationSessionService {
 			// Another main can save a newer world during a restore. The turn then takes that one.
 			for (let attempt = 0; attempt < MAX_RESTORE_ATTEMPTS; attempt++) {
 				unrestorable = undefined;
-				if (attempt > 0) {
+				let generation: number;
+				let current: { revision: number; data: string } | undefined;
+				try {
+					// Read before the load: a reset after it makes the saves of the restored world fail.
 					generation = await store.generation(key);
-					const next = await store.load(key);
-					if (!next) return { lost: 'world_missing' };
-					current = next;
+					current = await store.load(key);
+				} catch (error) {
+					this.logger.warn('[SafeTesting] Failed to load a saved world', {
+						error: error instanceof Error ? error.message : String(error),
+					});
+					return { lost: 'world_store_unavailable' };
 				}
+				// Expired, evicted, or never saved.
+				if (!current) return { lost: 'world_missing' };
 				const { revision } = current;
 				let saved: SavedTestChat;
 				try {
@@ -1210,6 +1212,11 @@ interface CachedSession {
 	choice: TestChatSimulatorChoice;
 	/** When the session opened, in milliseconds since the epoch. */
 	createdAt: number;
+	/**
+	 * Why the chat lost its world, set only on a session without a world. The turn that opens
+	 * the next world gives it to that world, so the user still gets the lost-world message.
+	 */
+	lostWorld?: WorldLostReason;
 }
 
 const LOST_WORLD_NEXT =
