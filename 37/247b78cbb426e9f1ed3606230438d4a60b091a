@@ -1,0 +1,27 @@
+packages/nodes-base/nodes/HttpRequest/V3/HttpRequestV3.node.ts
+  s_3978265b66703c::t_ed3854f57dbcf1 155-157,199,814,841,866
+  s_3978265b66703c::t_5107e86ab6dbd4 31
+  s_3978265b66703c::t_60e2a018d50f91 819-823,828-832,834-835,851-857,889,1247
+  s_3978265b66703c::t_2f8a3700c75516 158-160,864-865,867-868,894-925,927-928,930,934,936-945,947-956,959,961-984,987-989,991,994-1044,1047,1049-1056,1059-1066,1068-1069,1071-1077,1079-1090,1094-1100,1103-1108,1110,1112-1117,1119-1123,1125-1165,1167-1185,1191,1196-1231,1235-1236,1238-1241,1243-1244,1246
+  s_3978265b66703c::t_5476aac9ed3188 154
+  s_3978265b66703c::t_6abdc7647e9150 161
+packages/nodes-base/nodes/HttpRequest/test/node/HttpRequestV3.test.ts
+  s_3978265b66703c::t_e84ec45eb4e47e 2383-2397,2402-2415
+  s_3978265b66703c::t_01857eca0f3b04 2398-2401
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "37247b78cbb426e9f1ed3606230438d4a60b091a",
+  "prompts": {},
+  "sessions": {
+    "s_3978265b66703c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ee4d2ed-01c3-4d4e-a486-175f910d0f5f",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}
