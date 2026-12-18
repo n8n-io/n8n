@@ -8,7 +8,7 @@ import { ModelUsageModule } from '../model-usage.module';
 
 describe('ModelUsageModule', () => {
 	const entry = Container.get(ModuleMetadata).get('model-usage');
-	const collector = { start: vi.fn(), shutdown: vi.fn() };
+	const collector = { start: vi.fn(), shutdown: vi.fn(), write: vi.fn() };
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -58,10 +58,25 @@ describe('ModelUsageModule', () => {
 		expect(getModelUsageSink()).toBeUndefined();
 	});
 
-	it('gives model nodes the collector as their sink when capture is on', async () => {
+	it('gives model nodes the collector as their sink, and inspects node requests into it, when capture is on', async () => {
 		const module = await moduleWithCapture(true);
+		const hooks = (await module.context()) as {
+			sink: unknown;
+			inspectRequest: (request: unknown) => { onResponse(body: unknown): void } | undefined;
+		};
 
-		await expect(module.context()).resolves.toEqual({ sink: collector });
+		expect(hooks.sink).toBe(collector);
+		hooks
+			.inspectRequest({
+				context: { callerType: 'node' },
+				url: 'https://api.openai.com/v1/chat/completions',
+				requestBody: { model: 'gpt-4o', messages: [] },
+				credentialTypes: [],
+			})
+			?.onResponse({ id: 'chatcmpl-1', usage: { prompt_tokens: 3, completion_tokens: 2 } });
+		expect(collector.write).toHaveBeenCalledWith(
+			expect.objectContaining({ capturedBy: 'http', inputTokens: 3, outputTokens: 2 }),
+		);
 	});
 
 	it('gives model nodes no hooks when capture is off', async () => {

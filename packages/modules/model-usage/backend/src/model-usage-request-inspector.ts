@@ -1,0 +1,99 @@
+import {
+	createModelUsageRecord,
+	createUsageReader,
+	credentialFromNode,
+	detectModelCall,
+	parseProviderUsage,
+	providerFromCredential,
+	providerFromCredentials,
+	type DetectedModelCall,
+	type ModelUsageSink,
+	type ParsedUsage,
+	type UsageReader,
+	type UsageReaderOptions,
+} from '@n8n/ai-utilities/model-usage';
+import type { ModelUsageRequest, ModelUsageResponseInspector } from 'n8n-core';
+
+/** The media types of the streams that can hold usage. Other streams stay as they are. */
+const USAGE_STREAM_TYPES = [
+	'text/event-stream',
+	// Ollama streams one JSON object per line.
+	'application/x-ndjson',
+	'application/json',
+	// AWS Bedrock streams binary event frames.
+	'application/vnd.amazon.eventstream',
+];
+
+/** Vertex AI serves Anthropic models on its own path, as a host with its own prices. */
+const VERTEX_ANTHROPIC_PATH = /\/publishers\/anthropic\/models\//;
+
+/**
+ * The host that bills the call. Bedrock always bills its calls, also the ones in the Anthropic
+ * format. Many providers answer in the OpenAI format, so the node credential names the host better
+ * than the response does: a DeepSeek credential means `deepseek`.
+ */
+function billedProvider(request: ModelUsageRequest, call: DetectedModelCall, usage: ParsedUsage) {
+	if (call.format === 'bedrock-converse' || call.format === 'bedrock-invoke') return 'aws-bedrock';
+	if (call.format === 'anthropic' && VERTEX_ANTHROPIC_PATH.test(request.url)) {
+		return 'google-vertex-anthropic';
+	}
+	return (
+		providerFromCredential(request.credentialType) ??
+		providerFromCredentials(request.credentialTypes) ??
+		usage.provider
+	);
+}
+
+/**
+ * Returns an inspector for a node request that is a model call, else `undefined`. The inspector
+ * reads the usage from the response and writes one record to `sink`. A response without usage
+ * writes nothing.
+ */
+export function inspectModelCall(
+	request: ModelUsageRequest,
+	sink: ModelUsageSink,
+): ModelUsageResponseInspector | undefined {
+	const call = detectModelCall(request.url, request.requestBody);
+	if (!call) return undefined;
+
+	const startedAt = new Date();
+	const readerOptions: UsageReaderOptions = {
+		// The request lets a stream without usage get an estimate.
+		requestBody: call.body,
+		lineDelimitedJson: call.format === 'ollama',
+	};
+	let reader: UsageReader | undefined;
+
+	const report = (usage: ParsedUsage | undefined) => {
+		if (!usage) return;
+		const record = createModelUsageRecord(
+			{
+				provider: billedProvider(request, call, usage),
+				model: usage.model ?? call.model ?? 'unknown',
+				providerResponseId: usage.providerResponseId,
+				inputTokens: usage.inputTokens,
+				outputTokens: usage.outputTokens,
+				reasoningTokens: usage.reasoningTokens,
+				cacheReadTokens: usage.cacheReadTokens,
+				cacheWriteTokens: usage.cacheWriteTokens,
+				startedAt,
+				finishedAt: new Date(),
+				capturedBy: 'http',
+				credential: credentialFromNode(request.credentials, request.credentialType),
+			},
+			request.context,
+		);
+		if (record) sink.write(record);
+	};
+
+	return {
+		onResponse: (body) => report(parseProviderUsage(body, readerOptions)),
+		readsStream: (contentType) => {
+			const mediaType = contentType.split(';')[0].trim().toLowerCase();
+			return USAGE_STREAM_TYPES.includes(mediaType);
+		},
+		onStreamChunk: (chunk) => (reader ??= createUsageReader(readerOptions)).push(chunk),
+		// A stream that stopped early still cost tokens, so it reports what it read.
+		onStreamEnd: () => report(reader?.result()),
+	};
+}
