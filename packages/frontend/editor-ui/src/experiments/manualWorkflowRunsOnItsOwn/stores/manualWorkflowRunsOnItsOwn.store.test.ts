@@ -246,18 +246,49 @@ describe('useManualWorkflowRunsOnItsOwnStore', () => {
 	describe('hand-offs for the Publish card', () => {
 		it('remembers where the user handed a workflow to the Assistant, until the publish', () => {
 			const store = useManualWorkflowRunsOnItsOwnStore();
-			expect(store.handoffSurface('wf-1')).toBeUndefined();
+			expect(store.handoffFor('wf-1')).toBeUndefined();
 
 			store.rememberHandoff('wf-1', 'success_toast');
-			store.rememberHandoff('wf-2', 'assistant');
+			store.rememberHandoff('wf-2', 'assistant', 'thread-2');
 
-			expect(store.handoffSurface('wf-1')).toBe('success_toast');
-			expect(store.handoffSurface('wf-2')).toBe('assistant');
+			expect(store.handoffFor('wf-1')).toEqual({ workflowId: 'wf-1', surface: 'success_toast' });
+			expect(store.handoffFor('wf-2')).toEqual({
+				workflowId: 'wf-2',
+				surface: 'assistant',
+				threadId: 'thread-2',
+			});
 
 			store.forgetHandoff('wf-1');
 
-			expect(store.handoffSurface('wf-1')).toBeUndefined();
-			expect(store.handoffSurface('wf-2')).toBe('assistant');
+			expect(store.handoffFor('wf-1')).toBeUndefined();
+			expect(store.handoffFor('wf-2')?.threadId).toBe('thread-2');
+		});
+
+		it('binds a canvas hand-off to the first thread only', () => {
+			const store = useManualWorkflowRunsOnItsOwnStore();
+			store.rememberHandoff('wf-1', 'success_toast');
+
+			store.bindHandoffThread('wf-1', 'thread-1');
+			store.bindHandoffThread('wf-1', 'thread-2');
+
+			expect(store.handoffFor('wf-1')).toEqual({
+				workflowId: 'wf-1',
+				surface: 'success_toast',
+				threadId: 'thread-1',
+			});
+		});
+
+		it('replaces an older hand-off of the same workflow', () => {
+			const store = useManualWorkflowRunsOnItsOwnStore();
+			store.rememberHandoff('wf-1', 'success_toast', 'thread-1');
+
+			store.rememberHandoff('wf-1', 'assistant', 'thread-2');
+
+			expect(store.handoffFor('wf-1')).toEqual({
+				workflowId: 'wf-1',
+				surface: 'assistant',
+				threadId: 'thread-2',
+			});
 		});
 
 		it('keeps the hand-offs of each user apart', () => {
@@ -266,7 +297,7 @@ describe('useManualWorkflowRunsOnItsOwnStore', () => {
 			usersStore.currentUser = { id: 'user-2' };
 			setActivePinia(createPinia());
 
-			expect(useManualWorkflowRunsOnItsOwnStore().handoffSurface('wf-1')).toBeUndefined();
+			expect(useManualWorkflowRunsOnItsOwnStore().handoffFor('wf-1')).toBeUndefined();
 			usersStore.currentUser = { id: 'user-1' };
 		});
 	});

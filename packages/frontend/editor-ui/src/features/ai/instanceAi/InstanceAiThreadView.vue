@@ -796,6 +796,12 @@ function handleWorkflowFailures(report: WorkflowFailuresReport) {
 	failedRun.value = report;
 }
 
+/** A passing run replaces an older failure of the same workflow, so "Fix with AI" goes away. */
+function handleWorkflowSucceeded(workflowId: string, byUser: boolean) {
+	if (failedRun.value?.workflowId === workflowId) failedRun.value = null;
+	void onManualWorkflowSucceeded(workflowId, byUser); // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
+}
+
 function handleAgentPreviewAssistantHandoff(params: AgentTestHandoffParams) {
 	if (
 		params.agentId !== preview.activeAgentId.value ||
@@ -1219,7 +1225,7 @@ function handleNewThreadClick() {
 								:execution-result="preview.activeWorkflowExecutionResult.value"
 								@initial-node-id-consumed="consumeAgentReturnNodeId"
 								@workflow-failures="handleWorkflowFailures"
-								@workflow-succeeded="onManualWorkflowSucceeded"
+								@workflow-succeeded="handleWorkflowSucceeded"
 								@workflow-loaded="handleSavedWorkflowLoaded"
 							/>
 							<InstanceAiWorkflowDraftPreview

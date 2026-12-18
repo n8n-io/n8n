@@ -70,7 +70,7 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 		 */
 
 		/** The Assistant thread of an event, so the analysis can join the Assistant events. */
-		function threadProperty(threadId: string | undefined) {
+		function threadProperty(threadId: string | undefined): { thread_id?: string } {
 			return threadId ? { thread_id: threadId } : {};
 		}
 
@@ -120,14 +120,14 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 		}
 
 		/** Only the Assistant offer can be dismissed. The toast has no close button. */
-		function trackDismissed(surface: 'assistant', workflowId: string, threadId?: string) {
+		function trackDismissed(surface: 'assistant', workflowId: string, threadId: string) {
 			if (!isTreatment.value) return;
 			telemetry.track(
 				TELEMETRY_EVENT.WORKFLOW.USER_DISMISSED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN,
 				getExperimentTelemetryPayload(
 					MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT,
 					MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT.variant,
-					{ surface, workflow_id: workflowId, ...threadProperty(threadId) },
+					{ surface, workflow_id: workflowId, thread_id: threadId },
 				),
 			);
 		}
@@ -236,7 +236,7 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 			);
 		}
 
-		function dismissAssistantOffer(workflowId: string, threadId?: string) {
+		function dismissAssistantOffer(workflowId: string, threadId: string) {
 			if (!userId.value) return;
 			dismissedAssistantStorage.value = addUserWorkflowId(
 				dismissedAssistantStorage.value,
@@ -252,29 +252,58 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 
 		const SURFACES: readonly ManualWorkflowRunsOnItsOwnSurface[] = ['success_toast', 'assistant'];
 
-		/** `<workflowId>:<surface>` entries of the current user. */
-		function handoffEntries() {
+		/** A hand-off of a workflow to the Assistant, and its thread once it is known. */
+		type Handoff = {
+			workflowId: string;
+			surface: ManualWorkflowRunsOnItsOwnSurface;
+			threadId?: string;
+		};
+
+		/** `<workflowId>:<surface>[:<threadId>]` entries of the current user. */
+		function handoffEntries(): Handoff[] {
 			return readUserWorkflowIds(handoffStorage.value, userId.value).flatMap((entry) => {
-				const separator = entry.lastIndexOf(':');
-				const surface = entry.slice(separator + 1) as ManualWorkflowRunsOnItsOwnSurface;
-				return separator > 0 && SURFACES.includes(surface)
-					? [{ workflowId: entry.slice(0, separator), surface }]
-					: [];
+				const [workflowId, surface, threadId] = entry.split(':');
+				if (!workflowId || !SURFACES.includes(surface as ManualWorkflowRunsOnItsOwnSurface)) {
+					return [];
+				}
+				return [
+					{
+						workflowId,
+						surface: surface as ManualWorkflowRunsOnItsOwnSurface,
+						...(threadId ? { threadId } : {}),
+					},
+				];
 			});
 		}
 
-		/** Where the user handed the workflow to the Assistant, or `undefined` when they did not. */
-		function handoffSurface(workflowId: string): ManualWorkflowRunsOnItsOwnSurface | undefined {
-			return handoffEntries().find((entry) => entry.workflowId === workflowId)?.surface;
+		/** The hand-off of the workflow, or `undefined` when the user did not hand it off. */
+		function handoffFor(workflowId: string): Handoff | undefined {
+			return handoffEntries().find((entry) => entry.workflowId === workflowId);
 		}
 
-		function rememberHandoff(workflowId: string, surface: ManualWorkflowRunsOnItsOwnSurface) {
-			if (!userId.value || handoffSurface(workflowId)) return;
+		/**
+		 * Remembers a hand-off. The thread is known for the Assistant offer. A hand-off from the
+		 * canvas opens a new thread, which `bindHandoffThread` adds when the thread shows it.
+		 * A new hand-off of the same workflow replaces the old one.
+		 */
+		function rememberHandoff(
+			workflowId: string,
+			surface: ManualWorkflowRunsOnItsOwnSurface,
+			threadId?: string,
+		) {
+			if (!userId.value) return;
+			forgetHandoff(workflowId);
 			handoffStorage.value = addUserWorkflowId(
 				handoffStorage.value,
 				userId.value,
-				`${workflowId}:${surface}`,
+				[workflowId, surface, threadId].filter(Boolean).join(':'),
 			);
+		}
+
+		function bindHandoffThread(workflowId: string, threadId: string) {
+			const handoff = handoffFor(workflowId);
+			if (!handoff || handoff.threadId) return;
+			rememberHandoff(workflowId, handoff.surface, threadId);
 		}
 
 		/** After the publish: the workflow needs no Publish card anymore. */
@@ -293,8 +322,9 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 			trackClicked,
 			trackPublishOfferShown,
 			trackPublishClicked,
-			handoffSurface,
+			handoffFor,
 			rememberHandoff,
+			bindHandoffThread,
 			forgetHandoff,
 			toastWorkflow,
 			showSuccessToastWithOffer,

@@ -37,10 +37,25 @@ export function useManualWorkflowPublishOffer(thread: ArtifactThread) {
 		() => thread.isStreaming || thread.isSendingMessage || thread.isAwaitingConfirmation,
 	);
 
+	/** Workflows attached to a message of the user in this thread, as the canvas hand-off does. */
+	const attachedWorkflowIds = computed(
+		() =>
+			new Set(
+				thread.artifactTurns.flatMap((turn) =>
+					turn.role === 'user'
+						? (turn.attachments ?? []).flatMap((attachment) =>
+								attachment.type === 'workflow' ? [attachment.id] : [],
+							)
+						: [],
+				),
+			),
+	);
+
 	/**
 	 * The workflow of the experiment hand-off in this thread. The hand-off context of a message
 	 * is read first. The Assistant agent runtime does not keep it on stored messages, so the
-	 * hand-offs that the browser remembers are matched against the workflows of the thread too.
+	 * hand-offs that the browser remembers are matched too: a hand-off of this thread, or a
+	 * canvas hand-off without a thread yet whose workflow a message of this thread attaches.
 	 */
 	const handoff = computed(() => {
 		for (const turn of thread.artifactTurns.toReversed()) {
@@ -56,11 +71,26 @@ export function useManualWorkflowPublishOffer(thread: ArtifactThread) {
 				.map((artifact) => artifact.id),
 		];
 		for (const workflowId of workflowIds) {
-			const surface = workflowId ? store.handoffSurface(workflowId) : undefined;
-			if (workflowId && surface) return { workflowId, surface };
+			const remembered = workflowId ? store.handoffFor(workflowId) : undefined;
+			if (!workflowId || !remembered) continue;
+			if (remembered.threadId === thread.id) return { workflowId, surface: remembered.surface };
+			if (!remembered.threadId && attachedWorkflowIds.value.has(workflowId)) {
+				return { workflowId, surface: remembered.surface, bindThread: true };
+			}
 		}
 		return null;
 	});
+
+	// The first thread that shows a canvas hand-off is its thread. Other threads with the same
+	// workflow then get no card.
+	watch(
+		handoff,
+		(current) => {
+			if (current && 'bindThread' in current)
+				store.bindHandoffThread(current.workflowId, thread.id);
+		},
+		{ immediate: true },
+	);
 
 	async function refresh(): Promise<void> {
 		const current = handoff.value;
