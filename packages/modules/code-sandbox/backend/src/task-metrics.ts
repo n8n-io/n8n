@@ -5,7 +5,7 @@ import { CodeTaskOutcomeUnknownError, type CodeTaskOutcome } from './task-outcom
 
 type Phase = 'prepare' | 'create' | 'send' | 'wait' | 'run' | 'outputs';
 type ErrorCode =
-	| Exclude<CodeTaskErrorEvent['code'], 'cancelled'>
+	| CodeTaskErrorEvent['code']
 	| 'capacity_timeout'
 	| 'outcome_unknown'
 	| 'output_error'
@@ -26,7 +26,7 @@ declare module '@n8n/backend-services' {
 	interface EventMap extends CodeSandboxMetricsEventMap {}
 }
 
-export function taskOutcome(event: CodeTaskOutcome): Outcome {
+export function taskOutcome(event: CodeTaskOutcome, signal: AbortSignal | undefined): Outcome {
 	if (event.type === 'done') {
 		return event.result.status === 'success'
 			? { outcome: 'success' }
@@ -35,7 +35,9 @@ export function taskOutcome(event: CodeTaskOutcome): Outcome {
 	// Do not use arbitrary strings from the service as metric labels.
 	switch (event.code) {
 		case 'cancelled':
-			return { outcome: 'cancelled' };
+			return signal?.aborted
+				? { outcome: 'cancelled' }
+				: { outcome: 'system_error', errorCode: event.code };
 		case 'user_error':
 			return { outcome: 'user_error', errorCode: event.code };
 		case 'invalid':

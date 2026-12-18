@@ -47,7 +47,7 @@ export class CodeSandboxBackend extends CodeExecutionBackend {
 		try {
 			const event = await this.runInSandbox(request, signal, metrics);
 			result = handleTaskOutcome(event, request) as Result<T, E>;
-			outcome = taskOutcome(event);
+			outcome = taskOutcome(event, signal);
 		} catch (error) {
 			outcome = metrics.failure(error, signal);
 			result = createResultError(toServiceError(error, signal) as E);

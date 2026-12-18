@@ -217,6 +217,28 @@ describe('CodeSandboxBackend', () => {
 		});
 
 		it.each([
+			['sandbox', { outcome: 'system_error', errorCode: 'cancelled' }],
+			['n8n', { outcome: 'cancelled' }],
+		] as const)('reports cancellation by %s without an outputs phase', async (source, expected) => {
+			const controller = new AbortController();
+			async function* stream(): AsyncGenerator<CodeTaskEvent> {
+				yield { type: 'accepted', taskId: 't' };
+				if (source === 'n8n') controller.abort();
+				yield { type: 'error', taskId: 't', code: 'cancelled', message: 'cancelled' };
+			}
+			useSandbox().mockResolvedValue(stream());
+
+			await backend.runTask(newRequest(controller.signal));
+
+			expect(finished).toHaveBeenCalledExactlyOnceWith({
+				...expected,
+				durationMs: 2,
+				phasesMs: { prepare: 0, create: 2, send: 0, run: 0 },
+				retries: 0,
+			});
+		});
+
+		it.each([
 			[undefined, 'outcome_unknown'],
 			[{ type: 'done', taskId: 't', result: null, outputs: [] }, 'output_error'],
 			[{ type: 'error', taskId: 't', code: 'crashed', message: 'private' }, 'crashed'],

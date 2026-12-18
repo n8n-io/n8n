@@ -29,7 +29,11 @@ export async function readTaskOutcome(
 	try {
 		for await (const event of events) {
 			if (event.type === 'accepted') metrics.start('run');
-			if (event.type === 'done' || event.type === 'error') {
+			if (event.type === 'error') {
+				metrics.stop();
+				return event;
+			}
+			if (event.type === 'done') {
 				metrics.start('outputs');
 				return event;
 			}
