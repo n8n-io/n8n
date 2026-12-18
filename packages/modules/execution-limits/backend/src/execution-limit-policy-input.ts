@@ -2,9 +2,14 @@ import { executionLimitMaxExecutionsSchema, executionLimitPeriodUnitSchema } fro
 import { BadRequestError } from '@n8n/errors';
 
 import { isAboveInstanceLimit } from './execution-limit-rules';
-import type { ExecutionLimits, SharedPolicyInput } from './execution-limits.types';
+import type {
+	ExecutionLimits,
+	SharedPolicyInput,
+	SharedPolicyRequest,
+} from './execution-limits.types';
 
 const POLICY_NAME_MAX_LENGTH = 128;
+const POLICY_DESCRIPTION_MAX_LENGTH = 255;
 
 export function toValidLimits({ periodUnit, maxExecutions }: ExecutionLimits): ExecutionLimits {
 	if (!executionLimitPeriodUnitSchema.safeParse(periodUnit).success) {
@@ -17,7 +22,19 @@ export function toValidLimits({ periodUnit, maxExecutions }: ExecutionLimits): E
 	return { periodUnit, maxExecutions };
 }
 
-export function toValidPolicyInput(values: SharedPolicyInput): SharedPolicyInput {
+/** A description with no characters after the trim is no description. */
+function toValidDescription(description: string | null | undefined): string | null {
+	const trimmed = description?.trim() ?? '';
+	if (trimmed.length > POLICY_DESCRIPTION_MAX_LENGTH) {
+		throw new BadRequestError(
+			`The policy description must have at most ${POLICY_DESCRIPTION_MAX_LENGTH} characters`,
+		);
+	}
+
+	return trimmed.length === 0 ? null : trimmed;
+}
+
+export function toValidPolicyInput(values: SharedPolicyRequest): SharedPolicyInput {
 	const name = values.name.trim();
 	if (name.length === 0 || name.length > POLICY_NAME_MAX_LENGTH) {
 		throw new BadRequestError(
@@ -25,7 +42,7 @@ export function toValidPolicyInput(values: SharedPolicyInput): SharedPolicyInput
 		);
 	}
 
-	return { name, ...toValidLimits(values) };
+	return { name, description: toValidDescription(values.description), ...toValidLimits(values) };
 }
 
 /**
