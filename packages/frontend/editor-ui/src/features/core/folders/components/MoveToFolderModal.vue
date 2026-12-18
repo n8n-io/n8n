@@ -535,45 +535,6 @@ onMounted(async () => {
 						:filter-fn="filterFn"
 						:placeholder="i18n.baseText('folders.move.modal.project.placeholder')"
 					/>
-					<TransferPolicyWarning
-						v-if="transferPreview && selectedProject"
-						:class="$style.calloutSpacing"
-						:preview="transferPreview"
-						:resource-type="props.data.resourceType"
-						:project-id="selectedProject.id"
-						:project-name="targetProjectName"
-						:label-of="labelOf"
-					>
-						<template #icon="{ violation }">
-							<PolicyViolationTypeIcon :violation="violation" />
-						</template>
-					</TransferPolicyWarning>
-				</div>
-
-				<div v-if="isTransferringOwnership" :class="$style.block">
-					<N8nText>
-						<I18nT keypath="projects.move.resource.modal.message.sharingNote" scope="global">
-							<template #note>
-								<strong>{{
-									i18n.baseText('projects.move.resource.modal.message.note')
-								}}</strong></template
-							>
-							<template #resourceTypeLabel> {{ resourceTypeLabel }}</template>
-						</I18nT>
-						<div
-							v-if="props.data.resource.sharedWithProjects?.length ?? 0 > 0"
-							:class="$style.textBlock"
-						>
-							{{
-								i18n.baseText('projects.move.resource.modal.message.sharingInfo', {
-									adjustToNumber: props.data.resource.sharedWithProjects?.length,
-									interpolate: {
-										count: props.data.resource.sharedWithProjects?.length ?? 0,
-									},
-								})
-							}}
-						</div>
-					</N8nText>
 				</div>
 			</div>
 			<div v-if="selectedProject && isFolderSelectable" :class="$style.block">
@@ -591,6 +552,24 @@ onMounted(async () => {
 					@load:error="toast.showError($event, i18n.baseText('folders.open.error.title'))"
 				/>
 			</div>
+			<TransferPolicyWarning
+				v-if="projectsStore.isTeamProjectFeatureEnabled && selectedProject"
+				:class="$style.block"
+				:preview="transferPreview"
+				:resource-type="props.data.resourceType"
+				:project-id="selectedProject.id"
+				:project-name="targetProjectName"
+				:label-of="labelOf"
+				:leading-bullets="
+					isTransferringOwnership
+						? [i18n.baseText('projects.move.resource.modal.message.sharingRemoved')]
+						: []
+				"
+			>
+				<template #icon="{ violation }">
+					<PolicyViolationTypeIcon :violation="violation" />
+				</template>
+			</TransferPolicyWarning>
 			<N8nCheckbox
 				v-if="shareableCredentials.length"
 				v-model="shareUsedCredentials"

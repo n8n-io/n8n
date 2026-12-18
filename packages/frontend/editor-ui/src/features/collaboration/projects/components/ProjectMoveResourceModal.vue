@@ -290,39 +290,18 @@ onMounted(async () => {
 				data-test-id="project-move-resource-modal-select"
 			/>
 			<TransferPolicyWarning
-				v-if="transferPreview && selectedProject"
 				:preview="transferPreview"
 				:resource-type="transferPreviewTarget.resourceType"
-				:project-id="selectedProject.id"
+				:project-id="selectedProject?.id ?? ''"
 				:project-name="targetProjectName"
 				:label-of="labelOf"
+				:leading-bullets="[i18n.baseText('projects.move.resource.modal.message.sharingRemoved')]"
 			>
 				<template #icon="{ violation }">
 					<PolicyViolationTypeIcon :violation="violation" />
 				</template>
 			</TransferPolicyWarning>
 			<N8nText>
-				<I18nT keypath="projects.move.resource.modal.message.sharingNote" scope="global">
-					<template #note>
-						<strong>{{
-							i18n.baseText('projects.move.resource.modal.message.note')
-						}}</strong></template
-					>
-					<template #resourceTypeLabel> {{ props.data.resourceTypeLabel }}</template>
-				</I18nT>
-				<span
-					v-if="props.data.resource.sharedWithProjects?.length ?? 0 > 0"
-					:class="$style.textBlock"
-				>
-					{{
-						i18n.baseText('projects.move.resource.modal.message.sharingInfo', {
-							adjustToNumber: props.data.resource.sharedWithProjects?.length,
-							interpolate: {
-								count: props.data.resource.sharedWithProjects?.length ?? 0,
-							},
-						})
-					}}</span
-				>
 				<N8nCheckbox
 					v-if="shareableCredentials.length && !isTargetPersonalProject"
 					v-model="shareUsedCredentials"
