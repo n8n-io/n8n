@@ -4,6 +4,7 @@ import { NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
 import {
 	holdsSsoLogin,
 	holdsSsoLoginOf,
+	isSsoLoginEnabled,
 	LATEST_TRUSTED_SOURCE_CONFIG_VERSION,
 	migrateToLatest,
 	trustedSourceConfigSchemaFor,
@@ -108,12 +109,15 @@ export class SystemTrustedSourceModificationError extends UserError {
 }
 
 /**
- * The SSO settings own the login of a source, so the API cannot move its issuer or delete it.
+ * The SSO settings own the login of a source, so the API cannot move its issuer, or delete it
+ * while the SSO login is on.
  */
 export class SsoTrustedSourceModificationError extends UserError {
 	constructor(action: 'change the issuer of' | 'delete') {
 		super(
-			`Cannot ${action} a trusted source that holds the SSO login settings. Change the SSO settings first.`,
+			action === 'delete'
+				? 'Cannot delete a trusted source that holds an enabled SSO login. Turn off the SSO login first.'
+				: 'Cannot change the issuer of a trusted source that holds the SSO login settings. Change the SSO settings first.',
 		);
 	}
 }
@@ -394,18 +398,17 @@ export class TrustedSourceDbStore extends TrustedSourceStore {
 	}
 
 	/**
-	 * A source whose config cannot be read can still be deleted. A source that holds an SSO login
-	 * cannot, with the login on or off: the SSO settings own the login, so a change of the SSO
-	 * settings must remove it first. A source of the SAML type cannot either: the SAML settings own
-	 * all of it. Returns the id and issuer of the deleted row.
+	 * A source whose config cannot be read can still be deleted. A source that holds an enabled SSO
+	 * login cannot: users would lose their sign-in. A source of the SAML type cannot either: the
+	 * SAML settings own all of it. Returns the id and issuer of the deleted row.
 	 */
 	async delete(id: string): Promise<Pick<TrustedSource, 'id' | 'issuer'>> {
-		// Checks under the lock: an SSO save in between could add the login before the delete.
+		// Checks under the lock: an SSO save in between could turn the login on before the delete.
 		const row = await this.withWriteLock(async (ctx) => {
 			const row = await this.loadAdminRow(id, 'delete', ctx);
 			if (row.type === 'saml') throw new SamlTrustedSourceModificationError('delete');
 			const config = await this.readConfig(row);
-			if (config && holdsSsoLogin(config)) {
+			if (config && isSsoLoginEnabled(config)) {
 				throw new SsoTrustedSourceModificationError('delete');
 			}
 			await this.trustedSourceRepository.deleteById(id, ctx); // identities go with it via FK cascade

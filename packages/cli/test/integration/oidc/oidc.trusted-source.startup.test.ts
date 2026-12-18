@@ -161,6 +161,24 @@ describe('OIDC settings saved before the upgrade', () => {
 		});
 	});
 
+	it('are stored again on the next start after an admin deleted their source with the login off', async () => {
+		await storeSettings(settings({ loginEnabled: false }));
+		await start();
+		const deleted = await ssoSource();
+		// The delete removes only the source. The settings row keeps the settings.
+		await store.delete(deleted.id);
+
+		await start();
+
+		const source = await ssoSource();
+		expect(source).toMatchObject({ issuer: ISSUER });
+		expect(source.id).not.toBe(deleted.id);
+		expect(source.config['sso-login']?.oidc).toMatchObject({
+			clientId: 'sso-client',
+			enabled: false,
+		});
+	});
+
 	it('are added to an admin source that already has the issuer', async () => {
 		const admin = await store.create({
 			name: 'Okta triggers',
