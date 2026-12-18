@@ -6,7 +6,7 @@ const TABLE = 'hardening_rule_state';
  * Persists the scan results of the startup hardening rules: one row per rule. A rule with a row never
  * runs again. Its key is the rule id from code, so the table holds a few rows only.
  */
-export class CreateHardeningRuleStateTable1797518783040 implements ReversibleMigration {
+export class CreateHardeningRuleStateTable1797580428598 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column } }: MigrationContext) {
 		await createTable(TABLE).withColumns(
 			column('ruleId')

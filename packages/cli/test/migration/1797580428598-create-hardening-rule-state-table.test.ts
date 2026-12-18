@@ -9,9 +9,9 @@ import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-const migration = 'CreateHardeningRuleStateTable1797518783040';
+const migration = 'CreateHardeningRuleStateTable1797580428598';
 
-describe('CreateHardeningRuleStateTable1797518783040', () => {
+describe('CreateHardeningRuleStateTable1797580428598', () => {
 	let dataSource: DataSource;
 
 	beforeAll(async () => {
