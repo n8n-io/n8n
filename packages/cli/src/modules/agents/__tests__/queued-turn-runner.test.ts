@@ -3,7 +3,12 @@ import { mock } from 'vitest-mock-extended';
 import { AgentTurnGate } from '../queue/agent-turn-gate.service';
 import type { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
 import type { AgentTurnQueue } from '../queue/agent-turn-queue.service';
-import type { AgentWebhookRespondRequest } from '../queue/agent-turn-request.types';
+import type {
+	AgentAppChatRequest,
+	AgentTaskRunRequest,
+	AgentWakeRequest,
+	AgentWebhookRespondRequest,
+} from '../queue/agent-turn-request.types';
 import { type AgentTurnEntry, AgentTurnNotAdmittedError } from '../queue/agent-turn-runner';
 import { QueuedTurnRunner } from '../queue/queued-turn-runner';
 import { fakeStreamChannel } from './test-utils/stream-channel';
@@ -16,11 +21,16 @@ const webhook: AgentWebhookRespondRequest = {
 	approvalBaseUrl: 'https://n8n.example.com/agent-webhook/agent-1',
 };
 
-function setup(options: { queueFull?: boolean; turnQueue?: AgentTurnQueue } = {}) {
+const wake = () => mock<AgentWakeRequest>({ kind: 'wake' });
+
+function setup(
+	options: { queueFull?: boolean | (() => Promise<boolean>); turnQueue?: AgentTurnQueue } = {},
+) {
+	const { queueFull = false } = options;
 	const placement = mock<AgentTurnPlacement>({
 		dispatchEnabled: true,
 		workersAvailable: async () => true,
-		queueFull: async () => options.queueFull ?? false,
+		queueFull: async () => (typeof queueFull === 'function' ? await queueFull() : queueFull),
 		retryAfterSeconds: async () => 12,
 	});
 	const gate = mock<AgentTurnGate>();
@@ -63,14 +73,17 @@ describe('QueuedTurnRunner', () => {
 		handlers.handle('app-chat', {
 			mode: 'stream',
 			run: async (_request, { send }) => {
-				send({ type: 'text-delta', delta: 'a' } as never);
-				send({ type: 'text-delta', delta: 'b' } as never);
+				send({ type: 'text-delta', id: 'text-1', delta: 'a' });
+				send({ type: 'text-delta', id: 'text-1', delta: 'b' });
 			},
 			onError: () => {},
 		});
 		const { entries, ended } = await follow(queued, 'turn-1');
 
-		await queued.start({ turnId: 'turn-1', payload: { kind: 'app-chat' } as never });
+		await queued.start({
+			turnId: 'turn-1',
+			payload: mock<AgentAppChatRequest>({ kind: 'app-chat' }),
+		});
 		await ended;
 
 		expect(entries.map((entry) => entry.sequence)).toEqual([1, 2, 3]);
@@ -95,7 +108,7 @@ describe('QueuedTurnRunner', () => {
 		const run = vi.fn(async () => {});
 		handlers.handle('wake', { mode: 'detached', run });
 
-		await queued.start({ turnId: 'turn-1', payload: { kind: 'wake' } as never, mustRun: true });
+		await queued.start({ turnId: 'turn-1', payload: wake(), mustRun: true });
 		await queued.whenIdle();
 		await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
 	});
@@ -205,6 +218,52 @@ describe('QueuedTurnRunner', () => {
 		expect(rows.size).toBe(0);
 	});
 
+	it('does not run a turn whose caller leaves before it is admitted', async () => {
+		let leave!: () => Promise<void>;
+		const turnQueue = mock<AgentTurnQueue>({ enqueueRequest: vi.fn(async () => {}) });
+		const { queued, handlers, requests, listening } = setup({
+			turnQueue,
+			// The caller leaves while the main checks the agent queue.
+			queueFull: async () => {
+				await leave();
+				return false;
+			},
+		});
+		leave = async () => await queued.cancel('turn-1');
+		const run = vi.fn(async () => ({}));
+		handlers.handle('webhook-respond', { mode: 'result', run });
+
+		await expect(queued.start({ turnId: 'turn-1', payload: webhook })).rejects.toEqual(
+			new AgentTurnNotAdmittedError('left', 0),
+		);
+		expect(requests.createPending).not.toHaveBeenCalled();
+		expect(turnQueue.enqueueRequest).not.toHaveBeenCalled();
+		expect(listening()).toEqual([]);
+		await queued.whenIdle();
+		expect(run).not.toHaveBeenCalled();
+	});
+
+	it('does not run a turn whose caller leaves while its row is written', async () => {
+		const { queued, handlers, requests, rows } = setup();
+		const run = vi.fn(async () => ({}));
+		handlers.handle('webhook-respond', { mode: 'result', run });
+		// The caller leaves while the row is written: no worker can claim it yet.
+		const createPending = requests.createPending.getMockImplementation()!;
+		requests.createPending.mockImplementationOnce(async (id, payload) => {
+			await queued.cancel(id);
+			await createPending(id, payload);
+		});
+
+		await expect(queued.start({ turnId: 'turn-1', payload: webhook })).rejects.toMatchObject({
+			reason: 'left',
+		});
+		// The job went out: a worker that takes it finds no row.
+		await new Promise((resolve) => setImmediate(resolve));
+		await queued.whenIdle();
+		expect(run).not.toHaveBeenCalled();
+		expect(rows.size).toBe(0);
+	});
+
 	it('rejects the turn when the job cannot be sent, and removes the row', async () => {
 		const turnQueue = mock<AgentTurnQueue>();
 		turnQueue.enqueueRequest.mockRejectedValue(new Error('Redis unavailable'));
@@ -231,11 +290,9 @@ describe('QueuedTurnRunner', () => {
 		const { queued, rows, listening } = setup({ turnQueue });
 
 		let done = false;
-		const started = queued
-			.start({ turnId: 'turn-1', payload: { kind: 'wake' } as never, mustRun: true })
-			.then(() => {
-				done = true;
-			});
+		const started = queued.start({ turnId: 'turn-1', payload: wake(), mustRun: true }).then(() => {
+			done = true;
+		});
 		await vi.advanceTimersByTimeAsync(QueuedTurnRunner.MUST_RUN_RECHECK_MS - 1);
 		expect(done).toBe(false);
 		await vi.advanceTimersByTimeAsync(1);
@@ -255,7 +312,7 @@ describe('QueuedTurnRunner', () => {
 
 		const started = queued.start({
 			turnId: 'turn-1',
-			payload: { kind: 'wake' } as never,
+			payload: wake(),
 			mustRun: true,
 		});
 		await vi.advanceTimersByTimeAsync(0);
@@ -313,7 +370,7 @@ describe('QueuedTurnRunner', () => {
 
 		let outcome: unknown;
 		const started = queued
-			.start({ turnId: 'turn-1', payload: { kind: 'task-run' } as never })
+			.start({ turnId: 'turn-1', payload: mock<AgentTaskRunRequest>({ kind: 'task-run' }) })
 			.catch((error: unknown) => {
 				outcome = error;
 			});

@@ -13,7 +13,7 @@ const table = 'agent_turn_request';
 export class CreateAgentTurnRequest1797580431000 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column } }: MigrationContext) {
 		await createTable(table).withColumns(
-			column('id').varchar(36).primary.notNull,
+			column('id').varchar(36).primary,
 			column('kind').varchar(32).notNull.comment('Kind of turn, for example chat-resume'),
 			column('payload').json.notNull.comment('Input of the turn and the identity that runs it'),
 			column('claimedBy')
