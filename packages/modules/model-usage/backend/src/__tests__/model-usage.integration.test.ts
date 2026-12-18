@@ -14,10 +14,12 @@ import { ModelsDevPriceSource } from '../pricing/models-dev-price-source';
 import type { PriceLookup, PriceSource } from '../pricing/price-source';
 
 /** Prices for `gpt-4o` only, so no test downloads the prices of models.dev. */
-const priceSource: PriceSource = {
+const priceSource: PriceSource & Pick<ModelsDevPriceSource, 'loadIfDue'> = {
 	lookup: ({ model }: PriceLookup) =>
 		model === 'gpt-4o' ? { input: 0.000002, output: 0.00001, cacheRead: 0.000001 } : undefined,
 	revision: () => 'test-revision',
+	// The module starts the load at startup. The prices above are loaded already.
+	loadIfDue: async () => {},
 };
 
 describe('model usage capture', () => {
