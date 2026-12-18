@@ -92,7 +92,46 @@ describe('grammar', () => {
 		},
 	);
 
-	it.each(['smoke', 'multiTrigger'])('keeps %s cases within the node limit', (name) => {
+	it('does not read a sibling branch at or after plain fan-in', () => {
+		const step = { catalogId: 'noOp', params: {} };
+		const source: Block = { kind: 'node', node: step };
+		const state = newLowerState();
+		lowerBlock(
+			{
+				kind: 'chain',
+				blocks: [{ kind: 'fanInPlain', sources: [source, source], target: step }, source],
+			},
+			{ ends: [{ from: 'Trigger', out: 0 }], upstream: ['Trigger'] },
+			state,
+		);
+
+		expect(state.nodes[2].upstream).toEqual(['Trigger']);
+		expect(state.nodes[3].upstream).toEqual(['Trigger', state.nodes[2].key]);
+	});
+
+	it('keeps only shared predecessors after a raw shortcut', () => {
+		const value = { $expr: { kind: 'count', source: { kind: 'node', pick: 0.99 } } };
+		const step: Block = { kind: 'node', node: { catalogId: 'set.manual', params: { value } } };
+		const ir = toIr({
+			main: { kind: 'chain', blocks: [step, step, step] },
+			extraTriggers: [],
+			fired: 0,
+			items: [],
+			rawEdges: [{ from: 0, out: 0, to: 0.5, in: 0 }],
+		});
+
+		expect(ir.nodes[1].params.value).toBe('={{ $("Trigger").all().length }}');
+		expect(ir.nodes[2].params.value).toBe('={{ $("Set2").all().length }}');
+	});
+
+	it('includes plain fan-in and random edges in full workflows', () => {
+		const shapes = sample('full').flatMap(({ ir }) => ir.nodes.map((node) => node.via));
+
+		expect(shapes).toContain('fanInPlain');
+		expect(shapes).toContain('rawEdge');
+	});
+
+	it.each(['smoke', 'multiTrigger', 'full'])('keeps %s cases within the node limit', (name) => {
 		for (const { workflow } of sample(name)) {
 			expect(workflow.nodes.length).toBeLessThanOrEqual(ruleSets[name].limits.nodes);
 		}
@@ -273,7 +312,7 @@ describe('grammar', () => {
 		expect(scripts).not.toMatch(/\$input\.(first|last|all)\(/);
 	});
 
-	it.each(['loops', 'code', 'subWorkflows', 'multiTrigger'])(
+	it.each(['loops', 'code', 'subWorkflows', 'multiTrigger', 'full'])(
 		'makes cases that the SDK can print as code for the "%s" rule set',
 		(name) => {
 			for (const parityCase of sample(name, 3, 20)) {
