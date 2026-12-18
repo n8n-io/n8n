@@ -472,14 +472,26 @@ describe('toPreviewCheck: missing dependencies', () => {
 		]);
 	});
 
+	const withoutCredentialName = workflow('wf-1', ALPHA.id, [
+		credentialNode('Request', 'githubApi', 'cred-1', ''),
+	]);
+
 	it.each([
-		['a file at the top level', [credentialFile('cred-1', null, 'GitHub key')], 'GitHub key'],
-		['no file', [], 'cred-1'],
+		[
+			'a file at the top level',
+			[credentialFile('cred-1', null, 'GitHub key')],
+			usesCredential('wf-1', ALPHA.id),
+			'GitHub key',
+		],
+		// The name comes from the node credential in workflow.json.
+		['no file', [], usesCredential('wf-1', ALPHA.id), 'Node name'],
+		// An older branch holds no name in workflow.json.
+		['no file and no name in the workflow', [], withoutCredentialName, 'cred-1'],
 	])(
 		'lists a missing credential with %s only in the list as not on the branch, reports no conflict, and does not stop on it',
-		(_case, credentials, name) => {
+		(_case, credentials, usingWorkflow, name) => {
 			const check = checkPackage({
-				workflows: [usesCredential('wf-1', ALPHA.id)],
+				workflows: [usingWorkflow],
 				credentials,
 				issues: [credentialIssue('cred-1', ['wf-1'])],
 				// Access to the projects does not help: the credential has no owner project.

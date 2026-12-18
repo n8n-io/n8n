@@ -78,9 +78,9 @@ function idsInFiles(files: Map<string, Buffer>, fileName: string): Set<string> {
 }
 
 /**
- * The accepted known gap: without an entity file the reader cannot know a name.
- * Credentials fall back to the id. Workflows get no name, also when the exporter
- * could read the name of a workflow outside the package.
+ * The accepted known gap: without an entity file the reader cannot know the name of a workflow,
+ * also when the exporter could read it. A credential without a file keeps the name in
+ * workflow.json, which is the exported name until someone renames the credential.
  */
 function applyNamedNameException(
 	manifest: PackageManifest,
@@ -92,9 +92,8 @@ function applyNamedNameException(
 	const workflowIds: string[] = [];
 
 	const credentials = manifest.requirements?.credentials?.map((row) => {
-		if (credentialFileIds.has(row.id)) return row;
-		credentialIds.push(row.id);
-		return { ...row, name: row.id };
+		if (!credentialFileIds.has(row.id)) credentialIds.push(row.id);
+		return row;
 	});
 	const workflows = manifest.requirements?.workflows?.map((row) => {
 		if (workflowFileIds.has(row.id)) return row;
@@ -232,7 +231,7 @@ describe('DerivedPackageReader parity with Promote export', () => {
 		expect(derived).toEqual(expected);
 	});
 
-	it('uses the credential id as the name when the owner project is not promoted', async () => {
+	it('uses the name in workflow.json when the owner project of the credential is not promoted', async () => {
 		const other = await createTeamProject('Other', owner);
 		const credential = await saveCredential(
 			{ ...randomCredentialPayload(), name: 'Other GitHub' },
@@ -255,7 +254,7 @@ describe('DerivedPackageReader parity with Promote export', () => {
 		expect([...files.keys()].some((filePath) => filePath.endsWith('/credential.json'))).toBe(false);
 		expect(credentialIdsWithoutFiles).toEqual([credential.id]);
 		expect(derived.requirements?.credentials).toEqual([
-			expect.objectContaining({ id: credential.id, name: credential.id }),
+			expect.objectContaining({ id: credential.id, name: 'Other GitHub' }),
 		]);
 		expect(derived).toEqual(expected);
 	});

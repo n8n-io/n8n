@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const credentialReferenceSchema = z.object({
 	id: z.string().nullable(),
-	// Optional: export omits it (the target backfills by id on import); an older package that carries one stays valid.
+	// Optional: a package that an older version exported has no name. The target sets the name by id on import.
 	name: z.string().optional(),
 	__aiGatewayManaged: z.boolean().optional(),
 });
