@@ -16,6 +16,7 @@ import {
 	type InstanceAiApprovalMode,
 	type InstanceAiAttachment,
 	type InstanceAiElementAttachment,
+	type InstanceAiGatewayActionAttachment,
 	type InstanceAiNodesAttachment,
 	type InstanceAiResourceAttachment,
 	type InstanceAiThreadSubject,
@@ -52,6 +53,9 @@ import { nanoid } from 'nanoid';
 import type {
 	SystemAgentAfterThreadDeletion,
 	SystemAgentCloudBrowserAttribution,
+	SystemAgentCloudBrowserAllowedCredentials,
+	SystemAgentCloudBrowserCredentialPolicy,
+	SystemAgentCloudBrowserLoginResult,
 	SystemAgentCloudBrowserSiteApprovalPolicy,
 	SystemAgentDelegatedRunUsageReport,
 	SystemAgentDelegatedSideCallUsageReport,
@@ -71,11 +75,13 @@ import type {
 import { SystemAgentTurnEventsService } from '@/modules/agents/system-agents/system-agent-turn-events.service';
 import { EventService, PostHogClient, TelemetryProxy } from '@n8n/backend-services';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { userHasScopes } from '@/permissions.ee/check-access';
 import { modelStreamStallOptions } from '@/utils/model-stream-stall-options';
 import { toUserLike } from '@/utils/to-user-like';
 
 import { buildPreferencesAppliedTelemetry } from '../ai-preferences-telemetry';
 import { approvalDecisionOf } from '../assistant-audit';
+import { isSavedLoginAllowed } from '../browser/cloud-browser-saved-login-policy';
 import {
 	readAssistantConfirmationPayload,
 	trackBuilderAskedForInput,
@@ -157,6 +163,13 @@ export const FILES_ONLY_MESSAGE =
 /** The turns that the chat loads first. The setup panel reads its checklists from them. */
 const EARLIER_SETUP_ITEMS_TURN_LIMIT = 20;
 
+/** The longest credential name that the credentials API accepts. */
+const MAX_CREDENTIAL_NAME_LENGTH = 128;
+
+type CredentialToCreate = NonNullable<CloudBrowserTaskInput['credentialsToCreate']>[number];
+
+type AllowedCredential = SystemAgentCloudBrowserAllowedCredentials['credentials'][number];
+
 type FormattedTurnError = NonNullable<
 	Awaited<ReturnType<NonNullable<SystemAgentTurnHandle['formatError']>>>
 >;
@@ -164,6 +177,7 @@ type FormattedTurnError = NonNullable<
 /** The resource attachments that reach the agent. */
 function contextAttachmentsOf(
 	attachments: InstanceAiAttachment[] | undefined,
+	gatewayActionsEnabled = false,
 ): InstanceAiResourceAttachment[] {
 	return (attachments ?? []).filter(
 		(
@@ -172,11 +186,13 @@ function contextAttachmentsOf(
 			| InstanceAiWorkflowAttachment
 			| InstanceAiAgentAttachment
 			| InstanceAiNodesAttachment
-			| InstanceAiElementAttachment =>
+			| InstanceAiElementAttachment
+			| InstanceAiGatewayActionAttachment =>
 			attachment.type === 'workflow' ||
 			attachment.type === 'agent' ||
 			attachment.type === 'element' ||
-			attachment.type === 'nodes',
+			attachment.type === 'nodes' ||
+			(gatewayActionsEnabled && attachment.type === 'gateway-action'),
 	);
 }
 
@@ -193,6 +209,17 @@ function openRequestIdsOf(turn: SystemAgentTurn<AssistantSandboxLease>): Set<str
 		),
 	);
 }
+
+/** The fields of a credential type, as the browser task lists them. */
+type CredentialFields = Array<{
+	name: string;
+	displayName: string;
+	type: string;
+	required?: boolean;
+	description?: string;
+	password?: boolean;
+	redactJsonLeaves?: boolean;
+}>;
 
 /**
  * The n8n Assistant as a system agent on the Agents runtime. The runtime owns
@@ -214,6 +241,15 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	private readonly aiConfig: AiConfig;
 
 	private readonly agentsConfig: AgentsConfig;
+
+	/**
+	 * What happened to the logins of each browser job, by the job's thread, until the job's result
+	 * reaches the Assistant, or is dropped because the user can no longer use the thread.
+	 */
+	private readonly cloudBrowserLoginsByJobThread = new Map<
+		string,
+		SystemAgentCloudBrowserLoginResult[]
+	>();
 
 	constructor(
 		logger: Logger,
@@ -267,6 +303,35 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 	}
 
 	/**
+	 * From the "Create credentials" permission of Settings > Assistant. "Always allow" still asks
+	 * for each credential: the card is the only place where the user sees its values that are
+	 * not secret.
+	 */
+	cloudBrowserCredentialPolicy(): SystemAgentCloudBrowserCredentialPolicy {
+		return this.settingsService.getPermissions().createCredential === 'blocked'
+			? 'blocked'
+			: 'require_approval';
+	}
+
+	/**
+	 * Saved logins follow the admin's rules in Settings > Assistant, which are off by default.
+	 * Only the browser sub-agent gets them.
+	 */
+	canSaveCloudBrowserLogin(agentId: string, domain: string): boolean {
+		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return false;
+		return isSavedLoginAllowed(this.settingsService.getCloudBrowserSavedLoginPolicy(), domain);
+	}
+
+	onCloudBrowserLoginsSettled(
+		agentId: string,
+		threadId: string,
+		results: SystemAgentCloudBrowserLoginResult[],
+	): void {
+		if (agentId !== ASSISTANT_BROWSER_AGENT_ID) return;
+		this.cloudBrowserLoginsByJobThread.set(threadId, results);
+	}
+
+	/**
 	 * A session of the browser sub-agent uses the Assistant credits: the gateway bills the
 	 * Assistant thread, and the job's thread is the task.
 	 */
@@ -303,7 +368,21 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				duration_ms: job.settledAt ? job.settledAt.getTime() - job.createdAt.getTime() : null,
 			});
 		}
-		return formatBackgroundJobResults(jobs);
+		const loginsByJobThread = new Map(
+			jobs.flatMap(({ childThreadId }) => {
+				const logins = childThreadId && this.cloudBrowserLoginsByJobThread.get(childThreadId);
+				if (!childThreadId || !logins) return [];
+				return [[childThreadId, logins] as const];
+			}),
+		);
+		return formatBackgroundJobResults(jobs, loginsByJobThread);
+	}
+
+	/** A failed delivery formats the result again, so the logins stay until the result reaches the Assistant. */
+	onBackgroundJobsConsumed({ jobs }: { jobs: SystemAgentEndedBackgroundJob[] }): void {
+		for (const { childThreadId } of jobs) {
+			if (childThreadId) this.cloudBrowserLoginsByJobThread.delete(childThreadId);
+		}
 	}
 
 	/** A sub-agent runs on the main model of the thread's owner, as a turn does. */
@@ -498,7 +577,10 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		try {
 			const experimentGates = await this.adapterService.resolveExperimentGates(user);
 			const turnFiles = turn.type === 'start' ? turn.attachments : [];
-			const contextAttachments = contextAttachmentsOf(request.attachments);
+			const contextAttachments = contextAttachmentsOf(
+				request.attachments,
+				experimentGates.gatewayActionsEnabled,
+			);
 			// One token manager backs the run and its trace.
 			const proxyRunConfig = await this.turnEnvironment.createProxyRunConfig(user);
 			trace = await this.tracer.startForTurn(turn, {
@@ -1121,7 +1203,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			},
 			cloudBrowser: {
 				isAvailable: async () => await this.isCloudBrowserAvailableForTurn(turn),
-				startTask: async (input) => {
+				startTask: async (input, { getCredentialFields }) => {
 					// The admin or the feature flag can turn the browser off while the turn runs.
 					if (!(await this.isCloudBrowserAvailableForTurn(turn))) {
 						return { status: 'rejected', message: 'The browser is no longer available.' };
@@ -1130,10 +1212,146 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 					if (this.cloudBrowserSiteApprovalPolicy() === 'blocked') {
 						return { status: 'rejected', message: 'Browser access blocked by admin.' };
 					}
-					return await startCloudBrowserTask(turn, input);
+					return await this.startCloudBrowserTask(turn, input, getCredentialFields);
 				},
 			},
 		};
+	}
+
+	/**
+	 * Runs a browser task of the Assistant as a background job of its browser sub-agent. The job
+	 * can create only the credentials that the task lists, in the project of the thread.
+	 */
+	private async startCloudBrowserTask(
+		turn: SystemAgentTurn<AssistantSandboxLease>,
+		input: CloudBrowserTaskInput,
+		getCredentialFields?: (type: string) => CredentialFields | Promise<CredentialFields>,
+	): Promise<CloudBrowserTaskStartResult> {
+		const credentials = input.credentialsToCreate ?? [];
+		const credentialCheckResult = await this.checkCredentialsToCreate(
+			turn,
+			credentials,
+			getCredentialFields,
+		);
+		if (credentialCheckResult.status === 'rejected') return credentialCheckResult;
+		const { lines: credentialLines, credentials: allowedCredentials } = credentialCheckResult;
+		const context = [
+			input.userRequest &&
+				`The user's request, in their own words: ${scrubSecretsInText(input.userRequest)}`,
+			input.context && `Context from the conversation: ${scrubSecretsInText(input.context)}`,
+			input.startUrl && `Start URL: ${scrubSecretsInText(input.startUrl)}`,
+			credentialLines.length > 0 && ['Credentials to create:', ...credentialLines].join('\n'),
+		]
+			.filter(Boolean)
+			.join('\n');
+		const receipt = await turn.startBackgroundJob({
+			subAgentId: ASSISTANT_BROWSER_AGENT_ID,
+			title: scrubSecretsInText(input.title),
+			goal: scrubSecretsInText(input.goal),
+			...(context ? { context } : {}),
+			...(allowedCredentials.length > 0 && {
+				cloudBrowserAllowedCredentials: {
+					projectId: turn.thread.projectId,
+					credentials: allowedCredentials,
+				},
+			}),
+		});
+		if (receipt.status === 'limit-reached') {
+			return {
+				status: 'rejected',
+				message:
+					'Too many background tasks are running in this conversation. Wait for one to finish.',
+			};
+		}
+		return { status: 'started', taskId: receipt.jobId };
+	}
+
+	/** Checks the credentials of a browser task before the job starts. */
+	private async checkCredentialsToCreate(
+		turn: SystemAgentTurn<AssistantSandboxLease>,
+		credentials: CredentialToCreate[],
+		getCredentialFields?: (type: string) => CredentialFields | Promise<CredentialFields>,
+	): Promise<
+		| { status: 'rejected'; message: string }
+		| { status: 'accepted'; lines: string[]; credentials: AllowedCredential[] }
+	> {
+		if (credentials.length === 0) return { status: 'accepted', lines: [], credentials: [] };
+		// The task would capture the secrets for nothing.
+		if (this.cloudBrowserCredentialPolicy() === 'blocked') {
+			return { status: 'rejected', message: 'Credential creation blocked by admin.' };
+		}
+		if (!getCredentialFields) {
+			return {
+				status: 'rejected',
+				message: 'Creating credentials from the virtual browser is not available.',
+			};
+		}
+		// The save checks this too, but only after the browser work and the user's approval.
+		const projectId = turn.thread.projectId;
+		if (!(await userHasScopes(turn.user, ['credential:create'], false, { projectId }))) {
+			return {
+				status: 'rejected',
+				message: 'The user cannot create credentials in the project of this conversation.',
+			};
+		}
+		const credentialLines: string[] = [];
+		const allowedCredentials: AllowedCredential[] = [];
+		for (const { type, name } of credentials) {
+			// The credentials API refuses a longer name, but only at the save.
+			if (name.length > MAX_CREDENTIAL_NAME_LENGTH) {
+				return {
+					status: 'rejected',
+					message: `A credential name can have at most ${MAX_CREDENTIAL_NAME_LENGTH} characters. Use a shorter name.`,
+				};
+			}
+			// The name goes to the browser agent as it is, and must match the call exactly.
+			if (scrubSecretsInText(name) !== name) {
+				return {
+					status: 'rejected',
+					message: 'A credential name contains what looks like a secret. Use a name without it.',
+				};
+			}
+			const fields = await getCredentialFields(type);
+			if (fields.length === 0) {
+				return {
+					status: 'rejected',
+					message: `There is no credential type "${type}". Find the type with search_credential_types.`,
+				};
+			}
+			// The browser can put a secret only into a field or an object, never into a list.
+			if (fields.some((field) => field.type === 'fixedCollection')) {
+				return {
+					status: 'rejected',
+					message: `The browser cannot create a credential of type "${type}", because it keeps values in a list. Use a type with one field for each secret, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.`,
+				};
+			}
+			// A captured secret can go only into a field that n8n hides.
+			const isSecret = (field: CredentialFields[number]) =>
+				field.password === true || field.redactJsonLeaves === true;
+			const secretFields = fields.filter(isSecret).map((field) => field.name);
+			if (secretFields.length === 0) {
+				return {
+					status: 'rejected',
+					message: `The browser cannot create a credential of type "${type}", because it has no secret field. Use a type with a secret field, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.`,
+				};
+			}
+			allowedCredentials.push({ type, name, secretFields });
+			credentialLines.push(`- Name: ${JSON.stringify(name)}, type: ${type}`, '  Fields:');
+			// A notice field shows text in the form and holds no value.
+			for (const field of fields.filter(({ type: fieldType }) => fieldType !== 'notice')) {
+				const traits = [
+					field.displayName,
+					field.type,
+					...(field.required ? ['required'] : []),
+					...(isSecret(field) ? ['secret'] : []),
+				];
+				const description = field.description?.replace(/\s+/g, ' ').trim();
+				credentialLines.push(
+					`  - ${field.name} (${traits.join(', ')})${description ? `: ${description}` : ''}`,
+				);
+			}
+		}
+		return { status: 'accepted', lines: credentialLines, credentials: allowedCredentials };
 	}
 
 	/** The turn overrides supply the prompt version. The client request supplies only the Browser Use report. */
@@ -1422,39 +1640,4 @@ function toFormattedTurnError(shown: unknown): FormattedTurnError {
 
 function modelLabel(modelId: ModelConfig): string {
 	return modelConfigId(modelId) ?? 'unknown';
-}
-
-/** Runs a browser task of the Assistant as a background job of its browser sub-agent. */
-async function startCloudBrowserTask(
-	turn: SystemAgentTurn<AssistantSandboxLease>,
-	input: CloudBrowserTaskInput,
-): Promise<CloudBrowserTaskStartResult> {
-	if (input.credentialsToCreate?.length) {
-		return {
-			status: 'rejected',
-			message: 'Creating credentials from the virtual browser is not available.',
-		};
-	}
-	const context = [
-		input.userRequest &&
-			`The user's request, in their own words: ${scrubSecretsInText(input.userRequest)}`,
-		input.context && `Context from the conversation: ${scrubSecretsInText(input.context)}`,
-		input.startUrl && `Start URL: ${scrubSecretsInText(input.startUrl)}`,
-	]
-		.filter(Boolean)
-		.join('\n');
-	const receipt = await turn.startBackgroundJob({
-		subAgentId: ASSISTANT_BROWSER_AGENT_ID,
-		title: scrubSecretsInText(input.title),
-		goal: scrubSecretsInText(input.goal),
-		...(context ? { context } : {}),
-	});
-	if (receipt.status === 'limit-reached') {
-		return {
-			status: 'rejected',
-			message:
-				'Too many background tasks are running in this conversation. Wait for one to finish.',
-		};
-	}
-	return { status: 'started', taskId: receipt.jobId };
 }

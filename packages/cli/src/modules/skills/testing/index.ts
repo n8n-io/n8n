@@ -79,6 +79,28 @@ export async function findSkill(id: string) {
 	return { id, projectId, source, availableToAssistant, createdById };
 }
 
+/** Every saved version of one skill, oldest first. */
+export async function findSkillVersions(skillId: string) {
+	const [, versions] = await Container.get(SkillRepository).findAllRows();
+	return versions
+		.filter((version) => version.skillId === skillId)
+		.sort((a, b) => a.version - b.version)
+		.map(({ id, version, instructions, originVersionId, versionNote }) => ({
+			id,
+			version,
+			instructions,
+			originVersionId,
+			versionNote,
+		}));
+}
+
+export async function findSkillAvailability(id: string) {
+	const [skill] = await Container.get(SkillRepository).findByIds([id]);
+	if (!skill) return null;
+	const { availableToAssistant, availableToMCP } = skill;
+	return { availableToAssistant, availableToMCP };
+}
+
 export async function findSkillIds(filter: { source?: SkillSource } = {}): Promise<string[]> {
 	return await Container.get(SkillRepository).findAllIds(filter);
 }

@@ -419,6 +419,8 @@ defineExpose({ credentialId, currentSettings, validationError: null, loading: se
 }
 
 .manualPanel {
+	// The panel's default --color--foreground border vanishes on the dark modal background.
+	border: var(--border);
 	background-color: transparent;
 }
 

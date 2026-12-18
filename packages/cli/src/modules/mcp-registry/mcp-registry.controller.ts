@@ -10,6 +10,7 @@ import { BadRequestError, ServiceUnavailableError } from '@n8n/errors';
 import type { Response } from 'express';
 
 import { SystemTaskRunner } from '@/scheduling/system-tasks/system-task-runner';
+import { GatewayActionsFlagGate } from '@/services/gateway-actions-flag-gate';
 
 import { McpConnectionDiscoveryService } from './mcp-connection-discovery.service';
 import { MCP_REGISTRY_REFRESH_TASK_NAME } from './mcp-registry-refresh.task';
@@ -21,13 +22,16 @@ export class McpRegistryController {
 	constructor(
 		private readonly service: McpRegistryService,
 		private readonly discoveryService: McpConnectionDiscoveryService,
+		private readonly gatewayActions: GatewayActionsFlagGate,
 		private readonly systemTaskRunner: SystemTaskRunner,
 	) {}
 
 	@Get('/servers')
 	@GlobalScope('mcp:oauth')
-	async listServers(): Promise<McpRegistryServerResponse[]> {
-		const servers = await this.service.getAll({ includeDeprecated: false });
+	async listServers(req: AuthenticatedRequest): Promise<McpRegistryServerResponse[]> {
+		const servers = await this.service.getDiscoverable({
+			includeGatewayActions: await this.gatewayActions.isEnabled(req.user),
+		});
 		return servers.flatMap((server) => {
 			const response = toMcpRegistryServerResponse(server);
 			return response ? [response] : [];

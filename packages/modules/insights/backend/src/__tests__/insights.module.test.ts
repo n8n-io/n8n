@@ -1,25 +1,38 @@
-import { LicenseState, Logger } from '@n8n/backend-common';
-import { createTeamProject, mockLogger, testDb } from '@n8n/backend-test-utils';
+import { LicenseState, Logger, ModuleRegistry, ModulesConfig } from '@n8n/backend-common';
+import {
+	createTeamProject,
+	createWorkflow,
+	mockLogger,
+	testDb,
+	testModules,
+} from '@n8n/backend-test-utils';
 import type { InstanceType } from '@n8n/constants';
+import { DataSource, FoldStepRegistry } from '@n8n/db';
+import type { WorkflowExecuteAfterContext } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
-import type { MockProxy } from 'vitest-mock-extended';
+import type { IRun } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
-import { InsightsByPeriodRepository } from '../insights-by-period.repository';
 import { InsightsCollectionService } from '../insights-collection.service';
 import { InsightsCompactionTask } from '../insights-compaction.task';
 import { InsightsPruningTask } from '../insights-pruning.task';
+import { InsightsRaw } from '../insights-raw.entity';
+import { InsightsConfig } from '../insights.config';
 import { InsightsModule } from '../insights.module';
-import { InsightsService } from '../insights.service';
 
 describe('InsightsModule', () => {
 	let insightsModule: InsightsModule;
-	let mockInstanceSettings: MockProxy<InstanceSettings>;
-	let mockCollectionService: MockProxy<InsightsCollectionService>;
+	let collector: InsightsCollectionService;
 
 	beforeAll(async () => {
+		await testModules.loadModules(['insights'], {
+			insights: async () => await import('../insights.module.js'),
+		});
 		await testDb.init();
+		Container.set(InstanceSettings, mock<InstanceSettings>());
+		Container.set(LicenseState, mock<LicenseState>({ isInsightsSummaryLicensed: () => true }));
+		collector = Container.get(InsightsCollectionService);
 	});
 
 	afterAll(async () => {
@@ -27,68 +40,100 @@ describe('InsightsModule', () => {
 	});
 
 	beforeEach(async () => {
-		vi.clearAllMocks();
-		await testDb.truncate(['Project']);
-
-		mockInstanceSettings = mock<InstanceSettings>();
-		mockCollectionService = mock<InsightsCollectionService>();
-		Container.set(InstanceSettings, mockInstanceSettings);
+		await testDb.truncate(['InsightsRaw', 'InsightsMetadata', 'WorkflowEntity', 'Project']);
 		Container.set(Logger, mockLogger());
-		Container.set(LicenseState, mock<LicenseState>());
-		// The conditional `await import('./insights-collection.service')` resolves
-		// this DI token, so asserting on the mock's lifecycle calls verifies the
-		// load happened without probing module-loader internals.
-		Container.set(InsightsCollectionService, mockCollectionService);
-		Container.set(InsightsByPeriodRepository, mock<InsightsByPeriodRepository>());
-		Container.set(
-			InsightsService,
-			new InsightsService(
-				mock(),
-				Container.get(LicenseState),
-				mockInstanceSettings,
-				Container.get(Logger),
-				mock(),
-				mock(),
-			),
-		);
-		insightsModule = Container.get(InsightsModule);
-		await createTeamProject();
+		Container.set(FoldStepRegistry, new FoldStepRegistry());
+		Container.set(InsightsConfig, new InsightsConfig());
+		Container.get(ModulesConfig).disabledModules = [];
+		insightsModule = new InsightsModule();
+		Container.set(InsightsModule, insightsModule);
 	});
 
-	describe('systemTasks()', () => {
-		it('should register the compaction and pruning tasks', async () => {
-			await expect(insightsModule.systemTasks()).resolves.toEqual([
-				InsightsCompactionTask,
-				InsightsPruningTask,
-			]);
-		});
+	it('does not stop the raw collector if the module never started', async () => {
+		Object.assign(Container.get(InstanceSettings), { instanceType: 'main' });
+		const shutdown = vi.spyOn(collector, 'shutdown');
+
+		await insightsModule.shutdown();
+
+		expect(shutdown).not.toHaveBeenCalled();
 	});
 
-	describe('Dynamic conditional import of InsightsCollectionService', () => {
-		it('should not import InsightsCollectionService for worker instances', async () => {
-			// ARRANGE
-			Object.assign(mockInstanceSettings, { instanceType: 'worker' });
+	it('keeps the compaction and pruning tasks in ledger mode', async () => {
+		Container.get(InsightsConfig).useExecutionLedger = true;
+		await expect(insightsModule.systemTasks()).resolves.toEqual([
+			InsightsCompactionTask,
+			InsightsPruningTask,
+		]);
+	});
 
-			// ACT - Call init AND settings which should NOT load InsightsCollectionService for workers
+	it.each<InstanceType>(['main', 'webhook', 'worker'])(
+		'does not start or stop the raw collector on %s in ledger mode',
+		async (instanceType) => {
+			Object.assign(Container.get(InstanceSettings), { instanceType });
+			Container.get(InsightsConfig).useExecutionLedger = true;
+			const init = vi.spyOn(collector, 'init');
+			const shutdown = vi.spyOn(collector, 'shutdown');
+
+			// Only mains register steps. Replay stops here, before normal module init.
+			if (instanceType === 'main') {
+				await Container.get(ModuleRegistry).registerFoldSteps();
+				expect(
+					Container.get(FoldStepRegistry)
+						.getAll()
+						.map((step) => step.name),
+				).toEqual(['insights']);
+			}
 			await insightsModule.init();
-			await insightsModule.settings();
+			await expect(insightsModule.settings()).resolves.toMatchObject({ summary: true });
+			await insightsModule.shutdown();
 
-			// ASSERT - Collection service is never activated for workers
-			expect(mockCollectionService.init).not.toHaveBeenCalled();
-		});
+			expect(init).not.toHaveBeenCalled();
+			expect(shutdown).not.toHaveBeenCalled();
+		},
+	);
 
-		it.each<InstanceType>(['main', 'webhook'])(
-			'should import InsightsCollectionService for non-worker instances',
-			async (instanceType) => {
-				// ARRANGE
-				Object.assign(mockInstanceSettings, { instanceType });
+	it.each([
+		{ instanceType: 'main', fallback: false },
+		{ instanceType: 'webhook', fallback: false },
+		{ instanceType: 'worker', fallback: false },
+		{ instanceType: 'main', fallback: true },
+		{ instanceType: 'webhook', fallback: true },
+	])(
+		'uses raw collection only on mains and webhooks ($instanceType, disabled ledger fallback: $fallback)',
+		async ({ instanceType, fallback }) => {
+			if (fallback) {
+				Container.get(InsightsConfig).useExecutionLedger = true;
+				Container.get(ModulesConfig).disabledModules = ['execution-ledger'];
+			}
+			Object.assign(Container.get(InstanceSettings), { instanceType });
+			if (instanceType === 'main') await Container.get(ModuleRegistry).registerFoldSteps();
+			expect(Container.get(FoldStepRegistry).getAll()).toEqual([]);
 
-				// ACT - Call init which should load InsightsCollectionService for non-workers
-				await insightsModule.init();
+			const workflow = await createWorkflow({}, await createTeamProject());
+			await insightsModule.init();
+			await collector.handleWorkflowExecuteAfter(
+				mock<WorkflowExecuteAfterContext>({
+					workflow,
+					source: undefined,
+					runData: mock<IRun>({
+						mode: 'trigger',
+						status: 'success',
+						startedAt: new Date(0),
+						stoppedAt: new Date(100),
+					}),
+				}),
+			);
+			await insightsModule.shutdown();
 
-				// ASSERT - Collection service is activated
-				expect(mockCollectionService.init).toHaveBeenCalledTimes(1);
-			},
-		);
-	});
+			if (fallback) {
+				expect(Container.get(Logger).warn).toHaveBeenCalledWith(
+					expect.stringContaining('disabled'),
+				);
+			}
+			const rows = await Container.get(DataSource).getRepository(InsightsRaw).find();
+			expect(rows.map((row) => row.type).sort()).toEqual(
+				instanceType === 'worker' ? [] : ['billable', 'runtime_ms', 'success', 'time_saved_min'],
+			);
+		},
+	);
 });

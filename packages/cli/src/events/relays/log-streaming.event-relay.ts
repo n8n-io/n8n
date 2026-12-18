@@ -1,6 +1,5 @@
 import { EventService, EventRelay } from '@n8n/backend-services';
 import { UserRepository } from '@n8n/db';
-import { Redactable } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 import type { JsonValue, RelatedAgentRun, WorkflowExecuteMode } from 'n8n-workflow';
@@ -14,6 +13,7 @@ import type { EventNamesAuditType } from '@/eventbus/event-message-classes';
 import { EventMessageGeneric } from '@/eventbus/event-message-classes/event-message-generic';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import type { RelayEventMap, UserLike, WorkflowActionSource } from '@/events/maps/relay.event-map';
+import { Redactable } from '@/events/relays/redactable';
 import type {
 	PolicyAttachment,
 	PolicyRule,
@@ -136,6 +136,8 @@ export class LogStreamingEventRelay extends EventRelay {
 			'workflow-archived': (event) => this.workflowArchived(event),
 			'workflow-unarchived': (event) => this.workflowUnarchived(event),
 			'agent-archived': (event) => this.agentArchived(event),
+			'mcp-server-published': (event) => this.mcpServerPublished(event),
+			'mcp-server-unpublished': (event) => this.mcpServerUnpublished(event),
 			'agent-unarchived': (event) => this.agentUnarchived(event),
 			'agent-service-account-created': (event) => this.agentServiceAccountCreated(event),
 			'agent-service-account-deleted': (event) => this.agentServiceAccountDeleted(event),
@@ -279,6 +281,8 @@ export class LogStreamingEventRelay extends EventRelay {
 			'trusted-source-created': (event) => this.trustedSourceCreated(event),
 			'trusted-source-updated': (event) => this.trustedSourceUpdated(event),
 			'trusted-source-deleted': (event) => this.trustedSourceDeleted(event),
+			'trusted-source-service-account-provisioned': (event) =>
+				this.trustedSourceServiceAccountProvisioned(event),
 			'sso-trusted-source-changed': (event) => this.ssoTrustedSourceChanged(event),
 			'scim-settings-updated': (event) => this.scimSettingsUpdated(event),
 			'scim-deprovisioning-policy-updated': (event) => this.scimDeprovisioningPolicyUpdated(event),
@@ -375,7 +379,13 @@ export class LogStreamingEventRelay extends EventRelay {
 	}
 
 	@Redactable()
-	private workflowCreated({ user, workflow, source, loginId }: RelayEventMap['workflow-created']) {
+	private workflowCreated({
+		user,
+		workflow,
+		source,
+		loginId,
+		loginSourceId,
+	}: RelayEventMap['workflow-created']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.workflow.created',
 			payload: {
@@ -384,15 +394,26 @@ export class LogStreamingEventRelay extends EventRelay {
 				workflowName: workflow.name,
 				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
 
 	@Redactable()
-	private workflowDeleted({ user, workflowId, loginId }: RelayEventMap['workflow-deleted']) {
+	private workflowDeleted({
+		user,
+		workflowId,
+		loginId,
+		loginSourceId,
+	}: RelayEventMap['workflow-deleted']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.workflow.deleted',
-			payload: { ...user, workflowId, ...(loginId !== undefined && { loginId }) },
+			payload: {
+				...user,
+				workflowId,
+				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
+			},
 		});
 	}
 
@@ -402,6 +423,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		workflowId,
 		source,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['workflow-archived']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.workflow.archived',
@@ -410,6 +432,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				workflowId,
 				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -420,6 +443,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		workflowId,
 		source,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['workflow-unarchived']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.workflow.unarchived',
@@ -428,15 +452,54 @@ export class LogStreamingEventRelay extends EventRelay {
 				workflowId,
 				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
 
+	private mcpServerPublished({
+		userId,
+		serverId,
+		projectId,
+		versionNumber,
+		source,
+	}: RelayEventMap['mcp-server-published']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.mcp-server.published',
+			payload: { userId, serverId, projectId, versionNumber, source },
+		});
+	}
+
+	private mcpServerUnpublished({
+		userId,
+		serverId,
+		projectId,
+		versionNumber,
+		source,
+	}: RelayEventMap['mcp-server-unpublished']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.mcp-server.unpublished',
+			payload: { userId, serverId, projectId, versionNumber, source },
+		});
+	}
+
 	@Redactable()
-	private agentArchived({ user, agentId, projectId, loginId }: RelayEventMap['agent-archived']) {
+	private agentArchived({
+		user,
+		agentId,
+		projectId,
+		loginId,
+		loginSourceId,
+	}: RelayEventMap['agent-archived']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.agent.archived',
-			payload: { ...user, agentId, projectId, ...(loginId !== undefined && { loginId }) },
+			payload: {
+				...user,
+				agentId,
+				projectId,
+				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
+			},
 		});
 	}
 
@@ -446,10 +509,17 @@ export class LogStreamingEventRelay extends EventRelay {
 		agentId,
 		projectId,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['agent-unarchived']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.agent.unarchived',
-			payload: { ...user, agentId, projectId, ...(loginId !== undefined && { loginId }) },
+			payload: {
+				...user,
+				agentId,
+				projectId,
+				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
+			},
 		});
 	}
 
@@ -458,13 +528,19 @@ export class LogStreamingEventRelay extends EventRelay {
 		user,
 		source,
 		loginId,
+		loginSourceId,
 		...target
 	}: RelayEventMap['agent-service-account-created']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.agent.service-account.created',
 			// Without a user, name the system as the actor.
 			payload: user
-				? { ...user, ...target, ...(loginId !== undefined && { loginId }) }
+				? {
+						...user,
+						...target,
+						...(loginId !== undefined && { loginId }),
+						...(loginSourceId !== undefined && { loginSourceId }),
+					}
 				: { userId: null, source, ...target },
 		});
 	}
@@ -521,6 +597,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		user,
 		source,
 		loginId,
+		loginSourceId,
 		...target
 	}: RelayEventMap['agent-service-account-deleted']) {
 		void this.eventBus.sendAuditEvent({
@@ -531,6 +608,7 @@ export class LogStreamingEventRelay extends EventRelay {
 						...target,
 						...(source && { source }),
 						...(loginId !== undefined && { loginId }),
+						...(loginSourceId !== undefined && { loginSourceId }),
 					}
 				: { userId: null, source, ...target },
 		});
@@ -543,6 +621,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		workflow,
 		source,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['workflow-activated']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.workflow.activated',
@@ -553,6 +632,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				activeVersionId: workflow.activeVersionId,
 				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -565,6 +645,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		deactivatedVersionId,
 		source,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['workflow-deactivated']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.workflow.deactivated',
@@ -575,6 +656,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				deactivatedVersionId,
 				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -604,6 +686,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		settingsChanged,
 		source,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['workflow-saved']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.workflow.updated',
@@ -614,6 +697,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				...(settingsChanged && { settingsChanged }),
 				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -757,6 +841,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		projectName,
 		source,
 		loginId,
+		loginSourceId,
 	}: WorkflowExecutedEventWithUser) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.workflow.executed',
@@ -769,6 +854,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				projectName,
 				source,
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -781,6 +867,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		projectName,
 		source,
 		loginId,
+		loginSourceId,
 	}: WorkflowExecutedEvent) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.workflow.executed',
@@ -792,6 +879,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				projectName,
 				source,
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -859,6 +947,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		targetUserId,
 		targetUserKind,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['user-deleted']) {
 		// The deletion of a service account has its own audit event.
 		if (targetUserKind === 'service') return;
@@ -867,16 +956,30 @@ export class LogStreamingEventRelay extends EventRelay {
 			// A system deletion has no acting user, so name the system and the
 			// deleted user.
 			payload: user
-				? { ...user, ...(loginId !== undefined && { loginId }) }
+				? {
+						...user,
+						...(loginId !== undefined && { loginId }),
+						...(loginSourceId !== undefined && { loginSourceId }),
+					}
 				: { userId: null, source, targetUserId },
 		});
 	}
 
 	@Redactable()
-	private userInvited({ user, targetUserId, loginId }: RelayEventMap['user-invited']) {
+	private userInvited({
+		user,
+		targetUserId,
+		loginId,
+		loginSourceId,
+	}: RelayEventMap['user-invited']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.user.invited',
-			payload: { ...user, targetUserId, ...(loginId !== undefined && { loginId }) },
+			payload: {
+				...user,
+				targetUserId,
+				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
+			},
 		});
 	}
 
@@ -1071,10 +1174,20 @@ export class LogStreamingEventRelay extends EventRelay {
 	// #region Email
 
 	@Redactable()
-	private emailFailed({ user, messageType, loginId }: RelayEventMap['email-failed']) {
+	private emailFailed({
+		user,
+		messageType,
+		loginId,
+		loginSourceId,
+	}: RelayEventMap['email-failed']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.user.email.failed',
-			payload: { ...user, messageType, ...(loginId !== undefined && { loginId }) },
+			payload: {
+				...user,
+				messageType,
+				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
+			},
 		});
 	}
 
@@ -1100,6 +1213,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		supportsManagedAuth,
 		usesManagedAuth,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['credentials-created']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.user.credentials.created',
@@ -1116,6 +1230,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				supportsManagedAuth,
 				usesManagedAuth,
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -1126,10 +1241,17 @@ export class LogStreamingEventRelay extends EventRelay {
 		credentialType,
 		credentialId,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['credentials-deleted']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.user.credentials.deleted',
-			payload: { ...user, credentialType, credentialId, ...(loginId !== undefined && { loginId }) },
+			payload: {
+				...user,
+				credentialType,
+				credentialId,
+				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
+			},
 		});
 	}
 
@@ -1198,6 +1320,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		supportsManagedAuth,
 		usesManagedAuth,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['credentials-updated']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.user.credentials.updated',
@@ -1211,6 +1334,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				supportsManagedAuth,
 				usesManagedAuth,
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -1276,6 +1400,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				before: event.before ? { ...event.before } : null,
 				after: { ...event.after },
 				...(event.loginId !== undefined && { loginId: event.loginId }),
+				...(event.loginSourceId !== undefined && { loginSourceId: event.loginSourceId }),
 			},
 		});
 	}
@@ -1293,6 +1418,7 @@ export class LogStreamingEventRelay extends EventRelay {
 					...attachmentsContentToJson(event.before),
 				},
 				...(event.loginId !== undefined && { loginId: event.loginId }),
+				...(event.loginSourceId !== undefined && { loginSourceId: event.loginSourceId }),
 			},
 		});
 	}
@@ -1322,6 +1448,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				policyId: event.policyId,
 				after: policyContentToJson(event.after),
 				...(event.loginId !== undefined && { loginId: event.loginId }),
+				...(event.loginSourceId !== undefined && { loginSourceId: event.loginSourceId }),
 			},
 		});
 	}
@@ -1336,6 +1463,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				before: policyContentToJson(event.before),
 				after: policyContentToJson(event.after),
 				...(event.loginId !== undefined && { loginId: event.loginId }),
+				...(event.loginSourceId !== undefined && { loginSourceId: event.loginSourceId }),
 			},
 		});
 	}
@@ -1349,6 +1477,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				policyId: event.policyId,
 				before: policyContentToJson(event.before),
 				...(event.loginId !== undefined && { loginId: event.loginId }),
+				...(event.loginSourceId !== undefined && { loginSourceId: event.loginSourceId }),
 			},
 		});
 	}
@@ -1366,6 +1495,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				before: attachmentsContentToJson(event.before),
 				after: attachmentsContentToJson(event.after),
 				...(event.loginId !== undefined && { loginId: event.loginId }),
+				...(event.loginSourceId !== undefined && { loginSourceId: event.loginSourceId }),
 			},
 		});
 	}
@@ -1610,6 +1740,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		userAgent,
 		redactionPolicy,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['execution-data-revealed']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.execution.data.revealed',
@@ -1621,6 +1752,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				userAgent,
 				redactionPolicy,
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -1635,6 +1767,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		redactionPolicy,
 		rejectionReason,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['execution-data-reveal-failure']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.execution.data.reveal_failure',
@@ -1647,6 +1780,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				redactionPolicy,
 				rejectionReason,
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -1808,8 +1942,13 @@ export class LogStreamingEventRelay extends EventRelay {
 		settingName,
 		value,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['instance-policies-updated']) {
-		const payload = { ...user, ...(loginId !== undefined && { loginId }) };
+		const payload = {
+			...user,
+			...(loginId !== undefined && { loginId }),
+			...(loginSourceId !== undefined && { loginSourceId }),
+		};
 		switch (settingName) {
 			case 'workflow_publishing':
 				void this.eventBus.sendAuditEvent({
@@ -1883,10 +2022,17 @@ export class LogStreamingEventRelay extends EventRelay {
 		before,
 		after,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['redaction-enforcement-updated']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.redaction-enforcement.updated',
-			payload: { ...user, before, after, ...(loginId !== undefined && { loginId }) },
+			payload: {
+				...user,
+				before,
+				after,
+				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
+			},
 		});
 	}
 
@@ -1908,10 +2054,17 @@ export class LogStreamingEventRelay extends EventRelay {
 		before,
 		after,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['promotion-settings-updated']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.promotion-settings.updated',
-			payload: { ...user, before, after, ...(loginId !== undefined && { loginId }) },
+			payload: {
+				...user,
+				before,
+				after,
+				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
+			},
 		});
 	}
 
@@ -2146,6 +2299,7 @@ export class LogStreamingEventRelay extends EventRelay {
 					role: event.role,
 				},
 				...(event.loginId !== undefined && { loginId: event.loginId }),
+				...(event.loginSourceId !== undefined && { loginSourceId: event.loginSourceId }),
 			},
 		});
 	}
@@ -2161,6 +2315,7 @@ export class LogStreamingEventRelay extends EventRelay {
 					patchedFields: event.patchedFields,
 				},
 				...(event.loginId !== undefined && { loginId: event.loginId }),
+				...(event.loginSourceId !== undefined && { loginSourceId: event.loginSourceId }),
 			},
 		});
 	}
@@ -2175,6 +2330,7 @@ export class LogStreamingEventRelay extends EventRelay {
 					ruleType: event.ruleType,
 				},
 				...(event.loginId !== undefined && { loginId: event.loginId }),
+				...(event.loginSourceId !== undefined && { loginSourceId: event.loginSourceId }),
 			},
 		});
 	}
@@ -2221,6 +2377,16 @@ export class LogStreamingEventRelay extends EventRelay {
 	// #endregion
 
 	// #region Trusted sources
+
+	private trustedSourceServiceAccountProvisioned(
+		event: RelayEventMap['trusted-source-service-account-provisioned'],
+	) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.service-account.provisioned',
+			// No person created the account, so name the system as the actor.
+			payload: { userId: null, ...event },
+		});
+	}
 
 	@Redactable()
 	private trustedSourceCreated({
@@ -2344,6 +2510,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		hostBaseUrl,
 		outcome,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['promotion-provider-created']) {
 		if (outcome !== 'success') return;
 		void this.eventBus.sendAuditEvent({
@@ -2356,6 +2523,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				authType,
 				hostBaseUrl,
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -2371,6 +2539,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		changedFields,
 		outcome,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['promotion-provider-updated']) {
 		if (outcome !== 'success') return;
 		void this.eventBus.sendAuditEvent({
@@ -2384,6 +2553,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				hostBaseUrl,
 				changedFields,
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -2397,6 +2567,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		authType,
 		hostBaseUrl,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['promotion-provider-deleted']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.promotions.provider.deleted',
@@ -2408,6 +2579,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				authType,
 				hostBaseUrl,
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -2423,6 +2595,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		direction,
 		environmentScope,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['promotion-environment-created']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.promotions.environment.created',
@@ -2436,6 +2609,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				direction,
 				environmentScope,
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -2452,6 +2626,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		environmentScope,
 		changedFields,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['promotion-environment-updated']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.promotions.environment.updated',
@@ -2466,6 +2641,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				environmentScope,
 				changedFields,
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -2481,6 +2657,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		direction,
 		environmentScope,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['promotion-environment-deleted']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.promotions.environment.deleted',
@@ -2494,6 +2671,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				direction,
 				environmentScope,
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -2508,6 +2686,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		instanceEnvironmentId,
 		commitSha,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['promotion-environment-project-linked']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.promotions.environment.project-linked',
@@ -2520,6 +2699,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				...(instanceEnvironmentId !== undefined && { instanceEnvironmentId }),
 				...(commitSha !== undefined && { commitSha }),
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}
@@ -2532,6 +2712,7 @@ export class LogStreamingEventRelay extends EventRelay {
 		direction,
 		projectId,
 		loginId,
+		loginSourceId,
 	}: RelayEventMap['promotion-environment-project-unlinked']) {
 		void this.eventBus.sendAuditEvent({
 			eventName: 'n8n.audit.promotions.environment.project-unlinked',
@@ -2542,6 +2723,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				direction,
 				projectId,
 				...(loginId !== undefined && { loginId }),
+				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
 	}

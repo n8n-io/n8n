@@ -18,7 +18,6 @@ import type {
 	PackageDirectoryInventory,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
 import type { BlockingIssue } from '@/modules/n8n-packages/n8n-packages.types';
-import type { PackageRequirements } from '@/modules/n8n-packages';
 import type { ProjectService } from '@/services/project.service.ee';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
@@ -68,7 +67,6 @@ describe('ApplyDependencyCheckService', () => {
 		issues = [],
 		createdProjectIds = [],
 		credentialReferences = [],
-		requirements = {},
 	}: {
 		user?: User;
 		references?: WorkflowReference[];
@@ -79,13 +77,10 @@ describe('ApplyDependencyCheckService', () => {
 		issues?: BlockingIssue[];
 		createdProjectIds?: string[];
 		credentialReferences?: CredentialReference[];
-		/** The requirement rows of the derived manifest. */
-		requirements?: PackageRequirements;
 	}) =>
 		await service.facts({
 			plan: {
 				request: { user },
-				manifest: { requirements },
 				projectPlan: {
 					items: createdProjectIds.map((sourceProjectId) => ({
 						action: 'create',
@@ -147,39 +142,6 @@ describe('ApplyDependencyCheckService', () => {
 			['workflow:read'],
 		);
 		expect([...result.workflowNames]).toEqual([['readable', 'Helper']]);
-	});
-
-	it('names a dependency by its committed name when this instance cannot, and prefers the local name', async () => {
-		workflowRepository.findByIds.mockResolvedValue([
-			{ id: 'readable', name: 'Helper here', isArchived: false },
-			{ id: 'hidden', name: 'Secret helper', isArchived: false },
-		] as WorkflowEntity[]);
-		workflowFinder.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['readable']));
-		credentialsFinder.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
-		const references = ['readable', 'hidden', 'deleted'].map((id) => ({ id, workflows: [] }));
-
-		const result = await facts({
-			references,
-			requirements: {
-				workflows: [
-					{ id: 'readable', name: 'Helper', usedBy: [] },
-					{ id: 'hidden', name: 'Hidden', usedBy: [] },
-					{ id: 'deleted', name: 'Notify', usedBy: [] },
-				],
-				// A derived row without a committed name has the id as its name.
-				credentials: [
-					{ id: 'beta-key', name: 'Beta key', type: 'httpHeaderAuth', usedBy: [] },
-					{ id: 'gamma-key', name: 'gamma-key', type: 'httpHeaderAuth', usedBy: [] },
-				],
-			},
-		});
-
-		expect(Object.fromEntries(result.workflowNames)).toEqual({
-			readable: 'Helper here',
-			hidden: 'Hidden',
-			deleted: 'Notify',
-		});
-		expect(Object.fromEntries(result.credentialNames)).toEqual({ 'beta-key': 'Beta key' });
 	});
 
 	it('gives the default caller policy and the applied workflows, and reads no workflow without a reference', async () => {

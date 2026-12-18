@@ -27,6 +27,7 @@ import type { McpClientSetup } from '../mcp.clients.catalog';
 import ConnectionParameter from './ConnectionParameter.vue';
 import McpConfigSnippet from './McpConfigSnippet.vue';
 import McpAccessTokenTab from './McpAccessTokenTab.vue';
+import McpChatGptSetup from './McpChatGptSetup.vue';
 
 const i18n = useI18n();
 const telemetry = useTelemetry();
@@ -313,6 +314,13 @@ const onPreferencesLinkClick = () => {
 					</N8nItem>
 				</template>
 
+				<!-- ChatGPT has no one-click setup, so it gets numbered steps for its web and desktop apps. -->
+				<McpChatGptSetup
+					v-else-if="activeClient?.id === 'chatgpt'"
+					:server-url="serverUrl"
+					@copy="trackCopy"
+				/>
+
 				<!-- Web: one-click connector (when supported) + the mandatory server URL to paste in. -->
 				<template v-else-if="activeClient?.category === 'web'">
 					<N8nItem
@@ -413,7 +421,7 @@ const onPreferencesLinkClick = () => {
 				</template>
 
 				<N8nItem
-					v-if="showPreferencesPrompt && activeClient"
+					v-if="showPreferencesPrompt && activeClient && activeClient.id !== 'chatgpt'"
 					orientation="vertical"
 					data-divider="none"
 					data-test-id="mcp-connect-preferences-prompt"

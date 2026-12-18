@@ -6,8 +6,8 @@ linkWorkspacePackages: deep
 hoist: true
 hoistWorkspacePackages: false
 # pnpm hoists TS7 into node_modules/.pnpm/node_modules, where it shadows the root's real
-# TS6 and breaks vue-tsc — it needs `typescript/lib/_tsc`, which TS7 and the
-# `@typescript/typescript6` alias both lack — in packages on the typescript-tooling catalog.
+# TS6 for packages on the typescript-tooling catalog. A tool that loads the TS6 API from
+# `typescript` then gets TS7, which does not have that API.
 hoistPattern:
   - '*'
   - '!typescript'
@@ -42,6 +42,29 @@ minimumReleaseAgeExclude:
   # Security patch (Aikido) newer than the minimumReleaseAge window; allow it in.
   - '@xmldom/xmldom'
   - '@ai-sdk/provider-utils@5.0.70'
+  # Remove after 2026-12-19 21:08 UTC, when TypeScript 7.1.2 and its native packages are 48 hours old.
+  - 'typescript@7.1.2'
+  - '@typescript/typescript-aix-ppc64@7.1.2'
+  - '@typescript/typescript-android-arm64@7.1.2'
+  - '@typescript/typescript-darwin-arm64@7.1.2'
+  - '@typescript/typescript-darwin-x64@7.1.2'
+  - '@typescript/typescript-freebsd-arm64@7.1.2'
+  - '@typescript/typescript-freebsd-x64@7.1.2'
+  - '@typescript/typescript-linux-arm64@7.1.2'
+  - '@typescript/typescript-linux-arm@7.1.2'
+  - '@typescript/typescript-linux-loong64@7.1.2'
+  - '@typescript/typescript-linux-mips64el@7.1.2'
+  - '@typescript/typescript-linux-ppc64@7.1.2'
+  - '@typescript/typescript-linux-riscv64@7.1.2'
+  - '@typescript/typescript-linux-s390x@7.1.2'
+  - '@typescript/typescript-linux-x64@7.1.2'
+  - '@typescript/typescript-netbsd-arm64@7.1.2'
+  - '@typescript/typescript-netbsd-x64@7.1.2'
+  - '@typescript/typescript-openbsd-arm64@7.1.2'
+  - '@typescript/typescript-openbsd-x64@7.1.2'
+  - '@typescript/typescript-sunos-x64@7.1.2'
+  - '@typescript/typescript-win32-arm64@7.1.2'
+  - '@typescript/typescript-win32-x64@7.1.2'
 
 packages:
   - packages/*
@@ -182,7 +205,6 @@ catalog:
   '@types/semver': ^7.7.0
   '@types/ssh2': 1.15.0
   '@types/turndown': ^5.0.6
-  '@types/uuid': ^11.0.0
   '@types/validator': ^13.7.0
   '@types/ws': ^8.18.1
   '@types/xml2js': ^0.4.14
@@ -200,7 +222,7 @@ catalog:
   agent-browser: 0.26.0
   ai: ^7.0.185
   astro: ^7.2.0
-  axios: 1.20.0
+  axios: 1.22.0
   basic-auth: 2.0.1
   cache-manager: 5.2.3
   callsites: 3.1.0
@@ -283,7 +305,7 @@ catalog:
   rimraf: 6.0.1
   sanitize-html: 2.18.2
   sass-embedded: ^1.98.0
-  semver: 7.7.3
+  semver: 7.8.6
   simple-git: 4.1.0
   source-map-support: 0.5.21
   ssh2: 1.15.0
@@ -343,6 +365,7 @@ catalogs:
     playwright: 1.66.0
   frontend:
     '@internationalized/date': ^3.9.0
+    '@internationalized/number': 3.6.2
     '@pinia/testing': ^0.1.6
     '@sentry/vue': 10.70.0
     '@testing-library/dom': ^10.4.0
@@ -352,10 +375,11 @@ catalogs:
     '@types/dateformat': ^3.0.0
     '@vitejs/plugin-vue': ^6.1.1
     '@vue/compiler-dom': ^3.5.47
-    '@vue/language-core': ^3.3.11
+    '@vue/language-core': ^3.3.12
     '@vue/test-utils': ^2.4.6
     '@vue/tsconfig': ^0.7.0
     '@vueuse/core': ^14.3.0
+    '@xyflow/vue': 2.0.3
     autoprefixer: ^10.4.19
     chart.js: ^4.4.0
     dateformat: ^3.0.3
@@ -370,7 +394,6 @@ catalogs:
     vue-i18n: 11.4.27
     vue-markdown-render: ^2.3.1
     vue-router: ^4.5.0
-    vue-tsc: ^2.2.8
   nanoid-v6:
     nanoid: 6.0.1
   p-limit-v7:
@@ -393,14 +416,14 @@ catalogs:
     eslint-plugin-storybook: ^10.5.10
     storybook: ^10.5.10
   typescript:
-    tsdown: ^0.22.8
-    typescript: 7.0.2
+    tsdown: ^0.23.10
+    typescript: 7.1.2
   # Side-by-side TS7: tsgo `tsc` for typecheck/build, plus the real TS6 JS API
   # (as `typescript`) for tooling that needs the programmatic compiler API —
   # e.g. @typescript-eslint/typescript-estree, which TS7 does not yet provide.
   # See scripts/typescript-migration/README.md "Choosing the TypeScript catalog".
   typescript-tooling:
-    '@typescript/native': 'npm:typescript@7.0.2'
+    '@typescript/native': 'npm:typescript@7.1.2'
     typescript: 'npm:@typescript/typescript6@6.0.2'
   undici-v6:
     undici: ^6.29.2
@@ -414,6 +437,8 @@ packageExtensions:
       playwright: 1.66.0
 
 overrides:
+  # @xyflow/vue must share one d3-selection with d3-zoom: d3-zoom adds `interrupt` to that copy only
+  '@xyflow/system>d3-selection': 3.0.0
   libphonenumber-js: npm:empty-npm-package@1.0.0
   '@browserbasehq/stagehand': npm:empty-npm-package@1.0.0
   sharp: npm:empty-npm-package@1.0.0
@@ -430,6 +455,8 @@ overrides:
   '@opentelemetry/core': 2.10.0
   '@opentelemetry/propagator-jaeger': 2.10.0
   '@opentelemetry/resources@2.x <2.12.1': 2.12.1
+  # n8n uses the Node SDK, not its bundler plugins. Keep the Sentry CLI out of production deployments.
+  '@sentry/node>@sentry/bundler-plugins': '-'
   '@types/node': ^20.17.50
   chokidar: 4.0.3
   esbuild: 'catalog:'
@@ -439,7 +466,6 @@ overrides:
   semver: 'catalog:'
   tar-fs: 2.1.5
   tslib: ^2.6.2
-  vue-tsc: catalog:frontend
   gaxios: '>=7.1.1'
   '@google-cloud/resource-manager>google-gax': ^5.0.1
   '@google-cloud/secret-manager>google-gax': ^5.0.1
@@ -534,7 +560,7 @@ overrides:
   '@tiptap/core': 'catalog:'
   pg: 'catalog:'
   file-type: 'catalog:'
-  linkify-it@<=5.0.1: 5.0.2
+  linkify-it@<=5.0.3: 5.0.4
   highlight.js@11: catalog:frontend
   jose@<6.2.9: 6.2.9
   '@turbo/darwin-64@<=2.9.18': 2.9.18
@@ -559,6 +585,8 @@ overrides:
   'prosemirror-view@<1.42.3': 1.42.3
   '@vue/compiler-dom@<3.5.46': catalog:frontend
   '@vue/shared@<3.5.46': 3.5.47
+  # vue-component-meta 3.3.11 (from @storybook/vue3-vite) pins this exact version.
+  '@vue/language-core@3.x <3.3.12': catalog:frontend
   # Only the pdf-parse CommonJS build loads this copy. Match pdfjs-dist so the image ships one binary.
   'pdf-parse>@napi-rs/canvas': 'catalog:'
   # The @icetee/ftp patch replaces xregexp with native RegExp.
@@ -579,7 +607,6 @@ patchedDependencies:
   pkce-challenge@5.0.0: patches/pkce-challenge@5.0.0.patch
   '@types/express-serve-static-core@5.0.6': patches/@types__express-serve-static-core@5.0.6.patch
   '@types/ws@8.18.1': patches/@types__ws@8.18.1.patch
-  vue-tsc@2.2.8: patches/vue-tsc@2.2.8.patch
   ics: patches/ics.patch
   minifaker: patches/minifaker.patch
   multer@2.5.0: patches/multer@2.5.0.patch

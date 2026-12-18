@@ -36,7 +36,11 @@ import {
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
 import { executeErrorWorkflow } from './execute-error-workflow';
-import { assignDatabaseFilesToExecution, restoreBinaryDataId } from './restore-binary-data-id';
+import {
+	assignDatabaseFilesToExecution,
+	moveTriggerFilesToExecution,
+	restoreBinaryDataId,
+} from './restore-binary-data-id';
 import { saveExecutionProgress } from './save-execution-progress';
 import {
 	determineFinalExecutionStatus,
@@ -655,6 +659,33 @@ async function duplicateBinaryDataToParent(
 }
 
 /**
+ * Moves the files that a webhook or trigger stored before the execution existed,
+ * at the start of the run, so that a sub-workflow gets their final ids.
+ */
+function hookFunctionsMoveTriggerFiles(hooks: ExecutionLifecycleHooks) {
+	hooks.addHandler('workflowExecuteStart', async function (_workflow, data) {
+		if (!(await moveTriggerFilesToExecution(data, this.executionId, this.mode))) return;
+
+		// A crash and retry reads the stack from the stored execution, so it must hold the new ids.
+		try {
+			await Container.get(ExecutionPersistence).updateExistingExecution(
+				this.executionId,
+				{ data },
+				// With the memory guard on, a stop leaves the row `error` and removes its run
+				// data. `requireNotCanceled` does not catch that status, so require `running`.
+				{ requireNotFinished: true, requireStatus: 'running' },
+			);
+		} catch (error) {
+			Container.get(Logger).error('Failed to save the execution after moving its trigger files', {
+				executionId: this.executionId,
+				workflowId: this.workflowData.id,
+				error: ensureError(error),
+			});
+		}
+	});
+}
+
+/**
  * Returns hook functions to save workflow execution and call error workflow
  */
 function hookFunctionsSave(
@@ -1080,6 +1111,7 @@ export function getLifecycleHooksForScalingWorker(
 	};
 	hookFunctionsNodeEvents(hooks);
 	hookFunctionsFinalizeExecutionStatus(hooks);
+	hookFunctionsMoveTriggerFiles(hooks);
 	hookFunctionsSaveWorker(hooks, optionalParameters);
 	hookFunctionsSaveProgress(hooks, optionalParameters);
 	hookFunctionsStatistics(hooks, source);
@@ -1097,6 +1129,23 @@ export function getLifecycleHooksForScalingWorker(
 	return hooks;
 }
 
+export function addScalingMainWorkflowEventHooks(
+	hooks: ExecutionLifecycleHooks,
+	data: IWorkflowExecutionDataProcess,
+) {
+	// Read `parentAgentRun` here: the run that the end hook gets does not always contain it.
+	hookFunctionsWorkflowEvents(
+		hooks,
+		data.userId,
+		data.projectId,
+		data.projectName,
+		data.source,
+		data.telemetryMetadata,
+		data.executionData?.parentAgentRun,
+		data.executionData?.startData?.triggerNodeType,
+	);
+}
+
 /**
  * Returns ExecutionLifecycleHooks instance for main process in scaling mode.
  */
@@ -1104,17 +1153,7 @@ export function getLifecycleHooksForScalingMain(
 	data: IWorkflowExecutionDataProcess,
 	executionId: string,
 ): ExecutionLifecycleHooks {
-	const {
-		pushRef,
-		retryOf,
-		executionMode,
-		workflowData,
-		userId,
-		projectId,
-		projectName,
-		source,
-		telemetryMetadata,
-	} = data;
+	const { pushRef, retryOf, executionMode, workflowData, source } = data;
 	const hooks = new ExecutionLifecycleHooks(
 		executionMode,
 		executionId,
@@ -1127,17 +1166,7 @@ export function getLifecycleHooksForScalingMain(
 	const executionPersistence = Container.get(ExecutionPersistence);
 	const unsavedManualExecutionService = Container.get(UnsavedManualExecutionService);
 
-	// Read the marker here: the run that main gets back from a worker can be a slim summary without it.
-	hookFunctionsWorkflowEvents(
-		hooks,
-		userId,
-		projectId,
-		projectName,
-		source,
-		telemetryMetadata,
-		data.executionData?.parentAgentRun,
-		data.executionData?.startData?.triggerNodeType,
-	);
+	addScalingMainWorkflowEventHooks(hooks, data);
 	hookFunctionsSaveProgress(hooks, optionalParameters);
 	hookFunctionsPostExecute(hooks);
 	hookFunctionsFinalizeExecutionStatus(hooks);
@@ -1260,6 +1289,7 @@ export function getLifecycleHooksForRegularMain(
 	);
 	hookFunctionsNodeEvents(hooks);
 	hookFunctionsFinalizeExecutionStatus(hooks);
+	hookFunctionsMoveTriggerFiles(hooks);
 	hookFunctionsSave(hooks, optionalParameters);
 	hookFunctionsPush(hooks, optionalParameters, source);
 	hookFunctionsSaveProgress(hooks, optionalParameters);

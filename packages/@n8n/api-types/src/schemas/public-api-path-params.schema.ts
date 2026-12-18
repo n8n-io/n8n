@@ -1,4 +1,3 @@
-import '../openapi-extend';
 import validator from 'validator';
 import { z } from 'zod';
 
@@ -7,15 +6,15 @@ import { promotionDirectionSchema } from '../dto/promotions/promotion-environmen
 
 /**
  * Runtime: the id stays a string, because the services these routes call expect a string.
- * Docs: `.openapi({ type })` overrides them, so they show `integer`.
+ * Docs: `.meta({ type })` overrides them, so they show `integer`.
  */
 const numericIdParamSchema = (description: string) =>
 	z
 		.string()
 		.regex(/^(?!0+$)\d+$/, 'must be a positive integer')
-		.openapi({ type: 'integer', minimum: 1, param: { description } });
+		.meta({ type: 'integer', minimum: 1, param: { description } });
 
-const stringIdParamSchema = (description: string) => z.string().openapi({ param: { description } });
+const stringIdParamSchema = (description: string) => z.string().meta({ param: { description } });
 
 const NANOID_REGEX = /^[A-Za-z0-9]{16}$/;
 
@@ -37,30 +36,30 @@ export const userIdentifierParamSchema = z
 	.refine((value) => validator.isUUID(value) || validator.isEmail(value), {
 		message: 'must be a valid ID or email',
 	})
-	.openapi({ param: { description: 'The ID or email of the user' } });
+	.meta({ param: { description: 'The ID or email of the user' } });
 export const userUuidParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
-	.openapi({ param: { description: 'The ID of the user.' } });
+	.meta({ param: { description: 'The ID of the user' } });
 export const aiPreferenceIdParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
-	.openapi({ format: 'uuid', param: { description: 'The ID of the AI preference.' } });
+	.meta({ format: 'uuid', param: { description: 'The ID of the AI preference' } });
 export const roleSlugParamSchema = stringIdParamSchema('The slug of the role.');
 export const roleMappingRuleIdParamSchema = stringIdParamSchema('The ID of the role mapping rule.');
 export const promotionEnvironmentIdParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
-	.openapi({ format: 'uuid', param: { description: 'The ID of the promotion environment.' } });
+	.meta({ format: 'uuid', param: { description: 'The ID of the promotion environment.' } });
 export const promotionReviewIdParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
-	.openapi({ format: 'uuid', param: { description: 'The ID of the promotion review.' } });
+	.meta({ format: 'uuid', param: { description: 'The ID of the promotion review.' } });
 export const promotionProviderIdParamSchema = stringIdParamSchema(
 	'The ID of the promotion provider.',
 );
 
-export const promotionDirectionParamSchema = z.string().openapi({
+export const promotionDirectionParamSchema = z.string().meta({
 	enum: [...promotionDirectionSchema.options],
 	param: { description: 'The direction of the promotion: apply or promote.' },
 });
@@ -70,16 +69,16 @@ export const credentialTypeNameParamSchema = stringIdParamSchema(
 );
 export const communityPackageNameParamSchema = z
 	.string()
-	.openapi({ param: { description: 'npm package name' } });
+	.meta({ param: { description: 'npm package name' } });
 
 export const dataTableIdParamSchema = z
 	.string()
 	.regex(NANOID_REGEX, 'must match format "nanoid"')
-	.openapi({ format: 'nanoid', param: { description: 'The ID of the data table' } });
+	.meta({ format: 'nanoid', param: { description: 'The ID of the data table' } });
 export const columnIdParamSchema = z
 	.string()
 	.regex(NANOID_REGEX, 'must match format "nanoid"')
-	.openapi({ format: 'nanoid', param: { description: 'The ID of the column' } });
+	.meta({ format: 'nanoid', param: { description: 'The ID of the column' } });
 export const variableIdParamSchema = stringIdParamSchema('The ID of the variable');
 export const logStreamingDestinationIdParamSchema = stringIdParamSchema(
 	'The id of the log streaming destination.',
@@ -96,13 +95,13 @@ export const credentialTypePolicyIdParamSchema = stringIdParamSchema(
 export const credentialTypePolicyScopeIdParamSchema = stringIdParamSchema(
 	'The ID of the credential type policy scope.',
 );
-export const executionLimitPolicyIdParamSchema = executionLimitPolicyIdSchema.openapi({
+export const executionLimitPolicyIdParamSchema = executionLimitPolicyIdSchema.meta({
 	format: 'uuid',
 	param: { description: 'The ID of the execution limit policy.' },
 });
 export const executionLimitPolicyScopeParamSchema = z
 	.enum(['newProjects', 'personalProjects'])
-	.openapi({
+	.meta({
 		param: {
 			description:
 				'The scope of the policy. `newProjects` holds the policy of new team projects. `personalProjects` holds the policy of all personal projects.',

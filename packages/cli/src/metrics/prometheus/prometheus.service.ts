@@ -21,8 +21,10 @@ import { PrometheusExecutionLimitsMetricsService } from './execution-limits-metr
 import { PrometheusInstanceAiMetricsService } from './instance-ai-metrics.service';
 import { PrometheusInstanceRoleMetricsService } from './instance-role-metrics.service';
 import { PrometheusLeaseMetricsService } from './lease-metrics.service';
+import { PrometheusLicenseMetricsService } from './license-metrics.service';
 import { PrometheusMcpPostSaveMetricsService } from './mcp-post-save-metrics.service';
 import { PrometheusMemoryGuardMetricsService } from './memory-guard-metrics.service';
+import { PrometheusModelUsageMetricsService } from './model-usage-metrics.service';
 import { PrometheusPollTriggerMetricsService } from './poll-trigger-metrics.service';
 import { PrometheusPssMetricsService } from './pss-metrics.service';
 import { PrometheusQueueMetricsService } from './queue-metrics.service';
@@ -79,7 +81,9 @@ export class PrometheusMetricsService {
 		executionLedger: PrometheusExecutionLedgerMetricsService,
 		executionLimits: PrometheusExecutionLimitsMetricsService,
 		lease: PrometheusLeaseMetricsService,
+		license: PrometheusLicenseMetricsService,
 		ssoLogin: PrometheusSsoLoginMetricsService,
+		modelUsage: PrometheusModelUsageMetricsService,
 		private readonly databaseIndependentRoutes: DatabaseIndependentRoutes,
 	) {
 		this.logger = logger.scoped('metrics');
@@ -115,7 +119,9 @@ export class PrometheusMetricsService {
 			executionLedger,
 			executionLimits,
 			lease,
+			license,
 			ssoLogin,
+			modelUsage,
 		];
 	}
 
