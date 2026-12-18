@@ -1308,6 +1308,7 @@ const {
 	deletingAgentFileId,
 	agentCollections,
 	agentCollectionsLoading,
+	storage: knowledgeStorage,
 	fetchAgentFiles,
 	fetchAgentCollections,
 	setCollectionMembership: onSetCollectionMembership,
@@ -3972,6 +3973,7 @@ useKeybindings({
 					:agent-files-uploading="agentFilesUploading"
 					:agent-collections="agentCollections"
 					:agent-collections-loading="agentCollectionsLoading"
+					:knowledge-storage="knowledgeStorage"
 					:knowledge-base-enabled="isKnowledgeBaseEnabled"
 					:deleting-agent-file-id="deletingAgentFileId"
 					:load-agent-file-content="loadAgentFileContent"

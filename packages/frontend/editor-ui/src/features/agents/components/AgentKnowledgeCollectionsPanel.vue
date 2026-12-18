@@ -5,6 +5,7 @@ import type { AgentKnowledgeCollectionDto, KnowledgeCollectionDto } from '@n8n/a
 import { N8nButton, N8nEmptyState, N8nIcon } from '@n8n/design-system';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
+import { formatMbOrGb, formatStorageSize } from '@n8n/utils/number/bytes';
 
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -32,6 +33,8 @@ const props = defineProps<{
 	collections: AgentKnowledgeCollectionDto[];
 	loading?: boolean;
 	disabled?: boolean;
+	/** Disables the add button and shows this reason in its tooltip. */
+	addDisabledReason?: string;
 }>();
 
 const emit = defineEmits<{
@@ -76,7 +79,7 @@ const projectHint = computed(() =>
 );
 
 // Agents search collections in the sandbox, so without one an added collection would do nothing.
-const addDisabledReason = computed(() =>
+const sandboxDisabledReason = computed(() =>
 	sandboxConfigured.value ? undefined : i18n.baseText('settings.context.collections.needsSandbox'),
 );
 
@@ -92,7 +95,7 @@ const pickerItems = computed<CollectionConnectionItem[]>(() =>
 		description: collection.description,
 		status: 'none',
 		attached: collection.usedByAgent,
-		addDisabledReason: addDisabledReason.value,
+		addDisabledReason: sandboxDisabledReason.value,
 		summary: i18n.baseText('settings.context.collections.fileCount', {
 			interpolate: { count: collection.fileCount },
 			adjustToNumber: collection.fileCount,
@@ -179,6 +182,7 @@ function openManageCollections() {
 			:add-label="i18n.baseText('agents.builder.collections.add')"
 			add-button-test-id="agent-collections-add"
 			:disabled="props.disabled"
+			:add-disabled-reason="props.addDisabledReason"
 			@add="openPicker"
 		>
 			<div
@@ -189,6 +193,7 @@ function openManageCollections() {
 				<AgentRemovableChip
 					icon="book-open"
 					:name="collection.name"
+					:meta="formatStorageSize(collection.totalSizeBytes)"
 					:action-label="i18n.baseText('agents.builder.collections.remove')"
 					:action-aria-label="
 						i18n.baseText('agents.pillField.remove', { interpolate: { name: collection.name } })

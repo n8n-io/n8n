@@ -116,7 +116,7 @@ function collection(id: string, usedByAgent = false): AgentKnowledgeCollectionDt
 		name: `Collection ${id}`,
 		description: `About ${id}`,
 		fileCount: 3,
-		totalSizeBytes: 1024,
+		totalSizeBytes: 600 * 1024 * 1024,
 		usedByAgent,
 	};
 }
@@ -161,10 +161,16 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		sandbox.configured = true;
 	});
 
-	it('shows only the added collections as pills', () => {
+	it('shows only the added collections as pills, with their size', () => {
 		const result = render();
 
-		expect(chipNames(result)).toEqual(['Collection a']);
+		expect(chipNames(result)).toEqual(['Collection a 600 MB']);
+	});
+
+	it('disables the add button with the reason that the host gives', () => {
+		const result = render({ addDisabledReason: 'No storage left.' });
+
+		expect(result.getByTestId('agent-collections-add')).toHaveAttribute('aria-disabled', 'true');
 	});
 
 	it('offers Add collection when the agent has no collections', () => {
@@ -174,6 +180,12 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 		expect(result.getByTestId('agent-collections-add')).toHaveTextContent(
 			'agents.builder.collections.add',
 		);
+	});
+
+	it('disables the empty-state add button with the reason that the host gives', () => {
+		const result = render({ collections: [], addDisabledReason: 'No storage left.' });
+
+		expect(result.getByTestId('agent-collections-add')).toHaveAttribute('aria-disabled', 'true');
 	});
 
 	it('asks the host to read the list again when the picker opens', async () => {
@@ -297,7 +309,7 @@ describe('AgentKnowledgeCollectionsPanel', () => {
 	it('does not let a user who cannot edit the agent remove a pill', async () => {
 		const result = render({ disabled: true });
 
-		expect(chipNames(result)).toEqual(['Collection a']);
+		expect(chipNames(result)).toEqual(['Collection a 600 MB']);
 		expect(result.queryByTestId('agent-collections-chip-remove')).not.toBeInTheDocument();
 	});
 

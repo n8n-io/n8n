@@ -44,6 +44,8 @@ import AgentIdentityHeader from './AgentIdentityHeader.vue';
 import AgentInfoPanel from './AgentInfoPanel.vue';
 import AgentFilesPanel from './AgentFilesPanel.vue';
 import AgentKnowledgeCollectionsPanel from './AgentKnowledgeCollectionsPanel.vue';
+import AgentKnowledgeStorageNotice from './AgentKnowledgeStorageNotice.vue';
+import type { KnowledgeStorageSummary } from '@/features/shared/knowledge/knowledgeStorage';
 import AgentMemoryEntriesPanel from './AgentMemoryEntriesPanel.vue';
 import AgentVectorStoresPanel from './AgentVectorStoresPanel.vue';
 import AgentMcpPanel from './AgentMcpPanel.vue';
@@ -70,6 +72,8 @@ const props = defineProps<{
 	agentFilesUploading: boolean;
 	agentCollections: AgentKnowledgeCollectionDto[];
 	agentCollectionsLoading: boolean;
+	/** The storage of the agent across its files and collections. */
+	knowledgeStorage: KnowledgeStorageSummary;
 	knowledgeBaseEnabled: boolean;
 	deletingAgentFileId?: string | null;
 	loadAgentFileContent: (file: KnowledgeFileSummary) => Promise<KnowledgeFileContentDto>;
@@ -115,6 +119,12 @@ provideAgentPersonalisation(
 const isKnowledgeAdvancedExpanded = ref(false);
 const isMemoryViewAll = ref(false);
 const isCollectionsEnabled = useIsCollectionsEnabled();
+// Near the limit the agent still adds what fits, so only a used-up limit blocks adding.
+const storageAddDisabledReason = computed(() =>
+	props.knowledgeStorage.usedBytes < props.knowledgeStorage.limitBytes
+		? undefined
+		: i18n.baseText('agents.builder.storage.addDisabled'),
+);
 // The full memory list replaces the Knowledge cards.
 const showCollectionsPanel = computed(() => isCollectionsEnabled.value && !isMemoryViewAll.value);
 
@@ -568,6 +578,11 @@ defineExpose({ onSetupTaskAction });
 					v-else-if="activeMainTab === 'knowledge'"
 					data-testid="agent-knowledge-tab-content"
 				>
+					<AgentKnowledgeStorageNotice
+						v-if="(knowledgeBaseEnabled || showCollectionsPanel) && !isMemoryViewAll"
+						v-bind="knowledgeStorage"
+						:files-only="!isCollectionsEnabled"
+					/>
 					<AgentPanel
 						v-if="knowledgeBaseEnabled && !isMemoryViewAll"
 						:header="i18n.baseText('agents.builder.files.title')"
@@ -580,6 +595,7 @@ defineExpose({ onSetupTaskAction });
 							:disabled="childrenDisabled"
 							:loading="agentFilesLoading"
 							:uploading="agentFilesUploading"
+							:upload-disabled-reason="storageAddDisabledReason"
 							:deleting-file-id="deletingAgentFileId"
 							data-testid="agent-files-card"
 							@upload-files="emit('upload-files', $event)"
@@ -594,6 +610,7 @@ defineExpose({ onSetupTaskAction });
 						:collections="agentCollections"
 						:loading="agentCollectionsLoading"
 						:disabled="childrenDisabled"
+						:add-disabled-reason="storageAddDisabledReason"
 						@set-membership="
 							(collectionId, added) => emit('set-collection-membership', collectionId, added)
 						"

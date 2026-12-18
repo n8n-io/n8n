@@ -10,9 +10,14 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
 import { MODAL_CONFIRM } from '@/app/constants';
 import { uploadRejectionReports } from '@/features/shared/knowledge/knowledgeUploadChecks';
-import { getKnowledgeStorageState } from '@/features/shared/knowledge/knowledgeStorage';
+import {
+	getKnowledgeStorageState,
+	type KnowledgeStorageSummary,
+} from '@/features/shared/knowledge/knowledgeStorage';
+import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
 import { useKnowledgeUploadChecks } from '@/features/shared/knowledge/useKnowledgeUploadChecks';
 import { fetchProjectCollections } from '@/features/shared/knowledge/collections.api';
+import { useKnowledgeStorageLimitError } from '@/features/shared/knowledge/useKnowledgeStorageLimitError';
 import { useAgentConfirmationModal } from './useAgentConfirmationModal';
 import type { KnowledgeUploadClientFailureReason } from './useAgentTelemetry';
 import {
@@ -74,6 +79,7 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 	const { showError, showMessage } = useToast();
 	const { openAgentConfirmationModal } = useAgentConfirmationModal();
 	const { checkUpload, limits } = useKnowledgeUploadChecks();
+	const { showStorageLimitError } = useKnowledgeStorageLimitError();
 
 	const agentFiles = ref<AgentFileDto[]>([]);
 	const agentFilesLoading = ref(false);
@@ -171,11 +177,12 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		} catch (error) {
 			if (isStale()) return;
 			setCollectionUsedByAgent(collectionId, !added);
-			showError(
+			showStorageLimitError(
 				error,
 				locale.baseText(
 					added ? 'agents.builder.collections.addError' : 'agents.builder.collections.removeError',
 				),
+				{ subject: 'collection' },
 			);
 		} finally {
 			// After an agent switch, the host already read the new agent's list.
@@ -203,6 +210,21 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 	const limitBytes = computed(() => limits.value.maxTotalSizeBytes);
 	const availableBytes = computed(() => Math.max(0, limitBytes.value - usedBytes.value));
 	const storageState = computed(() => getKnowledgeStorageState(usedBytes.value, limitBytes.value));
+	const storage = computed<KnowledgeStorageSummary>(() => ({
+		state: storageState.value,
+		ownBytes: ownBytes.value,
+		collectionsBytes: collectionsBytes.value,
+		usedBytes: usedBytes.value,
+		limitBytes: limitBytes.value,
+		availableBytes: availableBytes.value,
+	}));
+
+	// Another tab can free or fill storage, so returning to this tab reads the total again.
+	useDocumentVisibility().onDocumentVisible(() => {
+		if (!deps.initialized.value) return;
+		if (!deps.isUnsaved.value && !agentFilesLoading.value) void fetchAgentFiles();
+		if (!agentCollectionsLoading.value) void fetchAgentCollections();
+	});
 
 	async function uploadFiles(files: File[]) {
 		if (files.length === 0) return;
@@ -247,7 +269,9 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 				type: 'success',
 			});
 		} catch (error) {
-			showError(error, locale.baseText('agents.builder.files.uploadError'));
+			showStorageLimitError(error, locale.baseText('agents.builder.files.uploadError'), {
+				subject: 'files',
+			});
 		} finally {
 			if (!deps.isStaleAgentTarget(targetProjectId, targetAgentId)) {
 				agentFilesUploading.value = false;
@@ -339,12 +363,7 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		deletingAgentFileId,
 		agentCollections,
 		agentCollectionsLoading,
-		ownBytes,
-		collectionsBytes,
-		usedBytes,
-		limitBytes,
-		availableBytes,
-		storageState,
+		storage,
 		fetchAgentFiles,
 		fetchAgentCollections,
 		setCollectionMembership,

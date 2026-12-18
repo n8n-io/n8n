@@ -24,6 +24,14 @@ vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({ baseText: baseTextSpy }),
 }));
 
+const { visibleHandlers } = vi.hoisted(() => ({ visibleHandlers: [] as Array<() => void> }));
+vi.mock('@/app/composables/useDocumentVisibility', () => ({
+	useDocumentVisibility: () => ({
+		onDocumentVisible: (handler: () => void) => visibleHandlers.push(handler),
+	}),
+}));
+const returnToTab = () => visibleHandlers.forEach((handler) => handler());
+
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: { baseUrl: 'http://localhost:5678' } }),
 }));
@@ -93,6 +101,8 @@ vi.mock('@/features/shared/knowledge/collections.api', () => ({
 	fetchProjectCollections: fetchProjectCollectionsMock,
 }));
 
+const MB = 1024 * 1024;
+
 function makeCollection(id: string, usedByAgent = false): AgentKnowledgeCollectionDto {
 	return {
 		id,
@@ -157,6 +167,7 @@ function setup(overrides: Partial<UseAgentKnowledgeDeps> = {}) {
 describe('useAgentKnowledge', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		visibleHandlers.length = 0;
 		settingsStoreState.moduleSettings = {};
 		listAgentFilesMock.mockResolvedValue([]);
 		uploadAgentFilesMock.mockResolvedValue([]);
@@ -529,13 +540,17 @@ describe('useAgentKnowledge', () => {
 		it('rejects an upload that would exceed the total size with the limit in the message', async () => {
 			const { knowledge, telemetry } = setup();
 			knowledge.agentFiles.value = [
-				makeAgentFile({ fileSizeBytes: MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES }),
+				makeAgentFile({ fileSizeBytes: MAX_AGENT_KNOWLEDGE_BASE_SIZE_BYTES - 5 * MB }),
 			];
 
-			await knowledge.uploadFiles([makeFile('notes.txt')]);
+			await knowledge.uploadFiles([makeFile('notes.txt', 10 * MB)]);
 
 			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.files.uploadTotalTooLarge.message', {
-				interpolate: { size: `${MAX_AGENT_KNOWLEDGE_BASE_SIZE_GB} GB` },
+				interpolate: {
+					size: `${MAX_AGENT_KNOWLEDGE_BASE_SIZE_GB} GB`,
+					needed: '10 MB',
+					left: '5 MB',
+				},
 			});
 			expect(showErrorSpy).toHaveBeenCalledWith(
 				expect.any(Error),
@@ -646,12 +661,12 @@ describe('useAgentKnowledge', () => {
 				},
 			};
 			const { knowledge, telemetry } = setup();
-			knowledge.agentFiles.value = [makeAgentFile({ fileSizeBytes: 500 * MB })];
+			knowledge.agentFiles.value = [makeAgentFile({ fileSizeBytes: 495 * MB })];
 
-			await knowledge.uploadFiles([makeFile('notes.txt')]);
+			await knowledge.uploadFiles([makeFile('notes.txt', 10 * MB)]);
 
 			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.files.uploadTotalTooLarge.message', {
-				interpolate: { size: '500 MB' },
+				interpolate: { size: '500 MB', needed: '10 MB', left: '5 MB' },
 			});
 			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledWith('total_limit', 1);
 			expect(uploadAgentFilesMock).not.toHaveBeenCalled();
@@ -668,12 +683,12 @@ describe('useAgentKnowledge', () => {
 				},
 			};
 			const { knowledge } = setup();
-			knowledge.agentFiles.value = [makeAgentFile({ fileSizeBytes: 2000 * MB })];
+			knowledge.agentFiles.value = [makeAgentFile({ fileSizeBytes: 1995 * MB })];
 
-			await knowledge.uploadFiles([makeFile('notes.txt')]);
+			await knowledge.uploadFiles([makeFile('notes.txt', 10 * MB)]);
 
 			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.files.uploadTotalTooLarge.message', {
-				interpolate: { size: '1.95 GB' },
+				interpolate: { size: '1.95 GB', needed: '10 MB', left: '5 MB' },
 			});
 		});
 
@@ -874,12 +889,12 @@ describe('useAgentKnowledge', () => {
 			knowledge.agentFiles.value = [makeAgentFile({ fileSizeBytes: 300 })];
 			knowledge.agentCollections.value = [withSize('a', 200), withSize('b', 500, false)];
 
-			expect(knowledge.ownBytes.value).toBe(300);
-			expect(knowledge.collectionsBytes.value).toBe(200);
-			expect(knowledge.usedBytes.value).toBe(500);
-			expect(knowledge.limitBytes.value).toBe(limitBytes);
-			expect(knowledge.availableBytes.value).toBe(500);
-			expect(knowledge.storageState.value).toBe('ok');
+			expect(knowledge.storage.value.ownBytes).toBe(300);
+			expect(knowledge.storage.value.collectionsBytes).toBe(200);
+			expect(knowledge.storage.value.usedBytes).toBe(500);
+			expect(knowledge.storage.value.limitBytes).toBe(limitBytes);
+			expect(knowledge.storage.value.availableBytes).toBe(500);
+			expect(knowledge.storage.value.state).toBe('ok');
 		});
 
 		it('leaves out the collections while collections are off', () => {
@@ -887,8 +902,8 @@ describe('useAgentKnowledge', () => {
 			knowledge.agentFiles.value = [makeAgentFile({ fileSizeBytes: 300 })];
 			knowledge.agentCollections.value = [withSize('a', 900)];
 
-			expect(knowledge.usedBytes.value).toBe(300);
-			expect(knowledge.storageState.value).toBe('ok');
+			expect(knowledge.storage.value.usedBytes).toBe(300);
+			expect(knowledge.storage.value.state).toBe('ok');
 		});
 
 		it('is near at the limit and over one byte above it', () => {
@@ -896,27 +911,27 @@ describe('useAgentKnowledge', () => {
 			knowledge.agentFiles.value = [makeAgentFile({ fileSizeBytes: 400 })];
 
 			knowledge.agentCollections.value = [withSize('a', 600)];
-			expect(knowledge.storageState.value).toBe('near');
-			expect(knowledge.availableBytes.value).toBe(0);
+			expect(knowledge.storage.value.state).toBe('near');
+			expect(knowledge.storage.value.availableBytes).toBe(0);
 
 			knowledge.agentCollections.value = [withSize('a', 601)];
-			expect(knowledge.storageState.value).toBe('over');
-			expect(knowledge.availableBytes.value).toBe(0);
+			expect(knowledge.storage.value.state).toBe('over');
+			expect(knowledge.storage.value.availableBytes).toBe(0);
 		});
 
 		it('follows an upload and a delete of an own file', async () => {
 			uploadAgentFilesMock.mockResolvedValue([makeAgentFile({ id: 'new', fileSizeBytes: 200 })]);
 			const { knowledge } = setupWithLimit();
 			knowledge.agentFiles.value = [makeAgentFile({ id: 'old', fileSizeBytes: 800 })];
-			expect(knowledge.storageState.value).toBe('ok');
+			expect(knowledge.storage.value.state).toBe('ok');
 
 			await knowledge.uploadFiles([makeFile('notes.txt', 200)]);
-			expect(knowledge.usedBytes.value).toBe(1000);
-			expect(knowledge.storageState.value).toBe('near');
+			expect(knowledge.storage.value.usedBytes).toBe(1000);
+			expect(knowledge.storage.value.state).toBe('near');
 
 			await knowledge.deleteFile(knowledge.agentFiles.value.find(({ id }) => id === 'old')!);
-			expect(knowledge.usedBytes.value).toBe(200);
-			expect(knowledge.storageState.value).toBe('ok');
+			expect(knowledge.storage.value.usedBytes).toBe(200);
+			expect(knowledge.storage.value.state).toBe('ok');
 		});
 
 		it('follows an add and a remove of a collection', async () => {
@@ -928,15 +943,15 @@ describe('useAgentKnowledge', () => {
 
 			listCollectionsMock.mockResolvedValue([withSize('a', 600), withSize('b', 500, false)]);
 			await knowledge.setCollectionMembership('a', true);
-			expect(knowledge.usedBytes.value).toBe(600);
+			expect(knowledge.storage.value.usedBytes).toBe(600);
 
 			listCollectionsMock.mockResolvedValue([withSize('a', 600), withSize('b', 500)]);
 			await knowledge.setCollectionMembership('b', true);
-			expect(knowledge.storageState.value).toBe('over');
+			expect(knowledge.storage.value.state).toBe('over');
 
 			listCollectionsMock.mockResolvedValue([withSize('a', 600), withSize('b', 500, false)]);
 			await knowledge.setCollectionMembership('b', false);
-			expect(knowledge.storageState.value).toBe('ok');
+			expect(knowledge.storage.value.state).toBe('ok');
 		});
 
 		it('checks an upload against the total, collections included', async () => {
@@ -949,6 +964,59 @@ describe('useAgentKnowledge', () => {
 
 			await knowledge.uploadFiles([makeFile('notes.txt', 100)]);
 			expect(uploadAgentFilesMock).toHaveBeenCalled();
+		});
+	});
+
+	describe('returning to the tab', () => {
+		it('reads the files and the collections again, so freed space counts', async () => {
+			listAgentFilesMock.mockResolvedValue([makeAgentFile({ fileSizeBytes: 900 })]);
+			const { knowledge } = setup();
+			await knowledge.fetchAgentFiles();
+			await knowledge.fetchAgentCollections();
+			const before = knowledge.storage.value.usedBytes;
+
+			listAgentFilesMock.mockResolvedValue([]);
+			returnToTab();
+			await flushPromises();
+
+			expect(knowledge.agentFiles.value).toEqual([]);
+			expect(knowledge.storage.value.usedBytes).toBeLessThan(before);
+			expect(listCollectionsMock).toHaveBeenCalledTimes(2);
+		});
+
+		it('does not start a second read while one is running', async () => {
+			const files = createDeferredPromise<AgentFileDto[]>();
+			listAgentFilesMock.mockReturnValue(files.promise);
+			const { knowledge } = setup();
+			void knowledge.fetchAgentFiles();
+
+			returnToTab();
+			await flushPromises();
+
+			expect(listAgentFilesMock).toHaveBeenCalledTimes(1);
+			files.resolve([]);
+		});
+
+		it('leaves the agent files alone while the agent is not saved yet', async () => {
+			const { knowledge } = setup({ isUnsaved: ref(true) });
+			fetchProjectCollectionsMock.mockResolvedValue([]);
+
+			returnToTab();
+			await flushPromises();
+
+			expect(listAgentFilesMock).not.toHaveBeenCalled();
+			expect(fetchProjectCollectionsMock).toHaveBeenCalledTimes(1);
+			expect(knowledge.agentFiles.value).toEqual([]);
+		});
+
+		it('reads nothing before the agent is loaded', async () => {
+			setup({ initialized: ref(false) });
+
+			returnToTab();
+			await flushPromises();
+
+			expect(listAgentFilesMock).not.toHaveBeenCalled();
+			expect(listCollectionsMock).not.toHaveBeenCalled();
 		});
 	});
 

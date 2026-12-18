@@ -2,7 +2,7 @@ import { computed } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { formatMbOrGb, toMb } from '@n8n/utils/number/bytes';
+import { formatMbOrGb, formatStorageSize, toMb } from '@n8n/utils/number/bytes';
 
 import {
 	checkKnowledgeUpload,
@@ -11,7 +11,10 @@ import {
 	type KnowledgeUploadLimits,
 } from './knowledgeUploadChecks';
 
-/** The toast for a selection over the total limit. Its message takes the limit as `{size}`. */
+/**
+ * The toast for a selection over the total limit. Its message takes the limit as `{size}`, the
+ * size of the selection as `{needed}` and the space left as `{left}`.
+ */
 export interface KnowledgeTotalLimitText {
 	title: BaseTextKey;
 	message: BaseTextKey;
@@ -66,10 +69,15 @@ export function useKnowledgeUploadChecks() {
 				}),
 			);
 		} else if (result.rejection === 'total_limit') {
+			const neededBytes = result.accepted.reduce((total, file) => total + file.size, 0);
 			showRejection(
 				totalLimitText.title,
 				i18n.baseText(totalLimitText.message, {
-					interpolate: { size: formatMbOrGb(maxTotalSizeBytes) },
+					interpolate: {
+						size: formatMbOrGb(maxTotalSizeBytes),
+						needed: formatStorageSize(neededBytes),
+						left: formatStorageSize(Math.max(0, maxTotalSizeBytes - existingSizeBytes)),
+					},
 				}),
 			);
 		}
