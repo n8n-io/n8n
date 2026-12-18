@@ -6,8 +6,8 @@ import { ref } from 'vue';
 import { MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT } from '@/app/constants/experiments';
 import type { WorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import {
-	MANUAL_WORKFLOW_TOAST_CLASS,
 	MANUAL_WORKFLOW_TOAST_CUSTOM_CLASS,
+	MANUAL_WORKFLOW_TOAST_DURATION_MS,
 } from '@/experiments/manualWorkflowRunsOnItsOwn/constants';
 
 import { useManualWorkflowRunsOnItsOwnStore } from './manualWorkflowRunsOnItsOwn.store';
@@ -19,7 +19,12 @@ vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: mockTrack }),
 }));
 
-type ToastOptions = { onClose?: () => void; customClass?: string; duration?: number };
+type ToastOptions = {
+	onClose?: () => void;
+	customClass?: string;
+	duration?: number;
+	showClose?: boolean;
+};
 const shownToasts: ToastOptions[] = [];
 const mockClose = vi.fn();
 vi.mock('@n8n/composables/useToast', () => ({
@@ -96,7 +101,8 @@ describe('useManualWorkflowRunsOnItsOwnStore', () => {
 			expect(shownToasts).toHaveLength(1);
 			expect(shownToasts[0]).toMatchObject({
 				customClass: MANUAL_WORKFLOW_TOAST_CUSTOM_CLASS,
-				duration: 0,
+				duration: MANUAL_WORKFLOW_TOAST_DURATION_MS,
+				showClose: false,
 			});
 			expect(store.toastWorkflow).toEqual({ id: 'wf-1', name: 'Weekly sales report' });
 			expect(exposures()).toEqual([
@@ -156,46 +162,20 @@ describe('useManualWorkflowRunsOnItsOwnStore', () => {
 			expect(mockTrack).not.toHaveBeenCalled();
 		});
 
-		function clickCloseButton() {
-			const toastElement = window.document.createElement('div');
-			toastElement.className = `el-notification ${MANUAL_WORKFLOW_TOAST_CLASS}`;
-			const closeButton = window.document.createElement('i');
-			closeButton.className = 'el-notification__closeBtn';
-			toastElement.append(closeButton);
-			window.document.body.append(toastElement);
-			closeButton.click();
-			toastElement.remove();
-		}
-
-		it('stops offering for a workflow after the user closes the toast with X', () => {
+		it('offers again after every run, also after the toast went away', () => {
 			const store = useManualWorkflowRunsOnItsOwnStore();
 			store.showSuccessToastWithOffer(DOCUMENT_ID, 'title');
 
-			clickCloseButton();
+			// The toast goes away by itself.
 			shownToasts[0].onClose?.();
 
 			expect(store.toastWorkflow).toBeNull();
-			expect(mockTrack).toHaveBeenCalledWith(
-				TELEMETRY_EVENT.WORKFLOW.USER_DISMISSED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN,
-				expect.objectContaining({ surface: 'success_toast', workflow_id: 'wf-1' }),
-			);
-			expect(store.showSuccessToastWithOffer(DOCUMENT_ID, 'title')).toBe(false);
-			expect(shownToasts).toHaveLength(1);
-		});
-
-		it('offers again after the next run closes the toast', () => {
-			const store = useManualWorkflowRunsOnItsOwnStore();
-			store.showSuccessToastWithOffer(DOCUMENT_ID, 'title');
-
-			// A new run closes all sticky toasts before it starts.
-			shownToasts[0].onClose?.();
-
+			expect(store.showSuccessToastWithOffer(DOCUMENT_ID, 'title')).toBe(true);
+			expect(shownToasts).toHaveLength(2);
 			expect(mockTrack).not.toHaveBeenCalledWith(
 				TELEMETRY_EVENT.WORKFLOW.USER_DISMISSED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN,
 				expect.anything(),
 			);
-			expect(store.showSuccessToastWithOffer(DOCUMENT_ID, 'title')).toBe(true);
-			expect(shownToasts).toHaveLength(2);
 		});
 
 		it('keeps the newer offer when an older toast closes late', () => {
@@ -207,10 +187,9 @@ describe('useManualWorkflowRunsOnItsOwnStore', () => {
 			olderToast.onClose?.();
 
 			expect(store.toastWorkflow).toEqual({ id: 'wf-1', name: 'Weekly sales report' });
-			expect(store.showSuccessToastWithOffer(DOCUMENT_ID, 'title')).toBe(true);
 		});
 
-		it('does not count a click on the button as a dismissal', () => {
+		it('closes the toast after a click on the button and offers again on the next run', () => {
 			const store = useManualWorkflowRunsOnItsOwnStore();
 			store.showSuccessToastWithOffer(DOCUMENT_ID, 'title');
 
@@ -223,6 +202,22 @@ describe('useManualWorkflowRunsOnItsOwnStore', () => {
 				expect.anything(),
 			);
 			expect(store.showSuccessToastWithOffer(DOCUMENT_ID, 'title')).toBe(true);
+		});
+	});
+
+	describe('Assistant offer', () => {
+		it('stops offering for a workflow after one "Keep it manual"', () => {
+			const store = useManualWorkflowRunsOnItsOwnStore();
+			expect(store.isAssistantOfferDismissed('wf-1')).toBe(false);
+
+			store.dismissAssistantOffer('wf-1');
+
+			expect(store.isAssistantOfferDismissed('wf-1')).toBe(true);
+			expect(store.isAssistantOfferDismissed('wf-2')).toBe(false);
+			expect(mockTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.WORKFLOW.USER_DISMISSED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN,
+				expect.objectContaining({ surface: 'assistant', workflow_id: 'wf-1' }),
+			);
 		});
 	});
 });

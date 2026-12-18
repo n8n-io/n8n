@@ -23,15 +23,18 @@ The user has a workflow that works, but it runs only when they click Execute. Th
 ## Process
 
 1. Load \`workflow-builder\` for the edit mechanics, and in the same turn read the workflow with \`get_workflow_as_code\`. Say in one sentence what the workflow does.
-2. Propose one schedule that fits what the workflow does, in plain words (for example, "every Monday at 9:00" for a weekly report, or "every day at 8:00" for a daily digest). Use \`ask_user\` with that schedule first, and one or two other schedules. Offer an app event too only when the workflow clearly reacts to one (for example, "When a new email arrives" for a workflow that handles incoming emails).
+2. Let the user choose how it starts. Do not choose for them: do not pick a frequency, a day or a time the user did not select, and do not present one option as the default or the recommended one.
+   - First \`ask_user\` question (\`single\`): how often it should run. Options: "Every hour", "Every day", "Every week", "Every month". Add one app event option only when the workflow clearly reacts to one (for example, "When a new email arrives" for a workflow that handles incoming emails). The built-in free-text row lets the user describe another schedule.
+   - Then, in a new \`ask_user\` question (\`single\`), ask only for what the answer leaves open: the day for "Every week" or "Every month", then the time. Offer a few times or days as options (for example "8:00", "9:00", "12:00", "17:00"), in the order of the day, without a default.
+   - If the user writes their own answer, use exactly what they wrote. If it leaves something open or is unclear, ask once more about that part only. Use the time zone of the workflow, and say it when you confirm.
 3. **Replace** the manual trigger with the trigger the user picked. Do not keep the manual trigger next to it: the Execute button still tests a workflow without one.
 4. Test the whole workflow once. If the new trigger needs a credential, set it up with the user first. If the test fails, find the cause, fix it, and test again.
-5. When the test passes, say in one sentence when it will run (for example, "It will run every Monday at 9:00"). Then say that nothing runs until they turn it on with **Publish** at the top right, and that publishing does not make the workflow public.
+5. When the test passes, say in one sentence when it will run, with the schedule the user chose (for example, "It will run every Monday at 9:00, Berlin time"). Then say that nothing runs until they turn it on with **Publish** at the top right, and that publishing does not make the workflow public.
 
 ## Rules
 
 - Do not publish the workflow. Do not call \`publish_workflow\`, even if it is available. The user publishes it.
-- Ask at most one question at a time.
+- Ask at most one question at a time. Never fill in a schedule value the user did not choose.
 - Do not rename the workflow or change other nodes unless the user asks.`;
 
 const ENTRY_TEXT: Record<InstanceAiManualWorkflowRunsOnItsOwnHandoffContext['entry'], string> = {

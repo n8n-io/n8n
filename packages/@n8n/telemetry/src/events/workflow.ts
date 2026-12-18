@@ -485,10 +485,10 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 	USER_DISMISSED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN: {
 		name: 'User dismissed make workflow run on its own',
 		description:
-			'The user closed the offer to make a workflow with only a manual trigger run on its own: closed the toast, or chose Keep it manual in the Assistant.',
+			'The user chose Keep it manual on the Assistant offer to make a workflow with only a manual trigger run on its own. The success toast has no close button, so it sends no dismissal.',
 		properties: z.object({
 			...manualWorkflowRunsOnItsOwnTreatmentProperties,
-			surface: manualWorkflowRunsOnItsOwnSurface,
+			surface: z.literal('assistant'),
 			workflow_id: z.string(),
 		}),
 	},
