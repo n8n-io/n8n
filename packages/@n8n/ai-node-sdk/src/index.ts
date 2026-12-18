@@ -16,12 +16,6 @@ export type { JSONArray, JSONObject, JSONValue } from '@n8n/ai-utilities';
 export type { ServerSentEventMessage } from '@n8n/ai-utilities';
 export { getParametersJsonSchema } from '@n8n/ai-utilities';
 
-// Chat model types
-export type { ChatModel, ChatModelConfig } from '@n8n/ai-utilities';
-
-// Chat model base classes
-export { BaseChatModel } from '@n8n/ai-utilities';
-
 // Memory types
 export type { ChatHistory, ChatMemory } from '@n8n/ai-utilities';
 
@@ -34,9 +28,7 @@ export { WindowedChatMemory, type WindowedChatMemoryConfig } from '@n8n/ai-utili
 
 // Suppliers
 export { supplyMemory, type SupplyMemoryOptions } from '@n8n/ai-utilities';
-export {
-	supplyModel,
-	type SupplyModelOptions,
-	type OpenAiModel,
-	type SuppliedModel,
-} from '@n8n/ai-utilities';
+export type { SupplyModelOptions, OpenAiModel, SuppliedModel } from '@n8n/ai-utilities';
+
+// Chat models. Custom chat models are deprecated: supply an OpenAI-compatible model.
+export { BaseChatModel, supplyModel, type ChatModel, type ChatModelConfig } from './chat-model';
