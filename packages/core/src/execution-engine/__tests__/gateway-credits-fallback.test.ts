@@ -189,27 +189,56 @@ describe('gateway credits fallback helpers', () => {
 		});
 	});
 
-	test('switchToGatewayCredits switches and restores without changing the stored object', () => {
+	const executeDataFor = (node: INode): IExecuteData => ({
+		node,
+		data: { main: [[{ json: {} }]] },
+		source: null,
+	});
+
+	// Other executions of the workflow can share the node objects, so they must not change.
+	test('switchToGatewayCredits switches copies for this execution and keeps the shared node', () => {
 		const credentials = ownCredential();
 		const node = nodeWithCredentials('node', credentials);
 		const workflow = buildWorkflow(node);
+		const executionData = executeDataFor(node);
 
-		const restore = switchToGatewayCredits(workflow, [node]);
+		const restore = switchToGatewayCredits(workflow, executionData, [node]);
 		expect(workflow.getNode('node')?.credentials).toEqual({ openAiApi: gatewayCredential });
+		expect(executionData.node.credentials).toEqual({ openAiApi: gatewayCredential });
+		expect(node.credentials).toBe(credentials);
 		expect(credentials.openAiApi.id).toBe('cred-1');
+		expect(buildWorkflow(node).getNode('node')?.credentials).toBe(credentials);
 
 		restore();
-		expect(workflow.getNode('node')?.credentials).toBe(credentials);
+		expect(workflow.getNode('node')).toBe(node);
+		expect(executionData.node).toBe(node);
+	});
+
+	test('switchToGatewayCredits switches a sub-node only in the node map', () => {
+		const root = nodeWithCredentials('root');
+		const subNode = nodeWithCredentials('model', ownCredential());
+		const workflow = buildWorkflow(root, subNode);
+		const executionData = executeDataFor(root);
+
+		const restore = switchToGatewayCredits(workflow, executionData, [subNode]);
+		expect(workflow.getNode('model')?.credentials).toEqual({ openAiApi: gatewayCredential });
+		expect(executionData.node).toBe(root);
+		expect(subNode.credentials).toEqual(ownCredential());
+
+		restore();
+		expect(workflow.getNode('model')).toBe(subNode);
 	});
 
 	test('switchToGatewayCredits does not change a node without the backup', () => {
 		const credentials = ownCredential(false);
 		const node = nodeWithCredentials('node', credentials);
 		const workflow = buildWorkflow(node);
+		const executionData = executeDataFor(node);
 
-		switchToGatewayCredits(workflow, [node]);
+		switchToGatewayCredits(workflow, executionData, [node]);
 
-		expect(workflow.getNode('node')?.credentials).toBe(credentials);
+		expect(workflow.getNode('node')).toBe(node);
+		expect(executionData.node).toBe(node);
 	});
 });
 
@@ -242,15 +271,22 @@ describe('WorkflowExecute with the gateway credits fallback', () => {
 				seenCredentials.push(nodes.node.credentials);
 				throw httpError('401');
 			})
-			.mockImplementationOnce(async ({ nodes }) => {
-				seenCredentials.push(nodes.node.credentials);
+			.mockImplementationOnce(async ({ nodes }, executionData) => {
+				seenCredentials.push(nodes.node.credentials, executionData.node.credentials);
+				// Another execution that shares the node object still sees the own credential.
+				seenCredentials.push(node.credentials);
 				return { data: [[{ json: { ok: true } }]] } satisfies IRunNodeResponse;
 			});
 
 		const result = await workflowExecute.processRunExecutionData(workflow);
 
 		expect(runNode).toHaveBeenCalledTimes(2);
-		expect(seenCredentials).toEqual([ownCredential(), { openAiApi: gatewayCredential }]);
+		expect(seenCredentials).toEqual([
+			ownCredential(),
+			{ openAiApi: gatewayCredential },
+			{ openAiApi: gatewayCredential },
+			ownCredential(),
+		]);
 		const [taskData] = result.data.resultData.runData.node;
 		expect(taskData.executionStatus).toBe('success');
 		expect(taskData.data?.main).toEqual([[expect.objectContaining({ json: { ok: true } })]]);

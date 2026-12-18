@@ -2001,7 +2001,7 @@ export class WorkflowExecute {
 			});
 
 			for (const node of toSwitch) this.gatewayCreditsFallbackTried.add(node.name);
-			const restore = switchToGatewayCredits(workflow, toSwitch);
+			const restore = switchToGatewayCredits(workflow, executionData, toSwitch);
 			try {
 				const result = await run();
 				if (getErrorItem(result) !== undefined) {
@@ -2027,7 +2027,7 @@ export class WorkflowExecute {
 			}
 		};
 
-		const restoreSwitchedBefore = switchToGatewayCredits(workflow, switchedBefore);
+		const restoreSwitchedBefore = switchToGatewayCredits(workflow, executionData, switchedBefore);
 		try {
 			let result: IRunNodeResponse | EngineRequest;
 			try {

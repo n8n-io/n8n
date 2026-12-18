@@ -1,5 +1,6 @@
 import { isRecord } from '@n8n/utils/is-record';
 import type {
+	IExecuteData,
 	INode,
 	INodeCredentials,
 	INodeCredentialsDetails,
@@ -145,11 +146,17 @@ export function selectFailedCandidates(
 }
 
 /**
- * Switches the opted-in credential slots of the given nodes to Gateway credits.
- * The node objects get a new `credentials` object, so that the stored workflow data
- * keeps the user's own credential. Returns a function that restores them.
+ * Switches the opted-in credential slots of the given nodes to Gateway credits, for this
+ * execution only. The node objects can be shared with other executions of the workflow
+ * (for example from the cache of the published workflow), so they do not change. Instead,
+ * this execution gets copies: in the node map of its `Workflow`, which sub-nodes read, and
+ * on `executionData`, which the root node reads. Returns a function that restores them.
  */
-export function switchToGatewayCredits(workflow: Workflow, nodes: INode[]): () => void {
+export function switchToGatewayCredits(
+	workflow: Workflow,
+	executionData: IExecuteData,
+	nodes: INode[],
+): () => void {
 	const restores: Array<() => void> = [];
 
 	for (const node of nodes) {
@@ -161,13 +168,18 @@ export function switchToGatewayCredits(workflow: Workflow, nodes: INode[]): () =
 			switched[credentialType] = { ...GATEWAY_CREDITS_CREDENTIAL };
 		}
 
-		// The execution stack can hold a copy of the workflow node, so switch both.
-		const targets = new Set([node, workflow.getNode(node.name)].filter((n): n is INode => !!n));
-		for (const target of targets) {
-			const original = target.credentials;
-			target.credentials = switched;
+		const inWorkflow = workflow.nodes[node.name];
+		if (inWorkflow) {
+			workflow.nodes[node.name] = { ...inWorkflow, credentials: switched };
 			restores.push(() => {
-				target.credentials = original;
+				workflow.nodes[node.name] = inWorkflow;
+			});
+		}
+		const executed = executionData.node;
+		if (executed.name === node.name) {
+			executionData.node = { ...executed, credentials: switched };
+			restores.push(() => {
+				executionData.node = executed;
 			});
 		}
 	}
