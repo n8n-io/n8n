@@ -49,12 +49,14 @@ it.each([false, true])(
 		});
 		const secret = view.getByPlaceholderText('Client Secret');
 		expect(secret).toHaveAttribute('type', 'password');
-		expect(secret).toHaveAttribute('autocomplete', 'off');
+		expect(secret).toHaveAttribute('autocomplete', 'new-password');
 		expect(secret).toHaveAttribute('data-bwignore');
 		expect(secret).toHaveAttribute('data-1p-ignore');
 		expect(secret).toHaveAttribute('data-lpignore', 'true');
 		expect(secret).toHaveAttribute('data-form-type', 'other');
-		expect(view.getByPlaceholderText('Client ID')).not.toHaveAttribute('data-bwignore');
+		const clientId = view.getByPlaceholderText('Client ID');
+		expect(clientId).toHaveAttribute('autocomplete', 'off');
+		expect(clientId).not.toHaveAttribute('data-bwignore');
 	},
 );
 

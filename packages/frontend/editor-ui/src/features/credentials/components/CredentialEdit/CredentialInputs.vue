@@ -10,7 +10,7 @@ import ParameterInputExpanded from '@/features/ndv/parameters/components/Paramet
 import { useEnvFeatureFlag } from '@/features/shared/envFeatureFlag/useEnvFeatureFlag';
 import { computed, useId } from 'vue';
 import CredentialOptionsInput from './CredentialOptionsInput.vue';
-import { CREDENTIAL_SECRET_INPUT_ATTRS } from '../../credentials.constants';
+import { CREDENTIAL_SECRET_INPUT_ATTRS } from '@/features/credentials/credentials.constants';
 
 import { N8nInput, N8nInputLabel, N8nNotice, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';

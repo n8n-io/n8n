@@ -1953,7 +1953,7 @@ describe('CredentialEdit', () => {
 			return { credentialsStore, pinia, uiStore };
 		};
 
-		// IAM-1939: A user can click outside the dialog to dismiss a password manager popup.
+		// A user can click outside the dialog to dismiss a password manager popup.
 		test('does not discard an unsaved token when the user clicks the dialog overlay', async () => {
 			const { pinia, uiStore } = setupNewCredential({
 				name: 'testApi',
@@ -2209,6 +2209,25 @@ describe('CredentialEdit', () => {
 
 			return { credentialsStore, uiStore, ...renderResult };
 		};
+
+		test('keeps the OAuth editor open when the user dismisses the connection prompt', async () => {
+			const { findByTestId, uiStore } = setupExistingOAuthCredential();
+			await findByTestId('quick-connect-button');
+			const close = await findByTestId('dialog-close-button');
+
+			confirmMock.mockResolvedValueOnce('close'); // Escape
+			await userEvent.click(close);
+			expect(confirmMock).toHaveBeenCalledWith(
+				expect.any(String),
+				'Close without connecting?',
+				expect.objectContaining({ cancelButtonText: 'Close' }),
+			);
+			expect(uiStore.closeModal).not.toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+
+			confirmMock.mockResolvedValueOnce('cancel'); // Close
+			await userEvent.click(close);
+			expect(uiStore.closeModal).toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+		});
 
 		test('retries loading a saved credential without creating it again', async () => {
 			const credentialType: ICredentialType = {

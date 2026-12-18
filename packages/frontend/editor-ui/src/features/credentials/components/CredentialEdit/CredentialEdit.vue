@@ -602,7 +602,7 @@ async function beforeClose() {
 		const confirmAction = await confirmModal('beforeClose2', undefined, {
 			cancelButtonText: i18n.baseText(`${I18N_PREFIX}.beforeClose2.cancelButtonText`),
 		});
-		keepEditing = confirmAction === MODAL_CONFIRM;
+		keepEditing = confirmAction !== MODAL_CANCEL;
 	}
 
 	if (!keepEditing) {
