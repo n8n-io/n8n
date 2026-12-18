@@ -370,7 +370,7 @@ export interface JsonSchema {
  */
 function variationApplies(
 	variation: BuilderHintVariation,
-	combo: DiscriminatorCombination | undefined,
+	combo: Record<string, string | number | undefined> | undefined,
 ): boolean {
 	const opts = variation.displayOptions;
 
@@ -401,7 +401,7 @@ function emitBuilderHint(
 	lines: string[],
 	indent: string,
 	hint: { propertyHint?: string; extraTypeDefContent?: BuilderHintVariation[] },
-	combo?: DiscriminatorCombination,
+	combo?: Record<string, string | number | undefined>,
 ): void {
 	if (hint.propertyHint) {
 		const safePropertyHint = hint.propertyHint
@@ -440,12 +440,14 @@ function emitNodeHintForCombo(
 	lines: string[],
 	node: NodeTypeDescription,
 	combo: DiscriminatorCombination,
+	version = getHighestVersion(node.version),
 ): void {
 	const hint = getNodeBuilderHint(node);
-	if (!hint?.extraTypeDefContent?.some((v) => variationApplies(v, combo))) return;
+	const context = { ...combo, '@version': version };
+	if (!hint?.extraTypeDefContent?.some((v) => variationApplies(v, context))) return;
 
 	const hintLines: string[] = [`${INDENT}/**`];
-	emitBuilderHint(hintLines, INDENT, { extraTypeDefContent: hint.extraTypeDefContent }, combo);
+	emitBuilderHint(hintLines, INDENT, { extraTypeDefContent: hint.extraTypeDefContent }, context);
 	hintLines.push(`${INDENT} */`);
 	lines.push(...hintLines);
 }
@@ -2848,7 +2850,7 @@ export function generateDiscriminatorFile(
 	}
 	lines.push(`export type ${configName} = {`);
 
-	emitNodeHintForCombo(lines, node, combo);
+	emitNodeHintForCombo(lines, node, combo, version);
 
 	// Discriminator literal fields for this combo.
 	for (const [key, value] of Object.entries(combo)) {
