@@ -169,12 +169,15 @@ export class WorkflowDataProxy {
 	 * @param {boolean} fullItem - If true, always returns the complete item data
 	 * @returns The full execution data or only the json property, depending on workflow 'binaryMode' setting
 	 */
-	private returnExecutionData(data: INodeExecutionData | INodeExecutionData[], fullItem = false) {
-		if (fullItem) return data;
+	private returnExecutionData(
+		data: INodeExecutionData | INodeExecutionData[] | undefined,
+		fullItem = false,
+	) {
+		if (!data || fullItem) return data;
 		if (this.workflow.settings?.binaryMode !== BINARY_MODE_COMBINED) return data;
 
 		if (Array.isArray(data)) {
-			return data.map((i) => i.json);
+			return data.map((i) => i?.json);
 		}
 
 		return data.json;
@@ -680,7 +683,11 @@ export class WorkflowDataProxy {
 							});
 						}
 
-						if (executionData.length <= that.itemIndex) {
+						if (
+							that.itemIndex < 0 ||
+							executionData.length <= that.itemIndex ||
+							!executionData[that.itemIndex]
+						) {
 							throw new ExpressionError(
 								`"${nodeName}" node has ${executionData.length} item(s) but you're trying to access item ${that.itemIndex}`,
 								{
@@ -1360,7 +1367,7 @@ export class WorkflowDataProxy {
 			} else {
 				inputData =
 					that.runExecutionData?.resultData.runData[that.activeNodeName]?.[runIndex].inputOverride;
-				placeholdersDataInputData = inputData?.[NodeConnectionTypes.AiTool]?.[0]?.[itemIndex].json;
+				placeholdersDataInputData = inputData?.[NodeConnectionTypes.AiTool]?.[0]?.[itemIndex]?.json;
 			}
 
 			if (!placeholdersDataInputData) {
@@ -1525,7 +1532,7 @@ export class WorkflowDataProxy {
 										if (nodeRunData.length) {
 											// In the UI preview itemIndex is always 0, but guard against
 											// out-of-bounds access in case that assumption ever changes.
-											if (itemIndex >= nodeRunData.length) {
+											if (itemIndex < 0 || itemIndex >= nodeRunData.length) {
 												throw createExpressionError(
 													`"${nodeName}" node has ${nodeRunData.length} item(s) but expression references item ${itemIndex}`,
 													{ itemIndex },
