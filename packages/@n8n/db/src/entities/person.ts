@@ -55,6 +55,15 @@ export class Person extends User implements IUser {
 	@Column({ type: 'date', nullable: true })
 	lastActiveAt?: Date | null;
 
+	/**
+	 * The analytics user id (lowercase UUIDv7) that PostHog and the cloud
+	 * dashboard share. `null` until the application writes it on first use.
+	 * No DTO can write it.
+	 */
+	@Column({ type: 'uuid', nullable: true })
+	@Index('IDX_user_analytics_user_id', { unique: true, where: '"analyticsUserId" IS NOT NULL' })
+	analyticsUserId: string | null;
+
 	@OneToMany('AuthIdentity', 'user')
 	authIdentities: AuthIdentity[];
 
