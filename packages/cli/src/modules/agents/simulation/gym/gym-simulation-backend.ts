@@ -41,9 +41,6 @@ const HTTP_SCHEMES = new Set(['http:', 'https:']);
 /** A Gym call that does not settle in this time is reported as unavailable. */
 export const GYM_CALL_TIMEOUT_MS = 30_000;
 
-/** A signal that never aborts, for a wait that only a stopped run ends. */
-const NEVER = new AbortController().signal;
-
 /** The test chat world that a fallback reply belongs to. */
 interface FallbackScope {
 	input: OpenWorldInput;
@@ -520,7 +517,8 @@ export class GymSimulationBackend implements SimulationBackend {
 		if (!fallback || !scope) return unserved;
 		let mock: SimulationWorld;
 		try {
-			mock = await untilSettled(this.fallbackWorldOf(world, scope, fallback), call.signal, NEVER);
+			// No deadline: only a stopped run ends this wait.
+			mock = await untilSettled(this.fallbackWorldOf(world, scope, fallback), call.signal);
 		} catch (error) {
 			if (call.signal?.aborted) throw stoppedError();
 			this.logger.warn('The LLM mock did not open a world for a test chat', {
@@ -653,24 +651,25 @@ async function beforeDeadline<T>(work: Promise<T>, run?: AbortSignal): Promise<T
 
 /**
  * Stops waiting for the Gym when the run stops or the deadline passes, even if the Gym ignores
- * the signal. A stopped run wins over a deadline that passes at the same time.
+ * the signal. A stopped run wins over a deadline that passes at the same time. Without a
+ * deadline, only a stopped run ends the wait, and no listener is added for a deadline.
  */
 async function untilSettled<T>(
 	work: Promise<T>,
 	run: AbortSignal | undefined,
-	deadline: AbortSignal,
+	deadline?: AbortSignal,
 ): Promise<T> {
 	return await new Promise<T>((resolve, reject) => {
 		const onStop = () => reject(stoppedError());
 		const onDeadline = () => reject(new OperationalError('The test world did not answer in time.'));
 		run?.addEventListener('abort', onStop, { once: true });
-		deadline.addEventListener('abort', onDeadline, { once: true });
+		deadline?.addEventListener('abort', onDeadline, { once: true });
 		work.then(resolve, reject).finally(() => {
 			run?.removeEventListener('abort', onStop);
-			deadline.removeEventListener('abort', onDeadline);
+			deadline?.removeEventListener('abort', onDeadline);
 		});
 		// The abort event does not fire again for a signal that is already aborted.
 		if (run?.aborted) onStop();
-		else if (deadline.aborted) onDeadline();
+		else if (deadline?.aborted) onDeadline();
 	});
 }
