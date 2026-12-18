@@ -37,28 +37,74 @@ const ENTITIES_BY_DIRECTORY = new Map<string, BaseBranchEntity>(
 	Object.values(BASE_BRANCH_ENTITIES).map((entity) => [entity.directory, entity]),
 );
 
+const SYMLINK_MODE = '120000';
+
+/** The blobs of `git ls-tree -z` output, with their modes and repository paths. */
+function treeBlobs(lsTreeOutput: string): Array<{ path: string; blobSha: string; mode: string }> {
+	return lsTreeOutput.split('\0').flatMap((record) => {
+		const tabIndex = record.indexOf('\t');
+		if (tabIndex === -1) return [];
+		const [mode, objectType, blobSha] = record.slice(0, tabIndex).split(' ');
+		return objectType === 'blob' ? [{ path: record.slice(tabIndex + 1), blobSha, mode }] : [];
+	});
+}
+
+/**
+ * The repository paths of the regular files in `git ls-tree -z` output. A symlink is a blob with
+ * mode 120000. A promotion never writes one, so the index leaves it out. The slice read refuses it.
+ */
+export function repositoryPathsOf(lsTreeOutput: string): string[] {
+	return treeBlobs(lsTreeOutput).flatMap(({ path, mode }) => (mode === SYMLINK_MODE ? [] : [path]));
+}
+
 export function parseBaseBranchFiles(
 	lsTreeOutput: string,
 	options: { exportRoot: string; projectId: string },
 ): PackageFile[] {
-	const files = lsTreeOutput.split('\0').flatMap((record) => {
-		const tabIndex = record.indexOf('\t');
-		if (tabIndex === -1) return [];
-		const [, objectType, blobSha] = record.slice(0, tabIndex).split(' ');
-		return objectType === 'blob' ? [{ path: record.slice(tabIndex + 1), blobSha }] : [];
-	});
-	return parsePackageFiles(files, {
+	return parsePackageFiles(treeBlobs(lsTreeOutput), {
 		exportRoot: options.exportRoot,
 		projectIds: [options.projectId],
 	});
 }
 
+/**
+ * Whether a path in the package belongs to the slice of one project: the directory of the
+ * project, and every path outside `projects/`.
+ */
+export function isInProjectSlice(packagePath: string, projectId: string): boolean {
+	const [first, second] = packagePath.split('/');
+	if (first !== BASE_BRANCH_ENTITIES.projects.directory || second === undefined) return true;
+	return entityIdOfSegment(second) === projectId;
+}
+
+/**
+ * The ids of the credentials that the repository paths hold in the folder of a project other
+ * than `projectId`. A slice of `projectId` leaves out these files.
+ */
+export function credentialIdsOfOtherProjects(
+	repositoryPaths: Iterable<string>,
+	{ exportRoot, projectId }: { exportRoot: string; projectId: string },
+): Set<string> {
+	const files = parsePackageFiles(
+		[...repositoryPaths].map((path) => ({ path, blobSha: '' })),
+		{ exportRoot },
+	);
+	return new Set(
+		files
+			.filter(
+				(file) => file.type === 'credential' && file.projectId && file.projectId !== projectId,
+			)
+			.map(({ entityId }) => entityId),
+	);
+}
+
+/** Without `projectIds`, it keeps the files of every project. */
 export function parsePackageFiles(
-	packageFiles: Array<{ path: string; blobSha: string }>,
-	{ exportRoot, projectIds }: { exportRoot: string; projectIds: readonly string[] },
+	packageFiles: Iterable<{ path: string; blobSha: string }>,
+	{ exportRoot, projectIds }: { exportRoot: string; projectIds?: readonly string[] },
 ): PackageFile[] {
 	const { projects, folders } = BASE_BRANCH_ENTITIES;
-	const wanted = new Set(projectIds);
+	const wanted = projectIds && new Set(projectIds);
 	const files: PackageFile[] = [];
 	const rootPrefix = `${exportRoot}/`;
 
@@ -70,7 +116,7 @@ export function parsePackageFiles(
 
 		const projectId = segments[0] === projects.directory ? entityIdOfSegment(segments[1]) : null;
 		if (projectId !== null) {
-			if (!wanted.has(projectId)) continue;
+			if (wanted && !wanted.has(projectId)) continue;
 		} else if (!BASE_BRANCH_DIRECTORIES.includes(segments[0])) {
 			continue;
 		}

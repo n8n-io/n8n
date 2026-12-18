@@ -1568,7 +1568,11 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 			Container.set(AgentPlanService, mock<AgentPlanService>());
 
 			const backgroundRunner = mock<SubAgentBackgroundRunner>();
-			backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+			backgroundRunner.spawn.mockResolvedValue({
+				status: 'started',
+				jobId: 'job-1',
+				childThreadId: 'job-thread-1',
+			});
 			Container.set(SubAgentBackgroundRunner, backgroundRunner);
 
 			try {
@@ -1691,7 +1695,11 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 			handle,
 		});
 		const backgroundRunner = mock<SubAgentBackgroundRunner>();
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		Container.set(SubAgentBackgroundRunner, backgroundRunner);
 		const service = makeReconstructionService({
 			agentSandboxRuntimeService: mock<AgentSandboxRuntimeService>({ isEnabled: () => true }),
@@ -1750,7 +1758,11 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 		Container.get(AgentsConfig).backgroundTasksEnabled = true;
 		const principalHash = hashAgentSandboxPrincipal({ type: 'n8n-user', userId: 'user-1' });
 		const backgroundRunner = mock<SubAgentBackgroundRunner>();
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		Container.set(SubAgentBackgroundRunner, backgroundRunner);
 		const service = makeReconstructionService();
 

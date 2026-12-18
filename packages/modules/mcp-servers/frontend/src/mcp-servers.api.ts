@@ -11,6 +11,7 @@ import type {
 	McpServerConnectionsResponse,
 	McpServerDetailResponse,
 	McpServerListItem,
+	McpServerPublishEventResponse,
 	McpServerResponse,
 	McpServerShare,
 	McpServerShareClickClient,
@@ -28,9 +29,12 @@ import type {
 	McpServerToolDraftResponse,
 	McpServerToolDraftSource,
 	McpServerToolResponse,
+	McpServerVersionResponse,
 	McpServerWorkflowToolDraftResponse,
 	McpServersSettingsDto,
+	NameMcpServerVersionDto,
 	PublishMcpServerDto,
+	RestoreMcpServerVersionDto,
 	UpdateMcpServerDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
@@ -122,6 +126,83 @@ export async function publishMcpServer(
 		context,
 		'POST',
 		`${serverPath(projectId, serverId)}/publish`,
+		body,
+	);
+}
+
+export async function revertMcpServer(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	draftVersionId: string,
+): Promise<McpServerResponse> {
+	const query = new URLSearchParams({ draftVersionId });
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/revert?${query}`,
+	);
+}
+
+export async function unpublishMcpServer(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerResponse> {
+	return await makeRestApiRequest(context, 'POST', `${serverPath(projectId, serverId)}/unpublish`);
+}
+
+export async function listMcpServerVersions(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	offset: number,
+): Promise<{ items: McpServerVersionResponse[]; total: number }> {
+	return await makeRestApiRequest(context, 'GET', `${serverPath(projectId, serverId)}/versions`, {
+		offset,
+	});
+}
+
+export async function listMcpServerPublishEvents(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	offset: number,
+): Promise<{ items: McpServerPublishEventResponse[]; total: number }> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/publish-events`,
+		{ offset },
+	);
+}
+
+export async function nameMcpServerVersion(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	versionId: string,
+	body: NameMcpServerVersionDto,
+): Promise<void> {
+	await makeRestApiRequest(
+		context,
+		'PATCH',
+		`${serverPath(projectId, serverId)}/versions/${versionId}`,
+		body,
+	);
+}
+
+export async function restoreMcpServerVersion(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	versionId: string,
+	body: RestoreMcpServerVersionDto,
+): Promise<McpServerResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/versions/${versionId}/restore`,
 		body,
 	);
 }

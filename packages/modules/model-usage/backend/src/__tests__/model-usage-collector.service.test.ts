@@ -1,5 +1,6 @@
 import type { ModelUsageRecord } from '@n8n/ai-utilities/model-usage';
 import type { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { QueryFailedError } from '@n8n/typeorm';
 import type { Mock } from 'vitest';
 
@@ -46,6 +47,7 @@ describe('ModelUsageCollector', () => {
 	};
 	let executionPublishers: { publishersOf: Mock<ExecutionPublishers['publishersOf']> };
 	let collector: ModelUsageCollector;
+	let eventService: EventService;
 	const logger = { warn: vi.fn(), error: vi.fn(), scoped: vi.fn() };
 	logger.scoped.mockReturnValue(logger);
 
@@ -59,10 +61,12 @@ describe('ModelUsageCollector', () => {
 		executionPublishers = { publishersOf: vi.fn().mockResolvedValue(new Map()) };
 		logger.warn.mockClear();
 		logger.error.mockClear();
+		eventService = new EventService();
 		collector = new ModelUsageCollector(
 			repository as unknown as ModelUsageRepository,
 			executionPublishers as unknown as ExecutionPublishers,
 			logger as unknown as Logger,
+			eventService,
 		);
 		collector.start();
 	});
@@ -347,5 +351,120 @@ describe('ModelUsageCollector', () => {
 		finishInsert();
 		await executionEnd;
 		expect(insertedRows().map((row) => row.callId)).toEqual(['call-1']);
+	});
+
+	describe('health metrics', () => {
+		/** The payloads of one event, in order. */
+		const emitted = (event: string) => {
+			const payloads: unknown[] = [];
+			eventService.on(event as 'model-usage-call-captured', (payload) => payloads.push(payload));
+			return payloads;
+		};
+
+		it('reports each captured call with its caller and its capture point', () => {
+			const captured = emitted('model-usage-call-captured');
+
+			collector.write(record('call-1'));
+			collector.write(
+				record('call-2', { capturedBy: 'http', context: { callerType: 'agent', agentId: 'a-1' } }),
+			);
+
+			expect(captured).toEqual([
+				{ callerType: 'node', capturedBy: 'langchain' },
+				{ callerType: 'agent', capturedBy: 'http' },
+			]);
+		});
+
+		it('counts a record without a context or a capture point as unknown, and never throws', async () => {
+			const captured = emitted('model-usage-call-captured');
+			const withoutContext = { ...record('broken'), context: undefined };
+			const { capturedBy: _, ...withoutCapturePoint } = record('call-1');
+
+			expect(() => collector.write(withoutContext as unknown as ModelUsageRecord)).not.toThrow();
+			collector.write(withoutCapturePoint);
+			await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+
+			expect(captured).toEqual([
+				{ callerType: 'unknown', capturedBy: 'langchain' },
+				{ callerType: 'node', capturedBy: 'unknown' },
+			]);
+			expect(collector.malformedRecords).toBe(1);
+			// The label is only for the metric: the row keeps no capture point.
+			expect(insertedRows()).toEqual([
+				expect.objectContaining({ callId: 'call-1', capturedBy: null }),
+			]);
+		});
+
+		it('reports the written rows and how many of them have no price', async () => {
+			const written = emitted('model-usage-rows-written');
+
+			collector.write(record('call-1'));
+			collector.write(record('call-2'));
+			await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+
+			expect(written).toEqual([{ count: 2, unpriced: 2 }]);
+		});
+
+		it('reports a failed write, and the rows when the retry stores them', async () => {
+			const failed = emitted('model-usage-write-failed');
+			const written = emitted('model-usage-rows-written');
+			repository.insertIgnoringDuplicates
+				.mockRejectedValueOnce(new Error('database down'))
+				.mockResolvedValue(undefined);
+
+			collector.write(record('call-1'));
+			await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+
+			expect(failed).toHaveLength(1);
+			expect(written).toEqual([]);
+
+			await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+
+			expect(written).toEqual([{ count: 1, unpriced: 1 }]);
+		});
+
+		it('reports the records dropped because the buffer is full', async () => {
+			const dropped = emitted('model-usage-records-dropped');
+			repository.insertIgnoringDuplicates.mockReturnValue(new Promise(() => {}));
+			for (let i = 0; i < 500; i++) collector.write(record(`batch-${i}`));
+			await vi.advanceTimersByTimeAsync(0);
+
+			for (let i = 0; i < 20_002; i++) collector.write(record(`wait-${i}`));
+
+			expect(dropped).toEqual([{ reason: 'buffer_full' }, { reason: 'buffer_full' }]);
+		});
+
+		it('keeps capturing and writing when a metrics listener throws', async () => {
+			const fail = () => {
+				throw new Error('listener failed');
+			};
+			eventService.on('model-usage-call-captured', fail);
+			eventService.on('model-usage-rows-written', fail);
+
+			expect(() => collector.write(record('call-1'))).not.toThrow();
+			await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+			await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+
+			// The stored rows are not taken for a failed write, so they are not written again.
+			expect(repository.insertIgnoringDuplicates).toHaveBeenCalledTimes(1);
+			expect(insertedRows().map((row) => row.callId)).toEqual(['call-1']);
+			expect(logger.error).not.toHaveBeenCalled();
+		});
+
+		it('reports the records that cannot be stored, and the rows written beside them', async () => {
+			const dropped = emitted('model-usage-records-dropped');
+			const written = emitted('model-usage-rows-written');
+			repository.insertIgnoringDuplicates.mockImplementation(async (rows) => {
+				if (rows.some((row) => row.callId === 'refused')) throw refusedRowError();
+			});
+
+			collector.write(record('broken', { finishedAt: new Date('not a date') }));
+			collector.write(record('call-1'));
+			collector.write(record('refused'));
+			await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+
+			expect(dropped).toEqual([{ reason: 'unstorable' }, { reason: 'unstorable' }]);
+			expect(written).toEqual([{ count: 1, unpriced: 1 }]);
+		});
 	});
 });

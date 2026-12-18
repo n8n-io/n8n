@@ -9,6 +9,13 @@ const cadenceSchema = z.coerce.number().positive().finite();
 @Config
 export class InsightsConfig {
 	/**
+	 * Set to true to calculate hourly Insights from the execution ledger. If you disable the
+	 * ledger, n8n collects raw data instead. Use the same setting on all main and webhook instances.
+	 */
+	@Env('N8N_INSIGHTS_USE_EXECUTION_LEDGER')
+	useExecutionLedger: boolean = false;
+
+	/**
 	 * The interval in minutes at which the insights data should be compacted.
 	 * Default: 60
 	 */
