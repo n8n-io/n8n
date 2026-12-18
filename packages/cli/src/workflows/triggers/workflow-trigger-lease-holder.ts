@@ -216,38 +216,27 @@ export class WorkflowTriggerLeaseHolder
 	private async loadLeasedTrigger(
 		lease: Lease<LeaseTransaction, typeof WORKFLOW_TRIGGER_LEASE_KIND>,
 	) {
+		const notHoldable = (message: string) =>
+			new UnexpectedError(message, { extra: { ...lease.key } });
+
 		const [row] = await this.repository.findByPositions([lease.key]);
-		if (!row) {
-			throw new UnexpectedError('Workflow trigger registration no longer exists', {
-				extra: { ...lease.key },
-			});
-		}
+		if (!row) throw notHoldable('Workflow trigger registration no longer exists');
 		if (row.registrationId !== lease.data.registrationId) {
-			throw new UnexpectedError('Workflow trigger registration was replaced', {
-				extra: { ...lease.key },
-			});
+			throw notHoldable('Workflow trigger registration was replaced');
 		}
 		// The row's versionId is not read: a republish that leaves the node unchanged keeps it stale.
 		const { workflowId, nodeId } = row;
-		const extra = { workflowId, nodeId };
 
 		const published = await this.publishedDataService.getPublishedWorkflowData(workflowId);
-		if (!published) {
-			throw new UnexpectedError('Workflow has no published version', { extra });
-		}
+		if (!published) throw notHoldable('Workflow has no published version');
 		const { workflow: dbWorkflow, publishedVersion } = published;
 		const workflow = createTriggerWorkflow(dbWorkflow, publishedVersion, this.nodeTypes);
 
 		const node = dbWorkflow.nodes.find((candidate) => candidate.id === nodeId);
-		if (!node) {
-			throw new UnexpectedError('Published version has no such trigger node', { extra });
-		}
-		if (node.disabled) {
-			throw new UnexpectedError('Trigger node is disabled in the published version', { extra });
-		}
-		if (!this.policy.isLeased(node)) {
-			throw new UnexpectedError('Trigger node is no longer a leased trigger', { extra });
-		}
+		if (!node) throw notHoldable('Published version has no such trigger node');
+		if (node.disabled) throw notHoldable('Trigger node is disabled in the published version');
+		if (!this.policy.isLeased(node))
+			throw notHoldable('Trigger node is no longer a leased trigger');
 
 		return { dbWorkflow, workflow, workflowId, nodeId };
 	}
