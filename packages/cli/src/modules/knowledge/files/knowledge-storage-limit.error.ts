@@ -74,3 +74,8 @@ export function agentsStorageLimitError(
 		{ limit: 'storage', scope: 'agents', limitBytes, agents },
 	);
 }
+
+/** The text of the error result that a knowledge tool returns to the model. It is not thrown. */
+export function knowledgeOffOverLimitMessage(limitBytes: number): string {
+	return `Knowledge is off: this agent is over its ${formatMbOrGb(limitBytes)} storage limit. Remove files or collections to use it.`;
+}

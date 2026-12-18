@@ -8,7 +8,11 @@ import type { KnowledgeCollectionAgent } from '../knowledge-collection-usage';
 import { KnowledgeCollectionUsageProxy } from '../knowledge-collection-usage-proxy';
 import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
 import { KnowledgeFileRepository } from '../repositories/knowledge-file.repository';
-import { agentsStorageLimitError, agentStorageLimitError } from './knowledge-storage-limit.error';
+import {
+	agentsStorageLimitError,
+	agentStorageLimitError,
+	knowledgeOffOverLimitMessage,
+} from './knowledge-storage-limit.error';
 
 /**
  * The storage of an agent is its own files plus the files of each collection that it
@@ -38,6 +42,13 @@ export class KnowledgeStorageUsageService {
 	/** Exactly at the limit is not over it. */
 	async isOverLimit(agentId: string, ctx: OperationContext): Promise<boolean> {
 		return (await this.getAgentUsedBytes(agentId, ctx)) > this.config.maxTotalSizeBytes;
+	}
+
+	/** The error text that knowledge tools give the model while the agent is over its limit. */
+	async getOverLimitMessage(agentId: string, ctx: OperationContext): Promise<string | undefined> {
+		return (await this.isOverLimit(agentId, ctx))
+			? knowledgeOffOverLimitMessage(this.config.maxTotalSizeBytes)
+			: undefined;
 	}
 
 	/** The agents that use the collection and are not archived. */

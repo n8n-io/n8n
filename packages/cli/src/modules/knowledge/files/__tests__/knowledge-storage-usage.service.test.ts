@@ -213,6 +213,27 @@ describe('KnowledgeStorageUsageService', () => {
 		});
 	});
 
+	describe('getOverLimitMessage', () => {
+		it('gives the message for the model while the agent is over its limit', async () => {
+			const { service, fileRepository } = makeService();
+			fileRepository.getKnowledgeTotalsByAgentIds.mockResolvedValue(
+				ownTotals(['agent-1', LIMIT_BYTES + 1]),
+			);
+
+			await expect(service.getOverLimitMessage('agent-1', ctx)).resolves.toMatch(
+				/^Knowledge is off: this agent is over its .* storage limit\./,
+			);
+		});
+
+		it('gives no message exactly at the limit', async () => {
+			const { service, fileRepository } = makeService();
+			fileRepository.getKnowledgeTotalsByAgentIds.mockResolvedValue(
+				ownTotals(['agent-1', LIMIT_BYTES]),
+			);
+
+			await expect(service.getOverLimitMessage('agent-1', ctx)).resolves.toBeUndefined();
+		});
+	});
 	describe('assertAgentHasRoomForFiles', () => {
 		it('accepts an addition that reaches the limit exactly', async () => {
 			const { service, fileRepository } = makeService();

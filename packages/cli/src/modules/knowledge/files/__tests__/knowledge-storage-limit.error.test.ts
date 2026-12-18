@@ -3,6 +3,7 @@ import {
 	agentStorageLimitError,
 	collectionStorageLimitError,
 	KnowledgeStorageLimitError,
+	knowledgeOffOverLimitMessage,
 } from '../knowledge-storage-limit.error';
 
 const MB = 1024 * 1024;
@@ -120,6 +121,14 @@ describe('KnowledgeStorageLimitError', () => {
 
 			expect(error.message).toBe('This upload puts 6 agents over their 1.5 GB storage limit.');
 			expect(error.meta).toEqual({ limit: 'storage', scope: 'agents', limitBytes, agents });
+		});
+	});
+
+	describe('knowledgeOffOverLimitMessage', () => {
+		it('names the limit', () => {
+			expect(knowledgeOffOverLimitMessage(limitBytes)).toBe(
+				'Knowledge is off: this agent is over its 1.5 GB storage limit. Remove files or collections to use it.',
+			);
 		});
 	});
 });
