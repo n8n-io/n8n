@@ -221,7 +221,6 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 						<N8nText size="small" color="text-light">{{ group.description }}</N8nText>
 					</div>
 					<PermissionDropdown
-						:class="$style.permissionSelect"
 						:model-value="categories[group.category]"
 						:custom="hasCategoryOverrides(group.category)"
 						:disabled="isCategoryDisabled(group.tools)"
@@ -259,14 +258,15 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 								{{ tool.description }}
 							</N8nText>
 						</div>
-						<N8nSelect2
-							:class="$style.permissionSelect"
-							:model-value="toolPermissions[tool.id] ?? categories[group.category]"
-							:items="permissionOptions"
-							size="small"
-							:disabled="arePermissionsDisabled"
-							@update:model-value="onToolChange(tool.id, group.category, $event)"
-						/>
+						<div :class="$style.permissionSelect">
+							<N8nSelect2
+								:model-value="toolPermissions[tool.id] ?? categories[group.category]"
+								:items="permissionOptions"
+								size="small"
+								:disabled="arePermissionsDisabled"
+								@update:model-value="onToolChange(tool.id, group.category, $event)"
+							/>
+						</div>
 					</div>
 				</div>
 			</div>
@@ -399,7 +399,6 @@ function isCategoryDisabled(tools: McpServerTool[]): boolean {
 }
 
 .permissionSelect {
-	flex: 0 0 auto;
-	width: auto;
+	width: 140px;
 }
 </style>
