@@ -1,0 +1,27 @@
+scripts/i18n/extract-node-translations/extract-node-translations.test.mjs
+  s_7a3145f219cab7::t_e9baf4b16bd74e 69,193-198
+  s_7a3145f219cab7::t_a5c6d611a7a4a6 2-12,14,16,18-21,42-68,70-107,154-170,172,183-192,199-205,207,218-254,256,268-279,281-282,286,290-295,297,304,306,313-315,317,321-332,334-336,340,342-345,349,351,355-363,365,374-377,379,398,403,406-411,415,420,424,428,430-433,436,439-440,445-453,456-457,462-467,476,486,598-599,601,604-610,612,615-622,624-627,629,633-641,645-654,656,664-671,675,683-686,704-708,711-717,719,732-735,739,742,748-749,751-752,755-756,758-760,765-767,769-780,782-783,786,788-790,793-800,802-803,806,808-826,828,831-833
+  s_7a3145f219cab7::t_03e0e255736f9c 470-475,477-485,487-584
+  s_7a3145f219cab7::t_1fdd3136ef1c26 468-469
+scripts/i18n/extract-node-translations/extract-node-translations.lib.mjs
+  s_7a3145f219cab7::t_b35368c5a44a43 174-177,200-279
+  s_7a3145f219cab7::t_a5cc6c04fb01d2 280
+scripts/i18n/extract-node-translations/README.md
+  s_7a3145f219cab7::t_47b08b2bf1dc22 72-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2622521f48d757fda425653dbd773a9badbaf0a0",
+  "prompts": {},
+  "sessions": {
+    "s_7a3145f219cab7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b0460607-f54b-4bb5-9909-ae40619fd996",
+        "model": "unknown"
+      },
+      "human_author": "Sam Wooler <swooler592@gmail.com>"
+    }
+  }
+}

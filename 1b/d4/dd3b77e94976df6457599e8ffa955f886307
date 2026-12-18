@@ -1,0 +1,37 @@
+packages/@n8n/n8n-node-codegen/src/types.ts
+  s_3f031a4b8f98db::t_260f3ca58ef4ec 11
+packages/@n8n/api-types/src/dto/otel/otel-settings-public.openapi.ts
+  s_3f031a4b8f98db::t_95c931aae902ba 11,38,52,64,84,89-90
+packages/@n8n/api-types/src/dto/public-api-rate-limit-settings/rate-limit-settings-public.dto.ts
+  s_3f031a4b8f98db::t_95c931aae902ba 11,16,22,28,34
+packages/@n8n/api-types/src/dto/otel/otel-test-trace-public.openapi.ts
+  s_3f031a4b8f98db::t_95c931aae902ba 23,28
+packages/@n8n/api-types/src/dto/security-settings/security-policy-public.openapi.ts
+  s_3f031a4b8f98db::t_f56942ec4cf860 44
+  s_3f031a4b8f98db::t_95c931aae902ba 5,9,29
+packages/@n8n/n8n-node-codegen/src/__tests__/build-properties.test.ts
+  s_3f031a4b8f98db::t_843e60140ecf6c 346-381
+  s_3f031a4b8f98db::t_ea0db6bd6fc04d 382-402
+packages/@n8n/n8n-node-codegen/src/build-properties.ts
+  s_3f031a4b8f98db::t_260f3ca58ef4ec 70-75,320-324
+packages/nodes-base/nodes/N8n/v2/overrides.ts
+  s_3f031a4b8f98db::t_117ebd94cef8c2 258,274
+  s_3f031a4b8f98db::t_b63fa89d88bc0b 269-272
+  s_3f031a4b8f98db::t_4ed4305359e0f3 259-262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "1bd4dd3b77e94976df6457599e8ffa955f886307",
+  "prompts": {},
+  "sessions": {
+    "s_3f031a4b8f98db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7efaa99f-9e18-4d6e-9569-03e596b75b2d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
