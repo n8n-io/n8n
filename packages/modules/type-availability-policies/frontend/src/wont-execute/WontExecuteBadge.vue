@@ -34,6 +34,7 @@ const accessibleName = computed(() =>
 		</template>
 		<N8nBadge
 			variant="warning"
+			leading-icon="triangle-alert"
 			tabindex="0"
 			role="img"
 			:aria-label="accessibleName"

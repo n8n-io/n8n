@@ -19,6 +19,7 @@ describe('WontExecuteBadge', () => {
 			"Won't execute: Restricted node and Credential needs setup",
 		);
 		expect(badge).toHaveAttribute('tabindex', '0');
+		expect(badge.querySelector('[data-icon="triangle-alert"]')).toBeInTheDocument();
 	});
 
 	it('lists each cause in the tooltip', async () => {
