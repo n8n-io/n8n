@@ -182,6 +182,7 @@ describe('withBudgetGuardrail', () => {
 			callId,
 			model: 'openai/gpt-4o-mini',
 			source: 'turn' as const,
+			input: '',
 		});
 		const usage = (cost: number) => ({
 			promptTokens: 1,
@@ -291,7 +292,7 @@ describe('withBudgetGuardrail', () => {
 		if (!hook?.after) throw new Error('Expected a budget guardrail hook');
 
 		await hook.after(
-			{ callId: 'call-1', model: 'openai/gpt-4o-mini', source: 'turn' },
+			{ callId: 'call-1', model: 'openai/gpt-4o-mini', source: 'turn', input: '' },
 			{ promptTokens: 1, completionTokens: 1, totalTokens: 2, cost: 17 },
 		);
 
@@ -314,7 +315,7 @@ describe('withBudgetGuardrail', () => {
 		if (!hook?.after) throw new Error('Expected a budget guardrail hook');
 
 		await hook.after(
-			{ callId: 'call-1', model: 'openai/gpt-4o-mini', source: 'turn' },
+			{ callId: 'call-1', model: 'openai/gpt-4o-mini', source: 'turn', input: '' },
 			{ promptTokens: 1, completionTokens: 1, totalTokens: 2, cost: 17 },
 		);
 
@@ -333,7 +334,7 @@ describe('withBudgetGuardrail', () => {
 		if (!hook?.after) throw new Error('Expected a budget guardrail hook');
 
 		await hook.after(
-			{ callId: 'call-1', model: 'openai/gpt-4o-mini', source: 'turn' },
+			{ callId: 'call-1', model: 'openai/gpt-4o-mini', source: 'turn', input: '' },
 			{ promptTokens: 1, completionTokens: 1, totalTokens: 2, cost: 20 },
 		);
 

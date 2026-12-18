@@ -4,7 +4,8 @@ import type { WorkflowExecuteMode, WorkflowExecutionSource } from 'n8n-workflow'
 type RunFacts = {
 	executionId: string;
 	workflowId: string;
-	workflowName: string;
+	/** Unset for an inline sub-workflow whose JSON has no name. The writer stores an empty name. */
+	workflowName?: string;
 	mode: WorkflowExecuteMode;
 	/** Unset for a regular run. The writer stores `none`. */
 	source?: WorkflowExecutionSource;

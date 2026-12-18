@@ -316,5 +316,36 @@ test.describe(
 				await expect(n8n.canvas.nodeCreator.getRestrictedItem(POSTGRES.name)).toBeVisible();
 			});
 		});
+
+		test.describe('a workflow shared with a user outside its project', () => {
+			test('should show the type the home project blocks as restricted to that user', async ({
+				api,
+				n8n,
+			}) => {
+				const { id: projectId } = await api.projects.createProject();
+				const workflow = await api.workflows.createWorkflow(scheduleToNoOpWorkflow(), projectId);
+				await api.nodeTypePolicies.setProjectPolicy(projectId, {
+					rules: [rule('deny', NO_OP.type)],
+					defaultAction: 'allow',
+				});
+
+				const member = await api.publicApi.createUser({
+					email: `member-${nanoid()}@test.com`,
+					firstName: 'Shared',
+					lastName: 'Editor',
+				});
+				const memberApi = await api.createApiForUser(member);
+				const memberProject = await memberApi.projects.getMyPersonalProject();
+				await api.workflows.shareWorkflow(workflow.id, [memberProject.id]);
+
+				const memberN8n = await n8n.start.withUser(member);
+				await memberN8n.navigate.toWorkflow(workflow.id);
+				await expect(memberN8n.canvas.nodeRestrictedBadge(NO_OP.name)).toBeVisible();
+
+				await memberN8n.canvas.nodeCreator.open();
+				await memberN8n.canvas.nodeCreator.searchFor('No Operation');
+				await expect(memberN8n.canvas.nodeCreator.getRestrictedItem(NO_OP.name)).toBeVisible();
+			});
+		});
 	},
 );

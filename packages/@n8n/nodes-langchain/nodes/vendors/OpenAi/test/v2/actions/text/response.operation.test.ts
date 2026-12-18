@@ -4,7 +4,7 @@ import type { IExecuteFunctions, INode } from 'n8n-workflow';
 import { NodeOperationError, requestPath } from 'n8n-workflow';
 import type { Mocked, MockedFunction } from 'vitest';
 import { mock, mockDeep } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { getConnectedTools } from '@utils/helpers';
 

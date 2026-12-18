@@ -336,11 +336,6 @@ onMounted(() => {
 <style lang="scss" module="shared" src="../styles/sso-form.module.scss" />
 
 <style lang="scss" module>
-/* Collapse the layout's own top inset; the settings shell already pads the page top. */
-.layout {
-	padding-top: 0;
-}
-
 /* On a full-width page the header lines up with the cards instead of a centered column. */
 .layout .header {
 	max-width: none;

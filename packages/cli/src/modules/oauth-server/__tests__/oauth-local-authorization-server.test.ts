@@ -116,8 +116,8 @@ describe('OAuthServerLocalAuthorizationServer', () => {
 
 			await expect(server.isAccessTokenActive('live')).resolves.toBe(true);
 			await expect(server.isAccessTokenActive('revoked')).resolves.toBe(false);
-			expect(accessTokens.isActive).toHaveBeenNthCalledWith(1, 'live');
-			expect(accessTokens.isActive).toHaveBeenNthCalledWith(2, 'revoked');
+			expect(accessTokens.isActive).toHaveBeenNthCalledWith(1, 'live', {});
+			expect(accessTokens.isActive).toHaveBeenNthCalledWith(2, 'revoked', {});
 		});
 	});
 });

@@ -22,6 +22,8 @@ export function toBackgroundJobsResponse(
 			id: job.id,
 			title: scrubSecretsInText(job.title),
 			kind: job.kind,
+			...(job.subAgentId ? { subAgentId: job.subAgentId } : {}),
+			...(job.childThreadId ? { childThreadId: job.childThreadId } : {}),
 			status: job.status,
 			...(job.planId && job.planTaskId
 				? { planTask: { planId: job.planId, planTaskId: job.planTaskId } }
@@ -32,6 +34,16 @@ export function toBackgroundJobsResponse(
 						approval: {
 							...job.approval,
 							suspendPayload: redactDeep(job.approval.suspendPayload, {
+								redactSensitiveKeys: true,
+							}).value,
+						},
+					}
+				: {}),
+			...(job.userAction
+				? {
+						userAction: {
+							...job.userAction,
+							suspendPayload: redactDeep(job.userAction.suspendPayload, {
 								redactSensitiveKeys: true,
 							}).value,
 						},

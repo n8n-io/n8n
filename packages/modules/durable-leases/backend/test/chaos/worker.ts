@@ -19,6 +19,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { KIND } from './types';
 import { DatabaseLeaseProvider } from '../../src/database-lease-provider';
+import { LeaseMetricsSink } from '../../src/lease-metrics-sink';
 import { systemClock } from '../../src/lease-session-manager';
 
 const WRITE_INTERVAL_MS = 100;
@@ -54,6 +55,7 @@ async function main(): Promise<void> {
 		bootId,
 		clock: systemClock,
 		logger: Container.get(Logger),
+		metrics: Container.get(LeaseMetricsSink).resolve(),
 	});
 
 	provider.registerSource(KIND, {

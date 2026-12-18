@@ -9,6 +9,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   # Shared build so the Turbo remote cache is warm before any test job starts.
   # Downstream jobs call setup-nodejs with the default build-command and get
