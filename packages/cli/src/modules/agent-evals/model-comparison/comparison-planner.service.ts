@@ -304,8 +304,10 @@ export class ModelComparisonPlanner {
 		});
 		const goal = result.goal?.trim();
 		if (!goal) return { reason: result.reason ?? 'No goal was found for this session.' };
-		await this.goldCases.setGoalIfEmpty(item.goldCaseId, goal);
-		return { goal };
+		if (await this.goldCases.setGoalIfEmpty(item.goldCaseId, goal)) return { goal };
+		// A user saved a goal while the check ran. The goal of the user wins.
+		const stored = await this.goldCases.findGoalsByThreads(agentId, [item.threadId]);
+		return { goal: stored.get(item.threadId) ?? goal };
 	}
 
 	/**

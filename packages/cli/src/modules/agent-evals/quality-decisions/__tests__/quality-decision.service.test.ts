@@ -146,6 +146,17 @@ describe('QualityDecisionService', () => {
 			});
 		});
 
+		it('drops a dismissal that the first publish of the agent supersedes', async () => {
+			comparisons.listByAgent.mockResolvedValue([comparisonRow()]);
+			publishHistory.listActivations.mockResolvedValue([
+				activation('2026-01-03T00:00:00Z', 'openrouter/amazon/nova', 'c2'),
+				activation('2026-01-04T00:00:00Z', 'openai/gpt-4o', 'c1'),
+			]);
+			dismissals.listByAgent.mockResolvedValue([dismissalRow()]);
+
+			expect((await service.list('p-1', 'agent-1')).dismissals).toEqual([]);
+		});
+
 		it('checks the agent first', async () => {
 			agents.existsByIdAndProjectId.mockResolvedValue(false);
 

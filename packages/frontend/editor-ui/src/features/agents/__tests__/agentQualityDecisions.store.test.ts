@@ -75,6 +75,25 @@ describe('useAgentQualityDecisionsStore', () => {
 		expect(store.publishedFor('openrouter/amazon/nova@c2')).toBeUndefined();
 	});
 
+	it('drops an older response of the same agent that returns after a newer one', async () => {
+		let answerFirst: (value: QualityDecisions) => void = () => {};
+		getQualityDecisions
+			.mockReturnValueOnce(
+				new Promise<QualityDecisions>((resolve) => {
+					answerFirst = resolve;
+				}),
+			)
+			.mockResolvedValueOnce(decisions);
+		const store = useAgentQualityDecisionsStore();
+
+		const first = store.load('project-1', 'agent-1');
+		await store.load('project-1', 'agent-1');
+		answerFirst({ published: [], dismissals: [] });
+		await first;
+
+		expect(store.dismissalFor('openai/gpt@c1', 'openrouter/amazon/nova@c2')).toEqual(dismissal);
+	});
+
 	it('dismisses a model and reloads', async () => {
 		dismissModel.mockResolvedValue(undefined);
 		getQualityDecisions.mockResolvedValue(decisions);
