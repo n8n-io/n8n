@@ -80,7 +80,7 @@ import {
 	encodeAgentSandboxHostMetadata,
 	hashAgentSandboxPrincipal,
 } from '../agent-sandbox-principal';
-import { N8N_CHAT_PRODUCTION_SOURCE } from '../utils/agent-thread-access';
+import { N8N_CHAT_PRODUCTION_SOURCE, PUBLIC_API_SOURCE } from '../utils/agent-thread-access';
 import type { AgentSandboxRuntimeService } from '../agent-sandbox-runtime.service';
 import { AgentWakeService } from '../background/agent-wake.service';
 import { SubAgentBackgroundRunner } from '../background/sub-agent-background-runner';
@@ -6070,6 +6070,48 @@ describe('resumeInterruptedExecution', () => {
 				integrationType: 'slack',
 			}),
 		);
+	});
+
+	it.each([
+		{ source: PUBLIC_API_SOURCE, owner: userId, scope: 'user' as const },
+		{ source: 'webhook', owner: null, scope: 'project' as const },
+	])('disables background tasks for a recovered $source run', async ({ source, owner, scope }) => {
+		const { service, executionService, checkpointStorage, runtimeCacheService, userRepository } =
+			makeService();
+		executionService.findExecutionById.mockResolvedValueOnce(fullExecution(source) as never);
+		executionService.findExecutionById.mockResolvedValue({ status: 'success' } as never);
+		executionService.findThreadById.mockResolvedValue(threadFor(owner, scope) as never);
+		userRepository.findByIdWithRole.mockResolvedValue(user);
+		checkpointStorage.findRunningStepForExecution.mockResolvedValue(runningStepCheckpoint());
+		runtimeCacheService.getRuntime.mockResolvedValue(makeRuntime());
+		stubExecute();
+
+		await service.resumeInterruptedExecution(claimed);
+
+		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+			expect.objectContaining({ allowBackgroundTasks: false }),
+		);
+	});
+
+	it('runs the recovered turn under the budget and telemetry of the agent', async () => {
+		const { service, executionService, checkpointStorage, runtimeCacheService } = makeService();
+		const runtime = makeRuntime([{ type: 'finish', finishReason: 'stop' }], undefined, {
+			enabled: true,
+			sessionCostCapUsd: 1,
+		});
+		executionService.findExecutionById.mockResolvedValueOnce(fullExecution('slack') as never);
+		executionService.findExecutionById.mockResolvedValue({ status: 'success' } as never);
+		executionService.findThreadById.mockResolvedValue(threadFor(null, 'project') as never);
+		checkpointStorage.findRunningStepForExecution.mockResolvedValue(runningStepCheckpoint());
+		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		const executeSpy = stubExecute();
+
+		await service.resumeInterruptedExecution(claimed);
+
+		const turn = await executeSpy.mock.calls[0][0].prepare();
+		expect(turn.options).toMatchObject({ stepCheckpoints: true });
+		expect(turn.options.executionCounter).toBeDefined();
+		expect(turn.options.guardrails?.hooks.length).toBeGreaterThan(0);
 	});
 
 	it('marks the run interrupted when a sandbox instance cannot recover its scope', async () => {

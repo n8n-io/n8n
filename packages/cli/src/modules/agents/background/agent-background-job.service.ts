@@ -1389,6 +1389,10 @@ export class AgentBackgroundJobService {
 		const checkpoint = await this.checkpointStorage.getStatus(parentRunId, parentAgentId);
 		// A missing checkpoint can mean that the first suspension has not been saved yet.
 		if (checkpoint.status === 'not-found') return;
+		// A running step checkpoint means the run is between steps. The suspension
+		// that a settled approval waits for is not saved yet, so the missing
+		// pending call below must not read as consumed.
+		if (checkpoint.status === 'active' && checkpoint.checkpoint.status !== 'suspended') return;
 		for (const job of await this.jobRepository.findUnconsumedSettledApprovals(
 			{
 				runId: parentRunId,

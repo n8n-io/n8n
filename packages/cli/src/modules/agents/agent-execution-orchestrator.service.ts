@@ -16,7 +16,7 @@ import type {
 	AgentBudgetNotice,
 	AgentGuardrailReviewNotice,
 } from '@n8n/api-types';
-import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
+import { N8N_CHAT_INTEGRATION_TYPE, WEBHOOK_INTEGRATION_TYPE } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AiConfig } from '@n8n/config';
 import {
@@ -1758,7 +1758,13 @@ export class AgentExecutionOrchestratorService {
 				...(sandboxScope?.principalHash
 					? { sandboxPrincipalHash: sandboxScope.principalHash }
 					: {}),
-				allowBackgroundTasks: thread.taskId === null,
+				// Synchronous channels cannot receive a background job wake, so
+				// their runs schedule no background tasks. Matches the normal
+				// start paths of the Public API, the webhook channel, and tasks.
+				allowBackgroundTasks:
+					thread.taskId === null &&
+					full.source !== PUBLIC_API_SOURCE &&
+					full.source !== WEBHOOK_INTEGRATION_TYPE,
 			});
 			const timeline =
 				full.timeline ??
@@ -1781,6 +1787,49 @@ export class AgentExecutionOrchestratorService {
 				access: { ownerId: thread.ownerId, accessScope: thread.accessScope },
 				sessionMode: 'existing',
 			};
+			// A recovered turn runs under the same guardrails, budget, and
+			// telemetry as the turn the process started. The SDK restores none
+			// of them from the checkpoint.
+			const budgetInput = {
+				budget: runtime.budget,
+				sessionId: thread.id,
+				agentId: thread.agentId,
+				...(runtime.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			};
+			const tracing = await this.agentRunTracingService.build({
+				agentId: thread.agentId,
+				projectId: thread.projectId,
+				threadId: thread.id,
+				userId: owner?.id,
+				source: full.source ?? 'unknown',
+				modelId: modelIdFromSnapshot(runtime.agent.snapshot.model),
+			});
+			const crashResumeOptions = withToolGuardrails(
+				withBudgetGuardrail(
+					{
+						stepCheckpoints: true,
+						executionCounter: createAgentExecutionCounter(this.agentUsageTelemetry, {
+							agentId: thread.agentId,
+							userId: owner?.id,
+							runType: draft ? 'test' : 'production',
+							source: full.source ?? undefined,
+						}),
+						...modelStreamStallOptions(this.aiConfig),
+						...(tracing ? { telemetry: tracing } : {}),
+					},
+					budgetInput,
+				),
+				{
+					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
+					toolRegistry: runtime.toolRegistry,
+					guardrailModel: runtime.guardrailModel,
+					guardrailModelId: runtime.guardrailModelId,
+					budget: budgetChargeOptions(budgetInput),
+					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+					guardrailApproval: runtime.guardrailApproval,
+				},
+			);
 			try {
 				// The session record keeps the continued text. This sweep has no open client.
 				for await (const chunk of this.turnExecutionService.execute({
@@ -1800,7 +1849,7 @@ export class AgentExecutionOrchestratorService {
 						type: 'crash-resume',
 						runId: checkpoint.runId,
 						contextNotes: [RESTART_CONTEXT_NOTE],
-						options: { stepCheckpoints: true },
+						options: crashResumeOptions,
 						recording,
 					}),
 				})) {
