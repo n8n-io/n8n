@@ -27,6 +27,8 @@ export interface ModelCatalogSnapshot {
 export class ModelCatalogService {
 	private current: ModelCatalogSnapshot | undefined;
 
+	private isEnabled: boolean | undefined;
+
 	private freshUntil = 0;
 
 	private retryAt = 0;
@@ -50,10 +52,12 @@ export class ModelCatalogService {
 
 	/**
 	 * The module only runs on main, so other processes can't check that it is active. The list of
-	 * eligible modules comes from the environment and is the same on every process.
+	 * eligible modules comes from the environment and is the same on every process. It does not
+	 * change while the process runs, so it is read once.
 	 */
 	private get enabled(): boolean {
-		return this.moduleRegistry.eligibleModules.includes('model-catalog');
+		this.isEnabled ??= this.moduleRegistry.eligibleModules.includes('model-catalog');
+		return this.isEnabled;
 	}
 
 	/** Starts the first fetch. Does not wait for it. */

@@ -147,7 +147,7 @@ const capabilityVariantSchema = z.object({
 	// with a condition that it does not know. Stripping the key would make the variant apply.
 	when: z
 		.object({ endpoint: z.string().optional(), reasoningMode: z.string().optional() })
-		.passthrough()
+		.loose()
 		.refine((when) => Object.keys(when).length > 0, {
 			message: 'A variant needs at least one condition',
 		}),
