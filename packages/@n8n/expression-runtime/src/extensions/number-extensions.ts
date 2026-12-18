@@ -61,9 +61,13 @@ function round(value: number, extraArgs: number[]) {
 	// toFixed rounds the binary double, and 1.005 is stored as 1.00499999999999989, so
 	// (1.005).toFixed(2) is "1.00". Round the decimal value as written instead, with halves
 	// away from zero as before: (1.005).round(2) is 1.01 and (-2.5).round() is -3.
-	const places = Math.trunc(decimalPlaces);
-	const rounded = Math.round(shiftDecimalPoint(Math.abs(value), places));
-	return Math.sign(value) * shiftDecimalPoint(rounded, -places);
+	// Read the places the way toFixed does, so a NaN argument still means zero places.
+	const places = Math.trunc(Number(decimalPlaces)) || 0;
+	const shifted = shiftDecimalPoint(Math.abs(value), places);
+	// Past MAX_SAFE_INTEGER the shifted value has no fraction left to round, and it can
+	// overflow to Infinity, so keep the toFixed result there.
+	if (!(shifted <= Number.MAX_SAFE_INTEGER)) return fixed;
+	return Math.sign(value) * shiftDecimalPoint(Math.round(shifted), -places);
 }
 
 function toBoolean(value: number) {

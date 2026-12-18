@@ -54,6 +54,15 @@ describe('Data Transformation Functions', () => {
 			expect(evaluate('={{ (Infinity).round(2) }}')).toEqual(Infinity);
 		});
 
+		test('.round() keeps the toFixed result for a NaN argument and for very large values', () => {
+			expect(evaluate('={{ (2.5).round(NaN) }}')).toEqual(3);
+			expect(evaluate('={{ (1.005).round(NaN) }}')).toEqual(1);
+			expect(evaluate('={{ (1e308).round(1) }}')).toEqual(1e308);
+			expect(evaluate('={{ (-1e308).round(2) }}')).toEqual(-1e308);
+			expect(evaluate('={{ (999999999999999.9).round(1) }}')).toEqual(999999999999999.9);
+			expect(evaluate('={{ (9007199254740.992).round(3) }}')).toEqual(9007199254740.992);
+		});
+
 		test('.isOdd() should work on a number', () => {
 			expect(evaluate('={{ (9).isOdd() }}')).toEqual(true);
 			expect(evaluate('={{ (8).isOdd() }}')).toEqual(false);
