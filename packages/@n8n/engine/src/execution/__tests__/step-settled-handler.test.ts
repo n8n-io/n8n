@@ -212,8 +212,8 @@ function makeResponseSender() {
 	return { send: vi.fn() } as unknown as ExecutionResponseSender;
 }
 
-/** The one method of the cancel service the handler calls; a stub stands in for the class. */
-type SubExecutionCanceller = Pick<CancelExecutionService, 'cancelSubExecutions'>;
+/** The methods of the cancel service the handler calls; a stub stands in for the class. */
+type ExecutionCanceller = Pick<CancelExecutionService, 'cancel' | 'cancelSubExecutions'>;
 
 function makeHandler(
 	stepStore: StepStore,
@@ -223,7 +223,7 @@ function makeHandler(
 		orchestrationQueue = makeOrchestrationQueue(),
 		lifecycleEventPublisher = makeLifecycleEventPublisher(),
 		responseSender = makeResponseSender(),
-		subExecutionCanceller = { cancelSubExecutions: vi.fn() } as SubExecutionCanceller,
+		executionCanceller = { cancel: vi.fn(), cancelSubExecutions: vi.fn() } as ExecutionCanceller,
 		logger = makeLogger(),
 		errorWorkflowStarter = { startAfterFailure: vi.fn() } as Pick<
 			ErrorWorkflowStarter,
@@ -242,7 +242,7 @@ function makeHandler(
 			orchestrationQueue,
 			lifecycleEventPublisherFactory,
 			responseSender,
-			subExecutionCanceller as CancelExecutionService,
+			executionCanceller as CancelExecutionService,
 			logger,
 			errorWorkflowStarter as ErrorWorkflowStarter,
 		),
@@ -251,7 +251,7 @@ function makeHandler(
 		orchestrationQueue,
 		lifecycleEventPublisher,
 		responseSender,
-		subExecutionCanceller,
+		executionCanceller,
 		logger,
 		errorWorkflowStarter,
 	};
@@ -718,7 +718,7 @@ describe('StepSettledHandler', () => {
 
 	it('starts the error workflow last, after the sub-executions are cancelled', async () => {
 		const stepStore = makeStepStore({ status: 'failed' });
-		const { handler, subExecutionCanceller, errorWorkflowStarter } = makeHandler(stepStore, {
+		const { handler, executionCanceller, errorWorkflowStarter } = makeHandler(stepStore, {
 			executionStore: makeExecutionStore(
 				{},
 				{ finishExecution: vi.fn().mockResolvedValue({ finishedAt: new Date() }) },
@@ -729,7 +729,7 @@ describe('StepSettledHandler', () => {
 
 		expect(errorWorkflowStarter.startAfterFailure).toHaveBeenCalledExactlyOnceWith('exec-1');
 		expect(
-			vi.mocked(subExecutionCanceller.cancelSubExecutions).mock.invocationCallOrder[0],
+			vi.mocked(executionCanceller.cancelSubExecutions).mock.invocationCallOrder[0],
 		).toBeLessThan(vi.mocked(errorWorkflowStarter.startAfterFailure).mock.invocationCallOrder[0]);
 	});
 
@@ -931,6 +931,125 @@ describe('StepSettledHandler', () => {
 		// 'a' fanned out to b and c, so the execution is provably unfinished
 		expect(stepStore.countFinishedGraphSteps).not.toHaveBeenCalled();
 		expect(executionStore.finishExecution).not.toHaveBeenCalled();
+	});
+});
+
+describe('StepSettledHandler deadline', () => {
+	const past = new Date('2000-01-01T00:00:00.000Z');
+	const future = new Date('2099-01-01T00:00:00.000Z');
+
+	it('cancels the execution and plans no next step when a step completes after the deadline', async () => {
+		const stepStore = makeStepStore();
+		const { handler, executionCanceller, executionStore, stepQueue, orchestrationQueue } =
+			makeHandler(stepStore, { executionStore: makeExecutionStore({ deadline: past }) });
+
+		await handler.handle(event);
+
+		expect(executionCanceller.cancel).toHaveBeenCalledExactlyOnceWith('exec-1');
+		expect(stepStore.createGraphSteps).not.toHaveBeenCalled();
+		expect(stepQueue.publish).not.toHaveBeenCalled();
+		expect(orchestrationQueue.publish).not.toHaveBeenCalled();
+		expect(executionStore.finishExecution).not.toHaveBeenCalled();
+		expect(executionStore.refreshLiveStatus).not.toHaveBeenCalled();
+		expect(stepStore.acknowledgeSettledStep).toHaveBeenCalledExactlyOnceWith('step-a');
+	});
+
+	it('cancels the execution instead of completing it when the last step completes after the deadline', async () => {
+		const stepStore = makeStepStore(
+			{ id: 'step-m', nodeId: 'm' },
+			{ countFinishedGraphSteps: vi.fn().mockResolvedValue(5) },
+		);
+		const { handler, executionCanceller, executionStore } = makeHandler(stepStore, {
+			executionStore: makeExecutionStore({ deadline: past }),
+		});
+
+		await handler.handle({ ...event, stepId: 'step-m' });
+
+		expect(executionCanceller.cancel).toHaveBeenCalledExactlyOnceWith('exec-1');
+		expect(executionStore.finishExecution).not.toHaveBeenCalled();
+	});
+
+	it('cancels a waiting execution when a step settles after the deadline', async () => {
+		const stepStore = makeStepStore();
+		const { handler, executionCanceller } = makeHandler(stepStore, {
+			executionStore: makeExecutionStore({ status: 'waiting', deadline: past }),
+		});
+
+		await handler.handle(event);
+
+		expect(executionCanceller.cancel).toHaveBeenCalledExactlyOnceWith('exec-1');
+		expect(stepStore.createGraphSteps).not.toHaveBeenCalled();
+	});
+
+	it('cancels the execution and wakes no declaring step when a spawned step settles after the deadline', async () => {
+		const stepStore = makeStepStore({
+			id: 'step-s',
+			nodeId: 'b',
+			kind: 'spawned',
+			declaringStepId: 'step-a',
+			round: 0,
+			position: 0,
+		});
+		const { handler, executionCanceller, stepQueue } = makeHandler(stepStore, {
+			executionStore: makeExecutionStore({ deadline: past }),
+		});
+
+		await handler.handle({ ...event, stepId: 'step-s' });
+
+		expect(executionCanceller.cancel).toHaveBeenCalledExactlyOnceWith('exec-1');
+		expect(stepStore.loadRoundProgress).not.toHaveBeenCalled();
+		expect(stepStore.resumeAfterRound).not.toHaveBeenCalled();
+		expect(stepQueue.publish).not.toHaveBeenCalled();
+	});
+
+	it('fails the execution and does not cancel it when a failed step settles after the deadline', async () => {
+		const stepStore = makeStepStore({ status: 'failed' });
+		const { handler, executionCanceller, executionStore, errorWorkflowStarter } = makeHandler(
+			stepStore,
+			{ executionStore: makeExecutionStore({ deadline: past }) },
+		);
+
+		await handler.handle(event);
+
+		expect(executionStore.finishExecution).toHaveBeenCalledExactlyOnceWith('exec-1', 'failed');
+		expect(errorWorkflowStarter.startAfterFailure).toHaveBeenCalledExactlyOnceWith('exec-1');
+		expect(executionCanceller.cancel).not.toHaveBeenCalled();
+	});
+
+	it('does not cancel an execution that already ended', async () => {
+		const stepStore = makeStepStore();
+		const { handler, executionCanceller } = makeHandler(stepStore, {
+			executionStore: makeExecutionStore({ status: 'cancelled', deadline: past }),
+		});
+
+		await handler.handle(event);
+
+		expect(executionCanceller.cancel).not.toHaveBeenCalled();
+	});
+
+	it('plans the next steps as usual before the deadline', async () => {
+		const stepStore = makeStepStore();
+		const { handler, executionCanceller, stepQueue } = makeHandler(stepStore, {
+			executionStore: makeExecutionStore({ deadline: future }),
+		});
+
+		await handler.handle(event);
+
+		expect(executionCanceller.cancel).not.toHaveBeenCalled();
+		expect(stepQueue.publish).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not acknowledge the step when the cancel throws', async () => {
+		const stepStore = makeStepStore();
+		const { handler, executionCanceller } = makeHandler(stepStore, {
+			executionStore: makeExecutionStore({ deadline: past }),
+		});
+		vi.mocked(executionCanceller.cancel).mockRejectedValue(new Error('database down'));
+
+		await expect(handler.handle(event)).rejects.toThrow('database down');
+
+		// The step stays unacknowledged, so reconciliation announces it again.
+		expect(stepStore.acknowledgeSettledStep).not.toHaveBeenCalled();
 	});
 });
 
@@ -1192,7 +1311,7 @@ describe('StepSettledHandler sub-executions', () => {
 			{ status: 'failed', error },
 			{ loadFailedGraphSteps: vi.fn().mockResolvedValue([{ error }]) },
 		);
-		const { handler, stepQueue, subExecutionCanceller } = makeHandler(stepStore, {
+		const { handler, stepQueue, executionCanceller } = makeHandler(stepStore, {
 			executionStore: makeExecutionStore({ parent }),
 		});
 
@@ -1209,10 +1328,10 @@ describe('StepSettledHandler sub-executions', () => {
 			executionId: 'exec-parent',
 			stepId: 'step-call',
 		});
-		expect(subExecutionCanceller.cancelSubExecutions).toHaveBeenCalledExactlyOnceWith('exec-1');
+		expect(executionCanceller.cancelSubExecutions).toHaveBeenCalledExactlyOnceWith('exec-1');
 		// The parent first: a cascade that throws must not strand it.
 		expect(vi.mocked(stepStore.resumeStep).mock.invocationCallOrder[0]).toBeLessThan(
-			vi.mocked(subExecutionCanceller.cancelSubExecutions).mock.invocationCallOrder[0],
+			vi.mocked(executionCanceller.cancelSubExecutions).mock.invocationCallOrder[0],
 		);
 	});
 
@@ -1247,18 +1366,18 @@ describe('StepSettledHandler sub-executions', () => {
 			{ status: 'failed', error: { name: 'Error', message: 'x' } },
 			{ resumeStep: vi.fn().mockRejectedValue(new Error('resume failed')) },
 		);
-		const { handler, subExecutionCanceller } = makeHandler(stepStore, {
+		const { handler, executionCanceller } = makeHandler(stepStore, {
 			executionStore: makeExecutionStore({ parent }),
 		});
 
 		await expect(handler.handle(event)).rejects.toThrow('resume failed');
 
-		expect(subExecutionCanceller.cancelSubExecutions).not.toHaveBeenCalled();
+		expect(executionCanceller.cancelSubExecutions).not.toHaveBeenCalled();
 	});
 
 	it('cancels no sub-executions and resumes no parent on a redelivered failure event', async () => {
 		const stepStore = makeStepStore({ status: 'failed', error: { name: 'Error', message: 'x' } });
-		const { handler, subExecutionCanceller } = makeHandler(stepStore, {
+		const { handler, executionCanceller } = makeHandler(stepStore, {
 			executionStore: makeExecutionStore(
 				{ parent },
 				{ finishExecution: vi.fn().mockResolvedValue(null) },
@@ -1267,7 +1386,7 @@ describe('StepSettledHandler sub-executions', () => {
 
 		await handler.handle(event);
 
-		expect(subExecutionCanceller.cancelSubExecutions).not.toHaveBeenCalled();
+		expect(executionCanceller.cancelSubExecutions).not.toHaveBeenCalled();
 		expect(stepStore.resumeStep).not.toHaveBeenCalled();
 	});
 

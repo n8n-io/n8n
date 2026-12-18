@@ -6,7 +6,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AllowAllAdmittance } from '../../admittance';
 import { mintIdentityToken, SharedSecretIdentityVerifier } from '../../auth';
-import { createDataSource, WorkflowExecution, WorkflowStepExecution } from '../../database';
+import {
+	createDataSource,
+	type EngineStores,
+	WorkflowExecution,
+	WorkflowStepExecution,
+} from '../../database';
 import { generateId } from '../../database/generate-id';
 import type { IStepExecutor } from '../../dependencies';
 import type { WorkflowGraph } from '../../graph';
@@ -67,8 +72,14 @@ describe('execution timeout (integration)', () => {
 		if (container) await container.stop();
 	});
 
-	/** A runtime that resolves `cancelled` once `count` executions are cancelled. */
-	function startRuntime(executor: IStepExecutor, count = 1) {
+	/**
+	 * A runtime that resolves `cancelled` once `count` executions are cancelled.
+	 * `prepare` can put spies on the stores before the runtime starts.
+	 */
+	function startRuntime(
+		executor: IStepExecutor,
+		{ count = 1, prepare }: { count?: number; prepare?: (stores: EngineStores) => void } = {},
+	) {
 		let done!: () => void;
 		const cancelled = new Promise<void>((resolve) => (done = resolve));
 		const events: LifecycleEvent[] = [];
@@ -78,7 +89,9 @@ describe('execution timeout (integration)', () => {
 			identityVerifier: new SharedSecretIdentityVerifier(secret),
 			responseSender: noopExecutionResponseSender,
 			workQueueFactory: createInMemoryWorkQueueFactory(),
-			externalDependencies: ({ executionStore }) => {
+			externalDependencies: (stores) => {
+				const { executionStore } = stores;
+				prepare?.(stores);
 				const cancelExecution = executionStore.cancelExecution.bind(executionStore);
 				let seen = 0;
 				vi.spyOn(executionStore, 'cancelExecution').mockImplementation(async (id) => {
@@ -155,7 +168,7 @@ describe('execution timeout (integration)', () => {
 
 	it('caps a sub-execution at the deadline of its parent, and cancels both when it passes', async () => {
 		const subExecutionId = generateId();
-		const { runtime, cancelled } = startRuntime(waitingExecutor(subExecutionId), 2);
+		const { runtime, cancelled } = startRuntime(waitingExecutor(subExecutionId), { count: 2 });
 		const parentGraph: WorkflowGraph = {
 			nodes: [
 				{ id: 'trigger', name: 'Webhook', type: 'trigger' },
@@ -177,5 +190,102 @@ describe('execution timeout (integration)', () => {
 		// and the read reports its cancel as a timeout too.
 		expect(sub.deadline).toEqual(deadline);
 		expect(sub.finishedAt!.getTime()).toBeGreaterThanOrEqual(deadline.getTime());
+	});
+
+	describe('a step that runs at the deadline', () => {
+		const twoStepGraph: WorkflowGraph = {
+			nodes: [
+				{ id: 'trigger', name: 'Webhook', type: 'trigger' },
+				{ id: 'node-a', name: 'A', type: 'v1-node' },
+				{ id: 'node-b', name: 'B', type: 'v1-node' },
+			],
+			edges: [
+				{ from: 'trigger', to: 'node-a', outputIndex: 0, inputIndex: 0 },
+				{ from: 'node-a', to: 'node-b', outputIndex: 0, inputIndex: 0 },
+			],
+		};
+
+		/** Node A runs until 500 ms after the deadline. Records when A returns and which nodes ran. */
+		function slowExecutor(deadline: Date) {
+			const ran: string[] = [];
+			let aReturnedAt: number | undefined;
+			const executor: IStepExecutor = {
+				execute: async ({ node }) => {
+					ran.push(node.id);
+					if (node.id === 'node-a') {
+						await new Promise((resolve) =>
+							setTimeout(resolve, deadline.getTime() + 500 - Date.now()),
+						);
+						aReturnedAt = Date.now();
+					}
+					return { outputs: [[{ json: {} }]] };
+				},
+			};
+			return { executor, ran, aReturnedAt: () => aReturnedAt };
+		}
+
+		/** Resolves once the settlement of the step of `nodeId` is acknowledged, so its handler has ended. */
+		function onSettlementHandled(nodeId: string) {
+			let done!: () => void;
+			const handled = new Promise<void>((resolve) => (done = resolve));
+			const prepare = ({ stepStore }: EngineStores) => {
+				const acknowledge = stepStore.acknowledgeSettledStep.bind(stepStore);
+				vi.spyOn(stepStore, 'acknowledgeSettledStep').mockImplementation(async (id) => {
+					await acknowledge(id);
+					const step = await dataSource
+						.getRepository(WorkflowStepExecution)
+						.findOneOrFail({ where: { id } });
+					if (step.nodeId === nodeId) done();
+				});
+			};
+			return { handled, prepare };
+		}
+
+		it('lets the running step finish after the sweep cancels the execution, and runs no next step', async () => {
+			const deadline = new Date(Date.now() + 500);
+			const { executor, ran, aReturnedAt } = slowExecutor(deadline);
+			const { handled, prepare } = onSettlementHandled('node-a');
+			const { runtime, cancelled } = startRuntime(executor, { prepare });
+
+			const executionId = await start(runtime, { deadline, workflowGraph: twoStepGraph });
+			await cancelled;
+			await handled;
+			await runtime.stop();
+
+			const execution = await loadExecution(executionId);
+			expect(execution.status).toBe('cancelled');
+			expect(execution.finishedAt!.getTime()).toBeGreaterThanOrEqual(deadline.getTime());
+			// The sweep cancelled the execution while A ran.
+			expect(execution.finishedAt!.getTime()).toBeLessThan(aReturnedAt()!);
+			const steps = await loadSteps(executionId);
+			expect(steps.find(({ nodeId }) => nodeId === 'node-a')?.status).toBe('completed');
+			expect(steps.find(({ nodeId }) => nodeId === 'node-b')).toBeUndefined();
+			expect(ran).toEqual(['node-a']);
+		});
+
+		it('cancels the execution when the step settles after the deadline and the sweep is late', async () => {
+			const deadline = new Date(Date.now() + 500);
+			const { executor, ran, aReturnedAt } = slowExecutor(deadline);
+			const { runtime, cancelled } = startRuntime(executor, {
+				// The sweep finds nothing, so only the settled step can cancel the execution.
+				prepare: ({ executionStore }) => {
+					vi.spyOn(executionStore, 'nextDeadline').mockResolvedValue(null);
+					vi.spyOn(executionStore, 'findExecutionsPastDeadline').mockResolvedValue([]);
+				},
+			});
+
+			const executionId = await start(runtime, { deadline, workflowGraph: twoStepGraph });
+			await cancelled;
+			await runtime.stop();
+
+			const execution = await loadExecution(executionId);
+			expect(execution.status).toBe('cancelled');
+			// The settled step cancelled the execution after A returned.
+			expect(execution.finishedAt!.getTime()).toBeGreaterThanOrEqual(aReturnedAt()!);
+			const steps = await loadSteps(executionId);
+			expect(steps.find(({ nodeId }) => nodeId === 'node-a')?.status).toBe('completed');
+			expect(steps.find(({ nodeId }) => nodeId === 'node-b')).toBeUndefined();
+			expect(ran).toEqual(['node-a']);
+		});
 	});
 });

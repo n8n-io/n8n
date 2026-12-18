@@ -119,6 +119,15 @@ export class StepSettledHandler {
 		// move on, so only an ended one stops here.
 		if (!isLiveExecutionStatus(execution.status)) return;
 
+		// The timeout sweep cancels the execution at its deadline, but a sweep can
+		// be late. So a step that settles after the deadline cancels the execution
+		// here, and no next step is planned. A failed step ended the execution
+		// above, so a failure that settles after the deadline stays a failure.
+		if (isPastDeadline(execution)) {
+			await this.cancelExecution.cancel(execution.id);
+			return;
+		}
+
 		let queued = 0;
 		if (step.kind === 'spawned') {
 			const declaringStep = await this.stepStore.loadStep(step.declaringStepId);
@@ -378,6 +387,15 @@ export class StepSettledHandler {
 		}
 		return reachable;
 	}
+}
+
+/**
+ * Whether the deadline of the execution is now or earlier, as the timeout sweep
+ * tests it. The cancel records a finish time at or after the deadline, which is
+ * what the read tests to report a timeout.
+ */
+function isPastDeadline(execution: ExecutionRecord): boolean {
+	return execution.deadline !== null && execution.deadline.getTime() <= Date.now();
 }
 
 /**

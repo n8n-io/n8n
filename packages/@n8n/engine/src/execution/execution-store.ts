@@ -60,16 +60,16 @@ export type NewExecutionRecord = BaseExecutionRecord & {
 
 /**
  * What running an execution needs of its row. The execution path decides on
- * `status`, never on when anything happened, so the only time it carries is
- * `finishedAt`, which it reports but never decides on. The read path has its
- * own view (`ExecutionView`).
+ * `status` and on `deadline`. It reports `finishedAt` but never decides on it.
+ * The read path has its own view (`ExecutionView`).
  */
 export type ExecutionRecord = BaseExecutionRecord & {
 	/** When the execution ended, or `null` while it has not. */
 	finishedAt: Date | null;
 	/**
-	 * When the timeout sweep cancels the execution, or `null` for no timeout.
-	 * The execution path only passes it to the sweep and never decides on it.
+	 * When the engine cancels the execution, or `null` for no timeout. The
+	 * timeout sweep cancels at this time. A step that settles later cancels the
+	 * execution too, in case the sweep is late.
 	 */
 	deadline: Date | null;
 };
