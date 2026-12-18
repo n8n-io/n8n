@@ -193,6 +193,14 @@ const tagNote = computed(() => {
 								</N8nButton>
 							</template>
 						</N8nCallout>
+						<N8nCallout
+							v-else-if="entry?.status === 'hidden'"
+							theme="info"
+							slim
+							data-test-id="promotion-preview-card-hidden"
+						>
+							{{ i18n.baseText('promotions.preview.card.hidden') }}
+						</N8nCallout>
 						<N8nCallout v-else-if="entry?.status === 'error'" theme="danger" slim>
 							{{ i18n.baseText('promotions.preview.card.loadFailed') }}
 							<template #trailingContent>

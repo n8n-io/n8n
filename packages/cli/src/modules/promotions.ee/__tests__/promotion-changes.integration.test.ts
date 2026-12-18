@@ -1520,7 +1520,8 @@ describe('resources in the preview', () => {
 		};
 
 		const expected = {
-			missingKeys: [credentialKey],
+			missingKeys: [],
+			hiddenKeys: [credentialKey],
 			details: [expect.objectContaining({ key: workflowKey })],
 		};
 		for (const direction of ['promote', 'apply'] as const) {
@@ -1659,6 +1660,7 @@ describe('resources in the preview', () => {
 
 		expect(body).toEqual({
 			missingKeys: [],
+			hiddenKeys: [],
 			details: [
 				expect.objectContaining({
 					key,
@@ -1737,7 +1739,8 @@ describe('resources in the preview', () => {
 			.expect(200);
 
 		expect(body).toEqual({
-			missingKeys: [credentialKey],
+			missingKeys: [],
+			hiddenKeys: [credentialKey],
 			details: [expect.objectContaining({ key: workflowKey })],
 		});
 	});

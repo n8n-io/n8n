@@ -161,7 +161,8 @@ watch(order, (keys) => {
 const details = usePromotionResourceDetails(
 	async (keys) => {
 		const { baselineCommitSha, headCommitSha } = changes.value ?? {};
-		if (!baselineCommitSha || !headCommitSha) return { details: [], missingKeys: keys };
+		if (!baselineCommitSha || !headCommitSha)
+			return { details: [], missingKeys: keys, hiddenKeys: [] };
 		return await getPromotionReviewDetails(rootStore.restApiContext, props.reviewId, {
 			baselineCommitSha,
 			headCommitSha,

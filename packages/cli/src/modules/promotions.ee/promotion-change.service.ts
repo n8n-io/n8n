@@ -212,7 +212,7 @@ export class PromotionChangeService {
 		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex);
 		// A resource can disappear after the summary, for example when a local workflow is deleted.
 		const missingKeys = keys.filter(
-			(key) => hiddenKeys.has(key) || (!branchIndex.has(key) && !instanceIndex.has(key)),
+			(key) => !hiddenKeys.has(key) && !branchIndex.has(key) && !instanceIndex.has(key),
 		);
 
 		const details = await this.assembleDetails({
@@ -226,7 +226,7 @@ export class PromotionChangeService {
 			canSeeVariableValues,
 			tableProjectId: projectId,
 		});
-		return { details, missingKeys };
+		return { details, missingKeys, hiddenKeys: keys.filter((key) => hiddenKeys.has(key)) };
 	}
 
 	/**
@@ -234,7 +234,7 @@ export class PromotionChangeService {
 	 * A deleted project also deletes what it owns that no workflow uses. That is not in the
 	 * export. Such a data table has its current content as the before side. Such a credential or
 	 * variable has nothing to show, so it counts as missing. A credential that the user cannot read
-	 * also counts as missing, as in {@link getDetails}.
+	 * is hidden, as in {@link getDetails}.
 	 */
 	async getInstanceApplyDetails(
 		user: User,
@@ -309,9 +309,9 @@ export class PromotionChangeService {
 			);
 		}
 		const missingKeys = keys.filter(
-			(key) => hiddenKeys.has(key) || (unindexed.includes(key) && !found.has(key)),
+			(key) => !hiddenKeys.has(key) && unindexed.includes(key) && !found.has(key),
 		);
-		return { details, missingKeys };
+		return { details, missingKeys, hiddenKeys: keys.filter((key) => hiddenKeys.has(key)) };
 	}
 
 	/** Reads both sides of each requested resource that an index holds. */
@@ -418,11 +418,19 @@ export async function unreadableCredentialKeys(
 	fallbackIndex?: SideIndex,
 ): Promise<Set<string>> {
 	const hidden = new Set<string>();
+	const credentialPrefix = resourceKey('credential', '');
 	for (const key of keys) {
 		const resource = primaryIndex.get(key) ?? fallbackIndex?.get(key);
-		if (resource?.type !== 'credential') continue;
+		// A side can leave out a credential of another project. Its key still names it.
+		const credentialId =
+			resource?.type === 'credential'
+				? resource.id
+				: !resource && key.startsWith(credentialPrefix)
+					? key.slice(credentialPrefix.length)
+					: undefined;
+		if (credentialId === undefined) continue;
 		const canRead = await userHasScopes(user, ['credential:read'], false, {
-			credentialId: resource.id,
+			credentialId,
 		}).catch((error: unknown) => {
 			// A credential that is gone from this instance has nobody who can read it.
 			if (error instanceof NotFoundError) return false;

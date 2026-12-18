@@ -272,9 +272,9 @@ export class PromotionReviewChangesService {
 			];
 		});
 		const missingKeys = keys.filter(
-			(key) => hiddenKeys.has(key) || (!baseIndex.has(key) && !headIndex.has(key)),
+			(key) => !hiddenKeys.has(key) && !baseIndex.has(key) && !headIndex.has(key),
 		);
-		return { details, missingKeys };
+		return { details, missingKeys, hiddenKeys: keys.filter((key) => hiddenKeys.has(key)) };
 	}
 
 	private async findReview(user: User, reviewId: string): Promise<ReviewTarget> {
