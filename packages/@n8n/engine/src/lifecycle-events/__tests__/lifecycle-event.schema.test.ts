@@ -46,6 +46,8 @@ const every: LifecycleEvent[] = [
 	{ type: 'step:started', ...stepEvent, spawnedBy: { stepId: 'step-0', round: 1 } },
 	{ type: 'step:completed', ...stepEvent, journaled: true },
 	{ type: 'step:waiting', ...stepEvent, journaled: true },
+	{ type: 'step:round-recorded', ...stepEvent, round: 0 },
+	{ type: 'step:round-recorded', ...stepEvent, round: 2, journaled: true },
 ];
 
 describe('lifecycleEventSchema', () => {

@@ -100,6 +100,17 @@ export const lifecycleEventSchema = z.discriminatedUnion('type', [
 	}),
 	/** The step paused until a deadline or a resume request. It has no outcome yet. */
 	z.object({ type: z.literal('step:waiting'), ...stepFields, journaled }),
+	/**
+	 * The step declared actions, and the engine recorded them as round `round`.
+	 * The step continues when the spawned steps of the round settle. It has no
+	 * outcome yet. The events of the spawned steps follow this event.
+	 */
+	z.object({
+		type: z.literal('step:round-recorded'),
+		...stepFields,
+		round: z.number().int().nonnegative(),
+		journaled,
+	}),
 ]);
 
 /** Body of the host's lifecycle event endpoint. */

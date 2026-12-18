@@ -41,7 +41,7 @@ export class EngineV2PushSession {
 	readonly steps = new Map<string, EngineV2StepRun>();
 	/** Chat model and memory calls keyed by the id of their journal entry. */
 	readonly journalRuns = new Map<string, EngineV2StepRun>();
-	/** The steps that declared actions, as the events of their spawned steps tell. */
+	/** The steps that recorded a round of actions. */
 	readonly declaringSteps = new Set<string>();
 	/**
 	 * The events of this execution that are not relayed yet, as one chain. An

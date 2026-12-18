@@ -114,21 +114,19 @@ export class EngineLifecycleEventPushRelay {
 	}
 
 	/**
-	 * Whether the event can change the runs of the sub-nodes: an event of a
-	 * spawned step, such as a tool call, or the end of a run that wrote to the
-	 * step journal, such as the chat model calls of the last round of an agent.
-	 * The journal entries of a round with actions show when the first spawned
-	 * step of the round starts.
+	 * Whether the event can change the runs of the sub-nodes:
+	 * - a run that wrote to the step journal, such as the chat model calls of
+	 *   an agent, ended or recorded a round,
+	 * - an event of a spawned step, such as a tool call. Its input is in the
+	 *   round, not in the event.
 	 *
 	 * A failure carries no `journaled` flag, so a step fails with a read only
-	 * when it declared actions.
+	 * when it recorded a round.
 	 */
 	private readsSubNodeRuns(update: LifecycleEvent, session: EngineV2PushSession): boolean {
 		if (!('stepId' in update)) return false;
-		if (update.spawnedBy) {
-			session.declaringSteps.add(update.spawnedBy.stepId);
-			return true;
-		}
+		if (update.type === 'step:round-recorded') session.declaringSteps.add(update.stepId);
+		if (update.spawnedBy) return true;
 		if ('journaled' in update && update.journaled) return true;
 		return update.type === 'step:failed' && session.declaringSteps.has(update.stepId);
 	}
@@ -188,6 +186,10 @@ export class EngineLifecycleEventPushRelay {
 				return this.onStepSettled(update, session, { status: 'error', error: update.error });
 			case 'step:waiting':
 				return this.onStepWaiting(update, session);
+			case 'step:round-recorded':
+				// The step waits for its spawned steps, but the editor shows it as
+				// running until it settles, as in a v1 run.
+				return;
 			case 'execution:completed':
 				return this.onExecutionFinished(update.executionId, update.workflowId, 'success', session);
 			case 'execution:failed':

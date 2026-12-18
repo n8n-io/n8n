@@ -163,8 +163,9 @@ export class StepReadyHandler {
 		}
 
 		// This worker won the claim, so it is the one that announces the start.
-		// The engine announces no `step:waiting` for a wait on a round or on a
-		// sub-execution. So it announces no new `step:started` when such a wait ends.
+		// A wait on a round is announced as `step:round-recorded`, and a wait on a
+		// sub-execution is not announced. So the engine announces no new
+		// `step:started` when such a wait ends.
 		const resumedFrom = step.resumeCause?.kind;
 		if (resumedFrom !== 'round' && resumedFrom !== 'subExecution') {
 			this.lifecycleEventPublisherFactory
@@ -250,8 +251,16 @@ export class StepReadyHandler {
 		}
 
 		if (run.kind === 'actions') {
-			const recorded = await this.stepStore.recordRound(event.stepId, step.attempt, run.actions);
-			if (recorded) {
+			const round = await this.stepStore.recordRound(event.stepId, step.attempt, run.actions);
+			if (round !== null) {
+				// Before `round:recorded`, so the event comes before the events of the
+				// spawned steps of the round.
+				lifecycleEventPublisher.publish({
+					type: 'step:round-recorded',
+					...stepEventFields(step, node),
+					round,
+					...(journaled ? { journaled } : {}),
+				});
 				await this.orchestrationQueue.publish({
 					type: 'round:recorded',
 					executionId: event.executionId,

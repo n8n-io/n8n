@@ -641,19 +641,23 @@ describe('EngineLifecycleEventPushRelay', () => {
 				journal,
 			}) as unknown as ExecutionSnapshot;
 
-		/** An event of the agent step. Its last run wrote the model calls to the journal. */
-		const agentEvent = (type: 'step:started' | 'step:completed', ms: number): LifecycleEvent => ({
-			...(type === 'step:completed'
-				? { outputs: [[{ json: { output: '3' } }]], journaled: true as const }
-				: {}),
-			type,
-			executionId: EXECUTION_ID,
-			stepId: 'agent',
-			nodeId: 'a',
-			nodeName: 'AI Agent',
-			iteration: 0,
-			at: at(ms),
-		});
+		/** An event of the agent step. Each run wrote its model call to the journal. */
+		const agentEvent = (
+			type: 'step:started' | 'step:round-recorded' | 'step:completed',
+			ms: number,
+		): LifecycleEvent => {
+			const fields = {
+				executionId: EXECUTION_ID,
+				stepId: 'agent',
+				nodeId: 'a',
+				nodeName: 'AI Agent',
+				iteration: 0,
+				at: at(ms),
+			};
+			if (type === 'step:started') return { type, ...fields };
+			if (type === 'step:round-recorded') return { type, ...fields, round: 0, journaled: true };
+			return { type, ...fields, outputs: [[{ json: { output: '3' } }]], journaled: true };
+		};
 
 		const toolEvent = (
 			type: 'step:started' | 'step:completed',
@@ -681,6 +685,8 @@ describe('EngineLifecycleEventPushRelay', () => {
 			const firstCall = modelCall('j1', 0, 30);
 			const lastCall = modelCall('j2', 1, 300);
 			vi.mocked(dataPlane.getExecution)
+				// The spawned steps of the round do not exist yet when the round is recorded.
+				.mockResolvedValueOnce(snapshot([agentStep('waiting')], [firstCall]))
 				.mockResolvedValueOnce(
 					snapshot(
 						[agentStep('waiting'), toolStep(0, 'running'), toolStep(1, 'queued')],
@@ -714,6 +720,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 
 			await relay.relay([
 				agentEvent('step:started', 10),
+				agentEvent('step:round-recorded', 100),
 				toolEvent('step:started', 0),
 				toolEvent('step:started', 1),
 				toolEvent('step:completed', 0),
@@ -721,6 +728,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 				agentEvent('step:completed', 900),
 			]);
 
+			// The recorded round shows the model call, and keeps the agent running.
 			expect(timeline()).toEqual([
 				'nodeExecuteBefore AI Agent',
 				'nodeExecuteBefore Model',
@@ -789,7 +797,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(dataPlane.getExecution).not.toHaveBeenCalled();
 		});
 
-		it('reads the runs when a step that declared actions fails', async () => {
+		it('reads the runs when a step that recorded a round fails', async () => {
 			register();
 			vi.mocked(dataPlane.getExecution).mockResolvedValue(
 				snapshot([agentStep('failed'), toolStep(0, 'completed')], [modelCall('j1', 0, 30)]),
@@ -797,7 +805,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 
 			await relay.relay([
 				agentEvent('step:started', 10),
-				toolEvent('step:started', 0),
+				agentEvent('step:round-recorded', 100),
 				{ ...stepFailed, stepId: 'agent', nodeId: 'a', nodeName: 'AI Agent', at: at(900) },
 			]);
 
