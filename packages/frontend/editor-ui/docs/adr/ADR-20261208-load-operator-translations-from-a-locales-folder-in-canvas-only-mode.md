@@ -34,9 +34,10 @@ already takes: the i18n catalog for UI strings, and the type files `types/nodes.
 `types/credentials.json` for node and credential text. A translation is one more catalog, or one
 more copy of a type file.
 
-An operator supplies translations as files in one folder. n8n reads the folder at startup. The
-backend prepares all translated text, and the editor loads the files of one language. The main
-reason is that the operator can add a language with a mounted folder, and that almost no
+An operator supplies translations as files in one folder. At startup, n8n finds the languages of
+the folder and reads each `ui.json`. It reads the node and credential files each time it needs
+them. The backend prepares all translated text, and the editor loads the files of one language.
+The main reason is that the operator can add a language with a mounted folder, and that almost no
 translation logic is necessary in the editor.
 
 **Scope.** The feature works only when `N8N_CANVAS_ONLY` is `true`. In each other mode, n8n ignores
@@ -133,6 +134,21 @@ English in the copy. The backend does this work again after each change of the i
 The backend never changes a parameter name or an option value, because workflows store them.
 If the write of a copy fails, the backend removes the copies of that language and logs a warning.
 The server then serves the English files for the language, so the editor stays usable.
+
+**Read of the node and credential files.** The backend does not keep these files in memory. The
+parsed files of a full translation use more than 10 MB of heap for each language, and in regular
+mode workflow executions use the same heap. The backend reads the files from the locales folder
+in two cases:
+
+- For the write of the copies, it reads all files of one language, writes the copies of that
+  language, and releases the files before the subsequent language. A file that the backend cannot
+  use gives a warning at each write.
+- For a request for the descriptions of specified node types (`POST /rest/node-types`), it reads
+  only the file of each requested node type. Such a file gives no warning here.
+
+The backend does not watch the folder. An operator must restart n8n after a change of a file.
+Without a restart, a request for specified node types shows the new text, while the copies have
+the old text until the subsequent change of the installed nodes.
 
 ```mermaid
 flowchart LR
@@ -276,6 +292,8 @@ must translate, and that n8n must support, small.
 ## Consequences
 
 - An operator adds a language with a mounted folder and a restart. No build of n8n is necessary.
+- A change of a node or credential file needs a restart. Without it, the editor can show old and
+  new text together.
 - Each language adds one copy of the type files, about 18 MB, to write at startup and after each
   change of the installed nodes. The copy and the replacement take less than one second for each
   language.
@@ -294,6 +312,12 @@ must translate, and that n8n must support, small.
   from a display name.
 - Text that is not in a description stays English: options that a node loads at run time, node
   subtitles, error messages, and the text of tool variants of nodes for AI agents.
+- Some text of a description also stays English:
+  - The name of a credential type, for example "Gmail OAuth2 API". It is mostly a product name,
+    and the editor removes words such as "OAuth2" and "API" from it to get the name of the app.
+  - The label and the placeholder of a mode of a resource locator parameter, for example "By
+    Name". The modes "From list", "By URL" and "By ID" are different: their labels are UI strings,
+    and `ui.json` translates them.
 - An old version of a node can show a mix of translated and English text, because its file comes
   from the keys of all versions.
 - A change of an English text does not remove its translation. The translation can then be
