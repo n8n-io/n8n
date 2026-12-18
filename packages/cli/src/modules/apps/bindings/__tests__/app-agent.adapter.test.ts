@@ -7,10 +7,16 @@ import { Container } from '@n8n/di';
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
+import {
+	AgentAppTurnService,
+	APP_MAX_BUFFERED_EVENTS,
+	APP_VISITOR_TOO_SLOW_MESSAGE,
+} from '@/modules/agents/agent-app-turn.service';
 import { AgentExecutionOrchestratorService } from '@/modules/agents/agent-execution-orchestrator.service';
 import { AgentPublishService } from '@/modules/agents/agent-publish.service';
 import { AgentsService } from '@/modules/agents/agents.service';
 import { N8NCheckpointStorage } from '@/modules/agents/integrations/n8n-checkpoint-storage';
+import { testTurns } from '@/modules/agents/__tests__/test-utils/turns';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { AppAgentAdapter } from '../app-agent.adapter';
@@ -54,9 +60,19 @@ function setup({ active = true, published = true } = {}) {
 	Container.set(AgentsService, agents);
 	Container.set(AgentExecutionOrchestratorService, orchestrator);
 	Container.set(N8NCheckpointStorage, checkpoints);
+	const turns = testTurns();
+	Container.set(
+		AgentAppTurnService,
+		new AgentAppTurnService(
+			mock<Logger>({ scoped: () => mock<Logger>() }),
+			orchestrator,
+			turns.dispatcher,
+			turns.handlers,
+		),
+	);
 	const moduleRegistry = mock<ModuleRegistry>();
 	moduleRegistry.isActive.mockReturnValue(active);
-	const adapter = new AppAgentAdapter(moduleRegistry, mock<Logger>());
+	const adapter = new AppAgentAdapter(moduleRegistry);
 	return { adapter, agents, orchestrator, checkpoints };
 }
 
@@ -65,8 +81,7 @@ describe('AppAgentAdapter', () => {
 	beforeAll(async () => {
 		await Promise.all([
 			import('@n8n/agents'),
-			import('@/modules/agents/agent-sandbox-principal.js'),
-			import('@/modules/agents/agent-sse-stream.js'),
+			import('@/modules/agents/agent-app-turn.service.js'),
 			import('@/modules/agents/utils/messages-envelope.js'),
 		]);
 	}, 60_000);
@@ -445,18 +460,15 @@ describe('AppAgentAdapter', () => {
 		orchestrator.executeForChatPublished.mockImplementation(async function* () {});
 		const other: AppCallContext = { ...userCtx, userId: 'user-2' };
 
-		await adapter.chat(
-			userCtx,
-			'agent-1',
-			{ message: 'Hi', sessionId: SESSION },
-			new AbortController().signal,
-		);
-		await adapter.chat(
-			other,
-			'agent-1',
-			{ message: 'Hi', sessionId: SESSION },
-			new AbortController().signal,
-		);
+		for (const ctx of [userCtx, other]) {
+			const turn = await adapter.chat(
+				ctx,
+				'agent-1',
+				{ message: 'Hi', sessionId: SESSION },
+				new AbortController().signal,
+			);
+			await collect(turn.events);
+		}
 
 		const [first, second] = orchestrator.executeForChatPublished.mock.calls.map(
 			([config]) => config,
@@ -760,5 +772,37 @@ describe('AppAgentAdapter', () => {
 				},
 			},
 		]);
+	});
+
+	it('stops the turn when the visitor reads its events too slowly', async () => {
+		const { adapter, orchestrator } = setup();
+		let stopped = false;
+		orchestrator.executeForChatPublished.mockImplementation(async function* ({ abortSignal }) {
+			for (let i = 0; i <= APP_MAX_BUFFERED_EVENTS + 10; i++) {
+				if (abortSignal?.aborted) {
+					stopped = true;
+					return;
+				}
+				yield { type: 'text-delta', id: '1', delta: 'x' };
+			}
+		});
+
+		const turn = await adapter.chat(
+			userCtx,
+			'agent-1',
+			{ message: 'Hi', sessionId: SESSION },
+			new AbortController().signal,
+		);
+		const iterator = turn.events[Symbol.asyncIterator]();
+		// The visitor reads one event, then stops to read until the turn fills the buffer.
+		await iterator.next();
+		await vi.waitFor(() => expect(stopped).toBe(true));
+		const rest: unknown[] = [];
+		for (let next = await iterator.next(); !next.done; next = await iterator.next()) {
+			rest.push(next.value);
+		}
+
+		expect(rest).toContainEqual({ type: 'error', message: APP_VISITOR_TOO_SLOW_MESSAGE });
+		expect(rest.length).toBeLessThanOrEqual(APP_MAX_BUFFERED_EVENTS + 1);
 	});
 });

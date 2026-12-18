@@ -33,6 +33,10 @@ import type { ProjectAgent } from '../entities/agent.entity';
 import type { AgentBackgroundJob } from '../entities/agent-background-job.entity';
 import { ChatIntegrationRegistry } from '../integrations/agent-chat-integration';
 import { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
+import { AgentClusterService } from '../agent-cluster.service';
+import { AgentTurnDispatcher } from '../queue/agent-turn-dispatcher.service';
+import { AgentTurnHandlers } from '../queue/agent-turn-handlers.service';
+import { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
 import { AgentRepository } from '../repositories/agent.repository';
 import { canUseSystemAgent } from '../system-agents/system-agent-access';
 import { SystemAgentExecutionService } from '../system-agents/system-agent-execution.service';
@@ -79,8 +83,16 @@ export class AgentWakeService {
 		private readonly planService: AgentPlanService,
 		private readonly systemAgents: SystemAgentRegistry,
 		private readonly systemAgentExecution: SystemAgentExecutionService,
+		private readonly cluster: AgentClusterService,
+		private readonly placement: AgentTurnPlacement,
+		private readonly dispatcher: AgentTurnDispatcher,
+		handlers: AgentTurnHandlers,
 	) {
 		this.logger = this.logger.scoped('agents');
+		handlers.handle('wake', {
+			mode: 'detached',
+			run: async ({ threadId }) => await this.attemptWake(threadId),
+		});
 	}
 
 	async requestWake(threadId: string): Promise<void> {
@@ -194,10 +206,56 @@ export class AgentWakeService {
 		if (this.timers.has(threadId)) return;
 		const timer = setTimeout(() => {
 			this.timers.delete(threadId);
-			void this.attemptWake(threadId);
+			void this.startWake(threadId);
 		}, WAKE_DEBOUNCE_MS);
 		timer.unref();
 		this.timers.set(threadId, timer);
+	}
+
+	/**
+	 * In agent queue mode, the leader sends the wake to an agent worker. Other
+	 * mains leave it to the leader while a worker is up, because every main gets
+	 * the wake command. The wake lease and the claim on the results still block
+	 * a second wake when two processes try. n8n never rejects a wake: in this
+	 * process it waits until there is room.
+	 */
+	private async startWake(threadId: string): Promise<void> {
+		const workerCapable = await this.workerCapable(threadId);
+		if (workerCapable && !this.cluster.isLeader && (await this.dispatcher.goesToWorker())) return;
+		await this.dispatcher
+			.detached({ kind: 'wake', threadId }, { workerCapable })
+			.catch((error: unknown) => {
+				this.logger.warn('Failed to start a background job wake', { threadId, error });
+			});
+	}
+
+	/** Whether an agent worker can deliver the next wake of this thread. */
+	private async workerCapable(threadId: string): Promise<boolean> {
+		if (!this.placement.dispatchEnabled) return false;
+		try {
+			// Discord and WhatsApp replies need the connection of a main.
+			return await this.canWakeOnWorker(threadId);
+		} catch (error) {
+			this.logger.warn('Failed to check whether an agent worker can take a wake', {
+				threadId,
+				error,
+			});
+			return false;
+		}
+	}
+
+	/** Whether a worker can deliver the next wake of this thread. */
+	private async canWakeOnWorker(threadId: string): Promise<boolean> {
+		const [first] = await this.jobRepository.findWakeableUnconsumed(threadId, {});
+		if (!first) return false;
+		// System agents (the n8n Assistant) only exist on mains.
+		if (this.systemAgents.get(first.parentAgentId)) return false;
+		const integrationType = integrationTypeFromMemoryResourceId(first.parentResourceId);
+		return (
+			!integrationType ||
+			integrationType === N8N_CHAT_INTEGRATION_TYPE ||
+			this.placement.isWorkerKind('integration', integrationType)
+		);
 	}
 
 	async attemptWake(threadId: string): Promise<void> {

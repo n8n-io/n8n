@@ -50,6 +50,11 @@ export class AgentsModule implements ModuleInterface {
 		// class-decoration time — nothing else references this service.
 		await import('./agent-workflow-tool-resume.service.js');
 
+		const { limitPlatformWebhookBodySize } = await import(
+			'./integrations/platform-webhook-body-limit.js'
+		);
+		limitPlatformWebhookBodySize();
+
 		await import('./agents-catalog.controller.js');
 		await import('./agent-threads.controller.js');
 		await import('./agent-attention-flags.controller.js');

@@ -27,6 +27,7 @@ import type {
 import type { AgentTaskSnapshotRepository } from '../repositories/agent-task-snapshot.repository';
 import type { AgentTaskRepository } from '../repositories/agent-task.repository';
 import type { AgentRepository } from '../repositories/agent.repository';
+import { testTurns } from './test-utils/turns';
 import type { AgentTaskJobRegistrar } from '../scheduling/agent-task-job-registrar';
 import { getAgentConfigHash } from '../utils/agent-config-hash';
 import {
@@ -152,6 +153,7 @@ describe('AgentTaskService', () => {
 
 	/** Build a service with a specific leadership role — cron registration is leader-only. */
 	function buildService(isLeader: boolean): AgentTaskService {
+		const turns = testTurns();
 		return new AgentTaskService(
 			logger,
 			globalConfig,
@@ -174,6 +176,8 @@ describe('AgentTaskService', () => {
 			transactionRunner,
 			createAgentSkillRefsService(),
 			mock<AgentDefinitionService>(),
+			turns.dispatcher,
+			turns.handlers,
 		);
 	}
 
@@ -1119,6 +1123,22 @@ describe('AgentTaskService', () => {
 			} finally {
 				vi.useRealTimers();
 			}
+		});
+
+		it('does not run when another run took the lock while this one waited for room', async () => {
+			arrangePublishedTask();
+			(agentExecutionOrchestratorService.executeForTaskPublished as Mock).mockReturnValue(
+				emptyStream(),
+			);
+			// The lock expired during the wait, and a later tick holds it now.
+			taskRunLockRepository.renew.mockResolvedValue(false);
+
+			await expect(service.startScheduledRun(AGENT_ID, 'task-1')).resolves.toBe('started');
+			await flushAsyncWork();
+
+			expect(agentExecutionOrchestratorService.executeForTaskPublished).not.toHaveBeenCalled();
+			// The lock belongs to the other run now.
+			expect(taskRunLockRepository.release).not.toHaveBeenCalled();
 		});
 
 		it('propagates a lock-acquisition error without starting a run', async () => {

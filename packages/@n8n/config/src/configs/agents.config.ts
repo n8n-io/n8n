@@ -248,8 +248,9 @@ export class AgentsConfig {
 	 * runs 30 turns with room to spare for tools. Set to 0 so that this worker
 	 * runs no agent turns.
 	 *
-	 * Only turns from n8n Chat and the editor preview run on workers. Use
-	 * database or S3 binary data storage so that workers can read agent files.
+	 * Turns from n8n Assistant, Discord, and WhatsApp always run on main
+	 * instances. Use database or S3 binary data storage so that workers can read
+	 * agent files.
 	 */
 	@Env('N8N_AGENTS_WORKER_CONCURRENCY', nonnegativeIntSchema)
 	workerConcurrency: number = 30;

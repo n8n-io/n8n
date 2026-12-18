@@ -38,6 +38,7 @@ import {
 	REPLACED_PAUSE_GROUP_NOTICE,
 	WAKE_RESULT_TEXT_MAX_CHARS,
 } from '../background-job-messages';
+import { testTurns } from '../../__tests__/test-utils/turns';
 
 vi.mock('@/permissions.ee/check-access', () => ({
 	userHasScopes: vi.fn().mockResolvedValue(true),
@@ -112,6 +113,7 @@ function setup(options: { worker?: boolean } = {}) {
 	cancellations.findPendingStopReports.mockResolvedValue([]);
 	const systemAgents = new SystemAgentRegistry();
 	const systemAgentExecution = mock<SystemAgentExecutionService>();
+	const turns = testTurns();
 	const service = new AgentWakeService(
 		cancellations,
 		jobRepository,
@@ -128,6 +130,10 @@ function setup(options: { worker?: boolean } = {}) {
 		planService,
 		systemAgents,
 		systemAgentExecution,
+		mock(),
+		mock({ dispatchEnabled: false }),
+		turns.dispatcher,
+		turns.handlers,
 	);
 
 	return {

@@ -14,12 +14,19 @@ export type QueuedTurnKind = AgentQueueDispatch['kind'];
 /**
  * Turn kinds that a worker can run. The rest stay on mains.
  *
- * `integration` turns need the chat platform connection of a main. `system`
- * turns (n8n Assistant) always stay on mains: the Assistant registers its
- * provider, workspace lease and tool closures only on main instances, so a
- * worker cannot build the runtime of a system turn.
+ * `integration` turns go to workers only for `WORKER_PLATFORMS`. `system` turns
+ * (n8n Assistant) always stay on mains: the Assistant registers its provider,
+ * workspace lease and tool closures only on main instances, so a worker cannot
+ * build the runtime of a system turn.
  */
 const WORKER_KINDS: ReadonlySet<QueuedTurnKind> = new Set(['preview', 'n8n_chat']);
+
+/**
+ * Chat platforms whose replies a worker can send over a send-only connection.
+ * Discord needs the Gateway connection hook of a main, and WhatsApp keeps its
+ * send rate guard for each connection, so their turns stay on mains.
+ */
+const WORKER_PLATFORMS: ReadonlySet<string> = new Set(['slack', 'teams', 'telegram', 'linear']);
 
 /**
  * Decides where an agent turn runs: on an agent worker, or on this main.
@@ -90,7 +97,9 @@ export class AgentTurnPlacement {
 		return this.dispatchEnabled || this.runsTurnsOnWorker;
 	}
 
-	isWorkerKind(kind: QueuedTurnKind): boolean {
+	/** `platform` is the chat platform of an `integration` turn. */
+	isWorkerKind(kind: QueuedTurnKind, platform?: string): boolean {
+		if (kind === 'integration') return platform !== undefined && WORKER_PLATFORMS.has(platform);
 		return WORKER_KINDS.has(kind);
 	}
 
@@ -111,8 +120,10 @@ export class AgentTurnPlacement {
 	}
 
 	/** Whether a queued message of this kind goes to an agent worker now. */
-	async goesToWorker(kind: QueuedTurnKind): Promise<boolean> {
-		return this.dispatchEnabled && this.isWorkerKind(kind) && (await this.workersAvailable());
+	async goesToWorker(kind: QueuedTurnKind, platform?: string): Promise<boolean> {
+		return (
+			this.dispatchEnabled && this.isWorkerKind(kind, platform) && (await this.workersAvailable())
+		);
 	}
 
 	/**
@@ -120,9 +131,9 @@ export class AgentTurnPlacement {
 	 * turns of agent workers to them. A true result on a main counts as a taken
 	 * turn until the turn starts, see `AgentTurnGate.CLAIM_START_MS`.
 	 */
-	async mayClaim(kind: QueuedTurnKind, queuedAt: Date): Promise<boolean> {
-		if (this.cluster.isWorker) return this.runsTurnsOnWorker && this.isWorkerKind(kind);
-		if (await this.goesToWorker(kind)) return false;
+	async mayClaim(kind: QueuedTurnKind, queuedAt: Date, platform?: string): Promise<boolean> {
+		if (this.cluster.isWorker) return this.runsTurnsOnWorker && this.isWorkerKind(kind, platform);
+		if (await this.goesToWorker(kind, platform)) return false;
 		return this.gate.mayStartQueued(queuedAt.getTime());
 	}
 
