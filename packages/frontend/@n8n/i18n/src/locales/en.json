@@ -9299,6 +9299,7 @@
 	"projects.settings.memberRole.update.error.title": "An error occurred while updating member role",
 	"projects.settings.member.removed.title": "Member removed successfully",
 	"projects.settings.member.added.title": "Member added successfully",
+	"projects.settings.member.serviceAccount": "Service account",
 	"projects.settings.users.search.error": "An error occurred while searching for users",
 	"projects.settings.workerPools.title": "Worker pool",
 	"projects.settings.workerPools.defaultQueue": "Default queue",
