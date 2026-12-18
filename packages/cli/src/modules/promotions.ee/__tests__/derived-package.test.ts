@@ -540,6 +540,44 @@ describe('DerivedPackageReader', () => {
 		);
 	});
 
+	describe('the type of a credential outside a slice', () => {
+		// The workflow of p1 uses c1, and the committed row of c1 gives its type.
+		const sliceFiles = () =>
+			filesOf({
+				'manifest.json': {
+					packageFormatVersion: '1',
+					requirements: {
+						credentials: [{ id: 'c1', name: 'Key', type: 'httpBasicAuth', usedBy: [] }],
+					},
+				},
+				'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+				'projects/alpha-p1/workflows/a-w1/workflow.json': serializedWorkflow('w1', 'A', {
+					nodes: [{ ...credentialNode('c1'), credentials: { '': { id: 'c1' } } }],
+				}),
+				'projects/alpha-p1/workflows/a-w1/workflow-metadata.json': metadata,
+			});
+
+		it('comes from its committed row when another project holds its file', async () => {
+			// A whole package holds every credential file, so it does not read the committed type.
+			await expect(reader.read(commitFileSource(sliceFiles()))).rejects.toThrow(
+				'invalid reference to credential "c1"',
+			);
+			const slice = await reader.read(commitFileSource(sliceFiles()), {
+				outside: { credentialIds: new Set(['c1']) },
+			});
+			expect(slice?.manifest.requirements?.credentials).toEqual([
+				expect.objectContaining({ id: 'c1', name: 'Key', type: 'httpBasicAuth' }),
+			]);
+		});
+
+		it('comes from the workflow, as in Apply, when no project of the branch holds its file', async () => {
+			// The committed row of c1 is old: the branch has no file for c1 in any project.
+			await expect(
+				reader.read(commitFileSource(sliceFiles()), { outside: { credentialIds: new Set() } }),
+			).rejects.toThrow('invalid reference to credential "c1"');
+		});
+	});
+
 	it('throws a UserError that names the metadata path when a workflow has no metadata file', async () => {
 		const files = filesOf({
 			'manifest.json': { packageFormatVersion: '1' },
@@ -710,8 +748,8 @@ describe('DerivedPackageReader', () => {
 		it('reads the files of a commit once and returns a frozen package', async () => {
 			const readFiles = vi.fn(async () => files());
 
-			const a = await reader.readAtCommit('sha-1', readFiles);
-			const b = await reader.readAtCommit('sha-1', readFiles);
+			const a = await reader.readAtCommit({ commitSha: 'sha-1' }, readFiles);
+			const b = await reader.readAtCommit({ commitSha: 'sha-1' }, readFiles);
 
 			expect(b).toBe(a);
 			expect(readFiles).toHaveBeenCalledTimes(1);
@@ -720,10 +758,10 @@ describe('DerivedPackageReader', () => {
 		});
 
 		it('caches a commit without a package', async () => {
-			await reader.readAtCommit('sha-2', async () => new Map());
+			await reader.readAtCommit({ commitSha: 'sha-2' }, async () => new Map());
 			const readFiles = vi.fn(async () => files());
 
-			expect(await reader.readAtCommit('sha-2', readFiles)).toBeNull();
+			expect(await reader.readAtCommit({ commitSha: 'sha-2' }, readFiles)).toBeNull();
 			expect(readFiles).not.toHaveBeenCalled();
 		});
 
@@ -753,12 +791,49 @@ describe('DerivedPackageReader', () => {
 			]);
 		});
 
+		it('keeps the slice of each project apart from the whole package of the same commit', async () => {
+			const sliceOf = (id: string, name: string) =>
+				filesOf({
+					'manifest.json': { packageFormatVersion: '1' },
+					[`projects/${name.toLowerCase()}-${id}/project.json`]: { id, name },
+				});
+			const read = async (projectId: string | undefined, source: Map<string, Buffer>) =>
+				await reader.readAtCommit({ commitSha: 'sha-5', projectId }, async () => source);
+			const projectIds = (read: Awaited<ReturnType<typeof reader.readAtCommit>>) =>
+				read?.manifest.projects?.map(({ id }) => id);
+
+			const whole = await read(
+				undefined,
+				filesOf({
+					'manifest.json': { packageFormatVersion: '1' },
+					'projects/alpha-p1/project.json': { id: 'p1', name: 'Alpha' },
+					'projects/beta-p2/project.json': { id: 'p2', name: 'Beta' },
+				}),
+			);
+			const first = await read('p1', sliceOf('p1', 'Alpha'));
+			const second = await read('p2', sliceOf('p2', 'Beta'));
+
+			expect(projectIds(whole)).toEqual(['p1', 'p2']);
+			expect(projectIds(first)).toEqual(['p1']);
+			expect(projectIds(second)).toEqual(['p2']);
+			// A later read of each scope gets its own package, and reads no file again.
+			const unused = vi.fn(async () => new Map<string, Buffer>());
+			await expect(reader.readAtCommit({ commitSha: 'sha-5' }, unused)).resolves.toBe(whole);
+			await expect(
+				reader.readAtCommit({ commitSha: 'sha-5', projectId: 'p1' }, unused),
+			).resolves.toBe(first);
+			await expect(
+				reader.readAtCommit({ commitSha: 'sha-5', projectId: 'p2' }, unused),
+			).resolves.toBe(second);
+			expect(unused).not.toHaveBeenCalled();
+		});
+
 		it('reads the files of a commit once for concurrent calls', async () => {
 			const readFiles = vi.fn(async () => files());
 
 			const [a, b] = await Promise.all([
-				reader.readAtCommit('sha-6', readFiles),
-				reader.readAtCommit('sha-6', readFiles),
+				reader.readAtCommit({ commitSha: 'sha-concurrent' }, readFiles),
+				reader.readAtCommit({ commitSha: 'sha-concurrent' }, readFiles),
 			]);
 
 			expect(b).toBe(a);
@@ -778,24 +853,31 @@ describe('DerivedPackageReader', () => {
 
 			await expect(
 				Promise.all([
-					reader.readAtCommit('sha-failed', broken),
-					reader.readAtCommit('sha-failed', broken),
+					reader.readAtCommit({ commitSha: 'sha-failed' }, broken),
+					reader.readAtCommit({ commitSha: 'sha-failed' }, broken),
 				]),
 			).rejects.toThrow('manifest.json is not valid JSON');
 			expect(broken).toHaveBeenCalledTimes(1);
 
-			expect(await reader.readAtCommit('sha-failed', async () => files())).not.toBeNull();
+			expect(
+				await reader.readAtCommit({ commitSha: 'sha-failed' }, async () => files()),
+			).not.toBeNull();
 		});
 
-		it('keeps at most 16 packages', async () => {
+		it('keeps at most 64 packages', async () => {
 			const first = vi.fn(async () => files());
-			await reader.readAtCommit('sha-lru-0', first);
-			for (let i = 1; i <= 16; i++) {
-				await reader.readAtCommit(`sha-lru-${i}`, async () => files());
+			const second = vi.fn(async () => files());
+			await reader.readAtCommit({ commitSha: 'sha-lru-0' }, first);
+			await reader.readAtCommit({ commitSha: 'sha-lru-1' }, second);
+			for (let i = 2; i <= 64; i++) {
+				await reader.readAtCommit({ commitSha: `sha-lru-${i}` }, async () => files());
 			}
 
-			await reader.readAtCommit('sha-lru-0', first);
+			// The 65th package pushes out the first one, and the second one is still there.
+			await reader.readAtCommit({ commitSha: 'sha-lru-1' }, second);
+			await reader.readAtCommit({ commitSha: 'sha-lru-0' }, first);
 
+			expect(second).toHaveBeenCalledTimes(1);
 			expect(first).toHaveBeenCalledTimes(2);
 		});
 
@@ -809,22 +891,22 @@ describe('DerivedPackageReader', () => {
 				return large;
 			});
 
-			await reader.readAtCommit('sha-large', readFiles);
-			await reader.readAtCommit('sha-large', readFiles);
+			await reader.readAtCommit({ commitSha: 'sha-large' }, readFiles);
+			await reader.readAtCommit({ commitSha: 'sha-large' }, readFiles);
 
 			expect(readFiles).toHaveBeenCalledTimes(2);
 		});
 
 		it('reads a package again after 15 minutes without a read', async () => {
 			const readFiles = vi.fn(async () => files());
-			await reader.readAtCommit('sha-ttl', readFiles);
+			await reader.readAtCommit({ commitSha: 'sha-ttl' }, readFiles);
 			// The cache keeps the current time for 1 ms.
 			await new Promise((resolve) => setTimeout(resolve, 5));
 			const start = performance.now();
 			const now = vi.spyOn(performance, 'now').mockReturnValue(start + 15 * 60 * 1000 + 1);
 
 			try {
-				await reader.readAtCommit('sha-ttl', readFiles);
+				await reader.readAtCommit({ commitSha: 'sha-ttl' }, readFiles);
 			} finally {
 				now.mockRestore();
 			}

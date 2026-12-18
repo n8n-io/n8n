@@ -23,6 +23,10 @@ export class ExportPackageRequestDto extends Z.class(
 			.optional()
 			.openapi(exportPackageRequestFieldDocs.skillIds),
 		includeSkills: z.boolean().optional().openapi(exportPackageRequestFieldDocs.includeSkills),
+		includeSkillAvailability: z
+			.boolean()
+			.optional()
+			.openapi(exportPackageRequestFieldDocs.includeSkillAvailability),
 		agentIds: z
 			.array(z.string().trim().min(1))
 			.min(1)

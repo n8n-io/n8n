@@ -50,7 +50,7 @@ describe('PublicApiControllerRegistry', () => {
 	const eventService = mock<EventService>();
 	const idempotencyKeyService = mock<IdempotencyKeyService>();
 	const logger = mock<Logger>();
-	const authenticatedUser = mock<User>({ id: 'user-1' });
+	const authenticatedUser = mock<User>({ id: 'user-1', kind: 'person' });
 
 	function activate(): express.Express {
 		const app = express();
@@ -381,6 +381,7 @@ describe('PublicApiControllerRegistry', () => {
 		await vi.waitFor(() =>
 			expect(eventService.emit).toHaveBeenCalledWith('public-api-invoked', {
 				userId: 'user-1',
+				userKind: 'person',
 				route: 'GET /widgets/{widgetId}',
 				result: '2xx',
 				apiVersion: 'v1',
@@ -388,6 +389,56 @@ describe('PublicApiControllerRegistry', () => {
 				client: 'editor_ui',
 			}),
 		);
+	});
+
+	it.each(['service', 'person'] as const)(
+		'emits public-api-invoked with the kind of a %s caller',
+		async (kind) => {
+			authStrategyRegistry.authenticate.mockImplementation(async (req: AuthenticatedRequest) => {
+				req.user = mock<User>({ id: 'user-1', kind });
+				return { authenticated: true };
+			});
+
+			@Service()
+			class WidgetsPublicController {
+				@Get('/')
+				@ApiResponse(200)
+				method() {
+					return { ok: true };
+				}
+			}
+			markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+			await request(activate()).get('/api/v1/widgets').expect(200);
+
+			// wait for the event to be emitted, since it happens after the response is sent
+			await vi.waitFor(() =>
+				expect(eventService.emit).toHaveBeenCalledWith(
+					'public-api-invoked',
+					expect.objectContaining({ userId: 'user-1', userKind: kind }),
+				),
+			);
+		},
+	);
+
+	it('serves an authenticated call that names no user and emits no public-api-invoked', async () => {
+		authStrategyRegistry.authenticate.mockResolvedValue({ authenticated: true });
+
+		@Service()
+		class WidgetsPublicController {
+			@Get('/')
+			@ApiResponse(200)
+			method() {
+				return { ok: true };
+			}
+		}
+		markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+		await request(activate()).get('/api/v1/widgets').expect(200);
+
+		expect(
+			eventService.emit.mock.calls.filter(([event]) => event === 'public-api-invoked'),
+		).toHaveLength(0);
 	});
 
 	it('names a route by its template, so two ids share one route name', async () => {

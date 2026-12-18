@@ -23,6 +23,7 @@ import { isBuiltInRole, SERVICE_ACCOUNT_ALLOWED_SCOPES } from '@n8n/permissions'
 import { randomUUID } from 'node:crypto';
 import { validate as isUuid } from 'uuid';
 
+import { OAuthClientCredentialRepository } from '@/modules/oauth-server/database/repositories/oauth-client-credential.repository';
 import { OAuthClientRepository } from '@/modules/oauth-server/database/repositories/oauth-client.repository';
 import { OwnershipService } from '@/services/ownership.service';
 import { ServiceAccountService } from '@/services/service-account.service';
@@ -45,6 +46,7 @@ export class ServiceAccountManagementService {
 		private readonly eventService: EventService,
 		private readonly serviceAccountService: ServiceAccountService,
 		private readonly ownershipService: OwnershipService,
+		private readonly credentialRepository: OAuthClientCredentialRepository,
 	) {}
 
 	/**
@@ -84,17 +86,33 @@ export class ServiceAccountManagementService {
 		return await this.get(serviceAccountId);
 	}
 
-	async list({ skip, take }: { skip: number; take: number }): Promise<ServiceAccountListResponse> {
+	async list({
+		skip,
+		take,
+		search,
+	}: {
+		skip: number;
+		take: number;
+		search?: string;
+	}): Promise<ServiceAccountListResponse> {
 		const [accounts, count] = await this.serviceAccountRepository.findStandaloneAccountsAndCount({
 			skip,
 			take,
+			search: search || undefined,
 		});
 		const clientIds = await this.oauthClientRepository.findServiceAccountClientIds(
 			accounts.map(({ id }) => id),
 			{},
 		);
+		const lastUsedAt = await this.credentialRepository.findLastUsedAtByClientIds(
+			[...clientIds.values()],
+			{},
+		);
 		return {
-			items: accounts.map((account) => toResponse(account, clientIds.get(account.id) ?? null)),
+			items: accounts.map((account) => {
+				const clientId = clientIds.get(account.id) ?? null;
+				return toResponse(account, clientId, clientId ? lastUsedAt.get(clientId) : undefined);
+			}),
 			count,
 		};
 	}
@@ -103,7 +121,11 @@ export class ServiceAccountManagementService {
 	async get(id: string): Promise<ServiceAccountResponse> {
 		const account = await this.findStandaloneOrFail(id);
 		const clientIds = await this.oauthClientRepository.findServiceAccountClientIds([id], {});
-		return toResponse(account, clientIds.get(id) ?? null);
+		const clientId = clientIds.get(id) ?? null;
+		const lastUsedAt = clientId
+			? await this.credentialRepository.findLastUsedAtByClientIds([clientId], {})
+			: new Map<string, Date>();
+		return toResponse(account, clientId, clientId ? lastUsedAt.get(clientId) : undefined);
 	}
 
 	/**
@@ -284,7 +306,11 @@ export class ServiceAccountManagementService {
 	}
 }
 
-function toResponse(account: ServiceAccount, clientId: string | null): ServiceAccountResponse {
+function toResponse(
+	account: ServiceAccount,
+	clientId: string | null,
+	lastUsedAt: Date | undefined,
+): ServiceAccountResponse {
 	const { createdBy } = account.details;
 	return {
 		id: account.id,
@@ -293,6 +319,7 @@ function toResponse(account: ServiceAccount, clientId: string | null): ServiceAc
 		role: account.role.slug,
 		clientId,
 		disabled: account.disabled,
+		lastUsedAt: lastUsedAt?.toISOString() ?? null,
 		createdAt: account.createdAt.toISOString(),
 		createdBy: createdBy ? toCreator(createdBy) : null,
 	};
