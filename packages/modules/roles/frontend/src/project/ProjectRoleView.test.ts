@@ -968,9 +968,15 @@ describe('ProjectRoleView', () => {
 			expect(sentScopes).toEqual(expect.arrayContaining(['workflow:read', 'workflow:list']));
 		});
 
+		const DEFAULT_PROMOTION_SCOPES = [
+			'promotions:promote',
+			'promotions:apply',
+			'promotions:readReviews',
+		];
+
 		it.each([
 			['off', false, defaultScopes],
-			['on', true, [...defaultScopes, 'promotions:promote', 'promotions:apply']],
+			['on', true, [...defaultScopes, ...DEFAULT_PROMOTION_SCOPES]],
 		])(
 			'applies a preset without the hidden promotions scopes (promotions %s)',
 			async (_case, enabled, expectedScopes) => {
@@ -979,7 +985,7 @@ describe('ProjectRoleView', () => {
 				} as never);
 				rolesStore.processedProjectRoles = mockSystemRoles.map((role) =>
 					role.slug === 'project:editor'
-						? { ...role, scopes: [...defaultScopes, 'promotions:promote', 'promotions:apply'] }
+						? { ...role, scopes: [...defaultScopes, ...DEFAULT_PROMOTION_SCOPES] }
 						: role,
 				);
 				rolesStore.createRole.mockResolvedValueOnce({ ...mockExistingRole, slug: 'new-role-slug' });
@@ -989,13 +995,9 @@ describe('ProjectRoleView', () => {
 				await fillForm(container, 'Templated Role');
 				await userEvent.click(getByRole('button', { name: 'Create' }));
 
-				await waitFor(() =>
-					expect(rolesStore.createRole).toHaveBeenCalledWith(
-						expect.objectContaining({ scopes: expect.arrayContaining(expectedScopes) }),
-					),
-				);
+				await waitFor(() => expect(rolesStore.createRole).toHaveBeenCalled());
 				const sent = rolesStore.createRole.mock.calls[0][0].scopes;
-				expect(sent.includes('promotions:promote')).toBe(enabled);
+				expect([...sent].sort()).toEqual([...expectedScopes].sort());
 			},
 		);
 

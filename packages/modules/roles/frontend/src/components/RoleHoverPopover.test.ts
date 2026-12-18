@@ -82,6 +82,10 @@ describe('RoleHoverPopover', () => {
 		rbacStore.hasScope.mockReturnValue(false);
 	});
 
+	afterEach(() => {
+		capabilityRegistry.clear();
+	});
+
 	describe('Rendering', () => {
 		it('should render slot content', () => {
 			const { getByText } = renderComponent();
@@ -122,16 +126,41 @@ describe('RoleHoverPopover', () => {
 			expect(getByText(`3/${total} permissions`)).toBeInTheDocument();
 		});
 
-		it('should count the promotions scopes once promotions is on', () => {
-			capabilityRegistry.provide(capabilities.environmentsSettings, {
-				isPromotionsEnabled: () => true,
-			} as never);
-			settingsStore.isAppsEnabled = true;
-			const { getByText } = renderComponent();
+		describe('with the default promotion scopes', () => {
+			const roleWithPromotionScopes: Role = {
+				...mockSystemRole,
+				scopes: [
+					...mockSystemRole.scopes,
+					'promotions:promote',
+					'promotions:apply',
+					'promotions:readReviews',
+				],
+			};
+			const totalWithoutPromotions =
+				TOTAL_PROJECT_PERMISSIONS -
+				scopeCountOf('mcpServer') -
+				scopeCountOf('projectSkill') -
+				scopeCountOf('promotions');
 
-			const total =
-				TOTAL_PROJECT_PERMISSIONS - scopeCountOf('mcpServer') - scopeCountOf('projectSkill');
-			expect(getByText(`3/${total} permissions`)).toBeInTheDocument();
+			beforeEach(() => {
+				settingsStore.isAppsEnabled = true;
+			});
+
+			it('should leave out the promotions scopes while promotions is off', () => {
+				const { getByText } = renderComponent({ props: { role: roleWithPromotionScopes } });
+
+				expect(getByText(`3/${totalWithoutPromotions} permissions`)).toBeInTheDocument();
+			});
+
+			it('should count the promotions scopes once promotions is on', () => {
+				capabilityRegistry.provide(capabilities.environmentsSettings, {
+					isPromotionsEnabled: () => true,
+				} as never);
+				const { getByText } = renderComponent({ props: { role: roleWithPromotionScopes } });
+
+				// The catalog has four promotion scopes: promote, apply, readReviews and approveReviews.
+				expect(getByText(`6/${totalWithoutPromotions + 4} permissions`)).toBeInTheDocument();
+			});
 		});
 
 		it('should display role description when available', () => {

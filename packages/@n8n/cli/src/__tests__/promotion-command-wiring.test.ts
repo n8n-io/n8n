@@ -1,4 +1,4 @@
-import type { Config } from '@oclif/core';
+import { Config } from '@oclif/core';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 import type { N8nClient } from '../client';
@@ -265,6 +265,21 @@ describe('promotion-settings', () => {
 
 			// The API keeps the other settings, so a newer change by another admin stays.
 			expect(updatePromotionSettings).toHaveBeenCalledWith(body);
+		},
+	);
+
+	it.each(['who-can-promote', 'who-can-apply'])(
+		'update rejects the removed --%s flag',
+		async (flag) => {
+			const config = await Config.load(process.cwd());
+			const command = new PromotionSettingsUpdate([`--${flag}=projectAdmins`], config);
+			const updatePromotionSettings = vi.fn();
+			vi.spyOn(command as unknown as Internals, 'getClient').mockReturnValue({
+				updatePromotionSettings,
+			} as unknown as N8nClient);
+
+			await expect(command.run()).rejects.toThrow(/Nonexistent flag/i);
+			expect(updatePromotionSettings).not.toHaveBeenCalled();
 		},
 	);
 

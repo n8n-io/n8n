@@ -136,7 +136,14 @@ describe('custom role scope whitelists', () => {
 		expect(PROJECT_CUSTOM_ROLE_SCOPES.has('user:create')).toBe(false);
 
 		// A project role acts only in its project. Setup and custom instance roles get no promotion scopes.
-		expect(PROJECT_CUSTOM_ROLE_SCOPES.has('promotions:apply')).toBe(true);
+		for (const scope of [
+			'promotions:promote',
+			'promotions:apply',
+			'promotions:readReviews',
+			'promotions:approveReviews',
+		] as const) {
+			expect(PROJECT_CUSTOM_ROLE_SCOPES.has(scope), scope).toBe(true);
+		}
 		expect(PROJECT_CUSTOM_ROLE_SCOPES.has('promotions:manageEnvironments')).toBe(false);
 		expect(
 			[...GLOBAL_CUSTOM_ROLE_SCOPES].filter((scope) => scope.startsWith('promotions:')),

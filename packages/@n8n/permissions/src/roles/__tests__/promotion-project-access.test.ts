@@ -1,12 +1,9 @@
 import {
 	getPromotionScopesOfProjectRoles,
-	PROMOTION_PROJECT_SCOPES,
+	PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
+	readPromotionProjectAccess,
 	type PromotionProjectAccessSettings,
 } from '@/roles/promotion-project-access.ee';
-import {
-	PROJECT_EDITOR_SCOPES,
-	REGULAR_PROJECT_ADMIN_SCOPES,
-} from '@/roles/scopes/project-scopes.ee';
 
 const instanceAdminsOnly: PromotionProjectAccessSettings = {
 	whoCanApprove: 'instanceAdmins',
@@ -45,13 +42,14 @@ describe('getPromotionScopesOfProjectRoles', () => {
 	});
 });
 
-describe('PROMOTION_PROJECT_SCOPES', () => {
-	// The runtime sync removes these scopes from the stored roles when a setting no longer grants
-	// them. A scope that a static role array holds too would be lost until the next restart.
-	it.each([
-		['project admin', REGULAR_PROJECT_ADMIN_SCOPES],
-		['project editor', PROJECT_EDITOR_SCOPES],
-	])('does not overlap the static scopes of the %s', (_name, scopes) => {
-		expect(PROMOTION_PROJECT_SCOPES.filter((scope) => scopes.includes(scope))).toEqual([]);
+describe('readPromotionProjectAccess', () => {
+	it('reads only the approve setting and ignores the removed promote and apply rows', () => {
+		expect(
+			readPromotionProjectAccess([
+				{ key: 'promotions.whoCanPromote', value: 'projectAdminsAndEditors' },
+				{ key: 'promotions.whoCanApply', value: 'projectAdminsAndEditors' },
+				{ key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanApprove, value: 'projectAdmins' },
+			]),
+		).toEqual({ whoCanApprove: 'projectAdmins' });
 	});
 });

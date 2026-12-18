@@ -10,6 +10,8 @@ import {
 	PROJECT_OWNER_ROLE_SLUG,
 	PROJECT_ADMIN_ROLE_SLUG,
 	PROJECT_EDITOR_ROLE_SLUG,
+	PROJECT_VIEWER_ROLE_SLUG,
+	PROJECT_CHAT_USER_ROLE_SLUG,
 	PERSONAL_SPACE_PUBLISHING_SETTING,
 	PERSONAL_SPACE_SHARING_SETTING,
 	PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
@@ -953,26 +955,39 @@ describe('AuthRolesService', () => {
 			});
 
 			describe('promotion project access', () => {
-				const promotionScopesOf = (slug: string) => {
-					const call = roleRepository.create.mock.calls.find((c) => (c[0] as Role).slug === slug);
-					expect(call, `no role was created for ${slug}`).toBeDefined();
-					return (call?.[0] as Role).scopes
+				const DEFAULT_PROMOTION_SCOPES = [
+					'promotions:apply',
+					'promotions:promote',
+					'promotions:readReviews',
+				];
+
+				const promotionScopesOf = (role: Role | undefined) =>
+					role?.scopes
 						.map((s: Scope) => s.slug)
 						.filter((scope) => scope.startsWith('promotions:'))
 						.sort();
-				};
 
-				test('should give admin and editor roles promote, apply and readReviews without any setting', async () => {
+				const createdRole = (slug: string) =>
+					roleRepository.create.mock.calls.find((c) => (c[0] as Role).slug === slug)?.[0] as
+						| Role
+						| undefined;
+
+				test('should give only admin and editor roles promote, apply and readReviews without any setting', async () => {
 					setupDefaultMocks(createAllScopes());
 
 					await authRolesService.init();
 
-					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG]) {
-						expect(promotionScopesOf(slug)).toEqual([
-							'promotions:apply',
-							'promotions:promote',
-							'promotions:readReviews',
-						]);
+					for (const [slug, expected] of [
+						[PROJECT_ADMIN_ROLE_SLUG, DEFAULT_PROMOTION_SCOPES],
+						[PROJECT_EDITOR_ROLE_SLUG, DEFAULT_PROMOTION_SCOPES],
+						[PROJECT_VIEWER_ROLE_SLUG, []],
+						[PROJECT_OWNER_ROLE_SLUG, []],
+						[PROJECT_CHAT_USER_ROLE_SLUG, []],
+					] as const) {
+						expect({ slug, scopes: promotionScopesOf(createdRole(slug)) }).toEqual({
+							slug,
+							scopes: expected,
+						});
 					}
 				});
 
@@ -998,42 +1013,10 @@ describe('AuthRolesService', () => {
 					const savedRoles = roleRepository.save.mock.calls.flatMap((call) => call[0] as Role[]);
 					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG]) {
 						const saved = savedRoles.find((r) => r?.slug === slug);
-						expect(saved, `role ${slug} was not saved`).toBeDefined();
-						expect(
-							saved?.scopes.map((s: Scope) => s.slug).filter((s) => s.startsWith('promotions:')),
-						).toEqual(
-							expect.arrayContaining([
-								'promotions:apply',
-								'promotions:promote',
-								'promotions:readReviews',
-							]),
-						);
-					}
-				});
-
-				test('should ignore the rows of the removed promote and apply settings', async () => {
-					setupDefaultMocks(createAllScopes());
-					mockEntityManager.findBy.mockResolvedValue([
-						{
-							key: 'promotions.whoCanPromote',
-							value: 'projectAdminsAndEditors',
-							loadOnStartup: true,
-						},
-						{
-							key: 'promotions.whoCanApply',
-							value: 'projectAdminsAndEditors',
-							loadOnStartup: true,
-						},
-					]);
-
-					await authRolesService.init();
-
-					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG]) {
-						expect(promotionScopesOf(slug)).toEqual([
-							'promotions:apply',
-							'promotions:promote',
-							'promotions:readReviews',
-						]);
+						expect({ slug, scopes: promotionScopesOf(saved) }).toEqual({
+							slug,
+							scopes: DEFAULT_PROMOTION_SCOPES,
+						});
 					}
 				});
 
@@ -1049,10 +1032,18 @@ describe('AuthRolesService', () => {
 
 					await authRolesService.init();
 
-					expect(promotionScopesOf(PROJECT_ADMIN_ROLE_SLUG)).toContain('promotions:approveReviews');
-					expect(promotionScopesOf(PROJECT_EDITOR_ROLE_SLUG)).not.toContain(
-						'promotions:approveReviews',
-					);
+					for (const [slug, expected] of [
+						[
+							PROJECT_ADMIN_ROLE_SLUG,
+							[...DEFAULT_PROMOTION_SCOPES, 'promotions:approveReviews'].sort(),
+						],
+						[PROJECT_EDITOR_ROLE_SLUG, DEFAULT_PROMOTION_SCOPES],
+					] as const) {
+						expect({ slug, scopes: promotionScopesOf(createdRole(slug)) }).toEqual({
+							slug,
+							scopes: expected,
+						});
+					}
 				});
 			});
 
