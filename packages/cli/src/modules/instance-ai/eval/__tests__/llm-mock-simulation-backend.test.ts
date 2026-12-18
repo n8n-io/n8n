@@ -127,6 +127,29 @@ describe('LlmMockSimulationBackend', () => {
 		});
 	});
 
+	it('makes no LLM call for a lookup of node settings', async () => {
+		const { backend, httpMock, mcpFetch, webSearch } = setup();
+		const world = await backend.openWorld({
+			ownerId: 'user-1',
+			testChatId: 'chat-1',
+			agent,
+			firstMessage: 'hi',
+		});
+
+		const reply = await world.handleRequest(
+			{ protocol: 'http', method: 'GET', url: 'https://slack.com/api/conversations.list' },
+			{ toolName: 'node_settings_lookup', nodeType: 'n8n-nodes-base.slack', lookup: true },
+		);
+
+		expect(httpMock).not.toHaveBeenCalled();
+		expect(mcpFetch).not.toHaveBeenCalled();
+		expect(webSearch).not.toHaveBeenCalled();
+		expect(reply).toEqual({
+			outcome: 'unsupported',
+			detail: 'The test world does not have this list yet.',
+		});
+	});
+
 	it('says unavailable when the mock failed to generate a reply, so the call is blocked', async () => {
 		const { backend, httpMock } = setup();
 		httpMock.mockResolvedValue({
