@@ -33,6 +33,19 @@ export async function createPromotingProjectAdmin(owner: User, project: Project)
 	return projectAdmin;
 }
 
+/**
+ * Gives the `git` provider reviews, and returns the function that takes them away again.
+ * A local test remote works only with a `git` provider, because a `gitlab` remote must use
+ * the host of the provider. Tests of promotion branches and reviews on a local remote call this.
+ */
+export function giveGenericGitReviews(): () => void {
+	const capabilities: { git: { supportsReviews: boolean } } = promotionProviderTypeCapabilities;
+	capabilities.git.supportsReviews = true;
+	return () => {
+		capabilities.git.supportsReviews = false;
+	};
+}
+
 /** Stores a token provider as the providers API does, without the checks against the host. */
 export async function insertTokenProvider({
 	name,

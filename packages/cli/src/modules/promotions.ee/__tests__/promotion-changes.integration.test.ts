@@ -75,7 +75,11 @@ import { PromotionsService } from '../promotions.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 import { createFixtureGit } from './utils/git-remote-fixture';
-import { insertTokenProvider, writeInstancePromotionPackage } from './utils/promotion-fixtures';
+import {
+	giveGenericGitReviews,
+	insertTokenProvider,
+	writeInstancePromotionPackage,
+} from './utils/promotion-fixtures';
 
 const instanceFolder = mkdtempSync(path.join(tmpdir(), 'promotion-preview-'));
 const emptyRemoteSeed = path.join(instanceFolder, 'empty-remote.git');
@@ -1167,7 +1171,9 @@ describe('resources in the preview', () => {
 		expect(await remoteHead()).toBe(promotedHead);
 
 		// An admin turns on a new branch for each Promote during the review. The confirmation
-		// named the base branch as the target, so the Promote stops.
+		// named the base branch as the target, so the Promote stops. Only a provider with
+		// reviews pushes to a new branch.
+		onTestFinished(giveGenericGitReviews());
 		const environmentRepository = Container.get(PromotionEnvironmentRepository);
 		const { id, providerId } = environments.promote;
 		const promoteSettings = (createBranchOnPromotion: boolean) => ({

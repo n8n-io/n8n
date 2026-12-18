@@ -153,6 +153,7 @@ import {
 import {
 	createProjectEnvironment,
 	expectPushed,
+	giveGenericGitReviews,
 	writeInstancePromotionPackage,
 } from './utils/promotion-fixtures';
 
@@ -956,9 +957,11 @@ describe('Promote and Apply', () => {
 	});
 
 	// GitLab remotes must use the provider host, so a local remote only works with plain Git.
+	// Only a provider with reviews pushes to a new branch.
 	it.each(['git'] as const)(
-		'creates a timestamped branch for each promotion with %s',
+		'creates a timestamped branch for each promotion with %s that has reviews',
 		async (providerType) => {
+			onTestFinished(giveGenericGitReviews());
 			const remote = await createRemote();
 			const environments = await createInstanceEnvironments(
 				remote.bareDir,
@@ -1057,6 +1060,8 @@ describe('Promote and Apply', () => {
 	});
 
 	it('clones again after a branched promotion cannot restore its checkout', async () => {
+		// Only a provider with reviews pushes to a new branch.
+		onTestFinished(giveGenericGitReviews());
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(
 			remote.bareDir,
@@ -5916,6 +5921,8 @@ describe('Promote a project selection — branch effects', () => {
 	});
 
 	it('pushes a first branched selection off a base without a package', async () => {
+		// Only a provider with reviews pushes to a new branch.
+		onTestFinished(giveGenericGitReviews());
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(
 			remote.bareDir,
@@ -6026,6 +6033,8 @@ describe('Promote a project selection — branch effects', () => {
 		expect(direct.counts.workflows).toBe(1);
 
 		// Reviews on again: the environment pushes to a new branch, and the base branch stays.
+		// Only a provider with reviews pushes to a new branch.
+		onTestFinished(giveGenericGitReviews());
 		await settings.update(owner, { reviewsEnabled: true });
 		const w4 = await createWorkflow({ name: 'w4', nodes: [], connections: {} }, project);
 		const reviewed = (await promote(w4.id)).body as PromotePackageResultDto;
@@ -6475,6 +6484,8 @@ describe('Promote from a clean checkout', () => {
 	});
 
 	it('restores the base branch after a refused branched promote, so a later direct promote starts from it', async () => {
+		// Only a provider with reviews pushes to a new branch.
+		onTestFinished(giveGenericGitReviews());
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(
 			remote.bareDir,
