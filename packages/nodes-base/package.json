@@ -928,7 +928,6 @@
     "@types/sanitize-html": "catalog:",
     "@types/semver": "catalog:",
     "@types/ssh2-sftp-client": "^9.0.5",
-    "@types/uuid": "catalog:",
     "@types/xml2js": "catalog:",
     "@unicode/unicode-18.0.0": "2.0.7",
     "confusables": "1.1.1",

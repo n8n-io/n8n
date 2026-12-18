@@ -552,9 +552,6 @@ catalogs:
     '@types/turndown':
       specifier: ^5.0.6
       version: 5.0.6
-    '@types/uuid':
-      specifier: ^11.0.0
-      version: 11.0.0
     '@types/validator':
       specifier: ^13.7.0
       version: 13.7.10
@@ -5927,9 +5924,6 @@ importers:
       '@types/turndown':
         specifier: 'catalog:'
         version: 5.0.6
-      '@types/uuid':
-        specifier: 'catalog:'
-        version: 11.0.0
       '@types/validator':
         specifier: 'catalog:'
         version: 13.7.10
@@ -6177,9 +6171,6 @@ importers:
       '@types/ssh2':
         specifier: 'catalog:'
         version: 1.15.0
-      '@types/uuid':
-        specifier: 'catalog:'
-        version: 11.0.0
       '@vitest/coverage-istanbul':
         specifier: 'catalog:'
         version: 5.0.1(vitest@5.0.1)
@@ -7516,9 +7507,6 @@ importers:
       '@types/semver':
         specifier: 'catalog:'
         version: 7.7.0
-      '@types/uuid':
-        specifier: 'catalog:'
-        version: 11.0.0
       '@typescript/vfs':
         specifier: ^1.6.0
         version: 1.6.0(supports-color@8.1.1)(typescript@6.0.2)
@@ -10938,9 +10926,6 @@ importers:
       '@types/ssh2-sftp-client':
         specifier: ^9.0.5
         version: 9.0.5
-      '@types/uuid':
-        specifier: 'catalog:'
-        version: 11.0.0
       '@types/xml2js':
         specifier: 'catalog:'
         version: 0.4.14
@@ -18674,10 +18659,6 @@ packages:
 
   '@types/unist@3.0.3':
     resolution: {integrity: sha512-ko/gIFJRv177XgZsZcBwnqJN5x/Gien8qNOn0D5bQU/zAzVf9Zt3BlcUiLqhV9y4ARk0GbT3tnUiPNgnTXzc/Q==}
-
-  '@types/uuid@11.0.0':
-    resolution: {integrity: sha512-HVyk8nj2m+jcFRNazzqyVKiZezyhDKrGUA3jlEcg/nZ6Ms+qHwocba1Y/AaVaznJTAM9xpdFSh+ptbNrhOGvZA==}
-    deprecated: This is a stub types definition. uuid provides its own type definitions, so you do not need this installed.
 
   '@types/uuid@8.3.4':
     resolution: {integrity: sha512-c/I8ZRb51j+pYGAu5CrFMRxqZ2ke4y2grEBO5AUjgSkSk+qT2Ea+OdWElz/OiMf5MNpn2b17kuVBwZLQJXzihw==}
@@ -37022,10 +37003,6 @@ snapshots:
   '@types/unist@2.0.11': {}
 
   '@types/unist@3.0.3': {}
-
-  '@types/uuid@11.0.0':
-    dependencies:
-      uuid: 13.0.1
 
   '@types/uuid@8.3.4': {}
 
