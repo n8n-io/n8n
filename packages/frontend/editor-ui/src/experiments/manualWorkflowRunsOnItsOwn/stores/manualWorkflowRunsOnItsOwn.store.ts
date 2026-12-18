@@ -21,6 +21,7 @@ import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInst
 import {
 	MANUAL_WORKFLOW_DISMISSED_ASSISTANT_STORAGE_KEY,
 	MANUAL_WORKFLOW_DISMISSED_TOAST_STORAGE_KEY,
+	MANUAL_WORKFLOW_TOAST_CLASS,
 	MANUAL_WORKFLOW_TOAST_CUSTOM_CLASS,
 } from '@/experiments/manualWorkflowRunsOnItsOwn/constants';
 import {
@@ -126,8 +127,24 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 		/** The workflow whose success toast shows the "Make it run on its own" button. */
 		const toastWorkflow = ref<ManualWorkflowRef | null>(null);
 		let toastHandle: { close: () => void } | null = null;
-		/** A click on the button closes the toast. That close is not a dismissal. */
-		let closingAfterClick = false;
+		/**
+		 * Set when the user clicks the close button (X) of the toast. Other closes are not a
+		 * dismissal: a new run closes all sticky toasts, and the button click closes the toast too.
+		 */
+		let closeButtonClicked = false;
+
+		function onDocumentClick(event: MouseEvent) {
+			const target = event.target;
+			if (
+				target instanceof Element &&
+				target.closest(`.${MANUAL_WORKFLOW_TOAST_CLASS} .el-notification__closeBtn`)
+			) {
+				closeButtonClicked = true;
+			}
+		}
+		if (typeof window !== 'undefined') {
+			window.document.addEventListener('click', onDocumentClick, true);
+		}
 
 		function isToastDismissed(workflowId: string): boolean {
 			return readUserWorkflowIds(dismissedToastStorage.value, userId.value).includes(workflowId);
@@ -156,9 +173,9 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 			if (!isTreatment.value || isToastDismissed(workflowId)) return false;
 
 			toastHandle?.close();
+			closeButtonClicked = false;
 			toastWorkflow.value = { id: workflowId, name: document.name };
-			closingAfterClick = false;
-			toastHandle = toast.showMessage({
+			const handle = toast.showMessage({
 				title,
 				message: i18n.baseText('experiments.manualWorkflowRunsOnItsOwn.toast.message'),
 				type: 'success',
@@ -166,12 +183,15 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 				duration: 0,
 				customClass: MANUAL_WORKFLOW_TOAST_CUSTOM_CLASS,
 				onClose: () => {
-					if (!closingAfterClick && toastWorkflow.value?.id === workflowId) {
+					if (closeButtonClicked) {
+						closeButtonClicked = false;
 						dismissToastOffer(workflowId);
 					}
-					if (toastWorkflow.value?.id === workflowId) clearToastOffer();
+					// An older toast can close after a newer one opens. Keep the newer offer.
+					if (toastHandle === handle) clearToastOffer();
 				},
 			});
+			toastHandle = handle;
 			return true;
 		}
 
@@ -188,9 +208,9 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 
 		/** Closes the toast after a click on its button, without counting a dismissal. */
 		function closeToastAfterClick() {
-			closingAfterClick = true;
-			toastHandle?.close();
+			const handle = toastHandle;
 			clearToastOffer();
+			handle?.close();
 		}
 
 		/*

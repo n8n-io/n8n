@@ -5,7 +5,10 @@ import { ref } from 'vue';
 
 import { MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT } from '@/app/constants/experiments';
 import type { WorkflowDocumentId } from '@/app/stores/workflowDocument.store';
-import { MANUAL_WORKFLOW_TOAST_CUSTOM_CLASS } from '@/experiments/manualWorkflowRunsOnItsOwn/constants';
+import {
+	MANUAL_WORKFLOW_TOAST_CLASS,
+	MANUAL_WORKFLOW_TOAST_CUSTOM_CLASS,
+} from '@/experiments/manualWorkflowRunsOnItsOwn/constants';
 
 import { useManualWorkflowRunsOnItsOwnStore } from './manualWorkflowRunsOnItsOwn.store';
 
@@ -153,10 +156,22 @@ describe('useManualWorkflowRunsOnItsOwnStore', () => {
 			expect(mockTrack).not.toHaveBeenCalled();
 		});
 
-		it('stops offering for a workflow after the user closes the toast', () => {
+		function clickCloseButton() {
+			const toastElement = window.document.createElement('div');
+			toastElement.className = `el-notification ${MANUAL_WORKFLOW_TOAST_CLASS}`;
+			const closeButton = window.document.createElement('i');
+			closeButton.className = 'el-notification__closeBtn';
+			toastElement.append(closeButton);
+			window.document.body.append(toastElement);
+			closeButton.click();
+			toastElement.remove();
+		}
+
+		it('stops offering for a workflow after the user closes the toast with X', () => {
 			const store = useManualWorkflowRunsOnItsOwnStore();
 			store.showSuccessToastWithOffer(DOCUMENT_ID, 'title');
 
+			clickCloseButton();
 			shownToasts[0].onClose?.();
 
 			expect(store.toastWorkflow).toBeNull();
@@ -166,6 +181,33 @@ describe('useManualWorkflowRunsOnItsOwnStore', () => {
 			);
 			expect(store.showSuccessToastWithOffer(DOCUMENT_ID, 'title')).toBe(false);
 			expect(shownToasts).toHaveLength(1);
+		});
+
+		it('offers again after the next run closes the toast', () => {
+			const store = useManualWorkflowRunsOnItsOwnStore();
+			store.showSuccessToastWithOffer(DOCUMENT_ID, 'title');
+
+			// A new run closes all sticky toasts before it starts.
+			shownToasts[0].onClose?.();
+
+			expect(mockTrack).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.WORKFLOW.USER_DISMISSED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN,
+				expect.anything(),
+			);
+			expect(store.showSuccessToastWithOffer(DOCUMENT_ID, 'title')).toBe(true);
+			expect(shownToasts).toHaveLength(2);
+		});
+
+		it('keeps the newer offer when an older toast closes late', () => {
+			const store = useManualWorkflowRunsOnItsOwnStore();
+			store.showSuccessToastWithOffer(DOCUMENT_ID, 'title');
+			const olderToast = shownToasts[0];
+			store.showSuccessToastWithOffer(DOCUMENT_ID, 'title');
+
+			olderToast.onClose?.();
+
+			expect(store.toastWorkflow).toEqual({ id: 'wf-1', name: 'Weekly sales report' });
+			expect(store.showSuccessToastWithOffer(DOCUMENT_ID, 'title')).toBe(true);
 		});
 
 		it('does not count a click on the button as a dismissal', () => {
