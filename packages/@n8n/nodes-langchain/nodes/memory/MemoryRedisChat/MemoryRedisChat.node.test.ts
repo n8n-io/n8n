@@ -143,13 +143,14 @@ describe('MemoryRedisChat', () => {
 		expect(options.socket.reconnectStrategy).toBeTypeOf('function');
 
 		const strategy = options.socket.reconnectStrategy!;
-		expect(strategy(0, new Error('ECONNREFUSED'))).toBe(500);
-		expect(strategy(1, new Error('ECONNREFUSED'))).toBe(1000);
-		expect(strategy(2, new Error('ECONNREFUSED'))).toBe(2000);
-		expect(strategy(3, new Error('ECONNREFUSED'))).toBe(false);
+		const connError = new Error('ECONNREFUSED');
+		expect(strategy(0, connError)).toBe(500);
+		expect(strategy(1, connError)).toBe(1000);
+		expect(strategy(2, connError)).toBe(2000);
+		expect(strategy(3, connError)).toBe(connError);
 
 		const authError = new Error('WRONGPASS invalid username-password pair');
 		authError.name = 'ErrorReply';
-		expect(strategy(0, authError)).toBe(false);
+		expect(strategy(0, authError)).toBe(authError);
 	});
 });

@@ -136,7 +136,7 @@ export class MemoryRedisChat implements INodeType {
 				connectTimeout: 10000,
 				reconnectStrategy: (retries: number, cause: Error) => {
 					if (cause?.name === 'ErrorReply' || retries >= 3) {
-						return false;
+						return cause;
 					}
 					return Math.min(2 ** retries * 500, 2000);
 				},
