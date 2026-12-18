@@ -79,7 +79,8 @@ import { getWorkflowProjectDetailsSafe } from '@/workflows/utils';
 
 import { EngineV2ExecutionReader } from './engine-v2-execution-reader.service';
 import { MissingExecutionDataError } from './execution-data/missing-execution-data.error';
-import { isExecutionIdV2, type ExecutionIdV2 } from './execution-id';
+import { isExecutionIdHp, isExecutionIdV2, type ExecutionIdV2 } from './execution-id';
+import { HpEngineDispatcher } from '@/services/hp-engine/hp-engine-dispatcher.service';
 import { ExecutionCancelService } from './execution-cancel.service';
 import { ExecutionPersistence } from './execution-persistence';
 
@@ -154,6 +155,7 @@ export class ExecutionService {
 		private readonly executionCancelService: ExecutionCancelService,
 		private readonly binaryDataAccessService: BinaryDataAccessService,
 		private readonly agentRunAttribution: AgentRunAttributionService,
+		private readonly hpEngineDispatcher?: HpEngineDispatcher,
 	) {}
 
 	/**
@@ -970,6 +972,10 @@ export class ExecutionService {
 			maxDataSizeBytes?: number;
 		} = {},
 	): Promise<IExecutionResponse | IExecutionBase | undefined> {
+		if (isExecutionIdHp(executionId)) {
+			return await this.hpEngineDispatcher?.findOne(executionId, workflowIds, options);
+		}
+
 		if (isExecutionIdV2(executionId)) {
 			// The data plane stores no annotation and caps no data size, so it
 			// reads only `includeData` off the options.

@@ -1,0 +1,342 @@
+import { Logger } from '@n8n/backend-common';
+import { EngineConfig } from '@n8n/config';
+import type { IExecutionBase, IExecutionResponse } from '@n8n/db';
+import { Service } from '@n8n/di';
+import { isRecord } from '@n8n/utils/is-record';
+import type {
+	ExecutionStatus,
+	INodeExecutionData,
+	IRun,
+	IRunData,
+	IRunExecutionData,
+	ITaskData,
+	IWorkflowBase,
+	IWorkflowExecutionDataProcess,
+	WorkflowExecuteMode,
+} from 'n8n-workflow';
+import { createRunExecutionData, WorkflowOperationError } from 'n8n-workflow';
+
+import { createExecutionIdHp, type ExecutionIdHp } from '@/executions/execution-id';
+import type { ResumableExecution } from '@/interfaces';
+
+import { HpEngineClient } from './hp-engine.client';
+import { HpEngineCompatibilityService } from './hp-engine-compatibility.service';
+import type {
+	HpExecutionMode,
+	HpExecutionRecord,
+	HpExecutionStatus,
+	HpTriggerAckMode,
+	HpTriggerBrokerProtocol,
+} from './hp-engine.types';
+
+const ROUTED_MODES = new Set<WorkflowExecuteMode>(['manual', 'webhook', 'trigger']);
+const MAX_SNAPSHOT_CACHE_ENTRIES = 512;
+
+function toN8nStatus(status: HpExecutionStatus): ExecutionStatus {
+	switch (status) {
+		case 'success':
+			return 'success';
+		case 'running':
+			return 'running';
+		case 'canceled':
+			return 'canceled';
+		case 'crashed':
+			return 'crashed';
+		case 'error':
+			return 'error';
+	}
+}
+
+function toN8nMode(mode: string): WorkflowExecuteMode {
+	switch (mode) {
+		case 'webhook':
+			return 'webhook';
+		case 'trigger':
+			return 'trigger';
+		case 'error':
+			return 'error';
+		case 'manual':
+		default:
+			return 'manual';
+	}
+}
+
+function toHpMode(mode: WorkflowExecuteMode): HpExecutionMode {
+	if (mode === 'webhook') return 'webhook';
+	if (mode === 'trigger') return 'trigger';
+	return 'manual';
+}
+
+function extractMainOutputs(rawOutputs: unknown): INodeExecutionData[][] {
+	if (!Array.isArray(rawOutputs)) return [];
+	return rawOutputs.map((branch) => {
+		if (!Array.isArray(branch)) return [];
+		return branch.filter(isRecord).map(
+			(item): INodeExecutionData => ({
+				json: isRecord(item.json) ? item.json : item,
+			}),
+		);
+	});
+}
+
+function toRunExecutionData(record: HpExecutionRecord): IRunExecutionData {
+	const runData: IRunData = {};
+	let lastNodeExecuted: string | undefined;
+
+	for (let i = 0; i < record.steps.length; i++) {
+		const step = record.steps[i];
+		if (!step.nodeName) continue;
+		const mainOutputs = extractMainOutputs(step.outputs);
+		const taskData: ITaskData = {
+			startTime: record.startedAtMs,
+			executionIndex: i,
+			source: [],
+			executionTime:
+				record.stoppedAtMs !== null ? Math.max(0, record.stoppedAtMs - record.startedAtMs) : 0,
+			executionStatus: step.status === 'error' ? 'error' : 'success',
+			data: { main: mainOutputs },
+			...(step.error ? { error: new WorkflowOperationError(step.error) } : {}),
+		};
+		runData[step.nodeName] = [taskData];
+		// Prefer non-trigger step as lastNodeExecuted when present (wfrt-rs emits Main before Webhook).
+		if (lastNodeExecuted === undefined || step.nodeName !== 'Webhook') {
+			lastNodeExecuted = step.nodeName;
+		}
+	}
+
+	return createRunExecutionData({
+		resultData: {
+			runData,
+			lastNodeExecuted,
+			...(record.error ? { error: new WorkflowOperationError(record.error) } : {}),
+		},
+	});
+}
+
+function extractTriggerInput(data: IWorkflowExecutionDataProcess): unknown {
+	const stackEntry = data.executionData?.executionData?.nodeExecutionStack[0];
+	const firstItem = stackEntry?.data.main[0]?.[0];
+	if (firstItem && isRecord(firstItem.json)) {
+		return firstItem.json;
+	}
+
+	const triggerItem = data.triggerToStartFrom?.data?.data?.main?.[0]?.[0];
+	if (triggerItem && isRecord(triggerItem.json)) {
+		return triggerItem.json;
+	}
+
+	return {};
+}
+
+/**
+ * Routes native-compatible workflows to the HP Engine (`wfrt-rs`) and falls back
+ * non-native or custom-node workflows to n8n.
+ */
+@Service()
+export class HpEngineDispatcher {
+	private readonly workflowSnapshots = new Map<string, IWorkflowBase>();
+
+	constructor(
+		private readonly engineConfig: EngineConfig,
+		private readonly compatibility: HpEngineCompatibilityService,
+		private readonly client: HpEngineClient,
+		private readonly logger: Logger,
+	) {}
+
+	isEnabled(): boolean {
+		return (
+			this.engineConfig.hpEngineEnabled &&
+			this.engineConfig.hpEngineBaseUrl.length > 0 &&
+			this.engineConfig.hpEngineWfcBinaryPath.length > 0
+		);
+	}
+
+	/**
+	 * Attempts to run a workflow on `wfrt-rs`.
+	 * Returns the HP execution ID when routed natively, or `undefined` when n8n should run it.
+	 */
+	async tryRouteAndRun(
+		data: IWorkflowExecutionDataProcess,
+		existingExecution?: ResumableExecution,
+	): Promise<string | undefined> {
+		if (!this.isEnabled()) return undefined;
+		if (existingExecution !== undefined) return undefined;
+		if (!ROUTED_MODES.has(data.executionMode)) return undefined;
+		if (data.workflowData.settings?.engineType === 'v2') return undefined;
+
+		const { route, report } = await this.compatibility.shouldRouteToHpEngine(data.workflowData);
+		if (!route) {
+			this.logger.debug('Workflow is not HP-Engine native; falling back to n8n', {
+				workflowId: data.workflowData.id,
+				mode: report.mode,
+				fallbackNodes: report.fallbackNodes,
+			});
+			return undefined;
+		}
+
+		await this.client.ensureWorkflowDeployed(data.workflowData);
+		const executionId = createExecutionIdHp();
+		this.recordWorkflowSnapshot(executionId, data.workflowData);
+
+		const input = extractTriggerInput(data);
+		await this.client.startExecution({
+			workflowId: data.workflowData.id,
+			executionId,
+			mode: toHpMode(data.executionMode),
+			input,
+		});
+
+		return executionId;
+	}
+
+	/**
+	 * Deploys a native-compatible workflow to `wfrt-rs` and registers its active trigger config.
+	 * Returns `{ active: false }` when the workflow must fall back to n8n.
+	 */
+	async activateTriggerWorkflow(
+		workflowData: IWorkflowBase,
+		trigger: {
+			triggerId: string;
+			protocol: HpTriggerBrokerProtocol;
+			ackMode?: HpTriggerAckMode;
+			dedupTtlMs?: number;
+			maxInflight?: number;
+			rateLimitPerSec?: number;
+			filter?: Record<string, unknown>;
+		},
+	): Promise<{ active: boolean; remoteWorkflowId?: string }> {
+		if (!this.isEnabled()) return { active: false };
+		if (workflowData.settings?.engineType === 'v2') return { active: false };
+
+		const { route, report } = await this.compatibility.shouldRouteToHpEngine(workflowData);
+		if (!route) {
+			this.logger.debug('Trigger workflow is not HP-Engine native; keeping activation on n8n', {
+				workflowId: workflowData.id,
+				triggerId: trigger.triggerId,
+				mode: report.mode,
+				fallbackNodes: report.fallbackNodes,
+			});
+			return { active: false };
+		}
+
+		await this.client.ensureWorkflowDeployed(workflowData);
+		await this.client.putTriggerConfig(trigger.triggerId, {
+			workflowId: workflowData.id,
+			protocol: trigger.protocol,
+			ackMode: trigger.ackMode ?? 'ack_on_durable_accept',
+			enabled: true,
+			dedupTtlMs: trigger.dedupTtlMs,
+			maxInflight: trigger.maxInflight,
+			rateLimitPerSec: trigger.rateLimitPerSec,
+			filter: trigger.filter,
+		});
+
+		return {
+			active: true,
+			remoteWorkflowId: this.client.toRemoteWorkflowId(workflowData.id),
+		};
+	}
+
+	/**
+	 * Deregisters an active trigger config and deactivates its workflow on `wfrt-rs`.
+	 */
+	async deactivateTriggerWorkflow(workflowId: string, triggerId: string): Promise<void> {
+		if (!this.isEnabled()) return;
+		await this.client.deleteTriggerConfig(triggerId);
+		await this.client.setWorkflowActive(this.client.toRemoteWorkflowId(workflowId), false);
+	}
+
+	/**
+	 * Cancels an HP Engine execution owned by this tenant.
+	 */
+	async cancelExecution(executionId: ExecutionIdHp): Promise<boolean> {
+		return await this.client.cancelExecution(executionId);
+	}
+
+	/**
+	 * Waits for an HP Engine execution to finish and converts its result to an n8n `IRun`.
+	 */
+	async waitForRun(
+		executionId: ExecutionIdHp,
+		executionMode: WorkflowExecuteMode,
+		timeoutMs?: number,
+	): Promise<IRun | undefined> {
+		await this.client.waitExecution(executionId, timeoutMs);
+		const record = await this.client.getExecution(executionId);
+		if (!record) return undefined;
+		if (this.client.fromRemoteWorkflowId(record.workflowId) === null) return undefined;
+
+		return {
+			mode: executionMode,
+			startedAt: new Date(record.startedAtMs),
+			stoppedAt: record.stoppedAtMs !== null ? new Date(record.stoppedAtMs) : undefined,
+			status: toN8nStatus(record.status),
+			// oxlint-disable-next-line typescript/no-deprecated -- Match IRun shape expected by webhook handlers.
+			finished: record.status === 'success',
+			storedAt: 'db',
+			data: toRunExecutionData(record),
+		};
+	}
+
+	/**
+	 * Reads an HP Engine execution by ID and maps it to n8n's execution response shape.
+	 */
+	async findOne(
+		executionId: ExecutionIdHp,
+		workflowIds: string[],
+		options: { includeData?: boolean } = {},
+	): Promise<IExecutionResponse | IExecutionBase | undefined> {
+		const record = await this.client.getExecution(executionId);
+		if (!record) return undefined;
+
+		const localWorkflowId = this.client.fromRemoteWorkflowId(record.workflowId);
+		if (!localWorkflowId || !workflowIds.includes(localWorkflowId)) return undefined;
+
+		const startedAt = new Date(record.startedAtMs);
+		const base: IExecutionBase = {
+			id: record.executionId,
+			workflowId: localWorkflowId,
+			mode: toN8nMode(record.mode),
+			status: toN8nStatus(record.status),
+			// oxlint-disable-next-line typescript/no-deprecated -- Preserve n8n execution response format.
+			finished: record.status === 'success',
+			createdAt: startedAt,
+			startedAt,
+			stoppedAt: record.stoppedAtMs !== null ? new Date(record.stoppedAtMs) : undefined,
+			storedAt: 'db',
+		};
+
+		if (options.includeData === false) {
+			return base;
+		}
+
+		const workflowSnapshot = this.workflowSnapshots.get(executionId) ?? {
+			id: localWorkflowId,
+			name: localWorkflowId,
+			active: true,
+			isArchived: false,
+			nodes: [],
+			connections: {},
+			createdAt: startedAt,
+			updatedAt: startedAt,
+			versionId: record.workflowVersion,
+			activeVersionId: record.workflowVersion,
+		};
+
+		return {
+			...base,
+			data: toRunExecutionData(record),
+			workflowData: workflowSnapshot as IExecutionResponse['workflowData'],
+			customData: {},
+			annotation: { tags: [] },
+		};
+	}
+
+	private recordWorkflowSnapshot(executionId: string, workflowData: IWorkflowBase): void {
+		if (this.workflowSnapshots.size >= MAX_SNAPSHOT_CACHE_ENTRIES) {
+			const oldest = this.workflowSnapshots.keys().next().value;
+			if (oldest !== undefined) this.workflowSnapshots.delete(oldest);
+		}
+		this.workflowSnapshots.set(executionId, workflowData);
+	}
+}

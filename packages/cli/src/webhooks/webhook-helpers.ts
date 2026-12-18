@@ -80,9 +80,11 @@ import {
 import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import {
 	createExecutionIdV2,
+	isExecutionIdHp,
 	isExecutionIdV2,
 	type ExecutionIdV2,
 } from '@/executions/execution-id';
+import { HpEngineDispatcher } from '@/services/hp-engine/hp-engine-dispatcher.service';
 import type { PreExecuteResult } from '@/executions/pre-execution-checks';
 import type { EngineV2ResumeRequest } from '@/interfaces';
 import { parseBody } from '@/middlewares';
@@ -1520,7 +1522,7 @@ export async function executeWebhook(
 		 * response comes back over the execution channel, not from a queue job,
 		 * so there is nothing to track.
 		 */
-		if (!routesToEngineV2) {
+		if (!routesToEngineV2 && !isExecutionIdHp(executionId)) {
 			Container.get(ActiveExecutions).setResponseMode(executionId, responseMode);
 		}
 
@@ -1650,7 +1652,9 @@ export async function executeWebhook(
 		// off the response channel, shaped like the run the handler below reads.
 		const executePromise = pendingEngineV2Response
 			? waitForDataPlaneRun(pendingEngineV2Response)
-			: Container.get(ActiveExecutions).getPostExecutePromise(executionId);
+			: isExecutionIdHp(executionId)
+				? Container.get(HpEngineDispatcher).waitForRun(executionId, executionMode)
+				: Container.get(ActiveExecutions).getPostExecutePromise(executionId);
 
 		const { parentExecution } = runExecutionData;
 		if (WorkflowHelpers.shouldRestartParentExecution(parentExecution)) {
