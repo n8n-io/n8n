@@ -2006,7 +2006,7 @@ describe('NodeSettings', () => {
 		});
 
 		describe('a node on a deprecated version', () => {
-			const deprecatedV1 = { ...typeV1, deprecated: true };
+			const deprecatedV1 = { ...typeV1, deprecated: true as const };
 			const readOnlyStub = {
 				ParameterInputList: {
 					props: ['isReadOnly'],

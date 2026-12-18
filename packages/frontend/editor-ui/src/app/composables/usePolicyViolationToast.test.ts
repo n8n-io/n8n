@@ -320,7 +320,7 @@ describe('usePolicyViolationToast', () => {
 					name: SLACK_NODE_TYPE,
 					displayName: 'Slack',
 					version: 1,
-					deprecated: markedDeprecated,
+					...(markedDeprecated && { deprecated: true as const }),
 				}),
 				mockNodeTypeDescription({ name: SLACK_NODE_TYPE, displayName: 'Slack', version: 2 }),
 			]);
