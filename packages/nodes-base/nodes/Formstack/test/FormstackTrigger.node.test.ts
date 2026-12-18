@@ -3,7 +3,7 @@ import type { IHookFunctions, IWebhookFunctions } from 'n8n-workflow';
 import { requestPath } from 'n8n-workflow';
 
 import { FormstackTrigger } from '../FormstackTrigger.node';
-import { verifySignature } from '../FormstackTriggerHelpers';
+import { verifyHandshakeKey } from '../FormstackTriggerHelpers';
 import { apiRequest } from '../GenericFunctions';
 import type { Mock, Mocked } from 'vitest';
 import type * as _importType0 from 'crypto';
@@ -54,11 +54,11 @@ describe('FormstackTrigger', () => {
 	});
 
 	describe('webhookMethods.default.create', () => {
-		it('should create webhook with hmac_secret and persist secret in static data', async () => {
+		it('should create webhook with handshake_key and persist the key in static data', async () => {
 			const webhookUrl = 'https://example.com/webhook';
 			const formId = 'form-123';
 			const webhookId = 'webhook-456';
-			const webhookSecret = 'a'.repeat(64);
+			const handshakeKey = 'a'.repeat(64);
 
 			mockHookFunctions.getNodeWebhookUrl.mockReturnValue(webhookUrl);
 			mockHookFunctions.getNodeParameter.mockReturnValue(formId);
@@ -67,7 +67,7 @@ describe('FormstackTrigger', () => {
 			mockHookFunctions.getWorkflowStaticData.mockReturnValue(webhookData);
 
 			(randomBytes as Mock).mockReturnValue({
-				toString: vi.fn().mockReturnValue(webhookSecret),
+				toString: vi.fn().mockReturnValue(handshakeKey),
 			});
 			(apiRequest as Mock).mockResolvedValue({ id: webhookId });
 
@@ -82,19 +82,19 @@ describe('FormstackTrigger', () => {
 				standardize_field_values: true,
 				include_field_type: true,
 				content_type: 'json',
-				hmac_secret: webhookSecret,
+				handshake_key: handshakeKey,
 			});
 			expect(webhookData.webhookId).toBe(webhookId);
-			expect(webhookData.webhookSecret).toBe(webhookSecret);
+			expect(webhookData.webhookHandshakeKey).toBe(handshakeKey);
 		});
 	});
 
 	describe('webhookMethods.default.delete', () => {
-		it('should clean up webhookSecret from static data on delete', async () => {
+		it('should clean up the handshake key from static data on delete', async () => {
 			const webhookId = 'webhook-456';
 			const webhookData: any = {
 				webhookId,
-				webhookSecret: 'stored-secret',
+				webhookHandshakeKey: 'stored-key',
 			};
 
 			mockHookFunctions.getWorkflowStaticData.mockReturnValue(webhookData);
@@ -107,7 +107,7 @@ describe('FormstackTrigger', () => {
 			expect(result).toBe(true);
 			expect(apiRequest).toHaveBeenCalledWith('DELETE', requestPath`webhook/${webhookId}.json`, {});
 			expect(webhookData.webhookId).toBeUndefined();
-			expect(webhookData.webhookSecret).toBeUndefined();
+			expect(webhookData.webhookHandshakeKey).toBeUndefined();
 		});
 
 		it('should return true when no webhookId is set', async () => {
@@ -123,35 +123,35 @@ describe('FormstackTrigger', () => {
 	});
 
 	describe('webhook', () => {
-		it('should return 401 when signature verification fails', async () => {
+		it('should return 401 when handshake key verification fails', async () => {
 			const mockResponse = {
 				status: vi.fn().mockReturnThis(),
 				send: vi.fn().mockReturnThis(),
 				end: vi.fn(),
 			};
 
-			(verifySignature as Mock).mockReturnValue(false);
+			(verifyHandshakeKey as Mock).mockReturnValue(false);
 			mockWebhookFunctions.getResponseObject.mockReturnValue(mockResponse as any);
 
 			const result = await trigger.webhook.call(
 				mockWebhookFunctions as unknown as IWebhookFunctions,
 			);
 
-			expect(verifySignature).toHaveBeenCalled();
+			expect(verifyHandshakeKey).toHaveBeenCalled();
 			expect(mockResponse.status).toHaveBeenCalledWith(401);
 			expect(mockResponse.send).toHaveBeenCalledWith('Unauthorized');
 			expect(mockResponse.end).toHaveBeenCalled();
 			expect(result).toEqual({ noWebhookResponse: true });
 		});
 
-		it('should process webhook when signature verification passes', async () => {
+		it('should process webhook when handshake key verification passes', async () => {
 			const bodyData = {
 				FormID: '123',
 				UniqueID: 'abc',
 				field1: { value: 'foo' },
 			};
 
-			(verifySignature as Mock).mockReturnValue(true);
+			(verifyHandshakeKey as Mock).mockReturnValue(true);
 			mockWebhookFunctions.getNodeParameter.mockReturnValue(true);
 			mockWebhookFunctions.getBodyData.mockReturnValue(bodyData as any);
 
@@ -159,7 +159,7 @@ describe('FormstackTrigger', () => {
 				mockWebhookFunctions as unknown as IWebhookFunctions,
 			);
 
-			expect(verifySignature).toHaveBeenCalled();
+			expect(verifyHandshakeKey).toHaveBeenCalled();
 			expect(result.workflowData).toBeDefined();
 		});
 	});
