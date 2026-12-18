@@ -522,7 +522,8 @@ export class SimulationSessionService {
 				world,
 				unavailableDetail,
 				capabilities,
-				...(lostWorld ? { lostWorldDetail: LOST_WORLD_DETAILS[lostWorld] } : {}),
+				// The message says that the chat runs on a new world, so only a world that opened gets it.
+				...(world && lostWorld ? { lostWorldDetail: LOST_WORLD_DETAILS[lostWorld] } : {}),
 			},
 			// The binding stays in this process. The backend never receives it.
 			{

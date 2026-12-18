@@ -243,6 +243,18 @@ describe('SimulationSessionService', () => {
 			);
 		});
 
+		it('shows no lost-world message when the new world does not open either', async () => {
+			const backend = statefulBackend(true);
+			vi.mocked(backend.openWorld).mockRejectedValue(new Error('gym not loaded'));
+			const { service } = setupSavedChat(backend);
+
+			const session = await service.openForDraftRun(openInput);
+
+			expect(session?.worldId).toBeUndefined();
+			expect(detailOf(session)).toBe('The simulator could not start.');
+			expect((session as unknown as { lostWorldDetail?: string }).lostWorldDetail).toBeUndefined();
+		});
+
 		it('reports no lost world on the turn after a reset that came during an earlier turn', async () => {
 			const backend = statefulBackend(true);
 			const { service, threadRepository } = setupSavedChat(backend);
