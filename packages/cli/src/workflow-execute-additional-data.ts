@@ -1135,6 +1135,13 @@ export async function getBase({
 				alias,
 			);
 		},
+		async setRuntimeCredential(runExecutionData, alias, value) {
+			await Container.get(RuntimeCredentialProxyService).setRuntimeCredential(
+				runExecutionData,
+				alias,
+				value,
+			);
+		},
 		async getRunExecutionData(executionId) {
 			const executionPersistence = Container.get(ExecutionPersistence);
 			const executionData = await executionPersistence.findSingleExecution(executionId, {

@@ -5,6 +5,7 @@ import { removeEmptyBody } from '@n8n/backend-network';
 import type {
 	IAdditionalCredentialOptions,
 	IAllExecuteFunctions,
+	IAuthenticateContext,
 	ICredentialDataDecryptedObject,
 	IHttpRequestOptions,
 	IN8nHttpFullResponse,
@@ -59,6 +60,19 @@ function shouldRetryAfterPreAuthentication(
 	}
 	if (status === 401 || options?.skipPreAuthenticationRetryWhileTokenIsFresh !== true) return true;
 	return !isTokenExpiryInFuture(credentials.n8n_expires_at);
+}
+
+/**
+ * Gives the `authenticate` function of a credential the runtime credentials of the
+ * execution. The credential code gets these two functions only, not the node context.
+ */
+function getAuthenticateContext(context: IAllExecuteFunctions): IAuthenticateContext | undefined {
+	if (!('getRuntimeCredential' in context)) return undefined;
+
+	return {
+		getRuntimeCredential: async (alias) => await context.getRuntimeCredential(alias),
+		setRuntimeCredential: async (alias, value) => await context.setRuntimeCredential(alias, value),
+	};
 }
 
 export async function httpRequestWithAuthentication(
@@ -147,6 +161,7 @@ export async function httpRequestWithAuthentication(
 			requestOptions,
 			workflow,
 			node,
+			getAuthenticateContext(this),
 		);
 		requestSent = true;
 		return await sendHttpRequest(requestOptions, additionalData, node);
@@ -197,6 +212,7 @@ export async function httpRequestWithAuthentication(
 					requestOptions,
 					workflow,
 					node,
+					getAuthenticateContext(this),
 				);
 				return await sendHttpRequest(requestOptions, additionalData, node);
 			} catch (error) {
@@ -253,6 +269,7 @@ export async function requestWithAuthentication(
 				requestOptions as IHttpRequestOptions,
 				workflow,
 				node,
+				getAuthenticateContext(this),
 			);
 			// oxlint-disable-next-line typescript/no-deprecated
 			return await proxyRequestToAxios(workflow, additionalData, node, requestOptions);
@@ -331,6 +348,7 @@ export async function requestWithAuthentication(
 			requestOptions as IHttpRequestOptions,
 			workflow,
 			node,
+			getAuthenticateContext(this),
 		);
 		requestSent = true;
 		if (requestOptions.simple === false) {

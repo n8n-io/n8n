@@ -177,6 +177,10 @@ export class BaseExecuteContext extends NodeExecutionContext {
 		return await this.additionalData.getRuntimeCredential(this.runExecutionData, alias);
 	}
 
+	async setRuntimeCredential(alias: string, value: IDataObject[string]): Promise<void> {
+		await this.additionalData.setRuntimeCredential(this.runExecutionData, alias, value);
+	}
+
 	async putExecutionToWait(
 		waitTill: Date,
 		options?: { acceptsResumeRequest?: boolean },

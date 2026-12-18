@@ -5,6 +5,7 @@ import FormData from 'form-data';
 import type {
 	IAllExecuteFunctions,
 	ICredentialDataDecryptedObject,
+	IExecuteFunctions,
 	IHttpRequestOptions,
 	INode,
 	IWorkflowExecuteAdditionalData,
@@ -457,6 +458,84 @@ describe('httpRequestWithAuthentication', () => {
 
 		expect(request).not.toHaveBeenCalled();
 	});
+
+	describe('runtime credentials in authenticate', () => {
+		const requestOptions: IHttpRequestOptions = { method: 'GET', url: `${baseUrl}/items` };
+
+		beforeEach(() => {
+			mockAdditionalData.credentialsHelper.getParentTypes.mockReturnValue([]);
+			mockAdditionalData.credentialsHelper.authenticate.mockResolvedValue(requestOptions);
+			request.mockResolvedValue({ ok: true });
+		});
+
+		test('gives authenticate a context that reads and sets through the node context', async () => {
+			const nodeContext = mockDeep<IExecuteFunctions>();
+			nodeContext.getCredentials.mockResolvedValue({ apiKey: 'key' });
+			nodeContext.getRuntimeCredential.mockResolvedValue('from-trigger');
+			nodeContext.setRuntimeCredential.mockResolvedValue();
+
+			await httpRequestWithAuthentication.call(
+				nodeContext,
+				'testApi',
+				requestOptions,
+				mockWorkflow,
+				mockNode,
+				mockAdditionalData,
+			);
+
+			const context = mockAdditionalData.credentialsHelper.authenticate.mock.calls[0][5];
+			await expect(context?.getRuntimeCredential('incoming')).resolves.toBe('from-trigger');
+			await context?.setRuntimeCredential('exchanged', 'token');
+			expect(nodeContext.getRuntimeCredential).toHaveBeenCalledWith('incoming');
+			expect(nodeContext.setRuntimeCredential).toHaveBeenCalledWith('exchanged', 'token');
+			// The credential code gets these two functions only, never the node context.
+			expect(Object.keys(context ?? {})).toEqual(['getRuntimeCredential', 'setRuntimeCredential']);
+		});
+
+		test('gives authenticate the context again on the retry after a 401', async () => {
+			const nodeContext = mockDeep<IExecuteFunctions>();
+			nodeContext.getCredentials.mockResolvedValue({ sessionToken: 'stale' });
+			nodeContext.getRuntimeCredential.mockResolvedValue('from-trigger');
+			mockAdditionalData.credentialsHelper.preAuthentication
+				.mockResolvedValueOnce(undefined)
+				.mockResolvedValueOnce({ sessionToken: 'fresh' });
+			const error401 = Object.assign(new Error('401 - session expired'), {
+				response: { status: 401 },
+			});
+			request.mockReset().mockRejectedValueOnce(error401).mockResolvedValueOnce({ ok: true });
+
+			await httpRequestWithAuthentication.call(
+				nodeContext,
+				'testApi',
+				requestOptions,
+				mockWorkflow,
+				mockNode,
+				mockAdditionalData,
+			);
+
+			const { calls } = mockAdditionalData.credentialsHelper.authenticate.mock;
+			expect(calls).toHaveLength(2);
+			for (const call of calls) {
+				await expect(call[5]?.getRuntimeCredential('incoming')).resolves.toBe('from-trigger');
+			}
+		});
+
+		test('gives authenticate no context when the node context has no runtime credentials', async () => {
+			const nodeContext = mockDeep<IAllExecuteFunctions>();
+			nodeContext.getCredentials.mockResolvedValue({ apiKey: 'key' });
+
+			await httpRequestWithAuthentication.call(
+				nodeContext,
+				'testApi',
+				requestOptions,
+				mockWorkflow,
+				mockNode,
+				mockAdditionalData,
+			);
+
+			expect(mockAdditionalData.credentialsHelper.authenticate.mock.calls[0][5]).toBeUndefined();
+		});
+	});
 });
 
 describe('requestWithAuthentication (legacy) — preAuthentication retry', () => {
@@ -498,6 +577,31 @@ describe('requestWithAuthentication (legacy) — preAuthentication retry', () =>
 
 		expect(result).toEqual({ ok: true });
 		expect(proxyRequestToAxiosMock).toHaveBeenCalledTimes(2);
+	});
+
+	test('gives authenticate the runtime credential context on the first try and on the retry', async () => {
+		const nodeContext = mockDeep<IExecuteFunctions>();
+		nodeContext.getCredentials.mockResolvedValue({ accessToken: 'stale' });
+		nodeContext.getRuntimeCredential.mockResolvedValue('from-trigger');
+		const requestError = Object.assign(new Error('401 - token expired'), {
+			response: { status: 401 },
+		});
+		proxyRequestToAxiosMock.mockRejectedValueOnce(requestError).mockResolvedValueOnce({ ok: true });
+
+		await requestWithAuthentication.call(
+			nodeContext,
+			'testPreAuth',
+			{ method: 'POST', uri: 'https://api.example.com/items', body: { name: 'x' } },
+			mockWorkflow,
+			mockNode,
+			mockAdditionalData,
+		);
+
+		const { calls } = mockAdditionalData.credentialsHelper.authenticate.mock;
+		expect(calls).toHaveLength(2);
+		for (const call of calls) {
+			await expect(call[5]?.getRuntimeCredential('incoming')).resolves.toBe('from-trigger');
+		}
 	});
 
 	test('refreshes but does NOT resend a drained stream body; the original error surfaces', async () => {

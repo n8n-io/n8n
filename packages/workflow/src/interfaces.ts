@@ -302,6 +302,7 @@ export abstract class ICredentialsHelper {
 		requestOptions: IHttpRequestOptions | IRequestOptionsSimplified,
 		workflow?: Workflow,
 		node?: INode,
+		context?: IAuthenticateContext,
 	): Promise<IHttpRequestOptions>;
 
 	abstract preAuthentication(
@@ -372,10 +373,21 @@ export interface IAuthenticateGeneric extends IAuthenticateBase {
 	properties: IRequestOptionsSimplifiedAuth;
 }
 
+/**
+ * Access to the runtime credentials of the current execution, for the
+ * `authenticate` function of a credential type.
+ */
+export interface IAuthenticateContext {
+	getRuntimeCredential(alias: string): Promise<IDataObject[string] | undefined>;
+	setRuntimeCredential(alias: string, value: IDataObject[string]): Promise<void>;
+}
+
 export type IAuthenticate =
 	| ((
 			credentials: ICredentialDataDecryptedObject,
 			requestOptions: IHttpRequestOptions,
+			/** Not defined when the calling code has no runtime credentials, e.g. in a webhook or poll method. */
+			context?: IAuthenticateContext,
 	  ) => Promise<IHttpRequestOptions>)
 	| IAuthenticateGeneric;
 
@@ -1453,6 +1465,7 @@ export type IExecuteFunctions = ExecuteFunctions.GetNodeParameterFn &
 		getNodeInputs(): INodeInputConfiguration[];
 		getNodeOutputs(): INodeOutputConfiguration[];
 		getRuntimeCredential(alias: string): Promise<IDataObject[string] | undefined>;
+		setRuntimeCredential(alias: string, value: IDataObject[string]): Promise<void>;
 		/**
 		 * Pauses the execution until `waitTill`.
 		 *
@@ -1539,6 +1552,7 @@ export interface IExecuteSingleFunctions extends BaseExecutionFunctions {
 		options?: IGetNodeParameterOptions,
 	): NodeParameterValueType | object;
 	getRuntimeCredential(alias: string): Promise<IDataObject[string] | undefined>;
+	setRuntimeCredential(alias: string, value: IDataObject[string]): Promise<void>;
 
 	helpers: RequestHelperFunctions &
 		BaseHelperFunctions &
@@ -4302,6 +4316,11 @@ export interface IWorkflowExecuteAdditionalData {
 		runExecutionData: IRunExecutionData,
 		alias: string,
 	): Promise<IDataObject[string] | undefined>;
+	setRuntimeCredential(
+		runExecutionData: IRunExecutionData,
+		alias: string,
+		value: IDataObject[string],
+	): Promise<void>;
 	/**
 	 * Backing implementations for the trigger identity pipeline exposed to nodes on
 	 * `IWebhookFunctions` (see the docs there). Optional here because they are only
