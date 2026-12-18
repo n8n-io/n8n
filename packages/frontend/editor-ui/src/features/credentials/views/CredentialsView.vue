@@ -26,7 +26,7 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
 import pickBy from 'lodash/pickBy';
 import type { ICredentialType, ICredentialsDecrypted } from 'n8n-workflow';
-import { CREDENTIAL_EMPTY_VALUE } from 'n8n-workflow';
+import { isCredentialDataEmpty } from 'n8n-workflow';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 import { useCredentialsStore } from '../credentials.store';
@@ -112,9 +112,7 @@ const needsSetup = (credential: ICredentialsResponse): boolean => {
 	const dataObject = credential.data as unknown as ICredentialsDecrypted['data'];
 	if (!dataObject) return false;
 
-	if (Object.keys(dataObject).length === 0) return true;
-
-	return Object.values(dataObject).every((value) => !value || value === CREDENTIAL_EMPTY_VALUE);
+	return isCredentialDataEmpty(dataObject);
 };
 
 const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
@@ -190,13 +188,20 @@ const setRouteCredentialId = (credentialId?: string) => {
 	void router.replace({ params: { credentialId }, query: route.query });
 };
 
-const refreshCredentials = () => {
-	void credentialsStore.fetchAllCredentials({
+const fetchCredentials = async () =>
+	await credentialsStore.fetchAllCredentials({
 		projectId: route?.params?.projectId as string | undefined,
 		includeScopes: true,
+		onlySharedWithMe: overview.isSharedSubPage,
+		// a credential shared with all users and projects belongs in every
+		// project list, the personal one included
+		includeGlobal: true,
 		includeRestrictions: typeAvailabilityPoliciesStore.isEnabled,
 		externalSecretsStore: filters.value.externalSecretsStore,
 	});
+
+const refreshCredentials = () => {
+	void fetchCredentials();
 };
 
 const addCredential = () => {
@@ -295,16 +300,7 @@ const initialize = async () => {
 		useSettingsStore().isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Variables];
 
 	const loadPromises = [
-		credentialsStore.fetchAllCredentials({
-			projectId: route?.params?.projectId as string | undefined,
-			includeScopes: true,
-			onlySharedWithMe: overview.isSharedSubPage,
-			// a credential shared with all users and projects belongs in every
-			// project list, the personal one included
-			includeGlobal: true,
-			includeRestrictions: typeAvailabilityPoliciesStore.isEnabled,
-			externalSecretsStore: filters.value.externalSecretsStore,
-		}),
+		fetchCredentials(),
 		credentialsStore.fetchCredentialTypes(false),
 		nodeTypesStore.loadNodeTypesIfNotLoaded(),
 		isVarsEnabled ? useEnvironmentsStore().fetchAllVariables() : Promise.resolve(), // for expression resolution

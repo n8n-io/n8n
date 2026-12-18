@@ -67,6 +67,7 @@ jobs:
       commit_sha: ${{ steps.commit-sha.outputs.sha }}
       affected_base: ${{ steps.affected-base.outputs.sha }}
       affected_head: ${{ steps.affected-base.outputs.head }}
+      typecheck_filters: ${{ steps.typecheck-scope.outputs.filters }}
       lockfile_base: ${{ steps.affected-base.outputs.lockfile-base }}
       # The merge base, or the last green commit when this run tests only the newer commits.
       diff_base: ${{ steps.ci-filter.outputs.diff-base }}
@@ -135,6 +136,21 @@ jobs:
       - name: Report build critical path
         if: fromJSON(steps.ci-filter.outputs.results).ci
         run: node scripts/turbo-critical-path.mjs >> "$GITHUB_STEP_SUMMARY"
+
+      # Use the checkout that already has the Git history for --affected.
+      - name: Select packages to typecheck
+        id: typecheck-scope
+        if: fromJSON(steps.ci-filter.outputs.results).ci
+        shell: bash
+        env:
+          TURBO_SCM_BASE: ${{ steps.affected-base.outputs.sha }}
+          TURBO_SCM_HEAD: ${{ steps.affected-base.outputs.head || 'HEAD' }}
+        run: |
+          # Turbo can fail to write a large JSON plan directly to a pipe on Linux.
+          plan="$RUNNER_TEMP/typecheck-plan.json"
+          pnpm turbo run typecheck ${TURBO_SCM_BASE:+--affected} --dry=json > "$plan"
+          jq -er '[.tasks[] | select(.task == "typecheck" and .command != "<NONEXISTENT>")
+            | "--filter=" + .package] | "filters=" + join(" ")' "$plan" >> "$GITHUB_OUTPUT"
 
       # Generated here because a reusable workflow cannot resolve its own matrix.
       # PRs and the merge queue run SQLite plus the primary Postgres leg.
@@ -210,41 +226,27 @@ jobs:
   typecheck:
     name: Typecheck
     if: needs.install-and-build.outputs.ci == 'true'
-    runs-on: blacksmith-4vcpu-bmi-n8n
+    runs-on: ${{ needs.install-and-build.outputs.typecheck_filters && 'blacksmith-8vcpu-bmi-n8n' || 'ubuntu-slim' }}
     needs: [install-and-build, format-check]
     env:
-      # Inherited by every worker turbo spawns. Two workers at this cap fit in
-      # the 15.2 GB of a 4vcpu BMI runner. n8n-editor-ui sets a larger cap in
-      # its typecheck script, so it runs alone in its own step.
+      # The 8-vCPU runner has enough memory to check the editor alongside other packages.
       NODE_OPTIONS: --max-old-space-size=6144
-      # Read by `turbo --affected`. If the base is missing, turbo checks every package.
-      TURBO_SCM_BASE: ${{ needs.install-and-build.outputs.affected_base }}
-      TURBO_SCM_HEAD: ${{ needs.install-and-build.outputs.affected_head || 'HEAD' }}
+      TYPECHECK_FILTERS: ${{ needs.install-and-build.outputs.typecheck_filters }}
     steps:
+      - name: No affected packages
+        if: env.TYPECHECK_FILTERS == ''
+        run: echo 'Turbo selected no type checks.'
+
       - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+        if: env.TYPECHECK_FILTERS != ''
         with:
           ref: ${{ needs.install-and-build.outputs.commit_sha }}
 
-      # Turbo needs the history back to the base to find the merge base.
-      - name: Fetch history back to the affected base
-        if: env.TURBO_SCM_BASE != ''
-        run: |
-          for depth in 2 10 50 200; do
-            git merge-base --is-ancestor "$TURBO_SCM_BASE" HEAD 2>/dev/null && exit 0
-            git fetch --no-tags --quiet --depth="$depth" origin "$(git rev-parse HEAD)" || break
-          done
-          git merge-base --is-ancestor "$TURBO_SCM_BASE" HEAD || echo "::warning::Base $TURBO_SCM_BASE is not reachable. Typecheck runs on all packages."
-
-      - name: Setup Node.js
+      - name: Set up Node.js and run type checks
+        if: env.TYPECHECK_FILTERS != ''
         uses: ./.github/actions/setup-nodejs
         with:
-          # turbo directly, not the root `typecheck` script, to keep the
-          # concurrency bound CI-only.
-          build-command: pnpm turbo typecheck --concurrency=2 --filter=!n8n-editor-ui${{ needs.install-and-build.outputs.affected_base != '' && ' --affected' || '' }}
-
-      # With --affected, turbo runs no task if n8n-editor-ui is not affected.
-      - name: Typecheck n8n-editor-ui
-        run: pnpm turbo typecheck --filter=n8n-editor-ui ${TURBO_SCM_BASE:+--affected}
+          build-command: pnpm turbo run typecheck --concurrency=6 ${{ env.TYPECHECK_FILTERS }}
 
   lint:
     name: Lint

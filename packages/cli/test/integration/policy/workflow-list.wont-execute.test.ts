@@ -7,12 +7,13 @@ import {
 } from '@n8n/backend-test-utils';
 import type { WorkflowExecutionBlockCause } from '@n8n/api-types';
 import { LICENSE_FEATURES } from '@n8n/constants';
-import { WorkflowRepository, type User } from '@n8n/db';
+import { DataSource, WorkflowDependency, WorkflowRepository, type User } from '@n8n/db';
 import { Container } from '@n8n/di';
-import type { INode } from 'n8n-workflow';
+import type { IConnections, INode } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 
 import { RestrictedWorkflowRepository } from '@/modules/type-availability-policies/database/repositories/restricted-workflow.repository';
+import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
 
 import { createCredentials } from '../shared/db/credentials';
 import { createFolder } from '../shared/db/folders';
@@ -21,7 +22,7 @@ import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
 import { denyRule, putCredentialTypePolicy } from './shared/credential-type-policy';
 import { reloadPolicySnapshot } from './shared/policy-snapshot';
-import { indexVersion } from './shared/workflow-index';
+import { indexDraft, indexVersion } from './shared/workflow-index';
 
 const MANUAL_TRIGGER = 'n8n-nodes-base.manualTrigger';
 const SLACK = 'n8n-nodes-base.slack';
@@ -254,6 +255,14 @@ async function createWorkflowUsingCredentials(
 	return workflow;
 }
 
+/** A Slack node that uses the Slack API credential with the given id. */
+const slackNode = (credentialId: string, overrides: Partial<INode> = {}) =>
+	node(SLACK, { credentials: { [SLACK_API]: { id: credentialId, name: 'Slack' } }, ...overrides });
+
+/** A workflow whose draft has the given nodes, indexed by the workflow index. */
+const createIndexedWorkflow = async (nodes: INode[], connections: IConnections = {}) =>
+	await indexDraft(await createWorkflow({ nodes, connections }, owner));
+
 const createCredential = async (type: string) =>
 	await createCredentials({ name: type, type, data: '' });
 
@@ -313,6 +322,18 @@ describe('GET /workflows with the restricted credential filter', () => {
 		});
 	});
 
+	test('counts a credential of a disabled node, as enforcement does', async () => {
+		const slack = await createCredential(SLACK_API);
+		const usesSlack = await createIndexedWorkflow([
+			node(MANUAL_TRIGGER),
+			slackNode(slack.id, { disabled: true }),
+		]);
+
+		await denySlackApi(null);
+
+		expect(await listWontExecute(restrictedCredential)).toEqual({ ids: [usesSlack.id], count: 1 });
+	});
+
 	test('matches nothing when the license has lapsed, as enforcement stops too', async () => {
 		const slack = await createCredential(SLACK_API);
 		await createWorkflowUsingCredentials([slack.id], owner);
@@ -333,6 +354,88 @@ describe('GET /workflows with the missing credential filter', () => {
 		await createWorkflowUsingCredentials([existing.id], owner);
 
 		expect(await listWontExecute(missingCredential)).toEqual({ ids: [usesDeleted.id], count: 1 });
+	});
+
+	test('leaves out a missing credential on a disabled node, as a run skips the node, until the node is enabled again', async () => {
+		const disabledSlack = slackNode('deleted-credential-id', { disabled: true });
+		const workflow = await createIndexedWorkflow([node(MANUAL_TRIGGER), disabledSlack]);
+
+		expect(await listWontExecute(missingCredential)).toEqual({ ids: [], count: 0 });
+
+		await indexDraft(workflow, [node(MANUAL_TRIGGER), { ...disabledSlack, disabled: false }]);
+
+		expect(await listWontExecute(missingCredential)).toEqual({ ids: [workflow.id], count: 1 });
+	});
+
+	test('matches a workflow whose missing credential is also on an enabled node', async () => {
+		const workflow = await createIndexedWorkflow([
+			node(MANUAL_TRIGGER),
+			slackNode('deleted-credential-id', { disabled: true }),
+			slackNode('deleted-credential-id', { name: 'Enabled Slack' }),
+		]);
+
+		expect(await listWontExecute(missingCredential)).toEqual({ ids: [workflow.id], count: 1 });
+	});
+
+	test('matches a missing credential on an enabled sub-node of a disabled node, as the check before a run does', async () => {
+		const agent = node('@n8n/n8n-nodes-langchain.agent', { name: 'AI Agent', disabled: true });
+		const model = node('@n8n/n8n-nodes-langchain.lmChatOpenAi', {
+			name: 'OpenAI Chat Model',
+			credentials: { openAiApi: { id: 'deleted-credential-id', name: 'OpenAI' } },
+		});
+		const workflow = await createIndexedWorkflow([node(MANUAL_TRIGGER), agent, model], {
+			[model.name]: {
+				ai_languageModel: [[{ node: agent.name, type: 'ai_languageModel', index: 0 }]],
+			},
+		});
+
+		expect(await listWontExecute(missingCredential)).toEqual({ ids: [workflow.id], count: 1 });
+	});
+
+	test('judges the disabled nodes of the version an active workflow runs', async () => {
+		const disabledSlack = slackNode('deleted-credential-id', { disabled: true });
+		const enabledSlack = { ...disabledSlack, disabled: false };
+		const disabledWhenPublished = await createActiveWorkflow(
+			{ nodes: [node(MANUAL_TRIGGER), disabledSlack] },
+			owner,
+		);
+		const enabledWhenPublished = await createActiveWorkflow(
+			{ nodes: [node(MANUAL_TRIGGER), enabledSlack] },
+			owner,
+		);
+		// The drafts have the opposite state, so only the published rows can decide.
+		await indexDraft(disabledWhenPublished, [node(MANUAL_TRIGGER), enabledSlack]);
+		await indexDraft(enabledWhenPublished, [node(MANUAL_TRIGGER), disabledSlack]);
+		for (const workflow of [disabledWhenPublished, enabledWhenPublished]) {
+			await Container.get(WorkflowIndexService).updateIndexForPublished(
+				workflow,
+				workflow.versionId,
+				workflow.nodes,
+			);
+		}
+
+		expect(await listWontExecute(missingCredential)).toEqual({
+			ids: [enabledWhenPublished.id],
+			count: 1,
+		});
+	});
+
+	test('leaves out a disabled node of a workflow indexed by an older indexer, after the rebuild on server start', async () => {
+		const workflow = await createWorkflow(
+			{ nodes: [node(MANUAL_TRIGGER), slackNode('deleted-credential-id', { disabled: true })] },
+			owner,
+		);
+		await indexVersion(workflow, null, 'credentialId', ['deleted-credential-id']);
+		// Version 3 is the last index version without the `disabled` flag. A literal, not the
+		// constant minus 1, so this test fails if the version bump is reverted.
+		await Container.get(DataSource)
+			.getRepository(WorkflowDependency)
+			.update({ workflowId: workflow.id }, { indexVersionId: 3 });
+		expect(await listWontExecute(missingCredential)).toEqual({ ids: [workflow.id], count: 1 });
+
+		await Container.get(WorkflowIndexService).buildIndex();
+
+		expect(await listWontExecute(missingCredential)).toEqual({ ids: [], count: 0 });
 	});
 
 	test('still matches when the license has lapsed, as the run still fails', async () => {

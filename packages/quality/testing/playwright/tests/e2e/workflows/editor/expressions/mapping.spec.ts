@@ -1,3 +1,5 @@
+import { nanoid } from 'nanoid';
+
 import { test, expect } from '../../../../../fixtures/base';
 
 test.describe(
@@ -144,6 +146,100 @@ test.describe(
 
 			await n8n.ndv.selectInputNode('Set');
 		});
+
+		test('previews a mapping after fixed text in a Set assignment', async ({ n8n }) => {
+			await n8n.start.fromImportedWorkflow('schedule-trigger-with-set-nodes.json');
+			await n8n.canvas.openNode('Set');
+			await n8n.ndv.inputPanel.switchDisplayMode('table');
+			const field = n8n.ndv.getParameterInputTextbox('value');
+			await field.fill('Hello');
+			await field.blur();
+			await expect(field).toHaveValue('Hello');
+			const expected = await n8n.interactions.getMappingTextEnd(field, 'Hello ');
+
+			await n8n.ndv.inputPanel.getTableHeader(0).hover();
+			await n8n.page.mouse.down();
+			await field.hover();
+			const preview = n8n.interactions.getMappingPreview();
+			await expect(preview).toHaveText('input');
+			await expect
+				.poll(async () => Math.abs((await preview.boundingBox())!.x - expected.x))
+				.toBeLessThan(2);
+			await n8n.page.mouse.up();
+			await expect(n8n.ndv.getInlineExpressionEditorInput()).toHaveText('Hello {{ $json.input }}');
+		});
+
+		for (const { description, fields } of [
+			{ description: 'existing fields', fields: 'firstName, email' },
+			{
+				description: 'soft-wrapped fields',
+				fields: `${'longName, '.repeat(6)}region, city,\nemail`,
+			},
+		]) {
+			test(`previews a wide table header after ${description} before appending it`, async ({
+				n8n,
+			}) => {
+				const workflow = await n8n.api.workflows.createWorkflow({
+					name: `Aggregate mapping ${nanoid()}`,
+					nodes: [
+						{
+							id: nanoid(),
+							name: 'Start',
+							type: 'n8n-nodes-base.manualTrigger',
+							typeVersion: 1,
+							position: [240, 300],
+							parameters: {},
+						},
+						{
+							id: nanoid(),
+							name: 'Aggregate',
+							type: 'n8n-nodes-base.aggregate',
+							typeVersion: 1,
+							position: [480, 300],
+							parameters: {
+								aggregate: 'aggregateAllItemData',
+								include: 'specifiedFields',
+								fieldsToInclude: fields,
+							},
+						},
+					],
+					connections: { Start: { main: [[{ node: 'Aggregate', type: 'main', index: 0 }]] } },
+					// A single column fills the input pane, but the preview only contains its name.
+					pinData: { Start: [{ json: { department: 'Support' } }] },
+				});
+				await n8n.start.fromExistingWorkflow(workflow.id);
+				await n8n.canvas.openNode('Aggregate');
+				await n8n.ndv.inputPanel.switchDisplayMode('table');
+
+				const header = n8n.ndv.inputPanel.getTableHeader(0);
+				const field = n8n.ndv.getParameterInputTextbox('fieldsToInclude');
+				await expect(header).toHaveText('department');
+				await expect(field).toHaveValue(fields);
+				const lastLine = fields.split('\n').at(-1);
+				const expected = await n8n.interactions.getMappingTextEnd(field, `${lastLine}, `);
+				await expect(field).toHaveJSProperty('scrollTop', 0);
+				expect(expected.overflow > 0).toBe(fields.includes('\n'));
+
+				await header.hover();
+				await n8n.page.mouse.down();
+				await field.hover();
+				const preview = n8n.interactions.getMappingPreview();
+				await expect(preview).toHaveText('department');
+				await expect
+					.poll(async () => Math.abs((await preview.boundingBox())!.x - expected.x))
+					.toBeLessThan(2);
+				const { y, height } = (await preview.boundingBox())!;
+				const box = (await field.boundingBox())!;
+				expect(y).toBeGreaterThanOrEqual(box.y);
+				expect(y + height).toBeLessThanOrEqual(box.y + box.height);
+				// The pill must sit beside email, not over city on the preceding line.
+				await expect(field).toHaveJSProperty('scrollTop', expected.overflow);
+				expect(Math.abs(y + height / 2 - expected.lineCenter)).toBeLessThan(4);
+				await n8n.page.mouse.up();
+				await expect(field).toHaveValue(`${fields}, department`);
+			});
+		}
+
 		test('maps expressions from table header', async ({ n8n }) => {
 			await n8n.start.fromImportedWorkflow('Test_workflow-actions_paste-data.json');
 			await n8n.canvas.openNode('Set');

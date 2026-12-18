@@ -157,6 +157,14 @@ export class InstanceSettingsLoaderConfig {
 	@Env('N8N_MCP_ACCESS_ENABLED')
 	mcpAccessEnabled: boolean = false;
 
+	/**
+	 * Whether MCP clients can use the Skills extension when `N8N_MCP_MANAGED_BY_ENV` is true.
+	 * If you leave this unset, n8n keeps the saved setting. Without a saved setting, access
+	 * is off on Enterprise and on for other plans.
+	 */
+	@Env('N8N_MCP_SKILLS_ENABLED')
+	mcpSkillsEnabled?: boolean;
+
 	// --- Skill Sync ---
 
 	/**
