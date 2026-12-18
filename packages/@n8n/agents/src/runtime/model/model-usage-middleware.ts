@@ -21,6 +21,25 @@ interface Tokens {
 	cacheWrite?: number;
 	/** The part of the output that the model used to reason. */
 	reasoning?: number;
+	/** The part of the cache writes with the 1-hour lifetime, which costs more. */
+	cacheWriteLongTtl?: number;
+}
+
+/**
+ * Anthropic counts the cache writes with the 1-hour lifetime apart. The AI SDK keeps that count
+ * only in the raw usage of the provider.
+ */
+function longTtlCacheWrites(raw: CallUsage['raw']): number | undefined {
+	const cacheCreation = raw?.cache_creation;
+	if (
+		typeof cacheCreation !== 'object' ||
+		cacheCreation === null ||
+		!('ephemeral_1h_input_tokens' in cacheCreation)
+	) {
+		return undefined;
+	}
+	const tokens = cacheCreation.ephemeral_1h_input_tokens;
+	return typeof tokens === 'number' ? tokens : undefined;
 }
 
 /** The models that this function returned, so that a model is never wrapped twice. */
@@ -70,6 +89,7 @@ export function withModelUsageReporting(
 				cacheReadTokens: tokens.cacheRead,
 				cacheWriteTokens: tokens.cacheWrite,
 				reasoningTokens: tokens.reasoning,
+				cacheWriteLongTtlTokens: tokens.cacheWriteLongTtl,
 				startedAt,
 				finishedAt: new Date(),
 				capturedBy: 'ai-sdk',
@@ -95,6 +115,7 @@ export function withModelUsageReporting(
 				cacheRead: usage.inputTokens.cacheRead,
 				cacheWrite: usage.inputTokens.cacheWrite,
 				reasoning: usage.outputTokens.reasoning,
+				cacheWriteLongTtl: longTtlCacheWrites(usage.raw),
 			},
 			modelId,
 			responseId,

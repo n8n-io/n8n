@@ -26,6 +26,9 @@ export class ModelUsageModule implements ModuleInterface {
 		this.collector = Container.get(ModelUsageCollector);
 		this.collector.start();
 		setModelUsageSink(this.collector);
+
+		const { ModelUsagePricing } = await import('./pricing/model-usage-pricing.service.js');
+		Container.get(ModelUsagePricing).startLoading();
 	}
 
 	/**

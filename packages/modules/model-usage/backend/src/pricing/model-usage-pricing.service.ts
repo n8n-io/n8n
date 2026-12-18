@@ -33,6 +33,14 @@ export class ModelUsagePricing {
 		return cost !== null && Number.isFinite(cost) ? cost : null;
 	}
 
+	/**
+	 * Starts loading the prices without waiting. Else the first lookup starts the load, and the
+	 * calls before the load ends are stored without a cost until the next repricing.
+	 */
+	startLoading(): void {
+		void this.modelsDev.loadIfDue();
+	}
+
 	/** The revision of the loaded prices. It changes when prices that are different load. */
 	revision(): string | undefined {
 		return this.choosePriceSource().revision();

@@ -120,6 +120,30 @@ describe('withModelUsageReporting', () => {
 		]);
 	});
 
+	it('reports the cache writes with the 1-hour lifetime from the raw Anthropic usage', async () => {
+		const withLongTtlWrites: CallUsage = {
+			...usage,
+			raw: { cache_creation: { ephemeral_5m_input_tokens: 4, ephemeral_1h_input_tokens: 6 } },
+		};
+
+		await generateText({
+			model: withModelUsageReporting(mockModel(withLongTtlWrites)),
+			prompt: 'hi',
+		});
+		const result = streamText({
+			model: withModelUsageReporting(mockModel(withLongTtlWrites)),
+			prompt: 'hi',
+		});
+		await result.consumeStream();
+		await generateText({ model: withModelUsageReporting(mockModel()), prompt: 'hi' });
+
+		expect(records).toEqual([
+			expect.objectContaining({ cacheWriteTokens: 10, cacheWriteLongTtlTokens: 6 }),
+			expect.objectContaining({ cacheWriteTokens: 10, cacheWriteLongTtlTokens: 6 }),
+			expect.objectContaining({ cacheWriteTokens: 10, cacheWriteLongTtlTokens: undefined }),
+		]);
+	});
+
 	it('gives the record the context of the call scope', async () => {
 		const context = { callerType: 'agent' as const, agentId: 'agent-1', threadId: 'thread-1' };
 

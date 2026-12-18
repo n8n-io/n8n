@@ -5,6 +5,7 @@ import { Container } from '@n8n/di';
 import { ModelUsageCollector } from '../model-usage-collector.service';
 import { ModelUsageConfig } from '../model-usage.config';
 import { ModelUsageModule } from '../model-usage.module';
+import { ModelUsagePricing } from '../pricing/model-usage-pricing.service';
 
 describe('ModelUsageModule', () => {
 	const entry = Container.get(ModuleMetadata).get('model-usage');
@@ -14,11 +15,13 @@ describe('ModelUsageModule', () => {
 		write: vi.fn(),
 		countCallWithoutUsage: vi.fn(),
 	};
+	const pricing = { startLoading: vi.fn() };
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 		setModelUsageSink(undefined);
 		Container.set(ModelUsageCollector, collector as unknown as ModelUsageCollector);
+		Container.set(ModelUsagePricing, pricing as unknown as ModelUsagePricing);
 	});
 
 	afterEach(() => {
@@ -66,12 +69,19 @@ describe('ModelUsageModule', () => {
 		expect(getModelUsageSink()).toBe(collector);
 	});
 
+	it('starts loading the prices when capture is on, so the first calls get a cost', async () => {
+		await moduleWithCapture(true);
+
+		expect(pricing.startLoading).toHaveBeenCalledTimes(1);
+	});
+
 	it('sets up nothing when capture is off', async () => {
 		const module = await moduleWithCapture(false);
 		await module.shutdown();
 
 		expect(collector.start).not.toHaveBeenCalled();
 		expect(collector.shutdown).not.toHaveBeenCalled();
+		expect(pricing.startLoading).not.toHaveBeenCalled();
 		expect(getModelUsageSink()).toBeUndefined();
 	});
 
