@@ -11,8 +11,10 @@ import {
 } from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
 
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import { UserFavorite } from '@/modules/favorites/database/entities/user-favorite.entity';
 import { UserFavoriteRepository } from '@/modules/favorites/database/repositories/user-favorite.repository';
 
 import { createAgent, ensureInstanceAgent } from './shared/db/agents';
@@ -41,7 +43,7 @@ describe('POST /favorites', () => {
 	let authMemberAgent: SuperAgentTest;
 
 	beforeEach(async () => {
-		await Container.get(UserFavoriteRepository).clear();
+		await Container.get(DataSource).getRepository(UserFavorite).clear();
 		await Container.get(AgentRepository).delete({});
 		await testDb.truncate([
 			'DataTable',
@@ -111,7 +113,7 @@ describe('POST /favorites', () => {
 			);
 		}
 
-		const stored = await Container.get(UserFavoriteRepository).findByUser(member.id);
+		const stored = await Container.get(UserFavoriteRepository).findByUser(member.id, {});
 		expect(stored).toHaveLength(0);
 	});
 
@@ -132,7 +134,7 @@ describe('POST /favorites', () => {
 			await authMemberAgent.post('/favorites').send(payload).expect(404);
 		}
 
-		const stored = await Container.get(UserFavoriteRepository).findByUser(member.id);
+		const stored = await Container.get(UserFavoriteRepository).findByUser(member.id, {});
 		expect(stored).toHaveLength(0);
 	});
 

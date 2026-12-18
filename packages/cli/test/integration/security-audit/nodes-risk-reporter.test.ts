@@ -39,7 +39,7 @@ afterAll(async () => {
 });
 
 test('should report risky official nodes', async () => {
-	packagesRepository.find.mockResolvedValue(MOCK_PACKAGE);
+	packagesRepository.findAllWithInstalledNodes.mockResolvedValue(MOCK_PACKAGE);
 	const map = [...OFFICIAL_RISKY_NODE_TYPES].reduce<{ [nodeType: string]: string }>((acc, cur) => {
 		return (acc[cur] = uuid()), acc;
 	}, {});
@@ -85,7 +85,7 @@ test('should report risky official nodes', async () => {
 });
 
 test('should not report non-risky official nodes', async () => {
-	packagesRepository.find.mockResolvedValue(MOCK_PACKAGE);
+	packagesRepository.findAllWithInstalledNodes.mockResolvedValue(MOCK_PACKAGE);
 	await saveManualTriggerWorkflow();
 
 	const testAudit = await securityAuditService.run(['nodes']);
@@ -102,7 +102,7 @@ test('should not report non-risky official nodes', async () => {
 });
 
 test('should report community nodes', async () => {
-	packagesRepository.find.mockResolvedValue(MOCK_PACKAGE);
+	packagesRepository.findAllWithInstalledNodes.mockResolvedValue(MOCK_PACKAGE);
 
 	const testAudit = await securityAuditService.run(['nodes']);
 

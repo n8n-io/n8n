@@ -87,7 +87,7 @@ export class NodesRiskReporter implements RiskReporter {
 	}
 
 	private async getCommunityNodeDetails() {
-		const installedPackages = await this.packagesRepository.find({ relations: ['installedNodes'] });
+		const installedPackages = await this.packagesRepository.findAllWithInstalledNodes({});
 
 		return installedPackages.reduce<Risk.CommunityNodeDetails[]>((acc, pkg) => {
 			pkg.installedNodes.forEach((node) =>
