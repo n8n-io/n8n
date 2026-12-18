@@ -378,6 +378,27 @@ describe('ScopeClient', () => {
 			expect(groupDeleteSender.send).toHaveBeenCalledExactlyOnceWith(createdGroup(), 'ended');
 		});
 
+		it.each(['ended', 'waiting'] as const)(
+			'deletes the group of an execution with a globally unique id that %s, also when it ran no task in this process',
+			(stop) => {
+				scopeClient.closeGloballyUniqueExecutionGroup('019b0b2c-7c3e-7f1a-9c5d-2f4b6a8c0e12', stop);
+
+				expect(groupDeleteSender.send).toHaveBeenCalledExactlyOnceWith(
+					'e:019b0b2c-7c3e-7f1a-9c5d-2f4b6a8c0e12',
+					stop,
+				);
+			},
+		);
+
+		it('deletes the group that it sent for the sandboxes of an execution with a globally unique id', async () => {
+			const globallyUniqueScope = { ...executionScope, hasGloballyUniqueExecutionId: true };
+			await scopeClient.runTask(globallyUniqueScope, options, task);
+
+			scopeClient.closeGloballyUniqueExecutionGroup('42', 'ended');
+
+			expect(groupDeleteSender.send).toHaveBeenCalledExactlyOnceWith(createdGroup(), 'ended');
+		});
+
 		it('deletes the group of a task that failed before a sandbox existed', async () => {
 			client.getOrCreateSandbox.mockRejectedValue(new SandboxServiceError('unavailable', 503));
 			await expect(scopeClient.runTask(executionScope, options, task)).rejects.toThrow();

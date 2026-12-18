@@ -23,6 +23,7 @@ import type { CredentialsHelper } from '@/credentials-helper';
 import type { NodeTypesProxy } from '@n8n/backend-services';
 
 import type { EngineAdditionalDataBuilder } from '../engine-additional-data';
+import type { EngineCodeSandboxGroupCloser } from '../engine-code-sandbox-group-closer';
 import type { EngineControlPlaneTransport } from '../control-plane/engine-control-plane-transport';
 import type { EngineCredentialsClient } from '../credentials/engine-credentials-client';
 import type { EngineWorkflowResolveClient } from '../workflow-resolve/engine-workflow-resolve-client';
@@ -155,6 +156,7 @@ describe('EngineV2Runtime', () => {
 	const credentialTypes = mock<CredentialTypes>();
 	const additionalDataBuilder = mock<EngineAdditionalDataBuilder>();
 	const binaryDataService = mock<BinaryDataService>();
+	const codeSandboxGroupCloser = mock<EngineCodeSandboxGroupCloser>();
 
 	// `@n8n/engine` is mocked below, so the senders and queues are stand-ins too.
 	const initOptions = () => ({
@@ -189,6 +191,7 @@ describe('EngineV2Runtime', () => {
 			additionalDataBuilder,
 			binaryDataService,
 			mock<PrometheusMetricsConfig>({ prefix: 'n8n_', includeDbPoolMetrics: true, ...metrics }),
+			codeSandboxGroupCloser,
 		);
 
 	const stepContext = {
@@ -369,6 +372,44 @@ describe('EngineV2Runtime', () => {
 			await lifecycleEventCallback(events, signal);
 
 			expect(channel.lifecycleEventSender.send).toHaveBeenCalledExactlyOnceWith(events, signal);
+		});
+
+		it.each([
+			{ name: 'only the api role', roles: ['api'] as const },
+			{ name: 'only the orchestrator role', roles: ['orchestrator'] as const },
+			{ name: 'only the step-worker role', roles: ['step-worker'] as const },
+			{ name: 'every role, as in the in-process mode', roles: undefined },
+		])(
+			'injects the publisher that closes the code sandbox groups in a process with $name',
+			async ({ roles }) => {
+				const publisher = { publish: vi.fn(), stop: vi.fn() };
+				codeSandboxGroupCloser.createPublisher.mockResolvedValueOnce(publisher);
+
+				await newRuntime().init({ ...initOptions(), roles });
+
+				expect(
+					externalDependencies({ executionStore: {}, stepStore: {} }).localLifecycleEventPublisher,
+				).toBe(publisher);
+			},
+		);
+
+		it('injects no local lifecycle event publisher when no code sandbox group needs a close', async () => {
+			codeSandboxGroupCloser.createPublisher.mockResolvedValueOnce(undefined);
+
+			await newRuntime().init(initOptions());
+
+			expect(
+				externalDependencies({ executionStore: {}, stepStore: {} }).localLifecycleEventPublisher,
+			).toBeUndefined();
+		});
+
+		it('opens no data plane connection when the close of the code sandbox groups refuses to start', async () => {
+			const refusal = new UserError('Invalid code sandbox configuration.');
+			codeSandboxGroupCloser.createPublisher.mockRejectedValueOnce(refusal);
+
+			await expect(newRuntime().init(initOptions())).rejects.toThrow(refusal);
+
+			expect(mocks.createDataSource).not.toHaveBeenCalled();
 		});
 
 		it('injects no lifecycle event callback without a lifecycle event sender', async () => {
