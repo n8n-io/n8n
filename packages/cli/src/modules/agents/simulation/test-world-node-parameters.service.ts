@@ -17,6 +17,7 @@ import type {
 import { DynamicNodeParametersService } from '@/services/dynamic-node-parameters.service';
 import { getBase } from '@/workflow-execute-additional-data';
 
+import { nodeSimulationGap } from './non-http-node-types';
 import { SimulationSessionService } from './simulation-session.service';
 
 export interface TestWorldLookupOwner {
@@ -37,6 +38,8 @@ type LookupPayload = Pick<
 
 export const NO_TEST_WORLD_HINT =
 	'Send a message in the test chat first. The lists then come from its test world.';
+
+const CANNOT_FILL = 'The test world cannot fill this list.';
 
 /**
  * The lists of node settings of a node tool in a test chat: dropdowns, resource locators and
@@ -133,6 +136,10 @@ export class TestWorldNodeParametersService {
 		const { user, projectId, agentId } = owner;
 		// The same access checks as the lists outside a test chat.
 		await this.parameters.refineResourceIds(user, payload);
+		// The same check as a tool call of the chat. Such a node, for example a database or a Data
+		// Table node, reaches its service or the data of n8n without a request that the world sees.
+		const gap = nodeSimulationGap(payload.nodeTypeAndVersion.name, payload.currentNodeParameters);
+		if (gap) return { result: empty, hint: `${CANNOT_FILL} ${gap}` };
 		const session = payload.testChatId
 			? await this.sessions.getSession({ user, projectId, agentId, testChatId: payload.testChatId })
 			: undefined;
@@ -157,7 +164,7 @@ export class TestWorldNodeParametersService {
 				nodeType: payload.nodeTypeAndVersion.name,
 				failure,
 			});
-			return { result: empty, hint: `The test world cannot fill this list. ${failure}` };
+			return { result: empty, hint: `${CANNOT_FILL} ${failure}` };
 		}
 		if ('error' in outcome) throw outcome.error;
 		return { result: outcome.result };

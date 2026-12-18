@@ -6,9 +6,12 @@ import type { Logger } from '@n8n/backend-common';
 import type { CredentialsFinderService, TelemetryProxy } from '@n8n/backend-services';
 import type { CredentialsRepository, SharedWorkflowRepository, User } from '@n8n/db';
 import nock from 'nock';
+import { DataTable } from 'n8n-nodes-base/dist/nodes/DataTable/DataTable.node';
 import { Linear } from 'n8n-nodes-base/dist/nodes/Linear/Linear.node';
+import { Postgres } from 'n8n-nodes-base/dist/nodes/Postgres/Postgres.node';
 import { Slack } from 'n8n-nodes-base/dist/nodes/Slack/Slack.node';
-import type { ICredentialsHelper, INodeType } from 'n8n-workflow';
+import type { DataTableProxyProvider, ICredentialsHelper, INodeType } from 'n8n-workflow';
+import { Socket } from 'node:net';
 import { mock } from 'vitest-mock-extended';
 
 import type { NodeTypes } from '@/node-types';
@@ -39,6 +42,8 @@ vi.mock('@/workflow-execute-additional-data', () => ({
 
 const SLACK_TOOL = 'n8n-nodes-base.slackTool';
 const LINEAR_TOOL = 'n8n-nodes-base.linearTool';
+const POSTGRES_TOOL = 'n8n-nodes-base.postgresTool';
+const DATA_TABLE_TOOL = 'n8n-nodes-base.dataTableTool';
 
 /**
  * The real Slack and Linear nodes load their dropdowns in a test chat. The test world answers,
@@ -52,6 +57,8 @@ describe('node setting lists of a test chat', () => {
 	const nodeTypeByName: Record<string, INodeType> = {
 		[SLACK_TOOL]: new Slack().getNodeType(2.3),
 		[LINEAR_TOOL]: new Linear(),
+		[POSTGRES_TOOL]: new Postgres().getNodeType(2.6),
+		[DATA_TABLE_TOOL]: new DataTable(),
 	};
 	const nodeTypes = mock<NodeTypes>();
 	nodeTypes.getByNameAndVersion.mockImplementation((name) => nodeTypeByName[name]);
@@ -68,6 +75,7 @@ describe('node setting lists of a test chat', () => {
 	const credentialsHelper = mock<ICredentialsHelper>();
 	const telemetry = mock<TelemetryProxy>();
 	const llmMock = mock<SimulationBackend>({ id: 'llm-mock' });
+	const dataTableProxyProvider = mock<DataTableProxyProvider>();
 	let sessions: ReturnType<typeof mock<SimulationSessionService>>;
 	let service: TestWorldNodeParametersService;
 
@@ -82,11 +90,17 @@ describe('node setting lists of a test chat', () => {
 		);
 		credentialsRepository.getManyByIds.mockResolvedValue([]);
 		credentialsHelper.getParentTypes.mockReturnValue([]);
+		credentialsHelper.isCredentialUsableByNode.mockReturnValue(false);
 		credentialsHelper.getDecrypted.mockResolvedValue({ accessToken: 'xoxb-real-token' });
 		credentialsHelper.getCredentialsProperties.mockReturnValue([
 			{ displayName: 'Token', name: 'apiKey', type: 'string', default: '' },
 		]);
-		mockGetBase.mockResolvedValue({ credentialsHelper, variables: {}, restApiUrl: '' });
+		mockGetBase.mockResolvedValue({
+			credentialsHelper,
+			variables: {},
+			restApiUrl: '',
+			'data-table': { dataTableProxyProvider },
+		});
 		sessions = mock<SimulationSessionService>();
 		service = new TestWorldNodeParametersService(sessions, parameters, logger);
 	});
@@ -200,6 +214,76 @@ describe('node setting lists of a test chat', () => {
 		expect(vendor).toBe('linear');
 		expect(request).toMatchObject({ method: 'POST', url: 'https://api.linear.app/graphql' });
 		expect(linear.isDone()).toBe(false);
+		// The Gym answered, so the LLM mock had nothing to do.
+		expect(llmMock.openWorld).not.toHaveBeenCalled();
+	});
+
+	it('opens no database connection for a lookup of a database node', async () => {
+		// The node connects with its own client, not with a request that the world sees.
+		const connect = vi.spyOn(Socket.prototype, 'connect').mockImplementation(function (
+			this: Socket,
+		) {
+			process.nextTick(() => this.destroy(new Error('The test opened a connection.')));
+			return this;
+		});
+		// The credential fits the node, so only the check of the test chat can stop the lookup.
+		credentialsHelper.isCredentialUsableByNode.mockReturnValue(true);
+		try {
+			await openChat(new TsAiGym(logger));
+			const postgresTables = AgentTestWorldResourceLocatorRequestDto.parse({
+				path: 'parameters.table',
+				nodeTypeAndVersion: { name: POSTGRES_TOOL, version: 2.6 },
+				currentNodeParameters: {
+					operation: 'select',
+					schema: { __rl: true, mode: 'list', value: 'public' },
+				},
+				methodName: 'tableSearch',
+				credentials: { postgres: { id: 'cred-3', name: 'Postgres' } },
+				testChatId: 'chat-1',
+			});
+
+			const { result, hint } = await service.getResourceLocatorResults(owner, postgresTables);
+
+			expect(result).toEqual({ results: [] });
+			expect(hint).toBe(
+				'The test world cannot fill this list. This node does not use HTTP, so the simulator cannot answer it.',
+			);
+			expect(connect).not.toHaveBeenCalled();
+			expect(mockGetBase).not.toHaveBeenCalled();
+		} finally {
+			connect.mockRestore();
+		}
+	});
+
+	it('reads no Data Table of the instance for a lookup of a Data Table node', async () => {
+		// The Data Tables of the instance, which the lookup must not list.
+		dataTableProxyProvider.getDataTableAggregateProxy.mockResolvedValue(
+			mock<Awaited<ReturnType<DataTableProxyProvider['getDataTableAggregateProxy']>>>({
+				getProjectId: () => 'project-1',
+				getManyAndCount: async () => ({
+					count: 1,
+					data: [mock({ id: 'dt-1', name: 'Customers' })],
+				}),
+			}),
+		);
+		await openChat(new TsAiGym(logger));
+		const dataTables = AgentTestWorldResourceLocatorRequestDto.parse({
+			path: 'parameters.dataTableId',
+			nodeTypeAndVersion: { name: DATA_TABLE_TOOL, version: 1 },
+			currentNodeParameters: { resource: 'row', operation: 'get' },
+			methodName: 'tableSearch',
+			testChatId: 'chat-1',
+		});
+
+		const { result, hint } = await service.getResourceLocatorResults(owner, dataTables);
+
+		expect(result).toEqual({ results: [] });
+		expect(hint).toBe(
+			'The test world cannot fill this list. This node reads or changes data stored in n8n, which the simulator cannot see.',
+		);
+		expect(dataTableProxyProvider.getDataTableAggregateProxy).not.toHaveBeenCalled();
+		expect(dataTableProxyProvider.getDataTableProxy).not.toHaveBeenCalled();
+		expect(mockGetBase).not.toHaveBeenCalled();
 	});
 
 	it('gives an empty list and a hint when the test world does not have the service', async () => {
