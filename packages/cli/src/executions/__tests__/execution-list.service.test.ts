@@ -306,5 +306,19 @@ describe('ExecutionListService', () => {
 
 			expect(byPerson.runBy).toEqual({ kind: 'user', firstName: null, lastName: null });
 		});
+
+		it('keeps a runBy that is already set and does not look up its account', async () => {
+			agentRunAttribution.resolveAccounts.mockResolvedValue(new Map());
+			personRepository.getNamesByIds.mockResolvedValue([]);
+			serviceAccountRepository.findNamesByIds.mockResolvedValue([]);
+			const fromRunData: ExecutionRunBy = { kind: 'agent', agent: supportAgent };
+			const execution = { ...summary('agent-account'), runBy: fromRunData };
+
+			await service.addRunBy(user, [execution]);
+
+			expect(execution.runBy).toBe(fromRunData);
+			expect(execution).not.toHaveProperty('startedById');
+			expect(agentRunAttribution.resolveAccounts).toHaveBeenCalledWith(user, []);
+		});
 	});
 });

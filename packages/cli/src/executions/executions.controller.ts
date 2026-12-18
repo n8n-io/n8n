@@ -9,6 +9,7 @@ import type { Scope } from '@n8n/permissions';
 import type { Response } from 'express';
 
 import { BadRequestError, NotFoundError, NotImplementedError } from '@n8n/errors';
+import type { IExecutionFlattedResponse } from '@/interfaces';
 import { License } from '@/license';
 import { isPositiveInteger } from '@/utils';
 import { WorkflowSharingService } from '@n8n/backend-services';
@@ -87,9 +88,19 @@ export class ExecutionsController {
 		if (workflowIds.length === 0) throw new NotFoundError('Execution not found');
 
 		// oxlint-disable-next-line typescript/no-deprecated
-		return this.license.isSharingEnabled()
+		const execution = this.license.isSharingEnabled()
 			? await this.enterpriseExecutionService.findOne(req, workflowIds)
 			: await this.executionService.findOne(req, workflowIds);
+		return await this.withRunBy(req.user, execution);
+	}
+
+	/** Names who started the execution, as the execution lists do. */
+	private async withRunBy<T extends IExecutionFlattedResponse | undefined>(
+		user: User,
+		execution: T,
+	): Promise<T> {
+		if (execution) await this.executionListService.addRunBy(user, [execution]);
+		return execution;
 	}
 
 	/**
@@ -195,7 +206,7 @@ export class ExecutionsController {
 
 		await this.executionService.annotate(req.params.id, validatedPayload, workflowIds);
 
-		return await this.executionService.findOne(req, workflowIds);
+		return await this.withRunBy(req.user, await this.executionService.findOne(req, workflowIds));
 	}
 
 	private assertKnownExecutionId(id: string) {

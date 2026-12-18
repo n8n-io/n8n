@@ -23,7 +23,7 @@ import type { ExecutionSummaryWithScopes, IExecutionResponse } from '../../execu
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import { mockedStore } from '@/__tests__/utils';
-import type { ExecutionAgentRun, FrontendSettings } from '@n8n/api-types';
+import type { ExecutionAgentRun, ExecutionRunBy, FrontendSettings } from '@n8n/api-types';
 import { STORES } from '@n8n/stores';
 import { nextTick, computed, ref } from 'vue';
 import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
@@ -943,13 +943,14 @@ describe('WorkflowExecutionsPreview.vue', () => {
 	describe('agent run', () => {
 		const previewPath = `/workflow/${executionData.workflowId}/executions/${executionData.id}`;
 
-		const seedAgentRun = (agentRun?: ExecutionAgentRun) => {
+		const seedRunBy = (runBy?: ExecutionRunBy) => {
 			useExecutionDataStore(createExecutionDataId(executionData.id)).setExecution({
 				id: executionData.id,
 				data: { resultData: { runData: {} } },
-				agentRun,
+				runBy,
 			} as unknown as IExecutionResponse);
 		};
+		const seedAgentRun = (agent: ExecutionAgentRun) => seedRunBy({ kind: 'agent', agent });
 
 		beforeEach(async () => {
 			createTestingPinia({ stubActions: false });
@@ -1030,7 +1031,7 @@ describe('WorkflowExecutionsPreview.vue', () => {
 		});
 
 		it('shows nothing when no account is recorded', () => {
-			seedAgentRun(undefined);
+			seedRunBy(undefined);
 
 			const { queryByTestId } = renderComponent({
 				props: { execution: { ...executionData, mode: 'webhook' } },
@@ -1039,32 +1040,25 @@ describe('WorkflowExecutionsPreview.vue', () => {
 			expect(queryByTestId('execution-preview-agent-run')).not.toBeInTheDocument();
 		});
 
-		it('shows the user from the execution list when no agent started the execution', () => {
-			seedAgentRun(undefined);
+		it('shows the user from the execution, also when the list does not have it', () => {
+			seedRunBy({ kind: 'user', firstName: 'Ada', lastName: 'Lovelace' });
 
-			const { getByTestId } = renderComponent({
-				props: {
-					execution: {
-						...executionData,
-						runBy: { kind: 'user', firstName: 'Ada', lastName: 'Lovelace' },
-					},
-				},
-			});
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
 
 			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent(
 				'Started by Ada Lovelace',
 			);
 		});
 
-		it('prefers the agent from the execution data over the list entry', () => {
-			seedAgentRun({ status: 'deleted' });
+		it('reads who started the execution from the execution, not from the list entry', () => {
+			seedRunBy({ kind: 'agent', agent: { status: 'deleted' } });
 
 			const { getByTestId } = renderComponent({
 				props: {
 					execution: {
 						...executionData,
 						runBy: { kind: 'user', firstName: 'Ada', lastName: 'Lovelace' },
-					},
+					} as typeof executionData,
 				},
 			});
 

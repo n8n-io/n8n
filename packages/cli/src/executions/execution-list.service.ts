@@ -98,12 +98,15 @@ export class ExecutionListService {
 	}
 
 	/**
-	 * Assigns who started each listed execution, in place, and removes the raw ID.
-	 * Resolves each page with one query for each kind of account.
+	 * Assigns who started each execution, in place, and removes the raw ID. Keeps a
+	 * `runBy` that is already set. Resolves each page with one query for each kind of account.
 	 */
-	async addRunBy(user: User, summaries: Array<ExecutionSummary & { runBy?: ExecutionRunBy }>) {
+	async addRunBy(
+		user: User,
+		summaries: Array<Pick<ExecutionSummary, 'startedById'> & { runBy?: ExecutionRunBy }>,
+	) {
 		const accountIds = [
-			...new Set(summaries.flatMap((s) => (s.startedById ? [s.startedById] : []))),
+			...new Set(summaries.flatMap((s) => (s.startedById && !s.runBy ? [s.startedById] : []))),
 		];
 
 		const [agents, people, serviceAccounts] = await Promise.all([
@@ -117,7 +120,7 @@ export class ExecutionListService {
 		for (const s of summaries) {
 			const accountId = s.startedById;
 			delete s.startedById;
-			if (!accountId) continue;
+			if (!accountId || s.runBy) continue;
 
 			const agent = agents.get(accountId);
 			const person = peopleById.get(accountId);

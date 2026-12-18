@@ -55,7 +55,8 @@ export class AgentRunAttributionService {
 
 	/**
 	 * The agent of each service account in `accountIds`, for a page of executions.
-	 * An account that belongs to no agent is not in the result. Checks each project once.
+	 * An account that belongs to no agent is not in the result. Reads the projects the
+	 * viewer can open agents in with one query.
 	 * Returns an empty map when the agents module is not active.
 	 */
 	async resolveAccounts(user: User, accountIds: string[]): Promise<Map<string, FoundAgentRun>> {
@@ -63,20 +64,13 @@ export class AgentRunAttributionService {
 
 		const agents = await this.agentRepository.findNamesAndProjectsByIdentityIds(accountIds);
 
-		const projectIds = [
-			...new Set(agents.flatMap(({ projectId }) => (projectId === null ? [] : [projectId]))),
-		];
-		const openableProjects = new Set(
-			(
-				await Promise.all(
-					projectIds.map(async (projectId) =>
-						(await this.projectScopeService.hasScopes(user, projectId, ['agent:read']))
-							? [projectId]
-							: [],
-					),
-				)
-			).flat(),
-		);
+		// One query for all projects: the executions page reloads this list every few seconds.
+		// `null` means a global scope, so the viewer can open every project agent.
+		const hasProjectAgent = agents.some(({ projectId }) => projectId !== null);
+		const openable = hasProjectAgent
+			? await this.projectScopeService.getProjectIds(user, ['agent:read'])
+			: [];
+		const openableProjects = openable === null ? null : new Set(openable);
 
 		return new Map(
 			agents.map((agent) => [
@@ -87,7 +81,9 @@ export class AgentRunAttributionService {
 					projectId: agent.projectId,
 					name: agent.name,
 					personalisation: agent.personalisation,
-					canOpen: agent.projectId !== null && openableProjects.has(agent.projectId),
+					canOpen:
+						agent.projectId !== null &&
+						(openableProjects === null || openableProjects.has(agent.projectId)),
 				},
 			]),
 		);

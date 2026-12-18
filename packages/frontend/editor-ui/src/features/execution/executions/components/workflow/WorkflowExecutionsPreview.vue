@@ -4,7 +4,6 @@ import WorkflowExecutionAnnotationTags from './WorkflowExecutionAnnotationTags.e
 import ExecutionPreviewHeader from './ExecutionPreviewHeader.vue';
 import ExecutionPreviewHost from './ExecutionPreviewHost.vue';
 import ExecutionRunBy from '@/features/execution/executions/components/ExecutionRunBy.vue';
-import type { ExecutionRunBy as RunBy } from '@n8n/api-types';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
 import type { IExecutionUIData } from '@/features/execution/executions/composables/useExecutionHelpers';
 import { useExecutionHelpers } from '@/features/execution/executions/composables/useExecutionHelpers';
@@ -32,8 +31,7 @@ import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHeali
 import { N8nButton, N8nSpinner, N8nText } from '@n8n/design-system';
 
 const props = defineProps<{
-	/** From the execution list when it has the execution, so it can carry `runBy`. */
-	execution?: ExecutionSummary & { runBy?: RunBy };
+	execution?: ExecutionSummary;
 }>();
 
 const emit = defineEmits<{
@@ -124,14 +122,10 @@ const isAnnotationEnabled = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.AdvancedExecutionFilters],
 );
 
-// The agent comes from the execution data, so it also shows for runs older than
-// the list column. A user, or the agent of a sub-execution, comes from the list.
-const runBy = computed<RunBy | undefined>(() => {
-	const agentRun = useExecutionDataStore(createExecutionDataId(executionId.value)).execution
-		?.agentRun;
-	if (agentRun) return { kind: 'agent', agent: agentRun };
-	return props.execution?.runBy;
-});
+// The server names who started the execution, so the header does not need the list entry.
+const runBy = computed(
+	() => useExecutionDataStore(createExecutionDataId(executionId.value)).execution?.runBy,
+);
 
 const activeExecution = computed(() => {
 	return executionsStore.activeExecution as ExecutionSummary & {
