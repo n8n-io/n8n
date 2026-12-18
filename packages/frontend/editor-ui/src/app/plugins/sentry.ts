@@ -356,7 +356,10 @@ export const SentryPlugin: Plugin<[SentryPluginOptions?]> = {
 			Sentry.setUser({ id: serverName });
 		}
 
-		router?.afterEach((to) => {
+		router?.afterEach((to, _from, failure) => {
+			// vue-router also calls this hook when a guard stops the navigation. The user stays on the same page, so keep the tag.
+			if (failure) return;
+
 			// An undefined value removes the tag, so a page without a name does not keep the tag of the page before
 			Sentry.setTag('area', getRouteArea(to));
 		});

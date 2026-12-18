@@ -172,6 +172,7 @@ describe('SentryPlugin.install', () => {
 						],
 					},
 					{ path: '/no-name', component },
+					{ path: '/blocked', name: 'Blocked', component, beforeEnter: () => false },
 				],
 			});
 
@@ -194,14 +195,19 @@ describe('SentryPlugin.install', () => {
 			expect(Sentry.setTag).toHaveBeenLastCalledWith('area', undefined);
 		});
 
-		it('does not set the area tag when Sentry is not initialized', async () => {
-			vi.mocked(getAndParseConfigFromMetaTag).mockReturnValue({ environment: 'production' });
+		it('keeps the area tag of the current page when a guard stops the navigation', async () => {
+			vi.mocked(getAndParseConfigFromMetaTag).mockReturnValue({
+				dsn: 'https://key@sentry.example.com/123',
+			});
 			const router = createTestRouter();
 			SentryPlugin.install?.(app, { router });
-
 			await router.push('/settings/users');
 
-			expect(Sentry.setTag).not.toHaveBeenCalled();
+			await router.push('/blocked');
+
+			expect(router.currentRoute.value.name).toBe('SettingsUsersView');
+			expect(Sentry.setTag).toHaveBeenLastCalledWith('area', 'SettingsUsersView');
+			expect(Sentry.setTag).not.toHaveBeenCalledWith('area', 'Blocked');
 		});
 	});
 
