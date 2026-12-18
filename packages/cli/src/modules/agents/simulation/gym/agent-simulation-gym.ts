@@ -35,6 +35,13 @@ export interface AgentSimulationGym {
 
 	/** Opens an empty tenant. Each test chat world gets its own. */
 	openTenant(id: string): Promise<AgentSimulationGymTenant>;
+
+	/**
+	 * Opens a tenant from the parsed value of `AgentSimulationGymTenant.export`, also of another
+	 * process.
+	 * Optional: a Gym without it cannot restore a saved world.
+	 */
+	importTenant?(id: string, exported: unknown): Promise<AgentSimulationGymTenant>;
 }
 
 export interface GymCredentialFields {
@@ -90,6 +97,12 @@ export interface AgentSimulationGymTenant {
 	 * `undefined` when the vendor has none.
 	 */
 	signingSecret(vendor: string): Promise<string | undefined>;
+
+	/**
+	 * The state of the tenant as JSON text. `AgentSimulationGym.importTenant` takes its parsed
+	 * value. `undefined`, or no method, when the tenant cannot be saved.
+	 */
+	export?(): Promise<string | undefined>;
 
 	/** Frees the tenant. Safe to call more than once. */
 	close(): Promise<void>;

@@ -38,10 +38,17 @@ import { Service } from '@n8n/di';
 import { hasGlobalScope, type Scope } from '@n8n/permissions';
 import { In, type EntityManager } from '@n8n/typeorm';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { isRecord } from '@n8n/utils/is-record';
 import cloneDeep from 'lodash/cloneDeep';
 import isEqual from 'lodash/isEqual';
-import { CredentialDataError, Credentials, ErrorReporter } from 'n8n-core';
+import {
+	CredentialDataError,
+	Credentials,
+	ErrorReporter,
+	UnrecognizedCredentialTypeError,
+} from 'n8n-core';
 import type {
+	CredentialInformation,
 	ICredentialDataDecryptedObject,
 	ICredentialsDecrypted,
 	ICredentialType,
@@ -55,6 +62,7 @@ import {
 	CREDENTIAL_EMPTY_VALUE,
 	deepCopy,
 	displayParameter,
+	isCredentialDataEmpty,
 	isExpression,
 	isINodePropertyCollection,
 	jsonParse,
@@ -64,7 +72,9 @@ import {
 
 import { CredentialTypes } from '@/credential-types';
 import { createCredentialsFromCredentialsEntity, CredentialsHelper } from '@/credentials-helper';
+import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { CredentialNotFoundError } from '@/errors/credential-not-found.error';
+import { ManagedAppUnavailableError } from '@/errors/managed-app-unavailable.error';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks/credentials-permission-checker';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { ExternalHooks } from '@/external-hooks';
@@ -255,6 +265,10 @@ function parseAcceptedStatusCodes(raw: unknown): number[] | undefined {
 	return codes.length > 0 ? codes : undefined;
 }
 
+function isUnsetValue(value: unknown) {
+	return value === undefined || value === null || value === '';
+}
+
 @Service()
 export class CredentialsService {
 	constructor(
@@ -273,6 +287,7 @@ export class CredentialsService {
 		private readonly userRepository: UserRepository,
 		private readonly credentialsFinderService: CredentialsFinderService,
 		private readonly credentialsHelper: CredentialsHelper,
+		private readonly credentialsOverwrites: CredentialsOverwrites,
 		private readonly externalSecretsConfig: ExternalSecretsConfig,
 		private readonly externalSecretsProviderAccessCheckService: SecretsProviderAccessCheckService,
 		private readonly connectionStatusProxy: CredentialConnectionStatusProxy,
@@ -1174,6 +1189,78 @@ export class CredentialsService {
 	 */
 	async decryptOrFail(credential: CredentialsEntity): Promise<ICredentialDataDecryptedObject> {
 		return await createCredentialsFromCredentialsEntity(credential).getData();
+	}
+
+	/**
+	 * True when a credential has no data to connect with. Unreadable or malformed data counts as
+	 * empty; the error is not reported here, because a caller such as the "Won't execute" filter
+	 * would report it again on every request.
+	 */
+	async hasNoData(credential: CredentialsEntity): Promise<boolean> {
+		let data: ICredentialDataDecryptedObject;
+		try {
+			data = await this.decryptOrFail(credential);
+		} catch (error) {
+			if (error instanceof CredentialDataError) return true;
+			throw error;
+		}
+		if (!isRecord(data)) return true;
+
+		let properties: INodeProperties[];
+		try {
+			properties = this.credentialsHelper.getCredentialsProperties(credential.type);
+		} catch (error) {
+			// An uninstalled package can leave its credentials behind. Their properties, and so
+			// their defaults, are not available; judge the stored data alone, rather than failing
+			// the whole request for every other credential.
+			if (error instanceof UnrecognizedCredentialTypeError) return isCredentialDataEmpty(data);
+			throw error;
+		}
+
+		// Overwrites are never stored in the DB, and the editor strips them before saving; a run
+		// fills them in, the same way `CredentialsHelper.applyDefaultsAndOverwrites` does.
+		let filled: ICredentialDataDecryptedObject;
+		try {
+			filled = this.credentialsOverwrites.applyOverwrite(credential.type, data);
+		} catch (error) {
+			// Bound to a managed app the overwrites no longer hold: a run fails too, until the
+			// credential is reconnected.
+			if (error instanceof ManagedAppUnavailableError) return true;
+			throw error;
+		}
+
+		// Fill in only a required field's own default, as a run would, so a credential left at
+		// its defaults (Ollama's base URL) does not look empty. Most types mark no field required,
+		// so the emptiness test below is their only check: filling an optional default, such as
+		// GitHub's public server URL, would make an unset credential look filled.
+		const required = properties.filter((property) => property.required);
+		for (const property of required) {
+			if (isUnsetValue(filled[property.name]) && !isUnsetValue(property.default)) {
+				filled[property.name] = property.default as CredentialInformation;
+			}
+		}
+
+		// Display rules read optional fields too, such as Azure OpenAI's `endpointType`, which is
+		// not stored at its default; so visibility is judged with every default filled in.
+		const withAllDefaults =
+			NodeHelpers.getNodeParameters(
+				properties,
+				filled as unknown as INodeParameters,
+				true,
+				true,
+				null,
+				null,
+			) ?? {};
+
+		// One filled-in default is not enough: every required field a form would still show needs
+		// a value, or FTP's defaulted port with no host would look ready to connect with.
+		const hasUnmetRequiredField = required.some(
+			(property) =>
+				isUnsetValue(filled[property.name]) &&
+				displayParameter(withAllDefaults, property, null, null),
+		);
+
+		return hasUnmetRequiredField || isCredentialDataEmpty(filled);
 	}
 
 	async updateDescription(

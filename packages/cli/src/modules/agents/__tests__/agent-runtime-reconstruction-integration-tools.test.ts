@@ -1,4 +1,5 @@
 import type { AgentCollectionTelemetryService } from '../agent-collection-telemetry.service';
+import type { SafeTestingFlagGate } from '../simulation/safe-testing-flag-gate';
 import type { BuiltTool, InterruptibleToolContext, Tool } from '@n8n/agents';
 import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { FolderService } from '@/services/folder.service';
@@ -289,6 +290,7 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			goalBasedFlags,
 			mock<ServiceAccountRepository>(),
 			mock<AgentCollectionTelemetryService>(),
+			mock<SafeTestingFlagGate>(),
 		);
 		Container.set(AgentRuntimeCacheService, runtimeCacheService);
 		const modificationTelemetry = mock<AgentModificationTelemetryService>();

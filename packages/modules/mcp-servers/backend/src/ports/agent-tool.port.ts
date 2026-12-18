@@ -39,6 +39,11 @@ export interface AgentToolRunOptions {
 	maxRunMs: number;
 	/** Called when `maxRunMs` aborts a run that is still going. */
 	onHardStop?: (durationMs: number) => void;
+	/**
+	 * Call the draft of the agent as the person of the caller, as the test chat of the agent does.
+	 * The preview URL of a server uses it. Without it, n8n calls the published agent.
+	 */
+	draft?: boolean;
 }
 
 type AgentToolStartedRun = { finished: Promise<void>; sessionId: string } & (
