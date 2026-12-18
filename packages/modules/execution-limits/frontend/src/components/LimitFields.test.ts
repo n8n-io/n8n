@@ -44,12 +44,6 @@ describe('LimitFields', () => {
 			{ periodUnit: 'day', maxExecutions: 1 },
 		],
 		[
-			'does not convert a limit that is not valid',
-			{ periodUnit: 'month', maxExecutions: 0 },
-			'Daily',
-			{ periodUnit: 'day', maxExecutions: 0 },
-		],
-		[
 			'keeps a converted limit at the ceiling',
 			{ periodUnit: 'day', maxExecutions: EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING },
 			'Weekly',

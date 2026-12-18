@@ -6,7 +6,6 @@ import {
 	EXECUTION_LIMIT_PERIOD_UNITS,
 	type ExecutionLimitPeriodUnit,
 	type ExecutionLimitPolicyDto,
-	executionLimitMaxExecutionsSchema,
 } from '@n8n/api-types';
 import {
 	N8nIconButton,
@@ -58,7 +57,6 @@ const periodErrorId = useId();
 const hardLimitLabelId = useId();
 const hardLimitFeedbackId = useId();
 
-// Match N8nInputNumber's grouping and precision, including when pasting a formatted number.
 const numberOptions = { maximumFractionDigits: 20, useGrouping: true };
 const parser = computed(() => new NumberParser(i18n.locale, numberOptions));
 const formatter = computed(() => new Intl.NumberFormat(i18n.locale, numberOptions));
@@ -68,7 +66,7 @@ const decimalSeparator = computed(
 
 const adjustment = computed(() => {
 	const entered = adjustedFrom.value;
-	if (entered === undefined) return;
+	if (entered === undefined) return undefined;
 	if (entered < 1) {
 		return i18n.baseText('executionLimits.limitFields.hardLimit.minimum');
 	}
@@ -88,10 +86,9 @@ function convertMaxExecutions(
 	from: ExecutionLimitPeriodUnit,
 	to: ExecutionLimitPeriodUnit,
 ) {
-	const validLimit = executionLimitMaxExecutionsSchema.safeParse(maxExecutions);
-	if (!validLimit.success) return maxExecutions;
+	if (maxExecutions === null) return null;
 	const converted = Math.round(
-		(validLimit.data * EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[to]) /
+		(maxExecutions * EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[to]) /
 			EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[from],
 	);
 	return clamp(converted, 1, EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING);
@@ -123,7 +120,6 @@ const hardLimitInput = useTemplateRef('hardLimitInput');
 const isHardLimitFocused = ref(false);
 const hasLimit = computed(() => model.value.maxExecutions !== null);
 let isHardLimitTextEmpty = true;
-// Passes an adjustment from the capture handler to `@input` of the same event.
 let pendingAdjustment: { value: number; limit: number } | undefined;
 let fractionContinuation: { typed: string; displayed: string } | undefined;
 
@@ -137,8 +133,6 @@ function normalizeHardLimitInput(event: Event) {
 	const inputEvent = event instanceof InputEvent ? event : undefined;
 	isHardLimitTextEmpty = input.value.trim() === '';
 
-	// Continuing to type "12.99" must not append the fraction digits to the corrected integer.
-	// Other entries, and any replacement, deletion or edit in the middle, start from the visible value.
 	const suffix = inputEvent?.inputType === 'insertText' && inputEvent.data;
 	const typed =
 		fractionContinuation && suffix && input.value === fractionContinuation.displayed + suffix
@@ -149,17 +143,13 @@ function normalizeHardLimitInput(event: Event) {
 
 	if (inputEvent?.isComposing) return;
 	const value = parser.value.parse(typed);
-	// Leave partial entries ("-" and "1.") alone, but also normalize "1.0" to "1".
 	if (!Number.isFinite(value)) return;
 	const [whole, fraction] = typed.split(decimalSeparator.value);
 	const hasFraction = /\p{Nd}/u.test(fraction ?? '');
-	// Parse the whole part separately so floating-point rounding can't turn 12.999… into 13.
 	const limit = normalizeHardLimit(hasFraction && value >= 1 ? parser.value.parse(whole) : value);
 	const isAdjusted = value !== limit || hasFraction;
 	if (!isAdjusted && !/^\s*0\p{Nd}/u.test(typed)) return;
 
-	// Normalize the text before the number field reads it. Updating Vue state here
-	// could re-render the previous value before the field handles this event.
 	const displayed = formatter.value.format(limit);
 	input.value = displayed;
 	if (!isAdjusted) return;
@@ -181,11 +171,9 @@ function onHardLimitInput() {
 
 function onHardLimitCommit(value: number | undefined) {
 	fractionContinuation = undefined;
-	// Enter and blur can both commit the displayed value. Keep its explanation visible.
 	if (!hasPendingEdit.value && value === (model.value.maxExecutions ?? undefined)) return;
 	hasPendingEdit.value = false;
 	if (value === undefined || !Number.isFinite(value)) {
-		// An incomplete number (for example "-") must not remove the limit.
 		model.value = { ...model.value, maxExecutions: isHardLimitTextEmpty ? null : Number.NaN };
 		return;
 	}

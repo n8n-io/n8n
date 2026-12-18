@@ -78,13 +78,6 @@ function discard() {
 	draft.value = props.value;
 }
 
-function onSaveBarMouseDown(event: MouseEvent) {
-	// Let the click commit the input. Otherwise blur can adjust the value before Save runs.
-	if (hasPendingEdit.value && event.target instanceof Element && event.target.closest('button')) {
-		event.preventDefault();
-	}
-}
-
 async function save() {
 	fields.value?.commit();
 	if (hasInvalidLimit.value) {
@@ -142,7 +135,6 @@ async function save() {
 			:save-label="i18n.baseText('executionLimits.limitPolicyForm.save')"
 			:discard-label="i18n.baseText('executionLimits.limitPolicyForm.discard')"
 			floating
-			@mousedown="onSaveBarMouseDown"
 			@save="save"
 			@discard="discard"
 		/>
