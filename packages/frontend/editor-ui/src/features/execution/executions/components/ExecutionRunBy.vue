@@ -56,7 +56,7 @@ const SOURCES: Record<ExecutionSourceMode, () => Source> = {
 
 function n8nSource(): Source {
 	return {
-		icon: 'n8n',
+		icon: 'server',
 		name: locale.baseText('executionDetails.source.n8n'),
 		sentence: locale.baseText('executionDetails.source.n8n.sentence'),
 		explanation: locale.baseText('executionDetails.source.n8n.explanation'),
