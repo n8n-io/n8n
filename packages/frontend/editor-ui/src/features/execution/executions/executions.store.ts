@@ -308,10 +308,12 @@ export const useExecutionsStore = defineStore('executions', () => {
 			data,
 		);
 
-		addExecution(updatedExecution);
+		// The response comes from a single-execution read, which has no `runBy`. Keep the
+		// fields that only the list carries.
+		addExecution({ ...executionsById.value[updatedExecution.id], ...updatedExecution });
 
 		if (updatedExecution.id === activeExecution.value?.id) {
-			activeExecution.value = updatedExecution;
+			activeExecution.value = { ...activeExecution.value, ...updatedExecution };
 		}
 	}
 

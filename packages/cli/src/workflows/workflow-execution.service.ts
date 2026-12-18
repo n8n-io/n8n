@@ -637,6 +637,9 @@ export class WorkflowExecutionService {
 
 		const data: IWorkflowExecutionDataProcess = {
 			userId: user.id,
+			// The user is signed in to n8n. A workflow agent runs in `webhook` mode, where
+			// `userId` alone does not record who started the run.
+			triggerUserId: user.id,
 			executionMode,
 			workflowData,
 			executionData,

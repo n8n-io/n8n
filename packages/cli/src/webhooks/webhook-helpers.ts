@@ -956,6 +956,18 @@ async function prepareWebhookAdditionalData({
 		additionalData.encryptedRunnerIdentity = await Container.get(
 			ExecutionContextService,
 		).buildTriggerIdentityCredentials(token, resource, grant, subject, binding);
+<<<<<<< HEAD
+=======
+
+		// The node accepted the admitted identity here. A node can still refuse an admitted
+		// token, for example the Chat trigger when another user is signed in.
+		if (admittedBy?.resource === resource && admittedBy.token === token) {
+			recordOAuthClientUse(res, admittedBy.context, token);
+			// Use the subject that the admission verified, not the one the node passes.
+			additionalData.triggerUserId = admittedBy.context.subject.id;
+		}
+
+>>>>>>> d1a2ed89d (feat(core, editor): Show who started an execution in the execution lists (#46235))
 		const runExecutionData = getRunExecutionData();
 		if (runExecutionData) {
 			await establishExecutionContext(workflow, runExecutionData, additionalData, executionMode);
@@ -1278,6 +1290,7 @@ export async function executeWebhook(
 			projectName: project?.name,
 			userId: webhookData.userId,
 			encryptedRunnerIdentity: additionalData.encryptedRunnerIdentity,
+			...(additionalData.triggerUserId ? { triggerUserId: additionalData.triggerUserId } : {}),
 			callerAwaitsOutcome: IMMEDIATE_RESPONSE_MODES.has(responseMode) ? 'none' : 'response',
 			// v1 reads this from `executionData.startData`, which `prepareExecutionData`
 			// sets, so carrying it here changes nothing for v1. Engine v2 has no way to

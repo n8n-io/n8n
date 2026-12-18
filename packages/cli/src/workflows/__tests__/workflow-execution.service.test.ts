@@ -2398,10 +2398,9 @@ describe('WorkflowExecutionService', () => {
 	});
 
 	describe('executeChatWorkflow()', () => {
-		test('should emit empty project fields when the project lookup fails', async () => {
+		const setup = () => {
 			const ownershipService = mock<OwnershipService>();
 			ownershipService.getWorkflowProjectCached.mockRejectedValue(new Error('no project'));
-
 			const eventService = mock<EventService>();
 			const workflowRunnerMock = mock<WorkflowRunner>();
 			workflowRunnerMock.run.mockResolvedValue('fake-execution-id');
@@ -2427,9 +2426,13 @@ describe('WorkflowExecutionService', () => {
 				mock(),
 				versionedSettings(),
 			);
-
 			const user = mock<User>({ id: 'user-id' });
 			const workflowData = mock<IWorkflowBase>({ id: 'workflow-id', name: 'Test Workflow' });
+			return { service, eventService, workflowRunnerMock, user, workflowData };
+		};
+
+		test('should emit empty project fields when the project lookup fails', async () => {
+			const { service, eventService, workflowRunnerMock, user, workflowData } = setup();
 
 			await service.executeChatWorkflow(user, workflowData, createRunExecutionData({}));
 
@@ -2439,6 +2442,25 @@ describe('WorkflowExecutionService', () => {
 			);
 			expect(workflowRunnerMock.run).toHaveBeenCalledWith(
 				expect.objectContaining({ projectId: '', projectName: '' }),
+				undefined,
+				true,
+			);
+		});
+
+		test('records the chat user as the starter, also for a workflow agent that runs in webhook mode', async () => {
+			const { service, workflowRunnerMock, user, workflowData } = setup();
+
+			await service.executeChatWorkflow(
+				user,
+				workflowData,
+				createRunExecutionData({}),
+				undefined,
+				false,
+				'webhook',
+			);
+
+			expect(workflowRunnerMock.run).toHaveBeenCalledWith(
+				expect.objectContaining({ executionMode: 'webhook', triggerUserId: 'user-id' }),
 				undefined,
 				true,
 			);

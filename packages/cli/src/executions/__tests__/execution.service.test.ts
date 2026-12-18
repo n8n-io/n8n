@@ -1,4 +1,4 @@
-import { DeleteExecutionsDto } from '@n8n/api-types';
+import { DEFAULT_AGENT_PERSONALISATION, DeleteExecutionsDto } from '@n8n/api-types';
 import type { ModuleName, ModuleRegistry } from '@n8n/backend-common';
 import {
 	type EventService,
@@ -125,6 +125,7 @@ describe('ExecutionService', () => {
 				projectId: 'project-1',
 				name: 'Support Agent',
 				canOpen: true,
+				personalisation: DEFAULT_AGENT_PERSONALISATION,
 			};
 			agentRunAttribution.resolve.mockResolvedValue(agentRun);
 			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
@@ -132,7 +133,7 @@ describe('ExecutionService', () => {
 			const result = await executionService.findOne(req, ['workflow-1']);
 
 			expect(agentRunAttribution.resolve).toHaveBeenCalledWith(req.user, { agentId: 'agent-1' });
-			expect(result?.agentRun).toEqual(agentRun);
+			expect(result?.runBy).toEqual({ kind: 'agent', agent: agentRun });
 		});
 
 		it('should return no agent when no agent started the execution', async () => {
@@ -148,7 +149,40 @@ describe('ExecutionService', () => {
 			const result = await executionService.findOne(req, ['workflow-1']);
 
 			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
-			expect(result).not.toHaveProperty('agentRun');
+			expect(result).not.toHaveProperty('runBy');
+		});
+
+		it('should return the account in the column when no agent is in the run data', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {} },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			executionRepository.findStartedBy.mockResolvedValueOnce({ startedById: 'person-1' });
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(executionRepository.findStartedBy).toHaveBeenCalledWith('123');
+			expect(result?.startedById).toBe('person-1');
+		});
+
+		it('should not read the column when the run data names the agent', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockResolvedValueOnce({ status: 'deleted' });
+			executionRepository.findStartedBy.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(executionRepository.findStartedBy).not.toHaveBeenCalled();
+			expect(result?.runBy).toEqual({ kind: 'agent', agent: { status: 'deleted' } });
 		});
 
 		it('should return a queued execution that has no run data yet, with no agent', async () => {
@@ -161,7 +195,7 @@ describe('ExecutionService', () => {
 			const result = await executionService.findOne(req, ['workflow-1']);
 
 			expect(result).toMatchObject({ id: '123' });
-			expect(result).not.toHaveProperty('agentRun');
+			expect(result).not.toHaveProperty('runBy');
 			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
 		});
 
@@ -177,7 +211,7 @@ describe('ExecutionService', () => {
 
 			const result = await executionService.findOne(req, ['workflow-1']);
 
-			expect(result).not.toHaveProperty('agentRun');
+			expect(result).not.toHaveProperty('runBy');
 		});
 
 		it('should return no agent for a retry, which copies the run data of the agent tool run', async () => {
@@ -194,7 +228,7 @@ describe('ExecutionService', () => {
 			const result = await executionService.findOne(req, ['workflow-1']);
 
 			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
-			expect(result).not.toHaveProperty('agentRun');
+			expect(result).not.toHaveProperty('runBy');
 		});
 
 		it('should parse redactExecutionData from query string and pass to redaction proxy', async () => {

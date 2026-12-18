@@ -1163,4 +1163,47 @@ export {
 	type ExecutionLimitSettings,
 } from './schemas/execution-limit-settings.schema';
 
+<<<<<<< HEAD
 export type { ExecutionAgentRun } from './execution-agent-run';
+=======
+export {
+	AGENT_SAFE_TESTING_FLAG,
+	AGENT_SAFE_TESTING_TEST_VARIANT,
+	AGENT_TEST_CHAT_SIMULATOR_FLAG,
+	testChatSimulatorSchema,
+	type TestChatSimulator,
+	toolCallRouteSchema,
+	toolCallReasonSchema,
+	toolCallEvidenceSchema,
+	TOOL_CALL_FALLBACK_REASONS,
+	toolCallFallbackReasonSchema,
+	toolCallSimulationSchema,
+	agentChatModeSchema,
+	type AgentChatMode,
+	toolTestKindSchema,
+	toolTestCapabilitySchema,
+	AGENT_TEST_RUN_MAX_HELD_ACTIONS,
+	agentTestRunCommitRequestSchema,
+	agentTestRunCommitActionStatusSchema,
+	agentTestRunCommitActionResultSchema,
+	agentTestRunCommitResponseSchema,
+} from './schemas/agent-safe-testing.schema';
+export type {
+	ToolCallRoute,
+	ToolCallReason,
+	ToolCallEvidence,
+	ToolCallFallbackReason,
+	ToolCallSimulation,
+	ToolTestability,
+	ToolTestKind,
+	ToolTestCapability,
+	AgentTestRunResetResponse,
+	AgentTestRunToolsResponse,
+	AgentTestRunCommitRequest,
+	AgentTestRunCommitActionStatus,
+	AgentTestRunCommitActionResult,
+	AgentTestRunCommitResponse,
+} from './schemas/agent-safe-testing.schema';
+
+export type { ExecutionAgentRun, ExecutionRunBy } from './execution-agent-run';
+>>>>>>> d1a2ed89d (feat(core, editor): Show who started an execution in the execution lists (#46235))

@@ -214,12 +214,20 @@ export class ExecutionService {
 		const agentRun = parentAgentRun
 			? await this.agentRunAttribution.resolve(req.user, parentAgentRun)
 			: undefined;
+		// The run data names the agent also for runs from before the `startedById` column,
+		// and names the person who asked it. Without it, the controller names the account
+		// in the column, as the lists do. The column is not selected by default.
+		const startedById =
+			agentRun || isExecutionIdV2(executionId)
+				? undefined
+				: (await this.executionRepository.findStartedBy(executionId))?.startedById;
 
 		return {
 			...execution,
 			data: stringify(processedExecution.data),
 			dataTooLargeToDisplay: execution.dataTooLargeToDisplay,
-			...(agentRun && { agentRun }),
+			...(agentRun && { runBy: { kind: 'agent', agent: agentRun } }),
+			...(startedById && { startedById }),
 		};
 	}
 

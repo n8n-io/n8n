@@ -365,4 +365,87 @@ describe('WorkflowExecutionsCard', () => {
 			expect(queryByTestId('execution-engine-badge')).not.toBeInTheDocument();
 		});
 	});
+<<<<<<< HEAD
+=======
+
+	test('labels the self-healing badge by the result outcome', async () => {
+		setSelfHealingAvailability();
+		getExecutionSelfHealingStatuses.mockResolvedValue({
+			'1': { resultId: 'res-1', projectId: 'proj-1', workflowId: 'wf-1', outcome: 'fix_ready' },
+			'2': { resultId: 'res-2', projectId: 'proj-1', workflowId: 'wf-1', outcome: 'needs_you' },
+		});
+		await useSelfHealingStatus().fetchExecutionStatuses(['1', '2', '3']);
+		const renderCard = (id: string) =>
+			renderComponent({
+				props: {
+					execution: { id, mode: 'trigger', status: 'error' } as ExecutionSummary,
+					workflowPermissions: {},
+				},
+			});
+
+		const fixReady = renderCard('1');
+		expect(fixReady.getByTestId('execution-self-healing-badge')).toHaveTextContent('Fix ready');
+		fixReady.unmount();
+		const needsYou = renderCard('2');
+		expect(needsYou.getByTestId('execution-self-healing-badge')).toHaveTextContent(
+			'Needs attention',
+		);
+		needsYou.unmount();
+		expect(renderCard('3').queryByTestId('execution-self-healing-badge')).not.toBeInTheDocument();
+	});
+
+	test('displays the local time zone label in the execution start timestamp', () => {
+		vitest.stubEnv('TZ', 'Europe/Berlin');
+		vitest.useFakeTimers({
+			now: new Date('2026-10-27T12:00:00.000Z'),
+			toFake: ['Date'],
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				execution: {
+					id: '1',
+					mode: 'manual',
+					status: 'error',
+					createdAt: new Date('2026-10-27T10:20:28.000Z'),
+					startedAt: new Date('2026-10-27T10:20:28.000Z'),
+					stoppedAt: new Date('2026-10-27T10:23:12.000Z'),
+				} as ExecutionSummary,
+				workflowPermissions: { execute: true },
+			},
+		});
+
+		expect(getByTestId('execution-time').textContent?.trim()).toBe('Oct 27, 11:20:28 GMT+1');
+	});
+
+	describe('run by', () => {
+		const renderWithRunBy = (runBy?: unknown) =>
+			renderComponent({
+				props: {
+					execution: {
+						id: '1',
+						mode: 'trigger',
+						status: 'success',
+						runBy,
+					} as unknown as ExecutionSummary,
+					workflowPermissions: { execute: true },
+				},
+			});
+
+		test('shows who started the execution', () => {
+			const { getByTestId } = renderWithRunBy({ kind: 'agent', agent: { status: 'deleted' } });
+
+			expect(getByTestId('execution-run-by-avatar')).toHaveAttribute(
+				'aria-label',
+				'Started by a deleted agent',
+			);
+		});
+
+		test('shows nothing when no account is recorded', () => {
+			const { queryByTestId } = renderWithRunBy(undefined);
+
+			expect(queryByTestId('execution-run-by-avatar')).not.toBeInTheDocument();
+		});
+	});
+>>>>>>> d1a2ed89d (feat(core, editor): Show who started an execution in the execution lists (#46235))
 });

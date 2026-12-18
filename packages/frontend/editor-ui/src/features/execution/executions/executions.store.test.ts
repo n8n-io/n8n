@@ -24,6 +24,77 @@ describe('executions.store', () => {
 		vi.mocked(makeRestApiRequest).mockReset();
 	});
 
+<<<<<<< HEAD
+=======
+	describe('filtersExcludeEngineV2', () => {
+		beforeEach(() => {
+			useSettingsStore().settings.activeModules = ['engine-v2'];
+		});
+
+		it.each([{ metadata: [{ key: 'caseId', value: '123' }] }, { workflowVersionId: 'version' }])(
+			'reports a v2 exclusion for %o unless the search requests only v1',
+			(filter) => {
+				Object.assign(executionsStore.filters, filter);
+				expect(executionsStore.filtersExcludeEngineV2).toBe(true);
+				executionsStore.filters.engine = 'v1';
+				expect(executionsStore.filtersExcludeEngineV2).toBe(false);
+			},
+		);
+
+		it('hides the note when only rating and tag filters remain', () => {
+			Object.assign(executionsStore.filters, {
+				engine: 'v2',
+				status: 'success',
+				vote: 'up',
+				annotationTags: ['tag'],
+				metadata: [{ key: 'caseId', value: '123' }],
+				workflowVersionId: 'version',
+			});
+			executionsStore.filters.workflowVersionId = 'all';
+			expect(executionsStore.filtersExcludeEngineV2).toBe(true);
+			executionsStore.filters.metadata = [{ key: '', value: '', exactMatch: false }];
+			expect(executionsStore.filtersExcludeEngineV2).toBe(false);
+		});
+
+		it('does not report a v2 exclusion on an instance without engine v2', () => {
+			useSettingsStore().settings.activeModules = [];
+			executionsStore.filters.workflowVersionId = 'version';
+			expect(executionsStore.filtersExcludeEngineV2).toBe(false);
+		});
+	});
+
+	describe('annotateExecution', () => {
+		it('keeps who started the execution, which the update response does not carry', async () => {
+			const listed = {
+				id: '1',
+				mode: 'manual',
+				status: 'success',
+				runBy: { kind: 'user', firstName: 'Ada', lastName: 'Lovelace' },
+			} as unknown as ExecutionSummaryWithScopes;
+			executionsStore.addExecution(listed);
+			executionsStore.activeExecution = listed;
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({
+				id: '1',
+				mode: 'manual',
+				status: 'success',
+				annotation: { vote: 'up', tags: [] },
+			});
+
+			await executionsStore.annotateExecution('1', { vote: 'up' });
+
+			for (const execution of [
+				executionsStore.executionsById['1'],
+				executionsStore.activeExecution,
+			]) {
+				expect(execution).toMatchObject({
+					annotation: { vote: 'up' },
+					runBy: { kind: 'user', firstName: 'Ada', lastName: 'Lovelace' },
+				});
+			}
+		});
+	});
+
+>>>>>>> d1a2ed89d (feat(core, editor): Show who started an execution in the execution lists (#46235))
 	describe('deleteExecutions', () => {
 		const mockExecutions: ExecutionSummaryWithScopes[] = [
 			{

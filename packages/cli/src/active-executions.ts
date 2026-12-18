@@ -26,7 +26,15 @@ import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resumi
 import { ExecutionNotFoundError } from '@/errors/execution-not-found-error';
 import { UnsavedManualExecutionService } from '@/execution-lifecycle/unsaved-manual-execution.service';
 import { ExecutionCancelService } from '@/executions/execution-cancel.service';
+<<<<<<< HEAD
 import { ExecutionPersistence } from '@/executions/execution-persistence';
+=======
+import { isUserInitiated } from '@/executions/execution.utils';
+import {
+	ExecutionPersistence,
+	type CreateExecutionOptions,
+} from '@/executions/execution-persistence';
+>>>>>>> d1a2ed89d (feat(core, editor): Show who started an execution in the execution lists (#46235))
 import type {
 	IExecutingWorkflowData,
 	IExecutionsCurrentSummary,
@@ -81,7 +89,81 @@ export class ActiveExecutions {
 		executionData: IWorkflowExecutionDataProcess,
 		existingExecution?: ResumableExecution,
 	): Promise<string> {
+<<<<<<< HEAD
 		let executionStatus: ExecutionStatus = existingExecution ? 'running' : 'new';
+=======
+		return await this.add(executionData, {
+			insert: async (payload, options) =>
+				await this.executionPersistence.createForAdmittedRun(
+					payload,
+					{ policyCleared: admission },
+					onInserted ? { ...options, onInserted } : options,
+				),
+		});
+	}
+
+	/** Claims and registers a run that was admitted when it first started. Inserts no row. */
+	async addExistingRun(
+		executionData: IWorkflowExecutionDataProcess,
+		existingExecution: ResumableExecution,
+	): Promise<string> {
+		return await this.add(executionData, { existingExecution });
+	}
+
+	/** Creates and registers the row of a run that failed before it started, so it needs no admission. */
+	async addFailedStart(executionData: IWorkflowExecutionDataProcess): Promise<string> {
+		return await this.add(executionData, {
+			insert: async (payload, options) =>
+				await this.executionPersistence.createRecordWithoutRun(payload, {}, options),
+		});
+	}
+
+	/**
+	 * The account that started a new execution, for the "Started by" of the execution
+	 * lists: a person, or the service account of an agent.
+	 */
+	private async startedBy({
+		executionMode: mode,
+		executionData: runData,
+		userId,
+		triggerUserId,
+	}: IWorkflowExecutionDataProcess): Promise<Pick<CreateExecutionPayload, 'startedById'>> {
+		// A retry copies the run data of the original execution, but its caller starts it.
+		const agentRun = mode === 'retry' ? undefined : runData?.parentAgentRun;
+		// An inline agent has no account. Its run is still the agent's, not a person's.
+		if (agentRun) return { startedById: agentRun.agentServiceAccountId ?? null };
+
+		// A sub-execution is run by whoever ran its parent.
+		const parentId = mode === 'integrated' ? runData?.parentExecution?.executionId : undefined;
+		if (parentId) {
+			// The starter is only shown in the lists, so a failed lookup must not stop the run.
+			try {
+				const parent = await this.executionRepository.findStartedBy(parentId);
+				return { startedById: parent?.startedById ?? null };
+			} catch (error) {
+				this.logger.warn('Could not find who started the parent execution', {
+					parentExecutionId: parentId,
+					error: ensureError(error),
+				});
+				return { startedById: null };
+			}
+		}
+
+		// A caller that n8n verified: a trigger with n8n user auth, an app visitor, or a user
+		// who ran the workflow from the assistant or an MCP client.
+		if (triggerUserId) return { startedById: triggerUserId };
+
+		// In other modes, `userId` can be the user who published the workflow, not the
+		// one who asked for this run.
+		return { startedById: isUserInitiated(mode) ? (userId ?? null) : null };
+	}
+
+	private async add(
+		executionData: IWorkflowExecutionDataProcess,
+		start: NewExecution | { existingExecution: ResumableExecution },
+	): Promise<string> {
+		let executionStatus: ExecutionStatus = 'insert' in start ? 'new' : 'running';
+>>>>>>> d1a2ed89d (feat(core, editor): Show who started an execution in the execution lists (#46235))
 		const mode = executionData.executionMode;
 		const capacityReservation = new ConcurrencyCapacityReservation(this.concurrencyControl);
 
@@ -112,6 +194,7 @@ export class ActiveExecutions {
 					retryOf: executionData.retryOf ?? undefined,
 					tracingContext: executionData.tracingContext ?? null,
 					deduplicationKey: executionData.deduplicationKey,
+					...(await this.startedBy(executionData)),
 				};
 
 				const workflowId = executionData.workflowData.id;

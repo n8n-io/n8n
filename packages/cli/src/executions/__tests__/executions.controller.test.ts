@@ -7,6 +7,7 @@ import type { ExecutionCursor } from '@/executions/execution-cursor';
 import type { ExecutionListService } from '@/executions/execution-list.service';
 import type { ExecutionService } from '@/executions/execution.service';
 import type { ExecutionRequest } from '@/executions/execution.types';
+import type { IExecutionFlattedResponse } from '@/interfaces';
 import { ExecutionsController } from '@/executions/executions.controller';
 import type { WorkflowSharingService } from '@n8n/backend-services';
 
@@ -44,6 +45,17 @@ describe('ExecutionsController', () => {
 
 			expect(executionService.findOne).toHaveBeenCalledWith(req, ['wf-1']);
 		});
+
+		it('names who started the execution, as the lists do, so the header needs no list entry', async () => {
+			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
+			const execution = mock<IExecutionFlattedResponse>({ id: '1', startedById: 'person-1' });
+			executionService.findOne.mockResolvedValue(execution);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '1' } });
+
+			await expect(executionsController.getOne(req)).resolves.toBe(execution);
+
+			expect(executionListService.addRunBy).toHaveBeenCalledWith(req.user, [execution]);
+		});
 	});
 
 	describe('update', () => {
@@ -67,6 +79,22 @@ describe('ExecutionsController', () => {
 
 			await expect(executionsController.update(req)).rejects.toThrow(NotFoundError);
 			expect(executionService.annotate).not.toHaveBeenCalled();
+		});
+
+		it('names who started the execution it returns, so the header keeps the name', async () => {
+			workflowSharingService.getSharedWorkflowIds.mockResolvedValue(['wf-1']);
+			const execution = mock<IExecutionFlattedResponse>({ id: '1', startedById: 'person-1' });
+			executionService.findOne.mockResolvedValue(execution);
+			// A plain object: a deep mock would give `body.tags` a value, and validation rejects it.
+			const req = {
+				params: { id: '1' },
+				body: { vote: 'up' },
+				user: mock<User>(),
+			} as unknown as ExecutionRequest.Update;
+
+			await expect(executionsController.update(req)).resolves.toBe(execution);
+
+			expect(executionListService.addRunBy).toHaveBeenCalledWith(req.user, [execution]);
 		});
 	});
 
