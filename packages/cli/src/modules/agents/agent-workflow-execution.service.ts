@@ -47,7 +47,7 @@ import type { StartExecutionParams } from './agent-execution.service';
 import { AgentClusterService } from './agent-cluster.service';
 import { AgentRunTracingService } from './agent-run-tracing.service';
 import { AgentTurnGate } from './queue/agent-turn-gate.service';
-import { MAX_TURN_DEPTH, turnDepth } from './queue/agent-turn-nesting';
+import { MAX_TURN_DEPTH, runsInParentPlace, turnDepth } from './queue/agent-turn-nesting';
 import type { AgentRunTelemetryType } from './agent-telemetry.types';
 import { AgentUsageTelemetryService } from './agent-usage-telemetry.service';
 import type {
@@ -262,18 +262,23 @@ export class AgentWorkflowExecutionService {
 	 * Run an agent turn that a workflow starts, once the gate has room for it.
 	 * The turn holds its place until its execution starts or `turn` ends. A
 	 * turn inside another agent turn, such as a Message an Agent node in a
-	 * workflow tool, never waits: its parent already holds a place. A worker
-	 * runs workflows within its own job limit, so the gate applies only on mains.
+	 * workflow tool, never waits: its parent already holds a place. A turn in
+	 * work that its parent does not wait for, such as a guardrail approval
+	 * workflow, waits for room of its own, but still counts toward the depth
+	 * limit, so a loop through it stops too. A worker runs workflows within its
+	 * own job limit, so the gate applies only on mains.
 	 */
 	private async runWorkflowTurn<T>(turn: () => Promise<T>): Promise<T> {
 		const depth = turnDepth();
 		if (depth >= MAX_TURN_DEPTH) {
 			throw new UserError(
-				`Agents call each other more than ${MAX_TURN_DEPTH} levels deep. Remove the loop between the agent and its workflow tools.`,
+				`Agents call each other more than ${MAX_TURN_DEPTH} levels deep. Remove the loop between the agent and its workflow tools or approval workflows.`,
 			);
 		}
 		if (this.cluster.isWorker) return await turn();
-		const admission = await this.gate.waitForRoom(depth > 0 ? 'nested' : 'background');
+		const admission = await this.gate.waitForRoom(
+			runsInParentPlace() ? 'nested' : 'background',
+		);
 		if (!admission.admitted) {
 			throw new OperationalError('n8n is busy running other agents. Try again in a moment.', {
 				extra: { reason: admission.reason, retryAfterSeconds: admission.retryAfterSeconds },
