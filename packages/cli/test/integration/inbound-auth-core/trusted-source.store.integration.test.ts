@@ -1612,7 +1612,7 @@ describe('TrustedSourceStore (integration)', () => {
 				expect(await storedDocument(row.id)).toMatchObject({ version: 3 });
 			}
 			const adminDocument = await storedDocument(admin.id);
-			expect(adminDocument.identity.provision).toEqual({ person: 'jit' });
+			expect(adminDocument.identity.provision).toEqual({ person: 'jit', service: 'off' });
 			expect(adminDocument.surfaces).toEqual({ 'public-api': {} });
 			expect((await storedDocument(system.id)).surfaces).toEqual({
 				'public-api': {},

@@ -11,6 +11,7 @@ import {
 	findVectorStoreToolNameCollisions,
 	getAgentModelProviderCredentialTypes,
 	getGuardrailCheckWorkflowIncompatibilityReason,
+	getVectorStoreToolName,
 	getWorkflowToolIncompatibilityReason,
 	isDraftAgentConfig,
 	integrationNeedsCredential,
@@ -774,7 +775,7 @@ export class AgentValidationService {
 		const stores = config.vectorStores ?? [];
 		for (let index = 0; index < stores.length; index++) {
 			const store = stores[index];
-			if (!collisions.has(`search_${store.name.replace(/-/g, '_')}`)) continue;
+			if (!collisions.has(getVectorStoreToolName(store.name))) continue;
 			issues.push(
 				issue('invalid_value', `vectorStores.${index}.name`, {
 					kind: 'vectorStore',

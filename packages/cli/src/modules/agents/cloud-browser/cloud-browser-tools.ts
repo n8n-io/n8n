@@ -54,7 +54,7 @@ import {
 	CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
 	CLOUD_BROWSER_CREDENTIAL_TOOLS,
 	CLOUD_BROWSER_START_SESSION_TOOL_NAME,
-	CLOUD_BROWSER_TOOLKIT_TOOLS,
+	CLOUD_BROWSER_TOOLKIT_TOOL_NAMES,
 	CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS,
 } from './cloud-browser.constants';
 import { getRunOperationContext } from '../utils/run-operation-context';
@@ -262,7 +262,7 @@ export async function createCloudBrowserTools({
 	// Not connected to a browser: only the names, descriptions and schemas are read.
 	const definitions = createBrowserTools({ mode: 'remote' }).tools.filter(
 		(tool) =>
-			CLOUD_BROWSER_TOOLKIT_TOOLS.has(tool.name) &&
+			CLOUD_BROWSER_TOOLKIT_TOOL_NAMES.has(tool.name) &&
 			(credentials !== undefined || !CLOUD_BROWSER_CREDENTIAL_TOOLS.has(tool.name)),
 	);
 	/**

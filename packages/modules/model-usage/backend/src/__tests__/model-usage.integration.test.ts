@@ -5,9 +5,20 @@ import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
 import { ModelUsageEntity } from '../database/entities/model-usage.entity';
+import { ModelUsageRepository } from '../database/repositories/model-usage.repository';
 import { ModelUsageCollector } from '../model-usage-collector.service';
 import { ModelUsageConfig } from '../model-usage.config';
 import { ModelUsageModule } from '../model-usage.module';
+import { ModelUsageRepricer } from '../pricing/model-usage-repricer.service';
+import { ModelsDevPriceSource } from '../pricing/models-dev-price-source';
+import type { PriceLookup, PriceSource } from '../pricing/price-source';
+
+/** Prices for `gpt-4o` only, so no test downloads the prices of models.dev. */
+const priceSource: PriceSource = {
+	lookup: ({ model }: PriceLookup) =>
+		model === 'gpt-4o' ? { input: 0.000002, output: 0.00001, cacheRead: 0.000001 } : undefined,
+	revision: () => 'test-revision',
+};
 
 describe('model usage capture', () => {
 	let module: ModelUsageModule;
@@ -41,6 +52,7 @@ describe('model usage capture', () => {
 		});
 		await testDb.init();
 		dataSource = Container.get(DataSource);
+		Container.set(ModelsDevPriceSource, priceSource as unknown as ModelsDevPriceSource);
 		Container.get(ModelUsageConfig).enabled = true;
 		module = Container.get(ModelUsageModule);
 		await module.init();
@@ -92,7 +104,53 @@ describe('model usage capture', () => {
 				cacheReadTokens: 100,
 				cacheWriteTokens: 0,
 				durationMs: 2000,
-				estimatedCostUsd: null,
+				// 20 uncached input tokens * 0.000002 + 100 cache reads * 0.000001 + 30 output tokens * 0.00001
+				estimatedCostUsd: expect.closeTo(0.00044, 12),
+			}),
+		]);
+	});
+
+	it('stores a call of a model without prices with a NULL cost', async () => {
+		reportModelUsage(
+			{
+				provider: 'openai',
+				model: 'unknown-model',
+				inputTokens: 10,
+				outputTokens: 5,
+				finishedAt: new Date(),
+			},
+			{ callerType: 'node' },
+		);
+
+		expect(await storedRows()).toEqual([
+			expect.objectContaining({ model: 'unknown-model', estimatedCostUsd: null }),
+		]);
+	});
+
+	it('gives a cost to a stored call without a price when repricing runs', async () => {
+		await Container.get(ModelUsageRepository).insertIgnoringDuplicates(
+			[
+				{
+					callId: 'stored-unpriced',
+					finishedAt: new Date(),
+					callerType: 'node',
+					provider: 'openai',
+					model: 'gpt-4o',
+					inputTokens: 10,
+					outputTokens: 1,
+				},
+			],
+			{},
+		);
+
+		const result = await Container.get(ModelUsageRepricer).reprice({ since: new Date(0) });
+
+		expect(result).toEqual({ priced: 1, complete: true });
+		expect(await storedRows()).toEqual([
+			expect.objectContaining({
+				callId: 'stored-unpriced',
+				// 10 input tokens * 0.000002 + 1 output token * 0.00001
+				estimatedCostUsd: expect.closeTo(0.00003, 12),
 			}),
 		]);
 	});

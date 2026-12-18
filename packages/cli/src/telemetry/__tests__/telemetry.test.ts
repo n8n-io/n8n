@@ -1550,6 +1550,7 @@ describe('Telemetry', () => {
 
 			expect(spyTrack).toHaveBeenCalledWith('Workflow execution count', {
 				event_version: '3',
+				flush_reason: 'scheduled',
 				workflow_id: '1',
 				user_id: 'user1',
 				prod_success: { count: 2, first: execTime },
@@ -1701,6 +1702,20 @@ describe('Telemetry', () => {
 			expect(spyTrack).not.toHaveBeenCalled();
 			expect(flusher).not.toHaveBeenCalled();
 		});
+
+		test.each(['scheduled', 'shutdown'] as const)(
+			'should mark the workflow execution count with the reason %s',
+			(reason) => {
+				telemetry.trackWorkflowExecution({ workflow_id: '1', is_manual: true, success: true });
+
+				telemetry.flushBuffers(reason);
+
+				expect(spyTrack).toHaveBeenCalledExactlyOnceWith(
+					'Workflow execution count',
+					expect.objectContaining({ flush_reason: reason }),
+				);
+			},
+		);
 	});
 
 	describe('isEnabled', () => {
@@ -1737,6 +1752,17 @@ describe('Telemetry', () => {
 				mockRudderStack.flush.mock.invocationCallOrder.at(-1)!,
 			);
 			expect(telemetry.getPublicApiInvocationsBuffer()).toEqual({});
+		});
+
+		test('should mark the workflow execution count as sent at shutdown', async () => {
+			telemetry.trackWorkflowExecution({ workflow_id: '1', is_manual: true, success: true });
+
+			await telemetry.stopTracking();
+
+			expect(spyTrack).toHaveBeenCalledWith(
+				'Workflow execution count',
+				expect.objectContaining({ flush_reason: 'shutdown' }),
+			);
 		});
 	});
 });
