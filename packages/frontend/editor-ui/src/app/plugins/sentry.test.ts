@@ -615,6 +615,30 @@ describe('beforeSend', () => {
 		},
 	);
 
+	it('should scrub query names consistently when reporting a 500 response', () => {
+		const eventWithQuery = (query: string) =>
+			createErrorEvent({
+				request: { url: `https://app.n8n.cloud/workflows${query}` },
+				breadcrumbs: [
+					{ category: 'navigation', data: { from: `/home${query}`, to: `/workflows${query}` } },
+					{ category: 'fetch', data: { url: `/rest/workflows${query}` } },
+					{ category: 'xhr', data: { url: `/rest/executions${query}` } },
+				],
+			});
+		const hint = {
+			originalException: new ResponseError('Internal Server Error', { httpStatusCode: 500 }),
+		};
+
+		const event = eventWithQuery('?alice@example.com=1&bob%40example.com=2&page=3');
+		const result = beforeSend(event, hint);
+
+		const expected = eventWithQuery(
+			'?%5BREDACTED%5D=REDACTED&%5BREDACTED%5D=REDACTED&page=REDACTED',
+		);
+		expect(result).toEqual(expected);
+		expect(result && beforeSend(result, hint)).toEqual(expected);
+	});
+
 	it('should report ResponseError with httpStatusCode below 400', () => {
 		const event = createErrorEvent();
 		const hint = {
