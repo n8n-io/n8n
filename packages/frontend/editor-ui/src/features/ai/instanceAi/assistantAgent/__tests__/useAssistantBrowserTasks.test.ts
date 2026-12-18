@@ -5,15 +5,18 @@ import { useAssistantBrowserTasks } from '@/features/ai/instanceAi/assistantAgen
 
 const {
 	cancelSystemAgentBackgroundJob,
+	getSystemAgentBackgroundJobLoginToSave,
 	returnSystemAgentBackgroundJobBrowserControl,
 	takeSystemAgentBackgroundJobBrowserControl,
 } = vi.hoisted(() => ({
 	cancelSystemAgentBackgroundJob: vi.fn(),
+	getSystemAgentBackgroundJobLoginToSave: vi.fn(),
 	returnSystemAgentBackgroundJobBrowserControl: vi.fn(),
 	takeSystemAgentBackgroundJobBrowserControl: vi.fn(),
 }));
 vi.mock('@/features/agents/composables/useAgentApi', () => ({
 	cancelSystemAgentBackgroundJob,
+	getSystemAgentBackgroundJobLoginToSave,
 	returnSystemAgentBackgroundJobBrowserControl,
 	takeSystemAgentBackgroundJobBrowserControl,
 }));
@@ -51,6 +54,7 @@ function setup(jobs: AgentBackgroundJobDto[]) {
 describe('useAssistantBrowserTasks', () => {
 	beforeEach(() => {
 		cancelSystemAgentBackgroundJob.mockReset();
+		getSystemAgentBackgroundJobLoginToSave.mockReset();
 		returnSystemAgentBackgroundJobBrowserControl.mockReset();
 		takeSystemAgentBackgroundJobBrowserControl.mockReset();
 		showError.mockReset();
@@ -84,16 +88,34 @@ describe('useAssistantBrowserTasks', () => {
 			}),
 		],
 	])('gives control back with the note through one route when the job %s', async (_, current) => {
+		returnSystemAgentBackgroundJobBrowserControl.mockResolvedValue({
+			userInControl: false,
+			loginWillBeSaved: true,
+		});
 		const { returnControl } = setup([current]);
 
-		await returnControl('job-1', 'Use the work account.');
-
+		await expect(
+			returnControl('job-1', { note: 'Use the work account.', shouldSaveLogin: true }),
+		).resolves.toEqual({ userInControl: false, loginWillBeSaved: true });
 		expect(returnSystemAgentBackgroundJobBrowserControl).toHaveBeenCalledWith(
 			restApiContext,
 			'assistant',
 			'thread-1',
 			'job-1',
-			'Use the work account.',
+			{ note: 'Use the work account.', shouldSaveLogin: true },
+		);
+	});
+
+	it('finds the login that the user can save in the browser of the job', async () => {
+		getSystemAgentBackgroundJobLoginToSave.mockResolvedValue({ domain: 'github.com' });
+		const { findLoginToSave } = setup([job()]);
+
+		await expect(findLoginToSave('job-1')).resolves.toEqual({ domain: 'github.com' });
+		expect(getSystemAgentBackgroundJobLoginToSave).toHaveBeenCalledWith(
+			restApiContext,
+			'assistant',
+			'thread-1',
+			'job-1',
 		);
 	});
 
@@ -109,6 +131,17 @@ describe('useAssistantBrowserTasks', () => {
 					runId: 'background-job-job-7',
 					toolCallId: 'token-1',
 					suspendPayload: { type: 'userAction', reason: 'Sign in to the shop.' },
+				},
+			}),
+			// The agent asked the user to sign in, so the user can save the login.
+			job({
+				id: 'job-9',
+				title: 'Sign in to GitHub',
+				status: 'suspended',
+				userAction: {
+					runId: 'background-job-job-9',
+					toolCallId: 'token-3',
+					suspendPayload: { type: 'userAction', reason: 'Sign in.', isLoginRequest: true },
 				},
 			}),
 			// The user took control without a request, and the job waits for them to give it back.
@@ -132,7 +165,13 @@ describe('useAssistantBrowserTasks', () => {
 			job({ id: 'job-6', kind: 'workflow', subAgentId: undefined }),
 		]);
 
-		expect(activeJobs.value.map(({ id }) => id)).toEqual(['job-1', 'job-2', 'job-7', 'job-8']);
+		expect(activeJobs.value.map(({ id }) => id)).toEqual([
+			'job-1',
+			'job-2',
+			'job-7',
+			'job-9',
+			'job-8',
+		]);
 		expect(tasks.value).toEqual([
 			{
 				agentId: 'assistant-browser',
@@ -156,6 +195,14 @@ describe('useAssistantBrowserTasks', () => {
 				state: 'running',
 				sessionKey: 'job-7',
 				userAction: { reason: 'Sign in to the shop.', userHasControl: true },
+			},
+			{
+				agentId: 'assistant-browser',
+				taskId: 'job-9',
+				title: 'Sign in to GitHub',
+				state: 'running',
+				sessionKey: 'job-9',
+				userAction: { reason: 'Sign in.', userHasControl: true, isLoginRequest: true },
 			},
 			{
 				agentId: 'assistant-browser',

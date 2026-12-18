@@ -14,6 +14,8 @@ import type {
 	AgentBudgetSpend,
 	AgentBackgroundJobsResponse,
 	CloudBrowserLiveView,
+	CloudBrowserLoginToSave,
+	CloudBrowserReturnControlResponse,
 	AgentCapabilitySummary,
 	AgentChatListItem,
 	AgentChatListResponse,
@@ -1106,19 +1108,40 @@ export const takeSystemAgentBackgroundJobBrowserControl = async (
 	);
 };
 
-/** Give control of the cloud browser of a system agent's background job back to the agent. */
+/**
+ * Give control of the cloud browser of a system agent's background job back to the agent, with
+ * the user's note. With `shouldSaveLogin`, the login that the user made is saved when the session
+ * ends, if the session can save it.
+ */
 export const returnSystemAgentBackgroundJobBrowserControl = async (
 	context: IRestApiContext,
 	agentId: string,
 	threadId: string,
 	jobId: string,
-	note?: string,
-): Promise<void> => {
-	await makeRestApiRequest(
+	{ note, shouldSaveLogin }: { note?: string; shouldSaveLogin?: boolean } = {},
+): Promise<CloudBrowserReturnControlResponse> => {
+	return await makeRestApiRequest<CloudBrowserReturnControlResponse>(
 		context,
 		'POST',
 		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser/return-control`,
-		note ? { note } : {},
+		{
+			...(note && { note }),
+			...(shouldSaveLogin && { shouldSaveLogin }),
+		},
+	);
+};
+
+/** The login that the user can save in the cloud browser of a system agent's background job. */
+export const getSystemAgentBackgroundJobLoginToSave = async (
+	context: IRestApiContext,
+	agentId: string,
+	threadId: string,
+	jobId: string,
+): Promise<CloudBrowserLoginToSave> => {
+	return await makeRestApiRequest<CloudBrowserLoginToSave>(
+		context,
+		'GET',
+		`${agentChatPath('', agentId, 'system')}/${encodeURIComponent(threadId)}/background-tasks/${encodeURIComponent(jobId)}/cloud-browser/login-to-save`,
 	);
 };
 
