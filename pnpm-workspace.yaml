@@ -42,6 +42,29 @@ minimumReleaseAgeExclude:
   # Security patch (Aikido) newer than the minimumReleaseAge window; allow it in.
   - '@xmldom/xmldom'
   - '@ai-sdk/provider-utils@5.0.70'
+  # Remove after 2026-12-19 21:08 UTC, when TypeScript 7.1.2 and its native packages are 48 hours old.
+  - 'typescript@7.1.2'
+  - '@typescript/typescript-aix-ppc64@7.1.2'
+  - '@typescript/typescript-android-arm64@7.1.2'
+  - '@typescript/typescript-darwin-arm64@7.1.2'
+  - '@typescript/typescript-darwin-x64@7.1.2'
+  - '@typescript/typescript-freebsd-arm64@7.1.2'
+  - '@typescript/typescript-freebsd-x64@7.1.2'
+  - '@typescript/typescript-linux-arm64@7.1.2'
+  - '@typescript/typescript-linux-arm@7.1.2'
+  - '@typescript/typescript-linux-loong64@7.1.2'
+  - '@typescript/typescript-linux-mips64el@7.1.2'
+  - '@typescript/typescript-linux-ppc64@7.1.2'
+  - '@typescript/typescript-linux-riscv64@7.1.2'
+  - '@typescript/typescript-linux-s390x@7.1.2'
+  - '@typescript/typescript-linux-x64@7.1.2'
+  - '@typescript/typescript-netbsd-arm64@7.1.2'
+  - '@typescript/typescript-netbsd-x64@7.1.2'
+  - '@typescript/typescript-openbsd-arm64@7.1.2'
+  - '@typescript/typescript-openbsd-x64@7.1.2'
+  - '@typescript/typescript-sunos-x64@7.1.2'
+  - '@typescript/typescript-win32-arm64@7.1.2'
+  - '@typescript/typescript-win32-x64@7.1.2'
 
 packages:
   - packages/*
@@ -393,7 +416,7 @@ catalogs:
     storybook: ^10.5.10
   typescript:
     tsdown: ^0.23.10
-    typescript: 7.1.1-rc
+    typescript: 7.1.2
   # The Instance AI diagnostics worker imports typescript/unstable/async in the sandbox.
   # Match SANDBOX_TYPESCRIPT_VERSION until the worker moves to the 7.1 API.
   typescript-sandbox:
@@ -403,7 +426,7 @@ catalogs:
   # e.g. @typescript-eslint/typescript-estree, which TS7 does not yet provide.
   # See scripts/typescript-migration/README.md "Choosing the TypeScript catalog".
   typescript-tooling:
-    '@typescript/native': 'npm:typescript@7.1.1-rc'
+    '@typescript/native': 'npm:typescript@7.1.2'
     typescript: 'npm:@typescript/typescript6@6.0.2'
   undici-v6:
     undici: ^6.29.2
