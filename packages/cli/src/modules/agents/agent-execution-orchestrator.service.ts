@@ -305,13 +305,17 @@ export interface ExecuteForTaskNowConfig extends AgentExecutionInput {
 }
 
 export interface ExecuteForWakeConfig extends AgentExecutionInput {
-	backgroundJobSignal: AgentBackgroundJobSignal;
+	backgroundJobSignal?: AgentBackgroundJobSignal;
 	pauseReport?: boolean;
 	abortSignal: AbortSignal;
 	/** Runs after the execution record exists and before the agent starts. */
 	onAdmitted?: () => Promise<void>;
 	/** Runs when the agent runtime starts. */
 	onRuntimeStarted?: () => void;
+	/** Originating thread for a `new_session` wakeup so chat-integration delivery keeps its reply context. */
+	sourceThreadId?: string;
+	/** Session mode for the wake turn; defaults to `'existing'`. */
+	sessionMode?: AgentSessionMode;
 	identity:
 		| { type: 'draft'; user: User; principalHash: AgentSandboxPrincipalHash }
 		| {
@@ -1546,17 +1550,43 @@ export class AgentExecutionOrchestratorService {
 		}
 		const access: AgentThreadAccess = setup?.access ?? { accessScope: 'project', ownerId: null };
 		const integrationType = isDraft ? N8N_CHAT_INTEGRATION_TYPE : identity.integrationType;
-		const messageContext = await this.integrationMessageContextService.getLatest(memory.threadId);
+		const contextThreadId = config.sourceThreadId ?? memory.threadId;
+		const messageContext = await this.integrationMessageContextService.getLatest(contextThreadId);
 		const episodicScope =
 			!isDraft && !productionUserId
-				? await this.loadIntegrationEpisodicScope(memory.threadId, memory.resourceId)
+				? await this.loadIntegrationEpisodicScope(contextThreadId, memory.resourceId)
 				: undefined;
 		const delivery = setup
 			? undefined
 			: await this.getWakeDelivery(agentId, integrationType, messageContext);
 		let usageWrite: Promise<void> | undefined;
+		const shouldPersistInheritedContext =
+			Boolean(config.sourceThreadId) &&
+			config.sourceThreadId !== memory.threadId &&
+			(Boolean(messageContext) || Boolean(episodicScope));
 		const wakeConfig: ExecuteForWakeConfig = {
 			...config,
+			...(shouldPersistInheritedContext
+				? {
+						onAdmitted: async () => {
+							await config.onAdmitted?.();
+							if (messageContext) {
+								await this.integrationMessageContextService.installIncoming(
+									messageContext,
+									memory,
+									memory,
+								);
+							}
+							if (episodicScope) {
+								await this.persistIntegrationEpisodicScope(
+									memory.threadId,
+									memory.resourceId,
+									episodicScope,
+								);
+							}
+						},
+					}
+				: {}),
 			onRuntimeStarted: () => {
 				config.onRuntimeStarted?.();
 				if (!isDraft) usageWrite = this.recordProductionExecution();
@@ -2573,7 +2603,7 @@ export class AgentExecutionOrchestratorService {
 				source: setup?.source ?? integrationType,
 				abortSignal,
 				access,
-				sessionMode: 'existing',
+				sessionMode: config.sessionMode ?? 'existing',
 			},
 		);
 	}
@@ -2656,7 +2686,7 @@ export class AgentExecutionOrchestratorService {
 			hideUserMessageFromTranscript: true,
 			isWakeRun: true,
 			pauseReport: config.pauseReport,
-			sessionMode: 'existing',
+			sessionMode: config.sessionMode ?? 'existing',
 			backgroundJobSignal: config.pauseReport ? undefined : config.backgroundJobSignal,
 			onAdmitted: config.onAdmitted,
 			onRuntimeStarted: config.onRuntimeStarted,

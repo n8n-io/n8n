@@ -4613,6 +4613,104 @@ describe('AgentExecutionOrchestratorService', () => {
 		},
 	);
 
+	it('persists inherited reply context and episodic scope on the new thread for a new_session wake', async () => {
+		const { service, runtimeCacheService, integrationMessageContextService } = makeService();
+		const messageContext = {
+			...selectedContext,
+			replyTarget: { type: 'thread' as const, threadId: 'slack:channel-1:1' },
+		};
+		const inheritedScope = { writeScopeId: 'slack:T1:C1', readScopeIds: ['slack:T1:C1'] };
+		integrationMessageContextService.getLatest.mockResolvedValue(messageContext);
+		integrationMessageContextService.getEpisodicScope.mockResolvedValue(inheritedScope);
+		const runtime = makeRuntime([
+			{ type: 'text-delta', id: 'text-1', delta: 'Started fresh.' },
+			{ type: 'finish', finishReason: 'stop' },
+		]);
+		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		const onAdmitted = vi.fn(async () => {});
+
+		await service.executeForWake({
+			agentId,
+			projectId,
+			message: 'Wake up in a new session.',
+			memory: { threadId: 'thread-new', resourceId: 'integration:slack:user-1' },
+			sourceThreadId: 'thread-origin',
+			sessionMode: 'new',
+			onAdmitted,
+			identity: {
+				type: 'published',
+				integrationType: 'slack',
+				principalHash: integrationPrincipalHash,
+			},
+			abortSignal: new AbortController().signal,
+		});
+
+		expect(integrationMessageContextService.getLatest).toHaveBeenCalledWith('thread-origin');
+		expect(integrationMessageContextService.getEpisodicScope).toHaveBeenCalledWith(
+			'thread-origin',
+			'integration:slack:user-1',
+		);
+		expect(onAdmitted).toHaveBeenCalledOnce();
+		expect(integrationMessageContextService.setLatest).toHaveBeenCalledWith(
+			'thread-new',
+			'integration:slack:user-1',
+			messageContext,
+		);
+		expect(integrationMessageContextService.setEpisodicScope).toHaveBeenCalledWith(
+			'thread-new',
+			'integration:slack:user-1',
+			inheritedScope,
+		);
+	});
+
+	it('records a failed start with sessionMode new when runtime creation fails on a new_session wake', async () => {
+		const {
+			service,
+			agentRepository,
+			executionService,
+			runtimeCacheService,
+			integrationMessageContextService,
+		} = makeService();
+		integrationMessageContextService.getLatest.mockResolvedValue({
+			...selectedContext,
+			replyTarget: { type: 'thread' as const, threadId: 'slack:channel-1:1' },
+		});
+		agentRepository.findByIdAndProjectId.mockResolvedValue({
+			id: agentId,
+			name: 'Support Agent (draft)',
+			schema: { name: 'Support Agent (draft)', tools: [], skills: [] },
+			activeVersion: { schema: { name: 'Support Agent', tools: [], skills: [] } },
+			integrations: [],
+		} as unknown as ProjectAgent);
+		const runtimeError = new Error('Model credentials missing');
+		runtimeCacheService.getRuntime.mockRejectedValue(runtimeError);
+
+		await expect(
+			service.executeForWake({
+				agentId,
+				projectId,
+				message: 'Wake up in a new session.',
+				memory: { threadId: 'thread-new', resourceId: 'integration:slack:user-1' },
+				sourceThreadId: 'thread-origin',
+				sessionMode: 'new',
+				identity: {
+					type: 'published',
+					integrationType: 'slack',
+					principalHash: integrationPrincipalHash,
+				},
+				abortSignal: new AbortController().signal,
+			}),
+		).rejects.toBe(runtimeError);
+
+		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
+			expect.objectContaining({
+				threadId: 'thread-new',
+				sessionMode: 'new',
+			}),
+			expect.any(Date),
+		);
+	});
+
 	it('adds the max-iterations assistant text before the finish chunk and persists it', async () => {
 		const { service, executionService } = makeService();
 		const runtime = makeRuntime([{ type: 'finish', finishReason: 'max-iterations' }]);
