@@ -33,7 +33,23 @@ const props = defineProps<{
 }>();
 
 const SCROLL_PADDING = 48;
-const now = useNow({ interval: 15_000 });
+const hasWakeupTool = computed(() => props.items.some((item) => item.toolName === 'wakeup_timers'));
+const {
+	now,
+	pause: pauseNow,
+	resume: resumeNow,
+} = useNow({
+	interval: 15_000,
+	controls: true,
+});
+watch(
+	hasWakeupTool,
+	(active) => {
+		if (active) resumeNow();
+		else pauseNow();
+	},
+	{ immediate: true },
+);
 
 const emit = defineEmits<{ select: [index: number] }>();
 

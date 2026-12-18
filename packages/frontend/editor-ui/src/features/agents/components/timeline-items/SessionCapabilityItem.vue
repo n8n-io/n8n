@@ -20,7 +20,7 @@ import { truncate } from '@n8n/utils/string/truncate';
 import { useNow } from '@vueuse/core';
 import { jsonParse } from 'n8n-workflow';
 import { CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import ToolDataBlock from '@/features/ai/shared/components/ToolDataBlock/ToolDataBlock.vue';
 import { formatToolData } from '@/features/ai/shared/components/ToolDataBlock/toolData.utils';
@@ -70,7 +70,23 @@ const nodeType = computed(() => {
 	return nodeTypesStore.getNodeType(props.item.nodeType, props.item.nodeTypeVersion) ?? null;
 });
 
-const now = useNow({ interval: 15_000 });
+const hasWakeupTool = computed(() => props.item.toolName === 'wakeup_timers');
+const {
+	now,
+	pause: pauseNow,
+	resume: resumeNow,
+} = useNow({
+	interval: 15_000,
+	controls: true,
+});
+watch(
+	hasWakeupTool,
+	(active) => {
+		if (active) resumeNow();
+		else pauseNow();
+	},
+	{ immediate: true },
+);
 
 const label = computed((): string => {
 	if (props.item.kind === 'skill') {

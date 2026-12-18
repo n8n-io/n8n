@@ -4,7 +4,6 @@ import { useI18n, type I18nClass } from '@n8n/i18n';
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
 
 interface RelativeI18n {
 	justNow: string;
