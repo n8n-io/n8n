@@ -8507,7 +8507,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 	])(
 		'shows the test chat to the node tool lists only while %s',
 		async (_case, previewOpen, shown) => {
-			if (previewOpen) localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+			if (previewOpen) routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 			const wrapper = await renderView({
 				seedStores: () => {
 					usePostHog().overrides = { [AGENT_SAFE_TESTING_FLAG]: { value: 'test' } };
@@ -8521,7 +8521,7 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 	);
 
 	it('shows no test chat to the node tool lists when the safe-testing flag is off', async () => {
-		localStorage.setItem('N8N_AGENT_PREVIEW_OPEN:p1:a1', 'true');
+		routeQuery[OPEN_PREVIEW_PARAM] = 'true';
 		const wrapper = await renderView();
 
 		const shownChat = useShownTestChatMock.mock.lastCall?.[0] as () => unknown;
