@@ -12377,6 +12377,7 @@
 	"agents.builder.skills.copy.openOriginal": "Open the original in Skills hub",
 	"agents.builder.skills.copy.error": "Could not prepare the skill copy",
 	"agents.builder.skills.copy.replaceError": "The copy was saved, but the original skill is still attached. Remove the original skill manually.",
+	"agents.builder.skills.notice.readOnly.instance": "Global skills can be used by anyone but only edited by an admin",
 	"agents.builder.skills.versions.discardEdits.title": "Discard your changes?",
 	"agents.builder.skills.versions.discardEdits.message": "Your changes to this skill are not saved. When the agent uses another version, the editor opens on that version and your changes are lost.",
 	"agents.builder.skills.versions.discardEdits.confirm": "Discard changes",

@@ -1968,7 +1968,13 @@ function onRemove() {
 				v-else-if="data.readOnly || skillAccess?.canEdit === false"
 				data-testid="agent-skill-read-only-callout"
 			>
-				{{ i18n.baseText('settings.context.skills.readOnly') }}
+				{{
+					i18n.baseText(
+						selectedScopeSkill.scope === 'instance'
+							? 'agents.builder.skills.notice.readOnly.instance'
+							: 'settings.context.skills.readOnly',
+					)
+				}}
 			</SkillNoticeBar>
 			<SkillNoticeBar
 				v-if="openedWithMissingContent && !isReadOnly"
