@@ -1,3 +1,4 @@
+import type { ProjectType } from '@n8n/api-types';
 import type {
 	EnforcementPoint,
 	PolicedWorkflow,
@@ -60,6 +61,7 @@ export type PolicyDecisionAudit = {
 	credentialType?: string;
 	consumerNodeType?: string;
 	projectId: string | null;
+	projectType?: ProjectType;
 };
 
 const auditedViolation = (violation: PolicyViolation): AuditedViolation => ({
@@ -81,6 +83,7 @@ type AuditTarget = Pick<
 	| 'credentialType'
 	| 'consumerNodeType'
 	| 'projectId'
+	| 'projectType'
 >;
 
 const workflowTarget = (
@@ -125,10 +128,13 @@ const AUDIT_TARGETS: {
 		projectId: ctx.projectId,
 	}),
 	// A reference has no stored version, so its id is always the committed one.
-	executionAdmission: ({ artifact, projectId }) =>
-		artifact.kind === 'agent'
-			? { agentId: artifact.id, agentName: artifact.name, projectId }
-			: { workflowId: artifact.id, workflowName: artifact.name, projectId },
+	executionAdmission: ({ artifact, projectId, projectType }) => ({
+		...(artifact.kind === 'agent'
+			? { agentId: artifact.id, agentName: artifact.name }
+			: { workflowId: artifact.id, workflowName: artifact.name }),
+		projectId,
+		...(projectType && { projectType }),
+	}),
 	contentImport: (ctx) =>
 		'workflow' in ctx
 			? workflowTarget(ctx.workflow.id, ctx.workflow, ctx.projectId)

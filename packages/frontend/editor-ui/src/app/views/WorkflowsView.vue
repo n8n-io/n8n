@@ -28,6 +28,8 @@ import type {
 	WorkflowListEventMap,
 } from '@/features/core/folders/folders.types';
 import { useDependencies } from '@/app/composables/useDependencies';
+import { isSelfHealingEnabled } from '@/features/collaboration/projects/projects.utils';
+import { useSelfHealingStatus } from '@/features/shared/selfHealing/useSelfHealingStatus';
 import { useFolders } from '@/features/core/folders/composables/useFolders';
 import { useMessage } from '@/app/composables/useMessage';
 import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
@@ -39,8 +41,8 @@ import {
 	DEFAULT_WORKFLOW_PAGE_SIZE,
 	EnterpriseEditionFeature,
 	MODAL_CONFIRM,
-	VIEWS,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { COMMUNITY_PLUS_ENROLLMENT_MODAL } from '@/features/settings/usage/usage.constants';
 import { useAITemplatesStarterCollectionStore } from '@/experiments/aiTemplatesStarterCollection/stores/aiTemplatesStarterCollection.store';
 import SuggestedWorkflowCard from '@/experiments/personalizedTemplates/components/SuggestedWorkflowCard.vue';
@@ -121,6 +123,7 @@ import {
 	N8nCheckbox,
 	N8nIcon,
 	N8nInfoTip,
+	N8nBreadcrumbsCurrentItem,
 	N8nInlineTextEdit,
 	N8nInputLabel,
 	N8nLink,
@@ -192,15 +195,19 @@ const { callDebounced } = useDebounce();
 const projectPages = useProjectPages();
 const { next: nextFetch } = useLatestFetch();
 const { fetchDependencyCounts } = useDependencies();
+const { fetchWorkflowStatuses } = useSelfHealingStatus();
 const { readOnlyEnv, projectPermissions } = useWorkflowsEmptyState();
 const { hasKnownInstanceContent } = useEmptyStateDetection();
 const emptinessResolved = ref(false);
+// The shared page counts only shared workflows, so it never shows onboarding.
+const isOnboardingPage = computed(
+	() => projectPages.isOverviewSubPage && !projectPages.isSharedSubPage,
+);
 
 // Pinia state persists across in-app navigation, so any already-known content
 // keeps the chrome instant; only a hard page load starts with unknown counts.
 const deferChromeForOnboarding = computed(
-	() =>
-		projectPages.isOverviewSubPage && !hasKnownInstanceContent.value && !emptinessResolved.value,
+	() => isOnboardingPage.value && !hasKnownInstanceContent.value && !emptinessResolved.value,
 );
 
 // We render component in a loading state until initialization is done
@@ -614,6 +621,8 @@ const hasFilters = computed(() => {
 // inform the user how to reveal them
 const showArchivedOnlyHint = computed(() => {
 	return (
+		!loading.value &&
+		foldersStore.workflowsCountLoaded &&
 		workflowsAndFolders.value.length === 0 &&
 		!hasFilters.value &&
 		!filters.value.showArchived &&
@@ -665,6 +674,22 @@ const hasActiveCallouts = computed(() => {
  * WATCHERS, STORE SUBSCRIPTIONS AND EVENT BUS HANDLERS
  */
 
+const visibleWorkflowIds = computed(() =>
+	workflowsAndFolders.value
+		.filter((r) => r.resource === 'workflow' || r.resource === undefined)
+		.map((r) => r.id),
+);
+
+watch(
+	[() => isSelfHealingEnabled(), visibleWorkflowIds],
+	([enabled, workflowIds]) => {
+		if (enabled && workflowIds.length > 0) {
+			void fetchWorkflowStatuses(workflowIds);
+		}
+	},
+	{ immediate: true },
+);
+
 watch([() => route.params?.projectId, () => route.name], async () => {
 	loading.value = true;
 	// Re-resolve emptiness for the new surface; while chrome is deferred the
@@ -674,6 +699,14 @@ watch([() => route.params?.projectId, () => route.name], async () => {
 		void initialize();
 	}
 });
+
+// On the shared page, count only shared workflows, so the empty state and archived hint are correct.
+const fetchTotalCount = async (folderId = currentFolderId.value) =>
+	await foldersStore.fetchTotalWorkflowsAndFoldersCount(
+		route.params.projectId as string | undefined,
+		folderId ?? undefined,
+		projectPages.isSharedSubPage,
+	);
 
 let isClearingSearchOnFolderChange = false;
 
@@ -690,13 +723,7 @@ watch(
 		} finally {
 			isClearingSearchOnFolderChange = false;
 		}
-		await Promise.all([
-			fetchWorkflows(),
-			foldersStore.fetchTotalWorkflowsAndFoldersCount(
-				route.params.projectId as string | undefined,
-				currentFolderId.value ?? undefined,
-			),
-		]);
+		await Promise.all([fetchWorkflows(), fetchTotalCount()]);
 	},
 );
 
@@ -711,13 +738,7 @@ async function onPromotionApplied() {
 }
 
 const refreshWorkflows = async () => {
-	await Promise.all([
-		fetchWorkflows(),
-		foldersStore.fetchTotalWorkflowsAndFoldersCount(
-			route.params.projectId as string | undefined,
-			currentFolderId.value ?? undefined,
-		),
-	]);
+	await Promise.all([fetchWorkflows(), fetchTotalCount()]);
 };
 
 const onFolderCreated = async (payload: { projectId: string }) => {
@@ -737,10 +758,7 @@ const onFolderDeleted = async (payload: {
 		currentFolderId.value === payload.folderId
 			? (folderInfo?.parentFolder ?? null)
 			: currentFolderId.value;
-	await foldersStore.fetchTotalWorkflowsAndFoldersCount(
-		route.params.projectId as string | undefined,
-		nextFolderId ?? undefined,
-	);
+	await fetchTotalCount(nextFolderId);
 
 	// If the deleted folder is the current folder, navigate to the parent folder
 	if (currentFolderId.value === payload.folderId) {
@@ -855,26 +873,19 @@ const initialize = async () => {
 		currentFolderId.value = route.params.folderId as string | null;
 
 		// Fetched in parallel to avoid a second round-trip on first run
-		const emptinessUnknown = projectPages.isOverviewSubPage && !hasKnownInstanceContent.value;
+		const emptinessUnknown = isOnboardingPage.value && !hasKnownInstanceContent.value;
 
 		await Promise.all([
 			fetchWorkflows(),
 			workflowsListStore.fetchActiveWorkflows(),
 			usageStore.getLicenseInfo(),
-			foldersStore.fetchTotalWorkflowsAndFoldersCount(
-				route.params.projectId as string | undefined,
-				currentFolderId.value ?? undefined,
-			),
+			fetchTotalCount(),
 			...(emptinessUnknown ? [fetchEmptyStateData()] : []),
 		]);
 
 		// Stale case: stores showed content but the fresh workflow count is 0,
 		// so the remaining counts are still needed to pick the right state.
-		if (
-			!emptinessUnknown &&
-			foldersStore.totalWorkflowCount === 0 &&
-			projectPages.isOverviewSubPage
-		) {
+		if (!emptinessUnknown && foldersStore.totalWorkflowCount === 0 && isOnboardingPage.value) {
 			loading.value = true;
 			await fetchEmptyStateData();
 		}
@@ -2421,18 +2432,19 @@ const onNameSubmit = async (name: string) => {
 					@project-drop="moveFolderToProjectRoot"
 				>
 					<template v-if="currentFolder" #append>
-						<span :class="$style['path-separator']">/</span>
-						<N8nInlineTextEdit
-							ref="renameInput"
-							:key="currentFolder?.id"
-							data-test-id="breadcrumbs-item-current"
-							:placeholder="i18n.baseText('folders.rename.placeholder')"
-							:model-value="currentFolder.name"
-							:max-length="30"
-							:read-only="readOnlyEnv || !hasPermissionToUpdateFolders"
-							:class="{ [$style.name]: true, [$style['pointer-disabled']]: isDragging }"
-							@update:model-value="onNameSubmit"
-						/>
+						<N8nBreadcrumbsCurrentItem>
+							<N8nInlineTextEdit
+								ref="renameInput"
+								:key="currentFolder?.id"
+								data-test-id="breadcrumbs-item-current"
+								:placeholder="i18n.baseText('folders.rename.placeholder')"
+								:model-value="currentFolder.name"
+								:max-length="30"
+								:read-only="readOnlyEnv || !hasPermissionToUpdateFolders"
+								:class="{ [$style['pointer-disabled']]: isDragging }"
+								@update:model-value="onNameSubmit"
+							/>
+						</N8nBreadcrumbsCurrentItem>
 					</template>
 				</FolderBreadcrumbs>
 			</div>
@@ -2667,8 +2679,6 @@ const onNameSubmit = async (name: string) => {
 </template>
 
 <style lang="scss" module>
-@use '@/app/css/variables' as *;
-
 .easy-ai-workflow-callout {
 	// Make the callout padding in line with workflow cards
 	margin-top: var(--spacing--xs);
@@ -2703,7 +2713,7 @@ const onNameSubmit = async (name: string) => {
 }
 
 .drag-active *,
-.drag-active :global(.action-toggle) {
+.drag-active :global(.action-dropdown-container) {
 	cursor: grabbing !important;
 }
 
@@ -2719,18 +2729,6 @@ const onNameSubmit = async (name: string) => {
 		border-color: var(--color--secondary);
 		background-color: var(--callout--color--background--secondary);
 	}
-}
-
-.path-separator {
-	font-size: var(--font-size--xl);
-	color: var(--color--foreground);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-}
-
-.name {
-	color: $custom-font-dark;
-	font-size: var(--font-size--sm);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
 }
 
 .pointer-disabled {

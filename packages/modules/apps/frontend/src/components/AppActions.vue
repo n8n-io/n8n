@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AppResponse } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nActionToggle } from '@n8n/design-system';
+import { N8nActionDropdown } from '@n8n/design-system';
 import { useMessage } from '@n8n/design-system/legacy';
 import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -21,7 +21,7 @@ const message = useMessage();
 const rootStore = useRootStore();
 
 const canDelete = computed(() => getAppPermissions(props.app.projectId).canDelete);
-const actions = computed(() => [{ label: i18n.baseText('generic.delete'), value: 'delete' }]);
+const actions = computed(() => [{ label: i18n.baseText('generic.delete'), id: 'delete' }]);
 
 async function onAction(action: string) {
 	if (action !== 'delete') return;
@@ -51,11 +51,7 @@ async function onAction(action: string) {
 </script>
 
 <template>
-	<N8nActionToggle
-		v-if="canDelete"
-		:actions="actions"
-		theme="dark"
-		data-test-id="app-actions"
-		@action="onAction"
-	/>
+	<span v-if="canDelete" data-test-id="app-actions">
+		<N8nActionDropdown :items="actions" placement="bottom-end" @select="onAction" />
+	</span>
 </template>

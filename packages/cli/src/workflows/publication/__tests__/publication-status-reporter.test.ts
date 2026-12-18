@@ -14,6 +14,10 @@ import { mock } from 'vitest-mock-extended';
 
 import type { ActivationErrorsService } from '@/activation-errors.service';
 import { PolicyViolationError } from '@/policy/policy-violation.error';
+import type {
+	LifecycleHookCall,
+	PublicationLifecycleHooks,
+} from '@/workflows/publication/publication-lifecycle-hooks';
 import type { Push } from '@/push';
 import type {
 	PublicationResult,
@@ -39,6 +43,7 @@ describe('PublicationStatusReporter', () => {
 	const operationContext: OperationContext = {};
 	const workflowSharingService = mock<WorkflowSharingService>();
 	const workflowPushNotifier = new WorkflowPushNotifier(push, workflowSharingService);
+	const lifecycleHooks = mock<PublicationLifecycleHooks>();
 
 	const reporter = new PublicationStatusReporter(
 		logger,
@@ -50,6 +55,7 @@ describe('PublicationStatusReporter', () => {
 		publisher,
 		triggerStatusRepository,
 		workflowPushNotifier,
+		lifecycleHooks,
 	);
 
 	function makeRecord(
@@ -137,6 +143,111 @@ describe('PublicationStatusReporter', () => {
 				data: { workflowId: 'wf-1', activeVersionId: 'v-2' },
 			},
 		});
+	});
+
+	describe('lifecycle hooks', () => {
+		const activated: TriggerPublicationStatus = {
+			nodeId: 'a',
+			nodeName: 'Schedule',
+			status: 'activated',
+			triggerKind: 'in-memory',
+		};
+
+		const call = mock<LifecycleHookCall>();
+
+		beforeEach(() => {
+			lifecycleHooks.prepareAfterActivate.mockResolvedValue(call);
+			lifecycleHooks.prepareAfterDeactivate.mockResolvedValue(call);
+		});
+
+		/** The hook reads the retry note, so it is prepared before completing; it runs after. */
+		function expectPreparedBeforeAndDispatchedAfter(
+			prepare: { mock: { invocationCallOrder: number[] } },
+			terminalWrite: { mock: { invocationCallOrder: number[] } },
+		) {
+			expect(lifecycleHooks.dispatch).toHaveBeenCalledWith(call);
+			expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(
+				terminalWrite.mock.invocationCallOrder[0],
+			);
+			expect(terminalWrite.mock.invocationCallOrder[0]).toBeLessThan(
+				lifecycleHooks.dispatch.mock.invocationCallOrder[0],
+			);
+		}
+
+		test('completed prepares workflow.afterActivate and dispatches it once the record is completed', async () => {
+			const record = makeRecord();
+			await reporter.report(record, { type: 'completed', triggerStatuses: [activated] });
+
+			expect(lifecycleHooks.prepareAfterActivate).toHaveBeenCalledWith(record);
+			expectPreparedBeforeAndDispatchedAfter(
+				lifecycleHooks.prepareAfterActivate,
+				outboxRepository.markCompleted,
+			);
+			expect(lifecycleHooks.prepareAfterDeactivate).not.toHaveBeenCalled();
+		});
+
+		test('partial prepares workflow.afterActivate, because the version stays published', async () => {
+			const record = makeRecord();
+			await reporter.report(record, {
+				type: 'partial',
+				triggerStatuses: [
+					activated,
+					{
+						nodeId: 'b',
+						nodeName: 'Broken',
+						status: 'failed',
+						triggerKind: 'in-memory',
+						errorMessage: 'boom',
+					},
+				],
+				error: new Error('boom'),
+			});
+
+			expect(lifecycleHooks.prepareAfterActivate).toHaveBeenCalledWith(record);
+			expectPreparedBeforeAndDispatchedAfter(
+				lifecycleHooks.prepareAfterActivate,
+				outboxRepository.markPartialSuccess,
+			);
+		});
+
+		test('unpublished prepares workflow.afterDeactivate and dispatches it once the record is completed', async () => {
+			const record = makeRecord();
+			const result: PublicationResult = { type: 'unpublished' };
+			await reporter.report(record, result);
+
+			expect(lifecycleHooks.prepareAfterDeactivate).toHaveBeenCalledWith(record, result);
+			expectPreparedBeforeAndDispatchedAfter(
+				lifecycleHooks.prepareAfterDeactivate,
+				outboxRepository.markCompleted,
+			);
+			expect(lifecycleHooks.prepareAfterActivate).not.toHaveBeenCalled();
+		});
+
+		test.each<PublicationResult>([
+			{ type: 'failed', error: new Error('registration failed') },
+			{ type: 'version-missing' },
+			{ type: 'skipped', reason: 'workflow-not-found' },
+		])('$type runs no lifecycle hook', async (result) => {
+			await reporter.report(makeRecord(), result);
+
+			expect(lifecycleHooks.prepareAfterActivate).not.toHaveBeenCalled();
+			expect(lifecycleHooks.prepareAfterDeactivate).not.toHaveBeenCalled();
+			expect(lifecycleHooks.dispatch).not.toHaveBeenCalledWith(expect.anything());
+		});
+
+		test.each<PublicationResult>([
+			{ type: 'completed', triggerStatuses: [activated] },
+			{ type: 'unpublished' },
+		])(
+			'$type dispatches the hook when clearing the activation errors fails after the commit',
+			async (result) => {
+				activationErrorsService.deregister.mockRejectedValueOnce(new Error('LOADING'));
+
+				await expect(reporter.report(makeRecord(), result)).rejects.toThrow('LOADING');
+
+				expect(lifecycleHooks.dispatch).toHaveBeenCalledWith(call);
+			},
+		);
 	});
 
 	describe('external teardown failures', () => {
@@ -373,6 +484,30 @@ describe('PublicationStatusReporter', () => {
 			},
 		});
 	});
+
+	test.each([
+		['publish', true],
+		['reconcile', false],
+		['transfer', false],
+	] as const)(
+		'failed %s record marks the retry note as from a user request: %s',
+		async (reason, marked) => {
+			await reporter.report(makeRecord({ reason }), {
+				type: 'failed',
+				error: new Error('registration failed'),
+			});
+
+			if (marked) {
+				expect(retryStateRepository.markFromUserRequest).toHaveBeenCalledWith(
+					'wf-1',
+					'v-2',
+					operationContext,
+				);
+			} else {
+				expect(retryStateRepository.markFromUserRequest).not.toHaveBeenCalled();
+			}
+		},
+	);
 
 	// An expected denial: the record must still fail and the UI must still be told,
 	// but it is not a fault to report.
@@ -960,6 +1095,39 @@ describe('PublicationStatusReporter', () => {
 			);
 		},
 	);
+
+	// The partial result fires workflow.afterActivate itself, so a later retry must not fire it again.
+	test('partial user publish does not mark the retry note as from a user request', async () => {
+		await reporter.report(makeRecord({ reason: 'publish' }), {
+			type: 'partial',
+			triggerStatuses: [
+				{ nodeId: 'ok', nodeName: 'Running', status: 'activated', triggerKind: 'in-memory' },
+				failedRow('persisted'),
+			],
+			error: unreachable(),
+		});
+
+		expect(retryStateRepository.scheduleRetry).toHaveBeenCalled();
+		expect(retryStateRepository.markFromUserRequest).not.toHaveBeenCalled();
+	});
+
+	// A retry of a failed user publish fired workflow.afterActivate on this partial result,
+	// so the later retries of the failed triggers must not fire it again.
+	test('partial retry clears the user-request mark on the retry note', async () => {
+		await reporter.report(makeRecord({ reason: 'reconcile' }), {
+			type: 'partial',
+			triggerStatuses: [
+				{ nodeId: 'ok', nodeName: 'Running', status: 'activated', triggerKind: 'in-memory' },
+				failedRow('persisted'),
+			],
+			error: unreachable(),
+		});
+
+		expect(retryStateRepository.unmarkFromUserRequest).toHaveBeenCalledWith(
+			'wf-1',
+			operationContext,
+		);
+	});
 
 	test('partial keeps a permanent failure suppressed', async () => {
 		await reporter.report(makeRecord(), {

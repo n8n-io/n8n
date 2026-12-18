@@ -4,7 +4,7 @@ import {
 	createNodeLabeler,
 	deriveLoops,
 	findTriggerNode,
-	getDescendantNodeIds,
+	getTriggerReachableNodeIds,
 	GraphValidationError,
 	validateExecutableGraph,
 	type StoredWorkflowGraph,
@@ -270,7 +270,7 @@ function toStoredGraph(graph: WorkflowGraph, seededSteps: SeededSteps): StoredWo
 function validateSeededSteps(graph: WorkflowGraph, seededSteps: SeededSteps): void {
 	// The graph was validated first, so the trigger exists.
 	const trigger = findTriggerNode(graph);
-	const reachable = new Set(trigger ? getDescendantNodeIds(graph, trigger.id) : []);
+	const reachable = getTriggerReachableNodeIds(graph);
 	const loops = deriveLoops(graph);
 	const loopMemberIds = union(loops.map((loop) => loop.memberIds));
 	const name = createNodeLabeler(graph);

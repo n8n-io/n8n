@@ -2035,7 +2035,12 @@ export class WorkflowService {
 	async archive(
 		user: User,
 		workflowId: string,
-		options?: { skipArchived?: boolean; expectedChecksum?: string; publicApi?: PublicApiCaller },
+		options?: {
+			skipArchived?: boolean;
+			expectedChecksum?: string;
+			publicApi?: PublicApiCaller;
+			source?: WorkflowActionSource;
+		},
 		ctx: OperationContext = {},
 	): Promise<WorkflowEntity | undefined> {
 		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
@@ -2078,7 +2083,13 @@ export class WorkflowService {
 			versionId,
 		});
 
-		await this.workflowHistoryService.saveVersion(user, workflow, workflowId);
+		await this.workflowHistoryService.saveVersion(
+			user,
+			workflow,
+			workflowId,
+			false,
+			options?.source,
+		);
 
 		await this.workflowMutationHooks.afterWorkflowArchived(workflowId, user.id);
 
@@ -2086,6 +2097,7 @@ export class WorkflowService {
 			user,
 			workflowId,
 			publicApi: options?.publicApi ?? false,
+			source: options?.source,
 			loginId: loginIdOf(ctx),
 		});
 		await this.externalHooks.run('workflow.afterArchive', [
@@ -2099,7 +2111,7 @@ export class WorkflowService {
 	async unarchive(
 		user: User,
 		workflowId: string,
-		options?: { publicApi?: PublicApiCaller },
+		options?: { publicApi?: PublicApiCaller; source?: WorkflowActionSource },
 		ctx: OperationContext = {},
 	): Promise<WorkflowEntity | undefined> {
 		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, user, [
@@ -2120,12 +2132,19 @@ export class WorkflowService {
 
 		await this.workflowRepository.update(workflowId, { isArchived: false, versionId });
 
-		await this.workflowHistoryService.saveVersion(user, workflow, workflowId);
+		await this.workflowHistoryService.saveVersion(
+			user,
+			workflow,
+			workflowId,
+			false,
+			options?.source,
+		);
 
 		this.eventService.emit('workflow-unarchived', {
 			user,
 			workflowId,
 			publicApi: options?.publicApi ?? false,
+			source: options?.source,
 			loginId: loginIdOf(ctx),
 		});
 		await this.externalHooks.run('workflow.afterUnarchive', [

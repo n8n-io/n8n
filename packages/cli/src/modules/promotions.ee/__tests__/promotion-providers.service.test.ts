@@ -219,9 +219,13 @@ describe('PromotionProvidersService', () => {
 			await service.update('prov1', { name: 'renamed' } as UpdatePromotionProviderDto, actor);
 
 			expect(gitService.generateSshKeyPair).not.toHaveBeenCalled();
-			expect(providerRepository.updateProvider).toHaveBeenCalledWith('prov1', {
-				name: 'renamed',
-			});
+			expect(providerRepository.updateProvider).toHaveBeenCalledWith(
+				'prov1',
+				{
+					name: 'renamed',
+				},
+				{},
+			);
 			expect(providerRepository.updateProviderIfUnchanged).not.toHaveBeenCalled();
 		});
 
@@ -457,6 +461,32 @@ describe('PromotionProvidersService', () => {
 		});
 	});
 
+	describe('list', () => {
+		it('forwards pagination options and returns provider summaries without config or auth', async () => {
+			const provider = sshProvider();
+			providerRepository.listProviders.mockResolvedValue({ count: 7, data: [provider] });
+
+			const result = await service.list(10, 25);
+
+			expect(providerRepository.listProviders).toHaveBeenCalledWith({ offset: 10, limit: 25 }, {});
+			expect(result).toEqual({
+				count: 7,
+				data: [
+					{
+						id: 'prov1',
+						name: 'Deploy key',
+						type: 'git',
+						authType: 'ssh-key',
+						createdAt: provider.createdAt.toISOString(),
+						updatedAt: provider.updatedAt.toISOString(),
+					},
+				],
+			});
+			expect(result.data[0]).not.toHaveProperty('config');
+			expect(result.data[0]).not.toHaveProperty('auth');
+		});
+	});
+
 	describe('delete', () => {
 		it('emits an event after it deletes an unused provider', async () => {
 			providerRepository.findById.mockResolvedValue({
@@ -469,6 +499,7 @@ describe('PromotionProvidersService', () => {
 
 			await service.delete('prov2', actor, ctx);
 
+			expect(environmentRepository.countByProviderId).toHaveBeenCalledWith('prov2', {});
 			expect(eventService.emit).toHaveBeenCalledWith('promotion-provider-deleted', {
 				user: actor,
 				providerId: 'prov2',
@@ -496,6 +527,7 @@ describe('PromotionProvidersService', () => {
 
 			await expect(service.delete('prov1', actor)).rejects.toThrow(ConflictError);
 
+			expect(environmentRepository.countByProviderId).toHaveBeenCalledWith('prov1', {});
 			expect(providerRepository.deleteProvider).not.toHaveBeenCalled();
 			expect(eventService.emit).not.toHaveBeenCalled();
 		});

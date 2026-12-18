@@ -2171,10 +2171,22 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 				'workflow_name_lower',
 				direction,
 			);
-			return;
+		} else if (this.isNullableColumn(column)) {
+			qb.addSelect(`CASE WHEN workflow.${column} IS NULL THEN 1 ELSE 0 END`, 'workflow_null_sort')
+				.orderBy('workflow_null_sort', 'ASC')
+				.addOrderBy(`workflow.${column}`, direction);
+		} else {
+			qb.orderBy(`workflow.${column}`, direction);
 		}
 
-		qb.orderBy(`workflow.${column}`, direction);
+		// Equal values need a unique key so offset pages do not skip or repeat a row.
+		if (column !== 'id') {
+			qb.addOrderBy('workflow.id', 'ASC');
+		}
+	}
+
+	private isNullableColumn(column: string): boolean {
+		return this.metadata.findColumnWithPropertyPath(column)?.isNullable ?? false;
 	}
 
 	private applyPagination(

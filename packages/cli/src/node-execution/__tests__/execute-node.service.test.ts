@@ -2,17 +2,22 @@ import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import type { NodesConfig } from '@n8n/config';
 import { WorkflowRepository } from '@n8n/db';
-import type { User } from '@n8n/db';
+import type { Project, User } from '@n8n/db';
 import { InstanceSettings } from 'n8n-core';
 import type { INodeType, INodeTypeDescription, IRunExecutionData } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
 import { ActiveExecutions } from '@/active-executions';
-import { CredentialsFinderService, ExecutionRedactionServiceProxy } from '@n8n/backend-services';
+import {
+	CredentialsFinderService,
+	EventService,
+	ExecutionRedactionServiceProxy,
+} from '@n8n/backend-services';
 import { BadRequestError, ForbiddenError, UserError } from '@n8n/errors';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks';
 import { NodeTypes } from '@/node-types';
+import { OwnershipService } from '@/services/ownership.service';
 import { DeprecatedNodesError } from '@/errors/response-errors/deprecated-nodes.error';
 import { WorkflowRunner } from '@/workflow-runner';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
@@ -61,6 +66,8 @@ describe('ExecuteNodeService', () => {
 	const instanceSettings = mockInstance(InstanceSettings);
 	const executionRedactionServiceProxy = mockInstance(ExecutionRedactionServiceProxy);
 	const credentialsPermissionChecker = mockInstance(CredentialsPermissionChecker);
+	const eventService = mockInstance(EventService);
+	const ownershipService = mockInstance(OwnershipService);
 	const deprecatedNodesValidationService = new DeprecatedNodesValidationService(
 		logger,
 		mock<NodesConfig>({ blockDeprecated: true }),
@@ -77,6 +84,8 @@ describe('ExecuteNodeService', () => {
 		executionPersistence,
 		instanceSettings,
 		deprecatedNodesValidationService,
+		eventService,
+		ownershipService,
 	);
 
 	const user = mock<User>({ id: 'user-1' });
@@ -91,6 +100,9 @@ describe('ExecuteNodeService', () => {
 			return await Promise.resolve(workflow);
 		});
 		workflowRunner.run.mockResolvedValue('exec-1');
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'project-1', name: 'Project One', type: 'team' }),
+		);
 		activeExecutions.has.mockReturnValue(true);
 		activeExecutions.getPostExecutePromise.mockResolvedValue(undefined);
 		executionPersistence.findSingleExecution.mockResolvedValue(
@@ -234,6 +246,21 @@ describe('ExecuteNodeService', () => {
 					source: null,
 				}),
 			);
+		});
+
+		it('records the run in the audit log under the user', async () => {
+			await service.run(user, baseRequest());
+
+			expect(ownershipService.getWorkflowProjectCached).toHaveBeenCalledWith('temp-wf-1');
+			expect(eventService.emit).toHaveBeenCalledWith('workflow-executed', {
+				user: expect.objectContaining({ id: 'user-1' }),
+				workflowId: 'temp-wf-1',
+				workflowName: 'Execute node n8n-nodes-base.set',
+				executionId: 'exec-1',
+				projectId: 'project-1',
+				projectName: 'Project One',
+				source: 'assistant',
+			});
 		});
 
 		it('defaults to a single empty input item', async () => {
@@ -491,6 +518,7 @@ describe('ExecuteNodeService', () => {
 				'user-1',
 			);
 			expect(workflowRunner.run).not.toHaveBeenCalled();
+			expect(eventService.emit).not.toHaveBeenCalled();
 			expect(result).toEqual({
 				status: 'error',
 				error: {

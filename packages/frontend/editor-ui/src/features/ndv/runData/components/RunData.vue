@@ -40,8 +40,8 @@ import {
 	MAX_DISPLAY_DATA_SIZE_SCHEMA_VIEW,
 	NODE_TYPES_EXCLUDED_FROM_OUTPUT_NAME_APPEND,
 	RUN_DATA_DEFAULT_PAGE_SIZE,
-	VIEWS,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { DUMMY_PIN_DATA } from '@/app/constants/samples';
 
 import BinaryDataDisplay from './BinaryDataDisplay.vue';

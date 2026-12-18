@@ -4,7 +4,7 @@
  * read-only live view that opens the browser tab, and a stop button. A finished task stays, with
  * no browser, until its result reaches the assistant.
  */
-import { N8nText, N8nIcon, N8nIconButton, type IconName } from '@n8n/design-system';
+import { N8nText, N8nIcon, N8nIconButton, N8nSpinner, type IconName } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, inject } from 'vue';
 
@@ -16,9 +16,13 @@ import { CloudBrowserTasksKey, type CloudBrowserTask } from '../composables/useC
 import { useThread } from '../instanceAi.store';
 
 const i18n = useI18n();
-// The new assistant-agent view has no cloud browser tasks or thread yet, so skip the thread there.
 const tasks = inject(CloudBrowserTasksKey, undefined);
-const thread = tasks ? useThread() : undefined;
+// The Assistant agent view stops a task through its own API. The v1 view uses the thread store.
+const stopCloudBrowserTask = inject<((taskId: string) => void) | undefined>(
+	'stopCloudBrowserTask',
+	undefined,
+);
+const thread = tasks && !stopCloudBrowserTask ? useThread() : undefined;
 const liveViews = inject(CloudBrowserLiveViewsKey, undefined);
 const openCloudBrowserTab = inject<((taskId: string) => void) | undefined>(
 	'openCloudBrowserTab',
@@ -26,13 +30,10 @@ const openCloudBrowserTab = inject<((taskId: string) => void) | undefined>(
 );
 
 // The same icons as the Tasks section of the panel.
-const stateIcons: Record<
-	CloudBrowserTask['state'],
-	{ icon: IconName; spin: boolean; className: string }
-> = {
-	running: { icon: 'spinner', spin: true, className: 'runningIcon' },
-	done: { icon: 'circle-check', spin: false, className: 'doneIcon' },
-	failed: { icon: 'circle-x', spin: false, className: 'failedIcon' },
+const stateIcons: Record<CloudBrowserTask['state'], { icon: IconName; className: string }> = {
+	running: { icon: 'spinner', className: 'runningIcon' },
+	done: { icon: 'circle-check', className: 'doneIcon' },
+	failed: { icon: 'circle-x', className: 'failedIcon' },
 };
 
 // A running task the instance no longer runs (for example after a restart) is not shown.
@@ -56,6 +57,11 @@ const rows = computed(() =>
 		}),
 );
 
+function stopTask(taskId: string) {
+	if (stopCloudBrowserTask) stopCloudBrowserTask(taskId);
+	else void thread?.cancelBackgroundTask(taskId);
+}
+
 function subtitleOf(task: CloudBrowserTask): string {
 	if (task.state === 'done') return i18n.baseText('instanceAi.cloudBrowser.doneWaitingToSend');
 	if (task.state === 'failed') return i18n.baseText('instanceAi.cloudBrowser.failedWaitingToSend');
@@ -64,7 +70,9 @@ function subtitleOf(task: CloudBrowserTask): string {
 	if (view?.status === 'live' && view.userHasTakenOver) {
 		return i18n.baseText('instanceAi.cloudBrowser.youHaveControl');
 	}
-	if (task.userAction) return i18n.baseText('instanceAi.cloudBrowser.needsYou');
+	if (task.userAction || task.waitsForApproval) {
+		return i18n.baseText('instanceAi.cloudBrowser.needsYou');
+	}
 	if (view?.status === 'live') return i18n.baseText('instanceAi.cloudBrowser.working');
 	if (view?.status === 'disconnected') return i18n.baseText('instanceAi.cloudBrowser.disconnected');
 	return i18n.baseText('instanceAi.cloudBrowser.opening');
@@ -88,9 +96,15 @@ function subtitleOf(task: CloudBrowserTask): string {
 			>
 				<div :class="$style.header">
 					<span :class="$style.titleLine" aria-hidden="true">
+						<N8nSpinner
+							v-if="task.state === 'running'"
+							type="dots"
+							:class="$style[stateIcon.className]"
+							size="small"
+						/>
 						<N8nIcon
+							v-else
 							:icon="stateIcon.icon"
-							:spin="stateIcon.spin"
 							:class="$style[stateIcon.className]"
 							size="small"
 						/>
@@ -109,7 +123,7 @@ function subtitleOf(task: CloudBrowserTask): string {
 							:aria-label="i18n.baseText('instanceAi.cloudBrowser.stop')"
 							:title="i18n.baseText('instanceAi.cloudBrowser.stop')"
 							data-test-id="instance-ai-cloud-browser-stop"
-							@click="thread?.cancelBackgroundTask(task.taskId)"
+							@click="stopTask(task.taskId)"
 						/>
 					</span>
 				</div>

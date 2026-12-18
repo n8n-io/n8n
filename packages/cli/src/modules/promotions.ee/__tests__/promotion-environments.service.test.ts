@@ -1,7 +1,13 @@
 import type { CreatePromotionEnvironmentDto, UpdatePromotionEnvironmentDto } from '@n8n/api-types';
 import { LockService, type Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
-import type { OperationContext, ProjectRepository, TransactionRunner, User } from '@n8n/db';
+import type {
+	OperationContext,
+	Project,
+	ProjectRepository,
+	TransactionRunner,
+	User,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { SecurityContext } from '@n8n/permissions';
 import type { InstanceSettings } from 'n8n-core';
@@ -11,7 +17,7 @@ import path from 'node:path';
 import type { MockedFunction } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { ConflictError, ForbiddenError, LockedError } from '@n8n/errors';
+import { ConflictError, ForbiddenError, LockedError, NotFoundError } from '@n8n/errors';
 import { userHasScopes } from '@/permissions.ee/check-access';
 import type { Publisher } from '@n8n/backend-services';
 
@@ -24,9 +30,11 @@ import { PromotionCheckoutCleanupService } from '../promotion-checkout-cleanup.s
 import { PromotionEnvironmentLockService } from '../promotion-environment-lock.service';
 import { PromotionEnvironmentsService } from '../promotion-environments.service';
 import type { PromotionProvidersService } from '../promotion-providers.service';
+import type { PromotionReviewGateService } from '../promotion-review-gate.service';
 import type { PromotionSettingsService } from '../promotion-settings.service';
 import { PromotionWorkingDirectoryService } from '../promotion-working-directory.service';
 import type { PromotionsGitService } from '../promotions-git.service';
+import type { PromotionsService } from '../promotions.service';
 import { holdEnvironmentLock } from './utils/environment-lock';
 
 vi.mock('@/permissions.ee/check-access');
@@ -51,6 +59,8 @@ describe('PromotionEnvironmentsService', () => {
 	});
 	const eventService = mock<EventService>();
 	const settingsService = mock<PromotionSettingsService>();
+	const promotionsService = mock<PromotionsService>();
+	const reviewGate = mock<PromotionReviewGateService>();
 	const actor = mock<User>({ id: 'user-1' });
 	const logger = mock<Logger>();
 	logger.scoped.mockReturnValue(logger);
@@ -112,6 +122,7 @@ describe('PromotionEnvironmentsService', () => {
 		reviewRepository.closeOpenByEnvironmentId.mockResolvedValue(0);
 		settingsService.isProjectEnvironmentsEnabled.mockResolvedValue(true);
 		linkRepository.findLinksByEnvironmentIds.mockResolvedValue([]);
+		linkRepository.lockProjectIdsForEnvironmentDelete.mockResolvedValue([]);
 
 		n8nFolder = await mkdtemp(path.join(tmpdir(), 'n8n-promotions-environments-'));
 		workingDirectory = new PromotionWorkingDirectoryService(mock<InstanceSettings>({ n8nFolder }));
@@ -131,11 +142,14 @@ describe('PromotionEnvironmentsService', () => {
 				publisher,
 				mock<InstanceSettings>({ isMultiMain: true }),
 			),
+			environmentLock,
 			reviewRepository,
 			txRunner,
 			logger,
 			eventService,
 			settingsService,
+			promotionsService,
+			reviewGate,
 		);
 	});
 
@@ -653,8 +667,66 @@ describe('PromotionEnvironmentsService', () => {
 		});
 	});
 
+	describe('list', () => {
+		it('forwards offset, limit, and filter to the repository and returns environment summaries', async () => {
+			const env = environment();
+			const providerSummary = {
+				id: env.provider.id,
+				name: env.provider.name,
+				type: env.provider.type,
+				authType: env.provider.authType,
+				createdAt: env.provider.createdAt.toISOString(),
+				updatedAt: env.provider.updatedAt.toISOString(),
+			};
+			environmentRepository.listEnvironments.mockResolvedValueOnce({ count: 5, data: [env] });
+			linkRepository.findLinksByEnvironmentIds.mockResolvedValueOnce([
+				{ environmentId: env.id, projectId: 'proj-1', projectName: 'Core' },
+			]);
+			providersService.toSummary.mockReturnValueOnce(providerSummary);
+
+			const filter = {
+				scope: 'projects' as const,
+				direction: 'promote' as const,
+				providerId: 'prov1',
+			};
+			const result = await service.list(2, 10, filter);
+
+			expect(environmentRepository.listEnvironments).toHaveBeenCalledWith(
+				{ offset: 2, limit: 10, filter },
+				{},
+			);
+			expect(result).toEqual({
+				count: 5,
+				data: [
+					{
+						id: env.id,
+						name: env.name,
+						scope: env.scope,
+						remote: { schemaVersion: 1, remoteUrl: 'git@github.com:o/r.git' },
+						provider: providerSummary,
+						projects: [{ id: 'proj-1', name: 'Core' }],
+						direction: 'promote',
+						settings: env.settings,
+						createdAt: env.createdAt.toISOString(),
+						updatedAt: env.updatedAt.toISOString(),
+					},
+				],
+			});
+		});
+	});
+
 	describe('project links', () => {
 		const user = mock<User>({ id: 'u1' });
+		const applyEnvironment = () =>
+			({
+				...environment(),
+				direction: 'apply',
+				settings: { schemaVersion: 1, branchName: 'main' },
+			}) as PromotionEnvironment;
+
+		beforeEach(() => {
+			projectRepository.findOneBy.mockResolvedValue(mock<Project>({ id: 'p1', type: 'team' }));
+		});
 
 		it('rejects linking a project the caller cannot edit', async () => {
 			userHasScopesMock.mockResolvedValue(false);
@@ -663,7 +735,22 @@ describe('PromotionEnvironmentsService', () => {
 				service.addProject({ user, environmentId: ENVIRONMENT_ID, projectId: 'p1' }),
 			).rejects.toThrow(ForbiddenError);
 			expect(projectRepository.findOneBy).not.toHaveBeenCalled();
+			expect(promotionsService.moveProjectToProjectEnvironment).not.toHaveBeenCalled();
 			expect(linkRepository.linkProject).not.toHaveBeenCalled();
+		});
+
+		it('reports not found when the environment or project is deleted before the link is saved', async () => {
+			environmentRepository.findByIdWithProvider.mockResolvedValue(applyEnvironment());
+			linkRepository.findForProject.mockResolvedValue(null);
+			linkRepository.findProjectIdsByEnvironment.mockResolvedValue([]);
+			linkRepository.linkProject.mockResolvedValue(null);
+			promotionsService.requireSingleRepositoryProject.mockImplementation(
+				async (_environmentId, _projectId, _signal, saveLink) => await saveLink(),
+			);
+
+			await expect(
+				service.addProject({ user, environmentId: ENVIRONMENT_ID, projectId: 'p1' }),
+			).rejects.toThrow(NotFoundError);
 		});
 
 		it('rejects unlinking a project the caller cannot edit', async () => {
@@ -675,15 +762,8 @@ describe('PromotionEnvironmentsService', () => {
 			expect(linkRepository.unlinkProject).not.toHaveBeenCalled();
 		});
 
-		it('does nothing when the project has no link', async () => {
-			linkRepository.findForProject.mockResolvedValue(null);
-
-			await service.removeProject({ user, environmentId: ENVIRONMENT_ID, projectId: 'p1' });
-
-			expect(linkRepository.unlinkProject).not.toHaveBeenCalled();
-		});
-
 		it('reports a conflict when the link moves to another environment mid-delete', async () => {
+			environmentRepository.findByIdWithProvider.mockResolvedValue(applyEnvironment());
 			linkRepository.findForProject
 				.mockResolvedValueOnce({ projectId: 'p1', environmentId: ENVIRONMENT_ID } as never)
 				.mockResolvedValueOnce({ projectId: 'p1', environmentId: 'other' } as never);
@@ -695,6 +775,7 @@ describe('PromotionEnvironmentsService', () => {
 		});
 
 		it('succeeds when another request removed the link first', async () => {
+			environmentRepository.findByIdWithProvider.mockResolvedValue(applyEnvironment());
 			linkRepository.findForProject
 				.mockResolvedValueOnce({ projectId: 'p1', environmentId: ENVIRONMENT_ID } as never)
 				.mockResolvedValueOnce(null);

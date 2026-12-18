@@ -29,6 +29,8 @@ export interface CloudBrowserTask {
 	 * only when the step is to sign in.
 	 */
 	userAction?: { reason: string; isLoginRequest?: boolean };
+	/** Set while the task waits for an answer in the chat, for example to allow a site. */
+	waitsForApproval?: boolean;
 }
 
 export const CloudBrowserTasksKey: InjectionKey<ComputedRef<CloudBrowserTask[]>> =

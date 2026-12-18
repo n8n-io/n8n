@@ -40,7 +40,7 @@ import {
 } from 'n8n-workflow';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import { v4 as uuid } from 'uuid';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { hostMetadataExecutionId } from '../types/agent-queued-message';
 import type { ActiveExecutions } from '@/active-executions';

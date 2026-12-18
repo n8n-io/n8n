@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AgentChatMode } from '@n8n/api-types';
+import type { AgentChatMode, AgentConfigValidationIssue } from '@n8n/api-types';
 import { N8nIconButton, N8nTooltip, TOOLTIP_DELAY_MS } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
@@ -20,6 +20,7 @@ import type {
 	AgentUsageUpdate,
 	AgentSendToAssistantEvent,
 	AgentJsonConfig,
+	AgentPreviewPrompt,
 	AgentResource,
 } from '../types';
 import type { BudgetAmountField } from '../utils/budget-config';
@@ -53,13 +54,14 @@ const props = withDefaults(
 		connectedTriggers: string[];
 		isOpen: boolean;
 		overlay?: boolean;
-		inline?: boolean;
-		closable?: boolean;
 		placeholder?: string;
 		effectiveSessionId?: string;
 		newSession?: boolean;
-		initialPrompt?: string;
+		initialPrompt?: AgentPreviewPrompt;
 		showTestScenarios?: boolean;
+		scheduleTestDisabledReason?: string;
+		scheduleTestValidationIssues?: AgentConfigValidationIssue[];
+		scheduleTestRunning?: boolean;
 		canSendToAssistant?: boolean;
 		dismissedFixToolCallIds?: string[];
 		canDeleteSession?: boolean;
@@ -97,6 +99,8 @@ const emit = defineEmits<{
 	'open-build': [];
 	'send-to-assistant': [event?: AgentSendToAssistantEvent];
 	'initial-consumed': [];
+	'schedule-test-run-again': [taskId: string];
+	'schedule-test-chat': [];
 	'message-sent': [];
 	'first-user-message': [text: string | undefined];
 }>();
@@ -124,7 +128,7 @@ const {
 const previewChatPage = useTemplateRef<InstanceType<typeof AgentTestChatPage>>('previewChatPage');
 const storedLayout = useStorage<string>('N8N_AGENT_PREVIEW_LAYOUT', PreviewLayout.Docked);
 const layout = computed<PreviewLayout>(() =>
-	!props.inline && !props.overlay && storedLayout.value === PreviewLayout.Fullpage
+	!props.overlay && storedLayout.value === PreviewLayout.Fullpage
 		? PreviewLayout.Fullpage
 		: PreviewLayout.Docked,
 );
@@ -203,7 +207,6 @@ function handleEscapeKey(event: KeyboardEvent) {
 
 	if (
 		!props.isOpen ||
-		(props.inline && !props.closable) ||
 		dock.value?.contains(event.target as Node) !== true ||
 		(event.target instanceof Element && event.target.closest('[role="dialog"]') !== null)
 	) {
@@ -233,7 +236,6 @@ defineExpose({ clearBudgetStops });
 			$style.dock,
 			{
 				[$style.open]: props.isOpen,
-				[$style.inline]: props.inline,
 				[$style.overlay]: props.overlay,
 			},
 		]"
@@ -306,7 +308,7 @@ defineExpose({ clearBudgetStops });
 						:can-delete-session="props.canDeleteSession"
 						:is-deleting-session="props.isDeletingSession"
 						:is-full-width="layout === PreviewLayout.Fullpage"
-						:hide-layout-toggle="props.inline || props.overlay"
+						:hide-layout-toggle="props.overlay"
 						:is-lang-smith-export-enabled="isLangSmithExportEnabled"
 						:is-exporting="isExporting"
 						:get-conversation-markdown="getConversationMarkdown"
@@ -316,7 +318,6 @@ defineExpose({ clearBudgetStops });
 						@delete-session="requestActiveSessionDeletion"
 					/>
 					<KeyboardShortcutTooltip
-						v-if="!props.inline || props.closable"
 						placement="bottom"
 						:label="i18n.baseText('agents.builder.preview.close.ariaLabel')"
 						:shortcut="{ metaKey: false, shiftKey: false, keys: ['esc'] }"
@@ -333,13 +334,11 @@ defineExpose({ clearBudgetStops });
 					</KeyboardShortcutTooltip>
 				</div>
 			</header>
-			<slot name="sub-header" />
 
 			<AgentTestChatPage
 				ref="previewChatPage"
 				:visible="props.isOpen"
 				:placeholder="props.placeholder"
-				:composer-height="props.inline ? 'var(--agent-builder-composer-height)' : undefined"
 				:initialized="props.initialized"
 				:project-id="props.projectId"
 				:agent-id="props.agentId"
@@ -350,6 +349,9 @@ defineExpose({ clearBudgetStops });
 				:new-session="props.newSession"
 				:initial-prompt="props.initialPrompt"
 				:show-test-scenarios="props.showTestScenarios"
+				:schedule-test-disabled-reason="props.scheduleTestDisabledReason"
+				:schedule-test-validation-issues="props.scheduleTestValidationIssues"
+				:schedule-test-running="props.scheduleTestRunning"
 				:can-send-to-assistant="props.canSendToAssistant"
 				:dismissed-fix-tool-call-ids="props.dismissedFixToolCallIds"
 				:before-send="props.beforeSend"
@@ -363,6 +365,8 @@ defineExpose({ clearBudgetStops });
 				@open-build="emit('open-build')"
 				@send-to-assistant="emit('send-to-assistant', $event)"
 				@initial-consumed="emit('initial-consumed')"
+				@schedule-test-run-again="emit('schedule-test-run-again', $event)"
+				@schedule-test-chat="emit('schedule-test-chat')"
 				@message-sent="emit('message-sent')"
 				@new-session="emit('new-session')"
 				@first-user-message="emit('first-user-message', $event)"
@@ -376,8 +380,8 @@ defineExpose({ clearBudgetStops });
 				<template v-if="$slots['above-input']" #above-input>
 					<slot name="above-input" />
 				</template>
-				<template v-if="$slots['composer-start']" #composer-start>
-					<slot name="composer-start" />
+				<template v-if="$slots['composer-header']" #composer-header>
+					<slot name="composer-header" />
 				</template>
 				<template v-if="$slots['composer-footer']" #composer-footer>
 					<slot name="composer-footer" />
@@ -426,16 +430,6 @@ defineExpose({ clearBudgetStops });
 	@media (prefers-reduced-motion: reduce) {
 		transition: none;
 		will-change: auto;
-	}
-}
-.inline {
-	.dockInner {
-		transform: none;
-		transition: none;
-		border-left: 0;
-	}
-	&:not(.open) {
-		visibility: hidden;
 	}
 }
 

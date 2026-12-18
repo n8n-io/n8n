@@ -24,6 +24,14 @@ export type AgentBackgroundJobsUpdated = {
 	};
 };
 
+export type AgentCloudBrowserWindowChanged = {
+	type: 'agentCloudBrowserWindowChanged';
+	data: {
+		/** The thread of the browser session. For a background job, the job's own thread. */
+		threadId: string;
+	};
+};
+
 export type AgentUpdated = {
 	type: 'agentUpdated';
 	data: {
@@ -55,5 +63,6 @@ export type AgentsPushMessage =
 	| AgentExecutionUpdated
 	| AgentUpdated
 	| AgentBackgroundJobsUpdated
+	| AgentCloudBrowserWindowChanged
 	| AgentThreadTitleUpdated
 	| AgentMessageQueueUpdated;

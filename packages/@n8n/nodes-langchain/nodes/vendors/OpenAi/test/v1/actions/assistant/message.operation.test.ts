@@ -8,6 +8,7 @@ import { AgentExecutor } from '@langchain/classic/agents';
 import { OpenAI as OpenAIClient } from 'openai';
 import type { Mocked } from 'vitest';
 
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 import * as messageOperation from '../../../../v1/actions/assistant/message.operation';
 
 vi.mock('openai');
@@ -85,10 +86,11 @@ describe('OpenAI assistant message operation', () => {
 		await messageOperation.execute.call(ctx, 0);
 
 		expect(ctx.getCredentials).toHaveBeenCalledWith('openAiApi');
+		await expectFetchReachesBoundedFetch(MockedOpenAIClient, mockedAiClientFetch);
 		expect(MockedOpenAIClient).toHaveBeenCalledWith(
 			expect.objectContaining({
 				apiKey: 'test-openai-key',
-				fetch: mockedAiClientFetch,
+				fetch: expect.any(Function),
 			}),
 		);
 	});

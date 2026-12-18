@@ -115,7 +115,7 @@ it('explains why the changes cannot be read and loads them again on retry', asyn
 	expect(await findAllByTestId('promotion-preview-card')).not.toHaveLength(0);
 });
 
-it('explains that the changes cannot be listed when a manifest cannot be read', async () => {
+it('explains that the changes cannot be listed when the package files cannot be read', async () => {
 	vi.mocked(api.getPromotionReviewChanges).mockResolvedValue(
 		reviewChanges({ resources: [], dependencies: [], warnings: ['headManifestUnreadable'] }),
 	);
@@ -125,7 +125,7 @@ it('explains that the changes cannot be listed when a manifest cannot be read', 
 	// The admin saw no changes, so the inbox does not offer approve.
 	expect(emitted().state.at(-1)).toEqual([{ status: 'unavailable' }]);
 	expect(getByTestId('promotion-review-warning')).toHaveTextContent(
-		"The package manifest in this review can't be read, so n8n can't list the changes.",
+		"The package files in this review can't be read, so n8n can't list the changes.",
 	);
 	// An empty list here does not mean that the review changes nothing.
 	expect(queryByTestId('promotion-review-empty')).not.toBeInTheDocument();

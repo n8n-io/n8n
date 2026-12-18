@@ -1,6 +1,7 @@
 import type { AgentImportIssue } from './entities/agent/agent-import.types';
 import type {
 	ImportedAgentChannel,
+	AgentJsonSkillConfig,
 	PolicyViolation,
 	ImportedSkillSummary,
 	SkillImportCounts,
@@ -32,6 +33,7 @@ import type {
 	WorkflowArchiveForbidden,
 	WorkflowConflict,
 	WorkflowFolderConflict,
+	WorkflowWriteForbidden,
 } from './entities/workflow/workflow-import.types';
 import type {
 	WorkflowPublishingOutcome,
@@ -346,15 +348,16 @@ export type ImportRequest = {
 	ImportTagProperties;
 
 /**
- * Only promotions can leave a credential unresolved. A public import request with this option
- * does not compile.
+ * Only promotions can leave a credential unresolved or leave projects out. A public import
+ * request with one of these options does not compile.
  */
-type WithoutUnresolvedCredentials = {
+type PromotionOnlyOptions = {
 	allowUnresolvedCredentialIds?: never;
+	excludedProjectIds?: never;
 };
 
 export type ImportPackageRequest = ImportRequest &
-	WithoutUnresolvedCredentials & {
+	PromotionOnlyOptions & {
 		packageBuffer: Buffer;
 	};
 
@@ -416,7 +419,7 @@ export type ImportSelectionRequest = {
 } & PromotionLayoutProperties;
 
 export type ImportPackageSelectionRequest = ImportSelectionRequest &
-	WithoutUnresolvedCredentials & {
+	PromotionOnlyOptions & {
 		packageBuffer: Buffer;
 	};
 
@@ -467,6 +470,13 @@ export type PromotionLayoutProperties = {
 	 * finds, by id or by name, is used. Promotions match by id only.
 	 */
 	allowUnresolvedCredentialIds?: string[];
+	/** The package projects that the import leaves out. Omitted means none. */
+	excludedProjectIds?: ReadonlySet<string>;
+	/**
+	 * The scope that an import into an existing project needs. Omitted means `project:update`.
+	 * A project Apply uses `promotions:apply`, so that the "Who can apply" setting decides.
+	 */
+	projectWriteScope?: 'project:update' | 'promotions:apply';
 };
 
 export type ResolvedImportRequest = ImportRequest & ResolvedImportFolderProperties;
@@ -532,7 +542,7 @@ export interface ImportContext {
 export type ImportPackageEventOptions = Required<ImportCredentialProperties> &
 	Omit<ImportWorkflowProperties, 'idPolicy' | 'publishingPolicy'> &
 	ImportProjectProperties &
-	ResolvedImportFolderProperties &
+	Omit<ResolvedImportFolderProperties, 'excludedProjectIds'> &
 	ImportDataTableProperties &
 	ImportVariableProperties &
 	ImportTagProperties & {
@@ -664,6 +674,7 @@ export interface ImportedWorkflowSummary {
 }
 
 export interface ImportedAgentSummary {
+	skillRefs?: AgentJsonSkillConfig[];
 	sourceAgentId: string;
 	localId: string;
 	name: string;
@@ -752,6 +763,7 @@ export type BlockingIssue =
 	| ({ type: 'workflow-id-conflict' } & WorkflowIdConflict)
 	| ({ type: 'workflow-folder-conflict' } & WorkflowFolderConflict)
 	| ({ type: 'workflow-archive-forbidden' } & WorkflowArchiveForbidden)
+	| ({ type: 'workflow-write-forbidden' } & WorkflowWriteForbidden)
 	| {
 			type: 'credential-unresolved';
 			kind: 'not_found' | 'unknown_type' | 'source_not_found' | 'type_mismatch';
@@ -772,6 +784,10 @@ export type BlockingIssue =
 	| ({ type: 'workflow-removal-forbidden' } & WorkflowRemovalFailure)
 	| ({ type: 'workflow-removal-conflict' } & WorkflowRemovalConflict)
 	| ({ type: 'folder-removal-forbidden' } & FolderRemovalFailure)
+	| ({
+			type: 'folder-write-forbidden';
+			usedBy: PackageRequirementConsumer[];
+	  } & FolderWriteForbidden)
 	| ({
 			type: 'data-table-unresolved';
 			usedBy: PackageRequirementConsumer[];
@@ -846,6 +862,14 @@ export interface FolderRemovalFailure {
 	folderId: string;
 	name: string;
 	projectId: string;
+}
+
+/** A folder that the import must create or change, but the user's project role does not allow it. */
+export interface FolderWriteForbidden {
+	sourceFolderId: string;
+	name: string;
+	projectId: string;
+	action: 'create' | 'update';
 }
 
 /**

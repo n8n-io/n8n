@@ -1,3 +1,5 @@
+import type { TokenUsage } from './agent';
+
 /** Input provided to every eval function. */
 export interface EvalInput {
 	/** The prompt sent to the agent. */
@@ -29,7 +31,7 @@ export interface EvalScore {
 }
 
 /** Callable function bound to the judge model for LLM-as-judge evals. */
-export type JudgeFn = (prompt: string) => Promise<{ text: string }>;
+export type JudgeFn = (prompt: string) => Promise<{ text: string; usage?: TokenUsage }>;
 
 /** Context passed to an LLM-as-judge handler. */
 export interface JudgeInput extends EvalInput {

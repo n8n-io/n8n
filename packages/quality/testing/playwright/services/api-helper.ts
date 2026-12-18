@@ -4,6 +4,7 @@ import type {
 	InstanceAiEnsureThreadResponse,
 	InstanceAiPermissions,
 	InstanceAiAdminSettingsUpdateRequest,
+	InstanceAiApprovalMode,
 	InstanceAiThreadInfo,
 } from '@n8n/api-types';
 import { request, type APIRequestContext, type Page } from '@playwright/test';
@@ -22,6 +23,7 @@ import { AgentApiHelper } from './agent-api-helper';
 import { CommunityPackagesApiHelper } from './community-packages-api-helper';
 import { DataTableApiHelper } from './data-table-api-helper';
 import { DynamicCredentialApiHelper } from './dynamic-credential-api-helper';
+import { ExecutionLimitsApiHelper } from './execution-limits-api-helper';
 import { ExternalSecretsApiHelper } from './external-secrets-api-helper';
 import { InstanceAiApiHelper } from './instance-ai-api-helper';
 import { McpApiHelper } from './mcp-api-helper';
@@ -99,6 +101,7 @@ export class ApiHelpers {
 	nodeParameters: NodeParameterApiHelper;
 	communityPackages: CommunityPackagesApiHelper;
 	promotions: PromotionsApiHelper;
+	executionLimits: ExecutionLimitsApiHelper;
 
 	publicApi: PublicApiHelper;
 
@@ -133,6 +136,7 @@ export class ApiHelpers {
 		this.nodeParameters = new NodeParameterApiHelper(this);
 		this.communityPackages = new CommunityPackagesApiHelper(this);
 		this.promotions = new PromotionsApiHelper(this);
+		this.executionLimits = new ExecutionLimitsApiHelper(this);
 
 		this.publicApi = new PublicApiHelper(this);
 	}
@@ -532,6 +536,18 @@ export class ApiHelpers {
 		if (!response.ok()) {
 			throw new TestError(
 				`PUT /rest/assistant/settings failed (${response.status()}): ${await response.text()}`,
+			);
+		}
+	}
+
+	/** Saves the approval mode of the current user. A user without a saved mode runs in Auto. */
+	async setInstanceAiApprovalMode(approvalMode: InstanceAiApprovalMode): Promise<void> {
+		const response = await this.request.put('/rest/assistant/preferences', {
+			data: { approvalMode },
+		});
+		if (!response.ok()) {
+			throw new TestError(
+				`PUT /rest/assistant/preferences failed (${response.status()}): ${await response.text()}`,
 			);
 		}
 	}

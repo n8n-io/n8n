@@ -36,7 +36,9 @@ const emit = defineEmits<{
 	'update:required': [projectId: string, required: boolean];
 }>();
 
-const tableOptions = defineModel<TableOptions>('tableOptions', { default: () => ({}) });
+const tableOptions = defineModel<TableOptions>('tableOptions', {
+	default: () => ({ page: 0, itemsPerPage: 10, sortBy: [] }),
+});
 
 const i18n = useI18n();
 
@@ -53,12 +55,12 @@ const approvalOptions = computed<Array<SelectOptionBase<ApprovalOption>>>(() => 
 	{
 		value: 'notRequired',
 		label: i18n.baseText('settings.reviewPolicy.projects.option.notRequired'),
-		icon: 'lock-unlocked',
+		icon: { type: 'icon', value: 'lock-unlocked' },
 	},
 	{
 		value: 'required',
 		label: i18n.baseText('settings.reviewPolicy.projects.option.required'),
-		icon: 'lock',
+		icon: { type: 'icon', value: 'lock' },
 	},
 ]);
 

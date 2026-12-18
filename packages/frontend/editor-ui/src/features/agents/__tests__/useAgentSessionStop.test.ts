@@ -49,6 +49,18 @@ describe('useAgentSessionStop', () => {
 		expect(showErrorMock).not.toHaveBeenCalled();
 	});
 
+	it('uses the child agent ID when stopping a child session', async () => {
+		const session = useAgentSessionStop('project-1', 'parent-agent');
+
+		await expect(session.stop('child-thread', 'child-agent')).resolves.toBe(true);
+		expect(stopSessionMock).toHaveBeenCalledExactlyOnceWith(
+			restApiContext,
+			'project-1',
+			'child-agent',
+			'child-thread',
+		);
+	});
+
 	it('checks execute permission when the user selects Stop', async () => {
 		const session = useAgentSessionStop('project-1', 'agent-1');
 		canExecute.value = false;

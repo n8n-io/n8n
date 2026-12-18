@@ -2,10 +2,10 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import type { McpWorkflow } from '../../mcp.types';
-import type { UserAction } from '@n8n/design-system';
+import type { ActionDropdownItem } from '@n8n/design-system';
 import type { TableHeader, TableOptions } from '@n8n/design-system/legacy';
 import {
-	N8nActionToggle,
+	N8nActionDropdown,
 	N8nButton,
 	N8nIcon,
 	N8nLink,
@@ -131,18 +131,18 @@ const tableHeaders = ref<Array<TableHeader<McpWorkflow>>>([
 	},
 ]);
 
-const getAvailableActions = (workflow: McpWorkflow): Array<UserAction<McpWorkflow>> => {
+const getAvailableActions = (workflow: McpWorkflow): Array<ActionDropdownItem<string>> => {
 	const permissions = getResourcePermissions(workflow.scopes);
 
 	return [
 		{
 			label: i18n.baseText('settings.mcp.workflows.table.action.removeMCPAccess'),
-			value: 'removeFromMCP',
+			id: 'removeFromMCP',
 			disabled: !permissions.workflow.update,
 		},
 		{
 			label: i18n.baseText('settings.mcp.workflows.table.action.updateDescription'),
-			value: 'updateDescription',
+			id: 'updateDescription',
 			disabled: !permissions.workflow.update,
 		},
 	];
@@ -186,6 +186,7 @@ const onConnectClick = () => {
 				:page-sizes="[10, 25, 50]"
 				:show-select="itemsLength > 0"
 				:item-selectable="isRowSelectable"
+				:row-label="(workflow: McpWorkflow) => workflow.name"
 				@update:options="emit('update:options', $event)"
 			>
 				<template v-if="itemsLength === 0" #cover>
@@ -274,14 +275,13 @@ const onConnectClick = () => {
 					</N8nTooltip>
 				</template>
 				<template #[`item.actions`]="{ item }">
-					<N8nActionToggle
-						:class="$style['action-toggle']"
-						data-test-id="mcp-workflow-action-toggle"
-						placement="bottom"
-						:actions="getAvailableActions(item)"
-						theme="dark"
-						@action="onWorkflowAction($event, item)"
-					/>
+					<span data-test-id="mcp-workflow-action-toggle">
+						<N8nActionDropdown
+							placement="bottom"
+							:items="getAvailableActions(item)"
+							@select="onWorkflowAction($event, item)"
+						/>
+					</span>
 				</template>
 			</N8nDataTableServer>
 			<N8nSelectedItemsInfo

@@ -26,6 +26,7 @@ import type { ProjectListItem } from '@/features/collaboration/projects/projects
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
 import { VARIABLE_MODAL_KEY } from '@/features/settings/environments.ee/environments.constants';
 import { useTagsStore } from '@/features/shared/tags/tags.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
@@ -36,7 +37,9 @@ const {
 	createSelfHealingChatHandoff,
 	createAppAssistantHandoff,
 	createMcpServerAssistantHandoff,
+	openSkill,
 } = vi.hoisted(() => ({
+	openSkill: vi.fn(),
 	openDocumentStores: new Map<string, { mergeSettings: ReturnType<typeof vi.fn> }>(),
 	offerToExposeAllWorkflows: vi.fn(),
 	createSelfHealingChatHandoff: vi.fn(),
@@ -44,6 +47,7 @@ const {
 	createMcpServerAssistantHandoff: vi.fn(),
 }));
 
+vi.mock('@/features/shared/skills/openSkill', () => ({ openSkill }));
 vi.mock('@/features/ai/instanceAi/composables/useSelfHealingChatHandoff', () => ({
 	useSelfHealingChatHandoff: createSelfHealingChatHandoff,
 }));
@@ -281,10 +285,13 @@ describe('registerShellCapabilities', () => {
 		it('reads and sets the project that the shell shows', () => {
 			const projectsStore = mockedStore(useProjectsStore);
 			const project = mock<Project>({ id: 'project-1' });
+			const personal = mock<Project>({ id: 'personal-1', type: 'personal' });
 			projectsStore.currentProject = project;
+			projectsStore.personalProject = personal;
 			const context = capabilityRegistry.use(capabilities.projectContext);
 
 			expect(context.currentProject()).toBe(project);
+			expect(context.personalProject?.()).toBe(personal);
 
 			const changed = mock<Project>({ id: 'project-1', name: 'Renamed' });
 			context.setCurrentProject(changed);
@@ -413,6 +420,15 @@ describe('registerShellCapabilities', () => {
 		});
 	});
 
+	describe('Assistant usage availability', () => {
+		it.each([true, false])('reads %j from the Assistant settings', (canViewUsage) => {
+			registerShellCapabilities();
+			mockedStore(useInstanceAiSettingsStore).canViewUsage = canViewUsage;
+
+			expect(capabilityRegistry.use(capabilities.assistantUsageAvailable)()).toBe(canViewUsage);
+		});
+	});
+
 	describe('tag names', () => {
 		it('reads the names from the tags store', () => {
 			registerShellCapabilities();
@@ -526,6 +542,53 @@ describe('registerShellCapabilities', () => {
 			await expect(retry).rejects.toThrow('offline');
 			expect(nodeTypesStore.loadNodeTypesIfNotLoaded).toHaveBeenCalledTimes(1);
 			expect(credentialsStore.fetchCredentialTypes).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	describe('skillPicker', () => {
+		it('opens the skill modal of the agent builder for the target', async () => {
+			registerShellCapabilities();
+			const { AGENT_SKILL_MODAL_KEY } = await import('@/features/agents/constants');
+			const uiStore = mockedStore(useUIStore);
+			const onAttach = vi.fn();
+
+			await capabilityRegistry.use(capabilities.skillPicker).open({
+				target: 'mcp_server',
+				projectId: 'project-1',
+				listSkills: async () => [],
+				getAttachedSkills: () => [],
+				onAttach,
+			});
+
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+				name: AGENT_SKILL_MODAL_KEY,
+				data: expect.objectContaining({ projectId: 'project-1', pickerTarget: 'mcp_server' }),
+			});
+		});
+	});
+
+	describe('skillViewer', () => {
+		it('opens the skill and gives the result of the editor', async () => {
+			registerShellCapabilities();
+			openSkill.mockResolvedValue(true);
+
+			const opened = await capabilityRegistry
+				.use(capabilities.skillViewer)
+				.open({ skillId: 'skill-1' });
+
+			expect(opened).toBe(true);
+			expect(openSkill).toHaveBeenCalledWith({ skillId: 'skill-1' });
+		});
+
+		it('resolves false when the editor fails, so the caller can show its fallback', async () => {
+			registerShellCapabilities();
+			openSkill.mockRejectedValue(new Error('The editor did not load'));
+
+			const opened = await capabilityRegistry
+				.use(capabilities.skillViewer)
+				.open({ skillId: 'skill-1' });
+
+			expect(opened).toBe(false);
 		});
 	});
 

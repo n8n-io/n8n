@@ -28,8 +28,8 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 
 import { branchOf, collectPullRequests } from './base-image-alerts.mjs';
-import { PLATFORMS, SEVERITIES, scan } from './base-image-candidates.mjs';
-import { resolveDigest } from './base-image-chain-pr.mjs';
+import { PLATFORMS, SEVERITIES, distroOf, readPin, scan } from './base-image-candidates.mjs';
+import { bakeFileAt, commitOf, resolveDigest } from './base-image-chain-pr.mjs';
 
 /**
  * Report the stable and beta release tracks against the master nightly.
@@ -41,23 +41,43 @@ export const LINES = [
 
 const VERSION_TAG = /^n8n@(\d+)\.(\d+)\.(\d+)$/;
 
-/** The variants of a release, and the pins in docker/docker-bake.hcl that bring their OS packages. */
+/**
+ * The variants of a release, and the pins in docker/docker-bake.hcl that bring
+ * their OS packages. `runtime` is the pin of the image that the final stage
+ * starts from. For an `n8nio/base` runtime, `base` is the DHI pin that built it.
+ */
+const ALPINE_BASE = { runtime: 'RUNTIME_IMAGE', base: 'DHI_REF' };
+const DEBIAN_BASE = { runtime: 'DEBIAN_RUNTIME_IMAGE', base: 'DEBIAN_DHI_REF' };
 export const IMAGES = [
-	{ name: 'n8n', repository: 'n8nio/n8n', suffix: '', sources: ['DHI_REF'] },
-	{ name: 'n8n-pc', repository: 'n8nio/n8n', suffix: '-pc', sources: ['DHI_REF'] },
-	{ name: 'n8n-debian', repository: 'n8nio/n8n', suffix: '-debian', sources: ['DEBIAN_DHI_REF'] },
-	{ name: 'runners', repository: 'n8nio/runners', suffix: '', sources: ['PYTHON_IMAGE'] },
+	{ name: 'n8n', repository: 'n8nio/n8n', suffix: '', sources: ['DHI_REF'], ...ALPINE_BASE },
+	{ name: 'n8n-pc', repository: 'n8nio/n8n', suffix: '-pc', sources: ['DHI_REF'], ...ALPINE_BASE },
+	{
+		name: 'n8n-debian',
+		repository: 'n8nio/n8n',
+		suffix: '-debian',
+		sources: ['DEBIAN_DHI_REF'],
+		...DEBIAN_BASE,
+	},
+	{
+		name: 'runners',
+		repository: 'n8nio/runners',
+		suffix: '',
+		sources: ['PYTHON_IMAGE'],
+		runtime: 'PYTHON_IMAGE',
+	},
 	{
 		name: 'runners-debian',
 		repository: 'n8nio/runners',
 		suffix: '-debian',
 		sources: ['DEBIAN_DHI_REF'],
+		...DEBIAN_BASE,
 	},
 	{
 		name: 'runners-distroless',
 		repository: 'n8nio/runners',
 		suffix: '-distroless',
 		sources: ['DISTROLESS_BASE_IMAGE', 'DEBIAN_PYTHON_IMAGE'],
+		runtime: 'DISTROLESS_BASE_IMAGE',
 	},
 ];
 
@@ -208,6 +228,27 @@ function imageVersion(ref) {
 	return config?.Labels?.['org.opencontainers.image.version'] ?? null;
 }
 
+const distros = new Map();
+
+/**
+ * The OS of the runtime image of a variant at a release tag or a branch, as a
+ * Trivy distro (see distroOf). An `n8nio/base` runtime has the OS of the DHI
+ * pin at the commit that built it. That pin can be newer at `gitRef`: a base
+ * update takes two PRs.
+ */
+export async function runtimeDistro(image, gitRef, { bakeFileAt: bakeAt = bakeFileAt } = {}) {
+	const runtime = readPin(await bakeAt(gitRef), image.runtime).ref;
+	if (!image.base) return distroOf(runtime);
+	const commit = commitOf(runtime);
+	return commit ? distroOf(readPin(await bakeAt(commit), image.base).ref) : null;
+}
+
+async function cachedRuntimeDistro(image, gitRef) {
+	const key = `${image.runtime} ${gitRef}`;
+	if (!distros.has(key)) distros.set(key, await runtimeDistro(image, gitRef));
+	return distros.get(key);
+}
+
 async function main() {
 	const { values } = parseArgs({
 		options: { candidates: { type: 'string' }, out: { type: 'string' } },
@@ -240,6 +281,9 @@ async function main() {
 				continue;
 			}
 			for (const image of IMAGES) {
+				// The nightly image builds from master.
+				const releaseDistro = await cachedRuntimeDistro(image, `n8n@${version}`);
+				const nightlyDistro = await cachedRuntimeDistro(image, 'master');
 				const digest = resolveDigest(`${image.repository}:${version}${image.suffix}`);
 				if (!digest) {
 					console.log(`${line.line}: ${image.repository}:${version}${image.suffix} does not exist`);
@@ -248,9 +292,9 @@ async function main() {
 				const nightlyDigest = resolveDigest(`${image.repository}:${line.nightly}${image.suffix}`);
 				const scans = PLATFORMS.map((platform) => ({
 					platform,
-					release: scan(`${image.repository}@${digest}`, platform, workDir),
+					release: scan(`${image.repository}@${digest}`, platform, workDir, releaseDistro),
 					nightly: nightlyDigest
-						? scan(`${image.repository}@${nightlyDigest}`, platform, workDir)
+						? scan(`${image.repository}@${nightlyDigest}`, platform, workDir, nightlyDistro)
 						: null,
 				}));
 				const report = buildReport({

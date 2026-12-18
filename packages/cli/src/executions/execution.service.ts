@@ -50,8 +50,10 @@ import {
 } from 'n8n-workflow';
 
 import { ActiveExecutions } from '@/active-executions';
+import { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { AbortedExecutionRetryError } from '@/errors/aborted-execution-retry.error';
+import { EngineV2ExecutionRetryError } from '@/errors/engine-v2-execution-retry.error';
 import { MissingExecutionStopError } from '@/errors/missing-execution-stop.error';
 import { QueuedExecutionRetryError } from '@/errors/queued-execution-retry.error';
 import {
@@ -149,6 +151,7 @@ export class ExecutionService {
 		private readonly engineDataPlane: EngineDataPlaneProxyService,
 		private readonly workflowVersionedSettings: WorkflowVersionedSettingsService,
 		private readonly executionCancelService: ExecutionCancelService,
+		private readonly binaryDataAccessService: BinaryDataAccessService,
 	) {}
 
 	/**
@@ -305,6 +308,8 @@ export class ExecutionService {
 		},
 		ctx: OperationContext = {},
 	): Promise<RetriedExecution> {
+		if (isExecutionIdV2(executionId)) throw new EngineV2ExecutionRetryError();
+
 		const execution = await this.executionPersistence.findWithUnflattenedData(
 			executionId,
 			sharedWorkflowIds,
@@ -352,6 +357,18 @@ export class ExecutionService {
 		if (runtimeData && runtimeData.executedByUserId !== user.id) {
 			delete runtimeData.credentials;
 			delete runtimeData.secureArtifacts;
+		}
+
+		// The saved run can grant read access to stored files that its own workflow
+		// does not own, such as chat files. The grant is for the user who started
+		// the run. Chat hub and the Assistant record that user in `manualData`, and
+		// that user keeps the grant. For other users, or when the run records no
+		// user, keep only the files that the user who retries can read, as a manual
+		// run does. Chat files never pass this check.
+		const grantedIds = execution.data.binaryDataAccess;
+		if (grantedIds?.length && execution.data.manualData?.userId !== user.id) {
+			const readable = await this.filterReadableBinaryDataIds(user, grantedIds);
+			execution.data.binaryDataAccess = readable.length > 0 ? readable : undefined;
 		}
 
 		const executionMode = 'retry';
@@ -498,6 +515,13 @@ export class ExecutionService {
 		});
 
 		return response;
+	}
+
+	private async filterReadableBinaryDataIds(user: User, ids: string[]): Promise<string[]> {
+		const readable = await Promise.all(
+			ids.map(async (id) => await this.binaryDataAccessService.hasReadAccess(user, id)),
+		);
+		return ids.filter((_, index) => readable[index]);
 	}
 
 	async delete(user: User, payload: DeleteExecutionsDto, sharedWorkflowIds: string[]) {

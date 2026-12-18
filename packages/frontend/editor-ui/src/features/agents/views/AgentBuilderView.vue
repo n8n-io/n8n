@@ -2,8 +2,7 @@
 import { hasAgentUnpublishedChanges } from '../utils/agentPublication';
 import AgentFolderDialog, { type AgentFolderAction } from '../components/AgentFolderDialog.vue';
 import { useAgentPromptInspiration } from '../composables/useAgentPromptInspiration';
-import { useAgentSetupHeaderExperiment } from '@/experiments/agentSetupHeader/useAgentSetupHeaderExperiment';
-import { useAgentBuilderExperimentStore } from '@/experiments/agentBuilder/stores/agentBuilder.store';
+import { useAgentBuilderFullWidthAiPanelExperiment } from '@/experiments/agentBuilderFullWidthAiPanel/useAgentBuilderFullWidthAiPanelExperiment';
 import { useAgentsInvocationStepExperiment } from '@/experiments/agentsInvocationStep/useAgentsInvocationStepExperiment';
 import {
 	ref,
@@ -72,6 +71,7 @@ import {
 	moveAgent,
 	createAgentTask,
 	deleteAgent,
+	getAgentTasks,
 	updateAgentSkill,
 } from '../composables/useAgentApi';
 import { useAgentKnowledge } from '../composables/useAgentKnowledge';
@@ -85,6 +85,8 @@ import type {
 	AgentJsonConfig,
 	AgentJsonVectorStoreConfig,
 	AgentSkill,
+	AgentPreviewPrompt,
+	AgentTaskTestRequest,
 } from '../types';
 import { useAgentBuilderTelemetry } from '../composables/useAgentBuilderTelemetry';
 import { useAgentTestScenariosExperiment } from '@/experiments/agentTestScenarios/useAgentTestScenariosExperiment';
@@ -131,13 +133,16 @@ import {
 	OPEN_PREVIEW_PARAM,
 	PENDING_AGENT_ID_STATE,
 	PENDING_AGENT_STARTER_STATE,
+	PENDING_ASSISTANT_HANDOFF_STATE,
 } from '../constants';
 import { unsavedAgentIds } from '../composables/useCreateAgent';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
+import { isRecord } from '@n8n/utils/is-record';
 import {
 	agentsEventBus,
 	type AgentUpdatedEvent,
 	type AgentCredentialHelpRequest,
+	type AgentWorkflowPublishHelpRequest,
 } from '../agents.eventBus';
 import { AGENTS_MODALS } from '../modals';
 import {
@@ -153,25 +158,24 @@ import {
 	AGENT_CONFIG_WRITE_KEY,
 	AGENT_BUILDER_STANDALONE_KEY,
 	AGENT_SESSION_ASSISTANT_KEY,
+	OPEN_AGENT_PREVIEW_KEY,
 	type AgentConfigWrite,
 } from '../components/agentBuilderInjectionKeys';
-import AgentBuilderChatMode from '../components/AgentBuilderChatMode.vue';
-import AgentBuilderChatDisclaimer from '../components/AgentBuilderChatDisclaimer.vue';
 import {
 	useAgentBuilderLayout,
 	AGENT_CONFIG_MIN_WIDTH,
-	type AgentBuilderLayout,
 } from '../composables/useAgentBuilderLayout';
 import AgentBuilderHeader from '../components/AgentBuilderHeader.vue';
 import AgentCollaborationBanner from '../components/AgentCollaborationBanner.vue';
 import AgentBuilderEditorColumn from '../components/AgentBuilderEditorColumn.vue';
 import AgentBuilderIntro from '../components/AgentBuilderIntro.vue';
+import AgentAssistantPanelEmptyState from '@/experiments/agentBuilderFullWidthAiPanel/components/AgentAssistantPanelEmptyState.vue';
 import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.registry';
 import AgentTestHeader from '../components/AgentTestHeader.vue';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
 import AgentTestDock from '../components/AgentTestDock.vue';
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
-import AgentTestChatSubHeader from '../components/chatMode/AgentTestChatSubHeader.vue';
+import AgentTestChatSentStatus from '@/features/agents/components/chatMode/AgentTestChatSentStatus.vue';
 import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActionsModal.vue';
 import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
 import { extractHeldActions } from '../components/chatMode/heldActions';
@@ -201,7 +205,10 @@ import { useMcp, useMCPStore } from '@n8n/frontend-module-mcp';
 import { useAgentCollaborationStore } from '../stores/agentCollaboration.store';
 import { useActivityDetection } from '@/app/composables/useActivityDetection';
 import { buildAgentChangeRequestPrompt } from '../utils/agent-change-request';
-import { buildAgentFixWithAssistantPrompt } from '../utils/fix-with-assistant';
+import {
+	buildAgentFixWithAssistantPrompt,
+	buildPublishWorkflowPrompt,
+} from '../utils/fix-with-assistant';
 import { useFixWithAssistantCalloutDismissal } from '../composables/useFixWithAssistantCalloutDismissal';
 import {
 	increasedBudgetConfig,
@@ -214,8 +221,6 @@ import { isNotFoundError } from '../utils/errors';
 const props = withDefaults(
 	defineProps<{
 		artifactMode?: boolean;
-		/** Independent layout choices for the standalone builder. */
-		builderLayout?: AgentBuilderLayout;
 		artifactProjectId?: string;
 		artifactAgentId?: string;
 		/** Preview session to restore when this agent opens as an Instance AI artifact. */
@@ -333,6 +338,23 @@ function readPendingStarterFromHistory(): AgentStarter | null {
 	const starter = (history.state as Record<string, unknown>)[PENDING_AGENT_STARTER_STATE];
 	return isAgentStarter(starter) ? starter : null;
 }
+function readPendingAssistantHandoffFromHistory() {
+	const state: unknown = history.state;
+	if (!isRecord(state)) return null;
+	const handoff = state[PENDING_ASSISTANT_HANDOFF_STATE];
+	if (!isRecord(handoff)) return null;
+	const { threadId, text } = handoff;
+	if (typeof threadId !== 'string' || !threadId) return null;
+	if (typeof text !== 'string' || !text.trim()) return null;
+	return { threadId, text };
+}
+const pendingAssistantHandoff = ref(readPendingAssistantHandoffFromHistory());
+function clearPendingAssistantHandoff() {
+	const routerHistory = router.options.history;
+	// Clear the entry before the handoff can start another navigation.
+	routerHistory.replace(routerHistory.location, { [PENDING_ASSISTANT_HANDOFF_STATE]: null });
+	pendingAssistantHandoff.value = null;
+}
 const routePendingAgentId = ref(readPendingAgentIdFromHistory());
 const routePendingStarter = ref<AgentStarter | null>(readPendingStarterFromHistory());
 const pendingStarterMessage = ref<PendingFirstMessage | null>(null);
@@ -386,6 +408,7 @@ const previewDockWidth = computed({
 	},
 });
 const isPreviewDockResizing = ref(false);
+const isAiPanelResizing = ref(false);
 const builderHost = useTemplateRef<HTMLElement>('builderHost');
 const { width: builderHostWidth } = useElementSize(
 	computed(() => builderHost.value?.parentElement),
@@ -395,16 +418,8 @@ const { width: builderContainerWidth } = useElementSize(builderContainer, undefi
 	box: 'border-box',
 });
 provide(AGENT_BUILDER_STANDALONE_KEY, !isArtifactMode.value);
-const chatLayoutEnabled = computed(
-	() => !isArtifactMode.value && !isStandalonePreview.value && instanceAiReady.value,
-);
-const builderExperiment = useAgentBuilderExperimentStore();
-const builderLayout = computed(() => props.builderLayout ?? builderExperiment.layout);
 const wideChat = computed(
-	() => chatLayoutEnabled.value && builderLayout.value.chatWidth === 'wide',
-);
-const inlineTestChat = computed(
-	() => chatLayoutEnabled.value && builderLayout.value.testChat === 'inline',
+	() => !isArtifactMode.value && !isStandalonePreview.value && instanceAiReady.value,
 );
 const {
 	compact: compactLayout,
@@ -412,9 +427,7 @@ const {
 	defaultChatWidth,
 	resizeChat,
 } = useAgentBuilderLayout(builderContainerWidth, builderHostWidth);
-const compactChatLayout = computed(
-	() => chatLayoutEnabled.value && (wideChat.value || inlineTestChat.value) && compactLayout.value,
-);
+const compactChatLayout = computed(() => wideChat.value && compactLayout.value);
 const showConfiguration = ref(false);
 const mobileNavigation = useTemplateRef<HTMLElement>('mobileNavigation');
 watch(showConfiguration, async (visible) => {
@@ -426,26 +439,23 @@ function closeBuilderChat() {
 	if (compactChatLayout.value) {
 		showConfiguration.value = true;
 	} else {
+		if (chatModeBusy.value) return;
 		isAiPanelOpen.value = false;
-	}
-}
-function closeTestChat() {
-	if (compactChatLayout.value && inlineTestChat.value) {
-		showConfiguration.value = true;
-	} else {
-		closePreviewDock();
+		setAiPanelFullWidth(false);
 	}
 }
 const hasSentBuilderMessage = useLocalStorage(
 	computed(() => `N8N_AGENT_BUILDER_CHAT_STARTED:${projectId.value}:${agentId.value}`),
 	false,
 );
-const chatMode = computed(() => (isPreviewDockOpen.value ? 'test' : 'build'));
 let previewRequest = 0;
 async function setChatMode(mode: 'build' | 'test') {
 	if (mode === 'test') return await onOpenPreview();
 	if (chatModeBusy.value) return false;
-	if (!isArtifactMode.value && instanceAiReady.value) isAiPanelOpen.value = true;
+	if (!isArtifactMode.value && instanceAiReady.value && !isAiPanelOpen.value) {
+		isAiPanelOpen.value = true;
+		setAiPanelFullWidth(false);
+	}
 	closePreviewDock();
 	return true;
 }
@@ -471,36 +481,24 @@ const defaultPanelWidth = computed(() => {
 const isPreviewDockOpen = computed(function isPreviewDockOpen() {
 	return !isStandalonePreview.value && persistedPreviewOpen.value;
 });
-const taskPreviewPrompt = ref<string>();
+const taskPreviewPrompt = ref<AgentPreviewPrompt>();
 const isPreviewActive = computed(function isPreviewActive() {
 	return isStandalonePreview.value || isPreviewDockOpen.value;
 });
 
-// Embedded n8n Assistant panel (left dock, mirrors the preview dock on the right).
-// Open editable unpublished agents with the assistant on each visit.
-// Other agents use their saved panel preference, like the preview dock.
-// null = no preference yet, so the default is derived instead of stored.
-const aiPanelOpenStorageKey = computed(function getAiPanelOpenStorageKey() {
-	return `N8N_AGENT_AI_PANEL_OPEN:${projectId.value}:${agentId.value}`;
-});
-const storedAiPanelOpen = useLocalStorage<boolean | null>(aiPanelOpenStorageKey, null, {
-	serializer: StorageSerializers.boolean,
-	writeDefaults: false,
-	flush: 'sync',
-});
-const aiPanelOpenForVisit = ref<boolean | null>(null);
 // The pending-agent default is decided once, when the agent opens. Persisting
 // the agent later (a real edit, or the assistant finishing a build) flips
-// `isRouteAgentPending` to false, which must not close the panel out from
-// under the user — so the default is snapshotted per agent instead of reread live.
+// `isRouteAgentPending` to false, which must not change the initial panel state
+// out from under the user — so the default is snapshotted per agent instead of reread live.
 const openedForPendingAgent = ref(isRouteAgentPending.value);
 /** A starter template was applied; latches the intro closed even if a config
  * refetch momentarily restores a blank config. No chip is shown for this. */
 const templateApplied = ref(false);
 watch([projectId, agentId], () => {
+	// A Preview that was still opening belongs to the previous agent.
+	previewRequest++;
 	taskPreviewPrompt.value = undefined;
 	showConfiguration.value = false;
-	aiPanelOpenForVisit.value = null;
 });
 watch(agentId, () => {
 	// An in-place agentId change (e.g. "New agent" from the switcher) reuses this
@@ -509,27 +507,26 @@ watch(agentId, () => {
 	// `initialize()` watcher) reflects the new agent instead of the mounted one.
 	routePendingAgentId.value = readPendingAgentIdFromHistory();
 	routePendingStarter.value = readPendingStarterFromHistory();
+	pendingAssistantHandoff.value = readPendingAssistantHandoffFromHistory();
 	openedForPendingAgent.value = isRouteAgentPending.value;
 	templateApplied.value = false;
 	armStarterGate();
 });
+const aiPanelOpenStorageKey = computed(function getAiPanelOpenStorageKey() {
+	return `N8N_AGENT_AI_PANEL_OPEN:${projectId.value}:${agentId.value}`;
+});
+const storedAiPanelOpen = useLocalStorage<boolean | null>(aiPanelOpenStorageKey, null, {
+	serializer: StorageSerializers.boolean,
+	writeDefaults: false,
+	flush: 'sync',
+});
 const isAiPanelOpen = computed({
-	get: () =>
-		aiPanelOpenForVisit.value ??
-		storedAiPanelOpen.value ??
-		(openedForPendingAgent.value && instanceAiReady.value),
+	get: () => storedAiPanelOpen.value ?? true,
 	set: (value: boolean) => {
-		aiPanelOpenForVisit.value = null;
 		storedAiPanelOpen.value = value;
 	},
 });
-const showAiPanel = computed(
-	() =>
-		!isArtifactMode.value &&
-		!isStandalonePreview.value &&
-		instanceAiReady.value &&
-		chatPanelLayout.value.showAssistant,
-);
+const showAiPanel = computed(() => wideChat.value && chatPanelLayout.value.showAssistant);
 const aiThreadId = computed(() =>
 	typeof route.query[ASSISTANT_THREAD_PARAM] === 'string'
 		? route.query[ASSISTANT_THREAD_PARAM]
@@ -556,7 +553,7 @@ const aiPanelRef = useTemplateRef<InstanceType<typeof InstanceAiChatPanel>>('aiP
 // to land yet. Queue it and apply it once the panel actually mounts — closing
 // the preview navigates back to the builder, which renders the panel.
 const queuedAiHandoff = ref<{
-	context: InstanceAiHandoffContext;
+	context?: InstanceAiHandoffContext;
 	initialDraft?: PendingComposerDraft;
 	onAccepted?: () => void;
 	resolve: (accepted: boolean) => void;
@@ -566,30 +563,45 @@ function cancelQueuedAiHandoff() {
 	queuedAiHandoff.value = null;
 	queued?.resolve(false);
 }
+function applyAssistantPanelRequest(
+	panel: InstanceType<typeof InstanceAiChatPanel>,
+	context: InstanceAiHandoffContext | undefined,
+	initialDraft?: PendingComposerDraft,
+): boolean {
+	if (context) return panel.handoff(context, initialDraft);
+	if (!initialDraft) return false;
+	return panel.setPrefill(initialDraft, { preserveDirty: true });
+}
 watch([projectId, agentId], cancelQueuedAiHandoff);
 watch(aiPanelRef, (panel) => {
 	if (!panel || !queuedAiHandoff.value) return;
 	const { context, initialDraft, onAccepted, resolve } = queuedAiHandoff.value;
 	queuedAiHandoff.value = null;
-	const handed = panel.handoff(context, initialDraft);
-	if (handed) onAccepted?.();
+	const handed = applyAssistantPanelRequest(panel, context, initialDraft);
+	if (handed) {
+		showConfiguration.value = false;
+		onAccepted?.();
+	}
 	resolve(handed);
 });
 
 async function handoffToAssistantPanel(
-	context: InstanceAiHandoffContext,
+	context: InstanceAiHandoffContext | undefined,
 	initialDraft?: PendingComposerDraft,
 	onAccepted?: () => void,
 ): Promise<boolean> {
 	if (isArtifactMode.value || !instanceAiReady.value) return false;
 	const targetAgentId = agentId.value;
 	const targetProjectId = projectId.value;
-	isAiPanelOpen.value = true;
+	if (!isAiPanelOpen.value) {
+		isAiPanelOpen.value = true;
+		setAiPanelFullWidth(false);
+	}
 	await nextTick();
 	if (disposed || agentId.value !== targetAgentId || projectId.value !== targetProjectId)
 		return false;
 	if (aiPanelRef.value) {
-		if (!aiPanelRef.value.handoff(context, initialDraft)) return false;
+		if (!applyAssistantPanelRequest(aiPanelRef.value, context, initialDraft)) return false;
 		showConfiguration.value = false;
 		onAccepted?.();
 		if (isPreviewActive.value) closePreviewDock();
@@ -601,6 +613,12 @@ async function handoffToAssistantPanel(
 		});
 	}
 	return true;
+}
+
+function closeAgentModals() {
+	for (const { key } of AGENTS_MODALS) {
+		if (uiStore.modalsById[key]?.open) uiStore.closeModal(key);
+	}
 }
 
 function onCredentialHelpRequested(request: AgentCredentialHelpRequest) {
@@ -618,33 +636,35 @@ function onCredentialHelpRequested(request: AgentCredentialHelpRequest) {
 				text: buildInstanceAiCredentialQuestion(request.credential),
 				prefillType: 'handoff_credential_setup',
 			},
-			() => {
-				for (const { key } of AGENTS_MODALS) {
-					if (uiStore.modalsById[key]?.open) uiStore.closeModal(key);
-				}
-			},
+			closeAgentModals,
 		);
 	};
 }
 agentsEventBus.on('credentialHelpRequested', onCredentialHelpRequested);
-const savedAiPanelWidth = useStorage<number | null>('N8N_AGENT_AI_PANEL_WIDTH', null, undefined, {
-	serializer: StorageSerializers.number,
-	writeDefaults: false,
-});
 
-const aiPanelWidth = computed({
-	get: () => savedAiPanelWidth.value ?? defaultPanelWidth.value,
-	set: (width: number) => {
-		savedAiPanelWidth.value = width;
-	},
-});
-type SidePanel = 'assistant' | 'preview';
-const preferredSidePanel = ref<SidePanel>('assistant');
-
-function bothSidePanelsFit() {
-	if (builderContainerWidth.value === 0) return true;
-	return builderContainerWidth.value >= AGENT_BUILDER_EDITOR_MIN_WIDTH + AGENT_MIN_PANEL_WIDTH * 2;
+function onWorkflowPublishHelpRequested(request: AgentWorkflowPublishHelpRequest) {
+	if (
+		isArtifactMode.value ||
+		request.projectId !== projectId.value ||
+		request.agentId !== agentId.value
+	) {
+		return;
+	}
+	request.handle = async () => {
+		return await handoffToAssistantPanel(
+			undefined,
+			{
+				text: buildPublishWorkflowPrompt(request.workflow, locale),
+				prefillType: 'handoff_agent_change_request',
+			},
+			() => {
+				request.onAccepted?.();
+				closeAgentModals();
+			},
+		);
+	};
 }
+agentsEventBus.on('workflowPublishHelpRequested', onWorkflowPublishHelpRequested);
 
 function clampPanelWidth(width: number, maxWidth = AGENT_MAX_PANEL_WIDTH) {
 	return Math.min(maxWidth, Math.max(width, AGENT_MIN_PANEL_WIDTH));
@@ -652,155 +672,92 @@ function clampPanelWidth(width: number, maxWidth = AGENT_MAX_PANEL_WIDTH) {
 
 const chatPanelLayout = computed(() => {
 	const containerWidth = builderContainerWidth.value;
-	const sharedWidth =
-		wideChat.value || compactChatLayout.value
-			? wideChatWidth.value
-			: clampPanelWidth(
-					aiPanelWidth.value,
-					Math.max(AGENT_MIN_PANEL_WIDTH, containerWidth - AGENT_BUILDER_EDITOR_MIN_WIDTH),
-				);
-	const preview = inlineTestChat.value
-		? sharedWidth
-		: clampPanelWidth(
-				previewDockWidth.value,
-				Math.max(
-					AGENT_MIN_PANEL_WIDTH,
-					containerWidth - AGENT_CONFIG_MIN_WIDTH - AGENT_MIN_PANEL_WIDTH,
-				),
-			);
-	const resizeOffset =
-		wideChat.value && !inlineTestChat.value && isPreviewDockOpen.value ? preview : 0;
+	const sharedWidth = wideChatWidth.value;
+	const preview = clampPanelWidth(
+		previewDockWidth.value,
+		Math.max(
+			AGENT_MIN_PANEL_WIDTH,
+			containerWidth - AGENT_CONFIG_MIN_WIDTH - (isAiPanelOpen.value ? AGENT_MIN_PANEL_WIDTH : 0),
+		),
+	);
+	const resizeOffset = wideChat.value && isPreviewDockOpen.value ? preview : 0;
 	return {
-		ai:
-			inlineTestChat.value || !isPreviewDockOpen.value
-				? sharedWidth
-				: Math.max(AGENT_MIN_PANEL_WIDTH, sharedWidth - preview),
+		ai: !isPreviewDockOpen.value
+			? sharedWidth
+			: Math.max(AGENT_MIN_PANEL_WIDTH, sharedWidth - preview),
 		preview,
 		resizeOffset,
-		maxWidth: wideChat.value
-			? Math.max(AGENT_MIN_PANEL_WIDTH, containerWidth - resizeOffset - AGENT_CONFIG_MIN_WIDTH)
-			: AGENT_MAX_PANEL_WIDTH,
-		defaultWidth: wideChat.value ? defaultChatWidth.value - resizeOffset : defaultPanelWidth.value,
+		maxWidth: Math.max(
+			AGENT_MIN_PANEL_WIDTH,
+			containerWidth - resizeOffset - AGENT_CONFIG_MIN_WIDTH,
+		),
+		defaultWidth: defaultChatWidth.value - resizeOffset,
 		showAssistant:
-			inlineTestChat.value ||
-			(wideChat.value
-				? !isPreviewDockOpen.value ||
-					containerWidth >= AGENT_CONFIG_MIN_WIDTH + AGENT_MIN_PANEL_WIDTH * 2
-				: isAiPanelOpen.value),
+			(compactChatLayout.value || isAiPanelOpen.value || chatModeBusy.value) &&
+			(!isPreviewDockOpen.value ||
+				containerWidth === 0 ||
+				containerWidth >= AGENT_CONFIG_MIN_WIDTH + AGENT_MIN_PANEL_WIDTH * 2),
 	};
 });
 const renderedSidePanelWidths = computed(function getRenderedSidePanelWidths() {
-	if (wideChat.value || compactChatLayout.value || inlineTestChat.value)
-		return chatPanelLayout.value;
+	if (wideChat.value) return chatPanelLayout.value;
 	const containerWidth = builderContainerWidth.value;
-	const bothPanelsOpen = showAiPanel.value && isPreviewDockOpen.value;
 	const availableSidePanelWidth =
 		containerWidth === 0
 			? Infinity
 			: Math.max(AGENT_MIN_PANEL_WIDTH, containerWidth - AGENT_BUILDER_EDITOR_MIN_WIDTH);
-	const openPanelMaxWidth = bothPanelsOpen
-		? AGENT_MAX_PANEL_WIDTH
-		: Math.min(AGENT_MAX_PANEL_WIDTH, availableSidePanelWidth);
-	const desiredAiWidth = clampPanelWidth(
-		aiPanelWidth.value,
-		showAiPanel.value ? openPanelMaxWidth : AGENT_MAX_PANEL_WIDTH,
-	);
-	const desiredPreviewWidth = clampPanelWidth(
-		previewDockWidth.value,
-		isPreviewDockOpen.value ? openPanelMaxWidth : AGENT_MAX_PANEL_WIDTH,
-	);
-
-	if (!bothPanelsOpen || !bothSidePanelsFit()) {
-		return { ai: desiredAiWidth, preview: desiredPreviewWidth };
-	}
-
-	if (desiredAiWidth + desiredPreviewWidth <= availableSidePanelWidth) {
-		return { ai: desiredAiWidth, preview: desiredPreviewWidth };
-	}
-
-	const availableExtraWidth = availableSidePanelWidth - AGENT_MIN_PANEL_WIDTH * 2;
-	const desiredAiExtraWidth = desiredAiWidth - AGENT_MIN_PANEL_WIDTH;
-	const desiredPreviewExtraWidth = desiredPreviewWidth - AGENT_MIN_PANEL_WIDTH;
-	const desiredExtraWidth = desiredAiExtraWidth + desiredPreviewExtraWidth;
-	const renderedAiWidth =
-		AGENT_MIN_PANEL_WIDTH + availableExtraWidth * (desiredAiExtraWidth / desiredExtraWidth);
-
+	const openPanelMaxWidth = Math.min(AGENT_MAX_PANEL_WIDTH, availableSidePanelWidth);
 	return {
-		ai: renderedAiWidth,
-		preview: availableSidePanelWidth - renderedAiWidth,
+		ai: defaultPanelWidth.value,
+		preview: clampPanelWidth(
+			previewDockWidth.value,
+			isPreviewDockOpen.value ? openPanelMaxWidth : AGENT_MAX_PANEL_WIDTH,
+		),
 	};
 });
 
-function keepPreferredSidePanel() {
-	if (
-		inlineTestChat.value ||
-		wideChat.value ||
-		!showAiPanel.value ||
-		!isPreviewDockOpen.value ||
-		bothSidePanelsFit()
-	)
-		return;
-	if (preferredSidePanel.value === 'preview') {
-		isAiPanelOpen.value = false;
-		return;
-	}
-	closePreviewDock();
-}
-
-watch(
-	showAiPanel,
-	(open, wasOpen) => {
-		if (open && !wasOpen) preferredSidePanel.value = 'assistant';
-	},
-	{ flush: 'sync' },
-);
-watch(
-	isPreviewDockOpen,
-	(open, wasOpen) => {
-		if (open && !wasOpen) preferredSidePanel.value = 'preview';
-	},
-	{ flush: 'sync' },
-);
-watch(
-	[builderContainerWidth, showAiPanel, isPreviewDockOpen, aiPanelWidth, previewDockWidth],
-	keepPreferredSidePanel,
-	{ flush: 'post' },
-);
-
 function onAiPanelResize({ width }: { width: number }) {
-	if (wideChat.value) {
-		resizeChat(width + chatPanelLayout.value.resizeOffset);
-		return;
-	}
-	preferredSidePanel.value = 'assistant';
-	aiPanelWidth.value = width;
+	resizeChat(width + chatPanelLayout.value.resizeOffset);
 }
 function toggleAiPanel() {
 	if (compactChatLayout.value) {
 		showConfiguration.value = !showConfiguration.value;
 		return;
 	}
-	if (inlineTestChat.value || wideChat.value) {
+	if (wideChat.value) {
+		if (isAiPanelFullWidth.value) {
+			setAiPanelFullWidth(false);
+			return;
+		}
+		if (showAiPanel.value) {
+			if (chatModeBusy.value) return;
+			isAiPanelOpen.value = false;
+			setAiPanelFullWidth(false);
+			return;
+		}
+		isAiPanelOpen.value = true;
+		setAiPanelFullWidth(false);
 		showConfiguration.value = false;
-		closePreviewDock();
-		return;
-	}
-	// Setup isn't finished — send the user to the assistant, where onboarding
-	// takes over, instead of opening a panel no model can answer in.
-	if (!instanceAiReady.value) {
-		void router.push({ name: INSTANCE_AI_VIEW });
-		return;
-	}
-	const opening = !isAiPanelOpen.value;
-	if (opening) {
+		if (
+			isPreviewDockOpen.value &&
+			builderContainerWidth.value > 0 &&
+			builderContainerWidth.value < AGENT_CONFIG_MIN_WIDTH + AGENT_MIN_PANEL_WIDTH * 2
+		) {
+			closePreviewDock();
+		}
 		telemetry.track('Instance AI opened from editor', {
 			source: 'agent_builder_page',
 			agent_id: agentId.value,
 			workflow_id: null,
 			execution_id: null,
 		});
+		return;
 	}
-	isAiPanelOpen.value = opening;
+	// Setup isn't finished — send the user to the assistant, where onboarding
+	// takes over, instead of opening a panel no model can answer in.
+	if (!instanceAiReady.value) {
+		void router.push({ name: INSTANCE_AI_VIEW });
+	}
 }
 
 const agentBuilderHref = computed(function getAgentBuilderHref() {
@@ -992,6 +949,23 @@ const instanceAiEmbedLaunch = computed<InstanceAiThreadLaunch>(() => ({
 watch(agentName, (name) => {
 	documentTitle.set(name || locale.baseText('agents.heading'));
 });
+watch(
+	[initialized, pendingAssistantHandoff],
+	async ([isInitialized, pending]) => {
+		if (!isInitialized || !pending) return;
+		clearPendingAssistantHandoff();
+		if (!canEditAgent.value) return;
+		await handoffToAssistantPanel(
+			buildInstanceAiAgentPreviewHandoffContext({
+				agentId: agentId.value,
+				threadId: pending.threadId,
+				agentName: agentName.value || undefined,
+			}),
+			{ text: pending.text, prefillType: 'handoff_agent_change_request' },
+		);
+	},
+	{ immediate: true },
+);
 const {
 	activeChatSessionId,
 	continueSessionId,
@@ -1007,7 +981,7 @@ const {
 	setSessionInUrl,
 	clearContinueSessionParam,
 	waitForSessionInUrl,
-	onSessionPick,
+	onSessionPick: selectSession,
 	onNewChat,
 	markSessionCreated,
 	deleteSession,
@@ -1016,6 +990,18 @@ const {
 	projectId,
 	agentId,
 });
+watch(
+	effectiveSessionId,
+	() => {
+		previewRequest++;
+	},
+	{ flush: 'sync' },
+);
+function onSessionPick(sessionId: string) {
+	previewRequest++;
+	selectSession(sessionId);
+}
+
 const { dismissedToolCallIds: dismissedFixToolCallIds, trackAcceptedFixHandoff: trackFixHandoff } =
 	useFixWithAssistantCalloutDismissal(effectiveSessionId);
 trackAcceptedFixHandoff = trackFixHandoff;
@@ -1092,7 +1078,6 @@ const setupChecklistContext = computed(() => {
 });
 const { tasks: setupTasks, isVisible: isSetupChecklistVisible } =
 	useAgentSetupTasks(setupChecklistContext);
-const { isEnabled: isSetupHeaderEnabled } = useAgentSetupHeaderExperiment();
 const areSetupTasksVisible = computed(
 	() =>
 		isSetupChecklistVisible.value &&
@@ -1179,6 +1164,9 @@ watch(
  * Preview or stays in the builder.
  */
 const isBuilt = computed(() => agent.value?.isRunnable === true);
+const canOpenPreview = computed(
+	() => isBuilt.value && (isArtifactMode.value || canExecuteAgent.value) && !chatModeBusy.value,
+);
 const previewDisabledReason = computed(() => {
 	if (isArtifactMode.value) return undefined;
 	if (isAgentArchived.value) return locale.baseText('agents.builder.chatMode.archived');
@@ -1196,14 +1184,34 @@ const testValidationIssues = computed(() =>
 		? (configValidation.value?.issues ?? [])
 		: [],
 );
-defineExpose({ setChatMode });
-watch(
-	[initialized, chatLayoutEnabled, () => builderExperiment.enrollment],
-	([loaded, enabled]) => {
-		if (loaded && enabled && !props.builderLayout) builderExperiment.trackExposure();
-	},
-	{ immediate: true, flush: 'post' },
+const { isEnabled: isFullWidthAiPanelEnabled } = useAgentBuilderFullWidthAiPanelExperiment();
+const aiPanelFullWidthRequested = ref(openedForPendingAgent.value);
+const isAiPanelFullWidth = computed(
+	() =>
+		isFullWidthAiPanelEnabled.value &&
+		aiPanelFullWidthRequested.value &&
+		showAiPanel.value &&
+		!compactChatLayout.value,
 );
+function setAiPanelFullWidth(value: boolean) {
+	aiPanelFullWidthRequested.value = value;
+}
+watch(embeddedAiBuilding, (building, wasBuilding) => {
+	if (wasBuilding && !building) setAiPanelFullWidth(false);
+});
+watch([isAiPanelFullWidth, isPreviewDockOpen, isVersionHistoryOpen], ([fullWidth]) => {
+	if (!fullWidth) return;
+	if (isPreviewDockOpen.value) closePreviewDock();
+	isVersionHistoryOpen.value = false;
+});
+const isAiDockAnimated = computed(
+	() =>
+		initialized.value &&
+		isFullWidthAiPanelEnabled.value &&
+		!isAiPanelResizing.value &&
+		!isPreviewDockResizing.value,
+);
+defineExpose({ setChatMode });
 
 const showBuilderLoading = computed(() => !initialized.value);
 
@@ -1284,6 +1292,7 @@ const {
 	fetchAgentFiles,
 	uploadFiles: onUploadAgentFiles,
 	deleteFile: onDeleteAgentFile,
+	loadFileContent: loadAgentFileContent,
 	warmKnowledgeSandbox: warmAgentKnowledgeSandboxForPage,
 	reset: resetAgentKnowledge,
 } = useAgentKnowledge({
@@ -1316,9 +1325,11 @@ function sessionIdForPreview(): string | undefined {
 
 async function openPreview(preferredSessionId?: string) {
 	showConfiguration.value = false;
-	preferredSidePanel.value = 'preview';
-	const sessionId = preferredSessionId ?? sessionIdForPreview();
-	activeChatSessionId.value = sessionId ?? null;
+	if (preferredSessionId) {
+		onSessionPick(preferredSessionId);
+	} else {
+		activeChatSessionId.value = sessionIdForPreview() ?? null;
+	}
 	persistedPreviewOpen.value = true;
 }
 
@@ -1344,8 +1355,21 @@ function viewPreviewTrace() {
 	});
 }
 
+/** Counts the user's own session choices, so a slow schedule test does not override one. */
+let sessionChoice = 0;
+
 function startNewPreviewSession() {
+	sessionChoice++;
+	// A schedule test that was not sent yet must not move into the new chat.
+	taskPreviewPrompt.value = undefined;
 	onNewChat();
+}
+
+/** An unsent prompt belongs to the session it was made for, not to the picked one. */
+function pickPreviewSession(sessionId: string) {
+	sessionChoice++;
+	taskPreviewPrompt.value = undefined;
+	onSessionPick(sessionId);
 }
 
 async function onDeletePreviewSession(sessionId: string) {
@@ -1356,9 +1380,9 @@ async function onDeletePreviewSession(sessionId: string) {
 async function onOpenPreview(
 	source?: InferTelemetryProps<typeof TELEMETRY_EVENT.AGENTS.USER_OPENED_AGENT_PREVIEW>['source'],
 	expectedTarget?: { projectId: string; agentId: string },
+	preferredSessionId?: string,
 ): Promise<boolean> {
-	if (!isBuilt.value || (!isArtifactMode.value && !canExecuteAgent.value) || chatModeBusy.value)
-		return false;
+	if (!canOpenPreview.value) return false;
 	const request = ++previewRequest;
 	const target = expectedTarget ?? { projectId: projectId.value, agentId: agentId.value };
 	try {
@@ -1366,23 +1390,17 @@ async function onOpenPreview(
 	} catch {
 		return false;
 	}
-	if (isArtifactMode.value) {
-		if (expectedTarget && isStaleAgentTarget(expectedTarget.projectId, expectedTarget.agentId)) {
-			return false;
-		}
-	} else if (
+	if (
 		request !== previewRequest ||
 		isStaleAgentTarget(target.projectId, target.agentId) ||
-		!isBuilt.value ||
-		!canExecuteAgent.value ||
-		chatModeBusy.value
+		!canOpenPreview.value
 	) {
 		return false;
 	}
 	if (isArtifactMode.value) {
-		openArtifactPreview();
+		openArtifactPreview(preferredSessionId);
 	} else {
-		await openPreview();
+		await openPreview(preferredSessionId);
 	}
 	telemetry.track(TELEMETRY_EVENT.AGENTS.USER_OPENED_AGENT_PREVIEW, {
 		agent_id: agentId.value,
@@ -1391,15 +1409,69 @@ async function onOpenPreview(
 	return true;
 }
 
-async function onPreviewTask(instructions: string) {
+/** Tests a schedule in a new Preview session, so the run does not mix with an open chat. */
+async function onPreviewTask(
+	{ objective, taskId, source }: AgentTaskTestRequest,
+	choice = sessionChoice,
+) {
 	const target = { projectId: projectId.value, agentId: agentId.value };
-	if (!(await onOpenPreview(undefined, target))) return;
+	if (!(await onOpenPreview(source, target))) return;
+	// The user picked a session or started a chat, or a newer test started, while Preview opened.
+	if (choice !== sessionChoice) return;
+	// This test now owns the session choice: an older pending test stops here.
+	sessionChoice++;
 
-	// Reset first so the same objective can be previewed more than once.
+	// Reset first so the same objective can be tested more than once.
 	taskPreviewPrompt.value = undefined;
+	onNewChat();
 	await nextTick();
 	if (isStaleAgentTarget(target.projectId, target.agentId)) return;
-	taskPreviewPrompt.value = instructions;
+	taskPreviewPrompt.value = {
+		text: objective,
+		scheduleTest: { taskId },
+	};
+}
+
+const isRunningScheduleTestAgain = ref(false);
+
+/** Tests the schedule of a schedule test session again, with its saved objective. */
+async function onRunScheduleTestAgain(taskId: string) {
+	if (isRunningScheduleTestAgain.value) return;
+	isRunningScheduleTestAgain.value = true;
+	try {
+		await runScheduleTestAgain(taskId);
+	} finally {
+		isRunningScheduleTestAgain.value = false;
+	}
+}
+
+async function runScheduleTestAgain(taskId: string) {
+	const target = { projectId: projectId.value, agentId: agentId.value };
+	// While the tasks load, the user can pick a session, start a chat or another test,
+	// or go back to another session. Preview is open, so the session ID shows each one.
+	const choice = sessionChoice;
+	const sessionId = effectiveSessionId.value;
+	const isStale = () =>
+		isStaleAgentTarget(target.projectId, target.agentId) ||
+		choice !== sessionChoice ||
+		effectiveSessionId.value !== sessionId;
+	let task;
+	try {
+		const tasks = await getAgentTasks(rootStore.restApiContext, target.projectId, target.agentId);
+		task = tasks.find(({ id }) => id === taskId);
+	} catch (error) {
+		if (!isStale()) showError(error, locale.baseText('agents.chat.scheduleTest.runAgain.error'));
+		return;
+	}
+	if (isStale()) return;
+	if (!task) {
+		showMessage({
+			type: 'warning',
+			title: locale.baseText('agents.chat.scheduleTest.runAgain.missing'),
+		});
+		return;
+	}
+	await onPreviewTask({ objective: task.objective, taskId, source: 'schedule_rerun' }, choice);
 }
 
 function getBuilderQuery() {
@@ -1431,7 +1503,6 @@ function closePreviewDock() {
 }
 
 function onPreviewDockResize({ width }: ResizeData) {
-	preferredSidePanel.value = 'preview';
 	previewDockWidth.value = width;
 }
 
@@ -2029,6 +2100,12 @@ provide(AGENT_SESSION_ASSISTANT_KEY, {
 	},
 });
 provide(AGENT_CONFIG_WRITE_KEY, runConfigWrite);
+provide(OPEN_AGENT_PREVIEW_KEY, {
+	open: (sessionId?: string) => onOpenPreview(undefined, undefined, sessionId),
+	canOpen: canOpenPreview,
+	isRunnable: isBuilt,
+	validationIssues: computed(() => configValidation.value?.issues ?? []),
+});
 
 async function flushAutosave(): Promise<AutosaveResult> {
 	return await flushAutosaveLoops();
@@ -2475,20 +2552,28 @@ async function settlePendingStarter() {
 	}
 }
 
+const isApplyingTemplate = ref(false);
+
 async function onApplyTemplate(template: AgentTemplate) {
-	if (!(await applyTemplateConfig(template))) return;
-	const templateIndex = AGENT_TEMPLATES.findIndex((entry) => entry.id === template.id);
-	// Send the template prompt to the assistant right away so it starts
-	// building. The prompt format is "Build {name} agent to {description}".
-	// Catalog positions are one-based, matching the home-screen suggestion list.
-	aiPanelRef.value?.submitSuggestion({
-		prompt: templateStarterMessage(template).message,
-		suggestionId: template.id,
-		suggestionKind: 'prompt',
-		position: templateIndex >= 0 ? templateIndex + 1 : 0,
-		suggestionCatalogVersion: AGENT_TEMPLATE_SUGGESTIONS_VERSION,
-		prefillType: 'template_adjustment',
-	});
+	if (isApplyingTemplate.value) return;
+	isApplyingTemplate.value = true;
+	try {
+		if (!(await applyTemplateConfig(template))) return;
+		const templateIndex = AGENT_TEMPLATES.findIndex((entry) => entry.id === template.id);
+		// Send the template prompt to the assistant right away so it starts
+		// building. The prompt format is "Build {name} agent to {description}".
+		// Catalog positions are one-based, matching the home-screen suggestion list.
+		aiPanelRef.value?.submitSuggestion({
+			prompt: templateStarterMessage(template).message,
+			suggestionId: template.id,
+			suggestionKind: 'prompt',
+			position: templateIndex >= 0 ? templateIndex + 1 : 0,
+			suggestionCatalogVersion: AGENT_TEMPLATE_SUGGESTIONS_VERSION,
+			prefillType: 'template_adjustment',
+		});
+	} finally {
+		isApplyingTemplate.value = false;
+	}
 }
 
 /** Reload the config after task creation. One retry, then stop. */
@@ -2769,7 +2854,7 @@ const headerActions = computed(() => {
 		id: 'version-history',
 		label: locale.baseText('menuActions.versionHistory'),
 		icon: 'history',
-		disabled: !agent.value || isUnsaved.value,
+		disabled: !agent.value || isUnsaved.value || isAiPanelFullWidth.value,
 		divided: true,
 	});
 
@@ -3130,6 +3215,7 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 			activeChatSessionId.value = null;
 			localConfig.value = null;
 			connectedTriggers.value = [];
+			setAiPanelFullWidth(openedForPendingAgent.value);
 			resetAgentKnowledge();
 			repointConfig(targetProjectId, targetAgentId);
 			repointConfigValidation(targetProjectId, targetAgentId);
@@ -3159,6 +3245,7 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 		unboundExistingAgent.value = null;
 		isUnsaved.value = targetAgentPending && !probedAgent;
 		if (isUnsaved.value) {
+			if (!preserveState) setAiPanelFullWidth(canEditAgent.value);
 			const draftConfig: AgentJsonConfig = {
 				name: locale.baseText('agents.new.defaultName'),
 				model: '',
@@ -3189,6 +3276,14 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 				refreshConfigValidation(targetProjectId, targetAgentId),
 			]);
 			if (!isCurrentInitialization()) return;
+			if (!preserveState) {
+				setAiPanelFullWidth(
+					canEditAgent.value &&
+						!isAgentArchived.value &&
+						localConfig.value !== null &&
+						isAgentConfigBlank(localConfig.value),
+				);
+			}
 			persistMissingPersonalisationGradient();
 			// Hand the host the row the stale marker pointed at so it can retire the
 			// pending state.
@@ -3196,9 +3291,6 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 			if (recoveredRouteDraft) clearRoutePendingState(targetAgentId);
 		}
 		if (!isCurrentInitialization()) return;
-		if (!preserveState && canEditAgent.value && agent.value?.activeVersionId === null) {
-			aiPanelOpenForVisit.value = true;
-		}
 		// The tools picker and tool icons read the node types store, which stays
 		// empty when this page is the first one loaded. Not awaited: the page does
 		// not need it to render.
@@ -3335,6 +3427,7 @@ onBeforeUnmount(async () => {
 	latestSessionsFetchRequestId++;
 	agentsEventBus.off('agentUpdated', onExternalAgentUpdated);
 	agentsEventBus.off('credentialHelpRequested', onCredentialHelpRequested);
+	agentsEventBus.off('workflowPublishHelpRequested', onWorkflowPublishHelpRequested);
 	removeAgentUpdateListener();
 	pushConnectionStore.pushDisconnect();
 	clearTimeout(externalRefreshTimer);
@@ -3533,7 +3626,6 @@ const promptInspiration = useAgentPromptInspiration({
 	enabled: () =>
 		showAgentIntro.value &&
 		showAiPanel.value &&
-		(!inlineTestChat.value || !isPreviewDockOpen.value) &&
 		!(compactChatLayout.value && showConfiguration.value) &&
 		!hasSentBuilderMessage.value &&
 		!builderPromptHasContent.value,
@@ -3579,7 +3671,7 @@ useKeybindings({
 			@back="returnToBuilderFromPreview"
 			@delete-session="onDeletePreviewSession"
 			@new-session="startNewPreviewSession"
-			@session-select="onSessionPick"
+			@session-select="pickPreviewSession"
 			@view-trace="viewPreviewTrace"
 		/>
 		<AgentBuilderHeader
@@ -3600,7 +3692,7 @@ useKeybindings({
 			:config-validation-status="configValidation?.status ?? null"
 			:config-validation-issues="configValidation?.issues ?? []"
 			:before-publish="refreshValidationBeforePublish"
-			:tasks="areSetupTasksVisible && !isSetupHeaderEnabled ? setupTasks : undefined"
+			:tasks="areSetupTasksVisible && !isAiPanelFullWidth ? setupTasks : undefined"
 			@setup-task-action="onSetupTaskAction"
 			@header-action="onHeaderAction"
 			@open-publish-timeline="onOpenVersionHistory('timeline')"
@@ -3683,10 +3775,8 @@ useKeybindings({
 			:class="[
 				$style.builder,
 				{
-					[$style.previewOpen]:
-						isPreviewDockOpen && !inlineTestChat && !props.artifactPreviewChatTarget,
-					[$style.inlineTestChat]: inlineTestChat,
-					[$style.chatFirst]: wideChat || inlineTestChat,
+					[$style.previewOpen]: isPreviewDockOpen && !props.artifactPreviewChatTarget,
+					[$style.chatFirst]: wideChat,
 					[$style.compactChatLayout]: compactChatLayout,
 					[$style.aiPanelOpen]: showAiPanel,
 					[$style.previewResizing]: isPreviewDockResizing,
@@ -3701,33 +3791,33 @@ useKeybindings({
 			<aside
 				v-if="showAiPanel"
 				v-show="!(compactChatLayout && showConfiguration)"
-				:class="[$style.aiDock, { [$style.testModeActive]: inlineTestChat && isPreviewDockOpen }]"
+				:class="[
+					$style.aiDock,
+					{
+						[$style.aiDockAnimated]: isAiDockAnimated,
+						[$style.aiDockFullWidth]: isAiPanelFullWidth,
+					},
+				]"
+				:data-full-width="isAiPanelFullWidth || undefined"
 				data-testid="agent-ai-dock"
 			>
 				<N8nResizeWrapper
 					:width="renderedSidePanelWidths.ai"
-					:is-resizing-enabled="!compactChatLayout"
-					:grid-size="wideChat ? 1 : 20"
+					:is-resizing-enabled="!compactChatLayout && !isAiPanelFullWidth"
+					:grid-size="1"
 					:min-width="AGENT_MIN_PANEL_WIDTH"
 					:max-width="chatPanelLayout.maxWidth"
 					:default-width="chatPanelLayout.defaultWidth"
 					:supported-directions="['right']"
+					@resizestart="isAiPanelResizing = true"
 					@resize="onAiPanelResize"
+					@resizeend="isAiPanelResizing = false"
 				>
 					<InstanceAiChatPanel
 						ref="aiPanelRef"
-						v-show="!inlineTestChat || !isPreviewDockOpen"
-						:visible="
-							(!inlineTestChat || !isPreviewDockOpen) && !(compactChatLayout && showConfiguration)
-						"
-						:closable="compactChatLayout || (!inlineTestChat && !wideChat)"
+						:visible="!(compactChatLayout && showConfiguration)"
+						:closable="!isAiPanelFullWidth && (compactChatLayout || !chatModeBusy)"
 						:show-open-full-assistant="false"
-						:composer-height="inlineTestChat ? 'var(--agent-builder-composer-height)' : undefined"
-						:placeholder="
-							inlineTestChat
-								? locale.baseText('agents.builder.chatMode.buildPlaceholder')
-								: undefined
-						"
 						@message-sent="hasSentBuilderMessage = true"
 						:placeholder-preview="promptInspiration.placeholder"
 						@content-change="builderPromptHasContent = $event"
@@ -3737,39 +3827,29 @@ useKeybindings({
 						:thread-id="aiThreadId"
 						:before-new-thread="beforeAiNewThread"
 						:before-send="flushAutosaveBeforeAssistantSend"
+						:center-empty-state="isAiPanelFullWidth"
 						data-testid="agent-ai-chat-panel"
 						@update:thread-id="onAiThreadIdChange"
 						@update:building="embeddedAiBuilding = $event"
 						@update:working="embeddedAiWorking = $event"
 						@close="closeBuilderChat"
 					>
-						<template v-if="inlineTestChat" #composer-footer>
-							<AgentBuilderChatDisclaimer />
+						<template v-if="isAiPanelFullWidth" #empty>
+							<AgentAssistantPanelEmptyState />
 						</template>
-						<template v-if="inlineTestChat" #composer-start>
-							<AgentBuilderChatMode
-								:model-value="chatMode"
-								:disabled="chatModeBusy"
-								:test-disabled="!!testModeDisabledReason"
-								:test-disabled-reason="testModeDisabledReason"
-								:validation-issues="testValidationIssues"
-								:discovery="!hasSentBuilderMessage && !isPreviewDockOpen && !showConfiguration"
-								@update:model-value="setChatMode"
-							/>
-						</template>
-						<template v-if="showAgentIntro" #empty>
+						<template v-else-if="showAgentIntro" #empty>
 							<AgentBuilderIntro @select="onApplyTemplate" />
 						</template>
 					</InstanceAiChatPanel>
 				</N8nResizeWrapper>
 			</aside>
 			<div
-				v-if="embeddedAiBuilding"
+				v-if="embeddedAiBuilding && !isAiPanelFullWidth"
 				:class="$style.activityArea"
 				:style="{
 					left: showAiPanel ? `${renderedSidePanelWidths.ai}px` : undefined,
 					right:
-						isPreviewDockOpen && !inlineTestChat && !props.artifactPreviewChatTarget
+						isPreviewDockOpen && !props.artifactPreviewChatTarget
 							? `${renderedSidePanelWidths.preview}px`
 							: undefined,
 				}"
@@ -3794,6 +3874,9 @@ useKeybindings({
 					:show-test-scenarios="showTestScenariosEmptyState"
 					:new-session="currentSessionIsEphemeral"
 					:initial-prompt="taskPreviewPrompt"
+					:schedule-test-disabled-reason="testModeDisabledReason"
+					:schedule-test-validation-issues="testValidationIssues"
+					:schedule-test-running="isRunningScheduleTestAgain"
 					:can-send-to-assistant="isArtifactMode ? instanceAiAvailable : instanceAiReady"
 					:dismissed-fix-tool-call-ids="dismissedFixToolCallIds"
 					:before-send="beforePreviewSend"
@@ -3807,6 +3890,8 @@ useKeybindings({
 					@open-build="returnToBuilderFromPreview"
 					@send-to-assistant="onSendPreviewToAssistant"
 					@initial-consumed="taskPreviewPrompt = undefined"
+					@schedule-test-run-again="onRunScheduleTestAgain"
+					@schedule-test-chat="startNewPreviewSession"
 				>
 					<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
 						<AgentTestRunEmptyState
@@ -3817,6 +3902,7 @@ useKeybindings({
 					</template>
 					<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
 						<AgentHeldActionsTray
+							:reply-id="groupId"
 							:actions="extractHeldActions(toolCalls)"
 							:committed="heldActionsState.committedByReply.value[groupId]"
 							:busy="heldActionsState.committingReplyId.value === groupId"
@@ -3831,8 +3917,8 @@ useKeybindings({
 					v-else
 					v-show="!compactChatLayout || showConfiguration"
 					v-model:active-main-tab="activeMainTab"
-					:class="$style.editorColumn"
-					:chat-first="wideChat"
+					:class="[$style.editorColumn, { [$style.editorColumnCovered]: isAiPanelFullWidth }]"
+					:inert="isAiPanelFullWidth || undefined"
 					:embedded-ai-building="embeddedAiBuilding"
 					:local-config="localConfig"
 					:agent="agent"
@@ -3843,17 +3929,13 @@ useKeybindings({
 					:agent-files-uploading="agentFilesUploading"
 					:knowledge-base-enabled="isKnowledgeBaseEnabled"
 					:deleting-agent-file-id="deletingAgentFileId"
+					:load-agent-file-content="loadAgentFileContent"
 					:applied-skills="appliedSkills"
 					:connected-triggers="connectedTriggers"
 					:can-edit-agent="effectiveCanEditAgent"
 					:can-execute-agent="canExecuteAgent"
 					:agent-available-in-mcp="agentAvailableInMcp"
 					:tasks-reload-key="tasksReloadKey"
-					:tasks="
-						areSetupTasksVisible && isSetupHeaderEnabled && !isAgentArchived
-							? setupTasks
-							: undefined
-					"
 					:main-tab-options="mainTabOptions"
 					:agent-unsaved="isUnsaved"
 					:ensure-agent-persisted="ensureAgentPersisted"
@@ -3863,7 +3945,6 @@ useKeybindings({
 					:generating-eval-cases="agentEvalsStore.isGeneratingCases(agentId)"
 					:artifact-mode="isArtifactMode"
 					:is-preview-open="isPreviewDockOpen"
-					:hide-preview-button="inlineTestChat"
 					:prevent-scroll="isPreviewDockResizing"
 					:config-validation-issues="configValidation?.issues ?? []"
 					:publish-ready="isPublishReady"
@@ -3895,7 +3976,6 @@ useKeybindings({
 					@open-preview="onOpenPreview"
 					@close-preview="closePreviewDock"
 					@publish-agent="onSetupTaskPublishAgent"
-					@setup-task-action="onSetupTaskAction"
 				/>
 
 				<AgentVersionHistoryPanel
@@ -3928,9 +4008,7 @@ useKeybindings({
 								[$style.previewOverlay]: !!props.artifactPreviewChatTarget,
 							},
 						]"
-						:is-resizing-enabled="
-							isPreviewDockOpen && !inlineTestChat && !props.artifactPreviewChatTarget
-						"
+						:is-resizing-enabled="isPreviewDockOpen && !props.artifactPreviewChatTarget"
 						v-show="!(compactChatLayout && showConfiguration)"
 						:width="renderedSidePanelWidths.preview"
 						:max-width="AGENT_MAX_PANEL_WIDTH"
@@ -3944,16 +4022,7 @@ useKeybindings({
 					>
 						<AgentTestDock
 							ref="previewDock"
-							:inline="inlineTestChat"
 							:overlay="!!props.artifactPreviewChatTarget"
-							:closable="compactChatLayout"
-							:placeholder="
-								inlineTestChat
-									? locale.baseText('agents.builder.chatMode.testPlaceholder', {
-											interpolate: { agentName: localConfig?.name || agentName },
-										})
-									: undefined
-							"
 							@message-sent="hasSentBuilderMessage = true"
 							:is-open="isPreviewDockOpen && !(compactChatLayout && showConfiguration)"
 							:session-title="currentSessionTitle"
@@ -3969,6 +4038,9 @@ useKeybindings({
 							:new-session="currentSessionIsEphemeral"
 							:initial-prompt="taskPreviewPrompt"
 							:show-test-scenarios="showTestScenariosEmptyState"
+							:schedule-test-disabled-reason="testModeDisabledReason"
+							:schedule-test-validation-issues="testValidationIssues"
+							:schedule-test-running="isRunningScheduleTestAgain"
 							:can-delete-session="canDeletePreviewSession"
 							:is-deleting-session="isDeletingSession"
 							:can-send-to-assistant="isArtifactMode ? instanceAiAvailable : instanceAiReady"
@@ -3981,13 +4053,15 @@ useKeybindings({
 							@view-trace="viewPreviewTrace"
 							@new-session="startNewPreviewSession"
 							@delete-session="onDeletePreviewSession"
-							@session-select="onSessionPick"
-							@close="closeTestChat"
+							@session-select="pickPreviewSession"
+							@close="closePreviewDock"
 							@continue-loaded="onContinueLoaded"
 							@session-created="markSessionCreated"
 							@send-to-assistant="onSendPreviewToAssistant"
 							@open-build="!isArtifactMode && setChatMode('build')"
 							@initial-consumed="taskPreviewPrompt = undefined"
+							@schedule-test-run-again="onRunScheduleTestAgain"
+							@schedule-test-chat="startNewPreviewSession"
 						>
 							<template v-if="isSafeTestingEnabled" #empty-state="{ sendPrompt }">
 								<AgentTestRunEmptyState
@@ -3996,30 +4070,17 @@ useKeybindings({
 									@select-prompt="sendPrompt"
 								/>
 							</template>
-							<template v-if="isSafeTestingEnabled" #sub-header>
-								<AgentTestChatSubHeader :sent-count="heldActionsState.sentCount.value" />
+							<template v-if="isSafeTestingEnabled" #header-actions>
+								<AgentTestChatSentStatus :sent-count="heldActionsState.sentCount.value" />
 							</template>
 							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
 								<AgentHeldActionsTray
+									:reply-id="groupId"
 									:actions="extractHeldActions(toolCalls)"
 									:committed="heldActionsState.committedByReply.value[groupId]"
 									:busy="heldActionsState.committingReplyId.value === groupId"
 									:run-disabled="!complete || !effectiveSessionId"
 									@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
-								/>
-							</template>
-							<template v-if="inlineTestChat" #composer-footer>
-								<AgentBuilderChatDisclaimer />
-							</template>
-							<template v-if="inlineTestChat" #composer-start>
-								<AgentBuilderChatMode
-									:model-value="chatMode"
-									:disabled="chatModeBusy"
-									:test-disabled="!!testModeDisabledReason"
-									:test-disabled-reason="testModeDisabledReason"
-									:validation-issues="testValidationIssues"
-									:discovery="!hasSentBuilderMessage && isPreviewDockOpen && !showConfiguration"
-									@update:model-value="setChatMode"
 								/>
 							</template>
 						</AgentTestDock>
@@ -4035,6 +4096,7 @@ useKeybindings({
 			:error="heldActionsState.commitError.value"
 			@confirm="heldActionsState.confirmCommit"
 			@cancel="heldActionsState.cancelConfirmModal"
+			@close-auto-focus="heldActionsState.onConfirmModalCloseAutoFocus"
 		/>
 	</div>
 </template>
@@ -4116,17 +4178,6 @@ useKeybindings({
 	}
 }
 
-.inlineTestChat {
-	--agent-builder-composer-height: calc(
-		var(--height--5xl) + var(--height--4xl) + var(--height--xs)
-	);
-
-	.previewResizeWrapper {
-		left: 0;
-		right: auto;
-	}
-}
-
 .compactChatLayout,
 .compactChatLayout.aiPanelOpen {
 	padding-left: 0;
@@ -4185,6 +4236,13 @@ useKeybindings({
 .editorColumn {
 	flex: 1 1 auto;
 	min-width: 0;
+	transition: opacity var(--duration--snappy) var(--easing--ease-out);
+
+	@include motion.reduced-motion;
+}
+
+.editorColumnCovered {
+	opacity: 0;
 }
 
 .activityArea {
@@ -4205,15 +4263,20 @@ useKeybindings({
 	z-index: 1;
 }
 
-.testModeActive {
-	// Keep the shared resize handle above Test without blocking its chat.
-	z-index: 3;
-	background: transparent;
-	pointer-events: none;
+.aiDockAnimated {
+	transition: width var(--duration--snappy) var(--easing--ease-out);
 
-	[data-dir='right'] {
-		pointer-events: auto;
-	}
+	@include motion.reduced-motion;
+}
+
+.aiDockFullWidth {
+	// Restore the default conversation max-width inside the full-width dock
+	// so the empty state and chat do not stretch across wide viewports.
+	--instance-ai-chat-max-width: initial;
+	--instance-ai-input-max-width: initial;
+	--agent-chat-max-width: initial;
+	width: 100%;
+	border-right-color: transparent;
 }
 
 .externalUpdateNotice {

@@ -9,6 +9,7 @@ import {
 } from './useAgentApi';
 import {
 	AGENT_MODEL_PROVIDERS,
+	isAgentModelProvider,
 	type AgentCredentialsByProvider,
 	type AgentModelOption,
 	type AgentModelProvider,
@@ -56,6 +57,7 @@ function toAgentModel(provider: AgentModelProvider, model: ModelInfo): AgentMode
 			functionCalling: model.toolCall,
 			available: true,
 		},
+		details: model,
 	};
 }
 
@@ -100,6 +102,24 @@ export function useModelCatalog() {
 		const p = catalog.value[provider];
 		if (!p) return [];
 		return Object.values(p.models).sort((a, b) => a.name.localeCompare(b.name));
+	}
+
+	/** Prefer metadata from the selected server over the public catalog. */
+	function getModelInfo(
+		provider: string,
+		modelId: string,
+		credentialId?: string,
+	): ModelInfo | undefined {
+		const projectId = activeProjectId.value;
+		const catalogModel =
+			provider === 'ollama' ? undefined : catalog.value[provider]?.models[modelId];
+		if (projectId && credentialId && isAgentModelProvider(provider)) {
+			ensureVerifiedModels(projectId, provider, credentialId);
+			const models = verifiedModelsByKey.value[`${projectId}|${provider}|${credentialId}`];
+			const verifiedModel = models?.find((model) => model.id === modelId);
+			if (verifiedModel) return { ...catalogModel, ...verifiedModel };
+		}
+		return catalogModel;
 	}
 
 	/**
@@ -156,6 +176,23 @@ export function useModelCatalog() {
 		credentialId: string,
 	): 'idle' | 'loading' | 'resolved' | 'failed' {
 		return verificationStatusByKey.value[`${projectId}|${provider}|${credentialId}`] ?? 'idle';
+	}
+
+	/**
+	 * The models that the provider confirmed for the credential. `undefined` while
+	 * loading, after a failure, for an unverified list, or when the provider could
+	 * not give a list.
+	 */
+	function getVerifiedModels(
+		provider: AgentModelProvider,
+		credentialId: string,
+	): ModelInfo[] | undefined {
+		const projectId = activeProjectId.value;
+		if (!projectId) return undefined;
+		const key = `${projectId}|${provider}|${credentialId}`;
+		// An unavailable list arrives as verified and empty. It says nothing about the model.
+		if (unavailableByKey.value[key] === true) return undefined;
+		return verifiedModelsByKey.value[key] ?? undefined;
 	}
 
 	function getModelsForPicker(
@@ -224,7 +261,9 @@ export function useModelCatalog() {
 		ensureLoaded,
 		getVerificationStatus,
 		getModelsForProvider,
+		getModelInfo,
 		getModelsForPicker,
 		getDefaultModelForPicker,
+		getVerifiedModels,
 	};
 }

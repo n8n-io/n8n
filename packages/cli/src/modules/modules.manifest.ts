@@ -35,6 +35,7 @@ export const packagedModules: PackagedModules = {
 		const { NodeToolAdapter } = await import('./mcp-servers/node-tool.adapter.js');
 		const { TextDraftAdapter } = await import('./mcp-servers/text-draft.adapter.js');
 		const { OAuthClientNameAdapter } = await import('./mcp-servers/oauth-client-name.adapter.js');
+		const { OAuthClientUsageAdapter } = await import('./mcp-servers/oauth-client-usage.adapter.js');
 		const { RefreshTokenAdapter } = await import('./mcp-servers/refresh-token.adapter.js');
 		const { SkillAdapter } = await import('./mcp-servers/skill.adapter.js');
 		const { OAuthFlowStepsAdapter } = await import('./mcp-servers/oauth-flow-steps.adapter.js');
@@ -45,6 +46,7 @@ export const packagedModules: PackagedModules = {
 				nodes: Container.get(NodeToolAdapter),
 				textDrafts: Container.get(TextDraftAdapter),
 				clients: Container.get(OAuthClientNameAdapter),
+				clientUsage: Container.get(OAuthClientUsageAdapter),
 				refreshTokens: Container.get(RefreshTokenAdapter),
 				skills: Container.get(SkillAdapter),
 				oauthFlowSteps: Container.get(OAuthFlowStepsAdapter),
@@ -52,5 +54,15 @@ export const packagedModules: PackagedModules = {
 		});
 		return await import('@n8n/backend-module-mcp-servers/module');
 	},
-	'durable-leases': async () => await import('@n8n/backend-module-durable-leases/module'),
+	'durable-leases': async () => {
+		const { LeaseMetricsSink } = await import('@n8n/backend-module-durable-leases');
+		const { PrometheusLeaseMetricsService } = await import(
+			'../metrics/prometheus/lease-metrics.service.js'
+		);
+		Container.set(LeaseMetricsSink, {
+			resolve: () => Container.get(PrometheusLeaseMetricsService),
+		});
+		return await import('@n8n/backend-module-durable-leases/module');
+	},
+	'model-usage': async () => await import('@n8n/backend-module-model-usage/module'),
 };

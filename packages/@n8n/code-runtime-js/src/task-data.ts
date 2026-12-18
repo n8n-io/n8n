@@ -1,5 +1,7 @@
 import type { CodeTaskInput } from '@n8n/code-task-contract';
+import { Tournament } from '@n8n/tournament';
 import {
+	Expression,
 	Workflow,
 	WorkflowDataProxy,
 	type INodeExecutionData,
@@ -7,6 +9,9 @@ import {
 	type INodeTypes,
 	type IWorkflowDataProxyAdditionalKeys,
 } from 'n8n-workflow';
+
+// The data proxy evaluates a node parameter that holds an expression.
+Expression.registerLegacyEvaluator(Tournament);
 
 /** Input items of a task and the globals that read workflow data, e.g. `$json` and `$('Node')`. */
 export interface TaskData {

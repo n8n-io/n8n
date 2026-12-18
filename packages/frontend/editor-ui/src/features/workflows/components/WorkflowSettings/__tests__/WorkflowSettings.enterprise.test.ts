@@ -438,7 +438,7 @@ describe('WorkflowSettings enterprise rows', () => {
 				'workflow-settings-redact-production-select',
 				'workflow-settings-redact-manual-select',
 			]) {
-				expect(rendered.getByTestId(testId).querySelector('[role="combobox"]')).toBeDisabled();
+				expect(rendered.getByTestId(testId)).toHaveAttribute('data-disabled');
 			}
 		});
 

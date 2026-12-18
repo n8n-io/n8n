@@ -178,6 +178,7 @@ describe('CredentialSharing.ee', () => {
 				},
 				customRoles: false,
 				personalSpacePolicy: false,
+				executionLimits: false,
 				dataRedaction: false,
 				otelCustomSpanAttributes: false,
 				workflowReviews: false,
@@ -326,6 +327,7 @@ describe('CredentialSharing.ee', () => {
 				},
 				customRoles: false,
 				personalSpacePolicy: false,
+				executionLimits: false,
 				dataRedaction: false,
 			});
 

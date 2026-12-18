@@ -15,6 +15,7 @@ import type { useCanvasPreview } from '../useCanvasPreview';
 export const MIN_WIDTH_FOR_PINNED_ARTIFACTS_PANEL = 900;
 const MIN_SPLIT_PANEL_WIDTH = 400;
 const DEFAULT_CHAT_PANEL_CONTENT_WIDTH = 800;
+const DEFAULT_APP_PREVIEW_CHAT_PANEL_WIDTH = 400;
 
 type CanvasPreview = ReturnType<typeof useCanvasPreview>;
 
@@ -118,6 +119,8 @@ export function useArtifactsPanelToggle(options: UseArtifactsPanelToggleOptions)
 export function usePreviewPanelWidth(options: {
 	threadAreaWidth: Ref<number>;
 	isExpanded: () => boolean;
+	/** An app preview needs more room, so it gets a narrower chat until the user resizes. */
+	isAppPreview: () => boolean;
 }) {
 	const { threadAreaWidth } = options;
 	// -1 = no preference yet.
@@ -139,8 +142,11 @@ export function usePreviewPanelWidth(options: {
 	);
 	const previewPanelWidth = computed(() => {
 		const ratio = chatPanelWidthRatio.value;
+		const defaultChatPanelWidth = options.isAppPreview()
+			? DEFAULT_APP_PREVIEW_CHAT_PANEL_WIDTH
+			: DEFAULT_CHAT_PANEL_CONTENT_WIDTH;
 		const chatPanelWidth =
-			ratio >= 0 && ratio <= 1 ? threadAreaWidth.value * ratio : DEFAULT_CHAT_PANEL_CONTENT_WIDTH;
+			ratio >= 0 && ratio <= 1 ? threadAreaWidth.value * ratio : defaultChatPanelWidth;
 		return Math.round(
 			Math.min(
 				Math.max(threadAreaWidth.value - chatPanelWidth, previewMinWidth.value),

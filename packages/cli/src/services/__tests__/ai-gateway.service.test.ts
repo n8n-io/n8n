@@ -1171,16 +1171,55 @@ describe('AiGatewayService', () => {
 			await expect(service.getWallet(USER_ID)).rejects.toThrow(UserError);
 		});
 
-		it('returns budget, balance, and hasEverToppedUp from gateway wallet', async () => {
+		it('returns the balance, state and auto top-up flag from gateway wallet', async () => {
 			requestMock
 				.mockResolvedValueOnce(ok({ token: 'mock-jwt', expiresIn: 3600 }))
-				.mockResolvedValueOnce(ok({ budget: 10, balance: 7, hasEverToppedUp: true }));
+				.mockResolvedValueOnce(
+					ok({
+						budget: 10,
+						balance: 7,
+						hasEverToppedUp: true,
+						state: 'running_low',
+						autoTopUpEnabled: true,
+					}),
+				);
 			const service = makeService();
 
 			const result = await service.getWallet(USER_ID);
 
-			expect(result).toEqual({ budget: 10, balance: 7, hasEverToppedUp: true });
+			expect(result).toEqual({
+				budget: 10,
+				balance: 7,
+				hasEverToppedUp: true,
+				state: 'running_low',
+				autoTopUpEnabled: true,
+			});
 		});
+
+		it('keeps the balance and drops a malformed state or auto top-up flag', async () => {
+			requestMock
+				.mockResolvedValueOnce(ok({ token: 'mock-jwt', expiresIn: 3600 }))
+				.mockResolvedValueOnce(
+					ok({ budget: 10, balance: 7, state: 'overdrawn', autoTopUpEnabled: 'yes' }),
+				);
+			const service = makeService();
+
+			const result = await service.getWallet(USER_ID);
+
+			expect(result).toEqual({ budget: 10, balance: 7, hasEverToppedUp: false });
+		});
+
+		it.each([null, 'not json', { balance: 7 }])(
+			'throws UserError when the wallet response is %j',
+			async (body) => {
+				requestMock
+					.mockResolvedValueOnce(ok({ token: 'mock-jwt', expiresIn: 3600 }))
+					.mockResolvedValueOnce(ok(body));
+				const service = makeService();
+
+				await expect(service.getWallet(USER_ID)).rejects.toThrow(UserError);
+			},
+		);
 
 		it('defaults hasEverToppedUp to false when the gateway omits it', async () => {
 			requestMock

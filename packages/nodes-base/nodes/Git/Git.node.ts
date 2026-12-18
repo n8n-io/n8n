@@ -846,6 +846,7 @@ export class Git implements INodeType {
 				const gitOptions: Partial<SimpleGitOptions> = {
 					baseDir: operation === 'clone' ? cloneStagingBase : resolvedRepositoryPath,
 					config: gitConfig,
+					allowConfig: ['safe.bareRepository'],
 					// simple-git rejects GIT_* variables set with `.env()` unless they are listed here.
 					allowEnvironment: ['GIT_TERMINAL_PROMPT', 'GIT_ALLOW_PROTOCOL', 'GIT_NO_LAZY_FETCH'],
 					...(Object.keys(unsafe).length > 0 && { unsafe }),

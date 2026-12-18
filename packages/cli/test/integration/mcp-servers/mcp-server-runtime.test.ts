@@ -56,6 +56,7 @@ import { McpProtectedResource } from '@/modules/mcp/mcp-protected-resource';
 import { AccessToken } from '@/modules/oauth-server/database/entities/oauth-access-token.entity';
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { RefreshToken } from '@/modules/oauth-server/database/entities/oauth-refresh-token.entity';
+import { UserConsentRepository } from '@/modules/oauth-server/database/repositories/oauth-user-consent.repository';
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
 import { createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
@@ -205,7 +206,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
 	await clearMcpServerTables();
-	await testDb.truncate(['WorkflowEntity', 'SharedWorkflow', 'RefreshToken']);
+	await testDb.truncate(['WorkflowEntity', 'SharedWorkflow', 'RefreshToken', 'UserConsent']);
 	project = await createTeamProject('Sales');
 	await linkUserToProject(member, project, 'project:editor');
 	await linkUserToProject(viewer, project, 'project:viewer');
@@ -1395,6 +1396,25 @@ describe('Custom MCP server connections', () => {
 		await post(serverSlug, await tokenFor(outsider, resourceUrl(serverSlug))).expect(403);
 
 		expect(await findMcpServerConnections()).toEqual([]);
+	});
+
+	it('sets Last used of the client grant for a served request, and not for a refused one', async () => {
+		const consents = Container.get(UserConsentRepository);
+		await consents.saveGrant(member.id, CLIENT_ID, [], {});
+		await consents.saveGrant(outsider.id, CLIENT_ID, [], {});
+		const lastUsedAt = async (user: User) =>
+			(await consents.findOneBy({ userId: user.id, clientId: CLIENT_ID }))?.lastUsedAt ?? null;
+		const recordLastUsed = vi.spyOn(consents, 'recordLastUsed');
+
+		await post(serverSlug, await tokenFor(outsider, resourceUrl(serverSlug))).expect(403);
+		await post(serverSlug, await tokenFor(member, resourceUrl(serverSlug))).expect(200);
+
+		await vi.waitFor(async () => {
+			expect(await lastUsedAt(member)).toBeInstanceOf(Date);
+		});
+		// The write is fire-and-forget, so check the calls and not only the stored value.
+		expect(recordLastUsed.mock.calls.map(([use]) => use.userId)).toEqual([member.id]);
+		expect(await lastUsedAt(outsider)).toBeNull();
 	});
 });
 

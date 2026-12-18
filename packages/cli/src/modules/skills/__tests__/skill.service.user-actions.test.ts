@@ -147,7 +147,7 @@ describe('SkillService user actions', () => {
 		it.each([false, true])('returns write flags for protected mode=%s', async (protectedMode) => {
 			instanceWriteAccess.setReadOnly(protectedMode);
 			visible = [skill('skill_a'), skill('skill_b', { projectId: 'project-1' })];
-			skillSyncGate.isEnabled.mockResolvedValue(true);
+			Object.assign(skillSyncGate, { isEnabled: true });
 			links.findSyncStates.mockResolvedValue(
 				new Map([['skill_b', { state: 'up_to_date', sourceId: 'source-1' }]]),
 			);
@@ -463,7 +463,7 @@ describe('SkillService user actions', () => {
 			},
 		])('offers Stop syncing only for $case', async ({ on, linked, update, can }) => {
 			visible = [skill('skill_a', { projectId: 'project-1' })];
-			skillSyncGate.isEnabled.mockResolvedValue(on);
+			Object.assign(skillSyncGate, { isEnabled: on });
 			links.findSyncStates.mockResolvedValue(
 				new Map(
 					linked ? [['skill_a', { state: 'up_to_date' as const, sourceId: 'source-1' }]] : [],
@@ -660,14 +660,25 @@ describe('SkillService user actions', () => {
 
 		it('reports the create with the method the client sent', async () => {
 			vi.mocked(hasGlobalScope).mockReturnValue(true);
-
-			await service.create(user, payload({ method: 'upload' }));
+			const attribution = {
+				navigation_source: 'context_settings' as const,
+				flow_id: 'b23b6134-b7a7-4912-a635-6d38cbbe0ae8',
+				add_entry_point: 'skills_create_menu' as const,
+			};
+			skillsTelemetry.experimentContext.mockResolvedValue({
+				...attribution,
+				variant: 'variant',
+				'$feature/143_recommended_skills': 'variant',
+			});
+			await service.create(user, payload({ method: 'upload', telemetry: attribution }));
+			expect(skillsTelemetry.experimentContext).toHaveBeenCalledWith(user, attribution);
 
 			expect(skillsTelemetry.created).toHaveBeenCalledWith(
 				user.id,
 				[{ id: 'skill_new', projectId: null }],
 				'ui',
 				'upload',
+				expect.objectContaining(attribution),
 			);
 		});
 
@@ -681,6 +692,7 @@ describe('SkillService user actions', () => {
 				[{ id: 'skill_new', projectId: null }],
 				'mcp',
 				'ai',
+				undefined,
 			);
 		});
 
@@ -694,6 +706,7 @@ describe('SkillService user actions', () => {
 				[{ id: 'skill_new', projectId: null }],
 				'api',
 				'api',
+				undefined,
 			);
 		});
 
@@ -707,6 +720,7 @@ describe('SkillService user actions', () => {
 				[{ id: 'skill_new', projectId: null }],
 				'ui',
 				'manual',
+				undefined,
 			);
 		});
 

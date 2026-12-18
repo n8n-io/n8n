@@ -53,13 +53,16 @@ export async function insertTokenProvider({
 		username: promotionProviderTypeCapabilities[type].tokenUsername ?? username,
 		password,
 	};
-	return await Container.get(PromotionProviderRepository).insertProvider({
-		name,
-		type,
-		authType: 'token',
-		config,
-		auth: await Container.get(Cipher).encryptV2(JSON.stringify(credentials)),
-	});
+	return await Container.get(PromotionProviderRepository).insertProvider(
+		{
+			name,
+			type,
+			authType: 'token',
+			config,
+			auth: await Container.get(Cipher).encryptV2(JSON.stringify(credentials)),
+		},
+		{},
+	);
 }
 
 /** Stores a project-scope environment that team projects can link to. */
@@ -72,24 +75,30 @@ export async function createProjectEnvironment({
 	remoteUrl: string;
 	direction: PromotionDirection;
 }) {
-	return await Container.get(PromotionEnvironmentRepository).insertEnvironment({
-		name: `Team ${direction}`,
-		scope: 'projects',
-		providerId,
-		remote: { schemaVersion: 1, remoteUrl },
-		...(direction === 'promote'
-			? {
-					direction,
-					settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
-				}
-			: { direction, settings: { schemaVersion: 1, branchName: 'main' } }),
-	});
+	return await Container.get(PromotionEnvironmentRepository).insertEnvironment(
+		{
+			name: `Team ${direction}`,
+			scope: 'projects',
+			providerId,
+			remote: { schemaVersion: 1, remoteUrl },
+			...(direction === 'promote'
+				? {
+						direction,
+						settings: { schemaVersion: 1, baseBranchName: 'main', createBranchOnPromotion: false },
+					}
+				: { direction, settings: { schemaVersion: 1, branchName: 'main' } }),
+		},
+		{},
+	);
 }
 
-/** Writes the package that an instance Promote exports, without the Git work of Promote. */
-export async function writeInstancePromotionPackage(user: User, targetDir: string) {
+export async function writeInstancePromotionPackage(
+	user: User,
+	targetDir: string,
+	projectIds?: string[],
+) {
 	await rm(targetDir, { recursive: true, force: true });
-	const projectIds = await Container.get(ProjectRepository).findTeamProjectIds();
+	projectIds ??= await Container.get(ProjectRepository).findTeamProjectIds();
 	await Container.get(N8nPackagesService).exportPackageToDirectory(
 		instancePromotionExportRequest({
 			user,

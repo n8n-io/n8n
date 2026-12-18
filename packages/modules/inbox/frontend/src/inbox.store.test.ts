@@ -85,6 +85,18 @@ it('keeps known counts when a later summary request fails', async () => {
 });
 
 describe('Inbox list requests', () => {
+	it('waits for the list to sync promotion reviews before requesting counts', async () => {
+		const pending = createDeferredPromise<ListInboxResponse>();
+		waitingOrClosedRequest.mockReturnValueOnce(pending.promise);
+		const store = useInboxStore();
+		const refresh = store.refreshListAndSummary();
+		expect(api.fetchInboxSummary).not.toHaveBeenCalled();
+
+		pending.resolve(page());
+		await refresh;
+		expect(store.openCount).toBe(2);
+	});
+
 	it('restarts from the first page and exposes a failed reload', async () => {
 		const pending = createDeferredPromise<ListInboxResponse>();
 		const request = vi

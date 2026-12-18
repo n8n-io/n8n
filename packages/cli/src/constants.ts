@@ -157,6 +157,7 @@ export const GENERIC_OAUTH2_CREDENTIALS_WITH_EDITABLE_SCOPE = [
 	'googleSheetsOAuth2Api',
 	'googleBigQueryOAuth2Api',
 	'zendeskOAuth2Api',
+	'freshdeskOAuth2Api',
 	'gmailOAuth2',
 	'gSuiteAdminOAuth2Api',
 	'googleAdsOAuth2Api',

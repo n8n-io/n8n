@@ -109,22 +109,30 @@ describe('EvalAgentExecutionService with memory', () => {
 			buildRuntime,
 		};
 		agentEvaluation.prepare.mockResolvedValue({ preparation });
+		agentEvaluation.evalBackgroundJobs.mockResolvedValue({
+			running: 0,
+			awaitingApproval: 0,
+			unreceived: [],
+		});
 		generate = vi.fn();
 		approve = vi.fn();
 		close = vi.fn();
 		waitForBackgroundTasks = vi.fn().mockResolvedValue(undefined);
 		observers = [];
 		buildRuntime.mockImplementation(async () => ({
-			generate,
-			approve,
-			close,
-			waitForBackgroundTasks,
-			memoryTaskObserver: (
-				observer: (event: MemoryTaskEvent) => void,
-				options?: { includeEpisodic?: boolean },
-			) => {
-				if (options?.includeEpisodic) observers.push(observer);
+			agent: {
+				generate,
+				approve,
+				close,
+				waitForBackgroundTasks,
+				memoryTaskObserver: (
+					observer: (event: MemoryTaskEvent) => void,
+					options?: { includeEpisodic?: boolean },
+				) => {
+					if (options?.includeEpisodic) observers.push(observer);
+				},
 			},
+			runOptions: <T>(options: T) => options,
 		}));
 		agentEvaluation.pendingMemoryCandidateCount.mockResolvedValue(0);
 		agentEvaluation.readStoredMemory.mockResolvedValue({ observations: [], episodicEntries: [] });

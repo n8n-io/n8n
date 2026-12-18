@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
 	IMAGES,
 	LINES,
@@ -8,6 +9,7 @@ import {
 	renderSummary,
 	resolveVersion,
 	statusOf,
+	runtimeDistro,
 } from './base-image-report.mjs';
 
 const finding = (id, severity = 'HIGH', pkg = 'zlib') => ({
@@ -247,6 +249,38 @@ describe('renderSummary', () => {
 		assert.match(
 			summary,
 			/\| stable \| `n8nio\/n8n:2\.48\.8` \| 0 \| 2 \| 0 \| 1 \| 0 \| pr-open: 2, no-upstream-fix: 1 \|/,
+		);
+	});
+});
+
+describe('runtimeDistro', () => {
+	const hcl = readFileSync(new URL('../../../docker/docker-bake.hcl', import.meta.url), 'utf8');
+	const sha = 'c'.repeat(40);
+	const at = `@sha256:${'a'.repeat(64)}`;
+	const pin = (name, ref) => `variable "${name}" {\n  default = "${ref}"\n}\n`;
+
+	it('gives a distro for each variant of the bake file', async () => {
+		for (const image of IMAGES) {
+			const distro = await runtimeDistro(image, 'master', { bakeFileAt: async () => hcl });
+			assert.match(distro ?? '', /^(alpine|debian)\//, image.name);
+		}
+	});
+
+	it('takes the OS of a base from the DHI pin at the commit that built it', async () => {
+		const release = pin('RUNTIME_IMAGE', `n8nio/base:26.13.1-${sha}${at}`);
+		const built = pin('DHI_REF', `dhi.io/node:26.13.1-alpine3.23-dev${at}`);
+		const bakes = { 'n8n@3.5.4': release, [sha]: built };
+		const n8n = IMAGES.find((image) => image.name === 'n8n');
+		const distro = await runtimeDistro(n8n, 'n8n@3.5.4', { bakeFileAt: async (ref) => bakes[ref] });
+		assert.equal(distro, 'alpine/3.23');
+	});
+
+	it('takes the OS of other runtimes from their own pin', async () => {
+		const bake = pin('DISTROLESS_BASE_IMAGE', `gcr.io/distroless/cc-debian13:latest${at}`);
+		const distroless = IMAGES.find((image) => image.name === 'runners-distroless');
+		assert.equal(
+			await runtimeDistro(distroless, 'master', { bakeFileAt: async () => bake }),
+			'debian/13',
 		);
 	});
 });

@@ -47,16 +47,7 @@ const onViewPlans = async () => {
 			</N8nButton>
 			<N8nButton variant="solid" @click="onViewPlans">
 				{{ i18n.baseText('projects.settings.role.upgrade.custom.viewPlans') }}
-				<template #append>
-					<span :class="$style.externalIcon">↗</span>
-				</template>
 			</N8nButton>
 		</N8nDialogFooter>
 	</N8nDialog>
 </template>
-
-<style lang="scss" module>
-.externalIcon {
-	margin-left: var(--spacing--4xs);
-}
-</style>

@@ -10,7 +10,7 @@ import {
 	TransferWorkflowBodyDto,
 	UpdateWorkflowDto,
 	type CallableSubworkflowsResponse,
-	type WorkflowPublicationStatus,
+	type WorkflowPublicationDetails,
 	type WorkflowTransferPreview,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
@@ -469,7 +469,7 @@ export class WorkflowsController {
 		// TypeScript reflection doesn't work with plain Zod schemas
 		const parseResult = ManualRunDto.safeParse(req.body);
 		if (!parseResult.success) {
-			throw new BadRequestError(parseResult.error.errors[0].message);
+			throw new BadRequestError(parseResult.error.issues[0].message);
 		}
 		const body = parseResult.data;
 
@@ -643,21 +643,8 @@ export class WorkflowsController {
 		req: AuthenticatedRequest,
 		_res: unknown,
 		@Param('workflowId') workflowId: string,
-	): Promise<WorkflowPublicationStatus> {
-		// The publication tables this reads are only populated when the publication
-		// service is enabled; otherwise the legacy path runs and the status would be
-		// misleading. Treat the route as absent when the feature is off.
-		if (!this.globalConfig.workflows.useWorkflowPublicationService) {
-			throw new NotFoundError('Workflow publication status is not available');
-		}
-
-		const workflow = await this.workflowFinderService.findWorkflowForUser(workflowId, req.user, [
-			'workflow:read',
-		]);
-		if (!workflow) {
-			throw new NotFoundError(`Workflow with ID "${workflowId}" does not exist`);
-		}
-		return await this.workflowPublicationStatusService.getStatus(workflowId);
+	): Promise<WorkflowPublicationDetails> {
+		return await this.workflowPublicationStatusService.getStatusForUser(req.user, workflowId);
 	}
 
 	/**

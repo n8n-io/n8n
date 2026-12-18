@@ -1,5 +1,6 @@
 import {
 	EXTENDED_PROMPT_MAX_LENGTH,
+	type AgentBackgroundJobDto,
 	WORKFLOW_BUILDER_TOOL_NAMES,
 	type AssistantAgentTargetsState,
 	type AssistantThreadTabsState,
@@ -16,6 +17,7 @@ import { defineComponent, h, inject, ref, type Ref } from 'vue';
 
 import { formatChatToken } from '@n8n/utils/chat-tokens';
 
+import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 import type { AgentChatComposerAttachment } from '@/features/agents/utils/composer-attachments';
 import type { AgentChatSend } from '@/features/agents/types'; // Experiment cleanup (162_onboarding_builds_prompt)
 import { EMPTY_ASSISTANT_MENTION_COUNTS } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
@@ -43,6 +45,15 @@ import {
 	INSTANCE_AI_SETUP_PANEL_EXPERIMENT,
 } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { createTestWorkflow } from '@/__tests__/mocks';
+import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
+import { getWorkflowSelfHealingStatuses } from '@/features/shared/selfHealing/selfHealing.api';
+import { clearSelfHealingStatusCache } from '@/features/shared/selfHealing/useSelfHealingStatus';
+import { defaultModuleSettings } from '@/features/ai/instanceAi/__tests__/createThreadComponentRenderer';
+import { SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
 
 import {
 	getPendingComposerDraft,
@@ -97,10 +108,24 @@ const {
 		emit: undefined as ((event: string, ...args: unknown[]) => void) | undefined,
 		targets: undefined as ArtifactAgentTargets | undefined,
 		thread: undefined as ArtifactThread | undefined,
+		openChatPreview: undefined as
+			| ((agentId: string, projectId: string, sessionId?: string) => boolean)
+			| undefined,
 	},
 }));
 
 const { routeQuery } = vi.hoisted(() => ({ routeQuery: {} as Record<string, string> }));
+
+const { getSystemAgentBackgroundJobLiveView } = vi.hoisted(() => ({
+	getSystemAgentBackgroundJobLiveView: vi.fn(),
+}));
+vi.mock('@/features/agents/composables/useAgentApi', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	getSystemAgentBackgroundJobLiveView,
+}));
+
+// The background jobs that the stub panel exposes, as the real panel does.
+const backgroundJobs = ref<AgentBackgroundJobDto[]>([]);
 
 const { fetchTabs, saveTabs } = vi.hoisted(() => ({
 	fetchTabs: vi.fn(),
@@ -121,6 +146,8 @@ vi.mock('../assistantAgentTargets.api', () => ({
 	bindAssistantAgentTarget: bindTarget,
 	persistAssistantPendingAgent: persistAgent,
 }));
+
+vi.mock('@/features/shared/selfHealing/selfHealing.api');
 
 vi.mock('@n8n/composables/useTelemetry', () => ({
 	useTelemetry: () => ({ track: telemetryTrack }),
@@ -214,6 +241,7 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 				isAwaitingUserApproval,
 				focusOpenInteraction,
 				isSubmitting: ref(false),
+				backgroundJobs,
 				isBusy,
 				isLoadingHistory,
 				getInputElement: () => undefined,
@@ -233,6 +261,7 @@ vi.mock('@/features/agents/components/AgentChatPanel.vue', () => ({
 					slots['empty-state']?.(),
 					slots['inline-offers']?.(),
 					slots['above-input']?.(),
+					slots['composer-replacement']?.(),
 					slots['composer-attachments']?.(),
 					slots['footer-start']?.({ disabled: composerBlocked.current }),
 					slots['composer-actions']?.(),
@@ -321,6 +350,8 @@ vi.mock('../../components/InstanceAiAgentPreview.vue', async () => {
 				agentPreview.thread = useArtifactThread();
 				agentPreview.targets = useArtifactAgentTargets();
 				agentPreview.emit = emit as (event: string, ...args: unknown[]) => void;
+				// The view provides this to the test run cards of the timeline.
+				agentPreview.openChatPreview = inject('openAgentChatPreview', undefined);
 				return () => {
 					agentPreview.props = { ...attrs };
 					return h('div', { 'data-test-id': 'agent-preview-stub' });
@@ -537,24 +568,31 @@ vi.mock('../../components/NodesAttachmentChips.vue', () => ({
 	}),
 }));
 
-vi.mock('../../components/InstanceAiArtifactsPanel.vue', () => ({
-	default: defineComponent({
-		setup() {
-			// The real panel opens a skill row through this injected opener.
-			const openSkillPreview = inject<((id: string) => boolean) | undefined>(
-				'openSkillPreview',
-				undefined,
-			);
-			return () =>
-				h('div', { 'data-test-id': 'artifacts-panel-stub' }, [
-					h('button', {
-						'data-test-id': 'artifacts-panel-open-skill',
-						onClick: () => openSkillPreview?.('skill-1'),
-					}),
-				]);
-		},
-	}),
-}));
+vi.mock('../../components/InstanceAiArtifactsPanel.vue', async () => {
+	// The real Browsers card lives in the panel. It reads what the view provides.
+	const { default: InstanceAiCloudBrowsersCard } = await import(
+		'../../components/InstanceAiCloudBrowsersCard.vue'
+	);
+	return {
+		default: defineComponent({
+			setup() {
+				// The real panel opens a skill row through this injected opener.
+				const openSkillPreview = inject<((id: string) => boolean) | undefined>(
+					'openSkillPreview',
+					undefined,
+				);
+				return () =>
+					h('div', { 'data-test-id': 'artifacts-panel-stub' }, [
+						h('button', {
+							'data-test-id': 'artifacts-panel-open-skill',
+							onClick: () => openSkillPreview?.('skill-1'),
+						}),
+						h(InstanceAiCloudBrowsersCard),
+					]);
+			},
+		}),
+	};
+});
 
 // The real header also renders the thread list, which has its own tests.
 vi.mock('../../components/InstanceAiViewHeader.vue', () => ({
@@ -679,9 +717,13 @@ function noTargets(): AssistantAgentTargetsState {
 	return { bound: null, pending: null, targets: [], previewSession: null };
 }
 
+// With loaded preferences, a send reports its telemetry at once.
+const initialState = { instanceAiSettings: { preferencesLoaded: true } };
+
 describe('AssistantAgentThreadView', () => {
 	beforeEach(() => {
-		setActivePinia(createTestingPinia());
+		setActivePinia(createTestingPinia({ initialState }));
+		vi.mocked(usePushConnectionStore().addEventListener).mockReturnValue(() => {});
 		sendMessageFromOutside.mockReset();
 		sendHostMessage.mockReset().mockResolvedValue('sent');
 		telemetryTrack.mockReset();
@@ -704,6 +746,8 @@ describe('AssistantAgentThreadView', () => {
 		chatMessages.value = [];
 		isLoadingHistory.value = true;
 		isBusy.value = false;
+		backgroundJobs.value = [];
+		getSystemAgentBackgroundJobLiveView.mockReset();
 		isPanelStreaming.value = false;
 		isAwaitingUserAnswer.value = false;
 		isAnsweringQuestion.value = false;
@@ -721,6 +765,50 @@ describe('AssistantAgentThreadView', () => {
 		agentPreview.emit = undefined;
 		agentPreview.targets = undefined;
 		agentPreview.thread = undefined;
+		agentPreview.openChatPreview = undefined;
+	});
+
+	describe('cloud browser tasks', () => {
+		it('gives the Browsers card the running browser jobs and shows an opened task in a tab', async () => {
+			if (threadArea.width) threadArea.width.value = 1200;
+			mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
+			getSystemAgentBackgroundJobLiveView.mockResolvedValue({
+				status: 'live',
+				liveViewUrl: 'https://live.example.com/1',
+			});
+			backgroundJobs.value = [
+				{
+					id: 'job-1',
+					title: 'Read page title',
+					kind: 'subagent',
+					subAgentId: 'assistant-browser',
+					status: 'running',
+					startedAt: '2026-12-10T10:00:00.000Z',
+				},
+			];
+
+			const { getByTestId, queryByTestId } = renderView({
+				props: { threadId: 'thread-1', projectId: 'project-1' },
+			});
+			await flushPromises();
+
+			expect(getByTestId('instance-ai-cloud-browser-row').textContent).toContain('Read page title');
+			expect(getSystemAgentBackgroundJobLiveView).toHaveBeenCalledWith(
+				expect.anything(),
+				'assistant',
+				'thread-1',
+				'job-1',
+			);
+			// A tab loads nothing until the user opens it.
+			expect(queryByTestId('instance-ai-browser-preview')).toBeNull();
+
+			await userEvent.click(getByTestId('instance-ai-cloud-browser-open'));
+			await flushPromises();
+
+			expect(
+				getByTestId('instance-ai-browser-preview-frame').getAttribute('data-cloud-browser-task-id'),
+			).toBe('job-1');
+		});
 	});
 
 	describe('draft workflow preview experiment', () => {
@@ -1834,6 +1922,233 @@ describe('AssistantAgentThreadView', () => {
 		});
 	});
 
+	describe('post-publish next steps', () => {
+		const PROMPT = 'Set up an error workflow that notifies me when this workflow fails';
+
+		function setThreadMetadata(metadata: Record<string, unknown>) {
+			useAssistantAgentThreadsStore().openedThreads = [
+				{
+					id: 'thread-1',
+					title: 'Lead router',
+					updatedAt: '2026-12-01T10:00:00.000Z',
+					projectId: 'project-1',
+					metadata,
+				},
+			];
+		}
+
+		async function renderPublished() {
+			const result = renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+			isLoadingHistory.value = false;
+			chatMessages.value = [
+				{ id: 'u1', role: 'user', content: 'Publish it' },
+				{
+					id: 'a1',
+					role: 'assistant',
+					content: 'Your workflow is live.',
+					toolCalls: [
+						{
+							tool: WORKFLOW_BUILDER_TOOL_NAMES.PUBLISH_WORKFLOW,
+							toolCallId: 'tc-publish',
+							input: { workflowId: 'wf-1' },
+							output: { success: true, activeVersionId: 'v-1' },
+							state: 'done',
+						},
+					],
+				},
+			];
+			await flushPromises();
+			return result;
+		}
+
+		beforeEach(() => {
+			clearSelfHealingStatusCache();
+			useSettingsStore().moduleSettings = {
+				'instance-ai': { ...defaultModuleSettings, workflowSuggestionsEnabled: true },
+			};
+			useProjectsStore().myProjects = [
+				{
+					id: 'project-1',
+					name: 'Sales',
+					type: ProjectTypes.Team,
+					icon: null,
+					createdAt: '',
+					updatedAt: '',
+					role: 'project:editor',
+					scopes: ['project:read', 'project:update'],
+				},
+			];
+			vi.mocked(getWorkflowSelfHealingStatuses).mockResolvedValue({});
+			setThreadMetadata({});
+			// Mirrors the optimistic write of the store, so a dismissal hides the card.
+			vi.mocked(useAssistantAgentThreadsStore().dismissContextKey).mockImplementation(
+				async (_threadId, key) => setThreadMetadata({ dismissedContextKeys: [key] }),
+			);
+			// A thread that only published the workflow gets its name from the workflow list.
+			const workflowsListStore = mockedStore(useWorkflowsListStore);
+			workflowsListStore.fetchWorkflow.mockImplementation(async (id) => {
+				const workflow = createTestWorkflow({ id, name: 'Lead router' });
+				workflowsListStore.getWorkflowById.mockReturnValue(workflow);
+				return workflow;
+			});
+		});
+
+		it('replaces the composer, and Continue chatting brings the composer back', async () => {
+			const user = userEvent.setup();
+			const { getByTestId, queryByTestId } = await renderPublished();
+
+			expect(getByTestId('instance-ai-post-publish-panel')).toHaveTextContent(
+				'What do you want to do next?',
+			);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'agents',
+				},
+			);
+
+			await user.click(getByTestId('instance-ai-post-publish-continue'));
+			await flushPromises();
+
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(panelSlots.current).not.toContain('composer-replacement');
+			expect(focusInput).toHaveBeenCalled();
+			expect(useAssistantAgentThreadsStore().dismissContextKey).toHaveBeenCalledWith(
+				'thread-1',
+				'post-publish:wf-1',
+			);
+			expect(sendHostMessage).not.toHaveBeenCalled();
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'agents',
+					option: 'continue_chatting',
+				},
+			);
+		});
+
+		it('opens a new self-healing configuration in the project of the thread', async () => {
+			const user = userEvent.setup();
+			const { getByTestId } = await renderPublished();
+
+			await user.click(getByTestId('instance-ai-post-publish-self-healing'));
+
+			expect(routerPush).toHaveBeenCalledWith({
+				name: SELF_HEALING_CONFIGURATION_VIEW,
+				params: { projectId: 'project-1', configurationId: 'new' },
+				query: { scope: 'selected', workflowIds: ['wf-1'] },
+			});
+			expect(useAssistantAgentThreadsStore().dismissContextKey).toHaveBeenCalledWith(
+				'thread-1',
+				'post-publish:wf-1',
+			);
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'agents',
+					option: 'self_healing',
+				},
+			);
+		});
+
+		it('asks for error notifications past the composer, with the workflow attached', async () => {
+			const user = userEvent.setup();
+			const { getByTestId, queryByTestId } = await renderPublished();
+
+			await user.click(getByTestId('instance-ai-post-publish-error-notifications'));
+			await flushPromises();
+
+			expect(sendMessageFromOutside).not.toHaveBeenCalled();
+			expect(sendHostMessage).toHaveBeenCalledWith(PROMPT, {
+				attachments: [{ type: 'workflow', id: 'wf-1', name: 'Lead router' }],
+			});
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_ASSISTANT_POST_PUBLISH_NEXT_STEP,
+				{
+					thread_id: 'thread-1',
+					workflow_id: 'wf-1',
+					runtime: 'agents',
+					option: 'error_notifications',
+				},
+			);
+			const onMessageSending = panelProps.current.onMessageSending as (payload: unknown) => void;
+			onMessageSending({ text: PROMPT, files: [], isFirstMessage: false });
+			expect(telemetryTrack).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_BUILDER_MESSAGE,
+				expect.objectContaining({
+					prefill_type: 'post_publish_error_notifications',
+					prompt_modified: false,
+				}),
+			);
+		});
+
+		it('shows the card again when the panel refuses the error notifications message', async () => {
+			sendHostMessage.mockResolvedValue('busy');
+			const user = userEvent.setup();
+			const { getByTestId } = await renderPublished();
+
+			await user.click(getByTestId('instance-ai-post-publish-error-notifications'));
+			await flushPromises();
+
+			expect(getByTestId('instance-ai-post-publish-panel')).toBeVisible();
+			expect(useAssistantAgentThreadsStore().dismissContextKey).not.toHaveBeenCalled();
+		});
+
+		it('hides the card while no credits are left, and offers it again once they come back', async () => {
+			const creditsStore = useAssistantCreditsStore();
+			creditsStore.creditsQuota = 100;
+			creditsStore.creditsClaimed = 100;
+			const { queryByTestId } = await renderPublished();
+
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(panelSlots.current).not.toContain('composer-replacement');
+
+			creditsStore.creditsQuota = 200;
+			await flushPromises();
+			expect(queryByTestId('instance-ai-post-publish-panel')).toBeInTheDocument();
+		});
+
+		it('gives the composer back when Add to chat stages a chip', async () => {
+			// Mirrors the real panel: a staged chip makes the composer dirty.
+			isDirty.mockImplementation(() => composerAttachments.value.length > 0);
+			const { getByTestId, queryByTestId } = await renderPublished();
+			expect(getByTestId('instance-ai-post-publish-panel')).toBeVisible();
+
+			composerAttachments.value = [{ chip: { id: 'element', label: 'button: "Save"' } }];
+			await flushPromises();
+
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(panelSlots.current).not.toContain('composer-replacement');
+		});
+
+		it.each([
+			[
+				'the user dismissed the card before',
+				() => setThreadMetadata({ dismissedContextKeys: ['post-publish:wf-1'] }),
+			],
+			['the agent still works', () => (isBusy.value = true)],
+			['the user has a draft', () => isDirty.mockReturnValue(true)],
+		])('keeps the composer when %s', async (_, arrange) => {
+			arrange();
+			const { queryByTestId } = await renderPublished();
+
+			expect(queryByTestId('instance-ai-post-publish-panel')).not.toBeInTheDocument();
+			expect(panelSlots.current).not.toContain('composer-replacement');
+			expect(telemetryTrack).not.toHaveBeenCalledWith(
+				TELEMETRY_EVENT.INSTANCE_AI.USER_VIEWED_ASSISTANT_POST_PUBLISH_NEXT_STEPS,
+				expect.anything(),
+			);
+		});
+	});
+
 	it('shows the stored title of the thread in the header', async () => {
 		useAssistantAgentThreadsStore().openedThreads = [
 			{
@@ -1891,6 +2206,87 @@ describe('AssistantAgentThreadView', () => {
 		await flushPromises();
 
 		expect(getByTestId('header-title')).toBeEmptyDOMElement();
+	});
+
+	describe('browser tab title', () => {
+		it('names the tab after the stored thread title', () => {
+			useAssistantAgentThreadsStore().openedThreads = [
+				{
+					id: 'thread-1',
+					title: 'Weekly digest',
+					updatedAt: '2026-10-26T10:00:00.000Z',
+					projectId: 'project-1',
+				},
+			];
+
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+
+			expect(document.title).toBe('Weekly digest - n8n');
+		});
+
+		it('falls back to the first user message when the thread has no stored title', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			chatMessages.value = [{ id: 'u1', role: 'user', content: 'Build a digest' }];
+			await flushPromises();
+
+			expect(document.title).toBe('Build a digest - n8n');
+		});
+
+		it('falls back to the summary firstMessage when the thread has no stored title', async () => {
+			useAssistantAgentThreadsStore().openedThreads = [
+				{
+					id: 'thread-1',
+					title: null,
+					firstMessage: 'Help me build a webhook notifier',
+					updatedAt: '2026-10-26T10:00:00.000Z',
+					projectId: 'project-1',
+				},
+			];
+
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			expect(document.title).toBe('Help me build a webhook notifier - n8n');
+		});
+
+		it('falls back to the feature title for an untitled empty thread', () => {
+			document.title = 'Previous thread - n8n';
+
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+
+			expect(document.title).toBe('n8n Assistant - n8n');
+		});
+
+		it('falls back to the feature title when the first message is blank', async () => {
+			document.title = 'Previous thread - n8n';
+
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			chatMessages.value = [{ id: 'u1', role: 'user', content: '   ' }];
+			await flushPromises();
+
+			expect(document.title).toBe('n8n Assistant - n8n');
+		});
+
+		it('updates the tab title when the thread gets a title or is renamed', async () => {
+			const threadsStore = useAssistantAgentThreadsStore();
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			expect(document.title).toBe('n8n Assistant - n8n');
+
+			threadsStore.recentThreads = [
+				{
+					id: 'thread-1',
+					title: 'Generated title',
+					updatedAt: '2026-10-26T10:00:00.000Z',
+					projectId: 'project-1',
+				},
+			];
+			await flushPromises();
+			expect(document.title).toBe('Generated title - n8n');
+
+			threadsStore.renamedTitles.set('thread-1', 'Renamed thread');
+			await flushPromises();
+			expect(document.title).toBe('Renamed thread - n8n');
+		});
 	});
 
 	it('opens a new Assistant thread from the header', async () => {
@@ -2184,7 +2580,7 @@ describe('AssistantAgentThreadView', () => {
 	describe('canvas nodes', () => {
 		beforeEach(() => {
 			// The store moves the staged nodes for real.
-			setActivePinia(createTestingPinia({ stubActions: false }));
+			setActivePinia(createTestingPinia({ stubActions: false, initialState }));
 		});
 
 		async function renderThread() {
@@ -2294,7 +2690,7 @@ describe('AssistantAgentThreadView', () => {
 			}) satisfies InstanceAiElementAttachment;
 
 		beforeEach(() => {
-			setActivePinia(createTestingPinia({ stubActions: false }));
+			setActivePinia(createTestingPinia({ stubActions: false, initialState }));
 		});
 
 		async function renderThread() {
@@ -2382,7 +2778,7 @@ describe('AssistantAgentThreadView', () => {
 
 		beforeEach(() => {
 			// The store moves the staged nodes for real.
-			setActivePinia(createTestingPinia({ stubActions: false }));
+			setActivePinia(createTestingPinia({ stubActions: false, initialState }));
 			stashAssistantAgentLaunch('thread-new', {
 				projectId: 'project-1',
 				source: 'website-template',
@@ -2917,6 +3313,62 @@ describe('AssistantAgentThreadView', () => {
 			onStreaming(false);
 			await flushPromises();
 			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-2' });
+		});
+
+		it('shows the session of a clicked test run card instead of the hand-off and stored sessions', async () => {
+			await renderAgentTab();
+			agentPreview.emit?.('assistant-handoff', {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				threadId: 'session-2',
+			});
+			await flushPromises();
+			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-2' });
+
+			agentPreview.openChatPreview?.('agent-1', 'project-1', 'test-chat-42');
+			await flushPromises();
+
+			expect(agentPreview.props).toMatchObject({
+				'agent-id': 'agent-1',
+				'preview-session-id': 'test-chat-42',
+			});
+		});
+
+		it('drops the clicked card session on a later hand-off for the same agent', async () => {
+			await renderAgentTab();
+			agentPreview.openChatPreview?.('agent-1', 'project-1', 'test-chat-42');
+			await flushPromises();
+
+			agentPreview.emit?.('assistant-handoff', {
+				projectId: 'project-1',
+				agentId: 'agent-1',
+				threadId: 'session-3',
+			});
+			await flushPromises();
+
+			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-3' });
+		});
+
+		it('drops the clicked card session when the test chat dock closes', async () => {
+			await renderAgentTab();
+			agentPreview.openChatPreview?.('agent-1', 'project-1', 'test-chat-42');
+			await flushPromises();
+
+			agentPreview.emit?.('preview-open-change', false);
+			await flushPromises();
+
+			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-1' });
+		});
+
+		it('goes back to the stored session when the preview opens without a card session', async () => {
+			await renderAgentTab();
+
+			agentPreview.openChatPreview?.('agent-1', 'project-1', 'test-chat-42');
+			await flushPromises();
+			agentPreview.openChatPreview?.('agent-1', 'project-1');
+			await flushPromises();
+
+			expect(agentPreview.props).toMatchObject({ 'preview-session-id': 'session-1' });
 		});
 
 		it('keeps the stored session of another agent after a hand-off', async () => {

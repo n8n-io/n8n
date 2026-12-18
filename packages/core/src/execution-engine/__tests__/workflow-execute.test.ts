@@ -46,7 +46,7 @@ import {
 	WorkflowDataProxy,
 	BINARY_MODE_COMBINED,
 } from 'n8n-workflow';
-import { UnexpectedError, UserError } from '@n8n/errors';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import assert from 'node:assert';
 import type { MockInstance } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -1804,6 +1804,46 @@ describe('WorkflowExecute', () => {
 			expect(issues).toEqual({ [startNode.name]: { execution: false } });
 			expect(nodeTypes.getByNameAndVersion).toHaveBeenCalledTimes(2);
 			expect(nodeParamIssuesSpy).toHaveBeenCalled();
+		});
+
+		it('should name the node when checking its parameters throws', () => {
+			const workflow = new Workflow({
+				nodes: [startNode],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+			const regexTimeout = new Error('Regular expression execution timed out');
+			nodeParamIssuesSpy.mockImplementation(() => {
+				throw regexTimeout;
+			});
+
+			expect(() =>
+				workflowExecute.checkReadyForExecution(workflow, { startNode: startNode.name }),
+			).toThrow(
+				expect.objectContaining({
+					message:
+						'Could not check the parameters of node "Start Node": Regular expression execution timed out',
+					cause: regexTimeout,
+					level: 'error',
+				}),
+			);
+		});
+
+		it('should keep the level of a warning-level error when checking parameters throws', () => {
+			const workflow = new Workflow({
+				nodes: [startNode],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+			nodeParamIssuesSpy.mockImplementation(() => {
+				throw new OperationalError('Regular expression execution timed out');
+			});
+
+			expect(() =>
+				workflowExecute.checkReadyForExecution(workflow, { startNode: startNode.name }),
+			).toThrow(expect.objectContaining({ level: 'warning' }));
 		});
 
 		it('should check destination node when mode is inclusive', () => {

@@ -16,7 +16,7 @@ import type { ResourceKey, SelectionGraph } from './promotionPreview.selection';
 export type OperationSelection = {
 	workflowIds: string[];
 	folderIds: string[];
-	/** Credentials that the project owns. Only Promote sends them. */
+	/** Credentials that the project owns. Promote and the Apply of a project send them. */
 	credentialIds: string[];
 };
 
@@ -70,6 +70,7 @@ export type Blocker = {
 export const isBlocking = ({ kind }: Blocker) => kind !== 'destructive' && kind !== 'warning';
 
 const workflowKey = (id: string) => `workflow:${id}`;
+const credentialKey = (id: string) => `credential:${id}`;
 
 // The same keys as the preview rows.
 function variableKey(name: string, scope: PromotionVariableScope) {
@@ -188,11 +189,28 @@ export function scopeCheck(check: ApplyCheckResult, graph: SelectionGraph): Appl
 	const listed = (id: string) => graph.resources.has(workflowKey(id));
 	const scope = <Entry extends UsedByWorkflows>(entries: Entry[]) =>
 		scopeConsumers(entries, listed);
+	// A listed credential that no workflow uses blocks its own row, as a blocked workflow does.
+	const scopeOrOwnRow = <Entry extends UsedByWorkflows & { kind: string }>(
+		entries: Entry[],
+		credentialId: (entry: Entry) => string,
+	) =>
+		entries.flatMap((entry) => {
+			if (entry.kind !== 'credential' || entry.consumers.length > 0) return scope([entry]);
+			return graph.resources.has(credentialKey(credentialId(entry))) ? [entry] : [];
+		});
 	return {
 		...check,
-		missingBindings: scope(check.missingBindings),
+		missingBindings: scopeOrOwnRow(check.missingBindings, (binding) =>
+			binding.kind === 'credential' ? binding.sourceId : '',
+		),
 		accessRequirements: scope(check.accessRequirements),
 		conflicts: check.conflicts.flatMap((conflict): PromotionBindingConflict[] => {
+			// An empty folder has no consumers, but its own row still shows the blocker.
+			if (conflict.code === 'folder-forbidden') {
+				const [scoped] = scope([conflict]);
+				if (scoped) return [scoped];
+				return graph.resources.has(`folder:${conflict.id}`) ? [{ ...conflict, consumers: [] }] : [];
+			}
 			if ('consumers' in conflict) return scope([conflict]);
 			if (conflict.code === 'project-not-team') {
 				return conflict.workflows.some(({ id }) => listed(id)) ? [conflict] : [];
@@ -200,7 +218,7 @@ export function scopeCheck(check: ApplyCheckResult, graph: SelectionGraph): Appl
 			return [conflict];
 		}),
 		warnings: scope(check.warnings),
-		missingDependencies: scope(check.missingDependencies),
+		missingDependencies: scopeOrOwnRow(check.missingDependencies, ({ id }) => id ?? ''),
 		movedWorkflows: check.movedWorkflows.filter(({ id }) => listed(id)),
 		// A folder that moved into the project stops the import for every selection, so keep all.
 		movedFolders: check.movedFolders,
@@ -221,13 +239,18 @@ export function listBlockers(
 ): Blocker[] {
 	const blockers: Blocker[] = [];
 	for (const binding of missingBindings) {
+		const resourceKey =
+			binding.kind === 'credential'
+				? credentialKey(binding.sourceId)
+				: variableKey(binding.name, binding.scope);
 		blockers.push({
 			kind: 'missing',
-			resourceKey:
-				binding.kind === 'credential'
-					? `credential:${binding.sourceId}`
-					: variableKey(binding.name, binding.scope),
-			workflowKeys: consumerKeys(binding.consumers),
+			resourceKey,
+			// A listed credential without a consumer blocks its own row.
+			workflowKeys:
+				binding.kind === 'credential' && binding.consumers.length === 0
+					? [resourceKey]
+					: consumerKeys(binding.consumers),
 		});
 	}
 	for (const access of accessRequirements) {
@@ -251,6 +274,12 @@ export function listBlockers(
 				kind: 'conflict',
 				resourceKey: `project:${conflict.project.id}`,
 				workflowKeys: conflict.workflows.map(({ id }) => workflowKey(id)),
+			});
+		} else if (conflict.code === 'folder-forbidden') {
+			blockers.push({
+				kind: 'conflict',
+				resourceKey: `folder:${conflict.id}`,
+				workflowKeys: consumerKeys(conflict.consumers),
 			});
 		} else if (conflict.kind === 'credential') {
 			blockers.push({

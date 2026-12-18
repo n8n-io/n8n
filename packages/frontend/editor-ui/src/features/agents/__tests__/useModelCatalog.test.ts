@@ -51,6 +51,65 @@ describe('useModelCatalog', () => {
 		mocks.getProviderModels.mockRejectedValue(new Error('not available'));
 	});
 
+	it('loads Ollama models after connection and isolates each server credential', async () => {
+		mocks.getModelCatalog.mockResolvedValue({});
+		mocks.getProviderModels
+			.mockResolvedValueOnce({
+				provider: 'ollama',
+				verified: true,
+				models: [model('gemma4:latest')],
+			})
+			.mockResolvedValueOnce({
+				provider: 'ollama',
+				verified: true,
+				models: [model('team/custom:latest')],
+			});
+		const { useModelCatalog } = await import('../composables/useModelCatalog');
+		const { ensureLoaded, getModelsForPicker, getModelInfo } = useModelCatalog();
+		await ensureLoaded('project-1');
+		expect(getModelsForPicker(null).ollama?.models).toEqual([]);
+		expect(mocks.getProviderModels).not.toHaveBeenCalled();
+		getModelsForPicker({ ollama: 'server-1' });
+		await flushAsync();
+		expect(modelIds(getModelsForPicker({ ollama: 'server-1' }).ollama?.models ?? [])).toEqual([
+			'gemma4:latest',
+		]);
+		expect(getModelInfo('ollama', 'gemma4:latest', 'server-1')).toEqual(model('gemma4:latest'));
+		expect(getModelInfo('ollama', 'gemma4:latest', 'server-2')).toBeUndefined();
+		expect(getModelsForPicker({ ollama: 'server-2' }).ollama?.models).toEqual([]);
+		await flushAsync();
+		expect(modelIds(getModelsForPicker({ ollama: 'server-2' }).ollama?.models ?? [])).toEqual([
+			'team/custom:latest',
+		]);
+		expect(mocks.getProviderModels).toHaveBeenCalledWith({}, 'project-1', 'ollama', 'server-2');
+	});
+
+	it('fills in metadata from the catalog without overriding verified values', async () => {
+		mocks.getModelCatalog.mockResolvedValue({
+			openai: provider('openai', {
+				'gpt-4o': model('gpt-4o', 'GPT-4o'),
+				o3: { ...model('o3'), reasoning: true },
+			}),
+		});
+		mocks.getProviderModels.mockResolvedValue({
+			provider: 'openai',
+			verified: true,
+			models: [{ id: 'gpt-4o', name: 'Custom GPT-4o', toolCall: false }],
+		});
+		const { useModelCatalog } = await import('../composables/useModelCatalog');
+		const { ensureLoaded, getModelInfo } = useModelCatalog();
+		await ensureLoaded('project-1');
+		getModelInfo('openai', 'gpt-4o', 'credential');
+		await flushAsync();
+		expect(getModelInfo('openai', 'gpt-4o', 'credential')).toEqual({
+			id: 'gpt-4o',
+			name: 'Custom GPT-4o',
+			toolCall: false,
+			reasoning: false,
+		});
+		expect(getModelInfo('openai', 'o3', 'credential')?.reasoning).toBe(true);
+	});
+
 	it('returns models for the agent providers that have selected credentials', async () => {
 		mocks.getModelCatalog.mockResolvedValue({
 			openai: provider('openai', {
@@ -132,6 +191,27 @@ describe('useModelCatalog', () => {
 		);
 	});
 
+	it('gives the verified list of a credential only for the loaded project', async () => {
+		mocks.getModelCatalog.mockResolvedValue({});
+		mocks.getProviderModels.mockResolvedValue({
+			provider: 'anthropic',
+			verified: true,
+			models: [model('claude-sonnet-4-6')],
+		});
+
+		const { useModelCatalog } = await import('../composables/useModelCatalog');
+		const { ensureLoaded, getModelsForPicker, getVerifiedModels } = useModelCatalog();
+		expect(getVerifiedModels('anthropic', 'anthropic-credential-id')).toBeUndefined();
+
+		await ensureLoaded('project-1');
+		getModelsForPicker({ anthropic: 'anthropic-credential-id' });
+		await flushAsync();
+
+		expect(
+			getVerifiedModels('anthropic', 'anthropic-credential-id')?.map((entry) => entry.id),
+		).toEqual(['claude-sonnet-4-6']);
+	});
+
 	it('keeps the unavailable reason without falling back to the catalog', async () => {
 		mocks.getModelCatalog.mockResolvedValue({
 			'azure-openai': provider('azure-openai', { 'gpt-4o': model('gpt-4o', 'GPT-4o') }),
@@ -145,7 +225,7 @@ describe('useModelCatalog', () => {
 		});
 
 		const { useModelCatalog } = await import('../composables/useModelCatalog');
-		const { ensureLoaded, getModelsForPicker } = useModelCatalog();
+		const { ensureLoaded, getModelsForPicker, getVerifiedModels } = useModelCatalog();
 		await ensureLoaded('project-1');
 		const credentials = { 'azure-openai': 'azure-credential-id' };
 
@@ -157,6 +237,8 @@ describe('useModelCatalog', () => {
 			unavailable: true,
 			unavailableReason: 'endpoint_type_unsupported',
 		});
+		// No list is not an empty list, so the model row does not warn.
+		expect(getVerifiedModels('azure-openai', 'azure-credential-id')).toBeUndefined();
 	});
 
 	it('lists models with a priority first and the rest by name', async () => {

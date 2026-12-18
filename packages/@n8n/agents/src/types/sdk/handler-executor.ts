@@ -1,4 +1,4 @@
-import type { ZodType } from 'zod';
+import type { ZodType } from 'zod/v3';
 
 import type { EvalInput, EvalScore, JudgeInput } from './eval';
 import type { AgentMessage } from './message';

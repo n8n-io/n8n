@@ -1,6 +1,6 @@
 import { DynamicStructuredTool, type Tool } from '@langchain/core/tools';
 import type { CredentialCheckResult } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const CONNECT_CREDENTIALS_TOOL_NAME = 'connect_credentials';
 

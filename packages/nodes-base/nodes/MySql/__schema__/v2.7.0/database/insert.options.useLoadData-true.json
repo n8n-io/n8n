@@ -1,0 +1,26 @@
+{
+	"type": "object",
+	"properties": {
+		"affectedRows": {
+			"type": "integer"
+		},
+		"warnings": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"Level": {
+						"type": "string"
+					},
+					"Code": {
+						"type": "integer"
+					},
+					"Message": {
+						"type": "string"
+					}
+				}
+			}
+		}
+	},
+	"version": 1
+}

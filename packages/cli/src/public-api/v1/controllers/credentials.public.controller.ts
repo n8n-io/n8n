@@ -386,6 +386,7 @@ export class CredentialsPublicController {
 				{
 					name: body.name ?? existingCredential.name,
 					type: body.type ?? existingCredential.type,
+					// oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- tsc needs the cast; the type-aware linter infers the zod 4 DTO type differently
 					data: body.data as unknown as ICredentialDataDecryptedObject,
 				},
 				existingCredential,
@@ -463,7 +464,7 @@ export class CredentialsPublicController {
 	@Put('/:credentialId/transfer')
 	@ApiKeyScope('credential:move')
 	@ProjectScope('credential:move')
-	@ApiSummary('Transfer a credential to another project.')
+	@ApiSummary('Transfer a credential to another project')
 	@ApiDescription('Transfer a credential to another project.')
 	@ApiTags(['Credential'])
 	@ApiResponse(204)
@@ -510,7 +511,7 @@ export class CredentialsPublicController {
 	@ApiTags(['Credential'])
 	@ApiResponse(200, CredentialSchemaPublicDto)
 	@ApiErrorResponse(404)
-	async getCredentialType(
+	async getCredentialSchema(
 		_req: AuthenticatedRequest,
 		_res: Response,
 		@Param('credentialTypeName', credentialTypeNameParamSchema) credentialTypeName: string,

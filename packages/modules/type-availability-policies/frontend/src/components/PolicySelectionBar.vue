@@ -14,12 +14,16 @@ const props = withDefaults(
 		canRestrict?: boolean;
 		/** False when every selected row is already allowed. Only the default actions use it. */
 		canAllow?: boolean;
+		/** Shows "Let projects decide" with the default actions, on a page that can set it. */
+		showDelegate?: boolean;
+		/** False when every selected row already has Projects decide. */
+		canDelegate?: boolean;
 		busy?: boolean;
 	}>(),
-	{ canRestrict: true, canAllow: true },
+	{ canRestrict: true, canAllow: true, showDelegate: false, canDelegate: true },
 );
 
-const emit = defineEmits<{ restrict: []; allow: []; clear: [] }>();
+const emit = defineEmits<{ restrict: []; delegate: []; allow: []; clear: [] }>();
 
 const i18n = useI18n();
 
@@ -71,6 +75,16 @@ watch(
 					data-attr="policy-bulk-restrict"
 					:label="i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.restrict')"
 					@click="emit('restrict')"
+				/>
+				<N8nButton
+					v-if="!$slots.actions && showDelegate"
+					variant="outline"
+					:disabled="!canDelegate || busy"
+					focusable-when-disabled
+					data-test-id="policy-bulk-delegate"
+					data-attr="policy-bulk-delegate"
+					:label="i18n.baseText('typeAvailabilityPolicies.instancePolicy.bulk.delegate')"
+					@click="emit('delegate')"
 				/>
 				<N8nButton
 					v-if="!$slots.actions"

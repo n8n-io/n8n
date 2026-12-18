@@ -65,6 +65,8 @@ export const PROJECT_CUSTOM_ROLE_OPERATIONS = {
 	projectVariable: ['read', 'update', 'create', 'delete'],
 	projectAiPreference: ['read', 'update', 'create', 'delete'],
 	projectSkill: ['read', 'update', 'create', 'delete'],
+	// Only the operations on a project. Providers and environments stay with instance roles.
+	promotions: ['promote', 'apply', 'readReviews', 'approveReviews'],
 } as const satisfies {
 	[R in keyof typeof RESOURCES]?: ReadonlyArray<(typeof RESOURCES)[R][number]>;
 };
@@ -151,6 +153,10 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'mcp:oauth', // MCP OAuth clients
 			'mcpApiKey:create', // MCP personal API key
 			'mcpApiKey:rotate',
+			'executionLimit:read', // Execution limits
+			'executionLimit:update',
+			'projectExecutionLimit:read',
+			'projectExecutionLimit:update',
 		],
 		'Mcp use': ['mcp:oauth', 'mcpApiKey:create', 'mcpApiKey:rotate'],
 		'Mcp manage': ['mcp:manage', 'mcp:oauth', 'mcpApiKey:create', 'mcpApiKey:rotate'],
@@ -160,6 +166,13 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'instanceAi:manage',
 			'instanceAi:message',
 			'instanceAi:gateway',
+		],
+		// Project scopes let a role also read and set the limit of one project.
+		'Limits manage': [
+			'executionLimit:read',
+			'executionLimit:update',
+			'projectExecutionLimit:read',
+			'projectExecutionLimit:update',
 		],
 	},
 	user: {
