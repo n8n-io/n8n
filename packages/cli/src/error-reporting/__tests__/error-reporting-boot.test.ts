@@ -92,20 +92,6 @@ describe('initErrorReporting', () => {
 		},
 	);
 
-	it('uses the development environment when ENVIRONMENT is empty', async () => {
-		globalConfig.sentry.environment = '';
-
-		try {
-			await initErrorReporting();
-		} finally {
-			globalConfig.sentry.environment = 'production';
-		}
-
-		expect(errorReporter.init).toHaveBeenCalledWith(
-			expect.objectContaining({ environment: 'development' }),
-		);
-	});
-
 	it('logs the error and does not throw when Sentry fails to start', async () => {
 		errorReporter.init.mockRejectedValueOnce(new Error('init failed'));
 

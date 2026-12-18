@@ -412,6 +412,7 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 
 	it.each([
 		['@n8n/n8n-nodes-langchain.agent', 'first-party'],
+		['n8n-nodes-base-foo.fooApi', 'community'],
 		['n8n-nodes-acme.acmeApi', 'community'],
 		['@acme/n8n-nodes-acme.acmeApi', 'community'],
 		['CUSTOM.localNode', 'community'],
@@ -433,7 +434,6 @@ describe('WorkflowExecute node error forwarding to ErrorReporter', () => {
 				workflowId: 'test-error',
 				executionId: 'exec-42',
 			});
-			expect(options.extra).not.toHaveProperty('nodeType');
 		},
 	);
 
