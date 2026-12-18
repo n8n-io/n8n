@@ -159,6 +159,7 @@ async function onSubmit() {
 						<N8nSelect2
 							v-model="role"
 							:items="roleOptions"
+							size="large"
 							:aria-label="i18n.baseText('settings.serviceAccounts.createDialog.role.label')"
 							data-test-id="service-account-role-select"
 						/>
