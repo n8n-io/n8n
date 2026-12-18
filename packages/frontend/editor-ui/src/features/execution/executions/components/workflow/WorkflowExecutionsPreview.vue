@@ -122,8 +122,9 @@ const isAnnotationEnabled = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.AdvancedExecutionFilters],
 );
 
-const agentRun = computed(
-	() => useExecutionDataStore(createExecutionDataId(executionId.value)).execution?.agentRun,
+// The server names who started the execution, so the header does not need the list entry.
+const runBy = computed(
+	() => useExecutionDataStore(createExecutionDataId(executionId.value)).execution?.runBy,
 );
 
 const activeExecution = computed(() => {
@@ -200,8 +201,8 @@ async function onVote(vote: AnnotationVote | null) {
 			@stop="handleStopClick"
 			@vote="onVote"
 		>
-			<template v-if="agentRun" #statusDetails>
-				<ExecutionRunBy :agent-run="agentRun" data-test-id="execution-preview-agent-run" />
+			<template v-if="runBy" #statusDetails>
+				<ExecutionRunBy :run-by="runBy" data-test-id="execution-preview-agent-run" />
 			</template>
 			<template v-if="isAnnotationEnabled" #tags>
 				<WorkflowExecutionAnnotationTags :execution="headerExecution" />

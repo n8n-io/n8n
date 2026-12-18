@@ -126,6 +126,10 @@ const OPEN_REVIEWS = new ResponseError(
 const PUSH_REJECTED =
 	'The Git host rejected the push. To link a project, n8n commits directly to the base branch of the instance Promote environment. Check the branch protection and push rules of this branch on the Git host, and allow the provider credentials to push to it.';
 
+// Serves the environment list that the page loads, for tests that start from another list.
+const serve = (list: PromotionEnvironmentSummary[]) =>
+	api.fetchPromotionEnvironments.mockResolvedValue(list);
+
 const renderView = createComponentRenderer(PromotionProjectEnvironmentsView);
 
 const shownNames = () =>
@@ -255,6 +259,78 @@ describe('PromotionProjectEnvironmentsView', () => {
 		expect(
 			screen.queryByTestId('promotion-project-environments-filters-count'),
 		).not.toBeInTheDocument();
+	});
+
+	describe('project filter', () => {
+		const openProjectFilter = async () => {
+			await screen.findByText('Spare');
+			await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
+			await userEvent.click(await screen.findByRole('combobox', { name: 'Projects' }));
+		};
+		const filterCount = () => screen.queryByTestId('promotion-project-environments-filters-count');
+
+		it('lists only the projects that use an environment by name, and filters by one or more of them', async () => {
+			serve([shared, billing, spare, orders]);
+			renderView();
+			await openProjectFilter();
+
+			const options = await screen.findAllByRole('option');
+			expect(options.map((option) => option.textContent?.trim())).toEqual([
+				'Billing',
+				'Finance',
+				'Marketing',
+			]);
+			await userEvent.click(screen.getByRole('option', { name: 'Finance' }));
+			await waitFor(() => expect(shownNames()).toEqual(['Shared staging']));
+			await userEvent.click(await screen.findByRole('option', { name: 'Billing' }));
+			await waitFor(() => expect(shownNames()).toEqual(['Billing production', 'Shared staging']));
+			expect(filterCount()).toHaveTextContent('1');
+		});
+
+		it('combines with the direction filter, counts both, and resets both', async () => {
+			renderView();
+			await openProjectFilter();
+			await userEvent.click(await screen.findByRole('option', { name: 'Billing' }));
+			await userEvent.click(await screen.findByRole('option', { name: 'Finance' }));
+			await userEvent.keyboard('{Escape}');
+
+			await userEvent.click(await screen.findByRole('combobox', { name: 'Direction' }));
+			await userEvent.click(await screen.findByRole('option', { name: 'Promote' }));
+
+			await waitFor(() => expect(shownNames()).toEqual(['Shared staging']));
+			expect(filterCount()).toHaveTextContent('2');
+			await userEvent.click(screen.getByTestId('promotion-project-environments-filters-reset'));
+			await waitFor(() => expect(shownNames()).toEqual(environments.map(({ name }) => name)));
+			expect(filterCount()).not.toBeInTheDocument();
+		});
+
+		it('stops filtering by a project after the last environment that uses it is removed', async () => {
+			renderView();
+			await openProjectFilter();
+			await userEvent.click(await screen.findByRole('option', { name: 'Finance' }));
+			await waitFor(() => expect(shownNames()).toEqual(['Shared staging']));
+			await userEvent.keyboard('{Escape}');
+			await userEvent.keyboard('{Escape}');
+
+			serve([billing, spare, orders]);
+			const dialog = await openRemoveDialog('Shared staging');
+			await userEvent.click(within(dialog).getByRole('button', { name: 'Remove environment' }));
+
+			await waitFor(() =>
+				expect(shownNames()).toEqual(['Billing production', 'Spare', 'Orders production']),
+			);
+			expect(filterCount()).not.toBeInTheDocument();
+		});
+
+		it('leaves out the project filter while no project uses an environment', async () => {
+			serve([spare, orders]);
+			renderView();
+			await screen.findByText('Spare');
+			await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
+
+			expect(await screen.findByRole('combobox', { name: 'Direction' })).toBeVisible();
+			expect(screen.queryByRole('combobox', { name: 'Projects' })).not.toBeInTheDocument();
+		});
 	});
 
 	it('shows an empty state with one add button and hides the table and toolbar when there is no project environment', async () => {

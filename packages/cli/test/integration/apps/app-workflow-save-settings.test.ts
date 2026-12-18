@@ -63,7 +63,8 @@ describe('App workflow runs and the workflow save settings', () => {
 			namespace: 'app-1',
 			projectId: project.id,
 			bindingKey: 'run',
-			userId: 'visitor-1',
+			// An app visitor is always an n8n user, and the run records them as its starter.
+			userId: owner.id,
 		};
 	});
 
@@ -107,5 +108,8 @@ describe('App workflow runs and the workflow save settings', () => {
 			{ includeData: true, unflattenData: true },
 		);
 		expect(JSON.stringify(stored?.data)).toContain(INPUT.email);
+		expect(await executionRepository.findStartedBy(result.executionId)).toEqual({
+			startedById: owner.id,
+		});
 	});
 });
