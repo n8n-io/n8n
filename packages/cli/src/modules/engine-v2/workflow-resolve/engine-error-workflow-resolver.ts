@@ -36,7 +36,7 @@ export function createErrorWorkflowResolver(
 ): ErrorWorkflowResolver {
 	return async (source) => {
 		const executionId = createExecutionIdV2();
-		const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+		const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
 		try {
 			const {
 				workflowId,
@@ -45,7 +45,8 @@ export function createErrorWorkflowResolver(
 				triggerOutputs,
 				projectId,
 				resolveErrorWorkflowOnFailure,
-			} = await client.resolve({ kind: 'error-workflow', executionId, source }, deadline);
+				deadline,
+			} = await client.resolve({ kind: 'error-workflow', executionId, source }, requestSignal);
 			return {
 				kind: 'start',
 				executionId,
@@ -55,6 +56,7 @@ export function createErrorWorkflowResolver(
 				triggerOutputs,
 				callerContext: { hostMode: 'error', projectId },
 				resolveErrorWorkflowOnFailure,
+				deadline,
 			};
 		} catch (error) {
 			if (!(error instanceof UserError)) throw error;

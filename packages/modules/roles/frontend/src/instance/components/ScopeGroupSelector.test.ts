@@ -615,6 +615,26 @@ describe('ScopeGroupSelector', () => {
 		});
 	});
 
+	it('renders settings options with "Limits manage" before "Manage"', () => {
+		const { container } = renderComponent(ScopeGroupSelector, { props: { modelValue: [] } });
+		const settingsOptionIds = Array.from(
+			container.querySelectorAll('[data-test-id^="scope-option-settings-"]'),
+		).map((el) => el.getAttribute('data-test-id'));
+
+		expect(settingsOptionIds).toEqual([
+			'scope-option-settings-mcp-use',
+			'scope-option-settings-mcp-manage',
+			'scope-option-settings-aiassistant-use',
+			'scope-option-settings-aiassistant-manage',
+			'scope-option-settings-limits-manage',
+			'scope-option-settings-manage',
+		]);
+		expect(settingsOptionIds.indexOf('scope-option-settings-limits-manage')).toBeLessThan(
+			settingsOptionIds.indexOf('scope-option-settings-manage'),
+		);
+		expect(settingsOptionIds.at(-1)).toBe('scope-option-settings-manage');
+	});
+
 	describe('system roles', () => {
 		const optionTestIdsWithState = (container: Element, state: string) =>
 			Array.from(container.querySelectorAll('[data-test-id^="scope-option-"]'))

@@ -2,6 +2,7 @@ import type { ICredentialType, INodeProperties, INodeTypeDescription } from 'n8n
 
 import {
 	DescriptionTranslator,
+	NodeTranslator,
 	toNodeTranslationFile,
 	type CredentialTranslationFile,
 } from '../node-translations';
@@ -127,6 +128,59 @@ describe('DescriptionTranslator', () => {
 
 		expect(translated).not.toHaveProperty('englishDisplayName');
 		expect(translated.properties[0]).not.toHaveProperty('englishDisplayName');
+	});
+
+	it('gives priority to the files of the operator, and keeps the English label', () => {
+		const packageTranslator = createTranslator({
+			[GMAIL]: {
+				header: { displayName: 'Correo del paquete', description: 'Texto del paquete' },
+				nodeView: {
+					'messageId.displayName': 'ID del paquete',
+					'messageId.placeholder': 'Ejemplo del paquete',
+					'messageId.resource.draft.displayName': 'ID del borrador del paquete',
+					'removed.displayName': 'Eliminado',
+				},
+			},
+		});
+		const operatorTranslator = createTranslator({
+			[GMAIL]: {
+				header: { displayName: 'Correo del operador' },
+				nodeView: { 'messageId.displayName': 'ID del operador' },
+			},
+		});
+
+		const translator = new NodeTranslator(packageTranslator, operatorTranslator);
+
+		const translated = translator.translateNode(gmail([messageId, draftId]));
+
+		expect(translated).toEqual({
+			displayName: 'Correo del operador',
+			name: GMAIL,
+			description: 'Texto del paquete',
+			version: 2,
+			defaults: { name: 'Correo del operador' },
+			properties: [
+				{
+					...messageId,
+					displayName: 'ID del operador',
+					englishDisplayName: 'Message ID',
+					placeholder: 'Ejemplo del paquete',
+				},
+				// The key of the operator has no resource, and still applies before the key of the package
+				{
+					...draftId,
+					displayName: 'ID del operador',
+					englishDisplayName: 'Draft ID',
+					placeholder: 'Ejemplo del paquete',
+				},
+			],
+		});
+		// The key of the package for drafts counts as used, although the operator hides it
+		expect(translator.getSummary()).toEqual({
+			unmatchedFiles: [],
+			unmatchedKeys: 0,
+			unmatchedPackageKeys: 1,
+		});
 	});
 
 	describe('the default name of a new node', () => {
