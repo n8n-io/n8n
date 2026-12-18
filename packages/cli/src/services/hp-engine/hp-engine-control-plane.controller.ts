@@ -15,7 +15,9 @@ import type { Request, Response } from 'express';
 import { Credentials } from 'n8n-core';
 import type { ICredentialDataDecryptedObject, IWorkflowBase } from 'n8n-workflow';
 
+import { CredentialsHelper } from '@/credentials-helper';
 import { getOAuth2TokenRevision, OauthService } from '@/oauth/oauth.service';
+import { getBase } from '@/workflow-execute-additional-data';
 
 import { HpEngineDispatcher } from './hp-engine-dispatcher.service';
 import type { HpRoutingExplanation } from './hp-engine.types';
@@ -71,6 +73,7 @@ export class HpEngineControlPlaneController {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly dispatcher: HpEngineDispatcher,
 		private readonly oauthService: OauthService,
+		private readonly credentialsHelper: CredentialsHelper,
 	) {}
 
 	/** Whether a saved workflow references the credential and its project may use it. */
@@ -131,7 +134,7 @@ export class HpEngineControlPlaneController {
 		) {
 			data = (await this.refreshOAuth2(entity, data, oauth2.accessToken)) ?? data;
 		}
-		this.sendCredential(res, tenantId, entity, data);
+		await this.sendCredential(res, tenantId, entity, data);
 	}
 
 	/**
@@ -156,7 +159,7 @@ export class HpEngineControlPlaneController {
 			res.status(502).json({ message: 'Could not refresh the OAuth2 token' });
 			return;
 		}
-		this.sendCredential(res, tenantId, entity, refreshed);
+		await this.sendCredential(res, tenantId, entity, refreshed);
 	}
 
 	/** Checks the engine token, tenant and credential access. Sends the error itself when it returns undefined. */
@@ -254,12 +257,33 @@ export class HpEngineControlPlaneController {
 		return fresh ? await this.decrypt(fresh) : undefined;
 	}
 
-	private sendCredential(
+	/**
+	 * The credential as a node sees it: the type's defaults (such as an MCP server URL the
+	 * type fixes in a hidden field) and the instance's overwrites applied to the stored data.
+	 */
+	private async withDefaults(
+		entity: CredentialEntity,
+		data: ICredentialDataDecryptedObject,
+	): Promise<ICredentialDataDecryptedObject> {
+		const projectId =
+			(entity.shared ?? []).find((s) => s.role === 'credential:owner')?.projectId ??
+			entity.shared?.[0]?.projectId;
+		const additionalData = await getBase({ projectId });
+		return await this.credentialsHelper.applyDefaultsAndOverwrites(
+			additionalData,
+			data,
+			entity.type,
+			'internal',
+		);
+	}
+
+	private async sendCredential(
 		res: Response,
 		tenantId: string,
 		entity: CredentialEntity,
-		data: ICredentialDataDecryptedObject,
+		storedData: ICredentialDataDecryptedObject,
 	) {
+		const data = await this.withDefaults(entity, storedData);
 		const oauth2 = oauth2State(data);
 		// Let the engine come back before the token expires, but never later than the usual TTL.
 		const ttlSeconds =
