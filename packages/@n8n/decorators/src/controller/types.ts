@@ -138,6 +138,13 @@ export interface RouteMetadata {
 	deprecated?: DeprecationInfo;
 	/** OpenAPI: leave the route out of the generated spec. The route still runs. */
 	hiddenFromSpec?: boolean;
+<<<<<<< HEAD
+=======
+	/** Public API only: send the JSON response body in chunks, so a large body does not block the event loop. */
+	streamJsonResponse?: boolean;
+	/** While this returns false, the route answers 404. */
+	enabledWhen?: () => boolean;
+>>>>>>> 8ba60bc76 (fix(API): Stream executions with run data so the main is not blocked (#47994))
 	args: Arg[];
 	router?: Router;
 }
