@@ -4490,9 +4490,6 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
-      zod-to-json-schema:
-        specifier: 'catalog:'
-        version: 3.25.2(zod@4.6.7)
     devDependencies:
       '@n8n/eslint-config':
         specifier: workspace:*
