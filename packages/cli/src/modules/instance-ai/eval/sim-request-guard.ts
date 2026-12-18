@@ -104,12 +104,16 @@ interface SimRequestGuardOptions {
 	faults?: SimFault[];
 }
 
-/** The next `count` requests to one of `hosts` fail with `status`; with `contains`, only one that holds that text. */
+/**
+ * The next `count` requests to one of `hosts` fail with `status`. With `contains`, only one that holds
+ * that text; with `path`, only one whose URL path ends with it.
+ */
 export interface SimFault {
 	hosts: readonly string[];
 	status: number;
 	count: number;
 	contains?: string;
+	path?: string;
 }
 
 /** Whether the request holds `text`, in its URL, query or body. Gmail sends a message as base64url text. */
@@ -163,6 +167,7 @@ export function createSimRequestGuard(options: SimRequestGuardOptions): NodeRequ
 			(f) =>
 				f.count > 0 &&
 				isSimHost(url.hostname, f.hosts) &&
+				(f.path === undefined || url.pathname.endsWith(f.path)) &&
 				(f.contains === undefined || requestHolds(sent, f.contains)),
 		);
 		if (fault) {
