@@ -494,6 +494,7 @@ export class AppRuntimeController {
 
 	/**
 	 * Refusals answer as JSON before the stream opens. Failures inside the run become SSE `error` events.
+	 * A turn that n8n refuses for lack of room after the stream opened ends with a busy `error` event.
 	 * The turn slot is held until the run stops, including after the visitor disconnects.
 	 */
 	private async stream(res: Response, prepare: (signal: AbortSignal) => AgentTurnRequest) {
@@ -514,6 +515,8 @@ export class AppRuntimeController {
 				return;
 			}
 			await this.sendEvents(res, turn);
+			// n8n had no room for the turn, so it did not run either.
+			if (turn.refused?.()) slot?.refund();
 		} finally {
 			slot?.release();
 		}

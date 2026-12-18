@@ -1,4 +1,8 @@
-import { AGENT_CHAT_ERROR_CODES, type AgentSseEvent } from '@n8n/api-types';
+import {
+	AGENT_CHAT_ERROR_CODES,
+	type AgentIntegrationConfig,
+	type AgentSseEvent,
+} from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { UserRepository, type OperationContext, type User } from '@n8n/db';
 import {
@@ -185,12 +189,17 @@ export class AgentMessageQueueConsumer {
 	/** Claim and process one message. A bridge lease prevents teardown until the attempt finishes. */
 	private async consumeNext(threadId: string): Promise<boolean> {
 		let lease: ReturnType<ChatIntegrationService['acquireQueueBridge']>;
+		/** The connection of a head message that found no ready bridge. */
+		let cold:
+			| { agentId: string; projectId: string; connection: AgentIntegrationConfig }
+			| undefined;
 		const controller = new AbortController();
 		try {
 			const claim = await this.chatExecutionService.withTurnLock(threadId, async (signal) => {
 				signal.throwIfAborted();
 
 				const claimed = await this.queue.claimNext(threadId, async (item, thread, ctx) => {
+					cold = undefined;
 					if (this.stopped) return false;
 					// An integration message stores its chat platform as the origin source.
 					const platform =
@@ -218,9 +227,8 @@ export class AgentMessageQueueConsumer {
 					// Removed connections fail the item. A missing or closing bridge leaves it pending.
 					if (!connection) return true;
 
-					// On a worker the first lease builds a send-only connection, which
-					// can take a platform call while the claim waits.
-					lease = await this.integrations.leaseBridge(thread.agentId, thread.projectId, connection);
+					lease = this.integrations.leaseBridge(thread.agentId, connection);
+					if (!lease) cold = { agentId: thread.agentId, projectId: thread.projectId, connection };
 
 					return lease !== undefined;
 				});
@@ -246,7 +254,14 @@ export class AgentMessageQueueConsumer {
 				return claimed;
 			});
 
-			if (!claim) return false;
+			if (!claim) {
+				// Building a worker's send-only connection calls the chat platform and
+				// reads the credential. That happens here, not in the claim transaction,
+				// which holds the thread lock and one pool connection. Then claim again.
+				if (!cold || this.stopped) return false;
+				const { agentId, projectId, connection } = cold;
+				return await this.integrations.warmBridge(agentId, projectId, connection);
+			}
 
 			await this.chatExecutionService.settle(
 				claim.admission.executionId,
