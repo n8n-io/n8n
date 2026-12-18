@@ -425,7 +425,7 @@ function reconcile(
 	const parentOf = makeRoomForInsertions(survivors, placed, picture);
 	// A chip that moved right to make room is no longer known to be clear.
 	const shiftedChips = survivors.flatMap(({ node, saved }) =>
-		node.type === CHIP_TYPE && saved !== savedBefore.get(node) ? [node] : [],
+		node.type === CHIP_TYPE && saved[0] !== savedBefore.get(node)?.[0] ? [node] : [],
 	);
 	const movable = [...new Set([...movableChips, ...shiftedChips])];
 	const translation: Position =

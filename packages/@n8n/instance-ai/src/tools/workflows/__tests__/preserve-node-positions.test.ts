@@ -742,6 +742,40 @@ describe('preserveExistingNodePositions', () => {
 			});
 		});
 
+		it('leaves a group in place when an inserted node needs no room', async () => {
+			// The chip touches D on the saved canvas. The gap before the group is wide
+			// enough for X, so the group does not move.
+			const group = { id: 'g', name: 'Group', nodeIds: ['g1', 'g2'] };
+			const saved = {
+				...workflow([
+					node('P', [0, 264]),
+					node('G1', [1000, 400]),
+					node('G2', [1224, 400]),
+					node('D', [1000, 208]),
+				]),
+				nodeGroups: [group],
+			};
+			const built = {
+				...workflow(
+					[
+						node('P', [0, 0]),
+						node('X', [224, 0]),
+						node('G1', [504, 136]),
+						node('G2', [728, 136]),
+						node('D', [0, 300]),
+					],
+					{ ...wire('P', 'X'), ...wire('X', 'G1'), ...wire('G1', 'G2') },
+				),
+				nodeGroups: [group],
+			};
+
+			await preserveExistingNodePositions(built, 'wf-1', contextReturning(saved));
+
+			const { G1, G2 } = positionsByName(built);
+			expect(G1).toEqual([1000, 400]);
+			expect(G2).toEqual([1224, 400]);
+		});
+
 		it('leaves a group in place when only an added node wired after it lands on a node', async () => {
 			const group = { id: 'g', name: 'Group', nodeIds: ['a', 'b'] };
 			const saved = {
