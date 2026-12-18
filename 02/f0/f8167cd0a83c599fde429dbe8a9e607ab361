@@ -1,0 +1,19 @@
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/CanvasConnectionLine.vue
+  s_d9e592db67e1bf::t_323d2d401f9606 9-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "02f0f8167cd0a83c599fde429dbe8a9e607ab361",
+  "prompts": {},
+  "sessions": {
+    "s_d9e592db67e1bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c539e14-95a1-417b-9d46-4bb591154f9d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
