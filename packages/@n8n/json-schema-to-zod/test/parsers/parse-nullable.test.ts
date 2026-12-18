@@ -13,6 +13,6 @@ describe('parseNullable', () => {
 				},
 				{ path: [], seen: new Map() },
 			),
-		).toMatchZod(z.string().nullable().prefault(null));
+		).toMatchZod(z.string().nullable().prefault(null).meta({ default: null }).optional());
 	});
 });

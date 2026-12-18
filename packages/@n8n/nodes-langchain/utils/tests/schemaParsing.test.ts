@@ -1,3 +1,5 @@
+import { toJsonSchema } from '@langchain/core/utils/json_schema';
+import { getParametersJsonSchema } from '@n8n/ai-utilities';
 import type { JSONSchema7 } from 'json-schema';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import { NodeOperationError } from 'n8n-workflow';
@@ -465,5 +467,52 @@ describe('toolSchemaToJsonSchema', () => {
 			required: ['a', 'b'],
 			additionalProperties: false,
 		});
+	});
+});
+
+describe('the tool schema that each path sends to the model', () => {
+	const toolSchema: JSONSchema7 = {
+		type: 'object',
+		properties: {
+			limit: { type: 'number', default: 10 },
+			headers: {
+				type: 'object',
+				properties: { accept: { type: 'string' } },
+				additionalProperties: true,
+			},
+			tags: { type: 'object', properties: {}, additionalProperties: { type: 'string' } },
+			filter: {
+				type: 'object',
+				properties: { field: { type: 'string' } },
+				additionalProperties: false,
+			},
+			since: { type: 'string', format: 'date-time' },
+		},
+		required: ['headers', 'filter'],
+	};
+
+	// The AI Agent node (LangChain `bindTools`), the vendor nodes, the community chat models and
+	// the MCP Trigger convert tool schemas in different places.
+	it.each<[string, (schema: z.ZodType) => unknown]>([
+		['AI Agent (LangChain)', (schema) => toJsonSchema(schema)],
+		['vendor nodes (JSON Schema 7)', (schema) => toolSchemaToJsonSchema(schema)],
+		['Gemini (OpenAPI 3)', (schema) => toolSchemaToJsonSchema(schema, { target: 'openApi3' })],
+		['MCP Trigger', (schema) => toolSchemaToJsonSchema(schema, { target: 'draft2020-12' })],
+		[
+			'community chat models',
+			(schema) =>
+				getParametersJsonSchema({ type: 'function', name: 'tool', inputSchema: schema as never }),
+		],
+	])('%s keeps defaults, open objects and formats', (_, toModelSchema) => {
+		const jsonSchema = toModelSchema(convertJsonSchemaToZod(toolSchema)) as JSONSchema7 & {
+			properties: Record<string, JSONSchema7>;
+		};
+
+		expect(jsonSchema.required ?? []).not.toContain('limit');
+		expect(jsonSchema.properties.limit).toMatchObject({ type: 'number', default: 10 });
+		expect(jsonSchema.properties.headers.additionalProperties).toEqual({});
+		expect(jsonSchema.properties.tags.additionalProperties).toEqual({ type: 'string' });
+		expect(jsonSchema.properties.filter.additionalProperties).toBe(false);
+		expect(jsonSchema.properties.since).toMatchObject({ format: 'date-time' });
 	});
 });
