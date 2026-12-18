@@ -303,6 +303,19 @@ describe('wrapLangChainParserError', () => {
 				expect(result.context.itemIndex).toBe(0);
 			});
 
+			// AGENT-1889: LangChain includes the provider timeout only in the error message.
+			it('treats a 504 timeout in an empty chat model response as a warning', () => {
+				const err = new Error(
+					'Received empty response from chat model call (no choices). Response body: {"id":"gen-test","error":{"message":"The operation was aborted","code":504,"metadata":{"error_type":"timeout"}}}',
+				);
+
+				const result = wrapLangChainParserError(err, node, 0, {
+					enrichNonParserErrors: true,
+				}) as NodeOperationError;
+
+				expect(result.level).toBe('warning');
+			});
+
 			it.each([503, 429, 524])(
 				'sets level to warning for an error with numeric statusCode %i',
 				(statusCode) => {
