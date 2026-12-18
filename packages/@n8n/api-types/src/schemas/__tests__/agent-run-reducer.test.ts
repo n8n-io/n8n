@@ -1786,6 +1786,31 @@ describe('agent-run-reducer', () => {
 			expect(state.agentsById['root'].timeline).toHaveLength(0);
 		});
 
+		it('keeps the text and details of a coded error on the agent, so a tree rebuilt from events can show it', () => {
+			const state = stateWithRun('run-1', 'root');
+			reduceEvent(state, {
+				type: 'error',
+				runId: 'run-1',
+				agentId: 'root',
+				payload: {
+					content: 'The response was interrupted.',
+					code: 'response_interrupted',
+					provider: 'Anthropic',
+					technicalDetails: 'HTTP 200: Failed to process successful response: terminated',
+				},
+			});
+			reduceEvent(state, makeRunFinish('run-1', 'root', 'error'));
+
+			const tree = toAgentTree(state);
+			expect(tree.status).toBe('error');
+			expect(tree.error).toBe('The response was interrupted.');
+			expect(tree.errorDetails).toEqual({
+				code: 'response_interrupted',
+				provider: 'Anthropic',
+				technicalDetails: 'HTTP 200: Failed to process successful response: terminated',
+			});
+		});
+
 		it('still appends raw error text for an unrecognized error code', () => {
 			const state = stateWithRun('run-1', 'root');
 			reduceEvent(state, {

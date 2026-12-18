@@ -957,6 +957,31 @@ describe('mapAgentChunkToEvent', () => {
 		});
 	});
 
+	it('maps a 2xx response that could not be read to a response_interrupted error without the status code', () => {
+		// ai-sdk throws this APICallError when the connection closes while a successful (200) reply streams.
+		const socketError = Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' });
+		const terminated = new TypeError('terminated', { cause: socketError });
+		const error = new Error('Failed to process successful response', {
+			cause: terminated,
+		}) as ApiCallError;
+		error.statusCode = 200;
+		error.url = 'https://api.anthropic.com/v1/messages';
+
+		expect(map({ type: 'error', error })).toEqual({
+			type: 'error',
+			runId,
+			agentId,
+			payload: {
+				content:
+					"The AI model's response was interrupted. This isn't a problem with your message. " +
+					'Send another message to continue.',
+				code: 'response_interrupted',
+				technicalDetails:
+					'HTTP 200: Failed to process successful response: terminated: other side closed',
+			},
+		});
+	});
+
 	it('surfaces the gateway error message from an ai-sdk error wrapped in error.cause', () => {
 		// The n8n Connect gateway returns an actionable message; the ai-sdk APICallError
 		// reaches the stream wrapped, so the details live on error.cause.

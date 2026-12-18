@@ -669,16 +669,27 @@ export function reduceEvent(state: AgentRunState, event: InstanceAiEvent): Agent
 		}
 
 		case 'error': {
-			// A recognized error code is rendered by a dedicated UI state from the error
-			// payload, so don't also inline the raw text. An unknown code (older/newer
-			// service) has no such state — fall through and show the raw error.
-			if (isKnownInstanceAiErrorCode(event.payload.code)) break;
-			const errorText = '\n\n*Error: ' + event.payload.content + '*';
 			const agent = ensureAgent(state, event.agentId) ?? state.agentsById[state.rootAgentId];
-			if (agent) {
-				agent.textContent += errorText;
-				appendTimelineText(agent.timeline, errorText, event.responseId);
+			if (!agent) break;
+			const { content, statusCode, code, provider, technicalDetails } = event.payload;
+			// A recognized error code is rendered by a dedicated UI state from the error
+			// payload, so don't also inline the raw text. Keep the payload on the agent:
+			// history rebuilds the tree with this reducer only, and without it the
+			// dedicated state is gone after a reload. An unknown code (older/newer
+			// service) has no such state — fall through and show the raw error.
+			if (isKnownInstanceAiErrorCode(code)) {
+				agent.error = content;
+				agent.errorDetails = {
+					...(statusCode !== undefined ? { statusCode } : {}),
+					code,
+					...(provider ? { provider } : {}),
+					...(technicalDetails ? { technicalDetails } : {}),
+				};
+				break;
 			}
+			const errorText = '\n\n*Error: ' + content + '*';
+			agent.textContent += errorText;
+			appendTimelineText(agent.timeline, errorText, event.responseId);
 			break;
 		}
 

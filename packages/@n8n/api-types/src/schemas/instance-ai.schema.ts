@@ -1162,7 +1162,7 @@ export const statusPayloadSchema = z.object({
 });
 
 /** Machine-readable error classes the UI can render a tailored state for. */
-export const INSTANCE_AI_ERROR_CODES = ['quota_exhausted'] as const;
+export const INSTANCE_AI_ERROR_CODES = ['quota_exhausted', 'response_interrupted'] as const;
 
 export type InstanceAiErrorCode = (typeof INSTANCE_AI_ERROR_CODES)[number];
 

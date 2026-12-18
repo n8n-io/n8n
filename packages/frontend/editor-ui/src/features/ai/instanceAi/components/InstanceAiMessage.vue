@@ -56,6 +56,9 @@ const hasProviderError = computed(() => !!errorDetails.value?.provider);
 /** The run failed because the user ran out of AI credits — show a tailored state. */
 const isQuotaExhausted = computed(() => errorDetails.value?.code === 'quota_exhausted');
 
+/** The model reply stopped after the provider accepted the request. Not a problem with the prompt. */
+const isResponseInterrupted = computed(() => errorDetails.value?.code === 'response_interrupted');
+
 const { goToUpgrade } = usePageRedirectionHelper();
 const { isEligible: isTopUpEligible } = useAssistantTopUpEligibility();
 
@@ -81,10 +84,20 @@ const cancelledLabel = computed(() => {
 });
 
 const errorTitle = computed(() => {
+	if (isResponseInterrupted.value) {
+		return i18n.baseText('instanceAi.error.responseInterrupted.title');
+	}
 	if (hasProviderError.value) {
 		return `${errorDetails.value!.provider} ${i18n.baseText('instanceAi.agentTree.error')}`;
 	}
 	return runError.value ?? i18n.baseText('instanceAi.error.title');
+});
+
+const errorDescription = computed(() => {
+	if (isResponseInterrupted.value) {
+		return i18n.baseText('instanceAi.error.responseInterrupted.description');
+	}
+	return hasProviderError.value ? runError.value : null;
 });
 
 const formattedTechnicalDetails = computed(() => {
@@ -245,7 +258,7 @@ function formatJson(value: unknown): string {
 			<N8nCallout v-else-if="runError" theme="danger">
 				<div :class="$style.runLevelError">
 					<N8nText bold tag="div">{{ errorTitle }}</N8nText>
-					<N8nText v-if="hasProviderError" tag="div">{{ runError }}</N8nText>
+					<N8nText v-if="errorDescription" tag="div">{{ errorDescription }}</N8nText>
 					<details v-if="formattedTechnicalDetails">
 						<summary :class="$style.errorDetailsSummary">
 							{{ i18n.baseText('instanceAi.error.technicalDetails') }}

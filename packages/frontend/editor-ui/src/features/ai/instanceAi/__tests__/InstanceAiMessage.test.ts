@@ -348,6 +348,33 @@ describe('InstanceAiMessage', () => {
 		expect(getByTestId('instance-ai-out-of-credits-upgrade')).toBeInTheDocument();
 	});
 
+	it('should tell the user to send another message when the model response was interrupted', () => {
+		const { getByText, container } = renderComponent({
+			props: {
+				message: makeMessage({
+					agentTree: makeAgentTree({
+						status: 'error',
+						error:
+							"The AI model's response was interrupted. This isn't a problem with your message. " +
+							'Send another message to continue.',
+						errorDetails: {
+							code: 'response_interrupted',
+							technicalDetails: 'HTTP 200: Failed to process successful response: terminated',
+						},
+					}),
+				}),
+			},
+		});
+
+		expect(getByText("The AI model's response was interrupted")).toBeInTheDocument();
+		expect(
+			getByText("This isn't a problem with your message. Send another message to continue."),
+		).toBeInTheDocument();
+		expect(container.querySelector('pre')?.textContent).toBe(
+			'HTTP 200: Failed to process successful response: terminated',
+		);
+	});
+
 	it('should not hide technical details for non-quota errors', () => {
 		const { container } = renderComponent({
 			props: {
