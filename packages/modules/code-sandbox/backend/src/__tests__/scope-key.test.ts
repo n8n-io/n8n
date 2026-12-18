@@ -2,13 +2,18 @@ import { buildExecutionScopeKey } from '../scope-key';
 
 describe('buildExecutionScopeKey', () => {
 	it('builds the key from the execution id', () => {
-		expect(buildExecutionScopeKey('42', 'webhook')).toEqual({ value: 'e:42', singleUse: false });
+		expect(buildExecutionScopeKey('42', 'webhook')).toEqual({
+			value: 'e:42',
+			singleUse: false,
+			executionId: '42',
+		});
 	});
 
 	it('adds a suffix for manual executions', () => {
 		expect(buildExecutionScopeKey('42', 'manual')).toEqual({
 			value: 'e:42:manual',
 			singleUse: false,
+			executionId: '42',
 		});
 	});
 
