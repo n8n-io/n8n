@@ -104,7 +104,6 @@
     "@types/superagent": "^8.1.9",
     "@types/swagger-ui-express": "^4.1.8",
     "@types/turndown": "catalog:",
-    "@types/uuid": "catalog:",
     "@types/validator": "catalog:",
     "@types/ws": "catalog:",
     "@types/xml2js": "catalog:",

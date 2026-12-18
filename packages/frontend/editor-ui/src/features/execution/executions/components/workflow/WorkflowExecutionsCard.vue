@@ -8,6 +8,9 @@ import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import ExecutionsTime from '../ExecutionsTime.vue';
 import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
 import type { ExecutionSummary } from 'n8n-workflow';
+import type { ExecutionRunBy as RunBy } from '@n8n/api-types';
+import ExecutionRunBy from '@/features/execution/executions/components/ExecutionRunBy.vue';
+import { executionStarter } from '@/features/execution/executions/executionStarter';
 import { useI18n } from '@n8n/i18n';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -29,7 +32,7 @@ import {
 	N8nTooltip,
 } from '@n8n/design-system';
 const props = defineProps<{
-	execution: ExecutionSummary;
+	execution: ExecutionSummary & { runBy?: RunBy };
 	highlight?: boolean;
 	showGap?: boolean;
 	workflowPermissions: PermissionsRecord['workflow'];
@@ -71,6 +74,8 @@ const executionUIDetails = computed<IExecutionUIData>(() =>
 	executionHelpers.getUIDetails(props.execution),
 );
 const isActive = computed(() => props.execution.id === route.params.executionId);
+// The account that started the execution, else its source.
+const starter = computed(() => executionStarter(props.execution.runBy, props.execution.mode));
 const isRetriable = computed(() => executionHelpers.isExecutionRetriable(props.execution));
 const fixOutcome = computed(() => getExecutionStatus(props.execution.id)?.outcome);
 
@@ -230,6 +235,12 @@ function onRetryMenuItemSelect(action: string): void {
 					</template>
 					<N8nIcon :class="[$style.icon, $style.evaluation]" icon="check-check" />
 				</N8nTooltip>
+				<ExecutionRunBy
+					v-if="starter"
+					:run-by="starter"
+					variant="avatar"
+					data-test-id="execution-card-run-by"
+				/>
 			</div>
 		</RouterLink>
 	</div>

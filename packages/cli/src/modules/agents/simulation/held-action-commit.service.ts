@@ -24,7 +24,7 @@ import { withToolGuardrails } from '../tool-guardrails';
 import { draftChatMemoryResourceId } from '../utils/agent-memory-scope';
 import { safeTrack, telemetryBackend } from './safe-testing-telemetry';
 import type { HeldActionDescriptor } from './simulation-session';
-import { SimulationSessionService } from './simulation-session.service';
+import { type HeldActionClaim, SimulationSessionService } from './simulation-session.service';
 
 const MAX_SAFE_ERROR_LENGTH = 500;
 
@@ -72,15 +72,25 @@ export class HeldActionCommitService {
 			throw new ForbiddenError('You do not have permission to run the draft of this agent.');
 		}
 
-		const session = await this.simulationSessions.getSession({
+		const owner = {
 			user: input.user,
 			projectId: input.projectId,
 			agentId: input.agentId,
 			testChatId: input.testChatId,
-		});
+		};
+		const session = await this.simulationSessions.getSession(owner);
 		if (!session) {
 			throw new NotFoundError('Test chat session not found.');
 		}
+		/** The shared claim of each action of this commit, to give back only that claim. */
+		const sharedClaims = new Map<string, HeldActionClaim>();
+		/** Gives back the claims of a replay that did not start: nothing was sent. */
+		const release = async (actionId: string) => {
+			session.abortCommitAction(actionId);
+			const shared = sharedClaims.get(actionId);
+			sharedClaims.delete(actionId);
+			if (shared) await this.simulationSessions.releaseHeldAction(owner, actionId, shared);
+		};
 
 		const committedAt = new Date().toISOString();
 		const results: (AgentTestRunCommitActionResult | undefined)[] = Array.from(
@@ -121,6 +131,31 @@ export class HeldActionCommitService {
 				};
 				continue;
 			}
+			// Another main can hold the same world and run a commit at the same time.
+			const claimed = await this.simulationSessions
+				.claimHeldAction(owner, actionId)
+				.catch((error: unknown) => {
+					this.logger.warn('[SafeTesting] Failed to claim a held action', {
+						actionId,
+						error: error instanceof Error ? error.message : String(error),
+					});
+					return 'failed' as const;
+				});
+			if (claimed === undefined || claimed === 'failed') {
+				session.abortCommitAction(actionId);
+				if (claimed === undefined) alreadyCommittedCount += 1;
+				results[index] =
+					claimed === undefined
+						? { actionId, toolName: claim.action.toolName, status: 'already_committed' }
+						: {
+								actionId,
+								toolName: claim.action.toolName,
+								status: 'failed',
+								error: 'The held action could not be claimed, so it did not run. Try again.',
+							};
+				continue;
+			}
+			sharedClaims.set(actionId, claimed);
 			pending.push({ index, action: claim.action });
 		}
 
@@ -137,10 +172,8 @@ export class HeldActionCommitService {
 			});
 
 		// The replay did not start, so nothing was sent: hold the claimed actions again.
-		const abortPending = (errorStage: NonNullable<RunOutcome['error_stage']>) => {
-			for (const item of pending) {
-				session.abortCommitAction(item.action.actionId);
-			}
+		const abortPending = async (errorStage: NonNullable<RunOutcome['error_stage']>) => {
+			for (const item of pending) await release(item.action.actionId);
 			trackRun({ done_count: 0, failed_count: pending.length, error_stage: errorStage });
 		};
 
@@ -161,7 +194,7 @@ export class HeldActionCommitService {
 					}),
 				});
 			} catch (error) {
-				abortPending('runtime');
+				await abortPending('runtime');
 				throw error;
 			}
 
@@ -174,7 +207,7 @@ export class HeldActionCommitService {
 						[...runtime.agent.declaredTools, ...mcpTools].map((tool) => [tool.name, tool]),
 					);
 				} catch (error) {
-					abortPending('tools');
+					await abortPending('tools');
 					throw error;
 				}
 
@@ -195,7 +228,7 @@ export class HeldActionCommitService {
 					const { action, index } = item;
 					const tool = toolsByName.get(action.toolName);
 					if (!tool?.handler) {
-						session.abortCommitAction(action.actionId);
+						await release(action.actionId);
 						results[index] = {
 							actionId: action.actionId,
 							toolName: action.toolName,
@@ -219,7 +252,7 @@ export class HeldActionCommitService {
 					}
 					// Nothing was sent, so release the claim.
 					if (guardrailError !== undefined) {
-						session.abortCommitAction(action.actionId);
+						await release(action.actionId);
 						results[index] = {
 							actionId: action.actionId,
 							toolName: action.toolName,
@@ -242,7 +275,7 @@ export class HeldActionCommitService {
 						});
 						// A policy refusal is returned, not thrown. Nothing was sent, so release the claim.
 						if (isPolicyRefusal(output)) {
-							session.abortCommitAction(action.actionId);
+							await release(action.actionId);
 							results[index] = {
 								actionId: action.actionId,
 								toolName: action.toolName,
@@ -281,6 +314,8 @@ export class HeldActionCommitService {
 				}
 			} finally {
 				this.runtimeCache.releaseRuntimeLease(runtime.agent);
+				// Another main can run the next commit, so it must see which actions ran.
+				await session.saveWorld();
 			}
 		}
 

@@ -13,7 +13,7 @@ export type ExecutionLimits = Omit<ResolvedProjectLimit, 'policy'>;
 /** What an admin sets on a shared policy. */
 export type SharedPolicyInput = ExecutionLimits & { name: string; description: string | null };
 
-/** What a caller passes for a shared policy. A missing description means no description. */
+/** What a caller passes for a shared policy. */
 export type SharedPolicyRequest = Omit<SharedPolicyInput, 'description'> & {
 	description?: string | null;
 };

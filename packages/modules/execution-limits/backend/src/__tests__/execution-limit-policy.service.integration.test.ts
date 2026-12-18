@@ -412,7 +412,7 @@ describe('ExecutionLimitPolicyService', () => {
 		});
 
 		describe('duplicatePolicy', () => {
-			it('makes a policy with the same maximum, a new name and no assignment', async () => {
+			it('makes a policy with the same description and maximum, a new name and no assignment', async () => {
 				const project = await createTeamProject();
 				const source = await insertPolicy({
 					name: 'Source',

@@ -19,10 +19,7 @@
   "main": "dist/index.js",
   "module": "src/index.ts",
   "types": "dist/index.d.ts",
-  "sideEffects": [
-    "./src/openapi-extend.ts",
-    "./dist/openapi-extend.js"
-  ],
+  "sideEffects": false,
   "files": [
     "dist/**/*"
   ],
