@@ -392,7 +392,7 @@ describe('OAuthConsentView', () => {
 			).toBeVisible();
 		});
 
-		it('should show app sign-in copy and an app icon without workflow permissions', async () => {
+		it('should show app sign-in copy with a credential warning and an app icon without workflow permissions', async () => {
 			consentStore.consentDetails = {
 				clientName: 'Sales dashboard',
 				clientId: 'app-client',
@@ -400,7 +400,7 @@ describe('OAuthConsentView', () => {
 				resourceName: 'Sales dashboard',
 				scopes: [],
 				isFirstParty: true,
-				uiHints: { icon: 'grid-2x2', consentType: 'app' },
+				uiHints: { icon: 'app-window', consentType: 'app' },
 			};
 			consentStore.fetchConsentDetails.mockResolvedValue(consentStore.consentDetails);
 
@@ -408,9 +408,13 @@ describe('OAuthConsentView', () => {
 			await waitAllPromises();
 
 			expect(getByRole('heading', { name: 'Sign in to "Sales dashboard"' })).toBeVisible();
-			expect(getByText('Use your n8n account to access this app')).toBeVisible();
+			expect(
+				getByText(
+					'This app runs as you. It may use your connected accounts, run workflows and agents, and change data tables. Only continue if you trust its creator.',
+				),
+			).toBeVisible();
 			expect(getByRole('button', { name: 'Continue to app' })).toBeEnabled();
-			expect(getByTestId('consent-client-icon')).toHaveAttribute('data-icon', 'grid-2x2');
+			expect(getByTestId('consent-client-icon')).toHaveAttribute('data-icon', 'app-window');
 			expect(queryByText(/executes its workflow/)).toBeNull();
 			expect(queryByText('Get a list of your workflows')).toBeNull();
 			expect(queryByTestId('consent-redirect-confirm')).toBeNull();
@@ -477,6 +481,11 @@ describe('OAuthConsentView', () => {
 				'no_connect_scope',
 				'You cannot connect to Sales tools',
 				'Your role in the Sales project cannot connect to this MCP server. Ask an admin of the project for a role that can connect.',
+			],
+			[
+				'no_preview_access',
+				"You don't have access to the test URL of Sales tools.",
+				'Use the production URL. To use the test URL, you need edit access to the server. Or a server editor must let project members use the test URL, and you need permission to run workflows.',
 			],
 			[
 				'blocked',

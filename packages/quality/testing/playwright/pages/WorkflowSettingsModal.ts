@@ -65,10 +65,6 @@ export class WorkflowSettingsModal extends BasePage {
 		return this.container.getByTestId('workflow-settings-timeout-workflow');
 	}
 
-	getTimeoutInput(): Locator {
-		return this.container.getByTestId('workflow-settings-timeout-form').locator('input').first();
-	}
-
 	/** The timeout inputs have no test ids. Their order is hours, minutes, seconds. */
 	private getTimeoutInputs(): Locator {
 		return this.container.getByTestId('workflow-settings-timeout-form').locator('input');
@@ -104,9 +100,17 @@ export class WorkflowSettingsModal extends BasePage {
 			.locator('input');
 	}
 
-	/** The input of a select field shows the label of the selected option. */
+	/** The input of an N8nSelect shows the label of the selected option. */
 	getSelectInput(field: Locator): Locator {
 		return field.locator('input');
+	}
+
+	/**
+	 * The label of a closed N8nSelect2. The test id is the trigger, and the
+	 * trigger has no input.
+	 */
+	getSelectLabel(field: Locator): Locator {
+		return field;
 	}
 
 	/** Opens a select field and selects the option with the given label. */
@@ -153,12 +157,12 @@ export class WorkflowSettingsModal extends BasePage {
 		return this.container.getByTestId('workflow-settings-redact-manual-select');
 	}
 
-	getRedactProductionInput(): Locator {
-		return this.getRedactProductionSelect().locator('input');
+	getRedactProductionCombobox(): Locator {
+		return this.getRedactProductionSelect();
 	}
 
-	getRedactManualInput(): Locator {
-		return this.getRedactManualSelect().locator('input');
+	getRedactManualCombobox(): Locator {
+		return this.getRedactManualSelect();
 	}
 
 	async hoverRedactProductionSelect(): Promise<void> {

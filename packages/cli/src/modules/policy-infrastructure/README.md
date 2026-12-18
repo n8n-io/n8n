@@ -160,7 +160,7 @@ Each point hands its check a different context. The types are in
 | ------------------- | -------------------------- | ---------------------------------------------------------------------------------------- |
 | `workflowSave`      | `WorkflowSaveContext`      | `workflow`, `storedWorkflow` (`null` for a create), `projectId`                          |
 | `workflowPublish`   | `WorkflowPublishContext`   | `workflow`, `projectId`                                                                  |
-| `executionAdmission` | `ExecutionAdmissionContext` | `artifact` (`kind`, `id`, `name`), `projectId`, `mode`, `source` (`null` for a regular run), `engine` (`v1` or `v2`) |
+| `executionAdmission` | `ExecutionAdmissionContext` | `artifact` (`kind`, `id`, `name`), `projectId`, `projectType` (`personal`, `team`, or `null` when unknown), `mode`, `source` (`null` for a regular run), `engine` (`v1` or `v2`) |
 | `workflowStart`     | `WorkflowStartContext`     | `workflow`, `projectId`                                                                  |
 | `workflowTransfer`  | `WorkflowTransferContext`  | `workflow`, `targetProjectId` — the project it moves _into_, whose policy applies        |
 | `credentialSave`    | `CredentialSaveContext`    | `credential`, `storedCredential` (`null` for a create), `projectId`                      |
@@ -174,8 +174,8 @@ Each point hands its check a different context. The types are in
 `type`. The name and the data never reach a check.
 Every field is `readonly` — a check reads, it never writes.
 
-The `ExecutionAdmissionContext` fields map to an execution ledger row, but they
-are not a `LedgerFact`. To apply the shared counting rules in
+The `ExecutionAdmissionContext` fields, except `projectType`, map to an execution
+ledger row, but they are not a `LedgerFact`. To apply the shared counting rules in
 `@n8n/backend-services`, build the fact with `entityType: artifact.kind`,
 `mode: context.mode`, `source: context.source ?? 'none'`, `event: 'started'`,
 and `outcome: 'none'`. The context has no nodes.
@@ -236,12 +236,12 @@ Every veto writes one line, from one place: `PolicyDecisionService.audit`. A che
 never logs its own — it reports violations and the line follows.
 
 ```
-warn  Policy blocked workflowSave  {
+warn  Policy blocked workflowSave (workflowId=wf-1, projectId=proj-1, violations=node-type-unavailable[scope=instance])  {
   "point": "workflowSave", "outcome": "violation", "durationMs": 12,
   "checkIds": ["node-type-availability"],
   "violations": [{ "checkId": "node-type-availability", "kind": "node-type-unavailable",
                    "subject": "n8n-nodes-base.slack", "subjectType": "nodeType",
-                   "scope": "instance", "matchedRuleId": "rule-7" }],
+                   "scope": "instance", "managedBy": "admin", "matchedRuleId": "rule-7" }],
   "policyVersions": [{ "scope": "instance", "version": 4 }],
   "workflowId": "wf-1", "workflowName": "My workflow", "projectId": "proj-1",
   "scopes": ["policy"]
@@ -254,6 +254,9 @@ warn  Policy blocked workflowSave  {
   line still carries the `violations` and `policyVersions` the checks that _did_ answer
   reported, so a partial run stays diagnosable.
 - **`evaluate*` writes nothing.** Previews must not pollute the trail.
+- **`managedBy` is always set.** It is `"n8n"` for a policy of n8n itself, such as a
+  hardening rule, and `"admin"` for an admin policy. A violation without the field
+  logs `"admin"`. Use it to tell the two apart, because both can have the same `scope`.
 - **The violation `message` is not on the line.** It is free text saying what the
   structured fields already say.
 - **A create logs `workflowId: null` and the name.** A save is a create until it has a
@@ -269,8 +272,9 @@ warn  Policy blocked workflowSave  {
 Two logging facts to know before relying on this:
 
 - **The default text format prints the message only.** The structured half needs
-  `N8N_LOG_FORMAT=json`, file output, or `debug` level. The message names the point on
-  its own for that reason.
+  `N8N_LOG_FORMAT=json`, file output, or `debug` level. For a violation, the message names
+  the enforcement point and violation kinds. It includes the workflow, agent and project
+  IDs when available. Each violation shows its scope and reset time when available.
 - **`N8N_LOG_SCOPES` can drop the line.** A configured scope set drops every line
   outside it, unscoped lines included, so no log line is immune. `N8N_LOG_SCOPES=policy`
   is the switch that keeps only these.

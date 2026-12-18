@@ -1,6 +1,7 @@
 import type { JsonValue } from '@n8n/engine';
 import type { StructuredChunk } from 'n8n-workflow';
 
+import { createErrorChunk, writeStreamChunk } from '@/webhooks/streaming-webhook-response-chunk';
 import {
 	type ResponseStream,
 	StreamingWebhookResponseHeartbeat,
@@ -41,18 +42,18 @@ export class StreamingResponseWriter {
 		if (this.stopped) return;
 
 		if (outcome.status === 'undeliverable') {
-			this.write(this.errorChunk(outcome.error.message));
+			this.write(createErrorChunk(outcome.error.message));
 		}
 
 		if (outcome.status === 'timeout') {
 			// Timeout chunk to tell a cut-off stream apart from a complete one.
-			this.write(this.errorChunk('Workflow execution timed out'));
+			this.write(createErrorChunk('Workflow execution timed out'));
 		}
 
 		if (outcome.status === 'failed' && !this.deliveredError) {
 			// The error message can hold request details, so the caller gets a
 			// generic text. The non-streaming modes do the same.
-			this.write(this.errorChunk('Workflow execution failed', outcome.nodeId, outcome.nodeName));
+			this.write(createErrorChunk('Workflow execution failed', outcome.nodeId, outcome.nodeName));
 		}
 
 		this.stop();
@@ -70,16 +71,6 @@ export class StreamingResponseWriter {
 	}
 
 	private write(chunk: StructuredChunk): void {
-		this.stream.write(`${JSON.stringify(chunk)}\n`);
-		// The compression middleware buffers writes until it is flushed.
-		this.stream.flush?.();
-	}
-
-	private errorChunk(content: string, nodeId = 'unknown', nodeName = 'unknown'): StructuredChunk {
-		return {
-			type: 'error',
-			content,
-			metadata: { nodeId, nodeName, runIndex: 0, itemIndex: 0, timestamp: Date.now() },
-		};
+		writeStreamChunk(this.stream, chunk);
 	}
 }

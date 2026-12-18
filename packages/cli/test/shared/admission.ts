@@ -10,6 +10,7 @@ export async function admissionFor(
 		{
 			artifact: { kind: 'workflow', id: workflowId, name: 'test' },
 			projectId: null,
+			projectType: null,
 			mode: 'manual',
 			source: null,
 			engine: 'v1',

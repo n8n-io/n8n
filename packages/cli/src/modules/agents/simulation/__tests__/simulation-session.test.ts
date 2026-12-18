@@ -70,6 +70,16 @@ function slackTool(session: SimulationSession, swallowErrors = false) {
 }
 
 describe('SimulationSession', () => {
+	it('counts a turn as admitted only when the test chat marker is stored', async () => {
+		const markTestChat = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValue(new Error('x'));
+		const session = new SimulationSession({ testChatId: 't', capabilities: [], markTestChat });
+
+		await session.markTestChat();
+		await expect(session.markTestChat()).rejects.toThrow('x');
+
+		expect(session.admittedTurns()).toBe(1);
+	});
+
 	it('runs local built-in tools normally and gives them no route', async () => {
 		const session = new SimulationSession({
 			testChatId: 't',
@@ -82,6 +92,22 @@ describe('SimulationSession', () => {
 			'plan saved',
 		);
 		expect(session.takeDecision('tc-1')).toBeUndefined();
+		expect(session.takeLocalCall('tc-1')).toBe(true);
+		expect(session.takeLocalCall('tc-1')).toBe(false);
+	});
+
+	it('does not record a simulated tool that sent no request as a local call', async () => {
+		const session = new SimulationSession({
+			testChatId: 't',
+			world: makeWorld({ outcome: 'unsupported' }),
+			capabilities: [slackCapability],
+		});
+		const tool = nodeTool('send_slack', 'n8n-nodes-base.slack', async () => ({ skipped: true }));
+
+		await runTool(session, tool);
+
+		expect(session.takeDecision('tc-1')).toBeUndefined();
+		expect(session.takeLocalCall('tc-1')).toBe(false);
 	});
 
 	it('marks a call that the LLM mock answered as simulated_made_up', async () => {
@@ -491,6 +517,42 @@ describe('SimulationSession', () => {
 		const [request] = vi.mocked(world.handleRequest).mock.calls[0];
 		expect(credentialsHelper.getDecrypted).not.toHaveBeenCalled();
 		expect(JSON.stringify(request)).not.toContain(realToken);
+	});
+
+	it('gives the world the signal of the tool call when it looks up credential values', async () => {
+		const world = makeWorld({ outcome: 'served', source: 'made_up', status: 200, body: {} });
+		world.credentialValues = vi.fn(async () => undefined);
+		const session = new SimulationSession({
+			testChatId: 't',
+			world,
+			capabilities: [slackCapability],
+		});
+		const credentialsHelper = mock<ICredentialsHelper>();
+		credentialsHelper.getCredentialsProperties.mockReturnValue([]);
+		const additionalData = Object.assign(mock<IWorkflowExecuteAdditionalData>(), {
+			credentialsHelper,
+		});
+		session.instrumentation().configureToolAdditionalData?.(additionalData, {
+			toolName: 'send_slack',
+			toolKind: 'node',
+		});
+		const tool = nodeTool('send_slack', 'n8n-nodes-base.slack', async () => {
+			await additionalData.credentialsHelper.getDecrypted(
+				additionalData,
+				{ id: '1', name: 'Slack' },
+				'slackApi',
+				'manual',
+			);
+			return { ok: true };
+		});
+		const run = new AbortController();
+
+		await session.interceptor(
+			{ tool, toolCallId: 'tc-1', input: {}, abortSignal: run.signal },
+			async () => await tool.handler!({}, {}),
+		);
+
+		expect(world.credentialValues).toHaveBeenCalledWith('slackApi', { signal: run.signal });
 	});
 
 	it('sends query parameters from `qs` to the world, without secret values', async () => {

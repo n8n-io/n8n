@@ -11,7 +11,7 @@ import {
 	type INodeTypeDescription,
 } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { validateNodeToolConfigs } from '@/modules/agents/utils/node-tool-validation';
 import { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor';
@@ -138,22 +138,45 @@ describe('NodeToolAdapter.check', () => {
 	});
 
 	it.each([
-		"={{ $fromAI('url', 'The URL', 'string') }}",
-		"={{ 'https://api.example.com/' + $json.path }}",
-	])('refuses an HTTP Request URL with an expression: %s', async (url) => {
+		{ url: "={{ $fromAI('url', 'The URL', 'string') }}" },
+		{ url: "={{ 'https://api.example.com/' + $json.path }}" },
+		{ baseUrl: "={{ $fromAI('baseUrl', 'The base URL', 'string') }}" },
+		{ baseUrl: "={{ 'https://api.example.com/' + $json.host }}" },
+	])('refuses an HTTP Request URL or baseUrl with an expression: %o', async (nodeParameters) => {
 		const { adapter } = setup(
 			nodeType({ name: 'httpRequestTool' }),
 			'n8n-nodes-base.httpRequestTool',
 		);
 		const node = slackNode({
 			nodeType: 'n8n-nodes-base.httpRequestTool',
-			nodeParameters: { url },
+			nodeParameters,
 			credentials: {},
 		});
 
 		await expect(adapter.check(USER, PROJECT_ID, node)).resolves.toEqual({
 			ok: false,
 			message: 'The URL of an HTTP Request tool must be a fixed value.',
+		});
+	});
+
+	it('accepts an HTTP Request tool with a fixed baseUrl and dynamic $fromAI path', async () => {
+		const { adapter } = setup(
+			nodeType({ name: 'httpRequestTool', description: 'Makes an HTTP request.' }),
+			'n8n-nodes-base.httpRequestTool',
+		);
+		const node = slackNode({
+			nodeType: 'n8n-nodes-base.httpRequestTool',
+			nodeTypeVersion: 4.6,
+			nodeParameters: {
+				baseUrl: 'https://api.example.com',
+				path: "=/v1/items/{{ $fromAI('id', 'Item ID', 'string') }}",
+			},
+			credentials: {},
+		});
+
+		await expect(adapter.check(USER, PROJECT_ID, node)).resolves.toEqual({
+			ok: true,
+			description: 'Makes an HTTP request.',
 		});
 	});
 

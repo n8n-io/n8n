@@ -16,6 +16,7 @@ import { extractNodeOutput } from '../instance-ai.adapter.service';
 import {
 	MAX_RUN_OUTPUT_FILES,
 	MAX_RUN_SKIPPED_FILES,
+	storeItemFiles,
 	storeRunOutputFiles,
 } from '../instance-ai-run-output-files';
 
@@ -89,12 +90,27 @@ function nodeTypesWith(outputs: Record<string, INodeTypeDescription['outputs']> 
 
 const options = { nodeTypes: nodeTypesWith() };
 
+const filesContext = { source: { workflowId: 'wf-1' }, combinedBinaryMode: false };
+
 const storedFile = (b: IBinaryData) => ({
 	fileId: `file-${b.fileName}`,
 	fileName: b.fileName ?? 'file',
 	mimeType: b.mimeType,
 	sizeBytes: 3,
 });
+
+/**
+ * Storage as the host does it: the binary of the conversation file "upload" is
+ * that file, passed on. With `passedOnOnly`, it stores no other file.
+ */
+const storePassingOnUpload = async (
+	b: IBinaryData,
+	_source?: unknown,
+	options?: { passedOnOnly?: boolean },
+) => {
+	if (b.id === 'filesystem-v2:upload') return { ...storedFile(b), passedOn: true as const };
+	return options?.passedOnOnly ? undefined : storedFile(b);
+};
 
 describe('storeRunOutputFiles', () => {
 	it('stores the files of the last node one time each, and not the files of earlier nodes', async () => {
@@ -117,6 +133,107 @@ describe('storeRunOutputFiles', () => {
 			'filesystem-v2:b',
 		]);
 		expect(result).toEqual({ files: [storedFile(binary('a')), storedFile(binary('b'))] });
+	});
+
+	it('does not list a conversation file that the run passes on, and does not count it against the cap', async () => {
+		const storeOutputFile = vi.fn(storePassingOnUpload);
+		const outputs = Array.from({ length: MAX_RUN_OUTPUT_FILES }, (_, i) => ({
+			json: {},
+			binary: { data: binary(`out-${i}`) },
+		}));
+		const execution = executionOf(
+			runOf({ Edit: [{ json: {}, binary: { data: binary('upload') } }, ...outputs] }),
+		);
+
+		const result = await storeRunOutputFiles(execution, storeOutputFile, options);
+
+		expect(result.files).toHaveLength(MAX_RUN_OUTPUT_FILES);
+		expect(result.files?.map((f) => f.fileId)).not.toContain('file-upload.png');
+		expect(result).not.toHaveProperty('skippedFiles');
+	});
+
+	it('lists a conversation file that the run passes on when asked, without counting it against the cap', async () => {
+		const outputs = Array.from({ length: MAX_RUN_OUTPUT_FILES }, (_, i) => ({
+			json: {},
+			binary: { data: binary(`out-${i}`) },
+		}));
+
+		const result = await storeItemFiles(
+			[{ json: {}, binary: { data: binary('upload') } }, ...outputs],
+			storePassingOnUpload,
+			'cap',
+			{ ...filesContext, listPassedOn: true },
+		);
+
+		expect(result.files).toHaveLength(MAX_RUN_OUTPUT_FILES + 1);
+		expect(result.files?.[0]).toEqual({ ...storedFile(binary('upload')), passedOn: true });
+		expect(result).not.toHaveProperty('skippedFiles');
+	});
+
+	it('gives an input file that the run passes on after the cap is full its file, and does not skip it', async () => {
+		const storeOutputFile = vi.fn(storePassingOnUpload);
+		const onStored = vi.fn();
+		const outputs = Array.from({ length: MAX_RUN_OUTPUT_FILES + 1 }, (_, i) => ({
+			json: {},
+			binary: { data: binary(`out-${i}`) },
+		}));
+		const upload = binary('upload');
+
+		const result = await storeItemFiles(
+			[...outputs, { json: {}, binary: { data: upload } }],
+			storeOutputFile,
+			'cap',
+			{ ...filesContext, inputBinaryIds: [upload.id ?? ''], onStored },
+		);
+
+		expect(result.files).toHaveLength(MAX_RUN_OUTPUT_FILES);
+		expect(onStored).toHaveBeenCalledWith(upload, 'file-upload.png');
+		expect(result.skippedFiles).toEqual({
+			total: 1,
+			files: [{ fileName: 'out-10.png', reason: 'cap' }],
+		});
+		expect(storeOutputFile).toHaveBeenCalledTimes(MAX_RUN_OUTPUT_FILES + 1);
+	});
+
+	it('skips a binary with an input id after the cap is full, and does not let storage keep a new file', async () => {
+		const storeOutputFile = vi.fn(storePassingOnUpload);
+		const outputs = Array.from({ length: MAX_RUN_OUTPUT_FILES }, (_, i) => ({
+			json: {},
+			binary: { data: binary(`out-${i}`) },
+		}));
+		const changed = binary('changed');
+
+		const result = await storeItemFiles(
+			[...outputs, { json: {}, binary: { data: changed } }],
+			storeOutputFile,
+			'cap',
+			{ ...filesContext, inputBinaryIds: [changed.id ?? ''] },
+		);
+
+		expect(result.files).toHaveLength(MAX_RUN_OUTPUT_FILES);
+		expect(result.skippedFiles).toEqual({
+			total: 1,
+			files: [{ fileName: 'changed.png', reason: 'cap' }],
+		});
+		expect(storeOutputFile).toHaveBeenLastCalledWith(changed, filesContext.source, {
+			passedOnOnly: true,
+		});
+	});
+
+	it('skips a file with a reason when storage gives nothing', async () => {
+		const result = await storeItemFiles(
+			[{ json: {}, binary: { data: binary('a') } }],
+			async () => undefined,
+			'cap',
+			filesContext,
+		);
+
+		expect(result).toEqual({
+			skippedFiles: {
+				total: 1,
+				files: [{ fileName: 'a.png', reason: 'the file could not be stored' }],
+			},
+		});
 	});
 
 	it('lists the files that were not stored', async () => {
@@ -227,6 +344,16 @@ describe('storeRunOutputFiles', () => {
 			workflowId: 'wf-1',
 			grantedBinaryIds: ['filesystem-v2:in'],
 		});
+	});
+
+	it('passes only the binaries that the caller granted, not the grant saved on the run', async () => {
+		const storeOutputFile = vi.fn(async (b: IBinaryData) => storedFile(b));
+		const execution = executionOf(runOf({ Resize: [{ json: {}, binary: { data: binary('a') } }] }));
+		execution.data.binaryDataAccess = ['filesystem-v2:saved'];
+
+		await storeRunOutputFiles(execution, storeOutputFile, options);
+
+		expect(storeOutputFile).toHaveBeenCalledWith(binary('a'), { workflowId: 'wf-1' });
 	});
 
 	it('stores the files of the node that ran last, not of the last node in the run data', async () => {
@@ -357,6 +484,16 @@ describe('extractNodeOutput with files', () => {
 		expect(result).not.toHaveProperty('files');
 	});
 
+	it('does not pass the grant saved on the run to the store, because the reader can be another user', async () => {
+		const storeFile = vi.fn(async (b: IBinaryData) => storedFile(b));
+		const saved = executionOf(runOf({ Resize: [{ json: {}, binary: { data: binary('a') } }] }));
+		saved.data.binaryDataAccess = ['filesystem-v2:a'];
+
+		await extractNodeOutput(saved, 'Resize', { storeFile });
+
+		expect(storeFile).toHaveBeenCalledWith(binary('a'), { workflowId: 'wf-1' });
+	});
+
 	it('stores only the files of the returned page', async () => {
 		const storeFile = vi.fn(async (b: IBinaryData) => storedFile(b));
 
@@ -395,6 +532,25 @@ describe('extractNodeOutput with files', () => {
 		expect(result.binaryFileCount).toBe(2);
 	});
 
+	it('lists a conversation file that the node passed on, marked passedOn, outside the cap', async () => {
+		const items = [
+			{ json: {}, binary: { data: binary('upload') } },
+			...Array.from({ length: MAX_RUN_OUTPUT_FILES }, (_, i) => ({
+				json: {},
+				binary: { data: binary(`out-${i}`) },
+			})),
+		];
+
+		const result = await extractNodeOutput(executionOf(runOf({ Edit: items })), 'Edit', {
+			maxItems: 50,
+			storeFile: storePassingOnUpload,
+		});
+
+		expect(result.files).toHaveLength(MAX_RUN_OUTPUT_FILES + 1);
+		expect(result.files?.[0]).toMatchObject({ fileId: 'file-upload.png', passedOn: true });
+		expect(result).not.toHaveProperty('skippedFiles');
+	});
+
 	it('stores nothing from a redacted execution', async () => {
 		const storeFile = vi.fn();
 		const redacted = executionOf(runOf({ Resize: [{ json: {}, binary: { data: binary('a') } }] }), {
@@ -405,5 +561,26 @@ describe('extractNodeOutput with files', () => {
 
 		expect(storeFile).not.toHaveBeenCalled();
 		expect(result).not.toHaveProperty('files');
+	});
+});
+
+describe('storeItemFiles', () => {
+	it('reports the file of each binary, including an input file that it does not list', async () => {
+		const upload = binary('upload');
+		const rotated = binary('rotated');
+		const onStored = vi.fn();
+
+		const result = await storeItemFiles(
+			[{ binary: { data: upload } }, { binary: { data: rotated } }, { binary: { data: upload } }],
+			storePassingOnUpload,
+			'cap',
+			{ ...filesContext, onStored },
+		);
+
+		expect(onStored.mock.calls).toEqual([
+			[upload, 'file-upload.png'],
+			[rotated, 'file-rotated.png'],
+		]);
+		expect(result).toEqual({ files: [storedFile(rotated)] });
 	});
 });

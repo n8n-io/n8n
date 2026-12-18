@@ -1,4 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { testDb, createWorkflow, mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -64,6 +65,8 @@ import { OwnershipService } from '@/services/ownership.service';
 import { Telemetry } from '@/telemetry';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
+import { InProcessRunLeases } from '@/scaling/in-process-run-leases';
+import { createErrorChunk } from '@/webhooks/streaming-webhook-response-chunk';
 import type { Job, JobFinishedProps } from '@/scaling/scaling.types';
 import { WorkflowRunner } from '@/workflow-runner';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
@@ -1156,7 +1159,8 @@ describe('run', () => {
 		await runner.run(data);
 
 		// ASSERT
-		expect(addNewRun).toHaveBeenCalledWith(data, admission);
+		// No lease callback: outside queue mode, queue recovery does not run.
+		expect(addNewRun).toHaveBeenCalledWith(data, admission, undefined);
 	});
 
 	describe('storedAt', () => {
@@ -1373,7 +1377,7 @@ describe('run', () => {
 			// ASSERT
 			expect(executionId).toBe('1');
 			expect(startSpy).not.toHaveBeenCalled();
-			expect(addSpy).toHaveBeenCalledWith(data, expect.anything());
+			expect(addSpy).toHaveBeenCalledWith(data, expect.anything(), undefined);
 		});
 	});
 
@@ -1438,7 +1442,13 @@ describe('run', () => {
 	describe('configureAdditionalData hook', () => {
 		function arrangeRunDeps(executionData?: IRunExecutionData) {
 			const activeExecutions = Container.get(ActiveExecutions);
-			vi.spyOn(activeExecutions, 'addNewRun').mockResolvedValue('1');
+			// Like the insert: `onInserted` runs before the row is saved.
+			vi.spyOn(activeExecutions, 'addNewRun').mockImplementation(
+				async (_data, _admission, onInserted) => {
+					await onInserted?.('1');
+					return '1';
+				},
+			);
 			vi.spyOn(activeExecutions, 'attachWorkflowExecution').mockReturnValueOnce();
 			vi.spyOn(Container.get(CredentialsPermissionChecker), 'check').mockResolvedValueOnce({
 				personalCredentialsCount: 0,
@@ -1509,6 +1519,8 @@ describe('run', () => {
 		});
 
 		describe('in queue mode', () => {
+			const leases = mockInstance(InProcessRunLeases);
+
 			beforeEach(() => {
 				globalConfig.executions.mode = 'queue';
 			});
@@ -1534,6 +1546,136 @@ describe('run', () => {
 				},
 			);
 
+			it('holds a lease for a run on this main until the run settles', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const postExecute = createDeferredPromise<IRun | undefined>();
+				vi.spyOn(Container.get(ActiveExecutions), 'getPostExecutePromise').mockReturnValue(
+					postExecute.promise,
+				);
+
+				const executionId = await runner.run(data);
+
+				// Queue recovery on the leader skips a run with a lease.
+				expect(leases.acquire).toHaveBeenCalledExactlyOnceWith(executionId);
+				expect(leases.release).not.toHaveBeenCalled();
+
+				postExecute.resolve(undefined);
+
+				await vi.waitFor(() => expect(leases.release).toHaveBeenCalledExactlyOnceWith(executionId));
+			});
+
+			it('releases the lease when the run fails to start', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				vi.spyOn(runner, 'runMainProcess').mockRejectedValueOnce(new Error('start failed'));
+
+				await expect(runner.run(data)).rejects.toThrow('start failed');
+
+				expect(leases.acquire).toHaveBeenCalledExactlyOnceWith('1');
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('releases the lease when the row fails to save after the lease', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				vi.mocked(Container.get(ActiveExecutions).addNewRun).mockImplementationOnce(
+					async (_data, _admission, onInserted) => {
+						await onInserted?.('1');
+						throw new Error('insert rolled back');
+					},
+				);
+
+				await expect(runner.run(data)).rejects.toThrow('insert rolled back');
+
+				expect(leases.acquire).toHaveBeenCalledExactlyOnceWith('1');
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('does not start a new run when the lease is not saved', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const leaseError = new Error('lease not saved');
+				leases.acquire.mockRejectedValueOnce(leaseError);
+				const runMainProcess = vi.spyOn(runner, 'runMainProcess');
+
+				// The error leaves the insert callback, so the insert rolls back.
+				await expect(runner.run(data)).rejects.toBe(leaseError);
+
+				expect(runMainProcess).not.toHaveBeenCalled();
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('fails a claimed run instead of starting it when the lease is not saved', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const existingExecution = { executionId: '1', expectedStatus: 'waiting' as const };
+				const activeExecutions = Container.get(ActiveExecutions);
+				vi.spyOn(activeExecutions, 'addExistingRun').mockResolvedValueOnce('1');
+				const leaseError = new Error('lease not saved');
+				leases.acquire.mockRejectedValueOnce(leaseError);
+				const failExecution = vi
+					.spyOn(runner as unknown as { failExecution: () => Promise<void> }, 'failExecution')
+					.mockResolvedValueOnce();
+				const runMainProcess = vi.spyOn(runner, 'runMainProcess');
+				const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+				await expect(
+					runner.run(data, undefined, false, existingExecution, responsePromise),
+				).rejects.toBe(leaseError);
+
+				// The claim moved the row to `running`, so it must end here and not wait for recovery.
+				expect(failExecution).toHaveBeenCalledExactlyOnceWith(
+					data,
+					'1',
+					leaseError,
+					'startFailed',
+					responsePromise,
+					existingExecution,
+				);
+				expect(runMainProcess).not.toHaveBeenCalled();
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('still ends a claimed run when the lease is not saved and a hook fails', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				const existingExecution = { executionId: '1', expectedStatus: 'waiting' as const };
+				const activeExecutions = Container.get(ActiveExecutions);
+				vi.spyOn(activeExecutions, 'addExistingRun').mockResolvedValueOnce('1');
+				const finalizeExecution = vi
+					.spyOn(activeExecutions, 'finalizeExecution')
+					.mockReturnValueOnce();
+				const leaseError = new Error('lease not saved');
+				leases.acquire.mockRejectedValueOnce(leaseError);
+				vi.spyOn(ExecutionLifecycleHooks, 'getLifecycleHooksForRegularMain').mockReturnValueOnce(
+					mock<core.ExecutionLifecycleHooks>({
+						runHook: vi.fn().mockRejectedValue(new Error('execution not saved')),
+					}),
+				);
+				const responsePromise = createDeferredPromise<IExecuteResponsePromiseData>();
+
+				await expect(
+					runner.run(data, undefined, false, existingExecution, responsePromise),
+				).rejects.toBe(leaseError);
+
+				// Otherwise the run stays in activeExecutions and its caller waits for ever.
+				expect(finalizeExecution).toHaveBeenCalledExactlyOnceWith('1');
+				await expect(responsePromise.promise).rejects.toBe(leaseError);
+				expect(leases.release).toHaveBeenCalledExactlyOnceWith('1');
+			});
+
+			it('takes no lease when the run is blocked before its row exists', async () => {
+				const { data } = arrangeRunDeps();
+				data.configureAdditionalData = vi.fn();
+				vi.spyOn(runner, 'prepareNewExecution').mockRejectedValueOnce(new Error('blocked'));
+
+				await expect(runner.run(data)).rejects.toThrow('blocked');
+
+				expect(leases.acquire).not.toHaveBeenCalled();
+				expect(leases.release).not.toHaveBeenCalled();
+			});
+
 			it('still sends a run without the callback to a worker', async () => {
 				const { data } = arrangeRunDeps();
 				data.configureAdditionalData = undefined;
@@ -1543,6 +1685,8 @@ describe('run', () => {
 
 				expect(enqueueExecution).toHaveBeenCalledOnce();
 				expect(WorkflowExecute.prototype.processRunExecutionData).not.toHaveBeenCalled();
+				// The Bull job is what queue recovery looks for.
+				expect(leases.acquire).not.toHaveBeenCalled();
 			});
 		});
 	});
@@ -1668,6 +1812,35 @@ describe('enqueueExecution', () => {
 		);
 	});
 
+	it('enqueues the job only after workflowExecuteBefore has finished', async () => {
+		vi.spyOn(runner, 'processError').mockResolvedValue();
+		let startHookDone = false;
+		vi.spyOn(ExecutionLifecycleHooks, 'getLifecycleHooksForScalingMain').mockReturnValueOnce(
+			mock<core.ExecutionLifecycleHooks>({
+				runHook: vi.fn(async () => {
+					await new Promise(setImmediate);
+					startHookDone = true;
+				}),
+			}),
+		);
+		let startHookDoneAtEnqueue: boolean | undefined;
+		addJob.mockImplementationOnce(async () => {
+			startHookDoneAtEnqueue = startHookDone;
+			throw new Error('stop for test purposes');
+		});
+		const data = mock<IWorkflowExecutionDataProcess>({
+			workflowData: { nodes: [], staticData: {} },
+			executionData: undefined,
+		});
+
+		// @ts-expect-error Private method
+		await expect(runner.enqueueExecution('1', 'workflow-xyz', data)).rejects.toThrow(
+			'stop for test purposes',
+		);
+
+		expect(startHookDoneAtEnqueue).toBe(true);
+	});
+
 	describe('when the start fails on main', () => {
 		const runHook = vi.fn().mockResolvedValue(undefined);
 		const data = mock<IWorkflowExecutionDataProcess>({
@@ -1700,8 +1873,7 @@ describe('enqueueExecution', () => {
 			expect(finishedRun().data.resultData.failedBeforeStart).toBe('startFailed');
 		});
 
-		it('does not flag the run once the job is enqueued', async () => {
-			addJob.mockResolvedValueOnce(mock<Job>({ id: 'job-1', data: { executionId: '1' } }));
+		it('flags the run as failed before start and does not enqueue the job when workflowExecuteBefore fails', async () => {
 			vi.spyOn(ExecutionLifecycleHooks, 'getLifecycleHooksForScalingMain').mockReturnValueOnce(
 				mock<core.ExecutionLifecycleHooks>({
 					runHook: vi.fn().mockRejectedValue(new Error('hook failed')),
@@ -1713,8 +1885,40 @@ describe('enqueueExecution', () => {
 				'hook failed',
 			);
 
-			expect(finishedRun().data.resultData.failedBeforeStart).toBeUndefined();
+			expect(addJob).not.toHaveBeenCalled();
+			expect(finishedRun().data.resultData.failedBeforeStart).toBe('startFailed');
 		});
+	});
+
+	it('sends the workflow end event after the start event when the job cannot be enqueued', async () => {
+		vi.spyOn(Container.get(ActiveExecutions), 'finalizeExecution').mockReturnValue();
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const data = mock<IWorkflowExecutionDataProcess>({
+			executionMode: 'webhook',
+			workflowData: { id: 'workflow-xyz', nodes: [], staticData: {} },
+			executionData: undefined,
+		});
+		vi.spyOn(ExecutionLifecycleHooks, 'getLifecycleHooksForScalingWorker').mockReturnValueOnce(
+			new core.ExecutionLifecycleHooks('webhook', '1', data.workflowData),
+		);
+		addJob.mockRejectedValueOnce(new Error('queue unavailable'));
+
+		// @ts-expect-error Private method
+		await expect(runner.enqueueExecution('1', 'workflow-xyz', data)).rejects.toThrow(
+			'queue unavailable',
+		);
+
+		const workflowEvents = emit.mock.calls
+			.map(([name]) => name)
+			.filter((name) => name === 'workflow-pre-execute' || name === 'workflow-post-execute');
+		expect(workflowEvents).toEqual(['workflow-pre-execute', 'workflow-post-execute']);
+		expect(emit).toHaveBeenCalledWith(
+			'workflow-post-execute',
+			expect.objectContaining({
+				executionId: '1',
+				runData: expect.objectContaining({ status: 'error' }),
+			}),
+		);
 	});
 
 	it('keeps the recorded trigger and failedBeforeStart in the job result', async () => {
@@ -2409,16 +2613,32 @@ describe('pre-persist context establishment', () => {
 		expect(addSpy).not.toHaveBeenCalled();
 	});
 
-	it('passes the project id of the run to preExecute', async () => {
+	it('passes the project id and type of the run to preExecute', async () => {
 		const workflowPreExecute = Container.get(WorkflowPreExecute);
 		gateSpy = vi.spyOn(workflowPreExecute, 'run').mockRejectedValue(new Error('blocked'));
 
 		const data = buildRunData(buildExecutionDataWithHeader());
 		data.projectId = 'project-1';
+		data.projectType = 'personal';
 
 		await expect(runner.run(data)).rejects.toThrow('blocked');
 
 		expect(gateSpy.mock.calls[0][4]).toBe('project-1');
+		expect(gateSpy.mock.calls[0][5]).toBe('personal');
+	});
+
+	it('passes no project id or type to preExecute on an error workflow run', async () => {
+		const workflowPreExecute = Container.get(WorkflowPreExecute);
+		gateSpy = vi.spyOn(workflowPreExecute, 'run').mockRejectedValue(new Error('blocked'));
+
+		const data = buildRunData(buildExecutionDataWithHeader(), 'error');
+		data.projectId = 'project-1';
+		data.projectType = 'personal';
+
+		await expect(runner.run(data)).rejects.toThrow('blocked');
+
+		expect(gateSpy.mock.calls[0][4]).toBeUndefined();
+		expect(gateSpy.mock.calls[0][5]).toBeUndefined();
 	});
 
 	it('does not run preExecute when credential authorization fails', async () => {
@@ -2673,6 +2893,14 @@ describe('streaming functionality', () => {
 		expect(mockSetInterval).toHaveBeenCalledWith(expect.any(Function), 30_000);
 		// sendChunk handler is still registered on lifecycle hooks
 		expect(mockHooks.addHandler).toHaveBeenCalledWith('sendChunk', expect.any(Function));
+
+		const sendChunk = mockHooks.addHandler.mock.calls.find(([name]) => name === 'sendChunk')?.[1] as
+			| core.ExecutionLifecycleHooks['handlers']['sendChunk'][number]
+			| undefined;
+		const chunk = createErrorChunk('The run failed', 'node-1', 'Webhook');
+		await sendChunk?.call(mockHooks, chunk);
+		expect(mockResponse.write).toHaveBeenCalledWith(`${JSON.stringify(chunk)}\n`);
+		expect(mockResponse.flush).toHaveBeenCalled();
 
 		const closeHandler = mockResponse.once.mock.calls.find(([event]) => event === 'close')?.[1];
 		closeHandler?.();

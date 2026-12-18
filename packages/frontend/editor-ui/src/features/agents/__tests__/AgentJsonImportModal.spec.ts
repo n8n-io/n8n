@@ -40,7 +40,6 @@ vi.mock('@n8n/design-system', () => ({
 		emits: ['click'],
 	},
 	N8nCallout: { template: '<div data-testid="agent-json-import-error"><slot /></div>' },
-	N8nHeading: { template: '<h2><slot /></h2>', props: ['tag', 'size'] },
 	N8nText: { template: '<span><slot /></span>', props: ['tag', 'bold', 'size', 'color'] },
 }));
 

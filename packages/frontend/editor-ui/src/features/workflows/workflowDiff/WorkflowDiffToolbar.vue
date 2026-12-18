@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { N8nButton, N8nCheckbox, N8nHeading, N8nIconButton } from '@n8n/design-system';
+import { N8nButton, N8nCheckbox, N8nText, N8nIconButton } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 
 defineProps<{
@@ -27,9 +27,9 @@ const i18n = useI18n();
 				icon-size="large"
 				@click="emit('back')"
 			/>
-			<N8nHeading v-if="!hideTitle || isFullscreen" tag="h4" size="medium">
+			<N8nText v-if="!hideTitle || isFullscreen" tag="h4" step="md">
 				{{ title }}
-			</N8nHeading>
+			</N8nText>
 		</div>
 
 		<div :class="$style.headerRight">

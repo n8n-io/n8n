@@ -15,10 +15,14 @@ import { z } from 'zod';
 
 import type { AssistantMentionCounts } from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 
+import type { OnboardingPromptSubmission } from '@/features/ai/instanceAi/onboardingPromptTelemetry'; // Experiment cleanup (162_onboarding_builds_prompt)
 import type { InstanceAiMessageAuthorship } from '../prefills';
 
 /** Id of the n8n Assistant system agent on the agents runtime. */
 export const ASSISTANT_AGENT_ID = 'assistant';
+
+/** Id of the Assistant's browser sub-agent. Its background jobs run a cloud browser. */
+export const ASSISTANT_BROWSER_AGENT_ID = 'assistant-browser';
 
 /**
  * The file types that the Assistant agent chat accepts: the images and PDFs
@@ -253,6 +257,7 @@ export interface PendingAssistantAgentMessage {
 	/** Who wrote the text, for the message telemetry of the thread view. */
 	authorship: InstanceAiMessageAuthorship;
 	mentionCounts?: AssistantMentionCounts;
+	onboardingPrompt?: OnboardingPromptSubmission; // Experiment cleanup (162_onboarding_builds_prompt)
 }
 
 let pendingMessage: PendingAssistantAgentMessage | undefined;

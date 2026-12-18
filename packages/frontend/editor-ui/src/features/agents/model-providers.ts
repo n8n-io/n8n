@@ -1,5 +1,6 @@
 import {
 	AGENT_MODEL_PROVIDER_CREDENTIAL_TYPES,
+	type AgentCatalogModel,
 	type AgentModelProvider,
 	type AgentModelsUnavailableReason,
 } from '@n8n/api-types';
@@ -20,6 +21,8 @@ export interface AgentModelOption {
 		functionCalling: boolean;
 		available: boolean;
 	};
+	/** The catalog entry: prices, context window and modalities, when known. */
+	details?: AgentCatalogModel;
 }
 
 export interface AgentModelsForProvider {
@@ -46,6 +49,7 @@ export interface AgentModelSelection {
 export const AGENT_MODEL_PROVIDER_DEFINITIONS = {
 	openai: { displayName: 'OpenAI' },
 	anthropic: { displayName: 'Anthropic' },
+	ollama: { displayName: 'Ollama' },
 	google: { displayName: 'Google' },
 	'google-vertex': { displayName: 'Google Vertex AI' },
 	'azure-openai': { displayName: 'Microsoft Foundry' },

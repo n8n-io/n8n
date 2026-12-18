@@ -1,4 +1,5 @@
 import {
+	findBlockingSkillSource,
 	skillSourceFolderKeyPrefix,
 	skillSourceIdentityKey,
 	skillSourcePathsOverlap,
@@ -53,5 +54,55 @@ describe('skill source identity', () => {
 		['skills/pdf', 'skills/PDF', false],
 	])('compares folder boundaries: %s and %s overlap: %s', (first, second, expected) => {
 		expect(skillSourcePathsOverlap(first, second)).toBe(expected);
+	});
+
+	describe('findBlockingSkillSource', () => {
+		it('returns undefined when overlapping candidates belong only to other projects', () => {
+			expect(
+				findBlockingSkillSource('skills', 'team-1', [
+					{ id: 'src-other', projectId: 'team-2', path: 'skills/pdf' },
+				]),
+			).toBeUndefined();
+		});
+
+		it('prefers Global over the target project when both overlap', () => {
+			const globalSource = { id: 'src-global', projectId: null, path: 'skills/pdf' };
+			const projectSource = { id: 'src-project', projectId: 'team-1', path: 'skills' };
+
+			expect(findBlockingSkillSource('skills', 'team-1', [projectSource, globalSource])).toEqual({
+				source: globalSource,
+				overlap: true,
+			});
+		});
+
+		it('matches the target project when no Global source overlaps', () => {
+			const projectSource = { id: 'src-project', projectId: 'team-1', path: 'skills/pdf' };
+			const otherSource = { id: 'src-other', projectId: 'team-2', path: 'skills/docx' };
+
+			expect(findBlockingSkillSource('skills', 'team-1', [otherSource, projectSource])).toEqual({
+				source: projectSource,
+				overlap: true,
+			});
+		});
+
+		it('prefers an exact path match over an overlapping path in the same scope', () => {
+			const exact = { id: 'src-exact', projectId: null, path: 'skills' };
+			const child = { id: 'src-child', projectId: null, path: 'skills/docx' };
+
+			expect(findBlockingSkillSource('skills', null, [child, exact])).toEqual({
+				source: exact,
+				overlap: false,
+			});
+		});
+
+		it('breaks overlap ties deterministically by path and then id', () => {
+			const laterPath = { id: 'src-1', projectId: null, path: 'skills/pdf' };
+			const earlierPathHigherId = { id: 'src-3', projectId: null, path: 'skills/docx' };
+			const earlierPathLowerId = { id: 'src-2', projectId: null, path: 'skills/docx' };
+
+			expect(
+				findBlockingSkillSource('', null, [laterPath, earlierPathHigherId, earlierPathLowerId]),
+			).toEqual({ source: earlierPathLowerId, overlap: true });
+		});
 	});
 });

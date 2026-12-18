@@ -179,14 +179,19 @@ export class DeprecationService {
 		},
 		{
 			envVar: 'N8N_SCHEDULER_SYSTEM_TASKS_ENABLED',
-			message: `Durable system tasks are now on by default. ${SAFE_TO_REMOVE}`,
+			message: `System tasks always run on the durable scheduler while N8N_SCHEDULER_ENABLED is on. ${SAFE_TO_REMOVE}`,
+			checkValue: (value?: string) => value !== undefined,
+		},
+		{
+			envVar: 'N8N_SCHEDULER_AGENT_TASKS_ENABLED',
+			message: `Durable agent tasks are now on by default. ${SAFE_TO_REMOVE}`,
 			checkValue: (value?: string) =>
 				value !== undefined && !['false', '0'].includes(value.toLowerCase()),
 		},
 		{
-			envVar: 'N8N_SCHEDULER_SYSTEM_TASKS_ENABLED',
+			envVar: 'N8N_SCHEDULER_AGENT_TASKS_ENABLED',
 			message:
-				'The in-process system task timers are deprecated and will be removed in a future version, together with this variable. Remove this variable to run system tasks on the durable scheduler, which is the default.',
+				'The in-process agent task timer is deprecated and will be removed in a future version, together with this variable. Remove this variable to run agent tasks on the durable scheduler, which is the default.',
 			checkValue: (value?: string) =>
 				value !== undefined && ['false', '0'].includes(value.toLowerCase()),
 		},
@@ -241,7 +246,7 @@ export class DeprecationService {
 
 		if (!this.instanceSettings.isDocker) {
 			mustWarn.push(
-				' - Running n8n outside a container is deprecated. Future versions will require running n8n via the official Docker image. See https://docs.n8n.io/deploy/host-n8n\n',
+				' - Running n8n outside a container is deprecated. Future versions will require Docker. Use our one-line Docker install instead. See https://docs.n8n.io/deploy/host-n8n\n',
 			);
 		}
 

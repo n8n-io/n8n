@@ -38,7 +38,6 @@ import {
 	parsePendingAppTarget,
 	saveAgentBuilderTarget,
 	type InstanceAiContext,
-	type ManagedBackgroundTask,
 	type ProjectSummary,
 } from '@n8n/instance-ai';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
@@ -90,6 +89,9 @@ import {
 	buildMigrationReportContextBlock,
 	resolveMigrationReportFinding,
 } from '../migration-report-handoff';
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+import { resolveUnpublishedWorkflowsReminderHandoff } from '../unpublished-workflows-reminder/unpublished-workflows-reminder-handoff';
+// EOF Experiment cleanup
 import { ONBOARDING_OPENING } from '../onboarding-opening';
 import { type OrchestratorResumeReason } from '../tracing';
 
@@ -295,6 +297,7 @@ export class AssistantTurnInputBuilder {
 			instanceContextEnabled,
 			skillScope,
 			preferencesNoteVariant,
+			unpublishedWorkflowsReminderEnabled, // Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 		} = environment;
 		const { eventBus } = runtime;
 		const {
@@ -315,10 +318,9 @@ export class AssistantTurnInputBuilder {
 
 		const enrichedMessage = await enrichMessageWithBackgroundTasks(
 			message,
-			runtime.getRunningBackgroundTasks?.() ?? [],
+			(await runtime.getRunningBackgroundTasks?.()) ?? [],
 			{
-				formatTask: async (task: ManagedBackgroundTask) =>
-					`[Running task — ${task.role}]: taskId=${task.taskId}`,
+				formatTask: async (task) => `[Running task — ${task.role}]: taskId=${task.taskId}`,
 			},
 		);
 
@@ -366,6 +368,16 @@ export class AssistantTurnInputBuilder {
 				finding,
 				skill.instructions,
 			);
+		} else if (
+			handoffContext?.source === 'unpublished-workflows-reminder' &&
+			unpublishedWorkflowsReminderEnabled
+		) {
+			// Experiment cleanup (P-GROX-1813 unpublished workflows reminder): remove this branch.
+			// Only the treatment arm gets the publish helper, and only for a workflow that the
+			// server finds eligible. Others get the plain hand-off block.
+			handoffContextBlock =
+				(await resolveUnpublishedWorkflowsReminderHandoff(handoffContext, user)) ??
+				buildHandoffContextBlock(handoffContext);
 		} else {
 			handoffContextBlock = buildHandoffContextBlock(handoffContext);
 		}

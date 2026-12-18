@@ -32,6 +32,15 @@ const VENDOR_KEY_PREFIXES = [
 	'shpca_',
 	'shppa_',
 	'shpss_',
+	// DigitalOcean: personal access, OAuth and refresh tokens
+	'dop_v1_',
+	'doo_v1_',
+	'dor_v1_',
+	// Supabase personal access tokens
+	'sbp_',
+	// Shippo live and test API tokens
+	'shippo_live_',
+	'shippo_test_',
 ];
 const GENERIC_KEY_PREFIXES = ['key-', 'api-', 'apikey-', 'token-', 'secret-', 'SHA:', 'Bearer '];
 const COMMON_KEY_PREFIXES = [...VENDOR_KEY_PREFIXES, ...GENERIC_KEY_PREFIXES];

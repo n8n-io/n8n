@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import {
-	N8nButton,
-	N8nFormInput,
-	N8nHeading,
-	N8nTabs,
-	N8nText,
-	N8nTooltip,
-} from '@n8n/design-system';
+import { N8nButton, N8nFormInput, N8nTabs, N8nText, N8nTooltip } from '@n8n/design-system';
 import { useMessage, N8nLoading } from '@n8n/design-system/legacy';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
@@ -22,6 +15,7 @@ import { SCOPE_TYPES, SCOPES, normalizeCoupledScopes } from './projectRoleScopes
 import RoleEditorLayout, { type RoleEditorLabels } from '../components/RoleEditorLayout.vue';
 import RoleAssignmentsTab from './RoleAssignmentsTab.vue';
 import { useRoleEditorForm } from '../composables/useRoleEditorForm';
+import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { CUSTOM_ROLE_SCOPE_WHITELIST } from '@n8n/permissions';
 import { useHiddenRoleResources, withoutHiddenScopes } from '../composables/useHiddenRoleResources';
 
@@ -34,6 +28,11 @@ const i18n = useI18n();
 const message = useMessage();
 const telemetry = useTelemetry();
 const settingsStore = useSettingsStore();
+// The shell provides the Environments settings. No provider means that promotions are off.
+const isPromotionsEnabled = computed(
+	() =>
+		capabilityRegistry.tryUse(capabilities.environmentsSettings)?.isPromotionsEnabled() === true,
+);
 
 const props = defineProps<{ roleSlug?: string }>();
 
@@ -90,6 +89,9 @@ const scopeTypes = computed(() => {
 	let types = SCOPE_TYPES.filter((type) => !hiddenResources.value.has(type));
 	if (!settingsStore.moduleSettings['external-secrets']?.roleBasedAccess) {
 		types = types.filter((type) => type !== 'externalSecretsProvider' && type !== 'externalSecret');
+	}
+	if (!isPromotionsEnabled.value) {
+		types = types.filter((type) => type !== 'promotions');
 	}
 	return types;
 });
@@ -414,9 +416,9 @@ const editorLabels = computed<RoleEditorLabels>(() => ({
 			</div>
 
 			<div v-if="roleSlug && !isReadOnly" class="mt-xl">
-				<N8nHeading tag="h2" class="mb-2xs" size="large">
+				<N8nText tag="h2" class="mb-2xs" step="lg">
 					{{ i18n.baseText('projectRoles.dangerZone') }}
-				</N8nHeading>
+				</N8nText>
 				<N8nText tag="p" class="mb-s">
 					<template v-if="initialState?.usedByProjects">
 						{{ i18n.baseText('projectRoles.action.delete.useWarning.before') }}

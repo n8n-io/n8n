@@ -1,4 +1,4 @@
-import type { PolicyCheckFailure, PolicyViolation } from '@n8n/api-types';
+import type { PolicyCheckFailure, PolicyViolation, ProjectType } from '@n8n/api-types';
 import type { Constructable } from '@n8n/di';
 import type {
 	INode,
@@ -99,6 +99,8 @@ export type ExecutionAdmissionContext = {
 	readonly artifact: PolicedArtifactRef;
 	/** `null` when the artifact has no owner project. */
 	readonly projectId: string | null;
+	/** `null` when the owner project or its type is unknown. */
+	readonly projectType: ProjectType | null;
 	readonly mode: WorkflowExecuteMode;
 	/** `null` for a regular run. */
 	readonly source: WorkflowExecutionSource | null;

@@ -322,6 +322,8 @@ export class AgentMessageQueueConsumer {
 			errorMode: 'forward',
 			onChunk: (chunk) => emitChunkEvents(chunk, send),
 			onBudgetNotice: (notice) => send({ type: 'budget-notice', ...notice }),
+			onGuardrailNotice: (notice) =>
+				send({ type: 'guardrail-notice', outcome: 'approval-failed', ...notice }),
 			...(payload.mode ? { chatMode: payload.mode } : {}),
 		});
 

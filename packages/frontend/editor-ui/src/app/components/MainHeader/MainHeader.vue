@@ -3,7 +3,8 @@ import TabBar from '@/app/components/MainHeader/TabBar.vue';
 import WorkflowDetails from '@/app/components/MainHeader/WorkflowDetails.vue';
 import { useI18n } from '@n8n/i18n';
 import { usePushConnection } from '@/app/composables/usePushConnection';
-import { MAIN_HEADER_TABS, STICKY_NODE_TYPE, VIEWS } from '@/app/constants';
+import { MAIN_HEADER_TABS, STICKY_NODE_TYPE } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { injectNDVStoreIfProvided } from '@/features/ndv/shared/ndv.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -18,6 +19,11 @@ import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import type { FolderShortInfo } from '@/features/core/folders/folders.types';
 
 import { useToast } from '@n8n/composables/useToast';
+
+defineProps<{
+	showExecutionsMenu?: boolean;
+}>();
+
 const router = useRouter();
 const route = useRoute();
 const locale = useI18n();
@@ -269,6 +275,7 @@ async function onWorkflowDeactivated() {
 						:current-folder="parentFolderForBreadcrumbs"
 						:is-archived="workflowIsArchived"
 						:description="workflowDescription"
+						:show-executions-menu="showExecutionsMenu"
 						@workflow:deactivated="onWorkflowDeactivated"
 					/>
 				</div>

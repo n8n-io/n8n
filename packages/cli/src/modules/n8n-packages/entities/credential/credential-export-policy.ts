@@ -55,6 +55,11 @@ function filterValue(value: unknown): SerializedCredentialDataValue | undefined 
 	return undefined;
 }
 
+/** The values of a credential payload that are expressions, at any depth. Settings and literals drop out. */
+export function keepExpressionValues(data: SerializedCredentialData): SerializedCredentialData {
+	return filterObject(data);
+}
+
 function filterObject(value: Record<string, unknown>): SerializedCredentialData {
 	const kept: SerializedCredentialData = {};
 	for (const [key, entry] of Object.entries(value)) {

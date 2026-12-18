@@ -19,7 +19,8 @@ import {
 	N8nLink,
 	N8nInputLabel,
 } from '@n8n/design-system';
-import { SECRETS_PROVIDER_CONNECTION_MODAL_KEY, VIEWS } from '@/app/constants';
+import { SECRETS_PROVIDER_CONNECTION_MODAL_KEY } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 defineOptions({ inheritAttrs: false });
 

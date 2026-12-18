@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { useToast } from '@n8n/composables/useToast';
-import { N8nSettingsEnableRow } from '@n8n/design-system';
+import { N8nSettingsRow, N8nSwitch, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
+import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { onMounted, ref } from 'vue';
+import { onMounted, ref, useId } from 'vue';
 
 import { getPromotionSettings, updatePromotionSettings } from '../promotions.api';
 
 const i18n = useI18n();
 const toast = useToast();
 const rootStore = useRootStore();
+const switchId = useId();
 
-const enabled = ref(false);
+const enabled = defineModel<boolean>('enabled', { default: false });
 // Stays true when loading fails, so the switch never offers a guessed value as saved.
 const busy = ref(true);
 
@@ -43,6 +45,14 @@ async function save(value: boolean) {
 		enabled.value = await getPromotionSettings(rootStore.publicApiContext)
 			.then((settings) => settings.projectEnvironments)
 			.catch(() => enabled.value);
+		if (error instanceof ResponseError && error.httpStatusCode === 409) {
+			toast.showMessage({
+				title: i18n.baseText('settings.promotions.projectEnvironments.toast.error.disable'),
+				type: 'error',
+				duration: 0,
+			});
+			return;
+		}
 		toast.showError(
 			error,
 			i18n.baseText('settings.promotions.projectEnvironments.toast.error.save'),
@@ -55,12 +65,40 @@ async function save(value: boolean) {
 </script>
 
 <template>
-	<N8nSettingsEnableRow
-		:title="i18n.baseText('settings.promotions.projectEnvironments.title')"
-		:description="i18n.baseText('settings.promotions.projectEnvironments.description')"
-		:enabled="enabled"
-		:disabled="busy"
-		switch-test-id="promotion-project-environments-switch"
-		@update:enabled="save"
-	/>
+	<N8nSettingsRow :disabled="busy">
+		<template #info>
+			<label :for="switchId" :class="$style.label">
+				<N8nText bold size="medium">
+					{{ i18n.baseText('settings.promotions.projectEnvironments.title') }}
+				</N8nText>
+				<N8nText size="small" color="text-light">
+					{{ i18n.baseText('settings.promotions.projectEnvironments.description') }}
+				</N8nText>
+			</label>
+		</template>
+		<template #action>
+			<N8nSwitch
+				:id="switchId"
+				:model-value="enabled"
+				size="large"
+				:disabled="busy"
+				:aria-label="i18n.baseText('settings.promotions.projectEnvironments.title')"
+				data-test-id="promotion-project-environments-switch"
+				@update:model-value="save"
+			/>
+		</template>
+	</N8nSettingsRow>
 </template>
+
+<style module>
+.label {
+	display: flex;
+	flex-direction: column;
+	cursor: pointer;
+}
+
+[data-disabled] .label {
+	cursor: default;
+	opacity: 0.5;
+}
+</style>

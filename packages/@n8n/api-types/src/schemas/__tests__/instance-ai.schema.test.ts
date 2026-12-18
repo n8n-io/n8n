@@ -25,6 +25,7 @@ import {
 	errorPayloadSchema,
 	FETCH_URL_ALLOW_ALL_GRANT_KEY,
 	InstanceAiAdminSettingsUpdateRequest,
+	InstanceAiVerifyModelRequest,
 	InstanceAiSendMessageRequest,
 	instanceAiEventSchema,
 	INSTANCE_AI_EPHEMERAL_EVENT_TYPES,
@@ -56,6 +57,7 @@ import {
 	type InstanceAiConfirmationInputType,
 	type InstanceAiConfirmationRequestPayload,
 	type InstanceAiPermissions,
+	instanceAiEvalAgentRunOptionsSchema,
 } from '../instance-ai.schema';
 
 describe('app blueprint schema', () => {
@@ -120,8 +122,8 @@ describe('Instance AI prompt version requests', () => {
 		const base = { message: 'Build a workflow', timeZone: 'UTC' };
 		expect(InstanceAiSendMessageRequest.safeParse(base).success).toBe(true);
 		expect(
-			InstanceAiSendMessageRequest.parse({ ...base, promptVersion: ' concise@1 ' }).promptVersion,
-		).toBe('concise@1');
+			InstanceAiSendMessageRequest.parse({ ...base, promptVersion: ' default@1 ' }).promptVersion,
+		).toBe('default@1');
 		for (const promptVersion of ['', '   ', 'x'.repeat(129)]) {
 			expect(InstanceAiSendMessageRequest.safeParse({ ...base, promptVersion }).success).toBe(
 				false,
@@ -179,6 +181,18 @@ describe('sandbox provider', () => {
 		expect(
 			InstanceAiAdminSettingsUpdateRequest.safeParse({ sandboxProvider: 'n8n-sandbox' }).success,
 		).toBe(true);
+	});
+});
+
+describe('model API format', () => {
+	it.each([
+		['auto', true],
+		['responses', true],
+		['chat', true],
+		['chat-completions', false],
+	])('reads %s on the settings update and model verify requests', (modelApiFormat, valid) => {
+		expect(InstanceAiAdminSettingsUpdateRequest.safeParse({ modelApiFormat }).success).toBe(valid);
+		expect(InstanceAiVerifyModelRequest.safeParse({ modelApiFormat }).success).toBe(valid);
 	});
 });
 
@@ -1894,5 +1908,81 @@ describe('InstanceAiThreadHistoryQuery', () => {
 		{ cursor: '' },
 	])('rejects %o', (query) => {
 		expect(InstanceAiThreadHistoryQuery.safeParse(query).success).toBe(false);
+	});
+});
+
+describe('instanceAiEvalAgentRunOptionsSchema pinned clock', () => {
+	it('accepts a pinned time with an offset and an IANA timezone', () => {
+		const options = { now: '2027-09-13T09:00:00+02:00', timezone: 'Europe/Berlin' };
+		expect(instanceAiEvalAgentRunOptionsSchema.parse(options)).toEqual(options);
+	});
+
+	it('accepts a pinned time in UTC without a timezone', () => {
+		expect(
+			instanceAiEvalAgentRunOptionsSchema.safeParse({ now: '2027-09-13T07:00:00Z' }).success,
+		).toBe(true);
+	});
+
+	it.each([
+		{ now: '2027-09-13' },
+		{ now: 'next Monday' },
+		{ now: '2027-09-13T09:00:00Z', timezone: 'Mars/Olympus' },
+		{ now: '2027-09-13T09:00:00Z', timezone: '+05:00' },
+	])('rejects %o', (options) => {
+		expect(instanceAiEvalAgentRunOptionsSchema.safeParse(options).success).toBe(false);
+	});
+});
+
+describe('model connection target', () => {
+	const connection = { type: 'openAiApi', data: { apiKey: 'k' } };
+
+	it.each([
+		// Older clients send no target
+		{},
+		{ id: null },
+		{ id: 'credential-id' },
+		{ id: null, name: 'EU production', use: false },
+		{ id: 'credential-id', use: true },
+	])('accepts the target %o on a save and on a check', (target) => {
+		const modelConnection = { ...connection, ...target };
+
+		expect(
+			InstanceAiAdminSettingsUpdateRequest.safeParse({ modelConnection }).data?.modelConnection,
+		).toEqual(modelConnection);
+		expect(
+			InstanceAiVerifyModelRequest.safeParse({ connection: modelConnection }).data?.connection,
+		).toEqual(modelConnection);
+	});
+
+	it('trims the name of a connection', () => {
+		const modelConnection = { ...connection, name: '  EU production  ' };
+
+		expect(
+			InstanceAiAdminSettingsUpdateRequest.safeParse({ modelConnection }).data?.modelConnection
+				?.name,
+		).toBe('EU production');
+	});
+
+	it.each([
+		['a name of two characters after the trim', { name: ' EU ' }],
+		['a name of 129 characters', { name: 'a'.repeat(129) }],
+		['an empty target', { id: '' }],
+	])('rejects %s', (_case, target) => {
+		expect(
+			InstanceAiAdminSettingsUpdateRequest.safeParse({
+				modelConnection: { ...connection, ...target },
+			}).success,
+		).toBe(false);
+	});
+
+	it('keeps the target fields off the sandbox and search connections', () => {
+		const result = InstanceAiAdminSettingsUpdateRequest.safeParse({
+			searchConnection: { type: 'braveSearchApi', data: { apiKey: 'k' }, id: 'credential-id' },
+		});
+
+		expect(result.data?.searchConnection).toEqual({
+			type: 'braveSearchApi',
+			data: { apiKey: 'k' },
+		});
 	});
 });

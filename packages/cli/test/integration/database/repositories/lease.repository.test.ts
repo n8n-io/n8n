@@ -1,10 +1,18 @@
 import { testDb } from '@n8n/backend-test-utils';
 import type { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
-import type { ClaimableFilter, LeaseAssignment, LeaseHolderFence } from '@n8n/db';
+import type {
+	ClaimableFilter,
+	DesiredLease,
+	LeaseAssignment,
+	LeaseHoldEnding,
+	LeaseHolderFence,
+	StoredLeaseKey,
+} from '@n8n/db';
 import {
 	DbConnectionOptions,
-	dbNowLiteral,
+	dbTxNowLiteral,
+	dbTxNowPlusMsLiteral,
 	Lease,
 	LeaseKind,
 	LeaseRepository,
@@ -28,18 +36,30 @@ const { TypeOrmTransactionRunner, entityManagerOf } = createRequire(__filename)(
 
 describe('LeaseRepository', () => {
 	const kind = 'test-kind';
+	const HANDOVER_SECONDS = 30;
 	let repository: LeaseRepository;
 	let isPostgres: boolean;
 	let ownSessionId: string;
 	let secondaryDataSource: DataSource | undefined;
 	let secondaryRunner: TransactionRunner;
 
+	let ids: Map<string, number>;
+
 	const leases = () => Container.get(DataSource).getRepository(Lease);
-	const findRow = async (key: string) => await leases().findOneByOrFail({ leaseKind: kind, key });
+	const findRow = async (key: string) =>
+		await leases().findOneByOrFail({ leaseKind: kind, workflowId: key });
+	const idOf = (key: string) => ids.get(key) ?? 0;
+	const k = (...keys: string[]) => keys.map((key) => ({ workflowId: key }));
+	const nameOf = (key: StoredLeaseKey) => key.workflowId ?? '';
+	const namesOf = (keys: readonly StoredLeaseKey[]) => keys.map(nameOf);
+	const rowNames = (rows: ReadonlyArray<{ key: StoredLeaseKey }>) =>
+		rows.map((row) => nameOf(row.key));
+	const byName = (x: { key: StoredLeaseKey }, y: { key: StoredLeaseKey }) =>
+		nameOf(x.key).localeCompare(nameOf(y.key));
 
 	const readDbNow = async () => {
 		const [row]: { dbNow: Date | string }[] = await Container.get(DataSource).query(
-			`SELECT ${dbNowLiteral(isPostgres)} AS "dbNow"`,
+			`SELECT ${dbTxNowLiteral(isPostgres)} AS "dbNow"`,
 		);
 		return parseDbTime(row.dbNow).getTime();
 	};
@@ -56,13 +76,35 @@ describe('LeaseRepository', () => {
 		return id;
 	};
 
+	const expireSession = async (id: string) => {
+		await Container.get(DataSource)
+			.getRepository(LeaseSession)
+			.update({ id }, { expiresAt: new Date(Date.now() - 60_000) });
+	};
+
 	const insertLease = async (key: string, overrides: QueryDeepPartialEntity<Lease> = {}) => {
-		await leases().insert({
+		const result = await leases().insert({
 			leaseKind: kind,
-			key,
+			workflowId: key,
 			data: { name: key },
 			dataHash: `hash-${key}`,
 			...overrides,
+		});
+		ids.set(key, result.identifiers[0].id as number);
+	};
+
+	const insertWorkflowAndNodeLeases = async () => {
+		await insertLease('w');
+		await insertLease('w-and-n', { workflowId: 'w', nodeId: 'n' });
+	};
+
+	const insertOtherKindLease = async () => {
+		await Container.get(DataSource).getRepository(LeaseKind).insert({ kind: 'other-kind' });
+		await leases().insert({
+			leaseKind: 'other-kind',
+			workflowId: 'a',
+			data: {},
+			dataHash: 'other',
 		});
 	};
 
@@ -71,23 +113,24 @@ describe('LeaseRepository', () => {
 		claimingSessionId: ownSessionId,
 		maxFailedStartAttempts: null,
 		excludedKeys: [],
+		handoverSeconds: HANDOVER_SECONDS,
 		...overrides,
 	});
 
 	const claimableKeys = async (overrides: Partial<ClaimableFilter> = {}, limit = 100) =>
 		await Container.get(TransactionRunner).run({}, async (ctx) =>
-			(await repository.lockAndFetchClaimable(filter(overrides), limit, ctx)).map((row) => row.key),
+			rowNames(await repository.lockAndFetchClaimable(filter(overrides), limit, ctx)),
 		);
 
 	const fence = (key: string, leaseSessionId: string, fencingToken: number): LeaseHolderFence => ({
 		leaseKind: kind,
-		key,
+		id: idOf(key),
 		leaseSessionId,
 		fencingToken,
 	});
 
 	const assignment = (key: string, overrides: Partial<LeaseAssignment> = {}): LeaseAssignment => ({
-		key,
+		id: idOf(key),
 		fencingToken: 1,
 		failedStartAttempts: 1,
 		backoffSeconds: 0,
@@ -108,6 +151,7 @@ describe('LeaseRepository', () => {
 	});
 
 	beforeEach(async () => {
+		ids = new Map();
 		await testDb.truncate(['Lease', 'LeaseSession', 'LeaseKind']);
 		await Container.get(DataSource).getRepository(LeaseKind).insert({ kind });
 		ownSessionId = await insertSession();
@@ -133,13 +177,7 @@ describe('LeaseRepository', () => {
 		});
 
 		it('ignores rows of another kind', async () => {
-			await Container.get(DataSource).getRepository(LeaseKind).insert({ kind: 'other-kind' });
-			await leases().insert({
-				leaseKind: 'other-kind',
-				key: 'a',
-				data: {},
-				dataHash: 'hash',
-			});
+			await insertOtherKindLease();
 
 			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(false);
 		});
@@ -152,10 +190,16 @@ describe('LeaseRepository', () => {
 
 			await expect(
 				repository.hasClaimableWithoutLocking(
-					filter({ maxFailedStartAttempts: 5, excludedKeys: ['unfinished'] }),
+					filter({ maxFailedStartAttempts: 5, excludedKeys: k('unfinished') }),
 					{},
 				),
 			).resolves.toBe(false);
+		});
+
+		it('reports false when the only row is removed', async () => {
+			await insertLease('a', { removedAt: new Date(Date.now() - 1000) });
+
+			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(false);
 		});
 	});
 
@@ -167,6 +211,13 @@ describe('LeaseRepository', () => {
 			await insertLease('a', { leaseSessionId: await holder() });
 
 			expect(await claimableKeys()).toEqual(['a']);
+		});
+
+		it('skips removed rows', async () => {
+			await insertLease('removed', { removedAt: new Date(Date.now() - 1000) });
+			await insertLease('kept');
+
+			expect(await claimableKeys()).toEqual(['kept']);
 		});
 
 		it.each([
@@ -212,17 +263,37 @@ describe('LeaseRepository', () => {
 			await insertLease('b');
 			await insertLease('c');
 
-			expect(await claimableKeys({ excludedKeys: ['a', 'c'] })).toEqual(['b']);
+			expect(await claimableKeys({ excludedKeys: k('a', 'c') })).toEqual(['b']);
 		});
 
-		it('orders by next start attempt with nulls first, then by key', async () => {
+		it('skips only the row of an unfinished key whose unused fields are null', async () => {
+			await insertWorkflowAndNodeLeases();
+
+			const claimed = await Container.get(TransactionRunner).run({}, async (ctx) =>
+				(await repository.lockAndFetchClaimable(filter({ excludedKeys: k('w') }), 10, ctx)).map(
+					(row) => row.key,
+				),
+			);
+
+			expect(claimed).toEqual([{ workflowId: 'w', nodeId: 'n' }]);
+		});
+
+		it('skips keys with unfinished holders beyond the bind parameter limit of the driver', async () => {
+			const excludedKeys = Array.from({ length: 70_000 }, (_, i) => `held-${i}`);
+			await insertLease('free');
+			await insertLease(excludedKeys[excludedKeys.length - 1]);
+
+			expect(await claimableKeys({ excludedKeys: k(...excludedKeys) })).toEqual(['free']);
+		});
+
+		it('orders by next start attempt with nulls first, then by ID', async () => {
 			const past = (ms: number) => new Date(Date.now() - ms);
 			await insertLease('c', { nextStartAttemptAt: past(60_000) });
 			await insertLease('d', { nextStartAttemptAt: past(120_000) });
 			await insertLease('b');
 			await insertLease('a');
 
-			expect(await claimableKeys()).toEqual(['a', 'b', 'd', 'c']);
+			expect(await claimableKeys()).toEqual(['b', 'a', 'd', 'c']);
 		});
 
 		it('returns at most the limit', async () => {
@@ -233,14 +304,101 @@ describe('LeaseRepository', () => {
 			expect(await claimableKeys({}, 2)).toEqual(['a', 'b']);
 		});
 
-		it('returns key, data and failed start attempts', async () => {
+		it('returns ID, key, data, failed start attempts, revoke time and the database time of the claim', async () => {
 			await insertLease('a', { data: { name: 'x', n: 1 }, failedStartAttempts: 3 });
+			const before = await readDbNow();
 
 			const rows = await Container.get(TransactionRunner).run({}, async (ctx) => {
 				return await repository.lockAndFetchClaimable(filter(), 10, ctx);
 			});
 
-			expect(rows).toEqual([{ key: 'a', data: { name: 'x', n: 1 }, failedStartAttempts: 3 }]);
+			const after = await readDbNow();
+			expect(rows).toEqual([
+				{
+					id: idOf('a'),
+					key: { workflowId: 'a' },
+					data: { name: 'x', n: 1 },
+					failedStartAttempts: 3,
+					revokedAt: null,
+					lockedAt: expect.any(Date),
+				},
+			]);
+			expect(rows[0].lockedAt.getTime()).toBeGreaterThanOrEqual(before);
+			expect(rows[0].lockedAt.getTime()).toBeLessThanOrEqual(after);
+		});
+	});
+
+	describe('hand-over', () => {
+		const pastDeadline = () => new Date(Date.now() - (HANDOVER_SECONDS + 30) * 1000);
+
+		it('takes a revoked row of another live session once the revoke is older than the hand-over deadline', async () => {
+			const other = await insertSession();
+			await insertLease('a', { leaseSessionId: other, revokedAt: pastDeadline() });
+
+			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(true);
+			expect(await claimableKeys()).toEqual(['a']);
+		});
+
+		it('returns the revoke time of a revoked row', async () => {
+			const revokedAt = new Date(
+				Math.floor(Date.now() / 1000) * 1000 - (HANDOVER_SECONDS + 30) * 1000,
+			);
+			await insertLease('a', { leaseSessionId: await insertSession(), revokedAt });
+
+			const rows = await Container.get(TransactionRunner).run({}, async (ctx) => {
+				return await repository.lockAndFetchClaimable(filter(), 10, ctx);
+			});
+
+			expect(rows.map((row) => row.revokedAt?.getTime())).toEqual([revokedAt.getTime()]);
+		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'measures the hand-over deadline from the statement time, not the transaction start',
+			async () => {
+				const other = await insertSession();
+				await insertLease('a', {
+					leaseSessionId: other,
+					revokedAt: new Date((await readDbNow()) - HANDOVER_SECONDS * 1000 + 300),
+				});
+
+				const keys = await Container.get(TransactionRunner).run({}, async (ctx) => {
+					await sleep(600);
+					return rowNames(await repository.lockAndFetchClaimable(filter(), 100, ctx));
+				});
+
+				expect(keys).toEqual(['a']);
+			},
+		);
+
+		it.each([
+			[
+				'a revoke younger than the hand-over deadline',
+				async () => ({
+					leaseSessionId: await insertSession(),
+					revokedAt: new Date(Date.now() - 1000),
+				}),
+			],
+			[
+				'a removed row',
+				async () => ({
+					leaseSessionId: await insertSession(),
+					revokedAt: pastDeadline(),
+					removedAt: pastDeadline(),
+				}),
+			],
+			[
+				'a row held by the own session',
+				async () => ({ leaseSessionId: ownSessionId, revokedAt: pastDeadline() }),
+			],
+			[
+				'an unrevoked row of another live session',
+				async () => ({ leaseSessionId: await insertSession(), revokedAt: null }),
+			],
+		])('skips %s', async (_name, overrides) => {
+			await insertLease('a', await overrides());
+
+			await expect(repository.hasClaimableWithoutLocking(filter(), {})).resolves.toBe(false);
+			expect(await claimableKeys()).toEqual([]);
 		});
 	});
 
@@ -262,10 +420,10 @@ describe('LeaseRepository', () => {
 					await repository.assignToSession(
 						kind,
 						sessionId,
-						rows.map((row, index) => assignment(row.key, { fencingToken: index + 1 })),
+						rows.map((row, index) => assignment(nameOf(row.key), { fencingToken: index + 1 })),
 						ctx,
 					);
-					return rows.map((row) => row.key);
+					return rowNames(rows);
 				});
 
 			const [first, second] = await Promise.all([
@@ -277,12 +435,12 @@ describe('LeaseRepository', () => {
 			expect(second).toHaveLength(3);
 			expect([...first, ...second].sort()).toEqual(keys);
 			const rows = await leases().find({ where: { leaseKind: kind } });
-			expect(rows.filter((row) => row.leaseSessionId === sessionA).map((row) => row.key)).toEqual(
-				expect.arrayContaining(first),
-			);
-			expect(rows.filter((row) => row.leaseSessionId === sessionB).map((row) => row.key)).toEqual(
-				expect.arrayContaining(second),
-			);
+			expect(
+				rows.filter((row) => row.leaseSessionId === sessionA).map((row) => row.workflowId),
+			).toEqual(expect.arrayContaining(first));
+			expect(
+				rows.filter((row) => row.leaseSessionId === sessionB).map((row) => row.workflowId),
+			).toEqual(expect.arrayContaining(second));
 		});
 
 		it.runIf(process.env.DB_TYPE === 'postgresdb')(
@@ -296,7 +454,7 @@ describe('LeaseRepository', () => {
 
 				const transactionA = secondaryRunner.run({}, async (ctx) => {
 					const rows = await repository.lockAndFetchClaimable(filter(), 2, ctx);
-					aLocked(rows.map((row) => row.key));
+					aLocked(rowNames(rows));
 					await aMayFinish;
 				});
 				let lockedByA: string[];
@@ -305,7 +463,7 @@ describe('LeaseRepository', () => {
 					lockedByA = await aHasLocked;
 					takenByB = await Container.get(TransactionRunner).run({}, async (ctx) => {
 						const rows = await repository.lockAndFetchClaimable(filter(), 4, ctx);
-						return rows.map((row) => row.key);
+						return rowNames(rows);
 					});
 				} finally {
 					releaseA();
@@ -365,6 +523,15 @@ describe('LeaseRepository', () => {
 			expect(await findRow('a')).toMatchObject({ fencingToken: 10, failedStartAttempts: 1 });
 			expect(await findRow('b')).toMatchObject({ fencingToken: 11, failedStartAttempts: 4 });
 			expect(await findRow('c')).toMatchObject({ leaseSessionId: null, failedStartAttempts: 0 });
+		});
+
+		it('clears the revocation of the row', async () => {
+			await insertLease('a', { revokedAt: new Date(Date.now() - 1000) });
+			const session = await insertSession();
+
+			await repository.assignToSession(kind, session, [assignment('a')], {});
+
+			expect((await findRow('a')).revokedAt).toBeNull();
 		});
 
 		it('writes inside the transaction of the context it is given', async () => {
@@ -499,7 +666,7 @@ describe('LeaseRepository', () => {
 				const before = await findRow('a');
 
 				const result = await Container.get(TransactionRunner).run({}, async (ctx) => {
-					await repository.fetchHeldKeysAndTokens(kind, shortLived, 5000, ctx);
+					await repository.fetchHeldIdsAndTokens(kind, shortLived, 5000, ctx);
 					await sleep(1500);
 					return await repository.markReadyIfStillHeld(fence('a', shortLived, 7), ctx);
 				});
@@ -511,17 +678,29 @@ describe('LeaseRepository', () => {
 	});
 
 	describe('releaseIfStillHeld', () => {
-		it('clears holder and readiness and keeps attempts, backoff and token', async () => {
+		const released: LeaseHoldEnding = { type: 'released' };
+
+		const endings: LeaseHoldEnding[] = [
+			released,
+			{ type: 'start-failed', error: 'boom' },
+			{ type: 'start-given-back' },
+			{ type: 'run-failed', error: 'boom', backoffSeconds: 5 },
+		];
+
+		it('clears holder and readiness and keeps attempts, backoff, token and error when released', async () => {
 			const backoff = new Date(Date.now() + 60_000);
+			const errorAt = new Date(Date.now() - 5000);
 			await insertLease('a', {
 				leaseSessionId: ownSessionId,
 				fencingToken: 7,
 				failedStartAttempts: 3,
 				nextStartAttemptAt: backoff,
 				readyAt: new Date(Date.now() - 1000),
+				lastError: 'earlier failure',
+				lastErrorAt: errorAt,
 			});
 
-			const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), {});
+			const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), released, {});
 
 			const row = await findRow('a');
 			expect(result).toBe(true);
@@ -530,41 +709,527 @@ describe('LeaseRepository', () => {
 				readyAt: null,
 				failedStartAttempts: 3,
 				fencingToken: 7,
+				lastError: 'earlier failure',
 			});
 			expect(row.nextStartAttemptAt!.getTime()).toBe(backoff.getTime());
+			expect(row.lastErrorAt!.getTime()).toBe(errorAt.getTime());
 		});
 
-		it.each([
-			['another session', () => randomUUID(), 7],
-			['another token', () => ownSessionId, 8],
-		])('ignores a stale holder with %s and keeps the row', async (_name, session, token) => {
+		it('records a failed start: keeps attempts and backoff and writes the error and its time', async () => {
+			const backoff = new Date(Date.now() + 60_000);
+			await insertLease('a', {
+				leaseSessionId: ownSessionId,
+				fencingToken: 7,
+				failedStartAttempts: 2,
+				nextStartAttemptAt: backoff,
+			});
+
+			const dbBefore = await readDbNow();
+			const result = await repository.releaseIfStillHeld(
+				fence('a', ownSessionId, 7),
+				{ type: 'start-failed', error: 'arming failed' },
+				{},
+			);
+			const dbAfter = await readDbNow();
+
+			const row = await findRow('a');
+			expect(result).toBe(true);
+			expect(row).toMatchObject({
+				leaseSessionId: null,
+				readyAt: null,
+				failedStartAttempts: 2,
+				fencingToken: 7,
+				lastError: 'arming failed',
+			});
+			expect(row.nextStartAttemptAt!.getTime()).toBe(backoff.getTime());
+			expect(row.lastErrorAt!.getTime()).toBeGreaterThanOrEqual(dbBefore - 1000);
+			expect(row.lastErrorAt!.getTime()).toBeLessThanOrEqual(dbAfter + 1000);
+		});
+
+		it.each<LeaseHoldEnding>([
+			{ type: 'start-failed', error: 'bad\u0000text' },
+			{ type: 'run-failed', error: 'bad\u0000text', backoffSeconds: 5 },
+		])(
+			'releases the lease and drops NUL characters from the error of a $type ending',
+			async (ending) => {
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+
+				const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), ending, {});
+
+				const row = await findRow('a');
+				expect(result).toBe(true);
+				expect(row.leaseSessionId).toBeNull();
+				expect(row.lastError).toBe('badtext');
+			},
+		);
+
+		it.each<LeaseHoldEnding>([
+			{ type: 'start-failed', error: 'x'.repeat(3000) },
+			{ type: 'run-failed', error: 'x'.repeat(3000), backoffSeconds: 5 },
+		])('cuts the error of a $type ending longer than 2048 characters to 2048', async (ending) => {
+			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+
+			const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), ending, {});
+
+			expect(result).toBe(true);
+			expect((await findRow('a')).lastError).toBe('x'.repeat(2048));
+		});
+
+		it('gives a start attempt back: lowers attempts by one and clears the backoff', async () => {
+			const errorAt = new Date(Date.now() - 5000);
 			await insertLease('a', {
 				leaseSessionId: ownSessionId,
 				fencingToken: 7,
 				failedStartAttempts: 3,
+				nextStartAttemptAt: new Date(Date.now() + 60_000),
+				lastError: 'earlier failure',
+				lastErrorAt: errorAt,
 			});
-			const before = await findRow('a');
 
-			const result = await repository.releaseIfStillHeld(fence('a', session(), token), {});
+			const result = await repository.releaseIfStillHeld(
+				fence('a', ownSessionId, 7),
+				{ type: 'start-given-back' },
+				{},
+			);
 
-			expect(result).toBe(false);
-			expect(await findRow('a')).toEqual(before);
+			const row = await findRow('a');
+			expect(result).toBe(true);
+			expect(row).toMatchObject({
+				leaseSessionId: null,
+				readyAt: null,
+				failedStartAttempts: 2,
+				nextStartAttemptAt: null,
+				fencingToken: 7,
+				lastError: 'earlier failure',
+			});
+			expect(row.lastErrorAt!.getTime()).toBe(errorAt.getTime());
+		});
+
+		it('keeps attempts at 0 when giving a start attempt back from 0', async () => {
+			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+
+			await repository.releaseIfStillHeld(
+				fence('a', ownSessionId, 7),
+				{ type: 'start-given-back' },
+				{},
+			);
+
+			expect(await findRow('a')).toMatchObject({
+				failedStartAttempts: 0,
+				nextStartAttemptAt: null,
+			});
+		});
+
+		it('records a runtime failure: sets the next attempt to statement start plus the backoff and writes the error', async () => {
+			await insertLease('a', {
+				leaseSessionId: ownSessionId,
+				fencingToken: 7,
+				failedStartAttempts: 0,
+				readyAt: new Date(Date.now() - 1000),
+			});
+
+			const dbBefore = await readDbNow();
+			const result = await repository.releaseIfStillHeld(
+				fence('a', ownSessionId, 7),
+				{ type: 'run-failed', error: 'crashed', backoffSeconds: 30 },
+				{},
+			);
+			const dbAfter = await readDbNow();
+
+			const row = await findRow('a');
+			expect(result).toBe(true);
+			expect(row).toMatchObject({
+				leaseSessionId: null,
+				readyAt: null,
+				failedStartAttempts: 0,
+				fencingToken: 7,
+				lastError: 'crashed',
+			});
+			expect(row.nextStartAttemptAt!.getTime()).toBeGreaterThanOrEqual(dbBefore + 30_000 - 1000);
+			expect(row.nextStartAttemptAt!.getTime()).toBeLessThanOrEqual(dbAfter + 30_000 + 1000);
+			expect(row.lastErrorAt!.getTime()).toBeGreaterThanOrEqual(dbBefore - 1000);
+			expect(row.lastErrorAt!.getTime()).toBeLessThanOrEqual(dbAfter + 1000);
+		});
+
+		it.each(endings)(
+			'ignores a stale holder for the $type ending and keeps the row',
+			async (ending) => {
+				await insertLease('a', {
+					leaseSessionId: ownSessionId,
+					fencingToken: 7,
+					failedStartAttempts: 3,
+				});
+				const before = await findRow('a');
+
+				const otherSession = await repository.releaseIfStillHeld(
+					fence('a', randomUUID(), 7),
+					ending,
+					{},
+				);
+				const otherToken = await repository.releaseIfStillHeld(
+					fence('a', ownSessionId, 8),
+					ending,
+					{},
+				);
+
+				expect(otherSession).toBe(false);
+				expect(otherToken).toBe(false);
+				expect(await findRow('a')).toEqual(before);
+			},
+		);
+
+		it.each(endings)(
+			'deletes a removed row for its current holder for the $type ending',
+			async (ending) => {
+				await insertLease('a', {
+					leaseSessionId: ownSessionId,
+					fencingToken: 7,
+					removedAt: new Date(Date.now() - 1000),
+					revokedAt: new Date(Date.now() - 1000),
+				});
+
+				const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), ending, {});
+
+				expect(result).toBe(true);
+				expect(await leases().findOneBy({ leaseKind: kind, workflowId: 'a' })).toBeNull();
+			},
+		);
+
+		it.each<LeaseHoldEnding>([
+			{ type: 'start-failed', error: 'old holder failure' },
+			{ type: 'run-failed', error: 'old holder failure', backoffSeconds: 30 },
+			{ type: 'start-given-back' },
+		])('releases a revoked row without writing the $type ending', async (ending) => {
+			await insertLease('a', {
+				leaseSessionId: ownSessionId,
+				fencingToken: 7,
+				revokedAt: new Date(Date.now() - 1000),
+				failedStartAttempts: 0,
+				nextStartAttemptAt: null,
+				lastError: null,
+				lastErrorAt: null,
+			});
+
+			const result = await repository.releaseIfStillHeld(fence('a', ownSessionId, 7), ending, {});
+
+			expect(result).toBe(true);
+			expect(await findRow('a')).toMatchObject({
+				leaseSessionId: null,
+				readyAt: null,
+				fencingToken: 7,
+				failedStartAttempts: 0,
+				nextStartAttemptAt: null,
+				lastError: null,
+				lastErrorAt: null,
+			});
+		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'completes while another transaction holds the row for key share',
+			async () => {
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+				const queryRunner = secondaryDataSource!.createQueryRunner();
+				await queryRunner.connect();
+				await queryRunner.startTransaction();
+				try {
+					await queryRunner.manager
+						.createQueryBuilder(Lease, 'lease')
+						.where('lease.leaseKind = :kind AND lease.workflowId = :key', { kind, key: 'a' })
+						.setLock('for_key_share')
+						.getOne();
+
+					const timeout = new Promise<'timed out'>((resolve) =>
+						setTimeout(() => resolve('timed out'), 2000),
+					);
+					const result = await Promise.race([
+						repository.releaseIfStillHeld(fence('a', ownSessionId, 7), released, {}),
+						timeout,
+					]);
+
+					expect(result).toBe(true);
+				} finally {
+					await queryRunner.rollbackTransaction();
+					await queryRunner.release();
+				}
+				expect((await findRow('a')).leaseSessionId).toBeNull();
+			},
+		);
+	});
+
+	describe('lockAndCheckStillHeld', () => {
+		const heldRow = async (overrides: QueryDeepPartialEntity<Lease> = {}) => {
+			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7, ...overrides });
+		};
+
+		const checkInTransaction = async (holderFence: LeaseHolderFence) =>
+			await Container.get(TransactionRunner).run(
+				{},
+				async (ctx) => await repository.lockAndCheckStillHeld(holderFence, ctx),
+			);
+
+		it('reports true for the holder at its token while its session is live', async () => {
+			await heldRow();
+
+			await expect(checkInTransaction(fence('a', ownSessionId, 7))).resolves.toBe(true);
+		});
+
+		it('reports false for another fencing token', async () => {
+			await heldRow();
+
+			await expect(checkInTransaction(fence('a', ownSessionId, 8))).resolves.toBe(false);
+		});
+
+		it('reports false for a revoked row', async () => {
+			await heldRow({ revokedAt: new Date(Date.now() - 1000) });
+
+			await expect(checkInTransaction(fence('a', ownSessionId, 7))).resolves.toBe(false);
+		});
+
+		it('reports false when the session has expired', async () => {
+			const expired = await insertSession(-1000);
+			await heldRow({ leaseSessionId: expired });
+
+			await expect(checkInTransaction(fence('a', expired, 7))).resolves.toBe(false);
+		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'keeps a claim from taking the row until the fenced transaction ends',
+			async () => {
+				const holder = await insertSession();
+				await heldRow({ leaseSessionId: holder });
+				let finishFenced!: () => void;
+				const fencedMayFinish = new Promise<void>((resolve) => (finishFenced = resolve));
+				let fenceChecked!: (held: boolean) => void;
+				const fenceHasChecked = new Promise<boolean>((resolve) => (fenceChecked = resolve));
+
+				const fenced = secondaryRunner.run({}, async (ctx) => {
+					fenceChecked(await repository.lockAndCheckStillHeld(fence('a', holder, 7), ctx));
+					await fencedMayFinish;
+				});
+				const held = await fenceHasChecked;
+				await expireSession(holder);
+
+				const takenDuringFence = await claimableKeys();
+				finishFenced();
+				await fenced;
+				const takenAfterFence = await claimableKeys();
+
+				expect(held).toBe(true);
+				expect(takenDuringFence).toEqual([]);
+				expect(takenAfterFence).toEqual(['a']);
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'leaves the row claimable while the transaction stays open after a failed check',
+			async () => {
+				const expired = await insertSession(-1000);
+				await heldRow({ leaseSessionId: expired });
+				let finishFenced!: () => void;
+				const fencedMayFinish = new Promise<void>((resolve) => (finishFenced = resolve));
+				let fenceChecked!: (held: boolean) => void;
+				const fenceHasChecked = new Promise<boolean>((resolve) => (fenceChecked = resolve));
+
+				const fenced = secondaryRunner.run({}, async (ctx) => {
+					fenceChecked(await repository.lockAndCheckStillHeld(fence('a', expired, 7), ctx));
+					await fencedMayFinish;
+				});
+				const held = await fenceHasChecked;
+				const takenDuringFence = await claimableKeys();
+				finishFenced();
+				await fenced;
+
+				expect(held).toBe(false);
+				expect(takenDuringFence).toEqual(['a']);
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'reads the session expiry after waiting for a conflicting lock',
+			async () => {
+				const holder = await insertSession();
+				await heldRow({ leaseSessionId: holder });
+				const blocker = secondaryDataSource!.createQueryRunner();
+				await blocker.connect();
+				await blocker.startTransaction();
+				await blocker.manager
+					.getRepository(Lease)
+					.createQueryBuilder('l')
+					.select('1')
+					.where('l.leaseKind = :kind AND l.workflowId = :key', { kind, key: 'a' })
+					.setLock('pessimistic_write')
+					.getRawOne();
+				await Container.get(DataSource)
+					.getRepository(LeaseSession)
+					.createQueryBuilder()
+					.update()
+					.set({ expiresAt: () => dbTxNowPlusMsLiteral(true, 300) })
+					.where('id = :id', { id: holder })
+					.execute();
+
+				const startedAt = Date.now();
+				const fenced = Container.get(TransactionRunner).run(
+					{},
+					async (ctx) => await repository.lockAndCheckStillHeld(fence('a', holder, 7), ctx),
+				);
+				await sleep(800);
+				await blocker.commitTransaction();
+				await blocker.release();
+
+				await expect(fenced).resolves.toBe(false);
+				expect(Date.now() - startedAt).toBeGreaterThanOrEqual(800);
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'locks the row without a subtransaction',
+			async () => {
+				await heldRow();
+
+				const subtransactions = await Container.get(TransactionRunner).run({}, async (ctx) => {
+					await expect(
+						repository.lockAndCheckStillHeld(fence('a', ownSessionId, 7), ctx),
+					).resolves.toBe(true);
+					const rows: Array<{ count: number }> = await entityManagerOf(ctx.trx!).query(
+						`SELECT s.subxact_count AS count
+						FROM pg_stat_get_backend_idset() AS b(id), pg_stat_get_backend_subxact(b.id) AS s
+						WHERE pg_stat_get_backend_pid(b.id) = pg_backend_pid()`,
+					);
+					return rows[0].count;
+				});
+
+				expect(subtransactions).toBe(0);
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'ends a fenced transaction that outlives its limit and frees the row',
+			async () => {
+				const holder = await insertSession();
+				await heldRow({ leaseSessionId: holder });
+
+				let limitSet!: () => void;
+				const limitHasBeenSet = new Promise<void>((resolve) => (limitSet = resolve));
+
+				const fenced = secondaryRunner.run({}, async (ctx) => {
+					await repository.lockAndCheckStillHeld(fence('a', holder, 7), ctx);
+					const version = await repository.readPostgresServerVersion(ctx);
+					await repository.limitFencedTransaction(
+						version !== undefined && version >= 170000
+							? { transactionTimeoutMs: 1000 }
+							: { statementTimeoutMs: 1000, idleInTransactionTimeoutMs: 1000 },
+						ctx,
+					);
+					limitSet();
+					await sleep(4000);
+				});
+				const outcome = fenced.then(
+					() => 'committed',
+					() => 'ended',
+				);
+				await limitHasBeenSet;
+				await expireSession(holder);
+
+				const takenBeforeLimit = await claimableKeys();
+				await sleep(2000);
+				const takenWhileHolderSleeps = await claimableKeys();
+
+				expect(takenBeforeLimit).toEqual([]);
+				expect(takenWhileHolderSleeps).toEqual(['a']);
+				expect(await outcome).toBe('ended');
+			},
+			10_000,
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'keeps a claim off the row when a revoke and a release commit during the fence',
+			async () => {
+				const holder = await insertSession();
+				await heldRow({ leaseSessionId: holder });
+				let finishFenced!: () => void;
+				const fencedMayFinish = new Promise<void>((resolve) => (finishFenced = resolve));
+				let fenceChecked!: (held: boolean) => void;
+				const fenceHasChecked = new Promise<boolean>((resolve) => (fenceChecked = resolve));
+
+				const fenced = secondaryRunner.run({}, async (ctx) => {
+					fenceChecked(await repository.lockAndCheckStillHeld(fence('a', holder, 7), ctx));
+					await fencedMayFinish;
+				});
+				const held = await fenceHasChecked;
+				await repository.replaceDataAndRevokeHeld(
+					kind,
+					[{ key: { workflowId: 'a' }, data: { name: 'changed-a' }, dataHash: 'changed-hash-a' }],
+					{},
+				);
+				const released = await repository.releaseIfStillHeld(
+					fence('a', holder, 7),
+					{ type: 'released' },
+					{},
+				);
+				await expireSession(holder);
+
+				const takenDuringFence = await claimableKeys();
+				finishFenced();
+				await fenced;
+				const takenAfterFence = await claimableKeys();
+
+				expect(held).toBe(true);
+				expect(released).toBe(true);
+				expect(takenDuringFence).toEqual([]);
+				expect(takenAfterFence).toEqual(['a']);
+			},
+		);
+	});
+
+	describe('limitFencedTransaction', () => {
+		it.each([0, -1, 1.5, Number.NaN])('rejects a timeout of %s', async (timeoutMs) => {
+			await expect(
+				repository.limitFencedTransaction({ transactionTimeoutMs: timeoutMs }, {}),
+			).rejects.toThrow('transactionTimeoutMs must be a positive safe integer');
 		});
 	});
 
-	describe('fetchHeldKeysAndTokens', () => {
-		it('returns the key and token of the rows the session holds', async () => {
+	describe('readPostgresServerVersion', () => {
+		it('returns the server version number on Postgres and undefined on SQLite', async () => {
+			const version = await repository.readPostgresServerVersion({});
+
+			if (isPostgres) {
+				expect(version).toBeGreaterThanOrEqual(100000);
+			} else {
+				expect(version).toBeUndefined();
+			}
+		});
+	});
+
+	describe('fetchHeldIdsAndTokens', () => {
+		it('returns the ID and token of the rows the session holds', async () => {
 			const other = await insertSession();
 			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 3 });
 			await insertLease('b', { leaseSessionId: ownSessionId, fencingToken: 4 });
 			await insertLease('c', { leaseSessionId: other, fencingToken: 5 });
 			await insertLease('d');
 
-			const rows = await repository.fetchHeldKeysAndTokens(kind, ownSessionId, 5000, {});
+			const rows = await repository.fetchHeldIdsAndTokens(kind, ownSessionId, 5000, {});
 
-			expect([...rows].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
-				{ key: 'a', fencingToken: 3 },
-				{ key: 'b', fencingToken: 4 },
+			expect([...rows].sort((x, y) => x.id - y.id)).toEqual([
+				{ id: idOf('a'), fencingToken: 3, revoked: false },
+				{ id: idOf('b'), fencingToken: 4, revoked: false },
+			]);
+		});
+
+		it('reports which held rows are revoked', async () => {
+			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 3 });
+			await insertLease('b', {
+				leaseSessionId: ownSessionId,
+				fencingToken: 4,
+				revokedAt: new Date(Date.now() - 1000),
+			});
+
+			const rows = await repository.fetchHeldIdsAndTokens(kind, ownSessionId, 5000, {});
+
+			expect([...rows].sort((x, y) => x.id - y.id)).toEqual([
+				{ id: idOf('a'), fencingToken: 3, revoked: false },
+				{ id: idOf('b'), fencingToken: 4, revoked: true },
 			]);
 		});
 
@@ -584,7 +1249,7 @@ describe('LeaseRepository', () => {
 
 				try {
 					await expect(
-						repository.fetchHeldKeysAndTokens(kind, ownSessionId, 100, {}),
+						repository.fetchHeldIdsAndTokens(kind, ownSessionId, 100, {}),
 					).rejects.toThrow('statement timeout');
 				} finally {
 					unlock();
@@ -599,7 +1264,7 @@ describe('LeaseRepository', () => {
 				const timeout = await Container.get(TransactionRunner).run({}, async (ctx) => {
 					const manager = entityManagerOf(ctx.trx!);
 					await manager.query("SET LOCAL statement_timeout = '7s'");
-					await repository.fetchHeldKeysAndTokens(kind, ownSessionId, 100, ctx);
+					await repository.fetchHeldIdsAndTokens(kind, ownSessionId, 100, ctx);
 					const [row]: Array<{ statement_timeout: string }> =
 						await manager.query('SHOW statement_timeout');
 					return row.statement_timeout;
@@ -608,6 +1273,558 @@ describe('LeaseRepository', () => {
 				expect(timeout).toBe('7s');
 			},
 		);
+	});
+
+	describe('insertMissing', () => {
+		const desired = (key: string, overrides: Partial<DesiredLease> = {}): DesiredLease => ({
+			key: { workflowId: key },
+			data: { name: `new-${key}` },
+			dataHash: `new-hash-${key}`,
+			...overrides,
+		});
+
+		it('inserts rows with their data, no holder and fencing token 0', async () => {
+			await repository.insertMissing(kind, [desired('a'), desired('b', { data: { n: 2 } })], {});
+
+			expect(await findRow('a')).toMatchObject({
+				data: { name: 'new-a' },
+				dataHash: 'new-hash-a',
+				leaseSessionId: null,
+				fencingToken: 0,
+				revokedAt: null,
+			});
+			expect(await findRow('b')).toMatchObject({
+				data: { n: 2 },
+				dataHash: 'new-hash-b',
+				leaseSessionId: null,
+				fencingToken: 0,
+			});
+		});
+
+		it('leaves an existing key untouched', async () => {
+			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+			const before = await findRow('a');
+
+			await repository.insertMissing(kind, [desired('a'), desired('b')], {});
+
+			expect(await findRow('a')).toEqual(before);
+			expect(await findRow('b')).toMatchObject({ dataHash: 'new-hash-b', fencingToken: 0 });
+		});
+
+		it('inserts all of 250 rows', async () => {
+			const keys = Array.from({ length: 250 }, (_, index) => `key-${index}`);
+
+			await repository.insertMissing(
+				kind,
+				keys.map((key) => desired(key)),
+				{},
+			);
+
+			const rows = await leases().findBy({ leaseKind: kind });
+			expect(rows.map((row) => row.workflowId).sort()).toEqual([...keys].sort());
+		});
+
+		it('inserts a key with an unused field once and keeps keys that hold the value in other fields', async () => {
+			await repository.insertMissing(kind, [desired('w')], {});
+
+			await repository.insertMissing(
+				kind,
+				[
+					desired('w'),
+					{ key: { nodeId: 'w' }, data: {}, dataHash: 'node-only' },
+					{ key: { workflowId: 'w', nodeId: 'n' }, data: {}, dataHash: 'both' },
+				],
+				{},
+			);
+
+			const rows = await leases().find({ where: { leaseKind: kind }, order: { dataHash: 'ASC' } });
+			expect(rows).toMatchObject([
+				{ workflowId: 'w', nodeId: 'n', dataHash: 'both' },
+				{ workflowId: 'w', nodeId: null, dataHash: 'new-hash-w' },
+				{ workflowId: null, nodeId: 'w', dataHash: 'node-only' },
+			]);
+		});
+	});
+
+	describe('replaceDataAndRevokeHeld', () => {
+		const changed = (key: string): DesiredLease => ({
+			key: { workflowId: key },
+			data: { name: `changed-${key}` },
+			dataHash: `changed-hash-${key}`,
+		});
+
+		const failedRow = (
+			overrides: QueryDeepPartialEntity<Lease> = {},
+		): QueryDeepPartialEntity<Lease> => ({
+			failedStartAttempts: 3,
+			nextStartAttemptAt: new Date(Date.now() + 60_000),
+			lastError: 'boom',
+			lastErrorAt: new Date(Date.now() - 1000),
+			...overrides,
+		});
+
+		it('replaces the data of a held row, revokes it and clears attempts and error', async () => {
+			await insertLease('a', failedRow({ leaseSessionId: ownSessionId, fencingToken: 7 }));
+
+			const dbBefore = await readDbNow();
+			await repository.replaceDataAndRevokeHeld(kind, [changed('a')], {});
+			const dbAfter = await readDbNow();
+
+			const row = await findRow('a');
+			expect(row).toMatchObject({
+				data: { name: 'changed-a' },
+				dataHash: 'changed-hash-a',
+				leaseSessionId: ownSessionId,
+				failedStartAttempts: 0,
+				nextStartAttemptAt: null,
+				lastError: null,
+				lastErrorAt: null,
+			});
+			expect(row.revokedAt!.getTime()).toBeGreaterThanOrEqual(dbBefore - 1000);
+			expect(row.revokedAt!.getTime()).toBeLessThanOrEqual(dbAfter + 1000);
+		});
+
+		it('keeps the first revocation time when a held row is replaced again', async () => {
+			await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+			await repository.replaceDataAndRevokeHeld(kind, [changed('a')], {});
+			const firstRevokedAt = (await findRow('a')).revokedAt!.getTime();
+			await sleep(1100);
+
+			await repository.replaceDataAndRevokeHeld(
+				kind,
+				[{ key: { workflowId: 'a' }, data: { name: 'again' }, dataHash: 'again-hash' }],
+				{},
+			);
+
+			const row = await findRow('a');
+			expect(row.dataHash).toBe('again-hash');
+			expect(row.revokedAt!.getTime()).toBe(firstRevokedAt);
+		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'stamps the revocation with the statement time, not the transaction start',
+			async () => {
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+
+				const transactionStart = await Container.get(TransactionRunner).run({}, async (ctx) => {
+					const manager = (
+						ctx.trx as unknown as {
+							getEntityManager(): { query(sql: string): Promise<Array<{ start: Date | string }>> };
+						}
+					).getEntityManager();
+					const [{ start }] = await manager.query('SELECT CURRENT_TIMESTAMP AS "start"');
+					await sleep(200);
+					await repository.replaceDataAndRevokeHeld(kind, [changed('a')], ctx);
+					return parseDbTime(start).getTime();
+				});
+
+				expect((await findRow('a')).revokedAt!.getTime()).toBeGreaterThanOrEqual(
+					transactionStart + 190,
+				);
+			},
+		);
+
+		it('replaces the data of an unheld row without revoking it and clears attempts and error', async () => {
+			await insertLease('a', failedRow());
+
+			await repository.replaceDataAndRevokeHeld(kind, [changed('a')], {});
+
+			expect(await findRow('a')).toMatchObject({
+				data: { name: 'changed-a' },
+				dataHash: 'changed-hash-a',
+				leaseSessionId: null,
+				revokedAt: null,
+				failedStartAttempts: 0,
+				nextStartAttemptAt: null,
+				lastError: null,
+				lastErrorAt: null,
+			});
+		});
+
+		it('leaves rows it is not given alone', async () => {
+			await insertLease('a');
+			await insertLease('b', { leaseSessionId: ownSessionId });
+			const before = await findRow('b');
+
+			await repository.replaceDataAndRevokeHeld(kind, [changed('a')], {});
+
+			expect(await findRow('b')).toEqual(before);
+		});
+
+		it('replaces 150 rows of held and unheld leases in one call', async () => {
+			const keys = Array.from({ length: 150 }, (_, index) => `key-${index}`);
+			const isHeld = (index: number) => index % 2 === 0;
+			for (const [index, key] of keys.entries()) {
+				await insertLease(key, isHeld(index) ? { leaseSessionId: ownSessionId } : {});
+			}
+
+			await repository.replaceDataAndRevokeHeld(kind, keys.map(changed), {});
+
+			const rows = await leases().findBy({ leaseKind: kind });
+			expect(rows).toHaveLength(150);
+			for (const [index, key] of keys.entries()) {
+				const row = rows.find((candidate) => candidate.workflowId === key)!;
+				expect(row.data).toEqual({ name: `changed-${key}` });
+				expect(row.dataHash).toBe(`changed-hash-${key}`);
+				if (isHeld(index)) {
+					expect(row.revokedAt).toBeInstanceOf(Date);
+				} else {
+					expect(row.revokedAt).toBeNull();
+				}
+			}
+		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'completes while another transaction holds the row for key share',
+			async () => {
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+				const queryRunner = secondaryDataSource!.createQueryRunner();
+				await queryRunner.connect();
+				await queryRunner.startTransaction();
+				try {
+					await queryRunner.manager
+						.createQueryBuilder(Lease, 'lease')
+						.where('lease.leaseKind = :kind AND lease.workflowId = :key', { kind, key: 'a' })
+						.setLock('for_key_share')
+						.getOne();
+
+					const timeout = new Promise<'timed out'>((resolve) =>
+						setTimeout(() => resolve('timed out'), 2000),
+					);
+					const result = await Promise.race([
+						repository
+							.replaceDataAndRevokeHeld(kind, [changed('a')], {})
+							.then(() => 'done' as const),
+						timeout,
+					]);
+
+					expect(result).toBe('done');
+				} finally {
+					await queryRunner.rollbackTransaction();
+					await queryRunner.release();
+				}
+				expect((await findRow('a')).dataHash).toBe('changed-hash-a');
+			},
+		);
+
+		it('returns only the keys that have a row', async () => {
+			await insertLease('a');
+			await insertLease('b');
+
+			const updated = await repository.replaceDataAndRevokeHeld(
+				kind,
+				[changed('a'), changed('missing'), changed('b')],
+				{},
+			);
+
+			expect(namesOf(updated).sort()).toEqual(['a', 'b']);
+			expect(await leases().findOneBy({ leaseKind: kind, workflowId: 'missing' })).toBeNull();
+		});
+
+		it('changes only the row whose unused fields are null', async () => {
+			await insertWorkflowAndNodeLeases();
+
+			const updated = await repository.replaceDataAndRevokeHeld(kind, [changed('w')], {});
+
+			expect(updated).toEqual([{ workflowId: 'w' }]);
+			const rows = await leases().findBy({ leaseKind: kind });
+			expect(rows.map((row) => row.dataHash).sort()).toEqual(['changed-hash-w', 'hash-w-and-n']);
+		});
+
+		it('clears the removal of a row', async () => {
+			await insertLease('a', {
+				leaseSessionId: ownSessionId,
+				removedAt: new Date(Date.now() - 1000),
+				revokedAt: new Date(Date.now() - 1000),
+			});
+			await insertLease('b', { removedAt: new Date(Date.now() - 1000) });
+
+			await repository.replaceDataAndRevokeHeld(kind, [changed('a'), changed('b')], {});
+
+			expect((await findRow('a')).removedAt).toBeNull();
+			expect((await findRow('b')).removedAt).toBeNull();
+		});
+	});
+
+	describe('removeOrMarkRemoved', () => {
+		type RemoveResult = {
+			deleted: StoredLeaseKey[];
+			marked: StoredLeaseKey[];
+			skipped: StoredLeaseKey[];
+		};
+
+		const removalNames = (result: RemoveResult) => ({
+			deleted: namesOf(result.deleted).sort(),
+			marked: namesOf(result.marked).sort(),
+			skipped: namesOf(result.skipped).sort(),
+		});
+
+		const lockInOtherTransaction = async <T>(
+			keys: string[],
+			lock: 'for_key_share' | 'for_no_key_update',
+			work: () => Promise<T>,
+		): Promise<T> => {
+			const queryRunner = secondaryDataSource!.createQueryRunner();
+			await queryRunner.connect();
+			await queryRunner.startTransaction();
+			try {
+				await queryRunner.manager
+					.createQueryBuilder(Lease, 'lease')
+					.where('lease.leaseKind = :kind AND lease.workflowId IN (:...keys)', { kind, keys })
+					.setLock(lock)
+					.getMany();
+				return await work();
+			} finally {
+				await queryRunner.rollbackTransaction();
+				await queryRunner.release();
+			}
+		};
+
+		const removeWithin2s = async (keys: string[]): Promise<RemoveResult | 'timed out'> => {
+			const timeout = new Promise<'timed out'>((resolve) =>
+				setTimeout(() => resolve('timed out'), 2000),
+			);
+			return await Promise.race([repository.removeOrMarkRemoved(kind, k(...keys), {}), timeout]);
+		};
+
+		it('deletes unlocked rows, ignores keys without a row and reports the deleted keys', async () => {
+			await insertLease('a');
+			await insertLease('b', { leaseSessionId: ownSessionId, fencingToken: 7 });
+			await insertLease('c');
+
+			const result = await repository.removeOrMarkRemoved(kind, k('a', 'b', 'missing'), {});
+
+			expect(removalNames(result)).toEqual({
+				deleted: ['a', 'b'],
+				marked: [],
+				skipped: [],
+			});
+			const rows = await leases().findBy({ leaseKind: kind });
+			expect(rows.map((row) => row.workflowId)).toEqual(['c']);
+		});
+
+		it('deletes only the row whose unused fields are null', async () => {
+			await insertWorkflowAndNodeLeases();
+
+			const result = await repository.removeOrMarkRemoved(kind, k('w'), {});
+
+			expect(result).toEqual({ deleted: [{ workflowId: 'w' }], marked: [], skipped: [] });
+			const rows = await leases().findBy({ leaseKind: kind });
+			expect(rows.map((row) => row.id)).toEqual([idOf('w-and-n')]);
+		});
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'marks rows under a key share lock removed and revoked and deletes the others',
+			async () => {
+				const earlierRevoke = new Date(Date.now() - 60_000);
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+				await insertLease('b', {
+					leaseSessionId: ownSessionId,
+					fencingToken: 8,
+					revokedAt: earlierRevoke,
+				});
+				await insertLease('c');
+
+				const dbBefore = await readDbNow();
+				const result = await lockInOtherTransaction(
+					['a', 'b'],
+					'for_key_share',
+					async () => await removeWithin2s(['a', 'b', 'c']),
+				);
+				const dbAfter = await readDbNow();
+
+				expect(result).not.toBe('timed out');
+				expect(removalNames(result as RemoveResult)).toEqual({
+					deleted: ['c'],
+					marked: ['a', 'b'],
+					skipped: [],
+				});
+				expect(await leases().findOneBy({ leaseKind: kind, workflowId: 'c' })).toBeNull();
+				const a = await findRow('a');
+				expect(a.leaseSessionId).toBe(ownSessionId);
+				expect(a.removedAt!.getTime()).toBeGreaterThanOrEqual(dbBefore - 1000);
+				expect(a.removedAt!.getTime()).toBeLessThanOrEqual(dbAfter + 1000);
+				expect(a.revokedAt!.getTime()).toBeGreaterThanOrEqual(dbBefore - 1000);
+				expect(a.revokedAt!.getTime()).toBeLessThanOrEqual(dbAfter + 1000);
+				const b = await findRow('b');
+				expect(b.removedAt).toBeInstanceOf(Date);
+				expect(b.revokedAt!.getTime()).toBe(earlierRevoke.getTime());
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'waits for a no key update lock and marks the row that the other transaction freed',
+			async () => {
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+				const queryRunner = secondaryDataSource!.createQueryRunner();
+				await queryRunner.connect();
+				await queryRunner.startTransaction();
+				try {
+					await queryRunner.manager
+						.createQueryBuilder(Lease, 'lease')
+						.where('lease.leaseKind = :kind AND lease.workflowId = :key', { kind, key: 'a' })
+						.setLock('for_no_key_update')
+						.getMany();
+
+					const removal = repository.removeOrMarkRemoved(kind, k('a'), {});
+					const pause = new Promise<'pending'>((resolve) =>
+						setTimeout(() => resolve('pending'), 500),
+					);
+					expect(await Promise.race([removal.then(() => 'done' as const), pause])).toBe('pending');
+
+					await queryRunner.manager.update(
+						Lease,
+						{ leaseKind: kind, workflowId: 'a' },
+						{ leaseSessionId: null },
+					);
+					await queryRunner.commitTransaction();
+
+					expect(removalNames(await removal)).toEqual({ deleted: [], marked: ['a'], skipped: [] });
+				} finally {
+					if (queryRunner.isTransactionActive) await queryRunner.rollbackTransaction();
+					await queryRunner.release();
+				}
+				const a = await findRow('a');
+				expect(a.leaseSessionId).toBeNull();
+				expect(a.removedAt).toBeInstanceOf(Date);
+			},
+		);
+
+		it.runIf(process.env.DB_TYPE === 'postgresdb')(
+			'reports a row still under a no key update lock after the lock timeout as skipped and keeps the other removals',
+			async () => {
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+				await insertLease('b');
+				const before = await findRow('a');
+
+				const result = await lockInOtherTransaction(
+					['a'],
+					'for_no_key_update',
+					async () => await repository.removeOrMarkRemoved(kind, k('a', 'b'), {}),
+				);
+
+				expect(removalNames(result)).toEqual({ deleted: ['b'], marked: [], skipped: ['a'] });
+				expect(await findRow('a')).toEqual(before);
+				expect(await leases().findOneBy({ leaseKind: kind, workflowId: 'b' })).toBeNull();
+			},
+		);
+	});
+
+	describe('fetchStoredDigests', () => {
+		const digest = (key: string, removed = false) => ({
+			key: { workflowId: key },
+			dataHash: `hash-${key}`,
+			removed,
+			held: false,
+			revoked: false,
+		});
+
+		it('returns the key and hash of the stored rows among the requested keys', async () => {
+			await insertLease('a');
+			await insertLease('b');
+			await insertLease('c');
+
+			const digests = await repository.fetchStoredDigests(kind, k('a', 'c', 'missing'), {});
+
+			expect([...digests].sort(byName)).toEqual([digest('a'), digest('c')]);
+		});
+
+		it('reports which rows are removed', async () => {
+			await insertLease('a', { removedAt: new Date(Date.now() - 1000) });
+			await insertLease('b');
+
+			const digests = await repository.fetchStoredDigests(kind, k('a', 'b'), {});
+
+			expect([...digests].sort(byName)).toEqual([digest('a', true), digest('b')]);
+		});
+
+		it('reports which rows are held and which are revoked', async () => {
+			await insertLease('held', { leaseSessionId: ownSessionId });
+			await insertLease('revoked', {
+				leaseSessionId: ownSessionId,
+				revokedAt: new Date(Date.now() - 1000),
+			});
+			await insertLease('free');
+
+			const digests = await repository.fetchStoredDigests(kind, k('held', 'revoked', 'free'), {});
+
+			expect(
+				Object.fromEntries(
+					digests.map(({ key, held, revoked }) => [key.workflowId, { held, revoked }]),
+				),
+			).toEqual({
+				held: { held: true, revoked: false },
+				revoked: { held: true, revoked: true },
+				free: { held: false, revoked: false },
+			});
+		});
+
+		it('ignores rows of another kind', async () => {
+			await insertOtherKindLease();
+
+			await expect(repository.fetchStoredDigests(kind, k('a'), {})).resolves.toEqual([]);
+		});
+
+		it('returns the stored rows among 600 requested keys', async () => {
+			const keys = Array.from({ length: 600 }, (_, index) => `key-${index}`);
+			for (let start = 0; start < keys.length; start += 100) {
+				await leases().insert(
+					keys.slice(start, start + 100).map((key) => ({
+						leaseKind: kind,
+						workflowId: key,
+						data: {},
+						dataHash: `hash-${key}`,
+					})),
+				);
+			}
+
+			const digests = await repository.fetchStoredDigests(kind, k(...keys, 'missing'), {});
+
+			expect(digests).toHaveLength(600);
+			expect(new Set(rowNames(digests))).toEqual(new Set(keys));
+			expect(digests.every(({ key, dataHash }) => dataHash === `hash-${nameOf(key)}`)).toBe(true);
+		});
+
+		it('matches a field that the key does not use only to a null column', async () => {
+			await insertWorkflowAndNodeLeases();
+			await insertLease('n-only', { workflowId: null, nodeId: 'w' });
+
+			const digests = await repository.fetchStoredDigests(kind, k('w'), {});
+
+			expect(digests).toEqual([digest('w')]);
+		});
+	});
+
+	describe('fetchRefsAfterId', () => {
+		it('returns the ID and key of every stored lease of the kind in ID order when no ID is given', async () => {
+			for (const key of ['c', 'a']) await insertLease(key);
+			await insertLease('d-and-n', { workflowId: 'd', nodeId: 'n' });
+
+			await expect(repository.fetchRefsAfterId(kind, undefined, 10, {})).resolves.toEqual([
+				{ id: idOf('c'), key: { workflowId: 'c' } },
+				{ id: idOf('a'), key: { workflowId: 'a' } },
+				{ id: idOf('d-and-n'), key: { workflowId: 'd', nodeId: 'n' } },
+			]);
+		});
+
+		it('returns only the leases with a greater ID than the given one', async () => {
+			for (const key of ['a', 'b', 'c', 'd', 'e']) await insertLease(key);
+			const page = async (afterKey: string) =>
+				rowNames(await repository.fetchRefsAfterId(kind, idOf(afterKey), 2, {}));
+
+			await expect(page('b')).resolves.toEqual(['c', 'd']);
+			await expect(page('d')).resolves.toEqual(['e']);
+			await expect(page('e')).resolves.toEqual([]);
+		});
+
+		it('ignores rows of another kind', async () => {
+			await insertOtherKindLease();
+			await insertLease('b');
+
+			await expect(repository.fetchRefsAfterId(kind, undefined, 10, {})).resolves.toEqual([
+				{ id: idOf('b'), key: { workflowId: 'b' } },
+			]);
+		});
 	});
 
 	describe('boundary checks', () => {
@@ -647,10 +1864,41 @@ describe('LeaseRepository', () => {
 			},
 		);
 
-		it('rejects a fencing token in a fence', async () => {
+		it.each([-1, 1.5, Number.NaN])('rejects handoverSeconds %s', async (handoverSeconds) => {
 			await expect(
-				async () => await repository.releaseIfStillHeld(fence('a', ownSessionId, -1), {}),
+				async () => await repository.hasClaimableWithoutLocking(filter({ handoverSeconds }), {}),
+			).rejects.toThrow(UnexpectedError);
+			await expect(
+				async () => await repository.lockAndFetchClaimable(filter({ handoverSeconds }), 1, {}),
 			).rejects.toThrow(UnexpectedError);
 		});
+
+		it('rejects a fencing token in a fence', async () => {
+			await expect(
+				async () =>
+					await repository.releaseIfStillHeld(
+						fence('a', ownSessionId, -1),
+						{ type: 'released' },
+						{},
+					),
+			).rejects.toThrow(UnexpectedError);
+		});
+
+		it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])(
+			'rejects a runtime failure with backoff %s',
+			async (backoffSeconds) => {
+				await insertLease('a', { leaseSessionId: ownSessionId, fencingToken: 7 });
+
+				await expect(
+					async () =>
+						await repository.releaseIfStillHeld(
+							fence('a', ownSessionId, 7),
+							{ type: 'run-failed', error: 'crashed', backoffSeconds },
+							{},
+						),
+				).rejects.toThrow(UnexpectedError);
+				expect((await findRow('a')).leaseSessionId).toBe(ownSessionId);
+			},
+		);
 	});
 });

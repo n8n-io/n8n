@@ -186,7 +186,7 @@ describe('GET /discover', () => {
 
 		expect(response.statusCode).toBe(400);
 		expect(response.body).toEqual({
-			message: 'request/query/resource Expected string, received array',
+			message: 'request/query/resource Invalid input: expected string, received array',
 		});
 	});
 
@@ -199,7 +199,7 @@ describe('GET /discover', () => {
 		[
 			'an unknown query parameter',
 			{ unknown: 'value' },
-			"request/query Unrecognized key(s) in object: 'unknown'",
+			'request/query Unrecognized key: "unknown"',
 		],
 	])('should return 400 for %s', async (_name, query, message) => {
 		const response = await authOwnerAgent.get('/discover').query(query);

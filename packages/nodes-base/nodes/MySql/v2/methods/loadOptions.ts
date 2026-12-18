@@ -1,7 +1,8 @@
+import type { RowDataPacket } from 'mysql2/promise';
 import type { IDataObject, ILoadOptionsFunctions, INodePropertyOptions } from 'n8n-workflow';
 
 import type { MysqlNodeCredentials } from '../helpers/interfaces';
-import { escapeSqlIdentifier, quoteSqlIdentifier } from '../helpers/utils';
+import { showTableSource } from '../helpers/utils';
 import { createPool } from '../transport';
 
 export async function getColumns(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
@@ -13,24 +14,15 @@ export async function getColumns(this: ILoadOptionsFunctions): Promise<INodeProp
 	try {
 		const connection = await pool.getConnection();
 
-		const table = this.getNodeParameter('table', 0, {
-			extractValue: true,
-		}) as string;
-		const database = this.getNodeParameter('database', '', { extractValue: true });
-
 		const columns = (
-			await connection.query(
-				`SHOW COLUMNS FROM ${escapeSqlIdentifier(table)} FROM ${
-					typeof database === 'string' && database
-						? quoteSqlIdentifier(database)
-						: escapeSqlIdentifier(credentials.database)
-				}`,
+			await connection.query<RowDataPacket[]>(
+				`SHOW COLUMNS FROM ${showTableSource(this, credentials)}`,
 			)
-		)[0] as IDataObject[];
+		)[0];
 
 		connection.release();
 
-		return (columns || []).map((column: IDataObject) => ({
+		return (columns || []).map((column) => ({
 			name: column.Field as string,
 			value: column.Field as string,
 			// eslint-disable-next-line n8n-nodes-base/node-param-description-lowercase-first-char

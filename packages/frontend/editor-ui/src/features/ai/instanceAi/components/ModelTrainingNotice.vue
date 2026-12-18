@@ -21,12 +21,13 @@ const isDismissed = useLocalStorage(
 	{ writeDefaults: false },
 );
 
-// Only users who can opt the instance out see the notice.
+// Only users who can opt the instance out see the notice. They can't when an env var sets it.
 const isVisible = computed(
 	() =>
 		instanceAiSettingsStore.isModelTrainingOptOutAvailable &&
 		instanceAiSettingsStore.canManageAiUsage &&
 		settingsStore.settings.ai?.allowModelTraining === true &&
+		settingsStore.settings.ai?.allowModelTrainingManagedByEnv !== true &&
 		!isDismissed.value,
 );
 </script>

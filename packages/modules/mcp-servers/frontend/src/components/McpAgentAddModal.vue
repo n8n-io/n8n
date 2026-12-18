@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+	isReservedMcpServerToolName,
 	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
 	MCP_SERVER_TOOL_NAME_MAX_LENGTH,
 	mcpServerToolNameFromTitle,
@@ -144,6 +145,14 @@ const modalTitle = computed(
 
 const nameInvalid = computed(() => !mcpServerToolNameSchema.safeParse(toolName.value).success);
 const nameTaken = computed(() => !nameInvalid.value && props.existingToolNames.has(toolName.value));
+const nameErrorText = computed(() => {
+	if (!nameInvalid.value) return i18n.baseText('mcpServers.tools.row.toolNameTaken');
+	return i18n.baseText(
+		isReservedMcpServerToolName(toolName.value)
+			? 'mcpServers.tools.row.toolNameReserved'
+			: 'mcpServers.tools.row.toolNameInvalid',
+	);
+});
 const addDisabled = computed(() => drafting.value || generating.value.size > 0 || adding.value);
 
 function candidateForItem(item: SlotToolConnectionItem): McpServerAgentToolCandidate | undefined {
@@ -375,7 +384,6 @@ async function onAdd() {
 							<N8nInput
 								ref="nameInputRef"
 								:model-value="toolName"
-								:class="$style.mono"
 								:maxlength="MCP_SERVER_TOOL_NAME_MAX_LENGTH"
 								:disabled="generating.has('toolName') || adding"
 								:aria-invalid="nameInvalid || nameTaken ? 'true' : undefined"
@@ -397,13 +405,7 @@ async function onAdd() {
 								color="danger"
 								data-test-id="mcp-agent-add-name-error"
 							>
-								{{
-									i18n.baseText(
-										nameInvalid
-											? 'mcpServers.tools.row.toolNameInvalid'
-											: 'mcpServers.tools.row.toolNameTaken',
-									)
-								}}
+								{{ nameErrorText }}
 							</N8nText>
 							<N8nText v-else tag="p" size="small" color="text-light">
 								{{ i18n.baseText('mcpServers.tools.row.toolNameHint') }}
@@ -465,9 +467,5 @@ async function onAdd() {
 	justify-content: space-between;
 	gap: var(--spacing--xs);
 	margin-block-start: var(--spacing--4xs);
-}
-
-.mono :global(input) {
-	font-family: var(--font-family--monospace);
 }
 </style>

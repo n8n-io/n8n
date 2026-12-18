@@ -33,7 +33,7 @@ export async function proxyRequestToAxios(
 		library: 'legacy',
 		options: configObject,
 	});
-	if (guarded !== undefined) return guarded;
+	if (guarded) return guarded.value;
 
 	const client = Container.get(OutboundHttp).requests();
 

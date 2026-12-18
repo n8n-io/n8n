@@ -52,7 +52,7 @@ export function usePolicyAccess(
 	}
 
 	/**
-	 * Gives every type in `typeNames` the same access in one write, so either all of them change or
+	 * Gives every type in `typeNames` the same access in one write, so either all of them apply or
 	 * none does. Tells the admin when the write did not save.
 	 */
 	async function setAccessMany(
@@ -87,10 +87,7 @@ export function usePolicyAccess(
 			);
 		}
 
-		if (
-			(result.status === 'saved' || result.status === 'changed') &&
-			result.accessError !== undefined
-		) {
+		if (result.status === 'changed' && result.accessError !== undefined) {
 			showAccessError(result.accessError);
 		}
 

@@ -6,7 +6,7 @@ import fs from 'fs';
 import { Credentials } from 'n8n-core';
 import { UserError } from '@n8n/errors';
 import path from 'path';
-import z from 'zod';
+import z from 'zod/v3';
 
 import type { ICredentialsDecryptedDb } from '@/interfaces';
 

@@ -2,6 +2,7 @@ import '../openapi-extend';
 import validator from 'validator';
 import { z } from 'zod';
 
+import { executionLimitPolicyIdSchema } from './execution-limit-settings.schema';
 import { promotionDirectionSchema } from '../dto/promotions/promotion-environment.dto';
 
 /**
@@ -26,25 +27,25 @@ export const agentExecutionIdParamSchema = stringIdParamSchema('The ID of the ag
 export const agentVersionIdParamSchema = stringIdParamSchema('The ID of the agent version.');
 export const skillIdParamSchema = stringIdParamSchema('The ID of the skill.');
 export const workflowVersionIdParamSchema = stringIdParamSchema('The ID of the workflow version');
-export const testRunIdParamSchema = stringIdParamSchema('The ID of the test run.');
-export const projectIdParamSchema = stringIdParamSchema('The ID of the project.');
-export const tagIdParamSchema = stringIdParamSchema('The ID of the tag.');
-export const folderIdParamSchema = stringIdParamSchema('The ID of the folder.');
-export const userIdParamSchema = stringIdParamSchema('The ID of the user.');
+export const testRunIdParamSchema = stringIdParamSchema('The ID of the test run');
+export const projectIdParamSchema = stringIdParamSchema('The ID of the project');
+export const tagIdParamSchema = stringIdParamSchema('The ID of the tag');
+export const folderIdParamSchema = stringIdParamSchema('The ID of the folder');
+export const userIdParamSchema = stringIdParamSchema('The ID of the user');
 export const userIdentifierParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value) || validator.isEmail(value), {
 		message: 'must be a valid ID or email',
 	})
-	.openapi({ param: { description: 'The ID or email of the user.' } });
+	.openapi({ param: { description: 'The ID or email of the user' } });
 export const userUuidParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
-	.openapi({ param: { description: 'The ID of the user.' } });
+	.openapi({ param: { description: 'The ID of the user' } });
 export const aiPreferenceIdParamSchema = z
 	.string()
 	.refine((value) => validator.isUUID(value), { message: 'must be a valid ID' })
-	.openapi({ format: 'uuid', param: { description: 'The ID of the AI preference.' } });
+	.openapi({ format: 'uuid', param: { description: 'The ID of the AI preference' } });
 export const roleSlugParamSchema = stringIdParamSchema('The slug of the role.');
 export const roleMappingRuleIdParamSchema = stringIdParamSchema('The ID of the role mapping rule.');
 export const promotionEnvironmentIdParamSchema = z
@@ -63,7 +64,7 @@ export const promotionDirectionParamSchema = z.string().openapi({
 	enum: [...promotionDirectionSchema.options],
 	param: { description: 'The direction of the promotion: apply or promote.' },
 });
-export const credentialIdParamSchema = stringIdParamSchema('The ID of the credential.');
+export const credentialIdParamSchema = stringIdParamSchema('The ID of the credential');
 export const credentialTypeNameParamSchema = stringIdParamSchema(
 	'The credential type name that you want to get the schema for',
 );
@@ -79,7 +80,7 @@ export const columnIdParamSchema = z
 	.string()
 	.regex(NANOID_REGEX, 'must match format "nanoid"')
 	.openapi({ format: 'nanoid', param: { description: 'The ID of the column' } });
-export const variableIdParamSchema = stringIdParamSchema('The ID of the variable.');
+export const variableIdParamSchema = stringIdParamSchema('The ID of the variable');
 export const logStreamingDestinationIdParamSchema = stringIdParamSchema(
 	'The id of the log streaming destination.',
 );
@@ -95,3 +96,18 @@ export const credentialTypePolicyIdParamSchema = stringIdParamSchema(
 export const credentialTypePolicyScopeIdParamSchema = stringIdParamSchema(
 	'The ID of the credential type policy scope.',
 );
+export const executionLimitPolicyIdParamSchema = executionLimitPolicyIdSchema.openapi({
+	format: 'uuid',
+	param: { description: 'The ID of the execution limit policy.' },
+});
+export const executionLimitPolicyScopeParamSchema = z
+	.enum(['newProjects', 'personalProjects'])
+	.openapi({
+		param: {
+			description:
+				'The scope of the policy. `newProjects` holds the policy of new team projects. `personalProjects` holds the policy of all personal projects.',
+		},
+	});
+export type ExecutionLimitPolicyAssignableScope = z.infer<
+	typeof executionLimitPolicyScopeParamSchema
+>;

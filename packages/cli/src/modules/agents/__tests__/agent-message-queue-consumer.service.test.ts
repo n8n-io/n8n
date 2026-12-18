@@ -74,6 +74,7 @@ describe('AgentMessageQueueConsumer', () => {
 				agentId: 'agent',
 				projectId: 'project',
 				ownerId: integration ? null : 'user',
+				testTaskId: null,
 			}),
 			admission: {
 				executionId: `execution-${threadId}`,
@@ -397,6 +398,30 @@ describe('AgentMessageQueueConsumer', () => {
 		expect(sender.send).toHaveBeenCalledWith({ type: 'budget-notice', code: 'budget.alert' });
 	});
 
+	it('forwards a failed guardrail review request from the preview run to the stream', async () => {
+		const item = claim('session');
+		repository.findThreadIds.mockResolvedValue(['session']);
+		queue.claimNext.mockResolvedValueOnce(item).mockResolvedValue(null);
+		testRuns.executePreparedDraftRun.mockImplementation(async (input) => {
+			input.onGuardrailNotice?.({ code: 'guardrail.keywords.g1', reason: 'workflow_unavailable' });
+			return {
+				status: 'completed',
+				response: '',
+				executionId: input.admittedExecution!.executionId,
+			};
+		});
+		consumer.start();
+		await vi.waitFor(() =>
+			expect(queue.settle).toHaveBeenCalledWith('session', item.admission.executionId),
+		);
+		expect(sender.send).toHaveBeenCalledWith({
+			type: 'guardrail-notice',
+			code: 'guardrail.keywords.g1',
+			outcome: 'approval-failed',
+			reason: 'workflow_unavailable',
+		});
+	});
+
 	it('runs n8n Chat messages against the published agent on the claimed execution', async () => {
 		const item = claim('session');
 		item.payload = { kind: 'n8n_chat', message: 'input', resourceId: 'n8n-chat:user' };
@@ -705,6 +730,7 @@ describe('AgentMessageQueueConsumer', () => {
 			const provider = {
 				agentId: 'agent',
 				name: 'System Agent',
+				visibility: 'internal',
 				authorizeUser: vi.fn(async () => true),
 				authorize: vi.fn(async () => authorized),
 				prepareTurn: vi.fn(),
@@ -731,7 +757,7 @@ describe('AgentMessageQueueConsumer', () => {
 			);
 		}
 
-		it('routes a system message to the system-agent runtime after the floor check', async () => {
+		it('runs an internal system agent after the floor and provider checks', async () => {
 			const provider = registerSystemAgent();
 			const item = systemClaim('session');
 			systemAgentExecution.consume.mockImplementation(async (_claim, _user, _signal, send) => {

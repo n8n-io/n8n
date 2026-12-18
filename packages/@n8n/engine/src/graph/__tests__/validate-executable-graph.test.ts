@@ -62,6 +62,15 @@ describe('validateExecutableGraph', () => {
 		expect(() => validateExecutableGraph(graph)).not.toThrow();
 	});
 
+	it('accepts a node without edges, such as a tool that only an action runs', () => {
+		const graph: WorkflowGraph = {
+			nodes: [...validGraph.nodes, { id: 'tool', name: 'Tool', type: 'v1-node' }],
+			edges: validGraph.edges,
+		};
+
+		expect(() => validateExecutableGraph(graph)).not.toThrow();
+	});
+
 	it('accepts a fan-out: several edges leaving one output slot', () => {
 		const graph: WorkflowGraph = {
 			nodes: [...validGraph.nodes, { id: 'b', name: 'B', type: 'v1-node' }],

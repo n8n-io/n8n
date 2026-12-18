@@ -20,13 +20,17 @@ import { PrometheusExecutionLedgerMetricsService } from './execution-ledger-metr
 import { PrometheusExecutionLimitsMetricsService } from './execution-limits-metrics.service';
 import { PrometheusInstanceAiMetricsService } from './instance-ai-metrics.service';
 import { PrometheusInstanceRoleMetricsService } from './instance-role-metrics.service';
+import { PrometheusLeaseMetricsService } from './lease-metrics.service';
+import { PrometheusLicenseMetricsService } from './license-metrics.service';
 import { PrometheusMcpPostSaveMetricsService } from './mcp-post-save-metrics.service';
 import { PrometheusMemoryGuardMetricsService } from './memory-guard-metrics.service';
+import { PrometheusModelUsageMetricsService } from './model-usage-metrics.service';
 import { PrometheusPollTriggerMetricsService } from './poll-trigger-metrics.service';
 import { PrometheusPssMetricsService } from './pss-metrics.service';
 import { PrometheusQueueMetricsService } from './queue-metrics.service';
 import { PrometheusRouteMetricsService } from './route-metrics.service';
 import { PrometheusSchedulerMetricsService } from './scheduler-metrics.service';
+import { PrometheusSsoLoginMetricsService } from './sso-login-metrics.service';
 import { PrometheusSsrfMetricsService } from './ssrf-metrics.service';
 import { PrometheusSystemTaskMetricsService } from './system-task-metrics.service';
 import { PrometheusTokenExchangeMetricsService } from './token-exchange-metrics.service';
@@ -76,6 +80,10 @@ export class PrometheusMetricsService {
 		memoryGuard: PrometheusMemoryGuardMetricsService,
 		executionLedger: PrometheusExecutionLedgerMetricsService,
 		executionLimits: PrometheusExecutionLimitsMetricsService,
+		lease: PrometheusLeaseMetricsService,
+		license: PrometheusLicenseMetricsService,
+		ssoLogin: PrometheusSsoLoginMetricsService,
+		modelUsage: PrometheusModelUsageMetricsService,
 		private readonly databaseIndependentRoutes: DatabaseIndependentRoutes,
 	) {
 		this.logger = logger.scoped('metrics');
@@ -110,6 +118,10 @@ export class PrometheusMetricsService {
 			memoryGuard,
 			executionLedger,
 			executionLimits,
+			lease,
+			license,
+			ssoLogin,
+			modelUsage,
 		];
 	}
 

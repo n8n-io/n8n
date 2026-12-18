@@ -1,9 +1,18 @@
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { getResourcePermissions } from '@n8n/permissions';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 
 /** Whether the PostHog flag turns custom MCP servers on. No provider means off. */
-export function isCustomMcpServersEnabled() {
+export function isCustomMcpServersFlagEnabled() {
 	return capabilityRegistry.tryUse(capabilities.customMcpServersEnabled)?.() === true;
+}
+
+/** Whether custom MCP servers are available: both the PostHog flag and the admin switch are on. */
+export function isCustomMcpServersEnabled() {
+	return (
+		isCustomMcpServersFlagEnabled() &&
+		useSettingsStore().moduleSettings['mcp-servers']?.enabled !== false
+	);
 }
 
 /** Reads reactive state, so call it in a `computed`. */
@@ -16,9 +25,12 @@ export function getMcpServerPermissions(projectId: string) {
 	return {
 		canList: Boolean(mcpServer?.list),
 		canRead: Boolean(mcpServer?.read),
+		canPreviewAsMember:
+			writable && Boolean(mcpServer?.connect) && Boolean(resources.workflow?.execute),
 		canCreate: writable && Boolean(mcpServer?.create),
 		canUpdate: writable && Boolean(mcpServer?.update),
 		canDelete: writable && Boolean(mcpServer?.delete),
+		canPublish: writable && Boolean(mcpServer?.publish),
 		canCreateWorkflow: writable && Boolean(resources.workflow?.create),
 		canCreateAgent: writable && Boolean(resources.agent?.create),
 		canAddAgents:

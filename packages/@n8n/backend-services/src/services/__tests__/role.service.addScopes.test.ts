@@ -1,11 +1,12 @@
 import type { LicenseState } from '@n8n/backend-common';
 import { Logger } from '@n8n/backend-common';
+import { CredentialConnectionCleanupProxy } from '../../credentials/credential-connection-cleanup-proxy.service';
 import { EventService } from '../../events/event.service';
 import { RoleCacheService } from '../role-cache.service';
 import { RoleDeletionCheckProxy } from '../role-deletion-check-proxy.service';
 import { RoleService } from '../role.service';
 import type { CredentialsEntity, ScopesField, User } from '@n8n/db';
-import { RoleRepository, ScopeRepository } from '@n8n/db';
+import { RoleRepository, ScopeRepository, TransactionRunner } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 describe('RoleService.addScopes', () => {
@@ -16,6 +17,8 @@ describe('RoleService.addScopes', () => {
 	const logger = mock<Logger>();
 	const roleDeletionCheckProxy = mock<RoleDeletionCheckProxy>();
 	const eventService = mock<EventService>();
+	const transactionRunner = mock<TransactionRunner>();
+	const credentialConnectionCleanupProxy = mock<CredentialConnectionCleanupProxy>();
 
 	const roleService = new RoleService(
 		licenseState,
@@ -25,6 +28,8 @@ describe('RoleService.addScopes', () => {
 		logger,
 		roleDeletionCheckProxy,
 		eventService,
+		transactionRunner,
+		credentialConnectionCleanupProxy,
 	);
 
 	// No global scopes and no project relations, so a global credential's

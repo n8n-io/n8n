@@ -72,6 +72,7 @@ erDiagram
   varchar password
   TEXT personalizationAnswers
   varchar_128_ roleSlug FK
+  INTEGER sessionGeneration
   TEXT settings
   datetime_3_ updatedAt
 }
@@ -81,6 +82,7 @@ erDiagram
   TEXT connections
   datetime_3_ createdAt
   TEXT description
+  BOOLEAN isDisposable
   varchar_128_ name
   TEXT nodeGroups
   TEXT nodes

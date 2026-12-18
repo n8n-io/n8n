@@ -268,7 +268,9 @@ describe('POST /projects/:projectId/mcp-servers/:serverId/tools', () => {
 		expect(emit).toHaveBeenCalledWith('mcp-server-tool-added', {
 			serverId,
 			userId: editor.id,
+			toolId: expect.any(String),
 			toolKind: 'workflow',
+			draftSource: 'defaults',
 			workflowTrigger: 'executeWorkflow',
 			source: 'ui',
 		});

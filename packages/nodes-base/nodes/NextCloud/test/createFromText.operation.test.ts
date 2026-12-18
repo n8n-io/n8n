@@ -57,6 +57,7 @@ function fakeNextcloud() {
         <d:getlastmodified>Mon, 23 Nov 2026 10:00:00 GMT</d:getlastmodified>
         <d:getcontentlength>${existing.content.length}</d:getcontentlength>
         <d:getcontenttype>text/plain</d:getcontenttype>
+        <d:resourcetype/>
       </d:prop>
       <d:status>HTTP/1.1 200 OK</d:status>
     </d:propstat>
@@ -146,6 +147,7 @@ describe('NextCloud Node: file createFromText', () => {
 			headers: { Depth: '0' },
 			body: expect.stringContaining('<oc:fileid/>'),
 		});
+		expect(String(request.mock.calls[1][1].body)).toContain('<d:resourcetype/>');
 		expect(result).toEqual([
 			[
 				{
@@ -156,6 +158,7 @@ describe('NextCloud Node: file createFromText', () => {
 						lastModified: 'Mon, 23 Nov 2026 10:00:00 GMT',
 						contentLength: '5',
 						contentType: 'text/plain',
+						type: 'file',
 					},
 					pairedItem: { item: 0 },
 				},
@@ -455,6 +458,35 @@ describe('NextCloud Node: file createFromText', () => {
 				),
 			),
 		).rejects.toThrow('Created the file "/docs/notes.txt", but could not read its file ID');
+	});
+
+	it('names the missing item when the PROPFIND answer has no response', async () => {
+		const { request } = fakeNextcloud();
+		const answer = request.getMockImplementation()!;
+		request.mockImplementation(async (credentialType, options) =>
+			options.method === 'PROPFIND'
+				? '<d:multistatus xmlns:d="DAV:"></d:multistatus>'
+				: await answer(credentialType, options),
+		);
+
+		await expect(
+			run(
+				buildExecuteFunctions(
+					[
+						{
+							content: 'hello',
+							fileName: 'notes.txt',
+							parentFolder: '/docs',
+							ifFileExists: 'fail',
+						},
+					],
+					request,
+				),
+			),
+		).rejects.toMatchObject({
+			message: 'Created the file "/docs/notes.txt", but could not read its file ID',
+			description: 'Nextcloud returned no item for "/docs/notes.txt"',
+		});
 	});
 
 	it('says the file was created when the read after the write fails', async () => {

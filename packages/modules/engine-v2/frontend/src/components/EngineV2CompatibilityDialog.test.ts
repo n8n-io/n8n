@@ -47,8 +47,8 @@ function reason(
 	};
 }
 
-/** The codes whose text the editor has: `[code, kind, reason key, fix key]`. */
-const OWN_TEXT: Array<[Code, Kind, BaseTextKey, BaseTextKey]> = [
+/** The codes whose text the editor has: `[code, kind, reason key, optional fix key]`. */
+const OWN_TEXT: Array<[Code, Kind, BaseTextKey, BaseTextKey?]> = [
 	[
 		'REDACTION_POLICY',
 		'temporary',
@@ -229,30 +229,35 @@ const OWN_TEXT: Array<[Code, Kind, BaseTextKey, BaseTextKey]> = [
 		'engineV2Compatibility.reason.nodeReachedOnlyThroughDisabledNode',
 		'engineV2Compatibility.fix.nodeReachedOnlyThroughDisabledNode',
 	],
-];
-
-/** The codes whose `message` carries details that a fixed text can't hold. */
-const PACKAGE_MESSAGE: Code[] = [
-	'NESTED_LOOP',
-	'LOOP_EXITS_MID_BODY',
-	'LOOP_MULTIPLE_ENTRIES',
-	'LOOP_MULTIPLE_RETURNS',
-	'INPUT_SLOT_CONVERGENCE',
-	'NON_MAIN_CONNECTION',
-	'SPLIT_IN_BATCHES_VERSION',
+	['SPLIT_IN_BATCHES_VERSION', 'temporary', 'engineV2Compatibility.reason.splitInBatchesVersion'],
+	['NON_MAIN_CONNECTION', 'temporary', 'engineV2Compatibility.reason.nonMainConnection'],
+	['LOOP_MULTIPLE_ENTRIES', 'temporary', 'engineV2Compatibility.reason.loopMultipleEntries'],
+	['LOOP_MULTIPLE_RETURNS', 'temporary', 'engineV2Compatibility.reason.loopMultipleReturns'],
+	['NESTED_LOOP', 'temporary', 'engineV2Compatibility.reason.nestedLoop'],
+	['LOOP_EXITS_MID_BODY', 'temporary', 'engineV2Compatibility.reason.loopExitsMidBody'],
+	[
+		'INPUT_SLOT_CONVERGENCE',
+		'permanent',
+		'engineV2Compatibility.reason.inputSlotConvergence',
+		'engineV2Compatibility.fix.inputSlotConvergence',
+	],
 ];
 
 describe('EngineV2CompatibilityDialog', () => {
 	const i18n = useI18n();
 
 	it.each(OWN_TEXT)(
-		'shows what is not supported and how to fix it for %s (%s)',
+		'shows the reason and any available fix for %s (%s)',
 		async (code, kind, reasonKey, fixKey) => {
 			const { getAllByTestId } = await renderDialog([reason(code, kind)]);
 
 			const text = i18n.baseText(reasonKey);
-			const fix = i18n.baseText(fixKey);
 			expect(text).not.toBe(reasonKey);
+			if (!fixKey) {
+				expect(reasonTexts(getAllByTestId)).toEqual([text]);
+				return;
+			}
+			const fix = i18n.baseText(fixKey);
 			expect(fix).not.toBe(fixKey);
 			expect(reasonTexts(getAllByTestId)).toEqual([`${text}\n${fix}`]);
 		},
@@ -261,8 +266,8 @@ describe('EngineV2CompatibilityDialog', () => {
 	// One pair of keys for these codes. Each finding names its setting as the node settings do.
 	it.each<[Code, string]>([
 		['RETRY_ON_FAIL', 'Retry On Fail'],
-		['ALWAYS_OUTPUT_DATA', 'Always Output Data'],
-		['EXECUTE_ONCE', 'Execute Once'],
+		['SPLIT_IN_BATCHES_ALWAYS_OUTPUT_DATA', 'Always Output Data'],
+		['SPLIT_IN_BATCHES_EXECUTE_ONCE', 'Execute Once'],
 	])('names the node setting of %s in what is not supported and in the fix', async (code, name) => {
 		const { getAllByTestId } = await renderDialog([reason(code, 'temporary')]);
 
@@ -291,16 +296,6 @@ describe('EngineV2CompatibilityDialog', () => {
 		expect(expression).not.toBe(invalid);
 	});
 
-	it.each(PACKAGE_MESSAGE)('shows the package message for %s, with no fix line', async (code) => {
-		const message = 'Details only the package knows. Run this workflow on engine v1 for now.';
-		const { getAllByTestId, queryByTestId } = await renderDialog([
-			reason(code, 'temporary', { message }),
-		]);
-
-		expect(reasonTexts(getAllByTestId)).toEqual([message]);
-		expect(queryByTestId('engine-v2-compatibility-fix')).not.toBeInTheDocument();
-	});
-
 	it('shows the package message for an unknown code', async () => {
 		const { getAllByTestId } = await renderDialog([
 			// A newer package can return a code that this editor does not know.
@@ -312,10 +307,26 @@ describe('EngineV2CompatibilityDialog', () => {
 		expect(reasonTexts(getAllByTestId)).toEqual(['Engine v2 does not support this.']);
 	});
 
+	it('shows the same translated warning once per node even when multiple inputs are affected', async () => {
+		const warnings = ['Merge A', 'Merge B'].flatMap((nodeName) =>
+			[1, 2].map((input) =>
+				reason('INPUT_SLOT_CONVERGENCE', 'permanent', {
+					nodeName,
+					severity: 'warning',
+					message: `Two connections go into input ${input}.`,
+				}),
+			),
+		);
+		const { getAllByTestId } = await renderDialog(warnings);
+
+		expect(groupTitles(getAllByTestId)).toEqual(['Merge A', 'Merge B']);
+		expect(reasonTexts(getAllByTestId)).toHaveLength(2);
+	});
+
 	it('shows a node with two findings once, with both findings', async () => {
 		const { getAllByTestId } = await renderDialog([
 			reason('RETRY_ON_FAIL', 'temporary', { nodeId: 'node-1', nodeName: 'HTTP Request' }),
-			reason('EXECUTE_ONCE', 'temporary', { nodeId: 'node-1', nodeName: 'HTTP Request' }),
+			reason('CONTINUE_ERROR_OUTPUT', 'temporary', { nodeId: 'node-1', nodeName: 'HTTP Request' }),
 		]);
 
 		expect(getAllByTestId('engine-v2-compatibility-group')).toHaveLength(1);

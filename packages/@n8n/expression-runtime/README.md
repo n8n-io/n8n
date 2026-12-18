@@ -203,10 +203,12 @@ N8N_EXPRESSION_ENGINE_POOL_SIZE=1
 N8N_EXPRESSION_ENGINE_MAX_CODE_CACHE_SIZE=1024
 N8N_EXPRESSION_ENGINE_IDLE_TIMEOUT=       # seconds; unset = pool never scales to 0
 
+# Fast paths (on by default; 'false' opts out)
+N8N_EXPRESSION_ENGINE_LAZY_ACQUIRE=true   # create the isolate on the first evaluation that needs it
+N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION=true # evaluate simple expressions in-process
+N8N_EXPRESSION_ENGINE_COMPILE_CACHE=true  # reuse the V8 compile cache for the runtime bundle ('vm' only)
+
 # Experimental
-N8N_EXPRESSION_ENGINE_LAZY_ACQUIRE=false  # create the isolate on the first evaluation that needs it
-N8N_EXPRESSION_ENGINE_COMPILE_CACHE=false # reuse the V8 compile cache for the runtime bundle ('vm' only)
-N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION=false # evaluate simple expressions in-process
 N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION_VERIFY_SAMPLE=0 # 0 to 1; share compared with the engine
 
 # Bridge limits

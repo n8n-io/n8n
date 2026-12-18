@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed, ref } from 'vue';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { isInstanceAiChatRoute } from '@/features/ai/instanceAi/constants';
 import {
 	COMPANY_SIZE_100_499,
@@ -618,11 +618,11 @@ const onSubmit = async (values: object) => {
 		await usersStore.submitPersonalizationSurvey(completedSurvey);
 
 		posthogStore.setMetadata(completedSurvey, 'user');
+		closeDialog();
 	} catch (e) {
 		showError(e, 'Error while submitting results');
 	} finally {
 		isSaving.value = false;
-		closeDialog();
 	}
 };
 </script>

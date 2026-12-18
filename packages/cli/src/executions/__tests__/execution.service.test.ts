@@ -27,6 +27,7 @@ import type { SecurityContext } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
 import type { ActiveExecutions } from '@/active-executions';
+import type { BinaryDataAccessService } from '@/binary-data/binary-data-access.service';
 import type { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { AbortedExecutionRetryError } from '@/errors/aborted-execution-retry.error';
 import { MissingExecutionStopError } from '@/errors/missing-execution-stop.error';
@@ -34,6 +35,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import type { EngineV2ExecutionReader } from '@/executions/engine-v2-execution-reader.service';
 import { MissingExecutionDataError } from '@/executions/execution-data/missing-execution-data.error';
 import type { ExecutionCancelService } from '@/executions/execution-cancel.service';
+import type { AgentRunAttributionService } from '@/modules/agents/agent-run-attribution.service';
 import type { ExecutionPersistence } from '@/executions/execution-persistence';
 
 import { ExecutionService } from '@/executions/execution.service';
@@ -61,6 +63,7 @@ describe('ExecutionService', () => {
 	const executionRepository = mock<ExecutionRepository>();
 	const executionPersistence = mock<ExecutionPersistence>();
 	const executionCancelService = mock<ExecutionCancelService>();
+	const agentRunAttribution = mock<AgentRunAttributionService>();
 	const workflowHistoryRepository = mock<WorkflowHistoryRepository>();
 	const waitTracker = mock<WaitTracker>();
 	const concurrencyControl = mock<ConcurrencyControlService>();
@@ -98,6 +101,8 @@ describe('ExecutionService', () => {
 		engineDataPlane,
 		new WorkflowVersionedSettingsService(moduleRegistry),
 		executionCancelService,
+		mock(),
+		agentRunAttribution,
 	);
 
 	beforeEach(() => {
@@ -109,6 +114,91 @@ describe('ExecutionService', () => {
 	});
 
 	describe('findOne', () => {
+		it('should return the agent that started the execution', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			const agentRun = {
+				status: 'found' as const,
+				agentId: 'agent-1',
+				projectId: 'project-1',
+				name: 'Support Agent',
+				canOpen: true,
+			};
+			agentRunAttribution.resolve.mockResolvedValue(agentRun);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(agentRunAttribution.resolve).toHaveBeenCalledWith(req.user, { agentId: 'agent-1' });
+			expect(result?.agentRun).toEqual(agentRun);
+		});
+
+		it('should return no agent when no agent started the execution', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {} },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
+			expect(result).not.toHaveProperty('agentRun');
+		});
+
+		it('should return a queued execution that has no run data yet, with no agent', async () => {
+			const execution = { id: '123', data: undefined } as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(result).toMatchObject({ id: '123' });
+			expect(result).not.toHaveProperty('agentRun');
+			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
+		});
+
+		it('should return no agent when the agents module is not active', async () => {
+			const execution = {
+				id: '123',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockResolvedValue(undefined);
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(result).not.toHaveProperty('agentRun');
+		});
+
+		it('should return no agent for a retry, which copies the run data of the agent tool run', async () => {
+			const execution = {
+				id: '123',
+				mode: 'retry',
+				data: { resultData: {}, parentAgentRun: { agentId: 'agent-1' } },
+			} as unknown as IExecutionResponse;
+			executionPersistence.findOneInWorkflows.mockResolvedValue(execution);
+			executionRedactionServiceProxy.processExecution.mockResolvedValue(execution);
+			agentRunAttribution.resolve.mockClear();
+			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });
+
+			const result = await executionService.findOne(req, ['workflow-1']);
+
+			expect(agentRunAttribution.resolve).not.toHaveBeenCalled();
+			expect(result).not.toHaveProperty('agentRun');
+		});
+
 		it('should parse redactExecutionData from query string and pass to redaction proxy', async () => {
 			/**
 			 * Arrange
@@ -284,6 +374,21 @@ describe('ExecutionService', () => {
 	});
 
 	describe('retry', () => {
+		it('explains why engine v2 executions cannot be retried', async () => {
+			const retry = executionService.retry({
+				executionId: V2_EXECUTION_ID,
+				sharedWorkflowIds: ['workflow-1'],
+				user: mock<User>(),
+			});
+
+			await expect(retry).rejects.toMatchObject({
+				httpStatusCode: 501,
+				level: 'warning',
+				shouldReport: false,
+				message: "Retrying executions isn't supported for engine v2 yet.",
+			});
+		});
+
 		it('should error on retrying a execution that was aborted before starting', async () => {
 			/**
 			 * Arrange
@@ -335,6 +440,8 @@ describe('ExecutionService', () => {
 				mock(),
 				new WorkflowVersionedSettingsService(moduleRegistry),
 				executionCancelService,
+				mock(),
+				agentRunAttribution,
 			);
 
 			const mockUser = mock<User>({ id: 'user-1' });
@@ -397,6 +504,7 @@ describe('ExecutionService', () => {
 		const buildRetryService = () => {
 			const workflowRunner = mock<WorkflowRunner>();
 			const redactionProxy = mock<ExecutionRedactionServiceProxy>();
+			const binaryDataAccessService = mock<BinaryDataAccessService>();
 			const service = new ExecutionService(
 				globalConfig,
 				mock(),
@@ -420,6 +528,8 @@ describe('ExecutionService', () => {
 				mock(),
 				new WorkflowVersionedSettingsService(moduleRegistry),
 				executionCancelService,
+				binaryDataAccessService,
+				agentRunAttribution,
 			);
 
 			workflowRunner.run.mockResolvedValue('retried-123');
@@ -435,7 +545,7 @@ describe('ExecutionService', () => {
 			);
 			redactionProxy.processExecution.mockImplementation(async (exec) => exec);
 
-			return { service, workflowRunner, redactionProxy };
+			return { service, workflowRunner, redactionProxy, binaryDataAccessService };
 		};
 
 		const retryArgs = (): Parameters<ExecutionService['retry']>[0] => ({
@@ -742,6 +852,83 @@ describe('ExecutionService', () => {
 
 				await expect(service.retry(retryArgs())).resolves.toBeDefined();
 				expect(workflowRunner.run).toHaveBeenCalledTimes(1);
+			});
+		});
+
+		describe('with a binary data grant', () => {
+			const withGrant = (grantedIds: string[]) => {
+				const execution = buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} });
+				execution.data.binaryDataAccess = grantedIds;
+				return execution;
+			};
+
+			it('keeps only the granted files that the user who retries can read', async () => {
+				const { service, workflowRunner, binaryDataAccessService } = buildRetryService();
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(
+					withGrant(['filesystem-v2:readable', 'filesystem-v2:other']),
+				);
+				binaryDataAccessService.hasReadAccess.mockImplementation(
+					async (_user, id) => id === 'filesystem-v2:readable',
+				);
+
+				await service.retry(retryArgs());
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.binaryDataAccess).toEqual(['filesystem-v2:readable']);
+				expect(binaryDataAccessService.hasReadAccess).toHaveBeenCalledWith(
+					expect.objectContaining({ id: 'user-1' }),
+					'filesystem-v2:other',
+				);
+			});
+
+			it('drops the grant when the user who retries can read none of its files', async () => {
+				const { service, workflowRunner, binaryDataAccessService } = buildRetryService();
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(
+					withGrant(['filesystem-v2:other']),
+				);
+				binaryDataAccessService.hasReadAccess.mockResolvedValue(false);
+
+				await service.retry(retryArgs());
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.binaryDataAccess).toBeUndefined();
+			});
+
+			it('keeps the grant for the user who started the run', async () => {
+				const { service, workflowRunner, binaryDataAccessService } = buildRetryService();
+				const execution = withGrant(['filesystem-v2:chat-file']);
+				execution.data.manualData = { userId: 'user-1' };
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+
+				await service.retry(retryArgs());
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.binaryDataAccess).toEqual(['filesystem-v2:chat-file']);
+				expect(binaryDataAccessService.hasReadAccess).not.toHaveBeenCalled();
+			});
+
+			it('filters the grant when another user started the run', async () => {
+				const { service, workflowRunner, binaryDataAccessService } = buildRetryService();
+				const execution = withGrant(['filesystem-v2:chat-file']);
+				execution.data.manualData = { userId: 'user-2' };
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(execution);
+				binaryDataAccessService.hasReadAccess.mockResolvedValue(false);
+
+				await service.retry(retryArgs());
+
+				const [data] = workflowRunner.run.mock.calls[0];
+				expect(data.executionData?.binaryDataAccess).toBeUndefined();
+			});
+
+			it('checks nothing when the run has no grant', async () => {
+				const { service, binaryDataAccessService } = buildRetryService();
+				executionPersistence.findWithUnflattenedData.mockResolvedValue(
+					buildCrashedExecution({ lastNodeExecuted: 'Some Node', runData: {} }),
+				);
+
+				await service.retry(retryArgs());
+
+				expect(binaryDataAccessService.hasReadAccess).not.toHaveBeenCalled();
 			});
 		});
 

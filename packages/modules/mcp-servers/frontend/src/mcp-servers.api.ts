@@ -1,16 +1,23 @@
 import type {
+	KnowledgeFileContentDto,
+	McpServerFileDto,
 	AddMcpServerAgentToolDto,
 	AddMcpServerNodeToolDto,
 	CreateMcpServerDto,
 	DraftMcpServerAgentToolDto,
 	McpServerAgentToolCandidate,
 	McpServerBlockResponse,
+	McpServerChangeset,
 	McpServerConnectionsResponse,
 	McpServerDetailResponse,
 	McpServerListItem,
+	McpServerPublishEventResponse,
 	McpServerResponse,
 	McpServerShare,
+	McpServerShareClickClient,
+	McpServerShareClickMethod,
 	McpServerSharePublic,
+	McpServerSkillCandidatesResponse,
 	McpServerSlugAvailability,
 	McpServerToolCallSortBy,
 	McpServerToolCallSortDirection,
@@ -22,9 +29,16 @@ import type {
 	McpServerToolDraftResponse,
 	McpServerToolDraftSource,
 	McpServerToolResponse,
+	McpServerUrlTarget,
+	McpServerVersionResponse,
 	McpServerWorkflowToolDraftResponse,
+	McpServersSettingsDto,
+	NameMcpServerVersionDto,
+	PublishMcpServerDto,
+	RestoreMcpServerVersionDto,
 	UpdateMcpServerDto,
 	UpdateMcpServerNodeToolDto,
+	UpdateMcpServerSettingsDto,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
 import { makeRestApiRequest, type IRestApiContext } from '@n8n/rest-api-client';
@@ -89,6 +103,110 @@ export async function deleteMcpServer(
 	serverId: string,
 ): Promise<void> {
 	await makeRestApiRequest(context, 'DELETE', `/projects/${projectId}/mcp-servers/${serverId}`);
+}
+
+/** The difference between the draft and the published version, and what blocks a publish. */
+export async function getMcpServerChangeset(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerChangeset> {
+	return await makeRestApiRequest(context, 'GET', `${serverPath(projectId, serverId)}/changeset`);
+}
+
+/**
+ * Publishes the draft. n8n answers 409 when the draft moved since `draftVersionId`, with the new
+ * changeset in `meta.changeset`, and 422 when a blocker exists, with the blockers in `meta.blockers`.
+ */
+export async function publishMcpServer(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: PublishMcpServerDto,
+): Promise<McpServerResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/publish`,
+		body,
+	);
+}
+
+export async function revertMcpServer(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	draftVersionId: string,
+): Promise<McpServerResponse> {
+	const query = new URLSearchParams({ draftVersionId });
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/revert?${query}`,
+	);
+}
+
+export async function unpublishMcpServer(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerResponse> {
+	return await makeRestApiRequest(context, 'POST', `${serverPath(projectId, serverId)}/unpublish`);
+}
+
+export async function listMcpServerVersions(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	offset: number,
+): Promise<{ items: McpServerVersionResponse[]; total: number }> {
+	return await makeRestApiRequest(context, 'GET', `${serverPath(projectId, serverId)}/versions`, {
+		offset,
+	});
+}
+
+export async function listMcpServerPublishEvents(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	offset: number,
+): Promise<{ items: McpServerPublishEventResponse[]; total: number }> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/publish-events`,
+		{ offset },
+	);
+}
+
+export async function nameMcpServerVersion(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	versionId: string,
+	body: NameMcpServerVersionDto,
+): Promise<void> {
+	await makeRestApiRequest(
+		context,
+		'PATCH',
+		`${serverPath(projectId, serverId)}/versions/${versionId}`,
+		body,
+	);
+}
+
+export async function restoreMcpServerVersion(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	versionId: string,
+	body: RestoreMcpServerVersionDto,
+): Promise<McpServerResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/versions/${versionId}/restore`,
+		body,
+	);
 }
 
 export async function listToolCandidates(
@@ -242,6 +360,36 @@ export async function updateTool(
 	);
 }
 
+/**
+ * The skills of the project and the instance skills, in name order, at most 100. With `search`,
+ * only the skills whose name or description contains the text.
+ */
+export async function listSkillCandidates(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	search?: string,
+): Promise<McpServerSkillCandidatesResponse> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/skill-candidates`,
+		search ? { search } : undefined,
+	);
+}
+
+export async function addSkills(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	skillIds: string[],
+): Promise<McpServerToolResponse[]> {
+	return await makeRestApiRequest(context, 'POST', `${serverPath(projectId, serverId)}/skills`, {
+		skillIds,
+	});
+}
+
+/** Removes a tool or a skill. */
 export async function removeTool(
 	context: IRestApiContext,
 	projectId: string,
@@ -295,6 +443,20 @@ export async function getMcpServerPublicShare(
 	);
 }
 
+/** Records a client button click from a signed-out visitor on the share page. */
+export async function trackMcpServerPublicShareClick(
+	context: IRestApiContext,
+	slug: string,
+	body: { client: McpServerShareClickClient; method: McpServerShareClickMethod },
+): Promise<void> {
+	await makeRestApiRequest(
+		context,
+		'POST',
+		`/mcp-servers/share/${encodeURIComponent(slug)}/public/click`,
+		body,
+	);
+}
+
 /** Each person and client that connected, and the blocked people. */
 export async function listMcpServerConnections(
 	context: IRestApiContext,
@@ -302,6 +464,15 @@ export async function listMcpServerConnections(
 	serverId: string,
 ): Promise<McpServerConnectionsResponse> {
 	return await makeRestApiRequest(context, 'GET', `${serverPath(projectId, serverId)}/connections`);
+}
+
+export async function updateMcpServerSettings(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	body: UpdateMcpServerSettingsDto,
+): Promise<void> {
+	await makeRestApiRequest(context, 'PATCH', `${serverPath(projectId, serverId)}/settings`, body);
 }
 
 /** All clients of the person lose access at once. */
@@ -343,10 +514,24 @@ export async function removeMcpServerUser(
 	);
 }
 
+export async function getMcpServersSettings(
+	context: IRestApiContext,
+): Promise<McpServersSettingsDto> {
+	return await makeRestApiRequest(context, 'GET', '/mcp-servers/settings');
+}
+
+export async function updateMcpServersSettings(
+	context: IRestApiContext,
+	body: McpServersSettingsDto,
+): Promise<McpServersSettingsDto> {
+	return await makeRestApiRequest(context, 'PUT', '/mcp-servers/settings', body);
+}
+
 export interface ListMcpServerToolCallsParams {
 	toolName?: string;
 	userId?: string;
 	status?: McpServerToolCallStatus;
+	target?: McpServerUrlTarget;
 	startedAfter?: string;
 	startedBefore?: string;
 	sortBy?: McpServerToolCallSortBy;
@@ -366,6 +551,7 @@ export async function listMcpServerToolCalls(
 	if (params.toolName) query.toolName = params.toolName;
 	if (params.userId) query.userId = params.userId;
 	if (params.status) query.status = params.status;
+	if (params.target) query.target = params.target;
 	if (params.startedAfter) query.startedAfter = params.startedAfter;
 	if (params.startedBefore) query.startedBefore = params.startedBefore;
 	if (params.sortBy) query.sortBy = params.sortBy;
@@ -377,5 +563,57 @@ export async function listMcpServerToolCalls(
 		'GET',
 		`${serverPath(projectId, serverId)}/tool-calls`,
 		query,
+	);
+}
+
+/** The files that the server serves to AI clients. */
+export async function listMcpServerFiles(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+): Promise<McpServerFileDto[]> {
+	return await makeRestApiRequest(context, 'GET', `${serverPath(projectId, serverId)}/files`);
+}
+
+export async function uploadMcpServerFiles(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	files: File[],
+): Promise<McpServerFileDto[]> {
+	const formData = new FormData();
+	for (const file of files) formData.append('files', file);
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`${serverPath(projectId, serverId)}/files`,
+		formData,
+	);
+}
+
+/** The stored text of a file. A PDF is its extracted text. */
+export async function getMcpServerFileContent(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	fileId: string,
+): Promise<KnowledgeFileContentDto & { file: McpServerFileDto }> {
+	return await makeRestApiRequest(
+		context,
+		'GET',
+		`${serverPath(projectId, serverId)}/files/${encodeURIComponent(fileId)}/content`,
+	);
+}
+
+export async function deleteMcpServerFile(
+	context: IRestApiContext,
+	projectId: string,
+	serverId: string,
+	fileId: string,
+): Promise<void> {
+	await makeRestApiRequest(
+		context,
+		'DELETE',
+		`${serverPath(projectId, serverId)}/files/${encodeURIComponent(fileId)}`,
 	);
 }

@@ -53,6 +53,7 @@ import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 // in `execute-error-workflow`, which creates no evaluation-order edge.
 
 import {
+	addScalingMainWorkflowEventHooks,
 	getLifecycleHooksForRegularMain,
 	getLifecycleHooksForScalingWorker,
 	getLifecycleHooksForScalingMain,
@@ -76,6 +77,7 @@ import type { ScalingService } from '@/scaling/scaling.service';
 import type { Job, JobData } from '@/scaling/scaling.types';
 import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { getExecutionOrigin } from '@/telemetry/execution-origin';
+import { writeStreamChunk } from '@/webhooks/streaming-webhook-response-chunk';
 import { StreamingWebhookResponseHeartbeat } from '@/webhooks/streaming-webhook-response-heartbeat';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
@@ -98,17 +100,6 @@ const MAX_STALLED_COUNT_RECHECK_ATTEMPTS = Math.floor(
  * the scheduler timeline.
  */
 const MAX_STALLED_COUNT_RECHECK_JITTER_RATIO = 0.2;
-
-/**
- * Flush the response through the compression middleware.
- * The `flush` method is added at runtime by the Express `compression` middleware
- * and is not part of the standard Response type.
- */
-function flushResponse(res: { flush?: () => void }) {
-	if (typeof res.flush === 'function') {
-		res.flush();
-	}
-}
 
 /**
  * Whether `WorkflowRunner.run` hands a v1 run to a queue worker instead of running it in this
@@ -518,6 +509,7 @@ export class WorkflowRunner {
 		realtime?: boolean,
 		existingExecution?: ResumableExecution,
 		responsePromise?: IDeferredPromise<IExecuteResponsePromiseData>,
+		prepareExecution?: WorkflowRunner['prepareNewExecution'],
 	): Promise<string> {
 		// The engine v2 path owns the whole run: it keeps no control-plane
 		// execution row, so everything below here does not apply to it.
@@ -567,36 +559,72 @@ export class WorkflowRunner {
 			);
 		}
 
+		const { id: workflowId } = data.workflowData;
+		const onQueueWorker = runsOnQueueWorker(this.executionsConfig, data);
+		const inProcessLease = onQueueWorker ? undefined : await this.inProcessLeaseInQueueMode();
+
 		let executionWorkflow: Workflow | undefined;
 		let executionId: string;
-		if (existingExecution) {
-			executionId = await this.activeExecutions.addExistingRun(data, existingExecution);
-		} else {
-			let prepared: PreExecuteResult;
-			try {
-				prepared = await this.prepareNewExecution(data, loadStaticData);
-			} catch (error) {
-				throw PreExecuteBlockedError.unwrap(error);
-			}
-			executionWorkflow = prepared.workflow;
-			executionId = await this.activeExecutions.addNewRun(data, prepared.admission);
-		}
-
-		const { id: workflowId } = data.workflowData;
-
-		if (responsePromise) {
-			this.activeExecutions.attachResponsePromise(executionId, responsePromise);
-		}
-		// The v1 main process owns the HTTP response. Start this before the
-		// queue/local decision because a worker cannot write to it.
-		const heartbeat = this.setupV1StreamingHeartbeat(data);
-
-		// Registering the run can wait for a concurrency slot, and the execution before this one
-		// can save static data during that wait. Read it again, also for new executions.
-		const shouldReloadStaticData = loadStaticData === true;
-
-		const onQueueWorker = runsOnQueueWorker(this.executionsConfig, data);
+		let heartbeat: StreamingWebhookResponseHeartbeat | undefined;
 		try {
+			if (existingExecution) {
+				executionId = await this.activeExecutions.addExistingRun(data, existingExecution);
+				// Only after the claim: before it, the lease can belong to the main that has the run.
+				try {
+					await inProcessLease?.acquire(executionId);
+				} catch (error) {
+					// Without a lease, queue recovery marks the run as crashed while it runs.
+					// Fail the claimed run instead, so it does not stay half-started.
+					try {
+						await this.failExecution(
+							data,
+							executionId,
+							error,
+							'startFailed',
+							responsePromise,
+							existingExecution,
+						);
+					} catch (failError) {
+						// A failed hook skips the end of failExecution. Do it here and keep the lease error.
+						this.logger.error('Could not save the failed start of a claimed run', {
+							executionId,
+							error: ensureError(failError),
+						});
+						responsePromise?.reject(error);
+						this.activeExecutions.finalizeExecution(executionId);
+					}
+					throw error;
+				}
+			} else {
+				let prepared: PreExecuteResult;
+				try {
+					prepared = await (prepareExecution ?? this.prepareNewExecution.bind(this))(
+						data,
+						loadStaticData,
+					);
+				} catch (error) {
+					throw PreExecuteBlockedError.unwrap(error);
+				}
+				executionWorkflow = prepared.workflow;
+				// Queue recovery must not see the row of a run on this main before its lease exists.
+				executionId = await this.activeExecutions.addNewRun(
+					data,
+					prepared.admission,
+					inProcessLease?.acquire,
+				);
+			}
+
+			if (responsePromise) {
+				this.activeExecutions.attachResponsePromise(executionId, responsePromise);
+			}
+			// The v1 main process owns the HTTP response. Start this before the
+			// queue/local decision because a worker cannot write to it.
+			heartbeat = this.setupV1StreamingHeartbeat(data);
+
+			// Registering the run can wait for a concurrency slot, and the execution before this one
+			// can save static data during that wait. Read it again, also for new executions.
+			const shouldReloadStaticData = loadStaticData === true;
+
 			if (onQueueWorker) {
 				await this.enqueueExecution(
 					executionId,
@@ -619,6 +647,7 @@ export class WorkflowRunner {
 			// A failed start means the post-execute promise that normally clears the
 			// heartbeat never settles, so clear it here.
 			heartbeat?.stop();
+			await inProcessLease?.release();
 			throw error;
 		}
 
@@ -651,11 +680,41 @@ export class WorkflowRunner {
 		if (heartbeat) {
 			const postExecutePromise = this.activeExecutions.getPostExecutePromise(executionId);
 			void postExecutePromise.finally(() => {
-				heartbeat.stop();
+				heartbeat?.stop();
 			});
 		}
 
+		if (inProcessLease) {
+			// The run saves its final status before this promise settles.
+			void this.activeExecutions
+				.getPostExecutePromise(executionId)
+				.then(inProcessLease.release, inProcessLease.release);
+		}
+
 		return executionId;
+	}
+
+	/**
+	 * In queue mode, a run that stays in this process needs a lease. Without it, queue
+	 * recovery on the leader finds no Bull job for the run and marks it as crashed.
+	 * `release` does nothing when `acquire` did not run.
+	 */
+	private async inProcessLeaseInQueueMode() {
+		if (this.executionsConfig.mode !== 'queue') return undefined;
+
+		const { InProcessRunLeases } = await import('@/scaling/in-process-run-leases.js');
+		const leases = Container.get(InProcessRunLeases);
+		let leasedId: string | undefined;
+
+		return {
+			acquire: async (executionId: string) => {
+				leasedId = executionId;
+				await leases.acquire(executionId);
+			},
+			release: async () => {
+				if (leasedId !== undefined) await leases.release(leasedId);
+			},
+		};
 	}
 
 	private setupV1StreamingHeartbeat(
@@ -682,13 +741,16 @@ export class WorkflowRunner {
 			);
 		}
 
+		// On an error workflow run, the project is the one of the workflow that failed, not the owner.
+		const ownerProject = data.executionMode === 'error' ? undefined : data;
+
 		return await this.workflowPreExecute.run(
 			data.workflowData,
 			data.executionMode,
 			data.source,
 			this.resolvePinData(data),
-			// On an error workflow run, this is the project of the workflow that failed, not the owner.
-			data.executionMode === 'error' ? undefined : data.projectId,
+			ownerProject?.projectId,
+			ownerProject?.projectType,
 		);
 	}
 
@@ -777,8 +839,7 @@ export class WorkflowRunner {
 
 			if (data.streamingEnabled) {
 				lifecycleHooks.addHandler('sendChunk', (chunk) => {
-					data.httpResponse?.write(JSON.stringify(chunk) + '\n');
-					if (data.httpResponse) flushResponse(data.httpResponse);
+					if (data.httpResponse) writeStreamChunk(data.httpResponse, chunk);
 				});
 			}
 
@@ -901,6 +962,7 @@ export class WorkflowRunner {
 		//       Check if they get retried by default and how often.
 		let job: Job | undefined;
 		let lifecycleHooks: ExecutionLifecycleHooks;
+		let startHookCalled = false;
 		try {
 			const { queueName, poolName } = await this.poolConfigService.resolvePoolForExecution(data);
 
@@ -927,23 +989,31 @@ export class WorkflowRunner {
 				mcpToolInput: data.mcpToolInput,
 			};
 
-			job = await this.scalingService.addJob(jobData, { priority: realtime ? 50 : 100, queueName });
-
 			lifecycleHooks = getLifecycleHooksForScalingMain(data, executionId);
 
-			// Normally also workflow should be supplied here but as it only used for sending
-			// data to editor-UI is not needed.
+			// Run this hook before the job goes into the queue. The hook starts the OTel
+			// workflow span and saves its trace context on the execution. The worker reads
+			// that trace context to put its spans under the main span. If the job goes into
+			// the queue first, the worker can start before the save is complete.
+			startHookCalled = true;
+			// No workflow instance: the worker runs the nodes, so the before hooks
+			// skip their pre-run gates.
 			await lifecycleHooks.runHook('workflowExecuteBefore', [undefined, data.executionData]);
+
+			job = await this.scalingService.addJob(jobData, { priority: realtime ? 50 : 100, queueName });
 		} catch (error) {
 			// We use "getLifecycleHooksForScalingWorker" as "getLifecycleHooksForScalingMain" does not contain the
 			// "workflowExecuteAfter" which we require.
 			const lifecycleHooks = getLifecycleHooksForScalingWorker(data, executionId);
-			// Without a job, no worker can have run a node.
-			const failedBeforeStart =
-				job === undefined &&
-				!hasExecutionRunNodes(data.executionData?.resultData?.runData, !!restartExecutionId)
-					? 'startFailed'
-					: undefined;
+			// The start hook on main sent the workflow start event. The job is not in the queue,
+			// so the end hook of main does not run. Add the handler that sends the end event.
+			if (startHookCalled) addScalingMainWorkflowEventHooks(lifecycleHooks, data);
+			const failedBeforeStart = !hasExecutionRunNodes(
+				data.executionData?.resultData?.runData,
+				!!restartExecutionId,
+			)
+				? 'startFailed'
+				: undefined;
 			await this.processError(
 				error,
 				new Date(),
@@ -953,8 +1023,6 @@ export class WorkflowRunner {
 				undefined,
 				failedBeforeStart,
 			);
-			// Nobody will wait for this job, so drop any outcome the worker already reported
-			if (job) this.scalingService.popJobResult(job);
 			throw error;
 		}
 

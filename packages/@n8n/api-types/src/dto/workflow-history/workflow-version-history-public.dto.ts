@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import { workflowHistoryListItemSchema } from './workflow-history-list-item.dto';
 import { Z } from '../../zod-class';
@@ -9,8 +10,8 @@ import { Z } from '../../zod-class';
 export const workflowVersionListItemPublicSchema = workflowHistoryListItemSchema
 	.omit({ autosaved: true })
 	.extend({
-		createdAt: z.string().datetime(),
-		updatedAt: z.string().datetime(),
+		createdAt: isoDateTime(),
+		updatedAt: isoDateTime(),
 	});
 
 export class WorkflowVersionHistoryListPublicDto extends Z.class({

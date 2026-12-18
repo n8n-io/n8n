@@ -4,6 +4,9 @@ import type {
 	CreateSampleSubworkflow,
 	CredentialEditorOptions,
 	ResourceEditorKind,
+	SkillPicker,
+	KnowledgeFileViewer,
+	SkillViewer,
 	VariableEditorOptions,
 } from '@n8n/frontend-module-sdk';
 
@@ -32,11 +35,13 @@ import { useExposeAllWorkflowsToMcpStore } from '@/experiments/exposeAllWorkflow
 import { useSelfHealingChatHandoff } from '@/features/ai/instanceAi/composables/useSelfHealingChatHandoff';
 import { useAppAssistantHandoff } from '@/features/ai/instanceAi/composables/useAppAssistantHandoff';
 import { useMcpServerAssistantHandoff } from '@/features/ai/instanceAi/composables/useMcpServerAssistantHandoff';
+import { useInstanceAiSettingsStore } from '@/features/ai/instanceAi/instanceAiSettings.store';
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 import { mcpDiscoverySettings } from '@/experiments/surfaceMcpToClaudeTrialUsers/mcpDiscoverySettings';
 // EOF Experiment cleanup
 import { mcpPreferencesEntryPoints } from '@/experiments/mcpPreferencesEntryPoints/mcpPreferencesEntryPoints';
-import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
+import { customMcpServersFlagEnabled } from '@/experiments/customMcpServers/customMcpServersEnabled';
+import { isDataWorkerEnabled } from '@/app/workers/isDataWorkerEnabled';
 
 /**
  * Shell actions that a module calls but cannot import — the counterpart to
@@ -108,6 +113,7 @@ const projectPermissions = {
 const projectContext = {
 	currentProject: () => useProjectsStore().currentProject,
 	currentProjectId: () => useProjectsStore().currentProjectId,
+	personalProject: () => useProjectsStore().personalProject,
 	setCurrentProject: (project: Project) => useProjectsStore().setCurrentProject(project),
 	hasTeamProjectQuota: () => useProjectsStore().hasTeamProjectQuota,
 	getMyProjects: async () => await useProjectsStore().getMyProjects(),
@@ -173,6 +179,8 @@ const environmentsSettings = {
 	useVersionSwitch: useEnvironmentsVersionSwitch,
 };
 
+const dataWorker = { isEnabled: isDataWorkerEnabled };
+
 const tagNames = {
 	load: async () => {
 		await useTagsStore().fetchAll();
@@ -223,6 +231,37 @@ const createSampleSubworkflow: CreateSampleSubworkflow = async ({ projectId }) =
 	};
 };
 
+// The skill modal code loads lazily: the boot chunk does not need it.
+// The file viewer code loads lazily too, as the skill modal does.
+const knowledgeFileViewer: KnowledgeFileViewer = {
+	open: async (options) => {
+		const { openKnowledgeFileViewer } = await import('@/features/agents/knowledgeFileViewer');
+		openKnowledgeFileViewer(options);
+	},
+};
+
+const skillPicker: SkillPicker = {
+	open: async (options) => {
+		const { openSkillPicker } = await import('@/features/agents/skillPicker');
+		openSkillPicker(options);
+	},
+};
+
+const skillViewer: SkillViewer = {
+	open: async (options) => {
+		// A failure, such as an editor chunk that does not load, must not reject: the caller shows
+		// its fallback only when this resolves false.
+		try {
+			const { openSkill } = await import('@/features/shared/skills/openSkill');
+			return await openSkill(options);
+		} catch {
+			return false;
+		}
+	},
+};
+
+const assistantUsageAvailable = () => useInstanceAiSettingsStore().canViewUsage;
+
 export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.modalOpeners, modalOpeners);
 	capabilityRegistry.provide(capabilities.modalCloser, modalCloser);
@@ -237,14 +276,19 @@ export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.environmentsSettings, environmentsSettings);
 	capabilityRegistry.provide(capabilities.tagNames, tagNames);
 	capabilityRegistry.provide(capabilities.typeDescriptions, typeDescriptions);
+	capabilityRegistry.provide(capabilities.dataWorker, dataWorker);
 	capabilityRegistry.provide(capabilities.createAppAssistantHandoff, useAppAssistantHandoff);
 	capabilityRegistry.provide(
 		capabilities.createMcpServerAssistantHandoff,
 		useMcpServerAssistantHandoff,
 	);
 	capabilityRegistry.provide(capabilities.createSampleSubworkflow, createSampleSubworkflow);
+	capabilityRegistry.provide(capabilities.skillPicker, skillPicker);
+	capabilityRegistry.provide(capabilities.knowledgeFileViewer, knowledgeFileViewer);
+	capabilityRegistry.provide(capabilities.skillViewer, skillViewer);
 	capabilityRegistry.provide(capabilities.appsFeedbackFormUrl, appsFeedbackFormUrl);
-	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersEnabled);
+	capabilityRegistry.provide(capabilities.customMcpServersEnabled, customMcpServersFlagEnabled);
+	capabilityRegistry.provide(capabilities.assistantUsageAvailable, assistantUsageAvailable);
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	capabilityRegistry.provide(capabilities.mcpDiscoverySettings, mcpDiscoverySettings);
 	// EOF Experiment cleanup

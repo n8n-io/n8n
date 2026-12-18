@@ -38,7 +38,7 @@ import { z } from 'zod';
 import { CredentialConnectionStatusProxy } from './credential-connection-status-proxy';
 import { CredentialsService } from './credentials.service';
 import { EnterpriseCredentialsService } from './credentials.service.ee';
-import { getExternalSecretExpressionPaths } from './external-secrets.utils';
+import { getCredentialEventFlags } from './credential-event-flags';
 
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { CredentialNotFoundError } from '@/errors/credential-not-found.error';
@@ -134,7 +134,6 @@ export class CredentialsController {
 			.parse(req.query);
 		const options = {
 			...scope,
-			excludePersonalRoute: forAgent === 'true',
 			excludeResolvable: forAgent === 'true',
 		};
 		return forAssistant === 'true'
@@ -274,14 +273,7 @@ export class CredentialsController {
 			projectType: project?.type,
 			uiContext: payload.uiContext,
 			isDynamic: newCredential.isResolvable ?? false,
-			usesExternalSecrets: getExternalSecretExpressionPaths(payload.data).length > 0,
-			jweEnabled: payload.data.jweEnabled === true,
-			supportsManagedAuth: this.credentialsOverwrites.supportsManagedAuth(newCredential.type),
-			usesManagedAuth: this.credentialsOverwrites.usesManagedAuth(newCredential.type, payload.data),
-			managedAppVersion: this.credentialsOverwrites.getManagedAppVersion(
-				newCredential.type,
-				payload.data,
-			),
+			...getCredentialEventFlags(this.credentialsOverwrites, newCredential.type, payload.data),
 		});
 
 		if (newCredential.isResolvable) {
@@ -443,14 +435,7 @@ export class CredentialsController {
 			credentialName: responseData.name,
 			credentialDescriptionLength: responseData.description?.length ?? 0,
 			isDynamic: newCredentialData.isResolvable ?? false,
-			usesExternalSecrets: getExternalSecretExpressionPaths(preparedCredentialData.data).length > 0,
-			jweEnabled: updatedData.jweEnabled === true,
-			supportsManagedAuth: this.credentialsOverwrites.supportsManagedAuth(credential.type),
-			usesManagedAuth: this.credentialsOverwrites.usesManagedAuth(credential.type, updatedData),
-			managedAppVersion: this.credentialsOverwrites.getManagedAppVersion(
-				credential.type,
-				updatedData,
-			),
+			...getCredentialEventFlags(this.credentialsOverwrites, credential.type, updatedData),
 		});
 
 		const wasResolvable = Boolean(credential.isResolvable);

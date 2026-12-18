@@ -2,13 +2,11 @@ import type { PromotionPreview, PromotionPromoteCheck, PromotionResource } from 
 import { SharedWorkflowRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
-import { BadRequestError } from '@n8n/errors';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
-import { MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 
+import { dataTablesOfOtherProjects, type BranchPlacements } from './branch-index';
 import { projectHolding } from './branch-placement';
-import { PACKAGE_SUBFOLDER } from './constants';
 import { toInstanceProject, type InstanceProject } from './cross-project-moves';
 import { exportInstancePackage } from './instance-package';
 import { PromoteDependencyCheckService } from './promote-dependency-check.service';
@@ -16,12 +14,11 @@ import { PromotionCredentialSelectionService } from './promotion-credential-sele
 import {
 	blobsByPath,
 	buildPreview,
-	parsePackageManifest,
 	previewEnvironment,
 	previewRevision,
 	previewSource,
 	promoteCheckRevision,
-	scopeManifestToProject,
+	resourceKey,
 } from './promotion-preview';
 import { PromotionReviewGateService } from './promotion-review-gate.service';
 import type { BranchPackage, PromotionOperationInput } from './promotions.types';
@@ -56,7 +53,7 @@ export class PromotePreviewService {
 		// when an older review of the environment is still open.
 		const blocker =
 			input.config.direction === 'promote' && input.config.settings.createBranchOnPromotion
-				? await this.reviewGate.findPromoteBlocker(projectId, input.environmentId)
+				? await this.reviewGate.findPromoteBlocker(user, projectId, input.environmentId)
 				: null;
 		if (blocker) {
 			const source = previewSource(input);
@@ -82,19 +79,30 @@ export class PromotePreviewService {
 		const instance = await exportInstancePackage(this.packagesService, user, [projectId], {
 			credentialIds: selectableCredentialIds,
 		});
-		// Promote compares with the branch manifest to see renames and moves. The manifest can list
-		// other projects while this project has no files on the branch yet, and the move markers
-		// still need it.
-		const promoteBase =
-			branch.hasManifest || branch.files.length > 0 ? await readBranchManifest(branch) : null;
+		// Promote compares with the package of the project on the branch to see renames. Only the
+		// slice of the project is read, so the files of other projects cannot stop it. A damaged
+		// shared file outside `projects/` still stops the preview of every project.
+		const slice = branch.files.length > 0 ? await branch.readPackage() : null;
+		// The moves and the owners of dependencies can be in other projects. The index holds every
+		// project. Like the push, the preview reads it for every commit of the branch.
+		const branchIndex = branch.commitSha !== null ? await branch.readIndex() : null;
 		const { resources: compared, dependencies } = buildPreview({
-			operation: { direction: 'promote', planned: null },
+			operation: {
+				direction: 'promote',
+				planned: null,
+				// A project Promote exports only its own project, so the export puts such a table at a
+				// top-level path. The push keeps the copy of the other project and writes nothing for it.
+				keptElsewhere: branchIndex
+					? new Set(
+							dataTablesOfOtherProjects(branchIndex, projectId).map((id) =>
+								resourceKey('dataTable', id),
+							),
+						)
+					: undefined,
+			},
 			projectIds: [projectId],
 			base: {
-				manifest:
-					promoteBase && branch.files.length > 0
-						? scopeManifestToProject(promoteBase, projectId)
-						: null,
+				manifest: slice?.manifest ?? null,
 				blobByPath: blobsByPath(branch.files),
 				ownedCredentials: true,
 				visibleCredentialIds,
@@ -106,15 +114,15 @@ export class PromotePreviewService {
 				visibleCredentialIds,
 			},
 		});
-		const resources = promoteBase
-			? await this.markCrossProjectMoves(projectId, compared, promoteBase)
+		const resources = branchIndex
+			? await this.markCrossProjectMoves(projectId, compared, branchIndex)
 			: compared;
 		// The lists cover the whole project. A client uses `consumers` to keep the entries of a selection.
 		const { missingDependencies, warnings } = await this.dependencyCheck.check({
 			user,
 			manifest: instance.manifest,
 			projectIds: [projectId],
-			branchManifest: promoteBase,
+			branchManifest: branchIndex,
 		});
 		// The branch read resolves the environment again. Name the one it read.
 		const source = previewSource(branch.input);
@@ -156,7 +164,7 @@ export class PromotePreviewService {
 		manifest: PackageManifest;
 		projectIds: string[];
 		/** `null` when the branch holds no package, or when the Promote replaces the whole package. */
-		branchManifest: PackageManifest | null;
+		branchManifest: BranchPlacements | null;
 	}): Promise<PromotionPromoteCheck> {
 		const check = await this.dependencyCheck.check(facts);
 		return { ...check, revision: promoteCheckRevision(check) };
@@ -171,7 +179,7 @@ export class PromotePreviewService {
 	private async markCrossProjectMoves(
 		projectId: string,
 		resources: PromotionResource[],
-		branchManifest: PackageManifest,
+		branchManifest: BranchPlacements,
 	): Promise<PromotionResource[]> {
 		const deletedIds = resources
 			.filter(({ type, change }) => type === 'workflow' && change === 'deleted')
@@ -202,14 +210,4 @@ export class PromotePreviewService {
 				: resource;
 		});
 	}
-}
-
-/** The whole branch manifest, across every project of the package. */
-async function readBranchManifest(branch: BranchPackage): Promise<PackageManifest> {
-	const manifestPath = `${PACKAGE_SUBFOLDER}/${MANIFEST_FILE}`;
-	const manifest = parsePackageManifest((await branch.readFiles([manifestPath])).get(manifestPath));
-	if (!manifest) {
-		throw new BadRequestError('The package manifest on the branch cannot be read');
-	}
-	return manifest;
 }

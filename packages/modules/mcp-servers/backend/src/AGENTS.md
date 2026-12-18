@@ -1,15 +1,16 @@
 # AGENTS.md
 
 Guidance for the custom MCP servers backend module (`packages/modules/mcp-servers/backend`).
-Read the [modules AGENTS.md](../../../AGENTS.md), the [cli AGENTS.md](../../../../cli/AGENTS.md),
-and the [root AGENTS.md](../../../../../AGENTS.md) for repo-wide conventions.
+Read the [modules AGENTS.md](../../../AGENTS.md) and the
+[root AGENTS.md](../../../../../AGENTS.md) for repo-wide conventions.
 
 ## What the module owns
 
 - The five tables: `mcp_server`, `mcp_server_tool`, `mcp_server_tool_call`, `mcp_server_connection`, and `mcp_server_block`.
 - The REST routes for builders, overview listing, share pages, connections, blocks, and tool call logs.
-- The stateless MCP runtime endpoint (`/mcp-servers/:slug`) and its per-server concurrency cap.
-- The OAuth protected resource resolver for AI client sign-in (`McpServerProtectedResource`).
+- The versions of each server: every save writes a draft version, and a publish (`McpServerPublishService`) makes the draft the next numbered version that the server URL serves. The changeset route compares the draft with the published version by the stable tool `key`.
+- The stateless MCP runtime endpoints and their per-server concurrency cap. The production URL (`/mcp-servers/:slug`) serves the published version. The test URL (`/mcp-servers/:slug/preview`) serves the draft. By default, only users who can edit the server can use it. When `previewAccess` is `members`, project members with the connect scope and the `workflow:execute` scope can use it too. A block applies to both URLs.
+- The OAuth protected resource resolver for AI client sign-in (`McpServerProtectedResource`). Each URL is a separate protected resource with its own token audience. `McpServerServed` names the server and the URL target.
 
 The module does not own workflow execution, agent runs, the n8n Assistant model, or OAuth client and
 refresh token storage. Those live in `packages/cli` behind ports.
@@ -70,7 +71,7 @@ This package exposes three entrypoints in `package.json`:
 
 | Export                                       | Role                                                                | Callers                                                                 |
 | -------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `CustomMcpServersFlagGate`                   | Checks whether custom MCP servers are enabled for the instance      | `packages/cli` (`instance-ai` adapter)                                  |
+| `CustomMcpServersGate`                   | Checks whether custom MCP servers are enabled for the instance      | `packages/cli` (`instance-ai` adapter)                                  |
 | `McpServersConfig`                           | Concurrency cap and IP rate limit configuration                     | `packages/cli` integration tests                                        |
 | `McpServersService`                          | Server CRUD and slug availability                                   | `packages/cli` (`instance-ai` adapter)                                  |
 | `McpServerToolsService` and candidate types  | Tool CRUD, workflow candidates, and tool drafts                     | `packages/cli` (`instance-ai` adapter)                                  |
@@ -81,7 +82,11 @@ This package exposes three entrypoints in `package.json`:
 | `NodeToolPort` and node tool types           | Port for checking, describing, and running one node as a tool       | `packages/cli` (`NodeToolAdapter`)                                      |
 | `TextDraftPort`, `TextDraftResult`           | Port for generating tool name and description drafts via Assistant  | `packages/cli` (`TextDraftAdapter`)                                     |
 | `OAuthClientNamePort`                        | Port for reading registered OAuth client names                      | `packages/cli` (`OAuthClientNameAdapter`, runtime integration tests)    |
+| `OAuthClientUsagePort`, `OAuthClientUse`     | Port for setting "Last used" of an OAuth client grant               | `packages/cli` (`OAuthClientUsageAdapter`)                              |
 | `RefreshTokenPort`                           | Port for revoking OAuth refresh tokens on block, restore, or delete | `packages/cli` (`RefreshTokenAdapter`, connections integration tests)   |
+| `SkillPort` and skill types                  | Port for checking, listing, and reading the skills of a server      | `packages/cli` (`SkillAdapter`)                                         |
+| `McpServerFilePort` and file types          | Port for uploading, listing, reading, and deleting the files of a server | `packages/cli` (`FileAdapter`, over the knowledge module)              |
+| `OAuthFlowStepsPort`, `OAuthFlowStepSignal`  | Port for subscribing to the steps of the shared OAuth server        | `packages/cli` (`OAuthFlowStepsAdapter`)                                |
 
 ### Exports of `@n8n/backend-module-mcp-servers/testing` (`src/testing/index.ts`)
 
@@ -119,8 +124,8 @@ flowchart LR
 
 Ownership across the boundary:
 
-- **This package owns** the six port contracts (`WorkflowToolPort`, `AgentToolPort`, `NodeToolPort`, `TextDraftPort`, `OAuthClientNamePort`, `RefreshTokenPort`), `McpServerAdapters`, and all custom MCP server business rules.
-- **`packages/cli/src/modules/mcp-servers/` owns** the six concrete adapters (`WorkflowToolAdapter`, `AgentToolAdapter`, `NodeToolAdapter`, `TextDraftAdapter`, `OAuthClientNameAdapter`, `RefreshTokenAdapter`) that talk to CLI services.
+- **This package owns** the port contracts (`WorkflowToolPort`, `AgentToolPort`, `NodeToolPort`, `TextDraftPort`, `OAuthClientNamePort`, `OAuthClientUsagePort`, `RefreshTokenPort`, `SkillPort`, `OAuthFlowStepsPort`, `McpServerFilePort`), `McpServerAdapters`, and all custom MCP server business rules.
+- **`packages/cli/src/modules/mcp-servers/` owns** the concrete adapters (`WorkflowToolAdapter`, `AgentToolAdapter`, `NodeToolAdapter`, `TextDraftAdapter`, `OAuthClientNameAdapter`, `OAuthClientUsageAdapter`, `RefreshTokenAdapter`, `SkillAdapter`, `OAuthFlowStepsAdapter`) that talk to CLI services. `SkillAdapter` uses the skill codec of the instance MCP (`packages/cli/src/modules/mcp/tools/skills/skill-codec.ts`), so both MCP servers serve skills in the same format.
 - **`packages/cli/src/modules/modules.manifest.ts` owns** the wiring. It registers a lazy `McpServerAdapters` resolver in `@n8n/di` before importing `@n8n/backend-module-mcp-servers/module`. `McpServersModule.init()` calls `resolve()` once the database is ready and binds each port in `Container`.
 
 Other layers inside this package do not use hexagonal indirection: controllers, services, and
@@ -134,7 +139,7 @@ repositories follow standard n8n layering.
 2. Implement the business logic in a service in `services/`.
 3. Add the route method to a controller in `controllers/`.
 4. Gate the route with `@ProjectScope(...)` or `@GlobalScope(...)` (see the `n8n:protect-endpoints` skill). If a route must skip a route-level scope, document why and enforce access inside the service.
-5. Call `await this.flagGate.assertEnabled()` as the first line of the handler.
+5. Call `await this.gate.assertEnabled()` as the first line of the handler.
 6. Add an API integration test in `packages/cli/test/integration/mcp-servers/` covering success, scope checks for each role, and the flag-off 404 behavior.
 
 ### Add a port

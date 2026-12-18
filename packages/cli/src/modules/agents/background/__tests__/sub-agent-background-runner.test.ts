@@ -138,6 +138,7 @@ describe('resumePaused', () => {
 					sharedWorkspace: false,
 					messageContext: null,
 					runtimeSnapshot: 'saved-configuration',
+					rootSessionCapUsd: 2,
 				},
 				scope: {
 					projectId: 'project-1',
@@ -178,6 +179,7 @@ describe('resumePaused', () => {
 			'running',
 			expect.any(Date),
 			reservationTimeoutAt,
+			{},
 		);
 		expect(jobRepository.resumeIfPaused.mock.calls[0][3].getTime()).toBeGreaterThan(
 			Date.now() + SUB_AGENT_BACKGROUND_TIMEOUT_MS - 1000,
@@ -225,8 +227,8 @@ describe('resumePaused', () => {
 	it('preserves a pending approval when a later stop rejects its resume', async () => {
 		const { backgroundRunner, runner, jobService, jobRepository, context, suspension } =
 			prepare(true);
-		jobService.getApproval.mockResolvedValue(
-			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>({
+		jobService.getOpenSuspension.mockResolvedValue(
+			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
 				...suspension,
 				token: 'approval-1',
 				pending: { toolCallId: 'gate', suspended: true },
@@ -239,6 +241,7 @@ describe('resumePaused', () => {
 			'suspended',
 			expect.any(Date),
 			reservationTimeoutAt,
+			{},
 		);
 		expect(jobService.notifyResumed).toHaveBeenCalledWith(job.id);
 		expect(runner.resumeForeground).not.toHaveBeenCalled();
@@ -291,6 +294,116 @@ describe('resumePaused', () => {
 			planId: 'plan-1',
 			planTaskId: 'task-1',
 		});
+		// The approved run keeps "for session" answers and its budget in the parent thread.
+		// The caller passes no cap, so the run takes the cap saved at the first run.
+		expect(runner.resumeForeground.mock.lastCall?.[1]).toMatchObject({
+			rootSessionId: 'thread-1',
+			rootSessionCapUsd: 2,
+			budgetForwarded: true,
+		});
+	});
+
+	it.each([
+		['approval', 'background approval'],
+		['userAction', 'background task'],
+	] as const)('names a stale or unadmitted %s in its error', async (kind, name) => {
+		const { backgroundRunner, runner, jobService, context, suspension } = prepare(true);
+		const waiting: AgentBackgroundJob = { ...job, status: 'suspended', pauseRequestId: null };
+		jobService.getOpenSuspension.mockResolvedValue(
+			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
+				...suspension,
+				kind,
+				token: 'token-1',
+				pending: { toolCallId: 'gate', suspended: true },
+			}),
+		);
+
+		await expect(
+			backgroundRunner.resume(waiting, { token: 'stale', resumeData: {} }, context),
+		).rejects.toThrow(`This ${name} is no longer available`);
+
+		// The run ends before the resume claims the job.
+		runner.resumeForeground.mockResolvedValue(completedRunResult());
+		await expect(
+			backgroundRunner.resume(waiting, { token: 'token-1', resumeData: {} }, context),
+		).rejects.toThrow(`This ${name} could not be resumed`);
+	});
+
+	it.each([
+		['approval', 'Approval expired'],
+		['userAction', 'User action expired'],
+	] as const)(
+		'refuses an answer to a %s after its deadline, before the sweep ends the job',
+		async (kind, message) => {
+			const { backgroundRunner, runner, jobService, jobRepository, context, suspension } =
+				prepare(true);
+			const waiting: AgentBackgroundJob = { ...job, status: 'suspended', pauseRequestId: null };
+			jobService.getOpenSuspension.mockResolvedValue({
+				...suspension,
+				kind,
+				token: 'token-1',
+				pending: { toolCallId: 'gate', suspended: true },
+				expiresAt: new Date(Date.now() - 1000),
+			} as NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>);
+
+			await expect(
+				backgroundRunner.resume(waiting, { token: 'token-1', resumeData: {} }, context),
+			).rejects.toThrow(message);
+
+			expect(jobRepository.resumeIfSuspended).not.toHaveBeenCalled();
+			expect(jobService.resume).not.toHaveBeenCalled();
+			expect(runner.resumeForeground).not.toHaveBeenCalled();
+		},
+	);
+
+	it('refuses an answer whose deadline passes while the resume waits for admission', async () => {
+		const { backgroundRunner, runner, jobService, jobRepository, context, suspension } =
+			prepare(true);
+		const waiting: AgentBackgroundJob = { ...job, status: 'suspended', pauseRequestId: null };
+		jobRepository.findById.mockResolvedValue(waiting);
+		const openSuspension = {
+			...suspension,
+			kind: 'userAction',
+			token: 'token-1',
+			pending: { toolCallId: 'gate', suspended: true },
+			expiresAt: new Date(Date.now() + 60_000),
+		} as NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>;
+		jobService.getOpenSuspension
+			.mockResolvedValueOnce(openSuspension)
+			.mockResolvedValueOnce({ ...openSuspension, expiresAt: new Date(Date.now() - 1000) });
+		runner.resumeForeground.mockImplementation(async (_request, runContext) => {
+			await runContext.beforeResume?.();
+			await runContext.onResumeClaimed?.();
+			return completedRunResult();
+		});
+
+		await expect(
+			backgroundRunner.resume(waiting, { token: 'token-1', resumeData: {} }, context),
+		).rejects.toThrow('User action expired');
+
+		expect(jobService.resume).not.toHaveBeenCalled();
+		expect(jobService.settle).not.toHaveBeenCalled();
+	});
+
+	it('lets a stopped job wait again until its open suspension expires', async () => {
+		const { backgroundRunner, jobService, jobRepository, context, suspension } = prepare(true);
+		const expiresAt = new Date('2030-01-01T00:30:00Z');
+		jobService.getOpenSuspension.mockResolvedValue({
+			...suspension,
+			kind: 'userAction',
+			expiresAt,
+		} as NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>);
+
+		await backgroundRunner.resumePaused(job, context, reservationTimeoutAt);
+
+		expect(jobRepository.resumeIfPaused).toHaveBeenCalledWith(
+			job.id,
+			'stop-1',
+			'suspended',
+			expiresAt,
+			reservationTimeoutAt,
+			{},
+		);
 	});
 
 	it('rejects an expired checkpoint without starting replacement work', async () => {
@@ -331,16 +444,17 @@ describe('spawn', () => {
 		expect(jobService.unregisterAbortController).toHaveBeenCalledWith(jobId, abortController);
 	});
 
-	it('passes the pre-minted childThreadId to the run and registers it on the job row', async () => {
+	it('passes the pre-minted childThreadId to the run, registers it on the job row, and returns it', async () => {
 		const { backgroundRunner, runner, jobService, context } = setup();
 
-		await backgroundRunner.spawn(request, context);
+		const receipt = await backgroundRunner.spawn(request, context);
 		await flushDetachedRun();
 
 		const registered = jobService.registerSubAgentJob.mock.calls[0][0];
 		const spawnRequest = runner.run.mock.calls[0][0];
 		expect(spawnRequest.childThreadId).toBe(registered.childThreadId);
 		expect(registered.childThreadId).toBeTruthy();
+		expect(receipt).toMatchObject({ status: 'started', childThreadId: registered.childThreadId });
 		// The parent identity travels from the request onto the job row.
 		expect(registered).toMatchObject({
 			parentResourceId: 'resource-1',

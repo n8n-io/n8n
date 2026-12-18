@@ -2,6 +2,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { ref } from 'vue';
+import { N8nPlugin } from '@n8n/design-system/plugin';
+import ProjectIcon from '@/features/collaboration/projects/components/ProjectIcon.vue';
 import type { AgentListItem } from '../agent.types';
 
 const { deleteAgentMock, openAgentConfirmationModalMock, archiveMock, unarchiveMock } = vi.hoisted(
@@ -35,7 +37,11 @@ vi.mock('@n8n/stores/useRootStore', () => ({
 
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
-		baseText: (key: string) => (key === 'agents.new.defaultName' ? 'Untitled' : key),
+		baseText: (key: string) => {
+			if (key === 'agents.new.defaultName') return 'Untitled';
+			if (key === 'projects.menu.personal') return 'Personal';
+			return key;
+		},
 	}),
 }));
 
@@ -47,6 +53,10 @@ const favoritesStoreMock = {
 
 vi.mock('@/app/stores/favorites.store', () => ({
 	useFavoritesStore: () => favoritesStoreMock,
+}));
+
+vi.mock('@/features/collaboration/projects/projects.store', () => ({
+	useProjectsStore: () => ({ personalProject: { id: 'personal-project' } }),
 }));
 
 vi.mock('@n8n/composables/useToast', () => ({
@@ -123,12 +133,12 @@ const STUBS = {
 		template: '<span :data-variant="variant">{{ label }}</span>',
 		props: ['label', 'variant'],
 	},
-	N8nActionToggle: {
-		name: 'N8nActionToggle',
+	ActionDropdown: {
+		name: 'ActionDropdown',
 		template:
-			'<div :data-test-id="$attrs[\'data-test-id\']"><button v-for="a in actions" :key="a.value" :data-action="a.value" @click="$emit(\'action\', a.value)">{{ a.label }}</button></div>',
-		props: ['actions', 'theme'],
-		emits: ['action'],
+			'<div :data-test-id="$attrs[\'data-test-id\']"><button v-for="a in items" :key="a.id" :data-action="a.id" @click="$emit(\'select\', a.id)">{{ a.label }}</button></div>',
+		props: ['items', 'modal'],
+		emits: ['select'],
 	},
 	TimeAgo: { template: '<span />' },
 };
@@ -151,11 +161,11 @@ function createAgent(overrides: Partial<AgentListItem> = {}): AgentListItem {
 	};
 }
 
-async function renderComponent(agent: AgentListItem = createAgent()) {
+async function renderComponent(agent: AgentListItem = createAgent(), showOwnershipBadge = false) {
 	const { default: AgentCard } = await import('../components/AgentCard.vue');
 	return mount(AgentCard, {
-		props: { agent, projectId: 'project-1' },
-		global: { stubs: STUBS },
+		props: { agent, projectId: 'project-1', showOwnershipBadge },
+		global: { plugins: [N8nPlugin], stubs: STUBS },
 	});
 }
 
@@ -205,6 +215,68 @@ describe('AgentCard', () => {
 		expect(badge.text()).toBe('agents.list.readonly');
 	});
 
+	it.each<{
+		label: string;
+		project: NonNullable<AgentListItem['project']>;
+		text: string;
+		icon: { type: string; value: string };
+	}>([
+		{
+			label: 'a team project',
+			project: {
+				id: 'project-1',
+				name: 'Support Team',
+				type: 'team',
+				icon: { type: 'icon', value: 'star' },
+			},
+			text: 'Support Team',
+			icon: { type: 'icon', value: 'star' },
+		},
+		{
+			label: 'the current user’s personal space',
+			project: { id: 'personal-project', name: 'Test User', type: 'personal', icon: null },
+			text: 'Personal',
+			icon: { type: 'icon', value: 'user' },
+		},
+		{
+			label: 'another user’s personal space',
+			project: {
+				id: 'other-personal-project',
+				name: 'Another User <user@example.com>',
+				type: 'personal',
+				icon: null,
+			},
+			text: 'Another User',
+			icon: { type: 'icon', value: 'user' },
+		},
+	])('identifies $label on an overview card', async ({ project, text, icon }) => {
+		const wrapper = await renderComponent(createAgent({ project }), true);
+
+		expect(wrapper.get('[data-test-id="card-badge"]').text()).toBe(text);
+		expect(wrapper.findComponent(ProjectIcon).props('icon')).toEqual(icon);
+	});
+
+	it.each([undefined, null])(
+		'hides the ownership badge when project metadata is %s',
+		async (project) => {
+			const wrapper = await renderComponent(
+				createAgent({ project: project as AgentListItem['project'] }),
+				true,
+			);
+
+			expect(wrapper.find('[data-test-id="card-badge"]').exists()).toBe(false);
+			expect(wrapper.get('[data-test-id="agent-card-name"]').text()).toBe('My Agent');
+		},
+	);
+
+	it('hides the ownership badge on a project card', async () => {
+		const wrapper = await renderComponent(
+			createAgent({ project: { id: 'project-1', name: 'Support Team', type: 'team', icon: null } }),
+		);
+
+		expect(wrapper.find('[data-test-id="card-badge"]').exists()).toBe(false);
+	});
+
 	it('starts a new test from the dedicated flask button', async () => {
 		const wrapper = await renderComponent();
 
@@ -215,6 +287,12 @@ describe('AgentCard', () => {
 		await button.trigger('click');
 
 		expect(wrapper.emitted('new-chat')).toEqual([['agent-1', 'project-1']]);
+	});
+
+	it('keeps the actions menu non-modal', async () => {
+		const wrapper = await renderComponent();
+
+		expect(wrapper.getComponent({ name: 'ActionDropdown' }).props('modal')).toBe(false);
 	});
 
 	it('shows only the favorite toggle when no scopes grant publish or delete', async () => {

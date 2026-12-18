@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ElSelect } from 'element-plus';
 import type { ComponentPublicInstance, PropType, Ref } from 'vue';
-import { computed, inject, nextTick, onMounted, onUpdated, ref, useAttrs } from 'vue';
+import { computed, inject, nextTick, onMounted, onUpdated, ref, useAttrs, useCssModule } from 'vue';
 
 import type { InnerSelectRef, N8nSelectExposed } from './Select.types';
 import type { SelectSize } from '../../types';
@@ -73,6 +73,7 @@ const props = defineProps({
 });
 
 const attrs = useAttrs();
+const $style = useCssModule();
 const innerSelect: Ref<InnerSelectRef | null> = ref(null);
 
 /**
@@ -91,6 +92,7 @@ const syncControlAriaAttributes = () => {
 
 	const input = selectWrapper.querySelector('input[role="combobox"]');
 	if (!input) return;
+	input.classList.add($style.control);
 
 	for (const attribute of ['aria-invalid', 'aria-describedby', 'aria-busy']) {
 		const value = attrs[attribute];
@@ -326,6 +328,8 @@ defineExpose<N8nSelectExposed>({
 </template>
 
 <style lang="scss" module>
+@use '../../css/mixins/input' as input-mixin;
+
 .xlarge {
 	--input--font-size: var(--font-size--md);
 	input {
@@ -337,6 +341,11 @@ defineExpose<N8nSelectExposed>({
 	display: inline-flex;
 	width: 100%;
 	--input--color--background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
+
+	.control[aria-invalid='true'] {
+		@include input-mixin.invalid-variables;
+		border-color: var(--input--border-color);
+	}
 }
 
 .withPrepend {

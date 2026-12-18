@@ -105,6 +105,15 @@ export class DatabaseMetricQueryService {
 		});
 	}
 
+	/** Call only while `ExecutionLedger.isEnabled`, that is once the module bound its writer. */
+	executionLedgerParkedRows(ttlMs: number) {
+		return this.cachedQueries.create({
+			cacheKey: 'metrics:execution-ledger:parked-rows:v1',
+			ttlMs,
+			query: async () => await this.executionLedger.getParkedRowCounts(),
+		});
+	}
+
 	schedulerSnapshot(ttlMs: number) {
 		return this.cachedQueries.create({
 			cacheKey: 'metrics:scheduler:snapshot:v1',

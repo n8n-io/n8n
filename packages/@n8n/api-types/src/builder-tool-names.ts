@@ -456,12 +456,26 @@ export function getExecutionCallAction(
  */
 export function callCarriesInputFiles(toolName: string, args: unknown): boolean {
 	if (!isRecord(args)) return false;
-	if (getExecutionCallAction(toolName, args.action) === 'run') return hasEntries(args.files);
+	const executionAction = getExecutionCallAction(toolName, args.action);
+	if (executionAction === 'run') return hasEntries(args.files);
+	if (executionAction === 'run-step') return itemsCarryFiles(args.mockInput);
+	const resolved = resolveBuilderToolName(toolName);
+	if (
+		resolved === SHARED_BUILDER_TOOL_NAMES.EXECUTE_NODE ||
+		(resolved === WORKFLOW_BUILDER_TOOL_NAMES.NODES && args.action === 'execute')
+	) {
+		return itemsCarryFiles(args.input);
+	}
 	return false;
 }
 
 function hasEntries(value: unknown): boolean {
 	return isRecord(value) && Object.keys(value).length > 0;
+}
+
+/** Whether any input item names files, as in `[{ json, files: { data: fileId } }]`. */
+function itemsCarryFiles(items: unknown): boolean {
+	return Array.isArray(items) && items.some((item) => isRecord(item) && hasEntries(item.files));
 }
 
 /** Whether a stored tool name is the former multi-action workspace tool. */
@@ -509,8 +523,16 @@ export const TOOL_CATALOG_CALL_TOOL_NAME = 'call_tool';
 export function unwrapToolCatalogCall(
 	toolName: string,
 	args: Record<string, unknown>,
-): { toolName: string; args: Record<string, unknown> } {
-	if (toolName !== TOOL_CATALOG_CALL_TOOL_NAME) return { toolName, args };
+): { toolName: string; args: Record<string, unknown> };
+export function unwrapToolCatalogCall(
+	toolName: string,
+	args: unknown,
+): { toolName: string; args: unknown };
+export function unwrapToolCatalogCall(
+	toolName: string,
+	args: unknown,
+): { toolName: string; args: unknown } {
+	if (toolName !== TOOL_CATALOG_CALL_TOOL_NAME || !isRecord(args)) return { toolName, args };
 	const target = args.tool;
 	if (typeof target !== 'string' || !target) return { toolName, args };
 	return { toolName: target, args: parseToolCatalogArguments(args.arguments) };
@@ -518,9 +540,7 @@ export function unwrapToolCatalogCall(
 
 // The SDK accepts only an object for `arguments`, so show nothing for a call it rejects.
 function parseToolCatalogArguments(value: unknown): Record<string, unknown> {
-	const isObject = (v: unknown): v is Record<string, unknown> =>
-		typeof v === 'object' && v !== null && !Array.isArray(v);
-	return isObject(value) ? value : {};
+	return isRecord(value) ? value : {};
 }
 
 /** Returns every former name of a builder tool. */

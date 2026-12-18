@@ -92,7 +92,10 @@ export namespace PubSub {
 		export type SelfHealingFailure = ToCommand<'self-healing-failure'>;
 		export type ReloadAgentsSettings = ToCommand<'reload-agents-settings'>;
 		export type ReloadMcpSettings = ToCommand<'reload-mcp-settings'>;
+		export type ReloadMcpServersSettings = ToCommand<'reload-mcp-servers-settings'>;
 		export type ReloadSkillSyncSettings = ToCommand<'reload-skill-sync-settings'>;
+		export type ReloadKnowledgeCollectionsSettings =
+			ToCommand<'reload-knowledge-collections-settings'>;
 		export type ReloadAiPreferenceSettings = ToCommand<'reload-ai-preference-settings'>;
 		export type CancelTestRun = ToCommand<'cancel-test-run'>;
 		export type CancelCollection = ToCommand<'cancel-collection'>;
@@ -104,6 +107,7 @@ export namespace PubSub {
 		export type AgentTasksChanged = ToCommand<'agent-tasks-changed'>;
 		export type RedactionFloorChanged = ToCommand<'redaction-floor-changed'>;
 		export type ReloadTypeAvailabilityPolicies = ToCommand<'reload-type-availability-policies'>;
+		export type ReloadSoftExcludedNodes = ToCommand<'reload-soft-excluded-nodes'>;
 		export type ReloadExecutionLimits = ToCommand<'reload-execution-limits'>;
 		export type PromotionEnvironmentChanged = ToCommand<'promotion-environment-changed'>;
 	}
@@ -159,7 +163,9 @@ export namespace PubSub {
 		| Commands.SelfHealingFailure
 		| Commands.ReloadAgentsSettings
 		| Commands.ReloadMcpSettings
+		| Commands.ReloadMcpServersSettings
 		| Commands.ReloadSkillSyncSettings
+		| Commands.ReloadKnowledgeCollectionsSettings
 		| Commands.ReloadAiPreferenceSettings
 		| Commands.CancelTestRun
 		| Commands.CancelCollection
@@ -171,6 +177,7 @@ export namespace PubSub {
 		| Commands.AgentTasksChanged
 		| Commands.RedactionFloorChanged
 		| Commands.ReloadTypeAvailabilityPolicies
+		| Commands.ReloadSoftExcludedNodes
 		| Commands.ReloadExecutionLimits
 		| Commands.PromotionEnvironmentChanged;
 

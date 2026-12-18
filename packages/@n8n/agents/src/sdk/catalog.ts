@@ -1,5 +1,7 @@
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
-import { z } from 'zod';
+import { z } from 'zod/v3';
+
+import { createEnvProxyFetch } from '../utils/env-proxy-fetch';
 
 const MODELS_DEV_URL = 'https://models.dev/api.json';
 
@@ -307,8 +309,8 @@ export async function getCachedCatalog(options?: {
 }): Promise<ProviderCatalog | undefined> {
 	if (cachedCatalog) return cachedCatalog;
 
-	// The runtime falls back to the global `fetch` until `modelFetch` is required.
-	catalogFetchPromise ??= fetchProviderCatalog({ fetch: options?.fetch ?? fetch })
+	// Without an injected `fetch`, the download still obeys HTTP(S)_PROXY and NO_PROXY.
+	catalogFetchPromise ??= fetchProviderCatalog({ fetch: options?.fetch ?? createEnvProxyFetch() })
 		.then((c) => {
 			cachedCatalog = c;
 			return c;
@@ -335,10 +337,11 @@ export async function getModelCost(
 	modelId: string,
 	fetch?: typeof globalThis.fetch,
 ): Promise<ModelCost | undefined> {
+	const { provider, model: modelName } = splitModelId(modelId);
+	// Ollama pricing depends on the server. Do not infer a hosted model price.
+	if (provider === 'ollama') return undefined;
 	const catalog = await getCachedCatalog({ fetch });
 	if (!catalog) return undefined;
-
-	const { provider, model: modelName } = splitModelId(modelId);
 
 	return catalog[provider]?.models[modelName]?.cost;
 }

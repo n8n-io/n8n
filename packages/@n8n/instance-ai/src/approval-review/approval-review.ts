@@ -9,11 +9,14 @@ import { instanceAiApprovalAskReasonSchema } from '@n8n/api-types';
 import type { InstanceAiApprovalAskReason, InstanceAiAutoApprovalDecider } from '@n8n/api-types';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
+import { z as z3 } from 'zod/v3';
 import { z } from 'zod';
 
+import { ApprovalJudgeError } from '../errors/approval-judge.error';
 import { createToolRegistry } from '../tool-registry';
 import type { InstanceAiContext, InstanceAiToolRegistry } from '../types';
 import { renderApprovalJudgeAction } from './approval-judge';
+import type { ApprovalJudgeFailure } from './approval-judge';
 import { readPendingApproval, routeApproval } from './pending-approval';
 import type { ApprovalRoute, PendingApproval } from './pending-approval';
 import { runProbe } from './probe-telemetry';
@@ -29,6 +32,8 @@ export interface ApprovalReviewOutcome {
 	reason: string;
 	route: ApprovalRoute;
 	judgeFailed?: boolean;
+	/** The cause, when the judge failed. */
+	judgeFailure?: ApprovalJudgeFailure;
 }
 
 /**
@@ -36,7 +41,10 @@ export interface ApprovalReviewOutcome {
  * shows its card (Manual mode).
  */
 export interface InstanceAiApprovalReviewer {
-	/** The judge's decision for one pending approval. Throws when the judge fails; the card then shows. */
+	/**
+	 * The judge's decision for one pending approval. Throws when the judge fails; the card
+	 * then shows. An `ApprovalJudgeError` gives the cause to the review.
+	 */
 	judge(approval: PendingApproval): Promise<ApprovalJudgeDecision>;
 	/** Receives each reviewed approval before the action runs or the card shows. */
 	onReviewed(approval: PendingApproval, outcome: ApprovalReviewOutcome): void | Promise<void>;
@@ -92,19 +100,28 @@ async function review(
 	try {
 		const judged = await reviewer.judge(approval);
 		return { decision: judged.decision, decidedBy: 'judge', reason: judged.reason, route: 'judge' };
-	} catch {
+	} catch (error) {
 		return {
 			decision: 'ask',
 			decidedBy: 'judge',
 			reason: JUDGE_FAILED_REASON,
 			route: 'judge',
 			judgeFailed: true,
+			judgeFailure: error instanceof ApprovalJudgeError ? error.failure : { reason: 'unknown' },
 		};
 	}
 }
 
 /** The field that carries the reason of a review on the payload of its card. */
 const askReasonFieldSchema = z.object({ askReason: instanceAiApprovalAskReasonSchema.optional() });
+// For tools whose suspend schema is still on zod 3, which cannot compose with zod 4.
+const zod3AskReasonFieldSchema = z3.object({
+	askReason: z3
+		.custom<InstanceAiApprovalAskReason>(
+			(value) => instanceAiApprovalAskReasonSchema.safeParse(value).success,
+		)
+		.optional(),
+});
 
 /** What the card says about a review that asked. */
 function askReasonOf(outcome: ApprovalReviewOutcome): InstanceAiApprovalAskReason {
@@ -135,9 +152,11 @@ function withApprovalReview(tool: BuiltTool, context: ApprovalReviewContext): Bu
 	const { approvalReviewer: reviewer, logger } = context;
 	// The runtime stores only the fields that the suspend schema names, so the schema
 	// must name `askReason`. A JSON Schema is not extended: its card shows no reason.
-	const reviewedSuspendSchema = isZodSchema(suspendSchema)
-		? z.intersection(suspendSchema, askReasonFieldSchema)
-		: undefined;
+	const reviewedSuspendSchema = !isZodSchema(suspendSchema)
+		? undefined
+		: suspendSchema instanceof z.ZodType
+			? z.intersection(suspendSchema, askReasonFieldSchema)
+			: z3.intersection(suspendSchema, zod3AskReasonFieldSchema);
 
 	return {
 		...tool,

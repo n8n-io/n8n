@@ -30,7 +30,9 @@ export class KnowledgeCollectionAgentsController {
 		@Param('collectionId') collectionId: string,
 	): Promise<KnowledgeCollectionAgentDto[]> {
 		const agentIds = await this.catalogService.listAgentIds(req.user, { projectId, collectionId });
-		const agents = await this.agentRepository.findSummariesByIds(agentIds);
+		const agents = await this.agentRepository.findSummariesByIds(agentIds, {
+			includeArchived: false,
+		});
 
 		// Every agent of a collection is in its home project today. When collections
 		// can be shared, filter out the agents of projects that the user cannot see.

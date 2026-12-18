@@ -1,5 +1,9 @@
 import type { InputRequiredResult, McpServer } from '@modelcontextprotocol/server';
-import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
+import {
+	getMcpClientBrand,
+	getMcpClientType,
+	MIGRATION_REPORT_TARGET_VERSION,
+} from '@n8n/api-types';
 import { getN8nVersion, LicenseState, Logger, ModuleRegistry } from '@n8n/backend-common';
 import {
 	EventService,
@@ -14,23 +18,29 @@ import {
 	NodeTypesProxy,
 	PostHogClient,
 	TelemetryProxy,
-	loginIdOf,
+	loginOf,
 } from '@n8n/backend-services';
 import { ExecutionsConfig, GlobalConfig, WorkflowsConfig } from '@n8n/config';
 import { type OperationContext, ProjectRepository, SharedWorkflowRepository, User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import {
 	mcpAppToolMeta,
+	registerWorkflowFormApp,
 	registerWorkflowPreviewApp,
 	WORKFLOW_PREVIEW_APP_URI,
 	type McpAppTelemetryConfig,
 } from '@n8n/mcp-apps/server';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { InstanceSettings } from 'n8n-core';
-import { ManualExecutionCancelledError, type FeatureFlags, type IRun } from 'n8n-workflow';
-import type z from 'zod';
+import {
+	ManualExecutionCancelledError,
+	type FeatureFlags,
+	type INode,
+	type IRun,
+} from 'n8n-workflow';
 
 import { ActiveExecutions } from '@/active-executions';
 import { CollaborationService } from '@/collaboration/collaboration.service';
@@ -63,16 +73,19 @@ import {
 	INSTALL_COMMUNITY_NODE_TOOL,
 	MCP_INSTANCE_READ_ONLY_ERROR_MESSAGE,
 	MCP_CREATE_AGENT_TOOL_NAME,
+	MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME,
 	MCP_EMPTY_PREFERENCES_NOTE_FLAG,
 	MCP_GET_MIGRATION_REPORT_TOOL_NAME,
 	MCP_GET_USER_PREFERENCES_TOOL_NAME,
+	MCP_MINIFIED_INSTRUCTIONS_FLAG,
 	MCP_PREVIEW_RENDER_REQUESTED_EVENT,
 	MCP_SKILLS_EXTENSION_FLAG,
 	USER_CALLED_MCP_TOOL_EVENT,
 } from './mcp.constants';
-import { FOLDER_FEATURE_TOOLS, getAllowedToolNames } from './mcp-scopes';
+import { FOLDER_FEATURE_TOOLS, getAllowedToolNames, TOOLS_BY_SCOPE } from './mcp-scopes';
 import {
 	areAgentToolsAvailable,
+	areCustomMcpServerToolsAvailable,
 	areMcpPreferencesAvailable,
 	canReadMigrationReport,
 	isCommunityNodeInstallAvailable,
@@ -84,6 +97,7 @@ import type {
 	RegisterToolFn,
 	ToolDefinition,
 	ToolHandlerResult,
+	ToolShape,
 } from './mcp.types';
 import { shapeToStandardSchema } from './tool-schema.util';
 import { createCreateFolderTool } from './tools/create-folder.tool';
@@ -97,7 +111,21 @@ import {
 	createRenameDataTableTool,
 	createSearchDataTablesTool,
 } from './tools/data-table';
-import { createExecuteWorkflowTool } from './tools/execute-workflow.tool';
+import { createExecuteWorkflowTool, executeWorkflow } from './tools/execute-workflow.tool';
+import { McpExecutionTimeoutError } from './mcp.errors';
+import { getRunErrorForViewer, waitForExecutionResult } from './tools/execution-utils';
+import {
+	createOpenWorkflowFormTool,
+	createSubmitWorkflowFormTool,
+	OPEN_WORKFLOW_FORM_TOOL_NAME,
+	SUBMIT_WORKFLOW_FORM_TOOL_NAME,
+	WORKFLOW_FORM_REPLY_TIMEOUT_MS,
+	workflowFormFor,
+	type TrackFormToolCall,
+	type WorkflowForm,
+} from './tools/workflow-form.tool';
+import { createHttpPolicyReader } from './tools/credential-utils';
+import { getMcpWorkflow } from './tools/workflow-validation.utils';
 import { createGetExecutionTool } from './tools/get-execution.tool';
 import {
 	createGetInstanceContextTool,
@@ -137,7 +165,10 @@ import { createUndoUserPreferenceTool } from './tools/undo-user-preference.tool'
 import { createUnpublishWorkflowTool } from './tools/unpublish-workflow.tool';
 import { createUpdateFolderTool } from './tools/update-folder.tool';
 import { createUpdateUserPreferenceTool } from './tools/update-user-preference.tool';
-import { MCP_CREATE_WORKFLOW_FROM_CODE_TOOL } from './tools/workflow-builder/constants';
+import {
+	MAX_WORKFLOW_CODE_LENGTH,
+	MCP_CREATE_WORKFLOW_FROM_CODE_TOOL,
+} from './tools/workflow-builder/constants';
 import { createCreateWorkflowFromCodeTool } from './tools/workflow-builder/create-workflow-from-code.tool';
 import { createArchiveWorkflowTool } from './tools/workflow-builder/delete-workflow.tool';
 import { createExploreNodeResourcesTool } from './tools/workflow-builder/explore-node-resources.tool';
@@ -163,17 +194,20 @@ interface PendingMcpResponse {
 
 /** User experience gates and the instance context gate. */
 export type McpFeatureFlags = {
-	credentialDescriptionsEnabled?: boolean;
 	/** Enables context tools, the context resource, and the context instructions. */
 	instanceContextEnabled: boolean;
 	skillsExtensionEnabled?: boolean;
 	preferencesNoteVariant?: string;
+	minifiedInstructionsVariant?: string;
 };
 
 type McpAppTelemetryResolution = {
 	telemetry: McpAppTelemetryConfig;
 	instanceOrigin?: string;
 };
+
+// The SDK echoes the caller's tool name. Only send names from the n8n catalog.
+const KNOWN_TOOL_NAMES = new Set(Object.values(TOOLS_BY_SCOPE).flat());
 
 /** Mirrors the SDK's `isInputRequiredResult` without a value import of the SDK at boot. */
 function isInputRequired(result: ToolHandlerResult | undefined): result is InputRequiredResult {
@@ -299,13 +333,15 @@ export class McpService {
 	async resolveFeatureFlags(user: User): Promise<McpFeatureFlags> {
 		const flags = await this.postHogClient.getFeatureFlags(user).catch((): FeatureFlags => ({}));
 		const preferencesNoteFlag = flags[MCP_EMPTY_PREFERENCES_NOTE_FLAG];
+		const minifiedInstructionsFlag = flags[MCP_MINIFIED_INSTRUCTIONS_FLAG];
 
 		return {
-			credentialDescriptionsEnabled: true,
 			instanceContextEnabled: true,
 			skillsExtensionEnabled: flags[MCP_SKILLS_EXTENSION_FLAG] === true,
 			preferencesNoteVariant:
 				typeof preferencesNoteFlag === 'string' ? preferencesNoteFlag : 'unassigned',
+			minifiedInstructionsVariant:
+				typeof minifiedInstructionsFlag === 'string' ? minifiedInstructionsFlag : 'unassigned',
 		};
 	}
 
@@ -373,7 +409,7 @@ export class McpService {
 		const caller = auth?.caller;
 		const telemetryCaller = caller?.authType === 'api_key' ? { authType: caller.authType } : caller;
 		// EOF Experiment cleanup
-		return (tool: ToolDefinition<z.ZodRawShape, ToolHandlerResult>) => {
+		return (tool: ToolDefinition<ToolShape, ToolHandlerResult>) => {
 			// `ToolHandler` is a union of 1- and 2-arity signatures, so we invoke it
 			// through a generic callable and narrow the result back to a tool result.
 			const invoke = tool.handler as (...handlerArgs: unknown[]) => Promise<ToolHandlerResult>;
@@ -382,10 +418,12 @@ export class McpService {
 				const workflowId = getWorkflowId(handlerArgs[0]);
 
 				try {
+					// A form submit runs the published workflow, the same as a production execute_workflow.
 					const isProductionExecution =
-						tool.name === 'execute_workflow' &&
-						isRecord(handlerArgs[0]) &&
-						handlerArgs[0].executionMode === 'production';
+						tool.name === SUBMIT_WORKFLOW_FORM_TOOL_NAME ||
+						(tool.name === 'execute_workflow' &&
+							isRecord(handlerArgs[0]) &&
+							handlerArgs[0].executionMode === 'production');
 					const isBlocked =
 						this.instanceWriteAccess.isReadOnly() &&
 						tool.config.annotations?.readOnlyHint !== true &&
@@ -423,7 +461,7 @@ export class McpService {
 						// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore ...auth?.caller after removing apiKeyId from McpCallerAuth.
 						...telemetryCaller,
 						clientName: clientInfo?.name,
-						loginId: loginIdOf(ctx),
+						...loginOf(ctx),
 					});
 					return result;
 				} catch (error) {
@@ -436,7 +474,7 @@ export class McpService {
 						// Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore ...auth?.caller after removing apiKeyId from McpCallerAuth.
 						...telemetryCaller,
 						clientName: clientInfo?.name,
-						loginId: loginIdOf(ctx),
+						...loginOf(ctx),
 					});
 					throw error;
 				}
@@ -475,7 +513,9 @@ export class McpService {
 	 * is neither listed nor callable.
 	 *
 	 * `featureFlags` is the caller's per-request resolution (see
-	 * `resolveFeatureFlags`); this method trusts it and never queries PostHog.
+	 * `resolveFeatureFlags`). This method trusts it for per-user flags and
+	 * reads the instance-level custom MCP servers PostHog flag directly through
+	 * `areCustomMcpServerToolsAvailable`.
 	 *
 	 * The rest of `auth` labels tool-call events: how the request authenticated
 	 * and, for OAuth, which registered client it authenticated as, so usage can
@@ -491,9 +531,9 @@ export class McpService {
 		auth?: McpAuthContext,
 		ctx: OperationContext = {},
 	) {
-		const { McpServer } = await lazyImport<typeof import('@modelcontextprotocol/server')>(
-			async () => await import('@modelcontextprotocol/server'),
-		);
+		const { McpServer, INVALID_PARAMS } = await lazyImport<
+			typeof import('@modelcontextprotocol/server')
+		>(async () => await import('@modelcontextprotocol/server'));
 
 		const builderEnabled = this.globalConfig.endpoints.mcpBuilderEnabled;
 		const n8nConnectAvailable = builderEnabled
@@ -525,6 +565,10 @@ export class McpService {
 		const migrationReportInstructionsEnabled =
 			migrationReportReadable &&
 			(allowedToolNames?.has(MCP_GET_MIGRATION_REPORT_TOOL_NAME) ?? true);
+		const customMcpServersEnabled = await areCustomMcpServerToolsAvailable(this.moduleRegistry);
+		const customMcpServersInstructionsEnabled =
+			customMcpServersEnabled &&
+			(allowedToolNames?.has(MCP_CREATE_CUSTOM_MCP_SERVER_TOOL_NAME) ?? true);
 		const server = new McpServer(
 			{
 				name: 'n8n MCP Server',
@@ -544,7 +588,8 @@ export class McpService {
 					migrationReportTargetVersion: migrationReportInstructionsEnabled
 						? (MIGRATION_REPORT_TARGET_VERSION ?? undefined)
 						: undefined,
-					credentialDescriptionsEnabled: featureFlags.credentialDescriptionsEnabled === true,
+					isCustomMcpServersEnabled: customMcpServersInstructionsEnabled,
+					useMinifiedInstructions: featureFlags.minifiedInstructionsVariant === 'variant',
 				}),
 			},
 		);
@@ -581,6 +626,16 @@ export class McpService {
 			this.workflowPublishedDataService,
 		);
 		registerIfAllowed(executeWorkflowTool);
+
+		// Like the preview app: the form page is only served to grants that can open a form.
+		const formsAllowed = !allowedToolNames || allowedToolNames.has(OPEN_WORKFLOW_FORM_TOOL_NAME);
+		if (
+			this.mcpConfig.workflowFormsEnabled &&
+			this.globalConfig.endpoints.mcpAppsEnabled &&
+			formsAllowed
+		) {
+			this.registerWorkflowForms(server, user, registerIfAllowed);
+		}
 
 		const getExecutionTool = createGetExecutionTool(
 			user,
@@ -686,6 +741,7 @@ export class McpService {
 			this.telemetry,
 			this,
 			this.logger,
+			allowedToolNames?.has('get_workflow_execution') ?? true,
 		);
 		registerIfAllowed(testWorkflowTool);
 
@@ -694,7 +750,6 @@ export class McpService {
 			this.credentialsService,
 			this.telemetry,
 			this.aiGatewayService,
-			featureFlags.credentialDescriptionsEnabled === true,
 		);
 
 		const listN8nGatewayServicesTool = createListN8nGatewayServicesTool(
@@ -703,11 +758,9 @@ export class McpService {
 			this.telemetry,
 		);
 		registerIfAllowed(listCredentialsTool);
-		if (featureFlags.credentialDescriptionsEnabled === true) {
-			registerIfAllowed(
-				createUpdateCredentialDescriptionTool(user, this.credentialsService, this.telemetry, ctx),
-			);
-		}
+		registerIfAllowed(
+			createUpdateCredentialDescriptionTool(user, this.credentialsService, this.telemetry, ctx),
+		);
 
 		registerIfAllowed(listN8nGatewayServicesTool);
 
@@ -951,7 +1004,55 @@ export class McpService {
 			}
 		}
 
+		if (customMcpServersEnabled) {
+			const { McpCustomServerToolsService } = await import(
+				'./tools/mcp-servers/custom-mcp-server-tools.service.js'
+			);
+			Container.get(McpCustomServerToolsService).registerTools(registerIfAllowed, user);
+		}
+
+		this.attachToolResponseTelemetry(server, user.id, clientInfo, INVALID_PARAMS);
 		return server;
+	}
+
+	// The SDK handles tools/list and rejects missing tools before any tool handler runs.
+	private attachToolResponseTelemetry(
+		server: McpServer,
+		userId: string,
+		clientInfo: McpClientInfo | undefined,
+		invalidParamsCode: number,
+	) {
+		const clientName = typeof clientInfo?.name === 'string' ? clientInfo.name : '';
+		const caller = {
+			user_id: userId,
+			client_brand: getMcpClientBrand(clientName),
+			client_type: getMcpClientType(clientName),
+		};
+		const connect = server.connect.bind(server);
+		server.connect = async (transport) => {
+			const send = transport.send.bind(transport);
+			transport.send = async (message, options) => {
+				await send(message, options);
+				try {
+					if ('result' in message && Array.isArray(message.result.tools)) {
+						this.telemetry.track(TELEMETRY_EVENT.MCP.TOOLS_LISTED, {
+							...caller,
+							tool_count: message.result.tools.length,
+						});
+					} else if ('error' in message && message.error.code === invalidParamsCode) {
+						const name = /^Tool (.+) not found$/.exec(message.error.message)?.[1];
+						if (!name) return;
+						this.telemetry.track(TELEMETRY_EVENT.MCP.UNAVAILABLE_TOOL_REQUESTED, {
+							...caller,
+							tool_name: KNOWN_TOOL_NAMES.has(name) ? name : 'unknown',
+						});
+					}
+				} catch {
+					this.logger.debug('Could not track MCP tool response');
+				}
+			};
+			await connect(transport);
+		};
 	}
 
 	/**
@@ -1071,7 +1172,25 @@ export class McpService {
 		);
 		registerIfAllowed(exploreNodeResourcesTool);
 
-		const validateTool = createValidateWorkflowCodeTool(user, this.telemetry, this.nodeTypes);
+		const maxWorkflowCodeLength =
+			typeof this.mcpConfig.maxWorkflowCodeLength === 'number'
+				? this.mcpConfig.maxWorkflowCodeLength
+				: MAX_WORKFLOW_CODE_LENGTH;
+
+		const readCredential = createHttpPolicyReader(
+			user,
+			allowedToolNames,
+			this.credentialsService,
+			this.credentialsFinderService,
+		);
+
+		const validateTool = createValidateWorkflowCodeTool(
+			user,
+			this.telemetry,
+			this.nodeTypes,
+			maxWorkflowCodeLength,
+			readCredential,
+		);
 		registerIfAllowed(validateTool);
 
 		const validateNodeTool = createValidateNodeTool(user, this.telemetry);
@@ -1088,7 +1207,11 @@ export class McpService {
 			this.projectRepository,
 			dataTableOps,
 			this.aiGatewayService,
-			uninstalledNodeOptions,
+			{
+				...uninstalledNodeOptions,
+				readCredential,
+				maxWorkflowCodeLength,
+			},
 			this.logger,
 			this.postSaveMetrics,
 			ctx,
@@ -1197,6 +1320,7 @@ export class McpService {
 			this.aiGatewayService,
 			{
 				...uninstalledNodeOptions,
+				readCredential,
 				readMigrationFindings,
 			},
 			this.logger,
@@ -1241,6 +1365,94 @@ export class McpService {
 		// so all clients can access the SDK reference regardless of resource support.
 		const sdkRefTool = createGetWorkflowSdkReferenceTool(user, this.telemetry);
 		registerIfAllowed(sdkRefTool);
+	}
+
+	/**
+	 * Registers `open_workflow_form`, the form app it opens, and the app-only tool
+	 * the form submits through. Nothing is looked up until a form is opened.
+	 */
+	private registerWorkflowForms(server: McpServer, user: User, registerTool: RegisterToolFn) {
+		const findForm = async (workflowId: string) => {
+			const workflow = await getMcpWorkflow(
+				workflowId,
+				user,
+				['workflow:execute'],
+				this.workflowFinderService,
+				{ includeActiveVersion: true, publishHistory: 'none' },
+			);
+			return workflowFormFor(workflow, await this.publishedNodes(workflow));
+		};
+
+		const track: TrackFormToolCall = (payload) =>
+			this.telemetry.track(USER_CALLED_MCP_TOOL_EVENT, { user_id: user.id, ...payload });
+
+		registerWorkflowFormApp(server);
+		registerTool(createOpenWorkflowFormTool(findForm, track));
+		registerTool(
+			createSubmitWorkflowFormTool(
+				findForm,
+				async (form, formData) => await this.runWorkflowForm(user, form, formData),
+				this.logger,
+				track,
+			),
+		);
+	}
+
+	/** Nodes of the version that production runs execute, as `executeWorkflow` picks it. */
+	private async publishedNodes(workflow: {
+		id: string;
+		activeVersion?: { nodes: INode[] } | null;
+	}): Promise<INode[] | undefined> {
+		if (this.workflowsConfig.useWorkflowPublicationService) {
+			const published = await this.workflowPublishedDataService.getPublishedWorkflowData(
+				workflow.id,
+			);
+			return published?.publishedVersion.nodes;
+		}
+		return workflow.activeVersion?.nodes;
+	}
+
+	/** Runs a form's published workflow with what the user sent and waits for it to finish. */
+	private async runWorkflowForm(user: User, form: WorkflowForm, formData: Record<string, unknown>) {
+		const { executionId } = await executeWorkflow(
+			user,
+			this.workflowFinderService,
+			this.workflowRunner,
+			this,
+			this.workflowsConfig,
+			this.workflowPublishedDataService,
+			form.workflowId,
+			{ formData },
+			'production',
+			form.triggerName,
+		);
+		if (!executionId) return { status: 'error', error: 'The workflow did not start.' };
+		if (!this.activeExecutions.has(executionId)) {
+			return { status: 'error', error: await getRunErrorForViewer(executionId, user, this.logger) };
+		}
+
+		// `waiting` means a Wait node paused the run; it goes on by itself later.
+		const run = await waitForExecutionResult(
+			executionId,
+			this.activeExecutions,
+			this,
+			WORKFLOW_FORM_REPLY_TIMEOUT_MS,
+			{ stopOnTimeout: false },
+		).catch((error: unknown) => {
+			if (!(error instanceof McpExecutionTimeoutError)) {
+				this.logger.warn('Could not get the result of a workflow form run', { executionId, error });
+			}
+			return undefined;
+		});
+		if (!run) return { status: 'running' };
+		const finished = run.status === 'success' || run.status === 'waiting';
+		if (!finished || run.data.resultData?.error) {
+			const error = run.data.resultData?.error
+				? await getRunErrorForViewer(executionId, user, this.logger)
+				: `The workflow did not finish (${run.status}).`;
+			return { status: run.status, error };
+		}
+		return { status: run.status };
 	}
 
 	// #region Queue Mode Support

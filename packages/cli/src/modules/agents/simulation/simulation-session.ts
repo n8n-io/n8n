@@ -37,6 +37,7 @@ import type {
 	SimulationWorld,
 	WebSearchArgs,
 } from './tool-simulation.contracts';
+import { WEB_SEARCH_TOOL_NAME } from '../tools/built-in-tool-names';
 
 // Built-ins that only touch n8n or the sandbox: they run and get no route. `call_tool` is
 // missing on purpose: the interceptor sees the dispatched tool, so a bare `call_tool` stays blocked.
@@ -73,8 +74,6 @@ const LOCAL_TOOL_NAMES: ReadonlySet<string> = new Set([
 	'workspace_list_processes',
 	'workspace_kill_process',
 ]);
-
-const WEB_SEARCH_TOOL_NAME = 'web_search';
 
 /** Decisions nobody takes (an aborted call, for example) are dropped oldest first past this. */
 const MAX_PENDING_DECISIONS = 500;
@@ -134,6 +133,8 @@ interface ActiveToolCall {
 	actionMode: ToolActionMode;
 	blocked?: ToolCallSimulation;
 	readThrough?: boolean;
+	/** Aborts when the run stops. */
+	signal?: AbortSignal;
 }
 
 type ToolClassification =
@@ -185,9 +186,14 @@ export class SimulationSession {
 
 	private readonly decisions = new Map<string, ToolCallSimulation>();
 
+	/** Calls of built-in local tools, kept apart so a call with no decision is never taken for one. */
+	private readonly localCalls = new Set<string>();
+
 	private readonly heldActions = new Map<string, HeldActionDescriptor>();
 
 	private readonly committingActions = new Set<string>();
+
+	private admittedTurnCount = 0;
 
 	constructor(init: SimulationSessionInit) {
 		this.testChatId = init.testChatId;
@@ -203,6 +209,12 @@ export class SimulationSession {
 	/** Store that this chat is a test chat before the turn runs, so a later turn never runs live. */
 	async markTestChat(): Promise<void> {
 		await this.markTestChatFn?.();
+		this.admittedTurnCount++;
+	}
+
+	/** The number of turns that stored the marker. A turn that fails before that never ran. */
+	admittedTurns(): number {
+		return this.admittedTurnCount;
 	}
 
 	get runtimeCacheKey(): string {
@@ -231,6 +243,19 @@ export class SimulationSession {
 		const decision = this.decisions.get(toolCallId);
 		this.decisions.delete(toolCallId);
 		return decision;
+	}
+
+	private recordLocalCall(toolCallId: string): void {
+		this.localCalls.add(toolCallId);
+		if (this.localCalls.size > MAX_PENDING_DECISIONS) {
+			const oldest = this.localCalls.values().next().value;
+			if (oldest !== undefined) this.localCalls.delete(oldest);
+		}
+	}
+
+	/** True once for a call of a built-in local tool that this session let run. */
+	takeLocalCall(toolCallId: string): boolean {
+		return this.localCalls.delete(toolCallId);
 	}
 
 	private recordHeldAction(action: HeldActionDescriptor): void {
@@ -299,9 +324,15 @@ export class SimulationSession {
 		this.committingActions.delete(actionId);
 	}
 
-	readonly interceptor: ToolCallInterceptor = async ({ tool, toolCallId, input }, run) => {
+	readonly interceptor: ToolCallInterceptor = async (
+		{ tool, toolCallId, input, abortSignal },
+		run,
+	) => {
 		const classification = classifyTool(tool);
-		if (classification.type === 'local') return await run();
+		if (classification.type === 'local') {
+			this.recordLocalCall(toolCallId);
+			return await run();
+		}
 
 		const preflight = this.preflight(classification);
 		if (preflight) {
@@ -317,6 +348,7 @@ export class SimulationSession {
 			evidence: new Set(),
 			actionMode,
 			readThrough: this.allowReadThrough && actionMode === 'read_through',
+			...(abortSignal ? { signal: abortSignal } : {}),
 		};
 		let output: unknown;
 		try {
@@ -363,8 +395,15 @@ export class SimulationSession {
 			webSearch: this.webSearch,
 			disableProviderTools: true,
 			configureToolAdditionalData: (additionalData, context) => {
+				const { world } = this;
 				additionalData.credentialsHelper = new TestRunCredentialsHelper(
 					additionalData.credentialsHelper,
+					world?.credentialValues
+						? async (credentialType) => {
+								const signal = this.activeCalls.getStore()?.signal;
+								return await world.credentialValues?.(credentialType, signal ? { signal } : {});
+							}
+						: undefined,
 				);
 				additionalData.evalLlmMockHandler = this.createHttpHandler(context.toolName);
 				additionalData.evalNodeMockHandler = this.nodeGuard;

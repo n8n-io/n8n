@@ -1,4 +1,5 @@
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	AgentToolPort,
 	type AgentToolCaller,
@@ -9,14 +10,15 @@ import {
 	type AgentToolRunOptions,
 	type AgentToolRunResult,
 } from '@n8n/backend-module-mcp-servers';
-import type { User } from '@n8n/db';
+import { UserRepository, type OperationContext, type User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
-import { UserError } from '@n8n/errors';
+import { ForbiddenError, UserError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import type { Agent } from '@/modules/agents/entities/agent.entity';
 import type { AgentExecutionStreamChunk } from '@/modules/agents/types/agent-steering';
+import { CredentialsService } from '@/credentials/credentials.service';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 const MCP_SERVER_AGENT_INTEGRATION_TYPE = 'mcp_server';
@@ -34,6 +36,14 @@ type RunServices = Awaited<ReturnType<typeof runServices>>;
 
 type RunAnswer = { status: 'success'; text: string } | { status: 'error'; message: string | null };
 
+type RunRequest = { projectId: string; agentId: string; message: string; sessionId?: string };
+
+type StartedRun = { stream: AsyncGenerator<AgentExecutionStreamChunk>; threadId: string };
+
+type DraftNotStarted =
+	| { status: 'refused'; reason: 'not_found' }
+	| { status: 'error'; message: string };
+
 async function runServices() {
 	const [
 		{ AgentExecutionOrchestratorService },
@@ -42,6 +52,9 @@ async function runServices() {
 		{ hashAgentSandboxPrincipal },
 		{ SESSION_STOPPED_REASON },
 		{ N8nMemory },
+		{ draftChatMemoryResourceId },
+		{ AgentTestRunService },
+		{ createAgentCredentialProvider },
 	] = await Promise.all([
 		import('@/modules/agents/agent-execution-orchestrator.service.js'),
 		import('@/modules/agents/agent-execution.service.js'),
@@ -49,12 +62,18 @@ async function runServices() {
 		import('@/modules/agents/agent-sandbox-principal.js'),
 		import('@/modules/agents/agent-session-stop-reason.js'),
 		import('@/modules/agents/integrations/n8n-memory.js'),
+		import('@/modules/agents/utils/agent-memory-scope.js'),
+		import('@/modules/agents/agent-test-run.service.js'),
+		import('@/modules/agents/utils/agent-credential-provider.js'),
 	]);
 	return {
 		orchestrator: Container.get(AgentExecutionOrchestratorService),
 		executions: Container.get(AgentExecutionService),
 		chatExecution: Container.get(AgentChatExecutionService),
 		memory: Container.get(N8nMemory),
+		testRuns: Container.get(AgentTestRunService),
+		createAgentCredentialProvider,
+		draftChatMemoryResourceId,
 		hashAgentSandboxPrincipal,
 		SESSION_STOPPED_REASON,
 	};
@@ -90,6 +109,8 @@ export class AgentToolAdapter extends AgentToolPort {
 	constructor(
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly logger: Logger,
+		private readonly users: UserRepository,
+		private readonly credentials: CredentialsService,
 	) {
 		super();
 	}
@@ -98,10 +119,10 @@ export class AgentToolAdapter extends AgentToolPort {
 		return await userHasScopes(user, ['agent:list', 'agent:execute'], false, { projectId });
 	}
 
-	async list(projectId: string): Promise<AgentToolListItem[]> {
+	async list(projectId: string, ctx?: OperationContext): Promise<AgentToolListItem[]> {
 		if (!this.agentsEnabled()) return [];
 		const { agents, runRequiresApproval } = await agentServices();
-		const projectAgents = await agents.findByProjectId(projectId);
+		const projectAgents = await agents.findByProjectId(projectId, ctx);
 		return projectAgents
 			.filter((agent) => !agent.isArchived)
 			.map((agent) => ({
@@ -116,11 +137,11 @@ export class AgentToolAdapter extends AgentToolPort {
 	async describe(
 		projectId: string,
 		agentId: string,
-		options?: { allowDraft?: boolean },
+		options?: { allowDraft?: boolean; ctx?: OperationContext },
 	): Promise<AgentToolDescription> {
 		if (!this.agentsEnabled()) return { callable: false, reason: 'agents_disabled' };
 		const { agents, runRequiresApproval } = await agentServices();
-		const agent = await agents.findById(agentId);
+		const agent = await agents.findById(agentId, undefined, options?.ctx);
 		if (!agent || agent.isArchived) return { callable: false, reason: 'not_found' };
 		if (agent.projectId !== projectId) return { callable: false, reason: 'moved' };
 		const published = publishedConfig(agent);
@@ -132,6 +153,18 @@ export class AgentToolAdapter extends AgentToolPort {
 			name: agent.name,
 			description: (published ?? agent.schema)?.description || null,
 		};
+	}
+
+	async publishedVersionIds(
+		projectId: string,
+		agentIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string | null>> {
+		if (!this.agentsEnabled()) return new Map(agentIds.map((id) => [id, null]));
+		const { agents } = await agentServices();
+		const projectAgents = await agents.findByProjectId(projectId, ctx);
+		const versions = new Map(projectAgents.map((agent) => [agent.id, agent.activeVersionId]));
+		return new Map(agentIds.map((id) => [id, versions.get(id) ?? null]));
 	}
 
 	async inspect(projectId: string, agentId: string, user: User): Promise<AgentToolInspection> {
@@ -149,36 +182,45 @@ export class AgentToolAdapter extends AgentToolPort {
 		agentId: string,
 		{ message, sessionId }: AgentToolRunInput,
 		caller: AgentToolCaller,
-		{ waitMs, maxRunMs }: AgentToolRunOptions,
+		{ waitMs, maxRunMs, onHardStop, draft }: AgentToolRunOptions,
 	): Promise<AgentToolRunResult> {
-		const described = await this.describe(projectId, agentId);
+		const described = await this.describe(projectId, agentId, { allowDraft: draft });
 		if (!described.callable) return { status: 'refused', reason: described.reason };
 
 		const services = await runServices();
-		const resourceId = `mcp-server:${caller.serverId}:user:${caller.userId}`;
-		const continued =
-			sessionId !== undefined &&
-			(await this.ownsSession(services, { sessionId, projectId, agentId, resourceId }));
-		const threadId = continued ? sessionId : `${agentId}:mcp-server:${randomUUID()}`;
 		const controller = new AbortController();
-		const stream = services.orchestrator.executeForChatPublished({
-			agentId,
-			projectId,
-			message,
-			memory: { threadId, resourceId },
-			sessionMode: continued ? 'existing' : 'new',
-			integrationType: MCP_SERVER_AGENT_INTEGRATION_TYPE,
-			allowBackgroundTasks: false,
-			episodicScope: { disabled: true },
-			sandboxPrincipalHash: services.hashAgentSandboxPrincipal({
-				type: 'project-session',
-				projectId,
-				sessionId: resourceId,
-			}),
-			abortSignal: controller.signal,
-		});
+		const started = draft
+			? await this.startDraft(
+					services,
+					{ projectId, agentId, message, sessionId },
+					caller,
+					controller,
+				)
+			: await this.startPublished(
+					services,
+					{ projectId, agentId, message, sessionId },
+					caller,
+					controller,
+				);
+		if ('status' in started) {
+			return started.status === 'refused'
+				? started
+				: { ...started, sessionId: sessionId ?? '', finished: Promise.resolve() };
+		}
+		const { stream, threadId } = started;
+		const startedAt = Date.now();
 
-		const hardStop = setTimeout(() => controller.abort(services.SESSION_STOPPED_REASON), maxRunMs);
+		const hardStop = setTimeout(() => {
+			controller.abort(services.SESSION_STOPPED_REASON);
+			// Telemetry only. A throw in a timer is an uncaught exception on main.
+			try {
+				onHardStop?.(Math.max(0, Date.now() - startedAt));
+			} catch (error) {
+				this.logger.warn('Could not record the hard stop of an agent tool run', {
+					error: ensureError(error).message,
+				});
+			}
+		}, maxRunMs);
 		const outcome = this.readAnswer(stream, async () => {
 			const execution = await services.executions.findLatestSuspendedRun(threadId);
 			if (execution) {
@@ -195,6 +237,96 @@ export class AgentToolAdapter extends AgentToolPort {
 		return settled === 'running'
 			? { status: 'running', sessionId: threadId, finished }
 			: { ...settled, sessionId: threadId, finished };
+	}
+
+	/** The published agent, in its own memory scope for each server and person. */
+	private async startPublished(
+		services: RunServices,
+		{ projectId, agentId, message, sessionId }: RunRequest,
+		caller: AgentToolCaller,
+		controller: AbortController,
+	): Promise<StartedRun> {
+		const resourceId = `mcp-server:${caller.serverId}:user:${caller.userId}`;
+		const continued =
+			sessionId !== undefined &&
+			(await this.ownsSession(services, { sessionId, projectId, agentId, resourceId }));
+		const threadId = continued ? sessionId : `${agentId}:mcp-server:${randomUUID()}`;
+		const stream = services.orchestrator.executeForChatPublished({
+			agentId,
+			projectId,
+			message,
+			memory: { threadId, resourceId },
+			sessionMode: continued ? 'existing' : 'new',
+			integrationType: MCP_SERVER_AGENT_INTEGRATION_TYPE,
+			allowBackgroundTasks: false,
+			episodicScope: { disabled: true },
+			sandboxPrincipalHash: services.hashAgentSandboxPrincipal({
+				type: 'project-session',
+				projectId,
+				sessionId: resourceId,
+			}),
+			abortSignal: controller.signal,
+		});
+		return { stream, threadId };
+	}
+
+	/**
+	 * The draft of the agent, as the test chat of the agent runs it: as the person who calls, in
+	 * the draft memory scope of that person, after the same checks. The preview URL of a server
+	 * uses it.
+	 */
+	private async startDraft(
+		services: RunServices,
+		{ projectId, agentId, message, sessionId }: RunRequest,
+		caller: AgentToolCaller,
+		controller: AbortController,
+	): Promise<StartedRun | DraftNotStarted> {
+		const user = await this.users.findByIdWithRole(caller.userId);
+		if (!user || user.disabled) return { status: 'refused', reason: 'not_found' };
+		const credentialProvider = services.createAgentCredentialProvider(
+			this.credentials,
+			projectId,
+			user,
+		);
+		const prepare = async (requested: string | undefined) =>
+			await services.testRuns.prepareDraftRun({
+				agentId,
+				projectId,
+				user,
+				sessionId: requested,
+				credentialProvider,
+			});
+		let prepared: Awaited<ReturnType<typeof prepare>>;
+		try {
+			prepared = await prepare(sessionId);
+			// The session check runs before the agent, so a new session has no side effects.
+			if (prepared.status === 'session_not_found') prepared = await prepare(undefined);
+		} catch (error) {
+			if (error instanceof ForbiddenError) return { status: 'error', message: error.message };
+			throw error;
+		}
+		if (prepared.status === 'agent_misconfigured') {
+			return {
+				status: 'error',
+				message: `The agent is not ready to run. Finish its configuration: ${prepared.missing.join(', ')}.`,
+			};
+		}
+		if (prepared.status !== 'ready') return { status: 'refused', reason: 'not_found' };
+		const stream = services.orchestrator.executeForChat({
+			agentId,
+			projectId,
+			message,
+			user,
+			source: MCP_SERVER_AGENT_INTEGRATION_TYPE,
+			memory: {
+				threadId: prepared.sessionId,
+				resourceId: services.draftChatMemoryResourceId(user.id),
+			},
+			sessionMode: prepared.sessionMode,
+			allowBackgroundTasks: false,
+			abortSignal: controller.signal,
+		});
+		return { stream, threadId: prepared.sessionId };
 	}
 
 	private async ownsSession(

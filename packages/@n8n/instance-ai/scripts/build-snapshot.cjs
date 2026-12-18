@@ -219,9 +219,7 @@ async function main() {
 
 	const daytona = new Daytona({ apiKey, apiUrl });
 	const baseImage = process.env.SANDBOX_IMAGE || undefined;
-	const manager = new SnapshotManager(baseImage, consoleLogger, version, {
-		packWorkspacePackages: true,
-	});
+	const manager = new SnapshotManager(baseImage, consoleLogger, version);
 	if (isImageVerification(argv)) {
 		await verifyImage(daytona, await manager.ensureImage());
 		return;

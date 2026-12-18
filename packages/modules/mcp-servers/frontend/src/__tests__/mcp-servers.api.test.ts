@@ -5,10 +5,16 @@ import {
 	checkMcpServerSlug,
 	draftTool,
 	draftWorkflowTool,
+	getMcpServerChangeset,
 	getMcpServerPublicShare,
 	getMcpServerShare,
+	getMcpServersSettings,
 	getToolDetail,
 	listMcpServerToolCalls,
+	publishMcpServer,
+	revertMcpServer,
+	trackMcpServerPublicShareClick,
+	updateMcpServersSettings,
 } from '../mcp-servers.api';
 
 const makeRestApiRequest = vi.hoisted(() => vi.fn());
@@ -116,11 +122,37 @@ describe('tool draft request', () => {
 	});
 });
 
+describe('settings requests', () => {
+	it('reads and updates /mcp-servers/settings', async () => {
+		await getMcpServersSettings(context);
+		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'GET', '/mcp-servers/settings');
+
+		await updateMcpServersSettings(context, { enabled: false });
+		expect(makeRestApiRequest).toHaveBeenCalledWith(context, 'PUT', '/mcp-servers/settings', {
+			enabled: false,
+		});
+	});
+	it('posts signed-out share page clicks to the public click endpoint', async () => {
+		await trackMcpServerPublicShareClick(context, 'sales-tools', {
+			client: 'cursor',
+			method: 'deep_link',
+		});
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'POST',
+			'/mcp-servers/share/sales-tools/public/click',
+			{ client: 'cursor', method: 'deep_link' },
+		);
+	});
+});
+
 describe('tool call log request', () => {
 	it('sends only defined filter, sort, and pagination parameters', async () => {
 		await listMcpServerToolCalls(context, 'project-1', 'server-1', {
 			toolName: 'get_pipeline',
 			status: 'error',
+			target: 'preview',
 			sortBy: 'durationMs',
 			sortDirection: 'asc',
 			limit: 25,
@@ -134,11 +166,51 @@ describe('tool call log request', () => {
 			{
 				toolName: 'get_pipeline',
 				status: 'error',
+				target: 'preview',
 				sortBy: 'durationMs',
 				sortDirection: 'asc',
 				limit: 25,
 				offset: 0,
 			},
+		);
+	});
+});
+
+describe('publish requests', () => {
+	it('loads the changeset of the draft', async () => {
+		await getMcpServerChangeset(context, 'proj-1', 'srv-1');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'GET',
+			'/projects/proj-1/mcp-servers/srv-1/changeset',
+		);
+	});
+
+	it('reverts only the draft version that the builder confirmed', async () => {
+		await revertMcpServer(context, 'proj-1', 'srv-1', 'draft-1');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'POST',
+			'/projects/proj-1/mcp-servers/srv-1/revert?draftVersionId=draft-1',
+		);
+	});
+
+	it('publishes the draft version that the dialog showed', async () => {
+		const body = {
+			draftVersionId: '0198a7a4-0000-7000-8000-00000000d1af',
+			versionName: 'Add a',
+			description: 'Added: a',
+		};
+
+		await publishMcpServer(context, 'proj-1', 'srv-1', body);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'POST',
+			'/projects/proj-1/mcp-servers/srv-1/publish',
+			body,
 		);
 	});
 });

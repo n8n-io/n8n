@@ -4,13 +4,7 @@ import { NodeApiError, NodeOperationError, requestPath } from 'n8n-workflow';
 
 import { updateDisplayOptions } from '@utils/utilities';
 
-import {
-	nextCloudApiRequest,
-	outputPath,
-	readMultistatus,
-	readProps,
-	webDavPath,
-} from '../../GenericFunctions';
+import { nextCloudApiRequest, outputPath, readItem, webDavPath } from '../../GenericFunctions';
 
 const properties: INodeProperties[] = [
 	{
@@ -77,11 +71,6 @@ const displayOptions = {
 
 export const description = updateDisplayOptions(displayOptions, properties);
 
-const PROPFIND_BODY = `<?xml version="1.0"?>
-<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
-  <d:prop><oc:fileid/><d:getetag/><d:getlastmodified/><d:getcontentlength/><d:getcontenttype/></d:prop>
-</d:propfind>`;
-
 export function nameWithTimestamp(fileName: string, date: Date) {
 	// Windows file names cannot contain colons
 	const timestamp = date.toISOString().replace(/:/g, '-');
@@ -101,14 +90,6 @@ async function putIfNew(this: IExecuteFunctions, endpoint: RequestPath, content:
 		throw error;
 	}
 }
-
-const OUTPUT_PROPS = {
-	fileId: 'oc:fileid',
-	eTag: 'd:getetag',
-	lastModified: 'd:getlastmodified',
-	contentLength: 'd:getcontentlength',
-	contentType: 'd:getcontenttype',
-};
 
 export async function execute(this: IExecuteFunctions, i: number): Promise<IDataObject> {
 	const content = this.getNodeParameter('content', i, '', { ensureType: 'string' }) as string;
@@ -190,24 +171,10 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<IData
 	const path = outputPath(`${parentFolder}/${writtenName}`);
 	const readError = `Created the file "${path}", but could not read its file ID`;
 
-	let metadata: Record<string, string>;
+	let item: IDataObject;
 	try {
 		// A PUT response has no body, so read the new file's metadata separately
-		const [response] = await readMultistatus(
-			await nextCloudApiRequest.call(
-				this,
-				'PROPFIND',
-				requestPath`${folder}/${writtenName}`,
-				PROPFIND_BODY,
-				{ 'Content-Type': 'application/xml', Depth: '0' },
-			),
-		);
-		const props = readProps(response);
-		metadata = Object.fromEntries(
-			Object.entries(OUTPUT_PROPS)
-				.filter(([, prop]) => typeof props[prop] === 'string')
-				.map(([key, prop]) => [key, String(props[prop])]),
-		);
+		item = await readItem.call(this, `${parentFolder}/${writtenName}`);
 	} catch (error) {
 		throw new NodeOperationError(this.getNode(), readError, {
 			itemIndex: i,
@@ -215,9 +182,9 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<IData
 		});
 	}
 
-	if (!metadata.fileId) {
+	if (!item.fileId) {
 		throw new NodeOperationError(this.getNode(), readError, { itemIndex: i });
 	}
 
-	return { path, ...metadata, eTag: metadata.eTag?.replace(/^"|"$/g, '') };
+	return { ...item, path };
 }

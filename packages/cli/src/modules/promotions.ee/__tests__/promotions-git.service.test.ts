@@ -10,7 +10,12 @@ import { mock } from 'vitest-mock-extended';
 import { BadRequestError, ServiceUnavailableError } from '@n8n/errors';
 
 import { STALE_GIT_LOCK_AGE_MS } from '../constants';
-import { PromotionGitError, PromotionLocalGitError } from '../promotions-git.error';
+import { PromotionLockLostError } from '../promotion-environment-lock.service';
+import {
+	PromotionGitError,
+	PromotionLocalGitError,
+	PromotionPushRejectedError,
+} from '../promotions-git.error';
 import { PromotionsGitService } from '../promotions-git.service';
 
 const { mockGit, simpleGitMock, GitError, GitPluginError } = vi.hoisted(() => {
@@ -29,6 +34,7 @@ const { mockGit, simpleGitMock, GitError, GitPluginError } = vi.hoisted(() => {
 		addRemote: vi.fn(),
 		show: vi.fn(),
 		branch: vi.fn(),
+		binaryCatFile: vi.fn(),
 	};
 	instance.env.mockReturnValue(instance);
 	// Match simple-git's error classes. Every error from Git extends GitError.
@@ -870,7 +876,9 @@ describe('PromotionsGitService (git operations)', () => {
 			const error = await call().catch((e: unknown) => e);
 
 			expect(error).toBeInstanceOf(BadRequestError);
-			expect((error as Error).message).toBe('Remote branch does not exist: main');
+			expect((error as Error).message).toBe(
+				'Remote branch does not exist: main. Create the branch in the repository first, then try again.',
+			);
 			expect(mockGit.clone).not.toHaveBeenCalled();
 		});
 	});
@@ -1105,6 +1113,7 @@ describe('PromotionsGitService (git operations)', () => {
 				case: 'an explained push failure',
 				output: HTTPS_403_OUTPUT,
 				message: REPOSITORY_ACCESS_FAILURE,
+				rejected: false,
 			},
 			// simple-git pushes with --verbose --porcelain, so these are the error messages it throws.
 			{
@@ -1112,12 +1121,14 @@ describe('PromotionsGitService (git operations)', () => {
 				output:
 					"To https://github.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[rejected] (non-fast-forward)\nDone\nPushing to https://github.com/o/r.git\nremote: fake-secret-token\nerror: failed to push some refs to 'https://github.com/o/r.git'\nhint: Updates were rejected because the tip of your current branch is behind",
 				message: BRANCH_BEHIND,
+				rejected: false,
 			},
 			{
 				case: 'a push behind unknown remote commits',
 				output:
 					"To https://github.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[rejected] (fetch first)\nDone\nPushing to https://github.com/o/r.git\nerror: failed to push some refs to 'https://github.com/o/r.git'\nhint: Updates were rejected because the remote contains work that you do not",
 				message: BRANCH_BEHIND,
+				rejected: false,
 			},
 			{
 				// Captured from GitLab 19.4 with a Developer token and a protected branch.
@@ -1125,32 +1136,46 @@ describe('PromotionsGitService (git operations)', () => {
 				output:
 					"To https://gitlab.example.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[remote rejected] (pre-receive hook declined)\nDone\nPushing to https://gitlab.example.com/o/r.git\nPOST git-receive-pack (464 bytes)\nremote: GitLab: You are not allowed to push code to protected branches on this project.\nerror: failed to push some refs to 'https://gitlab.example.com/o/r.git'",
 				message: PUSH_REJECTED,
+				rejected: true,
+			},
+			{
+				case: 'a push to a protected branch on GitHub',
+				output:
+					"To https://github.com/o/r.git\n!\trefs/heads/main:refs/heads/main\t[remote rejected] (protected branch hook declined)\nDone\nerror: failed to push some refs to 'https://github.com/o/r.git'",
+				message: PUSH_REJECTED,
+				rejected: true,
 			},
 			{
 				case: 'a push without --porcelain, which n8n never runs',
 				output:
 					"To https://gitlab.example.com/o/r.git\n ! [remote rejected] HEAD -> main (pre-receive hook declined)\nerror: failed to push some refs to 'https://gitlab.example.com/o/r.git'",
 				message: GENERIC_FAILURE,
+				rejected: false,
 			},
 			{
 				case: 'an unexplained push failure',
 				output:
 					"remote: fake-secret-token\nTo https://github.com/o/r.git\nerror: failed to push some refs to 'https://github.com/o/r.git'",
 				message: GENERIC_FAILURE,
+				rejected: false,
 			},
-		])('explains $case and keeps remote lines out of the log', async ({ output, message }) => {
-			mockGit.push.mockRejectedValue(
-				new GitError({ commands: ['push', 'origin', 'main'] }, output),
-			);
+		])(
+			'explains $case and keeps remote lines out of the log',
+			async ({ output, message, rejected }) => {
+				mockGit.push.mockRejectedValue(
+					new GitError({ commands: ['push', 'origin', 'main'] }, output),
+				);
 
-			const error = await call().catch((e: unknown) => e);
+				const error = await call().catch((e: unknown) => e);
 
-			expect(error).toBeInstanceOf(PromotionGitError);
-			expect((error as Error).message).toBe(message);
-			const logged = JSON.stringify(logger.warn.mock.calls);
-			expect(logged).not.toContain('fake-secret-token');
-			expect(logged).not.toContain('remote:');
-		});
+				expect(error).toBeInstanceOf(PromotionGitError);
+				expect((error as Error).message).toBe(message);
+				expect(error instanceof PromotionPushRejectedError).toBe(rejected);
+				const logged = JSON.stringify(logger.warn.mock.calls);
+				expect(logged).not.toContain('fake-secret-token');
+				expect(logged).not.toContain('remote:');
+			},
+		);
 	});
 
 	describe('listBranchTree', () => {
@@ -1237,9 +1262,39 @@ describe('PromotionsGitService (git operations)', () => {
 		});
 	});
 
+	describe('listPathsAtCommit', () => {
+		const commitSha = 'c'.repeat(40);
+
+		it('lists the regular files of a directory and leaves out a symlink', async () => {
+			mockGit.raw.mockResolvedValue(
+				[
+					'100644 blob a1\tn8n/projects/a-p1/project.json',
+					'120000 blob b1\tn8n/projects/b-p2/link.json',
+					'100644 blob c1\tn8n/projects/b-p2/credentials/key-c2/credential.json',
+				].join('\0') + '\0',
+			);
+
+			const listed = await gitService.listPathsAtCommit({
+				paths,
+				branchName: 'main',
+				environmentId,
+				commitSha,
+				directory: 'n8n',
+			});
+
+			expect(mockGit.raw).toHaveBeenCalledWith(['ls-tree', '-r', '-z', commitSha, '--', 'n8n/']);
+			expect(listed).toEqual([
+				'n8n/projects/a-p1/project.json',
+				'n8n/projects/b-p2/credentials/key-c2/credential.json',
+			]);
+			expect(mockGit.binaryCatFile).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('readFilesAtCommit', () => {
 		const commitSha = 'c'.repeat(40);
 		const filePaths = ['n8n/manifest.json', 'n8n/projects/a-p1/workflows/b-w1/workflow.json'];
+		const limits = { maxEntries: 10, maxEntryBytes: 100, maxUncompressedBytes: 150 };
 		const read = async (over: Record<string, unknown> = {}) =>
 			await gitService.readFilesAtCommit({
 				paths,
@@ -1266,6 +1321,59 @@ describe('PromotionsGitService (git operations)', () => {
 					maxConcurrentProcesses: 4,
 				}),
 			);
+		});
+
+		it('with a size limit, reads the regular files within the limit in one batch', async () => {
+			mockGit.raw.mockResolvedValue(
+				[
+					`100644 blob a1 10\t${filePaths[0]}`,
+					`100644 blob b1 5000\t${filePaths[1]}`,
+					'120000 blob c1 9\tn8n/link.json',
+				].join('\0') + '\0',
+			);
+			mockGit.binaryCatFile.mockResolvedValue(Buffer.from('a1 blob 10\n0123456789\n'));
+
+			const files = await read({ limits, filePaths: [...filePaths, 'n8n/link.json'] });
+
+			expect(mockGit.raw).toHaveBeenCalledWith([
+				'ls-tree',
+				'-l',
+				'-z',
+				commitSha,
+				'--',
+				...filePaths,
+				'n8n/link.json',
+			]);
+			expect(simpleGitMock).toHaveBeenCalledWith(
+				expect.objectContaining({ input: expect.any(Function) }),
+			);
+			expect(mockGit.binaryCatFile).toHaveBeenCalledExactlyOnceWith(['--batch']);
+			expect([...files]).toEqual([[filePaths[0], '0123456789']]);
+			expect(mockGit.show).not.toHaveBeenCalled();
+		});
+
+		it('with a size limit, reads nothing when no file is within the limit', async () => {
+			mockGit.raw.mockResolvedValue(`100644 blob b1 5000\t${filePaths[1]}\0`);
+
+			await expect(read({ limits })).resolves.toEqual(new Map());
+			expect(mockGit.binaryCatFile).not.toHaveBeenCalled();
+		});
+
+		it('with a size limit, reads nothing when the files together are above the total limit', async () => {
+			mockGit.raw.mockResolvedValue(
+				[`100644 blob a1 80\t${filePaths[0]}`, `100644 blob b1 80\t${filePaths[1]}`].join('\0') +
+					'\0',
+			);
+
+			await expect(read({ limits })).resolves.toEqual(new Map());
+			expect(mockGit.binaryCatFile).not.toHaveBeenCalled();
+		});
+
+		it('with a size limit, sends no path to Git when there are more paths than the entry limit', async () => {
+			await expect(read({ limits: { ...limits, maxEntries: 1 } })).resolves.toEqual(new Map());
+
+			expect(mockGit.raw).not.toHaveBeenCalled();
+			expect(mockGit.binaryCatFile).not.toHaveBeenCalled();
 		});
 
 		it('waits for the checkout lock, so a fetch in progress finishes first', async () => {
@@ -1449,6 +1557,26 @@ describe('PromotionsGitService (git operations)', () => {
 				environmentId,
 			});
 
+		it('pushes nothing to an empty remote when the lock is lost before the base branch push', async () => {
+			mockGit.listRemote.mockResolvedValue('');
+			mockGit.raw.mockResolvedValue('e'.repeat(40) + '\n');
+
+			await expect(
+				gitService.prepareCheckoutForPromotion(
+					{ remoteUrl, credentials, paths, branchName: 'main', environmentId },
+					{
+						createBaseOnEmptyRemote: {
+							author: { name: 'Ada', email: 'ada@example.com' },
+							beforePush: () => {
+								throw new PromotionLockLostError();
+							},
+						},
+					},
+				),
+			).rejects.toBeInstanceOf(PromotionLockLostError);
+			expect(mockGit.push).not.toHaveBeenCalled();
+		});
+
 		it('fetches and resets to the configured remote base branch, and returns that commit', async () => {
 			mockGit.listRemote.mockResolvedValue('def456\trefs/heads/main\n');
 			mockGit.revparse.mockResolvedValue('d'.repeat(40) + '\n');
@@ -1534,6 +1662,28 @@ describe('PromotionsGitService (git operations)', () => {
 
 			expect(mockGit.listRemote).not.toHaveBeenCalled();
 			expect(mockGit.fetch).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('findLocalBranchHead', () => {
+		const call = async () =>
+			await gitService.findLocalBranchHead({ paths, branchName: 'main', environmentId });
+
+		it('returns the commit of the local branch', async () => {
+			mockGit.raw.mockResolvedValueOnce('d'.repeat(40) + '\n');
+
+			await expect(call()).resolves.toBe('d'.repeat(40));
+			expect(mockGit.raw).toHaveBeenCalledExactlyOnceWith([
+				'for-each-ref',
+				'--format=%(objectname)',
+				'refs/heads/main',
+			]);
+		});
+
+		it('returns undefined when the checkout has no local branch', async () => {
+			mockGit.raw.mockResolvedValueOnce('');
+
+			await expect(call()).resolves.toBeUndefined();
 		});
 	});
 

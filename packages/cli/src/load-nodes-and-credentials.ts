@@ -51,7 +51,38 @@ import {
 	formatCredentialTypeConflicts,
 } from '@/errors/response-errors/credential-type-conflict.error';
 import { defaultDiscriminators, getParameterDefaults } from '@/output-schema-parameter-defaults';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 import { createAiTools, createHitlTools } from '@/tool-generation';
+
+/**
+ * Credential type conflicts that do not block a package, keyed by credential type.
+ * The package's definition replaces the definition of the built-in package.
+ *
+ * `braveSearchApi`: core added it for Instance AI after the verified Brave Search
+ * package already used the name. Both definitions have the same `apiKey` field,
+ * and Instance AI and Agents only read that field. This is a temporary fix: the
+ * correct fix is to rename the core credential and migrate its saved credentials.
+ * Remove this entry when that is done (RLY-690).
+ */
+const ALLOWED_CREDENTIAL_TYPE_OVERRIDES: Readonly<
+	Record<string, { packageName: string; replaces: string }>
+> = {
+	braveSearchApi: {
+		packageName: '@brave/n8n-nodes-brave-search',
+		replaces: '@n8n/n8n-nodes-langchain',
+	},
+};
+
+function isAllowedCredentialTypeOverride(
+	credentialType: string,
+	packageName: string,
+	ownerPackageName: string,
+) {
+	const override = Object.hasOwn(ALLOWED_CREDENTIAL_TYPE_OVERRIDES, credentialType)
+		? ALLOWED_CREDENTIAL_TYPE_OVERRIDES[credentialType]
+		: undefined;
+	return override?.packageName === packageName && override.replaces === ownerPackageName;
+}
 
 @Service()
 export class LoadNodesAndCredentials {
@@ -79,6 +110,7 @@ export class LoadNodesAndCredentials {
 		private readonly globalConfig: GlobalConfig,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly executionContextHookRegistry: ExecutionContextHookRegistry,
+		private readonly nodeSoftExclude: NodeSoftExcludeService,
 	) {}
 
 	async init() {
@@ -274,7 +306,8 @@ export class LoadNodesAndCredentials {
 		};
 
 		const pathPrefix = `/icons/${packageName}/`;
-		const urlFilePath = url.substring(pathPrefix.length);
+		const urlPath = url.split(/[?#]/, 1)[0];
+		const urlFilePath = urlPath.substring(pathPrefix.length);
 		if (isCustom && !isWindowsFilePath(urlFilePath)) {
 			const relativeFilePath = resolvePath(urlFilePath);
 			if (isContainedWithin(loader.directory, relativeFilePath)) {
@@ -640,12 +673,26 @@ export class LoadNodesAndCredentials {
 		const conflicts: Record<string, string> = {};
 
 		for (const credentialType of Object.keys(loader.known.credentials)) {
-			const owner = Object.values(this.loaders).find(
+			const owners = Object.values(this.loaders).filter(
 				(other) =>
 					other.packageName !== loader.packageName &&
 					Object.hasOwn(other.known.credentials, credentialType),
 			);
-			if (owner) conflicts[credentialType] = owner.packageName;
+			if (owners.length === 0) continue;
+
+			// Every owner must allow the override. Any other owner still blocks the package.
+			const blockingOwner = owners.find(
+				(owner) =>
+					!isAllowedCredentialTypeOverride(credentialType, loader.packageName, owner.packageName),
+			);
+			if (blockingOwner) {
+				conflicts[credentialType] = blockingOwner.packageName;
+				continue;
+			}
+
+			this.logger.debug(
+				`Package "${loader.packageName}" replaces the credential type "${credentialType}" of "${owners[0].packageName}" (allowed override)`,
+			);
 		}
 
 		if (Object.keys(conflicts).length === 0) return;
@@ -708,10 +755,7 @@ export class LoadNodesAndCredentials {
 				known.credentials[type] = {
 					className,
 					sourcePath: loader.resolveSourcePath(sourcePath),
-					supportedNodes:
-						loader instanceof PackageDirectoryLoader
-							? supportedNodes?.map((nodeName) => `${loader.packageName}.${nodeName}`)
-							: undefined,
+					supportedNodes: supportedNodes?.map((nodeName) => `${loader.packageName}.${nodeName}`),
 					extends: extendsArr,
 				};
 			}
@@ -727,18 +771,20 @@ export class LoadNodesAndCredentials {
 		createHitlTools(this.types, this.known);
 
 		// Loaders filter base nodes only. Generated tool variants are filtered here.
-		this.types.nodes = this.types.nodes.filter(({ name }) => !this.excludeNodes.includes(name));
+		// Soft-excluded nodes are filtered here too, because they can change at runtime.
+		const isExcluded = (name: string) =>
+			this.excludeNodes.includes(name) || this.nodeSoftExclude.isNodeExcluded(name);
+		this.types.nodes = this.types.nodes.filter(({ name }) => !isExcluded(name));
+		this.types.nodes = this.nodeSoftExclude.applyToDescriptions(this.types.nodes);
 		this.known.nodes = Object.fromEntries(
-			Object.entries(this.known.nodes).filter(([name]) => !this.excludeNodes.includes(name)),
+			Object.entries(this.known.nodes).filter(([name]) => !isExcluded(name)),
 		);
 		this.known.credentials = Object.fromEntries(
 			Object.entries(this.known.credentials).map(([name, credential]) => [
 				name,
 				{
 					...credential,
-					supportedNodes: credential.supportedNodes?.filter(
-						(node) => !this.excludeNodes.includes(node),
-					),
+					supportedNodes: credential.supportedNodes?.filter((node) => !isExcluded(node)),
 				},
 			]),
 		);
@@ -763,14 +809,19 @@ export class LoadNodesAndCredentials {
 		const [packageName, nodeType] = this.splitNodeType(fullNodeType);
 		const { loaders } = this;
 		const loader = loaders[packageName];
-		return !!loader && nodeType in loader.known.nodes;
+		return (
+			!!loader &&
+			nodeType in loader.known.nodes &&
+			!this.nodeSoftExclude.isNodeExcluded(fullNodeType)
+		);
 	}
 
 	getNode(fullNodeType: string): LoadedClass<INodeType | IVersionedNodeType> {
 		const [packageName, nodeType] = this.splitNodeType(fullNodeType);
 		const { loaders } = this;
 		const loader = loaders[packageName];
-		if (!loader) {
+		// A loader still knows a soft-excluded node, because the exclusion can change at runtime.
+		if (!loader || this.nodeSoftExclude.isNodeExcluded(fullNodeType)) {
 			throw new UnrecognizedNodeTypeError(packageName, nodeType);
 		}
 		const loadedNode = loader.getNode(nodeType);
@@ -781,6 +832,11 @@ export class LoadNodesAndCredentials {
 			this.augmentNodeTypeDescription(loadedNode.type.description);
 		}
 		return loadedNode;
+	}
+
+	/** Credential types the package ships, not the ones its nodes use from other packages. */
+	getPackageCredentialTypes(packageName: string): string[] {
+		return Object.keys(this.loaders[packageName]?.known.credentials ?? {});
 	}
 
 	/**

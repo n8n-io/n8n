@@ -28,11 +28,15 @@ import type {
 	AppBindingsResponse,
 	AppBuildResponse,
 	AppResponse,
+	McpServerAgentToolCandidate,
 	McpServerDetailResponse,
+	McpServerNodeTool,
 	McpServerResponse,
 	McpServerToolCandidate,
 	McpServerToolDraftField,
+	McpServerToolDetailResponse,
 	McpServerToolDraftResponse,
+	McpServerSkillCandidatesResponse,
 	McpServerToolResponse,
 	SaveSkillDto,
 	UpdateMcpServerDto,
@@ -75,7 +79,7 @@ import type {
 	NodeConnectionType,
 	WorkflowEngineType,
 } from 'n8n-workflow';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 // Service interfaces — dependency inversion so the package stays decoupled from n8n internals.
 // The backend module provides concrete implementations via InstanceAiAdapterService.
@@ -330,9 +334,10 @@ export interface NodeOutputResult {
 	binaryFileCount?: number;
 	/**
 	 * Files of the returned items, stored as conversation files. Set only when
-	 * the caller passed `storeFile`.
+	 * the caller passed `storeFile`. `passedOn` marks a conversation file that
+	 * the run passed on unchanged.
 	 */
-	files?: InstanceAiConversationFile[];
+	files?: InstanceAiStoredWorkflowFile[];
 	/** Files of the returned items that were not stored, for example because they are too large. The list has a cap. */
 	skippedFiles?: InstanceAiSkippedFiles;
 	/**
@@ -785,9 +790,10 @@ export interface InstanceAiExecutionService {
 			reuseExecutionId?: string;
 			/**
 			 * Items to feed the target node, which skips every node above it.
-			 * Applied to each of the target's direct inputs.
+			 * Applied to each of the target's direct inputs. The `binary` entries of
+			 * an item point to stored bytes, such as a conversation file.
 			 */
-			mockInput?: Array<Record<string, unknown>>;
+			mockInput?: Array<{ json: Record<string, unknown>; binary?: IBinaryKeyData }>;
 			/**
 			 * Arguments for a tool target — the values an agent would fill from its
 			 * `$fromAI` calls. A string for a tool that takes one free-text input.
@@ -842,6 +848,13 @@ export type ExecuteNodeResult =
 			outputSuppressed?: string;
 			/** Set when n8n redacted the run's data for the user. `output` is then empty. */
 			redaction?: ExecutionRedaction;
+			/**
+			 * Files of the output items, stored as conversation files. Set only when
+			 * the caller passed `storeOutputFile`.
+			 */
+			files?: InstanceAiConversationFile[];
+			/** Output files that were not stored, for example because they are too large. The list has a cap. */
+			skippedFiles?: InstanceAiSkippedFiles;
 	  }
 	| {
 			status: 'error';
@@ -863,7 +876,13 @@ export interface InstanceAiExecuteNodeService {
 				{ id: string | null; name: string; __aiGatewayManaged?: boolean }
 			>;
 		};
-		input?: Array<{ json: Record<string, unknown> }>;
+		/** `binary` of an item points to stored bytes, such as a conversation file. */
+		input?: Array<{ json: Record<string, unknown>; binary?: IBinaryKeyData }>;
+		/**
+		 * Store each file of the output items as a conversation file. The result
+		 * lists them in `files`.
+		 */
+		storeOutputFile?: InstanceAiStoreWorkflowFile;
 		timeoutMs?: number;
 	}): Promise<ExecuteNodeResult>;
 }
@@ -957,6 +976,8 @@ export interface CredentialFieldInfo {
 	type: string;
 	required: boolean;
 	description?: string;
+	password?: boolean;
+	redactJsonLeaves?: boolean;
 }
 
 export interface McpRegistryServerSummary {
@@ -1118,6 +1139,12 @@ export interface UnavailableLocatorValue {
 	currentValue: string;
 }
 
+export interface RestrictedNodeMatch {
+	name: string;
+	displayName: string;
+	reason: string;
+}
+
 export interface InstanceAiNodeService {
 	listAvailable(options?: { query?: string; gatewayCreditsOnly?: boolean }): Promise<NodeSummary[]>;
 	getDescription(
@@ -1125,6 +1152,8 @@ export interface InstanceAiNodeService {
 		version?: number,
 		options?: { includeGatewayMetadata?: boolean },
 	): Promise<NodeDescription>;
+	/** Only for explaining policy restrictions in explicit name searches. */
+	listRestrictedNodes?(): Promise<RestrictedNodeMatch[]>;
 	/** Return all node types with the richer fields needed by NodeSearchEngine. */
 	listSearchable(): Promise<SearchableNodeDescription[]>;
 	/** Return the TypeScript type definition for a node, resolved by the host n8n instance. */
@@ -1143,7 +1172,7 @@ export interface InstanceAiNodeService {
 		builderHint?: string;
 		/** The node type is retired. It still works, but it shouldn't be used anymore at anything new. */
 		deprecated?: boolean;
-		/** Set when the node cannot run on this instance, because the feature it needs is off. */
+		/** Set when a disabled module or a policy makes this node unavailable. */
 		unavailable?: string;
 		aiGateway?: AiGatewayNodeMeta;
 		webhooks?: unknown[];
@@ -1439,6 +1468,8 @@ export interface InstanceAiAppService {
 	): Promise<AppBuildResponse>;
 	/** The bindings of the draft version, with the TypeScript declarations that describe them. */
 	getBindings(appId: string): Promise<AppBindingsResponse & { types: string }>;
+	/** Checks that the user can bind the resource, and returns its name. Null when it is missing. */
+	describeBinding(binding: AppBinding): Promise<{ name: string } | null>;
 	/** Saves the full binding list as a new version on top of `baseVersionId`. */
 	setBindings(
 		appId: string,
@@ -1526,6 +1557,17 @@ export interface InstanceAiCustomMcpServerService {
 		options: CustomMcpServerCandidateQuery,
 	): Promise<CustomMcpServerCandidatePage>;
 	addTools(ref: CustomMcpServerRef, workflowIds: string[]): Promise<McpServerToolResponse[]>;
+	listAgentCandidates(ref: CustomMcpServerRef): Promise<McpServerAgentToolCandidate[]>;
+	addAgentTool(ref: CustomMcpServerRef, agentId: string): Promise<McpServerToolResponse>;
+	checkNodeTool(ref: CustomMcpServerRef, node: McpServerNodeTool): Promise<void>;
+	addNodeTool(ref: CustomMcpServerRef, node: McpServerNodeTool): Promise<McpServerToolResponse>;
+	/** One tool with its stored node when it is a node tool. */
+	getToolDetail(ref: CustomMcpServerRef, toolId: string): Promise<McpServerToolDetailResponse>;
+	updateNodeTool(
+		ref: CustomMcpServerRef,
+		toolId: string,
+		node: McpServerNodeTool,
+	): Promise<McpServerToolResponse>;
 	updateTool(
 		ref: CustomMcpServerRef,
 		toolId: string,
@@ -1537,7 +1579,19 @@ export interface InstanceAiCustomMcpServerService {
 		toolId: string,
 		field?: McpServerToolDraftField,
 	): Promise<McpServerToolDraftResponse>;
+	/** Removes a tool or a skill. */
 	removeTool(ref: CustomMcpServerRef, toolId: string): Promise<void>;
+	/** The skills of the project and the instance skills, in name order, at most 100. */
+	listSkillCandidates(
+		ref: CustomMcpServerRef,
+		options: { query?: string },
+	): Promise<McpServerSkillCandidatesResponse>;
+	/** The names of these skills, for an approval card. Unknown IDs are left out. */
+	skillNames(
+		ref: CustomMcpServerRef,
+		skillIds: string[],
+	): Promise<Array<{ skillId: string; name: string }>>;
+	addSkills(ref: CustomMcpServerRef, skillIds: string[]): Promise<McpServerToolResponse[]>;
 }
 
 // ── Evaluation configs (config-based evals) ──────────────────────────────────
@@ -1799,6 +1853,14 @@ export interface InstanceAiBuilderDelegate {
 	/** Credentials the agent can use without asking the user. Optional for the
 	 *  same reason as `readAgentArtifact`: without it, every request shows the card. */
 	getCredentialDefaults?(agentId: string): Promise<AgentCredentialDefaults>;
+	/** The credentials that the agent can use, of `credentialType` when it is set.
+	 *  Agents do not accept every credential that a workflow in the same project
+	 *  accepts. Resolvable credentials stay out. Optional for the same
+	 *  reason as `readAgentArtifact`: without it, setup uses `credentialService.list`. */
+	listAgentCredentials?(
+		agentId: string,
+		credentialType?: string,
+	): Promise<Array<{ id: string; name: string; type: string }>>;
 	/** Records a credential card for the agent build telemetry. */
 	trackCredentialRequest?(
 		agentId: string,
@@ -1981,7 +2043,8 @@ export interface InstanceAiStoredFileReader {
 	readBinary?(fileId: string): Promise<IBinaryData | undefined>;
 	/**
 	 * Store a binary of a workflow execution as a conversation file. Gives
-	 * a skipped file for a file over a cap, and `undefined` when storage fails.
+	 * a skipped file with the reason for a file over a cap or a file that storage
+	 * could not take.
 	 * The host sets it together with `readBinary`.
 	 */
 	storeWorkflowFile?: InstanceAiStoreWorkflowFile;
@@ -2004,14 +2067,25 @@ export interface InstanceAiWorkflowFileSource {
 }
 
 /**
+ * A conversation file for a binary that a workflow run returned. `passedOn`
+ * marks a conversation file that the run passed on unchanged: the binary
+ * points to the stored bytes of that file, so it is not a new file.
+ */
+export type InstanceAiStoredWorkflowFile = InstanceAiConversationFile & { passedOn?: true };
+
+/**
  * Stores a binary that a workflow run returned as a conversation file. Gives a
- * skipped file for a file over a cap, or for a binary that the run's workflow
- * does not own and was not granted, and `undefined` when storage fails.
+ * skipped file with the reason for a file over a cap, a file that storage
+ * could not take, or a binary that the run's workflow does not own and was not
+ * granted. With `passedOnOnly`, it only looks up a conversation file that the
+ * run passed on unchanged and never stores a new file: it gives `undefined`
+ * for any other binary.
  */
 export type InstanceAiStoreWorkflowFile = (
 	binary: IBinaryData,
 	source: InstanceAiWorkflowFileSource,
-) => Promise<InstanceAiConversationFile | InstanceAiSkippedFile | undefined>;
+	options?: { passedOnOnly?: boolean },
+) => Promise<InstanceAiStoredWorkflowFile | InstanceAiSkippedFile | undefined>;
 
 // ── Context bundle ───────────────────────────────────────────────────────────
 
@@ -2034,8 +2108,6 @@ export interface InstanceAiEngineSetup {
 }
 
 export interface InstanceAiContext {
-	/** Instance-wide gate for credential description output and guidance. */
-	credentialDescriptionsEnabled?: boolean;
 	userId: string;
 	/**
 	 * Trace handle for the current agent run, threaded in from the orchestration
@@ -2050,6 +2122,17 @@ export interface InstanceAiContext {
 	 * and rows carry `folder`. Absent or false keeps the pre-feature shape.
 	 */
 	folderExplorationEnabled?: boolean;
+	/**
+	 * Per-run gate of the node version change list, resolved by the host from the node version
+	 * picker flag. When true, a save that changes a node version returns the list. Absent or
+	 * false keeps the save result without it.
+	 */
+	nodeVersionChangesEnabled?: boolean;
+	/**
+	 * True when the chat of the run shows the node version change list under the save step.
+	 * Only then does the save result tell the model not to repeat the list.
+	 */
+	nodeVersionChangesShownInChat?: boolean;
 	/** True while the thread runs the host-seeded onboarding flow. Presence gates `leave-onboarding`. */
 	onboardingThread?: boolean;
 	/**
@@ -2136,7 +2219,7 @@ export interface InstanceAiContext {
 	 * when the review approves it. Absent means Manual mode.
 	 */
 	approvalReviewer?: InstanceAiApprovalReviewer;
-	/** The approval mode of this run. Absent while approval modes are off. */
+	/** The approval mode of this run. Absent for a run that is not a chat turn. */
 	approvalMode?: InstanceAiApprovalMode;
 	/**
 	 * When true, a user's MCP tool permissions can only make the admin's
@@ -2415,7 +2498,13 @@ export type EndpointModelConfig = {
 	url: string;
 	apiKey?: string;
 	headers?: Record<string, string>;
+	/** Signs each request in the transport, for a login that `apiKey` and `headers` cannot express. */
+	wrapFetch?: (fetch: FetchFn) => FetchFn;
 	supportsStructuredOutputs?: boolean;
+	/** Pins the API of an `openai/` model on a custom URL. Unset lets the endpoint decide. */
+	apiStyle?: 'responses' | 'chat';
+	/** A pinned /responses route gets full items, because a custom endpoint may store none. */
+	statelessResponses?: boolean;
 };
 
 /** Direct Google Vertex Claude (Anthropic Messages via `:rawPredict`). */
@@ -2433,8 +2522,20 @@ export type GoogleVertexModelConfig = { kind: 'google-vertex' } & Omit<
 	'sdk'
 >;
 
+/** Amazon Bedrock. Exactly one of the static keys or `credentialProvider` is set. */
+export type AwsBedrockModelConfig = { kind: 'aws-bedrock' } & Extract<
+	NativeModelConfig,
+	{ id: `aws-bedrock/${string}` }
+>;
+
+/** A Microsoft Foundry deployment. A Claude deployment has an `anthropic/` prefix in the id. */
+export type AzureOpenAiModelConfig = { kind: 'azure-openai' } & Extract<
+	NativeModelConfig,
+	{ id: `azure-openai/${string}` }
+>;
+
 /** Model identifier: plain string for built-in providers, object for OpenAI-compatible endpoints,
- *  Google Vertex models, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
+ *  Google Vertex models, Amazon Bedrock, Microsoft Foundry, or a pre-built LanguageModel instance (e.g. from @ai-sdk/anthropic with a custom baseURL).
  *
  *  Object configs carry a `kind` tag, so code never infers the variant from its fields.
  *  The LanguageModel variant exists for proxy routes that need a provider-native transport. */
@@ -2443,6 +2544,8 @@ export type ModelConfig =
 	| EndpointModelConfig
 	| VertexAnthropicModelConfig
 	| GoogleVertexModelConfig
+	| AwsBedrockModelConfig
+	| AzureOpenAiModelConfig
 	| NativeLanguageModelConfig;
 
 /** Configuration for routing requests through an AI service proxy (LangSmith tracing, Brave Search, etc.). */
@@ -2671,6 +2774,8 @@ export interface OrchestrationContext {
 	workspace?: Workspace;
 	/** Absolute or host-relative sandbox workspace root for `<workspace_root>` paths in prompts. */
 	workspaceRoot?: string;
+	/** The sandbox workspace has no outbound network access. */
+	sandboxNetworkAccessDisabled?: boolean;
 	/** Directories containing node type definition files (.ts) for materializing into sandbox */
 	nodeDefinitionDirs?: string[];
 	/** The current user message being processed — needed because memory history only
@@ -2715,6 +2820,8 @@ export interface CreateInstanceAgentOptions {
 	disableDeferredTools?: boolean;
 	/** When false, extended thinking / reasoning is not enabled. Defaults to true. */
 	thinkingEnabled?: boolean;
+	/** Output token limit of each model call (`N8N_INSTANCE_AI_MAX_OUTPUT_TOKENS`). Zero is automatic. */
+	maxOutputTokens?: number;
 	onMemoryTaskEvent?: (event: ScopedMemoryTaskEvent) => void;
 	/** Transport for the agent's model calls. Sub-agents and memory tasks inherit it. */
 	modelFetch?: FetchFn;

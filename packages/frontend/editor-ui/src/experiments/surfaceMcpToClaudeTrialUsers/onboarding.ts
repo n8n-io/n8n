@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // Cloud stores Typeform answers by form ID and question ref.
 const AI_TOOLS_FIELD_BY_SURVEY = new Map([

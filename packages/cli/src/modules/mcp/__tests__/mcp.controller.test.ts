@@ -1,6 +1,11 @@
 import { Logger } from '@n8n/backend-common';
 import { TelemetryProxy } from '@n8n/backend-services';
-import { ApiKeyRepository, type AuthenticatedRequest, type OperationContext } from '@n8n/db';
+import {
+	ApiKeyRepository,
+	type AuthenticatedRequest,
+	type OperationContext,
+	type User,
+} from '@n8n/db';
 import type { SecurityContext } from '@n8n/permissions';
 import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -171,6 +176,7 @@ describe('McpController', () => {
 		});
 		(mcpService.resolveFeatureFlags as Mock).mockResolvedValue({
 			preferencesNoteVariant: 'control',
+			minifiedInstructionsVariant: 'variant',
 		});
 		const res = createRes();
 
@@ -199,8 +205,37 @@ describe('McpController', () => {
 			auth_type: 'oauth',
 			mcp_connection_status: 'success',
 			'$feature/140_mcp_empty_preferences_note': 'control',
+			'$feature/166_minified_mcp_server_instructions': 'variant',
 		});
 	});
+
+	test.each(['service', 'person'] as const)(
+		'tracks the connection of a %s caller with the kind of the caller',
+		async (kind) => {
+			(mcpSettingsService.getEnabled as Mock).mockResolvedValue(true);
+			(mcpService.getServer as unknown as Mock).mockReturnValue({
+				connect: vi.fn().mockResolvedValue(undefined),
+				close: vi.fn().mockResolvedValue(undefined),
+			});
+
+			await controller.build(
+				createReq({
+					user: mock<User>({ id: 'user-1', kind }),
+					body: {
+						jsonrpc: '2.0',
+						method: 'initialize',
+						params: { clientInfo: { name: 'Claude', version: '1.0.0' } },
+					},
+				}),
+				createRes(),
+			);
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				'User connected to MCP server',
+				expect.objectContaining({ user_id: 'user-1', user_kind: kind }),
+			);
+		},
+	);
 
 	test('tracks a server/discover handshake with client info and protocol version from _meta', async () => {
 		(mcpSettingsService.getEnabled as Mock).mockResolvedValue(true);

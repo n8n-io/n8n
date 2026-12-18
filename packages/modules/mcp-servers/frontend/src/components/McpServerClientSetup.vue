@@ -5,8 +5,8 @@ import {
 	N8nCodeBlock,
 	N8nDropdownMenu,
 	N8nIcon,
-	N8nSettingsRow,
-	N8nSettingsRowGroup,
+	N8nItem,
+	N8nItemGroup,
 	N8nText,
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
@@ -32,9 +32,11 @@ import MistralIcon from '../assets/client-icons/mistral.svg?component';
 import OpenAiIcon from '../assets/client-icons/openai.svg?component';
 import VsCodeIcon from '../assets/client-icons/vscode.svg?component';
 
-const CLIENT_CLICKED =
+const SHARE_PAGE_CLICKED =
 	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_ON_MCP_SERVER_SHARE_PAGE;
-type ClientClickProps = InferTelemetryProps<typeof CLIENT_CLICKED>;
+const CONNECT_MODAL_CLICKED =
+	TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_CLICKED_CLIENT_IN_CUSTOM_MCP_SERVER_CONNECT_MODAL;
+type ClientClickMethod = InferTelemetryProps<typeof CONNECT_MODAL_CLICKED>['method'];
 
 const ICONS: Record<McpClientId, Component> = {
 	'claude-code': ClaudeIcon,
@@ -49,9 +51,19 @@ const ICONS: Record<McpClientId, Component> = {
 	vscode: VsCodeIcon,
 };
 
-const props = defineProps<{
-	server: { id: string; name: string; slug: string; serverUrl: string };
-	surface: ClientClickProps['surface'];
+const props = withDefaults(
+	defineProps<{
+		server: { id: string; name: string; slug: string; serverUrl: string };
+		surface: 'share_page' | 'connect_modal';
+		signedIn?: boolean;
+	}>(),
+	{
+		signedIn: true,
+	},
+);
+
+const emit = defineEmits<{
+	publicClick: [payload: { client: McpClientId; method: ClientClickMethod }];
 }>();
 
 const i18n = useI18n();
@@ -155,23 +167,35 @@ const configDescription = computed(() => {
 	});
 });
 
-function track(client: McpClientId, method: ClientClickProps['method']) {
-	telemetry.track(CLIENT_CLICKED, {
+function track(client: McpClientId, method: ClientClickMethod) {
+	if (props.surface === 'connect_modal') {
+		telemetry.track(CONNECT_MODAL_CLICKED, {
+			server_id: props.server.id,
+			client,
+			method,
+		});
+		return;
+	}
+	if (!props.signedIn) {
+		emit('publicClick', { client, method });
+		return;
+	}
+	telemetry.track(SHARE_PAGE_CLICKED, {
 		server_id: props.server.id,
 		client,
 		method,
-		surface: props.surface,
+		signed_in: true,
 	});
 }
 </script>
 
 <template>
-	<N8nSettingsRowGroup data-test-id="mcp-client-setup">
-		<N8nSettingsRow
+	<N8nItemGroup data-test-id="mcp-client-setup">
+		<N8nItem
 			:title="i18n.baseText('mcpServers.share.client.title')"
 			:description="i18n.baseText('mcpServers.share.client.description')"
 		>
-			<template #action>
+			<template #actions>
 				<N8nDropdownMenu
 					:items="menuItems"
 					placement="bottom-end"
@@ -205,12 +229,12 @@ function track(client: McpClientId, method: ClientClickProps['method']) {
 					</template>
 				</N8nDropdownMenu>
 			</template>
-		</N8nSettingsRow>
+		</N8nItem>
 
 		<template v-if="activeClient?.category === 'cli'">
-			<N8nSettingsRow
-				layout="vertical"
-				:show-divider="false"
+			<N8nItem
+				orientation="vertical"
+				data-divider="none"
 				:title="installTitle"
 				:description="
 					i18n.baseText('mcpServers.share.install.description', {
@@ -219,7 +243,7 @@ function track(client: McpClientId, method: ClientClickProps['method']) {
 				"
 				data-test-id="mcp-client-setup-install"
 			>
-				<template #action>
+				<template #actions>
 					<McpServerCopyField
 						:key="activeClient.id"
 						:class="$style.field"
@@ -228,14 +252,14 @@ function track(client: McpClientId, method: ClientClickProps['method']) {
 						@copy="track(activeClient.id, 'copy_command')"
 					/>
 				</template>
-			</N8nSettingsRow>
-			<N8nSettingsRow
-				layout="vertical"
-				:show-divider="false"
+			</N8nItem>
+			<N8nItem
+				orientation="vertical"
+				data-divider="none"
 				:title="i18n.baseText('mcpServers.share.configure.manualTitle')"
 				:description="configDescription"
 			>
-				<template #action>
+				<template #actions>
 					<N8nCodeBlock
 						:key="activeClient.id"
 						:class="$style.field"
@@ -245,15 +269,15 @@ function track(client: McpClientId, method: ClientClickProps['method']) {
 						@copy="track(activeClient.id, 'copy_config')"
 					/>
 				</template>
-			</N8nSettingsRow>
-			<N8nSettingsRow
-				layout="vertical"
-				:show-divider="false"
+			</N8nItem>
+			<N8nItem
+				orientation="vertical"
+				data-divider="none"
 				:title="i18n.baseText('mcpServers.share.auth.title')"
 				:description="authDescription"
 				data-test-id="mcp-client-setup-sign-in"
 			>
-				<template #action>
+				<template #actions>
 					<McpServerCopyField
 						:key="activeClient.id"
 						:class="$style.field"
@@ -262,17 +286,17 @@ function track(client: McpClientId, method: ClientClickProps['method']) {
 						@copy="track(activeClient.id, 'copy_sign_in_command')"
 					/>
 				</template>
-			</N8nSettingsRow>
+			</N8nItem>
 		</template>
 
 		<template v-else-if="activeClient">
-			<N8nSettingsRow
+			<N8nItem
 				v-if="oneClickLink"
-				:show-divider="false"
+				data-divider="none"
 				:title="i18n.baseText('mcpServers.share.oneClick.title')"
 				:description="oneClickDescription"
 			>
-				<template #action>
+				<template #actions>
 					<N8nButton
 						variant="outline"
 						size="medium"
@@ -290,16 +314,16 @@ function track(client: McpClientId, method: ClientClickProps['method']) {
 						}}
 					</N8nButton>
 				</template>
-			</N8nSettingsRow>
-			<N8nSettingsRow
-				layout="vertical"
-				:show-divider="false"
+			</N8nItem>
+			<N8nItem
+				orientation="vertical"
+				data-divider="none"
 				:title="i18n.baseText('mcpServers.share.serverUrl')"
 				:description="serverUrlDescription"
-				:max-description-lines="3"
+				:description-lines="3"
 				data-test-id="mcp-client-setup-steps"
 			>
-				<template #action>
+				<template #actions>
 					<McpServerCopyField
 						:key="activeClient.id"
 						:class="$style.field"
@@ -308,15 +332,15 @@ function track(client: McpClientId, method: ClientClickProps['method']) {
 						@copy="track(activeClient.id, 'copy_url')"
 					/>
 				</template>
-			</N8nSettingsRow>
-			<N8nSettingsRow
+			</N8nItem>
+			<N8nItem
 				v-if="activeClient.category === 'ide'"
-				layout="vertical"
-				:show-divider="false"
+				orientation="vertical"
+				data-divider="none"
 				:title="i18n.baseText('mcpServers.share.configure.title')"
 				:description="configDescription"
 			>
-				<template #action>
+				<template #actions>
 					<N8nCodeBlock
 						:key="activeClient.id"
 						:class="$style.field"
@@ -326,7 +350,7 @@ function track(client: McpClientId, method: ClientClickProps['method']) {
 						@copy="track(activeClient.id, 'copy_config')"
 					/>
 				</template>
-			</N8nSettingsRow>
+			</N8nItem>
 			<div :class="$style.notes">
 				<N8nText size="small" color="text-light">
 					{{ i18n.baseText('mcpServers.share.oneClick.afterAdd') }}
@@ -342,7 +366,7 @@ function track(client: McpClientId, method: ClientClickProps['method']) {
 				</N8nText>
 			</div>
 		</template>
-	</N8nSettingsRowGroup>
+	</N8nItemGroup>
 </template>
 
 <style lang="scss" module>
