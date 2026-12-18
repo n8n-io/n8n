@@ -13,6 +13,7 @@ const account = (overrides: Partial<ServiceAccountResponse> = {}): ServiceAccoun
 	clientId: 'client-1',
 	disabled: false,
 	lastUsedAt: null,
+	projects: [],
 	createdAt: '2026-12-12T10:00:00.000Z',
 	createdBy: null,
 	...overrides,
@@ -31,9 +32,31 @@ describe('ServiceAccountsTable', () => {
 		expect(screen.getByText('Member')).toBeInTheDocument();
 		expect(screen.getByTestId('service-account-last-used')).toHaveTextContent('Never');
 		expect(screen.getByText('12 Dec 2026')).toBeInTheDocument();
-		for (const column of ['Name', 'Instance role', 'Last used', 'Created']) {
+		for (const column of ['Name', 'Instance role', 'Projects', 'Last used', 'Created']) {
 			expect(screen.getByRole('columnheader', { name: column })).toBeInTheDocument();
 		}
+	});
+
+	it('shows the team projects of each account, and "None" without one', () => {
+		renderComponent({
+			props: {
+				items: [
+					account({
+						projects: [
+							{ id: 'p-1', name: 'Platform' },
+							{ id: 'p-2', name: 'Product research' },
+						],
+					}),
+					account({ id: 'sa-2', name: 'Legacy sync' }),
+				],
+				count: 2,
+			},
+		});
+
+		const [withProjects, without] = screen.getAllByTestId('service-account-projects');
+		expect(withProjects).toHaveTextContent('Platform, Product research');
+		expect(withProjects).toHaveAttribute('title', 'Platform, Product research');
+		expect(without).toHaveTextContent('None');
 	});
 
 	it('marks only a disabled account as disabled', () => {

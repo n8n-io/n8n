@@ -16,15 +16,16 @@ function textOfContent(content: unknown): string {
 	return content.map((part) => asString(asRecord(part).text) ?? '').join('');
 }
 
+/** The text of a function call: its name and its arguments. */
+function textOfFunctionCall(call: unknown): string {
+	const fn = asRecord(call);
+	return (asString(fn.name) ?? '') + (asString(fn.arguments) ?? '');
+}
+
 /** The text of the tool calls of an assistant message or of a stream delta. */
 function textOfToolCalls(toolCalls: unknown): string {
 	if (!Array.isArray(toolCalls)) return '';
-	return toolCalls
-		.map((call) => {
-			const fn = asRecord(asRecord(call).function);
-			return (asString(fn.name) ?? '') + (asString(fn.arguments) ?? '');
-		})
-		.join('');
+	return toolCalls.map((call) => textOfFunctionCall(asRecord(call).function)).join('');
 }
 
 /**
@@ -43,14 +44,17 @@ function estimateInputTokens(request: Record<string, unknown>, countTokens: Toke
 	let tokens = 0;
 	if (Array.isArray(request.messages)) {
 		for (const message of request.messages) {
-			const { content, tool_calls: toolCalls } = asRecord(message);
-			tokens +=
-				TOKENS_PER_MESSAGE + countTokens(textOfContent(content) + textOfToolCalls(toolCalls));
+			const { content, tool_calls: toolCalls, function_call: functionCall } = asRecord(message);
+			const text =
+				textOfContent(content) + textOfToolCalls(toolCalls) + textOfFunctionCall(functionCall);
+			tokens += TOKENS_PER_MESSAGE + countTokens(text);
 		}
 		tokens += TOKENS_TO_START_ANSWER;
 	}
 	tokens += promptTokens(request.prompt, countTokens);
 	if (Array.isArray(request.tools)) tokens += countTokens(JSON.stringify(request.tools));
+	// Legacy function calling: `functions` in the request, `function_call` in the stream.
+	if (Array.isArray(request.functions)) tokens += countTokens(JSON.stringify(request.functions));
 	return tokens;
 }
 
@@ -58,18 +62,19 @@ function estimateInputTokens(request: Record<string, unknown>, countTokens: Toke
 function streamedText(choice: unknown): string {
 	const { delta, text } = asRecord(choice);
 	// Compatible servers name streamed reasoning `reasoning_content` (DeepSeek) or `reasoning`
-	// (OpenRouter, vLLM, Ollama).
+	// (OpenRouter, vLLM, Ollama). Some vLLM versions send the same text in both, so only one counts.
 	const {
 		content,
 		refusal,
 		reasoning_content: reasoningContent,
 		reasoning,
 		tool_calls: toolCalls,
+		function_call: functionCall,
 	} = asRecord(delta);
-	const parts = [content, refusal, reasoningContent, reasoning, text].map(
-		(part) => asString(part) ?? '',
-	);
-	return parts.join('') + textOfToolCalls(toolCalls);
+	// `||`: an empty `reasoning_content` must not hide the text in `reasoning`.
+	const streamedReasoning = asString(reasoningContent) || asString(reasoning);
+	const parts = [content, refusal, streamedReasoning, text].map((part) => asString(part) ?? '');
+	return parts.join('') + textOfToolCalls(toolCalls) + textOfFunctionCall(functionCall);
 }
 
 export interface StreamEstimate {

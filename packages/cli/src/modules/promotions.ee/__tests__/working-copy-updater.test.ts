@@ -1,4 +1,3 @@
-import type { InstanceSettings } from 'n8n-core';
 import {
 	mkdir,
 	mkdtemp,
@@ -13,8 +12,8 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { mockLogger } from '@n8n/backend-test-utils';
-import { BadRequestError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
+import { BadRequestError } from '@n8n/errors';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -28,7 +27,6 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 import type { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
-import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import { serializedSkillSchema } from '@/modules/n8n-packages/spec/serialized/skill.schema';
 
 import type { BranchLayout } from '../branch-placement';
@@ -108,11 +106,7 @@ describe('WorkingCopyUpdater', () => {
 	let exportFolder: string;
 	let stagingFolder: string;
 	const updaterWithEntryLimit = (maxEntryBytes: number) =>
-		new WorkingCopyUpdater(
-			mock<InstanceSettings>({ instanceId: 'inst-1' }),
-			mockLogger(),
-			mock<PackageImportConfig>({ maxEntryBytes }),
-		);
+		new WorkingCopyUpdater(mockLogger(), mock<PackageImportConfig>({ maxEntryBytes }));
 	const updater = updaterWithEntryLimit(5 * 1024 * 1024);
 
 	const writeTree = async (base: string, files: Record<string, string>) => {
@@ -127,8 +121,6 @@ describe('WorkingCopyUpdater', () => {
 		await readFile(path.join(exportFolder, relative), 'utf-8');
 	const expectAbsent = async (relative: string) =>
 		await expect(stat(path.join(exportFolder, relative))).rejects.toThrow();
-	const readWrittenManifest = async () =>
-		packageManifestSchema.parse(JSON.parse(await readExported('manifest.json')));
 
 	const overlaySelection = async (staging: PackageManifest, sel: SelectivePushOptions) => {
 		const scanned = await updater.assertSelectionFitsBranch(exportFolder, sel);
@@ -397,7 +389,7 @@ describe('WorkingCopyUpdater', () => {
 	});
 
 	describe('applySelection', () => {
-		it('keeps selected and unselected archived workflows in the rebuilt manifest', async () => {
+		it('keeps selected and unselected archived workflows on the branch', async () => {
 			const selected = { ...wf('w1'), isArchived: true };
 			const unselected = { ...wf('w2'), isArchived: true };
 			await apply(
@@ -418,9 +410,14 @@ describe('WorkingCopyUpdater', () => {
 				{ workflowIds: ['w1'] },
 			);
 
-			const written = await readWrittenManifest();
-			expect(written.workflows).toHaveLength(2);
-			expect(written.workflows).toEqual(expect.arrayContaining([selected, unselected]));
+			// The selected workflow is rewritten as archived; the unselected archived
+			// workflow stays on the branch with its archive flag intact.
+			expect(await readExported('projects/alpha/workflows/w1/workflow.json')).toBe(
+				workflowFile('w1', { isArchived: true }),
+			);
+			expect(await readExported('projects/alpha/workflows/w2/workflow.json')).toBe(
+				workflowFile('w2', { isArchived: true }),
+			);
 		});
 
 		it('rejects a cross-project delete before it writes', async () => {
@@ -661,6 +658,8 @@ describe('WorkingCopyUpdater', () => {
 				},
 			);
 
+			// The rename moves the whole project directory, so the agent folder, the
+			// agent and its metadata, and the project skill all sit under the new path.
 			expect(await readExported('projects/renamed/folders/sales/folder.json')).toBe(agentFolder);
 			expect(await readExported('projects/renamed/folders/sales/agents/a1/agent.json')).toBe(
 				agentFile,
@@ -668,13 +667,9 @@ describe('WorkingCopyUpdater', () => {
 			expect(
 				await readExported('projects/renamed/folders/sales/agents/a1/agent-metadata.json'),
 			).toBe(metadata);
-			expect((await readWrittenManifest()).agents).toEqual([
-				{ id: 'a1', name: 'Agent', target: 'projects/renamed/folders/sales/agents/a1' },
-			]);
 			expect(await readExported('projects/renamed/skills/skill_triage/skill.json')).toBe(skillFile);
-			expect((await readWrittenManifest()).skills).toEqual([
-				{ id: skill.id, name: skill.skill.name, target: 'projects/renamed/skills/skill_triage' },
-			]);
+			// The old project directory is gone; the rename moved it.
+			await expectAbsent('projects/alpha');
 		});
 
 		it('renames the folder on the branch and rides unselected workflows along', async () => {
@@ -723,10 +718,6 @@ describe('WorkingCopyUpdater', () => {
 			expect(await readExported('projects/alpha/folders/revenue/workflows/w2/workflow.json')).toBe(
 				workflowFile('w2'),
 			);
-			expect((await readWrittenManifest()).workflows?.map((entry) => entry.id).sort()).toEqual([
-				'w1',
-				'w2',
-			]);
 			const branch = await updater.readBranchLayout(exportFolder);
 			expect(branch.folders).toEqual([folder('f1', 'Revenue', 'revenue')]);
 			expect(branch.workflows).toEqual(
@@ -791,12 +782,10 @@ describe('WorkingCopyUpdater', () => {
 			for (const [file, content] of Object.entries(tree)) {
 				expect(await readExported(file), file).toBe(content);
 			}
-			expect((await readWrittenManifest()).workflows?.map((entry) => entry.id).sort()).toEqual([
-				'w1',
-				'w2',
-				'w3',
-				'w4',
-			]);
+			// The swap leaves exactly these four workflows and no stale copies at the
+			// pre-swap paths.
+			await expectAbsent('projects/alpha/folders/a/workflows/w1');
+			await expectAbsent('projects/alpha/folders/b/workflows/w3');
 		});
 
 		it('refuses a rename when a manually changed branch path occupies its target', async () => {
@@ -848,7 +837,7 @@ describe('WorkingCopyUpdater', () => {
 			);
 		});
 
-		it('keeps an unselected variable in the manifest after a project rename moves its file', async () => {
+		it('keeps an unselected variable on the branch after a project rename moves its file', async () => {
 			const renamed = { id: alpha.id, name: 'Renamed', target: 'projects/renamed' };
 			await apply(
 				{
@@ -879,12 +868,12 @@ describe('WorkingCopyUpdater', () => {
 				{ workflowIds: ['w1'] },
 			);
 
+			// The rename moves the unselected variable to the new project path, with its
+			// content unchanged, and leaves nothing at the old path.
 			expect(await readExported('projects/renamed/variables/v1/variable.json')).toBe(
 				variableFile('v1', 'V1'),
 			);
-			expect((await readWrittenManifest()).variables).toEqual([
-				{ id: 'v1', name: 'V1', target: 'projects/renamed/variables/v1' },
-			]);
+			await expectAbsent('projects/alpha/variables/v1');
 		});
 
 		it('refuses to pull a folder out of another project when only a new workflow is selected', async () => {
@@ -963,36 +952,6 @@ describe('WorkingCopyUpdater', () => {
 			expect(await readExported('project.json')).toBe(projectFile);
 			expect(await readExported('workflows/w1/workflow.json')).toBe(workflowFile('w1'));
 			await expectAbsent('projects/alpha');
-		});
-
-		it('does not write leftover requirements a selected workflow no longer uses', async () => {
-			await apply(
-				{
-					manifest: makeManifest({
-						projects: [alpha],
-						workflows: [wf('w1')],
-						requirements: {
-							tags: [{ id: 't-old', name: 'prod', usedBy: [{ kind: 'workflow', id: 'w1' }] }],
-						},
-					}),
-					files: {
-						'projects/alpha/project.json': projectFile,
-						'projects/alpha/workflows/w1/workflow.json': workflowFile('w1'),
-					},
-				},
-				{
-					manifest: makeManifest({
-						projects: [alpha],
-						workflows: [wf('w1')],
-					}),
-					files: {
-						'projects/alpha/workflows/w1/workflow.json': workflowFile('w1', { v: 2 }),
-					},
-				},
-				{ workflowIds: ['w1'] },
-			);
-
-			expect((await readWrittenManifest()).requirements?.tags).toBeUndefined();
 		});
 
 		it('leaves an unused credential stub the selection dropped', async () => {
@@ -1146,7 +1105,6 @@ describe('WorkingCopyUpdater', () => {
 			expect(await readExported('projects/alpha/workflows/w1/workflow.json')).toBe(
 				workflowFile('w1'),
 			);
-			expect((await readWrittenManifest()).workflows).toEqual([wf('w1')]);
 		});
 
 		it('accepts an export whose ancestor directory is a symbolic link', async () => {
@@ -1222,9 +1180,6 @@ describe('WorkingCopyUpdater', () => {
 				credentialFile('c1'),
 			);
 			await expectAbsent('projects/alpha/credentials/old-c1');
-			expect((await readWrittenManifest()).credentials).toEqual([
-				{ id: 'c1', name: 'c1', target: 'projects/alpha/credentials/new-c1' },
-			]);
 		});
 
 		it('removes the old directories of a renamed data table and tag', async () => {
@@ -1385,13 +1340,14 @@ describe('WorkingCopyUpdater', () => {
 
 			await overlaySelection(staging, selection({ workflowIds: ['w1'] }));
 
-			// Variables dedupe by id, so the stale directory is harmless; full push GCs it.
+			// The overlay keeps the old directory. The check before the commit then refuses the two
+			// files with the same variable id, so the Promote stops. A full push removes the old one.
 			expect(await readExported('projects/alpha/variables/old-v1/variable.json')).toBe(
 				variableFile('v1', 'old'),
 			);
-			expect((await readWrittenManifest()).variables).toEqual([
-				{ id: 'v1', name: 'new', target: 'projects/alpha/variables/new-v1' },
-			]);
+			expect(await readExported('projects/alpha/variables/new-v1/variable.json')).toBe(
+				variableFile('v1', 'new'),
+			);
 		});
 
 		it('leaves the export in place when moving it aside fails', async () => {
