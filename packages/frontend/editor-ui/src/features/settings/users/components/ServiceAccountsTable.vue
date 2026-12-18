@@ -104,7 +104,6 @@ function projectNames(account: ServiceAccountResponse): string {
 								params: { [SERVICE_ACCOUNT_ROUTE_PARAM]: item.id },
 							}"
 							theme="text"
-							:underline="false"
 							data-test-id="service-account-name"
 							@click.stop
 							>{{ item.name }}</N8nLink
