@@ -106,8 +106,6 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 		name = originalName ? `Copy of ${originalName}` : '';
 	}
 
-	const copyRequiresWriterPermission = options.copyRequiresWriterPermission || false;
-
 	const qs = {
 		includeItemsFromAllDrives: true,
 		supportsAllDrives: true,
@@ -130,7 +128,13 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 		parents.push(setParentFolder(folderId, driveId));
 	}
 
-	const body: IDataObject = { copyRequiresWriterPermission, parents };
+	const body: IDataObject = { parents };
+
+	// Google Drive refuses this field from users who are not managers of the shared drive,
+	// also when the value is false. Send it only when the user sets the option.
+	if (options.copyRequiresWriterPermission !== undefined) {
+		body.copyRequiresWriterPermission = options.copyRequiresWriterPermission;
+	}
 
 	if (name) {
 		body.name = name;
