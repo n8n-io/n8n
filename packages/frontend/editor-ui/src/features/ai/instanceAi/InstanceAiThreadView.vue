@@ -111,6 +111,8 @@ import { useTestAgentPreviewFlag } from '@/features/agents/composables/useTestAg
 // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 import ManualWorkflowScheduleOffer from '@/experiments/manualWorkflowRunsOnItsOwn/components/ManualWorkflowScheduleOffer.vue';
 import { useManualWorkflowScheduleOffer } from '@/experiments/manualWorkflowRunsOnItsOwn/composables/useManualWorkflowScheduleOffer';
+import ManualWorkflowPublishOffer from '@/experiments/manualWorkflowRunsOnItsOwn/components/ManualWorkflowPublishOffer.vue';
+import { useManualWorkflowPublishOffer } from '@/experiments/manualWorkflowRunsOnItsOwn/composables/useManualWorkflowPublishOffer';
 // EOF Experiment cleanup
 
 const props = defineProps<{ threadId: string }>();
@@ -162,6 +164,11 @@ const {
 	accept: acceptManualScheduleOffer,
 	dismiss: dismissManualScheduleOffer,
 } = useManualWorkflowScheduleOffer(thread);
+const {
+	offer: manualPublishOffer,
+	isPublishing: isPublishingManualWorkflow,
+	publish: publishManualWorkflow,
+} = useManualWorkflowPublishOffer(thread);
 // EOF Experiment cleanup
 
 // --- Fix-with-AI offer (failure data emitted by the artifact host) ---
@@ -1076,6 +1083,14 @@ function handleNewThreadClick() {
 								:workflow-name="manualScheduleOffer.name"
 								@schedule="acceptManualScheduleOffer"
 								@dismiss="dismissManualScheduleOffer"
+							/>
+						</Transition>
+						<Transition name="confirmation-slide">
+							<ManualWorkflowPublishOffer
+								v-if="manualPublishOffer"
+								:workflow-name="manualPublishOffer.name"
+								:publishing="isPublishingManualWorkflow"
+								@publish="publishManualWorkflow"
 							/>
 						</Transition>
 						<!-- EOF Experiment cleanup -->

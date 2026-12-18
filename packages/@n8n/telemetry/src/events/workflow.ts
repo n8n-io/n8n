@@ -492,5 +492,32 @@ export const WORKFLOW_TELEMETRY = defineTelemetryEvents({
 			workflow_id: z.string(),
 		}),
 	},
+	MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_PUBLISH_OFFER_SHOWN: {
+		name: 'Manual workflow runs on its own publish offer shown',
+		description:
+			'The Publish card showed in the Assistant thread of the manual workflow runs on its own experiment: the Assistant replaced the manual trigger and the workflow is not published yet. Treatment only. Fires once per workflow in a page load.',
+		properties: z.object({
+			...manualWorkflowRunsOnItsOwnTreatmentProperties,
+			surface: manualWorkflowRunsOnItsOwnSurface.describe(
+				'Where the user started the hand-off to the Assistant',
+			),
+			workflow_id: z.string(),
+		}),
+	},
+	USER_CLICKED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_PUBLISH: {
+		name: 'User clicked publish on make workflow run on its own',
+		description:
+			'The user clicked Publish on the Publish card in the Assistant thread of the manual workflow runs on its own experiment. Treatment only.',
+		properties: z.object({
+			...manualWorkflowRunsOnItsOwnTreatmentProperties,
+			surface: manualWorkflowRunsOnItsOwnSurface.describe(
+				'Where the user started the hand-off to the Assistant',
+			),
+			workflow_id: z.string(),
+			published: z
+				.boolean()
+				.describe('Whether the publish succeeded. A failed publish shows the usual error'),
+		}),
+	},
 	// EOF Experiment cleanup
 });

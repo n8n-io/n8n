@@ -32,6 +32,17 @@ export function hasOnlyManualTrigger(nodes: readonly NodeLike[]): boolean {
 	);
 }
 
+/** `true` when an active trigger can start the workflow without a click on Execute. */
+export function canRunOnItsOwn(nodes: readonly NodeLike[]): boolean {
+	return nodes.some(
+		(node) =>
+			!node.disabled &&
+			isTriggerNodeType(node.type) &&
+			!IGNORED_TRIGGER_TYPES.has(node.type) &&
+			!MANUAL_TRIGGER_NODE_TYPES.includes(node.type),
+	);
+}
+
 /** Workflow ids of one user, stored as `<userId>:<workflowId>` entries. */
 export function readUserWorkflowIds(stored: string | null, userId: string | undefined): string[] {
 	if (!stored || !userId) return [];

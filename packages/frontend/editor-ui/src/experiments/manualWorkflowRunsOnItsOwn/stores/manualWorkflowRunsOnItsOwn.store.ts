@@ -119,6 +119,42 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 			);
 		}
 
+		/** Workflows whose Publish card already showed in this page load. */
+		const publishOfferShownIds = new Set<string>();
+
+		/** The Publish card in the Assistant thread showed. Once per workflow in a page load. */
+		function trackPublishOfferShown(
+			surface: ManualWorkflowRunsOnItsOwnSurface,
+			workflowId: string,
+		) {
+			if (!isTreatment.value || publishOfferShownIds.has(workflowId)) return;
+			publishOfferShownIds.add(workflowId);
+			telemetry.track(
+				TELEMETRY_EVENT.WORKFLOW.MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_PUBLISH_OFFER_SHOWN,
+				getExperimentTelemetryPayload(
+					MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT,
+					MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT.variant,
+					{ surface, workflow_id: workflowId },
+				),
+			);
+		}
+
+		function trackPublishClicked(
+			surface: ManualWorkflowRunsOnItsOwnSurface,
+			workflowId: string,
+			published: boolean,
+		) {
+			if (!isTreatment.value) return;
+			telemetry.track(
+				TELEMETRY_EVENT.WORKFLOW.USER_CLICKED_MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_PUBLISH,
+				getExperimentTelemetryPayload(
+					MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT,
+					MANUAL_WORKFLOW_RUNS_ON_ITS_OWN_EXPERIMENT.variant,
+					{ surface, workflow_id: workflowId, published },
+				),
+			);
+		}
+
 		/*
 		 * Success toast on the canvas
 		 */
@@ -200,6 +236,8 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 			isTreatment,
 			trackExposed,
 			trackClicked,
+			trackPublishOfferShown,
+			trackPublishClicked,
 			toastWorkflow,
 			showSuccessToastWithOffer,
 			closeToastAfterClick,

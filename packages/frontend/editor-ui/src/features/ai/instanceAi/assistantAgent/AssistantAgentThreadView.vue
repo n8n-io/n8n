@@ -208,6 +208,8 @@ import {
 // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 import ManualWorkflowScheduleOffer from '@/experiments/manualWorkflowRunsOnItsOwn/components/ManualWorkflowScheduleOffer.vue';
 import { useManualWorkflowScheduleOffer } from '@/experiments/manualWorkflowRunsOnItsOwn/composables/useManualWorkflowScheduleOffer';
+import ManualWorkflowPublishOffer from '@/experiments/manualWorkflowRunsOnItsOwn/components/ManualWorkflowPublishOffer.vue';
+import { useManualWorkflowPublishOffer } from '@/experiments/manualWorkflowRunsOnItsOwn/composables/useManualWorkflowPublishOffer';
 // EOF Experiment cleanup
 
 const props = defineProps<{ threadId: string; projectId: string }>();
@@ -650,6 +652,11 @@ const {
 	accept: acceptManualScheduleOffer,
 	dismiss: dismissManualScheduleOffer,
 } = useManualWorkflowScheduleOffer(thread);
+const {
+	offer: manualPublishOffer,
+	isPublishing: isPublishingManualWorkflow,
+	publish: publishManualWorkflow,
+} = useManualWorkflowPublishOffer(thread);
 // EOF Experiment cleanup
 useBuiltWorkflowViewedTelemetry({
 	threadId: props.threadId,
@@ -1397,7 +1404,10 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 							/>
 						</template>
 						<!-- Passed only with an offer, so the chat keeps its empty state and spacing. -->
-						<template v-if="activeFixWithAiOffer || manualScheduleOffer" #inline-offers>
+						<template
+							v-if="activeFixWithAiOffer || manualScheduleOffer || manualPublishOffer"
+							#inline-offers
+						>
 							<InstanceAiFixWithAiPanel
 								v-if="activeFixWithAiOffer"
 								:node-name="activeFixWithAiOffer.errors[0].nodeName"
@@ -1413,6 +1423,14 @@ function updateStagedNodes(attachment: InstanceAiNodesAttachment): void {
 									:workflow-name="manualScheduleOffer.name"
 									@schedule="acceptManualScheduleOffer"
 									@dismiss="dismissManualScheduleOffer"
+								/>
+							</Transition>
+							<Transition name="confirmation-slide">
+								<ManualWorkflowPublishOffer
+									v-if="manualPublishOffer"
+									:workflow-name="manualPublishOffer.name"
+									:publishing="isPublishingManualWorkflow"
+									@publish="publishManualWorkflow"
 								/>
 							</Transition>
 							<!-- EOF Experiment cleanup -->
