@@ -54,8 +54,8 @@ import {
 import { buildVectorStore } from '@/modules/knowledge/vector-stores/factory';
 import { createVectorStoreErrorSanitizer } from '@/modules/knowledge/vector-stores/error-sanitizer';
 import type { FinishKnowledgeToolCall } from '../agent-knowledge-usage-tracker';
+import { WEB_SEARCH_TOOL_NAME } from '../tools/built-in-tool-names';
 
-const WEB_SEARCH_TOOL_NAME = 'web_search';
 const WEB_SEARCH_INPUT_SCHEMA = z.object({
 	query: z.string().min(1).describe('Search query'),
 	maxResults: z.number().int().min(1).max(10).optional().describe('Maximum number of results'),

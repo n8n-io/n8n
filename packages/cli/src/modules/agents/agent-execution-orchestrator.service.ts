@@ -186,6 +186,11 @@ export interface ExecuteForChatConfig extends ChatExecutionInput, ChatExecutionC
 	previewChat?: boolean;
 	/** Run on this model and credential instead of the saved ones. Used by model comparisons. */
 	modelOverride?: ModelOverride;
+	/**
+	 * The safe testing flag of the user, when the caller already read it. The runtime is built with
+	 * this value and the flag is not read again. Used by model comparisons.
+	 */
+	safeTestingEnabled?: boolean;
 	/** Preview chat sends the approaching-budget card. The run continues. */
 	onBudgetNotice?: (notice: AgentBudgetNotice) => void;
 	/** Preview chat sends the review-failed callout. The run continues. */
@@ -914,8 +919,17 @@ export class AgentExecutionOrchestratorService {
 		);
 		const { AgentsCredentialProvider } = await import('./adapters/agents-credential-provider.js');
 		const { CredentialsService } = await import('@/credentials/credentials.service.js');
-		// Preview runs resolve credentials as their user. n8n Chat and integrations resolve them project-wide.
+		// Preview runs resolve credentials as their user. A published run with no
+		// user uses the publisher for the personal route only.
 		const credentialUser = scope.runtime.user;
+		let publishedById: string | undefined;
+		if (!credentialUser && resume.usePublishedVersion) {
+			const agent = await this.agentRepository.findByIdAndProjectId(
+				job.subAgentId ?? job.parentAgentId,
+				config.projectId,
+			);
+			publishedById = agent?.activeVersion?.publishedById ?? undefined;
+		}
 		await Container.get(SubAgentBackgroundRunner).resume(
 			job,
 			{ token: config.toolCallId, resumeData: config.resumeData },
@@ -927,7 +941,10 @@ export class AgentExecutionOrchestratorService {
 					config.projectId,
 					credentialUser,
 					job.subAgentId ?? undefined,
+					{},
+					publishedById,
 				),
+				...(publishedById !== undefined ? { publishedById } : {}),
 				runType: resume.usePublishedVersion ? 'production' : 'test',
 				workflowToolExecutionMode: resume.usePublishedVersion ? 'integrated' : 'manual',
 				user: credentialUser,
@@ -2268,6 +2285,9 @@ export class AgentExecutionOrchestratorService {
 				// Before the simulation params: a test run turns background tasks off.
 				allowBackgroundTasks: config.allowBackgroundTasks,
 				...(config.modelOverride ? { modelOverride: config.modelOverride } : {}),
+				...(config.safeTestingEnabled !== undefined
+					? { safeTestingEnabled: config.safeTestingEnabled }
+					: {}),
 				...simulationRuntimeParams(config.simulationSession),
 			},
 			{

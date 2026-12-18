@@ -228,13 +228,14 @@ describe('processRunExecutionData', () => {
 		await workflowExecute.processRunExecutionData(workflow);
 
 		// ASSERT
-		expect(runHook).toHaveBeenCalledTimes(6);
-		expect(runHook).toHaveBeenNthCalledWith(1, 'workflowExecuteBefore', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(2, 'nodeExecuteBefore', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(3, 'nodeExecuteAfter', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(4, 'nodeExecuteBefore', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(5, 'nodeExecuteAfter', expect.any(Array));
-		expect(runHook).toHaveBeenNthCalledWith(6, 'workflowExecuteAfter', expect.any(Array));
+		expect(runHook).toHaveBeenCalledTimes(7);
+		expect(runHook).toHaveBeenNthCalledWith(1, 'workflowExecuteStart', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(2, 'workflowExecuteBefore', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(3, 'nodeExecuteBefore', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(4, 'nodeExecuteAfter', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(5, 'nodeExecuteBefore', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(6, 'nodeExecuteAfter', expect.any(Array));
+		expect(runHook).toHaveBeenNthCalledWith(7, 'workflowExecuteAfter', expect.any(Array));
 	});
 
 	describe('a handler that throws at workflowExecuteBefore', () => {
@@ -276,7 +277,11 @@ describe('processRunExecutionData', () => {
 
 			expect(result.data.resultData.error?.message).toBe(blocked.message);
 			expect(result.data.resultData.failedBeforeStart).toBe('contextHook');
-			expect(hooks).toEqual(['workflowExecuteBefore', 'workflowExecuteAfter']);
+			expect(hooks).toEqual([
+				'workflowExecuteStart',
+				'workflowExecuteBefore',
+				'workflowExecuteAfter',
+			]);
 		});
 
 		const blockedStartData = () =>
@@ -339,7 +344,7 @@ describe('processRunExecutionData', () => {
 				restartExecutionId: 'resumed-execution',
 			});
 
-			expect(hooks[0]).toBe('workflowExecuteResume');
+			expect(hooks.slice(0, 2)).toEqual(['workflowExecuteStart', 'workflowExecuteResume']);
 			expect(result.data.resultData.error?.message).toBe(blocked.message);
 			expect(result.data.resultData.failedBeforeStart).toBeUndefined();
 		});
@@ -386,7 +391,11 @@ describe('processRunExecutionData', () => {
 
 			expect(result.data.resultData.error?.message).toBe(blocked.message);
 			expect(result.data.resultData.failedBeforeStart).toBe('contextHook');
-			expect(hooks).toEqual(['workflowExecuteBefore', 'workflowExecuteAfter']);
+			expect(hooks).toEqual([
+				'workflowExecuteStart',
+				'workflowExecuteBefore',
+				'workflowExecuteAfter',
+			]);
 		});
 
 		test('is reported ahead of the workflow issues', async () => {
@@ -469,6 +478,7 @@ describe('processRunExecutionData', () => {
 				node: typeof hook[1][0] === 'string' ? hook[1][0] : undefined,
 			})),
 		).toEqual([
+			{ name: 'workflowExecuteStart' },
 			{ name: 'workflowExecuteBefore' },
 			{ name: 'nodeExecuteBefore', node: 'trigger' },
 			{ name: 'nodeExecuteAfter', node: 'trigger' },
@@ -699,7 +709,11 @@ describe('processRunExecutionData', () => {
 				/^The 'node' node has issues:\n- Parameter "Required Text" is required\.$/,
 			);
 			expect(result.data.resultData.failedBeforeStart).toBe('invalidWorkflow');
-			expect(hookNames()).toEqual(['workflowExecuteBefore', 'workflowExecuteAfter']);
+			expect(hookNames()).toEqual([
+				'workflowExecuteStart',
+				'workflowExecuteBefore',
+				'workflowExecuteAfter',
+			]);
 		});
 
 		test('does not complain about nodes with issue past the destination node', async () => {
@@ -1388,6 +1402,78 @@ describe('processRunExecutionData', () => {
 			const runData = result.data.resultData.runData;
 			expect(runData[firstNode.name]).toHaveLength(1);
 			expect(runData[secondNode.name]).toHaveLength(1);
+		});
+
+		test('does not duplicate actionResponses when a resumed node retries on fail', async () => {
+			const receivedCounts: number[] = [];
+
+			const agentNodeType = modifyNode(passThroughNode)
+				.return({
+					actions: [
+						{
+							actionType: 'ExecutionNodeAction',
+							nodeName: 'tool1',
+							input: { query: 'test' },
+							type: 'ai_tool',
+							id: 'call_1',
+							metadata: {},
+						},
+					],
+					metadata: { iterationCount: 1 },
+				})
+				.return((response?: EngineResponse) => {
+					receivedCounts.push(response?.actionResponses.length ?? 0);
+					throw new Error('Transient failure on resumed agent turn');
+				})
+				.return((response?: EngineResponse) => {
+					receivedCounts.push(response?.actionResponses.length ?? 0);
+					return [[{ json: { output: 'ok' } }]];
+				})
+				.done();
+
+			const tool1Node = createNodeData({ name: 'tool1', type: types.passThrough });
+			const agentNode: INode = {
+				...createNodeData({ name: 'agentNode', type: 'agentNodeType' }),
+				retryOnFail: true,
+				maxTries: 2,
+				waitBetweenTries: 1,
+			};
+
+			const customNodeTypes = NodeTypes({
+				...nodeTypeArguments,
+				agentNodeType: { type: agentNodeType, sourcePath: '' },
+			});
+
+			const workflow = new DirectedGraph()
+				.addNodes(agentNode, tool1Node)
+				.addConnections({ from: tool1Node, to: agentNode, type: 'ai_tool' })
+				.toWorkflow({
+					name: '',
+					active: false,
+					nodeTypes: customNodeTypes,
+					settings: { executionOrder: 'v1' },
+				});
+
+			const taskDataConnection = { main: [[{ json: { input: 'start' } }]] };
+			const executionData = createRunExecutionData({
+				startData: { startNodes: [{ name: agentNode.name, sourceData: null }] },
+				executionData: {
+					nodeExecutionStack: [
+						{
+							data: taskDataConnection,
+							node: agentNode,
+							source: { main: [{ previousNode: 'Start' }] },
+						},
+					],
+				},
+			});
+
+			const workflowExecute = new WorkflowExecute(additionalData, executionMode, executionData);
+
+			const result = await workflowExecute.processRunExecutionData(workflow);
+
+			expect(result.data.resultData.error).toBeUndefined();
+			expect(receivedCounts).toEqual([1, 1]);
 		});
 
 		test('preserves inputOverride and sets error output when AI tool node fails', async () => {

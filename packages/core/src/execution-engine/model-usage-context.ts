@@ -5,6 +5,7 @@ import type {
 	IRunExecutionData,
 	IWorkflowExecuteAdditionalData,
 	ModelUsageNodeContext,
+	ModelUsageNodeSink,
 	Workflow,
 	WorkflowExecuteMode,
 } from 'n8n-workflow';
@@ -87,6 +88,8 @@ export interface ModelUsageResponseInspector {
 export interface ModelUsageHooks {
 	/** Returns an inspector for a request that is a model call, else `undefined`. */
 	inspectRequest?(request: ModelUsageRequest): ModelUsageResponseInspector | undefined;
+	/** Takes the model calls that model nodes report themselves, such as LangChain nodes. */
+	sink?: ModelUsageNodeSink;
 }
 
 /** The model call that a request helper sends in this async context. */

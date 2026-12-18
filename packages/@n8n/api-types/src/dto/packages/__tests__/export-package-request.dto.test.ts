@@ -19,6 +19,28 @@ describe('ExportPackageRequestDto', () => {
 		});
 	});
 
+	describe('includeSkillAvailability', () => {
+		it('stays undefined when omitted', () => {
+			expect(
+				ExportPackageRequestDto.parse({ skillIds: ['skill'] }).includeSkillAvailability,
+			).toBeUndefined();
+		});
+
+		it.each([true, false])('accepts explicit %s', (includeSkillAvailability) => {
+			expect(
+				ExportPackageRequestDto.parse({ skillIds: ['skill'], includeSkillAvailability })
+					.includeSkillAvailability,
+			).toBe(includeSkillAvailability);
+		});
+
+		it('rejects a non-boolean value', () => {
+			expect(
+				ExportPackageRequestDto.safeParse({ skillIds: ['skill'], includeSkillAvailability: 'yes' })
+					.success,
+			).toBe(false);
+		});
+	});
+
 	describe('folderIds', () => {
 		it('accepts a non-empty array of folder ids', () => {
 			const result = ExportPackageRequestDto.safeParse({ folderIds: ['fld-1'] });

@@ -76,7 +76,12 @@ export class ExecutionLimitPolicyService {
 				await this.policyRepository.updateSharedPolicy(current.id, next, ctx);
 			}
 
-			const policy = { id: current.id, ...next, projectCount: current.projectCount };
+			const policy = {
+				id: current.id,
+				...next,
+				projectCount: current.projectCount,
+				scopes: current.scopes,
+			};
 
 			return {
 				result: policy,
@@ -131,7 +136,7 @@ export class ExecutionLimitPolicyService {
 		const policy = { id: uuidv7(), ...values };
 		await this.policyRepository.insertSharedPolicy(policy, ctx);
 
-		return { ...policy, projectCount: 0 };
+		return { ...policy, projectCount: 0, scopes: [] };
 	}
 
 	// Use the returned id: Postgres accepts a uuid in any case and returns it in lower case.

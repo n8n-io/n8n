@@ -50,6 +50,7 @@ import { NonWebhookTriggerRegistrar } from '@/workflows/triggers/non-webhook-tri
 import { retryTriggerActivation } from '@/workflows/triggers/trigger-activation-retry';
 import { TriggerCountService } from '@/workflows/triggers/trigger-count.service';
 import { TriggerExecutionContextFactory } from '@/workflows/triggers/trigger-execution-context.factory';
+import { createTriggerWorkflow } from '@/workflows/triggers/trigger-workflow';
 import { WebhookTriggerRegistrar } from '@/workflows/triggers/webhook-trigger-registrar';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
 
@@ -293,8 +294,7 @@ export class WorkflowTriggerActivator {
 		);
 		if (desiredNodes.size === 0) return new Set();
 
-		this.applyVersionToDbWorkflow(dbWorkflow, version);
-		const workflow = this.createWorkflow(dbWorkflow);
+		const workflow = createTriggerWorkflow(dbWorkflow, version, this.nodeTypes);
 
 		const additionalData = await WorkflowExecuteAdditionalData.getBase({
 			workflowId: workflow.id,
@@ -430,8 +430,7 @@ export class WorkflowTriggerActivator {
 				},
 			},
 			async (span) => {
-				this.applyVersionToDbWorkflow(dbWorkflow, version);
-				const workflow = this.createWorkflow(dbWorkflow);
+				const workflow = createTriggerWorkflow(dbWorkflow, version, this.nodeTypes);
 				// Registered triggers share one static data object, kept by the trigger registry.
 				// Swap it in before both phases: webhook setup also writes to it (for example a webhook ID).
 				this.nonWebhookTriggerRegistrar.shareStaticData(workflow, nodeIds);
@@ -596,8 +595,7 @@ export class WorkflowTriggerActivator {
 				},
 			},
 			async (span) => {
-				this.applyVersionToDbWorkflow(dbWorkflow, version);
-				const workflow = this.createWorkflow(dbWorkflow);
+				const workflow = createTriggerWorkflow(dbWorkflow, version, this.nodeTypes);
 
 				const additionalData = await WorkflowExecuteAdditionalData.getBase({
 					workflowId: workflow.id,
@@ -640,8 +638,7 @@ export class WorkflowTriggerActivator {
 				attributes: this.tracing.pickWorkflowAttributes(dbWorkflow),
 			},
 			async (span) => {
-				this.applyVersionToDbWorkflow(dbWorkflow, version);
-				const workflow = this.createWorkflow(dbWorkflow);
+				const workflow = createTriggerWorkflow(dbWorkflow, version, this.nodeTypes);
 
 				const additionalData = await WorkflowExecuteAdditionalData.getBase({
 					workflowId: workflow.id,
@@ -735,25 +732,6 @@ export class WorkflowTriggerActivator {
 				count: failureCount,
 			});
 		}
-	}
-
-	private applyVersionToDbWorkflow(dbWorkflow: WorkflowEntity, version: WorkflowTriggerVersion) {
-		// TODO: Remove this mutation once trigger registration accepts immutable version data.
-		dbWorkflow.nodes = version.nodes;
-		dbWorkflow.connections = version.connections;
-	}
-
-	private createWorkflow(dbWorkflow: WorkflowEntity) {
-		return new Workflow({
-			id: dbWorkflow.id,
-			name: dbWorkflow.name,
-			nodes: dbWorkflow.nodes,
-			connections: dbWorkflow.connections,
-			active: true,
-			nodeTypes: this.nodeTypes,
-			staticData: dbWorkflow.staticData,
-			settings: dbWorkflow.settings,
-		});
 	}
 
 	/**
