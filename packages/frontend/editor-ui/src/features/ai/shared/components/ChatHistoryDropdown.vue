@@ -30,6 +30,9 @@ const props = withDefaults(
 		editingItemId?: string;
 		actionsDisabled?: boolean;
 		itemDoubleClickEnabled?: boolean;
+		/** Pinned above every date group, e.g. a "New chat" entry — never grouped, filtered, or hidden by the empty/loading state. */
+		leadingItem?: ChatHistoryItem;
+		trailingItems?: ChatHistoryItem[];
 	}>(),
 	{
 		modelValue: undefined,
@@ -41,6 +44,8 @@ const props = withDefaults(
 		editingItemId: undefined,
 		actionsDisabled: false,
 		itemDoubleClickEnabled: false,
+		leadingItem: undefined,
+		trailingItems: () => [],
 	},
 );
 
@@ -57,6 +62,7 @@ const slots = defineSlots<{
 	loading?: () => unknown;
 	empty?: () => unknown;
 	footer?: () => unknown;
+	'item-leading'?: (props: { item: ChatHistoryItem; ui: { class: string } }) => unknown;
 	'item-edit'?: (props: { item: ChatHistoryItem; ui: { class: string } }) => unknown;
 	'item-trailing'?: (props: { item: ChatHistoryItem }) => unknown;
 }>();
@@ -64,7 +70,11 @@ const slots = defineSlots<{
 const i18n = useI18n();
 const generatedContentId = useId();
 const contentId = computed(() => props.contentId ?? generatedContentId);
-const dropdownRef = ref<{ close: () => void; highlightFirstItem: () => void } | null>(null);
+const dropdownRef = ref<{
+	close: () => void;
+	highlightFirstItem: () => void;
+	focusTrigger: () => void;
+} | null>(null);
 let pendingItemClick: ReturnType<typeof setTimeout> | undefined;
 const groupOrder = ['Today', 'Yesterday', 'This week', 'Older'] as const;
 const groupLabels = {
@@ -75,6 +85,21 @@ const groupLabels = {
 };
 
 const groupedItems = computed<ChatHistoryItem[]>(() => {
+	// With a leading item, `loading` is never forwarded to `N8nDropdownMenu` (see the
+	// template below) — its own loading state would otherwise replace every row, including
+	// the pinned one, with skeletons. Show a non-interactive row here instead, before doing
+	// any grouping work.
+	if (props.leadingItem && props.loading) {
+		return [
+			props.leadingItem,
+			{
+				id: '__chat-history-loading__',
+				label: i18n.baseText('generic.loadingEllipsis'),
+				header: true,
+			},
+		];
+	}
+
 	const groups = new Map<(typeof groupOrder)[number], ChatHistoryItem[]>();
 	const undated: ChatHistoryItem[] = [];
 	const now = new Date();
@@ -92,7 +117,7 @@ const groupedItems = computed<ChatHistoryItem[]>(() => {
 		groups.set(group, items);
 	}
 
-	return [
+	const dated = [
 		...groupOrder.flatMap((group) => {
 			const items = (groups.get(group) ?? []).sort(
 				(a, b) => Date.parse(b.data?.updatedAt ?? '') - Date.parse(a.data?.updatedAt ?? ''),
@@ -103,6 +128,18 @@ const groupedItems = computed<ChatHistoryItem[]>(() => {
 		}),
 		...undated,
 	];
+
+	if (!props.leadingItem) return [...dated, ...props.trailingItems];
+	// With a leading item, the list is never truly empty, so `N8nDropdownMenu`'s own
+	// `items.length === 0` → `emptyText` fallback never fires. Reproduce it here as a
+	// non-interactive row, so "no items" still reads as empty instead of just missing.
+	// A blank `emptyText` (e.g. the caller's own message lives elsewhere, such as a
+	// footer error) skips the row rather than rendering an empty line.
+	const body =
+		dated.length === 0 && props.emptyText
+			? [{ id: '__chat-history-empty__', label: props.emptyText, header: true }]
+			: dated;
+	return [props.leadingItem, ...body, ...props.trailingItems];
 });
 
 const cancelPendingItemClick = () => {
@@ -111,7 +148,7 @@ const cancelPendingItemClick = () => {
 };
 
 const handleItemClick = (event: MouseEvent, item: ChatHistoryItem) => {
-	if (!props.itemDoubleClickEnabled || item.disabled) return;
+	if (!props.itemDoubleClickEnabled || item.disabled || !item.data) return;
 
 	event.stopPropagation();
 	cancelPendingItemClick();
@@ -125,42 +162,32 @@ const handleItemClick = (event: MouseEvent, item: ChatHistoryItem) => {
 };
 
 const handleItemDoubleClick = (item: ChatHistoryItem) => {
-	if (item.disabled) return;
+	if (item.disabled || !item.data) return;
 	cancelPendingItemClick();
 	emit('item-dblclick', item.id);
 };
 
 onBeforeUnmount(cancelPendingItemClick);
 
-useEventListener(
-	document,
-	'keydown',
-	(event: KeyboardEvent) => {
-		if (!(event.target instanceof HTMLElement)) return;
-		const menu = event.target.closest<HTMLElement>('[data-menu-content]');
-		if (menu?.id !== contentId.value) return;
-
-		if (event.key === 'Tab') {
-			const focusableElements = [...menu.querySelectorAll<HTMLElement>('*')].filter(
-				(element) => element.tabIndex >= 0 && !element.matches(':disabled, [aria-disabled="true"]'),
-			);
-			const currentIndex = focusableElements.indexOf(event.target);
-			const nextIndex = currentIndex + (event.shiftKey ? -1 : 1);
-
-			if (currentIndex >= 0 && focusableElements[nextIndex]) event.stopPropagation();
-			return;
-		}
-
-		if (event.key === 'Enter' && event.target.closest('button')) event.stopPropagation();
-	},
-	{ capture: true },
-);
+// Hovering a row, the edited one too, moves focus to that row or to the search input.
+// That blurs the rename input and ends the rename, so rows get no hover while editing.
+function keepEditFocus(event: PointerEvent) {
+	if (!props.editingItemId || !(event.target instanceof Element)) return;
+	if (event.target.closest('[data-menu-content]')?.id !== contentId.value) return;
+	event.stopPropagation();
+}
+useEventListener(document, 'pointermove', keepEditFocus, { capture: true });
+useEventListener(document, 'pointerleave', keepEditFocus, { capture: true });
 
 const highlightFirstItem = () => {
 	dropdownRef.value?.highlightFirstItem();
 };
 
-defineExpose({ highlightFirstItem });
+const focusTrigger = () => {
+	dropdownRef.value?.focusTrigger();
+};
+
+defineExpose({ highlightFirstItem, focusTrigger });
 </script>
 
 <template>
@@ -169,7 +196,7 @@ defineExpose({ highlightFirstItem });
 		:id="contentId"
 		:model-value="props.modelValue"
 		:items="groupedItems"
-		:loading="props.loading"
+		:loading="!props.leadingItem && props.loading"
 		:max-height="props.maxHeight"
 		:data-test-id="props.dataTestId"
 		:content-test-id="props.contentTestId"
@@ -193,13 +220,21 @@ defineExpose({ highlightFirstItem });
 			<slot name="empty" />
 		</template>
 
+		<template v-if="slots['item-leading']" #item-leading="slotProps">
+			<slot name="item-leading" v-bind="slotProps" />
+		</template>
+
 		<template #item-label="{ item, ui }">
-			<slot
+			<!-- Events in the edit row stay there. On the menu, a click, Space or Enter selects the row, and letters jump between rows. -->
+			<div
 				v-if="item.data && props.editingItemId === item.id"
-				name="item-edit"
-				:item="item"
-				:ui="ui"
-			/>
+				:class="$style.itemEdit"
+				@pointerdown.stop
+				@click.stop
+				@keydown.stop
+			>
+				<slot name="item-edit" :item="item" :ui="ui" />
+			</div>
 			<N8nText
 				v-else
 				:class="[ui.class, $style.itemLabel]"
@@ -226,12 +261,13 @@ defineExpose({ highlightFirstItem });
 					:class="$style.actionDropdown"
 					placement="bottom-start"
 					:disabled="props.actionsDisabled || item.disabled"
+					suppress-close-auto-focus
 					@select="emit('action', $event, item.id)"
 				>
 					<template #activator>
 						<N8nIconButton
 							variant="ghost"
-							icon="ellipsis-vertical"
+							icon="ellipsis"
 							:disabled="props.actionsDisabled || item.disabled"
 							:aria-label="props.actionButtonLabel"
 						/>
@@ -247,6 +283,10 @@ defineExpose({ highlightFirstItem });
 </template>
 
 <style lang="scss" module>
+.itemEdit {
+	display: contents;
+}
+
 .menuContent {
 	width: var(--n8n--dropdown-menu-width);
 }

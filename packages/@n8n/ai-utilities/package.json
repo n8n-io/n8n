@@ -1,6 +1,6 @@
 {
   "name": "@n8n/ai-utilities",
-  "version": "0.34.0",
+  "version": "1.7.0",
   "description": "Utilities for building AI nodes in n8n",
   "types": "dist/esm/index.d.ts",
   "module": "dist/esm/index.js",
@@ -25,8 +25,17 @@
       "fromai-helpers": [
         "dist/esm/utils/fromai-helpers.d.ts"
       ],
+      "follow-redirects": [
+        "dist/esm/utils/follow-redirects.d.ts"
+      ],
       "http-proxy-agent": [
         "dist/esm/utils/http-proxy-agent.d.ts"
+      ],
+      "failed-attempt-handler": [
+        "dist/esm/utils/failed-attempt-handler/n8nDefaultFailedAttemptHandler.d.ts"
+      ],
+      "refreshing-auth-fetch": [
+        "dist/esm/utils/refreshing-auth-fetch.d.ts"
       ],
       "tokenizer": [
         "dist/esm/utils/tokenizer/tiktoken.d.ts"
@@ -37,11 +46,20 @@
       "llm-output": [
         "dist/esm/llm-output/index.d.ts"
       ],
+      "gen-ai": [
+        "dist/esm/gen-ai/index.d.ts"
+      ],
+      "guardrails": [
+        "dist/esm/guardrails/index.d.ts"
+      ],
       "web-search": [
         "dist/esm/web-search/index.d.ts"
       ],
       "model-discovery": [
         "dist/esm/model-discovery/index.d.ts"
+      ],
+      "model-usage": [
+        "dist/esm/model-usage/index.d.ts"
       ]
     }
   },
@@ -81,10 +99,25 @@
       "import": "./dist/esm/utils/fromai-helpers.js",
       "require": "./dist/cjs/utils/fromai-helpers.js"
     },
+    "./failed-attempt-handler": {
+      "types": "./dist/esm/utils/failed-attempt-handler/n8nDefaultFailedAttemptHandler.d.ts",
+      "import": "./dist/esm/utils/failed-attempt-handler/n8nDefaultFailedAttemptHandler.js",
+      "require": "./dist/cjs/utils/failed-attempt-handler/n8nDefaultFailedAttemptHandler.js"
+    },
+    "./follow-redirects": {
+      "types": "./dist/esm/utils/follow-redirects.d.ts",
+      "import": "./dist/esm/utils/follow-redirects.js",
+      "require": "./dist/cjs/utils/follow-redirects.js"
+    },
     "./http-proxy-agent": {
       "types": "./dist/esm/utils/http-proxy-agent.d.ts",
       "import": "./dist/esm/utils/http-proxy-agent.js",
       "require": "./dist/cjs/utils/http-proxy-agent.js"
+    },
+    "./refreshing-auth-fetch": {
+      "types": "./dist/esm/utils/refreshing-auth-fetch.d.ts",
+      "import": "./dist/esm/utils/refreshing-auth-fetch.js",
+      "require": "./dist/cjs/utils/refreshing-auth-fetch.js"
     },
     "./tokenizer": {
       "types": "./dist/esm/utils/tokenizer/tiktoken.d.ts",
@@ -101,6 +134,16 @@
       "import": "./dist/esm/llm-output/index.js",
       "require": "./dist/cjs/llm-output/index.js"
     },
+    "./gen-ai": {
+      "types": "./dist/esm/gen-ai/index.d.ts",
+      "import": "./dist/esm/gen-ai/index.js",
+      "require": "./dist/cjs/gen-ai/index.js"
+    },
+    "./guardrails": {
+      "types": "./dist/esm/guardrails/index.d.ts",
+      "import": "./dist/esm/guardrails/index.js",
+      "require": "./dist/cjs/guardrails/index.js"
+    },
     "./web-search": {
       "types": "./dist/esm/web-search/index.d.ts",
       "import": "./dist/esm/web-search/index.js",
@@ -110,6 +153,11 @@
       "types": "./dist/esm/model-discovery/index.d.ts",
       "import": "./dist/esm/model-discovery/index.js",
       "require": "./dist/cjs/model-discovery/index.js"
+    },
+    "./model-usage": {
+      "types": "./dist/esm/model-usage/index.d.ts",
+      "import": "./dist/esm/model-usage/index.js",
+      "require": "./dist/cjs/model-usage/index.js"
     },
     "./*": "./*"
   },
@@ -122,8 +170,8 @@
     "build:unchecked": "tsc --build tsconfig.build.esm.json tsconfig.build.cjs.json --noCheck && tsc-alias -p tsconfig.build.esm.json && tsc-alias -p tsconfig.build.cjs.json && pnpm copy-tokenizer-json dist/cjs && pnpm copy-tokenizer-json dist/esm",
     "format": "biome format --write .",
     "format:check": "biome ci .",
-    "lint": "eslint . --quiet",
-    "lint:fix": "eslint . --fix",
+    "lint": "oxlint --quiet",
+    "lint:fix": "oxlint --fix",
     "watch": "tsc --build tsconfig.build.esm.json tsconfig.build.cjs.json --watch",
     "test": "vitest run",
     "test:unit": "vitest run",
@@ -133,21 +181,28 @@
     "dist"
   ],
   "devDependencies": {
-    "@types/json-schema": "catalog:",
+    "@n8n/eslint-config": "workspace:*",
+    "@n8n/oxlint-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
-    "@vitest/coverage-v8": "catalog:",
-    "vite": "catalog:",
-    "vitest": "catalog:",
-    "vitest-mock-extended": "catalog:",
+    "@types/json-schema": "catalog:",
     "@types/lodash": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "ai": "catalog:",
+    "axios": "catalog:",
     "fast-check": "catalog:",
     "fast-glob": "catalog:",
+    "nock": "catalog:",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:typescript",
-    "axios": "catalog:",
-    "nock": "catalog:"
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "vitest-mock-extended": "catalog:"
   },
   "dependencies": {
+    "@ai-sdk/provider": "catalog:",
+    "@n8n/errors": "workspace:*",
     "zod": "catalog:",
     "zod-to-json-schema": "catalog:",
     "@langchain/core": "catalog:",
@@ -166,7 +221,8 @@
     "js-tiktoken": "catalog:",
     "@thednp/dommatrix": "^3.1.1",
     "pdf-parse": "catalog:",
-    "undici": "catalog:undici-v7"
+    "undici": "catalog:undici-v7",
+    "uuid": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

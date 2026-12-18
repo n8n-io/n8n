@@ -1,10 +1,11 @@
 import type {
+	InstanceAiAgentAttachment,
+	InstanceAiElementAttachment,
+	InstanceAiFileAttachment,
 	InstanceAiNodesAttachment,
 	InstanceAiResourceAttachment,
 	InstanceAiWorkflowAttachment,
 } from '@n8n/api-types';
-import type { User } from '@n8n/db';
-import type { Mock } from 'vitest';
 
 import { InstanceAiService } from '../instance-ai.service';
 
@@ -19,59 +20,62 @@ function nodesAttachment(
 	};
 }
 
-describe('InstanceAiService — resolveContextAttachments gating', () => {
-	type GatedService = {
-		canvasNodeContextFlagGate: { isEnabled: Mock };
+describe('InstanceAiService — resolveContextAttachments', () => {
+	type ContextService = {
 		resolveContextAttachments: (
-			attachments: InstanceAiResourceAttachment[] | undefined,
-			user: User,
-		) => Promise<InstanceAiResourceAttachment[]>;
+			attachments: Array<InstanceAiResourceAttachment | InstanceAiFileAttachment> | undefined,
+		) => InstanceAiResourceAttachment[];
 	};
 
-	function createService(isEnabled: Mock): GatedService {
-		const service = Object.create(InstanceAiService.prototype) as GatedService;
-		service.canvasNodeContextFlagGate = { isEnabled };
-		return service;
+	function createService(): ContextService {
+		return Object.create(InstanceAiService.prototype) as ContextService;
 	}
 
-	const user = { id: 'user-1' } as User;
+	it('keeps the nodes attachment', () => {
+		const service = createService();
 
-	it('includes the nodes attachment when the flag is on', async () => {
-		const service = createService(vi.fn().mockResolvedValue(true));
-
-		const result = await service.resolveContextAttachments([nodesAttachment()], user);
+		const result = service.resolveContextAttachments([nodesAttachment()]);
 
 		expect(result).toEqual([nodesAttachment()]);
 	});
 
-	it('drops the nodes attachment when the flag is off, without throwing', async () => {
-		const service = createService(vi.fn().mockResolvedValue(false));
+	it('keeps the resource attachments by kind and drops files', () => {
+		const service = createService();
+		const workflowAttachment: InstanceAiWorkflowAttachment = { type: 'workflow', id: 'wf-1' };
+		const agentAttachment: InstanceAiAgentAttachment = {
+			type: 'agent',
+			id: 'agent-1',
+			projectId: 'project-1',
+		};
+		const elementAttachment: InstanceAiElementAttachment = {
+			type: 'element',
+			appId: 'app-1',
+			tagName: 'button',
+		};
+		const fileAttachment: InstanceAiFileAttachment = {
+			type: 'file',
+			data: 'aGk=',
+			mimeType: 'text/plain',
+			fileName: 'a.txt',
+		};
 
-		const result = await service.resolveContextAttachments([nodesAttachment()], user);
+		const result = service.resolveContextAttachments([
+			elementAttachment,
+			nodesAttachment(),
+			fileAttachment,
+			agentAttachment,
+			workflowAttachment,
+		]);
 
-		expect(result).toEqual([]);
+		expect(result).toEqual([
+			workflowAttachment,
+			agentAttachment,
+			nodesAttachment(),
+			elementAttachment,
+		]);
 	});
 
-	it('never asks the gate when there are no nodes attachments', async () => {
-		const isEnabled = vi.fn().mockResolvedValue(true);
-		const service = createService(isEnabled);
-		const workflowAttachment: InstanceAiWorkflowAttachment = { type: 'workflow', id: 'wf-1' };
-
-		const result = await service.resolveContextAttachments([workflowAttachment], user);
-
-		expect(result).toEqual([workflowAttachment]);
-		expect(isEnabled).not.toHaveBeenCalled();
-	});
-
-	it('keeps a workflow attachment alongside an enabled nodes attachment', async () => {
-		const service = createService(vi.fn().mockResolvedValue(true));
-		const workflowAttachment: InstanceAiWorkflowAttachment = { type: 'workflow', id: 'wf-1' };
-
-		const result = await service.resolveContextAttachments(
-			[workflowAttachment, nodesAttachment()],
-			user,
-		);
-
-		expect(result).toEqual([workflowAttachment, nodesAttachment()]);
+	it('returns no attachments without any', () => {
+		expect(createService().resolveContextAttachments(undefined)).toEqual([]);
 	});
 });

@@ -1,3 +1,11 @@
+@mixin card {
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius--lg);
+	background-color: var(--color--background--light-3);
+	box-shadow: var(--shadow--sm), var(--shadow--outline);
+}
+
 @mixin option-button-row {
 	display: flex;
 	align-items: center;
@@ -47,7 +55,7 @@
 	background-color: var(--color--foreground--tint-1);
 	color: var(--color--text);
 	font-size: var(--font-size--2xs);
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 	flex-shrink: 0;
 }
 
@@ -58,22 +66,44 @@
 	line-height: var(--line-height--xl);
 }
 
+@mixin option-description {
+	color: var(--color--text--tint-1);
+	font-size: var(--font-size--sm);
+	font-weight: var(--font-weight--regular);
+	line-height: var(--line-height--lg);
+}
+
+/* Hidden until the row is hovered or highlighted. */
+@mixin arrow-indicator {
+	margin-inline-start: auto;
+	visibility: hidden;
+	width: var(--spacing--lg);
+	height: var(--spacing--lg);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: var(--radius--full);
+	background-color: var(--color--primary);
+	color: var(--text-color--inverse);
+	flex-shrink: 0;
+}
+
 @mixin active-selected {
 	&.activeSelected {
 		background-color: var(--color--primary);
 
 		.numberBadge {
-			background-color: var(--color--orange-400);
-			color: var(--color--neutral-white);
+			background-color: var(--color--primary--tint-1);
+			color: var(--text-color--inverse);
 		}
 
 		.optionLabel {
-			color: var(--color--neutral-white);
+			color: var(--text-color--inverse);
 		}
 
 		.arrowIndicator {
 			opacity: 1;
-			color: var(--color--neutral-white);
+			color: var(--text-color--inverse);
 		}
 	}
 }

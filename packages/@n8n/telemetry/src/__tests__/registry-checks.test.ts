@@ -1,9 +1,14 @@
+import { TOOL_CALL_FALLBACK_REASONS } from '@n8n/api-types';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod/v4';
 
 import { defineTelemetryEvents } from '../define';
-import { collectDuplicateNames, validateEntrySchemas } from '../registry-checks';
+import {
+	collectDuplicateNames,
+	collectSnakeCaseCollisions,
+	validateEntrySchemas,
+} from '../registry-checks';
 import { TELEMETRY_EVENT } from '../telemetry-events';
 
 const WORKFLOWS_FIXTURE = defineTelemetryEvents({
@@ -165,8 +170,166 @@ describe('TELEMETRY_EVENT', () => {
 		expect(collectDuplicateNames(TELEMETRY_EVENT)).toEqual([]);
 	});
 
+	it('has no BigQuery snake_case table name collisions', () => {
+		expect(collectSnakeCaseCollisions(TELEMETRY_EVENT)).toEqual([]);
+	});
+
 	it('has a documented, JSON-Schema-representable schema on every entry', () => {
 		expect(validateEntrySchemas(TELEMETRY_EVENT)).toEqual([]);
+	});
+
+	it.each([
+		TELEMETRY_EVENT.AGENTS.USER_REVERTED_CHANGES_ON_AGENT,
+		TELEMETRY_EVENT.AGENTS.USER_CLICKED_TRACE_DETAILS_FROM_TEST_PANEL,
+	])('requires an agent id and editor push ref for $name', (event) => {
+		const payload = { agent_id: 'agent-1', push_ref: 'editor-session' };
+		expect(event.properties.parse(payload)).toEqual(payload);
+		expect(event.properties.safeParse({ agent_id: 'agent-1' }).success).toBe(false);
+		expect(event.properties.safeParse({ push_ref: 'editor-session' }).success).toBe(false);
+		expect(event.properties.safeParse({ ...payload, push_ref: 42 }).success).toBe(false);
+		expect(
+			event.properties.safeParse({ agent_id: 'agent-1', session_id: 'editor-session' }).success,
+		).toBe(false);
+		expect(event.getValidationError({ ...payload, session_id: 'editor-session' })).not.toBeNull();
+	});
+
+	it.each([
+		{ payload: { agent_id: 'agent-1' }, valid: true },
+		{ payload: { agent_id: 'agent-1', source: 'icon' }, valid: true },
+		{ payload: { agent_id: 'agent-1', source: 'primary' }, valid: true },
+		{ payload: { agent_id: 'agent-1', source: 'unknown' }, valid: false },
+	])('validates preview button attribution: $payload', ({ payload, valid }) => {
+		const result = TELEMETRY_EVENT.AGENTS.USER_OPENED_AGENT_PREVIEW.properties.safeParse(payload);
+		expect(result.success).toBe(valid);
+		if (result.success) expect(result.data).toEqual(payload);
+	});
+
+	it('validates user setting changes and keeps legacy modification payloads valid', () => {
+		const schema = TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT.properties;
+		const legacyPayload = {
+			agent_id: 'agent-1',
+			project_id: 'project-1',
+			user_id: 'user-1',
+			changed_parts: ['config'],
+			capability_kinds: [],
+			capability_count: 0,
+			tool_count: 0,
+			skill_count: 0,
+			sub_agent_count: 0,
+			mcp_server_count: 0,
+			vector_store_count: 0,
+			task_count: 0,
+			trigger_count: 0,
+			model: null,
+			tool_types: [],
+			has_published_version: false,
+			event_version: '3',
+		};
+		const changedSettings = [
+			'monthly_budget',
+			'budget_alert',
+			'session_cost_cap',
+			'custom_model_routing',
+			'memory_model',
+			'cache_duration',
+			'tool_concurrency',
+			'max_iterations',
+		];
+
+		expect(schema.safeParse(legacyPayload).success).toBe(true);
+		expect(schema.safeParse({ ...legacyPayload, changed_settings: [] }).success).toBe(true);
+		expect(schema.safeParse({ ...legacyPayload, changed_settings: changedSettings }).success).toBe(
+			true,
+		);
+		expect(
+			schema.safeParse({ ...legacyPayload, changed_settings: ['unknown_setting'] }).success,
+		).toBe(false);
+		expect(
+			schema.safeParse({
+				...legacyPayload,
+				draft_skill_count: 0,
+				draft_pinned_skill_count: 0,
+				draft_outdated_pinned_skill_count: 0,
+			}).success,
+		).toBe(true);
+	});
+
+	it('validates Agent skill version changed payloads', () => {
+		const event = TELEMETRY_EVENT.AGENTS.AGENT_SKILL_VERSION_CHANGED;
+		const payload = {
+			agent_id: 'agent-1',
+			project_id: 'project-1',
+			user_id: 'user-1',
+			skill_id: 'skill-1',
+			action: 'pin' as const,
+			origin: 'explicit' as const,
+			surface: 'user' as const,
+			previous_selection: 'unattached' as const,
+			selection: 'pinned' as const,
+			selected_version: 2,
+			latest_version: 3,
+			is_older_than_latest: true,
+		};
+
+		expect(event.properties.safeParse(payload).success).toBe(true);
+		expect(event.properties.safeParse({ ...payload, previous_version: 1 }).success).toBe(true);
+		expect(event.properties.safeParse({ ...payload, user_id: undefined }).success).toBe(false);
+		expect(event.getValidationError({ ...payload, skill_name: 'secret' })).not.toBeNull();
+	});
+
+	describe('Agent test request simulated', () => {
+		const event = TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED;
+		const request = {
+			agent_id: 'agent-1',
+			user_id: 'user-1',
+			vendor: 'slack',
+			node_type: 'n8n-nodes-base.slackTool',
+			protocol: 'http',
+		};
+
+		it.each([
+			{ name: 'a Gym reply', payload: { ...request, served_by: 'gym' } },
+			{
+				name: 'a fallback with its reason',
+				payload: { ...request, served_by: 'llm-mock', fallback_reason: 'gym_unknown_host' },
+			},
+			{
+				name: 'a fallback without a vendor or node type',
+				payload: {
+					agent_id: 'agent-1',
+					user_id: 'user-1',
+					served_by: 'llm-mock',
+					fallback_reason: 'gym_unsupported_tool',
+					protocol: 'mcp',
+				},
+			},
+		])('accepts $name', ({ payload }) => {
+			expect(event.getValidationError(payload)).toBeNull();
+		});
+
+		it.each(TOOL_CALL_FALLBACK_REASONS)(
+			'accepts the fallback reason %s of @n8n/api-types',
+			(fallbackReason) => {
+				const payload = { ...request, served_by: 'llm-mock', fallback_reason: fallbackReason };
+
+				expect(event.getValidationError(payload)).toBeNull();
+			},
+		);
+
+		it.each([
+			{ name: 'a fallback without a reason', payload: { ...request, served_by: 'llm-mock' } },
+			{
+				name: 'a Gym reply with a fallback reason',
+				payload: { ...request, served_by: 'gym', fallback_reason: 'gym_unknown_host' },
+			},
+			{
+				name: 'an unknown fallback reason',
+				payload: { ...request, served_by: 'llm-mock', fallback_reason: 'real_call' },
+			},
+			{ name: 'an unknown served_by', payload: { ...request, served_by: 'real_service' } },
+		])('rejects $name', ({ payload }) => {
+			expect(event.getValidationError(payload)).not.toBeNull();
+		});
 	});
 
 	it('composes every domain file under src/events/', () => {

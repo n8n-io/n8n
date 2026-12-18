@@ -423,25 +423,28 @@ describe('httpRequest manual redirect following with SSRF + proxy', () => {
 			await Promise.all([origin.close(), crossOrigin.close()]);
 		});
 
-		it('drops Authorization, Proxy-Authorization, and Cookie on a cross-origin redirect', async () => {
-			const { bridge } = makeBridge('/never-matches');
+		it.each([[undefined], [false]])(
+			'drops Authorization, Proxy-Authorization, and Cookie on a cross-origin redirect when sendCredentialsOnCrossOriginRedirect is %s',
+			async (sendCredentialsOnCrossOriginRedirect) => {
+				const { bridge } = makeBridge('/never-matches');
 
-			await httpRequest(
-				{
-					method: 'GET',
-					url: `${origin.url}/cross`,
-					headers: { ...credentialHeaders },
-					sendCredentialsOnCrossOriginRedirect: false,
-				},
-				bridge,
-			);
+				await httpRequest(
+					{
+						method: 'GET',
+						url: `${origin.url}/cross`,
+						headers: { ...credentialHeaders },
+						sendCredentialsOnCrossOriginRedirect,
+					},
+					bridge,
+				);
 
-			expect(received.authorization).toBeUndefined();
-			expect(received['proxy-authorization']).toBeUndefined();
-			expect(received.cookie).toBeUndefined();
-			// Non-credential headers still carry over.
-			expect(received['x-keep']).toBe('keep-me');
-		});
+				expect(received.authorization).toBeUndefined();
+				expect(received['proxy-authorization']).toBeUndefined();
+				expect(received.cookie).toBeUndefined();
+				// Non-credential headers still carry over.
+				expect(received['x-keep']).toBe('keep-me');
+			},
+		);
 
 		it('keeps credential headers on a same-origin redirect', async () => {
 			const { bridge } = makeBridge('/never-matches');
@@ -461,20 +464,26 @@ describe('httpRequest manual redirect following with SSRF + proxy', () => {
 			expect(received.cookie).toBe('session=secret');
 		});
 
-		it('keeps Proxy-Authorization cross-origin when credentials are explicitly allowed', async () => {
-			const { bridge } = makeBridge('/never-matches');
+		it.each(['Authorization', 'authorization'])(
+			'keeps %s, Proxy-Authorization, and Cookie cross-origin when credentials are explicitly allowed',
+			async (authorizationHeaderName) => {
+				const { bridge } = makeBridge('/never-matches');
+				const { Authorization, ...otherHeaders } = credentialHeaders;
 
-			await httpRequest(
-				{
-					method: 'GET',
-					url: `${origin.url}/cross`,
-					headers: { ...credentialHeaders },
-					sendCredentialsOnCrossOriginRedirect: true,
-				},
-				bridge,
-			);
+				await httpRequest(
+					{
+						method: 'GET',
+						url: `${origin.url}/cross`,
+						headers: { ...otherHeaders, [authorizationHeaderName]: Authorization },
+						sendCredentialsOnCrossOriginRedirect: true,
+					},
+					bridge,
+				);
 
-			expect(received['proxy-authorization']).toBe('Basic proxy-secret');
-		});
+				expect(received.authorization).toBe('Bearer secret');
+				expect(received['proxy-authorization']).toBe('Basic proxy-secret');
+				expect(received.cookie).toBe('session=secret');
+			},
+		);
 	});
 });

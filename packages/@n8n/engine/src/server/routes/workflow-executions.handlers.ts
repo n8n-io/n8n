@@ -1,14 +1,22 @@
 import type { Request, RequestHandler, Response } from 'express';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	ExecutionNotFoundError,
+	type CancelExecutionResult,
+	type CancelExecutionService,
 	type ExecutionQueryService,
+	type ExecutionProgressView,
 	type ExecutionView,
 	type ExecutionWithStepsView,
 	type StepView,
 } from '../../execution';
-import type { ExecutionSnapshot, StepDetail } from '../api.types';
+import type {
+	CancelExecutionResponse,
+	ExecutionProgressSnapshot,
+	ExecutionSnapshot,
+	StepDetail,
+} from '../api.types';
 import { fail } from '../error-response';
 
 const ExecutionIdParams = z.object({ id: z.string().uuid() });
@@ -22,15 +30,31 @@ const GetExecutionQuery = z.object({ includeSteps: z.enum(['true', 'false']).opt
 
 const datetimeStringWithOffset = () => z.string().datetime({ offset: true });
 
-const ExecutionStatusSchema = z.enum(['queued', 'running', 'completed', 'failed', 'cancelled']);
+const ExecutionStatusSchema = z.enum([
+	'queued',
+	'running',
+	'waiting',
+	'completed',
+	'failed',
+	'cancelled',
+]);
+
+/** Which executions a search matches. The search body adds the paging. */
+const ExecutionFilterShape = {
+	workflowIds: z.union([z.literal('all'), z.array(z.string().min(1)).min(1).max(10_000)]),
+	status: z.array(ExecutionStatusSchema).min(1).optional(),
+	hostMode: z.string().min(1).max(32).optional(),
+	/** Only the executions this one started. */
+	parentExecutionId: z.string().uuid().optional(),
+	/** `true` for sub-executions only, `false` for top-level executions only. */
+	hasParent: z.boolean().optional(),
+	createdAfter: datetimeStringWithOffset().optional(),
+	createdBefore: datetimeStringWithOffset().optional(),
+};
 
 const SearchExecutionsBody = z
 	.object({
-		workflowIds: z.union([z.literal('all'), z.array(z.string().min(1)).min(1).max(10_000)]),
-		status: z.array(ExecutionStatusSchema).min(1).optional(),
-		hostMode: z.string().min(1).max(32).optional(),
-		createdAfter: datetimeStringWithOffset().optional(),
-		createdBefore: datetimeStringWithOffset().optional(),
+		...ExecutionFilterShape,
 		before: z
 			.object({ createdAt: datetimeStringWithOffset(), id: z.string().uuid() })
 			.strict()
@@ -66,6 +90,31 @@ export function createSearchExecutionsHandler(
 	};
 }
 
+/**
+ * `strict`, so a paging key is refused rather than stripped: the body names
+ * one execution, and a `limit` or `before` would otherwise read as honored.
+ */
+const FindLatestExecutionBody = z.object(ExecutionFilterShape).strict();
+
+/** The newest match, with its steps, as `GET /:id?includeSteps=true` reports it. */
+export function createFindLatestExecutionHandler(
+	executionQuery: ExecutionQueryService,
+): RequestHandler {
+	return async (req, res) => {
+		const parsed = FindLatestExecutionBody.safeParse(req.body);
+		if (!parsed.success) {
+			fail(res, 400, { error: 'invalid_request', details: parsed.error.flatten() });
+			return;
+		}
+		const execution = await executionQuery.findLatestExecutionWithSteps(parsed.data);
+		if (!execution) {
+			fail(res, 404, { error: 'not_found' });
+			return;
+		}
+		res.status(200).json(toExecutionSnapshot(execution));
+	};
+}
+
 /** The validated `:id`, or `null` once the 400 has been sent. */
 function parseExecutionId(req: Request, res: Response): string | null {
 	const parsed = ExecutionIdParams.safeParse(req.params);
@@ -74,7 +123,9 @@ function parseExecutionId(req: Request, res: Response): string | null {
 	return null;
 }
 
-function toExecutionSnapshot(record: ExecutionView | ExecutionWithStepsView): ExecutionSnapshot {
+export function toExecutionSnapshot(
+	record: ExecutionView | ExecutionWithStepsView,
+): ExecutionSnapshot {
 	return {
 		id: record.id,
 		workflowId: record.workflowId,
@@ -83,12 +134,21 @@ function toExecutionSnapshot(record: ExecutionView | ExecutionWithStepsView): Ex
 		hostMode: record.hostMode,
 		graph: record.graph,
 		workflow: record.workflow,
+		parent: record.parent,
+		errorSource: record.errorSource,
 		createdAt: record.createdAt.toISOString(),
 		updatedAt: record.updatedAt.toISOString(),
 		finishedAt: record.finishedAt?.toISOString() ?? null,
+		deadline: record.deadline?.toISOString() ?? null,
 		// Absent unless the request asked for steps, which a caller cannot tell
 		// from an execution that ran none.
-		...('steps' in record ? { steps: record.steps.map(toStepDetail) } : {}),
+		...('steps' in record
+			? {
+					steps: record.steps.map(toStepDetail),
+					parentWorkflowId: record.parentWorkflowId,
+					subExecutions: record.subExecutions,
+				}
+			: {}),
 	};
 }
 
@@ -99,6 +159,7 @@ function toStepDetail(record: StepView): StepDetail {
 		iteration: record.iteration,
 		status: record.status,
 		outputs: record.outputs,
+		outputSources: record.outputSources,
 		error: record.error,
 		createdAt: record.createdAt,
 		updatedAt: record.updatedAt,
@@ -133,5 +194,76 @@ export function createGetExecutionHandler(executionQuery: ExecutionQueryService)
 		}
 
 		res.status(200).json(toExecutionSnapshot(execution));
+	};
+}
+
+function toExecutionProgressSnapshot(record: ExecutionProgressView): ExecutionProgressSnapshot {
+	return {
+		id: record.id,
+		workflowId: record.workflowId,
+		status: record.status,
+		createdAt: record.createdAt.toISOString(),
+		finishedAt: record.finishedAt?.toISOString() ?? null,
+		steps: record.steps,
+		subExecutions: record.subExecutions,
+	};
+}
+
+export function createGetExecutionProgressHandler(
+	executionQuery: ExecutionQueryService,
+): RequestHandler {
+	return async (req, res) => {
+		const id = parseExecutionId(req, res);
+		if (id === null) return;
+
+		let progress: ExecutionProgressView;
+		try {
+			progress = await executionQuery.getExecutionProgress(id);
+		} catch (error) {
+			if (error instanceof ExecutionNotFoundError) {
+				fail(res, 404, { error: 'not_found' });
+				return;
+			}
+			throw error;
+		}
+
+		res.status(200).json(toExecutionProgressSnapshot(progress));
+	};
+}
+
+export function createCancelExecutionHandler(
+	cancelExecution: CancelExecutionService,
+): RequestHandler {
+	return async (req, res) => {
+		const id = parseExecutionId(req, res);
+		if (id === null) return;
+
+		let result: CancelExecutionResult;
+		try {
+			result = await cancelExecution.cancel(id);
+		} catch (error) {
+			if (error instanceof ExecutionNotFoundError) {
+				fail(res, 404, { error: 'not_found' });
+				return;
+			}
+			throw error;
+		}
+
+		// A repeated cancel answers like the first, so a retried request is safe.
+		if (result.status !== 'cancelled' || result.finishedAt === null) {
+			fail(res, 409, {
+				error: 'not_cancellable',
+				reason: `The execution has already ${result.status}`,
+				details: { status: result.status },
+			});
+			return;
+		}
+
+		const body: CancelExecutionResponse = {
+			executionId: id,
+			status: result.status,
+			finishedAt: result.finishedAt.toISOString(),
+		};
+		res.status(200).json(body);
 	};
 }

@@ -1,14 +1,21 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
-import { Position } from '@vue-flow/core';
+import { Position } from '@xyflow/vue';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import { setActivePinia } from 'pinia';
 import CanvasEdge, { type CanvasEdgeProps } from './CanvasEdge.vue';
 import type { CanvasConnectionPort } from '../../../canvas.types';
-import { createCanvasProvide } from '@/features/workflows/canvas/__tests__/utils';
+import {
+	createCanvasGroupElement,
+	createCanvasNodeElement,
+	createCanvasProvide,
+	withVueFlowProvider,
+} from '@/features/workflows/canvas/__tests__/utils';
 
 const DEFAULT_PROPS = {
+	source: 'source',
+	target: 'target',
 	sourceX: 0,
 	sourceY: 0,
 	sourcePosition: Position.Top,
@@ -21,7 +28,14 @@ const DEFAULT_PROPS = {
 		target: { index: 0, type: NodeConnectionTypes.Main },
 	},
 } satisfies Partial<CanvasEdgeProps>;
-const renderComponent = createComponentRenderer(CanvasEdge, {
+// Vue Flow 2 gives an edge no nodes: the edge looks up its source and target nodes in the store
+const nodes = [
+	createCanvasNodeElement({ id: DEFAULT_PROPS.source }),
+	createCanvasNodeElement({ id: DEFAULT_PROPS.target }),
+	createCanvasGroupElement({ id: 'g1' }),
+	createCanvasNodeElement({ id: 'real-target-id' }),
+];
+const renderComponent = createComponentRenderer(withVueFlowProvider(CanvasEdge, { nodes }), {
 	props: DEFAULT_PROPS,
 	global: {
 		provide: {
@@ -101,7 +115,7 @@ describe('CanvasEdge', () => {
 		expect(() => getByTestId('delete-connection-button')).toThrow();
 	});
 
-	it('should hide toolbar after delay', async () => {
+	it('should clear the edge hover on leave and hide the toolbar after a short grace period', async () => {
 		vi.useFakeTimers();
 
 		const user = userEvent.setup({
@@ -118,9 +132,11 @@ describe('CanvasEdge', () => {
 		await rerender({ hovered: false });
 
 		await user.unhover(getByTestId('edge-label'));
+		expect(document.querySelector('.vue-flow__edge-path')).not.toHaveClass('hovered');
 		expect(getByTestId('canvas-edge-toolbar')).toBeInTheDocument();
+		expect(getByTestId('edge-label')).toHaveStyle({ zIndex: '1' });
 
-		await vi.advanceTimersByTimeAsync(600);
+		await vi.advanceTimersByTimeAsync(150);
 
 		expect(queryByTestId('canvas-edge-toolbar')).not.toBeInTheDocument();
 	});
@@ -174,13 +190,11 @@ describe('CanvasEdge', () => {
 
 		const edges = container.querySelectorAll('.vue-flow__edge-path');
 
-		expect(edges[0]).toHaveAttribute(
-			'd',
-			'M0 0L 24,0Q 40,0 40,16L 40,114Q 40,130 24,130L-10 130L-50 130',
-		);
+		// Vue Flow 2 leaves out the points that lie on a straight segment
+		expect(edges[0]).toHaveAttribute('d', 'M0 0L 24,0Q 40,0 40,16L 40,114Q 40,130 24,130L-50 130');
 		expect(edges[1]).toHaveAttribute(
 			'd',
-			'M-50 130L-90 130L -124,130Q -140,130 -140,114L -140,-84Q -140,-100 -124,-100L-100 -100',
+			'M-50 130L -124,130Q -140,130 -140,114L -140,-84Q -140,-100 -124,-100L-100 -100',
 		);
 	});
 

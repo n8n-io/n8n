@@ -11,6 +11,26 @@ vi.mock('@n8n/i18n', () => {
 });
 
 vi.mock('@n8n/design-system', async () => {
+	const { defineComponent } = await import('vue');
+
+	return {
+		N8nText: { template: '<span><slot /></span>' },
+		N8nSwitch: defineComponent({
+			props: { modelValue: { type: Boolean, default: false } },
+			emits: ['update:modelValue'],
+			template: `
+				<button
+					type="button"
+					:data-testid="$attrs['data-test-id']"
+					:data-checked="String(modelValue)"
+					@click="$emit('update:modelValue', !modelValue)"
+				/>
+			`,
+		}),
+	};
+});
+
+vi.mock('@n8n/design-system/legacy', async () => {
 	const { defineComponent, inject, provide } = await import('vue');
 
 	const N8nSelect = defineComponent({
@@ -34,19 +54,6 @@ vi.mock('@n8n/design-system', async () => {
 	});
 
 	return {
-		N8nText: { template: '<span><slot /></span>' },
-		N8nSwitch2: defineComponent({
-			props: { modelValue: { type: Boolean, default: false } },
-			emits: ['update:modelValue'],
-			template: `
-				<button
-					type="button"
-					:data-testid="$attrs['data-test-id']"
-					:data-checked="String(modelValue)"
-					@click="$emit('update:modelValue', !modelValue)"
-				/>
-			`,
-		}),
 		N8nSelect,
 		N8nOption: defineComponent({
 			props: {
@@ -122,6 +129,22 @@ describe('AgentChannelApprovalSetting', () => {
 
 		expect(toggle(wrapper).attributes('data-checked')).toBe('true');
 		expect(wrapper.find('[data-testid="agent-channel-approval-tools"]').exists()).toBe(true);
+		expect(wrapper.find('[data-testid="agent-channel-approval-mode"]').exists()).toBe(false);
+		expect(wrapper.text()).not.toContain('agents.channels.approval.actions.hint');
+	});
+
+	it('keeps action edits in the approval setting', async () => {
+		const wrapper = renderComponent({
+			modelValue: { mode: 'selected', tools: ['send_dm'] },
+		});
+
+		await wrapper
+			.find('[data-testid="agent-channel-approval-tools"] [data-value="add_reaction"]')
+			.trigger('click');
+
+		expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([
+			{ mode: 'selected', tools: ['send_dm', 'add_reaction'] },
+		]);
 	});
 
 	it('offers only the actions that reach outside the conversation', async () => {

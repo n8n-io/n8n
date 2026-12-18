@@ -1,9 +1,10 @@
-import { useVueFlow, type GraphNode, type VueFlowStore } from '@vue-flow/core';
+import { Position, useVueFlow, useVueFlowStore, type InternalNode } from '@xyflow/vue';
 import { NodeConnectionTypes } from 'n8n-workflow';
-import { computed, ref, shallowRef } from 'vue';
+import { computed, shallowRef } from 'vue';
 import {
 	checkOverlap,
 	createEmptyCanvasRenderData,
+	getMainHandleOffset,
 	type CanvasRenderData,
 } from '@/features/workflows/canvas/canvas.utils';
 import {
@@ -15,13 +16,19 @@ import {
 	CanvasConnectionMode,
 	CanvasNodeRenderType,
 	createCanvasGroupNodeId,
-	type CanvasGroupNodeData,
+	type CanvasGroupNode,
+	type CanvasNode,
 	type CanvasNodeData,
 } from '../canvas.types';
 import { useCanvasLayout, type CanvasLayoutResult } from './useCanvasLayout';
 import { STICKY_NODE_TYPE } from '@/app/constants';
-import { DEFAULT_NODE_SIZE, GRID_SIZE, NODE_X_SPACING } from '@/app/utils/nodeViewUtils';
-import { AGENT_NODE_SIZE } from '@/features/agents/utils/agentNode';
+import {
+	DEFAULT_NODE_SIZE,
+	GRID_SIZE,
+	getNextNodeSlot,
+	NODE_X_SPACING,
+} from '@/app/utils/nodeViewUtils';
+import { DEFAULT_AGENT_HEIGHT, DEFAULT_AGENT_WIDTH } from '@/features/agents/utils/agentNode';
 import type { INodeUi } from '@/Interface';
 import {
 	computeGroupFrameRects,
@@ -33,7 +40,7 @@ import {
 	type NodeGroupLayoutComponent,
 } from './useCanvasNodeGroupLayout';
 
-vi.mock('@vue-flow/core');
+vi.mock('@xyflow/vue');
 
 function matchesGrid(result: CanvasLayoutResult) {
 	return result.nodes.every((node) => node.x % GRID_SIZE === 0 && node.y % GRID_SIZE === 0);
@@ -52,39 +59,39 @@ function containsBox(
 }
 
 function isGraphCanvasNode(
-	node: GraphNode<CanvasNodeData> | GraphNode<CanvasGroupNodeData>,
-): node is GraphNode<CanvasNodeData> {
+	node: InternalNode<CanvasNode> | InternalNode<CanvasGroupNode>,
+): node is InternalNode<CanvasNode> {
 	return 'connections' in node.data;
 }
 
 describe('useCanvasLayout', () => {
+	type TestConnection = [sourceId: string, targetId: string, sourceIndex?: number];
+
 	function createTestSetup(
-		nodes: Array<GraphNode<CanvasNodeData> | GraphNode<CanvasGroupNodeData>>,
-		connections: Array<[string, string]>,
+		nodes: Array<InternalNode<CanvasNode> | InternalNode<CanvasGroupNode>>,
+		connections: TestConnection[],
 		selectedNodeIds?: string[],
 		canonicalConnections = connections,
 	) {
 		const nodesById = Object.fromEntries(nodes.map((node) => [node.id, node]));
 		seedCanonicalConnections(nodesById, canonicalConnections);
-		const edges = connections.map(([sourceId, targetId]) =>
-			createCanvasGraphEdge(nodesById[sourceId], nodesById[targetId]),
+		const edges = connections.map(([sourceId, targetId, sourceIndex = 0]) =>
+			createCanvasGraphEdge(nodesById[sourceId], nodesById[targetId], { sourceIndex }),
 		);
-		const edgesById = Object.fromEntries(edges.map((edge) => [edge.id, edge]));
 
-		const selectedNodes = selectedNodeIds?.map((id) => nodesById[id]) ?? nodes;
+		for (const node of nodes) {
+			node.selected = selectedNodeIds?.includes(node.id) ?? true;
+		}
 
-		const vueFlowStoreMock = {
-			nodes: ref(nodes),
-			edges: ref(edges),
-			getSelectedNodes: ref(selectedNodes),
-			findNode: (nodeId: string) => nodesById[nodeId],
-			findEdge: (edgeId: string) => edgesById[edgeId],
-		} as unknown as VueFlowStore;
-
-		vi.mocked(useVueFlow).mockReturnValue(vueFlowStoreMock);
+		vi.mocked(useVueFlow).mockReturnValue({
+			getInternalNode: (nodeId: string) => nodesById[nodeId],
+		} as unknown as ReturnType<typeof useVueFlow>);
+		vi.mocked(useVueFlowStore).mockReturnValue({
+			nodes,
+			edges,
+		} as unknown as ReturnType<typeof useVueFlowStore>);
 
 		const { layout } = useCanvasLayout(
-			'test-canvas-id',
 			computed(() => false),
 			shallowRef<CanvasRenderData>(createEmptyCanvasRenderData()),
 		);
@@ -93,28 +100,26 @@ describe('useCanvasLayout', () => {
 	}
 
 	function seedCanonicalConnections(
-		nodesById: Record<string, GraphNode<CanvasNodeData> | GraphNode<CanvasGroupNodeData>>,
-		connections: Array<[string, string]>,
+		nodesById: Record<string, InternalNode<CanvasNode> | InternalNode<CanvasGroupNode>>,
+		connections: TestConnection[],
 	) {
 		for (const node of Object.values(nodesById)) {
 			if (isGraphCanvasNode(node)) node.data.name = node.id;
 		}
 
-		for (const [sourceId, targetId] of connections) {
+		for (const [sourceId, targetId, sourceIndex = 0] of connections) {
 			const source = nodesById[sourceId];
 			const target = nodesById[targetId];
 			if (!source || !target || !isGraphCanvasNode(source) || !isGraphCanvasNode(target)) continue;
 
 			const outputConnections = source.data.connections[CanvasConnectionMode.Output];
 			const mainOutputConnections = outputConnections[NodeConnectionTypes.Main] ?? [];
-			const firstPortConnections = mainOutputConnections[0] ?? [];
-			outputConnections[NodeConnectionTypes.Main] = [
-				[
-					...firstPortConnections,
-					{ node: target.data.name, type: NodeConnectionTypes.Main, index: 0 },
-				],
-				...mainOutputConnections.slice(1),
+			const updatedConnections = [...mainOutputConnections];
+			updatedConnections[sourceIndex] = [
+				...(mainOutputConnections[sourceIndex] ?? []),
+				{ node: target.data.name, type: NodeConnectionTypes.Main, index: 0 },
 			];
+			outputConnections[NodeConnectionTypes.Main] = updatedConnections;
 		}
 	}
 
@@ -264,6 +269,67 @@ describe('useCanvasLayout', () => {
 		expect(matchesGrid(result)).toBe(true);
 	});
 
+	test('should order branches by the position of their target handle, not of their target node', () => {
+		const targetHandle = (nodeId: string, y: number) => ({
+			id: 'inputs/main/0',
+			nodeId,
+			type: 'target' as const,
+			position: Position.Left,
+			x: 0,
+			y,
+			width: 16,
+			height: 16,
+		});
+		const low = createCanvasGraphNode({ id: 'low', position: { x: 400, y: 0 } });
+		const high = createCanvasGraphNode({ id: 'high', position: { x: 400, y: 16 } });
+		// The node `low` is above the node `high`, but its handle is below the handle of `high`
+		low.internals.handleBounds = { source: null, target: [targetHandle('low', 200)] };
+		high.internals.handleBounds = { source: null, target: [targetHandle('high', 0)] };
+		const nodes = [createCanvasGraphNode({ id: 'source', position: { x: 0, y: 0 } }), low, high];
+
+		const { layout } = createTestSetup(nodes, [
+			['source', 'low'],
+			['source', 'high'],
+		]);
+		const result = layout('all');
+
+		const lowNode = result.nodes.find(({ id }) => id === 'low');
+		const highNode = result.nodes.find(({ id }) => id === 'high');
+		assert(lowNode);
+		assert(highNode);
+		expect(highNode.y).toBeLessThan(lowNode.y);
+	});
+
+	test.each([
+		{ branchOrder: 'ordered', trueY: -144, falseY: 48 },
+		{ branchOrder: 'crossed', trueY: 48, falseY: -144 },
+	])(
+		'should place the true IF branch above the false branch after tidying $branchOrder branches',
+		({ trueY, falseY }) => {
+			// LIGO-439: Tidy up must restore the IF output order when targets are crossed.
+			const nodes = [
+				createCanvasGraphNode({
+					id: 'if',
+					position: { x: -64, y: -48 },
+					data: { type: 'n8n-nodes-base.if' },
+				}),
+				createCanvasGraphNode({ id: 'true', position: { x: 160, y: trueY } }),
+				createCanvasGraphNode({ id: 'false', position: { x: 160, y: falseY } }),
+			];
+			const { layout } = createTestSetup(nodes, [
+				['if', 'true', 0],
+				['if', 'false', 1],
+			]);
+
+			const result = layout('all');
+			const trueBranch = result.nodes.find(({ id }) => id === 'true');
+			const falseBranch = result.nodes.find(({ id }) => id === 'false');
+			assert(trueBranch);
+			assert(falseBranch);
+			expect(trueBranch.y).toBeLessThan(falseBranch.y);
+		},
+	);
+
 	test('should handle nodes with missing dimensions', () => {
 		const nodes = [
 			createCanvasGraphNode({
@@ -335,10 +401,10 @@ describe('useCanvasLayout', () => {
 		expect(result.boundingBox).toEqual({
 			x: 0,
 			y: 0,
-			width: DEFAULT_NODE_SIZE[0] + GRID_SIZE * 8 + AGENT_NODE_SIZE[0],
-			height: AGENT_NODE_SIZE[1],
+			width: DEFAULT_NODE_SIZE[0] + GRID_SIZE * 8 + DEFAULT_AGENT_WIDTH,
+			height: DEFAULT_AGENT_HEIGHT,
 		});
-		expect(node.y + DEFAULT_NODE_SIZE[1] / 2).toBe(agent.y + AGENT_NODE_SIZE[1] / 2);
+		expect(node.y + DEFAULT_NODE_SIZE[1] / 2).toBe(agent.y + DEFAULT_AGENT_HEIGHT / 2);
 	});
 
 	test('should keep a measured agent card on the grid with its handle on the row axis', () => {
@@ -347,7 +413,7 @@ describe('useCanvasLayout', () => {
 			createCanvasGraphNode({
 				id: 'agent',
 				data: { render: { type: CanvasNodeRenderType.Agent, options: {} } },
-				dimensions: { width: AGENT_NODE_SIZE[0], height: 356 },
+				dimensions: { width: DEFAULT_AGENT_WIDTH, height: 356 },
 			}),
 		];
 
@@ -361,6 +427,75 @@ describe('useCanvasLayout', () => {
 		// The card's handle sits on the grid line nearest its center: 176px, not 178px.
 		expect(agent.y % GRID_SIZE).toBe(0);
 		expect(agent.y + 176).toBe(node.y + DEFAULT_NODE_SIZE[1] / 2);
+	});
+
+	describe('parity with the next-node slot', () => {
+		type SlotSource = {
+			dimensions: { width: number; height: number };
+			isAgentCard: boolean;
+			outputCount: number;
+		};
+
+		test.each<[string, SlotSource]>([
+			[
+				'a Switch node with 3 outputs',
+				{ dimensions: { width: 96, height: 128 }, isAgentCard: false, outputCount: 3 },
+			],
+			[
+				'an AI Agent v1 node',
+				{ dimensions: { width: 224, height: 96 }, isAgentCard: false, outputCount: 1 },
+			],
+			[
+				'an agent card',
+				{
+					dimensions: { width: DEFAULT_AGENT_WIDTH, height: 224 },
+					isAgentCard: true,
+					outputCount: 1,
+				},
+			],
+		])('keeps the nodes placed after %s where they are', (_description, source) => {
+			const [width, height] = DEFAULT_NODE_SIZE;
+			const slots = Array.from({ length: source.outputCount }, (_, index) =>
+				getNextNodeSlot({
+					source: {
+						position: [0, 0],
+						width: source.dimensions.width,
+						handleOffset: getMainHandleOffset(source.dimensions.height, source.isAgentCard),
+					},
+					target: { height, handleOffset: getMainHandleOffset(height, false) },
+					fan: { index, count: source.outputCount },
+				}),
+			);
+			const nodes = [
+				createCanvasGraphNode({
+					id: 'source',
+					position: { x: 0, y: 0 },
+					dimensions: source.dimensions,
+					...(source.isAgentCard
+						? { data: { render: { type: CanvasNodeRenderType.Agent, options: {} } } }
+						: {}),
+				}),
+				...slots.map(([x, y], index) =>
+					createCanvasGraphNode({
+						id: `next${index}`,
+						position: { x, y },
+						dimensions: { width, height },
+					}),
+				),
+			];
+
+			const { layout } = createTestSetup(
+				nodes,
+				slots.map((_, index): TestConnection => ['source', `next${index}`, index]),
+			);
+			const result = layout('all');
+
+			expect(result.nodes).toEqual(
+				expect.arrayContaining(
+					nodes.map(({ id, position }) => ({ id, x: position.x, y: position.y })),
+				),
+			);
+		});
 	});
 
 	test('should calculate dimensions for configurable nodes with missing dimensions', () => {
@@ -632,7 +767,7 @@ describe('useCanvasLayout', () => {
 			const agent = createCanvasGraphNode({
 				id: 'm1',
 				data: { render: { type: CanvasNodeRenderType.Agent, options: {} } },
-				dimensions: { width: AGENT_NODE_SIZE[0], height: 356 },
+				dimensions: { width: DEFAULT_AGENT_WIDTH, height: 356 },
 				position: { x: 1008, y: 1008 },
 				hidden: true,
 			});
@@ -1499,7 +1634,7 @@ describe('useCanvasLayout', () => {
 				data: agentData,
 			});
 			const merge = createCanvasGraphNode({ id: 'merge', position: { x: 800, y: 64 } });
-			const memberSize = { width: AGENT_NODE_SIZE[0], height: AGENT_NODE_SIZE[1] };
+			const memberSize = { width: DEFAULT_AGENT_WIDTH, height: DEFAULT_AGENT_HEIGHT };
 			const topNodesRect = { x: 384, y: 0, ...memberSize };
 			const bottomNodesRect = { x: 384, y: 128, ...memberSize };
 			const topFrame = computeGroupFrameRects(topNodesRect).expanded;

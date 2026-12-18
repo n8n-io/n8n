@@ -1,5 +1,5 @@
 import type { CustomMiddlewareOptions, RouterMiddleware } from '@/app/types/router';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 export const customMiddleware: RouterMiddleware<CustomMiddlewareOptions> = async (
 	to,

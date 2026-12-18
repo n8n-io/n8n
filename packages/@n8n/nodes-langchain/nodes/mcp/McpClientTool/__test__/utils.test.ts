@@ -1,5 +1,5 @@
 import type { JSONSchema7 } from 'json-schema';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { convertJsonSchemaToZod } from '@utils/schemaParsing';
 
@@ -133,8 +133,12 @@ describe('mcpToolToDynamicTool - attribution', () => {
 
 		expect(mcpToolToDynamicTool(tool, vi.fn(), '(Powered by Genie)').metadata).toEqual({
 			isFromToolkit: true,
+			isMcpTool: true,
 			attribution: '(Powered by Genie)',
 		});
-		expect(mcpToolToDynamicTool(tool, vi.fn()).metadata).toEqual({ isFromToolkit: true });
+		expect(mcpToolToDynamicTool(tool, vi.fn()).metadata).toEqual({
+			isFromToolkit: true,
+			isMcpTool: true,
+		});
 	});
 });

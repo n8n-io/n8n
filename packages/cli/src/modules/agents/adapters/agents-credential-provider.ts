@@ -1,16 +1,29 @@
-import type { CredentialProvider, ResolvedCredential, CredentialListItem } from '@n8n/agents';
-import type { CredentialsEntity, User } from '@n8n/db';
+import type {
+	CredentialProvider,
+	ResolvedCredential,
+	CredentialListItem,
+	FetchFn,
+	ModelConfig,
+} from '@n8n/agents';
+import { Logger } from '@n8n/backend-common';
+import type { CredentialsEntity, OperationContext, User } from '@n8n/db';
 import { Container } from '@n8n/di';
-import type { ICredentialDataDecryptedObject } from 'n8n-workflow';
-import { UserError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
+import type { ICredentialDataDecryptedObject, McpAiGatewayCredentialType } from 'n8n-workflow';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
 import { CredentialsHelper } from '@/credentials-helper';
 import { AiGatewayService } from '@/services/ai-gateway.service';
 
-import type { AiGatewayModelCredentialResolver } from '../json-config/model-config';
+import type {
+	AiGatewayModelCredentialResolver,
+	ChatModelNodeResolver,
+} from '../agent-credential-provider.contracts';
+import type { AiGatewayMcpCredentialResolver } from '../json-config/mcp-client-factory';
+import type { AiGatewaySearchCredentialResolver } from '../json-config/web-search-credential';
+import { decryptAgentCredential } from '../utils/decrypt-agent-credential';
 
-function toResolvedCredential(data: unknown): ResolvedCredential {
+function toResolvedCredential(data: unknown): ResolvedCredential & { apiKey: string } {
 	const resolved = data !== null && typeof data === 'object' && !Array.isArray(data) ? data : {};
 	const apiKey = 'apiKey' in resolved && typeof resolved.apiKey === 'string' ? resolved.apiKey : '';
 
@@ -23,17 +36,57 @@ function toResolvedCredential(data: unknown): ResolvedCredential {
  * This is not a DI-managed singleton — a new instance is created per request,
  * scoped to a specific project. When a request user is provided, list/resolve
  * follows the same credential set as the workflow editor for that project.
- * Published runtime execution can omit the user and stays project-scoped.
+ * Published runtime execution can omit the user. It stays project-scoped, then
+ * falls back to the acting user's personal route.
  */
 export class AgentsCredentialProvider
-	implements CredentialProvider, AiGatewayModelCredentialResolver
+	implements
+		CredentialProvider,
+		AiGatewayModelCredentialResolver,
+		AiGatewaySearchCredentialResolver,
+		AiGatewayMcpCredentialResolver,
+		ChatModelNodeResolver
 {
+	/**
+	 * AI Gateway tokens this provider set in model configs, and the origins they
+	 * are sent to. A sub-agent built later can get a newer token, so there can be
+	 * more than one.
+	 */
+	private aiGatewayModelMint?: {
+		credentialType: string;
+		configTokens: Set<string>;
+		origins: Set<string>;
+	};
+
 	constructor(
 		private readonly credentialsService: CredentialsService,
 		private readonly projectId: string,
 		private readonly user?: User,
 		private readonly agentId?: string,
+		/** The `ctx` of the run that this provider serves. Empty when the caller has none. */
+		readonly ctx: OperationContext = {},
+		/**
+		 * Publisher of a run that has no interactive user. Used only when the
+		 * project does not carry the credential. Never replaces the project set.
+		 */
+		private readonly actingUserId?: string,
 	) {}
+
+	/**
+	 * A provider for the same scope that serves one run with its own `ctx`. A
+	 * cached runtime keeps the provider of its first build, so a run binds its
+	 * `ctx` here and does not share the first caller's.
+	 */
+	withContext(ctx: OperationContext): AgentsCredentialProvider {
+		return new AgentsCredentialProvider(
+			this.credentialsService,
+			this.projectId,
+			this.user,
+			this.agentId,
+			ctx,
+			this.actingUserId,
+		);
+	}
 
 	/**
 	 * Mint the n8n Connect (AI Gateway) synthetic credential for a model slot
@@ -43,12 +96,93 @@ export class AgentsCredentialProvider
 	 * this provider's construction sites.
 	 */
 	async resolveAiGatewayModelCredential(provider: string): Promise<ResolvedCredential> {
-		const aiGatewayService = Container.get(AiGatewayService);
-		const credentialType = await aiGatewayService.getCredentialTypeForProvider(provider);
+		const credentialType =
+			await Container.get(AiGatewayService).getCredentialTypeForProvider(provider);
 		if (!credentialType) {
 			throw new UserError(`Gateway credits do not support the "${provider}" model provider.`);
 		}
-		return await aiGatewayService.getSyntheticCredential({
+		return await this.mintAiGatewayModelCredential(credentialType);
+	}
+
+	/**
+	 * Create a model `fetch` that sets the current AI Gateway token on a request
+	 * that carries a token from this provider. The token expires, but the runtime
+	 * that holds the model config can live longer. Other requests pass through.
+	 */
+	createAiGatewayTokenRefreshFetch(baseFetch: FetchFn): FetchFn {
+		return async (input, init) => {
+			const mint = this.aiGatewayModelMint;
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+			if (!mint || !init?.headers || !URL.canParse(url) || !mint.origins.has(new URL(url).origin)) {
+				return await baseFetch(input, init);
+			}
+
+			const headers = new Headers(init.headers);
+			let token: string | undefined;
+			for (const [name, value] of [...headers]) {
+				const sentToken = value.replace(/^Bearer /, '');
+				if (!mint.configTokens.has(sentToken)) continue;
+				token ??= await this.mintGatewayCredential(mint.credentialType).then(
+					(credential) => toResolvedCredential(credential).apiKey,
+					// The sent token can still be valid, so a failed mint must not fail the request.
+					(error: unknown) => {
+						Container.get(Logger).warn(
+							'Failed to refresh the AI Gateway token of a model request',
+							{
+								error: error instanceof Error ? error.message : String(error),
+							},
+						);
+						return undefined;
+					},
+				);
+				if (!token) return await baseFetch(input, init);
+				headers.set(name, value.replace(sentToken, token));
+			}
+			if (!token) return await baseFetch(input, init);
+
+			return await baseFetch(input, { ...init, headers });
+		};
+	}
+
+	/**
+	 * Mint the n8n Connect (AI Gateway) synthetic credential for a web-search
+	 * provider, keyed by n8n credential type (e.g. `braveSearchApi`). Same gateway
+	 * mint as models — the returned credential points the search at the gateway
+	 * instead of the real provider, so no user API key is needed.
+	 */
+	async resolveAiGatewaySearchCredential(credentialType: string): Promise<ResolvedCredential> {
+		return toResolvedCredential(await this.mintGatewayCredential(credentialType));
+	}
+
+	/**
+	 * Mint the Gateway credits credential of an MCP registry server. The AI
+	 * Gateway pins its token to the AI Gateway host, so it needs no `apiKey`.
+	 */
+	async resolveAiGatewayMcpCredential(
+		credentialType: McpAiGatewayCredentialType,
+	): Promise<ICredentialDataDecryptedObject> {
+		return await this.mintGatewayCredential(credentialType);
+	}
+
+	/** Mint a model credential and record its token for `createAiGatewayTokenRefreshFetch`. */
+	private async mintAiGatewayModelCredential(credentialType: string) {
+		const credential = await this.mintGatewayCredential(credentialType);
+		const mint = (this.aiGatewayModelMint ??= {
+			credentialType,
+			configTokens: new Set(),
+			origins: new Set(),
+		});
+		const { apiKey } = toResolvedCredential(credential);
+		if (apiKey) mint.configTokens.add(apiKey);
+		for (const value of Object.values(credential)) {
+			if (typeof value === 'string' && URL.canParse(value)) mint.origins.add(new URL(value).origin);
+		}
+		return credential;
+	}
+
+	/** Mint the gateway synthetic credential for an already-resolved credential type. */
+	private async mintGatewayCredential(credentialType: string) {
+		return await Container.get(AiGatewayService).getSyntheticCredential({
 			credentialType,
 			userId: this.user?.id,
 			projectId: this.projectId,
@@ -59,9 +193,9 @@ export class AgentsCredentialProvider
 	/**
 	 * Resolve a credential by ID, then decrypt and return the usable data.
 	 *
-	 * Only credentials visible to this provider's scope are considered — the
-	 * same user-scoped intersection as `list()` when a request user is set, so
-	 * a user can never decrypt a credential they wouldn't see listed.
+	 * When a request user is set, resolve uses the same set as `list()`.
+	 * When no user is set, resolve uses project and global credentials first,
+	 * then the acting user's personal route.
 	 */
 	async resolve(credentialId: string): Promise<ResolvedCredential> {
 		const credential = await this.findCredentialEntity(credentialId);
@@ -70,42 +204,31 @@ export class AgentsCredentialProvider
 			throw new Error(`Credential "${credentialId}" not found or not accessible`);
 		}
 
-		const data = await this.decryptWithExpressions(credential);
+		const data = await decryptAgentCredential(Container.get(CredentialsHelper), credential, {
+			userId: this.user?.id,
+			projectId: this.projectId,
+		});
 		return toResolvedCredential(data);
 	}
 
 	/**
-	 * Decrypt through `CredentialsHelper.getDecrypted` — the path node execution
-	 * takes — so expressions in credential fields are evaluated instead of
-	 * reaching the caller as raw `={{ ... }}` strings. An external-secret-backed
-	 * field would otherwise be sent verbatim and fail auth.
-	 *
-	 * Agents have no workflow or execution, so `additionalData` comes from
-	 * `getBase()`, which supplies the secrets proxy and the project's variables.
-	 *
-	 * `internal` mode skips dynamic-credential resolution, which needs an
-	 * execution context agents don't have. A per-user resolvable credential
-	 * therefore falls back to its static stored data rather than failing — the
-	 * same behaviour as before this path existed.
+	 * Lives on the provider because only the provider knows the user and project
+	 * that may use the credential. The node module loads lazily, because only a
+	 * `community/` model needs the node runtime.
 	 */
-	private async decryptWithExpressions(
-		credential: CredentialsEntity,
-	): Promise<ICredentialDataDecryptedObject> {
-		// Imported lazily: `workflow-execute-additional-data` reaches back into
-		// this module to run agents from workflows.
-		// eslint-disable-next-line import-x/no-cycle
-		const { getBase } = await import('@/workflow-execute-additional-data.js');
-		const additionalData = await getBase({
-			userId: this.user?.id,
+	async resolveChatModelNode(model: string, credentialId: string): Promise<ModelConfig> {
+		const credential = await this.findCredentialEntity(credentialId);
+		if (!credential) {
+			throw new UserError(`Credential "${credentialId}" not found or not accessible`);
+		}
+		const { buildChatModelNodeModel } = await import('../json-config/chat-model-node.js');
+		const actingUserId = this.user?.id ?? this.actingUserId;
+		return await buildChatModelNodeModel({
 			projectId: this.projectId,
+			credential: { id: credential.id, name: credential.name, type: credential.type },
+			model,
+			...(actingUserId !== undefined ? { actingUserId } : {}),
 		});
-
-		return await Container.get(CredentialsHelper).getDecrypted(
-			additionalData,
-			{ id: credential.id, name: credential.name },
-			credential.type,
-			'internal',
-		);
 	}
 
 	/**
@@ -132,25 +255,38 @@ export class AgentsCredentialProvider
 		}));
 	}
 
-	private async findCredentialEntity(credentialId: string): Promise<CredentialsEntity | null> {
+	private async findCredentialEntity(
+		credentialId: string,
+	): Promise<Pick<CredentialsEntity, 'id' | 'name' | 'type'> | null> {
 		if (this.user) {
-			// Same user-scoped intersection as list() — a credential the project
-			// or global scope allows but this user can't see must not resolve.
-			const userAccessible = await this.getUserAccessibleCredentials();
-			if (!userAccessible.some((c) => c.id === credentialId)) return null;
+			// Same set as list(). A personal-route credential is in this set.
+			// A project credential this user cannot read is not.
+			const match = (await this.getUserAccessibleCredentials()).find((c) => c.id === credentialId);
+			return match ? { id: match.id, name: match.name, type: match.type } : null;
 		}
 
-		const accessible = await this.getAllProjectAndGlobalCredentials();
-		return accessible.find((c) => c.id === credentialId) ?? null;
+		const projectMatch = (await this.getAllProjectAndGlobalCredentials()).find(
+			(c) => c.id === credentialId,
+		);
+		// A project or global credential stays usable after the publisher loses
+		// their own access to it. Do not replace this set with the user's set.
+		if (projectMatch) return projectMatch;
+		if (!this.actingUserId) return null;
+		const [personal] = await this.credentialsService.findPersonalRouteCredentials(
+			this.actingUserId,
+			this.projectId,
+			[credentialId],
+		);
+		return personal ?? null;
 	}
 
 	private async getUserAccessibleCredentials() {
 		if (!this.user) return [];
-		// this fetches intersection of project and global credentials the user has access to
-		// credentials available to project but not user are not listed
-		// used to limit available credentials to the user's access when calling agent builder
+		// Project, global, and personal-route credentials this user can use here.
+		// A credential the project carries but this user cannot read is excluded.
 		return await this.credentialsService.getCredentialsAUserCanUseInAWorkflow(this.user, {
 			projectId: this.projectId,
+			excludeResolvable: true,
 		});
 	}
 
@@ -166,7 +302,7 @@ export class AgentsCredentialProvider
 
 		const addCreds = (creds: CredentialsEntity[]) => {
 			for (const cred of creds) {
-				if (!allCredsSet.has(cred.id)) {
+				if (!cred.isResolvable && !allCredsSet.has(cred.id)) {
 					allCredsSet.add(cred.id);
 					allCreds.push(cred);
 				}

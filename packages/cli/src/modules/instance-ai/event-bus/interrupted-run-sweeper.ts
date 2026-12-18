@@ -9,10 +9,13 @@ import { InProcessEventBus } from './in-process-event-bus';
 import { InstanceAiCheckpointRepository } from '../repositories/instance-ai-checkpoint.repository';
 import { InstanceAiEventLogRepository } from '../repositories/instance-ai-event-log.repository';
 
+// Shown to users as-is, so name the cause (n8n restarted) instead of internal terms.
 export const TOOL_INTERRUPTED_MESSAGE =
-	'Interrupted by a process restart — effect unverified; verify before retrying.';
+	'n8n restarted while this step was running, for example after a crash or an update. ' +
+	'The step may not have finished. Check its result before you try again.';
 
-export const AGENT_INTERRUPTED_MESSAGE = 'Interrupted by a process restart.';
+export const AGENT_INTERRUPTED_MESSAGE =
+	'Stopped because n8n restarted, for example after a crash or an update.';
 
 /** A tool call that was in flight (no terminal fact) when the process died. */
 interface InFlightToolCall {
@@ -94,7 +97,7 @@ export class InterruptedRunSweeper {
 	async sweep(): Promise<void> {
 		let unfinished;
 		try {
-			unfinished = await this.eventLogRepo.findUnfinishedRuns();
+			unfinished = await this.eventLogRepo.findUnfinishedRuns({});
 		} catch (error) {
 			this.logger.error('Interrupted-run sweep failed to query the event log', { error });
 			return;
@@ -109,7 +112,7 @@ export class InterruptedRunSweeper {
 		}
 	}
 
-	private async sweepRun(threadId: string, runId: string): Promise<void> {
+	async sweepRun(threadId: string, runId: string): Promise<void> {
 		this.metrics.recordSweepRunExamined();
 
 		const inFlightToolCalls = await this.resolveZombieRun(threadId, runId, {
@@ -149,7 +152,7 @@ export class InterruptedRunSweeper {
 	async cancelUnfinishedRuns(threadId: string): Promise<number> {
 		let unfinished;
 		try {
-			unfinished = await this.eventLogRepo.findUnfinishedRuns(threadId);
+			unfinished = await this.eventLogRepo.findUnfinishedRunsForThread(threadId, {});
 		} catch (error) {
 			this.logger.error('Cancel-time zombie resolution failed to query the event log', { error });
 			return 0;
@@ -218,7 +221,7 @@ export class InterruptedRunSweeper {
 		// step, so recent writes mean "not a zombie, leave it alone".
 		if (this.instanceSettings.isMultiMain) {
 			const cutoff = Date.now() - InterruptedRunSweeper.LIVENESS_GRACE_MS;
-			const lastFact = await this.eventLogRepo.lastFactAt(threadId, runId);
+			const lastFact = await this.eventLogRepo.lastFactAt(threadId, runId, {});
 			const newestCheckpointAt = runCheckpoints
 				.map((row) => row.updatedAt?.getTime() ?? 0)
 				.reduce((a, b) => Math.max(a, b), 0);
@@ -226,7 +229,7 @@ export class InterruptedRunSweeper {
 			if (lastActivity > cutoff) return null;
 		}
 
-		const events = await this.eventLogRepo.getForRuns(threadId, [runId]);
+		const events = await this.eventLogRepo.getForRuns(threadId, [runId], {});
 		// Belt against drain races: a terminal fact may have landed between the
 		// unfinished-run query and this read — never append a second one (a
 		// later run-finish would win the fold and rewrite the run's outcome).

@@ -36,12 +36,11 @@ export const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
 	// Authorization-header substrings. After an `Authorization:` label, match
 	// the `Bearer`, `Basic`, and `Token` schemes with values of any length. The
 	// value can be quoted. Elsewhere, a 12+ character minimum keeps prose such
-	// as "a Bearer token" or "basic usage" readable. Scheme values are opaque
-	// in practice (`id|secret`, `user:key`), so they run to the next delimiter
-	// rather than a token68 character class.
-	// An escaped character inside the value is part of the value.
+	// as "a Bearer token" or "basic usage" readable. Only skip known prose
+	// after an unlabeled Basic or Token scheme. Credentials can be letters only.
 	/(?<=\bauthorization\s*[:=]\s*["']?)(?:Bearer|Basic|Token)\s+(?:\\.|[^\s"',;\\])+/gi,
-	/\b(?:Bearer\s+[^\s"',;]{12,}|(?:Basic|Token)\s+[A-Za-z0-9._~+/=-]{12,})/gi,
+	/\bBearer\s+[^\s"',;]{12,}/gi,
+	/\b(?:Basic|Token)\s+(?!(?:verification|authentication)\.?(?:\s|$))[A-Za-z0-9._~+/=-]{12,}/gi,
 	// OpenAI / Anthropic API keys
 	/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}/g,
 	// Stripe secret/restricted/publishable keys (`sk_live_…`, `rk_test_…`, …)
@@ -65,6 +64,9 @@ export const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
 	/\b[MNO][A-Za-z0-9_-]{22,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}\b/g,
 	// Linear API keys (`lin_api_…`) and OAuth tokens (`lin_oauth_…`)
 	/\blin_(?:api|oauth)_[A-Za-z0-9]{20,}/g,
+	// Databricks personal access tokens (`dapi` and 32 hex characters, with an
+	// optional `-<n>` suffix)
+	/\bdapi[0-9a-f]{32}(?:-\d+)?\b/gi,
 	// Credentials embedded in a URL: `scheme://user:password@` — redact the userinfo.
 	/(?<=:\/\/)[^\s:/@]+:[^\s:/@]+(?=@)/g,
 	// Quoted `"key": "value"` (JSON) and `'key': 'value'` (JS object) fields,
@@ -109,10 +111,13 @@ export const SECRET_VALUE_PATTERNS: readonly RegExp[] = [
 	// substring is preceded by `_` (snake_case type slug) or a digit, so no word
 	// boundary opens there. The value lookahead skips values that are already a
 	// redaction placeholder (bracketed, typed, or URL-safe bare form) — the same
-	// idempotency convention as the quoted forms. A quoted value is consumed as
+	// idempotency convention as the quoted forms. An object or array opener
+	// followed by whitespace (`credentials: {`) is not a secret itself, so it is
+	// skipped and the fields inside it are checked on their own. Compact values
+	// such as `password={noop}hunter2` are still redacted. A quoted value is consumed as
 	// a whole, including escapes, so `secret="alpha beta"` does not leave a tail.
 	new RegExp(
-		`(?<!\\[(?:redacted|REDACTED):)\\b${BOUNDED_KEY_PREFIX}(?:${SECRET_KEYS})\\s*[:=]\\s*(?!\\[?(?:redacted|REDACTED)\\b)(?:"(?:[^"\\\\\\r\\n]|\\\\.)*"|'(?:[^'\\\\\\r\\n]|\\\\.)*'|\\S+)`,
+		`(?<!\\[(?:redacted|REDACTED):)\\b${BOUNDED_KEY_PREFIX}(?:${SECRET_KEYS})\\s*[:=]\\s*(?![{[](?:\\s|$))(?!\\[?(?:redacted|REDACTED)\\b)(?:"(?:[^"\\\\\\r\\n]|\\\\.)*"|'(?:[^'\\\\\\r\\n]|\\\\.)*'|\\S+)`,
 		'gi',
 	),
 ];

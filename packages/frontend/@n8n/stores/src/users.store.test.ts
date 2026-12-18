@@ -3,6 +3,8 @@ import { ResponseError } from '@n8n/rest-api-client';
 import type { CurrentUserResponse } from '@n8n/rest-api-client/api/users';
 import { createPinia, setActivePinia } from 'pinia';
 
+import { useModalsStore } from './modals.store';
+import { setShellModalCatalogue } from './registries/modalDefinitions';
 import { useSettingsStore } from './settings.store';
 import { useUsersStore } from './users.store';
 
@@ -14,6 +16,7 @@ const {
 	getUsers,
 	oidcLogout,
 	updateCurrentUser,
+	updateCurrentUserSettings,
 	requestEmailChange,
 	resolveEmailChangeToken,
 	confirmEmailChange,
@@ -27,6 +30,7 @@ const {
 		getUsers: vi.fn(),
 		oidcLogout: vi.fn(),
 		updateCurrentUser: vi.fn(),
+		updateCurrentUserSettings: vi.fn(),
 		requestEmailChange: vi.fn(),
 		resolveEmailChangeToken: vi.fn(),
 		confirmEmailChange: vi.fn(),
@@ -39,6 +43,7 @@ vi.mock('@n8n/rest-api-client/api/users', () => ({
 	logout,
 	getUsers,
 	updateCurrentUser,
+	updateCurrentUserSettings,
 	requestEmailChange,
 	resolveEmailChangeToken,
 	confirmEmailChange,
@@ -120,6 +125,43 @@ describe('users.store', () => {
 				}),
 			);
 		});
+	});
+
+	describe('updateUserSettings', () => {
+		it.each(['same user', 'different user', 'logged out'] as const)(
+			'applies a delayed response only to the initiating user: %s',
+			async (session) => {
+				const usersStore = useUsersStore();
+				const initialSettings = { dismissedCallouts: { existing: true } };
+				const updatedSettings = { dismissedCallouts: { existing: true, newCallout: true } };
+				usersStore.addUsers([
+					{ ...mockUser, settings: initialSettings },
+					{ ...mockUser, id: '2', settings: { dismissedCallouts: { other: true } } },
+				]);
+				usersStore.currentUserId = mockUser.id;
+				const response = Promise.withResolvers<typeof updatedSettings>();
+				updateCurrentUserSettings.mockReturnValueOnce(response.promise);
+
+				const update = usersStore.updateUserSettings(updatedSettings);
+				expect(updateCurrentUserSettings).toHaveBeenCalledWith(
+					{ baseUrl: 'http://localhost', pushRef: '' },
+					updatedSettings,
+				);
+				if (session === 'different user') usersStore.currentUserId = '2';
+				if (session === 'logged out') usersStore.currentUserId = null;
+
+				response.resolve(updatedSettings);
+				await update;
+
+				expect(usersStore.usersById[mockUser.id].settings).toEqual(
+					session === 'same user' ? updatedSettings : initialSettings,
+				);
+				expect(usersStore.usersById['2'].settings).toEqual({
+					dismissedCallouts: { other: true },
+				});
+				if (session === 'logged out') expect(usersStore.currentUser).toBeNull();
+			},
+		);
 	});
 
 	describe('isCalloutDismissed', () => {
@@ -257,39 +299,30 @@ describe('users.store', () => {
 			usersStore.currentUserId = '1';
 		};
 
-		it('opens the personalization modal through the registered opener', () => {
+		// Define the key, so opening it does not log the unknown-key warning.
+		beforeEach(() => {
+			setShellModalCatalogue({ personalization: { open: false } });
+		});
+
+		it('opens the personalization modal in the modal store', () => {
 			const usersStore = useUsersStore();
 			enableSurvey();
 			setCurrentUser(usersStore);
 
-			const openModal = vi.fn();
-			usersStore.registerModalOpeners({ openModal, openModalWithData: vi.fn() });
-
 			usersStore.showPersonalizationSurvey();
 
-			// The store passes the app's personalization modal key to the injected opener.
-			expect(openModal).toHaveBeenCalledWith('personalization');
+			// The store opens the app's personalization modal key.
+			expect(useModalsStore().modalsById.personalization.open).toBe(true);
+			expect(useModalsStore().activeModals).toEqual(['personalization']);
 		});
 
 		it('does not open the modal when the survey is disabled', () => {
 			const usersStore = useUsersStore();
 			setCurrentUser(usersStore);
 
-			const openModal = vi.fn();
-			usersStore.registerModalOpeners({ openModal, openModalWithData: vi.fn() });
-
 			usersStore.showPersonalizationSurvey();
 
-			expect(openModal).not.toHaveBeenCalled();
-		});
-
-		it('does not throw when no opener is registered', () => {
-			const usersStore = useUsersStore();
-			enableSurvey();
-			setCurrentUser(usersStore);
-
-			// No registerModalOpeners() — the default no-op opener must not break the flow.
-			expect(() => usersStore.showPersonalizationSurvey()).not.toThrow();
+			expect(useModalsStore().isAnyModalOpen).toBe(false);
 		});
 	});
 

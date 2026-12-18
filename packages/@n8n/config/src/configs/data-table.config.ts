@@ -3,10 +3,15 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { Config, Env } from '../decorators';
+import { positiveIntSchema } from '../schemas';
 
 @Config
 export class DataTableConfig {
-	/** Maximum total size in bytes allowed for data tables. Default: 200 MiB. */
+	/**
+	 * Maximum storage in bytes that all data tables can use together. When storage is near this
+	 * limit, n8n counts only the rows that exist, so deleting rows frees space. When the limit is
+	 * reached, n8n refuses writes that add data.
+	 */
 	@Env('N8N_DATA_TABLES_MAX_SIZE_BYTES')
 	maxSize: number = 200 * 1024 * 1024;
 
@@ -32,7 +37,7 @@ export class DataTableConfig {
 	uploadMaxFileSize?: number;
 
 	/** Interval in milliseconds between cleanup runs for orphaned upload files. Default: 1 minute. */
-	@Env('N8N_DATA_TABLES_CLEANUP_INTERVAL_MS')
+	@Env('N8N_DATA_TABLES_CLEANUP_INTERVAL_MS', positiveIntSchema)
 	cleanupIntervalMs: number = 1 * Time.minutes.toMilliseconds;
 
 	/**

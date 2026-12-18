@@ -2,17 +2,17 @@ operationId: deleteExecution
 tags:
   - Executions
 summary: Delete an execution
-description: Deletes an execution from your instance.
+description: |-
+  Deletes an execution from your instance.
+
+  Requires the `execution:delete` API key scope.
 x-required-scope: execution:delete
-x-eov-operation-id: unreachable
-x-eov-operation-handler: v1/handlers/decorator-routed.handler
-x-decorator-routed: true
 parameters:
   - schema:
       type: integer
       minimum: 1
     required: true
-    description: The ID of the execution.
+    description: The ID of the execution
     name: executionId
     in: path
 responses:
@@ -29,9 +29,9 @@ responses:
               example: 1000
             finished:
               type: boolean
-              description: Whether the execution ran to completion. Use `status` instead.
               example: true
               deprecated: true
+              description: Whether the execution ran to completion. Use `status` instead.
             mode:
               type: string
               enum:
@@ -95,12 +95,12 @@ responses:
               description: The time at which a waiting execution resumes.
             storedAt:
               type: string
-              description: Where the execution data is stored.
               enum:
                 - db
                 - fs
                 - s3
                 - az
+              description: Where the execution data is stored.
             tracingContext:
               type: object
               nullable: true
@@ -160,3 +160,5 @@ responses:
     $ref: ../../../../shared/spec/responses/forbidden.yml
   '404':
     $ref: ../../../../shared/spec/responses/notFound.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

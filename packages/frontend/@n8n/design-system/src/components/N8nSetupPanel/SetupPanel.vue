@@ -260,7 +260,7 @@ watch(
 
 .base,
 .overlay {
-	--animation--popover-in--scale: 0.7;
+	--animation--popover-in--scale: 0.95;
 
 	align-self: end;
 }
@@ -294,7 +294,7 @@ watch(
 .enterFrom,
 .leaveTo {
 	opacity: 0;
-	transform: scale(0.7);
+	transform: scale(0.95);
 }
 
 .listSpacing {
@@ -392,6 +392,15 @@ watch(
 	&:disabled {
 		cursor: default;
 		color: var(--text-color--disabled);
+
+		.subtitle,
+		.chevron {
+			color: var(--text-color--disabled);
+		}
+
+		.icon {
+			opacity: 0.5;
+		}
 	}
 }
 

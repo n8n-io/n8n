@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, useSlots, watchEffect } from 'vue';
+import { computed, watchEffect } from 'vue';
 
-import N8nHeading from '../N8nHeading';
+import { useI18n } from '../../composables/useI18n';
+import N8nExternalLink from '../N8nExternalLink';
 import N8nText from '../N8nText';
 
 export interface SettingsPageHeaderProps {
@@ -16,9 +17,12 @@ export interface SettingsPageHeaderProps {
 	showDocsLink?: boolean;
 	/** Documentation link target. When omitted (while the link is shown) a dev warning fires. */
 	docsUrl?: string;
-	/** The underlined link word. */
+	/** The underlined link word. Defaults to the localized "documentation". */
 	docsLabel?: string;
-	/** Leading copy rendered before the link word (e.g. "Learn more in the "). */
+	/**
+	 * Leading copy rendered before the link word. Defaults to the localized "Learn more in the ";
+	 * pass `""` when the description already leads into the link.
+	 */
 	docsLeadingText?: string;
 	/** Heading element for the page title. */
 	headingTag?: string;
@@ -30,17 +34,44 @@ const props = withDefaults(defineProps<SettingsPageHeaderProps>(), {
 	description: undefined,
 	showDocsLink: true,
 	docsUrl: undefined,
-	docsLabel: 'documentation',
-	docsLeadingText: 'Learn more in the ',
+	docsLabel: undefined,
+	docsLeadingText: undefined,
 	headingTag: 'h1',
 });
 
-const slots = useSlots();
+export interface SettingsPageHeaderSlots {
+	/** Content before the title and the description, for example an avatar or an icon. */
+	leading?: () => unknown;
+	/** Content after the title, on the same row, for example a status badge. */
+	titleTrailing?: () => unknown;
+	/** Custom description markup. Replaces the `description` prop. */
+	description?: () => unknown;
+	/** Controls at the end of the header, for example a menu of page actions. */
+	actions?: () => unknown;
+}
+
+const slots = defineSlots<SettingsPageHeaderSlots>();
+const { t } = useI18n();
 
 const hasDescription = computed(() => Boolean(props.description || slots.description));
+const showDescriptionRow = computed(() => hasDescription.value || props.showDocsLink);
+/**
+ * With a leading or an actions slot, the header is a grid with these in the side columns. The
+ * title and the description stay direct children of the header in both layouts, because some
+ * pages select them with `header > p`.
+ */
+const hasSideContent = computed(() => Boolean(slots.leading || slots.actions));
+
+// `??` rather than `||`: an explicit empty leading text is a valid way to drop the lead-in.
+const resolvedDocsLabel = computed(() => props.docsLabel ?? t('settingsPageHeader.docsLabel'));
+const resolvedDocsLeadingText = computed(
+	() => props.docsLeadingText ?? t('settingsPageHeader.docsLeadingText'),
+);
 
 // Default-on means a developer who forgets to wire a docs URL is nudged (not silently broken):
 // the link word still renders as a placeholder and a dev-only warning prompts them to act.
+// Without an href N8nExternalLink falls back to a <button>, so the placeholder is rendered
+// disabled: still visible as the nudge, but not a focusable no-op control.
 if (import.meta.env.DEV) {
 	watchEffect(() => {
 		if (props.showDocsLink && !props.docsUrl) {
@@ -54,40 +85,52 @@ if (import.meta.env.DEV) {
 </script>
 
 <template>
-	<header :class="$style.header">
+	<header
+		:class="[
+			$style.header,
+			hasSideContent && $style.withSideContent,
+			hasSideContent && showDescriptionRow && $style.twoRows,
+		]"
+	>
+		<div v-if="slots.leading" :class="$style.leading" data-test-id="settings-page-header-leading">
+			<slot name="leading" />
+		</div>
 		<div v-if="slots.titleTrailing" :class="$style.titleRow">
-			<N8nHeading :tag="headingTag" :class="$style.title" step="xl" color="text-dark">
+			<N8nText :tag="headingTag" :class="$style.title" step="xl" color="text-dark">
 				{{ title }}
-			</N8nHeading>
+			</N8nText>
 			<slot name="titleTrailing" />
 		</div>
-		<N8nHeading v-else :tag="headingTag" :class="$style.title" step="xl" color="text-dark">
+		<N8nText v-else :tag="headingTag" :class="$style.title" step="xl" color="text-dark">
 			{{ title }}
-		</N8nHeading>
-		<p v-if="hasDescription || showDocsLink" :class="$style.description">
+		</N8nText>
+		<p v-if="showDescriptionRow" :class="$style.description">
 			<slot name="description">
 				<N8nText v-if="description" size="medium" color="text-base">{{ description }}</N8nText>
 			</slot>
 			<!--
 				The separating space sits OUTSIDE the nowrap docs phrase so the whole "leading copy +
-				link + arrow" can wrap to the next line as a single unit; only added after a description.
+				link + icon" can wrap to the next line as a single unit; only added after a description.
+				The link sits inside the N8nText so it inherits the description's font and line height.
 			-->
 			<template v-if="showDocsLink"
 				>{{ hasDescription ? ' ' : ''
-				}}<span :class="$style.docsPhrase"
-					><N8nText size="medium" color="text-base">{{ docsLeadingText }}</N8nText
-					><a
-						:class="$style.docsLink"
+				}}<N8nText size="medium" color="text-base" :class="$style.docsPhrase"
+					>{{ resolvedDocsLeadingText
+					}}<N8nExternalLink
+						inline
+						size="small"
 						:href="docsUrl || undefined"
-						target="_blank"
-						rel="noopener noreferrer"
+						:disabled="docsUrl ? undefined : true"
 						data-test-id="settings-page-header-docs"
-						><span :class="$style.docsLabel">{{ docsLabel }}</span
-						><span aria-hidden="true">↗</span></a
-					></span
+						>{{ resolvedDocsLabel }}</N8nExternalLink
+					></N8nText
 				></template
 			>
 		</p>
+		<div v-if="slots.actions" :class="$style.actions" data-test-id="settings-page-header-actions">
+			<slot name="actions" />
+		</div>
 	</header>
 </template>
 
@@ -104,6 +147,40 @@ if (import.meta.env.DEV) {
 	 * (`.content > header + *`), not by an external margin here, so it stays deterministic
 	 * and never relies on margin-collapsing.
 	 */
+}
+
+.withSideContent {
+	display: grid;
+	grid-template-rows: auto;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	column-gap: var(--spacing--sm);
+	row-gap: var(--spacing--2xs);
+
+	/* The title and the description use the middle column. */
+	> * {
+		grid-column: 2;
+	}
+
+	/* The side columns span all rows, so they center on the title and the description. */
+	> .leading {
+		grid-row: 1 / -1;
+		grid-column: 1;
+	}
+
+	> .actions {
+		grid-row: 1 / -1;
+		grid-column: 3;
+	}
+}
+
+.twoRows {
+	grid-template-rows: auto auto;
+}
+
+.leading,
+.actions {
+	display: flex;
 }
 
 .title {
@@ -128,22 +205,8 @@ if (import.meta.env.DEV) {
 	line-height: var(--line-height--lg);
 }
 
-/* Keeps "leading copy + link + arrow" together so the docs sentence wraps as a single unit. */
+/* Keeps "leading copy + link + icon" together so the docs sentence wraps as a single unit. */
 .docsPhrase {
 	white-space: nowrap;
-}
-
-.docsLink {
-	/* Reads as part of the description: same base text color, no link/primary color. */
-	color: var(--text-color--subtle);
-	font-size: var(--font-size--sm);
-	line-height: var(--line-height--lg);
-	text-decoration: none;
-	cursor: pointer;
-}
-
-/* Only the link word is underlined; the ↗ indicator (plain span) stays bare. */
-.docsLabel {
-	text-decoration: underline;
 }
 </style>

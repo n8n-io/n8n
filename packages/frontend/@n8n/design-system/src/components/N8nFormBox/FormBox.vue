@@ -3,8 +3,8 @@ import type { FormFieldValue, IFormInput, FormFieldValueUpdate, FormValues } fro
 import { createFormEventBus } from '../../utils';
 import N8nButton from '../N8nButton';
 import N8nFormInputs from '../N8nFormInputs';
-import N8nHeading from '../N8nHeading';
 import N8nLink from '../N8nLink';
+import N8nText from '../N8nText';
 
 interface FormBoxProps {
 	title?: string;
@@ -12,6 +12,7 @@ interface FormBoxProps {
 	buttonText?: string;
 	buttonLoading?: boolean;
 	secondaryButtonText?: string;
+	submitButtonVariant?: 'solid' | 'brand';
 	redirectText?: string;
 	redirectLink?: string;
 }
@@ -23,6 +24,7 @@ withDefaults(defineProps<FormBoxProps>(), {
 	buttonLoading: false,
 	redirectText: '',
 	redirectLink: '',
+	submitButtonVariant: 'solid',
 });
 
 const formBus = createFormEventBus();
@@ -41,9 +43,9 @@ const onSecondaryButtonClick = (event: Event) => emit('secondaryClick', event);
 <template>
 	<div :class="['n8n-form-box', $style.container]">
 		<div v-if="title" :class="$style.heading">
-			<N8nHeading size="xlarge">
+			<N8nText step="xl">
 				{{ title }}
-			</N8nHeading>
+			</N8nText>
 		</div>
 		<div :class="$style.inputsContainer">
 			<N8nFormInputs
@@ -66,6 +68,7 @@ const onSecondaryButtonClick = (event: Event) => emit('secondaryClick', event);
 				:loading="buttonLoading"
 				data-test-id="form-submit-button"
 				size="large"
+				:variant="submitButtonVariant"
 				@click="onButtonClick"
 			/>
 		</div>
@@ -90,7 +93,7 @@ const onSecondaryButtonClick = (event: Event) => emit('secondaryClick', event);
 	padding: var(--spacing--lg);
 	border: var(--border);
 	border-radius: var(--radius--lg);
-	box-shadow: 0 4px 16px rgba(99, 77, 255, 0.06);
+	box-shadow: var(--shadow--xs);
 }
 
 .inputsContainer {

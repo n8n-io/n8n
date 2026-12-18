@@ -1,3 +1,5 @@
+lefthook: '[ ! -x ./node_modules/.bin/lefthook ] || ./node_modules/.bin/lefthook'
+
 output:
   - execution_out
   - failure
@@ -5,18 +7,18 @@ output:
 post-merge:
   commands:
     check-pnpm:
-      run: sh .githooks/check-pnpm.sh
+      run: node .githooks/check-pnpm.mjs
 
 post-rewrite:
   commands:
     check-pnpm:
-      run: sh .githooks/check-pnpm.sh
+      run: node .githooks/check-pnpm.mjs
 
 post-checkout:
   commands:
     check-pnpm:
-      # $3 is 1 for a branch checkout, 0 for a file checkout — skip the latter
-      run: '[ "{3}" = "0" ] || sh .githooks/check-pnpm.sh'
+      # $3 is 1 for a branch checkout, 0 for a file checkout — the script skips the latter
+      run: node .githooks/check-pnpm.mjs {3}
 
 pre-commit:
   commands:
@@ -28,7 +30,10 @@ pre-commit:
         - merge
         - rebase
     prettier_check:
-      glob: 'packages/**/*.{vue,yml,md,css,scss}'
+      glob:
+        - 'packages/**/*.{vue,yml,md,css,scss}'
+        # Biome ignores this file. See `.prettierignore`.
+        - 'packages/frontend/@n8n/i18n/src/locales/en.json'
       run: pnpm prettier --write --ignore-unknown --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
       skip:
@@ -42,7 +47,8 @@ pre-commit:
         - rebase
     actionlint_check:
       glob: '.github/workflows/*.{yml,yaml}'
-      run: actionlint {staged_files}
+      # actionlint <=1.7.12 does not yet recognize the valid `merge_group.destroyed` activity type.
+      run: actionlint -ignore 'invalid activity type "destroyed" for "merge_group" Webhook event' {staged_files}
       skip:
         - merge
         - rebase
@@ -85,7 +91,7 @@ pre-commit:
         - merge
         - rebase
     playwright_janitor:
-      glob: 'packages/testing/playwright/**/*.ts'
+      glob: 'packages/quality/testing/playwright/**/*.ts'
       run: |
         files=$(echo {staged_files} | tr ' ' ',')
         pnpm --filter=n8n-playwright janitor --files="$files"

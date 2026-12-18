@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { N8nBadge, N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nSpinner, N8nBadge, N8nButton, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useToast } from '@n8n/composables/useToast';
 
 import type { CompareVersion } from '../../composables/useCompareData';
@@ -77,7 +77,7 @@ const legend = computed(() =>
 			<div :class="$style.titleGroup">
 				<N8nText tag="h2" size="xlarge" bold>{{ collectionName }}</N8nText>
 				<RunningIndicator v-if="isRunning" :completed="completedCount" :total="versions.length" />
-				<N8nBadge v-else :theme="statusBadge.theme" size="small">{{ statusBadge.label }}</N8nBadge>
+				<N8nBadge v-else :variant="statusBadge.theme">{{ statusBadge.label }}</N8nBadge>
 			</div>
 			<N8nButton
 				v-if="canRerun"
@@ -113,11 +113,10 @@ const legend = computed(() =>
 			>
 				<VersionAvatar :index="version.index" variant="square" size="small" />
 				<N8nText size="xsmall" color="text-base">{{ version.label }}</N8nText>
-				<N8nIcon
+				<N8nSpinner
 					v-if="version.isRunning"
-					icon="spinner"
+					type="dots"
 					size="xsmall"
-					spin
 					:title="i18n.baseText('evaluation.compare.versionsLegend.running')"
 				/>
 				<N8nText v-else-if="version.scorePercent !== null" size="xsmall" bold>

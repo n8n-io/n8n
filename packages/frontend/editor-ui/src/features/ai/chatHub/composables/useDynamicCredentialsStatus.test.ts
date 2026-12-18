@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ref, nextTick } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { setActivePinia } from 'pinia';
 import { useDynamicCredentialsStatus } from './useDynamicCredentialsStatus';
 import type { WorkflowExecutionStatus } from '@n8n/api-types';
@@ -264,7 +265,7 @@ describe('useDynamicCredentialsStatus', () => {
 
 			// Authorize returns a valid URL, popup opens
 			mockAuthorizeDynamicCredential.mockResolvedValue('https://accounts.google.com/oauth');
-			const mockPopup = { closed: false, close: vi.fn() };
+			const mockPopup = { closed: false, close: vi.fn(), location: { href: '' } };
 			vi.stubGlobal(
 				'open',
 				vi.fn(() => mockPopup),
@@ -330,7 +331,7 @@ describe('useDynamicCredentialsStatus', () => {
 			});
 
 			mockAuthorizeDynamicCredential.mockResolvedValue('https://accounts.google.com/oauth');
-			const mockPopup = { closed: false, close: vi.fn() };
+			const mockPopup = { closed: false, close: vi.fn(), location: { href: '' } };
 			vi.stubGlobal(
 				'open',
 				vi.fn(() => mockPopup),
@@ -377,7 +378,7 @@ describe('useDynamicCredentialsStatus', () => {
 			});
 
 			mockAuthorizeDynamicCredential.mockResolvedValue('https://accounts.google.com/oauth');
-			const mockPopup = { closed: false, close: vi.fn() };
+			const mockPopup = { closed: false, close: vi.fn(), location: { href: '' } };
 			vi.stubGlobal(
 				'open',
 				vi.fn(() => mockPopup),
@@ -398,6 +399,7 @@ describe('useDynamicCredentialsStatus', () => {
 			// Should have stopped and set isConnecting to false
 			expect(credentials.value[0].credentialStatus).toBe('missing');
 			expect(credentials.value[0].isConnecting).toBe(false);
+			expect(mockPopup.close).toHaveBeenCalledOnce();
 
 			vi.useRealTimers();
 			vi.unstubAllGlobals();
@@ -405,6 +407,87 @@ describe('useDynamicCredentialsStatus', () => {
 	});
 
 	describe('authorize', () => {
+		let mockPopup: { closed: boolean; close: ReturnType<typeof vi.fn>; location: { href: string } };
+
+		beforeEach(() => {
+			mockPopup = { closed: false, close: vi.fn(), location: { href: '' } };
+			vi.stubGlobal('open', vi.fn().mockReturnValue(mockPopup));
+		});
+
+		afterEach(() => {
+			vi.unstubAllGlobals();
+		});
+
+		it.each([
+			{ browser: 'desktop', requiresUserActivation: false },
+			{ browser: 'mobile', requiresUserActivation: true },
+		])(
+			'should connect Gmail on $browser when the authorization URL arrives after the click',
+			async ({ requiresUserActivation }) => {
+				const gmailCredential = {
+					credentialId: 'cred-gmail',
+					credentialName: 'Gmail',
+					credentialType: 'gmailOAuth2',
+					credentialStatus: 'missing',
+					authorizationUrl:
+						'https://n8n.example.com/rest/credentials/cred-gmail/authorize?resolverId=resolver-gmail',
+				} satisfies NonNullable<WorkflowExecutionStatus['credentials']>[number];
+				mockFetchWorkflowExecutionStatus.mockResolvedValue(
+					createExecutionStatus({ credentials: [gmailCredential] }),
+				);
+				const { credentials, authorize } = useDynamicCredentialsStatus(ref('wf-1'));
+				await nextTick();
+				expect(credentials.value).toHaveLength(1);
+
+				const authorizationUrl = createDeferredPromise<string>();
+				const oauthUrl = 'https://accounts.google.com/o/oauth2/v2/auth';
+				mockAuthorizeDynamicCredential.mockReturnValueOnce(authorizationUrl.promise);
+				const mockPopup = { closed: false, close: vi.fn(), location: { href: '' } };
+				let hasUserActivation = true;
+				const mockOpen = vi.fn((url: string) => {
+					// Mobile browsers block window.open once the click's user activation ends.
+					if (requiresUserActivation && !hasUserActivation) return null;
+					mockPopup.location.href = url;
+					return mockPopup;
+				});
+				vi.stubGlobal('open', mockOpen);
+
+				vi.useFakeTimers();
+				try {
+					const authorizePromise = authorize('cred-gmail');
+					hasUserActivation = false;
+					authorizationUrl.resolve(oauthUrl);
+					await vi.advanceTimersByTimeAsync(0);
+
+					mockFetchWorkflowExecutionStatus.mockResolvedValue(
+						createExecutionStatus({
+							credentials: [{ ...gmailCredential, credentialStatus: 'configured' }],
+							readyToExecute: true,
+						}),
+					);
+					window.dispatchEvent(
+						new MessageEvent('message', { origin: window.location.origin, data: 'success' }),
+					);
+					await authorizePromise;
+
+					expect(mockAuthorizeDynamicCredential).toHaveBeenCalledWith(
+						{ baseUrl: '/rest' },
+						'cred-gmail',
+						'resolver-gmail',
+					);
+					expect(mockOpen).toHaveBeenCalledOnce();
+					expect(credentials.value[0].error).toBeNull();
+					expect(mockPopup.location.href).toBe(oauthUrl);
+					expect(credentials.value[0].credentialStatus).toBe('configured');
+					expect(credentials.value[0].isConnecting).toBe(false);
+					expect(mockPopup.close).toHaveBeenCalledOnce();
+				} finally {
+					vi.useRealTimers();
+					vi.unstubAllGlobals();
+				}
+			},
+		);
+
 		it('should reject invalid URL protocols', async () => {
 			mockAuthorizeDynamicCredential.mockResolvedValue('javascript:alert(1)');
 
@@ -419,13 +502,11 @@ describe('useDynamicCredentialsStatus', () => {
 
 			expect(credentials.value[0].error).toBe('Invalid authorization URL');
 			expect(credentials.value[0].isConnecting).toBe(false);
+			expect(mockPopup.location.href).toBe('');
+			expect(mockPopup.close).toHaveBeenCalledOnce();
 		});
 
 		it('should open popup with valid OAuth URL', async () => {
-			const mockPopup = { closed: false, close: vi.fn() };
-			const mockOpen = vi.fn(() => mockPopup);
-			vi.stubGlobal('open', mockOpen);
-
 			mockAuthorizeDynamicCredential.mockResolvedValue('https://accounts.google.com/oauth');
 
 			const workflowId = ref<string | null>('wf-1');
@@ -440,11 +521,12 @@ describe('useDynamicCredentialsStatus', () => {
 				const authorizePromise = authorize('cred-1');
 				await vi.advanceTimersByTimeAsync(0);
 
-				expect(mockOpen).toHaveBeenCalledWith(
-					'https://accounts.google.com/oauth',
+				expect(window.open).toHaveBeenCalledExactlyOnceWith(
+					'about:blank',
 					'OAuth Authorization',
 					expect.any(String),
 				);
+				expect(mockPopup.location.href).toBe('https://accounts.google.com/oauth');
 
 				// Settle the flow: popup closes and the backend reports configured.
 				mockPopup.closed = true;
@@ -462,9 +544,166 @@ describe('useDynamicCredentialsStatus', () => {
 				);
 				await vi.advanceTimersByTimeAsync(1000);
 				await authorizePromise;
+				expect(mockPopup.close).toHaveBeenCalledOnce();
 			} finally {
 				vi.useRealTimers();
 				vi.unstubAllGlobals();
+			}
+		});
+
+		it('should surface the categorized OAuth error message when the callback fails with an error code', async () => {
+			mockAuthorizeDynamicCredential.mockResolvedValue('https://accounts.google.com/oauth');
+
+			const workflowId = ref<string | null>('wf-1');
+			const { credentials, authorize } = useDynamicCredentialsStatus(workflowId);
+
+			await vi.waitFor(() => {
+				expect(credentials.value).toHaveLength(2);
+			});
+
+			vi.useFakeTimers();
+			try {
+				const authorizePromise = authorize('cred-1');
+				await vi.advanceTimersByTimeAsync(0);
+
+				window.dispatchEvent(
+					new MessageEvent('message', {
+						origin: window.location.origin,
+						data: { status: 'error', errorCode: 'invalid_client' },
+					}),
+				);
+				await authorizePromise;
+
+				expect(credentials.value[0].error).toBe(
+					"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: invalid_client)",
+				);
+				expect(credentials.value[0].isConnecting).toBe(false);
+				expect(mockPopup.close).toHaveBeenCalledOnce();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('should fall back to the generic failure message when the callback fails without an error code', async () => {
+			mockAuthorizeDynamicCredential.mockResolvedValue('https://accounts.google.com/oauth');
+
+			const workflowId = ref<string | null>('wf-1');
+			const { credentials, authorize } = useDynamicCredentialsStatus(workflowId);
+
+			await vi.waitFor(() => {
+				expect(credentials.value).toHaveLength(2);
+			});
+
+			vi.useFakeTimers();
+			try {
+				const authorizePromise = authorize('cred-1');
+				await vi.advanceTimersByTimeAsync(0);
+
+				window.dispatchEvent(
+					new MessageEvent('message', {
+						origin: window.location.origin,
+						data: 'error',
+					}),
+				);
+				await authorizePromise;
+
+				expect(credentials.value[0].error).toBe('Account connection failed');
+				expect(credentials.value[0].isConnecting).toBe(false);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('should keep the callback error when an in-flight popup-close verification finishes late', async () => {
+			mockAuthorizeDynamicCredential.mockResolvedValue('https://accounts.google.com/oauth');
+
+			const workflowId = ref<string | null>('wf-1');
+			const { credentials, isLoading, authorize } = useDynamicCredentialsStatus(workflowId);
+
+			await vi.waitFor(() => {
+				expect(credentials.value).toHaveLength(2);
+			});
+
+			vi.useFakeTimers();
+			try {
+				const authorizePromise = authorize('cred-1');
+				await vi.advanceTimersByTimeAsync(0);
+
+				// Start a slow popup-close verification refresh.
+				const lateVerificationFetch = createDeferredPromise<WorkflowExecutionStatus>();
+				mockFetchWorkflowExecutionStatus.mockReturnValueOnce(lateVerificationFetch.promise);
+				mockPopup.closed = true;
+				await vi.advanceTimersByTimeAsync(500);
+
+				// Callback error arrives while the verification refresh is still in flight;
+				// the post-error refresh finishes first.
+				mockFetchWorkflowExecutionStatus.mockResolvedValueOnce(createExecutionStatus());
+				window.dispatchEvent(
+					new MessageEvent('message', {
+						origin: window.location.origin,
+						data: { status: 'error', errorCode: 'invalid_client' },
+					}),
+				);
+				await authorizePromise;
+
+				const expectedError =
+					"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: invalid_client)";
+				expect(credentials.value[0].error).toBe(expectedError);
+				expect(credentials.value[0].isConnecting).toBe(false);
+				expect(isLoading.value).toBe(false);
+
+				// Resolving the stale verification request must not overwrite the published error.
+				lateVerificationFetch.resolve(createExecutionStatus());
+				await Promise.resolve();
+				await nextTick();
+
+				expect(credentials.value[0].error).toBe(expectedError);
+				expect(credentials.value[0].isConnecting).toBe(false);
+				expect(isLoading.value).toBe(false);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('should ignore a stale popup-close verification rejection after publishing the callback error', async () => {
+			mockAuthorizeDynamicCredential.mockResolvedValue('https://accounts.google.com/oauth');
+
+			const workflowId = ref<string | null>('wf-1');
+			const { credentials, authorize } = useDynamicCredentialsStatus(workflowId);
+
+			await vi.waitFor(() => {
+				expect(credentials.value).toHaveLength(2);
+			});
+
+			vi.useFakeTimers();
+			try {
+				const authorizePromise = authorize('cred-1');
+				await vi.advanceTimersByTimeAsync(0);
+
+				const lateVerificationFetch = createDeferredPromise<WorkflowExecutionStatus>();
+				mockFetchWorkflowExecutionStatus.mockReturnValueOnce(lateVerificationFetch.promise);
+				mockPopup.closed = true;
+				await vi.advanceTimersByTimeAsync(500);
+
+				mockFetchWorkflowExecutionStatus.mockResolvedValueOnce(createExecutionStatus());
+				window.dispatchEvent(
+					new MessageEvent('message', {
+						origin: window.location.origin,
+						data: { status: 'error', errorCode: 'invalid_client' },
+					}),
+				);
+				await authorizePromise;
+
+				lateVerificationFetch.reject(new Error('Network timeout'));
+				await Promise.resolve();
+				await nextTick();
+
+				expect(credentials.value).toHaveLength(2);
+				expect(credentials.value[0].error).toBe(
+					"The OAuth app setup isn't valid. Check the credential settings or contact your administrator. (Error: invalid_client)",
+				);
+			} finally {
+				vi.useRealTimers();
 			}
 		});
 
@@ -480,6 +719,19 @@ describe('useDynamicCredentialsStatus', () => {
 
 			await authorize('cred-1');
 
+			expect(credentials.value[0].error).toBe('Failed to start authorization');
+			expect(credentials.value[0].isConnecting).toBe(false);
+			expect(mockPopup.close).toHaveBeenCalledOnce();
+		});
+
+		it('should skip the authorization request when the popup is blocked', async () => {
+			vi.mocked(window.open).mockReturnValue(null);
+			const { credentials, authorize } = useDynamicCredentialsStatus(ref('wf-1'));
+			await nextTick();
+
+			await authorize('cred-1');
+
+			expect(mockAuthorizeDynamicCredential).not.toHaveBeenCalled();
 			expect(credentials.value[0].error).toBe('Failed to start authorization');
 			expect(credentials.value[0].isConnecting).toBe(false);
 		});

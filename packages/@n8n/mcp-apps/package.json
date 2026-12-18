@@ -1,6 +1,6 @@
 {
   "name": "@n8n/mcp-apps",
-  "version": "0.18.0",
+  "version": "1.7.0",
   "description": "MCP Apps UI resources and server helpers for n8n",
   "main": "dist/server/index.js",
   "types": "dist/server/index.d.ts",
@@ -25,9 +25,9 @@
     "clean": "rimraf dist .turbo",
     "build": "pnpm build:ui && pnpm build:server",
     "build:unchecked": "pnpm build:ui && tsc -p tsconfig.build.json --noCheck",
-    "build:ui": "vite build --mode workflow-preview",
+    "build:ui": "rimraf dist/apps && vite build --mode workflow-preview && vite build --mode workflow-form",
     "build:server": "tsc -p tsconfig.build.json",
-    "typecheck": "vue-tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.build.json",
+    "typecheck": "vize check -c vize-check.config.mjs && tsc --noEmit -p tsconfig.build.json",
     "lint": "eslint . --quiet",
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
@@ -38,16 +38,15 @@
   },
   "dependencies": {
     "@modelcontextprotocol/ext-apps": "catalog:",
-    "@n8n/design-system": "workspace:*",
     "@n8n/utils": "workspace:*",
-    "vue": "catalog:frontend",
-    "vue-i18n": "catalog:frontend",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@iconify-json/lucide": "catalog:",
     "@modelcontextprotocol/sdk": "catalog:",
+    "@n8n/design-system": "workspace:*",
     "@n8n/eslint-config": "workspace:*",
+    "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
     "@types/semver": "catalog:",
@@ -61,7 +60,9 @@
     "vite-plugin-singlefile": "catalog:",
     "vite-svg-loader": "catalog:frontend",
     "vitest": "catalog:",
-    "vue-tsc": "catalog:frontend"
+    "vize": "catalog:",
+    "vue": "catalog:frontend",
+    "vue-i18n": "catalog:frontend"
   },
   "peerDependencies": {
     "@modelcontextprotocol/sdk": "catalog:"

@@ -7,6 +7,8 @@ import type { Scope } from '../types.ee';
  * every operation exists in that resource's definition in @n8n/permissions.
  */
 export const PROJECT_CUSTOM_ROLE_OPERATIONS = {
+	app: ['read', 'list', 'create', 'update', 'delete'],
+	mcpServer: ['read', 'list', 'connect', 'create', 'update', 'publish', 'delete'],
 	project: ['read', 'update', 'delete', 'export', 'manageMembers'],
 	folder: ['read', 'update', 'create', 'move', 'delete'],
 	workflow: [
@@ -23,7 +25,18 @@ export const PROJECT_CUSTOM_ROLE_OPERATIONS = {
 		'enableRedaction',
 		'disableRedaction',
 	],
-	agent: ['read', 'execute', 'list', 'create', 'update', 'delete', 'publish', 'unpublish'],
+	agent: [
+		'read',
+		'execute',
+		'list',
+		'create',
+		'update',
+		'delete',
+		'publish',
+		'unpublish',
+		'export',
+		'import',
+	],
 	credential: [
 		'read',
 		'connect',
@@ -51,6 +64,9 @@ export const PROJECT_CUSTOM_ROLE_OPERATIONS = {
 	],
 	projectVariable: ['read', 'update', 'create', 'delete'],
 	projectAiPreference: ['read', 'update', 'create', 'delete'],
+	projectSkill: ['read', 'update', 'create', 'delete'],
+	// Only the operations on a project. Providers and environments stay with instance roles.
+	promotions: ['promote', 'apply', 'readReviews', 'approveReviews'],
 } as const satisfies {
 	[R in keyof typeof RESOURCES]?: ReadonlyArray<(typeof RESOURCES)[R][number]>;
 };
@@ -73,6 +89,23 @@ type InstanceScopeGroups = {
 };
 
 export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
+	app: {
+		View: ['app:list', 'app:read'],
+		Manage: ['app:list', 'app:read', 'app:create', 'app:update', 'app:delete'],
+	},
+	mcpServer: {
+		// No `mcpServer:connect`: a global scope skips the project membership check, and only
+		// members of the project that owns a server may connect. Connect comes from a project role.
+		View: ['mcpServer:list', 'mcpServer:read'],
+		Manage: [
+			'mcpServer:list',
+			'mcpServer:read',
+			'mcpServer:create',
+			'mcpServer:update',
+			'mcpServer:publish',
+			'mcpServer:delete',
+		],
+	},
 	settings: {
 		// Grants access to every instance Settings page, including MCP and n8n
 		// Assistant management. MCP and n8n Assistant also have their own narrower
@@ -87,13 +120,18 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'credentialResolver:create',
 			'credentialResolver:update',
 			'credentialResolver:delete',
-			'sourceControl:manage', // Environments (Source Control)
+			'sourceControl:manage', // Environments (classic and v2)
+			'promotions:readProviders', // Environments v2
+			'promotions:readEnvironments',
+			'promotions:manageProviders',
+			'promotions:manageEnvironments',
 			'externalSecretsProvider:list', // External Secrets
 			'externalSecretsProvider:update',
 			'saml:manage', // Single Sign-On
 			'logStreaming:manage', // Log Streaming
 			'ldap:manage', // LDAP
 			'otel:manage', // OpenTelemetry
+			'workflowSettings:manage', // Workflow settings
 			'eventBusDestination:create', // Log Streaming
 			'eventBusDestination:read',
 			'eventBusDestination:update',
@@ -103,15 +141,27 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'aiPreference:update',
 			'aiPreference:delete',
 			'aiPreference:list',
+			'aiPreference:manage',
+			'skill:create', // Context (instance skills)
+			'skill:read',
+			'skill:update',
+			'skill:delete',
+			'skill:list',
+			'skill:manage',
 			'chatHub:manage', // Chat
 			'aiAssistant:manage', // n8n Assistant
 			'instanceAi:manage',
 			'instanceAi:message',
-			'instanceAi:gateway', // computer-use gateway pairing
+			'instanceAi:gateway', // Browser Use pairing
+			'mcpServer:manage', // Custom MCP servers
 			'mcp:manage', // Instance-level MCP
 			'mcp:oauth', // MCP OAuth clients
 			'mcpApiKey:create', // MCP personal API key
 			'mcpApiKey:rotate',
+			'executionLimit:read', // Execution limits
+			'executionLimit:update',
+			'projectExecutionLimit:read',
+			'projectExecutionLimit:update',
 		],
 		'Mcp use': ['mcp:oauth', 'mcpApiKey:create', 'mcpApiKey:rotate'],
 		'Mcp manage': ['mcp:manage', 'mcp:oauth', 'mcpApiKey:create', 'mcpApiKey:rotate'],
@@ -121,6 +171,13 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'instanceAi:manage',
 			'instanceAi:message',
 			'instanceAi:gateway',
+		],
+		// Project scopes let a role also read and set the limit of one project.
+		'Limits manage': [
+			'executionLimit:read',
+			'executionLimit:update',
+			'projectExecutionLimit:read',
+			'projectExecutionLimit:update',
 		],
 	},
 	user: {
@@ -178,6 +235,44 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'variable:delete',
 		],
 	},
+	credential: {
+		// Instance-wide credential access: what the role can do with credentials it is
+		// not a member of the project for. Project-level credential rights are granted
+		// per project via a project role and are untouched by this group.
+		//
+		// Each option is a strict superset of the one below it, which the editor's
+		// implied/downgrade arithmetic requires (see SUPERSEDED_BY in editor-ui's
+		// instanceRoleScopes).
+		//
+		// View sees every credential in Overview but cannot select one in a node, test
+		// it, or run it — `credential:use` is the separate rung for that.
+		//
+		// Manage also grants instance-wide plaintext decrypt, because decryption is
+		// gated on `credential:read` + `credential:update` (see the TODO about
+		// `credential:decrypt` in credentials.service.ee.ts). Hence the escalation
+		// warning on this group in the editor.
+		//
+		// Deliberately excluded from every option, so they stay Owner/Admin-only:
+		// `credential:shareGlobally` (makes a credential usable by every user on the
+		// instance), `credential:manageInstance` (a separate lane for provider
+		// connections that never reach workflows), `credential:createEndUser` (an
+		// owner-level *project* capability with no instance-wide meaning) and
+		// `credential:connect` (per-user, per-credential; globally it would attach the
+		// holder's own account to every end-user credential on the instance).
+		View: ['credential:list', 'credential:read'],
+		Use: ['credential:list', 'credential:read', 'credential:use'],
+		Manage: [
+			'credential:list',
+			'credential:read',
+			'credential:use',
+			'credential:create',
+			'credential:update',
+			'credential:delete',
+			'credential:move',
+			'credential:share',
+			'credential:unshare',
+		],
+	},
 	project: {
 		Create: ['project:create'],
 	},
@@ -188,13 +283,15 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 
 /**
  * Scopes every instance role carries without a checkbox of their own. The default
- * Member role holds them and they only unlock read-only surfaces: the Chat page,
- * the data table list, and the log streaming and credential resolver lists that
- * other settings pages read. `resolveScopes` and the role editor union them into
- * every global role, so a custom role never trails Member on these pages and the
- * editor never has to render them as a half-checked "Manage all settings".
+ * Member role holds them and they only unlock what Member can already do: the
+ * Chat page, the data table list, the Migration Report (triage is limited to
+ * workflows the user can edit), and the log streaming and credential resolver
+ * lists that other settings pages read. `resolveScopes` and the role editor union
+ * them into every global role, so a custom role never trails Member on these pages
+ * and the editor never has to render them as a half-checked "Manage all settings".
  */
 export const BASELINE_INSTANCE_SCOPES = [
+	'breakingChanges:list',
 	'chatHub:message',
 	'credentialResolver:list',
 	'dataTable:list',

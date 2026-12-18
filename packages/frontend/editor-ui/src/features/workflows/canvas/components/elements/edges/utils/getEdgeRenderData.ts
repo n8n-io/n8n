@@ -1,5 +1,5 @@
-import type { EdgeProps } from '@vue-flow/core';
-import { getBezierPath, getSmoothStepPath, Position } from '@vue-flow/core';
+import type { EdgeProps } from '@xyflow/vue';
+import { getBezierPath, getSmoothStepPath, Position } from '@xyflow/vue';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import type { NodeConnectionType } from 'n8n-workflow';
 
@@ -17,14 +17,21 @@ export function getEdgeRenderData(
 	>,
 	{
 		connectionType = NodeConnectionTypes.Main,
+		useBezierPath = false,
 	}: {
 		connectionType?: NodeConnectionType;
+		/** Live connections from an input handle should not use backwards-edge routing. */
+		useBezierPath?: boolean;
 	} = {},
 ) {
 	const { targetX, targetY, sourceX, sourceY, sourcePosition, targetPosition } = props;
 	const isConnectorStraight = sourceY === targetY;
 
-	if (!isRightOfSourceHandle(sourceX, targetX) || connectionType !== NodeConnectionTypes.Main) {
+	if (
+		useBezierPath ||
+		!isRightOfSourceHandle(sourceX, targetX) ||
+		connectionType !== NodeConnectionTypes.Main
+	) {
 		const segment = getBezierPath(props);
 		return {
 			segments: [segment],

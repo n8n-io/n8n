@@ -2,16 +2,16 @@ operationId: changeRole
 tags:
   - User
 summary: Change a user's global role
-description: Change a user's global role
+description: |-
+  Change a user's global role
+
+  Requires the `user:changeRole` API key scope.
 x-required-scope: user:changeRole
-x-eov-operation-id: unreachable
-x-eov-operation-handler: v1/handlers/decorator-routed.handler
-x-decorator-routed: true
 parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the user.
+    description: The ID of the user
     name: userId
     in: path
 requestBody:
@@ -45,3 +45,5 @@ responses:
     $ref: ../../../../shared/spec/responses/notFound.yml
   '415':
     $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

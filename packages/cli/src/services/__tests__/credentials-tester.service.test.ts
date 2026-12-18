@@ -1,15 +1,19 @@
-import { OutboundHttp } from '@n8n/backend-network';
+import { OutboundHttp, markHttpRequestError } from '@n8n/backend-network';
 import type { HttpRequestClient } from '@n8n/backend-network';
 import { Container } from '@n8n/di';
+import { AuthError, UserError } from '@n8n/errors';
 import { RoutingNode, UnrecognizedNodeTypeError } from 'n8n-core';
-import type { ExecuteContext } from 'n8n-core';
+import type { ErrorReporter, ExecuteContext } from 'n8n-core';
+import { ServiceNowBasicApi } from 'n8n-nodes-base/dist/credentials/ServiceNowBasicApi.credentials';
 import type {
 	ICredentialsHelper,
 	ICredentialTestFunctions,
 	ICredentialType,
+	IHttpRequestHelper,
 	INode,
 	INodeType,
 	IWorkflowExecuteAdditionalData,
+	JsonObject,
 } from 'n8n-workflow';
 import { NodeApiError } from 'n8n-workflow';
 import type { Mock } from 'vitest';
@@ -17,6 +21,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { CredentialTypes } from '@/credential-types';
 import type { CredentialsHelper } from '@/credentials-helper';
+import { ManagedAppUnavailableError } from '@/errors/managed-app-unavailable.error';
 import type { NodeTypes } from '@/node-types';
 import {
 	AUTH_PROBE_ACCEPTED_MESSAGE,
@@ -30,12 +35,13 @@ vi.mock('n8n-core', async (importOriginal) => {
 });
 
 describe('CredentialsTester', () => {
+	const errorReporter = mock<ErrorReporter>();
 	const credentialTypes = mock<CredentialTypes>();
 	const nodeTypes = mock<NodeTypes>();
 	const credentialsHelper = mock<CredentialsHelper>();
 	const credentialsTester = new CredentialsTester(
 		mock(),
-		mock(),
+		errorReporter,
 		credentialTypes,
 		nodeTypes,
 		credentialsHelper,
@@ -44,6 +50,18 @@ describe('CredentialsTester', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 	});
+
+	function setupRequestTest() {
+		vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue({
+			credentialsHelper: {},
+		} as IWorkflowExecuteAdditionalData);
+		credentialsHelper.applyDefaultsAndOverwrites.mockImplementation(async (_base, data) => data);
+		nodeTypes.getByNameAndVersion.mockReturnValue(
+			mock<INodeType>({
+				description: { name: 'n8n-nodes-base.noOp', version: 1, properties: [] },
+			}),
+		);
+	}
 
 	function mockRoutingNodeResult(outcome: { reject?: unknown; resolve?: unknown }) {
 		// Regular function — RoutingNode is instantiated with `new`.
@@ -138,6 +156,22 @@ describe('CredentialsTester', () => {
 			vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue(
 				{} as IWorkflowExecuteAdditionalData,
 			);
+		});
+
+		it('reports that the user must reconnect when the managed app is no longer available', async () => {
+			credentialsHelper.applyDefaultsAndOverwrites.mockRejectedValue(
+				new ManagedAppUnavailableError('Reconnect the credential to continue.'),
+			);
+
+			const result = await credentialsTester.testCredentials('user-id', 'testCredentials', {
+				id: 'credential-id',
+				name: 'credential-name',
+				type: 'oAuth2Api',
+				data: {},
+			});
+
+			expect(result).toEqual({ status: 'Error', message: 'Reconnect the credential to continue.' });
+			expect(mockTestFunction).not.toHaveBeenCalled();
 		});
 
 		it('should redact secrets in error messages', async () => {
@@ -266,6 +300,45 @@ describe('CredentialsTester', () => {
 			expect(RoutingNode).not.toHaveBeenCalled();
 		});
 
+		it('tests ServiceNow Basic credentials when the ServiceNow node is excluded', async () => {
+			credentialTypes.getByName.mockReturnValue(new ServiceNowBasicApi());
+			credentialTypes.getSupportedNodes.mockReturnValue([]);
+			nodeTypes.getByName.mockImplementation(() => {
+				throw new UnrecognizedNodeTypeError('n8n-nodes-base', 'serviceNow');
+			});
+			const requestLegacy = vi.fn().mockResolvedValue({ statusCode: 403 });
+			Container.set(
+				OutboundHttp,
+				mock<OutboundHttp>({
+					requests: vi.fn().mockReturnValue(mock<HttpRequestClient>({ requestLegacy })),
+				}),
+			);
+			const data = { user: 'test-user', password: 'test-password', subdomain: 'test-instance' };
+			credentialsHelper.applyDefaultsAndOverwrites.mockResolvedValue(data);
+
+			const result = await credentialsTester.testCredentials('user-id', 'serviceNowBasicApi', {
+				id: 'credential-id',
+				name: 'ServiceNow integration',
+				type: 'serviceNowBasicApi',
+				data,
+			});
+
+			expect(result).toEqual({ status: 'OK', message: 'Connection successful!' });
+			expect(requestLegacy).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					uri: 'https://test-instance.service-now.com/api/now/table/sys_user',
+					followRedirect: false,
+					qs: { sysparm_limit: '1', sysparm_fields: 'sys_id' },
+					auth: { user: data.user, pass: data.password },
+					json: true,
+					simple: false,
+					resolveWithFullResponse: true,
+				}),
+				expect.any(Object),
+			);
+			expect(nodeTypes.getByName).not.toHaveBeenCalled();
+		});
+
 		it('should not redact secrets with value shorter than 3 characters', async () => {
 			mockTestFunction.mockResolvedValue({
 				status: 'Error',
@@ -362,6 +435,248 @@ describe('CredentialsTester', () => {
 			ctx.additionalData.credentialsHelper.getParentTypes('databricksOAuth2Api');
 			expect(storedHelper.getParentTypes).toHaveBeenCalledWith('databricksOAuth2Api');
 		});
+
+		it('hands the routing engine a credentials helper that forces the token refresh of an expirable credential', async () => {
+			// Otherwise the cached token is sent as-is, and a service that rejects an expired
+			// session with a status other than 401 fails a credential that still works.
+			const cached = { clientId: 'id', accessToken: 'cached-token' };
+			credentialTypes.getByName.mockReturnValue({
+				test: { request: { url: 'https://example.test/userinfo' } },
+			} as unknown as ICredentialType);
+			credentialsHelper.applyDefaultsAndOverwrites.mockImplementation(async (_base, data) => data);
+			nodeTypes.getByNameAndVersion.mockReturnValue(
+				mock<INodeType>({
+					description: { name: 'noOp', version: 1, properties: [] },
+				}),
+			);
+			const storedPreAuthentication = vi.fn().mockResolvedValue({ accessToken: 'fresh-token' });
+			const storedHelper = {
+				getDecrypted: vi.fn(),
+				getParentTypes: vi.fn().mockReturnValue([]),
+				preAuthentication: storedPreAuthentication,
+			} as unknown as ICredentialsHelper;
+			vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue({
+				credentialsHelper: storedHelper,
+			} as unknown as IWorkflowExecuteAdditionalData);
+			mockRoutingNodeResult({ resolve: [[{ json: {} }]] });
+
+			await credentialsTester.testCredentials('user-id', 'salesforceJwtApi', {
+				id: 'credential-id',
+				name: 'Salesforce JWT',
+				type: 'salesforceJwtApi',
+				data: cached,
+			});
+
+			const ctx = (RoutingNode as unknown as Mock).mock.calls[0][0] as ExecuteContext;
+			const requestHelper = mock<IHttpRequestHelper>();
+			const testNode = ctx.getNode();
+			// The engine reports the token as not expired before its first request.
+			await expect(
+				ctx.additionalData.credentialsHelper.preAuthentication(
+					requestHelper,
+					cached,
+					'salesforceJwtApi',
+					testNode,
+					false,
+				),
+			).resolves.toEqual({ accessToken: 'fresh-token' });
+			expect(storedPreAuthentication).toHaveBeenCalledTimes(1);
+			const [helpersUsed, credentialsUsed, typeUsed, nodeUsed, expired] = storedPreAuthentication
+				.mock.calls[0] as Parameters<ICredentialsHelper['preAuthentication']>;
+			expect([helpersUsed, credentialsUsed, typeUsed, expired]).toEqual([
+				requestHelper,
+				cached,
+				'salesforceJwtApi',
+				true,
+			]);
+			// The helper gets the test node without its credentials, so the minted token is
+			// not written to the stored credential; the engine's own node keeps them.
+			expect(nodeUsed).toMatchObject({ name: 'Temp-Node', type: 'noOp' });
+			expect(nodeUsed.credentials).toBeUndefined();
+			expect(testNode.credentials).toEqual({
+				salesforceJwtApi: { id: 'credential-id', name: 'Salesforce JWT' },
+			});
+			// shared singleton not mutated
+			expect(storedHelper.preAuthentication).toBe(storedPreAuthentication);
+		});
+
+		it('keeps the node type of a request test isolated from a concurrent one', async () => {
+			const urls: Record<string, string> = {
+				firstApi: 'https://example.test/first',
+				secondApi: 'https://example.test/second',
+			};
+			credentialTypes.getByName.mockImplementation(
+				(type) => ({ test: { request: { url: urls[type] } } }) as unknown as ICredentialType,
+			);
+			credentialsHelper.applyDefaultsAndOverwrites.mockImplementation(async (_base, data) => data);
+			nodeTypes.getByNameAndVersion.mockReturnValue(
+				mock<INodeType>({
+					description: { name: 'n8n-nodes-base.noOp', version: 1, properties: [] },
+				}),
+			);
+			vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue({
+				credentialsHelper: {
+					getDecrypted: vi.fn(),
+					getParentTypes: vi.fn().mockReturnValue([]),
+				} as unknown as ICredentialsHelper,
+			} as unknown as IWorkflowExecuteAdditionalData);
+
+			// The first run stays inside the routing engine until the second run has finished.
+			let finishFirst!: () => void;
+			const firstMayFinish = new Promise<void>((resolve) => {
+				finishFirst = resolve;
+			});
+			(RoutingNode as unknown as Mock)
+				.mockImplementationOnce(function () {
+					return {
+						runNode: vi.fn().mockImplementation(async () => {
+							await firstMayFinish;
+							return [[{ json: {} }]];
+						}),
+					};
+				})
+				.mockImplementationOnce(function () {
+					return { runNode: vi.fn().mockResolvedValue([[{ json: {} }]]) };
+				});
+
+			const first = credentialsTester.testCredentials('user-id', 'firstApi', {
+				id: '1',
+				name: 'First',
+				type: 'firstApi',
+				data: {},
+			});
+			await vi.waitFor(() => expect(RoutingNode).toHaveBeenCalledTimes(1));
+
+			await expect(
+				credentialsTester.testCredentials('user-id', 'secondApi', {
+					id: '2',
+					name: 'Second',
+					type: 'secondApi',
+					data: {},
+				}),
+			).resolves.toEqual({ status: 'OK', message: 'Connection successful!' });
+
+			finishFirst();
+			await expect(first).resolves.toEqual({ status: 'OK', message: 'Connection successful!' });
+
+			// Both runs are over. Each engine context must still resolve its own node
+			// type copy; with one shared registry the second run deleted the first one's.
+			const [firstCtx, secondCtx] = (RoutingNode as unknown as Mock).mock.calls.map(
+				(call) => call[0] as ExecuteContext,
+			);
+			const requestUrl = (ctx: ExecuteContext) =>
+				ctx.workflow.nodeTypes.getByNameAndVersion('n8n-nodes-base.noOp', 1).description
+					.properties[0].routing?.request?.url;
+			expect(requestUrl(firstCtx)).toBe(urls.firstApi);
+			expect(requestUrl(secondCtx)).toBe(urls.secondApi);
+		});
+
+		describe('request test error reporting', () => {
+			const tempNode = mock<INode>({ type: 'n8n-nodes-base.noOp' });
+
+			function wrapped(cause: Error) {
+				return new NodeApiError(tempNode, cause as unknown as JsonObject, { httpCode: 'none' });
+			}
+
+			async function testFailure(error: Error) {
+				mockRoutingNodeResult({ reject: error });
+				return await credentialsTester.testCredentials('user-id', 'testApi', {
+					id: 'credential-id',
+					name: 'Test API Key',
+					type: 'testApi',
+					data: { apiKey: 'bad-key' },
+				});
+			}
+
+			beforeEach(() => {
+				setupRequestTest();
+				credentialTypes.getByName.mockReturnValue(
+					mock<ICredentialType>({ test: { request: { url: '/me' }, rules: [] } }),
+				);
+			});
+
+			it('does not report upstream HTTP response errors via cause.response and keeps the response message', async () => {
+				const error = new Error('Request failed', {
+					cause: { response: { status: 401, statusText: 'Unauthorized' } },
+				});
+				const result = await testFailure(error);
+
+				expect(result).toEqual({ status: 'Error', message: 'Unauthorized' });
+				expect(errorReporter.error).not.toHaveBeenCalled();
+			});
+
+			it.each(['ENOTFOUND', 'ECONNREFUSED', 'CERT_HAS_EXPIRED'])(
+				'does not report network/DNS/TLS errors via cause.code %s and keeps the error code message',
+				async (code) => {
+					const error = new Error('Connection failed', { cause: { code } });
+					const result = await testFailure(error);
+
+					expect(result).toEqual({ status: 'Error', message: code });
+					expect(errorReporter.error).not.toHaveBeenCalled();
+				},
+			);
+
+			it.each(['ENOTFOUND', 'ECONNREFUSED', 'ETIMEDOUT', 'CERT_HAS_EXPIRED'])(
+				'does not report direct network/DNS/TLS error with code %s',
+				async (code) => {
+					const error = Object.assign(new Error(`Network failure: ${code}`), { code });
+					const result = await testFailure(error);
+
+					expect(result).toEqual({ status: 'Error', message: `Network failure: ${code}` });
+					expect(errorReporter.error).not.toHaveBeenCalled();
+				},
+			);
+
+			it.each([
+				['httpCode', new NodeApiError(tempNode, { message: 'Forbidden' }, { httpCode: '403' })],
+				[
+					'context.data.status',
+					Object.assign(new Error('Upstream failed'), { context: { data: { status: 502 } } }),
+				],
+				['response.status', Object.assign(new Error('Forbidden'), { response: { status: 403 } })],
+				['direct UserError', new UserError('OAuth credentials not connected')],
+				['direct AuthError', new AuthError('Invalid credentials')],
+				['direct HttpRequestError', markHttpRequestError(new Error('Network Error'))],
+				['wrapped UserError', wrapped(new UserError('OAuth credentials not connected'))],
+				['wrapped AuthError', wrapped(new AuthError('Invalid credentials'))],
+				['wrapped HttpRequestError', wrapped(markHttpRequestError(new Error('Network Error')))],
+			])('returns the message without reporting an expected failure: %s', async (_label, error) => {
+				const result = await testFailure(error);
+
+				expect(result).toEqual({ status: 'Error', message: error.message });
+				expect(errorReporter.error).not.toHaveBeenCalled();
+			});
+
+			it.each([
+				['unexpected Error', new Error('Unexpected internal failure')],
+				['wrapped TypeError', wrapped(new TypeError('Internal bug'))],
+				['httpCode on cause only', new Error('Internal bug', { cause: { httpCode: '403' } })],
+				[
+					'NodeApiError with null httpCode and no cause response/code',
+					new NodeApiError(tempNode, { message: 'Internal bug' }),
+				],
+				[
+					'non-network internal code',
+					Object.assign(new Error('Invalid argument type'), { code: 'ERR_INVALID_ARG_TYPE' }),
+				],
+				['non-string code', Object.assign(new Error('Invalid code'), { code: ['CERT_INVALID'] })],
+			])('reports genuine unexpected internal error: %s', async (_label, error) => {
+				const result = await testFailure(error);
+
+				expect(result).toEqual({ status: 'Error', message: error.message });
+				expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith(error);
+			});
+
+			it('reports unexpected internal error carrying a non-network cause.code', async () => {
+				const error = new Error('Invalid argument type', {
+					cause: { code: 'ERR_INVALID_ARG_TYPE' },
+				});
+				const result = await testFailure(error);
+
+				expect(result).toEqual({ status: 'Error', message: 'ERR_INVALID_ARG_TYPE' });
+				expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith(error);
+			});
+		});
 	});
 
 	describe('probeCredentialAuth', () => {
@@ -381,17 +696,7 @@ describe('CredentialsTester', () => {
 			return error;
 		}
 
-		beforeEach(() => {
-			vi.spyOn(WorkflowExecuteAdditionalData, 'getBase').mockResolvedValue({
-				credentialsHelper: {},
-			} as unknown as IWorkflowExecuteAdditionalData);
-			credentialsHelper.applyDefaultsAndOverwrites.mockImplementation(async (_base, data) => data);
-			nodeTypes.getByNameAndVersion.mockReturnValue(
-				mock<INodeType>({
-					description: { name: 'n8n-nodes-base.noOp', version: 1, properties: [] },
-				}),
-			);
-		});
+		beforeEach(setupRequestTest);
 
 		it('probes the target URL with the credential applied via the routing engine', async () => {
 			mockRoutingNodeResult({ resolve: [[{ json: {} }]] });
@@ -580,6 +885,24 @@ describe('CredentialsTester', () => {
 				message: 'No value set for placeholder {{api_key}}',
 				outcome: 'unverified',
 			});
+		});
+
+		it('reports unexpected non-object rejections during auth probe', async () => {
+			mockRoutingNodeResult({ reject: 'unexpected primitive failure' });
+
+			const result = await credentialsTester.probeCredentialAuth(
+				'user-id',
+				'httpHeaderAuth',
+				credentials(),
+				targetUrl,
+			);
+
+			expect(result).toEqual({
+				status: 'Error',
+				message: 'Could not reach the test URL to verify the credential.',
+				outcome: 'unverified',
+			});
+			expect(errorReporter.error).toHaveBeenCalledExactlyOnceWith('unexpected primitive failure');
 		});
 	});
 });

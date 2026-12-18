@@ -11,10 +11,10 @@ import { VariablesRepository, WorkflowRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 
 import { VariablesService } from '@/environments.ee/variables/variables.service.ee';
-import type { ConflictError } from '@/errors/response-errors/conflict.error';
-import { ForbiddenError } from '@/errors/response-errors/forbidden.error';
+import { type ConflictError, ForbiddenError } from '@n8n/errors';
 import { VariableCountLimitReachedError } from '@/errors/variable-count-limit-reached.error';
 import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
+import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember, createOwner } from '@test-integration/db/users';
 import { createProjectVariable, createVariable } from '@test-integration/db/variables';
 import { LicenseMocker } from '@test-integration/license';
@@ -22,7 +22,9 @@ import { initNodeTypes } from '@test-integration/utils';
 
 import { N8nPackagesService } from '../n8n-packages.service';
 import { importPackageRequest } from './fixtures/import-request';
+import { ImportOrchestrator, type ImportOrchestrationInput } from '../engine/import-orchestrator';
 import type { ImportPackageRequest } from '../n8n-packages.types';
+import type { PackageRequirementConsumer } from '../spec/requirements.schema';
 import { streamToBuffer } from './utils/tar-support';
 import { buildWorkflowReferencingVariables } from './utils/test-builders';
 
@@ -63,6 +65,29 @@ type ImportParams = { user: User; projectId?: string; packageBuffer: Buffer } & 
 	Omit<ImportPackageRequest, 'user' | 'projectId' | 'packageBuffer'>
 >;
 
+/** A member who may import workflows into the project, but may only list and read its variables. */
+async function memberWithReadOnlyVariables(project: Project) {
+	const member = await createMember();
+	const role = await createCustomRoleWithScopeSlugs(
+		[
+			'project:read',
+			'project:list',
+			'workflow:create',
+			'workflow:read',
+			'workflow:update',
+			'workflow:import',
+			'workflow:list',
+			'folder:read',
+			'folder:list',
+			'projectVariable:list',
+			'projectVariable:read',
+		],
+		{ roleType: 'project' },
+	);
+	await linkUserToProject(member, project, role.slug);
+	return member;
+}
+
 async function importPackage(params: ImportParams) {
 	return await service.importPackage(
 		importPackageRequest({ variableParentPolicy: 'project', ...params }),
@@ -79,7 +104,9 @@ async function exportWorkflowPackage(
 		workflowIds: [workflowId],
 		includeVariableValues,
 	});
-	return await streamToBuffer(stream);
+	const packageBuffer = await streamToBuffer(stream);
+	await workflowRepository.delete(workflowId);
+	return packageBuffer;
 }
 
 async function variablesInProject(projectId: string) {
@@ -88,6 +115,117 @@ async function variablesInProject(projectId: string) {
 		relations: { project: true },
 	});
 }
+
+describe('variable error consumers', () => {
+	afterEach(() => {
+		licenseMocker.reset();
+	});
+
+	it.each<{ consumers: string; usedBy: PackageRequirementConsumer[] }>([
+		{ consumers: 'Agents', usedBy: [{ kind: 'agent', id: 'agent-1' }] },
+		{
+			consumers: 'Agents and workflows with the same ID',
+			usedBy: [
+				{ kind: 'agent', id: 'shared-id' },
+				{ kind: 'workflow', id: 'shared-id' },
+			],
+		},
+	])('keeps $consumers in missing, conflict, and quota errors', async ({ usedBy }) => {
+		licenseMocker.reset();
+		licenseMocker.enable('feat:variables');
+		licenseMocker.setQuota('quota:maxVariables', 2);
+		const owner = await createOwner();
+		const project = await createTeamProject('Target', owner);
+		await createProjectVariable('CONFLICT', 'target-value', project);
+		await createProjectVariable('MATCHED', 'same-value', project);
+		const orchestrator = Container.get(ImportOrchestrator);
+		const input: ImportOrchestrationInput = {
+			context: { user: owner, projectId: project.id, folderId: null, publicApi: false },
+			folders: [],
+			workflows: [],
+			credentialRequest: {
+				requirements: [],
+				matchingMode: 'id-only',
+				missingMode: 'must-preexist',
+				conflictPolicy: 'keep-existing',
+				updateScope: { projectIds: new Set([project.id]) },
+			},
+			dataTableRequest: {
+				requirements: [],
+				packageDataTables: [],
+				matchingMode: 'by-id',
+				missingMode: 'create',
+				schemaConflictPolicy: 'keep-existing',
+			},
+			tagRequest: { requirements: [], missingMode: 'create', conflictPolicy: 'skip' },
+			variableRequest: {
+				requirements: [
+					{ name: 'API_URL', globalPlacement: false, usedBy },
+					{
+						name: 'CONFLICT',
+						globalPlacement: false,
+						packageValue: 'package-value',
+						usedBy,
+					},
+					{
+						name: 'MATCHED',
+						globalPlacement: false,
+						packageValue: 'same-value',
+						usedBy: [{ kind: 'workflow', id: 'unrelated' }],
+					},
+				],
+				missingMode: 'must-preexist',
+				conflictPolicy: 'fail',
+			},
+			options: {
+				conflictPolicy: 'fail',
+				publishingPolicy: 'preserve-published-state',
+				idPolicy: 'source',
+				missingNodeTypeMode: 'fail',
+				folderConflictPolicy: 'merge',
+				overwriteDeletionPolicy: 'archive',
+			},
+			checkRootPlacement: false,
+		};
+
+		const blockedPlan = await orchestrator.plan(input);
+		await expect(
+			orchestrator.assertNotBlocked([blockedPlan], { apiKeyScopes: undefined }),
+		).rejects.toMatchObject({
+			meta: {
+				issues: [
+					{ type: 'variable-unresolved', name: 'API_URL', usedBy },
+					{ type: 'variable-conflict', name: 'CONFLICT', projectId: project.id, usedBy },
+				],
+			},
+		});
+
+		const creationPlan = await orchestrator.plan({
+			...input,
+			variableRequest: {
+				...input.variableRequest,
+				missingMode: 'create-stub',
+				conflictPolicy: 'keep-existing',
+			},
+		});
+		await expect(
+			orchestrator.assertNotBlocked([creationPlan], { apiKeyScopes: undefined }),
+		).rejects.toMatchObject({
+			meta: {
+				issues: [
+					{
+						type: 'variable-limit-exceeded',
+						limit: 2,
+						remaining: 0,
+						requested: 1,
+						names: ['API_URL'],
+						usedBy,
+					},
+				],
+			},
+		});
+	});
+});
 
 describe('workflow package import — with variables', () => {
 	describe('do-nothing missing mode', () => {
@@ -123,7 +261,7 @@ describe('workflow package import — with variables', () => {
 			});
 			expect(await variablesRepository.count()).toBe(variablesBefore);
 			expect(await variablesInProject(targetProject.id)).toEqual([]);
-			expect(await workflowRepository.count()).toBe(2);
+			expect(await workflowRepository.count()).toBe(1);
 		});
 
 		it('matches a variable that already exists in the target project', async () => {
@@ -427,8 +565,9 @@ describe('workflow package import — with variables', () => {
 
 			const packageBuffer = await exportWorkflowPackage(owner, workflow.id);
 
+			const member = await createMember();
 			const result = await importPackage({
-				user: owner,
+				user: member,
 				packageBuffer,
 				variableMissingMode: 'create-stub',
 			});
@@ -440,7 +579,7 @@ describe('workflow package import — with variables', () => {
 				stubbed: ['API_URL'],
 				updated: [],
 			});
-			const personalProject = await getPersonalProject(owner);
+			const personalProject = await getPersonalProject(member);
 			const layout = await variableLayout();
 			expect(layout).toEqual(
 				expect.arrayContaining([
@@ -522,8 +661,9 @@ describe('workflow package import — with variables', () => {
 
 		it('rejects project placement for a user without projectVariable:create in the target', async () => {
 			const owner = await createOwner();
-			const member = await createMember();
 			const sourceProject = await createTeamProject('Source', owner);
+			const targetProject = await createTeamProject('Target', owner);
+			const member = await memberWithReadOnlyVariables(targetProject);
 			await createProjectVariable('API_URL', 'https://source.example.com', sourceProject);
 			const workflow = await buildWorkflowReferencingVariables({
 				name: 'Workflow with vars',
@@ -535,11 +675,10 @@ describe('workflow package import — with variables', () => {
 			const workflowsBefore = await workflowRepository.count();
 			const variablesBefore = await variablesRepository.count();
 
-			// A member may import into their own personal project, but its personal-owner role does
-			// not carry projectVariable:create, so the stub creation preflight rejects the import.
 			await expect(
 				importPackage({
 					user: member,
+					projectId: targetProject.id,
 					packageBuffer,
 					variableMissingMode: 'create-stub',
 					variableParentPolicy: 'project',
@@ -713,7 +852,7 @@ describe('workflow package import — with variables', () => {
 							remaining: 0,
 							requested: 1,
 							names: ['API_URL'],
-							usedByWorkflows: [workflow.id],
+							usedBy: [{ kind: 'workflow', id: workflow.id }],
 						},
 					],
 				},
@@ -1342,7 +1481,7 @@ describe('workflow package import — with variables', () => {
 								type: 'variable-conflict',
 								name: 'API_URL',
 								projectId: targetProject.id,
-								usedByWorkflows: [workflow.id],
+								usedBy: [{ kind: 'workflow', id: workflow.id }],
 							},
 						],
 					},
@@ -1366,7 +1505,11 @@ describe('workflow package import — with variables', () => {
 				}).catch((e: unknown) => e);
 
 				expect((error as ConflictError).meta?.issues).toEqual([
-					{ type: 'variable-conflict', name: 'API_URL', usedByWorkflows: [workflow.id] },
+					{
+						type: 'variable-conflict',
+						name: 'API_URL',
+						usedBy: [{ kind: 'workflow', id: workflow.id }],
+					},
 				]);
 			});
 
@@ -1451,7 +1594,7 @@ describe('workflow package import — with variables', () => {
 						type: 'variable-conflict',
 						name: 'API_URL',
 						projectId: targetProject.id,
-						usedByWorkflows: [workflow.id],
+						usedBy: [{ kind: 'workflow', id: workflow.id }],
 					},
 				]);
 				expect((await variablesInProject(targetProject.id))[0].value).toBe('');
@@ -1507,20 +1650,23 @@ describe('workflow package import — with variables', () => {
 
 			it('rejects an overwrite without projectVariable:update in the target project', async () => {
 				const owner = await createOwner();
-				const member = await createMember();
+				const targetProject = await createTeamProject('Target', owner);
+				const member = await memberWithReadOnlyVariables(targetProject);
 				const { packageBuffer } = await packageReferencing(owner, 'from-source');
-				const personalProject = await getPersonalProject(member);
-				await createProjectVariable('API_URL', 'from-personal', personalProject);
+				await createProjectVariable('API_URL', 'from-target', targetProject);
 				const workflowsBefore = await workflowRepository.count();
 
-				// A member may import into their own personal project, but the personal-owner role
-				// does not carry projectVariable:update.
 				await expect(
-					importPackage({ user: member, packageBuffer, variableConflictPolicy: 'overwrite' }),
+					importPackage({
+						user: member,
+						projectId: targetProject.id,
+						packageBuffer,
+						variableConflictPolicy: 'overwrite',
+					}),
 				).rejects.toThrow('You are not allowed to update variables in this project');
 
 				expect(await workflowRepository.count()).toBe(workflowsBefore);
-				expect((await variablesInProject(personalProject.id))[0].value).toBe('from-personal');
+				expect((await variablesInProject(targetProject.id))[0].value).toBe('from-target');
 			});
 
 			it('rejects an overwrite when the API key lacks the variable:update scope', async () => {

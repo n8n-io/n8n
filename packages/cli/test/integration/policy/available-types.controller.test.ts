@@ -6,12 +6,14 @@ import {
 	testDb,
 } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
+import { Container } from '@n8n/di';
 import type { Project, User } from '@n8n/db';
 
+import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { NodeTypes } from '@/node-types';
 import { createMember, createOwner } from '@test-integration/db/users';
 import * as utils from '@test-integration/utils';
-import { clearPolicyCache } from './shared/policy-cache';
+import { reloadPolicySnapshot } from './shared/policy-snapshot';
 
 const nodeTypes = mockInstance(NodeTypes);
 
@@ -36,8 +38,9 @@ const SLACK = 'n8n-nodes-base.slack';
 const CODE = 'n8n-nodes-base.code';
 const EXECUTE_COMMAND = 'n8n-nodes-base.executeCommand';
 const GMAIL = 'n8n-nodes-base.gmail';
+const GMAIL_TOOL = 'n8n-nodes-base.gmailTool';
 
-const KNOWN_TYPES = [SLACK, CODE, EXECUTE_COMMAND, GMAIL];
+const KNOWN_TYPES = [SLACK, CODE, EXECUTE_COMMAND, GMAIL, GMAIL_TOOL];
 
 const rule = (id: string, action: 'allow' | 'deny' | 'delegate', value: string) => ({
 	id,
@@ -75,9 +78,13 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-	nodeTypes.getKnownTypes.mockReturnValue(
+	vi.spyOn(Container.get(LoadNodesAndCredentials), 'knownNodes', 'get').mockReturnValue(
 		Object.fromEntries(KNOWN_TYPES.map((name) => [name, { className: name, sourcePath: '' }])),
 	);
+	nodeTypes.resolveBaseName.mockImplementation((name) => ({
+		baseName: name === GMAIL_TOOL ? GMAIL : name,
+		isSyntheticTool: name === GMAIL_TOOL,
+	}));
 });
 
 afterEach(async () => {
@@ -86,7 +93,7 @@ afterEach(async () => {
 		'TypeAvailabilityPolicyScope',
 		'TypeAvailabilityPolicy',
 	]);
-	await clearPolicyCache();
+	await reloadPolicySnapshot();
 });
 
 /**
@@ -137,6 +144,27 @@ describe('available types endpoint license gating', () => {
 });
 
 describe('available types endpoint', () => {
+	test('leaves a sticky note out of the list under a default deny', async () => {
+		const STICKY = 'n8n-nodes-base.stickyNote';
+		vi.spyOn(Container.get(LoadNodesAndCredentials), 'knownNodes', 'get').mockReturnValue(
+			Object.fromEntries(
+				[SLACK, STICKY].map((name) => [name, { className: name, sourcePath: '' }]),
+			),
+		);
+		const put = await testServer
+			.authAgentFor(owner)
+			.put('/node-type-policies/instance')
+			.send({ rules: [rule('r1', 'allow', SLACK)], defaultAction: 'deny', version: 0 });
+		expect(put.statusCode).toBe(200);
+
+		const response = await testServer
+			.authAgentFor(projectViewer)
+			.get(availableTypesRoute(project.id));
+
+		expect(response.statusCode).toBe(200);
+		expect(response.body.data).toEqual([{ name: SLACK, available: true }]);
+	});
+
 	test('reports every known type as available when no policy is configured', async () => {
 		const response = await testServer
 			.authAgentFor(projectViewer)
@@ -174,7 +202,24 @@ describe('available types endpoint', () => {
 				matchedRuleId: 'instance-deny',
 			},
 			{ name: GMAIL, available: true },
+			{ name: GMAIL_TOOL, available: true },
 		]);
+	});
+
+	test('a rule for a node also decides its synthetic tool variant', async () => {
+		await setInstancePolicy([rule('instance-deny', 'deny', GMAIL)]);
+
+		const response = await testServer
+			.authAgentFor(projectViewer)
+			.get(availableTypesRoute(project.id));
+
+		const denied = (name: string) => ({
+			name,
+			available: false,
+			scope: 'instance',
+			matchedRuleId: 'instance-deny',
+		});
+		expect(response.body.data).toEqual(expect.arrayContaining([denied(GMAIL), denied(GMAIL_TOOL)]));
 	});
 
 	test('reports a delegated type as available once the project opts in', async () => {

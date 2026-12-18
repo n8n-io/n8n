@@ -7,12 +7,15 @@ import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
 import type { InstanceAiMessage, InstanceAiSetupItem } from '@n8n/api-types';
 import { createComponentRenderer } from '@/__tests__/render';
+import { mockNodeTypeDescription } from '@/__tests__/mocks';
 import type { INodeUi } from '@/Interface';
 import type { SetupPanelRow } from '../../../composables/useSetupPanelState';
 import InstanceAiSetupPanel from '../InstanceAiSetupPanel.vue';
 import ResourceLocatorDropdown from '@/features/ndv/parameters/components/ResourceLocator/ResourceLocatorDropdown.vue';
 import { SETUP_PANEL_SUCCESS_DELAY } from '@/app/constants/durations';
 import { AI_GATEWAY_MANAGED_TAG } from '../../../constants';
+import { useUsersStore } from '@n8n/stores/users.store';
+import { LOCAL_STORAGE_INSTANCE_AI_SETUP_COACHMARK_SEEN } from '@/app/constants/localStorage';
 
 // The shared popover mock renders inline and cannot verify the portal boundary.
 vi.unmock('reka-ui');
@@ -25,32 +28,39 @@ vi.mock('../../../composables/useSetupPanelTelemetry', () => ({
 	}),
 }));
 
-const { actionsMock, showMessageMock, testCredentialMock, oauthMock, credentialsMock } = vi.hoisted(
-	() => ({
-		oauthMock: {
-			isOAuthCredentialType: vi.fn(() => false),
-			canOAuthCredentialQuickConnect: vi.fn(() => false),
-			createAndAuthorize: vi.fn(),
-			cancelAuthorize: vi.fn(),
-		},
-		credentialsMock: {
-			getCredentialById: vi.fn(),
-			getUsableCredentialById: vi.fn(),
-			hasUsableCredentialsForScope: vi.fn(() => false),
-			getUsableCredentialByType: vi.fn<() => Array<{ id: string; name: string }>>(() => []),
-		},
-		actionsMock: {
-			bindCredential: vi.fn(),
-			applyParameterValues: vi.fn(),
-			executeWorkflow: vi.fn(),
-			flushPendingApplies: vi.fn(),
-			getPendingCredential: vi.fn(),
-			getPendingParameterChanges: vi.fn(() => []),
-		},
-		showMessageMock: vi.fn(),
-		testCredentialMock: vi.fn(),
-	}),
-);
+const {
+	actionsMock,
+	showMessageMock,
+	testCredentialMock,
+	oauthMock,
+	credentialsMock,
+	usableCredentialsMock,
+} = vi.hoisted(() => ({
+	oauthMock: {
+		isOAuthCredentialType: vi.fn(() => false),
+		canOAuthCredentialQuickConnect: vi.fn(() => false),
+		createAndAuthorize: vi.fn(),
+		cancelAuthorize: vi.fn(),
+	},
+	credentialsMock: {
+		getCredentialById: vi.fn(),
+		getUsableCredentialsForScope: vi.fn(),
+	},
+	usableCredentialsMock: {
+		getUsableCredential: vi.fn(),
+		getUsableCredentialsByType: vi.fn<() => Array<{ id: string; name: string }>>(() => []),
+	},
+	actionsMock: {
+		bindCredential: vi.fn(),
+		applyParameterValues: vi.fn(),
+		executeWorkflow: vi.fn(),
+		flushPendingApplies: vi.fn(),
+		getPendingCredential: vi.fn(),
+		getPendingParameterChanges: vi.fn(() => []),
+	},
+	showMessageMock: vi.fn(),
+	testCredentialMock: vi.fn(),
+}));
 
 vi.mock('@/features/credentials/composables/useCredentialOAuth', () => ({
 	useCredentialOAuth: () => oauthMock,
@@ -60,9 +70,12 @@ const stateMock = reactive({
 	rows: [] as SetupPanelRow[],
 	nodesByName: {} as Record<string, INodeUi>,
 	credentialsAvailable: true,
+	isCheckingOAuthCredentials: false,
 	isAgentBuilding: false,
+	isAwaitingFirstBuild: false,
 	isApplying: false,
 	pendingApplyCount: 0,
+	failedApplyCount: 0,
 	refreshWorkflow: vi.fn().mockResolvedValue(undefined),
 });
 
@@ -84,11 +97,15 @@ vi.mock('../../../composables/useSetupPanelState', async () => {
 			rows: computed(() => stateMock.rows),
 			rowSource: computed(() => 'derived'),
 			credentialsAvailable: computed(() => stateMock.credentialsAvailable),
+			isCheckingOAuthCredentials: computed(() => stateMock.isCheckingOAuthCredentials),
 			isRefreshingWorkflow: computed(() => false),
 			workflowProjectId: computed(() => undefined),
 			isAgentBuilding: computed(() => stateMock.isAgentBuilding),
+			isAwaitingFirstBuild: computed(() => stateMock.isAwaitingFirstBuild),
 			getNodeByName: (name: string) => stateMock.nodesByName[name],
 			refreshWorkflow: stateMock.refreshWorkflow,
+			getUsableCredentialsByType: usableCredentialsMock.getUsableCredentialsByType,
+			getUsableCredential: usableCredentialsMock.getUsableCredential,
 		}),
 	};
 });
@@ -117,6 +134,7 @@ vi.mock('../../../composables/useSetupPanelActions', async () => {
 			...actionsMock,
 			isApplying: computed(() => stateMock.isApplying),
 			pendingApplyCount: computed(() => stateMock.pendingApplyCount),
+			failedApplyCount: computed(() => stateMock.failedApplyCount),
 		}),
 	};
 });
@@ -146,7 +164,14 @@ vi.mock('@/features/credentials/credentials.store', () => ({
 }));
 
 vi.mock('@/app/stores/nodeTypes.store', () => ({
-	useNodeTypesStore: () => ({ getNodeType: () => null }),
+	useNodeTypesStore: () => ({
+		getNodeType: (name: string) =>
+			name === 'n8n-nodes-base.slack'
+				? mockNodeTypeDescription({
+						properties: [{ name: 'channel', displayName: 'Channel', type: 'string', default: '' }],
+					})
+				: null,
+	}),
 }));
 
 const credentialItem: InstanceAiSetupItem = {
@@ -373,10 +398,13 @@ describe('InstanceAiSetupPanel', () => {
 		setActivePinia(createTestingPinia());
 		localStorage.clear();
 		stateMock.credentialsAvailable = true;
+		stateMock.isCheckingOAuthCredentials = false;
 		stateMock.rows = [];
 		stateMock.isAgentBuilding = false;
+		stateMock.isAwaitingFirstBuild = false;
 		stateMock.isApplying = false;
 		stateMock.pendingApplyCount = 0;
+		stateMock.failedApplyCount = 0;
 		threadMock.messages = [];
 		threadMock.isStreaming = false;
 		threadMock.isSendingMessage = false;
@@ -390,7 +418,84 @@ describe('InstanceAiSetupPanel', () => {
 		stateMock.nodesByName = {};
 		oauthMock.isOAuthCredentialType.mockReturnValue(false);
 		oauthMock.canOAuthCredentialQuickConnect.mockReturnValue(false);
-		credentialsMock.getUsableCredentialByType.mockReturnValue([]);
+		usableCredentialsMock.getUsableCredentialsByType.mockReturnValue([]);
+	});
+
+	it('shows the early setup coachmark once per user in this browser', async () => {
+		useUsersStore().currentUserId = 'user-1';
+		stateMock.isAgentBuilding = true;
+		stateMock.rows = [{ item: credentialItem, isDone: false }];
+		const first = renderComponent();
+		expect(await first.findByTestId('instance-ai-setup-coachmark')).toHaveTextContent(
+			'The list will update as the assistant builds your workflow.',
+		);
+		expect(localStorage.getItem(LOCAL_STORAGE_INSTANCE_AI_SETUP_COACHMARK_SEEN('user-1'))).toBe(
+			'true',
+		);
+		await userEvent.click(first.getByRole('button', { name: 'Got it' }));
+		expect(first.queryByTestId('instance-ai-setup-coachmark')).not.toBeInTheDocument();
+		first.unmount();
+		const second = renderComponent();
+		await flushPromises();
+		expect(second.queryByTestId('instance-ai-setup-coachmark')).not.toBeInTheDocument();
+		second.unmount();
+		useUsersStore().currentUserId = 'user-2';
+		const third = renderComponent();
+		expect(await third.findByTestId('instance-ai-setup-coachmark')).toBeVisible();
+	});
+
+	it('explains setup before the first build and closes the coachmark when a row opens', async () => {
+		useUsersStore().currentUserId = 'user-1';
+		stateMock.isAwaitingFirstBuild = true;
+		threadMock.isStreaming = true;
+		stateMock.rows = [{ item: credentialItem, isDone: false }];
+		const view = renderComponent();
+		expect(await view.findByTestId('instance-ai-setup-coachmark')).toBeVisible();
+		await userEvent.click(view.getByRole('button', { name: /Notion/ }));
+		expect(view.queryByTestId('instance-ai-setup-coachmark')).not.toBeInTheDocument();
+		expect(view.getByRole('dialog', { name: 'Notion' })).toBeVisible();
+		await userEvent.click(view.getByRole('button', { name: 'Back to setup checklist' }));
+		expect(view.queryByTestId('instance-ai-setup-coachmark')).not.toBeInTheDocument();
+	});
+
+	it('shows the coachmark when the first actionable row arrives after mounting', async () => {
+		useUsersStore().currentUserId = 'user-1';
+		stateMock.isAgentBuilding = true;
+		stateMock.credentialsAvailable = false;
+		const view = renderComponent();
+		await flushPromises();
+		expect(view.queryByTestId('instance-ai-setup-coachmark')).not.toBeInTheDocument();
+		stateMock.rows = [{ item: credentialItem, isDone: false }];
+		stateMock.credentialsAvailable = true;
+		expect(await view.findByTestId('instance-ai-setup-coachmark')).toBeVisible();
+	});
+
+	it.each(['no-build', 'stopped-before-build', 'resolved', 'credentials-loading'])(
+		'does not consume the coachmark before early setup is actionable: %s',
+		async (state) => {
+			useUsersStore().currentUserId = 'user-1';
+			stateMock.isAgentBuilding = state !== 'no-build' && state !== 'stopped-before-build';
+			stateMock.isAwaitingFirstBuild = state === 'stopped-before-build';
+			stateMock.credentialsAvailable = state !== 'credentials-loading';
+			stateMock.rows = [{ item: credentialItem, isDone: state === 'resolved' }];
+			const view = renderComponent();
+			await flushPromises();
+			expect(view.queryByTestId('instance-ai-setup-coachmark')).not.toBeInTheDocument();
+			expect(
+				localStorage.getItem(LOCAL_STORAGE_INSTANCE_AI_SETUP_COACHMARK_SEEN('user-1')),
+			).toBeNull();
+		},
+	);
+
+	it('closes the coachmark when generation finishes', async () => {
+		useUsersStore().currentUserId = 'user-1';
+		stateMock.isAgentBuilding = true;
+		stateMock.rows = [{ item: credentialItem, isDone: false }];
+		const view = renderComponent();
+		expect(await view.findByTestId('instance-ai-setup-coachmark')).toBeVisible();
+		stateMock.isAgentBuilding = false;
+		await flushPromises();
+		expect(view.queryByTestId('instance-ai-setup-coachmark')).not.toBeInTheDocument();
 	});
 
 	async function completeSetup() {
@@ -417,6 +522,16 @@ describe('InstanceAiSetupPanel', () => {
 		expect(view.getByRole('button', { name: 'Execute' })).toBeDisabled();
 	});
 
+	it('does not offer Execute while a failed credential choice is not applied', async () => {
+		stateMock.failedApplyCount = 1;
+		const view = await completeSetup();
+		expect(view.queryByRole('status')).toBeNull();
+		expect(view.queryByRole('button', { name: 'Execute' })).toBeNull();
+		stateMock.failedApplyCount = 0;
+		await flushPromises();
+		expect(view.getByRole('button', { name: 'Execute' })).toBeEnabled();
+	});
+
 	it('keeps the checklist open when the current requirements finish during a build', async () => {
 		stateMock.isAgentBuilding = true;
 		const view = await completeSetup();
@@ -425,6 +540,13 @@ describe('InstanceAiSetupPanel', () => {
 		stateMock.isAgentBuilding = false;
 		await flushPromises();
 		expect(view.getByRole('button', { name: 'Execute' })).toBeEnabled();
+	});
+
+	it('keeps Execute hidden when a stopped build has not saved its first workflow', async () => {
+		stateMock.isAwaitingFirstBuild = true;
+		const view = await completeSetup();
+		expect(view.getByRole('button', { name: 'Notion Complete' })).toBeVisible();
+		expect(view.queryByRole('button', { name: 'Execute' })).toBeNull();
 	});
 
 	it.each(['success', 'error', 'canceled'] as const)(
@@ -517,6 +639,17 @@ describe('InstanceAiSetupPanel', () => {
 		expect(view.getByTestId('instance-ai-setup-panel')).toBeVisible();
 	});
 
+	it('keeps the panel visible when a credential choice fails during the execution', async () => {
+		const view = await completeSetup();
+		actionsMock.executeWorkflow.mockImplementationOnce(async () => {
+			stateMock.failedApplyCount = 1;
+			return { workflowId: 'wf1', executionId: 'execution-1', status: 'success', notified: true };
+		});
+		await fireEvent.click(view.getByRole('button', { name: 'Execute' }));
+		await flushPromises();
+		expect(view.getByTestId('instance-ai-setup-panel')).toBeVisible();
+	});
+
 	it('renders nothing when there are no rows', () => {
 		const { queryByTestId } = renderComponent();
 		expect(queryByTestId('instance-ai-setup-panel')).toBeNull();
@@ -567,6 +700,30 @@ describe('InstanceAiSetupPanel', () => {
 		expect(getByTestId('setup-panel-back')).toBeVisible();
 	});
 
+	it('keeps Connect available during a row connection without starting another attempt', async () => {
+		oauthMock.isOAuthCredentialType.mockReturnValue(true);
+		oauthMock.canOAuthCredentialQuickConnect.mockReturnValue(true);
+		stateMock.rows = [{ item: credentialItem, isDone: false }];
+		const authorization = Promise.withResolvers<null>();
+		const reopen = vi.fn();
+		oauthMock.createAndAuthorize.mockImplementationOnce((_type, _node, options) => {
+			options.onAuthorizationStarted(reopen);
+			return authorization.promise;
+		});
+		const view = renderComponent();
+		await userEvent.click(view.getByRole('button', { name: 'Connect' }));
+		expect(view.getByRole('button', { name: 'Connect' })).toBeEnabled();
+		expect(view.queryByRole('button', { name: 'Reopen sign-in' })).toBeNull();
+		expect(view.queryByRole('button', { name: 'Cancel' })).toBeNull();
+		await userEvent.click(view.getByRole('button', { name: 'Connect' }));
+		expect(reopen).toHaveBeenCalledOnce();
+		expect(oauthMock.createAndAuthorize).toHaveBeenCalledOnce();
+		authorization.resolve(null);
+		await flushPromises();
+		expect(view.getByRole('button', { name: 'Connect' })).toBeEnabled();
+		expect(actionsMock.bindCredential).not.toHaveBeenCalled();
+	});
+
 	it('connects managed OAuth directly from the row and keeps cancellation pending', async () => {
 		oauthMock.isOAuthCredentialType.mockReturnValue(true);
 		oauthMock.canOAuthCredentialQuickConnect.mockReturnValue(true);
@@ -581,6 +738,8 @@ describe('InstanceAiSetupPanel', () => {
 		expect(oauthMock.createAndAuthorize).toHaveBeenCalledWith('notionApi', undefined, {
 			projectId: 'p1',
 			workflowId: 'wf1',
+			credentialFetchScope: { workflowId: 'wf1', forAssistant: true },
+			onAuthorizationStarted: expect.any(Function),
 		});
 		expect(actionsMock.bindCredential).not.toHaveBeenCalled();
 		expect(queryByRole('dialog')).toBeNull();
@@ -596,7 +755,9 @@ describe('InstanceAiSetupPanel', () => {
 	it('opens the credential picker instead of a direct OAuth action when an account is available', async () => {
 		oauthMock.isOAuthCredentialType.mockReturnValue(true);
 		oauthMock.canOAuthCredentialQuickConnect.mockReturnValue(true);
-		credentialsMock.getUsableCredentialByType.mockReturnValue([{ id: 'cred-1', name: 'Account' }]);
+		usableCredentialsMock.getUsableCredentialsByType.mockReturnValue([
+			{ id: 'cred-1', name: 'Account' },
+		]);
 		stateMock.rows = [{ item: credentialItem, isDone: false }];
 		const { getByRole, queryByRole } = renderComponent();
 		expect(queryByRole('button', { name: 'Connect' })).toBeNull();

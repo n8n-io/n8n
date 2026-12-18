@@ -1,5 +1,5 @@
 import type { AiGatewayConfigDto } from '@n8n/api-types';
-import type { INode } from 'n8n-workflow';
+import { isMcpAiGatewayAuthentication, type INode } from 'n8n-workflow';
 
 import { stripToolSuffix } from '@/utils';
 
@@ -13,7 +13,6 @@ const OPERATION_ONLY = '__operation_only__';
  */
 export const HTTP_NODE_TYPES: ReadonlySet<string> = new Set([
 	'n8n-nodes-base.httpRequest',
-	'@n8n/n8n-nodes-langchain.toolHttpRequest',
 	'n8n-nodes-base.httpRequestTool',
 ]);
 
@@ -47,6 +46,8 @@ export function checkAiGatewayEligibility(
 	config: AiGatewayConfigDto,
 	resolvedParameters?: Record<string, unknown>,
 ): AiGatewayEligibility {
+	// Registry MCP servers generate these types only for a server the AI Gateway lists.
+	if (isMcpAiGatewayAuthentication(credentialType)) return { eligible: true };
 	const key = resolveNodeKey(node.type, config.nodes);
 	if (!key) return { eligible: false, reason: 'nodeNotCovered' };
 

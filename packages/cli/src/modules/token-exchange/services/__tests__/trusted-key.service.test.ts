@@ -57,6 +57,32 @@ function makeTrustedKeyEntity(
 	return entity;
 }
 
+function makeSource(overrides: Partial<TrustedKeySourceEntity> = {}): TrustedKeySourceEntity {
+	return Object.assign(new TrustedKeySourceEntity(), {
+		id: 'static',
+		type: 'static' as const,
+		config: JSON.stringify([]),
+		status: 'pending' as const,
+		lastError: null,
+		lastRefreshedAt: null,
+		...overrides,
+	});
+}
+
+/** A source whose refresh fails, and another source that is due. */
+function seedFailingAndDueSources(mocks: ReturnType<typeof createMocks>) {
+	const failing = makeSource({
+		id: 'jwks-1',
+		type: 'jwks',
+		config: JSON.stringify({ type: 'jwks', url: 'https://idp.example.com/jwks' }),
+	});
+	const due = makeSource({ id: 'static' });
+	mocks.sourceRepo.findAll.mockResolvedValue([failing, due]);
+	mocks.sourceRepo.findAllLeastRecentlyUpdated.mockResolvedValue([failing, due]);
+	mocks.sourceRepo.refreshSource.mockRejectedValueOnce(new Error('jwks down'));
+	return { failing, due };
+}
+
 function createMocks() {
 	const config = mock<TokenExchangeConfig>({
 		trustedKeys: '',
@@ -73,7 +99,9 @@ function createMocks() {
 		},
 	);
 
-	sourceRepo.find.mockResolvedValue([]);
+	dbLockService.withLockContext.mockImplementation(async (_lockId, fn) => await fn({}));
+	sourceRepo.findAll.mockResolvedValue([]);
+	sourceRepo.findAllLeastRecentlyUpdated.mockResolvedValue([]);
 
 	const service = new TrustedKeyService(
 		mockLogger,
@@ -151,6 +179,44 @@ describe('TrustedKeyService', () => {
 	});
 
 	describe('onLeaderTakeover', () => {
+		it('should refresh the remaining sources and resolve when one source fails', async () => {
+			const mocks = createMocks();
+			seedFailingAndDueSources(mocks);
+
+			await mocks.service.onLeaderTakeover();
+
+			expect(mocks.dbLockService.withLockContext).toHaveBeenCalledTimes(2);
+			expect(mocks.sourceRepo.refreshSource).toHaveBeenCalledWith(
+				'static',
+				expect.any(Function),
+				{},
+			);
+			expect(mockLogger.error).toHaveBeenCalledTimes(1);
+		});
+
+		it.each(['lock', 'write'] as const)(
+			'should refresh the remaining sources after a %s failure',
+			async (failureType) => {
+				const { service, sourceRepo, dbLockService } = createMocks();
+				const sources = [makeSource({ id: 'first' }), makeSource({ id: 'second' })];
+				const error = new Error(`${failureType} failed`);
+				sourceRepo.findAll.mockResolvedValue(sources);
+				if (failureType === 'lock') {
+					dbLockService.withLockContext.mockRejectedValueOnce(error);
+				} else {
+					sourceRepo.refreshSource.mockRejectedValueOnce(error);
+				}
+
+				await expect(service.onLeaderTakeover()).resolves.toBeUndefined();
+
+				expect(sourceRepo.refreshSource).toHaveBeenCalledWith('second', expect.any(Function), {});
+				expect(mockLogger.error).toHaveBeenCalledWith('Failed to refresh trusted key source', {
+					sourceId: 'first',
+					error,
+				});
+			},
+		);
+
 		it('should refresh keys from sources when a follower is elected leader', async () => {
 			const { service, sourceRepo, dbLockService } = createMocks();
 
@@ -162,11 +228,11 @@ describe('TrustedKeyService', () => {
 				lastError: null,
 				lastRefreshedAt: new Date(), // recency must not matter on takeover
 			});
-			sourceRepo.find.mockResolvedValue([source]);
+			sourceRepo.findAll.mockResolvedValue([source]);
 
 			await service.onLeaderTakeover();
 
-			expect(dbLockService.withLock).toHaveBeenCalled();
+			expect(dbLockService.withLockContext).toHaveBeenCalled();
 		});
 	});
 
@@ -183,12 +249,12 @@ describe('TrustedKeyService', () => {
 				lastRefreshedAt: new Date(), // just refreshed
 			});
 
-			sourceRepo.find.mockResolvedValue([recentSource]);
+			sourceRepo.findAllLeastRecentlyUpdated.mockResolvedValue([recentSource]);
 
 			await service.refreshDueSources(new AbortController().signal);
 
 			// Source was recently refreshed — should not trigger a refresh
-			expect(dbLockService.withLock).not.toHaveBeenCalled();
+			expect(dbLockService.withLockContext).not.toHaveBeenCalled();
 		});
 
 		it('should refresh sources whose lastRefreshedAt exceeds the interval', async () => {
@@ -203,11 +269,11 @@ describe('TrustedKeyService', () => {
 				lastRefreshedAt: new Date(Date.now() - 400_000), // 400s ago, interval is 300s
 			});
 
-			sourceRepo.find.mockResolvedValue([staleSource]);
+			sourceRepo.findAllLeastRecentlyUpdated.mockResolvedValue([staleSource]);
 
 			await service.refreshDueSources(new AbortController().signal);
 
-			expect(dbLockService.withLock).toHaveBeenCalled();
+			expect(dbLockService.withLockContext).toHaveBeenCalled();
 		});
 
 		it('should refresh sources that have never been refreshed', async () => {
@@ -222,17 +288,61 @@ describe('TrustedKeyService', () => {
 				lastRefreshedAt: null,
 			});
 
-			sourceRepo.find.mockResolvedValue([newSource]);
+			sourceRepo.findAllLeastRecentlyUpdated.mockResolvedValue([newSource]);
 
 			await service.refreshDueSources(new AbortController().signal);
 
-			expect(dbLockService.withLock).toHaveBeenCalled();
+			expect(dbLockService.withLockContext).toHaveBeenCalled();
+		});
+
+		it('should reject with the source error and stop at the failed source', async () => {
+			const mocks = createMocks();
+			seedFailingAndDueSources(mocks);
+
+			await expect(mocks.service.refreshDueSources(new AbortController().signal)).rejects.toThrow(
+				'jwks down',
+			);
+
+			expect(mocks.dbLockService.withLockContext).toHaveBeenCalledTimes(1);
+		});
+
+		it('should try the least recently updated source first', async () => {
+			const mocks = createMocks();
+
+			await mocks.service.refreshDueSources(new AbortController().signal);
+
+			expect(mocks.sourceRepo.findAllLeastRecentlyUpdated).toHaveBeenCalledWith({});
+		});
+
+		it('should record a refresh failure after rollback and propagate the error', async () => {
+			const mocks = createMocks();
+			const { failing } = seedFailingAndDueSources(mocks);
+
+			await expect(mocks.service.refreshDueSources(new AbortController().signal)).rejects.toThrow(
+				'jwks down',
+			);
+
+			expect(mocks.sourceRepo.recordError).toHaveBeenCalledWith(failing.id, 'jwks down', {});
+		});
+
+		it('should record a lock failure and propagate the error', async () => {
+			const mocks = createMocks();
+			const { failing } = seedFailingAndDueSources(mocks);
+			const error = new Error('lock failed');
+			mocks.dbLockService.withLockContext.mockRejectedValueOnce(error);
+
+			await expect(mocks.service.refreshDueSources(new AbortController().signal)).rejects.toBe(
+				error,
+			);
+
+			expect(mocks.sourceRepo.refreshSource).not.toHaveBeenCalled();
+			expect(mocks.sourceRepo.recordError).toHaveBeenCalledWith(failing.id, 'lock failed', {});
 		});
 
 		it('should reject when the sources cannot be loaded', async () => {
 			const { service, sourceRepo } = createMocks();
 
-			sourceRepo.find.mockRejectedValue(new Error('DB error'));
+			sourceRepo.findAllLeastRecentlyUpdated.mockRejectedValue(new Error('DB error'));
 
 			await expect(service.refreshDueSources(new AbortController().signal)).rejects.toThrow(
 				'DB error',
@@ -252,12 +362,15 @@ describe('TrustedKeyService', () => {
 					lastError: null,
 					lastRefreshedAt: null,
 				});
-			sourceRepo.find.mockResolvedValue([staleSource('first'), staleSource('second')]);
-			dbLockService.withLock.mockImplementation(async () => controller.abort());
+			sourceRepo.findAllLeastRecentlyUpdated.mockResolvedValue([
+				staleSource('first'),
+				staleSource('second'),
+			]);
+			dbLockService.withLockContext.mockImplementation(async () => controller.abort());
 
 			await service.refreshDueSources(controller.signal);
 
-			expect(dbLockService.withLock).toHaveBeenCalledTimes(1);
+			expect(dbLockService.withLockContext).toHaveBeenCalledTimes(1);
 		});
 	});
 });

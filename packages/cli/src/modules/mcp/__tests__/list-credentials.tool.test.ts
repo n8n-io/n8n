@@ -1,4 +1,5 @@
 import type { AiGatewayConfigDto } from '@n8n/api-types';
+import { TelemetryProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { User } from '@n8n/db';
 import type { CredentialsEntity } from '@n8n/db';
@@ -8,7 +9,6 @@ import { z } from 'zod';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import type { AiGatewayService } from '@/services/ai-gateway.service';
-import { Telemetry } from '@/telemetry';
 
 import { createListCredentialsTool, listCredentials } from '../tools/list-credentials.tool';
 
@@ -37,7 +37,7 @@ describe('list-credentials MCP tool', () => {
 				? vi.fn().mockRejectedValue(credentials)
 				: vi.fn().mockResolvedValue(credentials);
 		const credentialsService = mockInstance(CredentialsService, { getMany });
-		const telemetry = mockInstance(Telemetry, { track: vi.fn() });
+		const telemetry = mockInstance(TelemetryProxy, { track: vi.fn() });
 		return { credentialsService, telemetry };
 	};
 
@@ -92,6 +92,29 @@ describe('list-credentials MCP tool', () => {
 	});
 
 	describe('handler', () => {
+		test('includes descriptions in responses, schemas, and guidance', async () => {
+			const { credentialsService, telemetry } = createMocks([
+				buildCredential({ description: 'Read-only reporting account' }),
+			]);
+			const { aiGatewayService } = makeAiGatewayMocks({ available: false });
+			const tool = createListCredentialsTool(user, credentialsService, telemetry, aiGatewayService);
+
+			const result = await tool.handler(
+				{ limit: 200, query: '', type: '', projectId: '', onlySharedWithMe: false },
+				{} as never,
+			);
+
+			expect(result.structuredContent).toMatchObject({
+				data: [{ id: 'cred-1', description: 'Read-only reporting account' }],
+			});
+			const dataSchema = tool.config.outputSchema!.data as z.ZodArray<z.ZodObject>;
+			expect(dataSchema.element.shape).toHaveProperty('description');
+			expect(tool.config.description).toContain('read their descriptions');
+			expect(result.content).toEqual([
+				{ type: 'text', text: JSON.stringify(result.structuredContent) },
+			]);
+		});
+
 		test('formats credentials and never includes data', async () => {
 			const { credentialsService } = createMocks([
 				buildCredential({
@@ -187,7 +210,7 @@ describe('list-credentials MCP tool', () => {
 				);
 
 				const parsed = z.object(tool.config.outputSchema!).parse(result.structuredContent);
-				expect(parsed.data[0].description).toBe(expected);
+				expect((parsed.data as Array<{ description?: string }>)[0].description).toBe(expected);
 				expect(result.content).toEqual([
 					{ type: 'text', text: JSON.stringify(result.structuredContent) },
 				]);

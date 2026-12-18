@@ -1,7 +1,13 @@
 import { i18n } from '@n8n/i18n';
 import type { ResolvableState } from '@/app/types/expressions';
 import type { Result } from '@n8n/utils/result';
-import { ExpressionError, ExpressionParser, isExpression, type IPinData } from 'n8n-workflow';
+import {
+	ExpressionEngineError,
+	ExpressionError,
+	ExpressionParser,
+	isExpression,
+	type IPinData,
+} from 'n8n-workflow';
 import { isObject } from '@/app/utils/objectUtils';
 
 export { isExpression };
@@ -160,6 +166,10 @@ export const isPairedItemNoConnectionError = (error: unknown): error is Expressi
 	return error instanceof ExpressionError && error.context.type === 'paired_item_no_connection';
 };
 
+export const isPairedItemNotOnBranchError = (error: unknown): error is ExpressionError => {
+	return error instanceof ExpressionError && error.context.type === 'paired_item_not_on_branch';
+};
+
 export const isInvalidPairedItemError = (error: unknown): error is ExpressionError => {
 	return error instanceof ExpressionError && error.context.type === 'paired_item_invalid_info';
 };
@@ -176,6 +186,12 @@ export const isAnyPairedItemError = (error: unknown): error is ExpressionError =
 	return error instanceof ExpressionError && error.functionality === 'pairedItem';
 };
 
+export const isExpressionEngineNotStartedError = (
+	error: unknown,
+): error is ExpressionEngineError => {
+	return error instanceof ExpressionEngineError && error.reason === 'not_started';
+};
+
 export const getResolvableState = (error: unknown, ignoreError = false): ResolvableState => {
 	if (!error) return 'valid';
 
@@ -183,6 +199,7 @@ export const getResolvableState = (error: unknown, ignoreError = false): Resolva
 		isNoExecDataExpressionError(error) ||
 		isNoNodeExecDataExpressionError(error) ||
 		isPairedItemIntermediateNodesError(error) ||
+		isExpressionEngineNotStartedError(error) ||
 		ignoreError
 	) {
 		return 'pending';
@@ -196,6 +213,10 @@ export const getExpressionErrorMessage = (
 	pinData: IPinData,
 	nodeHasRunData = false,
 ): string => {
+	if (isExpressionEngineNotStartedError(error)) {
+		return i18n.baseText('expressionModalInput.previewNotAvailable');
+	}
+
 	if (isNoExecDataExpressionError(error) || isPairedItemIntermediateNodesError(error)) {
 		return i18n.baseText('expressionModalInput.noExecutionData');
 	}
@@ -212,6 +233,12 @@ export const getExpressionErrorMessage = (
 
 	if (isPairedItemNoConnectionError(error)) {
 		return i18n.baseText('expressionModalInput.pairedItemConnectionError');
+	}
+
+	if (isPairedItemNotOnBranchError(error)) {
+		return i18n.baseText('expressionModalInput.pairedItemNotOnBranchError', {
+			interpolate: { node: error.context.nodeCause as string },
+		});
 	}
 
 	if (isInvalidPairedItemError(error) || isNoPairedItemError(error)) {
@@ -240,6 +267,10 @@ export const stringifyExpressionResult = (
 	nodeHasRunData = false,
 ): string => {
 	if (!result.ok) {
+		if (isExpressionEngineNotStartedError(result.error)) {
+			return `[${getExpressionErrorMessage(result.error, pinData, nodeHasRunData)}]`;
+		}
+
 		if (getResolvableState(result.error) !== 'invalid') {
 			return '';
 		}

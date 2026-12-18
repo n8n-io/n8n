@@ -1,17 +1,19 @@
-import '../../openapi-extend';
-
 import type { IConnections, INode, IWorkflowGroup } from 'n8n-workflow';
 import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
 import {
 	connectionsOpenApi,
 	workflowCreateFieldDocs,
+	listParentFolderOpenApi,
 	metaOpenApi,
 	nodeGroupsOpenApi,
 	nodesOpenApi,
+	parentFolderOpenApi,
 	pinDataOpenApi,
 	settingsOpenApi,
 	staticDataOpenApi,
+	workflowActiveDeprecationDocs,
 } from './workflow-public.openapi';
 import { nullableObjectGuardSchema, objectGuardSchema } from '../../schemas/object-guard.schema';
 import { Z } from '../../zod-class';
@@ -23,39 +25,39 @@ import { tagPublicSchema } from '../tag/tag-public.dto';
 // inside it. Checking more than that could reject real, already-saved
 // workflows that were created before this check existed.
 //
-// `.openapi()` only describes the field in the published spec. It does not change what the check
+// `.meta()` only describes the field in the published spec. It does not change what the check
 // above accepts, so the docs can be exact while validation stays permissive.
 const nodesPublicSchema = z
 	.custom<INode[]>((value) => Array.isArray(value), { message: 'Nodes must be an array' })
-	.openapi(nodesOpenApi);
+	.meta(nodesOpenApi);
 
 const connectionsPublicSchema = objectGuardSchema<IConnections>(
 	'Connections must be an object',
-).openapi(connectionsOpenApi);
+).meta(connectionsOpenApi);
 
 const nodeGroupsPublicSchema = z
 	.custom<IWorkflowGroup[]>((value) => Array.isArray(value), {
 		message: 'Node groups must be an array',
 	})
-	.openapi(nodeGroupsOpenApi);
+	.meta(nodeGroupsOpenApi);
 
 const nullableObjectPublicSchema = nullableObjectGuardSchema<Record<string, unknown>>();
 
-const settingsPublicSchema = nullableObjectPublicSchema.openapi(settingsOpenApi);
+const settingsPublicSchema = nullableObjectPublicSchema.meta(settingsOpenApi);
 
-const staticDataPublicSchema = nullableObjectPublicSchema.openapi(staticDataOpenApi);
+const staticDataPublicSchema = nullableObjectPublicSchema.meta(staticDataOpenApi);
 
-const pinDataPublicSchema = nullableObjectPublicSchema.openapi(pinDataOpenApi);
+const pinDataPublicSchema = nullableObjectPublicSchema.meta(pinDataOpenApi);
 
-const metaPublicSchema = nullableObjectPublicSchema.openapi(metaOpenApi);
+const metaPublicSchema = nullableObjectPublicSchema.meta(metaOpenApi);
 
 export const sharedWorkflowPublicSchema = z.object({
 	role: z.string(),
 	workflowId: z.string(),
 	projectId: z.string(),
 	project: projectPublicSchema,
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 });
 
 const workflowPublishHistoryPublicSchema = z.object({
@@ -64,7 +66,7 @@ const workflowPublishHistoryPublicSchema = z.object({
 	versionId: z.string().nullable(),
 	event: z.enum(['activated', 'deactivated']),
 	userId: z.string().nullable(),
-	createdAt: z.string().datetime(),
+	createdAt: isoDateTime(),
 });
 
 export const activeWorkflowVersionPublicSchema = z.object({
@@ -77,8 +79,8 @@ export const activeWorkflowVersionPublicSchema = z.object({
 	name: z.string().nullable(),
 	description: z.string().nullable(),
 	autosaved: z.boolean(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 	workflowPublishHistory: z.array(workflowPublishHistoryPublicSchema),
 });
 
@@ -86,10 +88,10 @@ export const workflowPublicSchema = z.object({
 	id: z.string(),
 	name: z.string(),
 	description: z.string().nullable(),
-	active: z.boolean(),
+	active: z.boolean().meta(workflowActiveDeprecationDocs),
 	activeVersionId: z.string().nullable(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
 	isArchived: z.boolean(),
 	versionId: z.string(),
 	versionCounter: z.number(),
@@ -113,17 +115,27 @@ export const workflowParentFolderPublicSchema = z.object({
 	id: z.string(),
 	name: z.string(),
 	parentFolderId: z.string().nullable(),
-	createdAt: z.string().datetime(),
-	updatedAt: z.string().datetime(),
+	createdAt: isoDateTime(),
+	updatedAt: isoDateTime(),
+});
+
+export const workflowParentFolderRefPublicSchema = workflowParentFolderPublicSchema.pick({
+	id: true,
 });
 
 export const createdWorkflowPublicSchema = workflowPublicSchema.extend({
 	parentFolder: workflowParentFolderPublicSchema
 		.nullable()
-		.openapi(workflowCreateFieldDocs.parentFolder),
+		.meta(workflowCreateFieldDocs.parentFolder),
 });
 
 export class CreatedWorkflowPublicDto extends Z.class(createdWorkflowPublicSchema.shape) {}
+
+export const retrievedWorkflowPublicSchema = workflowPublicSchema.extend({
+	parentFolder: workflowParentFolderPublicSchema.nullable().meta(parentFolderOpenApi),
+});
+
+export class RetrievedWorkflowPublicDto extends Z.class(retrievedWorkflowPublicSchema.shape) {}
 
 export const workflowPublishPublicSchema = workflowPublicSchema.omit({ shared: true });
 
@@ -167,6 +179,10 @@ export const workflowListItemPublicSchema = workflowPublicSchema
 	.extend({
 		shared: z.array(workflowListItemSharedPublicSchema),
 		activeVersion: workflowListItemActiveVersionPublicSchema.nullable(),
+		parentFolder: workflowParentFolderRefPublicSchema
+			.nullable()
+			.optional()
+			.meta(listParentFolderOpenApi),
 	});
 
 export class WorkflowListPublicDto extends Z.class({

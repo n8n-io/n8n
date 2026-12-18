@@ -51,7 +51,7 @@ describe('useAiGatewayTopUp', () => {
 		});
 	});
 
-	it('sends non-trial owners to the Cloud Admin Panel', async () => {
+	it('sends non-trial owners to the Cloud console', async () => {
 		const usersStore = mockedStore(useUsersStore);
 		const uiStore = mockedStore(useUIStore);
 		usersStore.isInstanceOwner = true;
@@ -67,7 +67,7 @@ describe('useAiGatewayTopUp', () => {
 		expect(uiStore.openModalWithData).not.toHaveBeenCalled();
 	});
 
-	it('reports the error when the Admin Panel link fails', async () => {
+	it('reports the error when the Cloud console link fails', async () => {
 		const usersStore = mockedStore(useUsersStore);
 		const uiStore = mockedStore(useUIStore);
 		usersStore.isInstanceOwner = true;
@@ -80,7 +80,7 @@ describe('useAiGatewayTopUp', () => {
 		expect(uiStore.openModalWithData).not.toHaveBeenCalled();
 	});
 
-	it('does not open a modal when Admin Panel navigation does not happen', async () => {
+	it('does not open a modal when Cloud console navigation does not happen', async () => {
 		const usersStore = mockedStore(useUsersStore);
 		const uiStore = mockedStore(useUIStore);
 		usersStore.isInstanceOwner = true;
@@ -123,5 +123,22 @@ describe('useAiGatewayTopUp', () => {
 			data: { variant: 'memberTrial' },
 		});
 		expect(goToCloudDashboardMock).not.toHaveBeenCalled();
+	});
+
+	describe('openUpgrade', () => {
+		it.each([
+			['premiumModels', true],
+			['requestLimit', false],
+		] as const)('opens the %s dialog when isInstanceOwner is %s', (variant, isInstanceOwner) => {
+			const uiStore = mockedStore(useUIStore);
+			mockedStore(useUsersStore).isInstanceOwner = isInstanceOwner;
+
+			useAiGatewayTopUp().openUpgrade(variant);
+
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+				name: AI_GATEWAY_TOP_UP_MODAL_KEY,
+				data: { variant },
+			});
+		});
 	});
 });

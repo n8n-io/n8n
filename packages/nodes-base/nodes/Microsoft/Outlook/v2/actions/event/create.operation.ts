@@ -1,13 +1,39 @@
 import { DateTime } from 'luxon';
 import moment from 'moment-timezone';
 import type { IDataObject, IExecuteFunctions, INodeProperties } from 'n8n-workflow';
-import { NodeOperationError } from 'n8n-workflow';
+import { NodeOperationError, requestPath } from 'n8n-workflow';
 
 import { updateDisplayOptions } from '@utils/utilities';
 
-import { calendarRLC, eventAttendeesField, eventLocationField } from '../../descriptions';
-import { prepareEventFields } from '../../helpers/utils';
+import {
+	allDayEndDescription,
+	calendarRLC,
+	eventAttendeesField,
+	eventLocationField,
+} from '../../descriptions';
+import { prepareAllDayRange, prepareEventFields } from '../../helpers/utils';
 import { microsoftApiRequest } from '../../transport';
+
+const startDateTimeProperty: INodeProperties = {
+	displayName: 'Start',
+	name: 'startDateTime',
+	type: 'dateTime',
+	default: DateTime.now().toISO(),
+	required: true,
+};
+
+const endDateTimeProperty: INodeProperties = {
+	displayName: 'End',
+	name: 'endDateTime',
+	type: 'dateTime',
+	required: true,
+	default: DateTime.now().plus({ minutes: 30 }).toISO(),
+};
+
+// From version 2.2, Start and End have no default. A default is fixed when the server starts,
+// so a Start or End that the user does not set changes after each restart.
+const fromVersion22 = { show: { '@version': [{ _cnd: { gte: 2.2 } }] } };
+const beforeVersion22 = { show: { '@version': [{ _cnd: { lt: 2.2 } }] } };
 
 export const properties: INodeProperties[] = [
 	calendarRLC,
@@ -18,19 +44,14 @@ export const properties: INodeProperties[] = [
 		default: '',
 		required: true,
 	},
+	{ ...startDateTimeProperty, displayOptions: beforeVersion22 },
+	{ ...startDateTimeProperty, default: '', displayOptions: fromVersion22 },
+	{ ...endDateTimeProperty, displayOptions: beforeVersion22 },
 	{
-		displayName: 'Start',
-		name: 'startDateTime',
-		type: 'dateTime',
-		default: DateTime.now().toISO(),
-		required: true,
-	},
-	{
-		displayName: 'End',
-		name: 'endDateTime',
-		type: 'dateTime',
-		required: true,
-		default: DateTime.now().plus({ minutes: 30 }).toISO(),
+		...endDateTimeProperty,
+		default: '',
+		description: allDayEndDescription,
+		displayOptions: fromVersion22,
 	},
 	{
 		displayName: 'Additional Fields',
@@ -238,14 +259,10 @@ export async function execute(this: IExecuteFunctions, index: number) {
 	}
 	const subject = this.getNodeParameter('subject', index) as string;
 
-	const endpoint = `/calendars/${calendarId}/events`;
+	const endpoint = requestPath`/calendars/${calendarId}/events`;
 
-	let timeZone = 'UTC';
-
-	if (additionalFields.timeZone) {
-		timeZone = additionalFields.timeZone as string;
-		delete additionalFields.timeZone;
-	}
+	const timeZone = (additionalFields.timeZone as string) || 'UTC';
+	delete additionalFields.timeZone;
 
 	if (additionalFields.body) {
 		additionalFields.body = {
@@ -260,17 +277,13 @@ export async function execute(this: IExecuteFunctions, index: number) {
 	let endDateTime = this.getNodeParameter('endDateTime', index) as string;
 
 	if (additionalFields.isAllDay) {
-		startDateTime = DateTime.fromISO(startDateTime, { zone: timeZone }).toFormat('yyyy-MM-dd');
-		endDateTime = DateTime.fromISO(endDateTime, { zone: timeZone }).toFormat('yyyy-MM-dd');
-
-		const minimalWholeDayDuration = 24;
-		const duration = DateTime.fromISO(startDateTime, { zone: timeZone }).diff(
-			DateTime.fromISO(endDateTime, { zone: timeZone }),
-		).hours;
-
-		if (duration < minimalWholeDayDuration) {
-			endDateTime = DateTime.fromISO(startDateTime, { zone: timeZone }).plus({ hours: 24 }).toISO();
-		}
+		({ start: startDateTime, end: endDateTime } = prepareAllDayRange(
+			this.getNode(),
+			index,
+			startDateTime,
+			endDateTime,
+			timeZone,
+		));
 	}
 
 	const body: IDataObject = {

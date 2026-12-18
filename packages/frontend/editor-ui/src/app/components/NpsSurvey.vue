@@ -10,7 +10,7 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useNpsSurveyStore } from '@/app/stores/npsSurvey.store';
 import { useStyles } from '@n8n/composables/useStyles';
 
-import { N8nButton, N8nHeading, N8nInput, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nInput, N8nText } from '@n8n/design-system';
 const props = defineProps<{
 	isActive?: boolean;
 }>();
@@ -143,7 +143,7 @@ watch(
 	>
 		<template #header>
 			<div :class="$style.title">
-				<N8nHeading tag="h2" size="medium" color="text-xlight">{{ modalTitle }}</N8nHeading>
+				<N8nText tag="h2" step="md" color="text-xlight">{{ modalTitle }}</N8nText>
 			</div>
 		</template>
 		<template #content>
@@ -152,7 +152,7 @@ watch(
 					<div :class="$style.buttons" data-test-id="nps-survey-ratings">
 						<div v-for="value in 11" :key="value - 1" :class="$style.container">
 							<N8nButton
-								variant="subtle"
+								variant="outline"
 								iconOnly
 								:aria-label="(value - 1).toString()"
 								:label="(value - 1).toString()"
@@ -300,7 +300,7 @@ watch(
 			top: 12px;
 			right: 16px;
 			position: absolute;
-			font-weight: var(--font-weight--bold);
+			font-weight: var(--font-weight--medium);
 			color: var(--nps-survey--color--text);
 
 			@media (max-width: $breakpoint-xs) {

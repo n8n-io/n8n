@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { useZIndex } from 'element-plus';
 import {
+	injectTooltipProviderContext,
+	Slot,
+	TooltipProvider,
 	TooltipContent,
 	TooltipPortal,
-	TooltipProvider,
 	TooltipRoot,
 	TooltipTrigger,
 } from 'reka-ui';
@@ -18,12 +21,20 @@ defineOptions({
 	inheritAttrs: false,
 });
 
+/**
+ * Reuse the app provider so moving between tooltips skips the opening delay.
+ * Without a parent provider, add one for standalone use, such as tests and stories.
+ * Slot passes the tooltip through without adding a provider or a DOM element.
+ */
+const parentProvider = injectTooltipProviderContext(null);
+const providerComponent = parentProvider ? Slot : TooltipProvider;
+
 const attrs = useAttrs();
 
 const props = withDefaults(defineProps<N8nTooltipProps>(), {
 	asChild: false,
 	placement: 'top',
-	showAfter: 0,
+	showAfter: 700,
 	enterable: true,
 	teleported: true,
 	offset: 8,
@@ -31,6 +42,13 @@ const props = withDefaults(defineProps<N8nTooltipProps>(), {
 	justifyButtons: 'flex-end',
 	avoidCollisions: true,
 });
+
+const emit = defineEmits<{
+	/** Emitted when the tooltip starts to open */
+	'before-show': [];
+	/** Emitted when the tooltip closes */
+	hide: [];
+}>();
 
 // Get append-to target from composable, defaulting to body for proper z-index stacking
 const injectedAppendTo = useInjectTooltipAppendTo();
@@ -58,6 +76,20 @@ const disableHoverableContent = computed(() => !props.enterable);
 
 // Handle controlled visibility
 const isOpen = ref(false);
+const { nextZIndex } = useZIndex();
+const zIndex = ref<number>();
+
+// Emit on every open state change, from user interaction or from the `visible` prop.
+// Consumers use these events to lazy-load the tooltip content.
+// Register before the `visible` watcher so that a tooltip mounted open also emits.
+watch(isOpen, (open, wasOpen) => {
+	if (open === wasOpen) return;
+	if (open) {
+		emit('before-show');
+	} else {
+		emit('hide');
+	}
+});
 
 watch(
 	() => props.visible,
@@ -69,16 +101,32 @@ watch(
 	{ immediate: true },
 );
 
+watch(
+	isOpen,
+	(open) => {
+		// Allocate on each open so tooltips stay above Element Plus menus.
+		if (open) zIndex.value = nextZIndex();
+	},
+	{ immediate: true },
+);
+
 // Determine if we're in controlled mode
 const isControlled = computed(() => props.visible !== undefined);
 
 const handleOpenChange = (open: boolean) => {
 	isOpen.value = open;
 };
+
+const handleTriggerPointerMove = (event: PointerEvent) => {
+	if (parentProvider && !props.disabled && !isOpen.value && event.pointerType !== 'touch') {
+		// A sibling trigger ends pointer transit before reka checks it in the bubble phase.
+		parentProvider.isPointerInTransitRef.value = false;
+	}
+};
 </script>
 
 <template>
-	<TooltipProvider>
+	<component :is="providerComponent">
 		<TooltipRoot
 			:disabled="disabled"
 			:delay-duration="showAfter"
@@ -91,16 +139,23 @@ const handleOpenChange = (open: boolean) => {
 				as-child
 				v-bind="attrs"
 				:class="{ [$style.disabledTrigger]: disabled && !asChild }"
+				@pointermove.capture="handleTriggerPointerMove"
 			>
 				<slot />
 			</TooltipTrigger>
-			<TooltipTrigger v-else as="span" :class="{ [$style.disabledTrigger]: disabled }">
+			<TooltipTrigger
+				v-else
+				as="span"
+				:class="{ [$style.disabledTrigger]: disabled }"
+				@pointermove.capture="handleTriggerPointerMove"
+			>
 				<slot />
 			</TooltipTrigger>
 			<TooltipPortal :to="teleported ? appendTo : undefined" :disabled="!teleported">
 				<TooltipContent
 					data-test-id="tooltip-content"
 					:class="['n8n-tooltip', contentClass]"
+					:style="{ '--tooltip--z': zIndex }"
 					:side="placementParts.side"
 					:align="placementParts.align"
 					:side-offset="offset"
@@ -124,12 +179,10 @@ const handleOpenChange = (open: boolean) => {
 				</TooltipContent>
 			</TooltipPortal>
 		</TooltipRoot>
-	</TooltipProvider>
+	</component>
 </template>
 
 <style lang="scss" module>
-@use '../../css/common/var';
-
 .buttons {
 	display: flex;
 	align-items: center;
@@ -147,7 +200,7 @@ const handleOpenChange = (open: boolean) => {
 
 // Global styles for teleported tooltip content
 :global(.n8n-tooltip) {
-	z-index: var.$index-tooltip;
+	z-index: var(--tooltip--z);
 	max-width: 180px;
 	padding: var(--spacing--4xs) var(--spacing--3xs);
 	min-height: var(--height--sm);
@@ -175,5 +228,9 @@ const handleOpenChange = (open: boolean) => {
 
 :global(.n8n-tooltip[data-state='closed']) {
 	animation: none;
+}
+:global(.n8n-tooltip[data-state='instant-open']) {
+	animation: none;
+	transition: none;
 }
 </style>

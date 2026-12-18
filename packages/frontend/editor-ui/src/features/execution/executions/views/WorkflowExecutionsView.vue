@@ -8,7 +8,7 @@ import type { IWorkflowDb } from '@/Interface';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { NO_NETWORK_ERROR_CODE } from '@n8n/rest-api-client';
 import { useToast } from '@n8n/composables/useToast';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useRoute, useRouter } from 'vue-router';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import type { ExecutionSummary } from 'n8n-workflow';
@@ -33,6 +33,9 @@ const loadingMore = ref(false);
 const workflow = ref<IWorkflowDb | undefined>();
 
 const workflowId = useInjectWorkflowId();
+const filtersKey = computed(() => `workflow:${workflowId.value}`);
+// Restore before the filter component is set up, so it shows the same filters.
+executionsStore.restoreFilters(filtersKey.value);
 
 const executionId = computed(() => {
 	const id = route.params.executionId;
@@ -197,6 +200,7 @@ async function onRefreshData() {
 async function onUpdateFilters(newFilters: ExecutionFilterType) {
 	executionsStore.reset();
 	executionsStore.setFilters(newFilters);
+	executionsStore.saveFilters(filtersKey.value);
 	await executionsStore.initialize(workflowId.value);
 }
 
@@ -288,7 +292,7 @@ async function retryExecution(payload: { id: string; loadWorkflow: boolean }) {
 	try {
 		const retriedExecution = await executionsStore.retryExecution(payload.id, payload.loadWorkflow);
 
-		const retryMessage = executionRetryMessage(retriedExecution.status);
+		const retryMessage = executionRetryMessage(retriedExecution);
 
 		if (retryMessage) {
 			toast.showMessage(retryMessage);

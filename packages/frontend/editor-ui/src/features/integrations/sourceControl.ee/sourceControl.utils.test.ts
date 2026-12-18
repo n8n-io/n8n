@@ -1,7 +1,9 @@
 import {
+	isRemoteAheadError,
 	buildFolderFilterOptions,
 	buildWorkflowTreeRows,
 	formatSourceControlUpdatedAt,
+	getProtectedInstanceTooltip,
 	getStatusText,
 	getStatusTheme,
 	getPullPriorityByStatus,
@@ -11,7 +13,13 @@ import {
 import type { useToast } from '@n8n/composables/useToast';
 import type { Router } from 'vue-router';
 
-import { SOURCE_CONTROL_FILE_STATUS } from '@n8n/api-types';
+import {
+	SOURCE_CONTROL_FILE_STATUS,
+	SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON,
+	type SourceControlledFile,
+} from '@n8n/api-types';
+import { ResponseError } from '@n8n/rest-api-client';
+import { PROTECTED_INSTANCE_DOCS_URL } from './sourceControl.constants';
 
 describe('source control utils', () => {
 	describe('getStatusText()', () => {
@@ -19,6 +27,16 @@ describe('source control utils', () => {
 			expect(getStatusText(SOURCE_CONTROL_FILE_STATUS.new)).toStrictEqual(
 				expect.stringContaining(SOURCE_CONTROL_FILE_STATUS.new),
 			);
+		});
+	});
+
+	describe('getProtectedInstanceTooltip()', () => {
+		it('links to the protected instance docs', () => {
+			const tooltip = getProtectedInstanceTooltip();
+
+			expect(tooltip).toContain('protected instance');
+			expect(tooltip).toContain(`href="${PROTECTED_INSTANCE_DOCS_URL}"`);
+			expect(tooltip).not.toContain('{link}');
 		});
 	});
 
@@ -428,6 +446,81 @@ describe('source control utils', () => {
 					message: 'Variables were pulled',
 				}),
 			);
+		});
+
+		describe('with items skipped by a policy', () => {
+			const toast = { showToast: vi.fn() } as unknown as ReturnType<typeof useToast>;
+			const router = {
+				push: vi.fn(),
+				resolve: vi.fn().mockReturnValue({ href: '/test' }),
+			} as unknown as Router;
+			const workflow = (id: string, blocked: boolean): SourceControlledFile => ({
+				id,
+				name: id,
+				type: 'workflow',
+				status: 'created',
+				location: 'remote',
+				conflict: false,
+				file: `/${id}.json`,
+				updatedAt: '2025-01-09T13:12:24.580Z',
+				...(blocked && {
+					contentImportPolicy: {
+						violations: [{ kind: 'node-type-unavailable', checkId: 'c', message: 'no' }],
+						checkErrors: [],
+					},
+				}),
+			});
+
+			beforeEach(() => {
+				vi.mocked(toast.showToast).mockClear();
+			});
+
+			it('counts only the pulled items and adds no policy warning', async () => {
+				await notifyUserAboutPullWorkFolderOutcome(
+					[workflow('pulled', false), workflow('skipped', true)],
+					toast,
+					router,
+				);
+
+				expect(toast.showToast).toHaveBeenCalledTimes(1);
+				expect(toast.showToast).toHaveBeenCalledWith(
+					expect.objectContaining({ message: '1 Workflow was pulled' }),
+				);
+			});
+		});
+	});
+	describe('isRemoteAheadError', () => {
+		const remoteAhead = () =>
+			new ResponseError('remote ahead', {
+				httpStatusCode: 409,
+				meta: { reason: SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON },
+			});
+
+		it('returns true for a 409 response error with the remote-ahead reason', () => {
+			expect(isRemoteAheadError(remoteAhead())).toBe(true);
+		});
+
+		it('returns false for a 409 without the remote-ahead reason', () => {
+			expect(isRemoteAheadError(new ResponseError('conflict', { httpStatusCode: 409 }))).toBe(
+				false,
+			);
+		});
+
+		it('returns false for another status with the remote-ahead reason', () => {
+			const error = new ResponseError('bad request', {
+				httpStatusCode: 400,
+				meta: { reason: SOURCE_CONTROL_PUSH_REMOTE_AHEAD_REASON },
+			});
+
+			expect(isRemoteAheadError(error)).toBe(false);
+		});
+
+		it.each([
+			['plain error', new Error('boom')],
+			['string', 'remote-ahead'],
+			['undefined', undefined],
+		])('returns false for %s', (_label, error) => {
+			expect(isRemoteAheadError(error)).toBe(false);
 		});
 	});
 });

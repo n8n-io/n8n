@@ -6,12 +6,12 @@ import { mock } from 'vitest-mock-extended';
 
 import { CredentialsService } from '@/credentials/credentials.service';
 import { ProjectService } from '@/services/project.service.ee';
-import { RoleService } from '@/services/role.service';
-import { Telemetry } from '@/telemetry';
+import { type CredentialsFinderService, RoleService, TelemetryProxy } from '@n8n/backend-services';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { createWorkflow } from './mock.utils';
 import { getWorkflowDetails, createWorkflowDetailsTool } from '../tools/get-workflow-details.tool';
+import { workflowDetailsOutputSchema } from '../tools/schemas';
 import { getTriggerDetails } from '../tools/webhook-utils';
 
 vi.mock('../tools/webhook-utils', () => ({
@@ -24,6 +24,7 @@ describe('get-workflow-details MCP tool', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
 	const baseWebhookUrl = 'https://example.test';
 	const nodeTypes = mock<INodeTypes>();
+	const credentialsFinderService = mock<CredentialsFinderService>();
 
 	describe('smoke tests', () => {
 		test('it creates tool correctly', () => {
@@ -31,7 +32,7 @@ describe('get-workflow-details MCP tool', () => {
 				findWorkflowForUser: vi.fn(),
 			});
 			const credentialsService = mockInstance(CredentialsService, {});
-			const telemetry = mockInstance(Telemetry, {
+			const telemetry = mockInstance(TelemetryProxy, {
 				track: vi.fn(),
 			});
 			const roleService = mockInstance(RoleService, {
@@ -47,6 +48,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				telemetry,
@@ -86,6 +88,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -108,7 +111,7 @@ describe('get-workflow-details MCP tool', () => {
 					{ credentials: { httpHeaderAuth: { id: 'cred-2', name: 'HeaderAuth2' } } },
 				],
 			});
-			expect(payload.workflow.scopes).toEqual(['workflow:read', 'workflow:execute']);
+			expect('scopes' in payload.workflow).toBe(false);
 			expect(payload.workflow.canExecute).toBe(true);
 		});
 
@@ -152,6 +155,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -182,6 +186,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -206,6 +211,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -220,7 +226,11 @@ describe('get-workflow-details MCP tool', () => {
 				'wf-1',
 				user,
 				['workflow:read'],
-				expect.objectContaining({ includeActiveVersion: true, includeParentFolder: true }),
+				expect.objectContaining({
+					includeActiveVersion: true,
+					includeParentFolder: true,
+					publishHistory: 'none',
+				}),
 			);
 
 			expect(payload.workflow.nodes).toBeUndefined();
@@ -233,13 +243,79 @@ describe('get-workflow-details MCP tool', () => {
 			expect(payload.triggerInfo).toContain('MOCK_TRIGGER_DETAILS');
 			expect(payload.workflow.id).toBe('wf-1');
 			expect(payload.workflow.active).toBe(true);
-			expect(payload.workflow.scopes).toEqual(['workflow:read', 'workflow:execute']);
+			expect('scopes' in payload.workflow).toBe(false);
 			expect(payload.workflow.canExecute).toBe(true);
 			expect(payload.workflow.description).toBeUndefined();
 			// settings carries timezone and errorWorkflow, which shape how a run behaves
 			expect(payload.workflow.settings).toEqual({ availableInMCP: true });
 			// The workflow size stays reportable despite the trimmed payload
 			expect(payload.workflow.nodeCount).toBe(2);
+		});
+
+		describe('pinned data', () => {
+			const pinData = { Fixture: [{ json: { id: 'fx-17' } }, { json: { id: 'fx-18' } }] };
+
+			const getDetails = async (
+				workflow: WorkflowEntity,
+				options: { includePinData?: boolean } = {},
+			) =>
+				await getWorkflowDetails(
+					user,
+					baseWebhookUrl,
+					mockInstance(WorkflowFinderService, {
+						findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
+					}),
+					mockInstance(CredentialsService, {}),
+					credentialsFinderService,
+					nodeTypes,
+					{ webhook: 'webhook', webhookTest: 'webhook-test' },
+					roleService,
+					projectService,
+					{ workflowId: 'wf-1', ...options },
+				);
+
+			test('reports pinned item counts without the items by default', async () => {
+				const payload = await getDetails(createWorkflow({ pinData }));
+
+				expect(payload.workflow.pinnedItemCounts).toEqual({ Fixture: 2 });
+				expect(payload.workflow.pinData).toBeUndefined();
+			});
+
+			test('returns the pinned items when includePinData is true', async () => {
+				const payload = await getDetails(createWorkflow({ pinData }), { includePinData: true });
+
+				expect(payload.workflow.pinnedItemCounts).toEqual({ Fixture: 2 });
+				expect(payload.workflow.pinData).toEqual(pinData);
+			});
+
+			test('omits both fields when the workflow has no pinned data', async () => {
+				const payload = await getDetails(createWorkflow({ pinData: {} }), {
+					includePinData: true,
+				});
+
+				expect(payload.workflow.pinnedItemCounts).toBeUndefined();
+				expect(payload.workflow.pinData).toBeUndefined();
+			});
+
+			test('skips stored pin values that are not lists of items', async () => {
+				const storedPinData = {
+					...pinData,
+					Empty: null,
+					Single: { json: { id: 'fx-19' } },
+					Mixed: [{ json: { id: 'fx-20' } }, null, 'text'],
+				} as unknown as WorkflowEntity['pinData'];
+
+				const payload = await getDetails(createWorkflow({ pinData: storedPinData }), {
+					includePinData: true,
+				});
+
+				expect(payload.workflow.pinnedItemCounts).toEqual({ Fixture: 2, Mixed: 1 });
+				expect(payload.workflow.pinData).toEqual({
+					...pinData,
+					Mixed: [{ json: { id: 'fx-20' } }],
+				});
+				expect(() => workflowDetailsOutputSchema.parse(payload)).not.toThrow();
+			});
 		});
 
 		test("returns all graph fields when detailLevel is 'full'", async () => {
@@ -255,6 +331,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -264,11 +341,53 @@ describe('get-workflow-details MCP tool', () => {
 
 			// Guards the full-mode contract: every conditional field must be present,
 			// since the output schema marks them optional and cannot enforce this.
-			expect(payload.workflow.nodes).toBeDefined();
-			expect(payload.workflow.connections).toBeDefined();
-			expect(payload.workflow.nodeGroups).toBeDefined();
-			expect(payload.workflow.activeVersion).toBeDefined();
-			expect(payload.workflow.meta).toBeDefined();
+			expect(payload.workflow.nodes).toHaveLength(2);
+			expect(payload.workflow.connections).toEqual({});
+			expect(payload.workflow.nodeGroups).toEqual([]);
+			expect(payload.workflow.activeVersion).toMatchObject({ sameAsDraft: false });
+			expect(payload.workflow.meta).toBeNull();
+		});
+
+		test('sets canExecute to false and omits scopes from the payload and output schema', async () => {
+			const readOnlyRoleService = mockInstance(RoleService, {
+				addScopes: vi.fn((wf) => ({
+					...wf,
+					scopes: ['workflow:read'],
+				})) as unknown as RoleService['addScopes'],
+			});
+			const workflow = createWorkflow({ activeVersionId: uuid() });
+			const workflowFinderService = mockInstance(WorkflowFinderService, {
+				findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
+			});
+			const credentialsService = mockInstance(CredentialsService, {});
+			const telemetry = mockInstance(TelemetryProxy, { track: vi.fn() });
+			const endpoints = { webhook: 'webhook', webhookTest: 'webhook-test' };
+
+			const tool = createWorkflowDetailsTool(
+				user,
+				baseWebhookUrl,
+				workflowFinderService,
+				credentialsService,
+				credentialsFinderService,
+				nodeTypes,
+				endpoints,
+				telemetry,
+				readOnlyRoleService,
+				projectService,
+			);
+
+			const result = await tool.handler({
+				workflowId: 'wf-1',
+				detailLevel: 'execution',
+				includePinData: false,
+			});
+
+			expect('scopes' in workflowDetailsOutputSchema.shape.workflow.shape).toBe(false);
+			const parsed = JSON.parse((result.content[0] as { text: string }).text) as {
+				workflow: Record<string, unknown>;
+			};
+			expect('scopes' in parsed.workflow).toBe(false);
+			expect(parsed.workflow.canExecute).toBe(false);
 		});
 
 		test('includes activeVersionTriggerInfo only when published triggers diverge from the draft', async () => {
@@ -286,6 +405,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				inSyncFinder,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -313,6 +433,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				divergedFinder,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -347,6 +468,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				movedFinder,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -387,6 +509,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -423,6 +546,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -449,6 +573,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -475,6 +600,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -506,6 +632,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -558,6 +685,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,
@@ -585,6 +713,7 @@ describe('get-workflow-details MCP tool', () => {
 					baseWebhookUrl,
 					wfFinder,
 					credentialsService,
+					credentialsFinderService,
 					nodeTypes,
 					endpoints,
 					roleService,
@@ -607,6 +736,7 @@ describe('get-workflow-details MCP tool', () => {
 				baseWebhookUrl,
 				workflowFinderService,
 				credentialsService,
+				credentialsFinderService,
 				nodeTypes,
 				endpoints,
 				roleService,

@@ -5,13 +5,18 @@ export type {
 	GraphNode,
 	StepConfig,
 	StepType,
+	StoredWorkflowGraph,
 	WorkflowGraph,
 } from './workflow-graph';
 export {
+	compareByConcatenationOrder,
+	createNodeLabeler,
 	findTriggerNode,
 	getDescendantNodeIds,
 	getPredecessorNodeIds,
 	getSuccessorNodeIds,
+	getTriggerReachableNodeIds,
+	labelNode,
 } from './workflow-graph-queries';
 export { GraphValidationError } from './graph-validation.error';
 export { MAX_SLOT_INDEX, validateExecutableGraph } from './validate-executable-graph';

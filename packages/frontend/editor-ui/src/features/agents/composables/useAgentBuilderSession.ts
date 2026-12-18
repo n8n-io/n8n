@@ -5,13 +5,13 @@ import { truncate } from '@n8n/utils/string/truncate';
 import { useRoute, useRouter } from 'vue-router';
 import type { LocationQueryRaw } from 'vue-router';
 
-import { useMessage } from '@/app/composables/useMessage';
 import { MODAL_CONFIRM } from '@/app/constants';
 
 import { useAgentSessionsStore } from '../agentSessions.store';
 import type { AgentExecutionThread } from './useAgentThreadsApi';
 import { CONTINUE_SESSION_ID_PARAM, NEW_SESSION_PARAM } from '../constants';
 import { useThreadTitle } from '../utils/thread-title';
+import { useAgentConfirmationModal } from './useAgentConfirmationModal';
 
 /**
  * Max chars for session-name display in the preview breadcrumb dropdown trigger
@@ -80,6 +80,8 @@ function useSessionSelection(routeBacked: Readonly<Ref<boolean>>) {
 			locallyMintedSessionId.value === effectiveSessionId.value,
 	);
 
+	let routeUpdate: Promise<unknown> = Promise.resolve();
+
 	function selectSession(id: string, ephemeral = id === ephemeralSessionId.value) {
 		activeChatSessionId.value = id;
 		ephemeralSessionId.value = ephemeral ? id : null;
@@ -88,7 +90,12 @@ function useSessionSelection(routeBacked: Readonly<Ref<boolean>>) {
 		pendingRouteSessionId.value = id;
 		const query: LocationQueryRaw = { ...route.query, [CONTINUE_SESSION_ID_PARAM]: id };
 		if (ephemeral) delete query[NEW_SESSION_PARAM];
-		void router.replace({ query });
+		routeUpdate = router.replace({ query });
+	}
+
+	/** Waits until the last session selection is in the URL. */
+	async function waitForSessionInUrl() {
+		await routeUpdate;
 	}
 
 	function setSessionInUrl(id: string) {
@@ -122,6 +129,7 @@ function useSessionSelection(routeBacked: Readonly<Ref<boolean>>) {
 		currentSessionIsLocallyMinted,
 		setSessionInUrl,
 		clearContinueSessionParam,
+		waitForSessionInUrl,
 		onSessionPick,
 		onNewChat,
 		markSessionCreated,
@@ -240,7 +248,7 @@ function useSessionDeletion(
 ) {
 	const sessionsStore = useAgentSessionsStore();
 	const i18n = useI18n();
-	const message = useMessage();
+	const { openAgentConfirmationModal } = useAgentConfirmationModal();
 	const toast = useToast();
 	const isDeletingSession = ref(false);
 	let isDisposed = false;
@@ -256,15 +264,13 @@ function useSessionDeletion(
 
 		isDeletingSession.value = true;
 		try {
-			const confirmed = await message.confirm(
-				i18n.baseText('agentSessions.deleteConfirm.message'),
-				i18n.baseText('agentSessions.deleteConfirm.headline'),
-				{
-					type: 'warning',
-					confirmButtonText: i18n.baseText('agentSessions.deleteConfirm.confirmButtonText'),
-					cancelButtonText: '',
-				},
-			);
+			const confirmed = await openAgentConfirmationModal({
+				title: i18n.baseText('agentSessions.deleteConfirm.headline'),
+				description: i18n.baseText('agentSessions.deleteConfirm.message'),
+				isDestructive: true,
+				confirmButtonText: i18n.baseText('agentSessions.deleteConfirm.confirmButtonText'),
+				cancelButtonText: i18n.baseText('generic.cancel'),
+			});
 			if (confirmed !== MODAL_CONFIRM || !isTargetCurrent()) return false;
 
 			await sessionsStore.deleteThread(targetProjectId, targetAgentId, sessionId);

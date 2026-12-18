@@ -271,6 +271,52 @@ describe('useWorkflowDocumentNodes', () => {
 			).toThrow('could not be found');
 		});
 
+		it('setNodeTypeVersion writes the version and the parameters in one update', () => {
+			const nodesSpy = vi.fn();
+			const dirtySpy = vi.fn();
+			const touchSpy = vi.spyOn(deps.nodeMetadata, 'touchParametersLastUpdatedAt');
+			const node = createNode({ name: 'Target', typeVersion: 1, parameters: { old: 'value' } });
+
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			workflowDocumentNodes.setNodes([node]);
+			workflowDocumentNodes.onNodesChange(nodesSpy);
+			workflowDocumentNodes.onStateDirty(dirtySpy);
+			workflowDocumentNodes.setNodeTypeVersion('Target', 2, { new: 'value' });
+
+			const updated = workflowDocumentNodes.getNodeByName('Target');
+			expect(updated?.typeVersion).toBe(2);
+			expect(updated?.parameters).toEqual({ new: 'value' });
+			expect(nodesSpy).toHaveBeenCalledOnce();
+			expect(nodesSpy).toHaveBeenCalledWith({ action: 'update', payload: { name: 'Target' } });
+			expect(dirtySpy).toHaveBeenCalledOnce();
+			expect(touchSpy).toHaveBeenCalledWith('Target');
+		});
+
+		it('setNodeTypeVersion fires nothing when the node already has the values', () => {
+			const nodesSpy = vi.fn();
+			const dirtySpy = vi.fn();
+			const touchSpy = vi.spyOn(deps.nodeMetadata, 'touchParametersLastUpdatedAt');
+			const node = createNode({ name: 'Target', typeVersion: 2, parameters: { same: 'value' } });
+
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			workflowDocumentNodes.setNodes([node]);
+			workflowDocumentNodes.onNodesChange(nodesSpy);
+			workflowDocumentNodes.onStateDirty(dirtySpy);
+			workflowDocumentNodes.setNodeTypeVersion('Target', 2, { same: 'value' });
+
+			expect(nodesSpy).not.toHaveBeenCalled();
+			expect(dirtySpy).not.toHaveBeenCalled();
+			expect(touchSpy).not.toHaveBeenCalled();
+		});
+
+		it('setNodeTypeVersion throws when node not found', () => {
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+
+			expect(() => workflowDocumentNodes.setNodeTypeVersion('NonExistent', 2, {})).toThrow(
+				'could not be found',
+			);
+		});
+
 		it('setNodeValue updates a property readable via getNodeByName', () => {
 			const node = createNode({ name: 'Target' });
 
@@ -762,6 +808,90 @@ describe('useWorkflowDocumentNodes', () => {
 			]);
 
 			expect(workflowDocumentNodes.workflowTriggerNodes.value).toHaveLength(0);
+		});
+	});
+
+	describe('replaceInvalidWorkflowCredentials', () => {
+		const invalid = { id: 'deleted-id', name: 'Deleted credential' };
+		const replacement = { id: 'replacement-id', name: 'Replacement credential' };
+		const otherCredential = { id: 'other-id', name: 'Other credential' };
+
+		it.each([
+			{ label: 'ID', credential: invalid },
+			{ label: 'name with a null ID', credential: { id: null, name: invalid.name } },
+			{ label: 'legacy name', credential: invalid.name },
+		])('marks replacements by $label as changed', ({ credential }) => {
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			workflowDocumentNodes.setNodes(
+				['A', 'B'].map((name) =>
+					createNode({
+						name,
+						credentials: {
+							n8nApi: credential,
+							httpBasicAuth: otherCredential,
+						} as INodeUi['credentials'],
+					}),
+				),
+			);
+			const dirtySpy = vi.fn();
+			const changeSpy = vi.fn();
+			workflowDocumentNodes.onStateDirty(dirtySpy);
+			workflowDocumentNodes.onNodesChange(changeSpy);
+			vi.mocked(deps.syncWorkflowObject).mockClear();
+
+			workflowDocumentNodes.replaceInvalidWorkflowCredentials({
+				credentials: replacement,
+				invalid,
+				type: 'n8nApi',
+			});
+
+			for (const name of ['A', 'B']) {
+				expect(workflowDocumentNodes.getNodeByName(name)?.credentials).toEqual({
+					n8nApi: replacement,
+					httpBasicAuth: otherCredential,
+				});
+				expect(changeSpy).toHaveBeenCalledWith({ action: 'update', payload: { name } });
+			}
+			expect(dirtySpy).toHaveBeenCalledTimes(2);
+			expect(deps.syncWorkflowObject).toHaveBeenCalledTimes(2);
+			expect(deps.syncWorkflowObject).toHaveBeenLastCalledWith(
+				workflowDocumentNodes.allNodes.value,
+			);
+		});
+
+		it('does not change unrelated or identical credentials', () => {
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			const credentials = [
+				undefined,
+				{ httpBasicAuth: invalid },
+				{ n8nApi: { id: 'other-id', name: invalid.name } },
+				{ n8nApi: { id: null, name: 'Other credential' } },
+				{ n8nApi: 'Other credential' },
+				{ n8nApi: invalid },
+			];
+			workflowDocumentNodes.setNodes(
+				credentials.map((value, index) =>
+					createNode({ name: `Node ${index}`, credentials: value as INodeUi['credentials'] }),
+				),
+			);
+			const dirtySpy = vi.fn();
+			const changeSpy = vi.fn();
+			workflowDocumentNodes.onStateDirty(dirtySpy);
+			workflowDocumentNodes.onNodesChange(changeSpy);
+			vi.mocked(deps.syncWorkflowObject).mockClear();
+
+			workflowDocumentNodes.replaceInvalidWorkflowCredentials({
+				credentials: { ...invalid },
+				invalid,
+				type: 'n8nApi',
+			});
+
+			expect(workflowDocumentNodes.allNodes.value.map((node) => node.credentials)).toEqual(
+				credentials,
+			);
+			expect(dirtySpy).not.toHaveBeenCalled();
+			expect(changeSpy).not.toHaveBeenCalled();
+			expect(deps.syncWorkflowObject).not.toHaveBeenCalled();
 		});
 	});
 

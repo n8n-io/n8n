@@ -3,12 +3,12 @@ import { Service } from '@n8n/di';
 import { DataSource, In, IsNull, Not, Repository } from '@n8n/typeorm';
 import type { EntityManager, FindOptionsWhere } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 import { ScheduledJob } from '../entities/scheduled-job';
 import type { ScheduledJobOwner, ScheduledJobOwnerRef } from '../entities/scheduled-job';
 import { ScheduledTask, ScheduledTaskStatus } from '../entities/scheduled-task';
-import { dbNowLiteral, dbNowPlusMsLiteral, parseDbTime } from '../utils/dialect-time';
+import { dbTxNowLiteral, dbTxNowPlusMsLiteral, parseDbTime } from '../utils/dialect-time';
 
 /** The new clock values for one advanced job. */
 export interface JobAdvance {
@@ -16,6 +16,11 @@ export interface JobAdvance {
 	nextRunAt: Date | null;
 	lastFiredAt: Date | null;
 }
+
+/** The schedule state of one job and the time of its newest dispatch. */
+export type JobScheduleState = Pick<ScheduledJob, 'ownerId' | 'nextRunAt' | 'lastDispatchedAt'> & {
+	runnable: boolean;
+};
 
 /** A job row to insert; remaining bookkeeping columns take their schema defaults. */
 export type NewScheduledJob = Pick<
@@ -35,8 +40,10 @@ export type NewScheduledJob = Pick<
 	| 'fireAt'
 	| 'nextRunAt'
 	| 'maxAttempts'
+	| 'timeoutSeconds'
 	| 'misfirePolicy'
 	| 'misfireGraceSeconds'
+	| 'concurrencyLimit'
 >;
 
 /** A changed schedule definition, plus the fresh clock it restarts from. */
@@ -51,8 +58,10 @@ export type ScheduledJobDefinitionUpdate = Pick<
 	| 'fireAt'
 	| 'nextRunAt'
 	| 'maxAttempts'
+	| 'timeoutSeconds'
 	| 'misfirePolicy'
 	| 'misfireGraceSeconds'
+	| 'concurrencyLimit'
 >;
 
 @Service()
@@ -96,8 +105,8 @@ export class ScheduledJobRepository extends Repository<ScheduledJob> {
 		limit: number,
 		lookaheadMs = 0,
 	): Promise<{ now: Date; jobs: ScheduledJob[] } | undefined> {
-		const nowExpression = dbNowLiteral(this.isPostgres);
-		const dueExpression = dbNowPlusMsLiteral(this.isPostgres, lookaheadMs);
+		const nowExpression = dbTxNowLiteral(this.isPostgres);
+		const dueExpression = dbTxNowPlusMsLiteral(this.isPostgres, lookaheadMs);
 
 		const query = manager
 			.createQueryBuilder(ScheduledJob, 'job')
@@ -155,6 +164,23 @@ export class ScheduledJobRepository extends Repository<ScheduledJob> {
 	}
 
 	/**
+	 * The owner id and schedule state of every job owners of one kind hold.
+	 * A job is runnable when the scheduler will claim it: enabled and not quarantined.
+	 */
+	async findScheduleStatesByOwnerType(ownerType: string): Promise<JobScheduleState[]> {
+		const rows = await this.find({
+			where: { ownerType },
+			select: ['ownerId', 'enabled', 'nextRunAt', 'orphanedAt', 'lastDispatchedAt'],
+		});
+		return rows.map(({ ownerId, enabled, nextRunAt, orphanedAt, lastDispatchedAt }) => ({
+			ownerId,
+			nextRunAt,
+			runnable: enabled && orphanedAt === null,
+			lastDispatchedAt,
+		}));
+	}
+
+	/**
 	 * The member ids under which an owner holds jobs of one task type, each once.
 	 * A caller uses them to tell which of its parts still provision a job.
 	 */
@@ -173,19 +199,12 @@ export class ScheduledJobRepository extends Repository<ScheduledJob> {
 		return await this.count({ where: ownerCriteria(owner) });
 	}
 
-	/** Whether the owner holds a job the scheduler will claim: enabled and not quarantined. */
-	async existsRunnableByOwner(owner: ScheduledJobOwner): Promise<boolean> {
-		return await this.exists({
-			where: { ...ownerCriteria(owner), enabled: true, orphanedAt: IsNull() },
-		});
-	}
-
 	async backdateNextRunAt(owner: ScheduledJobOwner, secondsInPast: number): Promise<void> {
 		const memberClause =
 			owner.ownerMemberId === null ? '"ownerMemberId" IS NULL' : '"ownerMemberId" = :ownerMemberId';
 		await this.createQueryBuilder()
 			.update(ScheduledJob)
-			.set({ nextRunAt: () => dbNowPlusMsLiteral(this.isPostgres, -secondsInPast * 1000) })
+			.set({ nextRunAt: () => dbTxNowPlusMsLiteral(this.isPostgres, -secondsInPast * 1000) })
 			.where(`"ownerType" = :ownerType AND "ownerId" = :ownerId AND ${memberClause}`, {
 				ownerType: owner.ownerType,
 				ownerId: owner.ownerId,
@@ -268,7 +287,14 @@ export class ScheduledJobRepository extends Repository<ScheduledJob> {
 	async updateRunOptions(
 		manager: EntityManager,
 		ids: number[],
-		update: Pick<ScheduledJob, 'maxAttempts' | 'misfirePolicy' | 'misfireGraceSeconds'>,
+		update: Pick<
+			ScheduledJob,
+			| 'maxAttempts'
+			| 'timeoutSeconds'
+			| 'misfirePolicy'
+			| 'misfireGraceSeconds'
+			| 'concurrencyLimit'
+		>,
 	): Promise<void> {
 		if (ids.length === 0) return;
 		await manager.update(ScheduledJob, ids, update);

@@ -1,4 +1,5 @@
 import {
+	EVALUATION_TRIGGER_NODE_TYPE,
 	MANUAL_TRIGGER_NODE_TYPE,
 	createRunExecutionData,
 	isTrimmedNodeExecutionData,
@@ -9,8 +10,6 @@ import type {
 	ExecutionStatus,
 	ExecutionSummary,
 	IDataObject,
-	INode,
-	IPinData,
 	IRunData,
 	ExecutionError,
 	INodeTypeBaseDescription,
@@ -35,15 +34,18 @@ import {
 	FORM_TRIGGER_NODE_TYPE,
 	SCHEDULE_TRIGGER_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
-	WORKFLOW_TRIGGER_NODE_TYPE,
 } from '@/app/constants';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { createWorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { i18n } from '@n8n/i18n';
-import { h } from 'vue';
+import type { NotificationOptions } from '@n8n/composables/useToast';
+import type { SelfHealingResultOutcome } from '@n8n/api-types';
+import { h, type FunctionalComponent } from 'vue';
 import NodeExecutionErrorMessage from '@/app/components/NodeExecutionErrorMessage.vue';
+import { isGatewayTrialRequestCostLimitError } from '@/features/ai/gateway/gatewayErrors';
+import { N8nLink } from '@n8n/design-system';
 import { parse } from 'flatted';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 
@@ -63,6 +65,7 @@ export function getDefaultExecutionFilters(): ExecutionFilterType {
 		metadata: [],
 		vote: 'all',
 		workflowVersionId: 'all',
+		engine: 'all',
 	};
 }
 
@@ -84,6 +87,10 @@ export const executionFilterToQueryFilter = (
 
 	if (filter.workflowVersionId !== 'all') {
 		queryFilter.workflowVersionId = filter.workflowVersionId;
+	}
+
+	if (filter.engine && filter.engine !== 'all') {
+		queryFilter.engine = filter.engine;
 	}
 
 	if (!isEmpty(filter.metadata)) {
@@ -139,54 +146,19 @@ export const openFormPopupWindow = (url: string) => {
 
 export const clearPopupWindowState = () => (formPopupWindow = false);
 
-export async function displayForm({
-	nodes,
-	runData,
-	pinData,
-	destinationNode,
-	triggerNode,
-	directParentNodes,
+/** Opens the test form popup for each Form Trigger the backend registered in this manual run. */
+export function displayForm({
+	formTestUrls,
 	source,
-	getTestUrl,
 }: {
-	nodes: INode[];
-	runData: IRunData | undefined;
-	pinData: IPinData;
-	destinationNode: string | undefined;
-	triggerNode: string | undefined;
-	directParentNodes: string[];
+	formTestUrls: string[];
 	source: string | undefined;
-	getTestUrl: (node: INode) => string;
 }) {
-	for (const node of nodes) {
-		if (triggerNode !== undefined && triggerNode !== node.name) continue;
+	if (source === 'RunData.ManualChatMessage') return;
 
-		const hasNodeRunAndIsNotFormTrigger =
-			runData?.hasOwnProperty(node.name) && node.type !== FORM_TRIGGER_NODE_TYPE;
-
-		if (hasNodeRunAndIsNotFormTrigger || pinData[node.name]) continue;
-
-		if (![FORM_TRIGGER_NODE_TYPE].includes(node.type)) continue;
-
-		if (destinationNode && destinationNode !== node.name && !directParentNodes.includes(node.name))
-			continue;
-
-		if (node.name === destinationNode || !node.disabled) {
-			let testUrl = '';
-			if (node.type === FORM_TRIGGER_NODE_TYPE) testUrl = getTestUrl(node);
-
-			try {
-				const res = await fetch(testUrl, { method: 'GET' });
-				if (!res.ok) continue;
-			} catch (error) {
-				continue;
-			}
-
-			if (testUrl && source !== 'RunData.ManualChatMessage') {
-				clearPopupWindowState();
-				openFormPopupWindow(testUrl);
-			}
-		}
+	for (const formTestUrl of formTestUrls) {
+		clearPopupWindowState();
+		openFormPopupWindow(formTestUrl);
 	}
 }
 
@@ -269,12 +241,26 @@ export function hasTrimmedRunData(runData: IRunData) {
 	return Object.keys(runData).some((nodeName) => hasTrimmedTaskData(runData[nodeName]));
 }
 
-export function executionRetryMessage(executionStatus: ExecutionStatus):
-	| {
-			title: string;
-			type: 'error' | 'info' | 'success';
-	  }
-	| undefined {
+export { isEngineV2ExecutionId, getExecutionEngine } from './executionEngine';
+
+/** Self-healing and the Assistant offer fixes only for executions with these statuses. */
+export function isFailedExecutionStatus(status: ExecutionStatus): boolean {
+	return status === 'error' || status === 'crashed';
+}
+
+/** Labels an open self-healing result with the same words as the Inbox. */
+export function getSelfHealingBadgeLabel(outcome: SelfHealingResultOutcome): string {
+	return i18n.baseText(
+		outcome === 'needs_you'
+			? 'executionsList.selfHealing.needsAttention'
+			: 'executionsList.selfHealing.fixReady',
+	);
+}
+
+export function executionRetryMessage({
+	status: executionStatus,
+	data,
+}: Pick<IExecutionResponse, 'status' | 'data'>): Partial<NotificationOptions> | undefined {
 	if (executionStatus === 'success') {
 		return {
 			title: i18n.baseText('executionsList.showMessage.retrySuccess.title'),
@@ -311,8 +297,11 @@ export function executionRetryMessage(executionStatus: ExecutionStatus):
 	}
 
 	if (executionStatus === 'error') {
+		// The response has no run data when the user cannot read the workflow's executions.
+		const resultData = data?.resultData;
 		return {
 			title: i18n.baseText('executionsList.showMessage.retryError.title'),
+			...(resultData?.error && { message: getExecutionErrorMessage(resultData) }),
 			type: 'error',
 		};
 	}
@@ -362,6 +351,26 @@ export function getExecutionErrorMessage({
 	return errorMessage;
 }
 
+// The toast can show outside the canvas, where no global link actions are registered.
+// Error toast telemetry reads the `message` prop.
+const GatewayRequestLimitMessage: FunctionalComponent<{ message: string }> = ({ message }) =>
+	h('span', [
+		message,
+		h('br'),
+		h(
+			N8nLink,
+			{
+				theme: 'text',
+				onClick: async () => {
+					// Lazy, because a static import pulls the editor stores into every importer of this module.
+					const { useAiGatewayTopUp } = await import('@/app/composables/useAiGatewayTopUp');
+					useAiGatewayTopUp().openUpgrade('requestLimit');
+				},
+			},
+			() => i18n.baseText('generic.upgrade'),
+		),
+	]);
+
 export function getExecutionErrorToastConfiguration({
 	error,
 	lastNodeExecuted,
@@ -380,6 +389,15 @@ export function getExecutionErrorToastConfiguration({
 
 	if (error.name === 'SubworkflowOperationError') {
 		return { title: error.message, message: error.description ?? '' };
+	}
+
+	if (isGatewayTrialRequestCostLimitError(error)) {
+		return {
+			title: i18n.baseText('aiGateway.requestLimit.title'),
+			message: h(GatewayRequestLimitMessage, {
+				message: i18n.baseText('aiGateway.requestLimit.message'),
+			}),
+		};
 	}
 
 	if (
@@ -438,8 +456,12 @@ export function findTriggerNodeToAutoSelect(
 		// ..."Other apps"
 		[SCHEDULE_TRIGGER_NODE_TYPE]: 7,
 		[MANUAL_TRIGGER_NODE_TYPE]: 6,
-		[WORKFLOW_TRIGGER_NODE_TYPE]: 5,
 		[ERROR_TRIGGER_NODE_TYPE]: 4,
+		// Ranked below the core-node fallback: selecting this trigger runs the whole
+		// evaluation dataset, so it should never win over a trigger the user can run
+		// interactively. Its codex category is "Utility", so without this entry it
+		// would fall through to the 8 reserved for third-party app triggers.
+		[EVALUATION_TRIGGER_NODE_TYPE]: -1,
 	};
 
 	function isCoreNode(node: INodeUi): boolean {

@@ -1,21 +1,42 @@
 import type { Repository, SelectQueryBuilder } from '@n8n/typeorm';
 
 import type { WorkflowExecution, WorkflowStepExecution } from './entities';
+import { errorSourceSql } from './error-source-columns';
+import { parentLinkSql } from './parent-link-columns';
 import { UnexpectedError } from '../common';
 import { ExecutionNotFoundError } from '../execution/execution-store';
 import type {
 	ExecutionViewStore,
 	ExecutionView,
 	ExecutionWithStepsView,
-	StepView,
+	ExecutionListFilter,
 	ExecutionListQuery,
 	ExecutionListItemView,
+	ExecutionProgressView,
 } from '../execution/execution-view-store';
+import { LIVE_EXECUTION_STATUSES, type LiveExecutionStatus } from '../execution/execution.types';
 
-/** The execution row, with its steps aggregated into one column. */
-type ExecutionWithStepsRow = ExecutionView & { steps: StepView[] };
+const hostMode = (alias: string) => `${alias}.caller_context->>'hostMode'`;
 
-const HOST_MODE = "execution.caller_context->>'hostMode'";
+/** Graph steps only, until `StepView` (CET-1296) can tell the kinds of step apart. */
+const GRAPH_STEPS_OF_EXECUTION = "step.execution_id = execution.id AND step.kind = 'graph'";
+
+/** The executions that the steps of `execution` started, oldest first. */
+const subExecutionsSql = (executions: string) => `COALESCE(
+	(
+		SELECT json_agg(
+			json_build_object(
+				'executionId', sub.id,
+				'workflowId', sub.workflow_id,
+				'stepId', sub.parent_step_id
+			)
+			ORDER BY sub.created_at ASC, sub.id ASC
+		)
+		FROM ${executions} sub
+		WHERE sub.parent_execution_id = execution.id
+	),
+	'[]'
+)`;
 
 /**
  * The cursor compares `(created_at, id)`, so it only walks that order. A
@@ -52,7 +73,9 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 			.addSelect('execution.workflow_id', 'workflowId')
 			.addSelect('execution.status', 'status')
 			.addSelect('execution.mode', 'mode')
-			.addSelect(HOST_MODE, 'hostMode')
+			.addSelect(hostMode('execution'), 'hostMode')
+			.addSelect(parentLinkSql('execution'), 'parent')
+			.addSelect(errorSourceSql('execution'), 'errorSource')
 			.addSelect('execution.created_at', 'createdAt')
 			.addSelect('execution.updated_at', 'updatedAt')
 			.addSelect('execution.finished_at', 'finishedAt');
@@ -73,20 +96,56 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 		return await this.buildListQuery(query).getCount();
 	}
 
-	private buildListQuery(query: ExecutionListQuery): SelectQueryBuilder<WorkflowExecution> {
-		const qb = this.executions.createQueryBuilder('execution');
+	private buildListQuery(query: ExecutionListFilter): SelectQueryBuilder<WorkflowExecution> {
+		return this.applyFilter(this.executions.createQueryBuilder('execution'), 'execution', query);
+	}
+
+	private applyFilter<T extends SelectQueryBuilder<WorkflowExecution>>(
+		qb: T,
+		alias: string,
+		query: ExecutionListFilter,
+	): T {
 		if (query.workflowIds !== 'all') {
-			qb.andWhere('execution.workflow_id = ANY(:workflowIds)', { workflowIds: query.workflowIds });
+			// Plain equality for one id: the planner drops an equal leading column
+			// and pages from `(workflow_id, created_at, id)` in order. `= ANY` is
+			// not an equality to it, and forces a sort even for one element.
+			if (query.workflowIds.length === 1) {
+				qb.andWhere(`${alias}.workflow_id = :workflowId`, { workflowId: query.workflowIds[0] });
+			} else {
+				qb.andWhere(`${alias}.workflow_id = ANY(:workflowIds)`, { workflowIds: query.workflowIds });
+			}
 		}
-		if (query.status) qb.andWhere('execution.status = ANY(:statuses)', { statuses: query.status });
+		if (query.status) qb.andWhere(`${alias}.status = ANY(:statuses)`, { statuses: query.status });
 		if (query.hostMode) {
-			qb.andWhere(`${HOST_MODE} = :hostMode`, { hostMode: query.hostMode });
+			qb.andWhere(`${hostMode(alias)} = :hostMode`, { hostMode: query.hostMode });
+		}
+		if (query.parentExecutionId) {
+			qb.andWhere(`${alias}.parent_execution_id = :parentExecutionId`, {
+				parentExecutionId: query.parentExecutionId,
+			});
+		}
+		if (query.hasParent !== undefined) {
+			qb.andWhere(`${alias}.parent_execution_id IS ${query.hasParent ? 'NOT NULL' : 'NULL'}`);
 		}
 		if (query.createdAfter)
-			qb.andWhere('execution.created_at >= :createdAfter', { createdAfter: query.createdAfter });
+			qb.andWhere(`${alias}.created_at >= :createdAfter`, { createdAfter: query.createdAfter });
 		if (query.createdBefore)
-			qb.andWhere('execution.created_at <= :createdBefore', { createdBefore: query.createdBefore });
+			qb.andWhere(`${alias}.created_at <= :createdBefore`, { createdBefore: query.createdBefore });
 		return qb;
+	}
+
+	async countLiveExecutions(): Promise<Record<LiveExecutionStatus, number>> {
+		// Served by the index on `status`.
+		const rows: Array<{ status: LiveExecutionStatus; count: string }> = await this.executions
+			.createQueryBuilder('execution')
+			.select('execution.status', 'status')
+			.addSelect('COUNT(*)', 'count')
+			.where('execution.status IN (:...statuses)', { statuses: [...LIVE_EXECUTION_STATUSES] })
+			.groupBy('execution.status')
+			.getRawMany();
+		const counts: Record<LiveExecutionStatus, number> = { running: 0, waiting: 0 };
+		for (const { status, count } of rows) counts[status] = Number(count);
+		return counts;
 	}
 
 	async loadExecutionView(id: string): Promise<ExecutionView> {
@@ -95,16 +154,56 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 		return row;
 	}
 
-	/**
-	 * One query, so the status a caller reports cannot predate the steps beside
-	 * it. The steps are aggregated rather than joined row-per-step: a left join
-	 * repeats every execution column once per step, and both `graph` and
-	 * `workflow` are large enough that a long loop would ship them thousands of
-	 * times. Grouping by the primary key is what lets the execution columns
-	 * survive the aggregate.
-	 */
 	async loadExecutionWithStepsView(id: string): Promise<ExecutionWithStepsView> {
-		const row: ExecutionWithStepsRow | undefined = await this.selectExecution(id)
+		const row: ExecutionWithStepsView | undefined = await this.withSteps(
+			this.selectExecution(id),
+		).getRawOne();
+		if (!row) throw new ExecutionNotFoundError(id);
+		return row;
+	}
+
+	/**
+	 * Picks the newest id in a subquery and aggregates only that execution's
+	 * steps. Grouping every match and taking one afterwards would cost as much
+	 * as the workflow's whole history.
+	 */
+	async loadLatestExecutionWithStepsView(
+		filter: ExecutionListFilter,
+	): Promise<ExecutionWithStepsView | undefined> {
+		const qb = this.selectExecutionColumns(this.executions.createQueryBuilder('execution'));
+		const newest = this.applyFilter(
+			qb.subQuery().select('newest.id').from(this.executions.target, 'newest'),
+			'newest',
+			filter,
+		)
+			.orderBy('newest.created_at', 'DESC')
+			.addOrderBy('newest.id', 'DESC')
+			.limit(1);
+		const row: ExecutionWithStepsView | undefined = await this.withSteps(
+			qb.where(`execution.id = ${newest.getQuery()}`),
+		).getRawOne();
+		return row;
+	}
+
+	/**
+	 * The status of the execution, and the status and the timing of each graph
+	 * step, oldest first, with the sub-executions that the steps started. The
+	 * query names its columns, so it reads no step payload, `graph` or
+	 * `workflow`.
+	 *
+	 * @throws {ExecutionNotFoundError} if absent.
+	 */
+	async loadExecutionProgressView(id: string): Promise<ExecutionProgressView> {
+		const executions = this.executions.metadata.tableName;
+
+		const row: ExecutionProgressView | undefined = await this.executions
+			.createQueryBuilder('execution')
+			.select('execution.id', 'id')
+			.addSelect('execution.workflow_id', 'workflowId')
+			.addSelect('execution.status', 'status')
+			.addSelect('execution.created_at', 'createdAt')
+			.addSelect('execution.finished_at', 'finishedAt')
+			.addSelect(subExecutionsSql(executions), 'subExecutions')
 			.addSelect(
 				`COALESCE(
 					json_agg(
@@ -113,8 +212,6 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 							'nodeId', step.node_id,
 							'iteration', step.iteration,
 							'status', step.status,
-							'outputs', step.outputs,
-							'error', step.error,
 							'createdAt', step.created_at,
 							'updatedAt', step.updated_at
 						)
@@ -124,7 +221,8 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 				)`,
 				'steps',
 			)
-			.leftJoin(this.steps.metadata.tableName, 'step', 'step.execution_id = execution.id')
+			.leftJoin(this.steps.metadata.tableName, 'step', GRAPH_STEPS_OF_EXECUTION)
+			.where('execution.id = :id', { id })
 			.groupBy('execution.id')
 			.getRawOne();
 		if (!row) throw new ExecutionNotFoundError(id);
@@ -132,18 +230,80 @@ export class TypeOrmExecutionViewStore implements ExecutionViewStore {
 	}
 
 	private selectExecution(id: string): SelectQueryBuilder<WorkflowExecution> {
-		return this.executions
-			.createQueryBuilder('execution')
+		return this.selectExecutionColumns(this.executions.createQueryBuilder('execution')).where(
+			'execution.id = :id',
+			{ id },
+		);
+	}
+
+	private selectExecutionColumns(
+		qb: SelectQueryBuilder<WorkflowExecution>,
+	): SelectQueryBuilder<WorkflowExecution> {
+		return qb
 			.select('execution.id', 'id')
 			.addSelect('execution.workflow_id', 'workflowId')
 			.addSelect('execution.status', 'status')
 			.addSelect('execution.mode', 'mode')
-			.addSelect(HOST_MODE, 'hostMode')
+			.addSelect(hostMode('execution'), 'hostMode')
 			.addSelect('execution.graph', 'graph')
 			.addSelect('execution.workflow', 'workflow')
+			.addSelect(parentLinkSql('execution'), 'parent')
+			.addSelect(errorSourceSql('execution'), 'errorSource')
 			.addSelect('execution.created_at', 'createdAt')
 			.addSelect('execution.updated_at', 'updatedAt')
 			.addSelect('execution.finished_at', 'finishedAt')
-			.where('execution.id = :id', { id });
+			.addSelect('execution.deadline', 'deadline');
+	}
+
+	/**
+	 * One query, so the status a caller reports cannot predate the steps beside
+	 * it. The steps are aggregated rather than joined row-per-step: a left join
+	 * repeats every execution column once per step, and both `graph` and
+	 * `workflow` are large enough that a long loop would ship them thousands of
+	 * times. Grouping by the primary key is what lets the execution columns
+	 * survive the aggregate.
+	 *
+	 * The parent's workflow and the sub-executions come along, so a reader can
+	 * link to them without a second read.
+	 */
+	private withSteps(
+		qb: SelectQueryBuilder<WorkflowExecution>,
+	): SelectQueryBuilder<WorkflowExecution> {
+		const executions = this.executions.metadata.tableName;
+
+		return (
+			qb
+				.addSelect('parent_execution.workflow_id', 'parentWorkflowId')
+				.addSelect(subExecutionsSql(executions), 'subExecutions')
+				.addSelect(
+					`COALESCE(
+					json_agg(
+						json_build_object(
+							'id', step.id,
+							'nodeId', step.node_id,
+							'iteration', step.iteration,
+							'status', step.status,
+							'outputs', step.outputs,
+							'outputSources', step.output_sources,
+							'error', step.error,
+							'createdAt', step.created_at,
+							'updatedAt', step.updated_at
+						)
+						ORDER BY step.created_at ASC, step.node_id ASC, step.iteration ASC
+					) FILTER (WHERE step.id IS NOT NULL),
+					'[]'
+				)`,
+					'steps',
+				)
+				.leftJoin(this.steps.metadata.tableName, 'step', GRAPH_STEPS_OF_EXECUTION)
+				.leftJoin(
+					executions,
+					'parent_execution',
+					'parent_execution.id = execution.parent_execution_id',
+				)
+				// The parent's primary key, so its workflow survives the aggregate too.
+				.groupBy('execution.id')
+				.addGroupBy('parent_execution.id')
+		);
 	}
 }

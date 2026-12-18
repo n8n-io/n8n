@@ -1,3 +1,4 @@
+import { agentUserActionSuspendSchema, type AgentUserActionSuspendPayload } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 
 type SuspendCardPayload = {
@@ -9,6 +10,10 @@ interface ApprovalSuspendPayload {
 	type: 'approval';
 	toolName: string;
 	displayName?: string;
+	description?: string;
+	supportsSessionApproval?: boolean;
+	/** An ISO date. Set when the card must expire before the job does. */
+	expiresAt?: unknown;
 }
 
 export function isIntegrationActionSuspendPayload(value: unknown): boolean {
@@ -18,6 +23,11 @@ export function isIntegrationActionSuspendPayload(value: unknown): boolean {
 		'type' in value &&
 		value.type === 'integration_action'
 	);
+}
+
+/** The payload of a job that waits for the user to do something, for example sign in on a page. */
+export function isUserActionSuspendPayload(value: unknown): value is AgentUserActionSuspendPayload {
+	return agentUserActionSuspendSchema.safeParse(value).success;
 }
 
 export function isApprovalSuspendPayload(value: unknown): value is ApprovalSuspendPayload {
@@ -47,7 +57,7 @@ function getApprovalToolLabel(payload: ApprovalSuspendPayload): string {
 		: payload.toolName;
 }
 
-function buildApprovalCardPayload(payload: ApprovalSuspendPayload): {
+export function buildApprovalCardPayload(payload: ApprovalSuspendPayload): {
 	title: string;
 	components: Array<{ type: string; [key: string]: unknown }>;
 } {
@@ -58,8 +68,14 @@ function buildApprovalCardPayload(payload: ApprovalSuspendPayload): {
 		title: 'Approval required',
 		components: [
 			{ type: 'section', text: `The agent wants to run this tool: ${toolLabel}` },
+			...(typeof payload.description === 'string' && payload.description.trim()
+				? [{ type: 'section', text: payload.description.trim() }]
+				: []),
 			{ type: 'fields', fields },
 			{ type: 'button', label: 'Approve', value: 'true', style: 'primary' },
+			...(payload.supportsSessionApproval === true
+				? [{ type: 'button', label: 'Allow for this session', value: 'session' }]
+				: []),
 			{ type: 'button', label: 'Deny', value: 'false', style: 'danger' },
 		],
 	};

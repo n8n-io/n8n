@@ -3,7 +3,8 @@ import type { WorkflowEntity } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 import type { ActiveWorkflowTriggers, Span, Tracing } from 'n8n-core';
 import type { IWorkflowBase, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
-import { UserError, WorkflowDeactivationError } from 'n8n-workflow';
+import { WorkflowDeactivationError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import type { PollTriggerJobRegistrar } from '@/scheduling/poll-trigger-node/poll-trigger-job-registrar';
 import type {
@@ -85,6 +86,30 @@ describe('NonWebhookTriggerRegistrar', () => {
 			getTriggerFunctions,
 			getPollFunctions,
 		);
+	});
+
+	test('forwards the run function to the trigger functions of the registration', () => {
+		const factory = mock<TriggerExecutionContextFactory>();
+		const registrar = new NonWebhookTriggerRegistrar(
+			logger,
+			mock<ActiveWorkflowTriggers>(),
+			factory,
+			scheduleTriggerJobRegistrar,
+			pollTriggerJobRegistrar,
+			tracing,
+		);
+		const runWorkflow = vi.fn();
+
+		registrar.createRegistrationContext(mock<WorkflowEntity>(), {
+			activationMode: 'activate',
+			executionMode: 'trigger',
+			additionalData: mock<IWorkflowExecuteAdditionalData>(),
+			resolveWorkflowData: async () => mock<IWorkflowBase>(),
+			onTriggerFailure: vi.fn(),
+			runWorkflow,
+		});
+
+		expect(factory.getExecuteTriggerFunctions.mock.calls[0][7]).toBe(runWorkflow);
 	});
 
 	test('deregisters one trigger or poll node id', async () => {

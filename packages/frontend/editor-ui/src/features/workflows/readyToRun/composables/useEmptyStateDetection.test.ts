@@ -26,6 +26,22 @@ const dataTableStoreState = {
 	totalCount: 0,
 };
 
+const agentListStoreState = {
+	totalCount: 0 as number | undefined,
+};
+
+const settingsStoreState = {
+	isAgentsEnabled: true,
+};
+
+vi.mock('@/features/agents/agentList.store', () => ({
+	useAgentListStore: () => agentListStoreState,
+}));
+
+vi.mock('@n8n/stores/settings.store', () => ({
+	useSettingsStore: () => settingsStoreState,
+}));
+
 vi.mock('@/features/core/folders/folders.store', () => ({
 	useFoldersStore: () => foldersStoreState,
 }));
@@ -42,11 +58,10 @@ vi.mock('@/features/core/dataTable/dataTable.store', () => ({
 	useDataTableStore: () => dataTableStoreState,
 }));
 
+const projectPagesState = { isOverviewSubPage: true, isSharedSubPage: false };
+
 vi.mock('@/features/collaboration/projects/composables/useProjectPages', () => ({
-	useProjectPages: () => ({
-		isOverviewSubPage: true,
-		isSharedSubPage: false,
-	}),
+	useProjectPages: () => projectPagesState,
 }));
 
 vi.mock('vue-router', () => ({
@@ -59,15 +74,50 @@ beforeEach(() => {
 	credentialsStoreState.allCredentials = [];
 	environmentsStoreState.variables = [];
 	dataTableStoreState.totalCount = 0;
+	agentListStoreState.totalCount = 0;
+	settingsStoreState.isAgentsEnabled = true;
+	projectPagesState.isSharedSubPage = false;
 });
 
 describe('useEmptyStateDetection', () => {
 	describe('isTrulyEmpty', () => {
+		it('keeps the overview when only agents exist', () => {
+			agentListStoreState.totalCount = 2;
+			const { isTrulyEmpty, hasKnownInstanceContent } = useEmptyStateDetection();
+
+			expect(isTrulyEmpty()).toBe(false);
+			expect(hasKnownInstanceContent.value).toBe(true);
+		});
+
+		it('keeps the overview until the agent count is known', () => {
+			agentListStoreState.totalCount = undefined;
+			const { isTrulyEmpty, hasKnownInstanceContent } = useEmptyStateDetection();
+
+			expect(isTrulyEmpty()).toBe(false);
+			expect(hasKnownInstanceContent.value).toBe(false);
+		});
+
+		it('allows the empty state when agents are disabled', () => {
+			settingsStoreState.isAgentsEnabled = false;
+			agentListStoreState.totalCount = 2;
+			const { isTrulyEmpty, hasKnownInstanceContent } = useEmptyStateDetection();
+
+			expect(isTrulyEmpty()).toBe(true);
+			expect(hasKnownInstanceContent.value).toBe(false);
+		});
+
 		it('should return true when state is truly empty', () => {
 			const { isTrulyEmpty } = useEmptyStateDetection();
 			const route = mockRoute();
 
 			expect(isTrulyEmpty(route)).toBe(true);
+		});
+
+		it('should return false on the shared page', () => {
+			projectPagesState.isSharedSubPage = true;
+			const { isTrulyEmpty } = useEmptyStateDetection();
+
+			expect(isTrulyEmpty(mockRoute())).toBe(false);
 		});
 
 		it('should return false when in a specific folder', () => {

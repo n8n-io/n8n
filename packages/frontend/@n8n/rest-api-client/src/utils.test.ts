@@ -1,8 +1,16 @@
+import { N8N_CLIENT_EDITOR_UI, N8N_CLIENT_HEADER } from '@n8n/constants';
+import { BaseError } from '@n8n/errors';
+
 import {
 	MfaRequiredError,
 	ResponseError,
 	STREAM_SEPARATOR,
+	get,
+	getFullApiResponse,
+	makePublicApiRequest,
+	makeRestApiRequest,
 	request,
+	requestResponse,
 	setUnauthorizedHandler,
 	streamRequest,
 } from './utils';
@@ -64,7 +72,175 @@ describe('request', () => {
 	});
 });
 
+describe('request headers', () => {
+	it('sends the headers from its config with the request', async () => {
+		axiosRequest.mockResolvedValueOnce({ data: {} });
+		const headers = { [N8N_CLIENT_HEADER]: N8N_CLIENT_EDITOR_UI };
+
+		await request({
+			method: 'GET',
+			baseURL: 'https://api.example.com',
+			endpoint: '/workflows',
+			headers,
+		});
+
+		expect(axiosRequest).toHaveBeenCalledWith(expect.objectContaining({ headers }));
+	});
+});
+
+describe('makePublicApiRequest', () => {
+	it('sends the context headers with the public API base URL', async () => {
+		axiosRequest.mockResolvedValueOnce({ data: { id: 'workflow-1' } });
+		const headers = { [N8N_CLIENT_HEADER]: N8N_CLIENT_EDITOR_UI };
+
+		const result = await makePublicApiRequest(
+			{ baseUrl: 'https://api.example.com/api/v1', headers },
+			'GET',
+			'/workflows',
+		);
+
+		expect(result).toEqual({ id: 'workflow-1' });
+		expect(axiosRequest).toHaveBeenCalledWith(
+			expect.objectContaining({
+				baseURL: 'https://api.example.com/api/v1',
+				url: '/workflows',
+				headers,
+			}),
+		);
+	});
+});
+
+describe('makeRestApiRequest', () => {
+	it('sends the editor UI client header on a same-origin REST API request', async () => {
+		axiosRequest.mockResolvedValueOnce({ data: { data: [] } });
+
+		await makeRestApiRequest({ baseUrl: '/rest', pushRef: 'push-ref' }, 'GET', '/workflows');
+
+		const sentHeaders = axiosRequest.mock.lastCall?.[0].headers;
+		expect(sentHeaders).toEqual(
+			expect.objectContaining({
+				'push-ref': 'push-ref',
+				[N8N_CLIENT_HEADER]: N8N_CLIENT_EDITOR_UI,
+			}),
+		);
+	});
+
+	it('does not send the editor UI client header to an external host', async () => {
+		axiosRequest.mockResolvedValueOnce({ data: { data: [] } });
+
+		await makeRestApiRequest(
+			{ baseUrl: 'https://api.example.com', pushRef: 'push-ref' },
+			'GET',
+			'/workflows',
+		);
+
+		const sentHeaders = axiosRequest.mock.lastCall?.[0].headers;
+		expect(sentHeaders).toEqual({ 'push-ref': 'push-ref' });
+	});
+});
+
+describe('same-origin client header', () => {
+	it('sends the editor UI client header on a full API response request', async () => {
+		axiosRequest.mockResolvedValueOnce({ data: { count: 0, data: [] } });
+
+		await getFullApiResponse({ baseUrl: '/rest', pushRef: 'push-ref' }, 'GET', '/workflows');
+
+		expect(axiosRequest.mock.lastCall?.[0].headers).toEqual(
+			expect.objectContaining({ [N8N_CLIENT_HEADER]: N8N_CLIENT_EDITOR_UI }),
+		);
+	});
+
+	it('sends the editor UI client header on a direct get call with a relative base URL', async () => {
+		axiosRequest.mockResolvedValueOnce({ data: {} });
+
+		await get('/rest', '/settings');
+
+		expect(axiosRequest.mock.lastCall?.[0].headers).toEqual(
+			expect.objectContaining({ [N8N_CLIENT_HEADER]: N8N_CLIENT_EDITOR_UI }),
+		);
+	});
+
+	it('does not mutate the headers object that the caller passed', async () => {
+		axiosRequest.mockResolvedValueOnce({ data: {} });
+		const headers = { 'push-ref': 'push-ref' };
+
+		await request({ method: 'GET', baseURL: '/rest', endpoint: '/settings', headers });
+
+		expect(headers).toEqual({ 'push-ref': 'push-ref' });
+	});
+});
+
+describe('requestResponse', () => {
+	afterEach(() => {
+		setUnauthorizedHandler(() => {});
+	});
+
+	const baseConfig = {
+		method: 'GET' as const,
+		baseURL: 'https://api.example.com',
+		endpoint: '/export',
+	};
+
+	it('returns the whole response and passes the response type to axios', async () => {
+		const blob = new Blob(['a,b\r\n']);
+		const response = { data: blob, headers: { 'content-disposition': 'attachment' }, status: 200 };
+		axiosRequest.mockResolvedValueOnce(response);
+
+		const result = await requestResponse({ ...baseConfig, responseType: 'blob' });
+
+		expect(result).toBe(response);
+		expect(axiosRequest).toHaveBeenCalledWith(expect.objectContaining({ responseType: 'blob' }));
+	});
+
+	/** A JSON error body as a Blob. jsdom's Blob has no `text()`, which every browser has. */
+	function jsonBlob(body: object): Blob {
+		const text = JSON.stringify(body);
+		const blob = new Blob([text]);
+		Object.defineProperty(blob, 'text', { value: async () => text });
+		return blob;
+	}
+
+	it('reads a blob error body, so an MFA-required 401 on a blob request is still recognised', async () => {
+		axiosRequest.mockRejectedValueOnce({
+			response: { status: 401, data: jsonBlob({ message: 'Unauthorized', mfaRequired: true }) },
+		});
+		const handler = vi.fn();
+		setUnauthorizedHandler(handler);
+
+		await expect(requestResponse({ ...baseConfig, responseType: 'blob' })).rejects.toThrow(
+			MfaRequiredError,
+		);
+
+		expect(handler).not.toHaveBeenCalled();
+	});
+
+	it('throws the server message from a blob error body', async () => {
+		axiosRequest.mockRejectedValueOnce({
+			response: { status: 403, data: jsonBlob({ message: 'Forbidden' }) },
+		});
+
+		await expect(requestResponse({ ...baseConfig, responseType: 'blob' })).rejects.toMatchObject({
+			message: 'Forbidden',
+			httpStatusCode: 403,
+		});
+	});
+});
+
 describe('streamRequest', () => {
+	it('sends the editor client header on a same-origin stream request', async () => {
+		const mockFetch = vi.fn().mockResolvedValue({ ok: true, body: null });
+		global.fetch = mockFetch;
+
+		await streamRequest({ baseUrl: '/rest', pushRef: '' }, '/data', { key: 'value' });
+
+		expect(mockFetch).toHaveBeenCalledWith(
+			'/rest/data',
+			expect.objectContaining({
+				headers: expect.objectContaining({ [N8N_CLIENT_HEADER]: N8N_CLIENT_EDITOR_UI }),
+			}),
+		);
+	});
+
 	it('should stream data from the API endpoint', async () => {
 		const encoder = new TextEncoder();
 		const mockResponse = new ReadableStream({
@@ -347,5 +523,51 @@ describe('streamRequest', () => {
 
 		expect(onDoneMock).toHaveBeenCalledTimes(1);
 		expect(onErrorMock).not.toHaveBeenCalled();
+	});
+});
+
+describe('ResponseError', () => {
+	it('is a BaseError with the response fields', () => {
+		const error = new ResponseError('Not found', {
+			errorCode: 4040,
+			httpStatusCode: 404,
+			stack: 'server stack',
+			meta: { url: 'https://example.com' },
+			hint: 'Check the ID',
+		});
+
+		expect(error).toBeInstanceOf(Error);
+		expect(error).toBeInstanceOf(BaseError);
+		expect(error.name).toBe('ResponseError');
+		expect(error.message).toBe('Not found');
+		expect(error.errorCode).toBe(4040);
+		expect(error.httpStatusCode).toBe(404);
+		expect(error.serverStackTrace).toBe('server stack');
+		expect(error.stack).not.toBe('server stack');
+		expect(error.meta).toEqual({ url: 'https://example.com' });
+		expect(error.hint).toBe('Check the ID');
+		expect(error.level).toBe('error');
+		expect(error.description).toBeUndefined();
+	});
+
+	it('leaves the optional fields undefined when they are not given', () => {
+		const error = new ResponseError('Failed');
+
+		expect(error.errorCode).toBeUndefined();
+		expect(error.httpStatusCode).toBeUndefined();
+		expect(error.serverStackTrace).toBeUndefined();
+		expect(error.meta).toBeUndefined();
+		expect(error.hint).toBeUndefined();
+	});
+
+	it('keeps its name when the class name is changed by minification', () => {
+		const originalName = Object.getOwnPropertyDescriptor(ResponseError, 'name');
+		Object.defineProperty(ResponseError, 'name', { value: 'e', configurable: true });
+
+		try {
+			expect(new ResponseError('Failed').name).toBe('ResponseError');
+		} finally {
+			if (originalName) Object.defineProperty(ResponseError, 'name', originalName);
+		}
 	});
 });

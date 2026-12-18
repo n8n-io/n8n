@@ -1,4 +1,5 @@
 import {
+	ChangeUserLocalePublicDto,
 	CreateUsersPublicDto,
 	DeleteUserQueryPublicDto,
 	GetUserQueryDto,
@@ -10,17 +11,22 @@ import {
 	userIdentifierParamSchema,
 	userUuidParamSchema,
 } from '@n8n/api-types';
-import type { AuthenticatedRequest, User } from '@n8n/db';
+import { EventService } from '@n8n/backend-services';
+import { GlobalConfig } from '@n8n/config';
+import { isPerson, type User } from '@n8n/db';
 import {
 	ApiDescription,
 	ApiErrorResponse,
+	ApiHidden,
 	ApiKeyScope,
 	ApiResponse,
 	ApiSummary,
 	ApiTags,
 	Body,
 	Delete,
+	EnabledWhen,
 	Get,
+	GlobalScope,
 	Licensed,
 	Param,
 	Patch,
@@ -29,25 +35,38 @@ import {
 	Query,
 	RequiresUserQuota,
 } from '@n8n/decorators';
+import { Container } from '@n8n/di';
 import type { Response } from 'express';
 import pick from 'lodash/pick';
 
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
-import { EventService } from '@/events/event.service';
+import { NotFoundError } from '@n8n/errors';
 import {
 	encodeNextCursor,
 	resolveOffsetPagination,
 } from '@/public-api/v1/shared/services/pagination.service';
 import { ProjectService } from '@/services/project.service.ee';
 import { UserService } from '@/services/user.service';
+import type { PublicApiRequest } from '@/public-api/public-api-client';
 
 const tags = ['User'];
 
 const userProperties = ['id', 'email', 'firstName', 'lastName', 'isPending', 'mfaEnabled'] as const;
 
 function toPublicApiUser(user: User, options?: { includeRole: boolean }): UserPublicDto {
+	const { id } = user;
+	// A service account has no email, no name and no MFA, and never waits for an invite.
+	const fields = isPerson(user)
+		? pick(user, ...userProperties)
+		: {
+				id,
+				email: null,
+				firstName: null,
+				lastName: null,
+				isPending: false,
+				mfaEnabled: false,
+			};
 	const publicApiUser = {
-		...pick(user, ...userProperties),
+		...fields,
 		createdAt: user.createdAt.toISOString(),
 		updatedAt: user.updatedAt.toISOString(),
 	};
@@ -72,7 +91,7 @@ export class UsersPublicController {
 	@ApiResponse(200, UserListPublicDto)
 	@ApiErrorResponse(404, { description: 'The given `projectId` does not exist.' })
 	async getUsers(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Query query: ListUsersQueryDto,
 	): Promise<UserListPublicDto> {
@@ -93,7 +112,7 @@ export class UsersPublicController {
 
 		this.eventService.emit('user-retrieved-all-users', {
 			userId: req.user.id,
-			publicApi: true,
+			publicApi: req.publicApiClient,
 		});
 
 		return {
@@ -111,7 +130,7 @@ export class UsersPublicController {
 	@ApiResponse(200, UserPublicDto)
 	@ApiErrorResponse(404, { description: 'No user with that ID or email.' })
 	async getUser(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Param('userId', userIdentifierParamSchema) userId: string,
 		@Query query: GetUserQueryDto,
@@ -125,7 +144,7 @@ export class UsersPublicController {
 
 		this.eventService.emit('user-retrieved-user', {
 			userId: req.user.id,
-			publicApi: true,
+			publicApi: req.publicApiClient,
 		});
 
 		return toPublicApiUser(user, { includeRole });
@@ -138,11 +157,11 @@ export class UsersPublicController {
 	@ApiTags(tags)
 	@ApiResponse(201, InvitedUsersPublicDto)
 	async createUser(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Body body: CreateUsersPublicDto,
 	): Promise<InvitedUsersPublicDto> {
-		return await this.userService.inviteUser(req.user, body);
+		return await this.userService.inviteUser(req.user, body, req.publicApiClient, req.ctx);
 	}
 
 	@Delete('/:userId')
@@ -153,12 +172,18 @@ export class UsersPublicController {
 	@ApiResponse(204)
 	@ApiErrorResponse(404)
 	async deleteUser(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Param('userId', userUuidParamSchema) userId: string,
 		@Query query: DeleteUserQueryPublicDto,
 	): Promise<void> {
-		await this.userService.deleteUser(req.user, userId, query.transferId);
+		await this.userService.deleteUser(
+			req.user,
+			userId,
+			query.transferId,
+			req.publicApiClient,
+			req.ctx,
+		);
 	}
 
 	@Patch('/:userId/role')
@@ -170,11 +195,32 @@ export class UsersPublicController {
 	@ApiResponse(204)
 	@ApiErrorResponse(404)
 	async changeRole(
-		req: AuthenticatedRequest,
+		req: PublicApiRequest,
 		_res: Response,
 		@Param('userId', userUuidParamSchema) userId: string,
 		@Body body: RoleChangeRequestDto,
 	): Promise<void> {
-		await this.userService.changeGlobalRole(req.user, userId, body);
+		await this.userService.changeGlobalRole(req.user, userId, body, req.publicApiClient);
+	}
+
+	@Patch('/:userId/locale')
+	@EnabledWhen(() => Container.get(GlobalConfig).canvasOnly.enabled)
+	@ApiHidden()
+	@ApiKeyScope('user:changeLocale')
+	@GlobalScope('user:changeLocale')
+	@ApiSummary("Preview: Change a user's language")
+	@ApiDescription(
+		"**Preview** — breaking changes may still occur without major version bump.\n\nSets the UI language of a user. Works only with `N8N_CANVAS_ONLY=true`. Set `locale` to a language that the instance offers in its locales folder (`N8N_LOCALES_DIR`), or to `null` to show the instance's default language. A language that is not available is rejected with 400.",
+	)
+	@ApiTags(tags)
+	@ApiResponse(204)
+	@ApiErrorResponse(404)
+	async changeLocale(
+		_req: PublicApiRequest,
+		_res: Response,
+		@Param('userId', userUuidParamSchema) userId: string,
+		@Body body: ChangeUserLocalePublicDto,
+	): Promise<void> {
+		await this.userService.changeLocale(userId, body.locale);
 	}
 }

@@ -26,8 +26,7 @@ import {
 } from '@n8n/decorators';
 import type { Response } from 'express';
 
-import { ConflictError } from '@/errors/response-errors/conflict.error';
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
+import { ConflictError, NotFoundError } from '@n8n/errors';
 import {
 	encodeNextCursor,
 	resolveOffsetPagination,
@@ -95,8 +94,8 @@ export class TagsPublicController {
 
 	@Get('/:tagId')
 	@ApiKeyScope('tag:read')
-	@ApiSummary('Retrieves a tag')
-	@ApiDescription('Retrieves a tag.')
+	@ApiSummary('Retrieve a tag')
+	@ApiDescription('Retrieve a tag.')
 	@ApiTags(tags)
 	@ApiResponse(200, TagPublicDto)
 	@ApiErrorResponse(404)
@@ -156,7 +155,7 @@ export class TagsPublicController {
 	@Delete('/:tagId')
 	@ApiKeyScope('tag:delete')
 	@ApiSummary('Delete a tag')
-	@ApiDescription('Deletes a tag.')
+	@ApiDescription('Delete a tag.')
 	@ApiTags(tags)
 	@ApiResponse(200, TagPublicDto)
 	@ApiErrorResponse(404)

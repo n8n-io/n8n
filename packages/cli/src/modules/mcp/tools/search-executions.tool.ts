@@ -1,16 +1,16 @@
+import type { TelemetryProxy } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { ExecutionStatusList, WorkflowExecuteModeList, type ExecutionStatus } from 'n8n-workflow';
 import z from 'zod';
 
 import { parseExecutionCursor } from '@/executions/execution-cursor';
 import type { ExecutionListService } from '@/executions/execution-list.service';
-import type { Telemetry } from '@/telemetry';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { WorkflowAccessError } from '../mcp.errors';
 import type { ToolDefinition, UserCalledMCPToolEventPayload } from '../mcp.types';
-import { createLimitSchema } from './schemas';
+import { createLimitSchema, isoDateTimeSchema } from './schemas';
 import { getMcpWorkflow } from './workflow-validation.utils';
 
 const MAX_RESULTS = 200;
@@ -21,14 +21,10 @@ const inputSchema = {
 		.array(z.enum(ExecutionStatusList))
 		.optional()
 		.describe('Filter by execution status(es)'),
-	startedAfter: z
-		.string()
-		.datetime({ offset: true })
+	startedAfter: isoDateTimeSchema({ offset: true })
 		.optional()
 		.describe('ISO 8601 timestamp — only return executions that started after this time'),
-	startedBefore: z
-		.string()
-		.datetime({ offset: true })
+	startedBefore: isoDateTimeSchema({ offset: true })
 		.optional()
 		.describe('ISO 8601 timestamp — only return executions that started before this time'),
 	limit: createLimitSchema(MAX_RESULTS),
@@ -72,7 +68,7 @@ export const createSearchExecutionsTool = (
 	user: User,
 	executionListService: ExecutionListService,
 	workflowFinderService: WorkflowFinderService,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 ): ToolDefinition<typeof inputSchema> => ({
 	name: 'search_workflow_executions',
 	config: {
@@ -113,11 +109,16 @@ export const createSearchExecutionsTool = (
 		try {
 			// Validate workflow access if workflowId is provided
 			if (workflowId) {
-				await getMcpWorkflow(workflowId, user, ['workflow:read'], workflowFinderService);
+				await getMcpWorkflow(
+					workflowId,
+					user,
+					['workflow:read', 'execution:read'],
+					workflowFinderService,
+				);
 			}
 
 			const safeLimit = Math.min(Math.max(1, limit), MAX_RESULTS);
-			const sharingOptions = await executionListService.buildSharingOptions('workflow:read');
+			const sharingOptions = await executionListService.buildSharingOptions('execution:read');
 			const parsedCursor = parseExecutionCursor(cursor);
 
 			const query = {
@@ -142,9 +143,18 @@ export const createSearchExecutionsTool = (
 				workflowId: execution.workflowId,
 				status: execution.status,
 				mode: execution.mode,
-				startedAt: execution.startedAt ?? null,
-				stoppedAt: execution.stoppedAt ?? null,
-				waitTill: execution.waitTill ?? null,
+				startedAt:
+					execution.startedAt instanceof Date
+						? execution.startedAt.toISOString()
+						: (execution.startedAt ?? null),
+				stoppedAt:
+					execution.stoppedAt instanceof Date
+						? execution.stoppedAt.toISOString()
+						: (execution.stoppedAt ?? null),
+				waitTill:
+					execution.waitTill instanceof Date
+						? execution.waitTill.toISOString()
+						: (execution.waitTill ?? null),
 			}));
 
 			const payload = { data, count, estimated, nextCursor };

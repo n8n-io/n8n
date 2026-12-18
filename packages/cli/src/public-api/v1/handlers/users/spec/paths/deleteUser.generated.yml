@@ -2,22 +2,23 @@ operationId: deleteUser
 tags:
   - User
 summary: Delete user
-description: Delete a user from your instance.
+description: |-
+  Delete a user from your instance.
+
+  Requires the `user:delete` API key scope.
 x-required-scope: user:delete
-x-eov-operation-id: unreachable
-x-eov-operation-handler: v1/handlers/decorator-routed.handler
-x-decorator-routed: true
 parameters:
   - schema:
       type: string
     required: true
-    description: The ID of the user.
+    description: The ID of the user
     name: userId
     in: path
   - schema:
       type: string
       description: ID of the project to transfer the deleted user's workflows and credentials to. Omit to delete those resources instead of transferring them.
     required: false
+    description: ID of the project to transfer the deleted user's workflows and credentials to. Omit to delete those resources instead of transferring them.
     name: transferId
     in: query
 responses:
@@ -31,3 +32,5 @@ responses:
     $ref: ../../../../shared/spec/responses/forbidden.yml
   '404':
     $ref: ../../../../shared/spec/responses/notFound.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

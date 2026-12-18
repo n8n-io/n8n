@@ -1,9 +1,9 @@
 import { ProjectRepository, UserRepository, WorkflowRepository } from '@n8n/db';
-import { Body, Delete, Get, Param, Post, RestController } from '@n8n/decorators';
+import { Delete, Get, Param, Post, RestController } from '@n8n/decorators';
 import type { Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 
-import { ForbiddenError } from '@/errors/response-errors/forbidden.error';
+import { BadRequestError, ForbiddenError } from '@n8n/errors';
 
 import { InstanceAiMemoryService } from './instance-ai-memory.service';
 import { InstanceAiService } from './instance-ai.service';
@@ -48,11 +48,18 @@ export class InstanceAiTestController {
 		return { idle: !this.instanceAiService.hasRunningWorkForTest() };
 	}
 
+	// Read req.body: @Body only parses a Zod DTO class and gives nothing for a plain type.
 	@Post('/test/background-timeout/start', { skipAuth: true })
-	async startBackgroundTimeoutSimulation(@Body payload: { userId: string; threadId?: string }) {
+	async startBackgroundTimeoutSimulation(req: Request) {
 		this.assertTraceReplayEnabled();
-		const threadId = payload.threadId ?? uuidv4();
-		const user = await this.userRepo.findOneByOrFail({ id: payload.userId });
+		const { userId, threadId: requestedThreadId } = req.body as {
+			userId?: string;
+			threadId?: string;
+		};
+		// TypeORM ignores an undefined where value, so a missing id returns any user.
+		if (!userId) throw new BadRequestError('userId is required');
+		const threadId = requestedThreadId ?? uuidv4();
+		const user = await this.userRepo.findOneByOrFail({ id: userId });
 		const personalProject = await this.projectRepo.getPersonalProjectForUserOrFail(user.id);
 
 		await this.memoryService.ensureThread(user.id, threadId, personalProject.id, {
@@ -63,9 +70,10 @@ export class InstanceAiTestController {
 	}
 
 	@Post('/test/liveness-sweep', { skipAuth: true })
-	async runLivenessSweep(@Body payload: { now?: number } = {}) {
+	async runLivenessSweep(req: Request) {
 		this.assertTraceReplayEnabled();
-		await this.instanceAiService.runLivenessSweepForTest(payload.now);
+		const { now } = (req.body ?? {}) as { now?: number };
+		await this.instanceAiService.runLivenessSweepForTest(now);
 		return { ok: true };
 	}
 

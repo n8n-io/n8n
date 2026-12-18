@@ -11,6 +11,7 @@ import { z } from 'zod';
 
 import {
 	buildWorkflowViaMcp,
+	isolatedClaudeAuthError,
 	stageMcpConfigFromClaudeJson,
 	uniqueProjectScopes,
 } from './mcp-builder';
@@ -296,7 +297,7 @@ const testCaseSchema = z
 		// enum and the array (multi-line) `text` form is normalized as in the harness.
 		conversation: z.array(ConversationTurnSchema).min(1),
 	})
-	.passthrough();
+	.loose();
 
 async function buildOne(
 	slug: string,
@@ -412,7 +413,7 @@ function discoverSlugs(workflowDir: string): string[] {
 		.sort();
 }
 
-const tierDatasetsSchema = z.object({ datasets: z.array(z.string()).optional() }).passthrough();
+const tierDatasetsSchema = z.object({ datasets: z.array(z.string()).optional() }).loose();
 
 /** A test case's `datasets`, defaulting to the shared eval default when absent — mirrors the loader schema. */
 function readDatasets(workflowDir: string, slug: string): string[] {
@@ -461,6 +462,8 @@ async function main(): Promise<void> {
 	if (args.buildCwd && !existsSync(args.buildCwd)) {
 		throw new Error(`--build-cwd directory does not exist: ${args.buildCwd}`);
 	}
+	const authError = isolatedClaudeAuthError(args.buildCwd);
+	if (authError) throw new Error(authError);
 
 	// Resolve slug -> conversation from the chosen source. Disk reads --workflow-dir
 	// (positional slugs or discovered), langtracer pulls a suite over MCP; both feed

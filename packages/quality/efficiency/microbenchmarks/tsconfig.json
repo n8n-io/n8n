@@ -1,0 +1,10 @@
+{
+	"extends": "@n8n/typescript-config/tsconfig.common.go.json",
+	"compilerOptions": {
+		"module": "esnext",
+		"moduleResolution": "bundler",
+		"types": ["node"]
+	},
+	"include": ["benchmarks/**/*.ts"],
+	"exclude": ["**/dist/**/*", "**/node_modules/**/*"]
+}

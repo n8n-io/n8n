@@ -15,7 +15,9 @@ const SUPPORTED_TRIGGER_TYPES = new Set<string>(SUPPORTED_WORKFLOW_TOOL_TRIGGERS
  * sync prevents the UI from offering bindings for a trigger the runtime
  * ignores (e.g. an Execute Workflow Trigger placed after a Chat Trigger).
  */
-export function detectWorkflowToolTrigger(workflow: IWorkflowDb | undefined): INode | undefined {
+export function detectWorkflowToolTrigger(
+	workflow: Pick<IWorkflowDb, 'nodes'> | undefined,
+): INode | undefined {
 	if (!workflow) return undefined;
 	return (workflow.nodes ?? []).find((node) => SUPPORTED_TRIGGER_TYPES.has(node.type));
 }
@@ -34,10 +36,10 @@ export function listWorkflowToolInputFields(
 	if (!trigger || trigger.type !== EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE) return [];
 
 	const params = trigger.parameters ?? {};
-	// Mirror the runtime fallback `getNodeParameter(INPUT_SOURCE, 0, PASSTHROUGH)`:
-	// absent inputSource (legacy / imported triggers) means passthrough, so no
-	// field bindings are offered.
-	const inputSource = (params.inputSource as string | undefined) ?? 'passthrough';
+	// Saved nodes can omit defaults. Field definitions are the default from version 1.1.
+	const defaultInputSource = trigger.typeVersion >= 1.1 ? 'workflowInputs' : 'passthrough';
+	const inputSource =
+		typeof params.inputSource === 'string' ? params.inputSource : defaultInputSource;
 
 	if (inputSource === 'passthrough') return [];
 

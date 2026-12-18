@@ -1,7 +1,15 @@
-import { ExpressionError } from 'n8n-workflow';
+import {
+	ExpressionEngineError,
+	ExpressionError,
+	createRunExecutionData,
+	type ExecutionError,
+} from 'n8n-workflow';
 import {
 	completeExpressionSyntax,
+	getExpressionErrorMessage,
 	getExternalSecretPreview,
+	getResolvableState,
+	isPairedItemNotOnBranchError,
 	shouldConvertToExpression,
 	removeExpressionPrefix,
 	stringifyExpressionResult,
@@ -10,6 +18,63 @@ import {
 import { executionRetryMessage } from '@/features/execution/executions/executions.utils';
 
 describe('Utils: Expressions', () => {
+	describe('isPairedItemNotOnBranchError()', () => {
+		it('should return true for a not-on-branch expression error', () => {
+			const error = new ExpressionError('error message', { type: 'paired_item_not_on_branch' });
+			expect(isPairedItemNotOnBranchError(error)).toBe(true);
+		});
+
+		it('should return false for other paired item errors', () => {
+			const error = new ExpressionError('error message', { type: 'paired_item_no_connection' });
+			expect(isPairedItemNotOnBranchError(error)).toBe(false);
+		});
+
+		it('should return false for errors that are not expression errors', () => {
+			expect(isPairedItemNotOnBranchError(new Error('error message'))).toBe(false);
+		});
+	});
+
+	describe('getResolvableState()', () => {
+		it('should return pending when the expression engine did not start', () => {
+			expect(getResolvableState(new ExpressionEngineError({ reason: 'not_started' }))).toBe(
+				'pending',
+			);
+		});
+
+		it('should return invalid when the expression engine stops an evaluation at a limit', () => {
+			expect(getResolvableState(new ExpressionEngineError({ cause: new Error('timeout') }))).toBe(
+				'invalid',
+			);
+		});
+
+		it('should return invalid for regular expression errors', () => {
+			expect(getResolvableState(new Error('invalid syntax'))).toBe('invalid');
+		});
+	});
+
+	describe('getExpressionErrorMessage()', () => {
+		it('should name the node that is on another branch', () => {
+			const error = new ExpressionError('error message', {
+				type: 'paired_item_not_on_branch',
+				functionality: 'pairedItem',
+				nodeCause: 'out3',
+			});
+			expect(getExpressionErrorMessage(error, {})).toBe('‘out3’ is on another branch');
+		});
+
+		it('should report that preview is not available when the expression engine did not start', () => {
+			expect(
+				getExpressionErrorMessage(new ExpressionEngineError({ reason: 'not_started' }), {}),
+			).toBe('Preview not available');
+		});
+
+		it('should keep the error message for evaluation failures from the expression engine', () => {
+			expect(
+				getExpressionErrorMessage(new ExpressionEngineError({ cause: new Error('timeout') }), {}),
+			).toBe('The expression engine did not complete the evaluation');
+		});
+	});
+
 	describe('getExternalSecretPreview()', () => {
 		const secrets = {
 			vault: {
@@ -92,6 +157,46 @@ describe('Utils: Expressions', () => {
 					{},
 				),
 			).toEqual('[ERROR: No input connected]');
+		});
+
+		it('should name the node when it is not on the item branch', () => {
+			expect(
+				stringifyExpressionResult(
+					{
+						ok: false,
+						error: new ExpressionError('error message', {
+							type: 'paired_item_not_on_branch',
+							functionality: 'pairedItem',
+							nodeCause: 'out2',
+						}),
+					},
+					{},
+				),
+			).toEqual('[ERROR: ‘out2’ is on another branch]');
+		});
+
+		it('should return preview not available without an error prefix when the engine did not start', () => {
+			expect(
+				stringifyExpressionResult(
+					{
+						ok: false,
+						error: new ExpressionEngineError({ reason: 'not_started' }),
+					},
+					{},
+				),
+			).toEqual('[Preview not available]');
+		});
+
+		it('should return an error prefix when the expression engine stops an evaluation', () => {
+			expect(
+				stringifyExpressionResult(
+					{
+						ok: false,
+						error: new ExpressionEngineError({ cause: new Error('timeout') }),
+					},
+					{},
+				),
+			).toEqual('[ERROR: The expression engine did not complete the evaluation]');
 		});
 
 		it('should return empty string when result is null', () => {
@@ -177,50 +282,73 @@ describe('Utils: Expressions', () => {
 	});
 
 	describe('executionRetryMessage', () => {
+		const policyMessage = 'Credential type "postgresDb" is blocked by an instance policy';
+		const error = { name: 'NodeOperationError', message: policyMessage } as ExecutionError;
+
 		it('returns success message for success status', () => {
-			expect(executionRetryMessage('success')).toEqual({
+			expect(executionRetryMessage({ status: 'success' })).toEqual({
 				title: 'Retry successful',
 				type: 'success',
 			});
 		});
 
 		it('returns info message for waiting status', () => {
-			expect(executionRetryMessage('waiting')).toEqual({
+			expect(executionRetryMessage({ status: 'waiting' })).toEqual({
 				title: 'Retry waiting',
 				type: 'info',
 			});
 		});
 
 		it('returns info message for running status', () => {
-			expect(executionRetryMessage('running')).toEqual({
+			expect(executionRetryMessage({ status: 'running' })).toEqual({
 				title: 'Retry running',
 				type: 'info',
 			});
 		});
 
 		it('returns error message for crashed status', () => {
-			expect(executionRetryMessage('crashed')).toEqual({
+			expect(executionRetryMessage({ status: 'crashed' })).toEqual({
 				title: 'Retry crashed',
 				type: 'error',
 			});
 		});
 
 		it('returns error message for canceled status', () => {
-			expect(executionRetryMessage('canceled')).toEqual({
+			expect(executionRetryMessage({ status: 'canceled' })).toEqual({
 				title: 'Retry canceled',
 				type: 'error',
 			});
 		});
 
 		it('returns error message for error status', () => {
-			expect(executionRetryMessage('error')).toEqual({
+			expect(executionRetryMessage({ status: 'error' })).toEqual({
+				title: 'Retry unsuccessful',
+				type: 'error',
+			});
+		});
+
+		it('names the error of the retried run for error status', () => {
+			expect(
+				executionRetryMessage({
+					status: 'error',
+					data: createRunExecutionData({ resultData: { error, lastNodeExecuted: 'Postgres' } }),
+				}),
+			).toEqual({
+				title: 'Retry unsuccessful',
+				message: policyMessage,
+				type: 'error',
+			});
+		});
+
+		it('returns no message for error status when the run has no error', () => {
+			expect(executionRetryMessage({ status: 'error', data: createRunExecutionData() })).toEqual({
 				title: 'Retry unsuccessful',
 				type: 'error',
 			});
 		});
 
 		it('returns undefined for an unknown status', () => {
-			expect(executionRetryMessage('unknown')).toBeUndefined();
+			expect(executionRetryMessage({ status: 'unknown' })).toBeUndefined();
 		});
 	});
 });

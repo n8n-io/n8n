@@ -6,11 +6,12 @@ import {
 	DbLock,
 	DbLockService,
 	SettingsRepository,
+	TransactionRunner,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 import { sleep } from '@n8n/utils/sleep';
-import { OperationalError } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 import { randomUUID } from 'node:crypto';
 
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
@@ -88,11 +89,14 @@ describe('DbLockService', () => {
 			const settingsKey = `test.atomic-settings.${randomUUID()}`;
 
 			// The credential writes are sealed; with no check registered, enforcement clears.
-			const policyCleared = await Container.get(PolicyEnforcementService).enforceCredentialSave({
-				credential: { id: null, type: 'openAiApi' },
-				storedCredential: null,
-				projectId: null,
-			});
+			const policyCleared = await Container.get(PolicyEnforcementService).enforceCredentialSave(
+				{
+					credential: { id: null, type: 'openAiApi' },
+					storedCredential: null,
+					projectId: null,
+				},
+				{ kind: 'system', reason: 'integration' },
+			);
 
 			await expect(
 				dbLockService.withLockContext(DbLock.TEST, async (ctx) => {
@@ -130,11 +134,14 @@ describe('DbLockService', () => {
 				}),
 			);
 			const settingsKey = `test.atomic-settings.${randomUUID()}`;
-			const policyCleared = await Container.get(PolicyEnforcementService).enforceCredentialSave({
-				credential: { id: credential.id, type: credential.type },
-				storedCredential: { id: credential.id, type: credential.type },
-				projectId: null,
-			});
+			const policyCleared = await Container.get(PolicyEnforcementService).enforceCredentialSave(
+				{
+					credential: { id: credential.id, type: credential.type },
+					storedCredential: { id: credential.id, type: credential.type },
+					projectId: null,
+				},
+				{ kind: 'system', reason: 'integration' },
+			);
 
 			await expect(
 				dbLockService.withLockContext(DbLock.TEST, async (ctx) => {
@@ -158,6 +165,46 @@ describe('DbLockService', () => {
 				data: 'old-encrypted',
 			});
 			expect(await settingsRepository.findByKey(settingsKey)).toBeNull();
+		});
+	});
+
+	describe('lockInTransaction (Postgres)', () => {
+		// Tries the lock on the separate connection, so the answer does not wait for the lock.
+		const isLockFreeElsewhere = async () =>
+			await holdLockDs.manager.transaction(async (tx) => {
+				const [row]: Array<{ locked: boolean }> = await tx.query(
+					'SELECT pg_try_advisory_xact_lock($1) AS locked',
+					[DbLock.TEST],
+				);
+				return row.locked;
+			});
+
+		it('holds the lock until the caller transaction commits', async () => {
+			if (!isPostgres) return;
+
+			const freeWhileHeld = await Container.get(TransactionRunner).run({}, async (ctx) => {
+				await dbLockService.lockInTransaction(DbLock.TEST, ctx);
+				return await isLockFreeElsewhere();
+			});
+
+			expect(freeWhileHeld).toBe(false);
+			expect(await isLockFreeElsewhere()).toBe(true);
+		});
+
+		it('releases the lock when the caller transaction rolls back', async () => {
+			if (!isPostgres) return;
+			let freeWhileHeld: boolean | undefined;
+
+			await expect(
+				Container.get(TransactionRunner).run({}, async (ctx) => {
+					await dbLockService.lockInTransaction(DbLock.TEST, ctx);
+					freeWhileHeld = await isLockFreeElsewhere();
+					throw new Error('Caller failed');
+				}),
+			).rejects.toThrow('Caller failed');
+
+			expect(freeWhileHeld).toBe(false);
+			expect(await isLockFreeElsewhere()).toBe(true);
 		});
 	});
 

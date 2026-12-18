@@ -3,15 +3,18 @@ import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vu
 import { computed } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { N8nIconButton } from '@n8n/design-system';
-import { getRectOfNodes } from '@vue-flow/core';
-import type { GraphNode } from '@vue-flow/core';
+import { getNodesBounds } from '@xyflow/vue';
 
 import { useVueFlowTransformPaneTeleport } from '../../../composables/useVueFlowTransformPaneTeleport';
 import { useCanvasNodeGroupActions } from '../../../composables/useCanvasNodeGroupActions';
+import { isStickyCanvasNode } from '../../../composables/useCanvasLayout.guards';
 import { useSelectionValidation } from '@/app/composables/useSelectionValidation';
 import { useIsNodeContextEnabled } from '@/features/ai/instanceAi/composables/useIsNodeContextEnabled';
-import { useSettingsStore } from '@n8n/stores/settings.store';
-import type { BoundingBox } from '../../../canvas.types';
+import type {
+	BoundingBox,
+	CanvasLayoutNode,
+	CanvasNodeOrGroup,
+} from '@/features/workflows/canvas/canvas.types';
 
 const TOOLBAR_OFFSET_PX = 12;
 const GROUP_NODES_SHORTCUT = { metaKey: true, keys: ['G'] };
@@ -19,7 +22,7 @@ const EXTRACT_WORKFLOW_SHORTCUT = { altKey: true, keys: ['X'] };
 
 const props = withDefaults(
 	defineProps<{
-		selectedNodes: GraphNode[];
+		selectedNodes: CanvasLayoutNode[];
 		/**
 		 * Full visual bounds of the selection (group frames included). Keeps the
 		 * toolbar above the selection rectangle, which would otherwise cover it
@@ -35,9 +38,8 @@ const props = withDefaults(
 );
 
 const i18n = useI18n();
-const settingsStore = useSettingsStore();
 const { teleportTarget } = useVueFlowTransformPaneTeleport();
-const { isSelectionExtractable } = useSelectionValidation();
+const { isSelectionExtractable, isSubworkflowConversionDisabled } = useSelectionValidation();
 const { canGroup, groupSelection } = useCanvasNodeGroupActions(() => props.selectedNodes, {
 	readOnly: () => props.readOnly,
 });
@@ -54,15 +56,19 @@ const selectedNodeIds = computed(() => props.selectedNodes.map((node) => node.id
 const canExtractWorkflow = computed(
 	() =>
 		!props.readOnly &&
-		!settingsStore.isSubworkflowConversionDisabled &&
+		!isSubworkflowConversionDisabled() &&
 		isSelectionExtractable(selectedNodeIds.value).valid,
 );
 
 // Multi-select only: a single node's add-to-chat lives on its own hover
 // toolbar (CanvasNodeToolbar). Showing it here too would duplicate that button
-// and float the multi-selection toolbar over a lone node.
+// and float the multi-selection toolbar over a lone node. Sticky notes alone
+// give the Assistant no node context, as in the canvas context menu.
 const showAddToChat = computed(
-	() => isNodeContextEnabled.value && selectedNodeIds.value.length > 1,
+	() =>
+		isNodeContextEnabled.value &&
+		selectedNodeIds.value.length > 1 &&
+		!props.selectedNodes.every(isStickyCanvasNode),
 );
 
 const isToolbarVisible = computed(
@@ -91,7 +97,7 @@ const extractWorkflowLabel = computed(() =>
 );
 
 const position = computed(() => {
-	const rect = props.selectionBounds ?? getRectOfNodes(props.selectedNodes);
+	const rect = props.selectionBounds ?? getNodesBounds<CanvasNodeOrGroup>(props.selectedNodes);
 	return {
 		left: rect.x + rect.width / 2,
 		top: rect.y - TOOLBAR_OFFSET_PX,
@@ -128,7 +134,7 @@ function onExtractWorkflowClick() {
 				<N8nIconButton
 					size="small"
 					variant="ghost"
-					icon="group"
+					icon="group-filled"
 					icon-size="large"
 					data-test-id="canvas-selection-toolbar-group"
 					:aria-label="i18n.baseText('canvas.selection.toolbar.group')"
@@ -144,8 +150,8 @@ function onExtractWorkflowClick() {
 				<N8nIconButton
 					size="small"
 					variant="ghost"
-					icon="workflow"
-					icon-size="large"
+					icon="workflow-filled-12"
+					icon-size="small"
 					data-test-id="canvas-selection-toolbar-extract"
 					:aria-label="extractWorkflowLabel"
 					@click.stop="onExtractWorkflowClick"
@@ -155,7 +161,7 @@ function onExtractWorkflowClick() {
 				<N8nIconButton
 					size="small"
 					variant="ghost"
-					icon="sparkles"
+					icon="sparkles-filled"
 					icon-size="large"
 					data-test-id="canvas-selection-toolbar-add-to-chat"
 					:aria-label="addToChatLabel"

@@ -8,6 +8,7 @@ import { rateLimit as expressRateLimit } from 'express-rate-limit';
 import { ErrorReporter } from 'n8n-core';
 import * as a from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import {
 	type IncomingMessage,
 	STATUS_CODES,
@@ -18,6 +19,7 @@ import type { AddressInfo, Socket } from 'node:net';
 import { parse as parseUrl } from 'node:url';
 import { type WebSocket, Server as WSServer } from 'ws';
 
+import { setupSentryExpressErrorHandler } from '@/error-reporting/express-error-handler';
 import { bodyParser, rawBodyReader } from '@/middlewares';
 import { send } from '@/response-helper';
 import { TaskBrokerAuthController } from '@/task-runners/task-broker/auth/task-broker-auth.controller';
@@ -93,13 +95,13 @@ export class TaskBrokerServer {
 
 		this.setupWsServer();
 
-		if (!inTest) {
-			await this.setupErrorHandlers();
-		}
-
 		this.setupCommonMiddlewares();
 
 		this.configureRoutes();
+
+		if (!inTest && this.globalConfig.sentry.backendDsn) {
+			await setupSentryExpressErrorHandler(this.app);
+		}
 	}
 
 	async stop(): Promise<void> {
@@ -140,12 +142,9 @@ export class TaskBrokerServer {
 			}
 		});
 
-		await new Promise<void>((resolve) => {
-			a.ok(this.server);
-			this.server.listen(port, address, () => resolve());
-		});
+		await once(this.server.listen(port, address), 'listening');
 
-		this.logger.info(`n8n Task Broker ready on ${address}, port ${port}`);
+		this.logger.info(`n8n Task Broker ready on ${address}, port ${this.port}`);
 	}
 
 	/** Creates WebSocket server for handling upgrade requests */
@@ -161,16 +160,6 @@ export class TaskBrokerServer {
 		this.server.on('upgrade', this.handleUpgradeRequest);
 
 		this.taskBrokerWsServer.start();
-	}
-
-	private async setupErrorHandlers() {
-		const { app } = this;
-
-		// Augment errors sent to Sentry
-		if (this.globalConfig.sentry.backendDsn) {
-			const { setupExpressErrorHandler } = await import('@sentry/node');
-			setupExpressErrorHandler(app);
-		}
 	}
 
 	private setupCommonMiddlewares() {
@@ -267,12 +256,26 @@ export class TaskBrokerServer {
 				this.taskBrokerWsServer.add(runnerId, ws);
 			});
 		} catch (error) {
+			const requestPathname = this.getRequestPathname(request.url);
 			this.errorReporter.error(error, {
-				extra: { requestUrl: request.url },
+				extra: {
+					...(requestPathname !== undefined && { requestUrl: requestPathname }),
+				},
 			});
 			this.failUpgradeRequest(socket, 500);
 		}
 	};
+
+	private getRequestPathname(url: string | undefined): string | undefined {
+		if (!url) {
+			return undefined;
+		}
+		try {
+			return new URL(url, 'http://localhost').pathname;
+		} catch {
+			return undefined;
+		}
+	}
 
 	/**
 	 * Resolves the ID to register a connecting runner under.

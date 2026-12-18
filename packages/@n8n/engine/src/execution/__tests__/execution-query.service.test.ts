@@ -6,6 +6,7 @@ import type {
 	ExecutionViewStore,
 	ExecutionListItemView,
 	ExecutionView,
+	ExecutionProgressView,
 	ExecutionWithStepsView,
 	StepView,
 } from '../execution-view-store';
@@ -14,8 +15,11 @@ function makeViewStore(overrides: Partial<ExecutionViewStore> = {}): ExecutionVi
 	return {
 		listExecutionViews: vi.fn().mockResolvedValue([]),
 		countExecutionViews: vi.fn().mockResolvedValue(0),
+		countLiveExecutions: vi.fn(),
 		loadExecutionView: vi.fn(),
 		loadExecutionWithStepsView: vi.fn(),
+		loadLatestExecutionWithStepsView: vi.fn(),
+		loadExecutionProgressView: vi.fn(),
 		...overrides,
 	};
 }
@@ -84,6 +88,33 @@ describe('ExecutionQueryService', () => {
 		expect(viewStore.loadExecutionView).not.toHaveBeenCalled();
 	});
 
+	it('findLatestExecutionWithSteps reads the newest match and its steps in one call', async () => {
+		const execution = {
+			id: 'exec-1',
+			steps: [{ id: 'step-1' }] as StepView[],
+		} as ExecutionWithStepsView;
+		const viewStore = makeViewStore({
+			loadLatestExecutionWithStepsView: vi.fn().mockResolvedValue(execution),
+		});
+		const service = new ExecutionQueryService(viewStore);
+		const filter = { workflowIds: ['wf'], status: ['completed' as const] };
+
+		await expect(service.findLatestExecutionWithSteps(filter)).resolves.toBe(execution);
+		expect(viewStore.loadLatestExecutionWithStepsView).toHaveBeenCalledWith(filter);
+		expect(viewStore.listExecutionViews).not.toHaveBeenCalled();
+	});
+
+	it('findLatestExecutionWithSteps reports undefined when nothing matches', async () => {
+		const viewStore = makeViewStore({
+			loadLatestExecutionWithStepsView: vi.fn().mockResolvedValue(undefined),
+		});
+		const service = new ExecutionQueryService(viewStore);
+
+		await expect(
+			service.findLatestExecutionWithSteps({ workflowIds: ['wf'] }),
+		).resolves.toBeUndefined();
+	});
+
 	it('getExecutionWithSteps propagates ExecutionNotFoundError', async () => {
 		const viewStore = makeViewStore({
 			loadExecutionWithStepsView: vi.fn().mockRejectedValue(new ExecutionNotFoundError('exec-1')),
@@ -93,5 +124,21 @@ describe('ExecutionQueryService', () => {
 		await expect(service.getExecutionWithSteps('exec-1')).rejects.toBeInstanceOf(
 			ExecutionNotFoundError,
 		);
+	});
+
+	it('getExecutionProgress loads and returns the progress view', async () => {
+		const progress = {
+			id: 'exec-1',
+			steps: [],
+			subExecutions: [],
+		} as unknown as ExecutionProgressView;
+		const viewStore = makeViewStore({
+			loadExecutionProgressView: vi.fn().mockResolvedValue(progress),
+		});
+
+		await expect(new ExecutionQueryService(viewStore).getExecutionProgress('exec-1')).resolves.toBe(
+			progress,
+		);
+		expect(viewStore.loadExecutionProgressView).toHaveBeenCalledWith('exec-1');
 	});
 });

@@ -1,5 +1,6 @@
 <script lang="ts" setup>
-import { N8nCard, N8nLoading } from '@n8n/design-system';
+import { N8nCard } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 
 defineProps<{
 	loading: boolean;
@@ -45,7 +46,7 @@ defineProps<{
 	-webkit-box-orient: vertical;
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--md);
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 	overflow: hidden;
 	white-space: normal;
 }

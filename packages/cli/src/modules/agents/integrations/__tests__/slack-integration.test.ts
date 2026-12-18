@@ -1,17 +1,22 @@
 /* eslint-disable @typescript-eslint/unbound-method -- mock-based tests intentionally reference unbound methods */
 import type { AgentIntegrationConfig } from '@n8n/api-types';
-import type { Thread } from 'chat';
+import type { Author, Message, Thread } from 'chat';
 import { mock } from 'vitest-mock-extended';
 
-import { ConflictError } from '@/errors/response-errors/conflict.error';
+import { ConflictError } from '@n8n/errors';
 
 import type { AgentRepository } from '../../repositories/agent.repository';
-import type { AgentChatIntegrationContext } from '../agent-chat-integration';
+import type {
+	AgentChatIntegrationContext,
+	BridgeMessageContextParams,
+	EpisodicScopeContext,
+} from '../agent-chat-integration';
 import type { ChatInstance } from '../chat-integration.service';
 import { loadSlackAdapter } from '../esm-loader';
 import { SlackIntegration } from '../platforms/slack/slack-integration';
 
 vi.mock('../esm-loader', () => ({
+	loadChatSdk: async () => await import('chat'),
 	loadSlackAdapter: vi.fn(),
 }));
 
@@ -19,15 +24,19 @@ const mockedLoadSlackAdapter = vi.mocked(loadSlackAdapter);
 
 describe('SlackIntegration', () => {
 	let integration: SlackIntegration;
-	const createSlackAdapter = vi.fn();
+	const adapterConstructor = vi.fn();
 
-	beforeEach(() => {
-		integration = new SlackIntegration(mock<AgentRepository>());
-		createSlackAdapter.mockReset();
-		createSlackAdapter.mockReturnValue({ marker: 'adapter' });
+	beforeEach(async () => {
+		integration = new SlackIntegration(mock<AgentRepository>(), mock());
+		adapterConstructor.mockReset();
 		mockedLoadSlackAdapter.mockReset();
 		mockedLoadSlackAdapter.mockResolvedValue({
-			createSlackAdapter,
+			...(await import('@chat-adapter/slack')),
+			SlackAdapter: class {
+				constructor(config: unknown) {
+					adapterConstructor(config);
+				}
+			},
 		} as unknown as Awaited<ReturnType<typeof loadSlackAdapter>>);
 	});
 
@@ -65,9 +74,10 @@ describe('SlackIntegration', () => {
 			connectionContext({ type: 'slack', credentialId: 'credential-1' }),
 		);
 
-		expect(createSlackAdapter).toHaveBeenCalledWith({
+		expect(adapterConstructor).toHaveBeenCalledWith({
 			botToken: 'xoxb-token',
 			signingSecret: 'signing-secret',
+			nativeStreaming: false,
 			agentView: false,
 		});
 	});
@@ -81,10 +91,109 @@ describe('SlackIntegration', () => {
 			}),
 		);
 
-		expect(createSlackAdapter).toHaveBeenCalledWith({
+		expect(adapterConstructor).toHaveBeenCalledWith({
 			botToken: 'xoxb-token',
 			signingSecret: 'signing-secret',
+			nativeStreaming: false,
 			agentView: true,
+		});
+	});
+
+	describe('episodic ownership', () => {
+		const origin = {
+			type: 'slack',
+			workspaceId: 'T1',
+			conversationKind: 'channel',
+			channelId: 'C1',
+		} as const;
+
+		function context(overrides: Partial<EpisodicScopeContext> = {}): EpisodicScopeContext {
+			return {
+				agentId: 'agent-1',
+				credentialId: 'cred-1',
+				integrationType: 'slack',
+				threadId: 'slack:C1:1.2',
+				author: { id: 'U1', name: 'Alice' },
+				origin,
+				...overrides,
+			};
+		}
+
+		it.each([
+			{ kind: 'channel', owner: 'C1' },
+			{ kind: 'group', owner: 'C1' },
+			{ kind: 'dm', owner: 'U1' },
+		] as const)('reads and writes only the $kind owner', ({ kind, owner }) => {
+			const scopeId = `slack:agent-1:T1:${kind}:${owner}`;
+			expect(
+				integration.resolveEpisodicScope(
+					context({ origin: { ...origin, conversationKind: kind } }),
+				),
+			).toEqual({ writeScopeId: scopeId, readScopeIds: [scopeId] });
+		});
+
+		it.each(['channel', 'group'] as const)(
+			'keeps %s ownership across users, threads, credentials and names',
+			(conversationKind) => {
+				const first = context({ origin: { ...origin, conversationKind } });
+				const next = context({
+					author: { id: 'U2', name: 'Bob' },
+					threadId: 'slack:C1:9.9',
+					credentialId: 'cred-2',
+					origin: { ...origin, conversationKind, channelName: 'renamed' },
+				});
+				expect(integration.resolveEpisodicScope(next)).toEqual(
+					integration.resolveEpisodicScope(first),
+				);
+			},
+		);
+
+		it('keeps personal ownership across DM threads, channels and reconnects', () => {
+			const first = context({ origin: { ...origin, conversationKind: 'dm', channelId: 'D1' } });
+			const next = context({
+				credentialId: 'replacement',
+				threadId: 'slack:D2:9.9',
+				author: { id: 'U1', name: 'Renamed user' },
+				origin: { ...origin, conversationKind: 'dm', channelId: 'D2' },
+			});
+			expect(integration.resolveEpisodicScope(next)).toEqual(
+				integration.resolveEpisodicScope(first),
+			);
+		});
+
+		it.each([
+			{ agentId: '' },
+			{ integrationType: 'discord' },
+			{ origin: undefined },
+			{ origin: { ...origin, workspaceId: '' } },
+			{ origin: { ...origin, channelId: '' } },
+			{
+				origin: { ...origin, conversationKind: 'dm' },
+				author: { id: '', name: 'Alice' },
+			},
+			{
+				origin: { ...origin, conversationKind: 'dm' },
+				author: { id: 'unknown', name: 'Alice' },
+			},
+		] satisfies Partial<EpisodicScopeContext>[])(
+			'disables memory for unresolved identity %j',
+			(overrides) => {
+				expect(integration.resolveEpisodicScope(context(overrides))).toBeNull();
+			},
+		);
+
+		it('encodes scope components without delimiter collisions', () => {
+			expect(
+				integration.resolveEpisodicScope(
+					context({
+						agentId: 'agent:1',
+						origin: { ...origin, workspaceId: 'T:1', channelId: 'C:1' },
+					}),
+				),
+			).toEqual({
+				writeScopeId: 'slack:agent%3A1:T%3A1:channel:C%3A1',
+				readScopeIds: ['slack:agent%3A1:T%3A1:channel:C%3A1'],
+			});
 		});
 	});
 
@@ -101,6 +210,48 @@ describe('SlackIntegration', () => {
 		expect(subscribe).not.toHaveBeenCalled();
 	});
 
+	it('does not subscribe an outbound Slack thread with another platform’s config', async () => {
+		const thread = mock<Thread<unknown, unknown>>({ id: 'slack:C123:456' });
+
+		await integration.prepareSentThread(thread, { type: 'telegram', credentialId: 'credential-1' });
+
+		expect(thread.subscribe).not.toHaveBeenCalled();
+	});
+
+	it('denies inbound access when the config is missing or belongs to another platform', () => {
+		const author = mock<Author>({ userId: 'U123' });
+		expect(integration.isUserAllowed(author, undefined)).toBe(false);
+		expect(
+			integration.isUserAllowed(author, { type: 'telegram', credentialId: 'credential-1' }),
+		).toBe(false);
+		expect(integration.isUserAllowed(author, { type: 'slack', credentialId: 'credential-1' })).toBe(
+			true,
+		);
+	});
+
+	it('does not handle or subscribe to an inbound mention with another platform’s config', () => {
+		const params = {
+			integration: { type: 'telegram', credentialId: 'credential-1' } as const,
+			message: mock<Message<unknown>>({ isMention: true }),
+			thread: mock<Thread<unknown, unknown>>({ id: 'slack:C123:456' }),
+		};
+
+		expect(integration.shouldHandleInboundMessage(params)).toBe(false);
+		expect(integration.shouldSubscribeToNewMention(params)).toBe(false);
+	});
+
+	it('rejects another platform’s config before creating an adapter or execution context', async () => {
+		const config = { type: 'telegram', credentialId: 'credential-1' } as const;
+		const error = 'Agent integration received a config for a different platform';
+
+		await expect(integration.createAdapter(connectionContext(config))).rejects.toThrow(error);
+		await expect(
+			integration.createBridgeExecutionContext(
+				mock<BridgeMessageContextParams>({ integration: config }),
+			),
+		).rejects.toThrow(error);
+	});
+
 	it('keeps subscribing outbound threads for existing Slack integrations', async () => {
 		const subscribe = vi.fn();
 		const thread = { id: 'slack:D123:', subscribe } as unknown as Thread<unknown, unknown>;
@@ -113,12 +264,31 @@ describe('SlackIntegration', () => {
 		expect(subscribe).toHaveBeenCalledOnce();
 	});
 
+	it.each([
+		['slack:C_ALLOWED:123', 1],
+		['slack:C_OTHER:123', 0],
+		['slack:D123:123', 1],
+	] as const)('subscribes to sent thread %s only when permitted', async (id, calls) => {
+		const thread = mock<Thread<unknown, unknown>>({ id });
+
+		await integration.prepareSentThread(thread, {
+			type: 'slack',
+			credentialId: 'credential-1',
+			settings: {
+				messagingExperience: 'assistant',
+				chatAllowlist: [{ kind: 'conversation', id: 'C_ALLOWED', name: 'allowed-channel' }],
+			},
+		});
+
+		expect(thread.subscribe).toHaveBeenCalledTimes(calls);
+	});
+
 	it('rejects a credential already connected to another agent', async () => {
 		const agentRepository = mock<AgentRepository>();
 		agentRepository.findByIntegrationCredential.mockResolvedValue([
 			{ id: 'other-agent', name: 'Other Agent' },
 		] as never);
-		integration = new SlackIntegration(agentRepository);
+		integration = new SlackIntegration(agentRepository, mock());
 
 		await expect(
 			integration.onBeforeConnect({
@@ -211,24 +381,59 @@ describe('SlackIntegration', () => {
 		});
 	});
 
-	it('sets a thinking status and buffers resume responses for Slack actions', async () => {
-		const thread = {
+	it('falls back to typing when the resumed Slack conversation has no thread timestamp', async () => {
+		const thread = mock<Thread<unknown, unknown>>({
+			id: 'slack:D123:',
+			adapter: mock<Thread['adapter']>({
+				decodeThreadId: vi.fn().mockReturnValue({ channel: 'D123', threadTs: '' }),
+			}),
 			startTyping: vi.fn().mockResolvedValue(undefined),
-		};
+		});
 
 		const context = await integration.createResumeExecutionContext({
 			chat: {
 				getAdapter: vi.fn().mockReturnValue(undefined),
 			} as unknown as ChatInstance,
-			thread: thread as never,
+			thread,
 			logger: { warn: vi.fn() } as never,
 			agentId: 'agent-1',
 		});
 
-		expect(context.forceBuffered).toBe(true);
+		expect(context.forceBuffered).toBe(false);
 		expect(context.statusHandle).toBeUndefined();
 		expect(thread.startTyping).toHaveBeenCalledWith('Thinking...');
 	});
+
+	it.each(['C123', 'D123', 'G123'])(
+		'derives a resumable status handle from the Slack thread ID (%s)',
+		async (channel) => {
+			const threadTs = '1779466577.518139';
+			const decodeThreadId = vi.fn().mockReturnValue({ channel, threadTs });
+			const thread = mock<Thread<unknown, unknown>>({
+				id: `slack:${channel}:${threadTs}`,
+				adapter: mock<Thread['adapter']>({ decodeThreadId }),
+			});
+			const setAssistantStatus = vi.fn().mockResolvedValue(undefined);
+
+			const context = await integration.createResumeExecutionContext({
+				chat: mock<ChatInstance>({ getAdapter: () => ({ setAssistantStatus }) }),
+				thread,
+				logger: { warn: vi.fn() } as never,
+				agentId: 'agent-1',
+			});
+
+			expect(decodeThreadId).toHaveBeenCalledWith(thread.id);
+			expect(context.forceBuffered).toBe(false);
+			expect(context.statusHandle?.keepDuringResponse).toBe(true);
+			expect(context.statusHandle?.resumeAfterResponse).toBeTypeOf('function');
+			await context.statusHandle?.resumeAfterResponse?.();
+			expect(setAssistantStatus).toHaveBeenLastCalledWith(channel, threadTs, 'Thinking...', [
+				'Thinking...',
+			]);
+			await context.statusHandle?.clearBeforeResponse();
+			expect(setAssistantStatus).toHaveBeenLastCalledWith(channel, threadTs, '');
+		},
+	);
 
 	describe('getReplyExpectation', () => {
 		const platformAgentContext = { agentUserId: 'U_BOT' };
@@ -305,20 +510,29 @@ describe('SlackIntegration', () => {
 	});
 
 	describe('handleUnauthenticatedWebhook', () => {
+		const unauthenticatedWebhookContext = (body: unknown) => ({
+			agentId: 'agent-1',
+			method: 'POST',
+			query: {},
+			headers: {},
+			body,
+		});
+
 		it('echoes the challenge for a url_verification event', () => {
-			const result = integration.handleUnauthenticatedWebhook({
-				type: 'url_verification',
-				challenge: 'abc123',
-			});
+			const result = integration.handleUnauthenticatedWebhook(
+				unauthenticatedWebhookContext({ type: 'url_verification', challenge: 'abc123' }),
+			);
 
 			expect(result).toEqual({ status: 200, body: { challenge: 'abc123' } });
 		});
 
 		it('returns undefined for non-verification events', () => {
-			const result = integration.handleUnauthenticatedWebhook({
-				type: 'event_callback',
-				event: { type: 'message', text: 'hi' },
-			});
+			const result = integration.handleUnauthenticatedWebhook(
+				unauthenticatedWebhookContext({
+					type: 'event_callback',
+					event: { type: 'message', text: 'hi' },
+				}),
+			);
 
 			expect(result).toBeUndefined();
 		});
@@ -327,7 +541,9 @@ describe('SlackIntegration', () => {
 			['missing challenge', { type: 'url_verification' }],
 			['non-string challenge', { type: 'url_verification', challenge: 42 }],
 		])('returns undefined for malformed url_verification body (%s)', (_label, body) => {
-			expect(integration.handleUnauthenticatedWebhook(body)).toBeUndefined();
+			expect(
+				integration.handleUnauthenticatedWebhook(unauthenticatedWebhookContext(body)),
+			).toBeUndefined();
 		});
 
 		it.each([
@@ -336,7 +552,9 @@ describe('SlackIntegration', () => {
 			['string', 'hello'],
 			['number', 42],
 		])('returns undefined for non-object body (%s)', (_label, body) => {
-			expect(integration.handleUnauthenticatedWebhook(body)).toBeUndefined();
+			expect(
+				integration.handleUnauthenticatedWebhook(unauthenticatedWebhookContext(body)),
+			).toBeUndefined();
 		});
 	});
 });

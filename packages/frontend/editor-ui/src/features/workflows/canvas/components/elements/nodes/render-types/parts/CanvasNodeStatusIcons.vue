@@ -7,11 +7,22 @@ import { injectCanvasRenderData } from '@/features/workflows/canvas/canvas.utils
 import { useI18n } from '@n8n/i18n';
 import { CanvasNodeDirtiness, CanvasNodeRenderType } from '../../../../../canvas.types';
 import { useRoute } from 'vue-router';
-import { EditorEnabledFeaturesKey, VIEWS } from '@/app/constants';
+import { EditorEnabledFeaturesKey } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 
 import { N8nIcon, N8nTooltip } from '@n8n/design-system';
+import {
+	describeSubWorkflowRestriction,
+	describeTypeRestriction,
+	useRestrictionContact,
+	useSubWorkflowRestriction,
+} from '@n8n/frontend-module-type-availability-policies';
+import { usePolicyViolationLabels } from '@/app/composables/usePolicyViolationLabels';
+import { useNodeCredentialTypeRestrictions } from '@/features/credentials/composables/useNodeCredentialTypeRestrictions';
+import { usePastRunRestrictions } from '@/app/composables/usePastRunRestrictions';
 import CanvasNodeStatusMark from './CanvasNodeStatusMark.vue';
+import CanvasNodeRestrictionHint from './CanvasNodeRestrictionHint.vue';
 const {
 	size = 'large',
 	spinnerScrim = false,
@@ -31,55 +42,72 @@ const {
 	name,
 	validationErrors,
 	hasValidationErrors,
+	isSetupRequired: needsCredentialSetup,
 	executionStatus,
 	hasRunData,
 	runDataIterations,
 	isDisabled,
+	isReadOnly,
 	render,
 	isNotInstalledCommunityNode,
+	restriction,
 	isRestricted,
+	restrictionHint,
 	restrictionScope,
+	isDeprecated,
+	deprecatedReplacementName,
 } = useCanvasNode();
 const renderData = injectCanvasRenderData();
+
+const deprecatedTooltip = computed(() =>
+	deprecatedReplacementName.value
+		? i18n.baseText('node.deprecatedWithReplacement', {
+				interpolate: { nodeTypeName: deprecatedReplacementName.value },
+			})
+		: i18n.baseText('node.deprecated'),
+);
+
 const editorFeatures = inject(EditorEnabledFeaturesKey, undefined);
 const workflowDocumentStore = injectWorkflowDocumentStore();
-const needsCredentialSetup = computed(() => {
-	if (!editorFeatures?.value.credentialSetupWarnings) return false;
-	const node = workflowDocumentStore.value.getNodeById(id.value);
-	const issues = node?.issues;
-	const credentialTypes = Object.keys(issues?.credentials ?? {});
-	if (!node || !credentialTypes.length) return false;
-	if (
-		Object.entries(issues ?? {}).some(
-			([kind, issue]) =>
-				kind !== 'credentials' &&
-				(typeof issue === 'boolean' ? issue : Object.keys(issue ?? {}).length > 0),
-		)
-	)
-		return false;
-	return credentialTypes.every((type) => {
-		const credential = node.credentials?.[type];
-		return !credential?.id && !credential?.__aiGatewayManaged;
-	});
+const { labelOf } = usePolicyViolationLabels();
+const { restriction: subWorkflowRestriction } = useSubWorkflowRestriction({
+	parentWorkflowId: () => workflowDocumentStore.value.workflowId,
+	node: () => workflowDocumentStore.value.getNodeById(id.value),
+	// The check is gated like the sub-workflow picker, so a viewer would only get a 403.
+	enabled: () =>
+		!isReadOnly.value && workflowDocumentStore.value.scopes.includes('workflow:update'),
 });
+const subWorkflowRestrictionLines = computed(() =>
+	subWorkflowRestriction.value
+		? describeSubWorkflowRestriction(subWorkflowRestriction.value, labelOf)
+		: [],
+);
+const { restrictions: credentialTypeRestrictions } = useNodeCredentialTypeRestrictions(() =>
+	workflowDocumentStore.value.getNodeById(id.value),
+);
+const { credentialTypeAsHint } = usePastRunRestrictions();
+const describeCredentialRestrictions = (asHint: boolean) =>
+	credentialTypeRestrictions.value
+		.filter(({ credentialType }) => credentialTypeAsHint(credentialType) === asHint)
+		.map(({ displayName, restriction }) =>
+			describeTypeRestriction('credential', displayName, restriction),
+		);
+const credentialTypeRestrictionLines = computed(() => describeCredentialRestrictions(false));
+const hintCredentialLines = computed(() => describeCredentialRestrictions(true));
 const executionErrors = computed(
 	() => renderData.value.executionIssuesByNodeId.get(id.value)?.value ?? [],
 );
 const hasExecutionErrors = computed(() => executionErrors.value.length > 0);
-const hasPinnedData = computed(
-	() =>
-		!renderData.value.isExecutionDataDisplayed &&
-		!!renderData.value.pinnedDataByNodeName[name.value],
-);
+const hasPinnedData = computed(() => !!renderData.value.pinnedDataByNodeName[name.value]);
 const hasExecutionPinData = computed(
-	() =>
-		renderData.value.isExecutionDataDisplayed &&
-		!!renderData.value.executionPinDataByNodeId.get(id.value)?.value,
+	() => !!renderData.value.getDisplayedExecutionPinData(id.value),
 );
 const hasVisiblePinData = computed(() => hasPinnedData.value || hasExecutionPinData.value);
 const route = useRoute();
 
-const hideNodeIssues = computed(() => false); // @TODO Implement this
+// Hosts such as template previews opt out of issue indicators (validation
+// and execution errors) when the viewer can't act on them.
+const hideNodeIssues = computed(() => editorFeatures?.value.showNodeIssues === false);
 const isDemoRoute = computed(() => route.name === VIEWS.DEMO);
 const dirtiness = computed(() =>
 	render.value.type === CanvasNodeRenderType.Default ? render.value.options.dirtiness : undefined,
@@ -98,6 +126,24 @@ const restrictionTitle = computed(() =>
 			: 'node.restricted.instance.title',
 	),
 );
+const { copy: restrictionContactCopy } = useRestrictionContact(restriction);
+const restrictionNextStep = computed(() =>
+	i18n.baseText(restrictionContactCopy.value.nextStep[isReadOnly.value ? 'contact' : 'replace']),
+);
+
+const hintItems = computed(() => [
+	...(restrictionHint.value
+		? [
+				i18n.baseText(
+					restrictionScope.value === 'project'
+						? 'node.restrictionHint.nodeType.project'
+						: 'node.restrictionHint.nodeType.instance',
+				),
+			]
+		: []),
+	...hintCredentialLines.value,
+]);
+const hasHint = computed(() => restrictionHint.value || hintCredentialLines.value.length > 0);
 
 const groupedExecutionErrors = computed(() => {
 	const errorCounts = executionErrors.value.reduce(
@@ -121,7 +167,12 @@ const groupedExecutionErrors = computed(() => {
 		data-test-id="node-restricted"
 	>
 		<N8nTooltip :show-after="500" placement="bottom">
-			<template #content>{{ restrictionTitle }}</template>
+			<template #content>
+				<div>
+					<div>{{ restrictionTitle }}</div>
+					<div>{{ restrictionNextStep }}</div>
+				</div>
+			</template>
 			<N8nIcon icon="lock" :size="size" />
 		</N8nTooltip>
 	</div>
@@ -137,6 +188,20 @@ const groupedExecutionErrors = computed(() => {
 	</div>
 	<div v-else-if="isDisabled" :class="[...commonClasses, $style.disabled]">
 		<N8nIcon icon="power" :size="size" />
+		<CanvasNodeRestrictionHint v-if="hasHint" :items="hintItems" :size="size" />
+	</div>
+	<div
+		v-else-if="credentialTypeRestrictionLines.length > 0"
+		:class="[...commonClasses, $style.warning]"
+		data-test-id="node-credential-type-restricted"
+	>
+		<N8nTooltip :show-after="500" placement="bottom">
+			<template #content>
+				<div v-for="line in credentialTypeRestrictionLines" :key="line">{{ line }}</div>
+			</template>
+			<N8nIcon icon="triangle-alert" :size="size" />
+		</N8nTooltip>
+		<CanvasNodeRestrictionHint v-if="hasHint" :items="hintItems" :size="size" />
 	</div>
 	<div
 		v-else-if="hasExecutionErrors && !hideNodeIssues"
@@ -149,6 +214,18 @@ const groupedExecutionErrors = computed(() => {
 			</template>
 			<CanvasNodeStatusMark status="error" :size="size" />
 		</N8nTooltip>
+		<CanvasNodeRestrictionHint v-if="hasHint" :items="hintItems" :size="size" />
+	</div>
+	<div
+		v-else-if="isDeprecated"
+		:class="[...commonClasses, $style.deprecated]"
+		data-test-id="canvas-node-status-deprecated"
+	>
+		<N8nTooltip :show-after="500" placement="bottom">
+			<template #content> {{ deprecatedTooltip }} </template>
+			<N8nIcon icon="triangle-alert" :size="size" />
+		</N8nTooltip>
+		<CanvasNodeRestrictionHint v-if="hasHint" :items="hintItems" :size="size" />
 	</div>
 	<div
 		v-else-if="hasValidationErrors && !hideNodeIssues"
@@ -164,9 +241,26 @@ const groupedExecutionErrors = computed(() => {
 			</template>
 			<N8nIcon :icon="needsCredentialSetup ? 'key-round' : 'node-validation-error'" :size="size" />
 		</N8nTooltip>
+		<CanvasNodeRestrictionHint v-if="hasHint" :items="hintItems" :size="size" />
 	</div>
-	<div v-else-if="executionStatus === 'unknown'">
-		<!-- Do nothing, unknown means the node never executed -->
+	<div
+		v-else-if="subWorkflowRestriction"
+		:class="[...commonClasses, $style.warning]"
+		data-test-id="node-sub-workflow-restricted"
+	>
+		<N8nTooltip :show-after="500" placement="bottom">
+			<template #content>
+				<TitledList
+					:title="subWorkflowRestrictionLines[0]"
+					:items="subWorkflowRestrictionLines.slice(1)"
+				/>
+			</template>
+			<N8nIcon icon="triangle-alert" :size="size" />
+		</N8nTooltip>
+	</div>
+	<div v-else-if="executionStatus === 'unknown'" :class="hasHint ? commonClasses : undefined">
+		<!-- Unknown means the node never executed, so only a past-run hint can show -->
+		<CanvasNodeRestrictionHint v-if="hasHint" :items="hintItems" :size="size" />
 	</div>
 	<div
 		v-else-if="
@@ -176,8 +270,9 @@ const groupedExecutionErrors = computed(() => {
 		:class="[...commonClasses, $style.pinnedData]"
 	>
 		<N8nIcon icon="node-pin" :size="size" />
+		<CanvasNodeRestrictionHint v-if="hasHint" :items="hintItems" :size="size" />
 	</div>
-	<div v-else-if="dirtiness !== undefined">
+	<div v-else-if="dirtiness !== undefined" :class="hasHint ? commonClasses : undefined">
 		<N8nTooltip :show-after="500" placement="bottom">
 			<template #content>
 				{{
@@ -192,6 +287,7 @@ const groupedExecutionErrors = computed(() => {
 				<CanvasNodeStatusMark status="warning" :iterations="runDataIterations" :size="size" />
 			</div>
 		</N8nTooltip>
+		<CanvasNodeRestrictionHint v-if="hasHint" :items="hintItems" :size="size" />
 	</div>
 	<div
 		v-else-if="hasRunData && executionStatus === 'success'"
@@ -199,6 +295,10 @@ const groupedExecutionErrors = computed(() => {
 		:class="commonClasses"
 	>
 		<CanvasNodeStatusMark status="success" :iterations="runDataIterations" :size="size" />
+		<CanvasNodeRestrictionHint v-if="hasHint" :items="hintItems" :size="size" />
+	</div>
+	<div v-else-if="hasHint" :class="commonClasses">
+		<CanvasNodeRestrictionHint :items="hintItems" :size="size" />
 	</div>
 </template>
 
@@ -207,7 +307,7 @@ const groupedExecutionErrors = computed(() => {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--5xs);
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 }
 
 .waiting {
@@ -240,6 +340,10 @@ const groupedExecutionErrors = computed(() => {
 		background-color: rgba(255, 255, 255, 0.82);
 		border-radius: var(--radius--lg);
 	}
+}
+
+.deprecated {
+	color: var(--color--danger);
 }
 
 .issues {

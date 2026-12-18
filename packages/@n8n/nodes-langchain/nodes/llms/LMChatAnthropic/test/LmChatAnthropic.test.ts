@@ -2,12 +2,19 @@
 /* eslint-disable @typescript-eslint/unbound-method */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import { ChatAnthropic } from '@langchain/anthropic';
-import type { LLMResult } from '@langchain/core/outputs';
-import { makeN8nLlmFailedAttemptHandler, N8nLlmTracing, getProxyAgent } from '@n8n/ai-utilities';
+import {
+	aiClientFetch,
+	anthropicTokensUsageParser,
+	makeN8nLlmFailedAttemptHandler,
+	N8nLlmTracing,
+	getProxyAgent,
+} from '@n8n/ai-utilities';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { INode, INodeProperties, ISupplyDataFunctions } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
+
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 
 import { LmChatAnthropic } from '../LmChatAnthropic.node';
 
@@ -15,12 +22,14 @@ vi.mock('@langchain/anthropic', () => ({
 	ChatAnthropic: vi.fn(),
 }));
 vi.mock('@n8n/ai-utilities', () => ({
+	anthropicTokensUsageParser: vi.fn(),
 	getConnectionHintNoticeField: vi
 		.fn()
 		.mockReturnValue({ displayName: '', name: 'notice', type: 'notice', default: '' }),
 	makeN8nLlmFailedAttemptHandler: vi.fn(),
 	N8nLlmTracing: vi.fn(),
 	getProxyAgent: vi.fn(),
+	aiClientFetch: vi.fn(),
 }));
 
 const MockedChatAnthropic = vi.mocked(ChatAnthropic);
@@ -86,7 +95,7 @@ describe('LmChatAnthropic', () => {
 				name: 'lmChatAnthropic',
 				group: ['transform'],
 				version: [1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6],
-				description: 'Language Model Anthropic',
+				description: 'Run Claude models, with optional adaptive thinking and streaming',
 			});
 		});
 
@@ -133,12 +142,16 @@ describe('LmChatAnthropic', () => {
 					onFailedAttempt: expect.any(Function),
 					invocationKwargs: {},
 					clientOptions: {
+						fetch: expect.any(Function),
+						authToken: null,
 						fetchOptions: {
 							dispatcher: {},
 						},
 					},
 				}),
 			);
+
+			await expectFetchReachesBoundedFetch(MockedChatAnthropic, vi.mocked(aiClientFetch));
 
 			expect(result).toEqual({
 				response: expect.any(Object),
@@ -1244,45 +1257,11 @@ describe('LmChatAnthropic', () => {
 			expect(notice!.displayOptions?.show?.['/options.promptCaching']).toEqual(['5m', '1h']);
 		});
 
-		describe('token usage parser', () => {
-			const parseUsage = async (usage?: Record<string, number>) => {
-				await lmChatAnthropic.supplyData.call(cacheContext({}), 0);
+		it('should report token usage with the shared Anthropic parser', async () => {
+			await lmChatAnthropic.supplyData.call(cacheContext({}), 0);
 
-				const { tokensUsageParser } = MockedN8nLlmTracing.mock.calls[0][1] as {
-					tokensUsageParser: (result: LLMResult) => Record<string, number>;
-				};
-				return tokensUsageParser({ generations: [], llmOutput: { usage } });
-			};
-
-			it('should report input and output tokens when no cache tokens are returned', async () => {
-				await expect(parseUsage({ input_tokens: 100, output_tokens: 20 })).resolves.toEqual({
-					completionTokens: 20,
-					promptTokens: 100,
-					totalTokens: 120,
-				});
-			});
-
-			it('should count cache writes and reads as prompt tokens', async () => {
-				await expect(
-					parseUsage({
-						input_tokens: 100,
-						output_tokens: 20,
-						cache_creation_input_tokens: 500,
-						cache_read_input_tokens: 1000,
-					}),
-				).resolves.toEqual({
-					completionTokens: 20,
-					promptTokens: 1600,
-					totalTokens: 1620,
-				});
-			});
-
-			it('should fall back to zero when the response carries no usage', async () => {
-				await expect(parseUsage(undefined)).resolves.toEqual({
-					completionTokens: 0,
-					promptTokens: 0,
-					totalTokens: 0,
-				});
+			expect(MockedN8nLlmTracing.mock.calls[0][1]).toMatchObject({
+				tokensUsageParser: anthropicTokensUsageParser,
 			});
 		});
 	});

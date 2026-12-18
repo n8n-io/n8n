@@ -8,8 +8,18 @@ import {
 } from 'n8n-workflow';
 
 import type { LemonadeApiCredentialsType } from '../../../credentials/LemonadeApi.credentials';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '../../../utils/host-env-guard';
 
-import { logWrapper, getConnectionHintNoticeField } from '@n8n/ai-utilities';
+import {
+	aiClientFetch,
+	getProxyAgent,
+	logWrapper,
+	getConnectionHintNoticeField,
+} from '@n8n/ai-utilities';
 
 import { lemonadeDescription, lemonadeModel } from '../../llms/LMLemonade/description';
 
@@ -55,7 +65,16 @@ export class EmbeddingsLemonade implements INodeType {
 
 		// Build configuration object separately like official OpenAI nodes
 		const configuration: any = {
-			baseURL: credentials.baseUrl,
+			fetch: withoutHostEnvHeaders(aiClientFetch, bearerAuthHeaders(credentials.apiKey)),
+			baseURL: credentials.baseUrl || 'http://localhost:8000/api/v1',
+			...getOpenAiClientIdentity(),
+			fetchOptions: {
+				dispatcher: getProxyAgent(
+					credentials.baseUrl || 'http://localhost:8000/api/v1',
+					{},
+					this.helpers.getSecureEgressFilter(),
+				),
+			},
 		};
 
 		// Add custom headers if API key is provided

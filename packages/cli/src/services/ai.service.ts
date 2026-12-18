@@ -1,8 +1,4 @@
-import type {
-	AiApplySuggestionRequestDto,
-	AiAskRequestDto,
-	AiChatRequestDto,
-} from '@n8n/api-types';
+import type { AiApplySuggestionRequestDto, AiChatRequestDto } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { GlobalConfig } from '@n8n/config';
 import { Service } from '@n8n/di';
@@ -29,6 +25,7 @@ export class AiService {
 	) {}
 
 	async init() {
+		// oxlint-disable-next-line typescript/no-deprecated
 		const aiAssistantEnabled = this.licenseService.isAiAssistantEnabled();
 
 		if (!aiAssistantEnabled) {
@@ -65,14 +62,9 @@ export class AiService {
 		return await client.applySuggestion(payload, { id: user.id });
 	}
 
-	/** @deprecated Serves `POST /rest/ai/ask-ai`. Removed in v3. */
-	async askAi(payload: AiAskRequestDto, user: IUser) {
-		const client = await this.getClient();
-		return await client.askAi(payload, { id: user.id });
-	}
-
 	/** Whether the AI service proxy is enabled (license + base URL configured). */
 	isProxyEnabled(): boolean {
+		// oxlint-disable-next-line typescript/no-deprecated
 		return this.licenseService.isAiAssistantEnabled() && !!this.globalConfig.aiAssistant.baseUrl;
 	}
 
@@ -98,11 +90,5 @@ export class AiService {
 			this.errorReporter,
 			{ retryOnTimeout: false },
 		);
-	}
-
-	/** Forfeit the remaining Instance AI quota for this instance. Idempotent server-side. */
-	async lockInstanceAiQuota(user: IUser, activatedAt?: number) {
-		const client = await this.getClient();
-		return await client.lockInstanceAiQuota(user, { activatedAt });
 	}
 }

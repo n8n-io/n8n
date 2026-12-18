@@ -1,5 +1,7 @@
+import { Time } from '@n8n/constants';
 import type { PolicyViolation } from '@n8n/decorators';
-import { UserError } from 'n8n-workflow';
+import { hasPolicyRefusalMarker } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 /** `enforce*` only throws when something objected, so an empty list is a bug, not a case. */
 export type NonEmptyViolations = [PolicyViolation, ...PolicyViolation[]];
@@ -14,20 +16,32 @@ function summarize(violations: NonEmptyViolations): string {
 	return `Blocked by policy: ${violations.map((v) => v.message).join('; ')}`;
 }
 
+function resolveResetTime(violations: NonEmptyViolations): Date | undefined {
+	let latest = -Infinity;
+	for (const violation of violations) {
+		if (violation.resetsAt === undefined) return undefined;
+		const timestamp = Date.parse(violation.resetsAt);
+		if (Number.isNaN(timestamp)) return undefined;
+		latest = Math.max(latest, timestamp);
+	}
+	return new Date(latest);
+}
+
 /**
  * Thrown by every `enforce*` method when a policy blocks an action.
  *
  * `UserError` so the execution path treats a blocked run as non-retryable, plus the
- * `httpStatusCode`/`errorCode` pair `classifyHttpError` looks for so `meta` — and with it the
+ * `httpStatusCode`/`errorCode` pair `classifyRestError` looks for so `meta` — and with it the
  * violations — reaches the REST body. Extending `ResponseError` would lose the first.
  */
 export class PolicyViolationError extends UserError {
 	readonly violations: PolicyViolation[];
 
-	/** 403: the caller is authenticated and understood, policy forbids the action. */
-	readonly httpStatusCode = 403;
+	readonly resetsAt: Date | undefined;
 
-	readonly errorCode = 403;
+	readonly httpStatusCode: 403 | 429;
+
+	readonly errorCode: 403 | 429;
 
 	readonly meta: { violations: PolicyViolation[] };
 
@@ -50,6 +64,15 @@ export class PolicyViolationError extends UserError {
 		// Copied: the error outlives the aggregation that produced the list.
 		this.violations = [...violations];
 		this.meta = { violations: this.violations };
+		this.resetsAt = resolveResetTime(violations);
+		this.httpStatusCode = this.resetsAt ? 429 : 403;
+		this.errorCode = this.httpStatusCode;
+	}
+
+	retryAfterSeconds(now = Date.now()): number | undefined {
+		if (!this.resetsAt) return undefined;
+
+		return Math.ceil(Math.max(0, this.resetsAt.getTime() - now) / Time.seconds.toMilliseconds);
 	}
 }
 
@@ -61,14 +84,20 @@ export class PolicyViolationError extends UserError {
  * is needed, e.g. to read {@link PolicyViolationError.violations}.
  */
 export function isPolicyRefusal(error: unknown): boolean {
-	if (error instanceof PolicyViolationError) return true;
+	return error instanceof PolicyViolationError || hasPolicyRefusalMarker(error);
+}
 
-	// `hasOwn`, not `in`: the marker is an own property by contract, and an inherited
-	// one would let an unrelated error suppress cleanup and retries.
-	return (
-		typeof error === 'object' &&
-		error !== null &&
-		Object.hasOwn(error, 'isPolicyRefusal') &&
-		(error as { isPolicyRefusal?: unknown }).isPolicyRefusal === true
-	);
+/** Bounds the `cause` walk, so a cyclic chain cannot loop. */
+const MAX_CAUSE_DEPTH = 5;
+
+/** The violations of a refusal, also when a node error wraps it as its `cause`. */
+export function findPolicyViolations(error: unknown): NonEmptyViolations | undefined {
+	let current = error;
+	for (let depth = 0; depth < MAX_CAUSE_DEPTH && current instanceof Error; depth++) {
+		if (current instanceof PolicyViolationError && hasViolations(current.violations)) {
+			return current.violations;
+		}
+		current = current.cause;
+	}
+	return undefined;
 }

@@ -11,10 +11,10 @@ import { Container } from '@n8n/di';
 import { Cipher } from 'n8n-core';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { type ICredentialContext, jsonParse } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { AuthService } from '@/auth/auth.service';
-import { ExecutingUserIdentifierProxy } from '@/credentials/executing-user-identifier-proxy';
+import { ExecutingUserIdentifierProxy } from '@n8n/backend-services';
 
 const EncryptedMetadataSchema = z.object({
 	encryptedMetadata: z.string(),

@@ -3,6 +3,8 @@ import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { effectScope } from 'vue';
 import { flushPromises } from '@vue/test-utils';
+import type { IUser } from '@n8n/rest-api-client/api/users';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { mockedStore } from '@/__tests__/utils';
 import { useUIStore } from '@/app/stores/ui.store';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
@@ -61,7 +63,7 @@ const makeConnection = (overrides: Partial<InstanceAiMcpConnection> = {}) =>
 		...overrides,
 	}) as InstanceAiMcpConnection;
 
-const linear = { slug: 'linear', credentialType: 'linearMcpOAuth2Api' };
+const linear = { slug: 'linear', title: 'Linear', credentialType: 'linearMcpOAuth2Api' };
 
 describe('useMcpServerConnect', () => {
 	let mcpStore: ReturnType<typeof mockedStore<typeof useInstanceAiMcpStore>>;
@@ -88,6 +90,12 @@ describe('useMcpServerConnect', () => {
 		mcpStore.connect.mockResolvedValue(makeConnection({ id: 'conn-new' }));
 		mcpStore.updateConnection.mockResolvedValue(makeConnection({ id: 'conn-1' }));
 		mockCanQuickConnect.mockReturnValue(false);
+
+		const usersStore = useUsersStore();
+		usersStore.usersById = {
+			'user-1': { id: 'user-1', firstName: 'Jan', lastName: 'Doe' } as IUser,
+		};
+		usersStore.currentUserId = 'user-1';
 	});
 
 	afterEach(async () => {
@@ -124,7 +132,7 @@ describe('useMcpServerConnect', () => {
 			});
 			expect(mockShowMessage).toHaveBeenCalledWith({
 				type: 'success',
-				title: 'instanceAi.mcp.success.changeCredential',
+				title: 'instanceAi.mcp.settings.saved',
 			});
 		});
 
@@ -148,6 +156,160 @@ describe('useMcpServerConnect', () => {
 		});
 	});
 
+	describe('saveConnection', () => {
+		const toolPermissions = { categories: { read: 'blocked', write: 'require_approval' } } as const;
+
+		it('creates a connection with the given tool permissions', async () => {
+			const { saveConnection } = useMcpServerConnect();
+
+			await expect(
+				saveConnection({
+					serverSlug: 'linear',
+					credentialId: 'cred-1',
+					toolPermissions,
+				}),
+			).resolves.toEqual(makeConnection({ id: 'conn-new' }));
+
+			expect(mcpStore.updateConnection).not.toHaveBeenCalled();
+			expect(mcpStore.connect).toHaveBeenCalledWith({
+				serverSlug: 'linear',
+				credentialId: 'cred-1',
+				toolPermissions,
+			});
+			expect(mockShowMessage).toHaveBeenCalledWith({
+				type: 'success',
+				title: 'instanceAi.mcp.success.connect',
+			});
+		});
+
+		describe('for a server with a saved connection', () => {
+			const savedPermissions = { categories: { read: 'always_allow', write: 'blocked' } } as const;
+			const savedConnection = () =>
+				makeConnection({
+					id: 'conn-1',
+					credentialId: 'cred-1',
+					toolPermissions: savedPermissions,
+				});
+
+			function trackLockDuringUpdate(isConnectLocked: (slug: string) => boolean) {
+				const state = { lockedWhileSaving: false };
+				mcpStore.updateConnection.mockImplementation(async () => {
+					state.lockedWhileSaving = isConnectLocked('linear');
+					return makeConnection({ id: 'conn-1' });
+				});
+				return state;
+			}
+
+			beforeEach(() => {
+				mcpStore.connections = [savedConnection()];
+			});
+
+			it('sends the credential and the permissions when both changed, and locks the server', async () => {
+				const { saveConnection, isConnectLocked } = useMcpServerConnect();
+				const lock = trackLockDuringUpdate(isConnectLocked);
+
+				await saveConnection({
+					serverSlug: 'linear',
+					credentialId: 'cred-new',
+					toolPermissions,
+				});
+
+				expect(mcpStore.connect).not.toHaveBeenCalled();
+				expect(mcpStore.updateConnection).toHaveBeenCalledWith('conn-1', {
+					credentialId: 'cred-new',
+					toolPermissions,
+				});
+				expect(lock.lockedWhileSaving).toBe(true);
+				expect(isConnectLocked('linear')).toBe(false);
+				expect(mockShowMessage).toHaveBeenCalledWith({
+					type: 'success',
+					title: 'instanceAi.mcp.settings.saved',
+				});
+			});
+
+			it('sends only the permissions when the credential is the same, and does not lock the server', async () => {
+				const { saveConnection, isConnectLocked } = useMcpServerConnect();
+				const lock = trackLockDuringUpdate(isConnectLocked);
+				lock.lockedWhileSaving = true;
+
+				await saveConnection({
+					serverSlug: 'linear',
+					credentialId: 'cred-1',
+					toolPermissions,
+				});
+
+				expect(mcpStore.updateConnection).toHaveBeenCalledWith('conn-1', { toolPermissions });
+				expect(lock.lockedWhileSaving).toBe(false);
+			});
+
+			it('sends only the credential when the permissions are deeply equal', async () => {
+				const { saveConnection } = useMcpServerConnect();
+
+				await saveConnection({
+					serverSlug: 'linear',
+					credentialId: 'cred-new',
+					toolPermissions: { categories: { read: 'always_allow', write: 'blocked' } },
+				});
+
+				expect(mcpStore.updateConnection).toHaveBeenCalledWith('conn-1', {
+					credentialId: 'cred-new',
+				});
+			});
+
+			it('sends nothing but still reports success when nothing changed', async () => {
+				const { saveConnection } = useMcpServerConnect();
+
+				await expect(
+					saveConnection({
+						serverSlug: 'linear',
+						credentialId: 'cred-1',
+						toolPermissions: { categories: { read: 'always_allow', write: 'blocked' } },
+					}),
+				).resolves.toEqual(savedConnection());
+
+				expect(mcpStore.updateConnection).not.toHaveBeenCalled();
+				expect(mockShowMessage).toHaveBeenCalledWith({
+					type: 'success',
+					title: 'instanceAi.mcp.settings.saved',
+				});
+			});
+		});
+
+		it('returns null without a success message when creating fails', async () => {
+			mcpStore.connect.mockResolvedValue(null);
+			const { saveConnection } = useMcpServerConnect();
+
+			await expect(
+				saveConnection({ serverSlug: 'linear', credentialId: 'cred-1', toolPermissions }),
+			).resolves.toBeNull();
+
+			expect(mockShowMessage).not.toHaveBeenCalled();
+		});
+
+		it('returns null without a success message when updating fails', async () => {
+			mcpStore.connections = [makeConnection({ id: 'conn-1', credentialId: 'cred-old' })];
+			mcpStore.updateConnection.mockResolvedValue(null);
+			const { saveConnection } = useMcpServerConnect();
+
+			await expect(
+				saveConnection({ serverSlug: 'linear', credentialId: 'cred-1', toolPermissions }),
+			).resolves.toBeNull();
+
+			expect(mockShowMessage).not.toHaveBeenCalled();
+		});
+
+		it('keeps the saved permissions of a connection when none are given', async () => {
+			mcpStore.connections = [makeConnection({ id: 'conn-1', credentialId: 'cred-old' })];
+			const { saveConnection } = useMcpServerConnect();
+
+			await saveConnection({ serverSlug: 'linear', credentialId: 'cred-new' });
+
+			expect(mcpStore.updateConnection).toHaveBeenCalledWith('conn-1', {
+				credentialId: 'cred-new',
+			});
+		});
+	});
+
 	describe('connectServer', () => {
 		it('authorizes in place for a quick-connect OAuth credential type', async () => {
 			mockCanQuickConnect.mockReturnValue(true);
@@ -156,9 +318,27 @@ describe('useMcpServerConnect', () => {
 			await expect(useMcpServerConnect().connectServer(linear)).resolves.toBe('conn-new');
 
 			expect(mockCreateAndAuthorize).toHaveBeenCalledWith('linearMcpOAuth2Api', undefined, {
+				suggestedName: 'Linear MCP (Jan D)',
 				onAuthorizationStarted: expect.any(Function),
 			});
 			expect(uiStore.modalsById[CREDENTIAL_EDIT_MODAL_KEY].open).toBe(false);
+		});
+
+		it('hands a selected credential to a custom handler without saving it', async () => {
+			mockCanQuickConnect.mockReturnValue(true);
+			mockCreateAndAuthorize.mockResolvedValue({
+				id: 'cred-new',
+				type: 'linearMcpOAuth2Api',
+			});
+			const onCredentialSelected = vi.fn().mockResolvedValue('linear');
+
+			await expect(useMcpServerConnect().connectServer(linear, onCredentialSelected)).resolves.toBe(
+				'linear',
+			);
+
+			expect(onCredentialSelected).toHaveBeenCalledWith('linear', 'cred-new', 'linearMcpOAuth2Api');
+			expect(mcpStore.connect).not.toHaveBeenCalled();
+			expect(mcpStore.updateConnection).not.toHaveBeenCalled();
 		});
 
 		it('reopens one OAuth attempt after the two-second lock', async () => {
@@ -323,6 +503,7 @@ describe('useMcpServerConnect', () => {
 			expect(uiStore.modalsById[CREDENTIAL_EDIT_MODAL_KEY]).toMatchObject({
 				open: true,
 				activeId: 'linearMcpOAuth2Api',
+				suggestedName: 'Linear MCP (Jan D)',
 			});
 		});
 
@@ -330,6 +511,7 @@ describe('useMcpServerConnect', () => {
 			mockCanQuickConnect.mockReturnValue(true);
 			const connecting = useMcpServerConnect().connectServer({
 				slug: 'git-hub',
+				title: 'GitHub',
 				credentialType: 'githubOAuth2Api',
 				credentialTypes: ['githubOAuth2Api', 'githubApi'],
 			});
@@ -339,6 +521,7 @@ describe('useMcpServerConnect', () => {
 				open: true,
 				activeId: 'githubOAuth2Api',
 				showAuthSelector: true,
+				suggestedName: 'GitHub MCP (Jan D)',
 				contextNode: {
 					name: 'git-hub',
 					type: '@n8n/mcp-registry.gitHub',
@@ -410,6 +593,37 @@ describe('useMcpServerConnect', () => {
 				credentialId: 'cred-new',
 			});
 			await expect(connecting).resolves.toBe('conn-new');
+		});
+
+		it('hands the created credential to a custom handler without saving it', async () => {
+			const onCredentialSelected = vi.fn().mockResolvedValue('linear');
+			const connecting = useMcpServerConnect().connectServer(linear, onCredentialSelected);
+			await flushPromises();
+
+			emitCredentialCreated('cred-new');
+			await closeCredentialModal();
+
+			expect(onCredentialSelected).toHaveBeenCalledWith('linear', 'cred-new', 'linearMcpOAuth2Api');
+			expect(mcpStore.connect).not.toHaveBeenCalled();
+			expect(mcpStore.updateConnection).not.toHaveBeenCalled();
+			await expect(connecting).resolves.toBe('linear');
+		});
+
+		it('hands the credential to the handler of the latest caller', async () => {
+			const staleHandler = vi.fn().mockResolvedValue('stale');
+			const latestHandler = vi.fn().mockResolvedValue('latest');
+			const { connectServer } = useMcpServerConnect();
+			const first = connectServer(linear, staleHandler);
+			await flushPromises();
+			const reopened = connectServer(linear, latestHandler);
+
+			emitCredentialCreated('cred-new');
+			await closeCredentialModal();
+
+			expect(staleHandler).not.toHaveBeenCalled();
+			expect(latestHandler).toHaveBeenCalledWith('linear', 'cred-new', 'linearMcpOAuth2Api');
+			await expect(first).resolves.toBe('latest');
+			await expect(reopened).resolves.toBe('latest');
 		});
 
 		it('ignores a credential created for another type', async () => {
@@ -532,6 +746,7 @@ describe('useMcpServerConnect', () => {
 			const connectingLinear = connectServer(linear);
 			const connectingNotion = connectServer({
 				slug: 'notion',
+				title: 'Notion',
 				credentialType: 'notionMcpOAuth2Api',
 			});
 			await flushPromises();

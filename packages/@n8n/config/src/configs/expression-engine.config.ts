@@ -1,4 +1,4 @@
-import z from 'zod';
+import z from 'zod/v4';
 
 import { Config, Env } from '../decorators';
 
@@ -7,7 +7,7 @@ const expressionEngineSchema = z.enum(['legacy', 'vm', 'quickjs']);
 /**
  * The engines the editor can run in a browser. `vm` is absent on purpose: isolated-vm
  * is a native module, so the enum rejects it here instead of letting the editor accept
- * the value and silently keep the legacy evaluator.
+ * the value and silently use another evaluator.
  */
 const frontendExpressionEngineSchema = z.enum(['legacy', 'quickjs']);
 
@@ -25,11 +25,11 @@ export class ExpressionEngineConfig {
 	/**
 	 * Which expression engine the editor uses in the browser. Independent of `engine`:
 	 * the backend can evaluate with `vm` while the editor evaluates with `quickjs`.
-	 * - `legacy` (default) runs expressions without isolation. Soon to be deprecated.
-	 * - `quickjs` runs expressions in a QuickJS WASM sandbox.
+	 * - `quickjs` (default) runs expressions in a QuickJS WASM sandbox.
+	 * - `legacy` runs expressions without isolation. Soon to be deprecated.
 	 */
 	@Env('N8N_EXPRESSION_ENGINE_FRONTEND', frontendExpressionEngineSchema)
-	frontendEngine: 'legacy' | 'quickjs' = 'legacy';
+	frontendEngine: 'legacy' | 'quickjs' = 'quickjs';
 
 	/** Number of V8 isolates ready in the pool. */
 	@Env('N8N_EXPRESSION_ENGINE_POOL_SIZE')
@@ -44,7 +44,7 @@ export class ExpressionEngineConfig {
 	 * The isolate accepts only a positive 32-bit integer: it rejects a fractional value
 	 * outright, and leaves the evaluation effectively unbounded for zero or a negative one.
 	 */
-	@Env('N8N_EXPRESSION_ENGINE_TIMEOUT', z.number({ coerce: true }).int().positive())
+	@Env('N8N_EXPRESSION_ENGINE_TIMEOUT', z.coerce.number().int().positive())
 	bridgeTimeout: number = 5000;
 
 	/**
@@ -53,7 +53,7 @@ export class ExpressionEngineConfig {
 	 * It tolerates a fractional value by truncating it, but whole megabytes are the only
 	 * meaningful unit here, so this rejects a fraction rather than silently truncating.
 	 */
-	@Env('N8N_EXPRESSION_ENGINE_MEMORY_LIMIT', z.number({ coerce: true }).int().min(8))
+	@Env('N8N_EXPRESSION_ENGINE_MEMORY_LIMIT', z.coerce.number().int().min(8))
 	bridgeMemoryLimit: number = 128;
 
 	/**
@@ -65,19 +65,20 @@ export class ExpressionEngineConfig {
 	observabilityEnabled: boolean = true;
 
 	/**
-	 * Whether to emit OpenTelemetry spans for expression evaluation.
-	 * Slow evaluations (>slowEvaluationThresholdMs) and errors always emit a span.
-	 * Healthy-path evaluations are sampled at tracesSampleRate.
+	 * Whether n8n sends OpenTelemetry spans for expression evaluations when `N8N_OTEL_ENABLED`
+	 * is true. n8n creates a span for each evaluation that fails or takes longer than
+	 * `N8N_EXPRESSION_ENGINE_SLOW_EVAL_THRESHOLD_MS`, and samples the rest at
+	 * `N8N_EXPRESSION_ENGINE_TRACES_SAMPLE_RATE`.
 	 */
 	@Env('N8N_EXPRESSION_ENGINE_TRACES_ENABLED')
-	tracesEnabled: boolean = true;
+	tracesEnabled: boolean = false;
 
 	/** Threshold in ms above which an evaluation is considered "slow" and gets a span. */
-	@Env('N8N_EXPRESSION_ENGINE_SLOW_EVAL_THRESHOLD_MS', z.number({ coerce: true }).positive())
+	@Env('N8N_EXPRESSION_ENGINE_SLOW_EVAL_THRESHOLD_MS', z.coerce.number().positive())
 	slowEvaluationThresholdMs: number = 50;
 
 	/** Head-based sampling rate (0.0–1.0) for healthy-path spans. Slow and erroring expressions always emit. */
-	@Env('N8N_EXPRESSION_ENGINE_TRACES_SAMPLE_RATE', z.number({ coerce: true }).min(0).max(1))
+	@Env('N8N_EXPRESSION_ENGINE_TRACES_SAMPLE_RATE', z.coerce.number().min(0).max(1))
 	tracesSampleRate: number = 0.0;
 
 	/** If set, scale the pool to 0 warm isolates after this many seconds with no acquire. */
@@ -88,27 +89,47 @@ export class ExpressionEngineConfig {
 	 * Whether a production webhook request may skip acquiring an isolate when its
 	 * trigger provably evaluates no expression during the webhook phase. Off
 	 * acquires one for every request.
+	 *
+	 * TODO(native-evaluation rollout, CAT-4699): remove through a deprecation entry.
 	 */
 	@Env('N8N_EXPRESSION_ENGINE_ALLOW_WEBHOOK_ISOLATE_SKIP')
 	allowWebhookIsolateSkip: boolean = true;
 
 	/**
-	 * Experimental: lazy isolate acquisition. Acquire calls only open a scope,
-	 * and an isolate is created on the first expression that actually needs the
-	 * engine. Scopes that evaluate no expression never consume an isolate. When
-	 * the pool is exhausted, the isolate is built synchronously on the request
-	 * path (see the `expression.pool.cold_start_sync` metrics).
+	 * Whether n8n waits for the first expression that needs the expression
+	 * engine before it creates an isolate. An execution that evaluates no such
+	 * expression never uses an isolate. Set to false to reserve an isolate at
+	 * the start of each execution.
 	 */
 	@Env('N8N_EXPRESSION_ENGINE_LAZY_ACQUIRE')
-	lazyAcquire: boolean = false;
+	lazyAcquire: boolean = true;
 
 	/**
-	 * Experimental: reuse the V8 compile cache for the expression runtime
-	 * bundle. The first bundle compile produces V8 cached data, and every
-	 * later isolate build consumes it, skipping re-parsing the bundle. V8
-	 * validates the cached data and silently recompiles when it is stale.
-	 * Only affects the `vm` engine.
+	 * Whether n8n reuses V8's compile cache when it creates an isolate, which
+	 * makes creation faster. Set to false to compile the expression runtime
+	 * again for each isolate. Only affects the `vm` engine.
 	 */
 	@Env('N8N_EXPRESSION_ENGINE_COMPILE_CACHE')
-	compileCache: boolean = false;
+	compileCache: boolean = true;
+
+	/**
+	 * Whether n8n evaluates simple expressions directly instead of in the
+	 * expression engine, which is faster. The engine still evaluates every
+	 * other expression. Set to false to evaluate all expressions in the engine.
+	 * Applies to every engine.
+	 */
+	@Env('N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION')
+	nativeEvaluation: boolean = true;
+
+	/**
+	 * Experimental: share of simple expressions, from 0 to 1,
+	 * that n8n also evaluates natively and compares with the engine.
+	 * n8n always uses the engine's result and reports differences to Sentry.
+	 * 0 compares none, 1 compares all.
+	 * Use 1 on a test instance and 0.1 in production.
+	 * Only applies to the `vm` and `quickjs` engines, when `N8N_SENTRY_DSN` is set.
+	 * Ignored while `N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION` is true.
+	 */
+	@Env('N8N_EXPRESSION_ENGINE_NATIVE_EVALUATION_VERIFY_SAMPLE', z.coerce.number().min(0).max(1))
+	nativeEvaluationVerifySample: number = 0;
 }

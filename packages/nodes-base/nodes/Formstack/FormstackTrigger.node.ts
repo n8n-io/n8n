@@ -7,9 +7,9 @@ import type {
 	INodeTypeDescription,
 	IWebhookResponseData,
 } from 'n8n-workflow';
-import { NodeConnectionTypes } from 'n8n-workflow';
+import { NodeConnectionTypes, requestPath } from 'n8n-workflow';
 
-import { verifySignature } from './FormstackTriggerHelpers';
+import { verifyHandshakeKey } from './FormstackTriggerHelpers';
 import type { IFormstackWebhookResponseBody } from './GenericFunctions';
 import { apiRequest, getForms } from './GenericFunctions';
 
@@ -109,17 +109,30 @@ export class FormstackTrigger implements INodeType {
 
 				const formId = this.getNodeParameter('formId') as string;
 
-				const endpoint = `form/${formId}/webhook.json`;
+				const endpoint = requestPath`form/${formId}/webhook.json`;
 
 				const { webhooks } = await apiRequest.call(this, 'GET', endpoint);
 
-				for (const webhook of webhooks) {
-					if (webhook.url === webhookUrl) {
-						webhookData.webhookId = webhook.id;
-						return true;
-					}
+				const matching = (webhooks as IDataObject[]).filter(
+					(webhook) => webhook.url === webhookUrl,
+				);
+				if (!matching.length) return false;
+
+				const isStoredWebhook = matching.some(
+					(webhook) =>
+						webhookData.webhookId !== undefined &&
+						String(webhook.id) === String(webhookData.webhookId),
+				);
+				if (isStoredWebhook && typeof webhookData.webhookHandshakeKey === 'string') {
+					return true;
 				}
 
+				for (const webhook of matching) {
+					await apiRequest.call(this, 'DELETE', requestPath`webhook/${webhook.id as string}.json`);
+				}
+				delete webhookData.webhookId;
+				delete webhookData.webhookHandshakeKey;
+				delete webhookData.webhookSecret;
 				return false;
 			},
 			async create(this: IHookFunctions): Promise<boolean> {
@@ -127,32 +140,32 @@ export class FormstackTrigger implements INodeType {
 
 				const formId = this.getNodeParameter('formId') as string;
 
-				const endpoint = `form/${formId}/webhook.json`;
+				const endpoint = requestPath`form/${formId}/webhook.json`;
 
-				const webhookSecret = randomBytes(32).toString('hex');
+				const handshakeKey = randomBytes(32).toString('hex');
 
 				const body = {
 					url: webhookUrl,
 					standardize_field_values: true,
 					include_field_type: true,
 					content_type: 'json',
-					hmac_secret: webhookSecret,
+					handshake_key: handshakeKey,
 				};
 
 				const response = await apiRequest.call(this, 'POST', endpoint, body);
 
 				const webhookData = this.getWorkflowStaticData('node');
 				webhookData.webhookId = response.id;
-				webhookData.webhookSecret = webhookSecret;
+				webhookData.webhookHandshakeKey = handshakeKey;
+				delete webhookData.webhookSecret;
 				return true;
 			},
 			async delete(this: IHookFunctions): Promise<boolean> {
 				const webhookData = this.getWorkflowStaticData('node');
 
 				if (webhookData.webhookId !== undefined) {
-					const endpoint = `webhook/${webhookData.webhookId}.json`;
-
 					try {
+						const endpoint = requestPath`webhook/${webhookData.webhookId}.json`;
 						const body = {};
 						await apiRequest.call(this, 'DELETE', endpoint, body);
 					} catch (e) {
@@ -161,6 +174,7 @@ export class FormstackTrigger implements INodeType {
 					// Remove from the static workflow data so that it is clear
 					// that no webhooks are registered anymore
 					delete webhookData.webhookId;
+					delete webhookData.webhookHandshakeKey;
 					delete webhookData.webhookSecret;
 				}
 
@@ -170,7 +184,7 @@ export class FormstackTrigger implements INodeType {
 	};
 
 	async webhook(this: IWebhookFunctions): Promise<IWebhookResponseData> {
-		if (!verifySignature.call(this)) {
+		if (!verifyHandshakeKey.call(this)) {
 			const res = this.getResponseObject();
 			res.status(401).send('Unauthorized').end();
 			return {
@@ -182,6 +196,7 @@ export class FormstackTrigger implements INodeType {
 		const simple = this.getNodeParameter('simple') as string;
 
 		const response = bodyData as unknown as IDataObject;
+		delete response.HandshakeKey;
 
 		if (simple) {
 			for (const key of Object.keys(response)) {

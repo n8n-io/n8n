@@ -1,4 +1,5 @@
 import {
+	CreateFolderPublicDto,
 	FolderDetailsPublicDto,
 	FolderListPublicDto,
 	folderPublicSchema,
@@ -136,7 +137,7 @@ describe('ListFoldersQueryPublicDto', () => {
 		const result = ListFoldersQueryPublicDto.safeParse({ sortBy: 'size:asc' });
 
 		expect(result.success).toBe(false);
-		expect(result.error?.errors[0]).toMatchObject({
+		expect(result.error?.issues[0]).toMatchObject({
 			path: ['sortBy'],
 			message:
 				'must be equal to one of the allowed values: name:asc, name:desc, createdAt:asc, createdAt:desc, updatedAt:asc, updatedAt:desc',
@@ -147,7 +148,7 @@ describe('ListFoldersQueryPublicDto', () => {
 		const result = ListFoldersQueryPublicDto.safeParse({ offset: '10' });
 
 		expect(result.success).toBe(false);
-		expect(result.error?.errors[0].code).toBe('unrecognized_keys');
+		expect(result.error?.issues[0].code).toBe('unrecognized_keys');
 	});
 });
 
@@ -198,6 +199,37 @@ describe('UpdatedFolderPublicDto', () => {
 		});
 
 		expect(result.success).toBe(false);
-		expect(result.error?.errors[0].code).toBe('unrecognized_keys');
+		expect(result.error?.issues[0].code).toBe('unrecognized_keys');
+	});
+});
+
+describe('CreateFolderPublicDto', () => {
+	test('accepts a name on its own', () => {
+		expect(CreateFolderPublicDto.safeParse({ name: 'My Folder' }).success).toBe(true);
+	});
+
+	test('accepts a name and a parentFolderId', () => {
+		const result = CreateFolderPublicDto.safeParse({ name: 'Child', parentFolderId: 'abc123' });
+
+		expect(result.success).toBe(true);
+		expect(result.data).toEqual({ name: 'Child', parentFolderId: 'abc123' });
+	});
+
+	test.each([
+		['a missing name', {}, ['name']],
+		['an empty name', { name: '' }, ['name']],
+		['a name with an illegal character', { name: 'a/b' }, ['name']],
+		['a name over 128 characters', { name: 'a'.repeat(129) }, ['name']],
+		[
+			'a parentFolderId over 36 characters',
+			{ name: 'a', parentFolderId: 'b'.repeat(37) },
+			['parentFolderId'],
+		],
+		['an unknown key', { name: 'My Folder', tags: [] }, []],
+	])('rejects %s', (_label, payload, path) => {
+		const result = CreateFolderPublicDto.safeParse(payload);
+
+		expect(result.success).toBe(false);
+		expect(result.error?.issues[0].path).toEqual(path);
 	});
 });

@@ -9,23 +9,22 @@ const extractText = vi.fn();
 vi.mock('@n8n/instance-ai', () => ({
 	createEvalAgent: vi.fn(() => ({ generate })),
 	extractText: (result: unknown) => extractText(result) as string,
+	isRetryableEvalError: () => true,
 }));
 
 const logger = mock<Logger>();
 
-const toolsListJson = JSON.stringify({
-	tools: [
-		{
-			name: 'search_articles',
-			description: 'Search knowledge-base articles',
-			inputSchema: {
-				type: 'object',
-				properties: { query: { type: 'string' } },
-				required: ['query'],
-			},
-		},
-	],
-});
+const searchArticlesTool = {
+	name: 'search_articles',
+	description: 'Search knowledge-base articles',
+	inputSchema: {
+		type: 'object',
+		properties: { query: { type: 'string' } },
+		required: ['query'],
+	},
+};
+
+const toolsListJson = JSON.stringify({ tools: [searchArticlesTool] });
 
 function buildFetch(overrides: { onToolCall?: (call: McpMockToolCall) => void } = {}) {
 	return createMcpMockFetch({
@@ -229,5 +228,110 @@ describe('createMcpMockFetch', () => {
 		const res = await fetchFn('https://mcp.acme-kb.example/mcp', { ...rpc('tasks/create') });
 		const body = (await res.json()) as { error: { code: number } };
 		expect(body.error.code).toBe(-32601);
+	});
+
+	function callRpc(name: string, args: Record<string, unknown>, id: number) {
+		return { ...rpc('tools/call', { name, arguments: args }, id) };
+	}
+
+	it('logs the tool catalog it exposes at info level', async () => {
+		extractText.mockReturnValue(toolsListJson);
+		const fetchFn = buildFetch();
+
+		await fetchFn('https://mcp.acme-kb.example/mcp', { ...rpc('tools/list') });
+
+		expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('acme_kb exposes'));
+		expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('search_articles'));
+	});
+
+	it('generates a repeated call again when another call ran in between', async () => {
+		const readWriteToolsJson = JSON.stringify({
+			tools: [
+				searchArticlesTool,
+				{
+					name: 'update_article',
+					description: 'Update a knowledge-base article',
+					inputSchema: {
+						type: 'object',
+						properties: { id: { type: 'string' }, body: { type: 'string' } },
+						required: ['id', 'body'],
+					},
+				},
+			],
+		});
+		extractText
+			.mockReturnValueOnce(readWriteToolsJson)
+			.mockReturnValue(JSON.stringify({ text: 'a result' }));
+		const fetchFn = buildFetch();
+		const url = 'https://mcp.acme-kb.example/mcp';
+
+		await fetchFn(url, callRpc('search_articles', { query: 'export limit' }, 1));
+		await fetchFn(url, callRpc('update_article', { id: 'KB-42', body: 'new limit' }, 2));
+		await fetchFn(url, callRpc('search_articles', { query: 'export limit' }, 3));
+
+		expect(generate).toHaveBeenCalledTimes(4); // 1 list + 3 calls
+		const lastPrompt = generate.mock.calls.at(-1)?.[0] as string;
+		expect(lastPrompt).toContain('Simulate the MCP tool "search_articles"');
+		expect(lastPrompt).toContain('update_article');
+	});
+
+	it('anchors the dates of a tool result to the clock the run pins', async () => {
+		extractText
+			.mockReturnValueOnce(toolsListJson)
+			.mockReturnValue(JSON.stringify({ text: 'a result' }));
+		const fetchFn = createMcpMockFetch({
+			servers: [{ name: 'acme_kb', url: 'https://mcp.acme-kb.example/mcp' }],
+			agentInstructions: 'Answer product questions from the acme knowledge base.',
+			onToolCall: vi.fn(),
+			logger,
+			now: new Date('2027-09-13T07:00:00Z'),
+		});
+
+		await fetchFn(
+			'https://mcp.acme-kb.example/mcp',
+			callRpc('search_articles', { query: 'export limit' }, 1),
+		);
+
+		const lastPrompt = generate.mock.calls.at(-1)?.[0] as string;
+		expect(lastPrompt).toContain('- today: 2027-09-13');
+	});
+
+	it('takes today in the time zone the run pins', async () => {
+		extractText
+			.mockReturnValueOnce(toolsListJson)
+			.mockReturnValue(JSON.stringify({ text: 'a result' }));
+		const fetchFn = createMcpMockFetch({
+			servers: [{ name: 'acme_kb', url: 'https://mcp.acme-kb.example/mcp' }],
+			agentInstructions: 'Answer product questions from the acme knowledge base.',
+			onToolCall: vi.fn(),
+			logger,
+			now: new Date('2027-09-13T00:00:00Z'),
+			timeZone: 'America/New_York',
+		});
+
+		await fetchFn(
+			'https://mcp.acme-kb.example/mcp',
+			callRpc('search_articles', { query: 'export limit' }, 1),
+		);
+
+		const lastPrompt = generate.mock.calls.at(-1)?.[0] as string;
+		expect(lastPrompt).toContain('- today: 2027-09-12');
+	});
+
+	it('keeps the latest calls in the context of the next call once the record is full', async () => {
+		extractText
+			.mockReturnValueOnce(toolsListJson)
+			.mockImplementation(() => JSON.stringify({ text: `result ${'x'.repeat(400)}` }));
+		const fetchFn = buildFetch();
+		const url = 'https://mcp.acme-kb.example/mcp';
+
+		for (let index = 1; index <= 10; index++) {
+			await fetchFn(url, callRpc('search_articles', { query: `query-${index}` }, index));
+		}
+		await fetchFn(url, callRpc('search_articles', { query: 'final' }, 11));
+
+		const lastPrompt = generate.mock.calls.at(-1)?.[0] as string;
+		expect(lastPrompt).toContain('query-10');
+		expect(lastPrompt).not.toContain('query-1"');
 	});
 });

@@ -3,6 +3,8 @@
 // seeding). Pure — no network — so the create/update/unchanged partitioning is
 // unit-testable against in-memory suite state.
 
+import { isRecord } from '@n8n/utils/is-record';
+
 import type { LangTracerUpdateCaseBody } from './client';
 import { normalizeExportedCase } from './normalize';
 import { unsupportedPushReason, type LangTracerCreateCaseBody } from './to-exported';
@@ -32,6 +34,7 @@ const COMPARED_KEYS = [
 	'messageBudget',
 	'credentials',
 	'credentialFixture',
+	'requiresMemoryCompaction',
 	'datasets',
 	// Round-trips faithfully: PATCH /cases/:id reconciles scenario rows by name
 	// (lang-tracer #48) and the export emits them back in disk shape.
@@ -39,6 +42,10 @@ const COMPARED_KEYS = [
 	// Stored at `metadata.seed` and emitted back by the export (lang-tracer #113).
 	// Compared so a seed-only edit isn't misread as unchanged and left unpushed.
 	'seed',
+	// Stored at `metadata.agentRun` and emitted back by the export.
+	'agentRun',
+	// Compared only when the disk case carries one (see `comparableDiff`).
+	'simSetup',
 ] as const;
 
 /** Drop the create-only fields, leaving the patchable set (`scenarios` included —
@@ -53,7 +60,7 @@ export function toUpdatePatch({
 	synthetic,
 	...patch
 }: LangTracerCreateCaseBody): LangTracerUpdateCaseBody {
-	return { scenarios: [], seed: null, ...patch };
+	return { scenarios: [], seed: null, agentRun: null, ...patch };
 }
 
 /** `existingBodies`: `<name>.json` → exported (disk-shape) body from `GET /suites/:id/export`.
@@ -62,11 +69,13 @@ export function planPush(
 	selected: WorkflowTestCaseWithFile[],
 	existingBodies: Record<string, unknown>,
 	existingIdsByName: Record<string, number>,
+	/** The push marks its cases synthetic (the default); seed rows need it. */
+	{ synthetic }: { synthetic: boolean } = { synthetic: true },
 ): PushPlan {
 	const plan: PushPlan = { toCreate: [], toUpdate: [], unchanged: [], skipped: [] };
 
 	for (const item of selected) {
-		const reason = unsupportedPushReason(item.testCase);
+		const reason = unsupportedPushReason(item.testCase, { synthetic });
 		if (reason) {
 			plan.skipped.push({ fileSlug: item.fileSlug, reason });
 			continue;
@@ -101,7 +110,12 @@ function sameComparableFields(existingRaw: unknown, diskTestCase: unknown): bool
 export function comparableDiff(existingRaw: unknown, diskTestCase: unknown): string[] {
 	const existing = projectComparable(normalizeExportedCase(existingRaw));
 	const disk = projectComparable(diskTestCase);
-	return COMPARED_KEYS.filter((key) => canonicalize(existing[key]) !== canonicalize(disk[key]));
+	return COMPARED_KEYS.filter((key) => {
+		// A disk case without a `simSetup` leaves the stored one as it is: the push sends no
+		// key for it, so the difference must not read as a change to push.
+		if (key === 'simSetup' && disk[key] === undefined) return false;
+		return canonicalize(existing[key]) !== canonicalize(disk[key]);
+	});
 }
 
 function projectComparable(src: unknown): Record<string, unknown> {
@@ -119,6 +133,9 @@ function projectComparable(src: unknown): Record<string, unknown> {
 		// The export only emits `messageBudget` for multi-turn cases (it's ignored for
 		// single-turn auto-approve builds), so ignore it there to stay convergent.
 		if (key === 'messageBudget' && !isMultiTurn) continue;
+		// The export omits a stored `false` for requiresMemoryCompaction (the column
+		// default), so a disk `false` folds to absent to keep re-pushes convergent.
+		if (key === 'requiresMemoryCompaction' && value === false) continue;
 		// The loader defaults an absent disk `datasets` while the export omits (or
 		// nulls) the stored default — fold the default to absent on both sides, and
 		// compare order-insensitively since tiers are a set.
@@ -137,6 +154,10 @@ function projectComparable(src: unknown): Record<string, unknown> {
 		// are deterministic (see SHORTHAND_SEED_EPOCH_MS), so they converge anyway.
 		if (key === 'seed') {
 			out[key] = seedWithoutMessageIds(value);
+			continue;
+		}
+		if (key === 'executionScenarios') {
+			out[key] = scenariosWithoutEmptyRows(value);
 			continue;
 		}
 		out[key] = value;
@@ -166,6 +187,20 @@ function seedWithoutMessageIds(value: unknown): unknown {
 		return rest;
 	});
 	return seed;
+}
+
+/** lang-tracer stores a seed table's empty `rows` as absent, so `[]` must compare equal to it. */
+function scenariosWithoutEmptyRows(value: unknown): unknown {
+	if (!Array.isArray(value)) return value;
+	return value.map((scenario: unknown) => {
+		if (!isRecord(scenario) || !Array.isArray(scenario.seedDataTables)) return scenario;
+		const seedDataTables = scenario.seedDataTables.map((table: unknown) => {
+			if (!isRecord(table) || !Array.isArray(table.rows) || table.rows.length > 0) return table;
+			const { rows, ...rest } = table;
+			return rest;
+		});
+		return { ...scenario, seedDataTables };
+	});
 }
 
 /** Stable JSON with sorted object keys, so field/scenario ordering never affects equality. */

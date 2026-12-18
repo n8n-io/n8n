@@ -11,7 +11,7 @@ const meta = {
 		},
 		variant: {
 			control: 'select',
-			options: ['solid', 'subtle', 'ghost', 'outline', 'destructive', 'success'],
+			options: ['solid', 'brand', 'ghost', 'outline', 'destructive', 'success'],
 		},
 		size: {
 			control: 'select',
@@ -59,7 +59,7 @@ export const Variants: Story = {
 		template: `
 			<div style="display: flex; gap: var(--spacing--xs); align-items: center; flex-wrap: wrap;">
 				<N8nIconButton icon="plus" aria-label="Create" variant="solid" />
-				<N8nIconButton icon="plus" aria-label="Create" variant="subtle" />
+				<N8nIconButton icon="plus" aria-label="Create" variant="outline" />
 				<N8nIconButton icon="plus" aria-label="Create" variant="outline" />
 				<N8nIconButton icon="plus" aria-label="Create" variant="ghost" />
 				<N8nIconButton icon="trash-2" aria-label="Delete" variant="destructive" />
@@ -104,4 +104,28 @@ export const States: Story = {
 	args: {
 		icon: 'plus',
 	},
+};
+
+export const CustomIconSlot: Story = {
+	render: () => ({
+		components: { N8nIconButton },
+		template: `
+			<div style="display: flex; gap: var(--spacing--xs); align-items: center; flex-wrap: wrap;">
+				<N8nIconButton variant="ghost" size="small" aria-label="Custom icon">
+					<template #icon>
+						<svg viewBox="0 0 16 16" width="1em" height="1em" fill="none" aria-hidden="true">
+							<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5" />
+						</svg>
+					</template>
+				</N8nIconButton>
+				<N8nIconButton variant="outline" size="medium" aria-label="Custom icon filled">
+					<template #icon>
+						<svg viewBox="0 0 16 16" width="1em" height="1em" fill="none" aria-hidden="true">
+							<circle cx="8" cy="8" r="6" fill="currentColor" />
+						</svg>
+					</template>
+				</N8nIconButton>
+			</div>
+		`,
+	}),
 };

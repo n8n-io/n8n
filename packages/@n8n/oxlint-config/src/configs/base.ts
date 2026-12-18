@@ -1,4 +1,11 @@
+import { createRequire } from 'node:module';
 import { defineConfig } from 'oxlint';
+
+const require = createRequire(import.meta.url);
+const localRulesPlugin = {
+	name: 'n8n-local-rules',
+	specifier: require.resolve('@n8n/eslint-config/plugin'),
+};
 
 /**
  * oxlint translation of `@n8n/eslint-config/base`.
@@ -18,7 +25,7 @@ import { defineConfig } from 'oxlint';
 export const baseConfig = defineConfig({
 	plugins: ['typescript', 'import', 'unicorn', 'oxc'],
 	jsPlugins: [
-		'@n8n/eslint-config/plugin',
+		localRulesPlugin,
 		'@n8n/oxlint-config/import-x-alias',
 		'@stylistic/eslint-plugin',
 		'eslint-plugin-unused-imports',
@@ -116,6 +123,7 @@ export const baseConfig = defineConfig({
 		'typescript/consistent-type-assertions': 'error',
 		'typescript/consistent-type-exports': 'error',
 		'typescript/explicit-member-accessibility': ['error', { accessibility: 'no-public' }],
+		'typescript/no-deprecated': 'error',
 		'typescript/no-array-delete': 'error',
 		'typescript/no-base-to-string': 'error',
 		'typescript/no-duplicate-enum-values': 'error',
@@ -217,20 +225,30 @@ export const baseConfig = defineConfig({
 		'unused-imports/no-unused-imports': 'error',
 
 		'n8n-local-rules/no-application-error': 'error',
+		'n8n-local-rules/no-base-error-import-from-workflow': 'error',
 		'n8n-local-rules/no-aws-credential-discovery-imports': 'error',
 		'n8n-local-rules/no-internal-package-import': 'error',
 		'n8n-local-rules/no-interpolation-in-regular-string': 'error',
 		'n8n-local-rules/no-json-parse-json-stringify': 'error',
 		'n8n-local-rules/no-restricted-sleep-definition': 'error',
 		'n8n-local-rules/no-restricted-sleep-import': 'error',
+		'n8n-local-rules/no-raw-enum': 'error',
 		'n8n-local-rules/no-type-only-import-in-di': 'error',
 		'n8n-local-rules/no-unsealed-credentials-entity-write': 'error',
+		'n8n-local-rules/no-unsealed-execution-entity-write': 'error',
 		'n8n-local-rules/no-unsealed-workflow-entity-write': 'error',
 		'n8n-local-rules/no-unneeded-backticks': 'error',
 		'n8n-local-rules/no-unused-param-in-catch-clause': 'error',
 		'n8n-local-rules/no-useless-catch-throw': 'error',
 	},
 	overrides: [
+		{
+			// Ignore deprecations in tests, as well as barrel files which are usually just exports
+			files: ['test/**/*.ts', '**/__tests__/**/*.ts', '**/*.test.ts', '**/index.ts'],
+			rules: {
+				'typescript/no-deprecated': 'off',
+			},
+		},
 		{
 			files: ['eslint.config.mjs', 'eslint.*.config.mjs', 'oxlint.config.mts'],
 			jsPlugins: ['@n8n/oxlint-config/import-x-alias'],
@@ -241,7 +259,7 @@ export const baseConfig = defineConfig({
 		{
 			files: ['test/**/*.ts', '**/__tests__/*.ts', '**/*.test.ts'],
 			// An override that names a jsPlugin rule must re-declare the plugin.
-			jsPlugins: ['@n8n/eslint-config/plugin'],
+			jsPlugins: [localRulesPlugin],
 			rules: {
 				// Test code casts mocks into position; the rule's assignability check reads
 				// those casts as redundant and removing them breaks the build.

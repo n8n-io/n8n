@@ -20,9 +20,9 @@ export class CommunityPackagesConfig {
 	@Env('N8N_REINSTALL_MISSING_PACKAGES')
 	reinstallMissing: boolean = false;
 
-	/** Whether to block installation of not verified packages */
+	/** Whether to allow installing and loading packages not verified by n8n */
 	@Env('N8N_UNVERIFIED_PACKAGES_ENABLED')
-	unverifiedEnabled: boolean = true;
+	unverifiedEnabled: boolean = false;
 
 	/** Whether to enable and show search suggestion of packages verified by n8n */
 	@Env('N8N_VERIFIED_PACKAGES_ENABLED')
@@ -40,7 +40,7 @@ export class CommunityPackagesConfig {
 	readonly aiNodeSdkVersion: number = AI_NODE_SDK_VERSION;
 
 	/** Highest community node API version this instance supports, sent to Strapi API */
-	readonly nodesApiVersion: number = N8N_NODES_API_VERSION;
+	readonly nodesApiVersion: string = N8N_NODES_API_VERSION;
 
 	@Env('N8N_DISABLED_MODULES')
 	private disabledModules: CommaSeparatedStringArray<string> = [];

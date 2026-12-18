@@ -1,10 +1,12 @@
-import type { ExecutionSummaries, User } from '@n8n/db';
+import { DEFAULT_AGENT_PERSONALISATION, type ExecutionRunBy } from '@n8n/api-types';
+import type { ExecutionSummaries, PersonRepository, ServiceAccountRepository, User } from '@n8n/db';
 import { Container } from '@n8n/di';
+import type { ExecutionSummary } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import type { AgentRunAttributionService } from '@/modules/agents/agent-run-attribution.service';
 import type { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
-import type { RoleService } from '@/services/role.service';
-import type { WorkflowSharingService } from '@/workflows/workflow-sharing.service';
+import type { RoleService, WorkflowSharingService } from '@n8n/backend-services';
 
 import type { ExecutionCursor } from '../execution-cursor';
 import { COMPLETED_STATUSES, type ExecutionListV1Service } from '../execution-list-v1.service';
@@ -17,11 +19,17 @@ describe('ExecutionListService', () => {
 	const dataPlane = mock<EngineDataPlaneProxyService>();
 	const workflowSharingService = mock<WorkflowSharingService>();
 	const roleService = mock<RoleService>();
+	const agentRunAttribution = mock<AgentRunAttributionService>();
+	const personRepository = mock<PersonRepository>();
+	const serviceAccountRepository = mock<ServiceAccountRepository>();
 	const service = new ExecutionListService(
 		v1Service,
 		dataPlane,
 		workflowSharingService,
 		roleService,
+		agentRunAttribution,
+		personRepository,
+		serviceAccountRepository,
 	);
 
 	const query = (
@@ -84,6 +92,47 @@ describe('ExecutionListService', () => {
 
 			expect(v1Service.findPageWithCount).toHaveBeenCalledTimes(1);
 			expect(v2Service.findPageWithCount).toHaveBeenCalledTimes(1);
+		});
+	});
+
+	it('lists the engine v2 filter from the merged provider while the data plane is up', async () => {
+		await service.listExecutionsForUI(query({ engine: 'v2' }));
+		await service.findPageWithCount(query({ engine: 'v2' }), cursor);
+
+		expect(v2Service.findCurrentAndCompleted).toHaveBeenCalledWith(
+			completedPageQuery({ engine: 'v2' }),
+		);
+		expect(v2Service.findPageWithCount).toHaveBeenCalledWith(query({ engine: 'v2' }), cursor);
+	});
+
+	describe('engine filter while the data plane is down', () => {
+		const emptyPage = { results: [], nextCursor: null, count: 0, estimated: false };
+
+		beforeEach(() => {
+			dataPlane.isAvailable.mockReturnValue(false);
+		});
+
+		// Engine v2 executions live in the data plane, so none can match.
+		it('lists no executions for the engine v2 filter, instead of the v1 executions', async () => {
+			expect(await service.listExecutionsForUI(query({ engine: 'v2' }))).toEqual(emptyPage);
+			expect(await service.findPageWithCount(query({ engine: 'v2' }), cursor)).toEqual(emptyPage);
+
+			expect(v1Service.findCurrentAndCompleted).not.toHaveBeenCalled();
+			expect(v1Service.findPageWithCount).not.toHaveBeenCalled();
+			expect(v2Service.findCurrentAndCompleted).not.toHaveBeenCalled();
+			expect(v2Service.findPageWithCount).not.toHaveBeenCalled();
+		});
+
+		it('lists the v1 executions for the engine v1 filter', async () => {
+			const v1Result = { results: [], nextCursor: null, count: 7, estimated: false };
+			v1Service.findCurrentAndCompleted.mockResolvedValue(v1Result);
+
+			const result = await service.listExecutionsForUI(query({ engine: 'v1' }));
+
+			expect(result).toBe(v1Result);
+			expect(v1Service.findCurrentAndCompleted).toHaveBeenCalledWith(
+				completedPageQuery({ engine: 'v1' }),
+			);
 		});
 	});
 
@@ -173,6 +222,103 @@ describe('ExecutionListService', () => {
 				['workflow:read', 'workflow:execute'],
 				[],
 			]);
+		});
+	});
+
+	describe('addRunBy', () => {
+		const user = mock<User>({ id: 'viewer' });
+		const summary = (
+			startedById: string | null,
+		): ExecutionSummary & { runBy?: ExecutionRunBy } => ({
+			id: '1',
+			mode: 'manual',
+			createdAt: new Date(),
+			startedAt: null,
+			workflowId: 'wf-1',
+			status: 'success',
+			startedById,
+		});
+		const supportAgent = {
+			status: 'found' as const,
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			name: 'Support Agent',
+			canOpen: true,
+			personalisation: DEFAULT_AGENT_PERSONALISATION,
+		};
+
+		it('names an agent, a person, a service account and a deleted account, with one lookup each', async () => {
+			agentRunAttribution.resolveAccounts.mockResolvedValue(
+				new Map([['agent-account', supportAgent]]),
+			);
+			personRepository.getNamesByIds.mockResolvedValue([
+				{ id: 'person-1', firstName: 'Ada', lastName: 'Lovelace' },
+			]);
+			// The account of an agent is a service account too: the agent wins.
+			serviceAccountRepository.findNamesByIds.mockResolvedValue([
+				{ id: 'agent-account', name: 'Support Agent account' },
+				{ id: 'api-account', name: 'Billing sync' },
+			]);
+			const byAgent = summary('agent-account');
+			const byPerson = summary('person-1');
+			const byPersonAgain = summary('person-1');
+			const byServiceAccount = summary('api-account');
+			const byDeleted = summary('gone');
+			const byNoOne = summary(null);
+
+			await service.addRunBy(user, [
+				byAgent,
+				byPerson,
+				byPersonAgain,
+				byServiceAccount,
+				byDeleted,
+				byNoOne,
+			]);
+
+			const ids = ['agent-account', 'person-1', 'api-account', 'gone'];
+			expect(agentRunAttribution.resolveAccounts).toHaveBeenCalledWith(user, ids);
+			expect(personRepository.getNamesByIds).toHaveBeenCalledWith(ids);
+			expect(serviceAccountRepository.findNamesByIds).toHaveBeenCalledWith(ids);
+			expect(byAgent.runBy).toEqual({ kind: 'agent', agent: supportAgent });
+			expect(byPerson.runBy).toEqual({ kind: 'user', firstName: 'Ada', lastName: 'Lovelace' });
+			expect(byPersonAgain.runBy).toEqual(byPerson.runBy);
+			expect(byServiceAccount.runBy).toEqual({
+				kind: 'user',
+				firstName: 'Billing sync',
+				lastName: null,
+			});
+			expect(byDeleted.runBy).toEqual({ kind: 'deleted' });
+			expect(byNoOne.runBy).toBeUndefined();
+			for (const s of [byAgent, byPerson, byServiceAccount, byDeleted, byNoOne]) {
+				expect(s).not.toHaveProperty('startedById');
+			}
+		});
+
+		it('names a person without a name with empty names, not as deleted', async () => {
+			agentRunAttribution.resolveAccounts.mockResolvedValue(new Map());
+			personRepository.getNamesByIds.mockResolvedValue([
+				{ id: 'person-1', firstName: undefined, lastName: undefined } as never,
+			]);
+			serviceAccountRepository.findNamesByIds.mockResolvedValue([]);
+			const byPerson = summary('person-1');
+
+			await service.addRunBy(user, [byPerson]);
+
+			expect(byPerson.runBy).toEqual({ kind: 'user', firstName: null, lastName: null });
+		});
+
+		it('keeps a runBy that is already set and does not look up its account', async () => {
+			agentRunAttribution.resolveAccounts.mockResolvedValue(new Map());
+			personRepository.getNamesByIds.mockResolvedValue([]);
+			serviceAccountRepository.findNamesByIds.mockResolvedValue([]);
+			const fromRunData: ExecutionRunBy = { kind: 'agent', agent: supportAgent };
+			const execution = { ...summary('agent-account'), runBy: fromRunData };
+
+			await service.addRunBy(user, [execution]);
+
+			expect(execution.runBy).toBe(fromRunData);
+			expect(execution).not.toHaveProperty('startedById');
+			expect(agentRunAttribution.resolveAccounts).toHaveBeenCalledWith(user, []);
 		});
 	});
 });

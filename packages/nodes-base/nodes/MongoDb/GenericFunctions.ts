@@ -13,7 +13,7 @@ import type {
 import { createSecureContext } from 'tls';
 
 import { routeBinaryProperties } from '@utils/binary';
-import { isScalarValue } from '@utils/query-parameters';
+import { isScalarMatchValue } from '@utils/query-parameters';
 
 import type {
 	IMongoCredentials,
@@ -49,6 +49,26 @@ export function buildParameterizedConnString(credentials: IMongoParametricCreden
 	}
 }
 
+// Driver 7 rejects these options. Drivers 4 to 6 ignored them, so removing them keeps old connection strings working.
+const OBSOLETE_URI_OPTIONS = ['usenewurlparser', 'useunifiedtopology'];
+
+export function removeObsoleteUriOptions(connectionString: string): string {
+	const queryStart = connectionString.indexOf('?');
+	if (queryStart === -1) return connectionString;
+
+	const base = connectionString.slice(0, queryStart);
+	const options = connectionString
+		.slice(queryStart + 1)
+		.split('&')
+		.filter((option) => {
+			// Decode the name like the driver does, so percent-encoded names also match.
+			const [name = ''] = new URLSearchParams(option).keys();
+			return !OBSOLETE_URI_OPTIONS.includes(name.toLowerCase());
+		});
+
+	return options.length ? `${base}?${options.join('&')}` : base;
+}
+
 /**
  * Build mongoDb connection string and resolve database name.
  * If a connection string override value is provided, that will be used in place of individual args
@@ -66,7 +86,7 @@ export function buildMongoConnectionParams(
 	if (credentials.configurationType === 'connectionString') {
 		if (credentials.connectionString && credentials.connectionString.trim().length > 0) {
 			return {
-				connectionString: credentials.connectionString.trim(),
+				connectionString: removeObsoleteUriOptions(credentials.connectionString.trim()),
 				database: sanitizedDbName,
 			};
 		} else {
@@ -104,6 +124,62 @@ function describeUpdateKeyValueType(value: unknown): string {
 	if (Array.isArray(value)) return 'array';
 	if (value instanceof Date) return 'date';
 	return typeof value;
+}
+
+function invalidUpdateKeyValueError(
+	node: INode,
+	updateKey: string,
+	value: unknown,
+	itemIndex?: number,
+) {
+	return new NodeOperationError(
+		node,
+		`The value of "${updateKey}" must be a string, number, boolean, or date`,
+		{
+			itemIndex,
+			description: `Got ${describeUpdateKeyValueType(value)} instead. Objects, arrays, and null are not allowed as the match value.`,
+		},
+	);
+}
+
+export function buildUpdateFilter(
+	node: INode,
+	item: IDataObject,
+	updateKey: string,
+	itemIndex?: number,
+): IDataObject {
+	if (!updateKey) {
+		throw new NodeOperationError(node, 'The Update Key must not be empty', {
+			itemIndex,
+			description:
+				'Enter the name of the field that identifies the document. If you use an expression, check that it returns a value',
+		});
+	}
+
+	// A leading `$` makes the key a query operator (`$expr`, `$where`), not a field name
+	if (updateKey.startsWith('$')) {
+		throw new NodeOperationError(node, 'The Update Key must not start with "$"', {
+			itemIndex,
+			description: 'Enter the name of a document field, not a query operator',
+		});
+	}
+
+	const value = get(item, updateKey);
+
+	if (!isScalarMatchValue(value)) {
+		throw invalidUpdateKeyValueError(node, updateKey, value, itemIndex);
+	}
+
+	if (updateKey === '_id') {
+		if (typeof value !== 'string' || !ObjectId.isValid(value)) {
+			throw new NodeOperationError(node, 'The value of "_id" must be a valid ObjectId string', {
+				itemIndex,
+			});
+		}
+		return { _id: new ObjectId(value) };
+	}
+
+	return { [updateKey]: value };
 }
 
 export function prepareItems({
@@ -148,15 +224,8 @@ export function prepareItems({
 				fieldData = new Date(fieldData as string);
 			}
 
-			if (field === updateKey && !isScalarValue(fieldData)) {
-				throw new NodeOperationError(
-					node,
-					`The value of "${updateKey}" must be a string, number, boolean, or date`,
-					{
-						itemIndex,
-						description: `Got ${describeUpdateKeyValueType(fieldData)} instead. Objects and arrays are not allowed as the match value.`,
-					},
-				);
+			if (field === updateKey && !isScalarMatchValue(fieldData)) {
+				throw invalidUpdateKeyValueError(node, updateKey, fieldData, itemIndex);
 			}
 
 			if (useDotNotation && !isUpdate) {

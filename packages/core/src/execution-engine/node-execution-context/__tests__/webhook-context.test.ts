@@ -262,6 +262,38 @@ describe('WebhookContext', () => {
 		});
 	});
 
+	describe('checkExecutionAdmission', () => {
+		const contextWith = (
+			checkExecutionAdmission?: IWorkflowExecuteAdditionalData['checkExecutionAdmission'],
+		) =>
+			new WebhookContext(
+				workflow,
+				node,
+				{ ...additionalData, checkExecutionAdmission } as IWorkflowExecuteAdditionalData,
+				mode,
+				webhookData,
+				[],
+				null,
+			);
+
+		it('should return the refusal of the host check', async () => {
+			const context = contextWith(
+				vi.fn().mockResolvedValue({ allowed: false, message: 'The limit is reached' }),
+			);
+
+			await expect(context.checkExecutionAdmission()).resolves.toEqual({
+				allowed: false,
+				message: 'The limit is reached',
+			});
+		});
+
+		it('should admit the run when the host has no check', async () => {
+			const context = contextWith(undefined);
+
+			await expect(context.checkExecutionAdmission()).resolves.toEqual({ allowed: true });
+		});
+	});
+
 	describe('webhook URLs', () => {
 		const WEBHOOK_KINDS = [
 			['a generic webhook', undefined],
@@ -334,7 +366,7 @@ describe('WebhookContext', () => {
 	});
 
 	describe('getInputConnectionData', () => {
-		const inputPassedToSubNodes = () => vi.mocked(getInputConnectionData).mock.calls[0][3];
+		const inputPassedToSubNodes = () => vi.mocked(getInputConnectionData).mock.calls[0][4];
 
 		it('should expose the request body to sub-nodes', async () => {
 			await webhookContext.getInputConnectionData(NodeConnectionTypes.AiTool, 0);

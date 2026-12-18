@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
+import cloneDeep from 'lodash/cloneDeep';
 import type {
 	IDataObject,
 	ExecutionSummary,
@@ -25,6 +26,7 @@ import {
 	unflattenExecutionData,
 	executionFilterToQueryFilter,
 	getDefaultExecutionFilters,
+	isEngineV2ExecutionId,
 } from './executions.utils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -41,6 +43,7 @@ export const useExecutionsStore = defineStore('executions', () => {
 	const activeExecution = ref<ExecutionSummary | null>(null);
 
 	const filters = ref<ExecutionFilterType>(getDefaultExecutionFilters());
+	const savedFilters: Record<string, ExecutionFilterType> = {};
 	const executionsFilters = computed<ExecutionsQueryFilter>(() => {
 		const filter = executionFilterToQueryFilter(filters.value);
 
@@ -49,6 +52,12 @@ export const useExecutionsStore = defineStore('executions', () => {
 		}
 
 		return filter;
+	});
+	const filtersExcludeEngineV2 = computed(() => {
+		const filter = executionsFilters.value;
+		if (!settingsStore.isEngineV2Enabled || filter.engine === 'v1') return false;
+
+		return Boolean(filter.metadata?.length || filter.workflowVersionId !== undefined);
 	});
 	const currentExecutionsFilters = computed<Partial<ExecutionFilterType>>(() => ({
 		...(filters.value.workflowId !== 'all' ? { workflowId: filters.value.workflowId } : {}),
@@ -147,6 +156,14 @@ export const useExecutionsStore = defineStore('executions', () => {
 
 	function setFilters(value: ExecutionFilterType) {
 		filters.value = value;
+	}
+
+	function saveFilters(key: string) {
+		savedFilters[key] = cloneDeep(filters.value);
+	}
+
+	function restoreFilters(key: string) {
+		filters.value = cloneDeep(savedFilters[key] ?? getDefaultExecutionFilters());
 	}
 
 	async function initialize(workflowId?: string) {
@@ -289,7 +306,7 @@ export const useExecutionsStore = defineStore('executions', () => {
 	async function annotateExecution(
 		id: string,
 		data: { tags?: string[]; vote?: AnnotationVote | null },
-	): Promise<void> {
+	): Promise<ExecutionSummaryWithScopes> {
 		const updatedExecution: ExecutionSummaryWithScopes = await makeRestApiRequest(
 			rootStore.restApiContext,
 			'PATCH',
@@ -297,11 +314,15 @@ export const useExecutionsStore = defineStore('executions', () => {
 			data,
 		);
 
-		addExecution(updatedExecution);
+		// The response comes from a single-execution read, which has no `runBy`. Keep the
+		// fields that only the list carries.
+		addExecution({ ...executionsById.value[updatedExecution.id], ...updatedExecution });
 
 		if (updatedExecution.id === activeExecution.value?.id) {
-			activeExecution.value = updatedExecution;
+			activeExecution.value = { ...activeExecution.value, ...updatedExecution };
 		}
+
+		return updatedExecution;
 	}
 
 	type FilterFields = Partial<{
@@ -375,6 +396,9 @@ export const useExecutionsStore = defineStore('executions', () => {
 		if (sendData.deleteBefore) {
 			const deleteBefore = new Date(sendData.deleteBefore);
 			allExecutions.value.forEach((execution) => {
+				// A delete by date reaches only engine v1 executions, so keep the v2 rows.
+				if (isEngineV2ExecutionId(execution.id)) return;
+
 				if (new Date(execution.startedAt ?? execution.createdAt) < deleteBefore) {
 					removeExecution(execution.id);
 				}
@@ -428,7 +452,10 @@ export const useExecutionsStore = defineStore('executions', () => {
 		initialize,
 		filters,
 		setFilters,
+		saveFilters,
+		restoreFilters,
 		executionsFilters,
+		filtersExcludeEngineV2,
 		currentExecutionsFilters,
 		allExecutions,
 		stopCurrentExecution,

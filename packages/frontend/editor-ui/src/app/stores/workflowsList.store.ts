@@ -1,3 +1,4 @@
+import type { WorkflowExecutionBlockCause, WorkflowExecutionBlockCounts } from '@n8n/api-types';
 import { DEFAULT_WORKFLOW_PAGE_SIZE } from '@/app/constants';
 import { STORES } from '@n8n/stores';
 import type { IWorkflowDb, IWorkflowsMap, WorkflowListResource } from '@/Interface';
@@ -18,8 +19,7 @@ export type WorkflowListFilters = {
 	parentFolderId?: string;
 	availableInMCP?: boolean;
 	triggerNodeTypes?: string[];
-	includeCallableSubworkflows?: boolean;
-	parentWorkflowId?: string;
+	executionBlockedBy?: WorkflowExecutionBlockCause[];
 };
 
 const ALL_PROJECTS_KEY = '__all_projects__';
@@ -29,6 +29,8 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 
 	// State
 	const totalWorkflowCount = ref(0);
+	/** The listed workflows that each selected "Won't execute" cause matches. */
+	const executionBlockedCounts = ref<WorkflowExecutionBlockCounts | undefined>();
 	const workflowsById = ref<Record<string, IWorkflowDb>>({});
 	const activeWorkflows = ref<string[]>([]);
 	// Set once fetchAllWorkflows resolves — distinguishes "no workflows" from "not fetched yet"
@@ -139,14 +141,16 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 			sortBy,
 		};
 
-		const { count, data } = await workflowsApi.getWorkflowsAndFolders(
+		const response = await workflowsApi.getWorkflowsAndFolders(
 			rootStore.restApiContext,
 			Object.keys(filter).length ? filter : undefined,
 			Object.keys(options).length ? options : undefined,
 			includeFolders ? includeFolders : undefined,
 			onlySharedWithMe ? onlySharedWithMe : undefined,
 		);
+		const { count, data } = response;
 		totalWorkflowCount.value = count;
+		executionBlockedCounts.value = response.executionBlockedCounts;
 		// Also set fetched workflows to store
 		// When fetching workflows from overview page, they don't have resource property
 		// so in order to filter out folders, we need to check if resource is not folder
@@ -184,30 +188,55 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 		return data;
 	}
 
+	// Callable rows can belong to workflows the user cannot read, so they are not
+	// added to the workflows cache.
+	async function fetchCallableSubworkflowsPage(
+		parentWorkflowId: string,
+		page = 1,
+		pageSize = DEFAULT_WORKFLOW_PAGE_SIZE,
+		query?: string,
+	) {
+		return await workflowsApi.getCallableSubworkflows(rootStore.restApiContext, parentWorkflowId, {
+			query,
+			skip: (page - 1) * pageSize,
+			take: pageSize,
+		});
+	}
+
 	async function searchWorkflows({
 		projectId,
+		ids,
 		query,
 		nodeTypes,
 		tags,
 		select,
 		isArchived,
 		triggerNodeTypes,
+		excludePersonalProjectsOfOthers,
+		options,
 	}: {
 		projectId?: string;
+		ids?: string[];
 		query?: string;
 		nodeTypes?: string[];
 		tags?: string[];
 		select?: string[];
 		isArchived?: boolean;
 		triggerNodeTypes?: string[];
+		excludePersonalProjectsOfOthers?: boolean;
+		options?: workflowsApi.GetWorkflowsOptions;
 	}): Promise<IWorkflowDb[]> {
+		if (ids?.length === 0) return [];
+
 		const filter = {
 			projectId,
+			ids,
 			query,
 			nodeTypes,
 			tags,
 			isArchived,
 			triggerNodeTypes,
+			excludePersonalProjectsOfOthers,
 		};
 
 		// Check if filter has meaningful values (not just undefined, null, or empty arrays/strings)
@@ -218,7 +247,7 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 		const { data: workflows } = await workflowsApi.getWorkflows(
 			rootStore.restApiContext,
 			hasFilter ? filter : undefined,
-			undefined,
+			options,
 			select,
 		);
 		return workflows;
@@ -300,6 +329,7 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 	return {
 		// State
 		totalWorkflowCount,
+		executionBlockedCounts,
 		workflowsById,
 		activeWorkflows,
 		allWorkflowsFetched,
@@ -322,6 +352,7 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 		// Fetching
 		fetchWorkflowsPageWithCount,
 		fetchWorkflowsPage,
+		fetchCallableSubworkflowsPage,
 		searchWorkflows,
 		fetchAllWorkflows,
 		fetchWorkflow,

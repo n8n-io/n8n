@@ -1,25 +1,30 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import {
 	N8nButton,
 	N8nDropdownMenu,
 	N8nInputNumber,
 	N8nSegmentControl,
-	N8nSwitch2,
-	N8nText,
+	N8nSwitch,
 	N8nIcon,
+	N8nItem,
+	N8nItemGroup,
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
+import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
+import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 
+import { useAiGateway } from '@/app/composables/useAiGateway';
+import { getAiGatewayBalancePill } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import type { AgentJsonConfig } from '../types';
 import { AGENT_MODEL_PROVIDER_DEFINITIONS, isAgentModelProvider } from '../model-providers';
-import { PROVIDER_CAPABILITIES } from '../provider-capabilities';
-import { parseProvider } from '../utils/model-string';
+import { resolveModelCapabilities } from '../provider-capabilities';
+import { modelToString, parseProvider } from '../utils/model-string';
 import {
 	getNativeWebSearchArgs,
 	getWebSearchMethod,
@@ -28,7 +33,11 @@ import {
 	type WebSearchMethod,
 	withWebSearchConfig,
 } from '../utils/nativeWebSearch';
-import AgentCredentialSelect, { type AgentCredentialOption } from './AgentCredentialSelect.vue';
+import AgentCredentialSelect, {
+	type AgentCredentialOption,
+	type ManagedCredentialOption,
+} from './AgentCredentialSelect.vue';
+import shared from '../styles/agent-panel.module.scss';
 
 const props = withDefaults(
 	defineProps<{
@@ -41,10 +50,18 @@ const props = withDefaults(
 const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] }>();
 
 const i18n = useI18n();
+const toast = useToast();
 const credentialsStore = useCredentialsStore();
 const projectsStore = useProjectsStore();
 const uiStore = useUIStore();
-const DEFAULT_CAPABILITIES = { webSearch: false } as const;
+const aiGateway = useAiGateway();
+
+onMounted(() => {
+	// Load the gateway config so the managed option can be gated, and the wallet
+	// for its balance subtitle. Both self-guard when n8n Connect is disabled.
+	void aiGateway.fetchConfig();
+	if (aiGateway.isEnabled.value) void aiGateway.fetchWallet();
+});
 const ANTHROPIC_WEB_SEARCH_DEFAULT_MAX_USES = 5;
 const SEARCH_CONTEXT_SIZE_OPTIONS = ['low', 'medium', 'high'] as const;
 type SearchContextSize = (typeof SEARCH_CONTEXT_SIZE_OPTIONS)[number];
@@ -69,7 +86,9 @@ const searchContextSizeSegments = computed<Array<{ label: string; value: SearchC
 	},
 );
 const provider = computed(() => parseProvider(props.config?.model));
-const capabilities = computed(() => PROVIDER_CAPABILITIES[provider.value] ?? DEFAULT_CAPABILITIES);
+const capabilities = computed(() =>
+	resolveModelCapabilities(modelToString(props.config?.model) || provider.value),
+);
 const hasNativeWebSearch = computed(() => Boolean(capabilities.value.webSearch));
 const nativeWebSearchLabel = computed(() =>
 	isAgentModelProvider(provider.value)
@@ -159,15 +178,34 @@ watch(
 const fallbackCredentialType = computed(() =>
 	webSearchMethod.value === 'searxng' ? 'searXngApi' : 'braveSearchApi',
 );
+
+// Balance pill for the managed row, matching NodeCredentials.
+const balancePill = computed(() => getAiGatewayBalancePill(aiGateway.balance.value, i18n));
+
+// n8n Connect (Gateway credits) is offered as a credential option only when the
+// gateway can actually serve the selected provider's credential type. SearXNG is
+// self-hosted, so this stays hidden for it.
+const managedCredentialOption = computed<ManagedCredentialOption | null>(() => {
+	if (
+		!aiGateway.isEnabled.value ||
+		!aiGateway.canServeCredentialType(fallbackCredentialType.value)
+	) {
+		return null;
+	}
+	return {
+		value: AI_GATEWAY_MANAGED_TAG,
+		label: i18n.baseText('aiGateway.credentialMode.n8nConnect.title'),
+		...(balancePill.value && { pill: balancePill.value }),
+	};
+});
+
 const fallbackCredentials = computed<AgentCredentialOption[]>(() =>
-	credentialsStore.allCredentials
-		.filter((credential) => credential.type === fallbackCredentialType.value)
-		.map((credential) => ({
-			id: credential.id,
-			name: credential.name,
-			typeDisplayName: credentialsStore.getCredentialTypeByName(credential.type)?.displayName,
-			homeProject: credential.homeProject,
-		})),
+	credentialsStore.getUsableCredentialByType(fallbackCredentialType.value).map((credential) => ({
+		id: credential.id,
+		name: credential.name,
+		typeDisplayName: credentialsStore.getCredentialTypeByName(credential.type)?.displayName,
+		homeProject: credential.homeProject,
+	})),
 );
 
 const projectForPermissions = computed(() => {
@@ -278,65 +316,70 @@ function onCreateFallbackCredential() {
 		undefined,
 		{
 			hideAskAssistant: true,
-			onCredentialCreated: (credential) => onFallbackCredentialChange(credential.id),
+			onCredentialCreated: async (credential) => {
+				// The picker reads the scoped usable list, which only a fetch writes.
+				// Refetch so the new credential is in the list before it is selected.
+				try {
+					await (props.projectId
+						? credentialsStore.fetchUsableCredentials({
+								projectId: props.projectId,
+								forAgent: true,
+							})
+						: credentialsStore.refreshUsableCredentials());
+				} catch (error) {
+					toast.showError(error, i18n.baseText('agents.builder.credentials.refreshError'));
+				}
+				onFallbackCredentialChange(credential.id);
+			},
 		},
 	);
 }
 </script>
 
 <template>
-	<div :class="$style.content" data-testid="agent-web-search-content">
-		<div :class="$style.settingGroup">
-			<div :class="$style.row">
-				<div :class="$style.rowLabel">
-					<N8nText step="sm" bold>{{
-						i18n.baseText('agents.builder.advanced.webSearch.label')
-					}}</N8nText>
-					<N8nText step="sm" color="text-light">{{
-						i18n.baseText('agents.builder.advanced.webSearch.hint')
-					}}</N8nText>
-				</div>
-
-				<N8nDropdownMenu
-					:items="webSearchMenuItems"
-					:disabled="props.disabled"
-					placement="bottom-end"
-					data-testid="agent-web-search-method"
-					@select="onWebSearchMethodChange"
-				>
-					<template #trigger>
-						<N8nButton variant="outline" :disabled="props.disabled" :class="$style.shortInput">
-							<span :class="$style.dropdownTriggerLabel">{{ selectedWebSearchLabel }}</span>
-							<N8nIcon icon="chevron-down" size="small" color="text-light" />
-						</N8nButton>
-					</template>
-				</N8nDropdownMenu>
-			</div>
-
-			<div
-				v-if="webSearchEnabled"
-				:class="$style.subSettings"
-				data-testid="agent-web-search-settings"
+	<N8nItem
+		:class="shared.agentItem"
+		:title="i18n.baseText('agents.builder.advanced.webSearch.label')"
+		:description="i18n.baseText('agents.builder.advanced.webSearch.hint')"
+		orientation="auto"
+		stack-below="compact"
+		data-testid="agent-web-search-content"
+	>
+		<template #actions>
+			<N8nDropdownMenu
+				:class="$style.methodMenu"
+				:items="webSearchMenuItems"
+				:disabled="props.disabled"
+				placement="bottom-end"
+				data-testid="agent-web-search-method"
+				@select="onWebSearchMethodChange"
 			>
-				<div
-					v-if="webSearchMethod === 'native' && capabilities.webSearch === 'anthropic.web_search'"
-					:class="$style.row"
-				>
-					<div :class="$style.rowLabel">
-						<N8nText step="sm" bold>{{
-							i18n.baseText('agents.builder.advanced.webSearch.maxUses.label')
-						}}</N8nText>
-						<N8nText step="sm" color="text-light">
-							{{ i18n.baseText('agents.builder.advanced.webSearch.maxUses.hint') }}
-						</N8nText>
-					</div>
+				<template #trigger>
+					<N8nButton variant="outline" :disabled="props.disabled" :class="$style.methodTrigger">
+						<span :class="$style.dropdownTriggerLabel">{{ selectedWebSearchLabel }}</span>
+						<N8nIcon icon="chevron-down" size="small" color="text-light" />
+					</N8nButton>
+				</template>
+			</N8nDropdownMenu>
+		</template>
+	</N8nItem>
+
+	<div v-if="webSearchEnabled" data-testid="agent-web-search-settings">
+		<N8nItemGroup :class="$style.subSettings">
+			<N8nItem
+				v-if="webSearchMethod === 'native' && capabilities.webSearch === 'anthropic.web_search'"
+				:class="shared.agentItem"
+				:title="i18n.baseText('agents.builder.advanced.webSearch.maxUses.label')"
+				:description="i18n.baseText('agents.builder.advanced.webSearch.maxUses.hint')"
+			>
+				<template #actions>
 					<N8nInputNumber
 						:model-value="Number(webSearchMaxUses)"
 						:min="1"
 						:precision="0"
 						:controls="false"
 						:disabled="props.disabled"
-						:class="$style.shortInput"
+						:class="shared.settingControlShort"
 						data-testid="agent-web-search-max-uses"
 						@update:model-value="
 							(v) => {
@@ -345,21 +388,17 @@ function onCreateFallbackCredential() {
 							}
 						"
 					/>
-				</div>
+				</template>
+			</N8nItem>
 
-				<div
-					v-if="webSearchMethod === 'native' && capabilities.webSearch === 'openai.web_search'"
-					:class="$style.row"
-				>
-					<div :class="$style.rowLabel">
-						<N8nText step="sm" bold>{{
-							i18n.baseText('agents.builder.advanced.webSearch.externalAccess.label')
-						}}</N8nText>
-						<N8nText step="sm" color="text-light">
-							{{ i18n.baseText('agents.builder.advanced.webSearch.externalAccess.hint') }}
-						</N8nText>
-					</div>
-					<N8nSwitch2
+			<N8nItem
+				v-if="webSearchMethod === 'native' && capabilities.webSearch === 'openai.web_search'"
+				:class="shared.agentItem"
+				:title="i18n.baseText('agents.builder.advanced.webSearch.externalAccess.label')"
+				:description="i18n.baseText('agents.builder.advanced.webSearch.externalAccess.hint')"
+			>
+				<template #actions>
+					<N8nSwitch
 						:model-value="webSearchExternalAccess"
 						:disabled="props.disabled"
 						:class="$style.switchControl"
@@ -371,20 +410,17 @@ function onCreateFallbackCredential() {
 							}
 						"
 					/>
-				</div>
+				</template>
+			</N8nItem>
 
-				<div
-					v-if="webSearchMethod === 'native' && capabilities.webSearch === 'openai.web_search'"
-					:class="$style.row"
-				>
-					<div :class="$style.rowLabel">
-						<N8nText step="sm" bold>{{
-							i18n.baseText('agents.builder.advanced.webSearch.contextSize.label')
-						}}</N8nText>
-						<N8nText step="sm" color="text-light">
-							{{ i18n.baseText('agents.builder.advanced.webSearch.contextSize.hint') }}
-						</N8nText>
-					</div>
+			<N8nItem
+				v-if="webSearchMethod === 'native' && capabilities.webSearch === 'openai.web_search'"
+				orientation="auto"
+				:class="shared.agentItem"
+				:title="i18n.baseText('agents.builder.advanced.webSearch.contextSize.label')"
+				:description="i18n.baseText('agents.builder.advanced.webSearch.contextSize.hint')"
+			>
+				<template #actions>
 					<N8nSegmentControl
 						:model-value="webSearchContextSize"
 						:options="searchContextSizeSegments"
@@ -393,88 +429,80 @@ function onCreateFallbackCredential() {
 						data-testid="agent-web-search-context-size"
 						@update:model-value="onWebSearchContextSizeChange"
 					/>
-				</div>
+				</template>
+			</N8nItem>
 
-				<div v-if="webSearchMethod !== 'native'" :class="$style.row">
-					<div :class="$style.rowLabel">
-						<N8nText step="sm" bold>{{
-							i18n.baseText('agents.builder.advanced.webSearch.credential.label')
-						}}</N8nText>
-						<N8nText step="sm" color="text-light">
-							{{ i18n.baseText('agents.builder.advanced.webSearch.credential.hint') }}
-						</N8nText>
+			<N8nItem
+				v-if="webSearchMethod !== 'native'"
+				orientation="auto"
+				:class="[$style.wideRow, shared.agentItem]"
+				:title="i18n.baseText('agents.builder.advanced.webSearch.credential.label')"
+				:description="i18n.baseText('agents.builder.advanced.webSearch.credential.hint')"
+			>
+				<template #actions>
+					<div :class="$style.wideControl">
+						<AgentCredentialSelect
+							:model-value="fallbackWebSearchCredential"
+							:credentials="fallbackCredentials"
+							:managed-option="managedCredentialOption"
+							:placeholder="
+								i18n.baseText('agents.builder.advanced.webSearch.credential.placeholder')
+							"
+							:credential-permissions="credentialPermissions"
+							:disabled="props.disabled"
+							data-test-id="agent-web-search-fallback-credential"
+							@update:model-value="onFallbackCredentialChange"
+							@create="onCreateFallbackCredential"
+						/>
 					</div>
-					<AgentCredentialSelect
-						:model-value="fallbackWebSearchCredential"
-						:credentials="fallbackCredentials"
-						:placeholder="i18n.baseText('agents.builder.advanced.webSearch.credential.placeholder')"
-						:credential-permissions="credentialPermissions"
-						:disabled="props.disabled"
-						:class="$style.credentialSelect"
-						data-test-id="agent-web-search-fallback-credential"
-						@update:model-value="onFallbackCredentialChange"
-						@create="onCreateFallbackCredential"
-					/>
-				</div>
-			</div>
-		</div>
+				</template>
+			</N8nItem>
+		</N8nItemGroup>
 	</div>
 </template>
 
-<style module>
-.content {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-	width: 100%;
-}
-
-.settingGroup {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-}
-
-.row {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--sm);
-	min-height: var(--spacing--xl);
-}
-
-.rowLabel {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--5xs);
-	flex: 1;
-	min-width: 0;
-}
-
+<style module lang="scss">
 .subSettings {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--xs);
-	padding: var(--spacing--xs);
-	border: var(--border);
-	border-radius: var(--radius);
+	--n8n-item-group--shadow: none;
+	--n8n-item--spacing-inline: var(--spacing--xs);
+	--n8n-item--spacing-block: var(--spacing--xs);
 }
 
-.shortInput {
-	max-width: 140px;
+.wideRow {
+	--n8n-item--actions-width: calc(var(--spacing--5xl) + var(--spacing--lg));
+}
+
+.wideControl {
+	display: flex;
+	width: 100%;
+	min-width: 0;
+
+	> :first-child {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+
+	> :first-child :global(button) {
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+	}
+}
+
+.methodMenu {
 	width: fit-content;
-	flex-shrink: 0;
+	max-width: 100%;
+}
+
+.methodTrigger {
+	width: fit-content;
+	max-width: 100%;
 }
 
 .dropdownTriggerLabel {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-
-.credentialSelect {
-	max-width: 220px;
-	flex-shrink: 0;
 }
 
 .switchControl:not([data-disabled]) {

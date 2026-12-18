@@ -3,18 +3,20 @@ import type { TestCaseExecutionRecord, TestRunRecord } from '../evaluation.api';
 import { useI18n } from '@n8n/i18n';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
 import { useEvaluationStore } from '../evaluation.store';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import orderBy from 'lodash/orderBy';
-import { N8nIcon, N8nLoading, N8nText } from '@n8n/design-system';
+import { N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 import { getUserDefinedMetricNames } from '../evaluation.utils';
 import MetricSummaryStrip from '../components/RunDetail/MetricSummaryStrip.vue';
 import RunStatusPill from '../components/RunDetail/RunStatusPill.vue';
 import TestCaseCard from '../components/RunDetail/TestCaseCard.vue';
 import { useWorkflowEvaluationState } from '../composables/useWorkflowEvaluationState';
+import EvaluationRunCreditsNote from '@/experiments/gatewayCreditsTopUpNudges/components/EvaluationRunCreditsNote.vue';
 
 const router = useRouter();
 const toast = useToast();
@@ -72,6 +74,14 @@ const orderedTestCases = computed(() =>
 		[(record) => record.runIndex ?? Number.MAX_SAFE_INTEGER, (record) => record.runAt ?? ''],
 		['asc', 'asc'],
 	),
+);
+
+const isRunFinished = computed(
+	() => !!run.value && run.value.status !== 'new' && run.value.status !== 'running',
+);
+
+const testCaseExecutionIds = computed(() =>
+	testCases.value.map(({ executionId }) => executionId).filter((id): id is string => !!id),
 );
 
 const metricSources = computed(() => evaluationState.metricSourceByKey.value);
@@ -210,6 +220,11 @@ onBeforeUnmount(() => evaluationStore.cleanupPolling());
 				</h1>
 				<RunStatusPill v-if="run" :status="run.status" />
 			</div>
+			<EvaluationRunCreditsNote
+				:workflow-id="workflowId"
+				:execution-ids="testCaseExecutionIds"
+				:is-finished="isRunFinished"
+			/>
 		</div>
 
 		<MetricSummaryStrip
@@ -284,7 +299,7 @@ onBeforeUnmount(() => evaluationStore.cleanupPolling());
 .runHeading {
 	font-size: var(--font-size--2xl);
 	line-height: 1.1;
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 	color: var(--color--text);
 	margin: 0;
 	letter-spacing: var(--letter-spacing--tight);

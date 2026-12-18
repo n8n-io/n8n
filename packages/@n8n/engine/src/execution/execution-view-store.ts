@@ -1,11 +1,15 @@
-import type { WorkflowGraph } from '../graph';
+import type { StoredWorkflowGraph } from '../graph';
 import type {
 	ExecutionMode,
 	ExecutionStatus,
+	LiveExecutionStatus,
+	ErrorSourceLink,
+	ParentLink,
 	StepError,
 	StepSlots,
 	StepStatus,
 	WorkflowDocument,
+	StepOutputSources,
 } from './execution.types';
 
 /**
@@ -20,17 +24,29 @@ export interface ExecutionListItemView {
 	mode: ExecutionMode;
 	/** The host's finer execution mode. */
 	hostMode: string;
+	/** The parent link, or `null` for a top-level execution. */
+	parent: ParentLink | null;
+	/** The execution this error execution reports on, or `null`. */
+	errorSource: ErrorSourceLink | null;
 	createdAt: Date;
 	updatedAt: Date;
 	finishedAt: Date | null;
 }
 
-export interface ExecutionListQuery {
+/** The filter half of a list query: which executions, with no say in how many or from where. */
+export interface ExecutionListFilter {
 	workflowIds: readonly string[] | 'all';
 	status?: ExecutionStatus[];
 	hostMode?: string;
+	/** Only the sub-executions of this execution. */
+	parentExecutionId?: string;
+	/** `true` for sub-executions only, `false` for top-level executions only. */
+	hasParent?: boolean;
 	createdAfter?: string;
 	createdBefore?: string;
+}
+
+export interface ExecutionListQuery extends ExecutionListFilter {
 	before?: { createdAt: string; id: string };
 	/** Required at this layer; the API's default lives on the request schema. */
 	limit: number;
@@ -52,12 +68,21 @@ export interface ExecutionView {
 	/** The host's finer execution mode. */
 	hostMode: string;
 	/** The graph captured at start, immutable for the execution's lifetime. */
-	graph: WorkflowGraph;
+	graph: StoredWorkflowGraph;
 	/** The workflow captured at start, alongside the graph and just as immutable. */
 	workflow: WorkflowDocument;
+	/** The parent link, or `null` for a top-level execution. */
+	parent: ParentLink | null;
+	/** The execution this error execution reports on, or `null`. */
+	errorSource: ErrorSourceLink | null;
 	createdAt: Date;
 	updatedAt: Date;
 	finishedAt: Date | null;
+	/**
+	 * When the engine cancels the execution if it has not ended, or `null`. A
+	 * cancelled execution that finished at or after it timed out.
+	 */
+	deadline: Date | null;
 }
 
 /**
@@ -76,16 +101,57 @@ export interface StepView {
 	status: StepStatus;
 	/** Outputs of a completed step, indexed by output slot; `null` until it completes. */
 	outputs: StepSlots | null;
+	/** Where the outputs' items came from. Only a loop node that ran states it. Otherwise `null`. */
+	outputSources: StepOutputSources | null;
 	/** The error that failed the step; `null` unless it failed. */
 	error: StepError | null;
 	createdAt: string;
 	updatedAt: string;
 }
 
+/** An execution that a step of another execution started. */
+export interface SubExecutionView {
+	executionId: string;
+	workflowId: string;
+	/** The step that started it. */
+	stepId: string;
+}
+
 /** An execution with its steps, read as one query so the two cannot disagree. */
 export interface ExecutionWithStepsView extends ExecutionView {
 	/** Every step of the execution, oldest first. Empty if it has run none yet. */
 	steps: StepView[];
+	/** The workflow of the parent execution, or `null` for a top-level execution. */
+	parentWorkflowId: string | null;
+	/** The executions that the steps started, oldest first. */
+	subExecutions: SubExecutionView[];
+}
+
+/** A light view of a step that only includes the status and the timing. */
+export interface StepProgressView {
+	id: string;
+	nodeId: string;
+	iteration: number;
+	status: StepStatus;
+	createdAt: string;
+	updatedAt: string;
+}
+
+/**
+ * Progress view of an execution and its steps. It omits `graph` and `workflow`,
+ * which grow with the workflow, and every step payload, which grows with the
+ * data.
+ */
+export interface ExecutionProgressView {
+	id: string;
+	workflowId: string;
+	status: ExecutionStatus;
+	createdAt: Date;
+	finishedAt: Date | null;
+	/** Every graph step of the execution, oldest first. */
+	steps: StepProgressView[];
+	/** The executions that the steps started, oldest first. */
+	subExecutions: SubExecutionView[];
 }
 
 /**
@@ -101,6 +167,8 @@ export interface ExecutionWithStepsView extends ExecutionView {
 export interface ExecutionViewStore {
 	listExecutionViews(query: ExecutionListQuery): Promise<ExecutionListItemView[]>;
 	countExecutionViews(query: ExecutionListQuery): Promise<number>;
+	/** How many executions are in each live status. A plain read: it locks no row. */
+	countLiveExecutions(): Promise<Record<LiveExecutionStatus, number>>;
 	/** Read view of one execution. Throws `ExecutionNotFoundError` if absent. */
 	loadExecutionView(id: string): Promise<ExecutionView>;
 
@@ -110,4 +178,22 @@ export interface ExecutionViewStore {
 	 * `ExecutionNotFoundError` if absent.
 	 */
 	loadExecutionWithStepsView(id: string): Promise<ExecutionWithStepsView>;
+
+	/**
+	 * Read view of the newest execution matching `filter`, with its steps, or
+	 * `undefined` when none matches. Newest by `(created_at, id)`, the same
+	 * order the list walks.
+	 */
+	loadLatestExecutionWithStepsView(
+		filter: ExecutionListFilter,
+	): Promise<ExecutionWithStepsView | undefined>;
+
+	/**
+	 * A light read of one execution: its status, and the status and the timing
+	 * of each step. One query, as for `loadExecutionWithStepsView`. It reads no
+	 * step payload, and neither `graph` nor `workflow`.
+	 *
+	 * @throws {ExecutionNotFoundError} if absent.
+	 */
+	loadExecutionProgressView(id: string): Promise<ExecutionProgressView>;
 }

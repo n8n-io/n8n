@@ -1,14 +1,13 @@
 import { EmbedLoginBodyDto, EmbedLoginQueryDto } from '@n8n/api-types';
+import { EventService, UrlService } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
 import { Body, Get, Post, Query, RestController } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { validateRedirectUrl } from '@n8n/utils/validate-redirect-url';
 import type { Response } from 'express';
 
 import { AuthService } from '@/auth/auth.service';
-import { EventService } from '@/events/event.service';
 import { AuthlessRequest } from '@/requests';
-import { UrlService } from '@/services/url.service';
-import { validateRedirectUrl } from '@/utils/validate-redirect-url';
 
 import { TokenExchangeService } from '../services/token-exchange.service';
 import { TokenExchangeConfig } from '../token-exchange.config';
@@ -70,7 +69,7 @@ export class EmbedAuthController {
 		redirect?: string,
 	) {
 		try {
-			const { user, subject, issuer, kid } =
+			const { user, subject, issuer, kid, resolution } =
 				await this.tokenExchangeService.embedLogin(subjectToken);
 
 			this.authService.issueCookie(res, user, true, req.browserId, true, {
@@ -83,6 +82,9 @@ export class EmbedAuthController {
 				issuer,
 				kid,
 				clientIp: req.ip ?? 'unknown',
+				userId: user.id,
+				jitProvisioned: resolution === 'provisioned',
+				identityLinked: resolution === 'linked',
 			});
 
 			const safePath = validateRedirectUrl(redirect ?? '');

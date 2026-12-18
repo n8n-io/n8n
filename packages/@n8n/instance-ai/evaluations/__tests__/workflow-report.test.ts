@@ -55,7 +55,7 @@ describe('intercepted request rendering', () => {
 										// (broken routing); the report must tolerate it.
 										url: undefined as unknown as string,
 										method: 'GET',
-										nodeType: 'n8n-nodes-base.openAi',
+										nodeType: '@n8n/n8n-nodes-langchain.openAi',
 									},
 								],
 							},
@@ -131,6 +131,31 @@ describe('build expectations in the workflow report', () => {
 		expect(html).not.toContain('&#10007;'); // no genuine-fail icon
 	});
 
+	it('shows a not-tested verdict apart from a missing verdict', () => {
+		const html = generateWorkflowReport([
+			resultWith([
+				{ expectation: 'posts to Slack', pass: true, reason: 'has Slack node' },
+				{
+					expectation: 'on suspend, explains the credential',
+					pass: false,
+					reason: 'not tested: the agent never suspended',
+					incomplete: true,
+					notTested: true,
+				},
+				{
+					expectation: 'asked before building',
+					pass: false,
+					reason: 'no verdict returned',
+					incomplete: true,
+				},
+			]),
+		]);
+
+		expect(html).toContain('1/1 · 1 not tested · 1 no verdict');
+		expect(html).toContain('expectation not-tested');
+		expect(html).not.toContain('&#10007;');
+	});
+
 	it('omits the section entirely when there are no expectation results', () => {
 		const html = generateWorkflowReport([resultWith(undefined)]);
 		expect(html).not.toContain('Build expectations');
@@ -185,7 +210,7 @@ describe('transcript rendering', () => {
 		expect(html).toContain('<span class="transcript-inline-arg">workflow-builder</span>');
 	});
 
-	it('surfaces a skipped ask-user answer so it is not mistaken for unanswered', () => {
+	it('surfaces a skipped ask_user answer so it is not mistaken for unanswered', () => {
 		const result: WorkflowTestCaseResult = {
 			testCase: TEST_CASE,
 			workflowBuildSuccess: true,
@@ -212,8 +237,42 @@ describe('transcript rendering', () => {
 		};
 		const html = generateWorkflowReport([result]);
 		expect(html).toContain('👤 (skipped)');
-		expect(html).toContain('ask-user (with answers)');
+		expect(html).toContain('ask_user (with answers)');
 		expect(html).toContain('<code>single</code>');
+	});
+});
+
+describe('builder trace summary', () => {
+	function traceSummary(html: string): Record<string, unknown[]> {
+		const match = html.match(
+			/<summary>Builder trace summary<\/summary><pre class="json-block"><code>([\s\S]*?)<\/code>/,
+		);
+		const json = match![1]
+			.replace(/&quot;/g, '"')
+			.replace(/&#39;/g, "'")
+			.replace(/&lt;/g, '<')
+			.replace(/&gt;/g, '>')
+			.replace(/&amp;/g, '&');
+		return JSON.parse(json) as Record<string, unknown[]>;
+	}
+
+	it('counts calls recorded under former tool names', () => {
+		const result: WorkflowTestCaseResult = {
+			...resultWith(undefined),
+			buildTrace: {
+				finalText: '',
+				agentActivities: [],
+				toolCalls: [
+					{ toolCallId: 't1', toolName: 'nodes', args: { action: 'search' }, durationMs: 1 },
+					{ toolCallId: 't2', toolName: 'build-workflow', args: {}, durationMs: 1 },
+				],
+			},
+		};
+
+		const summary = traceSummary(generateWorkflowReport([result]));
+
+		expect(summary.nodeResearchCalls).toEqual([{ action: 'search' }]);
+		expect(summary.workflowWriteCalls).toHaveLength(1);
 	});
 });
 

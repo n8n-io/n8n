@@ -1,10 +1,15 @@
 import type { SsrfBridge } from '@n8n/backend-network';
 import axios from 'axios';
-import { Agent as HttpAgent, createServer, type Server } from 'http';
-import { Agent as HttpsAgent } from 'https';
+import http, { Agent as HttpAgent, createServer, type Server } from 'http';
+import https, { Agent as HttpsAgent } from 'https';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import nock from 'nock';
-import type { AddressInfo, LookupFunction } from 'node:net';
+import {
+	createServer as createNetServer,
+	type AddressInfo,
+	type LookupFunction,
+	type Server as NetServer,
+} from 'node:net';
 
 import { ClientOAuth2, ResponseError } from '@/client-oauth2';
 import { ERROR_RESPONSES } from '@/constants';
@@ -29,6 +34,11 @@ describe('ClientOAuth2', () => {
 	});
 
 	describe('accessTokenRequest', () => {
+		type RedirectedRequest = {
+			href: string;
+			agents: { http?: unknown; https?: unknown };
+		};
+
 		const authHeader = auth(config.clientId, config.clientSecret);
 
 		const makeTokenCall = async () =>
@@ -221,6 +231,64 @@ describe('ClientOAuth2', () => {
 			expect(result).toBeInstanceOf(AuthError);
 			expect(result.message).toEqual(ERROR_RESPONSES.access_denied);
 			expect(result.body).toEqual({ error: 'access_denied' });
+			expect(result.fromErrorObject).toBe(false);
+		});
+
+		it('should use the nested message when the error field is an object', async () => {
+			const body = {
+				error: {
+					message: "Can't load URL: The domain of this URL isn't included in the app's domains.",
+					type: 'OAuthException',
+					code: 191,
+					fbtrace_id: 'AbCdEf123',
+				},
+			};
+			mockTokenResponse({
+				status: 400,
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(body),
+			});
+
+			const result = await makeTokenCall().catch((err) => err);
+			expect(result).toBeInstanceOf(AuthError);
+			expect(result.message).toBe(body.error.message);
+			expect(result.body).toEqual(body);
+			expect(result.fromErrorObject).toBe(true);
+		});
+
+		it('should use a fixed message when the error object has no string message', async () => {
+			const body = { error: { code: 42, message: { text: 'nested' } } };
+			mockTokenResponse({
+				status: 400,
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(body),
+			});
+
+			const result = await makeTokenCall().catch((err) => err);
+			expect(result).toBeInstanceOf(AuthError);
+			expect(result.message).toBe('The OAuth2 server rejected the request');
+			expect(result.body).toEqual(body);
+			expect(result.fromErrorObject).toBe(false);
+		});
+
+		it.each([
+			['an unknown error code', { error: 'custom_error', error_description: 'Server description' }],
+			['no error field', { error_description: 'Server description' }],
+			[
+				'an error object',
+				{ error: { message: 'Nested' }, error_description: 'Server description' },
+			],
+		])('should use error_description when the body has %s', async (_, body) => {
+			mockTokenResponse({
+				status: 400,
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(body),
+			});
+
+			const result = await makeTokenCall().catch((err) => err);
+			expect(result).toBeInstanceOf(AuthError);
+			expect(result.message).toBe('Server description');
+			expect(result.fromErrorObject).toBe(false);
 		});
 
 		it('should reject 3xx responses with response errors', async () => {
@@ -234,6 +302,75 @@ describe('ClientOAuth2', () => {
 			expect(result).toBeInstanceOf(ResponseError);
 			expect(result.message).toEqual('HTTP status 302');
 			expect(result.body).toEqual('Redirected');
+		});
+
+		it.each([
+			{
+				label: 'a known RFC error code in JSON',
+				contentType: 'application/json',
+				rawBody: JSON.stringify({ error: 'invalid_client' }),
+				expectedMessage: ERROR_RESPONSES.invalid_client,
+				expectedBody: { error: 'invalid_client' },
+				expectedFromErrorObject: false,
+			},
+			{
+				label: 'a custom error code with an empty error_description',
+				contentType: 'application/json',
+				rawBody: JSON.stringify({ error: 'invalid_code', error_description: '' }),
+				expectedMessage: 'invalid_code',
+				expectedBody: { error: 'invalid_code', error_description: '' },
+				expectedFromErrorObject: false,
+			},
+			{
+				label: 'a form-urlencoded OAuth2 error',
+				contentType: 'application/x-www-form-urlencoded',
+				rawBody: 'error=invalid_grant&error_description=Expired+code',
+				expectedMessage: ERROR_RESPONSES.invalid_grant,
+				expectedBody: { error: 'invalid_grant', error_description: 'Expired code' },
+				expectedFromErrorObject: false,
+			},
+			{
+				label: 'a nested error object in JSON',
+				contentType: 'application/json',
+				rawBody: JSON.stringify({ error: { message: 'Invalid verification code' } }),
+				expectedMessage: 'Invalid verification code',
+				expectedBody: { error: { message: 'Invalid verification code' } },
+				expectedFromErrorObject: true,
+			},
+		])(
+			'should reject HTTP 200 responses containing $label',
+			async ({ contentType, rawBody, expectedMessage, expectedBody, expectedFromErrorObject }) => {
+				mockTokenResponse({
+					status: 200,
+					headers: { 'Content-Type': contentType },
+					body: rawBody,
+				});
+
+				const result = await makeTokenCall().catch((err) => err);
+				expect(result).toBeInstanceOf(AuthError);
+				expect(result.message).toBe(expectedMessage);
+				expect(result.body).toEqual(expectedBody);
+				expect(result.fromErrorObject).toBe(expectedFromErrorObject);
+			},
+		);
+
+		it.each([
+			['null error', { access_token: config.accessToken, error: null }],
+			['empty string error', { access_token: config.accessToken, error: '' }],
+			[
+				'access_token and non-empty error_description',
+				{ access_token: config.accessToken, error_description: 'note' },
+			],
+			['access_token and empty error object', { access_token: config.accessToken, error: {} }],
+		])('should return token data for HTTP 200 responses with %s', async (_, payload) => {
+			mockTokenResponse({
+				status: 200,
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(payload),
+			});
+
+			const response = await makeTokenCall();
+			expect(response).toEqual(payload);
 		});
 
 		describe('ignoreSSLIssues', () => {
@@ -343,6 +480,32 @@ describe('ClientOAuth2', () => {
 				expect(httpsAgent).toBeInstanceOf(HttpsAgent);
 				expect(httpsAgent).not.toBeInstanceOf(HttpsProxyAgent);
 				expect(httpsAgent.options.rejectUnauthorized).toBe(false);
+
+				const redirected: RedirectedRequest = {
+					href: 'https://proxied.example/token',
+					agents: { http: requestConfig.httpAgent, https: requestConfig.httpsAgent },
+				};
+				requestConfig.beforeRedirect?.(redirected, {} as never, {} as never);
+				expect(redirected.agents.https).toBeInstanceOf(HttpsProxyAgent);
+				expect(
+					(redirected.agents.https as HttpsProxyAgent<string>).connectOpts.rejectUnauthorized,
+				).toBeUndefined();
+				expect((redirected.agents.http as { proxy?: URL }).proxy?.href).toBe(
+					'http://fake-proxy.example/',
+				);
+
+				const redirectedDirect: RedirectedRequest = {
+					href: config.accessTokenUri,
+					agents: redirected.agents,
+				};
+				requestConfig.beforeRedirect?.(redirectedDirect, {} as never, {} as never);
+				expect(redirectedDirect.agents.https).toBeInstanceOf(HttpsAgent);
+				expect(redirectedDirect.agents.https).not.toBeInstanceOf(HttpsProxyAgent);
+				expect((redirectedDirect.agents.https as HttpsAgent).options.rejectUnauthorized).toBe(
+					false,
+				);
+				expect(redirectedDirect.agents.http).toBeInstanceOf(HttpAgent);
+				expect((redirectedDirect.agents.http as { proxy?: URL }).proxy).toBeUndefined();
 			});
 		});
 
@@ -394,7 +557,7 @@ describe('ClientOAuth2', () => {
 				expect(requestConfig.timeout).toBe(300_000);
 			});
 
-			it('should honor NO_PROXY and leave agents unset for excluded targets', async () => {
+			it('should honor NO_PROXY and use plain agents for excluded targets', async () => {
 				process.env.HTTPS_PROXY = 'http://fake-proxy.example';
 				process.env.NO_PROXY = new URL(config.baseUrl).hostname;
 
@@ -412,11 +575,16 @@ describe('ClientOAuth2', () => {
 				await makeTokenCall();
 
 				const requestConfig = axiosSpy.mock.calls[0][0];
-				expect(requestConfig.httpsAgent).toBeUndefined();
-				expect(requestConfig.httpAgent).toBeUndefined();
+				const httpsAgent = requestConfig.httpsAgent as HttpsAgent;
+				expect(httpsAgent).toBeInstanceOf(HttpsAgent);
+				expect(httpsAgent).not.toBeInstanceOf(HttpsProxyAgent);
+				expect(httpsAgent.options.rejectUnauthorized).toBeUndefined();
+				const httpAgent = requestConfig.httpAgent as HttpAgent & { proxy?: URL };
+				expect(httpAgent).toBeInstanceOf(HttpAgent);
+				expect(httpAgent.proxy).toBeUndefined();
 			});
 
-			it('should leave agents unset when no proxy is configured', async () => {
+			it('should use plain agents when no proxy is configured', async () => {
 				mockTokenResponse({
 					status: 200,
 					headers: { contentType: 'application/json' },
@@ -431,13 +599,69 @@ describe('ClientOAuth2', () => {
 				await makeTokenCall();
 
 				const requestConfig = axiosSpy.mock.calls[0][0];
-				expect(requestConfig.httpsAgent).toBeUndefined();
-				expect(requestConfig.httpAgent).toBeUndefined();
+				const httpsAgent = requestConfig.httpsAgent as HttpsAgent;
+				expect(httpsAgent).toBeInstanceOf(HttpsAgent);
+				expect(httpsAgent).not.toBeInstanceOf(HttpsProxyAgent);
+				expect(httpsAgent.options.rejectUnauthorized).toBeUndefined();
+				const httpAgent = requestConfig.httpAgent as HttpAgent & { proxy?: URL };
+				expect(httpAgent).toBeInstanceOf(HttpAgent);
+				expect(httpAgent.proxy).toBeUndefined();
 				expect(requestConfig.proxy).toBe(false);
+			});
+
+			it('should re-resolve agents when redirecting across NO_PROXY boundaries', async () => {
+				process.env.HTTPS_PROXY = 'http://fake-proxy.example';
+				process.env.NO_PROXY = new URL(config.baseUrl).hostname;
+
+				mockTokenResponse({
+					status: 200,
+					headers: { contentType: 'application/json' },
+					body: JSON.stringify({
+						access_token: config.accessToken,
+						refresh_token: config.refreshToken,
+					}),
+				});
+
+				const axiosSpy = vi.spyOn(axios, 'request');
+
+				await makeTokenCall();
+
+				const requestConfig = axiosSpy.mock.calls[0][0];
+
+				const toProxied: RedirectedRequest = {
+					href: 'https://proxied.example/oauth/token',
+					agents: { http: requestConfig.httpAgent, https: requestConfig.httpsAgent },
+				};
+				requestConfig.beforeRedirect?.(toProxied, {} as never, {} as never);
+				expect(toProxied.agents.https).toBeInstanceOf(HttpsProxyAgent);
+				expect((toProxied.agents.http as { proxy?: URL }).proxy?.href).toBe(
+					'http://fake-proxy.example/',
+				);
+
+				const toDirect: RedirectedRequest = {
+					href: config.accessTokenUri,
+					agents: toProxied.agents,
+				};
+				requestConfig.beforeRedirect?.(toDirect, {} as never, {} as never);
+				expect(toDirect.agents.https).toBeInstanceOf(HttpsAgent);
+				expect(toDirect.agents.https).not.toBeInstanceOf(HttpsProxyAgent);
+				expect(toDirect.agents.http).toBeInstanceOf(HttpAgent);
+				expect((toDirect.agents.http as { proxy?: URL }).proxy).toBeUndefined();
 			});
 		});
 
 		describe('ssrfBridge', () => {
+			const PROXY_ENV_VARS = [
+				'HTTP_PROXY',
+				'http_proxy',
+				'HTTPS_PROXY',
+				'https_proxy',
+				'NO_PROXY',
+				'no_proxy',
+				'ALL_PROXY',
+				'all_proxy',
+			] as const;
+			let savedProxyEnv: Record<string, string | undefined>;
 			const lookup = vi.fn() as unknown as LookupFunction;
 
 			const agentLookupOf = (agent: unknown) =>
@@ -467,7 +691,22 @@ describe('ClientOAuth2', () => {
 					ignoreSSLIssues,
 				});
 
+			beforeEach(() => {
+				savedProxyEnv = {};
+				for (const key of PROXY_ENV_VARS) {
+					savedProxyEnv[key] = process.env[key];
+					delete process.env[key];
+				}
+			});
+
 			afterEach(() => {
+				for (const key of PROXY_ENV_VARS) {
+					if (savedProxyEnv[key] === undefined) {
+						delete process.env[key];
+					} else {
+						process.env[key] = savedProxyEnv[key];
+					}
+				}
 				nock.cleanAll();
 				vi.restoreAllMocks();
 			});
@@ -535,27 +774,6 @@ describe('ClientOAuth2', () => {
 			});
 
 			describe('behind an env proxy', () => {
-				const PROXY_ENV_VARS = ['HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy'] as const;
-				let savedProxyEnv: Record<string, string | undefined>;
-
-				beforeEach(() => {
-					savedProxyEnv = {};
-					for (const key of PROXY_ENV_VARS) {
-						savedProxyEnv[key] = process.env[key];
-						delete process.env[key];
-					}
-				});
-
-				afterEach(() => {
-					for (const key of PROXY_ENV_VARS) {
-						if (savedProxyEnv[key] === undefined) {
-							delete process.env[key];
-						} else {
-							process.env[key] = savedProxyEnv[key];
-						}
-					}
-				});
-
 				const proxiedTokenResponse = () =>
 					vi.spyOn(axios, 'request').mockResolvedValue({
 						status: 200,
@@ -611,6 +829,52 @@ describe('ClientOAuth2', () => {
 					expect(agentLookupOf(requestConfig.httpAgent)).toBe(lookup);
 					expect(agentLookupOf(requestConfig.httpsAgent)).toBe(lookup);
 				});
+
+				it('should re-resolve lookup and proxy agents on redirect across NO_PROXY boundaries', async () => {
+					process.env.HTTPS_PROXY = 'http://fake-proxy.example';
+					process.env.NO_PROXY = 'internal.example';
+					const ssrfBridge = makeSsrfBridge();
+					const axiosSpy = proxiedTokenResponse();
+
+					await makeBridgedCall(ssrfBridge);
+
+					const requestConfig = axiosSpy.mock.calls[0][0];
+
+					const toDirect: RedirectedRequest = {
+						href: 'https://internal.example/oauth/token',
+						agents: { http: requestConfig.httpAgent, https: requestConfig.httpsAgent },
+					};
+					requestConfig.beforeRedirect?.(toDirect, {} as never, {} as never);
+					expect(ssrfBridge.validateRedirectSync).toHaveBeenCalledWith(
+						'https://internal.example/oauth/token',
+					);
+					expect(toDirect.agents.https).toBeInstanceOf(HttpsAgent);
+					expect(toDirect.agents.https).not.toBeInstanceOf(HttpsProxyAgent);
+					expect(agentLookupOf(toDirect.agents.https)).toBe(lookup);
+					expect(toDirect.agents.http).toBeInstanceOf(HttpAgent);
+					expect((toDirect.agents.http as { proxy?: URL }).proxy).toBeUndefined();
+					expect(agentLookupOf(toDirect.agents.http)).toBe(lookup);
+
+					const toProxied: RedirectedRequest = {
+						href: 'https://external.example/oauth/token',
+						agents: toDirect.agents,
+					};
+					requestConfig.beforeRedirect?.(toProxied, {} as never, {} as never);
+					expect(ssrfBridge.validateRedirectSync).toHaveBeenCalledWith(
+						'https://external.example/oauth/token',
+					);
+					expect(toProxied.agents.https).toBeInstanceOf(HttpsProxyAgent);
+					expect(
+						(toProxied.agents.https as HttpsProxyAgent<string>).connectOpts.lookup,
+					).toBeUndefined();
+					expect((toProxied.agents.http as { proxy?: URL }).proxy?.href).toBe(
+						'http://fake-proxy.example/',
+					);
+					expect(
+						(toProxied.agents.http as { connectOpts?: { lookup?: LookupFunction } }).connectOpts
+							?.lookup,
+					).toBeUndefined();
+				});
 			});
 
 			it('should leave the request unchecked when no bridge is provided', async () => {
@@ -625,9 +889,24 @@ describe('ClientOAuth2', () => {
 				await makeTokenCall();
 
 				const requestConfig = axiosSpy.mock.calls[0][0];
-				expect(requestConfig.httpAgent).toBeUndefined();
-				expect(requestConfig.httpsAgent).toBeUndefined();
-				expect(requestConfig.beforeRedirect).toBeUndefined();
+				expect(requestConfig.httpAgent).toBeInstanceOf(HttpAgent);
+				expect(requestConfig.httpsAgent).toBeInstanceOf(HttpsAgent);
+				expect(agentLookupOf(requestConfig.httpAgent)).toBeUndefined();
+				expect(agentLookupOf(requestConfig.httpsAgent)).toBeUndefined();
+
+				const redirected: RedirectedRequest = {
+					href: 'http://127.0.0.1/token',
+					agents: { http: requestConfig.httpAgent, https: requestConfig.httpsAgent },
+				};
+				expect(() =>
+					requestConfig.beforeRedirect?.(redirected, {} as never, {} as never),
+				).not.toThrow();
+				expect(redirected.agents.http).toBeInstanceOf(HttpAgent);
+				expect(redirected.agents.http).not.toBe(requestConfig.httpAgent);
+				expect(redirected.agents.https).toBeInstanceOf(HttpsAgent);
+				expect(redirected.agents.https).not.toBe(requestConfig.httpsAgent);
+				expect(agentLookupOf(redirected.agents.http)).toBeUndefined();
+				expect(agentLookupOf(redirected.agents.https)).toBeUndefined();
 			});
 		});
 	});
@@ -844,5 +1123,160 @@ describe('ClientOAuth2 over a real connection', () => {
 
 		expect(token.access_token).toBe('real-token');
 		expect(hits).toBe(1);
+	});
+});
+
+// Unproxied token requests without SSRF or ignoreSSLIssues must pass explicit
+// agents instead of falling back to Node's process-global http(s).globalAgent.
+// Runs with nock restored so Node's real ClientRequest validates agent.protocol.
+describe('ClientOAuth2 explicit agent isolation', () => {
+	const PROXY_ENV_VARS = [
+		'HTTP_PROXY',
+		'http_proxy',
+		'HTTPS_PROXY',
+		'https_proxy',
+		'NO_PROXY',
+		'no_proxy',
+		'ALL_PROXY',
+		'all_proxy',
+	] as const;
+
+	let wasNockActive: boolean;
+	let tcpServer: NetServer;
+	let tcpPort: number;
+	let tcpConnections: number;
+	let httpServer: Server;
+	let httpPort: number;
+	let httpHits: number;
+	let savedProxyEnv: Record<string, string | undefined>;
+	let savedHttpsGlobalAgent: HttpsAgent;
+	let savedHttpGlobalAgent: HttpAgent;
+	let savedAxiosHttpsAgent: unknown;
+
+	beforeAll(async () => {
+		wasNockActive = nock.isActive();
+		nock.restore();
+
+		tcpConnections = 0;
+		tcpServer = createNetServer((socket) => {
+			tcpConnections++;
+			socket.destroy();
+		});
+		await new Promise<void>((resolve) => tcpServer.listen(0, '127.0.0.1', resolve));
+		tcpPort = (tcpServer.address() as AddressInfo).port;
+
+		httpHits = 0;
+		httpServer = createServer((_req, res) => {
+			httpHits++;
+			res.writeHead(200, { 'Content-Type': 'application/json' });
+			res.end(JSON.stringify({ access_token: 'real-token' }));
+		});
+		await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+		httpPort = (httpServer.address() as AddressInfo).port;
+	});
+
+	afterAll(async () => {
+		await Promise.all([
+			new Promise<void>((resolve, reject) =>
+				tcpServer.close((error) => (error ? reject(error) : resolve())),
+			),
+			new Promise<void>((resolve, reject) =>
+				httpServer.close((error) => (error ? reject(error) : resolve())),
+			),
+		]);
+		if (wasNockActive && !nock.isActive()) {
+			nock.activate();
+		}
+	});
+
+	beforeEach(() => {
+		tcpConnections = 0;
+		httpHits = 0;
+		savedHttpsGlobalAgent = https.globalAgent;
+		savedHttpGlobalAgent = http.globalAgent;
+		savedAxiosHttpsAgent = axios.defaults.httpsAgent;
+		savedProxyEnv = {};
+		for (const key of PROXY_ENV_VARS) {
+			savedProxyEnv[key] = process.env[key];
+			delete process.env[key];
+		}
+	});
+
+	afterEach(() => {
+		https.globalAgent = savedHttpsGlobalAgent;
+		http.globalAgent = savedHttpGlobalAgent;
+		axios.defaults.httpsAgent = savedAxiosHttpsAgent;
+		for (const key of PROXY_ENV_VARS) {
+			if (savedProxyEnv[key] === undefined) {
+				delete process.env[key];
+			} else {
+				process.env[key] = savedProxyEnv[key];
+			}
+		}
+	});
+
+	const refreshAgainst = async (accessTokenUri: string) =>
+		await new ClientOAuth2({
+			clientId: config.clientId,
+			clientSecret: config.clientSecret,
+			accessTokenUri,
+			authentication: 'header',
+		})
+			.createToken({
+				access_token: config.accessToken,
+				refresh_token: config.refreshToken,
+			})
+			.refresh();
+
+	it('should reach the https token endpoint when https.globalAgent is intact', async () => {
+		const error = await refreshAgainst(`https://127.0.0.1:${tcpPort}/token`).catch(
+			(err: unknown) => err,
+		);
+		if (error instanceof Error && 'code' in error && error.code === 'ERR_INVALID_PROTOCOL') {
+			throw error;
+		}
+
+		expect(tcpConnections).toBe(1);
+	});
+
+	it('should not depend on https.globalAgent when refreshing over https without proxy, ssrfBridge, or ignoreSSLIssues', async () => {
+		https.globalAgent = Object.assign(new HttpsAgent(), {
+			protocol: undefined as unknown as string,
+		});
+
+		const error = await refreshAgainst(`https://127.0.0.1:${tcpPort}/token`).catch(
+			(err: unknown) => err,
+		);
+		if (error instanceof Error && 'code' in error && error.code === 'ERR_INVALID_PROTOCOL') {
+			throw error;
+		}
+
+		expect(tcpConnections).toBe(1);
+	});
+
+	it('should not depend on http.globalAgent when refreshing over http without proxy or ssrfBridge', async () => {
+		http.globalAgent = Object.assign(new HttpAgent(), {
+			protocol: undefined as unknown as string,
+		});
+
+		const token = await refreshAgainst(`http://127.0.0.1:${httpPort}/token`);
+
+		expect(token.accessToken).toBe('real-token');
+		expect(httpHits).toBe(1);
+	});
+
+	it('should not depend on axios.defaults.httpsAgent when refreshing over https without proxy, ssrfBridge, or ignoreSSLIssues', async () => {
+		axios.defaults.httpsAgent = Object.assign(new HttpsAgent(), {
+			protocol: 'undefined',
+		});
+
+		const error = await refreshAgainst(`https://127.0.0.1:${tcpPort}/token`).catch(
+			(err: unknown) => err,
+		);
+		if (error instanceof Error && 'code' in error && error.code === 'ERR_INVALID_PROTOCOL') {
+			throw error;
+		}
+
+		expect(tcpConnections).toBe(1);
 	});
 });

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
 import type { Meta, StoryObj } from '@storybook/vue3-vite';
-import { ref, computed } from 'vue';
+import { computed, nextTick, onMounted, ref, shallowRef } from 'vue';
 
 import N8nCheckbox from '../../v2/components/Checkbox/Checkbox.vue';
 import N8nBadge from '../N8nBadge/Badge.vue';
@@ -11,9 +11,10 @@ import N8nTooltip from '../N8nTooltip/Tooltip.vue';
 import { useDropdownSearch } from './composables/useDropdownSearch';
 import type { DropdownMenuExposed, DropdownMenuItemProps } from './DropdownMenu.types';
 import DropdownMenu from './DropdownMenu.vue';
+import DropdownMenuItem from './DropdownMenuItem.vue';
 
 type GenericMeta<C> = Omit<Meta<C>, 'component'> & {
-	component: Record<keyof C, unknown>;
+	component: Partial<Record<keyof C, unknown>>;
 };
 
 const meta = {
@@ -60,6 +61,60 @@ export const Default: Story = {
 	},
 };
 
+export const WithSectionHeader: Story = {
+	render: (args) => ({
+		components: { DropdownMenu },
+		setup() {
+			const handleSelect = (action: string) => {
+				console.log('Selected:', action);
+			};
+			return { args, handleSelect };
+		},
+		template: `
+		<div>
+			<DropdownMenu placement="bottom-start" :items="args.items" @select="handleSelect" />
+		</div>
+		`,
+	}),
+	args: {
+		items: [
+			{ id: 'section-workflows', label: 'Workflows', header: true },
+			{ id: 'orders', label: 'Orders workflow', icon: { type: 'icon', value: 'workflow' } },
+			{ id: 'invoices', label: 'Invoices workflow', icon: { type: 'icon', value: 'workflow' } },
+			{ id: 'customers', label: 'Customers workflow', icon: { type: 'icon', value: 'workflow' } },
+		] as Array<DropdownMenuItemProps<string>>,
+	},
+};
+
+export const LongList: Story = {
+	render: () => ({
+		components: { DropdownMenu },
+		setup() {
+			const items: Array<DropdownMenuItemProps<string>> = Array.from(
+				{ length: 40 },
+				(_, index) => ({
+					id: `item-${index + 1}`,
+					label: `Item ${index + 1}`,
+				}),
+			);
+
+			const handleSelect = (action: string) => {
+				console.log('Selected:', action);
+			};
+
+			return { items, handleSelect };
+		},
+		template: `
+		<div>
+			<DropdownMenu placement="bottom-start" :items="items" @select="handleSelect" />
+		</div>
+		`,
+	}),
+	args: {
+		items: [] as Array<DropdownMenuItemProps<string>>,
+	},
+};
+
 export const WithCustomTrigger: Story = {
 	render: (args) => ({
 		components: { DropdownMenu, N8nButton },
@@ -75,7 +130,7 @@ export const WithCustomTrigger: Story = {
 			<DropdownMenu
 				v-model="isOpen"
 				:items="args.items"
-				placement="bottom-end"
+				placement="bottom-start"
 				@select="handleSelect"
 			>
 				<template #trigger>
@@ -114,6 +169,7 @@ export const EmojiActivator: Story = {
 		<div>
 			<DropdownMenu
 				:items="args.items"
+				placement="bottom-start"
 				:activator-icon="{ type: 'emoji', value: '✨' }"
 				@select="handleSelect"
 			/>
@@ -139,7 +195,7 @@ export const WithCheckedItems: Story = {
 		},
 		template: `
 		<div>
-			<DropdownMenu :items="args.items" @select="handleSelect" />
+			<DropdownMenu placement="bottom-start" :items="args.items" @select="handleSelect" />
 		</div>
 		`,
 	}),
@@ -163,7 +219,7 @@ export const WithDisabledItems: Story = {
 		},
 		template: `
 		<div>
-			<DropdownMenu :items="args.items" @select="handleSelect" />
+			<DropdownMenu placement="bottom-start" :items="args.items" @select="handleSelect" />
 		</div>
 		`,
 	}),
@@ -193,7 +249,7 @@ export const WithBadgesAndShortcuts: Story = {
 		template: `
 		<div>
 			<p>Example of using custom trailing slots to render badges and keyboard shortcuts for each item.</p>
-			<DropdownMenu :items="args.items" @select="handleSelect">
+			<DropdownMenu placement="bottom-start" :items="args.items" @select="handleSelect">
 				<template #item-trailing="{ item, ui }">
 					<N8nKeyboardShortcut
 						v-if="item.id === 'save'"
@@ -203,15 +259,14 @@ export const WithBadgesAndShortcuts: Story = {
 					/>
 					<N8nBadge
 						v-if="item.id === 'share'"
-						theme="success"
-						bold
+						variant="success"
 						:class="ui.class"
 					>
 						New
 					</N8nBadge>
 					<N8nBadge
 						v-if="item.id === 'pro'"
-						theme="primary"
+						variant="primary"
 						:class="ui.class"
 					>
 						PRO
@@ -258,7 +313,7 @@ export const WithCustomLeadingSlot: Story = {
 		template: `
 		<div>
 			<p>Example of using a custom leading slot to render checkboxes for each item.</p>
-			<DropdownMenu :items="args.items" @select="handleSelect">
+			<DropdownMenu placement="bottom-start" :items="args.items" @select="handleSelect">
 				<template #item-leading="{ item, ui }">
 					<N8nCheckbox
 						:model-value="isChecked(item.id)"
@@ -278,29 +333,6 @@ export const WithCustomLeadingSlot: Story = {
 			{ id: 'desktop', label: 'Desktop alerts' },
 			{ id: 'email', label: 'Email digests', divided: true },
 		] as Array<DropdownMenuItemProps<string>>,
-	},
-};
-
-export const LoadingState: Story = {
-	render: (args) => ({
-		components: { DropdownMenu },
-		setup() {
-			return { args };
-		},
-		template: `
-		<div>
-			<DropdownMenu
-				:items="args.items"
-				:loading="args.loading"
-				:loading-item-count="args.loadingItemCount"
-			/>
-		</div>
-		`,
-	}),
-	args: {
-		items: [] as Array<DropdownMenuItemProps<string>>,
-		loading: true,
-		loadingItemCount: 5,
 	},
 };
 
@@ -371,6 +403,7 @@ export const ControlledState: Story = {
 			<DropdownMenu
 				v-model="isOpen"
 				:items="args.items"
+				placement="bottom-start"
 				@select="handleSelect"
 			/>
 		</div>
@@ -449,7 +482,7 @@ export const SelectableSubmenuParent: Story = {
 			<p>
 				Select the workflow from its label or with Enter. Open its nodes from the chevron or with ArrowRight.
 			</p>
-			<DropdownMenu :items="args.items" @select="handleSelect" />
+			<DropdownMenu placement="bottom-start" :items="args.items" @select="handleSelect" />
 		</div>
 		`,
 	}),
@@ -479,7 +512,7 @@ export const WithTooltips: Story = {
 		},
 		template: `
 		<div>
-			<DropdownMenu :items="args.items" @select="handleSelect">
+			<DropdownMenu placement="bottom-start" :items="args.items" @select="handleSelect">
 				<template #item-label="{ item, ui }">
 					<N8nTooltip
 						v-if="item.id === 'main-menu-item'"
@@ -541,7 +574,7 @@ export const MoreLevels: Story = {
 		},
 		template: `
 		<div>
-			<DropdownMenu :items="args.items" @select="handleSelect" />
+			<DropdownMenu placement="bottom-start" :items="args.items" @select="handleSelect" />
 		</div>
 		`,
 	}),
@@ -594,7 +627,7 @@ export const SubMenuLoading: Story = {
 		},
 		template: `
 		<div>
-			<DropdownMenu :items="args.items" @select="handleSelect" />
+			<DropdownMenu placement="bottom-start" :items="args.items" @select="handleSelect" />
 		</div>
 		`,
 	}),
@@ -659,6 +692,7 @@ export const SearchableRoot: Story = {
 		<div>
 			<DropdownMenu
 				:items="filteredItems"
+				placement="bottom-start"
 				searchable
 				:search-placeholder="args.searchPlaceholder"
 				:search-debounce="args.searchDebounce"
@@ -673,6 +707,60 @@ export const SearchableRoot: Story = {
 		searchPlaceholder: 'Search items',
 		searchDebounce: 0,
 	},
+};
+
+export const SearchableWithAction: Story = {
+	args: { items: [] },
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'Use an N8nDropdownMenuItem in the footer for an action that stays visible below search results. ArrowDown reaches it and Enter selects it.',
+			},
+		},
+	},
+	render: () => ({
+		components: { DropdownMenu, DropdownMenuItem, N8nButton },
+		setup() {
+			const agents: Array<DropdownMenuItemProps<string>> = [
+				{ id: 'support', label: 'Customer support' },
+				{ id: 'sales', label: 'Sales assistant' },
+				{ id: 'onboarding', label: 'Onboarding guide' },
+				{ id: 'research', label: 'Research helper' },
+			];
+
+			const { filteredItems, handleSearch } = useDropdownSearch(agents);
+
+			const handleSelect = (id: string) => console.log('Open agent:', id);
+			const handleCreate = () => console.log('Create agent');
+
+			return { filteredItems, handleSearch, handleSelect, handleCreate };
+		},
+		template: `
+		<div>
+			<DropdownMenu
+				:items="filteredItems"
+				placement="bottom-start"
+				searchable
+				search-placeholder="Search agents"
+				@search="handleSearch"
+				@select="handleSelect"
+			>
+				<template #trigger>
+					<N8nButton label="Choose an agent" />
+				</template>
+				<template #footer>
+					<DropdownMenuItem
+						id="create"
+						label="New agent"
+						:icon="{ type: 'icon', value: 'plus' }"
+						@select="handleCreate"
+					/>
+				</template>
+			</DropdownMenu>
+		</div>
+		`,
+	}),
 };
 
 export const ExternalSearch: Story = {
@@ -723,9 +811,87 @@ export const ExternalSearch: Story = {
 				ref="dropdownRef"
 				v-model="isOpen"
 				:items="filteredItems"
+				placement="bottom-start"
 				:external-focus-target="textareaRef"
 				searchable
 				search-mode="external"
+				@select="handleSelect"
+			/>
+		</div>
+		`,
+	}),
+	args: {
+		items: [] as Array<DropdownMenuItemProps<string>>,
+	},
+};
+
+export const ExternalSearchWithHeader: Story = {
+	render: () => ({
+		components: { DropdownMenu },
+		setup() {
+			const dropdownRef = ref<DropdownMenuExposed | null>(null);
+			const textareaRef = ref<HTMLTextAreaElement | null>(null);
+			const isOpen = ref(true);
+			const query = ref('');
+			const allItems: Array<DropdownMenuItemProps<string>> = [
+				{ id: 'section-workflows', label: 'Workflows', header: true },
+				{ id: 'orders', label: 'Orders workflow' },
+				{ id: 'invoices', label: 'Invoices workflow' },
+				{ id: 'customers', label: 'Customers workflow' },
+			];
+			const filteredItems = computed(() => {
+				const term = query.value.trim().toLowerCase();
+				if (!term) return allItems;
+				return allItems.filter((item) => !item.header && item.label.toLowerCase().includes(term));
+			});
+
+			const handleKeydown = (event: KeyboardEvent) => {
+				const handled = dropdownRef.value?.handleExternalKeydown(event) ?? false;
+				// An unhandled Up or Down moves the caret. The mention menu treats that as leaving the query and closes.
+				if (!handled && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+					isOpen.value = false;
+				}
+			};
+
+			const handleSelect = (action: string) => {
+				console.log('Selected:', action);
+			};
+
+			onMounted(async () => {
+				await nextTick();
+				dropdownRef.value?.highlightFirstItem();
+			});
+
+			return {
+				dropdownRef,
+				textareaRef,
+				isOpen,
+				query,
+				filteredItems,
+				handleKeydown,
+				handleSelect,
+			};
+		},
+		template: `
+		<div style="display: flex; flex-direction: column; align-items: flex-start; gap: var(--spacing--xs);">
+			<p style="margin: 0;">
+				A section header sits above the first row. Press Up. The highlight stays on the first row, and the menu stays open.
+			</p>
+			<textarea
+				ref="textareaRef"
+				v-model="query"
+				placeholder="Type to filter workflows"
+				@focus="isOpen = true"
+				@keydown="handleKeydown"
+			/>
+			<DropdownMenu
+				ref="dropdownRef"
+				v-model="isOpen"
+				:items="filteredItems"
+				:external-focus-target="textareaRef"
+				searchable
+				search-mode="external"
+				placement="bottom-start"
 				@select="handleSelect"
 			/>
 		</div>
@@ -799,6 +965,7 @@ export const SearchableRootWithSubmenus: Story = {
 			</p>
 			<DropdownMenu
 				:items="filteredItems"
+				placement="bottom-start"
 				searchable
 				search-placeholder="Search all items..."
 				:search-debounce="200"
@@ -882,6 +1049,7 @@ export const SearchableRootWithFlatResults: Story = {
 		<div>
 			<DropdownMenu
 				:items="filteredItems"
+				placement="bottom-start"
 				searchable
 				search-placeholder="Search and flatten results..."
 				:search-debounce="200"
@@ -959,6 +1127,163 @@ export const SearchableSubmenu: Story = {
 				:activator-icon="{ type: 'icon', value: 'plus' }"
 				placement="bottom-start"
 				@search="handleSearch"
+				@select="handleSelect"
+			/>
+		</div>
+		`,
+	}),
+	args: {
+		items: [] as Array<DropdownMenuItemProps<string>>,
+	},
+};
+
+const PAGE_SIZE = 20;
+const PAGE_DELAY_MS = 600;
+const allUsers = Array.from({ length: 95 }, (_, index) => ({
+	id: `user-${index + 1}`,
+	label: `User ${index + 1}`,
+}));
+
+/** Simulates a server that returns one page of users for a search term. */
+async function fetchUsersPage(term: string, offset: number) {
+	await new Promise((resolve) => setTimeout(resolve, PAGE_DELAY_MS));
+	const matches = allUsers.filter((user) => user.label.toLowerCase().includes(term.toLowerCase()));
+	return {
+		items: matches.slice(offset, offset + PAGE_SIZE),
+		hasMore: offset + PAGE_SIZE < matches.length,
+	};
+}
+
+/** Pages through async search results for one list. */
+function usePagedUserSearch() {
+	const users = shallowRef<Array<DropdownMenuItemProps<string>>>([]);
+	const loading = ref(false);
+	const hasMore = ref(false);
+	const loadingMore = ref(false);
+	let term = '';
+	let requestId = 0;
+
+	async function search(searchTerm: string) {
+		term = searchTerm;
+		const id = ++requestId;
+		loading.value = true;
+		loadingMore.value = false;
+		try {
+			const page = await fetchUsersPage(searchTerm, 0);
+			if (id !== requestId) return;
+			users.value = page.items;
+			hasMore.value = page.hasMore;
+		} finally {
+			if (id === requestId) loading.value = false;
+		}
+	}
+
+	async function loadMore() {
+		if (loading.value) return;
+		const id = requestId;
+		loadingMore.value = true;
+		try {
+			const page = await fetchUsersPage(term, users.value.length);
+			if (id !== requestId) return;
+			users.value = [...users.value, ...page.items];
+			hasMore.value = page.hasMore;
+		} finally {
+			if (id === requestId) loadingMore.value = false;
+		}
+	}
+
+	return { users, loading, hasMore, loadingMore, search, loadMore };
+}
+
+export const PagedAsyncSearch: Story = {
+	render: () => ({
+		components: { DropdownMenu },
+		setup() {
+			const { users, loading, hasMore, loadingMore, search, loadMore } = usePagedUserSearch();
+
+			const items = computed<Array<DropdownMenuItemProps<string>>>(() => [
+				{
+					id: 'assign',
+					label: 'Assign to',
+					icon: { type: 'icon', value: 'user' },
+					searchable: true,
+					searchPlaceholder: 'Search users',
+					loading: loading.value,
+					hasMore: hasMore.value,
+					loadingMore: loadingMore.value,
+					children: users.value,
+				},
+			]);
+
+			const handleSubmenuToggle = (itemId: string, open: boolean) => {
+				if (itemId === 'assign' && open) void search('');
+			};
+
+			const handleSearch = (term: string, itemId?: string) => {
+				if (itemId === 'assign') void search(term);
+			};
+
+			const handleLoadMore = (itemId?: string) => {
+				if (itemId === 'assign') void loadMore();
+			};
+
+			const handleSelect = (action: string) => {
+				console.log('Selected:', action);
+			};
+
+			return { items, handleSubmenuToggle, handleSearch, handleLoadMore, handleSelect };
+		},
+		template: `
+		<div>
+			<DropdownMenu
+				:items="items"
+				:activator-icon="{ type: 'icon', value: 'plus' }"
+				placement="bottom-start"
+				sub-menu-max-height="320px"
+				@submenu:toggle="handleSubmenuToggle"
+				@search="handleSearch"
+				@load-more="handleLoadMore"
+				@select="handleSelect"
+			/>
+		</div>
+		`,
+	}),
+	args: {
+		items: [] as Array<DropdownMenuItemProps<string>>,
+	},
+};
+
+export const PagedAsyncSearchRoot: Story = {
+	render: () => ({
+		components: { DropdownMenu },
+		setup() {
+			const pagedSearch = usePagedUserSearch();
+
+			const handleOpenChange = (open: boolean) => {
+				if (open) void pagedSearch.search('');
+			};
+
+			const handleSelect = (action: string) => {
+				console.log('Selected:', action);
+			};
+
+			return { ...pagedSearch, handleOpenChange, handleSelect };
+		},
+		template: `
+		<div>
+			<DropdownMenu
+				:items="users"
+				:loading="loading"
+				:has-more="hasMore"
+				:loading-more="loadingMore"
+				placement="bottom-start"
+				max-height="320px"
+				searchable
+				search-placeholder="Search users"
+				:search-debounce="300"
+				@update:model-value="handleOpenChange"
+				@search="search"
+				@load-more="loadMore"
 				@select="handleSelect"
 			/>
 		</div>
@@ -1071,6 +1396,7 @@ export const LazyLoadingSubmenu: Story = {
 			</p>
 			<DropdownMenu
 				:items="items"
+				placement="bottom-start"
 				@select="handleSelect"
 				@update:model-value="handleOpenChange"
 				@submenu:toggle="handleSubmenuToggle"
@@ -1100,6 +1426,7 @@ export const TruncatedLabelsWithTooltip: Story = {
 			</p>
 			<DropdownMenu
 				:items="args.items"
+				placement="bottom-start"
 				show-full-label-on-hover
 				@select="handleSelect"
 			/>
@@ -1132,7 +1459,7 @@ export const EmptyState: Story = {
 		},
 		template: `
 		<div>
-			<DropdownMenu :items="args.items" />
+			<DropdownMenu placement="bottom-start" :items="args.items" />
 		</div>
 		`,
 	}),
@@ -1149,7 +1476,7 @@ export const CustomEmptyState: Story = {
 		},
 		template: `
 		<div>
-			<DropdownMenu :items="args.items">
+			<DropdownMenu placement="bottom-start" :items="args.items">
 				<template #empty>
 					<div style="padding: 24px; text-align: center; color: var(--color--text--tint-1);">
 						<div style="font-size: 12px; margin-bottom: 8px;">🔍</div>

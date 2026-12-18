@@ -25,10 +25,10 @@ export interface InfrastructureResponseOptions {
 
 /**
  * Handle confirmation events that carry no user-intent signal — domain access,
- * web search, resource decisions, standalone credential requests. The eval
+ * web search, resource decisions, chat channel setup, standalone credential requests. The eval
  * grants all access, has no credentials, and picks the most-permissive option
  * for resource gates. Returns `undefined` for events that need caller-specific
- * handling: setup wizards, ask-user questions, plan reviews.
+ * handling: setup wizards, ask_user questions, plan reviews.
  */
 export function tryInfrastructureResponse(
 	event: CapturedEvent,
@@ -52,6 +52,22 @@ export function tryInfrastructureResponse(
 			kind: 'resourceDecision',
 			resourceDecision: parsed.success ? parsed.data : 'allowOnce',
 		};
+	}
+
+	// The product asks the user to review where a new generic-auth credential will be
+	// used before it opens the credential card. A user who means to set the credential
+	// up approves the destination; the card that follows is governed by the usual rules.
+	const destination = getNestedRecord(payload, 'credentialDestination');
+	if (destination && typeof destination.origin === 'string') {
+		return { kind: 'credentialDestination', origin: destination.origin, approved: true };
+	}
+
+	// The product approves a channel card only after it saves the channel with a
+	// credential. The eval has no chat app to connect, so it skips the card, as a
+	// user does. An approval would tell the agent the channel is set up when nothing
+	// was saved. A stage direction cannot change this, because nothing can be saved.
+	if (getNestedRecord(payload, 'channelConfig')) {
+		return { kind: 'approval', approved: false };
 	}
 
 	// Standalone credential request only — when setupRequests is also present,

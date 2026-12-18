@@ -6,22 +6,27 @@
  * `prom-client`.
  */
 
-/** Where a system task runs: an in-memory timer on the leader, or the durable scheduler. */
-export type SystemTaskMode = 'in_memory' | 'durable';
+/**
+ * What drives a system task's occurrences: the leader-gated timer, a timer in
+ * every eligible instance, or the durable scheduler.
+ */
+export type SystemTaskMode = 'leader_timer' | 'instance_timer' | 'durable';
 
 /**
  * How a run settled. A rejection after the run's abort signal fired is the task
- * honoring the abort, so it is `aborted`, not `failure`.
+ * honoring the abort, so it is `aborted`, not `failure`. A durable run stopped
+ * because its claim was lost is `lease_lost`, and one stopped at its timeout is
+ * `timed_out`.
  */
-export type SystemTaskRunResult = 'success' | 'failure' | 'aborted';
+export type SystemTaskRunResult = 'success' | 'failure' | 'aborted' | 'lease_lost' | 'timed_out';
 
 /**
- * Why an occurrence did not run: the previous run was still going, another
- * instance handed the task to the durable scheduler, the occurrence fired
- * after the run signal had already aborted during stepdown, or the process
- * slept through it and the timer coalesced it into one late fire.
+ * Why an occurrence did not run: the previous run was still going, or the
+ * process slept through it and the timer coalesced it into one late fire.
  */
-export type SystemTaskSkipReason = 'overlap' | 'provisioned_elsewhere' | 'aborted' | 'coalesced';
+export const SYSTEM_TASK_SKIP_REASONS = ['overlap', 'coalesced'] as const;
+
+export type SystemTaskSkipReason = (typeof SYSTEM_TASK_SKIP_REASONS)[number];
 
 export type SystemTaskMetricsEventMap = {
 	'system-task-routed': {
@@ -58,10 +63,6 @@ export type SystemTaskMetricsEventMap = {
 	'system-task-scheduling-failed': {
 		name: string;
 		mode: SystemTaskMode;
-	};
-
-	'system-task-provision-check-failed': {
-		name: string;
 	};
 
 	'system-task-retry-scheduled': {

@@ -1,6 +1,11 @@
 import { ChatVertexAI } from '@langchain/google-vertexai';
-import { makeN8nLlmFailedAttemptHandler } from '@n8n/ai-utilities';
+import {
+	makeN8nLlmFailedAttemptHandler,
+	N8nLlmTracing,
+	usageMetadataTokensUsageParser,
+} from '@n8n/ai-utilities';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
+import { NodeHelpers } from 'n8n-workflow';
 import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
 
@@ -38,6 +43,7 @@ describe('LmChatGoogleVertex - Thinking Budget', () => {
 			privateKey: 'test-private-key',
 			email: 'test@n8n.io',
 			region: 'us-central1',
+			projectId: ' target-project ',
 		});
 		mockContext.getNode = vi.fn().mockReturnValue(mockNode);
 		//@ts-expect-error - Mocking
@@ -78,6 +84,9 @@ describe('LmChatGoogleVertex - Thinking Budget', () => {
 			});
 
 			await lmChatGoogleVertex.supplyData.call(mockContext, 0);
+			expect(mockContext.getNodeParameter).toHaveBeenCalledWith('projectId', 0, '', {
+				extractValue: true,
+			});
 			expect(MockedChatVertexAI).toHaveBeenCalledTimes(1);
 			const callArgs = MockedChatVertexAI.mock.calls[0][0];
 			expect(callArgs).not.toHaveProperty('thinkingBudget');
@@ -98,24 +107,32 @@ describe('LmChatGoogleVertex - Thinking Budget', () => {
 			});
 		});
 
-		it('uses the node-level location override, with no endpoint override for global', async () => {
-			const mockContext = setupMockContext();
+		it.each([undefined, 'googleVertexAiApi'])(
+			'uses the global node override with authentication %s',
+			async (authentication) => {
+				const mockContext = setupMockContext();
 
-			mockContext.getNodeParameter = vi.fn().mockImplementation((paramName: string) => {
-				if (paramName === 'modelName') return 'gemini-3.1-flash-lite';
-				if (paramName === 'projectId') return 'test-project';
-				if (paramName === 'location') return 'global';
-				if (paramName === 'options') return {};
-				if (paramName === 'options.safetySettings.values') return null;
-				return undefined;
-			});
+				mockContext.getNodeParameter = vi.fn().mockImplementation((paramName: string) => {
+					if (paramName === 'authentication') return authentication;
+					if (paramName === 'modelName') return 'gemini-3.1-flash-lite';
+					if (paramName === 'projectId') return ' test-project ';
+					if (paramName === 'location') return 'global';
+					if (paramName === 'options') return {};
+					if (paramName === 'options.safetySettings.values') return null;
+					return undefined;
+				});
 
-			await lmChatGoogleVertex.supplyData.call(mockContext, 0);
+				await lmChatGoogleVertex.supplyData.call(mockContext, 0);
 
-			const callArgs = MockedChatVertexAI.mock.calls[0][0];
-			expect(callArgs?.location).toBe('global');
-			expect(callArgs).not.toHaveProperty('endpoint');
-		});
+				const callArgs = MockedChatVertexAI.mock.calls[0][0];
+				expect(callArgs?.location).toBe('global');
+				expect(mockContext.getCredentials).toHaveBeenCalledWith(authentication ?? 'googleApi');
+				expect(callArgs).not.toHaveProperty('endpoint');
+				expect(callArgs?.authOptions?.projectId).toBe(
+					authentication === 'googleVertexAiApi' ? 'target-project' : 'test-project',
+				);
+			},
+		);
 
 		it('routes the EU multi-region location through the .rep. data-residency endpoint', async () => {
 			const mockContext = setupMockContext();
@@ -136,23 +153,45 @@ describe('LmChatGoogleVertex - Thinking Budget', () => {
 			expect(callArgs?.endpoint).toBe('aiplatform.eu.rep.googleapis.com');
 		});
 
-		it('falls back to the credential region when no location override is set', async () => {
-			const mockContext = setupMockContext();
+		it.each([undefined, 'googleVertexAiApi'])(
+			'falls back to the credential region with authentication %s',
+			async (authentication) => {
+				const mockContext = setupMockContext();
 
-			mockContext.getNodeParameter = vi.fn().mockImplementation((paramName: string) => {
-				if (paramName === 'modelName') return 'gemini-2.5-flash';
-				if (paramName === 'projectId') return 'test-project';
-				if (paramName === 'location') return '';
-				if (paramName === 'options') return {};
-				if (paramName === 'options.safetySettings.values') return null;
+				mockContext.getNodeParameter = vi.fn().mockImplementation((paramName: string) => {
+					if (paramName === 'authentication') return authentication;
+					if (paramName === 'modelName') return 'gemini-2.5-flash';
+					if (paramName === 'projectId') return 'test-project';
+					if (paramName === 'location') return '';
+					if (paramName === 'options') return {};
+					if (paramName === 'options.safetySettings.values') return null;
+					return undefined;
+				});
+
+				await lmChatGoogleVertex.supplyData.call(mockContext, 0);
+
+				const callArgs = MockedChatVertexAI.mock.calls[0][0];
+				expect(callArgs?.location).toBe('us-central1');
+				expect(callArgs).not.toHaveProperty('endpoint');
+			},
+		);
+
+		it('requires the new credential project even when a node project is stored', async () => {
+			const context = setupMockContext();
+			context.getCredentials.mockResolvedValue({
+				email: 'test@n8n.io',
+				privateKey: 'test-private-key',
+				region: 'global',
+				projectId: '',
+			});
+			context.getNodeParameter.mockImplementation((name: string) => {
+				if (name === 'authentication') return 'googleVertexAiApi';
+				if (name === 'projectId') return 'stale-node-project';
 				return undefined;
 			});
 
-			await lmChatGoogleVertex.supplyData.call(mockContext, 0);
-
-			const callArgs = MockedChatVertexAI.mock.calls[0][0];
-			expect(callArgs?.location).toBe('us-central1');
-			expect(callArgs).not.toHaveProperty('endpoint');
+			await expect(lmChatGoogleVertex.supplyData.call(context, 0)).rejects.toThrow('project ID');
+			expect(MockedChatVertexAI).not.toHaveBeenCalled();
 		});
 
 		it('should include thinkingBudget in model config when specified', async () => {
@@ -276,6 +315,64 @@ describe('LmChatGoogleVertex - Thinking Budget', () => {
 			} catch (e) {
 				expect(e).toBe(error);
 			}
+		});
+	});
+
+	describe('supplyData - token usage', () => {
+		it('reads the provider usage from the message usage_metadata', async () => {
+			const mockContext = setupMockContext();
+
+			mockContext.getNodeParameter = vi.fn().mockImplementation((paramName: string) => {
+				if (paramName === 'modelName') return 'gemini-2.5-flash';
+				if (paramName === 'projectId') return 'test-project';
+				if (paramName === 'options') return {};
+				if (paramName === 'options.safetySettings.values') return null;
+				return undefined;
+			});
+
+			await lmChatGoogleVertex.supplyData.call(mockContext, 0);
+
+			expect(vi.mocked(N8nLlmTracing)).toHaveBeenCalledWith(
+				mockContext,
+				expect.objectContaining({ tokensUsageParser: usageMetadataTokensUsageParser }),
+			);
+		});
+	});
+
+	describe('default model', () => {
+		it('declares a current Gemini model as the Model Name default', () => {
+			const modelName = lmChatGoogleVertex.description.properties.find(
+				// Helpers from the mocked '@n8n/ai-utilities' can contribute undefined entries.
+				(property) => property?.name === 'modelName',
+			);
+
+			expect(modelName?.default).toBe('gemini-3.8-flash');
+		});
+
+		it('passes the default to ChatVertexAI when no model is stored on the node', async () => {
+			const mockContext = setupMockContext();
+			// A node saved without modelName (n8n omits default-valued parameters) has no stored
+			// value, so resolve the parameters the way the engine does: no values, defaults applied.
+			const resolvedParameters = NodeHelpers.getNodeParameters(
+				// Helpers from the mocked '@n8n/ai-utilities' can contribute undefined entries.
+				lmChatGoogleVertex.description.properties.filter(Boolean),
+				{},
+				true,
+				false,
+				mockNode,
+				lmChatGoogleVertex.description,
+			);
+
+			mockContext.getNodeParameter = vi.fn().mockImplementation((paramName: string) => {
+				if (paramName === 'modelName') return resolvedParameters?.modelName;
+				if (paramName === 'projectId') return 'test-project';
+				if (paramName === 'options') return {};
+				return undefined;
+			});
+
+			await lmChatGoogleVertex.supplyData.call(mockContext, 0);
+
+			expect(MockedChatVertexAI.mock.calls[0][0]).toMatchObject({ model: 'gemini-3.8-flash' });
 		});
 	});
 });

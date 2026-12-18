@@ -1,3 +1,5 @@
+import type { AriaAttributes } from 'vue';
+
 import type { AcceptableInputValue, TagsInputRootEmits, TagsInputRootProps } from './reka-ui';
 import type { InputSize } from '../../../components/N8nInput/Input.types';
 
@@ -22,13 +24,23 @@ export type TagsInputTagUi = {
 };
 
 export type TagsInputSlots = {
-	input?: (props: {
-		id?: string;
-		placeholder: string;
-		autoFocus?: boolean;
-		disabled?: boolean;
-		class: string;
-	}) => unknown;
+	input?: (
+		props: Pick<
+			AriaAttributes,
+			'aria-invalid' | 'aria-labelledby' | 'aria-describedby' | 'aria-required'
+		> & {
+			id?: string;
+			placeholder: string;
+			autoFocus?: boolean;
+			disabled?: boolean;
+			class: string;
+		},
+	) => unknown;
+	/**
+	 * Content at the end of the field, outside the scrolling tags.
+	 * The slot is unstyled. The caller positions it.
+	 */
+	trailing?: () => unknown;
 	tag?: (props: {
 		value: TagsInputValue;
 		displayValue: string;

@@ -7,6 +7,7 @@ import {
 } from '@/__tests__/mocks';
 import {
 	createLogTree,
+	flattenLogEntries,
 	findSelectedLogEntry,
 	findSubExecutionLocator,
 	getDefaultCollapsedEntries,
@@ -14,6 +15,7 @@ import {
 	getGroupTiming,
 	getSubtreeTotalConsumedTokens,
 	getTreeNodeData,
+	isEmptyGroupLog,
 	isSubNodeLog,
 	mergeStartData,
 	restoreChatHistory,
@@ -25,6 +27,7 @@ import {
 	createEmptyRunExecutionData,
 	createRunExecutionData,
 	NodeConnectionTypes,
+	NodeOperationError,
 } from 'n8n-workflow';
 import type { ExecutionError, ITaskData, ITaskStartedData, IRunExecutionData } from 'n8n-workflow';
 import {
@@ -43,7 +46,7 @@ import {
 } from './logs.types';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
 import { createTestLogEntry } from './__test__/mocks';
-import { AGENT_NODE_TYPE, CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
+import { AGENT_NODE_TYPE, CHAT_TRIGGER_NODE_TYPE, NO_OP_NODE_TYPE } from '@/app/constants';
 
 // A log tree of node entries only, all the way down (overrides the union-typed
 // `children`/`parent` so assertions can read `.node`/`.runData` at any depth).
@@ -1578,6 +1581,27 @@ describe(mergeStartData, () => {
 		expect(mergeStartData({}, response)).toEqual(response);
 	});
 
+	it('should add runs in start data when the execution response has no data', () => {
+		const response = createTestWorkflowExecutionResponse({ data: undefined });
+		const startData: { [nodeName: string]: ITaskStartedData[] } = {
+			A: [{ startTime: 1, executionIndex: 0, source: [] }],
+		};
+
+		const merged = mergeStartData(startData, response);
+
+		expect(merged.data?.resultData.runData.A).toEqual([
+			{ ...startData.A[0], executionStatus: 'running', executionTime: 0 },
+		]);
+	});
+
+	it('should accept an execution response whose resultData has no runData', () => {
+		const response = createTestWorkflowExecutionResponse({
+			data: { resultData: {} } as IExecutionResponse['data'],
+		});
+
+		expect(mergeStartData({}, response).data?.resultData.runData).toEqual({});
+	});
+
 	it('should add runs in start data to the execution response as running state', () => {
 		const response = createTestWorkflowExecutionResponse({
 			data: createRunExecutionData({
@@ -1725,6 +1749,62 @@ describe(restoreChatHistory, () => {
 		).toEqual([
 			{ id: expect.any(String), sender: 'user', text: 'test input' },
 			{ id: 'test-exec-id', sender: 'bot', text: 'test output' },
+		]);
+	});
+
+	it('should return user input and formatted error bot message for an errored execution', () => {
+		const memoryNode = createTestNode({ name: 'Postgres Chat Memory' });
+		const agentNode = createTestNode({ name: 'AI Agent', type: AGENT_NODE_TYPE });
+
+		const result = restoreChatHistory({
+			id: 'test-exec-id',
+			workflowData: createTestWorkflow({
+				nodes: [
+					createTestNode({ name: 'Chat', type: CHAT_TRIGGER_NODE_TYPE }),
+					agentNode,
+					memoryNode,
+				],
+			}),
+			data: createRunExecutionData({
+				resultData: {
+					lastNodeExecuted: agentNode.name,
+					runData: {
+						Chat: [
+							createTestTaskData({
+								startTime: Date.parse('2025-04-20T00:00:01.000Z'),
+								data: {
+									[NodeConnectionTypes.Main]: [[{ json: { chatInput: 'Test the code tool' } }]],
+								},
+							}),
+						],
+						[agentNode.name]: [
+							createTestTaskData({
+								startTime: Date.parse('2025-04-20T00:00:02.000Z'),
+								executionStatus: 'error',
+								error: new NodeOperationError(
+									memoryNode,
+									'The service refused the connection - perhaps it is offline',
+								),
+							}),
+						],
+					},
+				},
+			}),
+			finished: true,
+			mode: 'manual',
+			status: 'error',
+			startedAt: '2025-04-20T00:00:00.000Z',
+			createdAt: '2025-04-20T00:00:00.000Z',
+		});
+
+		expect(result).toHaveLength(2);
+		expect(result).toEqual([
+			{ id: expect.any(String), sender: 'user', text: 'Test the code tool' },
+			{
+				id: 'test-exec-id',
+				sender: 'bot',
+				text: '[ERROR: The service refused the connection - perhaps it is offline]',
+			},
 		]);
 	});
 });
@@ -1987,6 +2067,30 @@ describe('createLogTree with canvas groups', () => {
 		const logs = createLogTree(createLinearWorkflow(), linearResponse());
 
 		expect(logs.map((e) => e.type)).toEqual(['node', 'node', 'node', 'node']);
+	});
+
+	it('does not expose an empty-group anchor as an expandable child', () => {
+		const anchor = createTestNode({
+			id: 'anchor',
+			name: 'Empty group anchor',
+			type: NO_OP_NODE_TYPE,
+			parameters: { emptyGroupAnchor: true },
+		});
+		const workflow = createTestWorkflowObject({ id: 'w1', nodes: [anchor] });
+		workflow.getNode(anchor.name)!.parameters = { emptyGroupAnchor: true };
+		const response = createTestWorkflowExecutionResponse({
+			id: 'e1',
+			data: createRunExecutionData({
+				resultData: { runData: { [anchor.name]: [createTestTaskData()] } },
+			}),
+		});
+		const logs = createLogTree(workflow, response, {}, {}, undefined, [
+			{ id: 'empty-group', name: 'Empty Group', nodeIds: [anchor.id] },
+		]);
+		const groupEntry = expectGroup(logs[0]);
+
+		expect(isEmptyGroupLog(groupEntry)).toBe(true);
+		expect(flattenLogEntries(logs, {})).toEqual([groupEntry]);
 	});
 
 	it('folds contiguous grouped nodes into a single group segment', () => {

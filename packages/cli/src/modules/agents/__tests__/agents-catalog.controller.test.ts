@@ -1,9 +1,10 @@
 import type { AgentProviderModelsQueryDto } from '@n8n/api-types';
+import type { OutboundHttp } from '@n8n/backend-network';
 import type { AuthenticatedRequest } from '@n8n/db';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
+import { BadRequestError } from '@n8n/errors';
 
 import type { AgentIntegrationPersistenceService } from '../agent-integration-persistence.service';
 import type { AgentModelCatalogService } from '../agent-model-catalog.service';
@@ -21,6 +22,7 @@ describe('AgentsCatalogController route access scopes', () => {
 	it.each([
 		['getModelCatalog', 'agent:read'],
 		['getProviderModels', 'agent:read'],
+		['listChatModelNodes', 'agent:read'],
 		['listIntegrations', 'agent:read'],
 	])('%s uses %s', (handlerName, scope) => {
 		expect(routes.get(handlerName)?.accessScope?.scope).toBe(scope);
@@ -33,6 +35,7 @@ describe('AgentsCatalogController — getProviderModels', () => {
 		const controller = new AgentsCatalogController(
 			mock<AgentIntegrationPersistenceService>(),
 			modelCatalogService,
+			mock<OutboundHttp>(),
 		);
 		return { controller, modelCatalogService };
 	}
@@ -56,6 +59,21 @@ describe('AgentsCatalogController — getProviderModels', () => {
 			req.user,
 			'project-1',
 			'anthropic',
+			'cred-1',
+		);
+	});
+
+	it('accepts the provider of installed chat model nodes', async () => {
+		const { controller, modelCatalogService } = makeController();
+
+		await controller.getProviderModels(req, mock<Response>(), 'community', {
+			credentialId: 'cred-1',
+		} as AgentProviderModelsQueryDto);
+
+		expect(modelCatalogService.getProviderModels).toHaveBeenCalledWith(
+			req.user,
+			'project-1',
+			'community',
 			'cred-1',
 		);
 	});

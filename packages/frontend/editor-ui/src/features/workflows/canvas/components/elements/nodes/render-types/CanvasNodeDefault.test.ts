@@ -1,6 +1,7 @@
 import { createComponentRenderer } from '@/__tests__/render';
+import { EditorEnabledFeaturesKey } from '@/app/constants/injectionKeys';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	createCanvasNodeProvide,
 	createCanvasProvide,
@@ -33,7 +34,6 @@ const renderNodeInputsMap = new Map<string, ComputedRef<CanvasConnectionPort[]>>
 const renderNodeOutputsMap = new Map<string, ComputedRef<CanvasConnectionPort[]>>();
 const pinnedDataByNodeName: IPinData = {};
 const executionPinDataByNodeId = new Map<string, ComputedRef<IPinData[string] | undefined>>();
-let isExecutionDataDisplayed = false;
 
 vi.mock('@/features/workflows/canvas/canvas.utils', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('@/features/workflows/canvas/canvas.utils')>();
@@ -44,8 +44,8 @@ vi.mock('@/features/workflows/canvas/canvas.utils', async (importOriginal) => {
 				nodeInputsByNodeId: renderNodeInputsMap,
 				nodeOutputsByNodeId: renderNodeOutputsMap,
 				pinnedDataByNodeName,
-				executionPinDataByNodeId,
-				isExecutionDataDisplayed,
+				getDisplayedExecutionPinData: (nodeId: string) =>
+					executionPinDataByNodeId.get(nodeId)?.value,
 			}),
 		})),
 	};
@@ -64,6 +64,15 @@ const stubs = {
 		props: ['icon-source', 'size', 'shrink', 'disabled'],
 	},
 };
+
+const pastRunProvide = (
+	blockedNodeTypes: string[] = [],
+	blockedCredentialTypes: string[] = [],
+) => ({
+	[EditorEnabledFeaturesKey as symbol]: computed(() => ({
+		pastRun: { blockedNodeTypes, blockedCredentialTypes },
+	})),
+});
 
 const renderComponent = createComponentRenderer(CanvasNodeDefault, {
 	global: {
@@ -86,7 +95,6 @@ beforeEach(() => {
 		delete pinnedDataByNodeName[key];
 	}
 	executionPinDataByNodeId.clear();
-	isExecutionDataDisplayed = false;
 	const pinia = createTestingPinia();
 	setActivePinia(pinia);
 	nodeTypesStore = mockedStore(useNodeTypesStore);
@@ -175,6 +183,45 @@ describe('CanvasNodeDefault', () => {
 			expect(node).not.toHaveTextContent('send: message');
 		});
 
+		it('renders the normal look for a node restricted now in a past run', () => {
+			const { getByTestId, queryByTestId } = renderComponent({
+				global: {
+					stubs,
+					provide: {
+						...createCanvasNodeProvide({
+							data: { type: 'n8n-nodes-base.slack', subtitle: 'send: message' },
+						}),
+						...pastRunProvide(),
+					},
+				},
+			});
+
+			const node = getByTestId('canvas-default-node');
+			expect(node).not.toHaveClass('disabled');
+			expect(node.querySelector('node-icon-stub')).not.toHaveAttribute('disabled', 'true');
+			expect(queryByTestId('canvas-node-restricted')).not.toBeInTheDocument();
+			expect(node).toHaveTextContent('send: message');
+			expect(getByTestId('node-restriction-hint')).toBeInTheDocument();
+			expect(queryByTestId('node-restricted')).not.toBeInTheDocument();
+		});
+
+		it('keeps the restricted treatment in a past run that was blocked for this node type', () => {
+			const { getByTestId } = renderComponent({
+				global: {
+					stubs,
+					provide: {
+						...createCanvasNodeProvide({
+							data: { type: 'n8n-nodes-base.slack', subtitle: 'send: message' },
+						}),
+						...pastRunProvide(['n8n-nodes-base.slack']),
+					},
+				},
+			});
+
+			expect(getByTestId('canvas-default-node')).toHaveClass('disabled');
+			expect(getByTestId('canvas-node-restricted')).toHaveTextContent('Restricted');
+		});
+
 		it('keeps the lock visible on a deactivated restricted node', () => {
 			const { getByTestId } = renderComponent({
 				global: {
@@ -188,6 +235,23 @@ describe('CanvasNodeDefault', () => {
 			});
 
 			expect(getByTestId('node-restricted')).toBeInTheDocument();
+		});
+
+		it('shows the hint lock on a deactivated node restricted now in a past run', () => {
+			const { getByTestId, queryByTestId } = renderComponent({
+				global: {
+					stubs,
+					provide: {
+						...createCanvasNodeProvide({
+							data: { type: 'n8n-nodes-base.slack', disabled: true },
+						}),
+						...pastRunProvide(),
+					},
+				},
+			});
+
+			expect(getByTestId('node-restriction-hint')).toBeInTheDocument();
+			expect(queryByTestId('node-restricted')).not.toBeInTheDocument();
 		});
 	});
 
@@ -369,7 +433,9 @@ describe('CanvasNodeDefault', () => {
 					},
 				},
 			});
-			expect(getByText('Test Node').closest('.node')).toHaveClass('waiting');
+			const node = getByText('Test Node').closest('.node');
+			expect(node).toHaveClass('waiting');
+			expect(node?.querySelector('.statusRing')).not.toBeNull();
 		});
 	});
 
@@ -383,7 +449,16 @@ describe('CanvasNodeDefault', () => {
 					},
 				},
 			});
-			expect(getByText('Test Node').closest('.node')).toHaveClass('running');
+			const node = getByText('Test Node').closest('.node');
+			expect(node).toHaveClass('running');
+			expect(node?.querySelector('.statusRing')).not.toBeNull();
+		});
+
+		it('should not render the status ring when node is idle', () => {
+			const { getByText } = renderComponent({
+				global: { stubs, provide: { ...createCanvasNodeProvide() } },
+			});
+			expect(getByText('Test Node').closest('.node')?.querySelector('.statusRing')).toBeNull();
 		});
 	});
 
@@ -393,7 +468,6 @@ describe('CanvasNodeDefault', () => {
 				'node',
 				computed(() => [{ json: { ok: true } }]),
 			);
-			isExecutionDataDisplayed = true;
 
 			const { getByText } = renderComponent({
 				global: {
@@ -414,9 +488,8 @@ describe('CanvasNodeDefault', () => {
 			expect(nodeElement).not.toHaveClass('success');
 		});
 
-		it('should ignore workflow pin data when displaying an execution without pin data for the node', () => {
-			pinnedDataByNodeName['Test Node'] = [{ json: { stale: true } }];
-			isExecutionDataDisplayed = true;
+		it('should apply pinned styling for workflow pin data without execution pin data', () => {
+			pinnedDataByNodeName['Test Node'] = [{ json: { ok: true } }];
 
 			const { getByText } = renderComponent({
 				global: {
@@ -432,34 +505,7 @@ describe('CanvasNodeDefault', () => {
 				},
 			});
 
-			const nodeElement = getByText('Test Node').closest('.node');
-			expect(nodeElement).not.toHaveClass('pinned');
-			expect(nodeElement).toHaveClass('success');
-		});
-
-		it('should ignore execution pin data outside execution preview mode', () => {
-			executionPinDataByNodeId.set(
-				'node',
-				computed(() => [{ json: { ok: true } }]),
-			);
-
-			const { getByText } = renderComponent({
-				global: {
-					stubs,
-					provide: {
-						...createCanvasNodeProvide({
-							data: {
-								execution: { status: 'success', running: false },
-								runData: { outputMap: {}, iterations: 1, visible: true },
-							},
-						}),
-					},
-				},
-			});
-
-			const nodeElement = getByText('Test Node').closest('.node');
-			expect(nodeElement).not.toHaveClass('pinned');
-			expect(nodeElement).toHaveClass('success');
+			expect(getByText('Test Node').closest('.node')).toHaveClass('pinned');
 		});
 	});
 
@@ -578,6 +624,28 @@ describe('CanvasNodeDefault', () => {
 			expect(getByTestId('canvas-configuration-node')).toMatchSnapshot();
 		});
 
+		it('should show the full name as the label title', () => {
+			const label = 'Send a message in Slack to the support channel';
+			const { getByText } = renderComponent({
+				global: {
+					stubs,
+					provide: {
+						...createCanvasNodeProvide({
+							label,
+							data: {
+								render: {
+									type: CanvasNodeRenderType.Default,
+									options: { configuration: true },
+								},
+							},
+						}),
+					},
+				},
+			});
+
+			expect(getByText(label)).toHaveAttribute('title', label);
+		});
+
 		it('should render configurable configuration node correctly', () => {
 			const { getByTestId } = renderComponent({
 				global: {
@@ -597,6 +665,53 @@ describe('CanvasNodeDefault', () => {
 
 			expect(getByTestId('canvas-configurable-node')).toMatchSnapshot();
 		});
+
+		it.each([
+			[1, '240px'],
+			[4, '240px'],
+			[6, '336px'],
+		])(
+			'should give a node with %s non-main outputs at the top a width of %s',
+			(outputCount, expectedWidth) => {
+				renderNodeInputsMap.set(
+					'node',
+					computed(() => [
+						{ type: NodeConnectionTypes.Main, index: 0 },
+						{ type: NodeConnectionTypes.AiLanguageModel, index: 0 },
+					]),
+				);
+				renderNodeOutputsMap.set(
+					'node',
+					computed(() =>
+						Array.from({ length: outputCount }, (_, index) => ({
+							type: NodeConnectionTypes.AiTool,
+							index,
+						})),
+					),
+				);
+
+				const { getByText } = renderComponent({
+					global: {
+						stubs,
+						provide: {
+							...createCanvasNodeProvide({
+								data: {
+									render: {
+										type: CanvasNodeRenderType.Default,
+										options: { configurable: true, configuration: true },
+									},
+								},
+							}),
+						},
+					},
+				});
+
+				expect(getByText('Test Node').closest('.node')).toHaveStyle({
+					'--canvas-node--width': expectedWidth,
+					'--canvas-node--height': '80px',
+				});
+			},
+		);
 	});
 
 	describe('trigger', () => {

@@ -1,35 +1,39 @@
-import { type Component, computed, type Ref } from 'vue';
+import { type Component, computed } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { N8nIcon } from '@n8n/design-system';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { STICKY_NODE_TYPE } from '@/app/constants';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useActionsGenerator } from '@/features/shared/nodeCreator/composables/useActionsGeneration';
-import { isNodeItemRestricted } from '@/features/shared/nodeCreator/nodeCreator.utils';
+import {
+	getNodeItemRestriction,
+	isNodeItemRestricted,
+} from '@/features/shared/nodeCreator/nodeCreator.utils';
 import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
-import { type CommandBarItem } from '@n8n/design-system';
-import type { CommandGroup } from '../types';
+import type { CommandBarItem, CommandBarSearchRequest, CommandGroup } from '../types';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import { useWorkflowEngineV2Compatibility } from '@/app/composables/useWorkflowEngineV2Compatibility';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { getResourcePermissions } from '@n8n/permissions';
 import NodeIcon from '@/app/components/NodeIcon.vue';
-import CommandBarItemTitle from '@/features/shared/commandBar/components/CommandBarItemTitle.vue';
+import CommandBarRestrictedNode from '../components/CommandBarRestrictedNode.vue';
 import type { INodeUi, SimplifiedNodeType } from '@/Interface';
+import type { TypeRestriction } from '@n8n/frontend-module-type-availability-policies';
+import {
+	getNodeDisplayName,
+	paginate,
+	rankItems,
+} from '@/features/shared/commandBar/commandBar.utils';
 
 const ITEM_ID = {
-	ADD_NODE: 'add-node',
-	OPEN_NODE: 'open-node',
 	ADD_STICKY: 'add-sticky',
 } as const;
 
-export function useNodeCommands(options: {
-	lastQuery: Ref<string>;
-	activeNodeId: Ref<string | null>;
-}): CommandGroup {
+export function useNodeCommands(): CommandGroup {
 	const i18n = useI18n();
-	const { lastQuery } = options;
 
 	const { addNodes, setNodeActive } = useCanvasOperations();
 	const nodeTypesStore = useNodeTypesStore();
@@ -40,6 +44,7 @@ export function useNodeCommands(options: {
 	const { generateMergedNodesAndActions } = useActionsGenerator();
 
 	const workflowDocumentStore = injectWorkflowDocumentStore();
+	const { isNodeTypeIncompatible } = useWorkflowEngineV2Compatibility();
 
 	const isReadOnly = computed(
 		() => sourceControlStore.preferences.branchReadOnly || collaborationStore.shouldBeReadOnly,
@@ -63,24 +68,25 @@ export function useNodeCommands(options: {
 		return [...nodes.filter((node) => !restricted.has(node)), ...restricted];
 	});
 
-	const buildAddNodeCommand = (node: SimplifiedNodeType, isRoot: boolean): CommandBarItem => {
-		const { name, displayName } = node;
+	const buildRestrictionTrailing = (
+		nodeTypeName: string,
+		restriction: TypeRestriction | undefined,
+	): CommandBarItem['trailing'] =>
+		restriction && {
+			component: CommandBarRestrictedNode as Component,
+			props: { nodeTypeName, restriction },
+		};
 
-		const titleText = isRoot ? `${i18n.baseText('generic.add')} ${displayName}` : displayName;
-		const section = isRoot
-			? i18n.baseText('commandBar.sections.nodes')
-			: i18n.baseText('commandBar.nodes.addNode');
-		const disabled = isNodeItemRestricted(name);
-		const title = disabled
-			? { component: CommandBarItemTitle, props: { title: titleText, icon: 'lock' } }
-			: titleText;
-
+	const buildAddNodeItem = (node: SimplifiedNodeType): CommandBarItem => {
+		const restriction = getNodeItemRestriction(node.name);
+		const title = getNodeDisplayName(node);
 		return {
-			id: name,
+			id: node.name,
 			title,
-			section,
-			disabled,
-			keywords: [displayName],
+			section: i18n.baseText('commandBar.nodes.addNode'),
+			disabled: restriction !== undefined || isNodeTypeIncompatible(node.name),
+			trailing: buildRestrictionTrailing(title, restriction),
+			keywords: node.codex?.alias ?? [],
 			icon: {
 				component: NodeIcon as Component,
 				props: {
@@ -89,7 +95,7 @@ export function useNodeCommands(options: {
 				},
 			},
 			handler: async () => {
-				const nodes = await addNodes([{ type: name }]);
+				const nodes = await addNodes([{ type: node.name }]);
 				if (nodes && nodes.length > 0) {
 					canvasEventBus.emit('nodes:select', { ids: [nodes[0].id] });
 				}
@@ -97,37 +103,16 @@ export function useNodeCommands(options: {
 		};
 	};
 
-	const addNodeCommands = computed<CommandBarItem[]>(() => {
-		if (!hasPermission('update')) {
-			return [];
-		}
-
-		return mergedNodes.value.map((node) => buildAddNodeCommand(node, false));
-	});
-
-	const rootAddNodeCommandItems = computed<CommandBarItem[]>(() => {
-		if (lastQuery.value.length <= 2 || !hasPermission('update')) {
-			return [];
-		}
-
-		return mergedNodes.value.map((node) => buildAddNodeCommand(node, true));
-	});
-
-	const buildOpenNodeCommand = (node: INodeUi, isRoot: boolean): CommandBarItem => {
-		const { id, name, type } = node;
+	const buildOpenNodeItem = (node: INodeUi): CommandBarItem => {
 		const nodeType = nodeTypesStore.getNodeType(node.type, node.typeVersion);
-		const title = isRoot
-			? i18n.baseText('generic.openResource', { interpolate: { resource: name } })
-			: name;
-		const section = isRoot
-			? i18n.baseText('commandBar.sections.nodes')
-			: i18n.baseText('commandBar.nodes.openNode');
+		const nodeTypeDisplayName = nodeType ? getNodeDisplayName(nodeType) : undefined;
 
 		return {
-			id,
-			title,
-			section,
-			keywords: [name, type],
+			id: node.id,
+			title: node.name,
+			description: nodeTypeDisplayName,
+			section: i18n.baseText('commandBar.nodes.inWorkflow'),
+			keywords: [node.type, ...(nodeTypeDisplayName ? [nodeTypeDisplayName] : [])],
 			icon: {
 				component: NodeIcon,
 				props: {
@@ -136,98 +121,64 @@ export function useNodeCommands(options: {
 				},
 			},
 			handler: () => {
-				setNodeActive(id, 'command_bar');
+				setNodeActive(node.id, 'command_bar');
 			},
-			placeholder: i18n.baseText('commandBar.nodes.searchPlaceholder'),
 		};
 	};
 
-	const openNodeCommands = computed<CommandBarItem[]>(() => {
-		return workflowDocumentStore.value.allNodes.map((node) => buildOpenNodeCommand(node, false));
-	});
+	const openNodeItems = computed(() =>
+		workflowDocumentStore.value.allNodes.map((node) => buildOpenNodeItem(node)),
+	);
 
-	const rootOpenNodeCommandItems = computed<CommandBarItem[]>(() => {
-		if (lastQuery.value.length <= 2) {
+	const addNodeItems = computed(() =>
+		hasPermission('update') ? mergedNodes.value.map((node) => buildAddNodeItem(node)) : [],
+	);
+
+	function search({ query, offset, limit }: CommandBarSearchRequest) {
+		const rankedAddNodeItems = rankItems(addNodeItems.value, query);
+		const ranked = [
+			...rankItems(openNodeItems.value, query),
+			...rankedAddNodeItems.filter((item) => !item.disabled),
+			...rankedAddNodeItems.filter((item) => item.disabled),
+		];
+		return paginate(ranked, { offset, limit });
+	}
+
+	const nodeCommands = computed<CommandBarItem[]>(() => {
+		if (!hasPermission('update') || nodeTypesStore.isNodeTypeUnavailable(STICKY_NODE_TYPE)) {
 			return [];
 		}
 
-		return workflowDocumentStore.value.allNodes.map((node) => buildOpenNodeCommand(node, true));
-	});
-
-	const nodeCommands = computed<CommandBarItem[]>(() => {
 		return [
-			...(hasPermission('update')
-				? [
-						{
-							id: ITEM_ID.ADD_NODE,
-							title: {
-								component: CommandBarItemTitle,
-								props: {
-									title: i18n.baseText('commandBar.nodes.addNode'),
-									shortcut: {
-										keys: ['n'],
-									},
-								},
-							},
-							keywords: [i18n.baseText('commandBar.nodes.addNode')],
-							section: i18n.baseText('commandBar.sections.nodes'),
-							placeholder: i18n.baseText('commandBar.nodes.searchPlaceholder'),
-							children: [...addNodeCommands.value],
-							icon: {
-								component: N8nIcon,
-								props: {
-									icon: 'plus',
-								},
-							},
-						},
-					]
-				: []),
-			...rootAddNodeCommandItems.value,
 			{
-				id: ITEM_ID.OPEN_NODE,
-				title: i18n.baseText('commandBar.nodes.openNode'),
+				id: ITEM_ID.ADD_STICKY,
+				title: i18n.baseText('commandBar.nodes.addStickyNote'),
+				shortcut: {
+					shiftKey: true,
+					keys: ['s'],
+				},
 				section: i18n.baseText('commandBar.sections.nodes'),
-				children: [...openNodeCommands.value],
-				placeholder: i18n.baseText('commandBar.nodes.searchPlaceholder'),
+				handler: () => {
+					canvasEventBus.emit('create:sticky');
+				},
 				icon: {
 					component: N8nIcon,
 					props: {
-						icon: 'columns-3-cog',
+						icon: 'sticky-note',
 					},
 				},
 			},
-			...rootOpenNodeCommandItems.value,
-			...(hasPermission('update')
-				? [
-						{
-							id: ITEM_ID.ADD_STICKY,
-							title: {
-								component: CommandBarItemTitle,
-								props: {
-									title: i18n.baseText('commandBar.nodes.addStickyNote'),
-									shortcut: {
-										shiftKey: true,
-										keys: ['s'],
-									},
-								},
-							},
-							section: i18n.baseText('commandBar.sections.nodes'),
-							handler: () => {
-								canvasEventBus.emit('create:sticky');
-							},
-							icon: {
-								component: N8nIcon,
-								props: {
-									icon: 'sticky-note',
-								},
-							},
-						},
-					]
-				: []),
 		];
 	});
 
 	return {
 		commands: nodeCommands,
+		source: {
+			id: 'nodes',
+			title: i18n.baseText('commandBar.sections.nodes'),
+			isRemote: false,
+			isAvailable: () => true,
+			search,
+		},
 	};
 }

@@ -3,25 +3,24 @@ import { DeploymentKeyRepository } from '@n8n/db';
 import { Command } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { BinaryDataConfig } from 'n8n-core';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ActiveExecutions } from '@/active-executions';
-import { N8N_VERSION } from '@/constants';
+import { inE2ETests, N8N_VERSION } from '@/constants';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { DeprecationService } from '@/deprecation/deprecation.service';
 import { EventMessageGeneric } from '@/eventbus/event-message-classes/event-message-generic';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-relay';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 import { ExecutionStopService } from '@/scaling/execution-stop.service';
-import { Publisher } from '@/scaling/pubsub/publisher.service';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
-import { Subscriber } from '@/scaling/pubsub/subscriber.service';
 import { resolveQueueName, resolveWorkerPoolName } from '@/scaling/queue-name';
 import type { ScalingService } from '@/scaling/scaling.service';
 import type { WorkerServer, WorkerServerEndpointsConfig } from '@/scaling/worker-server';
 import { WorkerStatusService } from '@/scaling/worker-status.service.ee';
-import { JwtService } from '@/services/jwt.service';
+import { JwtService, Publisher, Subscriber } from '@n8n/backend-services';
 
 import { BaseCommand } from './base-command';
 
@@ -50,7 +49,7 @@ export class Worker extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 	override needsExpressionEngine = true;
 
-	override needsTaskRunner = true;
+	override needsCodeExecution = true;
 
 	override seedsInstanceIdentity = true;
 
@@ -99,6 +98,7 @@ export class Worker extends BaseCommand<z.infer<typeof flagsSchema>> {
 				);
 			}
 
+			// oxlint-disable-next-line typescript/no-deprecated
 			const timeout = isValid ? parsed : this.globalConfig.queue.bull.gracefulShutdownTimeout;
 			// One field arms the force-exit timer, the other sizes the shutdown drains.
 			this.gracefulShutdownTimeoutInS = timeout;
@@ -142,12 +142,14 @@ export class Worker extends BaseCommand<z.infer<typeof flagsSchema>> {
 		this.logger.debug('Data deduplication service init complete');
 		await this.initExternalHooks();
 		this.logger.debug('External hooks init complete');
-		await this.initEventBus();
-		this.logger.debug('Event bus init complete');
 		await this.initScalingService();
 		await this.initOrchestration();
 		this.logger.debug('Orchestration init complete');
 
+		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
+
+		await this.initEventBus();
+		this.logger.debug('Event bus init complete');
 		await Container.get(MessageEventBus).send(
 			new EventMessageGeneric({
 				eventName: 'n8n.worker.started',
@@ -157,21 +159,23 @@ export class Worker extends BaseCommand<z.infer<typeof flagsSchema>> {
 			}),
 		);
 
-		await this.moduleRegistry.initModules(this.instanceSettings.instanceType);
-
 		// Re-register pubsub event handlers after modules have been initialized
 		// As modules can add new event handlers we need to make sure they are registered
 		Container.get(PubSubRegistry).init();
 
 		await this.executionContextHookRegistry.init();
+		// After the modules registered their sources, and after pub/sub subscribed, so no reload
+		// command published during startup is lost.
+		await Container.get(NodeSoftExcludeService).load();
 		await Container.get(LoadNodesAndCredentials).postProcessLoaders();
 	}
 
 	async initEventBus() {
+		// Before initialize(), which runs crash recovery.
+		Container.get(LogStreamingEventRelay).init();
 		await Container.get(MessageEventBus).initialize({
 			workerId: this.instanceSettings.hostId,
 		});
-		Container.get(LogStreamingEventRelay).init();
 	}
 
 	/**
@@ -220,11 +224,21 @@ export class Worker extends BaseCommand<z.infer<typeof flagsSchema>> {
 		};
 
 		let workerServer: WorkerServer | undefined;
-		if (Object.values(endpointsConfig).some((e) => e)) {
+		if (inE2ETests || Object.values(endpointsConfig).some((e) => e)) {
 			const { WorkerServer } = await import('@/scaling/worker-server.js');
 			workerServer = Container.get(WorkerServer);
 			await workerServer.init(endpointsConfig);
 		}
+
+		// `WorkerServer.init()` does not run when every endpoint is off. Register
+		// here so workflow hooks still install before the worker takes jobs.
+		if ((this.externalHooks?.registerFunctions.length ?? 0) > 0) {
+			const { HooksApiService } = await import('@/hooks-api/hooks-api.service.js');
+			await Container.get(HooksApiService).register();
+		}
+
+		// After the server started, so the metrics collector is subscribed before the tasks are routed.
+		await this.initSystemTasks();
 
 		// Register the job processor only after `init()` has fully completed,
 		// so that jobs cannot be pulled before all modules and their

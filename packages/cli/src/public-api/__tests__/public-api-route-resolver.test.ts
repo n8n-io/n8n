@@ -1,6 +1,7 @@
 import {
 	ApiDescription,
 	ApiErrorResponse,
+	ApiHidden,
 	ApiKeyScope,
 	ApiResponse,
 	ApiSummary,
@@ -15,7 +16,7 @@ import {
 } from '@n8n/decorators';
 import type { Controller } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 import {
 	markPublicApiController,
@@ -24,12 +25,14 @@ import {
 	WidgetQueryDto,
 	WidgetResponseDto,
 } from '@/public-api/__tests__/public-api-controller-test-utils';
+import { JSON_REQUEST_BODY_MEDIA } from '@/public-api/media-types/request-body';
+import { jsonRequestBody } from '@/public-api/media-types/request-body/json.request-body';
 
 import {
 	apiKeyScopesSatisfy,
+	resolveDocumentedPublicApiRoutes,
 	resolvePublicApiRoutes,
 	resolveRouteArgs,
-	scopeRequirementFromString,
 	scopeRequirementToString,
 	scopesInRequirement,
 } from '../public-api-route-resolver';
@@ -61,7 +64,14 @@ describe('public-api-route-resolver', () => {
 				method(@Body _body: WidgetBodyDto) {}
 			}
 
-			expect(resolve(TestController as Controller)).toEqual([{ type: 'body', dto: WidgetBodyDto }]);
+			expect(resolve(TestController as Controller)).toEqual([
+				{
+					type: 'body',
+					dto: WidgetBodyDto,
+					media: JSON_REQUEST_BODY_MEDIA,
+					handler: jsonRequestBody,
+				},
+			]);
 		});
 
 		it('resolves a query arg to its Zod DTO via design:paramtypes reflection', () => {
@@ -80,7 +90,12 @@ describe('public-api-route-resolver', () => {
 			}
 
 			expect(resolve(TestController as Controller)).toEqual([
-				{ type: 'body', dto: WidgetArrayResponseDto },
+				{
+					type: 'body',
+					dto: WidgetArrayResponseDto,
+					media: JSON_REQUEST_BODY_MEDIA,
+					handler: jsonRequestBody,
+				},
 			]);
 		});
 
@@ -95,7 +110,12 @@ describe('public-api-route-resolver', () => {
 
 			expect(resolve(TestController as Controller)).toEqual([
 				{ type: 'param', key: 'id' },
-				{ type: 'body', dto: WidgetBodyDto },
+				{
+					type: 'body',
+					dto: WidgetBodyDto,
+					media: JSON_REQUEST_BODY_MEDIA,
+					handler: jsonRequestBody,
+				},
 				{ type: 'query', dto: WidgetQueryDto },
 			]);
 		});
@@ -196,29 +216,6 @@ describe('public-api-route-resolver', () => {
 		});
 	});
 
-	describe('scopeRequirementFromString', () => {
-		it('returns a plain scope for a single entry', () => {
-			expect(scopeRequirementFromString('tag:list')).toBe('tag:list');
-		});
-
-		it('reads a comma-joined eov scope string as anyOf', () => {
-			expect(scopeRequirementFromString('project:export,workflow:export')).toEqual({
-				anyOf: ['project:export', 'workflow:export'],
-			});
-		});
-
-		it('tolerates surrounding whitespace', () => {
-			expect(scopeRequirementFromString('project:export, workflow:export')).toEqual({
-				anyOf: ['project:export', 'workflow:export'],
-			});
-		});
-
-		it('round-trips through scopeRequirementToString', () => {
-			const serialized = 'project:export,workflow:export';
-			expect(scopeRequirementToString(scopeRequirementFromString(serialized))).toBe(serialized);
-		});
-	});
-
 	describe('scopesInRequirement', () => {
 		it('enumerates every scope regardless of any/all semantics', () => {
 			expect(scopesInRequirement('tag:list')).toEqual(['tag:list']);
@@ -229,6 +226,30 @@ describe('public-api-route-resolver', () => {
 			expect(scopesInRequirement({ allOf: ['tag:list', 'tag:read'] })).toEqual([
 				'tag:list',
 				'tag:read',
+			]);
+		});
+	});
+
+	describe('resolveDocumentedPublicApiRoutes', () => {
+		it('leaves out a route marked @ApiHidden and keeps its visible siblings', () => {
+			class WidgetsPublicController {
+				@Get('/')
+				@ApiResponse(200)
+				list() {}
+
+				@Post('/')
+				@ApiResponse(201)
+				@ApiHidden()
+				create() {}
+			}
+			markPublicApiController(WidgetsPublicController as Controller, '/widgets');
+
+			expect(resolveDocumentedPublicApiRoutes().map((route) => route.handlerName)).toEqual([
+				'list',
+			]);
+			expect(resolvePublicApiRoutes().map((route) => route.handlerName)).toEqual([
+				'list',
+				'create',
 			]);
 		});
 	});

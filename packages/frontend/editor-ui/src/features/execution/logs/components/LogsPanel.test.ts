@@ -21,21 +21,37 @@ import {
 	aiChatWorkflow,
 	aiManualExecutionResponse,
 	aiManualWorkflow,
+	chatTriggerNode,
 	nodeTypes,
 } from '../__test__/data';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { IN_PROGRESS_EXECUTION_ID } from '@/app/constants';
+import { IN_PROGRESS_EXECUTION_ID, LOGS_EXECUTION_DATA_THROTTLE_DURATION } from '@/app/constants';
 import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
-import { WorkflowDocumentStoreKey, WorkflowIdKey } from '@/app/constants/injectionKeys';
+import {
+	LogsPanelHostKey,
+	WorkflowDocumentStoreKey,
+	WorkflowIdKey,
+} from '@/app/constants/injectionKeys';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
-import { createRunExecutionData, deepCopy } from 'n8n-workflow';
-import { createTestTaskData } from '@/__tests__/mocks';
+import {
+	createRunExecutionData,
+	deepCopy,
+	NodeConnectionTypes,
+	NodeOperationError,
+} from 'n8n-workflow';
+import {
+	createTestNode,
+	createTestTaskData,
+	createTestWorkflow,
+	createTestWorkflowExecutionResponse,
+} from '@/__tests__/mocks';
 import { useLogsStore } from '@/app/stores/logs.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { LOGS_PANEL_STATE } from '../logs.constants';
 import { ChatOptionsSymbol, ChatSymbol } from '@n8n/chat/constants';
 import { userEvent } from '@testing-library/user-event';
+import { useGatewayCreditsTopUpNudgesStore } from '@/experiments/gatewayCreditsTopUpNudges/stores/gatewayCreditsTopUpNudges.store';
 import { useToast } from '@n8n/composables/useToast';
 import type { IWorkflowDb } from '@/Interface';
 
@@ -109,11 +125,12 @@ describe('LogsPanel', () => {
 		).setWorkflowExecutionData(execution);
 	}
 
-	function render() {
+	function render(provide: Record<symbol, unknown> = {}) {
 		const wfId = workflowsStore.workflowId;
 		const wrapper = renderComponent(LogsPanel, {
 			global: {
 				provide: {
+					...provide,
 					[ChatSymbol as symbol]: {},
 					[ChatOptionsSymbol as symbol]: {},
 					[WorkflowIdKey as unknown as string]: computed(() => wfId),
@@ -184,6 +201,24 @@ describe('LogsPanel', () => {
 		expect(rendered.queryByTestId('logs-overview-empty')).not.toBeInTheDocument();
 	});
 
+	it('should size the panel relative to the container the host provides', async () => {
+		logsStore.toggleOpen(true);
+		setWorkflow(aiManualWorkflow);
+		const heightContainer = document.createElement('div');
+		Object.defineProperty(heightContainer, 'offsetHeight', { configurable: true, get: () => 600 });
+
+		render({
+			[LogsPanelHostKey as symbol]: {
+				context: 'artifact',
+				heightStorageKey: 'TEST_LOGS_PANEL_HEIGHT',
+				heightContainer,
+			},
+		});
+
+		// 30% of the 600px container. The 800px body would give 240px.
+		expect(logsStore.height).toBe(180);
+	});
+
 	it('should only render logs panel if the workflow has no chat trigger', async () => {
 		setWorkflow(aiManualWorkflow);
 
@@ -228,6 +263,138 @@ describe('LogsPanel', () => {
 		);
 		expect(rendered.queryByTestId('log-details-input')).toBeInTheDocument();
 		expect(rendered.queryByTestId('log-details-output')).toBeInTheDocument();
+	});
+
+	it('should auto-select the errored AI Agent entry and display the failed sub-node name in output', async () => {
+		const memoryNode = createTestNode({ name: 'Postgres Chat Memory' });
+		const workflow = createTestWorkflow({
+			nodes: [chatTriggerNode, aiAgentNode, memoryNode],
+			connections: {
+				[chatTriggerNode.name]: {
+					[NodeConnectionTypes.Main]: [
+						[{ node: aiAgentNode.name, index: 0, type: NodeConnectionTypes.Main }],
+					],
+				},
+				[memoryNode.name]: {
+					[NodeConnectionTypes.AiMemory]: [
+						[{ node: aiAgentNode.name, index: 0, type: NodeConnectionTypes.AiMemory }],
+					],
+				},
+			},
+		});
+
+		logsStore.toggleOpen(true);
+		setWorkflow(workflow);
+		setExecutionData(
+			createTestWorkflowExecutionResponse({
+				id: 'prior-success-exec',
+				workflowData: workflow,
+				status: 'success',
+				finished: true,
+				startedAt: new Date('2025-03-26T00:00:00.001Z'),
+				stoppedAt: new Date('2025-03-26T00:00:01.000Z'),
+				data: createRunExecutionData({
+					resultData: {
+						lastNodeExecuted: aiAgentNode.name,
+						runData: {
+							[chatTriggerNode.name]: [
+								createTestTaskData({
+									executionIndex: 0,
+									executionStatus: 'success',
+									startTime: Date.parse('2025-03-26T00:00:00.001Z'),
+									data: {
+										[NodeConnectionTypes.Main]: [[{ json: { chatInput: 'Previous message' } }]],
+									},
+								}),
+							],
+							[aiAgentNode.name]: [
+								createTestTaskData({
+									executionIndex: 1,
+									executionStatus: 'success',
+									startTime: Date.parse('2025-03-26T00:00:00.002Z'),
+									data: {
+										[NodeConnectionTypes.Main]: [[{ json: { output: 'Previous response' } }]],
+									},
+								}),
+							],
+						},
+					},
+				}),
+			}),
+		);
+
+		const rendered = render();
+
+		await userEvent.click(
+			await within(rendered.getByTestId('logs-overview-body')).findByText(chatTriggerNode.name),
+		);
+		expect(rendered.getByRole('treeitem', { selected: true })).toHaveTextContent(
+			chatTriggerNode.name,
+		);
+
+		setExecutionData(
+			createTestWorkflowExecutionResponse({
+				id: 'sub-node-error-exec',
+				workflowData: workflow,
+				status: 'error',
+				finished: true,
+				startedAt: new Date('2025-03-26T00:00:02.001Z'),
+				stoppedAt: new Date('2025-03-26T00:00:04.000Z'),
+				data: createRunExecutionData({
+					resultData: {
+						lastNodeExecuted: aiAgentNode.name,
+						runData: {
+							[chatTriggerNode.name]: [
+								createTestTaskData({
+									executionIndex: 0,
+									executionStatus: 'success',
+									startTime: Date.parse('2025-03-26T00:00:02.001Z'),
+									data: {
+										[NodeConnectionTypes.Main]: [[{ json: { chatInput: 'Test the code tool' } }]],
+									},
+								}),
+							],
+							[aiAgentNode.name]: [
+								createTestTaskData({
+									executionIndex: 1,
+									executionStatus: 'error',
+									startTime: Date.parse('2025-03-26T00:00:02.002Z'),
+									error: new NodeOperationError(
+										memoryNode,
+										`Error in sub-node ${memoryNode.name}`,
+										{
+											description: 'The service refused the connection - perhaps it is offline',
+											functionality: 'configuration-node',
+										},
+									),
+								}),
+							],
+							[memoryNode.name]: [
+								createTestTaskData({
+									executionIndex: 2,
+									executionStatus: 'error',
+									startTime: Date.parse('2025-03-26T00:00:02.003Z'),
+									source: [{ previousNode: aiAgentNode.name, previousNodeRun: 0 }],
+									error: new NodeOperationError(
+										memoryNode,
+										'The service refused the connection - perhaps it is offline',
+									),
+								}),
+							],
+						},
+					},
+				}),
+			}),
+		);
+		vi.advanceTimersByTime(LOGS_EXECUTION_DATA_THROTTLE_DURATION + 1);
+
+		await waitFor(() => {
+			expect(rendered.getAllByRole('treeitem')).toHaveLength(3);
+			expect(rendered.getByRole('treeitem', { selected: true })).toHaveTextContent('AI Agent');
+		});
+		const outputPanel = rendered.getByTestId('log-details-output');
+		expect(outputPanel).toHaveTextContent('Error in sub-node');
+		expect(outputPanel).toHaveTextContent(memoryNode.name);
 	});
 
 	it('toggles panel when header is clicked', async () => {
@@ -366,9 +533,13 @@ describe('LogsPanel', () => {
 		expect(rendered.getByText(/Running/)).toBeInTheDocument();
 		expect(rendered.queryByText('AI Agent')).not.toBeInTheDocument();
 
-		useExecutionDataStore(
-			createExecutionDataId(IN_PROGRESS_EXECUTION_ID),
-		).addNodeExecutionStartedData({
+		// The run gets its id before node pushes arrive, as in the executionStarted handler.
+		const executionStateStore = useWorkflowExecutionStateStore(
+			createWorkflowDocumentId(workflowsStore.workflowId),
+		);
+		executionStateStore.promotePendingExecution('567');
+
+		useExecutionDataStore(createExecutionDataId('567')).addNodeExecutionStartedData({
 			nodeName: 'AI Agent',
 			sequenceNumber: 0,
 			executionId: '567',
@@ -387,9 +558,7 @@ describe('LogsPanel', () => {
 		expect(lastTreeItem.getByText('AI Agent')).toBeInTheDocument();
 		expect(lastTreeItem.getByText(/Running/)).toBeInTheDocument();
 
-		useExecutionDataStore(
-			createExecutionDataId(IN_PROGRESS_EXECUTION_ID),
-		).updateNodeExecutionStatus({
+		useExecutionDataStore(createExecutionDataId('567')).updateNodeExecutionStatus({
 			nodeName: 'AI Agent',
 			executionId: '567',
 			itemCountByConnectionType: { ai_agent: [1] },
@@ -408,10 +577,9 @@ describe('LogsPanel', () => {
 		expect(await lastTreeItem.findByText('Success')).toBeInTheDocument();
 		expect(lastTreeItem.getByText('in 33ms')).toBeInTheDocument();
 
+		executionStateStore.setActiveExecutionId(undefined);
 		setExecutionData({
-			...useExecutionDataStore(
-				createExecutionDataId(IN_PROGRESS_EXECUTION_ID),
-			).getExecutionSnapshot()!,
+			...useExecutionDataStore(createExecutionDataId('567')).getExecutionSnapshot()!,
 			id: '1234',
 			status: 'success',
 			finished: true,
@@ -470,6 +638,46 @@ describe('LogsPanel', () => {
 			expect(ndvStore.activeNodeName).toBe('AI Agent');
 			expect(ndvStore.output.run).toBe(0);
 		});
+	});
+
+	it('should open the renamed node after a rename while the run is pending', async () => {
+		const canvasOperations = useCanvasOperations();
+
+		logsStore.toggleOpen(true);
+		// Create deep copy so that renaming doesn't affect other test cases
+		const workflow = deepCopy(aiChatWorkflow);
+		workflow.id = 'pending-rename-workflow-id';
+		setWorkflow(workflow);
+		setExecutionData({
+			...aiChatExecutionResponse,
+			id: IN_PROGRESS_EXECUTION_ID,
+			status: 'running',
+			finished: false,
+			stoppedAt: undefined,
+		});
+
+		const rendered = render();
+		await rendered.findAllByRole('treeitem');
+
+		await canvasOperations.renameNode('AI Agent', 'Renamed Agent');
+
+		async function openFirstRow() {
+			vi.advanceTimersByTime(LOGS_EXECUTION_DATA_THROTTLE_DURATION + 1);
+			await flushPromises();
+			const agentRow = (await rendered.findAllByRole('treeitem'))[0];
+			await fireEvent.click(within(agentRow).getAllByLabelText('Open...')[0]);
+		}
+
+		await openFirstRow();
+		await waitFor(() => expect(ndvStore.activeNodeName).toBe('Renamed Agent'));
+
+		ndvStore.unsetActiveNodeName();
+		useWorkflowExecutionStateStore(createWorkflowDocumentId(workflow.id)).promotePendingExecution(
+			'exec-1',
+		);
+
+		await openFirstRow();
+		await waitFor(() => expect(ndvStore.activeNodeName).toBe('Renamed Agent'));
 	});
 
 	it('should toggle subtree when chevron icon button is pressed', async () => {
@@ -573,6 +781,27 @@ describe('LogsPanel', () => {
 			expect(await findByRole('treeitem', { selected: true })).toHaveTextContent(/AI Model/);
 		});
 
+		it('should handle arrow navigation without bubbling to canvas shortcuts', async () => {
+			const { getByTestId, findByRole } = render();
+			const overview = getByTestId('logs-overview');
+			const documentKeydown = vi.fn();
+			document.addEventListener('keydown', documentKeydown);
+
+			try {
+				await waitFor(async () =>
+					expect(await findByRole('treeitem', { selected: true })).toHaveTextContent(/AI Model/),
+				);
+				await fireEvent.keyDown(overview, { key: 'ArrowUp' });
+
+				expect(await findByRole('treeitem', { selected: true })).toHaveTextContent(/AI Agent/);
+				await fireEvent.keyDown(overview, { key: 'ArrowDown' });
+				expect(await findByRole('treeitem', { selected: true })).toHaveTextContent(/AI Model/);
+				expect(documentKeydown).not.toHaveBeenCalled();
+			} finally {
+				document.removeEventListener('keydown', documentKeydown);
+			}
+		});
+
 		it('should not select a log for the selected node on canvas if sync is disabled', async () => {
 			logsStore.toggleLogSelectionSync(false);
 
@@ -650,6 +879,21 @@ describe('LogsPanel', () => {
 				const { queryByTestId } = render();
 				logsStore.toggleOpen(false);
 				await waitFor(() => expect(queryByTestId('canvas-chat-body')).not.toBeVisible());
+			});
+
+			it('shows the low Gateway credits card of the open session only', async () => {
+				const { getByTestId, findByTestId, queryByTestId } = render();
+				await userEvent.click(getByTestId('chat-session-id'));
+				const sessionId: string = mockCopy.mock.calls.at(-1)?.[0];
+				const experimentStore = useGatewayCreditsTopUpNudgesStore();
+				const nudge = { level: 'low', balance: 0.2, runsLeft: 0 } as const;
+
+				experimentStore.setChatNudge('canvas_chat', { ...nudge, chatKey: 'another-session' });
+				await nextTick();
+				expect(queryByTestId('ai-gateway-low-balance-chat-card')).not.toBeInTheDocument();
+
+				experimentStore.setChatNudge('canvas_chat', { ...nudge, chatKey: sessionId });
+				expect(await findByTestId('ai-gateway-low-balance-chat-card')).toBeInTheDocument();
 			});
 
 			it('should show correct input placeholder', async () => {

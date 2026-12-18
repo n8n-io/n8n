@@ -2,7 +2,7 @@ import type { DatabaseConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import type { DataSource, EntityManager } from '@n8n/typeorm';
 import { In, IsNull, Not } from '@n8n/typeorm';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { ScheduledJob } from '../../entities';
@@ -28,8 +28,10 @@ const newJob = (name: string): NewScheduledJob => ({
 	fireAt: null,
 	nextRunAt: CLOCK,
 	maxAttempts: 5,
+	timeoutSeconds: 300,
 	misfirePolicy: 'coalesce',
 	misfireGraceSeconds: 60,
+	concurrencyLimit: null,
 });
 
 /** A row as the post-insert read-back returns it: id, name and the owner it belongs to. */
@@ -116,6 +118,43 @@ describe('ScheduledJobRepository', () => {
 		});
 	});
 
+	describe('findScheduleStatesByOwnerType', () => {
+		it('reads the owner id, schedule state and last dispatch of every job owners of one kind hold', async () => {
+			entityManager.find.mockResolvedValueOnce([
+				{
+					ownerId: 'a',
+					enabled: true,
+					nextRunAt: CLOCK,
+					orphanedAt: null,
+					lastDispatchedAt: CLOCK,
+				} as ScheduledJob,
+			]);
+
+			const result = await repository.findScheduleStatesByOwnerType('system-task');
+
+			expect(entityManager.find).toHaveBeenCalledWith(ScheduledJob, {
+				where: { ownerType: 'system-task' },
+				select: ['ownerId', 'enabled', 'nextRunAt', 'orphanedAt', 'lastDispatchedAt'],
+			});
+			expect(result).toEqual([
+				{ ownerId: 'a', runnable: true, nextRunAt: CLOCK, lastDispatchedAt: CLOCK },
+			]);
+		});
+
+		it.each([
+			['disabled', { enabled: false, orphanedAt: null }],
+			['quarantined', { enabled: true, orphanedAt: CLOCK }],
+		])('marks a %s job not runnable', async (_, state) => {
+			entityManager.find.mockResolvedValueOnce([
+				{ ownerId: 'a', nextRunAt: CLOCK, lastDispatchedAt: null, ...state } as ScheduledJob,
+			]);
+
+			const [result] = await repository.findScheduleStatesByOwnerType('system-task');
+
+			expect(result.runnable).toBe(false);
+		});
+	});
+
 	describe('findPayloadsByOwnerType', () => {
 		it('reads the id, owner id and payload of every job owners of one kind hold', async () => {
 			const rows = [mock<ScheduledJob>({ id: 1, ownerId: 'a', payload: { n8nVersion: '1.0.0' } })];
@@ -195,19 +234,6 @@ describe('ScheduledJobRepository', () => {
 
 			expect(entityManager.count).toHaveBeenCalledWith(ScheduledJob, { where: OWNER });
 			expect(result).toBe(3);
-		});
-	});
-
-	describe('existsRunnableByOwner', () => {
-		it('checks only the enabled jobs of the owner that are not quarantined', async () => {
-			entityManager.exists.mockResolvedValueOnce(true);
-
-			const result = await repository.existsRunnableByOwner(OWNER);
-
-			expect(entityManager.exists).toHaveBeenCalledWith(ScheduledJob, {
-				where: { ...OWNER, enabled: true, orphanedAt: IsNull() },
-			});
-			expect(result).toBe(true);
 		});
 	});
 
@@ -416,8 +442,10 @@ describe('ScheduledJobRepository', () => {
 				fireAt: null,
 				nextRunAt: CLOCK,
 				maxAttempts: 3,
+				timeoutSeconds: 600,
 				misfirePolicy: 'skip',
 				misfireGraceSeconds: 120,
+				concurrencyLimit: 2,
 			};
 
 			await repository.updateDefinition(entityManager, 10, update);

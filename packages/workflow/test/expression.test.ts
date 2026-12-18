@@ -251,6 +251,28 @@ describe('Expression', () => {
 			expect(testFn).not.toHaveBeenCalled();
 		});
 
+		it.each([
+			[
+				'caller',
+				'={{ (function () { function recover() {} try { return recover["call" + "er"]; } catch (e) { return "threw: " + e.message; } })() }}',
+			],
+			[
+				'callee',
+				'={{ (function () { function recover() {} try { return recover["cal" + "lee"]; } catch (e) { return "threw: " + e.message; } })() }}',
+			],
+			[
+				'arguments',
+				'={{ (function () { function recover() {} try { return recover["argu" + "ments"]; } catch (e) { return "threw: " + e.message; } })() }}',
+			],
+		])(
+			'should reject computed access to "%s" when the key is built at runtime',
+			(name, expression) => {
+				expect(evaluate(expression)).toBe(
+					`threw: Cannot access "${name}" due to security concerns`,
+				);
+			},
+		);
+
 		it('should include runIndex and itemIndex in error when .constructor is used', () => {
 			let thrownError: ExpressionError | undefined;
 			try {
@@ -271,6 +293,41 @@ describe('Expression', () => {
 			expect(thrownError).toBeInstanceOf(ExpressionError);
 			expect(thrownError?.context.runIndex).toBe(2);
 			expect(thrownError?.context.itemIndex).toBe(3);
+		});
+
+		describe('when it returns objects as strings', () => {
+			const evaluateAsString = (value: string) =>
+				expression.getParameterValue(value, null, 0, 0, 'node', [], 'manual', {}, undefined, true);
+
+			it('should throw for an invalid DateTime', () => {
+				expect(() => evaluateAsString('={{ DateTime.invalid("test") }}')).toThrow(
+					'invalid DateTime',
+				);
+			});
+
+			it('should not throw for a plain object that carries the luxon DateTime flag', () => {
+				expect(() => evaluateAsString('={{ { isLuxonDateTime: true } }}')).not.toThrow();
+			});
+
+			it('should add spaces after keys and between object entries', () => {
+				expect(evaluateAsString('={{ { a: 1, b: [1, 2], c: "d" } }}')).toBe(
+					'[Object: {"a": 1, "b": [1,2], "c": "d"}]',
+				);
+			});
+
+			it('should keep a string value that starts with a colon unchanged', () => {
+				expect(evaluateAsString('={{ { text: ":no_entry: foo" } }}')).toBe(
+					'[Object: {"text": ":no_entry: foo"}]',
+				);
+			});
+
+			it('should keep a string value that contains a quote and a colon unchanged', () => {
+				expect(evaluateAsString("={{ { text: 'x\":y' } }}")).toBe('[Object: {"text": "x\\":y"}]');
+			});
+
+			it('should keep a string value that ends with a comma unchanged', () => {
+				expect(evaluateAsString('={{ ["a,", "b"] }}')).toBe('[Array: ["a,", "b"]]');
+			});
 		});
 
 		describe('SafeObject security wrapper', () => {
@@ -1296,7 +1353,7 @@ describe('Expression', () => {
 		});
 	});
 
-	describe('$getPairedItem through expression engine (engine parity)', () => {
+	describe('$getPairedItem removal (engine parity)', () => {
 		const nodeTypes = Helpers.NodeTypes();
 
 		const workflow = new Workflow({
@@ -1369,27 +1426,20 @@ describe('Expression', () => {
 				},
 			);
 
-		it('resolves the upstream item via the ancestry chain (parity)', () => {
-			// Build the `incomingSourceData` literal inside the expression so the
-			// argument is constructed in-isolate under the VM engine. Both
-			// engines walk back from `consumer` to `source` and return the
-			// matching item.
+		it('throws instead of walking the ancestry chain (parity)', () => {
+			// The helper was removed from the expression API in v3. Both engines
+			// bind the name to a thrower so a call fails with the replacement
+			// named, rather than resolving to undefined and feeding that into
+			// the workflow's data.
 			const expr =
 				"={{ JSON.stringify($getPairedItem('source', { previousNode: 'source', previousNodeOutput: 0, previousNodeRun: 0 }, { item: 0 })) }}";
-			expect(evaluate(expr)).toBe(
-				JSON.stringify({ json: { city: 'Prague' }, pairedItem: { item: 0 } }),
-			);
+			expect(() => evaluate(expr)).toThrow('$getPairedItem was removed');
 		});
 
-		it('throws when `incomingSourceData` is null (parity)', () => {
-			// Both engines surface the host's "paired item not found"
-			// ExpressionError. The legacy engine throws directly from
-			// `getPairedItem`. The VM engine sends the typed-RPC envelope with
-			// `incomingSourceData: null`; the host throws and the sentinel
-			// round-trips back into the isolate, where tournament's `E()`
-			// re-throws it.
-			const expr = "={{ $getPairedItem('source', null, { item: 0 }) }}";
-			expect(() => evaluate(expr)).toThrow(ExpressionError);
+		it('names the replacement in the error (parity)', () => {
+			expect(() => evaluate("={{ $getPairedItem('source', {}, { item: 0 }) }}")).toThrow(
+				"Use $('Node').item, $('Node').itemMatching(n), or $('Node').pairedItem(n) instead",
+			);
 		});
 	});
 
@@ -1420,8 +1470,8 @@ describe('Expression', () => {
 			await workflow.expression.releaseIsolate();
 		});
 
-		const evaluate = (expr: string, data: INodeExecutionData[]) =>
-			workflow.expression.getParameterValue(expr, null, 0, 0, 'node', data, 'manual', {});
+		const evaluate = (expr: string, data: INodeExecutionData[], itemIndex = 0) =>
+			workflow.expression.getParameterValue(expr, null, 0, itemIndex, 'node', data, 'manual', {});
 
 		// The inner expression must be wrapped in `{{ ... }}` for the host to
 		// evaluate it (without those, the host strips `=` and the rest is
@@ -1445,6 +1495,16 @@ describe('Expression', () => {
 					{ json: { value: 'second' } },
 				]),
 			).toBe('second');
+		});
+
+		it('resolves itemIndex 0 against the first item while on a later item (parity)', () => {
+			expect(
+				evaluate(
+					`={{ $evaluateExpression(${buildInnerTemplate('$json.value')}, 0) }}`,
+					[{ json: { value: 'first' } }, { json: { value: 'second' } }],
+					1,
+				),
+			).toBe('first');
 		});
 	});
 

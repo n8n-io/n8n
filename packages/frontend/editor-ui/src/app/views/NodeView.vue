@@ -9,8 +9,12 @@ import {
 	watch,
 	h,
 	onBeforeUnmount,
+	shallowRef,
 	useTemplateRef,
+	inject,
 } from 'vue';
+import { useEventListener, useTimeoutFn } from '@vueuse/core';
+import { CanvasLayerDepthKey } from '@/app/constants/injectionKeys';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import WorkflowCanvas from '@/features/workflows/canvas/components/WorkflowCanvas.vue';
@@ -27,7 +31,6 @@ import { useGlobalLinkActions } from '@/app/composables/useGlobalLinkActions';
 import type {
 	AddedNodesAndConnections,
 	INodeUi,
-	IWorkflowDb,
 	NodeCreatorOpenSource,
 	NodeFilterType,
 	ToggleNodeCreatorOptions,
@@ -38,12 +41,13 @@ import type { WorkflowDataUpdate } from '@n8n/rest-api-client/api/workflows';
 import type {
 	Connection,
 	Dimensions,
-	ViewportTransform,
+	Viewport,
 	XYPosition as VueFlowXYPosition,
-} from '@vue-flow/core';
+} from '@xyflow/vue';
 import type {
 	CanvasNode,
 	CanvasNodeMoveEvent,
+	CanvasNodeOrGroup,
 	ConnectStartEvent,
 	GroupExpansionMode,
 	ViewportBoundaries,
@@ -57,24 +61,30 @@ import {
 	DRAG_EVENT_DATA_KEY,
 	FROM_AI_PARAMETERS_MODAL_KEY,
 	MAIN_HEADER_TABS,
-	MANUAL_CHAT_TRIGGER_NODE_TYPE,
 	MODAL_CONFIRM,
 	NODE_CREATOR_OPEN_SOURCES,
+	NO_OP_NODE_TYPE,
 	STICKY_NODE_TYPE,
-	VALID_WORKFLOW_IMPORT_URL_REGEX,
-	VIEWS,
+	TIME,
 	WORKFLOW_SETTINGS_MODAL_KEY,
+	WORKFLOW_PUBLISH_MODAL_KEY,
+	WORKFLOW_SHARE_MODAL_KEY,
+	DUPLICATE_MODAL_KEY,
 	ABOUT_MODAL_KEY,
 	PRODUCTION_ONLY_TRIGGER_NODE_TYPES,
 	HUMAN_IN_THE_LOOP_CATEGORY,
+	isNodeCreatorOpenFromConnection,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import {
 	jsonParse,
 	EVALUATION_TRIGGER_NODE_TYPE,
 	EVALUATION_NODE_TYPE,
+	getEmptyGroupAnchor,
 	isTriggerNode,
 	NodeHelpers,
 	NodeConnectionTypes,
@@ -88,30 +98,40 @@ import type {
 	IWorkflowGroup,
 } from 'n8n-workflow';
 import { useToast } from '@n8n/composables/useToast';
-import { useCredentialsStore } from '@/features/credentials/credentials.store';
-import { useEnvironmentsStore } from '@/features/settings/environments.ee/environments.store';
-import { historyBus } from '@/app/models/history';
+import { AddNodeGroupCommand, historyBus } from '@/app/models/history';
+import type { RevertChangeNodeVersionPayload } from '@/app/models/history';
+import { useHistoryStore } from '@/app/stores/history.store';
 import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
 import { useCanvasStore } from '@/app/stores/canvas.store';
+import { useCanvasNodeGroupTelemetry } from '@/features/workflows/canvas/composables/useCanvasNodeGroupTelemetry';
 import { useMessage } from '@/app/composables/useMessage';
-import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useNpsSurveyStore } from '@/app/stores/npsSurvey.store';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
+import { useTypeAvailability } from '@n8n/frontend-module-type-availability-policies';
+import { EngineV2CompatibilityButton } from '@n8n/frontend-module-engine-v2';
+import { useWorkflowEngineV2Compatibility } from '@/app/composables/useWorkflowEngineV2Compatibility';
+import EngineV2CompatibilityFindings from '@/app/components/EngineV2CompatibilityFindings.vue';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { sourceControlEventBus } from '@/features/integrations/sourceControl.ee/sourceControl.eventBus';
-import { useTagsStore } from '@/features/shared/tags/tags.store';
 
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
-import { getBounds, getNodeViewTab } from '@/app/utils/nodeViewUtils';
+import {
+	DEFAULT_NODE_SIZE,
+	getBounds,
+	getNodeViewTab,
+	isPastableWorkflowText,
+} from '@/app/utils/nodeViewUtils';
 import { isChatNode } from '@/app/utils/aiUtils';
 import CanvasStopCurrentExecutionButton from '@/features/workflows/canvas/components/elements/buttons/CanvasStopCurrentExecutionButton.vue';
 import CanvasStopWaitingForWebhookButton from '@/features/workflows/canvas/components/elements/buttons/CanvasStopWaitingForWebhookButton.vue';
 import { nodeViewEventBus } from '@/app/event-bus';
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+import { useUnpublishedWorkflowsReminderRouteAction } from '@/experiments/unpublishedWorkflowsReminder/composables/useUnpublishedWorkflowsReminderRouteAction';
+// EOF Experiment cleanup
 import type { PinDataSource } from '@/app/composables/usePinnedData';
 import { useClipboard } from '@n8n/composables/useClipboard';
+import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import { useBeforeUnload } from '@/app/composables/useBeforeUnload';
 import { getResourcePermissions } from '@n8n/permissions';
 import NodeViewUnfinishedWorkflowMessage from '@/app/components/NodeViewUnfinishedWorkflowMessage.vue';
@@ -124,12 +144,16 @@ import { useWorkflowSaving } from '@/app/composables/useWorkflowSaving';
 import { usePostMessageControls } from '@/app/composables/usePostMessageHandler';
 import { useBuilderStore } from '@/features/ai/assistant/builder.store';
 import { useMcpJsonNudgeTrigger } from '@/experiments/mcpJsonNudge/composables/useMcpJsonNudgeTrigger';
+// Experiment cleanup (158_build_manually_by_default)
+import { useBuildManuallyByDefaultStore } from '@/experiments/buildManuallyByDefault/stores/buildManuallyByDefault.store';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
+// EOF Experiment cleanup
 import KeyboardShortcutTooltip from '@/app/components/KeyboardShortcutTooltip.vue';
 import { useWorkflowExtraction } from '@/app/composables/useWorkflowExtraction';
 import { useAgentRequestStore } from '@n8n/stores/useAgentRequestStore';
 import { needsAgentInput } from '@/app/utils/nodes/nodeTransforms';
 import { useLogsStore } from '@/app/stores/logs.store';
-import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { injectCanvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
 import CanvasChatButton from '@/features/workflows/canvas/components/elements/buttons/CanvasChatButton.vue';
 import { useFocusPanelStore } from '@/app/stores/focusPanel.store';
 import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/wizardSidepanel.store';
@@ -137,15 +161,25 @@ import { useEvaluationsWizardSidepanelExperiment } from '@/experiments/evaluatio
 import EvaluationsCanvasInfoCard from '@/features/ai/evaluation.ee/components/EvaluationsCanvasInfoCard/EvaluationsCanvasInfoCard.vue';
 import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { useKeybindings } from '@/app/composables/useKeybindings';
-import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
+import { type CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
 import { useActivityDetection } from '@/app/composables/useActivityDetection';
+import { usePrefetchModals } from '@/app/composables/usePrefetchModals';
+import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
+import { useSourceControlPullReload } from './useSourceControlPullReload';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import { useUnusableWorkflowCredentials } from '@/features/credentials/composables/useUnusableWorkflowCredentials';
 
-import { N8nCallout, N8nCanvasThinkingPill, N8nCanvasCollaborationPill } from '@n8n/design-system';
+import {
+	N8nCallout,
+	N8nCanvasThinkingPill,
+	N8nCanvasCollaborationPill,
+	N8nLogo,
+} from '@n8n/design-system';
 import { useWorkflowHelpers } from '../composables/useWorkflowHelpers';
+import { useEmptyCanvasGroupsFlag } from '@/features/workflows/canvas/composables/useEmptyCanvasGroupsFlag';
 import { findTriggerNodeToAutoSelect } from '@/features/execution/executions/executions.utils';
 
 defineOptions({
@@ -155,6 +189,13 @@ defineOptions({
 const LazyNodeCreation = defineAsyncComponent(
 	async () => await import('@/features/shared/nodeCreator/views/NodeCreation.vue'),
 );
+
+// Experiment cleanup (158_build_manually_by_default)
+const LazyEmptyCanvasComposer = defineAsyncComponent(
+	async () =>
+		await import('@/experiments/buildManuallyByDefault/components/EmptyCanvasComposer.vue'),
+);
+// EOF Experiment cleanup
 
 const LazyNodeDetailsView = defineAsyncComponent(
 	async () => await import('@/features/ndv/shared/views/NodeDetailsView.vue'),
@@ -166,6 +207,7 @@ const LazySetupWorkflowCredentialsButton = defineAsyncComponent(
 );
 
 const $style = useCssModule();
+const canvasEventBus = injectCanvasEventBus();
 const router = useRouter();
 const route = useRoute();
 const { canOpenNDV } = usePostMessageControls();
@@ -174,7 +216,6 @@ const telemetry = useTelemetry();
 const externalHooks = useExternalHooks();
 const toast = useToast();
 const message = useMessage();
-const documentTitle = useDocumentTitle();
 const workflowSaving = useWorkflowSaving({
 	router,
 	// This is the canvas, so this instance drives autosave — and a preview host
@@ -186,25 +227,27 @@ const workflowSaving = useWorkflowSaving({
 });
 const nodeHelpers = useNodeHelpers();
 const clipboard = useClipboard({ onPaste: onClipboardPaste });
+const { controlKeyText } = useDeviceSupport();
 
 const nodeTypesStore = useNodeTypesStore();
 const uiStore = useUIStore();
+const historyStore = useHistoryStore();
 const workflowsStore = useWorkflowsStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 const workflowExecutionState = computed(() =>
 	useWorkflowExecutionStateStore(workflowDocumentStore.value.documentId),
 );
+const { groups: engineV2Groups } = useWorkflowEngineV2Compatibility();
 const workflowsListStore = useWorkflowsListStore();
 const sourceControlStore = useSourceControlStore();
+const settingsStore = useSettingsStore();
 const nodeCreatorStore = useNodeCreatorStore();
-const credentialsStore = useCredentialsStore();
-const environmentsStore = useEnvironmentsStore();
+// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+const groupTelemetry = useCanvasNodeGroupTelemetry();
 const canvasStore = useCanvasStore();
 const npsSurveyStore = useNpsSurveyStore();
 const projectsStore = useProjectsStore();
-const typeAvailabilityPoliciesStore = useTypeAvailabilityPoliciesStore();
 const usersStore = useUsersStore();
-const tagsStore = useTagsStore();
 
 const ndvStore = injectNDVStore();
 const focusPanelStore = useFocusPanelStore();
@@ -213,15 +256,20 @@ const { isFeatureEnabled: isEvaluationsWizardSidepanelEnabled } =
 	useEvaluationsWizardSidepanelExperiment();
 const builderStore = useBuilderStore();
 const mcpJsonNudgeTrigger = useMcpJsonNudgeTrigger();
+// Experiment cleanup (158_build_manually_by_default)
+const buildManuallyByDefaultStore = useBuildManuallyByDefaultStore();
+const isInstanceAiReady = useInstanceAiReady();
+// EOF Experiment cleanup
 const agentRequestStore = useAgentRequestStore();
 const logsStore = useLogsStore();
 const experimentalNdvStore = useExperimentalNdvStore();
 const collaborationStore = useCollaborationStore();
 const chatHubPanelStore = useChatHubPanelStore();
 const workflowHelpers = useWorkflowHelpers();
+const emptyCanvasGroupsEnabled = useEmptyCanvasGroupsFlag();
 
 // Initialize activity detection for collaboration
-useActivityDetection();
+useActivityDetection(collaborationStore);
 
 const { addBeforeUnloadEventBindings, removeBeforeUnloadEventBindings } = useBeforeUnload({
 	route,
@@ -237,6 +285,7 @@ const {
 	renameNode,
 	revertRenameNode,
 	revertReplaceNodeParameters,
+	revertChangeNodeVersion,
 	setNodeActive,
 	setNodeSelected,
 	toggleNodesDisabled,
@@ -260,7 +309,6 @@ const {
 	clearNodeActive,
 	tryToOpenSubworkflowInNewTab,
 	importWorkflowData,
-	fetchWorkflowDataFromUrl,
 	resetWorkspace,
 	initializeWorkspace,
 	lastClickPosition,
@@ -269,6 +317,7 @@ const {
 	fitView,
 } = useCanvasOperations();
 const { extractWorkflow } = useWorkflowExtraction();
+useSourceControlPullReload({ initializeWorkspace, fitView });
 
 useKeybindings({
 	ctrl_alt_o: () => uiStore.openModal(ABOUT_MODAL_KEY),
@@ -276,6 +325,8 @@ useKeybindings({
 
 const canvasRef = useTemplateRef('canvas');
 const isLoading = ref(true);
+// Selected nodes and groups of this canvas, for its own focus sidebar only
+const canvasSelectedNodes = shallowRef<CanvasNodeOrGroup[]>([]);
 const readOnlyNotification = ref<null | { visible: boolean }>(null);
 const fallbackNodes = ref<INodeUi[]>([]);
 
@@ -283,11 +334,6 @@ const workflowId = useInjectWorkflowId();
 const routeNodeId = computed(() => {
 	const nodeId = route.params.nodeId;
 	return Array.isArray(nodeId) ? nodeId[0] : nodeId;
-});
-
-// Check if this is a new workflow by looking for the ?new query param
-const isNewWorkflowRoute = computed(() => {
-	return route.query.new === 'true';
 });
 
 // Check if canvas controls should be hidden (e.g., for workflow preview thumbnails)
@@ -298,6 +344,20 @@ const hideCanvasControls = computed(() => {
 const stripedCanvasBackground = computed(() => route.query.canvasBackground !== 'dots');
 
 const isDemoRoute = computed(() => route.name === VIEWS.DEMO);
+
+// The demo route is a read-only preview that opens none of these modals.
+usePrefetchModals(
+	[
+		WORKFLOW_PUBLISH_MODAL_KEY,
+		CREDENTIAL_EDIT_MODAL_KEY,
+		WORKFLOW_SETTINGS_MODAL_KEY,
+		WORKFLOW_SHARE_MODAL_KEY,
+		DUPLICATE_MODAL_KEY,
+	],
+	{ enabled: () => !isDemoRoute.value },
+);
+
+const isCanvasOnlyLogoVisible = computed(() => settingsStore.isCanvasOnly && !isDemoRoute.value);
 const isReadOnlyRoute = computed(() => !!route?.meta?.readOnlyCanvas);
 const isReadOnlyEnvironment = computed(() => {
 	return sourceControlStore.preferences.branchReadOnly;
@@ -308,7 +368,24 @@ const {
 	readOnly: externalReadOnly,
 	expandGroups: externalExpandGroups,
 	executionButtonType,
+	instanceAi: isInstanceAiEditorEnabled,
 } = useEditorContext();
+
+// Experiment cleanup (158_build_manually_by_default)
+// The composer starts an Assistant thread, so it needs the Instance AI entry point
+// and a finished Assistant setup. Other routes, such as a template import, fill the
+// canvas after it renders, so the composer would show and minimize at once.
+const showEmptyCanvasComposer = computed(
+	() =>
+		(route.name === VIEWS.NEW_WORKFLOW || route.name === VIEWS.WORKFLOW) &&
+		!isCanvasReadOnly.value &&
+		isInstanceAiEditorEnabled.value &&
+		isInstanceAiReady.value &&
+		buildManuallyByDefaultStore.isComposerVariant,
+);
+// EOF Experiment cleanup
+
+const isCanvasEmpty = computed(() => (workflowDocumentStore?.value?.allNodes ?? []).length === 0);
 
 const runWorkflowButtonType = computed(() =>
 	isDemoRoute.value ? 'secondary' : executionButtonType.value,
@@ -348,8 +425,12 @@ const isWriterAnotherTab = computed(() => {
 
 const showFallbackNodes = computed(() => triggerNodes.value.length === 0);
 
+const canvasLayerDepth = inject(CanvasLayerDepthKey, 0);
+/** A canvas is covered when a layer opens above its own layer. */
+const isCanvasCovered = computed(() => uiStore.canvasCoverCount > canvasLayerDepth);
+
 const keyBindingsEnabled = computed(() => {
-	return !ndvStore.value.activeNode && uiStore.activeModals.length === 0;
+	return !ndvStore.value.activeNode && uiStore.activeModals.length === 0 && !isCanvasCovered.value;
 });
 
 const isLogsPanelOpen = computed(() => logsStore.isOpen);
@@ -357,6 +438,14 @@ const isLogsPanelOpen = computed(() => logsStore.isOpen);
 /**
  * Initialization
  */
+
+// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+const unpublishedWorkflowsReminderRouteAction = useUnpublishedWorkflowsReminderRouteAction(
+	(targetWorkflowId) =>
+		workflowDocumentStore.value.workflowId === targetWorkflowId &&
+		workflowDocumentStore.value.hydrated,
+);
+// EOF Experiment cleanup
 
 function initializeRoute() {
 	// Open node panel if the route has a corresponding action
@@ -382,6 +471,10 @@ function initializeRoute() {
 		});
 		evaluationsWizardSidepanelStore.open(0);
 	}
+
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	unpublishedWorkflowsReminderRouteAction.handleRouteAction();
+	// EOF Experiment cleanup
 
 	// A test case seeded from the executions page hands off a pending execution
 	// via the wizard store, then navigates here. Open the Tests panel from the
@@ -438,29 +531,6 @@ watch(
 );
 
 /**
- * Workflow
- */
-
-async function openWorkflow(data: IWorkflowDb) {
-	resetWorkspace();
-	// Show AI_BUILDING status if builder is actively streaming, otherwise IDLE
-	if (builderStore.streaming) {
-		documentTitle.setDocumentTitle(data.name, 'AI_BUILDING');
-	} else {
-		documentTitle.setDocumentTitle(data.name, 'IDLE');
-	}
-
-	await initializeWorkspace(data);
-
-	void externalHooks.run('workflow.open', {
-		workflowId: data.id,
-		workflowName: data.name,
-	});
-
-	fitView();
-}
-
-/**
  * Nodes
  */
 
@@ -482,12 +552,6 @@ const allTriggerNodesDisabled = computed(() => {
 const selectableTriggerNodes = computed(() =>
 	triggerNodes.value.filter((node) => !node.disabled && !isChatNode(node)),
 );
-const isRunButtonSplit = computed(() => {
-	return (
-		selectableTriggerNodes.value.length > 1 &&
-		workflowExecutionState.value.selectedTriggerNodeName !== undefined
-	);
-});
 
 function onTidyUp(
 	event: CanvasLayoutEvent,
@@ -525,8 +589,8 @@ function onDeleteNode(id: string) {
 	}
 }
 
-function onDeleteNodes(ids: string[]) {
-	deleteNodes(ids);
+function onDeleteNodes(ids: string[], deleteWholeGroupIds: string[] = []) {
+	deleteNodes(ids, { deleteWholeGroupIds });
 }
 
 function onRevertDeleteNode({ node }: { node: INodeUi }) {
@@ -612,7 +676,7 @@ async function onCopyNodes(ids: string[]) {
 			return;
 		}
 
-		if (!(await copyNodes(ids))) return;
+		await copyNodes(ids);
 
 		toast.showMessage({ title: i18n.baseText('generic.copiedToClipboard'), type: 'success' });
 	};
@@ -630,35 +694,8 @@ async function onClipboardPaste(plainTextData: string): Promise<void> {
 		return;
 	}
 
-	let workflowData: WorkflowDataUpdate | null | undefined = null;
-
-	// Check if it is an URL which could contain workflow data
-	if (plainTextData.match(VALID_WORKFLOW_IMPORT_URL_REGEX)) {
-		const importConfirm = await message.confirm(
-			i18n.baseText('nodeView.confirmMessage.onClipboardPasteEvent.message', {
-				interpolate: { plainTextData },
-			}),
-			i18n.baseText('nodeView.confirmMessage.onClipboardPasteEvent.headline'),
-			{
-				type: 'warning',
-				confirmButtonText: i18n.baseText(
-					'nodeView.confirmMessage.onClipboardPasteEvent.confirmButtonText',
-				),
-				cancelButtonText: i18n.baseText(
-					'nodeView.confirmMessage.onClipboardPasteEvent.cancelButtonText',
-				),
-			},
-		);
-
-		if (importConfirm !== MODAL_CONFIRM) {
-			return;
-		}
-
-		workflowData = await fetchWorkflowDataFromUrl(plainTextData);
-	} else {
-		// Pasted data is possible workflow data
-		workflowData = jsonParse<WorkflowDataUpdate | null>(plainTextData, { fallbackValue: null });
-	}
+	// Pasted data is possible workflow data
+	const workflowData = jsonParse<WorkflowDataUpdate | null>(plainTextData, { fallbackValue: null });
 
 	if (!workflowData) {
 		return;
@@ -673,6 +710,7 @@ async function onClipboardPaste(plainTextData: string): Promise<void> {
 		const result = await importWorkflowData(workflowData, 'paste', {
 			importTags: false,
 			viewport: viewportBoundaries.value,
+			warnRestrictedNodes: true,
 		});
 		const ids = result.nodes?.map((node) => node.id) ?? [];
 
@@ -682,11 +720,44 @@ async function onClipboardPaste(plainTextData: string): Promise<void> {
 	await mcpJsonNudgeTrigger.gate('paste', paste);
 }
 
-async function onCutNodes(ids: string[]) {
+// The context menu has no paste event, so read the clipboard explicitly.
+async function onPasteFromContextMenu() {
+	// A browser paste prompt can stay open while the user navigates to another workflow
+	const originWorkflowId = workflowId.value;
+	let plainTextData: string;
+	try {
+		plainTextData = await navigator.clipboard.readText();
+	} catch {
+		if (!isStillOnWorkflow(originWorkflowId)) return;
+		toast.showMessage({
+			title: i18n.baseText('nodeView.showMessage.clipboardReadFailed.title'),
+			message: i18n.baseText('nodeView.showMessage.clipboardReadFailed.message', {
+				interpolate: { shortcut: `${controlKeyText.value}+V` },
+			}),
+			type: 'warning',
+		});
+		return;
+	}
+
+	if (!isStillOnWorkflow(originWorkflowId)) return;
+
+	if (!isPastableWorkflowText(plainTextData)) {
+		toast.showMessage({
+			title: i18n.baseText('nodeView.showMessage.clipboardNoWorkflowData.title'),
+			message: i18n.baseText('nodeView.showMessage.clipboardNoWorkflowData.message'),
+			type: 'info',
+		});
+		return;
+	}
+
+	await onClipboardPaste(plainTextData);
+}
+
+async function onCutNodes(ids: string[], deleteWholeGroupIds: string[] = []) {
 	if (isCanvasReadOnly.value) {
 		await copyNodes(ids);
 	} else {
-		await cutNodes(ids);
+		await cutNodes(ids, deleteWholeGroupIds);
 	}
 }
 
@@ -710,16 +781,38 @@ function onPinNodes(ids: string[], source: PinDataSource) {
 	void toggleNodesPinned(ids, source);
 }
 
-function onContextMenuAction(action: ContextMenuAction, nodeIds: string[]) {
-	canvasRef.value?.executeContextMenuAction(action, nodeIds);
+function onCanvasMenuAction(action: CanvasMenuAction, nodeIds: string[]) {
+	canvasRef.value?.executeCanvasMenuAction(action, nodeIds);
+}
+
+const surveyTimer = useTimeoutFn(
+	() => {
+		if (document.hidden || !keyBindingsEnabled.value || nodeCreatorStore.isCreateNodeActive) return;
+		void npsSurveyStore.showNpsSurveyIfPossible();
+	},
+	10 * TIME.SECOND,
+	{ immediate: false },
+);
+
+useEventListener(
+	() => (surveyTimer.isPending.value ? window : null),
+	['pointerdown', 'pointermove', 'keydown', 'wheel'],
+	() => surveyTimer.start(),
+	{ capture: true, passive: true },
+);
+watch([workflowId, isCanvasEmpty], surveyTimer.stop);
+
+function onWorkflowSaved({ isFirstSave }: { isFirstSave: boolean }) {
+	if (isFirstSave || isCanvasEmpty.value || !npsSurveyStore.shouldShowNpsSurveyNext) return;
+	surveyTimer.start();
 }
 
 function addWorkflowSavedEventBindings() {
-	canvasEventBus.on('saved:workflow', npsSurveyStore.showNpsSurveyIfPossible);
+	canvasEventBus.on('saved:workflow', onWorkflowSaved);
 }
 
 function removeWorkflowSavedEventBindings() {
-	canvasEventBus.off('saved:workflow', npsSurveyStore.showNpsSurveyIfPossible);
+	canvasEventBus.off('saved:workflow', onWorkflowSaved);
 	canvasEventBus.off('saved:workflow', onSaveFromWithinExecutionDebug);
 }
 
@@ -738,7 +831,10 @@ function onRenameNode(name: string) {
 }
 
 async function onOpenRenameNodeModal(id: string) {
-	const currentName = workflowDocumentStore?.value?.getNodeById(id)?.name ?? '';
+	const node = workflowDocumentStore?.value?.getNodeById(id);
+	if (node && nodeTypesStore.isNodeDeprecated(node)) return;
+
+	const currentName = node?.name ?? '';
 
 	const activeElement = document.activeElement;
 
@@ -817,6 +913,13 @@ async function onRevertReplaceNodeParameters({
 	await revertReplaceNodeParameters(nodeId, currentProperties, newProperties);
 }
 
+// Must stay synchronous: the command reads what `onBeforeRevert` captured right after `emit`.
+function onRevertChangeNodeVersion(payload: RevertChangeNodeVersionPayload) {
+	if (isReadOnlyRoute.value || isCanvasReadOnly.value) return;
+
+	revertChangeNodeVersion(payload);
+}
+
 function onUpdateNodeParameters(id: string, parameters: Record<string, unknown>) {
 	setNodeParameters(id, parameters);
 }
@@ -841,31 +944,6 @@ function onClickNodeAdd(source: string, sourceHandle: string) {
 }
 
 /**
- * Credentials
- */
-
-async function loadCredentials() {
-	let options: { workflowId: string } | { projectId: string };
-
-	if (workflowId.value && !isNewWorkflowRoute.value) {
-		options = { workflowId: workflowId.value };
-	} else {
-		const queryParam =
-			typeof route.query?.projectId === 'string' ? route.query?.projectId : undefined;
-		const projectId = queryParam ?? projectsStore.personalProject?.id;
-		if (projectId === undefined) {
-			throw new Error(
-				'Could not find projectId in the query nor could I find the personal project in the project store',
-			);
-		}
-
-		options = { projectId };
-	}
-
-	await credentialsStore.fetchUsableCredentials(options);
-}
-
-/**
  * Connections
  */
 
@@ -887,7 +965,7 @@ function onCreateConnectionCancelled(
 		return;
 	}
 
-	uiStore.lastInteractedWithNodeId = event.nodeId;
+	uiStore.lastInteractedWithNodeId = event.nodeId ?? undefined;
 	uiStore.lastInteractedWithNodeHandle = event.handleId;
 	uiStore.lastCancelledConnectionPosition = [position.x, position.y];
 
@@ -927,6 +1005,7 @@ async function onImportWorkflowDataEvent(data: IDataObject) {
 		regenerateIds: data.regenerateIds === true || data.regenerateIds === undefined,
 		trackEvents,
 		setStateDirty,
+		warnRestrictedNodes: data.warnRestrictedNodes === true,
 	});
 
 	await nextTick();
@@ -948,47 +1027,43 @@ async function onImportWorkflowDataEvent(data: IDataObject) {
 	}
 }
 
-async function onImportWorkflowUrlEvent(data: IDataObject) {
-	const workflowData = await fetchWorkflowDataFromUrl(data.url as string);
-	if (!workflowData) {
-		return;
-	}
-
-	const originWorkflowId = workflowId.value;
-	const importUrl = async () => {
-		if (!isStillOnWorkflow(originWorkflowId)) {
-			return;
-		}
-
-		await importWorkflowData(workflowData, 'url', {
-			viewport: viewportBoundaries.value,
-		});
-
-		canvasRef.value?.ensureNodesAreVisible(workflowData.nodes?.map((node) => node.id) ?? []);
-	};
-
-	await mcpJsonNudgeTrigger.gate('import_url', importUrl);
-}
-
 function addImportEventBindings() {
 	nodeViewEventBus.on('importWorkflowData', onImportWorkflowDataEvent);
-	nodeViewEventBus.on('importWorkflowUrl', onImportWorkflowUrlEvent);
 	nodeViewEventBus.on('openChat', onOpenChat);
+	nodeViewEventBus.on('replaceNode', onReplaceNodeEvent);
 }
 
 function removeImportEventBindings() {
 	nodeViewEventBus.off('importWorkflowData', onImportWorkflowDataEvent);
-	nodeViewEventBus.off('importWorkflowUrl', onImportWorkflowUrlEvent);
 	nodeViewEventBus.off('openChat', onOpenChat);
+	nodeViewEventBus.off('replaceNode', onReplaceNodeEvent);
 }
 
 /**
  * Node creator
  */
 const nodeCreatorReplaceTargetId = ref<string | undefined>(undefined);
+const isAddingEmptyGroup = ref(false);
 
 function onNodeCreatorClose() {
 	nodeCreatorReplaceTargetId.value = undefined;
+}
+
+function getOutputPlusEmptyGroupAnchorId(): string | undefined {
+	const isExplicitOutputAdd =
+		nodeCreatorStore.isCreateNodeActive &&
+		isNodeCreatorOpenFromConnection(nodeCreatorStore.openSource);
+	if (!isExplicitOutputAdd || !uiStore.lastInteractedWithNodeId) return undefined;
+
+	const { type, mode } = parseCanvasConnectionHandleString(uiStore.lastInteractedWithNodeHandle);
+	if (type !== NodeConnectionTypes.Main || mode !== CanvasConnectionMode.Output) return undefined;
+
+	const sourceNodeId = uiStore.lastInteractedWithNodeId;
+	const group = workflowDocumentStore.value.getGroupForNode(sourceNodeId);
+	if (!group) return undefined;
+
+	const anchor = getEmptyGroupAnchor(group, workflowDocumentStore.value.allNodes);
+	return anchor?.id === sourceNodeId ? anchor.id : undefined;
 }
 
 async function onAddNodesAndConnections(
@@ -999,8 +1074,9 @@ async function onAddNodesAndConnections(
 	if (!checkIfEditingIsAllowed()) {
 		return;
 	}
+	const replaceNodeId = nodeCreatorReplaceTargetId.value ?? getOutputPlusEmptyGroupAnchorId();
 
-	if (nodeCreatorReplaceTargetId.value !== undefined) {
+	if (replaceNodeId !== undefined) {
 		uiStore.resetLastInteractedWith();
 
 		nodes = nodes.map((x) => ({
@@ -1014,12 +1090,82 @@ async function onAddNodesAndConnections(
 		position,
 		viewport: viewportBoundaries.value,
 		telemetry: true,
-		replaceNodeId: nodeCreatorReplaceTargetId.value,
+		replaceNodeId,
 	});
 
 	if (addedNodes.length > 0) {
 		const lastAddedNodeId = addedNodes[addedNodes.length - 1].id;
-		selectNodes([lastAddedNodeId]);
+		// The placement does not keep the node in the viewport, so pan to it
+		selectNodes([lastAddedNodeId], { panIntoView: true });
+	}
+}
+
+async function onAddEmptyGroup(connectToLastInteractedNode = false) {
+	if (!emptyCanvasGroupsEnabled.value || !checkIfEditingIsAllowed() || isAddingEmptyGroup.value)
+		return;
+	isAddingEmptyGroup.value = true;
+	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+	const nodeCreatorOpenSource = nodeCreatorStore.openSource;
+	// Seed generic placement at the viewport center while retaining collision handling for later groups.
+	if (
+		workflowDocumentStore.value.allNodes.length === 0 &&
+		viewportDimensions.value.width > 0 &&
+		viewportDimensions.value.height > 0
+	) {
+		const { xMin, xMax, yMin, yMax } = viewportBoundaries.value;
+		lastClickPosition.value = [
+			(xMin + xMax - DEFAULT_NODE_SIZE[0]) / 2,
+			(yMin + yMax - DEFAULT_NODE_SIZE[1]) / 2,
+		];
+	}
+
+	const ownsUndoBulk = historyStore.currentBulkAction === null;
+	if (ownsUndoBulk) historyStore.startRecordingUndo();
+
+	try {
+		const selectedGroup = canvasStore.selectedGroupId
+			? workflowDocumentStore.value.getGroupById(canvasStore.selectedGroupId)
+			: undefined;
+		const selectedEmptyGroupAnchor = selectedGroup
+			? getEmptyGroupAnchor(selectedGroup, workflowDocumentStore.value.allNodes)
+			: undefined;
+
+		// A selected empty group uses its hidden anchor as the normal add-node connection source.
+		if (!connectToLastInteractedNode && selectedEmptyGroupAnchor) {
+			uiStore.resetLastInteractedWith();
+			uiStore.lastInteractedWithNodeId = selectedEmptyGroupAnchor.id;
+		}
+		const shouldConnect = connectToLastInteractedNode || selectedEmptyGroupAnchor !== undefined;
+
+		const { addedNodes } = await addNodesAndConnections(
+			[
+				{
+					type: NO_OP_NODE_TYPE,
+					name: 'No Operation, do nothing',
+					parameters: { emptyGroupAnchor: true },
+					placeholder: true,
+					isAutoAdd: !shouldConnect,
+					openDetail: false,
+				},
+			],
+			[],
+			{ viewport: viewportBoundaries.value, trackBulk: false },
+		);
+		const anchor = addedNodes[0];
+		if (!anchor) return;
+
+		const name = workflowDocumentStore.value.getNextDefaultName(
+			i18n.baseText('canvas.nodeGroup.defaultTitle'),
+		);
+		const group = workflowDocumentStore.value.createGroup([anchor.id], name);
+		historyStore.pushCommandToUndo(new AddNodeGroupCommand(group, Date.now()));
+		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+		groupTelemetry.trackGrouped(group, 'node-creator', nodeCreatorOpenSource);
+		groupTelemetry.trackInitialEmptyGroupConnection(group);
+		selectNodes([anchor.id]);
+	} finally {
+		if (ownsUndoBulk) historyStore.stopRecordingUndo();
+		isAddingEmptyGroup.value = false;
 	}
 }
 
@@ -1080,8 +1226,20 @@ function closeNodeCreator() {
 	}
 }
 
-function onCreateSticky() {
-	void onAddNodesAndConnections({ nodes: [{ type: STICKY_NODE_TYPE }], connections: [] });
+function onCursorPosition(position: VueFlowXYPosition) {
+	lastClickPosition.value = [position.x, position.y];
+}
+
+function onCreateSticky(position?: VueFlowXYPosition) {
+	const stickyPosition: XYPosition | undefined = position ? [position.x, position.y] : undefined;
+	if (stickyPosition) {
+		lastClickPosition.value = stickyPosition;
+	}
+	void onAddNodesAndConnections(
+		{ nodes: [{ type: STICKY_NODE_TYPE }], connections: [] },
+		false,
+		stickyPosition,
+	);
 }
 
 function onClickConnectionAdd(connection: Connection) {
@@ -1104,7 +1262,13 @@ function onClickConnectionAdd(connection: Connection) {
 	}
 }
 
-function onClickReplaceNode(nodeId: string) {
+/** The bus reaches every mounted NodeView, previews too, so only an editable canvas replaces. */
+function onReplaceNodeEvent(nodeId: string) {
+	if (isCanvasReadOnly.value) return;
+	onClickReplaceNode(nodeId, { fromSetupPanel: true });
+}
+
+function onClickReplaceNode(nodeId: string, { fromSetupPanel = false } = {}) {
 	const node = workflowDocumentStore?.value?.getNodeById(nodeId);
 	const expression = workflowDocumentStore?.value?.getExpressionHandler();
 	if (!node || !expression) return;
@@ -1113,6 +1277,7 @@ function onClickReplaceNode(nodeId: string) {
 
 	nodeCreatorReplaceTargetId.value = nodeId;
 	nodeCreatorStore.openingContext = 'replacement';
+	nodeCreatorStore.isReplacingFromSetupPanel = fromSetupPanel;
 	if (isTriggerNode(nodeType)) {
 		nodeCreatorStore.openNodeCreatorForTriggerNodes(
 			workflowId.value,
@@ -1173,7 +1338,27 @@ const isExecutionWaitingForWebhook = computed(
 	() => workflowExecutionState.value.executionWaitingForWebhook,
 );
 
+const { reason: unusableCredentialReason } = useUnusableWorkflowCredentials(
+	() => workflowDocumentStore.value.usedCredentials,
+	() => workflowDocumentStore.value.allNodes,
+);
+
+function onRunWorkflowShortcut() {
+	if (unusableCredentialReason.value) {
+		toast.showMessage({ title: unusableCredentialReason.value, type: 'warning' });
+		return;
+	}
+
+	void runEntireWorkflow('main');
+}
+
 const isExecutionDisabled = computed(() => {
+	// A run is checked against the person it acts as, so a credential this user
+	// cannot use stops the workflow.
+	if (unusableCredentialReason.value) {
+		return true;
+	}
+
 	if (
 		containsChatTriggerNodes.value &&
 		isOnlyChatTriggerNodeActive.value &&
@@ -1363,9 +1548,7 @@ const containsChatTriggerNodes = computed(() => {
 	return (
 		!isExecutionWaitingForWebhook.value &&
 		!!workflowDocumentStore?.value?.allNodes.find(
-			(node) =>
-				[MANUAL_CHAT_TRIGGER_NODE_TYPE, CHAT_TRIGGER_NODE_TYPE].includes(node.type) &&
-				node.disabled !== true,
+			(node) => node.type === CHAT_TRIGGER_NODE_TYPE && node.disabled !== true,
 		)
 	);
 });
@@ -1491,6 +1674,7 @@ function addUndoRedoEventBindings() {
 	historyBus.on('revertRemoveConnection', onRevertDeleteConnection);
 	historyBus.on('revertRenameNode', onRevertRenameNode);
 	historyBus.on('revertReplaceNodeParameters', onRevertReplaceNodeParameters);
+	historyBus.on('revertChangeNodeVersion', onRevertChangeNodeVersion);
 	historyBus.on('enableNodeToggle', onRevertToggleNodeDisabled);
 	historyBus.on('revertAddNodeGroup', onRevertAddNodeGroup);
 	historyBus.on('revertRemoveNodeGroup', onRevertRemoveNodeGroup);
@@ -1505,42 +1689,11 @@ function removeUndoRedoEventBindings() {
 	historyBus.off('revertRemoveConnection', onRevertDeleteConnection);
 	historyBus.off('revertRenameNode', onRevertRenameNode);
 	historyBus.off('revertReplaceNodeParameters', onRevertReplaceNodeParameters);
+	historyBus.off('revertChangeNodeVersion', onRevertChangeNodeVersion);
 	historyBus.off('enableNodeToggle', onRevertToggleNodeDisabled);
 	historyBus.off('revertAddNodeGroup', onRevertAddNodeGroup);
 	historyBus.off('revertRemoveNodeGroup', onRevertRemoveNodeGroup);
 	historyBus.off('revertUpdateNodeGroup', onRevertUpdateNodeGroup);
-}
-
-/**
- * Source control
- */
-
-async function onSourceControlPull() {
-	try {
-		await Promise.all([
-			environmentsStore.fetchAllVariables(),
-			tagsStore.fetchAll(),
-			loadCredentials(),
-			projectsStore.getAvailableProjects(),
-		]);
-
-		if (workflowId.value && !uiStore.stateIsDirty) {
-			const workflowData = await workflowsListStore.fetchWorkflow(workflowId.value);
-			if (workflowData) {
-				await openWorkflow(workflowData);
-			}
-		}
-	} catch (error) {
-		console.error(error);
-	}
-}
-
-function addSourceControlEventBindings() {
-	sourceControlEventBus.on('pull', onSourceControlPull);
-}
-
-function removeSourceControlEventBindings() {
-	sourceControlEventBus.off('pull', onSourceControlPull);
 }
 
 /**
@@ -1632,21 +1785,21 @@ async function onSaveFromWithinExecutionDebug() {
  * Canvas
  */
 
-const viewportTransform = ref<ViewportTransform>({ x: 0, y: 0, zoom: 1 });
+const viewportTransform = ref<Viewport>({ x: 0, y: 0, zoom: 1 });
 const viewportDimensions = ref<Dimensions>({ width: 0, height: 0 });
 
 const viewportBoundaries = computed<ViewportBoundaries>(() =>
 	getBounds(viewportTransform.value, viewportDimensions.value),
 );
 
-function onViewportChange(viewport: ViewportTransform, dimensions: Dimensions) {
+function onViewportChange(viewport: Viewport, dimensions: Dimensions) {
 	viewportTransform.value = viewport;
 	viewportDimensions.value = dimensions;
 	uiStore.nodeViewOffsetPosition = [viewport.x, viewport.y];
 }
 
-function selectNodes(ids: string[]) {
-	setTimeout(() => canvasEventBus.emit('nodes:select', { ids }));
+function selectNodes(ids: string[], { panIntoView = false } = {}) {
+	setTimeout(() => canvasEventBus.emit('nodes:select', { ids, panIntoView }));
 }
 
 /**
@@ -1736,11 +1889,8 @@ function unregisterCustomActions() {
 
 function showAddFirstStepIfEnabled() {
 	if (uiStore.addFirstStepOnLoad) {
-		void onOpenNodeCreatorForTriggerNodes(
-			uiStore.addFirstStepOnLoadSource ?? NODE_CREATOR_OPEN_SOURCES.TRIGGER_PLACEHOLDER_BUTTON,
-		);
+		void onOpenNodeCreatorForTriggerNodes(NODE_CREATOR_OPEN_SOURCES.TRIGGER_PLACEHOLDER_BUTTON);
 		uiStore.addFirstStepOnLoad = false;
-		uiStore.addFirstStepOnLoadSource = undefined;
 	}
 }
 
@@ -1778,15 +1928,15 @@ const workflowProjectId = computed(
 		projectsStore.personalProject?.id,
 );
 
-watch(
-	workflowProjectId,
-	(projectId) => {
-		if (!projectId) return;
-
-		void typeAvailabilityPoliciesStore.fetchForProject(projectId);
-	},
-	{ immediate: true },
+// An unsaved or imported workflow can carry an id the server does not know. The store keys the
+// answer by project, so the workflow is passed only with its own home project.
+const policyWorkflowId = computed(() =>
+	!workflowsStore.isNewWorkflow && workflowDocumentStore?.value?.homeProject?.id
+		? workflowId.value
+		: undefined,
 );
+
+useTypeAvailability(workflowProjectId, policyWorkflowId);
 
 watch(
 	() => {
@@ -2016,7 +2166,6 @@ onMounted(async () => {
 	void usersStore.showPersonalizationSurvey();
 	checkIfRouteIsAllowed();
 
-	addSourceControlEventBindings();
 	addWorkflowSavedEventBindings();
 	addBeforeUnloadEventBindings();
 	addImportEventBindings();
@@ -2033,7 +2182,6 @@ onBeforeUnmount(() => {
 	toast.clearAllStickyNotifications();
 	workflowDocumentStore?.value?.setViewport(viewportTransform.value);
 
-	removeSourceControlEventBindings();
 	removeWorkflowSavedEventBindings();
 	removeBeforeUnloadEventBindings();
 	removeImportEventBindings();
@@ -2049,7 +2197,7 @@ onBeforeUnmount(() => {
 	<div :class="$style.wrapper">
 		<WorkflowCanvas
 			v-if="!isLoading"
-			:id="workflowDocumentStore?.workflowId"
+			:id="workflowDocumentStore?.documentId"
 			ref="canvas"
 			:fallback-nodes="fallbackNodes"
 			:show-fallback-nodes="showFallbackNodes"
@@ -2078,6 +2226,7 @@ onBeforeUnmount(() => {
 			@update:logs:output-open="logsStore.toggleOutputOpen"
 			@update:has-range-selection="canvasStore.setHasRangeSelection"
 			@update:selected-group="canvasStore.setSelectedGroupId"
+			@update:selected-nodes="canvasSelectedNodes = $event"
 			@open:sub-workflow="onOpenSubWorkflow"
 			@click:node="onClickNode"
 			@click:node:add="onClickNodeAdd"
@@ -2090,6 +2239,7 @@ onBeforeUnmount(() => {
 			@delete:connection="onDeleteConnection"
 			@click:connection:add="onClickConnectionAdd"
 			@click:pane="onClickPane"
+			@cursor:position="onCursorPosition"
 			@create:node="onOpenNodeCreatorFromCanvas"
 			@create:sticky="onCreateSticky"
 			@delete:nodes="onDeleteNodes"
@@ -2097,9 +2247,10 @@ onBeforeUnmount(() => {
 			@update:nodes:pin="onPinNodes"
 			@duplicate:nodes="onDuplicateNodes"
 			@copy:nodes="onCopyNodes"
+			@paste:clipboard="onPasteFromContextMenu"
 			@cut:nodes="onCutNodes"
 			@replace:node="onClickReplaceNode"
-			@run:workflow="runEntireWorkflow('main')"
+			@run:workflow="onRunWorkflowShortcut"
 			@save:workflow="onSaveWorkflow"
 			@create:workflow="onCreateWorkflow"
 			@viewport:change="onViewportChange"
@@ -2110,60 +2261,75 @@ onBeforeUnmount(() => {
 			@extract-workflow="onExtractWorkflow"
 			@start-chat="onToggleChat"
 		>
-			<Suspense v-if="!isCanvasReadOnly">
-				<LazySetupWorkflowCredentialsButton :class="$style.setupCredentialsButtonWrapper" />
-			</Suspense>
+			<div :class="$style.canvasTopLeftContainer">
+				<div :class="$style.canvasTopLeft">
+					<N8nLogo
+						v-if="isCanvasOnlyLogoVisible"
+						size="small"
+						:collapsed="false"
+						:class="$style.canvasOnlyLogo"
+						aria-hidden="true"
+					/>
+					<Suspense v-if="!isCanvasReadOnly">
+						<LazySetupWorkflowCredentialsButton
+							:collapsible="isCanvasOnlyLogoVisible"
+							:class="$style.setupCredentialsButton"
+						/>
+					</Suspense>
+				</div>
+			</div>
 			<EvaluationsCanvasInfoCard
 				v-if="!isCanvasReadOnly"
 				:class="$style.evaluationsCanvasInfoCardWrapper"
 			/>
-			<div v-if="!isCanvasReadOnly || canExecuteOnCanvas" :class="$style.executionButtons">
-				<CanvasRunWorkflowButton
-					v-if="isRunWorkflowButtonVisible"
-					:waiting-for-webhook="isExecutionWaitingForWebhook"
-					:disabled="isExecutionDisabled"
-					:executing="isWorkflowRunning"
-					:trigger-nodes="triggerNodes"
-					:get-node-type="nodeTypesStore.getNodeType"
-					:selected-trigger-node-name="workflowExecutionState.selectedTriggerNodeName"
-					:type="runWorkflowButtonType"
-					@mouseenter="onRunWorkflowButtonMouseEnter"
-					@mouseleave="onRunWorkflowButtonMouseLeave"
-					@execute="runEntireWorkflow('main')"
-					@select-trigger-node="workflowExecutionState.setSelectedTriggerNodeName"
-				/>
-				<template v-if="containsChatTriggerNodes">
-					<CanvasChatButton
-						v-if="isChatHubAvailable ? isChatHubPanelOpen : isLogsPanelOpen"
-						variant="subtle"
-						:label="i18n.baseText('chat.hide')"
-						:class="$style.chatButton"
-						@click="onToggleChat"
+			<div v-if="!isCanvasReadOnly || canExecuteOnCanvas" :class="$style.executionButtonsContainer">
+				<div :class="$style.executionButtons">
+					<CanvasRunWorkflowButton
+						v-if="isRunWorkflowButtonVisible"
+						:disabled-reason="unusableCredentialReason"
+						:waiting-for-webhook="isExecutionWaitingForWebhook"
+						:disabled="isExecutionDisabled"
+						:executing="isWorkflowRunning"
+						:trigger-nodes="triggerNodes"
+						:get-node-type="nodeTypesStore.getNodeType"
+						:selected-trigger-node-name="workflowExecutionState.selectedTriggerNodeName"
+						:type="runWorkflowButtonType"
+						@mouseenter="onRunWorkflowButtonMouseEnter"
+						@mouseleave="onRunWorkflowButtonMouseLeave"
+						@execute="runEntireWorkflow('main')"
+						@select-trigger-node="workflowExecutionState.setSelectedTriggerNodeName"
 					/>
-					<KeyboardShortcutTooltip
-						v-else
-						:label="i18n.baseText('chat.open')"
-						:shortcut="{ keys: ['c'] }"
-					>
+					<template v-if="containsChatTriggerNodes">
 						<CanvasChatButton
-							:variant="isRunWorkflowButtonVisible ? 'subtle' : 'solid'"
-							:label="i18n.baseText('chat.open')"
+							v-if="isChatHubAvailable ? isChatHubPanelOpen : isLogsPanelOpen"
+							variant="outline"
+							:label="i18n.baseText('chat.hide')"
 							:class="$style.chatButton"
-							@click="onOpenChat"
+							@click="onToggleChat"
 						/>
-					</KeyboardShortcutTooltip>
-				</template>
-				<CanvasStopCurrentExecutionButton
-					v-if="isStopExecutionButtonVisible"
-					:stopping="isStoppingExecution"
-					:size="isRunButtonSplit ? 'xlarge' : 'large'"
-					@click="onStopExecution"
-				/>
-				<CanvasStopWaitingForWebhookButton
-					v-if="isStopWaitingForWebhookButtonVisible"
-					:size="isRunButtonSplit ? 'xlarge' : 'large'"
-					@click="onStopWaitingForWebhook"
-				/>
+						<KeyboardShortcutTooltip
+							v-else
+							:label="i18n.baseText('chat.open')"
+							:shortcut="{ keys: ['c'] }"
+						>
+							<CanvasChatButton
+								:variant="isRunWorkflowButtonVisible ? 'outline' : 'solid'"
+								:label="i18n.baseText('chat.open')"
+								:class="$style.chatButton"
+								@click="onOpenChat"
+							/>
+						</KeyboardShortcutTooltip>
+					</template>
+					<CanvasStopCurrentExecutionButton
+						v-if="isStopExecutionButtonVisible"
+						:stopping="isStoppingExecution"
+						@click="onStopExecution"
+					/>
+					<CanvasStopWaitingForWebhookButton
+						v-if="isStopWaitingForWebhookButtonVisible"
+						@click="onStopWaitingForWebhook"
+					/>
+				</div>
 			</div>
 
 			<N8nCallout
@@ -2174,6 +2340,16 @@ onBeforeUnmount(() => {
 			>
 				{{ i18n.baseText('readOnlyEnv.cantEditOrRun') }}
 			</N8nCallout>
+
+			<!-- An editable canvas shows the button above the node creator's toolbar instead. -->
+			<div
+				v-if="isCanvasReadOnly && engineV2Groups.length > 0"
+				:class="$style.canvasTopRightContainer"
+			>
+				<EngineV2CompatibilityButton :groups="engineV2Groups" :class="$style.canvasTopRight" />
+			</div>
+			<!-- One findings dialog for the pill, the Publish tooltip and workflow settings. -->
+			<EngineV2CompatibilityFindings :read-only="isCanvasReadOnly" />
 
 			<N8nCanvasCollaborationPill
 				v-if="collaborationStore.currentWriter && !collaborationStore.isCurrentTabWriter"
@@ -2191,6 +2367,11 @@ onBeforeUnmount(() => {
 				@stop="builderStore.abortStreaming"
 			/>
 
+			<!-- Experiment cleanup (158_build_manually_by_default) -->
+			<Suspense v-if="showEmptyCanvasComposer">
+				<LazyEmptyCanvasComposer :is-canvas-empty="isCanvasEmpty" />
+			</Suspense>
+			<!-- EOF Experiment cleanup -->
 			<Suspense>
 				<LazyNodeCreation
 					v-if="!isCanvasReadOnly"
@@ -2199,8 +2380,16 @@ onBeforeUnmount(() => {
 					:focus-panel-active="focusPanelStore.focusPanelActive"
 					@toggle-node-creator="onToggleNodeCreator"
 					@add-nodes="onAddNodesAndConnections"
+					@add-empty-group="onAddEmptyGroup"
 					@close="onNodeCreatorClose"
-				/>
+				>
+					<template #above-toolbar>
+						<EngineV2CompatibilityButton
+							v-if="engineV2Groups.length > 0"
+							:groups="engineV2Groups"
+						/>
+					</template>
+				</LazyNodeCreation>
 			</Suspense>
 			<Suspense>
 				<LazyNodeDetailsView
@@ -2219,7 +2408,8 @@ onBeforeUnmount(() => {
 				!isLoading && (experimentalNdvStore.isNdvInFocusPanelEnabled ? !isCanvasReadOnly : true)
 			"
 			:is-canvas-read-only="isCanvasReadOnly"
-			@context-menu-action="onContextMenuAction"
+			:selected-nodes="canvasSelectedNodes"
+			@canvas-menu-action="onCanvasMenuAction"
 		/>
 	</div>
 </template>
@@ -2233,8 +2423,16 @@ onBeforeUnmount(() => {
 	width: 100%;
 }
 
+.executionButtonsContainer {
+	position: absolute;
+	inset: 0;
+	container-type: inline-size;
+	pointer-events: none;
+}
+
 .executionButtons {
 	position: absolute;
+	pointer-events: auto;
 	display: flex;
 	justify-content: center;
 	align-items: center;
@@ -2250,15 +2448,39 @@ onBeforeUnmount(() => {
 		transform: none;
 	}
 
+	@container (max-width: #{var.$sm - 1}) {
+		left: auto;
+		right: var(--spacing--sm);
+		transform: none;
+	}
+
 	.chatButton {
 		align-self: stretch;
 	}
 }
 
-.setupCredentialsButtonWrapper {
+.canvasTopLeftContainer {
+	position: absolute;
+	inset: 0;
+	container: canvas / inline-size;
+	pointer-events: none;
+}
+
+.canvasTopLeft {
 	position: absolute;
 	left: var(--spacing--sm);
 	top: var(--spacing--sm);
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--xs);
+}
+
+.canvasOnlyLogo {
+	height: var(--height--xl);
+}
+
+.setupCredentialsButton {
+	pointer-events: auto;
 }
 
 .evaluationsCanvasInfoCardWrapper {
@@ -2273,6 +2495,18 @@ onBeforeUnmount(() => {
 	bottom: 16px;
 	left: 50%;
 	transform: translateX(-50%);
+}
+
+.canvasTopRightContainer {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.canvasTopRight {
+	position: absolute;
+	top: var(--spacing--sm);
+	right: var(--spacing--sm);
 }
 
 .canvasCenterPill {

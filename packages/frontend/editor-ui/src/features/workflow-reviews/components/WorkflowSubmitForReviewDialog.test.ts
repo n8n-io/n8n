@@ -190,8 +190,26 @@ describe('WorkflowSubmitForReviewDialog', () => {
 		});
 	});
 
+	it('submits the review step from the body form', async () => {
+		const { getByTestId, goToStep2, selectReviewer } = await renderDialog();
+		expect(getByTestId('workflow-review-next-button')).toHaveAttribute(
+			'form',
+			'workflow-submit-for-review-form',
+		);
+		await goToStep2();
+
+		await userEvent.type(getByTestId('workflow-review-title-input'), 'Review payments');
+		await selectReviewer();
+		const button = getByTestId('workflow-review-submit-button');
+		const form = button instanceof HTMLButtonElement ? button.form : null;
+		expect(form).toHaveAttribute('id', 'workflow-submit-for-review-form');
+		await fireEvent.submit(form!);
+
+		await waitFor(() => expect(createWorkflowReviewRequest).toHaveBeenCalled());
+	});
+
 	it('requires a non-empty title and cancel creates nothing', async () => {
-		const { getByTestId, queryByTestId, emitted, goToStep2 } = await renderDialog();
+		const { getByTestId, emitted, goToStep2 } = await renderDialog();
 		await goToStep2();
 
 		const titleInput = getByTestId('workflow-review-title-input');
@@ -199,9 +217,8 @@ describe('WorkflowSubmitForReviewDialog', () => {
 		expect(titleInput).toHaveAttribute('maxlength', '128');
 		expect(getByTestId('workflow-review-description-input')).toHaveAttribute('maxlength', '512');
 		expect(submitButton).toBeDisabled();
-		// counters only appear once there is something to count
-		expect(queryByTestId('workflow-review-title-character-count')).not.toBeInTheDocument();
-		expect(queryByTestId('workflow-review-description-character-count')).not.toBeInTheDocument();
+		expect(getByTestId('workflow-review-title-character-count')).toHaveTextContent('0/128');
+		expect(getByTestId('workflow-review-description-character-count')).toHaveTextContent('0/512');
 		await userEvent.type(titleInput, '   ');
 		expect(submitButton).toBeDisabled();
 

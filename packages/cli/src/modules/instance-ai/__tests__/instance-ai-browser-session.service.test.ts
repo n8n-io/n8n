@@ -5,9 +5,8 @@ import type { UserRepository } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import type { CredentialsService } from '@/credentials/credentials.service';
-import type { Push } from '@/push';
-import type { UrlService } from '@/services/url.service';
-import type { Telemetry } from '@/telemetry';
+import type { CredentialsOverwrites } from '@/credentials-overwrites';
+import type { EventService, UrlService, PushProxy, TelemetryProxy } from '@n8n/backend-services';
 
 import {
 	CDP_TOKEN_HEADER,
@@ -108,11 +107,12 @@ async function createSession(service: InstanceAiBrowserSessionService) {
 describe('InstanceAiBrowserSessionService', () => {
 	const logger = mock<Logger>();
 	const urlService = mock<UrlService>();
-	const push = mock<Push>();
+	const push = mock<PushProxy>();
 	const userRepository = mock<UserRepository>();
 	const credentialsService = mock<CredentialsService>();
 	const globalConfig = mock<GlobalConfig>({ port: 5678 });
-	const telemetry = mock<Telemetry>();
+	const telemetry = mock<TelemetryProxy>();
+	const eventService = mock<EventService>();
 	let service: InstanceAiBrowserSessionService;
 
 	beforeEach(() => {
@@ -128,6 +128,8 @@ describe('InstanceAiBrowserSessionService', () => {
 			credentialsService,
 			globalConfig,
 			telemetry,
+			eventService,
+			mock<CredentialsOverwrites>(),
 		);
 	});
 

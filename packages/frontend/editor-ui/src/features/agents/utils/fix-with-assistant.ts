@@ -1,7 +1,7 @@
+import { EXTENDED_PROMPT_MAX_LENGTH } from '@n8n/api-types';
 import type { BaseTextKey, I18nClass } from '@n8n/i18n';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 
-import { EXTENDED_PROMPT_MAX_LENGTH } from '@/features/ai/shared/constants';
 import type { AgentFixWithAssistantFailure } from '../types';
 
 export const MAX_FIX_WITH_ASSISTANT_DRAFT_LENGTH = Math.min(16_000, EXTENDED_PROMPT_MAX_LENGTH);
@@ -181,6 +181,12 @@ function buildDiagnosticPayload(
 }
 
 const BODY_SENTINEL = '__N8N_ASSISTANT_DRAFT_BODY__';
+const WORKFLOW_NAME_SENTINEL = '__N8N_ASSISTANT_WORKFLOW_NAME__';
+const WORKFLOW_ID_SENTINEL = '__N8N_ASSISTANT_WORKFLOW_ID__';
+const WORKFLOW_SENTINEL_PATTERN = new RegExp(
+	`${WORKFLOW_NAME_SENTINEL}|${WORKFLOW_ID_SENTINEL}`,
+	'g',
+);
 
 /**
  * Put caller-supplied text into an assistant draft template. The body goes in
@@ -199,6 +205,51 @@ export function renderAssistantDraft(
 	return template.replaceAll(BODY_SENTINEL, () => body);
 }
 
+/** Build a sanitized assistant prompt asking to publish a workflow tool target. */
+export function buildPublishWorkflowPrompt(
+	workflow: { id: string; name: string },
+	i18n: FixWithAssistantI18n,
+): string {
+	const name = metadataValue(workflow.name);
+	const id = metadataValue(workflow.id);
+	const template = i18n.baseText('agents.toolConfig.workflow.target.notPublished.prompt', {
+		interpolate: { name: WORKFLOW_NAME_SENTINEL, id: WORKFLOW_ID_SENTINEL },
+	});
+	return template.replaceAll(WORKFLOW_SENTINEL_PATTERN, (sentinel) =>
+		sentinel === WORKFLOW_NAME_SENTINEL ? name : id,
+	);
+}
+
+function renderSessionPrompt(error: string, i18n: FixWithAssistantI18n): string {
+	return renderAssistantDraft(
+		i18n,
+		'agentSessions.fixWithAssistantPrompt',
+		'diagnostics',
+		[
+			'<untrusted_data source="agent-session-error">',
+			JSON.stringify({ error }, null, 2),
+			'</untrusted_data>',
+		].join('\n'),
+	);
+}
+
+export function buildAgentSessionFixWithAssistantPrompt(
+	error: string,
+	i18n: FixWithAssistantI18n,
+): string {
+	let diagnostic = truncate(
+		scrubSecretsInText(sanitizeDiagnosticText(error.trim())),
+		MAX_ERROR_LENGTH,
+		'…',
+	).value;
+	let prompt = renderSessionPrompt(diagnostic, i18n);
+	/** JSON escaping can make the draft longer than the diagnostic text. */
+	while (prompt.length > MAX_FIX_WITH_ASSISTANT_DRAFT_LENGTH && diagnostic.length > 0) {
+		diagnostic = truncate(diagnostic, Math.floor(diagnostic.length / 2), '…').value;
+		prompt = renderSessionPrompt(diagnostic, i18n);
+	}
+	return prompt;
+}
 function renderPrompt(payload: DiagnosticPayload, i18n: FixWithAssistantI18n): string {
 	// Tool output from external services — genuinely untrusted, so it is fenced
 	// and the template tells the assistant to read it as data.

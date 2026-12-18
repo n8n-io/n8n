@@ -2,7 +2,10 @@ import type { Scope } from '@n8n/permissions';
 import {
 	CHAT_TOOL_NODE_TYPE,
 	type ChunkType,
+	CODE_NODE_TYPE,
+	CODE_TOOL_LANGCHAIN_NODE_TYPE,
 	DATA_TABLE_TOOL_NODE_TYPE,
+	EXECUTE_WORKFLOW_NODE_TYPE,
 	type INode,
 	INodeSchema,
 	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
@@ -257,7 +260,7 @@ export type ChatHubConversationModel = z.infer<typeof chatHubConversationModelSc
  * Maps provider names to credential IDs (null if no credential available)
  */
 export const chatModelsRequestSchema = z.object({
-	credentials: z.record(chatHubProviderSchema, z.string().nullable()),
+	credentials: z.partialRecord(chatHubProviderSchema, z.string().nullable()),
 });
 
 export type ChatModelsRequest = z.infer<typeof chatModelsRequestSchema>;
@@ -314,7 +317,6 @@ export const emptyChatModelsResponse: ChatModelsResponse = {
 	mistralCloud: { models: [] },
 	nvidia: { models: [] },
 	n8n: { models: [] },
-	// eslint-disable-next-line @typescript-eslint/naming-convention
 	'custom-agent': { models: [] },
 };
 
@@ -332,12 +334,13 @@ export const chatAttachmentSchema = z.object({
 export type ChatAttachment = z.infer<typeof chatAttachmentSchema>;
 
 export class ChatHubSendMessageRequest extends Z.class({
-	messageId: z.string().uuid(),
-	sessionId: z.string().uuid(),
+	messageId: z.guid(),
+	sessionId: z.guid(),
 	message: z.string(),
 	model: chatHubConversationModelSchema,
-	previousMessageId: z.string().uuid().nullable(),
+	previousMessageId: z.guid().nullable(),
 	credentials: z.record(
+		z.string(),
 		z.object({
 			id: z.string(),
 			name: z.string(),
@@ -355,10 +358,10 @@ export class ChatHubSendMessageRequest extends Z.class({
  * Requires workflow:execute permission (not available to chat-only users).
  */
 export class ChatHubManualSendMessageRequest extends Z.class({
-	messageId: z.string().uuid(),
-	sessionId: z.string().uuid(),
+	messageId: z.guid(),
+	sessionId: z.guid(),
 	message: z.string(),
-	previousMessageId: z.string().uuid().nullable(),
+	previousMessageId: z.guid().nullable(),
 	attachments: z.array(chatAttachmentSchema),
 	agentName: z.string().optional(),
 	timeZone: TimeZoneSchema,
@@ -367,6 +370,7 @@ export class ChatHubManualSendMessageRequest extends Z.class({
 export class ChatHubRegenerateMessageRequest extends Z.class({
 	model: chatHubConversationModelSchema,
 	credentials: z.record(
+		z.string(),
 		z.object({
 			id: z.string(),
 			name: z.string(),
@@ -384,9 +388,10 @@ export class ChatHubManualRegenerateMessageRequest extends Z.class({
 
 export class ChatHubEditMessageRequest extends Z.class({
 	message: z.string(),
-	messageId: z.string().uuid(),
+	messageId: z.guid(),
 	model: chatHubConversationModelSchema,
 	credentials: z.record(
+		z.string(),
 		z.object({
 			id: z.string(),
 			name: z.string(),
@@ -402,7 +407,7 @@ export class ChatHubEditMessageRequest extends Z.class({
  */
 export class ChatHubManualEditMessageRequest extends Z.class({
 	message: z.string(),
-	messageId: z.string().uuid(),
+	messageId: z.guid(),
 	newAttachments: z.array(chatAttachmentSchema),
 	keepAttachmentIndices: z.array(z.number()),
 	timeZone: TimeZoneSchema,
@@ -417,7 +422,7 @@ export class ChatHubUpdateConversationRequest extends Z.class({
 			name: z.string(),
 		})
 		.optional(),
-	toolIds: z.array(z.string().uuid()).optional(),
+	toolIds: z.array(z.guid()).optional(),
 }) {}
 
 export type ChatHubMessageType = 'human' | 'ai' | 'system' | 'tool' | 'generic';
@@ -490,7 +495,7 @@ export interface ChatHubMessageDto {
 
 export class ChatHubConversationsRequest extends Z.class({
 	limit: z.coerce.number().int().min(1).max(100),
-	cursor: z.string().uuid().optional(),
+	cursor: z.guid().optional(),
 	type: chatHubSessionTypeSchema.optional(),
 }) {}
 
@@ -539,12 +544,12 @@ export class ChatHubCreateAgentRequest extends Z.class({
 	name: z.string().min(1).max(128),
 	description: z.string().max(512).optional(),
 	icon: agentIconOrEmojiSchema,
-	systemPrompt: z.string().default(''),
+	systemPrompt: z.string().prefault(''),
 	suggestedPrompts: suggestedPromptsSchema.optional(),
 	credentialId: z.string(),
 	provider: chatHubLLMProviderSchema,
 	model: z.string().max(64),
-	toolIds: z.array(z.string().uuid()),
+	toolIds: z.array(z.guid()),
 }) {}
 
 export class ChatHubUpdateAgentRequest extends Z.class({
@@ -556,7 +561,7 @@ export class ChatHubUpdateAgentRequest extends Z.class({
 	credentialId: z.string().optional(),
 	provider: chatHubLLMProviderSchema.optional(),
 	model: z.string().max(64).optional(),
-	toolIds: z.array(z.string().uuid()).optional(),
+	toolIds: z.array(z.guid()).optional(),
 }) {}
 
 export interface MessageChunk {
@@ -710,11 +715,51 @@ export interface ChatHubToolDto {
 /** Tool types blocked for ALL users in the Chat Hub. */
 export const ALWAYS_BLOCKED_CHAT_HUB_TOOL_TYPES: string[] = [CHAT_TOOL_NODE_TYPE];
 
-/** Additional tool types blocked for chat-only users (global:chatUser). */
+/**
+ * Additional tool types blocked for chat-only users (global:chatUser).
+ * These tools run code or commands on the n8n instance, or access its files,
+ * workflows, data tables or agents. Tools that act on a remote system through
+ * a credential stay allowed: the credential limits what they can do.
+ * Chat users cannot build workflows, so they cannot add these tools either.
+ * A `*Tool` or `*HitlTool` variant of a listed node type is blocked too.
+ * Any node can have a `*HitlTool` variant, so the list also holds node types
+ * that are not usable as tools.
+ */
 export const CHAT_USER_BLOCKED_CHAT_HUB_TOOL_TYPES: string[] = [
 	WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
 	DATA_TABLE_TOOL_NODE_TYPE,
+	CODE_NODE_TYPE,
+	CODE_TOOL_LANGCHAIN_NODE_TYPE,
+	EXECUTE_WORKFLOW_NODE_TYPE,
+	'n8n-nodes-base.executeCommand',
+	'n8n-nodes-base.messageAnAgent',
+	'n8n-nodes-base.git',
+	'n8n-nodes-base.readWriteFile',
+	'n8n-nodes-base.n8n',
 ];
+
+/** Matches the node type registry, which resolves both suffixes to the base node type. */
+function withoutToolSuffix(type: string): string {
+	return type.replace(/HitlTool$/, '').replace(/Tool$/, '');
+}
+
+/** Compares base node types, so an entry also covers the base, `*Tool` and `*HitlTool` forms. */
+function isListed(list: string[], type: string): boolean {
+	const baseType = withoutToolSuffix(type);
+	return list.some((entry) => withoutToolSuffix(entry) === baseType);
+}
+
+/** A node type is a package name and a node name, joined by a single dot. */
+function isWellFormedNodeType(type: string): boolean {
+	return /^[^.]+\.[^.]+$/.test(type);
+}
+
+/** Returns whether a user can add or run a tool of this type in the Chat Hub. */
+export function isChatHubToolTypeAllowed(type: string, user: { isChatUser: boolean }): boolean {
+	if (!isWellFormedNodeType(type)) return false;
+	if (isListed(ALWAYS_BLOCKED_CHAT_HUB_TOOL_TYPES, type)) return false;
+	return !(user.isChatUser && isListed(CHAT_USER_BLOCKED_CHAT_HUB_TOOL_TYPES, type));
+}
 
 /**
  * Request schema for creating a chat hub tool

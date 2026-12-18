@@ -4,23 +4,29 @@ A powerful scaffolding tool to quickly create custom n8n community nodes with be
 
 ## 🚀 Quick Start
 
-Create a new n8n node in seconds:
+Create a new n8n node in seconds with the `create` command of your package manager ([npm](https://docs.npmjs.com/cli/commands/npm-init), [pnpm](https://pnpm.io/cli/create), or [yarn](https://classic.yarnpkg.com/en/docs/cli/create)):
 
 ```bash
-npm create @n8n/node@latest # or pnpm/yarn/...
+npm create @n8n/node@latest
+pnpm create @n8n/node@latest
+yarn create @n8n/node
 ```
 
 Follow the interactive prompts to configure your node, or specify options directly:
 
 ```bash
-npm create @n8n/node my-awesome-node --template declarative/custom
+npm create @n8n/node n8n-nodes-my-app -- --template declarative/custom
 ```
+
+> **Note:** This package is a small wrapper around the `n8n-node new` command from [`@n8n/node-cli`](https://www.npmjs.com/package/@n8n/node-cli). The `create` command of each package manager resolves `@n8n/node` to this package.
 
 ## 📋 Command Line Options
 
 ```bash
-npm create @n8n/node [NAME] [OPTIONS]
+npm create @n8n/node [NAME] -- [OPTIONS]
 ```
+
+With npm, put `--` before the options. Without it, npm reads the options as its own settings and does not pass them to this tool.
 
 ### Options
 
@@ -44,11 +50,11 @@ The CLI will guide you through setting up your node:
 $ npm create @n8n/node
 ┌ @n8n/create-node
 │
-◇ What is your node called?
-│ my-awesome-api-node
+◇ Package name (must start with 'n8n-nodes-' or '@org/n8n-nodes-')
+│ n8n-nodes-my-app
 │
 ◇ What kind of node are you building?
-│ HTTP API
+│ Declarative
 │
 ◇ What template do you want to use?
 │ Start from scratch
@@ -65,14 +71,14 @@ $ npm create @n8n/node
 │
 ◇ Next Steps ─────────────────────────────────────────────────────────────────────╮
 │                                                                                  │
-│  cd ./my-awesome-api-node && npm run dev                                       │
+│  cd ./n8n-nodes-my-app && npm run dev                                          │
 │                                                                                  │
 │  📚 Documentation: https://docs.n8n.io/integrations/creating-nodes/            │
 │  💬 Community: https://community.n8n.io                                        │
 │                                                                                  │
 ├──────────────────────────────────────────────────────────────────────────────────╯
 │
-└ Created ./my-awesome-api-node ✨
+└ Created ./n8n-nodes-my-app ✨
 ```
 
 ## 🛠️ Development Workflow
@@ -80,7 +86,7 @@ $ npm create @n8n/node
 ### 1. Navigate to your project
 
 ```bash
-cd ./my-awesome-api-node
+cd ./n8n-nodes-my-app
 ```
 
 ### 2. Start development server
@@ -89,12 +95,16 @@ cd ./my-awesome-api-node
 npm run dev
 ```
 
-This command:
-- Starts n8n in development mode on `http://localhost:5678`
-- Enables hot reload for your node changes
-- Automatically includes your node in the n8n instance
-- Links your node to `~/.n8n-node-cli/.n8n/custom` for development
-- Watches for file changes and rebuilds automatically
+This command needs Docker or Podman — the same container engine you install n8n
+itself with. It:
+- Starts n8n in a container on `http://localhost:5678`
+- Mounts your project into the container's custom nodes directory
+- Recompiles on change and reloads your node without a restart, including icons
+  and JSON assets
+- Persists workflows and credentials in a `n8n-node-cli-data-<image>` volume,
+  one for each `--n8n-image`
+
+Use `--external-n8n` if you would rather run n8n yourself.
 
 ### 3. Test your node
 
@@ -195,14 +205,13 @@ Runs [release-it](https://github.com/release-it/release-it) to handle the comple
 Your generated project includes:
 
 ```
-my-awesome-api-node/
-├── src/
-│   ├── nodes/
-│   │   └── MyAwesomeApi/
-│   │       ├── MyAwesomeApi.node.ts    # Main node logic
-│   │       └── MyAwesomeApi.node.json  # Node metadata
-│   └── credentials/
-│       └── MyAwesomeApiAuth.credentials.ts
+n8n-nodes-my-app/
+├── nodes/
+│   └── MyApp/
+│       ├── MyApp.node.ts    # Main node logic
+│       └── MyApp.node.json  # Node metadata
+├── credentials/
+│   └── MyAppApi.credentials.ts
 ├── package.json
 ├── tsconfig.json
 └── README.md
@@ -216,14 +225,14 @@ The CLI reads configuration from your `package.json`:
 
 ```json
 {
-  "name": "n8n-nodes-my-awesome-node",
+  "name": "n8n-nodes-my-app",
   "n8n": {
     "n8nNodesApiVersion": 1,
     "nodes": [
-      "dist/nodes/MyAwesomeApi/MyAwesomeApi.node.js"
+      "dist/nodes/MyApp/MyApp.node.js"
     ],
     "credentials": [
-      "dist/credentials/MyAwesomeApiAuth.credentials.js"
+      "dist/credentials/MyAppApi.credentials.js"
     ]
   }
 }
@@ -244,8 +253,10 @@ Choose the right template for your use case:
 
 **Node not appearing in n8n:**
 ```bash
-# Clear n8n node cli cache and restart
-rm -rf ~/.n8n-node-cli/.n8n/custom
+# Reset the dev instance's data volume and restart. Use the engine that
+# created the volume — a Podman volume is not visible to Docker.
+docker volume ls --filter name=n8n-node-cli-data   # or: podman volume ls ...
+docker volume rm <volume>                          # or: podman volume rm <volume>
 npm run dev
 ```
 
@@ -265,27 +276,30 @@ npm run build
 
 **Development server issues:**
 ```bash
-# Clear cache and restart development server
-rm -rf ~/.n8n-node-cli/.n8n/custom
-npm run dev
+# `n8n-node dev` needs Docker or Podman. Check your engine is running:
+docker info    # or: podman info
+
+# Override engine detection if you use Podman, Colima, etc.
+CONTAINER_ENGINE=podman npm run dev
 ```
 
 ## 🔧 Advanced Usage
 
-### Using External n8n Instance
-
-If you prefer to use your own n8n installation:
+### Pinning the n8n Version
 
 ```bash
-npm run dev --external-n8n
+npm run dev -- --n8n-image docker.n8n.io/n8nio/n8n:VERSION
 ```
 
-### Custom User Folder
+### Using External n8n Instance
 
-Specify a custom location for n8n user data:
+If you prefer to run n8n yourself. That instance must run with
+`N8N_DEV_RELOAD=true` and `N8N_USER_FOLDER` set to the folder below:
 
 ```bash
-npm run dev --custom-user-folder /path/to/custom/folder
+npm run dev -- --external-n8n
+npm run dev -- --external-n8n --custom-user-folder /path/to/n8n/user/folder
+npm run dev -- --external-n8n --n8n-url https://dev.example.com
 ```
 
 ## 📚 Resources

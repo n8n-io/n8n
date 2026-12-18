@@ -1,11 +1,19 @@
 import { Service } from '@n8n/di';
+import {
+	CODE_TOOL_LANGCHAIN_NODE_TYPE,
+	ExpressionParser,
+	NODES_WITH_RENAMABLE_CONTENT,
+	STICKY_NODE_TYPE,
+} from 'n8n-workflow';
 
 import type { WorkflowVariableRequirement } from './variable.types';
 import type { RequirementsExtractor } from '../requirements-extractor';
 
 /**
- * Matches `$vars.NAME`, `$vars['NAME']`, and `$vars["NAME"]`. Dot notation is
- * identifier-only (JS syntax; mirrors `NEW_VARIABLE_KEY_REGEX` in
+ * Matches `$vars.NAME`, `$vars['NAME']`, `$vars["NAME"]` and `` $vars[`NAME`] ``,
+ * each also with optional chaining (`$vars?.NAME`, `$vars?.['NAME']`). Keys that
+ * only resolve at runtime (`$vars[key]`, `` $vars[`A_${b}`] ``) are skipped. Dot
+ * notation is identifier-only (JS syntax; mirrors `NEW_VARIABLE_KEY_REGEX` in
  * `@n8n/api-types`). Bracket notation is deliberately wider than the API's
  * historical `[A-Za-z0-9_]+` key contract: runtime `$vars` lookup does no
  * shape validation, so pre-validation-era keys of any shape may exist, and
@@ -14,7 +22,16 @@ import type { RequirementsExtractor } from '../requirements-extractor';
  * (`\'`, `\\`) are not decoded.
  */
 const VARS_REFERENCE_PATTERN =
-	/\$vars\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|\[\s*(?:'([^']+)'|"([^"]+)")\s*\])/g;
+	/\$vars\s*(?:\??\.\s*([A-Za-z_][A-Za-z0-9_]*)|(?:\?\.\s*)?\[\s*(?:'([^']+)'|"([^"]+)"|`((?:[^`$]|\$(?!\{))+)`)\s*\])/g;
+
+/** Nodes that run a fixed (non-expression) parameter value as code, where `$vars` is in scope. */
+const CODE_NODE_TYPES: ReadonlySet<string | undefined> = new Set([
+	...NODES_WITH_RENAMABLE_CONTENT,
+	CODE_TOOL_LANGCHAIN_NODE_TYPE,
+]);
+
+/** The parameter of those nodes that holds JavaScript source. Their other parameters are plain values. */
+const CODE_PARAMETER_NAME = 'jsCode';
 
 /**
  * Describes the workflow fields needed to find variable references.
@@ -22,7 +39,7 @@ const VARS_REFERENCE_PATTERN =
  */
 export interface VariableScanSource {
 	id: string;
-	nodes?: Array<{ parameters?: unknown }>;
+	nodes?: Array<{ type?: string; parameters?: unknown }>;
 	settings?: unknown;
 }
 
@@ -31,32 +48,62 @@ export class VariableRequirementsExtractor
 	implements RequirementsExtractor<WorkflowVariableRequirement>
 {
 	extract(workflow: VariableScanSource): WorkflowVariableRequirement[] {
-		const names = new Set<string>();
-
-		for (const node of workflow.nodes ?? []) {
-			this.scan(node.parameters, names);
-		}
-		this.scan(workflow.settings, names);
-
-		return [...names].map((variableName) => ({ workflowId: workflow.id, variableName }));
+		return this.extractNames(workflow).map((variableName) => ({
+			workflowId: workflow.id,
+			variableName,
+		}));
 	}
 
-	private scan(value: unknown, names: Set<string>): void {
+	extractNames(source: Omit<VariableScanSource, 'id'>): string[] {
+		const names = new Set<string>();
+
+		for (const node of source.nodes ?? []) {
+			// A sticky note never runs, so its text is never evaluated.
+			if (node.type === STICKY_NODE_TYPE) continue;
+			this.scan(node.parameters, names, CODE_NODE_TYPES.has(node.type));
+		}
+		this.scan(source.settings, names);
+
+		return [...names];
+	}
+
+	private scan(value: unknown, names: Set<string>, isCodeNode?: boolean, key?: string): void {
 		if (typeof value === 'string') {
-			for (const match of value.matchAll(VARS_REFERENCE_PATTERN)) {
-				const name = match[1] ?? match[2] ?? match[3];
-				if (name) names.add(name);
+			const isSource = Boolean(isCodeNode && key === CODE_PARAMETER_NAME);
+			for (const code of evaluatedParts(value, isSource)) {
+				for (const match of code.matchAll(VARS_REFERENCE_PATTERN)) {
+					const name = match[1] ?? match[2] ?? match[3] ?? match[4];
+					// Stryker disable next-line ConditionalExpression: every regex alternative captures a non-empty name
+					if (name) names.add(name);
+				}
 			}
 			return;
 		}
 
 		if (Array.isArray(value)) {
-			for (const item of value) this.scan(item, names);
+			for (const item of value) this.scan(item, names, isCodeNode, key);
 			return;
 		}
 
 		if (value !== null && typeof value === 'object') {
-			for (const nested of Object.values(value)) this.scan(nested, names);
+			for (const [nestedKey, nested] of Object.entries(value)) {
+				this.scan(nested, names, isCodeNode, nestedKey);
+			}
 		}
 	}
+}
+
+/**
+ * Returns the parts of a parameter value that the runtime evaluates: the whole
+ * source of a code node, otherwise the `{{ }}` blocks. Fixed values count too,
+ * because many nodes resolve `{{ }}` in them without the `=` prefix (SQL
+ * queries, HTML and Form templates, LDAP filters). Text outside the blocks is
+ * fixed, so a `$vars` mention in it is not a reference.
+ */
+function evaluatedParts(value: string, isSource: boolean): string[] {
+	// Code parameters set `noDataExpression`, so the runtime drops any leading `=` and runs the rest.
+	if (isSource) return [value];
+	return ExpressionParser.splitExpression(value)
+		.filter((chunk) => chunk.type === 'code')
+		.map((chunk) => chunk.text);
 }

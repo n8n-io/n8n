@@ -7,7 +7,7 @@ import { createTestWorkflowExecutionResponse } from '@/__tests__/mocks';
 import type { IExecutionResponse } from '@/features/execution/executions/executions.types';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
-import { createRunExecutionData } from 'n8n-workflow';
+import { createRunExecutionData, ExpressionEngineError } from 'n8n-workflow';
 import {
 	useWorkflowDocumentStore,
 	createWorkflowDocumentId,
@@ -106,6 +106,19 @@ describe('useResolvedExpression', () => {
 		expect(toValue(isExpression)).toBe(true);
 		expect(toValue(resolvedExpression)).toBe(null);
 		expect(toValue(resolvedExpressionString)).toBe('[ERROR: Test error]');
+	});
+
+	it('should show preview not available when no expression engine can evaluate', async () => {
+		mockResolveExpression().mockRejectedValue(new ExpressionEngineError({ reason: 'not_started' }));
+		const { isExpression, resolvedExpression, resolvedExpressionString } =
+			await renderTestComponent({
+				expression: '={{ (() => 1)() }}',
+			});
+
+		await nextTick();
+		expect(toValue(isExpression)).toBe(true);
+		expect(toValue(resolvedExpression)).toBe(null);
+		expect(toValue(resolvedExpressionString)).toBe('[Preview not available]');
 	});
 
 	it('should defer transformed credential secret previews until execution', async () => {
@@ -223,6 +236,35 @@ describe('useResolvedExpression', () => {
 
 		await nextTick();
 		expect(toValue(resolvedExpressionString)).toBe("End-user credential data can't be revealed");
+	});
+
+	it('shows the sub-workflow text when a sub-workflow caused the redaction', async () => {
+		mockResolveExpression().mockResolvedValue(undefined);
+		mockActiveExecution = redactedExecution({ reason: 'sub_workflow_redaction_policy' });
+
+		const { resolvedExpressionString } = await renderTestComponent({
+			expression: '={{ $json.code }}',
+		});
+
+		await nextTick();
+		expect(toValue(resolvedExpressionString)).toBe(
+			'Redacted by a sub-workflow. Reveal data first to see value',
+		);
+	});
+
+	it('shows the no-permission text for a sub-workflow redaction that cannot be revealed', async () => {
+		mockResolveExpression().mockResolvedValue(undefined);
+		mockActiveExecution = redactedExecution({
+			canReveal: false,
+			reason: 'sub_workflow_redaction_policy',
+		});
+
+		const { resolvedExpressionString } = await renderTestComponent({
+			expression: '={{ $json.code }}',
+		});
+
+		await nextTick();
+		expect(toValue(resolvedExpressionString)).toBe('No permission to reveal redacted data');
 	});
 
 	it('should debounce updates', async () => {

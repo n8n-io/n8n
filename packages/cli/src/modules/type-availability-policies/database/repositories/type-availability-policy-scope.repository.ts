@@ -7,9 +7,9 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In, IsNull, Not, type EntityManager } from '@n8n/typeorm';
-import { UnexpectedError } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
-import type { PolicyAction, PolicyScopeKey } from '../../policy-rule.types';
+import type { PolicyAction } from '../../policy-rule.types';
 import { TypeAvailabilityPolicyScope } from '../entities/type-availability-policy-scope.entity';
 
 type NewPolicyScope = {
@@ -19,10 +19,25 @@ type NewPolicyScope = {
 	updatedBy: string;
 };
 
-@Service()
-export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAvailabilityPolicyScope> {
+export type ProjectPolicyScope = TypeAvailabilityPolicyScope & { projectId: string };
+
+export type ScopeFingerprint = { count: number; versionSum: number; newestCreatedAt: number };
+
+const isProjectScope = (scope: TypeAvailabilityPolicyScope): scope is ProjectPolicyScope =>
+	scope.projectId !== null;
+
+class TypeAvailabilityPolicyScopeTable extends BaseRepository<TypeAvailabilityPolicyScope> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(TypeAvailabilityPolicyScope, dataSource.manager, transactionRunner);
+	}
+}
+
+@Service()
+export class TypeAvailabilityPolicyScopeRepository {
+	private readonly table: TypeAvailabilityPolicyScopeTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new TypeAvailabilityPolicyScopeTable(dataSource, transactionRunner);
 	}
 
 	/**
@@ -54,7 +69,7 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 		ctx: OperationContext,
 		forUpdate = false,
 	): Promise<TypeAvailabilityPolicyScope | null> {
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		return await manager.findOne(TypeAvailabilityPolicyScope, {
 			where: { kind, projectId: projectId ?? IsNull() },
 			...(forUpdate ? this.forUpdateLock(manager) : {}),
@@ -67,7 +82,7 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 		ctx: OperationContext,
 		forUpdate = false,
 	): Promise<TypeAvailabilityPolicyScope | null> {
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		return await manager.findOne(TypeAvailabilityPolicyScope, {
 			where: { id },
 			...(forUpdate ? this.forUpdateLock(manager) : {}),
@@ -86,7 +101,7 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 		ctx: OperationContext,
 		forUpdate = false,
 	): Promise<TypeAvailabilityPolicyScope | null> {
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		return await manager.findOne(TypeAvailabilityPolicyScope, {
 			where: { id, kind },
 			...(forUpdate ? this.forUpdateLock(manager) : {}),
@@ -110,7 +125,7 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 	async lockScopesByIds(ids: string[], ctx: OperationContext): Promise<string[]> {
 		if (ids.length === 0) return [];
 
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		const found: string[] = [];
 		for (const batch of chunkIds([...ids].sort())) {
 			const rows = await manager.find(TypeAvailabilityPolicyScope, {
@@ -125,24 +140,48 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 		return found;
 	}
 
+	/** Every scope of every kind, for loading the in-process snapshot in one read. */
+	async findAllScopes(ctx: OperationContext): Promise<TypeAvailabilityPolicyScope[]> {
+		return await this.table.managerFor(ctx).find(TypeAvailabilityPolicyScope);
+	}
+
 	/**
-	 * The reader-facing identity of each named scope. A policy edit fans out over scope ids,
-	 * but a reader addresses a scope by `(kind, projectId)`, so this translates between the
-	 * two. Chunked like `lockScopesByIds`, for the same reason.
+	 * Changes whenever a scope is written. A delete lowers the count, an update bumps a version,
+	 * and an insert sets the newest `createdAt`, even when it replaces a deleted row.
 	 */
-	async findScopeKeysByIds(ids: string[], ctx: OperationContext): Promise<PolicyScopeKey[]> {
-		const manager = this.managerFor(ctx);
-		const keys: PolicyScopeKey[] = [];
+	async readFingerprint(ctx: OperationContext): Promise<ScopeFingerprint> {
+		const row = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(TypeAvailabilityPolicyScope, 'scope')
+			.select('COUNT(*)', 'count')
+			.addSelect('COALESCE(SUM(scope.version), 0)', 'versionSum')
+			.addSelect('MAX(scope.createdAt)', 'newestCreatedAt')
+			.getRawOne<{
+				count: string | number;
+				versionSum: string | number;
+				newestCreatedAt: string | Date | null;
+			}>();
 
-		for (const batch of chunkIds(ids)) {
-			const rows = await manager.find(TypeAvailabilityPolicyScope, {
-				select: { kind: true, projectId: true },
-				where: { id: In(batch) },
-			});
-			keys.push(...rows.map(({ kind, projectId }) => ({ kind, projectId })));
-		}
+		// Postgres returns the aggregates as strings, and SQLite returns the timestamp as text.
+		return {
+			count: Number(row?.count ?? 0),
+			versionSum: Number(row?.versionSum ?? 0),
+			newestCreatedAt: row?.newestCreatedAt ? new Date(row.newestCreatedAt).getTime() : 0,
+		};
+	}
 
-		return keys;
+	/** Every project scope of `kind`, or only the scope of `projectId` when it is given. */
+	async findProjectScopes(
+		kind: string,
+		ctx: OperationContext,
+		projectId?: string,
+	): Promise<ProjectPolicyScope[]> {
+		const scopes = await this.table.managerFor(ctx).findBy(TypeAvailabilityPolicyScope, {
+			kind,
+			projectId: projectId ?? Not(IsNull()),
+		});
+
+		return scopes.filter(isProjectScope);
 	}
 
 	/**
@@ -151,7 +190,7 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 	 * rules are not accepted. Chunked like `lockScopesByIds`, for the same reason.
 	 */
 	async containsProjectScope(ids: string[], ctx: OperationContext): Promise<boolean> {
-		const manager = this.managerFor(ctx);
+		const manager = this.table.managerFor(ctx);
 		for (const batch of chunkIds(ids)) {
 			const count = await manager.count(TypeAvailabilityPolicyScope, {
 				where: { id: In(batch), projectId: Not(IsNull()) },
@@ -173,18 +212,20 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 	 *
 	 * Joins the caller's transaction when `ctx` carries one, so the read-back lock is held
 	 * for the rest of the caller's work; opens one otherwise, since the lock needs it.
+	 *
+	 * The new row starts at version 1, which is the first write's own bump.
 	 */
 	async createScopeIfAbsent(
 		input: NewPolicyScope,
 		ctx: OperationContext,
 	): Promise<{ scope: TypeAvailabilityPolicyScope; created: boolean }> {
-		return await this.runInTransaction(ctx, async (tx, txCtx) => {
+		return await this.table.runInTransaction(ctx, async (tx, txCtx) => {
 			const id = generateNanoId();
 			await tx
 				.createQueryBuilder()
 				.insert()
 				.into(TypeAvailabilityPolicyScope)
-				.values(this.create({ ...input, id, version: 1 }))
+				.values(this.table.create({ ...input, id, version: 1 }))
 				.orIgnore()
 				.execute();
 
@@ -210,7 +251,7 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 		updatedBy: string,
 		ctx: OperationContext,
 	): Promise<TypeAvailabilityPolicyScope | null> {
-		return await this.runInTransaction(ctx, async (tx) => {
+		return await this.table.runInTransaction(ctx, async (tx) => {
 			const scope = await tx.findOneBy(TypeAvailabilityPolicyScope, { id });
 			if (!scope) return null;
 			if (scope.defaultAction === defaultAction) return scope;
@@ -228,9 +269,17 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 	 * Call this under the same `ctx` as whatever changed the scope's *effective* policy —
 	 * an attachment added, removed or reordered, or an attached policy's content edited —
 	 * so the version and the change commit together.
+	 *
+	 * One write moves the version once. Do not call this in a write that also ran
+	 * `createScopeIfAbsent` or `updateDefaultAction`: each of those sets the version itself.
 	 */
 	async bumpVersion(id: string, ctx: OperationContext): Promise<void> {
-		await this.managerFor(ctx).increment(TypeAvailabilityPolicyScope, { id }, 'version', 1);
+		await this.table.managerFor(ctx).increment(TypeAvailabilityPolicyScope, { id }, 'version', 1);
+	}
+
+	/** The scope's attachments go with it (FK cascade). The documents they point at stay. */
+	async deleteScope(id: string, ctx: OperationContext): Promise<void> {
+		await this.table.managerFor(ctx).delete(TypeAvailabilityPolicyScope, { id });
 	}
 
 	/**
@@ -246,16 +295,13 @@ export class TypeAvailabilityPolicyScopeRepository extends BaseRepository<TypeAv
 
 		const batches = chunkIds(ids);
 		if (batches.length === 1) {
-			await this.managerFor(ctx).increment(
-				TypeAvailabilityPolicyScope,
-				{ id: In(batches[0]) },
-				'version',
-				1,
-			);
+			await this.table
+				.managerFor(ctx)
+				.increment(TypeAvailabilityPolicyScope, { id: In(batches[0]) }, 'version', 1);
 			return;
 		}
 
-		await this.runInTransaction(ctx, async (tx) => {
+		await this.table.runInTransaction(ctx, async (tx) => {
 			for (const batch of batches) {
 				await tx.increment(TypeAvailabilityPolicyScope, { id: In(batch) }, 'version', 1);
 			}

@@ -10,13 +10,14 @@ import { useDataTableStore } from '@/features/core/dataTable/dataTable.store';
 import { useToast } from '@n8n/composables/useToast';
 import { telemetry } from '@/app/plugins/telemetry';
 
-import { N8nBreadcrumbs, N8nInlineTextEdit } from '@n8n/design-system';
+import { N8nBreadcrumbs, N8nBreadcrumbsCurrentItem, N8nInlineTextEdit } from '@n8n/design-system';
 import ProjectBreadcrumb from '@/features/core/folders/components/ProjectBreadcrumb.vue';
 const BREADCRUMBS_SEPARATOR = '/';
 
 type Props = {
 	dataTable: DataTable;
-	readOnly: boolean;
+	/** Locks rename and delete, for example on a protected instance. */
+	schemaReadOnly: boolean;
 };
 
 const props = defineProps<Props>();
@@ -36,7 +37,7 @@ const toast = useToast();
 const editableName = ref(props.dataTable.name);
 
 const isRenameDisabled = computed(
-	() => !dataTableStore.projectPermissions.dataTable.update || props.readOnly,
+	() => !dataTableStore.projectPermissions.dataTable.update || props.schemaReadOnly,
 );
 
 const project = computed(() => {
@@ -120,23 +121,23 @@ watch(
 				<ProjectBreadcrumb v-if="project" :current-project="project" />
 			</template>
 			<template #append>
-				<span :class="$style.separator">{{ BREADCRUMBS_SEPARATOR }}</span>
-				<N8nInlineTextEdit
-					ref="renameInput"
-					v-model="editableName"
-					data-test-id="data-table-header-name-input"
-					:placeholder="i18n.baseText('dataTable.add.input.name.label')"
-					:class="$style['breadcrumb-current']"
-					:read-only="readOnly"
-					:disabled="isRenameDisabled"
-					@update:model-value="onNameSubmit"
-				/>
+				<N8nBreadcrumbsCurrentItem :separator="BREADCRUMBS_SEPARATOR">
+					<N8nInlineTextEdit
+						ref="renameInput"
+						v-model="editableName"
+						data-test-id="data-table-header-name-input"
+						:placeholder="i18n.baseText('dataTable.add.input.name.label')"
+						:read-only="schemaReadOnly"
+						:disabled="isRenameDisabled"
+						@update:model-value="onNameSubmit"
+					/>
+				</N8nBreadcrumbsCurrentItem>
 			</template>
 		</N8nBreadcrumbs>
 		<div :class="$style['data-table-actions']">
 			<DataTableActions
 				:data-table="props.dataTable"
-				:is-read-only="readOnly"
+				:schema-read-only="schemaReadOnly"
 				location="breadcrumbs"
 				@rename="onRename"
 				@on-deleted="onDelete"
@@ -147,8 +148,6 @@ watch(
 </template>
 
 <style lang="scss" module>
-@use '@/app/css/variables' as *;
-
 .data-table-breadcrumbs {
 	display: flex;
 	align-items: center;
@@ -157,17 +156,5 @@ watch(
 .data-table-actions {
 	position: relative;
 	top: var(--spacing--5xs);
-}
-
-.separator {
-	font-size: var(--font-size--xl);
-	color: var(--color--foreground);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
-}
-
-.breadcrumb-current {
-	color: $custom-font-dark;
-	font-size: var(--font-size--sm);
-	padding: var(--spacing--3xs) var(--spacing--4xs) var(--spacing--4xs);
 }
 </style>

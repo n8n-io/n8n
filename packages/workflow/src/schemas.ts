@@ -219,7 +219,7 @@ export const IPostReceiveSetSchema: z.ZodType<IPostReceiveSet> = IPostReceiveBas
 export const IPostReceiveSetKeyValueSchema: z.ZodType<IPostReceiveSetKeyValue> =
 	IPostReceiveBaseSchema.extend({
 		type: z.literal('setKeyValue'),
-		properties: z.record(z.union([z.string(), z.number()])),
+		properties: z.record(z.string(), z.union([z.string(), z.number()])),
 	});
 
 export const IPostReceiveSortSchema: z.ZodType<IPostReceiveSort> = IPostReceiveBaseSchema.extend({
@@ -363,7 +363,7 @@ export const ResourceMapperFieldSchema: z.ZodType<ResourceMapperField> = z.objec
 
 export const ResourceMapperValueSchema: z.ZodType<ResourceMapperValue> = z.object({
 	mappingMode: z.string(),
-	value: z.record(z.union([z.string(), z.number(), z.boolean(), z.null()])),
+	value: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
 	matchingColumns: z.array(z.string()),
 	schema: z.array(ResourceMapperFieldSchema),
 	attemptToConvertTypes: z.boolean(),
@@ -374,7 +374,7 @@ export const FilterOptionsValueSchema: z.ZodType<FilterOptionsValue> = z.object(
 	caseSensitive: z.boolean(),
 	leftValue: z.string(),
 	typeValidation: z.enum(['strict', 'loose']),
-	version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+	version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
 });
 
 export const FilterOperatorTypeSchema: z.ZodType<FilterOperatorType> = z.enum([
@@ -485,6 +485,9 @@ const iNodeSchemaObject = z.object({
 	executeOnce: z.boolean().optional(),
 	onError: OnErrorSchema.optional(),
 	continueOnFail: z.boolean().optional(),
+	customTelemetryTags: z
+		.object({ tag: z.array(z.object({ key: z.string(), value: z.string() })).optional() })
+		.optional(),
 	webhookId: z.string().optional(),
 	extendsCredential: z.string().optional(),
 	rewireOutputLogTo: NodeConnectionTypeSchema.optional(),

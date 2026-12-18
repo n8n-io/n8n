@@ -6,7 +6,7 @@ const SamlLoginBindingSchema = z.enum(['redirect', 'post']);
 
 /** Schema for configuring the signature in SAML requests/responses. */
 const SignatureConfigSchema = z.object({
-	prefix: z.string().default('ds'),
+	prefix: z.string().prefault('ds'),
 	location: z.object({
 		reference: z.string(),
 		action: z.enum(['before', 'after', 'prepend', 'append']),
@@ -31,6 +31,11 @@ export class SamlPreferencesAttributeMapping extends Z.class({
 	lastName: z.string(),
 	/** SAML attribute mapped to the user's principal name. */
 	userPrincipalName: z.string(),
+	/**
+	 * SAML attribute that states whether the identity provider verified the user's email.
+	 * Accepted values are `true` and `false`, case-insensitive.
+	 */
+	emailVerified: z.string().optional(),
 	/** SAML attribute mapped to the n8n instance role. */
 	n8nInstanceRole: z.string().optional(),
 	/** Each element in the array is formatted like "<projectId>:<role>" */
@@ -44,24 +49,30 @@ export class SamlPreferences extends Z.class({
 	metadata: z.string().optional(),
 	metadataUrl: z.string().optional(),
 
-	ignoreSSL: z.boolean().default(false),
-	loginBinding: SamlLoginBindingSchema.default('redirect'),
+	ignoreSSL: z.boolean().prefault(false),
+	loginBinding: SamlLoginBindingSchema.prefault('redirect'),
 	/** Whether SAML login is enabled. */
 	loginEnabled: z.boolean().optional(),
 	/** Label for the SAML login button. on the Auth screen */
 	loginLabel: z.string().optional(),
 
-	authnRequestsSigned: z.boolean().default(false),
-	wantAssertionsSigned: z.boolean().default(true),
-	wantMessageSigned: z.boolean().default(true),
+	authnRequestsSigned: z.boolean().prefault(false),
+	wantAssertionsSigned: z.boolean().prefault(true),
+	wantMessageSigned: z.boolean().prefault(true),
+	/**
+	 * Whether the identity provider must assert a verified email before a login is
+	 * linked to an existing user by email. When disabled, only an explicit negative
+	 * assertion is rejected. Optional so that stored settings and the UI stay valid.
+	 */
+	emailVerifiedRequired: z.boolean().optional(),
 
 	/** PEM-encoded private key for signing SAML AuthnRequests. Stored encrypted at rest. */
 	signingPrivateKey: z.string().optional(),
 	/** PEM-encoded certificate containing the public key matching signingPrivateKey. */
 	signingCertificate: z.string().optional(),
 
-	acsBinding: SamlLoginBindingSchema.default('post'),
-	signatureConfig: SignatureConfigSchema.default({
+	acsBinding: SamlLoginBindingSchema.prefault('post'),
+	signatureConfig: SignatureConfigSchema.prefault({
 		prefix: 'ds',
 		location: {
 			reference: '/samlp:Response/saml:Issuer',
@@ -69,7 +80,7 @@ export class SamlPreferences extends Z.class({
 		},
 	}),
 
-	relayState: z.string().default(''),
+	relayState: z.string().prefault(''),
 }) {}
 
 /**
@@ -82,6 +93,7 @@ export class UpdateSamlConfigurationDto extends Z.class({
 		firstName: z.string(),
 		lastName: z.string(),
 		userPrincipalName: z.string(),
+		emailVerified: z.string(),
 		n8nInstanceRole: z.string(),
 		n8nProjectRoles: z.array(z.string()),
 	}),
@@ -94,6 +106,7 @@ export class UpdateSamlConfigurationDto extends Z.class({
 	authnRequestsSigned: z.boolean(),
 	wantAssertionsSigned: z.boolean(),
 	wantMessageSigned: z.boolean(),
+	emailVerifiedRequired: z.boolean(),
 	signingPrivateKey: z.string(),
 	signingCertificate: z.string(),
 	acsBinding: SamlLoginBindingSchema,

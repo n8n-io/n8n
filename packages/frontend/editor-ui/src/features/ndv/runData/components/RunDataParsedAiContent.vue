@@ -4,6 +4,7 @@ import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { type ParsedAiContent } from '@/app/utils/aiUtils';
 import { type IDataObject } from 'n8n-workflow';
+import type { Options as MarkdownOptions } from 'markdown-it';
 import VueMarkdown from 'vue-markdown-render';
 import hljs from 'highlight.js/lib/core';
 import { computed } from 'vue';
@@ -39,7 +40,7 @@ function isJsonString(text: string) {
 	}
 }
 
-const markdownOptions = {
+const markdownOptions: MarkdownOptions = {
 	highlight(str: string, lang: string) {
 		if (lang && hljs.getLanguage(lang)) {
 			try {
@@ -47,7 +48,7 @@ const markdownOptions = {
 			} catch {}
 		}
 
-		return undefined; // use external default escaping
+		return ''; // use external default escaping
 	},
 };
 
@@ -120,7 +121,7 @@ function onCopyToClipboard(object: IDataObject | IDataObject[]) {
 				/>
 				<VueMarkdown
 					v-else-if="parsedContent.type === 'markdown'"
-					:source="parsedContent.data"
+					:source="String(parsedContent.data)"
 					:class="$style.markdown"
 					:options="markdownOptions"
 					:plugins="vueMarkdownPlugins"
@@ -135,7 +136,7 @@ function onCopyToClipboard(object: IDataObject | IDataObject[]) {
 			<!-- We weren't able to parse text or raw switch -->
 			<div v-else :class="$style.rawContent">
 				<N8nIconButton
-					variant="subtle"
+					variant="outline"
 					size="small"
 					:class="$style.copyToClipboard"
 					:title="i18n.baseText('nodeErrorView.copyToClipboard')"

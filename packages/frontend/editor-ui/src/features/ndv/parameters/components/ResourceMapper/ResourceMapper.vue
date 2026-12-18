@@ -34,6 +34,7 @@ import { i18n as locale } from '@n8n/i18n';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import { injectWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useDocumentVisibility } from '@/app/composables/useDocumentVisibility';
+import get from 'lodash/get';
 import isEqual from 'lodash/isEqual';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import ParameterInputFull from '../ParameterInputFull.vue';
@@ -194,13 +195,16 @@ onMounted(async () => {
 		}
 	}
 	const params = state.parameterValues.parameters as INodeParameters;
-	const parameterName = props.parameter.name;
+	// Read by path, the same address emitValueChanged writes to. The name only works at the top level.
+	// 'parameters.entries.entry[1].attributes' -> params.entries.entry[1].attributes
+	const nodeValues = get(params, props.path.replace(/^parameters\./, '')) as
+		| ResourceMapperValue
+		| undefined;
 
-	if (!(parameterName in params)) {
+	if (!nodeValues) {
 		return;
 	}
 	let hasSchema = false;
-	const nodeValues = params[parameterName] as unknown as ResourceMapperValue;
 	// deepCopy so state.paramValue does not share nested references (value, schema,
 	// matchingColumns) with the store's node.parameters. The deepCopy in
 	// emitValueChanged is the intended write-out boundary; this is the matching
@@ -235,7 +239,9 @@ onMounted(async () => {
 			matchingColumns: nodeValues.matchingColumns,
 		};
 	}
-	if (!hasSchema) {
+	if (props.isReadOnly) {
+		// A read-only view renders the saved schema as-is. Nothing to fetch or reconcile.
+	} else if (!hasSchema) {
 		// Only fetch a schema if it's not already set
 		await initFetching();
 	} else if (
@@ -398,6 +404,8 @@ const createRequestParams = async (methodName: string) => {
 };
 
 async function fetchFields(): Promise<ResourceMapperFields | null> {
+	// A read-only view keeps the saved schema; no refresh path may load fields.
+	if (props.isReadOnly) return null;
 	const { resourceMapperMethod, localResourceMapperMethod } =
 		props.parameter.typeOptions?.resourceMapper ?? {};
 
@@ -651,6 +659,7 @@ defineExpose({
 	<div class="mt-4xs" data-test-id="resource-mapper-container">
 		<MappingModeSelect
 			v-if="showMappingModeSelect"
+			:path="props.path"
 			:input-size="inputSize"
 			:label-size="labelSize"
 			:initial-value="state.paramValue.mappingMode || 'defineBelow'"
@@ -681,7 +690,7 @@ defineExpose({
 			@refresh-field-list="initFetching(true)"
 		/>
 		<N8nText v-if="!showMappingModeSelect && state.loading" size="small">
-			<N8nIcon icon="refresh-cw" size="xsmall" :spin="true" />
+			<N8nIcon icon="refresh-cw" size="xsmall" :class="$style.spinning" />
 			{{
 				locale.baseText('resourceMapper.fetchingFields.message', {
 					interpolate: {
@@ -721,7 +730,7 @@ defineExpose({
 			{{ locale.baseText('resourceMapper.staleDataWarning.notice') }}
 			<template #trailingContent>
 				<N8nButton
-					variant="subtle"
+					variant="outline"
 					size="xsmall"
 					icon="refresh-cw"
 					:loading="state.refreshInProgress"
@@ -768,9 +777,15 @@ defineExpose({
 </template>
 
 <style module lang="scss">
+@use '@n8n/design-system/css/mixins/motion';
+
 .typeConversionOptions {
 	display: grid;
 	padding: var(--spacing--md);
 	gap: var(--spacing--2xs);
+}
+
+.spinning {
+	@include motion.spin;
 }
 </style>

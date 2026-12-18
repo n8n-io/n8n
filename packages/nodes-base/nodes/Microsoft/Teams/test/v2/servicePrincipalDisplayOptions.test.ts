@@ -147,6 +147,24 @@ describe('Microsoft Teams Service Principal displayOptions contract', () => {
 			}
 		});
 
+		// The loop above walks top-level fields only, so the two nested copies need their own pin.
+		it.each<[string, string | undefined]>([
+			['create', undefined],
+			['createOrGet', 'options'],
+			['update', 'updateFields'],
+		])('%s has an attendees field that is not hidden under SP', (operation, container) => {
+			const operationFields = fields.filter((p) =>
+				p.displayOptions?.show?.operation?.includes(operation),
+			);
+			const pool = container
+				? ((operationFields.find((p) => p.name === container)?.options ?? []) as INodeProperties[])
+				: operationFields;
+			const found = pool.find((p) => p.name === 'attendees');
+
+			expect(found).toBeDefined();
+			expect(isSpHidden(found)).toBe(false);
+		});
+
 		it('an SP-shown required organizer picker exists with list and By-ID modes', () => {
 			const organizer = fields.find((p) => p.name === 'organizerId');
 			expect(organizer).toBeDefined();
@@ -397,6 +415,22 @@ describe('Microsoft Teams Service Principal displayOptions contract', () => {
 		it('the channelId picker gates watchAllChannels with _cnd:{not:true} (renders under SP)', () => {
 			const channel = triggerProps.find((p) => p.name === 'channelId');
 			expect(channel?.displayOptions?.show?.watchAllChannels).toEqual([{ _cnd: { not: true } }]);
+		});
+
+		it('the Filters collection shows only for the message events', () => {
+			const filters = triggerProps.find((p) => p.name === 'filters');
+			expect(filters?.displayOptions?.show?.event).toEqual(['newChannelMessage', 'newChatMessage']);
+		});
+
+		it('the Mentions Me filter is not hidden under SP, so publishing can refuse it', () => {
+			// Core drops a hidden value before the trigger runs, so a hidden Mentions Me could
+			// never reach the check that refuses it.
+			const filters = triggerProps.find((p) => p.name === 'filters');
+			const mentionsMe = ((filters?.options ?? []) as INodeProperties[]).find(
+				(o) => o.name === 'mentionsMe',
+			);
+			expect(mentionsMe).toBeDefined();
+			expect(isSpHidden(mentionsMe)).toBe(false);
 		});
 	});
 

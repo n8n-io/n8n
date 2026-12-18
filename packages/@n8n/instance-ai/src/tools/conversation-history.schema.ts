@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // Canonical shapes for conversation-history results. The service types in
 // `../types` are inferred from these schemas, and the tool's output schemas
@@ -35,7 +35,7 @@ export const conversationHistoryMessageSchema = z.object({
 	createdAt: z.string(),
 	/** Text blocks of the message, truncated. */
 	text: z.string(),
-	/** Resolved ask-user Q&A pairs carried by this (assistant) message, if any. */
+	/** Resolved ask_user Q&A pairs carried by this (assistant) message, if any. */
 	userAnswers: z.array(z.object({ question: z.string(), answer: z.string() })).optional(),
 });
 

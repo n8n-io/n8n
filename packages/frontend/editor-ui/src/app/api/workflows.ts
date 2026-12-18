@@ -12,7 +12,11 @@ import type {
 } from '@/features/execution/executions/executions.types';
 import { DEFAULT_NEW_WORKFLOW_NAME, DEFAULT_SETTINGS } from '@/app/constants';
 import { isEmpty } from '@/app/utils/typesUtils';
-import type { ExecutionRedactionQueryDto } from '@n8n/api-types';
+import type {
+	CallableSubworkflowsResponse,
+	ExecutionRedactionQueryDto,
+	WorkflowExecutionBlockCounts,
+} from '@n8n/api-types';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 import type {
 	ExecutionFilters,
@@ -70,16 +74,25 @@ export async function workflowExists(context: IRestApiContext, id: string) {
 	return await makeRestApiRequest<{ exists: boolean }>(context, 'GET', `/workflows/${id}/exists`);
 }
 
+export type GetWorkflowsOptions = {
+	take?: number;
+	skip?: number;
+	sortBy?: string;
+	includeScopes?: boolean;
+};
+
 export async function getWorkflows(
 	context: IRestApiContext,
 	filter?: object,
-	options?: object,
+	options?: GetWorkflowsOptions,
 	select?: string[],
 ) {
+	const { includeScopes = true, ...listOptions } = options ?? {};
+
 	return await getFullApiResponse<IWorkflowDb[]>(context, 'GET', '/workflows', {
-		includeScopes: true,
+		...(includeScopes ? { includeScopes: true } : {}),
 		...(filter ? { filter } : {}),
-		...(options ? options : {}),
+		...listOptions,
 		...(select ? { select: JSON.stringify(select) } : {}),
 	});
 }
@@ -102,13 +115,30 @@ export async function getWorkflowsAndFolders(
 	includeFolders?: boolean,
 	onlySharedWithMe?: boolean,
 ) {
-	return await getFullApiResponse<WorkflowListResource[]>(context, 'GET', '/workflows', {
+	// With the "Won't execute" filter, the list also counts the workflows of each selected cause.
+	return await getFullApiResponse<
+		WorkflowListResource[],
+		{ executionBlockedCounts?: WorkflowExecutionBlockCounts }
+	>(context, 'GET', '/workflows', {
 		includeScopes: true,
 		includeFolders,
 		onlySharedWithMe,
 		...(filter ? { filter } : {}),
 		...(options ? options : {}),
 	});
+}
+
+export async function getCallableSubworkflows(
+	context: IRestApiContext,
+	parentWorkflowId: string,
+	params: { query?: string; skip: number; take: number },
+) {
+	return await makeRestApiRequest<CallableSubworkflowsResponse>(
+		context,
+		'GET',
+		`/workflows/${parentWorkflowId}/callable-subworkflows`,
+		params,
+	);
 }
 
 export async function getActiveWorkflows(context: IRestApiContext) {

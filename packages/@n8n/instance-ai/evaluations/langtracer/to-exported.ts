@@ -3,7 +3,7 @@
 // network call so the disk→API key-renaming contract is unit-testable without a server.
 
 import type { CaseSeed, EvalTestCaseInput } from '../harness/schema';
-import type { TestCaseCredential } from '../types';
+import type { ExecutionScenario, TestCaseCredential } from '../types';
 
 /** One scenario in the create-case payload (`executionScenarios` renamed to `scenarios`). */
 export interface LangTracerScenario {
@@ -12,6 +12,12 @@ export interface LangTracerScenario {
 	dataSetup?: string;
 	successCriteria?: string;
 	requires?: string;
+	seedDataTables?: ExecutionScenario['seedDataTables'];
+	/** Agent cases: graded statements, multi-turn chats, sessions. */
+	expectations?: ExecutionScenario['expectations'];
+	userTurns?: ExecutionScenario['userTurns'];
+	sessions?: ExecutionScenario['sessions'];
+	approvals?: ExecutionScenario['approvals'];
 }
 
 /** Body for `POST /api/v1/cases`. Disk keys are renamed (`complexity`→`evalComplexity`,
@@ -42,6 +48,11 @@ export interface LangTracerCreateCaseBody {
 	 *  promote/scrub over there, so pushing one would fabricate provenance. */
 	seed?: PushableSeed;
 	credentialFixture?: string;
+	requiresMemoryCompaction?: boolean;
+	/** How the seeded Agent is run, stored at `metadata.agentRun`. */
+	agentRun?: EvalTestCaseInput['agentRun'];
+	/** The setup of the simulated services, forwarded as `eval:sim-setup` wrote it. */
+	simSetup?: Record<string, unknown>;
 }
 
 type InlineSeed = Extract<CaseSeed, { mode: 'inline' }>;
@@ -68,15 +79,19 @@ export interface ToLangTracerOptions {
  *  a LangSmith trace that expires, lang-tracer derives it from a source thread it
  *  already holds, and such a case is barred from suites anyway. Returns a
  *  human-readable reason, else null. */
-export function unsupportedPushReason(testCase: EvalTestCaseInput): string | null {
+export function unsupportedPushReason(
+	testCase: EvalTestCaseInput,
+	/** The push marks its cases synthetic (the default); seed rows need it. */
+	{ synthetic }: { synthetic: boolean } = { synthetic: true },
+): string | null {
+	if (!synthetic && hasSeedRows(testCase)) {
+		return 'seeds data table rows, which lang-tracer accepts only on a case marked synthetic (rows must never hold user data). Push without --contains-user-data, or drop the rows.';
+	}
 	if (testCase.credentials?.some((credential) => credential.description !== undefined)) {
 		return 'seeds credential descriptions, which the current LangTracer case-write schema does not store. Keep the case on disk until that contract supports descriptions.';
 	}
 	if (testCase.promptVersion !== undefined) {
 		return 'pins promptVersion, which the current case-write contract does not carry. Keep the case on disk.';
-	}
-	if (testCase.buildMode !== undefined) {
-		return 'pins buildMode, which the current LangTracer write/export contract does not carry. Keep the case on disk until that contract supports the mode.';
 	}
 	if (testCase.allowUserExecution) {
 		return 'enables user execution, which the current LangTracer write/export contract does not carry.';
@@ -125,6 +140,12 @@ export function unsupportedPushReason(testCase: EvalTestCaseInput): string | nul
 	}
 }
 
+/** Seed tables with synthetic rows. */
+function hasSeedRows(testCase: EvalTestCaseInput): boolean {
+	const seedTables = testCase.seed?.mode === 'inline' ? testCase.seed.dataTables : [];
+	return seedTables.some((table) => table.rows !== undefined);
+}
+
 /** Map a schema-parsed disk case to a create-case body. `conversation.text` is already
  *  collapsed to a string by the loader schema, so no further normalization is needed. */
 export function diskCaseToLangTracerCreate(
@@ -159,6 +180,11 @@ export function diskCaseToLangTracerCreate(
 	// Replay never reaches here — `unsupportedPushReason` skips those cases upstream.
 	if (testCase.seed?.mode === 'inline') body.seed = pushableSeed(testCase.seed);
 	if (testCase.credentialFixture !== undefined) body.credentialFixture = testCase.credentialFixture;
+	if (testCase.requiresMemoryCompaction !== undefined) {
+		body.requiresMemoryCompaction = testCase.requiresMemoryCompaction;
+	}
+	if (testCase.agentRun !== undefined) body.agentRun = testCase.agentRun;
+	if (testCase.simSetup !== undefined) body.simSetup = testCase.simSetup;
 
 	return body;
 }
@@ -169,11 +195,21 @@ function mapScenario(scenario: {
 	dataSetup?: string;
 	successCriteria?: string;
 	requires?: string;
+	seedDataTables?: ExecutionScenario['seedDataTables'];
+	expectations?: ExecutionScenario['expectations'];
+	userTurns?: ExecutionScenario['userTurns'];
+	sessions?: ExecutionScenario['sessions'];
+	approvals?: ExecutionScenario['approvals'];
 }): LangTracerScenario {
 	const mapped: LangTracerScenario = { name: scenario.name };
 	if (scenario.description !== undefined) mapped.description = scenario.description;
 	if (scenario.dataSetup !== undefined) mapped.dataSetup = scenario.dataSetup;
 	if (scenario.successCriteria !== undefined) mapped.successCriteria = scenario.successCriteria;
 	if (scenario.requires !== undefined) mapped.requires = scenario.requires;
+	if (scenario.seedDataTables !== undefined) mapped.seedDataTables = scenario.seedDataTables;
+	if (scenario.expectations !== undefined) mapped.expectations = scenario.expectations;
+	if (scenario.userTurns !== undefined) mapped.userTurns = scenario.userTurns;
+	if (scenario.sessions !== undefined) mapped.sessions = scenario.sessions;
+	if (scenario.approvals !== undefined) mapped.approvals = scenario.approvals;
 	return mapped;
 }

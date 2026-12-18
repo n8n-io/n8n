@@ -1,10 +1,12 @@
-import type { EventService } from '@/events/event.service';
+import type { SkillImportCounts } from '@n8n/api-types';
+import { type EventService, loginOf } from '@n8n/backend-services';
 
+import { resolveCredentialConflictPolicy } from '../entities/credential/credential-conflict-policy';
+import type { AgentImportOutcome } from '../entities/agent/agent-import.types';
 import type { CredentialBindingRequest } from '../entities/credential/credential.types';
 import type { DataTableImportRequest } from '../entities/data-table/data-table.types';
 import type { TagImportPlan, TagImportRequest } from '../entities/tag/tag.types';
 import type { VariableImportRequest } from '../entities/variable/variable.types';
-import type { PersistedWorkflowOutcome } from '../entities/workflow/workflow-import.types';
 import { VariableParentPolicy } from '../n8n-packages.types';
 import type {
 	ImportContext,
@@ -12,7 +14,7 @@ import type {
 	ImportResult,
 } from '../n8n-packages.types';
 import type { ImportContentResult } from './import-orchestrator';
-import { reconcileVariableSummary } from './import-result';
+import { countImportStatuses, reconcileVariableSummary } from './import-result';
 import type { PackageManifest } from '../spec/manifest.schema';
 
 export interface PackageImportScope {
@@ -28,6 +30,7 @@ export interface PackageImportScope {
 export interface ImportOutcome {
 	result: ImportResult;
 	scopes: PackageImportScope[];
+	agentOutcomes: AgentImportOutcome[];
 }
 
 export function emitPackageImportedEvent(
@@ -36,26 +39,35 @@ export function emitPackageImportedEvent(
 		request: ResolvedImportPackageRequest;
 		manifest: PackageManifest;
 		scopes: PackageImportScope[];
+		/** Skills are written outside the import scopes, so the caller passes the result counts. */
+		skills?: SkillImportCounts;
 	},
 ): void {
-	const { request, manifest, scopes } = params;
+	const { request, manifest, scopes, skills } = params;
 
 	const workflowOutcomes = scopes.flatMap(({ imported }) => imported.workflowOutcomes);
+	const agentOutcomes = scopes.flatMap(({ imported }) => imported.agentOutcomes);
 	const removedWorkflows = scopes.flatMap(({ imported }) => imported.removedWorkflows);
 	const credentialResults = scopes.map(({ imported }) => imported.credentialResult);
 	const importedWorkflows = workflowOutcomes.filter(({ status }) => status !== 'skipped');
-	const countByStatus = (status: PersistedWorkflowOutcome['status']) =>
-		workflowOutcomes.filter((outcome) => outcome.status === status).length;
 	const credentialRequirements = scopes.reduce(
 		(total, { credentialRequest }) => total + (credentialRequest.requirements?.length ?? 0),
 		0,
 	);
 
-	const matchedCredentialIds = credentialResults.flatMap(({ matched, bindings }) =>
-		matched.map((sourceId) => bindings.get(sourceId)!),
+	// One destination credential can be written from several scopes, so count it once.
+	const updatedCredentialIds = new Set(
+		credentialResults.flatMap(({ updated, bindings }) =>
+			updated.map((sourceId) => bindings.get(sourceId)!),
+		),
 	);
-	const createdCredentialIds = credentialResults.flatMap(({ stubbed, bindings }) =>
-		stubbed.map((sourceId) => bindings.get(sourceId)!),
+	// An updated credential matched first, but the import rewrote it, so `updated` wins.
+	const matchedCredentialIds = credentialResults
+		.flatMap(({ matched, bindings }) => matched.map((sourceId) => bindings.get(sourceId)!))
+		.filter((credentialId) => !updatedCredentialIds.has(credentialId));
+	const createdCredentialIds = credentialResults.flatMap(
+		({ stubbed, seeded, incomplete, bindings }) =>
+			[...stubbed, ...seeded, ...incomplete].map((sourceId) => bindings.get(sourceId)!),
 	);
 
 	const dataTablePlans = scopes.map(({ imported }) => imported.dataTablePlan);
@@ -68,6 +80,7 @@ export function emitPackageImportedEvent(
 		(total, plan) => total + plan.creations.length,
 		0,
 	);
+	const dataTablesUpdated = dataTablePlans.reduce((total, plan) => total + plan.updates.length, 0);
 
 	const variableRequirements = scopes.reduce(
 		(total, { variableRequest }) => total + (variableRequest.requirements?.length ?? 0),
@@ -76,7 +89,9 @@ export function emitPackageImportedEvent(
 	// Reconciled once across every scope, by the same helper the API response uses, so a name one
 	// scope stubbed and another found occupied is not also reported as pre-existing.
 	const variableSummary = reconcileVariableSummary({
-		matched: scopes.flatMap(({ imported }) => imported.variablePlan.matched),
+		matched: scopes.flatMap(({ imported }) =>
+			imported.variablePlan.matched.map(({ name }) => name),
+		),
 		missing: scopes.flatMap(({ imported }) =>
 			imported.variablePlan.missing.map(({ name }) => name),
 		),
@@ -104,12 +119,19 @@ export function emitPackageImportedEvent(
 		projectIds: scopes.map(({ context }) => context.projectId),
 		folderId,
 		workflowIds: importedWorkflows.map(({ workflow }) => workflow.id),
+		agentIds: agentOutcomes
+			.filter(({ status }) => status !== 'skipped')
+			.map(({ agent }) => agent.id),
 		options: {
-			workflowConflictPolicy: request.workflowConflictPolicy,
-			workflowIdPolicy: request.workflowIdPolicy,
+			workflowConflictPolicy: request.conflictPolicy,
+			conflictPolicy: request.conflictPolicy,
+			workflowIdPolicy: request.idPolicy,
+			agentIdPolicy: request.idPolicy,
+			agentPublishingPolicy: request.publishingPolicy,
 			credentialMatchingMode: request.credentialMatchingMode,
 			credentialMissingMode: request.credentialMissingMode,
-			workflowPublishingPolicy: request.workflowPublishingPolicy,
+			credentialConflictPolicy: resolveCredentialConflictPolicy(request.credentialConflictPolicy),
+			workflowPublishingPolicy: request.publishingPolicy,
 			missingNodeTypeMode: request.missingNodeTypeMode,
 			projectConflictPolicy: request.projectConflictPolicy,
 			// Settled by the dispatcher before any importer runs, so analytics see what the import
@@ -131,13 +153,12 @@ export function emitPackageImportedEvent(
 		credentialIds: {
 			matched: matchedCredentialIds,
 			created: createdCredentialIds,
-			updated: [],
+			updated: [...updatedCredentialIds],
 		},
 		counts: {
+			agents: countImportStatuses(agentOutcomes),
 			workflows: {
-				created: countByStatus('created'),
-				updated: countByStatus('updated'),
-				skipped: countByStatus('skipped'),
+				...countImportStatuses(workflowOutcomes),
 				// Reconciliation removals, split by what actually happened — a `hard-delete` whose
 				// row could not be dropped yet counts as archived, like the API response reports it.
 				archived: removedWorkflows.filter(({ deletion }) => deletion === 'archived').length,
@@ -149,11 +170,13 @@ export function emitPackageImportedEvent(
 			credentials: {
 				matched: matchedCredentialIds.length,
 				created: createdCredentialIds.length,
+				updated: updatedCredentialIds.size,
 				requirements: credentialRequirements,
 			},
 			dataTables: {
 				matched: dataTablesMatched,
 				created: dataTablesCreated,
+				updated: dataTablesUpdated,
 				requirements: dataTableRequirements,
 			},
 			variables: {
@@ -172,6 +195,8 @@ export function emitPackageImportedEvent(
 				skipped: uniqueTagIds((plan) => plan.dropped),
 				requirements: tagRequirements,
 			},
+			...(skills !== undefined ? { skills } : {}),
 		},
+		...loginOf(request.ctx),
 	});
 }

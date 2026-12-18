@@ -15,6 +15,7 @@ import { isModuleId, repoRoot, ScaffoldError, substitutionsFor } from './scaffol
 
 const NAME = 'my-feature';
 const PACKAGE = '@n8n/frontend-module-my-feature';
+const DESCRIPTOR_IMPORT = `import { MyFeatureModule } from '${PACKAGE}/${NAME}.module';`;
 
 /**
  * The fixture holds a copy of the four real files, not a hand-written imitation of them. Each
@@ -65,15 +66,18 @@ const restoreLine = (root, key, pattern, line) => {
 
 const SDK_PATHS = /^\s*"@n8n\/frontend-module-sdk":/;
 
+/** The shared preset that the `vite.config.ts` of each module calls. */
+const PRESET_DIR = join(repoRoot, 'packages', 'frontend', '@n8n', 'frontend-vite-config');
+
 /**
- * The body of `plugins: [...]` in a generated vite config. A plugin is wired by its call inside
- * this array, not by its import, so the two are asserted apart.
+ * The body of `plugins: [...]` in the preset. A plugin is wired by its call inside this array, not
+ * by its import, so the two are asserted apart.
  */
-const pluginArray = (viteConfig) => {
-	const [, body] = /\n\t\tplugins: \[\n([\s\S]*?)\n\t\t\],\n/.exec(viteConfig) ?? [];
+const pluginArray = (source) => {
+	const [, , body] = /\n(\t+)plugins: \[\n([\s\S]*?)\n\1\],\n/.exec(source) ?? [];
 
 	// A shape change here would silently make every assertion below it vacuous.
-	if (body === undefined) throw new Error('no `plugins: [` array in the generated vite.config.ts');
+	if (body === undefined) throw new Error('no `plugins: [` array in the module preset');
 
 	return body;
 };
@@ -106,8 +110,11 @@ describe('createFrontend', () => {
 			const written = [
 				'package.json',
 				'tsconfig.json',
+				'tsconfig.vite.json',
 				'vite.config.ts',
-				'eslint.config.mjs',
+				'oxlint.config.mts',
+				'vize-lint.config.mjs',
+				'vize-check.config.mjs',
 				'stylelint.config.mjs',
 				'biome.jsonc',
 				'README.md',
@@ -144,19 +151,60 @@ describe('createFrontend', () => {
 			expect(descriptor).toContain('export const MyFeatureModule = defineFrontendModule({');
 		});
 
+		it('lints with Oxlint and Vize, and not with ESLint', () => {
+			scaffold(root);
+			const packageDir = join(root, 'packages', 'modules', NAME, 'frontend');
+			const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
+
+			expect(manifest.scripts.lint).toBe(
+				'oxlint src --quiet && vize lint -c vize-lint.config.mjs "src/**/*.vue"',
+			);
+			for (const dependency of ['@n8n/oxlint-config', 'oxlint', 'oxlint-tsgolint', 'vize']) {
+				expect(Object.keys(manifest.devDependencies)).toContain(dependency);
+			}
+			expect(
+				Object.keys(manifest.devDependencies).filter((name) => name.includes('eslint')),
+			).toEqual([]);
+			expect(existsSync(join(packageDir, 'eslint.config.mjs'))).toBe(false);
+		});
+
+		it('type-checks with Vize and the shared check config, and not with vue-tsc', () => {
+			scaffold(root);
+			const packageDir = join(root, 'packages', 'modules', NAME, 'frontend');
+			const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
+
+			// The second step checks `vite.config.ts`, which the Vize run does not read.
+			expect(manifest.scripts.typecheck).toBe(
+				'vize check -c vize-check.config.mjs && tsc --noEmit -p tsconfig.vite.json',
+			);
+			expect(Object.keys(manifest.devDependencies)).not.toContain('vue-tsc');
+			expect(readFileSync(join(packageDir, 'vize-check.config.mjs'), 'utf8')).toContain(
+				"import { vizeCheckConfig } from '@n8n/oxlint-config/vize-check';",
+			);
+		});
+
 		it('registers the plugins a design-system consumer needs, and declares them', () => {
 			// design-system is consumed from source, so its `~icons/lucide/*` virtual modules and its
 			// `custom/*.svg` components are this package's problem. Without `svgLoader` an `.svg`
 			// import is a data-URI string, which Vue renders as a tag name.
 			//
-			// The call inside `plugins: [...]` is what wires a plugin into Vite, so that is what this
-			// asserts. An earlier version matched the import specifiers instead, and stayed green
-			// when both calls were deleted from the array — an import alone configures nothing.
+			// The generated `vite.config.ts` only calls the shared preset, so the plugins are asserted
+			// in the preset. The call inside `plugins: [...]` is what wires a plugin into Vite. An
+			// earlier version matched the import specifiers instead, and stayed green when both calls
+			// were deleted from the array — an import alone configures nothing.
 			scaffold(root);
 			const packageDir = join(root, 'packages', 'modules', NAME, 'frontend');
 			const viteConfig = readFileSync(join(packageDir, 'vite.config.ts'), 'utf8');
 			const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8'));
-			const registered = pluginArray(viteConfig);
+			const preset = readFileSync(join(PRESET_DIR, 'module.ts'), 'utf8');
+			const presetManifest = JSON.parse(readFileSync(join(PRESET_DIR, 'package.json'), 'utf8'));
+			const registered = pluginArray(preset);
+
+			expect(viteConfig).toMatch(
+				/^import \{ frontendModuleViteConfig \} from '@n8n\/frontend-vite-config\/module';$/m,
+			);
+			expect(viteConfig).toMatch(/^export default frontendModuleViteConfig\(\);$/m);
+			expect(Object.keys(manifest.devDependencies)).toContain('@n8n/frontend-vite-config');
 
 			for (const call of ['vue(', 'icons(', 'svgLoader(']) {
 				expect({ call, inPluginsArray: registered.includes(call) }).toEqual({
@@ -167,16 +215,17 @@ describe('createFrontend', () => {
 
 			// A call needs its import, and the import needs its package: three ways to lose the same
 			// plugin, so all three are checked.
-			for (const specifier of ['unplugin-icons/vite', 'vite-svg-loader']) {
-				expect(viteConfig).toMatch(new RegExp(`^import .* from '${specifier}';$`, 'm'));
+			for (const specifier of ['@vitejs/plugin-vue', 'unplugin-icons/vite', 'vite-svg-loader']) {
+				expect(preset).toMatch(new RegExp(`^import .* from '${specifier}';$`, 'm'));
 			}
-			for (const dependency of ['unplugin-icons', 'vite-svg-loader', '@iconify/json']) {
-				expect(Object.keys(manifest.devDependencies)).toContain(dependency);
+			for (const dependency of ['@vitejs/plugin-vue', 'unplugin-icons', 'vite-svg-loader']) {
+				expect(Object.keys(presetManifest.dependencies)).toContain(dependency);
 			}
 
 			// `autoInstall: false` keeps a test run off the network, so the collection has to be the
-			// `@iconify/json` dependency asserted above.
+			// `@iconify/json` dependency of the module.
 			expect(registered).toContain('autoInstall: false');
+			expect(Object.keys(manifest.devDependencies)).toContain('@iconify/json');
 
 			// The generated test is the behavioural half of this guarantee: it renders one icon of
 			// each kind in the module's own suite, which is the only place a real Vite graph exists.
@@ -204,7 +253,7 @@ describe('createFrontend', () => {
 			expect(Object.keys(manifest.devDependencies)).toContain('@n8n/stylelint-config');
 			expect(Object.keys(manifest.devDependencies)).toContain('stylelint');
 			expect(readFileSync(join(packageDir, 'stylelint.config.mjs'), 'utf8')).toContain(
-				'@n8n/stylelint-config/base',
+				'@n8n/stylelint-config/frontend',
 			);
 		});
 
@@ -228,8 +277,36 @@ describe('createFrontend', () => {
 			expect(read(root, 'editorUiTsconfig')).toContain(
 				`"${PACKAGE}/*": ["../../modules/${NAME}/frontend/src/*"],`,
 			);
-			expect(read(root, 'manifest')).toContain(`import { MyFeatureModule } from '${PACKAGE}';`);
+			expect(read(root, 'manifest')).toContain(DESCRIPTOR_IMPORT);
+			expect(read(root, 'manifest')).not.toContain(`'${PACKAGE}'`);
 			expect(read(root, 'manifest')).toMatch(/\tMyFeatureModule,\n\];/);
+		});
+
+		it('exports the descriptor subpath that the manifest imports', () => {
+			scaffold(root);
+
+			// The manifest imports the descriptor from this subpath, not from the barrel. The barrel
+			// would pull the whole module into the boot chunk.
+			const { exports } = JSON.parse(
+				readFileSync(join(root, 'packages', 'modules', NAME, 'frontend', 'package.json'), 'utf8'),
+			);
+
+			expect(exports).toEqual({
+				'.': './src/index.ts',
+				[`./${NAME}.module`]: `./src/${NAME}.module.ts`,
+			});
+		});
+
+		it('registers a module whose id starts with the id of a registered module', () => {
+			scaffold(root, `${NAME}-extra`);
+
+			const { edits } = scaffold(root);
+
+			expect(edits.map((edit) => edit.note)).toContain(
+				'editor-ui/src/app/modules.manifest.ts (registration)',
+			);
+			expect(read(root, 'manifest')).toContain(DESCRIPTOR_IMPORT);
+			expect(scaffold(root, `${NAME}-extra`).edits).toEqual([]);
 		});
 
 		it('puts the entry inside the modulePackages array while the array is empty', () => {
@@ -398,6 +475,25 @@ describe('createFrontend', () => {
 			const { edits } = scaffold(root);
 
 			expect(edits).toEqual([]);
+		});
+
+		it('accepts a module the shell binds from the barrel of this package', () => {
+			// A manifest line written by hand, or on a branch from before the descriptor subpath.
+			scaffold(root);
+			const manifest = registrationFiles(root).manifest;
+			writeFileSync(
+				manifest,
+				readFileSync(manifest, 'utf8').replace(
+					DESCRIPTOR_IMPORT,
+					`import { MyFeatureModule } from '${PACKAGE}';`,
+				),
+			);
+			const before = readAll(root);
+
+			const { edits } = scaffold(root);
+
+			expect(edits).toEqual([]);
+			expect(readAll(root)).toEqual(before);
 		});
 
 		it('rejects an id whose name a sibling id would share', () => {

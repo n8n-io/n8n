@@ -8,18 +8,18 @@ import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import {
 	N8nButton,
 	N8nDialog,
+	N8nDialogBody,
 	N8nDialogFooter,
+	N8nCombobox,
 	N8nFormInput,
-	N8nIcon,
 	N8nInputLabel,
-	N8nOption,
-	N8nSelect,
 	N8nText,
+	type IconOrEmoji,
 } from '@n8n/design-system';
-import type { IconOrEmoji } from '@n8n/design-system';
 import { useUsersStore } from '@n8n/stores/users.store';
 import type { Rule, RuleGroup } from '@/Interface';
 
+import type { PreferenceExample } from '@/experiments/preferencesEmptyState/preferenceExamples';
 import { DEFAULT_PROJECT_ICON } from '@/features/collaboration/projects/projects.constants';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 
@@ -32,6 +32,7 @@ import {
 	preferenceAudience,
 	preferenceScope,
 	preferenceUserName,
+	preferenceWriteRejectionReason,
 	toPreferencePermissions,
 } from '../context.utils';
 
@@ -39,6 +40,7 @@ import {
 const props = defineProps<{
 	open: boolean;
 	preference: Preference | null;
+	example?: PreferenceExample;
 }>();
 
 const emit = defineEmits<{
@@ -89,14 +91,17 @@ function initialScopeValue() {
 
 const initialScope = ref(initialScopeValue());
 
+const expectedUpdatedAt = ref(preference.value?.updatedAt);
+
 const form = reactive({
 	content: preference.value?.content ?? '',
 	scope: initialScope.value,
 });
 
 function resetForm() {
+	expectedUpdatedAt.value = preference.value?.updatedAt;
 	initialScope.value = initialScopeValue();
-	form.content = preference.value?.content ?? '';
+	form.content = preference.value?.content ?? props.example?.content ?? '';
 	form.scope = initialScope.value;
 	contentValid.value = false;
 }
@@ -195,10 +200,17 @@ const scopeOptions = computed<ScopeOption[]>(() => {
 	);
 });
 
-const selectedIcon = computed<IconOrEmoji>(
-	() =>
-		scopeOptions.value.find((option) => option.value === form.scope)?.icon ?? DEFAULT_PROJECT_ICON,
+const scopeItems = computed(() =>
+	scopeOptions.value.map((option) => ({
+		value: option.value,
+		label: option.label,
+		icon: option.icon,
+	})),
 );
+
+function onScopeSelect(value: string | string[] | undefined) {
+	if (typeof value === 'string') form.scope = value;
+}
 
 const modalTitle = computed(() =>
 	mode.value === 'new'
@@ -213,7 +225,15 @@ function parseScope(): {
 	projectId: string | null;
 	userId: string | null;
 } {
-	if (form.scope === USER_SCOPE_VALUE) return { scope: 'user', projectId: null, userId: null };
+	if (form.scope === USER_SCOPE_VALUE) {
+		// A create targets the caller by default. An edit must name its owner, or the
+		// server refuses it, so the caller's own id travels on an edit.
+		return {
+			scope: 'user',
+			projectId: null,
+			userId: mode.value === 'edit' ? (currentUserId.value ?? null) : null,
+		};
+	}
 	if (form.scope === INSTANCE_SCOPE_VALUE) {
 		return { scope: 'instance', projectId: null, userId: null };
 	}
@@ -237,7 +257,7 @@ async function handleSubmit() {
 
 	const { scope, projectId, userId } = parseScope();
 	const content = trimmedContent.value;
-	// The owner travels only when it is not the caller.
+	// The owner travels on every user-scope edit, and on a create only when it is not the caller.
 	const payload = { content, scope, projectId, ...(userId ? { userId } : {}) };
 
 	try {
@@ -248,18 +268,31 @@ async function handleSubmit() {
 				scope_type: scope,
 				text_length: content.length,
 				...(projectId ? { project_id: projectId } : {}),
+				...(props.example ? { example_id: props.example.id } : {}),
 			});
 		} else if (preference.value) {
-			await contextStore.updatePreference(preference.value.id, payload);
+			await contextStore.updatePreference(preference.value.id, {
+				...payload,
+				expectedUpdatedAt: expectedUpdatedAt.value,
+			});
 			telemetry.track(TELEMETRY_EVENT.CONTEXT.USER_UPDATED_PREFERENCE, {
 				scope_type: scope,
 				text_length: content.length,
 				scope_changed: form.scope !== initialScope.value,
 				...(projectId ? { project_id: projectId } : {}),
+				surface: 'ui',
 			});
 		}
 		if (token === openToken) emit('saved');
 	} catch (error) {
+		// A refused save from the settings page reports the same reasons an assistant write does,
+		// so the cap, the duplicate check and a missing right are visible on every surface.
+		telemetry.track(TELEMETRY_EVENT.CONTEXT.PREFERENCE_WRITE_REJECTED, {
+			surface: 'ui',
+			reason: preferenceWriteRejectionReason(error),
+			scope_type: scope,
+			text_length: content.length,
+		});
 		showError(error, i18n.baseText('settings.context.preferences.error.save'));
 	} finally {
 		loading.value = false;
@@ -272,6 +305,12 @@ watch(
 		if (!open) return;
 		openToken += 1;
 		resetForm();
+		// The open, not the save: an open with no save that follows is an abandoned edit.
+		telemetry.track(TELEMETRY_EVENT.CONTEXT.USER_OPENED_PREFERENCE_MODAL, {
+			mode: mode.value,
+			...(preference.value ? { scope_type: preferenceScope(preference.value) } : {}),
+			...(props.example ? { example_id: props.example.id } : {}),
+		});
 		void projectsStore.getMyProjects();
 	},
 	{ immediate: true },
@@ -282,12 +321,17 @@ watch(
 	<N8nDialog
 		:open="open"
 		:header="modalTitle"
-		size="medium"
+		:description="
+			example
+				? i18n.baseText('experiments.preferencesEmptyState.examples.modalDescription')
+				: undefined
+		"
+		size="xlarge"
 		:disable-outside-pointer-events="true"
 		data-test-id="preference-modal"
 		@update:open="emit('update:open', $event)"
 	>
-		<div :class="$style.form">
+		<N8nDialogBody :class="$style.form">
 			<N8nFormInput
 				v-model="form.content"
 				name="content"
@@ -296,7 +340,7 @@ watch(
 				required
 				:label="i18n.baseText('settings.context.preferences.modal.text.label')"
 				:placeholder="i18n.baseText('settings.context.preferences.modal.text.placeholder')"
-				:autosize="{ minRows: 3, maxRows: 8 }"
+				:autosize="{ minRows: 6, maxRows: 16 }"
 				:maxlength="PREFERENCE_TEXT_MAX_LENGTH"
 				:validate-on-blur="false"
 				:validation-rules="contentValidationRules"
@@ -316,39 +360,19 @@ watch(
 				:label="i18n.baseText('settings.context.preferences.modal.scope.label')"
 				color="text-dark"
 			>
-				<N8nSelect
-					v-model="form.scope"
-					size="large"
-					filterable
+				<N8nCombobox
+					:model-value="form.scope"
+					:items="scopeItems"
+					:aria-label="i18n.baseText('settings.context.preferences.modal.scope.label')"
 					:teleported="false"
 					data-test-id="preference-modal-scope-select"
-				>
-					<template #prefix>
-						<N8nText v-if="selectedIcon.type === 'emoji'" :class="$style.emoji">{{
-							selectedIcon.value
-						}}</N8nText>
-						<N8nIcon v-else :icon="selectedIcon.value" />
-					</template>
-					<N8nOption
-						v-for="option in scopeOptions"
-						:key="option.value"
-						:value="option.value"
-						:label="option.label"
-					>
-						<div :class="$style.optionContent">
-							<N8nText v-if="option.icon.type === 'emoji'" :class="$style.emoji">{{
-								option.icon.value
-							}}</N8nText>
-							<N8nIcon v-else :icon="option.icon.value" />
-							<span>{{ option.label }}</span>
-						</div>
-					</N8nOption>
-				</N8nSelect>
+					@update:model-value="onScopeSelect"
+				/>
 			</N8nInputLabel>
-		</div>
+		</N8nDialogBody>
 		<N8nDialogFooter>
 			<N8nButton
-				variant="subtle"
+				variant="outline"
 				:label="i18n.baseText('settings.context.preferences.modal.cancel')"
 				data-test-id="preference-modal-cancel-button"
 				@click="closeModal"
@@ -369,21 +393,10 @@ watch(
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--sm);
-	padding: var(--spacing--sm) 0;
 }
 
 .counter {
 	align-self: flex-end;
 	margin-top: calc(-1 * var(--spacing--xs));
-}
-
-.optionContent {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-}
-
-.emoji {
-	line-height: 1;
 }
 </style>

@@ -11,24 +11,25 @@ import {
 
 import { useDataTableStore } from '@/features/core/dataTable/dataTable.store';
 import type { DataTable } from '@/features/core/dataTable/dataTable.types';
-import type { IUser, UserAction } from '@n8n/design-system';
+import { type ActionDropdownItem, N8nActionDropdown } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 import { escapeHtml } from '@/app/utils/htmlUtils';
+import { getProtectedInstanceTooltip } from '@/features/integrations/sourceControl.ee/sourceControl.utils';
 
-import { N8nActionToggle } from '@n8n/design-system';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import DownloadDataTableModal from './DownloadDataTableModal.vue';
 import ImportCsvModal from './ImportCsvModal.vue';
 type Props = {
 	dataTable: DataTable;
-	isReadOnly?: boolean;
+	/** Locks rename and delete, for example on a protected instance. Row actions stay available. */
+	schemaReadOnly?: boolean;
 	location: 'card' | 'breadcrumbs';
 };
 
 const props = withDefaults(defineProps<Props>(), {
-	isReadOnly: false,
+	schemaReadOnly: false,
 });
 
 const emit = defineEmits<{
@@ -54,36 +55,39 @@ const telemetry = useTelemetry();
 const downloadModalKey = computed(() => `${DOWNLOAD_DATA_TABLE_MODAL_KEY}-${props.dataTable.id}`);
 const importCsvModalKey = computed(() => `${IMPORT_CSV_MODAL_KEY}-${props.dataTable.id}`);
 
-const actions = computed<Array<UserAction<IUser>>>(() => {
-	const availableActions = [
+const actions = computed<Array<ActionDropdownItem<string>>>(() => {
+	const schemaReadOnlyTooltip = props.schemaReadOnly ? getProtectedInstanceTooltip() : undefined;
+	const availableActions: Array<ActionDropdownItem<string>> = [
 		{
 			label: i18n.baseText('dataTable.importCsv'),
-			value: DATA_TABLE_CARD_ACTIONS.IMPORT_CSV,
-			disabled: !dataTableStore.projectPermissions.dataTable.writeRow || props.isReadOnly,
+			id: DATA_TABLE_CARD_ACTIONS.IMPORT_CSV,
+			disabled: !dataTableStore.projectPermissions.dataTable.writeRow,
 		},
 		{
 			label: i18n.baseText('dataTable.download.csv'),
-			value: DATA_TABLE_CARD_ACTIONS.DOWNLOAD_CSV,
+			id: DATA_TABLE_CARD_ACTIONS.DOWNLOAD_CSV,
 			disabled: !dataTableStore.projectPermissions.dataTable.readRow,
 		},
 		{
 			label: favoritesStore.isFavorite(props.dataTable.id, 'dataTable')
 				? i18n.baseText('favorites.remove')
 				: i18n.baseText('favorites.add'),
-			value: DATA_TABLE_CARD_ACTIONS.FAVORITE,
+			id: DATA_TABLE_CARD_ACTIONS.FAVORITE,
 			disabled: false,
 		},
 		{
 			label: i18n.baseText('generic.delete'),
-			value: DATA_TABLE_CARD_ACTIONS.DELETE,
-			disabled: !dataTableStore.projectPermissions.dataTable.delete || props.isReadOnly,
+			id: DATA_TABLE_CARD_ACTIONS.DELETE,
+			disabled: !dataTableStore.projectPermissions.dataTable.delete || props.schemaReadOnly,
+			tooltip: schemaReadOnlyTooltip,
 		},
 	];
 	if (props.location === 'breadcrumbs') {
 		availableActions.unshift({
 			label: i18n.baseText('generic.rename'),
-			value: DATA_TABLE_CARD_ACTIONS.RENAME,
-			disabled: !dataTableStore.projectPermissions.dataTable.update || props.isReadOnly,
+			id: DATA_TABLE_CARD_ACTIONS.RENAME,
+			disabled: !dataTableStore.projectPermissions.dataTable.update || props.schemaReadOnly,
+			tooltip: schemaReadOnlyTooltip,
 		});
 	}
 	return availableActions;
@@ -172,12 +176,9 @@ const deleteDataTable = async () => {
 </script>
 <template>
 	<div>
-		<N8nActionToggle
-			:actions="actions"
-			theme="dark"
-			data-test-id="data-table-card-actions"
-			@action="onAction"
-		/>
+		<span data-test-id="data-table-card-actions" @click.stop.prevent>
+			<N8nActionDropdown :items="actions" placement="bottom-end" @select="onAction" />
+		</span>
 		<DownloadDataTableModal
 			:modal-name="downloadModalKey"
 			:data-table-name="dataTable.name"

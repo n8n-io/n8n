@@ -7,7 +7,7 @@ import type {
 	INodeTypeDescription,
 	IVersionedNodeType,
 } from 'n8n-workflow';
-import { deepCopy } from 'n8n-workflow';
+import { deepCopy, jsonParse } from 'n8n-workflow';
 import * as fs from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
 
@@ -18,7 +18,8 @@ const mockFs = mock(fs);
 const mockFsPromises = mock(fsPromises);
 
 vi.mock('fast-glob', () => ({
-	default: async (pattern: string) => {
+	default: async (pattern: string | string[]) => {
+		if (Array.isArray(pattern)) return [];
 		return pattern.endsWith('.node.js')
 			? ['dist/Node1/Node1.node.js', 'dist/Node2/Node2.node.js']
 			: ['dist/Credential1.js'];
@@ -678,6 +679,19 @@ describe('DirectoryLoader', () => {
 			expect(serialized.authenticate).toEqual({});
 		});
 
+		it('keeps a function-based credential test discoverable in serialized metadata', () => {
+			const loader = new CustomDirectoryLoader(directory);
+			const test = vi.fn();
+			mockCredential1.test = test;
+
+			loader.loadCredentialFromFile('dist/Credential1.js');
+
+			const serialized = jsonParse<ICredentialType>(JSON.stringify(loader.types.credentials[0]));
+			expect(serialized.test).toEqual({});
+			expect(loader.getCredential('credential1').type.test).toBe(test);
+			expect(test).not.toHaveBeenCalled();
+		});
+
 		it('should store credential extends and supported nodes info', () => {
 			const loader = new CustomDirectoryLoader(directory);
 			const filePath = 'dist/Credential1.js';
@@ -944,6 +958,24 @@ describe('DirectoryLoader', () => {
 			});
 
 			expect(() => loader.loadNodeFromFile(filePath)).toThrow('Class could not be found');
+		});
+
+		it('should keep the original TypeError when the node module fails to load', () => {
+			const loader = new CustomDirectoryLoader(directory);
+			const filePath = 'dist/BrokenNode/BrokenNode.node.js';
+			const loadError = new TypeError("Cannot read properties of undefined (reading 'cache')");
+
+			vi.spyOn(classLoader, 'loadClassInIsolation').mockImplementationOnce(() => {
+				throw loadError;
+			});
+
+			expect(() => loader.loadNodeFromFile(filePath)).toThrow(
+				expect.objectContaining({
+					message: 'Class could not be found. Please check if the class is named correctly.',
+					description: loadError.message,
+					cause: loadError,
+				}),
+			);
 		});
 	});
 

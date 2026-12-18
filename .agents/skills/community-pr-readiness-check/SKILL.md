@@ -3,7 +3,7 @@ name: n8n:community-pr-readiness-check
 description: >-
   Checks if a community pull request is ready for human review. Verifies CLA
   signature, PR title format, description completeness, test coverage, and
-  cubic-dev-ai issues, then triages to the right Linear team or recommends a
+  DevHub Reviews issues, then triages to the right Linear team or recommends a
   close. Use when given a PR number or branch name to review, or when the user
   says /community-pr-readiness-check, or asks to check if a PR is ready for
   review.
@@ -80,9 +80,9 @@ Only one of those `triage:*` labels will actually be present; `--remove-label` e
 ### Also fetch (in parallel)
 
 ```bash
-# cubic-dev-ai PR review comments (for check E)
+# DevHub Reviews PR review comments (for check E)
 gh api --paginate "repos/n8n-io/n8n/pulls/<number>/comments" \
-  --jq '.[] | select(.user.login == "cubic-dev-ai[bot]") | {body: .body, path: .path}'
+  --jq '.[] | select(.user.login == "n8n-devhub[bot]") | {body: .body, path: .path}'
 
 # n8n-assistant issue comments (for the Linear ticket reference)
 gh api --paginate "repos/n8n-io/n8n/issues/<number>/comments" \
@@ -105,15 +105,15 @@ Run when `AutoReject` is `null`. Full rules for each in `reference/checks.md`:
 
 - **A. CLA** — `cla-signed` label present.
 - **B. Title** — matches the conventional-commit regex. Authoritative rules in `.github/pull_request_title_conventions.md`.
-- **C. Description** — every section heading and checklist item from `.github/pull_request_template.md` is present in the PR body. The template is read at check time, so changes to it propagate automatically.
+- **C. Description** — every section heading from `.github/pull_request_template.md` is present in the PR body, and the Summary has content. The template is read at check time, so changes to it propagate automatically.
 - **D. Tests** — source logic changes have matching test files (a `fix` needs a regression test covering the bug). Skip for `docs/ci/chore/build` PRs.
-- **E. cubic-dev-ai** — no unresolved comments (resolved = "Addressed in commit" marker).
+- **E. DevHub Reviews** — no unresolved review comments from `n8n-devhub[bot]`.
 - **F. Linked issue or forum discussion** — `fix` PRs link a GitHub issue; `feat`/`refactor`/`perf` PRs link an issue or `community.n8n.io` topic. Skip for `docs/ci/chore/build/test`.
 - **G. Size** — sum of per-file `additions` in `files` (skipping lockfiles/generated) ≤ 1000 and one logical change; sets `Oversized`.
 
 ## Step 4 — Identify the responsible team
 
-Run `node .github/scripts/owners.mjs` against the changed file list and map the winning GitHub team to a Linear team. Full mapping table, sub-agent fallback procedure, and label rules: see `reference/teams.md`.
+Run `node .github/scripts/owners/owners.mjs` against the changed file list and map the winning GitHub team to a Linear team. Full mapping table, sub-agent fallback procedure, and label rules: see `reference/teams.md`.
 
 ## Step 5 — Extract the Linear ticket
 
@@ -167,14 +167,14 @@ Also inspect the matched Linear issue ticket (from the search above) for an alre
     "Description": <bool>,
     "TestsNeeded": <bool>,
     "TestsIncluded": <bool>,
-    "CubicIssues": <true if unresolved cubic issues exist, false otherwise>,
+    "DevHubReviewIssues": <true if unresolved DevHub Reviews issues exist, false otherwise>,
     "LinkedIssueOrDiscussion": <true if the §1 issue/forum link is present or the type is skipped>,
     "Oversized": <true if the filtered per-file additions sum > 1000 and the work is separable>
   }
 }
 ```
 
-`readyForReview` is `true` only when: `AutoReject` is `null`; `CLA`, `Title`, `Description`, and `LinkedIssueOrDiscussion` are all `true`; `CubicIssues` and `Oversized` are both `false`; and either `TestsNeeded` is `false` or `TestsIncluded` is `true`. If `AutoReject` is set, `readyForReview` is always `false`.
+`readyForReview` is `true` only when: `AutoReject` is `null`; `CLA`, `Title`, `Description`, and `LinkedIssueOrDiscussion` are all `true`; `DevHubReviewIssues` and `Oversized` are both `false`; and either `TestsNeeded` is `false` or `TestsIncluded` is `true`. If `AutoReject` is set, `readyForReview` is always `false`.
 
 Emit the JSON first, then take the appropriate action path below.
 
@@ -208,7 +208,7 @@ A title issue is **minor** if it can be repaired by a deterministic transformati
 - Trailing period.
 - Mixed case `revert:` requiring lowercase (no change needed, just flag).
 
-If the *only* failing check is `Title` (or `Title` + `CubicIssues`) and the issue is minor, propose the fix and ask `Apply proposed / Edit before applying / Skip`. Apply with:
+If the *only* failing check is `Title` (or `Title` + `DevHubReviewIssues`) and the issue is minor, propose the fix and ask `Apply proposed / Edit before applying / Skip`. Apply with:
 
 ```bash
 gh pr edit <number> --repo n8n-io/n8n --title "<new title>"

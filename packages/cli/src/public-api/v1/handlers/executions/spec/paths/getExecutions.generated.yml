@@ -2,7 +2,10 @@ operationId: getExecutions
 tags:
   - Executions
 summary: Retrieve all executions
-description: Retrieve all executions from your instance.
+description: |-
+  Retrieve all executions from your instance.
+
+  Requires the `execution:list` API key scope.
 x-required-scope: execution:list
 parameters:
   - $ref: ../../../../shared/spec/parameters/limit.yml
@@ -13,8 +16,9 @@ parameters:
         - 'true'
         - 'false'
       default: 'false'
-      description: Whether or not to include the execution's detailed data.
+      description: Whether or not to include the execution's detailed data
     required: false
+    description: Whether or not to include the execution's detailed data
     name: includeData
     in: query
   - schema:
@@ -25,6 +29,7 @@ parameters:
       default: 'false'
       description: Whether to return the full execution data even if it exceeds the configured size limit (EXECUTIONS_DATA_MAX_DISPLAY_SIZE). Oversized executions are otherwise returned without their data.
     required: false
+    description: Whether to return the full execution data even if it exceeds the configured size limit (EXECUTIONS_DATA_MAX_DISPLAY_SIZE). Oversized executions are otherwise returned without their data.
     name: ignoreDataSizeLimit
     in: query
   - schema:
@@ -32,8 +37,9 @@ parameters:
       enum:
         - 'true'
         - 'false'
-      description: Controls execution data redaction. When `true`, execution output data is always redacted. When `false`, requests unredacted (revealed) data — requires the `execution:reveal` scope. When omitted, follows the workflow redaction policy.
+      description: Whether to redact execution data. When `true`, execution output data is always redacted. When `false`, requests unredacted (revealed) data — requires the `execution:reveal` scope. When omitted, follows the workflow redaction policy.
     required: false
+    description: Whether to redact execution data. When `true`, execution output data is always redacted. When `false`, requests unredacted (revealed) data — requires the `execution:reveal` scope. When omitted, follows the workflow redaction policy.
     name: redactExecutionData
     in: query
   - schema:
@@ -47,15 +53,17 @@ parameters:
         - success
         - unknown
         - waiting
-      description: Status to filter the executions by.
+      description: Status to filter the executions by
     required: false
+    description: Status to filter the executions by
     name: status
     in: query
   - schema:
       type: string
-      description: Workflow to filter the executions by.
+      description: Workflow to filter the executions by
       example: '1000'
     required: false
+    description: Workflow to filter the executions by
     name: workflowId
     in: query
   - schema:
@@ -67,22 +75,21 @@ parameters:
   - schema:
       type: string
       format: date-time
-      description: Only return executions that started after this time.
+      description: Only return executions that started after this time
       example: 2024-01-01T00:00:00.000Z
     required: false
+    description: Only return executions that started after this time
     name: startedAfter
     in: query
   - schema:
       type: string
       format: date-time
-      description: Only return executions that started before this time.
+      description: Only return executions that started before this time
       example: 2024-12-31T23:59:59.999Z
     required: false
+    description: Only return executions that started before this time
     name: startedBefore
     in: query
-x-eov-operation-id: unreachable
-x-eov-operation-handler: v1/handlers/decorator-routed.handler
-x-decorator-routed: true
 responses:
   '200':
     description: Operation successful.
@@ -101,9 +108,9 @@ responses:
                     example: '1000'
                   finished:
                     type: boolean
-                    description: Whether the execution ran to completion. Use `status` instead.
                     example: true
                     deprecated: true
+                    description: Whether the execution ran to completion. Use `status` instead.
                   mode:
                     type: string
                     enum:
@@ -159,12 +166,12 @@ responses:
                     description: The time at which a waiting execution resumes.
                   storedAt:
                     type: string
-                    description: Where the execution data is stored.
                     enum:
                       - db
                       - fs
                       - s3
                       - az
+                    description: Where the execution data is stored.
                   jsonSizeBytes:
                     type: number
                     description: Size of the stored execution data in bytes. 0 means unknown.
@@ -175,8 +182,8 @@ responses:
                     description: ID of the workflow version this execution ran.
                   data:
                     type: object
-                    description: Detailed execution data. Only included when `includeData` is `true`.
                     additionalProperties: true
+                    description: Detailed execution data. Only included when `includeData` is `true`.
                     properties:
                       redactionInfo:
                         type: object
@@ -194,13 +201,13 @@ responses:
                             description: Whether the current user has permission to reveal the redacted data.
                   workflowData:
                     type: object
-                    description: The workflow as it was saved when the execution ran. Only included when `includeData` is `true`. Older executions carry more fields than newer ones.
                     additionalProperties: true
+                    description: The workflow as it was saved when the execution ran. Only included when `includeData` is `true`. Older executions carry more fields than newer ones.
                   customData:
                     type: object
-                    description: Execution metadata set by the workflow. Only included when `includeData` is `true`.
                     additionalProperties:
                       type: string
+                    description: Execution metadata set by the workflow. Only included when `includeData` is `true`.
                   dataTooLargeToDisplay:
                     type: boolean
                     description: Present and true when the execution data was larger than `EXECUTIONS_DATA_MAX_DISPLAY_SIZE`. `data` is then empty and `jsonSizeBytes` holds the real size. Use `ignoreDataSizeLimit` to read it anyway.
@@ -231,3 +238,5 @@ responses:
     $ref: ../../../../shared/spec/responses/forbidden.yml
   '404':
     $ref: ../../../../shared/spec/responses/notFound.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

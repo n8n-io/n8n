@@ -1,4 +1,4 @@
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
+import { BadRequestError } from '@n8n/errors';
 
 import { streamToBuffer } from '../../__tests__/utils/tar-support';
 import { TarPackageReader, type TarReaderLimits } from '../tar/tar-package-reader';
@@ -27,7 +27,6 @@ describe('TarPackageReader', () => {
 		it('round-trips manifest and workflow files written by TarPackageWriter', async () => {
 			const manifest = {
 				packageFormatVersion: '1',
-				exportedAt: '2026-05-18T12:00:00.000Z',
 				sourceN8nVersion: '1.0.0',
 				sourceId: 'instance-abc',
 				workflows: [{ id: 'wf-abc', name: 'My workflow', target: 'workflows/my-workflow-abc' }],
@@ -248,6 +247,25 @@ describe('TarPackageReader', () => {
 			});
 
 			await expect(reader.readManifest()).rejects.toThrow(/too many entries/i);
+		});
+
+		it('accepts packages at the exact entry-count, entry-size, and total-size limits', async () => {
+			const manifest = '{"v":1}';
+			const workflow = '{"a":1}';
+			const buffer = buildRawTar([
+				{ path: 'workflows/', type: 'Directory' },
+				{ path: 'manifest.json', content: manifest },
+				{ path: 'workflows/a.json', content: workflow },
+			]);
+			const reader = new TarPackageReader(buffer, {
+				...DEFAULT_LIMITS,
+				maxEntries: 3,
+				maxEntryBytes: manifest.length,
+				maxUncompressedBytes: manifest.length + workflow.length,
+			});
+
+			await expect(reader.readManifest()).resolves.toEqual({ v: 1 });
+			await expect(reader.readFile('workflows/a.json')).resolves.toEqual(Buffer.from(workflow));
 		});
 	});
 

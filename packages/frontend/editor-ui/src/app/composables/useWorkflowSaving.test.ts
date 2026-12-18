@@ -1,7 +1,8 @@
 import { computed, defineComponent, h, nextTick, provide } from 'vue';
-import { mount } from '@vue/test-utils';
+import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { useUIStore } from '@/app/stores/ui.store';
-import { AutoSaveState, DEBOUNCE_TIME, MODAL_CANCEL, MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { AutoSaveState, DEBOUNCE_TIME, MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	EditorEnabledFeaturesKey,
 	WorkflowIdKey,
@@ -46,6 +47,8 @@ function setDocumentStoreActive(workflowId: string) {
 	});
 }
 
+vi.mock('@n8n/rest-api-client/api/npsSurvey');
+
 const modalConfirmSpy = vi.fn();
 
 vi.mock('@/app/composables/useMessage', () => {
@@ -57,6 +60,15 @@ vi.mock('@/app/composables/useMessage', () => {
 });
 
 const showMessageSpy = vi.hoisted(() => vi.fn());
+const showPolicyViolationToastSpy = vi.hoisted(() => vi.fn());
+const closePolicyViolationToastSpy = vi.hoisted(() => vi.fn());
+
+vi.mock('@/app/composables/usePolicyViolationToast', () => ({
+	usePolicyViolationToast: () => ({
+		showPolicyViolationToast: showPolicyViolationToastSpy,
+		closePolicyViolationToast: closePolicyViolationToastSpy,
+	}),
+}));
 
 vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({
@@ -67,7 +79,8 @@ vi.mock('@n8n/composables/useToast', () => ({
 	}),
 }));
 
-vi.mock('@n8n/permissions', () => ({
+vi.mock('@n8n/permissions', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/permissions')>()),
 	getResourcePermissions: () => ({
 		workflow: { update: true },
 	}),
@@ -133,11 +146,16 @@ describe('useWorkflowSaving', () => {
 	let backendConnectionStore: ReturnType<typeof useBackendConnectionStore>;
 
 	afterEach(() => {
+		vi.useRealTimers();
 		vi.clearAllMocks();
 		mockRoute.params = {};
 	});
 
+	enableAutoUnmount(afterEach);
+
 	beforeEach(() => {
+		// A real autosave timer can restore an earlier test's active Pinia when it fires.
+		vi.useFakeTimers();
 		setActivePinia(createTestingPinia({ stubActions: false }));
 
 		workflowsStore = mockedStore(useWorkflowsStore);
@@ -174,7 +192,7 @@ describe('useWorkflowSaving', () => {
 	}
 
 	describe('promptSaveUnsavedWorkflowChanges', () => {
-		it('should prompt the user to save changes and proceed if confirmed', async () => {
+		it('saves confirmed changes and leaves the survey for the next workflow edit', async () => {
 			const workflow = createTestWorkflow({
 				id: 'w0',
 				nodes: [createTestNode({ type: CHAT_TRIGGER_NODE_TYPE, disabled: false })],
@@ -203,7 +221,7 @@ describe('useWorkflowSaving', () => {
 			uiStore.markStateDirty();
 
 			const npsSurveyStore = useNpsSurveyStore();
-			vi.spyOn(npsSurveyStore, 'showNpsSurveyIfPossible').mockResolvedValue();
+			npsSurveyStore.shouldShowNpsSurveyNext = true;
 
 			// Mock message.confirm
 			modalConfirmSpy.mockResolvedValue(MODAL_CONFIRM);
@@ -225,7 +243,7 @@ describe('useWorkflowSaving', () => {
 			await promptSaveUnsavedWorkflowChanges(next, { confirm, cancel });
 
 			expect(modalConfirmSpy).toHaveBeenCalled();
-			expect(npsSurveyStore.showNpsSurveyIfPossible).toHaveBeenCalled();
+			expect(npsSurveyStore.shouldShowNpsSurveyNext).toBe(true);
 			expect(uiStore.stateIsDirty).toEqual(false);
 
 			expect(confirm).toHaveBeenCalled();
@@ -441,6 +459,34 @@ describe('useWorkflowSaving', () => {
 	});
 
 	describe('saveAsNewWorkflow', () => {
+		it('strips empty groups when creating a duplicate with the feature disabled', async () => {
+			const workflow = getDuplicateTestWorkflow();
+			workflow.nodes = [
+				createTestNode({
+					id: 'anchor',
+					name: 'Empty group anchor',
+					type: 'n8n-nodes-base.noOp',
+					parameters: { emptyGroupAnchor: true },
+				}),
+			];
+			workflow.nodeGroups = [{ id: 'group', name: 'Group 2', nodeIds: ['anchor'] }];
+			const created = createTestWorkflow({ id: 'new-wf-id' });
+			const createNewWorkflowSpy = vi
+				.spyOn(workflowsStore, 'createNewWorkflow')
+				.mockResolvedValue(created);
+
+			const { saveAsNewWorkflow } = useWorkflowSaving({ router });
+			await saveAsNewWorkflow({
+				name: workflow.name,
+				data: workflow,
+				stripEmptyCanvasGroups: true,
+			});
+
+			expect(createNewWorkflowSpy).toHaveBeenCalledWith(
+				expect.objectContaining({ nodes: [], nodeGroups: undefined }),
+			);
+		});
+
 		it('syncs backend-seeded settings (e.g. availableInMCP) into the document after create', async () => {
 			const workflow = getDuplicateTestWorkflow();
 			const created = createTestWorkflow({
@@ -832,6 +878,62 @@ describe('useWorkflowSaving', () => {
 			);
 		});
 
+		it('should send the engine type from the document settings', async () => {
+			const workflow = createTestWorkflow({
+				id: 'w-engine',
+				nodes: [createTestNode({ type: CHAT_TRIGGER_NODE_TYPE, disabled: false })],
+				settings: { executionOrder: 'v1', engineType: 'v1' },
+			});
+
+			vi.spyOn(workflowsStore, 'updateWorkflow').mockResolvedValue(workflow);
+
+			workflowsStore.setWorkflowId(workflow.id);
+			workflowsListStore.workflowsById = { [workflow.id]: workflow };
+			const documentStore = useWorkflowDocumentStore(createWorkflowDocumentId(workflow.id));
+			documentStore.hydrate(workflow);
+
+			const { saveCurrentWorkflow } = useWorkflowSaving({ router });
+
+			// The run endpoint reads the stored settings, so the save before a run must carry the selection.
+			for (const engineType of ['v2', 'v1'] as const) {
+				documentStore.setSettings({ ...documentStore.getSettingsSnapshot(), engineType });
+
+				await saveCurrentWorkflow({ id: workflow.id }, true, false, false);
+
+				expect(workflowsStore.updateWorkflow).toHaveBeenLastCalledWith(
+					workflow.id,
+					expect.objectContaining({ settings: expect.objectContaining({ engineType }) }),
+					false,
+				);
+			}
+		});
+
+		it('should leave the version-scoped settings out of the save with the engine-v2 module', async () => {
+			mockedStore(useSettingsStore).isModuleActive.mockImplementation(
+				(name: string) => name === 'engine-v2',
+			);
+			const workflow = createTestWorkflow({
+				id: 'w-engine',
+				nodes: [createTestNode({ type: CHAT_TRIGGER_NODE_TYPE, disabled: false })],
+				settings: { executionOrder: 'v1', engineType: 'v2' },
+			});
+
+			vi.spyOn(workflowsStore, 'updateWorkflow').mockResolvedValue(workflow);
+
+			workflowsStore.setWorkflowId(workflow.id);
+			workflowsListStore.workflowsById = { [workflow.id]: workflow };
+			const documentStore = useWorkflowDocumentStore(createWorkflowDocumentId(workflow.id));
+			documentStore.hydrate(workflow);
+
+			const { saveCurrentWorkflow } = useWorkflowSaving({ router });
+			await saveCurrentWorkflow({ id: workflow.id }, true, false, false);
+
+			// Only the settings modal saves the engine, so a stale editor can't overwrite it.
+			const payload = vi.mocked(workflowsStore.updateWorkflow).mock.lastCall?.[1];
+			expect(payload?.settings).not.toHaveProperty('engineType');
+			expect(payload?.settings).toEqual(expect.objectContaining({ executionOrder: 'v1' }));
+		});
+
 		it('should remove invalid node groups before saving and warn the user', async () => {
 			const workflow = createTestWorkflow({
 				id: 'w6',
@@ -917,6 +1019,65 @@ describe('useWorkflowSaving', () => {
 			);
 			expect(documentStore.allGroups).toHaveLength(1);
 			expect(showMessageSpy).not.toHaveBeenCalled();
+		});
+
+		it('leaves a save refused by policy to the policy violation toast', async () => {
+			const { workflow } = prepareHydratedWorkflow('w-policy-refused');
+			workflowsListStore.workflowsById = { [workflow.id]: workflow };
+			setDocumentStoreActive(workflow.id);
+
+			const violations = [{ kind: 'node-type-unavailable', checkId: 'c', message: 'Blocked' }];
+			const refusal = new ResponseError('Blocked by an instance policy', {
+				httpStatusCode: 403,
+				meta: { violations },
+			});
+			vi.spyOn(workflowsStore, 'updateWorkflow').mockRejectedValue(refusal);
+
+			const { saveCurrentWorkflow } = useWorkflowSaving({ router });
+
+			expect(await saveCurrentWorkflow({ id: workflow.id })).toBe(false);
+			expect(showPolicyViolationToastSpy).toHaveBeenCalledWith(
+				violations,
+				'Problem saving workflow',
+				'save',
+				createWorkflowDocumentId(workflow.id),
+			);
+			expect(showMessageSpy).not.toHaveBeenCalled();
+		});
+
+		it('closes the policy violation toast once a save succeeds', async () => {
+			const { workflow } = prepareHydratedWorkflow('w-policy-settled');
+			setDocumentStoreActive(workflow.id);
+			vi.spyOn(workflowsStore, 'updateWorkflow').mockResolvedValue({
+				...workflow,
+				checksum: 'test-checksum',
+			});
+
+			const { saveCurrentWorkflow } = useWorkflowSaving({ router });
+
+			expect(await saveCurrentWorkflow({ id: workflow.id })).toBe(true);
+			expect(closePolicyViolationToastSpy).toHaveBeenCalledWith('save');
+		});
+
+		it('shows the generic error toast when a refused save carries no violations', async () => {
+			const { workflow } = prepareHydratedWorkflow('w-refused-without-violations');
+			workflowsListStore.workflowsById = { [workflow.id]: workflow };
+			setDocumentStoreActive(workflow.id);
+
+			const refusal = new ResponseError('Forbidden', { httpStatusCode: 403 });
+			vi.spyOn(workflowsStore, 'updateWorkflow').mockRejectedValue(refusal);
+
+			const { saveCurrentWorkflow } = useWorkflowSaving({ router });
+
+			expect(await saveCurrentWorkflow({ id: workflow.id })).toBe(false);
+			expect(showPolicyViolationToastSpy).not.toHaveBeenCalled();
+			expect(showMessageSpy).toHaveBeenCalledWith(
+				expect.objectContaining({
+					title: 'Problem saving workflow',
+					message: 'Forbidden',
+					type: 'error',
+				}),
+			);
 		});
 	});
 
@@ -1665,6 +1826,87 @@ describe('useWorkflowSaving', () => {
 			}
 		});
 
+		it('should not retry autosave when the backend rejects deprecated nodes', async () => {
+			const { workflow } = prepareHydratedWorkflow('w-deprecated-nodes');
+			mockedStore(useSettingsStore).isAutosaveEnabled = true;
+
+			const violation = {
+				kind: 'node-type-deprecated',
+				checkId: 'deprecated-nodes',
+				message:
+					'Cannot use a "n8n-nodes-base.function" node ("Function"): this node type is deprecated.',
+				subject: 'n8n-nodes-base.function',
+				subjectType: 'nodeType',
+			};
+			vi.spyOn(workflowsStore, 'updateWorkflow').mockRejectedValue(
+				Object.assign(new Error(violation.message), {
+					httpStatusCode: 400,
+					meta: { violations: [violation] },
+				}),
+			);
+
+			const saveStore = useWorkflowSaveStore();
+			const { saveCurrentWorkflow } = useWorkflowSaving({ router, ownsAutoSave: true });
+
+			expect(await saveCurrentWorkflow({ id: workflow.id }, true, false, true)).toBe(false);
+			expect(saveStore.retryCount).toBe(0);
+			expect(saveStore.isRetrying).toBe(false);
+			expect(showPolicyViolationToastSpy).toHaveBeenCalledWith(
+				[violation],
+				expect.any(String),
+				'save',
+				expect.anything(),
+			);
+		});
+
+		it('suppresses repeat conflict modals for autosave but still prompts on manual save', async () => {
+			vi.useFakeTimers();
+
+			try {
+				const { workflow } = prepareHydratedWorkflow('w-conflict-manual-after-autosave');
+				const conflictError = new ResponseError('Workflow was modified in another tab', {
+					httpStatusCode: 409,
+				});
+				const updateSpy = vi
+					.spyOn(workflowsStore, 'updateWorkflow')
+					.mockRejectedValue(conflictError);
+
+				modalConfirmSpy.mockResolvedValue(MODAL_CANCEL);
+
+				const saveStore = useWorkflowSaveStore();
+				const { saveCurrentWorkflow } = useWorkflowSaving({ router });
+
+				// First autosave conflict shows the confirmation modal and marks it shown
+				expect(await saveCurrentWorkflow({ id: workflow.id }, true, false, true)).toBe(false);
+				expect(modalConfirmSpy).toHaveBeenCalledTimes(1);
+				expect(saveStore.conflictModalShown).toBe(true);
+
+				// Second autosave conflict suppresses the modal
+				expect(await saveCurrentWorkflow({ id: workflow.id }, true, false, true)).toBe(false);
+				expect(modalConfirmSpy).toHaveBeenCalledTimes(1);
+
+				// Manual save after autosave conflict still shows the modal
+				expect(await saveCurrentWorkflow({ id: workflow.id }, true, false, false)).toBe(false);
+				expect(modalConfirmSpy).toHaveBeenCalledTimes(2);
+				expect(saveStore.conflictModalShown).toBe(true);
+
+				// Confirming overwrite on a manual save forces the save and resets conflictModalShown
+				modalConfirmSpy.mockResolvedValueOnce(MODAL_CONFIRM);
+				updateSpy.mockRejectedValueOnce(conflictError).mockResolvedValueOnce({
+					...workflow,
+					checksum: 'updated-checksum',
+					versionId: 'v2',
+				});
+
+				expect(await saveCurrentWorkflow({ id: workflow.id }, true, false, false)).toBe(true);
+				expect(modalConfirmSpy).toHaveBeenCalledTimes(3);
+				expect(updateSpy).toHaveBeenLastCalledWith(workflow.id, expect.any(Object), true);
+				expect(saveStore.conflictModalShown).toBe(false);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
 		it('should not schedule autosave when network is offline', () => {
 			prepareHydratedWorkflow('w-offline');
 			const saveStore = useWorkflowSaveStore();
@@ -1726,7 +1968,6 @@ describe('useWorkflowSaving', () => {
 			expandGroups: 'all',
 			aiAssistant: false,
 			aiBuilder: false,
-			askAi: false,
 			executionSuccessToasts: false,
 			executionErrorToasts: false,
 		};
@@ -1949,16 +2190,14 @@ describe('useWorkflowSaving', () => {
 
 	describe('autosave on a read-only preview canvas', () => {
 		// Preview hosts (template, workflow history, execution) mount the real
-		// NodeView and supersede the editor context with `readOnly: true`. Opening a
-		// node there auto-selects a credential, which marks the document dirty and
-		// reaches this composable — so the read-only signal has to stop the write.
+		// NodeView and supersede the editor context with `readOnly: true`. The
+		// read-only signal must stop writes if another path marks the document dirty.
 		// Regression cover for ADO-5764.
 		const PREVIEW_FEATURES: EditorEnabledFeatures = {
 			readOnly: true,
 			expandGroups: 'all',
 			aiAssistant: false,
 			aiBuilder: false,
-			askAi: false,
 			executionSuccessToasts: false,
 			executionErrorToasts: false,
 		};

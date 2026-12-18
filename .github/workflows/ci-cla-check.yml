@@ -59,17 +59,21 @@ concurrency:
 jobs:
   cla-check:
     name: Verify CLA signatures
-    # Skip issue_comment unless it's on a PR and the body starts with /cla-check.
+    # Skip issue_comment unless it's on a PR, starts with /cla-check, and is
+    # from a collaborator or the PR author.
     if: >-
       github.event_name != 'issue_comment' ||
       (github.event.issue.pull_request != null &&
-       startsWith(github.event.comment.body, '/cla-check'))
+       startsWith(github.event.comment.body, '/cla-check') &&
+       (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) ||
+        github.event.comment.user.login == github.event.issue.user.login))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       # Defaults for the CLA endpoints, status context, comment marker and label
       # are already n8n's production values.
-      - uses: n8n-io/github-actions/cla-check@931777df53ace1bdb31d2bf5c63c9f2d27451c35 # cla-check/v1.0.0
+      - uses: n8n-io/github-actions/cla-check@ea082925743265a61d9fd0a69a32b211551f88f0 # v1.0.2
         with:
           app-id: ${{ secrets.N8N_ASSISTANT_APP_ID }}
           private-key: ${{ secrets.N8N_ASSISTANT_PRIVATE_KEY }}
+          pr-number: ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.pull_request.number || github.event.issue.number }}

@@ -1,3 +1,5 @@
+import { expectFormFieldControl } from '../../__tests__/formField';
+
 import userEvent from '@testing-library/user-event';
 import { render, waitFor } from '@testing-library/vue';
 import { mount } from '@vue/test-utils';
@@ -6,6 +8,28 @@ import type { InputNumberExposed } from './InputNumber.types';
 import InputNumber from './InputNumber.vue';
 
 describe('components/N8nInputNumber', () => {
+	it('should connect the field attributes and label to the input', async () => {
+		await expectFormFieldControl(InputNumber);
+	});
+
+	it('should update and remove field attributes on the input', async () => {
+		const { container, rerender } = render(InputNumber, {
+			attrs: { 'aria-invalid': true, 'aria-describedby': 'hint', 'aria-required': true },
+		});
+		const input = container.querySelector('input');
+		expect(input).toHaveAttribute('aria-invalid', 'true');
+		expect(input).toHaveAttribute('aria-describedby', 'hint');
+		expect(input).toHaveAttribute('aria-required', 'true');
+		await rerender({
+			'aria-invalid': false,
+			'aria-describedby': undefined,
+			'aria-required': undefined,
+		});
+		expect(input).toHaveAttribute('aria-invalid', 'false');
+		expect(input).not.toHaveAttribute('aria-describedby');
+		expect(input).not.toHaveAttribute('aria-required');
+	});
+
 	describe('rendering', () => {
 		it('should render with placeholder text', () => {
 			const wrapper = render(InputNumber, {
@@ -328,6 +352,32 @@ describe('components/N8nInputNumber', () => {
 	});
 
 	describe('slots', () => {
+		it('should not render a prefix or a suffix by default', () => {
+			const wrapper = render(InputNumber);
+			expect(wrapper.container.querySelector('.prefix')).not.toBeInTheDocument();
+			expect(wrapper.container.querySelector('.suffix')).not.toBeInTheDocument();
+		});
+
+		it('should render suffix slot content after the input', () => {
+			const wrapper = render(InputNumber, {
+				slots: {
+					suffix: 'per month',
+				},
+			});
+			const suffix = wrapper.getByText('per month');
+			const input = wrapper.container.querySelector('input');
+			expect(input?.compareDocumentPosition(suffix)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		});
+
+		it('should render prefix slot content', () => {
+			const wrapper = render(InputNumber, {
+				slots: {
+					prefix: '$',
+				},
+			});
+			expect(wrapper.getByText('$')).toBeInTheDocument();
+		});
+
 		it('should render custom increment slot', () => {
 			const wrapper = render(InputNumber, {
 				props: {
@@ -356,6 +406,16 @@ describe('components/N8nInputNumber', () => {
 			});
 			expect(wrapper.getByTestId('custom-decrement')).toBeInTheDocument();
 			expect(wrapper.getByText('DOWN')).toBeInTheDocument();
+		});
+	});
+
+	describe('align', () => {
+		test.each([
+			[undefined, false],
+			['end' as const, true],
+		])('align %s should set the end alignment class: %s', (align, expected) => {
+			const wrapper = render(InputNumber, { props: { align } });
+			expect(wrapper.getByTestId('input-number').className.includes('alignEnd')).toBe(expected);
 		});
 	});
 

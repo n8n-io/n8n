@@ -1,12 +1,11 @@
-import { ProjectsClient } from '@google-cloud/resource-manager';
 import type { GoogleAISafetySetting } from '@langchain/google-common';
 import { ChatVertexAI, type ChatVertexAIInput } from '@langchain/google-vertexai';
 import {
 	makeN8nLlmFailedAttemptHandler,
 	N8nLlmTracing,
 	getConnectionHintNoticeField,
+	usageMetadataTokensUsageParser,
 } from '@n8n/ai-utilities';
-import { formatPemBlock } from '@n8n/utils/format-pem-block';
 import {
 	NodeConnectionTypes,
 	type INodeType,
@@ -24,11 +23,15 @@ import { MODEL_SELECTION_HINT } from '@utils/model-builder-hints';
 
 import { extractGoogleErrorMessage, makeErrorFromStatus } from './error-handling';
 import { getAdditionalOptions } from '../gemini-common/additional-options';
+import { getVertexEndpoint, vertexLocationField } from '../gemini-common/vertex-location';
+
 import {
-	getVertexEndpoint,
-	resolveVertexLocation,
-	vertexLocationField,
-} from '../gemini-common/vertex-location';
+	googleVertexAuthentication,
+	googleVertexCredentials,
+	googleVertexAiCredentialTest,
+	resolveGoogleVertexCredentials,
+	searchGoogleProjects,
+} from '@utils/google-vertex';
 
 function errorDescriptionMapper(error: NodeError) {
 	if (error.description?.includes('properties: should be non-empty for OBJECT type')) {
@@ -69,17 +72,14 @@ export class LmChatGoogleVertex implements INodeType {
 
 		outputs: [NodeConnectionTypes.AiLanguageModel],
 		outputNames: ['Model'],
-		credentials: [
-			{
-				name: 'googleApi',
-				required: true,
-			},
-		],
+		credentials: googleVertexCredentials,
 		properties: [
+			googleVertexAuthentication,
 			getConnectionHintNoticeField([NodeConnectionTypes.AiChain, NodeConnectionTypes.AiAgent]),
 			{
 				displayName: 'Project ID',
 				name: 'projectId',
+				displayOptions: { show: { authentication: ['googleApi'] } },
 				type: 'resourceLocator',
 				default: { mode: 'list', value: '' },
 				required: true,
@@ -106,7 +106,7 @@ export class LmChatGoogleVertex implements INodeType {
 				type: 'string',
 				description:
 					'The model which will generate the completion. <a href="https://cloud.google.com/vertex-ai/generative-ai/docs/learn/models">Learn more</a>.',
-				default: 'gemini-2.5-flash',
+				default: 'gemini-3.8-flash',
 				builderHint: {
 					propertyHint:
 						'Choose a stable Gemini model from the Vertex model list for the configured project and location. Do not copy Gemini API model IDs into Vertex without checking the list. ' +
@@ -119,53 +119,30 @@ export class LmChatGoogleVertex implements INodeType {
 	};
 
 	methods = {
+		credentialTest: { googleVertexAiCredentialTest },
 		listSearch: {
-			async gcpProjectsList(this: ILoadOptionsFunctions) {
-				const results: Array<{ name: string; value: string }> = [];
-
-				const credentials = await this.getCredentials('googleApi');
-				const privateKey = formatPemBlock(credentials.privateKey as string);
-				const email = (credentials.email as string).trim();
-
-				const client = new ProjectsClient({
-					credentials: {
-						client_email: email,
-						private_key: privateKey,
-					},
-				});
-
-				const [projects] = await client.searchProjects();
-
-				for (const project of projects) {
-					if (project.projectId) {
-						results.push({
-							name: project.displayName ?? project.projectId,
-							value: project.projectId,
-						});
-					}
-				}
-
-				return { results };
+			async gcpProjectsList(
+				this: ILoadOptionsFunctions,
+				filter?: string,
+				paginationToken?: string,
+			) {
+				return await searchGoogleProjects(
+					await this.getCredentials('googleApi'),
+					filter,
+					paginationToken,
+				);
 			},
 		},
 	};
 
 	async supplyData(this: ISupplyDataFunctions, itemIndex: number): Promise<SupplyData> {
-		const credentials = await this.getCredentials('googleApi');
-		const privateKey = formatPemBlock(credentials.privateKey as string);
-		const email = (credentials.email as string).trim();
-
-		// A node-level location overrides the credential region; multi-region
-		// locations (eu/us) need a dedicated host the SDK doesn't build itself.
-		const locationOverride = this.getNodeParameter('location', itemIndex, '') as string;
-		const location = resolveVertexLocation(locationOverride, credentials.region as string);
+		const { projectId, credentials, location } = await resolveGoogleVertexCredentials(
+			this,
+			itemIndex,
+		);
 		const endpoint = getVertexEndpoint(location);
 
 		const modelName = this.getNodeParameter('modelName', itemIndex) as string;
-
-		const projectId = this.getNodeParameter('projectId', itemIndex, '', {
-			extractValue: true,
-		}) as string;
 
 		const options = this.getNodeParameter('options', itemIndex, {
 			maxOutputTokens: 2048,
@@ -197,10 +174,7 @@ export class LmChatGoogleVertex implements INodeType {
 			const modelConfig: ChatVertexAIInput = {
 				authOptions: {
 					projectId,
-					credentials: {
-						client_email: email,
-						private_key: privateKey,
-					},
+					credentials,
 				},
 				location,
 				...(endpoint ? { endpoint } : {}),
@@ -210,7 +184,12 @@ export class LmChatGoogleVertex implements INodeType {
 				temperature: options.temperature,
 				maxOutputTokens: options.maxOutputTokens,
 				safetySettings,
-				callbacks: [new N8nLlmTracing(this, { errorDescriptionMapper })],
+				callbacks: [
+					new N8nLlmTracing(this, {
+						errorDescriptionMapper,
+						tokensUsageParser: usageMetadataTokensUsageParser,
+					}),
+				],
 				// Handle ChatVertexAI invocation errors to provide better error messages
 				onFailedAttempt: makeN8nLlmFailedAttemptHandler(this, (error: any) => {
 					// eslint-disable-next-line @typescript-eslint/no-unsafe-member-access

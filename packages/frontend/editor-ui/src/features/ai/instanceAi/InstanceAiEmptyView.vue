@@ -1,12 +1,36 @@
 <script lang="ts" setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+import ClaudeEntryPoint from '@/experiments/surfaceMcpToClaudeTrialUsers/McpDiscoveryEntry.vue';
+// EOF Experiment cleanup
+import {
+	computed,
+	nextTick,
+	onMounted,
+	onUnmounted,
+	ref,
+	shallowRef,
+	useTemplateRef,
+	watch,
+} from 'vue';
 import { storeToRefs } from 'pinia';
 import { useRoute, useRouter } from 'vue-router';
-import { useResizeObserver } from '@vueuse/core';
+import { computedAsync, createReusableTemplate, useResizeObserver, whenever } from '@vueuse/core';
 import { v4 as uuidv4 } from 'uuid';
-import type { InstanceAiAttachment, InstanceAiThreadSource } from '@n8n/api-types';
+import type {
+	InstanceAiAttachment,
+	InstanceAiFileAttachment,
+	InstanceAiThreadSource,
+	InstanceAiThreadSubject,
+} from '@n8n/api-types';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
-import { useChatInputAutoFocus } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCallout,
+	N8nIconButton,
+	N8nSpinner,
+	N8nText,
+	useChatInputAutoFocus,
+} from '@n8n/design-system';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useToast } from '@n8n/composables/useToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
@@ -15,17 +39,47 @@ import { countAttachedNodes } from './utils/buildNodesAttachment';
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
 import { getExperimentTelemetryPayload } from '@/experiments/utils';
+import { usePostHog } from '@/app/stores/posthog.store';
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+import { useAgentListStore } from '@/features/agents/agentList.store';
 import {
+	GATEWAY_CREDITS_STARTER_PROMPTS,
+	GATEWAY_CREDITS_STARTER_PROMPTS_VERSION,
+} from '@/experiments/gatewayCreditsAdoptionNudges/starterPrompts';
+// EOF Experiment cleanup
+import {
+	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 	INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT,
+	// EOF Experiment cleanup
+	GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT, // Experiment cleanup (171_gateway_credits_adoption_nudges)
 	INSTANCE_AI_PERSONALIZED_PROMPT_SUGGESTIONS_EXPERIMENT,
+	WORKFLOW_PREVIEWS_ABOVE_ASSISTANT_EXPERIMENT,
 } from '@/app/constants/experiments';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useCloudPlanStore } from '@n8n/stores/cloudPlan.store';
+// Experiment cleanup (162_onboarding_builds_prompt)
+import { useUsersStore } from '@n8n/stores/users.store';
+import { ResponseError } from '@n8n/rest-api-client';
+import { TIME } from '@/app/constants/durations';
+import { claimOnboardingBuild } from './onboardingBuild';
+import {
+	createOnboardingPromptTracking,
+	useOnboardingPromptEdits,
+	type OnboardingPromptTracking,
+	type OnboardingPromptSubmission,
+} from './onboardingPromptTelemetry';
+import { getOnboardingBuildId } from './onboardingHandoff';
+import { useInstanceAiReady } from './composables/useInstanceAiAvailability';
+// EOF Experiment cleanup
 import { useInstanceAiStore } from './instanceAi.store';
-import type { InstanceAiMessageAuthorship, InstanceAiPrefillDeclaration } from './prefills';
+import { useAssistantCreditsStore } from './assistantCredits.store';
+import type { InstanceAiMessageAuthorship } from './prefills';
 import { useInstanceAiSettingsStore } from './instanceAiSettings.store';
 import {
+	INSTANCE_AI_VIEW, // Experiment cleanup (162_onboarding_builds_prompt)
+	INSTANCE_AI_THREADS_VIEW, // Experiment cleanup (162_onboarding_builds_prompt)
 	INSTANCE_AI_THREAD_VIEW,
+	INSTANCE_AI_PENDING_APP_ID_QUERY,
 	INSTANCE_AI_PROJECT_ID_QUERY,
 	INSTANCE_AI_SOURCE_QUERY,
 	isInstanceAiThreadSource,
@@ -41,6 +95,14 @@ import {
 	INSTANCE_AI_PROMPT_SUGGESTIONS_V2_VERSION,
 	useInstanceAiPromptSuggestionsV2Experiment,
 } from '@/experiments/instanceAiPromptSuggestionsV2';
+// Experiment cleanup (124_workflow_previews_above_assistant)
+import {
+	WORKFLOW_PREVIEWS_ABOVE_ASSISTANT_SUGGESTIONS_VERSION,
+	WorkflowPreviewsAboveAssistant,
+	useWorkflowPreviewsAboveAssistantExperiment,
+	type WorkflowPreviewExampleData,
+} from '@/experiments/workflowPreviewsAboveAssistant';
+// EOF Experiment cleanup
 import {
 	InstanceAiPersonalizedPromptSuggestions,
 	INSTANCE_AI_PERSONALIZED_PROMPT_SUGGESTIONS_VERSION,
@@ -51,15 +113,17 @@ import {
 	type PersonalizedPromptMetadataLoadState,
 	type PersonalizedPromptSuggestionResolution,
 } from '@/experiments/instanceAiPersonalizedPromptSuggestions';
+// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 import {
-	INSTANCE_AI_TAXONOMY_PROMPT_SUGGESTIONS_VERSION,
 	isPersonalizedPromptSuggestionResolution,
 	isTaxonomyPromptSuggestionResolution,
 	resolveTaxonomyPromptSuggestions,
 	resolveTaxonomySegment,
+	TaxonomyPromptSuggestions,
 	useInstanceAiInspirationFromTaxonomyExperiment,
 	type TaxonomyPromptSuggestionResolution,
 } from '@/experiments/instanceAiInspirationFromTaxonomy';
+// EOF Experiment cleanup
 import {
 	WorkflowPreviewSuggestions,
 	WorkflowPreviewCanvas,
@@ -67,19 +131,43 @@ import {
 	INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_VERSION,
 	getPreviewWorkflow,
 } from '@/experiments/instanceAiWorkflowPreviewSuggestions';
-import {
-	InstanceAiSplitEmptyState,
-	INSTANCE_AI_SPLIT_EMPTY_STATE_SUGGESTIONS_VERSION,
-	useInstanceAiSplitEmptyStateExperiment,
-} from '@/experiments/instanceAiSplitEmptyState';
+import ApprovalModeSelector from './components/ApprovalModeSelector.vue';
 import InstanceAiInput from './components/InstanceAiInput.vue';
 import InstanceAiEmptyState from './components/InstanceAiEmptyState.vue';
 import InstanceAiViewHeader from './components/InstanceAiViewHeader.vue';
+import DitherTrailGrid from './components/DitherTrailGrid.vue';
 import WorkflowBuilderUnavailableNotice from './components/WorkflowBuilderUnavailableNotice.vue';
+import LimitedModeNotice from './components/LimitedModeNotice.vue';
+import ModelTrainingNotice from './components/ModelTrainingNotice.vue';
 import CreditWarningBanner from '@/features/ai/assistant/components/Agent/CreditWarningBanner.vue';
 import ProjectSelect from './components/ProjectSelect.vue';
+import {
+	EMPTY_ASSISTANT_MENTION_COUNTS,
+	type AssistantMentionCounts,
+} from '@/features/ai/assistant-at-mentions/assistantAtMentions.types';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { InstanceAiFreeNudge } from '@/experiments/instanceAiFreeNudge';
+import { useAgentsN8nChatVariant } from '@/features/agents/composables/useAgentsN8nChatFlag';
+import N8nChatAgentSection from '@/features/agents/n8nChatPage/components/N8nChatAgentSection.vue';
+import {
+	ASSISTANT_AGENT_ACCEPTED_MIME_TYPES,
+	clearAssistantAgentLaunch,
+	discardPendingAssistantAgentMessage,
+	stashAssistantAgentLaunch,
+	stashPendingAssistantAgentMessage,
+} from './assistantAgent/assistantAgentThreads';
+import { base64ToFile, resolveFileMimeType } from '@/app/utils/fileUtils';
+import { isFileAcceptedByAccept } from '@/features/ai/shared/utils/fileAccept';
+import {
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	ensurePersonalProjectId,
+	// EOF Experiment cleanup
+	provisionSubjectThread,
+} from './composables/useInstanceAiHandoff';
+import {
+	INSTANCE_AI_APP_SUGGESTIONS,
+	INSTANCE_AI_APP_SUGGESTIONS_VERSION,
+} from './appEmptyStateSuggestions';
 
 // Experiment cleanup: remove with instanceAiPromptSuggestionsV2.
 const INSTANCE_AI_PROMPT_SUGGESTIONS_V2_TITLE_KEY: BaseTextKey =
@@ -90,26 +178,27 @@ const INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_TITLE_KEY =
 	'experiments.instanceAiWorkflowPreviewSuggestions.emptyState.title' as BaseTextKey;
 const INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_PLACEHOLDER_KEY =
 	'experiments.instanceAiWorkflowPreviewSuggestions.input.placeholder' as BaseTextKey;
-const INSTANCE_AI_SPLIT_EMPTY_STATE_PLACEHOLDER_KEY: BaseTextKey =
-	'experiments.instanceAiSplitEmptyState.input.placeholder';
 const INSTANCE_AI_PERSONALIZED_PROMPT_SUGGESTIONS_PLACEHOLDER_KEY: BaseTextKey =
 	'experiments.instanceAiPersonalizedPromptSuggestions.input.placeholder';
-// Experiment cleanup: remove with instanceAiSplitEmptyState. The split layout
-// locks the composer to a constant height so hovering an example only swaps
-// the placeholder text — the examples list below it never shifts.
-const INSTANCE_AI_SPLIT_FIXED_ROWS = 5;
 const PERSONALIZED_PROMPT_METADATA_TIMEOUT_MS = 2000;
 const INSTANCE_AI_PERSONALIZED_PROMPT_SUGGESTIONS_EXPOSURE_EVENT =
 	'Instance AI personalized prompt suggestions exposed';
-const INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPOSURE_EVENT =
-	'Instance AI inspiration from taxonomy exposed';
-
 const store = useInstanceAiStore();
 const appSettingsStore = useSettingsStore();
 const cloudPlanStore = useCloudPlanStore();
 const projectsStore = useProjectsStore();
 const route = useRoute();
 const router = useRouter();
+const pendingAppId = computed(() => {
+	const value = route.query[INSTANCE_AI_PENDING_APP_ID_QUERY];
+	return typeof value === 'string' && value.length > 0 ? value : undefined;
+});
+const isCreatingApp = computed(() => pendingAppId.value !== undefined);
+/** The new app of the Apps page. The first build creates it under the id that the page minted. */
+function pendingAppSubject(projectId: string): InstanceAiThreadSubject | undefined {
+	if (!pendingAppId.value) return undefined;
+	return { type: 'app', id: pendingAppId.value, projectId, pending: true };
+}
 function resolveInitialProjectId(): string | undefined {
 	const queryProjectId = route.query[INSTANCE_AI_PROJECT_ID_QUERY];
 	if (typeof queryProjectId === 'string' && queryProjectId.length > 0) {
@@ -129,10 +218,14 @@ const selectedProject = ref(resolveInitialProjectId());
 // user cannot work in them. Hide the picker then, the same way the sidebar
 // project list hides itself.
 const canSelectProject = computed(
-	() => projectsStore.isTeamProjectFeatureEnabled && projectsStore.myProjects.length > 1,
+	() =>
+		!isCreatingApp.value &&
+		projectsStore.isTeamProjectFeatureEnabled &&
+		projectsStore.myProjects.length > 1,
 );
 const settingsStore = useInstanceAiSettingsStore();
-const { showCreditWarning, quotaLocked } = storeToRefs(store);
+const creditsStore = useAssistantCreditsStore();
+const { isLowCredits, isOutOfCredits } = storeToRefs(creditsStore);
 const rootStore = useRootStore();
 const toast = useToast();
 const telemetry = useTelemetry();
@@ -141,45 +234,143 @@ const i18n = useI18n();
 // this view mounts on every entry to the empty route, the parent layout doesn't.
 useDocumentTitle().set(i18n.baseText('instanceAi.view.title'));
 const { goToUpgrade } = usePageRedirectionHelper();
-const creditBanner = useCreditWarningBanner(showCreditWarning);
+const creditBanner = useCreditWarningBanner(isLowCredits);
+const outOfCreditsMessage = computed(() => {
+	if (!isOutOfCredits.value) return undefined;
+	return i18n.baseText('instanceAi.error.outOfCredits.title');
+});
 const { isFeatureEnabled: isProactiveAgentExperimentEnabled } =
 	useInstanceAiProactiveAgentExperiment();
 const { isFeatureEnabled: isPromptSuggestionsV2ExperimentEnabled } =
 	useInstanceAiPromptSuggestionsV2Experiment();
-const { isVariantEnabled: isSplitVariantEnabled } = useInstanceAiSplitEmptyStateExperiment();
-// Experiment cleanup: remove with instanceAiSplitEmptyState.
-const splitPreviewPromptKey = ref<BaseTextKey | null>(null);
+// Experiment cleanup (124_workflow_previews_above_assistant)
+const {
+	isFeatureEnabled: isWorkflowPreviewsAboveAssistantEnabled,
+	variant: workflowPreviewsAboveAssistantVariant,
+} = useWorkflowPreviewsAboveAssistantExperiment();
+// EOF Experiment cleanup
+// Variant A replaces the workflow preview with an agent picker. It forces the
+// default layout and wins over every other empty-state experiment.
+const { isVariantA: isAgentsN8nChatVariantA } = useAgentsN8nChatVariant();
+const forcesDefaultEmptyLayout = computed(
+	() => isCreatingApp.value || isAgentsN8nChatVariantA.value,
+);
+// The picker reports when it loaded no agents (or failed), and then gives its
+// place back to the normal suggestion chain and workflow preview. The layout
+// stays forced, so the composer does not remount when the picker empties.
+const isAgentPickerEmpty = ref(false);
+const showAgentPicker = computed(
+	() => isAgentsN8nChatVariantA.value && !isCreatingApp.value && !isAgentPickerEmpty.value,
+);
+// Experiment cleanup (124_workflow_previews_above_assistant)
+const showWorkflowPreviewsAboveAssistant = computed(
+	() => isWorkflowPreviewsAboveAssistantEnabled.value && !forcesDefaultEmptyLayout.value,
+);
+// EOF Experiment cleanup
 const composerHasContent = ref(false);
+const isStartingThread = ref(false);
+// Experiment cleanup (124_workflow_previews_above_assistant)
+const workflowPreviewPromptKey = ref<BaseTextKey | null>(null);
+const workflowPreviewInjectPulse = ref(false);
+const workflowPreviewInputProps = computed(() => ({
+	previewPromptKey: composerHasContent.value ? null : workflowPreviewPromptKey.value,
+	suggestionCatalogVersion: WORKFLOW_PREVIEWS_ABOVE_ASSISTANT_SUGGESTIONS_VERSION,
+}));
+// EOF Experiment cleanup
 const {
 	currentVariant: personalizedPromptSuggestionsVariant,
 	isTreatmentVariant: isPersonalizedPromptSuggestionsTreatmentVariant,
 	suggestionFormat: personalizedPromptSuggestionsFormat,
 } = useInstanceAiPersonalizedPromptSuggestionsExperiment();
-const {
-	currentVariant: inspirationFromTaxonomyVariant,
-	isTreatmentVariant: isInspirationFromTaxonomyTreatmentVariant,
-} = useInstanceAiInspirationFromTaxonomyExperiment();
-const showProactiveStarter = computed(() => isProactiveAgentExperimentEnabled.value);
-// Experiment cleanup: remove with instanceAiSplitEmptyState. The split layout
-// hosts the view header inside its chat column; the proactive starter (082)
-// keeps precedence.
-const isSplitLayoutActive = computed(
-	() => isSplitVariantEnabled.value && !showProactiveStarter.value,
+const posthogStore = usePostHog();
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+const gatewayExperiment = GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT;
+const agentListStore = useAgentListStore();
+// The chat picker lists only agents available in chat. Check all visible agents before showing the prompts.
+const hasNoAgents = computedAsync(
+	async () => {
+		try {
+			await agentListStore.fetchTotalCount();
+			return agentListStore.totalCount === 0;
+		} catch {
+			return false;
+		}
+	},
+	undefined,
+	{ lazy: true },
+);
+const gatewayVariant = computed(() => {
+	const variant = posthogStore.getVariant(gatewayExperiment.name);
+	if (variant !== gatewayExperiment.variant && variant !== gatewayExperiment.control) return;
+	if (!appSettingsStore.isAgentsEnabled) return variant;
+	if (hasNoAgents.value === undefined) return null;
+	return hasNoAgents.value ? variant : undefined;
+});
+// EOF Experiment cleanup
+// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
+const { currentVariant: inspirationFromTaxonomyVariant, isRowsVariant: isTaxonomyRowsVariant } =
+	useInstanceAiInspirationFromTaxonomyExperiment();
+const isTaxonomyExperimentAssigned = computed(
+	() =>
+		inspirationFromTaxonomyVariant.value ===
+			INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.control ||
+		inspirationFromTaxonomyVariant.value ===
+			INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.variant,
+);
+// EOF Experiment cleanup
+// Experiment cleanup (162_onboarding_builds_prompt)
+const onboardingProactiveStarter = ref<boolean>();
+const onboardingBuildId = appSettingsStore.isCloudDeployment
+	? getOnboardingBuildId(route.hash)
+	: undefined;
+const isOpeningOnboardingPrompt = ref(!!onboardingBuildId);
+// EOF Experiment cleanup
+const showProactiveStarter = computed(
+	() =>
+		onboardingProactiveStarter.value ?? // Experiment cleanup (162_onboarding_builds_prompt)
+		(isProactiveAgentExperimentEnabled.value && !forcesDefaultEmptyLayout.value),
 );
 const shouldTrackPersonalizedPromptSuggestionsExposure = computed(
 	() =>
 		typeof personalizedPromptSuggestionsVariant.value === 'string' &&
 		!showProactiveStarter.value &&
-		!isSplitLayoutActive.value &&
+		!isCreatingApp.value &&
+		!showAgentPicker.value &&
+		!showWorkflowPreviewsAboveAssistant.value && // Experiment cleanup (124_workflow_previews_above_assistant)
 		settingsStore.isWorkflowBuilderAvailable,
 );
 const personalizedPromptSuggestionResolution = ref<
-	PersonalizedPromptSuggestionResolution | TaxonomyPromptSuggestionResolution | null
+	| PersonalizedPromptSuggestionResolution
+	| TaxonomyPromptSuggestionResolution // Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
+	| null
 >(null);
+// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 const shouldShowTaxonomySuggestions = computed(() =>
 	isTaxonomyPromptSuggestionResolution(personalizedPromptSuggestionResolution.value),
 );
-const isTaxonomySegmentResolved = computed(
+watch(
+	[
+		isTaxonomyExperimentAssigned,
+		() => appSettingsStore.isCloudDeployment,
+		() => cloudPlanStore.state.initialized,
+		() => cloudPlanStore.currentUserCloudInfo,
+		showAgentPicker,
+	],
+	() => {
+		if (!isTaxonomyExperimentAssigned.value) return;
+		if (!appSettingsStore.isCloudDeployment || !cloudPlanStore.state.initialized) return;
+		if (showAgentPicker.value) return;
+
+		const segment = resolveTaxonomySegment(
+			cloudPlanStore.currentUserCloudInfo?.information ?? null,
+		);
+		if (segment.source !== 'taxonomy') return;
+
+		posthogStore.setExperimentEligible(INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.name, true);
+	},
+	{ immediate: true },
+);
+const isSalesAndMarketingSegment = computed(
 	() =>
 		appSettingsStore.isCloudDeployment &&
 		cloudPlanStore.state.initialized &&
@@ -187,24 +378,29 @@ const isTaxonomySegmentResolved = computed(
 			'taxonomy',
 );
 const shouldTrackInspirationFromTaxonomyExposure = computed(() => {
-	if (showProactiveStarter.value || isSplitLayoutActive.value) {
+	if (!isTaxonomyExperimentAssigned.value) {
 		return false;
 	}
 
-	if (!settingsStore.isWorkflowBuilderAvailable) {
+	if (!isSalesAndMarketingSegment.value) {
 		return false;
 	}
 
+	// These layouts replace the suggestion list on the Assistant empty state.
+	// The n8n Chat agent picker replaces it only while it has agents to show.
 	if (
-		inspirationFromTaxonomyVariant.value ===
-		INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT.control
+		showProactiveStarter.value ||
+		isCreatingApp.value ||
+		showAgentPicker.value ||
+		showWorkflowPreviewsAboveAssistant.value
 	) {
-		return isTaxonomySegmentResolved.value;
+		return false;
 	}
 
-	return shouldShowTaxonomySuggestions.value;
+	return true;
 });
-const activeWorkflowPreviewFile = ref<string | null>(null);
+// EOF Experiment cleanup
+const activeWorkflowPreviewFile = ref<string>();
 const activeWorkflowPreview = computed(() => {
 	if (!activeWorkflowPreviewFile.value) return null;
 	return getPreviewWorkflow(activeWorkflowPreviewFile.value) ?? null;
@@ -212,10 +408,19 @@ const activeWorkflowPreview = computed(() => {
 const personalizedPromptProfileOverride = usePersonalizedPromptProfileOverride();
 let personalizedPromptMetadataTimeout: ReturnType<typeof setTimeout> | null = null;
 let hasTrackedPersonalizedPromptSuggestionsExposure = false;
-let hasTrackedInspirationFromTaxonomyExposure = false;
+let hasTrackedInspirationFromTaxonomyExposure = false; // Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
+// Experiment cleanup (124_workflow_previews_above_assistant)
+let hasTrackedWorkflowPreviewsEmptyStateView = false;
+const shouldTrackWorkflowPreviewsEmptyStateView = computed(
+	() =>
+		workflowPreviewsAboveAssistantVariant.value !== null &&
+		!showProactiveStarter.value &&
+		!forcesDefaultEmptyLayout.value,
+);
+// EOF Experiment cleanup
 const isAnyPersonalizedSuggestionsTreatmentActive = computed(
 	() =>
-		isInspirationFromTaxonomyTreatmentVariant.value ||
+		isTaxonomyRowsVariant.value || // Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 		isPersonalizedPromptSuggestionsTreatmentVariant.value,
 );
 
@@ -233,10 +438,13 @@ function clearPersonalizedPromptMetadataTimeout() {
 }
 
 function setPersonalizedPromptResolution(metadataLoadState: PersonalizedPromptMetadataLoadState) {
-	if (isInspirationFromTaxonomyTreatmentVariant.value) {
+	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
+	// Control keeps the default empty state. Only the variant renders the rows.
+	if (isTaxonomyRowsVariant.value) {
 		const taxonomyResolution = resolveTaxonomyPromptSuggestions({
 			metadata: cloudPlanStore.currentUserCloudInfo?.information ?? null,
 			metadataLoadState,
+			suggestionFormat: 'rows',
 		});
 
 		if (taxonomyResolution.source === 'taxonomy') {
@@ -249,6 +457,7 @@ function setPersonalizedPromptResolution(metadataLoadState: PersonalizedPromptMe
 			return;
 		}
 	}
+	// EOF Experiment cleanup
 
 	const format = personalizedPromptSuggestionsFormat.value;
 	if (!format) {
@@ -275,10 +484,12 @@ function resolvePersonalizedPromptMetadata() {
 		return;
 	}
 
-	if (!isInspirationFromTaxonomyTreatmentVariant.value && personalizedPromptProfileOverride.value) {
+	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
+	if (!isTaxonomyRowsVariant.value && personalizedPromptProfileOverride.value) {
 		setPersonalizedPromptResolution('loaded');
 		return;
 	}
+	// EOF Experiment cleanup
 
 	if (!appSettingsStore.isCloudDeployment) {
 		setPersonalizedPromptResolution('not_cloud');
@@ -298,7 +509,8 @@ function resolvePersonalizedPromptMetadata() {
 
 watch(
 	[
-		isInspirationFromTaxonomyTreatmentVariant,
+		isTaxonomyRowsVariant, // Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
+		inspirationFromTaxonomyVariant, // Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 		isPersonalizedPromptSuggestionsTreatmentVariant,
 		personalizedPromptSuggestionsFormat,
 		personalizedPromptProfileOverride,
@@ -332,6 +544,7 @@ watch(
 	{ immediate: true },
 );
 
+// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 watch(
 	shouldTrackInspirationFromTaxonomyExposure,
 	(shouldTrackExposure) => {
@@ -345,13 +558,33 @@ watch(
 		}
 
 		telemetry.track(
-			INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPOSURE_EVENT,
+			TELEMETRY_EVENT.INSTANCE_AI.INSPIRATION_FROM_TAXONOMY_EXPOSED,
 			getExperimentTelemetryPayload(INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT, variant),
 		);
 		hasTrackedInspirationFromTaxonomyExposure = true;
 	},
 	{ immediate: true },
 );
+// EOF Experiment cleanup
+
+// Experiment cleanup (124_workflow_previews_above_assistant)
+watch(
+	shouldTrackWorkflowPreviewsEmptyStateView,
+	(shouldTrack) => {
+		const variant = workflowPreviewsAboveAssistantVariant.value;
+		if (!shouldTrack || hasTrackedWorkflowPreviewsEmptyStateView || variant === null) {
+			return;
+		}
+
+		telemetry.track(
+			TELEMETRY_EVENT.INSTANCE_AI.WORKFLOW_PREVIEWS_ABOVE_ASSISTANT_EXPOSED,
+			getExperimentTelemetryPayload(WORKFLOW_PREVIEWS_ABOVE_ASSISTANT_EXPERIMENT, variant),
+		);
+		hasTrackedWorkflowPreviewsEmptyStateView = true;
+	},
+	{ immediate: true },
+);
+// EOF Experiment cleanup
 
 watch(
 	[() => cloudPlanStore.state.initialized, () => cloudPlanStore.currentUserCloudInfo],
@@ -369,21 +602,36 @@ watch(
 	},
 );
 
+// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 const isTaxonomySuggestionsPending = computed(
-	() =>
-		isInspirationFromTaxonomyTreatmentVariant.value &&
-		personalizedPromptSuggestionResolution.value === null,
+	() => isTaxonomyRowsVariant.value && personalizedPromptSuggestionResolution.value === null,
 );
+// EOF Experiment cleanup
 const shouldShowPersonalizedPromptSuggestions = computed(() =>
 	isPersonalizedPromptSuggestionResolution(personalizedPromptSuggestionResolution.value),
 );
 
 // Experiment cleanup: remove with instanceAiPromptSuggestionsV2.
 const emptyStatePromptSuggestionProps = computed(() => {
+	if (isCreatingApp.value) {
+		return {
+			suggestions: INSTANCE_AI_APP_SUGGESTIONS,
+			suggestionCatalogVersion: INSTANCE_AI_APP_SUGGESTIONS_VERSION,
+			placeholderKey: 'apps.assistant.empty.placeholder' as BaseTextKey,
+		};
+	}
+
+	// Variant A shows the agent picker, not suggestion chips. With no agents it
+	// falls through to the normal suggestion chain below.
+	if (showAgentPicker.value) {
+		return { placeholderKey: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_PLACEHOLDER_KEY };
+	}
+
 	if (showProactiveStarter.value) {
 		return {};
 	}
 
+	// Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 	if (isTaxonomySuggestionsPending.value) {
 		return {
 			suggestions: [],
@@ -395,13 +643,9 @@ const emptyStatePromptSuggestionProps = computed(() => {
 	if (isTaxonomyPromptSuggestionResolution(resolution)) {
 		return {
 			suggestions: resolution.suggestions,
-			suggestionsComponent: InstanceAiPersonalizedPromptSuggestions,
-			suggestionsComponentProps: {
-				fallbackSuggestions: [],
-				format: 'list',
-				showSeeMore: resolution.showSeeMore,
-			},
-			suggestionCatalogVersion: INSTANCE_AI_TAXONOMY_PROMPT_SUGGESTIONS_VERSION,
+			suggestionsComponent: TaxonomyPromptSuggestions,
+			suggestionsComponentProps: {},
+			suggestionCatalogVersion: resolution.telemetryPayload.suggestion_catalog_version,
 			suggestionTelemetryPayload: getExperimentTelemetryPayload(
 				INSTANCE_AI_INSPIRATION_FROM_TAXONOMY_EXPERIMENT,
 				inspirationFromTaxonomyVariant.value,
@@ -410,6 +654,7 @@ const emptyStatePromptSuggestionProps = computed(() => {
 			placeholderKey: INSTANCE_AI_PERSONALIZED_PROMPT_SUGGESTIONS_PLACEHOLDER_KEY,
 		};
 	}
+	// EOF Experiment cleanup
 
 	if (isPersonalizedPromptSuggestionsTreatmentVariant.value) {
 		if (!resolution) {
@@ -448,17 +693,66 @@ const emptyStatePromptSuggestionProps = computed(() => {
 		};
 	}
 
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	const variant = gatewayVariant.value;
+	// The composer stays mounted behind the spinner and tracks the suggestions it receives.
+	if (isOpeningOnboardingPrompt.value || variant === null) {
+		return {
+			suggestions: [],
+			placeholderKey: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_PLACEHOLDER_KEY,
+		};
+	}
+	const showGatewayPrompts = variant === gatewayExperiment.variant;
 	return {
-		suggestions: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS,
+		suggestions: showGatewayPrompts
+			? GATEWAY_CREDITS_STARTER_PROMPTS
+			: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS,
 		suggestionsComponent: WorkflowPreviewSuggestions,
-		suggestionCatalogVersion: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_VERSION,
+		suggestionCatalogVersion: showGatewayPrompts
+			? GATEWAY_CREDITS_STARTER_PROMPTS_VERSION
+			: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_VERSION,
+		suggestionTelemetryPayload:
+			variant && getExperimentTelemetryPayload(gatewayExperiment, variant),
 		placeholderKey: INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_PLACEHOLDER_KEY,
 	};
 });
+
+whenever(
+	() =>
+		!composerHasContent.value &&
+		!isStartingThread.value &&
+		!showWorkflowPreviewsAboveAssistant.value &&
+		settingsStore.isWorkflowBuilderAvailable &&
+		emptyStatePromptSuggestionProps.value.suggestionsComponent === WorkflowPreviewSuggestions &&
+		gatewayVariant.value,
+	(variant) => {
+		telemetry.track(
+			TELEMETRY_EVENT.CREDENTIALS.GATEWAY_CREDITS_ADOPTION_NUDGE_EXPOSED,
+			getExperimentTelemetryPayload(gatewayExperiment, variant, {
+				placement: 'assistant_starter_prompts',
+			}),
+		);
+	},
+	{ immediate: true, once: true, flush: 'post' },
+);
+// EOF Experiment cleanup
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+const showClaudeBeforeSuggestions = computed(
+	() =>
+		!showWorkflowPreviewsAboveAssistant.value &&
+		emptyStatePromptSuggestionProps.value.suggestionsComponent === TaxonomyPromptSuggestions,
+);
+// EOF Experiment cleanup
 const emptyStateTitleKey = computed<BaseTextKey>(() => {
+	if (isCreatingApp.value) return 'apps.assistant.empty.title';
+
+	// Variant A keeps the default empty-state title while its agent picker shows.
+	if (showAgentPicker.value) {
+		return INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_TITLE_KEY;
+	}
 	if (
-		shouldShowTaxonomySuggestions.value ||
-		isTaxonomySuggestionsPending.value ||
+		shouldShowTaxonomySuggestions.value || // Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
+		isTaxonomySuggestionsPending.value || // Experiment cleanup (142_aia_inspiration_from_taxonomy_v3)
 		shouldShowPersonalizedPromptSuggestions.value ||
 		(isPersonalizedPromptSuggestionsTreatmentVariant.value &&
 			personalizedPromptSuggestionResolution.value === null)
@@ -471,12 +765,201 @@ const emptyStateTitleKey = computed<BaseTextKey>(() => {
 	return INSTANCE_AI_WORKFLOW_PREVIEW_SUGGESTIONS_TITLE_KEY;
 });
 
+// The Assistant agent accepts only the files it can read. Check them on drop, not at send.
+const composerAcceptedMimeTypes = computed(() =>
+	settingsStore.isAssistantAgentEnabled ? ASSISTANT_AGENT_ACCEPTED_MIME_TYPES : undefined,
+);
+
 const chatInputRef = ref<InstanceType<typeof InstanceAiInput> | null>(null);
 // Layout changes mount a new, empty composer.
 watch(chatInputRef, () => {
 	composerHasContent.value = false;
 });
-const isStartingThread = ref(false);
+
+// Experiment cleanup (162_onboarding_builds_prompt)
+const assistantReady = useInstanceAiReady();
+const canAutoSubmit = computed(
+	() => assistantReady.value && settingsStore.isWorkflowBuilderAvailable && !isOutOfCredits.value,
+);
+const OPENING_PROMPT_TIMEOUT_MS = 5 * TIME.SECOND;
+const [DefinePromptNotice, PromptNotice] = createReusableTemplate();
+const onboardingNotice = shallowRef<{ kind: 'retry' | 'history'; action: () => void }>();
+const visibleNotice = computed(() => {
+	if (onboardingNotice.value?.kind === 'retry' && chatInputRef.value?.isDirty()) return undefined;
+	return onboardingNotice.value;
+});
+type AutoBuild = {
+	recoverDraft?: () => boolean;
+	navigating?: boolean;
+	isViewActive: () => boolean;
+	isCurrent: () => boolean;
+	isSameOwner: () => boolean;
+	submission?: Promise<void>;
+};
+let activeAutoBuild: AutoBuild | undefined;
+let lastSubmissionMode: OnboardingPromptSubmission['mode'] | undefined;
+const onboardingTracking = shallowRef<OnboardingPromptTracking>();
+useOnboardingPromptEdits(
+	() => chatInputRef.value?.getEditorElement?.(),
+	() => onboardingTracking.value,
+);
+
+function showBuildHistoryNotice() {
+	toast.showMessage({
+		type: 'info',
+		title: i18n.baseText('experiments.onboardingBuildsPrompt.alreadyClaimed'),
+		message: i18n.baseText('experiments.onboardingBuildsPrompt.checkHistory'),
+		duration: 0,
+	});
+}
+
+function revealComposer() {
+	isOpeningOnboardingPrompt.value = false;
+	void nextTick(() => chatInputRef.value?.focus());
+}
+
+async function claimAndOpenPrompt(id: string, allowAutoSubmit: boolean, autoBuild: AutoBuild) {
+	if (lastSubmissionMode || chatInputRef.value?.isDirty()) return;
+	const supportsAutoSubmit = allowAutoSubmit && canAutoSubmit.value;
+	const claim = await claimOnboardingBuild(rootStore.restApiContext, id, supportsAutoSubmit);
+	if (!autoBuild.isCurrent() || lastSubmissionMode) return;
+	if (claim.intent === 'already-claimed') {
+		showBuildHistoryNotice();
+		void router.replace({ hash: '' });
+		return;
+	}
+	const input = chatInputRef.value;
+	if (!input || input.isDirty()) return;
+	input.setPrefill({ text: claim.prompt, prefillType: 'cloud_onboarding_build' });
+	onboardingTracking.value = createOnboardingPromptTracking(
+		claim.prompt,
+		claim.intent === 'build' ? 'build' : 'edit',
+		autoBuild.isSameOwner,
+		telemetry,
+	);
+	onboardingTracking.value.loaded();
+	if (claim.intent === 'build' && supportsAutoSubmit && canAutoSubmit.value) {
+		// The composer emits submit with the same checks and authorship as a Send click.
+		activeAutoBuild = autoBuild;
+		try {
+			await input.submit();
+		} finally {
+			activeAutoBuild = undefined;
+		}
+		// Vue emits submit without waiting for the handler to open the thread.
+		await autoBuild.submission;
+	}
+}
+
+function handleOpeningTimeout(attempt: AutoBuild, retry: () => void) {
+	if (!attempt.submission) {
+		onboardingNotice.value = { kind: 'retry', action: retry };
+		return;
+	}
+
+	// Supersede a stalled navigation before returning control to the user.
+	if (attempt.navigating) void router.replace(route.fullPath);
+	if (attempt.recoverDraft?.()) return;
+
+	// Delivery is uncertain. Keep the late acceptance callback, not the draft.
+	onboardingTracking.value = undefined;
+	onboardingNotice.value = {
+		kind: 'history',
+		action: () => {
+			void router.replace({ name: INSTANCE_AI_THREADS_VIEW });
+		},
+	};
+}
+
+function openOnboardingPrompt(id: string) {
+	const users = useUsersStore();
+	const ownerId = users.currentUserId;
+	const instanceId = rootStore.instanceId;
+	let projectId = selectedProject.value;
+	let active = true;
+	const isSameOwner = () =>
+		users.isInstanceOwner && users.currentUserId === ownerId && rootStore.instanceId === instanceId;
+	const isActive = () =>
+		active &&
+		isSameOwner() &&
+		chatInputRef.value !== null &&
+		selectedProject.value === projectId &&
+		route.name === INSTANCE_AI_VIEW &&
+		getOnboardingBuildId(route.hash) === id &&
+		Object.keys(route.query).every((key) => key.startsWith('utm_'));
+	if (!ownerId || !isActive()) {
+		revealComposer();
+		return;
+	}
+
+	// A late flag evaluation can remount the composer and discard the owner's edits.
+	onboardingProactiveStarter.value = showProactiveStarter.value;
+	let timer: ReturnType<typeof setTimeout>;
+	function cancel() {
+		active = false;
+		clearTimeout(timer);
+		isOpeningOnboardingPrompt.value = false;
+		onboardingNotice.value = undefined;
+		onboardingTracking.value = undefined;
+		onboardingProactiveStarter.value = undefined;
+	}
+	watch(isActive, cancel, { once: true, flush: 'sync' });
+	onUnmounted(cancel);
+
+	async function load(allowAutoSubmit: boolean) {
+		onboardingNotice.value = undefined;
+		isOpeningOnboardingPrompt.value = true;
+		let timedOut = false;
+		const isCurrent = () => !timedOut && isActive();
+		const attempt: AutoBuild = { isViewActive: isActive, isCurrent, isSameOwner };
+		// One deadline covers project lookup, the Cloud claim, and opening the thread.
+		timer = setTimeout(() => {
+			if (!isCurrent()) return;
+			timedOut = true;
+			revealComposer();
+			// A retry can recover the text, but must never send it automatically.
+			handleOpeningTimeout(attempt, () => {
+				void load(false);
+			});
+		}, OPENING_PROMPT_TIMEOUT_MS);
+
+		try {
+			if (!projectId) {
+				const personalProjectId = await ensurePersonalProjectId();
+				if (!isActive()) return;
+				// A late project still makes manual Send usable, but must not start a claim.
+				if (!projectId && personalProjectId) {
+					projectId = personalProjectId;
+					selectedProject.value = projectId;
+				}
+				if (!isCurrent()) return;
+				if (!projectId) throw new Error('Could not load the personal project');
+			}
+			await claimAndOpenPrompt(id, allowAutoSubmit, attempt);
+		} catch (error) {
+			if (!isCurrent() || lastSubmissionMode) return;
+			const expired = error instanceof ResponseError && error.httpStatusCode === 404;
+			toast.showMessage({
+				type: 'error',
+				title: i18n.baseText('experiments.onboardingBuildsPrompt.loadFailed'),
+				message: i18n.baseText(
+					expired
+						? 'experiments.onboardingBuildsPrompt.expired'
+						: 'experiments.onboardingBuildsPrompt.retry',
+				),
+			});
+			if (expired) void router.replace({ hash: '' });
+		} finally {
+			if (isCurrent()) {
+				clearTimeout(timer);
+				revealComposer();
+			}
+		}
+	}
+
+	void load(true);
+}
+// EOF Experiment cleanup
 
 watch(
 	() => route.query[INSTANCE_AI_PROJECT_ID_QUERY],
@@ -487,13 +970,6 @@ watch(
 		selectedProject.value = resolveInitialProjectId();
 	},
 );
-
-type ShelfSuggestionPayload = InstanceAiPrefillDeclaration & {
-	promptKey: BaseTextKey;
-	suggestionId: string;
-	suggestionKind: 'prompt' | 'quick_example';
-	position: number;
-};
 
 const emptyLayoutRef = useTemplateRef<HTMLElement>('emptyLayout');
 const centeredInputRef = useTemplateRef<HTMLElement>('centeredInput');
@@ -527,12 +1003,20 @@ const workflowPreviewWrapperStyle = computed(() => ({
 	'--workflow-preview-canvas-height': `${Math.max(CANVAS_NATURAL_HEIGHT_PX, previewRemainingSpace.value)}px`,
 }));
 
-useChatInputAutoFocus(chatInputRef, { disabled: isStartingThread });
+useChatInputAutoFocus(chatInputRef, {
+	disabled: () => isStartingThread.value || isOpeningOnboardingPrompt.value, // Experiment cleanup (162_onboarding_builds_prompt)
+});
 function handleWorkflowPreview(workflowFile: string | null) {
-	activeWorkflowPreviewFile.value = workflowFile;
+	activeWorkflowPreviewFile.value = workflowFile ?? undefined;
 }
 
 onMounted(() => {
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	if (onboardingBuildId) {
+		openOnboardingPrompt(onboardingBuildId);
+		return;
+	}
+	// EOF Experiment cleanup
 	void nextTick(() => chatInputRef.value?.focus());
 });
 
@@ -547,12 +1031,22 @@ function restoreDraftAfterFailedSubmit(restoreDraft: () => boolean) {
 	});
 }
 
-async function handleSubmit(
+// Experiment cleanup (162_onboarding_builds_prompt): rename submitMessage to handleSubmit.
+function handleSubmit(...args: Parameters<typeof submitMessage>) {
+	const submission = submitMessage(...args);
+	if (activeAutoBuild) activeAutoBuild.submission = submission;
+	return submission;
+}
+// EOF Experiment cleanup
+
+async function submitMessage(
 	message: string,
 	attachments: InstanceAiAttachment[] | undefined,
 	restoreDraft: () => boolean,
 	authorship: InstanceAiMessageAuthorship,
 	responseStartedAtEpochMs?: number,
+	mentionCounts: AssistantMentionCounts = EMPTY_ASSISTANT_MENTION_COUNTS,
+	mentionedWorkflowIds: readonly string[] = [],
 ) {
 	if (!settingsStore.isWorkflowBuilderAvailable) {
 		return;
@@ -564,39 +1058,102 @@ async function handleSubmit(
 		return;
 	}
 
-	const threadId = uuidv4();
-	isStartingThread.value = true;
+	// Experiment cleanup (162_onboarding_builds_prompt): keep the ordinary send and draft
+	// restoration below. Remove the autoBuild checks when Cloud can no longer submit a prompt.
+	const autoBuild = activeAutoBuild;
+	// A manual send can leave the composer empty while the original send is still pending.
+	lastSubmissionMode = autoBuild ? 'auto' : 'manual';
+	const onboardingPrompt: OnboardingPromptSubmission | undefined = onboardingTracking.value
+		? { tracking: onboardingTracking.value, mode: lastSubmissionMode }
+		: undefined;
+	onboardingNotice.value = undefined;
+	// EOF Experiment cleanup
+	if (settingsStore.isAssistantAgentEnabled) {
+		await startAssistantAgentThread(
+			selectedProject.value,
+			message,
+			attachments,
+			restoreDraft,
+			authorship,
+			mentionCounts,
+			onboardingPrompt,
+			autoBuild,
+		);
+		return;
+	}
+
+	const onOnboardingPromptAccepted = onboardingPrompt?.tracking.onAccepted(
+		message,
+		onboardingPrompt.mode,
+	); // Experiment cleanup (162_onboarding_builds_prompt)
+	let threadId: string;
+	// The composer clears on submit, but this view stays up until the send is
+	// accepted. Put the prompt back so the user sees what they sent meanwhile.
+	if (autoBuild) {
+		// The overlay already blocks input. Until sendMessage starts we can safely restore.
+		autoBuild.recoverDraft = restoreDraft;
+	} else {
+		isStartingThread.value = true;
+		void nextTick(restoreDraft);
+	}
 
 	// Persist the thread on the BE first. Otherwise we'd navigate to
 	// `/assistant/:threadId` for a thread the BE doesn't know about, and the
 	// follow-up `postMessage` would 404.
 	try {
-		await store.syncThread(threadId, selectedProject.value, {
-			source: resolveLaunchSource(),
-			origin: 'internal',
-		});
+		const launch = { source: resolveLaunchSource(), origin: 'internal' as const };
+		const subject = pendingAppSubject(selectedProject.value);
+		if (subject) {
+			threadId = await provisionSubjectThread(subject, launch);
+		} else {
+			threadId = uuidv4();
+			await store.syncThread(threadId, selectedProject.value, launch);
+		}
 	} catch {
-		isStartingThread.value = false;
+		if (!autoBuild) isStartingThread.value = false;
+		if (autoBuild && !autoBuild.isCurrent()) return; // Experiment cleanup (162_onboarding_builds_prompt)
 		restoreDraftAfterFailedSubmit(restoreDraft);
 		toast.showError(new Error('Failed to start a new thread. Try again.'), 'Send failed');
 		return;
 	}
 
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	if (autoBuild && !autoBuild.isCurrent()) {
+		if (autoBuild.isSameOwner()) await store.deleteThread(threadId, { silent: true });
+		return;
+	}
+	if (autoBuild) autoBuild.recoverDraft = undefined;
+	// EOF Experiment cleanup
 	const thread = store.getOrCreateRuntime(threadId, selectedProject.value);
 	// Await admission before navigating. A refused send (e.g. a concurrency cap) must not
 	// drop the user into a blank thread, and handing the draft to the destination view is
 	// not an option: it reads its composer draft from localStorage once, synchronously, on
 	// mount, which always precedes this response. `sendMessage` has already surfaced the
 	// reason, so restore what was typed and stay put.
-	const sent = await thread.sendMessage(message, {
-		authorship,
-		attachments,
-		pushRef: rootStore.pushRef,
-		responseStartedAtEpochMs,
-	});
+	let sent: boolean;
+	try {
+		sent = await thread.sendMessage(message, {
+			authorship,
+			attachments,
+			pushRef: rootStore.pushRef,
+			...(responseStartedAtEpochMs !== undefined ? { responseStartedAtEpochMs } : {}),
+			...(mentionCounts.total > 0 ? { mentionCounts } : {}),
+			...(mentionedWorkflowIds.length > 0 ? { mentionedWorkflowIds } : {}),
+		});
+	} catch (error) {
+		if (!autoBuild) isStartingThread.value = false;
+		// Experiment cleanup (162_onboarding_builds_prompt)
+		if (autoBuild) {
+			if (autoBuild.isCurrent()) showBuildHistoryNotice();
+			return;
+		}
+		// EOF Experiment cleanup
+		throw error;
+	}
 	if (!sent) {
-		isStartingThread.value = false;
-		restoreDraftAfterFailedSubmit(restoreDraft);
+		if (!autoBuild) isStartingThread.value = false;
+		if (autoBuild && !autoBuild.isSameOwner()) return; // Experiment cleanup (162_onboarding_builds_prompt)
+		if (!autoBuild) restoreDraftAfterFailedSubmit(restoreDraft);
 		// `syncThread` already persisted the thread and `sendMessage` already opened its SSE,
 		// so without this every refusal would strand a blank thread in the sidebar and leave
 		// an EventSource open behind it (deleting disposes the runtime, which closes it).
@@ -610,69 +1167,245 @@ async function handleSubmit(
 		// early, before the store's own teardown, so dispose the runtime here -- the thread
 		// itself does still exist and rightly stays listed, but its EventSource was opened
 		// for a turn that never started and nothing else would ever close it.
-		if (!(await store.deleteThread(threadId, { silent: true }))) {
+		const deleted = await store.deleteThread(threadId, { silent: true });
+		if (!deleted) {
 			store.disposeRuntime(threadId);
 		}
+		// Experiment cleanup (162_onboarding_builds_prompt)
+		// After the timeout, only a confirmed deletion makes the draft safe to restore.
+		if (deleted && autoBuild?.isViewActive() && lastSubmissionMode === 'auto') {
+			onboardingNotice.value = undefined;
+			if (!chatInputRef.value?.isDirty() && restoreDraft()) {
+				onboardingTracking.value = onboardingPrompt?.tracking;
+			}
+		} else if (!deleted && autoBuild?.isCurrent()) {
+			showBuildHistoryNotice();
+		}
+		// EOF Experiment cleanup
 		return;
 	}
 
+	onOnboardingPromptAccepted?.(); // Experiment cleanup (162_onboarding_builds_prompt)
 	// Track message-with-nodes only after a successful send, so refused sends and
 	// retries don't inflate the node-count metric.
 	const nodeCount = countAttachedNodes(attachments);
 	if (nodeCount > 0) {
 		telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.USER_SENT_CHAT_MESSAGE_WITH_NODES, {
 			node_count: nodeCount,
+			runtime: 'instance-ai',
 		});
 	}
 
 	try {
-		await router.replace({
+		// Experiment cleanup (162_onboarding_builds_prompt)
+		if (autoBuild && !autoBuild.isCurrent()) return;
+		if (autoBuild) autoBuild.navigating = true;
+		// EOF Experiment cleanup
+		const failure = await router.replace({
 			name: INSTANCE_AI_THREAD_VIEW,
 			params: { threadId },
 		});
+		if (!failure) return;
 	} catch (error) {
-		toast.showError(error, i18n.baseText('generic.error'));
+		if (!autoBuild) toast.showError(error, i18n.baseText('generic.error'));
 	} finally {
-		isStartingThread.value = false;
+		if (!autoBuild) isStartingThread.value = false;
+	}
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	if (autoBuild?.isCurrent()) {
+		toast.showMessage({
+			type: 'info',
+			title: i18n.baseText('experiments.onboardingBuildsPrompt.sent'),
+			message: i18n.baseText('experiments.onboardingBuildsPrompt.openHistory'),
+			duration: 0,
+		});
+	}
+	// EOF Experiment cleanup
+}
+
+/**
+ * Starts a thread on the Assistant agent of the agents runtime. The thread view
+ * sends the first message, so this view only hands it over and navigates.
+ */
+async function startAssistantAgentThread(
+	projectId: string,
+	message: string,
+	attachments: InstanceAiAttachment[] | undefined,
+	restoreDraft: () => boolean,
+	authorship: InstanceAiMessageAuthorship,
+	mentionCounts: AssistantMentionCounts,
+	onboardingPrompt?: OnboardingPromptSubmission, // Experiment cleanup (162_onboarding_builds_prompt)
+	autoBuild?: AutoBuild, // Experiment cleanup (162_onboarding_builds_prompt)
+) {
+	const acceptString = ASSISTANT_AGENT_ACCEPTED_MIME_TYPES;
+	const fileAttachments: InstanceAiFileAttachment[] = [];
+	for (const attachment of attachments ?? []) {
+		if (attachment.type !== 'file') continue;
+		const mimeType = resolveFileMimeType(attachment.fileName, attachment.mimeType);
+		if (isFileAcceptedByAccept(attachment.fileName, mimeType, acceptString)) {
+			fileAttachments.push(attachment);
+			continue;
+		}
+		toast.showMessage({
+			type: 'error',
+			title: i18n.baseText('agents.chat.attachments.unsupportedType', {
+				interpolate: { fileName: attachment.fileName },
+			}),
+		});
+	}
+	// The thread view cannot send references without text or a file, so keep the draft.
+	if (!message.trim() && fileAttachments.length === 0) {
+		restoreDraftAfterFailedSubmit(restoreDraft);
+		return;
+	}
+	const pendingMessage = {
+		threadId: uuidv4(),
+		text: message,
+		files: fileAttachments.map((attachment) =>
+			base64ToFile(attachment.data, attachment.fileName, attachment.mimeType),
+		),
+		references: (attachments ?? []).filter((attachment) => attachment.type !== 'file'),
+		authorship,
+		mentionCounts,
+		...(onboardingPrompt ? { onboardingPrompt } : {}), // Experiment cleanup (162_onboarding_builds_prompt)
+	};
+	stashPendingAssistantAgentMessage(pendingMessage);
+	const subject = pendingAppSubject(projectId);
+	stashAssistantAgentLaunch(pendingMessage.threadId, {
+		projectId,
+		source: resolveLaunchSource(),
+		origin: 'internal',
+		...(subject ? { subject } : {}),
+	});
+	function discardPending() {
+		if (!discardPendingAssistantAgentMessage(pendingMessage)) return false;
+		clearAssistantAgentLaunch(pendingMessage.threadId);
+		return true;
+	}
+	// Experiment cleanup (162_onboarding_builds_prompt)
+	if (autoBuild) {
+		autoBuild.navigating = true;
+		autoBuild.recoverDraft = () => discardPending() && restoreDraft();
+	}
+	// EOF Experiment cleanup
+	try {
+		const failure = await router.push({
+			name: INSTANCE_AI_THREAD_VIEW,
+			params: { threadId: pendingMessage.threadId },
+			// Experiment cleanup (162_onboarding_builds_prompt)
+			// Back should skip the Cloud draft once the thread opens.
+			replace:
+				authorship.kind === 'prefill' &&
+				authorship.prefillType === 'cloud_onboarding_build' &&
+				getOnboardingBuildId(route.hash) !== undefined,
+			// EOF Experiment cleanup
+		});
+		if (!failure) return;
+	} catch (error) {
+		if (!autoBuild || autoBuild.isCurrent()) toast.showError(error, i18n.baseText('generic.error'));
+	}
+	if (discardPending() && (!autoBuild || autoBuild.isCurrent())) {
+		restoreDraftAfterFailedSubmit(restoreDraft);
 	}
 }
 
-function handleShelfSuggestionSubmit(payload: ShelfSuggestionPayload) {
-	void chatInputRef.value?.submitSuggestion(payload);
+// Experiment cleanup (124_workflow_previews_above_assistant)
+function handleWorkflowPreviewPrompt(promptKey: BaseTextKey | null) {
+	workflowPreviewPromptKey.value = promptKey;
 }
 
-function handleShelfSuggestionInsert(payload: ShelfSuggestionPayload) {
-	splitPreviewPromptKey.value = null;
-	void chatInputRef.value?.insertSuggestion(payload);
+async function handleWorkflowPreviewExampleUse(
+	example: WorkflowPreviewExampleData,
+	position: number,
+) {
+	workflowPreviewPromptKey.value = null;
+	await chatInputRef.value?.insertSuggestion({
+		promptKey: example.promptKey,
+		suggestionId: example.id,
+		suggestionKind: 'prompt',
+		position,
+		prefillType: 'suggestion_catalog',
+	});
+
+	workflowPreviewInjectPulse.value = false;
+	await nextTick();
+	workflowPreviewInjectPulse.value = true;
 }
+// EOF Experiment cleanup
 </script>
 
 <template>
 	<div :class="$style.chatArea">
-		<InstanceAiViewHeader v-if="!isSplitLayoutActive" />
+		<InstanceAiViewHeader />
 
-		<div :class="$style.contentArea">
+		<!-- Experiment cleanup (162_onboarding_builds_prompt) -->
+		<DefinePromptNotice>
+			<N8nCallout v-if="visibleNotice" theme="warning" data-test-id="onboarding-prompt-notice">
+				{{
+					visibleNotice.kind === 'retry'
+						? i18n.baseText('experiments.onboardingBuildsPrompt.timedOut')
+						: i18n.baseText('experiments.onboardingBuildsPrompt.buildPending')
+				}}
+				<template #trailingContent>
+					<div :class="$style.noticeActions">
+						<N8nButton variant="outline" size="small" @click="visibleNotice.action">
+							{{
+								visibleNotice.kind === 'retry'
+									? i18n.baseText('generic.retry')
+									: i18n.baseText('experiments.onboardingBuildsPrompt.historyAction')
+							}}
+						</N8nButton>
+						<N8nIconButton
+							icon="x"
+							variant="ghost"
+							size="small"
+							:aria-label="i18n.baseText('generic.dismiss')"
+							@click="onboardingNotice = undefined"
+						/>
+					</div>
+				</template>
+			</N8nCallout>
+		</DefinePromptNotice>
+		<div v-if="isOpeningOnboardingPrompt" :class="$style.openingPrompt" role="status">
+			<N8nSpinner type="brand" size="xxlarge" aria-hidden="true" />
+			<N8nText>{{ i18n.baseText('experiments.onboardingBuildsPrompt.opening') }}</N8nText>
+		</div>
+		<!-- EOF Experiment cleanup -->
+		<!-- Keep the composer mounted so it can submit the Cloud prompt. -->
+		<div v-show="!isOpeningOnboardingPrompt" :class="$style.contentArea">
 			<div v-if="showProactiveStarter" :class="$style.proactiveLayout">
 				<div :class="$style.proactiveMessageList">
 					<InstanceAiProactiveStarterMessage />
 				</div>
 				<div :class="$style.proactiveInput">
 					<CreditWarningBanner
-						v-if="creditBanner.visible.value"
-						:credits-remaining="store.creditsRemaining"
-						:credits-quota="store.creditsQuota"
-						:amounts-hidden="quotaLocked"
+						v-if="isOutOfCredits || creditBanner.visible.value"
+						:credits-remaining="creditsStore.creditsRemaining"
+						:credits-quota="creditsStore.creditsQuota"
+						:message="outOfCreditsMessage"
+						:dismissible="!isOutOfCredits"
 						@upgrade-click="goToUpgrade('instance-ai', 'upgrade-instance-ai')"
 						@dismiss="creditBanner.dismiss()"
 					/>
 					<WorkflowBuilderUnavailableNotice v-if="!settingsStore.isWorkflowBuilderAvailable" />
+					<LimitedModeNotice />
+					<!-- Experiment cleanup (162_onboarding_builds_prompt) -->
+					<PromptNotice />
+					<!-- EOF Experiment cleanup -->
 					<InstanceAiInput
 						ref="chatInputRef"
 						:is-submitting="isStartingThread"
+						:is-out-of-credits="isOutOfCredits"
 						:is-workflow-builder-available="settingsStore.isWorkflowBuilderAvailable"
+						mentions-enabled
+						:mention-project-id="selectedProject"
+						:inline-mentions="settingsStore.isAssistantAgentEnabled"
 						@submit="handleSubmit"
 						@content-change="composerHasContent = $event"
 					>
+						<template #footer-after-menu>
+							<ApprovalModeSelector />
+						</template>
 						<template v-if="canSelectProject" #footer>
 							<div :class="$style.inputFooter">
 								<ProjectSelect v-model="selectedProject" />
@@ -680,94 +1413,123 @@ function handleShelfSuggestionInsert(payload: ShelfSuggestionPayload) {
 						</template>
 					</InstanceAiInput>
 				</div>
+				<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users) -->
+				<ClaudeEntryPoint placement="footer" />
+				<!-- EOF Experiment cleanup -->
 			</div>
-			<InstanceAiSplitEmptyState
-				v-else-if="isSplitVariantEnabled"
-				:project-id="selectedProject"
-				:disabled="isStartingThread || !settingsStore.isWorkflowBuilderAvailable"
-				:writing="composerHasContent"
-				@submit-suggestion="handleShelfSuggestionSubmit"
-				@insert-suggestion="handleShelfSuggestionInsert"
-				@example-change="(_i, key) => (splitPreviewPromptKey = key)"
+			<div
+				v-else
+				ref="emptyLayout"
+				:class="[
+					$style.emptyLayout,
+					// Experiment cleanup (124_workflow_previews_above_assistant)
+					{ [$style.workflowPreviewsLayout]: showWorkflowPreviewsAboveAssistant },
+					// EOF Experiment cleanup
+				]"
+				data-test-id="instance-ai-empty-layout"
 			>
-				<template #header>
-					<InstanceAiViewHeader />
-				</template>
-				<template #input>
-					<div :class="$style.centeredInput">
-						<CreditWarningBanner
-							v-if="creditBanner.visible.value"
-							:credits-remaining="store.creditsRemaining"
-							:credits-quota="store.creditsQuota"
-							:amounts-hidden="quotaLocked"
-							@upgrade-click="goToUpgrade('instance-ai', 'upgrade-instance-ai')"
-							@dismiss="creditBanner.dismiss()"
-						/>
-						<WorkflowBuilderUnavailableNotice v-if="!settingsStore.isWorkflowBuilderAvailable" />
-						<InstanceAiInput
-							ref="chatInputRef"
-							:is-submitting="isStartingThread"
-							:is-workflow-builder-available="settingsStore.isWorkflowBuilderAvailable"
-							:placeholder-key="INSTANCE_AI_SPLIT_EMPTY_STATE_PLACEHOLDER_KEY"
-							:preview-prompt-key="composerHasContent ? null : splitPreviewPromptKey"
-							:fixed-rows="INSTANCE_AI_SPLIT_FIXED_ROWS"
-							:submit-label="i18n.baseText('experiments.instanceAiSplitEmptyState.cta.buildWithAi')"
-							:submit-active-requires-focus="true"
-							:suggestion-catalog-version="INSTANCE_AI_SPLIT_EMPTY_STATE_SUGGESTIONS_VERSION"
-							@submit="handleSubmit"
-							@content-change="composerHasContent = $event"
-						>
-							<template v-if="canSelectProject" #footer>
-								<div :class="$style.inputFooter" data-test-id="instance-ai-split-project-select">
-									<ProjectSelect v-model="selectedProject" />
-								</div>
-							</template>
-						</InstanceAiInput>
-					</div>
-				</template>
-			</InstanceAiSplitEmptyState>
-			<div v-else ref="emptyLayout" :class="$style.emptyLayout">
+				<!-- Experiment cleanup (124_workflow_previews_above_assistant) -->
+				<div
+					v-if="showWorkflowPreviewsAboveAssistant"
+					:class="$style.workflowPreviewSlot"
+					data-test-id="workflow-previews-above-assistant-slot"
+				>
+					<WorkflowPreviewsAboveAssistant
+						@preview-prompt="handleWorkflowPreviewPrompt"
+						@use-example="handleWorkflowPreviewExampleUse"
+					/>
+				</div>
+				<!-- EOF Experiment cleanup -->
 				<InstanceAiEmptyState :title-key="emptyStateTitleKey" :show-title-icon="true" />
-				<div ref="centeredInput" :class="$style.centeredInput">
+				<div
+					ref="centeredInput"
+					:class="[
+						$style.centeredInput,
+						workflowPreviewInjectPulse && $style.promptInjected, // Experiment cleanup (124_workflow_previews_above_assistant)
+					]"
+					data-test-id="instance-ai-centered-input"
+					@animationend="
+						workflowPreviewInjectPulse = false // Experiment cleanup (124_workflow_previews_above_assistant)
+					"
+				>
 					<InstanceAiFreeNudge
+						v-if="!isCreatingApp"
 						:eligible="
-							store.creditsQuota !== undefined &&
+							creditsStore.creditsQuota !== undefined &&
+							!isOutOfCredits &&
 							!creditBanner.visible.value &&
 							settingsStore.isWorkflowBuilderAvailable
 						"
 					/>
 					<CreditWarningBanner
-						v-if="creditBanner.visible.value"
-						:credits-remaining="store.creditsRemaining"
-						:credits-quota="store.creditsQuota"
-						:amounts-hidden="quotaLocked"
+						v-if="isOutOfCredits || creditBanner.visible.value"
+						:credits-remaining="creditsStore.creditsRemaining"
+						:credits-quota="creditsStore.creditsQuota"
+						:message="outOfCreditsMessage"
+						:dismissible="!isOutOfCredits"
 						@upgrade-click="goToUpgrade('instance-ai', 'upgrade-instance-ai')"
 						@dismiss="creditBanner.dismiss()"
 					/>
 					<WorkflowBuilderUnavailableNotice v-if="!settingsStore.isWorkflowBuilderAvailable" />
+					<LimitedModeNotice />
+					<!-- Experiment cleanup (162_onboarding_builds_prompt) -->
+					<PromptNotice />
+					<!-- EOF Experiment cleanup -->
 					<InstanceAiInput
 						ref="chatInputRef"
 						:is-submitting="isStartingThread"
+						:is-out-of-credits="isOutOfCredits"
 						:is-workflow-builder-available="settingsStore.isWorkflowBuilderAvailable"
-						v-bind="emptyStatePromptSuggestionProps"
+						mentions-enabled
+						:mention-project-id="selectedProject"
+						:inline-mentions="settingsStore.isAssistantAgentEnabled"
+						:accepted-mime-types="composerAcceptedMimeTypes"
+						v-bind="
+							// Experiment cleanup (124_workflow_previews_above_assistant)
+							showWorkflowPreviewsAboveAssistant
+								? workflowPreviewInputProps
+								: emptyStatePromptSuggestionProps
+							// EOF Experiment cleanup
+						"
 						@submit="handleSubmit"
 						@workflow-preview="handleWorkflowPreview"
 						@content-change="composerHasContent = $event"
 					>
+						<template #footer-after-menu>
+							<ApprovalModeSelector />
+						</template>
+						<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users) -->
+						<template v-if="showClaudeBeforeSuggestions" #before-suggestions>
+							<ClaudeEntryPoint :class="$style.claudeBeforeSuggestions" placement="footer" />
+						</template>
+						<!-- EOF Experiment cleanup -->
 						<template v-if="canSelectProject" #footer>
 							<div :class="$style.inputFooter">
 								<ProjectSelect v-model="selectedProject" />
 							</div>
 						</template>
 					</InstanceAiInput>
+					<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users) -->
+					<ClaudeEntryPoint
+						v-if="!isCreatingApp && !showClaudeBeforeSuggestions"
+						placement="footer"
+					/>
+					<!-- EOF Experiment cleanup -->
 				</div>
-				<Transition name="workflow-preview-fade">
+				<!-- Variant A shows the agent picker here instead of the workflow preview. -->
+				<N8nChatAgentSection v-if="showAgentPicker" @empty="isAgentPickerEmpty = true" />
+				<Transition v-else name="workflow-preview-fade">
 					<div
-						v-if="activeWorkflowPreview && hasSpaceForPreview"
+						v-if="
+							!showWorkflowPreviewsAboveAssistant && // Experiment cleanup (124_workflow_previews_above_assistant)
+							activeWorkflowPreview &&
+							hasSpaceForPreview
+						"
 						:class="$style.workflowPreviewWrapper"
 						:style="workflowPreviewWrapperStyle"
 					>
 						<WorkflowPreviewCanvas
+							:key="activeWorkflowPreviewFile"
 							:workflow="activeWorkflowPreview"
 							:class="$style.workflowPreview"
 						/>
@@ -775,10 +1537,15 @@ function handleShelfSuggestionInsert(payload: ShelfSuggestionPayload) {
 				</Transition>
 			</div>
 		</div>
+
+		<ModelTrainingNotice />
+		<DitherTrailGrid :height="640" />
 	</div>
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/motion'; // Experiment cleanup (124_workflow_previews_above_assistant)
+
 .inputFooter {
 	padding-top: calc(var(--spacing--2xs) + var(--radius--xl));
 	padding-bottom: var(--spacing--2xs);
@@ -789,6 +1556,7 @@ function handleShelfSuggestionInsert(payload: ShelfSuggestionPayload) {
 	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-800));
 	border-bottom-left-radius: var(--radius--xl);
 	border-bottom-right-radius: var(--radius--xl);
+	border: var(--border);
 	display: flex;
 	flex-direction: row;
 }
@@ -803,11 +1571,29 @@ function handleShelfSuggestionInsert(payload: ShelfSuggestionPayload) {
 	background-color: var(--color--background--light-2);
 }
 
+// Experiment cleanup (162_onboarding_builds_prompt)
+.noticeActions {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+}
+
+.openingPrompt {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	justify-content: center;
+	gap: var(--spacing--xs);
+}
+// EOF Experiment cleanup
+
 .contentArea {
+	position: relative;
 	display: flex;
 	flex: 1;
 	min-height: 0;
 	position: relative;
+	z-index: 1;
 }
 
 .emptyLayout {
@@ -829,6 +1615,45 @@ function handleShelfSuggestionInsert(payload: ShelfSuggestionPayload) {
 	flex-direction: column;
 	gap: var(--spacing--xs);
 }
+
+// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+.centeredInput .claudeBeforeSuggestions {
+	margin-top: var(--spacing--lg);
+}
+// EOF Experiment cleanup
+
+// Experiment cleanup (124_workflow_previews_above_assistant)
+.workflowPreviewsLayout {
+	gap: var(--spacing--lg);
+	padding: 0 var(--spacing--lg) var(--spacing--2xl);
+}
+
+.workflowPreviewSlot {
+	flex: 1;
+	min-height: 0;
+	width: 100%;
+}
+
+.promptInjected {
+	animation: prompt-injected var(--duration--base) var(--easing--ease-out);
+
+	@include motion.reduced-motion;
+}
+
+@keyframes prompt-injected {
+	0% {
+		transform: scale(1);
+	}
+
+	40% {
+		transform: scale(1.02);
+	}
+
+	100% {
+		transform: scale(1);
+	}
+}
+// EOF Experiment cleanup
 
 .workflowPreviewWrapper {
 	width: 100%;

@@ -1,7 +1,7 @@
-import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
+import { BaseRepository, TransactionRunner, chunkIds, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In, type EntityManager } from '@n8n/typeorm';
-import { UserError } from 'n8n-workflow';
+import { UserError } from '@n8n/errors';
 
 import type { PolicyAttachment } from '../../policy-rule.types';
 import { TypeAvailabilityPolicyAttachment } from '../entities/type-availability-policy-attachment.entity';
@@ -14,10 +14,18 @@ type AttachmentSlot = {
 	isFloor: boolean;
 };
 
-@Service()
-export class TypeAvailabilityPolicyAttachmentRepository extends BaseRepository<TypeAvailabilityPolicyAttachment> {
+class TypeAvailabilityPolicyAttachmentTable extends BaseRepository<TypeAvailabilityPolicyAttachment> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(TypeAvailabilityPolicyAttachment, dataSource.manager, transactionRunner);
+	}
+}
+
+@Service()
+export class TypeAvailabilityPolicyAttachmentRepository {
+	private readonly table: TypeAvailabilityPolicyAttachmentTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new TypeAvailabilityPolicyAttachmentTable(dataSource, transactionRunner);
 	}
 
 	/**
@@ -31,29 +39,42 @@ export class TypeAvailabilityPolicyAttachmentRepository extends BaseRepository<T
 		scopeId: string,
 		ctx: OperationContext,
 	): Promise<PolicyAttachment[]> {
-		const manager = this.managerFor(ctx);
+		const byScope = await this.listAttachmentsForScopes([scopeId], ctx);
 
-		const attachments = await manager.findBy(TypeAvailabilityPolicyAttachment, { scopeId });
-		if (attachments.length === 0) return [];
+		return byScope.get(scopeId) ?? [];
+	}
 
-		const policies = await manager.findBy(TypeAvailabilityPolicy, {
-			id: In(attachments.map((a) => a.policyId)),
-		});
-		const rulesByPolicyId = new Map(policies.map((p) => [p.id, p.rules]));
+	async listAttachmentsForScopes(
+		scopeIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, PolicyAttachment[]>> {
+		const manager = this.table.managerFor(ctx);
 
-		return attachments.flatMap((attachment) => {
-			const rules = rulesByPolicyId.get(attachment.policyId);
-			if (!rules) return [];
+		const attachments: TypeAvailabilityPolicyAttachment[] = [];
+		for (const ids of chunkIds(scopeIds)) {
+			attachments.push(
+				...(await manager.findBy(TypeAvailabilityPolicyAttachment, { scopeId: In(ids) })),
+			);
+		}
 
-			return [
-				{
-					policyId: attachment.policyId,
-					rules,
-					priority: attachment.priority,
-					isFloor: attachment.isFloor,
-				},
-			];
-		});
+		const rulesByPolicyId = new Map<string, TypeAvailabilityPolicy['rules']>();
+		for (const ids of chunkIds([...new Set(attachments.map((a) => a.policyId))])) {
+			for (const policy of await manager.findBy(TypeAvailabilityPolicy, { id: In(ids) })) {
+				rulesByPolicyId.set(policy.id, policy.rules);
+			}
+		}
+
+		const byScope = new Map<string, PolicyAttachment[]>();
+		for (const { scopeId, policyId, priority, isFloor } of attachments) {
+			const rules = rulesByPolicyId.get(policyId);
+			if (!rules) continue;
+
+			const list = byScope.get(scopeId) ?? [];
+			list.push({ policyId, rules, priority, isFloor });
+			byScope.set(scopeId, list);
+		}
+
+		return byScope;
 	}
 
 	/**
@@ -71,7 +92,7 @@ export class TypeAvailabilityPolicyAttachmentRepository extends BaseRepository<T
 		attachments: readonly AttachmentSlot[],
 		ctx: OperationContext,
 	): Promise<void> {
-		await this.runInTransaction(ctx, async (tx) => {
+		await this.table.runInTransaction(ctx, async (tx) => {
 			await this.assertAttachableToScope(scopeId, attachments, tx);
 
 			await tx.delete(TypeAvailabilityPolicyAttachment, { scopeId });
@@ -141,7 +162,7 @@ export class TypeAvailabilityPolicyAttachmentRepository extends BaseRepository<T
 
 	/** Every scope a policy is attached to — the reverse lookup a policy edit fans out over. */
 	async listScopeIdsAttachedToPolicy(policyId: string, ctx: OperationContext): Promise<string[]> {
-		const attachments = await this.managerFor(ctx).findBy(TypeAvailabilityPolicyAttachment, {
+		const attachments = await this.table.managerFor(ctx).findBy(TypeAvailabilityPolicyAttachment, {
 			policyId,
 		});
 

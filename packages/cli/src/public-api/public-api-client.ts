@@ -1,0 +1,32 @@
+import type { PublicApiClient } from '@n8n/backend-services';
+import { N8N_CLIENT_EDITOR_UI, N8N_CLIENT_N8N_CLI, N8N_CLIENT_N8N_NODE } from '@n8n/constants';
+import type { AuthenticatedRequest } from '@n8n/db';
+
+import { resolveClientHeader } from '@/client-header';
+
+export type { PublicApiCaller, PublicApiClient } from '@n8n/backend-services';
+
+export type PublicApiRequest<
+	RouteParams = {},
+	ResponseBody = {},
+	RequestBody = {},
+	RequestQuery = {},
+> = AuthenticatedRequest<RouteParams, ResponseBody, RequestBody, RequestQuery> & {
+	publicApiClient: PublicApiClient;
+};
+
+const TELEMETRY_CLIENT_BY_HEADER_VALUE = new Map<string, PublicApiClient>([
+	[N8N_CLIENT_EDITOR_UI, 'editor_ui'],
+	[N8N_CLIENT_N8N_NODE, 'n8n_node'],
+	[N8N_CLIENT_N8N_CLI, 'n8n_cli'],
+]);
+
+export function resolvePublicApiClient(
+	headerValue: string | string[] | undefined,
+): PublicApiClient {
+	return resolveClientHeader({
+		headerValue,
+		clientByHeaderValue: TELEMETRY_CLIENT_BY_HEADER_VALUE,
+		fallback: 'other',
+	});
+}

@@ -8,7 +8,7 @@ import TableRow from '@tiptap/extension-table-row';
 import TaskItem from '@tiptap/extension-task-item';
 import TaskList from '@tiptap/extension-task-list';
 import Underline from '@tiptap/extension-underline';
-import { Markdown } from '@tiptap/markdown';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { EditorState } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import StarterKit from '@tiptap/starter-kit';
@@ -23,6 +23,7 @@ import {
 	pasteMarkdown,
 	setEditorContent,
 } from '../markdownEditorUtils';
+import { MarkdownWithMinimalEscapes } from '../encodeMarkdownText';
 
 type EditorProps = NonNullable<N8nMarkdownEditorProps['editorProps']>;
 type EditorAttributes = EditorProps['attributes'];
@@ -47,13 +48,12 @@ export const useMarkdownEditor = (
 	emit: SetupContext<Omit<N8nMarkdownEditorEmits, 'update:collapsed'>>['emit'],
 ) => {
 	const baseExtensions = [
-		StarterKit,
+		StarterKit.configure({ link: false }),
 		Link.configure({
 			openOnClick: false,
 		}),
 		Placeholder.configure({
 			placeholder: () => props.placeholder ?? '',
-			showOnlyCurrent: false,
 		}),
 		Table.configure({
 			resizable: true,
@@ -66,13 +66,16 @@ export const useMarkdownEditor = (
 			nested: true,
 		}),
 		Underline,
-		Markdown.configure({
+		MarkdownWithMinimalEscapes.configure({
 			markedOptions: {
 				gfm: true,
 				breaks: false,
 			},
 		}),
 	];
+
+	let lastEmittedMarkdown: string | undefined;
+	let lastEmittedDoc: ProseMirrorNode | undefined;
 
 	const editor = useEditor({
 		content: getEditorContent(props.modelValue),
@@ -97,6 +100,8 @@ export const useMarkdownEditor = (
 		},
 		onUpdate: ({ editor }) => {
 			const markdown = editor.getMarkdown();
+			lastEmittedMarkdown = markdown;
+			lastEmittedDoc = editor.state.doc;
 
 			emit('update:modelValue', markdown);
 			emit('input', markdown);
@@ -113,6 +118,10 @@ export const useMarkdownEditor = (
 		() => props.modelValue,
 		(value) => {
 			if (!editor.value) return;
+
+			if (value === lastEmittedMarkdown && editor.value.state.doc === lastEmittedDoc) {
+				return;
+			}
 
 			const currentMarkdown = editor.value.getMarkdown();
 

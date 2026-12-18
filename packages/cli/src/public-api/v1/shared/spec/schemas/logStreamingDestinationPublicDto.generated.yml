@@ -1,0 +1,12 @@
+oneOf:
+  - $ref: logStreamingWebhookDestination.generated.yml
+  - $ref: logStreamingSyslogDestination.generated.yml
+  - $ref: logStreamingSentryDestination.generated.yml
+discriminator:
+  propertyName: type
+  mapping:
+    webhook: logStreamingWebhookDestination.generated.yml
+    syslog: logStreamingSyslogDestination.generated.yml
+    sentry: logStreamingSentryDestination.generated.yml
+description: 'A log streaming destination. The `type` field selects the variant and its type-specific fields: `webhook`, `syslog`, or `sentry`.'
+type: object

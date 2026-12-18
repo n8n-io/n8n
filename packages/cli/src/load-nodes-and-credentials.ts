@@ -40,12 +40,49 @@ import type {
 	NodeLoader,
 } from 'n8n-workflow';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { injectDomainRestrictionFields, UnexpectedError, UserError } from 'n8n-workflow';
+import { injectDomainRestrictionFields, NodeHelpers } from 'n8n-workflow';
+import { UnexpectedError, UserError } from '@n8n/errors';
 import path from 'path';
 import picocolors from 'picocolors';
 
 import { CUSTOM_API_CALL_KEY, CUSTOM_API_CALL_NAME, CLI_DIR, inE2ETests } from '@/constants';
+import {
+	CredentialTypeConflictError,
+	formatCredentialTypeConflicts,
+} from '@/errors/response-errors/credential-type-conflict.error';
+import { defaultDiscriminators, getParameterDefaults } from '@/output-schema-parameter-defaults';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 import { createAiTools, createHitlTools } from '@/tool-generation';
+
+/**
+ * Credential type conflicts that do not block a package, keyed by credential type.
+ * The package's definition replaces the definition of the built-in package.
+ *
+ * `braveSearchApi`: core added it for Instance AI after the verified Brave Search
+ * package already used the name. Both definitions have the same `apiKey` field,
+ * and Instance AI and Agents only read that field. This is a temporary fix: the
+ * correct fix is to rename the core credential and migrate its saved credentials.
+ * Remove this entry when that is done (RLY-690).
+ */
+const ALLOWED_CREDENTIAL_TYPE_OVERRIDES: Readonly<
+	Record<string, { packageName: string; replaces: string }>
+> = {
+	braveSearchApi: {
+		packageName: '@brave/n8n-nodes-brave-search',
+		replaces: '@n8n/n8n-nodes-langchain',
+	},
+};
+
+function isAllowedCredentialTypeOverride(
+	credentialType: string,
+	packageName: string,
+	ownerPackageName: string,
+) {
+	const override = Object.hasOwn(ALLOWED_CREDENTIAL_TYPE_OVERRIDES, credentialType)
+		? ALLOWED_CREDENTIAL_TYPE_OVERRIDES[credentialType]
+		: undefined;
+	return override?.packageName === packageName && override.replaces === ownerPackageName;
+}
 
 @Service()
 export class LoadNodesAndCredentials {
@@ -73,6 +110,7 @@ export class LoadNodesAndCredentials {
 		private readonly globalConfig: GlobalConfig,
 		private readonly moduleRegistry: ModuleRegistry,
 		private readonly executionContextHookRegistry: ExecutionContextHookRegistry,
+		private readonly nodeSoftExclude: NodeSoftExcludeService,
 	) {}
 
 	async init() {
@@ -124,6 +162,7 @@ export class LoadNodesAndCredentials {
 			}
 			try {
 				await loader.loadAll();
+				this.assertNoCredentialTypeConflicts(loader, false);
 				this.loaders[loader.packageName] = loader;
 			} catch (error) {
 				this.logger.error(`Failed to load package "${loader.packageName}"`, {
@@ -141,6 +180,10 @@ export class LoadNodesAndCredentials {
 	}
 
 	releaseTypes() {
+		void this.enqueueRebuild(() => this.releaseTypesNow());
+	}
+
+	private releaseTypesNow() {
 		this.types = { nodes: [], credentials: [] };
 		for (const loader of Object.values(this.loaders)) {
 			loader.releaseTypes();
@@ -149,26 +192,40 @@ export class LoadNodesAndCredentials {
 
 	/**
 	 * Returns the current node and credential types.
-	 * If types have been released from memory, re-runs postProcessLoaders to
-	 * repopulate them first, then releases after snapshotting.
+	 * If types have been released from memory, rebuilds them first, then
+	 * releases them after snapshotting.
 	 *
 	 * WARNING: Holding types in memory is very consuming. Use sparingly and only
 	 * where the caller genuinely needs its own copy (e.g. the AI workflow builder
 	 * service or the frontend service writing static JSON files).
 	 */
 	async collectTypes(): Promise<Types> {
-		const needsReload = this.types.nodes.length === 0 && this.types.credentials.length === 0;
-		if (needsReload) {
-			await this.postProcessLoaders();
-		}
-		const types: Types = {
-			nodes: this.types.nodes,
-			credentials: this.types.credentials,
-		};
-		if (needsReload) {
-			this.releaseTypes();
-		}
-		return types;
+		if (this.hasTypes()) return this.snapshotTypes();
+
+		return await this.enqueueRebuild(async () => {
+			if (this.hasTypes()) return this.snapshotTypes();
+
+			await this.rebuildRegistry();
+			const types = this.snapshotTypes();
+			this.releaseTypesNow();
+			return types;
+		});
+	}
+
+	private hasTypes() {
+		return this.types.nodes.length > 0 || this.types.credentials.length > 0;
+	}
+
+	private snapshotTypes(): Types {
+		return { nodes: this.types.nodes, credentials: this.types.credentials };
+	}
+
+	private rebuildQueue: Promise<unknown> = Promise.resolve();
+
+	private async enqueueRebuild<T>(task: () => Promise<T> | T): Promise<T> {
+		const run = this.rebuildQueue.then(task);
+		this.rebuildQueue = run.catch(() => {});
+		return await run;
 	}
 
 	isKnownNode(type: string) {
@@ -249,7 +306,8 @@ export class LoadNodesAndCredentials {
 		};
 
 		const pathPrefix = `/icons/${packageName}/`;
-		const urlFilePath = url.substring(pathPrefix.length);
+		const urlPath = url.split(/[?#]/, 1)[0];
+		const urlFilePath = urlPath.substring(pathPrefix.length);
 		if (isCustom && !isWindowsFilePath(urlFilePath)) {
 			const relativeFilePath = resolvePath(urlFilePath);
 			if (isContainedWithin(loader.directory, relativeFilePath)) {
@@ -272,13 +330,13 @@ export class LoadNodesAndCredentials {
 		resource?: string;
 		operation?: string;
 	}): string | undefined {
-		const nodePath = this.known.nodes[node]?.sourcePath;
-		if (!nodePath) {
+		const nodeDir = this.outputSchemaNodeDir(node, Number(version));
+		if (!nodeDir) {
 			return undefined;
 		}
 
 		return resolveOutputSchemaPath({
-			nodeDir: path.dirname(nodePath),
+			nodeDir,
 			version,
 			resource,
 			operation,
@@ -292,19 +350,50 @@ export class LoadNodesAndCredentials {
 	 * community nodes and production installs alike.
 	 */
 	createOutputSchemaLookup(): OutputSchemaLookup {
-		return ({ type, typeVersion, resource, operation, hasOutputParser }) => {
-			const nodePath = this.known.nodes[type]?.sourcePath;
-			if (!nodePath) return undefined;
+		return ({ type, typeVersion, resource, operation, hasOutputParser, parameters }) => {
+			const nodeDir = this.outputSchemaNodeDir(type, typeVersion);
+			if (!nodeDir) return undefined;
+
+			const properties = this.tryGetVersionedNodeType(type, typeVersion)?.description.properties;
+			const discriminators = defaultDiscriminators(properties, { resource, operation });
 
 			return loadOutputSchema({
-				nodeDir: path.dirname(nodePath),
+				nodeDir,
 				version: typeVersion,
-				resource,
-				operation,
+				...discriminators,
 				versionFallback: true,
 				variant: hasOutputParser ? OUTPUT_PARSER_SCHEMA_VARIANT : undefined,
+				parameters,
+				parameterDefaults: getParameterDefaults(properties, discriminators),
 			});
 		};
+	}
+
+	/**
+	 * The folder that holds a node's `__schema__`: its source folder, or the
+	 * `schemaPath` it declares (relative to the package's `dist/nodes`), so two
+	 * nodes that share a source folder can keep separate schemas.
+	 */
+	private outputSchemaNodeDir(type: string, version: number): string | undefined {
+		const nodePath = this.known.nodes[type]?.sourcePath;
+		if (!nodePath) return undefined;
+
+		const sourceDir = path.dirname(nodePath);
+		const schemaPath = this.tryGetVersionedNodeType(type, version)?.description.schemaPath;
+		const nodesRoot = nodePath.match(/^(.*[\\/]dist[\\/]nodes)[\\/]/)?.[1];
+		if (!schemaPath || !nodesRoot) return sourceDir;
+
+		const schemaDir = path.join(nodesRoot, schemaPath);
+		return isContainedWithin(nodesRoot, schemaDir) ? schemaDir : sourceDir;
+	}
+
+	/** Schema previews are best-effort, so a node that cannot load just has no variants. */
+	private tryGetVersionedNodeType(type: string, version: number): INodeType | undefined {
+		try {
+			return NodeHelpers.getVersionedNodeType(this.getNode(type).type, version);
+		} catch {
+			return undefined;
+		}
 	}
 
 	getCustomDirectories(): string[] {
@@ -324,13 +413,23 @@ export class LoadNodesAndCredentials {
 		}
 	}
 
-	async loadPackage(packageName: string) {
+	/**
+	 * @param options.rejectCredentialTypeConflicts Throw on a credential type conflict
+	 * instead of logging it. Only for a version that a user asks to install: a package
+	 * that is already installed must keep loading, so existing workflows keep running.
+	 */
+	async loadPackage(
+		packageName: string,
+		options: { rejectCredentialTypeConflicts?: boolean } = {},
+	) {
 		const finalNodeUnpackedPath = path.join(
 			this.instanceSettings.nodesDownloadDir,
 			'node_modules',
 			packageName,
 		);
-		return await this.runDirectoryLoader(PackageDirectoryLoader, finalNodeUnpackedPath);
+		return await this.runDirectoryLoader(PackageDirectoryLoader, finalNodeUnpackedPath, {
+			credentialTypeConflicts: options.rejectCredentialTypeConflicts ? 'reject' : 'warn',
+		});
 	}
 
 	async unloadPackage(packageName: string) {
@@ -546,6 +645,7 @@ export class LoadNodesAndCredentials {
 	private async runDirectoryLoader<T extends DirectoryLoader>(
 		constructor: Class<T, ConstructorParameters<typeof DirectoryLoader>>,
 		dir: string,
+		options: { credentialTypeConflicts?: 'reject' | 'warn' } = {},
 	) {
 		const loader = new constructor(dir, this.excludeNodes, this.includeNodes);
 		if (loader instanceof PackageDirectoryLoader && loader.packageName in this.loaders) {
@@ -556,11 +656,59 @@ export class LoadNodesAndCredentials {
 			);
 		}
 		await loader.loadAll();
+		if (options.credentialTypeConflicts) {
+			this.assertNoCredentialTypeConflicts(loader, options.credentialTypeConflicts === 'reject');
+		}
 		this.loaders[loader.packageName] = loader;
 		return loader;
 	}
 
+	/**
+	 * Credential types live in one flat namespace (unlike node types, which are
+	 * prefixed with the package name). A second definition replaces the first, so
+	 * reject the package that comes later, or log a warning when it must keep loading.
+	 * @param {boolean} [throwOnConflict=true] Whether to throw an error if a conflict is detected
+	 */
+	private assertNoCredentialTypeConflicts(loader: NodeLoader, throwOnConflict = true) {
+		const conflicts: Record<string, string> = {};
+
+		for (const credentialType of Object.keys(loader.known.credentials)) {
+			const owners = Object.values(this.loaders).filter(
+				(other) =>
+					other.packageName !== loader.packageName &&
+					Object.hasOwn(other.known.credentials, credentialType),
+			);
+			if (owners.length === 0) continue;
+
+			// Every owner must allow the override. Any other owner still blocks the package.
+			const blockingOwner = owners.find(
+				(owner) =>
+					!isAllowedCredentialTypeOverride(credentialType, loader.packageName, owner.packageName),
+			);
+			if (blockingOwner) {
+				conflicts[credentialType] = blockingOwner.packageName;
+				continue;
+			}
+
+			this.logger.debug(
+				`Package "${loader.packageName}" replaces the credential type "${credentialType}" of "${owners[0].packageName}" (allowed override)`,
+			);
+		}
+
+		if (Object.keys(conflicts).length === 0) return;
+
+		if (throwOnConflict) throw new CredentialTypeConflictError(loader.packageName, conflicts);
+
+		this.logger.warn(
+			`Package "${loader.packageName}" declares credential types that already exist: ${formatCredentialTypeConflicts(conflicts)}. The definitions from "${loader.packageName}" replace the existing ones. Ask the package author to rename them.`,
+		);
+	}
+
 	async postProcessLoaders() {
+		await this.enqueueRebuild(async () => await this.rebuildRegistry());
+	}
+
+	private async rebuildRegistry() {
 		const known: KnownNodesAndCredentials = { nodes: {}, credentials: {} };
 		const loaded: LoadedNodesAndCredentials = { nodes: {}, credentials: {} };
 		const types: Types = { nodes: [], credentials: [] };
@@ -589,12 +737,6 @@ export class LoadNodesAndCredentials {
 
 			types.credentials = types.credentials.concat(processedCredentials);
 
-			// Add domain restriction fields to loaded credentials
-			for (const credentialTypeName in loaderKnown.credentials) {
-				const credentialType = loader.getCredential(credentialTypeName);
-				credentialType.type.properties = injectDomainRestrictionFields(credentialType.type);
-			}
-
 			for (const type in loaderKnown.nodes) {
 				const { className, sourcePath } = loaderKnown.nodes[type];
 				known.nodes[`${packageName}.${type}`] = {
@@ -613,10 +755,7 @@ export class LoadNodesAndCredentials {
 				known.credentials[type] = {
 					className,
 					sourcePath: loader.resolveSourcePath(sourcePath),
-					supportedNodes:
-						loader instanceof PackageDirectoryLoader
-							? supportedNodes?.map((nodeName) => `${loader.packageName}.${nodeName}`)
-							: undefined,
+					supportedNodes: supportedNodes?.map((nodeName) => `${loader.packageName}.${nodeName}`),
 					extends: extendsArr,
 				};
 			}
@@ -631,6 +770,25 @@ export class LoadNodesAndCredentials {
 		createAiTools(this.types, this.known);
 		createHitlTools(this.types, this.known);
 
+		// Loaders filter base nodes only. Generated tool variants are filtered here.
+		// Soft-excluded nodes are filtered here too, because they can change at runtime.
+		const isExcluded = (name: string) =>
+			this.excludeNodes.includes(name) || this.nodeSoftExclude.isNodeExcluded(name);
+		this.types.nodes = this.types.nodes.filter(({ name }) => !isExcluded(name));
+		this.types.nodes = this.nodeSoftExclude.applyToDescriptions(this.types.nodes);
+		this.known.nodes = Object.fromEntries(
+			Object.entries(this.known.nodes).filter(([name]) => !isExcluded(name)),
+		);
+		this.known.credentials = Object.fromEntries(
+			Object.entries(this.known.credentials).map(([name, credential]) => [
+				name,
+				{
+					...credential,
+					supportedNodes: credential.supportedNodes?.filter((node) => !isExcluded(node)),
+				},
+			]),
+		);
+
 		this.injectCustomApiCallOptions();
 
 		this.injectContextEstablishmentHooks();
@@ -640,18 +798,30 @@ export class LoadNodesAndCredentials {
 		}
 	}
 
+	/** Splits a full node type at its first dot, so the node name keeps any further segments. */
+	private splitNodeType(fullNodeType: string): [packageName: string, nodeType: string] {
+		const separatorIndex = fullNodeType.indexOf('.');
+		if (separatorIndex === -1) return [fullNodeType, ''];
+		return [fullNodeType.slice(0, separatorIndex), fullNodeType.slice(separatorIndex + 1)];
+	}
+
 	recognizesNode(fullNodeType: string): boolean {
-		const [packageName, nodeType] = fullNodeType.split('.');
+		const [packageName, nodeType] = this.splitNodeType(fullNodeType);
 		const { loaders } = this;
 		const loader = loaders[packageName];
-		return !!loader && nodeType in loader.known.nodes;
+		return (
+			!!loader &&
+			nodeType in loader.known.nodes &&
+			!this.nodeSoftExclude.isNodeExcluded(fullNodeType)
+		);
 	}
 
 	getNode(fullNodeType: string): LoadedClass<INodeType | IVersionedNodeType> {
-		const [packageName, nodeType] = fullNodeType.split('.');
+		const [packageName, nodeType] = this.splitNodeType(fullNodeType);
 		const { loaders } = this;
 		const loader = loaders[packageName];
-		if (!loader) {
+		// A loader still knows a soft-excluded node, because the exclusion can change at runtime.
+		if (!loader || this.nodeSoftExclude.isNodeExcluded(fullNodeType)) {
 			throw new UnrecognizedNodeTypeError(packageName, nodeType);
 		}
 		const loadedNode = loader.getNode(nodeType);
@@ -662,6 +832,11 @@ export class LoadNodesAndCredentials {
 			this.augmentNodeTypeDescription(loadedNode.type.description);
 		}
 		return loadedNode;
+	}
+
+	/** Credential types the package ships, not the ones its nodes use from other packages. */
+	getPackageCredentialTypes(packageName: string): string[] {
+		return Object.keys(this.loaders[packageName]?.known.credentials ?? {});
 	}
 
 	/**
@@ -680,6 +855,7 @@ export class LoadNodesAndCredentials {
 		for (const loader of Object.values(this.loaders)) {
 			if (credentialType in loader.known.credentials) {
 				const loaded = loader.getCredential(credentialType);
+				loaded.type.properties = injectDomainRestrictionFields(loaded.type);
 				loadedCredentials[credentialType] = loaded;
 			}
 		}

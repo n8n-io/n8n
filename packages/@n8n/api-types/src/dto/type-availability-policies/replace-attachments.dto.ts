@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
-import { Z } from '../../zod-class';
+import { Z, type DtoParseParams } from '../../zod-class';
+
+const versionSchema = z.number().int().nonnegative();
 
 const policyAttachmentInputSchema = z.object({
 	policyId: z.string().min(1),
@@ -10,6 +12,7 @@ const policyAttachmentInputSchema = z.object({
 
 const replaceAttachmentsShape = {
 	attachments: z.array(policyAttachmentInputSchema),
+	version: versionSchema,
 };
 
 /**
@@ -41,8 +44,8 @@ export class ReplaceAttachmentsDto extends Z.class(replaceAttachmentsShape) {
 		super(replaceAttachmentsSchema.parse(data));
 	}
 
-	static override safeParse(data: unknown) {
-		return replaceAttachmentsSchema.safeParse(data);
+	static override safeParse(data: unknown, params?: DtoParseParams) {
+		return replaceAttachmentsSchema.safeParse(data, params);
 	}
 
 	static override parse(data: unknown) {

@@ -1,6 +1,6 @@
 import type {
-	PromotionConnectionScope,
-	PromotionConnectionTarget,
+	PromotionEnvironmentRemote,
+	PromotionEnvironmentScope,
 	PromotionProviderAuthType,
 	PromotionProviderType,
 	promotionGitApplySettingsSchema,
@@ -9,6 +9,8 @@ import type {
 import { z } from 'zod';
 
 import type { PackageFile } from './base-branch-files';
+import type { BranchIndex } from './branch-index';
+import type { DerivedPackage } from './derived-package';
 
 export type PromotionGitApplySettings = z.infer<typeof promotionGitApplySettingsSchema>;
 export type PromotionGitPromoteSettings = z.infer<typeof promotionGitPromoteSettingsSchema>;
@@ -50,18 +52,20 @@ export type ResolvedPromotionConfig =
 
 /**
  * Everything one operation needs, read in a single load so a concurrent edit
- * cannot pair old credentials with a new target. `encryptedAuth` is decrypted at
+ * cannot pair old credentials with a new remote. `encryptedAuth` is decrypted at
  * the Git boundary, never held beyond it.
  */
 export type PromotionOperationInput = Readonly<{
-	connectionId: string;
-	connectionScope: PromotionConnectionScope;
-	configId: string;
+	environmentId: string;
+	environmentName: string;
+	scope: PromotionEnvironmentScope;
 	providerId: string;
 	providerType: PromotionProviderType;
 	authType: PromotionProviderAuthType;
 	encryptedAuth: string;
-	target: PromotionConnectionTarget;
+	/** The Git host base URL from the same read as `encryptedAuth`. Null for plain Git. */
+	hostBaseUrl: string | null;
+	remote: PromotionEnvironmentRemote;
 	config: ResolvedPromotionConfig;
 }>;
 
@@ -71,9 +75,30 @@ export type PromotionOperationInput = Readonly<{
  * repository path, so the listing and the contents never describe two commits.
  */
 export type BranchPackage = Readonly<{
+	/** The environment of the read. A caller that names the environment uses this one. */
+	input: PromotionOperationInput;
+	environmentId: string;
+	branchName: string;
 	commitSha: string | null;
 	files: PackageFile[];
+	/**
+	 * The package derived from the slice of the project at `commitSha`, with the import limits on
+	 * the slice. `null` when the branch has no commit or no package.
+	 */
+	readPackage: () => Promise<DerivedPackage | null>;
+	/** Where the branch holds the projects, workflows, credentials and data tables of every project. */
+	readIndex: () => Promise<BranchIndex>;
+}>;
+
+/** The package at one commit of the checkout. */
+export type PackageCommit = Readonly<{
+	commitSha: string;
+	/** The blob SHA of each package file, by repository path. */
+	listFiles: () => Promise<Map<string, string>>;
+	/** Reads files by repository path. Paths that the commit does not hold are left out. */
 	readFiles: (paths: readonly string[]) => Promise<Map<string, string>>;
+	/** The whole package derived at the commit, with the import limits. `null` without a package. */
+	readPackage: () => Promise<DerivedPackage | null>;
 }>;
 
 /**
@@ -83,8 +108,17 @@ export type BranchPackage = Readonly<{
  */
 export type PromotionCacheDescriptor = {
 	schemaVersion: 1;
-	configId: string;
-	connectionId: string;
+	environmentId: string;
+	providerId: string;
 	remoteUrl: string;
 	checkoutBranchName: string;
 };
+
+/**
+ * Why n8n closed a promotion review. The review can never merge from n8n: its environment
+ * is gone, targets another repository, or no longer uses the host of the review.
+ */
+export type PromotionReviewCloseReason =
+	| 'environment_deleted'
+	| 'environment_target_changed'
+	| 'environment_host_changed';

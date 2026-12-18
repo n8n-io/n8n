@@ -1,9 +1,12 @@
 import { OpenAIEmbeddings } from '@langchain/openai';
+import { aiClientFetch } from '@n8n/ai-utilities';
 import { AiConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
 import type { Mocked } from 'vitest';
+
+import { expectFetchReachesBoundedFetch } from '@utils/tests/bounded-fetch';
 
 import { EmbeddingsOpenAi } from '../EmbeddingsOpenAI/EmbeddingsOpenAi.node';
 
@@ -15,6 +18,7 @@ vi.mock('@n8n/ai-utilities', async () => {
 	const actual = await vi.importActual('@n8n/ai-utilities');
 	return {
 		...actual,
+		aiClientFetch: vi.fn(),
 		logWrapper: vi.fn().mockImplementation(() => vi.fn()),
 		getProxyAgent: vi.fn().mockImplementation(() => new MockProxyAgent()),
 	};
@@ -84,6 +88,10 @@ describe('EmbeddingsOpenAi', () => {
 					model: 'text-embedding-3-small',
 					apiKey: 'test-api-key',
 					configuration: expect.objectContaining({
+						fetch: expect.any(Function),
+						organization: '',
+						project: null,
+						adminAPIKey: null,
 						defaultHeaders,
 						fetchOptions: {
 							dispatcher: expect.any(MockProxyAgent),
@@ -91,6 +99,7 @@ describe('EmbeddingsOpenAi', () => {
 					}),
 				}),
 			);
+			await expectFetchReachesBoundedFetch(MockedOpenAIEmbeddings, vi.mocked(aiClientFetch));
 		});
 
 		it('should handle custom headers from credentials', async () => {

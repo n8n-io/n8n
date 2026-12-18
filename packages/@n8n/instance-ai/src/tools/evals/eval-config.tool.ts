@@ -4,8 +4,8 @@
  * off-canvas eval form (name + start/end node + judged metrics + a Data Table
  * dataset), distinct from manually authored on-canvas evaluation nodes.
  *
- * The dataset is a Data Table the agent creates/populates via the `data-tables`
- * tool; here it is only linked by id.
+ * The dataset is a Data Table the agent creates/populates via the
+ * `change_data_tables` tool; here it is only linked by id.
  */
 import { Tool } from '@n8n/agents';
 import {
@@ -47,7 +47,7 @@ const metricInputSchema = z.object({
 	model: z.string().min(1).describe('LLM judge model name, e.g. "gpt-4o"'),
 	outputType: z
 		.enum(['numeric', 'boolean'])
-		.default('numeric')
+		.prefault('numeric')
 		.describe('Score type the judge returns'),
 	actualAnswer: z
 		.string()
@@ -86,7 +86,7 @@ const configFields = {
 		.string()
 		.min(1)
 		.describe(
-			'Id of the Data Table holding the test dataset (create/populate it via data-tables first)',
+			'Id of the Data Table holding the test dataset (create/populate it via change_data_tables first)',
 		),
 	metrics: z.array(metricInputSchema).min(1).describe('One or more judged metrics'),
 };
@@ -145,7 +145,8 @@ const allActions = [
 	deleteAction,
 ] as const;
 
-type FullInput = z.infer<z.ZodDiscriminatedUnion<'action', typeof allActions>>;
+type FullInput = z.infer<(typeof allActions)[number]>;
+export type EvalConfigToolAction = FullInput['action'];
 
 const confirmationSuspendSchema = z.object({
 	requestId: z.string(),
@@ -222,6 +223,7 @@ async function handleCreate(
 
 	const resumeData = ctx.resumeData;
 	if (resumeData === undefined || resumeData === null) {
+		await context.assertInThreadProject?.({ kind: 'workflow', id: input.workflowId });
 		return await ctx.suspend({
 			requestId: nanoid(),
 			message: `Set up evaluation "${input.name}"`,
@@ -248,6 +250,7 @@ async function handleUpdate(
 
 	const resumeData = ctx.resumeData;
 	if (resumeData === undefined || resumeData === null) {
+		await context.assertInThreadProject?.({ kind: 'workflow', id: input.workflowId });
 		return await ctx.suspend({
 			requestId: nanoid(),
 			message: `Update evaluation "${input.name}"`,
@@ -274,6 +277,7 @@ async function handleDelete(
 
 	const resumeData = ctx.resumeData;
 	if (resumeData === undefined || resumeData === null) {
+		await context.assertInThreadProject?.({ kind: 'workflow', id: input.workflowId });
 		return await ctx.suspend({
 			requestId: nanoid(),
 			message: `Delete evaluation "${input.configId}"`,
@@ -297,7 +301,7 @@ export function createEvalConfigTool(context: InstanceAiContext) {
 			'Manage configuration-based evaluations on a workflow. ' +
 				'A config-based eval attaches a name, a start/end node, judged metrics, and a Data Table ' +
 				'dataset to the workflow via the evaluation-config API (no eval nodes are added to the canvas). ' +
-				'Create/populate the dataset Data Table with the data-tables tool first, then link it by id. ' +
+				'Create/populate the dataset Data Table with the change_data_tables tool first, then link it by id. ' +
 				'"get" returns a summary (metric names/types); "describe" returns full metric detail — ' +
 				'read with "describe" before "update", which replaces the entire config.',
 		)

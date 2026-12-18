@@ -6,6 +6,7 @@ import {
 	arrayContainsValue,
 	executeFilter,
 	executeFilterConditionAsync,
+	isSingleValueFilterOperator,
 } from '../src/node-parameters/filter-parameter';
 
 type DeepPartial<T> = {
@@ -107,6 +108,78 @@ describe('FilterParameter', () => {
 					}),
 				);
 				expect(result).toBe(false);
+			});
+
+			it('should evaluate regex case insensitive (options.version >= 4)', () => {
+				const result = executeFilter(
+					filterFactory({
+						combinator: 'and',
+						conditions: [
+							{
+								id: '1',
+								leftValue: 'lowercase',
+								rightValue: '[A-Z]',
+								operator: { operation: 'regex', type: 'string' },
+							},
+						],
+						options: { caseSensitive: false, version: 4 },
+					}),
+				);
+				expect(result).toBe(true);
+			});
+
+			it('should evaluate regex case sensitive (options.version >= 4)', () => {
+				const result = executeFilter(
+					filterFactory({
+						combinator: 'and',
+						conditions: [
+							{
+								id: '1',
+								leftValue: 'lowercase',
+								rightValue: '[A-Z]',
+								operator: { operation: 'regex', type: 'string' },
+							},
+						],
+						options: { caseSensitive: true, version: 4 },
+					}),
+				);
+				expect(result).toBe(false);
+			});
+
+			it('should preserve v1-v3 regex behaviour under caseSensitive: false (no i flag applied)', () => {
+				const result = executeFilter(
+					filterFactory({
+						combinator: 'and',
+						conditions: [
+							{
+								id: '1',
+								leftValue: 'lowercase',
+								rightValue: '[A-Z]',
+								operator: { operation: 'regex', type: 'string' },
+							},
+						],
+						options: { caseSensitive: false, version: 3 },
+					}),
+				);
+				expect(result).toBe(false);
+			});
+
+			it('should preserve user-supplied flags when adding i (options.version >= 4)', () => {
+				const result = executeFilter(
+					filterFactory({
+						combinator: 'and',
+						conditions: [
+							{
+								id: '1',
+								leftValue: 'FOO',
+								rightValue: '/foo/g',
+								operator: { operation: 'regex', type: 'string' },
+							},
+						],
+						options: { caseSensitive: false, version: 4 },
+					}),
+				);
+				expect(result).toBe(true);
 			});
 		});
 
@@ -618,6 +691,107 @@ describe('FilterParameter', () => {
 
 					expect(result).toBe(true);
 					expect(regexTest).toHaveBeenCalledWith('pattern', 'input', '');
+				});
+
+				describe('options.version 4 (case-insensitive regex flag)', () => {
+					it.each([
+						{ left: 'lowercase', right: '[A-Z]', expected: true },
+						{ left: 'UPPER', right: '[a-z]', expected: true },
+						{ left: 'Mixed', right: '^mixed$', expected: true },
+						{ left: 'FOO', right: '/foo/g', expected: true },
+					])(
+						'string:regex("$left","$right") === $expected under caseSensitive:false',
+						({ left, right, expected }) => {
+							const result = executeFilter(
+								filterFactory({
+									conditions: [
+										{
+											id: '1',
+											leftValue: left,
+											rightValue: right,
+											operator: { operation: 'regex', type: 'string' },
+										},
+									],
+									options: { caseSensitive: false, version: 4 },
+								}),
+							);
+							expect(result).toBe(expected);
+						},
+					);
+
+					it.each([
+						{ left: 'lowercase', right: '[A-Z]', expected: false },
+						{ left: 'UPPER', right: '[a-z]', expected: false },
+					])(
+						'string:notRegex("$left","$right") === $expected under caseSensitive:false',
+						({ left, right, expected }) => {
+							const result = executeFilter(
+								filterFactory({
+									conditions: [
+										{
+											id: '1',
+											leftValue: left,
+											rightValue: right,
+											operator: { operation: 'notRegex', type: 'string' },
+										},
+									],
+									options: { caseSensitive: false, version: 4 },
+								}),
+							);
+							expect(result).toBe(expected);
+						},
+					);
+
+					it('should keep caseSensitive:true behaviour under v4', () => {
+						const result = executeFilter(
+							filterFactory({
+								conditions: [
+									{
+										id: '1',
+										leftValue: 'lowercase',
+										rightValue: '[A-Z]',
+										operator: { operation: 'regex', type: 'string' },
+									},
+								],
+								options: { caseSensitive: true, version: 4 },
+							}),
+						);
+						expect(result).toBe(false);
+					});
+
+					it('should add the i flag and keep the left value for async regex operations', async () => {
+						const regexTest = vi.fn(async () => true);
+						const result = await executeFilterConditionAsync(
+							{
+								id: '1',
+								leftValue: 'LOWERCASE',
+								rightValue: '[A-Z]',
+								operator: { operation: 'regex', type: 'string' },
+							},
+							filterFactory({ options: { caseSensitive: false, version: 4 } }).options,
+							regexTest,
+						);
+
+						expect(result).toBe(true);
+						expect(regexTest).toHaveBeenCalledWith('[A-Z]', 'LOWERCASE', 'i');
+					});
+
+					it('should keep existing flags when it adds the i flag for async regex operations', async () => {
+						const regexTest = vi.fn(async () => false);
+						const result = await executeFilterConditionAsync(
+							{
+								id: '1',
+								leftValue: 'FOO',
+								rightValue: '/foo/g',
+								operator: { operation: 'notRegex', type: 'string' },
+							},
+							filterFactory({ options: { caseSensitive: false, version: 4 } }).options,
+							regexTest,
+						);
+
+						expect(result).toBe(true);
+						expect(regexTest).toHaveBeenCalledWith('foo', 'FOO', 'gi');
+					});
 				});
 			});
 
@@ -1556,6 +1730,62 @@ describe('FilterParameter', () => {
 					expect(arrayContainsValue(['a', 2, 'c'], 'A', true)).toBe(true);
 					expect(arrayContainsValue(['a', 2, 'c'], 2, false)).toBe(true);
 					expect(arrayContainsValue(['a', 2, 'c'], '2', false)).toBe(false);
+				});
+			});
+
+			describe('isSingleValueFilterOperator', () => {
+				it.each(['exists', 'notExists', 'empty', 'notEmpty', 'true', 'false'])(
+					'returns true for %s without singleValue flag',
+					(operation) => {
+						expect(isSingleValueFilterOperator({ type: 'string', operation })).toBe(true);
+					},
+				);
+
+				it.each([
+					{ type: 'string', operation: 'equals' },
+					{ type: 'string', operation: 'equals', singleValue: false },
+					{ type: 'string', operation: 'equals', singleValue: true },
+					{ type: 'string', operation: 'notEquals', singleValue: true },
+					{ type: 'number', operation: 'gt' },
+					{ type: 'number', operation: 'gt', singleValue: true },
+					{ type: 'string', operation: 'custom', singleValue: true },
+					null,
+					undefined,
+					'exists',
+				])('returns false for %j', (operator) => {
+					expect(isSingleValueFilterOperator(operator)).toBe(false);
+				});
+
+				it('ignores an invalid rightValue in strict mode for a single-value operation without the singleValue flag', () => {
+					const result = executeFilter(
+						filterFactory({
+							conditions: [
+								{
+									id: '1',
+									leftValue: 'hello',
+									rightValue: 123,
+									operator: { operation: 'exists', type: 'string' },
+								},
+							],
+						}),
+					);
+					expect(result).toBe(true);
+				});
+
+				it('keeps master validation behavior when singleValue: true is set on a two-value operation with an invalid rightValue', () => {
+					const result = executeFilter(
+						filterFactory({
+							conditions: [
+								{
+									id: '1',
+									leftValue: 'hello',
+									rightValue: 123,
+									operator: { operation: 'notEquals', type: 'string', singleValue: true },
+								},
+							],
+						}),
+					);
+					expect(result).toBe(true);
 				});
 			});
 		});

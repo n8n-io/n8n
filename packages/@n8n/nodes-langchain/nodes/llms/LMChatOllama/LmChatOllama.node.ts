@@ -1,5 +1,4 @@
 import type { ChatOllamaInput } from '@langchain/ollama';
-import { ChatOllama } from '@langchain/ollama';
 import {
 	makeN8nLlmFailedAttemptHandler,
 	N8nLlmTracing,
@@ -18,32 +17,7 @@ import {
 import { wrapChatModelMessageInput } from '@utils/chatModelMessageWrapper';
 
 import { ollamaModel, ollamaOptions, ollamaDescription } from '../LMOllama/description';
-
-type ChatOllamaClient = ChatOllama['client'];
-type NonStreamingChatRequest = Parameters<ChatOllamaClient['chat']>[0];
-
-/**
- * `ChatOllama` always sends `stream: true` to Ollama, so its `streaming` option
- * has no effect. Send `stream: false` and return the single complete response
- * as a one-item iterator, so the SDK keeps handling message conversion and
- * chunk assembly instead of this class reimplementing them.
- */
-class NonStreamingChatOllama extends ChatOllama {
-	constructor(fields: ChatOllamaInput) {
-		super(fields);
-
-		const client = this.client;
-		const chat = client.chat.bind(client);
-
-		// `chat` is overloaded on the `stream` literal, so a single function cannot
-		// satisfy every overload. The cast is safe: callers only observe the
-		// one-item iterator this returns.
-		client.chat = (async (request: NonStreamingChatRequest) =>
-			chat({ ...request, stream: false }).then(async function* (response) {
-				yield response;
-			})) as ChatOllamaClient['chat'];
-	}
-}
+import { N8nChatOllama } from './N8nChatOllama';
 
 export class LmChatOllama implements INodeType {
 	description: INodeTypeDescription = {
@@ -120,8 +94,7 @@ export class LmChatOllama implements INodeType {
 		const fetchWithTimeout = async (input: RequestInfo | URL, init?: RequestInit) =>
 			await proxyFetch({ input, init, egressFilter });
 
-		const ModelClass = options.streaming === false ? NonStreamingChatOllama : ChatOllama;
-		const model = new ModelClass({
+		const model = new N8nChatOllama({
 			...options,
 			baseUrl,
 			model: modelName,

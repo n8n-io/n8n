@@ -1,5 +1,7 @@
+import { Tournament } from '@n8n/tournament';
 import { DateTime, Duration, Interval } from 'luxon';
 import {
+	Expression,
 	type IBinaryData,
 	setGlobalState,
 	type CodeExecutionMode,
@@ -62,7 +64,7 @@ describe('JsTaskRunner', () => {
 				deploymentName: '',
 				environment: '',
 				n8nVersion: '',
-				profilesSampleRate: 0,
+				profilingEnabled: false,
 				tracesSampleRate: 0,
 			},
 		});
@@ -191,6 +193,34 @@ describe('JsTaskRunner', () => {
 			});
 
 			expect(outcome.result).toEqual([wrapIntoJson({ allZeros: true })]);
+		});
+
+		it('should give small buffers their own backing memory', async () => {
+			const outcome = await executeForAllItems({
+				code: `
+					const fromString = Buffer.from('.');
+					const fromArray = Buffer.from([1, 2]);
+					return [{ json: {
+						fromString: fromString.buffer.byteLength,
+						fromArray: fromArray.buffer.byteLength,
+					} }]
+				`,
+				inputItems: [{ a: 1 }],
+			});
+
+			expect(outcome.result).toEqual([wrapIntoJson({ fromString: 1, fromArray: 2 })]);
+		});
+
+		it('should prevent guest code from re-enabling the buffer pool', async () => {
+			const outcome = await executeForAllItems({
+				code: `
+					Buffer.poolSize = 8192;
+					return [{ json: { poolSize: Buffer.poolSize } }]
+				`,
+				inputItems: [{ a: 1 }],
+			});
+
+			expect(outcome.result).toEqual([wrapIntoJson({ poolSize: 0 })]);
 		});
 
 		it('should support Buffer.from and Buffer.concat', async () => {
@@ -1820,10 +1850,48 @@ describe('JsTaskRunner', () => {
 	});
 
 	describe('expressions', () => {
-		it('should evaluate expressions with $evaluateExpression', async () => {
-			const outcome = await executeForAllItems({
-				code: "return { val: $evaluateExpression('{{ 1 + 1 }}') }",
-				inputItems: [],
+		beforeEach(() => {
+			// $item marks all nodes as needed, which makes the runner request node types
+			vi.spyOn(defaultTaskRunner, 'requestNodeTypes').mockResolvedValue([]);
+		});
+
+		it('should throw for $evaluateExpression', async () => {
+			await expect(
+				executeForAllItems({
+					code: "return { val: $evaluateExpression('{{ 1 + 1 }}') }",
+					inputItems: [],
+				}),
+			).rejects.toThrow('The function "$evaluateExpression" is not available in this context');
+		});
+
+		it('should throw for $evaluateExpression on $item()', async () => {
+			await expect(
+				executeForAllItems({
+					code: "return { val: $item(0).$item(0).$evaluateExpression('{{ 1 + 1 }}') }",
+					inputItems: [{ a: 1 }],
+				}),
+			).rejects.toThrow('The function "$evaluateExpression" is not available in this context');
+		});
+
+		it('should evaluate a node parameter that holds an expression', async () => {
+			class FixedResultTournament extends Tournament {
+				override execute() {
+					return 'result of another evaluator';
+				}
+			}
+			// Replaces the evaluator that `defaultTaskRunner` registered.
+			Expression.registerLegacyEvaluator(FixedResultTournament);
+			const runner = createRunnerWithOpts();
+			const taskData = newDataRequestResponse([wrapIntoJson({ a: 1 })]);
+			taskData.node.parameters.sum = '={{ (() => 1 + 1)() }}';
+
+			const outcome = await execTaskWithParams({
+				task: newTaskParamsWithSettings({
+					code: 'return { val: $parameter.sum }',
+					nodeMode: 'runOnceForAllItems',
+				}),
+				taskData,
+				runner,
 			});
 
 			expect(outcome.result).toEqual({ val: 2 });

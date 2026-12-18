@@ -20,6 +20,7 @@ import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { isJsonKeyObject } from '@/app/utils/typesUtils';
 import {
 	getActiveCredentialTypes,
+	isMcpAiGatewayAuthentication,
 	isResourceLocatorValue,
 	type IDataObject,
 	type INode,
@@ -327,6 +328,13 @@ export const getNodeAuthOptions = (
 			);
 		}
 	});
+	// Gateway credits are a managed option, not a credential type that the user creates.
+	options = options.filter(
+		(option) =>
+			!isMcpAiGatewayAuthentication(
+				getNodeCredentialForSelectedAuthType(nodeType, option.value)?.name ?? '',
+			),
+	);
 	// recommended options first; stable, so descriptor-relative order is kept within each group
 	const recommended = options.filter((option) => option.name.includes(recommendedSuffix));
 	const notRecommended = options.filter((option) => !option.name.includes(recommendedSuffix));
@@ -657,3 +665,33 @@ export const getThemedValue = <T extends string>(
 
 	return value[theme];
 };
+
+/**
+ * A parameter with the English copy of its label. The backend sets `englishDisplayName` on a
+ * parameter whose label it translates, only when the instance runs with `N8N_CANVAS_ONLY=true`
+ * and with translation files in the folder of `N8N_LOCALES_DIR`.
+ *
+ * Why this type is here, and the field is not on `INodeProperties` of `n8n-workflow`:
+ * - `INodeProperties` is the contract for node authors. A field there shows to each author, and
+ *   a node could set it. No node sets this field. Only the backend writes it, into the
+ *   translated copy of a description.
+ * - The field has one reader, `getEnglishDisplayName`.
+ * - The field is a workaround. A field on a public type is difficult to remove.
+ *
+ * The ticket API-782 removes the field.
+ */
+export type ParameterWithEnglishDisplayName = INodeProperties & { englishDisplayName?: string };
+
+/**
+ * Returns the English label of a parameter. `displayName` can hold a translation.
+ *
+ * This function is temporary and has one caller: the node creator, which finds the events
+ * parameter of a trigger node by its English label. Do not add a caller. Make a decision on the
+ * name of a parameter, an option value, a node type or a node group, and not on a label.
+ *
+ * The comment on `englishDisplayName` in `packages/cli/src/services/locales/node-translations.ts`
+ * gives the reason for the field and the steps to remove it.
+ */
+export function getEnglishDisplayName(parameter: ParameterWithEnglishDisplayName): string {
+	return parameter.englishDisplayName ?? parameter.displayName;
+}

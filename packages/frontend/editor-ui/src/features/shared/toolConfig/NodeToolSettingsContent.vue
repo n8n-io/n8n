@@ -13,9 +13,12 @@
  * `ParameterInputFull`). The key name is historical — treat it as the
  * "node-as-tool config" marker; it applies equally to Chat Hub and Agents.
  */
+import { mapCurlParametersForNode } from '@/app/utils/curlImport.utils';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
+import { importCurlEventBus } from '@/app/event-bus';
 import { setParameterValue } from '@/app/utils/parameterUtils';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useNodeTypesLoad } from '@/app/composables/useNodeTypesLoad';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import NodeCredentials from '@/features/credentials/components/NodeCredentials.vue';
@@ -24,10 +27,16 @@ import {
 	collectParametersByTab,
 	createCommonNodeSettings,
 	removeMismatchedOptionValues,
+	resetValuesOfChangedShape,
 } from '@/features/ndv/shared/ndv.utils';
 import { omitOperationOptions } from '@/features/shared/toolConfig/toolConfig.utils';
-import type { INodeUpdatePropertiesInformation, ITab, IUpdateInformation } from '@/Interface';
-import { N8nTabs, N8nText } from '@n8n/design-system';
+import type {
+	CurlToJSONResponse,
+	INodeUpdatePropertiesInformation,
+	ITab,
+	IUpdateInformation,
+} from '@/Interface';
+import { N8nSpinner, N8nTabs, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import {
 	NodeHelpers,
@@ -43,6 +52,7 @@ import {
 	ToolConfigCredentialSelectedKey,
 	WorkflowDocumentStoreKey,
 } from '@/app/constants';
+import { HTTP_REQUEST_NODE_TYPE, HTTP_REQUEST_TOOL_NODE_TYPE } from '@/app/constants/nodeTypes';
 import type { ExpressionLocalResolveContext } from '@/app/types/expressions';
 import useEnvironmentsStore from '@/features/settings/environments.ee/environments.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -53,17 +63,25 @@ import {
 } from '@/app/stores/workflowDocument.store';
 import { disposeNDVStore, useNDVStore } from '@/features/ndv/shared/ndv.store';
 
+export type ToolSettingsTab = 'params' | 'settings';
+
 const props = defineProps<{
 	initialNode: INode;
 	existingToolNames?: string[];
 	hideAskAssistant?: boolean;
 	projectId?: string;
+	forAgent?: boolean;
 	/** Resource/operation option values to hide from the form (e.g. operations the hosting runtime cannot execute). */
 	hiddenOperations?: readonly string[];
+	/** Parameter names owned by the hosting surface instead of the node form. */
+	hiddenParameters?: readonly string[];
 	parameterIssues?: Record<string, string[]>;
 	fromAiDisabledParameters?: string[];
 	/** Keeps standalone Agent tool parameters resolvable through the scoped NDV store. */
 	syncNodeToNdv?: boolean;
+	readOnly?: boolean;
+	/** The host renders the tab bar when it supplies the active tab. */
+	activeTab?: ToolSettingsTab;
 }>();
 
 const emit = defineEmits<{
@@ -81,6 +99,8 @@ const environmentsStore = useEnvironmentsStore();
 const settingsStore = useSettingsStore();
 
 const node = shallowRef<INode | null>(props.initialNode);
+// The defaults come from the node type. Fill them one time, after the node types load.
+const { isLoading: nodeTypesLoading } = useNodeTypesLoad();
 const userEditedName = ref(false);
 
 const existingToolNames = computed(() => props.existingToolNames ?? []);
@@ -95,14 +115,24 @@ const nodeTypeDescription = computed(() => {
 		return null;
 	}
 	const description = nodeTypesStore.getNodeType(props.initialNode.type);
-	if (!description || !props.hiddenOperations?.length) {
-		return description;
-	}
-	return omitOperationOptions(description, props.hiddenOperations);
+	if (!description) return null;
+
+	const withFilteredOperations = props.hiddenOperations?.length
+		? omitOperationOptions(description, props.hiddenOperations)
+		: description;
+	if (!props.hiddenParameters?.length) return withFilteredOperations;
+
+	const hiddenParameters = new Set(props.hiddenParameters);
+	return {
+		...withFilteredOperations,
+		properties: withFilteredOperations.properties.filter(
+			(parameter) => !hiddenParameters.has(parameter.name),
+		),
+	};
 });
 
-type ToolSettingsTab = 'params' | 'settings';
-const activeTab = ref<ToolSettingsTab>('params');
+const localTab = ref<ToolSettingsTab>('params');
+const selectedTab = computed(() => props.activeTab ?? localTab.value);
 
 const parametersByTab = computed(() =>
 	collectParametersByTab(nodeTypeDescription.value?.properties ?? [], false),
@@ -165,13 +195,14 @@ const hasCredentialIssues = computed(() => {
 		nodeTypeDescription.value,
 		node.value,
 		{ getNode: () => node.value } as unknown as Workflow,
-		['parameters', 'execution', 'typeUnknown', 'input'],
+		['parameters', 'typeUnknown', 'input'],
 	);
 
 	return Object.keys(credentialIssues?.credentials ?? {}).length > 0;
 });
 
-const toolWorkflowDocumentId = createWorkflowDocumentId('node-tool-workflow');
+// The tool document has a local key and no saved workflow ID.
+const toolWorkflowDocumentId = createWorkflowDocumentId('', 'node-tool-workflow');
 const toolWorkflowStore = useWorkflowDocumentStore(toolWorkflowDocumentId);
 const toolNdvStore = useNDVStore(toolWorkflowDocumentId);
 const workflowDocumentStore = computed(() => toolWorkflowStore);
@@ -201,8 +232,24 @@ const expressionResolveCtx = computed<ExpressionLocalResolveContext | undefined>
 	};
 });
 
+// A saved selection that the agent-scoped fetch no longer returns must block saving.
+const agentCredentialsLoaded = ref(false);
+const hasUnavailableAgentCredential = computed(() => {
+	if (!props.forAgent || !agentCredentialsLoaded.value) return false;
+	return Object.values(node.value?.credentials ?? {}).some(
+		(credential) => credential.id && !credentialsStore.getUsableCredentialById(credential.id),
+	);
+});
+
 const isValid = computed(() => {
-	return node.value?.name && !hasParameterIssues.value && !hasCredentialIssues.value;
+	// Without the node type, the parameters can't be checked and have no defaults yet.
+	return (
+		!nodeTypesLoading.value &&
+		node.value?.name &&
+		!hasParameterIssues.value &&
+		!hasCredentialIssues.value &&
+		!hasUnavailableAgentCredential.value
+	);
 });
 
 // Provide expression resolve context for dynamic parameter loading
@@ -219,6 +266,41 @@ function makeUniqueName(baseName: string, existingNames: string[]): string {
 	return `${baseName} (${counter})`;
 }
 
+function handleImportCurlParameters(curlParameters: CurlToJSONResponse) {
+	if (
+		!node.value ||
+		props.readOnly ||
+		(node.value.type !== HTTP_REQUEST_NODE_TYPE && node.value.type !== HTTP_REQUEST_TOOL_NODE_TYPE)
+	) {
+		return;
+	}
+
+	const nodeType = nodeTypeDescription.value;
+	const mapped = mapCurlParametersForNode(curlParameters, node.value);
+	const parameters: INodeParameters = deepCopy(node.value.parameters);
+
+	for (const [key, value] of Object.entries(mapped)) {
+		const paramPath = key.startsWith('parameters.') ? key.slice('parameters.'.length) : key;
+		setParameterValue(parameters, paramPath, value);
+	}
+
+	const nextParameters = nodeType
+		? (NodeHelpers.getNodeParameters(
+				nodeType.properties,
+				parameters,
+				true,
+				false,
+				node.value,
+				nodeType,
+			) ?? parameters)
+		: parameters;
+
+	node.value = {
+		...node.value,
+		parameters: nextParameters,
+	};
+}
+
 function handleChangeParameter(updateData: IUpdateInformation) {
 	if (!node.value) return;
 
@@ -232,7 +314,8 @@ function handleChangeParameter(updateData: IUpdateInformation) {
 
 	// Re-derive parameters the same way the NDV does (see
 	// `useNodeSettingsParameters.updateNodeParameter`): strip to user-set values,
-	// apply the change, drop options that no longer match, then refill defaults.
+	// apply the change, drop options and same-named values that no longer match,
+	// then refill defaults.
 	// This resets a dependent param (e.g. `operation`) to the new resource's
 	// default when `resource` changes, instead of keeping a stale selection.
 	let parameters =
@@ -255,6 +338,8 @@ function handleChangeParameter(updateData: IUpdateInformation) {
 			value: null,
 		});
 	}
+
+	parameters = resetValuesOfChangedShape(nodeType, node.value, parameters, [updateData.name]);
 
 	const newParameters =
 		NodeHelpers.getNodeParameters(
@@ -317,8 +402,9 @@ function handleChangeName(name: string) {
 }
 
 watch(
-	() => props.initialNode,
-	(initialNode) => {
+	() => [props.initialNode, nodeTypesLoading.value] as const,
+	([initialNode, loading]) => {
+		if (loading) return;
 		if (initialNode) {
 			const uniqueName = makeUniqueName(initialNode.name, existingToolNames.value);
 			let nodeData =
@@ -418,6 +504,8 @@ watch(
 );
 
 onMounted(async () => {
+	importCurlEventBus.on('setHttpNodeParameters', handleImportCurlParameters);
+
 	// Emit initial values
 	emit('update:valid', !!isValid.value);
 	if (node.value?.name) {
@@ -446,12 +534,18 @@ onMounted(async () => {
 	if (projectId) {
 		await Promise.all([
 			credentialsStore.fetchCredentialTypes(false),
-			credentialsStore.fetchUsableCredentials({ projectId }),
+			credentialsStore.fetchUsableCredentials({
+				projectId,
+				...(props.forAgent ? { forAgent: true } : {}),
+			}),
 		]);
+		agentCredentialsLoaded.value = true;
 	}
 });
 
 onBeforeUnmount(() => {
+	importCurlEventBus.off('setHttpNodeParameters', handleImportCurlParameters);
+
 	// Clear current project to avoid side effects
 	projectsStore.setCurrentProject(null);
 
@@ -463,28 +557,31 @@ onBeforeUnmount(() => {
 	disposeWorkflowDocumentStore(documentStore);
 });
 
-defineExpose({ node, isValid, nodeTypeDescription, handleChangeName });
+defineExpose({ node, isValid, nodeTypeDescription, handleChangeName, tabOptions });
 </script>
 
 <template>
 	<div :class="$style.container">
 		<N8nTabs
-			v-if="tabOptions.length > 1"
-			:model-value="activeTab"
+			v-if="props.activeTab === undefined && tabOptions.length > 1"
+			:model-value="localTab"
 			:options="tabOptions"
 			:class="$style.tabs"
-			@update:model-value="activeTab = $event"
+			@update:model-value="localTab = $event"
 		/>
 
-		<div :class="$style.tabContent">
+		<div v-if="nodeTypesLoading" :class="$style.loading" data-test-id="tool-settings-loading">
+			<N8nSpinner type="dots" size="large" />
+		</div>
+		<div v-else :class="$style.tabContent">
 			<!-- Parameters Tab -->
-			<div v-show="activeTab === 'params'">
+			<div v-show="selectedTab === 'params'">
 				<ParameterInputList
 					v-if="node"
 					:parameters="parametersByTab.params"
 					:hide-delete="true"
 					:node-values="node.parameters"
-					:is-read-only="false"
+					:is-read-only="props.readOnly"
 					:node="node"
 					:parameter-issues="props.parameterIssues"
 					:from-ai-disabled-parameters="props.fromAiDisabledParameters"
@@ -492,9 +589,10 @@ defineExpose({ node, isValid, nodeTypeDescription, handleChangeName });
 				>
 					<NodeCredentials
 						:node="node"
-						:readonly="false"
+						:readonly="props.readOnly"
 						:show-all="true"
 						:project-id="credentialProjectId"
+						:for-agent="props.forAgent"
 						:hide-issues="false"
 						:hide-ask-assistant="props.hideAskAssistant"
 						:skip-credentials-fetch="true"
@@ -513,12 +611,12 @@ defineExpose({ node, isValid, nodeTypeDescription, handleChangeName });
 			</div>
 
 			<!-- Settings Tab -->
-			<div v-show="activeTab === 'settings'">
+			<div v-show="selectedTab === 'settings'">
 				<ParameterInputList
 					v-if="node && parametersByTab.settings.length > 0"
 					:parameters="parametersByTab.settings"
 					:node-values="settingsNodeValues"
-					:is-read-only="false"
+					:is-read-only="props.readOnly"
 					:hide-delete="true"
 					path="parameters"
 					:node="node"
@@ -529,7 +627,7 @@ defineExpose({ node, isValid, nodeTypeDescription, handleChangeName });
 					:parameters="nodeSettings"
 					:hide-delete="true"
 					:node-values="settingsNodeValues"
-					:is-read-only="false"
+					:is-read-only="props.readOnly"
 					path=""
 					:node="node"
 					@value-changed="handleChangeSettingsValue"
@@ -559,6 +657,13 @@ defineExpose({ node, isValid, nodeTypeDescription, handleChangeName });
 	overflow-y: auto;
 	min-height: 0;
 	padding-right: var(--spacing--lg);
+}
+
+.loading {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: var(--spacing--xl);
 }
 
 .noParameters {

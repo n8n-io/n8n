@@ -1,7 +1,12 @@
 import { Container } from '@n8n/di';
+import { resolveSampleFileMarkers } from '@n8n/instance-ai';
+import { isRecord } from '@n8n/utils/is-record';
 import {
+	BINARY_IN_JSON_PROPERTY,
+	BINARY_MODE_COMBINED,
 	CHAT_TRIGGER_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
+	type IBinaryKeyData,
 	type IDataObject,
 	type INode,
 	type IRunExecutionData,
@@ -9,8 +14,10 @@ import {
 	SCHEDULE_TRIGGER_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
 	type WorkflowExecutionMockDataSource,
+	type WorkflowSettingsBinaryMode,
 } from 'n8n-workflow';
 
+import { isExecutionIdV2 } from '@/executions/execution-id';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
 
 import { createTriggerExecutionData } from './trigger-run-data';
@@ -29,15 +36,20 @@ export function buildInstanceAiRunPinDataPlan(args: {
 	workflowPinData: IPinData;
 	verificationPinData?: Record<string, unknown[]>;
 	inputData?: Record<string, unknown>;
+	/** Binary data for the trigger item. With binary data, the trigger output is injected also without `inputData`. */
+	binary?: IBinaryKeyData;
+	/** The binary mode of the workflow. It decides where the trigger item carries `binary`. */
+	binaryMode?: WorkflowSettingsBinaryMode;
 	triggerNode?: INode;
 }): InstanceAiRunPinDataPlan {
 	const workflowPinData = args.workflowPinData;
+	const inputData = args.inputData ?? (args.binary ? {} : undefined);
 	const verificationPinData = sdkPinDataToRuntime(args.verificationPinData);
 	const basePinData = { ...workflowPinData, ...verificationPinData };
 	let nonVerificationPinData = { ...workflowPinData };
 	const mockDataSources: WorkflowExecutionMockDataSource[] = [];
 
-	if (args.inputData && args.triggerNode) {
+	if (inputData && args.triggerNode) {
 		mockDataSources.push('trigger_input');
 	}
 
@@ -49,8 +61,10 @@ export function buildInstanceAiRunPinDataPlan(args: {
 		mockDataSources.push('workflow_pin_data');
 	}
 
-	if (args.inputData && args.triggerNode) {
-		const triggerPinData = getPinDataForTrigger(args.triggerNode, args.inputData);
+	if (inputData && args.triggerNode) {
+		const triggerPinData = getPinDataForTrigger(args.triggerNode, inputData);
+		const firstItem = triggerPinData[args.triggerNode.name]?.[0];
+		if (firstItem && args.binary) addTriggerBinary(firstItem, args.binary, args.binaryMode);
 		const runPinData = { ...basePinData, ...triggerPinData };
 		nonVerificationPinData = { ...nonVerificationPinData, ...triggerPinData };
 		const triggerItems = triggerPinData[args.triggerNode.name];
@@ -85,7 +99,8 @@ export function buildInstanceAiRunPinDataPlan(args: {
 
 /**
  * Convert SDK pinData (Record<string, IDataObject[]>) to runtime format (IPinData).
- * SDK stores plain objects; runtime wraps each item in { json: item }.
+ * SDK stores plain objects; runtime wraps each item in { json: item }. Sample-file
+ * markers become real file data, so a fixture never carries hand-written bytes.
  *
  * Built with `Object.fromEntries` so every node name keeps its own entry:
  * node names are free-form, and a few of them do not survive being assigned
@@ -96,9 +111,30 @@ export function sdkPinDataToRuntime(pinData: Record<string, unknown[]> | undefin
 	return Object.fromEntries(
 		Object.entries(pinData).map(([nodeName, items]) => [
 			nodeName,
-			items.map((item) => ({ json: (item ?? {}) as IDataObject })),
+			items.map((item) => resolveSampleFileMarkers(item)),
 		]),
 	);
+}
+
+/**
+ * Give the trigger item its files where the workflow's nodes look for them.
+ * Pinned items skip the engine step that moves stored binaries into the JSON
+ * in combined binary mode, so do the same here.
+ */
+function addTriggerBinary(
+	item: IPinData[string][number],
+	binary: IBinaryKeyData,
+	binaryMode: WorkflowSettingsBinaryMode | undefined,
+) {
+	if (binaryMode !== BINARY_MODE_COMBINED) {
+		item.binary = binary;
+		return;
+	}
+	const existing = item.json[BINARY_IN_JSON_PROPERTY];
+	item.json[BINARY_IN_JSON_PROPERTY] = {
+		...(isRecord(existing) ? existing : {}),
+		...binary,
+	};
 }
 
 export async function pruneUnreachedVerificationPinData(args: {
@@ -110,6 +146,10 @@ export async function pruneUnreachedVerificationPinData(args: {
 	const { executionId, verificationPinData, nonVerificationPinData, executedNodeNames } = args;
 	const verificationNodeNames = Object.keys(verificationPinData);
 	if (verificationNodeNames.length === 0) return;
+	// An engine v2 run is stored only on the data plane, and the data plane has
+	// no API to update a stored run. So a v2 run keeps the verification pin data
+	// of the nodes it did not reach.
+	if (isExecutionIdV2(executionId)) return;
 
 	const executionPersistence = Container.get(ExecutionPersistence);
 	const execution = await executionPersistence.findSingleExecution(executionId, {
@@ -184,7 +224,7 @@ function validateInputDataShape(node: INode, inputData: Record<string, unknown>)
 	const looksWrapped = typeof formFieldsValue === 'object' && formFieldsValue !== null;
 	if (looksWrapped) {
 		throw new Error(
-			'verify-built-workflow: inputData for a Form Trigger must be a flat field map ' +
+			'workflow_builder_verify_built_workflow: inputData for a Form Trigger must be a flat field map ' +
 				'(e.g. {name: "Alice", email: "a@b.c"}), NOT wrapped in `formFields`. ' +
 				'The production Form Trigger emits fields directly on $json, so downstream ' +
 				'expressions like $json.name are correct. Re-run with the flat shape.',

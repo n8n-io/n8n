@@ -1,12 +1,18 @@
+import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
+import type * as typeAvailabilityPolicies from '@n8n/frontend-module-type-availability-policies';
+import type * as permissions from '@n8n/permissions';
 
 import type {
 	AgentCredentialsByProvider,
 	AgentModelOption,
 	AgentModelsByProvider,
+	InstalledChatModelGroup,
+	InstalledChatModelSelection,
 } from '../model-providers';
 
 type Credential = { id: string; name: string; type: string; isManaged?: boolean };
@@ -28,6 +34,7 @@ type TestMenuItem = {
 		credentialType?: string;
 		provider?: string;
 		connectedLabel?: string;
+		restrictedLabel?: string;
 	};
 };
 
@@ -44,7 +51,13 @@ const freeAiCreditsState = vi.hoisted(() => ({
 	claimCreditsAndGetCredential: vi.fn(),
 }));
 const canCreateCredentials = vi.hoisted(() => ({ value: true }));
+const restrictedCredentialTypes = vi.hoisted(() => ({
+	value: {} as Record<string, 'instance' | 'project'>,
+}));
 const openNewCredential = vi.hoisted(() => vi.fn());
+const fetchUsableCredentials = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const showError = vi.hoisted(() => vi.fn());
+const closeMenu = vi.hoisted(() => vi.fn());
 const openModalWithData = vi.hoisted(() => vi.fn());
 const aiGatewayState = vi.hoisted(() => ({
 	isEnabled: { value: false },
@@ -61,6 +74,8 @@ const baseText = vi.hoisted(() =>
 				'agents.modelSelector.connected': 'Connected',
 				'agents.modelSelector.defaultLabel': 'Choose model',
 				'agents.modelSelector.includedInN8n': 'Included in n8n',
+				'agents.modelSelector.installedNodes': 'Installed nodes',
+				'agents.modelSelector.modelsUnavailable': 'Could not load models',
 				'agents.modelSelector.configureCredentials': 'Create credential',
 				'agents.modelSelector.connectTo': 'Connect to {provider}',
 				'agents.modelSelector.models': 'Models',
@@ -78,6 +93,10 @@ const baseText = vi.hoisted(() =>
 				'agents.modelSelector.freeCredits.description':
 					'Get {credits} free OpenAI API credits. Try it with gpt-5-mini.',
 				'generic.loadingEllipsis': 'Loading...',
+				'agents.modelSelector.restricted': 'Restricted',
+				'agents.modelSelector.restrictedCredentials': '{provider} credentials',
+				'typeAvailabilityPolicies.restrictedNode.scope.instance': 'Restricted on this instance',
+				'typeAvailabilityPolicies.restrictedNode.scope.project': 'Restricted in this project',
 			}[key] ?? key;
 
 		return Object.entries(options?.interpolate ?? {}).reduce(
@@ -93,7 +112,35 @@ vi.mock('@n8n/i18n', () => ({
 	}),
 }));
 
-vi.mock('@n8n/permissions', () => ({
+vi.mock('@n8n/composables/useToast', () => ({
+	useToast: () => ({ showError }),
+}));
+
+vi.mock('@n8n/frontend-module-type-availability-policies', async (importOriginal) => ({
+	...(await importOriginal<typeof typeAvailabilityPolicies>()),
+	useTypeAvailability: () => ({
+		nodeTypeRestriction: () => null,
+		credentialTypeRestriction: (name: string) => {
+			const scope = restrictedCredentialTypes.value[name];
+			return scope ? { name, available: false, scope } : null;
+		},
+	}),
+	ContactAdminModal: {
+		name: 'ContactAdminModal',
+		props: ['open', 'typeName', 'kind', 'audience'],
+		template: '<div v-if="open" data-testid="contact-admin-modal">{{ typeName }}</div>',
+	},
+	RestrictedMenuItemMarker: {
+		name: 'RestrictedMenuItemMarker',
+		props: ['kind', 'nodeTypeName', 'restriction'],
+		emits: ['contactAdmin'],
+		template:
+			'<button data-testid="restricted-marker" @click="$emit(\'contactAdmin\', \'project\')">{{ nodeTypeName }}</button>',
+	},
+}));
+
+vi.mock('@n8n/permissions', async (importOriginal) => ({
+	...(await importOriginal<typeof permissions>()),
 	getResourcePermissions: () => ({ credential: { create: canCreateCredentials.value } }),
 }));
 
@@ -108,12 +155,18 @@ vi.mock('@n8n/design-system', async () => {
 				'selectedLabel',
 				'selectedCredentialName',
 				'credentialsMissing',
+				'restrictedLabel',
 				'noMatchLabel',
 				'disabled',
 				'dataTestId',
 				'credentialDataTestId',
 			],
-			template: '<div data-testid="ai-model-selector-dropdown" />',
+			methods: { open: vi.fn(), close: closeMenu },
+			template: `<div data-testid="ai-model-selector-dropdown">
+				<template v-for="item in items" :key="item.id">
+					<slot v-if="item.data?.restrictedLabel" name="item-restricted" :item="item" />
+				</template>
+			</div>`,
 		},
 		N8nIcon: { template: '<span />', props: ['icon', 'size'] },
 		useDropdownSearch: () => ({
@@ -134,8 +187,10 @@ vi.mock('@/features/credentials/credentials.store', () => ({
 			Object.values(credentialsByType.value)
 				.flat()
 				.find((credential) => credential.id === id),
-		getCredentialsByType: (type: string) => credentialsByType.value[type] ?? [],
+		getUsableCredentialByType: (type: string) => credentialsByType.value[type] ?? [],
 		getCredentialTypeByName: (type: string) => ({ displayName: type }),
+		fetchUsableCredentials,
+		refreshUsableCredentials: vi.fn().mockResolvedValue(undefined),
 	}),
 }));
 
@@ -190,12 +245,24 @@ vi.mock('../composables/useModelCatalog', () => ({
 }));
 
 const modelsByProvider: AgentModelsByProvider = {
+	'google-vertex': {
+		models: [
+			{
+				provider: 'google-vertex',
+				model: 'gemini-3-flash-preview',
+				name: 'Gemini 3 Flash Preview',
+				description: null,
+				createdAt: null,
+				metadata: { functionCalling: true, available: true },
+			},
+		],
+	},
 	anthropic: {
 		models: [
 			{
 				provider: 'anthropic',
-				model: 'claude-sonnet-4-5',
-				name: 'Claude Sonnet 4.5',
+				model: 'claude-sonnet-5-5',
+				name: 'Claude Sonnet 5.5',
 				description: null,
 				createdAt: null,
 				metadata: { functionCalling: true, available: true },
@@ -209,7 +276,11 @@ async function mountSelector(
 	extraProps: {
 		credentialModalAppendToBody?: boolean;
 		boundCredentialId?: string | null;
+		requireBoundManagedCredential?: boolean;
 		selectedModel?: AgentModelOption | null;
+		modelsByProvider?: AgentModelsByProvider;
+		installedChatModels?: InstalledChatModelGroup[];
+		selectedInstalledModel?: InstalledChatModelSelection | null;
 	} = {},
 ) {
 	const { default: AgentModelSelector } = await import('../components/AgentModelSelector.vue');
@@ -254,7 +325,25 @@ function getFreeOpenAiCreditsItem(wrapper: VueWrapper) {
 }
 
 describe('AgentModelSelector', () => {
+	it('offers Ollama through its existing credential type', async () => {
+		const wrapper = await mountSelector({ ollama: null }, { selectedModel: null });
+		expect(getProviderItem(wrapper, 'ollama')).toMatchObject({
+			label: 'Ollama',
+			data: { credentialType: 'ollamaApi' },
+		});
+	});
+	it('notifies the host when the dropdown closes', async () => {
+		const wrapper = await mountSelector({ ollama: null }, { selectedModel: null });
+		const dropdown = getDropdown(wrapper);
+		dropdown.vm.$emit('update:modelValue', true);
+		expect(wrapper.emitted('close')).toBeUndefined();
+
+		dropdown.vm.$emit('update:modelValue', false);
+		expect(wrapper.emitted('close')).toEqual([[]]);
+	});
+
 	beforeEach(() => {
+		setActivePinia(createTestingPinia());
 		vi.clearAllMocks();
 		credentialsByType.value = {
 			anthropicApi: [{ id: 'anthropic-cred', name: 'Anthropic credential', type: 'anthropicApi' }],
@@ -263,6 +352,8 @@ describe('AgentModelSelector', () => {
 		freeAiCreditsState.claimingCredits.value = false;
 		freeAiCreditsState.claimCreditsAndGetCredential.mockReset();
 		canCreateCredentials.value = true;
+		restrictedCredentialTypes.value = {};
+		closeMenu.mockReset();
 		aiGatewayState.isEnabled.value = false;
 		aiGatewayState.supportedTypes = new Set<string>();
 		aiGatewayState.balance.value = undefined;
@@ -292,7 +383,7 @@ describe('AgentModelSelector', () => {
 		expect(getN8nCreditsItem(wrapper, 'anthropic')).toBeDefined();
 	});
 
-	it('shows the Free credits pill (same N8nActionPill as the node creator) on covered providers', async () => {
+	it('shows the Free credits badge on covered providers', async () => {
 		aiGatewayState.isEnabled.value = true;
 		aiGatewayState.supportedTypes = new Set(['anthropicApi']);
 
@@ -333,6 +424,89 @@ describe('AgentModelSelector', () => {
 		expect(items[0].id).toBe('anthropic');
 		expect(items[0].data?.connectedLabel).toBe('Connected');
 		expect(items.filter((item) => item.data?.connectedLabel).length).toBe(1);
+	});
+
+	it('disables a provider whose credential type is restricted on the instance', async () => {
+		restrictedCredentialTypes.value = { openAiApi: 'instance' };
+
+		const wrapper = await mountSelector({ anthropic: null });
+
+		expect(getProviderItem(wrapper, 'openai')).toMatchObject({
+			disabled: true,
+			data: { restrictedLabel: 'Restricted on this instance' },
+		});
+		expect(getProviderItem(wrapper, 'openai')?.children).toBeUndefined();
+		expect(getProviderItem(wrapper, 'anthropic')?.children?.length).toBeGreaterThan(0);
+	});
+
+	it('shows the project scope line for a project-level restriction', async () => {
+		restrictedCredentialTypes.value = { openAiApi: 'project' };
+
+		const wrapper = await mountSelector({ anthropic: null });
+
+		expect(getProviderItem(wrapper, 'openai')?.data?.restrictedLabel).toBe(
+			'Restricted in this project',
+		);
+	});
+
+	it('explains a restricted provider on its row and opens the contact-admin dialog from it', async () => {
+		restrictedCredentialTypes.value = { openAiApi: 'project' };
+
+		const wrapper = await mountSelector({ anthropic: null });
+		const marker = wrapper.findComponent({ name: 'RestrictedMenuItemMarker' });
+
+		expect(marker.props()).toEqual({
+			kind: 'credential',
+			nodeTypeName: 'OpenAI credentials',
+			restriction: { name: 'openAiApi', available: false, scope: 'project' },
+		});
+		expect(wrapper.findComponent({ name: 'ContactAdminModal' }).props('open')).toBe(false);
+
+		await marker.find('button').trigger('click');
+
+		expect(closeMenu).toHaveBeenCalledOnce();
+		expect(wrapper.findComponent({ name: 'ContactAdminModal' }).props()).toEqual({
+			open: true,
+			kind: 'credential',
+			typeName: 'OpenAI credentials',
+			audience: 'project',
+		});
+	});
+
+	it('keeps a multi-credential-type provider usable while one type is still allowed', async () => {
+		restrictedCredentialTypes.value = { azureOpenAiApi: 'instance' };
+
+		const wrapper = await mountSelector({ anthropic: null });
+
+		expect(getProviderItem(wrapper, 'azure-openai')?.disabled).toBeFalsy();
+	});
+
+	it('disables a multi-credential-type provider once every type is restricted', async () => {
+		restrictedCredentialTypes.value = {
+			azureOpenAiApi: 'instance',
+			azureEntraCognitiveServicesOAuth2Api: 'instance',
+		};
+
+		const wrapper = await mountSelector({ anthropic: null });
+
+		expect(getProviderItem(wrapper, 'azure-openai')?.disabled).toBe(true);
+	});
+
+	it('shows the restricted badge for a selected restricted provider and pins it without the connected marker', async () => {
+		restrictedCredentialTypes.value = { anthropicApi: 'instance' };
+
+		const wrapper = await mountSelector({ anthropic: 'anthropic-cred' });
+		const items = getDropdown(wrapper).props('items') as TestMenuItem[];
+
+		expect(getDropdown(wrapper).props('restrictedLabel')).toBe('Restricted');
+		expect(items[0]).toMatchObject({ id: 'anthropic', disabled: true });
+		expect(items[0].data?.connectedLabel).toBeUndefined();
+	});
+
+	it('shows no restricted badge for an unrestricted selection', async () => {
+		const wrapper = await mountSelector({ anthropic: 'anthropic-cred' });
+
+		expect(getDropdown(wrapper).props('restrictedLabel')).toBeUndefined();
 	});
 
 	it('does not mark anything as connected when there is no selected model', async () => {
@@ -488,6 +662,30 @@ describe('AgentModelSelector', () => {
 		expect(wrapper.emitted('selectCredential')).toEqual([['anthropic', AI_GATEWAY_MANAGED_TAG]]);
 	});
 
+	it('says how to fix an Azure credential that lists no deployments', async () => {
+		credentialsByType.value = {
+			azureOpenAiApi: [{ id: 'azure-cred', name: 'Azure credential', type: 'azureOpenAiApi' }],
+		};
+
+		const wrapper = await mountSelector(
+			{ 'azure-openai': 'azure-cred' },
+			{
+				selectedModel: null,
+				modelsByProvider: {
+					'azure-openai': { models: [], unavailable: true, unavailableReason: 'project_missing' },
+				},
+			},
+		);
+		const azureItem = getProviderItem(wrapper, 'azure-openai');
+
+		expect(
+			getMenuItemByLabel(
+				azureItem?.children ?? [],
+				'agents.modelSelector.unavailable.projectMissing',
+			)?.data?.description,
+		).toBe('agents.modelSelector.unavailable.projectMissingHint');
+	});
+
 	it('lists models when the managed tag is the selected credential', async () => {
 		aiGatewayState.isEnabled.value = true;
 		aiGatewayState.supportedTypes = new Set(['anthropicApi']);
@@ -495,7 +693,7 @@ describe('AgentModelSelector', () => {
 		const wrapper = await mountSelector({ anthropic: AI_GATEWAY_MANAGED_TAG });
 		const anthropicItem = getProviderItem(wrapper, 'anthropic');
 
-		expect(JSON.stringify(anthropicItem?.children ?? [])).toContain('Claude Sonnet 4.5');
+		expect(JSON.stringify(anthropicItem?.children ?? [])).toContain('Claude Sonnet 5.5');
 	});
 
 	it('shows the remaining balance on the n8n credits option', async () => {
@@ -506,7 +704,7 @@ describe('AgentModelSelector', () => {
 		const wrapper = await mountSelector({ anthropic: null });
 
 		const item = getN8nCreditsItem(wrapper, 'anthropic');
-		// Green balance action pill (N8nActionPill), matching the workflow node.
+		/** Green balance badge that matches the workflow node. */
 		expect(item?.data?.actionPill).toEqual({ text: '$4.99 left', type: 'default' });
 	});
 
@@ -536,6 +734,45 @@ describe('AgentModelSelector', () => {
 		expect(dropdown.props('credentialsMissing')).toBe(false);
 		// Shown as plain text (like an own credential name), not a custom badge.
 		expect(dropdown.props('selectedCredentialName')).toBe('Gateway credits');
+	});
+
+	it('flags credentials missing for the main model when the managed default is not bound', async () => {
+		const wrapper = await mountSelector(
+			{ anthropic: AI_GATEWAY_MANAGED_TAG },
+			{ boundCredentialId: null, requireBoundManagedCredential: true },
+		);
+
+		expect(getDropdown(wrapper).props('credentialsMissing')).toBe(true);
+	});
+
+	it.each([
+		{
+			label: 'main model, unbound',
+			props: { requireBoundManagedCredential: true },
+			checked: false,
+		},
+		{
+			label: 'main model, bound',
+			props: { requireBoundManagedCredential: true, boundCredentialId: AI_GATEWAY_MANAGED_TAG },
+			checked: true,
+		},
+		{ label: 'memory/sub-agent picker, unbound', props: {}, checked: true },
+	])('sets the Gateway credits row checked state ($label)', async ({ props, checked }) => {
+		aiGatewayState.isEnabled.value = true;
+		aiGatewayState.supportedTypes = new Set(['anthropicApi']);
+
+		const wrapper = await mountSelector({ anthropic: AI_GATEWAY_MANAGED_TAG }, props);
+
+		expect(getN8nCreditsItem(wrapper, 'anthropic')?.checked).toBe(checked);
+	});
+
+	it('accepts a bound managed credential for the main model', async () => {
+		const wrapper = await mountSelector(
+			{ anthropic: AI_GATEWAY_MANAGED_TAG },
+			{ boundCredentialId: AI_GATEWAY_MANAGED_TAG, requireBoundManagedCredential: true },
+		);
+
+		expect(getDropdown(wrapper).props('credentialsMissing')).toBe(false);
 	});
 
 	it('keeps the warning hidden while Gateway credits load on mount and remount', async () => {
@@ -602,7 +839,7 @@ describe('AgentModelSelector', () => {
 
 		expect(dropdown.props('credentialsMissing')).toBe(true);
 		expect(dropdown.props('selectedCredentialName')).toBeUndefined();
-		expect(JSON.stringify(anthropicItem?.children ?? [])).not.toContain('Claude Sonnet 4.5');
+		expect(JSON.stringify(anthropicItem?.children ?? [])).not.toContain('Claude Sonnet 5.5');
 	});
 
 	it('reports missing credentials when the picker resolves one the config has not bound', async () => {
@@ -624,8 +861,8 @@ describe('AgentModelSelector', () => {
 
 		expect(dropdown.props('credentialsMissing')).toBe(false);
 		expect(dropdown.props('selectedCredentialName')).toBe('Anthropic credential');
-		expect(JSON.stringify(anthropicItem?.children ?? [])).toContain('Claude Sonnet 4.5');
-		expect(getMenuItemByLabel(anthropicItem?.children ?? [], 'Claude Sonnet 4.5')?.checked).toBe(
+		expect(JSON.stringify(anthropicItem?.children ?? [])).toContain('Claude Sonnet 5.5');
+		expect(getMenuItemByLabel(anthropicItem?.children ?? [], 'Claude Sonnet 5.5')?.checked).toBe(
 			true,
 		);
 	});
@@ -648,10 +885,10 @@ describe('AgentModelSelector', () => {
 	it('emits change with no auto source for a direct model pick', async () => {
 		const wrapper = await mountSelector({ anthropic: 'anthropic-cred' });
 
-		getDropdown(wrapper).vm.$emit('select', 'anthropic::model::claude-sonnet-4-5');
+		getDropdown(wrapper).vm.$emit('select', 'anthropic::model::claude-sonnet-5-5');
 
 		expect(wrapper.emitted('change')).toEqual([
-			[{ provider: 'anthropic', model: 'claude-sonnet-4-5' }],
+			[{ provider: 'anthropic', model: 'claude-sonnet-5-5' }],
 		]);
 	});
 
@@ -693,6 +930,32 @@ describe('AgentModelSelector', () => {
 		expect(modelsHeader?.label).toBe('Models');
 	});
 
+	it('offers only Vertex AI credentials and selects a model without a separate project', async () => {
+		credentialsByType.value = {
+			googleApi: [{ id: 'service-account', name: 'Service account', type: 'googleApi' }],
+			googlePalmApi: [{ id: 'gemini', name: 'Gemini', type: 'googlePalmApi' }],
+			googleVertexAiApi: [{ id: 'vertex', name: 'Vertex', type: 'googleVertexAiApi' }],
+		};
+		const wrapper = await mountSelector({ 'google-vertex': 'vertex' }, { selectedModel: null });
+		const children = getProviderItem(wrapper, 'google-vertex')?.children ?? [];
+
+		expect(
+			children.filter((item) => item.id.includes('::select::')).map((item) => item.id),
+		).toEqual(['google-vertex::select::vertex']);
+		expect(children.filter((item) => item.header).map((item) => item.label)).toEqual([
+			'Connect to Google Vertex AI',
+			'Models',
+		]);
+		expect(children.some((item) => item.id === 'google-vertex::configure::googleVertexAiApi')).toBe(
+			true,
+		);
+
+		getDropdown(wrapper).vm.$emit('select', 'google-vertex::model::gemini-3-flash-preview');
+		expect(wrapper.emitted('change')).toEqual([
+			[{ provider: 'google-vertex', model: 'gemini-3-flash-preview' }],
+		]);
+	});
+
 	it('checks the active credential row', async () => {
 		const wrapper = await mountSelector({ anthropic: 'anthropic-cred' });
 		const credentialItem = getMenuItemByLabel(
@@ -730,12 +993,53 @@ describe('AgentModelSelector', () => {
 		const onCredentialCreated = openNewCredential.mock.calls[0]?.[7]?.onCredentialCreated;
 		expect(onCredentialCreated).toBeTypeOf('function');
 
-		onCredentialCreated?.({ id: 'new-anthropic-credential' });
+		await onCredentialCreated?.({ id: 'new-anthropic-credential' });
 
 		expect(wrapper.emitted('selectCredential')).toEqual([
 			['anthropic', 'new-anthropic-credential'],
 		]);
 		expect(wrapper.emitted('change')).toBeUndefined();
+	});
+
+	it('refetches the usable credential list before it selects a created credential', async () => {
+		credentialsByType.value = {};
+		const wrapper = await mountSelector({ anthropic: null }, { selectedModel: null });
+		const order: string[] = [];
+		fetchUsableCredentials.mockImplementationOnce(async () => {
+			order.push('fetch');
+			return [];
+		});
+
+		getDropdown(wrapper).vm.$emit('select', 'anthropic::configure::anthropicApi');
+		const onCredentialCreated = openNewCredential.mock.calls[0]?.[7]?.onCredentialCreated;
+		const pending = onCredentialCreated?.({ id: 'new-anthropic-credential' });
+		order.push(wrapper.emitted('selectCredential') ? 'select' : 'no-select');
+		await pending;
+
+		expect(fetchUsableCredentials).toHaveBeenCalledWith({ projectId: 'project-1', forAgent: true });
+		expect(order).toEqual(['fetch', 'no-select']);
+		expect(wrapper.emitted('selectCredential')).toEqual([
+			['anthropic', 'new-anthropic-credential'],
+		]);
+	});
+
+	it('reports a failed usable credential refetch and still selects the created credential', async () => {
+		credentialsByType.value = {};
+		const wrapper = await mountSelector({ anthropic: null }, { selectedModel: null });
+		const error = new Error('network');
+		fetchUsableCredentials.mockRejectedValueOnce(error);
+
+		getDropdown(wrapper).vm.$emit('select', 'anthropic::configure::anthropicApi');
+		const onCredentialCreated = openNewCredential.mock.calls[0]?.[7]?.onCredentialCreated;
+
+		await expect(
+			onCredentialCreated?.({ id: 'new-anthropic-credential' }),
+		).resolves.toBeUndefined();
+
+		expect(showError).toHaveBeenCalledWith(error, 'agents.builder.credentials.refreshError');
+		expect(wrapper.emitted('selectCredential')).toEqual([
+			['anthropic', 'new-anthropic-credential'],
+		]);
 	});
 
 	it('does not replace the selected model after creating a credential', async () => {
@@ -744,7 +1048,7 @@ describe('AgentModelSelector', () => {
 
 		getDropdown(wrapper).vm.$emit('select', 'anthropic::configure::anthropicApi');
 		const onCredentialCreated = openNewCredential.mock.calls[0]?.[7]?.onCredentialCreated;
-		onCredentialCreated?.({ id: 'new-anthropic-credential' });
+		await onCredentialCreated?.({ id: 'new-anthropic-credential' });
 
 		expect(wrapper.emitted('selectCredential')).toEqual([
 			['anthropic', 'new-anthropic-credential'],
@@ -875,5 +1179,242 @@ describe('AgentModelSelector', () => {
 		expect(wrapper.emitted('change')).toEqual([
 			[{ provider: 'openai', model: 'gpt-5-mini' }, 'auto'],
 		]);
+	});
+
+	describe('installed chat model nodes', () => {
+		const gatewayGroup: InstalledChatModelGroup = {
+			nodeType: 'CUSTOM.gatewayChatModel',
+			displayName: 'Gateway Chat Model',
+			credentialTypes: ['gatewayApi'],
+			credentialId: 'gateway-cred',
+			credentials: [{ id: 'gateway-cred', name: 'Gateway' }],
+			models: [{ id: 'mistral-small-4', name: 'Mistral Small 4' }],
+			isLoading: false,
+			unavailable: false,
+		};
+		const groupId = 'installed:CUSTOM.gatewayChatModel';
+
+		beforeEach(() => {
+			credentialsByType.value = {
+				gatewayApi: [
+					{ id: 'gateway-cred', name: 'Gateway', type: 'gatewayApi' },
+					// The agent cannot use it, so the group of the node does not list it.
+					{ id: 'personal-cred', name: 'Personal', type: 'gatewayApi' },
+				],
+			};
+		});
+
+		function getItems(wrapper: VueWrapper) {
+			return getDropdown(wrapper).props('items') as TestMenuItem[];
+		}
+
+		it('lists each node after the built-in providers, with its credentials and models', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{ selectedModel: null, installedChatModels: [gatewayGroup] },
+			);
+
+			const items = getItems(wrapper);
+			expect(items.at(-2)).toMatchObject({ label: 'Installed nodes', header: true, divided: true });
+			expect(items.at(-1)).toMatchObject({
+				id: groupId,
+				label: 'Gateway Chat Model',
+				data: { credentialType: 'gatewayApi' },
+			});
+			expect(
+				items.at(-1)?.children?.map(({ id, label, checked }) => ({ id, label, checked })),
+			).toEqual([
+				{
+					id: `${groupId}::header::connect`,
+					label: 'Connect to Gateway Chat Model',
+					checked: undefined,
+				},
+				{ id: `${groupId}::select::gateway-cred`, label: 'Gateway', checked: true },
+				{ id: `${groupId}::configure::gatewayApi`, label: 'Create credential', checked: undefined },
+				{ id: `${groupId}::header::models`, label: 'Models', checked: undefined },
+				{ id: `${groupId}::model::mistral-small-4`, label: 'Mistral Small 4', checked: false },
+			]);
+		});
+
+		it('disables a node whose credential type is restricted in the project', async () => {
+			restrictedCredentialTypes.value = { gatewayApi: 'project' };
+
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{ selectedModel: null, installedChatModels: [gatewayGroup] },
+			);
+
+			const item = getItems(wrapper).at(-1);
+			expect(item).toMatchObject({
+				id: groupId,
+				disabled: true,
+				data: {
+					restrictedLabel: 'Restricted in this project',
+					restriction: { name: 'gatewayApi', available: false, scope: 'project' },
+				},
+			});
+			expect(item?.children).toBeUndefined();
+		});
+
+		it('lists restricted nodes after the usable ones', async () => {
+			restrictedCredentialTypes.value = { lockedApi: 'instance' };
+			const lockedGroup: InstalledChatModelGroup = {
+				...gatewayGroup,
+				nodeType: 'CUSTOM.lockedChatModel',
+				displayName: 'Locked Chat Model',
+				credentialTypes: ['lockedApi'],
+				credentialId: null,
+				credentials: [],
+				models: [],
+			};
+
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{ selectedModel: null, installedChatModels: [lockedGroup, gatewayGroup] },
+			);
+
+			expect(
+				getItems(wrapper)
+					.slice(-2)
+					.map(({ id }) => id),
+			).toEqual([groupId, 'installed:CUSTOM.lockedChatModel']);
+		});
+
+		it('shows the restricted badge when the selected node has a restricted credential type', async () => {
+			restrictedCredentialTypes.value = { gatewayApi: 'instance' };
+
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{
+					selectedModel: null,
+					installedChatModels: [gatewayGroup],
+					selectedInstalledModel: {
+						nodeType: 'CUSTOM.gatewayChatModel',
+						model: 'mistral-small-4',
+						credentialId: 'gateway-cred',
+					},
+				},
+			);
+
+			expect(getDropdown(wrapper).props('restrictedLabel')).toBe('Restricted');
+		});
+
+		it('flags credentials missing for a saved node model whose credential is gone', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{
+					selectedModel: null,
+					boundCredentialId: 'deleted-cred',
+					installedChatModels: [gatewayGroup],
+					selectedInstalledModel: {
+						nodeType: null,
+						model: 'mistral-small-4',
+						credentialId: 'deleted-cred',
+					},
+				},
+			);
+
+			expect(getDropdown(wrapper).props()).toMatchObject({
+				credentialsMissing: true,
+				selectedLabel: 'mistral-small-4',
+			});
+		});
+
+		it('emits the node, the model and the credential when a model is picked', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{ selectedModel: null, installedChatModels: [gatewayGroup] },
+			);
+
+			getDropdown(wrapper).vm.$emit('select', `${groupId}::model::mistral-small-4`);
+
+			expect(wrapper.emitted('changeInstalled')).toEqual([
+				[
+					{
+						nodeType: 'CUSTOM.gatewayChatModel',
+						model: 'mistral-small-4',
+						credentialId: 'gateway-cred',
+					},
+				],
+			]);
+			expect(wrapper.emitted('change')).toBeUndefined();
+		});
+
+		it('emits the credential that the user picks for a node', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{ selectedModel: null, installedChatModels: [gatewayGroup] },
+			);
+
+			getDropdown(wrapper).vm.$emit('select', `${groupId}::select::gateway-cred`);
+
+			expect(wrapper.emitted('selectInstalledCredential')).toEqual([
+				['CUSTOM.gatewayChatModel', 'gateway-cred'],
+			]);
+			expect(wrapper.emitted('selectCredential')).toBeUndefined();
+		});
+
+		it('selects a created credential for the node', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{ selectedModel: null, installedChatModels: [gatewayGroup] },
+			);
+
+			getDropdown(wrapper).vm.$emit('select', `${groupId}::configure::gatewayApi`);
+			const onCredentialCreated = openNewCredential.mock.calls[0]?.[7]?.onCredentialCreated;
+			await onCredentialCreated?.({ id: 'new-gateway-cred' });
+
+			expect(openNewCredential.mock.calls[0]?.[0]).toBe('gatewayApi');
+			expect(wrapper.emitted('selectInstalledCredential')).toEqual([
+				['CUSTOM.gatewayChatModel', 'new-gateway-cred'],
+			]);
+		});
+
+		it('pins the node of the selected model to the top and shows the model on the trigger', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{
+					selectedModel: null,
+					installedChatModels: [gatewayGroup],
+					selectedInstalledModel: {
+						nodeType: 'CUSTOM.gatewayChatModel',
+						model: 'mistral-small-4',
+						credentialId: 'gateway-cred',
+					},
+				},
+			);
+
+			expect(getDropdown(wrapper).props()).toMatchObject({
+				selectedLabel: 'Mistral Small 4',
+				selectedCredentialName: 'Gateway',
+			});
+			const items = getItems(wrapper);
+			expect(getMenuItemByLabel(items, 'Installed nodes')).toBeUndefined();
+			const group = items[0];
+			expect(group?.id).toBe(groupId);
+			expect(group?.data?.connectedLabel).toBe('Connected');
+			expect(getMenuItemByLabel(group?.children ?? [], 'Mistral Small 4')?.checked).toBe(true);
+		});
+
+		it('says when a node could not list its models', async () => {
+			const wrapper = await mountSelector(
+				{ anthropic: null },
+				{
+					selectedModel: null,
+					installedChatModels: [{ ...gatewayGroup, models: [], unavailable: true }],
+				},
+			);
+
+			expect(getItems(wrapper).at(-1)?.children?.at(-1)).toMatchObject({
+				label: 'Could not load models',
+				disabled: true,
+			});
+		});
+
+		it('adds no section when no chat model node is installed', async () => {
+			const wrapper = await mountSelector({ anthropic: null }, { selectedModel: null });
+
+			expect(getMenuItemByLabel(getItems(wrapper), 'Installed nodes')).toBeUndefined();
+		});
 	});
 });

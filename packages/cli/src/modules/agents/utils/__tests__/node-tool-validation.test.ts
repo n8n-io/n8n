@@ -3,6 +3,7 @@ import type { AgentJsonToolConfig } from '@n8n/api-types';
 import {
 	findHttpRequestToolUrlFromAiViolations,
 	validateNodeToolConfigs,
+	validateNodeToolExpressions,
 } from '../node-tool-validation';
 
 const { mockValidateNodeConfig } = vi.hoisted(() => ({
@@ -48,6 +49,9 @@ describe('HTTP Request URL validation', () => {
 				configuredNodeTool('Malformed HTTP Request', 'n8n-nodes-base.httpRequestTool', {
 					url: "={{ $fromAI('url' }}",
 				}),
+				configuredNodeTool('HTTP Request Base URL', 'n8n-nodes-base.httpRequestTool', {
+					baseUrl: "={{ $fromAI('base') }}",
+				}),
 			]),
 		).toEqual([
 			{
@@ -65,6 +69,11 @@ describe('HTTP Request URL validation', () => {
 				toolName: 'Malformed HTTP Request',
 				path: 'tools.2.node.nodeParameters.url',
 			},
+			{
+				toolIndex: 3,
+				toolName: 'HTTP Request Base URL',
+				path: 'tools.3.node.nodeParameters.baseUrl',
+			},
 		]);
 
 		expect(
@@ -72,6 +81,10 @@ describe('HTTP Request URL validation', () => {
 				configuredNodeTool('Fixed HTTP Request', 'n8n-nodes-base.httpRequestTool', {
 					url: '={{ $json.url }}',
 					body: "={{ $fromAI('body') }}",
+				}),
+				configuredNodeTool('Dynamic Path HTTP Request', 'n8n-nodes-base.httpRequestTool', {
+					baseUrl: 'https://api.example.com',
+					path: "=/api/v1/workflows/{{ $fromAI('workflow_id') }}",
 				}),
 				configuredNodeTool('Legacy HTTP Request', '@n8n/n8n-nodes-langchain.toolHttpRequest', {
 					url: "={{ $fromAI('url') }}",
@@ -106,5 +119,21 @@ describe('validateNodeToolConfigs', () => {
 
 		expect(result).toBeNull();
 		expect(mockValidateNodeConfig).toHaveBeenCalledOnce();
+	});
+
+	it('skips disabled node tools with incomplete configuration', async () => {
+		const tools = [
+			{ ...nodeTool('sendAndWait'), enabled: false },
+			{
+				...configuredNodeTool('Broken', 'missing.node', {
+					value: "={{ $fromAI('key', '', 'invalid') }}",
+				}),
+				enabled: false,
+			},
+		];
+
+		expect(() => validateNodeToolExpressions(tools)).not.toThrow();
+		await expect(validateNodeToolConfigs(tools)).resolves.toBeNull();
+		expect(mockValidateNodeConfig).not.toHaveBeenCalled();
 	});
 });

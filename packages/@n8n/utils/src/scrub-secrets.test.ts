@@ -17,7 +17,16 @@ describe('scrubSecretsInText', () => {
 			'Authorization: [REDACTED]',
 		);
 		expect(scrubSecretsInText('header is Basic dXNlcjpwYXNzd29yZA==')).toBe('header is [REDACTED]');
+		expect(scrubSecretsInText('header is Basic dXNlcjpwYXNz')).toBe('header is [REDACTED]');
 		expect(scrubSecretsInText('header is Token abcdef1234567890')).toBe('header is [REDACTED]');
+		expect(scrubSecretsInText('header is Token abc.def-ghi_jkl')).toBe('header is [REDACTED]');
+		expect(scrubSecretsInText('Basic ABCDEFGHIJKL and Token abcdefghijkl')).toBe(
+			'[REDACTED] and [REDACTED]',
+		);
+		expect(scrubSecretsInText('Token verification.secret')).toBe('[REDACTED]');
+		expect(scrubSecretsInText('Authorization: Basic authentication')).toBe(
+			'Authorization: [REDACTED]',
+		);
 		expect(scrubSecretsInText('Authorization: Bearer short')).toBe('Authorization: [REDACTED]');
 		expect(scrubSecretsInText('Authorization: Basic YTpi')).toBe('Authorization: [REDACTED]');
 		expect(scrubSecretsInText('Authorization: "Token abc"')).toBe('[REDACTED]');
@@ -133,6 +142,29 @@ describe('scrubSecretsInText', () => {
 		expect(out).toContain('[REDACTED]');
 	});
 
+	it('keeps a secret-named key that opens an object or array, and checks its fields', () => {
+		expect(scrubSecretsInText("node({ credentials: { slackApi: newCredential('Slack') } })")).toBe(
+			"node({ credentials: { slackApi: newCredential('Slack') } })",
+		);
+		expect(scrubSecretsInText('credentials: {\n  openAiApi: { id: "1" }\n}')).toBe(
+			'credentials: {\n  openAiApi: { id: "1" }\n}',
+		);
+		expect(scrubSecretsInText('secrets: [ one ]')).toBe('secrets: [ one ]');
+
+		const out = scrubSecretsInText('credentials: { password: hunter2 }');
+		expect(out).toBe('credentials: { [REDACTED] }');
+	});
+
+	it('redacts compact secret values that start with a brace or bracket', () => {
+		for (const text of [
+			'spring.security.user.password={noop}hunter2',
+			'password=[hunter2]',
+			'token={"value":"abc123"}',
+		]) {
+			expect(scrubSecretsInText(text)).toBe('[REDACTED]');
+		}
+	});
+
 	it('redacts single-quoted and mixed-quote JS object credential fields', () => {
 		const out = scrubSecretsInText("config = {'apiKey': 'abc123XYZ'}");
 		expect(out).not.toContain('abc123XYZ');
@@ -218,7 +250,18 @@ describe('scrubSecretsInText', () => {
 			'feedback about the workflow plan',
 		);
 		expect(scrubSecretsInText('Token exchange failed')).toBe('Token exchange failed');
+		expect(scrubSecretsInText('Token verification failed')).toBe('Token verification failed');
+		expect(scrubSecretsInText('Access token verification failed')).toBe(
+			'Access token verification failed',
+		);
+		expect(scrubSecretsInText('Changing the Git host URL requires token authentication.')).toBe(
+			'Changing the Git host URL requires token authentication.',
+		);
 		expect(scrubSecretsInText('Basic usage of the node')).toBe('Basic usage of the node');
+		expect(scrubSecretsInText('Basic authentication required.')).toBe(
+			'Basic authentication required.',
+		);
+		expect(scrubSecretsInText('TOKEN AUTHENTICATION FAILED')).toBe('TOKEN AUTHENTICATION FAILED');
 		expect(scrubSecretsInText('/var/lib/n8n/data/some-id-1234')).toBe(
 			'/var/lib/n8n/data/some-id-1234',
 		);
@@ -240,6 +283,14 @@ describe('scrubSecretsInText', () => {
 		);
 		expect(scrubSecretsInText(`using ${join('lin_oauth_', 'abcdefghij0123456789')}`)).toBe(
 			'using [REDACTED]',
+		);
+	});
+
+	it('redacts a bare Databricks personal access token, with or without a suffix', () => {
+		const token = join('dapi', '0123456789abcdef0123456789abcdef');
+		expect(scrubSecretsInText(`workspace rejected ${token}`)).toBe('workspace rejected [REDACTED]');
+		expect(scrubSecretsInText(`workspace rejected ${token}-2`)).toBe(
+			'workspace rejected [REDACTED]',
 		);
 	});
 

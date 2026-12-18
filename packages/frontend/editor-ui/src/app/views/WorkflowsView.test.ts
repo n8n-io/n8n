@@ -1,17 +1,20 @@
-import { nextTick } from 'vue';
+import { defineComponent, h, nextTick } from 'vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { mockedStore, waitAllPromises } from '@/__tests__/utils';
 import * as usersApi from '@n8n/rest-api-client/api/users';
 import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { WorkflowListResource } from '@/Interface';
 import type { IUser } from '@n8n/rest-api-client/api/users';
 import { useFoldersStore } from '@/features/core/folders/folders.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { useInsightsStore } from '@n8n/frontend-module-insights';
 import { useSettingsStore } from '@n8n/stores/settings.store';
+import { usePostHog } from '@/app/stores/posthog.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
-import { promotionEventBus } from '@/features/integrations/promotions.ee/promotions.eventBus';
+import { promotionEventBus } from '@n8n/frontend-module-promotions';
+import { foldersEventBus } from '@/features/core/folders/folders.eventBus';
 import { useTagsStore } from '@/features/shared/tags/tags.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
@@ -23,6 +26,18 @@ import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
 import { createRouter, createWebHistory } from 'vue-router';
 import { useReadyToRunStore } from '@/features/workflows/readyToRun/stores/readyToRun.store';
+import { useEmptyStateDetection } from '@/features/workflows/readyToRun/composables/useEmptyStateDetection';
+import { useAgentListStore } from '@/features/agents/agentList.store';
+import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { getWorkflowSelfHealingStatuses } from '@/features/shared/selfHealing/selfHealing.api';
+import { setSelfHealingAvailability } from '@/features/shared/selfHealing/selfHealing.test.utils';
+import { clearSelfHealingStatusCache } from '@/features/shared/selfHealing/useSelfHealingStatus';
+
+vi.mock('@/features/shared/selfHealing/selfHealing.api', () => ({
+	getWorkflowSelfHealingStatuses: vi.fn(),
+	getExecutionSelfHealingStatuses: vi.fn(),
+}));
 
 vi.mock('@/features/collaboration/projects/projects.api');
 vi.mock('@n8n/rest-api-client/api/users');
@@ -67,7 +82,18 @@ const router = createRouter({
 			component: { template: '<div></div>' },
 		},
 		{
-			path: '/:projectId/folders/:folderId',
+			path: '/home/workflows',
+			name: VIEWS.WORKFLOWS,
+			component: { template: '<div></div>' },
+		},
+		{
+			path: '/shared/workflows',
+			name: VIEWS.SHARED_WORKFLOWS,
+			component: { template: '<div></div>' },
+		},
+		{
+			path: '/:projectId?/folders/:folderId',
+			name: VIEWS.PROJECTS_FOLDERS,
 			component: { template: '<div></div>' },
 		},
 		{
@@ -153,6 +179,7 @@ describe('WorkflowsView', () => {
 
 		it('with the archived hint when all workflows are archived', async () => {
 			foldersStore.totalWorkflowCount = 3;
+			foldersStore.workflowsCountLoaded = true;
 			foldersStore.fetchTotalWorkflowsAndFoldersCount.mockResolvedValue(3);
 
 			const { getByTestId } = renderComponent({ pinia });
@@ -211,47 +238,46 @@ describe('WorkflowsView', () => {
 		});
 	});
 
-	describe('fetch workflow options', () => {
-		it('should not fetch folders for overview page', async () => {
-			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
+	it.each([
+		{ page: 'Overview', routeName: VIEWS.WORKFLOWS, shared: false },
+		{ page: 'Shared with you', routeName: VIEWS.SHARED_WORKFLOWS, shared: true },
+	])(
+		'loads workflows without folders and shows the correct header on $page',
+		async ({ routeName, shared }) => {
+			const { useProjectPages: useActualProjectPages } = await vi.importActual<
+				typeof import('@/features/collaboration/projects/composables/useProjectPages')
+			>('@/features/collaboration/projects/composables/useProjectPages');
+
+			await router.push({ name: routeName });
 			settingsStore.isFoldersFeatureEnabled = true;
-			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(true);
-			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+			mockedStore(useInsightsStore).isSummaryEnabled = true;
 
-			renderComponent({ pinia });
-			await waitAllPromises();
+			await vi.mocked(useProjectPages).withImplementation(useActualProjectPages, async () => {
+				const { queryByTestId } = renderComponent({ pinia });
+				await waitAllPromises();
 
-			expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
-				expect.any(String),
-				expect.any(Number),
-				expect.any(Number),
-				expect.any(String),
-				expect.any(Object),
-				false,
-				expect.any(Boolean),
-			);
-		});
-
-		it('should send proper API parameters for "Shared with you" page', async () => {
-			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
-			settingsStore.isFoldersFeatureEnabled = true;
-			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
-			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
-
-			renderComponent({ pinia });
-			await waitAllPromises();
-
-			expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
-				expect.any(String),
-				expect.any(Number),
-				expect.any(Number),
-				expect.any(String),
-				expect.any(Object),
-				false, // No folders
-				true, // onlySharedWithMe = true
-			);
-		});
-	});
+				if (shared) {
+					expect(queryByTestId('insights-summary-tabs')).not.toBeInTheDocument();
+				} else {
+					expect(queryByTestId('insights-summary-tabs')).toBeVisible();
+				}
+				expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
+					undefined,
+					expect.any(Number),
+					expect.any(Number),
+					expect.any(String),
+					expect.any(Object),
+					false,
+					shared,
+				);
+				expect(foldersStore.fetchTotalWorkflowsAndFoldersCount).toHaveBeenCalledWith(
+					undefined,
+					undefined,
+					shared,
+				);
+			});
+		},
+	);
 
 	describe('filters', () => {
 		it('should set tag filter based on query parameters and not filter by parent folder', async () => {
@@ -429,8 +455,233 @@ describe('WorkflowsView', () => {
 			await waitFor(() => expect(router.currentRoute.value.query).toStrictEqual({}));
 		});
 
+		describe("won't execute", () => {
+			beforeEach(() => {
+				mockedStore(useTypeAvailabilityPoliciesStore).isEnabled = true;
+				settingsStore.isFoldersFeatureEnabled = true;
+				workflowsListStore.totalWorkflowCount = 8;
+			});
+
+			it('should send the causes from the URL and search across all folders', async () => {
+				await router.replace({ query: { executionBlockedBy: 'restrictedNode' } });
+
+				renderComponent({ pinia });
+				await waitAllPromises();
+
+				expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.any(Number),
+					expect.any(Number),
+					expect.any(String),
+					expect.objectContaining({
+						executionBlockedBy: ['restrictedNode'],
+						parentFolderId: undefined,
+					}),
+					false,
+					expect.any(Boolean),
+				);
+			});
+
+			it('should scope the filter to the current folder when inside a folder', async () => {
+				await router.replace({
+					path: '/project-1/folders/folder-1',
+					query: { executionBlockedBy: 'restrictedNode' },
+				});
+
+				renderComponent({ pinia });
+				await waitAllPromises();
+
+				expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.any(Number),
+					expect.any(Number),
+					expect.any(String),
+					expect.objectContaining({
+						executionBlockedBy: ['restrictedNode'],
+						parentFolderId: 'folder-1',
+					}),
+					false,
+					expect.any(Boolean),
+				);
+			});
+
+			it('should drop unknown causes from the URL', async () => {
+				await router.replace({ query: { executionBlockedBy: 'restrictedNode,unknown' } });
+
+				renderComponent({ pinia });
+				await waitAllPromises();
+
+				await waitFor(() =>
+					expect(router.currentRoute.value.query).toStrictEqual({
+						executionBlockedBy: 'restrictedNode',
+					}),
+				);
+				expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.any(Number),
+					expect.any(Number),
+					expect.any(String),
+					expect.objectContaining({ executionBlockedBy: ['restrictedNode'] }),
+					false,
+					expect.any(Boolean),
+				);
+			});
+
+			it('should ignore the filter when the policies module is off', async () => {
+				mockedStore(useTypeAvailabilityPoliciesStore).isEnabled = false;
+				await router.replace({ query: { executionBlockedBy: 'restrictedNode' } });
+
+				const { queryByTestId } = renderComponent({ pinia });
+				await waitAllPromises();
+
+				await waitFor(() => expect(router.currentRoute.value.query).toStrictEqual({}));
+				expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.any(Number),
+					expect.any(Number),
+					expect.any(String),
+					expect.objectContaining({ executionBlockedBy: undefined }),
+					expect.any(Boolean),
+					expect.any(Boolean),
+				);
+				expect(queryByTestId('wont-execute-callout')).not.toBeInTheDocument();
+			});
+
+			it('should name in the callout only the causes that the list contains', async () => {
+				await router.replace({
+					query: { executionBlockedBy: 'restrictedNode,restrictedCredential,missingCredential' },
+				});
+				workflowsListStore.executionBlockedCounts = {
+					restrictedNode: 0,
+					restrictedCredential: 0,
+					missingCredential: 8,
+				};
+
+				const { getByTestId } = renderComponent({ pinia });
+				await waitAllPromises();
+
+				expect(getByTestId('wont-execute-callout')).toHaveTextContent(
+					"8 workflows won't execute: missing credential",
+				);
+			});
+
+			it('should keep the causes of the latest fetch when an older fetch ends last', async () => {
+				const query = { executionBlockedBy: 'restrictedNode,missingCredential' };
+				await router.replace({ path: '/project-1/folders/folder-1', query });
+				let endOlderFetch = () => {};
+				workflowsListStore.fetchWorkflowsPage.mockImplementationOnce(
+					async () =>
+						await new Promise((resolve) => {
+							endOlderFetch = () => {
+								workflowsListStore.executionBlockedCounts = {
+									restrictedNode: 8,
+									missingCredential: 0,
+								};
+								resolve([]);
+							};
+						}),
+				);
+				workflowsListStore.fetchWorkflowsPage.mockImplementationOnce(async () => {
+					workflowsListStore.executionBlockedCounts = {
+						restrictedNode: 0,
+						missingCredential: 8,
+					};
+					return [];
+				});
+
+				const { getByTestId } = renderComponent({ pinia });
+				await waitAllPromises();
+				// A folder change fetches the list while the first fetch still runs.
+				await router.replace({ path: '/project-1/folders/folder-2', query });
+				await waitFor(() => expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalledTimes(2));
+				await waitAllPromises();
+				endOlderFetch();
+				await waitAllPromises();
+
+				expect(getByTestId('wont-execute-callout')).toHaveTextContent(
+					"8 workflows won't execute: missing credential",
+				);
+			});
+
+			it('should keep the "may be hidden" tip hidden while the filtered list reloads', async () => {
+				await router.replace({ query: { executionBlockedBy: 'restrictedNode' } });
+				const { getByTestId, queryByTestId } = renderComponent({ pinia });
+				await waitAllPromises();
+				expect(getByTestId('resources-list-filters-applied-info')).not.toBeVisible();
+
+				workflowsListStore.fetchWorkflowsPage.mockImplementationOnce(
+					async () => await new Promise(() => {}),
+				);
+				promotionEventBus.emit('applied', { projectId: 'project-1' });
+				await waitAllPromises();
+
+				expect(queryByTestId('wont-execute-callout')).not.toBeInTheDocument();
+				expect(getByTestId('resources-list-filters-applied-info')).not.toBeVisible();
+			});
+
+			it('should show the count in the callout and clear the filter from it', async () => {
+				await router.replace({ query: { executionBlockedBy: 'restrictedNode' } });
+
+				const { getByTestId, queryByTestId } = renderComponent({ pinia });
+				await waitAllPromises();
+
+				expect(getByTestId('wont-execute-callout')).toHaveTextContent(
+					"8 workflows won't execute: restricted node",
+				);
+
+				mockTrack.mockClear();
+				await userEvent.click(getByTestId('wont-execute-callout-clear'));
+				await waitAllPromises();
+
+				expect(router.currentRoute.value.query).toStrictEqual({});
+				expect(queryByTestId('wont-execute-callout')).not.toBeInTheDocument();
+				expect(mockTrack).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.TYPE_AVAILABILITY_POLICIES.USER_CHANGED_WILL_NOT_EXECUTE_FILTER,
+					{ selected_causes: [] },
+				);
+			});
+
+			it('should not show the callout when no workflow matches', async () => {
+				workflowsListStore.totalWorkflowCount = 0;
+				await router.replace({ query: { executionBlockedBy: 'restrictedNode' } });
+
+				const { queryByTestId } = renderComponent({ pinia });
+				await waitAllPromises();
+
+				expect(queryByTestId('wont-execute-callout')).not.toBeInTheDocument();
+			});
+		});
+
+		it('should not replace the route when the query does not change', async () => {
+			await router.replace({ query: { search: 'one' } });
+			const replaceSpy = vi.spyOn(router, 'replace');
+			renderComponent({ pinia });
+			await waitAllPromises();
+
+			expect(replaceSpy).not.toHaveBeenCalled();
+			replaceSpy.mockRestore();
+		});
+
+		it('should not replace the route when the route changes while tags load', async () => {
+			await router.replace({ query: { tags: 'non-existing-tag' } });
+			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
+			const tagStore = mockedStore(useTagsStore);
+			tagStore.fetchAll.mockImplementation(async () => {
+				await router.push({ query: { search: 'new' } });
+				return [];
+			});
+			const replaceSpy = vi.spyOn(router, 'replace');
+			renderComponent({ pinia });
+			await waitAllPromises();
+
+			expect(replaceSpy).not.toHaveBeenCalled();
+			expect(router.currentRoute.value.query).toStrictEqual({ search: 'new' });
+			replaceSpy.mockRestore();
+		});
+
 		it('should show archived only hint', async () => {
 			foldersStore.totalWorkflowCount = 1;
+			foldersStore.workflowsCountLoaded = true;
 			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
 			const { getByTestId } = renderComponent({ pinia });
 			await waitAllPromises();
@@ -494,6 +745,9 @@ describe('Folders', () => {
 		settingsStore = mockedStore(useSettingsStore);
 
 		settingsStore.isFoldersFeatureEnabled = true;
+		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([]);
+		workflowsListStore.fetchActiveWorkflows.mockResolvedValue([]);
+		foldersStore.fetchTotalWorkflowsAndFoldersCount.mockResolvedValue(0);
 		projectPages = useProjectPages();
 	});
 
@@ -535,24 +789,27 @@ describe('Folders', () => {
 	};
 
 	it('should render workflow and folder cards', async () => {
-		// mock router resolve:
-		router.resolve = vi.fn().mockResolvedValue({
+		const resolveSpy = vi.spyOn(router, 'resolve').mockReturnValue({
 			href: '/projects/1/folders/1',
-		});
-		foldersStore.totalWorkflowCount = 2;
-		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
-			TEST_WORKFLOW_RESOURCE,
-			TEST_FOLDER_RESOURCE,
-		]);
-		workflowsListStore.fetchActiveWorkflows.mockResolvedValue([]);
-		const { getByTestId } = renderComponent({
-			pinia,
-		});
-		await waitAllPromises();
-		expect(getByTestId('resources-list-wrapper')).toBeInTheDocument();
-		expect(getByTestId('resources-list-wrapper').querySelectorAll('.listItem')).toHaveLength(2);
-		expect(getByTestId('workflow-card-name')).toHaveTextContent(TEST_WORKFLOW_RESOURCE.name);
-		expect(getByTestId('folder-card-name')).toHaveTextContent(TEST_FOLDER_RESOURCE.name);
+		} as ReturnType<typeof router.resolve>);
+		try {
+			foldersStore.totalWorkflowCount = 2;
+			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+				TEST_WORKFLOW_RESOURCE,
+				TEST_FOLDER_RESOURCE,
+			]);
+			workflowsListStore.fetchActiveWorkflows.mockResolvedValue([]);
+			const { getByTestId } = renderComponent({
+				pinia,
+			});
+			await waitAllPromises();
+			expect(getByTestId('resources-list-wrapper')).toBeInTheDocument();
+			expect(getByTestId('resources-list-wrapper').querySelectorAll('.listItem')).toHaveLength(2);
+			expect(getByTestId('workflow-card-name')).toHaveTextContent(TEST_WORKFLOW_RESOURCE.name);
+			expect(getByTestId('folder-card-name')).toHaveTextContent(TEST_FOLDER_RESOURCE.name);
+		} finally {
+			resolveSpy.mockRestore();
+		}
 	});
 
 	it('should show folder actions menu when not in the overview or sharing pages', async () => {
@@ -567,39 +824,263 @@ describe('Folders', () => {
 		} as Project;
 
 		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([TEST_WORKFLOW_RESOURCE]);
-		const { getByTestId, queryByTestId } = renderComponent({
+		const { getByTestId } = renderComponent({
 			pinia,
 		});
 		await waitAllPromises();
 
-		expect(queryByTestId('add-folder-button')).not.toBeInTheDocument();
 		expect(getByTestId('folder-breadcrumbs-actions')).toBeInTheDocument();
 	});
 
-	it('should NOT show standalone "Create folder" button when in overview subpage', async () => {
-		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(true);
+	it('should keep the folder name in edit mode after the breadcrumb rename action', async () => {
+		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
 		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+		const projectsStore = mockedStore(useProjectsStore);
+		projectsStore.currentProject = {
+			id: '1',
+			name: 'Project 1',
+			type: 'team',
+			scopes: ['folder:update'],
+		} as Project;
+		foldersStore.breadcrumbsCache = { f1: { id: 'f1', name: 'Folder 1' } };
+		await router.push('/1/folders/f1');
 
-		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([TEST_WORKFLOW_RESOURCE]);
-		const { queryByTestId } = renderComponent({
-			pinia,
-		});
+		const { getByTestId, queryByTestId, unmount } = renderComponent({ pinia });
 		await waitAllPromises();
 
-		expect(queryByTestId('add-folder-button')).not.toBeInTheDocument();
+		await userEvent.click(getByTestId('folder-breadcrumbs-actions'));
+		await userEvent.click(getByTestId('action-rename'));
+
+		await waitFor(() => expect(queryByTestId('action-rename')).not.toBeInTheDocument());
+		expect(getByTestId('inline-edit-input')).toHaveFocus();
+		unmount();
 	});
 
-	it('should NOT show standalone "Create folder" button when in shared subpage', async () => {
+	it('refreshes the current project after a folder is created', async () => {
 		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
-		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(true);
+		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+		const projectsStore = mockedStore(useProjectsStore);
+		projectsStore.currentProject = {
+			id: 'project-1',
+			name: 'Project 1',
+			icon: null,
+			type: 'team',
+			createdAt: new Date().toISOString(),
+			updatedAt: new Date().toISOString(),
+			relations: [],
+			rolesManaged: false,
+			scopes: [],
+		} as Project;
 
-		workflowsListStore.fetchWorkflowsPage.mockResolvedValue([TEST_WORKFLOW_RESOURCE]);
-		const { queryByTestId } = renderComponent({
-			pinia,
-		});
+		const { unmount } = renderComponent({ pinia });
 		await waitAllPromises();
+		workflowsListStore.fetchWorkflowsPage.mockClear();
+		foldersStore.fetchTotalWorkflowsAndFoldersCount.mockClear();
 
-		expect(queryByTestId('add-folder-button')).not.toBeInTheDocument();
+		foldersEventBus.emit('folder-created', { projectId: 'project-1' });
+
+		await waitFor(() => {
+			expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenCalled();
+			expect(foldersStore.fetchTotalWorkflowsAndFoldersCount).toHaveBeenCalled();
+		});
+		unmount();
+	});
+
+	it('does not refresh when a folder is created in another project', async () => {
+		vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
+		vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+		const projectsStore = mockedStore(useProjectsStore);
+		projectsStore.currentProject = {
+			id: 'project-1',
+			name: 'Project 1',
+			icon: null,
+			type: 'team',
+			createdAt: new Date().toISOString(),
+			updatedAt: new Date().toISOString(),
+			relations: [],
+			rolesManaged: false,
+			scopes: [],
+		} as Project;
+
+		const { unmount } = renderComponent({ pinia });
+		await waitAllPromises();
+		workflowsListStore.fetchWorkflowsPage.mockClear();
+		foldersStore.fetchTotalWorkflowsAndFoldersCount.mockClear();
+
+		foldersEventBus.emit('folder-created', { projectId: 'project-2' });
+		await nextTick();
+
+		expect(workflowsListStore.fetchWorkflowsPage).not.toHaveBeenCalled();
+		expect(foldersStore.fetchTotalWorkflowsAndFoldersCount).not.toHaveBeenCalled();
+		unmount();
+	});
+
+	describe('entering a folder from search results', () => {
+		// Named routes like the real app, so the route-name watchers fire on
+		// project-root -> folder navigation.
+		const namedRouter = createRouter({
+			history: createWebHistory(),
+			routes: [
+				{
+					path: '/projects/:projectId/workflows',
+					name: VIEWS.PROJECTS_WORKFLOWS,
+					component: { template: '<div></div>' },
+				},
+				{
+					path: '/projects/:projectId/folders/:folderId/workflows',
+					name: VIEWS.PROJECTS_FOLDERS,
+					component: { template: '<div></div>' },
+				},
+			],
+		});
+
+		const renderWithNamedRoutes = createComponentRenderer(WorkflowsView, {
+			global: {
+				plugins: [namedRouter],
+			},
+		});
+
+		it('should clear the search when opening a folder from search results', async () => {
+			vi.spyOn(projectPages, 'isOverviewSubPage', 'get').mockReturnValue(false);
+			vi.spyOn(projectPages, 'isSharedSubPage', 'get').mockReturnValue(false);
+			foldersStore.totalWorkflowCount = 4;
+
+			await namedRouter.push({
+				name: VIEWS.PROJECTS_WORKFLOWS,
+				params: { projectId: 'project-1' },
+				query: { search: 'candi' },
+			});
+			await namedRouter.isReady();
+
+			const { getByTestId, unmount } = renderWithNamedRoutes({ pinia });
+			await waitAllPromises();
+
+			expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenLastCalledWith(
+				'project-1',
+				expect.any(Number),
+				expect.any(Number),
+				expect.any(String),
+				expect.objectContaining({ query: 'candi' }),
+				expect.any(Boolean),
+				expect.any(Boolean),
+			);
+
+			workflowsListStore.fetchWorkflowsPage.mockClear();
+
+			// FolderCard builds the folder URL from the current route query,
+			// so the search term is carried into the folder route.
+			await namedRouter.push({
+				name: VIEWS.PROJECTS_FOLDERS,
+				params: { projectId: 'project-1', folderId: 'folder-1' },
+				query: { search: 'candi' },
+			});
+			await waitAllPromises();
+			await waitAllPromises();
+
+			expect(namedRouter.currentRoute.value.query.search).toBeUndefined();
+			// The folder contents must load unfiltered
+			expect(workflowsListStore.fetchWorkflowsPage).toHaveBeenLastCalledWith(
+				'project-1',
+				expect.any(Number),
+				expect.any(Number),
+				expect.any(String),
+				expect.objectContaining({ query: undefined, parentFolderId: 'folder-1' }),
+				expect.any(Boolean),
+				expect.any(Boolean),
+			);
+			const searchEl = getByTestId('resources-list-search');
+			const searchInput =
+				searchEl instanceof HTMLInputElement ? searchEl : searchEl.querySelector('input');
+			expect(searchInput).toHaveValue('');
+			unmount();
+		});
+	});
+
+	describe('self-healing batch status loading', () => {
+		beforeEach(() => {
+			clearSelfHealingStatusCache();
+			vi.mocked(getWorkflowSelfHealingStatuses).mockReset().mockResolvedValue({});
+		});
+
+		afterEach(() => {
+			clearSelfHealingStatusCache();
+			setSelfHealingAvailability({ setting: false });
+		});
+
+		it('fetches self-healing status in a single batch call for workflows only and renders card indicators', async () => {
+			setSelfHealingAvailability();
+			const secondWorkflow: WorkflowListResource = {
+				...TEST_WORKFLOW_RESOURCE,
+				id: '3',
+				name: 'Workflow 3',
+			};
+			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([
+				TEST_WORKFLOW_RESOURCE,
+				TEST_FOLDER_RESOURCE,
+				secondWorkflow,
+			]);
+			vi.mocked(getWorkflowSelfHealingStatuses).mockResolvedValue({
+				'1': { covered: true, configurationId: 4, openFixCount: 0, latestOpenFix: null },
+				'3': {
+					covered: true,
+					configurationId: 4,
+					openFixCount: 2,
+					latestOpenFix: { resultId: 'res-3', projectId: 'project-1', workflowId: '3' },
+				},
+			});
+
+			const { getByTestId } = renderComponent({ pinia });
+			await waitAllPromises();
+
+			expect(getWorkflowSelfHealingStatuses).toHaveBeenCalledTimes(1);
+			expect(getWorkflowSelfHealingStatuses).toHaveBeenCalledWith(expect.anything(), ['1', '3']);
+			expect(getByTestId('workflow-card-self-healing-shield')).toBeVisible();
+			const fixLink = getByTestId('workflow-card-self-healing-fixes');
+			expect(fixLink.tagName).toBe('A');
+			expect(fixLink).toHaveTextContent('2 fixes to review');
+		});
+
+		it('fetches self-healing status when the Cloud PostHog flag turns on after workflows load', async () => {
+			const posthogStore = mockedStore(usePostHog);
+			posthogStore.isFeatureEnabled.mockImplementation(
+				(flag) => posthogStore.overrides[flag]?.value === true,
+			);
+			setSelfHealingAvailability({ cloudManaged: true, flag: false });
+			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([TEST_WORKFLOW_RESOURCE]);
+			vi.mocked(getWorkflowSelfHealingStatuses).mockResolvedValue({
+				'1': { covered: true, configurationId: 4, openFixCount: 0, latestOpenFix: null },
+			});
+
+			const { getByTestId, queryByTestId } = renderComponent({ pinia });
+			await waitAllPromises();
+
+			expect(getWorkflowSelfHealingStatuses).not.toHaveBeenCalled();
+			expect(queryByTestId('workflow-card-self-healing-shield')).not.toBeInTheDocument();
+
+			setSelfHealingAvailability({ cloudManaged: true, flag: true });
+			await nextTick();
+			await waitAllPromises();
+
+			expect(getWorkflowSelfHealingStatuses).toHaveBeenCalledTimes(1);
+			expect(getWorkflowSelfHealingStatuses).toHaveBeenCalledWith(expect.anything(), ['1']);
+			expect(getByTestId('workflow-card-self-healing-shield')).toBeVisible();
+		});
+
+		it.each([
+			['self-healing setting is off', () => setSelfHealingAvailability({ setting: false })],
+			[
+				'the instance is self-hosted Enterprise',
+				() => setSelfHealingAvailability({ cloudManaged: false, plan: 'Enterprise' }),
+			],
+		])('does not fetch self-healing status when %s', async (_, setup) => {
+			setup();
+			workflowsListStore.fetchWorkflowsPage.mockResolvedValue([TEST_WORKFLOW_RESOURCE]);
+
+			renderComponent({ pinia });
+			await waitAllPromises();
+
+			expect(getWorkflowSelfHealingStatuses).not.toHaveBeenCalled();
+		});
 	});
 });
 
@@ -782,5 +1263,86 @@ describe('onboarding loading state', () => {
 
 		await waitAllPromises();
 		expect(queryByTestId('workflows-onboarding-loading')).not.toBeInTheDocument();
+	});
+
+	describe('agent content', () => {
+		const renderOverview = createComponentRenderer(
+			defineComponent({
+				setup() {
+					const { isTrulyEmpty } = useEmptyStateDetection();
+					mockedStore(useReadyToRunStore).getSimplifiedLayoutVisibility.mockImplementation(
+						isTrulyEmpty,
+					);
+					return () => h(WorkflowsView);
+				},
+			}),
+			{ global: { plugins: [router] } },
+		);
+
+		beforeEach(() => {
+			foldersStore.workflowsCountLoaded = true;
+			mockedStore(useSettingsStore).isAgentsEnabled = true;
+		});
+
+		it.each([0, 2])('waits for the agent count %i before selecting the layout', async (count) => {
+			const agentListStore = mockedStore(useAgentListStore);
+			let resolveCount!: () => void;
+			agentListStore.fetchTotalCount.mockReturnValue(
+				new Promise<void>((resolve) => {
+					resolveCount = resolve;
+				}),
+			);
+			const { getByTestId, queryByTestId } = renderOverview({ pinia });
+
+			await waitFor(() => expect(agentListStore.fetchTotalCount).toHaveBeenCalledOnce());
+			expect(getByTestId('workflows-onboarding-loading')).toBeInTheDocument();
+
+			agentListStore.totalCount = count;
+			resolveCount();
+			await waitAllPromises();
+
+			expect(queryByTestId('workflows-onboarding-loading')).not.toBeInTheDocument();
+			if (count > 0) {
+				expect(getByTestId('add-resource-buttons')).toBeInTheDocument();
+				expect(queryByTestId('new-workflow-card')).not.toBeInTheDocument();
+			} else {
+				expect(queryByTestId('add-resource-buttons')).not.toBeInTheDocument();
+			}
+		});
+
+		it('does not fetch agents when the feature is disabled', async () => {
+			mockedStore(useSettingsStore).isAgentsEnabled = false;
+			const agentListStore = mockedStore(useAgentListStore);
+			const { queryByTestId } = renderOverview({ pinia });
+			await waitAllPromises();
+
+			expect(agentListStore.fetchTotalCount).not.toHaveBeenCalled();
+			expect(queryByTestId('add-resource-buttons')).not.toBeInTheDocument();
+		});
+
+		it('refreshes known agents when returning to the overview without workflows', async () => {
+			const agentListStore = mockedStore(useAgentListStore);
+			agentListStore.totalCount = 2;
+			agentListStore.fetchTotalCount.mockImplementation(async () => {
+				agentListStore.totalCount = 0;
+			});
+			const { getByTestId, queryByTestId } = renderOverview({ pinia });
+
+			expect(getByTestId('add-resource-buttons')).toBeInTheDocument();
+			await waitAllPromises();
+
+			expect(agentListStore.fetchTotalCount).toHaveBeenCalledOnce();
+			expect(queryByTestId('add-resource-buttons')).not.toBeInTheDocument();
+		});
+
+		it('keeps the overview available when the agent count request fails', async () => {
+			const error = new Error('Request failed');
+			mockedStore(useAgentListStore).fetchTotalCount.mockRejectedValueOnce(error);
+			const { getByTestId } = renderOverview({ pinia });
+			await waitAllPromises();
+
+			expect(mockShowError).toHaveBeenCalledWith(error, expect.any(String));
+			expect(getByTestId('add-resource-buttons')).toBeInTheDocument();
+		});
 	});
 });
