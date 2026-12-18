@@ -25,6 +25,22 @@ export function formatMbOrGb(sizeInBytes: number): string {
 }
 
 /**
+ * Format a stored size for a user: whole kilobytes below 1 MB (at least 1 KB), megabytes with
+ * one decimal below 1 GB, gigabytes with two decimals from there on. Rounds down, so a size
+ * below a limit never reads as the limit
+ */
+export function formatStorageSize(sizeInBytes: number): string {
+	if (sizeInBytes > 0 && sizeInBytes < 1024 * 1024) {
+		return `${Math.max(1, Math.floor(sizeInBytes / 1024))} KB`;
+	}
+	if (sizeInBytes < 1024 * 1024 * 1024) {
+		return `${Math.floor((sizeInBytes / (1024 * 1024)) * 10) / 10} MB`;
+	}
+
+	return `${Math.floor((sizeInBytes / (1024 * 1024 * 1024)) * 100) / 100} GB`;
+}
+
+/**
  * Format bytes to human-readable size with appropriate unit (B, KB, or MB)
  */
 export function formatBytes(sizeInBytes: number): string {
