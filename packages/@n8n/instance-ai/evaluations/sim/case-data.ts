@@ -60,6 +60,7 @@ const scenarioDataSchema = z.object({
 			code: z.number().int().optional(),
 			count: z.number().int().optional(),
 			contains: z.string().optional(),
+			path: z.string().optional(),
 		}),
 	),
 	notes: z.string(),
