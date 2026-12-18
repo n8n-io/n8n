@@ -6319,6 +6319,8 @@
 	"settings.promotions.projectEnvironments.table.branch": "Branch",
 	"settings.promotions.projectEnvironments.table.menu": "Actions for {name}",
 	"settings.promotions.projectEnvironments.filter.all": "All directions",
+	"settings.promotions.projectEnvironments.filter.projects": "Projects",
+	"settings.promotions.projectEnvironments.filter.allProjects": "All projects",
 	"settings.promotions.projectEnvironments.direction.promote": "Promote",
 	"settings.promotions.projectEnvironments.direction.apply": "Apply",
 	"settings.promotions.projectEnvironments.empty": "No project environments yet",
