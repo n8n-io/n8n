@@ -72,6 +72,16 @@ const baseConfig: AgentJsonConfig = {
 	instructions: 'Help users',
 };
 
+/** Its `search_text` tool is a built-in tool name. */
+const textVectorStore = {
+	provider: 'qdrant',
+	name: 'text',
+	credential: '',
+	useWhen: 'Search text',
+	embedding: { model: 'openai/text-embedding-3-small', credential: '' },
+	collectionName: 'text',
+} as const;
+
 const storedCustomTool = {
 	tool_1: { code: 'a', descriptor: { name: 'tool_1', description: 'a', inputSchema: {} } },
 } as unknown as Agent['tools'];
@@ -291,6 +301,23 @@ describe('AgentConfigService', () => {
 			).rejects.toThrow('Tool name is reserved for a built-in tool: read_file');
 		});
 
+		it('keeps saving a definition whose stored config already uses a built-in tool name', async () => {
+			const { configPreparation, credentialsService } = makeService();
+			const config = { ...baseConfig, vectorStores: [textVectorStore] };
+			const definition: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: { ...config, instructions: 'Help users quickly' },
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(configPreparation, 'validateDefinition').mockResolvedValue(definition);
+			mockAccessibleCredentials(credentialsService, ['model-credential']);
+
+			await expect(
+				configPreparation.prepareDefinition(agentId, definition, projectId, user, {}, config),
+			).resolves.toBeDefined();
+		});
+
 		it('rejects an inaccessible explicit node credential before gateway reconciliation', async () => {
 			const { configPreparation, nodeToolAiGatewayService } = makeService();
 			const inaccessibleCredential = {
@@ -381,41 +408,16 @@ describe('AgentConfigService', () => {
 			});
 		});
 
-		it('rejects a user tool named like a built-in tool', async () => {
+		it('accepts built-in tool names, which only a save checks against the stored config', async () => {
 			const { service } = makeService();
 
 			const result = await service.validateConfig({
 				...baseConfig,
 				tools: [{ type: 'custom', id: 'read_file' }],
+				vectorStores: [textVectorStore],
 			});
 
-			expect(result).toEqual({
-				valid: false,
-				error: 'Tool name is reserved for a built-in tool: read_file',
-			});
-		});
-
-		it('rejects a vector store whose derived tool name is a built-in tool name', async () => {
-			const { service } = makeService();
-
-			const result = await service.validateConfig({
-				...baseConfig,
-				vectorStores: [
-					{
-						provider: 'qdrant',
-						name: 'text',
-						credential: 'qdrant-cred',
-						useWhen: 'Search text',
-						embedding: { model: 'openai/text-embedding-3-small', credential: 'embed-cred' },
-						collectionName: 'text',
-					},
-				],
-			});
-
-			expect(result).toEqual({
-				valid: false,
-				error: 'Vector store tool name is reserved for a built-in tool: search_text',
-			});
+			expect(result.valid).toBe(true);
 		});
 
 		it('rejects a vector store whose derived tool name collides with a configured tool', async () => {
@@ -1383,6 +1385,48 @@ describe('AgentConfigService', () => {
 					{ ...baseConfig, tools: [{ type: 'workflow', workflow: 'wf-1' }] },
 					user,
 					byUser,
+				),
+			).rejects.toThrow(
+				'Invalid agent config: Tool name is reserved for a built-in tool: read_file',
+			);
+			expect(agentRepository.saveDraftFenced).not.toHaveBeenCalled();
+		});
+
+		it('keeps saving an agent that already uses a built-in tool name', async () => {
+			const { service, agentRepository } = makeService();
+			const agent = makeAgent({ schema: { ...baseConfig, vectorStores: [textVectorStore] } });
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+
+			await service.updateConfig(
+				agentId,
+				projectId,
+				{ ...baseConfig, instructions: 'Help users quickly', vectorStores: [textVectorStore] },
+				user,
+				fencedOn(agent),
+			);
+
+			expect(agentRepository.saveDraftFenced).toHaveBeenCalled();
+		});
+
+		it('rejects a new built-in tool name next to one the agent already uses', async () => {
+			const { service, agentRepository, workflowRepository } = makeService();
+			const agent = makeAgent({ schema: { ...baseConfig, vectorStores: [textVectorStore] } });
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+				{ id: 'wf-1', name: 'Ticket lookup' },
+			] as never);
+
+			await expect(
+				service.updateConfig(
+					agentId,
+					projectId,
+					{
+						...baseConfig,
+						tools: [{ type: 'workflow', workflow: 'wf-1', name: 'read_file' }],
+						vectorStores: [textVectorStore],
+					},
+					user,
+					fencedOn(agent),
 				),
 			).rejects.toThrow(
 				'Invalid agent config: Tool name is reserved for a built-in tool: read_file',
