@@ -51,7 +51,7 @@ describe('a cancel between the suspend and the start of an awaited sub-execution
 		// 1. The step suspends on the sub-execution, while the execution is live.
 		// 2. The cancel request ends the execution.
 		// 3. The start refuses the parent link, because the execution ended.
-		// 4. The step handler records the refusal on the waiting step.
+		// 4. The step worker tries to fail the waiting step.
 		// 5. The cancel request cancels the pending steps.
 		const suspended = deferred();
 		const executionCancelled = deferred();
