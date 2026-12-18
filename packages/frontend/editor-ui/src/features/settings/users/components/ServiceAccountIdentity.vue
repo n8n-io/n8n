@@ -114,9 +114,13 @@ async function runSave(field: Field, value: string) {
 		});
 	} catch (error) {
 		pending[field]--;
-		const saved = savedValue(serverAccount, field);
-		if (fieldRefs[field].value.trim() === value) fieldRefs[field].value = saved;
-		if (committed[field] === value) committed[field] = saved;
+		// A newer save of the field is still queued, and it decides the value. Only the last save
+		// of the field restores the saved value.
+		if (pending[field] === 0) {
+			const saved = savedValue(serverAccount, field);
+			if (fieldRefs[field].value.trim() === value) fieldRefs[field].value = saved;
+			if (committed[field] === value) committed[field] = saved;
+		}
 		showError(error, i18n.baseText('settings.serviceAccounts.identity.saveError'));
 	}
 }

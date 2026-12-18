@@ -308,6 +308,32 @@ describe('ServiceAccountIdentity', () => {
 		expect(nameInput()).toHaveValue('Renamed elsewhere');
 	});
 
+	it('keeps the newest value when an older save of the field fails', async () => {
+		const first = createDeferredPromise<ServiceAccountResponse>();
+		api.updateServiceAccount.mockReturnValueOnce(first.promise);
+		const { emitted, rerender } = renderComponent({ props: { account: account() } });
+		const blurWith = async (value: string) => {
+			await userEvent.clear(nameInput());
+			await userEvent.type(nameInput(), value);
+			await fireEvent.blur(nameInput());
+		};
+
+		// "B", then "C", then "B" again, before the first save returns.
+		await blurWith('B');
+		await blurWith('C');
+		await blurWith('B');
+		first.reject(new Error('Network error'));
+
+		await waitFor(() => expect(api.updateServiceAccount).toHaveBeenCalledTimes(3));
+		await waitFor(() => expect(emitted().updated).toHaveLength(2));
+		await rerender({ account: account({ name: 'B' }) });
+
+		expect(nameInput()).toHaveValue('B');
+		// A blur without an edit saves nothing.
+		await fireEvent.blur(nameInput());
+		expect(api.updateServiceAccount).toHaveBeenCalledTimes(3);
+	});
+
 	it('shows the fields read-only without the right to change the account', () => {
 		permissions.canUpdate = false;
 		renderComponent({ props: { account: account() } });
