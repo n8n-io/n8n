@@ -133,7 +133,7 @@ describe('ExecutionLimitPolicyRepository', () => {
 
 		await repository.updateSharedPolicy(
 			id,
-			{ name: 'Named', periodUnit: 'day', maxExecutions: 1 },
+			{ name: 'Named', description: null, periodUnit: 'day', maxExecutions: 1 },
 			{},
 		);
 		await repository.deleteSharedPolicies([id], {});
