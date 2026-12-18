@@ -991,6 +991,36 @@ describe('workflow_step_execution table (integration)', () => {
 		expect(found.error).toEqual(error);
 	});
 
+	it.each<[ExecutionStatus, StepStatus, boolean]>([
+		['running', 'failed', true],
+		['waiting', 'failed', true],
+		['completed', 'cancelled', false],
+		['failed', 'cancelled', false],
+		['cancelled', 'cancelled', false],
+	])(
+		'TypeOrmStepStore.failWaitingStep in a %s execution moves a waiting step to %s',
+		async (executionStatus, stepStatus, recorded) => {
+			const executionId = await createExecution({ status: executionStatus });
+			const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
+			const { id } = await seedStep({
+				executionId,
+				nodeId: 'a',
+				iteration: 0,
+				status: 'waiting',
+				waitDeclaration: { subExecutionId: 'exec-sub' },
+			});
+
+			expect(await store.failWaitingStep(id, { name: 'Error', message: 'x' })).toBe(recorded);
+
+			const found = await dataSource
+				.getRepository(WorkflowStepExecution)
+				.findOneOrFail({ where: { id } });
+			expect(found.status).toBe(stepStatus);
+			// the error of an unrecorded failure is not written
+			expect(found.error !== null).toBe(recorded);
+		},
+	);
+
 	it.each(['queued', 'running'] as const)(
 		'TypeOrmStepStore.failWaitingStep leaves a %s step alone',
 		async (status) => {
