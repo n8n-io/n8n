@@ -8,6 +8,7 @@ import {
 } from '@n8n/api-types';
 import {
 	N8nIconButton,
+	N8nInfoTip,
 	N8nInputNumber,
 	N8nSegmentControl,
 	N8nSettingsRow,
@@ -17,12 +18,16 @@ import {
 } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import clamp from 'lodash/clamp';
-import { computed, ref, useId, useTemplateRef } from 'vue';
+import { computed, ref, useId, useTemplateRef, watch } from 'vue';
+
+import { useWholeNumberInput } from '../composables/useWholeNumberInput';
+import type { WholeNumberAdjustment } from '../utils/wholeNumber';
 
 export type LimitDraft = Pick<ExecutionLimitPolicyDto, 'periodUnit' | 'maxExecutions'>;
 
 const model = defineModel<LimitDraft>({ required: true });
 const hasPendingEdit = defineModel<boolean>('pendingEdit', { default: false });
+const adjustment = defineModel<WholeNumberAdjustment>('adjustment');
 
 const { errors, disabled } = defineProps<{
 	errors?: Partial<Record<keyof LimitDraft, string>>;
@@ -52,7 +57,23 @@ const periodOptions = computed(() =>
 
 const periodErrorId = useId();
 const hardLimitLabelId = useId();
-const hardLimitErrorId = useId();
+const hardLimitFeedbackId = useId();
+
+const hardLimitRange = { min: 1, max: EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING };
+const hardLimitEntry = useWholeNumberInput({ locale: () => i18n.locale, range: hardLimitRange });
+
+const adjustmentKeys: Record<WholeNumberAdjustment, BaseTextKey> = {
+	minimum: 'executionLimits.limitFields.hardLimit.minimum',
+	maximum: 'executionLimits.limitFields.hardLimit.maximum',
+	rounded: 'executionLimits.limitFields.hardLimit.rounded',
+	wholeNumber: 'executionLimits.limitFields.hardLimit.wholeNumbers',
+};
+
+const hardLimitError = computed(() => errors?.maxExecutions);
+const feedback = computed(
+	() =>
+		hardLimitError.value || (adjustment.value && i18n.baseText(adjustmentKeys[adjustment.value])),
+);
 
 function convertMaxExecutions(
 	maxExecutions: number | null,
@@ -64,14 +85,28 @@ function convertMaxExecutions(
 		(maxExecutions * EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[to]) /
 			EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[from],
 	);
-	return clamp(converted, 1, EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING);
+	return clamp(converted, hardLimitRange.min, hardLimitRange.max);
 }
 
+let conversionSource: LimitDraft | undefined;
+let isConverting = false;
+
+watch(model, () => {
+	if (!isConverting) conversionSource = undefined;
+	isConverting = false;
+});
+
 function setPeriodUnit(periodUnit: ExecutionLimitPeriodUnit) {
-	const { maxExecutions, periodUnit: previousPeriodUnit } = model.value;
+	adjustment.value = undefined;
+	conversionSource ??= model.value;
+	isConverting = true;
 	model.value = {
 		periodUnit,
-		maxExecutions: convertMaxExecutions(maxExecutions, previousPeriodUnit, periodUnit),
+		maxExecutions: convertMaxExecutions(
+			conversionSource.maxExecutions,
+			conversionSource.periodUnit,
+			periodUnit,
+		),
 	};
 }
 
@@ -79,8 +114,24 @@ const hardLimitInput = useTemplateRef('hardLimitInput');
 const isHardLimitFocused = ref(false);
 const hasLimit = computed(() => model.value.maxExecutions !== null);
 
-function setMaxExecutions(value: number | undefined) {
-	model.value = { ...model.value, maxExecutions: value ?? null };
+function onHardLimitInput() {
+	const adjusted = hardLimitEntry.takeAdjustment();
+	adjustment.value = adjusted?.adjustment;
+	hasPendingEdit.value = !adjusted;
+	if (adjusted) model.value = { ...model.value, maxExecutions: adjusted.value };
+}
+
+function onHardLimitCommit(value: number | undefined) {
+	const committed = hardLimitEntry.commit(value);
+	if (!hasPendingEdit.value && value === (model.value.maxExecutions ?? undefined)) return;
+	hasPendingEdit.value = false;
+	if (!committed) {
+		const maxExecutions = hardLimitEntry.isEmpty() ? null : Number.NaN;
+		model.value = { ...model.value, maxExecutions };
+		return;
+	}
+	adjustment.value = committed.adjustment;
+	model.value = { ...model.value, maxExecutions: committed.value };
 }
 
 function onHardLimitBlur() {
@@ -90,7 +141,8 @@ function onHardLimitBlur() {
 
 function removeHardLimit() {
 	hardLimitInput.value?.blur();
-	setMaxExecutions(undefined);
+	adjustment.value = undefined;
+	model.value = { ...model.value, maxExecutions: null };
 	hardLimitInput.value?.focus();
 }
 
@@ -100,13 +152,18 @@ function commit() {
 	hardLimitInput.value?.focus();
 }
 
-defineExpose({ commit });
+function focus() {
+	hardLimitInput.value?.focus();
+}
+
+defineExpose({ commit, focus });
 </script>
 
 <template>
 	<N8nSettingsRow
 		:title="i18n.baseText('executionLimits.limitFields.period.title')"
 		:description="i18n.baseText('executionLimits.limitFields.period.description')"
+		:action-max-width="false"
 		:disabled="disabled"
 	>
 		<template #action>
@@ -129,32 +186,32 @@ defineExpose({ commit });
 	<N8nSettingsRow
 		:title="i18n.baseText('executionLimits.limitFields.hardLimit.title')"
 		:description="i18n.baseText('executionLimits.limitFields.hardLimit.description')"
+		:action-max-width="false"
+		:max-description-lines="3"
 		:disabled="disabled"
 	>
 		<template #action>
 			<div :class="$style.control">
-				<div :class="$style.hardLimit">
+				<div :class="$style.hardLimit" @input.capture="hardLimitEntry.normalizeInput">
 					<N8nVisuallyHidden :id="hardLimitLabelId">
 						{{ i18n.baseText('executionLimits.limitFields.hardLimit.title') }}
 					</N8nVisuallyHidden>
 					<N8nInputNumber
 						ref="hardLimitInput"
-						:model-value="model.maxExecutions"
-						:min="1"
-						:max="EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING"
-						:precision="0"
+						:model-value="Number.isNaN(model.maxExecutions) ? null : model.maxExecutions"
 						:controls="false"
+						:locale="i18n.locale"
 						use-grouping
 						align="end"
-						:placeholder="i18n.baseText('executionLimits.noLimit')"
+						:placeholder="hardLimitError ? undefined : i18n.baseText('executionLimits.noLimit')"
 						:disabled="disabled"
 						:aria-labelledby="hardLimitLabelId"
-						:aria-invalid="errors?.maxExecutions ? true : undefined"
-						:aria-describedby="errors?.maxExecutions ? hardLimitErrorId : undefined"
-						@update:model-value="setMaxExecutions"
+						:aria-invalid="hardLimitError ? true : undefined"
+						:aria-describedby="feedback ? hardLimitFeedbackId : undefined"
+						@update:model-value="onHardLimitCommit"
 						@focus="isHardLimitFocused = true"
 						@blur="onHardLimitBlur"
-						@input="hasPendingEdit = true"
+						@input="onHardLimitInput"
 					>
 						<template v-if="isHardLimitFocused || hasLimit" #suffix>
 							<span :class="$style.unit">
@@ -170,7 +227,6 @@ defineExpose({ commit });
 									variant="ghost"
 									size="xsmall"
 									icon-size="small"
-									tabindex="-1"
 									:class="$style.removeButton"
 									:aria-label="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
 									@mousedown.prevent
@@ -179,10 +235,17 @@ defineExpose({ commit });
 							</N8nTooltip>
 						</template>
 					</N8nInputNumber>
+					<div :id="hardLimitFeedbackId">
+						<N8nInfoTip
+							v-if="feedback"
+							:class="$style.feedback"
+							:theme="hardLimitError ? 'danger' : 'info'"
+							:bold="false"
+						>
+							{{ feedback }}
+						</N8nInfoTip>
+					</div>
 				</div>
-				<N8nText v-if="errors?.maxExecutions" :id="hardLimitErrorId" size="small" color="danger">
-					{{ errors.maxExecutions }}
-				</N8nText>
 			</div>
 		</template>
 	</N8nSettingsRow>
@@ -197,12 +260,21 @@ defineExpose({ commit });
 
 .hardLimit {
 	width: 15rem;
+
+	&:has(.feedback) {
+		padding-block: var(--spacing--sm) var(--spacing--xs);
+	}
+}
+
+.feedback {
+	margin-block-start: var(--spacing--3xs);
+	color: var(--text-color--subtle);
+	overflow-wrap: anywhere;
 }
 
 .unit {
 	white-space: nowrap;
-	color: var(--input--placeholder--color);
-	opacity: 0.7;
+	color: var(--text-color--subtler);
 }
 
 .removeButton {

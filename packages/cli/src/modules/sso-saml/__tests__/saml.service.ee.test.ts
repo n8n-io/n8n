@@ -29,6 +29,7 @@ import { InvalidSamlMetadataUrlError } from '../errors/invalid-saml-metadata-url
 import { InvalidSamlMetadataError } from '../errors/invalid-saml-metadata.error';
 import { SamlEmailNotVerifiedError } from '../errors/saml-email-not-verified.error';
 import { SamlLoginDisabledError } from '../errors/saml-login-disabled.error';
+import { SamlResponseRejectedError } from '../errors/saml-response-rejected.error';
 import * as samlHelpers from '../saml-helpers';
 import { fromSamlSettings } from '../saml-trusted-source';
 import type {
@@ -482,6 +483,7 @@ describe('SamlService', () => {
 				const loginResult = await samlService.handleSamlLoginThroughTrustedSource(req, 'post');
 
 				expect(loginResult.authenticatedUser).toMatchObject({ id: '123', email: 'foo@bar.com' });
+				expect(loginResult.ssoLoginPath).toBe('trusted-source');
 				expect(getAttributes).toHaveBeenCalledWith(
 					req,
 					'post',
@@ -528,6 +530,7 @@ describe('SamlService', () => {
 				const loginResult = await samlService.handleSamlLoginThroughTrustedSource(req, 'post');
 
 				expect(loginResult.authenticatedUser).toMatchObject({ id: '123', email: 'foo@bar.com' });
+				expect(loginResult.ssoLoginPath).toBe('settings-fallback');
 				// No settings of a source: the login reads the SAML settings, as with the flag off.
 				expect(getAttributes).toHaveBeenCalledWith(req, 'post', undefined, undefined);
 			});
@@ -662,6 +665,17 @@ describe('SamlService', () => {
 						expectedAcsUrl: 'http://localhost:5678/rest/sso/saml/acs',
 					},
 				);
+			});
+
+			test('names the category of the rejection on the error', async () => {
+				rejectWith('ERR_AUDIENCE_MISMATCH');
+
+				const error = await samlService
+					.getAttributesFromLoginResponse(mock<express.Request>(), 'post')
+					.catch((e: unknown) => e);
+
+				expect(error).toBeInstanceOf(SamlResponseRejectedError);
+				expect(error).toMatchObject({ category: 'invalid_audience_or_issuer' });
 			});
 
 			test('logs a long reason on one line and shortens it', async () => {

@@ -5,13 +5,14 @@ import omit from 'lodash/omit';
 import { nodeNameToToolName } from 'n8n-workflow';
 import type { EngineResponse, EngineResult, IDataObject } from 'n8n-workflow';
 
-import type {
-	RequestResponseMetadata,
-	ToolCallData,
-	ThinkingContentBlock,
-	RedactedThinkingContentBlock,
-	TextContentBlock,
-	ToolUseContentBlock,
+import {
+	UNKNOWN_TOOL_CALL_ID,
+	type RequestResponseMetadata,
+	type ToolCallData,
+	type ThinkingContentBlock,
+	type RedactedThinkingContentBlock,
+	type TextContentBlock,
+	type ToolUseContentBlock,
 } from './types';
 
 type AnthropicContentBlock =
@@ -488,17 +489,23 @@ export function buildSteps(
 
 	// First pass: collect all valid tool responses for this batch
 	const batchTools: ProcessedToolResponse[] = [];
+	const seenToolIds = new Set<string>(
+		steps.map((s) => s.action.toolCallId).filter((id): id is string => typeof id === 'string'),
+	);
 	for (const tool of responses) {
 		if (tool.action?.metadata?.itemIndex !== itemIndex) continue;
 
 		const toolInput = tool.action.input;
 		if (!tool.data) continue;
 
-		const existingStep = steps.find((s) => s.action.toolCallId === tool.action.id);
-		if (existingStep) continue;
+		const toolId = tool.action.id;
+		const hasRealToolId = Boolean(toolId) && toolId !== UNKNOWN_TOOL_CALL_ID;
+		if (hasRealToolId) {
+			if (seenToolIds.has(toolId)) continue;
+			seenToolIds.add(toolId);
+		}
 
 		const providerMetadata = extractProviderMetadata(tool.action.metadata);
-		const toolId = tool.action.id;
 		const toolName = resolveToolName(tool);
 
 		batchTools.push({

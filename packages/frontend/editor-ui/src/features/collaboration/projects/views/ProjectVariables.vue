@@ -69,8 +69,21 @@ const globalPermissions = computed(
 	() => getResourcePermissions(usersStore.currentUser?.globalScopes).variable,
 );
 const projectPermissions = computed(
-	() => getResourcePermissions(projectsStore.currentProject?.scopes).projectVariable,
+	() =>
+		getResourcePermissions(
+			projectsStore.currentProject?.scopes ?? projectsStore.personalProject?.scopes,
+		).projectVariable,
 );
+
+// The overview lists rows from several projects, so each row gets the permissions of its own scope.
+const rowPermissions = (variable: Pick<EnvironmentVariable, 'project'>) => {
+	const globalScopes = usersStore.currentUser?.globalScopes ?? [];
+	if (!variable.project) return getResourcePermissions(globalScopes).variable;
+
+	const projectId = variable.project.id;
+	const projectScopes = projectsStore.myProjects.find(({ id }) => id === projectId)?.scopes ?? [];
+	return getResourcePermissions([...globalScopes, ...projectScopes]).projectVariable;
+};
 const { isLoading, execute } = useAsyncState(environmentsStore.fetchAllVariables, [], {
 	immediate: true,
 });
@@ -115,11 +128,8 @@ const canCreateVariables = computed(
 // Users can still edit values, because source control does not carry them.
 const isProtectedInstance = computed(() => sourceControlStore.preferences.branchReadOnly);
 
-const canDeleteVariables = computed(
-	() =>
-		!isProtectedInstance.value &&
-		!!(globalPermissions.value.delete ?? projectPermissions.value.delete),
-);
+const canDeleteVariable = (variable: Pick<EnvironmentVariable, 'project'>) =>
+	!isProtectedInstance.value && !!rowPermissions(variable).delete;
 
 const deleteDisabledTooltip = computed(() =>
 	isProtectedInstance.value
@@ -251,6 +261,14 @@ const projectOptions = computed<Array<{ value: string; label: string; icon: Icon
 			icon: { type: 'icon', value: 'database' },
 		},
 	];
+
+	if (projectsStore.personalProject) {
+		options.push({
+			value: projectsStore.personalProject.id,
+			label: i18n.baseText('projects.menu.personal'),
+			icon: { type: 'icon', value: 'user' },
+		});
+	}
 
 	options.push(
 		...projectsStore.availableProjects
@@ -438,24 +456,28 @@ onMounted(() => {
 				<td v-if="!projectId">
 					<N8nBadge>
 						<div class="scope-badge" style="display: flex; align-items: center; gap: 4px">
-							<N8nIcon v-if="data.project" icon="layers" />
-							{{ data.project?.name ?? i18n.baseText('variables.table.scope.global') }}
+							<template
+								v-if="data.project && data.project.id === projectsStore.personalProject?.id"
+							>
+								<N8nIcon icon="user" />
+								{{ i18n.baseText('projects.menu.personal') }}
+							</template>
+							<template v-else>
+								<N8nIcon v-if="data.project" icon="layers" />
+								{{ data.project?.name ?? i18n.baseText('variables.table.scope.global') }}
+							</template>
 						</div>
 					</N8nBadge>
 				</td>
 				<td v-if="isFeatureEnabled" align="right">
 					<div class="action-buttons">
-						<N8nTooltip
-							:disabled="globalPermissions.update ?? projectPermissions.update"
-							as-child
-							placement="top"
-						>
+						<N8nTooltip :disabled="!!rowPermissions(data).update" as-child placement="top">
 							<N8nButton
 								variant="outline"
 								size="small"
 								data-test-id="variable-row-edit-button"
 								class="mr-xs"
-								:disabled="!(globalPermissions.update ?? projectPermissions.update)"
+								:disabled="!rowPermissions(data).update"
 								focusable-when-disabled
 								@click="openEditVariableModal(data)"
 							>
@@ -466,7 +488,7 @@ onMounted(() => {
 							</template>
 						</N8nTooltip>
 						<N8nTooltip
-							:disabled="canDeleteVariables"
+							:disabled="canDeleteVariable(data)"
 							as-child
 							:content="deleteDisabledTooltip"
 							placement="top"
@@ -476,7 +498,7 @@ onMounted(() => {
 								variant="outline"
 								size="small"
 								data-test-id="variable-row-delete-button"
-								:disabled="!canDeleteVariables"
+								:disabled="!canDeleteVariable(data)"
 								focusable-when-disabled
 								@click="handleDeleteVariable(data)"
 							>

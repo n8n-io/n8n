@@ -101,7 +101,10 @@ type RowAction = 'edit' | 'remove';
 
 // The project picker in the row adds, changes and removes the project, so the menu does not.
 const menuItems = computed<Array<ActionDropdownItem<RowAction>>>(() => [
-	{ label: i18n.baseText('generic.edit'), id: 'edit' },
+	{
+		label: i18n.baseText('settings.promotions.projectEnvironments.menu.editEnvironment'),
+		id: 'edit',
+	},
 	{
 		label: i18n.baseText('settings.promotions.projectEnvironments.menu.removeEnvironment'),
 		id: 'remove',

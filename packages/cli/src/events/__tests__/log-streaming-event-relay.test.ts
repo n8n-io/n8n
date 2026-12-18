@@ -1,5 +1,14 @@
 import { EventService } from '@n8n/backend-services';
-import { GLOBAL_OWNER_ROLE, type IWorkflowDb, type Person, type UserRepository } from '@n8n/db';
+import {
+	GLOBAL_OWNER_ROLE,
+	Person,
+	ServiceAccount,
+	ServiceAccountDetails,
+	User,
+	type IWorkflowDb,
+	type Role,
+	type UserRepository,
+} from '@n8n/db';
 import type { InstanceSettings } from 'n8n-core';
 import type { INode, IRun, IWorkflowBase, RelatedAgentRun } from 'n8n-workflow';
 import { ERROR_MESSAGE_REDACTED_MESSAGE } from 'n8n-workflow';
@@ -1556,12 +1565,38 @@ describe('LogStreamingEventRelay', () => {
 			});
 		});
 
+		it('should log on `trusted-source-service-account-provisioned` event with the trusted source and no person', () => {
+			eventService.emit('trusted-source-service-account-provisioned', {
+				serviceAccountId: 'sa-1',
+				serviceAccountName: 'Deploy bot',
+				role: 'global:member',
+				sourceId: 'source-1',
+				issuer: 'https://idp.example.com',
+				subject: 'client-a@clients',
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.service-account.provisioned',
+				// No person created the account, so the event names the system as the actor.
+				payload: {
+					userId: null,
+					serviceAccountId: 'sa-1',
+					serviceAccountName: 'Deploy bot',
+					role: 'global:member',
+					sourceId: 'source-1',
+					issuer: 'https://idp.example.com',
+					subject: 'client-a@clients',
+				},
+			});
+		});
+
 		it('should log on `service-account-login-succeeded` event', () => {
 			const event: RelayEventMap['service-account-login-succeeded'] = {
 				serviceAccountId: 'sa-1',
 				clientId: 'client-1',
 				credentialId: 'credential-1',
 				loginId: 'login-1',
+				loginSourceId: 'n8n-internal',
 				resource: 'https://n8n.test/api/v1',
 				surface: 'public-api',
 				scopes: ['workflow:read'],
@@ -2778,7 +2813,7 @@ describe('LogStreamingEventRelay', () => {
 
 		it('should read the user fields when the gate only had the user id', async () => {
 			userRepository.findByIdWithRole.mockResolvedValue(
-				mock<Person>({
+				Object.assign(new Person(), {
 					id: 'user505',
 					email: 'member@example.com',
 					firstName: 'Mia',
@@ -2804,6 +2839,7 @@ describe('LogStreamingEventRelay', () => {
 						_firstName: 'Mia',
 						_lastName: 'Member',
 						globalRole: 'global:member',
+						userKind: 'person',
 						method: 'GET',
 						endpoint: '/rest/settings',
 						reason: 'session_expired',
@@ -2812,6 +2848,40 @@ describe('LogStreamingEventRelay', () => {
 				}),
 			);
 			expect(userRepository.findByIdWithRole).toHaveBeenCalledWith('user505');
+		});
+
+		it('should read the kind and the name when the user id belongs to a service account', async () => {
+			userRepository.findByIdWithRole.mockResolvedValue(
+				Object.assign(new ServiceAccount(), {
+					id: 'sa-1',
+					details: Object.assign(new ServiceAccountDetails(), { name: 'Deploy bot' }),
+					role: { slug: 'global:member' },
+				}),
+			);
+
+			eventService.emit('auth-request-rejected', {
+				user: { id: 'sa-1' },
+				method: 'GET',
+				endpoint: '/rest/settings',
+				reason: 'session_expired',
+				statusCode: 401,
+			});
+
+			await vi.waitFor(() =>
+				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+					eventName: 'n8n.audit.auth.request.rejected',
+					payload: {
+						userId: 'sa-1',
+						_firstName: 'Deploy bot',
+						globalRole: 'global:member',
+						userKind: 'service',
+						method: 'GET',
+						endpoint: '/rest/settings',
+						reason: 'session_expired',
+						statusCode: 401,
+					},
+				}),
+			);
 		});
 
 		it('should name the login on `auth-request-rejected` when the event has the user fields', () => {
@@ -4275,6 +4345,7 @@ describe('LogStreamingEventRelay', () => {
 					subject: 'n8n-nodes-base.slack',
 					subjectType: null,
 					scope: null,
+					managedBy: 'admin',
 					matchedRuleId: null,
 				},
 			],
@@ -4314,6 +4385,7 @@ describe('LogStreamingEventRelay', () => {
 							subject: 'n8n-nodes-base.slack',
 							subjectType: null,
 							scope: null,
+							managedBy: 'admin',
 							matchedRuleId: null,
 						},
 					],
@@ -4368,7 +4440,7 @@ describe('LogStreamingEventRelay', () => {
 
 		it('should read the user fields when the host passed only the user id', async () => {
 			userRepository.findByIdWithRole.mockResolvedValue(
-				mock<Person>({
+				Object.assign(new Person(), {
 					id: 'user-1',
 					email: 'alice@example.com',
 					firstName: 'Alice',
@@ -4388,6 +4460,7 @@ describe('LogStreamingEventRelay', () => {
 						_firstName: 'Alice',
 						_lastName: 'Admin',
 						globalRole: 'global:admin',
+						userKind: 'person',
 					}),
 				}),
 			);
@@ -4756,6 +4829,52 @@ describe('LogStreamingEventRelay', () => {
 	});
 
 	describe('MCP server events', () => {
+		it('sends an audit event when a builder publishes a custom MCP server', () => {
+			eventService.emit('mcp-server-published', {
+				userId: 'user-1',
+				source: 'ui',
+				serverId: 'server-1',
+				projectId: 'project-1',
+				versionNumber: 4,
+				capabilityCount: 6,
+				changedCapabilityCount: 2,
+				firstPublish: false,
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.mcp-server.published',
+				payload: {
+					userId: 'user-1',
+					serverId: 'server-1',
+					projectId: 'project-1',
+					versionNumber: 4,
+					source: 'ui',
+				},
+			});
+		});
+
+		it('sends an audit event when a builder unpublishes a custom MCP server', () => {
+			eventService.emit('mcp-server-unpublished', {
+				userId: 'user-1',
+				source: 'assistant',
+				threadId: 'thread-1',
+				serverId: 'server-1',
+				projectId: 'project-1',
+				versionNumber: 4,
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledExactlyOnceWith({
+				eventName: 'n8n.audit.mcp-server.unpublished',
+				payload: {
+					userId: 'user-1',
+					serverId: 'server-1',
+					projectId: 'project-1',
+					versionNumber: 4,
+					source: 'assistant',
+				},
+			});
+		});
+
 		it('should log on `mcp-oauth-completed` event', () => {
 			const event: RelayEventMap['mcp-oauth-completed'] = {
 				userId: 'user-mcp-1',
@@ -5193,6 +5312,35 @@ describe('LogStreamingEventRelay', () => {
 	});
 
 	describe('trusted source events', () => {
+		it.each([
+			['created', 'n8n.audit.trusted-source.created'],
+			['updated', 'n8n.audit.trusted-source.updated'],
+			['login-removed', 'n8n.audit.trusted-source.updated'],
+			['deleted', 'n8n.audit.trusted-source.deleted'],
+		] as const)(
+			'should log an SSO settings change `%s` as `%s` with the origin',
+			(change, auditEventName) => {
+				eventService.emit('sso-trusted-source-changed', {
+					protocol: 'saml',
+					origin: 'sso-settings',
+					sourceId: 'source-1',
+					issuer: 'https://idp.example.com',
+					change,
+				});
+
+				expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+					eventName: auditEventName,
+					payload: {
+						sourceId: 'source-1',
+						issuer: 'https://idp.example.com',
+						origin: 'sso-settings',
+						protocol: 'saml',
+						ssoLoginChange: change,
+					},
+				});
+			},
+		);
+
 		it.each([
 			['trusted-source-created', 'n8n.audit.trusted-source.created'],
 			['trusted-source-updated', 'n8n.audit.trusted-source.updated'],
@@ -5952,6 +6100,295 @@ describe('LogStreamingEventRelay', () => {
 				],
 				'sendMcpEvent',
 			);
+		});
+	});
+	describe('login of a service account', () => {
+		// This event repeats a stored row, and that row has no column for the source of a login.
+		type EventOfStoredRow = 'execution-limit-audit-recorded';
+		type EventWithLogin = Exclude<
+			{
+				[K in keyof RelayEventMap]: 'loginId' extends keyof RelayEventMap[K] ? K : never;
+			}[keyof RelayEventMap],
+			EventOfStoredRow
+		>;
+		type EventWithoutLoginSource = {
+			[K in EventWithLogin]: 'loginSourceId' extends keyof RelayEventMap[K] ? never : K;
+		}[EventWithLogin];
+
+		// A login id is unique only within its trusted source, so an event must not name one alone.
+		// This line compiles only when each event that names a login can also name its source.
+		const everyLoginNamesItsSource: [EventWithoutLoginSource] extends [never] ? true : false = true;
+
+		/**
+		 * Each event that names a login, with the fields its handler needs beyond the common ones.
+		 * The type refuses a missing key, so a new event with a login cannot skip this test.
+		 */
+		const eventsWithLogin: Record<EventWithLogin, Record<string, unknown>> = {
+			'workflow-created': { workflow: { id: 'wf-1', name: 'Deploy' } },
+			'n8n-package-imported': {},
+			'n8n-package-exported': {},
+			'n8n-package-export-failed': {},
+			'n8n-package-import-failed': {},
+			'workflow-deleted': {},
+			'workflow-archived': {},
+			'workflow-unarchived': {},
+			'workflow-saved': { workflow: { id: 'wf-1', name: 'Deploy' } },
+			'workflow-activated': { workflow: { id: 'wf-1', name: 'Deploy' } },
+			'workflow-deactivated': { workflow: { id: 'wf-1', name: 'Deploy' } },
+			'workflow-executed': {},
+			'user-deleted': {},
+			'user-invited': {},
+			'auth-request-rejected': {},
+			'email-failed': {},
+			'credentials-created': {},
+			'credentials-updated': {},
+			'credentials-deleted': {},
+			'community-package-installed': {},
+			'community-package-updated': {},
+			'community-package-deleted': {},
+			'execution-data-revealed': {},
+			'execution-data-reveal-failure': {},
+			'variable-created': {},
+			'variable-updated': {},
+			'variable-deleted': {},
+			'role-mapping-rule-created': {},
+			'role-mapping-rule-updated': {},
+			'role-mapping-rule-deleted': {},
+			'service-account-login-succeeded': {},
+			'agent-archived': {},
+			'agent-unarchived': {},
+			'agent-service-account-created': {},
+			'agent-service-account-deleted': {},
+			'service-account-created': {},
+			'service-account-updated': {},
+			'service-account-disabled': {},
+			'service-account-enabled': {},
+			'service-account-deleted': {},
+			'service-account-credential-created': {},
+			'service-account-credential-revoked': {},
+			'instance-policies-updated': { settingName: 'workflow_publishing', value: true },
+			'redaction-enforcement-updated': {},
+			'promotion-settings-updated': {},
+			'promotion-provider-created': { outcome: 'success' },
+			'promotion-environment-created': {},
+			'promotion-provider-updated': { outcome: 'success' },
+			'promotion-provider-deleted': {},
+			'promotion-environment-updated': {},
+			'promotion-environment-deleted': {},
+			'promotion-environment-project-linked': {},
+			'promotion-environment-project-unlinked': {},
+			'mcp-tool-called': {},
+			'node-type-policy-scope-updated': {},
+			'node-type-policy-document-created': { after: { rules: [], version: 2 } },
+			'node-type-policy-document-updated': {
+				before: { rules: [], version: 1 },
+				after: { rules: [], version: 2 },
+			},
+			'node-type-policy-scope-deleted': {
+				before: { defaultAction: 'allow', attachments: [], version: 1 },
+			},
+			'node-type-policy-document-deleted': { before: { rules: [], version: 1 } },
+			'node-type-policy-attachments-updated': {
+				before: { attachments: [], version: 1 },
+				after: { attachments: [], version: 2 },
+			},
+		};
+
+		const user = {
+			id: 'user-1',
+			email: 'bot@example.com',
+			firstName: 'Deploy',
+			lastName: 'Bot',
+			role: { slug: 'global:member' },
+		};
+
+		const sendMethods = [
+			'sendAuditEvent',
+			'sendWorkflowEvent',
+			'sendExecutionEvent',
+			'sendNodeEvent',
+			'sendAiNodeEvent',
+			'sendMcpEvent',
+		] as const;
+
+		const sentPayloads = () =>
+			sendMethods.flatMap((method) =>
+				vi.mocked(eventBus[method]).mock.calls.map(([message]) => message.payload),
+			);
+
+		it('pairs each login with its source in the event types', () => {
+			expect(everyLoginNamesItsSource).toBe(true);
+		});
+
+		const names = (field: 'loginId' | 'loginSourceId', value: string) =>
+			sentPayloads().some((payload) => payload?.[field] === value);
+
+		it.each(Object.entries(eventsWithLogin))(
+			'forwards the login and its source on `%s`',
+			async (name, fields) => {
+				const event = { user, ...fields, loginId: 'login-1', loginSourceId: 'source-1' };
+
+				eventService.emit(name as EventWithLogin, event as never);
+
+				await vi.waitFor(() => expect(names('loginId', 'login-1')).toBe(true), { timeout: 200 });
+				expect(names('loginSourceId', 'source-1')).toBe(true);
+			},
+		);
+
+		const loginKeys = () =>
+			sentPayloads().filter(
+				(payload) =>
+					Object.hasOwn(payload ?? {}, 'loginId') || Object.hasOwn(payload ?? {}, 'loginSourceId'),
+			);
+
+		// A payload must not carry one of the keys with the value `undefined`.
+		it.each(Object.entries(eventsWithLogin))(
+			'adds no key for the login or its source on `%s` when the event names no login',
+			async (name, fields) => {
+				eventService.emit(name as EventWithLogin, { user, ...fields } as never);
+
+				await vi.waitFor(() => expect(sentPayloads()).not.toHaveLength(0), { timeout: 200 });
+				expect(loginKeys()).toHaveLength(0);
+			},
+		);
+
+		it('adds no key for the login or its source on `workflow-executed` without a user and without a login', () => {
+			eventService.emit('workflow-executed', { workflowId: 'wf-1' } as never);
+
+			expect(sentPayloads()).not.toHaveLength(0);
+			expect(loginKeys()).toHaveLength(0);
+		});
+
+		// The table sends a user with each event, so it reaches only the handler for a user.
+		it('forwards the login and its source on `workflow-executed` without a user', () => {
+			const event = { workflowId: 'wf-1', loginId: 'login-1', loginSourceId: 'source-1' };
+
+			eventService.emit('workflow-executed', event as never);
+
+			expect(names('loginId', 'login-1')).toBe(true);
+			expect(names('loginSourceId', 'source-1')).toBe(true);
+		});
+	});
+
+	describe('account kind', () => {
+		const role = { slug: 'global:member' } as Role;
+
+		const person = () =>
+			Object.assign(new Person(), {
+				id: 'person-1',
+				email: 'ada@example.com',
+				firstName: 'Ada',
+				lastName: 'Lovelace',
+				role,
+			});
+
+		const serviceAccount = () =>
+			Object.assign(new ServiceAccount(), {
+				id: 'sa-1',
+				details: Object.assign(new ServiceAccountDetails(), { name: 'Deploy bot' }),
+				role,
+			});
+
+		const workflowDeleted = (user: User): RelayEventMap['workflow-deleted'] => ({
+			user,
+			workflowId: 'wf-1',
+			workflowName: 'Test Workflow',
+			projectId: 'project-1',
+			publicApi: false,
+		});
+
+		it('should name a person, and keep the other fields', () => {
+			eventService.emit('workflow-deleted', workflowDeleted(person()));
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.workflow.deleted',
+				payload: {
+					userId: 'person-1',
+					_email: 'ada@example.com',
+					_firstName: 'Ada',
+					_lastName: 'Lovelace',
+					globalRole: 'global:member',
+					userKind: 'person',
+					workflowId: 'wf-1',
+				},
+			});
+		});
+
+		it('should name a service account and send its name, with no email', () => {
+			eventService.emit('workflow-deleted', workflowDeleted(serviceAccount()));
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.workflow.deleted',
+				payload: {
+					userId: 'sa-1',
+					_firstName: 'Deploy bot',
+					globalRole: 'global:member',
+					userKind: 'service',
+					workflowId: 'wf-1',
+				},
+			});
+		});
+
+		it('should send no kind, and the same fields as before, for an account of unknown kind', () => {
+			// A query that did not select `kind` returns a bare `User`. Its class initializer
+			// says `person`, which the payload must not repeat.
+			const account = Object.assign(new User(), {
+				id: 'user-1',
+				email: 'unknown@example.com',
+				firstName: 'Una',
+				lastName: 'Known',
+				role,
+			});
+
+			eventService.emit('workflow-deleted', workflowDeleted(account));
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.workflow.deleted',
+				payload: {
+					userId: 'user-1',
+					_email: 'unknown@example.com',
+					_firstName: 'Una',
+					_lastName: 'Known',
+					globalRole: 'global:member',
+					workflowId: 'wf-1',
+				},
+			});
+		});
+
+		it('should leave the account on the emitted event unchanged, for the other listeners', () => {
+			const account = serviceAccount();
+			const event = workflowDeleted(account);
+
+			eventService.emit('workflow-deleted', event);
+
+			expect(event.user).toBe(account);
+		});
+
+		it('should name the inviter and the invitee of an accepted invitation', () => {
+			eventService.emit('user-invite-email-click', {
+				inviter: serviceAccount(),
+				invitee: person(),
+			});
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.user.invitation.accepted',
+				payload: {
+					inviter: {
+						userId: 'sa-1',
+						_firstName: 'Deploy bot',
+						globalRole: 'global:member',
+						userKind: 'service',
+					},
+					invitee: {
+						userId: 'person-1',
+						_email: 'ada@example.com',
+						_firstName: 'Ada',
+						_lastName: 'Lovelace',
+						globalRole: 'global:member',
+						userKind: 'person',
+					},
+				},
+			});
 		});
 	});
 });

@@ -297,12 +297,12 @@ describe('PromotionProjectEnvironmentsView', () => {
 		expect(push).toHaveBeenLastCalledWith({ name: PROMOTIONS_SETTINGS_VIEW });
 	});
 
-	it('offers Edit and Remove environment in the row menu, and opens the edit page', async () => {
+	it('offers Edit environment and Remove environment in the row menu, and opens the edit page', async () => {
 		renderView();
 
 		await openMenu('Shared staging');
 		const menuItems = await screen.findAllByRole('menuitem');
-		expect(labels(menuItems)).toEqual(['Edit', 'Remove environment']);
+		expect(labels(menuItems)).toEqual(['Edit environment', 'Remove environment']);
 		await userEvent.click(screen.getByTestId('action-edit'));
 
 		expect(push).toHaveBeenCalledWith({

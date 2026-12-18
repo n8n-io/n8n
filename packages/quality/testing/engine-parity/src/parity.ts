@@ -78,7 +78,14 @@ export async function checkCase(
 		findings: [],
 		known: [],
 	};
-	if (blocking.length > 0) return result;
+	if (blocking.length > 0) {
+		// CET-1257: Engine v2 cannot convert error outputs yet.
+		if (blocking.every((code) => code === 'CONTINUE_ERROR_OUTPUT')) {
+			result.known.push('CONTINUE_ERROR_OUTPUT');
+			if (isNew) report?.recordKnown('CONTINUE_ERROR_OUTPUT');
+		}
+		return result;
+	}
 
 	result.raw.v1 = await runners.v1.run(parityCase);
 	result.raw.v2 = await runners.v2.run(parityCase);

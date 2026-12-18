@@ -2,7 +2,7 @@
 /**
  * The Providers menu of the model picker. Each provider has a checkbox that
  * shows or hides its models, and a sub-menu that selects the credential which
- * pays for its calls.
+ * pays for its calls. The last row starts a new credential.
  */
 import {
 	N8nBadge,
@@ -13,25 +13,29 @@ import {
 	N8nText,
 	type DropdownMenuItemProps,
 } from '@n8n/design-system';
+import {
+	ContactAdminModal,
+	RestrictedMenuItemMarker,
+	type ContactAudience,
+} from '@n8n/frontend-module-type-availability-policies';
 import { useI18n } from '@n8n/i18n';
-import { computed } from 'vue';
+import { computed, ref, useTemplateRef } from 'vue';
 
 import type { AiGatewayBalancePillValue } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import ModelSelectorTriggerIcon from '@/features/agents/components/model-selector/ModelSelectorTriggerIcon.vue';
-import {
-	AGENT_MODEL_PROVIDER_DEFINITIONS,
-	getProviderCredentialTypes,
-	type AgentModelProvider,
-} from '@/features/agents/model-providers';
-import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
+import { AI_GATEWAY_MANAGED_TAG, type CredentialTypeAvailability } from '@n8n/api-types';
 
-import type { ModelPickerProvider } from './modelPicker.utils';
+import type {
+	ModelPickerIcon,
+	ModelPickerProvider,
+	ModelPickerProviderId,
+} from './modelPicker.utils';
 
 interface ItemData {
-	/** Shows the icon of this credential type. */
-	credentialType?: string;
+	icon?: ModelPickerIcon;
 	description?: string;
 	balance?: AiGatewayBalancePillValue;
+	restriction?: CredentialTypeAvailability;
 }
 
 type Item = DropdownMenuItemProps<string, ItemData>;
@@ -40,43 +44,75 @@ const props = defineProps<{
 	providers: ModelPickerProvider[];
 	/** The Gateway credits balance. It shows on each Gateway credits row. */
 	gatewayBalance?: AiGatewayBalancePillValue;
+	/** The user can create a credential in the agent's project. */
+	canCreateCredential?: boolean;
 }>();
 
 /** The providers whose models the picker hides. */
-const hiddenProviders = defineModel<AgentModelProvider[]>({ required: true });
+const hiddenProviders = defineModel<ModelPickerProviderId[]>({ required: true });
 
 const emit = defineEmits<{
-	selectCredential: [provider: AgentModelProvider, credentialId: string];
+	selectCredential: [provider: ModelPickerProviderId, credentialId: string];
+	createCredential: [];
 }>();
 
 const i18n = useI18n();
 
 const PROVIDER_PREFIX = 'provider:';
 const SEPARATOR = '::';
+const CREATE_ID = 'create';
 
-function toggleProvider(provider: AgentModelProvider) {
+function toggleProvider(provider: ModelPickerProviderId) {
 	hiddenProviders.value = hiddenProviders.value.includes(provider)
 		? hiddenProviders.value.filter((candidate) => candidate !== provider)
 		: [...hiddenProviders.value, provider];
 }
 
+const usableProviders = computed(() => props.providers.filter(({ restriction }) => !restriction));
+
 const visibleCount = computed(
-	() => props.providers.filter(({ provider }) => !hiddenProviders.value.includes(provider)).length,
+	() =>
+		usableProviders.value.filter(({ provider }) => !hiddenProviders.value.includes(provider))
+			.length,
 );
 
-const items = computed<Item[]>(() =>
-	props.providers.map(({ provider, credentials, selectedId }) => {
-		const credentialType = getProviderCredentialTypes(provider)[0];
+/** A restricted provider goes last. Its row explains the restriction and selects nothing. */
+const restrictedItems = computed<Item[]>(() =>
+	props.providers.flatMap(({ provider, name, icon, restriction }) =>
+		restriction
+			? [
+					{
+						id: `${PROVIDER_PREFIX}${provider}`,
+						label: name,
+						disabled: true,
+						data: { icon, restriction },
+					},
+				]
+			: [],
+	),
+);
+
+const contactAdmin = ref<{ subject: string; audience: ContactAudience } | null>(null);
+const menu = useTemplateRef('menu');
+
+/** The marker leaves the menu to its caller, and the menu would stay open over the dialog. */
+function requestContactAdmin(subject: string, audience: ContactAudience) {
+	menu.value?.close();
+	contactAdmin.value = { subject, audience };
+}
+
+const providerItems = computed<Item[]>(() =>
+	usableProviders.value.map(({ provider, name, icon, credentials, selectedId }) => {
 		return {
 			id: `${PROVIDER_PREFIX}${provider}`,
-			label: AGENT_MODEL_PROVIDER_DEFINITIONS[provider].displayName,
+			label: name,
 			checkbox: true,
 			checked: !hiddenProviders.value.includes(provider),
 			// A click on the label shows or hides the provider. Hover opens its credentials.
 			selectable: true,
 			keepOpen: true,
 			data: {
-				credentialType,
+				icon,
 				description: credentials.find((credential) => credential.id === selectedId)?.name,
 			},
 			children: credentials.map<Item>((credential) => ({
@@ -85,7 +121,7 @@ const items = computed<Item[]>(() =>
 				checked: credential.id === selectedId,
 				keepOpen: true,
 				data: {
-					credentialType: credential.id === AI_GATEWAY_MANAGED_TAG ? undefined : credentialType,
+					icon: credential.id === AI_GATEWAY_MANAGED_TAG ? undefined : icon,
 					balance: credential.id === AI_GATEWAY_MANAGED_TAG ? props.gatewayBalance : undefined,
 				},
 			})),
@@ -93,7 +129,28 @@ const items = computed<Item[]>(() =>
 	}),
 );
 
+const items = computed<Item[]>(() =>
+	props.canCreateCredential
+		? [
+				...providerItems.value,
+				...restrictedItems.value,
+				{
+					id: CREATE_ID,
+					label: i18n.baseText('agents.modelSelector.configureCredentials'),
+					icon: { type: 'icon', value: 'plus' },
+					divided: true,
+					// The credential step takes focus, so the menu must not give it back to its button.
+					suppressCloseAutoFocus: true,
+				},
+			]
+		: [...providerItems.value, ...restrictedItems.value],
+);
+
 function onSelect(id: string) {
+	if (id === CREATE_ID) {
+		emit('createCredential');
+		return;
+	}
 	if (id.startsWith(PROVIDER_PREFIX)) {
 		const provider = props.providers.find(
 			(candidate) => `${PROVIDER_PREFIX}${candidate.provider}` === id,
@@ -114,7 +171,7 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 </script>
 
 <template>
-	<N8nDropdownMenu :items="items" placement="bottom-end" @select="onSelect">
+	<N8nDropdownMenu ref="menu" :items="items" placement="bottom-end" @select="onSelect">
 		<template #trigger>
 			<N8nButton variant="outline" size="small" data-testid="agent-model-picker-providers">
 				{{
@@ -146,10 +203,15 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 					/>
 				</span>
 				<ModelSelectorTriggerIcon
-					v-if="item.data?.credentialType"
-					:credential-type-name="item.data.credentialType"
+					v-if="item.data?.icon"
+					:credential-type-name="item.data.icon.credentialType ?? null"
+					:node-type-name="item.data.icon.nodeType"
 				/>
-				<N8nIcon v-else-if="!item.checkbox" icon="wallet" color="text-light" />
+				<N8nIcon
+					v-else-if="!item.checkbox"
+					:icon="item.id === CREATE_ID ? 'plus' : 'wallet'"
+					color="text-light"
+				/>
 			</span>
 		</template>
 
@@ -174,6 +236,14 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 		</template>
 
 		<template #item-trailing="{ item, ui }">
+			<RestrictedMenuItemMarker
+				v-if="item.data?.restriction"
+				telemetry-source="agent_model_selector"
+				kind="credential"
+				:node-type-name="item.label"
+				:restriction="item.data.restriction"
+				@contact-admin="(audience) => requestContactAdmin(item.label, audience)"
+			/>
 			<N8nBadge
 				v-if="item.data?.balance"
 				:class="ui.class"
@@ -192,6 +262,14 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 			/>
 		</template>
 	</N8nDropdownMenu>
+	<ContactAdminModal
+		telemetry-source="agent_model_selector"
+		kind="credential"
+		:type-name="contactAdmin?.subject ?? ''"
+		:audience="contactAdmin?.audience ?? 'instance'"
+		:open="contactAdmin !== null"
+		@update:open="(isOpen) => !isOpen && (contactAdmin = null)"
+	/>
 </template>
 
 <style module lang="scss">

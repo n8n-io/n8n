@@ -1,4 +1,4 @@
-import type { McpServerResponse } from '@n8n/api-types';
+import type { McpServerResponse, McpServerUrlTarget } from '@n8n/api-types';
 import { useClipboard } from '@n8n/composables/useClipboard';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
@@ -11,9 +11,20 @@ import { MCP_SERVER_SHARE_PATH } from '../mcp-servers.constants';
 /** Where the builder clicked the copy action. */
 export type McpServerCopySource = 'server_page' | 'server_menu' | 'list_card' | 'connections_tab';
 
-type CopiedServer = Pick<McpServerResponse, 'id' | 'slug' | 'project'>;
+type CopiedServer = Pick<McpServerResponse, 'id' | 'slug' | 'publishedSlug' | 'project'>;
 
-/** The server URL is `<instance>/mcp-servers/<slug>`. */
+/**
+ * The slug that the server URL serves now: the published one. A draft URL change waits for the
+ * publish. A server that was never published shows the slug of its draft.
+ */
+export function liveSlug(server: Pick<McpServerResponse, 'slug' | 'publishedSlug'>): string {
+	return server.publishedSlug ?? server.slug;
+}
+
+/**
+ * The server URL ("Production URL") is `<instance>/mcp-servers/<slug>` and serves the published
+ * version. The test URL is `<server URL>/preview` and serves the draft.
+ */
 export function useMcpServerUrl() {
 	const rootStore = useRootStore();
 	const i18n = useI18n();
@@ -27,6 +38,18 @@ export function useMcpServerUrl() {
 		return `${editorBase()}/mcp-servers/${slug}`;
 	}
 
+	function previewUrl(slug: string) {
+		return `${serverUrl(slug)}/preview`;
+	}
+
+	/** The production URL uses the slug of the published version, the test URL the slug of the draft. */
+	function urlFor(
+		server: Pick<McpServerResponse, 'slug' | 'publishedSlug'>,
+		target: McpServerUrlTarget,
+	) {
+		return target === 'preview' ? previewUrl(server.slug) : serverUrl(liveSlug(server));
+	}
+
 	/** The page that tells a colleague how to add the server to an AI client. */
 	function shareUrl(slug: string) {
 		return `${editorBase()}${MCP_SERVER_SHARE_PATH}/${slug}`;
@@ -35,13 +58,13 @@ export function useMcpServerUrl() {
 	/** Each toast says who can connect, so the builder knows who can use the link. */
 	async function copyServerUrl(server: CopiedServer, source: McpServerCopySource) {
 		trackCopy(server, 'url', source);
-		await copy(serverUrl(server.slug));
+		await copy(urlFor(server, 'published'));
 		showCopied(server, 'mcpServers.copyUrl.toast.title');
 	}
 
 	async function copyShareLink(server: CopiedServer, source: McpServerCopySource) {
 		trackCopy(server, 'share_link', source);
-		await copy(shareUrl(server.slug));
+		await copy(shareUrl(liveSlug(server)));
 		showCopied(server, 'mcpServers.copyShareLink.toast.title');
 	}
 
@@ -73,5 +96,5 @@ export function useMcpServerUrl() {
 		});
 	}
 
-	return { serverUrl, shareUrl, copyServerUrl, copyShareLink };
+	return { serverUrl, urlFor, shareUrl, copyServerUrl, copyShareLink };
 }

@@ -41,7 +41,7 @@ import type { AgentUsageTelemetryService } from '../agent-usage-telemetry.servic
 import type { AgentsSettingsService } from '../agents-settings.service';
 
 import type { ExternalHooks } from '@/external-hooks';
-import type { Publisher } from '@n8n/backend-services';
+import type { Publisher, TelemetryProxy } from '@n8n/backend-services';
 import { CredentialsService } from '@/credentials/credentials.service';
 
 import type { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
@@ -645,11 +645,25 @@ describe('background approvals', () => {
 	});
 
 	it.each([false, true])('resumes only the waiting child with published=%s', async (published) => {
-		const { service, backgroundJobRepository, backgroundJobs, runtimeCacheService } =
-			makeService(true);
+		const {
+			service,
+			agentRepository,
+			backgroundJobRepository,
+			backgroundJobs,
+			runtimeCacheService,
+		} = makeService(true);
 		const runner = mock<SubAgentBackgroundRunner>();
 		Container.set(SubAgentBackgroundRunner, runner);
 		Container.set(CredentialsService, mock<CredentialsService>());
+		if (published) {
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				mock<ProjectAgent>({
+					activeVersion: mock<NonNullable<ProjectAgent['activeVersion']>>({
+						publishedById: 'publisher-1',
+					}),
+				}),
+			);
+		}
 		const principalHash = published ? integrationPrincipalHash : userPrincipalHash;
 		const job = mock<AgentBackgroundJob>({
 			id: 'job-1',
@@ -705,6 +719,7 @@ describe('background approvals', () => {
 				parentAgentId: agentId,
 				runType: published ? 'production' : 'test',
 				workflowToolExecutionMode: published ? 'integrated' : 'manual',
+				...(published ? { publishedById: 'publisher-1' } : {}),
 			}),
 		);
 		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
@@ -1940,6 +1955,8 @@ describe('AgentExecutionOrchestratorService', () => {
 				service,
 				checkpointStorage,
 				mock<SimulationSessionService>(),
+				mock<TelemetryProxy>(),
+				mockLogger(),
 			);
 			const finalization = createDeferredPromise<string>();
 			executionService.finalizeExecution.mockReturnValue(finalization.promise);
@@ -2059,6 +2076,8 @@ describe('AgentExecutionOrchestratorService', () => {
 				service,
 				checkpointStorage,
 				mock<SimulationSessionService>(),
+				mock<TelemetryProxy>(),
+				mockLogger(),
 			);
 			const finalization = createDeferredPromise<string>();
 			executionService.finalizeExecution.mockReturnValue(finalization.promise);

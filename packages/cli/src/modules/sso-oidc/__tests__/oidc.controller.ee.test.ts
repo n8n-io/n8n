@@ -332,9 +332,9 @@ describe('OidcController', () => {
 			// loginUser resolves, but OIDC is disabled while it was awaiting: the
 			// pre-issue re-check redirects to the sign-in page before a cookie is minted.
 			oidcService.loginUser.mockResolvedValueOnce({ user: person });
-			oidcService.assertOidcLoginEnabled.mockImplementationOnce(() => {
-				throw new ForbiddenError('OIDC login is not enabled');
-			});
+			oidcService.assertOidcLoginEnabled.mockRejectedValueOnce(
+				new ForbiddenError('OIDC login is not enabled'),
+			);
 
 			await controller.callbackHandler(req, res);
 
@@ -768,6 +768,27 @@ describe('OidcController', () => {
 			expect(logger.warn).toHaveBeenCalled();
 			expect(eventService.emit).toHaveBeenCalledTimes(1);
 			expect(eventService.emit).toHaveBeenCalledWith('user-logged-out', { user: person });
+		});
+	});
+
+	describe('retrieveConfiguration', () => {
+		const saved = {
+			clientId: 'source-client',
+			discoveryEndpoint: new URL('https://idp.example.com/.well-known/openid-configuration'),
+			loginEnabled: true,
+			prompt: 'select_account' as const,
+			authenticationContextClassReference: [],
+			additionalScopes: '',
+			rpInitiatedLogoutEnabled: false,
+		};
+
+		test('redacts the client secret of the saved settings', async () => {
+			// The trusted source holds the secret in plain text.
+			oidcService.loadSavedConfig.mockResolvedValueOnce({ ...saved, clientSecret: 'plain-secret' });
+
+			const result = await controller.retrieveConfiguration(mock<AuthenticatedRequest>());
+
+			expect(result).toEqual({ ...saved, clientSecret: OIDC_CLIENT_SECRET_REDACTED_VALUE });
 		});
 	});
 

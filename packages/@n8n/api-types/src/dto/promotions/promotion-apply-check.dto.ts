@@ -3,11 +3,11 @@ import '../../openapi-extend';
 import { z } from 'zod';
 
 import { dataTableColumnTypeSchema } from '../../schemas/data-table.schema';
-import { projectIconSchema } from '../../schemas/project.schema';
 import {
 	dataTableUnresolvedKindSchema,
 	tagUnresolvedKindSchema,
 } from '../packages/import-blocking-issue.schema';
+import { serializedProjectSchema } from '../packages/project.schema';
 import { variableTypeSchema, variableValueSchema } from '../variables/base.dto';
 
 const sourceId = z.string().min(1);
@@ -23,7 +23,7 @@ export const promotionInstanceProjectSchema = z.object({
 });
 // Report package values unchanged. The create API validates them when used.
 export const promotionMissingProjectSchema = promotionBindingProjectSchema.extend({
-	icon: z.object({ type: projectIconSchema.shape.type, value: z.string() }).optional(),
+	icon: serializedProjectSchema.shape.icon,
 	description: z.string().optional(),
 	customTelemetryTags: z.array(z.object({ key: z.string(), value: z.string() })).optional(),
 });

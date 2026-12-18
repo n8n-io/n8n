@@ -1,6 +1,7 @@
 import type { Mocked } from 'vitest';
 import type { SamlPreferences } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
+import type { EventService } from '@n8n/backend-services';
 import { mockInstance, mockLogger } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
 import {
@@ -124,6 +125,7 @@ const failureLog = (reason: string, detail: string) =>
 describe('SamlTrustedSourceSyncService', () => {
 	const logger = mockLogger();
 	const moduleRegistry = mock<ModuleRegistry>();
+	const eventService = mock<EventService>();
 	const entityIdOf = vi.fn<(metadata: string) => Promise<string>>();
 	const settingsUnchanged = vi.fn<() => Promise<boolean>>();
 	let store: Mocked<TrustedSourceDbStore>;
@@ -134,11 +136,15 @@ describe('SamlTrustedSourceSyncService', () => {
 		Container.reset();
 		moduleRegistry.isActive.mockImplementation((name) => name === 'inbound-auth-core');
 		store = mockInstance(TrustedSourceDbStore);
-		store.saveSsoLogin.mockResolvedValue({ id: 'source-1', issuer: ISSUER });
+		store.saveSsoLogin.mockResolvedValue({
+			id: 'source-1',
+			issuer: ISSUER,
+			changes: [{ id: 'source-1', issuer: ISSUER, change: 'created' }],
+		});
 		store.removeSsoLogin.mockResolvedValue([]);
 		entityIdOf.mockResolvedValue(ISSUER);
 		settingsUnchanged.mockResolvedValue(true);
-		sync = new SamlTrustedSourceSyncService(logger, moduleRegistry);
+		sync = new SamlTrustedSourceSyncService(logger, moduleRegistry, eventService);
 	});
 
 	describe('store', () => {
@@ -148,14 +154,69 @@ describe('SamlTrustedSourceSyncService', () => {
 			expect(entityIdOf).toHaveBeenCalledWith(METADATA);
 			expect(store.saveSsoLogin).toHaveBeenCalledWith(SAVED_LOGIN);
 			expect(store.removeSsoLogin).not.toHaveBeenCalled();
+			expect(eventService.emit).toHaveBeenCalledWith('sso-trusted-source-changed', {
+				protocol: 'saml',
+				origin: 'sso-settings',
+				sourceId: 'source-1',
+				issuer: ISSUER,
+				change: 'created',
+			});
+		});
+
+		it('reports each source that the save changed', async () => {
+			store.saveSsoLogin.mockResolvedValue({
+				id: 'source-2',
+				issuer: ISSUER,
+				changes: [
+					{ id: 'source-1', issuer: 'https://old-idp.example.com', change: 'deleted' },
+					{ id: 'source-2', issuer: ISSUER, change: 'updated' },
+				],
+			});
+
+			await sync.store({ settings: settings(), entityIdOf });
+
+			expect(eventService.emit).toHaveBeenCalledTimes(2);
+			expect(eventService.emit).toHaveBeenNthCalledWith(1, 'sso-trusted-source-changed', {
+				protocol: 'saml',
+				origin: 'sso-settings',
+				sourceId: 'source-1',
+				issuer: 'https://old-idp.example.com',
+				change: 'deleted',
+			});
+			expect(eventService.emit).toHaveBeenNthCalledWith(2, 'sso-trusted-source-changed', {
+				protocol: 'saml',
+				origin: 'sso-settings',
+				sourceId: 'source-2',
+				issuer: ISSUER,
+				change: 'updated',
+			});
+		});
+
+		it('reports nothing when the save leaves the source as it was', async () => {
+			store.saveSsoLogin.mockResolvedValue({ id: 'source-1', issuer: ISSUER, changes: [] });
+
+			await sync.store({ settings: settings(), entityIdOf });
+
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 
 		it('removes the SAML login when the settings have no metadata', async () => {
+			store.removeSsoLogin.mockResolvedValue([
+				{ id: 'source-1', issuer: ISSUER, change: 'login-removed' },
+			]);
+
 			await sync.store({ settings: settings({ metadata: '', loginEnabled: false }), entityIdOf });
 
 			expect(store.removeSsoLogin).toHaveBeenCalledWith('saml');
 			expect(store.saveSsoLogin).not.toHaveBeenCalled();
 			expect(entityIdOf).not.toHaveBeenCalled();
+			expect(eventService.emit).toHaveBeenCalledWith('sso-trusted-source-changed', {
+				protocol: 'saml',
+				origin: 'sso-settings',
+				sourceId: 'source-1',
+				issuer: ISSUER,
+				change: 'login-removed',
+			});
 		});
 
 		it('removes the SAML login when the metadata names no entity ID', async () => {
@@ -177,6 +238,7 @@ describe('SamlTrustedSourceSyncService', () => {
 				'Could not store the SAML settings as a trusted source',
 				{ issuer: ISSUER, error },
 			);
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 
 		it('logs an entity ID that cannot be read and does not fail the save', async () => {
@@ -209,9 +271,20 @@ describe('SamlTrustedSourceSyncService', () => {
 
 	describe('remove', () => {
 		it('removes the SAML login from the trusted sources', async () => {
+			store.removeSsoLogin.mockResolvedValue([
+				{ id: 'source-1', issuer: ISSUER, change: 'deleted' },
+			]);
+
 			await sync.remove();
 
 			expect(store.removeSsoLogin).toHaveBeenCalledWith('saml');
+			expect(eventService.emit).toHaveBeenCalledWith('sso-trusted-source-changed', {
+				protocol: 'saml',
+				origin: 'startup',
+				sourceId: 'source-1',
+				issuer: ISSUER,
+				change: 'deleted',
+			});
 		});
 
 		it('logs a failed removal and does not fail the reset', async () => {
@@ -252,6 +325,18 @@ describe('SamlTrustedSourceSyncService', () => {
 				'Stored the SAML settings as a trusted source at startup',
 				{ issuer: ISSUER },
 			);
+			expect(eventService.emit).toHaveBeenCalledWith('sso-trusted-source-changed', {
+				protocol: 'saml',
+				origin: 'startup',
+				sourceId: 'source-1',
+				issuer: ISSUER,
+				change: 'created',
+			});
+			expect(eventService.emit).toHaveBeenCalledWith('sso-trusted-source-startup-checked', {
+				protocol: 'saml',
+				outcome: 'created',
+				loginEnabled: true,
+			});
 		});
 
 		it('writes nothing when the source holds the same settings', async () => {
@@ -267,6 +352,12 @@ describe('SamlTrustedSourceSyncService', () => {
 			expect(store.saveSsoLogin).not.toHaveBeenCalled();
 			// A start with nothing to write does not load the SAML library to parse the metadata.
 			expect(entityIdOf).not.toHaveBeenCalled();
+			expect(eventService.emit).toHaveBeenCalledTimes(1);
+			expect(eventService.emit).toHaveBeenCalledWith('sso-trusted-source-startup-checked', {
+				protocol: 'saml',
+				outcome: 'unchanged',
+				loginEnabled: true,
+			});
 		});
 
 		it('updates the source when a setting differs', async () => {
@@ -335,7 +426,9 @@ describe('SamlTrustedSourceSyncService', () => {
 		});
 
 		it('removes the SAML login when the settings name no identity provider', async () => {
-			store.removeSsoLogin.mockResolvedValue([{ id: 'source-1', issuer: ISSUER }]);
+			store.removeSsoLogin.mockResolvedValue([
+				{ id: 'source-1', issuer: ISSUER, change: 'deleted' },
+			]);
 
 			const outcome = await sync.syncOnStartup({
 				settings: settings({ metadata: '', loginEnabled: false }),
@@ -346,6 +439,18 @@ describe('SamlTrustedSourceSyncService', () => {
 			expect(outcome).toEqual({ status: 'removed' });
 			expect(store.removeSsoLogin).toHaveBeenCalledWith('saml');
 			expect(store.saveSsoLogin).not.toHaveBeenCalled();
+			expect(eventService.emit).toHaveBeenCalledWith('sso-trusted-source-changed', {
+				protocol: 'saml',
+				origin: 'startup',
+				sourceId: 'source-1',
+				issuer: ISSUER,
+				change: 'deleted',
+			});
+			expect(eventService.emit).toHaveBeenCalledWith('sso-trusted-source-startup-checked', {
+				protocol: 'saml',
+				outcome: 'removed',
+				loginEnabled: false,
+			});
 			expect(logger.info).toHaveBeenCalledWith(
 				'Removed the SAML login from the trusted sources at startup: the SAML settings name no identity provider',
 			);
@@ -360,6 +465,8 @@ describe('SamlTrustedSourceSyncService', () => {
 
 			expect(outcome).toEqual({ status: 'unchanged' });
 			expect(logger.info).not.toHaveBeenCalled();
+			// An instance without SAML reports nothing at each start.
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 
 		it('names the reason when the metadata cannot be read', async () => {
@@ -378,6 +485,12 @@ describe('SamlTrustedSourceSyncService', () => {
 				failureLog('invalid_metadata', 'Invalid SAML metadata'),
 				{ reason: 'invalid_metadata', error },
 			);
+			expect(eventService.emit).toHaveBeenCalledWith('sso-trusted-source-startup-checked', {
+				protocol: 'saml',
+				outcome: 'failed',
+				reason: 'invalid_metadata',
+				loginEnabled: true,
+			});
 		});
 
 		it('writes nothing when the metadata names no entity ID', async () => {
@@ -480,6 +593,11 @@ describe('SamlTrustedSourceSyncService', () => {
 
 			expect(outcome).toEqual({ status: 'superseded' });
 			expect(store.removeSsoLogin).not.toHaveBeenCalled();
+			expect(eventService.emit).toHaveBeenCalledWith('sso-trusted-source-startup-checked', {
+				protocol: 'saml',
+				outcome: 'superseded',
+				loginEnabled: false,
+			});
 		});
 
 		it('does not read the settings row again when the source holds the same settings', async () => {
@@ -563,11 +681,32 @@ describe('SamlTrustedSourceSyncService', () => {
 			expect(store.findSsoLoginSource).not.toHaveBeenCalled();
 			expect(store.saveSsoLogin).not.toHaveBeenCalled();
 			expect(store.removeSsoLogin).not.toHaveBeenCalled();
-			// A warning at each start of an instance without the module is noise.
+			expect(logger.warn).toHaveBeenCalledWith(
+				'The SAML settings are not checked against the trusted sources: the inbound-auth-core module is not active',
+			);
+			expect(eventService.emit).toHaveBeenCalledWith('sso-trusted-source-startup-checked', {
+				protocol: 'saml',
+				outcome: 'skipped',
+				loginEnabled: true,
+			});
+		});
+
+		it('logs at debug level and reports nothing when the module is not active and no provider is set', async () => {
+			moduleRegistry.isActive.mockReturnValue(false);
+
+			const outcome = await sync.syncOnStartup({
+				settings: settings({ metadata: '', loginEnabled: false }),
+				entityIdOf,
+				settingsUnchanged,
+			});
+
+			expect(outcome).toEqual({ status: 'skipped' });
+			// A warning at each start of an instance without SAML is noise.
 			expect(logger.warn).not.toHaveBeenCalled();
 			expect(logger.debug).toHaveBeenCalledWith(
 				'The SAML settings are not checked against the trusted sources: the inbound-auth-core module is not active',
 			);
+			expect(eventService.emit).not.toHaveBeenCalled();
 		});
 	});
 });

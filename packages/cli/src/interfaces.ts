@@ -1,3 +1,4 @@
+import type { ExecutionAgentRun } from '@n8n/api-types';
 import type {
 	ICredentialsBase,
 	IExecutionBase,
@@ -30,6 +31,7 @@ import type PCancelable from 'p-cancelable';
 
 import type { ActiveWorkflowManager } from '@/active-workflow-manager';
 import type { ExternalHooks } from '@/external-hooks';
+import type { LicenseRenewalHealth } from '@/license';
 
 export interface ICredentialsTypeData {
 	[key: string]: CredentialLoadingDetails;
@@ -131,6 +133,8 @@ export interface IExecutionFlattedResponse extends IExecutionFlatted {
 	retryOf?: string;
 	/** See {@link IExecutionResponse.dataTooLargeToDisplay}. When true, `data` is empty. */
 	dataTooLargeToDisplay?: boolean;
+	/** The agent that started this execution. Absent when no agent did. */
+	agentRun?: ExecutionAgentRun;
 }
 
 export interface IExecutionsListResponse {
@@ -282,7 +286,7 @@ export interface ILicenseReadResponse {
 	license: {
 		planId: string;
 		planName: string;
-	};
+	} & LicenseRenewalHealth;
 }
 
 export interface ILicensePostResponse extends ILicenseReadResponse {

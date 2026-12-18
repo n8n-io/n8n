@@ -33,7 +33,7 @@ import type * as actualVueRouter from 'vue-router';
 import { type RouteLocationNormalizedLoadedGeneric, useRoute } from 'vue-router';
 import CanvasNodeStatusIcons from './CanvasNodeStatusIcons.vue';
 import userEvent from '@testing-library/user-event';
-import { screen } from '@testing-library/vue';
+import { screen, within } from '@testing-library/vue';
 
 vi.mock('vue-router', async (importOriginal) => {
 	const actual = await importOriginal();
@@ -60,6 +60,15 @@ vi.mock('@/features/workflows/canvas/canvas.utils', async (importOriginal) => {
 			}),
 		})),
 	};
+});
+
+const pastRunProvide = (
+	blockedNodeTypes: string[] = [],
+	blockedCredentialTypes: string[] = [],
+) => ({
+	[EditorEnabledFeaturesKey as symbol]: computed(() => ({
+		pastRun: { blockedNodeTypes, blockedCredentialTypes },
+	})),
 });
 
 const renderComponent = createComponentRenderer(CanvasNodeStatusIcons, {
@@ -490,6 +499,195 @@ describe('CanvasNodeStatusIcons', () => {
 			expect(queryByTestId('node-restricted')).toBeInTheDocument();
 		});
 
+		describe('in a past run', () => {
+			const successData: Partial<CanvasNodeData> = {
+				type: 'n8n-nodes-base.slack',
+				execution: { status: 'success', running: false },
+				runData: { outputMap: {}, iterations: 2, visible: true },
+			};
+
+			it('should show the success mark and the hint lock', () => {
+				const { getByTestId, queryByTestId } = renderComponent({
+					global: {
+						provide: {
+							...createCanvasProvide(),
+							...createCanvasNodeProvide({ data: successData }),
+							...pastRunProvide(),
+						},
+					},
+				});
+
+				const success = getByTestId('canvas-node-status-success');
+				expect(success).toHaveTextContent('2');
+				expect(within(success).getByTestId('node-restriction-hint')).toBeInTheDocument();
+				expect(queryByTestId('node-restricted')).not.toBeInTheDocument();
+			});
+
+			it('should show the hint lock alone for a node that did not run', () => {
+				const { getByTestId, queryByTestId } = renderComponent({
+					global: {
+						provide: {
+							...createCanvasProvide(),
+							...createCanvasNodeProvide({
+								data: {
+									type: 'n8n-nodes-base.slack',
+									execution: { status: 'new', running: false },
+								},
+							}),
+							...pastRunProvide(),
+						},
+					},
+				});
+
+				expect(getByTestId('node-restriction-hint')).toBeInTheDocument();
+				expect(queryByTestId('canvas-node-status-success')).not.toBeInTheDocument();
+			});
+
+			it('should show the error mark and the hint lock for an execution error', () => {
+				executionIssuesByNodeId.set(
+					'node',
+					computed(() => ['Request failed']),
+				);
+
+				const { getByTestId } = renderComponent({
+					global: {
+						provide: {
+							...createCanvasProvide(),
+							...createCanvasNodeProvide({ data: successData }),
+							...pastRunProvide(),
+						},
+					},
+				});
+
+				expect(
+					within(getByTestId('node-issues')).getByTestId('node-restriction-hint'),
+				).toBeInTheDocument();
+			});
+
+			it('should show the warning mark and the hint lock', () => {
+				const { getByTestId } = renderComponent({
+					global: {
+						provide: {
+							...createCanvasProvide(),
+							...createCanvasNodeProvide({
+								data: {
+									...successData,
+									render: {
+										type: CanvasNodeRenderType.Default,
+										options: { dirtiness: CanvasNodeDirtiness.PARAMETERS_UPDATED },
+									},
+								},
+							}),
+							...pastRunProvide(),
+						},
+					},
+				});
+
+				expect(getByTestId('canvas-node-status-warning')).toBeInTheDocument();
+				expect(getByTestId('node-restriction-hint')).toBeInTheDocument();
+			});
+
+			it.each<{ state: string; data: Partial<CanvasNodeData>; pinned?: boolean; testId?: string }>([
+				{
+					state: 'pinned data',
+					data: successData,
+					pinned: true,
+					testId: 'canvas-node-status-pinned',
+				},
+				{
+					state: 'validation issues',
+					data: { ...successData, issues: { visible: true, validation: ['Channel is required.'] } },
+					testId: 'node-issues',
+				},
+				{
+					state: 'a deprecated type',
+					data: {
+						...successData,
+						render: { type: CanvasNodeRenderType.Default, options: { deprecated: true } },
+					},
+					testId: 'canvas-node-status-deprecated',
+				},
+				{ state: 'a deactivated state', data: { ...successData, disabled: true } },
+				{
+					state: 'an unknown status',
+					data: { type: 'n8n-nodes-base.slack', execution: { status: 'unknown', running: false } },
+				},
+			])('should show the hint lock next to $state', ({ data, pinned, testId }) => {
+				if (pinned) pinnedDataByNodeName['Test Node'] = [{ json: { key: 'value' } }];
+
+				const { getByTestId, queryByTestId } = renderComponent({
+					global: {
+						provide: {
+							...createCanvasProvide(),
+							...createCanvasNodeProvide({ data }),
+							...pastRunProvide(),
+						},
+					},
+				});
+
+				const container = testId ? within(getByTestId(testId)) : { getByTestId };
+				expect(container.getByTestId('node-restriction-hint')).toBeInTheDocument();
+				expect(queryByTestId('node-restricted')).not.toBeInTheDocument();
+			});
+
+			it('should name the policy and the scope in the hint tooltip', async () => {
+				const { getByTestId } = renderComponent({
+					global: {
+						provide: {
+							...createCanvasProvide(),
+							...createCanvasNodeProvide({ data: successData }),
+							...pastRunProvide(),
+						},
+					},
+				});
+
+				await userEvent.hover(getByTestId('node-restriction-hint'));
+
+				// The tooltip also renders a visually hidden copy for screen readers.
+				expect(
+					(await screen.findAllByText('This node type is restricted on this instance.')).length,
+				).toBeGreaterThan(0);
+				expect(
+					(await screen.findAllByText(/^Restricted by the current policy\./)).length,
+				).toBeGreaterThan(0);
+			});
+
+			it('should show the full lock when the run was blocked for this node type', () => {
+				const { getByTestId, queryByTestId } = renderComponent({
+					global: {
+						provide: {
+							...createCanvasProvide(),
+							...createCanvasNodeProvide({ data: successData }),
+							...pastRunProvide(['n8n-nodes-base.slack']),
+						},
+					},
+				});
+
+				expect(getByTestId('node-restricted')).toBeInTheDocument();
+				expect(queryByTestId('node-restriction-hint')).not.toBeInTheDocument();
+			});
+		});
+
+		it('should show no hint lock in the editor', () => {
+			const { getByTestId, queryByTestId } = renderComponent({
+				global: {
+					provide: {
+						...createCanvasProvide(),
+						...createCanvasNodeProvide({
+							data: {
+								type: 'n8n-nodes-base.slack',
+								execution: { status: 'success', running: false },
+								runData: { outputMap: {}, iterations: 2, visible: true },
+							},
+						}),
+					},
+				},
+			});
+
+			expect(getByTestId('node-restricted')).toBeInTheDocument();
+			expect(queryByTestId('node-restriction-hint')).not.toBeInTheDocument();
+		});
+
 		it('should keep the lock badge ahead of the not-installed badge', () => {
 			nodeTypesStore.getIsNodeInstalled = vi.fn().mockReturnValue(false);
 			const { queryByTestId } = renderSlackNode();
@@ -595,7 +793,14 @@ describe('CanvasNodeStatusIcons', () => {
 		function renderSlackNode({
 			credentialType = 'slackApi',
 			disabled = false,
-		}: { credentialType?: string; disabled?: boolean } = {}) {
+			provide = {},
+			data = {},
+		}: {
+			credentialType?: string;
+			disabled?: boolean;
+			provide?: Record<symbol, unknown>;
+			data?: Partial<CanvasNodeData>;
+		} = {}) {
 			const canvasPinia = getActivePinia();
 			setActivePinia(createTestingPinia({ stubActions: false }));
 			const document = useWorkflowDocumentStore(createWorkflowDocumentId('workflow'));
@@ -614,9 +819,10 @@ describe('CanvasNodeStatusIcons', () => {
 						...createCanvasProvide(),
 						...createCanvasNodeProvide({
 							id: 'node',
-							data: { type: 'n8n-nodes-base.slack', disabled },
+							data: { type: 'n8n-nodes-base.slack', disabled, ...data },
 						}),
 						[WorkflowDocumentStoreKey]: computed(() => document),
+						...provide,
 					},
 				},
 			});
@@ -714,6 +920,44 @@ describe('CanvasNodeStatusIcons', () => {
 			} finally {
 				setActivePinia(canvasPinia);
 			}
+		});
+
+		it('should move a restricted credential type into the hint in a past run', () => {
+			const { getByTestId, queryByTestId } = renderSlackNode({
+				provide: pastRunProvide(),
+				data: {
+					execution: { status: 'success', running: false },
+					runData: { outputMap: {}, iterations: 1, visible: true },
+				},
+			});
+
+			expect(queryByTestId('node-credential-type-restricted')).not.toBeInTheDocument();
+			expect(
+				within(getByTestId('canvas-node-status-success')).getByTestId('node-restriction-hint'),
+			).toBeInTheDocument();
+		});
+
+		it('should keep the warning badge in a past run that was blocked for this credential type', () => {
+			const { getByTestId, queryByTestId } = renderSlackNode({
+				provide: pastRunProvide([], ['slackApi']),
+			});
+
+			expect(getByTestId('node-credential-type-restricted')).toBeInTheDocument();
+			expect(queryByTestId('node-restriction-hint')).not.toBeInTheDocument();
+		});
+
+		it('should show the badge and the node type hint when the block names only the credential type', () => {
+			typeAvailabilityPoliciesStore.getNodeTypeAvailability.mockReturnValue({
+				name: 'n8n-nodes-base.slack',
+				available: false,
+				scope: 'instance',
+			});
+
+			const { getByTestId } = renderSlackNode({ provide: pastRunProvide([], ['slackApi']) });
+
+			expect(
+				within(getByTestId('node-credential-type-restricted')).getByTestId('node-restriction-hint'),
+			).toBeInTheDocument();
 		});
 
 		it('should keep the node type lock ahead of it', () => {

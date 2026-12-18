@@ -3,6 +3,7 @@
  * Model picker for the agent builder: a trigger row that opens a dialog with
  * suggested models and the full, filterable model list. It lists the models of
  * the credentials that the agent can use. The host saves the selection.
+ * A credential step in the same dialog creates a credential.
  */
 import {
 	N8nBadge,
@@ -12,6 +13,8 @@ import {
 	N8nEmptyState,
 	N8nIcon,
 	N8nInput,
+	N8nListbox,
+	N8nListboxItem,
 	N8nLoading2,
 	N8nScrollArea,
 	N8nText,
@@ -20,20 +23,23 @@ import {
 import { AI_GATEWAY_MANAGED_TAG } from '@n8n/api-types';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import sortBy from 'lodash/sortBy';
-import { computed, nextTick, reactive, ref, useTemplateRef } from 'vue';
+import { computed, defineAsyncComponent, nextTick, reactive, ref, useTemplateRef } from 'vue';
 
 import type { AiGatewayBalancePillValue } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
+import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
 import AgentModalMultiStep from '@/features/agents/components/modals/AgentModalMultiStep.vue';
 import ModelSelectorTriggerIcon from '@/features/agents/components/model-selector/ModelSelectorTriggerIcon.vue';
 import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import {
+	AGENT_MODEL_PROVIDER_DEFINITIONS,
+	AGENT_MODEL_PROVIDERS,
 	getProviderCredentialTypes,
-	type AgentModelOption,
+	isAgentModelProvider,
 	type AgentModelProvider,
-	type AgentModelSelection,
 } from '@/features/agents/model-providers';
 
 import {
+	builtInProviderDisplay,
 	byReleaseDate,
 	filterModels,
 	getPresets,
@@ -44,9 +50,19 @@ import {
 	type ModelPickerModel,
 	type ModelPickerPresetId,
 	type ModelPickerProvider,
+	type ModelPickerProviderId,
+	type ModelPickerSelection,
 } from './modelPicker.utils';
 import ModelPickerList from './ModelPickerList.vue';
 import ModelPickerProviders from './ModelPickerProviders.vue';
+import type ModelPickerCredentialFormInstance from './ModelPickerCredentialForm.vue';
+
+/** Loaded on first use. It brings the credential editor, which the model list does not need. */
+const ModelPickerCredentialForm = defineAsyncComponent(
+	async () => await import('./ModelPickerCredentialForm.vue'),
+);
+
+const CREATE_CREDENTIAL_ID = 'create-credential';
 
 const PRESET_LABELS: Record<ModelPickerPresetId, BaseTextKey> = {
 	recommended: 'agents.modelPicker.preset.recommended',
@@ -65,7 +81,7 @@ const props = withDefaults(
 		/** The models that the selected credentials can call. */
 		models: ModelPickerModel[];
 		/** The agent's model. It can be missing from `models`, for example when its credential is gone. */
-		selected: AgentModelOption | null;
+		selected: ModelPickerSelection | null;
 		/** Name of the credential that pays for the selected model. */
 		credentialName?: string;
 		/** The agent has no usable credential for the selected model. */
@@ -78,6 +94,18 @@ const props = withDefaults(
 		gatewayBalance?: AiGatewayBalancePillValue;
 		/** `provider/model` that the backend resolver chooses as the default. */
 		defaultModelKey?: string;
+		/** The user can create a credential in the agent's project. */
+		canCreateCredential?: boolean;
+		/** The project that gets a new credential. */
+		projectId?: string;
+		/**
+		 * The user created a credential, and it passed its test. The form stays busy until the
+		 * returned promise settles, so the list shows the credential's own models at once.
+		 */
+		onCredentialCreated?: (
+			provider: AgentModelProvider,
+			credentialId: string,
+		) => Promise<void> | void;
 		isLoading?: boolean;
 		disabled?: boolean;
 	}>(),
@@ -88,25 +116,31 @@ const props = withDefaults(
 		providers: () => [],
 		gatewayBalance: undefined,
 		defaultModelKey: undefined,
+		canCreateCredential: false,
+		projectId: undefined,
+		onCredentialCreated: undefined,
 		isLoading: false,
 		disabled: false,
 	},
 );
 
 const emit = defineEmits<{
-	change: [selection: AgentModelSelection];
-	selectCredential: [provider: AgentModelProvider, credentialId: string];
+	change: [selection: Pick<ModelPickerSelection, 'provider' | 'model'>];
+	selectCredential: [provider: ModelPickerProviderId, credentialId: string];
 }>();
 
 const i18n = useI18n();
 const searchInput = useTemplateRef('searchInput');
+// Typed by hand: inferring it from the template is circular, because the template reads credentialBusy.
+const credentialForm =
+	useTemplateRef<InstanceType<typeof ModelPickerCredentialFormInstance>>('credentialForm');
 
 const open = ref(false);
-const step = ref<'select' | 'list'>('select');
+const step = ref<'select' | 'list' | 'credential'>('select');
 const filters = reactive<ModelPickerFilters>({ search: '', features: [], cost: 'any' });
 // ponytail: the hidden providers live in the picker, so a reload shows them all again.
 // Persist them per user if people ask for it.
-const hiddenProviders = ref<AgentModelProvider[]>([]);
+const hiddenProviders = ref<ModelPickerProviderId[]>([]);
 
 /** The models of the providers that the user did not hide. */
 const visibleModels = computed(() =>
@@ -161,13 +195,22 @@ const maxima = computed(() => ({
 	output: Math.max(0, ...visibleModels.value.map((model) => model.cost?.output ?? 0)),
 }));
 
-const triggerIconCredentialType = computed(() =>
-	props.selected ? getProviderCredentialTypes(props.selected.provider)[0] : null,
-);
-
 /** The credentials that can pay for the selected model. */
 const selectedProvider = computed(() =>
 	props.providers.find((candidate) => candidate.provider === props.selected?.provider),
+);
+
+const triggerIcon = computed(() => {
+	const provider = props.selected?.provider;
+	if (!provider) return null;
+	if (isAgentModelProvider(provider)) return builtInProviderDisplay(provider).icon;
+	return selectedProvider.value?.icon ?? selectedModel.value?.icon ?? null;
+});
+
+/** Only a built-in provider has the form that creates its credential. */
+const canCreateSelectedCredential = computed(
+	() =>
+		props.canCreateCredential && (!props.selected || isAgentModelProvider(props.selected.provider)),
 );
 
 const modelWarning = computed(() =>
@@ -193,6 +236,18 @@ const credentialItems = computed<
 			balance: credential.id === AI_GATEWAY_MANAGED_TAG ? props.gatewayBalance : undefined,
 		},
 	})),
+	...(canCreateSelectedCredential.value
+		? [
+				{
+					id: CREATE_CREDENTIAL_ID,
+					label: i18n.baseText('agents.modelSelector.configureCredentials'),
+					icon: { type: 'icon' as const, value: 'plus' as const },
+					divided: true,
+					// The credential step takes focus, so the menu must not give it back to the badge.
+					suppressCloseAutoFocus: true,
+				},
+			]
+		: []),
 ]);
 
 const credentialLabel = computed(() =>
@@ -203,7 +258,9 @@ const credentialLabel = computed(() =>
 
 function selectCredential(credentialId: string) {
 	const provider = props.selected?.provider;
-	if (provider) emit('selectCredential', provider, credentialId);
+	if (!provider) return;
+	if (credentialId !== CREATE_CREDENTIAL_ID) emit('selectCredential', provider, credentialId);
+	else if (isAgentModelProvider(provider)) startCredential(provider, null);
 }
 
 // The name comes from the catalog and the icon from the credential types. Each loads on its own,
@@ -233,6 +290,7 @@ const costItems = computed<Array<DropdownMenuItemProps<ModelPickerCostFilter>>>(
 
 function openPicker() {
 	if (props.disabled) return;
+	credentialFlow.value = null;
 	step.value = 'select';
 	open.value = true;
 }
@@ -269,6 +327,105 @@ function toggleFeature(id: string) {
 		: [...filters.features, id];
 }
 
+/**
+ * Creating a credential: the chosen provider, and the step to return to. No
+ * return step means the flow started on the trigger, so saving closes the dialog.
+ */
+const credentialFlow = ref<{
+	provider?: AgentModelProvider;
+	returnStep: 'select' | 'list' | null;
+} | null>(null);
+const credentialProvider = computed(() => credentialFlow.value?.provider);
+
+const providerSearch = ref('');
+const providerSearchInput = useTemplateRef('providerSearchInput');
+const providerChoices = computed(() => {
+	const query = providerSearch.value.trim().toLowerCase();
+	return AGENT_MODEL_PROVIDERS.filter((provider) =>
+		AGENT_MODEL_PROVIDER_DEFINITIONS[provider].displayName.toLowerCase().includes(query),
+	);
+});
+
+/** The search takes focus whenever the provider choice shows, so typing filters at once. */
+async function focusProviderSearch() {
+	providerSearch.value = '';
+	await nextTick();
+	providerSearchInput.value?.focus();
+}
+
+function startCredential(
+	provider: AgentModelProvider | undefined,
+	returnStep: 'select' | 'list' | null,
+) {
+	credentialFlow.value = { provider, returnStep };
+	step.value = 'credential';
+	open.value = true;
+	if (!provider) void focusProviderSearch();
+}
+
+/** Enter in the search picks the first match. */
+function chooseFirstProvider() {
+	const [first] = providerChoices.value;
+	if (first) chooseCredentialProvider(first);
+}
+
+function chooseCredentialProvider(provider: string | undefined) {
+	if (credentialFlow.value && provider && isAgentModelProvider(provider)) {
+		credentialFlow.value.provider = provider;
+	}
+}
+
+const canGoBack = computed(() => {
+	if (step.value === 'list') return true;
+	return step.value === 'credential' && Boolean(credentialFlow.value?.returnStep);
+});
+
+function goBack() {
+	const flow = credentialFlow.value;
+	if (step.value !== 'credential' || !flow) {
+		step.value = 'select';
+		return;
+	}
+	// A provider that the user chose in this step goes back to the choice.
+	if (flow.provider && flow.returnStep) {
+		flow.provider = undefined;
+		void focusProviderSearch();
+		return;
+	}
+	step.value = flow.returnStep ?? 'select';
+	credentialFlow.value = null;
+}
+
+const dialogTitle = computed(() => {
+	if (step.value !== 'credential') return i18n.baseText('agents.builder.agent.model.label');
+	return credentialProvider.value
+		? i18n.baseText('agents.modelSelector.connectTo', {
+				interpolate: {
+					provider: AGENT_MODEL_PROVIDER_DEFINITIONS[credentialProvider.value].displayName,
+				},
+			})
+		: i18n.baseText('agents.modelSelector.configureCredentials');
+});
+
+const finishingCredential = ref(false);
+const credentialBusy = computed(
+	() => (credentialForm.value?.isSaving ?? false) || finishingCredential.value,
+);
+
+async function finishCredential(credential: ICredentialsResponse) {
+	const flow = credentialFlow.value;
+	if (!flow?.provider) return;
+	finishingCredential.value = true;
+	try {
+		await props.onCredentialCreated?.(flow.provider, credential.id);
+	} finally {
+		finishingCredential.value = false;
+	}
+	credentialFlow.value = null;
+	if (flow.returnStep) step.value = flow.returnStep;
+	else open.value = false;
+}
+
 defineExpose({ open: openPicker });
 </script>
 
@@ -292,7 +449,10 @@ defineExpose({ open: openPicker });
 					data-testid="agent-model-picker-trigger-loading"
 				/>
 				<template v-else>
-					<ModelSelectorTriggerIcon :credential-type-name="triggerIconCredentialType" />
+					<ModelSelectorTriggerIcon
+						:credential-type-name="triggerIcon?.credentialType ?? null"
+						:node-type-name="triggerIcon?.nodeType"
+					/>
 					<N8nText size="small" bold :class="$style.selectedName">
 						{{
 							selectedModel?.name ??
@@ -367,21 +527,92 @@ defineExpose({ open: openPicker });
 		<AgentModalMultiStep
 			:open="open"
 			:step="step"
-			:title="i18n.baseText('agents.builder.agent.model.label')"
-			:show-back="step === 'list'"
-			:show-footer="false"
+			:title="dialogTitle"
+			:show-back="canGoBack"
+			:show-footer="step === 'credential' && Boolean(credentialProvider)"
+			:busy="credentialBusy"
 			data-testid="agent-model-picker-modal"
 			@update:open="open = $event"
-			@back="step = 'select'"
+			@back="goBack"
 		>
-			<template v-if="props.providers.length > 0" #headerActions>
-				<ModelPickerProviders
-					v-model="hiddenProviders"
-					:providers="props.providers"
-					:gateway-balance="props.gatewayBalance"
-					@select-credential="(provider, id) => emit('selectCredential', provider, id)"
+			<template v-if="step === 'credential' && credentialProvider" #titlePrefix>
+				<ModelSelectorTriggerIcon
+					:credential-type-name="getProviderCredentialTypes(credentialProvider)[0]"
 				/>
 			</template>
+
+			<template v-if="props.providers.length > 0" #headerActions>
+				<!--
+					Hidden, not removed, on the credential step. The dialog's focus trap remembers
+					this button while its menu is open. If the button left the page, the trap would
+					pull focus out of the provider search.
+				-->
+				<span v-show="step !== 'credential'" :class="$style.providersAction">
+					<ModelPickerProviders
+						v-model="hiddenProviders"
+						:providers="props.providers"
+						:gateway-balance="props.gatewayBalance"
+						:can-create-credential="props.canCreateCredential"
+						@select-credential="(provider, id) => emit('selectCredential', provider, id)"
+						@create-credential="startCredential(undefined, step === 'list' ? 'list' : 'select')"
+					/>
+				</span>
+			</template>
+
+			<div v-if="step === 'credential' && credentialFlow" :class="$style.credentialStep">
+				<ModelPickerCredentialForm
+					v-if="credentialProvider"
+					ref="credentialForm"
+					:key="credentialProvider"
+					:provider="credentialProvider"
+					:project-id="props.projectId"
+					:busy="finishingCredential"
+					@created="finishCredential"
+				/>
+				<div v-else :class="$style.providerChoice">
+					<N8nInput
+						ref="providerSearchInput"
+						v-model="providerSearch"
+						:placeholder="i18n.baseText('agents.modelPicker.credential.searchProviders')"
+						clearable
+						data-testid="agent-model-picker-provider-search"
+						@keydown.enter.prevent="chooseFirstProvider"
+					>
+						<template #prefix><N8nIcon icon="search" /></template>
+					</N8nInput>
+					<N8nListbox
+						v-if="providerChoices.length > 0"
+						:label="i18n.baseText('agents.modelPicker.credential.chooseProvider')"
+						@update:model-value="chooseCredentialProvider"
+					>
+						<N8nListboxItem
+							v-for="provider in providerChoices"
+							:key="provider"
+							:value="provider"
+							:data-testid="`agent-model-picker-credential-provider-${provider}`"
+						>
+							<template #leading>
+								<ModelSelectorTriggerIcon
+									:credential-type-name="getProviderCredentialTypes(provider)[0]"
+								/>
+							</template>
+							<N8nText size="medium" color="text-dark">
+								{{ AGENT_MODEL_PROVIDER_DEFINITIONS[provider].displayName }}
+							</N8nText>
+							<template #trailing>
+								<N8nIcon icon="chevron-right" size="small" color="text-light" />
+							</template>
+						</N8nListboxItem>
+					</N8nListbox>
+					<N8nEmptyState
+						v-else
+						:icon="{ type: 'icon', value: 'search' }"
+						:heading="i18n.baseText('agents.modelPicker.credential.noProviders')"
+						:description="i18n.baseText('agents.modelPicker.credential.noProvidersHint')"
+						:class="$style.emptyState"
+					/>
+				</div>
+			</div>
 
 			<!-- Both steps stay mounted, so Back keeps the search, the filters, and the scroll position. -->
 			<div v-show="step === 'select'" :class="$style.step">
@@ -407,8 +638,15 @@ defineExpose({ open: openPicker });
 					:icon="{ type: 'icon', value: 'key-round' }"
 					:heading="i18n.baseText('agents.modelPicker.empty.heading')"
 					:description="i18n.baseText('agents.modelPicker.empty.description')"
+					:button-text="
+						props.canCreateCredential
+							? i18n.baseText('agents.modelSelector.configureCredentials')
+							: undefined
+					"
+					button-icon="plus"
 					:class="$style.emptyState"
 					data-testid="agent-model-picker-empty"
+					@click:button="startCredential(undefined, 'select')"
 				/>
 				<div v-if="visibleModels.length > 0" :class="$style.allModelsRow">
 					<N8nButton
@@ -519,6 +757,17 @@ defineExpose({ open: openPicker });
 					/>
 				</N8nScrollArea>
 			</div>
+
+			<template v-if="step === 'credential' && credentialProvider" #footerActions>
+				<N8nButton
+					variant="solid"
+					:loading="credentialBusy"
+					data-testid="agent-model-picker-credential-save"
+					@click="credentialForm?.save()"
+				>
+					{{ i18n.baseText('generic.save') }}
+				</N8nButton>
+			</template>
 		</AgentModalMultiStep>
 	</div>
 </template>
@@ -637,6 +886,24 @@ defineExpose({ open: openPicker });
 }
 
 /* The empty state fills the first page, centred like the other empty pages. */
+.providersAction {
+	display: inline-flex;
+}
+
+.credentialStep {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
+}
+
+.providerChoice {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--xs);
+	/* The same height as the model steps, so the dialog does not shrink while the search filters. */
+	min-height: min(60dvh, calc(var(--height--5xl) * 5));
+}
+
 .emptyState {
 	flex: 1;
 	justify-content: center;

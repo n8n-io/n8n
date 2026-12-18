@@ -25,6 +25,7 @@ import type {
 } from 'samlify/types/src/entity';
 
 import { AuthError, BadRequestError, ForbiddenError, UnexpectedError } from '@n8n/errors';
+import type { SsoLoginPath } from '@/events/maps/relay.event-map';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { buildSamlClaimsContext } from '@/modules/provisioning.ee/claims-context.builder';
 import { ProvisioningService } from '@/modules/provisioning.ee/provisioning.service.ee';
@@ -42,6 +43,7 @@ import { InvalidSamlMetadataUrlError } from './errors/invalid-saml-metadata-url.
 import { InvalidSamlMetadataError } from './errors/invalid-saml-metadata.error';
 import { SamlEmailNotVerifiedError } from './errors/saml-email-not-verified.error';
 import { SamlLoginDisabledError } from './errors/saml-login-disabled.error';
+import { SamlResponseRejectedError } from './errors/saml-response-rejected.error';
 import {
 	createUserFromSamlAttributes,
 	getMappedSamlAttributesFromFlowResult,
@@ -458,7 +460,9 @@ export class SamlService {
 	 */
 	async handleSamlLoginThroughTrustedSource(req: express.Request, binding: SamlLoginBinding) {
 		const sourceSettings = await this.getTrustedSourceLoginSettings();
-		return await this.handleSamlLogin(req, binding, undefined, sourceSettings);
+		const loginResult = await this.handleSamlLogin(req, binding, undefined, sourceSettings);
+		const ssoLoginPath: SsoLoginPath = sourceSettings ? 'trusted-source' : 'settings-fallback';
+		return { ...loginResult, ssoLoginPath };
 	}
 
 	/** The identity provider of the trusted source. Built again only when its metadata changes. */
@@ -960,7 +964,7 @@ export class SamlService {
 				`SAML response was rejected (${loggedReason}). n8n expects Entity ID ${expectedEntityId} and ACS URL ${expectedAcsUrl}`,
 				{ reason: loggedReason, expectedEntityId, expectedAcsUrl },
 			);
-			throw new AuthError(`SAML Authentication failed. Could not parse SAML response. ${reason}`);
+			throw new SamlResponseRejectedError(reason);
 		}
 		const { attributes, missingAttributes, rawAttributes } = getMappedSamlAttributesFromFlowResult(
 			parsedSamlResponse,
