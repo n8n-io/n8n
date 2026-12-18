@@ -1,0 +1,194 @@
+import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import userEvent from '@testing-library/user-event';
+import { fireEvent } from '@testing-library/vue';
+import { h } from 'vue';
+
+import LimitPolicyProjectsTable from './LimitPolicyProjectsTable.vue';
+
+const renderComponent = createComponentRenderer(LimitPolicyProjectsTable);
+
+const finance = { id: 'finance-id', name: 'Finance', icon: { type: 'icon', value: 'folder' } };
+const sales = { id: 'sales-id', name: 'Sales Automation' };
+const columns = [
+	{ key: 'executions', label: 'Executions / hard limit', align: 'end' },
+	{ key: 'assignedAt', label: 'Assigned' },
+] satisfies Array<{ key: string; label: string; align?: 'start' | 'end' }>;
+
+const cellSlot = ({ column }: { column: { key: string; label: string; align?: string } }) =>
+	h('span', `${column.key}:${column.label}:${column.align ?? ''}`);
+
+function render(props: Record<string, unknown> = {}, slots: Record<string, unknown> = {}) {
+	return renderComponent({
+		props: { rows: [finance, sales], columns, ...props },
+		slots: { cell: cellSlot, ...slots },
+	});
+}
+
+describe('LimitPolicyProjectsTable', () => {
+	it('shows a row for each project with the caller columns and the first column icon', () => {
+		const { container, getByText, getAllByText } = render();
+
+		expect(getByText('Finance')).toBeInTheDocument();
+		expect(getByText('Sales Automation')).toBeInTheDocument();
+		expect(getByText('Project')).toBeInTheDocument();
+		expect(getByText('Executions / hard limit')).toBeInTheDocument();
+		expect(getByText('Assigned')).toBeInTheDocument();
+		expect(getAllByText('executions:Executions / hard limit:end')).toHaveLength(2);
+		expect(getAllByText('assignedAt:Assigned:')).toHaveLength(2);
+
+		expect(container.querySelectorAll('[data-icon="folder"]')).toHaveLength(1);
+		const salesRow = [...container.querySelectorAll('tr')].find((row) =>
+			row.textContent?.includes('Sales Automation'),
+		);
+		expect(salesRow?.querySelector('[data-icon]')).toBeNull();
+	});
+
+	it('emits update:search on type and on clear', async () => {
+		const { container, getByPlaceholderText, emitted, rerender } = render();
+
+		await userEvent.type(getByPlaceholderText('Search projects'), 'Fin');
+
+		const searchEmits = () => emitted()['update:search'] as Array<[string]> | undefined;
+		expect(searchEmits()?.at(-1)).toEqual(['Fin']);
+
+		await rerender({ search: 'Fin' });
+
+		const input = getByPlaceholderText('Search projects');
+		const searchBox = input.closest('div')?.parentElement ?? container;
+		const clearButton = searchBox.querySelector('button') ?? container.querySelector('button');
+		expect(clearButton).not.toBeNull();
+		await fireEvent.click(clearButton!);
+
+		expect(searchEmits()?.at(-1)).toEqual(['']);
+	});
+
+	it('emits update:selected on a row checkbox click, on and off', async () => {
+		const { getByRole, emitted, rerender } = render();
+
+		await fireEvent.click(getByRole('checkbox', { name: 'Select Finance' }));
+
+		expect(emitted()['update:selected']).toEqual([[['finance-id']]]);
+
+		await rerender({ selected: ['finance-id'] });
+		await fireEvent.click(getByRole('checkbox', { name: 'Select Finance' }));
+
+		expect(emitted()['update:selected']?.at(-1)).toEqual([[]]);
+	});
+
+	it('emits update:selected on the header checkbox, all rows and none', async () => {
+		const { getByRole, emitted, rerender } = render();
+
+		await fireEvent.click(getByRole('checkbox', { name: 'Select all rows' }));
+
+		expect(emitted()['update:selected']?.at(-1)).toEqual([['finance-id', 'sales-id']]);
+
+		await rerender({ selected: ['finance-id', 'sales-id'] });
+		await fireEvent.click(getByRole('checkbox', { name: 'Select all rows' }));
+
+		expect(emitted()['update:selected']?.at(-1)).toEqual([[]]);
+	});
+
+	it('keeps a hidden selected ID when the header checkbox adds the shown rows', async () => {
+		const { getByRole, emitted } = render({
+			rows: [finance],
+			selected: ['sales-id'],
+		});
+
+		await fireEvent.click(getByRole('checkbox', { name: 'Select all rows' }));
+
+		expect(emitted()['update:selected']?.at(-1)).toEqual([['sales-id', 'finance-id']]);
+	});
+
+	it('removes only the shown rows when the header checkbox clears a mixed selection', async () => {
+		const { getByRole, emitted } = render({
+			rows: [finance],
+			selected: ['finance-id', 'sales-id'],
+		});
+
+		await fireEvent.click(getByRole('checkbox', { name: 'Select all rows' }));
+
+		expect(emitted()['update:selected']?.at(-1)).toEqual([['sales-id']]);
+	});
+
+	it('shows the selection bar only with a selection and clears it on Clear selection', async () => {
+		const { getByRole, getByTestId, queryByTestId, emitted, rerender } = render();
+
+		expect(queryByTestId('selected-items-info')).not.toBeInTheDocument();
+
+		await rerender({ selected: ['finance-id'] });
+		expect(getByTestId('selected-items-info')).toHaveTextContent('1 row selected');
+
+		await rerender({ selected: ['finance-id', 'sales-id'] });
+		expect(getByTestId('selected-items-info')).toHaveTextContent('2 rows selected');
+
+		await fireEvent.click(getByRole('button', { name: 'Clear selection' }));
+		expect(emitted()['update:selected']?.at(-1)).toEqual([[]]);
+	});
+
+	it('shows Load more when hasMore and emits load-more on click', async () => {
+		const { getByRole, emitted } = render({ hasMore: true });
+		await fireEvent.click(getByRole('button', { name: 'Load more' }));
+		expect(emitted()['load-more']).toHaveLength(1);
+	});
+
+	it('shows no Load more when hasMore is false', () => {
+		const { queryByRole } = render({ hasMore: false });
+		expect(queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+	});
+
+	it('shows the empty slot when there are no rows and the table is not loading', () => {
+		const { getByText } = render(
+			{ rows: [] },
+			{ empty: '<span>No project matches. Change the search.</span>' },
+		);
+
+		expect(getByText('No project matches. Change the search.')).toBeInTheDocument();
+	});
+
+	it('shows the loading state and not the empty slot while loading', () => {
+		const { container, queryByText } = render(
+			{ rows: [], loading: true },
+			{ empty: '<span>No project matches. Change the search.</span>' },
+		);
+
+		expect(container.querySelector('.el-skeleton')).not.toBeNull();
+		expect(queryByText('No project matches. Change the search.')).not.toBeInTheDocument();
+	});
+
+	it('passes the selected IDs to the bulk-actions slot and styles the selection bar', () => {
+		const bulkActions = ({ selectedIds }: { selectedIds: string[] }) =>
+			h('button', `Bulk ${selectedIds.join(',')}`);
+
+		const { getByRole, getByTestId, queryByText } = render(
+			{ selected: ['finance-id', 'sales-id'] },
+			{ 'bulk-actions': bulkActions },
+		);
+
+		expect(getByRole('button', { name: 'Bulk finance-id,sales-id' })).toBeInTheDocument();
+		expect(getByTestId('selected-items-info').className).toContain('selection-bar');
+
+		expect(queryByText('Bulk finance-id,sales-id')).toBeInTheDocument();
+	});
+
+	it('renders no bulk action with no selection', () => {
+		const bulkActions = ({ selectedIds }: { selectedIds: string[] }) =>
+			h('button', `Bulk ${selectedIds.join(',')}`);
+		const { queryByText } = render({}, { 'bulk-actions': bulkActions });
+		expect(queryByText(/Bulk/)).not.toBeInTheDocument();
+	});
+
+	it('shows an emoji icon beside the name and no icon glyph for it', async () => {
+		const { container, getByText, rerender } = render();
+
+		await rerender({
+			rows: [{ id: 'marketing-id', name: 'Marketing Ops', icon: { type: 'emoji', value: '📣' } }],
+		});
+
+		expect(getByText('Marketing Ops')).toBeInTheDocument();
+		expect(getByText('📣')).toBeInTheDocument();
+		expect(container.querySelector('[data-icon]')).toBeNull();
+
+		await rerender({ rows: [{ id: 'marketing-id', name: 'Marketing Ops' }] });
+		expect(container.querySelector('[data-icon]')).toBeNull();
+	});
+});
