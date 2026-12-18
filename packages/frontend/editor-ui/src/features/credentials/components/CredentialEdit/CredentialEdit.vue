@@ -29,7 +29,7 @@ import { useMessage } from '@/app/composables/useMessage';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import { useToast } from '@n8n/composables/useToast';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '../../credentials.constants';
-import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
+import { EnterpriseEditionFeature, MODAL_CANCEL, MODAL_CONFIRM } from '@/app/constants';
 import { useCredentialsStore } from '../../credentials.store';
 import { useCredentialTypesLoad } from '@/features/credentials/composables/useCredentialTypesLoad';
 import {
@@ -582,14 +582,15 @@ watch(requiredPropertiesFilled, (filled) => {
 async function beforeClose() {
 	let keepEditing = false;
 
-	if (hasUnsavedChanges.value && !isNewCredential.value) {
+	if (hasUnsavedChanges.value) {
 		const displayName = credentialType.value ? credentialType.value.displayName : '';
 		const confirmAction = await confirmModal(
 			'beforeClose1',
 			{ credentialDisplayName: displayName },
 			{ cancelButtonText: i18n.baseText(`${I18N_PREFIX}.beforeClose1.cancelButtonText`) },
 		);
-		keepEditing = confirmAction === MODAL_CONFIRM;
+		// Only the explicit Close button (the cancel action) discards changes.
+		keepEditing = confirmAction !== MODAL_CANCEL;
 	} else if (
 		credentialPermissions.value.update &&
 		isOAuthType.value &&
@@ -601,7 +602,7 @@ async function beforeClose() {
 		const confirmAction = await confirmModal('beforeClose2', undefined, {
 			cancelButtonText: i18n.baseText(`${I18N_PREFIX}.beforeClose2.cancelButtonText`),
 		});
-		keepEditing = confirmAction === MODAL_CONFIRM;
+		keepEditing = confirmAction !== MODAL_CANCEL;
 	}
 
 	if (!keepEditing) {
@@ -1680,6 +1681,7 @@ const { width } = useElementSize(credNameRef);
 			size="fit"
 			:stacked="appendToBody"
 			:show-close-button="loading"
+			:close-on-overlay-click="false"
 			:container-class="$style.dialogShell"
 			:aria-label="loading ? i18n.baseText('credentials.heading') : undefined"
 			@update:open="onDialogOpenUpdate"

@@ -28,16 +28,24 @@ class LeaseTable extends BaseRepository<Lease> {
 	}
 }
 
+/** The columns that hold the key fields of a lease, in canonical order. */
+export const LEASE_KEY_COLUMNS = ['workflowId', 'nodeId'] as const;
+
+export type LeaseKeyColumn = (typeof LEASE_KEY_COLUMNS)[number];
+
+/** The key of a stored lease, with only the fields that its kind uses. */
+export type StoredLeaseKey = Partial<Record<LeaseKeyColumn, string>>;
+
 export interface ClaimableFilter {
 	leaseKind: string;
 	claimingSessionId: string;
 	maxFailedStartAttempts: number | null;
-	excludedKeys: readonly string[];
+	excludedKeys: readonly StoredLeaseKey[];
 	handoverSeconds: number;
 }
 
 export interface ClaimableLease {
-	key: string;
+	key: StoredLeaseKey;
 	data: Record<string, unknown>;
 	failedStartAttempts: number;
 	revokedAt: Date | null;
@@ -45,7 +53,7 @@ export interface ClaimableLease {
 }
 
 export interface LeaseAssignment {
-	key: string;
+	key: StoredLeaseKey;
 	fencingToken: number;
 	failedStartAttempts: number;
 	backoffSeconds: number;
@@ -53,7 +61,7 @@ export interface LeaseAssignment {
 
 export interface LeaseHolderFence {
 	leaseKind: string;
-	key: string;
+	key: StoredLeaseKey;
 	leaseSessionId: string;
 	fencingToken: number;
 }
@@ -69,19 +77,19 @@ export type FencedTransactionLimits =
 	| { statementTimeoutMs: number; idleInTransactionTimeoutMs: number };
 
 export interface HeldLeaseToken {
-	key: string;
+	key: StoredLeaseKey;
 	fencingToken: number;
 	revoked: boolean;
 }
 
 export interface DesiredLease {
-	key: string;
+	key: StoredLeaseKey;
 	data: Record<string, unknown>;
 	dataHash: string;
 }
 
 export interface StoredLeaseDigest {
-	key: string;
+	key: StoredLeaseKey;
 	dataHash: string;
 	removed: boolean;
 	held: boolean;
@@ -89,9 +97,9 @@ export interface StoredLeaseDigest {
 }
 
 export interface LeaseRemovalResult {
-	deleted: string[];
-	marked: string[];
-	skipped: string[];
+	deleted: StoredLeaseKey[];
+	marked: StoredLeaseKey[];
+	skipped: StoredLeaseKey[];
 }
 
 const DIGEST_CHUNK_SIZE = 500;
@@ -128,6 +136,20 @@ const assertPositiveSafeInteger = (value: number, name: string) => {
 	if (!Number.isSafeInteger(value) || value <= 0) {
 		throw new UnexpectedError(`${name} must be a positive safe integer`);
 	}
+};
+
+// The key column holds the key fields as a JSON array in the order of LEASE_KEY_COLUMNS.
+const keyColumnValue = (key: StoredLeaseKey): string =>
+	JSON.stringify(LEASE_KEY_COLUMNS.map((column) => key[column] ?? null));
+
+const keyOf = (keyColumn: string): StoredLeaseKey => {
+	const values = JSON.parse(keyColumn) as Array<string | null>;
+	const key: StoredLeaseKey = {};
+	for (const [index, column] of LEASE_KEY_COLUMNS.entries()) {
+		const value = values[index];
+		if (value !== null) key[column] = value;
+	}
+	return key;
 };
 
 @Service()
@@ -181,7 +203,7 @@ export class LeaseRepository {
 		if (raw.length === 0) return [];
 		const lockedAt = parseDbTime(raw[0].lockedAt);
 		return entities.map((row) => ({
-			key: row.key,
+			key: keyOf(row.key),
 			data: row.data,
 			failedStartAttempts: row.failedStartAttempts,
 			revokedAt: row.revokedAt,
@@ -223,7 +245,9 @@ export class LeaseRepository {
 			this.whereKeyMatches(query, leaseKind, assignment.key);
 			const result = await query.execute();
 			if (result.affected !== 1) {
-				throw new UnexpectedError(`Lease ${assignment.key} of kind ${leaseKind} was not assigned`);
+				throw new UnexpectedError(
+					`Lease ${keyColumnValue(assignment.key)} of kind ${leaseKind} was not assigned`,
+				);
 			}
 		}
 	}
@@ -270,7 +294,7 @@ export class LeaseRepository {
 				.select(['l.key', 'l.removedAt', 'l.revokedAt'])
 				.where(
 					'l.leaseKind = :leaseKind AND l.key = :key AND l.leaseSessionId = :leaseSessionId AND l.fencingToken = :fencingToken',
-					fence,
+					{ ...fence, key: keyColumnValue(fence.key) },
 				);
 			// FOR NO KEY UPDATE does not wait on the FOR KEY SHARE fence checks of other transactions.
 			if (this.isPostgres) {
@@ -282,7 +306,10 @@ export class LeaseRepository {
 					.createQueryBuilder()
 					.delete()
 					.from(Lease)
-					.where('"leaseKind" = :leaseKind AND "key" = :key', fence)
+					.where('"leaseKind" = :leaseKind AND "key" = :key', {
+						leaseKind: fence.leaseKind,
+						key: keyColumnValue(fence.key),
+					})
 					.execute();
 				return true;
 			}
@@ -367,7 +394,7 @@ export class LeaseRepository {
 			.andWhere('l.leaseSessionId = :leaseSessionId', { leaseSessionId })
 			.getMany();
 		return rows.map((row) => ({
-			key: row.key,
+			key: keyOf(row.key),
 			fencingToken: row.fencingToken,
 			revoked: row.revokedAt !== null,
 		}));
@@ -381,7 +408,7 @@ export class LeaseRepository {
 			.createQueryBuilder(Lease, 'l')
 			.select('1', 'found')
 			.where('l.leaseKind = :leaseKind', { leaseKind: fence.leaseKind })
-			.andWhere('l.key = :key', { key: fence.key })
+			.andWhere('l.key = :key', { key: keyColumnValue(fence.key) })
 			.andWhere('l.leaseSessionId = :leaseSessionId', { leaseSessionId: fence.leaseSessionId })
 			.andWhere('l.fencingToken = :fencingToken', { fencingToken: fence.fencingToken })
 			.andWhere('l.revokedAt IS NULL');
@@ -446,10 +473,10 @@ export class LeaseRepository {
 	/** Returns up to `limit` keys of the kind in ascending order, starting after `afterKey`. */
 	async fetchKeysAfter(
 		leaseKind: string,
-		afterKey: string | undefined,
+		afterKey: StoredLeaseKey | undefined,
 		limit: number,
 		ctx: OperationContext,
-	): Promise<string[]> {
+	): Promise<StoredLeaseKey[]> {
 		assertPositiveSafeInteger(limit, 'limit');
 		const query = this.table
 			.managerFor(ctx)
@@ -457,21 +484,21 @@ export class LeaseRepository {
 			.select('l.key')
 			.where('l.leaseKind = :leaseKind', { leaseKind });
 		if (afterKey !== undefined) {
-			query.andWhere('l.key > :afterKey', { afterKey });
+			query.andWhere('l.key > :afterKey', { afterKey: keyColumnValue(afterKey) });
 		}
 		const rows = await query.orderBy('l.key', 'ASC').limit(limit).getMany();
-		return rows.map((row) => row.key);
+		return rows.map((row) => keyOf(row.key));
 	}
 
 	/** Returns the stored data hash, removal mark, holder presence and revoke mark of each key that has a lease row. */
 	async fetchStoredDigests(
 		leaseKind: string,
-		keys: readonly string[],
+		keys: readonly StoredLeaseKey[],
 		ctx: OperationContext,
 	): Promise<StoredLeaseDigest[]> {
 		const manager = this.table.managerFor(ctx);
 		const digests: StoredLeaseDigest[] = [];
-		for (const batch of chunk(keys, DIGEST_CHUNK_SIZE)) {
+		for (const batch of chunk(keys.map(keyColumnValue), DIGEST_CHUNK_SIZE)) {
 			const rows = await manager
 				.createQueryBuilder(Lease, 'l')
 				.select(['l.key', 'l.dataHash', 'l.removedAt', 'l.leaseSessionId', 'l.revokedAt'])
@@ -480,7 +507,7 @@ export class LeaseRepository {
 				.getMany();
 			for (const row of rows) {
 				digests.push({
-					key: row.key,
+					key: keyOf(row.key),
 					dataHash: row.dataHash,
 					removed: row.removedAt !== null,
 					held: row.leaseSessionId !== null,
@@ -509,7 +536,7 @@ export class LeaseRepository {
 						(lease) =>
 							({
 								leaseKind,
-								key: lease.key,
+								key: keyColumnValue(lease.key),
 								data: lease.data,
 								dataHash: lease.dataHash,
 							}) as QueryDeepPartialEntity<Lease>,
@@ -525,16 +552,16 @@ export class LeaseRepository {
 		leaseKind: string,
 		leases: readonly DesiredLease[],
 		ctx: OperationContext,
-	): Promise<string[]> {
+	): Promise<StoredLeaseKey[]> {
 		const manager = this.table.managerFor(ctx);
-		const updated: string[] = [];
+		const updated: StoredLeaseKey[] = [];
 		// No key column is set, so Postgres takes a no-key lock and does not wait on a holder's FOR KEY SHARE fence.
 		// A held row keeps its first revoke time, so a second change does not push the hand-over deadline back.
 		if (this.isPostgres) {
 			for (const batch of chunk(leases, REPLACE_CHUNK_SIZE)) {
 				const parameters: string[] = [leaseKind];
 				const rows = batch.map((lease) => {
-					parameters.push(lease.key, JSON.stringify(lease.data), lease.dataHash);
+					parameters.push(keyColumnValue(lease.key), JSON.stringify(lease.data), lease.dataHash);
 					const first = parameters.length - 2;
 					return `($${first}, $${first + 1}, $${first + 2})`;
 				});
@@ -554,7 +581,7 @@ export class LeaseRepository {
 					RETURNING l."key"`,
 					parameters,
 				);
-				updated.push(...returned.map((row) => row.key));
+				updated.push(...returned.map((row) => keyOf(row.key)));
 			}
 			return updated;
 		}
@@ -573,7 +600,10 @@ export class LeaseRepository {
 					revokedAt: () =>
 						`CASE WHEN "leaseSessionId" IS NULL THEN NULL ELSE COALESCE("revokedAt", ${dbStatementStartLiteral(this.isPostgres)}) END`,
 				})
-				.where('"leaseKind" = :leaseKind AND "key" = :key', { leaseKind, key: lease.key })
+				.where('"leaseKind" = :leaseKind AND "key" = :key', {
+					leaseKind,
+					key: keyColumnValue(lease.key),
+				})
 				.execute();
 			if (result.affected === 1) updated.push(lease.key);
 		}
@@ -583,11 +613,12 @@ export class LeaseRepository {
 	/** Deletes the keys nobody locks and marks the held ones removed and revoked. Returns the deleted keys, the marked keys and the keys still locked when the marking pass stops waiting. */
 	async removeOrMarkRemoved(
 		leaseKind: string,
-		keys: readonly string[],
+		storedKeys: readonly StoredLeaseKey[],
 		ctx: OperationContext,
 	): Promise<LeaseRemovalResult> {
+		const keys = storedKeys.map(keyColumnValue);
 		return await this.table.runInTransaction(ctx, async (manager) => {
-			const removal: LeaseRemovalResult = { deleted: [], marked: [], skipped: [] };
+			const removal = { deleted: [] as string[], marked: [] as string[], skipped: [] as string[] };
 			let previousLockTimeout: string | undefined;
 			if (this.isPostgres) {
 				const [{ previous }]: Array<{ previous: string }> = await manager.query(
@@ -651,7 +682,11 @@ export class LeaseRepository {
 			if (previousLockTimeout !== undefined) {
 				await manager.query("SELECT set_config('lock_timeout', $1, true)", [previousLockTimeout]);
 			}
-			return removal;
+			return {
+				deleted: removal.deleted.map(keyOf),
+				marked: removal.marked.map(keyOf),
+				skipped: removal.skipped.map(keyOf),
+			};
 		});
 	}
 
@@ -696,8 +731,15 @@ export class LeaseRepository {
 		return rows.map((row) => row.key);
 	}
 
-	private whereKeyMatches(query: UpdateQueryBuilder<Lease>, leaseKind: string, key: string) {
-		query.where('"leaseKind" = :leaseKind AND "key" = :key', { leaseKind, key });
+	private whereKeyMatches(
+		query: UpdateQueryBuilder<Lease>,
+		leaseKind: string,
+		key: StoredLeaseKey,
+	) {
+		query.where('"leaseKind" = :leaseKind AND "key" = :key', {
+			leaseKind,
+			key: keyColumnValue(key),
+		});
 	}
 
 	private whereFenceMatches(query: UpdateQueryBuilder<Lease>, fence: LeaseHolderFence) {
@@ -755,8 +797,8 @@ export class LeaseRepository {
 					: 'l.key NOT IN (SELECT value FROM json_each(:excludedKeys))',
 				{
 					excludedKeys: this.isPostgres
-						? [...filter.excludedKeys]
-						: JSON.stringify(filter.excludedKeys),
+						? filter.excludedKeys.map(keyColumnValue)
+						: JSON.stringify(filter.excludedKeys.map(keyColumnValue)),
 				},
 			);
 		}

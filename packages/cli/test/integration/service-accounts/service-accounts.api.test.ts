@@ -276,6 +276,60 @@ describe('GET /service-accounts', () => {
 		expect(response.body.data.items.map(({ id }: { id: string }) => id)).toEqual([account.id]);
 	});
 
+	describe('search', () => {
+		const namesFor = async (search: string) => {
+			const response = await testServer
+				.authAgentFor(owner)
+				.get('/service-accounts')
+				.query({ search });
+			return {
+				count: response.body.data.count,
+				names: response.body.data.items.map(({ name }: { name: string }) => name),
+			};
+		};
+
+		test('matches part of the name, in any case, and counts only the matches', async () => {
+			await createOk({ name: 'Deploy bot' });
+			await createOk({ name: 'Report bot' });
+			await createOk({ name: 'Backup' });
+
+			expect(await namesFor('BOT')).toEqual({ count: 2, names: ['Report bot', 'Deploy bot'] });
+			expect(await namesFor('deploy')).toEqual({ count: 1, names: ['Deploy bot'] });
+		});
+
+		test('matches a percent sign and an underscore literally', async () => {
+			await createOk({ name: '100% sync' });
+			await createOk({ name: 'nightly_job' });
+			await createOk({ name: 'Other' });
+
+			expect((await namesFor('%')).names).toEqual(['100% sync']);
+			expect((await namesFor('_')).names).toEqual(['nightly_job']);
+		});
+
+		test('returns nothing when no name matches', async () => {
+			await createOk({ name: 'Deploy bot' });
+
+			expect(await namesFor('missing')).toEqual({ count: 0, names: [] });
+		});
+
+		test('an empty search lists all accounts', async () => {
+			await createOk({ name: 'Deploy bot' });
+			await createOk({ name: 'Report bot' });
+
+			expect((await namesFor('  ')).count).toBe(2);
+		});
+
+		test('leaves out the accounts of agents that match', async () => {
+			await Container.get(ServiceAccountRepository).createWithPersonalProject({
+				name: 'Support bot',
+				role: GLOBAL_AGENT_ROLE,
+			});
+			await createOk({ name: 'Deploy bot' });
+
+			expect((await namesFor('bot')).names).toEqual(['Deploy bot']);
+		});
+	});
+
 	test('a member cannot list service accounts', async () => {
 		expect((await testServer.authAgentFor(member).get('/service-accounts')).statusCode).toBe(403);
 	});

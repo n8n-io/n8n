@@ -8,14 +8,15 @@ import type {
 	LeaseKindRepository,
 	LeaseRepository,
 	LeaseSessionRepository,
+	StoredLeaseKey,
 	TransactionRunner,
 } from '@n8n/db';
-import type { Lease, LeaseMetrics } from '@n8n/leases';
+import type { LeaseMetrics } from '@n8n/leases';
 
 import { backoffSeconds, jitteredRuntimeBackoffSeconds } from './claim-backoff';
-import type { LeaseTransaction } from './durable-lease.service';
 import type { FenceBound } from './fence-bound';
 import { HeldLease } from './held-lease';
+import { canonicalLeaseKey } from './lease-key';
 import type { LeaseSessionListener, SessionClock } from './lease-session-manager';
 import { track } from './promises';
 
@@ -48,7 +49,7 @@ export interface LeaseClaimerDeps {
 	};
 	fenceBound: FenceBound;
 	clock: SessionClock;
-	hold: (lease: Lease<LeaseTransaction>) => Promise<void>;
+	hold: (lease: HeldLease) => Promise<void>;
 	logger: Logger;
 	metrics: LeaseMetrics;
 }
@@ -70,7 +71,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 
 	private readonly holdersInFlight = new Set<Promise<void>>();
 
-	private readonly keysWithUnfinishedHolders = new Set<string>();
+	private readonly keysWithUnfinishedHolders = new Map<string, StoredLeaseKey>();
 
 	// Leases not yet ended; `heldLeasesByKey` keeps an aborted lease until its holder returns.
 	private heldCount = 0;
@@ -180,11 +181,11 @@ export class LeaseClaimer implements LeaseSessionListener {
 		}
 		// A read proves the state only as of its start.
 		if (session.currentSessionId === sessionId) this.lastSuccessfulCheckStartMs = readStartedMs;
-		const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+		const rowsByKey = new Map(rows.map((row) => [canonicalLeaseKey(row.key), row]));
 		for (const lease of this.heldLeasesByKey.values()) {
 			// The read can miss a lease claimed after it started, so a missing row does not prove that the lease is lost.
 			if (lease.leaseSessionId !== sessionId || lease.createdAtMs >= readStartedMs) continue;
-			const row = rowsByKey.get(lease.key);
+			const row = rowsByKey.get(canonicalLeaseKey(lease.key));
 			if (row?.fencingToken !== lease.fencingToken || row.revoked) lease.abort('lost');
 		}
 	}
@@ -314,7 +315,7 @@ export class LeaseClaimer implements LeaseSessionListener {
 			leaseKind: this.deps.kind,
 			claimingSessionId: sessionId,
 			maxFailedStartAttempts: this.deps.maxFailedStarts,
-			excludedKeys: [...this.keysWithUnfinishedHolders],
+			excludedKeys: [...this.keysWithUnfinishedHolders.values()],
 			handoverSeconds: this.deps.config.handoverSeconds,
 		};
 	}
@@ -350,8 +351,9 @@ export class LeaseClaimer implements LeaseSessionListener {
 			},
 			fenceBound: this.deps.fenceBound,
 		});
-		this.heldLeasesByKey.set(lease.key, lease);
-		this.keysWithUnfinishedHolders.add(lease.key);
+		const canonicalKey = canonicalLeaseKey(lease.key);
+		this.heldLeasesByKey.set(canonicalKey, lease);
+		this.keysWithUnfinishedHolders.set(canonicalKey, lease.key);
 		this.heldCount++;
 		track(this.holdersInFlight, this.runHolder(lease, failedStartAttempts));
 	}
@@ -428,10 +430,11 @@ export class LeaseClaimer implements LeaseSessionListener {
 			metrics.recordError(kind, 'release');
 		}
 		lease.finish();
+		const canonicalKey = canonicalLeaseKey(lease.key);
 		// Guards against a claim that returns a key whose holder has not finished.
-		if (this.heldLeasesByKey.get(lease.key) === lease) this.heldLeasesByKey.delete(lease.key);
+		if (this.heldLeasesByKey.get(canonicalKey) === lease) this.heldLeasesByKey.delete(canonicalKey);
 		// Remove the key only after the holder and its release settle, so this process never runs two holders for one key.
-		this.keysWithUnfinishedHolders.delete(lease.key);
+		this.keysWithUnfinishedHolders.delete(canonicalKey);
 	}
 
 	private leaseReady(createdAtMs: number, revokedBeforeStartMs: number | undefined): void {

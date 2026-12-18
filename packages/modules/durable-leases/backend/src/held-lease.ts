@@ -1,4 +1,4 @@
-import type { LeaseHolderFence, LeaseRepository } from '@n8n/db';
+import type { LeaseHolderFence, LeaseRepository, StoredLeaseKey } from '@n8n/db';
 import { UnexpectedError } from '@n8n/errors';
 import { LeaseEndedError } from '@n8n/leases';
 import type { Lease, LeaseEndReason } from '@n8n/leases';
@@ -11,7 +11,7 @@ const MIN_SESSION_REMAINING_MS = 1000;
 
 interface HeldLeaseArgs {
 	kind: string;
-	key: string;
+	key: StoredLeaseKey;
 	data: Record<string, unknown>;
 	fencingToken: number;
 	leaseSessionId: string;
@@ -24,10 +24,11 @@ interface HeldLeaseArgs {
 	fenceBound: FenceBound;
 }
 
-export class HeldLease implements Lease<LeaseTransaction> {
+/** A claimed lease of any kind. The provider gives it to the kind's handler as that kind's `Lease`. */
+export class HeldLease implements Omit<Lease<LeaseTransaction>, 'kind' | 'key'> {
 	readonly kind: string;
 
-	readonly key: string;
+	readonly key: StoredLeaseKey;
 
 	readonly data: Record<string, unknown>;
 
@@ -150,7 +151,7 @@ export class HeldLease implements Lease<LeaseTransaction> {
 	async isHeld(ctx: LeaseTransaction): Promise<boolean> {
 		if (ctx.trx === undefined) {
 			throw new UnexpectedError(
-				`Lease fencing for kind "${this.kind}" and key "${this.key}" needs a transaction`,
+				`Lease fencing for kind "${this.kind}" and key ${JSON.stringify(this.key)} needs a transaction`,
 			);
 		}
 		let held = false;

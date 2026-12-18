@@ -6,7 +6,7 @@ import {
 } from './errors';
 import type { LeaseProvider } from './provider';
 import { DEFAULT_LEASE_KIND_OPTIONS, MAX_LEASE_KIND_LENGTH } from './constants';
-import type { LeaseKind, LeaseKindOptions, LeaseStatus } from './types';
+import type { LeaseKey, LeaseKind, LeaseKindName, LeaseKindOptions, LeaseStatus } from './types';
 
 const LEASE_KIND_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 
@@ -18,9 +18,9 @@ function assertPositiveInteger(kind: string, option: string, value: unknown) {
 
 /** Registers lease kinds with a provider and forwards their changes to it. */
 export class LeaseService<TTransaction> {
-	private readonly acceptedKindNames = new Set<string>();
+	private readonly acceptedKindNames = new Set<LeaseKindName>();
 
-	private readonly kindNamesPendingRegistration = new Set<string>();
+	private readonly kindNamesPendingRegistration = new Set<LeaseKindName>();
 
 	constructor(private readonly provider: LeaseProvider<TTransaction>) {}
 
@@ -30,7 +30,7 @@ export class LeaseService<TTransaction> {
 	 * When the provider fails, the kind is not registered and can be registered again.
 	 * Until the provider accepts the kind, `changed`, `syncAll` and `status` treat it as unknown.
 	 */
-	async registerKind(kind: LeaseKind<TTransaction>): Promise<void> {
+	async registerKind<K extends LeaseKindName>(kind: LeaseKind<TTransaction, K>): Promise<void> {
 		const { name } = kind;
 		if (name.length > MAX_LEASE_KIND_LENGTH || !LEASE_KIND_NAME_PATTERN.test(name)) {
 			throw new InvalidLeaseKindError(name);
@@ -64,7 +64,10 @@ export class LeaseService<TTransaction> {
 	}
 
 	/** Sync the leases of a registered kind, or only those with `keys`. */
-	async changed(kind: string, keys?: readonly string[]): Promise<void> {
+	async changed<K extends LeaseKindName>(
+		kind: K,
+		keys?: ReadonlyArray<LeaseKey<K>>,
+	): Promise<void> {
 		this.assertKnown(kind);
 		if (keys === undefined) {
 			await this.provider.sync(kind);
@@ -91,12 +94,15 @@ export class LeaseService<TTransaction> {
 	}
 
 	/** The state of each of `keys` in a registered kind. */
-	async status(kind: string, keys: readonly string[]): Promise<LeaseStatus[]> {
+	async status<K extends LeaseKindName>(
+		kind: K,
+		keys: ReadonlyArray<LeaseKey<K>>,
+	): Promise<Array<LeaseStatus<K>>> {
 		this.assertKnown(kind);
 		return await this.provider.status(kind, keys);
 	}
 
-	private assertKnown(kind: string) {
+	private assertKnown(kind: LeaseKindName) {
 		if (!this.acceptedKindNames.has(kind)) throw new UnknownLeaseKindError(kind);
 	}
 }
