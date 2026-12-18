@@ -6,7 +6,7 @@ import { McpServerEventRepository } from '../database/repositories/mcp-server-ev
 
 export const EVENTS_EXTENSION_ID = 'io.modelcontextprotocol/events';
 
-const NEXT_POLL_MS = 3_000;
+const NEXT_POLL_MS = 30_000;
 // Bound both the scan for a sparse filter and the size of a response with 64 KiB payloads.
 const PAGE_SIZE = 32;
 const MAX_FILTER_VALUES = 20;

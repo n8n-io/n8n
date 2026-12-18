@@ -276,7 +276,7 @@ describe('Events of a custom MCP server', () => {
 		expect(start.result).toMatchObject({
 			events: [],
 			cursor: expect.any(String),
-			nextPollMs: 3000,
+			nextPollMs: 30000,
 			truncated: false,
 		});
 		await send('warning');
