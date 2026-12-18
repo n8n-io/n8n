@@ -81,9 +81,9 @@ describe('ExecutionRunBy', () => {
 
 			expect(container).toHaveTextContent('Started by Support Agent');
 			expect(queryByRole('link')).not.toBeInTheDocument();
-			expect(
-				getByTestId('execution-run-by-agent-icon').parentElement?.nextElementSibling,
-			).toHaveTextContent('Support Agent');
+			expect(getByTestId('execution-run-by-agent-icon').nextElementSibling).toHaveTextContent(
+				'Support Agent',
+			);
 		});
 
 		it('names a deleted agent', () => {
@@ -113,17 +113,19 @@ describe('ExecutionRunBy', () => {
 			expect(container).toHaveTextContent('Started by a deleted account');
 		});
 
-		it('stacks the requester avatar with the agent icon without changing the link name', () => {
+		it('names the person who asked the agent, and keeps the agent link', () => {
 			const runBy: RunBy = { kind: 'agent', agent: { ...agent(true).agent, requestedBy } };
 			const { container, getByRole, getByTestId, getByText } = renderComponent({
 				props: { runBy },
 			});
 
-			expect(container).toHaveTextContent('Support Agent for Alice Ng');
-			const icon = getByTestId('execution-run-by-agent-icon');
-			expect(getByRole('link', { name: 'Support Agent' })).toContainElement(icon);
-			expect(icon.parentElement).toHaveAttribute('aria-hidden', 'true');
-			expect(icon.nextElementSibling).toContainElement(getByText('AN'));
+			expect(container).toHaveTextContent('Started by Support Agent for');
+			expect(getByRole('link', { name: 'Support Agent' })).toContainElement(
+				getByTestId('execution-run-by-agent-icon'),
+			);
+			const avatar = getByText('Alice Ng').previousElementSibling;
+			expect(avatar).toHaveTextContent('AN');
+			expect(avatar).toHaveAttribute('aria-hidden', 'true');
 		});
 
 		it('names the person who asked a deleted agent', () => {
