@@ -1,4 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import { mock } from 'vitest-mock-extended';
 
 import {
@@ -8,6 +9,7 @@ import {
 } from '../gym/agent-simulation-gym';
 import { GYM_CALL_TIMEOUT_MS, GymSimulationBackend } from '../gym/gym-simulation-backend';
 import { TsAiGym } from '../gym/ts-ai-gym';
+import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import type { OpenWorldInput, SimulationWorld } from '../tool-simulation.contracts';
 
 const GENERAL = 'C01GENERAL1';
@@ -47,6 +49,16 @@ async function history(world: SimulationWorld) {
 	return (reply.body as { messages: Array<{ text: string }> }).messages.map(({ text }) => text);
 }
 
+/** A Gym backend without the LLM mock. */
+function backendOn(provider: AgentSimulationGymProvider, logger: Logger) {
+	return new GymSimulationBackend(
+		provider,
+		logger,
+		new SimulationBackendRegistry(),
+		mock<TelemetryProxy>(),
+	);
+}
+
 /** A Gym backend of one main, on its own TypeScript AI Gym. */
 function startMain() {
 	const logger = mock<Logger>();
@@ -54,7 +66,7 @@ function startMain() {
 	const gym = new TsAiGym(logger);
 	const provider = new AgentSimulationGymProvider();
 	provider.bind(gym);
-	return { gym, backend: new GymSimulationBackend(provider, logger) };
+	return { gym, backend: backendOn(provider, logger) };
 }
 
 describe('saving and restoring a Gym world', () => {
@@ -158,7 +170,7 @@ describe('saving and restoring a Gym world', () => {
 			provider.bind(gym);
 			const logger = mock<Logger>();
 			logger.scoped.mockReturnValue(logger);
-			const backend = new GymSimulationBackend(provider, logger);
+			const backend = backendOn(provider, logger);
 
 			const restoring = backend.restoreWorld('late', {});
 			const failed = expect(restoring).rejects.toThrow('did not answer in time');
@@ -182,7 +194,7 @@ describe('saving and restoring a Gym world', () => {
 		provider.bind(gym);
 		const logger = mock<Logger>();
 		logger.scoped.mockReturnValue(logger);
-		const backend = new GymSimulationBackend(provider, logger);
+		const backend = backendOn(provider, logger);
 		const world = await backend.openWorld(openInput);
 
 		await expect(backend.saveWorld(world.worldId)).resolves.toBeUndefined();
