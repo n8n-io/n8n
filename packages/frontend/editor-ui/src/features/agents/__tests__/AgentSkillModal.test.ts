@@ -2046,6 +2046,9 @@ describe('AgentSkillModal', () => {
 
 			expect(queryByTestId('agent-skill-footer-hint')).not.toBeInTheDocument();
 			expect(await findByTestId('agent-skill-description-text')).toHaveTextContent('Use for SQL');
+			expect(getByTestId('agent-skill-read-only-callout')).toHaveTextContent(
+				'settings.context.skills.readOnly',
+			);
 			expect(queryByTestId('agent-skill-description-input')).not.toBeInTheDocument();
 			expect(getSkillDetail).toHaveBeenCalledWith(expect.anything(), 'sql');
 			expect(queryByTestId('agent-skill-name-input')).not.toBeInTheDocument();

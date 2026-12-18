@@ -1964,7 +1964,10 @@ function onRemove() {
 					</template>
 				</I18nT>
 			</SkillNoticeBar>
-			<SkillNoticeBar v-else-if="data.readOnly" data-testid="agent-skill-read-only-callout">
+			<SkillNoticeBar
+				v-else-if="data.readOnly || skillAccess?.canEdit === false"
+				data-testid="agent-skill-read-only-callout"
+			>
 				{{ i18n.baseText('settings.context.skills.readOnly') }}
 			</SkillNoticeBar>
 			<SkillNoticeBar
