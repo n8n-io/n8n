@@ -247,7 +247,7 @@ describe('PersonRepository', () => {
 			const person = await createMember();
 
 			expect(await personRepository.setAnalyticsUserIdIfUnset(person.id, firstId)).toBe(firstId);
-			expect((await reloadPerson(person.id)).analyticsUserId).toBe(firstId);
+			expect(await personRepository.findAnalyticsUserId(person.id)).toBe(firstId);
 		});
 
 		it('keeps the stored id, and returns it instead of the given one', async () => {
@@ -255,7 +255,14 @@ describe('PersonRepository', () => {
 			await personRepository.setAnalyticsUserIdIfUnset(person.id, firstId);
 
 			expect(await personRepository.setAnalyticsUserIdIfUnset(person.id, secondId)).toBe(firstId);
-			expect((await reloadPerson(person.id)).analyticsUserId).toBe(firstId);
+			expect(await personRepository.findAnalyticsUserId(person.id)).toBe(firstId);
+		});
+
+		it('does not load the id with the person', async () => {
+			const person = await createMember();
+			await personRepository.setAnalyticsUserIdIfUnset(person.id, firstId);
+
+			expect(await reloadPerson(person.id)).not.toHaveProperty('analyticsUserId');
 		});
 
 		it('returns null for an id that is not a person', async () => {

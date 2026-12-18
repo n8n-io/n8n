@@ -75,7 +75,7 @@ describe('AddAnalyticsUserIdToUserTable migration', () => {
 		return await withContext(async ({ isPostgres, runQuery, tablePrefix }) => {
 			if (isPostgres) {
 				const rows: Array<{ data_type: string; is_nullable: string }> = await runQuery(
-					`SELECT data_type, is_nullable FROM information_schema.columns WHERE table_name = :table AND column_name = 'analyticsUserId'`,
+					"SELECT data_type, is_nullable FROM information_schema.columns WHERE table_name = :table AND column_name = 'analyticsUserId'",
 					{ table: `${tablePrefix}user` },
 				);
 				return rows[0] && { type: rows[0].data_type, nullable: rows[0].is_nullable === 'YES' };
