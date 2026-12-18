@@ -1,5 +1,4 @@
 import type { StepDetail, WorkflowGraph } from '@n8n/engine';
-import { WorkflowStepExecution } from '@n8n/engine';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { ExecutionLifecycleHooks, LazyPackageDirectoryLoader, WorkflowExecute } from 'n8n-core';
 import { ManualTrigger } from 'n8n-nodes-base/nodes/ManualTrigger/ManualTrigger.node';
@@ -661,16 +660,9 @@ describe('AI Agent (integration)', () => {
 		const v2RunData = toV1RunExecutionData(graph, view.steps ?? []).resultData.runData;
 		expect(v2RunData['AI Agent']?.[0]?.data?.main).toEqual(v1Items);
 	});
-	/**
-	 * All steps of the execution, spawned steps too. The API shows only the graph steps.
-	 *
-	 * TODO: When CET-1302 and CET-1303 are merged, the API shows the spawned steps.
-	 * Then read the steps from the API and remove this database read.
-	 */
+	/** All steps of the execution, graph steps and spawned steps, as the API shows them. */
 	const stepsOf = async (executionId: string) =>
-		await engine.dataSource
-			.getRepository(WorkflowStepExecution)
-			.find({ where: { executionId }, order: { createdAt: 'ASC' } });
+		(await engine.getExecution(executionId)).steps ?? [];
 
 	describe('human approval before tool use', () => {
 		/** The items of a send-and-wait webhook for a click on the approve or the deny button. */
@@ -708,9 +700,10 @@ describe('AI Agent (integration)', () => {
 			expect(resumed.locate.status).toBe(200);
 			expect(resumed.resolve?.status).toBe(200);
 
-			const { execution, view, steps } = await run.result();
-			expect(execution.status).toBe('completed');
-			expect(agentOutput(graph, view.steps)).toEqual([
+			const { view } = await run.result();
+			const steps = view.steps ?? [];
+			expect(view.status).toBe('completed');
+			expect(agentOutput(graph, steps)).toEqual([
 				[expect.objectContaining({ json: { output: 'Tool results: 4' } })],
 			]);
 			const approvalStep = steps.find((step) => step.nodeId === 'approval');
@@ -728,9 +721,10 @@ describe('AI Agent (integration)', () => {
 			const resumed = await engine.resumeFromUrl(approvalRequests[0].denyUrl, decision(false));
 			expect(resumed.resolve?.status).toBe(200);
 
-			const { execution, view, steps } = await run.result();
-			expect(execution.status).toBe('completed');
-			expect(agentOutput(graph, view.steps)).toEqual([
+			const { view } = await run.result();
+			const steps = view.steps ?? [];
+			expect(view.status).toBe('completed');
+			expect(agentOutput(graph, steps)).toEqual([
 				[
 					expect.objectContaining({
 						json: {
@@ -798,9 +792,10 @@ describe('AI Agent (integration)', () => {
 				expect(resumed.resolve?.status).toBe(200);
 			}
 
-			const { execution, view, steps } = await run.result();
-			expect(execution.status).toBe('completed');
-			expect(agentOutput(graph, view.steps)).toEqual([
+			const { view } = await run.result();
+			const steps = view.steps ?? [];
+			expect(view.status).toBe('completed');
+			expect(agentOutput(graph, steps)).toEqual([
 				[expect.objectContaining({ json: { output: 'Tool results: 4 | 6' } })],
 			]);
 			expect(steps.filter((step) => step.nodeId === 'calculator')).toEqual([
@@ -818,22 +813,24 @@ describe('AI Agent (integration)', () => {
 			const v1Requests = chatRequests.length;
 			const graph = converter.convert(workflow);
 			const v2Run = await runWorkflow(graph, [[{ json: {} }]], 'manual');
-			const v2RunData = toV1RunExecutionData(graph, v2Run.view.steps ?? []).resultData.runData;
-			return { v1Run, v1Requests, v2Run, v2RunData };
+			const v2Steps = v2Run.view.steps ?? [];
+			const v2RunData = toV1RunExecutionData(graph, v2Steps).resultData.runData;
+			const v2Calculator = v2Steps.find((step) => step.nodeId === 'calculator');
+			return { v1Run, v1Requests, v2Run, v2RunData, v2Calculator };
 		}
 
 		it('runs a nested AI Agent Tool with its own chat model and Calculator on engine v1 and engine v2 with the same AI Agent output', async () => {
 			chatScript = agentToolScript({ input: '2+2' });
 
-			const { v1Run, v1Requests, v2Run, v2RunData } = await runOnBothEngines();
+			const { v1Run, v1Requests, v2Run, v2RunData, v2Calculator } = await runOnBothEngines();
 
 			expect(v1Run.data.resultData.error).toBeUndefined();
 			const v1Items = v1Run.data.resultData.runData['AI Agent']?.[0]?.data?.main;
 			// The outer model gives this answer only after the inner agent gives the Calculator result.
 			expect(v1Items).toEqual([[expect.objectContaining({ json: { output: OUTER_ANSWER } })]]);
-			expect(v2Run.execution.status).toBe('completed');
+			expect(v2Run.view.status).toBe('completed');
 			expect(v2RunData['AI Agent']?.[0]?.data?.main).toEqual(v1Items);
-			expect(v2Run.byNode('calculator')).toMatchObject({ kind: 'spawned', status: 'completed' });
+			expect(v2Calculator).toMatchObject({ kind: 'spawned', status: 'completed' });
 			// Each engine makes the same four model calls: two outer and two inner.
 			expect(v1Requests).toBe(4);
 			expect(chatRequests.slice(v1Requests)).toEqual(chatRequests.slice(0, v1Requests));
@@ -843,16 +840,16 @@ describe('AI Agent (integration)', () => {
 			// The Calculator takes a text only, so it fails on a number.
 			chatScript = agentToolScript({ input: 22 });
 
-			const { v1Run, v1Requests, v2Run, v2RunData } = await runOnBothEngines();
+			const { v1Run, v1Requests, v2Run, v2RunData, v2Calculator } = await runOnBothEngines();
 
 			expect(v1Run.data.resultData.error).toBeUndefined();
 			const v1Items = v1Run.data.resultData.runData['AI Agent']?.[0]?.data?.main;
 			expect(v1Items).toEqual([
 				[expect.objectContaining({ json: { output: OUTER_NO_RESULT_ANSWER } })],
 			]);
-			expect(v2Run.execution.status).toBe('completed');
+			expect(v2Run.view.status).toBe('completed');
 			expect(v2RunData['AI Agent']?.[0]?.data?.main).toEqual(v1Items);
-			expect(v2Run.byNode('calculator')).toMatchObject({
+			expect(v2Calculator).toMatchObject({
 				kind: 'spawned',
 				status: 'failed',
 				error: expect.objectContaining({

@@ -20,7 +20,6 @@ import {
 	mintStepBoundResumeToken,
 	noopExecutionResponseSender,
 	SharedSecretIdentityVerifier,
-	WorkflowStepExecution,
 } from '@n8n/engine';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
@@ -246,27 +245,21 @@ export class EngineTestRuntime {
 	}
 
 	/**
-	 * Waits until `count` steps of the execution wait for a resume request, and
-	 * returns them. This reads the database, because the API shows only the
-	 * steps of graph nodes, not the spawned steps of a round, such as a tool
-	 * behind an approval node.
-	 *
-	 * TODO: When CET-1302 and CET-1303 are merged, the API shows the spawned steps.
-	 * Then use the API and remove this database read.
+	 * Waits until `count` spawned steps of the execution wait, such as an
+	 * approval node in front of a tool, and returns them. The declaring agent
+	 * step also waits, on its round, but it is a graph step, so it is not
+	 * counted.
 	 */
 	async waitForWaitingSteps(
 		executionId: string,
 		count: number,
 		timeoutMs = 10_000,
-	): Promise<WorkflowStepExecution[]> {
+	): Promise<StepDetail[]> {
 		const deadline = Date.now() + timeoutMs;
 		for (;;) {
-			const steps = await this.dataSource
-				.getRepository(WorkflowStepExecution)
-				.find({ where: { executionId }, order: { createdAt: 'ASC' } });
+			const { steps = [] } = await this.getExecution(executionId);
 			const waiting = steps.filter(
-				({ status, waitDeclaration }) =>
-					status === 'waiting' && waitDeclaration?.resumeBinding !== undefined,
+				({ kind, status }) => kind === 'spawned' && status === 'waiting',
 			);
 			if (waiting.length >= count) return waiting;
 			if (Date.now() >= deadline) {
@@ -274,7 +267,7 @@ export class EngineTestRuntime {
 					[nodeId, kind, status, error?.message].filter(Boolean).join(':'),
 				);
 				throw new Error(
-					`Execution ${executionId} has ${waiting.length} of ${count} steps that wait for a resume request after ${timeoutMs} ms. Steps: ${states.join(', ')}`,
+					`Execution ${executionId} has ${waiting.length} of ${count} spawned steps that wait after ${timeoutMs} ms. Steps: ${states.join(', ')}`,
 				);
 			}
 			await new Promise((resolve) => setTimeout(resolve, 50));
