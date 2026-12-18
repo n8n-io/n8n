@@ -366,12 +366,12 @@ describe('WorkflowExecutionsCard', () => {
 		});
 	});
 	describe('run by', () => {
-		const renderWithRunBy = (runBy?: unknown) =>
+		const renderWithRunBy = (runBy?: unknown, mode = 'trigger') =>
 			renderComponent({
 				props: {
 					execution: {
 						id: '1',
-						mode: 'trigger',
+						mode,
 						status: 'success',
 						runBy,
 					} as unknown as ExecutionSummary,
@@ -388,8 +388,17 @@ describe('WorkflowExecutionsCard', () => {
 			);
 		});
 
-		test('shows nothing when no account is recorded', () => {
-			const { queryByTestId } = renderWithRunBy(undefined);
+		test('explains the source when no account started the execution', () => {
+			const { getByTestId } = renderWithRunBy(undefined, 'webhook');
+
+			expect(getByTestId('execution-run-by-avatar')).toHaveAttribute(
+				'aria-label',
+				'An HTTP request started this execution, for example a webhook call or a form submission.',
+			);
+		});
+
+		test('shows nothing for a manual execution with no recorded account', () => {
+			const { queryByTestId } = renderWithRunBy(undefined, 'manual');
 
 			expect(queryByTestId('execution-run-by-avatar')).not.toBeInTheDocument();
 		});

@@ -3,10 +3,21 @@ import WorkflowExecutionAnnotationPanel from './WorkflowExecutionAnnotationPanel
 import WorkflowExecutionAnnotationTags from './WorkflowExecutionAnnotationTags.ee.vue';
 import ExecutionPreviewHost from './ExecutionPreviewHost.vue';
 import ExecutionRunBy from '@/features/execution/executions/components/ExecutionRunBy.vue';
+<<<<<<< HEAD
 import { useExecutionDebugging } from '../../composables/useExecutionDebugging';
 import type { IExecutionUIData } from '../../composables/useExecutionHelpers';
 import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
 import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
+=======
+import {
+	executionStarter,
+	type ExecutionStarter,
+} from '@/features/execution/executions/executionStarter';
+import { createExecutionDataId, useExecutionDataStore } from '@/app/stores/executionData.store';
+import type { IExecutionUIData } from '@/features/execution/executions/composables/useExecutionHelpers';
+import { useExecutionHelpers } from '@/features/execution/executions/composables/useExecutionHelpers';
+import type { ExecutionRetryMode } from '@/features/execution/executions/executions.types';
+>>>>>>> e39518fa6 (feat(core, editor): Show the source of an execution that no account started (no-changelog) (#47951))
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { useMessage } from '@/app/composables/useMessage';
@@ -144,9 +155,14 @@ const isAnnotationEnabled = computed(
 );
 
 // The server names who started the execution, so the header does not need the list entry.
-const runBy = computed(
-	() => useExecutionDataStore(createExecutionDataId(executionId.value)).execution?.runBy,
-);
+// `null` means no account started it: the header names the source. Other code puts
+// executions in this store without `runBy` (for example the last successful run).
+// Such an entry shows nothing, because a source label could be false for it.
+const runBy = computed<ExecutionStarter | undefined>(() => {
+	const execution = useExecutionDataStore(createExecutionDataId(executionId.value)).execution;
+	if (execution?.runBy === undefined) return undefined;
+	return executionStarter(execution.runBy ?? undefined, execution.mode);
+});
 
 const hasAnnotation = computed(
 	() =>
