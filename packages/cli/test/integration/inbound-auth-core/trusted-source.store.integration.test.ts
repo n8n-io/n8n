@@ -1086,21 +1086,33 @@ describe('TrustedSourceStore (integration)', () => {
 				);
 			});
 
-			it('refuses a delete while the SSO login is on', async () => {
-				await save();
+			it.each([
+				['on', true],
+				['off', false],
+			])('refuses a delete while the SSO login is %s', async (_, enabled) => {
+				await save({ enabled });
 				const { id } = await byIssuer();
 
 				await expect(store.delete(id)).rejects.toThrow(SsoTrustedSourceModificationError);
 				expect(await rows.findOneBy({ id })).not.toBeNull();
 			});
 
-			it('allows a delete while the SSO login is off', async () => {
-				await save({ enabled: false });
-				const { id } = await byIssuer();
+			it('allows a delete of a source after its login moved to another provider', async () => {
+				// Another surface keeps the old source after the move.
+				const old = await store.create({
+					name: 'Okta triggers',
+					issuer: SSO_ISSUER,
+					config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
+				});
+				await save();
+				await save({ issuer: 'https://other-sso.example.com' });
 
-				await store.delete(id);
+				await store.delete(old.id);
 
-				expect(await rows.findOneBy({ id })).toBeNull();
+				expect(await rows.findOneBy({ id: old.id })).toBeNull();
+				expect((await store.findSsoLoginHolder('oidc'))?.issuer).toBe(
+					'https://other-sso.example.com',
+				);
 			});
 		});
 
@@ -1214,14 +1226,17 @@ describe('TrustedSourceStore (integration)', () => {
 				expect(source.config['sso-login']?.oidc?.enabled).toBe(false);
 			});
 
-			it('keeps a source for the login when an SSO save turns it on during a delete', async () => {
-				await save({ enabled: false });
-				const { id } = await byIssuer();
+			it('keeps a source for the login when an SSO save joins the source during a delete', async () => {
+				const { id } = await store.create({
+					name: 'Okta triggers',
+					issuer: SSO_ISSUER,
+					config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
+				});
 
 				await writeInGap(
 					holdAtDecrypt,
 					async () => await store.delete(id),
-					async () => await save({ enabled: true }),
+					async () => await save(),
 				);
 
 				const holder = await byIssuer();
@@ -1371,6 +1386,18 @@ describe('TrustedSourceStore (integration)', () => {
 			expect(config['sso-login']).toEqual({
 				saml: expect.objectContaining({ enabled: true, metadata: '<md:EntityDescriptor/>' }),
 			});
+		});
+
+		it('refuses a delete of an OAuth2 source that holds the SAML login', async () => {
+			const oauth2 = await store.create({
+				name: 'Okta triggers',
+				issuer: SAML_ISSUER,
+				config: { version: 3, authentication: { type: 'oauth2' }, surfaces: { trigger: {} } },
+			});
+			await saveSaml();
+
+			await expect(store.delete(oauth2.id)).rejects.toThrow(SsoTrustedSourceModificationError);
+			expect(await rows.findOneBy({ id: oauth2.id })).not.toBeNull();
 		});
 
 		it('keeps the OIDC login and its audience when the SAML login joins the same source', async () => {

@@ -72,7 +72,7 @@ async function createSource(overrides: Record<string, unknown> = {}): Promise<{ 
 }
 
 /** A source written by the SSO settings save, which the API cannot create. */
-async function createSsoSource(): Promise<{ id: string }> {
+async function createSsoSource(enabled = true): Promise<{ id: string }> {
 	return await store.saveSsoLogin({
 		name: 'SSO (OIDC)',
 		issuer: 'https://sso.example.com',
@@ -83,7 +83,7 @@ async function createSsoSource(): Promise<{ id: string }> {
 			surfaces: { 'sso-login': { audiences: ['sso-client'] } },
 			'sso-login': {
 				oidc: {
-					enabled: true,
+					enabled,
 					discoveryEndpoint: 'https://sso.example.com/.well-known/openid-configuration',
 					clientId: 'sso-client',
 					clientSecret: 'sso-s3cret',
@@ -810,13 +810,13 @@ describe('DELETE /trusted-sources/:id', () => {
 		expect(emit).not.toHaveBeenCalledWith('trusted-source-deleted', expect.anything());
 	});
 
-	it('refuses a source that holds an enabled SSO login', async () => {
-		const { id } = await createSsoSource();
+	it('refuses a source that holds the SSO login, also while the login is off', async () => {
+		const { id } = await createSsoSource(false);
 
 		const response = await ownerAgent.delete(`/trusted-sources/${id}`);
 
 		expect(response.statusCode).toBe(400);
-		expect(response.body.message).toMatch(/Turn off the SSO login first/);
+		expect(response.body.message).toMatch(/Change the SSO settings first/);
 		expect(await rows.findOneBy({ id })).not.toBeNull();
 		expect(emit).not.toHaveBeenCalledWith('trusted-source-deleted', expect.anything());
 	});
