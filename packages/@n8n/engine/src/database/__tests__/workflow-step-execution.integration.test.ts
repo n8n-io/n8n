@@ -1021,6 +1021,31 @@ describe('workflow_step_execution table (integration)', () => {
 		},
 	);
 
+	it('TypeOrmStepStore.failWaitingStep waits out a concurrently committing cancellation and cancels the step', async () => {
+		const executionId = await createExecution();
+		const store = new TypeOrmStepStore(dataSource.getRepository(WorkflowStepExecution));
+		const { id } = await seedStep({ executionId, nodeId: 'a', iteration: 0, status: 'waiting' });
+
+		const cancellation = dataSource.createQueryRunner();
+		await cancellation.connect();
+		await cancellation.startTransaction();
+		await cancellation.query("UPDATE workflow_execution SET status = 'cancelled' WHERE id = $1", [
+			executionId,
+		]);
+
+		const fail = store.failWaitingStep(id, { name: 'Error', message: 'x' });
+		try {
+			await waitUntilQueryBlocksOnLock('FOR SHARE');
+			await cancellation.commitTransaction();
+		} finally {
+			if (cancellation.isTransactionActive) await cancellation.rollbackTransaction();
+			await cancellation.release();
+			await Promise.allSettled([fail]);
+		}
+
+		expect((await store.loadStep(id)).status).toBe('cancelled');
+	});
+
 	it.each(['queued', 'running'] as const)(
 		'TypeOrmStepStore.failWaitingStep leaves a %s step alone',
 		async (status) => {
