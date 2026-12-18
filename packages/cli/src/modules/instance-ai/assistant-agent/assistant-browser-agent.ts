@@ -3,6 +3,10 @@ import { CLOUD_BROWSER_SUMMARY_MAX_LENGTH, UNTRUSTED_CONTENT_DOCTRINE } from '@n
 
 export const ASSISTANT_BROWSER_AGENT_ID = 'assistant-browser';
 
+export function isAssistantBrowserAgent(agentId: string | null | undefined): boolean {
+	return agentId === ASSISTANT_BROWSER_AGENT_ID;
+}
+
 const ASSISTANT_BROWSER_AGENT_NAME = 'Assistant browser';
 
 /**

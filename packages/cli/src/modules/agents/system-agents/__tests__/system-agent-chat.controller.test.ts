@@ -871,8 +871,33 @@ describe('SystemAgentChatController', () => {
 				expect(cloudBrowserSessions.returnControlToAgent).toHaveBeenCalledExactlyOnceWith(
 					'child-thread-1',
 				);
-				// The user did not ask to save the login.
+				// The user did not ask to save the login, and saw no offer to save it.
 				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
+				expect(cloudBrowserSessions.reportLoginSaveDeclined).not.toHaveBeenCalled();
+			});
+
+			it('reports that the user skipped the offer to save the login, while they still have control', async () => {
+				const { controller, backgroundJobService, cloudBrowserSessions } = setup();
+				backgroundJobService.findJobOfThread.mockResolvedValue(jobWith({ status: 'suspended' }));
+				backgroundJobService.getOpenSuspension.mockResolvedValue(openSuspension('userAction'));
+
+				await controller.returnBackgroundJobCloudBrowserControl(
+					request(jobParams),
+					mock<Response>(),
+					{
+						shouldSaveLogin: false,
+					},
+				);
+
+				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
+				expect(cloudBrowserSessions.reportLoginSaveDeclined).toHaveBeenCalledWith(
+					'child-thread-1',
+					'user-1',
+				);
+				// The session can tell whether the user could save the login only while they have control.
+				expect(
+					cloudBrowserSessions.reportLoginSaveDeclined.mock.invocationCallOrder[0],
+				).toBeLessThan(cloudBrowserSessions.returnControlToAgent.mock.invocationCallOrder[0]);
 			});
 
 			it.each([
@@ -899,6 +924,7 @@ describe('SystemAgentChatController', () => {
 						'child-thread-1',
 						'user-1',
 					);
+					expect(cloudBrowserSessions.reportLoginSaveDeclined).not.toHaveBeenCalled();
 					// The session can save the login only while the user has control.
 					expect(cloudBrowserSessions.markLoginToSave.mock.invocationCallOrder[0]).toBeLessThan(
 						systemAgents.resumeBackgroundJob.mock.invocationCallOrder[0],

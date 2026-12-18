@@ -259,6 +259,8 @@ export interface ReconstructAgentRuntimeParams extends AgentRuntimeAssets {
 	attributionUserId?: string;
 	/** The thread of the turn that delegated this run. Only delegated runs have one. */
 	parentThreadId?: string;
+	/** The background job of this run. Only background runs have one. */
+	backgroundJobId?: string;
 	/**
 	 * Publisher of a production run. Used as the personal-route fallback for
 	 * production runs, including n8n Chat and Public API calls with an
@@ -1640,6 +1642,8 @@ export class AgentRuntimeReconstructionService {
 		projectId,
 		parentAgentIdForDelegation,
 		parentThreadId,
+		backgroundJobId,
+		user,
 	}: RuntimeDependencies): Promise<RuntimeHooks> {
 		const [
 			{ createCloudBrowserTools, getCloudBrowserPendingInputMessages },
@@ -1685,7 +1689,12 @@ export class AgentRuntimeReconstructionService {
 				},
 			}),
 			sessionAttribution: (threadId) =>
-				systemAgent?.cloudBrowserSessionAttribution?.({ agentId, threadId, parentThreadId }),
+				systemAgent?.cloudBrowserSessionAttribution?.({
+					agentId,
+					threadId,
+					parentThreadId,
+					backgroundJobId,
+				}),
 			isSavedLoginAllowed: async (domain) => {
 				try {
 					return (await systemAgent?.canSaveCloudBrowserLogin?.(agentId, domain)) === true;
@@ -1699,6 +1708,11 @@ export class AgentRuntimeReconstructionService {
 			},
 			reportLoginResults: async (threadId, results) =>
 				await systemAgent?.onCloudBrowserLoginsSettled?.(agentId, threadId, results),
+			onSessionEvent: (event) => {
+				if (!backgroundJobId || !user || !parentThreadId) return;
+				const job = { agentId, userId: user.id, threadId: parentThreadId, jobId: backgroundJobId };
+				systemAgent?.onCloudBrowserSessionEvent?.(job, event);
+			},
 			agentId,
 			projectId,
 			logger: this.logger,
