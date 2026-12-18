@@ -43,6 +43,7 @@ import {
 	scopeManifestToProject,
 } from './promotion-preview';
 import { PromotionEnvironmentResolver } from './promotion-environment.resolver';
+import { branchOwnedCredentialIds } from './apply-preview';
 import { ApplyPreviewService } from './apply-preview.service';
 import { PromotePreviewService } from './promote-preview.service';
 import { exportInstancePackage, type InstancePackage } from './instance-package';
@@ -180,17 +181,30 @@ export class PromotionChangeService {
 		]);
 		const branchManifest =
 			branchPackage && scopeManifestToProject(branchPackage.manifest, projectId);
-		const ownedCredentials = direction === 'promote';
-		const visibleCredentialIds = new Set(selectableCredentialIds);
+		// Apply lists the credentials that the branch holds in the project's folder, as its summary does.
+		const visibleCredentialIds = new Set(
+			direction === 'promote' || !branchPackage
+				? selectableCredentialIds
+				: branchOwnedCredentialIds(
+						branchPackage.inventory,
+						projectId,
+						await this.credentialSelection.findUnreadableOwnedIds(user, projectId),
+					),
+		);
 		const branchIndex = indexSide(
-			{ manifest: branchManifest, blobByPath: new Map(), ownedCredentials, visibleCredentialIds },
+			{
+				manifest: branchManifest,
+				blobByPath: new Map(),
+				ownedCredentials: true,
+				visibleCredentialIds,
+			},
 			projectId,
 		);
 		const instanceIndex = indexSide(
 			{
 				manifest: instance.manifest,
 				blobByPath: blobsByPath(instance.files),
-				ownedCredentials,
+				ownedCredentials: direction === 'promote',
 				visibleCredentialIds,
 			},
 			projectId,
