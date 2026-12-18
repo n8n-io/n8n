@@ -6543,6 +6543,7 @@
 	"settings.serviceAccounts.secrets.status.expired": "Expired",
 	"settings.serviceAccounts.secrets.status.revoked": "Revoked",
 	"settings.serviceAccounts.secrets.never": "Never",
+	"settings.serviceAccounts.secrets.createdBy": "by {name}",
 	"settings.serviceAccounts.secrets.revoke": "Revoke",
 	"settings.serviceAccounts.secrets.revoke.label": "Revoke {name}",
 	"settings.serviceAccounts.secrets.revokeDialog.title": "Revoke client secret?",

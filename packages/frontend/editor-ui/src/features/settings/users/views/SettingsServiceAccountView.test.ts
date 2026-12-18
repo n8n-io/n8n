@@ -433,6 +433,13 @@ describe('SettingsServiceAccountView', () => {
 		expect(screen.queryByTestId('service-account-disabled-notice')).not.toBeInTheDocument();
 	});
 
+	it('shows the client ID next to the secrets, without a second title', async () => {
+		renderComponent();
+
+		expect(await screen.findByTestId('client-secrets-client-id')).toBeInTheDocument();
+		expect(screen.queryByRole('heading', { name: 'Client secrets' })).not.toBeInTheDocument();
+	});
+
 	it('shows an error when the account cannot load', async () => {
 		api.getServiceAccount.mockRejectedValue(new Error('not found'));
 

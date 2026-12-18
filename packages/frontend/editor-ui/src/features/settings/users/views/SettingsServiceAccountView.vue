@@ -13,6 +13,7 @@ import {
 	N8nBadge,
 	N8nButton,
 	N8nCallout,
+	N8nCopyInput,
 	N8nEmptyState,
 	N8nIcon,
 	N8nSettingsLayout,
@@ -254,11 +255,23 @@ onMounted(load);
 				/>
 			</div>
 
-			<N8nSettingsSection
-				v-if="activeTab === 'secrets'"
-				:title="i18n.baseText('settings.serviceAccounts.secrets.title')"
-			>
+			<!-- No section title: the tab already names the section. -->
+			<N8nSettingsSection v-if="activeTab === 'secrets'">
 				<div :class="$style.toolbar">
+					<!-- The client ID is next to the secrets, because an integration needs both. -->
+					<div v-if="account.clientId" :class="$style.clientId">
+						<N8nText color="text-dark">{{
+							i18n.baseText('settings.serviceAccounts.secrets.clientId')
+						}}</N8nText>
+						<N8nCopyInput
+							:value="account.clientId"
+							:label="i18n.baseText('settings.serviceAccounts.secrets.clientId')"
+							:copy-label="i18n.baseText('settings.serviceAccounts.createDialog.copy')"
+							:copied-label="i18n.baseText('settings.serviceAccounts.createDialog.copied')"
+							:class="$style.clientIdInput"
+							data-test-id="client-secrets-client-id"
+						/>
+					</div>
 					<div :class="$style.counter">
 						<N8nText step="xs" color="text-base" role="status" data-test-id="client-secrets-count">
 							{{
@@ -389,9 +402,19 @@ onMounted(load);
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	justify-content: flex-end;
+	justify-content: space-between;
 	gap: var(--spacing--sm);
 	margin-bottom: var(--spacing--sm);
+}
+
+.clientId {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--sm);
+}
+
+.clientIdInput {
+	width: 360px;
 }
 
 .column {
@@ -408,5 +431,7 @@ onMounted(load);
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--sm);
+	/* Stays on the right, also without a client ID. */
+	margin-inline-start: auto;
 }
 </style>
