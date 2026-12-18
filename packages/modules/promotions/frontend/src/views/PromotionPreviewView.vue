@@ -353,6 +353,18 @@ const submitBlockedReason = computed(() => {
 			: 'promotions.preview.submit.blocked',
 	);
 });
+// Users cannot select a blocked workflow, so a selection without one shows no reason above. This
+// count then shows a notice with the way to the Issues tab. Promote has no such list in the tab.
+const unselectableWorkflows = computed(() => {
+	const resources = graph.value?.resources;
+	if (!resources || props.direction !== 'apply' || isInstance.value || submitBlockedReason.value) {
+		return 0;
+	}
+	return [...blockers.value.blocked].filter((key) => {
+		const resource = resources.get(key);
+		return !!resource && resource.change !== 'unchanged' && !selection.selected.value.has(key);
+	}).length;
+});
 const actionableChanges = computed(() => {
 	if (!graph.value || scopedCheck.value?.movedFolders.length) return 0;
 	if (isInstance.value) return totalChanges.value;
@@ -679,6 +691,24 @@ const treeResizer = useResizablePanel({
 						</template>
 					</N8nCallout>
 					<N8nCallout
+						v-else-if="unselectableWorkflows > 0 && showBlockersTab"
+						theme="warning"
+						slim
+						data-test-id="promotion-preview-blocked-changes"
+					>
+						{{
+							i18n.baseText('promotions.preview.blockedChanges', {
+								adjustToNumber: unselectableWorkflows,
+								interpolate: { count: String(unselectableWorkflows) },
+							})
+						}}
+						<template #trailingContent>
+							<N8nButton variant="outline" size="small" @click="showBlockers">
+								{{ i18n.baseText('promotions.preview.card.viewBlockers') }}
+							</N8nButton>
+						</template>
+					</N8nCallout>
+					<N8nCallout
 						v-if="refreshFailed"
 						theme="warning"
 						slim
@@ -714,6 +744,7 @@ const treeResizer = useResizablePanel({
 						@inspect="inspect"
 						@toggle="selection.toggle"
 						@toggle-container="selection.toggleAllInside"
+						@show-blockers="showBlockers"
 					/>
 				</section>
 			</div>

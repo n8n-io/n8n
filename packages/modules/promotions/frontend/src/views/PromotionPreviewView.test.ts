@@ -318,16 +318,30 @@ describe('PromotionPreviewView', () => {
 			dependencies: [],
 		});
 
-		const { getByTestId, findByRole, queryByTestId, queryByText } = await renderApply();
+		const { getAllByTestId, getByRole, getByTestId, findByRole, queryByTestId, queryByText } =
+			await renderApply();
 		const submit = getByTestId('promotion-preview-submit');
 		expect(submit).toHaveAttribute('aria-disabled', 'true');
 		expect(queryByTestId('promotion-preview-submit-blocked')).not.toBeInTheDocument();
+		// No selection holds a blocked workflow, so this notice is the visible way to the issues.
+		const notice = getByTestId('promotion-preview-blocked-changes');
+		expect(notice).toHaveTextContent(
+			"2 workflows have issues, so you can't select them. Resolve the issues to apply them.",
+		);
+		await userEvent.click(within(notice).getByRole('button', { name: 'View issues' }));
+		expect(getByRole('tab', { name: /Issues/ })).toHaveAttribute('aria-selected', 'true');
+
+		await userEvent.click(getByRole('tab', { name: /Changes/ }));
+		await userEvent.click(
+			card(getAllByTestId, 'workflow:w1').getByTestId('promotion-preview-card-blocker'),
+		);
+		expect(getByRole('tab', { name: /Issues/ })).toHaveAttribute('aria-selected', 'true');
 
 		await userEvent.hover(submit);
 		const tooltip = await findByRole('tooltip', { hidden: true });
-		expect(tooltip).toHaveTextContent('Resolve the blockers to apply the changes.');
+		expect(tooltip).toHaveTextContent('Resolve the issues to apply the changes.');
 		expect(submit).toHaveAttribute('aria-describedby', tooltip.id);
-		expect(submit).toHaveAccessibleDescription('Resolve the blockers to apply the changes.');
+		expect(submit).toHaveAccessibleDescription('Resolve the issues to apply the changes.');
 		expect(queryByText('Select at least one change to apply.')).not.toBeInTheDocument();
 	});
 
@@ -2102,8 +2116,10 @@ describe('PromotionPreviewView', () => {
 		};
 
 		it('should show the page as before when nothing is missing', async () => {
-			const { getAllByRole, getByRole, getByTestId, queryAllByTestId } = await renderApply();
+			const { getAllByRole, getByRole, getByTestId, queryAllByTestId, queryByTestId } =
+				await renderApply();
 
+			expect(queryByTestId('promotion-preview-blocked-changes')).not.toBeInTheDocument();
 			expect(getAllByRole('tab').map((tab) => tab.textContent?.trim())).toEqual([
 				expect.stringMatching(/^Changes\s*\d+$/),
 				expect.stringMatching(/^Issues\s*0$/),
@@ -3409,7 +3425,7 @@ describe('PromotionPreviewView', () => {
 			await userEvent.hover(getByTestId('promotion-preview-submit'));
 
 			expect(
-				(await findAllByText('Resolve the blockers to apply the changes.')).length,
+				(await findAllByText('Resolve the issues to apply the changes.')).length,
 			).toBeGreaterThan(0);
 		});
 
