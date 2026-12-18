@@ -19,6 +19,8 @@ interface Tokens {
 	output: number;
 	cacheRead?: number;
 	cacheWrite?: number;
+	/** The part of the output that the model used to reason. */
+	reasoning?: number;
 }
 
 /** The models that this function returned, so that a model is never wrapped twice. */
@@ -67,6 +69,7 @@ export function withModelUsageReporting(
 				outputTokens: tokens.output,
 				cacheReadTokens: tokens.cacheRead,
 				cacheWriteTokens: tokens.cacheWrite,
+				reasoningTokens: tokens.reasoning,
 				startedAt,
 				finishedAt: new Date(),
 				capturedBy: 'ai-sdk',
@@ -91,6 +94,7 @@ export function withModelUsageReporting(
 				output: usage.outputTokens.total ?? 0,
 				cacheRead: usage.inputTokens.cacheRead,
 				cacheWrite: usage.inputTokens.cacheWrite,
+				reasoning: usage.outputTokens.reasoning,
 			},
 			modelId,
 			responseId,

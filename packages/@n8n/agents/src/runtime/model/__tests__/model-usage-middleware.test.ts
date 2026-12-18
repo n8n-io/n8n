@@ -98,6 +98,28 @@ describe('withModelUsageReporting', () => {
 		]);
 	});
 
+	it('reports the reasoning tokens of a generated and of a streamed call', async () => {
+		const withReasoning: CallUsage = {
+			...usage,
+			outputTokens: { total: 47, text: 7, reasoning: 40 },
+		};
+
+		await generateText({
+			model: withModelUsageReporting(mockModel(withReasoning)),
+			prompt: 'hi',
+		});
+		const result = streamText({
+			model: withModelUsageReporting(mockModel(withReasoning)),
+			prompt: 'hi',
+		});
+		await result.consumeStream();
+
+		expect(records).toEqual([
+			expect.objectContaining({ outputTokens: 47, reasoningTokens: 40 }),
+			expect.objectContaining({ outputTokens: 47, reasoningTokens: 40 }),
+		]);
+	});
+
 	it('gives the record the context of the call scope', async () => {
 		const context = { callerType: 'agent' as const, agentId: 'agent-1', threadId: 'thread-1' };
 
