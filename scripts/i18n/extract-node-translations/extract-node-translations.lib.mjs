@@ -6,6 +6,10 @@ const TOOL_SUFFIX = 'Tool';
 const MAX_SIMILAR_NODE_TYPES = 3;
 const MAX_SIMILAR_DISTANCE = 3;
 
+// The constants below copy the key rules of packages/cli/src/services/locales/node-translations.ts.
+// The script runs from a checkout without a build, so it cannot import the TypeScript reader.
+// Keep these rules the same as the reader.
+
 const PARAMETER_TEXT_FIELDS = ['description', 'placeholder', 'hint'];
 const OPTION_TEXT_FIELDS = ['description', 'action'];
 const BUTTON_TEXT_FIELDS = ['multipleValueButtonText', 'addOptionalFieldButtonText'];

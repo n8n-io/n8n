@@ -2,7 +2,7 @@
 
 `extract-node-translations.mjs` reads the node types and the credential types of an n8n instance.
 It writes one JSON file for each node type and each credential type. Each file has the translation
-keys. The values are the English text. Translate the values in a language folder.
+keys. The values are the English text.
 
 ## Get the input files
 
@@ -42,12 +42,10 @@ You need Node.js 24 or later and Git.
 
 | Option | Purpose |
 |---|---|
-| `--nodes` | The `nodes.json` file. Required |
-| `--credentials` | The `credentials.json` file. Required |
+| `--nodes` | The path to the `nodes.json` file. Required |
+| `--credentials` | The path to the `credentials.json` file. Required |
 | `--node` | A node type to write. Repeat the option for more node types. Without the option, the script writes every node type that is not a tool variant |
-| `--output` | The folder to write. Required |
-
-The script uses the key rules of the checkout. Use the checkout of your instance version.
+| `--output` | The path to the folder to write. The script creates the folder if it does not exist. Required |
 
 ## Output
 
@@ -85,7 +83,11 @@ The script writes these lines to stderr:
    folder is in `N8N_LOCALES_DIR`, for example `<N8N_LOCALES_DIR>/es/`.
 2. Translate the values. Do not change the keys.
 3. For a value that is an object, translate each value. Keep each key. Each key is the English text.
-4. Keep `{{ ... }}` as it is.
+4. Keep these parts as they are:
+   - Each expression in `{{ ... }}`, for example `{{ $json.id }}`.
+   - Each HTML tag with its attributes, for example `<a href="..." target="_blank">` and `</a>`.
+
+   Translate all other text. This includes the text between an opening tag and its closing tag.
 5. An empty value shows the English text.
 6. A key that you delete shows the English text.
 
@@ -94,7 +96,6 @@ default name is not the same as the node name.
 
 ## Limits
 
-- A trigger node is a separate node type. Add its node type with `--node` to write its file.
 - A tool variant is a copy of a node for AI agents, for example `n8n-nodes-base.gmailTool`. A tool
   variant stays in English.
 - The script overwrites the files that have the same name in the output folder.
