@@ -15,6 +15,10 @@ vi.mock('../../../../v2/transport', async () => {
 });
 
 describe('test GoogleDriveV2: folder deleteFolder', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
 	it('should be called with PATCH', async () => {
 		const nodeParameters = {
 			resource: 'folder',
@@ -59,7 +63,33 @@ describe('test GoogleDriveV2: folder deleteFolder', () => {
 
 		await deleteFolder.execute.call(fakeExecuteFunction, 0);
 
-		expect(transport.googleApiRequest).toHaveBeenCalledWith(
+		expect(transport.googleApiRequest).toHaveBeenCalledTimes(1);
+		expect(transport.googleApiRequest).toHaveBeenLastCalledWith(
+			'DELETE',
+			requestPath`/drive/v3/files/folderIDxxxxxx`,
+			undefined,
+			{ supportsAllDrives: true },
+		);
+	});
+
+	it('should trim surrounding whitespace from folder ID', async () => {
+		const nodeParameters = {
+			resource: 'folder',
+			operation: 'deleteFolder',
+			folderNoRootId: {
+				__rl: true,
+				value: 'folderIDxxxxxx ',
+				mode: 'id',
+			},
+			options: { deletePermanently: true },
+		};
+
+		const fakeExecuteFunction = createMockExecuteFunction(nodeParameters, driveNode);
+
+		await deleteFolder.execute.call(fakeExecuteFunction, 0);
+
+		expect(transport.googleApiRequest).toHaveBeenCalledTimes(1);
+		expect(transport.googleApiRequest).toHaveBeenLastCalledWith(
 			'DELETE',
 			requestPath`/drive/v3/files/folderIDxxxxxx`,
 			undefined,

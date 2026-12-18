@@ -62,4 +62,25 @@ describe('test GoogleDriveV2: drive get', () => {
 			'/drive/v3/drives/team%2Fdrive%3Fx=1',
 		);
 	});
+
+	it('should trim surrounding whitespace from drive ID', async () => {
+		const nodeParameters = {
+			resource: 'drive',
+			operation: 'get',
+			driveId: {
+				__rl: true,
+				value: ' driveIDxxxxxx ',
+				mode: 'id',
+			},
+			options: {},
+		};
+
+		const fakeExecuteFunction = createMockExecuteFunction(nodeParameters, driveNode);
+
+		await get.execute.call(fakeExecuteFunction, 0);
+
+		expect(vi.mocked(transport.googleApiRequest).mock.lastCall?.[1].toString()).toBe(
+			'/drive/v3/drives/driveIDxxxxxx',
+		);
+	});
 });

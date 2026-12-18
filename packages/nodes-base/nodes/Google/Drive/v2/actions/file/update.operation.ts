@@ -10,6 +10,7 @@ import { updateDisplayOptions } from '@utils/utilities';
 
 import {
 	getItemBinaryData,
+	getResourceId,
 	prepareQueryString,
 	setFileProperties,
 	setUpdateCommonParams,
@@ -161,9 +162,7 @@ const displayOptions = {
 export const description = updateDisplayOptions(displayOptions, properties);
 
 export async function execute(this: IExecuteFunctions, i: number): Promise<INodeExecutionData[]> {
-	const fileId = this.getNodeParameter('fileId', i, undefined, {
-		extractValue: true,
-	}) as string;
+	const fileId = getResourceId.call(this, 'fileId', i);
 
 	const changeFileContent = this.getNodeParameter('changeFileContent', i, false) as boolean;
 
