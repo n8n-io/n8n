@@ -143,6 +143,23 @@ describe('ModelUsageView', () => {
 		expect(requestedDays()).toBe(7);
 	});
 
+	it('keeps the error of a newer range when an older range answers later', async () => {
+		let answerFirst!: (value: ModelUsageSummaryResponse) => void;
+		vi.mocked(getModelUsageSummary)
+			.mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+			.mockRejectedValueOnce(new Error('down'));
+		const { getByTestId } = renderView();
+
+		await fireEvent.update(getByTestId('model-usage-range'), '7');
+		await waitAllPromises();
+		expect(getByTestId('model-usage-error')).toBeInTheDocument();
+
+		answerFirst(summary(3));
+		await waitAllPromises();
+
+		expect(getByTestId('model-usage-error')).toBeInTheDocument();
+	});
+
 	it('shows the summary when a retry loads it but its calls fail', async () => {
 		vi.mocked(getModelUsageSummary).mockRejectedValueOnce(new Error('down'));
 		const { getByTestId, getByRole, queryByTestId } = renderView();

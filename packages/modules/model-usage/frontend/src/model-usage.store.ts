@@ -52,9 +52,10 @@ export const useModelUsageStore = defineStore('modelUsage', () => {
 	/**
 	 * Loads the summary and the first page of calls of the last `days` days. The range changes
 	 * only when its summary loads, so the page never shows two ranges. A calls page that fails
-	 * empties the table and keeps the summary.
+	 * empties the table and keeps the summary. Returns false when a newer range took its place, so
+	 * its response was not applied.
 	 */
-	async function loadRange(days = rangeDays.value) {
+	async function loadRange(days = rangeDays.value): Promise<boolean> {
 		const request = ++rangeRequest;
 		const pageRequest = ++callsRequest;
 		const nextRange = lastDays(days);
@@ -67,20 +68,21 @@ export const useModelUsageStore = defineStore('modelUsage', () => {
 		]);
 		const latestPage = pageRequest === callsRequest;
 		if (latestPage) callsLoading.value = false;
-		if (request !== rangeRequest) return;
+		if (request !== rangeRequest) return false;
 		loading.value = false;
 		if (summaryResult.status === 'rejected') throw summaryResult.reason;
 
 		rangeDays.value = days;
 		range.value = nextRange;
 		summary.value = summaryResult.value;
-		if (!latestPage) return;
+		if (!latestPage) return true;
 		callsPage.value = page;
 		if (callsResult.status === 'rejected') {
 			calls.value = { count: 0, items: [] };
 			throw callsResult.reason;
 		}
 		calls.value = callsResult.value;
+		return true;
 	}
 
 	/**

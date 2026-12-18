@@ -73,8 +73,8 @@ const loadFailed = ref(false);
 async function loadRange(days: number) {
 	selectedDays.value = days;
 	try {
-		await store.loadRange(days);
-		loadFailed.value = false;
+		// A late answer of an older range changes nothing, also not the error of a newer one.
+		if (await store.loadRange(days)) loadFailed.value = false;
 	} catch (error) {
 		// Without a summary, the page has nothing to show. With one, the summary of the new range
 		// loaded and only its calls failed, or the old range stays and the select goes back to it.
