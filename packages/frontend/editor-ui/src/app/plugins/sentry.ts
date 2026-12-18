@@ -36,6 +36,8 @@ const HOST_REDACTION_OPTIONS: RedactionOptions = {
 };
 
 const ignoredErrors = [
+	// A 5xx status takes precedence: ECONNREFUSED can mean n8n could not reach another service.
+	// Keep these patterns for errors without a status and events without an original exception.
 	{ instanceof: ResponseError, message: /ECONNREFUSED/ },
 	{ instanceof: ResponseError, message: "Can't connect to n8n." },
 	{ instanceof: ResponseError, message: 'Unauthorized' },
