@@ -44,16 +44,16 @@ export function findSubNodeReasons(
 
 function findRootReasons(node: INode): EngineV2Reason[] {
 	if (node.type !== AI_AGENT_NODE_TYPE) return [];
-	return agentVersionReasons(node, 'an AI Agent node');
+	return agentVersionReasons(node);
 }
 
-function agentVersionReasons(node: INode, what: string): EngineV2Reason[] {
+function agentVersionReasons(node: INode): EngineV2Reason[] {
 	if (node.typeVersion >= MIN_AI_AGENT_VERSION) return [];
 	return [
 		temporaryReason(
 			node,
 			'AI_AGENT_VERSION',
-			`it is ${what} of version ${node.typeVersion}, and engine v2 runs only version ${MIN_AI_AGENT_VERSION} or later`,
+			`it is an AI Agent node of version ${node.typeVersion}, and engine v2 runs only version ${MIN_AI_AGENT_VERSION} or later`,
 		),
 	];
 }
@@ -110,7 +110,7 @@ function findLinkReasons(link: SubNodeLink): EngineV2Reason[] {
 	}
 
 	if (subNode.type === AGENT_TOOL_NODE_TYPE) {
-		reasons.push(...agentVersionReasons(subNode, 'an AI Agent Tool node'));
+		reasons.push(...agentVersionReasons(subNode));
 	}
 
 	const denial = findSubNodeDenial(subNode.type, connectionType);
