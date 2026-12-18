@@ -3,7 +3,12 @@ import { mock } from 'vitest-mock-extended';
 import { AgentTurnGate } from '../queue/agent-turn-gate.service';
 import type { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
 import type { AgentTurnQueue } from '../queue/agent-turn-queue.service';
-import type { AgentWebhookRespondRequest } from '../queue/agent-turn-request.types';
+import type {
+	AgentAppChatRequest,
+	AgentTaskRunRequest,
+	AgentWakeRequest,
+	AgentWebhookRespondRequest,
+} from '../queue/agent-turn-request.types';
 import { type AgentTurnEntry, AgentTurnNotAdmittedError } from '../queue/agent-turn-runner';
 import { QueuedTurnRunner } from '../queue/queued-turn-runner';
 import { fakeStreamChannel } from './test-utils/stream-channel';
@@ -15,6 +20,8 @@ const webhook: AgentWebhookRespondRequest = {
 	input: 'Hi',
 	approvalBaseUrl: 'https://n8n.example.com/agent-webhook/agent-1',
 };
+
+const wake = () => mock<AgentWakeRequest>({ kind: 'wake' });
 
 function setup(
 	options: { queueFull?: boolean | (() => Promise<boolean>); turnQueue?: AgentTurnQueue } = {},
@@ -66,14 +73,17 @@ describe('QueuedTurnRunner', () => {
 		handlers.handle('app-chat', {
 			mode: 'stream',
 			run: async (_request, { send }) => {
-				send({ type: 'text-delta', delta: 'a' } as never);
-				send({ type: 'text-delta', delta: 'b' } as never);
+				send({ type: 'text-delta', id: 'text-1', delta: 'a' });
+				send({ type: 'text-delta', id: 'text-1', delta: 'b' });
 			},
 			onError: () => {},
 		});
 		const { entries, ended } = await follow(queued, 'turn-1');
 
-		await queued.start({ turnId: 'turn-1', payload: { kind: 'app-chat' } as never });
+		await queued.start({
+			turnId: 'turn-1',
+			payload: mock<AgentAppChatRequest>({ kind: 'app-chat' }),
+		});
 		await ended;
 
 		expect(entries.map((entry) => entry.sequence)).toEqual([1, 2, 3]);
@@ -98,7 +108,7 @@ describe('QueuedTurnRunner', () => {
 		const run = vi.fn(async () => {});
 		handlers.handle('wake', { mode: 'detached', run });
 
-		await queued.start({ turnId: 'turn-1', payload: { kind: 'wake' } as never, mustRun: true });
+		await queued.start({ turnId: 'turn-1', payload: wake(), mustRun: true });
 		await queued.whenIdle();
 		await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
 	});
@@ -280,11 +290,9 @@ describe('QueuedTurnRunner', () => {
 		const { queued, rows, listening } = setup({ turnQueue });
 
 		let done = false;
-		const started = queued
-			.start({ turnId: 'turn-1', payload: { kind: 'wake' } as never, mustRun: true })
-			.then(() => {
-				done = true;
-			});
+		const started = queued.start({ turnId: 'turn-1', payload: wake(), mustRun: true }).then(() => {
+			done = true;
+		});
 		await vi.advanceTimersByTimeAsync(QueuedTurnRunner.MUST_RUN_RECHECK_MS - 1);
 		expect(done).toBe(false);
 		await vi.advanceTimersByTimeAsync(1);
@@ -304,7 +312,7 @@ describe('QueuedTurnRunner', () => {
 
 		const started = queued.start({
 			turnId: 'turn-1',
-			payload: { kind: 'wake' } as never,
+			payload: wake(),
 			mustRun: true,
 		});
 		await vi.advanceTimersByTimeAsync(0);
@@ -362,7 +370,7 @@ describe('QueuedTurnRunner', () => {
 
 		let outcome: unknown;
 		const started = queued
-			.start({ turnId: 'turn-1', payload: { kind: 'task-run' } as never })
+			.start({ turnId: 'turn-1', payload: mock<AgentTaskRunRequest>({ kind: 'task-run' }) })
 			.catch((error: unknown) => {
 				outcome = error;
 			});
