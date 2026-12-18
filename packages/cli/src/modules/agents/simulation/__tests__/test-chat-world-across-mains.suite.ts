@@ -1163,6 +1163,25 @@ export function describeTestChatAcrossMains(
 				expect(lostReasons(mainB)).toEqual(['world_restore_failed']);
 			});
 
+			it('tells the user when this main cannot restore the world that another main saved after this main had no world', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				// The first turn opens no world on main A, so main A keeps a session without a world.
+				vi.spyOn(mainA.backend, 'openWorld').mockRejectedValueOnce(new Error('Gym not loaded'));
+				const first = await startTurn(mainA, testChatId);
+				expect(first.worldId).toBeUndefined();
+				await turn(mainB, testChatId, 'Send_Slack');
+				vi.spyOn(mainA.backend, 'restoreWorld').mockRejectedValue(new Error('Gym not loaded'));
+
+				const read = await turn(mainA, testChatId, 'Read_Slack');
+
+				expect(read.session.worldId).toBeDefined();
+				expect(detailOf(read.session, read.toolCallId)).toBe(
+					LOST_WORLD_DETAILS.world_restore_failed,
+				);
+				expect(lostReasons(mainA)).toEqual(['world_restore_failed']);
+			});
+
 			it('tells the user that the store does not answer when it fails on a later restore attempt', async () => {
 				let loads = 0;
 				/** A newer world seems to be saved during each restore, so main B loads again. */

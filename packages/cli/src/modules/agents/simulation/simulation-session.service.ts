@@ -428,12 +428,13 @@ export class SimulationSessionService {
 	): Promise<WorldLostReason | undefined> {
 		// A reset that the user asked for starts a new world on purpose.
 		if (this.wasReset(owner, seenReset)) return undefined;
-		// A session without a world keeps the reason of the turn that lost the world, if any.
-		if (worldless) return worldless.lostWorld;
 		// Only a world with state is saved. A saved world that this main could not restore held
 		// state, also when the backend of this main keeps no state now, as a Gym that did not load
 		// and has no LLM mock that saves its worlds.
 		const savedWorldLost = restored?.lost === 'world_restore_failed';
+		// A session without a world keeps the reason of the turn that lost the world, if any.
+		// Another main can have saved a world since then, so a failed restore of it comes first.
+		if (worldless && !savedWorldLost) return worldless.lostWorld;
 		if (!savedWorldLost && !(await this.keepsWorldState(this.backendFor(choice)))) {
 			return undefined;
 		}
