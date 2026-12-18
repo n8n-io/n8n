@@ -29,6 +29,7 @@ import {
 	hashAgentSandboxPrincipal,
 } from '../../agent-sandbox-principal';
 import { AgentBackgroundJobService } from '../../background/agent-background-job.service';
+import { runNested, turnDepth } from '../../queue/agent-turn-nesting';
 import { withSkillWorkflowTools } from '../../utils/skill-workflow-tools';
 import { InstrumentedRunUnsupportedError } from '../instrumented-run-guard';
 import {
@@ -99,6 +100,28 @@ describe('executeWorkflow → execution classification', () => {
 			expect(
 				runData.executionData?.executionData?.nodeExecutionStack[0].data.main[0]?.[0]?.json,
 			).toEqual({ value: 1 });
+		},
+	);
+
+	it.each([
+		{ detached: false, depth: 2 },
+		{ detached: true, depth: 0 },
+	])(
+		'runs the sub-workflow of a turn at depth $depth when detached is $detached',
+		async ({ detached, depth }) => {
+			let depthInRun: number | undefined;
+			const run = vi.fn().mockImplementation(async () => {
+				depthInRun = turnDepth();
+				return 'exec-1';
+			});
+
+			// The caller already runs in a workflow tool of an agent turn.
+			await runNested(
+				async () =>
+					await executeWorkflow(workflow, triggerNode, {}, { ...buildContext(run), detached }),
+			);
+
+			expect(depthInRun).toBe(depth);
 		},
 	);
 

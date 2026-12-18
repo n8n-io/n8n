@@ -11,14 +11,14 @@ import {
 } from '../agent-execution-interrupted.error';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import type { FlushableResponse } from '../agent-sse-stream';
-import type { AgentTestRunService } from '../agent-test-run.service';
+import type { AgentTestRunService, PreparedDraftRunResult } from '../agent-test-run.service';
 import { AgentTurnGate } from '../queue/agent-turn-gate.service';
 import type { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
 import type { AgentTurnQueue } from '../queue/agent-turn-queue.service';
 import type { AgentChatResumeRequest } from '../queue/agent-turn-request.types';
 import { QueuedTurnRunner } from '../queue/queued-turn-runner';
 import { fakeStreamChannel } from './test-utils/stream-channel';
-import { fakeRequests, testTurns } from './test-utils/turns';
+import { admitted, fakeRequests, testTurns } from './test-utils/turns';
 
 function makeSseResponse(writes: string[]) {
 	const emitter = new EventEmitter();
@@ -79,12 +79,12 @@ describe('AgentChatResumeService', () => {
 		testRuns = mock<AgentTestRunService>();
 		testRuns.resumePreparedDraftRun.mockImplementation(async ({ onExecutionStarted }) => {
 			onExecutionStarted?.('exec-1', 'thread-1', []);
-			return { status: 'completed', executionId: 'exec-1' } as never;
+			return mock<PreparedDraftRunResult>({ status: 'completed', executionId: 'exec-1' });
 		});
 		const turns = testTurns({
 			placement,
 			gate: mock<AgentTurnGate>({
-				waitForRoom: async () => ({ admitted: true }),
+				waitForRoom: async () => admitted(),
 				rejected: vi.fn(),
 			}),
 			turnQueue,

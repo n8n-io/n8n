@@ -3008,6 +3008,51 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		expect(hook.serverBusy.value).toMatchObject({ code: 'main_busy', draftKept: false });
 	});
 
+	it('clears the busy notice when n8n accepts a new try without a live stream', async () => {
+		const fetchMock = vi.fn(async () =>
+			makeSseResponse(
+				[{ type: 'error', message: 'n8n is busy', errorCode: 'main_busy', retryAfterSeconds: 5 }],
+				false,
+			),
+		);
+		globalThis.fetch = fetchMock as typeof fetch;
+
+		const hook = buildHook();
+		await hook.sendMessage('run');
+		await flushPromises();
+		expect(hook.serverBusy.value).not.toBeNull();
+
+		// n8n accepts the message, but has no room for a live stream.
+		fetchMock.mockImplementationOnce(async () =>
+			makeSseResponse([{ type: 'message-queued', queueId: 'q1', sessionId: 'thread-1' }], false),
+		);
+		await hook.sendMessage('run');
+		await flushPromises();
+
+		expect(hook.serverBusy.value).toBeNull();
+	});
+
+	it('clears the busy notice when the chat changes to another session', async () => {
+		globalThis.fetch = vi.fn(async () =>
+			makeSseResponse(
+				[{ type: 'error', message: 'n8n is busy', errorCode: 'main_busy', retryAfterSeconds: 5 }],
+				false,
+			),
+		) as typeof fetch;
+		const agentId = ref('a1');
+		const scope = effectScope();
+		hookScopes.push(scope);
+		const hook = scope.run(() => useAgentChatStream({ projectId: ref('p1'), agentId }))!;
+		await hook.sendMessage('run');
+		await flushPromises();
+		expect(hook.serverBusy.value).not.toBeNull();
+
+		agentId.value = 'a2';
+		await nextTick();
+
+		expect(hook.serverBusy.value).toBeNull();
+	});
+
 	it('drops empty orphan minted bubbles when any error arrives', async () => {
 		const events: AgentSseEvent[] = [
 			// start-step mints a ChatMessage but no text/tool follows — it stays empty

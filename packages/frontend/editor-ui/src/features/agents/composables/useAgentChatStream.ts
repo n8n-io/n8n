@@ -321,7 +321,10 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	const warnings = ref<AgentChatWarning[]>([]);
 	const dismissedWarningKeys = new Set<string>();
 	const modelCheckStage = ref<'input' | 'output' | null>(null);
-	/** Set when n8n rejects a turn because it has no room now. Cleared when the next execution starts. */
+	/**
+	 * Set when n8n rejects a turn because it has no room now. Cleared when n8n
+	 * accepts the next message, and when the chat changes.
+	 */
 	const serverBusy = ref<AgentServerBusyNotice | null>(null);
 	/** Messages that a host sent: their text is not in the composer. */
 	const sentOutsideComposer = new WeakSet<ChatMessage>();
@@ -804,6 +807,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		steeringQueueIds.value.clear();
 		isReorderingQueue.value = false;
 		consumedQueueIds.clear();
+		// A busy rejection belongs to the chat that got it.
+		serverBusy.value = null;
 		steerableExecutionId.value = null;
 		queueVersion++;
 		activeExecutionId.value = null;
@@ -1415,6 +1420,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				if (session.userMessage && earlySend.value?.message === session.userMessage)
 					earlySend.value.queueId = event.queueId;
 				acceptedSessionId.value = event.sessionId;
+				// n8n accepted a message, also when it opens no live stream for it.
+				serverBusy.value = null;
 				detachExcessWaitingStreams();
 				session.onAccepted?.(event.queueId);
 				session.onAccepted = undefined;

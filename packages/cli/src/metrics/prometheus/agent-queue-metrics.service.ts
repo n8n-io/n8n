@@ -106,6 +106,9 @@ export class PrometheusAgentQueueMetricsService implements PrometheusMetricsColl
 			help: 'Jobs in the agent turn queue, by state. Reported only by processes in agent queue mode.',
 			labelNames: ['state'],
 			async collect() {
+				// Clear the last scrape's values first, so that a failed or empty read
+				// reports nothing instead of an old queue depth.
+				this.reset();
 				try {
 					const counts = await agentMetrics.queueCounts();
 					if (!counts) return;

@@ -32,7 +32,7 @@ import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import type { AgentQueueDispatch, QueuedIntegrationMessage } from '../types/agent-queued-message';
 import type { AgentClusterService } from '../agent-cluster.service';
 import { TURN_PRIORITY } from '../queue/agent-turn-gate.service';
-import type { AgentTurnGate } from '../queue/agent-turn-gate.service';
+import type { AgentTurnClaim, AgentTurnGate } from '../queue/agent-turn-gate.service';
 import type { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
 import type { AgentTurnQueue } from '../queue/agent-turn-queue.service';
 
@@ -55,6 +55,7 @@ describe('AgentMessageQueueConsumer', () => {
 	const turnQueue = mock<AgentTurnQueue>();
 	let cluster: ReturnType<typeof mock<AgentClusterService>>;
 	let systemAgents: SystemAgentRegistry;
+	let turnClaim: ReturnType<typeof mock<AgentTurnClaim>>;
 	let consumer: AgentMessageQueueConsumer;
 
 	function claim(threadId: string, integration = false): ClaimedAgentMessage {
@@ -131,8 +132,10 @@ describe('AgentMessageQueueConsumer', () => {
 		});
 		placement = mock<AgentTurnPlacement>({ dispatchEnabled: false });
 		gate = mock<AgentTurnGate>({ hasHeldTurns: false });
-		placement.mayClaim.mockResolvedValue(true);
+		turnClaim = mock<AgentTurnClaim>();
+		placement.claimQueued.mockResolvedValue(turnClaim);
 		placement.workersAvailable.mockResolvedValue(false);
+		gate.outsideClaims.mockImplementation(async (fn) => await fn());
 		turnQueue.enqueueDrain.mockResolvedValue();
 		cluster = mock<AgentClusterService>({ isLeader: true, isWorker: false, isMain: true });
 		consumer = new AgentMessageQueueConsumer(
@@ -161,7 +164,7 @@ describe('AgentMessageQueueConsumer', () => {
 	describe('agent queue mode', () => {
 		it('leaves a message pending when placement keeps it for a worker', async () => {
 			const item = claim('session');
-			placement.mayClaim.mockResolvedValue(false);
+			placement.claimQueued.mockResolvedValue(undefined);
 			repository.findThreadIds.mockResolvedValue(['session']);
 			let accepted: boolean | undefined;
 			queue.claimNext.mockImplementation(async (_threadId, canConsume) => {
@@ -171,6 +174,68 @@ describe('AgentMessageQueueConsumer', () => {
 			consumer.start();
 			await vi.waitFor(() => expect(accepted).toBe(false));
 			expect(chatExecutions.register).not.toHaveBeenCalled();
+		});
+
+		it('releases the place of a claimed message once its execution started', async () => {
+			const item = claim('session');
+			repository.findThreadIds.mockResolvedValue(['session']);
+			queue.claimNext
+				.mockImplementationOnce(async (_threadId, canConsume) => {
+					expect(await canConsume(item.item, item.thread, {})).toBe(true);
+					expect(turnClaim.release).not.toHaveBeenCalled();
+					return item;
+				})
+				.mockResolvedValue(null);
+			testRuns.executePreparedDraftRun.mockImplementation(async () => {
+				// The running execution counts now, not the claim.
+				expect(turnClaim.release).toHaveBeenCalled();
+				return { status: 'completed', response: '', executionId: 'execution-session' };
+			});
+			consumer.start();
+			await vi.waitFor(() => expect(testRuns.executePreparedDraftRun).toHaveBeenCalledOnce());
+		});
+
+		it('releases the place when the claim of the message fails', async () => {
+			const item = claim('session');
+			repository.findThreadIds.mockResolvedValue(['session']);
+			queue.claimNext.mockImplementationOnce(async (_threadId, canConsume) => {
+				expect(await canConsume(item.item, item.thread, {})).toBe(true);
+				throw new Error('Commit failed');
+			});
+			consumer.start();
+			await vi.waitFor(() => expect(turnClaim.release).toHaveBeenCalled());
+		});
+
+		it('takes no place for an integration message whose bridge is not available', async () => {
+			const item = claim('session', true);
+			repository.findThreadIds.mockResolvedValue(['session']);
+			repository.findPublishedConnection.mockResolvedValue(
+				mock<AgentIntegrationConfig>({ type: 'slack', credentialId: 'credential' }),
+			);
+			integrations.acquireQueueBridge.mockReturnValue(undefined);
+			let accepted: boolean | undefined;
+			queue.claimNext.mockImplementationOnce(async (_threadId, canConsume) => {
+				accepted = await canConsume(item.item, item.thread, {});
+				return null;
+			});
+			consumer.start();
+			await vi.waitFor(() => expect(accepted).toBe(false));
+			expect(placement.claimQueued).not.toHaveBeenCalled();
+		});
+
+		it('leaves an integration message to a main when it drains on a worker', async () => {
+			Object.assign(cluster, { isWorker: true, isMain: false });
+			const item = claim('session', true);
+			let accepted: boolean | undefined;
+			queue.claimNext.mockImplementationOnce(async (_threadId, canConsume) => {
+				accepted = await canConsume(item.item, item.thread, {});
+				return null;
+			});
+			consumer.startOnWorker();
+			await consumer.drainForJob('session');
+			expect(accepted).toBe(false);
+			expect(repository.findPublishedConnection).not.toHaveBeenCalled();
+			expect(placement.claimQueued).not.toHaveBeenCalled();
 		});
 
 		it('scans the queue when a turn ends on a main that holds turns', async () => {
@@ -185,10 +250,13 @@ describe('AgentMessageQueueConsumer', () => {
 			await vi.waitFor(() => expect(repository.findThreadIds).toHaveBeenCalledTimes(2));
 		});
 
-		it('sends a drain job for new work when workers are registered', async () => {
+		const startDispatchingMain = () => {
 			placement = mock<AgentTurnPlacement>({ dispatchEnabled: true });
 			placement.workersAvailable.mockResolvedValue(true);
-			placement.mayClaim.mockResolvedValue(false);
+			placement.claimQueued.mockResolvedValue(undefined);
+			placement.isWorkerKind.mockImplementation(
+				(kind) => kind === 'preview' || kind === 'n8n_chat',
+			);
 			consumer = new AgentMessageQueueConsumer(
 				queue,
 				repository,
@@ -209,8 +277,28 @@ describe('AgentMessageQueueConsumer', () => {
 				gate,
 			);
 			queue.claimNext.mockResolvedValue(null);
-			repository.findDispatchableThreadIds.mockResolvedValue(['missed']);
 			consumer.start();
+		};
+
+		it('sends no drain job for a thread whose next message only a main runs', async () => {
+			repository.findNextPendingKind.mockImplementation(async (threadId) =>
+				threadId === 'chat' ? 'n8n_chat' : threadId === 'idle' ? null : 'integration',
+			);
+			repository.findDispatchableThreadIds.mockResolvedValue(['slack-missed', 'idle', 'chat']);
+			startDispatchingMain();
+			queue.onAvailable?.('slack');
+
+			await vi.waitFor(() =>
+				expect(turnQueue.enqueueDrain).toHaveBeenCalledWith('chat', TURN_PRIORITY.chat),
+			);
+			await vi.waitFor(() => expect(repository.findNextPendingKind).toHaveBeenCalledWith('slack'));
+			expect(turnQueue.enqueueDrain).toHaveBeenCalledTimes(1);
+		});
+
+		it('sends a drain job for new work when workers are registered', async () => {
+			repository.findNextPendingKind.mockResolvedValue('preview');
+			repository.findDispatchableThreadIds.mockResolvedValue(['missed']);
+			startDispatchingMain();
 			queue.onAvailable?.('session');
 
 			await vi.waitFor(() => {

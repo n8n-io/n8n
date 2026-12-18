@@ -26,7 +26,7 @@ import { AgentTestRunService } from './agent-test-run.service';
 import type { AgentExecutionThread } from './entities/agent-execution-thread.entity';
 import type { AgentChatBridge } from './integrations/agent-chat-bridge';
 import { ChatIntegrationService } from './integrations/chat-integration.service';
-import { AgentTurnGate, TURN_PRIORITY } from './queue/agent-turn-gate.service';
+import { type AgentTurnClaim, AgentTurnGate, TURN_PRIORITY } from './queue/agent-turn-gate.service';
 import { AgentTurnPlacement } from './queue/agent-turn-placement.service';
 import { AgentTurnQueue } from './queue/agent-turn-queue.service';
 import { AgentMessageQueueRepository } from './repositories/agent-message-queue.repository';
@@ -144,12 +144,16 @@ export class AgentMessageQueueConsumer {
 	}
 
 	/**
-	 * Send a drain job when an agent worker is registered. Without one, mains
-	 * run the turn, so do nothing here.
+	 * Send a drain job when an agent worker is registered and the thread's next
+	 * message is one that workers run. Without a worker, mains run the turn. A
+	 * job for a main-only message would only wait in the queue and count toward
+	 * its limit, so do nothing in both cases.
 	 */
 	private async dispatch(threadId: string): Promise<void> {
 		if (!this.placement.dispatchEnabled || !(await this.placement.workersAvailable())) return;
 		try {
+			const kind = await this.repository.findNextPendingKind(threadId);
+			if (!kind || !this.placement.isWorkerKind(kind)) return;
 			await this.turnQueue.enqueueDrain(threadId, DRAIN_PRIORITY);
 		} catch (error) {
 			// The leader scan sends it again, and after the fallback wait a main runs it.
@@ -176,7 +180,8 @@ export class AgentMessageQueueConsumer {
 	/** Run messages in queue order until the session is empty, blocked, or unavailable on this main. */
 	private async drain(threadId: string): Promise<void> {
 		while (!this.stopped) {
-			if (!(await this.consumeNext(threadId))) return;
+			// An enqueue inside an agent turn can start this drain. Its turns take claims of their own.
+			if (!(await this.gate.outsideClaims(async () => await this.consumeNext(threadId)))) return;
 			// A turn ended here, so a turn that this main held may have room now. Workers do not scan.
 			if (this.timer && this.gate.hasHeldTurns) void this.scan();
 		}
@@ -185,6 +190,7 @@ export class AgentMessageQueueConsumer {
 	/** Claim and process one message. A bridge lease prevents teardown until the attempt finishes. */
 	private async consumeNext(threadId: string): Promise<boolean> {
 		let lease: ReturnType<ChatIntegrationService['acquireQueueBridge']>;
+		let turnClaim: AgentTurnClaim | undefined;
 		const controller = new AbortController();
 		try {
 			const claim = await this.chatExecutionService.withTurnLock(threadId, async (signal) => {
@@ -192,8 +198,16 @@ export class AgentMessageQueueConsumer {
 
 				const claimed = await this.queue.claimNext(threadId, async (item, thread, ctx) => {
 					if (this.stopped) return false;
-					if (!(await this.placement.mayClaim(item.payload.kind, item.createdAt))) return false;
-					if (item.payload.kind !== 'integration') return true;
+					// The last check: a place counts as taken until the execution starts, so take it
+					// only when every other check passed. Placement also leaves worker turns to workers.
+					const takePlace = async () => {
+						turnClaim?.release();
+						turnClaim = await this.placement.claimQueued(item.payload.kind, item.createdAt);
+						return turnClaim !== undefined;
+					};
+					if (item.payload.kind !== 'integration') return await takePlace();
+					// Chat platform messages need the connection of a main.
+					if (this.cluster.isWorker) return false;
 
 					const source = item.message.origin?.source;
 					if (!source) throw new UnexpectedError('Queued integration input has no source');
@@ -209,7 +223,7 @@ export class AgentMessageQueueConsumer {
 					if (this.stopped) return false;
 
 					// Removed connections fail the item. A missing or closing bridge leaves it pending.
-					if (!connection) return true;
+					if (!connection) return await takePlace();
 
 					lease = this.integrations.acquireQueueBridge(
 						thread.agentId,
@@ -217,8 +231,10 @@ export class AgentMessageQueueConsumer {
 						item.payload.credentialId,
 					);
 
-					return lease !== undefined;
+					return lease !== undefined && (await takePlace());
 				});
+				// The claim started the execution, so the running execution counts from now on.
+				turnClaim?.release();
 
 				if (!claimed) return null;
 
@@ -250,6 +266,7 @@ export class AgentMessageQueueConsumer {
 
 			return true;
 		} finally {
+			turnClaim?.release();
 			lease?.release();
 		}
 	}

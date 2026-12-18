@@ -1,6 +1,6 @@
 import { mock } from 'vitest-mock-extended';
 
-import type { AgentTurnGate } from '../queue/agent-turn-gate.service';
+import type { AgentTurnClaim, AgentTurnGate } from '../queue/agent-turn-gate.service';
 import type { AgentTurnEntry } from '../queue/agent-turn-runner';
 import { AgentTurnNotAdmittedError } from '../queue/agent-turn-runner';
 import type {
@@ -10,7 +10,7 @@ import type {
 } from '../queue/agent-turn-request.types';
 import type { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
 import { testCluster } from './test-utils/cluster';
-import { testTurns } from './test-utils/turns';
+import { admitted, testTurns } from './test-utils/turns';
 
 const webhook: AgentWebhookRespondRequest = {
 	kind: 'webhook-respond',
@@ -100,6 +100,42 @@ describe('InProcessTurnRunner', () => {
 		await inProcess.whenIdle();
 
 		expect(gate.waitForRoom).not.toHaveBeenCalled();
+	});
+
+	it('runs an admitted turn in its claim, so that the gate counts it, and releases the claim', async () => {
+		let inClaim = false;
+		let released = false;
+		const claim: AgentTurnClaim = {
+			async run(fn) {
+				inClaim = true;
+				try {
+					return await fn();
+				} finally {
+					inClaim = false;
+				}
+			},
+			release: () => {
+				released = true;
+			},
+		};
+		const gate = mock<AgentTurnGate>({
+			waitForRoom: async () => ({ admitted: true as const, claim }),
+		});
+		const { handlers, inProcess } = testTurns({ gate });
+		let ranInClaim = false;
+		handlers.handle('webhook-respond', {
+			mode: 'result',
+			run: async () => {
+				ranInClaim = inClaim;
+				return {};
+			},
+		});
+
+		await inProcess.start({ turnId: 'turn-1', payload: webhook });
+		await inProcess.whenIdle();
+
+		expect(ranInClaim).toBe(true);
+		expect(released).toBe(true);
 	});
 });
 
@@ -240,7 +276,7 @@ describe('AgentTurnDispatcher', () => {
 
 	it('asks the gate to wait for room for a wake, instead of rejecting it', async () => {
 		const gate = mock<AgentTurnGate>({
-			waitForRoom: vi.fn(async () => ({ admitted: true as const })),
+			waitForRoom: vi.fn(async () => admitted()),
 		});
 		const { handlers, dispatcher, inProcess } = testTurns({ gate });
 		handlers.handle('wake', { mode: 'detached', run: async () => {} });
