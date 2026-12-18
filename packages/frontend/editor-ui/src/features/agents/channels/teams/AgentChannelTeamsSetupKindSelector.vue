@@ -47,29 +47,30 @@ const options = computed(() => [
 </script>
 
 <template>
-	<N8nSelect2
-		v-if="visible"
-		:model-value="setupKind"
-		:items="options"
-		:class="$style.teamsSetupKindSelector"
-		:disabled="disabled"
-		size="medium"
-		data-testid="teams-setup-kind-selector"
-		@update:model-value="onSetupKindChange"
-	>
-		<template #item-label="{ item }">
-			<AgentChannelTeamsOptionLabel
-				:label="item.label"
-				:description="optionDescription(item.value)"
-			/>
-		</template>
-	</N8nSelect2>
+	<div v-if="visible" :class="$style.teamsSetupKindSelector">
+		<N8nSelect2
+			:model-value="setupKind"
+			:items="options"
+			:disabled="disabled"
+			size="medium"
+			data-testid="teams-setup-kind-selector"
+			@update:model-value="onSetupKindChange"
+		>
+			<template #item-label="{ item }">
+				<AgentChannelTeamsOptionLabel
+					:label="item.label"
+					:description="optionDescription(item.value)"
+				/>
+			</template>
+		</N8nSelect2>
+	</div>
 </template>
 
 <style module lang="scss">
 .teamsSetupKindSelector {
 	--input--radius: var(--radius--xs);
 
+	flex-shrink: 0;
 	width: 240px;
 }
 </style>
