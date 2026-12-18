@@ -59,7 +59,26 @@ describe('summarizeFootprint', () => {
 		]);
 	});
 
-	it('never includes host names or keys', () => {
-		expect(JSON.stringify(summarizeFootprint([reg('main', 1, 1024)]))).not.toContain('secret');
+	it('counts the pools that workers registered in', () => {
+		const inPool = (poolName: string) => ({ ...reg('worker'), poolName });
+
+		const result = summarizeFootprint([
+			reg('main'),
+			reg('worker'),
+			inPool('secret-pool-a'),
+			inPool('secret-pool-a'),
+			inPool('secret-pool-b'),
+			inPool(''),
+		]);
+
+		expect(result.worker_pool_count).toBe(2);
+	});
+
+	it('never includes host names, keys or pool names', () => {
+		const inPool = { ...reg('worker', 1, 1024), poolName: 'secret-pool' };
+
+		expect(JSON.stringify(summarizeFootprint([reg('main', 1, 1024), inPool]))).not.toContain(
+			'secret',
+		);
 	});
 });

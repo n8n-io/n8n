@@ -1,4 +1,4 @@
-import type { Logger } from '@n8n/backend-common';
+import { type Logger, ModuleRegistry } from '@n8n/backend-common';
 import type { OutboundHttp } from '@n8n/backend-network';
 import {
 	InstanceRegistryProxyService,
@@ -1382,6 +1382,10 @@ describe('Telemetry', () => {
 		});
 		const workflowRepository = mock<WorkflowRepository>({
 			getActiveTriggerCount: async () => 7,
+			getCountByEngine: async () => ({
+				total: { v1: 10, v2: 3 },
+				active: { v1: 4, v2: 2 },
+			}),
 		});
 
 		let pulseTelemetry: Telemetry;
@@ -1431,7 +1435,23 @@ describe('Telemetry', () => {
 					{ type: 'main', cpu: 2, memory_kib: 2048, version: '1.0.0', count: 1 },
 					{ type: 'worker', cpu: null, memory_kib: null, version: '1.0.0', count: 1 },
 				],
+				worker_pool_count: 0,
 			});
+		});
+
+		test('should count workflows by engine when the engine-v2 module is active', async () => {
+			mockInstance(ModuleRegistry, { isActive: (name: string) => name === 'engine-v2' });
+			// @ts-expect-error Assigning to private property
+			pulseTelemetry.rudderStack = mockRudderStack;
+
+			await pulseTelemetry.sendPulsePacket();
+
+			expect(spyTrack).toHaveBeenCalledWith(
+				'pulse',
+				expect.objectContaining({
+					workflows_by_engine: { total: { v1: 10, v2: 3 }, active: { v1: 4, v2: 2 } },
+				}),
+			);
 		});
 
 		test('should send nothing when RudderStack is not initialized', async () => {
@@ -1769,6 +1789,7 @@ describe('Telemetry', () => {
 
 /** Registers the services the pulse packet reads its counters from. */
 const mockPulsePacketSources = () => {
+	mockInstance(ModuleRegistry, { isActive: () => false });
 	mockInstance(InstanceRegistryProxyService, {
 		getAllInstances: async () => [
 			{

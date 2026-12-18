@@ -1,7 +1,7 @@
 import { EMPTY_CANVAS_GROUPS_FLAG, getMcpClientBrand, getMcpClientType } from '@n8n/api-types';
 import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { EventService, PostHogClient, EventRelay } from '@n8n/backend-services';
-import { GlobalConfig } from '@n8n/config';
+import { EngineConfig, GlobalConfig } from '@n8n/config';
 import {
 	CredentialsRepository,
 	DbConnection,
@@ -71,6 +71,7 @@ import { NodeTypes } from '@/node-types';
 import type { PublicApiCaller } from '@/public-api/public-api-client';
 import { OwnershipService } from '@/services/ownership.service';
 import { getCpuLimit, getMemoryLimit } from '@/utils/container-limits';
+import { WorkflowEngineDefaults } from '@/workflows/workflow-engine-defaults';
 import { summarizeTimeSaved, type TimeSavedSummary } from '@/workflows/time-saved-summary';
 import { detectDbVendor, detectRedisVendor } from '@/utils/detect-managed-services';
 import { detectKubernetesProvider, detectRuntime } from '@/utils/detect-runtime';
@@ -2965,6 +2966,8 @@ export class TelemetryEventRelay extends EventRelay {
 					)
 				: undefined;
 
+		const engineSetup = Container.get(WorkflowEngineDefaults).getSetup();
+
 		const info = {
 			version_cli: N8N_VERSION,
 			db_type: this.globalConfig.database.type,
@@ -3024,6 +3027,15 @@ export class TelemetryEventRelay extends EventRelay {
 			license_tenant_id: this.globalConfig.license.tenantId,
 			binary_data_s3: isS3Available && isS3Selected && isS3Licensed,
 			multi_main_setup_enabled: this.globalConfig.multiMainSetup.enabled,
+			worker_pools_enabled: this.globalConfig.queue.workerPool.enabled,
+			workflow_engine: {
+				engine_v2_enabled: engineSetup.engineV2Available,
+				new_workflow_engine: engineSetup.newWorkflowEngine,
+				engine_v2_mode: engineSetup.engineV2Available
+					? Container.get(EngineConfig).mode
+					: undefined,
+			},
+			code_tasks_backend: this.globalConfig.codeExecution.backend,
 			instance_ai: {
 				// Which model, sandbox and AIA search providers are configured via env vars
 				// (booleans/names only, never key values)
@@ -3116,6 +3128,8 @@ export class TelemetryEventRelay extends EventRelay {
 			personalization_enabled: this.globalConfig.personalization.enabled,
 			multi_main_setup_enabled: this.globalConfig.multiMainSetup.enabled,
 			task_runners_mode: this.globalConfig.taskRunners.mode,
+			// Task runners run Code tasks only when this is `task-runners`.
+			code_tasks_backend: this.globalConfig.codeExecution.backend,
 			templates_enabled: this.globalConfig.templates.enabled,
 			ai_enabled: this.globalConfig.ai.enabled,
 
@@ -3221,6 +3235,7 @@ export class TelemetryEventRelay extends EventRelay {
 			insightsHourlyData: this.licenseState.isInsightsHourlyDataLicensed(),
 			workflowDiffs: this.licenseState.isWorkflowDiffsLicensed(),
 			provisioning: this.licenseState.isProvisioningLicensed(),
+			workerPools: this.licenseState.isWorkerPoolsLicensed(),
 
 			// Quotas
 			maxUsers: this.licenseState.getMaxUsers(),
