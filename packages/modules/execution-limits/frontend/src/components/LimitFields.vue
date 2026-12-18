@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { NumberParser } from '@internationalized/number';
 import {
 	EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING,
 	EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD,
@@ -21,11 +20,16 @@ import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import clamp from 'lodash/clamp';
 import { computed, ref, useId, useTemplateRef, watch } from 'vue';
 
+import {
+	useWholeNumberInput,
+	type WholeNumberAdjustment,
+} from '../composables/useWholeNumberInput';
+
 export type LimitDraft = Pick<ExecutionLimitPolicyDto, 'periodUnit' | 'maxExecutions'>;
 
 const model = defineModel<LimitDraft>({ required: true });
 const hasPendingEdit = defineModel<boolean>('pendingEdit', { default: false });
-const adjustedFrom = defineModel<number>('adjustedFrom');
+const adjustment = defineModel<WholeNumberAdjustment>('adjustment');
 
 const { errors, disabled } = defineProps<{
 	errors?: Partial<Record<keyof LimitDraft, string>>;
@@ -57,29 +61,21 @@ const periodErrorId = useId();
 const hardLimitLabelId = useId();
 const hardLimitFeedbackId = useId();
 
-const numberOptions = { maximumFractionDigits: 20, useGrouping: true };
-const parser = computed(() => new NumberParser(i18n.locale, numberOptions));
-const formatter = computed(() => new Intl.NumberFormat(i18n.locale, numberOptions));
-const decimalSeparator = computed(
-	() => formatter.value.formatToParts(1.1).find((part) => part.type === 'decimal')?.value ?? '.',
-);
+const hardLimitRange = { min: 1, max: EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING };
+const hardLimitEntry = useWholeNumberInput({ locale: () => i18n.locale, range: hardLimitRange });
 
-const adjustment = computed(() => {
-	const entered = adjustedFrom.value;
-	if (entered === undefined) return undefined;
-	if (entered < 1) {
-		return i18n.baseText('executionLimits.limitFields.hardLimit.minimum');
-	}
-	if (entered > EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING) {
-		return i18n.baseText('executionLimits.limitFields.hardLimit.maximum');
-	}
-	if (entered === model.value.maxExecutions) {
-		return i18n.baseText('executionLimits.limitFields.hardLimit.wholeNumbers');
-	}
-	return i18n.baseText('executionLimits.limitFields.hardLimit.rounded');
-});
+const adjustmentKeys: Record<WholeNumberAdjustment, BaseTextKey> = {
+	minimum: 'executionLimits.limitFields.hardLimit.minimum',
+	maximum: 'executionLimits.limitFields.hardLimit.maximum',
+	rounded: 'executionLimits.limitFields.hardLimit.rounded',
+	wholeNumber: 'executionLimits.limitFields.hardLimit.wholeNumbers',
+};
+
 const hardLimitError = computed(() => errors?.maxExecutions);
-const feedback = computed(() => hardLimitError.value || adjustment.value);
+const feedback = computed(
+	() =>
+		hardLimitError.value || (adjustment.value && i18n.baseText(adjustmentKeys[adjustment.value])),
+);
 
 function convertMaxExecutions(
 	maxExecutions: number | null,
@@ -91,7 +87,7 @@ function convertMaxExecutions(
 		(maxExecutions * EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[to]) /
 			EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[from],
 	);
-	return clamp(converted, 1, EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING);
+	return clamp(converted, hardLimitRange.min, hardLimitRange.max);
 }
 
 let conversionSource: LimitDraft | undefined;
@@ -103,7 +99,7 @@ watch(model, () => {
 });
 
 function setPeriodUnit(periodUnit: ExecutionLimitPeriodUnit) {
-	adjustedFrom.value = undefined;
+	adjustment.value = undefined;
 	conversionSource ??= model.value;
 	isConverting = true;
 	model.value = {
@@ -119,70 +115,27 @@ function setPeriodUnit(periodUnit: ExecutionLimitPeriodUnit) {
 const hardLimitInput = useTemplateRef('hardLimitInput');
 const isHardLimitFocused = ref(false);
 const hasLimit = computed(() => model.value.maxExecutions !== null);
-let isHardLimitTextEmpty = true;
-let pendingAdjustment: { value: number; limit: number } | undefined;
-let fractionContinuation: { typed: string; displayed: string } | undefined;
-
-function normalizeHardLimit(value: number) {
-	return clamp(Math.floor(value), 1, EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING);
-}
-
-function normalizeHardLimitInput(event: Event) {
-	const input = event.target;
-	if (!(input instanceof HTMLInputElement)) return;
-	const inputEvent = event instanceof InputEvent ? event : undefined;
-	isHardLimitTextEmpty = input.value.trim() === '';
-
-	const suffix = inputEvent?.inputType === 'insertText' && inputEvent.data;
-	const typed =
-		fractionContinuation &&
-		suffix &&
-		input.value === fractionContinuation.displayed + suffix &&
-		input.selectionStart === input.value.length
-			? fractionContinuation.typed + suffix
-			: input.value;
-	fractionContinuation = undefined;
-	pendingAdjustment = undefined;
-
-	if (inputEvent?.isComposing) return;
-	const value = parser.value.parse(typed);
-	if (!Number.isFinite(value)) return;
-	const [whole, fraction] = typed.split(decimalSeparator.value);
-	const hasFraction = /\p{Nd}/u.test(fraction ?? '');
-	const limit = normalizeHardLimit(hasFraction && value >= 1 ? parser.value.parse(whole) : value);
-	const isAdjusted = value !== limit || hasFraction;
-	if (!isAdjusted && !/^\s*0\p{Nd}/u.test(typed)) return;
-
-	const displayed = formatter.value.format(limit);
-	input.value = displayed;
-	if (!isAdjusted) return;
-	pendingAdjustment = { value, limit };
-	if (hasFraction) fractionContinuation = { typed, displayed };
-}
 
 function onHardLimitInput() {
-	if (pendingAdjustment) {
-		hasPendingEdit.value = false;
-		adjustedFrom.value = pendingAdjustment.value;
-		model.value = { ...model.value, maxExecutions: pendingAdjustment.limit };
-		pendingAdjustment = undefined;
-		return;
-	}
-	adjustedFrom.value = undefined;
-	hasPendingEdit.value = true;
+	const adjusted = hardLimitEntry.takeAdjustment();
+	adjustment.value = adjusted?.adjustment;
+	hasPendingEdit.value = !adjusted;
+	if (adjusted) model.value = { ...model.value, maxExecutions: adjusted.value };
 }
 
 function onHardLimitCommit(value: number | undefined) {
-	fractionContinuation = undefined;
+	const entry = hardLimitEntry.commit(value);
 	if (!hasPendingEdit.value && value === (model.value.maxExecutions ?? undefined)) return;
 	hasPendingEdit.value = false;
-	if (value === undefined || !Number.isFinite(value)) {
-		model.value = { ...model.value, maxExecutions: isHardLimitTextEmpty ? null : Number.NaN };
+	if (!('value' in entry)) {
+		model.value = {
+			...model.value,
+			maxExecutions: entry.state === 'empty' ? null : Number.NaN,
+		};
 		return;
 	}
-	const maxExecutions = normalizeHardLimit(value);
-	adjustedFrom.value = value === maxExecutions ? undefined : value;
-	model.value = { ...model.value, maxExecutions };
+	adjustment.value = entry.adjustment;
+	model.value = { ...model.value, maxExecutions: entry.value };
 }
 
 function onHardLimitBlur() {
@@ -192,7 +145,7 @@ function onHardLimitBlur() {
 
 function removeHardLimit() {
 	hardLimitInput.value?.blur();
-	adjustedFrom.value = undefined;
+	adjustment.value = undefined;
 	model.value = { ...model.value, maxExecutions: null };
 	hardLimitInput.value?.focus();
 }
@@ -243,7 +196,7 @@ defineExpose({ commit, focus });
 	>
 		<template #action>
 			<div :class="$style.control">
-				<div :class="$style.hardLimit" @input.capture="normalizeHardLimitInput">
+				<div :class="$style.hardLimit" @input.capture="hardLimitEntry.normalizeInput">
 					<N8nVisuallyHidden :id="hardLimitLabelId">
 						{{ i18n.baseText('executionLimits.limitFields.hardLimit.title') }}
 					</N8nVisuallyHidden>

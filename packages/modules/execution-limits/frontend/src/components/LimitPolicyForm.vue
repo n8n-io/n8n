@@ -5,6 +5,7 @@ import { useI18n } from '@n8n/i18n';
 import isEqual from 'lodash/isEqual';
 import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue';
 
+import type { WholeNumberAdjustment } from '../composables/useWholeNumberInput';
 import LimitFields, { type LimitDraft } from './LimitFields.vue';
 
 const props = withDefaults(
@@ -31,7 +32,7 @@ const i18n = useI18n();
 const fields = useTemplateRef('fields');
 const draft = shallowRef<T>(props.value);
 const hasPendingEdit = ref(false);
-const adjustedFrom = ref<number>();
+const adjustment = ref<WholeNumberAdjustment>();
 const isSaving = ref(false);
 
 const hasInvalidLimit = computed(() => {
@@ -53,7 +54,7 @@ function isSameLimit(limit: T, other: T) {
 	return isEqual(hasNoLimit ? { ...limit, periodUnit: other.periodUnit } : limit, other);
 }
 
-const isReviewing = computed(() => adjustedFrom.value !== undefined);
+const isReviewing = computed(() => adjustment.value !== undefined);
 const hasUnsavedChanges = computed(
 	() => hasPendingEdit.value || isReviewing.value || !isSameLimit(draft.value, props.value),
 );
@@ -62,7 +63,7 @@ watch(
 	() => props.value,
 	(value, previousValue) => {
 		if (isSameLimit(draft.value, previousValue) || isSameLimit(draft.value, value)) {
-			adjustedFrom.value = undefined;
+			adjustment.value = undefined;
 			draft.value = value;
 		}
 	},
@@ -74,7 +75,7 @@ function update(patch: Partial<T> | LimitDraft) {
 
 function discard() {
 	fields.value?.commit();
-	adjustedFrom.value = undefined;
+	adjustment.value = undefined;
 	draft.value = props.value;
 }
 
@@ -85,7 +86,7 @@ async function save() {
 		return;
 	}
 	if (isSameLimit(draft.value, props.value)) {
-		adjustedFrom.value = undefined;
+		adjustment.value = undefined;
 		return;
 	}
 	isSaving.value = true;
@@ -112,7 +113,7 @@ async function save() {
 					<LimitFields
 						ref="fields"
 						v-model:pending-edit="hasPendingEdit"
-						v-model:adjusted-from="adjustedFrom"
+						v-model:adjustment="adjustment"
 						:model-value="draft"
 						:errors="fieldErrors"
 						:disabled="disabled || isSaving"
