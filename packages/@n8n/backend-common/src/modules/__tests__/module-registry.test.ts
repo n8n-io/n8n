@@ -99,6 +99,7 @@ describe('eligibleModules', () => {
 		'type-availability-policies',
 		'execution-ledger',
 		'execution-limits',
+		'custom-fields',
 	])('should include %s by default', (moduleName) => {
 		expect(Container.get(ModuleRegistry).eligibleModules).toContain(moduleName);
 	});
@@ -223,6 +224,7 @@ describe('eligibleModules', () => {
 			'type-availability-policies',
 			'execution-ledger',
 			'execution-limits',
+			'custom-fields',
 		]);
 	});
 
@@ -277,6 +279,7 @@ describe('eligibleModules', () => {
 			'type-availability-policies',
 			'execution-ledger',
 			'execution-limits',
+			'custom-fields',
 			'engine-v2',
 		]);
 	});
