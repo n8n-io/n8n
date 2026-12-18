@@ -2,6 +2,7 @@ import { DefaultAzureCredential } from '@azure/identity';
 import type { ContainerClient } from '@azure/storage-blob';
 import { BlobServiceClient, StorageSharedKeyCredential } from '@azure/storage-blob';
 import { Logger } from '@n8n/backend-common';
+import { streamToBuffer } from '@n8n/backend-network';
 import { Service } from '@n8n/di';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { UnexpectedError, UserError } from '@n8n/errors';
@@ -116,13 +117,7 @@ export class AzureBlobService {
 					abortSignal: abortController.signal,
 				});
 
-				const body = response.readableStreamBody;
-				if (!body) throw new UnexpectedError('Received empty response body');
-				if (!(body instanceof Readable)) {
-					throw new UnexpectedError('Expected stream but received different type', {
-						extra: { bodyType: typeof body },
-					});
-				}
+				const body = this.toReadable(response.readableStreamBody);
 
 				const wrapper = new PassThrough();
 				let bodyFullyConsumed = false;
@@ -153,8 +148,14 @@ export class AzureBlobService {
 				'download',
 				blobName,
 				STALL_TIMEOUT_MS,
-				async (abortSignal, onProgress) =>
-					await blockBlobClient.downloadToBuffer(0, undefined, { abortSignal, onProgress }),
+				async (abortSignal, onProgress) => {
+					const response = await blockBlobClient.download(0, undefined, {
+						abortSignal,
+						onProgress,
+					});
+					// 0 turns off the body read timeout. The stall guard covers this read.
+					return await streamToBuffer(this.toReadable(response.readableStreamBody), 0);
+				},
 			);
 		} catch (e) {
 			if (e instanceof UnexpectedError) throw e;
@@ -223,6 +224,16 @@ export class AzureBlobService {
 		} finally {
 			clearTimeout(timer);
 		}
+	}
+
+	private toReadable(body: NodeJS.ReadableStream | undefined): Readable {
+		if (!body) throw new UnexpectedError('Received empty response body');
+		if (!(body instanceof Readable)) {
+			throw new UnexpectedError('Expected stream but received different type', {
+				extra: { bodyType: typeof body },
+			});
+		}
+		return body;
 	}
 
 	private handleError(e: unknown): never {
