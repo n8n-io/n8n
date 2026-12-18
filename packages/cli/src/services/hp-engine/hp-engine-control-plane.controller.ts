@@ -15,7 +15,7 @@ import type { Request, Response } from 'express';
 import { Credentials } from 'n8n-core';
 import type { ICredentialDataDecryptedObject, IWorkflowBase } from 'n8n-workflow';
 
-import { OauthService } from '@/oauth/oauth.service';
+import { getOAuth2TokenRevision, OauthService } from '@/oauth/oauth.service';
 
 import { HpEngineDispatcher } from './hp-engine-dispatcher.service';
 import type { HpRoutingExplanation } from './hp-engine.types';
@@ -129,7 +129,7 @@ export class HpEngineControlPlaneController {
 			oauth2?.expiresAtMs !== undefined &&
 			oauth2.expiresAtMs - Date.now() < OAUTH2_REFRESH_MARGIN_MS
 		) {
-			data = (await this.refreshOAuth2(entity, oauth2.accessToken)) ?? data;
+			data = (await this.refreshOAuth2(entity, data, oauth2.accessToken)) ?? data;
 		}
 		this.sendCredential(res, tenantId, entity, data);
 	}
@@ -151,7 +151,7 @@ export class HpEngineControlPlaneController {
 			typeof body.staleAccessToken === 'string' && body.staleAccessToken
 				? body.staleAccessToken
 				: current.accessToken;
-		const refreshed = await this.refreshOAuth2(entity, stale);
+		const refreshed = await this.refreshOAuth2(entity, data, stale);
 		if (!refreshed) {
 			res.status(502).json({ message: 'Could not refresh the OAuth2 token' });
 			return;
@@ -225,16 +225,23 @@ export class HpEngineControlPlaneController {
 	 */
 	private async refreshOAuth2(
 		entity: CredentialEntity,
+		data: ICredentialDataDecryptedObject,
 		staleAccessToken: string,
 	): Promise<ICredentialDataDecryptedObject | undefined> {
+		// Someone already replaced the token the engine holds: hand out the current one.
+		if (oauth2State(data)?.accessToken !== staleAccessToken) return data;
 		const projectId =
 			(entity.shared ?? []).find((s) => s.role === 'credential:owner')?.projectId ??
 			entity.shared?.[0]?.projectId;
 		if (!projectId) return undefined;
 		try {
-			const result = await this.oauthService.refreshOAuth2CredentialById(entity.id, projectId, {
-				accessToken: staleAccessToken,
-			});
+			// The stored token's full revision (token and expiry), so n8n refreshes it instead of
+			// treating it as already replaced by another caller.
+			const result = await this.oauthService.refreshOAuth2CredentialById(
+				entity.id,
+				projectId,
+				getOAuth2TokenRevision(data.oauthTokenData),
+			);
 			if (!result) return undefined;
 		} catch (error) {
 			this.logger.warn('Could not refresh an OAuth2 token for the HP engine', {
