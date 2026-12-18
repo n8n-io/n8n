@@ -10,13 +10,19 @@ describe('dropcontactApiRequest', () => {
 		context.helpers.requestWithAuthentication.mockResolvedValue({});
 
 		const requestId = 'kd8Fj2Lq9Xz/account?x=1';
-		await dropcontactApiRequest.call(context, 'GET', requestPath`/batch/${requestId}`, {}, {});
+		await dropcontactApiRequest.call(
+			context,
+			'GET',
+			requestPath`/v1/enrich/all/${requestId}`,
+			{},
+			{},
+		);
 
 		expect(context.helpers.requestWithAuthentication).toHaveBeenCalledWith(
 			'dropcontactApi',
 			expect.objectContaining({
 				uri: expect.objectContaining({
-					value: 'https://api.dropcontact.io/batch/kd8Fj2Lq9Xz%2Faccount%3Fx=1',
+					value: 'https://api.dropcontact.com/v1/enrich/all/kd8Fj2Lq9Xz%2Faccount%3Fx=1',
 				}),
 			}),
 		);
