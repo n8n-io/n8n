@@ -48,6 +48,13 @@ export class GymSimulationBackend implements SimulationBackend {
 
 	private readonly tenants = new Map<string, AgentSimulationGymTenant>();
 
+	/**
+	 * The imports that passed their deadline, by world ID. Each one ends when the tenant that it
+	 * opens is closed. The Gym cannot import a tenant ID that is in use, so a new import of the
+	 * world waits for it.
+	 */
+	private readonly lateImports = new Map<string, Promise<void>>();
+
 	constructor(
 		private readonly gymProvider: AgentSimulationGymProvider,
 		private readonly logger: Logger,
@@ -114,21 +121,34 @@ export class GymSimulationBackend implements SimulationBackend {
 	): Promise<SimulationWorld> {
 		const gym = this.gymProvider.get();
 		if (!gym) throw new UnexpectedError(GYM_MISSING);
-		if (!gym.importTenant) {
+		const importTenant = gym.importTenant?.bind(gym);
+		if (!importTenant) {
 			throw new OperationalError('The test world of this instance cannot restore a saved world.');
 		}
 		// This main can still hold an older copy of the world. The Gym cannot import a tenant ID
 		// that is in use, so the older copy closes first.
 		await this.closeWorld(worldId);
-		const importing = gym.importTenant(worldId, saved);
+		// An earlier restore of this world can pass its deadline while its import still runs. That
+		// import can still open the tenant ID, so this import starts after its tenant is closed.
+		const earlier = this.lateImports.get(worldId);
+		const importing = (async () => {
+			await earlier;
+			return await importTenant(worldId, saved);
+		})();
 		try {
 			return this.worldOf(gym, await beforeDeadline(importing), providers);
 		} catch (error) {
 			// The import cannot stop. A tenant that it opens after the deadline is closed at once.
-			void importing.then(
-				async (late) => await late.close(),
-				() => undefined,
-			);
+			const late: Promise<void> = importing
+				.then(
+					async (tenant) => await tenant.close(),
+					() => undefined,
+				)
+				.catch(() => undefined)
+				.finally(() => {
+					if (this.lateImports.get(worldId) === late) this.lateImports.delete(worldId);
+				});
+			this.lateImports.set(worldId, late);
 			throw error;
 		}
 	}
