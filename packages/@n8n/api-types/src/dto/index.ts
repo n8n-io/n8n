@@ -1065,5 +1065,6 @@ export {
 export { CreateTrustedSourceDto } from './trusted-source/create-trusted-source.dto';
 export { UpdateTrustedSourceDto } from './trusted-source/update-trusted-source.dto';
 export { CreateServiceAccountDto } from './service-accounts/create-service-account.dto';
+export { ListServiceAccountsQueryDto } from './service-accounts/list-service-accounts-query.dto';
 export { UpdateServiceAccountDto } from './service-accounts/update-service-account.dto';
 export { CreateServiceAccountCredentialDto } from './service-accounts/create-service-account-credential.dto';

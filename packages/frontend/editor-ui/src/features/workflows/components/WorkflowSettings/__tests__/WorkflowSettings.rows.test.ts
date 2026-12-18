@@ -327,7 +327,7 @@ describe('WorkflowSettings rows', () => {
 			expect(getSavedSettings(context.workflowsStore)[setting]).toBe(saved);
 		});
 
-		it('names the instance default in the first option of each select', async () => {
+		it('offers the instance default, Save and Do not save for each execution setting', async () => {
 			context.settingsStore.saveDataErrorExecution = 'none';
 			context.settingsStore.saveDataSuccessExecution = 'all';
 			context.settingsStore.saveManualExecutions = true;
@@ -335,16 +335,13 @@ describe('WorkflowSettings rows', () => {
 
 			const rendered = await renderSettings();
 
-			const firstOption = async (testId: string) =>
-				(await getOptionLabels(rendered.getByTestId(testId)))[0];
-			expect(await firstOption('workflow-settings-save-failed-executions')).toBe(
-				'Default - Do not save',
-			);
-			expect(await firstOption('workflow-settings-save-success-executions')).toBe('Default - Save');
-			expect(await firstOption('workflow-settings-save-manual-executions')).toBe('Default - Save');
-			expect(await firstOption('workflow-settings-save-execution-progress')).toBe(
-				'Default - Do not save',
-			);
+			const options = (testId: string) => getOptionLabels(rendered.getByTestId(testId));
+			const defaultSave = ['Default - Save', 'Save', 'Do not save'];
+			const defaultDoNotSave = ['Default - Do not save', 'Save', 'Do not save'];
+			expect(await options('workflow-settings-save-failed-executions')).toEqual(defaultDoNotSave);
+			expect(await options('workflow-settings-save-success-executions')).toEqual(defaultSave);
+			expect(await options('workflow-settings-save-manual-executions')).toEqual(defaultSave);
+			expect(await options('workflow-settings-save-execution-progress')).toEqual(defaultDoNotSave);
 		});
 	});
 

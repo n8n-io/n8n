@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 
 import type { AgentJsonConfig, ToolTestCapability } from '@n8n/api-types';
 import { AI_GATEWAY_MANAGED_TAG, isCredentialAgentIntegration } from '@n8n/api-types';
-import { CredentialsFinderService } from '@n8n/backend-services';
+import { CredentialsFinderService, TelemetryProxy } from '@n8n/backend-services';
 import { Logger } from '@n8n/backend-common';
 import { WorkflowRepository, type User } from '@n8n/db';
 import { OnPubSubEvent, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { NotFoundError, UnexpectedError, UserError } from '@n8n/errors';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
 import { Time } from '@n8n/constants';
 import { isRecord } from '@n8n/utils/is-record';
@@ -28,6 +29,7 @@ import { instrumentedRunGap } from '../tools/instrumented-run-guard';
 import { findWorkflowToolWorkflows } from '../tools/workflow-tool-workflow-resolver';
 import { nodeSimulationGap } from './non-http-node-types';
 import { SafeTestingFlagGate } from './safe-testing-flag-gate';
+import { countBy, noBlockedReasons, safeTrack, telemetryBackend } from './safe-testing-telemetry';
 import { SimulationBackendRegistry } from './simulation-backend-registry';
 import {
 	type HeldActionDescriptor,
@@ -135,6 +137,7 @@ export class SimulationSessionService {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly chatIntegrations: ChatIntegrationRegistry,
 		private readonly credentialsFinder: CredentialsFinderService,
+		private readonly telemetry: TelemetryProxy,
 		private readonly simulatorFlag: TestChatSimulatorFlag,
 	) {}
 
@@ -484,12 +487,15 @@ export class SimulationSessionService {
 				if (!saved) {
 					throw new UnexpectedError('Could not mark the test chat, so this test run cannot start.');
 				}
+				const firstMark = !entry.marked;
 				entry.marked = true;
 				// Another main saved a different simulator first. The next turn opens a session on it.
 				if (!sameChoice(saved, choice)) {
 					this.dropSession(key, entry);
 					throw new UserError('This test chat changed its simulator. Send the message again.');
 				}
+				// After the check: the main that saved the simulator tracks the start, with its world.
+				if (firstMark) this.trackTestRunStarted(owner, init.world, init.capabilities);
 			},
 			saveWorld: async () => await this.saveWorld(entry),
 		});
@@ -828,6 +834,26 @@ export class SimulationSessionService {
 	}): Promise<void> {
 		// A session from before the reset lives at most this long, so its saves fail until it ends.
 		await this.worldStore?.reset(sessionKeyFromIds(chat), HELD_ACTIONS_MAX_SESSION_LIFETIME_MS);
+	}
+
+	private trackTestRunStarted(
+		input: SessionOwner,
+		world: SimulationWorld | undefined,
+		capabilities: ToolTestCapability[],
+	): void {
+		const blockedReasons = capabilities.flatMap((tool) =>
+			tool.testability === 'blocked' ? [tool.reason] : [],
+		);
+		safeTrack(this.telemetry, this.logger, TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_STARTED, {
+			agent_id: input.agentId,
+			project_id: input.projectId,
+			user_id: input.user.id,
+			backend: telemetryBackend(world?.backend),
+			world_opened: world !== undefined,
+			simulated_tool_count: capabilities.length - blockedReasons.length,
+			blocked_tool_count: blockedReasons.length,
+			blocked_tools_by_reason: countBy(noBlockedReasons(), blockedReasons),
+		});
 	}
 
 	/** Testability of each tool, before the run starts, with the simulator a new chat would get. */

@@ -1,6 +1,7 @@
 import {
 	CreateMcpServerDto,
 	MCP_SERVER_ACTION_SCOPES,
+	McpServerDraftVersionQueryDto,
 	McpServerHistoryQueryDto,
 	McpServerSlugQueryDto,
 	NameMcpServerVersionDto,
@@ -132,6 +133,30 @@ export class McpServersController {
 			userId: req.user.id,
 			source: 'ui',
 		});
+	}
+
+	@Post('/:serverId/unpublish')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.unpublish)
+	async unpublish(req: ServerRequest) {
+		await this.gate.assertEnabled();
+		return await this.service.unpublish(req.params.projectId, req.params.serverId, {
+			userId: req.user.id,
+			source: 'ui',
+		});
+	}
+
+	@Post('/:serverId/revert')
+	@ProjectScope(MCP_SERVER_ACTION_SCOPES.revert)
+	async revert(req: ServerRequest, res: Response, @Query query: McpServerDraftVersionQueryDto) {
+		await this.gate.assertEnabled();
+		const server = await this.service.revert(
+			req.params.projectId,
+			req.params.serverId,
+			req.user,
+			query.draftVersionId,
+		);
+		setDraftVersionHeader(res, server.draftVersionId);
+		return server;
 	}
 
 	@Get('/:serverId/versions')
