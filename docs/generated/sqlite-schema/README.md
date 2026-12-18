@@ -128,7 +128,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [knowledge_file](knowledge_file.md) | 11 |  | table |
 | [knowledge_mcp_server_file](knowledge_mcp_server_file.md) | 11 |  | table |
 | [knowledge_vector_store](knowledge_vector_store.md) | 12 |  | table |
-| [lease](lease.md) | 19 |  | table |
+| [lease](lease.md) | 18 |  | table |
 | [lease_kind](lease_kind.md) | 7 |  | table |
 | [lease_session](lease_session.md) | 7 |  | table |
 | [mcp_registry_server](mcp_registry_server.md) | 7 |  | table |
@@ -1870,7 +1870,6 @@ erDiagram
   INTEGER failedStartAttempts
   bigint fencingToken
   INTEGER id
-  varchar_255_ key
   varchar_2048_ lastError
   datetime_3_ lastErrorAt
   varchar_24_ leaseKind FK

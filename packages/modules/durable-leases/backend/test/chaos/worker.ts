@@ -101,7 +101,7 @@ async function main(): Promise<void> {
 			const [row]: Array<{ id: number }> = await table
 				.managerFor(ctx)
 				.query(
-					`INSERT INTO chaos_write (key, token, "storedToken", "hostId", "bootId") VALUES ($1, $2, (SELECT "fencingToken" FROM lease WHERE "leaseKind" = '${KIND}' AND key::json->>0 = $3), $4, $5) RETURNING id`,
+					`INSERT INTO chaos_write (key, token, "storedToken", "hostId", "bootId") VALUES ($1, $2, (SELECT "fencingToken" FROM lease WHERE "leaseKind" = '${KIND}' AND "workflowId" = $3), $4, $5) RETURNING id`,
 					[lease.key.workflowId, lease.fencingToken, lease.key.workflowId, hostId, bootId],
 				);
 			write.id = row.id;

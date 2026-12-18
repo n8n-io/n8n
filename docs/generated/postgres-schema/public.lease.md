@@ -11,7 +11,6 @@
 | failedStartAttempts | integer | 0 | false |  |  | Consecutive failed attempts to start the lease; reset on a successful start |
 | fencingToken | bigint | 0 | false |  |  | The fencing token of the current or last holder |
 | id | integer |  | false |  |  |  |
-| key | varchar(255) |  | false |  |  | The key of the lease in its kind |
 | lastError | varchar(2048) |  | true |  |  | Message of the last failed start attempt, truncated to 2048 characters |
 | lastErrorAt | timestamp(3) with time zone |  | true |  |  | Time of the last failed start attempt |
 | leaseKind | varchar(24) |  | false |  | [public.lease_kind](public.lease_kind.md) |  |
@@ -39,7 +38,6 @@
 | lease_failedStartAttempts_not_null | n | NOT NULL "failedStartAttempts" |
 | lease_fencingToken_not_null | n | NOT NULL "fencingToken" |
 | lease_id_not_null | n | NOT NULL id |
-| lease_key_not_null | n | NOT NULL key |
 | lease_leaseKind_not_null | n | NOT NULL "leaseKind" |
 | lease_updatedAt_not_null | n | NOT NULL "updatedAt" |
 
@@ -47,8 +45,9 @@
 
 | Name | Definition |
 | ---- | ---------- |
-| IDX_lease_leaseKind_key | CREATE UNIQUE INDEX "IDX_lease_leaseKind_key" ON public.lease USING btree ("leaseKind", key) |
+| IDX_lease_key | CREATE UNIQUE INDEX "IDX_lease_key" ON public.lease USING btree ("leaseKind", COALESCE("workflowId", ''::character varying), COALESCE("nodeId", ''::character varying)) |
 | IDX_lease_leaseKind_leaseSessionId | CREATE INDEX "IDX_lease_leaseKind_leaseSessionId" ON public.lease USING btree ("leaseKind", "leaseSessionId") |
+| IDX_lease_leaseKind_workflowId_nodeId | CREATE INDEX "IDX_lease_leaseKind_workflowId_nodeId" ON public.lease USING btree ("leaseKind", "workflowId", "nodeId") |
 | PK_954811694773f24986695203663 | CREATE UNIQUE INDEX "PK_954811694773f24986695203663" ON public.lease USING btree (id) |
 
 ## Relations
@@ -66,7 +65,6 @@ erDiagram
   integer failedStartAttempts
   bigint fencingToken
   integer id
-  varchar_255_ key
   varchar_2048_ lastError
   timestamp_3__with_time_zone lastErrorAt
   varchar_24_ leaseKind FK
