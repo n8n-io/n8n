@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { ref } from 'vue';
 
-import type { AgentChannelRuntime } from '../types';
+import type { AgentChannelRuntime } from '@/features/agents/channels/types';
 import AgentChannelSlackSetupKindSelector from './AgentChannelSlackSetupKindSelector.vue';
 import type { SlackChannelRuntime, SlackSetupKind } from './useSlackChannelRuntime';
 
