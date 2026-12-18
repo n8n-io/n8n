@@ -426,6 +426,9 @@ describe('AgentRuntimeReconstructionService integration tools', () => {
 			skillVersionTelemetry,
 			mock<InstanceSettings>(),
 			mock<CredentialsRepository>(),
+			mock<KnowledgeStorageUsageService>({
+				getAgentUsedBytes: async () => 0,
+			}),
 		);
 		agentTestChatService = new AgentTestChatService(n8nMemory, mock<AgentChatAttachmentService>());
 		agentsService = new AgentsService(

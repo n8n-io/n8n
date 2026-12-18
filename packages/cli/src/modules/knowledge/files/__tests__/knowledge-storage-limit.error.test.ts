@@ -1,4 +1,5 @@
 import {
+	agentOverStorageLimitError,
 	agentsStorageLimitError,
 	agentStorageLimitError,
 	collectionStorageLimitError,
@@ -88,6 +89,25 @@ describe('KnowledgeStorageLimitError', () => {
 			});
 
 			expect(error.message).toContain('These files need 2 KB, but this agent has 1 KB left');
+		});
+	});
+
+	describe('agentOverStorageLimitError', () => {
+		it('asks to remove files or collections to publish, and carries the used size', () => {
+			const error = agentOverStorageLimitError({ limitBytes, usedBytes: limitBytes + MB });
+
+			expect(error).toBeInstanceOf(KnowledgeStorageLimitError);
+			expect(error.httpStatusCode).toBe(400);
+			expect(error.message).toBe(
+				'This agent is over its 1.5 GB storage limit. Remove files or collections to publish.',
+			);
+			expect(error.meta).toEqual({
+				limit: 'storage',
+				scope: 'agentOverLimit',
+				limitBytes,
+				usedBytes: limitBytes + MB,
+			});
+			expect(error.reason).toBe('total_limit');
 		});
 	});
 

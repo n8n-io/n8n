@@ -59,6 +59,20 @@ export function agentStorageLimitError({
 	);
 }
 
+/** A publish that an agent over its limit cannot do. */
+export function agentOverStorageLimitError({
+	limitBytes,
+	usedBytes,
+}: {
+	limitBytes: number;
+	usedBytes: number;
+}): KnowledgeStorageLimitError {
+	return new KnowledgeStorageLimitError(
+		`This agent is over its ${formatMbOrGb(limitBytes)} storage limit. Remove files or collections to publish.`,
+		{ limit: 'storage', scope: 'agentOverLimit', limitBytes, usedBytes },
+	);
+}
+
 /** An upload to a collection that puts agents over their limit. `usedBytes` is before the upload. */
 export function agentsStorageLimitError(
 	limitBytes: number,

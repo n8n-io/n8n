@@ -9,6 +9,7 @@ import { KnowledgeCollectionUsageProxy } from '../knowledge-collection-usage-pro
 import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
 import { KnowledgeFileRepository } from '../repositories/knowledge-file.repository';
 import {
+	agentOverStorageLimitError,
 	agentsStorageLimitError,
 	agentStorageLimitError,
 	knowledgeOffOverLimitMessage,
@@ -127,6 +128,15 @@ export class KnowledgeStorageUsageService {
 		const agentsOverLimit = usage.filter(({ usedBytes }) => usedBytes + addedBytes > limitBytes);
 		if (agentsOverLimit.length > 0) {
 			throw agentsStorageLimitError(limitBytes, agentsOverLimit);
+		}
+	}
+
+	/** Throws while the agent is over its limit, which blocks a publish. Exactly at the limit is not over it. */
+	async assertAgentNotOverLimit(agentId: string, ctx: OperationContext): Promise<void> {
+		const limitBytes = this.config.maxTotalSizeBytes;
+		const usedBytes = await this.getAgentUsedBytes(agentId, ctx);
+		if (usedBytes > limitBytes) {
+			throw agentOverStorageLimitError({ limitBytes, usedBytes });
 		}
 	}
 

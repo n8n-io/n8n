@@ -336,6 +336,33 @@ describe('KnowledgeStorageUsageService', () => {
 		});
 	});
 
+	describe('assertAgentNotOverLimit', () => {
+		it('accepts an agent exactly at the limit', async () => {
+			const { service, fileRepository } = makeService();
+			fileRepository.getKnowledgeTotalsByAgentIds.mockResolvedValue(
+				ownTotals(['agent-1', LIMIT_BYTES]),
+			);
+
+			await expect(service.assertAgentNotOverLimit('agent-1', ctx)).resolves.toBeUndefined();
+		});
+
+		it('refuses an agent over the limit, with the publish scope in meta', async () => {
+			const { service, fileRepository } = makeService();
+			fileRepository.getKnowledgeTotalsByAgentIds.mockResolvedValue(
+				ownTotals(['agent-1', LIMIT_BYTES + 1]),
+			);
+
+			await expect(service.assertAgentNotOverLimit('agent-1', ctx)).rejects.toMatchObject({
+				meta: {
+					limit: 'storage',
+					scope: 'agentOverLimit',
+					limitBytes: LIMIT_BYTES,
+					usedBytes: LIMIT_BYTES + 1,
+				},
+			});
+		});
+	});
+
 	describe('assertCollectionAgentsHaveRoom', () => {
 		function makeServiceWithAgentsAt(
 			usage: Record<string, number>,
