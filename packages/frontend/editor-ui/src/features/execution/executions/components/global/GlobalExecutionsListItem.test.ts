@@ -453,4 +453,28 @@ describe('GlobalExecutionsListItem', () => {
 		expect(executionTimeElement).toBeVisible();
 		expect(executionTimeElement.textContent).toBe('30m 0s');
 	});
+
+	it('shows who started the execution in the run-by column', () => {
+		const { getByTestId } = renderComponent({
+			props: {
+				execution: {
+					status: 'success',
+					id: 123,
+					runBy: { kind: 'user', firstName: 'Ada', lastName: 'Lovelace' },
+				},
+			} as unknown as ExecutionSummary,
+		});
+
+		expect(getByTestId('execution-run-by')).toHaveTextContent('Ada Lovelace');
+	});
+
+	it('leaves the column empty when no account is recorded', () => {
+		const { getByTestId } = renderComponent({
+			props: {
+				execution: { status: 'success', id: 123, mode: 'webhook' },
+			} as unknown as ExecutionSummary,
+		});
+
+		expect(getByTestId('execution-run-by')).toBeEmptyDOMElement();
+	});
 });

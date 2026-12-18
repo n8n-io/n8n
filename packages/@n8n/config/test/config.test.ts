@@ -945,6 +945,16 @@ describe('GlobalConfig', () => {
 		expect(consoleWarnMock).toHaveBeenCalledTimes(warnings);
 	});
 
+	it.each([
+		{ value: 'true', expected: true },
+		{ value: 'false', expected: false },
+		{ value: undefined, expected: undefined },
+	])('reads N8N_MCP_SKILLS_ENABLED=$value without a plan default', ({ value, expected }) => {
+		process.env = { N8N_MCP_MANAGED_BY_ENV: 'true', N8N_MCP_SKILLS_ENABLED: value };
+
+		expect(Container.get(GlobalConfig).instanceSettingsLoader.mcpSkillsEnabled).toBe(expected);
+	});
+
 	it('should parse N8N_MANAGED_OAUTH_SHOW_SCOPES from env variables', () => {
 		process.env = {
 			N8N_MANAGED_OAUTH_SHOW_SCOPES: 'googleOAuth2Api,microsoftOAuth2Api',

@@ -1,6 +1,7 @@
 import { supplyModel } from '@n8n/ai-utilities';
 import { passthroughEgressFilter } from '@n8n/backend-network/egress';
 import { Container } from '@n8n/di';
+import { UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 import {
 	NodeConnectionTypes,
@@ -352,7 +353,11 @@ describe('buildChatModelNodeModel', () => {
 
 		await expect(
 			buildChatModelNodeModel({ projectId: 'project-1', credential, model: 'community/x' }),
-		).rejects.toThrow('No installed chat model node runs with the credential type "vendorApi"');
+		).rejects.toEqual(
+			new UserError(
+				'No installed node runs with the credential "Vendor". Install the community node of this credential, or select another model.',
+			),
+		);
 	});
 
 	it('refuses a node that does not supply an OpenAI-compatible config', async () => {
@@ -534,6 +539,10 @@ describe('listChatModelNodeModels', () => {
 
 		await expect(
 			listChatModelNodeModels({ userId: 'user-1', projectId: 'project-1', credential }),
-		).rejects.toThrow('No installed chat model node runs with the credential type "vendorApi"');
+		).rejects.toEqual(
+			new UserError(
+				'No installed node runs with the credential "Vendor". Install the community node of this credential, or select another model.',
+			),
+		);
 	});
 });

@@ -80,7 +80,7 @@ import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import type { AiEventPayload } from '@/events/maps/ai.event-map';
 import { getLifecycleHooksForSubExecutions } from '@/execution-lifecycle/execution-lifecycle-hooks';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
-import { isManualOrChatExecution } from '@/executions/execution.utils';
+import { isManualOrChatExecution, isUserInitiated } from '@/executions/execution.utils';
 import { FailedRunFactory } from '@/executions/failed-run-factory';
 import {
 	CredentialsPermissionChecker,
@@ -1086,23 +1086,6 @@ export function sendDataToUI(
  * param currentNodeParameters - The parameters of the currently executing node
  * param executionTimeoutTimestamp - The timestamp (in ms) when the execution should time out
  */
-/**
- * Whether a person asked for this run. Anything outside this set either carries
- * no user at all, or carries the publishing user that `WorkflowPublisherService`
- * attaches for attribution — and a stand-in for "who owns this workflow" must
- * not be read as "who asked for this".
- *
- * Deliberately broader than {@link isManualOrChatExecution}: a retry and an
- * evaluation are started by a real user too, and both carried a `userId` long
- * before any of this existed.
- */
-function isUserInitiated(executionMode: WorkflowExecuteMode | undefined): boolean {
-	if (!executionMode) return false;
-	return (['manual', 'chat', 'retry', 'evaluation'] as WorkflowExecuteMode[]).includes(
-		executionMode,
-	);
-}
-
 export async function getBase({
 	userId,
 	workflowId,

@@ -106,7 +106,6 @@
     "@types/luxon": "catalog:",
     "@types/markdown-it": "catalog:",
     "@types/semver": "catalog:",
-    "@types/uuid": "catalog:",
     "@typescript/vfs": "^1.6.0",
     "@vitejs/plugin-vue": "catalog:frontend",
     "@vitest/coverage-istanbul": "catalog:",
