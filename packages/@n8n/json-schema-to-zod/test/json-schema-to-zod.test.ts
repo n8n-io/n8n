@@ -58,7 +58,9 @@ describe('jsonSchemaToZod', () => {
 					},
 				},
 			}),
-		).toMatchZod(z.object({ prop: z.string().prefault('def') }));
+		).toMatchZod(
+			z.object({ prop: z.string().prefault('def').meta({ default: 'def' }).optional() }),
+		);
 	});
 
 	test('will handle falsy defaults', () => {
@@ -67,7 +69,7 @@ describe('jsonSchemaToZod', () => {
 				type: 'boolean',
 				default: false,
 			}),
-		).toMatchZod(z.boolean().prefault(false));
+		).toMatchZod(z.boolean().prefault(false).meta({ default: false }).optional());
 	});
 
 	test('will ignore undefined as default', () => {

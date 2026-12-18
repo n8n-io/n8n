@@ -173,7 +173,7 @@ describe('parseObject', () => {
 				},
 				{ path: [], seen: new Map() },
 			),
-		).toMatchZod(z.object({ s: z.string().prefault('') }));
+		).toMatchZod(z.object({ s: z.string().prefault('').meta({ default: '' }).optional() }));
 	});
 
 	test('eh', () => {

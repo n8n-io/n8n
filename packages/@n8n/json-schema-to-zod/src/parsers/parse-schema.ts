@@ -30,7 +30,12 @@ const addDescribes = (jsonSchema: JsonSchemaObject, zodSchema: z.ZodType): z.Zod
 const addDefaults = (jsonSchema: JsonSchemaObject, zodSchema: z.ZodType): z.ZodType => {
 	if (jsonSchema.default !== undefined) {
 		// `.prefault()` parses the default through the schema, as `.default()` did in zod 3.
-		zodSchema = zodSchema.prefault(jsonSchema.default);
+		// LangChain reads the output side of zod 4, where a prefault is required and has no
+		// default. `meta` and `optional` keep the field optional with its default there.
+		zodSchema = zodSchema
+			.prefault(jsonSchema.default)
+			.meta({ default: jsonSchema.default })
+			.optional();
 	}
 
 	return zodSchema;

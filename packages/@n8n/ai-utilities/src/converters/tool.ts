@@ -4,7 +4,7 @@ import type * as LangchainTools from '@langchain/core/tools';
 import type { JSONSchema7 } from 'json-schema';
 import type { ZodTypeAny } from 'zod/v3';
 
-import { isZodSchema, zodSchemaToJsonSchema } from '../json-schema';
+import { isZodSchema, toolSchemaToJsonSchema } from '../json-schema';
 import type * as N8nTools from '../types/tool';
 
 /**
@@ -53,6 +53,6 @@ export function fromLcTool(tool: LangchainChatModels.BindToolsInput): N8nTools.T
 
 export function getParametersJsonSchema(tool: N8nTools.FunctionTool): JSONSchema7 {
 	const schema = tool.inputSchema;
-	if (isZodSchema(schema)) return zodSchemaToJsonSchema(schema);
+	if (isZodSchema(schema)) return toolSchemaToJsonSchema(schema);
 	return schema;
 }
