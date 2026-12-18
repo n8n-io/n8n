@@ -1,0 +1,21 @@
+packages/cli/test/migration/1797520722908-add-promotion-setup-scopes-to-custom-instance-roles.test.ts
+  s_540533bbaaa251::t_05b8ff28f99114 1-156
+packages/@n8n/db/src/migrations/common/1797520722908-AddPromotionSetupScopesToCustomInstanceRoles.ts
+  s_540533bbaaa251::t_05b8ff28f99114 1-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4ce89d3db968b10e2846feb4868f5f220a79f6a3",
+  "prompts": {},
+  "sessions": {
+    "s_540533bbaaa251": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ec5-a410-7111-b13f-c5f121fdabea",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
