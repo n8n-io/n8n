@@ -389,6 +389,16 @@ export type FrontendModuleSettings = {
 		enabled: boolean;
 	};
 
+	/**
+	 * Client settings for the model usage module. Present only when the module is active.
+	 */
+	'model-usage'?: {
+		/** Whether n8n records the AI model calls of this instance. */
+		enabled: boolean;
+		/** How many days n8n keeps the recorded calls. A read range can be at most this long. */
+		retentionDays: number;
+	};
+
 	skills?: {
 		skillSyncEnabled: boolean;
 		skillSyncManagedByEnv: boolean;

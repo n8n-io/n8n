@@ -37,7 +37,7 @@ onMounted(() => {
 			:docs-url="EXECUTION_LIMITS_DOCS_URL"
 		>
 			<template #titleTrailing>
-				<N8nPreviewBadge size="xsmall" data-test-id="execution-limits-preview-badge" />
+				<N8nPreviewBadge data-test-id="execution-limits-preview-badge" />
 			</template>
 		</N8nSettingsPageHeader>
 		<InstancePolicySection />

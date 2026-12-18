@@ -1,9 +1,10 @@
 import type { AgentJsonConfig } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { CredentialsFinderService } from '@n8n/backend-services';
+import type { CredentialsFinderService, TelemetryProxy } from '@n8n/backend-services';
 import type { User, WorkflowEntity, WorkflowRepository } from '@n8n/db';
 import { PubSubMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { mock } from 'vitest-mock-extended';
 
 import type { AgentSkillRefsService } from '../../agent-skill-refs.service';
@@ -16,11 +17,16 @@ import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import { SimulationSessionService } from '../simulation-session.service';
 import type { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
-import type {
-	SimulatedAgent,
-	SimulationBackend,
-	SimulationWorld,
+import {
+	type SimulatedAgent,
+	type SimulationBackend,
+	type SimulationWorld,
+	SimulatorUnavailableError,
 } from '../tool-simulation.contracts';
+
+/** The detail a session without a world gives each blocked call. */
+const detailOf = (session: unknown) =>
+	(session as { unavailableDetail?: string }).unavailableDetail;
 
 vi.mock('../../json-config/agent-document', () => ({
 	toAgentDocument: (schema: AgentJsonConfig) => schema,
@@ -118,8 +124,10 @@ function setup({
 		(type: string) =>
 			(type === 'telegram' ? { conversationTools: ['do_not_respond'] } : undefined) as never,
 	);
+	const telemetry = mock<TelemetryProxy>();
+	const logger = mock<Logger>();
 	const service = new SimulationSessionService(
-		mock<Logger>(),
+		logger,
 		flagGate,
 		registry,
 		agentRepository,
@@ -129,6 +137,7 @@ function setup({
 		workflowRepository,
 		chatIntegrations,
 		mock<CredentialsFinderService>(),
+		telemetry,
 		simulatorFlag,
 	);
 	return {
@@ -137,6 +146,8 @@ function setup({
 		executionRepository,
 		flagGate,
 		workflowRepository,
+		telemetry,
+		logger,
 		simulatorFlag,
 	};
 }
@@ -244,6 +255,20 @@ describe('SimulationSessionService', () => {
 
 		expect(session).toBeDefined();
 		expect(session?.worldId).toBeUndefined();
+		expect(detailOf(session)).toBe('The simulator could not start.');
+	});
+
+	it('shows why the simulator is unavailable when the backend says so', async () => {
+		const backend = llmBackend();
+		vi.mocked(backend.openWorld).mockRejectedValue(
+			new SimulatorUnavailableError('The test world did not load on this instance.'),
+		);
+		const { service } = setup({ backend });
+
+		const session = await service.openForDraftRun(openInput);
+
+		expect(session?.worldId).toBeUndefined();
+		expect(detailOf(session)).toBe('The test world did not load on this instance.');
 	});
 
 	it('opens the world again on the next turn after it failed to open', async () => {
@@ -583,6 +608,71 @@ describe('SimulationSessionService', () => {
 
 			expect(session?.worldId).toBeUndefined();
 		});
+	});
+
+	it('tracks the start of a test run once, when the chat is first marked', async () => {
+		const { service, telemetry } = setup({ backend: llmBackend() });
+		const session = await service.openForDraftRun(openInput);
+
+		await session!.markTestChat();
+		await session!.markTestChat();
+
+		expect(telemetry.track).toHaveBeenCalledTimes(1);
+		expect(telemetry.track).toHaveBeenCalledWith(TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_STARTED, {
+			agent_id: 'agent-1',
+			project_id: 'project-1',
+			user_id: 'user-1',
+			backend: 'llm-mock',
+			world_opened: true,
+			simulated_tool_count: 4,
+			blocked_tool_count: 3,
+			blocked_tools_by_reason: {
+				unsupported_by_simulator: 0,
+				simulator_unavailable: 0,
+				not_simulatable: 3,
+			},
+		});
+	});
+
+	it('marks the chat and starts the turn when telemetry throws', async () => {
+		const { service, telemetry, threadRepository, logger } = setup({ backend: llmBackend() });
+		telemetry.track.mockImplementation(() => {
+			throw new Error('telemetry down');
+		});
+		const session = await service.openForDraftRun(openInput);
+
+		await expect(session!.markTestChat()).resolves.toBeUndefined();
+		await session!.markTestChat();
+
+		expect(threadRepository.markTestChat).toHaveBeenCalledTimes(2);
+		// The chat counts as marked, so the second turn does not track the start again.
+		expect(telemetry.track).toHaveBeenCalledTimes(1);
+		expect(logger.warn).toHaveBeenCalledWith(
+			'[SafeTesting] Could not track a telemetry event',
+			expect.objectContaining({ error: 'telemetry down' }),
+		);
+	});
+
+	it('does not track the start when another main saved another simulator', async () => {
+		const { service, telemetry, threadRepository } = setup({ backend: llmBackend() });
+		threadRepository.markTestChat.mockResolvedValue({ simulator: 'gym' });
+		const session = await service.openForDraftRun(openInput);
+
+		await expect(session!.markTestChat()).rejects.toThrow('changed its simulator');
+
+		expect(telemetry.track).not.toHaveBeenCalled();
+	});
+
+	it('tracks a test run without a simulator as backend none', async () => {
+		const { service, telemetry } = setup();
+		const session = await service.openForDraftRun(openInput);
+
+		await session!.markTestChat();
+
+		expect(telemetry.track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.AGENTS.AGENT_TEST_RUN_STARTED,
+			expect.objectContaining({ backend: 'none', world_opened: false, simulated_tool_count: 0 }),
+		);
 	});
 
 	it('keeps a marked chat a test run when a later message does not ask for one', async () => {

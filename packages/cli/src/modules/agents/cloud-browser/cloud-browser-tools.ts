@@ -38,6 +38,8 @@ import { z } from 'zod/v3';
 
 import {
 	safeErrorDetails,
+	type CloudBrowserLoginReporter,
+	type CloudBrowserSavedLoginPolicy,
 	type CloudBrowserWindowChange,
 	type CloudBrowserSessionManager,
 } from './cloud-browser-session-manager';
@@ -54,9 +56,10 @@ import {
 	CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
 	CLOUD_BROWSER_CREDENTIAL_TOOLS,
 	CLOUD_BROWSER_START_SESSION_TOOL_NAME,
-	CLOUD_BROWSER_TOOLKIT_TOOLS,
+	CLOUD_BROWSER_TOOLKIT_TOOL_NAMES,
 	CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS,
 } from './cloud-browser.constants';
+import { registrableDomainOf } from './registrable-domain';
 import { getRunOperationContext } from '../utils/run-operation-context';
 
 const CAPTURE_SECRET_TOOL_NAME = 'browser_capture_secret';
@@ -132,6 +135,11 @@ const requestUserActionInputSchema = z.object({
 		.min(1)
 		.describe(
 			'One sentence that tells the user what to do, for example "Sign in to Ledgerly so I can create the API key."',
+		),
+	isLoginRequest: z
+		.boolean()
+		.describe(
+			'true when the user must sign in to the site. The user can then save the login for the next tasks. false for any other step.',
 		),
 });
 
@@ -239,6 +247,8 @@ export async function createCloudBrowserTools({
 	siteApprovalPolicy,
 	credentials,
 	sessionAttribution,
+	isSavedLoginAllowed,
+	reportLoginResults,
 	agentId,
 	projectId,
 	logger,
@@ -252,6 +262,10 @@ export async function createCloudBrowserTools({
 	credentials?: CloudBrowserCredentialOptions;
 	/** Who pays for a browser session of the thread. Without one, the agent pays. */
 	sessionAttribution?: (threadId: string) => CloudBrowserRequestAttribution | undefined;
+	/** The saved login policy of the agent. Without one, saved logins are off. */
+	isSavedLoginAllowed?: CloudBrowserSavedLoginPolicy;
+	/** Gets what happened to the logins of a thread's sessions, when the run of the thread ends. */
+	reportLoginResults?: CloudBrowserLoginReporter;
 	agentId: string;
 	/** The project of the agent. An instance agent has none. */
 	projectId?: string;
@@ -262,7 +276,7 @@ export async function createCloudBrowserTools({
 	// Not connected to a browser: only the names, descriptions and schemas are read.
 	const definitions = createBrowserTools({ mode: 'remote' }).tools.filter(
 		(tool) =>
-			CLOUD_BROWSER_TOOLKIT_TOOLS.has(tool.name) &&
+			CLOUD_BROWSER_TOOLKIT_TOOL_NAMES.has(tool.name) &&
 			(credentials !== undefined || !CLOUD_BROWSER_CREDENTIAL_TOOLS.has(tool.name)),
 	);
 	/**
@@ -592,10 +606,15 @@ export async function createCloudBrowserTools({
 		const waiting = await waitWhileUserInControl(threadId, ctx);
 		if (waiting) return waiting;
 
+		const loginDomain = await registrableDomainOf(hostname);
 		let session: CloudBrowserSession;
 		try {
 			const attribution = sessionAttribution?.(threadId) ?? agentAttribution;
-			session = await sessions.start({ userId, agentId, threadId, attribution }, { proxyCountry });
+			session = await sessions.start(
+				{ userId, agentId, threadId, attribution },
+				{ proxyCountry, loginDomain },
+				{ isSavedLoginAllowed, reportLoginResults },
+			);
 		} catch (error) {
 			logger.warn('Failed to open a cloud browser session', {
 				threadId,
@@ -667,7 +686,7 @@ export async function createCloudBrowserTools({
 		.resume(agentUserActionResumeSchema)
 		.handler(
 			async (
-				{ reason },
+				{ reason, isLoginRequest },
 				ctx: InterruptibleToolContext<AgentUserActionSuspendPayload, AgentUserActionResumePayload>,
 			) => {
 				const threadId = ctx.persistence?.threadId;
@@ -694,7 +713,7 @@ export async function createCloudBrowserTools({
 				}
 				// The user took control before the agent asked, so the agent only waits for them.
 				const userTookControl = sessions.isUserInControl(threadId);
-				if (!sessions.requestUserTakeover(threadId)) {
+				if (!sessions.requestUserTakeover(threadId, { isLoginRequest })) {
 					const closedReason = sessions.closedReason(threadId);
 					throw new OperationalError(
 						closedReason ? SESSION_CLOSED_MESSAGES[closedReason] : NO_SESSION_MESSAGE,
@@ -706,6 +725,7 @@ export async function createCloudBrowserTools({
 						type: 'userAction',
 						reason,
 						expiresAt: userControlDeadline(),
+						...(isLoginRequest && { isLoginRequest }),
 						...(userTookControl ? { requestedBy: 'user' as const } : {}),
 					},
 					{ resumeSchema: agentUserActionResumeSchema },
