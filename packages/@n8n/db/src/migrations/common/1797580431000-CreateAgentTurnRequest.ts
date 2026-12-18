@@ -10,7 +10,7 @@ const table = 'agent_turn_request';
  * caller waits for one reply, such as a webhook call, stores its outcome in
  * the row for the main that holds the connection.
  */
-export class CreateAgentTurnRequest1797520725000 implements ReversibleMigration {
+export class CreateAgentTurnRequest1797580431000 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column } }: MigrationContext) {
 		await createTable(table).withColumns(
 			column('id').varchar(36).primary.notNull,
