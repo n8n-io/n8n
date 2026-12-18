@@ -194,7 +194,7 @@ warn  Policy blocked workflowSave  {
   "checkIds": ["node-type-availability"],
   "violations": [{ "checkId": "node-type-availability", "kind": "node-type-unavailable",
                    "subject": "n8n-nodes-base.slack", "subjectType": "nodeType",
-                   "scope": "instance", "matchedRuleId": "rule-7" }],
+                   "scope": "instance", "managedBy": "admin", "matchedRuleId": "rule-7" }],
   "policyVersions": [{ "scope": "instance", "version": 4 }],
   "workflowId": "wf-1", "workflowName": "My workflow", "projectId": "proj-1",
   "scopes": ["policy"]
@@ -207,6 +207,9 @@ warn  Policy blocked workflowSave  {
   line still carries the `violations` and `policyVersions` the checks that _did_ answer
   reported, so a partial run stays diagnosable.
 - **`evaluate*` writes nothing.** Previews must not pollute the trail.
+- **`managedBy` is always set.** It is `"n8n"` for a policy of n8n itself, such as a
+  hardening rule, and `"admin"` for an admin policy. A violation without the field
+  logs `"admin"`. Use it to tell the two apart, because both can have the same `scope`.
 - **The violation `message` is not on the line.** It is free text saying what the
   structured fields already say.
 - **A create logs `workflowId: null` and the name.** A save is a create until it has a

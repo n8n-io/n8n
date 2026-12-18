@@ -1709,6 +1709,58 @@ describe('CredentialEdit', () => {
 			return { credentialsStore, pinia, uiStore };
 		};
 
+		// A user can click outside the dialog to dismiss a password manager popup.
+		test('does not discard an unsaved token when the user clicks the dialog overlay', async () => {
+			const { pinia, uiStore } = setupNewCredential({
+				name: 'testApi',
+				displayName: 'Test API',
+				properties: [
+					{
+						name: 'accessToken',
+						displayName: 'Access Token',
+						type: 'string',
+						typeOptions: { password: true },
+						placeholder: 'Enter token',
+						default: '',
+						required: true,
+					},
+				],
+			});
+			const view = renderComponent({
+				props: { activeId: 'testApi', modalName: CREDENTIAL_EDIT_MODAL_KEY, mode: 'new' },
+				pinia,
+			});
+			const save = await view.findByRole('button', { name: 'Save' });
+			expect(save).toBeDisabled();
+			await userEvent.type(await view.findByPlaceholderText('Enter token'), 'draft-token');
+			await waitFor(() => expect(save).toBeEnabled());
+
+			const overlay = document.querySelector('[data-dialog-overlay]');
+			if (!overlay) throw new Error('Dialog overlay was not rendered');
+			await userEvent.click(overlay);
+			expect(uiStore.closeModal).not.toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+			expect(confirmMock).not.toHaveBeenCalled();
+
+			const close = view.getByTestId('dialog-close-button');
+			confirmMock.mockResolvedValueOnce('confirm'); // Keep Editing
+			await userEvent.click(close);
+			expect(confirmMock).toHaveBeenCalledWith(
+				expect.any(String),
+				'Close without saving?',
+				expect.objectContaining({ confirmButtonText: 'Keep Editing', cancelButtonText: 'Close' }),
+			);
+			expect(uiStore.closeModal).not.toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+			expect(view.getByPlaceholderText('Enter token')).toHaveValue('draft-token');
+
+			confirmMock.mockResolvedValueOnce('close'); // Dismiss the prompt with Escape
+			await userEvent.click(close);
+			expect(uiStore.closeModal).not.toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+
+			confirmMock.mockResolvedValueOnce('cancel'); // Close
+			await userEvent.click(close);
+			expect(uiStore.closeModal).toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+		});
+
 		it.each([
 			{ agentUi: true, accepted: true },
 			{ agentUi: true, accepted: false },
@@ -1913,6 +1965,25 @@ describe('CredentialEdit', () => {
 
 			return { credentialsStore, uiStore, ...renderResult };
 		};
+
+		test('keeps the OAuth editor open when the user dismisses the connection prompt', async () => {
+			const { findByTestId, uiStore } = setupExistingOAuthCredential();
+			await findByTestId('quick-connect-button');
+			const close = await findByTestId('dialog-close-button');
+
+			confirmMock.mockResolvedValueOnce('close'); // Escape
+			await userEvent.click(close);
+			expect(confirmMock).toHaveBeenCalledWith(
+				expect.any(String),
+				'Close without connecting?',
+				expect.objectContaining({ cancelButtonText: 'Close' }),
+			);
+			expect(uiStore.closeModal).not.toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+
+			confirmMock.mockResolvedValueOnce('cancel'); // Close
+			await userEvent.click(close);
+			expect(uiStore.closeModal).toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+		});
 
 		test('retries loading a saved credential without creating it again', async () => {
 			const credentialType: ICredentialType = {

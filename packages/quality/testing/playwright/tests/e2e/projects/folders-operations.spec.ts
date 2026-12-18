@@ -177,6 +177,10 @@ test.describe(
 				await n8n.workflows.moveFolderOption(destinationFolder.name).click();
 				await n8n.workflows.moveFolderConfirmButton().click();
 
+				await expect(
+					n8n.notifications.getNotificationByTitleOrContent('Successfully moved folder'),
+				).toBeVisible();
+
 				await n8n.navigate.toFolder(destinationFolder.id, projectId);
 				await expect(n8n.workflows.cards.getFolder(sourceFolder.name)).toBeVisible();
 			});
@@ -200,6 +204,10 @@ test.describe(
 				await n8n.workflows.moveFolderDropdown().click();
 				await n8n.workflows.moveFolderOption(destinationFolder.name).click();
 				await n8n.workflows.moveFolderConfirmButton().click();
+
+				await expect(
+					n8n.notifications.getNotificationByTitleOrContent('Successfully moved folder'),
+				).toBeVisible();
 
 				await n8n.navigate.toFolder(destinationFolder.id, projectId);
 				await expect(n8n.workflows.cards.getFolder(sourceFolder.name)).toBeVisible();

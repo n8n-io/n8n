@@ -26,7 +26,7 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { UnexpectedError } from '@n8n/errors';
-import { DataSource, In, IsNull, Not, type SelectQueryBuilder } from '@n8n/typeorm';
+import { DataSource, In, IsNull, MoreThan, Not, type SelectQueryBuilder } from '@n8n/typeorm';
 import { randomUUID } from 'node:crypto';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 
@@ -625,6 +625,20 @@ export class AgentRepository extends BaseRepository<Agent> {
 		);
 	}
 
+	/**
+	 * Reads the name and project of an agent, by its ID or by its service account.
+	 * Reads project and instance agents: an instance agent has no project. Loads no relations.
+	 */
+	async findNameAndProject(
+		by: { id: string } | { identityId: string },
+	): Promise<{ id: string; name: string; projectId: string | null } | null> {
+		const agent = await this.findOne({
+			select: { id: true, name: true, projectId: true },
+			where: by,
+		});
+		return agent ? { id: agent.id, name: agent.name, projectId: agent.projectId } : null;
+	}
+
 	async moveToFolder(
 		agentId: string,
 		projectId: string,
@@ -743,6 +757,16 @@ export class AgentRepository extends BaseRepository<Agent> {
 				relations: { activeVersion: true, ...(this.tagsEnabled ? { tags: true } : {}) },
 			}),
 		);
+	}
+
+	/** One page of agents for the hardening rule scan, with the published version, keyset-paged by id. */
+	async findHardeningScanPage(afterId: string | undefined, limit: number): Promise<Agent[]> {
+		return await this.find({
+			where: afterId === undefined ? {} : { id: MoreThan(afterId) },
+			relations: { activeVersion: true },
+			order: { id: 'ASC' },
+			take: limit,
+		});
 	}
 
 	/**

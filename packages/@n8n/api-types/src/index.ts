@@ -255,7 +255,9 @@ export {
 export {
 	policyViolationSchema,
 	type PolicyViolation,
+	type PolicyViolationManagedBy,
 	POLICY_VIOLATION_KIND,
+	POLICY_VIOLATION_MANAGED_BY,
 	POLICY_VIOLATION_SUBJECT_TYPE,
 } from './schemas/policy-violation.schema';
 export { publicApiUploadedFileSchema } from './schemas/public-api-uploaded-file.schema';
@@ -1160,3 +1162,5 @@ export {
 	type ExecutionLimitPeriodUnit,
 	type ExecutionLimitSettings,
 } from './schemas/execution-limit-settings.schema';
+
+export type { ExecutionAgentRun } from './execution-agent-run';

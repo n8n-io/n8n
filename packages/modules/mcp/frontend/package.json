@@ -1,6 +1,6 @@
 {
   "name": "@n8n/frontend-module-mcp",
-  "version": "0.8.14",
+  "version": "0.8.15",
   "type": "module",
   "main": "src/index.ts",
   "exports": {

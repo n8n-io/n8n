@@ -1,3 +1,4 @@
+import { POLICY_VIOLATION_MANAGED_BY, type PolicyViolationManagedBy } from '@n8n/api-types';
 import type {
 	EnforcementPoint,
 	PolicedWorkflow,
@@ -25,6 +26,9 @@ type OptionalAuditedKey = 'subject' | 'subjectType' | 'scope' | 'matchedRuleId';
  */
 type AuditedViolation = Pick<PolicyViolation, 'checkId' | 'kind'> & {
 	[Key in OptionalAuditedKey]-?: Exclude<PolicyViolation[Key], undefined> | null;
+} & {
+	/** Never `null`: a violation without the field comes from an admin policy. */
+	managedBy: PolicyViolationManagedBy;
 };
 
 /**
@@ -71,6 +75,7 @@ const auditedViolation = (violation: PolicyViolation): AuditedViolation => ({
 	subject: violation.subject ?? null,
 	subjectType: violation.subjectType ?? null,
 	scope: violation.scope ?? null,
+	managedBy: violation.managedBy ?? POLICY_VIOLATION_MANAGED_BY.admin,
 	matchedRuleId: violation.matchedRuleId ?? null,
 });
 
