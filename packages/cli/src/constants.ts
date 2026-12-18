@@ -130,7 +130,7 @@ export const UM_FIX_INSTRUCTION =
 	'Please fix the database by running ./packages/cli/bin/n8n user-management:reset';
 
 export const POLICY_BLOCKED_RESET_INSTRUCTION =
-	'A policy blocks the transfer of these items, so the reset changed nothing. Move or delete the blocked items, or run the reset again with N8N_DISABLED_MODULES=policy-infrastructure to turn off the policy checks.';
+	'A policy blocks the transfer. The reset stopped before it moved items. Move or delete the blocked items, or set N8N_DISABLED_MODULES=policy-infrastructure and run the reset again.';
 
 /** The longest time that an editor page request waits for the settings to embed. */
 export const EMBEDDED_SETTINGS_TIMEOUT_MS = Time.seconds.toMilliseconds;
