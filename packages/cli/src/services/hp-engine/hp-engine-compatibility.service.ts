@@ -132,6 +132,17 @@ function parseCheckJsonOutput(raw: string): HpWorkflowCompatibilityReport {
 	};
 }
 
+/** Node types whose state lives in this n8n instance, so wfrt-rs cannot run them. */
+const N8N_INSTANCE_BOUND_NODE_TYPES = new Set([
+	'n8n-nodes-base.dataTable',
+	'n8n-nodes-base.dataTableTool',
+	'n8n-nodes-base.executeWorkflow',
+	'n8n-nodes-base.n8n',
+	'n8n-nodes-base.n8nTool',
+	'n8n-nodes-base.evaluation',
+	'@n8n/n8n-nodes-langchain.toolWorkflow',
+]);
+
 function isNodeTypeWrapper(input: HpCustomNodeInput): input is INodeType {
 	return 'description' in input && isRecord(input.description);
 }
@@ -265,6 +276,25 @@ export class HpEngineCompatibilityService {
 		workflowData: IWorkflowBase,
 		options?: { installedNodes?: readonly string[] },
 	): Promise<{ route: boolean; report: HpWorkflowCompatibilityReport }> {
+		// Nodes that read or write state that only this n8n instance holds (data tables,
+		// other workflows, the instance API). wfrt-rs cannot reach that state, so a run that
+		// contains one must stay on n8n even when wfc-rs reports the node as native.
+		const instanceBoundNodes = workflowData.nodes
+			.filter((node) => !node.disabled && N8N_INSTANCE_BOUND_NODE_TYPES.has(node.type))
+			.map((node) => node.name);
+		if (instanceBoundNodes.length > 0) {
+			return {
+				route: false,
+				report: {
+					compilable: false,
+					native: false,
+					mode: 'fallback',
+					fallbackNodes: instanceBoundNodes,
+					nodes: [],
+				},
+			};
+		}
+
 		try {
 			const report = await this.checkWorkflow(workflowData, options);
 			const route = report.compilable && report.native && report.mode === 'native';
