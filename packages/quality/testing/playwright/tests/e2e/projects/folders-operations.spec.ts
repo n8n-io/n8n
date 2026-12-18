@@ -53,6 +53,9 @@ test.describe(
 					folder: folder.id,
 				});
 				await n8n.navigate.toFolder(folder.id, projectId);
+				// A direct folder URL loads the folder path after the first render, and that
+				// remounts the breadcrumb actions. Wait for the folder in the breadcrumb first.
+				await expect(n8n.breadcrumbs.getCurrentBreadcrumb()).toContainText(folder.name);
 				await n8n.breadcrumbs.getFolderBreadcrumbsActionToggle().click();
 				await n8n.breadcrumbs.getActionToggleDropdown('delete').click();
 				await expect(n8n.workflows.deleteFolderModal()).toBeVisible();
@@ -169,6 +172,7 @@ test.describe(
 				const destinationFolder = await n8n.api.projects.createFolder(projectId);
 
 				await n8n.navigate.toFolder(sourceFolder.id, projectId);
+				await expect(n8n.breadcrumbs.getCurrentBreadcrumb()).toContainText(sourceFolder.name);
 				await n8n.breadcrumbs.getFolderBreadcrumbsActionToggle().click();
 				await n8n.breadcrumbs.getActionToggleDropdown('move').click();
 
@@ -197,6 +201,7 @@ test.describe(
 				});
 
 				await n8n.navigate.toFolder(sourceFolder.id, projectId);
+				await expect(n8n.breadcrumbs.getCurrentBreadcrumb()).toContainText(sourceFolder.name);
 				await n8n.breadcrumbs.getFolderBreadcrumbsActionToggle().click();
 				await n8n.breadcrumbs.getActionToggleDropdown('move').click();
 
