@@ -2522,10 +2522,12 @@ export class Telegram implements INodeType {
 						responseData = await apiRequest.call(this, requestMethod, endpoint, {}, qs, {
 							formData,
 						});
-					} finally {
+					} catch (error) {
+						// A request that succeeds owns the stream. The transport closes it when the request closes.
 						if (uploadData instanceof Readable) {
 							uploadData.destroy();
 						}
+						throw error;
 					}
 				} else {
 					responseData = await apiRequest.call(this, requestMethod, endpoint, body, qs);

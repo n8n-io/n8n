@@ -86,6 +86,10 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 			},
 		];
 	} catch (error) {
+		// A request that succeeds owns the stream. The transport closes it when the request closes.
+		if (fileContent instanceof Readable) {
+			fileContent.destroy();
+		}
 		if (
 			error.message.includes('Bad request') &&
 			error.description?.includes('Expected file to have JSONL format')
@@ -96,9 +100,5 @@ export async function execute(this: IExecuteFunctions, i: number): Promise<INode
 			});
 		}
 		throw error;
-	} finally {
-		if (fileContent instanceof Readable) {
-			fileContent.destroy();
-		}
 	}
 }

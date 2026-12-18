@@ -7,13 +7,45 @@ import { HttpResponseSizeLimitError } from '../response-size-limit.error';
 export async function invokeAxios(axiosConfig: AxiosRequestConfig, authSendImmediately?: boolean) {
 	const body: unknown = axiosConfig.data;
 	try {
-		return await invokeWithChallengeAuth(axiosConfig, authSendImmediately);
+		const response = await invokeWithChallengeAuth(axiosConfig, authSendImmediately);
+		destroyRequestBodyOnClose(body, response.request);
+		return response;
 	} catch (error) {
 		// Axios does not destroy a stream body when the request fails.
 		destroyRequestBody(body);
 		throw error;
 	}
 }
+
+/**
+ * A server can answer before it reads the whole body, then close the connection. Axios does not
+ * destroy a stream body when the request closes before the body ends, so the stream stays open.
+ * A request that closed cannot read the body any more, so it is safe to destroy the body then.
+ * A stream that has ended is already closed, so this does nothing for a body that was sent.
+ */
+function destroyRequestBodyOnClose(body: unknown, request: unknown) {
+	if (!isClosableRequest(request)) return;
+	if (request.destroyed || request.closed) {
+		destroyRequestBody(body);
+	} else {
+		request.once('close', () => destroyRequestBody(body));
+	}
+}
+
+function isClosableRequest(request: unknown): request is ClosableRequest {
+	return (
+		typeof request === 'object' &&
+		request !== null &&
+		'once' in request &&
+		typeof request.once === 'function'
+	);
+}
+
+type ClosableRequest = {
+	destroyed?: boolean;
+	closed?: boolean;
+	once: (event: 'close', listener: () => void) => unknown;
+};
 
 async function invokeWithChallengeAuth(
 	axiosConfig: AxiosRequestConfig,

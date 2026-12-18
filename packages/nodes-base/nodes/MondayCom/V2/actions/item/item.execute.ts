@@ -610,10 +610,12 @@ export async function bulkImportItems(
 			headers: { 'Content-Type': 'text/csv', 'Content-Length': String(csvLength) },
 			...PRESIGNED_URL_REQUEST_OPTIONS,
 		});
-	} finally {
+	} catch (error) {
+		// A request that succeeds owns the stream. The transport closes it when the request closes.
 		if (csvBody instanceof Readable) {
 			csvBody.destroy();
 		}
+		throw error;
 	}
 
 	if (!wait) {

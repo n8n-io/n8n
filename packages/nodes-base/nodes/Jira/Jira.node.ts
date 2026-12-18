@@ -1293,10 +1293,12 @@ export class Jira implements INodeType {
 									},
 								},
 							);
-						} finally {
+						} catch (error) {
+							// A request that succeeds owns the stream. The transport closes it when the request closes.
 							if (uploadData instanceof Readable) {
 								uploadData.destroy();
 							}
+							throw error;
 						}
 
 						const executionData = this.helpers.constructExecutionMetaData(

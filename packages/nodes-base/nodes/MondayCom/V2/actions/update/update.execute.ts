@@ -72,10 +72,12 @@ export async function addFileToUpdate(
 			json: (data.add_file_to_update ?? {}) as IDataObject,
 			pairedItem: { item: itemIndex },
 		};
-	} finally {
+	} catch (error) {
+		// A request that succeeds owns the stream. The transport closes it when the request closes.
 		if (upload.body instanceof Readable) {
 			upload.body.destroy();
 		}
+		throw error;
 	}
 }
 

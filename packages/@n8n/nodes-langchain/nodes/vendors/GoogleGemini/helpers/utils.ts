@@ -233,10 +233,12 @@ async function uploadStream(
 			body: stream,
 			returnFullResponse: true,
 		})) as { body: IDataObject };
-	} finally {
+	} catch (error) {
+		// A request that succeeds owns the stream. The transport closes it when the request closes.
 		if (stream instanceof Readable) {
 			stream.destroy();
 		}
+		throw error;
 	}
 }
 

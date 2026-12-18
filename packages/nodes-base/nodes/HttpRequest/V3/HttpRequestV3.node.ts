@@ -151,14 +151,6 @@ export class HttpRequestV3 implements INodeType {
 		const errorItems: { [key: string]: string } = {};
 		const requestPromises = [];
 
-		// Close the streams of dispatched requests after all responses are read.
-		const openedStreams: Readable[] = [];
-		const destroyStreams = (streams: Readable[]) => {
-			for (const stream of streams) {
-				stream.destroy();
-			}
-		};
-
 		let fullResponse = false;
 
 		let autoDetectResponseFormat = false;
@@ -196,7 +188,19 @@ export class HttpRequestV3 implements INodeType {
 		const updadeQueryParameter = updadeQueryParameterConfig(nodeVersion);
 
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
-			const itemStreamsStart = openedStreams.length;
+			// A dispatched request owns its upload streams. The transport closes them when the request
+			// fails or closes. Destroying them after a successful response would cut off an upload
+			// that a server answered before it read the whole body.
+			const openedStreams: Readable[] = [];
+			const destroyOpenedStreams = () => {
+				for (const stream of openedStreams) {
+					stream.destroy();
+				}
+			};
+			const destroyOnFailure = (error: unknown): never => {
+				destroyOpenedStreams();
+				throw error;
+			};
 			let requestDispatched = false;
 			try {
 				let allowedDomains: string | undefined;
@@ -811,34 +815,30 @@ export class HttpRequestV3 implements INodeType {
 							}
 
 							throw error;
-						});
+						})
+						.catch(destroyOnFailure);
 					requestDispatched = true;
 					requestPromises.push(requestPromise);
 				} else if (authentication === 'genericCredentialType' || authentication === 'none') {
 					if (oAuth1Api) {
-						const requestOAuth1 = this.helpers.requestOAuth1.call(
-							this,
-							'oAuth1Api',
-							requestOptions,
-						);
+						const requestOAuth1 = this.helpers.requestOAuth1
+							.call(this, 'oAuth1Api', requestOptions)
+							.catch(destroyOnFailure);
 						requestDispatched = true;
 						requestOAuth1.catch(() => {});
 						requestPromises.push(requestOAuth1);
 					} else if (oAuth2Api) {
-						const requestOAuth2 = this.helpers.requestOAuth2.call(
-							this,
-							'oAuth2Api',
-							requestOptions,
-							{
+						const requestOAuth2 = this.helpers.requestOAuth2
+							.call(this, 'oAuth2Api', requestOptions, {
 								tokenType: 'Bearer',
-							},
-						);
+							})
+							.catch(destroyOnFailure);
 						requestDispatched = true;
 						requestOAuth2.catch(() => {});
 						requestPromises.push(requestOAuth2);
 					} else {
 						// bearerAuth, queryAuth, headerAuth, digestAuth, none
-						const request = this.helpers.request(requestOptions);
+						const request = this.helpers.request(requestOptions).catch(destroyOnFailure);
 						requestDispatched = true;
 						request.catch(() => {});
 						requestPromises.push(request);
@@ -848,24 +848,22 @@ export class HttpRequestV3 implements INodeType {
 
 					// service-specific cred: OAuth1, OAuth2, plain
 
-					const requestWithAuthentication = this.helpers.requestWithAuthentication.call(
-						this,
-						nodeCredentialType,
-						requestOptions,
-						additionalOAuth2Options && { oauth2: additionalOAuth2Options },
-						itemIndex,
-					);
+					const requestWithAuthentication = this.helpers.requestWithAuthentication
+						.call(
+							this,
+							nodeCredentialType,
+							requestOptions,
+							additionalOAuth2Options && { oauth2: additionalOAuth2Options },
+							itemIndex,
+						)
+						.catch(destroyOnFailure);
 					requestDispatched = true;
 					requestWithAuthentication.catch(() => {});
 					requestPromises.push(requestWithAuthentication);
 				}
 			} catch (error) {
 				// A cancelled execution must not continue with the next items
-				if (this.getExecutionCancelSignal()?.aborted || !this.continueOnFail()) {
-					// Requests that are already in flight keep their streams until they settle.
-					void Promise.allSettled(requestPromises).then(() => destroyStreams(openedStreams));
-					throw error;
-				}
+				if (this.getExecutionCancelSignal()?.aborted || !this.continueOnFail()) throw error;
 
 				requestPromises.push(Promise.reject(error).catch(() => {}));
 
@@ -886,365 +884,361 @@ export class HttpRequestV3 implements INodeType {
 				continue;
 			} finally {
 				if (!requestDispatched) {
-					destroyStreams(openedStreams.splice(itemStreamsStart));
+					destroyOpenedStreams();
 				}
 			}
 		}
 
-		try {
-			const sanitizedRequests: IDataObject[] = [];
-			const promisesResponses = await Promise.allSettled(
-				requestPromises.map(
-					async (requestPromise, itemIndex) =>
-						await requestPromise
-							.then((response) => response)
-							.finally(async () => {
-								if (errorItems[itemIndex]) return;
-								try {
-									// Secrets need to be read after the request because secrets could have changed
-									// For example: OAuth token refresh, preAuthentication
-									const { options, authKeys, credentialType } = requests[itemIndex];
-									let secrets: string[] = [];
-									if (credentialType) {
-										const credentials = await this.getCredentials(credentialType, itemIndex);
-										secrets = getSecrets(credentials);
-									}
-									const sanitizedRequestOptions = sanitizeUiMessage(options, authKeys, secrets);
-									sanitizedRequests[itemIndex] = sanitizedRequestOptions;
-									this.sendMessageToUI(sanitizedRequestOptions);
-								} catch (e) {}
-							}),
-				),
-			);
-
-			let responseData: any;
-			for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
-				try {
-					responseData = promisesResponses.shift();
-
-					if (errorItems[itemIndex]) {
-						returnItems.push({
-							json: { error: errorItems[itemIndex] },
-							pairedItem: { item: itemIndex },
-						});
-
-						continue;
-					}
-
-					const { responseFileName } = requests[itemIndex];
-
-					if (responseData!.status !== 'fulfilled') {
-						if (responseData.reason.statusCode === 429) {
-							responseData.reason.message =
-								"Try spacing your requests out using the batching settings under 'Options'";
-						}
-						if (!this.continueOnFail()) {
-							if (autoDetectResponseFormat && responseData.reason.error instanceof Buffer) {
-								responseData.reason.error = Buffer.from(
-									responseData.reason.error as Buffer,
-								).toString();
-							}
-
-							let error;
-							if (responseData?.reason instanceof NodeApiError) {
-								error = responseData.reason;
-								set(error, 'context.itemIndex', itemIndex);
-							} else {
-								const errorData = (
-									responseData.reason ? responseData.reason : responseData
-								) as JsonObject;
-								error = new NodeApiError(this.getNode(), errorData, { itemIndex });
-							}
-
-							set(error, 'context.request', sanitizedRequests[itemIndex]);
-
-							throw error;
-						} else {
-							removeRequestOptions(responseData.reason);
-							removeCircularRefs(responseData.reason as JsonObject);
-							// Return the actual reason as error
-							returnItems.push({
-								json: {
-									error: responseData.reason,
-									...(nodeVersion >= 4.5
-										? {
-												details: createErrorDetails(
-													this.getNode(),
-													responseData.reason as JsonObject,
-													itemIndex,
-												),
-											}
-										: {}),
-								},
-								pairedItem: {
-									item: itemIndex,
-								},
-							});
-							continue;
-						}
-					}
-
-					let responses: any[];
-					if (Array.isArray(responseData.value)) {
-						responses = responseData.value;
-					} else {
-						responses = [responseData.value];
-					}
-
-					let responseFormat = this.getNodeParameter(
-						'options.response.response.responseFormat',
-						0,
-						'autodetect',
-					) as string;
-
-					fullResponse = this.getNodeParameter(
-						'options.response.response.fullResponse',
-						0,
-						false,
-					) as boolean;
-
-					// eslint-disable-next-line prefer-const
-					for (let [index, response] of Object.entries(responses)) {
-						if (response?.request?.constructor.name === 'ClientRequest') delete response.request;
-
-						const responseContentType = response.headers['content-type'] ?? '';
-						if (autoDetectResponseFormat) {
-							if (responseContentType.includes('application/json')) {
-								responseFormat = 'json';
-								if (!response.__bodyResolved) {
-									const neverError = this.getNodeParameter(
-										'options.response.response.neverError',
-										0,
-										false,
-									) as boolean;
-
-									const data = await binaryToStringWithEncodingDetection(
-										response.body as Buffer | Readable,
-										responseContentType,
-										this.helpers,
-									);
-									response.body = isEmptyResponseBody(data)
-										? {}
-										: jsonParse(data, {
-												...(neverError
-													? { fallbackValue: {} }
-													: { errorMessage: 'Invalid JSON in response body' }),
-											});
+		const sanitizedRequests: IDataObject[] = [];
+		const promisesResponses = await Promise.allSettled(
+			requestPromises.map(
+				async (requestPromise, itemIndex) =>
+					await requestPromise
+						.then((response) => response)
+						.finally(async () => {
+							if (errorItems[itemIndex]) return;
+							try {
+								// Secrets need to be read after the request because secrets could have changed
+								// For example: OAuth token refresh, preAuthentication
+								const { options, authKeys, credentialType } = requests[itemIndex];
+								let secrets: string[] = [];
+								if (credentialType) {
+									const credentials = await this.getCredentials(credentialType, itemIndex);
+									secrets = getSecrets(credentials);
 								}
-							} else if (binaryContentTypes.some((e) => responseContentType.includes(e))) {
-								responseFormat = 'file';
-							} else {
-								responseFormat = 'text';
-								if (!response.__bodyResolved) {
-									const data = await binaryToStringWithEncodingDetection(
-										response.body as Buffer | Readable,
-										responseContentType,
-										this.helpers,
-									);
-									response.body = !data ? undefined : data;
-								}
-							}
-						}
+								const sanitizedRequestOptions = sanitizeUiMessage(options, authKeys, secrets);
+								sanitizedRequests[itemIndex] = sanitizedRequestOptions;
+								this.sendMessageToUI(sanitizedRequestOptions);
+							} catch (e) {}
+						}),
+			),
+		);
 
-						// A raw request body streams the response for every format. Read the stream unless
-						// the response is a file. The pagination helper has already read its own stream.
-						if (responseFormat !== 'file' && isStream(response.body)) {
-							response.body = await binaryToStringWithEncodingDetection(
-								response.body as Readable,
-								responseContentType,
-								this.helpers,
-							);
-						}
+		let responseData: any;
+		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
+			try {
+				responseData = promisesResponses.shift();
 
-						if (this.getMode() === 'manual' && index === '0') {
-							// For manual executions save the first response in the context
-							// so that we can use it in the frontend and so make it easier for
-							// the users to create the required pagination expressions.
-							// Save a plain copy after the body is resolved. The execution stores
-							// the context, so it must not hold a response stream.
-							this.getContext('node').response = getResponseForContext(response);
-						}
-
-						// This is a no-op outside of tool usage
-						const optimizeResponse = configureResponseOptimizer(this, itemIndex);
-
-						if (autoDetectResponseFormat && !fullResponse) {
-							delete response.headers;
-							delete response.statusCode;
-							delete response.statusMessage;
-						}
-						if (!fullResponse) {
-							response = optimizeResponse(response.body);
-						} else {
-							response.body = optimizeResponse(response.body);
-						}
-						if (responseFormat === 'file') {
-							const outputPropertyName = this.getNodeParameter(
-								'options.response.response.outputPropertyName',
-								0,
-								'data',
-							) as string;
-
-							const newItem: INodeExecutionData = {
-								json: {},
-								binary: {},
-								pairedItem: {
-									item: itemIndex,
-								},
-							};
-
-							if (items[itemIndex].binary !== undefined) {
-								// Create a shallow copy of the binary data so that the old
-								// data references which do not get changed still stay behind
-								// but the incoming data does not get changed.
-								Object.assign(newItem.binary as IBinaryKeyData, items[itemIndex].binary);
-							}
-
-							let binaryData: Buffer | Readable;
-							if (fullResponse) {
-								const returnItem: IDataObject = {};
-								for (const property of fullResponseProperties) {
-									if (property === 'body') {
-										continue;
-									}
-									returnItem[property] = response[property];
-								}
-
-								newItem.json = returnItem;
-								binaryData = response?.body;
-							} else {
-								newItem.json = items[itemIndex].json;
-								binaryData = response;
-							}
-							const preparedBinaryData = await this.helpers.prepareBinaryData(
-								binaryData,
-								undefined,
-								mimeTypeFromResponse(responseContentType),
-							);
-
-							preparedBinaryData.fileName = setFilename(
-								preparedBinaryData,
-								// options is always set here: error items are skipped before this branch
-								requests[itemIndex].options,
-								responseFileName,
-							);
-
-							newItem.binary![outputPropertyName] = preparedBinaryData;
-
-							returnItems.push(newItem);
-						} else if (responseFormat === 'text') {
-							const outputPropertyName = this.getNodeParameter(
-								'options.response.response.outputPropertyName',
-								0,
-								'data',
-							) as string;
-							if (fullResponse) {
-								const returnItem: IDataObject = {};
-								for (const property of fullResponseProperties) {
-									if (property === 'body') {
-										returnItem[outputPropertyName] = toText(response[property]);
-										continue;
-									}
-									returnItem[property] = response[property];
-								}
-								returnItems.push({
-									json: returnItem,
-									pairedItem: {
-										item: itemIndex,
-									},
-								});
-							} else {
-								returnItems.push({
-									json: {
-										[outputPropertyName]: toText(response),
-									},
-									pairedItem: {
-										item: itemIndex,
-									},
-								});
-							}
-						} else {
-							// responseFormat: 'json'
-							if (fullResponse) {
-								const returnItem: IDataObject = {};
-								for (const property of fullResponseProperties) {
-									returnItem[property] = response[property];
-								}
-
-								if (responseFormat === 'json' && typeof returnItem.body === 'string') {
-									if (isEmptyResponseBody(returnItem.body)) {
-										returnItem.body = {};
-									} else {
-										try {
-											returnItem.body = JSON.parse(returnItem.body);
-										} catch (error) {
-											throw new NodeOperationError(
-												this.getNode(),
-												'Response body is not valid JSON. Change "Response Format" to "Text"',
-												{ itemIndex },
-											);
-										}
-									}
-								}
-
-								returnItems.push({
-									json: returnItem,
-									pairedItem: {
-										item: itemIndex,
-									},
-								});
-							} else {
-								if (responseFormat === 'json' && typeof response === 'string') {
-									if (isEmptyResponseBody(response)) {
-										response = {};
-									} else {
-										try {
-											if (typeof response !== 'object') {
-												response = JSON.parse(response);
-											}
-										} catch (error) {
-											throw new NodeOperationError(
-												this.getNode(),
-												'Response body is not valid JSON. Change "Response Format" to "Text"',
-												{ itemIndex },
-											);
-										}
-									}
-								}
-
-								if (Array.isArray(response)) {
-									response.forEach((item) =>
-										returnItems.push({
-											json: item,
-											pairedItem: {
-												item: itemIndex,
-											},
-										}),
-									);
-								} else {
-									returnItems.push({
-										json: response,
-										pairedItem: {
-											item: itemIndex,
-										},
-									});
-								}
-							}
-						}
-					}
-				} catch (error) {
-					if (!this.continueOnFail()) throw error;
-
+				if (errorItems[itemIndex]) {
 					returnItems.push({
-						json: { error: error.message },
+						json: { error: errorItems[itemIndex] },
 						pairedItem: { item: itemIndex },
 					});
 
 					continue;
 				}
+
+				const { responseFileName } = requests[itemIndex];
+
+				if (responseData!.status !== 'fulfilled') {
+					if (responseData.reason.statusCode === 429) {
+						responseData.reason.message =
+							"Try spacing your requests out using the batching settings under 'Options'";
+					}
+					if (!this.continueOnFail()) {
+						if (autoDetectResponseFormat && responseData.reason.error instanceof Buffer) {
+							responseData.reason.error = Buffer.from(
+								responseData.reason.error as Buffer,
+							).toString();
+						}
+
+						let error;
+						if (responseData?.reason instanceof NodeApiError) {
+							error = responseData.reason;
+							set(error, 'context.itemIndex', itemIndex);
+						} else {
+							const errorData = (
+								responseData.reason ? responseData.reason : responseData
+							) as JsonObject;
+							error = new NodeApiError(this.getNode(), errorData, { itemIndex });
+						}
+
+						set(error, 'context.request', sanitizedRequests[itemIndex]);
+
+						throw error;
+					} else {
+						removeRequestOptions(responseData.reason);
+						removeCircularRefs(responseData.reason as JsonObject);
+						// Return the actual reason as error
+						returnItems.push({
+							json: {
+								error: responseData.reason,
+								...(nodeVersion >= 4.5
+									? {
+											details: createErrorDetails(
+												this.getNode(),
+												responseData.reason as JsonObject,
+												itemIndex,
+											),
+										}
+									: {}),
+							},
+							pairedItem: {
+								item: itemIndex,
+							},
+						});
+						continue;
+					}
+				}
+
+				let responses: any[];
+				if (Array.isArray(responseData.value)) {
+					responses = responseData.value;
+				} else {
+					responses = [responseData.value];
+				}
+
+				let responseFormat = this.getNodeParameter(
+					'options.response.response.responseFormat',
+					0,
+					'autodetect',
+				) as string;
+
+				fullResponse = this.getNodeParameter(
+					'options.response.response.fullResponse',
+					0,
+					false,
+				) as boolean;
+
+				// eslint-disable-next-line prefer-const
+				for (let [index, response] of Object.entries(responses)) {
+					if (response?.request?.constructor.name === 'ClientRequest') delete response.request;
+
+					const responseContentType = response.headers['content-type'] ?? '';
+					if (autoDetectResponseFormat) {
+						if (responseContentType.includes('application/json')) {
+							responseFormat = 'json';
+							if (!response.__bodyResolved) {
+								const neverError = this.getNodeParameter(
+									'options.response.response.neverError',
+									0,
+									false,
+								) as boolean;
+
+								const data = await binaryToStringWithEncodingDetection(
+									response.body as Buffer | Readable,
+									responseContentType,
+									this.helpers,
+								);
+								response.body = isEmptyResponseBody(data)
+									? {}
+									: jsonParse(data, {
+											...(neverError
+												? { fallbackValue: {} }
+												: { errorMessage: 'Invalid JSON in response body' }),
+										});
+							}
+						} else if (binaryContentTypes.some((e) => responseContentType.includes(e))) {
+							responseFormat = 'file';
+						} else {
+							responseFormat = 'text';
+							if (!response.__bodyResolved) {
+								const data = await binaryToStringWithEncodingDetection(
+									response.body as Buffer | Readable,
+									responseContentType,
+									this.helpers,
+								);
+								response.body = !data ? undefined : data;
+							}
+						}
+					}
+
+					// A raw request body streams the response for every format. Read the stream unless
+					// the response is a file. The pagination helper has already read its own stream.
+					if (responseFormat !== 'file' && isStream(response.body)) {
+						response.body = await binaryToStringWithEncodingDetection(
+							response.body as Readable,
+							responseContentType,
+							this.helpers,
+						);
+					}
+
+					if (this.getMode() === 'manual' && index === '0') {
+						// For manual executions save the first response in the context
+						// so that we can use it in the frontend and so make it easier for
+						// the users to create the required pagination expressions.
+						// Save a plain copy after the body is resolved. The execution stores
+						// the context, so it must not hold a response stream.
+						this.getContext('node').response = getResponseForContext(response);
+					}
+
+					// This is a no-op outside of tool usage
+					const optimizeResponse = configureResponseOptimizer(this, itemIndex);
+
+					if (autoDetectResponseFormat && !fullResponse) {
+						delete response.headers;
+						delete response.statusCode;
+						delete response.statusMessage;
+					}
+					if (!fullResponse) {
+						response = optimizeResponse(response.body);
+					} else {
+						response.body = optimizeResponse(response.body);
+					}
+					if (responseFormat === 'file') {
+						const outputPropertyName = this.getNodeParameter(
+							'options.response.response.outputPropertyName',
+							0,
+							'data',
+						) as string;
+
+						const newItem: INodeExecutionData = {
+							json: {},
+							binary: {},
+							pairedItem: {
+								item: itemIndex,
+							},
+						};
+
+						if (items[itemIndex].binary !== undefined) {
+							// Create a shallow copy of the binary data so that the old
+							// data references which do not get changed still stay behind
+							// but the incoming data does not get changed.
+							Object.assign(newItem.binary as IBinaryKeyData, items[itemIndex].binary);
+						}
+
+						let binaryData: Buffer | Readable;
+						if (fullResponse) {
+							const returnItem: IDataObject = {};
+							for (const property of fullResponseProperties) {
+								if (property === 'body') {
+									continue;
+								}
+								returnItem[property] = response[property];
+							}
+
+							newItem.json = returnItem;
+							binaryData = response?.body;
+						} else {
+							newItem.json = items[itemIndex].json;
+							binaryData = response;
+						}
+						const preparedBinaryData = await this.helpers.prepareBinaryData(
+							binaryData,
+							undefined,
+							mimeTypeFromResponse(responseContentType),
+						);
+
+						preparedBinaryData.fileName = setFilename(
+							preparedBinaryData,
+							// options is always set here: error items are skipped before this branch
+							requests[itemIndex].options,
+							responseFileName,
+						);
+
+						newItem.binary![outputPropertyName] = preparedBinaryData;
+
+						returnItems.push(newItem);
+					} else if (responseFormat === 'text') {
+						const outputPropertyName = this.getNodeParameter(
+							'options.response.response.outputPropertyName',
+							0,
+							'data',
+						) as string;
+						if (fullResponse) {
+							const returnItem: IDataObject = {};
+							for (const property of fullResponseProperties) {
+								if (property === 'body') {
+									returnItem[outputPropertyName] = toText(response[property]);
+									continue;
+								}
+								returnItem[property] = response[property];
+							}
+							returnItems.push({
+								json: returnItem,
+								pairedItem: {
+									item: itemIndex,
+								},
+							});
+						} else {
+							returnItems.push({
+								json: {
+									[outputPropertyName]: toText(response),
+								},
+								pairedItem: {
+									item: itemIndex,
+								},
+							});
+						}
+					} else {
+						// responseFormat: 'json'
+						if (fullResponse) {
+							const returnItem: IDataObject = {};
+							for (const property of fullResponseProperties) {
+								returnItem[property] = response[property];
+							}
+
+							if (responseFormat === 'json' && typeof returnItem.body === 'string') {
+								if (isEmptyResponseBody(returnItem.body)) {
+									returnItem.body = {};
+								} else {
+									try {
+										returnItem.body = JSON.parse(returnItem.body);
+									} catch (error) {
+										throw new NodeOperationError(
+											this.getNode(),
+											'Response body is not valid JSON. Change "Response Format" to "Text"',
+											{ itemIndex },
+										);
+									}
+								}
+							}
+
+							returnItems.push({
+								json: returnItem,
+								pairedItem: {
+									item: itemIndex,
+								},
+							});
+						} else {
+							if (responseFormat === 'json' && typeof response === 'string') {
+								if (isEmptyResponseBody(response)) {
+									response = {};
+								} else {
+									try {
+										if (typeof response !== 'object') {
+											response = JSON.parse(response);
+										}
+									} catch (error) {
+										throw new NodeOperationError(
+											this.getNode(),
+											'Response body is not valid JSON. Change "Response Format" to "Text"',
+											{ itemIndex },
+										);
+									}
+								}
+							}
+
+							if (Array.isArray(response)) {
+								response.forEach((item) =>
+									returnItems.push({
+										json: item,
+										pairedItem: {
+											item: itemIndex,
+										},
+									}),
+								);
+							} else {
+								returnItems.push({
+									json: response,
+									pairedItem: {
+										item: itemIndex,
+									},
+								});
+							}
+						}
+					}
+				}
+			} catch (error) {
+				if (!this.continueOnFail()) throw error;
+
+				returnItems.push({
+					json: { error: error.message },
+					pairedItem: { item: itemIndex },
+				});
+
+				continue;
 			}
-		} finally {
-			destroyStreams(openedStreams);
 		}
 
 		returnItems = returnItems.map(replaceNullValues);

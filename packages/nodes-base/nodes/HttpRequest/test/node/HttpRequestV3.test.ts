@@ -2380,7 +2380,8 @@ describe('HttpRequestV3', () => {
 			expect(stream.destroyed).toBe(true);
 		});
 
-		it('should keep the binaryData stream open until the streamed response is read', async () => {
+		it('should leave the binaryData stream open when the request succeeds before the upload ends', async () => {
+			// The server can answer before it reads the whole upload. The transport owns the stream then.
 			const stream = Readable.from([Buffer.from('payload')]);
 			setupUploadParams();
 			(executeFunctions.helpers.assertBinaryData as Mock).mockReturnValue({
@@ -2390,27 +2391,16 @@ describe('HttpRequestV3', () => {
 			});
 			(executeFunctions.helpers.getBinaryMetadata as Mock).mockResolvedValue({ fileSize: 7 });
 			(executeFunctions.helpers.getBinaryStream as Mock).mockResolvedValue(stream);
-			let uploadDestroyedWhileReadingResponse: boolean | undefined;
-			async function* responseBody() {
-				uploadDestroyedWhileReadingResponse = stream.destroyed;
-				yield Buffer.from(JSON.stringify({ ok: true }));
-			}
-			Object.assign(executeFunctions.helpers, {
-				binaryToBuffer: async (body: Readable) => Buffer.concat(await body.toArray()),
-				detectBinaryEncoding: () => 'utf-8',
-			});
-			// The server answers before it reads the upload, so the response resolves at its headers.
 			(executeFunctions.helpers.request as Mock).mockResolvedValueOnce({
 				statusCode: 200,
 				headers: { 'content-type': 'application/json' },
-				body: Readable.from(responseBody()),
+				body: Buffer.from(JSON.stringify({ ok: true })),
 			});
 
 			const result = await node.execute.call(executeFunctions);
 
 			expect(result[0][0].json).toEqual({ ok: true });
-			expect(uploadDestroyedWhileReadingResponse).toBe(false);
-			expect(stream.destroyed).toBe(true);
+			expect(stream.destroyed).toBe(false);
 		});
 
 		it('should destroy previously opened formBinaryData stream when a second binary field fails', async () => {

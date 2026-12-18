@@ -1465,10 +1465,12 @@ export class SlackV2 implements INodeType {
 									);
 									responseData = responseData.files;
 								}
-							} finally {
+							} catch (error) {
+								// A request that succeeds owns the stream. The transport closes it when the request closes.
 								if (uploadData instanceof Readable) {
 									uploadData.destroy();
 								}
+								throw error;
 							}
 						} else {
 							const fileContent = this.getNodeParameter('fileContent', i) as string;
