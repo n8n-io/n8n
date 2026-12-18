@@ -985,6 +985,8 @@ watch(
 		if (!ready) return;
 		const workflowId = props.id;
 		void refetchReviewStatus();
+		await until(workflowPublishState).not.toBe('publishing');
+		if (props.id !== workflowId || route.query.action !== SUBMIT_FOR_REVIEW_ROUTE_ACTION) return;
 		const canSubmit = await until(showSubmitForReview).toBe(true, {
 			timeout: 10 * TIME.SECOND,
 			throwOnTimeout: false,

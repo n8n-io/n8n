@@ -968,6 +968,29 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 
 				expect(await findByRole('dialog', { name: 'Submit for review' })).toBeInTheDocument();
 			});
+
+			it('waits for a pending publication before it opens submit for review', async () => {
+				setWorkflowReviewGates();
+				setupEnabledPublishButton();
+				await setServerReviewRequirement('project');
+				settingsStore.$patch((state) => {
+					state.settings = { ...state.settings, useWorkflowPublicationService: true };
+				});
+				workflowDocumentStore.setPublicationStatus({ status: 'publishing' });
+				vi.useFakeTimers({ toFake: ['setTimeout'] });
+				onTestFinished(() => {
+					vi.useRealTimers();
+				});
+
+				const { findByRole, queryByRole } = openWithRouteAction();
+				await vi.advanceTimersByTimeAsync(20 * TIME.SECOND);
+				expect(queryByRole('dialog', { name: 'Submit for review' })).not.toBeInTheDocument();
+
+				vi.useRealTimers();
+				workflowDocumentStore.setPublicationStatus({ status: 'idle' });
+
+				expect(await findByRole('dialog', { name: 'Submit for review' })).toBeInTheDocument();
+			});
 		});
 
 		const seedOpenReview = (overrides: Partial<WorkflowReviewRequestForWorkflow> = {}) => {
