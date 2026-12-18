@@ -400,7 +400,9 @@ export class SimulationSessionService {
 				return restored.session;
 			}
 			replaces = restored?.replaces;
-			lostWorld = await this.lostWorldReason(input, choice, restored, worldless, seenReset);
+			lostWorld = await this.lostWorldReason(input, choice, restored, worldless, seenReset, {
+				hadWorld: thread.hadWorld,
+			});
 		}
 		// After a restart or an expired cache, a test chat gets a new world.
 		return await this.createSession(
@@ -418,6 +420,8 @@ export class SimulationSessionService {
 	/**
 	 * Why a test chat with earlier turns has no world to go on with. `undefined` when it lost
 	 * nothing: the user reset the chat, the chat never had a world, or the backend keeps no state.
+	 * `hadWorld` comes from the thread, so it holds on each main and after a restart. The saved
+	 * world can expire, so the store alone cannot tell a lost world from a chat without one.
 	 */
 	private async lostWorldReason(
 		owner: SessionOwner,
@@ -425,6 +429,7 @@ export class SimulationSessionService {
 		restored: { lost: WorldLostReason } | undefined,
 		worldless: CachedSession | undefined,
 		seenReset: number | undefined,
+		{ hadWorld }: { hadWorld: boolean },
 	): Promise<WorldLostReason | undefined> {
 		// A reset that the user asked for starts a new world on purpose.
 		if (this.wasReset(owner, seenReset)) return undefined;
@@ -435,6 +440,8 @@ export class SimulationSessionService {
 		// A session without a world keeps the reason of the turn that lost the world, if any.
 		// Another main can have saved a world since then, so a failed restore of it comes first.
 		if (worldless && !savedWorldLost) return worldless.lostWorld;
+		// A chat whose first world never opened lost nothing. A saved world proves that one opened.
+		if (!savedWorldLost && !hadWorld) return undefined;
 		if (!savedWorldLost && !(await this.keepsWorldState(this.backendFor(choice)))) {
 			return undefined;
 		}
@@ -565,10 +572,14 @@ export class SimulationSessionService {
 			...init,
 			// Runs before each turn's agent starts. Without the marker a later turn could run live.
 			markTestChat: async () => {
-				const saved = await this.threadRepository.markTestChat(owner.testChatId, choice);
+				// Once for each session with a world, in the same statement as the marker. A later
+				// turn without a world, on any main, then knows that the chat lost one.
+				const markWorld = init.world !== undefined && !entry.worldMarked;
+				const saved = await this.threadRepository.markTestChat(owner.testChatId, choice, markWorld);
 				if (!saved) {
 					throw new UnexpectedError('Could not mark the test chat, so this test run cannot start.');
 				}
+				if (markWorld) entry.worldMarked = true;
 				const firstMark = !entry.marked;
 				entry.marked = true;
 				// Another main saved a different simulator first. The next turn opens a session on it.
@@ -1218,6 +1229,8 @@ interface CachedSession {
 	bindingDigest?: string;
 	/** True after this session stored the test chat marker of its thread. */
 	marked: boolean;
+	/** True after this session stored on its thread that the chat had a world. */
+	worldMarked?: boolean;
 	/** The simulator of the chat. It does not change for the life of the chat. */
 	choice: TestChatSimulatorChoice;
 	/** When the session opened, in milliseconds since the epoch. */
