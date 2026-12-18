@@ -285,7 +285,7 @@ describe('EngineV2LifecycleSubscriptions', () => {
 			register();
 			await subscriptions.subscribe('exec-1');
 			const remove = await subscriptions.listen('exec-1', other);
-			relay.relay.mockImplementation(() => registry.release('exec-1'));
+			relay.relay.mockImplementation(async () => registry.release('exec-1'));
 			const [, handler] = receiver.receive.mock.calls[0];
 
 			handler(completed);

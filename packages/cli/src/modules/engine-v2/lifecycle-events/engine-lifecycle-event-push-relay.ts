@@ -1,10 +1,17 @@
 import { Logger } from '@n8n/backend-common';
 import { Service } from '@n8n/di';
 import type { LifecycleEvent, StepError } from '@n8n/engine';
-import { fromStepInputs, fromV1ErrorDetails } from '@n8n/node-engine-compatibility';
-import type { ExecutionStatus, INodeExecutionData, ITaskData } from 'n8n-workflow';
+import {
+	fromStepInputs,
+	fromV1ErrorDetails,
+	toV1SubNodeRuns,
+	type SubNodeRun,
+} from '@n8n/node-engine-compatibility';
+import type { ExecutionStatus, INodeExecutionData, ISourceData, ITaskData } from 'n8n-workflow';
 
+import type { ExecutionIdV2 } from '@/executions/execution-id';
 import { Push } from '@/push';
+import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
 import type { EngineV2PushSession } from '@/services/engine-v2-push-session';
 import { EngineV2StepRun } from '@/services/engine-v2-push-session';
@@ -31,34 +38,132 @@ type StepReport = StepOutcome | { status: 'waiting' };
  *
  * Reuses the push messages v1 runs already send, so the frontend needs no
  * engine-specific code.
+ *
+ * The events of an agent run carry no tool input and say nothing of the chat
+ * model calls and the memory calls, which the engine writes to the step
+ * journal. For those events the relay reads the execution, and builds the
+ * runs of the sub-nodes with the code of the read path.
  */
 @Service()
 export class EngineLifecycleEventPushRelay {
 	constructor(
 		private readonly registry: EngineV2PushRegistry,
 		private readonly push: Push,
+		private readonly dataPlane: EngineDataPlaneProxyService,
 		private readonly logger: Logger,
 	) {
 		this.logger = this.logger.scoped('engine-v2');
 	}
 
-	relay(events: LifecycleEvent[]): void {
+	/**
+	 * Resolves when every event is relayed. An event that needs no read, with
+	 * no event before it that waits for a read, is relayed before this returns.
+	 */
+	async relay(events: LifecycleEvent[]): Promise<void> {
+		const pending: Array<Promise<void>> = [];
 		for (const update of events) {
 			const session = this.registry.get(update.executionId);
 			// No session means nothing is watching this run — safe to drop.
 			if (!session) continue;
 
+			const relayed = this.enqueue(update, session);
+			if (relayed) pending.push(relayed);
+		}
+		await Promise.all(pending);
+	}
+
+	/** Relays the event now, or after the events of its execution that wait. */
+	private enqueue(update: LifecycleEvent, session: EngineV2PushSession): Promise<void> | undefined {
+		const readsRuns = this.readsSubNodeRuns(update, session);
+		if (!readsRuns && !session.pending) {
+			this.isolate(update, () => this.relayOne(update, session));
+			return undefined;
+		}
+
+		const relayed = (session.pending ?? Promise.resolve()).then(async () => {
 			try {
-				this.relayOne(update, session);
+				if (readsRuns) await this.relaySubNodeRuns(update.executionId, session);
 			} catch (error) {
-				// Isolate failures so one bad event doesn't drop the rest of the batch.
-				this.logger.error('Failed to relay engine lifecycle event to the editor', {
+				this.logger.error('Failed to read the agent runs of an engine v2 execution', {
 					executionId: update.executionId,
 					type: update.type,
 					error,
 				});
 			}
+			// The runs go first, so the editor shows the calls under the agent before the agent ends.
+			this.isolate(update, () => this.relayOne(update, session));
+		});
+		session.pending = relayed;
+		void relayed.finally(() => {
+			if (session.pending === relayed) session.pending = undefined;
+		});
+		return relayed;
+	}
+
+	/** Isolates failures so one bad event doesn't drop the rest of the batch. */
+	private isolate(update: LifecycleEvent, relay: () => void): void {
+		try {
+			relay();
+		} catch (error) {
+			this.logger.error('Failed to relay engine lifecycle event to the editor', {
+				executionId: update.executionId,
+				type: update.type,
+				error,
+			});
 		}
+	}
+
+	/**
+	 * Whether the event can change the runs of the sub-nodes: a tool step
+	 * starts or ends, or an agent ends, after the chat model calls of its last
+	 * round. The model calls of a round with tool calls show when the first
+	 * tool step of the round starts.
+	 */
+	private readsSubNodeRuns(update: LifecycleEvent, session: EngineV2PushSession): boolean {
+		if (!('stepId' in update)) return false;
+		const { subNodes, parents } = session.agentNodes;
+		if (subNodes.has(update.nodeName)) return true;
+		return parents.has(update.nodeName) && update.type !== 'step:started';
+	}
+
+	/**
+	 * Reports each run of a sub-node that the editor does not have yet: its
+	 * start, and its outcome once it has one. A tool run goes in `steps`, so
+	 * the events of the tool step do not report it again.
+	 */
+	private async relaySubNodeRuns(executionId: string, session: EngineV2PushSession): Promise<void> {
+		const snapshot = await this.dataPlane.getExecution(executionId as ExecutionIdV2, {
+			includeSteps: true,
+		});
+		if (!snapshot?.steps) return;
+
+		const runs = toV1SubNodeRuns(snapshot.graph, snapshot.steps, snapshot.journal ?? []);
+		for (const run of runs) this.relaySubNodeRun(executionId, run, session);
+	}
+
+	private relaySubNodeRun(executionId: string, run: SubNodeRun, session: EngineV2PushSession) {
+		const { taskData } = run;
+		const [known, key] = run.toolStep
+			? [session.steps, run.toolStep.id]
+			: [session.journalRuns, run.journalEntryId];
+		if (key === undefined) return;
+
+		let reported = known.get(key);
+		if (!reported) {
+			reported = new EngineV2StepRun(session.nextExecutionIndex++, taskData.startTime);
+			known.set(key, reported);
+			this.sendNodeExecuteBefore(executionId, run.nodeName, reported, session, taskData.source);
+		}
+
+		const { executionStatus } = taskData;
+		if (reported.settled || (executionStatus !== 'success' && executionStatus !== 'error')) return;
+
+		this.sendTaskData(executionId, run.nodeName, session, {
+			...taskData,
+			startTime: reported.startTime,
+			executionIndex: reported.executionIndex,
+		});
+		reported.settled = true;
 	}
 
 	private relayOne(update: LifecycleEvent, session: EngineV2PushSession): void {
@@ -225,6 +330,8 @@ export class EngineLifecycleEventPushRelay {
 		nodeName: string,
 		run: EngineV2StepRun,
 		session: EngineV2PushSession,
+		// No input lineage to report for a graph step. See CAT-4265.
+		source: Array<ISourceData | null> = [],
 	): void {
 		this.push.send(
 			{
@@ -233,8 +340,7 @@ export class EngineLifecycleEventPushRelay {
 					executionId,
 					nodeName,
 					sequenceNumber: session.sequenceNumber++,
-					// No input lineage to report, so `source` is empty. See CAT-4265.
-					data: { startTime: run.startTime, executionIndex: run.executionIndex, source: [] },
+					data: { startTime: run.startTime, executionIndex: run.executionIndex, source },
 				},
 			},
 			session.pushRef,
@@ -273,6 +379,17 @@ export class EngineLifecycleEventPushRelay {
 				: {}),
 		};
 
+		this.sendTaskData(executionId, nodeName, session, taskData);
+	}
+
+	/** Sends the outcome of a run, then its data, if it has data. */
+	private sendTaskData(
+		executionId: string,
+		nodeName: string,
+		session: EngineV2PushSession,
+		taskData: ITaskData,
+	): void {
+		const { data } = taskData;
 		const itemCountByConnectionType = getItemCountByConnectionType(data);
 		const { data: _withheld, ...trimmed } = taskData;
 

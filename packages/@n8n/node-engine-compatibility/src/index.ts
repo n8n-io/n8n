@@ -3,7 +3,8 @@ export { createIdempotencyResolver } from './node-idempotency';
 export { V1StepExecutor } from './v1-step-executor';
 export { createEngineStepDataLoader } from './engine-step-data-loader';
 export { fromStepInputs, toStepOutputs } from './io';
-export { toV1RunExecutionData, toV1RunsByNodeId } from './v1-execution-read';
+export { toV1RunExecutionData, toV1RunsByNodeId, toV1SubNodeRuns } from './v1-execution-read';
+export type { SubNodeRun } from './v1-agent-runs';
 export type {
 	ExecutionLinks,
 	V1RunExecutionDataOptions,

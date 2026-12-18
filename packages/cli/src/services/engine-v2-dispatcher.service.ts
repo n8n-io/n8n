@@ -43,6 +43,7 @@ import {
 } from '@/services/engine-v2-manual-run-planner';
 import { EngineV2PayloadFiles } from '@/services/engine-v2-payload-files.service';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
+import { toAgentNodes } from '@/services/engine-v2-push-session';
 import { toEngineWorkflowPayload } from '@/services/engine-v2-workflow-payload';
 import { toResponseExpectation } from '@/webhooks/engine-v2-response-expectation';
 import { resolvesErrorWorkflowOnFailure } from '@/workflows/error-workflow-id';
@@ -355,6 +356,7 @@ export class EngineV2Dispatcher {
 				source: data.source,
 				workflowName: workflowData.name,
 			},
+			agentNodes: toAgentNodes(workflowData.connections),
 		});
 	}
 

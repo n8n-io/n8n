@@ -79,9 +79,10 @@ export class EngineV2LifecycleSubscriptions {
 	async subscribe(executionId: string): Promise<void> {
 		if (this.pushListeners.has(executionId)) return;
 
-		const { opened, remove } = this.addListener(executionId, (event) =>
-			this.pushRelay.relay([event]),
-		);
+		const { opened, remove } = this.addListener(executionId, (event) => {
+			// The relay logs its own failures, and keeps the order of the events.
+			void this.pushRelay.relay([event]);
+		});
 		this.pushListeners.set(executionId, remove);
 		try {
 			await opened;

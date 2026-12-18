@@ -28,7 +28,12 @@ import { createRunExecutionData } from 'n8n-workflow';
 
 import { MAIN_CONNECTION_TYPE } from './constants';
 import { fromStepInputs } from './io';
-import { addSubNodeRuns, isSpawnedStepDetail, toSubNodeRuns } from './v1-agent-runs';
+import {
+	addSubNodeRuns,
+	isSpawnedStepDetail,
+	toSubNodeRuns,
+	type SubNodeRun,
+} from './v1-agent-runs';
 import { fromV1ErrorDetails } from './v1-error-details';
 import {
 	emptyRun,
@@ -137,6 +142,27 @@ export function toV1RunExecutionData(
 		// A v2 execution has no resume token. The factory otherwise mints one.
 		resumeToken: '',
 	});
+}
+
+/**
+ * The runs of the tool calls, the chat model calls and the memory calls of an
+ * execution, as `toV1RunExecutionData` reports them. For a live update, which
+ * must show the same runs as a read.
+ *
+ * @param steps Graph steps and spawned steps, oldest first.
+ */
+export function toV1SubNodeRuns(
+	graph: WorkflowGraph,
+	steps: StepDetail[],
+	journal: StepJournalEntryDetail[],
+): SubNodeRun[] {
+	const namesById = new Map(graph.nodes.map((node) => [node.id, node.name]));
+	return toSubNodeRuns(
+		steps,
+		journal,
+		(step) => TASK_STATUS_V1.get(step.status),
+		(step) => (isSpawnedStepDetail(step) ? undefined : namesById.get(step.nodeId)),
+	);
 }
 
 /** What `toV1RunsByNodeId` reads of the progress of an execution. */
