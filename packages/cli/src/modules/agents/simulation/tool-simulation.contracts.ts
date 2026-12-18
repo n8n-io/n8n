@@ -55,9 +55,9 @@ export interface SimulationBackend {
 	 * Opens a world from the parsed value of `saveWorld`, under the same world ID. The world then answers
 	 * as the saved world did. An older copy of the world that this main still holds closes first.
 	 * `input` is the chat input that `openWorld` gets, so a restored world knows the agent and the
-	 * chat as the opened world did. `firstMessage` is the message of the turn that restores the
-	 * world, and empty for a restore outside a turn. Optional, and only useful together with
-	 * `saveWorld`.
+	 * chat as the opened world did. `firstMessage` is the message that opened the world. A world
+	 * saved without it gets the message of the turn that restores it, or an empty message outside
+	 * a turn. Optional, and only useful together with `saveWorld`.
 	 */
 	restoreWorld?(worldId: string, saved: unknown, input: OpenWorldInput): Promise<SimulationWorld>;
 }
