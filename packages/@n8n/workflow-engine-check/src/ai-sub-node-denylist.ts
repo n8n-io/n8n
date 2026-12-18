@@ -22,14 +22,17 @@ export interface AiSubNodeDenylistEntry {
 
 const AI = '@n8n/n8n-nodes-langchain.';
 
-/** Connection types that only the sub-nodes of vector stores and retrievers use. */
-const VECTOR_STORE_CONNECTION_TYPES = [
+/**
+ * Connection types of sub-nodes that no test covers under an AI Agent. The document
+ * loaders and text splitters connect only to a vector store that inserts documents, and
+ * the retrievers connect only to chains. Engine v2 refuses these in the main flow. A
+ * reranker can connect to a vector store under an AI Agent.
+ */
+const UNTESTED_CONNECTION_TYPES = [
 	NodeConnectionTypes.AiDocument,
-	NodeConnectionTypes.AiEmbedding,
 	NodeConnectionTypes.AiReranker,
 	NodeConnectionTypes.AiRetriever,
 	NodeConnectionTypes.AiTextSplitter,
-	NodeConnectionTypes.AiVectorStore,
 ];
 
 /**
@@ -73,17 +76,17 @@ export const AI_SUB_NODE_DENYLIST: readonly AiSubNodeDenylistEntry[] = [
 		ticket: 'CET-780',
 	},
 	{
-		type: `${AI}toolVectorStore`,
-		code: 'AI_TOOL_NOT_SUPPORTED',
-		cause: 'it is a vector store tool',
-		ticket: 'CET-1305',
-	},
-	{
-		type: `${AI}vectorStore*`,
+		type: `${AI}vectorStoreInMemory`,
 		connectionType: NodeConnectionTypes.AiTool,
 		code: 'AI_TOOL_NOT_SUPPORTED',
-		cause: 'it is a vector store as a tool',
-		ticket: 'CET-1305',
+		cause: 'it is the Simple Vector Store, which keeps the documents in the process',
+		ticket: 'CET-780',
+	},
+	{
+		type: `${AI}vectorStoreInMemory`,
+		code: 'AI_NODE',
+		cause: 'it is the Simple Vector Store, which keeps the documents in the process',
+		ticket: 'CET-780',
 	},
 	{
 		type: `${AI}memoryBufferWindow`,
@@ -99,19 +102,13 @@ export const AI_SUB_NODE_DENYLIST: readonly AiSubNodeDenylistEntry[] = [
 			ticket: 'CET-780',
 		}),
 	),
-	{
-		type: `${AI}outputParserItemList`,
-		code: 'AI_OUTPUT_PARSER',
-		cause: 'it is an output parser that no test covers on engine v2 yet',
-		ticket: 'CET-1305',
-	},
-	...VECTOR_STORE_CONNECTION_TYPES.map(
+	...UNTESTED_CONNECTION_TYPES.map(
 		(connectionType): AiSubNodeDenylistEntry => ({
 			type: '*',
 			connectionType,
 			code: 'AI_NODE',
-			cause: 'it is a sub-node of a vector store or a retriever',
-			ticket: 'CET-1305',
+			cause: 'it is a sub-node that no test covers under an AI Agent on engine v2 yet',
+			ticket: 'CET-780',
 		}),
 	),
 	// The text completion models. The chat models are `lmChat*`.

@@ -89,6 +89,13 @@ describe('sub-node rules', () => {
 			],
 		],
 		[
+			'the Item List Output Parser',
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Parser', '@n8n/n8n-nodes-langchain.outputParserItemList'), 'ai_outputParser'],
+			],
+		],
+		[
 			'the Code Tool and the Date & Time node as a tool',
 			[
 				[chatModel(), 'ai_languageModel'],
@@ -159,6 +166,32 @@ describe('sub-node rules', () => {
 		expect(checkEngineV2Eligibility(workflow)).toEqual({ eligible: true, reasons: [] });
 	});
 
+	it('reports an AI Agent v3 with vector stores as tools, with their own embeddings, as eligible', () => {
+		const workflow = agentWorkflow(
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Knowledge Base', '@n8n/n8n-nodes-langchain.vectorStorePGVector'), 'ai_tool'],
+				[node('Ask', '@n8n/n8n-nodes-langchain.toolVectorStore', { typeVersion: 1.1 }), 'ai_tool'],
+			],
+			{
+				connections: {
+					Embeddings: to('Knowledge Base', 'ai_embedding'),
+					'Vector Store': to('Ask', 'ai_vectorStore'),
+					'Store Embeddings': to('Vector Store', 'ai_embedding'),
+					'Ask Model': to('Ask', 'ai_languageModel'),
+				},
+			},
+		);
+		workflow.nodes.push(
+			node('Embeddings', '@n8n/n8n-nodes-langchain.embeddingsOpenAi'),
+			node('Vector Store', '@n8n/n8n-nodes-langchain.vectorStorePinecone'),
+			node('Store Embeddings', '@n8n/n8n-nodes-langchain.embeddingsOpenAi'),
+			chatModel('Ask Model'),
+		);
+
+		expect(checkEngineV2Eligibility(workflow)).toEqual({ eligible: true, reasons: [] });
+	});
+
 	it('refuses an output parser with its own model when engine v2 does not run that model', () => {
 		const workflow = agentWorkflow(
 			[
@@ -190,10 +223,10 @@ describe('sub-node rules', () => {
 			'AI_MEMORY_NODE',
 		],
 		[
-			'an output parser that engine v2 does not run',
-			node('Parser', '@n8n/n8n-nodes-langchain.outputParserItemList'),
-			'ai_outputParser',
-			'AI_OUTPUT_PARSER',
+			'a memory sub-node that no test covers',
+			node('Memory', '@n8n/n8n-nodes-langchain.memoryXata'),
+			'ai_memory',
+			'AI_MEMORY_NODE',
 		],
 		[
 			'a tool of a node that engine v2 does not run',
@@ -220,8 +253,8 @@ describe('sub-node rules', () => {
 			'AI_TOOL_NOT_SUPPORTED',
 		],
 		[
-			'a vector store as a tool',
-			node('Vector Store', '@n8n/n8n-nodes-langchain.vectorStorePGVector'),
+			'the Simple Vector Store as a tool',
+			node('Vector Store', '@n8n/n8n-nodes-langchain.vectorStoreInMemory'),
 			'ai_tool',
 			'AI_TOOL_NOT_SUPPORTED',
 		],
@@ -344,14 +377,18 @@ describe('sub-node rules', () => {
 	it('reads the sub-nodes of a sub-node', () => {
 		const workflow = agentWorkflow([
 			[chatModel(), 'ai_languageModel'],
-			[node('Vector Store', '@n8n/n8n-nodes-langchain.toolVectorStore'), 'ai_tool'],
+			[node('Ask', '@n8n/n8n-nodes-langchain.toolVectorStore', { typeVersion: 1.1 }), 'ai_tool'],
 		]);
-		workflow.nodes.push(node('Memory', '@n8n/n8n-nodes-langchain.memoryBufferWindow'));
-		workflow.connections.Memory = to('Vector Store', 'ai_memory');
+		workflow.nodes.push(
+			node('Vector Store', '@n8n/n8n-nodes-langchain.vectorStoreInMemory'),
+			node('Reranker', '@n8n/n8n-nodes-langchain.rerankerCohere'),
+		);
+		workflow.connections['Vector Store'] = to('Ask', 'ai_vectorStore');
+		workflow.connections.Reranker = to('Vector Store', 'ai_reranker');
 
 		expect(blocking(workflow)).toEqual([
-			{ code: 'AI_TOOL_NOT_SUPPORTED', kind: 'temporary', nodeName: 'Vector Store' },
-			{ code: 'AI_MEMORY_NODE', kind: 'temporary', nodeName: 'Memory' },
+			{ code: 'AI_NODE', kind: 'temporary', nodeName: 'Vector Store' },
+			{ code: 'AI_NODE', kind: 'temporary', nodeName: 'Reranker' },
 		]);
 	});
 

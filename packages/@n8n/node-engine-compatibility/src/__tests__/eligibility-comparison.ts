@@ -210,6 +210,40 @@ export const converterCorpus: Array<[string, IWorkflowBase]> = [
 		}),
 	],
 	[
+		'AI Agent with the Item List Output Parser',
+		agentV1Workflow({
+			tools: false,
+			subNodes: [[aiNode('Parser', 'outputParserItemList', 1), 'ai_outputParser']],
+		}),
+	],
+	[
+		'AI Agent with the PGVector Store as a tool, and the Vector Store Question Answer Tool',
+		agentV1Workflow({
+			tools: false,
+			subNodes: [
+				[
+					{
+						...aiNode('Knowledge Base', 'vectorStorePGVector', 1.3),
+						parameters: { mode: 'retrieve-as-tool' },
+					},
+					'ai_tool',
+				],
+				[aiNode('Embeddings', 'embeddingsOpenAi', 1.2), 'ai_embedding', 'Knowledge Base'],
+				[aiNode('Ask', 'toolVectorStore', 1.1), 'ai_tool'],
+				[
+					{
+						...aiNode('Vector Store', 'vectorStorePGVector', 1.3),
+						parameters: { mode: 'retrieve' },
+					},
+					'ai_vectorStore',
+					'Ask',
+				],
+				[aiNode('Store Embeddings', 'embeddingsOpenAi', 1.2), 'ai_embedding', 'Vector Store'],
+				[aiNode('Ask Model', 'lmChatOpenAi', 1.2), 'ai_languageModel', 'Ask'],
+			],
+		}),
+	],
+	[
 		'AI Agent with the Code Tool and the Date & Time node as a tool',
 		agentV1Workflow({
 			tools: false,

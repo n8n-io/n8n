@@ -58,6 +58,11 @@ const REDIS_MEMORY_TYPE = `${LANGCHAIN}.memoryRedisChat`;
 const MONGODB_MEMORY_TYPE = `${LANGCHAIN}.memoryMongoDbChat`;
 const STRUCTURED_OUTPUT_PARSER_TYPE = `${LANGCHAIN}.outputParserStructured`;
 const AUTOFIXING_OUTPUT_PARSER_TYPE = `${LANGCHAIN}.outputParserAutofixing`;
+const ITEM_LIST_OUTPUT_PARSER_TYPE = `${LANGCHAIN}.outputParserItemList`;
+const PGVECTOR_TYPE = `${LANGCHAIN}.vectorStorePGVector`;
+const OPENAI_EMBEDDINGS_TYPE = `${LANGCHAIN}.embeddingsOpenAi`;
+const DATA_LOADER_TYPE = `${LANGCHAIN}.documentDefaultDataLoader`;
+const VECTOR_STORE_QA_TOOL_TYPE = `${LANGCHAIN}.toolVectorStore`;
 const CODE_TOOL_TYPE = `${LANGCHAIN}.toolCode`;
 const THINK_TOOL_TYPE = `${LANGCHAIN}.toolThink`;
 const MCP_CLIENT_TOOL_TYPE = `${LANGCHAIN}.mcpClientTool`;
@@ -110,6 +115,23 @@ const FIX_PROMPT = 'Give the result of 2+2 as JSON, and let the parser fix it.';
 const FIX_FIRST_ANSWER = 'The answer is four.';
 /** The fixing prompt of the Auto-fixing Output Parser starts with this text. */
 const FIX_REQUEST_START = 'Instructions:';
+
+const LIST_PROMPT = 'Name three fruits, one on each line.';
+const LIST_ANSWER = 'apple\nbanana\ncherry';
+
+/** The document that the vector store tests insert, and then search for. */
+const DOCUMENT = 'The secret word is pineapple.';
+const VECTOR_STORE_PROMPT = 'Search the knowledge base for the secret word.';
+const VECTOR_STORE_ANSWER = 'The knowledge base says the secret word is pineapple.';
+const QA_PROMPT = 'Ask the knowledge base for the secret word.';
+const QA_TOOL_ANSWER = 'The QA chain found: pineapple.';
+const QA_ANSWER = 'The QA tool says the secret word is pineapple.';
+/**
+ * The system message of the QA chain of the Vector Store Question Answer Tool starts with
+ * this text. The system message contains the documents that the vector store found. The
+ * user message contains only the question of the AI Agent.
+ */
+const QA_CHAIN_PROMPT_START = 'Use the following pieces of context';
 
 const CODE_PROMPT = 'What is 21 doubled?';
 const CODE_ANSWER = '21 doubled is 42.';
@@ -168,6 +190,19 @@ const SCRIPTS: Record<string, (request: ChatRequest) => object> = {
 	// the parser schema in `output`.
 	[PARSER_PROMPT]: () => callTool('format_final_json_response', { output: { answer: 4 } }),
 	[FIX_PROMPT]: () => answer(FIX_FIRST_ANSWER),
+	[LIST_PROMPT]: () => answer(LIST_ANSWER),
+	[VECTOR_STORE_PROMPT]: toolScript(
+		'Knowledge_Base',
+		{ input: 'secret word' },
+		'pineapple',
+		VECTOR_STORE_ANSWER,
+	),
+	[QA_PROMPT]: toolScript(
+		'Ask_Knowledge_Base',
+		{ input: 'What is the secret word?' },
+		QA_TOOL_ANSWER,
+		QA_ANSWER,
+	),
 	[CODE_PROMPT]: toolScript('Double', { input: '21' }, '42', CODE_ANSWER),
 	[DATE_PROMPT]: toolScript('Format_Date', { date: '2024-03-05' }, '2024', DATE_ANSWER),
 	[THINK_PROMPT]: toolScript('think', { input: 'a thought' }, 'a thought', THINK_ANSWER),
@@ -185,14 +220,40 @@ const fixScript = (prompt: string) => () =>
 			: 'The fixing prompt does not contain the first answer.',
 	);
 
+/** The model of the QA tool answers only when the vector store found the document. */
+const qaChainScript = (context: string) => () =>
+	answer(context.includes(DOCUMENT) ? QA_TOOL_ANSWER : 'The QA chain found nothing.');
+
+/**
+ * The mock OpenAI embeddings API. All texts get the same vector, so a search finds
+ * every document in the store.
+ */
+function embeddings(request: { input: string | string[]; encoding_format?: string }) {
+	const inputs = Array.isArray(request.input) ? request.input : [request.input];
+	const vector = [1, 0, 0];
+	const embedding =
+		request.encoding_format === 'base64'
+			? Buffer.from(new Float32Array(vector).buffer).toString('base64')
+			: vector;
+	return {
+		object: 'list',
+		model: 'text-embedding-3-small',
+		data: inputs.map((_, index) => ({ object: 'embedding', index, embedding })),
+		usage: { prompt_tokens: 1, total_tokens: 1 },
+	};
+}
+
 function chatCompletion(request: ChatRequest) {
 	const prompt = request.messages.findLast((message) => message.role === 'user')?.content;
+	const system = request.messages.find((message) => message.role === 'system')?.content;
 	const script =
-		typeof prompt !== 'string'
-			? undefined
-			: prompt.startsWith(FIX_REQUEST_START)
-				? fixScript(prompt)
-				: SCRIPTS[prompt];
+		typeof system === 'string' && system.startsWith(QA_CHAIN_PROMPT_START)
+			? qaChainScript(system)
+			: typeof prompt !== 'string'
+				? undefined
+				: prompt.startsWith(FIX_REQUEST_START)
+					? fixScript(prompt)
+					: SCRIPTS[prompt];
 	if (script === undefined)
 		throw new Error(`The mock OpenAI server has no script for ${String(prompt)}`);
 	const message = script(request);
@@ -247,8 +308,15 @@ async function additionalDataFactory(
 		...(await testAdditionalDataFactory(context)),
 		startRunnerTask,
 		credentialsHelper: {
-			getDecrypted: async (_additionalData: unknown, _nodeCredentials: unknown, type: string) =>
-				await Promise.resolve(credentialsByType[type]),
+			// The PGVector Store has its own Postgres, with the pgvector extension.
+			getDecrypted: async (
+				_additionalData: unknown,
+				nodeCredentials: { id: string | null },
+				type: string,
+			) =>
+				await Promise.resolve(
+					credentialsByType[nodeCredentials.id === 'pgvector' ? 'pgvector' : type],
+				),
 			isCredentialUsableByNode: () => true,
 		} as unknown as IWorkflowExecuteAdditionalData['credentialsHelper'],
 	} as IWorkflowExecuteAdditionalData;
@@ -421,6 +489,97 @@ const autofixingV1Workflow = () =>
 		{ hasOutputParser: true },
 	);
 
+const itemListV1Workflow = () =>
+	agentV1Workflow(
+		LIST_PROMPT,
+		[
+			{
+				id: 'parser',
+				name: 'Item List Output Parser',
+				type: ITEM_LIST_OUTPUT_PARSER_TYPE,
+				typeVersion: 1,
+				parameters: { options: {} },
+				connectionType: 'ai_outputParser',
+			},
+		],
+		{ hasOutputParser: true },
+	);
+
+const embeddingsNode = (connectTo: string): SubNode => ({
+	id: 'embeddings',
+	name: 'Embeddings',
+	type: OPENAI_EMBEDDINGS_TYPE,
+	typeVersion: 1.2,
+	parameters: { model: 'text-embedding-3-small', options: {} },
+	credentials: { openAiApi: { id: 'openai', name: 'OpenAI' } },
+	connectionType: 'ai_embedding',
+	connectTo,
+});
+
+const pgVectorNode = (name: string, parameters: IDataObject) => ({
+	id: name,
+	name,
+	type: PGVECTOR_TYPE,
+	typeVersion: 1.3,
+	parameters: { tableName: 'n8n_vectors', options: {}, ...parameters },
+	credentials: { postgres: { id: 'pgvector', name: 'PGVector' } },
+});
+
+/** Trigger -> Postgres PGVector Store in insert mode, with a data loader and embeddings. */
+const insertV1Workflow = () =>
+	v1Workflow(
+		[
+			TRIGGER,
+			pgVectorNode('Insert', { mode: 'insert' }),
+			{
+				id: 'loader',
+				name: 'Data Loader',
+				type: DATA_LOADER_TYPE,
+				typeVersion: 1.1,
+				parameters: { jsonMode: 'expressionData', jsonData: DOCUMENT, options: {} },
+			},
+			(({ connectionType: _, connectTo: __, ...node }) => node)(embeddingsNode('Insert')),
+		],
+		{
+			[TRIGGER.name]: mainTo('Insert'),
+			'Data Loader': { ai_document: [[{ node: 'Insert', type: 'ai_document', index: 0 }]] },
+			Embeddings: { ai_embedding: [[{ node: 'Insert', type: 'ai_embedding', index: 0 }]] },
+		},
+	);
+
+/** The Postgres PGVector Store as a tool of the AI Agent. */
+const vectorStoreToolV1Workflow = () =>
+	agentV1Workflow(VECTOR_STORE_PROMPT, [
+		{
+			...pgVectorNode('Knowledge Base', {
+				mode: 'retrieve-as-tool',
+				toolDescription: 'Searches the knowledge base',
+			}),
+			connectionType: 'ai_tool',
+		},
+		embeddingsNode('Knowledge Base'),
+	]);
+
+/** The Vector Store Question Answer Tool, with the Postgres PGVector Store and its own model. */
+const vectorStoreQaToolV1Workflow = () =>
+	agentV1Workflow(QA_PROMPT, [
+		{
+			id: 'qa-tool',
+			name: 'Ask Knowledge Base',
+			type: VECTOR_STORE_QA_TOOL_TYPE,
+			typeVersion: 1.1,
+			parameters: { description: 'Answers questions about the knowledge base', topK: 4 },
+			connectionType: 'ai_tool',
+		},
+		{
+			...pgVectorNode('Vector Store', { mode: 'retrieve' }),
+			connectionType: 'ai_vectorStore',
+			connectTo: 'Ask Knowledge Base',
+		},
+		embeddingsNode('Vector Store'),
+		{ ...fixModel('Ask Knowledge Base'), id: 'qa-model', name: 'QA Model' },
+	]);
+
 const codeToolV1Workflow = () =>
 	agentV1Workflow(CODE_PROMPT, [
 		{
@@ -518,6 +677,11 @@ const LANGCHAIN_NODE_TYPES = [
 	MONGODB_MEMORY_TYPE,
 	STRUCTURED_OUTPUT_PARSER_TYPE,
 	AUTOFIXING_OUTPUT_PARSER_TYPE,
+	ITEM_LIST_OUTPUT_PARSER_TYPE,
+	PGVECTOR_TYPE,
+	OPENAI_EMBEDDINGS_TYPE,
+	DATA_LOADER_TYPE,
+	VECTOR_STORE_QA_TOOL_TYPE,
 	CODE_TOOL_TYPE,
 	THINK_TOOL_TYPE,
 	MCP_CLIENT_TOOL_TYPE,
@@ -527,6 +691,7 @@ describe('AI Agent sub-nodes (integration)', () => {
 	let postgres: StartedPostgreSqlContainer;
 	let redis: StartedRedisContainer;
 	let mongo: StartedTestContainer;
+	let pgvector: StartedPostgreSqlContainer;
 	let server: Server;
 	let mcpServer: Server;
 	let mcpEndpointUrl: string;
@@ -544,6 +709,13 @@ describe('AI Agent sub-nodes (integration)', () => {
 		}
 
 		server = createServer((request, response) => {
+			if (request.url === '/v1/embeddings') {
+				void readBody(request).then((body) => {
+					response.setHeader('content-type', 'application/json');
+					response.end(JSON.stringify(embeddings(JSON.parse(body) as never)));
+				});
+				return;
+			}
 			if (request.url !== '/v1/chat/completions') {
 				response.statusCode = 404;
 				response.end();
@@ -567,13 +739,14 @@ describe('AI Agent sub-nodes (integration)', () => {
 		mcpServer = await startMcpServer();
 		mcpEndpointUrl = `http://127.0.0.1:${(mcpServer.address() as AddressInfo).port}/mcp`;
 
-		[postgres, redis, mongo] = await Promise.all([
+		[postgres, redis, mongo, pgvector] = await Promise.all([
 			new PostgreSqlContainer('postgres:18-alpine').start(),
 			new RedisContainer('redis:7-alpine').start(),
 			new GenericContainer('mongo:8')
 				.withExposedPorts(27017)
 				.withWaitStrategy(Wait.forListeningPorts())
 				.start(),
+			new PostgreSqlContainer('pgvector/pgvector:pg17').start(),
 		]);
 		// The Postgres memory stores its chat history in the engine's own database.
 		credentialsByType.postgres = {
@@ -582,6 +755,16 @@ describe('AI Agent sub-nodes (integration)', () => {
 			database: postgres.getDatabase(),
 			user: postgres.getUsername(),
 			password: postgres.getPassword(),
+			maxConnections: 2,
+			ssl: 'disable',
+			sshTunnel: false,
+		};
+		credentialsByType.pgvector = {
+			host: pgvector.getHost(),
+			port: pgvector.getPort(),
+			database: pgvector.getDatabase(),
+			user: pgvector.getUsername(),
+			password: pgvector.getPassword(),
 			maxConnections: 2,
 			ssl: 'disable',
 			sshTunnel: false,
@@ -608,6 +791,7 @@ describe('AI Agent sub-nodes (integration)', () => {
 				postgres?.stop(),
 				redis?.stop(),
 				mongo?.stop(),
+				pgvector?.stop(),
 				server && new Promise((resolve) => server.close(resolve)),
 				mcpServer &&
 					new Promise((resolve) => {
@@ -679,6 +863,37 @@ describe('AI Agent sub-nodes (integration)', () => {
 			expect(await agentOutputOnEngineV2(workflow())).toEqual(v1Items);
 		},
 	);
+
+	it('splits the final answer into items with the Item List Output Parser on engine v2, with the same AI Agent output as engine v1', async () => {
+		const v1Items = await agentOutputOnEngineV1(itemListV1Workflow());
+		expect(JSON.stringify(v1Items)).toContain('banana');
+
+		expect(await agentOutputOnEngineV2(itemListV1Workflow())).toEqual(v1Items);
+	});
+
+	describe('vector stores', () => {
+		beforeAll(async () => {
+			// Engine v1 inserts the document that the tests search for.
+			const run = await runOnEngineV1(insertV1Workflow(), nodeTypes, additionalDataFactory);
+			expect(run.data.resultData.error).toBeUndefined();
+		});
+
+		it('finds a document with the Postgres PGVector Store as a tool on engine v2, with the same AI Agent output as engine v1', async () => {
+			const v1Items = await agentOutputOnEngineV1(vectorStoreToolV1Workflow());
+			// The mock server gives the answer only after the tool finds the document.
+			expect(v1Items).toEqual(output({ output: VECTOR_STORE_ANSWER }));
+
+			expect(await agentOutputOnEngineV2(vectorStoreToolV1Workflow())).toEqual(v1Items);
+		});
+
+		it('answers with the Vector Store Question Answer Tool on engine v2, with the same AI Agent output as engine v1', async () => {
+			const v1Items = await agentOutputOnEngineV1(vectorStoreQaToolV1Workflow());
+			// The mock server gives the answer only after the QA chain finds the document.
+			expect(v1Items).toEqual(output({ output: QA_ANSWER }));
+
+			expect(await agentOutputOnEngineV2(vectorStoreQaToolV1Workflow())).toEqual(v1Items);
+		});
+	});
 
 	it('runs one Code Tool call on engine v2, with the same AI Agent output as engine v1', async () => {
 		const v1Items = await agentOutputOnEngineV1(codeToolV1Workflow());
