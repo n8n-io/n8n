@@ -217,15 +217,14 @@ describe('getStronglyConnectedComponents', () => {
 
 	it('should safely handle node names that match Object.prototype properties', () => {
 		const connections: IConnections = Object.create(null);
-		connections['__proto__'] = {
-			[Main]: [[{ node: 'constructor', type: Main, index: 0 }]],
-		};
-		connections['constructor'] = {
-			[Main]: [[{ node: 'toString', type: Main, index: 0 }]],
-		};
-		connections['toString'] = {
-			[Main]: [[{ node: '__proto__', type: Main, index: 0 }]],
-		};
+		const edges: Array<[string, string]> = [
+			['__proto__', 'constructor'],
+			['constructor', 'toString'],
+			['toString', '__proto__'],
+		];
+		for (const [from, node] of edges) {
+			connections[from] = { [Main]: [[{ node, type: Main, index: 0 }]] };
+		}
 
 		const result = getStronglyConnectedComponents(
 			['__proto__', 'constructor', 'toString', 'hasOwnProperty'],

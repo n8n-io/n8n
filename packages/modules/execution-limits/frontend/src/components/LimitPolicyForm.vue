@@ -31,14 +31,19 @@ const fields = useTemplateRef('fields');
 const draft = shallowRef<T>(props.value);
 const hasPendingEdit = ref(false);
 const isSaving = ref(false);
+function isSameLimit(limit: T, other: T) {
+	const hasNoLimit = limit.maxExecutions === null && other.maxExecutions === null;
+	return isEqual(hasNoLimit ? { ...limit, periodUnit: other.periodUnit } : limit, other);
+}
+
 const hasUnsavedChanges = computed(
-	() => hasPendingEdit.value || !isEqual(draft.value, props.value),
+	() => hasPendingEdit.value || !isSameLimit(draft.value, props.value),
 );
 
 watch(
 	() => props.value,
 	(value, previousValue) => {
-		if (isEqual(draft.value, previousValue)) {
+		if (isSameLimit(draft.value, previousValue) || isSameLimit(draft.value, value)) {
 			draft.value = value;
 		}
 	},

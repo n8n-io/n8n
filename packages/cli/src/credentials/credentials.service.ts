@@ -689,9 +689,8 @@ export class CredentialsService {
 	 * for workflows that have not been saved yet.
 	 * @param options.excludePersonalRoute Skip the personal route, which lets a
 	 * user bring their own personal credentials into a team project they are a
-	 * member of. Agents set this because they do not support it yet. The
-	 * instance-wide shortcut for owners and admins in their personal project
-	 * stays in place.
+	 * member of. Skill sources set this. The instance-wide shortcut for owners
+	 * and admins in their personal project stays in place.
 	 * @param options.excludeResolvable Skip credentials that need an end-user identity.
 	 */
 	async getCredentialsAUserCanUseInAWorkflow(
@@ -768,6 +767,65 @@ export class CredentialsService {
 
 		await this.populateConnectedByMe(result, user);
 		return result;
+	}
+
+	/**
+	 * Credentials in `credentialIds` that this user can use in the project only
+	 * through the personal route. A credential the project or the instance
+	 * carries is not returned. Resolvable and pending-authorization credentials
+	 * are excluded.
+	 *
+	 * Queries only `credentialIds` instead of loading all credentials for the
+	 * user and project, because execution hot paths call this per request.
+	 */
+	async findPersonalRouteCredentials(
+		userId: string,
+		projectId: string,
+		credentialIds: string[],
+	): Promise<Array<{ id: string; name: string; type: string }>> {
+		if (credentialIds.length === 0) return [];
+		const user = await this.userRepository.findOne({
+			where: { id: userId },
+			relations: ['role'],
+		});
+		if (!user) return [];
+
+		const [projectRelations, personalProject] = await Promise.all([
+			this.projectService.getProjectRelationsForUser(user),
+			this.projectService.getPersonalProject(user),
+		]);
+		if (
+			!personalProject ||
+			personalProject.id === projectId ||
+			!projectRelations.some((relation) => relation.projectId === projectId)
+		) {
+			return [];
+		}
+
+		const readableIds = await this.credentialsFinderService.findCredentialIdsWithScopeForUser(
+			credentialIds,
+			user,
+			['credential:read'],
+		);
+		if (readableIds.size === 0) return [];
+
+		const credentials = await this.credentialsRepository.getManyByIds([...readableIds], {
+			withSharings: true,
+		});
+		return credentials
+			.filter(
+				(credential) =>
+					!credential.isResolvable &&
+					!credential.isGlobal &&
+					!credential.pendingAuthorizationExpiresAt &&
+					credential.shared.some((share) => share.projectId === personalProject.id) &&
+					!credential.shared.some((share) => share.projectId === projectId),
+			)
+			.map((credential) => ({
+				id: credential.id,
+				name: credential.name,
+				type: credential.type,
+			}));
 	}
 
 	/**

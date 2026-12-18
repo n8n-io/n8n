@@ -19,7 +19,7 @@ import type { AgentSkillsService } from '../agent-skills.service';
 import { AgentDefinitionService } from '../agent-definition.service';
 import type { AgentPolicyService } from '../agent-policy.service';
 import { AgentValidationService } from '../agent-validation.service';
-import type { Agent, ProjectAgent } from '../entities/agent.entity';
+import type { ProjectAgent } from '../entities/agent.entity';
 import type { ChatIntegrationRegistry } from '../integrations/agent-chat-integration';
 import { WebhookIntegration } from '../integrations/platforms/webhook/webhook-integration';
 import type { AgentTaskSnapshotRepository } from '../repositories/agent-task-snapshot.repository';
@@ -1281,34 +1281,23 @@ describe('AgentValidationService — structured issues', () => {
 	it('flags a vector store whose derived tool name collides with a configured tool', async () => {
 		const { service, agentRepository } = makeService();
 		agentRepository.findByIdAndProjectId.mockResolvedValue(
-			makeAgent(
-				{
-					...runnableConfig,
-					tools: [{ type: 'custom', id: 'search_product_docs' }],
-					vectorStores: [
-						{
-							provider: 'qdrant',
-							name: 'product-docs',
-							credential: 'qdrant-cred',
-							useWhen: 'Search product docs',
-							embedding: {
-								model: 'openai/text-embedding-3-small',
-								credential: 'embed-cred',
-							},
-							collectionName: 'product-docs',
+			makeAgent({
+				...runnableConfig,
+				tools: [{ type: 'workflow', workflow: 'wf-1', name: 'search_product-docs' }],
+				vectorStores: [
+					{
+						provider: 'qdrant',
+						name: 'product-docs',
+						credential: 'qdrant-cred',
+						useWhen: 'Search product docs',
+						embedding: {
+							model: 'openai/text-embedding-3-small',
+							credential: 'embed-cred',
 						},
-					],
-				},
-				{},
-				{
-					tools: {
-						search_product_docs: {
-							code: '',
-							descriptor: { name: 'search_product_docs' },
-						},
-					} as unknown as Agent['tools'],
-				},
-			),
+						collectionName: 'product-docs',
+					},
+				],
+			}),
 		);
 
 		const result = await service.validateAgentConfiguration(

@@ -34,13 +34,28 @@ describe('LimitPolicyForm', () => {
 	});
 
 	it('shows the save bar for an unsaved change and hides it when the change is undone', async () => {
-		const { getByRole, getByText, queryByTestId } = render();
+		const { getByRole, getByText, queryByTestId } = render({
+			value: { periodUnit: 'month', maxExecutions: 20000 },
+		});
 
 		await userEvent.click(getByRole('radio', { name: 'Weekly' }));
 		expect(getByText('Unsaved changes')).toBeInTheDocument();
 
+		await userEvent.click(getByRole('radio', { name: 'Daily' }));
 		await userEvent.click(getByRole('radio', { name: 'Monthly' }));
+		expect(getByRole('spinbutton', { name: 'Hard limit' })).toHaveValue('20,000');
 		await waitFor(() => expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument());
+	});
+
+	it('shows no save bar when only the period changes and there is no limit', async () => {
+		const { getByRole, queryByTestId } = render({
+			value: { periodUnit: 'month', maxExecutions: null },
+		});
+
+		await userEvent.click(getByRole('radio', { name: 'Weekly' }));
+
+		expect(getByRole('radio', { name: 'Weekly' })).toBeChecked();
+		expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument();
 	});
 
 	it('sets the fields back to the saved limit on discard', async () => {
@@ -115,6 +130,17 @@ describe('LimitPolicyForm', () => {
 			expect(hardLimit).toHaveFocus();
 		},
 	);
+
+	it('converts from the saved limit after a save', async () => {
+		const { getByRole, rerender } = render({ value: { periodUnit: 'month', maxExecutions: 1 } });
+
+		await userEvent.click(getByRole('radio', { name: 'Daily' }));
+		await userEvent.click(getByRole('button', { name: 'Save limits' }));
+		await rerender({ value: { periodUnit: 'day', maxExecutions: 1 } });
+		await userEvent.click(getByRole('radio', { name: 'Monthly' }));
+
+		expect(getByRole('spinbutton', { name: 'Hard limit' })).toHaveValue('30');
+	});
 
 	it('keeps the draft and the save bar when the save fails', async () => {
 		const submit = vi.fn().mockRejectedValue(new Error('Request failed'));

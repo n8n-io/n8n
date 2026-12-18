@@ -125,6 +125,7 @@ export const eventNamesAudit = [
 	'n8n.audit.agent.service-account.created',
 	'n8n.audit.agent.service-account.deleted',
 	'n8n.audit.agent.run.started',
+	'n8n.audit.service-account.provisioned',
 	'n8n.audit.service-account.created',
 	'n8n.audit.service-account.updated',
 	'n8n.audit.service-account.disabled',
