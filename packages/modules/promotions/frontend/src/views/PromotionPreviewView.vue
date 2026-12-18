@@ -353,9 +353,10 @@ const submitBlockedReason = computed(() => {
 			: 'promotions.preview.submit.blocked',
 	);
 });
-// Users cannot select a blocked workflow, so a selection without one shows no reason above. This
+// Users cannot select a blocked change, so a selection without one shows no reason above. This
 // count then shows a notice with the way to the Issues tab. Promote has no such list in the tab.
-const unselectableWorkflows = computed(() => {
+// A blocked key is not always a workflow: a credential without a consumer blocks its own row.
+const unselectableChanges = computed(() => {
 	const resources = graph.value?.resources;
 	if (!resources || props.direction !== 'apply' || isInstance.value || submitBlockedReason.value) {
 		return 0;
@@ -691,15 +692,15 @@ const treeResizer = useResizablePanel({
 						</template>
 					</N8nCallout>
 					<N8nCallout
-						v-else-if="unselectableWorkflows > 0 && showBlockersTab"
+						v-else-if="unselectableChanges > 0 && showBlockersTab"
 						theme="warning"
 						slim
 						data-test-id="promotion-preview-blocked-changes"
 					>
 						{{
 							i18n.baseText('promotions.preview.blockedChanges', {
-								adjustToNumber: unselectableWorkflows,
-								interpolate: { count: String(unselectableWorkflows) },
+								adjustToNumber: unselectableChanges,
+								interpolate: { count: String(unselectableChanges) },
 							})
 						}}
 						<template #trailingContent>

@@ -323,10 +323,10 @@ describe('PromotionPreviewView', () => {
 		const submit = getByTestId('promotion-preview-submit');
 		expect(submit).toHaveAttribute('aria-disabled', 'true');
 		expect(queryByTestId('promotion-preview-submit-blocked')).not.toBeInTheDocument();
-		// No selection holds a blocked workflow, so this notice is the visible way to the issues.
+		// No selection holds a blocked change, so this notice is the visible way to the issues.
 		const notice = getByTestId('promotion-preview-blocked-changes');
 		expect(notice).toHaveTextContent(
-			"2 workflows have issues, so you can't select them. Resolve the issues to apply them.",
+			"2 changes have issues, so you can't select them. Resolve the issues to apply them.",
 		);
 		await userEvent.click(within(notice).getByRole('button', { name: 'View issues' }));
 		expect(getByRole('tab', { name: /Issues/ })).toHaveAttribute('aria-selected', 'true');
@@ -343,6 +343,26 @@ describe('PromotionPreviewView', () => {
 		expect(submit).toHaveAttribute('aria-describedby', tooltip.id);
 		expect(submit).toHaveAccessibleDescription('Resolve the issues to apply the changes.');
 		expect(queryByText('Select at least one change to apply.')).not.toBeInTheDocument();
+	});
+
+	it('should not name a blocked credential a workflow in the notice of the Apply preview', async () => {
+		// "Stripe" has no value on this instance and no workflow uses it, so it stops its own row.
+		const preview = previewWithCheck(
+			check({ missingBindings: [{ ...credential, sourceId: 'c1', consumers: [] }] }),
+		);
+		vi.mocked(api.getPromotionPreview).mockResolvedValue({
+			...preview,
+			resources: [
+				{ ...billingResources.stripe, parentKey: null, change: 'added', selectable: true },
+			],
+			dependencies: [],
+		});
+
+		const { getByTestId } = await renderApply();
+
+		expect(getByTestId('promotion-preview-blocked-changes')).toHaveTextContent(
+			"1 change has issues, so you can't select it. Resolve the issues to apply it.",
+		);
 	});
 
 	it('explains moved workflows instead of asking to select a change when every Promote change moved projects', async () => {
