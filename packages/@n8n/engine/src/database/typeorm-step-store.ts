@@ -683,8 +683,8 @@ export class TypeOrmStepStore implements StepStore {
 
 	async failWaitingStep(id: string, error: StepError): Promise<boolean> {
 		// The execution-row lock orders the failure with the write that ends the
-		// execution, as in `suspendStep`. In an ended execution the start was
-		// refused because of the end, so the step is cancelled, not failed.
+		// execution, as in `suspendStep`. An ended execution cancels its waiting
+		// steps, so the step is cancelled, not failed.
 		return await this.repo.manager.transaction(async (manager) => {
 			const [execution] = await manager.query<Array<{ status: ExecutionStatus }>>(
 				`SELECT status FROM workflow_execution
