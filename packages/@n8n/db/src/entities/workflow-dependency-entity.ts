@@ -18,9 +18,19 @@ import type { WorkflowEntity } from './workflow-entity';
 // retriever nodes, not only for the Execute Sub-workflow node.
 // Version 3: `nodeType` rows for Message an Agent nodes carry the called
 // `agentId` in `dependencyInfo`.
-// Version 4: the indexer records `dataTableName` rows for data tables that a
+// Version 4: the `credentialId` rows of a disabled node carry `disabled: true`
+// in `dependencyInfo`.
+// Version 5: the indexer records `dataTableName` rows for data tables that a
 // node selects by name, instead of `dataTableId` rows that hold the name.
-export const WORKFLOW_DEPENDENCY_INDEX_VERSION = 4;
+export const WORKFLOW_DEPENDENCY_INDEX_VERSION = 5;
+
+/** The `dependencyInfo` of a `credentialId` row. */
+export type CredentialDependencyInfo = {
+	nodeId: string;
+	nodeVersion: number;
+	/** Only on the rows of a disabled node. A run skips a disabled node. */
+	disabled?: true;
+};
 
 export type DependencyType =
 	| 'credentialId'

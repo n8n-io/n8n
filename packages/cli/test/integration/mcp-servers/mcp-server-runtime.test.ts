@@ -1238,6 +1238,39 @@ describe('Custom MCP server runtime with input settings', () => {
 });
 
 describe('Custom MCP server runtime access', () => {
+	it('returns 404 while unpublished and restores access with the same token and blocks', async () => {
+		const agent = testServer.authAgentFor(member);
+		const slug = 'offline-server';
+		const server = await createMcpServer({
+			projectId: project.id,
+			name: 'Offline',
+			slug,
+			published: false,
+		});
+		const path = `/projects/${project.id}/mcp-servers/${server.id}`;
+		await post(slug).expect(404);
+		await agent
+			.post(`${path}/publish`)
+			.send({ draftVersionId: server.draftVersionId, versionName: 'First' })
+			.expect(200);
+		const token = await tokenFor(member, resourceUrl(slug));
+		const client = await connect(token, slug);
+		await client.close();
+		await createMcpServerBlock({ serverId: server.id, userId: viewer.id, blockedById: member.id });
+
+		const offline = await agent.post(`${path}/unpublish`).expect(200);
+		await post(slug, token).expect(404);
+		expect(await findMcpServerConnections(server.id)).toHaveLength(1);
+		await agent
+			.post(`${path}/publish`)
+			.send({ draftVersionId: offline.body.data.draftVersionId, versionName: 'Second' })
+			.expect(200);
+		const again = await connect(token, slug);
+		expect(again.getServerVersion()?.name).toBe('Offline');
+		await again.close();
+		await post(slug, await tokenFor(viewer, resourceUrl(slug))).expect(403);
+	});
+
 	it('refuses a person outside the project with 403 and insufficient_scope', async () => {
 		const token = await tokenFor(outsider, resourceUrl(serverSlug));
 
@@ -1377,7 +1410,13 @@ describe('Custom MCP server connections', () => {
 		expect(connected).toEqual([
 			[
 				'mcp-server-connected',
-				{ serverId, userId: member.id, clientName: 'Claude Code', isCreator: false },
+				{
+					serverId,
+					userId: member.id,
+					clientName: 'Claude Code',
+					isCreator: false,
+					target: 'published',
+				},
 			],
 		]);
 	});
@@ -1923,6 +1962,8 @@ describe('Custom MCP server URL change', () => {
 			const spy = vi
 				.spyOn(refreshTokens, 'deleteForResource')
 				.mockImplementation(async (resource, ctx) => {
+					// The draft save also deletes the Test URL tokens. Count only the server URL deletes of the publish.
+					if (resource.endsWith('/preview')) return await realDelete(resource, ctx);
 					calls += 1;
 					if (calls === failingCall) {
 						throw new Error('transient token store failure');

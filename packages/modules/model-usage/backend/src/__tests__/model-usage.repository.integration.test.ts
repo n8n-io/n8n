@@ -291,4 +291,121 @@ describe('ModelUsageRepository', () => {
 			expect(await dataSource.getRepository(ModelUsageEntity).count()).toBe(1);
 		});
 	});
+
+	describe('findUnpriced', () => {
+		const since = new Date('2026-12-01T00:00:00.000Z');
+
+		it('gives the calls without a price since the date, in call ID order, with their usage', async () => {
+			await repository.insertIgnoringDuplicates(
+				[
+					row({ callId: 'c', finishedAt: since }),
+					row({
+						callId: 'a',
+						inputTokens: 100,
+						outputTokens: 10,
+						cacheReadTokens: 40,
+						cacheWriteTokens: 20,
+						cacheWriteLongTtlTokens: 5,
+						units: { webSearchCall: 2 },
+					}),
+					row({ callId: 'priced', estimatedCostUsd: 0 }),
+					row({ callId: 'too-old', finishedAt: new Date(since.getTime() - 1) }),
+				],
+				{},
+			);
+
+			expect(await repository.findUnpriced(since, 10, undefined, {})).toEqual([
+				{
+					callId: 'a',
+					provider: 'openai',
+					model: 'gpt-5',
+					finishedAt: new Date('2026-12-01T10:00:00.123Z'),
+					inputTokens: 100,
+					outputTokens: 10,
+					cacheReadTokens: 40,
+					cacheWriteTokens: 20,
+					cacheWriteLongTtlTokens: 5,
+					units: { webSearchCall: 2 },
+				},
+				expect.objectContaining({ callId: 'c' }),
+			]);
+		});
+
+		it('reads all calls page by page after the last call ID of each page', async () => {
+			await repository.insertIgnoringDuplicates(
+				['e', 'a', 'd', 'b', 'c'].map((callId) => row({ callId })),
+				{},
+			);
+
+			const pages: string[][] = [];
+			let afterCallId: string | undefined;
+			let page: Array<{ callId: string }>;
+			do {
+				page = await repository.findUnpriced(since, 2, afterCallId, {});
+				pages.push(page.map(({ callId }) => callId));
+				afterCallId = page.at(-1)?.callId;
+			} while (page.length === 2);
+
+			expect(pages).toEqual([['a', 'b'], ['c', 'd'], ['e']]);
+		});
+	});
+
+	describe('setMissingPrices', () => {
+		const costOf = async (callId: string) =>
+			(await dataSource.getRepository(ModelUsageEntity).findOneByOrFail({ callId }))
+				.estimatedCostUsd;
+
+		it('stores the cost of each call, and returns how many it priced', async () => {
+			await repository.insertIgnoringDuplicates(
+				[row({ callId: 'a' }), row({ callId: 'b' }), row({ callId: 'other' })],
+				{},
+			);
+
+			const priced = await repository.setMissingPrices(
+				[
+					{ callId: 'a', estimatedCostUsd: 0.00123 },
+					{ callId: 'b', estimatedCostUsd: 0 },
+				],
+				{},
+			);
+
+			expect(priced).toBe(2);
+			expect(await costOf('a')).toBeCloseTo(0.00123, 12);
+			expect(await costOf('b')).toBe(0);
+			expect(await costOf('other')).toBeNull();
+		});
+
+		it('never changes a call that has a price', async () => {
+			await repository.insertIgnoringDuplicates(
+				[row({ callId: 'priced', estimatedCostUsd: 1 })],
+				{},
+			);
+
+			const priced = await repository.setMissingPrices(
+				[{ callId: 'priced', estimatedCostUsd: 2 }],
+				{},
+			);
+
+			expect(priced).toBe(0);
+			expect(await costOf('priced')).toBe(1);
+		});
+
+		it('prices more calls than one chunk', async () => {
+			const rows = Array.from({ length: 450 }, (_, i) => row({ callId: `call-${i}` }));
+			await repository.insertIgnoringDuplicates(rows, {});
+
+			const priced = await repository.setMissingPrices(
+				rows.map(({ callId }, i) => ({ callId, estimatedCostUsd: i })),
+				{},
+			);
+
+			expect(priced).toBe(450);
+			expect(await costOf('call-449')).toBe(449);
+			expect(await repository.findUnpriced(new Date(0), 10, undefined, {})).toEqual([]);
+		});
+
+		it('does nothing for an empty list', async () => {
+			expect(await repository.setMissingPrices([], {})).toBe(0);
+		});
+	});
 });

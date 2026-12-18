@@ -298,7 +298,7 @@ describe('WorkflowIndexService Integration', () => {
 			return deps.filter((d) => d.dependencyType === type).map((d) => d.dependencyKey);
 		}
 
-		it('replaces version 3 data table IDs that contain a table name on startup', async () => {
+		it('replaces version 4 data table IDs that contain a table name on startup', async () => {
 			const workflow = await createWorkflow({
 				nodes: [
 					{
@@ -313,7 +313,7 @@ describe('WorkflowIndexService Integration', () => {
 			});
 			await workflowDependencyRawRepo.update(
 				{ workflowId: workflow.id },
-				{ indexVersionId: 3, dependencyType: 'dataTableId', dependencyKey: 'Orders' },
+				{ indexVersionId: 4, dependencyType: 'dataTableId', dependencyKey: 'Orders' },
 			);
 
 			await workflowIndexService.buildIndex();
