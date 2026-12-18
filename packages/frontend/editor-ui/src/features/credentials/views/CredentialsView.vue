@@ -221,13 +221,22 @@ const setRouteCredentialId = (credentialId?: string) => {
 	void router.replace({ params: { credentialId }, query: route.query });
 };
 
-const refreshCredentials = () => {
-	void credentialsStore.fetchAllCredentials({
+const fetchCredentials = async () =>
+	await credentialsStore.fetchAllCredentials({
 		projectId: route?.params?.projectId as string | undefined,
 		includeScopes: true,
+		onlySharedWithMe:
+			overview.isSharedSubPage ||
+			(overview.isOverviewSubPage && filters.value.ownership === 'sharedWithMe'),
+		// a credential shared with all users and projects belongs in every
+		// project list, the personal one included
+		includeGlobal: true,
 		includeRestrictions: typeAvailabilityPoliciesStore.isEnabled,
 		externalSecretsStore: filters.value.externalSecretsStore,
 	});
+
+const refreshCredentials = () => {
+	void fetchCredentials();
 };
 
 const addCredential = () => {
@@ -330,18 +339,7 @@ const initialize = async () => {
 		useSettingsStore().isEnterpriseFeatureEnabled[EnterpriseEditionFeature.Variables];
 
 	const loadPromises = [
-		credentialsStore.fetchAllCredentials({
-			projectId: route?.params?.projectId as string | undefined,
-			includeScopes: true,
-			onlySharedWithMe:
-				overview.isSharedSubPage ||
-				(overview.isOverviewSubPage && filters.value.ownership === 'sharedWithMe'),
-			// a credential shared with all users and projects belongs in every
-			// project list, the personal one included
-			includeGlobal: true,
-			includeRestrictions: typeAvailabilityPoliciesStore.isEnabled,
-			externalSecretsStore: filters.value.externalSecretsStore,
-		}),
+		fetchCredentials(),
 		credentialsStore.fetchCredentialTypes(false),
 		nodeTypesStore.loadNodeTypesIfNotLoaded(),
 		isVarsEnabled ? useEnvironmentsStore().fetchAllVariables() : Promise.resolve(), // for expression resolution
