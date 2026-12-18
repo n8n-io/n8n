@@ -58,8 +58,9 @@ describe('openSkillPicker', () => {
 		const listSkills = vi.fn().mockResolvedValue([]);
 		const getAttachedSkills = () => [{ id: 's1', name: 'Brand voice' }];
 		const onAttach = vi.fn().mockResolvedValue(undefined);
+		const onRemove = vi.fn();
 
-		const data = open(options({ listSkills, getAttachedSkills, onAttach }));
+		const data = open(options({ listSkills, getAttachedSkills, onAttach, onRemove }));
 
 		expect(data).toMatchObject({
 			projectId: 'p1',
@@ -73,6 +74,8 @@ describe('openSkillPicker', () => {
 		expect(data).not.toHaveProperty('agentId');
 		await data.onAttach?.({ id: 's2', name: 'SQL', description: '', scope: 'instance' });
 		expect(onAttach).toHaveBeenCalledWith('s2');
+		await data.onRemove?.('s1');
+		expect(onRemove).toHaveBeenCalledWith('s1');
 	});
 
 	it('names a personal project as the agent builder does', () => {

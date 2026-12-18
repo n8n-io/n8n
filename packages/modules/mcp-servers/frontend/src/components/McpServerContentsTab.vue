@@ -371,6 +371,11 @@ async function openSkill(skill: McpServerToolResponse) {
 			...(canUpdate.value
 				? {
 						onRemove: async () => await onRemove(skill),
+						onAttach: addSkill,
+						getAttachedSkills: () =>
+							skillTools.value.flatMap(({ targetId, toolName }) =>
+								targetId ? [{ id: targetId, name: toolName }] : [],
+							),
 						removeLabel: i18n.baseText('mcpServers.skills.remove'),
 					}
 				: {}),
@@ -403,6 +408,10 @@ async function openSkillPicker() {
 				targetId ? [{ id: targetId, name: toolName }] : [],
 			),
 		onAttach: addSkill,
+		onRemove: async (skillId: string) => {
+			const attached = skillTools.value.find((skill) => skill.targetId === skillId);
+			if (attached) await onRemove(attached);
+		},
 	});
 }
 
