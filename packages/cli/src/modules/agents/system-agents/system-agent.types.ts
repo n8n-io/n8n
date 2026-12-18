@@ -607,6 +607,8 @@ export interface SystemAgentProvider<TLease = unknown> {
 		threadId: string;
 		/** The thread of the turn that delegated the run, when a turn delegated it. */
 		parentThreadId?: string;
+		/** The background job of the run. Only background runs have one. */
+		backgroundJobId?: string;
 	}): CloudBrowserRequestAttribution | undefined;
 	/**
 	 * Returns the model that a sub-agent of this agent runs on.
@@ -721,6 +723,8 @@ export interface SystemAgentDelegatedRunUsageReport {
 	executionId: string;
 	/** The child thread of the delegated run. */
 	threadId: string;
+	/** The background job of the delegated run. Only background runs have one. */
+	backgroundJobId?: string;
 	/** The execution of the turn that delegated the run. */
 	parentExecutionId: string;
 	/**
@@ -748,6 +752,8 @@ export interface SystemAgentDelegatedSideCallUsageReport extends SideCallUsageRe
 	executionId: string;
 	/** The child thread of the delegated run. */
 	threadId: string;
+	/** The background job of the delegated run. Only background runs have one. */
+	backgroundJobId?: string;
 	/** The execution of the turn that delegated the run. */
 	parentExecutionId: string;
 }

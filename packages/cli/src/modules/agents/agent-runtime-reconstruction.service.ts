@@ -1628,7 +1628,12 @@ export class AgentRuntimeReconstructionService {
 				},
 			}),
 			sessionAttribution: (threadId) =>
-				systemAgent?.cloudBrowserSessionAttribution?.({ agentId, threadId, parentThreadId }),
+				systemAgent?.cloudBrowserSessionAttribution?.({
+					agentId,
+					threadId,
+					parentThreadId,
+					backgroundJobId,
+				}),
 			isSavedLoginAllowed: async (domain) => {
 				try {
 					return (await systemAgent?.canSaveCloudBrowserLogin?.(agentId, domain)) === true;

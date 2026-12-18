@@ -578,7 +578,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: z.string(),
 			thread_id: z.string(),
-			task_id: z.string().describe('The background job of the task'),
+			task_id: z.string().describe('The id of the background job that runs the task'),
 		}),
 	},
 	BROWSER_TASK_ENDED: {
@@ -588,7 +588,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: z.string(),
 			thread_id: z.string(),
-			task_id: z.string().describe('The background job of the task'),
+			task_id: z.string().describe('The id of the background job that runs the task'),
 			outcome: z
 				.enum(['succeeded', 'blocked', 'denied', 'failed', 'cancelled', 'unreported'])
 				.describe(
@@ -607,7 +607,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: z.string(),
 			thread_id: z.string(),
-			task_id: z.string().describe('The background job of the task'),
+			task_id: z.string().describe('The id of the background job that runs the task'),
 			session_id: z.string().describe('Identifies the browser session across all its events'),
 			opened_with_saved_login: z.boolean(),
 		}),
@@ -619,7 +619,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: z.string(),
 			thread_id: z.string(),
-			task_id: z.string().describe('The background job of the task'),
+			task_id: z.string().describe('The id of the background job that runs the task'),
 			session_id: z.string().describe('Identifies the browser session across all its events'),
 			opened_with_saved_login: z.boolean(),
 			duration_ms: z.number(),
@@ -644,7 +644,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: z.string(),
 			thread_id: z.string(),
-			task_id: z.string().describe('The background job of the task'),
+			task_id: z.string().describe('The id of the background job that runs the task'),
 			session_id: z.string().describe('Identifies the browser session across all its events'),
 		}),
 	},
@@ -655,7 +655,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: z.string(),
 			thread_id: z.string(),
-			task_id: z.string().describe('The background job of the task'),
+			task_id: z.string().describe('The id of the background job that runs the task'),
 			session_id: z.string().describe('Identifies the browser session across all its events'),
 			is_login_request: z.boolean().describe('The Assistant asked the user to sign in'),
 		}),
@@ -667,7 +667,7 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			user_id: z.string(),
 			thread_id: z.string(),
-			task_id: z.string().describe('The background job of the task'),
+			task_id: z.string().describe('The id of the background job that runs the task'),
 			session_id: z.string().describe('Identifies the browser session across all its events'),
 			initiated_by: z
 				.enum(['user', 'assistant'])
@@ -684,7 +684,9 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 			task_id: z
 				.string()
 				.optional()
-				.describe('The background job of the task. Absent for a delete in the settings'),
+				.describe(
+					'The id of the background job that runs the task. Absent for a delete in the settings',
+				),
 			session_id: z
 				.string()
 				.optional()

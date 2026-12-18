@@ -360,7 +360,7 @@ describe('AssistantAgentProvider', () => {
 	});
 
 	describe('cloudBrowserSessionAttribution', () => {
-		it('bills a session of the browser sub-agent to the Assistant thread, with the job thread as the task', () => {
+		it('bills a session of the browser sub-agent to the Assistant thread, with the job as the task', () => {
 			const { provider } = setup();
 
 			expect(
@@ -368,8 +368,9 @@ describe('AssistantAgentProvider', () => {
 					agentId: 'assistant-browser',
 					threadId: 'child-thread-1',
 					parentThreadId: 'thread-1',
+					backgroundJobId: 'job-1',
 				}),
-			).toEqual({ instanceAiThreadId: 'thread-1', instanceAiTaskId: 'child-thread-1' });
+			).toEqual({ instanceAiThreadId: 'thread-1', instanceAiTaskId: 'job-1' });
 		});
 
 		it('leaves the session of any other agent to the default', () => {
@@ -391,6 +392,19 @@ describe('AssistantAgentProvider', () => {
 				provider.cloudBrowserSessionAttribution({
 					agentId: 'assistant-browser',
 					threadId: 'child-thread-1',
+					backgroundJobId: 'job-1',
+				}),
+			).toThrow(UnexpectedError);
+		});
+
+		it('fails a session of the browser sub-agent that has no background job', () => {
+			const { provider } = setup();
+
+			expect(() =>
+				provider.cloudBrowserSessionAttribution({
+					agentId: 'assistant-browser',
+					threadId: 'child-thread-1',
+					parentThreadId: 'thread-1',
 				}),
 			).toThrow(UnexpectedError);
 		});
@@ -560,6 +574,7 @@ describe('AssistantAgentProvider', () => {
 		const runReport = {
 			executionId: 'child-exec-1',
 			threadId: 'child-thread-1',
+			backgroundJobId: 'job-1',
 			parentExecutionId: 'exec-1',
 			status: 'completed',
 			model: 'anthropic/claude-sonnet',
@@ -568,6 +583,7 @@ describe('AssistantAgentProvider', () => {
 		const sideCallReport = {
 			executionId: 'child-exec-1',
 			threadId: 'child-thread-1',
+			backgroundJobId: 'job-1',
 			parentExecutionId: 'exec-1',
 			task: 'title',
 			reportId: 'report-1',
@@ -603,6 +619,8 @@ describe('AssistantAgentProvider', () => {
 				'child-exec-1',
 				items,
 				'completed',
+				'chat',
+				'job-1',
 			);
 		});
 
@@ -631,6 +649,8 @@ describe('AssistantAgentProvider', () => {
 				'thread-1',
 				'child-exec-1:title:report-1',
 				sideCallReport,
+				'chat',
+				'job-1',
 			);
 		});
 
@@ -2615,6 +2635,8 @@ describe('AssistantAgentProvider', () => {
 						'thread-1',
 						`run-1:${task}:report-1`,
 						expect.objectContaining({ model: 'anthropic/claude-haiku-4-5', usage }),
+						'chat',
+						undefined,
 					);
 				},
 			);

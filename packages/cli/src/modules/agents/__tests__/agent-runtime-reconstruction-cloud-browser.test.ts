@@ -235,12 +235,12 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		expect(Container.get(CloudBrowserSessionManager).start).not.toHaveBeenCalled();
 	});
 
-	it('lets the system agent name who pays for a session, with the thread that delegated the run', async () => {
+	it('lets the system agent name who pays for a session, with the thread that delegated the run and the job', async () => {
 		const { service } = setup();
 		const systemAgents = new SystemAgentRegistry();
 		const cloudBrowserSessionAttribution = vi.fn(() => ({
 			instanceAiThreadId: 'parent-thread-1',
-			instanceAiTaskId: 'thread-1',
+			instanceAiTaskId: 'job-1',
 		}));
 		systemAgents.register(
 			mock<SystemAgentProvider>({ agentId: 'assistant', cloudBrowserSessionAttribution }),
@@ -253,6 +253,7 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 			memoryOwnerAgentId: 'browser-agent',
 			parentAgentIdForDelegation: 'assistant',
 			parentThreadId: 'parent-thread-1',
+			backgroundJobId: 'job-1',
 			projectId: 'project-1',
 			credentialProvider: mock<CredentialProvider>(),
 			toolDescriptors: {},
@@ -287,10 +288,11 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 			agentId: 'browser-agent',
 			threadId: 'thread-1',
 			parentThreadId: 'parent-thread-1',
+			backgroundJobId: 'job-1',
 		});
 		expect(sessions.start).toHaveBeenCalledWith(
 			expect.objectContaining({
-				attribution: { instanceAiThreadId: 'parent-thread-1', instanceAiTaskId: 'thread-1' },
+				attribution: { instanceAiThreadId: 'parent-thread-1', instanceAiTaskId: 'job-1' },
 			}),
 			expect.anything(),
 			expect.anything(),

@@ -332,20 +332,22 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 
 	/**
 	 * A session of the browser sub-agent uses the Assistant credits: the gateway bills the
-	 * Assistant thread, and the job's thread is the task.
+	 * Assistant thread, and the background job is the task.
 	 */
 	cloudBrowserSessionAttribution({
 		agentId,
-		threadId,
 		parentThreadId,
+		backgroundJobId,
 	}: {
 		agentId: string;
 		threadId: string;
 		parentThreadId?: string;
+		backgroundJobId?: string;
 	}): SystemAgentCloudBrowserAttribution | undefined {
 		if (!isAssistantBrowserAgent(agentId)) return undefined;
 		if (!parentThreadId) throw new UnexpectedError('A browser job of the Assistant has no thread');
-		return { instanceAiThreadId: parentThreadId, instanceAiTaskId: threadId };
+		if (!backgroundJobId) throw new UnexpectedError('A browser run of the Assistant has no job');
+		return { instanceAiThreadId: parentThreadId, instanceAiTaskId: backgroundJobId };
 	}
 
 	onBackgroundJobEnded(
@@ -417,6 +419,8 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			report.executionId,
 			usage,
 			report.status,
+			'chat',
+			report.backgroundJobId,
 		);
 	}
 
@@ -431,7 +435,13 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 			toThreadUsageScope(owner, thread),
 			tokenUsageToBuilderUsageItems(report.model, report.usage),
 		);
-		await this.claimSideCallUsage(owner, thread.id, report.executionId, report);
+		await this.claimSideCallUsage(
+			owner,
+			thread.id,
+			report.executionId,
+			report,
+			report.backgroundJobId,
+		);
 	}
 
 	private async delegatedUsageOwner(thread: SystemAgentThread): Promise<User | undefined> {
@@ -1574,12 +1584,15 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		threadId: string,
 		runId: string,
 		report: SideCallUsageReport,
+		taskId?: string,
 	): Promise<void> {
 		await this.creditService.claimSideCallUsage(
 			user,
 			threadId,
 			`${runId}:${report.task}:${report.reportId}`,
 			report,
+			'chat',
+			taskId,
 		);
 	}
 }
