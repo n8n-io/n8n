@@ -10,6 +10,7 @@ import { mock } from 'vitest-mock-extended';
 import { BadRequestError, ServiceUnavailableError } from '@n8n/errors';
 
 import { STALE_GIT_LOCK_AGE_MS } from '../constants';
+import { PromotionLockLostError } from '../promotion-environment-lock.service';
 import {
 	PromotionGitError,
 	PromotionLocalGitError,
@@ -874,7 +875,9 @@ describe('PromotionsGitService (git operations)', () => {
 			const error = await call().catch((e: unknown) => e);
 
 			expect(error).toBeInstanceOf(BadRequestError);
-			expect((error as Error).message).toBe('Remote branch does not exist: main');
+			expect((error as Error).message).toBe(
+				'Remote branch does not exist: main. Create the branch in the repository first, then try again.',
+			);
 			expect(mockGit.clone).not.toHaveBeenCalled();
 		});
 	});
@@ -1469,6 +1472,26 @@ describe('PromotionsGitService (git operations)', () => {
 				branchName: 'main',
 				environmentId,
 			});
+
+		it('pushes nothing to an empty remote when the lock is lost before the base branch push', async () => {
+			mockGit.listRemote.mockResolvedValue('');
+			mockGit.raw.mockResolvedValue('e'.repeat(40) + '\n');
+
+			await expect(
+				gitService.prepareCheckoutForPromotion(
+					{ remoteUrl, credentials, paths, branchName: 'main', environmentId },
+					{
+						createBaseOnEmptyRemote: {
+							author: { name: 'Ada', email: 'ada@example.com' },
+							beforePush: () => {
+								throw new PromotionLockLostError();
+							},
+						},
+					},
+				),
+			).rejects.toBeInstanceOf(PromotionLockLostError);
+			expect(mockGit.push).not.toHaveBeenCalled();
+		});
 
 		it('fetches and resets to the configured remote base branch, and returns that commit', async () => {
 			mockGit.listRemote.mockResolvedValue('def456\trefs/heads/main\n');

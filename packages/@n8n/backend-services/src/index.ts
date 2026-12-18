@@ -1,5 +1,5 @@
 export { EventService, type EventMap } from './events/event.service';
-export { loginIdOf } from './events/login-id';
+export { loginOf, type LoginRef } from './events/login-id';
 export type { PublicApiCaller, PublicApiClient } from './events/public-api-caller';
 export { EventRelay } from './events/relays/event-relay';
 export {
