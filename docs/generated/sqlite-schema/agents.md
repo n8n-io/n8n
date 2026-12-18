@@ -308,7 +308,7 @@ erDiagram
   varchar createdBy FK
   TEXT goal
   varchar id PK
-  varchar_16_ source
+  VARCHAR_16_ source
   varchar_16_ state
   varchar_128_ threadId
   datetime_3_ updatedAt
