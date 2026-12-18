@@ -163,21 +163,20 @@ export function parseObject(
 	}
 
 	// LangChain makes every nested zod 4 object strict in the JSON Schema for the model.
-	// `meta` keeps an open object open there. `{}` is what zod 3 wrote for `true`.
-	const open = objectSchema.additionalProperties;
-	const keepOpen = (schema: z.ZodType) =>
-		schema.meta({ additionalProperties: open === undefined || open === true ? {} : open });
+	// `meta` keeps an open object open there, with the JSON Schema of its catchall
+	// (`{}` for `true`, like zod 3).
+	const keepOpen = (object: z.ZodObject) => {
+		const { $schema, ...catchallJsonSchema } = z.toJSONSchema(object._zod.def.catchall!, {
+			io: 'input',
+			unrepresentable: 'any',
+		});
+		return object.meta({ additionalProperties: catchallJsonSchema });
+	};
 
 	let output: z.ZodType;
 	if (propertiesSchema) {
 		if (hasPatternProperties) {
-			// The catchall holds the pattern schemas, so the meta keeps its JSON Schema, not `{}`.
-			const catchall = (zodSchema as z.ZodObject)._zod.def.catchall!;
-			const { $schema, ...catchallJsonSchema } = z.toJSONSchema(catchall, {
-				io: 'input',
-				unrepresentable: 'any',
-			});
-			output = zodSchema!.meta({ additionalProperties: catchallJsonSchema });
+			output = keepOpen(zodSchema as z.ZodObject);
 		} else if (additionalProperties) {
 			if (additionalProperties instanceof z.ZodNever) {
 				output = closedObject(propertiesSchema.shape);
