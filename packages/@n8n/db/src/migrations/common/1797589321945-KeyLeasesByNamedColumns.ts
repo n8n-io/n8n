@@ -1,12 +1,12 @@
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
-import { createLeaseTableWithIdAndKeyColumns } from './1797506734335-AddLeaseIdAndKeyColumns';
+import { createLeaseTableWithIdAndKeyColumns } from './1797589321944-AddLeaseIdAndKeyColumns';
 
 /**
  * Drops the `key` column of `lease` and makes the key field columns unique within a kind instead. The table has no data to keep.
  *
  * Postgres does not count columns in an expression or partial unique index as key columns, and nothing updates `id` or the key columns of a row.
  */
-export class KeyLeasesByNamedColumns1797506734336 implements ReversibleMigration {
+export class KeyLeasesByNamedColumns1797589321945 implements ReversibleMigration {
 	async up({ schemaBuilder: { createIndex, dropIndex }, escape, runQuery }: MigrationContext) {
 		const tableName = escape.tableName('lease');
 		const leaseKind = escape.columnName('leaseKind');
