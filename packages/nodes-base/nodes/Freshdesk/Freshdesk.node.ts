@@ -988,15 +988,15 @@ export class Freshdesk implements INodeType {
 						options: [
 							{
 								name: 'Created At',
-								value: 'createdAt',
+								value: 'created_at',
 							},
 							{
 								name: 'Due By',
-								value: 'dueBy',
+								value: 'due_by',
 							},
 							{
 								name: 'Updated At',
-								value: 'updatedAt',
+								value: 'updated_at',
 							},
 						],
 						default: '',
