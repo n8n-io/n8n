@@ -1,13 +1,11 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { isMainModule } from '../shared/is-main-module.mjs';
+import { readJsonFile } from '../shared/read-json-file.mjs';
 import { extractNodeTranslations, USAGE } from './extract-node-translations.lib.mjs';
-
-// Some Windows tools save a byte order mark at the start of a text file.
-const BYTE_ORDER_MARK = /^\uFEFF/;
 
 const OPTIONS = {
 	nodes: { type: 'string' },
@@ -78,13 +76,7 @@ export function run({ argv, stderr }) {
 }
 
 function readJsonArray(filePath) {
-	let parsed;
-	try {
-		parsed = JSON.parse(readFileSync(filePath, 'utf8').replace(BYTE_ORDER_MARK, ''));
-	} catch (error) {
-		throw new Error(`Cannot read ${filePath}: ${error.message}`);
-	}
-
+	const parsed = readJsonFile(filePath);
 	if (!Array.isArray(parsed)) {
 		throw new Error(`${filePath} must contain a JSON array.`);
 	}
@@ -121,7 +113,6 @@ function writeOutputFiles(outputFiles) {
 	}
 }
 
-// Node resolves symbolic links in import.meta.url but not in process.argv[1].
-if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {
+if (isMainModule(import.meta.url)) {
 	process.exitCode = run({ argv: process.argv.slice(2), stderr: process.stderr });
 }
