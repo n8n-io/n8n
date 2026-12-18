@@ -11,7 +11,7 @@ import { mock } from 'vitest-mock-extended';
 import type { Push } from '@/push';
 import type { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
-import { toAgentNodes, type EngineV2PushSession } from '@/services/engine-v2-push-session';
+import type { EngineV2PushSession } from '@/services/engine-v2-push-session';
 
 import { EngineLifecycleEventPushRelay } from '../engine-lifecycle-event-push-relay';
 
@@ -87,9 +87,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 	const sentOfType = <T extends PushMessage['type']>(type: T) =>
 		sent().filter((message): message is Extract<PushMessage, { type: T }> => message.type === type);
 
-	const register = (
-		overrides: Partial<Pick<EngineV2PushSession, 'trigger' | 'start' | 'agentNodes'>> = {},
-	) =>
+	const register = (overrides: Partial<Pick<EngineV2PushSession, 'trigger' | 'start'>> = {}) =>
 		registry.register(EXECUTION_ID, {
 			pushRef: PUSH_REF,
 			userId: USER_ID,
@@ -556,11 +554,6 @@ describe('EngineLifecycleEventPushRelay', () => {
 	describe('agent runs', () => {
 		const at = (ms: number) => new Date(Date.parse('2026-08-25T10:00:00.000Z') + ms).toISOString();
 
-		const agentNodes = toAgentNodes({
-			Calculator: { ai_tool: [[{ node: 'AI Agent', type: 'ai_tool', index: 0 }]] },
-			Model: { ai_languageModel: [[{ node: 'AI Agent', type: 'ai_languageModel', index: 0 }]] },
-		});
-
 		const step = (
 			overrides: Partial<StepDetail> & Pick<StepDetail, 'id' | 'nodeId'>,
 		): StepDetail => ({
@@ -648,8 +641,11 @@ describe('EngineLifecycleEventPushRelay', () => {
 				journal,
 			}) as unknown as ExecutionSnapshot;
 
+		/** An event of the agent step. Its last run wrote the model calls to the journal. */
 		const agentEvent = (type: 'step:started' | 'step:completed', ms: number): LifecycleEvent => ({
-			...(type === 'step:completed' ? { outputs: [[{ json: { output: '3' } }]] } : {}),
+			...(type === 'step:completed'
+				? { outputs: [[{ json: { output: '3' } }]], journaled: true as const }
+				: {}),
 			type,
 			executionId: EXECUTION_ID,
 			stepId: 'agent',
@@ -671,6 +667,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 			nodeName: 'Calculator',
 			iteration: 0,
 			at: at(200),
+			spawnedBy: { stepId: 'agent', round: 0 },
 		});
 
 		/** Each message as its type and node, to check the order. */
@@ -680,7 +677,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 			);
 
 		it('reports a round with two tool calls under the agent, with the model calls and the tool input', async () => {
-			register({ agentNodes });
+			register();
 			const firstCall = modelCall('j1', 0, 30);
 			const lastCall = modelCall('j2', 1, 300);
 			vi.mocked(dataPlane.getExecution)
@@ -784,16 +781,33 @@ describe('EngineLifecycleEventPushRelay', () => {
 			expect(new Set(indexes).size).toBe(indexes.length);
 		});
 
-		it('reads nothing for an agent start, and nothing for a run with no agent', async () => {
+		it('reads nothing for a graph step that wrote nothing to the journal', async () => {
 			register();
 
-			await relay.relay([agentEvent('step:started', 10), toolEvent('step:started', 0)]);
+			await relay.relay([agentEvent('step:started', 10), stepStarted, stepCompleted, stepFailed]);
 
 			expect(dataPlane.getExecution).not.toHaveBeenCalled();
 		});
 
+		it('reads the runs when a step that declared actions fails', async () => {
+			register();
+			vi.mocked(dataPlane.getExecution).mockResolvedValue(
+				snapshot([agentStep('failed'), toolStep(0, 'completed')], [modelCall('j1', 0, 30)]),
+			);
+
+			await relay.relay([
+				agentEvent('step:started', 10),
+				toolEvent('step:started', 0),
+				{ ...stepFailed, stepId: 'agent', nodeId: 'a', nodeName: 'AI Agent', at: at(900) },
+			]);
+
+			expect(dataPlane.getExecution).toHaveBeenCalledTimes(2);
+			expect(timeline()).toContain('nodeExecuteBefore Calculator');
+			expect(timeline()).toContain('nodeExecuteAfter AI Agent');
+		});
+
 		it('relays the event as before when the read fails', async () => {
-			register({ agentNodes });
+			register();
 			vi.mocked(dataPlane.getExecution).mockRejectedValueOnce(new Error('data plane is down'));
 
 			await relay.relay([agentEvent('step:started', 10), agentEvent('step:completed', 900)]);
@@ -807,7 +821,7 @@ describe('EngineLifecycleEventPushRelay', () => {
 		});
 
 		it('keeps the order of the events when an event waits for a read', async () => {
-			register({ agentNodes });
+			register();
 			vi.mocked(dataPlane.getExecution).mockResolvedValueOnce(
 				snapshot([agentStep('completed')], [modelCall('j1', 0, 30)]),
 			);

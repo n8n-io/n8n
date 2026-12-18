@@ -1,10 +1,8 @@
 import type {
-	IConnections,
 	INodeExecutionData,
 	WorkflowExecuteMode,
 	WorkflowExecutionSource,
 } from 'n8n-workflow';
-import { NodeConnectionTypes } from 'n8n-workflow';
 
 /**
  * A step run reported to the editor. Kept after it settles so a redelivered
@@ -33,34 +31,6 @@ export type EngineV2RunStart = {
 	workflowName?: string;
 };
 
-/**
- * The nodes of a workflow that take part in an agent run. A sub-node, such as
- * a tool, connects to its parent node by a connection that is not `main`.
- */
-export interface EngineV2AgentNodes {
-	/** The nodes that connect to a parent node, such as tools and chat models. */
-	subNodes: ReadonlySet<string>;
-	/** The nodes that sub-nodes connect to, such as agents. */
-	parents: ReadonlySet<string>;
-}
-
-/** The connection type of each connection comes from the workflow. */
-export function toAgentNodes(connections: IConnections): EngineV2AgentNodes {
-	const subNodes = new Set<string>();
-	const parents = new Set<string>();
-	for (const [source, byType] of Object.entries(connections)) {
-		for (const [connectionType, outputs] of Object.entries(byType)) {
-			if (connectionType === NodeConnectionTypes.Main) continue;
-			for (const connection of (outputs ?? []).flat()) {
-				if (!connection) continue;
-				subNodes.add(source);
-				parents.add(connection.node);
-			}
-		}
-	}
-	return { subNodes, parents };
-}
-
 /** State needed to relay one execution's lifecycle events to the editor. */
 export class EngineV2PushSession {
 	/** Ordering counter for `nodeExecuteBefore`/`nodeExecuteAfter`; starts at 0. */
@@ -71,6 +41,8 @@ export class EngineV2PushSession {
 	readonly steps = new Map<string, EngineV2StepRun>();
 	/** Chat model and memory calls keyed by the id of their journal entry. */
 	readonly journalRuns = new Map<string, EngineV2StepRun>();
+	/** The steps that declared actions, as the events of their spawned steps tell. */
+	readonly declaringSteps = new Set<string>();
 	/**
 	 * The events of this execution that are not relayed yet, as one chain. An
 	 * event that needs a read waits on it, so the editor gets the messages in
@@ -93,6 +65,5 @@ export class EngineV2PushSession {
 		readonly userId?: string,
 		/** Cleared once emitted — the run data can be large. */
 		public start?: EngineV2RunStart,
-		readonly agentNodes: EngineV2AgentNodes = { subNodes: new Set(), parents: new Set() },
 	) {}
 }

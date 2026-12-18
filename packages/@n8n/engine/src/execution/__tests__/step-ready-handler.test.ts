@@ -2552,6 +2552,76 @@ describe('StepReadyHandler lifecycle events', () => {
 		});
 	});
 
+	it.each([
+		[[{ call: 1 }], true],
+		[[], false],
+	])('marks the outcome as journaled when the run appended %o: %s', async (payloads, journaled) => {
+		const lifecycleEventPublisher = makeLifecycleEventPublisher();
+		const executor: IStepExecutor = {
+			execute: vi.fn(async ({ appendToJournal }) => {
+				await appendToJournal(payloads);
+				return { outputs: [[{ json: { ok: true } }]] };
+			}),
+		};
+		const handler = makeHandler(
+			makeExecutionStore(),
+			makeStepStore(),
+			makeQueue(),
+			{ v1StepExecutor: executor },
+			lifecycleEventPublisher,
+		);
+
+		await handler.handle(event);
+
+		const completed = vi
+			.mocked(lifecycleEventPublisher.publish)
+			.mock.calls.map(([e]) => e)
+			.find((e) => e.type === 'step:completed');
+		expect(completed).toBeDefined();
+		expect(completed && 'journaled' in completed ? completed.journaled : false).toBe(journaled);
+	});
+
+	it('names the declaring step and the round on the events of a spawned step', async () => {
+		const publisher = makeLifecycleEventPublisher();
+		const stepStore = makeStepStore(
+			{
+				id: 'step-s',
+				nodeId: 'b',
+				iteration: 0,
+				kind: 'spawned',
+				declaringStepId: 'step-a',
+				round: 2,
+				position: 0,
+			},
+			{
+				loadAction: vi.fn().mockResolvedValue({
+					nodeId: 'b',
+					inputs: { kind: 'inputItem', itemIndex: 0 },
+					context: null,
+				}),
+				loadStep: vi.fn().mockResolvedValue(stepRow('a', 'running')),
+				loadGraphStepsByKeys: vi.fn().mockResolvedValue({
+					[at('trigger')]: stepRow('trigger', 'completed', [[{ json: {} }]]),
+				}),
+			},
+		);
+		const handler = makeHandler(
+			makeExecutionStore(),
+			stepStore,
+			makeQueue(),
+			{ v1StepExecutor: makeExecutor() },
+			publisher,
+		);
+
+		await handler.handle({ type: 'step:ready', executionId: 'exec-1', stepId: 'step-s' });
+
+		const announced = vi.mocked(publisher.publish).mock.calls.map(([e]) => e);
+		expect(announced.map((e) => e.type)).toEqual(['step:started', 'step:completed']);
+		for (const e of announced) {
+			expect(e).toMatchObject({ stepId: 'step-s', spawnedBy: { stepId: 'step-a', round: 2 } });
+		}
+	});
+
 	it.each<[ResumeCause | null, WaitDeclaration | null, boolean]>([
 		[null, null, true],
 		[{ kind: 'deadline' }, { resumeAt: '2099-01-01T00:00:00.000Z', outputsAtDeadline: [[]] }, true],

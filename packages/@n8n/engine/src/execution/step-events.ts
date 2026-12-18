@@ -13,6 +13,9 @@ export function stepEventFields(step: StepRecord, node: GraphNode) {
 		nodeName: node.name,
 		iteration: step.iteration,
 		at: new Date().toISOString(),
+		...(step.kind === 'spawned'
+			? { spawnedBy: { stepId: step.declaringStepId, round: step.round } }
+			: {}),
 	};
 }
 

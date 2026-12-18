@@ -114,16 +114,23 @@ export class EngineLifecycleEventPushRelay {
 	}
 
 	/**
-	 * Whether the event can change the runs of the sub-nodes: a tool step
-	 * starts or ends, or an agent ends, after the chat model calls of its last
-	 * round. The model calls of a round with tool calls show when the first
-	 * tool step of the round starts.
+	 * Whether the event can change the runs of the sub-nodes: an event of a
+	 * spawned step, such as a tool call, or the end of a run that wrote to the
+	 * step journal, such as the chat model calls of the last round of an agent.
+	 * The journal entries of a round with actions show when the first spawned
+	 * step of the round starts.
+	 *
+	 * A failure carries no `journaled` flag, so a step fails with a read only
+	 * when it declared actions.
 	 */
 	private readsSubNodeRuns(update: LifecycleEvent, session: EngineV2PushSession): boolean {
 		if (!('stepId' in update)) return false;
-		const { subNodes, parents } = session.agentNodes;
-		if (subNodes.has(update.nodeName)) return true;
-		return parents.has(update.nodeName) && update.type !== 'step:started';
+		if (update.spawnedBy) {
+			session.declaringSteps.add(update.spawnedBy.stepId);
+			return true;
+		}
+		if ('journaled' in update && update.journaled) return true;
+		return update.type === 'step:failed' && session.declaringSteps.has(update.stepId);
 	}
 
 	/**

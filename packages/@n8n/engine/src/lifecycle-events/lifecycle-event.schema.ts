@@ -22,7 +22,21 @@ const stepFields = {
 	/** Loop iteration this step ran at; `0` for a node outside a loop. */
 	iteration: z.number().int().nonnegative(),
 	at: z.string().datetime(),
+	/**
+	 * Only on the events of a spawned step: the step that declared its action,
+	 * and the round of that action. Absent for a graph step.
+	 */
+	spawnedBy: z
+		.object({ stepId: z.string().min(1), round: z.number().int().nonnegative() })
+		.optional(),
 };
+
+/**
+ * Set when this run of the step wrote entries to the step journal. A consumer
+ * that shows the entries reads them from the data plane. Absent when the run
+ * wrote none.
+ */
+const journaled = z.literal(true).optional();
 
 /**
  * The error a failed step recorded, as persisted. `details` is opaque to the
@@ -72,6 +86,7 @@ export const lifecycleEventSchema = z.discriminatedUnion('type', [
 		 * them from the data plane.
 		 */
 		outputs: z.array(z.custom<JsonValue>()).optional(),
+		journaled,
 	}),
 	z.object({
 		type: z.literal('step:failed'),
@@ -84,7 +99,7 @@ export const lifecycleEventSchema = z.discriminatedUnion('type', [
 		error: stepErrorSchema,
 	}),
 	/** The step paused until a deadline or a resume request. It has no outcome yet. */
-	z.object({ type: z.literal('step:waiting'), ...stepFields }),
+	z.object({ type: z.literal('step:waiting'), ...stepFields, journaled }),
 ]);
 
 /** Body of the host's lifecycle event endpoint. */

@@ -43,6 +43,9 @@ const every: LifecycleEvent[] = [
 		error: { name: 'NodeApiError', message: 'boom', stack: 'at x', details: { httpCode: '429' } },
 	},
 	{ type: 'step:waiting', ...stepEvent },
+	{ type: 'step:started', ...stepEvent, spawnedBy: { stepId: 'step-0', round: 1 } },
+	{ type: 'step:completed', ...stepEvent, journaled: true },
+	{ type: 'step:waiting', ...stepEvent, journaled: true },
 ];
 
 describe('lifecycleEventSchema', () => {

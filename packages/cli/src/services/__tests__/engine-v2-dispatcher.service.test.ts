@@ -1133,8 +1133,6 @@ describe('EngineV2Dispatcher', () => {
 					trigger: { nodeName: MANUAL_TRIGGER.name, outputs: [[{ json: {} }]] },
 					// A full run starts from no run data.
 					start: { mode: 'manual', flattedRunData: stringify({}), workflowName: 'My workflow' },
-					// The workflow has no sub-nodes, so no agent reads.
-					agentNodes: { subNodes: new Set(), parents: new Set() },
 				});
 			});
 
