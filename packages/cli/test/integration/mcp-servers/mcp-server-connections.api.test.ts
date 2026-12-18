@@ -198,6 +198,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 			.expect(200);
 
 		expect(response.body.data).toEqual({
+			previewAccess: 'editors',
 			// The last use first.
 			connections: [
 				{
@@ -205,6 +206,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 					firstName: 'Tom',
 					lastName: 'Becker',
 					email: 'tom@acme.com',
+					target: 'published',
 					oauthClientId: CURSOR,
 					clientName: 'Cursor',
 					firstUsedAt: '2026-11-09T10:00:00.000Z',
@@ -215,6 +217,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 					firstName: 'Maya',
 					lastName: 'Fischer',
 					email: 'maya@acme.com',
+					target: 'published',
 					oauthClientId: CLAUDE_CODE,
 					clientName: 'Claude Code',
 					firstUsedAt: '2026-11-07T10:00:00.000Z',
@@ -240,7 +243,13 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 		await addConnection(maya, CURSOR, 'Cursor', new Date(), new Date());
 		await addConnection(tom, CURSOR, 'Cursor', new Date(), new Date());
 		// Tom stays active on `other`: the block on `server` must not lower the count of `other`.
-		await addConnection(tom, CURSOR, 'Cursor', new Date(), new Date(), other.id);
+		await createMcpServerConnection({
+			serverId: other.id,
+			userId: tom.id,
+			oauthClientId: CURSOR,
+			clientName: 'Cursor',
+			target: 'preview',
+		});
 		await ownerAgent.post(`${serverPath()}/blocks`).send({ userId: tom.id }).expect(200);
 
 		const projectList = await ownerAgent.get(`/projects/${project.id}/mcp-servers`).expect(200);
@@ -265,7 +274,7 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 
 		const response = await ownerAgent.get(`${serverPath()}/connections`).expect(200);
 
-		expect(response.body.data).toEqual({ connections: [], blocks: [] });
+		expect(response.body.data).toEqual({ previewAccess: 'editors', connections: [], blocks: [] });
 	});
 
 	it.each([
@@ -291,15 +300,74 @@ describe('GET /projects/:projectId/mcp-servers/:serverId/connections', () => {
 	});
 });
 
-describe('POST /projects/:projectId/mcp-servers/:serverId/revert', () => {
-	it('ends test URL tokens when reverting a slug change but keeps production tokens', async () => {
-		await ownerAgent.patch(serverPath()).send({ slug: 'new-draft' }).expect(200);
+describe('PATCH /projects/:projectId/mcp-servers/:serverId/settings', () => {
+	it.each([
+		['project:admin', 200],
+		['project:editor', 200],
+		['project:viewer', 403],
+		['project:chatUser', 403],
+	] as const)('answers %s with %i', async (role, status) => {
+		await agentFor(role)
+			.patch(`${serverPath()}/settings`)
+			.send({ previewAccess: 'members' })
+			.expect(status);
+	});
+
+	it('keeps only editors on the test URL without changing production connections', async () => {
+		const settings = `${serverPath()}/settings`;
+		await ownerAgent.patch(settings).send({ previewAccess: 'members' }).expect(200);
+		const client = { serverId: server.id, oauthClientId: CURSOR, clientName: 'Cursor' };
+		for (const user of [maya, tom, roleUsers['project:editor'], owner]) {
+			await createMcpServerConnection({ ...client, userId: user.id, target: 'preview' });
+		}
+		await createMcpServerConnection({ ...client, userId: maya.id, target: 'published' });
+
+		await ownerAgent.patch(settings).send({ previewAccess: 'editors' }).expect(200);
+
+		const { body } = await ownerAgent.get(`${serverPath()}/connections`).expect(200);
+		expect(body.data.connections).toHaveLength(3);
+		expect(body.data.connections).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ userId: owner.id, target: 'preview' }),
+				expect.objectContaining({ userId: roleUsers['project:editor'].id, target: 'preview' }),
+				expect.objectContaining({ userId: maya.id, target: 'published' }),
+			]),
+		);
+		const list = await ownerAgent.get(`/projects/${project.id}/mcp-servers`).expect(200);
+		expect(list.body.data).toMatchObject([{ id: server.id, connectionCount: 3 }]);
+	});
+
+	it('rejects an unknown access mode', async () => {
+		await ownerAgent.patch(`${serverPath()}/settings`).send({ previewAccess: 'all' }).expect(400);
+	});
+});
+
+describe('Changing the draft URL', () => {
+	it.each(['revert', 'restore'])('ends only test connections and tokens on %s', async (action) => {
+		const original = await ownerAgent.get(serverPath()).expect(200);
+		const saved = await ownerAgent.patch(serverPath()).send({ slug: 'new-draft' }).expect(200);
+		const client = {
+			serverId: server.id,
+			userId: owner.id,
+			oauthClientId: CURSOR,
+			clientName: 'Cursor',
+		};
+		await createMcpServerConnection({ ...client, target: 'preview' });
+		await createMcpServerConnection({ ...client, target: 'published' });
 		await addRefreshToken(owner, resourceUrl(server.slug), 'production');
 		await addRefreshToken(owner, `${resourceUrl('new-draft')}/preview`, 'draft');
 		await addRefreshToken(owner, `${resourceUrl(server.slug)}/preview`, 'old-preview');
 
-		await ownerAgent.post(`${serverPath()}/revert`).expect(200);
+		if (action === 'revert') {
+			await ownerAgent.post(`${serverPath()}/revert`).expect(200);
+		} else {
+			await ownerAgent
+				.post(`${serverPath()}/versions/${original.body.data.draftVersionId}/restore`)
+				.send({ draftVersionId: saved.body.data.draftVersionId })
+				.expect(200);
+		}
 
+		expect(await connectionRows()).toMatchObject([{ ...client, target: 'published' }]);
 		expect(await refreshTokens()).toEqual(['production']);
 	});
 });
@@ -526,13 +594,14 @@ describe('the guards of the access routes', () => {
 	const routes = (userId: string) =>
 		[
 			['get', '/connections', undefined],
+			['patch', '/settings', { previewAccess: 'members' }],
 			['post', '/blocks', { userId }],
 			['delete', `/blocks/${userId}`, undefined],
 			['delete', `/connections/${userId}`, undefined],
 		] as const;
 
 	async function call(
-		method: 'get' | 'post' | 'delete',
+		method: 'get' | 'patch' | 'post' | 'delete',
 		path: string,
 		body: object | undefined,
 	): Promise<number> {
@@ -551,6 +620,10 @@ describe('the guards of the access routes', () => {
 		await ownerAgent.post(`${serverPath()}/blocks`).send({ userId: tom.id }).expect(200);
 		setFlag(false);
 
+		await ownerAgent
+			.patch(`${serverPath()}/settings`)
+			.send({ previewAccess: 'members' })
+			.expect(404);
 		await ownerAgent.post(`${serverPath()}/blocks`).send({ userId: maya.id }).expect(404);
 		await ownerAgent.delete(`${serverPath()}/blocks/${tom.id}`).expect(404);
 		await ownerAgent.delete(`${serverPath()}/connections/${tom.id}`).expect(404);
@@ -587,6 +660,32 @@ describe('the guards of the access routes', () => {
 		expect(await blockRows()).toEqual([]);
 		expect(await connectionRows()).toHaveLength(1);
 		expect(await refreshTokens()).toEqual(['tom-billing-desk']);
+	});
+
+	it('keeps the test connections of a server of another project when access goes back to editors', async () => {
+		const billing = await createTeamProject('Billing', owner);
+		const elsewhere = (
+			await ownerAgent
+				.post(`/projects/${billing.id}/mcp-servers`)
+				.send({ name: 'Billing desk', slug: 'billing-desk' })
+				.expect(200)
+		).body.data as { id: string };
+		await createMcpServerConnection({
+			serverId: elsewhere.id,
+			userId: tom.id,
+			oauthClientId: CURSOR,
+			clientName: 'Cursor',
+			target: 'preview',
+		});
+
+		await ownerAgent
+			.patch(`${serverPath(elsewhere.id)}/settings`)
+			.send({ previewAccess: 'editors' })
+			.expect(404);
+
+		expect(await connectionRows()).toEqual([
+			expect.objectContaining({ serverId: elsewhere.id, userId: tom.id, target: 'preview' }),
+		]);
 	});
 
 	it('answers 404 for a deleted server, with no row change', async () => {
