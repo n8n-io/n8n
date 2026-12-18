@@ -99,6 +99,10 @@ export class TimeoutSweeper {
 
 		// The read above may have outlived a `stop`.
 		if (this.stopped) return;
+		// A sweep started while the read was in flight, or a nudge came during a
+		// sweep. The sweep arms the next timer when it settles, so a timer set
+		// here could start a second sweep beside it.
+		if (this.sweeping) return;
 
 		// A nudge may have armed a timer while this read was in flight.
 		clearTimeout(this.timer);
