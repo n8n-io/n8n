@@ -16,6 +16,7 @@ import {
 	type InstanceAiApprovalMode,
 	type InstanceAiAttachment,
 	type InstanceAiElementAttachment,
+	type InstanceAiGatewayActionAttachment,
 	type InstanceAiNodesAttachment,
 	type InstanceAiResourceAttachment,
 	type InstanceAiThreadSubject,
@@ -176,6 +177,7 @@ type FormattedTurnError = NonNullable<
 /** The resource attachments that reach the agent. */
 function contextAttachmentsOf(
 	attachments: InstanceAiAttachment[] | undefined,
+	gatewayActionsEnabled = false,
 ): InstanceAiResourceAttachment[] {
 	return (attachments ?? []).filter(
 		(
@@ -184,11 +186,13 @@ function contextAttachmentsOf(
 			| InstanceAiWorkflowAttachment
 			| InstanceAiAgentAttachment
 			| InstanceAiNodesAttachment
-			| InstanceAiElementAttachment =>
+			| InstanceAiElementAttachment
+			| InstanceAiGatewayActionAttachment =>
 			attachment.type === 'workflow' ||
 			attachment.type === 'agent' ||
 			attachment.type === 'element' ||
-			attachment.type === 'nodes',
+			attachment.type === 'nodes' ||
+			(gatewayActionsEnabled && attachment.type === 'gateway-action'),
 	);
 }
 
@@ -573,7 +577,10 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		try {
 			const experimentGates = await this.adapterService.resolveExperimentGates(user);
 			const turnFiles = turn.type === 'start' ? turn.attachments : [];
-			const contextAttachments = contextAttachmentsOf(request.attachments);
+			const contextAttachments = contextAttachmentsOf(
+				request.attachments,
+				experimentGates.gatewayActionsEnabled,
+			);
 			// One token manager backs the run and its trace.
 			const proxyRunConfig = await this.turnEnvironment.createProxyRunConfig(user);
 			trace = await this.tracer.startForTurn(turn, {
