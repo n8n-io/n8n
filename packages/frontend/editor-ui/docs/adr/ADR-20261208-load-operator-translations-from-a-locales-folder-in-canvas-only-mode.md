@@ -225,13 +225,37 @@ server accepts only the codes of the available languages. One route covers all l
 the exemption from the browser-id check matches a route path. One path with the language code as
 a parameter needs one exemption, and not one exemption for each language.
 
-**Translations in a node package.** A node package can ship one file for each language at the
-fixed path `dist/translations/<locale>.json`. The file holds one entry for each node and each
-credential type of the package, in the format of the operator files. `package.json` has no field
-for translations. n8n loads a package file only for a language that has a folder in the locales
-folder. n8n ignores an entry for a node that the package does not declare. If the operator has a
-file for the same node type and language, n8n uses the file of the operator and ignores the entry
-of the package.
+**Translations in a node package.** A node package can ship a `translations` folder in its
+`dist` folder. The folder has the layout of a language folder of the operator, with node names
+that have no package name:
+
+```
+dist/translations/es/nodes/example.json
+dist/translations/es/credentials/myCustomCredentialApi.json
+```
+
+A file has the same format as a file of the operator. `package.json` has no field for
+translations. n8n reads a package file only for a language that has a folder in the locales
+folder, and the name of the language folder in the package must be the code of that language.
+
+n8n finds a package file from the node or credential type, and not from the package. It takes the
+path of the source file of the type and uses the closest `dist` folder above it. So the rule is
+the same for a community package, a package in the custom folder and a folder of
+`N8N_CUSTOM_EXTENSIONS`, and a package cannot change the text of a type of a different package.
+The rule relies on the `dist` folder, because the lint rule for node packages
+(`@n8n/community-nodes/n8n-object-validation`) makes each path in `n8n.nodes` and
+`n8n.credentials` start with `dist/`. A node file that is not below a `dist` folder gets no
+package file. The operator can translate such a node with a file in the locales folder.
+
+The file of the operator has priority. n8n applies the file of the package first, and then the
+file of the operator to the result. So the text of the package shows only where the file of the
+operator gives no translation. A key of the operator without a resource also applies before a
+key of the package with a resource, as it does when the package has no file.
+
+n8n does not keep the package files in memory. It reads them at the same two times as the files
+of the operator: all files of one language for the write of the copies, and the file of one node
+type for a request for its description. So the copies are correct after the install, update or
+removal of a community package, because n8n writes them again.
 
 **Language of a user.** The public API is the only way to set the language of a user:
 `PATCH /api/v1/users/{userId}/locale`, guarded by the scope `user:changeLocale`. The endpoint
@@ -264,6 +288,12 @@ request.
 **A language picker in the personal settings, with a variable that turns it on.** We rejected it
 because a canvas-only user cannot open the settings, and the operator already knows the language
 of each user.
+
+**One file for each language in a node package, with a map of all its nodes and credential
+types.** We rejected it for three reasons. A request for one node would parse the text of the
+whole package, or the backend would keep the file in memory. A package would have a different
+format than the locales folder, so an operator could not copy a file to change its text. A file
+that names its nodes also needs a check that each node is a part of the package.
 
 **A field in `package.json` that lists the translation files of a package.** We rejected it because
 a fixed path needs no field and no lint rule, and it matches the fixed layout of the locales

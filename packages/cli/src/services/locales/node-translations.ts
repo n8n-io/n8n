@@ -139,14 +139,24 @@ type TranslatedProperty = INodeProperties & {
 	englishDisplayName?: string;
 };
 
-/** Returns a copy with the translated label. The copy keeps the English label of a parameter. */
+/**
+ * Returns a copy with the translated label. The copy keeps the English label of a parameter.
+ *
+ * n8n can translate one description two times: first with the file of the node package, then
+ * with the file of the operator. In the second pass, `displayName` holds the text of the
+ * package, so the English label of the first pass must stay.
+ */
 function withTranslatedDisplayName(
-	property: INodeProperties,
+	property: TranslatedProperty,
 	displayName: string,
 ): TranslatedProperty {
 	if (displayName === property.displayName) return { ...property };
 
-	return { ...property, displayName, englishDisplayName: property.displayName };
+	return {
+		...property,
+		displayName,
+		englishDisplayName: property.englishDisplayName ?? property.displayName,
+	};
 }
 
 /**

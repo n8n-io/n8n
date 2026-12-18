@@ -1,9 +1,11 @@
 import type { Logger } from '@n8n/backend-common';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { INodeTypeDescription } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
+
+import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 
 import { NodeTranslationsService } from '../node-translations.service';
 
@@ -17,6 +19,9 @@ describe('NodeTranslationsService', () => {
 	let localesDir: string;
 	let logger: ReturnType<typeof mock<Logger>>;
 	let service: NodeTranslationsService;
+	let rootDir: string;
+	let knownNodes: Record<string, { className: string; sourcePath: string }>;
+	let knownCredentials: Record<string, { className: string; sourcePath: string }>;
 
 	const writeLocaleFile = (relativePath: string, content: string) => {
 		const file = path.join(localesDir, relativePath);
@@ -25,14 +30,25 @@ describe('NodeTranslationsService', () => {
 	};
 
 	beforeEach(() => {
-		localesDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'n8n-node-translations-test-')));
+		rootDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'n8n-node-translations-test-')));
+		localesDir = path.join(rootDir, 'locales');
+		mkdirSync(localesDir);
 		logger = mock<Logger>();
-		service = new NodeTranslationsService(logger);
+		knownNodes = {};
+		knownCredentials = {};
+		service = new NodeTranslationsService(logger, {
+			get knownNodes() {
+				return knownNodes;
+			},
+			get knownCredentials() {
+				return knownCredentials;
+			},
+		} as unknown as LoadNodesAndCredentials);
 		service.addLocale('es', path.join(localesDir, 'es'), localesDir);
 	});
 
 	afterEach(() => {
-		rmSync(localesDir, { recursive: true, force: true });
+		rmSync(rootDir, { recursive: true, force: true });
 	});
 
 	describe('translateNode', () => {
@@ -85,6 +101,170 @@ describe('NodeTranslationsService', () => {
 			expect(await service.translateNode('fr', GMAIL, gmail)).toBe(gmail);
 			service.clear();
 			expect(await service.translateNode('es', GMAIL, gmail)).toBe(gmail);
+		});
+	});
+
+	describe('files of a node package', () => {
+		/** Adds a node file to the known nodes, and returns the folder of its package. */
+		const addNode = (type: string, packageDir: string, nodeFile: string) => {
+			knownNodes[type] = { className: 'Node', sourcePath: path.join(packageDir, nodeFile) };
+			return packageDir;
+		};
+
+		const writeFile = (file: string, content: unknown) => {
+			mkdirSync(path.dirname(file), { recursive: true });
+			writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+		};
+
+		const header = (displayName: string) => ({ header: { displayName } });
+
+		it('translates a node of a community package, and the file of the operator has priority', async () => {
+			const type = 'n8n-nodes-demo.example';
+			const packageDir = addNode(
+				type,
+				path.join(rootDir, 'nodes/node_modules/n8n-nodes-demo'),
+				'dist/nodes/Example/Example.node.js',
+			);
+			writeFile(path.join(packageDir, 'dist/translations/es/nodes/example.json'), {
+				header: { displayName: 'Ejemplo del paquete', description: 'Texto del paquete' },
+			});
+			const example = node('example', 'Example');
+
+			const withPackageFile = await service.translateNode('es', type, example);
+			writeLocaleFile(`es/nodes/${type}.json`, JSON.stringify(header('Ejemplo del operador')));
+			const withOperatorFile = await service.translateNode('es', type, example);
+
+			expect(withPackageFile.displayName).toBe('Ejemplo del paquete');
+			expect(withOperatorFile.displayName).toBe('Ejemplo del operador');
+			expect(withOperatorFile.description).toBe('Texto del paquete');
+		});
+
+		it('uses for each node of a custom folder only the files of its own package', async () => {
+			const customDir = path.join(rootDir, 'custom');
+			const first = path.join(customDir, 'node_modules/n8n-nodes-first');
+			const second = path.join(customDir, 'node_modules/n8n-nodes-second');
+			// A node and its trigger node have their source files in one folder
+			addNode('CUSTOM.example', first, 'dist/nodes/Example/Example.node.js');
+			addNode('CUSTOM.exampleTrigger', first, 'dist/nodes/Example/ExampleTrigger.node.js');
+			addNode('CUSTOM.other', second, 'dist/nodes/Other/Other.node.js');
+			writeFile(path.join(first, 'dist/translations/es/nodes/example.json'), header('Ejemplo'));
+			writeFile(
+				path.join(first, 'dist/translations/es/nodes/exampleTrigger.json'),
+				header('Disparador'),
+			);
+			// A package cannot change the text of a node of a different package
+			writeFile(path.join(first, 'dist/translations/es/nodes/other.json'), header('Ajeno'));
+			writeFile(path.join(second, 'dist/translations/es/nodes/example.json'), header('Ajeno'));
+
+			const translate = async (type: string, name: string) =>
+				(await service.translateNode('es', type, node(name, 'English'))).displayName;
+
+			expect(await translate('CUSTOM.example', 'example')).toBe('Ejemplo');
+			expect(await translate('CUSTOM.exampleTrigger', 'exampleTrigger')).toBe('Disparador');
+			expect(await translate('CUSTOM.other', 'other')).toBe('English');
+		});
+
+		it('translates a node of a package that is a symlink in the custom folder', async () => {
+			const realPackageDir = path.join(rootDir, 'dev/n8n-nodes-demo');
+			writeFile(
+				path.join(realPackageDir, 'dist/translations/es/nodes/example.json'),
+				header('Ejemplo'),
+			);
+			const nodeModulesDir = path.join(rootDir, 'custom/node_modules');
+			mkdirSync(nodeModulesDir, { recursive: true });
+			symlinkSync(realPackageDir, path.join(nodeModulesDir, 'n8n-nodes-demo'));
+			addNode(
+				'CUSTOM.example',
+				path.join(nodeModulesDir, 'n8n-nodes-demo'),
+				'dist/nodes/Example/Example.node.js',
+			);
+
+			const translated = await service.translateNode('es', 'CUSTOM.example', node('example', 'E'));
+
+			expect(translated.displayName).toBe('Ejemplo');
+		});
+
+		it('reads no package file for a language that the locales folder does not supply', async () => {
+			const packageDir = addNode(
+				'CUSTOM.example',
+				path.join(rootDir, 'custom/node_modules/n8n-nodes-demo'),
+				'dist/nodes/Example/Example.node.js',
+			);
+			writeFile(
+				path.join(packageDir, 'dist/translations/fr/nodes/example.json'),
+				header('Exemple'),
+			);
+			const example = node('example', 'Example');
+
+			expect(await service.translateNode('fr', 'CUSTOM.example', example)).toBe(example);
+			// The descriptions of the type files have the full node type as their name
+			const typeFileNode = node('CUSTOM.example', 'Example');
+			const translator = await service.loadPackageTranslator('fr');
+			expect(translator.translateNode(typeFileNode)).toBe(typeFileNode);
+		});
+
+		it('reads no package file for a node file that is not below a dist folder', async () => {
+			// An operator copied the content of a dist folder directly into the custom folder
+			const customDir = addNode(
+				'CUSTOM.example',
+				path.join(rootDir, 'custom'),
+				'nodes/Example/Example.node.js',
+			);
+			writeFile(path.join(customDir, 'translations/es/nodes/example.json'), header('Ejemplo'));
+			const example = node('example', 'Example');
+
+			expect(await service.translateNode('es', 'CUSTOM.example', example)).toBe(example);
+		});
+
+		it('does not use a package file that links to a file outside the package', async () => {
+			const packageDir = addNode(
+				'CUSTOM.example',
+				path.join(rootDir, 'custom/node_modules/n8n-nodes-demo'),
+				'dist/nodes/Example/Example.node.js',
+			);
+			const outsideFile = path.join(rootDir, 'outside.json');
+			writeFile(outsideFile, header('Fuera'));
+			const nodesDir = path.join(packageDir, 'dist/translations/es/nodes');
+			mkdirSync(nodesDir, { recursive: true });
+			symlinkSync(outsideFile, path.join(nodesDir, 'example.json'));
+			const example = node('example', 'Example');
+
+			expect(await service.translateNode('es', 'CUSTOM.example', example)).toBe(example);
+		});
+
+		it('loads the node and credential files of all packages, and names a bad file in the log', async () => {
+			const packageDir = path.join(rootDir, 'nodes/node_modules/n8n-nodes-demo');
+			addNode('n8n-nodes-demo.example', packageDir, 'dist/nodes/Example/Example.node.js');
+			addNode('n8n-nodes-demo.broken', packageDir, 'dist/nodes/Broken/Broken.node.js');
+			knownCredentials.demoApi = {
+				className: 'DemoApi',
+				sourcePath: path.join(packageDir, 'dist/credentials/DemoApi.credentials.js'),
+			};
+			const translationsDir = path.join(packageDir, 'dist/translations/es');
+			writeFile(path.join(translationsDir, 'nodes/example.json'), header('Ejemplo'));
+			writeFile(path.join(translationsDir, 'nodes/broken.json'), '["an array"]');
+			writeFile(path.join(translationsDir, 'credentials/demoApi.json'), {
+				'secret.displayName': 'Secreto',
+			});
+
+			const translator = await service.loadPackageTranslator('es');
+
+			// The descriptions of the type files have the full node type as their name
+			expect(translator.translateNode(node('n8n-nodes-demo.example', 'Example')).displayName).toBe(
+				'Ejemplo',
+			);
+			expect(translator.translateNode(node('n8n-nodes-demo.broken', 'Broken')).displayName).toBe(
+				'Broken',
+			);
+			const credential = translator.translateCredential({
+				name: 'demoApi',
+				displayName: 'Demo API',
+				properties: [{ displayName: 'Secret', name: 'secret', type: 'string', default: '' }],
+			});
+			expect(credential.properties[0].displayName).toBe('Secreto');
+			expect(logger.warn.mock.calls.map(([message]) => message)).toEqual([
+				`Skipped the translation file "${path.join(translationsDir, 'nodes/broken.json')}" of the node package "${packageDir}", because it is not a JSON object. n8n does not use its text.`,
+			]);
 		});
 	});
 });

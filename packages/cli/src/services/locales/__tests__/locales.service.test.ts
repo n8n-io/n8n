@@ -17,6 +17,8 @@ import path from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
 import { LocalesService } from '../locales.service';
+import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+
 import { NodeTranslationsService } from '../node-translations.service';
 
 describe('LocalesService', () => {
@@ -30,7 +32,10 @@ describe('LocalesService', () => {
 			logger,
 			mock<GlobalConfig>({ localization: { defaultLocale, localesDir: configuredLocalesDir } }),
 			mock<InstanceSettings>({ staticCacheDir }),
-			new NodeTranslationsService(logger),
+			new NodeTranslationsService(
+				logger,
+				mock<LoadNodesAndCredentials>({ knownNodes: {}, knownCredentials: {} }),
+			),
 		);
 
 	const writeUiCatalog = (folder: string, content: string) => {
@@ -255,7 +260,7 @@ describe('LocalesService', () => {
 				writeFileSync(outsideFile, '{"generic.save":"Speichern"}');
 				symlinkSync(outsideFile, file);
 			},
-			'it is outside the locales folder',
+			'it is outside the folder of the translation files',
 		],
 		['a folder', (file: string) => mkdirSync(file), 'it is not a file'],
 		[

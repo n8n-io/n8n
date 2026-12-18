@@ -8,6 +8,8 @@ import { mock } from 'vitest-mock-extended';
 
 import { CanvasOnlyLocalesService } from '../canvas-only-locales.service';
 import { LocalesService } from '../locales.service';
+import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+
 import { NodeTranslationsService } from '../node-translations.service';
 
 describe('CanvasOnlyLocalesService', () => {
@@ -29,7 +31,10 @@ describe('CanvasOnlyLocalesService', () => {
 			logger,
 			globalConfig,
 			mock<InstanceSettings>({ staticCacheDir }),
-			new NodeTranslationsService(logger),
+			new NodeTranslationsService(
+				logger,
+				mock<LoadNodesAndCredentials>({ knownNodes: {}, knownCredentials: {} }),
+			),
 		);
 		return {
 			localesService,

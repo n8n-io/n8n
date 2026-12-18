@@ -54,6 +54,8 @@ describe('TranslatedTypeFilesService', () => {
 	let localesService: LocalesService;
 	let service: TranslatedTypeFilesService;
 	let recognizesNode: (type: string) => boolean;
+	let knownNodes: Record<string, { className: string; sourcePath: string }>;
+	let knownCredentials: Record<string, { className: string; sourcePath: string }>;
 
 	const writeLocaleFile = (relativePath: string, content: unknown) => {
 		const file = path.join(localesDir, relativePath);
@@ -86,7 +88,18 @@ describe('TranslatedTypeFilesService', () => {
 
 		logger = mock<Logger>();
 		const instanceSettings = mock<InstanceSettings>({ staticCacheDir });
-		const nodeTranslationsService = new NodeTranslationsService(logger);
+		knownNodes = {};
+		knownCredentials = {};
+		const loadNodesAndCredentials = {
+			recognizesNode: (type: string) => recognizesNode(type),
+			get knownNodes() {
+				return knownNodes;
+			},
+			get knownCredentials() {
+				return knownCredentials;
+			},
+		} as unknown as LoadNodesAndCredentials;
+		const nodeTranslationsService = new NodeTranslationsService(logger, loadNodesAndCredentials);
 		localesService = new LocalesService(
 			logger,
 			mock<GlobalConfig>({ localization: { defaultLocale: 'en', localesDir } }),
@@ -98,7 +111,7 @@ describe('TranslatedTypeFilesService', () => {
 			instanceSettings,
 			localesService,
 			nodeTranslationsService,
-			mock<LoadNodesAndCredentials>({ recognizesNode: (type: string) => recognizesNode(type) }),
+			loadNodesAndCredentials,
 		);
 	});
 
@@ -152,8 +165,8 @@ describe('TranslatedTypeFilesService', () => {
 		expect(readTypeFile('nodes.de.json')).toEqual(TYPES.nodes);
 		expect(readTypeFile('credentials.de.json')).toEqual(TYPES.credentials);
 		expect(messages('info')).toEqual([
-			'Applied the node translations of the locale "de". Files that match no installed node or credential type: 0. Keys that match no parameter: 0.',
-			'Applied the node translations of the locale "es". Files that match no installed node or credential type: 2 (nodes/n8n-nodes-base.gmailTool.json, nodes/n8n-nodes-base.notInstalled.json). Keys that match no parameter: 1.',
+			'Applied the node translations of the locale "de". Files that match no installed node or credential type: 0. Keys that match no parameter: 0. Keys in files of node packages that match no parameter: 0.',
+			'Applied the node translations of the locale "es". Files that match no installed node or credential type: 2 (nodes/n8n-nodes-base.gmailTool.json, nodes/n8n-nodes-base.notInstalled.json). Keys that match no parameter: 1. Keys in files of node packages that match no parameter: 0.',
 		]);
 		expect(messages('warn')).toEqual([]);
 	});
@@ -173,7 +186,7 @@ describe('TranslatedTypeFilesService', () => {
 		expect(messages('warn')).toEqual([
 			`Skipped the translation file "${path.join(nodesDir, '@n8n/n8n-nodes-langchain.agent.json')}", because it is not a JSON object. Its text shows in English.`,
 			`Skipped the translation file "${path.join(nodesDir, 'n8n-nodes-base.gmail.json')}", because n8n could not read it. Its text shows in English.`,
-			`Skipped the translation file "${path.join(nodesDir, 'n8n-nodes-base.slack.json')}", because it is outside the locales folder. Its text shows in English.`,
+			`Skipped the translation file "${path.join(nodesDir, 'n8n-nodes-base.slack.json')}", because it is outside the folder of the translation files. Its text shows in English.`,
 		]);
 	});
 
@@ -229,6 +242,103 @@ describe('TranslatedTypeFilesService', () => {
 		await service.write(TYPES);
 
 		expect(displayNames('nodes.es.json')[0]).toBe('Gmail');
+	});
+
+	describe('with translation files in a node package', () => {
+		const EXAMPLE = 'n8n-nodes-demo.example';
+		const types: Types = {
+			nodes: [node(EXAMPLE, 'Example')],
+			credentials: [
+				{
+					name: 'demoApi',
+					displayName: 'Demo API',
+					properties: [
+						{ displayName: 'Secret', name: 'secret', type: 'string', default: '' },
+						{ displayName: 'Region', name: 'region', type: 'string', default: '' },
+					],
+				} as ICredentialType,
+			],
+		};
+		let distDir: string;
+
+		const writePackageFile = (relativePath: string, content: unknown) => {
+			const file = path.join(distDir, 'translations', relativePath);
+			mkdirSync(path.dirname(file), { recursive: true });
+			writeFileSync(file, JSON.stringify(content));
+		};
+
+		beforeEach(() => {
+			distDir = path.join(rootDir, 'nodes/node_modules/n8n-nodes-demo/dist');
+			knownNodes[EXAMPLE] = {
+				className: 'Example',
+				sourcePath: path.join(distDir, 'nodes/Example/Example.node.js'),
+			};
+			knownCredentials.demoApi = {
+				className: 'DemoApi',
+				sourcePath: path.join(distDir, 'credentials/DemoApi.credentials.js'),
+			};
+		});
+
+		it('shows the text of the package only where the operator gives no translation', async () => {
+			writePackageFile('es/nodes/example.json', {
+				header: { displayName: 'Ejemplo del paquete', description: 'Texto del paquete' },
+				nodeView: { 'resource.displayName': 'Recurso del paquete', 'gone.displayName': 'x' },
+			});
+			writePackageFile('es/credentials/demoApi.json', {
+				'secret.displayName': 'Secreto del paquete',
+				'region.displayName': 'Región del paquete',
+			});
+			writeLocaleFile(`es/nodes/${EXAMPLE}.json`, {
+				header: { displayName: 'Ejemplo del operador' },
+			});
+			writeLocaleFile('es/credentials/demoApi.json', {
+				'secret.displayName': 'Secreto del operador',
+			});
+			await localesService.loadFromDir(localesDir);
+
+			await service.write(types);
+
+			expect(readTypeFile('nodes.es.json')).toEqual([
+				{
+					displayName: 'Ejemplo del operador',
+					name: EXAMPLE,
+					description: 'Texto del paquete',
+					version: 1,
+					properties: [
+						{
+							displayName: 'Recurso del paquete',
+							englishDisplayName: 'Resource',
+							name: 'resource',
+							type: 'string',
+							default: '',
+						},
+					],
+				},
+			]);
+			expect(
+				readTypeFile('credentials.es.json')[0].properties.map(({ displayName }) => displayName),
+			).toEqual(['Secreto del operador', 'Región del paquete']);
+			expect(messages('info')).toEqual([
+				'Applied the node translations of the locale "es". Files that match no installed node or credential type: 0. Keys that match no parameter: 0. Keys in files of node packages that match no parameter: 1.',
+			]);
+		});
+
+		it('follows a change of the package files at the next write, with no restart', async () => {
+			mkdirSync(path.join(localesDir, 'es'));
+			await localesService.loadFromDir(localesDir);
+			await service.write(types);
+			expect(displayNames('nodes.es.json')).toEqual(['Example']);
+
+			// The install of a package, or its update
+			writePackageFile('es/nodes/example.json', { header: { displayName: 'Ejemplo' } });
+			await service.write(types);
+			expect(displayNames('nodes.es.json')).toEqual(['Ejemplo']);
+
+			// The removal of the package
+			delete knownNodes[EXAMPLE];
+			await service.write(types);
+			expect(displayNames('nodes.es.json')).toEqual(['Example']);
+		});
 	});
 
 	describe('findFileToServe', () => {

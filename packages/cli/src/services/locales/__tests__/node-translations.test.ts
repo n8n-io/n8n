@@ -129,6 +129,52 @@ describe('DescriptionTranslator', () => {
 		expect(translated.properties[0]).not.toHaveProperty('englishDisplayName');
 	});
 
+	it('gives priority to the second of two translators, and keeps the English label', () => {
+		const packageTranslator = createTranslator({
+			[GMAIL]: {
+				header: { displayName: 'Correo del paquete', description: 'Texto del paquete' },
+				nodeView: {
+					'messageId.displayName': 'ID del paquete',
+					'messageId.placeholder': 'Ejemplo del paquete',
+					'messageId.resource.draft.displayName': 'ID del borrador del paquete',
+				},
+			},
+		});
+		const operatorTranslator = createTranslator({
+			[GMAIL]: {
+				header: { displayName: 'Correo del operador' },
+				nodeView: { 'messageId.displayName': 'ID del operador' },
+			},
+		});
+
+		const translated = operatorTranslator.translateNode(
+			packageTranslator.translateNode(gmail([messageId, draftId])),
+		);
+
+		expect(translated).toEqual({
+			displayName: 'Correo del operador',
+			name: GMAIL,
+			description: 'Texto del paquete',
+			version: 2,
+			defaults: { name: 'Correo del operador' },
+			properties: [
+				{
+					...messageId,
+					displayName: 'ID del operador',
+					englishDisplayName: 'Message ID',
+					placeholder: 'Ejemplo del paquete',
+				},
+				// The key of the operator has no resource, and still applies before the key of the package
+				{
+					...draftId,
+					displayName: 'ID del operador',
+					englishDisplayName: 'Draft ID',
+					placeholder: 'Ejemplo del paquete',
+				},
+			],
+		});
+	});
+
 	describe('the default name of a new node', () => {
 		const SET = 'n8n-nodes-base.set';
 		const editFields: INodeTypeDescription = {

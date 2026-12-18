@@ -54,16 +54,19 @@ export class TranslatedTypeFilesService {
 			// The translator holds the files of one language, and only until the end of this pass.
 			const translator = await this.nodeTranslationsService.loadTranslator(code);
 			if (!translator) continue;
+			// The file of a node package applies first. The file of the operator applies to its
+			// result, so the text of the operator has priority.
+			const packageTranslator = await this.nodeTranslationsService.loadPackageTranslator(code);
 
 			try {
 				await writeJsonArrayFile(this.filePath('nodes', code), nodes, (node) =>
 					// A tool variant of a node has no file of its own on disk, and stays English.
 					this.loadNodesAndCredentials.recognizesNode(node.name)
-						? translator.translateNode(node)
+						? translator.translateNode(packageTranslator.translateNode(node))
 						: node,
 				);
 				await writeJsonArrayFile(this.filePath('credentials', code), credentials, (credential) =>
-					translator.translateCredential(credential),
+					translator.translateCredential(packageTranslator.translateCredential(credential)),
 				);
 			} catch (error) {
 				this.logger.warn(
@@ -76,8 +79,9 @@ export class TranslatedTypeFilesService {
 
 			const { unmatchedFiles, unmatchedKeys } = translator.getSummary();
 			const files = unmatchedFiles.length > 0 ? ` (${unmatchedFiles.join(', ')})` : '';
+			const packageKeys = packageTranslator.getSummary().unmatchedKeys;
 			this.logger.info(
-				`Applied the node translations of the locale "${code}". Files that match no installed node or credential type: ${unmatchedFiles.length}${files}. Keys that match no parameter: ${unmatchedKeys}.`,
+				`Applied the node translations of the locale "${code}". Files that match no installed node or credential type: ${unmatchedFiles.length}${files}. Keys that match no parameter: ${unmatchedKeys}. Keys in files of node packages that match no parameter: ${packageKeys}.`,
 			);
 		}
 	}
