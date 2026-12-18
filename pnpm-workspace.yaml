@@ -240,7 +240,7 @@ catalog:
   esbuild: ^0.28.1
   eslint: 9.29.0
   eslint-plugin-n8n-nodes-base: ^2.0.0
-  express: 5.1.0
+  express: 5.2.1
   fast-check: ^3.23.2
   fast-glob: 3.3.3
   fast-json-patch: ^3.1.1
@@ -435,6 +435,9 @@ packageExtensions:
 overrides:
   # Memlab needs Puppeteer for tests. The runtime does not use LangChain's browser loader.
   '@langchain/community>puppeteer': '-'
+  # These SDKs use TypeScript for declarations, not for runtime requests.
+  '@qdrant/js-client-rest@1.19.0>typescript': '-'
+  '@xata.io/client@0.28.4>typescript': '-'
   # XYFlow and d3-zoom must share the selection prototype that d3-transition extends.
   d3-selection@3: 3.0.1
   libphonenumber-js: npm:empty-npm-package@1.0.0
@@ -553,7 +556,7 @@ overrides:
   linkify-it@<=5.0.3: 5.0.4
   highlight.js@11: catalog:frontend
   jose@<6.2.9: 6.2.9
-  ibm-cloud-sdk-core: ^5.5.0
+  ibm-cloud-sdk-core: ^5.9.8
   undici@5: catalog:undici-v6
   undici@6: catalog:undici-v6
   undici@7: catalog:undici-v7

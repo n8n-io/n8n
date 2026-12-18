@@ -32,7 +32,6 @@
     "@vueuse/core": "catalog:frontend",
     "dateformat": "catalog:frontend",
     "lodash": "catalog:",
-    "pinia": "catalog:frontend",
     "vue": "catalog:frontend",
     "vue-i18n": "catalog:frontend",
     "vue-router": "catalog:frontend"
@@ -54,6 +53,7 @@
     "@vue/test-utils": "catalog:frontend",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
+    "pinia": "catalog:frontend",
     "stylelint": "catalog:",
     "@typescript/native": "catalog:typescript-tooling",
     "typescript": "catalog:",
