@@ -25,6 +25,16 @@ function workflow(overrides: Partial<WorkflowJSON['nodes'][number]>): WorkflowJS
 describe('detectCodeNodeSecrets', () => {
 	it.each([
 		['n8n-nodes-base.code', 'jsCode', { jsCode }],
+		[
+			'n8n-nodes-base.code',
+			'jsCode',
+			{ jsCode: 'headers["Authorization"] = "Bearer example-value";' },
+		],
+		[
+			'n8n-nodes-base.code',
+			'pythonCode',
+			{ language: 'pythonNative', pythonCode: "headers['X-API-Key'] = 'example-value'" },
+		],
 		['n8n-nodes-base.code', 'jsCode', { jsCode: 'const url = "https://example.org"; ' + jsCode }],
 		[
 			'n8n-nodes-base.code',
@@ -47,10 +57,13 @@ describe('detectCodeNodeSecrets', () => {
 	] as const)('reports the active field on %s', (type, parameterPath, parameters) => {
 		const result = detectCodeNodeSecrets(workflow({ type, parameters }), ['Verify']);
 		expect(result.map((w) => w.parameterPath)).toEqual([parameterPath]);
+		expect(JSON.stringify(result)).not.toContain('example-value');
 	});
 
 	it.each([
 		'const token = $json.token;',
+		'headers["Authorization"] = $json.token;',
+		'headers[token] = "example-value";',
 		'const tokenAddress = "example-value";',
 		// oxlint-disable-next-line n8n-local-rules/no-interpolation-in-regular-string -- The Code node evaluates the template.
 		'const headers = { Authorization: `Bearer ${$env.API_KEY}` };',

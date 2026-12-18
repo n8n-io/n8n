@@ -6,8 +6,11 @@ import { runsPython } from './detect-python-code-constraints';
 import type { ValidationWarning } from './workflow-validation-warnings';
 
 // The text scrubber also matches runtime reads. Only check quoted literal assignments here.
-const ASSIGNMENT =
-	/(?<![\w.-])(?<nameQuote>["']?)(?<name>[\w.-]+)\k<nameQuote>\s*(?<operator>:|(?::\s*str\s*)?=)\s*(?<quote>["'`])(?<value>(?:(?:Bearer|Basic|Token) +)?(?:(?!\k<quote>)[^\s{}]){8,})\k<quote>/gi;
+const ASSIGNMENT_TARGET =
+	/(?:(?<![\w.-])(?<nameQuote>["']?)(?<name>[\w.-]+)\k<nameQuote>|\[\s*(?<keyQuote>["'])(?<key>[\w.-]+)\k<keyQuote>\s*\])\s*/;
+const ASSIGNMENT_VALUE =
+	/(?<operator>:|(?::\s*str\s*)?=)\s*(?<quote>["'`])(?<value>(?:(?:Bearer|Basic|Token) +)?(?:(?!\k<quote>)[^\s{}]){8,})\k<quote>/;
+const ASSIGNMENT = new RegExp(ASSIGNMENT_TARGET.source + ASSIGNMENT_VALUE.source, 'gi');
 const SECRET_NAME = new RegExp(`(?:^|[._-])(?:${SECRET_KEYS}|access[_-]?key|secret[_-]?key)$`, 'i');
 const MASK = /^(?:(.)\1+|redacted|\[redacted\]|<redacted>|\*+(?:hidden|masked|redacted)\*+)$/i;
 
@@ -25,7 +28,7 @@ function hasInlineCredential(source: string, python: boolean): boolean {
 	const tokens = new RegExp(`${STRING.source}|${comment.source}`, 'g');
 	const code = source.replace(tokens, (token, quote: string | undefined) => (quote ? token : ' '));
 	for (const match of code.matchAll(ASSIGNMENT)) {
-		const { name, operator, value } = match.groups ?? {};
+		const { key, name = key, operator, value } = match.groups ?? {};
 		if (!name || !value || MASK.test(value)) continue;
 		const normalized = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2');
 		if (!SECRET_NAME.test(normalized)) continue;
