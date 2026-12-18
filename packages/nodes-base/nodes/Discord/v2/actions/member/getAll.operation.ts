@@ -114,6 +114,7 @@ export async function execute(
 
 		if (this.continueOnFail()) {
 			returnData.push(...prepareErrorData.call(this, err, 0));
+			return returnData;
 		}
 
 		throw err;
