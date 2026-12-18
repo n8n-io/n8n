@@ -11,6 +11,7 @@ import type {
 } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import { CredentialsService } from '@/credentials/credentials.service';
 import { NodeTypes } from '@/node-types';
 import { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
@@ -45,6 +46,7 @@ describe('a Slack tool in a test chat on the Gym backend', () => {
 		mockInstance(PolicyEnforcementService),
 		mockInstance(CredentialAccessRepository),
 		mockInstance(DeprecatedNodesValidationService),
+		mockInstance(CredentialsService),
 	);
 	const slackVersion = 2.3;
 	const slackNodeType = new Slack().getNodeType(slackVersion);

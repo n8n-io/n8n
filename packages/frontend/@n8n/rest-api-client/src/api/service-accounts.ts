@@ -28,6 +28,24 @@ export async function getServiceAccounts(
 	return await makeRestApiRequest(context, 'GET', '/service-accounts', options);
 }
 
+export async function disableServiceAccount(
+	context: IRestApiContext,
+	id: string,
+): Promise<ServiceAccountResponse> {
+	return await makeRestApiRequest(context, 'POST', `/service-accounts/${id}/disable`);
+}
+
+export async function enableServiceAccount(
+	context: IRestApiContext,
+	id: string,
+): Promise<ServiceAccountResponse> {
+	return await makeRestApiRequest(context, 'POST', `/service-accounts/${id}/enable`);
+}
+
+export async function deleteServiceAccount(context: IRestApiContext, id: string): Promise<void> {
+	await makeRestApiRequest(context, 'DELETE', `/service-accounts/${id}`);
+}
+
 export async function createServiceAccount(
 	context: IRestApiContext,
 	payload: CreateServiceAccountPayload,
@@ -49,6 +67,23 @@ export async function createServiceAccountCredential(
 	);
 }
 
+export type UpdateServiceAccountPayload = {
+	name?: string;
+	/** An empty description removes the description. */
+	description?: string;
+	/** Slug of a global role. The server decides which roles a service account can hold. */
+	role?: string;
+};
+
+/** Changes one or more of the name, the description and the role. */
+export async function updateServiceAccount(
+	context: IRestApiContext,
+	id: string,
+	payload: UpdateServiceAccountPayload,
+): Promise<ServiceAccountResponse> {
+	return await makeRestApiRequest(context, 'PATCH', `/service-accounts/${id}`, payload);
+}
+
 export async function getServiceAccount(
 	context: IRestApiContext,
 	id: string,
@@ -65,5 +100,17 @@ export async function getServiceAccountCredentials(
 		context,
 		'GET',
 		`/service-accounts/${serviceAccountId}/credentials`,
+	);
+}
+
+export async function revokeServiceAccountCredential(
+	context: IRestApiContext,
+	serviceAccountId: string,
+	credentialId: string,
+): Promise<ServiceAccountCredentialResponse> {
+	return await makeRestApiRequest(
+		context,
+		'POST',
+		`/service-accounts/${serviceAccountId}/credentials/${credentialId}/revoke`,
 	);
 }

@@ -174,6 +174,15 @@ describe('UserRepository (both kinds)', () => {
 			expect(accountFullName(byId.get(person.id)!)).toBe(`${person.firstName} ${person.lastName}`);
 		});
 
+		it('loads a service account with its details when it finds it by id', async () => {
+			const serviceAccount = await createServiceAccount();
+
+			const loaded = await userRepository.findByIdWithRole(serviceAccount.id);
+
+			expect(loaded).toBeInstanceOf(ServiceAccount);
+			expect(accountFullName(loaded!)).toBe('Deploy bot');
+		});
+
 		it('loads the details of a service account reached through a relation', async () => {
 			const serviceAccount = await createServiceAccount();
 			const project = await createTeamProject(undefined, serviceAccount);

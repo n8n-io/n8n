@@ -45,9 +45,14 @@ export class ModelUsageModule implements ModuleInterface {
 		await this.collector?.shutdown();
 	}
 
-	// Registered also with capture off, so the rows from before still go after the retention.
+	// Pruning runs also with capture off, so the rows from before still go after the retention.
+	// Repricing runs only with capture on, so an instance that records nothing loads no prices.
 	async systemTasks() {
 		const { ModelUsagePruningTask } = await import('./model-usage-pruning.task.js');
-		return [ModelUsagePruningTask];
+		const { ModelUsageConfig } = await import('./model-usage.config.js');
+		if (!Container.get(ModelUsageConfig).enabled) return [ModelUsagePruningTask];
+
+		const { ModelUsageRepricingTask } = await import('./model-usage-repricing.task.js');
+		return [ModelUsagePruningTask, ModelUsageRepricingTask];
 	}
 }

@@ -14,7 +14,7 @@ describe('HeldLease', () => {
 
 	const fence = {
 		leaseKind: 'test-kind',
-		key: 'a',
+		key: { workflowId: 'a' },
 		leaseSessionId: 'session-1',
 		fencingToken: 11,
 	};
@@ -22,7 +22,7 @@ describe('HeldLease', () => {
 	const build = (fenceBound: FenceBound, remainingMs: () => number | undefined = () => 10_000) =>
 		new HeldLease({
 			kind: 'test-kind',
-			key: 'a',
+			key: { workflowId: 'a' },
 			data: { name: 'x' },
 			fencingToken: 11,
 			leaseSessionId: 'session-1',
@@ -47,7 +47,7 @@ describe('HeldLease', () => {
 	it('exposes the claimed row and no group', () => {
 		expect(lease).toMatchObject({
 			kind: 'test-kind',
-			key: 'a',
+			key: { workflowId: 'a' },
 			data: { name: 'x' },
 			fencingToken: 11,
 			group: undefined,
@@ -163,7 +163,7 @@ describe('HeldLease', () => {
 			const result = lease.isHeld({});
 
 			await expect(result).rejects.toThrow(UnexpectedError);
-			await expect(result).rejects.toThrow(/test-kind.*\ba\b/);
+			await expect(result).rejects.toThrow(/test-kind.*"workflowId":"a"/);
 			expect(leases.limitFencedTransaction).not.toHaveBeenCalled();
 			expect(leases.lockAndCheckStillHeld).not.toHaveBeenCalled();
 		});

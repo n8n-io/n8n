@@ -5,7 +5,14 @@ import type { ServiceAccountListResponse, ServiceAccountResponse } from '@n8n/ap
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nEmptyState, N8nIcon, N8nInput, N8nText } from '@n8n/design-system';
+import {
+	N8nAlertDialog,
+	N8nButton,
+	N8nEmptyState,
+	N8nIcon,
+	N8nInput,
+	N8nText,
+} from '@n8n/design-system';
 import type { TableOptions } from '@n8n/design-system/legacy';
 import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -17,6 +24,8 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { SERVICE_ACCOUNT_ROUTE_PARAM } from '@/features/settings/users/users.constants';
 import CreateServiceAccountDialog from '@/features/settings/users/components/CreateServiceAccountDialog.vue';
 import ServiceAccountsTable from '@/features/settings/users/components/ServiceAccountsTable.vue';
+import { useServiceAccountActions } from '@/features/settings/users/composables/useServiceAccountActions';
+import type { ServiceAccountAction } from '@/features/settings/users/users.types';
 
 const emit = defineEmits<{
 	/** The number of service accounts, for the heading of the page. */
@@ -106,11 +115,27 @@ async function loadRoles() {
 	}
 }
 
-async function onOpen(account: ServiceAccountResponse) {
-	await router.push({
-		name: VIEWS.SERVICE_ACCOUNT_SETTINGS,
-		params: { [SERVICE_ACCOUNT_ROUTE_PARAM]: account.id },
-	});
+const { request, confirm, cancel, confirmDialog } = useServiceAccountActions({
+	onDone: async (change) => {
+		await load();
+		// A delete can empty the last page. Then go to the page before it, which has accounts.
+		const { page, itemsPerPage } = tableOptions.value;
+		if (change === 'delete' && page > 0 && !list.value.items.length && list.value.count > 0) {
+			tableOptions.value.page = Math.ceil(list.value.count / itemsPerPage) - 1;
+			await load();
+		}
+	},
+});
+
+async function onAction(account: ServiceAccountResponse, action: ServiceAccountAction) {
+	if (action === 'open') {
+		await router.push({
+			name: VIEWS.SERVICE_ACCOUNT_SETTINGS,
+			params: { [SERVICE_ACCOUNT_ROUTE_PARAM]: account.id },
+		});
+		return;
+	}
+	await request(action, account);
 }
 
 onMounted(async () => {
@@ -167,10 +192,20 @@ onMounted(async () => {
 				:count="list.count"
 				:loading="loading"
 				@update:options="load"
-				@open="onOpen"
+				@action="onAction"
 			/>
 		</template>
 		<CreateServiceAccountDialog v-model:open="createOpen" @created="onCreated" />
+		<N8nAlertDialog
+			v-bind="confirmDialog"
+			action-variant="destructive"
+			:cancel-label="i18n.baseText('settings.serviceAccounts.actions.cancel')"
+			size="medium"
+			data-test-id="service-account-confirm-dialog"
+			@update:open="(open: boolean) => !open && cancel()"
+			@cancel="cancel"
+			@action="confirm"
+		/>
 	</div>
 </template>
 

@@ -36,9 +36,11 @@
     "test:dev": "vitest --silent=false"
   },
   "dependencies": {
+    "@n8n/agents": "workspace:*",
     "@n8n/ai-utilities": "workspace:*",
     "@n8n/api-types": "workspace:*",
     "@n8n/backend-common": "workspace:*",
+    "@n8n/backend-network": "workspace:*",
     "@n8n/backend-services": "workspace:*",
     "@n8n/config": "workspace:*",
     "@n8n/constants": "workspace:*",

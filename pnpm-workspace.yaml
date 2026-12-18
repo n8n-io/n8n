@@ -352,7 +352,7 @@ catalogs:
     '@types/dateformat': ^3.0.0
     '@vitejs/plugin-vue': ^6.1.1
     '@vue/compiler-dom': ^3.5.47
-    '@vue/language-core': ^3.3.11
+    '@vue/language-core': ^3.3.12
     '@vue/test-utils': ^2.4.6
     '@vue/tsconfig': ^0.7.0
     '@vueuse/core': ^14.3.0
@@ -534,7 +534,7 @@ overrides:
   '@tiptap/core': 'catalog:'
   pg: 'catalog:'
   file-type: 'catalog:'
-  linkify-it@<=5.0.1: 5.0.2
+  linkify-it@<=5.0.3: 5.0.4
   highlight.js@11: catalog:frontend
   jose@<6.2.9: 6.2.9
   '@turbo/darwin-64@<=2.9.18': 2.9.18
@@ -559,6 +559,8 @@ overrides:
   'prosemirror-view@<1.42.3': 1.42.3
   '@vue/compiler-dom@<3.5.46': catalog:frontend
   '@vue/shared@<3.5.46': 3.5.47
+  # vue-component-meta 3.3.11 (from @storybook/vue3-vite) pins this exact version.
+  '@vue/language-core@3.x <3.3.12': catalog:frontend
   # Only the pdf-parse CommonJS build loads this copy. Match pdfjs-dist so the image ships one binary.
   'pdf-parse>@napi-rs/canvas': 'catalog:'
   # The @icetee/ftp patch replaces xregexp with native RegExp.
