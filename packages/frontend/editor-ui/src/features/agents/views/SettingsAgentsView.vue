@@ -79,6 +79,7 @@ onMounted(async () => {
 					:description="i18n.baseText('settings.agents.enable.description')"
 					:enabled="settings.enabled"
 					:disabled="isSaving"
+					:show-enterprise-readiness-badge="settingsStore.isEnterprisePlan"
 					@update:enabled="saveEnabled"
 				/>
 			</N8nSettingsRowGroup>
