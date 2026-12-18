@@ -131,4 +131,117 @@ describe('formatToolNameForDisplay', () => {
 
 		expect(resolveToolNameForDisplay('web_search', translator)).toBe('Web search');
 	});
+
+	it('formats wakeup_timers tool calls as "Waking up in" or "Scheduled for" from scheduled output', () => {
+		const translator = {
+			baseText: (key: BaseTextKey, options?: { interpolate?: Record<string, string | number> }) => {
+				if (key === 'agentSessions.waiting.wakingUpIn') {
+					return `Waking up in ${options?.interpolate?.duration}`;
+				}
+				if (key === 'agentSessions.waiting.scheduledFor') {
+					return `Scheduled for ${options?.interpolate?.time}`;
+				}
+				if (key === 'agents.chat.toolNames.wakeup') {
+					return 'Scheduling';
+				}
+				if (key === 'agents.chat.toolNames.wakeupCancel') {
+					return 'Cancelling wakeup';
+				}
+				if (key === 'agents.chat.toolNames.wakeupList') {
+					return 'Checking schedule';
+				}
+				return key;
+			},
+		};
+
+		const futureWakeAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+		expect(
+			resolveToolNameForDisplay('wakeup_timers', translator, {
+				status: 'scheduled',
+				timerId: 'timer-1',
+				wakeAt: futureWakeAt,
+			}),
+		).toBe('Waking up in 30m');
+
+		expect(
+			resolveToolNameForDisplay(
+				'wakeup_timers',
+				translator,
+				{
+					status: 'scheduled',
+					timerId: 'timer-1',
+					wakeAt: futureWakeAt,
+				},
+				new Date(),
+				new Set(['timer-1']),
+			),
+		).toBe('Waking up in 30m');
+
+		expect(
+			resolveToolNameForDisplay(
+				'wakeup_timers',
+				translator,
+				{
+					status: 'scheduled',
+					timerId: 'timer-1',
+					wakeAt: futureWakeAt,
+				},
+				new Date(),
+				new Set(),
+			),
+		).toMatch(/^Scheduled for /);
+
+		expect(
+			resolveToolNameForDisplay('wakeup_timers', translator, {
+				status: 'scheduled',
+				wakeAt: '2026-12-14T12:30:00.000Z',
+			}),
+		).toContain('Scheduled for Dec 14');
+
+		expect(
+			resolveToolNameForDisplay('wakeup_timers', translator, {
+				status: 'ok',
+				cancelled: true,
+			}),
+		).toBe('Cancelling wakeup');
+
+		expect(
+			resolveToolNameForDisplay('wakeup_timers', translator, {
+				status: 'ok',
+				timers: [],
+			}),
+		).toBe('Checking schedule');
+
+		expect(resolveToolNameForDisplay('wakeup_timers', translator)).toBe('Scheduling');
+
+		// Unit boundary rounding: 59.5s -> 1m, 59m30s -> 1h, 23h45m -> 1d
+		const baseNow = new Date('2026-12-15T12:00:00.000Z');
+		expect(
+			resolveToolNameForDisplay(
+				'wakeup_timers',
+				translator,
+				{ status: 'scheduled', wakeAt: new Date(baseNow.getTime() + 59_500).toISOString() },
+				baseNow,
+			),
+		).toBe('Waking up in 1m');
+		expect(
+			resolveToolNameForDisplay(
+				'wakeup_timers',
+				translator,
+				{ status: 'scheduled', wakeAt: new Date(baseNow.getTime() + 59.5 * 60_000).toISOString() },
+				baseNow,
+			),
+		).toBe('Waking up in 1h');
+		expect(
+			resolveToolNameForDisplay(
+				'wakeup_timers',
+				translator,
+				{
+					status: 'scheduled',
+					wakeAt: new Date(baseNow.getTime() + 23.75 * 3_600_000).toISOString(),
+				},
+				baseNow,
+			),
+		).toBe('Waking up in 1d');
+	});
 });

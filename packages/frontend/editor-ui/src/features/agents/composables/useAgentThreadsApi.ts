@@ -10,6 +10,7 @@ import type {
 	AgentSessionStopResponse,
 	AgentThreadMemoryDto,
 	AgentSessionLatestActivity,
+	AgentWakeupTimerDto,
 } from '@n8n/api-types';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import type { IRestApiContext } from '@n8n/rest-api-client';
@@ -39,6 +40,7 @@ export interface AgentExecutionThread extends AgentSessionPreviewAccess {
 	source?: string | null;
 	failureSummary?: ThreadFailureSummary | null;
 	status?: AgentSessionStatus | null;
+	nextWakeAt?: string | null;
 	latestActivity?: AgentSessionLatestActivity | null;
 }
 
@@ -51,7 +53,7 @@ export type AgentExecutionStatus =
 	| 'awaiting';
 export type AgentExecutionHitlStatus = 'suspended' | 'resumed';
 export type AgentExecutionFailureKind = 'execution' | 'tool' | 'node' | 'workflow';
-export type { AgentSessionOrigin, AgentSessionStatus };
+export type { AgentSessionOrigin, AgentSessionStatus, AgentWakeupTimerDto };
 
 export interface AgentSessionFilters {
 	status: AgentSessionStatus | 'all';
@@ -135,6 +137,8 @@ export interface ThreadDetail {
 	thread: AgentExecutionThread;
 	executions: AgentExecution[];
 	memory?: AgentThreadMemoryDto;
+	pendingWakeups?: AgentWakeupTimerDto[];
+	firedWakeups?: AgentWakeupTimerDto[];
 }
 
 export interface ThreadsPage {

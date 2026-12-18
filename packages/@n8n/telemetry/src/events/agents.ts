@@ -1521,6 +1521,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 					'hitl-response',
 					'background-task-signal',
 					'background-task',
+					'wakeup',
 				])
 				.describe('Selected timeline item kind. Does not include item content.'),
 			push_ref: pushRef,

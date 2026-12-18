@@ -30,6 +30,7 @@ import {
 	defaultAgentSessionFilters,
 	type AgentExecution,
 	type AgentExecutionThread,
+	type AgentWakeupTimerDto,
 	type ThreadDetail,
 } from '@/features/agents/composables/useAgentThreadsApi';
 import AgentSessionTimelineHeader from '@/features/agents/components/AgentSessionTimelineHeader.vue';
@@ -133,6 +134,7 @@ async function deleteSession() {
 // title/metrics/trigger without a second fetch of the same thread.
 const thread = ref<AgentExecutionThread | null>(null);
 const executions = ref<AgentExecution[]>([]);
+const pendingWakeups = ref<AgentWakeupTimerDto[]>([]);
 
 const triggerSource = computed((): string | null => {
 	if (executions.value.length === 0) return null;
@@ -302,7 +304,8 @@ const canStopSession = computed(
 	() =>
 		hasLoadedThread.value &&
 		canStop.value &&
-		executions.value.some(({ status }) => status === 'running'),
+		(executions.value.some(({ status }) => status === 'running') ||
+			pendingWakeups.value.length > 0),
 );
 
 function onStopSession() {
@@ -386,6 +389,7 @@ const sessionMetadata = computed<SessionTimelineMetadata>(() => ({
 function onPanelLoaded(detail: ThreadDetail | null) {
 	thread.value = detail?.thread ?? null;
 	executions.value = detail?.executions ?? [];
+	pendingWakeups.value = detail?.pendingWakeups ?? [];
 }
 
 watch(

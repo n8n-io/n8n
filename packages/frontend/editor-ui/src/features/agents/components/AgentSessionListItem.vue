@@ -17,7 +17,11 @@ import { n8nChatOriginLabelKey } from '@/features/agents/composables/useAgentsN8
 import { AGENT_SESSION_DETAIL_VIEW } from '../constants';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { formatTokenCount } from '../utils/token-count';
-import { useRelativeTimestamp } from '../utils/relative-time';
+import {
+	formatWakeTimestamp,
+	formatWakeupStatusLabel,
+	useRelativeTimestamp,
+} from '../utils/relative-time';
 import { useThreadTitle } from '../utils/thread-title';
 import { resolveToolNameForDisplay } from '../utils/toolDisplayName';
 import type { SessionTreeRow } from '../utils/session-tree';
@@ -89,6 +93,10 @@ function getStatusIconColor(status: AgentSessionStatus): IconColor {
 	}
 }
 
+function wakeBadgeLabel(iso: string): string {
+	return formatWakeupStatusLabel(iso, i18n, new Date(), { pending: true });
+}
+
 function failureMessage(thread: AgentExecutionThread): string {
 	if (thread.status !== 'error') return '';
 	return thread.failureSummary?.latest.message ?? '';
@@ -108,8 +116,6 @@ function statusLabel(status: AgentSessionStatus): string {
 			return i18n.baseText('agentSessions.status.interrupted');
 		case 'awaiting':
 			return i18n.baseText('agentSessions.status.awaiting');
-		default:
-			return status;
 	}
 }
 
@@ -236,7 +242,10 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 						<path d="M12 0 V10" />
 					</svg>
 					<N8nSpinner
-						v-if="row.thread.status === 'running'"
+						v-if="
+							row.thread.status === 'running' ||
+							(row.thread.status === 'awaiting' && row.thread.nextWakeAt)
+						"
 						:aria-label="statusLabel(row.thread.status)"
 						size="medium"
 						data-testid="agent-session-status-indicator"
@@ -300,6 +309,24 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 						</N8nText>
 					</N8nTooltip>
 				</RouterLink>
+				<template v-if="row.thread.status === 'awaiting' && row.thread.nextWakeAt">
+					<N8nText step="sm" color="text-light" :class="$style.wakeSeparator" aria-hidden="true">
+						-
+					</N8nText>
+					<N8nTooltip :content="formatWakeTimestamp(row.thread.nextWakeAt)" placement="top">
+						<N8nText
+							step="sm"
+							color="text-light"
+							:class="$style.wakeLabel"
+							data-test-id="agent-session-wake-label"
+						>
+							{{ wakeBadgeLabel(row.thread.nextWakeAt) }}
+							<N8nVisuallyHidden
+								>({{ formatWakeTimestamp(row.thread.nextWakeAt) }})</N8nVisuallyHidden
+							>
+						</N8nText>
+					</N8nTooltip>
+				</template>
 			</div>
 			<div v-if="row.thread.status !== 'running'" :class="$style.listEnd">
 				<N8nBadge
@@ -420,6 +447,18 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 	z-index: 2;
 	min-width: 0;
 	@include utils.utils-ellipsis;
+}
+
+.wakeSeparator,
+.wakeLabel {
+	position: relative;
+	z-index: 2;
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+
+.wakeLabel {
+	font-variant-numeric: tabular-nums;
 }
 
 .listEnd {

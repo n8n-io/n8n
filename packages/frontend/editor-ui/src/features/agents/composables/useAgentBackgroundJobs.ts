@@ -12,6 +12,7 @@ import { TIME } from '@/app/constants/durations';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
 
 import {
+	cancelAgentChatWakeups,
 	getAgentBackgroundJobs,
 	resumeAgentBackgroundJob,
 	stopAgentBackgroundJobs,
@@ -35,6 +36,10 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 	const visibility = useDocumentVisibility();
 	const group = ref<AgentBackgroundJobsResponse>({ tasks: [] });
 	const isStopping = ref(false);
+	const isCancellingWakeups = ref(false);
+	const pendingWakeups = computed(() =>
+		[...(group.value.pendingWakeups ?? [])].sort((a, b) => a.wakeAt.localeCompare(b.wakeAt)),
+	);
 	const jobs = computed(() => {
 		const received = new Map(toValue(target.receivedJobs)?.map((job) => [job.id, job]));
 		// A late job response must not restore a running status after its chat signal arrives.
@@ -55,6 +60,8 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 	});
 	const active = computed(() => toValue(target.active) && visibility.value === 'visible');
 	let generation = 0;
+	let stopAllToken = 0;
+	let cancelWakeupsToken = 0;
 	let disposed = false;
 	let inFlight: { generation: number } | undefined;
 	let queued = false;
@@ -169,6 +176,7 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 		const threadId = toValue(target.threadId);
 		if (!threadId || !active.value || isStopping.value) return;
 		const requestGeneration = ++generation;
+		const token = ++stopAllToken;
 		isStopping.value = true;
 		clearRetry();
 		try {
@@ -179,11 +187,41 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 				threadId,
 				toValue(target.channel),
 			);
-			if (!disposed && generation === requestGeneration) group.value = result;
+			if (!disposed && generation === requestGeneration && stopAllToken === token) {
+				group.value = result;
+			}
 		} catch (error) {
-			if (!disposed && generation === requestGeneration) throw error;
+			if (!disposed && stopAllToken === token) throw error;
 		} finally {
-			if (generation === requestGeneration) isStopping.value = false;
+			if (stopAllToken === token) isStopping.value = false;
+			refresh();
+		}
+	}
+
+	async function cancelWakeups() {
+		const threadId = toValue(target.threadId);
+		if (!threadId || !active.value || isCancellingWakeups.value) return;
+		const requestGeneration = ++generation;
+		const token = ++cancelWakeupsToken;
+		isCancellingWakeups.value = true;
+		clearRetry();
+		try {
+			const result = await cancelAgentChatWakeups(
+				rootStore.restApiContext,
+				toValue(target.projectId),
+				toValue(target.agentId),
+				threadId,
+				toValue(target.channel),
+			);
+			if (!disposed && generation === requestGeneration && cancelWakeupsToken === token) {
+				group.value = result;
+			}
+		} catch (error) {
+			if (!disposed && cancelWakeupsToken === token) {
+				throw error;
+			}
+		} finally {
+			if (cancelWakeupsToken === token) isCancellingWakeups.value = false;
 			refresh();
 		}
 	}
@@ -207,7 +245,10 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 		],
 		() => {
 			generation++;
+			stopAllToken++;
+			cancelWakeupsToken++;
 			isStopping.value = false;
+			isCancellingWakeups.value = false;
 			inFlight = undefined;
 			queued = false;
 			group.value = { tasks: [] };
@@ -220,7 +261,10 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 		active,
 		(enabled) => {
 			generation++;
+			stopAllToken++;
+			cancelWakeupsToken++;
 			isStopping.value = false;
+			isCancellingWakeups.value = false;
 			inFlight = undefined;
 			queued = false;
 			clearRetry();
@@ -243,5 +287,14 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 
 	const allJobs = computed(() => group.value.tasks);
 
-	return { jobs, allJobs, respondToApproval, stopAll, isStopping };
+	return {
+		jobs,
+		allJobs,
+		pendingWakeups,
+		respondToApproval,
+		stopAll,
+		cancelWakeups,
+		isStopping,
+		isCancellingWakeups,
+	};
 }
