@@ -85,7 +85,6 @@ function mountForm(
 			plugins: [createTestingPinia({ createSpy: vi.fn }), router],
 			stubs: {
 				AgentIntegrationCredentialConnection: true,
-				AgentChannelSlackManagedSettings: true,
 			},
 		},
 	});
@@ -375,6 +374,20 @@ describe('AgentChannelSlackEditView', () => {
 			});
 		},
 	);
+
+	// AGENT-1904
+	it('allows saving the reply setting when managed Slack app settings fail to load', async () => {
+		const { wrapper, runtime } = mountForm({ savedCredentialId: 'slack-credential' }, true);
+		runtime.settingsError.value = true;
+		await nextTick();
+
+		const toggle = wrapper.get(switchSelector);
+		await userEvent.click(toggle.element);
+
+		expect(toggle.attributes('aria-checked')).toBe('true');
+		expect(wrapper.vm.currentSettings?.onlyRespondWhenMentioned).toBe(true);
+		expect(wrapper.vm.validationError).toBeNull();
+	});
 
 	it('loads the saved choice and preserves the other Slack settings', async () => {
 		const savedSettings = {
