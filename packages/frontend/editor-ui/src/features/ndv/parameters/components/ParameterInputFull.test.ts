@@ -178,6 +178,55 @@ describe('ParameterInputFull.vue', () => {
 		expect(queryByTestId('from-ai-override-button')).not.toBeInTheDocument();
 	});
 
+	it('keeps rounded right corners when read-only hides the override button', () => {
+		mockNodeTypesState.getNodeType = vi.fn().mockReturnValue({
+			codex: {
+				categories: ['AI'],
+				subcategories: { AI: ['Tools'] },
+			},
+		});
+		const { container, queryByTestId } = renderComponent({ props: { isReadOnly: true } });
+
+		expect(queryByTestId('from-ai-override-button')).not.toBeInTheDocument();
+		expect(container.querySelector('.no-right-corners')).not.toBeInTheDocument();
+	});
+
+	it.each([
+		['standard switch layout', false],
+		['inline switch layout', true],
+	] as const)(
+		'renders a detached override button for boolean switches (%s)',
+		async (_, inlineSwitch) => {
+			collectionOverhaul.isEnabled.value = inlineSwitch;
+			mockNodeTypesState.getNodeType = vi.fn().mockReturnValue({
+				codex: {
+					categories: ['AI'],
+					subcategories: { AI: ['Tools'] },
+				},
+			});
+			try {
+				const { getByTestId } = renderComponent({
+					props: {
+						value: false,
+						parameter: createTestNodeProperties({
+							displayName: 'Send Headers',
+							name: 'sendHeaders',
+							type: 'boolean',
+						}),
+					},
+				});
+
+				await nextTick();
+
+				const button = getByTestId('from-ai-override-button');
+				expect(button.className).toContain('detached');
+				expect(button.className).not.toContain('inline');
+			} finally {
+				collectionOverhaul.isEnabled.value = false;
+			}
+		},
+	);
+
 	it('should render parameter with override button in options', async () => {
 		mockNodeTypesState.getNodeType = vi.fn().mockReturnValue({
 			codex: {

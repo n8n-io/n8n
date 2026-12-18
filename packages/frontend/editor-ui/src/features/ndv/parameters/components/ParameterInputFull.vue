@@ -544,7 +544,7 @@ function removeOverride(clearField = false) {
 				/>
 			</template>
 		</N8nInputLabel>
-		<FromAiOverrideButton v-if="showOverrideButton" @click="applyOverride" />
+		<FromAiOverrideButton v-if="showOverrideButton" position="detached" @click="applyOverride" />
 	</div>
 	<N8nInputLabel
 		v-else
@@ -628,7 +628,7 @@ function removeOverride(clearField = false) {
 						:external-issues="externalIssues"
 						:label="label"
 						:event-bus="eventBus"
-						:can-be-overridden="canCreateContentOverride"
+						:can-be-overridden="showOverrideButton"
 						:hide-label="hideLabel"
 						input-size="small"
 						@update="valueChanged"
@@ -639,6 +639,7 @@ function removeOverride(clearField = false) {
 					>
 						<template v-if="showOverrideButton && isSingleLineInput" #overrideButton>
 							<FromAiOverrideButton
+								:position="!isExpression && parameter.type === 'boolean' ? 'detached' : 'inline'"
 								:size="
 									!isExpression && ['number', 'multiOptions'].includes(parameter.type)
 										? 'small'
