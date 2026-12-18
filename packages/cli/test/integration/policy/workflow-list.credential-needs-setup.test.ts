@@ -241,11 +241,23 @@ describe('GET /credentials agrees with the credential needs setup filter', () =>
 		expect(await listNeedsSetup()).toEqual({ ids: [], count: 0 });
 	});
 
-	test('marks a credential whose stored data cannot be read', async () => {
+	test('marks a credential with no data, and the filter matches it', async () => {
+		const empty = await credentialWith({});
+		const workflow = await createWorkflow({}, owner);
+		await indexVersion(workflow, null, 'credentialId', [empty.id]);
+
+		expect((await listItem(empty.id)).needsSetup).toBe(true);
+		expect(await listNeedsSetup()).toEqual({ ids: [workflow.id], count: 1 });
+	});
+
+	test('marks a credential whose stored data cannot be read, and the filter matches it', async () => {
 		const unreadable = await credentialWith({ accessToken: 'token' });
 		await Container.get(CredentialsRepository).update(unreadable.id, { data: 'not encrypted' });
+		const workflow = await createWorkflow({}, owner);
+		await indexVersion(workflow, null, 'credentialId', [unreadable.id]);
 
 		expect((await listItem(unreadable.id)).needsSetup).toBe(true);
+		expect(await listNeedsSetup()).toEqual({ ids: [workflow.id], count: 1 });
 	});
 });
 
