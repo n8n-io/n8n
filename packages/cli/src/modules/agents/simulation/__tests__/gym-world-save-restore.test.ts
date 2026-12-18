@@ -270,6 +270,67 @@ describe('saving and restoring a Gym world', () => {
 		expect(llmMock.openWorld).toHaveBeenCalledWith(turnInput);
 	});
 
+	it('saves a world that only the LLM mock answers, and restores it on another main', async () => {
+		const llmMock = () => {
+			const backend = mock<SimulationBackend>({ id: 'llm-mock' });
+			backend.openWorld.mockResolvedValue({
+				worldId: 'llm-mock-1',
+				backend: 'llm-mock',
+				handleRequest: async () => ({
+					outcome: 'served',
+					source: 'made_up',
+					status: 200,
+					body: {},
+				}),
+			});
+			return backend;
+		};
+		const logger = mock<Logger>();
+		logger.scoped.mockReturnValue(logger);
+		// No Gym on main A, so the LLM mock answers each call of the world.
+		const mainA = backendOn(new AgentSimulationGymProvider(), logger, llmMock());
+		const onB = llmMock();
+		const mainB = main(onB);
+		const world = await mainA.openWorld(openInput);
+
+		const saved = await mainA.saveWorld(world.worldId);
+		expect(typeof saved).toBe('string');
+		const turnInput: OpenWorldInput = { ...openInput, firstMessage: 'Post a message' };
+		const restored = await mainB.backend.restoreWorld(world.worldId, JSON.parse(saved!), turnInput);
+
+		expect(restored.worldId).toBe(world.worldId);
+		await expect(post(restored, 'made up')).resolves.toMatchObject({
+			outcome: 'served',
+			source: 'made_up',
+			fallbackReason: 'gym_not_loaded',
+		});
+		expect(onB.openWorld).toHaveBeenCalledWith(turnInput);
+		// The world closes under its own ID.
+		await mainB.backend.closeWorld(world.worldId);
+		await expect(post(restored, 'closed')).resolves.toMatchObject({
+			outcome: 'unavailable',
+			detail: 'The test world is closed.',
+		});
+	});
+
+	it('cannot restore a world that only the LLM mock answers on a main without the LLM mock', async () => {
+		const llmMock = mock<SimulationBackend>({ id: 'llm-mock' });
+		llmMock.openWorld.mockResolvedValue({
+			worldId: 'llm-mock-1',
+			backend: 'llm-mock',
+			handleRequest: async () => ({ outcome: 'served', source: 'made_up', status: 200, body: {} }),
+		});
+		const logger = mock<Logger>();
+		logger.scoped.mockReturnValue(logger);
+		const mainA = backendOn(new AgentSimulationGymProvider(), logger, llmMock);
+		const world = await mainA.openWorld(openInput);
+		const saved = JSON.parse((await mainA.saveWorld(world.worldId))!);
+
+		await expect(main().backend.restoreWorld(world.worldId, saved, openInput)).rejects.toThrow(
+			'cannot restore',
+		);
+	});
+
 	it('cannot save or restore with a Gym that has no export and import', async () => {
 		const tenant = mock<AgentSimulationGymTenant>({ id: 'tenant-1', export: undefined });
 		const gym = mock<AgentSimulationGym>({ importTenant: undefined });

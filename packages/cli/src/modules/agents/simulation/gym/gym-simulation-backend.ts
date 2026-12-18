@@ -64,8 +64,9 @@ interface GymWorld {
  * comes from the tenant's state, so a later read sees an earlier write.
  *
  * When the Gym cannot serve a call, the LLM mock makes up the reply, and the reply carries the
- * reason. When the Gym does not load, the LLM mock answers every call. Without the LLM mock such
- * a call is blocked. Nothing ever goes to the real service.
+ * reason. When the Gym does not load, the LLM mock answers every call. Such a world stays on the
+ * LLM mock when another main restores it, also when the Gym loads there. Without the LLM mock
+ * such a call is blocked. Nothing ever goes to the real service.
  *
  * A call falls back only when the Gym has no answer for it: an MCP or web search call, a host or
  * a node that the Gym does not have, a route that the Gym answers with 501, or a sign-in that the
@@ -82,8 +83,11 @@ export class GymSimulationBackend implements SimulationBackend {
 
 	private readonly worlds = new Map<string, GymWorld>();
 
-	/** Worlds of the LLM mock that this backend opened because the Gym did not load. */
-	private readonly fallbackOnlyWorlds = new Set<string>();
+	/**
+	 * Worlds of the LLM mock that this backend opened because the Gym did not load: the LLM mock
+	 * world ID by world ID. The two differ for a world that this main restored.
+	 */
+	private readonly fallbackOnlyWorlds = new Map<string, string>();
 
 	/**
 	 * The imports that passed their deadline, by world ID. Each one ends when the tenant that it
@@ -188,6 +192,8 @@ export class GymSimulationBackend implements SimulationBackend {
 	}
 
 	async saveWorld(worldId: string): Promise<string | undefined> {
+		// The LLM mock keeps no state, so the saved world only tells that the LLM mock answers it.
+		if (this.fallbackOnlyWorlds.has(worldId)) return JSON.stringify(FALLBACK_ONLY_WORLD);
 		const tenant = this.worlds.get(worldId)?.tenant;
 		if (!tenant) throw new UnexpectedError('The test world is closed.');
 		return tenant.export ? await beforeDeadline(tenant.export()) : undefined;
@@ -198,11 +204,17 @@ export class GymSimulationBackend implements SimulationBackend {
 		saved: unknown,
 		input: OpenWorldInput,
 	): Promise<SimulationWorld> {
+		if (isFallbackOnlyWorld(saved)) {
+			const fallback = this.fallback();
+			if (!fallback) throw new OperationalError(CANNOT_RESTORE);
+			await this.closeWorld(worldId);
+			return await this.openFallbackOnlyWorld(fallback, input, worldId);
+		}
 		const gym = this.gymProvider.get();
 		if (!gym) throw new UnexpectedError(GYM_MISSING);
 		const importTenant = gym.importTenant?.bind(gym);
 		if (!importTenant) {
-			throw new OperationalError('The test world of this instance cannot restore a saved world.');
+			throw new OperationalError(CANNOT_RESTORE);
 		}
 		// This main can still hold an older copy of the world. The Gym cannot import a tenant ID
 		// that is in use, so the older copy closes first.
@@ -250,23 +262,29 @@ export class GymSimulationBackend implements SimulationBackend {
 		};
 	}
 
-	/** The Gym did not load, so the LLM mock answers each call of this world. */
+	/**
+	 * The Gym did not load, so the LLM mock answers each call of this world. `worldId` is the ID of
+	 * a restored world. A new world takes the ID of its LLM mock world.
+	 */
 	private async openFallbackOnlyWorld(
 		fallback: SimulationBackend,
 		input: OpenWorldInput,
+		worldId?: string,
 	): Promise<SimulationWorld> {
 		const mock = await fallback.openWorld(input);
-		this.fallbackOnlyWorlds.add(mock.worldId);
+		const id = worldId ?? mock.worldId;
+		this.fallbackOnlyWorlds.set(id, mock.worldId);
+		const isOpen = () => this.fallbackOnlyWorlds.get(id) === mock.worldId;
 		const scope: FallbackScope = { input, loggedReasons: new Set() };
 		return {
-			worldId: mock.worldId,
+			worldId: id,
 			// This backend closes the world, so the session asks this backend.
 			backend: this.id,
 			handleRequest: async (request, call) => {
-				if (!this.fallbackOnlyWorlds.has(mock.worldId)) return WORLD_CLOSED;
+				if (!isOpen()) return WORLD_CLOSED;
 				const reply = await mock.handleRequest(request, call);
 				// A reply from a world that closed during the request is never served.
-				if (!this.fallbackOnlyWorlds.has(mock.worldId)) return WORLD_CLOSED;
+				if (!isOpen()) return WORLD_CLOSED;
 				return this.asFallback(reply, scope, request, call, 'gym_not_loaded');
 			},
 			...(mock.credentialValues
@@ -341,8 +359,10 @@ export class GymSimulationBackend implements SimulationBackend {
 
 	/** The world is closed at once. A tenant that never settles cannot hold the end of the run. */
 	async closeWorld(worldId: string): Promise<void> {
-		if (this.fallbackOnlyWorlds.delete(worldId)) {
-			await this.fallback()?.closeWorld?.(worldId);
+		const mockWorldId = this.fallbackOnlyWorlds.get(worldId);
+		if (mockWorldId !== undefined) {
+			this.fallbackOnlyWorlds.delete(worldId);
+			await this.fallback()?.closeWorld?.(mockWorldId);
 			return;
 		}
 		const world = this.worlds.get(worldId);
@@ -632,6 +652,20 @@ function isGymGap(capability: ToolTestCapability): boolean {
 const GYM_MISSING = 'No module provides the test world.';
 
 const GYM_NOT_LOADED = 'The test world did not load on this instance.';
+
+const CANNOT_RESTORE = 'The test world of this instance cannot restore a saved world.';
+
+/** The saved state of a world that only the LLM mock answers. */
+const FALLBACK_ONLY_WORLD = { format: 'n8n-llm-mock-only-world' } as const;
+
+function isFallbackOnlyWorld(saved: unknown): boolean {
+	return (
+		typeof saved === 'object' &&
+		saved !== null &&
+		'format' in saved &&
+		saved.format === FALLBACK_ONLY_WORLD.format
+	);
+}
 
 const WORLD_CLOSED: SimulatedReply = {
 	outcome: 'unavailable',
