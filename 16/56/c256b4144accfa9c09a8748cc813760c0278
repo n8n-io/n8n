@@ -1,0 +1,21 @@
+packages/nodes-base/credentials/MicrosoftEntraAgentIdApi.credentials.ts
+  s_979579b45cd5ed::t_96f3b92e1a497e 150-151
+packages/nodes-base/credentials/test/MicrosoftEntraAgentIdApi.credentials.test.ts
+  s_979579b45cd5ed::t_5bb8c20c74f6da 176-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1656c256b4144accfa9c09a8748cc813760c0278",
+  "prompts": {},
+  "sessions": {
+    "s_979579b45cd5ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d46085c7-21f2-43a2-b653-130250f1ca8d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}
