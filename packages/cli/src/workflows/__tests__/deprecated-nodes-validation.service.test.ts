@@ -50,6 +50,7 @@ describe('DeprecatedNodesValidationService', () => {
 		),
 		subject: nodeType,
 		subjectType: 'nodeType',
+		managedBy: 'n8n',
 	});
 
 	const expectViolations = (run: () => void, violations: ExpectedViolation[]) => {

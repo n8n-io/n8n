@@ -247,6 +247,21 @@ export {
 	type ProjectUsageWithPolicySource,
 } from './execution-limits/project-execution-usage.dto';
 
+export {
+	MODEL_USAGE_CALL_SORT_KEYS,
+	MODEL_USAGE_TOP_GROUPS,
+	ModelUsageCallsQueryDto,
+	ModelUsageRangeQueryDto,
+	type ModelUsageCallItem,
+	type ModelUsageCallSortKey,
+	type ModelUsageCallsResponse,
+	type ModelUsageDay,
+	type ModelUsageGroup,
+	type ModelUsageSummaryResponse,
+	type ModelUsageTopGroup,
+	type ModelUsageTotals,
+} from './model-usage/model-usage.dto';
+
 export { CommunityRegisteredRequestDto } from './license/community-registered-request.dto';
 
 export {
@@ -1067,4 +1082,7 @@ export { UpdateTrustedSourceDto } from './trusted-source/update-trusted-source.d
 export { CreateServiceAccountDto } from './service-accounts/create-service-account.dto';
 export { ListServiceAccountsQueryDto } from './service-accounts/list-service-accounts-query.dto';
 export { UpdateServiceAccountDto } from './service-accounts/update-service-account.dto';
-export { CreateServiceAccountCredentialDto } from './service-accounts/create-service-account-credential.dto';
+export {
+	CreateServiceAccountCredentialDto,
+	MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS,
+} from './service-accounts/create-service-account-credential.dto';

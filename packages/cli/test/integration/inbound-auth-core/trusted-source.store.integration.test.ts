@@ -1,7 +1,7 @@
 import { Logger } from '@n8n/backend-common';
 import { testDb, testModules } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
-import { type OperationContext, TransactionRunner } from '@n8n/db';
+import { type OperationContext, SettingsRepository, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 import {
@@ -24,6 +24,7 @@ import {
 } from '@/modules/inbound-auth-core/constants';
 import {
 	SamlTrustedSourceModificationError,
+	type SsoLoginSourceChange,
 	SsoTrustedSourceConflictError,
 	SsoTrustedSourceModificationError,
 	SystemTrustedSourceModificationError,
@@ -1274,6 +1275,38 @@ describe('TrustedSourceStore (integration)', () => {
 				expect(await rows.count()).toBe(0);
 				expect(await store.listBySurface('sso-login')).toEqual([]);
 			});
+
+			it('keeps the login of a save that commits its settings while a conditional removal waits', async () => {
+				const settings = Container.get(SettingsRepository);
+				const key = 'trusted-source-store-test.settings';
+				let removal: SsoLoginSourceChange[] | undefined = [];
+
+				await writeInGap(
+					holdAtEncrypt,
+					// As an SSO save: the source and the settings row in one transaction.
+					async () => {
+						const written = await Container.get(TransactionRunner).run({}, async (ctx) => {
+							const result = await store.saveSsoLoginInTransaction(
+								{ name: 'SSO (OIDC)', issuer: SSO_ISSUER, protocol: 'oidc', config: ssoConfig() },
+								ctx,
+							);
+							await settings.upsertByKey(key, '{}', false, ctx);
+							return result;
+						});
+						await written.invalidateCache();
+					},
+					// As the start: remove the login only while no settings row exists.
+					async () => {
+						removal = await store.removeSsoLoginIf(
+							'oidc',
+							async (ctx) => (await settings.findByKeyInContext(key, ctx)) === null,
+						);
+					},
+				);
+
+				expect(removal).toBeUndefined();
+				expect(ids(await store.listBySurface('sso-login'))).toEqual([(await byIssuer()).id]);
+			});
 		});
 	});
 
@@ -1612,7 +1645,7 @@ describe('TrustedSourceStore (integration)', () => {
 				expect(await storedDocument(row.id)).toMatchObject({ version: 3 });
 			}
 			const adminDocument = await storedDocument(admin.id);
-			expect(adminDocument.identity.provision).toEqual({ person: 'jit' });
+			expect(adminDocument.identity.provision).toEqual({ person: 'jit', service: 'off' });
 			expect(adminDocument.surfaces).toEqual({ 'public-api': {} });
 			expect((await storedDocument(system.id)).surfaces).toEqual({
 				'public-api': {},
