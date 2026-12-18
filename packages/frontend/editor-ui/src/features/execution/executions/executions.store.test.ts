@@ -24,6 +24,37 @@ describe('executions.store', () => {
 		vi.mocked(makeRestApiRequest).mockReset();
 	});
 
+	describe('annotateExecution', () => {
+		it('keeps who started the execution, which the update response does not carry', async () => {
+			const listed = {
+				id: '1',
+				mode: 'manual',
+				status: 'success',
+				runBy: { kind: 'user', firstName: 'Ada', lastName: 'Lovelace' },
+			} as unknown as ExecutionSummaryWithScopes;
+			executionsStore.addExecution(listed);
+			executionsStore.activeExecution = listed;
+			vi.mocked(makeRestApiRequest).mockResolvedValueOnce({
+				id: '1',
+				mode: 'manual',
+				status: 'success',
+				annotation: { vote: 'up', tags: [] },
+			});
+
+			await executionsStore.annotateExecution('1', { vote: 'up' });
+
+			for (const execution of [
+				executionsStore.executionsById['1'],
+				executionsStore.activeExecution,
+			]) {
+				expect(execution).toMatchObject({
+					annotation: { vote: 'up' },
+					runBy: { kind: 'user', firstName: 'Ada', lastName: 'Lovelace' },
+				});
+			}
+		});
+	});
+
 	describe('deleteExecutions', () => {
 		const mockExecutions: ExecutionSummaryWithScopes[] = [
 			{

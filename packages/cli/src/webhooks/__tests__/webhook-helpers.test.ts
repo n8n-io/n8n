@@ -2489,6 +2489,35 @@ describe('executeWebhook additional data', () => {
 			return additionalData;
 		};
 
+		describe('trigger user', () => {
+			it('records the admitted subject when the trigger accepts the identity', async () => {
+				const additionalData = await resolveWithResource();
+
+				await additionalData.validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				// The node passes another subject. The admitted one wins.
+				await additionalData.establishTriggerIdentity!('the-token', RESOURCE_URL, 'user-2');
+
+				expect(additionalData.triggerUserId).toBe('user-1');
+			});
+
+			it('records no user when the trigger accepts a different token', async () => {
+				const additionalData = await resolveWithResource();
+
+				await additionalData.validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+				await additionalData.establishTriggerIdentity!('other-token', RESOURCE_URL, 'user-1');
+
+				expect(additionalData.triggerUserId).toBeUndefined();
+			});
+
+			it('records no user when the token is only validated', async () => {
+				const additionalData = await resolveWithResource();
+
+				await additionalData.validateN8nOAuth2Token!('the-token', RESOURCE_URL);
+
+				expect(additionalData.triggerUserId).toBeUndefined();
+			});
+		});
+
 		beforeEach(() => {
 			admission.admitBearer.mockResolvedValue({ ok: true, context });
 			trustedSourceStore.getById.mockResolvedValue(sourceWithIdentity('binding'));

@@ -1,6 +1,6 @@
 import { Service } from '@n8n/di';
 import { PROJECT_OWNER_ROLE_SLUG } from '@n8n/permissions';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, In } from '@n8n/typeorm';
 import { UnexpectedError } from '@n8n/errors';
 
 import { BaseRepository } from './base-repository';
@@ -45,6 +45,19 @@ export class ServiceAccountRepository {
 			where: { id },
 			relations: { details: true },
 		});
+	}
+
+	/** The ID and name of each service account in `ids`. */
+	async findNamesByIds(
+		ids: string[],
+		ctx: OperationContext = {},
+	): Promise<Array<{ id: string; name: string }>> {
+		if (ids.length === 0) return [];
+		const accounts = await this.table.managerFor(ctx).find(ServiceAccount, {
+			where: { id: In(ids) },
+			relations: { details: true },
+		});
+		return accounts.map((account) => ({ id: account.id, name: account.details.name }));
 	}
 
 	/** The account with its role, so that a caller can build its principal. */

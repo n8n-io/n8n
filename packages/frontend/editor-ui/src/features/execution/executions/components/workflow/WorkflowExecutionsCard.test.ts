@@ -365,4 +365,33 @@ describe('WorkflowExecutionsCard', () => {
 			expect(queryByTestId('execution-engine-badge')).not.toBeInTheDocument();
 		});
 	});
+	describe('run by', () => {
+		const renderWithRunBy = (runBy?: unknown) =>
+			renderComponent({
+				props: {
+					execution: {
+						id: '1',
+						mode: 'trigger',
+						status: 'success',
+						runBy,
+					} as unknown as ExecutionSummary,
+					workflowPermissions: { execute: true },
+				},
+			});
+
+		test('shows who started the execution', () => {
+			const { getByTestId } = renderWithRunBy({ kind: 'agent', agent: { status: 'deleted' } });
+
+			expect(getByTestId('execution-run-by-avatar')).toHaveAttribute(
+				'aria-label',
+				'Started by a deleted agent',
+			);
+		});
+
+		test('shows nothing when no account is recorded', () => {
+			const { queryByTestId } = renderWithRunBy(undefined);
+
+			expect(queryByTestId('execution-run-by-avatar')).not.toBeInTheDocument();
+		});
+	});
 });

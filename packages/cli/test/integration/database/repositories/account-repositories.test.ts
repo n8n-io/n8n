@@ -187,6 +187,26 @@ describe('UserRepository (both kinds)', () => {
 		});
 	});
 
+	describe('names by ids', () => {
+		it('names each kind only through its own repository', async () => {
+			const person = await createMember();
+			const serviceAccount = await createServiceAccount();
+			const ids = [person.id, serviceAccount.id, '00000000-0000-4000-8000-000000000000'];
+
+			const people = await Container.get(PersonRepository).getNamesByIds(ids);
+			const serviceAccounts = await Container.get(ServiceAccountRepository).findNamesByIds(ids);
+
+			expect(people).toEqual([
+				expect.objectContaining({
+					id: person.id,
+					firstName: person.firstName,
+					lastName: person.lastName,
+				}),
+			]);
+			expect(serviceAccounts).toEqual([{ id: serviceAccount.id, name: 'Deploy bot' }]);
+		});
+	});
+
 	describe('PersonRepository', () => {
 		it('finds a person by id, but not a service account', async () => {
 			const personRepository = Container.get(PersonRepository);

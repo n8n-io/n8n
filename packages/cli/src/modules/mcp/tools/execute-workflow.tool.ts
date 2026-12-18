@@ -308,6 +308,8 @@ const buildRunData = async (
 		executionMode: isManualExecution ? 'manual' : getExecutionModeForTrigger(triggerNode),
 		workflowData: { ...workflow, nodes, connections, settings },
 		userId,
+		// A trigger-mode run still has a person behind it. `userId` alone shows only for manual modes.
+		triggerUserId: userId,
 		// MCP metadata for queue mode support
 		isMcpExecution: mcpService.isQueueMode,
 		mcpType: 'service',

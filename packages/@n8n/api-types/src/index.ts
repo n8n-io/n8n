@@ -1163,4 +1163,4 @@ export {
 	type ExecutionLimitSettings,
 } from './schemas/execution-limit-settings.schema';
 
-export type { ExecutionAgentRun } from './execution-agent-run';
+export type { ExecutionAgentRun, ExecutionRunBy } from './execution-agent-run';

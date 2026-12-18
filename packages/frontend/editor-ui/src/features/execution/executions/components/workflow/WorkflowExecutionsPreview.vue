@@ -143,8 +143,9 @@ const isAnnotationEnabled = computed(
 	() => settingsStore.isEnterpriseFeatureEnabled[EnterpriseEditionFeature.AdvancedExecutionFilters],
 );
 
-const agentRun = computed(
-	() => useExecutionDataStore(createExecutionDataId(executionId.value)).execution?.agentRun,
+// The server names who started the execution, so the header does not need the list entry.
+const runBy = computed(
+	() => useExecutionDataStore(createExecutionDataId(executionId.value)).execution?.runBy,
 );
 
 const hasAnnotation = computed(
@@ -400,9 +401,9 @@ const onVoteClick = async (voteValue: AnnotationVote) => {
 							</N8nText>
 						</template>
 					</N8nText>
-					<template v-if="agentRun">
+					<template v-if="runBy">
 						<N8nText color="text-base" size="medium"> | </N8nText>
-						<ExecutionRunBy :agent-run="agentRun" data-test-id="execution-preview-agent-run" />
+						<ExecutionRunBy :run-by="runBy" data-test-id="execution-preview-agent-run" />
 					</template>
 				</div>
 				<div v-if="execution.mode === 'retry'" :class="$style.executionDetailsRetry">
