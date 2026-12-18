@@ -749,18 +749,35 @@ export class ChatIntegrationService {
 
 	/**
 	 * Keep a bridge for a queued turn alive from admission through response
-	 * delivery. A main leases its ingress connection. A worker has none, so it
-	 * builds a send-only one. Returns `undefined` when no bridge is ready.
+	 * delivery. A main leases its ingress connection, a worker its send-only
+	 * one. It never builds a connection, so it can run inside the claim
+	 * transaction: a worker calls `warmBridge` first. Returns `undefined` when
+	 * no bridge is ready.
 	 */
-	async leaseBridge(
+	leaseBridge(
+		agentId: string,
+		connection: AgentIntegrationConfig,
+	): ReturnType<ChatIntegrationService['acquireQueueBridge']> {
+		if (this.cluster.isWorker) return this.leaseSendOnlyBridge(agentId, connection);
+		return this.acquireQueueBridge(agentId, connection.type, connection.credentialId);
+	}
+
+	/**
+	 * Build the send-only connection that `leaseBridge` needs on a worker, and
+	 * keep it until it is idle. Building calls the chat platform and reads the
+	 * credential, so callers run this outside a transaction. Resolves whether a
+	 * bridge is ready. A main has nothing to build, so it resolves `false`.
+	 */
+	async warmBridge(
 		agentId: string,
 		projectId: string,
 		connection: AgentIntegrationConfig,
-	): Promise<ReturnType<ChatIntegrationService['acquireQueueBridge']>> {
-		if (this.cluster.isWorker) {
-			return await this.acquireSendOnlyBridge(agentId, projectId, connection);
-		}
-		return this.acquireQueueBridge(agentId, connection.type, connection.credentialId);
+	): Promise<boolean> {
+		if (!this.cluster.isWorker) return false;
+		const lease = await this.acquireSendOnlyBridge(agentId, projectId, connection);
+		// Releasing starts the idle timer, so a warm connection that no turn uses still closes.
+		lease?.release();
+		return lease !== undefined;
 	}
 
 	/**
@@ -778,11 +795,21 @@ export class ChatIntegrationService {
 		if (this.shuttingDown || !hasChannelRuntime(integration)) return undefined;
 		const key = agentChannelKey(agentChannelRef(agentId, integration));
 
-		let connection = this.outboundConnections.get(key);
+		const connection = this.outboundConnections.get(key);
 		if (!connection?.bridge || connection.disconnecting) {
 			await this.initializeSendOnlyConnection(key, agentId, projectId, integration);
-			connection = this.outboundConnections.get(key);
 		}
+		return this.leaseSendOnlyBridge(agentId, integration);
+	}
+
+	/** Lease the send-only bridge of a worker when it is ready. Builds nothing. */
+	private leaseSendOnlyBridge(
+		agentId: string,
+		integration: AgentIntegrationConfig,
+	): ReturnType<ChatIntegrationService['acquireQueueBridge']> {
+		if (this.shuttingDown || !hasChannelRuntime(integration)) return undefined;
+		const key = agentChannelKey(agentChannelRef(agentId, integration));
+		const connection = this.outboundConnections.get(key);
 		if (!connection?.bridge || connection.disconnecting) return undefined;
 
 		clearTimeout(connection.idleTimer);
@@ -921,9 +948,10 @@ export class ChatIntegrationService {
 		integration: IntegrationRef,
 		metadata?: CallbackMetadata,
 	): ShortenCallback | undefined {
-		return this.connections
-			.get(agentChannelKey(agentChannelRef(agentId, integration)))
-			?.bridge?.getShortenCallback(metadata);
+		const key = agentChannelKey(agentChannelRef(agentId, integration));
+		// A worker replies through a send-only connection, as in `getBridge`.
+		const bridge = this.connections.get(key)?.bridge ?? this.outboundConnections.get(key)?.bridge;
+		return bridge?.getShortenCallback(metadata);
 	}
 
 	/**
@@ -1407,13 +1435,16 @@ export class ChatIntegrationService {
 			const { createMemoryState } = await loadMemoryState();
 
 			const memoryState = createMemoryState();
-			state = ingressEnabled
-				? this.chatSubscriptionStateService.createStateAdapter({
-						agentId,
-						integration,
-						delegate: memoryState,
-					})
-				: memoryState;
+			// A worker's send-only connection runs turns, and their tools can subscribe
+			// threads. Those subscriptions must reach the main that holds ingress.
+			state =
+				ingressEnabled || options.withBridge
+					? this.chatSubscriptionStateService.createStateAdapter({
+							agentId,
+							integration,
+							delegate: memoryState,
+						})
+					: memoryState;
 
 			chat = new Chat({
 				concurrency: 'concurrent',

@@ -62,6 +62,9 @@ type FailureState = { generation: string; count: number };
 export class AgentWakeService {
 	private readonly timers = new Map<string, NodeJS.Timeout>();
 
+	/** Debounced wakes that only this process knows of. See `scheduleLocal`. */
+	private readonly forwardToLeader = new Set<string>();
+
 	private readonly failures = new Map<string, FailureState>();
 
 	/** Threads with an active wake in this process. */
@@ -110,13 +113,15 @@ export class AgentWakeService {
 
 	@OnPubSubEvent('wake-agent-background-job', { instanceType: 'main' })
 	handleWakeRelay({ threadId }: { threadId: string }): void {
-		this.scheduleLocal(threadId);
+		// Every main got this command, the leader too, so no main forwards it again.
+		this.scheduleLocal(threadId, { forwardToLeader: false });
 	}
 
 	async drainUnconsumed(): Promise<void> {
 		const threadIds = await this.jobRepository.findThreadsWithUnconsumedMail({});
 
-		for (const threadId of threadIds) this.scheduleLocal(threadId);
+		// The sweep runs on the leader too, so a follower does not forward these wakes.
+		for (const threadId of threadIds) this.scheduleLocal(threadId, { forwardToLeader: false });
 	}
 
 	isWakeActive(threadId: string): boolean {
@@ -202,11 +207,18 @@ export class AgentWakeService {
 		return cues;
 	}
 
-	private scheduleLocal(threadId: string): void {
+	/**
+	 * Debounce a wake of the thread in this process. `forwardToLeader` is for a
+	 * wake that only this process knows of: a follower main that leaves it to
+	 * the leader sends it there.
+	 */
+	private scheduleLocal(threadId: string, { forwardToLeader = true } = {}): void {
+		if (forwardToLeader) this.forwardToLeader.add(threadId);
 		if (this.timers.has(threadId)) return;
 		const timer = setTimeout(() => {
 			this.timers.delete(threadId);
-			void this.startWake(threadId);
+			const forward = this.forwardToLeader.delete(threadId);
+			void this.startWake(threadId, forward);
 		}, WAKE_DEBOUNCE_MS);
 		timer.unref();
 		this.timers.set(threadId, timer);
@@ -214,19 +226,39 @@ export class AgentWakeService {
 
 	/**
 	 * In agent queue mode, the leader sends the wake to an agent worker. Other
-	 * mains leave it to the leader while a worker is up, because every main gets
-	 * the wake command. The wake lease and the claim on the results still block
-	 * a second wake when two processes try. n8n never rejects a wake: in this
-	 * process it waits until there is room.
+	 * mains leave it to the leader while a worker is up: they forward a wake
+	 * that only they know of, and drop one that every main got. The wake lease
+	 * and the claim on the results still block a second wake when two
+	 * processes try. n8n never rejects a wake: in this process it waits until
+	 * there is room.
 	 */
-	private async startWake(threadId: string): Promise<void> {
+	private async startWake(threadId: string, forwardToLeader: boolean): Promise<void> {
 		const workerCapable = await this.workerCapable(threadId);
-		if (workerCapable && !this.cluster.isLeader && (await this.dispatcher.goesToWorker())) return;
+		if (workerCapable && !this.cluster.isLeader && (await this.dispatcher.goesToWorker())) {
+			if (forwardToLeader) await this.forwardWakeToLeader(threadId);
+			return;
+		}
 		await this.dispatcher
 			.detached({ kind: 'wake', threadId }, { workerCapable })
 			.catch((error: unknown) => {
 				this.logger.warn('Failed to start a background job wake', { threadId, error });
 			});
+	}
+
+	/**
+	 * Send the wake to the mains, so the leader dispatches it. A process does
+	 * not get its own commands, and other followers do not forward it again.
+	 */
+	private async forwardWakeToLeader(threadId: string): Promise<void> {
+		try {
+			await this.publisher.publishCommand({
+				command: 'wake-agent-background-job',
+				payload: { threadId },
+			});
+		} catch (error) {
+			// The interrupted-execution sweep still finds the results later.
+			this.logger.warn('Failed to send a background job wake to the leader', { threadId, error });
+		}
 	}
 
 	/** Whether an agent worker can deliver the next wake of this thread. */

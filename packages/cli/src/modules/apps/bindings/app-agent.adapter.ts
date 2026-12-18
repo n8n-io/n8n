@@ -275,7 +275,7 @@ export class AppAgentAdapter extends AppAgentPort {
 			);
 		}
 
-		const events = services.turns.events(
+		const { events, refused } = services.turns.open(
 			{
 				kind: 'app-chat',
 				agentId: bound.agentId,
@@ -286,7 +286,7 @@ export class AppAgentAdapter extends AppAgentPort {
 			},
 			signal,
 		);
-		return { events: toVisitorEvents(events, services.redactPayload) };
+		return { events: toVisitorEvents(events, services.redactPayload), refused };
 	}
 
 	/** `expectedMemory` stops a visitor from resuming a run on another thread. */
@@ -301,7 +301,7 @@ export class AppAgentAdapter extends AppAgentPort {
 		this.requirePublished(bound);
 		const { threadId } = this.memoryScope(ctx, bound, request.sessionId);
 
-		const events = services.turns.events(
+		const { events, refused } = services.turns.open(
 			{
 				kind: 'app-resume',
 				agentId: bound.agentId,
@@ -314,7 +314,7 @@ export class AppAgentAdapter extends AppAgentPort {
 			},
 			signal,
 		);
-		return { events: toVisitorEvents(events, services.redactPayload) };
+		return { events: toVisitorEvents(events, services.redactPayload), refused };
 	}
 
 	/** An unknown session reads as empty, so the app cannot learn which sessions exist. */

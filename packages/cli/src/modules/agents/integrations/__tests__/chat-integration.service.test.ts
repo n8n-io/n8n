@@ -213,20 +213,40 @@ describe('ChatIntegrationService — bridge leases', () => {
 	const connection = mock<AgentIntegrationConfig>({ type: 'slack', credentialId: 'cred-1' });
 	const lease = { bridge: mock<AgentChatBridge>(), release: vi.fn() };
 
-	it('leases the ingress bridge for a queued turn on a main', async () => {
+	it('leases the ingress bridge for a queued turn on a main', () => {
 		const { service } = buildServiceWith();
 		const acquire = vi.spyOn(service, 'acquireQueueBridge').mockReturnValue(lease);
 
-		await expect(service.leaseBridge('agent-1', 'project-1', connection)).resolves.toBe(lease);
+		expect(service.leaseBridge('agent-1', connection)).toBe(lease);
 		expect(acquire).toHaveBeenCalledWith('agent-1', 'slack', 'cred-1');
 	});
 
-	it('leases a send-only bridge for a queued turn on a worker', async () => {
+	it('does not build a send-only connection while it leases on a worker', () => {
 		const { service } = buildServiceWith({ isWorker: true });
-		const acquire = vi.spyOn(service, 'acquireSendOnlyBridge').mockResolvedValue(lease);
+		const acquire = vi.spyOn(service, 'acquireSendOnlyBridge');
 
-		await expect(service.leaseBridge('agent-1', 'project-1', connection)).resolves.toBe(lease);
+		expect(service.leaseBridge('agent-1', connection)).toBeUndefined();
+		expect(acquire).not.toHaveBeenCalled();
+	});
+
+	it('warms a send-only bridge on a worker and leaves it to the idle timer', async () => {
+		const { service } = buildServiceWith({ isWorker: true });
+		const release = vi.fn();
+		const acquire = vi
+			.spyOn(service, 'acquireSendOnlyBridge')
+			.mockResolvedValue({ bridge: mock<AgentChatBridge>(), release });
+
+		await expect(service.warmBridge('agent-1', 'project-1', connection)).resolves.toBe(true);
 		expect(acquire).toHaveBeenCalledWith('agent-1', 'project-1', connection);
+		expect(release).toHaveBeenCalledOnce();
+	});
+
+	it('has nothing to warm on a main', async () => {
+		const { service } = buildServiceWith();
+		const acquire = vi.spyOn(service, 'acquireSendOnlyBridge');
+
+		await expect(service.warmBridge('agent-1', 'project-1', connection)).resolves.toBe(false);
+		expect(acquire).not.toHaveBeenCalled();
 	});
 
 	it('replies over the live bridge on a main without a database lookup', async () => {
@@ -1056,6 +1076,8 @@ describe('ChatIntegrationService — outbound Preview connections', () => {
 		vi.spyOn(esmLoader, 'loadMemoryState').mockResolvedValue({
 			createMemoryState: () => memoryState,
 		} as never);
+		const savedState = mock<StateAdapter>();
+		chatSubscriptionStateService.createStateAdapter.mockReturnValue(savedState);
 		const chatInstance = {
 			initialize: vi.fn().mockResolvedValue(undefined),
 			shutdown: vi.fn().mockResolvedValue(undefined),
@@ -1065,6 +1087,8 @@ describe('ChatIntegrationService — outbound Preview connections', () => {
 		});
 		vi.spyOn(esmLoader, 'loadChatSdk').mockResolvedValue({ Chat } as never);
 		const bridge = mock<AgentChatBridge>();
+		const shorten = vi.fn();
+		bridge.getShortenCallback.mockReturnValue(shorten);
 		vi.spyOn(AgentChatBridge, 'create').mockResolvedValue(bridge);
 		Container.set(AgentExecutionOrchestratorService, mock());
 		const { service, logger } = buildServiceWith({
@@ -1084,8 +1108,14 @@ describe('ChatIntegrationService — outbound Preview connections', () => {
 		expect(Chat).toHaveBeenCalledTimes(1);
 		expect(createAdapter).toHaveBeenCalledWith(expect.objectContaining({ ingressEnabled: false }));
 		expect(onBeforeConnect).not.toHaveBeenCalled();
-		expect(chatSubscriptionStateService.createStateAdapter).not.toHaveBeenCalled();
+		// Tools of a worker turn can subscribe threads: the main that holds ingress must see them.
+		expect(chatSubscriptionStateService.createStateAdapter).toHaveBeenCalledWith(
+			expect.objectContaining({ agentId: 'agent-1', delegate: memoryState }),
+		);
+		expect(Chat).toHaveBeenCalledWith(expect.objectContaining({ state: savedState }));
 		expect(service.getBridge('agent-1', 'slack', 'cred-1')).toBe(bridge);
+		// Interactive cards of a worker turn need short callback data too (Telegram allows 64 bytes).
+		expect(service.getShortenCallback('agent-1', slackIntegration)).toBe(shorten);
 
 		vi.useFakeTimers();
 		try {
