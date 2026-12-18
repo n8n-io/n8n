@@ -101,6 +101,7 @@ const localBrowserCoachmark = useLocalBrowserCoachmark();
 		:title="i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.title')"
 		:body="i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.body')"
 		test-id="instance-ai-local-browser-coachmark"
+		anchor-only
 		side="right"
 		align="center"
 		:side-offset="8"
