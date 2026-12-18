@@ -8,6 +8,7 @@ import type {
 } from '../database/repositories/mcp-server.repository';
 import type { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
+import { McpServerDraftChangedError } from '../errors/mcp-server-draft-changed.error';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { McpServerUrlReservedError } from '../errors/mcp-server-url-reserved.error';
 import { McpServerUrlTakenError } from '../errors/mcp-server-url-taken.error';
@@ -97,8 +98,51 @@ function setup() {
 		files,
 		mock(),
 	);
-	return { service, servers, tools, connections, events, refreshTokens, drafts, files };
+	return { service, servers, tools, connections, events, refreshTokens, drafts, files, publishing };
 }
+
+it('keeps the production URL on the published slug while the Test URL follows the draft', async () => {
+	const { service, servers, publishing } = setup();
+	servers.findInProject.mockResolvedValue(serverRow({ slug: 'new-tools' }));
+	publishing.changeset.mockResolvedValue({
+		draftVersionId: VERSION_ID,
+		publishedVersionNumber: 1,
+		name: { published: 'Sales tools', draft: 'Sales tools' },
+		slug: { published: 'sales-tools', draft: 'new-tools' },
+		description: { published: '', draft: '' },
+		capabilities: [],
+		blockers: [],
+	});
+
+	await expect(service.getWithChangeset(PROJECT_ID, SERVER_ID)).resolves.toMatchObject({
+		serverUrl: 'https://n8n.test/mcp-servers/sales-tools',
+		previewUrl: 'https://n8n.test/mcp-servers/new-tools/preview',
+		changeset: { draftVersionId: VERSION_ID, blockers: [] },
+	});
+});
+
+it('returns the new draft when a save separates the server and changeset reads', async () => {
+	const { service, servers, publishing } = setup();
+	servers.findInProject
+		.mockResolvedValueOnce(serverRow())
+		.mockResolvedValue(serverRow({ draftVersionId: 'new-draft', slug: 'new-tools' }));
+	publishing.changeset.mockResolvedValue(mock({ draftVersionId: 'new-draft' }));
+
+	await expect(service.getWithChangeset(PROJECT_ID, SERVER_ID)).resolves.toMatchObject({
+		draftVersionId: 'new-draft',
+		previewUrl: 'https://n8n.test/mcp-servers/new-tools/preview',
+		changeset: { draftVersionId: 'new-draft' },
+	});
+});
+
+it('refuses to show a review for a different draft', async () => {
+	const { service, publishing } = setup();
+	publishing.changeset.mockResolvedValue(mock({ draftVersionId: 'later-draft' }));
+
+	await expect(service.getWithChangeset(PROJECT_ID, SERVER_ID)).rejects.toThrow(
+		McpServerDraftChangedError,
+	);
+});
 
 describe('McpServersService telemetry', () => {
 	beforeEach(() => {
