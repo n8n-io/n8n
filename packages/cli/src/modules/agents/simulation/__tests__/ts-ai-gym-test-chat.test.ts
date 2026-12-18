@@ -152,7 +152,7 @@ describe('a test chat on the TypeScript AI Gym', () => {
 	/** The threads of the database, shared by the mains. */
 	const threads = new Map<
 		string,
-		{ testChat: boolean; simulator: TestChatSimulatorChoice | null }
+		{ testChat: boolean; simulator: TestChatSimulatorChoice | null; hadWorld: boolean }
 	>();
 	const llmMock = mock<SimulationBackend>({ id: 'llm-mock' });
 	let globalConfig: GlobalConfig;
@@ -193,10 +193,14 @@ describe('a test chat on the TypeScript AI Gym', () => {
 		skillRefs.refsForDraft.mockResolvedValue([]);
 		const threadRepository = mock<AgentExecutionThreadRepository>();
 		threadRepository.findTestChatState.mockImplementation(async (id) => threads.get(id));
-		threadRepository.markTestChat.mockImplementation(async (id, simulator) => {
-			const thread = threads.get(id) ?? { testChat: false, simulator: null };
+		threadRepository.markTestChat.mockImplementation(async (id, simulator, hadWorld) => {
+			const thread = threads.get(id) ?? { testChat: false, simulator: null, hadWorld: false };
 			const saved = thread.simulator ?? simulator;
-			threads.set(id, { testChat: true, simulator: saved });
+			threads.set(id, {
+				testChat: true,
+				simulator: saved,
+				hadWorld: thread.hadWorld || !!hadWorld,
+			});
 			return saved;
 		});
 		const executionRepository = mock<AgentExecutionRepository>();

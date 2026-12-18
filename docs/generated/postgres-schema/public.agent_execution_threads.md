@@ -19,6 +19,7 @@
 | taskId | varchar(32) |  | true |  |  | Published task ID that triggered this session; not an FK because published runs can outlive draft task definition rows |
 | taskStop | json |  | true |  |  | Latest task stop boundary and unresolved stop errors |
 | taskVersionId | varchar(36) |  | true |  | [public.agent_history](public.agent_history.md) | Published agent_history version that supplied the task snapshot |
+| testChatHadWorld | boolean | false | false |  |  | True after a test chat had a simulated world. Only such a chat can lose its world. |
 | testChatSimulator | json |  | true |  |  | Simulator of a test chat and its AI Gym providers, set when the test chat starts |
 | testTaskId | varchar(32) |  | true |  |  | Task that this Preview session tests. The session takes no further messages. Not an FK: the test stays read-only after the task is deleted |
 | title | varchar(255) |  | true |  |  |  |
@@ -46,6 +47,7 @@
 | agent_execution_threads_isTestChat_not_null | n | NOT NULL "isTestChat" |
 | agent_execution_threads_projectId_not_null | n | NOT NULL "projectId" |
 | agent_execution_threads_sessionNumber_not_null | n | NOT NULL "sessionNumber" |
+| agent_execution_threads_testChatHadWorld_not_null | n | NOT NULL "testChatHadWorld" |
 | agent_execution_threads_totalCompletionTokens_not_null | n | NOT NULL "totalCompletionTokens" |
 | agent_execution_threads_totalCost_not_null | n | NOT NULL "totalCost" |
 | agent_execution_threads_totalDuration_not_null | n | NOT NULL "totalDuration" |
@@ -93,6 +95,7 @@ erDiagram
   varchar_32_ taskId
   json taskStop
   varchar_36_ taskVersionId FK
+  boolean testChatHadWorld
   json testChatSimulator
   varchar_32_ testTaskId
   varchar_255_ title
