@@ -11,14 +11,20 @@ type ProcessGroup = {
 };
 
 /**
- * Groups the registered processes by type, limits and version for the `pulse` packet,
- * and counts the worker pools that workers registered in.
+ * Groups the registered processes by type, limits and version for the `pulse` packet.
  * Only these numbers leave: the host names, keys and pool names in the registrations stay here.
  * Returns nothing when the registry is empty, so a missing registry does not read as zero processes.
+ *
+ * When `countWorkerPools` is set, also sends `active_worker_pool_count`: the number of named
+ * worker pools that have at least one registered worker at this time. It does not include
+ * the default pool (workers without a pool name) or pools that have no registered workers.
  */
-export function summarizeFootprint(instances: InstanceRegistration[]): {
+export function summarizeFootprint(
+	instances: InstanceRegistration[],
+	{ countWorkerPools = false }: { countWorkerPools?: boolean } = {},
+): {
 	processes?: ProcessGroup[];
-	worker_pool_count?: number;
+	active_worker_pool_count?: number;
 } {
 	if (instances.length === 0) return {};
 
@@ -35,5 +41,8 @@ export function summarizeFootprint(instances: InstanceRegistration[]): {
 		else groups.set(key, { type: instanceType, cpu, memory_kib, version, count: 1 });
 	}
 
-	return { processes: [...groups.values()], worker_pool_count: poolNames.size };
+	return {
+		processes: [...groups.values()],
+		...(countWorkerPools && { active_worker_pool_count: poolNames.size }),
+	};
 }

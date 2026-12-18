@@ -300,7 +300,9 @@ export class Telemetry implements TelemetryTracker {
 			read_only_instance: sourceControlPreferences.branchReadOnly,
 			team_projects: (await Container.get(ProjectRepository).getProjectCounts()).team,
 			project_role_count: await Container.get(ProjectRelationRepository).countPeopleByRole(),
-			...summarizeFootprint(await Container.get(InstanceRegistryProxyService).getAllInstances()),
+			...summarizeFootprint(await Container.get(InstanceRegistryProxyService).getAllInstances(), {
+				countWorkerPools: this.globalConfig.queue.workerPool.enabled,
+			}),
 			...(await this.countWorkflowsByEngine()),
 		};
 

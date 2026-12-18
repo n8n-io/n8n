@@ -50,6 +50,7 @@ describe('Telemetry', () => {
 	const globalConfig = mock<GlobalConfig>({
 		diagnostics: { enabled: true },
 		logging: { level: 'info', outputs: ['console'] },
+		queue: { workerPool: { enabled: false } },
 	});
 
 	beforeAll(() => {
@@ -1435,8 +1436,24 @@ describe('Telemetry', () => {
 					{ type: 'main', cpu: 2, memory_kib: 2048, version: '1.0.0', count: 1 },
 					{ type: 'worker', cpu: null, memory_kib: null, version: '1.0.0', count: 1 },
 				],
-				worker_pool_count: 0,
 			});
+		});
+
+		test('should count the active worker pools when worker pools are enabled', async () => {
+			globalConfig.queue.workerPool.enabled = true;
+			// @ts-expect-error Assigning to private property
+			pulseTelemetry.rudderStack = mockRudderStack;
+
+			try {
+				await pulseTelemetry.sendPulsePacket();
+			} finally {
+				globalConfig.queue.workerPool.enabled = false;
+			}
+
+			expect(spyTrack).toHaveBeenCalledWith(
+				'pulse',
+				expect.objectContaining({ active_worker_pool_count: 0 }),
+			);
 		});
 
 		test('should count workflows by engine when the engine-v2 module is active', async () => {

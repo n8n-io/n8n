@@ -5200,8 +5200,8 @@ describe('TelemetryEventRelay', () => {
 					postgresdb: { host: 'db.abc.eu-west-1.rds.amazonaws.com' },
 				},
 				queue: {
+					...globalConfig.queue,
 					bull: { redis: { host: 'n8n.abc.cache.amazonaws.com', clusterNodes: '' } },
-					workerPool: { enabled: false },
 				},
 			});
 			globalConfig.executions.mode = 'queue';
@@ -5231,16 +5231,14 @@ describe('TelemetryEventRelay', () => {
 			});
 			mockInstance(EngineConfig, { mode: 'remote' });
 			licenseState.isWorkerPoolsLicensed.mockReturnValue(true);
-			const original = { codeExecution: globalConfig.codeExecution, queue: globalConfig.queue };
-			Object.assign(globalConfig, {
-				codeExecution: { backend: 'sandbox' },
-				queue: { workerPool: { enabled: true } },
-			});
+			globalConfig.codeExecution.backend = 'sandbox';
+			globalConfig.queue.workerPool.enabled = true;
 			try {
 				eventService.emit('server-started');
 				await flushPromises();
 			} finally {
-				Object.assign(globalConfig, original);
+				globalConfig.codeExecution.backend = 'task-runners';
+				globalConfig.queue.workerPool.enabled = false;
 				licenseState.isWorkerPoolsLicensed.mockReset();
 			}
 
