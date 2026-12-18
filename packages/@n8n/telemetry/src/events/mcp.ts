@@ -22,6 +22,17 @@ const nudgeSurface = z
 	);
 
 export const MCP_TELEMETRY = defineTelemetryEvents({
+	UNAVAILABLE_TOOL_REQUESTED: {
+		name: 'MCP client requested unavailable tool',
+		description:
+			'The instance MCP server rejected a request for a tool that was not registered for this client. No tool handler ran. This does not confirm that the client had an outdated tool list.',
+		properties: z.object({
+			user_id: z.string(),
+			client_brand: clientBrand,
+			client_type: clientType,
+			tool_name: z.string().describe('Tool name from the n8n catalog, or unknown for other names'),
+		}),
+	},
 	TOOLS_LISTED: {
 		name: 'MCP client listed tools',
 		description:

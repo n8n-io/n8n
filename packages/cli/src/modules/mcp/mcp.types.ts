@@ -1,9 +1,5 @@
 import type { CallToolResult, InputRequiredResult } from '@modelcontextprotocol/server';
-import type {
-	McpClientBrandName,
-	McpClientType,
-	WorkflowPublishBlockedReason,
-} from '@n8n/api-types';
+import type { WorkflowPublishBlockedReason } from '@n8n/api-types';
 import type { AuthenticatedRequest, UserKind } from '@n8n/db';
 import type { INode } from 'n8n-workflow';
 import type z from 'zod';
@@ -225,14 +221,12 @@ export type WorkflowNotFoundReason =
 export type UserCalledMCPToolEventPayload = {
 	user_id?: string;
 	tool_name: string;
-	client_brand?: McpClientBrandName | null;
-	client_type?: McpClientType | null;
 	parameters?: Record<string, unknown>;
 	results?: {
 		success: boolean;
 		data?: unknown;
 		error?: string | Record<string, unknown>;
-		error_reason?: WorkflowNotFoundReason | WorkflowPublishBlockedReason | 'tool_not_found';
+		error_reason?: WorkflowNotFoundReason | WorkflowPublishBlockedReason;
 	};
 };
 

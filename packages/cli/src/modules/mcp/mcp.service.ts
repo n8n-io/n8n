@@ -98,7 +98,6 @@ import type {
 	ToolDefinition,
 	ToolHandlerResult,
 	ToolShape,
-	UserCalledMCPToolEventPayload,
 } from './mcp.types';
 import { shapeToStandardSchema } from './tool-schema.util';
 import { createCreateFolderTool } from './tools/create-folder.tool';
@@ -1012,11 +1011,20 @@ export class McpService {
 			Container.get(McpCustomServerToolsService).registerTools(registerIfAllowed, user);
 		}
 
-		// The SDK handles tools/list and rejects missing tools before any tool handler runs.
-		// As for custom MCP servers, observe the transport response, not the HTTP status.
+		this.attachToolResponseTelemetry(server, user.id, clientInfo, INVALID_PARAMS);
+		return server;
+	}
+
+	// The SDK handles tools/list and rejects missing tools before any tool handler runs.
+	private attachToolResponseTelemetry(
+		server: McpServer,
+		userId: string,
+		clientInfo: McpClientInfo | undefined,
+		invalidParamsCode: number,
+	) {
 		const clientName = typeof clientInfo?.name === 'string' ? clientInfo.name : '';
 		const caller = {
-			user_id: user.id,
+			user_id: userId,
 			client_brand: getMcpClientBrand(clientName),
 			client_type: getMcpClientType(clientName),
 		};
@@ -1025,25 +1033,26 @@ export class McpService {
 			const send = transport.send.bind(transport);
 			transport.send = async (message, options) => {
 				await send(message, options);
-				if ('result' in message && Array.isArray(message.result.tools)) {
-					this.telemetry.track(TELEMETRY_EVENT.MCP.TOOLS_LISTED, {
-						...caller,
-						tool_count: message.result.tools.length,
-					});
-				} else if ('error' in message && message.error.code === INVALID_PARAMS) {
-					const name = /^Tool (.+) not found$/.exec(message.error.message)?.[1];
-					if (!name) return;
-					this.telemetry.track(USER_CALLED_MCP_TOOL_EVENT, {
-						...caller,
-						tool_name: KNOWN_TOOL_NAMES.has(name) ? name : 'unknown',
-						results: { success: false, error_reason: 'tool_not_found' },
-					} satisfies UserCalledMCPToolEventPayload);
+				try {
+					if ('result' in message && Array.isArray(message.result.tools)) {
+						this.telemetry.track(TELEMETRY_EVENT.MCP.TOOLS_LISTED, {
+							...caller,
+							tool_count: message.result.tools.length,
+						});
+					} else if ('error' in message && message.error.code === invalidParamsCode) {
+						const name = /^Tool (.+) not found$/.exec(message.error.message)?.[1];
+						if (!name) return;
+						this.telemetry.track(TELEMETRY_EVENT.MCP.UNAVAILABLE_TOOL_REQUESTED, {
+							...caller,
+							tool_name: KNOWN_TOOL_NAMES.has(name) ? name : 'unknown',
+						});
+					}
+				} catch {
+					this.logger.debug('Could not track MCP tool response');
 				}
 			};
 			await connect(transport);
 		};
-
-		return server;
 	}
 
 	/**

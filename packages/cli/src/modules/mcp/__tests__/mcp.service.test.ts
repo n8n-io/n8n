@@ -6,7 +6,7 @@ import { createListTagsTool } from '../tools/list-tags.tool';
 // EOF Experiment cleanup
 
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore `type McpServer`; keep createMcpHandler.
-import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
+import { createMcpHandler, InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
 import { LicenseState, ModuleRegistry, type Logger } from '@n8n/backend-common';
 import {
 	EventService,
@@ -88,7 +88,6 @@ import {
 	MCP_PREVIEW_RENDER_REQUESTED_EVENT,
 	MCP_INSTANCE_READ_ONLY_ERROR_MESSAGE,
 	MCP_SKILLS_EXTENSION_FLAG,
-	USER_CALLED_MCP_TOOL_EVENT,
 } from '../mcp.constants';
 import { McpService, type McpFeatureFlags } from '../mcp.service';
 import { executeWorkflow } from '../tools/execute-workflow.tool';
@@ -586,18 +585,6 @@ describe('McpService', () => {
 	});
 
 	describe('getServer', () => {
-		it('should create MCP server with registered tools', async () => {
-			const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
-
-			const server = await mcpService.getServer(user, mcpFeatureFlags());
-
-			expect(server).toBeDefined();
-			// Verify server has expected MCP server methods
-			expect(typeof server.connect).toBe('function');
-			expect(typeof server.close).toBe('function');
-			expect(typeof server.registerTool).toBe('function');
-		});
-
 		it.each([true, false])(
 			'registers the preference tools only while the MCP Preferences switch is %s',
 			async (preferencesEnabled) => {
@@ -619,6 +606,27 @@ describe('McpService', () => {
 				}
 			},
 		);
+
+		it('keeps telemetry failures separate from transport failures', async () => {
+			const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			const server = await mcpService.getServer(user, mcpFeatureFlags());
+			const [client, transport] = InMemoryTransport.createLinkedPair();
+			const received: unknown[] = [];
+			client.onmessage = (message) => received.push(message);
+			await server.connect(transport);
+			const track = vi.mocked(Container.get(TelemetryProxy).track);
+			track.mockImplementationOnce(() => {
+				throw new Error('Telemetry failed');
+			});
+			const response = { jsonrpc: '2.0', id: 1, result: { tools: [] } } as const;
+
+			await transport.send(response);
+			expect(received).toEqual([response]);
+
+			await client.close();
+			await expect(transport.send(response)).rejects.toThrow('Not connected');
+			expect(track).toHaveBeenCalledTimes(1);
+		});
 
 		describe('protocol serving through createMcpHandler', () => {
 			const sseData = (text: string): Array<Record<string, unknown>> =>
@@ -787,13 +795,12 @@ describe('McpService', () => {
 					const reply = modern ? (JSON.parse(text) as Record<string, unknown>) : sseData(text)[0];
 					expect(reply.error).toMatchObject({ code: -32602, message: `Tool ${name} not found` });
 					expect(Container.get(TelemetryProxy).track).toHaveBeenCalledExactlyOnceWith(
-						USER_CALLED_MCP_TOOL_EVENT,
+						TELEMETRY_EVENT.MCP.UNAVAILABLE_TOOL_REQUESTED,
 						{
 							user_id: 'user-1',
 							tool_name: reported,
 							client_brand: modern ? 'openai' : null,
 							client_type: modern ? 'assistant' : null,
-							results: { success: false, error_reason: 'tool_not_found' },
 						},
 					);
 				},
