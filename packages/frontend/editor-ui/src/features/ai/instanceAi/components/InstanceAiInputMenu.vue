@@ -109,10 +109,10 @@ const menuAnchor = useTemplateRef<HTMLElement>('menuAnchor');
 		>
 			<template #content>
 				<div :class="$style.coachmark" data-test-id="instance-ai-local-browser-coachmark">
-					<N8nText bold size="medium" color="text-dark">{{
+					<N8nText bold step="sm" color="text-dark">{{
 						i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.title')
 					}}</N8nText>
-					<N8nText size="small" color="text-base">{{
+					<N8nText step="2xs" color="text-base">{{
 						i18n.baseText('instanceAi.cloudBrowser.localBrowserCoachmark.body')
 					}}</N8nText>
 					<N8nButton
