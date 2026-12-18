@@ -115,8 +115,11 @@ function agentV1Workflow({
 	tools?: boolean;
 	fallback?: boolean;
 	inLoop?: boolean;
-	/** More sub-nodes of the agent: the node and its connection type. */
-	subNodes?: Array<[Parameters<typeof v1Workflow>[0][number], NodeConnectionType]>;
+	/**
+	 * More sub-nodes: the node, its connection type, and the node it connects to. The
+	 * default is the AI Agent.
+	 */
+	subNodes?: Array<[Parameters<typeof v1Workflow>[0][number], NodeConnectionType, string?]>;
 } = {}): IWorkflowBase {
 	const nodes: Parameters<typeof v1Workflow>[0] = [
 		TRIGGER,
@@ -141,9 +144,9 @@ function agentV1Workflow({
 		nodes.push(aiNode('Fallback Model', 'lmChatAnthropic', 1.3));
 		connections['Fallback Model'] = aiTo('AI Agent', 'ai_languageModel', 1);
 	}
-	for (const [node, connectionType] of subNodes) {
+	for (const [node, connectionType, target = 'AI Agent'] of subNodes) {
 		nodes.push(node);
-		connections[node.name] = aiTo('AI Agent', connectionType);
+		connections[node.name] = aiTo(target, connectionType);
 	}
 	if (inLoop) {
 		nodes.push(loopNode('loop', 'Loop Over Items', 1));
@@ -181,6 +184,30 @@ export const converterCorpus: Array<[string, IWorkflowBase]> = [
 		agentV1Workflow({
 			tools: false,
 			subNodes: [[aiNode('Parser', 'outputParserStructured', 1.3), 'ai_outputParser']],
+		}),
+	],
+	[
+		'AI Agent with the Structured Output Parser with Auto-Fix Format on, and its own chat model',
+		agentV1Workflow({
+			tools: false,
+			subNodes: [
+				[
+					{ ...aiNode('Parser', 'outputParserStructured', 1.3), parameters: { autoFix: true } },
+					'ai_outputParser',
+				],
+				[aiNode('Fix Model', 'lmChatOpenAi', 1.2), 'ai_languageModel', 'Parser'],
+			],
+		}),
+	],
+	[
+		'AI Agent with the Auto-fixing Output Parser, its own chat model and output parser',
+		agentV1Workflow({
+			tools: false,
+			subNodes: [
+				[aiNode('Auto-fixing', 'outputParserAutofixing', 1), 'ai_outputParser'],
+				[aiNode('Fix Model', 'lmChatOpenAi', 1.2), 'ai_languageModel', 'Auto-fixing'],
+				[aiNode('Parser', 'outputParserStructured', 1.3), 'ai_outputParser', 'Auto-fixing'],
+			],
 		}),
 	],
 	[

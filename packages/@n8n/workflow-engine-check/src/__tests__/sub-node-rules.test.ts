@@ -151,6 +151,30 @@ describe('sub-node rules', () => {
 		expect(checkEngineV2Eligibility(workflow)).toEqual({ eligible: true, reasons: [] });
 	});
 
+	it('reports an AI Agent v3 with output parsers that have their own chat model and output parser as eligible', () => {
+		const autofixing = node('Auto-fixing', '@n8n/n8n-nodes-langchain.outputParserAutofixing');
+		const structured = node('Structured', '@n8n/n8n-nodes-langchain.outputParserStructured', {
+			typeVersion: 1.3,
+			parameters: { autoFix: true },
+		});
+		const workflow = agentWorkflow(
+			[
+				[chatModel(), 'ai_languageModel'],
+				[autofixing, 'ai_outputParser'],
+			],
+			{
+				connections: {
+					'Fix Model': to('Auto-fixing', 'ai_languageModel'),
+					Structured: to('Auto-fixing', 'ai_outputParser'),
+					'Structured Fix Model': to('Structured', 'ai_languageModel'),
+				},
+			},
+		);
+		workflow.nodes.push(structured, chatModel('Fix Model'), chatModel('Structured Fix Model'));
+
+		expect(checkEngineV2Eligibility(workflow)).toEqual({ eligible: true, reasons: [] });
+	});
+
 	it('reports an AI Agent v3 with an AI Agent Tool v3 that has its own chat model and tool as eligible', () => {
 		const workflow = agentWorkflow([
 			[chatModel(), 'ai_languageModel'],
@@ -187,6 +211,21 @@ describe('sub-node rules', () => {
 		]);
 	});
 
+	it('refuses an output parser with its own model when engine v2 does not run that model', () => {
+		const workflow = agentWorkflow(
+			[
+				[chatModel(), 'ai_languageModel'],
+				[node('Auto-fixing', '@n8n/n8n-nodes-langchain.outputParserAutofixing'), 'ai_outputParser'],
+			],
+			{ connections: { Completion: to('Auto-fixing', 'ai_languageModel') } },
+		);
+		workflow.nodes.push(node('Completion', '@n8n/n8n-nodes-langchain.lmOpenAi'));
+
+		expect(blocking(workflow)).toEqual([
+			{ code: 'AI_NODE', kind: 'temporary', nodeName: 'Completion' },
+		]);
+	});
+
 	it('refuses an AI Agent before version 3', () => {
 		expect(
 			blocking(
@@ -203,7 +242,7 @@ describe('sub-node rules', () => {
 			'AI_MEMORY_NODE',
 		],
 		[
-			'an output parser other than the Structured Output Parser',
+			'an output parser that engine v2 does not run',
 			node('Parser', '@n8n/n8n-nodes-langchain.outputParserItemList'),
 			'ai_outputParser',
 			'AI_OUTPUT_PARSER',

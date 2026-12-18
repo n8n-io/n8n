@@ -105,14 +105,12 @@ export const AI_SUB_NODE_DENYLIST: readonly AiSubNodeDenylistEntry[] = [
 			ticket: 'CET-780',
 		}),
 	),
-	...['outputParserAutofixing', 'outputParserItemList'].map(
-		(name): AiSubNodeDenylistEntry => ({
-			type: `${AI}${name}`,
-			code: 'AI_OUTPUT_PARSER',
-			cause: 'it is an output parser that no test covers on engine v2 yet',
-			ticket: 'CET-1305',
-		}),
-	),
+	{
+		type: `${AI}outputParserItemList`,
+		code: 'AI_OUTPUT_PARSER',
+		cause: 'it is an output parser that no test covers on engine v2 yet',
+		ticket: 'CET-1305',
+	},
 	...VECTOR_STORE_CONNECTION_TYPES.map(
 		(connectionType): AiSubNodeDenylistEntry => ({
 			type: '*',
