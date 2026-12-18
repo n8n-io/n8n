@@ -221,6 +221,23 @@ filters:
       - .github/workflows/ci-pull-requests.yml
       - .github/workflows/sbom-validation-callable.yml
 
+  credential-scopes:
+    # The OAuth scope check in install-and-build. Fork PRs need it: most new
+    # credentials come from community forks, and the step uses no secrets.
+    # merge_group is required. An incremental PR run sees only the commits after
+    # the last green one, and a skipped check counts as green, so the queue is
+    # the only run that checks all of the PR. The gate files cover themselves:
+    # a change to them runs the check when another change produces a build.
+    on: [pull_request, merge_group]
+    forks: true
+    paths:
+      - packages/nodes-base/credentials/**
+      - packages/@n8n/nodes-langchain/credentials/**
+      - packages/nodes-base/scripts/check-released-scopes.mjs
+      - packages/nodes-base/scripts/credential-scopes.mjs
+      - .github/ci-filters/pull-requests.yml
+      - .github/workflows/ci-pull-requests.yml
+
   # --- PR-only checks (inherit on: [pull_request] from defaults) ---
 
   e2e:
