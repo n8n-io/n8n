@@ -309,7 +309,7 @@ describe('knowledge collection file routes', () => {
 			.expect(200);
 
 		expect(response.body.data).toEqual([
-			{ id: agent.id, name: 'Support agent', projectId: project.id },
+			{ id: agent.id, name: 'Support agent', projectId: project.id, usedBytes: 0 },
 		]);
 	});
 
@@ -337,7 +337,7 @@ describe('knowledge collection file routes', () => {
 		};
 
 		expect(await readAgentsAndCount()).toEqual({
-			agents: [{ id: active.id, name: 'Support agent', projectId: project.id }],
+			agents: [{ id: active.id, name: 'Support agent', projectId: project.id, usedBytes: 0 }],
 			agentCount: 1,
 		});
 
@@ -345,8 +345,8 @@ describe('knowledge collection file routes', () => {
 
 		expect(await readAgentsAndCount()).toEqual({
 			agents: [
-				{ id: archived.id, name: 'Old agent', projectId: project.id },
-				{ id: active.id, name: 'Support agent', projectId: project.id },
+				{ id: archived.id, name: 'Old agent', projectId: project.id, usedBytes: 0 },
+				{ id: active.id, name: 'Support agent', projectId: project.id, usedBytes: 0 },
 			],
 			agentCount: 2,
 		});
