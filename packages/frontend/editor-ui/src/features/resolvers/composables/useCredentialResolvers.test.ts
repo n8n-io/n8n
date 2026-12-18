@@ -61,6 +61,11 @@ const mockResolverTypes: CredentialResolverType[] = [
 	},
 ];
 
+function setup() {
+	const app = createApp({}).provide(routerKey, router);
+	return app.runWithContext(useCredentialResolvers);
+}
+
 describe('useCredentialResolvers', () => {
 	beforeEach(() => {
 		setActivePinia(createTestingPinia());
@@ -84,7 +89,7 @@ describe('useCredentialResolvers', () => {
 		it('should fetch resolvers and update state', async () => {
 			vi.mocked(restApiClient.getCredentialResolvers).mockResolvedValue(mockResolvers);
 
-			const { resolvers, isLoading, fetchResolvers } = useCredentialResolvers();
+			const { resolvers, isLoading, fetchResolvers } = setup();
 
 			expect(resolvers.value).toEqual([]);
 			expect(isLoading.value).toBe(false);
@@ -102,7 +107,7 @@ describe('useCredentialResolvers', () => {
 			const error = new Error('Fetch failed');
 			vi.mocked(restApiClient.getCredentialResolvers).mockRejectedValue(error);
 
-			const { fetchResolvers } = useCredentialResolvers();
+			const { fetchResolvers } = setup();
 
 			await fetchResolvers();
 
@@ -114,7 +119,7 @@ describe('useCredentialResolvers', () => {
 		it('should fetch resolver types and update state', async () => {
 			vi.mocked(restApiClient.getCredentialResolverTypes).mockResolvedValue(mockResolverTypes);
 
-			const { resolverTypes, fetchResolverTypes } = useCredentialResolvers();
+			const { resolverTypes, fetchResolverTypes } = setup();
 
 			expect(resolverTypes.value).toEqual([]);
 
@@ -127,7 +132,7 @@ describe('useCredentialResolvers', () => {
 			const error = new Error('Fetch types failed');
 			vi.mocked(restApiClient.getCredentialResolverTypes).mockRejectedValue(error);
 
-			const { fetchResolverTypes } = useCredentialResolvers();
+			const { fetchResolverTypes } = setup();
 
 			await fetchResolverTypes();
 
@@ -139,7 +144,7 @@ describe('useCredentialResolvers', () => {
 		it('should show confirmation dialog before deleting', async () => {
 			mockConfirm.mockResolvedValue(MODAL_CANCEL);
 
-			const { deleteResolver } = useCredentialResolvers();
+			const { deleteResolver } = setup();
 
 			await deleteResolver(mockResolvers[0]);
 
@@ -151,7 +156,7 @@ describe('useCredentialResolvers', () => {
 			mockConfirm.mockResolvedValue(MODAL_CONFIRM);
 			vi.mocked(restApiClient.deleteCredentialResolver).mockResolvedValue(undefined);
 
-			const { deleteResolver, isDeleting } = useCredentialResolvers();
+			const { deleteResolver, isDeleting } = setup();
 
 			const result = await deleteResolver(mockResolvers[0]);
 
@@ -170,7 +175,7 @@ describe('useCredentialResolvers', () => {
 		it('should return false when delete is cancelled', async () => {
 			mockConfirm.mockResolvedValue(MODAL_CANCEL);
 
-			const { deleteResolver } = useCredentialResolvers();
+			const { deleteResolver } = setup();
 
 			const result = await deleteResolver(mockResolvers[0]);
 
@@ -180,9 +185,9 @@ describe('useCredentialResolvers', () => {
 		it('should show error toast when delete fails', async () => {
 			mockConfirm.mockResolvedValue(MODAL_CONFIRM);
 			const error = new Error('Delete failed');
-			vi.mocked(restApiClient.deleteCredentialResolver).mockRejectedValue(error);
+			vi.mocked(restApiClient.deleteCredentialResolver).mockRejectedValueOnce(error);
 
-			const { deleteResolver } = useCredentialResolvers();
+			const { deleteResolver } = setup();
 
 			const result = await deleteResolver(mockResolvers[0]);
 
@@ -193,7 +198,7 @@ describe('useCredentialResolvers', () => {
 		it('should fetch affected workflows before showing confirm dialog', async () => {
 			mockConfirm.mockResolvedValue(MODAL_CANCEL);
 
-			const { deleteResolver } = useCredentialResolvers();
+			const { deleteResolver } = setup();
 
 			await deleteResolver(mockResolvers[0]);
 
@@ -213,8 +218,7 @@ describe('useCredentialResolvers', () => {
 			const { confirm, message } = useMessage();
 			onTestFinished(() => message.close());
 			mockConfirm.mockImplementationOnce(confirm);
-			const app = createApp({}).provide(routerKey, router);
-			const { deleteResolver } = app.runWithContext(useCredentialResolvers);
+			const { deleteResolver } = setup();
 
 			const deleted = deleteResolver(mockResolvers[0]);
 			await workflows;
@@ -237,7 +241,7 @@ describe('useCredentialResolvers', () => {
 			vi.mocked(restApiClient.getCredentialResolverWorkflows).mockResolvedValue(workflows);
 			mockConfirm.mockResolvedValue(MODAL_CANCEL);
 
-			const { deleteResolver } = useCredentialResolvers();
+			const { deleteResolver } = setup();
 
 			await deleteResolver(mockResolvers[0]);
 
@@ -257,7 +261,7 @@ describe('useCredentialResolvers', () => {
 			);
 			mockConfirm.mockResolvedValue(MODAL_CANCEL);
 
-			const { deleteResolver } = useCredentialResolvers();
+			const { deleteResolver } = setup();
 
 			await deleteResolver(mockResolvers[0]);
 
@@ -280,7 +284,7 @@ describe('useCredentialResolvers', () => {
 			vi.mocked(restApiClient.getCredentialResolverWorkflows).mockResolvedValue(manyWorkflows);
 			mockConfirm.mockResolvedValue(MODAL_CANCEL);
 
-			const { deleteResolver } = useCredentialResolvers();
+			const { deleteResolver } = setup();
 
 			await deleteResolver(mockResolvers[0]);
 
@@ -295,7 +299,7 @@ describe('useCredentialResolvers', () => {
 		it('should open modal with default callback', () => {
 			const uiStore = useUIStore();
 
-			const { openCreateModal } = useCredentialResolvers();
+			const { openCreateModal } = setup();
 
 			openCreateModal();
 
@@ -311,7 +315,7 @@ describe('useCredentialResolvers', () => {
 			const uiStore = useUIStore();
 			const customOnSave = vi.fn();
 
-			const { openCreateModal } = useCredentialResolvers();
+			const { openCreateModal } = setup();
 
 			openCreateModal({ onSave: customOnSave });
 
@@ -328,7 +332,7 @@ describe('useCredentialResolvers', () => {
 		it('should open modal with resolver id and default callbacks', () => {
 			const uiStore = useUIStore();
 
-			const { openEditModal } = useCredentialResolvers();
+			const { openEditModal } = setup();
 
 			openEditModal('resolver-1');
 
@@ -347,7 +351,7 @@ describe('useCredentialResolvers', () => {
 			const customOnSave = vi.fn();
 			const customOnDelete = vi.fn();
 
-			const { openEditModal } = useCredentialResolvers();
+			const { openEditModal } = setup();
 
 			openEditModal('resolver-1', { onSave: customOnSave, onDelete: customOnDelete });
 
