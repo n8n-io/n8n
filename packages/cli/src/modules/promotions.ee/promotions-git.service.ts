@@ -34,7 +34,7 @@ import {
 	PROMOTION_KEY_COMMENT,
 	STALE_GIT_LOCK_AGE_MS,
 } from './constants';
-import { isInProjectSlice, repositoryPathsOf } from './base-branch-files';
+import { isInProjectSlice } from './base-branch-files';
 import { PromotionReviewCommitsMissingError } from './promotion-review-commits-missing.error';
 import { deleteTrash, isMissing, moveToTrash } from './promotion-working-directory.service';
 import {
@@ -689,10 +689,15 @@ export class PromotionsGitService {
 		}
 	}
 
+	/**
+	 * Fetches the branch and returns its remote tip. When `pathspecs` holds a path, it also lists the
+	 * tree of the tip under the paths. Otherwise it lists nothing, for a caller that needs only the
+	 * commit.
+	 */
 	async listBranchTree({
 		pathspecs,
 		...operation
-	}: GitOperation & { pathspecs: string[] }): Promise<{
+	}: GitOperation & { pathspecs?: readonly string[] }): Promise<{
 		commitSha: string | null;
 		lsTreeOutput: string;
 	}> {
@@ -714,7 +719,9 @@ export class PromotionsGitService {
 					throw error;
 				}
 				const commitSha = (await git.revparse([`refs/remotes/origin/${branchName}`])).trim();
-				const lsTreeOutput = await git.raw(['ls-tree', '-r', '-z', commitSha, '--', ...pathspecs]);
+				const lsTreeOutput = pathspecs?.length
+					? await git.raw(['ls-tree', '-r', '-z', commitSha, '--', ...pathspecs])
+					: '';
 				return { commitSha, lsTreeOutput };
 			});
 		} catch (error) {
@@ -722,14 +729,17 @@ export class PromotionsGitService {
 		}
 	}
 
-	/** Reports whether the local branch's last commit holds this path. False when it has no commits. */
+	/**
+	 * Reports whether the local branch's last commit holds a path under one of `pathspecs`. False
+	 * when it has no commits.
+	 */
 	async hasCommittedPath({
 		paths,
 		branchName,
 		environmentId,
-		pathspec,
+		pathspecs,
 	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'> & {
-		pathspec: string;
+		pathspecs: readonly string[];
 	}): Promise<boolean> {
 		try {
 			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
@@ -737,8 +747,8 @@ export class PromotionsGitService {
 				const head = (
 					await git.raw(['for-each-ref', '--format=%(objectname)', `refs/heads/${branchName}`])
 				).trim();
-				if (!head) return false;
-				return (await git.raw(['ls-tree', head, '--', pathspec])).trim() !== '';
+				if (!head || pathspecs.length === 0) return false;
+				return (await git.raw(['ls-tree', head, '--', ...pathspecs])).trim() !== '';
 			});
 		} catch (error) {
 			throw this.mapGitError(error, { environmentId, branchName });
@@ -826,35 +836,6 @@ export class PromotionsGitService {
 					),
 				);
 				return new Map(files);
-			});
-		} catch (error) {
-			throw this.mapGitError(error, { environmentId, branchName });
-		}
-	}
-
-	/**
-	 * The repository paths of the regular files under `directory` at the commit. It leaves out a
-	 * symlink and reads no content, so a file of another project cannot stop it.
-	 */
-	async listPathsAtCommit({
-		paths,
-		branchName,
-		environmentId,
-		commitSha,
-		directory,
-	}: Pick<GitOperation, 'paths' | 'branchName' | 'environmentId'> & {
-		commitSha: string;
-		directory: string;
-	}): Promise<string[]> {
-		if (!COMMIT_SHA.test(commitSha)) {
-			throw new UnexpectedError('The commit SHA is not a Git object name');
-		}
-		try {
-			return await this.lockCheckout(paths.repositoryFolder, environmentId, async () => {
-				const git = simpleGit({ ...BASE_GIT_OPTIONS, baseDir: paths.repositoryFolder });
-				return repositoryPathsOf(
-					await git.raw(['ls-tree', '-r', '-z', commitSha, '--', `${directory}/`]),
-				);
 			});
 		} catch (error) {
 			throw this.mapGitError(error, { environmentId, branchName });
