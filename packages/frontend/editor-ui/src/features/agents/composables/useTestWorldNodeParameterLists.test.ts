@@ -150,9 +150,23 @@ describe('useTestWorldNodeParameterLists', () => {
 		expect(hint.value).toBeUndefined();
 	});
 
+	it('marks the node setting lists as test world lists while the builder shows the chat', () => {
+		expect(useNodeTypesStore().isParameterListSourceActive).toBe(true);
+	});
+
+	it('keeps the lists marked as test world lists when a list fails to load', async () => {
+		vi.mocked(getAgentTestWorldList).mockRejectedValueOnce(new Error('The test world is gone.'));
+
+		await expect(useNodeTypesStore().getNodeParameterOptions(teams)).rejects.toThrow(
+			'The test world is gone.',
+		);
+		expect(useNodeTypesStore().isParameterListSourceActive).toBe(true);
+	});
+
 	it.each([
 		['the builder shows no test chat', () => (shownChat.value = null)],
 		['the form closes', () => form.stop()],
+		['the builder closes on a route change', () => builder.stop()],
 		[
 			'the builder shows another agent',
 			() => (shownChat.value = { projectId: 'p', agentId: 'a2' }),
@@ -163,7 +177,16 @@ describe('useTestWorldNodeParameterLists', () => {
 
 		await useNodeTypesStore().getNodeParameterOptions(teams);
 
+		expect(useNodeTypesStore().isParameterListSourceActive).toBe(false);
 		expect(nodeTypesApi.getNodeParameterOptions).toHaveBeenCalled();
 		expect(getAgentTestWorldList).not.toHaveBeenCalled();
+	});
+
+	it('does not mark the lists of the normal node editor', () => {
+		form.stop();
+		builder.stop();
+		setActivePinia(createPinia());
+
+		expect(useNodeTypesStore().isParameterListSourceActive).toBe(false);
 	});
 });

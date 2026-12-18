@@ -480,6 +480,12 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 	const parameterListSource = shallowRef<NodeParameterListSource | null>(null);
 
 	/**
+	 * True while a source answers the node setting lists. These lists do not come from the real
+	 * service, so the editor must not reset saved values or the saved schema against them.
+	 */
+	const isParameterListSourceActive = computed(() => parameterListSource.value !== null);
+
+	/**
 	 * Lets the source answer the node setting lists until the returned function runs. An agent
 	 * test chat uses it, so its lists come from the test world.
 	 */
@@ -639,6 +645,7 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		getResourceLocatorResults,
 		getNodeParameterOptions,
 		setParameterListSource,
+		isParameterListSourceActive,
 		getNodesInformation,
 		getFullNodesProperties,
 		getNodeTypes,
