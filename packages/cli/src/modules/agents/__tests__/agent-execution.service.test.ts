@@ -30,7 +30,7 @@ import type { AgentExecutionThreadRepository } from '../repositories/agent-execu
 import type { AgentExecutionRepository } from '../repositories/agent-execution.repository';
 import type { AgentMessageRepository } from '../repositories/agent-message.repository';
 import type { AgentMessageQueueRepository } from '../repositories/agent-message-queue.repository';
-import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/mark-session-failed.tool';
+import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/built-in-tool-names';
 import { MAX_ITERATIONS_STOPPED_MESSAGE } from '../utils/fatal-session-outcome';
 import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';

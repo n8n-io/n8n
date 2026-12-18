@@ -1,4 +1,5 @@
 import type {
+	AgentCallerWorkflowsResponse,
 	AgentTaskCancellationState,
 	AgentTestRunCommitActionResult,
 	AgentTestRunCommitResponse,
@@ -17,6 +18,7 @@ import type {
 	CloudBrowserReturnControlResponse,
 	AgentCapabilitySummary,
 	AgentChatListItem,
+	AgentChatModelNode,
 	AgentChatListResponse,
 	AgentChatMessagesResponse,
 	AgentSessionFilesResponse,
@@ -582,6 +584,18 @@ export const getAgentTasks = async (
 	);
 };
 
+export const getAgentWorkflowCallers = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+): Promise<AgentCallerWorkflowsResponse> => {
+	return await makeRestApiRequest<AgentCallerWorkflowsResponse>(
+		context,
+		'GET',
+		`/projects/${projectId}/agents/v2/${agentId}/workflows`,
+	);
+};
+
 export const createAgentTask = async (
 	context: IRestApiContext,
 	projectId: string,
@@ -708,6 +722,17 @@ export const getProviderModels = async (
 		'GET',
 		`/projects/${projectId}/agents/v2/catalog/models/${provider}`,
 		credentialId ? { credentialId } : undefined,
+	);
+};
+
+export const getChatModelNodes = async (
+	context: IRestApiContext,
+	projectId: string,
+): Promise<AgentChatModelNode[]> => {
+	return await makeRestApiRequest<AgentChatModelNode[]>(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/catalog/chat-model-nodes`,
 	);
 };
 

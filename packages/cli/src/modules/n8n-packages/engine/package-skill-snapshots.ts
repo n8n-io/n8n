@@ -175,7 +175,7 @@ export class PackageSkillSnapshots {
 			}
 			await this.planner.recheck(request.user, plan, ctx);
 			const committed: ImportedSkillSummary[] = [];
-			for (const { sourceSkillId, input, preview, status } of plan.items) {
+			for (const { sourceSkillId, input, preview, status, availability } of plan.items) {
 				const writes = preview.addedSnapshots.length > 0 || preview.preservationCopy !== null;
 				let result: SkillSnapshotImportResult;
 				if (writes) result = await this.skills.importSnapshots(request.user, input, ctx);
@@ -191,6 +191,23 @@ export class PackageSkillSnapshots {
 						currentVersionId: input.expectedVersionId,
 						followingAgentIds: [],
 					};
+				}
+				// After the snapshot write, so that a new Skill exists.
+				if (availability?.availableToAssistant !== undefined) {
+					await this.skills.setAssistantAvailability(
+						input.skillId,
+						availability.availableToAssistant,
+						input.target,
+						ctx,
+					);
+				}
+				if (availability?.availableToMCP !== undefined) {
+					await this.skills.setMcpAvailability(
+						input.skillId,
+						availability.availableToMCP,
+						input.target,
+						ctx,
+					);
 				}
 				results.set(input.skillId, result);
 				committed.push({

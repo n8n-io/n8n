@@ -446,7 +446,12 @@ export function generateNodesGraph(
 			const { url } = node.parameters as { url: string };
 
 			nodeItem.domain_base = getDomainBase(url);
-			nodeItem.method = node.parameters.requestMethod as string;
+
+			// Version 2 stores the method in `requestMethod`. Version 3 and later store it in `method`.
+			// A saved workflow does not keep a parameter that has its default value,
+			// thus a missing method is the default `GET`.
+			const methodParameter = node.typeVersion >= 3 ? 'method' : 'requestMethod';
+			nodeItem.method = (node.parameters[methodParameter] as string | undefined) ?? 'GET';
 		} else if (HTTP_REQUEST_AS_TOOL_NODE_TYPE === node.type) {
 			if (!nodeItem.toolSettings) nodeItem.toolSettings = {};
 

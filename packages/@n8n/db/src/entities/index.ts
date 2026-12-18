@@ -92,6 +92,7 @@ import { User, type UserKind } from './user';
 import { Variables } from './variables';
 import { WebhookEntity } from './webhook-entity';
 import {
+	type CredentialDependencyInfo,
 	WorkflowDependency,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 } from './workflow-dependency-entity';
@@ -202,6 +203,7 @@ export {
 	SharedWorkflow,
 	TagEntity,
 	User,
+	type CredentialDependencyInfo,
 	WorkflowDependency,
 	WORKFLOW_DEPENDENCY_INDEX_VERSION,
 	WorkflowEntity,

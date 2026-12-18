@@ -46,7 +46,7 @@ const fullyDefaultedDocument = {
 			subIdentity: 'jti',
 		},
 		linkByEmail: 'verified-only',
-		provision: { person: 'off' },
+		provision: { person: 'off', service: 'off' },
 		roleMapping: { mode: 'off', instanceRoleRules: [], projectRoleRules: [] },
 		missingSubIdentity: 'accept',
 	},
@@ -88,7 +88,49 @@ describe('TrustedSourceConfigSchema defaults', () => {
 		expect(identity.claimMapping).toMatchObject({ subIdentity: 'jti' });
 		expect(identity).toMatchObject({ missingSubIdentity: 'accept' });
 	});
+
+	test('a stored document without the setting provisions no service account', () => {
+		const { identity } = TrustedSourceConfigSchema.parse(trustedSourceConfigV3Fixture);
+
+		expect(identity.provision).toEqual({ person: 'off', service: 'off' });
+	});
 });
+
+describe.each([2, 3] as const)(
+	'TrustedSourceConfigSchema v%s service account provisioning',
+	(version) => {
+		const serviceJit = (identity: Record<string, unknown> = {}) => ({
+			...withIdentity({ provision: { person: 'off', service: 'jit' }, ...identity }),
+			version,
+		});
+
+		test('requires a role-mapping mode, because the role comes from the role rules', () => {
+			const result = TrustedSourceConfigSchema.safeParse(serviceJit());
+
+			expect(result.success).toBe(false);
+			expect(issuesOf(result)).toContainEqual(
+				expect.objectContaining({ path: ['identity', 'roleMapping', 'mode'] }),
+			);
+		});
+
+		test('needs no email linking, because a service account has no email', () => {
+			const result = TrustedSourceConfigSchema.safeParse(
+				serviceJit({
+					linkByEmail: 'off',
+					roleMapping: {
+						mode: 'on-provision',
+						fallbackInstanceRole: 'global:member',
+						instanceRoleRules: [],
+						projectRoleRules: [],
+					},
+				}),
+			);
+
+			expect(issuesOf(result)).toEqual([]);
+			expect(result.data?.identity.provision).toEqual({ person: 'off', service: 'jit' });
+		});
+	},
+);
 
 describe('TrustedSourceConfigSchema shape', () => {
 	test.each([
@@ -500,6 +542,41 @@ describe('claim mapping sources', () => {
 	});
 });
 
+describe('claim mapping kind', () => {
+	const withKind = (kind: unknown) =>
+		withIdentity({ claimMapping: { ...fullyDefaultedDocument.identity.claimMapping, kind } });
+
+	test.each([
+		['a claim name', 'account_kind'],
+		['an expression', "={{ $claims.machine === true ? 'service' : 'person' }}"],
+	])('keeps a kind given as %s', (_label, kind) => {
+		const parsed = TrustedSourceConfigSchema.parse(withKind(kind));
+
+		expect(parsed.identity.claimMapping).toHaveProperty('kind', kind);
+	});
+
+	test('refuses an empty kind', () => {
+		const result = TrustedSourceConfigSchema.safeParse(withKind(''));
+
+		expect(result.success).toBe(false);
+		expect(issuesOf(result)).toContainEqual(
+			expect.objectContaining({ path: ['identity', 'claimMapping', 'kind'] }),
+		);
+	});
+
+	test.each([
+		['v1', trustedSourceConfigV1Fixture],
+		['v2', trustedSourceConfigV2Fixture],
+		['v3', trustedSourceConfigV3Fixture],
+	])('adds no kind to a stored %s document', (_version, fixture) => {
+		const migrated = migrateToLatest(TrustedSourceConfigSchema.parse(fixture), {
+			managedBy: 'admin',
+		});
+
+		expect(migrated.identity.claimMapping).not.toHaveProperty('kind');
+	});
+});
+
 describe('algorithm allow-list inside authentication.algorithms', () => {
 	test.each([
 		{ name: 'none', algorithms: ['none'] },
@@ -634,7 +711,7 @@ describe('migrateToLatest', () => {
 				identity: {
 					...document.identity,
 					claimMapping: { ...document.identity.claimMapping, subIdentity: 'jti' },
-					provision: { person: mode },
+					provision: { person: mode, service: 'off' },
 					missingSubIdentity: 'accept',
 				},
 			});

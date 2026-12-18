@@ -10,6 +10,7 @@ import {
 	type CloudBrowserSessionEvent,
 } from '../cloud-browser-session-manager';
 import type { CloudBrowserSessionScope } from '../cloud-browser-session-provider';
+import { CLOUD_BROWSER_SAVED_LOGIN_LOOKUP_TIMEOUT_MS } from '../cloud-browser.constants';
 import { EventService, type PushProxy } from '@n8n/backend-services';
 
 const createBrowserTools = vi.fn();
@@ -897,6 +898,16 @@ describe('CloudBrowserSessionManager', () => {
 				expect(await manager.getLoginToSave('thread-1', 'user-1')).toEqual({
 					domain: 'github.com',
 				});
+			});
+
+			it('offers the login without a date when the saved-login lookup is slow', async () => {
+				await startSignIn();
+				provider.listSavedLoginProfiles.mockReturnValue(new Promise(() => {}));
+
+				const loginToSave = manager.getLoginToSave('thread-1', 'user-1');
+				await vi.advanceTimersByTimeAsync(CLOUD_BROWSER_SAVED_LOGIN_LOOKUP_TIMEOUT_MS);
+
+				expect(await loginToSave).toEqual({ domain: 'github.com' });
 			});
 
 			it.each([

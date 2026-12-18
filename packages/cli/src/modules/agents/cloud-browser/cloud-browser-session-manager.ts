@@ -7,6 +7,7 @@ import { Service } from '@n8n/di';
 import { BaseError, UserError } from '@n8n/errors';
 import type { BrowserToolkit, ConnectionState, SecretsBuffer } from '@n8n/mcp-browser';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 
 import { AiGatewayCloudBrowserSessionProvider } from './ai-gateway-cloud-browser-session-provider';
 import { registrableDomainOf } from './registrable-domain';
@@ -18,6 +19,7 @@ import type {
 	CloudBrowserSessionScope,
 } from './cloud-browser-session-provider';
 import {
+	CLOUD_BROWSER_SAVED_LOGIN_LOOKUP_TIMEOUT_MS,
 	CLOUD_BROWSER_SESSION_IDLE_TIMEOUT_MS,
 	CLOUD_BROWSER_USER_CONTROL_TIMEOUT_MS,
 } from './cloud-browser.constants';
@@ -380,7 +382,7 @@ export class CloudBrowserSessionManager {
 		const domain = connected.loginProfile?.domain;
 		if (!domain) return undefined;
 		// A save replaces the user's saved login for the site, so the user is told before they save.
-		const savedLogin = await this.findSavedLogin(threadId, userId, domain);
+		const savedLogin = await this.findSavedLoginWithTimeout(threadId, userId, domain);
 		if (
 			this.sessions.get(threadId) !== connected ||
 			!(await this.canSaveLogin(connected, userId))
@@ -388,6 +390,26 @@ export class CloudBrowserSessionManager {
 			return undefined;
 		}
 		return { domain, ...(savedLogin?.savedAt && { replacesSavedLoginFrom: savedLogin.savedAt }) };
+	}
+
+	/**
+	 * Like `findSavedLogin`, but stops waiting after a short time, so a slow lookup removes only
+	 * the date from the save offer, not the offer.
+	 */
+	private async findSavedLoginWithTimeout(threadId: string, userId: string, domain: string) {
+		try {
+			return await withTimeout(
+				this.findSavedLogin(threadId, userId, domain),
+				CLOUD_BROWSER_SAVED_LOGIN_LOOKUP_TIMEOUT_MS,
+				() => new Error('Timed out while finding the saved cloud browser login'),
+			);
+		} catch (error) {
+			this.logger.warn('Offering the login to save without the date of the saved login', {
+				threadId,
+				...safeErrorDetails(error),
+			});
+			return undefined;
+		}
 	}
 
 	/**

@@ -13,7 +13,7 @@ const i18n = useI18n();
 	>
 		<N8nBadge
 			variant="subtle"
-			size="xsmall"
+			size="xxsmall"
 			tabindex="0"
 			:class="$style.badge"
 			data-test-id="instance-policy-badge"
