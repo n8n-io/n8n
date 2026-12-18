@@ -430,7 +430,12 @@ export class SimulationSessionService {
 		if (this.wasReset(owner, seenReset)) return undefined;
 		// A session without a world keeps the reason of the turn that lost the world, if any.
 		if (worldless) return worldless.lostWorld;
-		if (!(await this.keepsWorldState(this.backendFor(choice)))) return undefined;
+		// Only a world with state is saved. A saved world that this main could not restore held
+		// state, also when the backend of this main keeps no state now, as a Gym that did not load.
+		const savedWorldLost = restored?.lost === 'world_restore_failed';
+		if (!savedWorldLost && !(await this.keepsWorldState(this.backendFor(choice)))) {
+			return undefined;
+		}
 		const reason = restored?.lost ?? 'world_missing';
 		this.logger.info('[SafeTesting] A test chat lost its world and starts a new one', {
 			agentId: owner.agentId,
