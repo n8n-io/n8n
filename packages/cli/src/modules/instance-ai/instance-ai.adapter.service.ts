@@ -2786,6 +2786,8 @@ export class InstanceAiAdapterService {
 						},
 					},
 					userId: user.id,
+					// A trigger-mode run still has a person behind it. `userId` alone shows only for manual modes.
+					triggerUserId: user.id,
 					pushRef,
 					// The agent awaits this run's result and prunes its pins afterwards, so
 					// a worker must not park a trigger-mode run at shutdown.
@@ -3710,6 +3712,8 @@ export class InstanceAiAdapterService {
 							type: prop.type,
 							required: prop.required ?? false,
 							description: prop.description,
+							...(prop.typeOptions?.password === true && { password: true }),
+							...(prop.typeOptions?.redactJsonLeaves === true && { redactJsonLeaves: true }),
 						}),
 					);
 				} catch {

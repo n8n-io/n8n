@@ -270,7 +270,9 @@ export {
 export {
 	policyViolationSchema,
 	type PolicyViolation,
+	type PolicyViolationManagedBy,
 	POLICY_VIOLATION_KIND,
+	POLICY_VIOLATION_MANAGED_BY,
 	POLICY_VIOLATION_SUBJECT_TYPE,
 } from './schemas/policy-violation.schema';
 export { publicApiUploadedFileSchema } from './schemas/public-api-uploaded-file.schema';
@@ -1283,9 +1285,15 @@ export {
 
 export {
 	AGENT_SAFE_TESTING_FLAG,
+	AGENT_SAFE_TESTING_TEST_VARIANT,
+	AGENT_TEST_CHAT_SIMULATOR_FLAG,
+	testChatSimulatorSchema,
+	type TestChatSimulator,
 	toolCallRouteSchema,
 	toolCallReasonSchema,
 	toolCallEvidenceSchema,
+	TOOL_CALL_FALLBACK_REASONS,
+	toolCallFallbackReasonSchema,
 	toolCallSimulationSchema,
 	agentChatModeSchema,
 	type AgentChatMode,
@@ -1301,6 +1309,7 @@ export type {
 	ToolCallRoute,
 	ToolCallReason,
 	ToolCallEvidence,
+	ToolCallFallbackReason,
 	ToolCallSimulation,
 	ToolTestability,
 	ToolTestKind,
@@ -1312,3 +1321,5 @@ export type {
 	AgentTestRunCommitActionResult,
 	AgentTestRunCommitResponse,
 } from './schemas/agent-safe-testing.schema';
+
+export type { ExecutionAgentRun, ExecutionRunBy } from './execution-agent-run';

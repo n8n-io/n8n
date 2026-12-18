@@ -46,6 +46,32 @@ describe('McpServerPublishButton', () => {
 		}
 	});
 
+	it.each([
+		{ state: neverPublished, canPublish: true, publishing: false, revert: false, unpublish: false },
+		{ state: upToDate, canPublish: true, publishing: false, revert: false, unpublish: true },
+		{ state: pendingChanges, canPublish: true, publishing: false, revert: true, unpublish: true },
+		{
+			state: pendingChanges,
+			canPublish: false,
+			publishing: false,
+			revert: false,
+			unpublish: false,
+		},
+		{ state: pendingChanges, canPublish: true, publishing: true, revert: false, unpublish: false },
+	])(
+		'offers the applicable publish actions for case %#',
+		async ({ state, canPublish, publishing, revert, unpublish }) => {
+			renderComponent({ props: { publishState: state, canPublish, publishing } });
+
+			await userEvent.click(screen.getByRole('button', { name: 'Publish options' }));
+
+			const revertItem = await screen.findByRole('menuitem', { name: 'Revert changes' });
+			const unpublishItem = screen.getByRole('menuitem', { name: 'Unpublish' });
+			expect(revertItem.hasAttribute('data-disabled')).toBe(!revert);
+			expect(unpublishItem.hasAttribute('data-disabled')).toBe(!unpublish);
+		},
+	);
+
 	it('emits publish on a click on the button', async () => {
 		const { emitted } = renderComponent({
 			props: { publishState: pendingChanges, canPublish: true },

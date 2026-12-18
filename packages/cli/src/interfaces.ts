@@ -1,3 +1,4 @@
+import type { ExecutionRunBy } from '@n8n/api-types';
 import type {
 	ICredentialsBase,
 	IExecutionBase,
@@ -132,6 +133,10 @@ export interface IExecutionFlattedResponse extends IExecutionFlatted {
 	retryOf?: string;
 	/** See {@link IExecutionResponse.dataTooLargeToDisplay}. When true, `data` is empty. */
 	dataTooLargeToDisplay?: boolean;
+	/** Who started this execution. Absent when n8n does not know. */
+	runBy?: ExecutionRunBy;
+	/** The account that started this execution. The controller replaces it with `runBy`. */
+	startedById?: string | null;
 }
 
 export interface IExecutionsListResponse {
