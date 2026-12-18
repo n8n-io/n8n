@@ -7,14 +7,10 @@ import { getTokenRequestClient, hasAccessToken, TOKEN_REQUEST_TIMEOUT } from './
 const CLIENT_ID = /^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/;
 
 /**
- * Gets a token of the Azure managed identity of the host that runs n8n.
- *
- * The identity belongs to the n8n instance, not to a user. Each user who can save a
- * credential that calls this function can sign in as that identity, so the owner of
- * the instance must turn it on with `N8N_AZURE_MANAGED_IDENTITY_ACCESS_ENABLED`.
- *
- * `clientId` selects a user-assigned identity. Without it, the host uses its
- * system-assigned identity.
+ * Gets a token of the Azure managed identity of the host that runs n8n. The identity belongs
+ * to the instance, not to a user: each user who can save a credential that calls this function
+ * can sign in as it. Thus the owner must turn it on with `N8N_AZURE_MANAGED_IDENTITY_ACCESS_ENABLED`.
+ * `clientId` selects a user-assigned identity. Without it, the host uses its system-assigned one.
  */
 export async function getAzureManagedIdentityToken(
 	resource: string,
@@ -26,9 +22,8 @@ export async function getAzureManagedIdentityToken(
 		);
 	}
 
-	// ponytail: only the identity endpoint of Azure App Service and Azure Container Apps.
-	// A virtual machine (instance metadata address) and AKS (token file) have other
-	// sources. Use `@azure/identity` when those hosts are necessary.
+	// ponytail: only the identity endpoint of Azure App Service and Azure Container Apps. A virtual
+	// machine and AKS have other sources: use `@azure/identity` when those hosts are necessary.
 	const endpoint = process.env.IDENTITY_ENDPOINT;
 	const header = process.env.IDENTITY_HEADER;
 	if (!endpoint || !header) {

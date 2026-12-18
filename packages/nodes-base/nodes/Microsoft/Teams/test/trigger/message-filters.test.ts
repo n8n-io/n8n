@@ -741,7 +741,13 @@ describe('message filters', () => {
 		describe('retry of a failed read', () => {
 			it.each([
 				['Service Principal', 'an undeclared wait', SERVICE_PRINCIPAL_AUTH, throttled(), 1000],
-				['Service Principal', 'a short declared wait', SERVICE_PRINCIPAL_AUTH, throttled(1000), 1000],
+				[
+					'Service Principal',
+					'a short declared wait',
+					SERVICE_PRINCIPAL_AUTH,
+					throttled(1000),
+					1000,
+				],
 				['Agent ID', 'an undeclared wait', AGENT_ID_AUTH, throttled(), 1000],
 			])(
 				'waits but does not read again under %s after %s, then keeps reading',
