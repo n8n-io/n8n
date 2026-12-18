@@ -28,10 +28,23 @@ const statusError = (status: number) =>
 
 const QUOTA_BODY = { error: { code: 'insufficient_quota', type: 'insufficient_quota' } };
 const RATE_LIMIT_BODY = { error: { code: 'rate_limit_exceeded', type: 'requests' } };
+const ANTHROPIC_NO_CREDITS_BODY = {
+	type: 'error',
+	error: {
+		type: 'invalid_request_error',
+		message:
+			'Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.',
+	},
+};
+const BAD_REQUEST_BODY = {
+	type: 'error',
+	error: { type: 'invalid_request_error', message: 'max_tokens: Field required' },
+};
 
-/** A 429 error as the request helpers throw it: the response body is in the cause. */
-const error429 = (data: unknown) =>
-	Object.assign(statusError(429), { cause: { response: { status: 429, data } } });
+/** An error as the request helpers throw it: the response body is in the cause. */
+const errorWithBody = (status: number, data: unknown) =>
+	Object.assign(statusError(status), { cause: { response: { status, data } } });
+const error429 = (data: unknown) => errorWithBody(429, data);
 
 function setup({
 	slot = { id: 'own-1', name: 'My OpenAI', __aiGatewayFallback: true },
@@ -104,6 +117,7 @@ describe('addGatewayCreditsBackup: request helpers', () => {
 			'status 429 with no credits left in a legacy error',
 			{ statusCode: 429, error: QUOTA_BODY, message: '429' },
 		],
+		['status 400 with a low credit balance', errorWithBody(400, ANTHROPIC_NO_CREDITS_BODY)],
 	])('sends the request again to the Gateway after %s', async (_, error) => {
 		const { request, httpRequestWithAuthentication, context } = setup();
 		httpRequestWithAuthentication
@@ -161,6 +175,7 @@ describe('addGatewayCreditsBackup: request helpers', () => {
 		['a server error', statusError(500)],
 		['a rate limit', error429(RATE_LIMIT_BODY)],
 		['a 429 without a body', statusError(429)],
+		['a bad request', errorWithBody(400, BAD_REQUEST_BODY)],
 		['a policy refusal', Object.assign(statusError(403), { isPolicyRefusal: true })],
 	])('does not use the Gateway for %s', async (_, error) => {
 		const { request, httpRequestWithAuthentication, context } = setup();
@@ -353,14 +368,30 @@ describe('addGatewayCreditsBackup: withGatewayCreditsBackup', () => {
 		expect(context.markUsed).toHaveBeenCalledTimes(1);
 	});
 
-	it('returns the own response of a rate limit, with its body', async () => {
+	it('sends the request again to the Gateway after status 400 with a low credit balance', async () => {
 		const { helpers, context } = setup();
-		const fetchFn = fetchMock().mockResolvedValue(response(429, RATE_LIMIT_BODY));
+		const fetchFn = fetchMock()
+			.mockResolvedValueOnce(response(400, ANTHROPIC_NO_CREDITS_BODY))
+			.mockResolvedValue(response(200));
 
 		const result = await helpers.withGatewayCreditsBackup('openAiApi', fetchFn)(...ownRequest);
 
-		expect(result.status).toBe(429);
-		await expect(result.json()).resolves.toEqual(RATE_LIMIT_BODY);
+		expect(result.status).toBe(200);
+		expect(fetchFn.mock.calls[1][0]).toBe(`${GATEWAY_URL}/chat/completions`);
+		expect(context.markUsed).toHaveBeenCalledTimes(1);
+	});
+
+	it.each([
+		['a rate limit', 429, RATE_LIMIT_BODY],
+		['a bad request', 400, BAD_REQUEST_BODY],
+	])('returns the own response of %s, with its body', async (_, status, body) => {
+		const { helpers, context } = setup();
+		const fetchFn = fetchMock().mockResolvedValue(response(status, body));
+
+		const result = await helpers.withGatewayCreditsBackup('openAiApi', fetchFn)(...ownRequest);
+
+		expect(result.status).toBe(status);
+		await expect(result.json()).resolves.toEqual(body);
 		expect(fetchFn).toHaveBeenCalledTimes(1);
 		expect(context.getGatewayCredentials).not.toHaveBeenCalled();
 	});

@@ -2,9 +2,10 @@
  * Gateway credits as a backup for the user's own credential.
  *
  * A credential slot with `__aiGatewayFallback: true` opts in. When a request with the own
- * credential fails with status 401, 402 or 403, or with status 429 and the error code
- * `insufficient_quota`, the same request goes again to the Gateway, with Gateway credits. Other
- * 429 errors are rate limits, so the retries of the node and of the SDK stay in control.
+ * credential fails with status 401, 402 or 403, or with an error that shows that no credits are
+ * left (see `NO_CREDITS_ERRORS`), the same request goes again to the Gateway, with Gateway
+ * credits. Other 429 errors are rate limits, so the retries of the node and of the SDK stay in
+ * control.
  * Only the failed request goes again. The node does not run again, so no item runs twice.
  *
  * After one request goes to the Gateway, the next requests of the same node run go to the
@@ -37,8 +38,22 @@ import { toHttpRequestOptions, toLegacyRequestOptions } from './request-target';
 /** Status codes that show that the own credential cannot serve the request. */
 const BACKUP_STATUS_CODES = new Set([401, 402, 403]);
 
-/** A 429 error is a backup error only with one of these codes. Other 429 errors are rate limits. */
-const NO_CREDITS_ERROR_CODES = new Set(['insufficient_quota']);
+/**
+ * Errors that show that the account of the own credential has no credits left, by status code.
+ * Other errors with these status codes are rate limits (429) or bad requests (400).
+ */
+const NO_CREDITS_ERRORS: ReadonlyMap<number, (error: Record<string, unknown>) => boolean> = new Map(
+	[
+		// OpenAI
+		[429, (error) => [error.code, error.type].includes('insufficient_quota')],
+		// Anthropic has no specific error type for this, only the message.
+		[
+			400,
+			(error) =>
+				typeof error.message === 'string' && /credit balance is too low/i.test(error.message),
+		],
+	],
+);
 
 /** A shorter value is not a secret, and replacing it could change other parts of a header. */
 const MIN_SECRET_LENGTH = 8;
@@ -148,25 +163,30 @@ function parseJson(value: string): unknown {
 	}
 }
 
-/** Whether an error or a response body has an error code that shows that no credits are left. */
-export function hasNoCreditsErrorCode(value: unknown, depth = 0): boolean {
+/** Whether an error or a response body, or an error in them, matches. */
+function hasMatchingError(
+	value: unknown,
+	matches: (error: Record<string, unknown>) => boolean,
+	depth = 0,
+): boolean {
 	if (depth > 5) return false;
 	if (typeof value === 'string') {
-		return value.trimStart().startsWith('{') && hasNoCreditsErrorCode(parseJson(value), depth + 1);
+		return (
+			value.trimStart().startsWith('{') && hasMatchingError(parseJson(value), matches, depth + 1)
+		);
 	}
 	if (!isRecord(value)) return false;
-	if ([value.code, value.type].some((code) => NO_CREDITS_ERROR_CODES.has(String(code)))) {
-		return true;
-	}
+	if (matches(value)) return true;
 	return ['cause', 'error', 'response', 'data', 'body'].some((key) =>
-		hasNoCreditsErrorCode(value[key], depth + 1),
+		hasMatchingError(value[key], matches, depth + 1),
 	);
 }
 
 function isBackupStatus(status: number | undefined, details: () => unknown): boolean {
 	if (status === undefined) return false;
 	if (BACKUP_STATUS_CODES.has(status)) return true;
-	return status === 429 && hasNoCreditsErrorCode(details());
+	const isNoCreditsError = NO_CREDITS_ERRORS.get(status);
+	return !!isNoCreditsError && hasMatchingError(details(), isNoCreditsError);
 }
 
 /** Whether the error shows that the own credential cannot serve the request. */
@@ -177,7 +197,7 @@ export function isBackupError(error: unknown): boolean {
 
 /** Whether the fetch response shows that the own credential cannot serve the request. */
 async function isBackupResponse(response: Response): Promise<boolean> {
-	if (response.status !== 429) return BACKUP_STATUS_CODES.has(response.status);
+	if (!NO_CREDITS_ERRORS.has(response.status)) return BACKUP_STATUS_CODES.has(response.status);
 	const body = await response
 		.clone()
 		.text()
