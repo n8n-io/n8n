@@ -4,6 +4,7 @@ import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import FormData from 'form-data';
 import nock from 'nock';
 
 import { configureGlobalAxiosDefaults } from '../config';
@@ -171,6 +172,35 @@ describe('invokeAxios', () => {
 				url: server.url,
 				method: 'POST',
 				data: stream,
+				maxBodyLength: Infinity,
+				httpAgent: agent,
+			});
+			await vi.waitFor(() => expect(stream.destroyed).toBe(true));
+
+			expect(response.data).toEqual({ ok: true });
+			expect(stream.readableEnded).toBe(false);
+			expect(fileHandle.fd).toBe(-1);
+		});
+
+		it('should destroy the stream of a multipart body when the server answers and drops the connection before the upload ends', async () => {
+			const { fileHandle, stream } = await openUpload();
+			const formData = new FormData();
+			formData.append('name', 'n8n');
+			formData.append('file', stream, { filename: 'upload.bin' });
+			server = await startServer((req, res) => {
+				res.end('{"ok":true}');
+				let received = 0;
+				req.on('data', (chunk: Buffer) => {
+					received += chunk.length;
+					if (received >= 1024 * 1024) req.socket.destroy();
+				});
+			});
+
+			const response = await invokeAxios({
+				url: server.url,
+				method: 'POST',
+				data: formData,
+				headers: formData.getHeaders(),
 				maxBodyLength: Infinity,
 				httpAgent: agent,
 			});
