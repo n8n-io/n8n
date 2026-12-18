@@ -45,6 +45,7 @@ export class AgentRunAttributionService {
 			agentId: agent.id,
 			projectId: agent.projectId,
 			name: agent.name,
+			personalisation: agent.personalisation,
 			// An instance agent has no project, so no page to open.
 			canOpen:
 				agent.projectId !== null &&
@@ -85,6 +86,7 @@ export class AgentRunAttributionService {
 					agentId: agent.id,
 					projectId: agent.projectId,
 					name: agent.name,
+					personalisation: agent.personalisation,
 					canOpen: agent.projectId !== null && openableProjects.has(agent.projectId),
 				},
 			]),

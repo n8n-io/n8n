@@ -11,6 +11,7 @@ import WorkflowExecutionsPreview from './WorkflowExecutionsPreview.vue';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
+import { DEFAULT_AGENT_PERSONALISATION } from '@n8n/api-types';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
@@ -962,6 +963,7 @@ describe('WorkflowExecutionsPreview.vue', () => {
 				projectId: 'project-1',
 				name: 'Support Agent',
 				canOpen: true,
+				personalisation: DEFAULT_AGENT_PERSONALISATION,
 			});
 
 			const { getByTestId } = renderComponent({ props: { execution: executionData } });
@@ -981,6 +983,7 @@ describe('WorkflowExecutionsPreview.vue', () => {
 				projectId: 'project-1',
 				name: 'Support Agent',
 				canOpen: false,
+				personalisation: DEFAULT_AGENT_PERSONALISATION,
 			});
 
 			const { getByTestId } = renderComponent({ props: { execution: executionData } });
@@ -1009,6 +1012,7 @@ describe('WorkflowExecutionsPreview.vue', () => {
 					projectId: 'project-1',
 					name: 'Support Agent',
 					canOpen: false,
+					personalisation: DEFAULT_AGENT_PERSONALISATION,
 				},
 				'Started by Support Agent for Alice Ng',
 			],

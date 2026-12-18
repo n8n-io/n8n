@@ -22,6 +22,11 @@ const renderComponent = createComponentRenderer(ExecutionRunBy, {
 	global: { plugins: [router], stubs: { RouterLink } },
 });
 
+const supportIcon = {
+	icon: 'headset',
+	gradient: { from: '#1E88E5', to: '#8E24AA', angle: 200, fromStop: 10, toStop: 90 },
+};
+
 const agent = (canOpen: boolean): Extract<RunBy, { kind: 'agent' }> => ({
 	kind: 'agent',
 	agent: {
@@ -30,6 +35,7 @@ const agent = (canOpen: boolean): Extract<RunBy, { kind: 'agent' }> => ({
 		projectId: 'project-1',
 		name: 'Support Agent',
 		canOpen,
+		personalisation: supportIcon,
 	},
 });
 const deletedAgent: RunBy = { kind: 'agent', agent: { status: 'deleted' } };
@@ -40,7 +46,14 @@ const deletedAccount: RunBy = { kind: 'deleted' };
 // The server never lets a viewer open an instance agent, but the route needs a project.
 const instanceAgent: RunBy = {
 	kind: 'agent',
-	agent: { status: 'found', agentId: 'builder', projectId: null, name: 'Builder', canOpen: true },
+	agent: {
+		status: 'found',
+		agentId: 'builder',
+		projectId: null,
+		name: 'Builder',
+		canOpen: true,
+		personalisation: supportIcon,
+	},
 };
 
 describe('ExecutionRunBy', () => {
@@ -158,5 +171,30 @@ describe('ExecutionRunBy', () => {
 				'Started by Support Agent for Alice Ng',
 			);
 		});
+	});
+
+	describe('agent icon', () => {
+		it.each(['sentence', 'name', 'avatar'] as const)(
+			'shows the icon and gradient of the agent in the %s variant',
+			(variant) => {
+				const { getByTestId } = renderComponent({ props: { runBy: agent(false), variant } });
+
+				const tile = getByTestId('execution-run-by-agent-icon');
+				expect(tile.style.getPropertyValue('--agent-personalisation-gradient-from')).toBe(
+					'#1E88E5',
+				);
+				expect(tile.style.getPropertyValue('--agent-personalisation-gradient-to')).toBe('#8E24AA');
+				expect(tile).toHaveStyle({ width: '20px', height: '20px' });
+			},
+		);
+
+		it.each(['sentence', 'name', 'avatar'] as const)(
+			'shows no agent gradient for a deleted agent in the %s variant',
+			(variant) => {
+				const { queryByTestId } = renderComponent({ props: { runBy: deletedAgent, variant } });
+
+				expect(queryByTestId('execution-run-by-agent-icon')).not.toBeInTheDocument();
+			},
+		);
 	});
 });

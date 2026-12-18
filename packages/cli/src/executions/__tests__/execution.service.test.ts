@@ -1,4 +1,4 @@
-import { DeleteExecutionsDto } from '@n8n/api-types';
+import { DEFAULT_AGENT_PERSONALISATION, DeleteExecutionsDto } from '@n8n/api-types';
 import type { ModuleName, ModuleRegistry } from '@n8n/backend-common';
 import {
 	type EventService,
@@ -127,6 +127,7 @@ describe('ExecutionService', () => {
 				projectId: 'project-1',
 				name: 'Support Agent',
 				canOpen: true,
+				personalisation: DEFAULT_AGENT_PERSONALISATION,
 			};
 			agentRunAttribution.resolve.mockResolvedValue(agentRun);
 			const req = mock<ExecutionRequest.GetOne>({ params: { id: '123' }, query: {} });

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/unbound-method -- mock-based tests intentionally reference unbound methods */
-import type { AgentIntegrationConfig } from '@n8n/api-types';
+import { DEFAULT_AGENT_PERSONALISATION, type AgentIntegrationConfig } from '@n8n/api-types';
 import {
 	AgentTagMapping,
 	LIKE_ESCAPE_CLAUSE,
@@ -71,6 +71,11 @@ describe('AgentRepository', () => {
 	});
 
 	describe('findNameAndProject', () => {
+		const supportIcon = {
+			icon: 'headset',
+			gradient: { from: '#1E88E5', to: '#8E24AA', angle: 200, fromStop: 10, toStop: 90 },
+		};
+
 		it.each([
 			['its id', { id: 'instance-agent' }],
 			['its service account', { identityId: 'account-1' }],
@@ -78,28 +83,64 @@ describe('AgentRepository', () => {
 			'reads an agent of any scope by %s, so an instance agent has no project',
 			async (_case, by) => {
 				vi.spyOn(repository, 'findOne').mockResolvedValue(
-					mock<Agent>({ id: 'instance-agent', name: 'Builder', projectId: null }),
+					Object.assign(new Agent(), {
+						id: 'instance-agent',
+						name: 'Builder',
+						projectId: null,
+						schema: null,
+					}),
 				);
 
 				const result = await repository.findNameAndProject(by);
 
 				expect(repository.findOne).toHaveBeenCalledWith({
-					select: { id: true, name: true, projectId: true },
+					select: ['id', 'name', 'projectId', 'schema'],
 					where: by,
 				});
-				expect(result).toEqual({ id: 'instance-agent', name: 'Builder', projectId: null });
+				expect(result).toEqual({
+					id: 'instance-agent',
+					name: 'Builder',
+					projectId: null,
+					personalisation: DEFAULT_AGENT_PERSONALISATION,
+				});
 			},
 		);
 
-		it('returns the project of a project agent', async () => {
+		it('returns the project and the icon and gradient of a project agent', async () => {
 			vi.spyOn(repository, 'findOne').mockResolvedValue(
-				mock<Agent>({ id: 'agent-1', name: 'Support Agent', projectId: 'project-1' }),
+				Object.assign(new Agent(), {
+					id: 'agent-1',
+					name: 'Support Agent',
+					projectId: 'project-1',
+					schema: { name: 'Support Agent', personalisation: supportIcon } as Agent['schema'],
+				}),
 			);
 
 			await expect(repository.findNameAndProject({ id: 'agent-1' })).resolves.toEqual({
 				id: 'agent-1',
 				name: 'Support Agent',
 				projectId: 'project-1',
+				personalisation: supportIcon,
+			});
+		});
+
+		it('returns the default gradient for a stored gradient that is not valid', async () => {
+			vi.spyOn(repository, 'findOne').mockResolvedValue(
+				Object.assign(new Agent(), {
+					id: 'agent-1',
+					name: 'Support Agent',
+					projectId: 'project-1',
+					schema: {
+						personalisation: { icon: 'headset', gradient: { from: 'red', to: '#8E24AA' } },
+					} as unknown as Agent['schema'],
+				}),
+			);
+
+			const result = await repository.findNameAndProject({ id: 'agent-1' });
+
+			expect(result?.personalisation).toEqual({
+				icon: 'headset',
+				gradient: DEFAULT_AGENT_PERSONALISATION.gradient,
 			});
 		});
 
@@ -107,6 +148,38 @@ describe('AgentRepository', () => {
 			vi.spyOn(repository, 'findOne').mockResolvedValue(null);
 
 			await expect(repository.findNameAndProject({ identityId: 'gone' })).resolves.toBeNull();
+		});
+	});
+
+	describe('findNamesAndProjectsByIdentityIds', () => {
+		it('returns the icon and gradient of each agent with its account', async () => {
+			const personalisation = {
+				icon: 'headset',
+				gradient: { from: '#1E88E5', to: '#8E24AA', angle: 200, fromStop: 10, toStop: 90 },
+			};
+			vi.spyOn(repository, 'find').mockResolvedValue([
+				Object.assign(new Agent(), {
+					identityId: 'account-1',
+					id: 'agent-1',
+					name: 'Support Agent',
+					projectId: 'project-1',
+					schema: { personalisation } as Agent['schema'],
+				}),
+			]);
+
+			await expect(repository.findNamesAndProjectsByIdentityIds(['account-1'])).resolves.toEqual([
+				{
+					identityId: 'account-1',
+					id: 'agent-1',
+					name: 'Support Agent',
+					projectId: 'project-1',
+					personalisation,
+				},
+			]);
+			expect(repository.find).toHaveBeenCalledWith({
+				select: ['identityId', 'id', 'name', 'projectId', 'schema'],
+				where: { identityId: In(['account-1']) },
+			});
 		});
 	});
 

@@ -1,4 +1,4 @@
-import type { ExecutionRunBy } from '@n8n/api-types';
+import { DEFAULT_AGENT_PERSONALISATION, type ExecutionRunBy } from '@n8n/api-types';
 import type { ExecutionSummaries, PersonRepository, ServiceAccountRepository, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { ExecutionSummary } from 'n8n-workflow';
@@ -244,6 +244,7 @@ describe('ExecutionListService', () => {
 			projectId: 'project-1',
 			name: 'Support Agent',
 			canOpen: true,
+			personalisation: DEFAULT_AGENT_PERSONALISATION,
 		};
 
 		it('names an agent, a person, a service account and a deleted account, with one lookup each', async () => {
