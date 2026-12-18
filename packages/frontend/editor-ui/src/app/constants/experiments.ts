@@ -1,4 +1,6 @@
 import {
+	AGENT_SAFE_TESTING_FLAG,
+	AGENT_SAFE_TESTING_TEST_VARIANT,
 	AGENTS_N8N_CHAT_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG,
 	CUSTOM_MCP_SERVERS_FLAG_VARIANT,
@@ -225,6 +227,12 @@ export const MCP_PREFERENCES_ENTRY_POINTS_EXPERIMENT = createExperiment(
 
 export const AGENTS_INVOCATION_STEP_EXPERIMENT = createExperiment('153_agents_invocation_step');
 
+/** A/B test. The `test` arm runs agent test chats safely: sends and changes are held. */
+export const AGENT_SAFE_TESTING_EXPERIMENT = createExperiment(AGENT_SAFE_TESTING_FLAG, {
+	control: 'control',
+	test: AGENT_SAFE_TESTING_TEST_VARIANT,
+});
+
 export const AGENT_TEST_SCENARIOS_EXPERIMENT = createExperiment('156_agent_test_scenarios');
 
 /** Boolean flag. Shows the new model picker in the agent builder. */
@@ -298,6 +306,18 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
 );
 // EOF Experiment cleanup
 
+// Experiment cleanup (171_gateway_credits_adoption_nudges)
+export const GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT = createExperiment(
+	'171_gateway_credits_adoption_nudges',
+);
+// EOF Experiment cleanup
+
+// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+export const TRIGGER_PICKER_SCHEDULE_FIRST_EXPERIMENT = createExperiment(
+	'167_trigger_picker_schedule_first',
+);
+// EOF Experiment cleanup
+
 /**
  * With the flag on, the editor loads node types only through the local SQLite data worker
  * (`@/app/workers`). For local development only. Turn it on with one of these, then reload:
@@ -306,7 +326,16 @@ export const UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT = createExperiment(
  */
 export const FRONTEND_DATA_WORKER_EXPERIMENT = createExperiment('163_frontend_data_worker');
 
+// Experiment cleanup (169_clarify_publishing)
+export const CLARIFY_PUBLISHING_EXPERIMENT = createExperiment('169_clarify_publishing', {
+	control: 'control',
+	variantA: 'variant-a',
+	variantB: 'variant-b',
+});
+// EOF Experiment cleanup
+
 export const EXPERIMENTS_TO_TRACK = [
+	GATEWAY_CREDITS_ADOPTION_NUDGES_EXPERIMENT.name,
 	GATEWAY_CREDITS_TOP_UP_NUDGES_EXPERIMENT.name,
 	AGENT_BUILDER_FULL_WIDTH_AI_PANEL_EXPERIMENT.name,
 	AGENT_TRIGGER_REDESIGN_EXPERIMENT.name,
@@ -361,10 +390,17 @@ export const EXPERIMENTS_TO_TRACK = [
 	AGENTS_N8N_CHAT_EXPERIMENT.name,
 	QUICKJS_EXPRESSION_SHADOW_EXPERIMENT.name,
 	AGENTS_INVOCATION_STEP_EXPERIMENT.name,
+	AGENT_SAFE_TESTING_EXPERIMENT.name,
 	AGENT_TEST_SCENARIOS_EXPERIMENT.name,
 	AGENT_MODEL_PICKER_EXPERIMENT.name,
 	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
 	UNPUBLISHED_WORKFLOWS_REMINDER_EXPERIMENT.name,
 	// EOF Experiment cleanup
+	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+	TRIGGER_PICKER_SCHEDULE_FIRST_EXPERIMENT.name,
+	// EOF Experiment cleanup
 	FRONTEND_DATA_WORKER_EXPERIMENT.name,
+	// Experiment cleanup (169_clarify_publishing)
+	CLARIFY_PUBLISHING_EXPERIMENT.name,
+	// EOF Experiment cleanup
 ];

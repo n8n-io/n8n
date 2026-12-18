@@ -462,8 +462,11 @@ export function generateNodesGraph(
 			nodeItem.toolSettings.headers_from_model_only = false;
 			nodeItem.toolSettings.body_from_model_only = false;
 
-			const toolUrl = (node.parameters?.url as string) ?? '';
-			nodeItem.toolSettings.placeholders += countPlaceholders(toolUrl);
+			const toolUrl =
+				(node.parameters?.baseUrl as string) || (node.parameters?.url as string) || '';
+			const toolPath = (node.parameters?.path as string) ?? '';
+			nodeItem.toolSettings.placeholders +=
+				countPlaceholders(toolUrl) + countPlaceholders(toolPath);
 
 			const authType = (node.parameters?.authentication as string) ?? '';
 

@@ -1106,6 +1106,7 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — sub-a
 				id: 'openai/gpt-4o-mini',
 				apiKey: 'low-key',
 				baseURL: 'https://low.example/v1',
+				modelUsageCredential: { id: 'low-cred' },
 			},
 			medium: {
 				id: 'google-vertex/gemini-3-flash-preview',
@@ -1114,10 +1115,12 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — sub-a
 				location: 'europe-west1',
 				clientEmail: 'agent@example.test',
 				privateKey: 'private-key',
+				modelUsageCredential: { id: 'vertex-cred' },
 			},
 			high: {
 				id: 'anthropic/claude-sonnet-5-5',
 				apiKey: 'high-key',
+				modelUsageCredential: { id: 'high-cred' },
 			},
 		});
 	});
@@ -1565,7 +1568,11 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 			Container.set(AgentPlanService, mock<AgentPlanService>());
 
 			const backgroundRunner = mock<SubAgentBackgroundRunner>();
-			backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+			backgroundRunner.spawn.mockResolvedValue({
+				status: 'started',
+				jobId: 'job-1',
+				childThreadId: 'job-thread-1',
+			});
 			Container.set(SubAgentBackgroundRunner, backgroundRunner);
 
 			try {
@@ -1688,7 +1695,11 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 			handle,
 		});
 		const backgroundRunner = mock<SubAgentBackgroundRunner>();
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		Container.set(SubAgentBackgroundRunner, backgroundRunner);
 		const service = makeReconstructionService({
 			agentSandboxRuntimeService: mock<AgentSandboxRuntimeService>({ isEnabled: () => true }),
@@ -1747,7 +1758,11 @@ describe('AgentRuntimeReconstructionService.reconstructFromAgentEntity — backg
 		Container.get(AgentsConfig).backgroundTasksEnabled = true;
 		const principalHash = hashAgentSandboxPrincipal({ type: 'n8n-user', userId: 'user-1' });
 		const backgroundRunner = mock<SubAgentBackgroundRunner>();
-		backgroundRunner.spawn.mockResolvedValue({ status: 'started', jobId: 'job-1' });
+		backgroundRunner.spawn.mockResolvedValue({
+			status: 'started',
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		});
 		Container.set(SubAgentBackgroundRunner, backgroundRunner);
 		const service = makeReconstructionService();
 

@@ -2172,7 +2172,7 @@ describe('SkillSourceController', () => {
 			await stop(editor, plain, 404);
 		});
 
-		it('refuses a viewer, hides the skill from an outsider, and answers 404 with Skill Sync off', async () => {
+		it('refuses a viewer, hides the skill from an outsider, and still lets an editor stop syncing with Skill Sync off', async () => {
 			const skillId = await importPdf(editor, { scope: 'project', projectId: team.id });
 
 			const { body } = await viewer.get(`/skills/${skillId}`).expect(200);
@@ -2180,14 +2180,22 @@ describe('SkillSourceController', () => {
 			await stop(viewer, skillId, 403);
 			await stop(member, skillId, 404);
 			vi.spyOn(Container.get(SkillSyncSettingsService), 'isEnabled').mockReturnValue(false);
-			await stop(editor, skillId, 404);
-			// With Skill Sync off, no surface offers an action that the route refuses.
+			await stop(viewer, skillId, 403);
 			const { body: detail } = await editor.get(`/skills/${skillId}`).expect(200);
 			const { body: list } = await editor.get('/skills').expect(200);
-			expect(detail.data.syncedFrom).toMatchObject({ canStopSyncing: false });
-			expect(list.data.data.find((skill: { id: string }) => skill.id === skillId)).toMatchObject({
-				canStopSyncing: false,
+			expect(detail.data).toMatchObject({
+				canEdit: false,
+				canStopSyncing: true,
+				syncedFrom: expect.objectContaining({ canStopSyncing: true }),
 			});
+			expect(list.data.data.find((skill: { id: string }) => skill.id === skillId)).toMatchObject({
+				canEdit: false,
+				canStopSyncing: true,
+			});
+
+			await stop(editor, skillId, 200);
+			const { body: after } = await editor.get(`/skills/${skillId}`).expect(200);
+			expect(after.data).toMatchObject({ canEdit: true, canStopSyncing: false, syncedFrom: null });
 		});
 	});
 

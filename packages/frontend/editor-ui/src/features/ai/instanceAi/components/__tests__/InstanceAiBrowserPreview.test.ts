@@ -92,7 +92,9 @@ const RouterLinkStub = defineComponent({
 
 function render(
 	view: CloudBrowserLiveView | undefined,
-	props: { userAction?: { reason: string; isLoginRequest?: boolean } } = {},
+	props: {
+		userAction?: { reason: string; isLoginRequest?: boolean; userHasControl?: boolean };
+	} = {},
 	{ withControl = true }: { withControl?: boolean } = {},
 ) {
 	const liveViews = reactive(new Map<string, CloudBrowserLiveView>());
@@ -211,6 +213,66 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(banner).toHaveTextContent('Log in to the shop, please');
 			expect(getByTestId('instance-ai-browser-preview-overlay')).toHaveClass('overlayVisible');
 			expect(queryByTestId('instance-ai-browser-preview-done')).not.toBeInTheDocument();
+		});
+
+		it("keeps the agent's request in view while the user has control because the agent asked", () => {
+			const { getByTestId } = render({ ...live, userHasTakenOver: true }, { userAction });
+
+			const banner = getByTestId('instance-ai-browser-preview-banner');
+			expect(banner).toHaveTextContent('You have control of the browser');
+			expect(getByTestId('instance-ai-browser-preview-request')).toHaveTextContent(
+				'Log in to the shop, please',
+			);
+			expect(banner).toHaveTextContent('When you finish, click "I\'m done"');
+		});
+
+		it('gives the user control at once when the request comes with control', () => {
+			const { getByTestId, queryByTestId } = render(
+				{ status: 'loading' },
+				{ userAction: { ...userAction, userHasControl: true } },
+			);
+
+			expect(queryByTestId('instance-ai-browser-preview-overlay')).not.toBeInTheDocument();
+			expect(getByTestId('instance-ai-browser-preview-done')).toBeInTheDocument();
+			expect(getByTestId('instance-ai-browser-preview-request')).toHaveTextContent(
+				'Log in to the shop, please',
+			);
+		});
+
+		// After a restart, the job still waits with the request, but the browser is gone.
+		it('gives no control with the request when the browser is already gone', () => {
+			const { queryByTestId } = render(
+				{ status: 'no-session' },
+				{ userAction: { ...userAction, userHasControl: true } },
+			);
+
+			expect(queryByTestId('instance-ai-browser-preview-done')).not.toBeInTheDocument();
+		});
+
+		it('ends the control that came with the request when the browser turns out to be gone', async () => {
+			const { queryByTestId, liveViews } = render(
+				{ status: 'loading' },
+				{ userAction: { ...userAction, userHasControl: true } },
+			);
+
+			liveViews.set('task-1', { status: 'no-session' });
+			await flushPromises();
+
+			expect(queryByTestId('instance-ai-browser-preview-done')).not.toBeInTheDocument();
+		});
+
+		// The server says "taken over" only after a click on "Take over", not for a request.
+		it('keeps the control that came with the request when the live view loads', async () => {
+			const { getByTestId, liveViews } = render(
+				{ status: 'loading' },
+				{ userAction: { ...userAction, userHasControl: true } },
+			);
+
+			liveViews.set('task-1', live);
+			await flushPromises();
+
+			expect(getByTestId('instance-ai-browser-preview-done')).toBeInTheDocument();
+			expect(getByTestId('instance-ai-browser-preview-frame')).not.toHaveClass('viewOnly');
 		});
 
 		it('offers no take over where the view gives no control of the browser', () => {
@@ -377,6 +439,23 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(getByRole('dialog')).toHaveTextContent('Let n8n Assistant know what you changed');
 			expect(getByTestId('instance-ai-browser-preview-note-submit')).toBeDisabled();
 			expect(postCloudBrowserReturnControl).not.toHaveBeenCalled();
+		});
+
+		it('says when a note reached its length limit', async () => {
+			const { getByTestId, queryByTestId } = await takeOverWithoutRequest();
+			const input = getByTestId('instance-ai-browser-preview-note-input');
+			const textarea = input.querySelector('textarea') ?? input;
+
+			await fireEvent.update(textarea, 'x'.repeat(1999));
+			expect(queryByTestId('instance-ai-browser-preview-note-max-length')).not.toBeInTheDocument();
+			expect(textarea).not.toHaveAttribute('aria-describedby');
+
+			await fireEvent.update(textarea, 'x'.repeat(2000));
+			const warning = getByTestId('instance-ai-browser-preview-note-max-length');
+			expect(warning).toHaveTextContent('Max 2,000 characters');
+			// Screen readers read the warning with the field.
+			expect(textarea).toHaveAttribute('aria-describedby', warning.id);
+			expect(warning.id).not.toBe('');
 		});
 
 		it('moves focus into the note dialog when it opens', async () => {
