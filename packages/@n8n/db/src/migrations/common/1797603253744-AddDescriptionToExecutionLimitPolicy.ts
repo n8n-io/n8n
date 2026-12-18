@@ -1,6 +1,6 @@
 import type { MigrationContext, ReversibleMigration } from '../migration-types';
 
-export class AddDescriptionToExecutionLimitPolicy1797600896022 implements ReversibleMigration {
+export class AddDescriptionToExecutionLimitPolicy1797603253744 implements ReversibleMigration {
 	async up({ escape, runQuery, isPostgres }: MigrationContext) {
 		const tableName = escape.tableName('execution_limit_policy');
 		const description = escape.columnName('description');
