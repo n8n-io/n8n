@@ -301,6 +301,33 @@ if (args.includes('graphql')) {
 	}
 });
 
+it('runs Knip for every allowed PR and merge group before the optional summary', () => {
+	const workflow = workflowFile('ci-pr-quality.yml');
+	const job = workflow.jobs['check-knip'];
+	assert.deepEqual(job.permissions, { contents: 'read' });
+	assert.deepEqual(triggersOf(workflow).pull_request.types, [
+		'opened',
+		'edited',
+		'synchronize',
+		'labeled',
+		'unlabeled',
+	]);
+	for (const eventName of ['pull_request', 'merge_group']) {
+		const needs = { 'pr-policy': { outputs: { 'skip-ci': 'false' } } };
+		assert.equal(evaluateStepCondition(job.if, { eventName, needs }), true);
+	}
+	const knip = stepNamed(workflow, 'check-knip', 'Run knip');
+	assert.equal(knip.run, 'pnpm knip');
+	assert.equal(knip.if, undefined);
+	assert.equal(knip['continue-on-error'], undefined);
+	const summary = stepNamed(workflow, 'check-knip', 'Record Knip fingerprint');
+	assert.ok(job.steps.indexOf(summary) > job.steps.indexOf(knip));
+	assert.equal(summary.if, "${{ !cancelled() && steps.knip.outcome != 'skipped' }}");
+	assert.equal(knip.id, 'knip');
+	assert.equal(summary.run, 'node .github/scripts/quality/knip-fingerprint.mjs');
+	assert.equal(summary['continue-on-error'], true);
+});
+
 describe('merge queue gates', () => {
 	for (const [file, gate, required] of [
 		[
