@@ -203,8 +203,33 @@ describe('LimitPolicyProjectsTable', () => {
 		expect(queryByText(/Bulk/)).not.toBeInTheDocument();
 	});
 
+	it('uses the text colour for an icon with no colour', () => {
+		const { container } = renderComponent({
+			props: {
+				rows: [{ id: 'plain-id', name: 'Plain Bank', icon: { type: 'icon', value: 'folder' } }],
+				columns,
+			},
+			slots: { cell: cellSlot },
+			global: {
+				stubs: {
+					// The real icon renders via `<Component :is>`, so jsdom drops its inline colour; capture the prop instead.
+					N8nIcon: {
+						props: ['icon', 'color', 'size'] as const,
+						template: '<span :data-icon="icon" :data-color="color" />',
+					},
+				},
+			},
+		});
+
+		// 'text-base' resolves to var(--color--text) in N8nIcon (iconColor.ts).
+		expect(container.querySelector('[data-icon="folder"]')).toHaveAttribute(
+			'data-color',
+			'text-base',
+		);
+	});
+
 	it('shows an emoji icon beside the name and no icon glyph for it', async () => {
-		const { container, getByText, rerender } = render();
+		const { container, getByText, queryByText, rerender } = render();
 
 		await rerender({
 			rows: [{ id: 'marketing-id', name: 'Marketing Ops', icon: { type: 'emoji', value: '📣' } }],
@@ -216,5 +241,6 @@ describe('LimitPolicyProjectsTable', () => {
 
 		await rerender({ rows: [{ id: 'marketing-id', name: 'Marketing Ops' }] });
 		expect(container.querySelector('[data-icon]')).toBeNull();
+		expect(queryByText('📣')).not.toBeInTheDocument();
 	});
 });
