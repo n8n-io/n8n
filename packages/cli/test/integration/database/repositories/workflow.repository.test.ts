@@ -17,6 +17,8 @@ import {
 import { Container } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
 
+import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
+
 import { createTestRun } from '../../shared/db/evaluation';
 
 // Test helper functions
@@ -669,6 +671,191 @@ describe('WorkflowRepository', () => {
 			// ASSERT
 			//
 			expect(workflows).toHaveLength(0);
+		});
+	});
+
+	describe('getMany with the triggerNodeTypes filter', () => {
+		const ERROR_TRIGGER = 'n8n-nodes-base.errorTrigger';
+
+		const node = (type: string, parameters: Record<string, string> = {}) => ({
+			id: `node-${type}`,
+			name: type,
+			type,
+			parameters,
+			typeVersion: 1,
+			position: [0, 0] as [number, number],
+		});
+
+		const indexNodeTypes = async (
+			workflowId: string,
+			versionCounter: number,
+			publishedVersionId: string | null,
+			nodeTypes: string[],
+		) => {
+			const dependencies = new WorkflowDependencies(workflowId, versionCounter, publishedVersionId);
+			for (const nodeType of nodeTypes) {
+				dependencies.add({
+					dependencyType: 'nodeType',
+					dependencyKey: nodeType,
+					dependencyInfo: null,
+				});
+			}
+			await Container.get(WorkflowDependencyRepository).updateDependenciesForWorkflow(
+				workflowId,
+				dependencies,
+				{},
+			);
+		};
+
+		/** Publish `publishedNodeType`, then replace the draft with `draftNodeType`. */
+		const createPublishedWorkflowWithNewDraft = async (
+			publishedNodeType: string,
+			draftNodeType: string,
+		) => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const workflow = await createActiveWorkflow({ nodes: [node(publishedNodeType)] });
+			await indexNodeTypes(workflow.id, workflow.versionCounter, workflow.versionId, [
+				publishedNodeType,
+			]);
+
+			await workflowRepository.update(workflow.id, { nodes: [node(draftNodeType)] });
+			await indexNodeTypes(workflow.id, workflow.versionCounter + 1, null, [draftNodeType]);
+
+			return workflow;
+		};
+
+		it('should not return a workflow that only names the trigger type in a node parameter', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const errorHandler = await createWorkflow({ nodes: [node(ERROR_TRIGGER)] });
+			const mentionOnly = await createWorkflow({
+				nodes: [node('n8n-nodes-base.stickyNote', { content: `Add a ${ERROR_TRIGGER} node` })],
+			});
+
+			const workflows = await workflowRepository.getMany([errorHandler.id, mentionOnly.id], {
+				filter: { triggerNodeTypes: [ERROR_TRIGGER] },
+			});
+
+			expect(workflows.map((w) => w.id)).toEqual([errorHandler.id]);
+		});
+
+		it('should match a published workflow on its published version, not on its draft', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const publishedWithTrigger = await createPublishedWorkflowWithNewDraft(
+				ERROR_TRIGGER,
+				'n8n-nodes-base.scheduleTrigger',
+			);
+			const draftWithTrigger = await createPublishedWorkflowWithNewDraft(
+				'n8n-nodes-base.scheduleTrigger',
+				ERROR_TRIGGER,
+			);
+
+			const workflows = await workflowRepository.getMany(
+				[publishedWithTrigger.id, draftWithTrigger.id],
+				{ filter: { triggerNodeTypes: [ERROR_TRIGGER] } },
+			);
+
+			expect(workflows.map((w) => w.id)).toEqual([publishedWithTrigger.id]);
+		});
+
+		it('should combine with the name filter and match any of the given trigger types', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const errorHandler = await createWorkflow({
+				name: 'Alert handler',
+				nodes: [node(ERROR_TRIGGER)],
+			});
+			const subWorkflow = await createWorkflow({
+				name: 'Alert formatter',
+				nodes: [node('n8n-nodes-base.executeWorkflowTrigger')],
+			});
+			const otherName = await createWorkflow({ name: 'Cleanup', nodes: [node(ERROR_TRIGGER)] });
+			const otherTrigger = await createWorkflow({
+				name: 'Alert schedule',
+				nodes: [node('n8n-nodes-base.scheduleTrigger')],
+			});
+
+			const workflows = await workflowRepository.getMany(
+				[errorHandler.id, subWorkflow.id, otherName.id, otherTrigger.id],
+				{
+					filter: {
+						query: 'alert',
+						triggerNodeTypes: [ERROR_TRIGGER, 'n8n-nodes-base.executeWorkflowTrigger'],
+					},
+				},
+			);
+
+			expect(workflows.map((w) => w.id).sort()).toEqual([errorHandler.id, subWorkflow.id].sort());
+		});
+
+		it('should not read the nodes of a workflow to apply the filter', () => {
+			const sql = Container.get(WorkflowRepository)
+				.getManyQuery(['workflow-id'], {
+					select: { id: true, name: true },
+					filter: { triggerNodeTypes: [ERROR_TRIGGER] },
+				})
+				.getQuery();
+
+			expect(sql).not.toMatch(/nodes/i);
+		});
+
+		it('should match a published workflow on its draft when its published version is not indexed', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			// `createActiveWorkflow` indexes the draft only.
+			const notIndexedAsPublished = await createActiveWorkflow({ nodes: [node(ERROR_TRIGGER)] });
+
+			const workflows = await workflowRepository.getMany([notIndexedAsPublished.id], {
+				filter: { triggerNodeTypes: [ERROR_TRIGGER] },
+			});
+
+			expect(workflows.map((w) => w.id)).toEqual([notIndexedAsPublished.id]);
+		});
+
+		it('should not return a workflow that has no rows in the index', async () => {
+			// A known limit: the filter reads only the index, not the `nodes` of the workflow.
+			const workflowRepository = Container.get(WorkflowRepository);
+			const notIndexed = await createWorkflow({ nodes: [node(ERROR_TRIGGER)] });
+			await Container.get(WorkflowDependencyRepository).removeDependenciesForWorkflow(
+				notIndexed.id,
+				{},
+			);
+
+			const workflows = await workflowRepository.getMany([notIndexed.id], {
+				filter: { triggerNodeTypes: [ERROR_TRIGGER] },
+			});
+
+			expect(workflows).toEqual([]);
+		});
+
+		it('should match on the rows that the workflow index service writes', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const workflowIndexService = Container.get(WorkflowIndexService);
+			const publishAndReplaceDraft = async (publishedNodeType: string, draftNodeType: string) => {
+				const workflow = await createActiveWorkflow({ nodes: [node(publishedNodeType)] });
+				await workflowIndexService.updateIndexForPublished(
+					workflow,
+					workflow.versionId,
+					workflow.nodes,
+				);
+				await workflowRepository.update(workflow.id, { nodes: [node(draftNodeType)] });
+				await workflowIndexService.updateIndexForDraft(
+					await workflowRepository.findOneByOrFail({ id: workflow.id }),
+				);
+				return workflow;
+			};
+			const publishedWithTrigger = await publishAndReplaceDraft(
+				ERROR_TRIGGER,
+				'n8n-nodes-base.scheduleTrigger',
+			);
+			const draftWithTrigger = await publishAndReplaceDraft(
+				'n8n-nodes-base.scheduleTrigger',
+				ERROR_TRIGGER,
+			);
+
+			const workflows = await workflowRepository.getMany(
+				[publishedWithTrigger.id, draftWithTrigger.id],
+				{ filter: { triggerNodeTypes: [ERROR_TRIGGER] } },
+			);
+
+			expect(workflows.map((w) => w.id)).toEqual([publishedWithTrigger.id]);
 		});
 	});
 
