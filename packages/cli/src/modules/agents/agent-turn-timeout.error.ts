@@ -8,3 +8,9 @@ export class AgentTurnTimeoutError extends OperationalError {
 		);
 	}
 }
+
+/** The time limit error when the time limit aborted this execution signal. */
+export function turnTimeoutOf(signal: AbortSignal): AgentTurnTimeoutError | undefined {
+	const reason: unknown = signal.reason;
+	return reason instanceof AgentTurnTimeoutError ? reason : undefined;
+}

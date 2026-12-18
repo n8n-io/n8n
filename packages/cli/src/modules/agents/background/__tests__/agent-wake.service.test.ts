@@ -38,7 +38,9 @@ import {
 	REPLACED_PAUSE_GROUP_NOTICE,
 	WAKE_RESULT_TEXT_MAX_CHARS,
 } from '../background-job-messages';
+import { testCluster } from '../../__tests__/test-utils/cluster';
 import { testTurns } from '../../__tests__/test-utils/turns';
+import type { AgentTurnPlacement } from '../../queue/agent-turn-placement.service';
 
 vi.mock('@/permissions.ee/check-access', () => ({
 	userHasScopes: vi.fn().mockResolvedValue(true),
@@ -74,7 +76,11 @@ function makeJob(overrides: Partial<AgentBackgroundJob> = {}): AgentBackgroundJo
 	} as AgentBackgroundJob;
 }
 
-function setup(options: { worker?: boolean } = {}) {
+/**
+ * `followerWithWorkers`: a follower main in agent queue mode while an agent
+ * worker is up. It leaves wakes to the leader.
+ */
+function setup(options: { worker?: boolean; followerWithWorkers?: boolean } = {}) {
 	const jobRepository = mock<AgentBackgroundJobRepository>();
 	const backgroundJobService = mock<AgentBackgroundJobService>();
 	const planService = mock<AgentPlanService>();
@@ -113,7 +119,17 @@ function setup(options: { worker?: boolean } = {}) {
 	cancellations.findPendingStopReports.mockResolvedValue([]);
 	const systemAgents = new SystemAgentRegistry();
 	const systemAgentExecution = mock<SystemAgentExecutionService>();
-	const turns = testTurns();
+	const placement = options.followerWithWorkers
+		? mock<AgentTurnPlacement>({
+				dispatchEnabled: true,
+				isWorkerKind: () => true,
+				workersAvailable: async () => true,
+			})
+		: mock<AgentTurnPlacement>({ dispatchEnabled: false });
+	const cluster = options.followerWithWorkers
+		? testCluster({ queue: true, multipleMains: true, isLeader: false })
+		: testCluster();
+	const turns = testTurns({ cluster, placement });
 	const service = new AgentWakeService(
 		cancellations,
 		jobRepository,
@@ -130,8 +146,8 @@ function setup(options: { worker?: boolean } = {}) {
 		planService,
 		systemAgents,
 		systemAgentExecution,
-		mock(),
-		mock({ dispatchEnabled: false }),
+		cluster,
+		placement,
 		turns.dispatcher,
 		turns.handlers,
 	);
@@ -472,6 +488,46 @@ describe('AgentWakeService', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	describe('on a follower main while an agent worker is up', () => {
+		it('sends a wake that it requested itself to the leader', async () => {
+			vi.useFakeTimers();
+			try {
+				const { service, publisher, lockService } = setup({ followerWithWorkers: true });
+
+				await service.requestWake('thread-1');
+				await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+
+				expect(publisher.publishCommand).toHaveBeenCalledOnce();
+				expect(publisher.publishCommand).toHaveBeenCalledWith({
+					command: 'wake-agent-background-job',
+					payload: { threadId: 'thread-1' },
+				});
+				expect(lockService.withLease).not.toHaveBeenCalled();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('leaves a wake that every main got to the leader without sending it again', async () => {
+			vi.useFakeTimers();
+			try {
+				const { service, publisher, lockService, jobRepository } = setup({
+					followerWithWorkers: true,
+				});
+				jobRepository.findThreadsWithUnconsumedMail.mockResolvedValue(['thread-2']);
+
+				service.handleWakeRelay({ threadId: 'thread-1' });
+				await service.drainUnconsumed();
+				await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS);
+
+				expect(publisher.publishCommand).not.toHaveBeenCalled();
+				expect(lockService.withLease).not.toHaveBeenCalled();
+			} finally {
+				vi.useRealTimers();
+			}
+		});
 	});
 
 	it('schedules a wake for each thread with pending results', async () => {

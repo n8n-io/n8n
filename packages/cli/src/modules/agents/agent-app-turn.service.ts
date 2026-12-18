@@ -56,8 +56,27 @@ export class AgentAppTurnService {
 		}
 	}
 
-	/** The events of one turn. A visitor that leaves stops the turn. */
-	async *events(request: AppTurnRequest, signal: AbortSignal): AsyncGenerator<AgentSseEvent> {
+	/**
+	 * Start one turn. A visitor that leaves stops the turn. `refused` tells,
+	 * once `events` ended, whether n8n refused the turn for lack of room: then
+	 * it did not run.
+	 */
+	open(
+		request: AppTurnRequest,
+		signal: AbortSignal,
+	): { events: AsyncGenerator<AgentSseEvent>; refused: () => boolean } {
+		let refused = false;
+		const events = this.events(request, signal, () => {
+			refused = true;
+		});
+		return { events, refused: () => refused };
+	}
+
+	private async *events(
+		request: AppTurnRequest,
+		signal: AbortSignal,
+		onRefused: () => void,
+	): AsyncGenerator<AgentSseEvent> {
 		const overflow = new AbortController();
 		const relayed = new EventBuffer<AgentSseEvent>(APP_MAX_BUFFERED_EVENTS, () => overflow.abort());
 		// Settles without rejecting, so a failure while the turn runs is not an unhandled rejection.
@@ -65,7 +84,11 @@ export class AgentAppTurnService {
 			.stream(
 				request,
 				{
-					send: (event) => relayed.push(event),
+					send: (event) => {
+						// Only the busy event of a refused turn carries `retryAfterSeconds`.
+						if (event.type === 'error' && event.retryAfterSeconds !== undefined) onRefused();
+						relayed.push(event);
+					},
 					abortSignal: AbortSignal.any([signal, overflow.signal]),
 				},
 				{ stopOnLeave: true },

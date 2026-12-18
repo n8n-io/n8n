@@ -253,7 +253,7 @@ describe('AgentMessageQueueConsumer', () => {
 				credentialId: 'credential',
 			});
 			repository.findPublishedConnection.mockResolvedValue(connection);
-			integrations.leaseBridge.mockResolvedValue({ bridge, release });
+			integrations.leaseBridge.mockReturnValue({ bridge, release });
 			queue.claimNext
 				.mockImplementationOnce(async (_threadId, canConsume) => {
 					expect(await canConsume(item.item, item.thread, {})).toBe(true);
@@ -265,7 +265,8 @@ describe('AgentMessageQueueConsumer', () => {
 			await consumer.drainForJob('session');
 
 			expect(placement.mayClaim).toHaveBeenCalledWith('integration', expect.anything(), 'slack');
-			expect(integrations.leaseBridge).toHaveBeenCalledWith('agent', 'project', connection);
+			expect(integrations.leaseBridge).toHaveBeenCalledWith('agent', connection);
+			expect(integrations.warmBridge).not.toHaveBeenCalled();
 			await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
 			expect(bridge.consumeQueuedMessage).toHaveBeenCalledWith(
 				item.payload,
@@ -274,6 +275,67 @@ describe('AgentMessageQueueConsumer', () => {
 				expect.any(AbortSignal),
 				connection,
 			);
+		});
+
+		it('builds a cold send-only bridge outside the claim transaction, then claims again', async () => {
+			const item = claim('session', true);
+			const bridge = mock<AgentChatBridge>();
+			const release = vi.fn();
+			const connection = mock<AgentIntegrationConfig>({
+				type: 'slack',
+				credentialId: 'credential',
+			});
+			repository.findPublishedConnection.mockResolvedValue(connection);
+			let inClaim = false;
+			integrations.leaseBridge.mockReturnValueOnce(undefined).mockReturnValue({ bridge, release });
+			integrations.warmBridge.mockImplementation(async () => {
+				// Building calls the platform and the credential store: never while the claim holds the lock.
+				expect(inClaim).toBe(false);
+				return true;
+			});
+			const claimOnce = async (
+				_threadId: string,
+				canConsume: Parameters<AgentMessageQueueService['claimNext']>[1],
+			) => {
+				inClaim = true;
+				try {
+					return (await canConsume(item.item, item.thread, {})) ? item : null;
+				} finally {
+					inClaim = false;
+				}
+			};
+			queue.claimNext
+				.mockImplementationOnce(claimOnce)
+				.mockImplementationOnce(claimOnce)
+				.mockResolvedValue(null);
+
+			consumer.startOnWorker();
+			await consumer.drainForJob('session');
+
+			expect(integrations.warmBridge).toHaveBeenCalledOnce();
+			expect(integrations.warmBridge).toHaveBeenCalledWith('agent', 'project', connection);
+			expect(integrations.leaseBridge).toHaveBeenCalledTimes(2);
+			await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+			expect(bridge.consumeQueuedMessage).toHaveBeenCalledOnce();
+		});
+
+		it('leaves the message pending when a cold send-only bridge cannot be built', async () => {
+			const item = claim('session', true);
+			repository.findPublishedConnection.mockResolvedValue(
+				mock<AgentIntegrationConfig>({ type: 'slack', credentialId: 'credential' }),
+			);
+			integrations.leaseBridge.mockReturnValue(undefined);
+			integrations.warmBridge.mockResolvedValue(false);
+			queue.claimNext.mockImplementation(async (_threadId, canConsume) =>
+				(await canConsume(item.item, item.thread, {})) ? item : null,
+			);
+
+			consumer.startOnWorker();
+			await consumer.drainForJob('session');
+
+			expect(queue.claimNext).toHaveBeenCalledOnce();
+			expect(integrations.warmBridge).toHaveBeenCalledOnce();
+			expect(queue.recordFailure).not.toHaveBeenCalled();
 		});
 
 		it('ignores drain jobs after shutdown starts', async () => {
@@ -810,11 +872,10 @@ describe('AgentMessageQueueConsumer', () => {
 			expect(repository.findPublishedConnection).not.toHaveBeenCalled();
 			item.item.message.origin = { source: 'slack' };
 			expect(await canConsume(item.item, item.thread, {})).toBe(false);
-			integrations.leaseBridge.mockResolvedValue({ bridge: mock<AgentChatBridge>(), release });
+			integrations.leaseBridge.mockReturnValue({ bridge: mock<AgentChatBridge>(), release });
 			expect(await canConsume(item.item, item.thread, {})).toBe(true);
 			expect(integrations.leaseBridge).toHaveBeenCalledWith(
 				'agent',
-				'project',
 				expect.objectContaining({ type: 'slack', credentialId: 'credential' }),
 			);
 			checked.resolve();
@@ -844,13 +905,13 @@ describe('AgentMessageQueueConsumer', () => {
 			repository.findPublishedConnection.mockResolvedValue(
 				mock<AgentIntegrationConfig>({ type: 'slack', credentialId: 'credential' }),
 			);
-			integrations.leaseBridge.mockResolvedValue({ bridge, release });
+			integrations.leaseBridge.mockReturnValue({ bridge, release });
 			bridge.consumeQueuedMessage.mockReturnValue(running.promise);
 			queue.claimNext
 				.mockImplementationOnce(async (_threadId, canConsume) => {
 					expect(await canConsume(item.item, item.thread, {})).toBe(true);
 					// Teardown now refuses new consumers. The admitted consumer keeps its bridge.
-					integrations.leaseBridge.mockResolvedValue(undefined);
+					integrations.leaseBridge.mockReturnValue(undefined);
 					if (outcome === 'claim fails') throw new Error('Commit failed');
 					return item;
 				})

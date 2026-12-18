@@ -640,7 +640,10 @@ export class AgentExecutionService {
 		const abortReason: unknown = this.executionControllers.get(executionId)?.signal.reason;
 		this.stopHeartbeat(executionId);
 		this.pendingTimelineSnapshots.delete(executionId);
-		const record = applyFatalSessionOutcome(withTimeoutOutcome(params.record, abortReason));
+		const timedOutRecord = withTimeoutOutcome(params.record, abortReason);
+		// Count only turns that the limit stopped, not ones that finished as it fired.
+		if (timedOutRecord !== params.record) this.queueMetrics.record({ type: 'turn-timed-out' });
+		const record = applyFatalSessionOutcome(timedOutRecord);
 		const settled = record === params.record ? params : { ...params, record };
 		const status = executionStatus(settled);
 		const stoppedAt = new Date(record.startTime + record.duration);
@@ -948,7 +951,6 @@ export class AgentExecutionService {
 				executionId,
 				timeoutSeconds,
 			});
-			this.queueMetrics.record({ type: 'turn-timed-out' });
 			controller.abort(new AgentTurnTimeoutError(timeoutSeconds));
 		}, timeoutSeconds * 1_000);
 		timer.unref();
@@ -2102,10 +2104,13 @@ function metricsSubjectOf(
 
 /**
  * The runtime reports an aborted turn as cancelled. A turn that the time limit
- * stopped failed, so record it as an error with the reason.
+ * stopped failed, so record it as an error with the reason. A turn that had
+ * already finished or parked on an approval when the limit fired keeps its outcome.
  */
 function withTimeoutOutcome(record: MessageRecord, abortReason: unknown): MessageRecord {
-	if (!(abortReason instanceof AgentTurnTimeoutError) || record.error !== null) return record;
+	if (!(abortReason instanceof AgentTurnTimeoutError) || record.finishReason !== 'cancelled') {
+		return record;
+	}
 	return { ...record, finishReason: 'error', error: abortReason.message };
 }
 

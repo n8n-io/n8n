@@ -44,6 +44,7 @@ import { ExecutionLevelTracer } from '@/modules/otel/execution-level-tracer';
 
 import { AgentCollectionTelemetryService } from './agent-collection-telemetry.service';
 import type { StartExecutionParams } from './agent-execution.service';
+import { turnTimeoutOf } from './agent-turn-timeout.error';
 import { AgentClusterService } from './agent-cluster.service';
 import { AgentRunTracingService } from './agent-run-tracing.service';
 import { AgentTurnGate } from './queue/agent-turn-gate.service';
@@ -651,6 +652,10 @@ export class AgentWorkflowExecutionService {
 				}),
 				...modelStreamStallOptions(this.aiConfig),
 				...(telemetry ? { telemetry } : {}),
+				// A stop request or the turn time limit ends the recorded execution.
+				...(params.admission
+					? { abortSignal: this.turnExecutionService.getAbortSignal(params.admission.executionId) }
+					: {}),
 				// Only stored agents have a recorded thread that shows a title.
 				...(recordingParams
 					? { onThreadTitle: this.turnExecutionService.threadTitleHandler(recordingParams) }
@@ -744,8 +749,16 @@ export class AgentWorkflowExecutionService {
 			recorder,
 			streamAdapter,
 		);
-		const { structuredOutput, toolCalls, streamError, executionStarted, runId } = consumption;
-		let { executionError } = consumption;
+		const { structuredOutput, toolCalls, executionStarted, runId } = consumption;
+		let { executionError, streamError } = consumption;
+		const timeout = agentExecutionId
+			? turnTimeoutOf(this.turnExecutionService.getAbortSignal(agentExecutionId))
+			: undefined;
+		if (timeout) {
+			// The time limit stopped the run: fail the node, whatever the stream reported.
+			streamError = createWorkflowAgentExecutionError(this.workflowFailureMessage(timeout.message));
+			executionError ??= timeout;
+		}
 		let beforeFinalizeError: Error | undefined;
 		if (params.beforeFinalize) {
 			try {
@@ -763,7 +776,13 @@ export class AgentWorkflowExecutionService {
 				executionId: agentExecutionId,
 				executionStarted,
 				executionError,
-				params: { ...recordingParams, record: messageRecord },
+				// A cancelled record lets the execution record the time limit as its error.
+				params: {
+					...recordingParams,
+					record: timeout
+						? { ...messageRecord, finishReason: 'cancelled', error: null }
+						: messageRecord,
+				},
 				runId,
 			});
 		}

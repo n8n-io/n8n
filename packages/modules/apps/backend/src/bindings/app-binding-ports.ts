@@ -129,6 +129,12 @@ export abstract class AppWorkflowPort implements AppPublishPort<AppWorkflowBindi
 export interface AppAgentTurn {
 	/** Events in the same shape that the n8n chat UI reads. Error text is already safe for visitors. */
 	events: AsyncIterable<AgentSseEvent>;
+	/**
+	 * Whether n8n refused the turn for lack of room, after the stream started.
+	 * Read it once `events` ended. A refused turn did not run, so it does not
+	 * count toward the hourly limit of the visitor.
+	 */
+	refused?: () => boolean;
 }
 
 /**
