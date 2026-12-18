@@ -30,6 +30,8 @@ packages/@n8n/api-types/src/dto/promotions/promotion-environment.dto.ts
   s_79160a5040ac39::t_f7a3f5ed0dad43 35,94,102,139,198,223-224,231,234
 packages/@n8n/api-types/src/dto/execution-limits/execution-limit-policy.dto.ts
   s_79160a5040ac39::t_f7a3f5ed0dad43 24,28,32,40,42,80-81,91,144
+  s_79160a5040ac39::t_302ee2463138f8 47,100
+  s_79160a5040ac39::t_f771d6725a28fb 122
 packages/@n8n/api-types/src/dto/packages/skill-import.schema.ts
   s_79160a5040ac39::t_f7a3f5ed0dad43 32
 .agents/skills/public-api/SKILL.md
@@ -55,6 +57,7 @@ packages/@n8n/api-types/src/dto/packages/import-package-request.dto.ts
 packages/@n8n/api-types/src/schemas/public-api-path-params.schema.ts
   s_79160a5040ac39::t_f7a3f5ed0dad43 9,15,17,39,53,57,62,72,77,81,98,104
   s_79160a5040ac39::t_cce563a59a6634 43
+  s_79160a5040ac39::t_302ee2463138f8 47
 packages/@n8n/api-types/src/dto/promotions/promotion-settings.dto.ts
   s_79160a5040ac39::t_f7a3f5ed0dad43 12,14,17,20,27,32,37
 packages/@n8n/api-types/src/dto/otel/otel-settings-public.dto.ts
@@ -79,6 +82,7 @@ packages/@n8n/api-types/src/dto/variables/variable-write-public.dto.ts
   s_79160a5040ac39::t_f7a3f5ed0dad43 9,11
 packages/@n8n/api-types/src/dto/packages/export-package-request.dto.ts
   s_79160a5040ac39::t_f7a3f5ed0dad43 13,17,23-24,34,40,46,52,56-57,62,67,72,76
+  s_79160a5040ac39::t_302ee2463138f8 28
 packages/@n8n/api-types/src/dto/workflows/run-workflow-public.dto.ts
   s_79160a5040ac39::t_f7a3f5ed0dad43 9,12,24,34,37,49
 packages/@n8n/api-types/src/dto/variables/variable-public.dto.ts
@@ -175,6 +179,8 @@ packages/cli/src/public-api/v1/openapi-gen/generate.ts
   s_79160a5040ac39::t_68239bc7d49b83 107,151,153-154,156,172,202
 packages/@n8n/api-types/src/dto/executions/retried-execution-public.dto.ts
   s_79160a5040ac39::t_f7a3f5ed0dad43 19,24-26,32,35-37
+packages/@n8n/api-types/src/dto/ai-preference/ai-preference-public.dto.ts
+  s_79160a5040ac39::t_31e21b7c46e7d9 36,46,52,57,60,69,72,77,120-121
 ---
 {
   "schema_version": "authorship/3.0.0",
