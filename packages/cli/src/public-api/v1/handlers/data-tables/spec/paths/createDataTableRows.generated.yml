@@ -35,7 +35,7 @@ requestBody:
                   - type: boolean
                   - {}
                   - type: string
-                  - {}
+                    format: date-time
             minItems: 1
             description: Array of rows to insert. Each row is an object with column names as keys.
           returnType:
@@ -101,6 +101,7 @@ responses:
                   - id
                   - createdAt
                   - updatedAt
+                additionalProperties: {}
                 description: A data table row with system columns (id, createdAt, updatedAt) and user-defined columns
               description: Returned when returnType is 'all'
   '400':

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { zodToJsonSchema } from 'zod-to-json-schema';
 
-import { isZodSchema } from '../../utils/zod';
+import { isZodSchema, zodToJsonSchema } from '../../utils/zod';
 import { WRITE_TODOS_TOOL_NAME, createWriteTodosTool } from '../tools/write-todos-tool';
 
 const sampleTodos = [

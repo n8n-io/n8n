@@ -386,7 +386,6 @@ describe('POST /rest/consent/approve', () => {
 		expect(response.body).toMatchObject({
 			code: 'invalid_type',
 			expected: 'boolean',
-			received: 'string',
 			path: ['approved'],
 		});
 	});

@@ -126,6 +126,10 @@ export class StreamSink implements RunOutputSink<void> {
 		this.partialText = '';
 	}
 
+	async emitModelCheck(stage: 'input' | 'output', status: 'start' | 'end'): Promise<void> {
+		await this.guard.write({ type: `model-${stage}-check-${status}` });
+	}
+
 	setModelOutputBuffering(enabled: boolean): void {
 		this.buffering = enabled;
 	}

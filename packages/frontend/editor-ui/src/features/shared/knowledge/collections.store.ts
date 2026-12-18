@@ -10,6 +10,7 @@ import type {
 } from '@n8n/api-types';
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
 import * as api from './collections.api';
@@ -17,6 +18,7 @@ import * as api from './collections.api';
 /** The knowledge collections in Settings > Context > Collections. */
 export const useCollectionsStore = defineStore('contextCollections', () => {
 	const rootStore = useRootStore();
+	const settingsStore = useSettingsStore();
 
 	const collections = ref<KnowledgeCollectionDto[]>([]);
 	const count = ref(0);
@@ -135,6 +137,21 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 		);
 	}
 
+	async function replaceCollectionFile(
+		projectId: string,
+		collectionId: string,
+		fileId: string,
+		file: File,
+	): Promise<KnowledgeCollectionFileDto> {
+		return await api.replaceCollectionFile(
+			rootStore.restApiContext,
+			projectId,
+			collectionId,
+			fileId,
+			file,
+		);
+	}
+
 	async function getCollectionFileContent(
 		projectId: string,
 		collectionId: string,
@@ -163,6 +180,13 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 		return await api.listCollectionAgents(rootStore.restApiContext, projectId, collectionId);
 	}
 
+	async function setCollectionsEnabled(enabled: boolean) {
+		const saved = await api.updateCollectionsSettings(rootStore.restApiContext, { enabled });
+		if (settingsStore.moduleSettings.knowledge) {
+			settingsStore.moduleSettings.knowledge.collectionsSwitchEnabled = saved.enabled;
+		}
+	}
+
 	return {
 		collections,
 		count,
@@ -176,8 +200,10 @@ export const useCollectionsStore = defineStore('contextCollections', () => {
 		getCollection,
 		listCollectionFiles,
 		uploadCollectionFiles,
+		replaceCollectionFile,
 		getCollectionFileContent,
 		deleteCollectionFile,
 		listCollectionAgents,
+		setCollectionsEnabled,
 	};
 });

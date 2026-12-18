@@ -100,7 +100,7 @@ import {
 } from '../utils/skill-workflow-mentions';
 import { SkillAccessService } from './skill-access.service';
 import { SkillRuntimeService } from './skill-runtime.service';
-import { SkillSyncFlagGate } from './skill-sync-flag-gate';
+import { SkillSyncGate } from './skill-sync-gate';
 import { WorkflowsInSkillsFlagGate } from './workflows-in-skills-flag-gate';
 import { SkillSyncedFromService } from './skill-synced-from.service';
 import {
@@ -220,7 +220,7 @@ export class SkillService {
 		private readonly skillsTelemetry: SkillsTelemetry,
 		private readonly syncedFrom: SkillSyncedFromService,
 		private readonly sourceRepository: SkillSourceRepository,
-		private readonly skillSyncFlagGate: SkillSyncFlagGate,
+		private readonly skillSyncGate: SkillSyncGate,
 		private readonly sourceClients: SkillSourceClientRegistry,
 		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
 		private readonly instanceWriteAccess: InstanceWriteAccessService,
@@ -275,7 +275,7 @@ export class SkillService {
 
 	async list(user: User, query: ListSkillsQueryDto): Promise<SkillListResponse> {
 		if (query.groupBy === 'source' || query.sourceIds) {
-			await this.skillSyncFlagGate.assertEnabled(user);
+			this.skillSyncGate.assertEnabled();
 		}
 		if (query.attachableTo !== undefined && (query.scope || query.projectId || query.agentId)) {
 			throw new UserError('Filter by attachableTo alone, without scope, projectId or agentId.');
@@ -472,6 +472,15 @@ export class SkillService {
 			availableToMCP: true,
 		});
 		return { count: page.count, skills: await this.mcpListItems(page.skills, isKnown) };
+	}
+
+	/** The id of the latest version of each skill, keyed by skill id, for a custom MCP server. */
+	async latestVersionIdsForMcpServer(
+		skillIds: string[],
+		ctx: OperationContext,
+	): Promise<Map<string, string>> {
+		if (skillIds.length === 0) return new Map();
+		return await this.skillRepository.findLatestVersionIds(skillIds, ctx);
 	}
 
 	/**
@@ -914,6 +923,25 @@ export class SkillService {
 	): Promise<Map<string, LatestSkill>> {
 		const rows = await this.skillRepository.findLatestSaved(skillIds, ctx);
 		return new Map([...rows].map(([id, row]) => [id, toLatestSkill(row)]));
+	}
+
+	/** Read saved content and transfer identities. The caller checks read access. */
+	async findForExport(skillIds: string[], versionIds: string[], ctx: OperationContext = {}) {
+		const [latest, pinned] = await Promise.all([
+			this.skillRepository.findLatestSaved(skillIds, ctx),
+			this.skillRepository.findVersionsByIds(versionIds, ctx),
+		]);
+		const versions = (rows: Map<string, ResolvedSkillRow>) =>
+			new Map(
+				[...rows].map(([id, row]) => [
+					id,
+					{
+						...toLatestSkill(row),
+						snapshotId: row.version.originVersionId ?? row.version.id,
+					},
+				]),
+			);
+		return { latest: versions(latest), pinned: versions(pinned) };
 	}
 
 	/** The caller checks read access. Missing identities stay absent; they never use latest. */
@@ -1610,17 +1638,16 @@ export class SkillService {
 	private async toListItems(user: User, skills: Skill[]): Promise<SkillListItem[]> {
 		const writable = !this.instanceWriteAccess.isReadOnly();
 		const ids = skills.map((skill) => skill.id);
-		const [latest, usage, projects, creators, canEdit, canDelete, synced, skillSyncOn] =
-			await Promise.all([
-				this.skillRepository.findLatestSummaries(ids),
-				this.skillUsage.countUsingAgents(ids),
-				this.skillRepository.findProjects(skills.flatMap((skill) => skill.projectId ?? [])),
-				this.findCreators(skills.flatMap((skill) => skill.createdById ?? [])),
-				this.skillAccess.accessCheck(user, 'update'),
-				this.skillAccess.accessCheck(user, 'delete'),
-				this.sourceRepository.findSyncStates(ids),
-				this.skillSyncFlagGate.isEnabled(user),
-			]);
+		const skillSyncOn = this.skillSyncGate.isEnabled;
+		const [latest, usage, projects, creators, canEdit, canDelete, synced] = await Promise.all([
+			this.skillRepository.findLatestSummaries(ids),
+			this.skillUsage.countUsingAgents(ids),
+			this.skillRepository.findProjects(skills.flatMap((skill) => skill.projectId ?? [])),
+			this.findCreators(skills.flatMap((skill) => skill.createdById ?? [])),
+			this.skillAccess.accessCheck(user, 'update'),
+			this.skillAccess.accessCheck(user, 'delete'),
+			this.sourceRepository.findSyncStates(ids),
+		]);
 		const items: SkillListItem[] = [];
 		for (const skill of skills) {
 			const summary = latest.get(skill.id);
@@ -1645,7 +1672,7 @@ export class SkillService {
 				canEdit: writable && canEdit(skill) && !synced.has(skill.id),
 				canDelete: writable && canDelete(skill),
 				// Stop syncing needs the update permission of the scope that the skill shares with its source.
-				// The route answers 404 while the Skill Sync flag is off for the user.
+				// The route answers 404 while Skill Sync is off.
 				canStopSyncing: writable && skillSyncOn && synced.has(skill.id) && canEdit(skill),
 				syncState: synced.get(skill.id)?.state ?? null,
 				sourceId: synced.get(skill.id)?.sourceId ?? null,

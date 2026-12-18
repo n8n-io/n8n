@@ -1,7 +1,12 @@
 import { defaultSettings } from '@n8n/frontend-test-utils';
+import type { Scope } from '@n8n/permissions';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useExecutionLimitsAccess } from './useExecutionLimitsAccess';
+
+const readOnly: Scope[] = ['executionLimit:read'];
+const updateOnly: Scope[] = ['executionLimit:update'];
+const readAndUpdate: Scope[] = ['executionLimit:read', 'executionLimit:update'];
 
 describe('useExecutionLimitsAccess', () => {
 	afterEach(() => {
@@ -9,37 +14,66 @@ describe('useExecutionLimitsAccess', () => {
 	});
 
 	it.each([
-		{ reason: 'the module is inactive', active: false, licensed: true, scope: true, access: false },
+		{
+			reason: 'the module is inactive',
+			active: false,
+			licensed: true,
+			scopes: readAndUpdate,
+			canRead: false,
+			canUpdate: false,
+		},
 		{
 			reason: 'the feature is unlicensed',
 			active: true,
 			licensed: false,
-			scope: true,
-			access: false,
+			scopes: readAndUpdate,
+			canRead: false,
+			canUpdate: false,
 		},
 		{
 			reason: 'the user lacks read scope',
 			active: true,
 			licensed: true,
-			scope: false,
-			access: false,
+			scopes: updateOnly,
+			canRead: false,
+			canUpdate: false,
 		},
-		{ reason: 'all gates pass', active: true, licensed: true, scope: true, access: true },
-	])('returns access=$access when $reason', ({ active, licensed, scope, access }) => {
-		const settingsStore = useSettingsStore();
-		settingsStore.settings.envFeatureFlags = { N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS: 'true' };
-		settingsStore.settings.activeModules = active ? ['execution-limits'] : [];
-		settingsStore.settings.enterprise = {
-			...defaultSettings.enterprise,
-			executionLimits: licensed,
-		};
-		useRBACStore().setGlobalScopes(scope ? ['executionLimit:read'] : []);
+		{
+			reason: 'the user lacks update scope',
+			active: true,
+			licensed: true,
+			scopes: readOnly,
+			canRead: true,
+			canUpdate: false,
+		},
+		{
+			reason: 'all gates pass',
+			active: true,
+			licensed: true,
+			scopes: readAndUpdate,
+			canRead: true,
+			canUpdate: true,
+		},
+	])(
+		'returns read=$canRead and update=$canUpdate when $reason',
+		({ active, licensed, scopes, canRead, canUpdate }) => {
+			const settingsStore = useSettingsStore();
+			settingsStore.settings.envFeatureFlags = { N8N_ENV_FEAT_EXECUTION_LIMITS_SETTINGS: 'true' };
+			settingsStore.settings.activeModules = active ? ['execution-limits'] : [];
+			settingsStore.settings.enterprise = {
+				...defaultSettings.enterprise,
+				executionLimits: licensed,
+			};
+			useRBACStore().setGlobalScopes(scopes);
 
-		const { canReadExecutionLimits, entryRouteName } = useExecutionLimitsAccess();
+			const { canReadExecutionLimits, canUpdateExecutionLimits, entryRouteName } =
+				useExecutionLimitsAccess();
 
-		expect(canReadExecutionLimits.value).toBe(access);
-		expect(entryRouteName).toBe('ExecutionLimitsView');
-	});
+			expect(canReadExecutionLimits.value).toBe(canRead);
+			expect(canUpdateExecutionLimits.value).toBe(canUpdate);
+			expect(entryRouteName).toBe('ExecutionLimitsView');
+		},
+	);
 
 	it.each([
 		{ backendFlag: undefined, buildTimeFlag: undefined, access: false },

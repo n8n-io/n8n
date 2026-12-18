@@ -189,7 +189,7 @@ function save() {
 				:aria-describedby="reviewError ? reviewErrorId : undefined"
 			>
 				<div v-if="showDestination" :class="$style.selectRow">
-					<N8nText size="small" bold>
+					<N8nText size="medium" bold>
 						{{ i18n.baseText('agents.builder.budget.alert.review.label') }}
 						<N8nText color="primary" bold size="small">*</N8nText>
 					</N8nText>
@@ -217,8 +217,8 @@ function save() {
 					:class="$style.divider"
 					aria-hidden="true"
 				/>
-				<div v-if="showWorkflowSelect" :class="$style.selectRow">
-					<N8nText size="small" bold>
+				<div v-if="showWorkflowSeafwlect" :class="$style.selectRow">
+					<N8nText size="medium" bold>
 						{{
 							isCloud
 								? i18n.baseText('agents.builder.budget.alert.option.workflow')

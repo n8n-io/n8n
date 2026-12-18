@@ -288,7 +288,6 @@ defineExpose({ focusFirstInvalidInput });
 }
 
 .fieldName {
-	font-family: var(--font-family--monospace);
 	min-width: 0;
 	@include utils.utils-ellipsis;
 }

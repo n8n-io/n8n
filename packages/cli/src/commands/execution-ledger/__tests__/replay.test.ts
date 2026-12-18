@@ -52,7 +52,7 @@ describe('ExecutionLedgerReplayCommand', () => {
 			});
 
 			await expect(command.init()).rejects.toThrow(UserError);
-			await expect(command.init()).rejects.toThrow('N8N_ENABLED_MODULES=execution-ledger');
+			await expect(command.init()).rejects.toThrow('Remove it from N8N_DISABLED_MODULES');
 			expect(moduleRegistry.initModules).not.toHaveBeenCalled();
 		});
 

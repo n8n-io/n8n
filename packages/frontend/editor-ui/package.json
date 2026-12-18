@@ -1,6 +1,6 @@
 {
   "name": "n8n-editor-ui",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "description": "Workflow Editor UI for n8n",
   "main": "index.js",
   "type": "module",
@@ -82,6 +82,7 @@
     "@n8n/stores": "workspace:*",
     "@n8n/stylelint-config": "workspace:*",
     "@n8n/telemetry": "workspace:*",
+    "@n8n/tournament": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@n8n/utils": "workspace:*",
     "@n8n/vitest-config": "workspace:*",

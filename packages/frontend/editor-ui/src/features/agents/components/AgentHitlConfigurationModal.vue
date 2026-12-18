@@ -6,7 +6,7 @@ import {
 	N8nIcon,
 	N8nIconButton,
 	N8nSelect2,
-	N8nSettingsRowGroup,
+	N8nItemGroup,
 	N8nText,
 } from '@n8n/design-system';
 import { VIEWS } from '@n8n/frontend-constants/views';
@@ -117,7 +117,7 @@ function save() {
 <template>
 	<AgentModal :open="true" v-model:title="name" editable-title stacked @update:open="emit('close')">
 		<div :class="$style.fields">
-			<N8nSettingsRowGroup :class="$style.group">
+			<N8nItemGroup divider="none" :class="$style.group">
 				<div :class="$style.row">
 					<AgentFormSettingRow
 						action-max-width="50%"
@@ -179,8 +179,8 @@ function save() {
 						{{ i18n.baseText('agents.hitl.guardrailDestinationHint') }}
 					</N8nText>
 				</div>
-			</N8nSettingsRowGroup>
-			<N8nSettingsRowGroup :class="$style.group">
+			</N8nItemGroup>
+			<N8nItemGroup divider="none" :class="$style.group">
 				<div v-if="hasTools" :class="$style.row">
 					<AgentHitlToolsSelect
 						embedded
@@ -194,16 +194,18 @@ function save() {
 					/>
 				</div>
 				<AgentFormSettingRow :class="$style.row" :title="i18n.baseText('agents.hitl.expiry')">
-					<N8nSelect2
-						:model-value="String(expiry ?? 'none')"
-						:items="expiryOptions"
-						:teleported="false"
-						:aria-label="i18n.baseText('agents.hitl.expiry')"
-						data-testid="agent-hitl-expiry"
-						@update:model-value="updateExpiry"
-					/>
+					<div :class="$style.expiryControl">
+						<N8nSelect2
+							:model-value="String(expiry ?? 'none')"
+							:items="expiryOptions"
+							:teleported="false"
+							:aria-label="i18n.baseText('agents.hitl.expiry')"
+							data-testid="agent-hitl-expiry"
+							@update:model-value="updateExpiry"
+						/>
+					</div>
 				</AgentFormSettingRow>
-			</N8nSettingsRowGroup>
+			</N8nItemGroup>
 		</div>
 		<template v-if="!hideRemove" #footerLeft>
 			<N8nButton
@@ -232,6 +234,8 @@ function save() {
 	gap: var(--spacing--sm);
 }
 .group {
+	--n8n-item-group--shadow: none;
+
 	overflow: visible;
 	background: transparent;
 }
@@ -279,5 +283,11 @@ function save() {
 	display: block;
 	margin-top: var(--spacing--3xs);
 	color: var(--text-color--subtler);
+}
+
+/* Fixed width with slack, so the expiry value never truncates. The row keeps
+   the control at its right end. */
+.expiryControl {
+	width: 10rem;
 }
 </style>

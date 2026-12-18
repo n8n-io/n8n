@@ -29,12 +29,12 @@ import { useRouter } from 'vue-router';
 
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import PromotionEnvironmentCard from '../components/PromotionEnvironmentCard.vue';
+import PromotionEnvironmentRemoveDialog from '../components/PromotionEnvironmentRemoveDialog.vue';
 import PromotionProjectEnvironmentsRow from '../components/PromotionProjectEnvironmentsRow.vue';
 import PromotionReviewsSection from '../components/PromotionReviewsSection.vue';
 import PromotionSettingsRows from '../components/PromotionSettingsRows.vue';
 import { useInstanceProtection } from '../composables/useInstanceProtection';
 import { usePromotionCheckout } from '../composables/usePromotionCheckout';
-import { usePromotionEnvironmentRemoval } from '../composables/usePromotionEnvironmentRemoval';
 import { isProjectEnvironmentsAvailable } from '../promotionProjectEnvironments';
 import {
 	ENVIRONMENTS_PLAN_DOCS_URL,
@@ -64,7 +64,6 @@ const projectEnvironmentsEnabled = ref(false);
 const documentTitle = useDocumentTitle({ releaseChannel: settingsStore.settings.releaseChannel });
 const { next: nextLoad } = useLatestFetch();
 const { connectErrors, canConnect, connect } = usePromotionCheckout();
-const { removeEnvironment } = usePromotionEnvironmentRemoval();
 const {
 	busy: switchBusy,
 	canSwitchBack,
@@ -81,6 +80,9 @@ const environments = ref<Partial<Record<PromotionDirection, PromotionEnvironment
 const isInitialLoading = ref(true);
 const loadError = ref(false);
 const busy = reactive(new Map<string, 'connect' | 'remove'>());
+const removal = ref<PromotionEnvironment>();
+let removeDialogTrigger: HTMLElement | null = null;
+let removalDirection: PromotionDirection | undefined;
 const addButtons: Partial<Record<PromotionDirection, Element | ComponentPublicInstance | null>> =
 	{};
 
@@ -122,25 +124,46 @@ async function testConnection(environment: PromotionEnvironment) {
 	busy.delete(environment.id);
 }
 
-async function remove(environment: PromotionEnvironment) {
-	const removed = await removeEnvironment(environment, () => busy.set(environment.id, 'remove'));
-	if (!removed) {
-		busy.delete(environment.id);
-		return;
-	}
+function openRemoveDialog(environment: PromotionEnvironment, menuButton: HTMLElement | null) {
+	removeDialogTrigger = menuButton;
+	removalDirection = environment.direction;
+	removal.value = environment;
+}
+
+async function onRemoveDialogCloseAutoFocus(event: Event) {
+	event.preventDefault();
+	await nextTick();
+	removeDialogTrigger?.focus();
+}
+
+async function onRemoveDialogOutdated() {
+	await load();
+	await nextTick();
+	if (removeDialogTrigger?.isConnected) removeDialogTrigger.focus();
+	else if (removalDirection) focusAddButton(removalDirection);
+}
+
+function focusAddButton(direction: PromotionDirection) {
+	const addButton = addButtons[direction];
+	if (addButton && '$el' in addButton && addButton.$el instanceof HTMLElement)
+		addButton.$el.focus();
+}
+
+async function onRemoved() {
+	const environment = removal.value;
+	removal.value = undefined;
+	removeDialogTrigger = null;
+	if (!environment) return;
+	busy.set(environment.id, 'remove');
 	connectErrors.delete(environment.id);
 	await load();
 	busy.delete(environment.id);
 	toast.showMessage({
-		title: i18n.baseText('settings.promotions.environment.toast.removed', {
-			interpolate: { name: environment.name },
-		}),
+		title: i18n.baseText('settings.promotions.environment.toast.removed'),
 		type: 'success',
 	});
 	await nextTick();
-	const addButton = addButtons[environment.direction];
-	if (addButton && '$el' in addButton && addButton.$el instanceof HTMLElement)
-		addButton.$el.focus();
+	focusAddButton(environment.direction);
 }
 </script>
 
@@ -190,7 +213,7 @@ async function remove(environment: PromotionEnvironment) {
 									params: { environmentId: environments[direction].id },
 								})
 							"
-							@remove="remove(environments[direction])"
+							@remove="openRemoveDialog(environments[direction], $event)"
 						/>
 						<div v-else :class="[$style.column, $style.emptyColumn]">
 							<N8nSettingsRow :show-divider="false">
@@ -227,13 +250,19 @@ async function remove(environment: PromotionEnvironment) {
 				</div>
 			</N8nSettingsRowGroup>
 			<N8nSettingsRowGroup>
-				<N8nSettingsRow
-					:title="i18n.baseText('settings.sourceControl.protected.bold')"
-					:description="i18n.baseText('settings.promotions.protected.description')"
-				>
+				<N8nSettingsRow>
+					<template #info>
+						<N8nText bold size="medium">
+							{{ i18n.baseText('settings.sourceControl.protected.bold') }}
+						</N8nText>
+						<N8nText size="small" color="text-light">
+							{{ i18n.baseText('settings.promotions.protected.description') }}
+						</N8nText>
+					</template>
 					<template #action>
 						<N8nSwitch
 							:model-value="isProtected"
+							size="large"
 							:disabled="protectionBusy"
 							:aria-label="i18n.baseText('settings.sourceControl.protected.bold')"
 							data-test-id="promotion-protected-instance-switch"
@@ -247,13 +276,18 @@ async function remove(environment: PromotionEnvironment) {
 						v-if="projectEnvironmentsEnabled"
 						clickable
 						:title="i18n.baseText('settings.promotions.projectEnvironments.title')"
-						:description="
-							i18n.baseText('settings.promotions.projectEnvironments.viewAll.description')
-						"
 						data-test-id="promotion-project-environments-row"
 						data-attr="promotion-project-environments-row"
 						@click="router.push({ name: PROMOTIONS_PROJECT_ENVIRONMENTS_VIEW })"
 					>
+						<template #info>
+							<N8nText bold size="medium">
+								{{ i18n.baseText('settings.promotions.projectEnvironments.title') }}
+							</N8nText>
+							<N8nText size="small" color="text-light">
+								{{ i18n.baseText('settings.promotions.projectEnvironments.viewAll.description') }}
+							</N8nText>
+						</template>
 						<template #action>
 							<N8nSettingsRowConfigure
 								:value="i18n.baseText('settings.promotions.projectEnvironments.viewAll.action')"
@@ -300,6 +334,15 @@ async function remove(environment: PromotionEnvironment) {
 				</template>
 			</I18nT>
 		</N8nText>
+		<PromotionEnvironmentRemoveDialog
+			v-if="removal"
+			open
+			:environment="removal"
+			@update:open="removal = undefined"
+			@removed="onRemoved"
+			@outdated="onRemoveDialogOutdated"
+			@close-auto-focus="onRemoveDialogCloseAutoFocus"
+		/>
 	</N8nSettingsLayout>
 </template>
 

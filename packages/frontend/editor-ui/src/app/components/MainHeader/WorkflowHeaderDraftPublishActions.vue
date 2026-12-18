@@ -19,7 +19,10 @@ import {
 	N8nSpinner,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { type BaseTextKey, useI18n } from '@n8n/i18n';
+import { type BaseTextKey } from '@n8n/i18n';
+// Experiment cleanup (169_clarify_publishing): restore `useI18n` from '@n8n/i18n' and `const i18n = useI18n();`
+import { useClarifyPublishingI18n } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingI18n';
+// EOF Experiment cleanup
 import { useUIStore } from '@/app/stores/ui.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { getActivatableTriggerNodes } from '@/app/utils/nodeTypesUtils';
@@ -33,6 +36,7 @@ import {
 import { nodeViewEventBus } from '@/app/event-bus';
 import CollaborationPane from '@/features/collaboration/collaboration/components/CollaborationPane.vue';
 import TimeAgo from '../TimeAgo.vue';
+import LowBalanceHeaderNotice from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceHeaderNotice.vue';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -71,6 +75,11 @@ import {
 	REVIEW_INBOX_QUERY_PARAM,
 	WORKFLOW_REVIEW_REQUESTS_VIEW,
 } from '@/features/workflow-reviews/constants';
+// Experiment cleanup (169_clarify_publishing)
+import ClarifyPublishingHeaderMessage from '@/experiments/clarifyPublishing/components/ClarifyPublishingHeaderMessage.vue';
+import { useClarifyPublishingHeader } from '@/experiments/clarifyPublishing/composables/useClarifyPublishingHeader';
+import { useClarifyPublishingStore } from '@/experiments/clarifyPublishing/stores/clarifyPublishing.store';
+// EOF Experiment cleanup
 
 const props = defineProps<{
 	id: IWorkflowDb['id'];
@@ -100,7 +109,9 @@ const projectStore = useProjectsStore();
 const workflowHistoryStore = useWorkflowHistoryStore();
 const settingsStore = useSettingsStore();
 const nodeTypesStore = useNodeTypesStore();
-const i18n = useI18n();
+// Experiment cleanup (169_clarify_publishing)
+const i18n = useClarifyPublishingI18n();
+// EOF Experiment cleanup
 const router = useRouter();
 const toast = useToast();
 
@@ -110,6 +121,9 @@ const workflowActivate = useWorkflowActivate();
 const { isWorkflowReviewsEnabled, reviewRequiredBy } = useWorkflowReviewsFeature();
 const reviewRequiredStore = useReviewRequiredStore();
 const reviewStatusStore = useWorkflowReviewStatusStore();
+// Experiment cleanup (169_clarify_publishing)
+const clarifyPublishingStore = useClarifyPublishingStore();
+// EOF Experiment cleanup
 const { publishChoiceDismissed, submittedDialogDismissed } = useWorkflowReviewDialogPreferences();
 
 const homeProject = computed(() => workflowDocumentStore.value.homeProject);
@@ -510,11 +524,20 @@ const onPublishButtonClick = async () => {
 	openPublishModal();
 };
 
+// Experiment cleanup (169_clarify_publishing)
+/** `variant-b` names the publish action "Update" once the workflow is published. */
+const publishActionKey = computed<BaseTextKey>(() =>
+	clarifyPublishingStore.isVariantBEnabled && activeVersion.value
+		? 'workflows.publish.clarifyPublishing.variantB.update'
+		: 'workflows.publish',
+);
+// EOF Experiment cleanup
+
 const publishButtonConfig = computed(() => {
 	// Published workflows run as the publisher, so check credentials before permissions.
 	if (unusableCredentialReason.value) {
 		return {
-			text: i18n.baseText('workflows.publish'),
+			text: i18n.baseText(publishActionKey.value),
 			enabled: false,
 			loading: false,
 			showIndicator: !!activeVersion.value,
@@ -545,7 +568,11 @@ const publishButtonConfig = computed(() => {
 			showVersionInfo: false,
 		},
 		'published-no-changes': {
-			text: i18n.baseText('generic.published'),
+			// Experiment cleanup (169_clarify_publishing)
+			text: clarifyPublishingStore.isVariantBEnabled
+				? i18n.baseText('workflows.publish.clarifyPublishing.variantB.update')
+				: i18n.baseText('generic.published'),
+			// EOF Experiment cleanup
 			enabled: false,
 			loading: false,
 			showIndicator: true,
@@ -554,7 +581,7 @@ const publishButtonConfig = computed(() => {
 			showVersionInfo: true,
 		},
 		'published-with-changes': {
-			text: i18n.baseText('workflows.publish'),
+			text: i18n.baseText(publishActionKey.value),
 			enabled: true,
 			loading: false,
 			showIndicator: true,
@@ -563,7 +590,7 @@ const publishButtonConfig = computed(() => {
 			showVersionInfo: false,
 		},
 		'published-node-issues': {
-			text: i18n.baseText('workflows.publish'),
+			text: i18n.baseText(publishActionKey.value),
 			enabled: false,
 			loading: false,
 			showIndicator: true,
@@ -572,7 +599,7 @@ const publishButtonConfig = computed(() => {
 			showVersionInfo: true,
 		},
 		'published-invalid-trigger': {
-			text: i18n.baseText('workflows.publish'),
+			text: i18n.baseText(publishActionKey.value),
 			enabled: false,
 			loading: false,
 			showIndicator: true,
@@ -653,11 +680,23 @@ const showSubmitForReview = computed(
 	() => mustSubmitForReview.value && !shouldDisablePublishButton.value,
 );
 
-const publishButtonText = computed(() =>
-	showSubmitForReview.value
-		? i18n.baseText('workflows.submitForReview')
-		: publishButtonConfig.value.text,
-);
+const publishButtonText = computed(() => {
+	if (showSubmitForReview.value) return i18n.baseText('workflows.submitForReview');
+
+	// Experiment cleanup (169_clarify_publishing)
+	// `variant-b`: a published workflow that cannot be updated shows its state ("On").
+	if (
+		clarifyPublishingStore.isVariantBEnabled &&
+		shouldDisablePublishButton.value &&
+		publishButtonConfig.value.text ===
+			i18n.baseText('workflows.publish.clarifyPublishing.variantB.update')
+	) {
+		return i18n.baseText('workflows.publish.clarifyPublishing.variantB.published');
+	}
+	// EOF Experiment cleanup
+
+	return publishButtonConfig.value.text;
+});
 
 /**
  * A workflow that is ready to publish has nothing to explain, so the tooltip
@@ -762,7 +801,7 @@ const versionMenuActions = computed<Array<ActionDropdownItem<VERSION_ACTIONS>>>(
 			id: VERSION_ACTIONS.PUBLISH,
 			label: showSubmitForReview.value
 				? i18n.baseText('workflows.submitForReview')
-				: i18n.baseText('workflows.publish'),
+				: i18n.baseText(publishActionKey.value),
 			shortcut: { shiftKey: true, keys: ['P'] },
 			disabled: shouldDisablePublishButton.value,
 			tooltip: publishDisabledReason.value || undefined,
@@ -935,6 +974,23 @@ useKeybindings({
 	},
 });
 
+// Experiment cleanup (169_clarify_publishing)
+// Variant A: whether the Publish button gets the first-publish styling and the message.
+const { showPublishNudge } = useClarifyPublishingHeader({
+	workflowId: () => props.id,
+	isNewWorkflow: () => props.isNewWorkflow,
+	isPublished: () => !!activeVersion.value,
+	nodes: () => workflowDocumentStore.value.allNodes,
+	// The state that enables the Publish button, so the experiment and the button cannot disagree.
+	canPublishFirstTime: () =>
+		workflowPublishState.value === 'not-published-eligible' &&
+		!activeVersion.value &&
+		!shouldHidePublishButton.value &&
+		!shouldDisablePublishButton.value &&
+		!showSubmitForReview.value,
+});
+// EOF Experiment cleanup
+
 onMounted(() => {
 	nodeViewEventBus.on('publishWorkflow', onPublishButtonClick);
 	nodeViewEventBus.on('unpublishWorkflow', onUnpublish);
@@ -971,8 +1027,22 @@ onBeforeUnmount(() => {
 				@submit-changes="onSubmitChangesFromBanner"
 			/>
 		</div>
+		<LowBalanceHeaderNotice v-if="!isNewWorkflow" :workflow-id="props.id" />
 		<div v-if="!shouldHidePublishButton" :class="$style.publishButtonWrapper">
-			<div :class="$style.buttonGroup">
+			<!--
+				Experiment cleanup (169_clarify_publishing): the message below, `buttonGroupNudge`, `nudgeTransition`,
+				`data-publish-nudge` and the `showPublishNudge` ? 'brand' : 'ghost' variants of both buttons.
+			-->
+			<ClarifyPublishingHeaderMessage :show="showPublishNudge" />
+			<!-- EOF Experiment cleanup -->
+			<div
+				:class="[
+					$style.buttonGroup,
+					clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
+					showPublishNudge && $style.buttonGroupNudge,
+				]"
+				:data-publish-nudge="showPublishNudge || undefined"
+			>
 				<N8nTooltip as-child :disabled="isPublishTooltipDisabled" :show-after="300" :offset="15">
 					<template #content>
 						<div>
@@ -1008,11 +1078,14 @@ onBeforeUnmount(() => {
 						</div>
 					</template>
 					<N8nButton
-						:class="$style.groupButtonLeft"
+						:class="[
+							$style.groupButtonLeft,
+							clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
+						]"
 						:loading="autoSaveForPublish || isCheckingReviewStatus"
 						:disabled="!publishButtonConfig.enabled || shouldDisablePublishButton"
 						:focusable-when-disabled="!!publishButtonConfig.tooltip && !publishButtonConfig.loading"
-						variant="ghost"
+						:variant="showPublishNudge ? 'brand' : 'ghost'"
 						data-test-id="workflow-open-publish-modal-button"
 						@click="onPublishButtonClick"
 					>
@@ -1053,8 +1126,11 @@ onBeforeUnmount(() => {
 				>
 					<template #activator>
 						<N8nIconButton
-							:class="$style.groupButtonRight"
-							variant="ghost"
+							:class="[
+								$style.groupButtonRight,
+								clarifyPublishingStore.isVariantAEnabled && $style.nudgeTransition,
+							]"
+							:variant="showPublishNudge ? 'brand' : 'ghost'"
 							icon="chevron-down"
 							:disabled="shouldDisableActionDropdown"
 							:aria-label="i18n.baseText('node.moreActions')"
@@ -1155,6 +1231,34 @@ onBeforeUnmount(() => {
 	border: var(--border);
 	border-radius: var(--radius--full);
 }
+
+// Experiment cleanup (169_clarify_publishing)
+// The same timing as the message (`ClarifyPublishingHeaderMessage`), so they appear together.
+$publish-nudge-transition: var(--duration--base) var(--easing--ease-out);
+
+// Set for every enrolled user, so the styling fades both in and out.
+.nudgeTransition {
+	transition:
+		background-color $publish-nudge-transition,
+		border-color $publish-nudge-transition,
+		box-shadow $publish-nudge-transition,
+		color $publish-nudge-transition;
+}
+
+// The `brand` button variant, as on the "Create workflow" button of the Overview page.
+// The ring uses the same colour, so it matches the button.
+.buttonGroupNudge {
+	--publish-nudge--color: var(--background--brand);
+
+	box-shadow: 0 0 0 var(--spacing--4xs)
+		color-mix(in srgb, var(--publish-nudge--color) 30%, transparent);
+
+	.groupButtonRight {
+		// The `brand` variant has dark text, so the divider is dark too.
+		border-left-color: color-mix(in srgb, var(--color--neutral-black) 40%, transparent);
+	}
+}
+// EOF Experiment cleanup
 
 .groupButtonLeft,
 .groupButtonLeft:disabled,

@@ -6,6 +6,7 @@ import type { CustomFetch, HttpTransport, OutboundHttp } from '@n8n/backend-netw
 import { AgentsConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
+import { z } from 'zod';
 
 import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
 import type { ActiveExecutions } from '@/active-executions';
@@ -147,9 +148,13 @@ function attachedToolNames(): string[] {
 	);
 }
 
-const eagerStartTool = {
-	eagerToolNames: expect.arrayContaining(['browser_start_session']),
-};
+function deferredToolNames(): string[] {
+	return builtAgent.deferredTool.mock.calls.flatMap(([tool]) =>
+		(Array.isArray(tool) ? tool : [tool]).map(
+			(entry) => (entry as unknown as { name: string }).name,
+		),
+	);
+}
 
 describe('AgentRuntimeReconstructionService — cloud browser', () => {
 	beforeEach(() => {
@@ -161,7 +166,7 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		Container.reset();
 	});
 
-	it('attaches the browser tools, with the start tool eager, when the cloud browser is available for the run', async () => {
+	it('attaches the browser tools, with the start tool eager and the rest deferred, when the cloud browser is available for the run', async () => {
 		const { service, availability } = setup();
 
 		await reconstruct(service);
@@ -170,14 +175,12 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 			rootAgentId: 'assistant',
 			agentId: 'browser-agent',
 		});
-		expect(attachedToolNames()).toEqual(
-			expect.arrayContaining(['browser_start_session', 'browser_navigate', 'browser_click']),
+		expect(attachedToolNames()).toContain('browser_start_session');
+		expect(attachedToolNames()).not.toContain('browser_navigate');
+		expect(deferredToolNames()).toEqual(
+			expect.arrayContaining(['browser_navigate', 'browser_click']),
 		);
-		expect(builtAgent.nativeToolDeferral).toHaveBeenCalledWith(eagerStartTool);
-		// The model finds the other browser tools with a tool search.
-		expect(builtAgent.nativeToolDeferral).toHaveBeenCalledWith({
-			eagerToolNames: expect.not.arrayContaining(['browser_navigate']),
-		});
+		expect(builtAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
 	});
 
 	it('checks availability again when the run opens a session', async () => {
@@ -268,6 +271,80 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		);
 	});
 
+	it('gives the run no tool that captures secrets or creates credentials when the system agent has no credential policy', async () => {
+		const { service } = setup();
+		const systemAgents = new SystemAgentRegistry();
+		// A provider without the hook. A deep mock would have every hook.
+		systemAgents.register({ agentId: 'assistant' } as SystemAgentProvider);
+		Container.set(SystemAgentRegistry, systemAgents);
+
+		await reconstruct(service);
+
+		expect(deferredToolNames()).toContain('browser_navigate');
+		expect(deferredToolNames()).not.toContain('browser_capture_secret');
+		expect(deferredToolNames()).not.toContain('browser_create_credential');
+	});
+
+	it('asks the system agent for the policy, and the sessions for the credentials of the run', async () => {
+		const { service } = setup();
+		const systemAgents = new SystemAgentRegistry();
+		const cloudBrowserCredentialPolicy = vi.fn(() => 'require_approval' as const);
+		systemAgents.register(
+			mock<SystemAgentProvider>({ agentId: 'assistant', cloudBrowserCredentialPolicy }),
+		);
+		Container.set(SystemAgentRegistry, systemAgents);
+		// A session whose toolkit has the create tool, so the call reaches the credential gate.
+		const toolkit = {
+			tools: [
+				{
+					name: 'browser_create_credential',
+					inputSchema: z.object({}).passthrough(),
+					execute: vi.fn(),
+					getAffectedResources: vi.fn(),
+				},
+			],
+			connection: {
+				getConnection: () => ({ activePageId: 'page-1', adapter: { getPageUrl: () => undefined } }),
+			},
+		};
+		const sessions = Container.get(CloudBrowserSessionManager);
+		vi.mocked(sessions.use).mockImplementation(async (_threadId, fn) => await fn(toolkit as never));
+		vi.mocked(sessions.getAllowedCredentialsOf).mockReturnValue(undefined);
+		await service.reconstructFromResolvedSource({
+			config,
+			memoryOwnerAgentId: 'browser-agent',
+			parentAgentIdForDelegation: 'assistant',
+			parentThreadId: 'parent-thread-1',
+			projectId: 'project-1',
+			credentialProvider: mock<CredentialProvider>(),
+			toolDescriptors: {},
+			toolCodeByName: {},
+			skills: {},
+			runtimeProfile: 'sub-agent',
+			runType: 'production',
+			allowBackgroundTasks: false,
+			allowPlanTools: false,
+		});
+		// The credential tools are deferred, like every browser tool but browser_start_session.
+		const createTool = builtAgent.deferredTool.mock.calls
+			.flatMap(([tool]) => (Array.isArray(tool) ? tool : [tool]))
+			.find((tool) => (tool as unknown as { name: string }).name === 'browser_create_credential') as
+			| agents.BuiltTool
+			| undefined;
+
+		const call = createTool?.handler?.(
+			{ credentialsKey: 'openai', type: 'openAiApi', name: 'OpenAI' },
+			{
+				persistence: { threadId: 'thread-1', resourceId: 'resource-1' },
+				hostContext: { requester: { id: 'user-1' } },
+			},
+		);
+
+		await expect(call).rejects.toThrow('This task has no credentials to create.');
+		expect(cloudBrowserCredentialPolicy).toHaveBeenCalledWith('browser-agent');
+		expect(sessions.getAllowedCredentialsOf).toHaveBeenCalledWith('thread-1');
+	});
+
 	it('takes the agent itself as the root of a run that no agent delegated', async () => {
 		const { service, availability } = setup();
 
@@ -299,7 +376,7 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 
 		expect(availability.isAvailableForAgent).not.toHaveBeenCalled();
 		expect(attachedToolNames()).not.toContain('browser_start_session');
-		expect(builtAgent.nativeToolDeferral).not.toHaveBeenCalledWith(eagerStartTool);
+		expect(deferredToolNames()).not.toContain('browser_navigate');
 	});
 
 	it('attaches no browser tool when the cloud browser is not available for the run', async () => {
@@ -308,24 +385,24 @@ describe('AgentRuntimeReconstructionService — cloud browser', () => {
 		await reconstruct(service);
 
 		expect(attachedToolNames()).not.toContain('browser_start_session');
-		expect(attachedToolNames()).not.toContain('browser_navigate');
-		expect(builtAgent.nativeToolDeferral).not.toHaveBeenCalledWith(eagerStartTool);
+		expect(deferredToolNames()).not.toContain('browser_navigate');
 	});
 
 	it('adds only the start tool to the eager tools of a run with the cloud browser', async () => {
 		const { service, availability } = setup({ available: false });
 		await reconstruct(service);
-		const [[withoutBrowser]] = builtAgent.nativeToolDeferral.mock.calls;
-		builtAgent.nativeToolDeferral.mockClear();
+		const withoutBrowser = attachedToolNames();
+		builtAgent.tool.mockClear();
+		builtAgent.deferredTool.mockClear();
 		availability.isAvailableForAgent.mockResolvedValue(true);
 
 		await reconstruct(service);
 
-		const [[withBrowser]] = builtAgent.nativeToolDeferral.mock.calls;
-		expect(withBrowser.eagerToolNames).toEqual([
-			...withoutBrowser.eagerToolNames,
-			'browser_start_session',
-		]);
+		expect(attachedToolNames()).toEqual(
+			expect.arrayContaining([...withoutBrowser, 'browser_start_session']),
+		);
+		expect(attachedToolNames()).toHaveLength(withoutBrowser.length + 1);
+		expect(deferredToolNames()).toContain('browser_navigate');
 	});
 
 	it('attaches no browser tool to an agent that a workflow node defines', async () => {
