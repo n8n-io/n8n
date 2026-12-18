@@ -22,6 +22,17 @@ const nudgeSurface = z
 	);
 
 export const MCP_TELEMETRY = defineTelemetryEvents({
+	TOOLS_LISTED: {
+		name: 'MCP client listed tools',
+		description:
+			'The instance MCP server returned a tool list. This includes initial discovery and automatic or manual refreshes. It does not confirm that the client applied the list.',
+		properties: z.object({
+			user_id: z.string(),
+			client_brand: clientBrand,
+			client_type: clientType,
+			tool_count: z.number().int().nonnegative().describe('Number of tools in this response'),
+		}),
+	},
 	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 	DISCOVERY_EXPOSED: {
 		name: 'User entered MCP discovery experiment',
