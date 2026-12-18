@@ -2,23 +2,19 @@ import { computed } from 'vue';
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { formatMbOrGb, formatStorageSize, toMb } from '@n8n/utils/number/bytes';
+import { toMb } from '@n8n/utils/number/bytes';
 
 import {
 	checkKnowledgeUpload,
 	DEFAULT_KNOWLEDGE_UPLOAD_LIMITS,
 	type KnowledgeUploadCheck,
 	type KnowledgeUploadLimits,
+	type KnowledgeUploadTarget,
 } from './knowledgeUploadChecks';
+import { useKnowledgeStorageLimitError } from './useKnowledgeStorageLimitError';
 
-/**
- * The toast for a selection over the total limit. Its message takes the limit as `{size}`, the
- * size of the selection as `{needed}` and the space left as `{left}`.
- */
-export interface KnowledgeTotalLimitText {
-	title: BaseTextKey;
-	message: BaseTextKey;
-}
+/** The owner of the total limit: the files of an agent, or a collection. */
+export type KnowledgeUploadScope = 'agent' | 'collection';
 
 /**
  * Checks a file selection against the upload limits of the backend and shows
@@ -28,6 +24,7 @@ export function useKnowledgeUploadChecks() {
 	const i18n = useI18n();
 	const settingsStore = useSettingsStore();
 	const { showError } = useToast();
+	const { showStorageLimit } = useKnowledgeStorageLimitError();
 
 	const limits = computed<KnowledgeUploadLimits>(
 		() => settingsStore.moduleSettings.knowledge?.limits ?? DEFAULT_KNOWLEDGE_UPLOAD_LIMITS,
@@ -37,13 +34,14 @@ export function useKnowledgeUploadChecks() {
 		showError(new Error(message), i18n.baseText(title));
 	}
 
+	/** A selection over the total limit shows the same message as a refusal of the server. */
 	function checkUpload(
 		files: File[],
-		existingSizeBytes: number,
-		totalLimitText: KnowledgeTotalLimitText,
+		scope: KnowledgeUploadScope,
+		target: KnowledgeUploadTarget,
 	): KnowledgeUploadCheck {
 		const { maxFileSizeBytes, maxFilesPerUpload, maxTotalSizeBytes } = limits.value;
-		const result = checkKnowledgeUpload(files, limits.value, existingSizeBytes);
+		const result = checkKnowledgeUpload(files, limits.value, target);
 
 		for (const file of result.wrongType) {
 			showRejection(
@@ -68,18 +66,17 @@ export function useKnowledgeUploadChecks() {
 					interpolate: { max: String(maxFilesPerUpload) },
 				}),
 			);
+		} else if (result.rejection === 'total_limit' && scope === 'collection') {
+			showStorageLimit({ limit: 'storage', scope: 'collection', limitBytes: maxTotalSizeBytes });
 		} else if (result.rejection === 'total_limit') {
-			const neededBytes = result.accepted.reduce((total, file) => total + file.size, 0);
-			showRejection(
-				totalLimitText.title,
-				i18n.baseText(totalLimitText.message, {
-					interpolate: {
-						size: formatMbOrGb(maxTotalSizeBytes),
-						needed: formatStorageSize(neededBytes),
-						left: formatStorageSize(Math.max(0, maxTotalSizeBytes - existingSizeBytes)),
-					},
-				}),
-			);
+			const replacedSizeBytes = target.replacedSizeBytes ?? 0;
+			showStorageLimit({
+				limit: 'storage',
+				scope: 'agent',
+				limitBytes: maxTotalSizeBytes,
+				requiredBytes: result.acceptedBytes - replacedSizeBytes,
+				availableBytes: Math.max(0, maxTotalSizeBytes - target.existingSizeBytes),
+			});
 		}
 
 		return result;

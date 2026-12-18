@@ -2726,7 +2726,7 @@ describe('AgentBuilderView — preview routing', () => {
 		expect(uploadAgentFilesMock).not.toHaveBeenCalled();
 		expect(showErrorMock).toHaveBeenCalledWith(
 			expect.any(Error),
-			'agents.builder.files.uploadTotalTooLarge.title',
+			'agents.builder.storage.refusal.title',
 		);
 		expect(builderTelemetryMock.trackStartedFileUpload).toHaveBeenCalledWith(1);
 		expect(builderTelemetryMock.trackRejectedFileUpload).toHaveBeenCalledWith('total_limit', 1);

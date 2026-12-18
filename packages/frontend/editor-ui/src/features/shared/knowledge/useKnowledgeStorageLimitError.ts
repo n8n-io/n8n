@@ -17,23 +17,18 @@ export function parseKnowledgeStorageLimitMeta(
 
 /**
  * Shows the toast for a refusal because of a storage limit, with the sizes of the
- * server. Any other error shows the server message under the fallback title.
+ * server. `showStorageLimit` takes the details directly, for a check before the request.
+ * Any other error shows the server message under the fallback title.
  */
 export function useKnowledgeStorageLimitError() {
 	const i18n = useI18n();
 	const { showError } = useToast();
 
 	/** `subject` is what the user tried to add to the agent. */
-	function showStorageLimitError(
-		error: unknown,
-		fallbackTitle: string,
+	function showStorageLimit(
+		meta: KnowledgeStorageLimitMeta,
 		options: { subject?: 'files' | 'collection' } = {},
 	) {
-		const meta = parseKnowledgeStorageLimitMeta(error);
-		if (!meta) {
-			showError(error, fallbackTitle);
-			return;
-		}
 		const limit = formatMbOrGb(meta.limitBytes);
 
 		switch (meta.scope) {
@@ -92,5 +87,19 @@ export function useKnowledgeStorageLimitError() {
 		}
 	}
 
-	return { showStorageLimitError };
+	/** `subject` is what the user tried to add to the agent. */
+	function showStorageLimitError(
+		error: unknown,
+		fallbackTitle: string,
+		options: { subject?: 'files' | 'collection' } = {},
+	) {
+		const meta = parseKnowledgeStorageLimitMeta(error);
+		if (meta) {
+			showStorageLimit(meta, options);
+		} else {
+			showError(error, fallbackTitle);
+		}
+	}
+
+	return { showStorageLimit, showStorageLimitError };
 }

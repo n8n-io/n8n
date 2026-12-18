@@ -230,10 +230,7 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		if (files.length === 0) return;
 		deps.telemetry.trackStartedFileUpload(files.length);
 
-		const check = checkUpload(files, usedBytes.value, {
-			title: 'agents.builder.files.uploadTotalTooLarge.title',
-			message: 'agents.builder.files.uploadTotalTooLarge.message',
-		});
+		const check = checkUpload(files, 'agent', { existingSizeBytes: usedBytes.value });
 		const { accepted, rejection } = check;
 		for (const { reason, fileCount } of uploadRejectionReports(check)) {
 			deps.telemetry.trackRejectedFileUpload(reason, fileCount);

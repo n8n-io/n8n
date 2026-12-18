@@ -545,16 +545,16 @@ describe('useAgentKnowledge', () => {
 
 			await knowledge.uploadFiles([makeFile('notes.txt', 10 * MB)]);
 
-			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.files.uploadTotalTooLarge.message', {
+			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.storage.refusal.files', {
 				interpolate: {
-					size: `${MAX_AGENT_KNOWLEDGE_BASE_SIZE_GB} GB`,
+					limit: `${MAX_AGENT_KNOWLEDGE_BASE_SIZE_GB} GB`,
 					needed: '10 MB',
 					left: '5 MB',
 				},
 			});
 			expect(showErrorSpy).toHaveBeenCalledWith(
 				expect.any(Error),
-				'agents.builder.files.uploadTotalTooLarge.title',
+				'agents.builder.storage.refusal.title',
 			);
 			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledWith('total_limit', 1);
 			expect(uploadAgentFilesMock).not.toHaveBeenCalled();
@@ -665,8 +665,8 @@ describe('useAgentKnowledge', () => {
 
 			await knowledge.uploadFiles([makeFile('notes.txt', 10 * MB)]);
 
-			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.files.uploadTotalTooLarge.message', {
-				interpolate: { size: '500 MB', needed: '10 MB', left: '5 MB' },
+			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.storage.refusal.files', {
+				interpolate: { limit: '500 MB', needed: '10 MB', left: '5 MB' },
 			});
 			expect(telemetry.trackRejectedFileUpload).toHaveBeenCalledWith('total_limit', 1);
 			expect(uploadAgentFilesMock).not.toHaveBeenCalled();
@@ -687,8 +687,8 @@ describe('useAgentKnowledge', () => {
 
 			await knowledge.uploadFiles([makeFile('notes.txt', 10 * MB)]);
 
-			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.files.uploadTotalTooLarge.message', {
-				interpolate: { size: '1.95 GB', needed: '10 MB', left: '5 MB' },
+			expect(baseTextSpy).toHaveBeenCalledWith('agents.builder.storage.refusal.files', {
+				interpolate: { limit: '1.95 GB', needed: '10 MB', left: '5 MB' },
 			});
 		});
 
