@@ -134,10 +134,13 @@ export class ExportCredentialsCommand extends BaseCommand<z.infer<typeof flagsSc
 			for (let i = 0; i < credentials.length; i++) {
 				const { name, type, data, usageScope, shared } = credentials[i];
 				const id = credentials[i].id;
+				// A `--projectId` filter also filters `shared`, so the owner row can be missing.
 				const projectId =
 					usageScope === 'instance'
 						? null
-						: (shared?.find(({ role }) => role === 'credential:owner')?.projectId ?? null);
+						: (shared?.find(({ role }) => role === 'credential:owner')?.projectId ??
+							(await credentialsService.findCredentialOwningProject(id))?.id ??
+							null);
 				await credentialsService.enforceCredentialUse(
 					{ id, type },
 					{ kind: 'system', reason: 'cli-export' },

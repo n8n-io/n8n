@@ -24,7 +24,7 @@ import { TypeAvailabilityPolicyService } from '@/modules/type-availability-polic
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { setupTestCommand } from '@test-integration/utils/test-command';
 
-import { saveCredential } from '../shared/db/credentials';
+import { saveCredential, shareCredentialWithProjects } from '../shared/db/credentials';
 import { createMember, createOwner } from '../shared/db/users';
 
 const BLOCKED = 'githubApi';
@@ -51,16 +51,21 @@ afterAll(async () => {
 	]);
 });
 
-test('export:credentials --decrypted stops on a type that the owner project blocks', async () => {
+test('export:credentials --decrypted stops on a type that the owner project blocks, from a project it is shared with', async () => {
 	const owner = await createOwner();
 	// A team project, because only a team project can have a policy.
 	const project = await createTeamProject('Blocking project', await createMember());
+	const exportedProject = await getPersonalProject(owner);
 	const role = 'credential:owner';
 	await saveCredential(
 		{ name: ALLOWED, type: ALLOWED, data: { secret: 'x' } },
-		{ project: await getPersonalProject(owner), role },
+		{ project: exportedProject, role },
 	);
-	await saveCredential({ name: BLOCKED, type: BLOCKED, data: { secret: 'x' } }, { project, role });
+	const blocked = await saveCredential(
+		{ name: BLOCKED, type: BLOCKED, data: { secret: 'x' } },
+		{ project, role },
+	);
+	await shareCredentialWithProjects(blocked, [exportedProject]);
 	await Container.get(TypeAvailabilityPolicyService).setEffectivePolicy(
 		CREDENTIAL_TYPES_KIND,
 		project.id,
@@ -75,9 +80,9 @@ test('export:credentials --decrypted stops on a type that the owner project bloc
 	const outputPath = path.join(directory, 'credentials.json');
 
 	try {
-		await expect(command.run(['--all', '--decrypted', `--output=${outputPath}`])).rejects.toThrow(
-			PolicyViolationError,
-		);
+		await expect(
+			command.run([`--projectId=${exportedProject.id}`, '--decrypted', `--output=${outputPath}`]),
+		).rejects.toThrow(PolicyViolationError);
 		expect(fs.existsSync(outputPath)).toBe(false);
 	} finally {
 		fs.rmSync(directory, { recursive: true, force: true });
