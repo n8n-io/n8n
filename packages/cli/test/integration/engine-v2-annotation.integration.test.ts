@@ -1,3 +1,4 @@
+import { Logger } from '@n8n/backend-common';
 import { testDb } from '@n8n/backend-test-utils';
 import { AnnotationTagRepository, TransactionRunner } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -24,8 +25,8 @@ describe('engine v2 annotation tag changes', () => {
 		await testDb.init();
 		repository = Container.get(AnnotationTagRepository);
 		const transactions = Container.get(TransactionRunner);
-		annotations = new EngineV2AnnotationService(dataPlane, repository, transactions);
-		tags = new AnnotationTagService(repository, annotations, transactions);
+		annotations = new EngineV2AnnotationService(dataPlane, repository);
+		tags = new AnnotationTagService(repository, annotations, transactions, mock<Logger>());
 	});
 
 	beforeEach(() => {
@@ -61,7 +62,7 @@ describe('engine v2 annotation tag changes', () => {
 		expect(metadata).toEqual([]);
 	});
 
-	it('finishes an annotation write before deleting its tag', async () => {
+	it('deletes a tag while an annotation request is pending and removes the late write', async () => {
 		const tag = await repository.save(repository.create({ name: 'concurrent' }));
 		const writing = createDeferredPromise();
 		const release = createDeferredPromise();
@@ -76,9 +77,10 @@ describe('engine v2 annotation tag changes', () => {
 		await writing.promise;
 		const deletion = tags.delete(tag.id);
 		try {
-			// Give the competing transaction time to reach the locked tag.
-			await sleep(100);
-			expect(dataPlane.deleteHostMetadataValue).not.toHaveBeenCalled();
+			expect(await Promise.race([deletion.then(() => true), sleep(1_000).then(() => false)])).toBe(
+				true,
+			);
+			expect(await repository.findManyById([tag.id])).toEqual([]);
 		} finally {
 			release.resolve();
 			await Promise.all([update, deletion]);
@@ -95,5 +97,48 @@ describe('engine v2 annotation tag changes', () => {
 		await expect(annotations.update(id, { tags: [tag.id] })).rejects.toThrow(NotFoundError);
 		expect(metadata).toEqual([]);
 		expect(dataPlane.replaceHostMetadata).not.toHaveBeenCalled();
+	});
+
+	it('does not hold a tag lock while data-plane cleanup is pending', async () => {
+		const tag = await repository.save(repository.create({ name: 'unlocked' }));
+		const cleaning = createDeferredPromise();
+		const release = createDeferredPromise();
+		dataPlane.deleteHostMetadataValue.mockImplementationOnce(async () => {
+			cleaning.resolve();
+			await release.promise;
+			return 0;
+		});
+
+		const deletion = tags.delete(tag.id);
+		await cleaning.promise;
+		const concurrentRead = Container.get(TransactionRunner).run(
+			{},
+			async (ctx) => await repository.findManyByIdForUpdate([tag.id], ctx),
+		);
+		try {
+			expect(await Promise.race([concurrentRead, sleep(1_000).then(() => [])])).toEqual([tag]);
+		} finally {
+			release.resolve();
+			await Promise.all([deletion, concurrentRead]);
+		}
+		expect(await repository.findManyById([tag.id])).toEqual([]);
+	});
+
+	it('removes a tag written between the first cleanup and the control-plane deletion', async () => {
+		const tag = await repository.save(repository.create({ name: 'between' }));
+		dataPlane.replaceHostMetadata.mockImplementation(async () => {
+			metadata = [{ executionId: id, key: 'tag', value: tag.id }];
+			return metadata;
+		});
+		dataPlane.deleteHostMetadataValue.mockImplementationOnce(async () => {
+			metadata = [];
+			await annotations.update(id, { tags: [tag.id] });
+			return 0;
+		});
+
+		await tags.delete(tag.id);
+
+		expect(await repository.findManyById([tag.id])).toEqual([]);
+		expect(metadata).toEqual([]);
 	});
 });

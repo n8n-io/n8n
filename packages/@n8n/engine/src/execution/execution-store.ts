@@ -1,3 +1,4 @@
+import type { ExecutionLocation } from '../dependencies';
 import type { StoredWorkflowGraph } from '../graph';
 import type { LifecycleEventSubscription } from '../lifecycle-events';
 import type { ResponseExpectation } from '../response-channel';
@@ -301,7 +302,13 @@ export interface ExecutionStore {
 	/**
 	 * Deletes the given executions that have ended, with their step rows and
 	 * seeded rows. It skips an execution that has not ended or that has
-	 * `exclude_from_pruning`. Returns the number of executions it deleted.
+	 * `exclude_from_pruning`. Locks the eligible rows before `deleteFiles` runs,
+	 * so a host annotation cannot protect an execution after its files are deleted.
+	 * The callback returns the executions whose files were deleted. Only those
+	 * rows are deleted. Returns the number of executions it deleted.
 	 */
-	deleteEndedExecutions(ids: string[]): Promise<number>;
+	deleteEndedExecutions(
+		ids: string[],
+		deleteFiles?: (executions: ExecutionLocation[]) => Promise<ExecutionLocation[]>,
+	): Promise<number>;
 }

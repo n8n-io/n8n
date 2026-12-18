@@ -1,4 +1,5 @@
 import type { DataSource } from '@n8n/typeorm';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import postgresVersions from 'n8n-containers/postgres-versions.json';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -390,9 +391,56 @@ describe('execution retention (integration)', () => {
 				older.length + kept.length,
 			);
 		});
+
+		it('keeps the files of an execution annotated after the batch read', async () => {
+			const id = await addExecution();
+			const metadata = createMetadataStore(dataSource);
+			const findPrunable = store.findPrunableExecutions.bind(store);
+			vi.spyOn(store, 'findPrunableExecutions').mockImplementationOnce(async (query) => {
+				const batch = await findPrunable(query);
+				await metadata.replaceHostMetadata(id, { vote: ['up'] });
+				return batch;
+			});
+
+			const { deleteFiles } = await sweep(0);
+
+			expect(deleteFiles).not.toHaveBeenCalled();
+			expect(await countRows('workflow_execution', 'id', [id])).toBe(1);
+		});
 	});
 
 	describe('deleteEndedExecutions', () => {
+		it('prevents an annotation write after file cleanup starts', async () => {
+			const id = await addExecution();
+			const metadata = createMetadataStore(dataSource);
+			const cleaning = createDeferredPromise();
+			const release = createDeferredPromise();
+			const deletion = store.deleteEndedExecutions([id], async (executions) => {
+				cleaning.resolve();
+				await release.promise;
+				return executions;
+			});
+			await cleaning.promise;
+			const write = metadata
+				.replaceHostMetadata(id, { vote: ['up'] })
+				.catch((error: unknown) => error);
+			try {
+				await vi.waitFor(async () => {
+					const [waiting]: Array<{ count: number }> = await dataSource.query(
+						`SELECT count(*)::int AS count FROM pg_stat_activity
+						 WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+					);
+					expect(waiting.count).toBe(1);
+				});
+			} finally {
+				release.resolve();
+				await deletion;
+			}
+
+			expect(await write).toBeInstanceOf(ExecutionNotFoundError);
+			expect(await countRows('workflow_execution', 'id', [id])).toBe(0);
+		});
+
 		it('deletes an execution together with its step rows and its seeded rows', async () => {
 			const id = await addExecution();
 			await addStep(id, 'completed');

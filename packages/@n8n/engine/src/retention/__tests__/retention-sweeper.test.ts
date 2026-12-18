@@ -29,7 +29,12 @@ function makeExecutionStore(): ExecutionStore {
 		loadLiveSubExecutionIds: vi.fn(),
 		findPrunableExecutions: vi.fn().mockResolvedValue([]),
 		findRetentionCountCutoff: vi.fn().mockResolvedValue(undefined),
-		deleteEndedExecutions: vi.fn(async (ids: string[]) => ids.length),
+		deleteEndedExecutions: vi.fn<ExecutionStore['deleteEndedExecutions']>(
+			async (ids, deleteFiles) => {
+				const executions = ids.map((executionId) => ({ executionId, workflowId: 'wf-1' }));
+				return (deleteFiles ? await deleteFiles(executions) : executions).length;
+			},
+		),
 		loadErrorWorkflowState: vi.fn(),
 		findDueErrorWorkflows: vi.fn(),
 		deferErrorWorkflow: vi.fn(),
@@ -85,9 +90,9 @@ describe('RetentionSweeper', () => {
 				[{ maxAgeMs: DAY_MS, limit: 2, after: row(4) }],
 			]);
 			expect(vi.mocked(store.deleteEndedExecutions).mock.calls).toEqual([
-				[['exec-1', 'exec-2']],
-				[['exec-3', 'exec-4']],
-				[['exec-5']],
+				[['exec-1', 'exec-2'], expect.any(Function)],
+				[['exec-3', 'exec-4'], expect.any(Function)],
+				[['exec-5'], expect.any(Function)],
 			]);
 			expect(logger.info).toHaveBeenCalledExactlyOnceWith('Execution retention pass finished', {
 				deleted: 5,
@@ -144,12 +149,16 @@ describe('RetentionSweeper', () => {
 			const deleteFiles = vi.fn(async ({ executionId }: ExecutionLocation) => {
 				if (executionId === 'exec-1') throw new Error('store unavailable');
 			});
-			const { sweeper } = makeSweeper(store, { deleteFiles });
+			const { sweeper, logger } = makeSweeper(store, { deleteFiles });
 
 			sweeper.start();
 			await vi.advanceTimersByTimeAsync(0);
 
-			expect(store.deleteEndedExecutions).toHaveBeenCalledExactlyOnceWith(['exec-2']);
+			expect(logger.info).toHaveBeenCalledWith('Execution retention pass finished', { deleted: 1 });
+			expect(logger.error).toHaveBeenCalledWith(
+				'Failed to delete the binary files of an execution, keeping it',
+				expect.objectContaining({ executionId: 'exec-1' }),
+			);
 			expect(store.findPrunableExecutions).toHaveBeenCalledTimes(2);
 			expect(store.findPrunableExecutions).toHaveBeenLastCalledWith(
 				expect.objectContaining({ after: row(2) }),

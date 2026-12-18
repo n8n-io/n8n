@@ -1,6 +1,6 @@
 import { MAX_EXECUTION_METADATA_FILTER_CONDITIONS } from '@n8n/constants';
 import type { AnnotationTagEntity } from '@n8n/db';
-import { AnnotationTagRepository, TransactionRunner } from '@n8n/db';
+import { AnnotationTagRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { ExecutionMetadataEntry, MetadataCondition } from '@n8n/engine';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
@@ -40,7 +40,6 @@ export class EngineV2AnnotationService {
 	constructor(
 		private readonly dataPlane: EngineDataPlaneProxyService,
 		private readonly tagRepository: AnnotationTagRepository,
-		private readonly transactions: TransactionRunner,
 	) {}
 
 	/** The data plane list filter for an annotation filter, or `undefined` for none. */
@@ -96,15 +95,20 @@ export class EngineV2AnnotationService {
 		const tagIds = [...new Set(update.tags ?? [])];
 		if (update.tags !== undefined) values[ANNOTATION_METADATA_KEYS.tag] = tagIds;
 
-		const entries = tagIds.length
-			? await this.transactions.run({}, async (ctx) => {
-					// Hold the tags until the write finishes, so deletion cannot pass it.
-					const tags = await this.tagRepository.findManyByIdForUpdate(tagIds, ctx);
-					if (tags.length !== tagIds.length) throw new NotFoundError('Some tags not found');
-					return await this.dataPlane.replaceHostMetadata(id, values);
-				})
-			: await this.dataPlane.replaceHostMetadata(id, values);
+		const tags = await this.tagRepository.findManyById(tagIds);
+		if (tags.length !== tagIds.length) throw new NotFoundError('Some tags not found');
+
+		const entries = await this.dataPlane.replaceHostMetadata(id, values);
 		if (!entries) return undefined;
+
+		// A tag can be deleted while the data-plane request is in progress.
+		// Remove late writes without holding a control-plane transaction across HTTP.
+		const remainingTags = new Set(
+			(await this.tagRepository.findManyById(tagIds)).map((tag) => tag.id),
+		);
+		for (const tagId of tagIds) {
+			if (!remainingTags.has(tagId)) await this.removeTag(tagId);
+		}
 
 		return (await this.toAnnotations(entries)).get(id) ?? { vote: null, tags: [] };
 	}

@@ -7,6 +7,8 @@ import {
 	type Repository,
 } from '@n8n/typeorm';
 
+import type { ExecutionLocation } from '../dependencies';
+
 import { WorkflowSeededStep, type WorkflowExecution } from './entities';
 import { toErrorSourceColumns } from './error-source-columns';
 import { KEEP_UPDATED_AT } from './keep-updated-at';
@@ -469,14 +471,35 @@ export class TypeOrmExecutionStore implements ExecutionStore {
 			.getRawOne<Pick<PrunableExecution, 'id' | 'finishedAt'>>();
 	}
 
-	async deleteEndedExecutions(ids: string[]): Promise<number> {
+	async deleteEndedExecutions(
+		ids: string[],
+		deleteFiles?: (executions: ExecutionLocation[]) => Promise<ExecutionLocation[]>,
+	): Promise<number> {
 		if (ids.length === 0) return 0;
-		const result = await this.repo.delete({
-			id: In(ids),
-			status: In([...ENDED_EXECUTION_STATUSES]),
-			// Checked again at delete time: a host write can set it after the read.
-			excludeFromPruning: false,
+		return await this.repo.manager.transaction(async (manager) => {
+			const executions = await manager
+				.createQueryBuilder(this.repo.target, 'execution')
+				.select('execution.id', 'executionId')
+				.addSelect('execution.workflow_id', 'workflowId')
+				.where('execution.id = ANY(:ids::uuid[])', { ids })
+				.andWhere('execution.status IN (:...statuses)', { statuses: [...ENDED_EXECUTION_STATUSES] })
+				.andWhere('execution.exclude_from_pruning = false')
+				.orderBy('execution.id')
+				.setLock('pessimistic_write')
+				.setOnLocked('skip_locked')
+				.getRawMany<ExecutionLocation>();
+			if (executions.length === 0) return 0;
+
+			// Keep these row locks through file cleanup and row deletion. Host metadata
+			// writes take the same locks before they change the pruning flag.
+			const withoutFiles = deleteFiles ? await deleteFiles(executions) : executions;
+			const deletedFiles = new Set(withoutFiles.map(({ executionId }) => executionId));
+			const prunableIds = executions
+				.filter(({ executionId }) => deletedFiles.has(executionId))
+				.map(({ executionId }) => executionId);
+			if (prunableIds.length === 0) return 0;
+			const result = await manager.delete(this.repo.target, { id: In(prunableIds) });
+			return result.affected ?? 0;
 		});
-		return result.affected ?? 0;
 	}
 }

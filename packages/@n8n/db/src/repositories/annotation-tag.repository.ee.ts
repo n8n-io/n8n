@@ -18,7 +18,7 @@ export class AnnotationTagRepository extends Repository<AnnotationTagEntity> {
 		return await this.findBy({ id: In(ids) });
 	}
 
-	/** Locks tags until the annotation write or tag deletion finishes. */
+	/** Locks tags for the control-plane tag deletion. */
 	async findManyByIdForUpdate(
 		ids: string[],
 		ctx: OperationContext,

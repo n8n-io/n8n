@@ -133,12 +133,9 @@ export class RetentionSweeper {
 
 	/** Deletes the files before the rows. An execution whose files fail to delete keeps its rows. */
 	private async deleteBatch(batch: PrunableExecution[]): Promise<number> {
-		const withoutFiles = await this.fileCleanup.deleteFilesOf(
-			batch.map(({ id, workflowId }) => ({ executionId: id, workflowId })),
-		);
-		if (withoutFiles.length === 0) return 0;
 		return await this.executionStore.deleteEndedExecutions(
-			withoutFiles.map(({ executionId }) => executionId),
+			batch.map(({ id }) => id),
+			async (executions) => await this.fileCleanup.deleteFilesOf(executions),
 		);
 	}
 }

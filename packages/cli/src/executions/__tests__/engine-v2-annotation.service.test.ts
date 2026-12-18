@@ -1,4 +1,4 @@
-import type { AnnotationTagEntity, AnnotationTagRepository, TransactionRunner } from '@n8n/db';
+import type { AnnotationTagEntity, AnnotationTagRepository } from '@n8n/db';
 import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -16,15 +16,10 @@ const tag = (id: string, name: string) =>
 describe('EngineV2AnnotationService', () => {
 	const dataPlane = mock<EngineDataPlaneProxyService>();
 	const tagRepository = mock<AnnotationTagRepository>();
-	const transactions = mock<TransactionRunner>();
-	const service = new EngineV2AnnotationService(dataPlane, tagRepository, transactions);
+	const service = new EngineV2AnnotationService(dataPlane, tagRepository);
 
 	beforeEach(() => {
 		vi.resetAllMocks();
-		transactions.run.mockImplementation(async (ctx, callback) => await callback(ctx));
-		tagRepository.findManyByIdForUpdate.mockImplementation(async (ids) =>
-			[tag('t1', 'first'), tag('t2', 'second')].filter((t) => ids.includes(t.id)),
-		);
 		tagRepository.findManyById.mockImplementation(async (ids) =>
 			[tag('t1', 'first'), tag('t2', 'second')].filter((t) => ids.includes(t.id)),
 		);
