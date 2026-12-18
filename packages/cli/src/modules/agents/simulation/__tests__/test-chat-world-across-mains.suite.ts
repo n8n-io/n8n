@@ -1164,15 +1164,20 @@ export function describeTestChatAcrossMains(
 			});
 
 			it('tells the user that the store does not answer when it fails on a later restore attempt', async () => {
-				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				let loads = 0;
+				/** A newer world seems to be saved during each restore, so main B loads again. */
+				const failLaterLoads = (connection: SimulationWorldStore): SimulationWorldStore =>
+					delegateTo(connection, {
+						revision: async () => -1,
+						load: async (key) => {
+							if (++loads > 1) throw new Error('Connection is closed.');
+							return await connection.load(key);
+						},
+					});
+				const mainA = startMain('main-a');
+				const mainB = startMain('main-b', {}, store, failLaterLoads);
 				const testChatId = newTestChat();
 				await turn(mainA, testChatId, 'Send_Slack');
-				// A newer world seems to be saved during each restore, so main B loads again.
-				vi.spyOn(store, 'revision').mockResolvedValue(-1);
-				const load = store.load.bind(store);
-				vi.spyOn(store, 'load')
-					.mockImplementationOnce(load)
-					.mockRejectedValue(new Error('Connection is closed.'));
 
 				const read = await turn(mainB, testChatId, 'Read_Slack');
 
