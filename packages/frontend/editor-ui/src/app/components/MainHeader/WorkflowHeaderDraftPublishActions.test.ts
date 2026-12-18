@@ -951,6 +951,23 @@ describe('WorkflowHeaderDraftPublishActions', () => {
 				await flushPromises();
 				expect(queryByRole('dialog', { name: 'Submit for review' })).not.toBeInTheDocument();
 			});
+
+			it('opens submit for review when the fresh review status arrives after a stale one', async () => {
+				setWorkflowReviewGates();
+				setupEnabledPublishButton();
+				const afterMove = { count: 0, data: [], reviewRequiredBy: 'project' } as const;
+				let resolveLatestFetch: (value: typeof afterMove) => void = () => {};
+				vi.mocked(fetchWorkflowReviewRequests)
+					.mockResolvedValue(afterMove)
+					.mockResolvedValueOnce(afterMove)
+					.mockReturnValueOnce(new Promise((resolve) => (resolveLatestFetch = resolve)));
+
+				const { findByRole } = openWithRouteAction();
+				await flushPromises();
+				resolveLatestFetch(afterMove);
+
+				expect(await findByRole('dialog', { name: 'Submit for review' })).toBeInTheDocument();
+			});
 		});
 
 		const seedOpenReview = (overrides: Partial<WorkflowReviewRequestForWorkflow> = {}) => {

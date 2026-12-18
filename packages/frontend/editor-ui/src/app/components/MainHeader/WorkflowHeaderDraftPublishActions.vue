@@ -2,6 +2,8 @@
 import type { IWorkflowDb } from '@/Interface';
 import type { PermissionsRecord } from '@n8n/permissions';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { until } from '@vueuse/core';
+import { TIME } from '@/app/constants/durations';
 import {
 	WORKFLOW_PUBLISH_MODAL_KEY,
 	WORKFLOW_HISTORY_NAME_VERSION_MODAL_KEY,
@@ -976,17 +978,22 @@ useKeybindings({
 	},
 });
 
-// Drop the action first so a reload does not open the dialog again.
+// The move changed the project, so decide on a status fetched after the link was followed.
+// A remount starts a second fetch that discards this one, so wait for any fresh outcome.
 watch(
 	() =>
 		route.query.action === SUBMIT_FOR_REVIEW_ROUTE_ACTION && workflowDocumentStore.value.hydrated,
 	async (ready) => {
 		if (!ready) return;
+		const workflowId = props.id;
+		const fetchedBefore = reviewStatusStore.fetchedCount(workflowId);
+		void refetchReviewStatus();
+		const isFresh = await until(
+			() => reviewStatusStore.fetchedCount(workflowId) > fetchedBefore,
+		).toBe(true, { timeout: 10 * TIME.SECOND, throwOnTimeout: false });
 		const { action: _action, ...query } = route.query;
 		void router.replace({ query });
-		const workflowId = props.id;
-		await refetchReviewStatus();
-		if (props.id !== workflowId) return;
+		if (!isFresh || props.id !== workflowId) return;
 		if (showSubmitForReview.value) await onPublishButtonClick();
 	},
 	{ immediate: true },

@@ -196,7 +196,7 @@ const hasBullets = computed(
 .list {
 	display: block;
 	margin: var(--spacing--3xs) 0 0;
-	padding-left: var(--spacing--lg);
+	padding-inline-start: var(--spacing--lg);
 	list-style: disc;
 }
 </style>
