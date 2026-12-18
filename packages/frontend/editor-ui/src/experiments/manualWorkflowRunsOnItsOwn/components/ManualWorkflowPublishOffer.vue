@@ -7,7 +7,6 @@ import { useI18n } from '@n8n/i18n';
 import InstanceAiOfferCard from '@/features/ai/instanceAi/components/InstanceAiOfferCard.vue';
 
 defineProps<{
-	workflowName: string;
 	publishing: boolean;
 }>();
 
@@ -25,11 +24,7 @@ const i18n = useI18n();
 		data-test-id="manual-workflow-publish-offer"
 	>
 		<N8nText step="sm" color="text-base">
-			{{
-				i18n.baseText('experiments.manualWorkflowRunsOnItsOwn.publish.description', {
-					interpolate: { name: workflowName },
-				})
-			}}
+			{{ i18n.baseText('experiments.manualWorkflowRunsOnItsOwn.publish.description') }}
 		</N8nText>
 		<template #actions>
 			<N8nButton
