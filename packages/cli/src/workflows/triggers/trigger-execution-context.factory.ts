@@ -38,10 +38,12 @@ import { ActiveExecutions } from '@/active-executions';
 import { DuplicateExecutionError } from '@/errors/duplicate-execution.error';
 import { executeErrorWorkflow } from '@/execution-lifecycle/execute-error-workflow';
 import { ExecutionService } from '@/executions/execution.service';
+import { isExecutionIdHp } from '@/executions/execution-id';
 import { NodeTypes } from '@/node-types';
 import { isPolicyRefusal } from '@/policy/policy-violation.error';
 import type { ScheduleTriggerCollectionSession } from '@/scheduling/schedule-trigger-node/schedule-trigger-job-registrar';
 import { ScheduleTriggerJobRegistrar } from '@/scheduling/schedule-trigger-node/schedule-trigger-job-registrar';
+import { HpEngineDispatcher } from '@/services/hp-engine/hp-engine-dispatcher.service';
 import { OwnershipService } from '@/services/ownership.service';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { EngineV2ActiveTriggers } from '@/workflows/triggers/engine-v2-active-triggers';
@@ -108,6 +110,7 @@ export class TriggerExecutionContextFactory {
 		private readonly pollCursorService: PollCursorService,
 		private readonly engineV2ActiveTriggers: EngineV2ActiveTriggers,
 		private readonly workflowPublisherService: WorkflowPublisherService,
+		private readonly hpEngineDispatcher?: HpEngineDispatcher,
 	) {
 		this.logger = this.logger.scoped(['workflow-activation']);
 	}
@@ -122,13 +125,16 @@ export class TriggerExecutionContextFactory {
 	private settleDonePromise(
 		executePromise: Promise<string | undefined>,
 		donePromise: IDeferredPromise<IRun | undefined>,
+		mode: WorkflowExecuteMode = 'trigger',
 	) {
 		void executePromise
-			.then(async (executionId) =>
-				executionId === undefined
-					? undefined
-					: await this.activeExecutions.getPostExecutePromise(executionId),
-			)
+			.then(async (executionId) => {
+				if (executionId === undefined) return undefined;
+				if (isExecutionIdHp(executionId) && this.hpEngineDispatcher) {
+					return await this.hpEngineDispatcher.waitForRun(executionId, mode);
+				}
+				return await this.activeExecutions.getPostExecutePromise(executionId);
+			})
 			.then(donePromise.resolve, (error: unknown) => donePromise.reject(ensureError(error)));
 	}
 
@@ -252,7 +258,7 @@ export class TriggerExecutionContextFactory {
 
 				// Registered ahead of the telemetry chain so the post-execute promise
 				// is attached before that chain's ownership lookup yields.
-				if (donePromise) this.settleDonePromise(executePromise, donePromise);
+				if (donePromise) this.settleDonePromise(executePromise, donePromise, mode);
 
 				void executePromise
 					.then(async (executionId) => {

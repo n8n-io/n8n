@@ -105,3 +105,73 @@ export interface HpWaitExecutionResult {
 	timedOut: boolean;
 	outcome: HpCompletionOutcome | null;
 }
+
+export type HpTriggerBrokerProtocol =
+	| 'kafka'
+	| 'rabbitmq'
+	| 'mqtt'
+	| 'redis'
+	| 'redis-streams'
+	| 'amqp'
+	| (string & {});
+
+export type HpTriggerAckMode = 'ack_on_durable_accept' | 'ack_on_completion';
+
+export interface HpTriggerConfigInput {
+	workflowId: string;
+	protocol: HpTriggerBrokerProtocol;
+	ackMode?: HpTriggerAckMode;
+	enabled?: boolean;
+	dedupTtlMs?: number;
+	maxInflight?: number;
+	rateLimitPerSec?: number;
+	filter?: Record<string, unknown>;
+}
+
+export interface HpTriggerLease {
+	tenantId: string;
+	triggerId: string;
+	ownerId: string;
+	fencingToken: number;
+	acquiredAtMs: number;
+	expiresAtMs: number;
+}
+
+export interface HpTriggerIngestEvent {
+	dedupKey: string;
+	payload: unknown;
+	executionId?: string;
+}
+
+export interface HpTriggerIngestOutcome {
+	dedupKey: string;
+	status: 'accepted' | 'duplicate' | 'filtered' | 'backpressured';
+	executionId: string | null;
+}
+
+export interface HpTriggerIngestResult {
+	status: string;
+	tenantId: string;
+	triggerId: string;
+	accepted: number;
+	duplicate: number;
+	filtered: number;
+	results: HpTriggerIngestOutcome[];
+}
+
+export interface HpTriggerHeartbeatInput {
+	triggerId: string;
+	ownerId: string;
+	fencingToken: number;
+	lag?: number;
+	inflight?: number;
+	connected?: boolean;
+	lastEventAtMs?: number;
+	error?: string;
+}
+
+export interface HpTriggerHeartbeatResult {
+	action: 'continue' | 'recycle' | 'reload_config' | 'stop';
+	health?: string;
+	reason?: string;
+}

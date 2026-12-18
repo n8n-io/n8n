@@ -17,6 +17,13 @@ import type {
 	HpNodeStepResult,
 	HpStartExecutionInput,
 	HpStartExecutionResult,
+	HpTriggerConfigInput,
+	HpTriggerHeartbeatInput,
+	HpTriggerHeartbeatResult,
+	HpTriggerIngestEvent,
+	HpTriggerIngestOutcome,
+	HpTriggerIngestResult,
+	HpTriggerLease,
 	HpWaitExecutionResult,
 } from './hp-engine.types';
 
@@ -113,6 +120,31 @@ function parseCompletionOutcome(raw: Record<string, unknown>): HpCompletionOutco
 				: typeof raw.error_message === 'string'
 					? raw.error_message
 					: null,
+	};
+}
+
+function parseTriggerLease(raw: Record<string, unknown>): HpTriggerLease {
+	return {
+		tenantId: String(raw.tenant_id ?? raw.tenantId ?? ''),
+		triggerId: String(raw.trigger_id ?? raw.triggerId ?? ''),
+		ownerId: String(raw.owner_id ?? raw.ownerId ?? ''),
+		fencingToken: Number(raw.fencing_token ?? raw.fencingToken ?? 0),
+		acquiredAtMs: Number(raw.acquired_at_ms ?? raw.acquiredAtMs ?? 0),
+		expiresAtMs: Number(raw.expires_at_ms ?? raw.expiresAtMs ?? 0),
+	};
+}
+
+function parseIngestOutcome(raw: Record<string, unknown>): HpTriggerIngestOutcome {
+	const rawStatus = String(raw.status ?? 'accepted');
+	const status: HpTriggerIngestOutcome['status'] =
+		rawStatus === 'duplicate' || rawStatus === 'filtered' || rawStatus === 'backpressured'
+			? rawStatus
+			: 'accepted';
+	const execId = raw.execution_id ?? raw.executionId;
+	return {
+		dedupKey: String(raw.dedup_key ?? raw.dedupKey ?? ''),
+		status,
+		executionId: typeof execId === 'string' && execId.length > 0 ? execId : null,
 	};
 }
 
@@ -398,6 +430,240 @@ export class HpEngineClient {
 		);
 		if (response.status === 403 || response.status === 404) return false;
 		return response.ok;
+	}
+
+	async putTriggerConfig(triggerId: string, config: HpTriggerConfigInput): Promise<void> {
+		const payload: Record<string, unknown> = {
+			workflow_id: this.toRemoteWorkflowId(config.workflowId),
+			protocol: config.protocol,
+			ack_mode: config.ackMode ?? 'ack_on_durable_accept',
+			...(config.enabled !== undefined ? { enabled: config.enabled } : {}),
+			...(config.dedupTtlMs !== undefined ? { dedup_ttl_ms: config.dedupTtlMs } : {}),
+			...(config.maxInflight !== undefined ? { max_inflight: config.maxInflight } : {}),
+			...(config.rateLimitPerSec !== undefined
+				? { rate_limit_per_sec: config.rateLimitPerSec }
+				: {}),
+			...(config.filter !== undefined ? { filter: config.filter } : {}),
+		};
+		const response = await this.fetchAdmin(
+			'PUT',
+			`/_admin/triggers/config/${encodeURIComponent(triggerId)}`,
+			JSON.stringify(payload),
+			'application/json',
+		);
+		if (!response.ok) {
+			const text = await response.text().catch(() => '');
+			throw new HpEngineRequestError(
+				`wfrt-rs putTriggerConfig failed (${response.status}): ${text.slice(0, 500)}`,
+				response.status,
+			);
+		}
+	}
+
+	async getTriggerConfig(triggerId: string): Promise<Record<string, unknown> | null> {
+		const response = await this.fetchAdmin(
+			'GET',
+			`/_admin/triggers/config/${encodeURIComponent(triggerId)}`,
+		);
+		if (response.status === 403 || response.status === 404) return null;
+		const text = await response.text().catch(() => '');
+		if (!response.ok) {
+			throw new HpEngineRequestError(
+				`wfrt-rs getTriggerConfig failed (${response.status}): ${text.slice(0, 500)}`,
+				response.status,
+			);
+		}
+		const parsed: unknown = text ? JSON.parse(text) : null;
+		return isRecord(parsed) ? parsed : null;
+	}
+
+	async deleteTriggerConfig(triggerId: string): Promise<boolean> {
+		const response = await this.fetchAdmin(
+			'DELETE',
+			`/_admin/triggers/config/${encodeURIComponent(triggerId)}`,
+		);
+		if (response.status === 403 || response.status === 404) return false;
+		if (!response.ok) {
+			const text = await response.text().catch(() => '');
+			throw new HpEngineRequestError(
+				`wfrt-rs deleteTriggerConfig failed (${response.status}): ${text.slice(0, 500)}`,
+				response.status,
+			);
+		}
+		return true;
+	}
+
+	async acquireTriggerLease(
+		triggerId: string,
+		ownerId: string,
+		ttlMs = 30_000,
+	): Promise<HpTriggerLease> {
+		const response = await this.fetchAdmin(
+			'POST',
+			'/_admin/triggers/leases',
+			JSON.stringify({ trigger_id: triggerId, owner_id: ownerId, ttl_ms: ttlMs }),
+			'application/json',
+		);
+		const text = await response.text().catch(() => '');
+		if (!response.ok) {
+			throw new HpEngineRequestError(
+				`wfrt-rs acquireTriggerLease failed (${response.status}): ${text.slice(0, 500)}`,
+				response.status,
+			);
+		}
+		const parsed: unknown = text ? JSON.parse(text) : {};
+		return parseTriggerLease(isRecord(parsed) ? parsed : {});
+	}
+
+	async renewTriggerLease(
+		triggerId: string,
+		ownerId: string,
+		ttlMs = 30_000,
+	): Promise<HpTriggerLease> {
+		const response = await this.fetchAdmin(
+			'PUT',
+			'/_admin/triggers/leases',
+			JSON.stringify({ trigger_id: triggerId, owner_id: ownerId, ttl_ms: ttlMs }),
+			'application/json',
+		);
+		const text = await response.text().catch(() => '');
+		if (!response.ok) {
+			throw new HpEngineRequestError(
+				`wfrt-rs renewTriggerLease failed (${response.status}): ${text.slice(0, 500)}`,
+				response.status,
+			);
+		}
+		const parsed: unknown = text ? JSON.parse(text) : {};
+		return parseTriggerLease(isRecord(parsed) ? parsed : {});
+	}
+
+	async releaseTriggerLease(triggerId: string, ownerId: string): Promise<boolean> {
+		const params = new URLSearchParams({ trigger_id: triggerId, owner_id: ownerId });
+		const response = await this.fetchAdmin(
+			'DELETE',
+			`/_admin/triggers/leases?${params.toString()}`,
+		);
+		if (response.status === 403 || response.status === 404) return false;
+		if (!response.ok) {
+			const text = await response.text().catch(() => '');
+			throw new HpEngineRequestError(
+				`wfrt-rs releaseTriggerLease failed (${response.status}): ${text.slice(0, 500)}`,
+				response.status,
+			);
+		}
+		return true;
+	}
+
+	async listTriggerLeases(): Promise<HpTriggerLease[]> {
+		const response = await this.fetchAdmin('GET', '/_admin/triggers/leases');
+		const text = await response.text().catch(() => '');
+		if (!response.ok) {
+			throw new HpEngineRequestError(
+				`wfrt-rs listTriggerLeases failed (${response.status}): ${text.slice(0, 500)}`,
+				response.status,
+			);
+		}
+		const parsed: unknown = text ? JSON.parse(text) : {};
+		const rawLeases = isRecord(parsed) && Array.isArray(parsed.leases) ? parsed.leases : [];
+		return rawLeases.filter(isRecord).map(parseTriggerLease);
+	}
+
+	async ingestTriggerEvents(input: {
+		triggerId: string;
+		ownerId?: string;
+		fencingToken: number;
+		workflowId?: string;
+		events: HpTriggerIngestEvent[];
+	}): Promise<HpTriggerIngestResult> {
+		const payload: Record<string, unknown> = {
+			trigger_id: input.triggerId,
+			fencing_token: input.fencingToken,
+			...(input.ownerId !== undefined ? { owner_id: input.ownerId } : {}),
+			...(input.workflowId !== undefined
+				? { workflow_id: this.toRemoteWorkflowId(input.workflowId) }
+				: {}),
+			events: input.events.map((ev) => ({
+				dedup_key: ev.dedupKey,
+				payload: ev.payload,
+				...(ev.executionId !== undefined ? { execution_id: ev.executionId } : {}),
+			})),
+		};
+		const response = await this.fetchAdmin(
+			'POST',
+			'/_admin/triggers/ingest',
+			JSON.stringify(payload),
+			'application/json',
+		);
+		const text = await response.text().catch(() => '');
+		if (!response.ok) {
+			throw new HpEngineRequestError(
+				`wfrt-rs ingestTriggerEvents failed (${response.status}): ${text.slice(0, 500)}`,
+				response.status,
+			);
+		}
+		const parsed: unknown = text ? JSON.parse(text) : {};
+		const obj = isRecord(parsed) ? parsed : {};
+		const rawResults = Array.isArray(obj.results) ? obj.results : [];
+		return {
+			status: String(obj.status ?? 'ok'),
+			tenantId: String(obj.tenant_id ?? obj.tenantId ?? this.getTenantId()),
+			triggerId: String(obj.trigger_id ?? obj.triggerId ?? input.triggerId),
+			accepted: Number(obj.accepted ?? 0),
+			duplicate: Number(obj.duplicate ?? 0),
+			filtered: Number(obj.filtered ?? 0),
+			results: rawResults.filter(isRecord).map(parseIngestOutcome),
+		};
+	}
+
+	async sendTriggerHeartbeat(input: HpTriggerHeartbeatInput): Promise<HpTriggerHeartbeatResult> {
+		const payload: Record<string, unknown> = {
+			trigger_id: input.triggerId,
+			owner_id: input.ownerId,
+			fencing_token: input.fencingToken,
+			lag: input.lag ?? 0,
+			inflight: input.inflight ?? 0,
+			connected: input.connected ?? true,
+			...(input.lastEventAtMs !== undefined ? { last_event_at_ms: input.lastEventAtMs } : {}),
+			...(input.error !== undefined ? { error: input.error } : {}),
+		};
+		const response = await this.fetchAdmin(
+			'POST',
+			'/_admin/triggers/heartbeat',
+			JSON.stringify(payload),
+			'application/json',
+		);
+		const text = await response.text().catch(() => '');
+		if (!response.ok) {
+			throw new HpEngineRequestError(
+				`wfrt-rs sendTriggerHeartbeat failed (${response.status}): ${text.slice(0, 500)}`,
+				response.status,
+			);
+		}
+		const parsed: unknown = text ? JSON.parse(text) : {};
+		const obj = isRecord(parsed) ? parsed : {};
+		const rawAction = obj.action;
+		const action: HpTriggerHeartbeatResult['action'] =
+			rawAction === 'recycle' || rawAction === 'reload_config' || rawAction === 'stop'
+				? rawAction
+				: 'continue';
+		return {
+			action,
+			...(typeof obj.health === 'string' ? { health: obj.health } : {}),
+			...(typeof obj.reason === 'string' ? { reason: obj.reason } : {}),
+		};
+	}
+
+	async getTriggerStatus(): Promise<Record<string, unknown>> {
+		const response = await this.fetchAdmin('GET', '/_admin/triggers/status');
+		const text = await response.text().catch(() => '');
+		if (!response.ok) {
+			throw new HpEngineRequestError(
+				`wfrt-rs getTriggerStatus failed (${response.status}): ${text.slice(0, 500)}`,
+				response.status,
+			);
+		}
+		const parsed: unknown = text ? JSON.parse(text) : {};
+		return isRecord(parsed) ? parsed : {};
 	}
 
 	async getReady(): Promise<boolean> {

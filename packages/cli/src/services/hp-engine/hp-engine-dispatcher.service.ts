@@ -21,9 +21,15 @@ import type { ResumableExecution } from '@/interfaces';
 
 import { HpEngineClient } from './hp-engine.client';
 import { HpEngineCompatibilityService } from './hp-engine-compatibility.service';
-import type { HpExecutionMode, HpExecutionRecord, HpExecutionStatus } from './hp-engine.types';
+import type {
+	HpExecutionMode,
+	HpExecutionRecord,
+	HpExecutionStatus,
+	HpTriggerAckMode,
+	HpTriggerBrokerProtocol,
+} from './hp-engine.types';
 
-const ROUTED_MODES = new Set<WorkflowExecuteMode>(['manual', 'webhook']);
+const ROUTED_MODES = new Set<WorkflowExecuteMode>(['manual', 'webhook', 'trigger']);
 const MAX_SNAPSHOT_CACHE_ENTRIES = 512;
 
 function toN8nStatus(status: HpExecutionStatus): ExecutionStatus {
@@ -56,7 +62,9 @@ function toN8nMode(mode: string): WorkflowExecuteMode {
 }
 
 function toHpMode(mode: WorkflowExecuteMode): HpExecutionMode {
-	return mode === 'webhook' ? 'webhook' : 'manual';
+	if (mode === 'webhook') return 'webhook';
+	if (mode === 'trigger') return 'trigger';
+	return 'manual';
 }
 
 function extractMainOutputs(rawOutputs: unknown): INodeExecutionData[][] {
@@ -179,6 +187,70 @@ export class HpEngineDispatcher {
 		});
 
 		return executionId;
+	}
+
+	/**
+	 * Deploys a native-compatible workflow to `wfrt-rs` and registers its active trigger config.
+	 * Returns `{ active: false }` when the workflow must fall back to n8n.
+	 */
+	async activateTriggerWorkflow(
+		workflowData: IWorkflowBase,
+		trigger: {
+			triggerId: string;
+			protocol: HpTriggerBrokerProtocol;
+			ackMode?: HpTriggerAckMode;
+			dedupTtlMs?: number;
+			maxInflight?: number;
+			rateLimitPerSec?: number;
+			filter?: Record<string, unknown>;
+		},
+	): Promise<{ active: boolean; remoteWorkflowId?: string }> {
+		if (!this.isEnabled()) return { active: false };
+		if (workflowData.settings?.engineType === 'v2') return { active: false };
+
+		const { route, report } = await this.compatibility.shouldRouteToHpEngine(workflowData);
+		if (!route) {
+			this.logger.debug('Trigger workflow is not HP-Engine native; keeping activation on n8n', {
+				workflowId: workflowData.id,
+				triggerId: trigger.triggerId,
+				mode: report.mode,
+				fallbackNodes: report.fallbackNodes,
+			});
+			return { active: false };
+		}
+
+		await this.client.ensureWorkflowDeployed(workflowData);
+		await this.client.putTriggerConfig(trigger.triggerId, {
+			workflowId: workflowData.id,
+			protocol: trigger.protocol,
+			ackMode: trigger.ackMode ?? 'ack_on_durable_accept',
+			enabled: true,
+			dedupTtlMs: trigger.dedupTtlMs,
+			maxInflight: trigger.maxInflight,
+			rateLimitPerSec: trigger.rateLimitPerSec,
+			filter: trigger.filter,
+		});
+
+		return {
+			active: true,
+			remoteWorkflowId: this.client.toRemoteWorkflowId(workflowData.id),
+		};
+	}
+
+	/**
+	 * Deregisters an active trigger config and deactivates its workflow on `wfrt-rs`.
+	 */
+	async deactivateTriggerWorkflow(workflowId: string, triggerId: string): Promise<void> {
+		if (!this.isEnabled()) return;
+		await this.client.deleteTriggerConfig(triggerId);
+		await this.client.setWorkflowActive(this.client.toRemoteWorkflowId(workflowId), false);
+	}
+
+	/**
+	 * Cancels an HP Engine execution owned by this tenant.
+	 */
+	async cancelExecution(executionId: ExecutionIdHp): Promise<boolean> {
+		return await this.client.cancelExecution(executionId);
 	}
 
 	/**
