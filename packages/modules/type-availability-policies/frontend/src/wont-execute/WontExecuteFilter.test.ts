@@ -96,5 +96,6 @@ describe('WontExecuteFilter', () => {
 		expect(getByLabelText('Restricted node')).toBeInTheDocument();
 		expect(getByLabelText('Restricted credential')).toBeInTheDocument();
 		expect(getByLabelText('Missing credential')).toBeInTheDocument();
+		expect(getByLabelText('Credential needs setup')).toBeInTheDocument();
 	});
 });

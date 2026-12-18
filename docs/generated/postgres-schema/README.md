@@ -26,7 +26,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.agent_execution_message_links](public.agent_execution_message_links.md) | 5 |  | BASE TABLE |
 | [public.agent_execution_statistics](public.agent_execution_statistics.md) | 2 |  | BASE TABLE |
 | [public.agent_execution_statistics_delta](public.agent_execution_statistics_delta.md) | 2 |  | BASE TABLE |
-| [public.agent_execution_threads](public.agent_execution_threads.md) | 22 |  | BASE TABLE |
+| [public.agent_execution_threads](public.agent_execution_threads.md) | 23 |  | BASE TABLE |
 | [public.agent_file_grants](public.agent_file_grants.md) | 4 |  | BASE TABLE |
 | [public.agent_files](public.agent_files.md) | 10 |  | BASE TABLE |
 | [public.agent_gold_case](public.agent_gold_case.md) | 9 |  | BASE TABLE |
@@ -100,6 +100,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.execution_metadata](public.execution_metadata.md) | 4 |  | BASE TABLE |
 | [public.folder](public.folder.md) | 7 |  | BASE TABLE |
 | [public.folder_tag](public.folder_tag.md) | 2 |  | BASE TABLE |
+| [public.hardening_rule_state](public.hardening_rule_state.md) | 5 |  | BASE TABLE |
 | [public.idempotency_key](public.idempotency_key.md) | 9 |  | BASE TABLE |
 | [public.insights_by_period](public.insights_by_period.md) | 6 |  | BASE TABLE |
 | [public.insights_metadata](public.insights_metadata.md) | 5 |  | BASE TABLE |
@@ -128,7 +129,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.knowledge_file](public.knowledge_file.md) | 11 |  | BASE TABLE |
 | [public.knowledge_mcp_server_file](public.knowledge_mcp_server_file.md) | 11 |  | BASE TABLE |
 | [public.knowledge_vector_store](public.knowledge_vector_store.md) | 12 |  | BASE TABLE |
-| [public.lease](public.lease.md) | 16 |  | BASE TABLE |
+| [public.lease](public.lease.md) | 18 |  | BASE TABLE |
 | [public.lease_kind](public.lease_kind.md) | 7 |  | BASE TABLE |
 | [public.lease_session](public.lease_session.md) | 7 |  | BASE TABLE |
 | [public.mcp_registry_server](public.mcp_registry_server.md) | 7 |  | BASE TABLE |
@@ -205,7 +206,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.workflow_builder_session](public.workflow_builder_session.md) | 9 |  | BASE TABLE |
 | [public.workflow_dependency](public.workflow_dependency.md) | 9 |  | BASE TABLE |
 | [public.workflow_entity](public.workflow_entity.md) | 20 |  | BASE TABLE |
-| [public.workflow_history](public.workflow_history.md) | 12 |  | BASE TABLE |
+| [public.workflow_history](public.workflow_history.md) | 13 |  | BASE TABLE |
 | [public.workflow_publication_outbox](public.workflow_publication_outbox.md) | 8 |  | BASE TABLE |
 | [public.workflow_publication_retry_state](public.workflow_publication_retry_state.md) | 6 |  | BASE TABLE |
 | [public.workflow_publication_trigger_status](public.workflow_publication_trigger_status.md) | 8 |  | BASE TABLE |
@@ -823,6 +824,7 @@ erDiagram
   varchar_32_ taskId
   json taskStop
   varchar_36_ taskVersionId FK
+  json testChatSimulator
   varchar_32_ testTaskId
   varchar_255_ title
   integer totalCompletionTokens
@@ -1584,6 +1586,13 @@ erDiagram
   varchar_36_ folderId FK
   varchar_36_ tagId FK
 }
+"public.hardening_rule_state" {
+  timestamp_3__with_time_zone createdAt
+  timestamp_3__with_time_zone ranAt
+  varchar_128_ ruleId
+  json scanResult
+  timestamp_3__with_time_zone updatedAt
+}
 "public.idempotency_key" {
   timestamp_3__with_time_zone createdAt
   text fingerprint
@@ -1879,16 +1888,18 @@ erDiagram
   varchar_64_ dataHash
   integer failedStartAttempts
   bigint fencingToken
-  varchar_255_ key
+  integer id
   varchar_2048_ lastError
   timestamp_3__with_time_zone lastErrorAt
   varchar_24_ leaseKind FK
   uuid leaseSessionId
   timestamp_3__with_time_zone nextStartAttemptAt
+  varchar_64_ nodeId
   timestamp_3__with_time_zone readyAt
   timestamp_3__with_time_zone removedAt
   timestamp_3__with_time_zone revokedAt
   timestamp_3__with_time_zone updatedAt
+  varchar_36_ workflowId
 }
 "public.lease_kind" {
   timestamp_3__with_time_zone createdAt
@@ -2705,6 +2716,7 @@ erDiagram
   json connections
   timestamp_3__with_time_zone createdAt
   text description
+  boolean isDisposable
   varchar_128_ name
   json nodeGroups
   json nodes

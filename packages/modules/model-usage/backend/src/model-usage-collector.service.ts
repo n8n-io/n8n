@@ -1,5 +1,6 @@
 import type { ModelUsageRecord, ModelUsageSink } from '@n8n/ai-utilities/model-usage';
 import { Logger } from '@n8n/backend-common';
+import { EventService, type EventMap } from '@n8n/backend-services';
 import { Time } from '@n8n/constants';
 import { OnLifecycleEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
@@ -10,6 +11,8 @@ import {
 	type NewModelUsageRow,
 } from './database/repositories/model-usage.repository';
 import { ExecutionPublishers } from './execution-publishers.service';
+import type { ModelUsageMetricsEventMap } from './model-usage-metrics.events';
+import { ModelUsagePricing } from './pricing/model-usage-pricing.service';
 
 /** How often the buffer is written, and the first retry delay after a failed write. */
 const FLUSH_INTERVAL_MS = 5 * Time.seconds.toMilliseconds;
@@ -74,7 +77,7 @@ function toRow(record: ModelUsageRecord): NewModelUsageRow {
 		cacheReadTokens: record.cacheReadTokens ?? 0,
 		cacheWriteTokens: record.cacheWriteTokens ?? 0,
 		units: record.units ?? null,
-		// Pricing is a later step: until then, every call is stored without a price.
+		// Priced when its batch is written: the prices can load after the call.
 		estimatedCostUsd: null,
 	};
 }
@@ -109,7 +112,9 @@ export class ModelUsageCollector implements ModelUsageSink {
 	constructor(
 		private readonly repository: ModelUsageRepository,
 		private readonly executionPublishers: ExecutionPublishers,
+		private readonly pricing: ModelUsagePricing,
 		private readonly logger: Logger,
+		private readonly eventService: EventService,
 	) {
 		this.logger = this.logger.scoped('model-usage');
 	}
@@ -132,6 +137,12 @@ export class ModelUsageCollector implements ModelUsageSink {
 	}
 
 	write(record: ModelUsageRecord) {
+		this.emitMetric('model-usage-call-captured', {
+			// A record can arrive as JSON without a context. It is counted here and dropped below.
+			callerType: record.context?.callerType ?? 'unknown',
+			// Only the metric label: a label cannot be empty. The row keeps NULL.
+			capturedBy: record.capturedBy ?? 'unknown',
+		});
 		if (this.buffer.length >= MAX_BUFFERED_RECORDS) return this.drop();
 		let row: NewModelUsageRow;
 		try {
@@ -184,8 +195,10 @@ export class ModelUsageCollector implements ModelUsageSink {
 		while (this.buffer.length > 0 && Date.now() >= this.retryAt) {
 			const batch = this.buffer.splice(0, FLUSH_SIZE);
 			try {
+				this.addPrices(batch);
 				await this.addPublishers(batch);
 				await this.repository.insertIgnoringDuplicates(batch, {});
+				this.reportRowsWritten(batch);
 				this.retryAt = 0;
 				this.backoffMs = FLUSH_INTERVAL_MS;
 			} catch (error) {
@@ -200,6 +213,7 @@ export class ModelUsageCollector implements ModelUsageSink {
 		for (const [index, row] of rows.entries()) {
 			try {
 				await this.repository.insertIgnoringDuplicates([row], {});
+				this.reportRowsWritten([row]);
 			} catch (error) {
 				if (!isRefusedRow(error)) {
 					this.retryLater(rows.slice(index), error);
@@ -215,10 +229,16 @@ export class ModelUsageCollector implements ModelUsageSink {
 		this.buffer.unshift(...rows);
 		this.retryAt = Date.now() + this.backoffMs;
 		this.backoffMs = Math.min(this.backoffMs * 2, MAX_BACKOFF_MS);
+		this.emitMetric('model-usage-write-failed', {});
 		this.logger.error('Could not save model usage records, retrying later', {
 			error,
 			count: rows.length,
 		});
+	}
+
+	/** A batch that is written again after an error keeps its prices, and prices the rest. */
+	private addPrices(rows: NewModelUsageRow[]) {
+		for (const row of rows) row.estimatedCostUsd ??= this.pricing.priceRow(row);
 	}
 
 	/** Makes the publisher of its execution accountable for each call without a user. */
@@ -239,6 +259,7 @@ export class ModelUsageCollector implements ModelUsageSink {
 
 	private drop() {
 		this.dropped++;
+		this.emitMetric('model-usage-records-dropped', { reason: 'buffer_full' });
 		this.warnAtMostEveryMinute(
 			'dropped',
 			'Model usage records are dropped: too many wait for the database',
@@ -248,6 +269,7 @@ export class ModelUsageCollector implements ModelUsageSink {
 
 	private dropMalformed(error: unknown) {
 		this.malformed++;
+		this.emitMetric('model-usage-records-dropped', { reason: 'unstorable' });
 		this.warnAtMostEveryMinute(
 			'malformed',
 			'Model usage records cannot be stored, so they are dropped',
@@ -256,6 +278,21 @@ export class ModelUsageCollector implements ModelUsageSink {
 				malformed: this.malformed,
 			},
 		);
+	}
+
+	/** The insert skips call IDs that are already stored, so the count includes those rows. */
+	private reportRowsWritten(rows: NewModelUsageRow[]) {
+		const unpriced = rows.filter((row) => (row.estimatedCostUsd ?? null) === null).length;
+		this.emitMetric('model-usage-rows-written', { count: rows.length, unpriced });
+	}
+
+	/** A metrics listener that throws must never fail a capture or a write that already happened. */
+	private emitMetric<E extends keyof ModelUsageMetricsEventMap>(event: E, payload: EventMap[E]) {
+		try {
+			this.eventService.emit(event, payload);
+		} catch {
+			// Deliberately swallowed: metrics are not worth a lost record or a second insert.
+		}
 	}
 
 	private warnAtMostEveryMinute(

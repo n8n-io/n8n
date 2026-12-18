@@ -1,7 +1,7 @@
 import { Tool } from '@n8n/agents/tool';
 import { z } from 'zod/v3';
 
-export const MARK_SESSION_FAILED_TOOL_NAME = 'mark_session_failed';
+import { MARK_SESSION_FAILED_TOOL_NAME } from './built-in-tool-names';
 
 const DESCRIPTION =
 	'Mark this session as failed when you cannot complete the task. ' +

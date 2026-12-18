@@ -11,8 +11,9 @@ const props = withDefaults(
 		value: T;
 		submit: (draft: T) => Promise<void>;
 		errors?: Partial<Record<keyof T, string>>;
+		disabled?: boolean;
 	}>(),
-	{ errors: () => ({}) },
+	{ errors: () => ({}), disabled: false },
 );
 
 defineSlots<{
@@ -30,14 +31,19 @@ const fields = useTemplateRef('fields');
 const draft = shallowRef<T>(props.value);
 const hasPendingEdit = ref(false);
 const isSaving = ref(false);
+function isSameLimit(limit: T, other: T) {
+	const hasNoLimit = limit.maxExecutions === null && other.maxExecutions === null;
+	return isEqual(hasNoLimit ? { ...limit, periodUnit: other.periodUnit } : limit, other);
+}
+
 const hasUnsavedChanges = computed(
-	() => hasPendingEdit.value || !isEqual(draft.value, props.value),
+	() => hasPendingEdit.value || !isSameLimit(draft.value, props.value),
 );
 
 watch(
 	() => props.value,
 	(value, previousValue) => {
-		if (isEqual(draft.value, previousValue)) {
+		if (isSameLimit(draft.value, previousValue) || isSameLimit(draft.value, value)) {
 			draft.value = value;
 		}
 	},
@@ -67,13 +73,19 @@ async function save() {
 	<div>
 		<N8nSettingsSection :title="i18n.baseText('executionLimits.limitPolicyForm.section')">
 			<N8nSettingsRowGroup>
-				<slot name="fields" :draft="draft" :update="update" :errors="errors" :disabled="isSaving">
+				<slot
+					name="fields"
+					:draft="draft"
+					:update="update"
+					:errors="errors"
+					:disabled="disabled || isSaving"
+				>
 					<LimitFields
 						ref="fields"
 						v-model:pending-edit="hasPendingEdit"
 						:model-value="draft"
 						:errors="errors"
-						:disabled="isSaving"
+						:disabled="disabled || isSaving"
 						@update:model-value="update"
 					/>
 				</slot>

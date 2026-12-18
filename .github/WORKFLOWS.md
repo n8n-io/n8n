@@ -209,6 +209,13 @@ the base branch, as before.
 - The PR has the `force-full-ci` label. The script reads the label from the
   API, so a "Re-run all jobs" after you add the label tests the whole PR.
 
+### Type checks
+
+`Install & Build` uses its Git history to ask Turbo which packages need type checks.
+`Typecheck` runs the selected checks in one Turbo invocation with six workers on
+an 8-vCPU runner. Turbo reuses cached builds and checks. If no checks apply,
+the job reports success on `ubuntu-slim` without a checkout or install.
+
 ### Draft PRs and stacked PRs
 
 Per-job eligibility for `ci-pull-requests.yml` (events, forks, draft E2E gating,
@@ -1275,7 +1282,8 @@ PR number.
 | `ubuntu-slim`                       | 1    | Gate jobs (required-checks) |
 | `ubuntu-latest`                     | 2    | Simple jobs, fork PR E2E    |
 | `blacksmith-2vcpu-ubuntu-2204`      | 2    | Standard builds, E2E shards |
-| `blacksmith-4vcpu-ubuntu-2204`      | 4    | Unit tests, typecheck, lint |
+| `blacksmith-4vcpu-ubuntu-2204`      | 4    | Unit tests, lint            |
+| `blacksmith-8vcpu-bmi-n8n`          | 8    | PR builds and type checks   |
 | `blacksmith-8vcpu-ubuntu-2204`      | 8    | Heavy parallel workloads    |
 | `blacksmith-8vcpu-ubuntu-2204-arm`  | 8    | ARM64 Docker builds         |
 
@@ -1287,7 +1295,7 @@ PR number.
 
 **`blacksmith-2vcpu-ubuntu-2204`** - Initial build/install (benefits from Blacksmith caching), database integration tests (I/O bound), Storybook builds
 
-**`blacksmith-4vcpu-ubuntu-2204`** - Unit tests (parallelized), linting (parallel file processing), typechecking (CPU-intensive), E2E test shards
+**`blacksmith-4vcpu-ubuntu-2204`** - Unit tests (parallelized), linting (parallel file processing), E2E test shards
 
 **`blacksmith-8vcpu-ubuntu-2204`** - Heavy parallel workloads. The PR `install-and-build` job uses an 8 vCPU BMI runner. Most PR jobs wait for that job, and a cold build keeps all 4 vCPUs of a smaller runner busy.
 

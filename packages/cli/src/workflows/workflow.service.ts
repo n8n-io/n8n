@@ -92,7 +92,10 @@ import {
 	getWorkflowProjectDetailsSafe,
 } from './utils';
 import { WorkflowFinderService } from './workflow-finder.service';
-import { WorkflowHistoryService } from './workflow-history/workflow-history.service';
+import {
+	savesDisposableVersions,
+	WorkflowHistoryService,
+} from './workflow-history/workflow-history.service';
 
 import { WorkflowValidationService } from './workflow-validation.service';
 
@@ -1654,11 +1657,10 @@ export class WorkflowService {
 			const updateFields: UpdateWorkflowHistoryVersionDto = {};
 			if (options.name !== undefined) updateFields.name = options.name;
 			if (options.description !== undefined) updateFields.description = options.description;
-			await this.workflowHistoryService.updateVersion(
-				workflowId,
-				versionIdToActivate,
-				updateFields,
-			);
+			await this.workflowHistoryService.updateVersion(workflowId, versionIdToActivate, {
+				...updateFields,
+				...(savesDisposableVersions(source) ? {} : { isDisposable: false }),
+			});
 		}
 
 		// Fetch workflow again with workflowPublishHistory after activation to include the new entry

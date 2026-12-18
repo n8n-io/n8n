@@ -24,7 +24,11 @@ export { UpdateMcpServerNodeToolDto } from './mcp-server/update-mcp-server-node-
 export { BlockMcpServerUserDto } from './mcp-server/block-mcp-server-user.dto';
 export { TrackMcpServerShareClickDto } from './mcp-server/track-mcp-server-share-click.dto';
 export { McpServersSettingsDto } from './mcp-server/mcp-servers-settings.dto';
-export { PublishMcpServerDto } from './mcp-server/publish-mcp-server.dto';
+export { NameMcpServerVersionDto, PublishMcpServerDto } from './mcp-server/publish-mcp-server.dto';
+export {
+	McpServerHistoryQueryDto,
+	RestoreMcpServerVersionDto,
+} from './mcp-server/mcp-server-history.dto';
 export {
 	ListMcpServerToolCallsDto,
 	MCP_SERVER_TOOL_CALLS_DEFAULT_LIMIT,
@@ -1061,5 +1065,9 @@ export {
 export { CreateTrustedSourceDto } from './trusted-source/create-trusted-source.dto';
 export { UpdateTrustedSourceDto } from './trusted-source/update-trusted-source.dto';
 export { CreateServiceAccountDto } from './service-accounts/create-service-account.dto';
+export { ListServiceAccountsQueryDto } from './service-accounts/list-service-accounts-query.dto';
 export { UpdateServiceAccountDto } from './service-accounts/update-service-account.dto';
-export { CreateServiceAccountCredentialDto } from './service-accounts/create-service-account-credential.dto';
+export {
+	CreateServiceAccountCredentialDto,
+	MAX_ACTIVE_SERVICE_ACCOUNT_CREDENTIALS,
+} from './service-accounts/create-service-account-credential.dto';
