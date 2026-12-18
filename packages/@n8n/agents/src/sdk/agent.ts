@@ -187,6 +187,20 @@ export class BackgroundTasksTimeoutError extends Error {
 	}
 }
 
+/** Options for attaching a workspace to an agent. */
+export interface WorkspaceRegistrationOptions {
+	/**
+	 * Register the workspace's tools as deferred instead of loading them eagerly.
+	 * Pair with `.toolDeferral({ mode: 'tool-catalog' })` to expose them through
+	 * the tool catalog; otherwise they follow the agent's configured deferral mode.
+	 */
+	deferred?: boolean;
+	/** Tool group name for deferred workspace tools in the tool catalog. Defaults to `'workspace'`. */
+	group?: string;
+	/** One-line description of the workspace tools in the tool catalog. */
+	groupDescription?: string;
+}
+
 /** Options for registering an MCP client on an agent. */
 export interface McpRegistrationOptions {
 	/**
@@ -350,6 +364,7 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	private settlingRuntimes = new Set<AgentRuntime>();
 
 	private workspaceInstance?: Workspace;
+	private workspaceOptions?: WorkspaceRegistrationOptions;
 
 	constructor(name: string) {
 		this.name = name;
@@ -777,8 +792,9 @@ export class Agent implements BuiltAgent, AgentBuilder {
 	 * Attach a workspace to this agent. Workspace tools and instructions
 	 * are injected at build time.
 	 */
-	workspace(ws: Workspace): this {
+	workspace(ws: Workspace, options?: WorkspaceRegistrationOptions): this {
 		this.workspaceInstance = ws;
+		this.workspaceOptions = options;
 		return this;
 	}
 
@@ -1281,10 +1297,16 @@ export class Agent implements BuiltAgent, AgentBuilder {
 
 		const finalTools = [...this.tools];
 		const configuredDeferredTools = [...this.deferredTools];
+		let deferredWorkspaceTools: BuiltTool[] = [];
 
 		if (this.workspaceInstance) {
 			const wsTools = this.workspaceInstance.getTools();
-			finalTools.push(...wsTools);
+			if (this.workspaceOptions?.deferred) {
+				deferredWorkspaceTools = wsTools;
+				configuredDeferredTools.push(...wsTools);
+			} else {
+				finalTools.push(...wsTools);
+			}
 		}
 
 		const finalStaticTools = finalTools;
@@ -1334,6 +1356,18 @@ export class Agent implements BuiltAgent, AgentBuilder {
 			Object.create(null) as Record<string, string>,
 			this.deferredToolGroupDescriptions,
 		);
+		if (deferredWorkspaceTools.length > 0) {
+			const workspaceGroup = this.workspaceOptions?.group ?? 'workspace';
+			for (const tool of deferredWorkspaceTools) {
+				deferredToolGroups[tool.name] = workspaceGroup;
+			}
+			if (
+				this.workspaceOptions?.groupDescription &&
+				!Object.hasOwn(deferredToolGroupDescriptions, workspaceGroup)
+			) {
+				deferredToolGroupDescriptions[workspaceGroup] = this.workspaceOptions.groupDescription;
+			}
+		}
 		const existingNonMcpGroups = new Set(Object.values(deferredToolGroups));
 		for (const { tool, options } of deferredMcpEntries) {
 			finalDeferredTools.push(tool);

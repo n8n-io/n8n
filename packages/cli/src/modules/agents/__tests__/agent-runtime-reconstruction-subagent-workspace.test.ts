@@ -153,8 +153,10 @@ describe('AgentRuntimeReconstructionService — sub-agent workspace', () => {
 
 		expect(workspaceService.getDelegatedAgentWorkspace).toHaveBeenCalledWith(handle, 'thread-1');
 		expect(workspaceService.getAgentWorkspace).not.toHaveBeenCalled();
-		expect(builtAgent.workspace).toHaveBeenCalledWith(delegatedWorkspace);
-		expect(builtAgent.tool).toHaveBeenCalledWith(expect.objectContaining({ name: 'import_files' }));
+		expect(builtAgent.workspace).toHaveBeenCalledWith(
+			delegatedWorkspace,
+			expect.objectContaining({ deferred: true, group: 'workspace' }),
+		);
 		expect(delegatedWorkspace.getInstructions()).toContain('sandbox:report.pdf');
 		expect(builtAgent.toolDeferral).toHaveBeenCalledWith({ mode: 'tool-catalog' });
 		const deferredToolNames = builtAgent.deferredTool.mock.calls.flatMap(([tool]) =>
@@ -162,7 +164,7 @@ describe('AgentRuntimeReconstructionService — sub-agent workspace', () => {
 				(entry) => (entry as unknown as { name: string }).name,
 			),
 		);
-		expect(deferredToolNames).not.toContain('import_files');
+		expect(deferredToolNames).toContain('import_files');
 	});
 
 	it('attaches the workspace without the sandbox file tools when the flag is off', async () => {
@@ -175,10 +177,16 @@ describe('AgentRuntimeReconstructionService — sub-agent workspace', () => {
 			delegationThreadId: 't',
 		});
 
-		expect(builtAgent.workspace).toHaveBeenCalledWith(delegatedWorkspace);
-		expect(builtAgent.tool).not.toHaveBeenCalledWith(
-			expect.objectContaining({ name: 'import_files' }),
+		expect(builtAgent.workspace).toHaveBeenCalledWith(
+			delegatedWorkspace,
+			expect.objectContaining({ deferred: true, group: 'workspace' }),
 		);
+		const deferredToolNames = builtAgent.deferredTool.mock.calls.flatMap(([tool]) =>
+			(Array.isArray(tool) ? tool : [tool]).map(
+				(entry) => (entry as unknown as { name: string }).name,
+			),
+		);
+		expect(deferredToolNames).not.toContain('import_files');
 	});
 
 	it('attaches no workspace for sub-agent runs without a parent handle', async () => {
