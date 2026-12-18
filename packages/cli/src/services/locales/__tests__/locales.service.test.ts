@@ -17,6 +17,7 @@ import path from 'node:path';
 import { mock } from 'vitest-mock-extended';
 
 import { LocalesService } from '../locales.service';
+import { NodeTranslationsService } from '../node-translations.service';
 
 describe('LocalesService', () => {
 	let rootDir: string;
@@ -29,6 +30,7 @@ describe('LocalesService', () => {
 			logger,
 			mock<GlobalConfig>({ localization: { defaultLocale, localesDir: configuredLocalesDir } }),
 			mock<InstanceSettings>({ staticCacheDir }),
+			new NodeTranslationsService(logger),
 		);
 
 	const writeUiCatalog = (folder: string, content: string) => {
@@ -392,6 +394,24 @@ describe('LocalesService', () => {
 			await service.loadFromDir(path.join(rootDir, 'missing'));
 
 			expect(service.getDefaultLocale()).toBe('en');
+		});
+	});
+
+	describe('resolveLocale', () => {
+		it.each([
+			['an available language', 'es', 'es'],
+			['an available language in a different letter case', 'ES', 'es'],
+			['English', 'en', 'en'],
+			['a language that is not available', 'fr', 'de'],
+			['no language', undefined, 'de'],
+		])('for %s (%s) returns "%s"', async (_case, userLocale, expected) => {
+			mkdirSync(path.join(localesDir, 'de'));
+			mkdirSync(path.join(localesDir, 'es'));
+			const service = createService('de');
+
+			await service.loadFromDir(localesDir);
+
+			expect(service.resolveLocale(userLocale)).toBe(expected);
 		});
 	});
 });

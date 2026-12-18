@@ -99,6 +99,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [execution_metadata](execution_metadata.md) | 4 |  | table |
 | [folder](folder.md) | 7 |  | table |
 | [folder_tag](folder_tag.md) | 2 |  | table |
+| [hardening_rule_state](hardening_rule_state.md) | 5 |  | table |
 | [idempotency_key](idempotency_key.md) | 9 |  | table |
 | [insights_by_period](insights_by_period.md) | 6 |  | table |
 | [insights_metadata](insights_metadata.md) | 5 |  | table |
@@ -127,7 +128,7 @@ Auto-generated from the SQLite migrations in @n8n/db. Do not edit by hand.
 | [knowledge_file](knowledge_file.md) | 11 |  | table |
 | [knowledge_mcp_server_file](knowledge_mcp_server_file.md) | 11 |  | table |
 | [knowledge_vector_store](knowledge_vector_store.md) | 12 |  | table |
-| [lease](lease.md) | 16 |  | table |
+| [lease](lease.md) | 18 |  | table |
 | [lease_kind](lease_kind.md) | 7 |  | table |
 | [lease_session](lease_session.md) | 7 |  | table |
 | [mcp_registry_server](mcp_registry_server.md) | 7 |  | table |
@@ -418,7 +419,7 @@ erDiagram
 "knowledge_vector_store" }o--o| "credentials_entity" : "FOREIGN KEY (embeddingCredentialId) REFERENCES credentials_entity (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "knowledge_vector_store" }o--o| "credentials_entity" : "FOREIGN KEY (credentialId) REFERENCES credentials_entity (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "knowledge_vector_store" }o--|| "knowledge_collection" : "FOREIGN KEY (knowledgeCollectionId) REFERENCES knowledge_collection (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"lease" |o--|| "lease_kind" : "FOREIGN KEY (leaseKind) REFERENCES lease_kind (kind) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"lease" }o--|| "lease_kind" : "FOREIGN KEY (leaseKind) REFERENCES lease_kind (kind) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "lease_session" }o--|| "lease_kind" : "FOREIGN KEY (leaseKind) REFERENCES lease_kind (kind) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server" }o--|| "project" : "FOREIGN KEY (projectId) REFERENCES project (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "mcp_server" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -1566,6 +1567,13 @@ erDiagram
   varchar_36_ folderId PK
   varchar_36_ tagId PK
 }
+"hardening_rule_state" {
+  datetime_3_ createdAt
+  datetime_3_ ranAt
+  varchar_128_ ruleId PK
+  TEXT scanResult
+  datetime_3_ updatedAt
+}
 "idempotency_key" {
   datetime_3_ createdAt
   TEXT fingerprint
@@ -1861,16 +1869,18 @@ erDiagram
   varchar_64_ dataHash
   INTEGER failedStartAttempts
   bigint fencingToken
-  varchar_255_ key PK
-  VARCHAR_2048_ lastError
+  INTEGER id
+  varchar_2048_ lastError
   datetime_3_ lastErrorAt
-  varchar_24_ leaseKind PK
+  varchar_24_ leaseKind FK
   varchar leaseSessionId
   datetime_3_ nextStartAttemptAt
+  varchar_64_ nodeId
   datetime_3_ readyAt
   datetime_3_ removedAt
   datetime_3_ revokedAt
   datetime_3_ updatedAt
+  varchar_36_ workflowId
 }
 "lease_kind" {
   datetime_3_ createdAt

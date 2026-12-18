@@ -67,6 +67,23 @@ export async function createServiceAccountCredential(
 	);
 }
 
+export type UpdateServiceAccountPayload = {
+	name?: string;
+	/** An empty description removes the description. */
+	description?: string;
+	/** Slug of a global role. The server decides which roles a service account can hold. */
+	role?: string;
+};
+
+/** Changes one or more of the name, the description and the role. */
+export async function updateServiceAccount(
+	context: IRestApiContext,
+	id: string,
+	payload: UpdateServiceAccountPayload,
+): Promise<ServiceAccountResponse> {
+	return await makeRestApiRequest(context, 'PATCH', `/service-accounts/${id}`, payload);
+}
+
 export async function getServiceAccount(
 	context: IRestApiContext,
 	id: string,
