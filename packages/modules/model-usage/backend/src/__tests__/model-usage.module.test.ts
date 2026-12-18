@@ -58,6 +58,18 @@ describe('ModelUsageModule', () => {
 		expect(getModelUsageSink()).toBeUndefined();
 	});
 
+	it('gives model nodes the collector as their sink when capture is on', async () => {
+		const module = await moduleWithCapture(true);
+
+		await expect(module.context()).resolves.toEqual({ sink: collector });
+	});
+
+	it('gives model nodes no hooks when capture is off', async () => {
+		const module = await moduleWithCapture(false);
+
+		await expect(module.context()).resolves.toEqual({});
+	});
+
 	it('writes the buffered calls at shutdown, and keeps the sink for calls that still arrive', async () => {
 		const module = await moduleWithCapture(true);
 

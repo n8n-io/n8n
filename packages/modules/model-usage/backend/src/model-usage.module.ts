@@ -1,4 +1,4 @@
-import type { ModuleInterface } from '@n8n/decorators';
+import type { ModuleContext, ModuleInterface } from '@n8n/decorators';
 import { BackendModule, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 
@@ -20,6 +20,14 @@ export class ModelUsageModule implements ModuleInterface {
 		this.collector = Container.get(ModelUsageCollector);
 		this.collector.start();
 		setModelUsageSink(this.collector);
+	}
+
+	/**
+	 * The hooks of the module on `additionalData['model-usage']`, where model nodes find their sink.
+	 * No hooks with capture off: then the nodes report no calls.
+	 */
+	async context(): Promise<ModuleContext> {
+		return this.collector ? { sink: this.collector } : {};
 	}
 
 	async entities() {
