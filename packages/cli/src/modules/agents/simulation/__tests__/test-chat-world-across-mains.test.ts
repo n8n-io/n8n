@@ -17,14 +17,17 @@ import {
 	type WorkflowRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import nock from 'nock';
 import type { InstanceSettings } from 'n8n-core';
 import { Slack } from 'n8n-nodes-base/dist/nodes/Slack/Slack.node';
 import type {
 	ICredentialsHelper,
+	IExecuteFunctions,
 	IHttpRequestOptions,
 	INodeExecutionData,
 	INodeProperties,
+	INodeType,
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
 import { NodeHelpers } from 'n8n-workflow';
@@ -51,6 +54,7 @@ import { HeldActionCommitService } from '../held-action-commit.service';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import type { SimulationSession } from '../simulation-session';
+import type { SimulationBackend } from '../tool-simulation.contracts';
 import {
 	HELD_ACTIONS_MAX_SESSION_LIFETIME_MS,
 	SimulationSessionService,
@@ -73,6 +77,31 @@ vi.mock('@/permissions.ee/check-access', () => ({
 const GENERAL_CHANNEL = 'C01GENERAL1';
 const SLACK_VERSION = 2.3;
 const MESSAGE = 'The release is out';
+
+/** A node of a service that the TypeScript AI Gym does not have. */
+const UNKNOWN_NODE_TYPE = 'n8n-nodes-base.acmeCrm';
+const unknownNode: INodeType = {
+	description: {
+		displayName: 'Acme CRM',
+		name: 'acmeCrm',
+		group: ['transform'],
+		version: 1,
+		description: '',
+		defaults: { name: 'Acme CRM' },
+		inputs: ['main'],
+		outputs: ['main'],
+		usableAsTool: true,
+		properties: [],
+	},
+	async execute(this: IExecuteFunctions) {
+		const body: unknown = await this.helpers.httpRequest({
+			method: 'GET',
+			url: 'https://api.acme-crm.example/contacts',
+			json: true,
+		});
+		return [[{ json: body as INodeExecutionData['json'] }]];
+	},
+};
 
 const slackChannel = { __rl: true, mode: 'id', value: GENERAL_CHANNEL };
 const slackCredentials = { slackApi: { id: 'cred-1', name: 'Slack' } };
@@ -102,6 +131,11 @@ const nodeTools = {
 			returnAll: true,
 			filters: {},
 		},
+	},
+	Find_Contact: {
+		nodeType: UNKNOWN_NODE_TYPE,
+		nodeTypeVersion: 1,
+		nodeParameters: {},
 	},
 } as const;
 type ToolName = keyof typeof nodeTools;
@@ -147,6 +181,8 @@ interface Main {
 	commit: HeldActionCommitService;
 	/** The real tool that a commit on this main runs. */
 	replay: ReturnType<typeof vi.fn>;
+	/** The telemetry of the Gym backend of this main. */
+	telemetry: TelemetryProxy;
 }
 
 /**
@@ -182,18 +218,23 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 	let toolCalls = 0;
 	let chats = 0;
 
-	/** `shared: null` starts a main without a shared store. */
+	/**
+	 * `shared: null` starts a main without a shared store. Without `llmMock`, a call that the Gym
+	 * cannot serve is blocked.
+	 */
 	function startMain(
 		name: string,
 		limits?: WorldStoreLimits,
 		shared: InMemorySimulationWorldStore | null = store,
+		llmMock?: SimulationBackend,
 	): Main {
 		const gym = new TsAiGym(logger);
 		const gymProvider = new AgentSimulationGymProvider();
 		gymProvider.bind(gym);
 		const registry = new SimulationBackendRegistry();
-		// No LLM mock in the registry, so a call that the Gym cannot serve is blocked.
-		const backend = new GymSimulationBackend(gymProvider, logger, registry, mock<TelemetryProxy>());
+		if (llmMock) registry.register(llmMock);
+		const telemetry = mock<TelemetryProxy>();
+		const backend = new GymSimulationBackend(gymProvider, logger, registry, telemetry);
 		registry.register(backend);
 		const simulatorFlag = new TestChatSimulatorFlag(
 			new PostHogClient(
@@ -256,6 +297,7 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 			sessions,
 			commit: new HeldActionCommitService(logger, sessions, runtimeCache, mock<TelemetryProxy>()),
 			replay,
+			telemetry,
 		};
 		mains.push(main);
 		return main;
@@ -269,8 +311,8 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 		Container.reset();
 		nock.disableNetConnect();
 		const slack = new Slack();
-		nodeTypes.getByNameAndVersion.mockImplementation((_type, version) =>
-			NodeHelpers.getVersionedNodeType(slack, version),
+		nodeTypes.getByNameAndVersion.mockImplementation((type, version) =>
+			type === UNKNOWN_NODE_TYPE ? unknownNode : NodeHelpers.getVersionedNodeType(slack, version),
 		);
 	});
 
@@ -338,7 +380,7 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 					inputData: [{ json: {} }],
 					projectId: 'project-1',
 					nodeName: name,
-					credentialDetails: slackCredentials,
+					...(node.nodeType === UNKNOWN_NODE_TYPE ? {} : { credentialDetails: slackCredentials }),
 					configureAdditionalData: (additionalData: IWorkflowExecuteAdditionalData) =>
 						session
 							.instrumentation()
@@ -431,6 +473,61 @@ describe('a TypeScript AI Gym test chat across two mains', () => {
 				firstMessage: 'Post the release note',
 			});
 			expect(restored.mock.calls[0][2]).toEqual(openInput);
+		});
+
+		it('gives a world that a commit restores the first message of the chat', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const restored = vi.spyOn(mainB.backend, 'restoreWorld');
+			const testChatId = newTestChat();
+			const post = await turn(mainA, testChatId, 'Send_Slack');
+
+			// A commit has no turn message. The restored world gets the message the chat started with.
+			await commitOn(mainB, testChatId, [post.toolCallId]);
+
+			expect(restored).toHaveBeenCalledTimes(1);
+			expect(restored.mock.calls[0][2]).toMatchObject({ firstMessage: 'Post the release note' });
+		});
+
+		it('asks the LLM mock for a tool of a restored world that the Gym does not have, and records it once', async () => {
+			const world = {
+				worldId: 'llm-mock-1',
+				backend: 'llm-mock' as const,
+				handleRequest: vi.fn(async () => ({
+					outcome: 'served' as const,
+					source: 'made_up' as const,
+					status: 200,
+					body: { name: 'Ada Lovelace' },
+				})),
+			};
+			const llmMock = mock<SimulationBackend>({ id: 'llm-mock' });
+			llmMock.describeTools.mockImplementation(async (agent) =>
+				agent.tools.map((tool) => ({
+					toolName: tool.toolName,
+					kind: tool.kind,
+					testability: 'simulated' as const,
+				})),
+			);
+			llmMock.openWorld.mockResolvedValue(world);
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b', undefined, store, llmMock)];
+			const testChatId = newTestChat();
+			await turn(mainA, testChatId, 'Send_Slack');
+
+			const find = await turn(mainB, testChatId, 'Find_Contact');
+
+			expect(find.output).toEqual([{ json: { name: 'Ada Lovelace' } }]);
+			expect(world.handleRequest).toHaveBeenCalledTimes(1);
+			expect(llmMock.openWorld).toHaveBeenCalledWith(
+				expect.objectContaining({ testChatId, firstMessage: 'Post the release note' }),
+			);
+			expect(mainB.telemetry.track).toHaveBeenCalledTimes(1);
+			expect(mainB.telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED,
+				expect.objectContaining({
+					served_by: 'llm-mock',
+					fallback_reason: 'gym_unsupported_tool',
+					node_type: UNKNOWN_NODE_TYPE,
+				}),
+			);
 		});
 
 		it('shows the writes of earlier turns to turn 3, whichever main runs each turn', async () => {
