@@ -140,7 +140,7 @@ vi.mock('@n8n/design-system', async (importOriginal) => {
 				return {};
 			},
 			template:
-				'<div data-test-id="project-members-select" :data-disabled="disabled" :data-loading="loading" :data-user-ids="users.map((u) => u.id).join(\',\')" :data-user-labels="users.map((u) => `${u.fullName ?? u.firstName}: ${u.email}`).join(\',\')">' +
+				'<div data-test-id="project-members-select" :data-disabled="disabled" :data-loading="loading" :data-user-ids="users.map((u) => u.id).join(\',\')" :data-user-labels="users.map((u) => `${u.fullName ?? u.firstName}: ${u.email}`).join(\',\')" :data-disabled-user-ids="users.filter((u) => u.disabled).map((u) => u.id).join(\',\')">' +
 				'<input data-test-id="project-members-select-query" @input="remoteMethod?.($event.target.value)" />' +
 				'</div>',
 		}),
@@ -1930,6 +1930,27 @@ describe('ProjectSettings', () => {
 
 			await waitFor(() =>
 				expect(mockShowError).toHaveBeenCalledWith(expect.any(Error), expect.any(String)),
+			);
+		});
+
+		it('marks a disabled service account as disabled in the picker', async () => {
+			allowServiceAccounts();
+			restApi.getServiceAccounts.mockResolvedValue({
+				items: [
+					serviceAccount,
+					{ ...serviceAccount, id: 'sa-2', name: 'Legacy sync', disabled: true },
+				],
+				count: 2,
+			});
+			const { getByTestId } = renderComponent();
+
+			await waitFor(() =>
+				expect(getByTestId('project-members-select').getAttribute('data-user-ids')).toContain(
+					'sa-2',
+				),
+			);
+			expect(getByTestId('project-members-select').getAttribute('data-disabled-user-ids')).toBe(
+				'sa-2',
 			);
 		});
 

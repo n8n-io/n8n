@@ -188,6 +188,8 @@ const usersList = computed(() => {
 			firstName: account.name,
 			fullName: account.name,
 			email: serviceAccountLabel.value,
+			// The picker greys out a disabled account and marks it, as it does for a person.
+			disabled: account.disabled,
 		}));
 	return [...people, ...serviceAccounts];
 });
