@@ -30,7 +30,7 @@ import {
 	hashAgentSandboxPrincipal,
 } from '../../agent-sandbox-principal';
 import { AgentBackgroundJobService } from '../../background/agent-background-job.service';
-import { runNested, turnDepth } from '../../queue/agent-turn-nesting';
+import { runNested, runsInParentPlace, turnDepth } from '../../queue/agent-turn-nesting';
 import { withSkillWorkflowTools } from '../../utils/skill-workflow-tools';
 import { InstrumentedRunUnsupportedError } from '../instrumented-run-guard';
 import {
@@ -105,14 +105,14 @@ describe('executeWorkflow → execution classification', () => {
 	);
 
 	it.each([
-		{ detached: false, depth: 2 },
-		{ detached: true, depth: 0 },
+		{ detached: false, inParentPlace: true },
+		{ detached: true, inParentPlace: false },
 	])(
-		'runs the sub-workflow of a turn at depth $depth when detached is $detached',
-		async ({ detached, depth }) => {
-			let depthInRun: number | undefined;
+		'runs the sub-workflow one level deeper, in the place of its parent: $inParentPlace, when detached is $detached',
+		async ({ detached, inParentPlace }) => {
+			let inRun: { depth: number; inParentPlace: boolean } | undefined;
 			const run = vi.fn().mockImplementation(async () => {
-				depthInRun = turnDepth();
+				inRun = { depth: turnDepth(), inParentPlace: runsInParentPlace() };
 				return 'exec-1';
 			});
 
@@ -122,7 +122,8 @@ describe('executeWorkflow → execution classification', () => {
 					await executeWorkflow(workflow, triggerNode, {}, { ...buildContext(run), detached }),
 			);
 
-			expect(depthInRun).toBe(depth);
+			// A detached run still counts toward the depth, so a loop through it stops.
+			expect(inRun).toEqual({ depth: 2, inParentPlace });
 		},
 	);
 

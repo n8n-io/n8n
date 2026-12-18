@@ -249,6 +249,17 @@ export class AgentApiHelper {
 		return (await response.json()).data;
 	}
 
+	/**
+	 * Send one input to the Responses API webhook channel of an agent. Returns
+	 * the status and the raw body, so that a test can assert on a refusal too.
+	 */
+	async responses(agentId: string, input: string): Promise<{ status: number; body: string }> {
+		const response = await this.api.request.post(`/agent-webhook/${agentId}/responses`, {
+			data: { input },
+		});
+		return { status: response.status(), body: await response.text() };
+	}
+
 	/** Fetch exposes SSE before the response ends. Playwright buffers the response. */
 	async openChat(
 		baseUrl: string,

@@ -372,13 +372,11 @@ test.describe(
 				});
 
 				await test.step('the Responses API runs the turn on the worker', async () => {
-					const response = await fetch(`${stack.baseUrl}/agent-webhook/${agent.id}/responses`, {
-						method: 'POST',
-						headers: { 'Content-Type': 'application/json' },
-						body: JSON.stringify({ input: 'Hello from the Responses API' }),
-					});
-					const body = await response.text();
-					expect(response.status, body).toBe(200);
+					const { status, body } = await api.agents.responses(
+						agent.id,
+						'Hello from the Responses API',
+					);
+					expect(status, body).toBe(200);
 					expect(body).toContain(REPLY);
 					const conversation = (JSON.parse(body) as { conversation: { id: string } }).conversation;
 					expect(conversation.id).toBeTruthy();
