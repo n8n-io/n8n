@@ -103,15 +103,16 @@ export class ExecutionLimitPolicyRepository {
 		{ offset, limit }: PageRequest,
 		ctx: OperationContext,
 	): Promise<Page<SharedPolicyWithProjectCount>> {
-		const [rows, count, scopesByPolicy] = await Promise.all([
-			this.queryWithProjectCount(ctx)
-				.orderBy('policy.name', 'ASC')
-				.offset(offset)
-				.limit(limit)
-				.getRawMany<PolicyWithProjectCountRow>(),
-			this.table.managerFor(ctx).countBy(ExecutionLimitPolicy, { name: Not(IsNull()) }),
-			this.findScopesByPolicy(ctx),
-		]);
+		// Do the reads one after the other: in a transaction, they all use the same connection.
+		const rows = await this.queryWithProjectCount(ctx)
+			.orderBy('policy.name', 'ASC')
+			.offset(offset)
+			.limit(limit)
+			.getRawMany<PolicyWithProjectCountRow>();
+		const count = await this.table
+			.managerFor(ctx)
+			.countBy(ExecutionLimitPolicy, { name: Not(IsNull()) });
+		const scopesByPolicy = await this.findScopesByPolicy(ctx);
 
 		return { items: rows.map((row) => toPolicyWithProjectCount(row, scopesByPolicy)), count };
 	}
