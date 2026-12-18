@@ -44,6 +44,12 @@ describe('LimitFields', () => {
 			{ periodUnit: 'day', maxExecutions: 1 },
 		],
 		[
+			'does not convert a limit that is not valid',
+			{ periodUnit: 'month', maxExecutions: 0 },
+			'Daily',
+			{ periodUnit: 'day', maxExecutions: 0 },
+		],
+		[
 			'keeps a converted limit at the ceiling',
 			{ periodUnit: 'day', maxExecutions: EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING },
 			'Weekly',
@@ -72,9 +78,11 @@ describe('LimitFields', () => {
 
 	it.each([
 		['an empty input as no limit', '', null],
-		['a decimal number without the decimal point', '1.5', 15],
-		['a negative number without the sign', '-3', 3],
-		['zero as the minimum', '0', 1],
+		['the maximum for an input above it', '3000000000', EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING],
+		['the minimum for zero', '0', 1],
+		['the minimum for a negative number', '-5', 1],
+		['the next lower integer for a fraction', '12.9', 12],
+		['the minimum for a fraction below one', '0.5', 1],
 	])('emits %s with the same period', async (_case, typed, expected) => {
 		const { getByRole, emitted } = render();
 		const input = getByRole('spinbutton', { name: 'Hard limit' });

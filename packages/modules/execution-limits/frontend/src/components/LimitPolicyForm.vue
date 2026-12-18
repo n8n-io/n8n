@@ -1,4 +1,5 @@
 <script setup lang="ts" generic="T extends LimitDraft">
+import { executionLimitMaxExecutionsSchema } from '@n8n/api-types';
 import { N8nSettingsRowGroup, N8nSettingsSaveBar, N8nSettingsSection } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import isEqual from 'lodash/isEqual';
@@ -30,7 +31,23 @@ const i18n = useI18n();
 const fields = useTemplateRef('fields');
 const draft = shallowRef<T>(props.value);
 const hasPendingEdit = ref(false);
+const adjustedFrom = ref<number>();
 const isSaving = ref(false);
+
+const hasInvalidLimit = computed(() => {
+	const { maxExecutions } = draft.value;
+	return (
+		maxExecutions !== null && !executionLimitMaxExecutionsSchema.safeParse(maxExecutions).success
+	);
+});
+const fieldErrors = computed<Partial<Record<keyof T, string>>>(() => {
+	if (hasPendingEdit.value || !hasInvalidLimit.value) return props.errors;
+	return {
+		...props.errors,
+		maxExecutions: i18n.baseText('executionLimits.limitFields.hardLimit.invalid'),
+	};
+});
+
 function isSameLimit(limit: T, other: T) {
 	const hasNoLimit = limit.maxExecutions === null && other.maxExecutions === null;
 	return isEqual(hasNoLimit ? { ...limit, periodUnit: other.periodUnit } : limit, other);
@@ -44,6 +61,7 @@ watch(
 	() => props.value,
 	(value, previousValue) => {
 		if (isSameLimit(draft.value, previousValue) || isSameLimit(draft.value, value)) {
+			adjustedFrom.value = undefined;
 			draft.value = value;
 		}
 	},
@@ -54,11 +72,26 @@ function update(patch: Partial<T> | LimitDraft) {
 }
 
 function discard() {
+	fields.value?.commit();
+	adjustedFrom.value = undefined;
 	draft.value = props.value;
 }
 
+function onSaveBarMouseDown(event: MouseEvent) {
+	// Let the click commit the input. Otherwise blur can adjust the value before Save runs.
+	if (hasPendingEdit.value && event.target instanceof Element && event.target.closest('button')) {
+		event.preventDefault();
+	}
+}
+
 async function save() {
+	const wasEditing = hasPendingEdit.value;
 	fields.value?.commit();
+	if (hasInvalidLimit.value || (wasEditing && adjustedFrom.value !== undefined)) {
+		fields.value?.focus();
+		return;
+	}
+	if (!hasUnsavedChanges.value) return;
 	isSaving.value = true;
 	try {
 		await props.submit(draft.value);
@@ -77,14 +110,15 @@ async function save() {
 					name="fields"
 					:draft="draft"
 					:update="update"
-					:errors="errors"
+					:errors="fieldErrors"
 					:disabled="disabled || isSaving"
 				>
 					<LimitFields
 						ref="fields"
 						v-model:pending-edit="hasPendingEdit"
+						v-model:adjusted-from="adjustedFrom"
 						:model-value="draft"
-						:errors="errors"
+						:errors="fieldErrors"
 						:disabled="disabled || isSaving"
 						@update:model-value="update"
 					/>
@@ -95,10 +129,15 @@ async function save() {
 			:class="$style.saveBar"
 			:visible="hasUnsavedChanges"
 			:saving="isSaving"
-			:message="i18n.baseText('executionLimits.limitPolicyForm.unsavedChanges')"
+			:message="
+				adjustedFrom !== undefined
+					? i18n.baseText('executionLimits.limitPolicyForm.review')
+					: i18n.baseText('executionLimits.limitPolicyForm.unsavedChanges')
+			"
 			:save-label="i18n.baseText('executionLimits.limitPolicyForm.save')"
 			:discard-label="i18n.baseText('executionLimits.limitPolicyForm.discard')"
 			floating
+			@mousedown="onSaveBarMouseDown"
 			@save="save"
 			@discard="discard"
 		/>

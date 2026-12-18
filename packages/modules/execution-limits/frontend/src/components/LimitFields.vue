@@ -5,9 +5,11 @@ import {
 	EXECUTION_LIMIT_PERIOD_UNITS,
 	type ExecutionLimitPeriodUnit,
 	type ExecutionLimitPolicyDto,
+	executionLimitMaxExecutionsSchema,
 } from '@n8n/api-types';
 import {
 	N8nIconButton,
+	N8nInfoTip,
 	N8nInputNumber,
 	N8nSegmentControl,
 	N8nSettingsRow,
@@ -23,6 +25,7 @@ export type LimitDraft = Pick<ExecutionLimitPolicyDto, 'periodUnit' | 'maxExecut
 
 const model = defineModel<LimitDraft>({ required: true });
 const hasPendingEdit = defineModel<boolean>('pendingEdit', { default: false });
+const adjustedFrom = defineModel<number>('adjustedFrom');
 
 const { errors, disabled } = defineProps<{
 	errors?: Partial<Record<keyof LimitDraft, string>>;
@@ -52,16 +55,32 @@ const periodOptions = computed(() =>
 
 const periodErrorId = useId();
 const hardLimitLabelId = useId();
-const hardLimitErrorId = useId();
+const hardLimitFeedbackId = useId();
+
+const adjustment = computed(() => {
+	const entered = adjustedFrom.value;
+	const limit = model.value.maxExecutions;
+	if (entered === undefined || limit === null) return;
+	const formatter = new Intl.NumberFormat(i18n.locale, { maximumFractionDigits: 20 });
+	const interpolate = { entered: formatter.format(entered), limit: formatter.format(limit) };
+	if (entered < 1) {
+		return i18n.baseText('executionLimits.limitFields.hardLimit.minimum', { interpolate });
+	}
+	if (entered > EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING) {
+		return i18n.baseText('executionLimits.limitFields.hardLimit.maximum', { interpolate });
+	}
+	return i18n.baseText('executionLimits.limitFields.hardLimit.rounded', { interpolate });
+});
 
 function convertMaxExecutions(
 	maxExecutions: number | null,
 	from: ExecutionLimitPeriodUnit,
 	to: ExecutionLimitPeriodUnit,
 ) {
-	if (maxExecutions === null) return null;
+	const validLimit = executionLimitMaxExecutionsSchema.safeParse(maxExecutions);
+	if (!validLimit.success) return maxExecutions;
 	const converted = Math.round(
-		(maxExecutions * EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[to]) /
+		(validLimit.data * EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[to]) /
 			EXECUTION_LIMIT_NOMINAL_DAYS_PER_PERIOD[from],
 	);
 	return clamp(converted, 1, EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING);
@@ -76,6 +95,7 @@ watch(model, () => {
 });
 
 function setPeriodUnit(periodUnit: ExecutionLimitPeriodUnit) {
+	adjustedFrom.value = undefined;
 	conversionSource ??= model.value;
 	isConverting = true;
 	model.value = {
@@ -91,9 +111,28 @@ function setPeriodUnit(periodUnit: ExecutionLimitPeriodUnit) {
 const hardLimitInput = useTemplateRef('hardLimitInput');
 const isHardLimitFocused = ref(false);
 const hasLimit = computed(() => model.value.maxExecutions !== null);
+let isHardLimitTextEmpty = true;
 
 function setMaxExecutions(value: number | undefined) {
-	model.value = { ...model.value, maxExecutions: value ?? null };
+	// The number input commits on Enter and again on blur. Keep the first adjustment visible.
+	if (!hasPendingEdit.value && value === (model.value.maxExecutions ?? undefined)) return;
+	hasPendingEdit.value = false;
+	if (value === undefined || !Number.isFinite(value)) {
+		// An incomplete number (for example "-") must not remove the limit.
+		model.value = { ...model.value, maxExecutions: isHardLimitTextEmpty ? null : Number.NaN };
+		return;
+	}
+	const maxExecutions = clamp(Math.floor(value), 1, EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING);
+	adjustedFrom.value = value === maxExecutions ? undefined : value;
+	model.value = { ...model.value, maxExecutions };
+}
+
+function onHardLimitInput(event: Event) {
+	adjustedFrom.value = undefined;
+	hasPendingEdit.value = true;
+	if (event.target instanceof HTMLInputElement) {
+		isHardLimitTextEmpty = event.target.value.trim() === '';
+	}
 }
 
 function onHardLimitBlur() {
@@ -103,7 +142,8 @@ function onHardLimitBlur() {
 
 function removeHardLimit() {
 	hardLimitInput.value?.blur();
-	setMaxExecutions(undefined);
+	adjustedFrom.value = undefined;
+	model.value = { ...model.value, maxExecutions: null };
 	hardLimitInput.value?.focus();
 }
 
@@ -113,13 +153,18 @@ function commit() {
 	hardLimitInput.value?.focus();
 }
 
-defineExpose({ commit });
+function focus() {
+	hardLimitInput.value?.focus();
+}
+
+defineExpose({ commit, focus });
 </script>
 
 <template>
 	<N8nSettingsRow
 		:title="i18n.baseText('executionLimits.limitFields.period.title')"
 		:description="i18n.baseText('executionLimits.limitFields.period.description')"
+		:action-max-width="false"
 		:disabled="disabled"
 	>
 		<template #action>
@@ -142,6 +187,8 @@ defineExpose({ commit });
 	<N8nSettingsRow
 		:title="i18n.baseText('executionLimits.limitFields.hardLimit.title')"
 		:description="i18n.baseText('executionLimits.limitFields.hardLimit.description')"
+		:action-max-width="false"
+		:max-description-lines="3"
 		:disabled="disabled"
 	>
 		<template #action>
@@ -152,22 +199,24 @@ defineExpose({ commit });
 					</N8nVisuallyHidden>
 					<N8nInputNumber
 						ref="hardLimitInput"
-						:model-value="model.maxExecutions"
-						:min="1"
-						:max="EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING"
-						:precision="0"
+						:model-value="Number.isNaN(model.maxExecutions) ? null : model.maxExecutions"
 						:controls="false"
+						:locale="i18n.locale"
 						use-grouping
 						align="end"
-						:placeholder="i18n.baseText('executionLimits.noLimit')"
+						:placeholder="
+							errors?.maxExecutions ? undefined : i18n.baseText('executionLimits.noLimit')
+						"
 						:disabled="disabled"
 						:aria-labelledby="hardLimitLabelId"
 						:aria-invalid="errors?.maxExecutions ? true : undefined"
-						:aria-describedby="errors?.maxExecutions ? hardLimitErrorId : undefined"
+						:aria-describedby="
+							errors?.maxExecutions || adjustment ? hardLimitFeedbackId : undefined
+						"
 						@update:model-value="setMaxExecutions"
 						@focus="isHardLimitFocused = true"
 						@blur="onHardLimitBlur"
-						@input="hasPendingEdit = true"
+						@input="onHardLimitInput"
 					>
 						<template v-if="isHardLimitFocused || hasLimit" #suffix>
 							<span :class="$style.unit">
@@ -183,7 +232,6 @@ defineExpose({ commit });
 									variant="ghost"
 									size="xsmall"
 									icon-size="small"
-									tabindex="-1"
 									:class="$style.removeButton"
 									:aria-label="i18n.baseText('executionLimits.limitFields.hardLimit.remove')"
 									@mousedown.prevent
@@ -193,12 +241,19 @@ defineExpose({ commit });
 						</template>
 					</N8nInputNumber>
 				</div>
-				<N8nText v-if="errors?.maxExecutions" :id="hardLimitErrorId" size="small" color="danger">
-					{{ errors.maxExecutions }}
-				</N8nText>
 			</div>
 		</template>
 	</N8nSettingsRow>
+	<div :id="hardLimitFeedbackId" role="status">
+		<N8nInfoTip
+			v-if="errors?.maxExecutions || adjustment"
+			:class="$style.feedback"
+			:theme="errors?.maxExecutions ? 'danger' : 'info'"
+			:bold="false"
+		>
+			{{ errors?.maxExecutions || adjustment }}
+		</N8nInfoTip>
+	</div>
 </template>
 
 <style lang="scss" module>
@@ -212,10 +267,16 @@ defineExpose({ commit });
 	width: 15rem;
 }
 
+.feedback {
+	justify-content: flex-end;
+	padding-inline: var(--spacing--sm);
+	padding-block-end: var(--spacing--xs);
+	overflow-wrap: anywhere;
+}
+
 .unit {
 	white-space: nowrap;
-	color: var(--input--placeholder--color);
-	opacity: 0.7;
+	color: var(--text-color--subtler);
 }
 
 .removeButton {

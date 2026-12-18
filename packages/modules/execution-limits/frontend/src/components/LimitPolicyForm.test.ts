@@ -131,6 +131,118 @@ describe('LimitPolicyForm', () => {
 		},
 	);
 
+	it.each([
+		['3000000000', '2,147,483,647', 'Adjusted from 3,000,000,000 to the maximum of 2,147,483,647.'],
+		['-5', '1', 'Adjusted from -5 to the minimum of 1.'],
+		['1.5', '1', 'Rounded down from 1.5 to 1. Limits must be whole numbers.'],
+	])(
+		'explains the adjustment to %s on blur and clears it on discard',
+		async (typed, shown, note) => {
+			const { getByRole, submit } = render();
+			const input = getByRole('spinbutton', { name: 'Hard limit' });
+			await userEvent.clear(input);
+			await userEvent.type(input, typed);
+			expect(input).toHaveValue(typed);
+			await userEvent.tab();
+
+			expect(input).toHaveValue(shown);
+			expect(input).toHaveAccessibleDescription(note);
+			expect(input).not.toHaveAttribute('aria-invalid');
+			await userEvent.click(getByRole('button', { name: 'Discard' }));
+			expect(input).toHaveValue('300');
+			expect(input).not.toHaveAccessibleDescription();
+			expect(submit).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(['click', 'shortcut'])(
+		'requires a second save when a %s adjusts the limit',
+		async (action) => {
+			const { getByRole, submit, rerender } = render();
+			const input = getByRole('spinbutton', { name: 'Hard limit' });
+			await userEvent.clear(input);
+			await userEvent.paste('3000000000');
+			const save = async () => {
+				if (action === 'click') await userEvent.click(getByRole('button', { name: 'Save limits' }));
+				else await userEvent.keyboard('{Meta>}s{/Meta}');
+			};
+
+			await save();
+			expect(submit).not.toHaveBeenCalled();
+			expect(input).toHaveValue('2,147,483,647');
+			expect(input).toHaveAccessibleDescription(/maximum/);
+			expect(getByRole('region', { name: 'Review the limit' })).toBeVisible();
+
+			await save();
+			const value = { periodUnit: 'month', maxExecutions: 2_147_483_647 };
+			expect(submit).toHaveBeenCalledExactlyOnceWith(value);
+			await rerender({ value });
+			expect(input).not.toHaveAccessibleDescription();
+		},
+	);
+
+	it('allows one explicit save after the user reviews an adjustment on Enter', async () => {
+		const { getByRole, submit } = render();
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
+		await userEvent.clear(input);
+		await userEvent.type(input, '1.5{Enter}');
+		expect(input).toHaveValue('1');
+		expect(input).toHaveAccessibleDescription(/Rounded down/);
+		expect(submit).not.toHaveBeenCalled();
+		await userEvent.click(getByRole('button', { name: 'Save limits' }));
+		expect(submit).toHaveBeenCalledExactlyOnceWith({ ...monthlyLimit, maxExecutions: 1 });
+	});
+
+	it('explains an adjustment back to the saved value without offering to save it', async () => {
+		const { getByRole, queryByTestId, submit } = render();
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
+		await userEvent.clear(input);
+		await userEvent.type(input, '300.9');
+		await userEvent.click(getByRole('button', { name: 'Save limits' }));
+
+		expect(input).toHaveValue('300');
+		expect(input).toHaveAccessibleDescription(/Rounded down/);
+		await waitFor(() => expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument());
+		expect(submit).not.toHaveBeenCalled();
+
+		await userEvent.clear(input);
+		expect(input).not.toHaveAccessibleDescription();
+		await userEvent.click(getByRole('button', { name: 'Save limits' }));
+		expect(submit).toHaveBeenCalledExactlyOnceWith({ ...monthlyLimit, maxExecutions: null });
+	});
+
+	it('does not save incomplete input as no limit, even after a period change', async () => {
+		const { getByRole, submit } = render();
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
+		await userEvent.clear(input);
+		await userEvent.type(input, '-');
+		await userEvent.click(getByRole('radio', { name: 'Weekly' }));
+		await userEvent.click(getByRole('button', { name: 'Save limits' }));
+		expect(submit).not.toHaveBeenCalled();
+		expect(input).toHaveFocus();
+		expect(input).toHaveAttribute('aria-invalid', 'true');
+		expect(input).toHaveAccessibleDescription('Enter a whole number of 1 or more');
+		expect(input).not.toHaveAttribute('placeholder', 'No limit');
+
+		await userEvent.type(input, '250');
+		expect(input).not.toHaveAttribute('aria-invalid');
+		await userEvent.click(getByRole('button', { name: 'Save limits' }));
+		expect(submit).toHaveBeenCalledExactlyOnceWith({ periodUnit: 'week', maxExecutions: 250 });
+	});
+
+	it('clears the adjustment when the user removes a limit during an edit', async () => {
+		const { getByRole, queryByTestId } = render({
+			value: { ...monthlyLimit, maxExecutions: null },
+		});
+		const input = getByRole('spinbutton', { name: 'Hard limit' });
+		await userEvent.type(input, '0');
+		await userEvent.click(getByRole('button', { name: 'Remove limit' }));
+		await userEvent.tab();
+		expect(input).toHaveValue('');
+		expect(input).not.toHaveAccessibleDescription();
+		await waitFor(() => expect(queryByTestId('settings-save-bar')).not.toBeInTheDocument());
+	});
+
 	it('converts from the saved limit after a save', async () => {
 		const { getByRole, rerender } = render({ value: { periodUnit: 'month', maxExecutions: 1 } });
 
