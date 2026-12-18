@@ -89,7 +89,9 @@ function onClearSelection() {
 				<span :class="$style.project">
 					<span v-if="hasAnyIcon" aria-hidden="true" :class="$style.icon">
 						<template v-if="item.icon">
-							<span v-if="item.icon.type === 'emoji'" :class="$style.emoji">{{ item.icon.value }}</span>
+							<span v-if="item.icon.type === 'emoji'" :class="$style.emoji">{{
+								item.icon.value
+							}}</span>
 							<N8nIcon
 								v-else
 								:icon="item.icon.value"
