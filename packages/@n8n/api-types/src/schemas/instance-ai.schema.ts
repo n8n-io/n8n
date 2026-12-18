@@ -2274,7 +2274,7 @@ export interface InstanceAiCloudBrowserLoginToSaveResponse {
  * - `migration_report`: fix one finding of the major-version migration report
  * - `unpublished_workflows_reminder` — a workflow button in the unpublished workflows reminder (modal or workflow card).
  *   Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
- * - `manual_workflow_runs_on_its_own` — "Run it automatically" on a manual workflow that works: the
+ * - `manual_workflow_runs_on_its_own` — "Choose when it runs" on a manual workflow that works: the
  *   success toast or the Assistant offer. Experiment cleanup (P-GROX-1970)
  * - `assistant_page` — first message typed on the Instance AI empty/home page
  * - `onboarding` — seeded "Welcome to n8n" thread for a new user; the greeting is stored before the first user turn

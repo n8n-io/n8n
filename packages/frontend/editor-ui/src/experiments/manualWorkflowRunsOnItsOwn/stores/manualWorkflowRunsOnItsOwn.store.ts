@@ -174,7 +174,7 @@ export const useManualWorkflowRunsOnItsOwnStore = defineStore(
 		 * Success toast on the canvas
 		 */
 
-		/** The workflow whose success toast shows the "Run it automatically" button. */
+		/** The workflow whose success toast shows the "Choose when it runs" button. */
 		const toastWorkflow = ref<ManualWorkflowRef | null>(null);
 		let toastHandle: { close: () => void } | null = null;
 

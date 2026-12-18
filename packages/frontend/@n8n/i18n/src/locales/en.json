@@ -1958,7 +1958,7 @@
 	"experiments.unpublishedWorkflowsReminder.prompt.failed": "The last test of my workflow \"{name}\" failed. Help me fix it and get it live.",
 	"experiments.manualWorkflowRunsOnItsOwn.prompt": "My workflow \"{name}\" only runs when I click Execute. Help me make it run automatically.",
 	"experiments.manualWorkflowRunsOnItsOwn.toast.message": "It only runs when you click Execute. Want it to run on its own?",
-	"experiments.manualWorkflowRunsOnItsOwn.toast.action": "Run it automatically",
+	"experiments.manualWorkflowRunsOnItsOwn.toast.action": "Choose when it runs",
 	"experiments.manualWorkflowRunsOnItsOwn.assistant.title": "Want it to run on its own?",
 	"experiments.manualWorkflowRunsOnItsOwn.assistant.description": "Right now \"{name}\" only runs when you click Execute. A schedule runs it for you.",
 	"experiments.manualWorkflowRunsOnItsOwn.assistant.schedule": "Run it on a schedule",

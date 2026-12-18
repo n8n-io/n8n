@@ -1,5 +1,5 @@
 <!-- Experiment cleanup (P-GROX-1970 manual workflow runs on its own) -->
-<!-- Puts "Run it automatically" in the success toast of a manual workflow. -->
+<!-- Puts "Choose when it runs" in the success toast of a manual workflow. -->
 <script setup lang="ts">
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';

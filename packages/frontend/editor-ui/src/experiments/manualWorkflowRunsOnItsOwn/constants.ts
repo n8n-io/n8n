@@ -1,6 +1,6 @@
 // Experiment cleanup (P-GROX-1970 manual workflow runs on its own)
 
-/** The success toast that carries the "Run it automatically" button. */
+/** The success toast that carries the "Choose when it runs" button. */
 export const MANUAL_WORKFLOW_TOAST_CLASS = 'manual-workflow-runs-on-its-own-toast';
 export const MANUAL_WORKFLOW_TOAST_CUSTOM_CLASS = `content-toast ${MANUAL_WORKFLOW_TOAST_CLASS}`;
 
