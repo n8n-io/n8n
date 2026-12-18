@@ -4,6 +4,11 @@ import { useRoute } from 'vue-router';
 import type { IExecutionUIData } from '../../composables/useExecutionHelpers';
 import { EnterpriseEditionFeature, VIEWS } from '@/app/constants';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
+import {
+	createExecutionDataId,
+	hasExecutionDataStore,
+	useExecutionDataStore,
+} from '@/app/stores/executionData.store';
 import ExecutionsTime from '../ExecutionsTime.vue';
 import { useExecutionHelpers } from '../../composables/useExecutionHelpers';
 import type { ExecutionSummary } from 'n8n-workflow';
@@ -67,8 +72,16 @@ const executionUIDetails = computed<IExecutionUIData>(() =>
 	executionHelpers.getUIDetails(props.execution),
 );
 const isActive = computed(() => props.execution.id === route.params.executionId);
-// The account that started the execution, else its source.
-const starter = computed(() => executionStarter(props.execution.runBy, props.execution.mode));
+// Only the execution details include the requester. Never load details just for a card.
+const starter = computed(() => {
+	const { id, runBy, mode } = props.execution;
+	const dataId = createExecutionDataId(id);
+	if (runBy?.kind === 'agent' && hasExecutionDataStore(dataId)) {
+		const detail = useExecutionDataStore(dataId).execution?.runBy;
+		if (detail?.kind === 'agent' && detail.agent.requestedBy) return detail;
+	}
+	return executionStarter(runBy, mode);
+});
 const isRetriable = computed(() => executionHelpers.isExecutionRetriable(props.execution));
 
 onMounted(() => {
