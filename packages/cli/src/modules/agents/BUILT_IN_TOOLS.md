@@ -90,6 +90,20 @@ each child's selected model. There is no feature flag or Agent Builder setting.
 - Attach condition: The agent is not an inline agent.
 - Source: [`tools/read-binary-data.tool.ts`](./tools/read-binary-data.tool.ts).
 
+## Tools attached to workflow-invoked agents
+
+### `fetch_input_data`
+
+- Purpose: Returns the data that the calling workflow passed into the agent step: the current input item, or all input items. A JMESPath `query` returns a part of the data without truncation.
+- Attach condition: A workflow calls the agent (the Message an Agent node). It is attached for each call.
+- Source: [`tools/input-data-tool.ts`](./tools/input-data-tool.ts). The workflow execution service adds it in `buildWorkflowExtraTools`.
+
+### `fetch_workflow_context`
+
+- Purpose: Lists the executed nodes of the calling workflow, and returns the output data of one of them. A JMESPath `query` returns a part of the data without truncation.
+- Attach condition: A workflow calls the agent, and the node enables "Allow agent to access other nodes' data".
+- Source: [`tools/workflow-context-tool.ts`](./tools/workflow-context-tool.ts). The workflow execution service adds it in `buildWorkflowExtraTools`.
+
 ## Workspace and knowledge tools
 
 Attach condition: The sandbox is on and the agent is not an inline agent. The runtime attaches them through `agent.workspace(...)` in `attachWorkspaceAndKnowledge`. A delegated sub-agent gets the same tools scoped to its own folder in the parent workspace.

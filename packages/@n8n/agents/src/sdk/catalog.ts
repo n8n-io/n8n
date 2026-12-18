@@ -1,6 +1,8 @@
 import { splitModelId } from '@n8n/ai-utilities/agent-config';
 import { z } from 'zod/v3';
 
+import { createEnvProxyFetch } from '../utils/env-proxy-fetch';
+
 const MODELS_DEV_URL = 'https://models.dev/api.json';
 
 const MODELS_DEV_PROVIDER_ALIASES: Record<string, string> = {
@@ -307,8 +309,8 @@ export async function getCachedCatalog(options?: {
 }): Promise<ProviderCatalog | undefined> {
 	if (cachedCatalog) return cachedCatalog;
 
-	// The runtime falls back to the global `fetch` until `modelFetch` is required.
-	catalogFetchPromise ??= fetchProviderCatalog({ fetch: options?.fetch ?? fetch })
+	// Without an injected `fetch`, the download still obeys HTTP(S)_PROXY and NO_PROXY.
+	catalogFetchPromise ??= fetchProviderCatalog({ fetch: options?.fetch ?? createEnvProxyFetch() })
 		.then((c) => {
 			cachedCatalog = c;
 			return c;

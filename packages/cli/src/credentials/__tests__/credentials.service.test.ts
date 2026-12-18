@@ -4223,6 +4223,102 @@ describe('CredentialsService', () => {
 				expect(result[0]).toMatchObject({ id: 'cred-personal', sharedRoute: 'personal' });
 			});
 
+			it('returns a personal-route credential and leaves out a project credential without listing all credentials', async () => {
+				userRepository.findOne.mockResolvedValue(user);
+				const projectCredential = {
+					...regularCredential,
+					id: 'cred-project',
+					shared: [
+						{ credentialsId: 'cred-project', role: 'credential:owner', projectId: 'team-project' },
+					],
+				} as unknown as CredentialsEntity;
+				const personalAndProjectCredential = {
+					...makePersonalCredential(),
+					id: 'cred-both',
+					shared: [
+						{ credentialsId: 'cred-both', role: 'credential:owner', projectId: personalProject.id },
+						{ credentialsId: 'cred-both', role: 'credential:user', projectId: 'team-project' },
+					],
+				} as unknown as CredentialsEntity;
+				projectService.getProjectRelationsForUser.mockResolvedValue([
+					mock<ProjectRelation>({ projectId: 'team-project' }),
+				]);
+				credentialsFinderService.findCredentialIdsWithScopeForUser.mockResolvedValue(
+					new Set(['cred-personal', 'cred-project', 'cred-both']),
+				);
+				credentialsRepository.getManyByIds.mockResolvedValue([
+					makePersonalCredential(),
+					projectCredential,
+					personalAndProjectCredential,
+				]);
+
+				const result = await service.findPersonalRouteCredentials('user-1', 'team-project', [
+					'cred-personal',
+					'cred-project',
+					'cred-both',
+				]);
+
+				expect(result).toEqual([
+					{ id: 'cred-personal', name: 'Personal Credential', type: 'apiKey' },
+				]);
+				expect(credentialsFinderService.findCredentialIdsWithScopeForUser).toHaveBeenCalledWith(
+					['cred-personal', 'cred-project', 'cred-both'],
+					user,
+					['credential:read'],
+				);
+				expect(credentialsRepository.getManyByIds).toHaveBeenCalledWith(
+					['cred-personal', 'cred-project', 'cred-both'],
+					{ withSharings: true },
+				);
+				expect(credentialsFinderService.findCredentialsForUser).not.toHaveBeenCalled();
+				expect(credentialsRepository.findAllCredentialsForProject).not.toHaveBeenCalled();
+				expect(sharedCredentialsRepository.getAllRelationsForCredentials).not.toHaveBeenCalled();
+			});
+
+			it('excludes global, resolvable, and pending-authorization credentials in findPersonalRouteCredentials', async () => {
+				userRepository.findOne.mockResolvedValue(user);
+				projectService.getProjectRelationsForUser.mockResolvedValue([
+					mock<ProjectRelation>({ projectId: 'team-project' }),
+				]);
+				credentialsFinderService.findCredentialIdsWithScopeForUser.mockResolvedValue(
+					new Set(['cred-global', 'cred-resolvable', 'cred-pending']),
+				);
+				credentialsRepository.getManyByIds.mockResolvedValue([
+					{ ...makePersonalCredential(), id: 'cred-global', isGlobal: true },
+					{ ...makePersonalCredential(), id: 'cred-resolvable', isResolvable: true },
+					{
+						...makePersonalCredential(),
+						id: 'cred-pending',
+						pendingAuthorizationExpiresAt: new Date('2026-12-31T00:00:00Z'),
+					},
+				] as unknown as CredentialsEntity[]);
+
+				const result = await service.findPersonalRouteCredentials('user-1', 'team-project', [
+					'cred-global',
+					'cred-resolvable',
+					'cred-pending',
+				]);
+
+				expect(result).toEqual([]);
+			});
+
+			it('returns empty in findPersonalRouteCredentials when the user is not in the project or targets their own personal project', async () => {
+				userRepository.findOne.mockResolvedValue(user);
+				projectService.getProjectRelationsForUser.mockResolvedValue([
+					mock<ProjectRelation>({ projectId: personalProject.id }),
+				]);
+
+				await expect(
+					service.findPersonalRouteCredentials('user-1', 'other-team-project', ['cred-personal']),
+				).resolves.toEqual([]);
+				await expect(
+					service.findPersonalRouteCredentials('user-1', personalProject.id, ['cred-personal']),
+				).resolves.toEqual([]);
+
+				expect(credentialsFinderService.findCredentialIdsWithScopeForUser).not.toHaveBeenCalled();
+				expect(credentialsRepository.getManyByIds).not.toHaveBeenCalled();
+			});
+
 			it('includes a credential shared directly with the user when the user works in the project', async () => {
 				const sharedCredential = makePersonalCredential();
 				sharedCredential.shared = [

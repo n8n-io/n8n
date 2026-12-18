@@ -62,7 +62,13 @@ function setup() {
 		server: serverRow(changes),
 		previous: serverRow(),
 		result: apply
-			? await apply({ serverId: SERVER_ID, versionId: 'new-draft', previous: serverRow(), ctx: {} })
+			? await apply({
+					serverId: SERVER_ID,
+					versionId: 'new-draft',
+					slug: serverRow(changes).slug,
+					previous: serverRow(),
+					ctx: {},
+				})
 			: undefined,
 	}));
 	resources.serverUrl.mockImplementation(({ slug }) => `https://n8n.test/mcp-servers/${slug}`);
@@ -137,13 +143,13 @@ describe('McpServersService telemetry', () => {
 		});
 	});
 
-	it('emits no event and keeps the server URL when only the slug of the draft changes', async () => {
+	it('ends only test connections and emits no event when the draft slug changes', async () => {
 		const { service, events, connections, refreshTokens } = setup();
 
 		await service.update(PROJECT_ID, SERVER_ID, { slug: 'new-slug' }, ACTOR);
 
 		expect(events.emit).not.toHaveBeenCalled();
-		expect(connections.deleteForServer).not.toHaveBeenCalled();
+		expect(connections.deleteForServer).toHaveBeenCalledExactlyOnceWith(SERVER_ID, {}, 'preview');
 		expect(refreshTokens.deleteForResource).not.toHaveBeenCalledWith(
 			'https://n8n.test/mcp-servers/sales-tools',
 			expect.anything(),
@@ -161,11 +167,12 @@ describe('McpServersService telemetry', () => {
 		]);
 	});
 
-	it('ends no token when the draft slug stays', async () => {
-		const { service, refreshTokens } = setup();
+	it('keeps connections and tokens when the draft slug stays', async () => {
+		const { service, connections, refreshTokens } = setup();
 
 		await service.update(PROJECT_ID, SERVER_ID, { name: 'Renamed' }, ACTOR);
 
+		expect(connections.deleteForServer).not.toHaveBeenCalled();
 		expect(refreshTokens.deleteForResource).not.toHaveBeenCalled();
 	});
 

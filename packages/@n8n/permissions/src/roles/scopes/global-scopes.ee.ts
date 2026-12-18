@@ -202,6 +202,7 @@ export const GLOBAL_OWNER_SCOPES: Scope[] = [
 	'executionLimit:update',
 	'projectExecutionLimit:read',
 	'projectExecutionLimit:update',
+	'modelUsage:read',
 	'apiKey:manage',
 	'apiKey:create',
 	'apiKey:update',
