@@ -22,7 +22,7 @@ export const CLOUD_BROWSER_CREDENTIAL_TOOLS: ReadonlySet<string> = new Set([
  * Toolkit tools the model gets in the cloud browser. A tool that is not in this list stays
  * hidden, so a new toolkit tool reaches the cloud browser only after someone adds it here.
  */
-export const CLOUD_BROWSER_TOOLKIT_TOOLS: ReadonlySet<string> = new Set([
+export const CLOUD_BROWSER_TOOLKIT_TOOL_NAMES: ReadonlySet<string> = new Set([
 	// Navigation
 	'browser_navigate',
 	'browser_back',
@@ -55,7 +55,7 @@ export function isCloudBrowserTool(toolName: string): boolean {
 	return (
 		toolName === CLOUD_BROWSER_START_SESSION_TOOL_NAME ||
 		toolName === CLOUD_BROWSER_REQUEST_USER_ACTION_TOOL_NAME ||
-		CLOUD_BROWSER_TOOLKIT_TOOLS.has(toolName)
+		CLOUD_BROWSER_TOOLKIT_TOOL_NAMES.has(toolName)
 	);
 }
 

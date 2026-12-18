@@ -1,7 +1,7 @@
 import { isRecord } from '@n8n/utils/is-record';
 
 import type { MessageRecord, TimelineEvent } from '../execution-recorder';
-import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/mark-session-failed.tool';
+import { MARK_SESSION_FAILED_TOOL_NAME } from '../tools/built-in-tool-names';
 
 export const MAX_ITERATIONS_STOPPED_MESSAGE =
 	'The agent has reached the maximum number of iterations and has stopped.';
