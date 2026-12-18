@@ -33,7 +33,9 @@ const headers: Array<TableHeader<ModelUsageCallItem>> = [
 	{
 		title: i18n.baseText('modelUsage.calls.time'),
 		key: 'finishedAt',
-		value: (call) => formatDateTime(call.finishedAt),
+		// Numbers, so a first click sorts from the highest, as on every numeric column. The
+		// `item.<key>` slots show the formatted text.
+		value: (call) => Date.parse(call.finishedAt),
 		width: 190,
 	},
 	{
@@ -61,21 +63,21 @@ const headers: Array<TableHeader<ModelUsageCallItem>> = [
 	{
 		title: i18n.baseText('modelUsage.calls.inputTokens'),
 		key: 'inputTokens',
-		value: (call) => formatCount(call.inputTokens),
+		value: (call) => call.inputTokens,
 		width: 120,
 		align: 'end',
 	},
 	{
 		title: i18n.baseText('modelUsage.calls.outputTokens'),
 		key: 'outputTokens',
-		value: (call) => formatCount(call.outputTokens),
+		value: (call) => call.outputTokens,
 		width: 120,
 		align: 'end',
 	},
 	{
 		title: i18n.baseText('modelUsage.calls.duration'),
 		key: 'durationMs',
-		value: (call) => (call.durationMs === null ? '' : formatSeconds(call.durationMs)),
+		value: (call) => call.durationMs ?? 0,
 		width: 100,
 		align: 'end',
 	},
@@ -133,6 +135,12 @@ function onItemsPerPage(take: number) {
 		@update:page="onPage"
 		@update:items-per-page="onItemsPerPage"
 	>
+		<template #[`item.finishedAt`]="{ item }">{{ formatDateTime(item.finishedAt) }}</template>
+		<template #[`item.inputTokens`]="{ item }">{{ formatCount(item.inputTokens) }}</template>
+		<template #[`item.outputTokens`]="{ item }">{{ formatCount(item.outputTokens) }}</template>
+		<template #[`item.durationMs`]="{ item }">
+			<template v-if="item.durationMs !== null">{{ formatSeconds(item.durationMs) }}</template>
+		</template>
 		<template #[`item.source`]="{ item }">
 			<ModelUsageCallSource :call="item" />
 		</template>

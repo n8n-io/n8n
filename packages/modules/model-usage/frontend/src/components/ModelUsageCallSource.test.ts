@@ -174,6 +174,21 @@ describe('ModelUsageCallSource', () => {
 		expect(getByTestId('model-usage-call-source').closest('a')).toBeNull();
 	});
 
+	it('treats a call of an Assistant system agent that was recorded as an agent call as an Assistant call', () => {
+		const { getByTestId } = renderSource({
+			callerType: 'agent',
+			agentId: 'assistant',
+			agentName: 'Assistant',
+			projectId: 'project-1',
+			threadId: 'thread-1',
+			userId: 'user-2',
+		});
+
+		// Not the agent page, which cannot load a system agent, and no session of another user.
+		expect(getByTestId('model-usage-call-source')).toHaveTextContent('n8n Assistant');
+		expect(getByTestId('model-usage-call-source').closest('a')).toBeNull();
+	});
+
 	it('names the system agent of an Assistant call under the Assistant', () => {
 		const { getByText } = renderSource({
 			callerType: 'instance-ai',

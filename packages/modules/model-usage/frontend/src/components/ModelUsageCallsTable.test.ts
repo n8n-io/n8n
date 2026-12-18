@@ -79,6 +79,24 @@ describe('ModelUsageCallsTable', () => {
 		expect(within(getByTestId('model-usage-calls')).getByText('Unknown')).toBeInTheDocument();
 	});
 
+	it('asks for the oldest calls first when the time header is clicked', async () => {
+		const { getByTestId, emitted } = renderTable([call('priced', 1)]);
+
+		await fireEvent.click(within(getByTestId('model-usage-calls')).getByText('Time'));
+
+		expect(emitted('update:page')).toEqual([[{ skip: 0, sortBy: 'finishedAt', sortOrder: 'asc' }]]);
+	});
+
+	it('asks for the most tokens first when a token header is clicked, as for the cost', async () => {
+		const { getByTestId, emitted } = renderTable([call('priced', 1)]);
+
+		await fireEvent.click(within(getByTestId('model-usage-calls')).getByText('Input tokens'));
+
+		expect(emitted('update:page')).toEqual([
+			[{ skip: 0, sortBy: 'inputTokens', sortOrder: 'desc' }],
+		]);
+	});
+
 	it('asks for the highest cost first, from the first page, when the cost header is clicked', async () => {
 		const { getByTestId, emitted } = renderTable([call('priced', 1)]);
 

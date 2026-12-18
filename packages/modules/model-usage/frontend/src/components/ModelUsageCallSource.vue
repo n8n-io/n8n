@@ -2,7 +2,7 @@
 import type { ModelUsageCallItem } from '@n8n/api-types';
 import { N8nLink, N8nText } from '@n8n/design-system';
 import { AGENT_BUILDER_VIEW, AGENT_SESSION_DETAIL_VIEW } from '@n8n/frontend-constants/agents';
-import { ASSISTANT_AGENT_ID } from '@n8n/frontend-constants/instance-ai';
+import { ASSISTANT_AGENT_ID, SELF_HEALING_AGENT_ID } from '@n8n/frontend-constants/instance-ai';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -29,6 +29,12 @@ const i18n = useI18n();
 const usersStore = useUsersStore();
 
 /**
+ * The system agents of the n8n Assistant. Their calls are Assistant calls, also the ones that
+ * were recorded as agent calls before the Assistant had its own caller type.
+ */
+const ASSISTANT_SYSTEM_AGENT_IDS = new Set([ASSISTANT_AGENT_ID, SELF_HEALING_AGENT_ID]);
+
+/**
  * The session of an agent call, else the agent. The parent agent route renders nothing on its
  * own, so the link names a child view.
  */
@@ -41,14 +47,17 @@ function agentRoute(projectId: string, agentId: string, threadId: string | null)
 /** The source of a call, a second line such as its node, and where to open it. */
 const source = computed((): { label: string; detail?: string; to?: RouteLocationRaw } => {
 	const { call } = props;
-	if (call.callerType === 'agent' && call.agentId) {
+	const assistantCall =
+		call.callerType === 'instance-ai' ||
+		(call.agentId !== null && ASSISTANT_SYSTEM_AGENT_IDS.has(call.agentId));
+	if (call.callerType === 'agent' && call.agentId && !assistantCall) {
 		// The link opens the agent, when its project is known.
 		return {
 			label: call.agentName ?? i18n.baseText('modelUsage.source.agent'),
 			to: call.projectId ? agentRoute(call.projectId, call.agentId, call.threadId) : undefined,
 		};
 	}
-	if (call.callerType === 'instance-ai') {
+	if (assistantCall) {
 		// Other system agents of the Assistant, such as self-healing, have sessions that the
 		// Assistant chat does not open. They show their name instead of a link.
 		if (call.agentId && call.agentId !== ASSISTANT_AGENT_ID) {
