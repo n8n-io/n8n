@@ -27,6 +27,19 @@ function deferred() {
 	return { promise, resolve };
 }
 
+/** Fails with `reason` when `promise` does not settle in time, so a stuck gate names its cause. */
+async function within(promise: Promise<void>, reason: string, ms = 5_000) {
+	let timer: NodeJS.Timeout | undefined;
+	const timeout = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new Error(reason)), ms);
+	});
+	try {
+		await Promise.race([promise, timeout]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 const trigger = { id: 'trigger', name: 'Webhook', type: 'trigger' } as const;
 const call = { id: 'call', name: 'Execute Sub-workflow', type: 'v1-node' } as const;
 
@@ -118,6 +131,7 @@ describe('a cancel between the suspend and the start of an awaited sub-execution
 		runtime.start();
 
 		let executionId: string;
+		let cancel: Promise<unknown> | undefined;
 		try {
 			const started = await request(runtime.app)
 				.post('/api/workflow-executions')
@@ -137,15 +151,19 @@ describe('a cancel between the suspend and the start of an awaited sub-execution
 				.expect(201);
 			executionId = (started.body as StartExecutionResult).executionId;
 
-			await suspended.promise;
-			await request(runtime.app)
+			await within(suspended.promise, 'The step never suspended on the sub-execution.');
+			cancel = request(runtime.app)
 				.post(`/api/workflow-executions/${executionId}/cancel`)
 				.set(authHeader())
-				.expect(200);
+				.expect(200)
+				.then();
+			await within(startAttempted.promise, 'The step worker never tried to fail the waiting step.');
+			await cancel;
 		} finally {
 			suspended.resolve();
 			executionCancelled.resolve();
 			startAttempted.resolve();
+			await cancel?.catch(() => undefined);
 			await runtime.stop();
 		}
 
