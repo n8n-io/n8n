@@ -34,13 +34,14 @@ import type { Registry } from 'prom-client';
 
 import { CredentialTypes } from '@/credential-types';
 import { CredentialsHelper } from '@/credentials-helper';
-import { NodeTypesProxy } from '@n8n/backend-services';
+import { EventService, NodeTypesProxy } from '@n8n/backend-services';
 
 import { EngineAdditionalDataBuilder } from './engine-additional-data';
 import { EngineControlPlaneTransport } from './control-plane/engine-control-plane-transport';
 import { EngineCredentialsClient } from './credentials/engine-credentials-client';
 import { createErrorWorkflowResolver } from './workflow-resolve/engine-error-workflow-resolver';
 import { EngineWorkflowResolveClient } from './workflow-resolve/engine-workflow-resolve-client';
+import { emitFinishEvents } from './engine-finish-events';
 import type { EngineMetrics } from './engine-metrics';
 import { EngineMtls } from './engine-mtls';
 import { RemoteCredentialsHelper } from './credentials/remote-credentials-helper';
@@ -103,6 +104,7 @@ export class EngineV2Runtime {
 		private readonly additionalDataBuilder: EngineAdditionalDataBuilder,
 		private readonly binaryDataService: BinaryDataService,
 		private readonly metricsConfig: PrometheusMetricsConfig,
+		private readonly eventService: EventService,
 	) {
 		this.logger = this.logger.scoped('engine-v2');
 		this.dataTablesHttp = transport.forScope('data-tables:use');
@@ -198,7 +200,13 @@ export class EngineV2Runtime {
 				orchestration: this.engineConfig.orchestrationConcurrency,
 				step: this.engineConfig.stepConcurrency,
 			},
-			instrumentation: metrics ? { wrapStores: (stores) => metrics.wrapStores(stores) } : undefined,
+			// Telemetry counts every finished execution, also without Prometheus metrics.
+			instrumentation: {
+				wrapStores: (stores) => {
+					const reporting = emitFinishEvents(stores, this.eventService);
+					return metrics ? metrics.wrapStores(reporting) : reporting;
+				},
+			},
 			retention,
 			externalDependencies: ({ executionStore, stepStore }) => ({
 				lifecycleEventCallback: lifecycleEventSender

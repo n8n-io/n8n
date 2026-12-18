@@ -174,6 +174,13 @@ export type ServiceAccountLoginFailureReason =
  */
 export type PolicyWriteOrigin = 'composed-save' | 'document-api';
 
+/** Why the engine v2 dispatcher refused a run before an execution existed. */
+export type EngineV2RunRefusalReason =
+	| 'engine_unavailable'
+	| 'ai_tool'
+	| 'pinned_start_node'
+	| 'trigger_credentials_from_request';
+
 export type SystemDeactivationReason =
 	| 'memory-guard'
 	| 'crash-recovery'
@@ -435,6 +442,23 @@ export type RelayEventMap = ModuleEventMap & {
 		telemetryMetadata?: IWorkflowExecutionDataProcess['telemetryMetadata'];
 		/** The agent tool call that started this execution. Relays read ids from it and never send it whole. */
 		parentAgentRun?: RelatedAgentRun;
+	};
+
+	/**
+	 * An engine v2 execution ended. The v2 path does not run the
+	 * `workflow-post-execute` hooks, so this event counts its runs. Emitted
+	 * once for each execution, by the process that runs the data plane.
+	 */
+	'engine-v2-execution-finished': {
+		workflowId: string;
+		mode: 'production' | 'manual';
+		status: 'completed' | 'failed' | 'cancelled';
+	};
+
+	/** The engine v2 dispatcher refused a run before an execution existed. */
+	'engine-v2-run-refused': {
+		reason: EngineV2RunRefusalReason;
+		mode: 'production' | 'manual';
 	};
 
 	'workflow-sharing-updated': {
