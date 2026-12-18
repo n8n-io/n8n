@@ -53,8 +53,9 @@ function isSameLimit(limit: T, other: T) {
 	return isEqual(hasNoLimit ? { ...limit, periodUnit: other.periodUnit } : limit, other);
 }
 
+const isReviewing = computed(() => adjustedFrom.value !== undefined);
 const hasUnsavedChanges = computed(
-	() => hasPendingEdit.value || !isSameLimit(draft.value, props.value),
+	() => hasPendingEdit.value || isReviewing.value || !isSameLimit(draft.value, props.value),
 );
 
 watch(
@@ -85,13 +86,15 @@ function onSaveBarMouseDown(event: MouseEvent) {
 }
 
 async function save() {
-	const wasEditing = hasPendingEdit.value;
 	fields.value?.commit();
-	if (hasInvalidLimit.value || (wasEditing && adjustedFrom.value !== undefined)) {
+	if (hasInvalidLimit.value) {
 		fields.value?.focus();
 		return;
 	}
-	if (!hasUnsavedChanges.value) return;
+	if (isSameLimit(draft.value, props.value)) {
+		adjustedFrom.value = undefined;
+		return;
+	}
 	isSaving.value = true;
 	try {
 		await props.submit(draft.value);
@@ -130,9 +133,11 @@ async function save() {
 			:visible="hasUnsavedChanges"
 			:saving="isSaving"
 			:message="
-				adjustedFrom !== undefined
-					? i18n.baseText('executionLimits.limitPolicyForm.review')
-					: i18n.baseText('executionLimits.limitPolicyForm.unsavedChanges')
+				i18n.baseText(
+					isReviewing
+						? 'executionLimits.limitPolicyForm.review'
+						: 'executionLimits.limitPolicyForm.unsavedChanges',
+				)
 			"
 			:save-label="i18n.baseText('executionLimits.limitPolicyForm.save')"
 			:discard-label="i18n.baseText('executionLimits.limitPolicyForm.discard')"

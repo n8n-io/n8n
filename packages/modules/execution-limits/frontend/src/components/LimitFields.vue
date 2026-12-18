@@ -68,7 +68,7 @@ const decimalSeparator = computed(
 
 const adjustment = computed(() => {
 	const entered = adjustedFrom.value;
-	if (entered === undefined || model.value.maxExecutions === null) return;
+	if (entered === undefined) return;
 	if (entered < 1) {
 		return i18n.baseText('executionLimits.limitFields.hardLimit.minimum');
 	}
@@ -80,7 +80,8 @@ const adjustment = computed(() => {
 	}
 	return i18n.baseText('executionLimits.limitFields.hardLimit.rounded');
 });
-const feedback = computed(() => errors?.maxExecutions || adjustment.value);
+const hardLimitError = computed(() => errors?.maxExecutions);
+const feedback = computed(() => hardLimitError.value || adjustment.value);
 
 function convertMaxExecutions(
 	maxExecutions: number | null,
@@ -122,7 +123,9 @@ const hardLimitInput = useTemplateRef('hardLimitInput');
 const isHardLimitFocused = ref(false);
 const hasLimit = computed(() => model.value.maxExecutions !== null);
 let isHardLimitTextEmpty = true;
-let adjustedEdit: { typed: string; displayed: string; value: number; limit: number } | undefined;
+// Passes an adjustment from the capture handler to `@input` of the same event.
+let pendingAdjustment: { value: number; limit: number } | undefined;
+let fractionContinuation: { typed: string; displayed: string } | undefined;
 
 function normalizeHardLimit(value: number) {
 	return clamp(Math.floor(value), 1, EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING);
@@ -131,43 +134,45 @@ function normalizeHardLimit(value: number) {
 function normalizeHardLimitInput(event: Event) {
 	const input = event.target;
 	if (!(input instanceof HTMLInputElement)) return;
+	const inputEvent = event instanceof InputEvent ? event : undefined;
 	isHardLimitTextEmpty = input.value.trim() === '';
 
-	// Continuing to type "-500" or "12.99" must not append digits to the corrected integer.
-	// A replacement, deletion or edit in the middle starts from the visible value.
-	const suffix = event instanceof InputEvent && event.inputType === 'insertText' && event.data;
+	// Continuing to type "12.99" must not append the fraction digits to the corrected integer.
+	// Other entries, and any replacement, deletion or edit in the middle, start from the visible value.
+	const suffix = inputEvent?.inputType === 'insertText' && inputEvent.data;
 	const typed =
-		adjustedEdit && suffix && input.value === adjustedEdit.displayed + suffix
-			? adjustedEdit.typed + suffix
+		fractionContinuation && suffix && input.value === fractionContinuation.displayed + suffix
+			? fractionContinuation.typed + suffix
 			: input.value;
-	adjustedEdit = undefined;
+	fractionContinuation = undefined;
+	pendingAdjustment = undefined;
 
-	if (event instanceof InputEvent && event.isComposing) return;
+	if (inputEvent?.isComposing) return;
 	const value = parser.value.parse(typed);
 	// Leave partial entries ("-" and "1.") alone, but also normalize "1.0" to "1".
 	if (!Number.isFinite(value)) return;
 	const [whole, fraction] = typed.split(decimalSeparator.value);
-	const hasFraction = fraction && /\p{Nd}/u.test(fraction);
+	const hasFraction = /\p{Nd}/u.test(fraction ?? '');
 	// Parse the whole part separately so floating-point rounding can't turn 12.999… into 13.
-	const limit = normalizeHardLimit(
-		hasFraction && value >= 1 ? parser.value.parse(whole || '0') : value,
-	);
-	if (value !== limit || hasFraction) {
-		const displayed = formatter.value.format(limit);
-		// Normalize the text before the number field reads it. Updating Vue state here
-		// could re-render the previous value before the field handles this event.
-		input.value = displayed;
-		adjustedEdit = { typed, displayed, value, limit };
-	} else if (typed !== input.value) {
-		input.value = typed;
-	}
+	const limit = normalizeHardLimit(hasFraction && value >= 1 ? parser.value.parse(whole) : value);
+	const isAdjusted = value !== limit || hasFraction;
+	if (!isAdjusted && !/^\s*0\p{Nd}/u.test(typed)) return;
+
+	// Normalize the text before the number field reads it. Updating Vue state here
+	// could re-render the previous value before the field handles this event.
+	const displayed = formatter.value.format(limit);
+	input.value = displayed;
+	if (!isAdjusted) return;
+	pendingAdjustment = { value, limit };
+	if (hasFraction) fractionContinuation = { typed, displayed };
 }
 
 function onHardLimitInput() {
-	if (adjustedEdit) {
+	if (pendingAdjustment) {
 		hasPendingEdit.value = false;
-		adjustedFrom.value = adjustedEdit.value;
-		model.value = { ...model.value, maxExecutions: adjustedEdit.limit };
+		adjustedFrom.value = pendingAdjustment.value;
+		model.value = { ...model.value, maxExecutions: pendingAdjustment.limit };
+		pendingAdjustment = undefined;
 		return;
 	}
 	adjustedFrom.value = undefined;
@@ -175,7 +180,7 @@ function onHardLimitInput() {
 }
 
 function onHardLimitCommit(value: number | undefined) {
-	adjustedEdit = undefined;
+	fractionContinuation = undefined;
 	// Enter and blur can both commit the displayed value. Keep its explanation visible.
 	if (!hasPendingEdit.value && value === (model.value.maxExecutions ?? undefined)) return;
 	hasPendingEdit.value = false;
@@ -258,12 +263,10 @@ defineExpose({ commit, focus });
 						:locale="i18n.locale"
 						use-grouping
 						align="end"
-						:placeholder="
-							errors?.maxExecutions ? undefined : i18n.baseText('executionLimits.noLimit')
-						"
+						:placeholder="hardLimitError ? undefined : i18n.baseText('executionLimits.noLimit')"
 						:disabled="disabled"
 						:aria-labelledby="hardLimitLabelId"
-						:aria-invalid="errors?.maxExecutions ? true : undefined"
+						:aria-invalid="hardLimitError ? true : undefined"
 						:aria-describedby="feedback ? hardLimitFeedbackId : undefined"
 						@update:model-value="onHardLimitCommit"
 						@focus="isHardLimitFocused = true"
@@ -296,7 +299,7 @@ defineExpose({ commit, focus });
 						<N8nInfoTip
 							v-if="feedback"
 							:class="$style.feedback"
-							:theme="errors?.maxExecutions ? 'danger' : 'info'"
+							:theme="hardLimitError ? 'danger' : 'info'"
 							:bold="false"
 						>
 							{{ feedback }}

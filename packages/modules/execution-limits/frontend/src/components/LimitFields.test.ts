@@ -78,11 +78,7 @@ describe('LimitFields', () => {
 
 	it.each([
 		['an empty input as no limit', '', null],
-		['the maximum for an input above it', '3000000000', EXECUTION_LIMIT_MAX_EXECUTIONS_CEILING],
-		['the minimum for zero', '0', 1],
-		['the minimum for a negative number', '-5', 1],
 		['the next lower integer for a fraction', '12.9', 12],
-		['the minimum for a fraction below one', '0.5', 1],
 	])('emits %s with the same period', async (_case, typed, expected) => {
 		const { getByRole, emitted } = render();
 		const input = getByRole('spinbutton', { name: 'Hard limit' });
