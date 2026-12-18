@@ -3,7 +3,7 @@ import { computed, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useDebounceFn } from '@vueuse/core';
 import { useI18n } from '@n8n/i18n';
-import { N8nActionDropdown, N8nButton, N8nCombobox2, N8nInput, N8nText } from '@n8n/design-system';
+import { N8nActionDropdown, N8nButton, N8nCombobox, N8nInput, N8nText } from '@n8n/design-system';
 
 import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME } from '@/app/constants';
@@ -93,7 +93,7 @@ watch(
 			<N8nText size="small" color="text-dark">
 				{{ locale.baseText('evaluations.tests.detail.when') }}
 			</N8nText>
-			<N8nCombobox2
+			<N8nCombobox
 				:model-value="aiNodeName"
 				:items="nodeItems"
 				size="small"

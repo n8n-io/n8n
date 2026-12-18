@@ -10,7 +10,7 @@ import type {
 import { useI18n } from '@n8n/i18n';
 import {
 	N8nButton,
-	N8nCombobox2,
+	N8nCombobox,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogFooter,
@@ -305,7 +305,7 @@ onMounted(async () => {
 							<N8nText size="xsmall" color="text-light">{{ column.type }}</N8nText>
 						</div>
 						<div :class="$style.source">
-							<N8nCombobox2
+							<N8nCombobox
 								:model-value="mapping[column.name]"
 								:items="fieldItems"
 								size="medium"
