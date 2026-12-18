@@ -425,11 +425,22 @@ export class CloudBrowserSessionManager {
 		return true;
 	}
 
-	/** The user gave control back without saving the login, and they could save it. */
+	/**
+	 * The user gave control back without saving the login, and they could save it. Never throws,
+	 * so that control still goes back to the agent.
+	 */
 	async reportLoginSaveDeclined(threadId: string, userId: string) {
 		const connected = this.sessions.get(threadId);
-		if (connected && (await this.canSaveLogin(connected, userId))) {
-			this.emit(connected, { type: 'loginSaveDeclined' });
+		if (!connected) return;
+		try {
+			if (await this.canSaveLogin(connected, userId)) {
+				this.emit(connected, { type: 'loginSaveDeclined' });
+			}
+		} catch (error) {
+			this.logger.warn('Failed to report a declined login save', {
+				threadId,
+				...safeErrorDetails(error),
+			});
 		}
 	}
 

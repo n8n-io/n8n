@@ -1163,6 +1163,20 @@ describe('CloudBrowserSessionManager', () => {
 				expect(loginEvents()).toEqual([{ type: 'loginSaveDeclined' }]);
 			});
 
+			it('does not throw when it cannot check whether the declined login could be saved', async () => {
+				let policyFails = false;
+				await startSignIn(async () => {
+					if (policyFails) throw new OperationalError('settings down');
+					return true;
+				});
+				policyFails = true;
+
+				await expect(
+					manager.reportLoginSaveDeclined('thread-1', 'user-1'),
+				).resolves.toBeUndefined();
+				expect(loginEvents()).toEqual([]);
+			});
+
 			it('reports a login as saved when a later session of the run fails to save it again', async () => {
 				await startSignIn();
 				await manager.markLoginToSave('thread-1', 'user-1');
