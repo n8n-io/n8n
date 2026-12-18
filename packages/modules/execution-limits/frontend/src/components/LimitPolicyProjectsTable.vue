@@ -40,6 +40,8 @@ defineSlots<{
 
 const i18n = useI18n();
 
+const hasAnyIcon = computed(() => props.rows.some((row) => Boolean(row.icon)));
+
 const headers = computed<Array<TableHeader<T>>>(() => [
 	{
 		title: i18n.baseText('generic.project'),
@@ -69,7 +71,7 @@ function onClearSelection() {
 	<N8nInput
 		v-model="search"
 		clearable
-		:placeholder="i18n.baseText('typeAvailabilityPolicies.projectsOverview.search.placeholder')"
+		:placeholder="i18n.baseText('executionLimits.projectsTable.search.placeholder')"
 	/>
 	<div :class="$style['table-container']">
 		<N8nDataTableServer
@@ -85,14 +87,16 @@ function onClearSelection() {
 		>
 			<template #[`item.name`]="{ item }">
 				<span :class="$style.project">
-					<span v-if="item.icon" aria-hidden="true" :class="$style.icon">
-						<span v-if="item.icon.type === 'emoji'">{{ item.icon.value }}</span>
-						<N8nIcon
-							v-else
-							:icon="item.icon.value"
-							:color="item.icon.color ?? 'text-base'"
-							size="small"
-						/>
+					<span v-if="hasAnyIcon" aria-hidden="true" :class="$style.icon">
+						<template v-if="item.icon">
+							<span v-if="item.icon.type === 'emoji'" :class="$style.emoji">{{ item.icon.value }}</span>
+							<N8nIcon
+								v-else
+								:icon="item.icon.value"
+								:color="item.icon.color ?? 'text-base'"
+								size="small"
+							/>
+						</template>
 					</span>
 					<N8nText>{{ item.name }}</N8nText>
 				</span>
@@ -101,13 +105,16 @@ function onClearSelection() {
 				<slot name="cell" :row="item" :column="column" />
 			</template>
 			<template v-if="$slots.empty && rows.length === 0 && !loading" #cover>
-				<slot name="empty" />
+				<div :class="$style.empty">
+					<slot name="empty" />
+				</div>
 			</template>
 		</N8nDataTableServer>
 		<N8nButton
 			v-if="hasMore"
-			:label="i18n.baseText('executionsList.loadMore')"
-			@click="emit('load-more')"
+			:label="i18n.baseText('executionLimits.projectsTable.loadMore')"
+			:loading="loading"
+			@click="!loading && emit('load-more')"
 		/>
 		<N8nSelectedItemsInfo
 			:class="$style['selection-bar']"
@@ -136,6 +143,20 @@ function onClearSelection() {
 	flex-shrink: 0;
 	align-items: center;
 	justify-content: center;
+	width: var(--spacing--md);
+	height: var(--spacing--md);
+}
+
+.emoji {
+	font-size: var(--font-size--2xs);
+	line-height: 1;
+}
+
+.empty {
+	display: flex;
+	align-items: center;
+	min-height: var(--spacing--2xl);
+	padding: 0 var(--spacing--sm);
 }
 
 .bulk-actions {

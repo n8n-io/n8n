@@ -154,13 +154,23 @@ describe('LimitPolicyProjectsTable', () => {
 		expect(queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
 	});
 
-	it('shows the empty slot when there are no rows and the table is not loading', () => {
+	it('disables Load more while loading so clicks do not emit load-more', async () => {
+		const { getByRole, emitted } = render({ hasMore: true, loading: true });
+		const button = getByRole('button', { name: 'Load more' });
+		expect(button).toBeDisabled();
+		await userEvent.click(button);
+		expect(emitted()['load-more']).toBeUndefined();
+	});
+
+	it('shows the empty slot inside a padded wrapper when there are no rows and not loading', () => {
 		const { getByText } = render(
 			{ rows: [] },
 			{ empty: '<span>No project matches. Change the search.</span>' },
 		);
 
-		expect(getByText('No project matches. Change the search.')).toBeInTheDocument();
+		const emptyText = getByText('No project matches. Change the search.');
+		expect(emptyText).toBeInTheDocument();
+		expect(emptyText.parentElement?.className).toContain('empty');
 	});
 
 	it('shows the loading state and not the empty slot while loading', () => {
@@ -236,11 +246,27 @@ describe('LimitPolicyProjectsTable', () => {
 		});
 
 		expect(getByText('Marketing Ops')).toBeInTheDocument();
-		expect(getByText('📣')).toBeInTheDocument();
+		const emoji = getByText('📣');
+		expect(emoji).toBeInTheDocument();
+		expect(emoji.className).toContain('emoji');
 		expect(container.querySelector('[data-icon]')).toBeNull();
 
 		await rerender({ rows: [{ id: 'marketing-id', name: 'Marketing Ops' }] });
 		expect(container.querySelector('[data-icon]')).toBeNull();
 		expect(queryByText('📣')).not.toBeInTheDocument();
+	});
+
+	it('reserves the icon slot on rows without an icon only when another row has one', async () => {
+		const { container, rerender } = render();
+		const salesRow = [...container.querySelectorAll('tr')].find((row) =>
+			row.textContent?.includes('Sales Automation'),
+		);
+		expect(salesRow?.querySelector('[aria-hidden="true"]')).not.toBeNull();
+
+		await rerender({ rows: [sales] });
+		const plainRow = [...container.querySelectorAll('tr')].find((row) =>
+			row.textContent?.includes('Sales Automation'),
+		);
+		expect(plainRow?.querySelector('[aria-hidden="true"]')).toBeNull();
 	});
 });
