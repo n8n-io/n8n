@@ -1,0 +1,27 @@
+packages/cli/src/services/locales/node-translations.ts
+  s_90e5fb92934817::t_071ed48fb2aba5 130-131
+  s_90e5fb92934817::t_c2f12ff50749a6 132-133
+packages/frontend/editor-ui/src/app/utils/nodeTypesUtils.ts
+  s_90e5fb92934817::t_071ed48fb2aba5 671-681
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "29c38cc8844f9c74b0d843f1bb8ccd4844036751",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_90e5fb92934817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc1694d1-4c88-4d2a-9468-c6028aa83a58",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+packages/nodes-base/nodes/Microsoft/SharePoint/test/transport/index.test.ts
+  s_979579b45cd5ed::t_1ef791046274fc 1,455,461,523-535
+  s_979579b45cd5ed::t_7b8e2fabd6310a 536
+packages/nodes-base/nodes/Microsoft/Teams/test/trigger/message-filters.test.ts
+  s_979579b45cd5ed::t_1ef791046274fc 797,804-812
+  s_979579b45cd5ed::t_c8a2834fe7de31 756-757,760
+  s_979579b45cd5ed::t_ff658570321e42 798-803
+packages/nodes-base/nodes/Microsoft/GenericFunctions.ts
+  s_979579b45cd5ed::t_220c1b8f5a4499 18-21,34-35
+packages/nodes-base/nodes/Microsoft/Teams/v2/helpers/message-filters.ts
+  s_979579b45cd5ed::t_1ef791046274fc 162-163,334-339
+packages/nodes-base/nodes/Microsoft/SharePoint/transport/index.ts
+  s_979579b45cd5ed::t_1ef791046274fc 122,218-219,222
+packages/nodes-base/credentials/MicrosoftEntraAgentIdApi.credentials.ts
+  s_979579b45cd5ed::t_220c1b8f5a4499 31-35,80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2a40d5cf563f1b832b3d939098ecbe003696bbda",
+  "prompts": {},
+  "sessions": {
+    "s_979579b45cd5ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d46085c7-21f2-43a2-b653-130250f1ca8d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Csaba Tuncsik <csaba.tuncsik@gmail.com>"
+    }
+  }
+}

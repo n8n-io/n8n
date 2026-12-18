@@ -1,0 +1,33 @@
+packages/cli/src/modules/agents/simulation/__tests__/simulation-world-store.test.ts
+  s_535ae484f6bfd0::t_c35b34aaa9b64c 13,16-17,25,27,33-34,43,47-74
+packages/cli/src/modules/agents/simulation/__tests__/test-chat-world-across-mains.test.ts
+  s_535ae484f6bfd0::t_c05e60c7a8fa15 475-481,549-556,579-661
+packages/cli/src/modules/agents/simulation/simulation-session.service.ts
+  s_69a26b5989a49c::t_21cdf04f5626bf 151-152,394-395,441,486-502,524-528,588-590,622-630,632-641,674-675,687-699,722,765-768,775-781,1013-1017
+packages/cli/src/modules/agents/simulation/simulation-world-store.ts
+  s_535ae484f6bfd0::t_faf0c249186046 17-27,34,40-46,74-75,89-92,98,101-102,107-110,119-127,152-160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "47d3539e29d0e14199e50bbf3463d6c9a5cb38e4",
+  "prompts": {},
+  "sessions": {
+    "s_535ae484f6bfd0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fb9e34ad-9243-4fb8-83b4-e98ec06eadb2",
+        "model": "unknown"
+      },
+      "human_author": "Thiago Pacheco <hi@sudoish.com>"
+    },
+    "s_69a26b5989a49c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5c3466e8-c756-4a38-bc3e-3432b1e7a85a",
+        "model": "unknown"
+      },
+      "human_author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
