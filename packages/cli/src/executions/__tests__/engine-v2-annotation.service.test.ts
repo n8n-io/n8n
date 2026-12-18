@@ -1,5 +1,5 @@
-import type { AnnotationTagEntity, AnnotationTagRepository } from '@n8n/db';
-import { NotFoundError } from '@n8n/errors';
+import type { AnnotationTagEntity, AnnotationTagRepository, TransactionRunner } from '@n8n/db';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import type { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
@@ -16,10 +16,15 @@ const tag = (id: string, name: string) =>
 describe('EngineV2AnnotationService', () => {
 	const dataPlane = mock<EngineDataPlaneProxyService>();
 	const tagRepository = mock<AnnotationTagRepository>();
-	const service = new EngineV2AnnotationService(dataPlane, tagRepository);
+	const transactions = mock<TransactionRunner>();
+	const service = new EngineV2AnnotationService(dataPlane, tagRepository, transactions);
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		transactions.run.mockImplementation(async (ctx, callback) => await callback(ctx));
+		tagRepository.findManyByIdForUpdate.mockImplementation(async (ids) =>
+			[tag('t1', 'first'), tag('t2', 'second')].filter((t) => ids.includes(t.id)),
+		);
 		tagRepository.findManyById.mockImplementation(async (ids) =>
 			[tag('t1', 'first'), tag('t2', 'second')].filter((t) => ids.includes(t.id)),
 		);
@@ -38,6 +43,24 @@ describe('EngineV2AnnotationService', () => {
 
 		it('gives no conditions for no annotation filter', () => {
 			expect(service.toMetadataConditions({ annotationTags: [] })).toBeUndefined();
+		});
+
+		it.each([
+			{ annotationTags: Array.from({ length: 21 }, (_, i) => `tag-${i}`) },
+			{ annotationTags: Array.from({ length: 20 }, (_, i) => `tag-${i}`), vote: 'up' as const },
+		])('rejects more than 20 metadata conditions: %j', (filter) => {
+			expect(() => service.toMetadataConditions(filter)).toThrow(BadRequestError);
+		});
+
+		it('accepts 20 conditions after removing duplicate tags', () => {
+			const annotationTags = Array.from({ length: 19 }, (_, i) => `tag-${i}`);
+			const conditions = service.toMetadataConditions({
+				annotationTags: [...annotationTags, 'tag-0'],
+				vote: 'up',
+			});
+
+			expect(conditions).toHaveLength(20);
+			expect(conditions?.at(-1)).toEqual({ scope: 'host', key: 'vote', value: 'up' });
 		});
 	});
 

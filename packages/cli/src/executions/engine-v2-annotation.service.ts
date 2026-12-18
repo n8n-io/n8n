@@ -1,8 +1,9 @@
+import { MAX_EXECUTION_METADATA_FILTER_CONDITIONS } from '@n8n/constants';
 import type { AnnotationTagEntity } from '@n8n/db';
-import { AnnotationTagRepository } from '@n8n/db';
+import { AnnotationTagRepository, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { ExecutionMetadataEntry, MetadataCondition } from '@n8n/engine';
-import { NotFoundError } from '@n8n/errors';
+import { BadRequestError, NotFoundError } from '@n8n/errors';
 import type { AnnotationVote } from 'n8n-workflow';
 
 import type { ExecutionIdV2 } from '@/executions/execution-id';
@@ -39,6 +40,7 @@ export class EngineV2AnnotationService {
 	constructor(
 		private readonly dataPlane: EngineDataPlaneProxyService,
 		private readonly tagRepository: AnnotationTagRepository,
+		private readonly transactions: TransactionRunner,
 	) {}
 
 	/** The data plane list filter for an annotation filter, or `undefined` for none. */
@@ -51,6 +53,11 @@ export class EngineV2AnnotationService {
 		);
 		if (filter.vote) {
 			conditions.push({ scope: 'host', key: ANNOTATION_METADATA_KEYS.vote, value: filter.vote });
+		}
+		if (conditions.length > MAX_EXECUTION_METADATA_FILTER_CONDITIONS) {
+			throw new BadRequestError(
+				`Use at most ${MAX_EXECUTION_METADATA_FILTER_CONDITIONS} annotation filters, including the vote.`,
+			);
 		}
 		return conditions.length > 0 ? conditions : undefined;
 	}
@@ -86,21 +93,23 @@ export class EngineV2AnnotationService {
 		if (update.vote !== undefined) {
 			values[ANNOTATION_METADATA_KEYS.vote] = update.vote ? [update.vote] : [];
 		}
-		if (update.tags !== undefined) {
-			// The data plane has no foreign key to the tags, so check them here.
-			const tagIds = [...new Set(update.tags)];
-			const tags = await this.tagRepository.findManyById(tagIds);
-			if (tags.length !== tagIds.length) throw new NotFoundError('Some tags not found');
-			values[ANNOTATION_METADATA_KEYS.tag] = tagIds;
-		}
+		const tagIds = [...new Set(update.tags ?? [])];
+		if (update.tags !== undefined) values[ANNOTATION_METADATA_KEYS.tag] = tagIds;
 
-		const entries = await this.dataPlane.replaceHostMetadata(id, values);
+		const entries = tagIds.length
+			? await this.transactions.run({}, async (ctx) => {
+					// Hold the tags until the write finishes, so deletion cannot pass it.
+					const tags = await this.tagRepository.findManyByIdForUpdate(tagIds, ctx);
+					if (tags.length !== tagIds.length) throw new NotFoundError('Some tags not found');
+					return await this.dataPlane.replaceHostMetadata(id, values);
+				})
+			: await this.dataPlane.replaceHostMetadata(id, values);
 		if (!entries) return undefined;
 
 		return (await this.toAnnotations(entries)).get(id) ?? { vote: null, tags: [] };
 	}
 
-	/** Removes a deleted tag from every engine v2 execution. */
+	/** Removes a tag from every engine v2 execution. */
 	async removeTag(tagId: string): Promise<void> {
 		await this.dataPlane.deleteHostMetadataValue(ANNOTATION_METADATA_KEYS.tag, tagId);
 	}
@@ -112,8 +121,8 @@ export class EngineV2AnnotationService {
 	}
 
 	/**
-	 * Groups the entries by execution. A tag id with no tag is left out: a tag
-	 * deleted during a write can leave its id behind.
+	 * Groups the entries by execution. Leaves out tag ids that the control
+	 * plane no longer knows.
 	 */
 	private async toAnnotations(
 		entries: ExecutionMetadataEntry[],

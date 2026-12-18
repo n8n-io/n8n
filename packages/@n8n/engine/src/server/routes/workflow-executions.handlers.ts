@@ -1,3 +1,4 @@
+import { MAX_EXECUTION_METADATA_FILTER_CONDITIONS } from '@n8n/constants';
 import type { Request, RequestHandler, Response } from 'express';
 import { z } from 'zod/v3';
 
@@ -44,7 +45,11 @@ const ExecutionStatusSchema = z.enum([
 const ExecutionFilterShape = {
 	workflowIds: z.union([z.literal('all'), z.array(z.string().min(1)).min(1).max(10_000)]),
 	/** Each condition must match. One EXISTS each, so the list stays short. */
-	metadata: z.array(metadataConditionSchema).min(1).max(20).optional(),
+	metadata: z
+		.array(metadataConditionSchema)
+		.min(1)
+		.max(MAX_EXECUTION_METADATA_FILTER_CONDITIONS)
+		.optional(),
 	status: z.array(ExecutionStatusSchema).min(1).optional(),
 	hostMode: z.string().min(1).max(32).optional(),
 	/** Only the executions this one started. */

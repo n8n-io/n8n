@@ -55,6 +55,64 @@ describe('EngineDataPlaneProxyService', () => {
 		await expect(proxy.getExecution(executionId)).resolves.toBeUndefined();
 	});
 
+	describe('host metadata', () => {
+		const entries = [{ executionId, key: 'tag', value: 'tag-1' }];
+		const values = { tag: ['tag-1'] };
+
+		it('returns empty results without a provider', async () => {
+			await expect(proxy.replaceHostMetadata(executionId, values)).resolves.toBeUndefined();
+			await expect(proxy.findHostMetadata([executionId])).resolves.toEqual([]);
+			await expect(proxy.deleteHostMetadataValue('tag', 'tag-1')).resolves.toBe(0);
+			await expect(proxy.countHostMetadataValues('tag')).resolves.toEqual([]);
+		});
+
+		it('returns the metadata saved by the provider', async () => {
+			const provider = mock<EngineDataPlaneProvider>();
+			provider.replaceHostMetadata.mockResolvedValue(entries);
+			proxy.registerProvider(provider);
+
+			await expect(proxy.replaceHostMetadata(executionId, values)).resolves.toEqual(entries);
+			expect(provider.replaceHostMetadata).toHaveBeenCalledWith(executionId, values);
+		});
+
+		it('reads metadata for the requested executions', async () => {
+			const provider = mock<EngineDataPlaneProvider>();
+			provider.findHostMetadata.mockResolvedValue(entries);
+			proxy.registerProvider(provider);
+
+			await expect(proxy.findHostMetadata([executionId])).resolves.toEqual(entries);
+			expect(provider.findHostMetadata).toHaveBeenCalledWith([executionId]);
+		});
+
+		it('skips a metadata read with no execution ids', async () => {
+			const provider = mock<EngineDataPlaneProvider>();
+			proxy.registerProvider(provider);
+
+			await expect(proxy.findHostMetadata([])).resolves.toEqual([]);
+			expect(provider.findHostMetadata).not.toHaveBeenCalled();
+		});
+
+		it('returns the number of executions updated by a value deletion', async () => {
+			const provider = mock<EngineDataPlaneProvider>();
+			provider.deleteHostMetadataValue.mockResolvedValue(3);
+			proxy.registerProvider(provider);
+
+			await expect(proxy.deleteHostMetadataValue('tag', 'tag-1')).resolves.toBe(3);
+			expect(provider.deleteHostMetadataValue).toHaveBeenCalledWith('tag', 'tag-1');
+		});
+
+		it('returns the usage counts for the requested key', async () => {
+			const provider = mock<EngineDataPlaneProvider>();
+			provider.countHostMetadataValues.mockResolvedValue([{ value: 'tag-1', count: 3 }]);
+			proxy.registerProvider(provider);
+
+			await expect(proxy.countHostMetadataValues('tag')).resolves.toEqual([
+				{ value: 'tag-1', count: 3 },
+			]);
+			expect(provider.countHostMetadataValues).toHaveBeenCalledWith('tag');
+		});
+	});
+
 	it('reads no execution status when no provider is registered', async () => {
 		await expect(proxy.getExecutionProgress(executionId)).resolves.toBeUndefined();
 	});

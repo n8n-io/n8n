@@ -5,6 +5,7 @@ import type {
 	ExecutionListRepository,
 	ExecutionRepository,
 	ExecutionSummaries,
+	TransactionRunner,
 	User,
 } from '@n8n/db';
 import type { ExecutionListItem } from '@n8n/engine';
@@ -28,7 +29,11 @@ describe('ExecutionListV2Service', () => {
 	// The real v1 service, so the control-plane queries it builds are asserted too.
 	const v1Service = new ExecutionListV1Service(databaseConfig, executions);
 	const tagRepository = mock<AnnotationTagRepository>();
-	const annotations = new EngineV2AnnotationService(dataPlane, tagRepository);
+	const annotations = new EngineV2AnnotationService(
+		dataPlane,
+		tagRepository,
+		mock<TransactionRunner>(),
+	);
 	const service = new ExecutionListV2Service(
 		v1Service,
 		executions,

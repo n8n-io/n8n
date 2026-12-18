@@ -1,5 +1,5 @@
 import type { AnnotationTagEntity } from '@n8n/db';
-import { AnnotationTagRepository } from '@n8n/db';
+import { AnnotationTagRepository, TransactionRunner } from '@n8n/db';
 import { Service } from '@n8n/di';
 
 import { EngineV2AnnotationService } from '@/executions/engine-v2-annotation.service';
@@ -18,6 +18,7 @@ export class AnnotationTagService {
 	constructor(
 		private tagRepository: AnnotationTagRepository,
 		private engineV2Annotations: EngineV2AnnotationService,
+		private readonly transactions: TransactionRunner,
 	) {}
 
 	toEntity(attrs: { name: string; id?: string }) {
@@ -33,11 +34,12 @@ export class AnnotationTagService {
 	}
 
 	async delete(id: string) {
-		const result = await this.tagRepository.delete(id);
-		// The engine v2 data plane has no foreign key to the tag. Remove its uses
-		// there too, so that executions with no other annotation can be pruned.
-		await this.engineV2Annotations.removeTag(id);
-		return result;
+		await this.transactions.run({}, async (ctx) => {
+			await this.tagRepository.findManyByIdForUpdate([id], ctx);
+			// Keep the tag if cleanup fails, so a retry can finish the deletion.
+			await this.engineV2Annotations.removeTag(id);
+			await this.tagRepository.deleteAfterMetadataCleanup(id, ctx);
+		});
 	}
 
 	async getAll<T extends { withUsageCount: boolean }>(options?: T): Promise<GetAllResult<T>> {

@@ -1,4 +1,4 @@
-import type { AnnotationTagEntity, AnnotationTagRepository } from '@n8n/db';
+import type { AnnotationTagEntity, AnnotationTagRepository, TransactionRunner } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
 import type { EngineV2AnnotationService } from '@/executions/engine-v2-annotation.service';
@@ -8,10 +8,12 @@ import { AnnotationTagService } from '../annotation-tag.service.ee';
 describe('AnnotationTagService', () => {
 	const tagRepository = mock<AnnotationTagRepository>();
 	const engineV2Annotations = mock<EngineV2AnnotationService>();
-	const service = new AnnotationTagService(tagRepository, engineV2Annotations);
+	const transactions = mock<TransactionRunner>();
+	const service = new AnnotationTagService(tagRepository, engineV2Annotations, transactions);
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		transactions.run.mockImplementation(async (ctx, callback) => await callback(ctx));
 	});
 
 	it('adds the engine v2 uses of each tag to its usage count', async () => {
@@ -38,11 +40,21 @@ describe('AnnotationTagService', () => {
 	});
 
 	it('removes a deleted tag from the engine v2 executions', async () => {
-		tagRepository.delete.mockResolvedValue({ raw: [], affected: 1 });
+		engineV2Annotations.removeTag.mockImplementation(async () => {
+			expect(tagRepository.deleteAfterMetadataCleanup).not.toHaveBeenCalled();
+		});
 
 		await service.delete('tag-1');
 
-		expect(tagRepository.delete).toHaveBeenCalledWith('tag-1');
+		expect(tagRepository.deleteAfterMetadataCleanup).toHaveBeenCalledWith('tag-1', {});
 		expect(engineV2Annotations.removeTag).toHaveBeenCalledWith('tag-1');
+	});
+
+	it('keeps the tag available for retry when data-plane cleanup fails', async () => {
+		engineV2Annotations.removeTag.mockRejectedValue(new Error('Data plane unavailable'));
+
+		await expect(service.delete('tag-1')).rejects.toThrow('Data plane unavailable');
+
+		expect(tagRepository.deleteAfterMetadataCleanup).not.toHaveBeenCalled();
 	});
 });

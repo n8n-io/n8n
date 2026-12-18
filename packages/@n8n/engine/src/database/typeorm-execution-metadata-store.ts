@@ -69,26 +69,30 @@ export class TypeOrmExecutionMetadataStore implements ExecutionMetadataStore {
 
 	async deleteHostValue(key: string, value: string): Promise<number> {
 		return await this.metadata.manager.transaction(async (manager) => {
-			const holders: Array<{ execution_id: string }> = await manager.query(
-				`SELECT DISTINCT execution_id FROM workflow_execution_metadata
-				 WHERE scope = 'host' AND key = $1 AND value = $2`,
+			const holders: Array<{ id: string }> = await manager.query(
+				`SELECT execution.id FROM workflow_execution execution
+				 WHERE EXISTS (
+					SELECT 1 FROM workflow_execution_metadata metadata
+					WHERE metadata.execution_id = execution.id
+						AND metadata.scope = 'host' AND metadata.key = $1 AND metadata.value = $2
+				 )
+				 ORDER BY execution.id FOR UPDATE OF execution`,
 				[key, value],
 			);
 			if (holders.length === 0) return 0;
 
-			// Only the locked executions: an execution that gets the value after the
-			// read above keeps it, and the host ignores a value it no longer knows.
-			const ids = await this.lockExecutions(
-				manager,
-				holders.map((row) => row.execution_id),
+			// Recheck the value after taking the locks. A replacement can finish while we wait.
+			const deleted: Array<{ execution_id: string }> = await manager.query(
+				`WITH deleted AS (
+					DELETE FROM workflow_execution_metadata
+					WHERE scope = 'host' AND key = $1 AND value = $2
+						AND execution_id = ANY($3::uuid[])
+					RETURNING execution_id
+				 ) SELECT execution_id FROM deleted`,
+				[key, value, holders.map(({ id }) => id)],
 			);
-			if (ids.length === 0) return 0;
-
-			await manager.query(
-				`DELETE FROM workflow_execution_metadata
-				 WHERE scope = 'host' AND key = $1 AND value = $2 AND execution_id = ANY($3)`,
-				[key, value, ids],
-			);
+			if (deleted.length === 0) return 0;
+			const ids = deleted.map(({ execution_id }) => execution_id);
 			await manager.query(
 				`UPDATE workflow_execution execution SET exclude_from_pruning = false
 				 WHERE execution.id = ANY($1)
@@ -125,7 +129,7 @@ export class TypeOrmExecutionMetadataStore implements ExecutionMetadataStore {
 		const rows: Array<{ id: string }> = await manager
 			.createQueryBuilder(WorkflowExecution, 'execution')
 			.select('execution.id', 'id')
-			.where('execution.id IN (:...ids)', { ids })
+			.where('execution.id = ANY(:ids::uuid[])', { ids })
 			.orderBy('execution.id')
 			.setLock('pessimistic_write')
 			.getRawMany();
