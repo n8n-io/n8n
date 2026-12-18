@@ -167,7 +167,7 @@ const created = computed(() => {
 </script>
 
 <template>
-	<div :class="$style.identity" data-test-id="service-account-identity">
+	<div data-test-id="service-account-identity">
 		<N8nSettingsSection>
 			<N8nSettingsRowGroup>
 				<N8nSettingsRow :title="i18n.baseText('settings.serviceAccounts.identity.name')">
@@ -229,9 +229,8 @@ const created = computed(() => {
 					</template>
 				</N8nSettingsRow>
 			</N8nSettingsRowGroup>
-		</N8nSettingsSection>
 
-		<N8nSettingsSection>
+			<!-- One section with two groups: the design system puts a small gap between groups. -->
 			<N8nSettingsRowGroup>
 				<N8nSettingsRow
 					v-if="account.clientId"
@@ -270,12 +269,6 @@ const created = computed(() => {
 </template>
 
 <style lang="scss" module>
-.identity {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--lg);
-}
-
 .field {
 	display: flex;
 	flex-direction: column;
