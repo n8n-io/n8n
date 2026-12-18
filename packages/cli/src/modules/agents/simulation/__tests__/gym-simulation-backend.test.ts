@@ -1063,6 +1063,27 @@ describe('GymSimulationBackend', () => {
 			expect(telemetry.track).not.toHaveBeenCalled();
 		});
 
+		it('does not record a reply of the LLM mock that the session rejects', async () => {
+			const fallback = llmMock();
+			vi.mocked(fallback.world.handleRequest).mockResolvedValue({
+				outcome: 'served',
+				source: 'made_up',
+				status: 1000,
+				body: {},
+			});
+			const { backend, logger, telemetry } = setup({ fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.handleRequest(get('/v1/items', 'api.example.com'), call)).resolves.toEqual(
+				{ outcome: 'unavailable', detail: 'The simulator sent an invalid status (1000).' },
+			);
+			expect(telemetry.track).not.toHaveBeenCalled();
+			expect(logger.info).not.toHaveBeenCalledWith(
+				'The LLM mock made up the reply of a test chat call',
+				expect.anything(),
+			);
+		});
+
 		it('does not serve a made-up reply when the world closes while the LLM mock answers', async () => {
 			const fallback = llmMock();
 			const { backend } = setup({ fallback: fallback.backend });

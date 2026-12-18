@@ -99,6 +99,24 @@ export interface SimulationWorld {
  */
 export class SimulatorUnavailableError extends OperationalError {}
 
+/**
+ * A served reply must be one a real service could send. Anything else is a broken backend, so the
+ * call is blocked as unavailable, not recorded as served.
+ */
+export function validReply(reply: SimulatedReply): SimulatedReply {
+	if (reply.outcome !== 'served') return reply;
+	if (!Number.isInteger(reply.status) || reply.status < 200 || reply.status > 599) {
+		return {
+			outcome: 'unavailable',
+			detail: `The simulator sent an invalid status (${String(reply.status)}).`,
+		};
+	}
+	if (reply.source !== 'world_state' && reply.source !== 'made_up') {
+		return { outcome: 'unavailable', detail: 'The simulator sent a reply with no source.' };
+	}
+	return reply;
+}
+
 /** What a tool would have sent. Auth headers and secret-like values are removed. */
 export type OutboundRequest =
 	| {

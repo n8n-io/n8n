@@ -19,6 +19,7 @@ import {
 	SimulatorUnavailableError,
 	type SimulatorScope,
 	type ToolCallContext,
+	validReply,
 } from '../tool-simulation.contracts';
 import {
 	type AgentSimulationGym,
@@ -549,7 +550,8 @@ export class GymSimulationBackend implements SimulationBackend {
 
 	/**
 	 * Labels a reply of the LLM mock as made up, with the reason, and records the fallback. A test
-	 * chat logs each reason one time, so a Gym that is down does not log a line for each call.
+	 * chat logs each reason one time, so a Gym that is down does not log a line for each call. A
+	 * reply that the session would reject is not served, so it is neither logged nor recorded.
 	 */
 	private asFallback(
 		reply: SimulatedReply,
@@ -560,6 +562,8 @@ export class GymSimulationBackend implements SimulationBackend {
 		vendor?: string,
 	): SimulatedReply {
 		if (reply.outcome !== 'served') return reply;
+		const labeled = validReply({ ...reply, source: 'made_up', fallbackReason: reason });
+		if (labeled.outcome !== 'served') return labeled;
 		const { input, loggedReasons } = scope;
 		if (!loggedReasons.has(reason)) {
 			loggedReasons.add(reason);
@@ -572,7 +576,7 @@ export class GymSimulationBackend implements SimulationBackend {
 			});
 		}
 		this.track(input, request, call, { servedBy: 'llm-mock', fallbackReason: reason, vendor });
-		return { ...reply, source: 'made_up', fallbackReason: reason };
+		return labeled;
 	}
 
 	/** Names, service and reason only: never the request, the reply or the host. */
