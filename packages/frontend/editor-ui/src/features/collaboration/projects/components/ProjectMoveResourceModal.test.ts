@@ -201,6 +201,10 @@ describe('ProjectMoveResourceModal', () => {
 						id: '2',
 						name: 'My Project',
 					} as ProjectSharingData,
+					sharedWithProjects: [
+						{ id: '3', name: 'Shared A' },
+						{ id: '4', name: 'Shared B' },
+					] as ProjectSharingData[],
 				}),
 			},
 		};
@@ -211,7 +215,9 @@ describe('ProjectMoveResourceModal', () => {
 			expect.objectContaining({ credential_id: '1' }),
 		);
 		expect(workflowsListStore.fetchWorkflow).not.toHaveBeenCalled();
-		expect(getByText('Existing sharing is removed')).toBeVisible();
+		expect(
+			getByText('Existing sharing is removed (Currently shared with 2 projects)'),
+		).toBeVisible();
 	});
 
 	it('should send credential IDs when workflow moved with used credentials and checkbox checked', async () => {

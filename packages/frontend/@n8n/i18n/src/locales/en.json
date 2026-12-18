@@ -9363,6 +9363,7 @@
 	"projects.move.resource.modal.message.team": "in the \"{resourceHomeProjectName}\" project.",
 	"projects.move.resource.modal.message.personal": "owned by \"{resourceHomeProjectName}\".",
 	"projects.move.resource.modal.message.sharingRemoved": "Existing sharing is removed",
+	"projects.move.resource.modal.message.sharingInfo": "(Currently shared with {count} project) | (Currently shared with {count} projects)",
 	"projects.move.resource.modal.message.usedCredentials": "Also share the {usedCredentials} used by this workflow to ensure it will continue to run correctly",
 	"projects.move.resource.modal.message.usedCredentials.number": "{count} credential | {count} credentials",
 	"projects.move.resource.modal.message.unAccessibleCredentials": "Some credentials",

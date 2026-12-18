@@ -134,6 +134,16 @@ const targetProjectName = computed(() => {
 	return getTruncatedProjectName(selectedProject.value?.name);
 });
 const resourceName = computed(() => truncate(props.data.resource.name, MAX_NAME_LENGTH));
+const sharingRemovedBullet = computed(() => {
+	const removed = i18n.baseText('projects.move.resource.modal.message.sharingRemoved');
+	const count = props.data.resource.sharedWithProjects?.length ?? 0;
+	if (count === 0) return removed;
+	const sharingInfo = i18n.baseText('projects.move.resource.modal.message.sharingInfo', {
+		adjustToNumber: count,
+		interpolate: { count },
+	});
+	return `${removed} ${sharingInfo}`;
+});
 
 const transferPreviewTarget = computed(
 	(): TransferPreviewTarget => ({
@@ -295,7 +305,7 @@ onMounted(async () => {
 				:project-id="selectedProject?.id ?? ''"
 				:project-name="targetProjectName"
 				:label-of="labelOf"
-				:leading-bullets="[i18n.baseText('projects.move.resource.modal.message.sharingRemoved')]"
+				:leading-bullets="[sharingRemovedBullet]"
 			>
 				<template #icon="{ violation }">
 					<PolicyViolationTypeIcon :violation="violation" />
