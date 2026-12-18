@@ -4,9 +4,10 @@ import { z } from 'zod';
 // know, so a new optional field never breaks an instance.
 
 /** A price in USD. `0` means free. A missing price means unknown. */
-const price = z.number().finite().nonnegative();
+const price = z.number().nonnegative();
 
-const positiveSafeInt = z.number().int().positive().safe();
+/** Zod 4 `.int()` accepts only safe integers. */
+const positiveSafeInt = z.number().int().positive();
 
 const id = z.string().min(1);
 

@@ -63,7 +63,7 @@ const loadedService = async () => {
 // The service loads the validation module on the first refresh. Load it here, so that `settle()`
 // is long enough also for a test that runs on its own.
 beforeAll(async () => {
-	await import('../catalog-validation');
+	await import('../catalog-validation.js');
 });
 
 /** Lets a refresh that a read started run to its end. */
