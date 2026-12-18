@@ -6,12 +6,13 @@ import type {
 	WorkflowTriggerRegistrationRepository,
 } from '@n8n/db';
 import type { DurableLeaseService } from '@n8n/backend-module-durable-leases';
+import { UnknownLeaseKindError } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
 import { LeaseTriggerRegistrar } from '@/workflows/triggers/lease-trigger-registrar';
 import type { LeasedTriggerPolicy } from '@/workflows/triggers/leased-trigger-policy';
 
-import { createRegistrationRow, node } from './trigger-test-utils';
+import { createRegistrationRow, logger, node } from './trigger-test-utils';
 
 describe('LeaseTriggerRegistrar', () => {
 	const ctx: OperationContext = { trx: mock<Transaction>() };
@@ -25,6 +26,7 @@ describe('LeaseTriggerRegistrar', () => {
 	let committedAtAnnounce: boolean | undefined;
 
 	beforeEach(() => {
+		vi.clearAllMocks();
 		policy = mock<LeasedTriggerPolicy>();
 		txRunner = mock<TransactionRunner>();
 		committed = false;
@@ -46,6 +48,7 @@ describe('LeaseTriggerRegistrar', () => {
 			workflowRepository,
 			repository,
 			leaseService,
+			logger,
 		);
 	});
 
@@ -96,6 +99,26 @@ describe('LeaseTriggerRegistrar', () => {
 			leaseService.changed.mockRejectedValue(error);
 
 			await expect(registrar.register('wf', [node('a', 't')])).rejects.toBe(error);
+		});
+
+		it('keeps the rows and warns when the lease kind is not registered yet', async () => {
+			workflowRepository.lockPublishedNodeIds.mockResolvedValue({
+				versionId: 'v1',
+				nodeIds: new Set(['a']),
+			});
+			repository.upsertRegistrations.mockResolvedValue([createRegistrationRow('wf', 'a')]);
+			leaseService.changed.mockRejectedValue(new UnknownLeaseKindError('workflow-trigger'));
+
+			await expect(registrar.register('wf', [node('a', 't')])).resolves.toBeUndefined();
+
+			expect(committed).toBe(true);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Workflow trigger lease kind is not registered yet',
+				{
+					workflowId: 'wf',
+					nodeIds: ['a'],
+				},
+			);
 		});
 
 		it('rejects and does not announce when the transaction rejects', async () => {
