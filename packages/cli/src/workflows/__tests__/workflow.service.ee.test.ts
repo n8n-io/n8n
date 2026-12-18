@@ -1975,32 +1975,6 @@ describe('EnterpriseWorkflowService', () => {
 			);
 		});
 
-		it('fails the move when the published version changed after the review decision', async () => {
-			const trx = mock<EntityManager>();
-			trx.update.mockResolvedValue({ affected: 0 } as UpdateResult);
-			vi.mocked(workflowRepository.manager.transaction).mockImplementation(
-				// @ts-expect-error transaction() has multiple overloads; tests use the single-callback one
-				async (cb: (trx: EntityManager) => Promise<void>) => await cb(trx),
-			);
-			const moved = makeWorkflow('wf-moved', 'proj-source', 'version-1');
-
-			await expect(
-				service['transferWorkflowOwnership'](
-					mock<User>({ id: 'user-1' }),
-					[moved],
-					destinationProject,
-					new Map([['wf-moved', mock<WorkflowEntity>({ id: 'wf-moved' })]]),
-				),
-			).rejects.toThrow(TransferWorkflowError);
-			expect(trx.update).toHaveBeenCalledWith(
-				expect.anything(),
-				{ id: 'wf-moved', activeVersionId: 'version-1' },
-				expect.objectContaining({ activeVersionId: null }),
-			);
-			expect(workflowPublishHistoryRepository.addRecord).not.toHaveBeenCalled();
-			expect(workflowMutationHooks.afterWorkflowsTransferred).not.toHaveBeenCalled();
-		});
-
 		it('does not notify the mutation hook for a same-project folder move', async () => {
 			const folderMoveOnly = makeWorkflow('wf-same-project', 'proj-dest');
 

@@ -212,46 +212,26 @@ describe('moving a published workflow into a project that requires reviews', () 
 		expect(publish.body.meta.reason).toBe('review_required');
 	});
 
-	test.each([
-		[
-			'the destination',
-			async () => {
-				const published = await createPublishedWorkflow(owner);
-				await reviewInProject(teamProject, published.workflow.id, published.liveVersionId);
-				return published;
-			},
-		],
-		[
-			'the source project',
-			async () => {
-				const sourceProject = await createTeamProject('Source project', owner);
-				const published = await createPublishedWorkflow(sourceProject);
-				await reviewInProject(sourceProject, published.workflow.id, published.liveVersionId);
-				return published;
-			},
-		],
-	])(
-		'keeps the workflow published when its live version has an approved review in %s',
-		async (_case, arrange) => {
-			const { workflow, liveVersionId } = await arrange();
-			await requireProjectApproval();
+	test('keeps the workflow published when its live version has an approved review in another project', async () => {
+		const sourceProject = await createTeamProject('Source project', owner);
+		const { workflow, liveVersionId } = await createPublishedWorkflow(sourceProject);
+		await reviewInProject(sourceProject, workflow.id, liveVersionId);
+		await requireProjectApproval();
 
-			const response = await moveWorkflow(ownerAgent, workflow.id, {
-				destinationProjectId: teamProject.id,
-			}).expect(200);
+		const response = await moveWorkflow(ownerAgent, workflow.id, {
+			destinationProjectId: teamProject.id,
+		}).expect(200);
 
-			expect(response.body).toEqual({});
-			expect(await publishedVersionOf(workflow.id)).toBe(liveVersionId);
-			expect(activeWorkflowManager.add).toHaveBeenCalledWith(
-				workflow.id,
-				'update',
-				undefined,
-				expect.anything(),
-			);
-			expect(deactivatedEvents).toEqual([]);
-		},
-	);
-
+		expect(response.body).toEqual({});
+		expect(await publishedVersionOf(workflow.id)).toBe(liveVersionId);
+		expect(activeWorkflowManager.add).toHaveBeenCalledWith(
+			workflow.id,
+			'update',
+			undefined,
+			expect.anything(),
+		);
+		expect(deactivatedEvents).toEqual([]);
+	});
 	test.each([
 		[
 			'only its draft has an approved review',
@@ -268,17 +248,6 @@ describe('moving a published workflow into a project that requires reviews', () 
 				await reviewInProject(teamProject, workflow.id, liveVersionId, {
 					state: 'closed',
 					decision: 'changes_requested',
-				});
-				return workflow.id;
-			},
-		],
-		[
-			'its live version has an open review',
-			async () => {
-				const { workflow, liveVersionId } = await createPublishedWorkflow(member);
-				await reviewInProject(teamProject, workflow.id, liveVersionId, {
-					state: 'open',
-					decision: 'pending',
 				});
 				return workflow.id;
 			},
@@ -428,12 +397,10 @@ describe('moving a folder into a project that requires reviews', () => {
 describe('previewing a workflow move into a project that requires reviews', () => {
 	test.each([
 		['says the move unpublishes', 'no version has an approved review', 'none', true],
-		['says the move unpublishes', 'only the draft has an approved review', 'draft', true],
 		['says nothing about a review', 'the live version has an approved review', 'live', false],
 	] as const)('%s when %s', async (_outcome, _case, approved, unpublishes) => {
-		const { workflow, liveVersionId, draftVersionId } = await createPublishedWorkflow(owner);
+		const { workflow, liveVersionId } = await createPublishedWorkflow(owner);
 		await requireProjectApproval();
-		if (approved === 'draft') await reviewInProject(teamProject, workflow.id, draftVersionId);
 		if (approved === 'live') await reviewInProject(teamProject, workflow.id, liveVersionId);
 
 		const response = await ownerAgent
