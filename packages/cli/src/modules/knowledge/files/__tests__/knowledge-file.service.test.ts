@@ -1020,42 +1020,6 @@ describe('KnowledgeFileService', () => {
 		});
 	});
 
-	it('deletes all files of the scope and their blobs', async () => {
-		await fileRepository.save(makeAgentFile({ id: 'file-1', storedAt: 'fs' }));
-		await fileRepository.save(
-			makeAgentFile({
-				id: 'file-2',
-				storedAt: 's3',
-				fileName: 'guide.md',
-				mimeType: 'text/markdown',
-			}),
-		);
-		await fileRepository.save(
-			makeAgentFile({ id: 'other-agent-file', agentId: 'agent-2', fileName: 'other.txt' }),
-		);
-
-		await expect(service.deleteAll(scope)).resolves.toBeUndefined();
-
-		expect(fileRepository.all().map((file) => file.id)).toEqual(['other-agent-file']);
-		expect(fileStore.delete).toHaveBeenCalledWith([
-			{ storedAt: 'fs', storageKey: `agents/${agentId}/knowledge-files/file-1/content` },
-			{ storedAt: 's3', storageKey: `agents/${agentId}/knowledge-files/file-2/content` },
-		]);
-	});
-
-	it('logs blob deletion failures when deleting all files', async () => {
-		await fileRepository.save(makeAgentFile({ id: 'file-1', storedAt: 'fs' }));
-		fileStore.delete.mockRejectedValueOnce(new Error('delete failed'));
-
-		await expect(service.deleteAll(scope)).resolves.toBeUndefined();
-
-		expect(fileRepository.all()).toEqual([]);
-		expect(logger.warn).toHaveBeenCalledWith('Failed to delete knowledge file blobs', {
-			agentId,
-			error: 'delete failed',
-		});
-	});
-
 	describe('readFileContent', () => {
 		it('returns the stored text of a file of the scope', async () => {
 			await fileRepository.save(makeAgentFile({ id: 'file-1', storedAt: 's3' }));

@@ -30,7 +30,11 @@
   them through `KnowledgeOwnFileReaderService`, which uses only repositories:
   the own files service refreshes the mirror, so the mirror cannot inject it.
   The mirror puts them at its root, not under a slug. The first upload creates
-  the private collection.
+  the private collection. An agent delete, also from a project delete, deletes the
+  content of both places without a flag read (`KnowledgeOwnFilesService.deleteAll`,
+  or `KnowledgeFileCleanupService.deleteStoredBytes` when the module is off). It
+  runs in the agent cleanup, before the agent row goes: the cascade removes the
+  file rows before the user deletion handler of the service account runs.
 - **Custom MCP server files:** `KnowledgeMcpServerFileService` serves the files
   of custom MCP servers (table `knowledge_mcp_server_file`) without a sandbox.
   The mcp-servers module checks the server and the user. A server delete is
