@@ -203,3 +203,13 @@ test('keeps the pattern property schema in JSON Schema', () => {
 		additionalProperties: { type: 'string' },
 	});
 });
+
+test('does not copy an unresolved $ref of an open object into JSON Schema', () => {
+	const schema = jsonSchemaToZod({
+		type: 'object',
+		properties: { a: { type: 'string' } },
+		additionalProperties: { $ref: '#/$defs/X' } as JSONSchema7Definition,
+	});
+
+	expect(JSON.stringify(z.toJSONSchema(schema, { io: 'input' }))).not.toContain('$ref');
+});
