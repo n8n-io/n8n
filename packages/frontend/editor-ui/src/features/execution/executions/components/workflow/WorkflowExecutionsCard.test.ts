@@ -431,4 +431,43 @@ describe('WorkflowExecutionsCard', () => {
 
 		expect(getByTestId('execution-time').textContent?.trim()).toBe('Oct 27, 11:20:28 GMT+1');
 	});
+
+	describe('run by', () => {
+		const renderWithRunBy = (runBy?: unknown, mode = 'trigger') =>
+			renderComponent({
+				props: {
+					execution: {
+						id: '1',
+						mode,
+						status: 'success',
+						runBy,
+					} as unknown as ExecutionSummary,
+					workflowPermissions: { execute: true },
+				},
+			});
+
+		test('shows who started the execution', () => {
+			const { getByTestId } = renderWithRunBy({ kind: 'agent', agent: { status: 'deleted' } });
+
+			expect(getByTestId('execution-run-by-avatar')).toHaveAttribute(
+				'aria-label',
+				'Started by a deleted agent',
+			);
+		});
+
+		test('explains the source when no account started the execution', () => {
+			const { getByTestId } = renderWithRunBy(undefined, 'webhook');
+
+			expect(getByTestId('execution-run-by-avatar')).toHaveAttribute(
+				'aria-label',
+				'An HTTP request started this execution, for example a webhook call or a form submission.',
+			);
+		});
+
+		test('shows nothing for a manual execution with no recorded account', () => {
+			const { queryByTestId } = renderWithRunBy(undefined, 'manual');
+
+			expect(queryByTestId('execution-run-by-avatar')).not.toBeInTheDocument();
+		});
+	});
 });

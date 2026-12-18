@@ -16,6 +16,7 @@ import {
 	ObjectLiteral,
 	EntityManager,
 	DeleteQueryBuilder,
+	QueryFailedError,
 } from '@n8n/typeorm';
 import {
 	DataTableColumnJsType,
@@ -47,6 +48,12 @@ import {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type QueryBuilder = SelectQueryBuilder<any>;
+
+const CLEAR_ROWS_LOCK_TIMEOUT_MS = 500;
+
+// The tuple header (24 bytes) and the line pointer (4 bytes) of a Postgres row. The null
+// bitmap and the alignment padding are left out.
+const ESTIMATED_POSTGRES_ROW_OVERHEAD_BYTES = 28;
 
 /**
  * Converts filter conditions to SQL WHERE clauses with parameters.
@@ -159,6 +166,33 @@ class DataTableRowsTable extends BaseRepository<DataTable> {
 }
 
 export type CsvExportSnapshot = { maxId: number; startedAt: string };
+
+/**
+ * One SELECT of the UNION ALL that measures used storage, with its two bound parameters
+ * starting at `firstParameter`.
+ */
+function buildTableSizeSelect(
+	dataTableId: string,
+	columnNames: string[],
+	firstParameter: number,
+): { sql: string; parameters: string[] } {
+	const quotedTable = quoteIdentifier(toTableName(dataTableId), 'postgres');
+
+	// Per column, pg_column_size reads the stored size of a TOAST value without fetching it.
+	// On the whole row it would fetch every TOAST value.
+	const rowBytes = [
+		`${ESTIMATED_POSTGRES_ROW_OVERHEAD_BYTES}`,
+		...columnNames.map(
+			(name) => `COALESCE(pg_column_size(t.${quoteIdentifier(name, 'postgres')}), 0)`,
+		),
+	].join(' + ');
+
+	const sql = `SELECT $${firstParameter}::text AS data_table_id,
+		(SELECT COALESCE(SUM(${rowBytes}), 0) FROM ${quotedTable} AS t)
+		+ pg_indexes_size($${firstParameter + 1}::regclass) AS table_bytes`;
+
+	return { sql, parameters: [dataTableId, quotedTable] };
+}
 
 @Service()
 export class DataTableRowsRepository {
@@ -342,7 +376,7 @@ export class DataTableRowsRepository {
 		columns: DataTableColumn[],
 		returnData?: T,
 		trx?: EntityManager,
-	): Promise<T extends true ? DataTableRowReturn[] : true>;
+	): Promise<T extends true ? DataTableRowReturn[] : { affectedCount: number }>;
 	async updateRows(
 		dataTableId: string,
 		data: Record<string, DataTableColumnJsType | null>,
@@ -385,7 +419,7 @@ export class DataTableRowsRepository {
 			const result = await query.execute();
 
 			if (!returnData) {
-				return true;
+				return { affectedCount: result.affected ?? 0 };
 			}
 
 			if (useReturning) {
@@ -532,9 +566,111 @@ export class DataTableRowsRepository {
 		// oxlint-disable-next-line typescript/no-deprecated
 		return await withTransaction(this.dataSource.manager, trx, async (em) => {
 			const table = toTableName(dataTableId);
+
+			// DELETE leaves the disk space allocated. TRUNCATE gives it back at once.
+			if (this.dataSource.options.type === 'postgres') {
+				const truncated = await this.truncateRows(table, em);
+				if (truncated) return truncated;
+			}
+
 			const result = await em.createQueryBuilder().delete().from(table).execute();
 			return { deletedCount: result.affected ?? 0 };
 		});
+	}
+
+	/**
+	 * Needs a running transaction, because SAVEPOINT fails outside one.
+	 * Returns null when TRUNCATE fails, for example when another transaction holds the table
+	 * for longer than the lock timeout, or when the database role lacks the TRUNCATE privilege.
+	 * A long wait for the exclusive lock would block every read that queues behind it.
+	 */
+	private async truncateRows(
+		table: DataTableUserTableName,
+		trx: EntityManager,
+	): Promise<{ deletedCount: number } | null> {
+		const quotedTable = quoteIdentifier(table, 'postgres');
+		const savepoint = 'data_table_clear_rows';
+
+		// A failed statement aborts the caller's transaction. The savepoint keeps it usable
+		// for the DELETE fallback.
+		await trx.query(`SAVEPOINT ${savepoint}`);
+		try {
+			const [{ lock_timeout: previousLockTimeout }]: Array<{ lock_timeout: string }> =
+				await trx.query("SELECT current_setting('lock_timeout') AS lock_timeout");
+			await trx.query(`SET LOCAL lock_timeout = ${CLEAR_ROWS_LOCK_TIMEOUT_MS}`);
+			// TRUNCATE does not return a row count, so lock out writes before counting to keep the
+			// count exact. This lock does not block reads: they wait only for the TRUNCATE itself.
+			await trx.query(`LOCK TABLE ${quotedTable} IN SHARE ROW EXCLUSIVE MODE`);
+			const [{ count }]: Array<{ count: number | string }> = await trx.query(
+				`SELECT COUNT(*) AS count FROM ${quotedTable}`,
+			);
+			await trx.query(`TRUNCATE TABLE ${quotedTable}`);
+			await trx.query("SELECT set_config('lock_timeout', $1, true)", [previousLockTimeout]);
+			await trx.query(`RELEASE SAVEPOINT ${savepoint}`);
+			return { deletedCount: Number(count) };
+		} catch (error) {
+			await trx.query(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+			if (error instanceof QueryFailedError) return null;
+			throw error;
+		}
+	}
+
+	/**
+	 * Reads every row of the given data tables, so the caller must keep the timeout short
+	 * and fall back when the scan fails.
+	 */
+	async measurePostgresUsedStorage(
+		dataTableIds: string[],
+		timeouts: { statementMs: number; lockMs: number },
+		ctx: OperationContext,
+	): Promise<Map<string, number>> {
+		if (dataTableIds.length === 0) {
+			return new Map();
+		}
+
+		const em = this.table.managerFor(ctx);
+		await em.query(`SET LOCAL statement_timeout = ${Number(timeouts.statementMs)}`);
+		await em.query(`SET LOCAL lock_timeout = ${Number(timeouts.lockMs)}`);
+
+		const columnNamesByTable = await this.loadColumnNames(dataTableIds, em);
+
+		const parameters: string[] = [];
+		const tableSelects = dataTableIds.map((dataTableId) => {
+			const select = buildTableSizeSelect(
+				dataTableId,
+				columnNamesByTable.get(dataTableId) ?? [],
+				parameters.length + 1,
+			);
+			parameters.push(...select.parameters);
+			return select.sql;
+		});
+
+		const rows: Array<{ data_table_id: string; table_bytes: number | string }> = await em.query(
+			tableSelects.join('\nUNION ALL\n'),
+			parameters,
+		);
+
+		return new Map(rows.map((row) => [row.data_table_id, Number(row.table_bytes)]));
+	}
+
+	/** System columns first, then the user columns of each data table. */
+	private async loadColumnNames(
+		dataTableIds: string[],
+		em: EntityManager,
+	): Promise<Map<string, string[]>> {
+		const columnNamesByTable = new Map<string, string[]>(
+			dataTableIds.map((dataTableId) => [dataTableId, [...DATA_TABLE_SYSTEM_COLUMNS]]),
+		);
+
+		const columns = await em.find(DataTableColumn, {
+			select: { dataTableId: true, name: true },
+			where: { dataTableId: In(dataTableIds) },
+		});
+		for (const column of columns) {
+			columnNamesByTable.get(column.dataTableId)?.push(column.name);
+		}
+
+		return columnNamesByTable;
 	}
 
 	private async getAffectedRowsForUpdate<T extends boolean>(

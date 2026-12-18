@@ -18,6 +18,7 @@ import type {
 	CloudBrowserReturnControlResponse,
 	AgentCapabilitySummary,
 	AgentChatListItem,
+	AgentChatModelNode,
 	AgentChatListResponse,
 	AgentChatMessagesResponse,
 	AgentSessionFilesResponse,
@@ -721,6 +722,17 @@ export const getProviderModels = async (
 		'GET',
 		`/projects/${projectId}/agents/v2/catalog/models/${provider}`,
 		credentialId ? { credentialId } : undefined,
+	);
+};
+
+export const getChatModelNodes = async (
+	context: IRestApiContext,
+	projectId: string,
+): Promise<AgentChatModelNode[]> => {
+	return await makeRestApiRequest<AgentChatModelNode[]>(
+		context,
+		'GET',
+		`/projects/${encodeURIComponent(projectId)}/agents/v2/catalog/chat-model-nodes`,
 	);
 };
 

@@ -1,4 +1,3 @@
-import '../../openapi-extend';
 import { isRecord } from '@n8n/utils/is-record';
 import { z } from 'zod';
 
@@ -34,7 +33,7 @@ function stripNullIds(requiredIdByScope: Partial<Record<string, AiPreferenceIdKe
 }
 
 const userAiPreferenceFields = {
-	scope: z.literal('user').openapi({
+	scope: z.literal('user').meta({
 		description:
 			'Where the preference applies: `user` for one user, `project` for one project, or `instance` for all users',
 	}),
@@ -44,21 +43,21 @@ const userAiPreferenceFields = {
 const createUserAiPreferenceBody = z
 	.object({
 		...userAiPreferenceFields,
-		userId: z.guid().optional().openapi({
+		userId: z.guid().optional().meta({
 			description:
 				'The ID of the user that owns the preference. Leave empty to create the preference for yourself.',
 		}),
 	})
 	.strict()
-	.openapi('CreateUserAiPreference', { description: 'A preference for one user.' });
+	.meta({ id: 'CreateUserAiPreference', description: 'A preference for one user.' });
 
 const updateUserAiPreferenceBody = z
 	.object({
 		...userAiPreferenceFields,
-		userId: z.guid().openapi({ description: 'The ID of the user that owns the preference' }),
+		userId: z.guid().meta({ description: 'The ID of the user that owns the preference' }),
 	})
 	.strict()
-	.openapi('UpdateUserAiPreference', { description: 'A preference for one user.' });
+	.meta({ id: 'UpdateUserAiPreference', description: 'A preference for one user.' });
 
 const projectAiPreferenceBody = z
 	.object({
@@ -67,15 +66,15 @@ const projectAiPreferenceBody = z
 		projectId: z
 			.string()
 			.max(36)
-			.openapi({ description: 'The ID of the project that owns the preference' }),
+			.meta({ description: 'The ID of the project that owns the preference' }),
 	})
 	.strict()
-	.openapi('ProjectAiPreference', { description: 'A preference for one project.' });
+	.meta({ id: 'ProjectAiPreference', description: 'A preference for one project.' });
 
 const instanceAiPreferenceBody = z
 	.object({ scope: z.literal('instance'), content })
 	.strict()
-	.openapi('InstanceAiPreference', { description: 'A preference for all users of the instance.' });
+	.meta({ id: 'InstanceAiPreference', description: 'A preference for all users of the instance.' });
 
 const createAiPreferencePublicSchema = z.preprocess(
 	stripNullIds({ project: 'projectId' }),
@@ -118,8 +117,8 @@ export class ListAiPreferencesPublicQueryDto extends Z.class({
 	limit: publicApiPaginationSchema.limit,
 	scope: aiPreferenceScopeSchema
 		.optional()
-		.openapi({ description: 'Return only the preferences of this scope' }),
-	projectId: z.string().min(1).max(36).optional().openapi({
+		.meta({ description: 'Return only the preferences of this scope' }),
+	projectId: z.string().min(1).max(36).optional().meta({
 		description:
 			'Return only the preferences of this project. Use it with no scope or with the `project` scope.',
 	}),
