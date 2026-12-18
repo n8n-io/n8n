@@ -129,7 +129,7 @@ const avatarName = computed(() =>
 		: { firstName: undefined, lastName: undefined },
 );
 
-/** The person who asked the agent. Only the execution header knows them. */
+/** The person who asked the agent, when execution details are available. */
 const requester = computed(() =>
 	props.runBy.kind === 'agent' ? props.runBy.agent.requestedBy?.name : undefined,
 );
@@ -198,6 +198,13 @@ const agentRoute = computed(() => {
 				:first-name="avatarName.firstName"
 				:last-name="avatarName.lastName"
 				size="xsmall"
+			/>
+			<N8nAvatar
+				v-if="requester"
+				:class="$style.requester"
+				:first-name="requester"
+				size="xsmall"
+				aria-hidden="true"
 			/>
 		</span>
 	</N8nTooltip>
@@ -302,6 +309,12 @@ const agentRoute = computed(() => {
 .avatarOnly {
 	display: inline-flex;
 	align-items: center;
+}
+
+.requester {
+	margin-inline-start: calc(-1 * var(--spacing--3xs));
+	border-radius: 50%;
+	outline: var(--border-width) solid var(--background--surface);
 }
 
 .botAvatar {
