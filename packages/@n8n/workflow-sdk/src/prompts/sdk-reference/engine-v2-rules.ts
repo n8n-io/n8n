@@ -137,22 +137,9 @@ function isBlocked(workflow: EngineV2EligibilityWorkflow): boolean {
 	);
 }
 
-/**
- * The node types that engine v2 does not run yet, from the engine check. A package
- * prefix hides the types that it already covers.
- */
+/** The node types that engine v2 does not run yet, from the engine check. */
 function unsupportedNodeTypes(): string[] {
-	const prefixes = NODE_TYPE_DENYLIST.filter((entry) => entry.type.endsWith('.')).map(
-		(entry) => entry.type,
-	);
-	const types = NODE_TYPE_DENYLIST.filter(
-		(entry) =>
-			!entry.type.endsWith('.') && !prefixes.some((prefix) => entry.type.startsWith(prefix)),
-	).map((entry) => `\`${entry.type}\``);
-	return [
-		...new Set(types),
-		...prefixes.map((prefix) => `every node whose type starts with \`${prefix}\``),
-	];
+	return NODE_TYPE_DENYLIST.map((entry) => `\`${entry.type}\``);
 }
 
 /**
@@ -184,8 +171,7 @@ function describeType(type: string): string {
 
 /**
  * The AI Agent and the sub-nodes that engine v2 does not run, from the sub-node denylist
- * of the engine check. The AI Agent is the exception to the package prefix in the node
- * type line.
+ * of the engine check.
  */
 function supportedAiNodesLine(): string {
 	const groups = new Map<string, string[]>();

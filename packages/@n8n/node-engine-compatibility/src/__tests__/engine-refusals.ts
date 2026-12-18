@@ -392,6 +392,6 @@ export const engineRefusals: EngineRefusal[] = [
  * - AI_MEMORY_NODE, AI_OUTPUT_PARSER: a memory or output parser sub-node.
  * - AI_TOOL_NOT_SUPPORTED: a tool on the denylist, or a tool of a node that engine v2
  *   does not run.
- * - AI_NODE: every AI node other than the AI Agent in the main flow, and the other
+ * - AI_NODE: the AI nodes of the main flow in `node-type-denylist.ts`, and the other
  *   sub-nodes on the denylist.
  */

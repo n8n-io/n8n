@@ -51,7 +51,7 @@ describe('engineV2Check.checkWorkflow', () => {
 describe('engineV2Check.isNodeTypeSupported', () => {
 	it.each([
 		['n8n-nodes-base.formTrigger', 'FORM_NODE'],
-		['@n8n/n8n-nodes-langchain.memoryBufferWindow', 'AI_NODE'],
+		['@n8n/n8n-nodes-langchain.chainLlm', 'AI_NODE'],
 		['n8n-nodes-base.kafkaTrigger', 'TRIGGER_WAITS_FOR_RUN'],
 		['n8n-nodes-acme.example', 'COMMUNITY_NODE'],
 	])('reports %s as unsupported (%s)', (type) => {
@@ -76,9 +76,5 @@ describe('engineV2Check.isNodeTypeSupported', () => {
 		['@n8n/n8n-nodes-langchain.toolWorkflow', 'ai_tool', false],
 	])('reports %s on %s as supported: %s', (type, connectionType, supported) => {
 		expect(engineV2Check.isNodeTypeSupported(type, connectionType)).toBe(supported);
-	});
-
-	it('refuses a sub-node type in the main flow', () => {
-		expect(engineV2Check.isNodeTypeSupported('@n8n/n8n-nodes-langchain.lmChatOpenAi')).toBe(false);
 	});
 });
