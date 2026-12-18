@@ -657,13 +657,9 @@ describe('AI Agent (integration)', () => {
 	}
 	const startWorkflow = makeStartWorkflow(() => engine);
 
+	/** The journal entries of the execution, in the order of the writes, as the API shows them. */
 	const journalOf = async (executionId: string) =>
-		await engine.dataSource.query<
-			Array<{ step_id: string; attempt: number; round: number; payload: IDataObject }>
-		>(
-			'SELECT step_id, attempt, round, payload FROM workflow_step_journal WHERE execution_id = $1 ORDER BY id',
-			[executionId],
-		);
+		(await engine.getExecution(executionId)).journal ?? [];
 
 	const modelCall = {
 		type: 'sub-node-run',
@@ -723,12 +719,12 @@ describe('AI Agent (integration)', () => {
 		);
 
 		expect(execution.status).toBe('completed');
-		const agentModelCall = {
-			step_id: byNode('agent')?.id,
+		const agentModelCall = expect.objectContaining({
+			stepId: byNode('agent')?.id,
 			attempt: 1,
 			round: 0,
 			payload: expect.objectContaining({ ...modelCall, parentNode: 'AI Agent' }),
-		};
+		});
 		expect(await journalOf(execution.id)).toEqual([agentModelCall, agentModelCall]);
 	});
 
