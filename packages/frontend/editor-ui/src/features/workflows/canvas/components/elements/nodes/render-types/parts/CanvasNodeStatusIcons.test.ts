@@ -43,6 +43,12 @@ vi.mock('vue-router', async (importOriginal) => {
 	};
 });
 
+const versionPickerFlag = vi.hoisted(() => ({ enabled: false }));
+vi.mock('@/features/ndv/settings/composables/useNodeVersionPickerFlag', async () => {
+	const { computed } = await import('vue');
+	return { useNodeVersionPickerFlag: () => computed(() => versionPickerFlag.enabled) };
+});
+
 const pinnedDataByNodeName: IPinData = {};
 const executionPinDataByNodeId = new Map<string, ComputedRef<IPinData[string] | undefined>>();
 const executionIssuesByNodeId = new Map<string, ComputedRef<string[]>>();
@@ -393,6 +399,60 @@ describe('CanvasNodeStatusIcons', () => {
 
 			expect(getByTestId('canvas-node-status-deprecated')).toBeInTheDocument();
 			expect(queryByTestId('node-issues')).not.toBeInTheDocument();
+		});
+
+		describe('on a version that can move to a supported one', () => {
+			const renderOnDeprecatedVersion = () =>
+				renderComponent({
+					global: {
+						provide: {
+							...createCanvasProvide(),
+							...createCanvasNodeProvide({
+								data: {
+									type: 'n8n-nodes-base.httpRequest',
+									typeVersion: 1,
+									render: {
+										type: CanvasNodeRenderType.Default,
+										options: { deprecated: true, deprecatedReplacementName: 'Code' },
+									},
+								},
+							}),
+						},
+					},
+				});
+
+			beforeEach(() => {
+				nodeTypesStore.getNodeVersions = vi.fn().mockReturnValue([1, 2]);
+				nodeTypesStore.getNodeType = vi.fn().mockReturnValue(null);
+				nodeTypesStore.isNodeDeprecated = vi.fn(
+					({ typeVersion }: { typeVersion: number }) => typeVersion === 1,
+				);
+			});
+
+			afterEach(() => {
+				versionPickerFlag.enabled = false;
+			});
+
+			it('points to the Settings tab when the version picker is on', async () => {
+				versionPickerFlag.enabled = true;
+				const { getByTestId } = renderOnDeprecatedVersion();
+
+				await userEvent.hover(getByTestId('canvas-node-status-deprecated').firstElementChild!);
+
+				await expectTooltipLine(
+					'This version is deprecated and can no longer be edited. Move the node to a supported version in the Settings tab.',
+				);
+			});
+
+			it('keeps the replacement text when the version picker is off', async () => {
+				const { getByTestId } = renderOnDeprecatedVersion();
+
+				await userEvent.hover(getByTestId('canvas-node-status-deprecated').firstElementChild!);
+
+				await expectTooltipLine(
+					'This node is deprecated and can no longer be edited. Replace it with the Code node.',
+				);
+			});
 		});
 
 		it('should render execution errors ahead of the deprecated icon', () => {

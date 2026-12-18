@@ -57,7 +57,7 @@ import { useNodeVersionPickerFlag } from '@/features/ndv/settings/composables/us
 import {
 	getNewParameterPaths,
 	isNewParameterPath,
-	getNodeVersionChoices,
+	getLoadedNodeVersionChoices,
 	getUnusedDroppedCredentials,
 	getVisibleSetAside,
 } from '@/features/ndv/settings/nodeVersionPicker.utils';
@@ -216,20 +216,27 @@ const replacementNodeType = computed(() =>
 		: null,
 );
 
-const deprecatedNotice = computed(() =>
-	replacementNodeType.value
+const deprecatedNotice = computed(() => {
+	// Leaves out the saving state, so the text does not change while a move saves.
+	if (
+		showVersionPicker.value &&
+		!isEditBlocked.value &&
+		!isRestrictedByPolicy.value &&
+		hasSupportedNewerVersion.value
+	) {
+		return i18n.baseText('node.deprecatedVersion');
+	}
+	return replacementNodeType.value
 		? i18n.baseText('node.deprecatedWithReplacement', {
 				interpolate: { nodeTypeName: replacementNodeType.value.displayName },
 			})
-		: i18n.baseText('node.deprecated'),
-);
+		: i18n.baseText('node.deprecated');
+});
 
-const isReadOnly = computed(
-	() =>
-		props.readOnly ||
-		isDeprecated.value ||
-		(hasForeignCredential.value && !isHomeProjectTeam.value),
+const isEditBlocked = computed(
+	() => props.readOnly || (hasForeignCredential.value && !isHomeProjectTeam.value),
 );
+const isReadOnly = computed(() => isEditBlocked.value || isDeprecated.value);
 const node = computed(() => props.activeNode ?? ndvStore.value.activeNode);
 
 const { labelOf } = usePolicyViolationLabels();
@@ -265,14 +272,11 @@ const nodeTypeVersions = computed(() => {
 
 const versionChoices = computed(() => {
 	const { type, typeVersion } = node.value ?? {};
-	if (type === undefined || typeVersion === undefined) return { latest: undefined, listed: [] };
+	if (type === undefined || typeVersion === undefined) {
+		return { latest: undefined, listed: [], deprecated: [] };
+	}
 
-	return getNodeVersionChoices(
-		nodeTypeVersions.value,
-		(version) => nodeTypesStore.getNodeType(type, version)?.hidden === true,
-		typeVersion,
-		nodeType.value?.defaultVersion,
-	);
+	return getLoadedNodeVersionChoices(nodeTypesStore, type, typeVersion);
 });
 
 const showVersionPicker = computed(
@@ -285,9 +289,19 @@ const showVersionPicker = computed(
 		versionChoices.value.listed.length > 1,
 );
 
+// Reads `latest` and not `hasNewerVersion`, which depends on the picker being enabled.
+const hasSupportedNewerVersion = computed(() => {
+	const { latest } = versionChoices.value;
+	return latest !== undefined && !!node.value && node.value.typeVersion < latest;
+});
+
 const isSavingVersion = ref(false);
 const isVersionPickerDisabled = computed(
-	() => isReadOnly.value || isRestrictedByPolicy.value || isSavingVersion.value,
+	() =>
+		isEditBlocked.value ||
+		(isDeprecated.value && !hasSupportedNewerVersion.value) ||
+		isRestrictedByPolicy.value ||
+		isSavingVersion.value,
 );
 
 // The change outlives the panel, so it is shown only while the node is on the version it describes.
@@ -329,13 +343,8 @@ const newParameterPaths = computed(() => {
 provide(NodeVersionNewParameterKey, (path) => isNewParameterPath(newParameterPaths.value, path));
 
 const hasNewerVersion = computed(() => {
-	const { latest } = versionChoices.value;
 	return (
-		showVersionPicker.value &&
-		!isVersionPickerDisabled.value &&
-		latest !== undefined &&
-		!!node.value &&
-		node.value.typeVersion < latest
+		showVersionPicker.value && !isVersionPickerDisabled.value && hasSupportedNewerVersion.value
 	);
 });
 
@@ -828,16 +837,21 @@ const setNodeVersion = (targetVersion: number): boolean => {
 		);
 		removedConnections.push(connection);
 	}
-	historyStore.pushCommandToUndo(
-		new ChangeNodeVersionCommand(
-			currentNode.id,
-			before,
-			updatedNode,
-			connectionsBefore,
-			canvasOperations.getNodeConnectionsById(currentNode.name),
-			Date.now(),
-		),
-	);
+	// The server refuses a deprecated version, so the move off one gets no undo step.
+	if (currentType.deprecated) {
+		historyStore.clearRedoStack();
+	} else {
+		historyStore.pushCommandToUndo(
+			new ChangeNodeVersionCommand(
+				currentNode.id,
+				before,
+				updatedNode,
+				connectionsBefore,
+				canvasOperations.getNodeConnectionsById(currentNode.name),
+				Date.now(),
+			),
+		);
+	}
 
 	if (ndvStore.value.activeNodeName === currentNode.name) {
 		ndvStore.value.setNodeVersionChange(currentNode.id, {
@@ -881,7 +895,14 @@ const applyNodeVersion = async (targetVersion: number) => {
 	isSavingVersion.value = true;
 	try {
 		// Save pending edits first, so the version history holds the state from before the change.
-		if (uiStore.stateIsDirty && !(await workflowSaving.saveCurrentWorkflow())) return;
+		// The server refuses a save that still holds the deprecated version, so that move saves once.
+		if (
+			uiStore.stateIsDirty &&
+			!isDeprecated.value &&
+			!(await workflowSaving.saveCurrentWorkflow())
+		) {
+			return;
+		}
 		// The user may have opened another node while the save ran.
 		if (node.value?.id !== nodeId || !setNodeVersion(targetVersion)) return;
 		// Save again, so the version change is its own history entry.
@@ -1232,6 +1253,7 @@ function handleSelectAction(params: INodeParameters) {
 					:current-version="node.typeVersion"
 					:latest="versionChoices.latest"
 					:versions="versionChoices.listed"
+					:deprecated="versionChoices.deprecated"
 					:disabled="isVersionPickerDisabled"
 					@update="applyNodeVersion"
 				/>

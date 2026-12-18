@@ -1,4 +1,5 @@
 import {
+	DEPRECATED_NODE_VERSION_CHECK_ID,
 	POLICY_VIOLATION_KIND,
 	POLICY_VIOLATION_MANAGED_BY,
 	POLICY_VIOLATION_SUBJECT_TYPE,
@@ -9,16 +10,21 @@ import { Service } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import isEqual from 'lodash/isEqual';
 import type { INode, INodeTypeDescription } from 'n8n-workflow';
+import { NodeHelpers } from 'n8n-workflow';
 
 import { DeprecatedNodesError } from '@/errors/response-errors/deprecated-nodes.error';
 import { NodeTypes } from '@/node-types';
 
 import { frozenNodeFields } from './node-frozen-fields';
 
+const DEPRECATED_NODE_CHECK_ID = 'deprecated-nodes';
+
 type DeprecatedNodeViolation = {
 	kind: 'added' | 'edited';
 	nodeName: string;
 	nodeType: string;
+	typeVersion: number;
+	displayName: string;
 	/** From the description of the node's own version, which may differ from the latest one. */
 	replacedByNodeType?: string;
 };
@@ -48,6 +54,8 @@ export class DeprecatedNodesValidationService {
 					kind: 'added',
 					nodeName: node.name,
 					nodeType: node.type,
+					typeVersion: node.typeVersion,
+					displayName: description.displayName,
 					replacedByNodeType: description.replacedByNodeType,
 				});
 			}
@@ -89,6 +97,8 @@ export class DeprecatedNodesValidationService {
 			const violation = {
 				nodeName: incoming.name,
 				nodeType: incoming.type,
+				typeVersion: incoming.typeVersion,
+				displayName: description.displayName,
 				replacedByNodeType: description.replacedByNodeType,
 			};
 			const before = existingById.get(incoming.id);
@@ -116,18 +126,47 @@ export class DeprecatedNodesValidationService {
 			violations: violations.map(({ kind, nodeType }) => ({ kind, nodeType })),
 		});
 
-		const policyViolations = violations.map((v) => ({
-			kind: POLICY_VIOLATION_KIND.nodeTypeDeprecated,
-			checkId: 'deprecated-nodes',
-			message: this.formatMessage(v),
-			subject: v.nodeType,
-			subjectType: POLICY_VIOLATION_SUBJECT_TYPE.nodeType,
-			managedBy: POLICY_VIOLATION_MANAGED_BY.n8n,
-		}));
+		const policyViolations = violations.map((v) => {
+			const canMove = this.hasSupportedNewerVersion(v.nodeType, v.typeVersion);
+			return {
+				kind: POLICY_VIOLATION_KIND.nodeTypeDeprecated,
+				checkId: canMove ? DEPRECATED_NODE_VERSION_CHECK_ID : DEPRECATED_NODE_CHECK_ID,
+				message: canMove ? this.formatVersionMessage(v) : this.formatMessage(v),
+				subject: v.nodeType,
+				subjectType: POLICY_VIOLATION_SUBJECT_TYPE.nodeType,
+				managedBy: POLICY_VIOLATION_MANAGED_BY.n8n,
+			};
+		});
 
 		throw new DeprecatedNodesError(policyViolations.map(({ message }) => message).join(' '), {
 			violations: policyViolations,
 		});
+	}
+
+	/** True when the latest version that is neither hidden nor deprecated is above `typeVersion`. */
+	private hasSupportedNewerVersion(nodeType: string, typeVersion: number): boolean {
+		try {
+			const { baseName } = this.nodeTypes.resolveBaseName(nodeType);
+			const baseType = this.nodeTypes.getByName(baseName);
+			// A tool variant has the same deprecated flag as its base node, so the base name is enough.
+			const latest = NodeHelpers.getLatestSupportedVersion(
+				this.nodeTypes.getSupportedVersions(nodeType) ?? [],
+				(version) => {
+					// Reads the version through the registry, which marks a version blocked by soft exclude.
+					const { description } = this.nodeTypes.getByNameAndVersion(baseName, version);
+					return description.deprecated !== true && description.hidden !== true;
+				},
+				baseType.description.defaultVersion,
+			);
+			return latest !== undefined && latest > typeVersion;
+		} catch (error) {
+			// A failed lookup only costs the version wording: the save is refused either way.
+			this.logger.debug('Could not look up the supported versions of a deprecated node', {
+				nodeType,
+				error,
+			});
+			return false;
+		}
 	}
 
 	private deprecatedDescription(node: INode): INodeTypeDescription | undefined {
@@ -147,6 +186,10 @@ export class DeprecatedNodesValidationService {
 			? `Replace it with the ${replacement} node or remove it from the workflow.`
 			: 'Replace it with a supported alternative or remove it from the workflow.';
 		return `Cannot ${verb} "${v.nodeType}" node ("${v.nodeName}"): this node type is deprecated. ${fix}`;
+	}
+
+	private formatVersionMessage(v: DeprecatedNodeViolation): string {
+		return `Version ${v.typeVersion} of the ${v.displayName} node is deprecated. Move "${v.nodeName}" to a supported version.`;
 	}
 
 	private getReplacementDisplayName(replacementType: string | undefined): string | undefined {
