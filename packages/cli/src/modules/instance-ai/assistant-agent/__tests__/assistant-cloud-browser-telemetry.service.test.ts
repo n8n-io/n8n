@@ -185,6 +185,64 @@ describe('sessions', () => {
 	});
 });
 
+describe('saved logins', () => {
+	const job = { ...scope, jobId: 'job-1' };
+	const session = { sessionId: 'session-1', openedWithSavedLogin: false };
+	const sessionProperties = {
+		user_id: 'user-1',
+		thread_id: 'thread-1',
+		task_id: 'job-1',
+		session_id: 'session-1',
+	};
+
+	it.each([
+		{
+			details: { type: 'loginSettled' as const, status: 'saved' as const },
+			properties: { result: 'saved' },
+		},
+		{
+			details: {
+				type: 'loginSettled' as const,
+				status: 'notSaved' as const,
+				reason: 'notAllowedBySetting' as const,
+			},
+			properties: { result: 'save_failed', reason: 'not_allowed_by_setting' },
+		},
+		{
+			details: {
+				type: 'loginSettled' as const,
+				status: 'removed' as const,
+				reason: 'otherSitesNotCleared' as const,
+			},
+			properties: { result: 'removed', reason: 'other_sites_not_cleared' },
+		},
+		{
+			details: { type: 'loginSaveDeclined' as const },
+			properties: { result: 'save_declined' },
+		},
+	])('reports the result $properties.result', ({ details, properties }) => {
+		const { service, telemetry } = setup();
+
+		service.trackSessionEvent(job, { ...details, ...session });
+
+		expect(telemetry.track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SAVED_LOGIN_UPDATED,
+			{ ...sessionProperties, ...properties },
+		);
+	});
+
+	it('reports a saved login that the user deleted in their settings, without a task or session', () => {
+		const { service, telemetry } = setup();
+
+		service.trackSavedLoginDeleted('user-1');
+
+		expect(telemetry.track).toHaveBeenCalledWith(
+			TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SAVED_LOGIN_UPDATED,
+			{ user_id: 'user-1', result: 'deleted' },
+		);
+	});
+});
+
 describe('configuration', () => {
 	it('reports the first configuration as initial, at server start', async () => {
 		const { telemetry, eventService } = setup();

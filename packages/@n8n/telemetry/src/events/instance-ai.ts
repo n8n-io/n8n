@@ -674,6 +674,41 @@ export const INSTANCE_AI_TELEMETRY = defineTelemetryEvents({
 				.describe('Who asked first for the user to have control'),
 		}),
 	},
+	BROWSER_SAVED_LOGIN_UPDATED: {
+		name: 'AI Assistant browser saved login updated',
+		description:
+			'What happened to a cloud browser login of the n8n Assistant. Fires when the user gives control back with or without saving the login they made, when the session ends, and when the user deletes a saved login in their settings. Agents runtime only, except for deletes in the settings.',
+		properties: z.object({
+			user_id: z.string(),
+			thread_id: z.string().optional().describe('Absent for a delete in the settings'),
+			task_id: z
+				.string()
+				.optional()
+				.describe('The background job of the task. Absent for a delete in the settings'),
+			session_id: z
+				.string()
+				.optional()
+				.describe(
+					'Identifies the browser session across all its events. Absent for a delete in the settings',
+				),
+			result: z
+				.enum(['saved', 'save_declined', 'save_failed', 'removed', 'deleted'])
+				.describe(
+					"'saved': the user chose to save the login, and it was saved when the session ended. 'save_declined': the user could save the login, and gave control back without saving it. 'save_failed': the user chose to save it, and it was not saved. 'removed': n8n deleted the saved login that the session used, because it could hold the data of other sites. 'deleted': the user deleted it in their settings",
+				),
+			reason: z
+				.enum([
+					'not_allowed_by_setting',
+					'provider_error',
+					'session_disconnected',
+					'other_sites_not_cleared',
+				])
+				.optional()
+				.describe(
+					"Why the save failed, or why the login was removed. 'not_allowed_by_setting': when the session ended, the saved login setting did not allow the site, or saved logins were off. 'provider_error': the provider did not save it. 'session_disconnected': the connection dropped after the session loaded another site, so n8n could not clear it. 'other_sites_not_cleared': n8n could not clear the other sites that the session loaded. Only for 'save_failed' and 'removed'",
+				),
+		}),
+	},
 	CLOUD_BROWSER_CONFIGURATION_CHANGED: {
 		name: 'AI Assistant cloud browser configuration changed',
 		description:

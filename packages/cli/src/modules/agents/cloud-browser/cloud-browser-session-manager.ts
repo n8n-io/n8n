@@ -46,6 +46,13 @@ const NO_SAVED_LOGINS: CloudBrowserSavedLoginPolicy = async () => false;
 /** What happened to a login when its session ended, for the agent that started the run. */
 export type CloudBrowserLoginSaveStatus = 'saved' | 'notSaved' | 'removed';
 
+/** Why n8n did not keep the login of a session. */
+type CloudBrowserLoginNotKeptReason =
+	| 'notAllowedBySetting'
+	| 'providerError'
+	| 'sessionDisconnected'
+	| 'otherSitesNotCleared';
+
 export interface CloudBrowserLoginSaveResult {
 	/** The registrable domain of the login. */
 	domain: string;
@@ -70,7 +77,13 @@ type SessionEventDetails =
 	| { type: 'sessionEnded'; reason: CloudBrowserSessionEndReason; durationMs: number }
 	| { type: 'userTookControl' }
 	| { type: 'agentAskedForControl'; isLoginRequest: boolean }
-	| { type: 'userReturnedControl'; initiatedBy: 'user' | 'agent' };
+	| { type: 'userReturnedControl'; initiatedBy: 'user' | 'agent' }
+	| {
+			type: 'loginSettled';
+			status: CloudBrowserLoginSaveStatus;
+			reason?: CloudBrowserLoginNotKeptReason;
+	  }
+	| { type: 'loginSaveDeclined' };
 
 /** `sessionId` is not the provider's id, so it can leave n8n. */
 export type CloudBrowserSessionEvent = SessionEventDetails & {
@@ -137,6 +150,8 @@ interface ConnectedSession {
 	loginProfile?: CloudBrowserLoginProfile;
 	/** The user chose to save the login. It is saved when the session ends. */
 	saveLoginOnEnd: boolean;
+	/** Set when a step to keep the login failed. */
+	loginNotKeptReason?: CloudBrowserLoginNotKeptReason;
 	/** Hostnames the user allowed for this session only. They go with the session. */
 	allowedHostnames: Set<string>;
 	/**
@@ -386,6 +401,14 @@ export class CloudBrowserSessionManager {
 		if (this.sessions.get(threadId) !== connected) return false;
 		connected.saveLoginOnEnd = true;
 		return true;
+	}
+
+	/** The user gave control back without saving the login, and they could save it. */
+	async reportLoginSaveDeclined(threadId: string, userId: string) {
+		const connected = this.sessions.get(threadId);
+		if (connected && (await this.canSaveLogin(connected, userId))) {
+			this.emit(connected, { type: 'loginSaveDeclined' });
+		}
 	}
 
 	private async reportLoginResults(threadId: string) {
@@ -889,9 +912,14 @@ export class CloudBrowserSessionManager {
 		if (!loginProfile) return false;
 		if (!loginProfile.savedAt && !connected.saveLoginOnEnd) return false;
 		if (!connected.toolkit.connection.isConnected) {
-			return adapter.hasVisitedOnlySite?.(loginProfile.domain) ?? false;
+			if (adapter.hasVisitedOnlySite?.(loginProfile.domain)) return true;
+			connected.loginNotKeptReason = 'sessionDisconnected';
+			return false;
 		}
-		if (!adapter.clearSiteDataExcept) return false;
+		if (!adapter.clearSiteDataExcept) {
+			connected.loginNotKeptReason = 'otherSitesNotCleared';
+			return false;
+		}
 		try {
 			await adapter.clearSiteDataExcept(loginProfile.domain);
 			return true;
@@ -900,6 +928,7 @@ export class CloudBrowserSessionManager {
 				threadId: connected.scope.threadId,
 				...safeErrorDetails(error),
 			});
+			connected.loginNotKeptReason = 'otherSitesNotCleared';
 			return false;
 		}
 	}
@@ -917,6 +946,11 @@ export class CloudBrowserSessionManager {
 
 		const results = this.loginSaveResults.get(scope.threadId)?.statuses ?? new Map();
 		if (connected.saveLoginOnEnd) {
+			this.emit(connected, {
+				type: 'loginSettled',
+				status: kept ? 'saved' : 'notSaved',
+				reason: connected.loginNotKeptReason,
+			});
 			// A login that was saved earlier in the run still exists after a failed save.
 			if (results.get(loginProfile.domain) !== 'saved') {
 				results.set(loginProfile.domain, kept ? 'saved' : 'notSaved');
@@ -924,6 +958,11 @@ export class CloudBrowserSessionManager {
 		} else if (loginProfile.savedAt && deleted) {
 			// The saved login could hold the data of other sites now, so it was deleted.
 			results.set(loginProfile.domain, 'removed');
+			this.emit(connected, {
+				type: 'loginSettled',
+				status: 'removed',
+				reason: connected.loginNotKeptReason,
+			});
 		}
 		if (results.size > 0) {
 			this.loginSaveResults.set(scope.threadId, {
@@ -944,8 +983,13 @@ export class CloudBrowserSessionManager {
 		loginProfile: CloudBrowserLoginProfile,
 	): Promise<boolean> {
 		if (loginProfile.savedAt) return true;
-		if (!(await connected.isSavedLoginAllowed(loginProfile.domain))) return false;
-		return await this.saveLoginProfile(connected, loginProfile);
+		if (!(await connected.isSavedLoginAllowed(loginProfile.domain))) {
+			connected.loginNotKeptReason = 'notAllowedBySetting';
+			return false;
+		}
+		if (await this.saveLoginProfile(connected, loginProfile)) return true;
+		connected.loginNotKeptReason = 'providerError';
+		return false;
 	}
 
 	/**

@@ -74,11 +74,19 @@ describe('CloudBrowserSessionManager', () => {
 	let sessionCount: number;
 
 	const reportLoginResults = vi.fn();
+	const onSessionEvent = vi.fn<(event: CloudBrowserSessionEvent) => void>();
 	/** The login hooks of an agent with this policy, which reports to `reportLoginResults`. */
 	const loginHooks = (isSavedLoginAllowed?: (domain: string) => Promise<boolean>) => ({
 		...(isSavedLoginAllowed && { isSavedLoginAllowed }),
 		reportLoginResults,
+		onSessionEvent,
 	});
+	/** The session events about the login, without the fields that every session event has. */
+	const loginEvents = () =>
+		onSessionEvent.mock.calls
+			.map(([event]) => event)
+			.filter(({ type }) => type === 'loginSettled' || type === 'loginSaveDeclined')
+			.map(({ sessionId, openedWithSavedLogin, ...details }) => details);
 	/** Ends the run of the thread, and gives what was reported about its logins since the last call. */
 	const reportedLogins = async () => {
 		await manager.release('thread-1');
@@ -666,6 +674,9 @@ describe('CloudBrowserSessionManager', () => {
 			await manager.release('thread-1');
 
 			expect(provider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'saved-profile');
+			expect(loginEvents()).toEqual([
+				{ type: 'loginSettled', status: 'removed', reason: 'otherSitesNotCleared' },
+			]);
 			expect(await reportedLogins()).toEqual([{ domain: 'github.com', status: 'removed' }]);
 			expect(await reportedLogins()).toEqual([]);
 		});
@@ -687,6 +698,11 @@ describe('CloudBrowserSessionManager', () => {
 				expect(adapter.hasVisitedOnlySite).toHaveBeenCalledWith('github.com');
 				expect(adapter.clearSiteDataExcept).not.toHaveBeenCalled();
 				expect(provider.deleteLoginProfile).toHaveBeenCalledTimes(visitedOnlySite ? 0 : 1);
+				expect(loginEvents()).toEqual(
+					visitedOnlySite
+						? []
+						: [{ type: 'loginSettled', status: 'removed', reason: 'sessionDisconnected' }],
+				);
 				expect(await reportedLogins()).toEqual(results);
 			},
 		);
@@ -1038,6 +1054,7 @@ describe('CloudBrowserSessionManager', () => {
 				);
 				expect(provider.deleteLoginProfile).toHaveBeenCalledTimes(1);
 				expect(provider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'saved-profile');
+				expect(loginEvents()).toEqual([{ type: 'loginSettled', status: 'saved' }]);
 				expect(await reportedLogins()).toEqual([{ domain: 'github.com', status: 'saved' }]);
 			});
 
@@ -1103,21 +1120,36 @@ describe('CloudBrowserSessionManager', () => {
 			});
 
 			it.each([
-				['the policy no longer allows the site', 'policy'],
-				['the save fails', 'save'],
-			])('deletes a marked login and reports it as not saved when %s', async (_, failure) => {
-				let allowed = true;
-				await startSignIn(async () => allowed);
-				await manager.markLoginToSave('thread-1', 'user-1');
-				if (failure === 'policy') allowed = false;
-				else provider.saveLoginProfile.mockRejectedValue(new OperationalError('gateway down'));
+				['the policy no longer allows the site', 'policy', 'notAllowedBySetting'],
+				['the save fails', 'save', 'providerError'],
+			])(
+				'deletes a marked login and reports it as not saved when %s',
+				async (_, failure, reason) => {
+					let allowed = true;
+					await startSignIn(async () => allowed);
+					await manager.markLoginToSave('thread-1', 'user-1');
+					if (failure === 'policy') allowed = false;
+					else provider.saveLoginProfile.mockRejectedValue(new OperationalError('gateway down'));
 
-				await manager.release('thread-1');
+					await manager.release('thread-1');
 
-				expect(provider.saveLoginProfile).toHaveBeenCalledTimes(failure === 'policy' ? 0 : 1);
-				expect(provider.deleteLoginProfile).toHaveBeenCalledTimes(1);
-				expect(provider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'new-profile');
-				expect(await reportedLogins()).toEqual([{ domain: 'github.com', status: 'notSaved' }]);
+					expect(provider.saveLoginProfile).toHaveBeenCalledTimes(failure === 'policy' ? 0 : 1);
+					expect(provider.deleteLoginProfile).toHaveBeenCalledTimes(1);
+					expect(provider.deleteLoginProfile).toHaveBeenCalledWith(scope, 'new-profile');
+					expect(loginEvents()).toEqual([{ type: 'loginSettled', status: 'notSaved', reason }]);
+					expect(await reportedLogins()).toEqual([{ domain: 'github.com', status: 'notSaved' }]);
+				},
+			);
+
+			it('tells that the user declined to save the login only when they could save it', async () => {
+				const browser = await startSignIn();
+				vi.mocked(browser.adapter.getPageUrl).mockReturnValue('https://example.com/');
+				await manager.reportLoginSaveDeclined('thread-1', 'user-1');
+				expect(loginEvents()).toEqual([]);
+
+				vi.mocked(browser.adapter.getPageUrl).mockReturnValue('https://github.com/login');
+				await manager.reportLoginSaveDeclined('thread-1', 'user-1');
+				expect(loginEvents()).toEqual([{ type: 'loginSaveDeclined' }]);
 			});
 
 			it('reports a login as saved when a later session of the run fails to save it again', async () => {

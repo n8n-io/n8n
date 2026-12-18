@@ -34,6 +34,16 @@ const SESSION_END_REASONS = {
 	string
 >;
 
+const SAVED_LOGIN_REASONS = {
+	notAllowedBySetting: 'not_allowed_by_setting',
+	providerError: 'provider_error',
+	sessionDisconnected: 'session_disconnected',
+	otherSitesNotCleared: 'other_sites_not_cleared',
+} as const satisfies Record<
+	NonNullable<Extract<SystemAgentCloudBrowserSessionEvent, { type: 'loginSettled' }>['reason']>,
+	string
+>;
+
 /** Never cleared. The configuration that the instance reported last. */
 const REPORTED_CONFIGURATION_KEY = 'instanceAi.cloudBrowserConfigurationReported';
 
@@ -135,7 +145,27 @@ export class AssistantCloudBrowserTelemetryService {
 					initiated_by: event.initiatedBy === 'agent' ? 'assistant' : 'user',
 				});
 				return;
+			case 'loginSettled':
+				this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SAVED_LOGIN_UPDATED, {
+					...session,
+					result: event.status === 'notSaved' ? 'save_failed' : event.status,
+					...(event.reason && { reason: SAVED_LOGIN_REASONS[event.reason] }),
+				});
+				return;
+			case 'loginSaveDeclined':
+				this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SAVED_LOGIN_UPDATED, {
+					...session,
+					result: 'save_declined',
+				});
+				return;
 		}
+	}
+
+	trackSavedLoginDeleted(userId: string) {
+		this.telemetry.track(TELEMETRY_EVENT.INSTANCE_AI.BROWSER_SAVED_LOGIN_UPDATED, {
+			user_id: userId,
+			result: 'deleted',
+		});
 	}
 
 	/**

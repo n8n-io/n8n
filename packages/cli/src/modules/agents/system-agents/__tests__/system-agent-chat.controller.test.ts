@@ -873,6 +873,14 @@ describe('SystemAgentChatController', () => {
 				);
 				// The user did not ask to save the login.
 				expect(cloudBrowserSessions.markLoginToSave).not.toHaveBeenCalled();
+				expect(cloudBrowserSessions.reportLoginSaveDeclined).toHaveBeenCalledWith(
+					'child-thread-1',
+					'user-1',
+				);
+				// The session can tell whether the user could save the login only while they have control.
+				expect(
+					cloudBrowserSessions.reportLoginSaveDeclined.mock.invocationCallOrder[0],
+				).toBeLessThan(cloudBrowserSessions.returnControlToAgent.mock.invocationCallOrder[0]);
 			});
 
 			it.each([
@@ -899,6 +907,7 @@ describe('SystemAgentChatController', () => {
 						'child-thread-1',
 						'user-1',
 					);
+					expect(cloudBrowserSessions.reportLoginSaveDeclined).not.toHaveBeenCalled();
 					// The session can save the login only while the user has control.
 					expect(cloudBrowserSessions.markLoginToSave.mock.invocationCallOrder[0]).toBeLessThan(
 						systemAgents.resumeBackgroundJob.mock.invocationCallOrder[0],
