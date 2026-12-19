@@ -251,6 +251,7 @@ const answerWorkflowDetails = () =>
 					revision: { before: null, after: 'blob' },
 				})),
 			missingKeys: [],
+			hiddenKeys: [],
 		}));
 
 beforeEach(() => {
@@ -427,7 +428,11 @@ describe('PromotionPreviewView', () => {
 		Element.prototype.scrollIntoView = vi.fn();
 		vi.mocked(api.getPromotionPreview).mockResolvedValue(previewWithCheck());
 		vi.mocked(api.getPromotionResourceDetails).mockReset();
-		vi.mocked(api.getPromotionResourceDetails).mockResolvedValue({ details: [], missingKeys: [] });
+		vi.mocked(api.getPromotionResourceDetails).mockResolvedValue({
+			details: [],
+			missingKeys: [],
+			hiddenKeys: [],
+		});
 		confirm.mockResolvedValue('confirm');
 	});
 

@@ -10,6 +10,8 @@ export type DetailEntry =
 	| { status: 'loaded'; detail: PromotionResourceDetail }
 	/** Neither side holds the resource anymore. It changed after the preview loaded. */
 	| { status: 'missing' }
+	/** The user cannot read the credential, so its content stays hidden. */
+	| { status: 'hidden' }
 	| { status: 'error' };
 
 /** Reads one batch of details at the commits of the loaded preview. */
@@ -46,10 +48,11 @@ export function usePromotionResourceDetails(
 
 	async function fetchBatch(keys: ResourceKey[], batchGeneration: number) {
 		try {
-			const { details, missingKeys } = await fetchDetails(keys);
+			const { details, missingKeys, hiddenKeys } = await fetchDetails(keys);
 			if (batchGeneration !== generation) return;
 			for (const detail of details) entries.value.set(detail.key, { status: 'loaded', detail });
 			for (const key of missingKeys) entries.value.set(key, { status: 'missing' });
+			for (const key of hiddenKeys) entries.value.set(key, { status: 'hidden' });
 		} catch {
 			if (batchGeneration !== generation) return;
 			for (const key of keys) entries.value.set(key, { status: 'error' });

@@ -286,6 +286,8 @@ export const promotionResourceDetailsSchema = z.object({
 	details: z.array(promotionResourceDetailSchema),
 	/** Requested keys that neither side holds anymore. The resource changed after the summary. */
 	missingKeys: z.array(z.string()),
+	/** Requested credentials that the user cannot read. Their content stays hidden. */
+	hiddenKeys: z.array(z.string()),
 });
 
 export type PromotionResourceDetails = z.infer<typeof promotionResourceDetailsSchema>;

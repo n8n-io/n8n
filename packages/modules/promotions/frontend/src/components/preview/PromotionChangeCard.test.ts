@@ -238,6 +238,25 @@ describe('PromotionChangeCard', () => {
 		},
 	);
 
+	it('should say that a credential the user cannot read cannot be shown, without a refresh', () => {
+		const { getByTestId, queryByText } = renderComponent({
+			pinia: createTestingPinia(),
+			props: {
+				resource: { ...billingResources.stripe, change: 'added' },
+				graph: buildSelectionGraph(billingPreview(), 'apply'),
+				direction: 'apply',
+				entry: { status: 'hidden' },
+				selection: readOnly(false),
+				inspected: false,
+			},
+		});
+
+		expect(getByTestId('promotion-preview-card-hidden')).toHaveTextContent(
+			"You don't have access to this credential",
+		);
+		expect(queryByText('This resource no longer exists. Refresh the preview.')).toBeNull();
+	});
+
 	it('should describe a column removal on Promote without a loss of values', () => {
 		const { getAllByTestId } = renderComponent({
 			pinia: createTestingPinia(),

@@ -27,6 +27,7 @@ import { diffDataTableSchema } from '@/modules/n8n-packages/entities/data-table/
 import { gitBlobSha } from '@/modules/n8n-packages/io/hashing-package-writer';
 import { PACKAGE_ENTITY_LAYOUT, entityIdOfSegment } from '@/modules/n8n-packages/io/manifest-entry';
 import { N8nPackagesService } from '@/modules/n8n-packages/n8n-packages.service';
+import type { PackageManifest } from '@/modules/n8n-packages/spec/manifest.schema';
 import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { NO_APPLY_PACKAGE_MESSAGE } from './constants';
@@ -43,6 +44,7 @@ import {
 	scopeManifestToProject,
 } from './promotion-preview';
 import { PromotionEnvironmentResolver } from './promotion-environment.resolver';
+import { branchOwnedCredentialIds } from './apply-preview';
 import { ApplyPreviewService } from './apply-preview.service';
 import { PromotePreviewService } from './promote-preview.service';
 import { exportInstancePackage, type InstancePackage } from './instance-package';
@@ -180,25 +182,48 @@ export class PromotionChangeService {
 		]);
 		const branchManifest =
 			branchPackage && scopeManifestToProject(branchPackage.manifest, projectId);
-		const ownedCredentials = direction === 'promote';
-		const visibleCredentialIds = new Set(selectableCredentialIds);
+		// Apply lists the credentials that the branch holds in the project's folder, as its summary does.
+		const visibleCredentialIds = new Set(
+			direction === 'promote' || !branchPackage
+				? selectableCredentialIds
+				: branchOwnedCredentialIds(
+						branchPackage.inventory,
+						projectId,
+						await this.credentialSelection.findUnreadableOwnedIds(user, projectId),
+					),
+		);
 		const branchIndex = indexSide(
-			{ manifest: branchManifest, blobByPath: new Map(), ownedCredentials, visibleCredentialIds },
+			{
+				manifest: branchManifest,
+				blobByPath: new Map(),
+				ownedCredentials: true,
+				visibleCredentialIds,
+			},
 			projectId,
 		);
 		const instanceIndex = indexSide(
 			{
 				manifest: instance.manifest,
 				blobByPath: blobsByPath(instance.files),
-				ownedCredentials,
+				ownedCredentials: direction === 'promote',
 				visibleCredentialIds,
 			},
 			projectId,
 		);
-		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex);
+		// The summary lists the visible credentials, so their details need no other check. On Apply,
+		// such a credential can be one that this instance lacks, and that the scope check rejects.
+		const visibleKeys = new Set(
+			[...visibleCredentialIds].map((id) => resourceKey('credential', id)),
+		);
+		const hiddenKeys = await unreadableCredentialKeys(
+			user,
+			keys.filter((key) => !visibleKeys.has(key)),
+			namedCredentialIds(branchPackage?.manifest),
+			branchIndex,
+		);
 		// A resource can disappear after the summary, for example when a local workflow is deleted.
 		const missingKeys = keys.filter(
-			(key) => hiddenKeys.has(key) || (!branchIndex.has(key) && !instanceIndex.has(key)),
+			(key) => !hiddenKeys.has(key) && !branchIndex.has(key) && !instanceIndex.has(key),
 		);
 
 		const details = await this.assembleDetails({
@@ -212,7 +237,7 @@ export class PromotionChangeService {
 			canSeeVariableValues,
 			tableProjectId: projectId,
 		});
-		return { details, missingKeys };
+		return { details, missingKeys, hiddenKeys: keys.filter((key) => hiddenKeys.has(key)) };
 	}
 
 	/**
@@ -220,7 +245,7 @@ export class PromotionChangeService {
 	 * A deleted project also deletes what it owns that no workflow uses. That is not in the
 	 * export. Such a data table has its current content as the before side. Such a credential or
 	 * variable has nothing to show, so it counts as missing. A credential that the user cannot read
-	 * also counts as missing, as in {@link getDetails}.
+	 * is hidden, as in {@link getDetails}.
 	 */
 	async getInstanceApplyDetails(
 		user: User,
@@ -256,7 +281,13 @@ export class PromotionChangeService {
 			{ manifest: instance.manifest, blobByPath: blobsByPath(instance.files) },
 			projectIds,
 		);
-		const hiddenKeys = await unreadableCredentialKeys(user, keys, branchIndex, instanceIndex);
+		const hiddenKeys = await unreadableCredentialKeys(
+			user,
+			keys,
+			namedCredentialIds(branchManifest),
+			branchIndex,
+			instanceIndex,
+		);
 		const unindexed = keys.filter((key) => !branchIndex.has(key) && !instanceIndex.has(key));
 		// A deleted project also deletes its data tables that no workflow uses. The preview shows
 		// their schema, so the detail holds their current content.
@@ -295,9 +326,9 @@ export class PromotionChangeService {
 			);
 		}
 		const missingKeys = keys.filter(
-			(key) => hiddenKeys.has(key) || (unindexed.includes(key) && !found.has(key)),
+			(key) => !hiddenKeys.has(key) && unindexed.includes(key) && !found.has(key),
 		);
-		return { details, missingKeys };
+		return { details, missingKeys, hiddenKeys: keys.filter((key) => hiddenKeys.has(key)) };
 	}
 
 	/** Reads both sides of each requested resource that an index holds. */
@@ -400,15 +431,26 @@ export class PromotionChangeService {
 export async function unreadableCredentialKeys(
 	user: User,
 	keys: readonly string[],
+	branchCredentialIds: ReadonlySet<string>,
 	primaryIndex: SideIndex,
 	fallbackIndex?: SideIndex,
 ): Promise<Set<string>> {
 	const hidden = new Set<string>();
+	const credentialPrefix = resourceKey('credential', '');
 	for (const key of keys) {
 		const resource = primaryIndex.get(key) ?? fallbackIndex?.get(key);
-		if (resource?.type !== 'credential') continue;
+		// A side can leave out a credential of another project that the branch holds. Its key
+		// still names it. A key that the branch does not hold is missing, not hidden.
+		const keyId = key.startsWith(credentialPrefix) ? key.slice(credentialPrefix.length) : '';
+		const credentialId =
+			resource?.type === 'credential'
+				? resource.id
+				: !resource && branchCredentialIds.has(keyId)
+					? keyId
+					: undefined;
+		if (credentialId === undefined) continue;
 		const canRead = await userHasScopes(user, ['credential:read'], false, {
-			credentialId: resource.id,
+			credentialId,
 		}).catch((error: unknown) => {
 			// A credential that is gone from this instance has nobody who can read it.
 			if (error instanceof NotFoundError) return false;
@@ -417,6 +459,14 @@ export async function unreadableCredentialKeys(
 		if (!canRead) hidden.add(key);
 	}
 	return hidden;
+}
+
+/** The credentials that a branch manifest names: its own files and the ones its workflows require. */
+export function namedCredentialIds(manifest: PackageManifest | null | undefined): Set<string> {
+	return new Set([
+		...(manifest?.credentials ?? []).map(({ id }) => id),
+		...(manifest?.requirements?.credentials ?? []).map(({ id }) => id),
+	]);
 }
 
 /** The credentials of a derived package by id. Its reader drops the values that do not travel. */

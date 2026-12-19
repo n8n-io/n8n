@@ -51,7 +51,11 @@ const cardOf = (key: string, cards: HTMLElement[]) => {
 beforeEach(() => {
 	vi.mocked(api.getPromotionReviewChanges).mockReset();
 	vi.mocked(api.getPromotionReviewDetails).mockReset();
-	vi.mocked(api.getPromotionReviewDetails).mockResolvedValue({ details: [], missingKeys: [] });
+	vi.mocked(api.getPromotionReviewDetails).mockResolvedValue({
+		details: [],
+		missingKeys: [],
+		hiddenKeys: [],
+	});
 });
 
 it('reports how many dependencies the review leaves out, so the inbox can show the Issues tab', async () => {
@@ -77,6 +81,7 @@ it('lists what the review changes, read-only, and reads each card at the commits
 			},
 		],
 		missingKeys: [],
+		hiddenKeys: [],
 	});
 
 	const { getAllByTestId, queryAllByRole, emitted } = await render();

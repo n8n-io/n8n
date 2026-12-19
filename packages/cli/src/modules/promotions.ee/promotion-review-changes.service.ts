@@ -30,6 +30,7 @@ import { PromoteDependencyCheckService } from './promote-dependency-check.servic
 import {
 	branchDetailSide,
 	derivedCredentials,
+	namedCredentialIds,
 	toDetail,
 	unreadableCredentialKeys,
 } from './promotion-change.service';
@@ -134,6 +135,8 @@ export class PromotionReviewChangesService {
 		const hiddenKeys = await unreadableCredentialKeys(
 			user,
 			[...new Set([...baseIndex.keys(), ...headIndex.keys()])],
+			// Every key comes from an index, so no key needs the named credentials.
+			new Set(),
 			headIndex,
 			baseIndex,
 		);
@@ -236,7 +239,13 @@ export class PromotionReviewChangesService {
 			{ manifest: headManifest, blobByPath: new Map(), ownedCredentials: true },
 			projectIds,
 		);
-		const hiddenKeys = await unreadableCredentialKeys(user, keys, headIndex, baseIndex);
+		const hiddenKeys = await unreadableCredentialKeys(
+			user,
+			keys,
+			new Set([...namedCredentialIds(baseManifest), ...namedCredentialIds(headManifest)]),
+			headIndex,
+			baseIndex,
+		);
 		const readableKeys = keys.filter((key) => !hiddenKeys.has(key));
 		const [baseContents, headContents] = await Promise.all([
 			commits.baseline.readFiles(readableKeys.flatMap((key) => baseIndex.get(key)?.path ?? [])),
@@ -272,9 +281,9 @@ export class PromotionReviewChangesService {
 			];
 		});
 		const missingKeys = keys.filter(
-			(key) => hiddenKeys.has(key) || (!baseIndex.has(key) && !headIndex.has(key)),
+			(key) => !hiddenKeys.has(key) && !baseIndex.has(key) && !headIndex.has(key),
 		);
-		return { details, missingKeys };
+		return { details, missingKeys, hiddenKeys: keys.filter((key) => hiddenKeys.has(key)) };
 	}
 
 	private async findReview(user: User, reviewId: string): Promise<ReviewTarget> {
