@@ -10,7 +10,7 @@ import {
 	type IconName,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import ToolIcon from '@/features/shared/toolsConnection/ToolIcon.vue';
 
@@ -28,6 +28,20 @@ const emit = defineEmits<{ submit: [body: InstanceAiConfirmRequest] }>();
 const i18n = useI18n();
 const name = ref(props.blueprint.name);
 const additionalInstructions = ref(props.blueprint.additionalInstructions ?? '');
+
+watch(
+	[
+		() => props.blueprint.name,
+		() => props.blueprint.namespace,
+		() => props.blueprint.description,
+		() => props.blueprint.theme,
+		() => props.blueprint.additionalInstructions ?? '',
+	],
+	([nextName, , , , nextInstructions]) => {
+		name.value = nextName;
+		additionalInstructions.value = nextInstructions;
+	},
+);
 
 const bindingIcons: Record<AppBlueprintBinding['kind'], IconName> = {
 	workflow: 'workflow',

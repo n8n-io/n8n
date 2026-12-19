@@ -165,4 +165,59 @@ describe('AppBlueprintCard', () => {
 		expect(queryByTestId('instance-ai-app-blueprint-instructions')).not.toBeInTheDocument();
 		expect(queryByTestId('instance-ai-app-blueprint-start')).not.toBeInTheDocument();
 	});
+
+	it('resyncs form fields when the blueprint prop updates', async () => {
+		const { emitted, getByTestId, rerender } = renderComponent({ props: { blueprint } });
+		const nameInput = getByTestId('instance-ai-app-blueprint-name');
+		const instructionsInput = getByTestId('instance-ai-app-blueprint-instructions');
+
+		await userEvent.clear(nameInput);
+		await userEvent.type(nameInput, 'Unsaved edit');
+		await userEvent.type(instructionsInput, 'Unsaved note');
+
+		const updatedBlueprint: AppBlueprint = {
+			...blueprint,
+			name: 'Resolved planner',
+			additionalInstructions: 'Server note',
+		};
+		await rerender({ blueprint: updatedBlueprint });
+
+		expect(nameInput).toHaveValue('Resolved planner');
+		expect(instructionsInput).toHaveValue('Server note');
+
+		const clearedBlueprint: AppBlueprint = {
+			...blueprint,
+			name: 'Fresh planner',
+			additionalInstructions: undefined,
+		};
+		await rerender({ blueprint: clearedBlueprint });
+
+		expect(nameInput).toHaveValue('Fresh planner');
+		expect(instructionsInput).toHaveValue('');
+
+		await userEvent.click(getByTestId('instance-ai-app-blueprint-start'));
+
+		expect(emitted().submit?.[0]).toEqual([
+			{
+				kind: 'appBlueprint',
+				approved: true,
+				blueprint: { ...blueprint, name: 'Fresh planner' },
+			},
+		]);
+	});
+
+	it('preserves unsaved edits when re-rendered with an unchanged blueprint', async () => {
+		const { getByTestId, rerender } = renderComponent({ props: { blueprint } });
+		const nameInput = getByTestId('instance-ai-app-blueprint-name');
+		const instructionsInput = getByTestId('instance-ai-app-blueprint-instructions');
+
+		await userEvent.clear(nameInput);
+		await userEvent.type(nameInput, 'My custom title');
+		await userEvent.type(instructionsInput, 'Keep it simple.');
+
+		await rerender({ blueprint: { ...blueprint } });
+
+		expect(nameInput).toHaveValue('My custom title');
+		expect(instructionsInput).toHaveValue('Keep it simple.');
+	});
 });
