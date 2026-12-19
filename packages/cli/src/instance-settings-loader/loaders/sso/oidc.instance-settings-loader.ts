@@ -4,7 +4,7 @@ import { InstanceSettingsLoaderConfig } from '@n8n/config';
 import { SettingsRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { Cipher } from 'n8n-core';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { OIDC_PREFERENCES_DB_KEY } from '@/modules/sso-oidc/constants';
 
@@ -29,6 +29,8 @@ const oidcEnvSchema = z
 			}),
 		}),
 		oidcAcrValues: z.string(),
+		oidcAdditionalScopes: z.string(),
+		oidcRpInitiatedLogoutEnabled: z.boolean(),
 	})
 	.transform((input) => ({
 		clientId: input.oidcClientId,
@@ -42,6 +44,8 @@ const oidcEnvSchema = z
 					.map((v) => v.trim())
 					.filter(Boolean)
 			: [],
+		additionalScopes: input.oidcAdditionalScopes,
+		rpInitiatedLogoutEnabled: input.oidcRpInitiatedLogoutEnabled,
 	}));
 
 @Service()

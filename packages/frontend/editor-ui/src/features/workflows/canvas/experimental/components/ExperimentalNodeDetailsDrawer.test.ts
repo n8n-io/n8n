@@ -14,6 +14,16 @@ import ExperimentalNodeDetailsDrawer from './ExperimentalNodeDetailsDrawer.vue';
 import { nextTick, shallowRef } from 'vue';
 import { fireEvent } from '@testing-library/vue';
 
+// Instantiates a store that derives the workflow id from the route. These tests run
+// without a router, so resolve the id directly.
+vi.mock('@/app/composables/useWorkflowId', async () => {
+	const { computed } = await import('vue');
+	return {
+		useWorkflowId: () => computed(() => ''),
+		useRouteWorkflowId: () => computed(() => ''),
+	};
+});
+
 vi.mock('@/app/stores/workflowDocument.store', async () => {
 	const actual = await vi.importActual('@/app/stores/workflowDocument.store');
 	return {
@@ -68,7 +78,7 @@ describe('ExperimentalNodeDetailsDrawer', () => {
 				description: '',
 			},
 		]);
-		ndvStore = useNDVStore();
+		ndvStore = useNDVStore(createWorkflowDocumentId(workflowsStore.workflowId));
 	});
 
 	it('should show updated parameter after closing NDV', async () => {
@@ -115,7 +125,7 @@ describe('ExperimentalNodeDetailsDrawer', () => {
 			expect(rendered.getByText('Delete 2 nodes')).toBeInTheDocument();
 		});
 
-		it('should emit contextMenuAction event when a button is pressed', async () => {
+		it('should emit canvasMenuAction event when a button is pressed', async () => {
 			const rendered = renderComponent({
 				pinia,
 				props: {
@@ -128,8 +138,8 @@ describe('ExperimentalNodeDetailsDrawer', () => {
 
 			await fireEvent.click(copyButton);
 
-			expect(rendered.emitted('contextMenuAction')).toBeTruthy();
-			expect(rendered.emitted('contextMenuAction')?.[0]).toEqual(['copy', ['node1', 'node2']]);
+			expect(rendered.emitted('canvasMenuAction')).toBeTruthy();
+			expect(rendered.emitted('canvasMenuAction')?.[0]).toEqual(['copy', ['node1', 'node2']]);
 		});
 	});
 });

@@ -1,5 +1,3 @@
-import { describe, it, expect } from '@jest/globals';
-
 import { buildSemanticGraph } from './semantic-graph';
 import type { WorkflowJSON } from '../types/base';
 
@@ -378,7 +376,7 @@ describe('semantic-graph', () => {
 					{
 						id: '3',
 						name: 'Tool',
-						type: '@n8n/n8n-nodes-langchain.toolSerpApi',
+						type: '@n8n/n8n-nodes-langchain.toolCalculator',
 						typeVersion: 1,
 						position: [-100, 100],
 					},

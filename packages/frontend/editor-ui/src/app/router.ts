@@ -6,30 +6,44 @@ import type {
 	RouteLocationNormalized,
 } from 'vue-router';
 import { createRouter, createWebHistory, isNavigationFailure, RouterView } from 'vue-router';
-import { generateNanoId } from '@n8n/utils';
+import { generateNanoId } from '@n8n/utils/generate-nano-id';
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useSSOStore } from '@/features/settings/sso/sso.store';
-import { EnterpriseEditionFeature, VIEWS, EDITABLE_CANVAS_VIEWS } from '@/app/constants';
-import { useTelemetry } from '@/app/composables/useTelemetry';
+import { EnterpriseEditionFeature, EDITABLE_CANVAS_VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { SERVICE_ACCOUNT_ROUTE_PATH } from '@/features/settings/users/users.constants';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { middleware } from '@/app/utils/rbac/middleware';
 import type { RouterMiddleware } from '@/app/types/router';
 import { initializeAuthenticatedFeatures, initializeCore } from '@/app/init';
 import { tryToParseNumber } from '@/app/utils/typesUtils';
+import { getSanitizedCurrentPath } from '@/app/utils/urlUtils';
 import { projectsRoutes } from '@/features/collaboration/projects/projects.routes';
-import { MfaRequiredError } from '@n8n/rest-api-client';
+import { MfaRequiredError, setUnauthorizedHandler } from '@n8n/rest-api-client';
+import { handleSessionExpired } from '@/app/utils/handleSessionExpired';
 import { useRecentResources } from '@/features/shared/commandBar/composables/useRecentResources';
-import { usePostHog } from '@/app/stores/posthog.store';
+import { usePostHog, waitForFeatureFlagsWithTimeout } from '@/app/stores/posthog.store';
 import { RESOURCE_CENTER_EXPERIMENT, TEMPLATE_SETUP_EXPERIENCE } from '@/app/constants/experiments';
 import { useDynamicCredentials } from '@/features/resolvers/composables/useDynamicCredentials';
-import { useEnvFeatureFlag } from '@/features/shared/envFeatureFlag/useEnvFeatureFlag';
 import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
-import { canMessageInstanceAi } from '@/features/ai/instanceAi/instanceAiPermissions';
+// Experiment cleanup (158_build_manually_by_default)
+import { resolveFirstLanding } from '@/experiments/buildManuallyByDefault/landing';
+// EOF Experiment cleanup
+import { PROMOTIONS_SETTINGS_VIEW } from '@n8n/frontend-module-promotions';
+import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
+import { useWorkflowReviewsFeature } from '@/features/workflow-reviews/composables/useWorkflowReviewsFeature';
+import {
+	canManageInstanceAi,
+	canMessageInstanceAi,
+} from '@/features/ai/instanceAi/instanceAiPermissions';
 
 const ChangePasswordView = async () =>
 	await import('@/features/core/auth/views/ChangePasswordView.vue');
+const ConfirmEmailChangeView = async () =>
+	await import('@/features/core/auth/views/ConfirmEmailChangeView.vue');
 const ErrorView = async () => await import('@/app/views/ErrorView.vue');
 const EntityNotFound = async () => await import('@/app/views/EntityNotFound.vue');
 const EntityUnAuthorised = async () => await import('@/app/views/EntityUnAuthorised.vue');
@@ -52,13 +66,11 @@ const SettingsPersonalView = async () =>
 	await import('@/features/core/auth/views/SettingsPersonalView.vue');
 const SettingsUsersView = async () =>
 	await import('@/features/settings/users/views/SettingsUsersView.vue');
+const SettingsServiceAccountView = async () =>
+	await import('@/features/settings/users/views/SettingsServiceAccountView.vue');
 const SettingsResolversView = async () => await import('@/features/resolvers/ResolversView.vue');
 const SettingsCommunityNodesView = async () =>
 	await import('@/features/settings/communityNodes/views/SettingsCommunityNodesView.vue');
-const SettingsApiView = async () =>
-	await import('@/features/settings/apiKeys/views/SettingsApiView.vue');
-const SettingsLogStreamingView = async () =>
-	await import('@/features/integrations/logStreaming.ee/views/SettingsLogStreamingView.vue');
 const SetupView = async () => await import('@/features/core/auth/views/SetupView.vue');
 const SigninView = async () => await import('@/features/core/auth/views/SigninView.vue');
 const SignupView = async () => await import('@/features/core/auth/views/SignupView.vue');
@@ -73,6 +85,8 @@ const TemplatesSearchView = async () =>
 const SettingsUsageAndPlan = async () =>
 	await import('@/features/settings/usage/views/SettingsUsageAndPlan.vue');
 const SettingsSso = async () => await import('@/features/settings/sso/views/SettingsSso.vue');
+const SettingsAuthentication = async () =>
+	await import('@/features/settings/sso/views/SettingsAuthenticationView.vue');
 const SettingsEncryptionKeys = async () =>
 	await import('@/features/settings/encryption-keys/views/SettingsEncryptionKeys.vue');
 const SignoutView = async () => await import('@/features/core/auth/views/SignoutView.vue');
@@ -98,10 +112,12 @@ const WorkerView = async () =>
 const WorkflowHistory = async () =>
 	await import('@/features/workflows/workflowHistory/views/WorkflowHistory.vue');
 const WorkflowOnboardingView = async () => await import('@/app/views/WorkflowOnboardingView.vue');
-const EvaluationsView = async () =>
-	await import('@/features/ai/evaluation.ee/views/EvaluationsView.vue');
+const EvaluationsListSwitcher = async () =>
+	await import('@/features/ai/evaluation.ee/views/EvaluationsListSwitcher.vue');
 const TestRunDetailView = async () =>
 	await import('@/features/ai/evaluation.ee/views/TestRunDetailView.vue');
+const CompareCollectionView = async () =>
+	await import('@/features/ai/evaluation.ee/views/CompareCollectionView.vue');
 const EvaluationRootView = async () =>
 	await import('@/features/ai/evaluation.ee/views/EvaluationsRootView.vue');
 const SettingsAIView = async () => await import('@/features/ai/assistant/views/SettingsAIView.vue');
@@ -112,6 +128,8 @@ const ResourceCenterView = async () =>
 
 const SecuritySettingsView = async () =>
 	await import('@/features/settings/security/SecuritySettings.vue');
+const WorkflowReviewInstanceSettingsView = async () =>
+	await import('@/features/settings/security/WorkflowReviewInstanceSettingsView.vue');
 
 import { MIGRATION_REPORT_TARGET_VERSION } from '@n8n/api-types';
 
@@ -132,21 +150,6 @@ function getTemplatesRedirect(defaultRedirect: VIEWS[keyof VIEWS]): { name: stri
 }
 
 const RESOURCE_CENTER_FLAG_WAIT_TIMEOUT = 2000;
-
-const waitForPendingFeatureFlags = async (posthogStore: ReturnType<typeof usePostHog>) => {
-	let timeoutId: number | undefined;
-
-	await Promise.race([
-		posthogStore.waitForFeatureFlags(),
-		new Promise<void>((resolve) => {
-			timeoutId = window.setTimeout(resolve, RESOURCE_CENTER_FLAG_WAIT_TIMEOUT);
-		}),
-	]);
-
-	if (timeoutId !== undefined) {
-		window.clearTimeout(timeoutId);
-	}
-};
 
 const allowResourceCenterRoute = (
 	posthogStore: ReturnType<typeof usePostHog>,
@@ -171,13 +174,18 @@ export const routes: RouteRecordRaw[] = [
 		// Required because vue-router resolves `redirect` before guards run, and we need
 		// stores populated by `initializeCore` to decide where to send the user.
 		component: { render: () => null },
-		beforeEnter: (_to, _from, next) => {
+		beforeEnter: async (_to, _from, next) => {
 			const settingsStore = useSettingsStore();
+			const instanceAiSettings = settingsStore.moduleSettings['instance-ai'];
 			if (
 				settingsStore.isModuleActive('instance-ai') &&
-				settingsStore.moduleSettings['instance-ai']?.enabled !== false &&
+				instanceAiSettings?.enabled !== false &&
+				(instanceAiSettings?.setupCompleted === true || canManageInstanceAi()) &&
 				canMessageInstanceAi()
 			) {
+				// Experiment cleanup (158_build_manually_by_default): restore the sync guard without this check.
+				if (await resolveFirstLanding('root')) return next({ name: VIEWS.NEW_WORKFLOW });
+				// EOF Experiment cleanup
 				return next({ name: INSTANCE_AI_VIEW });
 			}
 			next('/home/workflows');
@@ -313,14 +321,14 @@ export const routes: RouteRecordRaw[] = [
 				return;
 			}
 
-			if (!posthogStore.hasPendingFeatureFlags()) {
-				next({ name: VIEWS.HOMEPAGE });
-				return;
-			}
-
-			void waitForPendingFeatureFlags(posthogStore).then(() => {
-				allowResourceCenterRoute(posthogStore, next);
-			});
+			// `waitForFeatureFlagsWithTimeout` resolves immediately when nothing is
+			// pending, so re-checking the variant below still redirects right away
+			// for a user whose flags were already resolved as "off".
+			void waitForFeatureFlagsWithTimeout(posthogStore, RESOURCE_CENTER_FLAG_WAIT_TIMEOUT).then(
+				() => {
+					allowResourceCenterRoute(posthogStore, next);
+				},
+			);
 		},
 	},
 
@@ -389,13 +397,19 @@ export const routes: RouteRecordRaw[] = [
 			{
 				path: '',
 				name: VIEWS.EVALUATION_EDIT,
-				component: EvaluationsView,
+				component: EvaluationsListSwitcher,
 				props: true,
 			},
 			{
 				path: 'test-runs/:runId',
 				name: VIEWS.EVALUATION_RUNS_DETAIL,
 				component: TestRunDetailView,
+				props: true,
+			},
+			{
+				path: 'collections/:collectionId/compare',
+				name: VIEWS.EVALUATION_COLLECTION_COMPARE,
+				component: CompareCollectionView,
 				props: true,
 			},
 		],
@@ -545,6 +559,8 @@ export const routes: RouteRecordRaw[] = [
 		name: VIEWS.OAUTH_CONSENT,
 		component: OAuthConsentView,
 		meta: {
+			// Standalone authorization screen, rendered without the app sidebar.
+			layout: 'auth',
 			middleware: ['authenticated'],
 		},
 	},
@@ -579,6 +595,19 @@ export const routes: RouteRecordRaw[] = [
 		meta: {
 			layout: 'auth',
 			middleware: ['guest'],
+			telemetry: {
+				pageCategory: 'auth',
+			},
+		},
+	},
+	{
+		path: '/confirm-email-change',
+		name: VIEWS.CONFIRM_EMAIL_CHANGE,
+		component: ConfirmEmailChangeView,
+		// No auth middleware: the token authorizes the change, so the link works
+		// whether the user is signed in or not (the confirm endpoint is skipAuth).
+		meta: {
+			layout: 'auth',
 			telemetry: {
 				pageCategory: 'auth',
 			},
@@ -699,6 +728,34 @@ export const routes: RouteRecordRaw[] = [
 				},
 			},
 			{
+				path: 'security/workflow-reviews/project-requirements',
+				name: VIEWS.SECURITY_WORKFLOW_REVIEW_INSTANCE_SETTINGS,
+				component: WorkflowReviewInstanceSettingsView,
+				beforeEnter: () =>
+					useWorkflowReviewsFeature().isWorkflowReviewsEnabled.value || {
+						name: VIEWS.SECURITY_SETTINGS,
+					},
+				meta: {
+					middleware: ['authenticated', 'enterprise', 'rbac'],
+					middlewareOptions: {
+						enterprise: {
+							feature: EnterpriseEditionFeature.WorkflowReviews,
+						},
+						rbac: {
+							scope: ['securitySettings:manage'],
+						},
+					},
+					telemetry: {
+						pageCategory: 'settings',
+						getProperties() {
+							return {
+								feature: 'security',
+							};
+						},
+					},
+				},
+			},
+			{
 				path: 'users',
 				name: VIEWS.USERS_SETTINGS,
 				component: SettingsUsersView,
@@ -720,6 +777,30 @@ export const routes: RouteRecordRaw[] = [
 				},
 			},
 			{
+				// See SERVICE_ACCOUNT_ROUTE_PARAM for why the parameter is not `:id`.
+				path: SERVICE_ACCOUNT_ROUTE_PATH,
+				name: VIEWS.SERVICE_ACCOUNT_SETTINGS,
+				component: SettingsServiceAccountView,
+				meta: {
+					middleware: ['authenticated', 'rbac', 'custom'],
+					middlewareOptions: {
+						rbac: {
+							scope: 'serviceAccount:read',
+						},
+						// The page shows only with the service accounts feature flag.
+						custom: () => useSettingsStore().isServiceAccountsEnabled,
+					},
+					telemetry: {
+						pageCategory: 'settings',
+						getProperties() {
+							return {
+								feature: 'service-accounts',
+							};
+						},
+					},
+				},
+			},
+			{
 				path: 'ai',
 				name: VIEWS.AI_SETTINGS,
 				component: SettingsAIView,
@@ -731,7 +812,7 @@ export const routes: RouteRecordRaw[] = [
 						},
 						custom: () => {
 							const settingsStore = useSettingsStore();
-							return settingsStore.isAiAssistantEnabled || settingsStore.isAskAiEnabled;
+							return settingsStore.isAiAssistantOrBuilderEnabled;
 						},
 					},
 					telemetry: {
@@ -745,7 +826,13 @@ export const routes: RouteRecordRaw[] = [
 				},
 			},
 			{
+				// Old path from before the feature was renamed to Gateway credits;
+				// redirect old deep links to the renamed route.
 				path: 'n8n-connect',
+				redirect: () => ({ name: VIEWS.AI_GATEWAY_SETTINGS }),
+			},
+			{
+				path: 'gateway-credits',
 				name: VIEWS.AI_GATEWAY_SETTINGS,
 				component: SettingsAiGatewayView,
 				meta: {
@@ -753,7 +840,7 @@ export const routes: RouteRecordRaw[] = [
 					middlewareOptions: {
 						custom: () => {
 							const settingsStore = useSettingsStore();
-							return settingsStore.isAiGatewayEnabled;
+							return settingsStore.isAiGatewayEnabled && !settingsStore.isAiGatewayCloudUbbEnabled;
 						},
 					},
 					telemetry: {
@@ -799,90 +886,11 @@ export const routes: RouteRecordRaw[] = [
 				},
 			},
 			{
-				path: 'project-roles/view/:roleSlug',
-				name: VIEWS.PROJECT_ROLE_VIEW,
-				component: async () => await import('@/features/project-roles/ProjectRoleView.vue'),
-				props: true,
-				meta: {
-					middleware: ['authenticated', 'enterprise'],
-					middlewareOptions: {
-						enterprise: {
-							feature: EnterpriseEditionFeature.CustomRoles,
-						},
-					},
-					telemetry: {
-						pageCategory: 'settings',
-						getProperties() {
-							return {
-								feature: 'project-roles',
-							};
-						},
-					},
-				},
-			},
-			{
-				path: 'project-roles',
-				component: RouterView,
-				children: [
-					{
-						path: '',
-						name: VIEWS.PROJECT_ROLES_SETTINGS,
-						component: async () => await import('@/features/project-roles/ProjectRolesView.vue'),
-					},
-					{
-						path: 'new',
-						name: VIEWS.PROJECT_NEW_ROLE,
-						component: async () => await import('@/features/project-roles/ProjectRoleView.vue'),
-					},
-					{
-						path: 'edit/:roleSlug',
-						name: VIEWS.PROJECT_ROLE_SETTINGS,
-						component: async () => await import('@/features/project-roles/ProjectRoleView.vue'),
-						props: true,
-					},
-				],
-				meta: {
-					middleware: ['authenticated', 'rbac'],
-					middlewareOptions: {
-						rbac: {
-							scope: ['role:manage'],
-						},
-					},
-					telemetry: {
-						pageCategory: 'settings',
-						getProperties() {
-							return {
-								feature: 'project-roles',
-							};
-						},
-					},
-				},
-			},
-			{
-				path: 'api',
-				name: VIEWS.API_SETTINGS,
-				component: SettingsApiView,
-				meta: {
-					middleware: ['authenticated', 'rbac'],
-					middlewareOptions: {
-						rbac: {
-							scope: ['apiKey:manage'],
-						},
-					},
-					telemetry: {
-						pageCategory: 'settings',
-						getProperties() {
-							return {
-								feature: 'api',
-							};
-						},
-					},
-				},
-			},
-			{
 				path: 'environments',
 				name: VIEWS.SOURCE_CONTROL,
 				component: SettingsSourceControl,
+				beforeEnter: () =>
+					!usePromotionsEnabled().isEnabled.value || { name: PROMOTIONS_SETTINGS_VIEW },
 				meta: {
 					middleware: ['authenticated', 'rbac'],
 					middlewareOptions: {
@@ -922,25 +930,76 @@ export const routes: RouteRecordRaw[] = [
 				},
 			},
 			{
+				// SSO and LDAP are children of the Authentication overview so its sidebar link
+				// stays active while a method is open. The old flat paths redirect below.
+				path: 'authentication',
+				component: RouterView,
+				children: [
+					{
+						path: '',
+						name: VIEWS.AUTHENTICATION_SETTINGS,
+						component: SettingsAuthentication,
+						meta: {
+							middleware: ['authenticated', 'rbac'],
+							middlewareOptions: {
+								rbac: {
+									// Managing any one sign-in method is enough to see the overview.
+									scope: ['saml:manage', 'ldap:manage'],
+								},
+							},
+							telemetry: {
+								pageCategory: 'settings',
+								getProperties() {
+									return {
+										feature: 'authentication',
+									};
+								},
+							},
+						},
+					},
+					{
+						path: 'sso',
+						name: VIEWS.SSO_SETTINGS,
+						component: SettingsSso,
+						meta: {
+							middleware: ['authenticated', 'rbac'],
+							middlewareOptions: {
+								rbac: {
+									scope: 'saml:manage',
+								},
+							},
+							telemetry: {
+								pageCategory: 'settings',
+								getProperties() {
+									return {
+										feature: 'sso',
+									};
+								},
+							},
+						},
+					},
+					{
+						path: 'ldap',
+						name: VIEWS.LDAP_SETTINGS,
+						component: SettingsLdapView,
+						meta: {
+							middleware: ['authenticated', 'rbac'],
+							middlewareOptions: {
+								rbac: {
+									scope: 'ldap:manage',
+								},
+							},
+						},
+					},
+				],
+			},
+			{
 				path: 'sso',
-				name: VIEWS.SSO_SETTINGS,
-				component: SettingsSso,
-				meta: {
-					middleware: ['authenticated', 'rbac'],
-					middlewareOptions: {
-						rbac: {
-							scope: 'saml:manage',
-						},
-					},
-					telemetry: {
-						pageCategory: 'settings',
-						getProperties() {
-							return {
-								feature: 'sso',
-							};
-						},
-					},
-				},
+				redirect: { name: VIEWS.SSO_SETTINGS },
+			},
+			{
+				path: 'ldap',
+				redirect: { name: VIEWS.LDAP_SETTINGS },
 			},
 			{
 				path: 'encryption-keys',
@@ -953,8 +1012,10 @@ export const routes: RouteRecordRaw[] = [
 							scope: 'encryptionKey:manage',
 						},
 						custom: () => {
-							const { check } = useEnvFeatureFlag();
-							return check.value('ENCRYPTION_KEY_ROTATION');
+							const settingsStore = useSettingsStore();
+							return (
+								settingsStore.moduleSettings['encryption-key-manager']?.rotationEnabled === true
+							);
 						},
 					},
 					telemetry: {
@@ -964,22 +1025,6 @@ export const routes: RouteRecordRaw[] = [
 								feature: 'encryption-keys',
 							};
 						},
-					},
-				},
-			},
-			{
-				path: 'log-streaming',
-				name: VIEWS.LOG_STREAMING_SETTINGS,
-				component: SettingsLogStreamingView,
-				meta: {
-					middleware: ['authenticated', 'rbac'],
-					middlewareOptions: {
-						rbac: {
-							scope: 'logStreaming:manage',
-						},
-					},
-					telemetry: {
-						pageCategory: 'settings',
 					},
 				},
 			},
@@ -1013,19 +1058,6 @@ export const routes: RouteRecordRaw[] = [
 					},
 					telemetry: {
 						pageCategory: 'settings',
-					},
-				},
-			},
-			{
-				path: 'ldap',
-				name: VIEWS.LDAP_SETTINGS,
-				component: SettingsLdapView,
-				meta: {
-					middleware: ['authenticated', 'rbac'],
-					middlewareOptions: {
-						rbac: {
-							scope: 'ldap:manage',
-						},
 					},
 				},
 			},
@@ -1107,16 +1139,28 @@ const router = createRouter({
 	routes: routes.map(withCanvasReadOnlyMeta),
 });
 
+setUnauthorizedHandler((baseURL) => {
+	void handleSessionExpired(router, baseURL);
+});
+
 router.beforeEach(async (to: RouteLocationNormalized, from, next) => {
 	try {
-		/**
-		 * Initialize application core
-		 * This step executes before first route is loaded and is required for permission checks
-		 */
+		try {
+			/**
+			 * Initialize application core
+			 * This step executes before first route is loaded and is required for permission checks
+			 */
 
-		await initializeCore();
-		// Pass undefined for first param to use default
-		await initializeAuthenticatedFeatures(undefined, to.name as string);
+			await initializeCore();
+			// Pass undefined for first param to use default
+			await initializeAuthenticatedFeatures(undefined, to.name as string);
+		} catch (error) {
+			if (error instanceof MfaRequiredError) {
+				throw error; // let the outer catch's MFA redirect handle it
+			}
+			// Swallowed so the permission checks below still run on whatever state did initialize.
+			console.error(error);
+		}
 
 		/**
 		 * Redirect to setup page. User should be redirected to this only once
@@ -1165,9 +1209,16 @@ router.beforeEach(async (to: RouteLocationNormalized, from, next) => {
 		}
 		if (isNavigationFailure(failure)) {
 			console.log(failure);
-		} else {
-			console.error(failure);
+			return;
 		}
+
+		// Resolve the guard instead of leaving it hanging, but don't authorize `to`
+		// without its permission check having completed: redirect to sign-in.
+		console.error(failure);
+		return next({
+			name: VIEWS.SIGNIN,
+			query: { redirect: encodeURIComponent(getSanitizedCurrentPath(to)) },
+		});
 	}
 });
 

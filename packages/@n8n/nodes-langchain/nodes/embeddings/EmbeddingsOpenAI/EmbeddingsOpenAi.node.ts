@@ -11,16 +11,28 @@ import {
 } from 'n8n-workflow';
 import type { ClientOptions } from 'openai';
 
-import { checkDomainRestrictions } from '@utils/checkDomainRestrictions';
-import { mergeCustomHeaders } from '@utils/helpers';
-import { getProxyAgent, logWrapper, getConnectionHintNoticeField } from '@n8n/ai-utilities';
+import { mergeCustomHeaders, getRequiredApiKey } from '@utils/helpers';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	organizationHeaders,
+	withoutHostEnvHeaders,
+} from '@utils/host-env-guard';
+
+import { assertOpenAiCredentialAllowsUrl } from '../../vendors/OpenAi/helpers/credentials';
+import {
+	getProxyAgent,
+	aiClientFetch,
+	logWrapper,
+	getConnectionHintNoticeField,
+} from '@n8n/ai-utilities';
 
 const modelParameter: INodeProperties = {
 	displayName: 'Model',
 	name: 'model',
 	type: 'options',
 	description:
-		'The model which will generate the embeddings. <a href="https://platform.openai.com/docs/models/overview">Learn more</a>.',
+		'The model which will generate the embeddings. <a href="https://developers.openai.com/api/docs/models">Learn more</a>.',
 	typeOptions: {
 		loadOptions: {
 			routing: {
@@ -249,27 +261,41 @@ export class EmbeddingsOpenAi implements INodeType {
 		const { openAiDefaultHeaders: defaultHeaders } = Container.get(AiConfig);
 
 		const configuration: ClientOptions = {
+			fetch: aiClientFetch,
 			defaultHeaders,
+			...getOpenAiClientIdentity(credentials.organizationId),
 		};
 		if (options.baseURL) {
-			checkDomainRestrictions(this, credentials, options.baseURL);
+			assertOpenAiCredentialAllowsUrl(this.getNode(), credentials, options.baseURL);
 			configuration.baseURL = options.baseURL;
 		} else if (credentials.url) {
 			configuration.baseURL = credentials.url as string;
+		} else {
+			configuration.baseURL = 'https://api.openai.com/v1';
 		}
 
 		configuration.fetchOptions = {
-			dispatcher: getProxyAgent(configuration.baseURL ?? 'https://api.openai.com/v1', {}),
+			dispatcher: getProxyAgent(
+				configuration.baseURL ?? 'https://api.openai.com/v1',
+				{},
+				this.helpers.getSecureEgressFilter(),
+			),
 		};
 
-		configuration.defaultHeaders = mergeCustomHeaders(
+		const mergedHeaders = mergeCustomHeaders(
 			credentials,
 			(configuration.defaultHeaders ?? {}) as Record<string, string>,
 		);
+		configuration.defaultHeaders = mergedHeaders;
+		configuration.fetch = withoutHostEnvHeaders(aiClientFetch, {
+			...bearerAuthHeaders(credentials.apiKey),
+			...organizationHeaders(credentials.organizationId),
+			...mergedHeaders,
+		});
 
 		const embeddings = new OpenAIEmbeddings({
 			model: this.getNodeParameter('model', itemIndex, 'text-embedding-3-small') as string,
-			apiKey: credentials.apiKey as string,
+			apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
 			...options,
 			configuration,
 		});

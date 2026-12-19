@@ -1,5 +1,5 @@
 import { expect, type MatcherState } from 'vitest';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 expect.extend({
 	toMatchZod(this: MatcherState, actual: z.ZodTypeAny, expected: z.ZodTypeAny) {
@@ -15,3 +15,9 @@ expect.extend({
 		};
 	},
 });
+
+declare module 'vitest' {
+	interface Matchers<R, T> {
+		toMatchZod(expected: z.ZodTypeAny): R;
+	}
+}

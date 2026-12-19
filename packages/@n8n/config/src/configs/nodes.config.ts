@@ -1,3 +1,5 @@
+import { z } from 'zod/v4';
+
 import { Config, Env } from '../decorators';
 
 function isStringArray(input: unknown): input is string[] {
@@ -29,11 +31,20 @@ export class NodesConfig {
 	/**
 	 * Node types to exclude from loading. Default excludes `ExecuteCommand` and `LocalFileTrigger` for security.
 	 * Set to an empty array to allow all node types.
+	 * Generated tool variants are accepted too. The base node stays available.
 	 *
-	 * @example '["n8n-nodes-base.hackerNews"]'
+	 * @example '["n8n-nodes-base.hackerNews", "n8n-nodes-base.dateTimeTool"]'
 	 */
 	@Env('NODES_EXCLUDE')
 	exclude: JsonStringArray = ['n8n-nodes-base.executeCommand', 'n8n-nodes-base.localFileTrigger'];
+
+	/**
+	 * Node types that stay available when a hardening rule disables or blocks them, as a JSON
+	 * array, for example `["n8n-nodes-base.git"]`. The node's tool variants stay available too.
+	 * Restart n8n after you change it.
+	 */
+	@Env('N8N_OVERRIDE_SOFT_EXCLUDE')
+	overrideSoftExclude: JsonStringArray = [];
 
 	/** Node type name used as the default error trigger when workflow execution fails. */
 	@Env('NODES_ERROR_TRIGGER_TYPE')
@@ -42,4 +53,18 @@ export class NodesConfig {
 	/** Whether to enable Python execution on the Code node. */
 	@Env('N8N_PYTHON_ENABLED')
 	pythonEnabled: boolean = true;
+
+	/** Memory limit in MB for the Merge node's SQL sandbox. */
+	@Env('NODES_MERGE_SQL_SANDBOX_MEMORY_LIMIT_MB', z.coerce.number().int().positive())
+	mergeSqlSandboxMemoryLimitMb: number = 64;
+
+	/**
+	 * Refuse deprecated nodes. Saving or importing a workflow fails if it adds or
+	 * changes one. A sub-workflow from inline JSON, a URL or a file, or a single
+	 * node run by n8n Assistant, fails if it contains one. Saved workflows that
+	 * already contain deprecated nodes keep running. Set to `false` to turn this
+	 * off, for example to import older backups.
+	 */
+	@Env('N8N_DEPRECATED_NODES_BLOCK')
+	blockDeprecated: boolean = true;
 }

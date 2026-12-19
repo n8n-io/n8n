@@ -1,4 +1,5 @@
 import type { JSONSchema7, JSONSchema7Definition } from 'json-schema';
+import type { z } from 'zod';
 
 /**
  * Convert a JSON Schema object to a compact human-readable text representation.
@@ -16,6 +17,18 @@ import type { JSONSchema7, JSONSchema7Definition } from 'json-schema';
  */
 export function jsonSchemaToCompactText(schema: JSONSchema7, indent = 0): string {
 	return serializeSchema(schema, '', false, indent).join('\n');
+}
+
+/** Converts a zod schema to JSON Schema and renders it as compact text. */
+export function zodSchemaToCompactText(schema: z.ZodType): string {
+	// The input side keeps defaulted fields optional and accepts transforms, as zod 3 did.
+	const jsonSchema = schema.toJSONSchema({
+		target: 'draft-07',
+		io: 'input',
+		unrepresentable: 'any',
+	});
+	// zod's JSON Schema type and `JSONSchema7` describe the same document.
+	return jsonSchemaToCompactText(jsonSchema as JSONSchema7);
 }
 
 // ---------------------------------------------------------------------------
@@ -198,8 +211,9 @@ function serializeLeaf(
 	const requiredSuffix = optional ? '' : ' (required)';
 	const defaultSuffix =
 		schema.default !== undefined ? ` (default: ${JSON.stringify(schema.default)})` : '';
+	const descriptionSuffix = schema.description ? ` — ${schema.description}` : '';
 	return [
-		`${pad(level)}${fieldPrefix(fieldName, optional)}${typeLabel(schema)}${requiredSuffix}${defaultSuffix}`,
+		`${pad(level)}${fieldPrefix(fieldName, optional)}${typeLabel(schema)}${requiredSuffix}${defaultSuffix}${descriptionSuffix}`,
 	];
 }
 
@@ -295,14 +309,18 @@ function serializeUnion(
 ): string[] {
 	if (!fieldName) return [];
 
-	const objectBranches = (schema.anyOf ?? schema.oneOf ?? []).filter(
+	const branches = (schema.anyOf ?? schema.oneOf ?? []).filter(
 		(b): b is JSONSchema7 => typeof b === 'object' && b !== null,
 	);
+	if (!isObjectUnion(branches)) return serializeLeaf(schema, fieldName, optional, level);
+
+	const objectBranches = branches;
 	const discriminator = detectDiscriminator(objectBranches);
 	const requiredSuffix = optional ? '' : ' (required)';
 	const defaultSuffix =
 		schema.default !== undefined ? ` (default: ${JSON.stringify(schema.default)})` : '';
-	const header = `${pad(level)}${fieldPrefix(fieldName, optional)}one of <discriminated by "${discriminator ?? 'type'}">${requiredSuffix}${defaultSuffix}`;
+	const descriptionSuffix = schema.description ? ` — ${schema.description}` : '';
+	const header = `${pad(level)}${fieldPrefix(fieldName, optional)}one of <discriminated by "${discriminator ?? 'type'}">${requiredSuffix}${defaultSuffix}${descriptionSuffix}`;
 
 	const branchLines = objectBranches.map((branch) => {
 		const constProp = discriminator ? getConstValue(branch.properties?.[discriminator]) : undefined;
@@ -313,6 +331,18 @@ function serializeUnion(
 	});
 
 	return [header, ...branchLines];
+}
+
+function isObjectUnion(branches: JSONSchema7[]): boolean {
+	return (
+		branches.length > 0 &&
+		branches.every(
+			(branch) =>
+				branch.type === 'object' ||
+				branch.properties !== undefined ||
+				branch.additionalProperties !== undefined,
+		)
+	);
 }
 
 /**

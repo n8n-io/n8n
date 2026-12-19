@@ -37,7 +37,6 @@ const versionDescription: INodeTypeDescription = {
 	description: 'Provide cryptographic utilities',
 	defaults: {
 		name: 'Crypto',
-		color: '#408000',
 	},
 	usableAsTool: true,
 	inputs: [NodeConnectionTypes.Main],
@@ -115,6 +114,10 @@ const versionDescription: INodeTypeDescription = {
 				{
 					name: 'MD5',
 					value: 'MD5',
+				},
+				{
+					name: 'SHA1',
+					value: 'SHA1',
 				},
 				{
 					name: 'SHA256',
@@ -207,6 +210,10 @@ const versionDescription: INodeTypeDescription = {
 				{
 					name: 'MD5',
 					value: 'MD5',
+				},
+				{
+					name: 'SHA1',
+					value: 'SHA1',
 				},
 				{
 					name: 'SHA256',

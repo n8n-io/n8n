@@ -2,18 +2,46 @@ name: 'CI: Pull Requests (Build, Test, Lint)'
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
+  # Skip all CI on upper-stack draft PRs (draft targeting a non-trunk/non-release branch)
+  # unless opted in with `run-ci`. Runs automatically when promoted to master or marked ready.
+  pr-policy:
+    if: >-
+      !(github.event_name == 'pull_request' &&
+        github.event.pull_request.draft == true &&
+        !contains(github.event.pull_request.labels.*.name, 'run-ci') &&
+        github.event.pull_request.base.ref != 'master' &&
+        github.event.pull_request.base.ref != '3.x' &&
+        github.event.pull_request.base.ref != '1.x' &&
+        github.event.pull_request.base.ref != '2.x' &&
+        !startsWith(github.event.pull_request.base.ref, 'release/') &&
+        !startsWith(github.event.pull_request.base.ref, 'release-candidate/') &&
+        !startsWith(github.event.pull_request.base.ref, 'bundle/'))
+    uses: ./.github/workflows/ci-pr-policy-reusable.yml
+
   install-and-build:
     name: Install & Build
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-2vcpu-ubuntu-2204' }}
+    needs: pr-policy
+    if: needs.pr-policy.result == 'success' && needs.pr-policy.outputs.skip-ci != 'true'
+    runs-on: blacksmith-8vcpu-bmi-n8n
+    # find-last-green-commit.mjs reads the workflow runs, PR commits, and ready_for_review events.
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      pull-requests: read
     env:
-      NODE_OPTIONS: '--max-old-space-size=6144'
+      NODE_OPTIONS: '--max-old-space-size=7168'
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       QA_METRICS_WEBHOOK_URL: ${{ secrets.QA_METRICS_WEBHOOK_URL }}
       QA_METRICS_WEBHOOK_USER: ${{ secrets.QA_METRICS_WEBHOOK_USER }}
@@ -21,153 +49,229 @@ jobs:
     outputs:
       ci: ${{ fromJSON(steps.ci-filter.outputs.results).ci == true }}
       unit: ${{ fromJSON(steps.ci-filter.outputs.results).unit == true }}
+      packaging: ${{ fromJSON(steps.ci-filter.outputs.results).packaging == true }}
       e2e: ${{ fromJSON(steps.ci-filter.outputs.results).e2e == true }}
+      prepare_docker: ${{ fromJSON(steps.ci-filter.outputs.results)['prepare-docker'] == true }}
       dev_server_smoke: ${{ fromJSON(steps.ci-filter.outputs.results)['dev-server-smoke'] == true }}
+      frontend_declarations: ${{ fromJSON(steps.ci-filter.outputs.results)['frontend-declarations'] == true }}
       workflows: ${{ fromJSON(steps.ci-filter.outputs.results).workflows == true }}
       workflow_scripts: ${{ fromJSON(steps.ci-filter.outputs.results)['workflow-scripts'] == true }}
+      sbom: ${{ fromJSON(steps.ci-filter.outputs.results).sbom == true }}
       db: ${{ fromJSON(steps.ci-filter.outputs.results).db == true }}
-      performance: ${{ fromJSON(steps.ci-filter.outputs.results).performance == true }}
+      db_migrations: ${{ fromJSON(steps.ci-filter.outputs.results)['db-migrations'] == true }}
       e2e_performance: ${{ fromJSON(steps.ci-filter.outputs.results)['e2e-performance'] == true }}
+      engine_e2e: ${{ fromJSON(steps.ci-filter.outputs.results)['engine-e2e'] == true }}
+      engine_parity: ${{ fromJSON(steps.ci-filter.outputs.results)['engine-parity'] == true }}
       instance_ai_workflow_eval: ${{ fromJSON(steps.ci-filter.outputs.results)['instance-ai-workflow-eval'] == true }}
+      visual: ${{ fromJSON(steps.ci-filter.outputs.results).visual == true }}
       commit_sha: ${{ steps.commit-sha.outputs.sha }}
-      merge_base: ${{ steps.ci-filter.outputs.merge-base }}
-      matrix: ${{ steps.generate-matrix.outputs.matrix }}
-      skip_tests: ${{ steps.generate-matrix.outputs.skip-tests }}
+      affected_base: ${{ steps.affected-base.outputs.sha }}
+      affected_head: ${{ steps.affected-base.outputs.head }}
+      typecheck_filters: ${{ steps.typecheck-scope.outputs.filters }}
+      lockfile_base: ${{ steps.affected-base.outputs.lockfile-base }}
+      # The merge base, or the last green commit when this run tests only the newer commits.
+      diff_base: ${{ steps.ci-filter.outputs.diff-base }}
+      db_test_matrix: ${{ steps.generate-db-test-matrix.outputs.db_test_matrix }}
+      affected_packages: ${{ steps.affected-packages.outputs.list }}
+      lockfile_impact: ${{ steps.affected-packages.outputs.lockfile-impact }}
+      changed_files: ${{ steps.ci-filter.outputs.changed-files }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           # Use merge_group SHA when in merge queue, otherwise PR merge ref
           ref: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || format('refs/pull/{0}/merge', github.event.pull_request.number) }}
+          # Include recent history so the PR filter can reuse the checkout.
+          fetch-depth: 200
 
       - name: Capture commit SHA for cache consistency
         id: commit-sha
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+      # Finds the newest PR commit that passed this workflow, so that ci-filter tests
+      # only the newer commits. The merge queue tests the whole PR on the latest master.
+      - name: Find last green commit
+        id: last-green
+        if: github.event_name == 'pull_request' && github.event.action == 'synchronize'
+        continue-on-error: true
+        uses: ./.github/actions/run-workflow-script
+        with:
+          script: .github/scripts/find-last-green-commit.mjs
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Check for relevant changes
-        uses: ./.github/actions/ci-filter
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         id: ci-filter
         with:
           mode: filter
-          filters: |
-            ci:
-              **
-              !packages/@n8n/task-runner-python/**
-              !.github/**
-            unit:
-              **
-              !packages/@n8n/task-runner-python/**
-              !packages/testing/playwright/**
-              !.github/**
-            e2e:
-              .github/workflows/test-e2e-*.yml
-              .github/workflows/prepare-docker-reusable.yml
-              .github/actions/build-n8n-docker/**
-              .github/actions/load-n8n-docker/**
-              packages/testing/playwright/**
-              packages/testing/containers/**
-            dev-server-smoke:
-              packages/frontend/editor-ui/vite.config.mts
-              pnpm-workspace.yaml
-              packages/@n8n/*/package.json
-              packages/testing/playwright/tests/dev-server-smoke/**
-              packages/testing/playwright/playwright.config.ts
-              packages/testing/playwright/playwright-projects.ts
-              packages/testing/playwright/package.json
-              .github/workflows/test-dev-server-smoke-reusable.yml
-            workflows: .github/**
-            workflow-scripts: .github/scripts/**
-            performance:
-              packages/testing/performance/**
-              packages/workflow/src/**
-              packages/@n8n/expression-runtime/src/**
-              .github/workflows/test-bench-reusable.yml
-            e2e-performance:
-              packages/testing/playwright/tests/performance/**
-              packages/testing/playwright/utils/performance-helper.ts
-              packages/testing/containers/**
-              .github/workflows/test-e2e-performance-reusable.yml
-            instance-ai-workflow-eval:
-              packages/@n8n/instance-ai/src/**
-              packages/@n8n/instance-ai/evaluations/**
-              packages/cli/src/modules/instance-ai/**
-              packages/core/src/execution-engine/eval-mock-helpers.ts
-              .github/workflows/test-evals-instance-ai*.yml
-              .github/workflows/test-evals-discovery.yml
-            db:
-              packages/cli/src/databases/**
-              packages/cli/src/modules/*/database/**
-              packages/cli/src/modules/**/*.entity.ts
-              packages/cli/src/modules/**/*.repository.ts
-              packages/cli/test/integration/**
-              packages/cli/test/migration/**
-              packages/cli/test/shared/db/**
-              packages/@n8n/db/**
-              packages/cli/**/__tests__/**
-              packages/testing/containers/services/postgres.ts
-              .github/workflows/test-db-reusable.yml
+          config: .github/ci-filters/pull-requests.yml
+          incremental-base: ${{ steps.last-green.outputs.result }}
+
+      # Lint and typecheck compare these two commits. A merge group uses `diff-base`
+      # (the merge base with the target branch) so queued entries check the whole
+      # stack rather than only the delta from the previous queue entry.
+      - name: Resolve affected base
+        id: affected-base
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INCREMENTAL: ${{ steps.ci-filter.outputs.incremental }}
+          DIFF_BASE: ${{ steps.ci-filter.outputs.diff-base }}
+        run: node .github/scripts/resolve-affected-base.mjs
+
+      - name: Report incremental scope
+        if: steps.ci-filter.outputs.incremental == 'true'
+        env:
+          DIFF_BASE: ${{ steps.ci-filter.outputs.diff-base }}
+        run: |
+          {
+            echo "This run tests only the changes after $DIFF_BASE, the last commit of this PR that passed CI."
+            echo "To test the whole PR, add the \`force-full-ci\` label and re-run all jobs."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup and Build
-        if: fromJSON(steps.ci-filter.outputs.results).ci || fromJSON(steps.ci-filter.outputs.results).e2e
+        if: fromJSON(steps.ci-filter.outputs.results).ci || fromJSON(steps.ci-filter.outputs.results).unit || fromJSON(steps.ci-filter.outputs.results).e2e
         uses: ./.github/actions/setup-nodejs
         with:
-          build-command: ${{ fromJSON(steps.ci-filter.outputs.results).ci && 'pnpm build' || 'pnpm turbo run build --filter=@n8n/playwright-janitor' }}
+          build-command: ${{ fromJSON(steps.ci-filter.outputs.results).ci && 'pnpm build' || 'pnpm turbo run build build:test-tooling --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...' }}
 
-      - name: Run format check
+      - name: Report build critical path
         if: fromJSON(steps.ci-filter.outputs.results).ci
-        run: pnpm format:check
+        run: node scripts/turbo-critical-path.mjs >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Generate shard matrix
-        id: generate-matrix
-        if: fromJSON(steps.ci-filter.outputs.results).ci || fromJSON(steps.ci-filter.outputs.results).e2e
+      # Use the checkout that already has the Git history for --affected.
+      - name: Select packages to typecheck
+        id: typecheck-scope
+        if: fromJSON(steps.ci-filter.outputs.results).ci
+        shell: bash
+        env:
+          TURBO_SCM_BASE: ${{ steps.affected-base.outputs.sha }}
+          TURBO_SCM_HEAD: ${{ steps.affected-base.outputs.head || 'HEAD' }}
+        run: |
+          # Turbo can fail to write a large JSON plan directly to a pipe on Linux.
+          plan="$RUNNER_TEMP/typecheck-plan.json"
+          pnpm turbo run typecheck ${TURBO_SCM_BASE:+--affected} --dry=json > "$plan"
+          jq -er '[.tasks[] | select(.task == "typecheck" and .command != "<NONEXISTENT>")
+            | "--filter=" + .package] | "filters=" + join(" ")' "$plan" >> "$GITHUB_OUTPUT"
+
+      # Generated here because a reusable workflow cannot resolve its own matrix.
+      # PRs and the merge queue run SQLite plus the primary Postgres leg.
+      # CLI_INTEGRATION_RUNS must match `fullCliIntegration` of unit-test: when that
+      # job runs the SQLite suite in full, the DB matrix drops its duplicate run.
+      - name: Generate DB test matrix
+        id: generate-db-test-matrix
+        if: fromJSON(steps.ci-filter.outputs.results).db
+        env:
+          DB_MATRIX_SCOPE: ${{ github.event_name == 'merge_group' && 'queue' || 'pr' }}
+          CLI_INTEGRATION_RUNS: ${{ fromJSON(steps.ci-filter.outputs.results).unit }}
+        run: echo "db_test_matrix=$(node .github/scripts/db-test-matrix.mjs --scope="$DB_MATRIX_SCOPE" --cli-integration-runs="$CLI_INTEGRATION_RUNS")" >> "$GITHUB_OUTPUT"
+
+      - name: Compute affected packages
+        id: affected-packages
+        if: fromJSON(steps.ci-filter.outputs.results).unit
         env:
           CHANGED_FILES: ${{ steps.ci-filter.outputs.changed-files }}
-          MERGE_BASE: ${{ steps.ci-filter.outputs.merge-base }}
+          MERGE_BASE: ${{ steps.ci-filter.outputs.diff-base }}
         run: |
-          FILES_CSV=$(echo "$CHANGED_FILES" | tr '\n' ',' | sed 's/,$//')
-          MATRIX=$(node packages/testing/playwright/scripts/distribute-tests.mjs --matrix 16 --orchestrate --impact "--files=$FILES_CSV" "--base=$MERGE_BASE")
-          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
-          echo "skip-tests=$(node -e "process.stdout.write(JSON.parse(process.argv[1])[0]?.skip === true ? 'true' : 'false')" "$MATRIX")" >> "$GITHUB_OUTPUT"
+          JANITOR=packages/quality/testing/janitor/dist/cli.js
+          LOCKFILE_IMPACT=$(node "$JANITOR" lockfile-impact "--base=$MERGE_BASE" || echo ALL)
+          echo "Lockfile impact: $LOCKFILE_IMPACT"
+          echo "lockfile-impact=$LOCKFILE_IMPACT" >> "$GITHUB_OUTPUT"
+          PACKAGES=$(LOCKFILE_IMPACTED_PACKAGES="$LOCKFILE_IMPACT" node "$JANITOR" affected-packages | tr '\n' ' ' | sed 's/ *$//')
+          echo "Affected packages: $PACKAGES"
+          echo "list=$PACKAGES" >> "$GITHUB_OUTPUT"
 
+  format-check:
+    name: Format check
+    needs: pr-policy
+    if: needs.pr-policy.result == 'success' && needs.pr-policy.outputs.skip-ci != 'true'
+    runs-on: blacksmith-2vcpu-bmi-n8n
+    permissions:
+      contents: read
+    steps:
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+        with:
+          ref: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || format('refs/pull/{0}/merge', github.event.pull_request.number) }}
+
+      - name: Install format tools
+        uses: ./.github/actions/setup-nodejs
+        with:
+          # The setup action splits this input on spaces. Quotes would become part of the selectors.
+          install-command: >-
+            pnpm install --frozen-lockfile --ignore-scripts
+            --filter .>turbo
+            --filter .>@biomejs/biome
+            --filter .>prettier
+            --filter .>yaml
+          build-command: ''
+          # Use a separate store cache when the list of tools changes.
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            package.json
+            .github/workflows/ci-pull-requests.yml
+
+      - name: Check dependency policy
+        run: pnpm check:dependencies
+
+      - name: Run format check
+        run: pnpm format:check
+
+  # The merge queue runs the affected tests to catch conflicts between queued PRs.
   unit-test:
     name: Unit tests
     if: needs.install-and-build.outputs.unit == 'true'
     uses: ./.github/workflows/test-unit-reusable.yml
-    needs: install-and-build
+    needs: [install-and-build, format-check]
     with:
       ref: ${{ needs.install-and-build.outputs.commit_sha }}
-      collectCoverage: true
+      collectCoverage: ${{ github.event_name != 'merge_group' }}
+      testRetries: ${{ github.event_name == 'merge_group' && 2 || 0 }}
+      affectedPackages: ${{ needs.install-and-build.outputs.affected_packages }}
+      changedFiles: ${{ needs.install-and-build.outputs.changed_files }}
+      lockfileImpactedPackages: ${{ needs.install-and-build.outputs.lockfile_impact }}
+      fullCliIntegration: ${{ needs.install-and-build.outputs.db == 'true' }}
     secrets: inherit
 
   typecheck:
     name: Typecheck
     if: needs.install-and-build.outputs.ci == 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-ubuntu-2204' }}
-    needs: install-and-build
+    runs-on: ${{ needs.install-and-build.outputs.typecheck_filters && 'blacksmith-8vcpu-bmi-n8n' || 'ubuntu-slim' }}
+    needs: [install-and-build, format-check]
+    env:
+      # The 8-vCPU runner has enough memory to check the editor alongside other packages.
+      NODE_OPTIONS: --max-old-space-size=6144
+      TYPECHECK_FILTERS: ${{ needs.install-and-build.outputs.typecheck_filters }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: No affected packages
+        if: env.TYPECHECK_FILTERS == ''
+        run: echo 'Turbo selected no type checks.'
+
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+        if: env.TYPECHECK_FILTERS != ''
         with:
           ref: ${{ needs.install-and-build.outputs.commit_sha }}
 
-      - name: Setup Node.js
+      - name: Set up Node.js and run type checks
+        if: env.TYPECHECK_FILTERS != ''
         uses: ./.github/actions/setup-nodejs
         with:
-          build-command: pnpm typecheck
+          build-command: pnpm turbo run typecheck --concurrency=6 ${{ env.TYPECHECK_FILTERS }}
 
   lint:
     name: Lint
     if: needs.install-and-build.outputs.ci == 'true'
     uses: ./.github/workflows/test-linting-reusable.yml
-    needs: install-and-build
+    needs: [install-and-build, format-check]
     with:
       ref: ${{ needs.install-and-build.outputs.commit_sha }}
+      affectedBase: ${{ needs.install-and-build.outputs.affected_base }}
+      affectedHead: ${{ needs.install-and-build.outputs.affected_head }}
 
   check-packaging:
     name: Check packaging
-    if: needs.install-and-build.outputs.ci == 'true'
-    runs-on: ${{ vars.RUNNER_PROVIDER == 'github' && 'ubuntu-latest' || 'blacksmith-4vcpu-ubuntu-2204' }}
-    needs: install-and-build
+    if: needs.install-and-build.outputs.packaging == 'true'
+    runs-on: blacksmith-4vcpu-bmi-n8n
+    needs: [install-and-build, format-check]
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ needs.install-and-build.outputs.commit_sha }}
 
@@ -183,57 +287,161 @@ jobs:
   # (each of which invokes prepare-docker internally) short-circuit to a
   # cache hit instead of racing to rebuild.
   prepare-docker:
-    name: Prepare Docker
-    needs: install-and-build
-    if: >-
-      github.repository == 'n8n-io/n8n' &&
-      github.event_name != 'merge_group' &&
-      (needs.install-and-build.outputs.ci == 'true'
-        || needs.install-and-build.outputs.e2e == 'true'
-        || needs.install-and-build.outputs.e2e_performance == 'true')
+    name: Prepare E2E
+    needs: [install-and-build, format-check]
+    if: needs.install-and-build.outputs.prepare_docker == 'true'
     uses: ./.github/workflows/prepare-docker-reusable.yml
     with:
       branch: ${{ needs.install-and-build.outputs.commit_sha }}
     secrets: inherit
 
-  # Internal-only 1-spec fail-fast sanity check on sqlite.
-  sqlite-sanity:
-    name: 'SQLite: Sanity Check'
-    needs: [install-and-build, prepare-docker]
-    if: >-
-      needs.prepare-docker.result == 'success' &&
-      (needs.install-and-build.outputs.ci == 'true' || needs.install-and-build.outputs.e2e == 'true') &&
-      github.repository == 'n8n-io/n8n' &&
-      github.event_name != 'merge_group' &&
-      github.event.pull_request.head.repo.fork != true
-    uses: ./.github/workflows/test-e2e-reusable.yml
-    with:
-      branch: ${{ needs.install-and-build.outputs.commit_sha }}
-      test-mode: docker-artifact
-      test-command: pnpm --filter=n8n-playwright test:container:sqlite:e2e tests/e2e/building-blocks/workflow-entry-points.spec.ts
-      workers: '1'
-      artifact-prefix: sanity
-    secrets: inherit
+  # Runs next to prepare-docker, so the matrix is off the path of the jobs that
+  # wait for install-and-build. Only the e2e job reads it.
+  e2e-matrix:
+    name: Prepare E2E / Shard matrix
+    needs: install-and-build
+    if: needs.install-and-build.outputs.e2e == 'true'
+    runs-on: blacksmith-2vcpu-bmi-n8n
+    outputs:
+      matrix: ${{ steps.generate-matrix.outputs.matrix }}
+      skip_tests: ${{ steps.generate-matrix.outputs.skip-tests }}
+    steps:
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+        with:
+          ref: ${{ needs.install-and-build.outputs.commit_sha }}
+          fetch-depth: 1
+
+      # Impact selection reads package.json at the diff base, and pnpm-lock.yaml at
+      # the merge commit's first parent, so lockfile changes that master made after
+      # the merge base do not count as the PR's.
+      - name: Fetch diff base and lockfile base
+        env:
+          MERGE_BASE: ${{ needs.install-and-build.outputs.diff_base }}
+          AFFECTED_BASE: ${{ needs.install-and-build.outputs.lockfile_base }}
+        run: |
+          for sha in "$MERGE_BASE" "$AFFECTED_BASE"; do
+            if [ -n "$sha" ] && ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
+              git fetch --no-tags --depth=1 origin "$sha"
+            fi
+          done
+
+      - name: Setup Node.js
+        uses: ./.github/actions/setup-nodejs
+        with:
+          build-command: pnpm turbo run build build:test-tooling --filter=@n8n/playwright-janitor --filter=@n8n/workflow-sdk...
+
+      # Line-level selection reads the commit the impact map was built from.
+      - name: Fetch impact map commit
+        run: node packages/quality/testing/playwright/scripts/fetch-impact-map-commit.mjs
+
+      # One paginated read for the whole matrix. Only this step needs the API key.
+      - name: Refresh multi-main spec durations
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          CURRENTS_API_KEY: ${{ secrets.CURRENTS_API_KEY }}
+        run: |
+          if [ -z "$CURRENTS_API_KEY" ]; then exit 0; fi
+          metrics="$RUNNER_TEMP/multi-main-durations.json"
+          if node packages/quality/testing/playwright/scripts/fetch-currents-metrics.mjs --project=nHHLA5 --live-output="$metrics"; then
+            echo "PLAYWRIGHT_LIVE_METRICS=$metrics" >> "$GITHUB_ENV"
+          else
+            echo '::warning::Could not refresh Currents durations. Using the checked-in timings.'
+          fi
+
+      - name: Generate shard matrix
+        id: generate-matrix
+        env:
+          CHANGED_FILES: ${{ needs.install-and-build.outputs.changed_files }}
+          MERGE_BASE: ${{ needs.install-and-build.outputs.diff_base }}
+          LOCKFILE_BASE: ${{ needs.install-and-build.outputs.lockfile_base }}
+          PLAYWRIGHT_GREP_INVERT: ${{ github.event.pull_request.head.repo.fork == true && '@licensed' || '' }}
+          PLAYWRIGHT_PROJECT: ${{ github.event.pull_request.head.repo.fork == true && 'sqlite:e2e' || 'multi-main:e2e' }}
+        run: |
+          FILES_CSV=$(echo "$CHANGED_FILES" | tr '\n' ',' | sed 's/,$//')
+          MATRIX=$(node packages/quality/testing/playwright/scripts/distribute-tests.mjs --matrix 20 --orchestrate --impact "--project=$PLAYWRIGHT_PROJECT" "--files=$FILES_CSV" "--base=$MERGE_BASE")
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          echo "skip-tests=$(node -e "process.stdout.write(JSON.parse(process.argv[1])[0]?.skip === true ? 'true' : 'false')" "$MATRIX")" >> "$GITHUB_OUTPUT"
 
   # Full e2e run. Internal PRs run multi-main (postgres + redis + caddy + 2 mains + 1 worker).
   # Fork PRs run sqlite-only and skip @licensed tests (no enterprise license secrets on forks).
   e2e:
     name: E2E
-    needs: [install-and-build, prepare-docker]
+    needs: [install-and-build, prepare-docker, e2e-matrix]
     if: >-
       needs.prepare-docker.result == 'success' &&
-      (needs.install-and-build.outputs.ci == 'true' || needs.install-and-build.outputs.e2e == 'true') &&
-      needs.install-and-build.outputs.skip_tests != 'true' &&
-      github.event_name != 'merge_group'
+      needs.e2e-matrix.result == 'success' &&
+      needs.install-and-build.outputs.e2e == 'true' &&
+      needs.e2e-matrix.outputs.skip_tests != 'true'
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/test-e2e-reusable.yml
     with:
       branch: ${{ needs.install-and-build.outputs.commit_sha }}
       test-mode: docker-artifact
       test-command: ${{ github.event.pull_request.head.repo.fork == true && 'pnpm --filter=n8n-playwright test:container:sqlite:e2e --grep-invert=@licensed' || 'pnpm --filter=n8n-playwright test:container:multi-main:e2e' }}
       workers: '1'
-      pre-generated-matrix: ${{ needs.install-and-build.outputs.matrix }}
+      pre-generated-matrix: ${{ needs.e2e-matrix.outputs.matrix }}
       artifact-prefix: e2e
+      skip-shard-upload-when-recording: true
     secrets: inherit
+
+  # Engine v2 parity: runs the `@engine:*` specs against a main that routes
+  # every workflow to the new engine, which runs as one container per role.
+  # Runs, and blocks, when engine code changes or when the PR carries the
+  # `force-engine-e2e` label; skipped otherwise. Four shards keep the suite
+  # around ~6 min p50 (vs ~22 min on a single shard). Internal PRs only: this
+  # project has no fork variant yet.
+  e2e-engine:
+    name: E2E on engine v2
+    needs: [install-and-build, prepare-docker]
+    if: >-
+      needs.prepare-docker.result == 'success' &&
+      needs.install-and-build.outputs.engine_e2e == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/test-e2e-reusable.yml
+    with:
+      branch: ${{ needs.install-and-build.outputs.commit_sha }}
+      test-mode: docker-artifact
+      test-command: pnpm --filter=n8n-playwright test:container:engine-v2:e2e
+      workers: '1'
+      pre-generated-matrix: '[{"shard":1,"images":""},{"shard":2,"images":""},{"shard":3,"images":""},{"shard":4,"images":""}]'
+      artifact-prefix: e2e-engine
+      skip-shard-upload-when-recording: true
+    secrets: inherit
+
+  # Engine parity: generated workflows run on engine v1 and engine v2 in one
+  # process, with a fixed seed. Runs when engine code changes or when the PR
+  # carries the `force-engine-parity` label. The label takes effect on the
+  # next push, like `force-engine-e2e`. Not in `required-checks` yet: a
+  # failure uploads repro files, and the engine team triages them.
+  engine-parity:
+    name: Engine parity
+    needs: [install-and-build, format-check]
+    if: needs.install-and-build.outputs.engine_parity == 'true'
+    uses: ./.github/workflows/test-engine-parity-reusable.yml
+    with:
+      ref: ${{ needs.install-and-build.outputs.commit_sha }}
+
+  # Design-system screenshots, compared with the base branch tip. `base-ref` is
+  # `lockfile_base`, because `affected_base` is an earlier PR commit on an
+  # incremental run. Not required yet: Part B3 (CAP-746) adds it to
+  # `required-checks` once the check has proved itself.
+  visual-tests:
+    name: Visual tests
+    needs: [install-and-build, format-check]
+    if: needs.install-and-build.outputs.visual == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      issues: read
+    uses: ./.github/workflows/test-visual-reusable.yml
+    with:
+      ref: ${{ needs.install-and-build.outputs.commit_sha }}
+      base-ref: ${{ needs.install-and-build.outputs.lockfile_base }}
 
   # Boots the editor-ui against the Vite dev server and fails on any console
   # or page error during load. Catches regressions in dev-mode module
@@ -241,44 +449,57 @@ jobs:
   # the production-bundle e2e job bundles around.
   dev-server-smoke:
     name: Dev-server boot smoke
-    needs: install-and-build
-    if: needs.install-and-build.outputs.dev_server_smoke == 'true' && github.event_name != 'merge_group'
+    needs: [install-and-build, format-check]
+    if: needs.install-and-build.outputs.dev_server_smoke == 'true'
     uses: ./.github/workflows/test-dev-server-smoke-reusable.yml
     with:
       ref: ${{ needs.install-and-build.outputs.commit_sha }}
     secrets: inherit
 
+  # `@n8n/design-system` and `@n8n/chat` emit their declarations only when `RELEASE` is set,
+  # because no consumer in this repo reads them and the emit costs ~15s of build time. No other
+  # CI job builds them that way, so a break in the declaration emit would first show up in a
+  # release.
+  frontend-declarations:
+    name: Frontend declarations
+    needs: [install-and-build, format-check]
+    if: needs.install-and-build.outputs.frontend_declarations == 'true'
+    uses: ./.github/workflows/test-frontend-declarations-reusable.yml
+    with:
+      ref: ${{ needs.install-and-build.outputs.commit_sha }}
+
   db-tests:
     name: DB Tests
-    needs: install-and-build
+    needs: [install-and-build, format-check]
     if: needs.install-and-build.outputs.db == 'true'
     uses: ./.github/workflows/test-db-reusable.yml
     with:
       ref: ${{ needs.install-and-build.outputs.commit_sha }}
-
-  performance:
-    name: Performance
-    needs: install-and-build
-    if: needs.install-and-build.outputs.performance == 'true' && github.event_name != 'merge_group'
-    uses: ./.github/workflows/test-bench-reusable.yml
-    with:
-      ref: ${{ needs.install-and-build.outputs.commit_sha }}
+      matrix: ${{ needs.install-and-build.outputs.db_test_matrix }}
+      run-migrations: ${{ needs.install-and-build.outputs.db_migrations == 'true' }}
+      changed-files: ${{ needs.install-and-build.outputs.changed_files }}
+      lockfile-impacted-packages: ${{ needs.install-and-build.outputs.lockfile_impact }}
 
   e2e-performance:
     name: E2E Performance
     needs: [install-and-build, prepare-docker]
-    # Performance is internal-only (license secrets required, not available on forks).
+    # Eligibility (paths, forks, drafts, run-perf-tests) lives in .github/ci-filters/pull-requests.yml.
     if: >-
       needs.prepare-docker.result == 'success' &&
-      needs.install-and-build.outputs.e2e_performance == 'true' &&
-      github.event.pull_request.head.repo.fork != true
+      needs.install-and-build.outputs.e2e_performance == 'true'
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/test-e2e-performance-reusable.yml
     secrets: inherit
 
   security-checks:
     name: Security Checks
-    needs: install-and-build
+    needs: [install-and-build, format-check]
     if: needs.install-and-build.outputs.workflows == 'true'
+    permissions:
+      contents: read
+      security-events: write
     uses: ./.github/workflows/sec-ci-reusable.yml
     with:
       ref: ${{ needs.install-and-build.outputs.commit_sha }}
@@ -286,42 +507,37 @@ jobs:
 
   workflow-scripts:
     name: Workflow scripts
-    needs: install-and-build
+    needs: [install-and-build, format-check]
     if: needs.install-and-build.outputs.workflow_scripts == 'true'
     uses: ./.github/workflows/test-workflow-scripts-reusable.yml
     with:
       ref: ${{ needs.install-and-build.outputs.commit_sha }}
     secrets: inherit
 
-  # Depends on prepare-docker so the eval workflow can load the SHA-keyed image cache.
-  # prepare-docker may be skipped (its filter excludes .github/**); the eval falls back to a local build.
-  instance-ai-workflow-evals:
-    name: Instance AI Workflow Evals
-    needs: [install-and-build, prepare-docker]
-    if: >-
-      !cancelled() &&
-      needs.install-and-build.result == 'success' &&
-      (needs.prepare-docker.result == 'success' || needs.prepare-docker.result == 'skipped') &&
-      needs.install-and-build.outputs.instance_ai_workflow_eval == 'true' &&
-      github.repository == 'n8n-io/n8n' &&
-      (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
-    uses: ./.github/workflows/test-evals-instance-ai.yml
+  validate-sbom:
+    name: Release SBOM
+    needs: [install-and-build, format-check]
+    if: needs.install-and-build.outputs.sbom == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/sbom-validation-callable.yml
     with:
-      branch: ${{ needs.install-and-build.outputs.commit_sha }}
-    secrets: inherit
+      sha: ${{ needs.install-and-build.outputs.commit_sha }}
 
-  # In-process discovery eval — asserts the orchestrator reaches for browser/computer-use
+  # In-process discovery eval — asserts the orchestrator reaches for Browser Use
   # tools at OAuth/screenshot moments. Lightweight (no Docker), runs in parallel with the
   # heavy workflow eval. Non-blocking initially; promote to required after stability.
   instance-ai-discovery-evals:
     name: Instance AI Discovery Evals
-    needs: install-and-build
+    needs: [install-and-build, format-check]
     if: >-
       !cancelled() &&
       needs.install-and-build.result == 'success' &&
-      needs.install-and-build.outputs.instance_ai_workflow_eval == 'true' &&
-      github.repository == 'n8n-io/n8n' &&
-      (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
+      needs.format-check.result == 'success' &&
+      needs.install-and-build.outputs.instance_ai_workflow_eval == 'true'
+    permissions:
+      contents: read
+      pull-requests: write
     uses: ./.github/workflows/test-evals-discovery.yml
     with:
       branch: ${{ needs.install-and-build.outputs.commit_sha }}
@@ -333,39 +549,117 @@ jobs:
     name: Required Checks
     needs:
       [
+        pr-policy,
         install-and-build,
+        format-check,
         unit-test,
         typecheck,
         lint,
         check-packaging,
-        sqlite-sanity,
+        e2e-matrix,
         e2e,
+        e2e-engine,
         dev-server-smoke,
+        frontend-declarations,
         db-tests,
-        performance,
         security-checks,
         workflow-scripts,
+        validate-sbom,
       ]
-    if: always()
+    if: always() && (github.event_name == 'merge_group' || needs.pr-policy.result != 'skipped')
     runs-on: ubuntu-slim
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          sparse-checkout: .github/actions/ci-filter
-          sparse-checkout-cone-mode: false
       - name: Validate required checks
-        uses: ./.github/actions/ci-filter
+        if: needs.pr-policy.outputs.skip-ci != 'true'
+        uses: n8n-io/github-actions/ci-filter@d3c50566b35c87930e92b7070b406eec0e1a4824 # v1.0.0
         with:
           mode: validate
           job-results: ${{ toJSON(needs) }}
-          
+      - name: Check required merge queue jobs
+        if: >-
+          github.event_name == 'merge_group' && (
+            needs.pr-policy.result != 'success' ||
+            needs.install-and-build.result != 'success' ||
+            needs.format-check.result != 'success' ||
+            (needs.install-and-build.outputs.unit != 'false' && needs.unit-test.result != 'success') ||
+            (needs.install-and-build.outputs.ci != 'false' && needs.typecheck.result != 'success') ||
+            (needs.install-and-build.outputs.ci != 'false' && needs.lint.result != 'success') ||
+            (needs.install-and-build.outputs.packaging != 'false' && needs.check-packaging.result != 'success') ||
+            (needs.install-and-build.outputs.frontend_declarations != 'false' && needs.frontend-declarations.result != 'success') ||
+            (needs.install-and-build.outputs.db != 'false' && needs.db-tests.result != 'success') ||
+            (needs.install-and-build.outputs.workflows != 'false' && needs.security-checks.result != 'success') ||
+            (needs.install-and-build.outputs.workflow_scripts != 'false' && needs.workflow-scripts.result != 'success') ||
+            (needs.install-and-build.outputs.sbom != 'false' && needs.validate-sbom.result != 'success'))
+        run: |
+          echo '::error::A required merge queue job did not succeed. Check the job results and the change filter.'
+          exit 1
+      - name: Pass automated release PR
+        if: needs.pr-policy.outputs.skip-ci == 'true'
+        run: echo 'CI is not required for automated release PRs.'
+
+  # A red `chore: Bundle/*` PR blocks publishing every fix batched into it, so the
+  # failure is announced instead of waiting to be noticed. Only fires in n8n-private,
+  # where bundle branches exist.
+  notify-bundle-pr-failure:
+    name: Notify Slack on bundle PR failure
+    needs: required-checks
+    if: >-
+      always() &&
+      needs.required-checks.result == 'failure' &&
+      (github.head_ref == 'bundle/3.x' || github.head_ref == 'bundle/2.x' || github.head_ref == 'bundle/1.x')
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/slack
+          sparse-checkout-cone-mode: false
+      - name: Notify Slack
+        env:
+          SLACK_TOKEN: ${{ secrets.QBOT_SLACK_TOKEN }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          node .github/scripts/slack/notify.mjs \
+            --channel '#alerts-build' \
+            --text "<${PR_URL}|Required Checks failed on the ${HEAD_REF} PR> - the batched fixes stay unpublished until it is green."
+
+  # The tarball is scoped to one run and nothing else deleted it, so it evicted
+  # the entries that are reused across runs (DEVP-912). Gated on the whole run
+  # being green, not just the image consumers: a re-run of a red workflow should
+  # restore the image rather than rebuild it.
+  cleanup-docker-image:
+    name: Cleanup Docker image
+    needs: [prepare-docker, e2e-performance, required-checks]
+    permissions: {}
+    if: |
+      always() &&
+      needs.prepare-docker.result == 'success' &&
+      needs.required-checks.result == 'success' &&
+      (needs.e2e-performance.result == 'success' || needs.e2e-performance.result == 'skipped')
+    runs-on: blacksmith-2vcpu-bmi-n8n
+    steps:
+      # Not `gh api --method DELETE`: written on Blacksmith runners, where
+      # actions/cache is transparently intercepted, so GitHub's cache has no
+      # such entry and the REST call would no-op.
+      # Key must track build-n8n-docker/load-n8n-docker; a mismatch makes the
+      # delete a silent no-op rather than a failure.
+      - name: Delete the image tarball from the cache
+        uses: useblacksmith/cache-delete@941f534fcf46c8d0a89feeceeb0f5377d82dd5e7 # v2
+        with:
+          key: n8n-docker-image-v2-standard-${{ github.sha }}
+
   # Posts a QA metrics comparison comment on the PR.
   # Runs after all checks so any job can emit metrics before this reports.
   post-qa-metrics-comment:
     name: QA Metrics
     needs: [required-checks, e2e-performance]
-    if: always()
+    # Only post when the perf suite actually measured this PR, otherwise the
+    # comment fires on trivial PRs and flags master drift/noise that isn't theirs.
+    if: always() && needs.e2e-performance.result == 'success'
+    permissions:
+      pull-requests: write
     uses: ./.github/workflows/util-qa-metrics-comment-reusable.yml
     with:
-      metrics: memory-heap-used-baseline,memory-rss-baseline,instance-ai-heap-used-baseline,instance-ai-rss-baseline,docker-image-size-n8n,docker-image-size-runners
+      metrics: memory-heap-used-baseline,memory-rss-baseline,instance-ai-heap-used-baseline,instance-ai-rss-baseline,agents-heap-used-baseline,agents-rss-baseline,docker-image-size-n8n,docker-image-size-runners,canvas-cold-load-S-ms,canvas-cold-load-M-ms,canvas-cold-load-L-ms,canvas-server-heap-M-mb,canvas-server-heap-L-mb,canvas-browser-heap-M-mb,canvas-browser-heap-L-mb,canvas-pan-frame-p95-M-ms,canvas-pan-frame-p95-L-ms,canvas-tidy-up-M-ms,canvas-tidy-up-L-ms,canvas-exec-heavy-M-ms,canvas-exec-heavy-L-ms
     secrets: inherit

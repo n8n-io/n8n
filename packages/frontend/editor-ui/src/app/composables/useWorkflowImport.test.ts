@@ -4,7 +4,8 @@ import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { useWorkflowImport } from './useWorkflowImport';
 import type { WorkflowDataUpdate } from '@n8n/rest-api-client/api/workflows';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { useCredentialsStore } from '@/features/credentials/credentials.store';
 
 const mockResetWorkspace = vi.hoisted(() => vi.fn());
 const mockInitializeWorkspace = vi.hoisted(() =>
@@ -31,7 +32,8 @@ vi.mock('vue-router', async (importOriginal) => {
 	};
 });
 
-vi.mock('@/app/utils/nodeViewUtils', () => ({
+vi.mock('@/app/utils/nodeViewUtils', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/app/utils/nodeViewUtils')>()),
 	getNodesWithNormalizedPosition: vi.fn((nodes) => nodes),
 }));
 
@@ -52,8 +54,7 @@ describe('useWorkflowImport', () => {
 
 	it('should throw if workflow has no nodes', async () => {
 		const storeRef = shallowRef(null);
-		const ndvStoreRef = shallowRef(null);
-		const { importWorkflowExact } = useWorkflowImport(storeRef, ndvStoreRef);
+		const { importWorkflowExact } = useWorkflowImport(storeRef);
 
 		await expect(
 			importWorkflowExact({ workflow: { connections: {} } as WorkflowDataUpdate }),
@@ -62,8 +63,7 @@ describe('useWorkflowImport', () => {
 
 	it('should throw if workflow has no connections', async () => {
 		const storeRef = shallowRef(null);
-		const ndvStoreRef = shallowRef(null);
-		const { importWorkflowExact } = useWorkflowImport(storeRef, ndvStoreRef);
+		const { importWorkflowExact } = useWorkflowImport(storeRef);
 
 		await expect(
 			importWorkflowExact({ workflow: { nodes: [] } as unknown as WorkflowDataUpdate }),
@@ -72,8 +72,7 @@ describe('useWorkflowImport', () => {
 
 	it('should reset workspace, initialize, and fit view', async () => {
 		const storeRef = shallowRef(null);
-		const ndvStoreRef = shallowRef(null);
-		const { importWorkflowExact } = useWorkflowImport(storeRef, ndvStoreRef);
+		const { importWorkflowExact } = useWorkflowImport(storeRef);
 
 		await importWorkflowExact({ workflow: createWorkflowData() });
 
@@ -91,8 +90,7 @@ describe('useWorkflowImport', () => {
 		});
 
 		const storeRef = shallowRef(null);
-		const ndvStoreRef = shallowRef(null);
-		const { importWorkflowExact } = useWorkflowImport(storeRef, ndvStoreRef);
+		const { importWorkflowExact } = useWorkflowImport(storeRef);
 
 		await importWorkflowExact({ workflow: createWorkflowData() });
 
@@ -104,8 +102,7 @@ describe('useWorkflowImport', () => {
 		mockInitializeWorkspace.mockResolvedValue({ workflowDocumentStore: mockStore });
 
 		const storeRef = shallowRef(null);
-		const ndvStoreRef = shallowRef(null);
-		const { importWorkflowExact } = useWorkflowImport(storeRef, ndvStoreRef);
+		const { importWorkflowExact } = useWorkflowImport(storeRef);
 
 		await importWorkflowExact({ workflow: createWorkflowData() });
 
@@ -116,8 +113,7 @@ describe('useWorkflowImport', () => {
 		mockRoute.name = VIEWS.WORKFLOW;
 
 		const storeRef = shallowRef(null);
-		const ndvStoreRef = shallowRef(null);
-		const { importWorkflowExact } = useWorkflowImport(storeRef, ndvStoreRef);
+		const { importWorkflowExact } = useWorkflowImport(storeRef);
 
 		await importWorkflowExact({ workflow: createWorkflowData({ id: 'my-workflow-id' }) });
 
@@ -130,13 +126,57 @@ describe('useWorkflowImport', () => {
 		mockRoute.name = VIEWS.DEMO;
 
 		const storeRef = shallowRef(null);
-		const ndvStoreRef = shallowRef(null);
-		const { importWorkflowExact } = useWorkflowImport(storeRef, ndvStoreRef);
+		const { importWorkflowExact } = useWorkflowImport(storeRef);
 
 		await importWorkflowExact({ workflow: createWorkflowData({ id: 'real-workflow-id' }) });
 
 		expect(mockInitializeWorkspace).toHaveBeenCalledWith(
 			expect.objectContaining({ id: 'real-workflow-id' }),
 		);
+	});
+
+	it('should load credential types before import when a node extends a credential', async () => {
+		const callOrder: string[] = [];
+		const credentialsStore = useCredentialsStore();
+		vi.mocked(credentialsStore.fetchCredentialTypes).mockImplementation(async () => {
+			callOrder.push('fetchCredentialTypes');
+		});
+		mockInitializeWorkspace.mockImplementationOnce(async () => {
+			callOrder.push('initialize');
+			return { workflowDocumentStore: { id: 'mock-store', setConnections: vi.fn() } };
+		});
+
+		const storeRef = shallowRef(null);
+		const { importWorkflowExact } = useWorkflowImport(storeRef);
+
+		await importWorkflowExact({
+			workflow: createWorkflowData({
+				nodes: [
+					{
+						id: '1',
+						name: 'VirusTotal',
+						type: 'n8n-nodes-base.httpRequest',
+						typeVersion: 4.2,
+						position: [0, 0],
+						parameters: {},
+						extendsCredential: 'virusTotalApi',
+					},
+				],
+			}),
+		});
+
+		expect(credentialsStore.fetchCredentialTypes).toHaveBeenCalledWith(false);
+		expect(callOrder).toEqual(['fetchCredentialTypes', 'initialize']);
+	});
+
+	it('should not load credential types when no node needs them', async () => {
+		const credentialsStore = useCredentialsStore();
+
+		const storeRef = shallowRef(null);
+		const { importWorkflowExact } = useWorkflowImport(storeRef);
+
+		await importWorkflowExact({ workflow: createWorkflowData() });
+
+		expect(credentialsStore.fetchCredentialTypes).not.toHaveBeenCalled();
 	});
 });

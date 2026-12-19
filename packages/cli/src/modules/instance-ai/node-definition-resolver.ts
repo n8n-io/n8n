@@ -6,48 +6,18 @@
  * pure functions without LangChain dependencies.
  */
 
+import {
+	parseNodeId,
+	toSnakeCase,
+	isValidPathComponent,
+	isValidVersionSegment,
+	versionDirToNumber,
+	listOperationOnlyValues,
+	resolveOperationOnlyFile,
+} from '@n8n/ai-utilities/node-catalog';
 import { safeJoinPath } from '@n8n/backend-common';
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
-import { dirname } from 'node:path';
-
-// ── Security validation ──────────────────────────────────────────────────────
-
-function isValidPathComponent(component: string): boolean {
-	if (!component || component.trim() === '') return false;
-	if (component.includes('\0')) return false;
-	if (component.includes('/') || component.includes('\\')) return false;
-	if (component === '..' || component.startsWith('..')) return false;
-	return true;
-}
-
-// ── Path resolution ──────────────────────────────────────────────────────────
-
-function parseNodeId(nodeId: string): { packageName: string; nodeName: string } | null {
-	if (nodeId.startsWith('@n8n/')) {
-		const withoutPrefix = nodeId.slice(5);
-		const dotIndex = withoutPrefix.indexOf('.');
-		if (dotIndex === -1) return null;
-		return {
-			packageName: withoutPrefix.slice(0, dotIndex),
-			nodeName: withoutPrefix.slice(dotIndex + 1),
-		};
-	}
-
-	const dotIndex = nodeId.indexOf('.');
-	if (dotIndex === -1) return null;
-	return {
-		packageName: nodeId.slice(0, dotIndex),
-		nodeName: nodeId.slice(dotIndex + 1),
-	};
-}
-
-function toSnakeCase(str: string): string {
-	return str
-		.replace(/([A-Z])/g, '_$1')
-		.toLowerCase()
-		.replace(/^_/, '')
-		.replace(/[-\s]+/g, '_');
-}
+import type { Dirent } from 'node:fs';
 
 function getNodesPaths(nodeDefinitionDirs: string[]): string[] {
 	return nodeDefinitionDirs.map((dir) => safeJoinPath(dir, 'nodes'));
@@ -106,11 +76,8 @@ function getNodeVersions(nodeId: string, nodeDefinitionDirs: string[]): string[]
 			}
 		}
 
-		versions.sort((a, b) => {
-			const aNum = parseInt(a.slice(1), 10);
-			const bNum = parseInt(b.slice(1), 10);
-			return bNum - aNum;
-		});
+		// Sort by numeric version descending (v22 is 2.2, not 22, so it ranks below v3)
+		versions.sort((a, b) => versionDirToNumber(b) - versionDirToNumber(a));
 
 		return versions;
 	} catch {
@@ -120,6 +87,10 @@ function getNodeVersions(nodeId: string, nodeDefinitionDirs: string[]): string[]
 
 interface PathResolutionResult {
 	filePath?: string;
+	/** All mode variants, returned when a mode-split node is requested without a mode. */
+	modeVariants?: Array<{ mode: string; filePath: string }>;
+	/** A line to put before the file content, for example on a default operation. */
+	note?: string;
 	error?: string;
 }
 
@@ -159,8 +130,23 @@ function resolveResourceOperationFile(
 	discriminators?: { resource?: string; operation?: string },
 ): PathResolutionResult {
 	if (!discriminators?.resource || !discriminators?.operation) {
+		// Full resource-to-operations map so the retry succeeds in one shot.
+		const index = resources
+			.map((resource) => {
+				try {
+					const ops = readdirSync(
+						safeJoinPath(nodeDir, targetVersion, `resource_${toSnakeCase(resource)}`),
+					)
+						.filter((f) => f.startsWith('operation_') && f.endsWith('.ts'))
+						.map((f) => f.replace('operation_', '').replace('.ts', ''));
+					return `${resource} (${ops.join(', ')})`;
+				} catch {
+					return resource;
+				}
+			})
+			.join('; ');
 		return {
-			error: `Node '${nodeId}' requires resource and operation discriminators. Available resources: ${resources.join(', ')}.`,
+			error: `Node '${nodeId}' requires resource and operation discriminators. Available resource (operations): ${index}.`,
 		};
 	}
 	if (
@@ -206,6 +192,15 @@ function resolveModeFile(
 	discriminators?: { mode?: string },
 ): PathResolutionResult {
 	if (!discriminators?.mode) {
+		// All variants instead of an error: mode-split nodes have few, small variants.
+		const variants = [...modes]
+			.sort()
+			.map((mode) => ({
+				mode,
+				filePath: safeJoinPath(nodeDir, targetVersion, `mode_${toSnakeCase(mode)}.ts`),
+			}))
+			.filter((variant) => existsSync(variant.filePath));
+		if (variants.length > 0) return { modeVariants: variants };
 		return {
 			error: `Node '${nodeId}' requires mode discriminator. Available modes: ${modes.join(', ')}.`,
 		};
@@ -225,6 +220,13 @@ function resolveModeFile(
 		};
 	}
 	return { filePath };
+}
+
+/** The values of the `<prefix><value>.ts` files, for example `raw` for `mode_raw.ts`. */
+function flatDiscriminatorValues(entries: Dirent[], prefix: string): string[] {
+	return entries
+		.filter((e) => e.isFile() && e.name.startsWith(prefix) && e.name.endsWith('.ts'))
+		.map((e) => e.name.slice(prefix.length, -'.ts'.length));
 }
 
 function resolveFilePath(
@@ -248,6 +250,10 @@ function resolveFilePath(
 		targetVersion = `v${targetVersion.slice(1).replace('.', '')}`;
 	}
 
+	if (!isValidVersionSegment(targetVersion)) {
+		return { error: `Version '${version}' not found for node '${nodeId}'` };
+	}
+
 	// Check split vs flat structure
 	const versionDir = safeJoinPath(nodeDir, targetVersion);
 	const isSplit = existsSync(versionDir) && statSync(versionDir).isDirectory();
@@ -257,9 +263,8 @@ function resolveFilePath(
 		const resources = entries
 			.filter((e) => e.isDirectory() && e.name.startsWith('resource_'))
 			.map((e) => e.name.replace('resource_', ''));
-		const modes = entries
-			.filter((e) => e.isFile() && e.name.startsWith('mode_') && e.name.endsWith('.ts'))
-			.map((e) => e.name.replace('mode_', '').replace('.ts', ''));
+		const modes = flatDiscriminatorValues(entries, 'mode_');
+		const operations = listOperationOnlyValues(versionDir);
 
 		if (resources.length > 0) {
 			return resolveResourceOperationFile(
@@ -272,6 +277,15 @@ function resolveFilePath(
 		}
 		if (modes.length > 0) {
 			return resolveModeFile(nodeId, nodeDir, targetVersion, modes, discriminators);
+		}
+		if (operations.length > 0) {
+			return resolveOperationOnlyFile(
+				nodeDir,
+				targetVersion,
+				nodeId,
+				operations,
+				discriminators?.operation,
+			);
 		}
 
 		return { error: `Node '${nodeId}' has split structure but no recognized discriminators` };
@@ -293,51 +307,62 @@ export interface NodeTypeDefinitionResult {
 	error?: string;
 }
 
-export interface NodeDiscriminators {
-	resources: Array<{ name: string; operations: string[] }>;
+/**
+ * The discriminators of a split node: resources with their operations, or the
+ * operations of a node without resources.
+ */
+export type NodeDiscriminators =
+	| { resources: Array<{ name: string; operations: string[] }> }
+	| { operations: string[] };
+
+/** The `resource_<name>/operation_<name>.ts` files of a version directory. */
+function listResourceOperations(
+	versionDir: string,
+	entries: Dirent[],
+): Array<{ name: string; operations: string[] }> {
+	return entries
+		.filter((e) => e.isDirectory() && e.name.startsWith('resource_'))
+		.map((dir) => ({
+			name: dir.name.replace('resource_', ''),
+			operations: flatDiscriminatorValues(
+				readdirSync(safeJoinPath(versionDir, dir.name), { withFileTypes: true }),
+				'operation_',
+			),
+		}));
 }
 
-/**
- * List available resource/operation discriminators for a node.
- * Returns null for flat (non-split) nodes that don't need discriminators.
- */
-export function listNodeDiscriminators(
-	nodeId: string,
-	nodeDefinitionDirs: string[],
-): NodeDiscriminators | null {
+/** The latest split version directory of a node, or null for a flat node. */
+function findLatestSplitVersionDir(nodeId: string, nodeDefinitionDirs: string[]): string | null {
 	const parsed = parseNodeId(nodeId);
 	if (!parsed) return null;
 	if (!isValidPathComponent(parsed.packageName) || !isValidPathComponent(parsed.nodeName))
 		return null;
 
-	const nodesPaths = getNodesPaths(nodeDefinitionDirs);
-	const found = findNodeDir(parsed, nodesPaths);
-	if (!found) return null;
-
-	const { nodeDir } = found;
-
-	// Find latest version
+	const found = findNodeDir(parsed, getNodesPaths(nodeDefinitionDirs));
 	const versions = getNodeVersions(nodeId, nodeDefinitionDirs);
-	if (versions.length === 0) return null;
+	if (!found || versions.length === 0) return null;
 
-	const versionDir = safeJoinPath(nodeDir, versions[0]);
-	if (!existsSync(versionDir) || !statSync(versionDir).isDirectory()) return null;
+	const versionDir = safeJoinPath(found.nodeDir, versions[0]);
+	return existsSync(versionDir) && statSync(versionDir).isDirectory() ? versionDir : null;
+}
+
+/**
+ * List the resource/operation or operation discriminators of a node.
+ * Returns null for flat (non-split) nodes and mode-split nodes.
+ */
+export function listNodeDiscriminators(
+	nodeId: string,
+	nodeDefinitionDirs: string[],
+): NodeDiscriminators | null {
+	const versionDir = findLatestSplitVersionDir(nodeId, nodeDefinitionDirs);
+	if (!versionDir) return null;
 
 	const entries = readdirSync(versionDir, { withFileTypes: true });
-	const resourceDirs = entries.filter((e) => e.isDirectory() && e.name.startsWith('resource_'));
+	const resources = listResourceOperations(versionDir, entries);
+	if (resources.length > 0) return { resources };
 
-	if (resourceDirs.length === 0) return null;
-
-	const resources = resourceDirs.map((dir) => {
-		const resourceName = dir.name.replace('resource_', '');
-		const resourcePath = safeJoinPath(versionDir, dir.name);
-		const ops = readdirSync(resourcePath)
-			.filter((f) => f.startsWith('operation_') && f.endsWith('.ts'))
-			.map((f) => f.replace('operation_', '').replace('.ts', ''));
-		return { name: resourceName, operations: ops };
-	});
-
-	return { resources };
+	const operations = listOperationOnlyValues(versionDir);
+	return operations.length > 0 ? { operations } : null;
 }
 
 /**
@@ -374,13 +399,25 @@ export function resolveNodeTypeDefinition(
 		);
 	}
 
-	if (result.error || !result.filePath) {
+	if (result.error || (!result.filePath && !result.modeVariants)) {
 		return { content: '', error: result.error ?? `Node type '${nodeId}' not found.` };
 	}
 
 	try {
-		const content = readFileSync(result.filePath, 'utf-8');
-		const actualVersion = result.filePath.match(/\/(v\d+)(?:\/|\.ts)/)?.[1];
+		if (result.modeVariants) {
+			const sections = result.modeVariants.map(
+				(variant) =>
+					`// ── mode: ${variant.mode} ──
+${readFileSync(variant.filePath, 'utf-8')}`,
+			);
+			const header = `// No mode discriminator was given — definitions for all ${String(result.modeVariants.length)} modes of '${nodeId}' follow (pass \`mode\` to fetch a single one).`;
+			const actualVersion = result.modeVariants[0].filePath.match(/\/(v\d+)(?:\/|\.ts)/)?.[1];
+			return { content: [header, ...sections].join('\n\n'), version: actualVersion };
+		}
+		const filePath = result.filePath!;
+		const fileContent = readFileSync(filePath, 'utf-8');
+		const content = result.note ? `${result.note}\n\n${fileContent}` : fileContent;
+		const actualVersion = filePath.match(/\/(v\d+)(?:\/|\.ts)/)?.[1];
 		return { content, version: actualVersion };
 	} catch (error) {
 		return {
@@ -388,24 +425,4 @@ export function resolveNodeTypeDefinition(
 			error: `Error reading node definition for '${nodeId}': ${error instanceof Error ? error.message : 'Unknown error'}`,
 		};
 	}
-}
-
-/**
- * Resolve the built-in node definition directories from installed node packages.
- */
-export function resolveBuiltinNodeDefinitionDirs(): string[] {
-	const dirs: string[] = [];
-	for (const packageId of ['n8n-nodes-base', '@n8n/n8n-nodes-langchain']) {
-		try {
-			const packageJsonPath = require.resolve(`${packageId}/package.json`);
-			const distDir = dirname(packageJsonPath);
-			const nodeDefsDir = safeJoinPath(distDir, 'dist', 'node-definitions');
-			if (existsSync(nodeDefsDir)) {
-				dirs.push(nodeDefsDir);
-			}
-		} catch {
-			// Package not installed, skip
-		}
-	}
-	return dirs;
 }

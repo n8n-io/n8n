@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { Tool } from '../../sdk/tool';
 import type { BuiltTool } from '../../types/sdk/tool';
@@ -26,8 +26,11 @@ export function createListFilesTool(filesystem: WorkspaceFilesystem): BuiltTool 
 					.describe('List of file entries'),
 			}),
 		)
-		.handler(async (input) => {
-			const entries = await filesystem.readdir(input.path, { recursive: input.recursive });
+		.handler(async (input, ctx) => {
+			const entries = await filesystem.readdir(input.path, {
+				recursive: input.recursive,
+				abortSignal: ctx.abortSignal,
+			});
 			return { entries };
 		})
 		.build();

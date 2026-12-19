@@ -2,15 +2,16 @@
 import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useI18n } from '@n8n/i18n';
 import { useMessage } from '@/app/composables/useMessage';
-import { useTelemetry } from '@/app/composables/useTelemetry';
-import { useToast } from '@/app/composables/useToast';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { useToast } from '@n8n/composables/useToast';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
-import { useUsersStore } from '@/features/settings/users/users.store';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { computed, onMounted, ref, useTemplateRef } from 'vue';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
 
 import ResourcesListLayout from '@/app/components/layouts/ResourcesListLayout.vue';
+import ResourcesListEmptyState from '@/app/components/layouts/ResourcesListEmptyState.vue';
 import type { BaseFilters, Resource, VariableResource, DatatableColumn } from '@/Interface';
 
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
@@ -18,32 +19,31 @@ import { EnterpriseEditionFeature, MODAL_CONFIRM } from '@/app/constants';
 import { VARIABLE_MODAL_KEY } from '@/features/settings/environments.ee/environments.constants';
 import { getResourcePermissions } from '@n8n/permissions';
 import {
-	N8nActionBox,
+	N8nEmptyState,
 	N8nBadge,
 	N8nButton,
 	N8nCheckbox,
 	N8nIcon,
 	N8nInputLabel,
 	N8nLink,
-	N8nOption,
-	N8nSelect,
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { useAsyncState } from '@vueuse/core';
 import pickBy from 'lodash/pickBy';
 import type { ComponentExposed } from 'vue-component-type-helpers';
-import { useInsightsStore } from '@/features/execution/insights/insights.store';
-import InsightsSummary from '@/features/execution/insights/components/InsightsSummary.vue';
+import { InsightsSummary, useInsightsStore } from '@n8n/frontend-module-insights';
 import { useEnvironmentsStore } from '@/features/settings/environments.ee/environments.store';
 import type { EnvironmentVariable } from '@/features/settings/environments.ee/environments.types';
 import VariablesUsageBadge from '@/features/settings/environments.ee/components/VariablesUsageBadge.vue';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import { getProtectedInstanceTooltip } from '@/features/integrations/sourceControl.ee/sourceControl.utils';
 import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import ProjectHeader from '@/features/collaboration/projects/components/ProjectHeader.vue';
 import { isVariableResource } from '@/app/utils/typeGuards';
-import type { IconOrEmoji } from '@n8n/design-system/components/N8nIconPicker/types';
+import type { IconOrEmoji } from '@n8n/design-system';
 
 const settingsStore = useSettingsStore();
 const environmentsStore = useEnvironmentsStore();
@@ -69,8 +69,21 @@ const globalPermissions = computed(
 	() => getResourcePermissions(usersStore.currentUser?.globalScopes).variable,
 );
 const projectPermissions = computed(
-	() => getResourcePermissions(projectsStore.currentProject?.scopes).projectVariable,
+	() =>
+		getResourcePermissions(
+			projectsStore.currentProject?.scopes ?? projectsStore.personalProject?.scopes,
+		).projectVariable,
 );
+
+// The overview lists rows from several projects, so each row gets the permissions of its own scope.
+const rowPermissions = (variable: Pick<EnvironmentVariable, 'project'>) => {
+	const globalScopes = usersStore.currentUser?.globalScopes ?? [];
+	if (!variable.project) return getResourcePermissions(globalScopes).variable;
+
+	const projectId = variable.project.id;
+	const projectScopes = projectsStore.myProjects.find(({ id }) => id === projectId)?.scopes ?? [];
+	return getResourcePermissions([...globalScopes, ...projectScopes]).projectVariable;
+};
 const { isLoading, execute } = useAsyncState(environmentsStore.fetchAllVariables, [], {
 	immediate: true,
 });
@@ -109,6 +122,19 @@ const globalVariables = computed(() => environmentsStore.variables.filter((v) =>
 const canCreateVariables = computed(
 	() =>
 		isFeatureEnabled.value && (globalPermissions.value.create ?? projectPermissions.value.create),
+);
+
+// On a protected instance, source control owns which variables exist and their keys.
+// Users can still edit values, because source control does not carry them.
+const isProtectedInstance = computed(() => sourceControlStore.preferences.branchReadOnly);
+
+const canDeleteVariable = (variable: Pick<EnvironmentVariable, 'project'>) =>
+	!isProtectedInstance.value && !!rowPermissions(variable).delete;
+
+const deleteDisabledTooltip = computed(() =>
+	isProtectedInstance.value
+		? getProtectedInstanceTooltip()
+		: i18n.baseText('variables.row.button.delete.onlyRoleCanDelete'),
 );
 
 const columns = computed(() => {
@@ -236,6 +262,14 @@ const projectOptions = computed<Array<{ value: string; label: string; icon: Icon
 		},
 	];
 
+	if (projectsStore.personalProject) {
+		options.push({
+			value: projectsStore.personalProject.id,
+			label: i18n.baseText('projects.menu.personal'),
+			icon: { type: 'icon', value: 'user' },
+		});
+	}
+
 	options.push(
 		...projectsStore.availableProjects
 			.filter((project) => project.type !== 'personal')
@@ -332,7 +366,7 @@ onMounted(() => {
 				/>
 
 				<N8nCheckbox
-					label="Value missing"
+					:label="i18n.baseText('variables.filters.incomplete')"
 					data-test-id="variable-filter-incomplete"
 					:model-value="filters.incomplete"
 					@update:model-value="setKeyValue('incomplete', $event)"
@@ -382,11 +416,11 @@ onMounted(() => {
 			</div>
 		</template>
 		<template v-if="!isFeatureEnabled" #preamble>
-			<N8nActionBox class="mb-m" v-bind="unavailableNoticeProps" />
+			<N8nEmptyState class="mb-m" v-bind="unavailableNoticeProps" />
 		</template>
-		<template v-if="!isFeatureEnabled || (isFeatureEnabled && !canCreateVariables)" #empty>
-			<N8nActionBox v-if="!isFeatureEnabled" v-bind="unavailableNoticeProps" />
-			<N8nActionBox
+		<template v-if="!isFeatureEnabled || !canCreateVariables || isProtectedInstance" #empty>
+			<N8nEmptyState v-if="!isFeatureEnabled" v-bind="unavailableNoticeProps" />
+			<N8nEmptyState
 				v-else-if="!canCreateVariables"
 				data-test-id="cannot-create-variables"
 				:heading="
@@ -395,6 +429,12 @@ onMounted(() => {
 					})
 				"
 				:description="i18n.baseText('variables.empty.notAllowedToCreate.description')"
+			/>
+			<ResourcesListEmptyState
+				v-else
+				resource-key="variables"
+				:button-disabled="true"
+				:disabled-tooltip-text="i18n.baseText('readOnlyEnv.cantAdd.any')"
 			/>
 		</template>
 		<template #default="{ data }">
@@ -406,7 +446,9 @@ onMounted(() => {
 					<template v-if="data.value">
 						<span v-n8n-truncate:20="data.value" />
 					</template>
-					<N8nBadge v-else theme="warning"> Value missing </N8nBadge>
+					<N8nBadge v-else variant="warning">{{
+						i18n.baseText('variables.row.valueMissing')
+					}}</N8nBadge>
 				</td>
 				<td>
 					<VariablesUsageBadge v-if="data.key" :name="data.key" />
@@ -414,23 +456,29 @@ onMounted(() => {
 				<td v-if="!projectId">
 					<N8nBadge>
 						<div class="scope-badge" style="display: flex; align-items: center; gap: 4px">
-							<N8nIcon v-if="data.project" icon="layers" />
-							{{ data.project?.name ?? i18n.baseText('variables.table.scope.global') }}
+							<template
+								v-if="data.project && data.project.id === projectsStore.personalProject?.id"
+							>
+								<N8nIcon icon="user" />
+								{{ i18n.baseText('projects.menu.personal') }}
+							</template>
+							<template v-else>
+								<N8nIcon v-if="data.project" icon="layers" />
+								{{ data.project?.name ?? i18n.baseText('variables.table.scope.global') }}
+							</template>
 						</div>
 					</N8nBadge>
 				</td>
 				<td v-if="isFeatureEnabled" align="right">
 					<div class="action-buttons">
-						<N8nTooltip
-							:disabled="globalPermissions.update ?? projectPermissions.update"
-							placement="top"
-						>
+						<N8nTooltip :disabled="!!rowPermissions(data).update" as-child placement="top">
 							<N8nButton
-								variant="subtle"
+								variant="outline"
 								size="small"
 								data-test-id="variable-row-edit-button"
 								class="mr-xs"
-								:disabled="!(globalPermissions.update ?? projectPermissions.update)"
+								:disabled="!rowPermissions(data).update"
+								focusable-when-disabled
 								@click="openEditVariableModal(data)"
 							>
 								{{ i18n.baseText('variables.row.button.edit') }}
@@ -440,21 +488,22 @@ onMounted(() => {
 							</template>
 						</N8nTooltip>
 						<N8nTooltip
-							:disabled="globalPermissions.delete ?? projectPermissions.delete"
+							:disabled="canDeleteVariable(data)"
+							as-child
+							:content="deleteDisabledTooltip"
 							placement="top"
 						>
+							<template #content>{{ deleteDisabledTooltip }}</template>
 							<N8nButton
-								variant="subtle"
+								variant="outline"
 								size="small"
 								data-test-id="variable-row-delete-button"
-								:disabled="!(globalPermissions.delete ?? projectPermissions.delete)"
+								:disabled="!canDeleteVariable(data)"
+								focusable-when-disabled
 								@click="handleDeleteVariable(data)"
 							>
 								{{ i18n.baseText('variables.row.button.delete') }}
 							</N8nButton>
-							<template #content>
-								{{ i18n.baseText('variables.row.button.delete.onlyRoleCanDelete') }}
-							</template>
 						</N8nTooltip>
 					</div>
 				</td>
@@ -474,6 +523,8 @@ onMounted(() => {
 </template>
 
 <style lang="scss" scoped>
+@use '@/app/css/variables' as *;
+
 .scope-badge {
 	text-transform: none;
 	display: flex;
@@ -485,6 +536,10 @@ onMounted(() => {
 	justify-content: end;
 	opacity: 0;
 	transition: opacity 0.2s ease;
+
+	&:focus-within {
+		opacity: 1;
+	}
 }
 
 :deep(.datatable) {

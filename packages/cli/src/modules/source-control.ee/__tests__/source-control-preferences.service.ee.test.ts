@@ -1,20 +1,20 @@
 import type { Logger } from '@n8n/backend-common';
 import type { SettingsRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { mock } from 'jest-mock-extended';
-import type { InstanceSettings, Cipher } from 'n8n-core';
 import { readFile, writeFile, access, mkdir } from 'fs/promises';
+import type { InstanceSettings, Cipher } from 'n8n-core';
 import os from 'os';
 import path from 'path';
+import { mock, mockReset } from 'vitest-mock-extended';
 
-import type { Publisher } from '@/scaling/pubsub/publisher.service';
+import { InstanceWriteAccessService, type Publisher } from '@n8n/backend-services';
 
 import { SourceControlPreferencesService } from '../source-control-preferences.service.ee';
 import type { SourceControlPreferences } from '../types/source-control-preferences';
 
 // Restore real fs modules for these tests since we need actual file operations
-jest.unmock('node:fs');
-jest.unmock('node:fs/promises');
+vi.unmock('node:fs');
+vi.unmock('node:fs/promises');
 
 describe('SourceControlPreferencesService', () => {
 	const instanceSettings = mock<InstanceSettings>({ n8nFolder: '' });
@@ -26,6 +26,7 @@ describe('SourceControlPreferencesService', () => {
 		mockLogger,
 		mockCipher,
 		mockSettingsRepository,
+		mock(),
 		mock(),
 	);
 
@@ -84,10 +85,11 @@ describe('SourceControlPreferencesService', () => {
 				mockCipher,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			// Mock the getKeyPairFromDatabase method to return a key pair
-			jest.spyOn(service as any, 'getKeyPairFromDatabase').mockResolvedValue({
+			vi.spyOn(service as any, 'getKeyPairFromDatabase').mockResolvedValue({
 				encryptedPrivateKey: 'encrypted',
 				publicKey: 'public',
 			});
@@ -116,10 +118,11 @@ describe('SourceControlPreferencesService', () => {
 				mockCipher,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			// Mock the getKeyPairFromDatabase method
-			jest.spyOn(service as any, 'getKeyPairFromDatabase').mockResolvedValue({
+			vi.spyOn(service as any, 'getKeyPairFromDatabase').mockResolvedValue({
 				encryptedPrivateKey: 'encrypted',
 				publicKey: 'public',
 			});
@@ -150,10 +153,11 @@ describe('SourceControlPreferencesService', () => {
 				mockCipher,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			// Mock the getKeyPairFromDatabase method
-			jest.spyOn(service as any, 'getKeyPairFromDatabase').mockResolvedValue({
+			vi.spyOn(service as any, 'getKeyPairFromDatabase').mockResolvedValue({
 				encryptedPrivateKey: 'encrypted',
 				publicKey: 'public',
 			});
@@ -190,10 +194,11 @@ describe('SourceControlPreferencesService', () => {
 				mockCipher,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			// Mock the getKeyPairFromDatabase method
-			jest.spyOn(service as any, 'getKeyPairFromDatabase').mockResolvedValue({
+			vi.spyOn(service as any, 'getKeyPairFromDatabase').mockResolvedValue({
 				encryptedPrivateKey: 'encrypted',
 				publicKey: 'public',
 			});
@@ -219,11 +224,12 @@ describe('SourceControlPreferencesService', () => {
 				mock(),
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const testKey =
 				'-----BEGIN OPENSSH PRIVATE KEY-----\ntest-key-content\n-----END OPENSSH PRIVATE KEY-----\n';
-			jest.spyOn(service as any, 'getPrivateKeyFromDatabase').mockResolvedValue(testKey);
+			vi.spyOn(service as any, 'getPrivateKeyFromDatabase').mockResolvedValue(testKey);
 
 			// Act & Assert - should throw UnexpectedError when file creation fails
 			await expect(service.getPrivateKeyPath()).rejects.toThrow(
@@ -246,10 +252,11 @@ describe('SourceControlPreferencesService', () => {
 				mockCipher,
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			// Mock the getKeyPairFromDatabase method
-			jest.spyOn(service as any, 'getKeyPairFromDatabase').mockResolvedValue({
+			vi.spyOn(service as any, 'getKeyPairFromDatabase').mockResolvedValue({
 				encryptedPrivateKey: 'encrypted',
 				publicKey: 'public',
 			});
@@ -278,7 +285,7 @@ describe('SourceControlPreferencesService', () => {
 				httpsPassword: 'testpassword',
 			};
 
-			const saveHttpsCredentialsSpy = jest.spyOn(service as any, 'saveHttpsCredentials');
+			const saveHttpsCredentialsSpy = vi.spyOn(service as any, 'saveHttpsCredentials');
 
 			const result = await service.setPreferences(preferencesWithCredentials);
 
@@ -315,10 +322,11 @@ describe('SourceControlPreferencesService', () => {
 				});
 				mockPublisher = mock<Publisher>();
 
-				jest.spyOn(Container, 'get').mockReturnValue(mockPublisher);
+				vi.spyOn(Container, 'get').mockReturnValue(mockPublisher);
 
 				multiMainService = new SourceControlPreferencesService(
 					multiMainInstanceSettings,
+					mock(),
 					mock(),
 					mock(),
 					mock(),
@@ -331,19 +339,22 @@ describe('SourceControlPreferencesService', () => {
 					mock(),
 					mock(),
 					mock(),
+					mock(),
 				);
 
 				// Mock getKeyPairFromDatabase to prevent SSH key generation during tests
-				jest
-					.spyOn(multiMainService as any, 'getKeyPairFromDatabase')
-					.mockResolvedValue({ publicKey: 'test', encryptedPrivateKey: 'test' });
-				jest
-					.spyOn(singleMainService as any, 'getKeyPairFromDatabase')
-					.mockResolvedValue({ publicKey: 'test', encryptedPrivateKey: 'test' });
+				vi.spyOn(multiMainService as any, 'getKeyPairFromDatabase').mockResolvedValue({
+					publicKey: 'test',
+					encryptedPrivateKey: 'test',
+				});
+				vi.spyOn(singleMainService as any, 'getKeyPairFromDatabase').mockResolvedValue({
+					publicKey: 'test',
+					encryptedPrivateKey: 'test',
+				});
 			});
 
 			afterEach(() => {
-				jest.restoreAllMocks();
+				vi.restoreAllMocks();
 			});
 
 			it('should broadcast reload event when saveToDb=true and broadcastReload=true in multi-main mode', async () => {
@@ -384,7 +395,7 @@ describe('SourceControlPreferencesService', () => {
 
 	describe('getDecryptedHttpsCredentials', () => {
 		it('should throw error when no https credentials in database', async () => {
-			jest.spyOn(mockSettingsRepository, 'findByKey').mockResolvedValue(null);
+			mockSettingsRepository.findByKey.mockResolvedValue(null);
 
 			await expect(service.getDecryptedHttpsCredentials()).rejects.toThrow(
 				'No credentials found for https connection',
@@ -394,14 +405,12 @@ describe('SourceControlPreferencesService', () => {
 		it('should return decrypted https credentials when present in database', async () => {
 			const encryptedCredentialsJsonString =
 				'{ "encryptedUsername": "encryptedUser", "encryptedPassword": "encryptedPass"}';
-			jest.spyOn(mockSettingsRepository, 'findByKey').mockResolvedValue(
-				Promise.resolve({
-					key: 'features.sourceControl.httpsCredentials',
-					value: encryptedCredentialsJsonString,
-					column: 'testing',
-					loadOnStartup: false,
-				}),
-			);
+			mockSettingsRepository.findByKey.mockResolvedValue({
+				key: 'features.sourceControl.httpsCredentials',
+				value: encryptedCredentialsJsonString,
+				column: 'testing',
+				loadOnStartup: false,
+			} as never);
 			mockCipher.decryptV2.mockImplementation(async (value) => `decrypted-${value}`);
 
 			const result = await service.getDecryptedHttpsCredentials();
@@ -431,6 +440,7 @@ describe('SourceControlPreferencesService', () => {
 				mock(),
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			const knownHostsPath = path.join(sshFolder, 'known_hosts');
@@ -451,9 +461,229 @@ describe('SourceControlPreferencesService', () => {
 				mock(),
 				mock(),
 				mock(),
+				mock(),
 			);
 
 			await expect(testService.resetKnownHosts()).resolves.toBeUndefined();
+		});
+	});
+
+	describe('loadFromDbAndApplySourceControlPreferences', () => {
+		let loader: SourceControlPreferencesService;
+
+		beforeEach(() => {
+			mockReset(mockSettingsRepository);
+			loader = new SourceControlPreferencesService(
+				instanceSettings,
+				mockLogger,
+				mockCipher,
+				mockSettingsRepository,
+				mock(),
+				mock(),
+			);
+			vi.spyOn(loader as any, 'getKeyPairFromDatabase').mockResolvedValue({
+				publicKey: 'test',
+				encryptedPrivateKey: 'test',
+			});
+		});
+
+		const savedVersion = () => {
+			const [, value] = mockSettingsRepository.upsertByKey.mock.calls[0];
+			return JSON.parse(value).environmentsVersion;
+		};
+
+		it.each([
+			[true, 'v1'],
+			[false, 'v2'],
+		])(
+			'writes the environments version once for a row without one (connected: %s -> %s)',
+			async (connected, version) => {
+				mockSettingsRepository.findOne.mockResolvedValue({
+					value: JSON.stringify({ connected, branchName: 'main' }),
+				} as never);
+
+				await loader.loadFromDbAndApplySourceControlPreferences();
+
+				expect(mockSettingsRepository.upsertByKey).toHaveBeenCalledTimes(1);
+				expect(savedVersion()).toBe(version);
+				expect(loader.getPreferences().environmentsVersion).toBe(version);
+			},
+		);
+
+		it('keeps the stored environments version and does not write', async () => {
+			mockSettingsRepository.findOne.mockResolvedValue({
+				value: JSON.stringify({ connected: true, environmentsVersion: 'v2' }),
+			} as never);
+
+			await loader.loadFromDbAndApplySourceControlPreferences();
+
+			expect(mockSettingsRepository.upsertByKey).not.toHaveBeenCalled();
+			expect(loader.getPreferences().environmentsVersion).toBe('v2');
+		});
+
+		it('starts a new instance on v2', async () => {
+			mockSettingsRepository.findOne.mockResolvedValue(null);
+
+			await loader.loadFromDbAndApplySourceControlPreferences();
+
+			expect(savedVersion()).toBe('v2');
+		});
+	});
+
+	describe('instance write access mirroring', () => {
+		it('mirrors branchReadOnly into InstanceWriteAccessService on preference updates', async () => {
+			const instanceWriteAccess = new InstanceWriteAccessService();
+			const service = new SourceControlPreferencesService(
+				instanceSettings,
+				mock(),
+				mock(),
+				mock(),
+				mock(),
+				instanceWriteAccess,
+			);
+
+			expect(instanceWriteAccess.isReadOnly()).toBe(false);
+
+			// connectionType 'https' avoids SSH key generation in setPreferences
+			await service.setPreferences({ branchReadOnly: true, connectionType: 'https' }, false);
+			expect(instanceWriteAccess.isReadOnly()).toBe(true);
+
+			await service.setPreferences({ branchReadOnly: false, connectionType: 'https' }, false);
+			expect(instanceWriteAccess.isReadOnly()).toBe(false);
+		});
+	});
+	describe('last synced commit', () => {
+		const commit = 'a'.repeat(40);
+
+		const build = (isMultiMain = false) => {
+			const repository = mock<SettingsRepository>();
+			const publisher = mock<Publisher>();
+			vi.spyOn(Container, 'get').mockReturnValue(publisher);
+			const preferences = new SourceControlPreferencesService(
+				mock<InstanceSettings>({ n8nFolder: '', isMultiMain }),
+				mock(),
+				mock(),
+				repository,
+				mock(),
+				mock(),
+			);
+			const generateKeyPair = vi.spyOn(preferences as any, 'generateAndSaveKeyPair');
+			return { preferences, repository, publisher, generateKeyPair };
+		};
+
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		describe('setLastSyncedCommit', () => {
+			it.each([commit, 'f0'.repeat(32)])(
+				'stores the hash in a row of its own: %s',
+				async (hash) => {
+					const { preferences, repository, generateKeyPair } = build();
+
+					await preferences.setLastSyncedCommit(hash);
+
+					expect(repository.upsertByKey).toHaveBeenCalledWith(
+						'features.sourceControl.lastSyncedCommit',
+						hash,
+						false,
+						{},
+					);
+					expect(generateKeyPair).not.toHaveBeenCalled();
+				},
+			);
+
+			it('does not touch the preferences row', async () => {
+				const { preferences, repository } = build();
+
+				await preferences.setLastSyncedCommit(commit);
+
+				expect(repository.upsertByKey).toHaveBeenCalledTimes(1);
+				expect(repository.upsertByKey).not.toHaveBeenCalledWith(
+					'features.sourceControl',
+					expect.anything(),
+					expect.anything(),
+					expect.anything(),
+				);
+			});
+
+			it('does not tell the other main instances to reload, also in multi-main mode', async () => {
+				// A reload resets the git service of the other mains, which can break a sync running there.
+				const { preferences, publisher } = build(true);
+
+				await preferences.setLastSyncedCommit(commit);
+
+				expect(publisher.publishCommand).not.toHaveBeenCalled();
+			});
+
+			it.each(['', '--output=/tmp/x', 'HEAD', 'abc123', 'A'.repeat(40), `${commit}^{commit}`])(
+				'rejects a value that is not a full lowercase commit hash: "%s"',
+				async (value) => {
+					const { preferences, repository } = build();
+
+					await expect(preferences.setLastSyncedCommit(value)).rejects.toThrow(
+						'must be a full commit hash',
+					);
+					expect(repository.upsertByKey).not.toHaveBeenCalled();
+				},
+			);
+
+			it('fails when the commit cannot be saved', async () => {
+				const { preferences, repository } = build();
+				repository.upsertByKey.mockRejectedValueOnce(new Error('db down'));
+
+				await expect(preferences.setLastSyncedCommit(commit)).rejects.toThrow(
+					'Failed to save the last synced commit',
+				);
+			});
+		});
+
+		describe('getLastSyncedCommit', () => {
+			it('returns the stored hash', async () => {
+				const { preferences, repository } = build();
+				repository.findByKey.mockResolvedValueOnce({ value: commit } as never);
+
+				expect(await preferences.getLastSyncedCommit()).toBe(commit);
+				expect(repository.findByKey).toHaveBeenCalledWith(
+					'features.sourceControl.lastSyncedCommit',
+				);
+			});
+
+			it.each([null, { value: '' }])(
+				'returns undefined when nothing is stored: %j',
+				async (row) => {
+					const { preferences, repository } = build();
+					repository.findByKey.mockResolvedValueOnce(row as never);
+
+					expect(await preferences.getLastSyncedCommit()).toBeUndefined();
+				},
+			);
+
+			it('throws when the stored value cannot be read, so that the caller refuses the push', async () => {
+				const { preferences, repository } = build();
+				repository.findByKey.mockRejectedValueOnce(new Error('db down'));
+
+				await expect(preferences.getLastSyncedCommit()).rejects.toThrow('db down');
+			});
+
+			it('throws when the stored value is not a commit hash', async () => {
+				const { preferences, repository } = build();
+				repository.findByKey.mockResolvedValueOnce({ value: '--output=/tmp/x' } as never);
+
+				await expect(preferences.getLastSyncedCommit()).rejects.toThrow('not a commit hash');
+			});
+		});
+
+		describe('clearLastSyncedCommit', () => {
+			it('deletes the row', async () => {
+				const { preferences, repository } = build();
+
+				await preferences.clearLastSyncedCommit();
+
+				expect(repository.delete).toHaveBeenCalledWith({
+					key: 'features.sourceControl.lastSyncedCommit',
+				});
+			});
 		});
 	});
 });

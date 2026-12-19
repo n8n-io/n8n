@@ -1,9 +1,9 @@
-import { useUsersStore } from '@/features/settings/users/users.store';
-import { VIEWS } from '@/app/constants';
+import { useUsersStore } from '@n8n/stores/users.store';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { guestMiddleware } from '@/app/utils/rbac/middleware/guest';
 import type { RouteLocationNormalized } from 'vue-router';
 
-vi.mock('@/features/settings/users/users.store', () => ({
+vi.mock('@n8n/stores/users.store', () => ({
 	useUsersStore: vi.fn(),
 }));
 

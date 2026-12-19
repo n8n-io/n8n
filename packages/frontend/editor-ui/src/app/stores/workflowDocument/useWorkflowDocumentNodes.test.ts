@@ -16,19 +16,24 @@
  *    need to be rewritten every time internals change; round-trips do not.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { computed, nextTick, ref } from 'vue';
 import { setActivePinia, createPinia } from 'pinia';
-import { createTestNode } from '@/__tests__/mocks';
+import { mock } from 'vitest-mock-extended';
+import { NodeConnectionTypes, type INodeTypeDescription, type Workflow } from 'n8n-workflow';
+import { createTestNode, mockNodeTypeDescription } from '@/__tests__/mocks';
+import { MESSAGE_AN_AGENT_NODE_TYPE } from '@/app/constants/nodeTypes';
 import type { INodeUi } from '@/Interface';
 import {
 	useWorkflowDocumentNodes,
 	type WorkflowDocumentNodesDeps,
 } from './useWorkflowDocumentNodes';
 import { useWorkflowDocumentNodeMetadata } from './useWorkflowDocumentNodeMetadata';
-
 const getNodeType = vi.fn().mockReturnValue(null);
+const communityNodeType = vi.fn().mockReturnValue(undefined);
 vi.mock('@/app/stores/nodeTypes.store', () => ({
 	useNodeTypesStore: vi.fn(() => ({
 		getNodeType,
+		communityNodeType,
 	})),
 }));
 
@@ -41,8 +46,10 @@ function createDeps(overrides: Partial<WorkflowDocumentNodesDeps> = {}): Workflo
 		getNodeType: vi.fn().mockReturnValue(null),
 		assignNodeId: vi.fn().mockReturnValue(''),
 		syncWorkflowObject: vi.fn(),
-		unpinNodeData: vi.fn(),
 		nodeMetadata: useWorkflowDocumentNodeMetadata(),
+		workflowObject: ref(
+			mock<Workflow>({ getNode: () => null }),
+		) as unknown as WorkflowDocumentNodesDeps['workflowObject'],
 		...overrides,
 	};
 }
@@ -110,6 +117,22 @@ describe('useWorkflowDocumentNodes', () => {
 			workflowDocumentNodes.setNodes([createNode({ name: 'X' }), createNode({ name: 'Y' })]);
 
 			expect(workflowDocumentNodes.canvasNames.value).toEqual(new Set(['X', 'Y']));
+		});
+
+		it('setNodes snaps every node position to the grid, including agent cards', () => {
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			workflowDocumentNodes.setNodes([
+				createNode({
+					name: 'Agent',
+					type: MESSAGE_AN_AGENT_NODE_TYPE,
+					typeVersion: 2,
+					position: [95, 57],
+				}),
+				createNode({ name: 'Regular', position: [110, 110] }),
+			]);
+
+			expect(workflowDocumentNodes.getNodeByName('Agent')?.position).toEqual([96, 64]);
+			expect(workflowDocumentNodes.getNodeByName('Regular')?.position).toEqual([112, 112]);
 		});
 
 		it('getNodesByIds returns matching nodes', () => {
@@ -246,6 +269,52 @@ describe('useWorkflowDocumentNodes', () => {
 			expect(() =>
 				workflowDocumentNodes.setNodeParameters({ name: 'NonExistent', value: {} }),
 			).toThrow('could not be found');
+		});
+
+		it('setNodeTypeVersion writes the version and the parameters in one update', () => {
+			const nodesSpy = vi.fn();
+			const dirtySpy = vi.fn();
+			const touchSpy = vi.spyOn(deps.nodeMetadata, 'touchParametersLastUpdatedAt');
+			const node = createNode({ name: 'Target', typeVersion: 1, parameters: { old: 'value' } });
+
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			workflowDocumentNodes.setNodes([node]);
+			workflowDocumentNodes.onNodesChange(nodesSpy);
+			workflowDocumentNodes.onStateDirty(dirtySpy);
+			workflowDocumentNodes.setNodeTypeVersion('Target', 2, { new: 'value' });
+
+			const updated = workflowDocumentNodes.getNodeByName('Target');
+			expect(updated?.typeVersion).toBe(2);
+			expect(updated?.parameters).toEqual({ new: 'value' });
+			expect(nodesSpy).toHaveBeenCalledOnce();
+			expect(nodesSpy).toHaveBeenCalledWith({ action: 'update', payload: { name: 'Target' } });
+			expect(dirtySpy).toHaveBeenCalledOnce();
+			expect(touchSpy).toHaveBeenCalledWith('Target');
+		});
+
+		it('setNodeTypeVersion fires nothing when the node already has the values', () => {
+			const nodesSpy = vi.fn();
+			const dirtySpy = vi.fn();
+			const touchSpy = vi.spyOn(deps.nodeMetadata, 'touchParametersLastUpdatedAt');
+			const node = createNode({ name: 'Target', typeVersion: 2, parameters: { same: 'value' } });
+
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			workflowDocumentNodes.setNodes([node]);
+			workflowDocumentNodes.onNodesChange(nodesSpy);
+			workflowDocumentNodes.onStateDirty(dirtySpy);
+			workflowDocumentNodes.setNodeTypeVersion('Target', 2, { same: 'value' });
+
+			expect(nodesSpy).not.toHaveBeenCalled();
+			expect(dirtySpy).not.toHaveBeenCalled();
+			expect(touchSpy).not.toHaveBeenCalled();
+		});
+
+		it('setNodeTypeVersion throws when node not found', () => {
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+
+			expect(() => workflowDocumentNodes.setNodeTypeVersion('NonExistent', 2, {})).toThrow(
+				'could not be found',
+			);
 		});
 
 		it('setNodeValue updates a property readable via getNodeByName', () => {
@@ -423,14 +492,18 @@ describe('useWorkflowDocumentNodes', () => {
 	});
 
 	describe('events', () => {
-		it('setNodes does not fire onNodesChange (initialization path)', () => {
+		it('setNodes fires onNodesChange with set action', () => {
 			const hookSpy = vi.fn();
+			const node = createNode();
 
 			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
 			workflowDocumentNodes.onNodesChange(hookSpy);
-			workflowDocumentNodes.setNodes([createNode()]);
+			workflowDocumentNodes.setNodes([node]);
 
-			expect(hookSpy).not.toHaveBeenCalled();
+			expect(hookSpy).toHaveBeenCalledWith({
+				action: 'set',
+				payload: { nodeIds: [node.id] },
+			});
 		});
 
 		it('addNode fires onNodesChange with add action', () => {
@@ -443,8 +516,28 @@ describe('useWorkflowDocumentNodes', () => {
 
 			expect(hookSpy).toHaveBeenCalledWith({
 				action: 'add',
-				payload: { node },
+				payload: {
+					node: expect.objectContaining({ id: node.id, name: node.name }),
+				},
 			});
+		});
+
+		it('addNode emits the reactive proxy from nodes.value (not the raw input)', () => {
+			// Contract: ADD subscribers must receive the Vue-cached reactive proxy,
+			// not the raw input object. Otherwise, property reads on the payload
+			// node create no reactive dependencies and later mutations are silent.
+			// See CLAUDE.md "Reactivity invariant: events carry reactive references".
+			const hookSpy = vi.fn();
+			const rawNode = createNode({ id: 'a', name: 'Foo' });
+
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			workflowDocumentNodes.onNodesChange(hookSpy);
+			workflowDocumentNodes.addNode(rawNode);
+
+			const payload = hookSpy.mock.calls[0][0].payload as { node: INodeUi };
+			// The emitted node must be the same JS reference Vue caches for the array slot
+			expect(payload.node).toBe(workflowDocumentNodes.nodesById.value.get('a'));
+			expect(payload.node).toBe(workflowDocumentNodes.allNodes.value.find((n) => n.id === 'a'));
 		});
 
 		it('removeNode fires onNodesChange with delete action', () => {
@@ -545,6 +638,37 @@ describe('useWorkflowDocumentNodes', () => {
 			expect(dirtySpy).toHaveBeenCalledOnce();
 		});
 
+		it('updateNodeProperties fires onStateDirty when a property changes', () => {
+			const dirtySpy = vi.fn();
+			const node = createNode({ name: 'Target' });
+
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			workflowDocumentNodes.setNodes([node]);
+			workflowDocumentNodes.onStateDirty(dirtySpy);
+			workflowDocumentNodes.updateNodeProperties({
+				name: 'Target',
+				properties: { disabled: true },
+			});
+
+			expect(dirtySpy).toHaveBeenCalledOnce();
+		});
+
+		it('updateNodeProperties with markDirty: false does not fire onStateDirty (server-mirror path)', () => {
+			const dirtySpy = vi.fn();
+			const node = createNode({ name: 'Target' });
+
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			workflowDocumentNodes.setNodes([node]);
+			workflowDocumentNodes.onStateDirty(dirtySpy);
+			workflowDocumentNodes.updateNodeProperties(
+				{ name: 'Target', properties: { disabled: true } },
+				{ markDirty: false },
+			);
+
+			expect(dirtySpy).not.toHaveBeenCalled();
+			expect(workflowDocumentNodes.getNodeByName('Target')?.disabled).toBe(true);
+		});
+
 		it('removeAllNodes does not fire onStateDirty (initialization path)', () => {
 			const dirtySpy = vi.fn();
 
@@ -556,32 +680,9 @@ describe('useWorkflowDocumentNodes', () => {
 			expect(dirtySpy).not.toHaveBeenCalled();
 		});
 
-		it('removeNode calls unpinNodeData', () => {
-			const node = createNode({ name: 'Target' });
-
-			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
-			workflowDocumentNodes.setNodes([node]);
-			workflowDocumentNodes.removeNode(node);
-
-			expect(deps.unpinNodeData).toHaveBeenCalledWith('Target');
-		});
-
-		it('removeNodeById calls unpinNodeData', () => {
-			const node = createNode({ name: 'Target' });
-
-			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
-			workflowDocumentNodes.setNodes([node]);
-			workflowDocumentNodes.removeNodeById(node.id);
-
-			expect(deps.unpinNodeData).toHaveBeenCalledWith('Target');
-		});
-
-		it('removeNodeById does not call unpinNodeData when node not found', () => {
-			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
-			workflowDocumentNodes.removeNodeById('nonexistent');
-
-			expect(deps.unpinNodeData).not.toHaveBeenCalled();
-		});
+		// Orphan-pin-cleanup coverage (previously a direct dep of useWorkflowDocumentNodes
+		// via `unpinNodeData`) now lives in useWorkflowDocumentPinData.test.ts —
+		// pinData subscribes to onNodesChange and handles DELETE itself.
 
 		it('removeNodeById uses empty name when node not found', () => {
 			const hookSpy = vi.fn();
@@ -594,6 +695,57 @@ describe('useWorkflowDocumentNodes', () => {
 				action: 'delete',
 				payload: { name: '', id: 'nonexistent' },
 			});
+		});
+	});
+
+	describe('index reactivity', () => {
+		it('property updates on a newly added node propagate to consumers reading via getNodeByName', async () => {
+			// Regression test for the linter-not-updating bug: when a node was
+			// added via addNode (rather than setNodes), the index stored the raw
+			// input object instead of Vue's cached reactive proxy. Consumers
+			// reading via getNodeByName got the raw object — property reads
+			// created no reactive dependencies, so later mutations through
+			// nodes.value[i] (the proxy) were silent to downstream computeds.
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			const node = createNode({
+				id: 'a',
+				name: 'Foo',
+				parameters: { mode: 'runOnceForAllItems' },
+			});
+			workflowDocumentNodes.addNode(node);
+
+			// Mirrors the ndvStore.activeNode → codeEditorMode chain
+			const observed = computed(() => workflowDocumentNodes.getNodeByName('Foo')?.parameters?.mode);
+			expect(observed.value).toBe('runOnceForAllItems');
+
+			workflowDocumentNodes.setNodeParameters({
+				name: 'Foo',
+				value: { mode: 'runOnceForEachItem' },
+			});
+			await nextTick();
+
+			expect(observed.value).toBe('runOnceForEachItem');
+		});
+
+		it('property updates on a newly added node propagate to consumers reading via getNodeById', async () => {
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			const node = createNode({
+				id: 'a',
+				name: 'Foo',
+				parameters: { mode: 'runOnceForAllItems' },
+			});
+			workflowDocumentNodes.addNode(node);
+
+			const observed = computed(() => workflowDocumentNodes.getNodeById('a')?.parameters?.mode);
+			expect(observed.value).toBe('runOnceForAllItems');
+
+			workflowDocumentNodes.setNodeParameters({
+				name: 'Foo',
+				value: { mode: 'runOnceForEachItem' },
+			});
+			await nextTick();
+
+			expect(observed.value).toBe('runOnceForEachItem');
 		});
 	});
 
@@ -656,6 +808,90 @@ describe('useWorkflowDocumentNodes', () => {
 			]);
 
 			expect(workflowDocumentNodes.workflowTriggerNodes.value).toHaveLength(0);
+		});
+	});
+
+	describe('replaceInvalidWorkflowCredentials', () => {
+		const invalid = { id: 'deleted-id', name: 'Deleted credential' };
+		const replacement = { id: 'replacement-id', name: 'Replacement credential' };
+		const otherCredential = { id: 'other-id', name: 'Other credential' };
+
+		it.each([
+			{ label: 'ID', credential: invalid },
+			{ label: 'name with a null ID', credential: { id: null, name: invalid.name } },
+			{ label: 'legacy name', credential: invalid.name },
+		])('marks replacements by $label as changed', ({ credential }) => {
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			workflowDocumentNodes.setNodes(
+				['A', 'B'].map((name) =>
+					createNode({
+						name,
+						credentials: {
+							n8nApi: credential,
+							httpBasicAuth: otherCredential,
+						} as INodeUi['credentials'],
+					}),
+				),
+			);
+			const dirtySpy = vi.fn();
+			const changeSpy = vi.fn();
+			workflowDocumentNodes.onStateDirty(dirtySpy);
+			workflowDocumentNodes.onNodesChange(changeSpy);
+			vi.mocked(deps.syncWorkflowObject).mockClear();
+
+			workflowDocumentNodes.replaceInvalidWorkflowCredentials({
+				credentials: replacement,
+				invalid,
+				type: 'n8nApi',
+			});
+
+			for (const name of ['A', 'B']) {
+				expect(workflowDocumentNodes.getNodeByName(name)?.credentials).toEqual({
+					n8nApi: replacement,
+					httpBasicAuth: otherCredential,
+				});
+				expect(changeSpy).toHaveBeenCalledWith({ action: 'update', payload: { name } });
+			}
+			expect(dirtySpy).toHaveBeenCalledTimes(2);
+			expect(deps.syncWorkflowObject).toHaveBeenCalledTimes(2);
+			expect(deps.syncWorkflowObject).toHaveBeenLastCalledWith(
+				workflowDocumentNodes.allNodes.value,
+			);
+		});
+
+		it('does not change unrelated or identical credentials', () => {
+			const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+			const credentials = [
+				undefined,
+				{ httpBasicAuth: invalid },
+				{ n8nApi: { id: 'other-id', name: invalid.name } },
+				{ n8nApi: { id: null, name: 'Other credential' } },
+				{ n8nApi: 'Other credential' },
+				{ n8nApi: invalid },
+			];
+			workflowDocumentNodes.setNodes(
+				credentials.map((value, index) =>
+					createNode({ name: `Node ${index}`, credentials: value as INodeUi['credentials'] }),
+				),
+			);
+			const dirtySpy = vi.fn();
+			const changeSpy = vi.fn();
+			workflowDocumentNodes.onStateDirty(dirtySpy);
+			workflowDocumentNodes.onNodesChange(changeSpy);
+			vi.mocked(deps.syncWorkflowObject).mockClear();
+
+			workflowDocumentNodes.replaceInvalidWorkflowCredentials({
+				credentials: { ...invalid },
+				invalid,
+				type: 'n8nApi',
+			});
+
+			expect(workflowDocumentNodes.allNodes.value.map((node) => node.credentials)).toEqual(
+				credentials,
+			);
+			expect(dirtySpy).not.toHaveBeenCalled();
+			expect(changeSpy).not.toHaveBeenCalled();
+			expect(deps.syncWorkflowObject).not.toHaveBeenCalled();
 		});
 	});
 
@@ -911,6 +1147,254 @@ describe('useWorkflowDocumentNodes', () => {
 			});
 
 			expect(result).toBe(0);
+		});
+	});
+
+	describe('port subsystem (nodeInputsByNodeId / nodeOutputsByNodeId)', () => {
+		function createNodeTypeDescription(
+			overrides: Partial<INodeTypeDescription> = {},
+		): INodeTypeDescription {
+			return mockNodeTypeDescription({
+				name: 'test.node',
+				inputs: [NodeConnectionTypes.Main],
+				outputs: [NodeConnectionTypes.Main],
+				...overrides,
+			});
+		}
+
+		function createWorkflowObjectForNodes(nodes: INodeUi[]) {
+			const byName = new Map(nodes.map((n) => [n.name, n]));
+			return mock<Workflow>({
+				getNode: (name: string) => byName.get(name) ?? null,
+			});
+		}
+
+		beforeEach(() => {
+			getNodeType.mockReturnValue(createNodeTypeDescription());
+			communityNodeType.mockReturnValue(undefined);
+		});
+
+		describe('initial reconciliation', () => {
+			it('seeds port entries for nodes set during construction lifetime', () => {
+				const nodeA = createNode({ name: 'A', id: 'a' });
+				const nodeB = createNode({ name: 'B', id: 'b' });
+				deps = createDeps({
+					workflowObject: ref(
+						createWorkflowObjectForNodes([nodeA, nodeB]),
+					) as unknown as WorkflowDocumentNodesDeps['workflowObject'],
+				});
+				const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+				workflowDocumentNodes.setNodes([nodeA, nodeB]);
+
+				expect(workflowDocumentNodes.nodeInputsByNodeId.size).toBe(2);
+				expect(workflowDocumentNodes.nodeOutputsByNodeId.size).toBe(2);
+				expect(workflowDocumentNodes.nodeInputsByNodeId.has('a')).toBe(true);
+				expect(workflowDocumentNodes.nodeInputsByNodeId.has('b')).toBe(true);
+			});
+
+			it('starts with empty port maps when no nodes are set', () => {
+				const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+
+				expect(workflowDocumentNodes.nodeInputsByNodeId.size).toBe(0);
+				expect(workflowDocumentNodes.nodeOutputsByNodeId.size).toBe(0);
+			});
+		});
+
+		describe('addNode', () => {
+			it('adds a port entry for the new node', () => {
+				const nodeA = createNode({ name: 'A', id: 'a' });
+				deps = createDeps({
+					workflowObject: ref(
+						createWorkflowObjectForNodes([nodeA]),
+					) as unknown as WorkflowDocumentNodesDeps['workflowObject'],
+				});
+				const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+				workflowDocumentNodes.addNode(nodeA);
+
+				expect(workflowDocumentNodes.nodeInputsByNodeId.has('a')).toBe(true);
+				expect(workflowDocumentNodes.nodeOutputsByNodeId.has('a')).toBe(true);
+			});
+
+			it('does not duplicate the entry for an existing node', () => {
+				const nodeA = createNode({ name: 'A', id: 'a' });
+				deps = createDeps({
+					workflowObject: ref(
+						createWorkflowObjectForNodes([nodeA]),
+					) as unknown as WorkflowDocumentNodesDeps['workflowObject'],
+				});
+				const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+				workflowDocumentNodes.addNode(nodeA);
+				const originalInputs = workflowDocumentNodes.nodeInputsByNodeId.get('a');
+				workflowDocumentNodes.addNode(nodeA);
+
+				expect(workflowDocumentNodes.nodeInputsByNodeId.size).toBe(1);
+				expect(workflowDocumentNodes.nodeInputsByNodeId.get('a')).toBe(originalInputs);
+			});
+		});
+
+		describe('removeNodeById', () => {
+			it('removes the port entry for the specified node', () => {
+				const nodeA = createNode({ name: 'A', id: 'a' });
+				const nodeB = createNode({ name: 'B', id: 'b' });
+				deps = createDeps({
+					workflowObject: ref(
+						createWorkflowObjectForNodes([nodeA, nodeB]),
+					) as unknown as WorkflowDocumentNodesDeps['workflowObject'],
+				});
+				const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+				workflowDocumentNodes.setNodes([nodeA, nodeB]);
+
+				workflowDocumentNodes.removeNodeById('a');
+
+				expect(workflowDocumentNodes.nodeInputsByNodeId.has('a')).toBe(false);
+				expect(workflowDocumentNodes.nodeOutputsByNodeId.has('a')).toBe(false);
+				expect(workflowDocumentNodes.nodeInputsByNodeId.has('b')).toBe(true);
+				expect(workflowDocumentNodes.nodeOutputsByNodeId.has('b')).toBe(true);
+			});
+		});
+
+		describe('removeAllNodes', () => {
+			it('clears all port entries', () => {
+				const nodeA = createNode({ name: 'A', id: 'a' });
+				const nodeB = createNode({ name: 'B', id: 'b' });
+				deps = createDeps({
+					workflowObject: ref(
+						createWorkflowObjectForNodes([nodeA, nodeB]),
+					) as unknown as WorkflowDocumentNodesDeps['workflowObject'],
+				});
+				const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+				workflowDocumentNodes.setNodes([nodeA, nodeB]);
+
+				workflowDocumentNodes.removeAllNodes();
+
+				expect(workflowDocumentNodes.nodeInputsByNodeId.size).toBe(0);
+				expect(workflowDocumentNodes.nodeOutputsByNodeId.size).toBe(0);
+			});
+		});
+
+		describe('setNodes', () => {
+			it('reconciles port entries: adds new ids, removes missing ones', () => {
+				const nodeA = createNode({ name: 'A', id: 'a' });
+				const nodeB = createNode({ name: 'B', id: 'b' });
+				const nodeC = createNode({ name: 'C', id: 'c' });
+				deps = createDeps({
+					workflowObject: ref(
+						createWorkflowObjectForNodes([nodeA, nodeB, nodeC]),
+					) as unknown as WorkflowDocumentNodesDeps['workflowObject'],
+				});
+				const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+				workflowDocumentNodes.setNodes([nodeA, nodeB]);
+				expect(workflowDocumentNodes.nodeInputsByNodeId.has('a')).toBe(true);
+
+				workflowDocumentNodes.setNodes([nodeB, nodeC]);
+
+				expect(workflowDocumentNodes.nodeInputsByNodeId.has('a')).toBe(false);
+				expect(workflowDocumentNodes.nodeInputsByNodeId.has('b')).toBe(true);
+				expect(workflowDocumentNodes.nodeInputsByNodeId.has('c')).toBe(true);
+			});
+
+			it('handles setNodes with empty array (clears entries)', () => {
+				const nodeA = createNode({ name: 'A', id: 'a' });
+				deps = createDeps({
+					workflowObject: ref(
+						createWorkflowObjectForNodes([nodeA]),
+					) as unknown as WorkflowDocumentNodesDeps['workflowObject'],
+				});
+				const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+				workflowDocumentNodes.setNodes([nodeA]);
+				expect(workflowDocumentNodes.nodeInputsByNodeId.has('a')).toBe(true);
+
+				workflowDocumentNodes.setNodes([]);
+
+				expect(workflowDocumentNodes.nodeInputsByNodeId.size).toBe(0);
+				expect(workflowDocumentNodes.nodeOutputsByNodeId.size).toBe(0);
+			});
+		});
+
+		describe('port computation', () => {
+			it('returns empty array when node type cannot be resolved', () => {
+				const nodeA = createNode({ name: 'A', id: 'a' });
+				getNodeType.mockReturnValue(null);
+				communityNodeType.mockReturnValue(undefined);
+				deps = createDeps({
+					workflowObject: ref(
+						createWorkflowObjectForNodes([nodeA]),
+					) as unknown as WorkflowDocumentNodesDeps['workflowObject'],
+				});
+				const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+				workflowDocumentNodes.setNodes([nodeA]);
+
+				expect(workflowDocumentNodes.nodeInputsByNodeId.get('a')?.value).toEqual([]);
+				expect(workflowDocumentNodes.nodeOutputsByNodeId.get('a')?.value).toEqual([]);
+			});
+
+			it('falls back to communityNodeType.nodeDescription when getNodeType returns null', () => {
+				const nodeA = createNode({ name: 'A', id: 'a', type: 'community.foo' });
+				const communityDescription = createNodeTypeDescription({ name: 'community.foo' });
+				getNodeType.mockReturnValue(null);
+				communityNodeType.mockReturnValue({ nodeDescription: communityDescription });
+				deps = createDeps({
+					workflowObject: ref(
+						createWorkflowObjectForNodes([nodeA]),
+					) as unknown as WorkflowDocumentNodesDeps['workflowObject'],
+				});
+				const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+				workflowDocumentNodes.setNodes([nodeA]);
+
+				const inputs = workflowDocumentNodes.nodeInputsByNodeId.get('a')?.value;
+				expect(inputs).toHaveLength(1);
+				expect(inputs?.[0].type).toBe(NodeConnectionTypes.Main);
+			});
+
+			it('maps node type inputs/outputs through canvas port mapper', () => {
+				const nodeA = createNode({ name: 'A', id: 'a' });
+				getNodeType.mockReturnValue(
+					createNodeTypeDescription({
+						inputs: [NodeConnectionTypes.Main, NodeConnectionTypes.AiTool],
+						outputs: [NodeConnectionTypes.Main],
+					}),
+				);
+				deps = createDeps({
+					workflowObject: ref(
+						createWorkflowObjectForNodes([nodeA]),
+					) as unknown as WorkflowDocumentNodesDeps['workflowObject'],
+				});
+				const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+				workflowDocumentNodes.setNodes([nodeA]);
+
+				const inputs = workflowDocumentNodes.nodeInputsByNodeId.get('a')?.value;
+				const outputs = workflowDocumentNodes.nodeOutputsByNodeId.get('a')?.value;
+
+				expect(inputs).toHaveLength(2);
+				expect(inputs?.map((p) => p.type)).toEqual([
+					NodeConnectionTypes.Main,
+					NodeConnectionTypes.AiTool,
+				]);
+				expect(outputs).toHaveLength(1);
+				expect(outputs?.[0].type).toBe(NodeConnectionTypes.Main);
+			});
+		});
+
+		describe('removal lifecycle', () => {
+			it('re-adding a removed node creates a fresh computed entry', () => {
+				const nodeA = createNode({ name: 'A', id: 'a' });
+				deps = createDeps({
+					workflowObject: ref(
+						createWorkflowObjectForNodes([nodeA]),
+					) as unknown as WorkflowDocumentNodesDeps['workflowObject'],
+				});
+				const workflowDocumentNodes = useWorkflowDocumentNodes(deps);
+				workflowDocumentNodes.addNode(nodeA);
+				const originalInputs = workflowDocumentNodes.nodeInputsByNodeId.get('a');
+
+				workflowDocumentNodes.removeNodeById('a');
+				expect(workflowDocumentNodes.nodeInputsByNodeId.has('a')).toBe(false);
+
+				workflowDocumentNodes.addNode(nodeA);
+
+				expect(workflowDocumentNodes.nodeInputsByNodeId.has('a')).toBe(true);
+				expect(workflowDocumentNodes.nodeInputsByNodeId.get('a')).not.toBe(originalInputs);
+			});
 		});
 	});
 });

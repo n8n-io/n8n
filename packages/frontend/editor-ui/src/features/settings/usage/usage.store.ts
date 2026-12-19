@@ -1,9 +1,9 @@
-import { computed, reactive } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { defineStore } from 'pinia';
 import type { UsageState } from '@n8n/api-types';
 import * as usageApi from '@n8n/rest-api-client/api/usage';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 
 export type UsageTelemetry = {
 	instance_id: string;
@@ -31,6 +31,11 @@ const DEFAULT_STATE: UsageState = {
 		license: {
 			planId: '',
 			planName: DEFAULT_PLAN_NAME,
+			expiresAt: null,
+			lastRenewalAttemptAt: null,
+			lastRenewalSuccessAt: null,
+			lastRenewalError: null,
+			renewalFailingSince: null,
 		},
 	},
 };
@@ -40,9 +45,13 @@ export const useUsageStore = defineStore('usage', () => {
 	const settingsStore = useSettingsStore();
 
 	const state = reactive<UsageState>({ ...DEFAULT_STATE });
+	const hasLoadedLicense = ref(false);
 
 	const planName = computed(() => state.data.license.planName || DEFAULT_PLAN_NAME);
 	const planId = computed(() => state.data.license.planId);
+	const expiresAt = computed(() => state.data.license.expiresAt ?? null);
+	// The server sets this on each failed background renewal and clears it on success.
+	const renewalFailingSince = computed(() => state.data.license.renewalFailingSince ?? null);
 	const activeWorkflowTriggersLimit = computed(() => state.data.usage.activeWorkflowTriggers.limit);
 	const activeWorkflowTriggersCount = computed(() => state.data.usage.activeWorkflowTriggers.value);
 	const workflowsWithEvaluationsLimit = computed(
@@ -72,6 +81,7 @@ export const useUsageStore = defineStore('usage', () => {
 
 	const setData = (data: UsageState['data']) => {
 		state.data = data;
+		hasLoadedLicense.value = true;
 	};
 
 	const getLicenseInfo = async () => {
@@ -113,8 +123,11 @@ export const useUsageStore = defineStore('usage', () => {
 		refreshLicenseManagementToken,
 		requestEnterpriseLicenseTrial,
 		registerCommunityEdition,
+		hasLoadedLicense,
 		planName,
 		planId,
+		expiresAt,
+		renewalFailingSince,
 		activeWorkflowTriggersLimit,
 		activeWorkflowTriggersCount,
 		workflowsWithEvaluationsLimit,

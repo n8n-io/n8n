@@ -1,8 +1,10 @@
 import { computed, nextTick, ref, type ComputedRef, type Ref } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeWorkflowSetupSection } from '../__tests__/factories';
+import { AI_GATEWAY_MANAGED_TAG } from '../../constants';
+import { makeSetupRequest, makeWorkflowSetupSection } from '../__tests__/factories';
 import type { WorkflowSetupSection } from '../workflowSetup.types';
 import { useWorkflowSetupInputs } from './useWorkflowSetupInputs';
+import { useWorkflowSetupSections } from './useWorkflowSetupSections';
 
 interface TestCredential {
 	id: string;
@@ -96,6 +98,55 @@ describe('useWorkflowSetupInputs', () => {
 		nodeTypesStore.getNodeType.mockReturnValue(null);
 	});
 
+	it('completes a section once a tested credential is selected and the resource is picked', () => {
+		nodeTypesStore.getNodeType.mockReturnValue({
+			name: 'n8n-nodes-base.slack',
+			properties: [
+				{
+					displayName: 'Channel',
+					name: 'channelId',
+					type: 'resourceLocator',
+					required: true,
+					default: { mode: 'list', value: '' },
+				},
+			],
+		});
+		credentialTest.testableTypes.add('slackApi');
+		addCredential({ id: 'cred-1', type: 'slackApi', name: 'johannes-bot-token' });
+		const section = makeWorkflowSetupSection({
+			id: 'Get Channel History:slackApi',
+			targetNodeName: 'Get Channel History',
+			credentialType: 'slackApi',
+			parameterNames: ['channelId'],
+			node: {
+				id: 'slack',
+				name: 'Get Channel History',
+				type: 'n8n-nodes-base.slack',
+				typeVersion: 2.5,
+				parameters: { channelId: { __rl: true, mode: 'list', value: '' } },
+			},
+		});
+		const h = setupHarness([section]);
+
+		expect(h.inputs.isSectionComplete(section)).toBe(false);
+
+		// Selecting a credential alone must not complete the section: the
+		// required channel is still unset (the INS-855 stuck state).
+		h.inputs.setCredential(section, 'cred-1');
+		credentialsStore.credentialTestResults.set('cred-1', 'success');
+		expect(h.inputs.isSectionComplete(section)).toBe(false);
+
+		// Picking from the list emits a full resource locator value.
+		h.inputs.setParameterValue(section, 'channelId', {
+			__rl: true,
+			mode: 'list',
+			value: 'C078Q83RKPZ',
+			cachedResultName: 'mission-competitor-automatic-changelog',
+		});
+
+		expect(h.inputs.isSectionComplete(section)).toBe(true);
+	});
+
 	it('sets a selection, tests it in the background, and clears a previous skip', () => {
 		addCredential({ id: 'cred-1', type: 'httpBasicAuth', name: 'HTTP credential' });
 		const h = setupHarness();
@@ -137,6 +188,23 @@ describe('useWorkflowSetupInputs', () => {
 
 		credentialsStore.credentialTestResults.set('cred-1', 'success');
 		expect(h.inputs.isSectionComplete(h.sectionA)).toBe(true);
+	});
+
+	it('treats AI Gateway-managed credentials as complete without testing them', () => {
+		credentialTest.testableTypes.add('httpBasicAuth');
+		const h = setupHarness();
+		h.inputs.markSectionSkipped(h.sectionA);
+
+		h.inputs.setCredential(h.sectionA, AI_GATEWAY_MANAGED_TAG);
+
+		expect(h.inputs.isSectionComplete(h.sectionA)).toBe(true);
+		expect(credentialTest.testCredentialInBackground).not.toHaveBeenCalled();
+		expect(h.inputs.isSectionSkipped(h.sectionA)).toBe(false);
+		expect(h.inputs.buildCompletedSetupPayload()).toEqual({
+			nodeCredentials: {
+				'HTTP Request': { httpBasicAuth: AI_GATEWAY_MANAGED_TAG },
+			},
+		});
 	});
 
 	it('reports credential test failures only for selected testable credentials', () => {
@@ -188,6 +256,18 @@ describe('useWorkflowSetupInputs', () => {
 		});
 	});
 
+	it('reports skipped sections so the backend stops asking for them', () => {
+		// Without this the backend only sees an unconfigured node, which reads as "ask again".
+		const h = setupHarness();
+		h.inputs.setCredential(h.sectionB, 'cred-2');
+		h.inputs.markSectionSkipped(h.sectionA);
+
+		expect(h.inputs.buildCompletedSetupPayload()).toEqual({
+			nodeCredentials: { Slack: { slackApi: 'cred-2' } },
+			skippedNodes: ['HTTP Request'],
+		});
+	});
+
 	it('seeds selections from current credentials and tests seeded credentials', async () => {
 		addCredential({ id: 'current-cred', type: 'httpBasicAuth', name: 'Current credential' });
 		const section = makeWorkflowSetupSection({
@@ -207,6 +287,22 @@ describe('useWorkflowSetupInputs', () => {
 			'Current credential',
 			'httpBasicAuth',
 		);
+	});
+
+	it('seeds AI Gateway-managed credentials without testing them', async () => {
+		const section = makeWorkflowSetupSection({
+			targetNodeName: 'HTTP Request',
+			credentialType: 'httpBasicAuth',
+			currentCredentialId: AI_GATEWAY_MANAGED_TAG,
+		});
+
+		const h = setupHarness([section]);
+		await nextTick();
+
+		expect(h.inputs.credentialSelections.value).toEqual({
+			'HTTP Request': { httpBasicAuth: AI_GATEWAY_MANAGED_TAG },
+		});
+		expect(credentialTest.testCredentialInBackground).not.toHaveBeenCalled();
 	});
 
 	it('does not overwrite an existing user selection when sections refresh', async () => {
@@ -483,6 +579,103 @@ describe('useWorkflowSetupInputs', () => {
 		h.inputs.setCredential(groupedSection, 'cred-1');
 		h.inputs.markSectionSkipped(groupedSection);
 
-		expect(h.inputs.buildCompletedSetupPayload()).toEqual({});
+		// No credentials applied, and every node behind the section is reported as skipped.
+		expect(h.inputs.buildCompletedSetupPayload()).toEqual({
+			skippedNodes: ['Primary', 'Follower'],
+		});
+	});
+
+	describe('with sections built from setup requests of one credential type', () => {
+		function slackRequest(name: string, boundCredential?: { id: string; name: string }) {
+			return makeSetupRequest({
+				credentialType: 'slackApi',
+				existingCredentials: [
+					{ id: 'cred-1', name: 'Workspace A' },
+					{ id: 'cred-2', name: 'Workspace B' },
+				],
+				node: {
+					id: name,
+					name,
+					type: 'n8n-nodes-base.slack',
+					typeVersion: 2.3,
+					...(boundCredential ? { credentials: { slackApi: boundCredential } } : {}),
+				},
+			});
+		}
+
+		function setupFromRequests(requests: Array<ReturnType<typeof slackRequest>>) {
+			const { sections } = useWorkflowSetupSections(ref(requests));
+			const inputs = useWorkflowSetupInputs({ sections });
+			return { sections, inputs };
+		}
+
+		it('keeps the credential that each node has when the nodes have different credentials', () => {
+			const { inputs } = setupFromRequests([
+				slackRequest('A', { id: 'cred-1', name: 'Workspace A' }),
+				slackRequest('B', { id: 'cred-2', name: 'Workspace B' }),
+			]);
+
+			expect(inputs.buildCompletedSetupPayload().nodeCredentials).toEqual({
+				A: { slackApi: 'cred-1' },
+				B: { slackApi: 'cred-2' },
+			});
+		});
+
+		it('does not apply a choice for one node to a node with a different credential', () => {
+			const { sections, inputs } = setupFromRequests([
+				slackRequest('A', { id: 'cred-1', name: 'Workspace A' }),
+				slackRequest('B', { id: 'cred-2', name: 'Workspace B' }),
+			]);
+			addCredential({ id: 'cred-3', type: 'slackApi', name: 'Workspace C' });
+
+			inputs.setCredential(sections.value[0], 'cred-3');
+
+			expect(inputs.buildCompletedSetupPayload().nodeCredentials).toEqual({
+				A: { slackApi: 'cred-3' },
+				B: { slackApi: 'cred-2' },
+			});
+		});
+
+		it('asks once for nodes that have no credential and applies the choice to all of them', () => {
+			const { sections, inputs } = setupFromRequests([slackRequest('A'), slackRequest('B')]);
+			addCredential({ id: 'cred-1', type: 'slackApi', name: 'Workspace A' });
+
+			expect(sections.value).toHaveLength(1);
+			inputs.setCredential(sections.value[0], 'cred-1');
+
+			expect(inputs.buildCompletedSetupPayload().nodeCredentials).toEqual({
+				A: { slackApi: 'cred-1' },
+				B: { slackApi: 'cred-1' },
+			});
+		});
+
+		it('applies the credential of a node to the nodes of that type that have no credential', () => {
+			const { sections, inputs } = setupFromRequests([
+				slackRequest('A', { id: 'cred-1', name: 'Workspace A' }),
+				slackRequest('B'),
+			]);
+
+			expect(sections.value).toHaveLength(1);
+			expect(inputs.buildCompletedSetupPayload().nodeCredentials).toEqual({
+				A: { slackApi: 'cred-1' },
+				B: { slackApi: 'cred-1' },
+			});
+		});
+
+		it('merges a node whose credential still needs action into the section of its type', () => {
+			const { sections, inputs } = setupFromRequests([
+				slackRequest('A', { id: 'cred-1', name: 'Workspace A' }),
+				{
+					...slackRequest('B', { id: 'missing', name: 'Deleted' }),
+					credentialNeedsAction: true,
+				},
+			]);
+
+			expect(sections.value).toHaveLength(1);
+			expect(inputs.buildCompletedSetupPayload().nodeCredentials).toEqual({
+				A: { slackApi: 'cred-1' },
+				B: { slackApi: 'cred-1' },
+			});
+		});
 	});
 });

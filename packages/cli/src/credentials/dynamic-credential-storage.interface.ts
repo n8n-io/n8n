@@ -33,6 +33,9 @@ export interface IDynamicCredentialStorageProvider {
 	 * @param credentialContext Identity and metadata for scoping storage
 	 * @param staticData Static credential data from database (e.g., clientId, clientSecret)
 	 * @param workflowSettings Workflow settings with fallback resolver ID
+	 * @param executionId The current execution, so a context sealed and bound to an
+	 * execution (see `ExecutionContextService.maybeBindExecutionId`) can pass the
+	 * resolver's replay check the same way `resolveIfNeeded` already does.
 	 */
 	storeIfNeeded(
 		credentialStoreMetadata: CredentialStoreMetadata,
@@ -40,5 +43,19 @@ export interface IDynamicCredentialStorageProvider {
 		credentialContext: ICredentialContext,
 		staticData?: ICredentialDataDecryptedObject,
 		workflowSettings?: IWorkflowSettings,
+		executionId?: string,
+	): Promise<void>;
+
+	/**
+	 * Deletes the stored data of the caller in `credentialContext` when its OAuth
+	 * refresh token is still the one the provider rejected. A token stored after a
+	 * reconnect has a different refresh token and stays.
+	 */
+	discardRejectedOAuthTokenData?(
+		credentialStoreMetadata: CredentialStoreMetadata,
+		rejectedRefreshToken: string,
+		credentialContext: ICredentialContext,
+		workflowSettings?: IWorkflowSettings,
+		executionId?: string,
 	): Promise<void>;
 }

@@ -32,16 +32,6 @@ vi.mock('@/features/ndv/parameters/components/ParameterInputList.vue', () => ({
 	},
 }));
 
-const { mockUpdateNodeProperties } = vi.hoisted(() => ({
-	mockUpdateNodeProperties: vi.fn(),
-}));
-
-vi.mock('@/app/composables/useWorkflowState', () => ({
-	injectWorkflowState: vi.fn(() => ({
-		updateNodeProperties: mockUpdateNodeProperties,
-	})),
-}));
-
 const renderComponent = createComponentRenderer(SetupCardBody);
 
 const NODE_PROPERTIES = [
@@ -64,7 +54,7 @@ const NODE_PROPERTIES = [
 const createState = (overrides: Partial<NodeSetupState> = {}): NodeSetupState => ({
 	node: createTestNode({
 		name: 'TestNode',
-		type: 'n8n-nodes-base.openAi',
+		type: '@n8n/n8n-nodes-langchain.openAi',
 		parameters: {},
 	}) as INodeUi,
 	parameterIssues: { param1: ['Required'], param2: ['Required'] },
@@ -82,7 +72,6 @@ describe('SetupCardBody', () => {
 	let nodeTypesStore: ReturnType<typeof mockedStore<typeof useNodeTypesStore>>;
 
 	beforeEach(() => {
-		mockUpdateNodeProperties.mockClear();
 		createTestingPinia();
 		nodeTypesStore = mockedStore(useNodeTypesStore);
 		nodeTypesStore.getNodeType = vi.fn().mockReturnValue({ properties: NODE_PROPERTIES });

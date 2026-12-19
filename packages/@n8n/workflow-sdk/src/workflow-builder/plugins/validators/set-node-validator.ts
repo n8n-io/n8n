@@ -5,9 +5,11 @@
  * credential-like field names.
  */
 
+import { isRecord } from '@n8n/utils/is-record';
+
 import type { GraphNode, NodeInstance } from '../../../types/base';
 import { parseVersion } from '../../string-utils';
-import { isCredentialFieldName } from '../../validation-helpers';
+import { containsExpression, isCredentialFieldName } from '../../validation-helpers';
 import {
 	type ValidatorPlugin,
 	type ValidationIssue,
@@ -24,10 +26,6 @@ const SUPPORTED_MODES = new Set(['manual', 'raw']);
 // `parameters.values.*`; v3.0-3.2 use `parameters.fields.values[]`.
 const MIN_MODE_VERSION = 3;
 const MIN_ASSIGNMENT_VERSION = 3.3;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isNonEmptyString(value: unknown): value is string {
 	return typeof value === 'string' && value.trim() !== '';
@@ -49,6 +47,7 @@ function formatMode(mode: unknown): string {
  * - Invalid Set node mode values
  * - Invalid assignment collection entries
  * - Credential-like field names in assignments (password, api_key, secret, token, etc.)
+ *   that hold a literal value
  */
 export const setNodeValidator: ValidatorPlugin = {
 	id: 'core:set-node',
@@ -182,7 +181,12 @@ export const setNodeValidator: ValidatorPlugin = {
 				});
 			}
 
-			if (isNonEmptyString(assignment.name) && isCredentialFieldName(assignment.name)) {
+			// An expression reads the value at run time, so the node stores no secret.
+			if (
+				isNonEmptyString(assignment.name) &&
+				isCredentialFieldName(assignment.name) &&
+				!containsExpression(assignment.value)
+			) {
 				issues.push({
 					code: 'SET_CREDENTIAL_FIELD',
 					message: `${nodeRef} has a field named "${assignment.name}" which appears to be storing credentials. Use n8n's credential system instead.`,

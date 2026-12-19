@@ -1,18 +1,23 @@
+import { GlobalConfig, type WorkflowsConfig } from '@n8n/config';
 import type { User } from '@n8n/db';
+import { Container } from '@n8n/di';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
 	CHAT_TRIGGER_NODE_TYPE,
+	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
 	MANUAL_TRIGGER_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
 	type INode,
 	type IPinData,
+	type IWorkflowSettings,
 	type IWorkflowExecutionDataProcess,
 	type WorkflowExecuteMode,
-	ensureError,
 	jsonStringify,
 	SCHEDULE_TRIGGER_NODE_TYPE,
 	createRunExecutionData,
 } from 'n8n-workflow';
+import { randomUUID } from 'node:crypto';
 import z from 'zod';
 
 import {
@@ -26,13 +31,28 @@ import type {
 	ToolDefinition,
 	UserCalledMCPToolEventPayload,
 } from '../mcp.types';
-import { findMcpSupportedTrigger } from '../mcp.utils';
+import { findEnabledEligibleTriggers, isMcpSupportedTriggerType } from '../mcp.utils';
+import {
+	getExpectedInputsDescription,
+	triggerRequiresInputs,
+	workflowInputsSchema,
+	type WorkflowInputs,
+} from './workflow-inputs';
 import { getMcpWorkflow, type FoundWorkflow } from './workflow-validation.utils';
 
 import type { McpService } from '@/modules/mcp/mcp.service';
-import type { Telemetry } from '@/telemetry';
 import type { WorkflowRunner } from '@/workflow-runner';
+import {
+	inferInputSchema,
+	toSubWorkflowTriggerOutput,
+} from '@/workflows/callable/callable-workflow-input';
+import { buildCallableTriggerPinData } from '@/workflows/callable/callable-workflow-triggers';
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+import {
+	type TelemetryProxy,
+	type WorkflowPublishedDataService,
+	WorkflowVersionedSettingsService,
+} from '@n8n/backend-services';
 
 export { type FoundWorkflow };
 
@@ -40,46 +60,24 @@ const inputSchema = z.object({
 	workflowId: z.string().describe('The ID of the workflow to execute'),
 	executionMode: z
 		.enum(['manual', 'production'])
-		.optional()
-		.default('production')
 		.describe(
-			'Use "manual" to test the current version of the workflow. Use "production" to execute the published (active) version.',
+			'Required execution intent. Use "manual" for testing or validating the current workflow, including tests against live external services. Use "production" only when intentionally running the published workflow as a live execution.',
 		),
-	inputs: z
-		.discriminatedUnion('type', [
-			z.object({
-				type: z.literal('chat'),
-				chatInput: z.string().describe('Input for chat-based workflows'),
-			}),
-			z.object({
-				type: z.literal('form'),
-				formData: z.record(z.unknown()).describe('Input data for form-based workflows'),
-			}),
-			z.object({
-				type: z.literal('webhook'),
-				webhookData: z
-					.object({
-						method: z
-							.enum(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'])
-							.optional()
-							.default('GET')
-							.describe('HTTP method (defaults to GET)'),
-						query: z.record(z.string()).optional().describe('Query string parameters'),
-						body: z
-							.record(z.unknown())
-							.optional()
-							.describe('Request body data (main webhook payload)'),
-						headers: z
-							.record(z.string())
-							.optional()
-							.describe('HTTP headers (e.g., authorization, content-type)'),
-					})
-					.describe('Input data for webhook-based workflows'),
-			}),
-		])
+	triggerNodeName: z
+		.string()
 		.optional()
-		.describe('Inputs to provide to the workflow.'),
+		.describe(
+			'Name of the trigger node to execute. Required when providing inputs. If omitted, the workflow must have exactly one trigger that does not require inputs (Schedule Trigger, or Manual Trigger in manual mode). Use get_workflow_details to see available trigger names.',
+		),
+	inputs: workflowInputsSchema
+		.optional()
+		.describe(
+			'Trigger payload. Required for webhook, chat, form, and "When Executed by Another Workflow" triggers. Must be omitted for schedule and manual triggers. Use get_workflow_details to see the expected payload for each trigger.',
+		),
 });
+
+type ExecuteWorkflowInput = z.infer<typeof inputSchema>;
+type ExecutionMode = ExecuteWorkflowInput['executionMode'];
 
 type ExecuteWorkflowOutput = {
 	executionId: string | null;
@@ -97,13 +95,15 @@ export const createExecuteWorkflowTool = (
 	user: User,
 	workflowFinderService: WorkflowFinderService,
 	workflowRunner: WorkflowRunner,
-	telemetry: Telemetry,
+	telemetry: TelemetryProxy,
 	mcpService: McpService,
+	workflowsConfig: WorkflowsConfig,
+	workflowPublishedDataService: WorkflowPublishedDataService,
 ): ToolDefinition<typeof inputSchema.shape> => ({
 	name: 'execute_workflow',
 	config: {
 		description:
-			'Execute a workflow by ID. Returns the execution ID immediately without waiting for completion. Before executing always ensure you know the input schema by first using the get_workflow_details tool and consulting workflow description',
+			"Execute a workflow by ID. Returns the execution ID immediately without waiting for completion. Before executing always ensure you know the input schema by first using the get_workflow_details tool and consulting workflow description; pass detailLevel 'execution' to that tool when running the workflow is all you need, since the full graph is not required here.",
 		inputSchema: inputSchema.shape,
 		outputSchema,
 		annotations: {
@@ -114,11 +114,15 @@ export const createExecuteWorkflowTool = (
 			openWorldHint: true, // Can access external systems via workflows
 		},
 	},
-	handler: async ({ workflowId, executionMode, inputs }: z.infer<typeof inputSchema>) => {
+	handler: async ({ workflowId, executionMode, triggerNodeName, inputs }: ExecuteWorkflowInput) => {
 		const telemetryPayload: UserCalledMCPToolEventPayload = {
 			user_id: user.id,
 			tool_name: 'execute_workflow',
-			parameters: { workflowId, executionMode, inputs: getInputMetaData(inputs) },
+			parameters: {
+				workflowId,
+				executionMode,
+				inputs: getInputMetaData(inputs, triggerNodeName),
+			},
 		};
 		try {
 			const output = await executeWorkflow(
@@ -126,9 +130,12 @@ export const createExecuteWorkflowTool = (
 				workflowFinderService,
 				workflowRunner,
 				mcpService,
+				workflowsConfig,
+				workflowPublishedDataService,
 				workflowId,
 				inputs,
 				executionMode,
+				triggerNodeName,
 			);
 
 			telemetryPayload.results = {
@@ -184,25 +191,26 @@ export const createExecuteWorkflowTool = (
 
 /**
  * Executes a workflow for the given user with provided inputs.
- * In order to "synchronously" execute the workflow,
- * it is mapping mcp tool inputs to trigger node pin data and starting execution from there.
- * LIMITATION: Does not properly support workflows with multiple triggers.
+ * Maps MCP tool inputs to trigger node pin data and starts execution from there.
  */
 export const executeWorkflow = async (
 	user: User,
 	workflowFinderService: WorkflowFinderService,
 	workflowRunner: WorkflowRunner,
 	mcpService: McpService,
+	workflowsConfig: WorkflowsConfig,
+	workflowPublishedDataService: WorkflowPublishedDataService,
 	workflowId: string,
-	inputs?: z.infer<typeof inputSchema>['inputs'],
-	executionMode: z.infer<typeof inputSchema>['executionMode'] = 'production',
+	inputs: ExecuteWorkflowInput['inputs'],
+	executionMode: ExecutionMode,
+	triggerNodeName?: string,
 ): Promise<ExecuteWorkflowOutput> => {
 	const workflow = await getMcpWorkflow(
 		workflowId,
 		user,
 		['workflow:execute'],
 		workflowFinderService,
-		{ includeActiveVersion: true },
+		{ includeActiveVersion: true, publishHistory: 'none' },
 	);
 	const runData = await buildRunData(
 		workflow,
@@ -211,6 +219,9 @@ export const executeWorkflow = async (
 		executionMode,
 		inputs,
 		mcpService,
+		workflowsConfig,
+		workflowPublishedDataService,
+		triggerNodeName,
 	);
 
 	const executionId = await workflowRunner.run(runData);
@@ -221,45 +232,81 @@ export const executeWorkflow = async (
 	};
 };
 
-const getVersionDataForExecution = (
+const getVersionDataForExecution = async (
 	workflow: FoundWorkflow,
 	workflowId: string,
-	executionMode: z.infer<typeof inputSchema>['executionMode'],
+	executionMode: ExecutionMode,
+	workflowsConfig: WorkflowsConfig,
+	workflowPublishedDataService: WorkflowPublishedDataService,
 ) => {
-	if (executionMode === 'production' && !workflow.activeVersionId) {
+	if (executionMode !== 'production') {
+		return {
+			nodes: workflow.nodes ?? [],
+			connections: workflow.connections ?? {},
+			settings: workflow.settings,
+		};
+	}
+
+	const workflowVersionedSettings = Container.get(WorkflowVersionedSettingsService);
+
+	// Behind the flag, the workflow_published_version mapping is the source of
+	// truth — consult it directly rather than gating on activeVersionId. This
+	// issues a second query on top of the permission-check load; collapsing them
+	// is a deferred refactor.
+	// TODO: collapse to a single query — https://linear.app/n8n/issue/CAT-3443
+	if (workflowsConfig.useWorkflowPublicationService) {
+		const publishedData = await workflowPublishedDataService.getPublishedWorkflowData(workflowId);
+		if (publishedData === null) {
+			throw new WorkflowAccessError(
+				`Workflow '${workflowId}' has no published (active) version to execute`,
+				'workflow_not_active',
+			);
+		}
+		return {
+			nodes: publishedData.publishedVersion.nodes,
+			connections: publishedData.publishedVersion.connections,
+			settings: workflowVersionedSettings.forPublishedRun(
+				workflow.settings,
+				publishedData.publishedVersion,
+			),
+		};
+	}
+
+	if (!workflow.activeVersionId) {
 		throw new WorkflowAccessError(
 			`Workflow '${workflowId}' has no published (active) version to execute`,
 			'workflow_not_active',
 		);
 	}
 
-	const nodes =
-		executionMode === 'production' ? (workflow.activeVersion?.nodes ?? []) : (workflow.nodes ?? []);
-	const connections =
-		executionMode === 'production'
-			? (workflow.activeVersion?.connections ?? {})
-			: (workflow.connections ?? {});
-
-	return { nodes, connections };
+	return {
+		nodes: workflow.activeVersion?.nodes ?? [],
+		connections: workflow.activeVersion?.connections ?? {},
+		settings: workflow.activeVersion
+			? workflowVersionedSettings.forPublishedRun(workflow.settings, workflow.activeVersion)
+			: workflow.settings,
+	};
 };
 
 const buildRunData = async (
 	workflow: FoundWorkflow,
 	userId: string,
 	workflowId: string,
-	executionMode: z.infer<typeof inputSchema>['executionMode'],
-	inputs: z.infer<typeof inputSchema>['inputs'],
+	executionMode: ExecutionMode,
+	inputs: ExecuteWorkflowInput['inputs'],
 	mcpService: McpService,
+	workflowsConfig: WorkflowsConfig,
+	workflowPublishedDataService: WorkflowPublishedDataService,
+	triggerNodeName?: string,
 ): Promise<IWorkflowExecutionDataProcess> => {
-	const { nodes, connections } = getVersionDataForExecution(workflow, workflowId, executionMode);
-	const triggerNode = findMcpSupportedTrigger(nodes, executionMode);
-
-	if (!triggerNode) {
-		throw new WorkflowAccessError(
-			`Only workflows with the following trigger nodes can be executed: ${getSupportedTriggerNamesForMode(executionMode).join(', ')}.`,
-			'unsupported_trigger',
-		);
-	}
+	const { nodes, connections, settings } = await getVersionDataForExecution(
+		workflow,
+		workflowId,
+		executionMode,
+		workflowsConfig,
+		workflowPublishedDataService,
+	);
+	const triggerNode = resolveExecuteWorkflowTrigger(nodes, executionMode, triggerNodeName, inputs);
 
 	// Generate a unique MCP message ID for this execution (used for queue mode correlation)
 	const mcpMessageId = `mcp-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
@@ -267,8 +314,10 @@ const buildRunData = async (
 	const isManualExecution = executionMode === 'manual';
 	const runData: IWorkflowExecutionDataProcess = {
 		executionMode: isManualExecution ? 'manual' : getExecutionModeForTrigger(triggerNode),
-		workflowData: { ...workflow, nodes, connections },
+		workflowData: { ...workflow, nodes, connections, settings },
 		userId,
+		// A trigger-mode run still has a person behind it. `userId` alone shows only for manual modes.
+		triggerUserId: userId,
 		// MCP metadata for queue mode support
 		isMcpExecution: mcpService.isQueueMode,
 		mcpType: 'service',
@@ -280,7 +329,7 @@ const buildRunData = async (
 	// This will enable us to run the workflow from the trigger node with the provided inputs without waiting for an actual trigger event
 	runData.startNodes = [{ name: triggerNode.name, sourceData: null }];
 
-	const triggerPinData = await getPinDataForTrigger(triggerNode, inputs);
+	const triggerPinData = await getPinDataForTrigger(triggerNode, inputs, settings);
 	const workflowPinData = isManualExecution ? (workflow.pinData ?? {}) : {};
 	runData.pinData = { ...workflowPinData, ...triggerPinData };
 
@@ -310,6 +359,130 @@ const buildRunData = async (
 	return runData;
 };
 
+const resolveExecuteWorkflowTrigger = (
+	nodes: INode[],
+	executionMode: ExecutionMode,
+	triggerNodeName: string | undefined,
+	inputs: ExecuteWorkflowInput['inputs'],
+): INode => {
+	const eligible = findEnabledEligibleTriggers(nodes, (node) =>
+		isMcpSupportedTriggerType(node.type, executionMode),
+	);
+	const available = formatTriggerNames(eligible);
+
+	if (inputs && !triggerNodeName) {
+		// Checked here too: with no eligible trigger, `available` is "none", so asking
+		// for a name would leave the caller nothing to act on.
+		if (eligible.length === 0) throw noEligibleTriggerError(executionMode);
+		throw new WorkflowAccessError(
+			`Provide triggerNodeName when passing inputs. Available triggers: ${available}.`,
+			'invalid_inputs',
+		);
+	}
+
+	if (triggerNodeName) {
+		const named = nodes.find((node) => node.name === triggerNodeName);
+		if (!named) {
+			throw new WorkflowAccessError(
+				`Trigger node "${triggerNodeName}" was not found. Available triggers: ${available}.`,
+				'unsupported_trigger',
+			);
+		}
+		if (named.disabled) {
+			throw new WorkflowAccessError(
+				`Trigger node "${triggerNodeName}" is disabled. Enable it or choose another trigger: ${available}.`,
+				'unsupported_trigger',
+			);
+		}
+		if (!isMcpSupportedTriggerType(named.type, executionMode)) {
+			if (named.type === MANUAL_TRIGGER_NODE_TYPE && executionMode === 'production') {
+				throw new WorkflowAccessError(
+					`Trigger node "${triggerNodeName}" cannot be used in production mode. Use a webhook, form, chat, schedule, or "When Executed by Another Workflow" trigger, or execute in manual mode.`,
+					'unsupported_trigger',
+				);
+			}
+			throw new WorkflowAccessError(
+				`Trigger node "${triggerNodeName}" is not supported for MCP execution. Available triggers: ${available}.`,
+				'unsupported_trigger',
+			);
+		}
+
+		validateInputsForTrigger(named, inputs);
+		return named;
+	}
+
+	const triggersOtherThanSubWorkflow = eligible.filter(
+		(node) => node.type !== EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+	);
+	if (
+		triggersOtherThanSubWorkflow.length === 1 &&
+		!triggerRequiresInputs(triggersOtherThanSubWorkflow[0].type)
+	) {
+		return triggersOtherThanSubWorkflow[0];
+	}
+
+	if (eligible.length === 0) throw noEligibleTriggerError(executionMode);
+
+	if (eligible.every((node) => triggerRequiresInputs(node.type))) {
+		throw new WorkflowAccessError(
+			`Provide triggerNodeName and inputs to execute this workflow. Available triggers: ${available}.`,
+			'invalid_inputs',
+		);
+	}
+
+	throw new WorkflowAccessError(
+		`This workflow has multiple triggers. Provide triggerNodeName to specify which one to execute. Available triggers: ${available}.`,
+		'unsupported_trigger',
+	);
+};
+
+const validateInputsForTrigger = (node: INode, inputs: ExecuteWorkflowInput['inputs']): void => {
+	if (!triggerRequiresInputs(node.type)) {
+		if (inputs) {
+			throw new WorkflowAccessError(
+				`Trigger node "${node.name}" does not accept inputs. Omit inputs.`,
+				'invalid_inputs',
+			);
+		}
+		return;
+	}
+
+	if (!inputs || !inputsMatchTrigger(node.type, inputs)) {
+		throw new WorkflowAccessError(
+			`Trigger node "${node.name}" requires inputs matching ${getExpectedInputsDescription(node.type)}.`,
+			'invalid_inputs',
+		);
+	}
+};
+
+const inputsMatchTrigger = (nodeType: string, inputs: WorkflowInputs): boolean => {
+	switch (nodeType) {
+		case CHAT_TRIGGER_NODE_TYPE:
+			return 'chatInput' in inputs;
+		case FORM_TRIGGER_NODE_TYPE:
+			return 'formData' in inputs;
+		case WEBHOOK_NODE_TYPE:
+			return 'webhookData' in inputs;
+		case EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE:
+			return 'workflowInputs' in inputs;
+		default:
+			return false;
+	}
+};
+
+const formatTriggerNames = (nodes: INode[]): string =>
+	nodes.length > 0 ? nodes.map((node) => node.name).join(', ') : 'none';
+
+/**
+ * Raised when the workflow holds no trigger this mode can drive. Names the supported
+ * types rather than the workflow's own triggers, since there are none to list.
+ */
+const noEligibleTriggerError = (executionMode: ExecutionMode): WorkflowAccessError =>
+	new WorkflowAccessError(
+		`This workflow has no trigger that can be executed in ${executionMode} mode. Supported triggers: ${getSupportedTriggerNamesForMode(executionMode).join(', ')}.`,
+		'unsupported_trigger',
+	);
+
 /**
  * Gets the execution mode based on the trigger node type.
  */
@@ -329,11 +502,13 @@ const getExecutionModeForTrigger = (node: INode): WorkflowExecuteMode => {
 };
 
 /**
- * Constructs pin data for the trigger node based on provided inputs.
+ * Constructs the trigger items from the provided inputs, keyed by node name.
+ * Callers must check the input shape against the trigger before this runs.
  */
 const getPinDataForTrigger = async (
 	node: INode,
-	inputs: z.infer<typeof inputSchema>['inputs'],
+	inputs: ExecuteWorkflowInput['inputs'],
+	settings: IWorkflowSettings | undefined,
 ): Promise<IPinData> => {
 	switch (node.type) {
 		case MANUAL_TRIGGER_NODE_TYPE:
@@ -341,8 +516,7 @@ const getPinDataForTrigger = async (
 				[node.name]: [{ json: {} }],
 			};
 		case WEBHOOK_NODE_TYPE: {
-			// For webhook triggers, provide default empty values if no inputs or wrong type
-			const webhookData = inputs?.type === 'webhook' ? inputs.webhookData : undefined;
+			const webhookData = inputs && 'webhookData' in inputs ? inputs.webhookData : undefined;
 			return {
 				[node.name]: [
 					{
@@ -355,65 +529,64 @@ const getPinDataForTrigger = async (
 				],
 			};
 		}
-		case CHAT_TRIGGER_NODE_TYPE:
-			if (!inputs || inputs.type !== 'chat') return { [node.name]: [{ json: {} }] };
+		case CHAT_TRIGGER_NODE_TYPE: {
+			const chatInput = inputs && 'chatInput' in inputs ? inputs.chatInput : '';
 			return {
 				[node.name]: [
 					{
 						json: {
-							sessionId: `mcp-session-${Date.now()}`,
+							sessionId: `mcp-session-${randomUUID()}`,
 							action: 'sendMessage',
-							chatInput: inputs.chatInput,
+							chatInput,
 						},
 					},
 				],
 			};
-		case FORM_TRIGGER_NODE_TYPE:
-			if (!inputs || inputs.type !== 'form') return { [node.name]: [{ json: {} }] };
+		}
+		case FORM_TRIGGER_NODE_TYPE: {
+			const formData = inputs && 'formData' in inputs ? inputs.formData : {};
 			return {
 				[node.name]: [
 					{
 						json: {
 							submittedAt: new Date().toISOString(),
 							formMode: 'mcp',
-							...(inputs.formData ?? {}),
-						},
-					},
-				],
-			};
-		case SCHEDULE_TRIGGER_NODE_TYPE: {
-			// For schedule triggers, we don't map any inputs but we can add expected datetime info
-			const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-			const moment = (await import('moment-timezone')).default;
-			const momentTz = moment.tz(timezone);
-			return {
-				[node.name]: [
-					{
-						json: {
-							timestamp: momentTz.toISOString(true),
-							'Readable date': momentTz.format('MMMM Do YYYY, h:mm:ss a'),
-							'Readable time': momentTz.format('h:mm:ss a'),
-							'Day of week': momentTz.format('dddd'),
-							Year: momentTz.format('YYYY'),
-							Month: momentTz.format('MMMM'),
-							'Day of month': momentTz.format('DD'),
-							Hour: momentTz.format('HH'),
-							Minute: momentTz.format('mm'),
-							Second: momentTz.format('ss'),
-							Timezone: `${timezone} (UTC${momentTz.format('Z')})`,
+							...formData,
 						},
 					},
 				],
 			};
 		}
+		case EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE: {
+			const workflowInputs = inputs && 'workflowInputs' in inputs ? inputs.workflowInputs : {};
+			const parsed = inferInputSchema(node, 'executeWorkflow').safeParse(workflowInputs);
+			if (!parsed.success) {
+				const issues = parsed.error.issues
+					.map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+					.join('; ');
+				throw new WorkflowAccessError(
+					`Trigger node "${node.name}" inputs do not match its declared fields. ${issues}.`,
+					'invalid_inputs',
+				);
+			}
+			return {
+				[node.name]: [{ json: toSubWorkflowTriggerOutput(node, parsed.data) }],
+			};
+		}
+		case SCHEDULE_TRIGGER_NODE_TYPE:
+			// Same items as a custom MCP server tool: the workflow timezone, then the instance one.
+			return await buildCallableTriggerPinData(
+				{ node, triggerType: 'scheduleTrigger' },
+				{},
+				{ settings },
+				Container.get(GlobalConfig).generic.timezone,
+			);
 		default:
 			return { [node.name]: [{ json: {} }] };
 	}
 };
 
-const getSupportedTriggerNamesForMode = (
-	executionMode: z.infer<typeof inputSchema>['executionMode'],
-): string[] => {
+const getSupportedTriggerNamesForMode = (executionMode: ExecutionMode): string[] => {
 	return executionMode === 'production'
 		? Object.values(SUPPORTED_PRODUCTION_MCP_TRIGGERS)
 		: Object.values(SUPPORTED_MCP_TRIGGERS);
@@ -423,32 +596,36 @@ const getSupportedTriggerNamesForMode = (
  * Reduce inputs to metadata that will be sent to telemetry.
  */
 const getInputMetaData = (
-	inputs: z.infer<typeof inputSchema>['inputs'],
+	inputs: ExecuteWorkflowInput['inputs'],
+	triggerNodeName?: string,
 ): ExecuteWorkflowsInputMeta | undefined => {
-	if (!inputs) {
+	if (!inputs && !triggerNodeName) {
 		return undefined;
 	}
-	switch (inputs.type) {
-		case 'chat':
-			return {
-				type: 'chat',
-				parameter_count: 1,
-			};
-		case 'form':
-			return {
-				type: 'form',
-				parameter_count: Object.keys(inputs.formData ?? {}).length,
-			};
-		case 'webhook':
-			return {
-				type: 'webhook',
-				parameter_count: [
-					inputs.webhookData?.body ? Object.keys(inputs.webhookData.body).length : 0,
-					inputs.webhookData?.query ? Object.keys(inputs.webhookData.query).length : 0,
-					inputs.webhookData?.headers ? Object.keys(inputs.webhookData.headers).length : 0,
-				].reduce((a, b) => a + b, 0),
-			};
-		default:
-			return undefined;
+
+	const metadata: ExecuteWorkflowsInputMeta = {};
+	if (triggerNodeName) {
+		metadata.triggerNodeName = triggerNodeName;
 	}
+	if (!inputs) {
+		return metadata;
+	}
+	if ('chatInput' in inputs) {
+		metadata.type = 'chat';
+		metadata.parameter_count = 1;
+	} else if ('formData' in inputs) {
+		metadata.type = 'form';
+		metadata.parameter_count = Object.keys(inputs.formData ?? {}).length;
+	} else if ('webhookData' in inputs) {
+		metadata.type = 'webhook';
+		metadata.parameter_count = [
+			inputs.webhookData?.body ? Object.keys(inputs.webhookData.body).length : 0,
+			inputs.webhookData?.query ? Object.keys(inputs.webhookData.query).length : 0,
+			inputs.webhookData?.headers ? Object.keys(inputs.webhookData.headers).length : 0,
+		].reduce((a, b) => a + b, 0);
+	} else if ('workflowInputs' in inputs) {
+		metadata.type = 'workflowInputs';
+		metadata.parameter_count = Object.keys(inputs.workflowInputs).length;
+	}
+	return metadata;
 };

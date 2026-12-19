@@ -1,5 +1,5 @@
-import { mock } from 'jest-mock-extended';
-import z from 'zod';
+import { mock } from 'vitest-mock-extended';
+import z from 'zod/v3';
 
 import { CliParser } from '../cli-parser';
 

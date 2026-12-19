@@ -1,22 +1,21 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
-jest.mock('@n8n/instance-ai', () => ({
-	createMemory: jest.fn(),
+vi.mock('@n8n/instance-ai', () => ({
 	workflowLoopStateSchema: z.string(),
 	attemptRecordSchema: z.object({}),
 	workflowBuildOutcomeSchema: z.string(),
-	buildAgentTreeFromEvents: jest.fn(),
+	buildAgentTreeFromEvents: vi.fn(),
 }));
 
-jest.mock('../eval/execution.service', () => ({
-	EvalExecutionService: jest.fn(),
+vi.mock('../eval/execution.service', () => ({
+	EvalExecutionService: vi.fn(),
 }));
 
-import type { UserRepository, WorkflowRepository } from '@n8n/db';
+import type { ProjectRepository, UserRepository, WorkflowRepository } from '@n8n/db';
 import type { Request, Response } from 'express';
-import { mock } from 'jest-mock-extended';
+import { mock } from 'vitest-mock-extended';
 
-import { ForbiddenError } from '@/errors/response-errors/forbidden.error';
+import { BadRequestError, ForbiddenError } from '@n8n/errors';
 
 import type { InstanceAiMemoryService } from '../instance-ai-memory.service';
 import { InstanceAiTestController } from '../instance-ai-test.controller';
@@ -29,18 +28,20 @@ describe('InstanceAiTestController', () => {
 	const workflowRepo = mock<WorkflowRepository>();
 	const userRepo = mock<UserRepository>();
 	const memoryService = mock<InstanceAiMemoryService>();
+	const projectRepo = mock<ProjectRepository>();
 	const controller = new InstanceAiTestController(
 		instanceAiService,
 		threadRepo,
 		workflowRepo,
 		userRepo,
 		memoryService,
+		projectRepo,
 	);
 
 	const originalEnv = process.env;
 
 	beforeEach(() => {
-		jest.clearAllMocks();
+		vi.clearAllMocks();
 		process.env = { ...originalEnv, E2E_TESTS: 'true' };
 	});
 
@@ -107,6 +108,32 @@ describe('InstanceAiTestController', () => {
 		});
 	});
 
+	describe('getIdleState', () => {
+		it('should report idle when there is no running work', () => {
+			instanceAiService.hasRunningWorkForTest.mockReturnValue(false);
+
+			const result = controller.getIdleState();
+
+			expect(instanceAiService.hasRunningWorkForTest).toHaveBeenCalled();
+			expect(result).toEqual({ idle: true });
+		});
+
+		it('should report non-idle when there is running work', () => {
+			instanceAiService.hasRunningWorkForTest.mockReturnValue(true);
+
+			const result = controller.getIdleState();
+
+			expect(instanceAiService.hasRunningWorkForTest).toHaveBeenCalled();
+			expect(result).toEqual({ idle: false });
+		});
+
+		it('should throw ForbiddenError when trace replay is not enabled', () => {
+			delete process.env.E2E_TESTS;
+
+			expect(() => controller.getIdleState()).toThrow(ForbiddenError);
+		});
+	});
+
 	describe('clearToolTrace', () => {
 		it('should clear trace events for slug', () => {
 			const req = mock<Request>();
@@ -139,14 +166,22 @@ describe('InstanceAiTestController', () => {
 				timeoutAt: 123,
 			};
 			userRepo.findOneByOrFail.mockResolvedValue(user);
+			projectRepo.getPersonalProjectForUserOrFail.mockResolvedValue({
+				id: 'personal-project-id',
+			} as never);
 			instanceAiService.startStuckBackgroundTaskForTest.mockResolvedValue(simulation);
 
-			const result = await controller.startBackgroundTimeoutSimulation({
-				userId: 'user-1',
-				threadId: 'thread-1',
-			});
+			const req = mock<Request>({ body: { userId: 'user-1', threadId: 'thread-1' } });
 
-			expect(memoryService.ensureThread).toHaveBeenCalledWith('user-1', 'thread-1');
+			const result = await controller.startBackgroundTimeoutSimulation(req);
+
+			expect(userRepo.findOneByOrFail).toHaveBeenCalledWith({ id: 'user-1' });
+			expect(memoryService.ensureThread).toHaveBeenCalledWith(
+				'user-1',
+				'thread-1',
+				'personal-project-id',
+				{ source: 'playwright', origin: 'internal' },
+			);
 			expect(instanceAiService.startStuckBackgroundTaskForTest).toHaveBeenCalledWith(
 				user,
 				'thread-1',
@@ -154,8 +189,20 @@ describe('InstanceAiTestController', () => {
 			expect(result).toEqual(simulation);
 		});
 
+		it('should reject a request without a userId instead of picking any user', async () => {
+			const req = { body: {} } as Request;
+
+			await expect(controller.startBackgroundTimeoutSimulation(req)).rejects.toThrow(
+				BadRequestError,
+			);
+			expect(userRepo.findOneByOrFail).not.toHaveBeenCalled();
+			expect(memoryService.ensureThread).not.toHaveBeenCalled();
+		});
+
 		it('should run the liveness sweep at a simulated time', async () => {
-			const result = await controller.runLivenessSweep({ now: 123 });
+			const req = mock<Request>({ body: { now: 123 } });
+
+			const result = await controller.runLivenessSweep(req);
 
 			expect(instanceAiService.runLivenessSweepForTest).toHaveBeenCalledWith(123);
 			expect(result).toEqual({ ok: true });
@@ -166,14 +213,15 @@ describe('InstanceAiTestController', () => {
 		it('should clear per-thread state and delete threads + workflows', async () => {
 			threadRepo.find.mockResolvedValue([{ id: 't1' }, { id: 't2' }] as never);
 			workflowRepo.find.mockResolvedValue([{ id: 'w1' }, { id: 'w2' }, { id: 'w3' }] as never);
-			const deleteExecute = jest.fn().mockResolvedValue(undefined);
+			const deleteExecute = vi.fn().mockResolvedValue(undefined);
 			const deleteQb = { execute: deleteExecute };
-			const queryBuilder = { delete: jest.fn().mockReturnValue(deleteQb) };
+			const queryBuilder = { delete: vi.fn().mockReturnValue(deleteQb) };
 			threadRepo.createQueryBuilder.mockReturnValue(queryBuilder as never);
 
 			const result = await controller.reset();
 
 			expect(instanceAiService.cancelAllBackgroundTasks).toHaveBeenCalled();
+			expect(instanceAiService.clearTraceContextsForTest).toHaveBeenCalled();
 			expect(instanceAiService.clearThreadState).toHaveBeenCalledWith('t1');
 			expect(instanceAiService.clearThreadState).toHaveBeenCalledWith('t2');
 			expect(queryBuilder.delete).toHaveBeenCalled();

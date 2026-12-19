@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, computed, watch } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import { useToast } from '@/app/composables/useToast';
+import { useToast } from '@n8n/composables/useToast';
 import type { IWorkflowDb } from '@/Interface';
 import type { IWorkflowTemplate } from '@n8n/rest-api-client/api/templates';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 
-import { N8nLoading, N8nIcon } from '@n8n/design-system';
+import { N8nSpinner } from '@n8n/design-system';
+import { N8nLoading } from '@n8n/design-system/legacy';
 const props = withDefaults(
 	defineProps<{
 		loading?: boolean;
@@ -68,6 +69,9 @@ const iframeSrc = computed(() => {
 	}
 	if (props.canExecute) {
 		params.set('canExecute', 'true');
+	}
+	if (!props.canOpenNDV) {
+		params.set('canOpenNDV', 'false');
 	}
 	const qs = params.toString();
 	return qs ? `${basePath}?${qs}` : basePath;
@@ -290,7 +294,11 @@ const reloadExecution = () => {
 	loadExecution();
 };
 
-defineExpose({ iframeRef, reloadExecution });
+const requestFitView = () => {
+	iframeRef.value?.contentWindow?.postMessage?.(JSON.stringify({ command: 'fitView' }), '*');
+};
+
+defineExpose({ iframeRef, reloadExecution, requestFitView });
 </script>
 
 <template>
@@ -299,7 +307,7 @@ defineExpose({ iframeRef, reloadExecution });
 			<N8nLoading :loading="!showPreview" :rows="1" variant="image" />
 		</div>
 		<div v-else-if="loaderType === 'spinner' && !showPreview" :class="$style.spinner">
-			<N8nIcon icon="spinner" color="primary" size="xxlarge" spin />
+			<N8nSpinner type="dots" style="color: var(--color--primary)" size="xxlarge" />
 		</div>
 		<iframe
 			ref="iframeRef"

@@ -1,6 +1,17 @@
 export const DELETE_USER_MODAL_KEY = 'deleteUser';
 export const INVITE_USER_MODAL_KEY = 'inviteUser';
-export const PERSONALIZATION_MODAL_KEY = 'personalization';
+
+/**
+ * The route parameter of the page of a service account. Not `id`: the rbac middleware reads
+ * `params.id` as the id of a resource of the type that the path names. This path names `users`,
+ * so a service account id would fail the check of a user, and the page would redirect to the
+ * home page.
+ */
+export const SERVICE_ACCOUNT_ROUTE_PARAM = 'serviceAccountId';
+/** Relative to the settings route. */
+export const SERVICE_ACCOUNT_ROUTE_PATH = `users/service-accounts/:${SERVICE_ACCOUNT_ROUTE_PARAM}`;
+
+export { PERSONALIZATION_MODAL_KEY } from '@n8n/frontend-constants/users';
 
 /** PERSONALIZATION SURVEY */
 export const EMAIL_KEY = 'email';

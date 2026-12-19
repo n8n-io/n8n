@@ -1,9 +1,10 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import CanvasControlButtons from './CanvasControlButtons.vue';
+import { withVueFlowProvider } from '@/features/workflows/canvas/__tests__/utils';
 import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 
-const renderComponent = createComponentRenderer(CanvasControlButtons, {
+const renderComponent = createComponentRenderer(withVueFlowProvider(CanvasControlButtons), {
 	global: {
 		stubs: {
 			N8nIconButton: true,
@@ -26,26 +27,6 @@ describe('CanvasControlButtons', () => {
 		expect(wrapper.getByTestId('tidy-up-button')).toBeVisible();
 
 		expect(wrapper.html()).toMatchSnapshot();
-	});
-
-	it('should show reset zoom button when zoom is not equal to 1', () => {
-		const wrapper = renderComponent({
-			props: {
-				zoom: 1.5,
-			},
-		});
-
-		expect(wrapper.getByTestId('reset-zoom-button')).toBeVisible();
-	});
-
-	it('should hide the reset zoom button when zoom is equal to 1', () => {
-		const wrapper = renderComponent({
-			props: {
-				zoom: 1,
-			},
-		});
-
-		expect(wrapper.queryByTestId('reset-zoom-button')).not.toBeInTheDocument();
 	});
 
 	it('should hide the tidy up button when canvas is read-only', () => {

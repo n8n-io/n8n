@@ -1,15 +1,14 @@
-import { createHash, createPublicKey } from 'node:crypto';
-import type { KeyObject } from 'node:crypto';
-
 import { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
 import { DbLock, DbLockService } from '@n8n/db';
-import { OnLeaderStepdown, OnLeaderTakeover, OnShutdown } from '@n8n/decorators';
+import { OnLeaderTakeover } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import type { EntityManager } from '@n8n/typeorm';
 import { In, Not } from '@n8n/typeorm';
-import { InstanceSettings } from 'n8n-core';
-import { UnexpectedError, jsonParse } from 'n8n-workflow';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { jsonParse } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
+import type { KeyObject } from 'node:crypto';
+import { createHash, createPublicKey } from 'node:crypto';
 import { z } from 'zod';
 
 import { TrustedKeySourceEntity } from '../database/entities/trusted-key-source.entity';
@@ -20,6 +19,7 @@ import { TokenExchangeConfig } from '../token-exchange.config';
 import type {
 	JwksKeySource,
 	JwtAlgorithm,
+	ResolvedSourceKeys,
 	ResolvedTrustedKey,
 	StaticKeySource,
 	TrustedKeyData,
@@ -28,7 +28,7 @@ import type {
 import { TrustedKeyDataSchema, TrustedKeySourceSchema } from '../token-exchange.schemas';
 import { JwksResolverService } from './jwks-resolver';
 
-type AlgorithmFamily = 'RSA' | 'EC' | 'EdDSA';
+type AlgorithmFamily = 'RSA' | 'EC';
 
 const ALGORITHM_FAMILY: Record<string, AlgorithmFamily> = {
 	RS256: 'RSA',
@@ -40,13 +40,9 @@ const ALGORITHM_FAMILY: Record<string, AlgorithmFamily> = {
 	ES256: 'EC',
 	ES384: 'EC',
 	ES512: 'EC',
-	EdDSA: 'EdDSA',
 };
 
 const STATIC_SOURCE_ID = 'static';
-
-/** How often the leader polls sources to check if any are due for refresh. */
-const REFRESH_POLL_INTERVAL_MS = 30 * Time.seconds.toMilliseconds;
 
 /**
  * Manages trusted public keys for JWT signature verification.
@@ -54,11 +50,12 @@ const REFRESH_POLL_INTERVAL_MS = 30 * Time.seconds.toMilliseconds;
  * Every instance resolves all configured key sources (env-var static keys,
  * JWKS endpoints) and writes them to the database at startup. Concurrent
  * writers are serialized by a distributed advisory lock, and the env-backed
- * source config is identical across mains, so the sync is idempotent. Only
- * the leader runs the periodic refresh poller thereafter. This ensures that
- * any main which begins serving traffic after `initialize()` resolves has
- * keys available in the database, avoiding a multi-main startup race where
- * a follower could previously verify against an empty table.
+ * source config is identical across mains, so the sync is idempotent. The
+ * periodic refresh thereafter is the `trusted-key-refresh` system task.
+ * This ensures that any main which begins serving traffic after
+ * `initialize()` resolves has keys available in the database, avoiding a
+ * multi-main startup race where a follower could previously verify against
+ * an empty table.
  *
  * All instances read keys from the database on every lookup, so multi-instance
  * consistency is preserved. A local crypto-primitive cache avoids repeated
@@ -67,10 +64,6 @@ const REFRESH_POLL_INTERVAL_MS = 30 * Time.seconds.toMilliseconds;
 @Service()
 export class TrustedKeyService {
 	private readonly logger: Logger;
-
-	private refreshInterval: NodeJS.Timeout | undefined;
-
-	private isShuttingDown = false;
 
 	private readonly cryptoCache = new Map<
 		string,
@@ -82,7 +75,6 @@ export class TrustedKeyService {
 		private readonly config: TokenExchangeConfig,
 		private readonly trustedKeySourceRepository: TrustedKeySourceRepository,
 		private readonly trustedKeyRepository: TrustedKeyRepository,
-		private readonly instanceSettings: InstanceSettings,
 		private readonly dbLockService: DbLockService,
 		private readonly jwksResolverService: JwksResolverService,
 	) {
@@ -93,7 +85,6 @@ export class TrustedKeyService {
 
 	/**
 	 * All instances: parse config → sync sources to DB → refresh all.
-	 * Leader additionally starts the periodic refresh interval.
 	 *
 	 * Running the sync on every main (rather than leader-only) closes a
 	 * multi-main startup race where a follower could begin handling token
@@ -106,44 +97,13 @@ export class TrustedKeyService {
 		const sources = this.parseConfigSources();
 		await this.syncSourcesToDb(sources);
 		await this.refreshAllSources();
-
-		if (this.instanceSettings.isLeader) {
-			this.startRefresh();
-		} else {
-			this.logger.debug('Follower instance — skipping periodic refresh loop');
-		}
 	}
 
 	@OnLeaderTakeover()
 	async onLeaderTakeover() {
 		// A former follower has been elected leader: refresh from sources in
-		// case keys rotated while no poller was running, then start the
-		// periodic refresh loop. `startRefresh` is idempotent.
+		// case keys rotated while its refresh task was not running.
 		await this.refreshAllSources();
-		this.startRefresh();
-	}
-
-	startRefresh() {
-		if (this.isShuttingDown || this.refreshInterval) return;
-
-		this.refreshInterval = setInterval(
-			async () => await this.refreshDueSources(),
-			REFRESH_POLL_INTERVAL_MS,
-		);
-
-		this.logger.debug('Trusted key refresh poller started');
-	}
-
-	@OnLeaderStepdown()
-	stopRefresh() {
-		clearInterval(this.refreshInterval);
-		this.refreshInterval = undefined;
-	}
-
-	@OnShutdown()
-	shutdown() {
-		this.isShuttingDown = true;
-		this.stopRefresh();
 	}
 
 	// ─── Public read path ──────────────────────────────────────────────
@@ -156,7 +116,7 @@ export class TrustedKeyService {
 	 * key material has not changed.
 	 */
 	async getByKidAndIss(kid: string, issuer: string): Promise<ResolvedTrustedKey | undefined> {
-		const entities = await this.trustedKeyRepository.findAllByKid(kid);
+		const entities = await this.trustedKeyRepository.findAllByKid(kid, {});
 		if (entities.length === 0) return undefined;
 
 		for (const entity of entities) {
@@ -193,6 +153,7 @@ export class TrustedKeyService {
 				issuer: data.issuer,
 				expectedAudience: data.expectedAudience,
 				allowedRoles: data.allowedRoles,
+				requireVerifiedEmail: data.requireVerifiedEmail ?? true,
 			};
 		}
 
@@ -204,9 +165,10 @@ export class TrustedKeyService {
 	/**
 	 * Force-refresh a single source. Can be called from any instance —
 	 * uses an advisory lock for distributed mutual exclusion.
+	 * @throws When the source does not exist or its keys cannot be resolved.
 	 */
 	async refreshSource(sourceId: string): Promise<void> {
-		const source = await this.trustedKeySourceRepository.findOneBy({ id: sourceId });
+		const source = await this.trustedKeySourceRepository.findById(sourceId, {});
 		if (!source) {
 			throw new UnexpectedError(`Trusted key source not found: ${sourceId}`);
 		}
@@ -214,11 +176,11 @@ export class TrustedKeyService {
 	}
 
 	async listAll(): Promise<TrustedKeyEntity[]> {
-		return await this.trustedKeyRepository.find();
+		return await this.trustedKeyRepository.findAll({});
 	}
 
 	async listSources(): Promise<TrustedKeySourceEntity[]> {
-		return await this.trustedKeySourceRepository.find();
+		return await this.trustedKeySourceRepository.findAll({});
 	}
 
 	// ─── Private: config parsing ───────────────────────────────────────
@@ -247,6 +209,33 @@ export class TrustedKeyService {
 		}
 
 		return result.data;
+	}
+
+	async hasSingleTrustedIssuer(): Promise<boolean> {
+		const sources = await this.listAll();
+		const issuers = new Set<string>();
+
+		sources.forEach((entity) => {
+			try {
+				const parsed = TrustedKeyDataSchema.safeParse(JSON.parse(entity.data));
+				if (!parsed.success) {
+					this.logger.warn('Skipping corrupted trusted key entity', {
+						kid: entity.kid,
+						sourceId: entity.sourceId,
+						error: parsed.error.message,
+					});
+					return;
+				}
+				issuers.add(parsed.data.issuer);
+			} catch {
+				this.logger.warn('Skipping corrupted trusted key entity', {
+					kid: entity.kid,
+					sourceId: entity.sourceId,
+					error: 'invalid JSON',
+				});
+			}
+		});
+		return issuers.size === 1;
 	}
 
 	// ─── Private: source sync ──────────────────────────────────────────
@@ -306,14 +295,21 @@ export class TrustedKeyService {
 	// ─── Private: refresh ──────────────────────────────────────────────
 
 	/**
-	 * Initial refresh: refreshes all sources unconditionally.
-	 * Called once during `initialize` before the poll loop starts.
+	 * Refreshes all sources unconditionally. Logs each failure and continues.
+	 * Never throws.
 	 */
 	private async refreshAllSources(): Promise<void> {
 		try {
-			const sources = await this.trustedKeySourceRepository.find();
+			const sources = await this.trustedKeySourceRepository.findAll({});
 			for (const source of sources) {
-				await this.refreshSourceInternal(source);
+				try {
+					await this.refreshSourceInternal(source);
+				} catch (error) {
+					this.logger.error('Failed to refresh trusted key source', {
+						sourceId: source.id,
+						error,
+					});
+				}
 			}
 		} catch (error) {
 			this.logger.error('Failed to run trusted key refresh cycle', { error });
@@ -321,23 +317,24 @@ export class TrustedKeyService {
 	}
 
 	/**
-	 * Poll-driven refresh: only refreshes sources whose `lastRefreshedAt`
-	 * is older than their configured refresh interval.
+	 * Refreshes only the sources whose `lastRefreshedAt` is older than their
+	 * configured refresh interval. Stops at the first source that fails, and
+	 * before the next source once `signal` aborts.
+	 * @throws When the sources cannot be loaded from the database.
+	 * @throws When a source cannot be refreshed.
 	 */
-	private async refreshDueSources(): Promise<void> {
-		try {
-			this.logger.debug('Refreshing due sources');
-			const sources = await this.trustedKeySourceRepository.find();
-			const now = Date.now();
-			for (const source of sources) {
-				const intervalMs = this.getRefreshIntervalMs(source);
-				const lastRefresh = source.lastRefreshedAt?.getTime() ?? 0;
-				if (now - lastRefresh >= intervalMs) {
-					await this.refreshSourceInternal(source);
-				}
+	async refreshDueSources(signal: AbortSignal): Promise<void> {
+		this.logger.debug('Refreshing due sources');
+		// A source that failed has the newest `updatedAt`, so the next run tries it last.
+		const sources = await this.trustedKeySourceRepository.findAllLeastRecentlyUpdated({});
+		const now = Date.now();
+		for (const source of sources) {
+			if (signal.aborted) return;
+			const intervalMs = this.getRefreshIntervalMs(source);
+			const lastRefresh = source.lastRefreshedAt?.getTime() ?? 0;
+			if (now - lastRefresh >= intervalMs) {
+				await this.refreshSourceInternal(source);
 			}
-		} catch (error) {
-			this.logger.error('Failed to run trusted key refresh cycle', { error });
 		}
 	}
 
@@ -361,76 +358,29 @@ export class TrustedKeyService {
 	/**
 	 * Per-source transactional refresh, serialized by an advisory lock.
 	 *
-	 * On success: old keys deleted, conflicts resolved, new keys inserted,
-	 * source marked healthy.
+	 * On success: old keys deleted, new keys inserted, source marked healthy.
 	 *
-	 * On error: transaction rolls back (preserving existing keys), source
-	 * marked with `status = 'error'` and `lastError` outside the transaction.
+	 * On failure: rolls back, which keeps the existing keys and `lastRefreshedAt`.
+	 * Then marks the source as error and throws.
+	 * @throws {Error} when the lock cannot be taken, or the keys cannot be resolved or written.
 	 */
 	private async refreshSourceInternal(source: TrustedKeySourceEntity): Promise<void> {
 		try {
-			await this.dbLockService.withLock(DbLock.TRUSTED_KEY_REFRESH, async (tx) => {
-				const freshSource = await tx.findOneBy(TrustedKeySourceEntity, { id: source.id });
-				if (!freshSource) return;
-				await this.refreshSourceWithinTransaction(freshSource, tx);
-			});
+			await this.dbLockService.withLockContext(
+				DbLock.TRUSTED_KEY_REFRESH,
+				async (ctx) =>
+					await this.trustedKeySourceRepository.refreshSource(
+						source.id,
+						async (freshSource) => await this.resolveKeysForSource(freshSource),
+						ctx,
+					),
+			);
 		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			this.logger.error('Failed to refresh trusted key source', {
-				sourceId: source.id,
-				error: message,
-			});
-			await this.trustedKeySourceRepository.update(source.id, {
-				status: 'error',
-				lastError: message,
-				lastRefreshedAt: new Date(),
-			});
+			const failure = ensureError(error);
+			// Written after the rollback: an aborted Postgres transaction rejects every later statement.
+			await this.trustedKeySourceRepository.recordError(source.id, failure.message, {});
+			throw failure;
 		}
-	}
-
-	private async refreshSourceWithinTransaction(
-		source: TrustedKeySourceEntity,
-		tx: EntityManager,
-	): Promise<void> {
-		const result = await this.resolveKeysForSource(source);
-		if (!result) {
-			// Mark as refreshed so the source is skipped until the next interval,
-			// even though no keys were resolved (e.g. unsupported source type).
-			await tx.update(TrustedKeySourceEntity, source.id, {
-				status: 'healthy',
-				lastRefreshedAt: new Date(),
-			});
-			return;
-		}
-
-		const keys = result.keys;
-		const cacheTtlSeconds = result.cacheTtlSeconds;
-
-		// 1. DELETE old keys for this source
-		await tx.delete(TrustedKeyEntity, { sourceId: source.id });
-
-		// 2. INSERT new keys
-		for (const key of keys) {
-			await tx.save(TrustedKeyEntity, {
-				sourceId: source.id,
-				kid: key.kid,
-				data: JSON.stringify(key.data),
-				createdAt: new Date(),
-			});
-		}
-
-		// 3. UPDATE source status, and persist observed cache TTL for refresh scheduling
-		const updatePayload: Partial<TrustedKeySourceEntity> = {
-			status: 'healthy' as const,
-			lastError: null,
-			lastRefreshedAt: new Date(),
-		};
-		if (cacheTtlSeconds !== undefined) {
-			const config = jsonParse<Record<string, unknown>>(source.config);
-			config.cacheTtlSeconds = cacheTtlSeconds;
-			updatePayload.config = JSON.stringify(config);
-		}
-		await tx.update(TrustedKeySourceEntity, source.id, updatePayload);
 	}
 
 	/**
@@ -442,9 +392,7 @@ export class TrustedKeyService {
 	 */
 	private async resolveKeysForSource(
 		source: TrustedKeySourceEntity,
-	): Promise<
-		{ keys: Array<{ kid: string; data: TrustedKeyData }>; cacheTtlSeconds?: number } | undefined
-	> {
+	): Promise<ResolvedSourceKeys | undefined> {
 		switch (source.type) {
 			case 'static':
 				return this.resolveKeysForStaticSource(source);
@@ -461,7 +409,7 @@ export class TrustedKeyService {
 
 	private async resolveKeysForJwksSource(
 		source: TrustedKeySourceEntity,
-	): Promise<{ keys: Array<{ kid: string; data: TrustedKeyData }>; cacheTtlSeconds: number }> {
+	): Promise<Required<ResolvedSourceKeys>> {
 		let jwksConfig: JwksKeySource;
 		try {
 			jwksConfig = jsonParse<JwksKeySource>(source.config);
@@ -486,6 +434,7 @@ export class TrustedKeyService {
 					issuer: key.issuer,
 					expectedAudience: key.expectedAudience,
 					allowedRoles: key.allowedRoles,
+					requireVerifiedEmail: jwksConfig.requireVerifiedEmail ?? true,
 					expiresAt: new Date(Date.now() + result.ttlSeconds * 1000).toISOString(),
 				},
 			})),
@@ -493,10 +442,7 @@ export class TrustedKeyService {
 		};
 	}
 
-	private resolveKeysForStaticSource(source: TrustedKeySourceEntity): {
-		keys: Array<{ kid: string; data: TrustedKeyData }>;
-		cacheTtlSeconds?: number;
-	} {
+	private resolveKeysForStaticSource(source: TrustedKeySourceEntity): ResolvedSourceKeys {
 		let rawConfig: unknown;
 		try {
 			rawConfig = JSON.parse(source.config);
@@ -524,7 +470,15 @@ export class TrustedKeyService {
 		const seenKids = new Set<string>();
 
 		for (const config of configs) {
-			const { kid, algorithms, key: pemString, issuer, expectedAudience, allowedRoles } = config;
+			const {
+				kid,
+				algorithms,
+				key: pemString,
+				issuer,
+				expectedAudience,
+				allowedRoles,
+				requireVerifiedEmail,
+			} = config;
 
 			if (seenKids.has(kid)) {
 				throw new UnexpectedError(`Trusted key "${kid}": duplicate kid`);
@@ -541,6 +495,7 @@ export class TrustedKeyService {
 					issuer,
 					expectedAudience,
 					allowedRoles,
+					requireVerifiedEmail,
 				},
 			});
 		}
@@ -582,7 +537,6 @@ export class TrustedKeyService {
 		const expectedTypes: Record<AlgorithmFamily, string[]> = {
 			RSA: ['rsa'],
 			EC: ['ec'],
-			EdDSA: ['ed25519', 'ed448'],
 		};
 
 		if (!expectedTypes[family].includes(keyType ?? '')) {

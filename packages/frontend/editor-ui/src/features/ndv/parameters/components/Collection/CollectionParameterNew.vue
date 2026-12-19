@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { ref, computed, watch, nextTick } from 'vue';
+import ParameterNewTag from '../ParameterNewTag.vue';
 import ParameterInputList from '../ParameterInputList.vue';
 import type { IUpdateInformation } from '@/Interface';
 
@@ -16,8 +17,8 @@ import get from 'lodash/get';
 
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useI18n } from '@n8n/i18n';
-import { storeToRefs } from 'pinia';
 
 import {
 	N8nButton,
@@ -54,8 +55,9 @@ const props = withDefaults(defineProps<Props>(), {
 const ndvStore = injectNDVStore();
 const i18n = useI18n();
 const nodeHelpers = useNodeHelpers();
+const aiGatewayStore = useAiGatewayStore();
 
-const { activeNode } = storeToRefs(ndvStore);
+const activeNode = computed(() => ndvStore.value.activeNode);
 
 const storageKey = computed(() => {
 	return `n8n-collection-parameter-expanded-${activeNode.value?.id ?? 'unknown'}-${props.path}`;
@@ -97,7 +99,12 @@ function displayNodeParameter(parameter: INodeProperties) {
 		// If it is not defined no need to do a proper check
 		return true;
 	}
-	return nodeHelpers.displayParameter(props.nodeValues, parameter, props.path, ndvStore.activeNode);
+	return nodeHelpers.displayParameter(
+		props.nodeValues,
+		parameter,
+		props.path,
+		ndvStore.value.activeNode,
+	);
 }
 
 function getOptionProperties(
@@ -144,10 +151,13 @@ const filteredOptions = computed(() => {
 	return props.parameter.options.filter((option) => {
 		// Accept both INodeProperties and INodePropertyCollection
 		if (isINodeProperties(option)) {
-			return displayNodeParameter(option);
+			return (
+				displayNodeParameter(option) &&
+				!aiGatewayStore.isNodePropertyHidden(activeNode.value, option.name)
+			);
 		}
 		if (isINodePropertyCollection(option)) {
-			return true; // Collections are always displayed
+			return !aiGatewayStore.isNodePropertyHidden(activeNode.value, option.name);
 		}
 		return false;
 	});
@@ -263,6 +273,10 @@ function valueChanged(parameterData: IUpdateInformation) {
 		:show-actions-on-hover="!isDropdownOpen"
 		@keydown.stop
 	>
+		<template #title>
+			{{ i18n.nodeText(activeNode?.type).inputLabelDisplayName(parameter, path)
+			}}<ParameterNewTag :class="$style.newTag" :path="path" />
+		</template>
 		<template v-if="!isReadOnly" #actions>
 			<N8nDropdownMenu
 				:items="dropdownOptions"
@@ -271,6 +285,9 @@ function valueChanged(parameterData: IUpdateInformation) {
 				@select="optionSelected"
 				@update:model-value="isDropdownOpen = $event"
 			>
+				<template #item-trailing="{ item, ui }">
+					<ParameterNewTag :class="ui.class" :path="`${path}.${item.id}`" />
+				</template>
 				<template #trigger>
 					<N8nHeaderAction icon="plus" :label="placeholder" :disabled="isAddDisabled" />
 				</template>
@@ -306,10 +323,13 @@ function valueChanged(parameterData: IUpdateInformation) {
 					data-test-id="collection-parameter-add-dropdown"
 					@select="optionSelected"
 				>
+					<template #item-trailing="{ item, ui }">
+						<ParameterNewTag :class="ui.class" :path="`${path}.${item.id}`" />
+					</template>
 					<template #trigger>
 						<N8nButton
 							class="n8n-button--highlightFill"
-							variant="subtle"
+							variant="outline"
 							size="small"
 							icon="plus"
 							:label="placeholder"
@@ -336,6 +356,7 @@ function valueChanged(parameterData: IUpdateInformation) {
 				:bordered="showHeaderDivider"
 				:class="$style.collectionSectionHeader"
 			>
+				<template #titleSuffix><ParameterNewTag :path="path" /></template>
 				<template v-if="!isReadOnly" #actions>
 					<N8nTooltip :disabled="!isAddDisabled" :show-after="TOOLTIP_DELAY_MS">
 						<template #content>{{ addTooltipText }}</template>
@@ -345,6 +366,9 @@ function valueChanged(parameterData: IUpdateInformation) {
 							data-test-id="collection-parameter-add-header"
 							@select="optionSelected"
 						>
+							<template #item-trailing="{ item, ui }">
+								<ParameterNewTag :class="ui.class" :path="`${path}.${item.id}`" />
+							</template>
 							<template #trigger>
 								<N8nHeaderAction icon="plus" :label="placeholder" :disabled="isAddDisabled" />
 							</template>
@@ -374,10 +398,13 @@ function valueChanged(parameterData: IUpdateInformation) {
 					data-test-id="collection-parameter-add-dropdown"
 					@select="optionSelected"
 				>
+					<template #item-trailing="{ item, ui }">
+						<ParameterNewTag :class="ui.class" :path="`${path}.${item.id}`" />
+					</template>
 					<template #trigger>
 						<N8nButton
 							class="n8n-button--highlightFill"
-							variant="subtle"
+							variant="outline"
 							size="small"
 							icon="plus"
 							:label="placeholder"
@@ -390,6 +417,10 @@ function valueChanged(parameterData: IUpdateInformation) {
 </template>
 
 <style lang="scss" module>
+.newTag {
+	margin-inline-start: var(--spacing--3xs);
+}
+
 .parameterList {
 	& > div:first-child {
 		:global(.multi-parameter),

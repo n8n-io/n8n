@@ -1,8 +1,10 @@
 import type { RunningJobSummary } from '@n8n/api-types';
 import type Bull from 'bull';
 import type {
+	FailedBeforeStartMarker,
 	ExecutionError,
 	ExecutionStatus,
+	IDataObject,
 	IExecuteResponsePromiseData,
 	IRun,
 	StructuredChunk,
@@ -20,10 +22,24 @@ export type JobData = {
 	executionId: string;
 	loadStaticData: boolean;
 	pushRef?: string;
+	/** The user who owns `pushRef`, so the worker can route push messages to that user. */
+	pushRefUserId?: string;
 	streamingEnabled?: boolean;
+	/** What on main awaits this run's outcome, see IWorkflowExecutionDataProcess. */
+	callerAwaitsOutcome?: 'none' | 'response' | 'completion';
 	restartExecutionId?: string;
 	projectId?: string;
 	projectName?: string;
+	poolName?: string;
+
+	/** Manual-execution identity, so offloaded manual runs resolve private credentials on the worker. */
+	encryptedRunnerIdentity?: string;
+
+	/**
+	 * Sub-executions that run inside this job on the worker. They have no job of their own, so
+	 * queue recovery reads them here. The worker writes this field, never main.
+	 */
+	subExecutionIds?: string[];
 
 	// MCP-specific fields for queue mode support
 	/** Whether this execution was triggered by an MCP tool call. */
@@ -41,6 +57,8 @@ export type JobData = {
 		/** The n8n node name that provides this tool. */
 		sourceNodeName?: string;
 	};
+	/** The MCP request as node input, so the worker gives the tool node the same `$json` as direct mode. */
+	mcpToolInput?: IDataObject;
 };
 
 export type JobResult = {
@@ -83,9 +101,13 @@ export type JobFinishedProps = {
 	waitTill?: Date | null;
 	startedAt: Date;
 	stoppedAt: Date;
+	failedBeforeStart?: FailedBeforeStartMarker;
+	triggerNodeType?: string | null;
+	nodeTimeSavedMinutes?: number;
 };
 
 /** Message sent by worker to main to report a job has finished. */
+// oxlint-disable-next-line typescript/no-deprecated
 export type JobFinishedMessage = JobFinishedMessageV1 | JobFinishedMessageV2;
 
 /** @deprecated Old format without execution result details. */
@@ -119,6 +141,8 @@ export type McpResponseMessage = {
 	mcpType: 'service' | 'trigger';
 	sessionId: string;
 	messageId: string;
+	/** Name of the tool that produced `response`, for MCP Trigger tool calls. */
+	toolName?: string;
 	response: unknown;
 	workerId: string;
 };
@@ -139,6 +163,11 @@ export type AbortJobMessage = {
 
 export type RunningJob = RunningJobSummary & {
 	run: PCancelable<IRun>;
+	/**
+	 * Present only when the job may be suspended at worker shutdown. Returns
+	 * false while the run still owes its webhook caller a response.
+	 */
+	suspend?: () => boolean;
 };
 
 export type QueueRecoveryContext = {

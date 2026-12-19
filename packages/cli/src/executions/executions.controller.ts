@@ -1,18 +1,27 @@
-import type { User, ExecutionSummaries } from '@n8n/db';
-import { Get, Patch, Post, RestController } from '@n8n/decorators';
-import { PROJECT_OWNER_ROLE_SLUG, type Scope } from '@n8n/permissions';
+import {
+	DeleteExecutionsDto,
+	ExecutionRedactionQueryDtoSchema,
+	type ExecutionProgressResponse,
+} from '@n8n/api-types';
+import type { AuthenticatedRequest, User, ExecutionSummaries } from '@n8n/db';
+import { Body, Get, Patch, Post, RestController } from '@n8n/decorators';
+import type { Scope } from '@n8n/permissions';
+import type { Response } from 'express';
 
+import { BadRequestError, NotFoundError, NotImplementedError } from '@n8n/errors';
+import type { IExecutionFlattedResponse } from '@/interfaces';
+import { License } from '@/license';
+import { isPositiveInteger } from '@/utils';
+import { WorkflowSharingService } from '@n8n/backend-services';
+
+import { EngineV2ExecutionReader } from './engine-v2-execution-reader.service';
+import { isExecutionIdV2 } from './execution-id';
+import { ExecutionListService } from './execution-list.service';
 import { ExecutionService } from './execution.service';
 import { EnterpriseExecutionsService } from './execution.service.ee';
 import { ExecutionRequest } from './execution.types';
 import { parseRangeQuery } from './parse-range-query.middleware';
 import { validateExecutionUpdatePayload } from './validation';
-
-import { BadRequestError } from '@/errors/response-errors/bad-request.error';
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
-import { License } from '@/license';
-import { isPositiveInteger } from '@/utils';
-import { WorkflowSharingService } from '@/workflows/workflow-sharing.service';
 
 @RestController('/executions')
 export class ExecutionsController {
@@ -21,57 +30,38 @@ export class ExecutionsController {
 		private readonly enterpriseExecutionService: EnterpriseExecutionsService,
 		private readonly workflowSharingService: WorkflowSharingService,
 		private readonly license: License,
+		private readonly executionListService: ExecutionListService,
+		private readonly engineV2ExecutionReader: EngineV2ExecutionReader,
 	) {}
 
-	private async getAccessibleWorkflowIds(user: User, scope: Scope) {
-		if (this.license.isSharingEnabled()) {
-			return await this.workflowSharingService.getSharedWorkflowIds(user, { scopes: [scope] });
-		} else {
-			return await this.workflowSharingService.getSharedWorkflowIds(user, {
-				workflowRoles: ['workflow:owner'],
-				projectRoles: [PROJECT_OWNER_ROLE_SLUG],
-			});
-		}
+	private async getAccessibleWorkflowIds(user: User, scopes: Scope[]) {
+		return await this.workflowSharingService.getSharedWorkflowIds(user, { scopes });
 	}
 
 	@Get('/', { middlewares: [parseRangeQuery] })
 	async getMany(req: ExecutionRequest.GetMany) {
-		const { rangeQuery: query } = req;
+		const { rangeQuery: query, cursor } = req;
 
 		query.user = req.user;
-		query.sharingOptions = await this.executionService.buildSharingOptions('workflow:read');
+		query.sharingOptions = await this.executionListService.buildSharingOptions('execution:read');
 
+		// oxlint-disable-next-line typescript/no-deprecated
 		if (!this.license.isAdvancedExecutionFiltersEnabled()) {
 			delete query.metadata;
 			delete query.annotationTags;
 		}
 
-		const noStatus = !query.status || query.status.length === 0;
-		const noRange = !query.range.lastId || !query.range.firstId;
-
-		if (noStatus && noRange) {
-			const [executions, concurrentExecutionsCount] = await Promise.all([
-				this.executionService.findLatestCurrentAndCompleted(query),
-				this.executionService.getConcurrentExecutionsCount(),
-			]);
-			await this.executionService.addScopes(
-				req.user,
-				executions.results as ExecutionSummaries.ExecutionSummaryWithScopes[],
-			);
-			return {
-				...executions,
-				concurrentExecutionsCount,
-			};
-		}
-
 		const [executions, concurrentExecutionsCount] = await Promise.all([
-			this.executionService.findRangeWithCount(query),
+			this.executionListService.listExecutionsForUI(query, cursor),
 			this.executionService.getConcurrentExecutionsCount(),
 		]);
-		await this.executionService.addScopes(
-			req.user,
-			executions.results as ExecutionSummaries.ExecutionSummaryWithScopes[],
-		);
+		await Promise.all([
+			this.executionListService.addScopes(
+				req.user,
+				executions.results as ExecutionSummaries.ExecutionSummaryWithScopes[],
+			),
+			this.executionListService.addRunBy(req.user, executions.results),
+		]);
 		return {
 			...executions,
 			concurrentExecutionsCount,
@@ -80,7 +70,7 @@ export class ExecutionsController {
 
 	@Get('/versions/:workflowId')
 	async getVersions(req: ExecutionRequest.GetVersions) {
-		const accessibleWorkflowIds = await this.getAccessibleWorkflowIds(req.user, 'workflow:read');
+		const accessibleWorkflowIds = await this.getAccessibleWorkflowIds(req.user, ['execution:read']);
 
 		if (!accessibleWorkflowIds.includes(req.params.workflowId)) {
 			return [];
@@ -91,22 +81,61 @@ export class ExecutionsController {
 
 	@Get('/:id')
 	async getOne(req: ExecutionRequest.GetOne) {
-		if (!isPositiveInteger(req.params.id)) {
-			throw new BadRequestError('Execution ID is not a number');
-		}
+		this.assertKnownExecutionId(req.params.id);
 
-		const workflowIds = await this.getAccessibleWorkflowIds(req.user, 'workflow:read');
+		const workflowIds = await this.getAccessibleWorkflowIds(req.user, ['execution:read']);
 
 		if (workflowIds.length === 0) throw new NotFoundError('Execution not found');
 
-		return this.license.isSharingEnabled()
+		// oxlint-disable-next-line typescript/no-deprecated
+		const execution = this.license.isSharingEnabled()
 			? await this.enterpriseExecutionService.findOne(req, workflowIds)
 			: await this.executionService.findOne(req, workflowIds);
+		return await this.withRunBy(req.user, execution);
+	}
+
+	/**
+	 * Names who started the execution, as the execution lists do. Sends `null` when no
+	 * account started it, so the editor can tell "no account" from "not loaded".
+	 */
+	private async withRunBy<T extends IExecutionFlattedResponse | undefined>(
+		user: User,
+		execution: T,
+	): Promise<T> {
+		if (!execution) return execution;
+		await this.executionListService.addRunBy(user, [execution]);
+		execution.runBy ??= null;
+		return execution;
+	}
+
+	/**
+	 * Where an engine v2 execution and its nodes stand. A light read for the
+	 * editor: it returns no workflow and no data of a node.
+	 */
+	@Get('/:id/progress')
+	async getProgress(req: ExecutionRequest.GetOne): Promise<ExecutionProgressResponse> {
+		const executionId = req.params.id;
+		this.assertKnownExecutionId(executionId);
+		// Engine v1 reports the progress of a run through the push connection only.
+		if (!isExecutionIdV2(executionId)) {
+			throw new NotImplementedError(
+				'Reading the progress of engine v1 executions is not supported',
+			);
+		}
+
+		const workflowIds = await this.getAccessibleWorkflowIds(req.user, ['execution:read']);
+
+		if (workflowIds.length === 0) throw new NotFoundError('Execution not found');
+
+		const progress = await this.engineV2ExecutionReader.findProgress(executionId, workflowIds);
+		if (!progress) throw new NotFoundError('Execution not found');
+
+		return progress;
 	}
 
 	@Post('/:id/stop')
 	async stop(req: ExecutionRequest.Stop) {
-		const workflowIds = await this.getAccessibleWorkflowIds(req.user, 'workflow:execute');
+		const workflowIds = await this.getAccessibleWorkflowIds(req.user, ['workflow:execute']);
 
 		if (workflowIds.length === 0) throw new NotFoundError('Execution not found');
 
@@ -122,7 +151,9 @@ export class ExecutionsController {
 	 */
 	@Post('/stopMany')
 	async stopMany(req: ExecutionRequest.StopMany) {
-		const accessibleWorkflowIds = await this.getAccessibleWorkflowIds(req.user, 'workflow:execute');
+		const accessibleWorkflowIds = await this.getAccessibleWorkflowIds(req.user, [
+			'workflow:execute',
+		]);
 
 		// Return early to avoid expensive db query
 		if (accessibleWorkflowIds.length === 0) return { stopped: 0 };
@@ -133,38 +164,59 @@ export class ExecutionsController {
 
 	@Post('/:id/retry')
 	async retry(req: ExecutionRequest.Retry) {
-		const workflowIds = await this.getAccessibleWorkflowIds(req.user, 'workflow:execute');
+		const workflowIds = await this.getAccessibleWorkflowIds(req.user, ['workflow:execute']);
 
 		if (workflowIds.length === 0) throw new NotFoundError('Execution not found');
 
-		return await this.executionService.retry(req, workflowIds);
+		const redactQuery = ExecutionRedactionQueryDtoSchema.safeParse(req.query);
+
+		return await this.executionService.retry({
+			executionId: req.params.id,
+			options: {
+				loadWorkflow: req.body.loadWorkflow,
+				redactExecutionData: redactQuery.success ? redactQuery.data.redactExecutionData : undefined,
+			},
+			sharedWorkflowIds: workflowIds,
+			user: req.user,
+		});
 	}
 
 	@Post('/delete')
-	async delete(req: ExecutionRequest.Delete) {
-		const workflowIds = await this.getAccessibleWorkflowIds(req.user, 'workflow:execute');
+	async delete(req: AuthenticatedRequest, _res: Response, @Body payload: DeleteExecutionsDto) {
+		// Deleting is its own permission: a role can run and view workflows without
+		// being able to remove their execution history.
+		const workflowIds = await this.getAccessibleWorkflowIds(req.user, ['execution:delete']);
 
 		if (workflowIds.length === 0) throw new NotFoundError('Execution not found');
 
-		return await this.executionService.delete(req, workflowIds);
+		return await this.executionService.delete(req.user, payload, workflowIds);
 	}
 
 	@Patch('/:id')
 	async update(req: ExecutionRequest.Update) {
-		if (!isPositiveInteger(req.params.id)) {
-			throw new BadRequestError('Execution ID is not a number');
-		}
+		this.assertKnownExecutionId(req.params.id);
 
-		const workflowIds = await this.getAccessibleWorkflowIds(req.user, 'workflow:read');
+		const workflowIds = await this.getAccessibleWorkflowIds(req.user, ['execution:read']);
 
 		// Fail fast if no workflows are accessible
 		if (workflowIds.length === 0) throw new NotFoundError('Execution not found');
+
+		// The data plane stores no annotations.
+		if (isExecutionIdV2(req.params.id)) {
+			throw new NotImplementedError('Annotating engine v2 executions is not supported yet');
+		}
 
 		const { body: payload } = req;
 		const validatedPayload = validateExecutionUpdatePayload(payload);
 
 		await this.executionService.annotate(req.params.id, validatedPayload, workflowIds);
 
-		return await this.executionService.findOne(req, workflowIds);
+		return await this.withRunBy(req.user, await this.executionService.findOne(req, workflowIds));
+	}
+
+	private assertKnownExecutionId(id: string) {
+		if (!isPositiveInteger(id) && !isExecutionIdV2(id)) {
+			throw new BadRequestError('Execution ID is not valid');
+		}
 	}
 }

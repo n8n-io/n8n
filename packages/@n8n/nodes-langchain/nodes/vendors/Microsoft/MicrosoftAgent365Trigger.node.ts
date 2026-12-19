@@ -7,6 +7,8 @@ import type {
 	IWebhookResponseData,
 } from 'n8n-workflow';
 
+import { authorizeJWT } from '@microsoft/agents-hosting';
+
 import { getInputs } from '../../agents/Agent/V2/utils';
 
 import {
@@ -70,13 +72,6 @@ export class MicrosoftAgent365Trigger implements INodeType {
 			},
 		],
 		properties: [
-			{
-				displayName:
-					'This is an early preview for building Agents with Microsoft Agent 365 and n8n. You need to be part of the <a href="https://adoption.microsoft.com/copilot/frontier-program/" target="_blank">Frontier preview program</a> to get early access to Microsoft Agent 365. <a href="https://github.com/microsoft/Agent365-Samples/tree/main/nodejs/n8n/sample-agent" target="_blank">Learn more</a>',
-				name: 'previewNotice',
-				type: 'notice',
-				default: '',
-			},
 			{
 				displayName: 'System Prompt',
 				name: 'systemPrompt',
@@ -217,7 +212,7 @@ export class MicrosoftAgent365Trigger implements INodeType {
 				'microsoftAgent365Api',
 			)) as MicrosoftAgent365Credentials;
 
-			const agent = createMicrosoftAgentApplication(credentials);
+			const { agent, authConfig } = createMicrosoftAgentApplication(credentials);
 
 			const activityCapture: ActivityCapture = {
 				input: '',
@@ -227,11 +222,19 @@ export class MicrosoftAgent365Trigger implements INodeType {
 
 			const callback = configureAdapterProcessCallback(this, agent, credentials, activityCapture);
 
-			(req as any).user = {
-				aud: credentials.clientId,
-				appid: credentials.clientId,
-				azp: credentials.clientId,
-			};
+			// authorizeJWT verifies the Bot Framework token (sets req.user) and 401s on failure
+			let authorized = false;
+			await authorizeJWT(authConfig)(req, res, (err?: unknown) => {
+				if (!err) authorized = true;
+			});
+
+			if (!authorized) {
+				// backstop: ensure a 401 is sent even if the middleware didn't
+				if (!res.headersSent) {
+					res.status(401).send({ error: 'Unauthorized' });
+				}
+				return { noWebhookResponse: true };
+			}
 
 			await agent.adapter.process(req, res, callback);
 

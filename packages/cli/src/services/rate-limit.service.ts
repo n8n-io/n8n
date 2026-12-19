@@ -1,13 +1,14 @@
+import type { ZodClass } from '@n8n/api-types';
 import { Time } from '@n8n/constants';
+import { AuthenticatedRequest } from '@n8n/db';
 import type { RateLimiterLimits, UserKeyedRateLimiterConfig } from '@n8n/decorators';
 import { BodyKeyedRateLimiterConfig } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import type { Request, RequestHandler } from 'express';
 import { rateLimit as expressRateLimit } from 'express-rate-limit';
+import type { Store } from 'express-rate-limit';
 import assert from 'node:assert';
-import type { ZodTypeAny } from 'zod';
-import type { ZodClass } from '@n8n/api-types';
-import { AuthenticatedRequest } from '@n8n/db';
+import { z } from 'zod';
 
 const defaultLimits: Required<RateLimiterLimits> = {
 	limit: 5,
@@ -74,7 +75,35 @@ export class RateLimitService {
 		});
 	}
 
-	private extractBodyIdentifier(body: unknown, fieldName: string, fieldSchema: ZodTypeAny): string {
+	/**
+	 * Counts requests for each API key and never blocks. Requests without an API key are skipped.
+	 * The counts are stored on the request under `requestPropertyName`.
+	 */
+	createApiKeyRateLimitMiddleware(
+		limits: { limit: number | (() => number); windowMs: number },
+		{ requestPropertyName, store }: { requestPropertyName: string; store: Store },
+	): RequestHandler {
+		const limiter = expressRateLimit({
+			limit: limits.limit,
+			windowMs: limits.windowMs,
+			legacyHeaders: false,
+			standardHeaders: false,
+			requestPropertyName,
+			store,
+			handler: (_req, _res, next) => next(),
+			// The Public API creates a limiter on the first request and again when a window changes.
+			validate: { creationStack: false },
+			skip: (req: AuthenticatedRequest): boolean => req.tokenGrant?.apiKeyId === undefined,
+			keyGenerator: (req: AuthenticatedRequest) => `apiKey:${req.tokenGrant?.apiKeyId}`,
+		});
+		return async (req, res, next) => await limiter(req, res, () => next());
+	}
+
+	private extractBodyIdentifier(
+		body: unknown,
+		fieldName: string,
+		fieldSchema: z.core.$ZodType,
+	): string {
 		if (!body || typeof body !== 'object') {
 			return 'skip:empty-body';
 		}
@@ -84,7 +113,7 @@ export class RateLimitService {
 			return 'skip:unsupported-type';
 		}
 
-		const parseResult = fieldSchema.safeParse(value);
+		const parseResult = z.safeParse(fieldSchema, value);
 		if (!parseResult.success) {
 			return 'skip:validation-failed';
 		}

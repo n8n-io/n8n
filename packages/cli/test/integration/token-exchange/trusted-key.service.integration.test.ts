@@ -1,9 +1,10 @@
 import { mockInstance, testDb, testModules } from '@n8n/backend-test-utils';
 import { Container } from '@n8n/di';
-import { InstanceSettings } from 'n8n-core';
+import type { Repository } from '@n8n/typeorm';
+import { DataSource, EntityManager } from '@n8n/typeorm';
 import type { KeyObject } from 'node:crypto';
 
-import type { TrustedKeySourceEntity } from '@/modules/token-exchange/database/entities/trusted-key-source.entity';
+import { TrustedKeySourceEntity } from '@/modules/token-exchange/database/entities/trusted-key-source.entity';
 import { TrustedKeyEntity } from '@/modules/token-exchange/database/entities/trusted-key.entity';
 import { TrustedKeySourceRepository } from '@/modules/token-exchange/database/repositories/trusted-key-source.repository';
 import { TrustedKeyRepository } from '@/modules/token-exchange/database/repositories/trusted-key.repository';
@@ -28,10 +29,6 @@ dQIDAQAB
 const EC_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpCuPN2BHQ7G0A2qD2Bd27bwwUB9M
 Npzv5WS/ygt55l8y2X+Vfm5TQFRMNkqEx+/GXaPIU/hDmtnBdCxAUIRM9g==
------END PUBLIC KEY-----`;
-
-const ED25519_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAPBUxurC3wGyi/yXTTjNwTzgHjSioAIa4Qx6nyOqof0U=
 -----END PUBLIC KEY-----`;
 
 // ──────────────────────────────────────────────────────────────────────
@@ -70,8 +67,7 @@ function makeTrustedKeyData(overrides: Partial<TrustedKeyData> = {}): TrustedKey
 async function insertSource(
 	overrides: Partial<TrustedKeySourceEntity> = {},
 ): Promise<TrustedKeySourceEntity> {
-	const sourceRepo = Container.get(TrustedKeySourceRepository);
-	return await sourceRepo.save({
+	return await sourceTableRepo.save({
 		id: 'static',
 		type: 'static' as const,
 		config: JSON.stringify([staticKeyEntry()]),
@@ -85,13 +81,12 @@ async function insertSource(
 async function insertKey(
 	overrides: Partial<{ sourceId: string; kid: string; data: TrustedKeyData }> = {},
 ): Promise<TrustedKeyEntity> {
-	const keyRepo = Container.get(TrustedKeyRepository);
 	const entity = new TrustedKeyEntity();
 	entity.sourceId = overrides.sourceId ?? 'static';
 	entity.kid = overrides.kid ?? 'test-kid';
 	entity.data = JSON.stringify(overrides.data ?? makeTrustedKeyData());
 	entity.createdAt = new Date();
-	return await keyRepo.save(entity);
+	return await keyTableRepo.save(entity);
 }
 
 // ──────────────────────────────────────────────────────────────────────
@@ -106,16 +101,19 @@ const config = mockInstance(TokenExchangeConfig, {
 let service: TrustedKeyService;
 let sourceRepo: TrustedKeySourceRepository;
 let keyRepo: TrustedKeyRepository;
-let instanceSettings: InstanceSettings;
+let sourceTableRepo: Repository<TrustedKeySourceEntity>;
+let keyTableRepo: Repository<TrustedKeyEntity>;
 
 beforeAll(async () => {
 	await testModules.loadModules(['token-exchange']);
 	await testDb.init();
 
-	instanceSettings = Container.get(InstanceSettings);
 	service = Container.get(TrustedKeyService);
 	sourceRepo = Container.get(TrustedKeySourceRepository);
 	keyRepo = Container.get(TrustedKeyRepository);
+	const dataSource = Container.get(DataSource);
+	sourceTableRepo = dataSource.getRepository(TrustedKeySourceEntity);
+	keyTableRepo = dataSource.getRepository(TrustedKeyEntity);
 });
 
 beforeEach(async () => {
@@ -123,12 +121,6 @@ beforeEach(async () => {
 	// Reset config defaults
 	config.trustedKeys = '';
 	config.keyRefreshIntervalSeconds = 300;
-	// Default to leader
-	Object.defineProperty(instanceSettings, 'isLeader', { value: true, configurable: true });
-});
-
-afterEach(() => {
-	service.stopRefresh();
 });
 
 afterAll(async () => {
@@ -149,7 +141,7 @@ describe('TrustedKeyService (integration)', () => {
 
 			await service.initialize();
 
-			const sources = await sourceRepo.find();
+			const sources = await sourceRepo.findAll({});
 			expect(sources).toHaveLength(1);
 			expect(sources[0]).toMatchObject({
 				id: 'static',
@@ -158,7 +150,7 @@ describe('TrustedKeyService (integration)', () => {
 			});
 			expect(sources[0].lastRefreshedAt).toBeDefined();
 
-			const keys = await keyRepo.find();
+			const keys = await keyRepo.findAll({});
 			expect(keys).toHaveLength(2);
 
 			const key1 = keys.find((k) => k.kid === 'key-1')!;
@@ -177,8 +169,8 @@ describe('TrustedKeyService (integration)', () => {
 
 			await service.initialize();
 
-			expect(await sourceRepo.find()).toHaveLength(0);
-			expect(await keyRepo.find()).toHaveLength(0);
+			expect(await sourceRepo.findAll({})).toHaveLength(0);
+			expect(await keyRepo.findAll({})).toHaveLength(0);
 		});
 
 		it.each([
@@ -200,72 +192,42 @@ describe('TrustedKeyService (integration)', () => {
 
 			await service.initialize();
 
-			const sources = await sourceRepo.find();
+			const sources = await sourceRepo.findAll({});
 			const sourceIds = sources.map((s) => s.id);
 
 			expect(sourceIds).toContain('static');
 			expect(sourceIds).not.toContain('old-source');
 		});
 
-		it('should sync on follower without starting the refresh poller', async () => {
-			Object.defineProperty(instanceSettings, 'isLeader', { value: false, configurable: true });
-			config.trustedKeys = JSON.stringify([staticKeyEntry()]);
-
-			const setIntervalSpy = jest.spyOn(global, 'setInterval');
-
-			try {
-				await service.initialize();
-
-				const sources = await sourceRepo.find();
-				expect(sources).toHaveLength(1);
-				expect(sources[0].status).toBe('healthy');
-				expect(await keyRepo.find()).toHaveLength(1);
-
-				expect(setIntervalSpy).not.toHaveBeenCalled();
-			} finally {
-				setIntervalSpy.mockRestore();
-			}
-		});
-
 		it('should remove all sources and keys when config becomes empty', async () => {
 			config.trustedKeys = JSON.stringify([staticKeyEntry({ kid: 'old-key' })]);
 			await service.initialize();
 
-			expect(await sourceRepo.find()).toHaveLength(1);
-			expect(await keyRepo.find()).toHaveLength(1);
+			expect(await sourceRepo.findAll({})).toHaveLength(1);
+			expect(await keyRepo.findAll({})).toHaveLength(1);
 
 			config.trustedKeys = '';
 			await service.initialize();
 
-			expect(await sourceRepo.find()).toHaveLength(0);
-			expect(await keyRepo.find()).toHaveLength(0);
+			expect(await sourceRepo.findAll({})).toHaveLength(0);
+			expect(await keyRepo.findAll({})).toHaveLength(0);
 		});
 	});
 
 	describe('onLeaderTakeover', () => {
-		it('should refresh keys and start the poller on leader takeover', async () => {
-			Object.defineProperty(instanceSettings, 'isLeader', { value: false, configurable: true });
+		it('should refresh keys on leader takeover', async () => {
 			config.trustedKeys = JSON.stringify([staticKeyEntry({ kid: 'takeover-key' })]);
 			await service.initialize();
 
-			const setIntervalSpy = jest.spyOn(global, 'setInterval');
+			await service.onLeaderTakeover();
 
-			try {
-				Object.defineProperty(instanceSettings, 'isLeader', { value: true, configurable: true });
-				await service.onLeaderTakeover();
+			const sources = await sourceRepo.findAll({});
+			expect(sources).toHaveLength(1);
+			expect(sources[0].status).toBe('healthy');
 
-				const sources = await sourceRepo.find();
-				expect(sources).toHaveLength(1);
-				expect(sources[0].status).toBe('healthy');
-
-				const keys = await keyRepo.find();
-				expect(keys).toHaveLength(1);
-				expect(keys[0].kid).toBe('takeover-key');
-
-				expect(setIntervalSpy).toHaveBeenCalledTimes(1);
-			} finally {
-				setIntervalSpy.mockRestore();
-			}
+			const keys = await keyRepo.findAll({});
+			expect(keys).toHaveLength(1);
+			expect(keys[0].kid).toBe('takeover-key');
 		});
 	});
 
@@ -303,7 +265,7 @@ describe('TrustedKeyService (integration)', () => {
 			corruptedJson.kid = 'bad-json-kid';
 			corruptedJson.data = 'not-valid-json';
 			corruptedJson.createdAt = new Date();
-			await keyRepo.save(corruptedJson);
+			await keyTableRepo.save(corruptedJson);
 
 			// Invalid PEM
 			await insertKey({
@@ -354,21 +316,21 @@ describe('TrustedKeyService (integration)', () => {
 			await service.refreshSource('static');
 
 			// First refresh: source healthy, both keys exist
-			const source = await sourceRepo.findOneBy({ id: 'static' });
+			const source = await sourceRepo.findById('static', {});
 			expect(source!.status).toBe('healthy');
 			expect(source!.lastError).toBeNull();
 			expect(source!.lastRefreshedAt).toBeDefined();
-			expect(await keyRepo.find()).toHaveLength(2);
+			expect(await keyRepo.findAll({})).toHaveLength(2);
 
 			// Update config to a single different key
-			await sourceRepo.update('static', {
+			await sourceTableRepo.update('static', {
 				config: JSON.stringify([staticKeyEntry({ kid: 'key-v3' })]),
 			});
 
 			await service.refreshSource('static');
 
 			// Second refresh: only new key remains
-			const keys = await keyRepo.find();
+			const keys = await keyRepo.findAll({});
 			expect(keys).toHaveLength(1);
 			expect(keys[0].kid).toBe('key-v3');
 		});
@@ -377,18 +339,18 @@ describe('TrustedKeyService (integration)', () => {
 			await insertSource({ config: JSON.stringify([staticKeyEntry({ kid: 'preserved-key' })]) });
 			await service.refreshSource('static');
 
-			expect(await keyRepo.find()).toHaveLength(1);
+			expect(await keyRepo.findAll({})).toHaveLength(1);
 
 			// Corrupt config
-			await sourceRepo.update('static', { config: 'invalid-json' });
-			await service.refreshSource('static');
+			await sourceTableRepo.update('static', { config: 'invalid-json' });
+			await expect(service.refreshSource('static')).rejects.toThrow('malformed JSON');
 
-			const source = await sourceRepo.findOneBy({ id: 'static' });
+			const source = await sourceRepo.findById('static', {});
 			expect(source!.status).toBe('error');
 			expect(source!.lastError).toBeDefined();
 
 			// Key from prior successful refresh should be preserved
-			const keys = await keyRepo.find();
+			const keys = await keyRepo.findAll({});
 			expect(keys).toHaveLength(1);
 			expect(keys[0].kid).toBe('preserved-key');
 		});
@@ -400,16 +362,73 @@ describe('TrustedKeyService (integration)', () => {
 		});
 	});
 
+	describe('refreshDueSources', () => {
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		/** Causes a constraint failure after the old keys of `sourceId` are deleted. */
+		function failKeyWritesFor(sourceId: string) {
+			const originalDelete = EntityManager.prototype.delete;
+			vi.spyOn(EntityManager.prototype, 'delete').mockImplementation(async function (
+				this: EntityManager,
+				target,
+				criteria,
+			) {
+				const result = await originalDelete.call(this, target, criteria);
+				if (
+					target === TrustedKeyEntity &&
+					(criteria as { sourceId?: string }).sourceId === sourceId
+				) {
+					await this.insert(TrustedKeyEntity, {
+						sourceId: 'missing-source',
+						kid: 'test-kid',
+						data: '{}',
+						createdAt: new Date(),
+					});
+				}
+				return result;
+			});
+		}
+
+		it.each(['fetch', 'write'] as const)(
+			'should stop at a source whose key %s failed and try it last on the next run',
+			async (failureType) => {
+				const signal = new AbortController().signal;
+				const lastRefreshedAt = new Date('2020-01-01T00:00:00.000Z');
+				await insertSource({
+					id: 'broken',
+					updatedAt: lastRefreshedAt,
+					lastRefreshedAt,
+					...(failureType === 'fetch' ? { config: 'invalid-json' } : {}),
+				});
+				const oldKey = await insertKey({ sourceId: 'broken', kid: 'old-key' });
+				await insertSource({ id: 'static', updatedAt: new Date('2020-01-02T00:00:00.000Z') });
+				if (failureType === 'write') {
+					failKeyWritesFor('broken');
+				}
+
+				await expect(service.refreshDueSources(signal)).rejects.toThrow();
+
+				const failedSource = (await sourceRepo.findById('broken', {}))!;
+				expect(failedSource.status).toBe('error');
+				expect(failedSource.lastError).toBeTruthy();
+				expect(failedSource.lastRefreshedAt).toEqual(lastRefreshedAt);
+				expect(await keyTableRepo.findBy({ sourceId: 'broken' })).toEqual([oldKey]);
+				expect((await sourceRepo.findById('static', {}))!.status).toBe('pending');
+
+				await expect(service.refreshDueSources(signal)).rejects.toThrow();
+
+				expect((await sourceRepo.findById('static', {}))!.status).toBe('healthy');
+				expect(await keyTableRepo.findBy({ sourceId: 'static' })).toHaveLength(1);
+			},
+		);
+	});
+
 	describe('algorithm validation and key compatibility', () => {
 		it.each([
 			{ name: 'RSA key with RS256', kid: 'rsa-key', algorithms: ['RS256'], key: RSA_PUBLIC_KEY },
 			{ name: 'EC key with ES256', kid: 'ec-key', algorithms: ['ES256'], key: EC_PUBLIC_KEY },
-			{
-				name: 'Ed25519 key with EdDSA',
-				kid: 'ed-key',
-				algorithms: ['EdDSA'],
-				key: ED25519_PUBLIC_KEY,
-			},
 		])('should accept $name', async ({ kid, algorithms, key }) => {
 			await insertSource({
 				config: JSON.stringify([staticKeyEntry({ kid, algorithms, key })]),
@@ -417,10 +436,10 @@ describe('TrustedKeyService (integration)', () => {
 
 			await service.refreshSource('static');
 
-			const source = await sourceRepo.findOneBy({ id: 'static' });
+			const source = await sourceRepo.findById('static', {});
 			expect(source!.status).toBe('healthy');
 
-			const keys = await keyRepo.find();
+			const keys = await keyRepo.findAll({});
 			expect(keys).toHaveLength(1);
 			expect(keys[0].kid).toBe(kid);
 		});
@@ -441,12 +460,12 @@ describe('TrustedKeyService (integration)', () => {
 		])('should reject $name', async ({ entries }) => {
 			await insertSource({ config: JSON.stringify(entries) });
 
-			await service.refreshSource('static');
+			await expect(service.refreshSource('static')).rejects.toThrow();
 
-			const source = await sourceRepo.findOneBy({ id: 'static' });
+			const source = await sourceRepo.findById('static', {});
 			expect(source!.status).toBe('error');
 			expect(source!.lastError).toBeDefined();
-			expect(await keyRepo.find()).toHaveLength(0);
+			expect(await keyRepo.findAll({})).toHaveLength(0);
 		});
 	});
 
@@ -460,6 +479,57 @@ describe('TrustedKeyService (integration)', () => {
 
 			expect(await service.listSources()).toHaveLength(2);
 			expect(await service.listAll()).toHaveLength(3);
+		});
+	});
+
+	describe('hasSingleTrustedIssuer', () => {
+		it('should return false when no keys are configured', async () => {
+			expect(await service.hasSingleTrustedIssuer()).toBe(false);
+		});
+
+		it('should return true when every key shares one issuer', async () => {
+			await insertSource();
+			await insertKey({
+				kid: 'kid-1',
+				data: makeTrustedKeyData({ issuer: 'https://only.example.com' }),
+			});
+			await insertKey({
+				kid: 'kid-2',
+				data: makeTrustedKeyData({ issuer: 'https://only.example.com' }),
+			});
+
+			expect(await service.hasSingleTrustedIssuer()).toBe(true);
+		});
+
+		it('should return false when keys span multiple issuers', async () => {
+			await insertSource();
+			await insertKey({
+				kid: 'kid-1',
+				data: makeTrustedKeyData({ issuer: 'https://a.example.com' }),
+			});
+			await insertKey({
+				kid: 'kid-2',
+				data: makeTrustedKeyData({ issuer: 'https://b.example.com' }),
+			});
+
+			expect(await service.hasSingleTrustedIssuer()).toBe(false);
+		});
+
+		it('should skip corrupted key rows when counting issuers', async () => {
+			await insertSource();
+			await insertKey({
+				kid: 'kid-1',
+				data: makeTrustedKeyData({ issuer: 'https://only.example.com' }),
+			});
+
+			const corrupted = new TrustedKeyEntity();
+			corrupted.sourceId = 'static';
+			corrupted.kid = 'kid-corrupt';
+			corrupted.data = 'not-json';
+			corrupted.createdAt = new Date();
+			await keyTableRepo.save(corrupted);
+
+			expect(await service.hasSingleTrustedIssuer()).toBe(true);
 		});
 	});
 });

@@ -1,9 +1,16 @@
 import { z } from 'zod';
 
+/**
+ * Stable, well-known id of the system-managed N8N self-connect credential resolver
+ * seeded during module init. Used as the default selection in the workflow-settings
+ * resolver dropdown when no resolver has been chosen.
+ */
+export const SYSTEM_RESOLVER_ID = 'system-n8n';
+
 export const credentialResolverIdSchema = z.string().max(36);
 export const credentialResolverNameSchema = z.string().trim().min(1).max(255);
 export const credentialResolverTypeNameSchema = z.string().trim().min(1).max(255);
-export const credentialResolverConfigSchema = z.record(z.unknown());
+export const credentialResolverConfigSchema = z.record(z.string(), z.unknown());
 
 export const credentialResolverSchema = z.object({
 	id: credentialResolverIdSchema,
@@ -19,7 +26,7 @@ export const credentialResolverTypeSchema = z.object({
 	name: credentialResolverTypeNameSchema,
 	displayName: z.string().trim().min(1).max(255),
 	description: z.string().trim().max(1024).optional(),
-	options: z.array(z.record(z.unknown())).optional(),
+	options: z.array(z.record(z.string(), z.unknown())).optional(),
 });
 
 export const credentialResolverTypesSchema = z.array(credentialResolverTypeSchema);

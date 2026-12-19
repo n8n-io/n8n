@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // ---------------------------------------------------------------------------
 // Input field schemas — reused across tool input definitions
@@ -8,6 +8,13 @@ export const pageIdField = z
 	.string()
 	.optional()
 	.describe('Target page/tab ID. Defaults to active page');
+
+export const snapshotField = z
+	.enum(['interactive', 'non-interactive'])
+	.optional()
+	.describe(
+		'Return a fresh page snapshot after the action. "interactive" annotates interactive elements with refs for follow-up actions; "non-interactive" returns the plain accessibility tree. Omit to skip.',
+	);
 
 const refTargetSchema = z
 	.object({

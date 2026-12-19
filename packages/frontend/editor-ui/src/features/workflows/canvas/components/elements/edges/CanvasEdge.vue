@@ -1,15 +1,21 @@
 <script lang="ts" setup>
 /* eslint-disable vue/no-multiple-template-root */
-import type { CanvasConnectionData } from '../../../canvas.types';
+import type {
+	CanvasConnection,
+	CanvasConnectionData,
+	CanvasNodeOrGroup,
+} from '@/features/workflows/canvas/canvas.types';
+import { HOVER_DELAY } from '@/app/constants/durations';
 import { isValidNodeConnectionType } from '@/app/utils/typeGuards';
-import type { Connection, EdgeProps } from '@vue-flow/core';
-import { BaseEdge, EdgeLabelRenderer } from '@vue-flow/core';
+import type { Connection, EdgeProps } from '@xyflow/vue';
+import { BaseEdge, EdgeLabelRenderer, useVueFlow } from '@xyflow/vue';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import { computed, ref, toRef, useCssModule, watch } from 'vue';
 import CanvasEdgeToolbar from './CanvasEdgeToolbar.vue';
 import { getEdgeRenderData } from './utils';
 import { useCanvas } from '../../../composables/useCanvas';
 import { useZoomAdjustedValues } from '../../../composables/useZoomAdjustedValues';
+import { resolveCanonicalConnection } from '../../../canvas.utils';
 
 const emit = defineEmits<{
 	add: [connection: Connection];
@@ -17,7 +23,9 @@ const emit = defineEmits<{
 	'update:label:hovered': [hovered: boolean];
 }>();
 
-export type CanvasEdgeProps = EdgeProps<CanvasConnectionData> & {
+// Vue Flow 2 makes `data` optional. Canvas edges always have data.
+export type CanvasEdgeProps = Omit<EdgeProps<CanvasConnection>, 'data'> & {
+	data: CanvasConnectionData;
 	readOnly?: boolean;
 	hovered?: boolean;
 	bringToFront?: boolean; // Determines if entire edges layer should be brought to front
@@ -28,6 +36,11 @@ const props = defineProps<CanvasEdgeProps>();
 const data = toRef(props, 'data');
 
 const $style = useCssModule();
+
+// Vue Flow 2 gives no nodes to edges. Get them from the store.
+const { getNode } = useVueFlow<CanvasNodeOrGroup, CanvasConnection>();
+const sourceNode = computed(() => getNode(props.source));
+const targetNode = computed(() => getNode(props.target));
 
 const { viewport } = useCanvas();
 const { calculateEdgeLightness } = useZoomAdjustedValues(viewport);
@@ -40,7 +53,6 @@ const connectionType = computed(() =>
 
 const delayedHovered = ref(props.hovered);
 const delayedHoveredSetTimeoutRef = ref<NodeJS.Timeout | null>(null);
-const delayedHoveredTimeout = 600;
 
 watch(
 	() => props.hovered,
@@ -51,7 +63,7 @@ watch(
 		} else {
 			delayedHoveredSetTimeoutRef.value = setTimeout(() => {
 				delayedHovered.value = false;
-			}, delayedHoveredTimeout);
+			}, HOVER_DELAY.LEAVE);
 		}
 	},
 	{ immediate: true },
@@ -70,13 +82,13 @@ const edgeStyle = computed(() => ({
 
 const edgeClasses = computed(() => ({
 	[$style.edge]: true,
-	hovered: delayedHovered.value,
+	hovered: props.hovered,
 	'bring-to-front': props.bringToFront,
 }));
 
 const edgeToolbarStyle = computed(() => ({
 	transform: `translate(-50%, -50%) translate(${labelPosition.value[0]}px, ${labelPosition.value[1]}px)`,
-	...(delayedHovered.value && props.bringToFront ? { zIndex: 1 } : {}),
+	...(delayedHovered.value && (props.bringToFront || !props.hovered) ? { zIndex: 1 } : {}),
 }));
 
 const edgeToolbarClasses = computed(() => ({
@@ -96,12 +108,15 @@ const segments = computed(() => renderData.value.segments);
 
 const labelPosition = computed(() => renderData.value.labelPosition);
 
-const connection = computed<Connection>(() => ({
-	source: props.source,
-	target: props.target,
-	sourceHandle: props.sourceHandleId,
-	targetHandle: props.targetHandleId,
-}));
+const connection = computed<Connection>(() =>
+	resolveCanonicalConnection({
+		source: props.source,
+		target: props.target,
+		sourceHandle: props.sourceHandleId ?? null,
+		targetHandle: props.targetHandleId ?? null,
+		data: props.data,
+	}),
+);
 
 const edgeColor = computed(() => {
 	if (status.value === 'success') {
@@ -114,7 +129,7 @@ const edgeColor = computed(() => {
 
 // For colored edges (success/pinned), don't apply hover effect
 const hasColoredStatus = computed(() => status.value === 'success' || status.value === 'pinned');
-const hoveredForLightness = computed(() => (hasColoredStatus.value ? false : delayedHovered.value));
+const hoveredForLightness = computed(() => (hasColoredStatus.value ? false : props.hovered));
 
 const edgeLightness = calculateEdgeLightness(hoveredForLightness);
 
@@ -180,7 +195,7 @@ function onEdgeLabelMouseLeave() {
 			@mouseleave="onEdgeLabelMouseLeave"
 		>
 			<CanvasEdgeToolbar
-				v-if="renderToolbar"
+				v-if="renderToolbar && sourceNode && targetNode"
 				:type="connectionType"
 				:target-node="targetNode"
 				:source-node="sourceNode"

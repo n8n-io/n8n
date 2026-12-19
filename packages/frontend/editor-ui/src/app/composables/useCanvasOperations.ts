@@ -17,48 +17,73 @@ import type { IUsedCredential } from '@/features/credentials/credentials.types';
 import type { ITag } from '@n8n/rest-api-client/api/tags';
 import type { IWorkflowTemplate } from '@n8n/rest-api-client/api/templates';
 import type { WorkflowData, WorkflowDataUpdate } from '@n8n/rest-api-client/api/workflows';
+import {
+	type CanvasConnectionReplacement,
+	createInputConnectionHandle,
+	getNodeConnectionReplacements,
+	getPrimaryConnectionForNewNode,
+	mapCanvasConnectionsToLegacyConnections,
+	replaceCanvasConnection,
+} from '@/app/composables/canvasConnectionReplacement.utils';
 import { useDataSchema } from '@/app/composables/useDataSchema';
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
 import { useI18n } from '@n8n/i18n';
+import { useAiSimulatedDataGuard } from '@/app/composables/useAiSimulatedDataGuard';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
+import { getN8nAgentsNodeName } from '@/experiments/inlineAgents/useInlineAgentsExperiment';
 import { type PinDataSource, usePinnedData } from '@/app/composables/usePinnedData';
-import { useTelemetry } from '@/app/composables/useTelemetry';
-import { useToast } from '@/app/composables/useToast';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { useToast } from '@n8n/composables/useToast';
 import { useWorkflowHelpers } from '@/app/composables/useWorkflowHelpers';
+import { useWorkflowNormalization } from '@/app/composables/useWorkflowNormalization';
 import { getExecutionErrorToastConfiguration } from '@/features/execution/executions/executions.utils';
 import {
+	DEFAULT_STICKY_HEIGHT,
+	DEFAULT_STICKY_WIDTH,
 	EnterpriseEditionFeature,
-	FORM_TRIGGER_NODE_TYPE,
-	MCP_TRIGGER_NODE_TYPE,
+	HTTP_REQUEST_NODE_TYPE,
+	HTTP_REQUEST_TOOL_NODE_TYPE,
+	MESSAGE_AN_AGENT_NODE_TYPE,
+	NO_OP_NODE_TYPE,
 	STICKY_NODE_TYPE,
-	UPDATE_WEBHOOK_ID_NODE_TYPES,
-	VIEWS,
-	WEBHOOK_NODE_TYPE,
 } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import {
 	AddConnectionCommand,
 	AddNodeCommand,
+	AddNodeGroupCommand,
 	MoveNodeCommand,
 	RemoveConnectionCommand,
 	RemoveNodeCommand,
+	RemoveNodeGroupCommand,
 	RenameNodeCommand,
 	ReplaceNodeParametersCommand,
+	UpdateNodeGroupCommand,
 } from '@/app/models/history';
+import type { NodeVersionConnection, RevertChangeNodeVersionPayload } from '@/app/models/history';
+import * as workflowsApi from '@/app/api/workflows';
 import { useCanvasStore } from '@/app/stores/canvas.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import { getAutoSelectedCredential } from '@/features/credentials/credentials.utils';
 import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useHistoryStore } from '@/app/stores/history.store';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { isNodeTypeRestricted } from '@n8n/frontend-module-type-availability-policies';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useTagsStore } from '@/features/shared/tags/tags.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import {
+	disposeWorkflowExecutionStateStore,
+	useWorkflowExecutionStateStore,
+} from '@/app/stores/workflowExecutionState.store';
 import type {
 	CanvasConnection,
 	CanvasConnectionCreateData,
+	CanvasConnectionEndpoints,
 	CanvasConnectionPort,
 	CanvasNode,
 	CanvasNodeMoveEvent,
@@ -71,6 +96,7 @@ import {
 	mapLegacyConnectionsToCanvasConnections,
 	mapLegacyConnectionToCanvasConnection,
 	parseCanvasConnectionHandleString,
+	getMainHandleOffset,
 } from '@/features/workflows/canvas/canvas.utils';
 import * as NodeViewUtils from '@/app/utils/nodeViewUtils';
 import {
@@ -79,12 +105,22 @@ import {
 	CONFIGURATION_NODE_SIZE,
 	DEFAULT_NODE_SIZE,
 	DEFAULT_VIEWPORT_BOUNDARIES,
-	generateOffsets,
 	getNodesGroupSize,
 	PUSH_NODES_OFFSET,
-	doRectsOverlap,
+	HORIZONTAL_NODE_STEP,
+	NODE_X_SPACING,
+	type NextNodeSlotFan,
+	getNodeSizeFromPorts,
+	isPositionBlocked,
+	snapToGrid,
 } from '@/app/utils/nodeViewUtils';
-import type { Connection } from '@vue-flow/core';
+import {
+	DEFAULT_AGENT_HEIGHT,
+	DEFAULT_AGENT_WIDTH,
+	getAgentNodeHandleOffset,
+	isAgentNodeV2,
+} from '@/features/agents/utils/agentNode';
+import type { Rect } from '@xyflow/vue';
 import type {
 	IConnection,
 	IConnections,
@@ -104,23 +140,30 @@ import type {
 	NodeConnectionType,
 	INodeParameters,
 	INodeFilter,
+	IWorkflowGroup,
 } from 'n8n-workflow';
 import {
 	deepCopy,
+	getEmptyGroupAnchor,
 	NodeConnectionTypes,
 	NodeHelpers,
 	TelemetryHelpers,
 	isCommunityPackageName,
+	isEmptyGroupAnchor,
 	isHitlToolType,
-	resolveNodeWebhookId,
+	isResourceLocatorValue,
 } from 'n8n-workflow';
+import { TELEMETRY_EVENT, type InferTelemetryProps, type TelemetryEventDef } from '@n8n/telemetry';
 import { computed, nextTick, ref, type DeepReadonly } from 'vue';
 import { useUniqueNodeName } from '@/app/composables/useUniqueNodeName';
-import { injectWorkflowState } from '@/app/composables/useWorkflowState';
+import { useBuilderStore } from '@/features/ai/assistant/builder.store';
 import { isPresent, tryToParseNumber } from '@/app/utils/typesUtils';
 import { ensureNodePosition, sanitizeConnections } from '@/app/utils/workflowUtils';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import type { CanvasLayoutEvent } from '@/features/workflows/canvas/composables/useCanvasLayout';
+import type {
+	CanvasLayoutEvent,
+	NodeLayoutResult,
+} from '@/features/workflows/canvas/composables/useCanvasLayout';
 import { chatEventBus } from '@n8n/chat/event-buses';
 import { useLogsStore } from '@/app/stores/logs.store';
 import { isChatNode } from '@/app/utils/aiUtils';
@@ -128,16 +171,24 @@ import cloneDeep from 'lodash/cloneDeep';
 import uniq from 'lodash/uniq';
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
 import { canvasEventBus } from '@/features/workflows/canvas/canvas.eventBus';
+import { useCanvasNodeGroupOperationGuards } from '@/features/workflows/canvas/composables/useCanvasNodeGroupOperationGuards';
+import { countGroupExternalConnections } from '@/features/workflows/canvas/composables/nodeGroupTelemetry.utils';
 import { useFocusPanelStore } from '@/app/stores/focusPanel.store';
 import type { TelemetryNdvSource, TelemetryNdvType } from '@/app/types/telemetry';
 import { useRoute, useRouter } from 'vue-router';
 import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
 import { isValidNodeConnectionType } from '@/app/utils/typeGuards';
 import { removePreviewToken } from '@/features/shared/nodeCreator/nodeCreator.utils';
+import { useRestrictedNodeWarning } from '@/features/shared/nodeCreator/composables/useRestrictedNodeWarning';
+import { useRestrictedImportToast } from '@/app/composables/useRestrictedImportToast';
 import { useSetupPanelStore } from '@/features/setupPanel/setupPanel.store';
+import { useEmptyCanvasGroupsFlag } from '@/features/workflows/canvas/composables/useEmptyCanvasGroupsFlag';
 import { clearAllNodeResourceLocatorValues } from '@/features/workflows/templates/utils/templateTransforms';
 import { useClipboard } from '@vueuse/core';
+import { useAgentNodeCanvasGeometryStore } from '@/features/agents/agentNodeCanvasGeometry.store';
+import { removeEmptyCanvasGroupsFromWorkflowData } from '@/features/workflows/canvas/emptyGroup.utils';
 import {
+	createWorkflowDocumentId,
 	pinDataToExecutionData,
 	injectWorkflowDocumentStore,
 } from '@/app/stores/workflowDocument.store';
@@ -156,31 +207,44 @@ type AddNodesBaseOptions = {
 	trackHistory?: boolean;
 	keepPristine?: boolean;
 	telemetry?: boolean;
-	forcePosition?: boolean;
 	viewport?: ViewportBoundaries;
 };
 
 type AddNodesOptions = AddNodesBaseOptions & {
 	position?: XYPosition;
 	trackBulk?: boolean;
+	/** Maps each input index to the node that was actually added, if it succeeded. */
+	addedNodesByInputIndex?: Map<number, INodeUi>;
 };
 
 type AddNodeOptions = AddNodesBaseOptions & {
 	openNDV?: boolean;
 	isAutoAdd?: boolean;
 	actionName?: string;
+	/** Places a node without a position in the next-node slot of this node, moved by `offset` */
+	placeAfter?: { node: INodeUi; offset?: XYPosition };
+};
+
+type NextNodeSlotAfterOptions = {
+	/** The node that the new node comes after */
+	source: INodeUi;
+	/** Read from the node types store when not given */
+	sourceTypeDescription?: INodeTypeDescription;
+	/** The node to place */
+	node: INodeUi;
+	nodeTypeDescription: INodeTypeDescription;
+	fan?: NextNodeSlotFan;
 };
 
 export function useCanvasOperations() {
 	const rootStore = useRootStore();
 	const workflowsStore = useWorkflowsStore();
-	const workflowState = injectWorkflowState();
 	const credentialsStore = useCredentialsStore();
 	const historyStore = useHistoryStore();
 	const uiStore = useUIStore();
-	const ndvStore = useNDVStore();
 	const nodeTypesStore = useNodeTypesStore();
 	const canvasStore = useCanvasStore();
+	const agentNodeCanvasGeometryStore = useAgentNodeCanvasGeometryStore();
 	const settingsStore = useSettingsStore();
 	const tagsStore = useTagsStore();
 	const nodeCreatorStore = useNodeCreatorStore();
@@ -191,16 +255,36 @@ export function useCanvasOperations() {
 	const templatesStore = useTemplatesStore();
 	const focusPanelStore = useFocusPanelStore();
 	const setupPanelStore = useSetupPanelStore();
+	const emptyCanvasGroupsEnabled = useEmptyCanvasGroupsFlag();
 	const workflowDocumentStore = injectWorkflowDocumentStore();
+	// `useCanvasOperations` runs in out-of-tree contexts (push/socket handlers,
+	// router guards) as well as inside the editor, so derive the NDV store from
+	// the document store (which keeps a fallback) rather than injectNDVStore().
+	const ndvStore = computed(() => useNDVStore(workflowDocumentStore.value.documentId));
 
 	const i18n = useI18n();
 	const toast = useToast();
 	const workflowHelpers = useWorkflowHelpers();
 	const nodeHelpers = useNodeHelpers();
+	const aiSimulatedDataGuard = useAiSimulatedDataGuard();
+	const { warnIfRestricted } = useRestrictedNodeWarning();
+	const { warnIfImportHasRestrictedNodes } = useRestrictedImportToast();
+	const {
+		requireNodeTypeDescription,
+		resolveNodeParameters,
+		resolveNodeWebhook,
+		normalizeWorkflowData,
+	} = useWorkflowNormalization();
 	const telemetry = useTelemetry();
 	const externalHooks = useExternalHooks();
 	const clipboard = useClipboard();
 	const { uniqueNodeName } = useUniqueNodeName();
+	const {
+		isConnectionRemovalAllowedForNodeGroups,
+		isConnectionReplacementAllowedForNodeGroups,
+		isNodeReplacementAllowedForNodeGroups,
+		applyNodeGroupAutoExtend,
+	} = useCanvasNodeGroupOperationGuards();
 
 	const router = useRouter();
 	const route = useRoute();
@@ -219,12 +303,44 @@ export function useCanvasOperations() {
 		return workflowDocumentStore.value.workflowTriggerNodes;
 	});
 
+	const lastInteractedWithNode = computed(() =>
+		uiStore.lastInteractedWithNodeId
+			? workflowDocumentStore.value.getNodeById(uiStore.lastInteractedWithNodeId)
+			: null,
+	);
+
+	// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+	function getGroupConnectionCount(group: IWorkflowGroup): number {
+		return countGroupExternalConnections(
+			group,
+			workflowDocumentStore.value.allNodes,
+			workflowDocumentStore.value.connectionsBySourceNode,
+		);
+	}
+
+	function groupEventIdentity(groupId: string) {
+		return {
+			workflow_id: workflowDocumentStore.value.workflowId,
+			group_id: groupId,
+			push_ref: rootStore.pushRef,
+		};
+	}
+
+	function trackEmptyGroupEvent<T extends TelemetryEventDef>(
+		event: T,
+		properties: InferTelemetryProps<T>,
+	) {
+		if (!emptyCanvasGroupsEnabled.value) return;
+
+		telemetry.track(event, properties);
+	}
+
 	/**
 	 * Node operations
 	 */
 
 	function tidyUp(
-		{ result, source, target }: CanvasLayoutEvent,
+		{ result, source, target, targetNodeCount }: CanvasLayoutEvent,
 		{
 			trackEvents = true,
 			trackHistory = true,
@@ -235,21 +351,18 @@ export function useCanvasOperations() {
 			trackBulk?: boolean;
 		} = {},
 	) {
-		updateNodesPosition(
-			result.nodes.map(({ id, x, y }) => ({ id, position: { x, y } })),
-			{ trackBulk, trackHistory },
-		);
+		updateNodesLayout(result.nodes, { trackBulk, trackHistory });
 
 		if (trackEvents) {
-			trackTidyUp({ result, source, target });
+			trackTidyUp({ result, source, target, targetNodeCount });
 		}
 	}
 
-	function trackTidyUp({ result, source, target }: CanvasLayoutEvent) {
+	function trackTidyUp({ result, source, target, targetNodeCount }: CanvasLayoutEvent) {
 		telemetry.track('User tidied up canvas', {
 			source,
 			target,
-			nodes_count: result.nodes.length,
+			nodes_count: targetNodeCount ?? result.nodes.length,
 		});
 	}
 
@@ -257,13 +370,84 @@ export function useCanvasOperations() {
 		events: CanvasNodeMoveEvent[],
 		{ trackHistory = false, trackBulk = true } = {},
 	) {
+		const changedEvents = events.filter(({ id, position }) => {
+			const node = workflowDocumentStore.value.getNodeById(id);
+			if (!node) return false;
+			return node.position[0] !== position.x || node.position[1] !== position.y;
+		});
+		if (changedEvents.length === 0) {
+			return;
+		}
+
 		if (trackHistory && trackBulk) {
 			historyStore.startRecordingUndo();
 		}
 
-		events.forEach(({ id, position }) => {
+		changedEvents.forEach(({ id, position }) => {
 			updateNodePosition(id, position, { trackHistory });
 		});
+
+		if (trackHistory && trackBulk) {
+			historyStore.stopRecordingUndo();
+		}
+	}
+
+	function getStickyParametersForLayout(node: INodeUi, layoutNode: NodeLayoutResult) {
+		if (node.type !== STICKY_NODE_TYPE) return undefined;
+		if (layoutNode.width === undefined || layoutNode.height === undefined) return undefined;
+		if (
+			node.parameters.width === layoutNode.width &&
+			node.parameters.height === layoutNode.height
+		) {
+			return undefined;
+		}
+
+		return {
+			...node.parameters,
+			width: layoutNode.width,
+			height: layoutNode.height,
+		};
+	}
+
+	function updateNodesLayout(
+		layoutNodes: NodeLayoutResult[],
+		{ trackHistory = false, trackBulk = true } = {},
+	) {
+		const updates = layoutNodes.flatMap((layoutNode) => {
+			const node = workflowDocumentStore.value.getNodeById(layoutNode.id);
+			if (!node) return [];
+
+			const positionChanged =
+				node.position[0] !== layoutNode.x || node.position[1] !== layoutNode.y;
+			const parameters = getStickyParametersForLayout(node, layoutNode);
+			if (!positionChanged && !parameters) return [];
+
+			return [
+				{
+					layoutNode,
+					node,
+					parameters,
+					positionChanged,
+				},
+			];
+		});
+		if (updates.length === 0) return;
+
+		if (trackHistory && trackBulk) {
+			historyStore.startRecordingUndo();
+		}
+
+		for (const { layoutNode, node, parameters, positionChanged } of updates) {
+			if (positionChanged) {
+				updateNodePosition(layoutNode.id, { x: layoutNode.x, y: layoutNode.y }, { trackHistory });
+			}
+			if (parameters) {
+				replaceNodeParameters(layoutNode.id, node.parameters, parameters, {
+					trackHistory,
+					trackBulk: false,
+				});
+			}
+		}
 
 		if (trackHistory && trackBulk) {
 			historyStore.stopRecordingUndo();
@@ -282,6 +466,9 @@ export function useCanvasOperations() {
 
 		const oldPosition: XYPosition = [...node.position];
 		const newPosition: XYPosition = [position.x, position.y];
+		if (oldPosition[0] === newPosition[0] && oldPosition[1] === newPosition[1]) {
+			return;
+		}
 
 		workflowDocumentStore.value.setNodePositionById(id, newPosition);
 
@@ -337,6 +524,113 @@ export function useCanvasOperations() {
 		replaceNodeParameters(nodeId, newParameters, currentParameters);
 	}
 
+	/** Every connection of the node, by node id. */
+	function getNodeConnectionsById(nodeName: string): NodeVersionConnection[] {
+		const idOf = (name: string) => workflowDocumentStore.value.getNodeByName(name)?.id;
+		const nodeId = idOf(nodeName);
+		if (!nodeId) return [];
+		const result: NodeVersionConnection[] = [];
+		const add = (source: IConnection, target: IConnection) => {
+			const sourceId = idOf(source.node);
+			const targetId = idOf(target.node);
+			if (!sourceId || !targetId) return;
+			result.push([
+				{ nodeId: sourceId, type: source.type, index: source.index },
+				{ nodeId: targetId, type: target.type, index: target.index },
+			]);
+		};
+		const outgoing = workflowDocumentStore.value.outgoingConnectionsByNodeName(nodeName);
+		for (const [type, outputs] of Object.entries(outgoing) as Array<
+			[NodeConnectionType, NodeInputConnections]
+		>) {
+			outputs.forEach((targets, index) =>
+				targets?.forEach((target) => add({ node: nodeName, type, index }, target)),
+			);
+		}
+		const incoming = workflowDocumentStore.value.incomingConnectionsByNodeName(nodeName);
+		for (const [type, inputs] of Object.entries(incoming) as Array<
+			[NodeConnectionType, NodeInputConnections]
+		>) {
+			inputs.forEach((sources, index) =>
+				sources?.forEach((source) => {
+					// A connection to itself is already in the outgoing list.
+					if (source.node !== nodeName) add(source, { node: nodeName, type, index });
+				}),
+			);
+		}
+		return result;
+	}
+
+	function toNamedConnection([source, target]: NodeVersionConnection):
+		| [IConnection, IConnection]
+		| undefined {
+		const sourceNode = workflowDocumentStore.value.getNodeById(source.nodeId);
+		const targetNode = workflowDocumentStore.value.getNodeById(target.nodeId);
+		if (!sourceNode || !targetNode) return undefined;
+		return [
+			{ node: sourceNode.name, type: source.type, index: source.index },
+			{ node: targetNode.name, type: target.type, index: target.index },
+		];
+	}
+
+	// Must stay synchronous: the command reads what `onBeforeRevert` captured right after `emit`. The caller enforces read-only.
+	function revertChangeNodeVersion({
+		nodeId,
+		restoreTo,
+		fromVersion,
+		connections,
+		onBeforeRevert,
+		onStale,
+	}: RevertChangeNodeVersionPayload) {
+		const liveNode = workflowDocumentStore.value.getNodeById(nodeId);
+		// Only revert a node that is on the version the command expects to leave.
+		if (!liveNode || liveNode.typeVersion !== fromVersion) {
+			onStale();
+			return;
+		}
+
+		const { name } = liveNode;
+		const liveConnections = getNodeConnectionsById(name);
+		onBeforeRevert(liveNode, liveConnections);
+
+		// Edits after the update can move connections without a history entry, so the two lists are compared.
+		// A connection in both lists stays in place: on the legacy execution order, list order decides which branch runs first.
+		const keyOf = (connection: NodeVersionConnection) => JSON.stringify(connection);
+		const liveKeys = new Set(liveConnections.map(keyOf));
+		const storedKeys = new Set(connections.map(keyOf));
+		liveConnections
+			.filter((connection) => !storedKeys.has(keyOf(connection)))
+			.map(toNamedConnection)
+			.forEach((connection) => {
+				if (connection) revertCreateConnection(connection);
+			});
+		const hasCredentials =
+			restoreTo.credentials !== undefined || liveNode.credentials !== undefined;
+		// The node write comes before the restore: a connection is checked against the ports of the node's version.
+		workflowDocumentStore.value.setNodeTypeVersion(
+			name,
+			restoreTo.typeVersion,
+			deepCopy(restoreTo.parameters),
+		);
+		if (hasCredentials) {
+			workflowDocumentStore.value.updateNodeProperties({
+				name,
+				properties: { credentials: deepCopy(restoreTo.credentials) },
+			});
+		}
+		// A connection to a node that is gone stays removed.
+		connections
+			.filter((connection) => !liveKeys.has(keyOf(connection)))
+			.map(toNamedConnection)
+			.forEach((connection) => {
+				if (connection) revertDeleteConnection(connection);
+			});
+
+		nodeHelpers.updateNodeParameterIssuesByName(name);
+		nodeHelpers.updateNodeCredentialIssuesByName(name);
+		nodeHelpers.updateNodeInputIssuesByName(name);
+	}
+
 	/**
 	 * Rename a node and update all references (connections, expressions, pinData, etc.)
 	 * @returns The actual new name used (after uniquification) if rename succeeded, `false` if it failed or was skipped
@@ -346,7 +640,8 @@ export function useCanvasOperations() {
 		newName: string,
 		{ trackHistory = false, trackBulk = true, showErrorToast = true } = {},
 	): Promise<string | false> {
-		if (currentName === newName) {
+		const node = workflowDocumentStore.value.getNodeByName(currentName);
+		if (currentName === newName || (node && nodeTypesStore.isNodeDeprecated(node))) {
 			return false;
 		}
 
@@ -376,14 +671,19 @@ export function useCanvasOperations() {
 		}
 
 		// Update also last selected node and execution data
-		workflowsStore.renameNodeSelectedAndExecution({ old: currentName, new: newName });
+		useWorkflowExecutionStateStore(
+			workflowDocumentStore.value.documentId,
+		).renameActiveExecutionNode({
+			old: currentName,
+			new: newName,
+		});
 
 		workflowDocumentStore.value.setNodes(Object.values(workflow.nodes));
 		workflowDocumentStore.value.setConnections(workflow.connectionsBySourceNode);
 
-		const isRenamingActiveNode = ndvStore.activeNodeName === currentName;
+		const isRenamingActiveNode = ndvStore.value.activeNodeName === currentName;
 		if (isRenamingActiveNode) {
-			ndvStore.setActiveNodeName(newName, 'other');
+			ndvStore.value.setActiveNodeName(newName, 'other');
 		}
 
 		if (trackHistory && trackBulk) {
@@ -397,7 +697,10 @@ export function useCanvasOperations() {
 		await renameNode(currentName, previousName);
 	}
 
-	function connectAdjacentNodes(id: string, { trackHistory = false } = {}) {
+	function connectAdjacentNodes(
+		id: string,
+		{ trackHistory = false, validateNodeGroups = true } = {},
+	) {
 		const node = workflowDocumentStore.value.getNodeById(id);
 
 		if (!node) {
@@ -451,30 +754,42 @@ export function useCanvasOperations() {
 						);
 					}
 
-					createConnection({
-						source: incomingNodeId,
-						sourceHandle: createCanvasConnectionHandleString({
-							mode: CanvasConnectionMode.Output,
-							type,
-							index: incomingConnection.index,
-						}),
-						target: outgoingNodeId,
-						targetHandle: createCanvasConnectionHandleString({
-							mode: CanvasConnectionMode.Input,
-							type,
-							index: outgoingConnection.index,
-						}),
-					});
+					createConnection(
+						{
+							source: incomingNodeId,
+							sourceHandle: createCanvasConnectionHandleString({
+								mode: CanvasConnectionMode.Output,
+								type,
+								index: incomingConnection.index,
+							}),
+							target: outgoingNodeId,
+							targetHandle: createCanvasConnectionHandleString({
+								mode: CanvasConnectionMode.Input,
+								type,
+								index: outgoingConnection.index,
+							}),
+						},
+						{
+							validateNodeGroups,
+							// Reconnecting around a deleted node is an internal operation.
+							trackEmptyGroupTelemetry: false,
+						},
+					);
 				}
 			}
 		}
 	}
 
-	function deleteNode(id: string, { trackHistory = false, trackBulk = true } = {}) {
+	function deleteNode(
+		id: string,
+		{ trackHistory = false, trackBulk = true, preserveEmptyGroupAnchor = true } = {},
+	) {
 		const node = workflowDocumentStore.value.getNodeById(id);
 		if (!node) {
 			return;
 		}
+
+		const wasTrigger = nodeTypesStore.isTriggerNode(node.type);
 
 		if (trackHistory && trackBulk) {
 			historyStore.startRecordingUndo();
@@ -484,11 +799,98 @@ export function useCanvasOperations() {
 			uiStore.lastInteractedWithNodeId = undefined;
 		}
 
-		connectAdjacentNodes(id, { trackHistory });
+		const group = workflowDocumentStore.value.getGroupForNode(id);
+		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+		const emptyGroupAnchor = group ? getEmptyGroupAnchor(group, [node]) : undefined;
+		const wasEmptyGroup = emptyGroupAnchor?.id === node.id;
+		const shouldRestoreEmptyGroupAnchor =
+			emptyCanvasGroupsEnabled.value &&
+			preserveEmptyGroupAnchor &&
+			group?.nodeIds.length === 1 &&
+			node.type !== STICKY_NODE_TYPE &&
+			!emptyGroupAnchor;
+
+		if (shouldRestoreEmptyGroupAnchor) {
+			const anchorNodeType = requireNodeTypeDescription(NO_OP_NODE_TYPE);
+			const anchorHistoryIndex = trackHistory
+				? historyStore.currentBulkAction?.commands.length
+				: undefined;
+			const anchor = addNode(
+				{
+					type: NO_OP_NODE_TYPE,
+					typeVersion: resolveNodeVersion(anchorNodeType),
+					position: [...node.position],
+					parameters: { emptyGroupAnchor: true },
+					placeholder: true,
+				},
+				anchorNodeType,
+				{
+					isAutoAdd: true,
+					openNDV: false,
+					trackHistory,
+				},
+			);
+			const didReplace = replaceNode(id, anchor.id, { trackHistory, trackBulk: false });
+			if (didReplace) {
+				if (group) {
+					trackEmptyGroupEvent(TELEMETRY_EVENT.WORKFLOW.USER_DELETED_LAST_NODE_FROM_GROUP, {
+						...groupEventIdentity(group.id),
+					});
+				}
+				if (trackHistory && trackBulk) {
+					historyStore.stopRecordingUndo();
+				}
+				return;
+			}
+
+			// If the replacement is rejected by node-group connection policy, leave
+			// the original deletion path to remove the node and its group.
+			if (anchorHistoryIndex !== undefined) {
+				const anchorCommand = historyStore.currentBulkAction?.commands[anchorHistoryIndex];
+				if (anchorCommand instanceof AddNodeCommand && anchorCommand.node.id === anchor.id) {
+					historyStore.currentBulkAction?.commands.splice(anchorHistoryIndex, 1);
+				}
+			}
+			workflowDocumentStore.value.removeNodeById(anchor.id);
+		}
+
+		connectAdjacentNodes(id, { trackHistory, validateNodeGroups: false });
 		deleteConnectionsByNodeId(id, { trackHistory, trackBulk: false });
 
-		workflowsStore.clearNodeExecutionData(node.name);
+		// Snapshot the group first so its membership change is reverted with the node.
+		const groupBeforeDelete = group;
+		const groupSnapshot =
+			trackHistory && groupBeforeDelete
+				? { ...groupBeforeDelete, nodeIds: [...groupBeforeDelete.nodeIds] }
+				: undefined;
+
+		useWorkflowExecutionStateStore(
+			workflowDocumentStore.value.documentId,
+		).clearActiveNodeExecutionData(node.name);
 		workflowDocumentStore.value.removeNodeById(id);
+
+		const groupAfterDelete = groupBeforeDelete
+			? workflowDocumentStore.value.getGroupById(groupBeforeDelete.id)
+			: undefined;
+		if (groupSnapshot) {
+			if (!groupAfterDelete) {
+				historyStore.pushCommandToUndo(new RemoveNodeGroupCommand(groupSnapshot, Date.now()));
+			} else {
+				historyStore.pushCommandToUndo(
+					new UpdateNodeGroupCommand(
+						groupSnapshot,
+						{ ...groupAfterDelete, nodeIds: [...groupAfterDelete.nodeIds] },
+						Date.now(),
+					),
+				);
+			}
+		}
+		if (groupBeforeDelete && !groupAfterDelete) {
+			trackEmptyGroupEvent(TELEMETRY_EVENT.WORKFLOW.USER_DELETED_GROUP, {
+				...groupEventIdentity(groupBeforeDelete.id),
+				was_empty: wasEmptyGroup,
+			});
+		}
 
 		if (trackHistory) {
 			historyStore.pushCommandToUndo(new RemoveNodeCommand(node, Date.now()));
@@ -498,15 +900,37 @@ export function useCanvasOperations() {
 			}
 		}
 
+		// Removing a trigger node can flip private-credential validity on every
+		// other node — re-evaluate credential issues across the workflow.
+		if (wasTrigger) {
+			nodeHelpers.updateNodesCredentialsIssues();
+		}
+
 		trackDeleteNode(id);
 	}
 
-	function deleteNodes(ids: string[], { trackHistory = true, trackBulk = true } = {}) {
+	function deleteNodes(
+		ids: string[],
+		{
+			trackHistory = true,
+			trackBulk = true,
+			deleteWholeGroupIds = [],
+		}: { trackHistory?: boolean; trackBulk?: boolean; deleteWholeGroupIds?: string[] } = {},
+	) {
+		const deleteWholeGroupIdSet = new Set(deleteWholeGroupIds);
+
 		if (trackHistory && trackBulk) {
 			historyStore.startRecordingUndo();
 		}
 
-		ids.forEach((id) => deleteNode(id, { trackHistory, trackBulk: false }));
+		ids.forEach((id) => {
+			const group = workflowDocumentStore.value.getGroupForNode(id);
+			deleteNode(id, {
+				trackHistory,
+				trackBulk: false,
+				preserveEmptyGroupAnchor: !group || !deleteWholeGroupIdSet.has(group.id),
+			});
+		});
 
 		if (trackHistory && trackBulk) {
 			historyStore.stopRecordingUndo();
@@ -526,36 +950,28 @@ export function useCanvasOperations() {
 
 		if (node.type === STICKY_NODE_TYPE) {
 			telemetry.track('User deleted workflow note', {
-				workflow_id: workflowsStore.workflowId,
+				workflow_id: workflowDocumentStore.value.workflowId,
 			});
 		} else {
 			void externalHooks.run('node.deleteNode', { node });
 			telemetry.track('User deleted node', {
 				node_type: node.type,
-				workflow_id: workflowsStore.workflowId,
+				workflow_id: workflowDocumentStore.value.workflowId,
 			});
 		}
 	}
 
-	function replaceNodeConnections(
-		previousId: string,
-		newId: string,
-		{ trackHistory = false, trackBulk = true, replaceInputs = true, replaceOutputs = true } = {},
-	) {
-		const previousNode = workflowDocumentStore.value.getNodeById(previousId);
-		const newNode = workflowDocumentStore.value.getNodeById(newId);
-
-		if (!previousNode || !newNode) {
-			return;
-		}
-
+	function getNodeConnectionPairs(
+		previousNode: INodeUi,
+		{ replaceInputs = true, replaceOutputs = true } = {},
+	): Array<[IConnection, IConnection]> {
 		const inputNodeNames = replaceInputs
 			? uniq(workflowDocumentStore.value.getParentNodes(previousNode.name, 'ALL', 1))
 			: [];
 		const outputNodeNames = replaceOutputs
 			? uniq(workflowDocumentStore.value.getChildNodes(previousNode.name, 'ALL', 1))
 			: [];
-		const connectionPairs = [
+		return [
 			...(workflowDocumentStore.value.getConnectionsBetweenNodes(inputNodeNames, [
 				previousNode.name,
 			]) ?? []),
@@ -564,6 +980,27 @@ export function useCanvasOperations() {
 				outputNodeNames,
 			) ?? []),
 		];
+	}
+
+	function replaceNodeConnections(
+		previousId: string,
+		newId: string,
+		{
+			trackHistory = false,
+			trackBulk = true,
+			replaceInputs = true,
+			replaceOutputs = true,
+			validateNodeGroups = true,
+		} = {},
+	) {
+		const previousNode = workflowDocumentStore.value.getNodeById(previousId);
+		const newNode = workflowDocumentStore.value.getNodeById(newId);
+
+		if (!previousNode || !newNode) {
+			return;
+		}
+
+		const connectionPairs = getNodeConnectionPairs(previousNode, { replaceInputs, replaceOutputs });
 
 		if (trackHistory && trackBulk) {
 			historyStore.startRecordingUndo();
@@ -577,7 +1014,6 @@ export function useCanvasOperations() {
 				targetNode,
 				pair,
 			);
-			deleteConnection(oldCanvasConnection, { trackHistory, trackBulk: false });
 
 			const newSourceIConnection = {
 				...pair[0],
@@ -598,8 +1034,14 @@ export function useCanvasOperations() {
 					newSourceIConnection,
 					newTargetIConnection,
 				)
-			)
+			) {
+				deleteConnection(oldCanvasConnection, {
+					trackHistory,
+					trackBulk: false,
+					validateNodeGroups,
+				});
 				continue;
+			}
 
 			const newCanvasConnection = mapLegacyConnectionToCanvasConnection(
 				newSourceNode,
@@ -607,7 +1049,31 @@ export function useCanvasOperations() {
 				[newSourceIConnection, newTargetIConnection],
 			);
 
-			createConnection(newCanvasConnection, { trackHistory });
+			let didReplace = false;
+			if (validateNodeGroups) {
+				didReplace = replaceConnectionWithConnections({
+					connectionToRemove: oldCanvasConnection,
+					addBeforeRemoval: [],
+					addAfterRemoval: [newCanvasConnection],
+					trackHistory,
+				});
+			} else {
+				deleteConnection(oldCanvasConnection, {
+					trackHistory,
+					trackBulk: false,
+					validateNodeGroups: false,
+				});
+				createConnection(newCanvasConnection, {
+					trackHistory,
+					validateNodeGroups: false,
+					// Replacing a connection is an internal operation.
+					trackEmptyGroupTelemetry: false,
+				});
+				didReplace = true;
+			}
+
+			if (!didReplace) continue;
+
 			revalidateNodeInputConnections(newCanvasConnection.target);
 			revalidateNodeOutputConnections(newCanvasConnection.source);
 		}
@@ -615,6 +1081,89 @@ export function useCanvasOperations() {
 		if (trackHistory && trackBulk) {
 			historyStore.stopRecordingUndo();
 		}
+	}
+
+	function replaceGroupedNodeConnections(
+		previousNode: INodeUi,
+		newNode: INodeUi,
+		{
+			trackHistory = false,
+			additionalGroupNodeIds = [],
+		}: { trackHistory?: boolean; additionalGroupNodeIds?: string[] } = {},
+	): boolean {
+		const group = workflowDocumentStore.value.getGroupForNode(previousNode.id);
+		if (!group) return false;
+
+		const replacement = getNodeConnectionReplacements({
+			previousNode,
+			newNode,
+			connectionPairs: getNodeConnectionPairs(previousNode),
+			getNodeByName: workflowDocumentStore.value.getNodeByName,
+			isConnectionAllowed,
+		});
+		const connectionsToRemove = mapCanvasConnectionsToLegacyConnections(
+			replacement.connectionsToRemove,
+			workflowDocumentStore.value,
+		);
+		const connectionsToAdd = mapCanvasConnectionsToLegacyConnections(
+			replacement.connectionsToAdd,
+			workflowDocumentStore.value,
+		);
+		if (!connectionsToRemove || !connectionsToAdd) return false;
+
+		const nodeIds = uniq([
+			previousNode.id,
+			newNode.id,
+			...replacement.connectionsToRemove.flatMap(({ source, target }) => [source, target]),
+			...replacement.connectionsToAdd.flatMap(({ source, target }) => [source, target]),
+		]);
+
+		const isReplacementAllowed = isNodeReplacementAllowedForNodeGroups({
+			previousNodeId: previousNode.id,
+			newNodeId: newNode.id,
+			nodeIds,
+			connectionsToRemove,
+			connectionsToAdd,
+			additionalGroupNodeIds,
+			connectionsBySourceNode: workflowDocumentStore.value.connectionsBySourceNode,
+		});
+		if (!isReplacementAllowed) return false;
+
+		const groupBeforeReplace = { ...group, nodeIds: [...group.nodeIds] };
+		workflowDocumentStore.value.replaceNodeInGroup(group.id, previousNode.id, newNode.id);
+		if (trackHistory) {
+			const groupAfterReplace = workflowDocumentStore.value.getGroupById(group.id);
+			if (groupAfterReplace) {
+				historyStore.pushCommandToUndo(
+					new UpdateNodeGroupCommand(
+						groupBeforeReplace,
+						{ ...groupAfterReplace, nodeIds: [...groupAfterReplace.nodeIds] },
+						Date.now(),
+					),
+				);
+			}
+		}
+
+		for (const connection of replacement.connectionsToRemove) {
+			deleteConnection(connection, {
+				trackHistory,
+				trackBulk: false,
+				validateNodeGroups: false,
+			});
+		}
+
+		for (const connection of replacement.connectionsToAdd) {
+			createConnection(connection, {
+				trackHistory,
+				validateNodeGroups: false,
+				// Replacing a grouped node's connections is an internal operation.
+				trackEmptyGroupTelemetry: false,
+			});
+			revalidateNodeInputConnections(connection.target);
+			revalidateNodeOutputConnections(connection.source);
+		}
+
+		return true;
 	}
 
 	function setNodeActive(id: string, source: TelemetryNdvSource) {
@@ -628,11 +1177,11 @@ export function useCanvasOperations() {
 	}
 
 	function setNodeActiveByName(name: string, source: TelemetryNdvSource) {
-		ndvStore.setActiveNodeName(name, source);
+		ndvStore.value.setActiveNodeName(name, source);
 	}
 
 	function clearNodeActive() {
-		ndvStore.unsetActiveNodeName();
+		ndvStore.value.unsetActiveNodeName();
 	}
 
 	function setNodeParameters(id: string, parameters: Record<string, unknown>) {
@@ -667,11 +1216,14 @@ export function useCanvasOperations() {
 	}
 
 	function toggleNodesDisabled(ids: string[], { trackHistory = true, trackBulk = true } = {}) {
+		const nodes = workflowDocumentStore.value.getNodesByIds(ids);
+		if (nodes.some(nodeTypesStore.isNodeDeprecated)) return;
+		if (refuseRestrictedNodes(nodes)) return;
+
 		if (trackHistory && trackBulk) {
 			historyStore.startRecordingUndo();
 		}
 
-		const nodes = workflowDocumentStore.value.getNodesByIds(ids);
 		nodeHelpers.disableNodes(nodes, { trackHistory, trackBulk: false });
 
 		if (trackHistory && trackBulk) {
@@ -686,16 +1238,13 @@ export function useCanvasOperations() {
 		}
 	}
 
-	function toggleNodesPinned(
+	async function toggleNodesPinned(
 		ids: string[],
 		source: PinDataSource,
 		{ trackHistory = true, trackBulk = true } = {},
 	) {
-		if (trackHistory && trackBulk) {
-			historyStore.startRecordingUndo();
-		}
-
 		const nodes = workflowDocumentStore.value.getNodesByIds(ids);
+		if (refuseRestrictedNodes(nodes)) return;
 
 		// Filter to only pinnable nodes
 		const pinnableNodesWithPinnedData = nodes
@@ -705,6 +1254,27 @@ export function useCanvasOperations() {
 		const nextStatePinned = pinnableNodesWithPinnedData.some(
 			({ pinnedData }) => !pinnedData.hasData.value,
 		);
+
+		// Pinning copies the displayed output; when that output was simulated by
+		// the n8n Assistant during verification it is fabricated sample data, so
+		// adopting it needs the same explicit opt-in as the NDV pin button.
+		if (nextStatePinned) {
+			const displayedExecutionId = useWorkflowExecutionStateStore(
+				workflowDocumentStore.value.documentId,
+			).activeExecution?.id;
+			const adoptsSimulatedData = pinnableNodesWithPinnedData.some(
+				({ node, pinnedData }) =>
+					!pinnedData.hasData.value &&
+					aiSimulatedDataGuard.isSimulatedNodeOutput(displayedExecutionId, node.name),
+			);
+			if (adoptsSimulatedData && !(await aiSimulatedDataGuard.confirmAdoption())) {
+				return;
+			}
+		}
+
+		if (trackHistory && trackBulk) {
+			historyStore.startRecordingUndo();
+		}
 
 		for (const { node, pinnedData: pinnedDataForNode } of pinnableNodesWithPinnedData) {
 			if (nextStatePinned) {
@@ -722,31 +1292,7 @@ export function useCanvasOperations() {
 		}
 	}
 
-	function requireNodeTypeDescription(
-		type: INodeUi['type'],
-		version?: INodeUi['typeVersion'],
-	): INodeTypeDescription {
-		return (
-			nodeTypesStore.getNodeType(type, version) ??
-			nodeTypesStore.communityNodeType(type)?.nodeDescription ?? {
-				properties: [],
-				displayName: type,
-				name: type,
-				group: [],
-				description: '',
-				version: version ?? 1,
-				defaults: {},
-				inputs: [],
-				outputs: [],
-			}
-		);
-	}
-
-	async function addNodes(
-		nodes: AddedNodesAndConnections['nodes'],
-		{ viewport, ...options }: AddNodesOptions = {},
-	) {
-		let insertPosition = options.position;
+	async function addNodes(nodes: AddedNodesAndConnections['nodes'], options: AddNodesOptions = {}) {
 		let lastAddedNode: INodeUi | undefined;
 		const addedNodes: INodeUi[] = [];
 
@@ -775,7 +1321,13 @@ export function useCanvasOperations() {
 				...node
 			} = nodeAddData;
 
-			const rawPosition = node.position ?? insertPosition;
+			// When we're adding multiple nodes, place each next one without a position in
+			// the next-node slot of the node before it
+			const placeAfter =
+				!node.position && lastAddedNode
+					? { node: lastAddedNode, offset: positionOffset }
+					: undefined;
+			const rawPosition = placeAfter ? undefined : (node.position ?? options.position);
 			const position: XYPosition | undefined =
 				rawPosition && positionOffset
 					? [rawPosition[0] + positionOffset[0], rawPosition[1] + positionOffset[1]]
@@ -791,10 +1343,10 @@ export function useCanvasOperations() {
 					nodeTypeDescription,
 					{
 						...options,
-						...(index === 0 ? { viewport } : {}),
 						openNDV,
 						isAutoAdd,
 						actionName,
+						placeAfter,
 					},
 				);
 				lastAddedNode = newNode;
@@ -802,17 +1354,11 @@ export function useCanvasOperations() {
 					newNode.placeholder = true;
 				}
 				addedNodes.push(newNode);
+				options.addedNodesByInputIndex?.set(index, newNode);
 			} catch (error) {
 				toast.showError(error, i18n.baseText('error'));
 				console.error(error);
-				continue;
 			}
-
-			// When we're adding multiple nodes, increment the X position for the next one
-			insertPosition = [
-				lastAddedNode.position[0] + DEFAULT_NODE_SIZE[0] * 2 + GRID_SIZE,
-				lastAddedNode.position[1],
-			];
 		}
 
 		if (lastAddedNode) {
@@ -863,6 +1409,17 @@ export function useCanvasOperations() {
 		}
 	}
 
+	function showMaxNodeTypeErrorToast(nodeTypeDescription: INodeTypeDescription) {
+		toast.showMessage({
+			type: 'error',
+			title: i18n.baseText('nodeView.showMessage.showMaxNodeTypeError.title'),
+			message: i18n.baseText('nodeView.showMessage.showMaxNodeTypeError.message', {
+				adjustToNumber: nodeTypeDescription.maxNodes,
+				interpolate: { nodeTypeDataDisplayName: nodeTypeDescription.displayName },
+			}),
+		});
+	}
+
 	function addNode(
 		node: AddNodeDataWithTypeVersion,
 		nodeTypeDescription: INodeTypeDescription,
@@ -870,11 +1427,21 @@ export function useCanvasOperations() {
 	): INodeUi {
 		checkMaxNodesOfTypeReached(nodeTypeDescription);
 
-		const nodeData = resolveNodeData(node, nodeTypeDescription, {
+		const { nodeData, isAnchored } = resolveNodeData(node, nodeTypeDescription, {
 			viewport: options.viewport,
+			placeAfter: options.placeAfter,
 		});
 		if (!nodeData) {
 			throw new Error(i18n.baseText('nodeViewV2.showError.failedToCreateNode'));
+		}
+		// An unanchored card keeps its top-left and grows down when it is measured,
+		// so that re-centering cannot move it back onto the node it was pushed away from
+		if (isAgentNodeV2(nodeData) && !options.keepPristine && isAnchored) {
+			agentNodeCanvasGeometryStore.setPendingCenterY(
+				workflowDocumentStore.value.documentId,
+				nodeData.id,
+				nodeData.position[1] + DEFAULT_AGENT_HEIGHT / 2,
+			);
 		}
 
 		workflowDocumentStore.value.addNode(nodeData);
@@ -896,6 +1463,12 @@ export function useCanvasOperations() {
 			nodeHelpers.updateNodeParameterIssues(nodeData);
 			nodeHelpers.updateNodeCredentialIssues(nodeData);
 			nodeHelpers.updateNodeInputIssues(nodeData);
+
+			// Adding a trigger node can flip private-credential validity on every
+			// other node — re-evaluate credential issues across the workflow.
+			if (nodeTypesStore.isTriggerNode(nodeData.type)) {
+				nodeHelpers.updateNodesCredentialsIssues();
+			}
 
 			const isStickyNode = nodeData.type === STICKY_NODE_TYPE;
 			const nextView =
@@ -921,12 +1494,47 @@ export function useCanvasOperations() {
 				} else if (nextView === 'zoomed_view') {
 					experimentalNdvStore.setNodeNameToBeFocused(nodeData.name);
 				} else if (nextView === 'ndv') {
-					ndvStore.setActiveNodeName(nodeData.name, 'added_new_node');
+					ndvStore.value.setActiveNodeName(nodeData.name, 'added_new_node');
 				}
 			}
 		});
 
 		return nodeData;
+	}
+
+	/**
+	 * Auto-select a default credential for pasted/imported nodes that have none.
+	 * HTTP Request nodes are skipped: their credentials are generic (any API can
+	 * use e.g. header auth), so silently binding one is likely wrong. The setup
+	 * panel excludes them for the same reason.
+	 */
+	function autoSelectNodeCredentials(nodes: INode[]) {
+		const autoSelected = nodes.flatMap((node) => {
+			if (node.type === HTTP_REQUEST_NODE_TYPE || node.type === HTTP_REQUEST_TOOL_NODE_TYPE) {
+				return [];
+			}
+
+			const selection = getAutoSelectedCredential(node);
+			if (!selection) return [];
+
+			node.credentials = {
+				...(node.credentials ?? {}),
+				[selection.credentialType]: selection.credential,
+			};
+			return { nodeName: node.name, credentialName: selection.credential.name };
+		});
+		if (autoSelected.length === 0) return;
+
+		const single = autoSelected.length === 1 ? autoSelected[0] : undefined;
+		toast.showMessage({
+			type: 'info',
+			title: i18n.baseText('nodeView.showMessage.credentialsAutoAdded.title'),
+			message: single
+				? i18n.baseText('nodeView.showMessage.credentialsAutoAdded.message.single', {
+						interpolate: { credentialName: single.credentialName, nodeName: single.nodeName },
+					})
+				: i18n.baseText('nodeView.showMessage.credentialsAutoAdded.message.multiple'),
+		});
 	}
 
 	async function revertAddNode(nodeName: string) {
@@ -938,13 +1546,23 @@ export function useCanvasOperations() {
 		deleteNode(node.id);
 	}
 
+	function replaceConnectionWithConnections(replacement: CanvasConnectionReplacement): boolean {
+		return replaceCanvasConnection({
+			...replacement,
+			workflowDocumentStore: workflowDocumentStore.value,
+			createConnection,
+			deleteConnection,
+			isConnectionAllowed,
+			enforceNodeGroupConnectionPolicy,
+		});
+	}
+
 	function createConnectionToLastInteractedWithNode(node: INodeUi, options: AddNodeOptions = {}) {
-		const lastInteractedWithNode = uiStore.lastInteractedWithNode;
-		if (!lastInteractedWithNode) {
+		if (!lastInteractedWithNode.value) {
 			return;
 		}
 		const isNewHitlToolNode = isHitlToolType(node.type);
-		const lastInteractedWithNodeId = lastInteractedWithNode.id;
+		const lastInteractedWithNodeId = lastInteractedWithNode.value.id;
 		const lastInteractedWithNodeConnection = uiStore.lastInteractedWithNodeConnection;
 		const lastInteractedWithNodeHandle = uiStore.lastInteractedWithNodeHandle;
 		if (isNewHitlToolNode && lastInteractedWithNodeConnection) {
@@ -952,30 +1570,26 @@ export function useCanvasOperations() {
 				lastInteractedWithNodeHandle,
 			);
 			const nodeId = node.id;
-			const nodeHandle = createCanvasConnectionHandleString({
-				mode: CanvasConnectionMode.Input,
-				type: connectionType,
-				index: 0,
-			});
-			// create connection from master(e.g. agent) node to hitl node
-			const connectionFromHitl: Connection = {
+			const nodeHandle = createInputConnectionHandle(connectionType);
+			const connectionFromHitlToTarget: CanvasConnectionEndpoints = {
 				target: lastInteractedWithNodeConnection.target,
 				targetHandle: lastInteractedWithNodeConnection.targetHandle,
 				source: nodeId,
 				sourceHandle: nodeHandle,
 			};
-			createConnection(connectionFromHitl);
 
-			// delete existing connection from agent node to tool node
-			deleteConnection(lastInteractedWithNodeConnection);
-
-			const connection: Connection = {
+			const connectionFromSourceToHitl: CanvasConnectionEndpoints = {
 				source: lastInteractedWithNodeConnection.source,
 				sourceHandle: lastInteractedWithNodeConnection.sourceHandle,
 				target: nodeId,
 				targetHandle: nodeHandle,
 			};
-			createConnection(connection);
+			replaceConnectionWithConnections({
+				connectionToRemove: lastInteractedWithNodeConnection,
+				addBeforeRemoval: [connectionFromHitlToTarget],
+				addAfterRemoval: [connectionFromSourceToHitl],
+				trackHistory: options.trackHistory,
+			});
 
 			return;
 		}
@@ -985,84 +1599,35 @@ export function useCanvasOperations() {
 			trackBulk: false,
 		};
 
-		// If we have a specific endpoint to connect to
-		if (lastInteractedWithNodeHandle) {
-			const { type: connectionType, mode } = parseCanvasConnectionHandleString(
-				lastInteractedWithNodeHandle,
-			);
-
-			const nodeId = node.id;
-			const nodeHandle = createCanvasConnectionHandleString({
-				mode: CanvasConnectionMode.Input,
-				type: connectionType,
-				index: 0,
-			});
-
-			if (mode === CanvasConnectionMode.Input) {
-				createConnection(
-					{
-						source: nodeId,
-						sourceHandle: nodeHandle,
-						target: lastInteractedWithNodeId,
-						targetHandle: lastInteractedWithNodeHandle,
-					},
-					trackOptions,
-				);
-			} else {
-				createConnection(
-					{
-						source: lastInteractedWithNodeId,
-						sourceHandle: lastInteractedWithNodeHandle,
-						target: nodeId,
-						targetHandle: nodeHandle,
-					},
-					trackOptions,
-				);
-			}
-		} else {
-			// If a node is last selected then connect between the active and its child ones
-			// Connect active node to the newly created one
-			createConnection(
-				{
-					source: lastInteractedWithNodeId,
-					sourceHandle: createCanvasConnectionHandleString({
-						mode: CanvasConnectionMode.Output,
-						type: NodeConnectionTypes.Main,
-						index: 0,
-					}),
-					target: node.id,
-					targetHandle: createCanvasConnectionHandleString({
-						mode: CanvasConnectionMode.Input,
-						type: NodeConnectionTypes.Main,
-						index: 0,
-					}),
-				},
-				trackOptions,
-			);
-		}
+		const primaryConnection = getPrimaryConnectionForNewNode(
+			node,
+			lastInteractedWithNodeId,
+			lastInteractedWithNodeHandle,
+		);
 
 		if (lastInteractedWithNodeConnection) {
-			deleteConnection(lastInteractedWithNodeConnection, trackOptions);
-
 			const targetNode = workflowDocumentStore.value.getNodeById(
 				lastInteractedWithNodeConnection.target,
 			);
 			if (targetNode) {
-				createConnection(
-					{
-						source: node.id,
-						sourceHandle: createCanvasConnectionHandleString({
-							mode: CanvasConnectionMode.Input,
-							type: NodeConnectionTypes.Main,
-							index: 0,
-						}),
-						target: lastInteractedWithNodeConnection.target,
-						targetHandle: lastInteractedWithNodeConnection.targetHandle,
-					},
-					trackOptions,
-				);
+				replaceConnectionWithConnections({
+					connectionToRemove: lastInteractedWithNodeConnection,
+					addBeforeRemoval: [primaryConnection],
+					addAfterRemoval: [
+						{
+							source: node.id,
+							sourceHandle: createInputConnectionHandle(NodeConnectionTypes.Main),
+							target: lastInteractedWithNodeConnection.target,
+							targetHandle: lastInteractedWithNodeConnection.targetHandle,
+						},
+					],
+					trackHistory: trackOptions.trackHistory,
+				});
+				return;
 			}
 		}
+
+		createConnection(primaryConnection, trackOptions);
 	}
 
 	function trackAddNode(nodeData: INodeUi, options: AddNodeOptions, nextView?: TelemetryNdvType) {
@@ -1077,7 +1642,7 @@ export function useCanvasOperations() {
 
 	function trackAddStickyNoteNode() {
 		telemetry.track('User inserted workflow note', {
-			workflow_id: workflowsStore.workflowId,
+			workflow_id: workflowDocumentStore.value.workflowId,
 		});
 	}
 
@@ -1098,15 +1663,35 @@ export function useCanvasOperations() {
 			node_type: nodeData.type,
 			node_version: nodeData.typeVersion,
 			is_auto_add: options.isAutoAdd,
-			workflow_id: workflowsStore.workflowId,
+			workflow_id: workflowDocumentStore.value.workflowId,
 			drag_and_drop: options.dragAndDrop,
-			input_node_type: uiStore.lastInteractedWithNode
-				? uiStore.lastInteractedWithNode.type
-				: undefined,
+			input_node_type: lastInteractedWithNode.value?.type,
 			resource,
 			operation,
 			action: options.actionName,
 			next_view_shown: nextView,
+		});
+
+		if (nodeData.type === MESSAGE_AN_AGENT_NODE_TYPE) {
+			trackAddAgentNode(nodeData);
+		}
+	}
+
+	function trackAddAgentNode(nodeData: INodeUi) {
+		const { agentSource, agentId } = nodeData.parameters ?? {};
+
+		telemetry.track(TELEMETRY_EVENT.AGENTS.USER_ADDED_AGENT_NODE, {
+			// Raw stored value only — absent means the node was added without the
+			// agents panel preset, and analytics coalesces that to 'referenced'
+			agent_source:
+				agentSource === 'inline' || agentSource === 'referenced' ? agentSource : undefined,
+			agent_id:
+				isResourceLocatorValue(agentId) && typeof agentId.value === 'string' && agentId.value !== ''
+					? agentId.value
+					: undefined,
+			workflow_id: workflowDocumentStore.value.workflowId,
+			node_id: nodeData.id,
+			node_version: nodeData.typeVersion,
 		});
 	}
 
@@ -1116,21 +1701,16 @@ export function useCanvasOperations() {
 	function resolveNodeData(
 		node: AddNodeDataWithTypeVersion,
 		nodeTypeDescription: INodeTypeDescription,
-		options: { viewport?: ViewportBoundaries; forcePosition?: boolean } = {},
+		options: Pick<AddNodeOptions, 'viewport' | 'placeAfter'> = {},
 	) {
 		const id = node.id ?? nodeHelpers.assignNodeId(node as INodeUi);
 		const name =
 			node.name ??
+			getN8nAgentsNodeName(nodeTypeDescription.name) ??
 			nodeHelpers.getDefaultNodeName(node) ??
 			(nodeTypeDescription.defaults.name as string);
 		const type = node.type ?? nodeTypeDescription.name;
 		const typeVersion = node.typeVersion;
-		const position =
-			options.forcePosition && node.position
-				? node.position
-				: resolveNodePosition(node as INodeUi, nodeTypeDescription, {
-						viewport: options.viewport,
-					});
 		const disabled = node.disabled ?? false;
 		const parameters = node.parameters ?? {};
 
@@ -1140,7 +1720,7 @@ export function useCanvasOperations() {
 			name,
 			type,
 			typeVersion,
-			position,
+			position: node.position ?? [0, 0],
 			disabled,
 			parameters,
 			placeholder: node.placeholder,
@@ -1153,7 +1733,25 @@ export function useCanvasOperations() {
 			resolveNodeWebhook(nodeData, nodeTypeDescription);
 		}
 
-		return nodeData;
+		// The size of the node can depend on its parameters, so resolve them first
+		let initialPosition = node.position;
+		if (!initialPosition && options.placeAfter) {
+			const { node: previousNode, offset = [0, 0] } = options.placeAfter;
+			const [x, y] = getNextNodeSlotAfter({
+				source: previousNode,
+				node: nodeData,
+				nodeTypeDescription,
+			});
+			initialPosition = [x + offset[0], y + offset[1]];
+		}
+		const { position, isAnchored } = resolveNodePlacement(
+			{ ...nodeData, position: initialPosition },
+			nodeTypeDescription,
+			{ viewport: options.viewport },
+		);
+		nodeData.position = position;
+
+		return { nodeData, isAnchored };
 	}
 
 	async function loadNodeTypesProperties(
@@ -1199,28 +1797,28 @@ export function useCanvasOperations() {
 		return nodeVersion;
 	}
 
-	function resolveNodeParameters(node: INodeUi, nodeTypeDescription: INodeTypeDescription) {
-		const nodeParameters = NodeHelpers.getNodeParameters(
-			nodeTypeDescription?.properties ?? [],
-			node.parameters,
-			true,
-			false,
-			node,
-			nodeTypeDescription,
-		);
-		node.parameters = nodeParameters ?? {};
-	}
-
 	function resolveNodePosition(
 		node: Omit<INodeUi, 'position'> & { position?: INodeUi['position'] },
 		nodeTypeDescription: INodeTypeDescription,
 		options: { viewport?: ViewportBoundaries } = {},
-	) {
+	): XYPosition {
+		return resolveNodePlacement(node, nodeTypeDescription, options).position;
+	}
+
+	/**
+	 * Resolves the position of a new node. The placement is anchored when a
+	 * position, a connection or a node sets it. Otherwise it falls back to the last click,
+	 * or to the viewport center when the last click is outside the viewport.
+	 */
+	function resolveNodePlacement(
+		node: Omit<INodeUi, 'position'> & { position?: INodeUi['position'] },
+		nodeTypeDescription: INodeTypeDescription,
+		options: { viewport?: ViewportBoundaries } = {},
+	): { position: XYPosition; isAnchored: boolean } {
 		// Available when
 		// - clicking the plus button of a node handle
 		// - dragging an edge / connection of a node handle
 		// - selecting a node, adding a node via the node creator
-		const lastInteractedWithNode = uiStore.lastInteractedWithNode;
 		// Available when clicking the plus button of a node edge / connection
 		const lastInteractedWithNodeConnection = uiStore.lastInteractedWithNodeConnection;
 		// Available when dragging an edge / connection from a node
@@ -1234,23 +1832,33 @@ export function useCanvasOperations() {
 			connectionType === NodeConnectionTypes.Main ? DEFAULT_NODE_SIZE : CONFIGURATION_NODE_SIZE;
 		const pushOffsets: XYPosition = [nodeSize[0] / 2, nodeSize[1] / 2];
 
+		// Collision tests the rendered size of the new node and of each existing node
+		const getNewNodePosition = (initialPosition: XYPosition) =>
+			NodeViewUtils.getNewNodePosition(workflowDocumentStore.value.allNodes, initialPosition, {
+				offset: pushOffsets,
+				size: getNodePlacementSize({ ...node, position: initialPosition }, nodeTypeDescription),
+				getNodeSize: getNodePlacementSize,
+			});
+
 		let position: XYPosition | undefined = node.position;
 		if (position) {
-			return NodeViewUtils.getNewNodePosition(workflowDocumentStore.value.allNodes, position, {
-				offset: pushOffsets,
-				size: nodeSize,
-				viewport: options.viewport,
-				normalize: false,
-			});
+			return {
+				position: NodeViewUtils.getNewNodePosition(workflowDocumentStore.value.allNodes, position, {
+					offset: pushOffsets,
+					size: nodeSize,
+					normalize: false,
+				}),
+				isAnchored: true,
+			};
 		}
 
-		if (lastInteractedWithNode) {
+		if (lastInteractedWithNode.value) {
 			const lastInteractedWithNodeTypeDescription = nodeTypesStore.getNodeType(
-				lastInteractedWithNode.type,
-				lastInteractedWithNode.typeVersion,
+				lastInteractedWithNode.value.type,
+				lastInteractedWithNode.value.typeVersion,
 			);
 			const lastInteractedWithNodeObject = workflowDocumentStore.value.getNodeByName(
-				lastInteractedWithNode.name,
+				lastInteractedWithNode.value.name,
 			);
 
 			const newNodeInsertPosition = uiStore.lastCancelledConnectionPosition;
@@ -1287,12 +1895,12 @@ export function useCanvasOperations() {
 						// X position: same as the tool node, slightly shifted to the left because of the size difference
 						// Y position: halfway between source and target nodes
 						const sourceY = toolUserNode.position[1];
-						const targetY = lastInteractedWithNode.position[1];
+						const targetY = lastInteractedWithNode.value.position[1];
 						const yDiff = (targetY - sourceY) / 2;
 						const middleY = sourceY + yDiff;
 
 						position = [
-							lastInteractedWithNode.position[0] - CONFIGURABLE_NODE_SIZE[0] / 2,
+							lastInteractedWithNode.value.position[0] - CONFIGURABLE_NODE_SIZE[0] / 2,
 							middleY,
 						];
 
@@ -1301,26 +1909,18 @@ export function useCanvasOperations() {
 							// slightly move the tool node vertically
 							const verticalOffset = PUSH_NODES_OFFSET / 2;
 							updateNodePosition(
-								lastInteractedWithNode.id,
+								lastInteractedWithNode.value.id,
 								{
-									x: lastInteractedWithNode.position[0],
+									x: lastInteractedWithNode.value.position[0],
 									y:
-										lastInteractedWithNode.position[1] +
+										lastInteractedWithNode.value.position[1] +
 										(yDiff > 0 ? verticalOffset : -verticalOffset),
 								},
 								{ trackHistory: true },
 							);
 						}
 
-						return NodeViewUtils.getNewNodePosition(
-							workflowDocumentStore.value.allNodes,
-							position,
-							{
-								offset: pushOffsets,
-								size: nodeSize,
-								viewport: options.viewport,
-							},
-						);
+						return { position: getNewNodePosition(position), isAnchored: true };
 					}
 				}
 
@@ -1354,52 +1954,6 @@ export function useCanvasOperations() {
 				const lastInteractedWithNodeMainOutputs = lastInteractedWithNodeOutputTypes.filter(
 					(output) => output === NodeConnectionTypes.Main,
 				);
-
-				let yOffset = 0;
-				if (lastInteractedWithNodeConnection) {
-					// When clicking the plus button of a node edge / connection
-					// Compute the y offset for the new node based on the number of main outputs of the source node
-					// and shift the downstream nodes accordingly
-
-					// Calculate actual node size for the new node being inserted
-					// Configurable nodes (like AI Agent) have non-main inputs and are wider
-					// Use nodeTypeDescription.inputs directly since the node isn't in the workflow yet
-					// If inputs is a string (expression), it's a dynamic node like AI Agent which is configurable
-					let isNewNodeConfigurable = false;
-					if (typeof nodeTypeDescription.inputs === 'string') {
-						// Dynamic inputs (expression string) indicates AI/configurable nodes
-						isNewNodeConfigurable = true;
-					} else if (Array.isArray(nodeTypeDescription.inputs)) {
-						const nodeInputTypes = NodeHelpers.getConnectionTypes(nodeTypeDescription.inputs);
-						isNewNodeConfigurable =
-							nodeInputTypes.filter((input) => input !== NodeConnectionTypes.Main).length > 0;
-					}
-					const newNodeSize: [number, number] = isNewNodeConfigurable
-						? CONFIGURABLE_NODE_SIZE
-						: DEFAULT_NODE_SIZE;
-					// Calculate shift margin: base offset plus extra width for configurable nodes
-					// For standard nodes: PUSH_NODES_OFFSET (208)
-					// For configurable nodes: PUSH_NODES_OFFSET + (configurable width - default width)
-					const extraWidth = isNewNodeConfigurable
-						? CONFIGURABLE_NODE_SIZE[0] - DEFAULT_NODE_SIZE[0]
-						: 0;
-					const shiftMargin = PUSH_NODES_OFFSET + extraWidth;
-
-					shiftDownstreamNodesPosition(lastInteractedWithNode.name, shiftMargin, {
-						trackHistory: true,
-						nodeSize: newNodeSize,
-					});
-				}
-
-				if (lastInteractedWithNodeMainOutputs.length > 1) {
-					const yOffsetValues = generateOffsets(
-						lastInteractedWithNodeMainOutputs.length,
-						DEFAULT_NODE_SIZE[1],
-						GRID_SIZE,
-					);
-
-					yOffset = yOffsetValues[connectionIndex];
-				}
 
 				let outputs: Array<NodeConnectionType | INodeOutputConfiguration> = [];
 				try {
@@ -1443,39 +1997,53 @@ export function useCanvasOperations() {
 					);
 
 					position = [
-						lastInteractedWithNode.position[0] +
+						lastInteractedWithNode.value.position[0] +
 							(CONFIGURABLE_NODE_SIZE[0] / lastInteractedWithNodeWidthDivisions) *
 								(scopedConnectionIndex + 1) -
 							nodeSize[0] / 2 -
 							customOffset,
-						lastInteractedWithNode.position[1] + PUSH_NODES_OFFSET,
+						lastInteractedWithNode.value.position[1] + PUSH_NODES_OFFSET,
 					];
 				} else {
 					// When the node has only main outputs, mixed outputs, or no outputs at all
 					// We want to place the new node directly to the right of the last interacted with node.
 
-					let pushOffset = PUSH_NODES_OFFSET;
-					if (
-						lastInteractedWithNodeInputTypes.find((input) => input !== NodeConnectionTypes.Main)
-					) {
-						// If the node has scoped inputs, push it down a bit more
-						pushOffset += 140;
-					}
+					// If a node is active then add the new node directly after the current one.
+					// A node inserted on a main connection goes on the row of the source output,
+					// the same row as a node added from that output. The connection target does
+					// not set the row.
+					const insertConnection =
+						connectionType === NodeConnectionTypes.Main
+							? lastInteractedWithNodeConnection
+							: undefined;
+					position = getNextNodeSlotAfter({
+						source: lastInteractedWithNodeObject,
+						sourceTypeDescription: lastInteractedWithNodeTypeDescription,
+						node: { ...node, position: lastInteractedWithNodeObject.position },
+						nodeTypeDescription,
+						fan:
+							lastInteractedWithNodeConnection && !insertConnection
+								? undefined
+								: { index: connectionIndex, count: lastInteractedWithNodeMainOutputs.length },
+					});
 
-					// If a node is active then add the new node directly after the current one
-					position = [
-						lastInteractedWithNode.position[0] + pushOffset,
-						lastInteractedWithNode.position[1] + yOffset,
-					];
-
-					// When inserting via edge plus button, keep Y aligned to preserve vertical line
-					if (lastInteractedWithNodeConnection) {
-						position = [position[0], lastInteractedWithNode.position[1]];
+					if (insertConnection) {
+						// Make room for the final rectangle of the new node
+						const [width, height] = getNodePlacementSize(
+							{ ...node, position },
+							nodeTypeDescription,
+						);
+						shiftDownstreamNodesPosition(lastInteractedWithNode.value.name, {
+							insertRect: { x: position[0], y: position[1], width, height },
+							margin: width + NODE_X_SPACING,
+							trackHistory: true,
+						});
 					}
 				}
 			}
 		}
 
+		const isAnchored = position !== undefined;
 		if (!position) {
 			if (nodeTypesStore.isTriggerNode(node.type) && triggerNodes.value.length === 0) {
 				// When added node is a trigger, and it's the first one added to the canvas
@@ -1483,16 +2051,47 @@ export function useCanvasOperations() {
 
 				position = [0, 0];
 			} else {
-				// When no position is set, we place the node at the last clicked position
-
-				position = lastClickPosition.value;
+				// When no position is set, we place the node at the last clicked position.
+				// A click outside the viewport is stale, so we center the node in the viewport.
+				const { xMin, yMin, xMax, yMax } = options.viewport ?? DEFAULT_VIEWPORT_BOUNDARIES;
+				const [x, y] = lastClickPosition.value;
+				if (x >= xMin && x <= xMax && y >= yMin && y <= yMax) {
+					position = lastClickPosition.value;
+				} else {
+					const [width, height] = getNodePlacementSize(
+						{ ...node, position: [0, 0] },
+						nodeTypeDescription,
+					);
+					position = [(xMin + xMax - width) / 2, (yMin + yMax - height) / 2];
+				}
 			}
 		}
 
-		return NodeViewUtils.getNewNodePosition(workflowDocumentStore.value.allNodes, position, {
-			offset: pushOffsets,
-			size: nodeSize,
-			viewport: options.viewport,
+		return { position: getNewNodePosition(position), isAnchored };
+	}
+
+	/**
+	 * Gets the next-node slot after the source node, from the rendered size and
+	 * the main handle line of both nodes
+	 */
+	function getNextNodeSlotAfter({
+		source,
+		sourceTypeDescription,
+		node,
+		nodeTypeDescription,
+		fan,
+	}: NextNodeSlotAfterOptions): XYPosition {
+		const [sourceWidth, sourceHeight] = getNodePlacementSize(source, sourceTypeDescription);
+		const [, height] = getNodePlacementSize(node, nodeTypeDescription);
+
+		return NodeViewUtils.getNextNodeSlot({
+			source: {
+				position: source.position,
+				width: sourceWidth,
+				handleOffset: getMainHandleOffset(sourceHeight, isAgentNodeV2(source)),
+			},
+			target: { height, handleOffset: getMainHandleOffset(height, isAgentNodeV2(node)) },
+			fan,
 		});
 	}
 
@@ -1502,73 +2101,96 @@ export function useCanvasOperations() {
 		node.name = uniqueNodeName(localizedName);
 	}
 
-	function resolveNodeWebhook(node: INodeUi, nodeTypeDescription: INodeTypeDescription) {
-		resolveNodeWebhookId(node, nodeTypeDescription);
-
-		// if it's a webhook and the path is empty set the UUID as the default path
-		if (
-			[WEBHOOK_NODE_TYPE, FORM_TRIGGER_NODE_TYPE, MCP_TRIGGER_NODE_TYPE].includes(node.type) &&
-			node.parameters.path === ''
-		) {
-			node.parameters.path = node.webhookId as string;
+	/**
+	 * Gets the size of a node as the canvas renders it, from its ports. Placement does
+	 * not read the Vue Flow size, because nodes that are not mounted yet have none.
+	 * An agent card uses its measured height when it has one, else DEFAULT_AGENT_HEIGHT.
+	 * A node that is not in the workflow yet evaluates its port expressions in a
+	 * workflow of its own, so `$parameter` cannot read another node with the same name.
+	 */
+	function getNodePlacementSize(
+		node: INodeUi,
+		nodeTypeDescription = nodeTypesStore.getNodeType(node.type, node.typeVersion),
+	): [number, number] {
+		if (node.type === STICKY_NODE_TYPE) {
+			const { width, height } = node.parameters;
+			return [
+				typeof width === 'number' && width > 0 ? width : DEFAULT_STICKY_WIDTH,
+				typeof height === 'number' && height > 0 ? height : DEFAULT_STICKY_HEIGHT,
+			];
 		}
+
+		if (isAgentNodeV2(node)) {
+			return [
+				DEFAULT_AGENT_WIDTH,
+				agentNodeCanvasGeometryStore.getNodeHeight(
+					workflowDocumentStore.value.documentId,
+					node.id,
+				) ?? DEFAULT_AGENT_HEIGHT,
+			];
+		}
+
+		if (!nodeTypeDescription) {
+			return [...DEFAULT_NODE_SIZE];
+		}
+
+		const hasPortExpressions =
+			typeof nodeTypeDescription.inputs === 'string' ||
+			typeof nodeTypeDescription.outputs === 'string';
+		const isNewNode = !workflowDocumentStore.value.getNodeById(node.id);
+		const workflow =
+			hasPortExpressions && isNewNode
+				? workflowDocumentStore.value.createWorkflowObject([{ ...node }], {})
+				: { expression: workflowDocumentStore.value.getExpressionHandler() };
+
+		const { width, height } = getNodeSizeFromPorts(
+			NodeHelpers.getConnectionTypes(
+				NodeHelpers.getNodeInputs(workflow, node, nodeTypeDescription),
+			),
+			NodeHelpers.getConnectionTypes(
+				NodeHelpers.getNodeOutputs(workflow, node, nodeTypeDescription),
+			),
+		);
+		return [width, height];
 	}
 
 	/**
 	 * Gets the bounding rectangle of a node including its size
 	 */
 	function getNodeRect(node: INodeUi): { x: number; y: number; width: number; height: number } {
-		if (node.type === STICKY_NODE_TYPE) {
-			return {
-				x: node.position[0],
-				y: node.position[1],
-				width: (node.parameters.width as number) || DEFAULT_NODE_SIZE[0],
-				height: (node.parameters.height as number) || DEFAULT_NODE_SIZE[1],
-			};
-		}
-		return {
-			x: node.position[0],
-			y: node.position[1],
-			width: DEFAULT_NODE_SIZE[0],
-			height: DEFAULT_NODE_SIZE[1],
-		};
+		const [width, height] = getNodePlacementSize(node);
+		return { x: node.position[0], y: node.position[1], width, height };
 	}
 
 	/**
 	 * Check if there's enough space for a new node at the insertion position.
-	 * Uses a margin to account for nodes that are touching (edge-to-edge)
-	 * which should still be considered as blocking the insertion.
+	 * A node less than one grid cell away blocks the insertion, like in collision.
 	 */
 	function hasSpaceForInsertion(
 		insertPosition: XYPosition,
 		nodeSize: [number, number],
 		nodesToCheck: INodeUi[],
 	): boolean {
-		// Add a small margin to detect nodes that are touching (edge-to-edge)
-		const margin = GRID_SIZE;
 		const insertRect = {
 			x: insertPosition[0],
 			y: insertPosition[1],
-			width: nodeSize[0] + margin,
+			width: nodeSize[0],
 			height: nodeSize[1],
 		};
 
-		for (const node of nodesToCheck) {
-			if (node.type === STICKY_NODE_TYPE) continue;
-			const nodeRect = getNodeRect(node);
-			if (doRectsOverlap(insertRect, nodeRect)) {
-				return false;
-			}
-		}
-		return true;
+		return !nodesToCheck.some(
+			(node) => node.type !== STICKY_NODE_TYPE && isPositionBlocked(insertRect, getNodeRect(node)),
+		);
 	}
 
 	/**
 	 * Determines which nodes and sticky notes need to be moved or stretched when inserting a new node.
 	 *
 	 * Algorithm:
-	 * 1. Find regular nodes that overlap with or are to the right of insertion area
-	 * 2. Add downstream connected nodes
+	 * 1. Find regular nodes that overlap with or are to the right of insertion area,
+	 *    and nodes that block the new node at any height
+	 * 2. Add downstream connected nodes and the sub-nodes of each node that moves,
+	 *    except sub-nodes that also feed a node that stays
 	 * 3. Classify sticky notes based on:
 	 *    - Whether they contain the source node (anchored = stretch only)
 	 *    - Whether they contain nodes that will move
@@ -1591,17 +2213,20 @@ export function useCanvasOperations() {
 		const insertY = insertPosition[1];
 		const yTolerance = DEFAULT_NODE_SIZE[1] * 2; // Nodes within ~2 node heights are considered "similar Y"
 
-		const getNodeCenter = (node: INodeUi) => ({
-			x: node.position[0] + DEFAULT_NODE_SIZE[0] / 2,
-			y: node.position[1] + DEFAULT_NODE_SIZE[1] / 2,
-		});
+		const getNodeCenter = (node: INodeUi) => {
+			const [width, height] = getNodePlacementSize(node);
+			return { x: node.position[0] + width / 2, y: node.position[1] + height / 2 };
+		};
 
 		const isSimilarY = (node: INodeUi) => Math.abs(node.position[1] - insertY) <= yTolerance;
 
 		const overlapsInsertX = (node: INodeUi) => {
-			const nodeRightEdge = node.position[0] + DEFAULT_NODE_SIZE[0];
+			const nodeRightEdge = node.position[0] + getNodePlacementSize(node)[0];
 			return nodeRightEdge > insertX || node.position[0] >= insertX;
 		};
+
+		const insertRect = { x: insertX, y: insertY, width: nodeSize[0], height: nodeSize[1] };
+		const blocksInsert = (node: INodeUi) => isPositionBlocked(insertRect, getNodeRect(node));
 
 		/** Checks if a node is fully contained within a sticky note's bounds */
 		const isNodeInsideSticky = (
@@ -1609,11 +2234,12 @@ export function useCanvasOperations() {
 			sticky: INodeUi,
 			stickyRect: ReturnType<typeof getNodeRect>,
 		) => {
+			const [width, height] = getNodePlacementSize(node);
 			return (
 				node.position[0] >= sticky.position[0] &&
-				node.position[0] + DEFAULT_NODE_SIZE[0] <= sticky.position[0] + stickyRect.width &&
+				node.position[0] + width <= sticky.position[0] + stickyRect.width &&
 				node.position[1] >= sticky.position[1] &&
-				node.position[1] + DEFAULT_NODE_SIZE[1] <= sticky.position[1] + stickyRect.height
+				node.position[1] + height <= sticky.position[1] + stickyRect.height
 			);
 		};
 
@@ -1657,11 +2283,13 @@ export function useCanvasOperations() {
 		};
 
 		// Step 1: Find initial candidates - nodes that overlap with or are to the right of insertion
-		// A node overlaps if its right edge extends into the insertion area
+		// A node overlaps if its right edge extends into the insertion area. A tall node can
+		// block the new node from outside the similar-Y band, so it moves too. A node that
+		// ends left of the insertion stays, because a shift would move it into the new node.
 		const initialCandidates = allNodes.filter((node) => {
 			if (node.type === STICKY_NODE_TYPE) return false;
 			if (node.name === sourceNodeName) return false;
-			return isSimilarY(node) && overlapsInsertX(node);
+			return (isSimilarY(node) || blocksInsert(node)) && overlapsInsertX(node);
 		});
 
 		// Step 2: Add all downstream connected nodes from initial candidates
@@ -1685,6 +2313,21 @@ export function useCanvasOperations() {
 				.forEach((name) => candidateNames.add(name));
 		}
 
+		// Sub-nodes (model, memory, tools) move with the node they feed, wherever they are
+		for (const name of [...candidateNames]) {
+			for (const parent of workflowDocumentStore.value.getParentNodes(name, 'ALL_NON_MAIN')) {
+				candidateNames.add(parent);
+			}
+		}
+
+		// A sub-node that also feeds a node that stays, stays too
+		for (const name of [...candidateNames]) {
+			const fedNodes = workflowDocumentStore.value.getChildNodes(name, 'ALL_NON_MAIN');
+			if (fedNodes.some((fedNode) => !candidateNames.has(fedNode))) {
+				candidateNames.delete(name);
+			}
+		}
+
 		// Step 3: Get all candidate regular nodes (they overlap with or are downstream of insertion)
 		const regularNodesToMove = allNodes.filter((node) => {
 			if (node.type === STICKY_NODE_TYPE) return false;
@@ -1704,7 +2347,7 @@ export function useCanvasOperations() {
 		const affectedMinY = Math.min(insertY, ...regularNodesToMove.map((n) => n.position[1]));
 		const affectedMaxY = Math.max(
 			insertY + nodeSize[1],
-			...regularNodesToMove.map((n) => n.position[1] + DEFAULT_NODE_SIZE[1]),
+			...regularNodesToMove.map((n) => n.position[1] + getNodePlacementSize(n)[1]),
 		);
 
 		const sourceNode = workflowDocumentStore.value.getNodeByName(sourceNodeName);
@@ -1774,10 +2417,10 @@ export function useCanvasOperations() {
 			if (associatedWithMovedNode) {
 				// Sticky has nodes that will move - check if new node will be close enough to the sticky
 				const newNodeRightEdge = insertX + nodeSize[0];
-				// If the new node's right edge is within 2/3 of PUSH_NODES_OFFSET from the sticky's left edge,
+				// If the new node's right edge is within 2/3 of the horizontal step from the sticky's left edge,
 				// stretch the sticky to include the new node
 				const isNewNodeCloseToSticky =
-					newNodeRightEdge > stickyLeftEdge + (2 * PUSH_NODES_OFFSET) / 3;
+					newNodeRightEdge > stickyLeftEdge + (2 * HORIZONTAL_NODE_STEP) / 3;
 
 				if (isNewNodeCloseToSticky) {
 					// New node is close enough to sticky - move AND stretch
@@ -1812,7 +2455,7 @@ export function useCanvasOperations() {
 		associatedNodes: INodeUi[],
 		{ trackHistory = false }: { trackHistory?: boolean },
 	) {
-		const padding = 20;
+		const padding = GRID_SIZE * 2;
 		const stickyRect = getNodeRect(sticky);
 		const currentLeft = sticky.position[0];
 		const currentRight = currentLeft + stickyRect.width;
@@ -1826,13 +2469,14 @@ export function useCanvasOperations() {
 			const updatedNode = workflowDocumentStore.value.getNodeById(node.id);
 			if (!updatedNode) continue;
 			const nodeLeft = updatedNode.position[0] - padding;
-			const nodeRight = updatedNode.position[0] + DEFAULT_NODE_SIZE[0] + padding;
+			const nodeRight = updatedNode.position[0] + getNodePlacementSize(updatedNode)[0] + padding;
 			targetLeft = Math.min(targetLeft, nodeLeft);
 			targetRight = Math.max(targetRight, nodeRight);
 		}
 
-		const newLeft = Math.min(currentLeft, targetLeft);
-		const newRight = Math.max(currentRight, targetRight);
+		// Snap only the edges that grow, so that the stretched sticky ends on the grid
+		const newLeft = Math.min(currentLeft, snapToGrid(targetLeft));
+		const newRight = Math.max(currentRight, snapToGrid(targetRight));
 		const newWidth = newRight - newLeft;
 
 		const newParameters: INodeParameters = { ...sticky.parameters, width: newWidth };
@@ -1848,27 +2492,24 @@ export function useCanvasOperations() {
 
 	/**
 	 * Moves downstream nodes when inserting a node between existing nodes.
-	 * Only moves nodes if there isn't enough space for the new node.
+	 * Only moves nodes if there isn't enough space for the new node at `insertRect`,
+	 * its final rectangle. The nodes that move, move right by `margin`.
 	 * Sticky notes that overlap the insertion area are stretched instead of moved.
 	 * Stickies at the insertion point are repositioned behind the new node.
 	 */
 	function shiftDownstreamNodesPosition(
 		sourceNodeName: string,
-		margin: number,
 		{
+			insertRect,
+			margin,
 			trackHistory = false,
-			nodeSize = DEFAULT_NODE_SIZE,
-		}: { trackHistory?: boolean; nodeSize?: [number, number] },
+		}: { insertRect: Rect; margin: number; trackHistory?: boolean },
 	) {
 		const sourceNode = workflowDocumentStore.value.getNodeByName(sourceNodeName);
 		if (!sourceNode) return;
 
-		// Calculate insertion position (to the right of source node)
-		// Use PUSH_NODES_OFFSET to match the actual position where nodes are placed
-		const insertPosition: XYPosition = [
-			sourceNode.position[0] + PUSH_NODES_OFFSET,
-			sourceNode.position[1],
-		];
+		const insertPosition: XYPosition = [insertRect.x, insertRect.y];
+		const nodeSize: [number, number] = [insertRect.width, insertRect.height];
 
 		// Get all nodes except source and stickies
 		const nodesToCheck = workflowDocumentStore.value.allNodes.filter(
@@ -1915,23 +2556,61 @@ export function useCanvasOperations() {
 	 * Connection operations
 	 */
 
+	// Checks a connection change against node groups and applies any required
+	// auto-extend, returning whether the change may proceed. When tracking
+	// history, the auto-extend is recorded so undo restores the smaller group.
+	function enforceNodeGroupConnectionPolicy(params: {
+		nodeIds: string[];
+		connectionsToRemove?: Array<[IConnection, IConnection]>;
+		connectionsToAdd?: Array<[IConnection, IConnection]>;
+		trackHistory?: boolean;
+	}): boolean {
+		const decision = isConnectionReplacementAllowedForNodeGroups({
+			nodeIds: params.nodeIds,
+			connectionsToRemove: params.connectionsToRemove ?? [],
+			connectionsToAdd: params.connectionsToAdd ?? [],
+			connectionsBySourceNode: workflowDocumentStore.value.connectionsBySourceNode,
+		});
+		switch (decision.outcome) {
+			case 'abort':
+				return false;
+			case 'auto-extend': {
+				const { group } = decision.autoExtend;
+				const groupBeforeExtend = { ...group, nodeIds: [...group.nodeIds] };
+				applyNodeGroupAutoExtend(decision.autoExtend);
+				if (params.trackHistory) {
+					const groupAfterExtend = workflowDocumentStore.value.getGroupById(group.id);
+					if (groupAfterExtend) {
+						historyStore.pushCommandToUndo(
+							new UpdateNodeGroupCommand(
+								groupBeforeExtend,
+								{ ...groupAfterExtend, nodeIds: [...groupAfterExtend.nodeIds] },
+								Date.now(),
+							),
+						);
+					}
+				}
+				return true;
+			}
+			case 'proceed':
+				return true;
+		}
+	}
+
 	function createConnection(
-		connection: Connection,
-		{ trackHistory = false, keepPristine = false } = {},
+		connection: CanvasConnectionEndpoints,
+		{
+			trackHistory = false,
+			keepPristine = false,
+			validateNodeGroups = true,
+			// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+			trackEmptyGroupTelemetry = true,
+		} = {},
 	) {
 		const sourceNode = workflowDocumentStore.value.getNodeById(connection.source);
 		const targetNode = workflowDocumentStore.value.getNodeById(connection.target);
 		if (!sourceNode || !targetNode) {
 			return;
-		}
-
-		if (trackHistory) {
-			historyStore.pushCommandToUndo(
-				new AddConnectionCommand(
-					mapCanvasConnectionToLegacyConnection(sourceNode, targetNode, connection),
-					Date.now(),
-				),
-			);
 		}
 
 		const mappedConnection = mapCanvasConnectionToLegacyConnection(
@@ -1944,9 +2623,68 @@ export function useCanvasOperations() {
 			return;
 		}
 
+		if (workflowDocumentStore.value.hasConnection({ connection: mappedConnection })) return;
+
+		// Own a bulk so a group auto-extend bundles with the connection into one undo step.
+		const ownsBulk = trackHistory && validateNodeGroups && historyStore.currentBulkAction === null;
+		if (ownsBulk) {
+			historyStore.startRecordingUndo();
+		}
+
+		if (
+			validateNodeGroups &&
+			!enforceNodeGroupConnectionPolicy({
+				nodeIds: [sourceNode.id, targetNode.id],
+				connectionsToAdd: [mappedConnection],
+				trackHistory,
+			})
+		) {
+			if (ownsBulk) {
+				historyStore.stopRecordingUndo();
+			}
+			return;
+		}
+
+		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+		const emptyGroupsBeforeConnection = new Map<
+			string,
+			{ group: IWorkflowGroup; connectionCount: number }
+		>();
+		for (const node of trackEmptyGroupTelemetry && emptyCanvasGroupsEnabled.value
+			? [sourceNode, targetNode]
+			: []) {
+			const group = workflowDocumentStore.value.getGroupForNode(node.id);
+			if (
+				group &&
+				!emptyGroupsBeforeConnection.has(group.id) &&
+				getEmptyGroupAnchor(group, workflowDocumentStore.value.allNodes)
+			) {
+				emptyGroupsBeforeConnection.set(group.id, {
+					group,
+					connectionCount: getGroupConnectionCount(group),
+				});
+			}
+		}
+
+		if (trackHistory) {
+			historyStore.pushCommandToUndo(new AddConnectionCommand(mappedConnection, Date.now()));
+		}
+
 		workflowDocumentStore.value.addConnection({
 			connection: mappedConnection,
 		});
+
+		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+		for (const { group, connectionCount } of emptyGroupsBeforeConnection.values()) {
+			trackEmptyGroupEvent(TELEMETRY_EVENT.WORKFLOW.USER_CONNECTED_EMPTY_GROUP, {
+				...groupEventIdentity(group.id),
+				was_first_connection: connectionCount === 0,
+			});
+		}
+
+		if (ownsBulk) {
+			historyStore.stopRecordingUndo();
+		}
 
 		void nextTick(() => {
 			nodeHelpers.updateNodeInputIssues(sourceNode);
@@ -1968,7 +2706,9 @@ export function useCanvasOperations() {
 			return;
 		}
 
-		deleteConnection(mapLegacyConnectionToCanvasConnection(sourceNode, targetNode, connection));
+		deleteConnection(mapLegacyConnectionToCanvasConnection(sourceNode, targetNode, connection), {
+			validateNodeGroups: false,
+		});
 	}
 
 	function deleteConnectionsByNodeId(
@@ -2022,7 +2762,7 @@ export function useCanvasOperations() {
 										index: connectionData.index,
 									}),
 								},
-								{ trackHistory, trackBulk: false },
+								{ trackHistory, trackBulk: false, validateNodeGroups: false },
 							);
 						}
 					}
@@ -2038,8 +2778,8 @@ export function useCanvasOperations() {
 	}
 
 	function deleteConnection(
-		connection: Connection,
-		{ trackHistory = false, trackBulk = true } = {},
+		connection: CanvasConnectionEndpoints,
+		{ trackHistory = false, trackBulk = true, validateNodeGroups = true } = {},
 	) {
 		const sourceNode = workflowDocumentStore.value.getNodeById(connection.source);
 		const targetNode = workflowDocumentStore.value.getNodeById(connection.target);
@@ -2052,6 +2792,17 @@ export function useCanvasOperations() {
 			targetNode,
 			connection,
 		);
+
+		if (
+			validateNodeGroups &&
+			!isConnectionRemovalAllowedForNodeGroups({
+				nodeIds: [sourceNode.id, targetNode.id],
+				connection: mappedConnection,
+				connectionsBySourceNode: workflowDocumentStore.value.connectionsBySourceNode,
+			})
+		) {
+			return;
+		}
 
 		if (trackHistory && trackBulk) {
 			historyStore.startRecordingUndo();
@@ -2076,8 +2827,18 @@ export function useCanvasOperations() {
 	}
 
 	function revertDeleteConnection(connection: [IConnection, IConnection]) {
-		workflowDocumentStore.value.addConnection({
-			connection,
+		const sourceNode = workflowDocumentStore.value.getNodeByName(connection[0].node);
+		const targetNode = workflowDocumentStore.value.getNodeByName(connection[1].node);
+
+		if (!sourceNode || !targetNode) {
+			return;
+		}
+
+		// Undo restores an already-valid state, so don't re-gate it on group validation.
+		createConnection(mapLegacyConnectionToCanvasConnection(sourceNode, targetNode, connection), {
+			validateNodeGroups: false,
+			// Restoring an existing connection during undo is an internal operation.
+			trackEmptyGroupTelemetry: false,
 		});
 	}
 
@@ -2119,7 +2880,7 @@ export function useCanvasOperations() {
 						connection.data.target,
 					)
 				) {
-					void nextTick(() => deleteConnection(connection));
+					void nextTick(() => deleteConnection(connection, { validateNodeGroups: false }));
 				}
 			}
 		});
@@ -2300,24 +3061,45 @@ export function useCanvasOperations() {
 	 * Workspace operations
 	 */
 
-	function resetWorkspace() {
+	function resetWorkspace(outgoingWorkflowId?: string) {
+		// The workflow being torn down. Dispose-first callers (route already on the
+		// next workflow) pass it explicitly; otherwise it is the current workflow.
+		const workflowId = outgoingWorkflowId ?? workflowsStore.workflowId;
+
 		// Reset node creator
-		nodeCreatorStore.setNodeCreatorState({ createNodeActive: false });
+		nodeCreatorStore.setNodeCreatorState({
+			workflowId,
+			createNodeActive: false,
+		});
+
+		const executionStateStore = useWorkflowExecutionStateStore(
+			createWorkflowDocumentId(workflowId),
+		);
 
 		// Make sure that if there is a waiting test-webhook, it gets removed
-		if (workflowsStore.executionWaitingForWebhook) {
+		if (executionStateStore.executionWaitingForWebhook) {
 			try {
-				void workflowsStore.removeTestWebhook(workflowsStore.workflowId);
+				void workflowsStore.removeTestWebhook(workflowId);
 			} catch (error) {}
 		}
 
-		// Reset editable workflow state. resetState() must run BEFORE resetWorkflow()
-		// — it reads ws.workflowId to target the per-workflow execution-state store, and
+		// Reset editable workflow execution state. This must run BEFORE resetWorkflow()
+		// — it targets the per-workflow execution-state store keyed on workflowId, and
 		// resetWorkflow() empties that id.
-		workflowState.resetState();
-		workflowsStore.resetWorkflow();
-		workflowsStore.clearCurrentWorkflowExecutions();
-		workflowsStore.setLastSuccessfulExecution(null);
+		//
+		// Disposes every tracked executionData store + IN_PROGRESS placeholder and clears
+		// all session-level fields, then disposes the per-workflow store so pinia state
+		// doesn't accumulate one entry per workflow opened in this session. Runs
+		// unconditionally so the shared empty-id store (unsaved workflows) is reset too —
+		// otherwise its execution state / executing-node queue would leak across resets.
+		executionStateStore.resetExecutionState();
+		disposeWorkflowExecutionStateStore(executionStateStore);
+		useBuilderStore().resetManualExecutionStats();
+
+		// `resetExecutionState()` above already empties currentWorkflowExecutions and
+		// the last-successful reference (and disposes the tracked executionData
+		// stores), so no separate clear is needed here.
+		workflowsStore.resetWorkflow(workflowId);
 
 		// Reset actions
 		uiStore.resetLastInteractedWith();
@@ -2330,29 +3112,17 @@ export function useCanvasOperations() {
 		nodeHelpers.credentialsUpdated.value = false;
 	}
 
-	async function initializeWorkspace(data: IWorkflowDb) {
-		const { workflowDocumentStore: initializedDocumentStore } =
-			await workflowHelpers.initState(data);
+	async function initializeWorkspace(data: IWorkflowDb, isSaved?: boolean) {
+		const { workflowDocumentStore: initializedDocumentStore } = await workflowHelpers.initState(
+			data,
+			isSaved,
+		);
 
-		// Filter out nodes with missing type to prevent canvas rendering crashes
-		const validNodes = data.nodes
-			.filter((node) => !!node.type)
-			.map((node) => ({ ...node, position: ensureNodePosition(node.position) }));
-		const validNodeNames = validNodes.map((node) => node.name);
+		const { nodes, connections } = normalizeWorkflowData(data);
 
-		validNodes.forEach((node) => {
-			const nodeTypeDescription = requireNodeTypeDescription(node.type, node.typeVersion);
-			const isInstalledNode = nodeTypesStore.getIsNodeInstalled(node.type);
-			nodeHelpers.matchCredentials(node);
-			// skip this step because nodeTypeDescription is missing for unknown nodes
-			if (isInstalledNode) {
-				resolveNodeParameters(node, nodeTypeDescription);
-				resolveNodeWebhook(node, nodeTypeDescription);
-			}
-		});
-
-		initializedDocumentStore.setNodes(validNodes);
-		initializedDocumentStore.setConnections(sanitizeConnections(data.connections, validNodeNames));
+		initializedDocumentStore.setNodes(nodes);
+		initializedDocumentStore.setConnections(connections);
+		initializedDocumentStore.setHydrated(true);
 
 		return { workflowDocumentStore: initializedDocumentStore };
 	}
@@ -2398,13 +3168,14 @@ export function useCanvasOperations() {
 		}
 	}
 
+	// Joins the caller's undo bulk instead of opening its own.
 	async function addImportedNodesToWorkflow(
 		data: WorkflowDataUpdate,
 		{
-			trackBulk = true,
 			trackHistory = false,
 			viewport = DEFAULT_VIEWPORT_BOUNDARIES,
 			setStateDirty = true,
+			showMaxNodeTypeError = false,
 		} = {},
 	): Promise<WorkflowDataUpdate> {
 		// Because nodes with the same name maybe already exist, it could
@@ -2430,6 +3201,7 @@ export function useCanvasOperations() {
 		let oldName: string;
 		let newName: string;
 		const createNodes: INode[] = [];
+		const skippedMaxNodeTypes = new Map<string, INodeTypeDescription>();
 
 		await nodeHelpers.loadNodesProperties(
 			data.nodes.map((node) => ({ name: node.type, version: node.typeVersion })),
@@ -2443,6 +3215,12 @@ export function useCanvasOperations() {
 					// add the name of the existing node
 					// that this one gets linked up instead.
 					nodeNameTable[node.name] = nodeTypesCount[node.type].nodeNames[0];
+					if (showMaxNodeTypeError) {
+						const nodeTypeDescription = nodeTypesStore.getNodeType(node.type, node.typeVersion);
+						if (nodeTypeDescription) {
+							skippedMaxNodeTypes.set(node.type, nodeTypeDescription);
+						}
+					}
 					return;
 				} else {
 					// Node can be created but increment the
@@ -2464,6 +3242,10 @@ export function useCanvasOperations() {
 
 			createNodes.push(node);
 		});
+
+		if (showMaxNodeTypeError) {
+			skippedMaxNodeTypes.forEach(showMaxNodeTypeErrorToast);
+		}
 
 		// Get only the connections of the nodes that get created
 		const newConnections: IConnections = {};
@@ -2564,10 +3346,6 @@ export function useCanvasOperations() {
 		}
 
 		// Add the nodes with the changed node names, expressions and connections
-		if (trackBulk && trackHistory) {
-			historyStore.startRecordingUndo();
-		}
-
 		await addNodes(Object.values(tempWorkflow.nodes), {
 			trackBulk: false,
 			trackHistory,
@@ -2581,10 +3359,6 @@ export function useCanvasOperations() {
 			),
 			{ trackBulk: false, trackHistory, keepPristine: true },
 		);
-
-		if (trackBulk && trackHistory) {
-			historyStore.stopRecordingUndo();
-		}
 
 		if (setStateDirty) {
 			uiStore.markStateDirty();
@@ -2609,6 +3383,7 @@ export function useCanvasOperations() {
 			regenerateIds = true,
 			trackEvents = true,
 			setStateDirty = true,
+			warnRestrictedNodes = false,
 		}: {
 			importTags?: boolean;
 			trackBulk?: boolean;
@@ -2617,13 +3392,22 @@ export function useCanvasOperations() {
 			viewport?: ViewportBoundaries;
 			trackEvents?: boolean;
 			setStateDirty?: boolean;
+			warnRestrictedNodes?: boolean;
 		} = {},
 	): Promise<WorkflowDataUpdate> {
 		uiStore.resetLastInteractedWith();
 
 		// If it is JSON check if it looks on the first look like data we can use
 		if (!workflowData.hasOwnProperty('nodes') || !workflowData.hasOwnProperty('connections')) {
+			toast.showError(
+				new Error(i18n.baseText('nodeView.showError.importWorkflowData.invalidStructure')),
+				i18n.baseText('nodeView.showError.importWorkflowData.title'),
+			);
 			return {};
+		}
+
+		if (!emptyCanvasGroupsEnabled.value) {
+			removeEmptyCanvasGroupsFromWorkflowData(workflowData);
 		}
 
 		// Filter out nodes with missing type to prevent crashes
@@ -2654,6 +3438,9 @@ export function useCanvasOperations() {
 			workflowData.connections = sanitizeConnections(workflowData.connections, validNodeNames);
 		}
 
+		// Bundle nodes, connections and groups into one undo step
+		const ownsImportBulk = trackBulk && trackHistory;
+
 		try {
 			const nodeIdMap: { [prev: string]: string } = {};
 			if (workflowData.nodes) {
@@ -2670,19 +3457,28 @@ export function useCanvasOperations() {
 						nodeNames.add(newName);
 					}
 
-					// Generate new webhookId
-					if (node.webhookId && UPDATE_WEBHOOK_ID_NODE_TYPES.includes(node.type)) {
-						const previousWebhookId = node.webhookId;
-						const pathMatchedWebhookId = node.parameters.path === previousWebhookId;
-						const optionsPathMatchedWebhookId =
-							(node.parameters.options as IDataObject)?.path === previousWebhookId;
+					// A caller that keeps node ids is restoring the nodes as they were, so only then does the webhookId stay.
+					if (regenerateIds && node.webhookId) {
+						// Whether a type declares webhooks does not change between versions, so the newest description will do.
+						const nodeTypeDescription =
+							nodeTypesStore.getNodeType(node.type, node.typeVersion) ??
+							nodeTypesStore.getNodeType(node.type);
 
-						nodeHelpers.assignWebhookId(node);
+						if (nodeTypeDescription?.webhooks?.length) {
+							const previousWebhookId = node.webhookId;
+							node.parameters = node.parameters ?? {};
+							const parameters = node.parameters as IDataObject;
+							const pathMatchedWebhookId = parameters.path === previousWebhookId;
+							const optionsPathMatchedWebhookId =
+								(parameters.options as IDataObject)?.path === previousWebhookId;
 
-						if (pathMatchedWebhookId) {
-							node.parameters.path = node.webhookId;
-						} else if (optionsPathMatchedWebhookId) {
-							(node.parameters.options as IDataObject).path = node.webhookId;
+							nodeHelpers.assignWebhookId(node);
+
+							if (pathMatchedWebhookId) {
+								parameters.path = node.webhookId;
+							} else if (optionsPathMatchedWebhookId) {
+								(parameters.options as IDataObject).path = node.webhookId;
+							}
 						}
 					}
 
@@ -2699,7 +3495,20 @@ export function useCanvasOperations() {
 				});
 			}
 
+			// Remap nodeGroup nodeIds to new node IDs
+			if (regenerateIds && workflowData.nodeGroups?.length) {
+				const oldToNewIdMap = new Map(
+					Object.entries(nodeIdMap).map(([newId, previousId]) => [previousId, newId]),
+				);
+
+				workflowData.nodeGroups = workflowData.nodeGroups.map((group) => ({
+					...group,
+					nodeIds: group.nodeIds.map((id) => oldToNewIdMap.get(id) ?? id),
+				}));
+			}
+
 			removeUnknownCredentials(workflowData);
+			autoSelectNodeCredentials(workflowData.nodes ?? []);
 
 			try {
 				if (trackEvents) {
@@ -2720,18 +3529,18 @@ export function useCanvasOperations() {
 
 					if (source === 'paste') {
 						telemetry.track('User pasted nodes', {
-							workflow_id: workflowsStore.workflowId,
+							workflow_id: workflowDocumentStore.value.workflowId,
 							node_graph_string: nodeGraph,
 						});
 					} else if (source === 'duplicate') {
 						telemetry.track('User duplicated nodes', {
-							workflow_id: workflowsStore.workflowId,
+							workflow_id: workflowDocumentStore.value.workflowId,
 							node_graph_string: nodeGraph,
 						});
 					} else {
 						telemetry.track('User imported workflow', {
 							source,
-							workflow_id: workflowsStore.workflowId,
+							workflow_id: workflowDocumentStore.value.workflowId,
 							node_graph_string: nodeGraph,
 						});
 					}
@@ -2743,28 +3552,51 @@ export function useCanvasOperations() {
 			// Fix the node position as it could be totally offscreen
 			// and the pasted nodes would so not be directly visible to
 			// the user
+			const groupSize =
+				workflowData.nodes && workflowData.nodes.length > 0
+					? getNodesGroupSize(workflowData.nodes, getNodePlacementSize)
+					: DEFAULT_NODE_SIZE;
+			const pastePosition: XYPosition =
+				source === 'paste' && viewport
+					? [
+							(viewport.xMin + viewport.xMax - groupSize[0]) / 2,
+							(viewport.yMin + viewport.yMax - groupSize[1]) / 2,
+						]
+					: lastClickPosition.value;
 			workflowHelpers.updateNodePositions(
 				workflowData,
-				NodeViewUtils.getNewNodePosition(
-					workflowDocumentStore.value.allNodes,
-					lastClickPosition.value,
-					{
-						...(workflowData.nodes && workflowData.nodes.length > 1
-							? { size: getNodesGroupSize(workflowData.nodes) }
-							: {}),
-						viewport,
-					},
-				),
+				NodeViewUtils.getNewNodePosition(workflowDocumentStore.value.allNodes, pastePosition, {
+					size: groupSize,
+					getNodeSize: getNodePlacementSize,
+				}),
 			);
 
-			await addImportedNodesToWorkflow(workflowData, {
-				trackBulk,
+			if (ownsImportBulk) {
+				historyStore.startRecordingUndo();
+			}
+
+			const importResult = await addImportedNodesToWorkflow(workflowData, {
 				trackHistory,
 				viewport,
 				setStateDirty,
+				showMaxNodeTypeError: source === 'paste' || source === 'duplicate',
 			});
 
-			if (importTags && settingsStore.areTagsEnabled && Array.isArray(workflowData.tags)) {
+			applyImportedNodeGroups(
+				workflowData.nodeGroups,
+				new Set(importResult.nodes?.map((node) => node.id).filter(isPresent) ?? []),
+				{ setStateDirty, trackHistory },
+			);
+
+			if (ownsImportBulk) {
+				historyStore.stopRecordingUndo();
+			}
+
+			if (warnRestrictedNodes) {
+				warnIfImportHasRestrictedNodes(importResult.nodes ?? []);
+			}
+
+			if (importTags && Array.isArray(workflowData.tags)) {
 				await importWorkflowTags(workflowData);
 			}
 
@@ -2777,6 +3609,9 @@ export function useCanvasOperations() {
 
 			return workflowData;
 		} catch (error) {
+			if (ownsImportBulk) {
+				historyStore.stopRecordingUndo();
+			}
 			console.error(error); // leaving to help make debugging future issues easier
 			toast.showError(error, i18n.baseText('nodeView.showError.importWorkflowData.title'));
 			return {};
@@ -2790,17 +3625,26 @@ export function useCanvasOperations() {
 		const workflowTags = workflowData.tags as ITag[];
 		const notFound = workflowTags.filter((tag) => !tagNames.has(tag.name));
 
-		const creatingTagPromises: Array<Promise<ITag>> = [];
-		for (const tag of notFound) {
-			const creationPromise = tagsStore.create(tag.name).then((newTag: ITag) => {
-				allTags.push(newTag);
-				return newTag;
-			});
+		// Tag creation is scope-gated (tag:create). A user may be allowed to import
+		// a workflow without being able to create tags — don't let that abort the
+		// whole import. Link the tags that succeed and warn about the rest.
+		const results = await Promise.allSettled(
+			notFound.map(async (tag) => await tagsStore.create(tag.name)),
+		);
 
-			creatingTagPromises.push(creationPromise);
+		for (const result of results) {
+			if (result.status === 'fulfilled') {
+				allTags.push(result.value);
+			}
 		}
 
-		await Promise.all(creatingTagPromises);
+		if (results.some((result) => result.status === 'rejected')) {
+			toast.showToast({
+				title: i18n.baseText('nodeView.showMessage.importWorkflowTags.title'),
+				message: i18n.baseText('nodeView.showMessage.importWorkflowTags.message'),
+				type: 'warning',
+			});
+		}
 
 		const tagIds = workflowTags.reduce((accu: string[], imported: ITag) => {
 			const tag = allTags.find((t) => t.name === imported.name);
@@ -2814,27 +3658,55 @@ export function useCanvasOperations() {
 		workflowDocumentStore.value.addTags(tagIds);
 	}
 
-	async function fetchWorkflowDataFromUrl(url: string): Promise<WorkflowDataUpdate | undefined> {
-		let workflowData: WorkflowDataUpdate;
+	function getNodeGroupsFullyContainedInSelection(
+		nodeIds: Set<string>,
+		groups: IWorkflowGroup[],
+	): IWorkflowGroup[] {
+		return groups
+			.filter(
+				(group) => group.nodeIds.length > 0 && group.nodeIds.every((nodeId) => nodeIds.has(nodeId)),
+			)
+			.map((group) => ({
+				...group,
+				nodeIds: [...group.nodeIds],
+			}));
+	}
 
-		const projectId = projectsStore.currentProjectId ?? projectsStore.personalProject?.id;
-		if (!projectId) {
-			// We should never reach this point because the project should be selected before
-			throw new Error('No project selected');
+	function applyImportedNodeGroups(
+		nodeGroups: IWorkflowGroup[] | undefined,
+		importedNodeIds: Set<string>,
+		{
+			setStateDirty = true,
+			trackHistory = false,
+		}: { setStateDirty?: boolean; trackHistory?: boolean } = {},
+	) {
+		if (!nodeGroups?.length || importedNodeIds.size === 0 || !workflowDocumentStore.value) {
 			return;
 		}
 
-		canvasStore.startLoading();
-		try {
-			workflowData = await workflowsStore.getWorkflowFromUrl(url, projectId);
-		} catch (error) {
-			toast.showError(error, i18n.baseText('nodeView.showError.getWorkflowDataFromUrl.title'));
-			return;
-		} finally {
-			canvasStore.stopLoading();
-		}
+		const groupsToImport = getNodeGroupsFullyContainedInSelection(importedNodeIds, nodeGroups);
+		const existingGroupNames = new Set(
+			workflowDocumentStore.value.allGroups.map((group) => group.name),
+		);
 
-		return workflowData;
+		for (const group of groupsToImport) {
+			const name = existingGroupNames.has(group.name)
+				? workflowDocumentStore.value.getNextDefaultName(group.name)
+				: group.name;
+
+			// Imported groups start collapsed: their stored positions describe the
+			// collapsed layout (push offsets are view-only and not serialized), so
+			// expanding them without a live push would overlap surrounding nodes.
+			const createdGroup = workflowDocumentStore.value.createGroup(group.nodeIds, name, {
+				markDirty: setStateDirty,
+				startCollapsed: true,
+				description: group.description,
+			});
+			if (trackHistory) {
+				historyStore.pushCommandToUndo(new AddNodeGroupCommand(createdGroup, Date.now()));
+			}
+			existingGroupNames.add(name);
+		}
 	}
 
 	function getNodesToSave(nodes: INode[]): WorkflowData {
@@ -2842,20 +3714,30 @@ export function useCanvasOperations() {
 			throw new Error('Cannot serialize nodes: workflow document store is unavailable');
 		}
 
-		const data = {
+		const exportedPinData: IPinData = {};
+		const data: WorkflowData = {
 			nodes: [] as INodeUi[],
 			connections: {} as IConnections,
-			pinData: {} as IPinData,
-		} satisfies WorkflowData;
+			pinData: exportedPinData,
+		};
 
+		const exportedNodeIds = new Set(nodes.map((node) => node.id));
 		const exportedNodeNames = new Set<string>();
 
 		for (const node of nodes) {
 			const nodeSaveData = serializeNode(nodeTypesStore, node);
-			const pinDataForNode = pinDataToExecutionData(workflowDocumentStore.value.pinData)[node.name];
+			if (isEmptyGroupAnchor(node)) {
+				nodeSaveData.parameters = {
+					...nodeSaveData.parameters,
+					emptyGroupAnchor: true,
+				};
+			}
+			const pinDataForNode = pinDataToExecutionData(
+				workflowDocumentStore.value.pinnedDataByNodeName,
+			)[node.name];
 
 			if (pinDataForNode) {
-				data.pinData[node.name] = pinDataForNode as IPinData[string];
+				exportedPinData[node.name] = pinDataForNode as IPinData[string];
 			}
 
 			if (
@@ -2874,6 +3756,14 @@ export function useCanvasOperations() {
 
 		data.connections = getConnectionsForNodes(data.nodes, exportedNodeNames);
 
+		const nodeGroups = getNodeGroupsFullyContainedInSelection(
+			exportedNodeIds,
+			workflowDocumentStore.value.allGroups,
+		);
+		if (nodeGroups.length > 0) {
+			data.nodeGroups = nodeGroups;
+		}
+
 		workflowHelpers.removeForeignCredentialsFromWorkflow(data, credentialsStore.allCredentials);
 
 		return data;
@@ -2885,10 +3775,9 @@ export function useCanvasOperations() {
 	): INodeCredentials {
 		return Object.fromEntries(
 			Object.entries(credentials).filter(([, credential]) => {
-				return (
-					credential.id &&
-					(!usedCredentials[credential.id] || usedCredentials[credential.id]?.currentUserHasAccess)
-				);
+				if (!credential.id) return Boolean(credential.__aiGatewayManaged);
+				const used = usedCredentials[credential.id];
+				return !used || used.currentUserCanUse;
 			}),
 		);
 	}
@@ -2933,8 +3822,25 @@ export function useCanvasOperations() {
 		return filteredConnections;
 	}
 
+	/**
+	 * Refuses an operation on a restricted node, and says why.
+	 * The context menu disables its own items, but the keyboard shortcuts cannot,
+	 * so the refusal must explain itself.
+	 */
+	function refuseRestrictedNodes(nodes: INodeUi[]): boolean {
+		const restricted = nodes.find((node) => isNodeTypeRestricted(node.type));
+		if (!restricted) return false;
+
+		warnIfRestricted(restricted.type);
+		return true;
+	}
+
 	async function duplicateNodes(ids: string[], options: { viewport?: ViewportBoundaries } = {}) {
-		const workflowData = deepCopy(getNodesToSave(workflowDocumentStore.value.getNodesByIds(ids)));
+		const nodes = workflowDocumentStore.value.getNodesByIds(ids);
+		if (nodes.some(nodeTypesStore.isNodeDeprecated)) return [];
+		if (refuseRestrictedNodes(nodes)) return [];
+
+		const workflowData = deepCopy(getNodesToSave(nodes));
 		const result = await importWorkflowData(workflowData, 'duplicate', {
 			viewport: options.viewport,
 			importTags: false,
@@ -2944,8 +3850,11 @@ export function useCanvasOperations() {
 	}
 
 	async function copyNodes(ids: string[]) {
-		const workflowData = deepCopy(getNodesToSave(workflowDocumentStore.value.getNodesByIds(ids)));
-
+		const nodes = workflowDocumentStore.value.getNodesByIds(ids);
+		const workflowData = deepCopy(getNodesToSave(nodes));
+		if (!emptyCanvasGroupsEnabled.value) {
+			removeEmptyCanvasGroupsFromWorkflowData(workflowData, nodes);
+		}
 		workflowData.meta = {
 			...workflowData.meta,
 			...workflowDocumentStore.value.meta,
@@ -2956,13 +3865,15 @@ export function useCanvasOperations() {
 
 		telemetry.track('User copied nodes', {
 			node_types: workflowData.nodes.map((node) => node.type),
-			workflow_id: workflowsStore.workflowId,
+			workflow_id: workflowDocumentStore.value.workflowId,
 		});
 	}
 
-	async function cutNodes(ids: string[]) {
+	async function cutNodes(ids: string[], deleteWholeGroupIds: string[] = []) {
+		const nodes = workflowDocumentStore.value.getNodesByIds(ids);
+		if (nodes.some(nodeTypesStore.isNodeDeprecated)) return;
 		await copyNodes(ids);
-		deleteNodes(ids);
+		deleteNodes(ids, { deleteWholeGroupIds });
 	}
 
 	async function openExecution(executionId: string, nodeId?: string) {
@@ -2986,18 +3897,22 @@ export function useCanvasOperations() {
 			toast.showMessage({ title, message, type: 'error', duration: 0 });
 		}
 
-		await initializeWorkspace(data.workflowData);
+		const { workflowDocumentStore: openedDocumentStore } = await initializeWorkspace(
+			data.workflowData,
+		);
 
-		workflowState.setWorkflowExecutionData(data);
+		useWorkflowExecutionStateStore(openedDocumentStore.documentId).setWorkflowExecutionData(data);
 
 		if (!['manual', 'evaluation'].includes(data.mode)) {
-			workflowDocumentStore.value.setPinData({});
+			// Clear on the store initializeWorkspace just populated — injection
+			// may resolve to a different store than the one initState wrote to.
+			openedDocumentStore.setPinData({});
 		}
 
 		if (nodeId) {
 			const node = workflowDocumentStore.value.getNodeById(nodeId);
 			if (node) {
-				ndvStore.setActiveNodeName(node.name, 'other');
+				ndvStore.value.setActiveNodeName(node.name, 'other');
 			} else {
 				toast.showError(
 					new Error(`Node with id "${nodeId}" could not be found!`),
@@ -3048,11 +3963,13 @@ export function useCanvasOperations() {
 			workflowDocumentStore.value.setConnections(workflow.connections);
 		}
 		await addNodes(convertedNodes ?? [], { keepPristine: true });
-		const workflowData = await workflowState.getNewWorkflowData(
+		const workflowData = await workflowsApi.getNewWorkflowData(
+			rootStore.restApiContext,
 			name,
 			projectsStore.currentProjectId,
 		);
 		workflowDocumentStore.value.setName(workflowData.name);
+		workflowDocumentStore.value.setHydrated(true);
 	}
 
 	async function tryToOpenSubworkflowInNewTab(nodeId: string): Promise<boolean> {
@@ -3082,23 +3999,65 @@ export function useCanvasOperations() {
 	function replaceNode(
 		previousId: string,
 		newId: string,
-		{ trackHistory = true, trackBulk = true } = {},
+		{
+			trackHistory = true,
+			trackBulk = true,
+			additionalGroupNodeIds = [],
+		}: { trackHistory?: boolean; trackBulk?: boolean; additionalGroupNodeIds?: string[] } = {},
 	) {
 		const previousNode = workflowDocumentStore.value.getNodeById(previousId);
 		const newNode = workflowDocumentStore.value.getNodeById(newId);
 
-		if (!previousNode || !newNode) return;
+		if (!previousNode || !newNode) return false;
 
 		if (trackHistory && trackBulk) {
 			historyStore.startRecordingUndo();
 		}
 
-		const [x, y] = previousNode.position;
-		updateNodePosition(newId, { x, y }, { trackHistory });
-		replaceNodeConnections(previousId, newId, {
-			trackBulk: false,
-			trackHistory,
-		});
+		const moveNewNodeToPreviousPosition = () => {
+			const [x, y] = previousNode.position;
+			updateNodePosition(newId, { x, y }, { trackHistory });
+		};
+
+		const previousGroup = workflowDocumentStore.value.getGroupForNode(previousId);
+		if (previousGroup) {
+			const didReplaceConnections = replaceGroupedNodeConnections(previousNode, newNode, {
+				trackHistory,
+				additionalGroupNodeIds,
+			});
+			if (!didReplaceConnections) {
+				if (trackHistory && trackBulk) {
+					historyStore.stopRecordingUndo();
+				}
+				return false;
+			}
+			moveNewNodeToPreviousPosition();
+		} else {
+			moveNewNodeToPreviousPosition();
+			replaceNodeConnections(previousId, newId, {
+				trackBulk: false,
+				trackHistory,
+			});
+		}
+
+		// A new agent card keeps its main handle on the line of the node it replaces
+		// once it is measured
+		const { documentId } = workflowDocumentStore.value;
+		if (
+			isAgentNodeV2(newNode) &&
+			agentNodeCanvasGeometryStore.getNodeHeight(documentId, newId) === undefined
+		) {
+			const previousHeight = getNodePlacementSize(previousNode)[1];
+			const previousHandleOffset = isAgentNodeV2(previousNode)
+				? getAgentNodeHandleOffset(previousHeight)
+				: previousHeight / 2;
+			agentNodeCanvasGeometryStore.setPendingCenterY(
+				documentId,
+				newId,
+				previousNode.position[1] + previousHandleOffset,
+			);
+		}
+
 		deleteNode(previousId, { trackHistory, trackBulk: false });
 
 		uiStore.markStateDirty();
@@ -3106,6 +4065,8 @@ export function useCanvasOperations() {
 		if (trackHistory && trackBulk) {
 			historyStore.stopRecordingUndo();
 		}
+
+		return true;
 	}
 
 	async function addNodesAndConnections(
@@ -3121,61 +4082,150 @@ export function useCanvasOperations() {
 			trackBulk?: boolean;
 		},
 	) {
+		// New nodes only: imports go through `addNodes` and keep unknown types as placeholders.
+		const unavailable = nodes.filter((node) => nodeTypesStore.isNodeTypeUnavailable(node.type));
+		if (unavailable.length > 0) {
+			console.warn(
+				'Skipped adding node types this instance does not load:',
+				unavailable.map((node) => node.type),
+			);
+			uiStore.resetLastInteractedWith();
+			return { addedNodes: [] };
+		}
+
+		// An empty group contains only its internal anchor, which the selected node must replace.
+		const replacementTargetId = options.replaceNodeId;
+		const replacementTarget = replacementTargetId
+			? workflowDocumentStore.value.getNodeById(replacementTargetId)
+			: undefined;
+		const replacementGroup = replacementTargetId
+			? workflowDocumentStore.value.getGroupForNode(replacementTargetId)
+			: undefined;
+		const emptyGroupAnchorId =
+			replacementTarget && replacementGroup && isEmptyGroupAnchor(replacementTarget)
+				? replacementTarget.id
+				: undefined;
+		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+		const connectionCountBeforeFill =
+			emptyGroupAnchorId && replacementGroup ? getGroupConnectionCount(replacementGroup) : 0;
 		if (trackHistory && trackBulk) {
 			historyStore.startRecordingUndo();
 		}
 
+		const addedNodesByInputIndex = new Map<number, INodeUi>();
 		const addedNodes = await addNodes(nodes, {
 			...options,
 			trackHistory,
 			trackBulk: false,
 			telemetry: true,
+			addedNodesByInputIndex,
 		});
 
-		const allNodes = workflowDocumentStore.value.allNodes;
-		const offsetIndex = allNodes.length - nodes.length;
-		const connections: CanvasConnectionCreateData[] = addedConnections.map(({ from, to }) => {
-			const fromNode = allNodes[offsetIndex + from.nodeIndex];
-			const toNode = allNodes[offsetIndex + to.nodeIndex];
+		const connections: CanvasConnectionCreateData[] = addedConnections.flatMap(({ from, to }) => {
+			const fromNode = addedNodesByInputIndex.get(from.nodeIndex);
+			const toNode = addedNodesByInputIndex.get(to.nodeIndex);
+			if (!fromNode || !toNode) return [];
+
 			const type = from.type ?? to.type ?? NodeConnectionTypes.Main;
 
-			return {
-				source: fromNode.id,
-				sourceHandle: createCanvasConnectionHandleString({
-					mode: CanvasConnectionMode.Output,
-					type: isValidNodeConnectionType(type) ? type : NodeConnectionTypes.Main,
-					index: from.outputIndex ?? 0,
-				}),
-				target: toNode.id,
-				targetHandle: createCanvasConnectionHandleString({
-					mode: CanvasConnectionMode.Input,
-					type: isValidNodeConnectionType(type) ? type : NodeConnectionTypes.Main,
-					index: to.inputIndex ?? 0,
-				}),
-				data: {
-					source: {
+			return [
+				{
+					source: fromNode.id,
+					sourceHandle: createCanvasConnectionHandleString({
+						mode: CanvasConnectionMode.Output,
+						type: isValidNodeConnectionType(type) ? type : NodeConnectionTypes.Main,
 						index: from.outputIndex ?? 0,
-						type,
-					},
-					target: {
+					}),
+					target: toNode.id,
+					targetHandle: createCanvasConnectionHandleString({
+						mode: CanvasConnectionMode.Input,
+						type: isValidNodeConnectionType(type) ? type : NodeConnectionTypes.Main,
 						index: to.inputIndex ?? 0,
-						type,
+					}),
+					data: {
+						source: {
+							index: from.outputIndex ?? 0,
+							type,
+						},
+						target: {
+							index: to.inputIndex ?? 0,
+							type,
+						},
 					},
 				},
-			};
+			];
 		});
 
 		await addConnections(connections, { trackHistory, trackBulk: false });
 
-		uiStore.resetLastInteractedWith();
-
+		let replacementGroupId: string | undefined;
 		if (addedNodes.length > 0 && options.replaceNodeId) {
-			const lastAddedNodeId = addedNodes[addedNodes.length - 1].id;
-			replaceNode(options.replaceNodeId, lastAddedNodeId, {
-				trackHistory,
-				trackBulk: false,
-			});
+			// Auto-added helpers can follow the node that the user selected, so they
+			// must not become the replacement target.
+			const replacementNodeIndex = nodes.findLastIndex((node) => !node.isAutoAdd);
+			const replacementNode =
+				replacementNodeIndex === -1
+					? addedNodes.at(-1)
+					: addedNodesByInputIndex.get(replacementNodeIndex);
+			if (replacementNode) {
+				const didReplace = replaceNode(options.replaceNodeId, replacementNode.id, {
+					trackHistory,
+					trackBulk: false,
+					// The batch connections are already part of the candidate graph. Let
+					// grouped replacement validate the whole batch as one unit before the
+					// remaining batch nodes are added to the group below.
+					additionalGroupNodeIds: addedNodes.map((node) => node.id),
+				});
+				if (didReplace) {
+					replacementGroupId = workflowDocumentStore.value.getGroupForNode(replacementNode.id)?.id;
+				}
+			}
 		}
+
+		if (replacementGroupId) {
+			const groupBeforeExtend = workflowDocumentStore.value.getGroupById(replacementGroupId);
+			if (groupBeforeExtend) {
+				// A creator result can include helpers for the selected node. Keep the
+				// connected batch together when it replaces a grouped node.
+				const beforeSnapshot = { ...groupBeforeExtend, nodeIds: [...groupBeforeExtend.nodeIds] };
+				workflowDocumentStore.value.addNodesToGroup(
+					replacementGroupId,
+					addedNodes.map((node) => node.id),
+				);
+				const groupAfterExtend = workflowDocumentStore.value.getGroupById(replacementGroupId);
+				if (
+					trackHistory &&
+					groupAfterExtend &&
+					groupAfterExtend.nodeIds.length !== beforeSnapshot.nodeIds.length
+				) {
+					historyStore.pushCommandToUndo(
+						new UpdateNodeGroupCommand(
+							beforeSnapshot,
+							{ ...groupAfterExtend, nodeIds: [...groupAfterExtend.nodeIds] },
+							Date.now(),
+						),
+					);
+				}
+			}
+		}
+
+		// Experiment cleanup: remove with emptyCanvasGroups (121_empty_canvas_groups).
+		if (emptyGroupAnchorId && replacementGroupId) {
+			const groupAfterFill = workflowDocumentStore.value.getGroupById(replacementGroupId);
+			if (groupAfterFill) {
+				const nodeCountAfter = groupAfterFill.nodeIds.filter((nodeId) => {
+					const node = workflowDocumentStore.value.getNodeById(nodeId);
+					return node !== undefined && !isEmptyGroupAnchor(node);
+				}).length;
+				trackEmptyGroupEvent(TELEMETRY_EVENT.WORKFLOW.USER_FILLED_EMPTY_GROUP, {
+					...groupEventIdentity(groupAfterFill.id),
+					node_count_after: nodeCountAfter,
+					connection_count_before_fill: connectionCountBeforeFill,
+				});
+			}
+		}
+
+		uiStore.resetLastInteractedWith();
 
 		if (trackHistory && trackBulk) {
 			historyStore.stopRecordingUndo();
@@ -3209,7 +4259,9 @@ export function useCanvasOperations() {
 		canvasStore.startLoading();
 		canvasStore.setLoadingText(i18n.baseText('nodeView.loadingTemplate'));
 
-		workflowsStore.clearCurrentWorkflowExecutions();
+		useWorkflowExecutionStateStore(
+			createWorkflowDocumentId(workflowsStore.workflowId),
+		).clearCurrentWorkflowExecutions();
 		executionsStore.activeExecution = null;
 
 		let data: IWorkflowTemplate | undefined;
@@ -3272,7 +4324,9 @@ export function useCanvasOperations() {
 		canvasStore.startLoading();
 		canvasStore.setLoadingText(i18n.baseText('nodeView.loadingTemplate'));
 
-		workflowsStore.clearCurrentWorkflowExecutions();
+		useWorkflowExecutionStateStore(
+			createWorkflowDocumentId(workflowsStore.workflowId),
+		).clearCurrentWorkflowExecutions();
 		executionsStore.activeExecution = null;
 
 		uiStore.isBlankRedirect = true;
@@ -3314,6 +4368,7 @@ export function useCanvasOperations() {
 		addNodes,
 		addNode,
 		resolveNodePosition,
+		getNodePlacementSize,
 		revertAddNode,
 		updateNodesPosition,
 		updateNodePosition,
@@ -3331,6 +4386,8 @@ export function useCanvasOperations() {
 		revertRenameNode,
 		replaceNodeParameters,
 		revertReplaceNodeParameters,
+		revertChangeNodeVersion,
+		getNodeConnectionsById,
 		deleteNode,
 		deleteNodes,
 		copyNodes,
@@ -3351,7 +4408,6 @@ export function useCanvasOperations() {
 		filterConnectionsByNodes,
 		connectAdjacentNodes,
 		importWorkflowData,
-		fetchWorkflowDataFromUrl,
 		resetWorkspace,
 		initializeWorkspace,
 		resolveNodeWebhook,

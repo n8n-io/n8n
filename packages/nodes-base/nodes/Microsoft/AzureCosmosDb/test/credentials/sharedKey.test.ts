@@ -1,16 +1,14 @@
-import { OperationalError } from 'n8n-workflow';
+import { OperationalError } from '@n8n/errors';
 import type { IHttpRequestOptions, IRequestOptions } from 'n8n-workflow';
 
 import { MicrosoftAzureCosmosDbSharedKeyApi } from '@credentials/MicrosoftAzureCosmosDbSharedKeyApi.credentials';
 
 import { credentials } from '../credentials';
 
-jest.mock('crypto', () => ({
-	createHmac: jest.fn(() => ({
-		update: jest.fn(() => ({
-			digest: jest.fn(() => 'fake-signature'),
-		})),
-	})),
+const update = vi.hoisted(() => vi.fn(() => ({ digest: vi.fn(() => 'fake-signature') })));
+
+vi.mock('crypto', () => ({
+	createHmac: vi.fn(() => ({ update })),
 }));
 
 describe('Azure Cosmos DB', () => {
@@ -20,7 +18,7 @@ describe('Azure Cosmos DB', () => {
 		const azureCosmosDbSharedKeyApi = new MicrosoftAzureCosmosDbSharedKeyApi();
 
 		it('should generate a valid authorization header', async () => {
-			jest.useFakeTimers().setSystemTime(new Date('2025-01-01T00:00:00Z'));
+			vi.useFakeTimers().setSystemTime(new Date('2025-01-01T00:00:00Z'));
 			const requestOptions: IHttpRequestOptions = {
 				url: `${baseUrl}/colls/container1/docs/item1`,
 				method: 'GET',
@@ -63,11 +61,13 @@ describe('Azure Cosmos DB', () => {
 
 			expect(foundResource).toBeUndefined();
 
-			expect(() => {
+			const throwFn = () => {
 				if (!foundResource) {
 					throw new OperationalError('Unable to determine the resource type from the URL');
 				}
-			}).toThrowError(new OperationalError('Unable to determine the resource type from the URL'));
+			};
+			expect(throwFn).toThrow(OperationalError);
+			expect(throwFn).toThrow('Unable to determine the resource type from the URL');
 		});
 
 		it('should throw OperationalError if no resource type found in URL path', async () => {
@@ -100,15 +100,17 @@ describe('Azure Cosmos DB', () => {
 
 			expect(foundResource).toBeUndefined();
 
-			expect(() => {
+			const throwFn = () => {
 				if (!foundResource) {
 					throw new OperationalError('Unable to determine the resource type from the URL');
 				}
-			}).toThrowError(new OperationalError('Unable to determine the resource type from the URL'));
+			};
+			expect(throwFn).toThrow(OperationalError);
+			expect(throwFn).toThrow('Unable to determine the resource type from the URL');
 		});
 
 		it('should properly construct the resourceId and payload', async () => {
-			jest.useFakeTimers().setSystemTime(new Date('2025-01-01T00:00:00Z'));
+			vi.useFakeTimers().setSystemTime(new Date('2025-01-01T00:00:00Z'));
 			const requestOptions: IHttpRequestOptions = {
 				url: 'https://example.com/dbs/mydb/colls/mycoll/docs/mydoc',
 				method: 'GET',
@@ -117,6 +119,61 @@ describe('Azure Cosmos DB', () => {
 
 			expect(result.headers?.authorization).toBe(
 				'type%3Dmaster%26ver%3D1.0%26sig%3Dfake-signature',
+			);
+		});
+
+		it.each(['item1', 'entity||12345', 'a b', 'user@example.com', 'a:b+c=d,e', 'café'])(
+			'should sign the decoded resource link for item ID %j',
+			async (itemId) => {
+				vi.useFakeTimers().setSystemTime(new Date('2025-01-01T00:00:00Z'));
+				const requestOptions: IHttpRequestOptions = {
+					baseURL: baseUrl,
+					url: `/colls/${encodeURIComponent('my container')}/docs/${encodeURIComponent(itemId)}`,
+					method: 'PUT',
+				};
+
+				await azureCosmosDbSharedKeyApi.authenticate({ account, key }, requestOptions);
+
+				expect(update).toHaveBeenLastCalledWith(
+					`put\ndocs\ndbs/database_1/colls/my container/docs/${itemId}\nwed, 01 jan 2025 00:00:00 gmt\n\n`,
+					'utf8',
+				);
+			},
+		);
+
+		it('should sign a malformed percent sequence as sent', async () => {
+			vi.useFakeTimers().setSystemTime(new Date('2025-01-01T00:00:00Z'));
+			const requestOptions: IRequestOptions = {
+				uri: `${baseUrl}/colls/container1/docs/100%`,
+				method: 'GET',
+			};
+
+			await azureCosmosDbSharedKeyApi.authenticate(
+				{ account, key },
+				requestOptions as unknown as IHttpRequestOptions,
+			);
+
+			expect(update).toHaveBeenLastCalledWith(
+				'get\ndocs\ndbs/database_1/colls/container1/docs/100%\nwed, 01 jan 2025 00:00:00 gmt\n\n',
+				'utf8',
+			);
+		});
+
+		it('should not treat an encoded item ID as a resource type', async () => {
+			vi.useFakeTimers().setSystemTime(new Date('2025-01-01T00:00:00Z'));
+			const requestOptions: IRequestOptions = {
+				uri: `${baseUrl}/colls/container1/docs/%64ocs`,
+				method: 'GET',
+			};
+
+			await azureCosmosDbSharedKeyApi.authenticate(
+				{ account, key },
+				requestOptions as unknown as IHttpRequestOptions,
+			);
+
+			expect(update).toHaveBeenLastCalledWith(
+				'get\ndocs\ndbs/database_1/colls/container1/docs/docs\nwed, 01 jan 2025 00:00:00 gmt\n\n',
+				'utf8',
 			);
 		});
 	});

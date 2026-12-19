@@ -2,20 +2,21 @@
 import type { XYPosition } from '@/Interface';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import { v4 as uuid } from 'uuid';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 
 type Props = {
 	type: string;
 	disabled?: boolean;
 	sticky?: boolean;
-	stickyOffset?: XYPosition;
+	/** A function gets the target element, to calculate the offset when the drag enters it */
+	stickyOffset?: XYPosition | ((target: HTMLElement) => XYPosition);
 	stickyOrigin?: 'top-left' | 'center';
 };
 
 const props = withDefaults(defineProps<Props>(), {
 	disabled: false,
 	sticky: false,
-	stickyOffset: () => [0, 0],
+	stickyOffset: (): XYPosition => [0, 0],
 	stickyOrigin: 'top-left',
 });
 
@@ -28,21 +29,25 @@ const targetRef = ref<HTMLElement>();
 const id = ref(uuid());
 
 const ndvStore = injectNDVStore();
-const isDragging = computed(() => ndvStore.isDraggableDragging);
-const draggableType = computed(() => ndvStore.draggableType);
-const draggableDimensions = computed(() => ndvStore.draggable.dimensions);
+const isDragging = computed(() => ndvStore.value.isDraggableDragging);
+const draggableType = computed(() => ndvStore.value.draggableType);
+const draggableDimensions = computed(() => ndvStore.value.draggable.dimensions);
 const droppable = computed(
 	() => !props.disabled && isDragging.value && draggableType.value === props.type,
 );
 const activeDrop = computed(() => droppable.value && hovering.value);
 
-watch(activeDrop, (active) => {
+watch(activeDrop, async (active) => {
 	if (active) {
+		// The first move can also start the drag. Wait for v-show to reveal the preview.
+		await nextTick();
+		if (!activeDrop.value || !targetRef.value) return;
+
 		const stickyPosition = getStickyPosition();
-		ndvStore.setDraggableTarget({ id: id.value, stickyPosition });
-	} else if (ndvStore.draggable.activeTarget?.id === id.value) {
+		ndvStore.value.setDraggableTarget({ id: id.value, stickyPosition });
+	} else if (ndvStore.value.draggable.activeTarget?.id === id.value) {
 		// Only clear active target if it is this one
-		ndvStore.setDraggableTarget(null);
+		ndvStore.value.setDraggableTarget(null);
 	}
 });
 
@@ -56,7 +61,7 @@ function onMouseLeave() {
 
 function onMouseUp(event: MouseEvent) {
 	if (activeDrop.value) {
-		const data = ndvStore.draggableData;
+		const data = ndvStore.value.draggableData;
 		emit('drop', data, event);
 	}
 }
@@ -67,15 +72,19 @@ function getStickyPosition(): XYPosition | null {
 	}
 
 	const { left, top, width, height } = targetRef.value.getBoundingClientRect();
+	const [offsetX, offsetY] =
+		typeof props.stickyOffset === 'function'
+			? props.stickyOffset(targetRef.value)
+			: props.stickyOffset;
 
 	if (props.stickyOrigin === 'center') {
 		return [
-			left + props.stickyOffset[0] + width / 2 - (draggableDimensions.value?.width ?? 0) / 2,
-			top + props.stickyOffset[1] + height / 2 - (draggableDimensions.value?.height ?? 0) / 2,
+			left + offsetX + width / 2 - (draggableDimensions.value?.width ?? 0) / 2,
+			top + offsetY + height / 2 - (draggableDimensions.value?.height ?? 0) / 2,
 		];
 	}
 
-	return [left + props.stickyOffset[0], top + props.stickyOffset[1]];
+	return [left + offsetX, top + offsetY];
 }
 </script>
 

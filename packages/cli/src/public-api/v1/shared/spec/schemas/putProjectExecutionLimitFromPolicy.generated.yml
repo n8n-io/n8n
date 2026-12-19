@@ -1,0 +1,15 @@
+type: object
+properties:
+  source:
+    type: string
+    enum:
+      - policy
+  policyId:
+    type: string
+    format: uuid
+    description: The ID of the named policy to give to the project.
+required:
+  - source
+  - policyId
+additionalProperties: false
+description: A named policy.

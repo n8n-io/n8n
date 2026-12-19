@@ -1,3 +1,4 @@
+import { UrlService } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { User } from '@n8n/db';
 
@@ -7,8 +8,8 @@ import { createWorkflow } from './mock.utils';
 import { WorkflowAccessError } from '../mcp.errors';
 import { getMcpWorkflow, getSdkReferenceHint } from '../tools/workflow-validation.utils';
 
-jest.mock('@n8n/ai-workflow-builder', () => ({
-	MCP_GET_SDK_REFERENCE_TOOL: { toolName: 'get_sdk_reference', displayTitle: 'SDK Ref' },
+vi.mock('@n8n/ai-workflow-builder', () => ({
+	MCP_GET_SDK_REFERENCE_TOOL: { toolName: 'get_workflow_sdk_reference', displayTitle: 'SDK Ref' },
 	CODE_BUILDER_VALIDATE_TOOL: { toolName: 'validate_workflow', displayTitle: 'Validate' },
 }));
 
@@ -19,9 +20,21 @@ describe('getSdkReferenceHint', () => {
 
 		const hint = getSdkReferenceHint(error);
 
-		expect(hint).toContain('get_sdk_reference');
+		expect(hint).toContain('get_workflow_sdk_reference');
 		expect(hint).toContain('Workflow SDK reference');
 		expect(hint).toContain('validate_workflow');
+	});
+
+	test('does not make validation a step before a create or an update', () => {
+		const error = new Error('parse failed');
+		error.name = 'WorkflowCodeParseError';
+
+		const hint = getSdkReferenceHint(error);
+
+		expect(hint).toContain(
+			'Rewrite the code using the documented patterns, then call validate_workflow again.',
+		);
+		expect(hint).not.toContain('before creating or updating');
 	});
 
 	test('returns hint for SyntaxError', () => {
@@ -29,8 +42,8 @@ describe('getSdkReferenceHint', () => {
 			new SyntaxError('Code must export a workflow built with the workflow() SDK function.'),
 		);
 
-		expect(hint).toContain('get_sdk_reference');
-		expect(hint).toContain('required SDK patterns');
+		expect(hint).toContain('get_workflow_sdk_reference');
+		expect(hint).toContain('failed to parse as n8n Workflow SDK code');
 	});
 
 	test('uses requested follow-up action', () => {
@@ -57,11 +70,16 @@ describe('getSdkReferenceHint', () => {
 
 describe('getMcpWorkflow', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
+	beforeEach(() => {
+		mockInstance(UrlService, {
+			getInstanceBaseUrl: vi.fn().mockReturnValue('https://n8n.example.com/n8n'),
+		});
+	});
 
 	describe('permission checks', () => {
 		test('throws generic error when workflow not found (does not reveal if workflow exists)', async () => {
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
-				findWorkflowForUser: jest.fn().mockResolvedValue(null),
+				findWorkflowForUser: vi.fn().mockResolvedValue(null),
 			});
 
 			await expect(
@@ -75,7 +93,7 @@ describe('getMcpWorkflow', () => {
 
 		test('throws generic error when user lacks permission (does not reveal workflow exists)', async () => {
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
-				findWorkflowForUser: jest.fn().mockResolvedValue(null),
+				findWorkflowForUser: vi.fn().mockResolvedValue(null),
 			});
 
 			await expect(
@@ -85,7 +103,7 @@ describe('getMcpWorkflow', () => {
 
 		test('returns no_permission reason for both not-found and no-permission cases', async () => {
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
-				findWorkflowForUser: jest.fn().mockResolvedValue(null),
+				findWorkflowForUser: vi.fn().mockResolvedValue(null),
 			});
 
 			await expect(
@@ -97,7 +115,7 @@ describe('getMcpWorkflow', () => {
 
 		test('passes correct scope to workflowFinderService', async () => {
 			const workflow = createWorkflow({ settings: { availableInMCP: true } });
-			const findWorkflowForUser = jest.fn().mockResolvedValue(workflow);
+			const findWorkflowForUser = vi.fn().mockResolvedValue(workflow);
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
 				findWorkflowForUser,
 			});
@@ -111,7 +129,7 @@ describe('getMcpWorkflow', () => {
 
 		test('passes includeActiveVersion option to workflowFinderService', async () => {
 			const workflow = createWorkflow({ settings: { availableInMCP: true } });
-			const findWorkflowForUser = jest.fn().mockResolvedValue(workflow);
+			const findWorkflowForUser = vi.fn().mockResolvedValue(workflow);
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
 				findWorkflowForUser,
 			});
@@ -130,7 +148,7 @@ describe('getMcpWorkflow', () => {
 		test('throws specific error for archived workflows', async () => {
 			const workflow = createWorkflow({ isArchived: true });
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
-				findWorkflowForUser: jest.fn().mockResolvedValue(workflow),
+				findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
 			});
 
 			await expect(
@@ -145,7 +163,7 @@ describe('getMcpWorkflow', () => {
 		test('returns workflow_archived reason for archived workflows', async () => {
 			const workflow = createWorkflow({ isArchived: true });
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
-				findWorkflowForUser: jest.fn().mockResolvedValue(workflow),
+				findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
 			});
 
 			await expect(
@@ -160,7 +178,7 @@ describe('getMcpWorkflow', () => {
 		test('throws error when workflow is not available in MCP', async () => {
 			const workflow = createWorkflow({ settings: { availableInMCP: false } });
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
-				findWorkflowForUser: jest.fn().mockResolvedValue(workflow),
+				findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
 			});
 
 			await expect(
@@ -175,7 +193,7 @@ describe('getMcpWorkflow', () => {
 		test('throws error when workflow settings is undefined', async () => {
 			const workflow = createWorkflow({ settings: undefined });
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
-				findWorkflowForUser: jest.fn().mockResolvedValue(workflow),
+				findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
 			});
 
 			await expect(
@@ -186,7 +204,7 @@ describe('getMcpWorkflow', () => {
 		test('throws error when availableInMCP is not set', async () => {
 			const workflow = createWorkflow({ settings: {} });
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
-				findWorkflowForUser: jest.fn().mockResolvedValue(workflow),
+				findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
 			});
 
 			await expect(
@@ -197,7 +215,7 @@ describe('getMcpWorkflow', () => {
 		test('returns not_available_in_mcp reason', async () => {
 			const workflow = createWorkflow({ settings: { availableInMCP: false } });
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
-				findWorkflowForUser: jest.fn().mockResolvedValue(workflow),
+				findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
 			});
 
 			await expect(
@@ -205,6 +223,20 @@ describe('getMcpWorkflow', () => {
 			).rejects.toMatchObject({
 				reason: 'not_available_in_mcp',
 			});
+		});
+
+		test('includes a workflow settings link in the not-available error', async () => {
+			const workflow = createWorkflow({
+				id: 'wf / 1',
+				settings: { availableInMCP: false },
+			});
+			const workflowFinderService = mockInstance(WorkflowFinderService, {
+				findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
+			});
+
+			await expect(
+				getMcpWorkflow('wf / 1', user, ['workflow:read'], workflowFinderService),
+			).rejects.toThrow('https://n8n.example.com/n8n/workflow/wf%20%2F%201?settings=true');
 		});
 	});
 
@@ -217,7 +249,7 @@ describe('getMcpWorkflow', () => {
 				isArchived: false,
 			});
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
-				findWorkflowForUser: jest.fn().mockResolvedValue(workflow),
+				findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
 			});
 
 			const result = await getMcpWorkflow('wf-123', user, ['workflow:read'], workflowFinderService);
@@ -229,7 +261,7 @@ describe('getMcpWorkflow', () => {
 
 		test('works with different scopes', async () => {
 			const workflow = createWorkflow({ settings: { availableInMCP: true } });
-			const findWorkflowForUser = jest.fn().mockResolvedValue(workflow);
+			const findWorkflowForUser = vi.fn().mockResolvedValue(workflow);
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
 				findWorkflowForUser,
 			});
@@ -266,7 +298,7 @@ describe('getMcpWorkflow', () => {
 	describe('validation order', () => {
 		test('checks permission before archive status', async () => {
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
-				findWorkflowForUser: jest.fn().mockResolvedValue(null),
+				findWorkflowForUser: vi.fn().mockResolvedValue(null),
 			});
 
 			await expect(
@@ -282,7 +314,7 @@ describe('getMcpWorkflow', () => {
 				settings: { availableInMCP: false },
 			});
 			const workflowFinderService = mockInstance(WorkflowFinderService, {
-				findWorkflowForUser: jest.fn().mockResolvedValue(workflow),
+				findWorkflowForUser: vi.fn().mockResolvedValue(workflow),
 			});
 
 			await expect(

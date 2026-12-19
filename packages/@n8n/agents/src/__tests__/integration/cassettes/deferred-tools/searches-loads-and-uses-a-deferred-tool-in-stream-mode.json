@@ -1,0 +1,467 @@
+[
+	{
+		"scope": "https://api.anthropic.com:443",
+		"method": "POST",
+		"path": "/v1/messages",
+		"body": {
+			"model": "claude-haiku-4-5",
+			"max_tokens": 64000,
+			"system": [
+				{
+					"type": "text",
+					"text": "<built_in_rules>\n- <tool_catalog_rules>\nMost of your tools are not in your toolset. The \"Tool catalog\" section in the conversation lists them by tool group, without their input schemas or arguments. When that section changes, a newer one replaces it.\n- To use one, get its input schema with find_tools, then run it with call_tool. Do this even when you know the name, and even when a skill names the tool.\n- Skills and instructions often name a tool from the tool catalog directly, such as \"call `some_tool` with the IDs\". Read that as call_tool with tool \"some_tool\" and those arguments. Never emit a tool call whose name is a tool from the tool catalog.\n- Look up every tool the task will need in one find_tools call at the start, not one at a time as each step comes up. You can make this call in the same response as other calls that do not need its result.\n- When you do not know a tool's name, search by query or list a tool group.\n</tool_catalog_rules>\n</built_in_rules>\n\nYou are testing deferred tool discovery. For character counting requests, first call find_tools, then call call_tool with the exact returned tool name. Do not count manually."
+				}
+			],
+			"messages": [
+				{
+					"role": "user",
+					"content": [
+						{
+							"type": "text",
+							"text": "<context>\n# Tool catalog\n- tools: count_characters\n</context>"
+						},
+						{
+							"type": "text",
+							"text": "Use deferred tools to count the characters in the text \"n8n\". Find the tool, call it, then answer with the length."
+						}
+					]
+				}
+			],
+			"tools": [
+				{
+					"name": "find_tools",
+					"description": "Look up tools from the tool catalog: their descriptions and input schemas. Look a tool up before you call it with call_tool. Look up several in one call when you will need several.\n- tools: the full description and input schema of each named tool.\n- group alone: every tool in that tool group, briefly.\n- query, optionally with group: the tools that best match the keywords, best first.\n- pattern, optionally with group: tools whose name or description matches the regular expression.\nA lookup that returns 5 tools or fewer includes their full schemas.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"group": {
+								"type": "string",
+								"description": "A tool group, as the tool catalog lists it"
+							},
+							"tools": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Tool names to get in full, with their input schemas. Name every tool you will need in one lookup."
+							},
+							"query": {
+								"type": "string",
+								"description": "Keywords for what you want to do, matched against names and descriptions"
+							},
+							"pattern": {
+								"type": "string",
+								"description": "Regular expression matched against tool names and descriptions"
+							}
+						},
+						"additionalProperties": false,
+						"$schema": "http://json-schema.org/draft-07/schema#"
+					}
+				},
+				{
+					"name": "call_tool",
+					"description": "Run a tool from the tool catalog. Get its input schema with find_tools first. Pass its input as arguments, with the argument names and types the schema gives.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"tool": {
+								"type": "string",
+								"minLength": 1,
+								"description": "The tool's name, as the tool catalog lists it"
+							},
+							"arguments": {
+								"type": "object",
+								"additionalProperties": {},
+								"description": "The tool's input as an object that matches its input schema. Pass arrays and objects as JSON values, not as strings."
+							}
+						},
+						"required": ["tool"],
+						"additionalProperties": false,
+						"$schema": "http://json-schema.org/draft-07/schema#"
+					}
+				}
+			],
+			"tool_choice": {
+				"type": "auto"
+			},
+			"stream": true
+		},
+		"status": 200,
+		"response": [
+			"1f8b0800000000000013cd564b6fdb300cbef75708bcece21471d2a09d6f7b017b14c386618fb62904556262ad8ae45a74da2ef07f1fe424aded26d97a68d25c029194bf8f9f089238454b099ba0f7628cdc93c8694f0912099b01dd660809349c102dcf90cc60e2141a48401a5128eca4425f169d83cea0d3ebf60671b71b43045a856ff831efc6f11b1d7ffbf4a737cd0e5f1d7e3d3d1e9dbcebffcc206a214104b933c120bcd79e840db0d259424b909c9dcf0f425bcc21b1853111787219cf5178671b268f57055a890da34212daf8a5ad58a6a36d5610277789d64312f7e39711482153e4324741da59de0ce92efd390ab5ceb7bc1b10304b7182b9307c3079187fef8dd3b6b78cc0155437f523f0984fb5444e3a2801412a25721554b723cc43e27c8c0e12b08eb8980a6dc4850902fb0c51d5af9411282dc6d679d272214dc9182bf7f6705e248b07e017c6c9cbd5a5b222a4e2a2f0662e48dd1ff458dc23bc0981d55f02d0c4cdb41db780180423ace3a6d090d8ccad0a69709b5b9a9ceec216cc3ebc3086a568b24071ebe8ecd6154cbac212a314994c452e2461ee2bc16abfed33d3960ddbefb6256c7b6487b07f2fc1f6933f46621364239d7b62236d55eb3db6cf289407396798b02a1cec6e9e86151edbb5b98be2a4fd8df98799f0af4ee6b21aeea6341edf17e30d7dd139c383888b311ace05efc63fdef70f64effaf3ebdbebab2f1fdf9e9e5c0fbe1ffe8208ac98847ba1087908f6154c561024b3320c2463c2a4b803503a4749503e5903891fbed17cb0fdf6cede056722272d4c65ac06c08e09cc863057af7c3ea20c21616743906e416ac7740a4b5ca6e23929b4661aee9ad610cecbf515fdd8e613afcb6db9a6afccaae1845a168dbdb9de6ffe7b7b6eade2e513eed3ad05f8a857aec87f95a0751f3cac8ebfe1f46865060d0000"
+		],
+		"rawHeaders": {
+			"accept-encoding": "gzip, identity",
+			"anthropic-ratelimit-input-tokens-limit": "10000000",
+			"anthropic-ratelimit-input-tokens-remaining": "9999000",
+			"anthropic-ratelimit-input-tokens-reset": "2026-12-14T10:10:56Z",
+			"anthropic-ratelimit-output-tokens-limit": "2000000",
+			"anthropic-ratelimit-output-tokens-remaining": "2000000",
+			"anthropic-ratelimit-output-tokens-reset": "2026-12-14T10:10:56Z",
+			"anthropic-ratelimit-requests-limit": "20000",
+			"anthropic-ratelimit-requests-remaining": "19999",
+			"anthropic-ratelimit-requests-reset": "2026-12-14T10:10:56Z",
+			"anthropic-ratelimit-tokens-limit": "12000000",
+			"anthropic-ratelimit-tokens-remaining": "11999000",
+			"anthropic-ratelimit-tokens-reset": "2026-12-14T10:10:56Z",
+			"cache-control": "no-cache",
+			"cf-cache-status": "DYNAMIC",
+			"cf-ray": "a69c6bedd817f581-MAN",
+			"connection": "keep-alive",
+			"content-encoding": "gzip",
+			"content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+			"content-type": "text/event-stream; charset=utf-8",
+			"date": "Mon, 14 Dec 2026 10:10:56 GMT",
+			"request-id": "req_011Ci1SKyzCdU63aSJ4ztgGe",
+			"server": "cloudflare",
+			"server-timing": "x-originResponse;dur=65",
+			"strict-transport-security": "max-age=31536000; includeSubDomains; preload",
+			"traceresponse": "00-5ea8809b62b485923d30159fbf16f22e-5479746bb7fe3aad-01",
+			"transfer-encoding": "chunked",
+			"vary": "Accept-Encoding",
+			"x-robots-tag": "none"
+		},
+		"responseIsBinary": false
+	},
+	{
+		"scope": "https://api.anthropic.com:443",
+		"method": "POST",
+		"path": "/v1/messages",
+		"body": {
+			"model": "claude-haiku-4-5",
+			"max_tokens": 64000,
+			"system": [
+				{
+					"type": "text",
+					"text": "<built_in_rules>\n- <tool_catalog_rules>\nMost of your tools are not in your toolset. The \"Tool catalog\" section in the conversation lists them by tool group, without their input schemas or arguments. When that section changes, a newer one replaces it.\n- To use one, get its input schema with find_tools, then run it with call_tool. Do this even when you know the name, and even when a skill names the tool.\n- Skills and instructions often name a tool from the tool catalog directly, such as \"call `some_tool` with the IDs\". Read that as call_tool with tool \"some_tool\" and those arguments. Never emit a tool call whose name is a tool from the tool catalog.\n- Look up every tool the task will need in one find_tools call at the start, not one at a time as each step comes up. You can make this call in the same response as other calls that do not need its result.\n- When you do not know a tool's name, search by query or list a tool group.\n</tool_catalog_rules>\n</built_in_rules>\n\nYou are testing deferred tool discovery. For character counting requests, first call find_tools, then call call_tool with the exact returned tool name. Do not count manually."
+				}
+			],
+			"messages": [
+				{
+					"role": "user",
+					"content": [
+						{
+							"type": "text",
+							"text": "<context>\n# Tool catalog\n- tools: count_characters\n</context>"
+						},
+						{
+							"type": "text",
+							"text": "Use deferred tools to count the characters in the text \"n8n\". Find the tool, call it, then answer with the length."
+						}
+					]
+				},
+				{
+					"role": "assistant",
+					"content": [
+						{
+							"type": "text",
+							"text": "I'll help you count the characters in \"n8n\". Let me first find the tool and then use it."
+						},
+						{
+							"type": "tool_use",
+							"id": "toolu_01VH34c2wNBywqPJDZYw5U7X",
+							"name": "find_tools",
+							"input": {
+								"tools": ["count_characters"]
+							},
+							"caller": {
+								"type": "direct"
+							}
+						}
+					]
+				},
+				{
+					"role": "user",
+					"content": [
+						{
+							"type": "tool_result",
+							"tool_use_id": "toolu_01VH34c2wNBywqPJDZYw5U7X",
+							"content": "{\"tools\":[{\"name\":\"count_characters\",\"group\":\"tools\",\"description\":\"Count the characters in a text string\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Text to count\"}},\"required\":[\"text\"],\"additionalProperties\":false,\"$schema\":\"http://json-schema.org/draft-07/schema#\"}}],\"missing\":[]}"
+						}
+					]
+				}
+			],
+			"tools": [
+				{
+					"name": "find_tools",
+					"description": "Look up tools from the tool catalog: their descriptions and input schemas. Look a tool up before you call it with call_tool. Look up several in one call when you will need several.\n- tools: the full description and input schema of each named tool.\n- group alone: every tool in that tool group, briefly.\n- query, optionally with group: the tools that best match the keywords, best first.\n- pattern, optionally with group: tools whose name or description matches the regular expression.\nA lookup that returns 5 tools or fewer includes their full schemas.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"group": {
+								"type": "string",
+								"description": "A tool group, as the tool catalog lists it"
+							},
+							"tools": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Tool names to get in full, with their input schemas. Name every tool you will need in one lookup."
+							},
+							"query": {
+								"type": "string",
+								"description": "Keywords for what you want to do, matched against names and descriptions"
+							},
+							"pattern": {
+								"type": "string",
+								"description": "Regular expression matched against tool names and descriptions"
+							}
+						},
+						"additionalProperties": false,
+						"$schema": "http://json-schema.org/draft-07/schema#"
+					}
+				},
+				{
+					"name": "call_tool",
+					"description": "Run a tool from the tool catalog. Get its input schema with find_tools first. Pass its input as arguments, with the argument names and types the schema gives.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"tool": {
+								"type": "string",
+								"minLength": 1,
+								"description": "The tool's name, as the tool catalog lists it"
+							},
+							"arguments": {
+								"type": "object",
+								"additionalProperties": {},
+								"description": "The tool's input as an object that matches its input schema. Pass arrays and objects as JSON values, not as strings."
+							}
+						},
+						"required": ["tool"],
+						"additionalProperties": false,
+						"$schema": "http://json-schema.org/draft-07/schema#"
+					}
+				}
+			],
+			"tool_choice": {
+				"type": "auto"
+			},
+			"stream": true
+		},
+		"status": 200,
+		"response": [
+			"1f8b0800000000000013cd974b6fdb300cc7effd14062fbb3840dc367bf8361418b0b5eb61033a14f320b0326b6b552457a2db6e81bf7b21e7513b491f7b34a92f8148dafce91f8994e88a0ca7d198bcc782846774bc9323631a4d807f550429f49c10cfc7904e606c73d29082d458e73428515dd483fdc168b03bdc1d25c3610231a83c7cc317629824072af97a343ab93cff561fd6bfdf9cbe3e197db1102f6582189cd5c180de2bcf68425a690d936148bfff980e501972909a5aeb183cdb4a38426f4dcfe4e9b22623a967cc8951693fb7d5f3e92853d52cd85e90f19026a3e1300689b224211d212b6b443f64e17784f97dbef9bb210355258dc9a116a3f16afc9d372997bd4d0cb6e61e5f0c9edc959224580525204895a3cb83eae69c5c98b828c8420ac6b2c02b541acf7410d8574479f79526865c6161ac672567d234cdce0e4d57c84c7d71a6adbc58bf4ed684b42039dd4cd5e8fa8318b3f7986e4260fb930234517497b652a658ca134130c27d683969c687d1da901edad4d2475a84cdc08eed75606b9f8d278f3ebed23a92a8f58c61f3045c52c4d6eae85a71b950627b2874c35106a643b27190b72683f4d145114ace637bc5569de48f4ee8cfb75ff2c0f6b3568bdad3bc5487711d8af5dec1c9a7d3bdf2e0d89fbe979f8b5d2c3f1c1e410c06c76d3ed45a84e0364b5533a493266ecda1182dbe9f2b4792a1f9dfeb3659fd8fa625f3a7b766115ca16385ba35ceaa4bf7d932ce246be5cea65c5b8649a30ca4ad673b6acb302c64890ee1de16b4210ec9e47c06cf53effe8a288e324057d4d06c9b644c86fd532ae08678a2b09d42657e019b29833403131ac44b51a769fa47ab7f6b52496f42f32bc2daa9f49cd041ef9dd9bb7de8c927f7a56b40f38c67f9a5c3f7bbfd666d1bb9bb2cadead9f5c14a1fba05d32acb1b8b0d0000"
+		],
+		"rawHeaders": {
+			"accept-encoding": "gzip, identity",
+			"anthropic-ratelimit-input-tokens-limit": "10000000",
+			"anthropic-ratelimit-input-tokens-remaining": "9999000",
+			"anthropic-ratelimit-input-tokens-reset": "2026-12-14T10:10:57Z",
+			"anthropic-ratelimit-output-tokens-limit": "2000000",
+			"anthropic-ratelimit-output-tokens-remaining": "2000000",
+			"anthropic-ratelimit-output-tokens-reset": "2026-12-14T10:10:57Z",
+			"anthropic-ratelimit-requests-limit": "20000",
+			"anthropic-ratelimit-requests-remaining": "19999",
+			"anthropic-ratelimit-requests-reset": "2026-12-14T10:10:57Z",
+			"anthropic-ratelimit-tokens-limit": "12000000",
+			"anthropic-ratelimit-tokens-remaining": "11999000",
+			"anthropic-ratelimit-tokens-reset": "2026-12-14T10:10:57Z",
+			"cache-control": "no-cache",
+			"cf-cache-status": "DYNAMIC",
+			"cf-ray": "a69c6bf5dca0f581-MAN",
+			"connection": "keep-alive",
+			"content-encoding": "gzip",
+			"content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+			"content-type": "text/event-stream; charset=utf-8",
+			"date": "Mon, 14 Dec 2026 10:10:58 GMT",
+			"request-id": "req_011Ci1SL5T7jPYaD4Su5UQXu",
+			"server": "cloudflare",
+			"server-timing": "x-originResponse;dur=63",
+			"strict-transport-security": "max-age=31536000; includeSubDomains; preload",
+			"traceresponse": "00-2346e9b204de598b4ba49faa341fdd61-09f5e4dae97ebbbf-01",
+			"transfer-encoding": "chunked",
+			"vary": "Accept-Encoding",
+			"x-robots-tag": "none"
+		},
+		"responseIsBinary": false
+	},
+	{
+		"scope": "https://api.anthropic.com:443",
+		"method": "POST",
+		"path": "/v1/messages",
+		"body": {
+			"model": "claude-haiku-4-5",
+			"max_tokens": 64000,
+			"system": [
+				{
+					"type": "text",
+					"text": "<built_in_rules>\n- <tool_catalog_rules>\nMost of your tools are not in your toolset. The \"Tool catalog\" section in the conversation lists them by tool group, without their input schemas or arguments. When that section changes, a newer one replaces it.\n- To use one, get its input schema with find_tools, then run it with call_tool. Do this even when you know the name, and even when a skill names the tool.\n- Skills and instructions often name a tool from the tool catalog directly, such as \"call `some_tool` with the IDs\". Read that as call_tool with tool \"some_tool\" and those arguments. Never emit a tool call whose name is a tool from the tool catalog.\n- Look up every tool the task will need in one find_tools call at the start, not one at a time as each step comes up. You can make this call in the same response as other calls that do not need its result.\n- When you do not know a tool's name, search by query or list a tool group.\n</tool_catalog_rules>\n</built_in_rules>\n\nYou are testing deferred tool discovery. For character counting requests, first call find_tools, then call call_tool with the exact returned tool name. Do not count manually."
+				}
+			],
+			"messages": [
+				{
+					"role": "user",
+					"content": [
+						{
+							"type": "text",
+							"text": "<context>\n# Tool catalog\n- tools: count_characters\n</context>"
+						},
+						{
+							"type": "text",
+							"text": "Use deferred tools to count the characters in the text \"n8n\". Find the tool, call it, then answer with the length."
+						}
+					]
+				},
+				{
+					"role": "assistant",
+					"content": [
+						{
+							"type": "text",
+							"text": "I'll help you count the characters in \"n8n\". Let me first find the tool and then use it."
+						},
+						{
+							"type": "tool_use",
+							"id": "toolu_01VH34c2wNBywqPJDZYw5U7X",
+							"name": "find_tools",
+							"input": {
+								"tools": ["count_characters"]
+							},
+							"caller": {
+								"type": "direct"
+							}
+						}
+					]
+				},
+				{
+					"role": "user",
+					"content": [
+						{
+							"type": "tool_result",
+							"tool_use_id": "toolu_01VH34c2wNBywqPJDZYw5U7X",
+							"content": "{\"tools\":[{\"name\":\"count_characters\",\"group\":\"tools\",\"description\":\"Count the characters in a text string\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"description\":\"Text to count\"}},\"required\":[\"text\"],\"additionalProperties\":false,\"$schema\":\"http://json-schema.org/draft-07/schema#\"}}],\"missing\":[]}"
+						}
+					]
+				},
+				{
+					"role": "assistant",
+					"content": [
+						{
+							"type": "text",
+							"text": "Now I'll call the tool with the text \"n8n\":"
+						},
+						{
+							"type": "tool_use",
+							"id": "toolu_0113CVJY3hCNsYAcMg2ahFKL",
+							"name": "call_tool",
+							"input": {
+								"tool": "count_characters",
+								"arguments": {
+									"text": "n8n"
+								}
+							},
+							"caller": {
+								"type": "direct"
+							}
+						}
+					]
+				},
+				{
+					"role": "user",
+					"content": [
+						{
+							"type": "tool_result",
+							"tool_use_id": "toolu_0113CVJY3hCNsYAcMg2ahFKL",
+							"content": "{\"length\":3}"
+						}
+					]
+				}
+			],
+			"tools": [
+				{
+					"name": "find_tools",
+					"description": "Look up tools from the tool catalog: their descriptions and input schemas. Look a tool up before you call it with call_tool. Look up several in one call when you will need several.\n- tools: the full description and input schema of each named tool.\n- group alone: every tool in that tool group, briefly.\n- query, optionally with group: the tools that best match the keywords, best first.\n- pattern, optionally with group: tools whose name or description matches the regular expression.\nA lookup that returns 5 tools or fewer includes their full schemas.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"group": {
+								"type": "string",
+								"description": "A tool group, as the tool catalog lists it"
+							},
+							"tools": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Tool names to get in full, with their input schemas. Name every tool you will need in one lookup."
+							},
+							"query": {
+								"type": "string",
+								"description": "Keywords for what you want to do, matched against names and descriptions"
+							},
+							"pattern": {
+								"type": "string",
+								"description": "Regular expression matched against tool names and descriptions"
+							}
+						},
+						"additionalProperties": false,
+						"$schema": "http://json-schema.org/draft-07/schema#"
+					}
+				},
+				{
+					"name": "call_tool",
+					"description": "Run a tool from the tool catalog. Get its input schema with find_tools first. Pass its input as arguments, with the argument names and types the schema gives.",
+					"input_schema": {
+						"type": "object",
+						"properties": {
+							"tool": {
+								"type": "string",
+								"minLength": 1,
+								"description": "The tool's name, as the tool catalog lists it"
+							},
+							"arguments": {
+								"type": "object",
+								"additionalProperties": {},
+								"description": "The tool's input as an object that matches its input schema. Pass arrays and objects as JSON values, not as strings."
+							}
+						},
+						"required": ["tool"],
+						"additionalProperties": false,
+						"$schema": "http://json-schema.org/draft-07/schema#"
+					}
+				}
+			],
+			"tool_choice": {
+				"type": "auto"
+			},
+			"stream": true
+		},
+		"status": 200,
+		"response": [
+			"1f8b0800000000000013bd54c16edb300cbde72b0c1e0367b0d2a5287cdb76dd61c0765b078195385b882279121d7428fcef8392b8b3dc64c50e8d2fb6f828f1f1997ab427c775b1a318b1211919032f3432d6c513f0ef8ea0860c84725c43fd043bafc9420dca62af69d5a2d9f6abf7abcd6a5dad37a2aa049460743a2336b212e293115f3f7f68f59dd05f6ecc5af7be751fa19c55821282b72980319ac8e85259e51d9363a8bfff382ed0380a50bbdeda1222fb4e06c2e85d168af4ab27a7280b6a6234368eb17e6cc7b8ae67c97e4b2e422d6e45558242d5925481908d77324f79c603a1be848d7b5305ea5ada51402b37bb97f97f51d1ced1a104dff334b42e2152d81b45924d520292541a834eaabb9f1452e3b2210f3538cf12f7682c3ed82470ec88f474cb508236d8381fd9a8933443317d86c5828ee372fa15f2c17ab53d3f3467520eac343d1ea599e24999d33ea6c7947878d50039830985ceb86656b38014844b343559c67fd33ca464348f919cde73da89e4b7968ac3e7f0ba566f46a2b80777e72614aecee01e8ad3ad8c238debabb05c662373750237856a31a0620a71b97c97cfefe50be4bbd7ee8fef265c5e1e387af4d9c63210268d64a609e4b4e43e38f80feb9cf9f0f086663a733f713b5c54e19ca0530ce6a6f207e31e9e0b07070000"
+		],
+		"rawHeaders": {
+			"accept-encoding": "gzip, identity",
+			"anthropic-ratelimit-input-tokens-limit": "10000000",
+			"anthropic-ratelimit-input-tokens-remaining": "9999000",
+			"anthropic-ratelimit-input-tokens-reset": "2026-12-14T10:10:58Z",
+			"anthropic-ratelimit-output-tokens-limit": "2000000",
+			"anthropic-ratelimit-output-tokens-remaining": "2000000",
+			"anthropic-ratelimit-output-tokens-reset": "2026-12-14T10:10:58Z",
+			"anthropic-ratelimit-requests-limit": "20000",
+			"anthropic-ratelimit-requests-remaining": "19999",
+			"anthropic-ratelimit-requests-reset": "2026-12-14T10:10:58Z",
+			"anthropic-ratelimit-tokens-limit": "12000000",
+			"anthropic-ratelimit-tokens-remaining": "11999000",
+			"anthropic-ratelimit-tokens-reset": "2026-12-14T10:10:58Z",
+			"cache-control": "no-cache",
+			"cf-cache-status": "DYNAMIC",
+			"cf-ray": "a69c6bfd7802f581-MAN",
+			"connection": "keep-alive",
+			"content-encoding": "gzip",
+			"content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+			"content-type": "text/event-stream; charset=utf-8",
+			"date": "Mon, 14 Dec 2026 10:10:59 GMT",
+			"request-id": "req_011Ci1SLAf9VieggEUZMwoa2",
+			"server": "cloudflare",
+			"server-timing": "x-originResponse;dur=62",
+			"strict-transport-security": "max-age=31536000; includeSubDomains; preload",
+			"traceresponse": "00-933f22dd15ba6a5a83386107a1c487eb-8dcd774dace61841-01",
+			"transfer-encoding": "chunked",
+			"vary": "Accept-Encoding",
+			"x-robots-tag": "none"
+		},
+		"responseIsBinary": false
+	}
+]

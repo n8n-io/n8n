@@ -1,34 +1,58 @@
 import { mockLogger, mockInstance } from '@n8n/backend-test-utils';
 import { ExecutionsConfig } from '@n8n/config';
+import { TestCaseExecutionErrorCode } from '@n8n/db';
 import type {
+	EvaluationCollectionRepository,
+	EvaluationConfigRepository,
+	OperationContext,
+	Project,
 	TestRun,
 	TestCaseExecutionRepository,
 	TestRunRepository,
+	TransactionRunner,
 	WorkflowRepository,
 } from '@n8n/db';
-import { mockNodeTypesData } from '@test-integration/utils/node-types-data';
 import { readFileSync } from 'fs';
-import { mock } from 'jest-mock-extended';
 import type { ErrorReporter, InstanceSettings } from 'n8n-core';
 import {
 	createRunExecutionData,
 	EVALUATION_NODE_TYPE,
 	EVALUATION_TRIGGER_NODE_TYPE,
+	ManualExecutionCancelledError,
 	NodeConnectionTypes,
 } from 'n8n-workflow';
 import type { IWorkflowBase, IRun, ExecutionError } from 'n8n-workflow';
 import path from 'path';
-
-import { TestRunnerService } from '../test-runner.service.ee';
+import { mock } from 'vitest-mock-extended';
 
 import type { ActiveExecutions } from '@/active-executions';
 import type { ConcurrencyControlService } from '@/concurrency/concurrency-control.service';
 import { TestRunError } from '@/evaluation.ee/test-runner/errors.ee';
+import type { License } from '@/license';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
-import type { Publisher } from '@/scaling/pubsub/publisher.service';
+import type { Publisher } from '@n8n/backend-services';
+import type { OwnershipService } from '@/services/ownership.service';
 import type { Telemetry } from '@/telemetry';
 import type { WorkflowRunner } from '@/workflow-runner';
 import type { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
+import { mockNodeTypesData } from '@test-integration/utils/node-types-data';
+
+import { TestRunnerService } from '../test-runner.service.ee';
+import type { WorkflowCompilerService } from '../workflow-compiler.service';
+
+// Tier high enough that the resolver's tier-default branch lifts the cap to
+// 5, which is greater than every concurrency value used in these tests.
+// Tests that need a tighter cap mock the env var explicitly.
+// `getValue` is wired so callers asking for the eval-concurrency license
+// quota get `undefined` — the resolver then falls through to the tier
+// default, which is the path the surrounding tests assume.
+const buildLicenseMock = (planName = 'Enterprise', concurrencyQuota?: number) =>
+	mock<License>({
+		getPlanName: vi.fn().mockReturnValue(planName),
+		getValue: vi.fn((feature: string) =>
+			feature === 'quota:evaluations:concurrencyLimit' ? concurrencyQuota : undefined,
+		) as never,
+	});
 
 const wfUnderTestJson = JSON.parse(
 	readFileSync(path.join(__dirname, './mock-data/workflow.under-test.json'), { encoding: 'utf-8' }),
@@ -49,6 +73,14 @@ describe('TestRunnerService', () => {
 	const instanceSettings = mock<InstanceSettings>({ hostId: 'test-host-id', isMultiMain: false });
 	const concurrencyControlService = mock<ConcurrencyControlService>();
 	const workflowHistoryService = mock<WorkflowHistoryService>();
+	const evaluationCollectionRepository = mock<EvaluationCollectionRepository>();
+	const evaluationConfigRepository = mock<EvaluationConfigRepository>();
+	const workflowCompiler = mock<WorkflowCompilerService>();
+	const ownershipService = mock<OwnershipService>();
+	const txRunner = mock<TransactionRunner>();
+	// Sentinel the mocked runner hands to every `run` callback. Asserting it on
+	// repository calls proves the service threads the transaction ctx through.
+	const TRX_CTX = { trx: { id: 'trx-sentinel' } } as unknown as OperationContext;
 	let testRunnerService: TestRunnerService;
 
 	mockInstance(LoadNodesAndCredentials, {
@@ -56,6 +88,7 @@ describe('TestRunnerService', () => {
 	});
 
 	beforeEach(() => {
+		txRunner.run.mockImplementation(async (ctx, fn) => await fn({ ...ctx, ...TRX_CTX }));
 		testRunnerService = new TestRunnerService(
 			logger,
 			telemetry,
@@ -70,14 +103,101 @@ describe('TestRunnerService', () => {
 			publisher,
 			instanceSettings,
 			concurrencyControlService,
+			buildLicenseMock(),
 			workflowHistoryService,
+			evaluationCollectionRepository,
+			evaluationConfigRepository,
+			workflowCompiler,
+			ownershipService,
+			txRunner,
 		);
 
 		testRunRepository.createTestRun.mockResolvedValue(mock<TestRun>({ id: 'test-run-id' }));
+		ownershipService.getWorkflowProjectCached.mockResolvedValue(
+			mock<Project>({ id: 'project-1', name: 'Test Project' }),
+		);
 	});
 
 	afterEach(() => {
-		jest.resetAllMocks();
+		vi.resetAllMocks();
+	});
+
+	describe('getEndNodeOutputs (per-case output capture)', () => {
+		// Private helper that feeds the compare Outputs tab; exercised directly.
+		const readOutputs = (execution: IRun, endNodeName: string) =>
+			(
+				testRunnerService as unknown as {
+					getEndNodeOutputs(execution: IRun, endNodeName: string): Record<string, unknown>;
+				}
+			).getEndNodeOutputs(execution, endNodeName);
+
+		test('reads the output from the first non-empty main branch (IF/Switch false branch)', () => {
+			const execution = mock<IRun>({
+				data: {
+					resultData: {
+						runData: {
+							End: [
+								{
+									data: {
+										main: [
+											[], // branch 0 — not taken
+											[{ json: { answer: 'from the false branch' } }], // branch 1 — taken
+										],
+									},
+								},
+							],
+						},
+					},
+				},
+			});
+
+			expect(readOutputs(execution, 'End')).toEqual({ answer: 'from the false branch' });
+		});
+
+		test('returns an empty object when the end node produced no items', () => {
+			const execution = mock<IRun>({
+				data: { resultData: { runData: { End: [{ data: { main: [[]] } }] } } },
+			});
+
+			expect(readOutputs(execution, 'End')).toEqual({});
+		});
+	});
+
+	describe('resolveCaseOutputs (per-case output capture)', () => {
+		const resolveOutputs = (execution: IRun, workflow: IWorkflowBase) =>
+			(
+				testRunnerService as unknown as {
+					resolveCaseOutputs(
+						execution: IRun,
+						workflow: IWorkflowBase,
+						endNodeName: string | undefined,
+					): Record<string, unknown>;
+				}
+			).resolveCaseOutputs(execution, workflow, undefined);
+
+		// The editor does not store `operation` when it is the node default (`setOutputs`).
+		test.each([
+			{ stored: 'no operation', parameters: {} },
+			{ stored: 'the setOutputs operation', parameters: { operation: 'setOutputs' } },
+		])('reads the Set Outputs node data when the node stores $stored', ({ parameters }) => {
+			// A plain object, because `mock()` returns a function for a missing `operation`.
+			const workflow = {
+				nodes: [{ name: 'Set Outputs', type: EVALUATION_NODE_TYPE, parameters }],
+			} as unknown as IWorkflowBase;
+			const execution = mock<IRun>({
+				data: {
+					resultData: {
+						runData: {
+							'Set Outputs': [
+								{ data: { main: [[{ json: {}, evaluationData: { echo: 'echo: hi' } }]] } },
+							],
+						},
+					},
+				},
+			});
+
+			expect(resolveOutputs(execution, workflow)).toEqual({ echo: 'echo: hi' });
+		});
 	});
 
 	describe('findEvaluationTriggerNode', () => {
@@ -498,7 +618,7 @@ describe('TestRunnerService', () => {
 			expect(runCallArg).toHaveProperty('forceFullExecutionData', true);
 		});
 
-		test('should call workflowRunner.run with correct data in queue execution mode and manual offload', async () => {
+		test('should call workflowRunner.run with correct data in queue execution mode', async () => {
 			const queueModeConfig = mockInstance(ExecutionsConfig, { mode: 'queue' });
 			const testRunnerService = new TestRunnerService(
 				logger,
@@ -514,9 +634,14 @@ describe('TestRunnerService', () => {
 				publisher,
 				instanceSettings,
 				concurrencyControlService,
+				buildLicenseMock(),
 				workflowHistoryService,
+				evaluationCollectionRepository,
+				evaluationConfigRepository,
+				workflowCompiler,
+				ownershipService,
+				txRunner,
 			);
-			process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS = 'true';
 
 			// Create workflow with a trigger node
 			const triggerNodeName = 'Dataset Trigger';
@@ -563,7 +688,7 @@ describe('TestRunnerService', () => {
 			expect(runCallArg).toHaveProperty('workflowData.settings.saveExecutionProgress', false);
 			expect(runCallArg).toHaveProperty('userId', metadata.userId);
 
-			// In queue mode with offloading, executionData.executionData should not exist
+			// In queue mode, executionData.executionData should not exist
 			expect(runCallArg).not.toHaveProperty('executionData.executionData');
 			expect(runCallArg).not.toHaveProperty('executionData.executionData.nodeExecutionStack');
 
@@ -585,9 +710,6 @@ describe('TestRunnerService', () => {
 				operation: 'getRows',
 			});
 			expect(runCallArg).toHaveProperty('forceFullExecutionData', true);
-
-			// after reset
-			delete process.env.OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS;
 		});
 
 		test('should wait for execution to finish and return result', async () => {
@@ -753,6 +875,7 @@ describe('TestRunnerService', () => {
 					},
 					userId: metadata.userId,
 					forceFullExecutionData: true,
+					evaluationRunId: metadata.testRunId,
 					triggerToStartFrom: {
 						name: triggerNodeName,
 					},
@@ -786,7 +909,7 @@ describe('TestRunnerService', () => {
 			const abortController = new AbortController();
 
 			// Mock addEventListener on AbortSignal
-			const mockAddEventListener = jest.fn();
+			const mockAddEventListener = vi.fn();
 			const originalAddEventListener = abortController.signal.addEventListener;
 			abortController.signal.addEventListener = mockAddEventListener;
 
@@ -833,7 +956,13 @@ describe('TestRunnerService', () => {
 					publisher,
 					instanceSettings,
 					concurrencyControlService,
+					buildLicenseMock(),
 					workflowHistoryService,
+					evaluationCollectionRepository,
+					evaluationConfigRepository,
+					workflowCompiler,
+					ownershipService,
+					txRunner,
 				);
 			});
 
@@ -897,6 +1026,7 @@ describe('TestRunnerService', () => {
 							},
 						},
 						userId: metadata.userId,
+						evaluationRunId: metadata.testRunId,
 						triggerToStartFrom: {
 							name: triggerNodeName,
 						},
@@ -911,6 +1041,7 @@ describe('TestRunnerService', () => {
 								},
 								manualData: {
 									userId: metadata.userId,
+									evaluationRunId: metadata.testRunId,
 									triggerToStartFrom: {
 										name: triggerNodeName,
 									},
@@ -1960,7 +2091,7 @@ describe('TestRunnerService', () => {
 		// Builds a minimal workflow that passes validateWorkflowConfiguration.
 		// Using a plain object cast (not mock<IWorkflowBase>) so per-node
 		// boolean fields like `disabled` read as undefined instead of being
-		// auto-mocked as truthy functions by jest-mock-extended's deep proxy.
+		// auto-mocked as truthy functions by vitest-mock-extended's deep proxy.
 		const buildWorkflow = (): IWorkflowBase =>
 			({
 				id: WORKFLOW_ID,
@@ -2054,24 +2185,14 @@ describe('TestRunnerService', () => {
 			testRunRepository.isCancellationRequested.mockResolvedValue(false);
 			testCaseExecutionRepository.createTestCaseExecution.mockResolvedValue(undefined as never);
 			testCaseExecutionRepository.markAllPendingAsCancelled.mockResolvedValue(undefined as never);
-			// Path C pre-seeds N pending rows up front; runner then claims them
-			// via tryMarkCaseAsRunning. Mocks return synthetic ids so the runner
-			// has something to update in place of inline create.
-			testCaseExecutionRepository.createPendingBatch.mockImplementation(async (_runId, count) =>
-				Array.from({ length: count }, (_, i) => ({ id: `seeded-case-${i}` }) as never),
+			// Pre-seeds one pending row per index in `runIndices`; runner then claims
+			// them via tryMarkCaseAsRunning. Synthetic ids stand in for real DB rows.
+			testCaseExecutionRepository.createPendingBatch.mockImplementation(
+				async (_runId, runIndices) =>
+					runIndices.map((_, i) => ({ id: `seeded-case-${i}` }) as never),
 			);
 			testCaseExecutionRepository.tryMarkCaseAsRunning.mockResolvedValue(true);
 			testCaseExecutionRepository.update.mockResolvedValue({ affected: 1 } as never);
-			// `manager` is a TypeORM EntityManager not auto-deep-mocked by mock<T>().
-			// Provide a transaction stub that just invokes the callback so cancel
-			// paths run end-to-end.
-			Object.assign(testRunRepository, {
-				manager: {
-					transaction: jest
-						.fn()
-						.mockImplementation(async (cb: (trx: unknown) => Promise<unknown>) => await cb({})),
-				},
-			});
 
 			let runCallIndex = 0;
 			const inFlightTracker = { inFlight: 0, max: 0, perCaseStarted: 0 };
@@ -2141,7 +2262,7 @@ describe('TestRunnerService', () => {
 			// `clearAllMocks` resets call history but not implementations. The
 			// `createTestRun` stub is set in the outer `beforeEach`, so it needs
 			// re-stubbing here. `setupHappyPathMocks` re-wires everything else.
-			jest.clearAllMocks();
+			vi.clearAllMocks();
 			testRunRepository.createTestRun.mockResolvedValue(mock<TestRun>({ id: 'test-run-id' }));
 			setupHappyPathMocks(5);
 			await testRunnerService.runTest(USER as never, WORKFLOW_ID, 4);
@@ -2182,6 +2303,45 @@ describe('TestRunnerService', () => {
 			expect(errorRows).toHaveLength(1);
 			expect(successRows).toHaveLength(3);
 			expect(testRunRepository.markAsCompleted).toHaveBeenCalledTimes(1);
+		});
+
+		test('records executionId on a case that errors after running (so the UI can link to its execution)', async () => {
+			setupHappyPathMocks(2);
+
+			// Case 2's execution completes, but emits a non-numeric metric so
+			// metric extraction throws INVALID_METRICS *after* the execution ran.
+			// Its executionId must still be persisted on the error row.
+			activeExecutions.getPostExecutePromise.mockImplementation(async (executionId) => {
+				if (executionId === 'dataset-exec') {
+					return buildDatasetExecution(2);
+				}
+				if (executionId === 'case-exec-2') {
+					return {
+						data: {
+							resultData: {
+								runData: {
+									[METRICS_NODE_NAME]: [
+										{
+											data: {
+												[NodeConnectionTypes.Main]: [[{ json: { score: 'not-a-number' } }]],
+											},
+										},
+									],
+								},
+							},
+						},
+					} as unknown as IRun;
+				}
+				return buildCaseExecution(0.5);
+			});
+
+			await testRunnerService.runTest(USER as never, WORKFLOW_ID, 2);
+
+			const invalidMetricRow = testCaseExecutionRepository.update.mock.calls.find(
+				([, row]) => row.errorCode === TestCaseExecutionErrorCode.INVALID_METRICS,
+			);
+			expect(invalidMetricRow).toBeDefined();
+			expect(invalidMetricRow?.[1].executionId).toBe('case-exec-2');
 		});
 
 		test('throttle is called once per case and release is called once per case', async () => {
@@ -2236,10 +2396,10 @@ describe('TestRunnerService', () => {
 			expect(concurrencyControlService.release).toHaveBeenCalledTimes(3);
 		});
 
-		test('telemetry payload includes concurrency, parallel_enabled, concurrency_limited_by_config, flag_enabled_for_user', async () => {
+		test('telemetry payload includes concurrency, parallel_enabled, concurrency_limited_by_config, concurrency_limit_source', async () => {
 			setupHappyPathMocks(2);
 
-			await testRunnerService.runTest(USER as never, WORKFLOW_ID, 4, true);
+			await testRunnerService.runTest(USER as never, WORKFLOW_ID, 4);
 
 			const trackCalls = telemetry.track.mock.calls.filter(
 				([eventName]) => eventName === 'Test run finished',
@@ -2251,20 +2411,72 @@ describe('TestRunnerService', () => {
 					concurrency: 4,
 					parallel_enabled: true,
 					concurrency_limited_by_config: false,
-					flag_enabled_for_user: true,
+					// Env var not set in this test, so the resolver falls through
+					// to the license-tier default — tagged as `tier`.
+					concurrency_limit_source: 'tier',
 				}),
 			);
 		});
 
-		test('flag_enabled_for_user defaults to false when not passed', async () => {
+		test('concurrency_limit_source reports `env` when N8N_CONCURRENCY_EVALUATION_LIMIT is set', async () => {
 			setupHappyPathMocks(2);
+			const originalEnv = process.env.N8N_CONCURRENCY_EVALUATION_LIMIT;
+			process.env.N8N_CONCURRENCY_EVALUATION_LIMIT = '5';
+			try {
+				await testRunnerService.runTest(USER as never, WORKFLOW_ID, 2);
+				const payload = telemetry.track.mock.calls.find(
+					([eventName]) => eventName === 'Test run finished',
+				)?.[1] as Record<string, unknown>;
+				expect(payload.concurrency_limit_source).toBe('env');
+			} finally {
+				if (originalEnv === undefined) delete process.env.N8N_CONCURRENCY_EVALUATION_LIMIT;
+				else process.env.N8N_CONCURRENCY_EVALUATION_LIMIT = originalEnv;
+			}
+		});
 
-			await testRunnerService.runTest(USER as never, WORKFLOW_ID, 1);
-
-			const payload = telemetry.track.mock.calls.find(
-				([eventName]) => eventName === 'Test run finished',
-			)?.[1] as Record<string, unknown>;
-			expect(payload.flag_enabled_for_user).toBe(false);
+		test('concurrency_limit_source reports `license` when env is unset and the license issues a quota', async () => {
+			// Swap in a license that carries the per-customer quota
+			// `quota:evaluations:concurrencyLimit`. Env is unset, so the
+			// resolver's middle precedence branch fires.
+			const licensedRunner = new TestRunnerService(
+				logger,
+				telemetry,
+				workflowRepository,
+				workflowRunner,
+				activeExecutions,
+				testRunRepository,
+				testCaseExecutionRepository,
+				errorReporter,
+				executionsConfig,
+				mock(),
+				publisher,
+				instanceSettings,
+				concurrencyControlService,
+				buildLicenseMock('Community', 4),
+				workflowHistoryService,
+				evaluationCollectionRepository,
+				evaluationConfigRepository,
+				workflowCompiler,
+				ownershipService,
+				txRunner,
+			);
+			setupHappyPathMocks(2);
+			const originalEnv = process.env.N8N_CONCURRENCY_EVALUATION_LIMIT;
+			delete process.env.N8N_CONCURRENCY_EVALUATION_LIMIT;
+			try {
+				await licensedRunner.runTest(USER as never, WORKFLOW_ID, 2);
+				const payload = telemetry.track.mock.calls.find(
+					([eventName]) => eventName === 'Test run finished',
+				)?.[1] as Record<string, unknown>;
+				expect(payload.concurrency_limit_source).toBe('license');
+				// Community tier would otherwise have clamped requested
+				// concurrency=2 to 1; the license-issued cap of 4 lets it
+				// flow through unchanged.
+				expect(payload.concurrency).toBe(2);
+			} finally {
+				if (originalEnv === undefined) delete process.env.N8N_CONCURRENCY_EVALUATION_LIMIT;
+				else process.env.N8N_CONCURRENCY_EVALUATION_LIMIT = originalEnv;
+			}
 		});
 
 		test('telemetry parallel_enabled is false for sequential runs', async () => {
@@ -2289,7 +2501,7 @@ describe('TestRunnerService', () => {
 		test('telemetry payload reports realised fan-out (cases_started, peak_in_flight)', async () => {
 			const { inFlightTracker } = setupHappyPathMocks(6);
 
-			await testRunnerService.runTest(USER as never, WORKFLOW_ID, 3, true);
+			await testRunnerService.runTest(USER as never, WORKFLOW_ID, 3);
 
 			const payload = telemetry.track.mock.calls.find(
 				([eventName]) => eventName === 'Test run finished',
@@ -2321,24 +2533,40 @@ describe('TestRunnerService', () => {
 				publisher,
 				instanceSettings,
 				concurrencyControlService,
+				buildLicenseMock(),
 				workflowHistoryService,
+				evaluationCollectionRepository,
+				evaluationConfigRepository,
+				workflowCompiler,
+				ownershipService,
+				txRunner,
 			);
 
 			const { inFlightTracker } = setupHappyPathMocks(6);
 
-			await cappedService.runTest(USER as never, WORKFLOW_ID, 5);
+			// Env var explicitly set → resolver returns the parsed config value
+			// (2) and ignores the tier default.
+			const originalEnv = process.env.N8N_CONCURRENCY_EVALUATION_LIMIT;
+			process.env.N8N_CONCURRENCY_EVALUATION_LIMIT = '2';
+			try {
+				await cappedService.runTest(USER as never, WORKFLOW_ID, 5);
 
-			expect(inFlightTracker.max).toBeLessThanOrEqual(2);
-			const payload = telemetry.track.mock.calls.find(
-				([eventName]) => eventName === 'Test run finished',
-			)?.[1] as Record<string, unknown>;
-			expect(payload).toEqual(
-				expect.objectContaining({
-					concurrency: 2,
-					parallel_enabled: true,
-					concurrency_limited_by_config: true,
-				}),
-			);
+				expect(inFlightTracker.max).toBeLessThanOrEqual(2);
+				const payload = telemetry.track.mock.calls.find(
+					([eventName]) => eventName === 'Test run finished',
+				)?.[1] as Record<string, unknown>;
+				expect(payload).toEqual(
+					expect.objectContaining({
+						concurrency: 2,
+						parallel_enabled: true,
+						concurrency_limited_by_config: true,
+						concurrency_limit_source: 'env',
+					}),
+				);
+			} finally {
+				if (originalEnv === undefined) delete process.env.N8N_CONCURRENCY_EVALUATION_LIMIT;
+				else process.env.N8N_CONCURRENCY_EVALUATION_LIMIT = originalEnv;
+			}
 		});
 
 		test('abort during throttle wait evicts the queue entry and short-circuits without an UNKNOWN_ERROR row', async () => {
@@ -2382,8 +2610,15 @@ describe('TestRunnerService', () => {
 			);
 			expect(errorRows).toHaveLength(0);
 
-			// Run is marked cancelled, not completed.
-			expect(testRunRepository.markAsCancelled).toHaveBeenCalled();
+			// Run is marked cancelled (inside the runner's transaction), not completed.
+			expect(testRunRepository.markAsCancelled).toHaveBeenCalledWith(
+				'test-run-id',
+				expect.objectContaining(TRX_CTX),
+			);
+			expect(testCaseExecutionRepository.markAllPendingAsCancelled).toHaveBeenCalledWith(
+				'test-run-id',
+				expect.objectContaining(TRX_CTX),
+			);
 			expect(testRunRepository.markAsCompleted).not.toHaveBeenCalled();
 		});
 
@@ -2406,7 +2641,13 @@ describe('TestRunnerService', () => {
 				publisher,
 				multiMainInstance,
 				concurrencyControlService,
+				buildLicenseMock(),
 				workflowHistoryService,
+				evaluationCollectionRepository,
+				evaluationConfigRepository,
+				workflowCompiler,
+				ownershipService,
+				txRunner,
 			);
 
 			setupHappyPathMocks(4);
@@ -2421,13 +2662,127 @@ describe('TestRunnerService', () => {
 			await multiMainService.runTest(USER as never, WORKFLOW_ID, 1);
 
 			expect(testRunRepository.isCancellationRequested).toHaveBeenCalled();
-			expect(testRunRepository.markAsCancelled).toHaveBeenCalled();
+			expect(testRunRepository.markAsCancelled).toHaveBeenCalledWith(
+				'test-run-id',
+				expect.objectContaining(TRX_CTX),
+			);
+			expect(testCaseExecutionRepository.markAllPendingAsCancelled).toHaveBeenCalledWith(
+				'test-run-id',
+				expect.objectContaining(TRX_CTX),
+			);
 			expect(testRunRepository.markAsCompleted).not.toHaveBeenCalled();
+		});
+
+		test('a cancelled dataset execution marks the run cancelled inside one transaction', async () => {
+			setupHappyPathMocks(1);
+			// The dataset trigger awaits its execution with no abort listener, so a
+			// cancelled execution surfaces as a rejection and takes the
+			// `ExecutionCancelledError` branch, not the error branch.
+			activeExecutions.getPostExecutePromise.mockRejectedValueOnce(
+				new ManualExecutionCancelledError('dataset-exec'),
+			);
+
+			await testRunnerService.runTest(USER as never, WORKFLOW_ID, 1);
+
+			expect(testRunRepository.markAsCancelled).toHaveBeenCalledWith(
+				'test-run-id',
+				expect.objectContaining(TRX_CTX),
+			);
+			expect(testCaseExecutionRepository.markAllPendingAsCancelled).toHaveBeenCalledWith(
+				'test-run-id',
+				expect.objectContaining(TRX_CTX),
+			);
+			expect(testRunRepository.markAsError).not.toHaveBeenCalled();
+		});
+
+		// Cache-invalidation hook (TRUST-80). When a run that belongs to an
+		// eval collection finishes successfully, the collection's cached
+		// AI-insights envelope is now stale — the freshly-completed run can
+		// flip the winner / produce new regressions. Bust the cache so the
+		// next `EvalInsightsService.generateInsights` call regenerates.
+		// Skipping `markAsError` / `markAsCancelled` on purpose: those
+		// terminal states still satisfy the service's filter
+		// (`status === 'completed' && metrics`) as false, so a previously
+		// running run that ends in error never contributed to the cache.
+		describe('runTest - collection insights cache invalidation (TRUST-80)', () => {
+			test('busts the insights cache after a collection-tagged run completes', async () => {
+				setupHappyPathMocks(2);
+				// Override the outer beforeEach so the run row carries a
+				// non-null `collectionId`.
+				testRunRepository.createTestRun.mockResolvedValueOnce(
+					mock<TestRun>({ id: 'tr-coll', collectionId: 'col-x' }),
+				);
+				evaluationCollectionRepository.updateInsightsCache.mockResolvedValue(undefined as never);
+
+				await testRunnerService.runTest(USER as never, WORKFLOW_ID, 1);
+
+				expect(testRunRepository.markAsCompleted).toHaveBeenCalledTimes(1);
+				expect(evaluationCollectionRepository.updateInsightsCache).toHaveBeenCalledWith(
+					'col-x',
+					null,
+					{},
+				);
+			});
+
+			test('does not call updateInsightsCache when the completed run has no collectionId', async () => {
+				setupHappyPathMocks(2);
+				// `mock<TestRun>(...)` returns a deep-mocked proxy where
+				// unset fields evaluate truthy, so we have to spell out the
+				// nullish `collectionId` explicitly to exercise the
+				// non-collection branch of the runner.
+				testRunRepository.createTestRun.mockResolvedValueOnce(
+					mock<TestRun>({ id: 'tr-solo', collectionId: null }),
+				);
+
+				await testRunnerService.runTest(USER as never, WORKFLOW_ID, 1);
+
+				expect(testRunRepository.markAsCompleted).toHaveBeenCalledTimes(1);
+				expect(evaluationCollectionRepository.updateInsightsCache).not.toHaveBeenCalled();
+			});
+
+			test('keeps the run marked completed when the cache bust fails', async () => {
+				// Failure-isolation guarantee: if `updateInsightsCache` throws
+				// the exception must not escape into the outer try/catch in
+				// `runTest`, which would re-mark the (already-persisted)
+				// completed run as `error`. Worst case on cache-bust failure
+				// is a stale envelope on the next insights request, which the
+				// user can resolve with `forceRegenerate: true`.
+				setupHappyPathMocks(2);
+				testRunRepository.createTestRun.mockResolvedValueOnce(
+					mock<TestRun>({ id: 'tr-cache-fail', collectionId: 'col-y' }),
+				);
+				evaluationCollectionRepository.updateInsightsCache.mockRejectedValueOnce(
+					new Error('db transient failure'),
+				);
+
+				await expect(
+					testRunnerService.runTest(USER as never, WORKFLOW_ID, 1),
+				).resolves.toBeUndefined();
+
+				expect(testRunRepository.markAsCompleted).toHaveBeenCalledTimes(1);
+				// Crucial: the failure path must not have flipped the row
+				// back to `error` via the outer catch block.
+				expect(testRunRepository.markAsError).not.toHaveBeenCalled();
+				expect(evaluationCollectionRepository.updateInsightsCache).toHaveBeenCalledWith(
+					'col-y',
+					null,
+					{},
+				);
+			});
 		});
 	});
 
 	describe('startTestRun - collection context (TRUST-72)', () => {
 		const USER = mock<{ id: string }>({ id: 'user-1' });
+
+		// Collection-context tests use stub nodes without a `type` field, so the
+		// compile branch's `EVALUATION_TRIGGER_NODE_TYPE` lookup mis-fires. Tell
+		// the config repo to return something and have the compiler passthrough
+		// so these tests can keep asserting only the history-load behaviour.
+		beforeEach(() => {
+			evaluationConfigRepository.findByIdAndWorkflowId.mockResolvedValue({ id: 'cfg-1' } as never);
+			workflowCompiler.compile.mockImplementation((wf) => wf as never);
+		});
 
 		test('loads workflow JSON from WorkflowHistory when workflowVersionId is set', async () => {
 			workflowRepository.findById.mockResolvedValueOnce({
@@ -2446,7 +2801,7 @@ describe('TestRunnerService', () => {
 			// Short-circuit the execution loop so we only assert the lookup side
 			// effects — the runner's own logic is exercised by other tests.
 			workflowRepository.findById.mockClear();
-			const { finished } = await testRunnerService.startTestRun(USER as never, 'wf-1', 1, false, {
+			const { finished } = await testRunnerService.startTestRun(USER as never, 'wf-1', 1, {
 				collectionId: 'col-1',
 				workflowVersionId: 'wfv-pinned',
 				evaluationConfigId: 'cfg-1',
@@ -2463,6 +2818,49 @@ describe('TestRunnerService', () => {
 					workflowVersionId: 'wfv-pinned',
 					evaluationConfigId: 'cfg-1',
 				}),
+			);
+		});
+
+		test('compiles from the supplied snapshot and does not re-read the live config', async () => {
+			// Collection runs pass a frozen config snapshot so a config edit racing
+			// the run can't change later versions' compilation. The runner must
+			// compile from that snapshot and skip the live DB lookup.
+			evaluationConfigRepository.findByIdAndWorkflowId.mockClear();
+			workflowRepository.findById.mockResolvedValueOnce({
+				id: 'wf-1',
+				name: 'Live',
+				nodes: [{ name: 'LiveNode' }],
+				connections: {},
+				settings: {},
+			} as never);
+			workflowHistoryService.findVersion.mockResolvedValueOnce({
+				versionId: 'wfv-x',
+				nodes: [{ name: 'SnapshotNode' } as never],
+				connections: {} as never,
+			} as never);
+			testRunRepository.createTestRun.mockResolvedValueOnce(mock<TestRun>({ id: 'tr-snap' }));
+
+			const snapshot = { id: 'cfg-1', name: 'frozen', metrics: [] } as never;
+			let compiledConfig: unknown;
+			workflowCompiler.compile.mockImplementationOnce((wf, config) => {
+				compiledConfig = config;
+				return wf as never;
+			});
+
+			const { finished } = await testRunnerService.startTestRun(USER as never, 'wf-1', 1, {
+				collectionId: 'col-1',
+				workflowVersionId: 'wfv-x',
+				evaluationConfigId: 'cfg-1',
+				evaluationConfigSnapshot: snapshot,
+				compileFromConfig: true,
+			});
+			await finished.catch(() => undefined);
+
+			expect(evaluationConfigRepository.findByIdAndWorkflowId).not.toHaveBeenCalled();
+			expect(compiledConfig).toBe(snapshot);
+			expect(testRunRepository.createTestRun).toHaveBeenCalledWith(
+				'wf-1',
+				expect.objectContaining({ evaluationConfigSnapshot: snapshot }),
 			);
 		});
 
@@ -2490,7 +2888,7 @@ describe('TestRunnerService', () => {
 			testRunRepository.createTestRun.mockResolvedValueOnce(mock<TestRun>({ id: 'tr-pin-v' }));
 
 			let capturedWorkflow: { versionId?: string } | undefined;
-			const validateSpy = jest
+			const validateSpy = vi
 				.spyOn(
 					testRunnerService as unknown as {
 						validateWorkflowConfiguration: (wf: { versionId?: string }) => void;
@@ -2505,7 +2903,7 @@ describe('TestRunnerService', () => {
 					throw new TestRunError('EVALUATION_TRIGGER_NOT_FOUND');
 				});
 
-			const { finished } = await testRunnerService.startTestRun(USER as never, 'wf-1', 1, false, {
+			const { finished } = await testRunnerService.startTestRun(USER as never, 'wf-1', 1, {
 				collectionId: 'col-1',
 				workflowVersionId: 'wfv-pinned',
 				evaluationConfigId: 'cfg-1',
@@ -2529,7 +2927,7 @@ describe('TestRunnerService', () => {
 			} as never);
 			testRunRepository.createTestRun.mockResolvedValueOnce(mock<TestRun>({ id: 'tr-no-pin' }));
 
-			const { finished } = await testRunnerService.startTestRun(USER as never, 'wf-1', 1, false);
+			const { finished } = await testRunnerService.startTestRun(USER as never, 'wf-1', 1);
 			await finished.catch(() => undefined);
 
 			expect(workflowHistoryService.findVersion).not.toHaveBeenCalled();
@@ -2558,7 +2956,13 @@ describe('TestRunnerService', () => {
 				publisher,
 				multiMain,
 				concurrencyControlService,
+				buildLicenseMock(),
 				workflowHistoryService,
+				evaluationCollectionRepository,
+				evaluationConfigRepository,
+				workflowCompiler,
+				ownershipService,
+				txRunner,
 			);
 
 			testRunRepository.find.mockResolvedValue([{ id: 'tr-running' } as never]);
@@ -2607,24 +3011,12 @@ describe('TestRunnerService', () => {
 				testRunnerService as unknown as { abortControllers: Map<string, AbortController> }
 			).abortControllers.set('tr-new-local', newRunAbort);
 
-			// Provide a no-op dbManager so the DB-fallback path doesn't throw
-			// on the pre-fix code path that *would* take it for this run.
-			// Without this, the test would fail on a transaction TypeError
-			// before reaching the abort assertions, hiding the actual bug.
-			const dbManager = mock<{ transaction: jest.Mock }>();
-			dbManager.transaction.mockImplementation(async (cb: (trx: unknown) => Promise<void>) => {
-				await cb({});
-			});
-			(testRunRepository as unknown as { manager: typeof dbManager }).manager = dbManager;
-
 			await testRunnerService.cancelCollection('col-new-window');
 
 			expect(newRunAbort.signal.aborted).toBe(true);
 			// Local abort wins — no DB-cancel fallback needed for this run.
-			expect(testRunRepository.markAsCancelled).not.toHaveBeenCalledWith(
-				'tr-new-local',
-				expect.anything(),
-			);
+			expect(txRunner.run).not.toHaveBeenCalled();
+			expect(testRunRepository.markAsCancelledIfActive).not.toHaveBeenCalled();
 		});
 
 		test('falls back to DB cancel for runs not held locally', async () => {
@@ -2635,35 +3027,24 @@ describe('TestRunnerService', () => {
 			(
 				testRunnerService as unknown as { abortControllers: Map<string, AbortController> }
 			).abortControllers.set('tr-mine', new AbortController());
-
-			const trxUpdate = jest.fn().mockResolvedValue({ affected: 1 });
-			const dbManager = mock<{ transaction: jest.Mock }>();
-			dbManager.transaction.mockImplementation(
-				async (cb: (trx: { update: jest.Mock }) => Promise<void>) => {
-					await cb({ update: trxUpdate });
-				},
-			);
-			(testRunRepository as unknown as { manager: typeof dbManager }).manager = dbManager;
+			testRunRepository.markAsCancelledIfActive.mockResolvedValue(true);
 
 			await testRunnerService.cancelCollection('col-2');
 
-			// `tr-foreign` is the run we don't hold locally → fallback fires.
-			// Assert the update is scoped to `id` AND `status: In([...])` so a
-			// run that completed between the initial find and this update is
-			// not clobbered. We don't lock down the exact entity ref — the
-			// shape of the where clause is the contract.
-			expect(trxUpdate).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					id: 'tr-foreign',
-					status: expect.anything(),
-				}),
-				expect.objectContaining({ status: 'cancelled' }),
+			// `tr-foreign` is the run we don't hold locally → fallback fires in
+			// one transaction, and its ctx reaches both repository calls.
+			expect(txRunner.run).toHaveBeenCalledTimes(1);
+			expect(testRunRepository.markAsCancelledIfActive).toHaveBeenCalledWith(
+				'tr-foreign',
+				expect.objectContaining(TRX_CTX),
+			);
+			expect(testCaseExecutionRepository.markAllPendingAsCancelled).toHaveBeenCalledWith(
+				'tr-foreign',
+				expect.objectContaining(TRX_CTX),
 			);
 			// `tr-mine` was held locally → no fallback update should fire.
-			expect(trxUpdate).not.toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({ id: 'tr-mine' }),
+			expect(testRunRepository.markAsCancelledIfActive).not.toHaveBeenCalledWith(
+				'tr-mine',
 				expect.anything(),
 			);
 		});
@@ -2672,70 +3053,629 @@ describe('TestRunnerService', () => {
 			// `activeRuns` is sampled before the requestCancellation loop and
 			// pubsub broadcast. By the time the fallback transaction runs, a
 			// foreign main may have completed (or errored) the run naturally.
-			// The status-scoped update should affect 0 rows in that case, and
-			// the test-case sweep must be skipped — otherwise we'd silently
+			// The status-scoped guard then reports no row flipped, and the
+			// test-case sweep must be skipped — otherwise we'd silently
 			// re-mark a `completed` run as `cancelled` and corrupt the record.
 			testRunRepository.find.mockResolvedValue([{ id: 'tr-just-finished' } as never]);
-
-			const trxUpdate = jest.fn().mockResolvedValue({ affected: 0 }); // race: row no longer 'new'/'running'
-			const dbManager = mock<{ transaction: jest.Mock }>();
-			dbManager.transaction.mockImplementation(
-				async (cb: (trx: { update: jest.Mock }) => Promise<void>) => {
-					await cb({ update: trxUpdate });
-				},
-			);
-			(testRunRepository as unknown as { manager: typeof dbManager }).manager = dbManager;
+			testRunRepository.markAsCancelledIfActive.mockResolvedValue(false);
 
 			await testRunnerService.cancelCollection('col-race');
 
-			// Update was attempted with status filter — the filter is what
-			// makes the in-DB WHERE narrow so the row stays untouched.
-			expect(trxUpdate).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({ id: 'tr-just-finished', status: expect.anything() }),
-				expect.objectContaining({ status: 'cancelled' }),
-			);
-			// Update affected 0 → don't sweep cases. (The sweep has its own
-			// status filter so this is also a redundant check, but it makes
-			// the "winner takes all" intent explicit at the run level.)
-			expect(testCaseExecutionRepository.markAllPendingAsCancelled).not.toHaveBeenCalledWith(
+			expect(testRunRepository.markAsCancelledIfActive).toHaveBeenCalledWith(
 				'tr-just-finished',
 				expect.anything(),
+			);
+			// Guard reported no flip → don't sweep cases. (The sweep has its own
+			// status filter so this is also a redundant check, but it makes
+			// the "winner takes all" intent explicit at the run level.)
+			expect(testCaseExecutionRepository.markAllPendingAsCancelled).not.toHaveBeenCalled();
+		});
+
+		test('sweeps cases only for the runs the guard actually flipped', async () => {
+			testRunRepository.find.mockResolvedValue([
+				{ id: 'tr-still-active' } as never,
+				{ id: 'tr-just-finished' } as never,
+			]);
+			testRunRepository.markAsCancelledIfActive.mockImplementation(
+				async (id) => id === 'tr-still-active',
+			);
+
+			await testRunnerService.cancelCollection('col-mixed');
+
+			expect(testCaseExecutionRepository.markAllPendingAsCancelled).toHaveBeenCalledTimes(1);
+			expect(testCaseExecutionRepository.markAllPendingAsCancelled).toHaveBeenCalledWith(
+				'tr-still-active',
+				expect.objectContaining(TRX_CTX),
 			);
 		});
 	});
 
+	describe('run_type telemetry', () => {
+		const TRIGGER_NODE_NAME = 'Dataset Trigger';
+		const METRICS_NODE_NAME = 'Set Metrics';
+		const USER_OBJ = mock<{ id: string }>({ id: 'user-telem' });
+		const WORKFLOW_ID = 'wf-telem';
+
+		const buildWorkflow = (): IWorkflowBase =>
+			({
+				id: WORKFLOW_ID,
+				name: 'Eval Workflow',
+				active: false,
+				nodes: [
+					{
+						id: 'trigger',
+						name: TRIGGER_NODE_NAME,
+						type: EVALUATION_TRIGGER_NODE_TYPE,
+						typeVersion: 4.7,
+						position: [0, 0] as [number, number],
+						parameters: { source: 'dataTable', dataTableId: 'dt-1' },
+					},
+					{
+						id: 'metrics',
+						name: METRICS_NODE_NAME,
+						type: EVALUATION_NODE_TYPE,
+						typeVersion: 4.7,
+						position: [200, 0] as [number, number],
+						parameters: {
+							operation: 'setMetrics',
+							metric: 'customMetrics',
+							metrics: { assignments: [{ id: '1', name: 'score', value: 1 }] },
+						},
+					},
+				],
+				connections: {},
+				settings: {},
+			}) as unknown as IWorkflowBase;
+
+		const buildDatasetExecution = (rowCount: number): IRun =>
+			({
+				data: {
+					resultData: {
+						runData: {
+							[TRIGGER_NODE_NAME]: [
+								{
+									data: {
+										[NodeConnectionTypes.Main]: [
+											Array.from({ length: rowCount }, (_, i) => ({
+												json: { caseId: i },
+											})),
+										],
+									},
+								},
+							],
+						},
+					},
+				},
+			}) as unknown as IRun;
+
+		const buildCaseExecution = (): IRun =>
+			({
+				data: {
+					resultData: {
+						runData: {
+							[METRICS_NODE_NAME]: [
+								{
+									data: {
+										[NodeConnectionTypes.Main]: [[{ json: { score: 1 } }]],
+									},
+								},
+							],
+						},
+					},
+				},
+			}) as unknown as IRun;
+
+		const setupMocks = (rowCount: number) => {
+			const workflow = buildWorkflow();
+			workflowRepository.findById.mockResolvedValue(workflow as never);
+			concurrencyControlService.throttle.mockResolvedValue(undefined as never);
+			testRunRepository.markAsRunning.mockResolvedValue(undefined as never);
+			testRunRepository.markAsCompleted.mockResolvedValue(undefined as never);
+			testRunRepository.markAsCancelled.mockResolvedValue(undefined as never);
+			testRunRepository.clearInstanceTracking.mockResolvedValue(undefined as never);
+			testRunRepository.isCancellationRequested.mockResolvedValue(false);
+			testCaseExecutionRepository.createTestCaseExecution.mockResolvedValue(undefined as never);
+			testCaseExecutionRepository.markAllPendingAsCancelled.mockResolvedValue(undefined as never);
+			testCaseExecutionRepository.createPendingBatch.mockImplementation(
+				async (_runId, runIndices) =>
+					runIndices.map((_, i) => ({ id: `seeded-case-${i}` }) as never),
+			);
+			testCaseExecutionRepository.tryMarkCaseAsRunning.mockResolvedValue(true);
+			testCaseExecutionRepository.update.mockResolvedValue({ affected: 1 } as never);
+
+			let runCallIndex = 0;
+			workflowRunner.run.mockImplementation(async () => {
+				const id = runCallIndex === 0 ? 'dataset-exec' : `case-exec-${runCallIndex}`;
+				runCallIndex++;
+				return id;
+			});
+			activeExecutions.getPostExecutePromise.mockImplementation(async (executionId) => {
+				if (executionId === 'dataset-exec') return buildDatasetExecution(rowCount);
+				return buildCaseExecution();
+			});
+		};
+
+		test('direct run emits run_type: "direct" in both "User ran test" and "Test run finished" events', async () => {
+			setupMocks(2);
+
+			await testRunnerService.runTest(USER_OBJ as never, WORKFLOW_ID, 1);
+
+			const ranTestCall = telemetry.track.mock.calls.find(([e]) => e === 'User ran test')?.[1] as
+				| Record<string, unknown>
+				| undefined;
+			const finishedCall = telemetry.track.mock.calls.find(
+				([e]) => e === 'Test run finished',
+			)?.[1] as Record<string, unknown> | undefined;
+
+			expect(ranTestCall?.run_type).toBe('direct');
+			expect(finishedCall?.run_type).toBe('direct');
+		});
+
+		test('config run emits run_type: "config" in both telemetry events', async () => {
+			setupMocks(2);
+
+			// Build a workflow that already contains eval nodes so the strip logic fires.
+			const workflowWithEvalNodes: IWorkflowBase = {
+				...buildWorkflow(),
+				nodes: [
+					...buildWorkflow().nodes,
+					// Extra pre-existing trigger the strip should remove
+					{
+						id: 'extra-trigger',
+						name: 'Old Trigger',
+						type: EVALUATION_TRIGGER_NODE_TYPE,
+						typeVersion: 1,
+						position: [400, 0] as [number, number],
+						parameters: {},
+					},
+				],
+			};
+			workflowRepository.findById.mockResolvedValue(workflowWithEvalNodes as never);
+
+			// After stripping, compiler gets a clean workflow and returns one with
+			// its own __eval_trigger and metric nodes.  For this telemetry test we
+			// just return the base clean workflow from the compiler mock.
+			const compiledWorkflow = buildWorkflow();
+			workflowCompiler.compile.mockReturnValue(compiledWorkflow as never);
+
+			const evalConfigId = 'cfg-1';
+			const fakeConfig = { id: evalConfigId, workflowId: WORKFLOW_ID } as never;
+			evaluationConfigRepository.findByIdAndWorkflowId.mockResolvedValue(fakeConfig);
+
+			const { finished } = await testRunnerService.startTestRun(USER_OBJ as never, WORKFLOW_ID, 1, {
+				evaluationConfigId: evalConfigId,
+				compileFromConfig: true,
+			});
+
+			// Wait for the detached executeTestRun to complete
+			await finished.catch(() => undefined);
+
+			const ranTestCall = telemetry.track.mock.calls.find(([e]) => e === 'User ran test')?.[1] as
+				| Record<string, unknown>
+				| undefined;
+			const finishedCall = telemetry.track.mock.calls.find(
+				([e]) => e === 'Test run finished',
+			)?.[1] as Record<string, unknown> | undefined;
+
+			expect(ranTestCall?.run_type).toBe('config');
+			expect(finishedCall?.run_type).toBe('config');
+		});
+	});
+
+	describe('per-case inputs/outputs capture (config-compiled runs)', () => {
+		const TRIGGER_NODE_NAME = 'Dataset Trigger';
+		const METRICS_NODE_NAME = 'Set Metrics';
+		const START_NODE_NAME = 'Start';
+		const END_NODE_NAME = 'Agent';
+		const USER_OBJ = mock<{ id: string }>({ id: 'user-out' });
+		const WORKFLOW_ID = 'wf-out';
+
+		// A config-compiled workflow: eval trigger → end node (the node under
+		// test) → metrics. Crucially it has NO Set Outputs node, which is exactly
+		// the shape the compiler emits and the reason per-case outputs were empty.
+		const buildCompiledWorkflow = (): IWorkflowBase =>
+			({
+				id: WORKFLOW_ID,
+				name: 'Compiled Eval Workflow',
+				active: false,
+				nodes: [
+					{
+						id: 'trigger',
+						name: TRIGGER_NODE_NAME,
+						type: EVALUATION_TRIGGER_NODE_TYPE,
+						typeVersion: 4.7,
+						position: [0, 0] as [number, number],
+						parameters: { source: 'dataTable', dataTableId: 'dt-1' },
+					},
+					{
+						id: 'agent',
+						name: END_NODE_NAME,
+						type: 'n8n-nodes-base.set',
+						typeVersion: 1,
+						position: [200, 0] as [number, number],
+						parameters: {},
+					},
+					{
+						id: 'metrics',
+						name: METRICS_NODE_NAME,
+						type: EVALUATION_NODE_TYPE,
+						typeVersion: 4.7,
+						position: [400, 0] as [number, number],
+						parameters: {
+							operation: 'setMetrics',
+							metric: 'customMetrics',
+							metrics: { assignments: [{ id: '1', name: 'score', value: 1 }] },
+						},
+					},
+				],
+				connections: {},
+				settings: {},
+			}) as unknown as IWorkflowBase;
+
+		const buildDatasetExecution = (): IRun =>
+			({
+				data: {
+					resultData: {
+						runData: {
+							[TRIGGER_NODE_NAME]: [
+								{
+									data: { [NodeConnectionTypes.Main]: [[{ json: { caseId: 0 } }]] },
+								},
+							],
+						},
+					},
+				},
+			}) as unknown as IRun;
+
+		// The per-case execution: the end node produced an answer and the metrics
+		// node produced a score. No Set Outputs node ran.
+		const buildCaseExecution = (): IRun =>
+			({
+				data: {
+					resultData: {
+						runData: {
+							[END_NODE_NAME]: [
+								{
+									data: {
+										[NodeConnectionTypes.Main]: [[{ json: { output: 'The capital is Paris' } }]],
+									},
+								},
+							],
+							[METRICS_NODE_NAME]: [
+								{
+									data: { [NodeConnectionTypes.Main]: [[{ json: { score: 1 } }]] },
+								},
+							],
+						},
+					},
+				},
+			}) as unknown as IRun;
+
+		// Drives a full config-compiled run and returns the success-status patch
+		// persisted for the single case, so each test can assert its field.
+		const runConfigCaseAndGetSuccessPatch = async (): Promise<Record<string, unknown>> => {
+			const compiled = buildCompiledWorkflow();
+			workflowRepository.findById.mockResolvedValue(compiled as never);
+			workflowCompiler.compile.mockReturnValue(compiled as never);
+			concurrencyControlService.throttle.mockResolvedValue(undefined as never);
+			testRunRepository.markAsRunning.mockResolvedValue(undefined as never);
+			testRunRepository.markAsCompleted.mockResolvedValue(undefined as never);
+			testRunRepository.clearInstanceTracking.mockResolvedValue(undefined as never);
+			testRunRepository.isCancellationRequested.mockResolvedValue(false);
+			testCaseExecutionRepository.createPendingBatch.mockImplementation(
+				async (_runId, runIndices) =>
+					runIndices.map((_, i) => ({ id: `seeded-case-${i}` }) as never),
+			);
+			testCaseExecutionRepository.tryMarkCaseAsRunning.mockResolvedValue(true);
+			testCaseExecutionRepository.update.mockResolvedValue({ affected: 1 } as never);
+
+			let runCallIndex = 0;
+			workflowRunner.run.mockImplementation(async () =>
+				runCallIndex++ === 0 ? 'dataset-exec' : 'case-exec',
+			);
+			activeExecutions.getPostExecutePromise.mockImplementation(async (id) =>
+				id === 'dataset-exec' ? buildDatasetExecution() : buildCaseExecution(),
+			);
+
+			const snapshot = {
+				id: 'cfg-1',
+				workflowId: WORKFLOW_ID,
+				startNodeName: START_NODE_NAME,
+				endNodeName: END_NODE_NAME,
+			} as never;
+
+			const { finished } = await testRunnerService.startTestRun(USER_OBJ as never, WORKFLOW_ID, 1, {
+				evaluationConfigId: 'cfg-1',
+				evaluationConfigSnapshot: snapshot,
+				compileFromConfig: true,
+			});
+			await finished.catch(() => undefined);
+
+			const successUpdate = testCaseExecutionRepository.update.mock.calls.find(
+				([, patch]) => (patch as { status?: string }).status === 'success',
+			);
+			expect(successUpdate).toBeDefined();
+			return successUpdate?.[1] as Record<string, unknown>;
+		};
+
+		it('persists the end-node output as per-case outputs when there is no Set Outputs node', async () => {
+			const patch = await runConfigCaseAndGetSuccessPatch();
+			expect(patch.outputs).toEqual({ output: 'The capital is Paris' });
+		});
+
+		it('persists the dataset row as per-case inputs when there is no Set Inputs node', async () => {
+			const patch = await runConfigCaseAndGetSuccessPatch();
+			// The dataset row pinned to the eval trigger (would be {} without the fix).
+			expect(patch.inputs).toEqual({ caseId: 0 });
+		});
+	});
+
+	describe('rowIndices - subset execution', () => {
+		const TRIGGER_NODE_NAME = 'Dataset Trigger';
+		const METRICS_NODE_NAME = 'Set Metrics';
+		const USER = mock<{ id: string }>({ id: 'user-1' });
+		const WORKFLOW_ID = 'wf-1';
+
+		const buildWorkflow = (): IWorkflowBase =>
+			({
+				id: WORKFLOW_ID,
+				name: 'Eval Workflow',
+				active: false,
+				nodes: [
+					{
+						id: 'trigger',
+						name: TRIGGER_NODE_NAME,
+						type: EVALUATION_TRIGGER_NODE_TYPE,
+						typeVersion: 4.7,
+						position: [0, 0] as [number, number],
+						parameters: { source: 'dataTable', dataTableId: 'dt-1' },
+					},
+					{
+						id: 'metrics',
+						name: METRICS_NODE_NAME,
+						type: EVALUATION_NODE_TYPE,
+						typeVersion: 4.7,
+						position: [200, 0] as [number, number],
+						parameters: {
+							operation: 'setMetrics',
+							metric: 'customMetrics',
+							metrics: { assignments: [{ id: '1', name: 'score', value: 1 }] },
+						},
+					},
+				],
+				connections: {},
+				settings: {},
+			}) as unknown as IWorkflowBase;
+
+		const buildDatasetExecution = (rowCount: number): IRun =>
+			({
+				data: {
+					resultData: {
+						runData: {
+							[TRIGGER_NODE_NAME]: [
+								{
+									data: {
+										[NodeConnectionTypes.Main]: [
+											Array.from({ length: rowCount }, (_, i) => ({
+												json: { caseId: i },
+											})),
+										],
+									},
+								},
+							],
+						},
+					},
+				},
+			}) as unknown as IRun;
+
+		const buildCaseExecution = (score: number): IRun =>
+			({
+				data: {
+					resultData: {
+						runData: {
+							[METRICS_NODE_NAME]: [
+								{
+									data: {
+										[NodeConnectionTypes.Main]: [[{ json: { score } }]],
+									},
+								},
+							],
+						},
+					},
+				},
+			}) as unknown as IRun;
+
+		// Wires all standard mocks for a rowIndices test. Returns a capture of
+		// which runIndices were passed to createPendingBatch so the test can
+		// assert the correct dataset indices were seeded.
+		const setupRowIndicesMocks = (datasetSize: number) => {
+			const workflow = buildWorkflow();
+			workflowRepository.findById.mockResolvedValue(workflow as never);
+			concurrencyControlService.throttle.mockResolvedValue(undefined as never);
+			testRunRepository.markAsRunning.mockResolvedValue(undefined as never);
+			testRunRepository.markAsCompleted.mockResolvedValue(undefined as never);
+			testRunRepository.markAsCancelled.mockResolvedValue(undefined as never);
+			testRunRepository.clearInstanceTracking.mockResolvedValue(undefined as never);
+			testRunRepository.isCancellationRequested.mockResolvedValue(false);
+			testCaseExecutionRepository.createTestCaseExecution.mockResolvedValue(undefined as never);
+			testCaseExecutionRepository.markAllPendingAsCancelled.mockResolvedValue(undefined as never);
+
+			const capturedRunIndices: number[][] = [];
+			const capturedInputs: unknown[][] = [];
+			testCaseExecutionRepository.createPendingBatch.mockImplementation(async (_runId, cases) => {
+				capturedRunIndices.push(cases.map((c) => c.runIndex));
+				capturedInputs.push(cases.map((c) => c.inputs));
+				return cases.map((_, i) => ({ id: `seeded-case-${i}` }) as never);
+			});
+			testCaseExecutionRepository.tryMarkCaseAsRunning.mockResolvedValue(true);
+			testCaseExecutionRepository.update.mockResolvedValue({ affected: 1 } as never);
+
+			let runCallIndex = 0;
+			workflowRunner.run.mockImplementation(async () => {
+				const id = runCallIndex === 0 ? 'dataset-exec' : `case-exec-${runCallIndex}`;
+				runCallIndex++;
+				return id;
+			});
+			activeExecutions.getPostExecutePromise.mockImplementation(async (executionId) => {
+				if (executionId === 'dataset-exec') return buildDatasetExecution(datasetSize);
+				return buildCaseExecution(1);
+			});
+
+			return { capturedRunIndices, capturedInputs };
+		};
+
+		test('with no rowIndices, all rows run and createPendingBatch receives sequential indices', async () => {
+			const { capturedRunIndices, capturedInputs } = setupRowIndicesMocks(5);
+
+			await testRunnerService.runTest(USER as never, WORKFLOW_ID, 1);
+
+			// All 5 rows should have run (1 dataset trigger + 5 cases).
+			expect(workflowRunner.run).toHaveBeenCalledTimes(6);
+			// createPendingBatch should have been called with [0, 1, 2, 3, 4].
+			expect(capturedRunIndices[0]).toEqual([0, 1, 2, 3, 4]);
+			// Each pending row is seeded with its dataset-row input up front, so the
+			// compare view can show it while the case is still pending.
+			expect(capturedInputs[0]).toEqual([
+				{ caseId: 0 },
+				{ caseId: 1 },
+				{ caseId: 2 },
+				{ caseId: 3 },
+				{ caseId: 4 },
+			]);
+			expect(testRunRepository.markAsCompleted).toHaveBeenCalledTimes(1);
+		});
+
+		test('with rowIndices: [7], only dataset row 7 runs and its runIndex equals 7', async () => {
+			// Dataset has 10 rows (indices 0–9). We only want row 7.
+			const { capturedRunIndices, capturedInputs } = setupRowIndicesMocks(10);
+			testRunRepository.createTestRun.mockResolvedValue(mock<TestRun>({ id: 'tr-subset' }));
+
+			await testRunnerService
+				.startTestRun(USER as never, WORKFLOW_ID, 1, {
+					rowIndices: [7],
+				})
+				.then(async ({ finished }) => await finished);
+
+			// Only 1 case run (+ 1 dataset trigger).
+			expect(workflowRunner.run).toHaveBeenCalledTimes(2);
+			// The pending batch must be seeded with exactly index 7 — not 0.
+			expect(capturedRunIndices[0]).toEqual([7]);
+			// ...and its seeded input must be dataset row 7, not row 0 — proving the
+			// position→dataset-index mapping carries through to the seeded input.
+			expect(capturedInputs[0]).toEqual([{ caseId: 7 }]);
+			expect(testRunRepository.markAsCompleted).toHaveBeenCalledTimes(1);
+		});
+
+		test('with rowIndices: [2, 5], only those two rows run with correct runIndex values', async () => {
+			const { capturedRunIndices } = setupRowIndicesMocks(8);
+			testRunRepository.createTestRun.mockResolvedValue(mock<TestRun>({ id: 'tr-two-rows' }));
+
+			await testRunnerService
+				.startTestRun(USER as never, WORKFLOW_ID, 1, {
+					rowIndices: [2, 5],
+				})
+				.then(async ({ finished }) => await finished);
+
+			// 2 cases + 1 dataset trigger.
+			expect(workflowRunner.run).toHaveBeenCalledTimes(3);
+			expect(capturedRunIndices[0]).toEqual([2, 5]);
+			expect(testRunRepository.markAsCompleted).toHaveBeenCalledTimes(1);
+		});
+
+		test('out-of-range indices are silently dropped', async () => {
+			// Dataset has 3 rows; indices 1, 99 and -1 are passed. Only 1 is valid.
+			const { capturedRunIndices } = setupRowIndicesMocks(3);
+			testRunRepository.createTestRun.mockResolvedValue(mock<TestRun>({ id: 'tr-oor' }));
+
+			await testRunnerService
+				.startTestRun(USER as never, WORKFLOW_ID, 1, {
+					rowIndices: [1, 99],
+				})
+				.then(async ({ finished }) => await finished);
+
+			// Only row 1 is valid; 99 is out of range.
+			expect(workflowRunner.run).toHaveBeenCalledTimes(2);
+			expect(capturedRunIndices[0]).toEqual([1]);
+		});
+
+		test('empty rowIndices runs all rows (same as omitting rowIndices)', async () => {
+			const { capturedRunIndices } = setupRowIndicesMocks(3);
+			testRunRepository.createTestRun.mockResolvedValue(mock<TestRun>({ id: 'tr-empty-indices' }));
+
+			await testRunnerService
+				.startTestRun(USER as never, WORKFLOW_ID, 1, {
+					rowIndices: [],
+				})
+				.then(async ({ finished }) => await finished);
+
+			// All 3 rows should run.
+			expect(workflowRunner.run).toHaveBeenCalledTimes(4);
+			expect(capturedRunIndices[0]).toEqual([0, 1, 2]);
+		});
+
+		test('telemetry test_case_count reflects the subset count, not the total dataset size', async () => {
+			setupRowIndicesMocks(10);
+			testRunRepository.createTestRun.mockResolvedValue(mock<TestRun>({ id: 'tr-telem-subset' }));
+
+			await testRunnerService
+				.startTestRun(USER as never, WORKFLOW_ID, 1, {
+					rowIndices: [0, 3, 9],
+				})
+				.then(async ({ finished }) => await finished);
+
+			const payload = telemetry.track.mock.calls.find(
+				([e]) => e === 'Test run finished',
+			)?.[1] as Record<string, unknown>;
+			// Only 3 of the 10 dataset rows were run.
+			expect(payload.test_case_count).toBe(3);
+		});
+	});
+
 	describe('cancelTestRun', () => {
+		test('falls back to a DB cancel in one transaction when the run is not held locally', async () => {
+			// No abort controller registered → `cancelTestRunLocally` returns
+			// false → fallback path fires.
+			testRunRepository.markAsCancelledIfActive.mockResolvedValue(true);
+
+			await testRunnerService.cancelTestRun('tr-foreign');
+
+			expect(testRunRepository.requestCancellation).toHaveBeenCalledWith('tr-foreign');
+			expect(txRunner.run).toHaveBeenCalledTimes(1);
+			expect(testRunRepository.markAsCancelledIfActive).toHaveBeenCalledWith(
+				'tr-foreign',
+				expect.objectContaining(TRX_CTX),
+			);
+			expect(testCaseExecutionRepository.markAllPendingAsCancelled).toHaveBeenCalledWith(
+				'tr-foreign',
+				expect.objectContaining(TRX_CTX),
+			);
+		});
+
 		test('fallback update does not clobber a run that completed between requestCancellation and update', async () => {
 			// Mirrors the collection-level race: between `requestCancellation`
 			// (the DB-flag pass) and this fallback update, a foreign main can
-			// finish the run naturally. The update must be scoped by status
-			// so the terminal state wins.
-			// No abort controller registered → `cancelTestRunLocally` returns
-			// false → fallback path fires.
-			const trxUpdate = jest.fn().mockResolvedValue({ affected: 0 });
-			const dbManager = mock<{ transaction: jest.Mock }>();
-			dbManager.transaction.mockImplementation(
-				async (cb: (trx: { update: jest.Mock }) => Promise<void>) => {
-					await cb({ update: trxUpdate });
-				},
-			);
-			(testRunRepository as unknown as { manager: typeof dbManager }).manager = dbManager;
+			// finish the run naturally. The status-scoped guard reports no
+			// flip, so the terminal state wins and no cases are swept.
+			testRunRepository.markAsCancelledIfActive.mockResolvedValue(false);
 
 			await testRunnerService.cancelTestRun('tr-just-finished');
 
-			expect(trxUpdate).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					id: 'tr-just-finished',
-					status: expect.anything(),
-				}),
-				expect.objectContaining({ status: 'cancelled' }),
-			);
-			expect(testCaseExecutionRepository.markAllPendingAsCancelled).not.toHaveBeenCalledWith(
+			expect(testRunRepository.markAsCancelledIfActive).toHaveBeenCalledWith(
 				'tr-just-finished',
 				expect.anything(),
 			);
+			expect(testCaseExecutionRepository.markAllPendingAsCancelled).not.toHaveBeenCalled();
+		});
+
+		test('skips the DB fallback when the run is held locally', async () => {
+			(
+				testRunnerService as unknown as { abortControllers: Map<string, AbortController> }
+			).abortControllers.set('tr-mine', new AbortController());
+
+			await testRunnerService.cancelTestRun('tr-mine');
+
+			expect(txRunner.run).not.toHaveBeenCalled();
+			expect(testRunRepository.markAsCancelledIfActive).not.toHaveBeenCalled();
 		});
 	});
 });

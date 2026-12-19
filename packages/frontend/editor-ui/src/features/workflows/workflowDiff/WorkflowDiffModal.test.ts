@@ -29,7 +29,7 @@ const mockRouterBack = vi.fn();
 const mockRouterReplace = vi.fn();
 const mockShowError = vi.fn();
 
-vi.mock('@/app/composables/useToast', () => ({
+vi.mock('@n8n/composables/useToast', () => ({
 	useToast: vi.fn(() => ({
 		showError: mockShowError,
 	})),
@@ -55,6 +55,18 @@ vi.mock('@/features/workflows/workflowDiff/useViewportSync', () => ({
 		selectedDetailId: ref(undefined),
 		triggerNodeClick: vi.fn(),
 	}),
+}));
+
+vi.mock('@/features/workflows/canvas/canvas.utils', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@/features/workflows/canvas/canvas.utils')>()),
+	injectCanvasRenderData: vi.fn(() => ({
+		value: {
+			nodeInputsByNodeId: new Map(),
+			nodeOutputsByNodeId: new Map(),
+			pinnedDataByNodeName: {},
+			executionIssuesByNodeName: new Map(),
+		},
+	})),
 }));
 
 vi.mock('@/features/workflows/workflowDiff/useWorkflowDiff', () => ({
@@ -106,13 +118,8 @@ const mockWorkflow = createTestWorkflow({
 const renderModal = createComponentRenderer(WorkflowDiffModal, {
 	global: {
 		stubs: {
-			Modal: {
-				template: `
-					<div>
-						<slot name="header" v-bind="{ closeDialog: () => {} }" />
-						<slot name="content" />
-					</div>
-				`,
+			Dialog: {
+				template: '<div role="dialog"><slot /></div>',
 			},
 		},
 	},
@@ -186,11 +193,9 @@ describe('WorkflowDiffModal', () => {
 			},
 		});
 
-		// Component should render with correct modal name and structure
-		const modal = container.querySelector('[name="workflowDiff"]');
+		const modal = container.querySelector('[role="dialog"]');
 		expect(modal).toBeInTheDocument();
-		expect(modal?.getAttribute('width')).toBe('100%');
-		expect(modal?.getAttribute('height')).toBe('100%');
+		expect(modal?.getAttribute('size')).toBe('cover');
 	});
 
 	it('should display changes button', async () => {

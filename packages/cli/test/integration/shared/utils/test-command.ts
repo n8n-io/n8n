@@ -1,8 +1,10 @@
 import { testDb, mockInstance } from '@n8n/backend-test-utils';
+import { GlobalConfig } from '@n8n/config';
 import { CommandMetadata, type CommandClass } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import argvParser from 'yargs-parser';
 
+import { KeyManagerService } from '@/encryption/key-manager.service';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { TelemetryEventRelay } from '@/events/relays/telemetry.event-relay';
 
@@ -10,22 +12,28 @@ mockInstance(MessageEventBus);
 
 export const setupTestCommand = <T extends CommandClass>(Command: T) => {
 	// mock SIGINT/SIGTERM registration
-	process.once = jest.fn();
-	process.exit = jest.fn() as never;
+	process.once = vi.fn();
+	process.exit = vi.fn() as never;
 
 	beforeAll(async () => {
+		// `BaseCommand.init()` starts the PostHog client when diagnostics are on. Keep it off
+		// so a command test reads feature flags from `featureFlags.override` only.
+		Container.get(GlobalConfig).diagnostics.enabled = false;
 		await testDb.init();
+		// A command's base init wires the real key manager, which needs an active
+		// data-encryption key. Seed it here as production does at startup.
+		await Container.get(KeyManagerService).bootstrapGcmKey();
 	});
 
 	beforeEach(() => {
-		jest.clearAllMocks();
+		vi.clearAllMocks();
 		mockInstance(TelemetryEventRelay);
 	});
 
 	afterAll(async () => {
 		await testDb.terminate();
 
-		jest.restoreAllMocks();
+		vi.restoreAllMocks();
 	});
 
 	const run = async (argv: string[] = []) => {

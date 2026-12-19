@@ -4,9 +4,44 @@ import CollectionParameterLegacy, { type Props } from './CollectionParameterLega
 import { STORES } from '@n8n/stores';
 import { createTestingPinia } from '@pinia/testing';
 import userEvent from '@testing-library/user-event';
+import { within } from '@testing-library/vue';
 import { setActivePinia } from 'pinia';
 import { nextTick } from 'vue';
 import { flushPromises } from '@vue/test-utils';
+import { NodeVersionNewParameterKey } from '@/app/constants';
+
+// Instantiates a store that derives the workflow id from the route. These tests run
+// without a router, so resolve the id directly.
+vi.mock('@/app/composables/useWorkflowId', async () => {
+	const { computed } = await import('vue');
+	return {
+		useWorkflowId: () => computed(() => ''),
+		useRouteWorkflowId: () => computed(() => ''),
+	};
+});
+
+// Controllable active node + gateway lookups so the AI Gateway hiding path can be
+// exercised. Defaults match the no-active-node behaviour the other tests rely on.
+let mockActiveNode: unknown = null;
+const mockIsNodePropertyHidden = vi.fn((_node: unknown, _param: string) => false);
+
+vi.mock('@/features/ndv/shared/ndv.store', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@/features/ndv/shared/ndv.store')>();
+	return {
+		...actual,
+		injectNDVStore: () => ({
+			value: {
+				get activeNode() {
+					return mockActiveNode;
+				},
+			},
+		}),
+	};
+});
+
+vi.mock('@/app/stores/aiGateway.store', () => ({
+	useAiGatewayStore: () => ({ isNodePropertyHidden: mockIsNodePropertyHidden }),
+}));
 
 describe('CollectionParameterLegacy.vue', () => {
 	const pinia = createTestingPinia({
@@ -157,6 +192,21 @@ describe('CollectionParameterLegacy.vue', () => {
 			expect(options.length).toBe(2);
 			expect(options[0]).toHaveTextContent('Currency');
 			expect(options[1]).toHaveTextContent('Value');
+		});
+
+		it('shows the new tag only in the option that the node version added', () => {
+			const { getAllByTestId } = renderComponent({
+				global: {
+					provide: {
+						[NodeVersionNewParameterKey as symbol]: (path: string) =>
+							path === 'parameters.additionalFields.currency',
+					},
+				},
+			});
+
+			const [currency, value] = getAllByTestId('collection-parameter-option');
+			expect(within(currency).getByTestId('parameter-new-tag')).toBeInTheDocument();
+			expect(within(value).queryByTestId('parameter-new-tag')).not.toBeInTheDocument();
 		});
 
 		it('emits valueChanged event when selecting an option', async () => {
@@ -491,6 +541,72 @@ describe('CollectionParameterLegacy.vue', () => {
 			await flushPromises();
 
 			expect(container).toBeInTheDocument();
+		});
+	});
+
+	describe('AI Gateway hidden properties', () => {
+		afterEach(() => {
+			mockActiveNode = null;
+			mockIsNodePropertyHidden.mockReset();
+			mockIsNodePropertyHidden.mockReturnValue(false);
+		});
+
+		it('removes properties the store reports as hidden', async () => {
+			mockIsNodePropertyHidden.mockImplementation((_node, param) => param === 'value');
+
+			const { getAllByTestId } = renderComponent();
+			await flushPromises();
+
+			const options = getAllByTestId('collection-parameter-option');
+			expect(options).toHaveLength(1);
+			expect(options[0]).toHaveTextContent('Currency');
+		});
+
+		it('keeps properties the store does not hide', async () => {
+			mockIsNodePropertyHidden.mockReturnValue(false);
+
+			const { getAllByTestId } = renderComponent();
+			await flushPromises();
+
+			expect(getAllByTestId('collection-parameter-option')).toHaveLength(2);
+		});
+
+		it('removes hidden collection-type options', async () => {
+			mockIsNodePropertyHidden.mockImplementation((_node, param) => param === 'nestedCollection');
+
+			const { getAllByTestId } = renderComponent({
+				props: {
+					...baseProps,
+					parameter: {
+						...baseProps.parameter,
+						options: [
+							{
+								displayName: 'Currency',
+								name: 'currency',
+								type: 'string',
+								default: 'USD',
+							},
+							{
+								name: 'nestedCollection',
+								displayName: 'Nested Collection',
+								values: [
+									{
+										displayName: 'Field 1',
+										name: 'field1',
+										type: 'string',
+										default: '',
+									},
+								],
+							},
+						],
+					},
+				},
+			});
+			await flushPromises();
+
+			const options = getAllByTestId('collection-parameter-option');
+			expect(options).toHaveLength(1);
+			expect(options[0]).toHaveTextContent('Currency');
 		});
 	});
 

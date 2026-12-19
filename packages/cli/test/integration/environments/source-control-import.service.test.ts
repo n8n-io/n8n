@@ -1,4 +1,6 @@
 import type { SourceControlledFile } from '@n8n/api-types';
+import { LicenseState } from '@n8n/backend-common';
+import { ProjectMutationHooksProxy } from '@n8n/backend-services';
 import {
 	createTeamProject,
 	getPersonalProject,
@@ -7,50 +9,93 @@ import {
 	randomCredentialPayload,
 	setActiveVersion,
 	testDb,
+	testModules,
 	mockInstance,
 } from '@n8n/backend-test-utils';
 import {
 	type CredentialsEntity,
 	CredentialsRepository,
+	DataSource,
 	type Folder,
+	generateNanoId,
 	type Project,
 	type TagEntity,
 	TagRepository,
+	type Person,
 	type User,
+	VariablesRepository,
 	type WorkflowEntity,
 	WorkflowRepository,
 	WorkflowTagMappingRepository,
 	WorkflowHistoryRepository,
+	WorkflowDependency,
+	WorkflowDependencyRepository,
 } from '@n8n/db';
 import {
 	FolderRepository,
+	PersonRepository,
+	ProjectRelationRepository,
 	ProjectRepository,
 	SharedCredentialsRepository,
 	SharedWorkflowRepository,
 	UserRepository,
+	WorkflowPublishedVersionRepository,
 } from '@n8n/db';
+import type { NodesConfig } from '@n8n/config';
 import { Container } from '@n8n/di';
 import * as fastGlob from 'fast-glob';
-import { mock } from 'jest-mock-extended';
 import { Cipher } from 'n8n-core';
 import type { InstanceSettings } from 'n8n-core';
 import * as utils from 'n8n-workflow';
-import { nanoid } from 'nanoid';
-import fsp from 'node:fs/promises';
+import { NodeConnectionTypes, type INode, type INodeType } from 'n8n-workflow';
+import { readFile } from 'node:fs/promises';
+import type { Mock, Mocked } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
-import { SourceControlImportService } from '@/modules/source-control.ee/source-control-import.service.ee';
-import { SourceControlContextFactory } from '@/modules/source-control.ee/source-control-context.factory';
-import { SourceControlScopedService } from '@/modules/source-control.ee/source-control-scoped.service';
-import type { ExportableCredential } from '@/modules/source-control.ee/types/exportable-credential';
+import { CredentialsService } from '@/credentials/credentials.service';
+import { DeprecatedNodesError } from '@/errors/response-errors/deprecated-nodes.error';
 import type { IWorkflowToImport } from '@/interfaces';
+import { SourceControlContextFactory } from '@/modules/source-control.ee/source-control-context.factory';
+import { SourceControlImportService } from '@/modules/source-control.ee/source-control-import.service.ee';
+import { SourceControlScopedService } from '@/modules/source-control.ee/source-control-scoped.service';
+import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import type { ExportableCredential } from '@/modules/source-control.ee/types/exportable-credential';
+import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
+import type { NodeTypes } from '@/node-types';
+import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
+import { ProjectService } from '@/services/project.service.ee';
+import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
+import { WorkflowPublicationNotifier } from '@/workflows/publication/workflow-publication-notifier';
+import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowHistoryService } from '@/workflows/workflow-history/workflow-history.service';
+import { WorkflowService } from '@/workflows/workflow.service';
+import { createAgent } from '@test-integration/db/agents';
 import { createFolder } from '@test-integration/db/folders';
 import { assignTagToWorkflow, createTag } from '@test-integration/db/tags';
+import { createVariable } from '@test-integration/db/variables';
+import { LicenseMocker } from '@test-integration/license';
+import { retryUntil } from '@test-integration/retry-until';
+import { initNodeTypes } from '@test-integration/utils';
+import { loadNodesFromDist } from '@test-integration/utils/node-types-data';
 
-import { createCredentials, saveCredential } from '../shared/db/credentials';
+import {
+	createCredentials,
+	saveCredential,
+	shareCredentialWithProjects,
+} from '../shared/db/credentials';
 import { createAdmin, createMember, createOwner, getGlobalOwner } from '../shared/db/users';
 
-jest.mock('fast-glob');
+vi.mock('fast-glob');
+
+// `readFile` must be mocked at the module level: the service imports it as a named binding
+// (`import { readFile } from 'node:fs/promises'`), which `vi.spyOn` on a default/namespace import
+// can't intercept under Vitest. Keep the other fs/promises exports real.
+vi.mock('node:fs/promises', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('node:fs/promises')>();
+	const readFile = vi.fn(actual.readFile);
+	return { ...actual, readFile, default: { ...actual, readFile } };
+});
 
 describe('SourceControlImportService', () => {
 	let credentialsRepository: CredentialsRepository;
@@ -59,6 +104,7 @@ describe('SourceControlImportService', () => {
 	let sharedWorkflowRepository: SharedWorkflowRepository;
 	let userRepository: UserRepository;
 	let folderRepository: FolderRepository;
+	let variablesRepository: VariablesRepository;
 	let service: SourceControlImportService;
 	let workflowRepository: WorkflowRepository;
 	let tagRepository: TagRepository;
@@ -67,12 +113,21 @@ describe('SourceControlImportService', () => {
 	let workflowHistoryService: WorkflowHistoryService;
 	let sourceControlContextFactory: SourceControlContextFactory;
 	let sourceControlScopedService: SourceControlScopedService;
+	let mockPolicyEnforcementService: Mocked<PolicyEnforcementService>;
 
 	const cipher = mockInstance(Cipher);
+	// Keep the publication outbox from draining in the background after a test publishes.
+	mockInstance(WorkflowPublicationNotifier);
 	const mockFileData = new Map<string, string>();
 
 	beforeAll(async () => {
+		await testModules.loadModules(['agents']);
 		await testDb.init();
+
+		const licenseMocker = new LicenseMocker();
+		licenseMocker.mockLicenseState(Container.get(LicenseState));
+		licenseMocker.setDefaults({ quotas: { 'quota:maxTeamProjects': -1 } });
+		licenseMocker.reset();
 
 		credentialsRepository = Container.get(CredentialsRepository);
 		projectRepository = Container.get(ProjectRepository);
@@ -80,6 +135,7 @@ describe('SourceControlImportService', () => {
 		sharedWorkflowRepository = Container.get(SharedWorkflowRepository);
 		userRepository = Container.get(UserRepository);
 		folderRepository = Container.get(FolderRepository);
+		variablesRepository = Container.get(VariablesRepository);
 		workflowRepository = Container.get(WorkflowRepository);
 		tagRepository = Container.get(TagRepository);
 		workflowTagMappingRepository = Container.get(WorkflowTagMappingRepository);
@@ -87,7 +143,31 @@ describe('SourceControlImportService', () => {
 		workflowHistoryService = Container.get(WorkflowHistoryService);
 		sourceControlContextFactory = Container.get(SourceControlContextFactory);
 		sourceControlScopedService = Container.get(SourceControlScopedService);
-		service = new SourceControlImportService(
+		mockPolicyEnforcementService = mock<PolicyEnforcementService>();
+		mockPolicyEnforcementService.hasChecksFor.mockReturnValue(true);
+		// The repository verifies the token, so it has to be a real one. With no backend
+		// registered the real service clears everything, which is what a default pull does.
+		mockPolicyEnforcementService.enforceContentImport.mockImplementation(
+			async (context, actor) =>
+				await Container.get(PolicyEnforcementService).enforceContentImport(context, actor),
+		);
+		service = createService(mock());
+	});
+
+	const createService = (
+		credentialsService: CredentialsService,
+		workflowService: WorkflowService = mock(),
+	) => {
+		const nodeTypes = mock<NodeTypes>();
+		nodeTypes.getByNameAndVersion.mockImplementation((type) =>
+			Object.assign(mock<INodeType>(), {
+				description: {
+					deprecated: type === 'n8n-nodes-base.function' ? true : undefined,
+					properties: [{ displayName: 'Code', name: 'functionCode', type: 'string', default: '' }],
+				},
+			}),
+		);
+		return new SourceControlImportService(
 			mock(),
 			mock(),
 			mock(),
@@ -98,11 +178,12 @@ describe('SourceControlImportService', () => {
 			sharedWorkflowRepository,
 			sharedCredentialsRepository,
 			userRepository,
-			mock(),
+			Container.get(PersonRepository),
+			variablesRepository,
 			workflowRepository,
 			workflowTagMappingRepository,
-			mock(),
-			mock(),
+			workflowService,
+			credentialsService,
 			mock(),
 			folderRepository,
 			mock<InstanceSettings>({ n8nFolder: '/some-path' }),
@@ -113,8 +194,24 @@ describe('SourceControlImportService', () => {
 			mock(),
 			mock(),
 			mock(), // redactionEnforcementService
+			mockPolicyEnforcementService,
+			mock(), // dataTableSizeValidator
+			Container.get(WorkflowPublishedVersionRepository),
+			mock(), // executionPersistence
+			mock(), // workflowPublishGuard
+			mock(), // workflowMutationHooks
+			Container.get(WorkflowFinderService),
+			new DeprecatedNodesValidationService(
+				mock(),
+				mock<NodesConfig>({ blockDeprecated: true }),
+				nodeTypes,
+			),
+			Container.get(WorkflowIndexService),
+			Container.get(ProjectMutationHooksProxy),
+			Container.get(ProjectService),
+			mock(), // ownershipService
 		);
-	});
+	};
 
 	afterEach(async () => {
 		await testDb.truncate([
@@ -126,9 +223,10 @@ describe('SourceControlImportService', () => {
 			'WorkflowEntity',
 			'CredentialsEntity',
 			'TagEntity',
+			'Variables',
 		]);
 
-		jest.restoreAllMocks();
+		vi.restoreAllMocks();
 	});
 
 	afterAll(async () => {
@@ -191,13 +289,13 @@ describe('SourceControlImportService', () => {
 			},
 		};
 
-		const globMock = fastGlob.default as unknown as jest.Mock<Promise<string[]>, string[]>;
-		const fsReadFile = jest.spyOn(fsp, 'readFile');
+		const globMock = fastGlob.default as unknown as Mock<(...args: string[]) => Promise<string[]>>;
+		const fsReadFile = vi.mocked(readFile);
 
-		let globalAdmin: User;
-		let globalOwner: User;
-		let globalMember: User;
-		let teamAdmin: User;
+		let globalAdmin: Person;
+		let globalOwner: Person;
+		let globalMember: Person;
+		let teamAdmin: Person;
 		let team1: Project;
 
 		beforeEach(async () => {
@@ -321,8 +419,8 @@ describe('SourceControlImportService', () => {
 
 	describe('getLocalVersionIdsFromDb()', () => {
 		let instanceOwner: User;
-		let projectAdmin: User;
-		let projectMember: User;
+		let projectAdmin: Person;
+		let projectMember: Person;
 		let teamProjectA: Project;
 		let teamProjectB: Project;
 		let teamAWorkflows: WorkflowEntity[];
@@ -345,35 +443,35 @@ describe('SourceControlImportService', () => {
 			await linkUserToProject(projectAdmin, teamProjectB, 'project:editor');
 			await linkUserToProject(projectMember, teamProjectB, 'project:editor');
 
-			teamAWorkflows = await Promise.all([
+			teamAWorkflows = [
 				await createWorkflowWithHistory({}, teamProjectA),
 				await createWorkflowWithHistory({}, teamProjectA),
 				await createWorkflowWithHistory({}, teamProjectA),
-			]);
+			];
 
-			teamBWorkflows = await Promise.all([
+			teamBWorkflows = [
 				await createWorkflowWithHistory({}, teamProjectB),
 				await createWorkflowWithHistory({}, teamProjectB),
 				await createWorkflowWithHistory({}, teamProjectB),
-			]);
+			];
 
-			instanceOwnerWorkflows = await Promise.all([
+			instanceOwnerWorkflows = [
 				await createWorkflowWithHistory({}, instanceOwner),
 				await createWorkflowWithHistory({}, instanceOwner),
 				await createWorkflowWithHistory({}, instanceOwner),
-			]);
+			];
 
-			projectAdminWorkflows = await Promise.all([
+			projectAdminWorkflows = [
 				await createWorkflowWithHistory({}, projectAdmin),
 				await createWorkflowWithHistory({}, projectAdmin),
 				await createWorkflowWithHistory({}, projectAdmin),
-			]);
+			];
 
-			projectMemberWorkflows = await Promise.all([
+			projectMemberWorkflows = [
 				await createWorkflowWithHistory({}, projectMember),
 				await createWorkflowWithHistory({}, projectMember),
 				await createWorkflowWithHistory({}, projectMember),
-			]);
+			];
 		});
 
 		describe('if user is an instance owner', () => {
@@ -468,13 +566,13 @@ describe('SourceControlImportService', () => {
 			},
 		};
 
-		const globMock = fastGlob.default as unknown as jest.Mock<Promise<string[]>, string[]>;
-		const fsReadFile = jest.spyOn(fsp, 'readFile');
+		const globMock = fastGlob.default as unknown as Mock<(...args: string[]) => Promise<string[]>>;
+		const fsReadFile = vi.mocked(readFile);
 
-		let globalAdmin: User;
-		let globalOwner: User;
-		let globalMember: User;
-		let teamAdmin: User;
+		let globalAdmin: Person;
+		let globalOwner: Person;
+		let globalMember: Person;
+		let teamAdmin: Person;
 		let team1: Project;
 
 		beforeEach(async () => {
@@ -591,8 +689,8 @@ describe('SourceControlImportService', () => {
 
 	describe('getLocalCredentialsFromDb', () => {
 		let instanceOwner: User;
-		let projectAdmin: User;
-		let projectMember: User;
+		let projectAdmin: Person;
+		let projectMember: Person;
 		let teamProjectA: Project;
 		let teamProjectB: Project;
 		let teamACredentials: CredentialsEntity[];
@@ -612,7 +710,7 @@ describe('SourceControlImportService', () => {
 			await linkUserToProject(projectAdmin, teamProjectB, 'project:editor');
 			await linkUserToProject(projectMember, teamProjectB, 'project:editor');
 
-			teamACredentials = await Promise.all([
+			teamACredentials = [
 				await createCredentials(
 					{
 						name: 'credential1',
@@ -637,9 +735,9 @@ describe('SourceControlImportService', () => {
 					},
 					teamProjectA,
 				),
-			]);
+			];
 
-			teamBCredentials = await Promise.all([
+			teamBCredentials = [
 				await createCredentials(
 					{
 						name: 'credential4',
@@ -664,7 +762,7 @@ describe('SourceControlImportService', () => {
 					},
 					teamProjectB,
 				),
-			]);
+			];
 		});
 
 		it('should get all available credentials on the instance, for an instance owner', async () => {
@@ -675,6 +773,23 @@ describe('SourceControlImportService', () => {
 			expect(new Set(versions.map((v) => v.id))).toEqual(
 				new Set([...teamACredentials.map((w) => w.id), ...teamBCredentials.map((w) => w.id)]),
 			);
+		});
+
+		it('should leave out credentials whose authorization is still pending', async () => {
+			const pending = await createCredentials(
+				{ name: 'pending', data: '', type: 'test' },
+				teamProjectA,
+			);
+			await credentialsRepository.update(pending.id, {
+				pendingAuthorizationExpiresAt: new Date(Date.now() + 60_000),
+			});
+
+			const versions = await service.getLocalCredentialsFromDb(
+				await sourceControlContextFactory.createContext(instanceOwner),
+			);
+
+			expect(versions.map((v) => v.id)).not.toContain(pending.id);
+			expect(versions).toHaveLength(teamACredentials.length + teamBCredentials.length);
 		});
 
 		it('should only get all available credentials from the team project, for a project admin', async () => {
@@ -753,6 +868,41 @@ describe('SourceControlImportService', () => {
 			expect(cred?.isGlobal).toBe(false);
 		});
 
+		it('should include resolvable fields in returned credentials', async () => {
+			const resolvableCredential = await createCredentials(
+				{
+					name: 'resolvable-credential',
+					data: '',
+					type: 'test',
+					isResolvable: true,
+					resolvableAllowFallback: true,
+				},
+				teamProjectA,
+			);
+
+			const staticCredential = await createCredentials(
+				{
+					name: 'static-credential',
+					data: '',
+					type: 'test',
+				},
+				teamProjectA,
+			);
+
+			const credentials = await service.getLocalCredentialsFromDb(
+				await sourceControlContextFactory.createContext(instanceOwner),
+			);
+
+			const resolvableCred = credentials.find((c) => c.id === resolvableCredential.id);
+			const staticCred = credentials.find((c) => c.id === staticCredential.id);
+
+			expect(resolvableCred?.isResolvable).toBe(true);
+			expect(resolvableCred?.resolvableAllowFallback).toBe(true);
+
+			expect(staticCred?.isResolvable).toBe(false);
+			expect(staticCred?.resolvableAllowFallback).toBe(false);
+		});
+
 		it('should include required properties in returned credentials', async () => {
 			const credentials = await service.getLocalCredentialsFromDb(
 				await sourceControlContextFactory.createContext(instanceOwner),
@@ -774,8 +924,8 @@ describe('SourceControlImportService', () => {
 
 	describe('getLocalFoldersAndMappingsFromDb()', () => {
 		let instanceOwner: User;
-		let projectAdmin: User;
-		let projectMember: User;
+		let projectAdmin: Person;
+		let projectMember: Person;
 		let teamProjectA: Project;
 		let teamProjectB: Project;
 		let foldersProjectA: Folder[];
@@ -795,7 +945,7 @@ describe('SourceControlImportService', () => {
 			await linkUserToProject(projectAdmin, teamProjectB, 'project:editor');
 			await linkUserToProject(projectMember, teamProjectB, 'project:editor');
 
-			foldersProjectA = await Promise.all([
+			foldersProjectA = [
 				await createFolder(teamProjectA, {
 					name: 'folder1',
 				}),
@@ -805,7 +955,7 @@ describe('SourceControlImportService', () => {
 				await createFolder(teamProjectA, {
 					name: 'folder3',
 				}),
-			]);
+			];
 
 			foldersProjectA.push(
 				await createFolder(teamProjectA, {
@@ -814,7 +964,7 @@ describe('SourceControlImportService', () => {
 				}),
 			);
 
-			foldersProjectB = await Promise.all([
+			foldersProjectB = [
 				await createFolder(teamProjectB, {
 					name: 'folder1',
 				}),
@@ -824,10 +974,13 @@ describe('SourceControlImportService', () => {
 				await createFolder(teamProjectB, {
 					name: 'folder3',
 				}),
-			]);
+			];
+
+			await createFolder(teamProjectA, { resourceType: 'agent' });
+			await createFolder(teamProjectB, { resourceType: 'agent' });
 		});
 
-		it('should get all available folders on the instance, for an instance owner', async () => {
+		it('gets only workflow folders on the instance for an instance owner', async () => {
 			const folders = await service.getLocalFoldersAndMappingsFromDb(
 				await sourceControlContextFactory.createContext(instanceOwner),
 			);
@@ -837,7 +990,7 @@ describe('SourceControlImportService', () => {
 			);
 		});
 
-		it('should only get all available folders from the team project, for a project admin', async () => {
+		it('gets only workflow folders from an authorized team project for a project admin', async () => {
 			const versions = await service.getLocalFoldersAndMappingsFromDb(
 				await sourceControlContextFactory.createContext(projectAdmin),
 			);
@@ -901,13 +1054,13 @@ describe('SourceControlImportService', () => {
 			],
 		};
 
-		const globMock = fastGlob.default as unknown as jest.Mock<Promise<string[]>, string[]>;
-		const fsReadFile = jest.spyOn(fsp, 'readFile');
+		const globMock = fastGlob.default as unknown as Mock<(...args: string[]) => Promise<string[]>>;
+		const fsReadFile = vi.mocked(readFile);
 
-		let globalAdmin: User;
-		let globalOwner: User;
-		let globalMember: User;
-		let teamAdmin: User;
+		let globalAdmin: Person;
+		let globalOwner: Person;
+		let globalMember: Person;
+		let teamAdmin: Person;
 		let team1: Project;
 		let team2: Project;
 		let workflowTeam1: WorkflowEntity[];
@@ -924,12 +1077,12 @@ describe('SourceControlImportService', () => {
 
 			fsReadFile.mockResolvedValue(JSON.stringify(mockTagData));
 
-			[team1, team2] = await Promise.all([
+			[team1, team2] = [
 				await createTeamProject('Team 1', teamAdmin),
 				await createTeamProject('Team 2'),
-			]);
+			];
 
-			workflowTeam1 = await Promise.all([
+			workflowTeam1 = [
 				await createWorkflowWithHistory(
 					{
 						id: 'wf1',
@@ -951,9 +1104,9 @@ describe('SourceControlImportService', () => {
 					},
 					team1,
 				),
-			]);
+			];
 
-			await Promise.all([
+			[
 				await createWorkflowWithHistory(
 					{
 						id: 'wf4',
@@ -975,7 +1128,7 @@ describe('SourceControlImportService', () => {
 					},
 					team2,
 				),
-			]);
+			];
 		});
 
 		it('should show all remote tags and all remote mappings for instance admins', async () => {
@@ -1031,8 +1184,8 @@ describe('SourceControlImportService', () => {
 
 	describe('getLocalTagsAndMappingsFromDb()', () => {
 		let instanceOwner: User;
-		let projectAdmin: User;
-		let projectMember: User;
+		let projectAdmin: Person;
+		let projectMember: Person;
 		let teamProjectA: Project;
 		let teamProjectB: Project;
 		let tags: TagEntity[];
@@ -1054,7 +1207,7 @@ describe('SourceControlImportService', () => {
 			await linkUserToProject(projectAdmin, teamProjectB, 'project:editor');
 			await linkUserToProject(projectMember, teamProjectB, 'project:editor');
 
-			tags = await Promise.all([
+			tags = [
 				await createTag({
 					name: 'tag1',
 				}),
@@ -1064,9 +1217,9 @@ describe('SourceControlImportService', () => {
 				await createTag({
 					name: 'tag3',
 				}),
-			]);
+			];
 
-			workflowsProjectA = await Promise.all([
+			workflowsProjectA = [
 				await createWorkflowWithHistory(
 					{
 						id: 'workflow1',
@@ -1088,9 +1241,9 @@ describe('SourceControlImportService', () => {
 					},
 					teamProjectA,
 				),
-			]);
+			];
 
-			workflowsProjectB = await Promise.all([
+			workflowsProjectB = [
 				await createWorkflowWithHistory(
 					{
 						id: 'workflow4',
@@ -1112,7 +1265,7 @@ describe('SourceControlImportService', () => {
 					},
 					teamProjectB,
 				),
-			]);
+			];
 
 			mappings = [
 				[tags[0], workflowsProjectA[0]],
@@ -1185,8 +1338,8 @@ describe('SourceControlImportService', () => {
 	});
 
 	describe('importTagsFromWorkFolder()', () => {
-		const globMock = fastGlob.default as unknown as jest.Mock<Promise<string[]>, string[]>;
-		const fsReadFile = jest.spyOn(fsp, 'readFile');
+		const globMock = fastGlob.default as unknown as Mock<(...args: string[]) => Promise<string[]>>;
+		const fsReadFile = vi.mocked(readFile);
 		const mockTagsFile = '/mock/tags.json';
 
 		const standardTags = [
@@ -1206,6 +1359,46 @@ describe('SourceControlImportService', () => {
 		async function getMappingsForWorkflow(workflowId: string) {
 			return await workflowTagMappingRepository.findBy({ workflowId });
 		}
+
+		// LIGO-1113: One missing tag must not stop valid tag links in the same import.
+		it('should skip mappings for missing tags and import valid mappings for all workflows', async () => {
+			const user = await getGlobalOwner();
+			const teamProject = await createTeamProject('Team 1');
+			const [workflow1, workflow2] = await Promise.all([
+				createWorkflowWithHistory({ id: 'workflow-1', name: 'Workflow 1' }, teamProject),
+				createWorkflowWithHistory({ id: 'workflow-2', name: 'Workflow 2' }, teamProject),
+			]);
+
+			setupTagsFileMock([
+				{ tagId: 'tag-1', workflowId: workflow1.id },
+				{ tagId: 'missing-tag', workflowId: workflow1.id },
+				{ tagId: 'tag-2', workflowId: workflow2.id },
+			]);
+
+			await service.importTagsFromWorkFolder(createTagsCandidate(), user);
+
+			const workflow1Mappings = await getMappingsForWorkflow(workflow1.id);
+			expect(workflow1Mappings.map((mapping) => mapping.tagId)).toEqual(['tag-1']);
+			const workflow2Mappings = await getMappingsForWorkflow(workflow2.id);
+			expect(workflow2Mappings.map((mapping) => mapping.tagId)).toEqual(['tag-2']);
+		});
+
+		it('should keep mappings for local tags that are absent from the imported tags list', async () => {
+			const user = await getGlobalOwner();
+			const teamProject = await createTeamProject('Team 1');
+			const workflow = await createWorkflowWithHistory(
+				{ id: 'workflow-1', name: 'Workflow 1' },
+				teamProject,
+			);
+			const localTag = await createTag({ id: 'local-tag', name: 'Local tag' }, workflow);
+
+			setupTagsFileMock([{ tagId: localTag.id, workflowId: workflow.id }]);
+
+			await service.importTagsFromWorkFolder(createTagsCandidate(), user);
+
+			const finalMappings = await getMappingsForWorkflow(workflow.id);
+			expect(finalMappings.map((mapping) => mapping.tagId)).toEqual([localTag.id]);
+		});
 
 		it('should remove tags from workflows when they are removed in source control', async () => {
 			const user = await getGlobalOwner();
@@ -1306,14 +1499,39 @@ describe('SourceControlImportService', () => {
 		});
 	});
 
+	describe('importVariables()', () => {
+		it('creates a brand-new variable with an empty value, not NULL', async () => {
+			// A remote stub never carries the real value (source control never syncs
+			// values), and this key has no matching local row, e.g. after a push
+			// followed by a local delete.
+			const id = generateNanoId();
+
+			await service.importVariables([{ id, key: 'NEW_VAR', type: 'string', value: '' }]);
+
+			const variable = await variablesRepository.findOneByOrFail({ id });
+			expect(variable.value).toBe('');
+		});
+
+		it('does not overwrite an existing variable value with an empty remote stub', async () => {
+			const existing = await createVariable('EXISTING_VAR', 'keep-me');
+
+			await service.importVariables([
+				{ id: existing.id, key: existing.key, type: existing.type, value: '' },
+			]);
+
+			const variable = await variablesRepository.findOneByOrFail({ id: existing.id });
+			expect(variable.value).toBe('keep-me');
+		});
+	});
+
 	describe('importCredentialsFromWorkFolder()', () => {
 		describe('if user email specified by `ownedBy` exists at target instance', () => {
 			it('should assign credential ownership to original user', async () => {
 				const [importingUser, member] = await Promise.all([getGlobalOwner(), createMember()]);
 
-				jest.spyOn(fsp, 'readFile').mockResolvedValue(Buffer.from('some-content'));
+				vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-				const CREDENTIAL_ID = nanoid();
+				const CREDENTIAL_ID = generateNanoId();
 
 				const stub: ExportableCredential = {
 					id: CREDENTIAL_ID,
@@ -1323,7 +1541,7 @@ describe('SourceControlImportService', () => {
 					ownedBy: member.email, // user at source instance owns credential
 				};
 
-				jest.spyOn(utils, 'jsonParse').mockReturnValue(stub);
+				vi.spyOn(utils, 'jsonParse').mockReturnValue(stub);
 
 				cipher.encryptV2.mockResolvedValue('some-encrypted-data');
 
@@ -1348,9 +1566,9 @@ describe('SourceControlImportService', () => {
 			it('should assign credential ownership to importing user', async () => {
 				const importingUser = await getGlobalOwner();
 
-				jest.spyOn(fsp, 'readFile').mockResolvedValue(Buffer.from('some-content'));
+				vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-				const CREDENTIAL_ID = nanoid();
+				const CREDENTIAL_ID = generateNanoId();
 
 				const stub: ExportableCredential = {
 					id: CREDENTIAL_ID,
@@ -1360,7 +1578,7 @@ describe('SourceControlImportService', () => {
 					ownedBy: null,
 				};
 
-				jest.spyOn(utils, 'jsonParse').mockReturnValue(stub);
+				vi.spyOn(utils, 'jsonParse').mockReturnValue(stub);
 
 				cipher.encryptV2.mockResolvedValue('some-encrypted-data');
 
@@ -1385,9 +1603,9 @@ describe('SourceControlImportService', () => {
 			it('should assign credential ownership to importing user', async () => {
 				const importingUser = await getGlobalOwner();
 
-				jest.spyOn(fsp, 'readFile').mockResolvedValue(Buffer.from('some-content'));
+				vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-				const CREDENTIAL_ID = nanoid();
+				const CREDENTIAL_ID = generateNanoId();
 
 				const stub: ExportableCredential = {
 					id: CREDENTIAL_ID,
@@ -1397,7 +1615,7 @@ describe('SourceControlImportService', () => {
 					ownedBy: 'user@test.com', // user at source instance owns credential
 				};
 
-				jest.spyOn(utils, 'jsonParse').mockReturnValue(stub);
+				vi.spyOn(utils, 'jsonParse').mockReturnValue(stub);
 
 				cipher.encryptV2.mockResolvedValue('some-encrypted-data');
 
@@ -1417,15 +1635,57 @@ describe('SourceControlImportService', () => {
 				expect(sharing).toBeTruthy(); // original user missing, so importing user owns credential
 			});
 		});
+
+		// A service account has no email, so the export writes a null `personalEmail`.
+		// The importing user is not the global owner, so the test fails if the import
+		// gives the credential to some other person.
+		describe('if the personal owner specified by `ownedBy` has no email', () => {
+			it.each([
+				['a null email', { type: 'personal', personalEmail: null }],
+				['no email', { type: 'personal' }],
+			])('should assign credential ownership to importing user for %s', async (_, ownedBy) => {
+				const importingUser = await createAdmin();
+
+				vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
+
+				const CREDENTIAL_ID = generateNanoId();
+
+				const stub = {
+					id: CREDENTIAL_ID,
+					name: 'My Credential',
+					type: 'someCredentialType',
+					data: {},
+					ownedBy,
+				} as ExportableCredential;
+
+				vi.spyOn(utils, 'jsonParse').mockReturnValue(stub);
+
+				cipher.encryptV2.mockResolvedValue('some-encrypted-data');
+
+				await service.importCredentialsFromWorkFolder(
+					[mock<SourceControlledFile>({ id: CREDENTIAL_ID })],
+					importingUser.id,
+				);
+
+				const personalProject = await getPersonalProject(importingUser);
+
+				const sharing = await sharedCredentialsRepository.findOneBy({
+					credentialsId: CREDENTIAL_ID,
+					role: 'credential:owner',
+				});
+
+				expect(sharing?.projectId).toBe(personalProject.id);
+			});
+		});
 	});
 
 	describe('if owner specified by `ownedBy` does not exist at target instance', () => {
 		it('should assign the credential ownership to the importing user if it was owned by a personal project in the source instance', async () => {
 			const importingUser = await getGlobalOwner();
 
-			jest.spyOn(fsp, 'readFile').mockResolvedValue(Buffer.from('some-content'));
+			vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-			const CREDENTIAL_ID = nanoid();
+			const CREDENTIAL_ID = generateNanoId();
 
 			const stub: ExportableCredential = {
 				id: CREDENTIAL_ID,
@@ -1438,7 +1698,7 @@ describe('SourceControlImportService', () => {
 				}, // user at source instance owns credential
 			};
 
-			jest.spyOn(utils, 'jsonParse').mockReturnValue(stub);
+			vi.spyOn(utils, 'jsonParse').mockReturnValue(stub);
 
 			cipher.encryptV2.mockResolvedValue('some-encrypted-data');
 
@@ -1461,9 +1721,9 @@ describe('SourceControlImportService', () => {
 		it('should create a new team project if the credential was owned by a team project in the source instance', async () => {
 			const importingUser = await getGlobalOwner();
 
-			jest.spyOn(fsp, 'readFile').mockResolvedValue(Buffer.from('some-content'));
+			vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-			const CREDENTIAL_ID = nanoid();
+			const CREDENTIAL_ID = generateNanoId();
 
 			const stub: ExportableCredential = {
 				id: CREDENTIAL_ID,
@@ -1477,9 +1737,13 @@ describe('SourceControlImportService', () => {
 				}, // user at source instance owns credential
 			};
 
-			jest.spyOn(utils, 'jsonParse').mockReturnValue(stub);
+			vi.spyOn(utils, 'jsonParse').mockReturnValue(stub);
 
 			cipher.encryptV2.mockResolvedValue('some-encrypted-data');
+			const afterTeamProjectCreated = vi.spyOn(
+				Container.get(ProjectMutationHooksProxy),
+				'afterTeamProjectCreated',
+			);
 
 			{
 				const project = await projectRepository.findOne({
@@ -1513,6 +1777,19 @@ describe('SourceControlImportService', () => {
 			expect(sharing?.project.type).toBe('team');
 
 			expect(sharing).toBeTruthy(); // original user missing, so importing user owns credential
+
+			expect(afterTeamProjectCreated).toHaveBeenCalledTimes(1);
+			expect(afterTeamProjectCreated).toHaveBeenCalledWith('1234-asdf');
+
+			const adminRelation = await Container.get(ProjectRelationRepository).findOne({
+				where: {
+					projectId: '1234-asdf',
+					userId: importingUser.id,
+					role: { slug: 'project:admin' },
+				},
+			});
+			expect(adminRelation).not.toBeNull();
+			afterTeamProjectCreated.mockRestore();
 		});
 	});
 
@@ -1520,9 +1797,9 @@ describe('SourceControlImportService', () => {
 		it('should use the existing team project if credential owning project is found', async () => {
 			const importingUser = await getGlobalOwner();
 
-			jest.spyOn(fsp, 'readFile').mockResolvedValue(Buffer.from('some-content'));
+			vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-			const CREDENTIAL_ID = nanoid();
+			const CREDENTIAL_ID = generateNanoId();
 
 			const project = await createTeamProject('Sales');
 
@@ -1538,7 +1815,7 @@ describe('SourceControlImportService', () => {
 				},
 			};
 
-			jest.spyOn(utils, 'jsonParse').mockReturnValue(stub);
+			vi.spyOn(utils, 'jsonParse').mockReturnValue(stub);
 
 			cipher.encryptV2.mockResolvedValue('some-encrypted-data');
 
@@ -1561,7 +1838,7 @@ describe('SourceControlImportService', () => {
 
 			const importingUser = await getGlobalOwner();
 
-			jest.spyOn(fsp, 'readFile').mockResolvedValue(Buffer.from('some-content'));
+			vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
 			const targetProject = await createTeamProject('Marketing');
 			const credential = await saveCredential(randomCredentialPayload(), {
@@ -1569,7 +1846,7 @@ describe('SourceControlImportService', () => {
 				role: 'credential:owner',
 			});
 
-			const sourceProjectId = nanoid();
+			const sourceProjectId = generateNanoId();
 
 			const stub: ExportableCredential = {
 				id: credential.id,
@@ -1583,7 +1860,7 @@ describe('SourceControlImportService', () => {
 				},
 			};
 
-			jest.spyOn(utils, 'jsonParse').mockReturnValue(stub);
+			vi.spyOn(utils, 'jsonParse').mockReturnValue(stub);
 
 			await service.importCredentialsFromWorkFolder(
 				[mock<SourceControlledFile>({ id: credential.id })],
@@ -1625,9 +1902,9 @@ describe('SourceControlImportService', () => {
 		it('should import global credentials with isGlobal flag set to true', async () => {
 			const importingUser = await getGlobalOwner();
 
-			jest.spyOn(fsp, 'readFile').mockResolvedValue(Buffer.from('some-content'));
+			vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-			const CREDENTIAL_ID = nanoid();
+			const CREDENTIAL_ID = generateNanoId();
 
 			const stub: ExportableCredential = {
 				id: CREDENTIAL_ID,
@@ -1638,7 +1915,7 @@ describe('SourceControlImportService', () => {
 				isGlobal: true,
 			};
 
-			jest.spyOn(utils, 'jsonParse').mockReturnValue(stub);
+			vi.spyOn(utils, 'jsonParse').mockReturnValue(stub);
 
 			cipher.encryptV2.mockResolvedValue('some-encrypted-data');
 
@@ -1660,9 +1937,9 @@ describe('SourceControlImportService', () => {
 		it('should import non-global credentials with isGlobal flag set to false', async () => {
 			const importingUser = await getGlobalOwner();
 
-			jest.spyOn(fsp, 'readFile').mockResolvedValue(Buffer.from('some-content'));
+			vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
 
-			const CREDENTIAL_ID = nanoid();
+			const CREDENTIAL_ID = generateNanoId();
 
 			const stub: ExportableCredential = {
 				id: CREDENTIAL_ID,
@@ -1673,7 +1950,7 @@ describe('SourceControlImportService', () => {
 				isGlobal: false,
 			};
 
-			jest.spyOn(utils, 'jsonParse').mockReturnValue(stub);
+			vi.spyOn(utils, 'jsonParse').mockReturnValue(stub);
 
 			cipher.encryptV2.mockResolvedValue('some-encrypted-data');
 
@@ -1694,8 +1971,8 @@ describe('SourceControlImportService', () => {
 	});
 
 	describe('importWorkflowFromWorkFolder()', () => {
-		const globMock = fastGlob.default as unknown as jest.Mock<Promise<string[]>, string[]>;
-		const fsReadFile = jest.spyOn(fsp, 'readFile');
+		const globMock = fastGlob.default as unknown as Mock<(...args: string[]) => Promise<string[]>>;
+		const fsReadFile = vi.mocked(readFile);
 
 		const putWorkflowFile = (workflowId: string, workflow: IWorkflowToImport) => {
 			const file = `/mock/${workflowId}.json`;
@@ -1705,9 +1982,9 @@ describe('SourceControlImportService', () => {
 		};
 
 		const makeWorkflowImport = (overrides: Partial<IWorkflowToImport> = {}): IWorkflowToImport => ({
-			id: overrides.id ?? nanoid(),
+			id: overrides.id ?? generateNanoId(),
 			name: overrides.name ?? 'Test Workflow',
-			versionId: overrides.versionId ?? nanoid(),
+			versionId: overrides.versionId ?? generateNanoId(),
 			nodes:
 				overrides.nodes ??
 				([
@@ -1740,16 +2017,99 @@ describe('SourceControlImportService', () => {
 			});
 		});
 
+		describe('deprecated nodes', () => {
+			it('rejects pulling a new workflow that contains a deprecated node', async () => {
+				const importingUser = await getGlobalOwner();
+				const workflow = makeWorkflowImport({
+					nodes: [
+						{
+							id: 'node-1',
+							name: 'Function',
+							type: 'n8n-nodes-base.function',
+							typeVersion: 1,
+							position: [250, 300],
+							parameters: { functionCode: 'return items;' },
+						},
+					] as IWorkflowToImport['nodes'],
+				});
+				const file = putWorkflowFile(workflow.id, workflow);
+
+				await expect(
+					service.importWorkflowFromWorkFolder(
+						[mock<SourceControlledFile>({ id: workflow.id, file })],
+						importingUser.id,
+					),
+				).rejects.toThrow(DeprecatedNodesError);
+
+				await expect(workflowRepository.findOneBy({ id: workflow.id })).resolves.toBeNull();
+			});
+
+			const functionNode = {
+				id: 'node-1',
+				name: 'Function',
+				type: 'n8n-nodes-base.function',
+				typeVersion: 1,
+				position: [250, 300] as [number, number],
+				parameters: { functionCode: 'return items;' },
+			};
+
+			it('allows pulling an existing workflow whose deprecated node is unchanged', async () => {
+				const importingUser = await getGlobalOwner();
+				const workflowId = generateNanoId();
+				await createWorkflowWithHistory(
+					{ id: workflowId, name: 'Old name', nodes: [functionNode], connections: {} },
+					importingUser,
+				);
+				const workflow = makeWorkflowImport({
+					id: workflowId,
+					name: 'New name',
+					nodes: [functionNode] as IWorkflowToImport['nodes'],
+				});
+				const file = putWorkflowFile(workflowId, workflow);
+
+				await service.importWorkflowFromWorkFolder(
+					[mock<SourceControlledFile>({ id: workflowId, file })],
+					importingUser.id,
+				);
+
+				const stored = await workflowRepository.findOneBy({ id: workflowId });
+				expect(stored?.name).toBe('New name');
+			});
+
+			it('rejects pulling an existing workflow whose deprecated node was edited', async () => {
+				const importingUser = await getGlobalOwner();
+				const workflowId = generateNanoId();
+				await createWorkflowWithHistory(
+					{ id: workflowId, name: 'Test Workflow', nodes: [functionNode], connections: {} },
+					importingUser,
+				);
+				const workflow = makeWorkflowImport({
+					id: workflowId,
+					nodes: [
+						{ ...functionNode, parameters: { functionCode: 'return [];' } },
+					] as IWorkflowToImport['nodes'],
+				});
+				const file = putWorkflowFile(workflowId, workflow);
+
+				await expect(
+					service.importWorkflowFromWorkFolder(
+						[mock<SourceControlledFile>({ id: workflowId, file })],
+						importingUser.id,
+					),
+				).rejects.toThrow(DeprecatedNodesError);
+			});
+		});
+
 		describe('workflow history', () => {
 			it('should create workflow history for new workflow on import', async () => {
-				const importingUser = await getGlobalOwner();
+				const importingPerson = (await getGlobalOwner()) as Person;
 
 				const workflow = makeWorkflowImport();
 				const file = putWorkflowFile(workflow.id, workflow);
 
 				await service.importWorkflowFromWorkFolder(
 					[mock<SourceControlledFile>({ id: workflow.id, file })],
-					importingUser.id,
+					importingPerson.id,
 				);
 
 				// Verify workflow history was created
@@ -1761,14 +2121,138 @@ describe('SourceControlImportService', () => {
 				expect(historyRecord?.nodes).toEqual(workflow.nodes);
 				expect(historyRecord?.connections).toEqual(workflow.connections);
 				expect(historyRecord?.authors).toBe(
-					`import by ${importingUser.firstName} ${importingUser.lastName}`,
+					`import by ${importingPerson.firstName} ${importingPerson.lastName}`,
 				);
 			});
 
-			it('should update workflow history when versionId exists but nodes changed', async () => {
+			it('should store the engine of a new workflow on import', async () => {
 				const importingUser = await getGlobalOwner();
-				const workflowId = nanoid();
-				const versionId = nanoid();
+
+				const workflow = makeWorkflowImport({
+					settings: { engineType: 'v2', availableInMCP: true },
+				});
+				const file = putWorkflowFile(workflow.id, workflow);
+
+				await service.importWorkflowFromWorkFolder(
+					[mock<SourceControlledFile>({ id: workflow.id, file })],
+					importingUser.id,
+				);
+
+				const historyRecord = await workflowHistoryRepository.findOneOrFail({
+					where: { versionId: workflow.versionId, workflowId: workflow.id },
+				});
+				expect(historyRecord.settings).toEqual({ engineType: 'v2' });
+			});
+
+			it('should update workflow history when versionId exists and only the engine changed', async () => {
+				const importingUser = await getGlobalOwner();
+				const workflowId = generateNanoId();
+				const versionId = generateNanoId();
+				const nodes = [
+					{
+						id: 'node-1',
+						name: 'Start',
+						type: 'n8n-nodes-base.manualTrigger',
+						typeVersion: 1,
+						position: [250, 300] as [number, number],
+						parameters: {},
+					},
+				];
+
+				await createWorkflowWithHistory(
+					{ id: workflowId, name: 'Test Workflow', versionId, nodes, connections: {} },
+					importingUser,
+				);
+				const { authors } = await workflowHistoryRepository.findOneByOrFail({
+					versionId,
+					workflowId,
+				});
+
+				const workflow = makeWorkflowImport({
+					id: workflowId,
+					versionId,
+					nodes,
+					connections: {},
+					settings: { engineType: 'v2', availableInMCP: true },
+				});
+				const file = putWorkflowFile(workflowId, workflow);
+
+				await service.importWorkflowFromWorkFolder(
+					[mock<SourceControlledFile>({ id: workflowId, file })],
+					importingUser.id,
+				);
+
+				const historyRecord = await workflowHistoryRepository.findOneOrFail({
+					where: { versionId, workflowId },
+				});
+				expect(historyRecord).toMatchObject({ settings: { engineType: 'v2' }, authors });
+			});
+
+			it('should store v1 for a new workflow without an engine on import', async () => {
+				const importingUser = await getGlobalOwner();
+
+				const workflow = makeWorkflowImport({ settings: { availableInMCP: true } });
+				const file = putWorkflowFile(workflow.id, workflow);
+
+				await service.importWorkflowFromWorkFolder(
+					[mock<SourceControlledFile>({ id: workflow.id, file })],
+					importingUser.id,
+				);
+
+				const historyRecord = await workflowHistoryRepository.findOneOrFail({
+					where: { versionId: workflow.versionId, workflowId: workflow.id },
+				});
+				expect(historyRecord.settings).toEqual({ engineType: 'v1' });
+			});
+
+			it('should set v1 when versionId exists and the file has no engine', async () => {
+				const importingUser = await getGlobalOwner();
+				const workflowId = generateNanoId();
+				const versionId = generateNanoId();
+				const nodes = [
+					{
+						id: 'node-1',
+						name: 'Start',
+						type: 'n8n-nodes-base.manualTrigger',
+						typeVersion: 1,
+						position: [250, 300] as [number, number],
+						parameters: {},
+					},
+				];
+
+				await createWorkflowWithHistory(
+					{ id: workflowId, name: 'Test Workflow', versionId, nodes, connections: {} },
+					importingUser,
+				);
+				await workflowHistoryRepository.update(
+					{ versionId, workflowId },
+					{ settings: { engineType: 'v2' } },
+				);
+
+				const workflow = makeWorkflowImport({
+					id: workflowId,
+					versionId,
+					nodes,
+					connections: {},
+					settings: { availableInMCP: true },
+				});
+				const file = putWorkflowFile(workflowId, workflow);
+
+				await service.importWorkflowFromWorkFolder(
+					[mock<SourceControlledFile>({ id: workflowId, file })],
+					importingUser.id,
+				);
+
+				const historyRecord = await workflowHistoryRepository.findOneOrFail({
+					where: { versionId, workflowId },
+				});
+				expect(historyRecord.settings).toEqual({ engineType: 'v1' });
+			});
+
+			it('should update workflow history when versionId exists but nodes changed', async () => {
+				const importingPerson = (await getGlobalOwner()) as Person;
+				const workflowId = generateNanoId();
+				const versionId = generateNanoId();
 
 				// Create initial workflow and history
 				const initialNodes = [
@@ -1790,7 +2274,7 @@ describe('SourceControlImportService', () => {
 						nodes: initialNodes,
 						connections: {},
 					},
-					importingUser,
+					importingPerson,
 				);
 
 				// Import with updated nodes
@@ -1811,7 +2295,7 @@ describe('SourceControlImportService', () => {
 
 				await service.importWorkflowFromWorkFolder(
 					[mock<SourceControlledFile>({ id: workflowId, file })],
-					importingUser.id,
+					importingPerson.id,
 				);
 
 				// Verify workflow history was updated
@@ -1822,14 +2306,14 @@ describe('SourceControlImportService', () => {
 				expect(historyRecord).toBeTruthy();
 				expect(historyRecord?.nodes).toEqual(updatedNodes);
 				expect(historyRecord?.authors).toBe(
-					`import by ${importingUser.firstName} ${importingUser.lastName}`,
+					`import by ${importingPerson.firstName} ${importingPerson.lastName}`,
 				);
 			});
 
 			it('should not update workflow history when versionId exists and content unchanged', async () => {
 				const importingUser = await getGlobalOwner();
-				const workflowId = nanoid();
-				const versionId = nanoid();
+				const workflowId = generateNanoId();
+				const versionId = generateNanoId();
 
 				const nodes = [
 					{
@@ -1932,13 +2416,207 @@ describe('SourceControlImportService', () => {
 				const workflowInDb = await workflowRepository.findOne({ where: { id: workflow.id } });
 				expect(workflowInDb).toBeNull();
 			});
+
+			describe('when the file has the published versionId and another engine', () => {
+				const createPublishedWorkflow = async (user: User, engineType: 'v1' | 'v2') => {
+					const { nodes, connections } = makeWorkflowImport();
+					const workflow = await createWorkflowWithHistory(
+						{ id: generateNanoId(), name: 'Test Workflow', nodes, connections },
+						user,
+					);
+					await workflowHistoryRepository.update(
+						{ workflowId: workflow.id, versionId: workflow.versionId },
+						{ settings: { engineType } },
+					);
+					await setActiveVersion(workflow.id, workflow.versionId);
+					return workflow;
+				};
+
+				// The shared cleanup truncates the history before the workflows
+				afterEach(async () => {
+					await workflowRepository
+						.createQueryBuilder()
+						.update()
+						.set({ activeVersionId: null })
+						.execute();
+				});
+
+				const pull = async (
+					workflow: WorkflowEntity,
+					settings: IWorkflowToImport['settings'],
+					userId: string,
+					autoPublish?: 'none' | 'published',
+				) => {
+					const file = putWorkflowFile(
+						workflow.id,
+						makeWorkflowImport({ id: workflow.id, versionId: workflow.versionId, settings }),
+					);
+					await service.importWorkflowFromWorkFolder(
+						[mock<SourceControlledFile>({ id: workflow.id, file })],
+						userId,
+						autoPublish,
+					);
+				};
+
+				it('should keep the published engine and put the pulled engine on a draft without auto-publish', async () => {
+					const importingUser = await getGlobalOwner();
+					const workflow = await createPublishedWorkflow(importingUser, 'v2');
+
+					await pull(workflow, { engineType: 'v1' }, importingUser.id);
+
+					const stored = await workflowRepository.findOneByOrFail({ id: workflow.id });
+					expect(stored.activeVersionId).toBe(workflow.versionId);
+					expect(stored.versionId).not.toBe(workflow.versionId);
+
+					const published = await workflowHistoryRepository.findOneByOrFail({
+						workflowId: workflow.id,
+						versionId: workflow.versionId,
+					});
+					expect(published.settings).toEqual({ engineType: 'v2' });
+
+					const draft = await workflowHistoryRepository.findOneByOrFail({
+						workflowId: workflow.id,
+						versionId: stored.versionId,
+					});
+					expect(draft.settings).toEqual({ engineType: 'v1' });
+				});
+
+				it('should not create another version when the same file is pulled again', async () => {
+					const importingUser = await getGlobalOwner();
+					const workflow = await createPublishedWorkflow(importingUser, 'v2');
+
+					await pull(workflow, { engineType: 'v1' }, importingUser.id);
+					await pull(workflow, { engineType: 'v1' }, importingUser.id);
+
+					await expect(
+						workflowHistoryRepository.countBy({ workflowId: workflow.id }),
+					).resolves.toBe(2);
+				});
+
+				it('should update the published version with auto-publish "published"', async () => {
+					const importingUser = await getGlobalOwner();
+					const workflow = await createPublishedWorkflow(importingUser, 'v2');
+
+					await pull(workflow, { engineType: 'v1' }, importingUser.id, 'published');
+
+					const versions = await workflowHistoryRepository.findBy({ workflowId: workflow.id });
+					expect(versions).toHaveLength(1);
+					expect(versions[0]).toMatchObject({
+						versionId: workflow.versionId,
+						settings: { engineType: 'v1' },
+					});
+				});
+
+				it('should not create a version when the file has no engine and the published engine is v1', async () => {
+					const importingUser = await getGlobalOwner();
+					const workflow = await createPublishedWorkflow(importingUser, 'v1');
+
+					await pull(workflow, { availableInMCP: true }, importingUser.id);
+
+					const stored = await workflowRepository.findOneByOrFail({ id: workflow.id });
+					expect(stored.versionId).toBe(workflow.versionId);
+					await expect(
+						workflowHistoryRepository.countBy({ workflowId: workflow.id }),
+					).resolves.toBe(1);
+				});
+			});
+		});
+
+		describe('workflow dependency index', () => {
+			const nodeWithCredential = (credentialId: string) => ({
+				id: 'bq-node',
+				name: 'Google BigQuery',
+				type: 'n8n-nodes-base.googleBigQuery',
+				typeVersion: 2,
+				position: [250, 300] as [number, number],
+				parameters: {},
+				credentials: { googleApi: { id: credentialId, name: `Credential ${credentialId}` } },
+			});
+
+			it('should update the draft dependency index when a pull changes the credential', async () => {
+				const importingUser = await getGlobalOwner();
+				const workflowIndexService = Container.get(WorkflowIndexService);
+				const workflowDependencyRepository = Container.get(WorkflowDependencyRepository);
+				const workflowDependencyRawRepo =
+					Container.get(DataSource).getRepository(WorkflowDependency);
+				const oldCredentialId = 'old-credential-x';
+				const newCredentialId = 'new-credential-y';
+
+				const draftCredentialKeys = async (workflowId: string) => {
+					const deps = await workflowDependencyRawRepo.find({ where: { workflowId } });
+					return deps
+						.filter((d) => d.dependencyType === 'credentialId' && d.publishedVersionId === null)
+						.map((d) => d.dependencyKey)
+						.sort();
+				};
+
+				const localWorkflow = await createWorkflowWithHistory(
+					{
+						name: 'BigQuery workflow',
+						nodes: [nodeWithCredential(oldCredentialId)],
+						connections: {},
+					},
+					importingUser,
+				);
+				await workflowDependencyRepository.removeDependenciesForWorkflow(localWorkflow.id, {});
+				await workflowIndexService.updateIndexForDraft(localWorkflow);
+				expect(await draftCredentialKeys(localWorkflow.id)).toEqual([oldCredentialId]);
+
+				const remoteWorkflow = makeWorkflowImport({
+					id: localWorkflow.id,
+					name: localWorkflow.name,
+					nodes: [nodeWithCredential(newCredentialId)] as IWorkflowToImport['nodes'],
+				});
+				const file = putWorkflowFile(localWorkflow.id, remoteWorkflow);
+
+				await service.importWorkflowFromWorkFolder(
+					[mock<SourceControlledFile>({ id: localWorkflow.id, file })],
+					importingUser.id,
+				);
+
+				const stored = await workflowRepository.findOneByOrFail({ id: localWorkflow.id });
+				expect(stored.nodes[0].credentials?.googleApi.id).toBe(newCredentialId);
+
+				await retryUntil(async () => {
+					expect(await draftCredentialKeys(localWorkflow.id)).toEqual([newCredentialId]);
+				});
+			});
+		});
+
+		// A service account has no email, so the export writes a null `personalEmail`.
+		// The importing user is not the global owner, so the test fails if the import
+		// gives the workflow to some other person.
+		describe('if the personal owner has no email', () => {
+			it.each([
+				['a null email', { type: 'personal', personalEmail: null }],
+				['no email', { type: 'personal' }],
+			])('should give the workflow to the importing user for %s', async (_, owner) => {
+				const importingUser = await createAdmin();
+				const workflow = {
+					...makeWorkflowImport(),
+					owner: owner as IWorkflowToImport['owner'],
+				};
+				const file = putWorkflowFile(workflow.id, workflow);
+
+				await service.importWorkflowFromWorkFolder(
+					[mock<SourceControlledFile>({ id: workflow.id, file })],
+					importingUser.id,
+				);
+
+				const personalProject = await getPersonalProject(importingUser);
+				const sharing = await sharedWorkflowRepository.findOneBy({
+					workflowId: workflow.id,
+					role: 'workflow:owner',
+				});
+				expect(sharing?.projectId).toBe(personalProject.id);
+			});
 		});
 
 		describe('archived workflows', () => {
 			it('should not preserve active state when existing workflow is archived', async () => {
 				const importingUser = await getGlobalOwner();
-				const workflowId = nanoid();
-				const versionId = nanoid();
+				const workflowId = generateNanoId();
+				const versionId = generateNanoId();
 
 				await createWorkflowWithHistory(
 					{
@@ -1964,6 +2642,633 @@ describe('SourceControlImportService', () => {
 				expect(post?.active).toBe(false);
 				expect(post?.activeVersionId).toBeNull();
 			});
+		});
+
+		describe('content-import policy', () => {
+			beforeEach(() => {
+				mockPolicyEnforcementService.enforceContentImport.mockClear();
+			});
+
+			it('enforces content-import policy once per imported workflow, with the resolved target project', async () => {
+				const importingUser = await getGlobalOwner();
+				const importingUserProject = await getPersonalProject(importingUser);
+
+				const workflow = makeWorkflowImport();
+				const file = putWorkflowFile(workflow.id, workflow);
+
+				await service.importWorkflowFromWorkFolder(
+					[mock<SourceControlledFile>({ id: workflow.id, file })],
+					importingUser.id,
+				);
+
+				expect(mockPolicyEnforcementService.enforceContentImport).toHaveBeenCalledTimes(1);
+				expect(mockPolicyEnforcementService.enforceContentImport).toHaveBeenCalledWith(
+					{
+						workflow: { id: workflow.id, name: workflow.name, nodes: workflow.nodes },
+						projectId: importingUserProject.id,
+						transport: 'source-control',
+					},
+					{ kind: 'user', user: { id: importingUser.id } },
+				);
+			});
+
+			it('skips a blocked workflow, attaches the reason, and persists nothing', async () => {
+				const importingUser = await getGlobalOwner();
+				const violation = {
+					kind: 'node-type-unavailable',
+					checkId: 'test.check',
+					message: 'not allowed',
+				};
+				mockPolicyEnforcementService.enforceContentImport.mockRejectedValueOnce(
+					new PolicyViolationError([violation]),
+				);
+
+				const workflow = makeWorkflowImport();
+				const file = putWorkflowFile(workflow.id, workflow);
+
+				const result = await service.importWorkflowFromWorkFolder(
+					[mock<SourceControlledFile>({ id: workflow.id, file })],
+					importingUser.id,
+				);
+
+				expect(result).toEqual([
+					{
+						id: workflow.id,
+						name: file,
+						contentImportPolicy: { violations: [violation], checkErrors: [] },
+					},
+				]);
+				await expect(
+					workflowRepository.findOne({ where: { id: workflow.id } }),
+				).resolves.toBeNull();
+			});
+
+			describe('preview', () => {
+				const pullStatus = (id: string, file: string) =>
+					mock<SourceControlledFile>({ id, file, type: 'workflow', status: 'modified' });
+
+				beforeEach(() => {
+					mockPolicyEnforcementService.evaluateContentImport.mockReset();
+					mockPolicyEnforcementService.evaluateContentImport.mockResolvedValue({ violations: [] });
+				});
+
+				it("evaluates against the remote owner's project, and writes nothing", async () => {
+					const importingUser = await getGlobalOwner();
+					const team = await createTeamProject('Policy team');
+					const workflow: IWorkflowToImport = {
+						...makeWorkflowImport(),
+						owner: { type: 'team', teamId: team.id, teamName: team.name },
+					};
+					const status = pullStatus(workflow.id, putWorkflowFile(workflow.id, workflow));
+					const violation = { kind: 'node-type-unavailable', checkId: 'c', message: 'no' };
+					mockPolicyEnforcementService.evaluateContentImport.mockResolvedValue({
+						violations: [violation],
+					});
+
+					await service.previewContentImportPolicy([status], importingUser.id);
+
+					expect(mockPolicyEnforcementService.evaluateContentImport).toHaveBeenCalledWith(
+						expect.objectContaining({ projectId: team.id }),
+					);
+					expect(status.contentImportPolicy).toEqual({ violations: [violation], checkErrors: [] });
+					expect(mockPolicyEnforcementService.enforceContentImport).not.toHaveBeenCalled();
+					await expect(
+						workflowRepository.findOne({ where: { id: workflow.id } }),
+					).resolves.toBeNull();
+				});
+
+				it('does not create the team project a pull would create', async () => {
+					const importingUser = await getGlobalOwner();
+					const teamId = generateNanoId();
+					const workflow: IWorkflowToImport = {
+						...makeWorkflowImport(),
+						owner: { type: 'team', teamId, teamName: 'Not yet here' },
+					};
+					const file = putWorkflowFile(workflow.id, workflow);
+
+					await service.previewContentImportPolicy(
+						[pullStatus(workflow.id, file)],
+						importingUser.id,
+					);
+
+					expect(mockPolicyEnforcementService.evaluateContentImport).toHaveBeenCalledWith(
+						expect.objectContaining({ projectId: teamId }),
+					);
+					await expect(projectRepository.findOneBy({ id: teamId })).resolves.toBeNull();
+				});
+			});
+
+			// A check that cannot answer is an infrastructure fault, not a property of one workflow.
+			it('fails the pull when the policy layer errors', async () => {
+				const importingUser = await getGlobalOwner();
+				mockPolicyEnforcementService.enforceContentImport.mockRejectedValueOnce(
+					new Error('backend unavailable'),
+				);
+
+				const workflow = makeWorkflowImport();
+				const file = putWorkflowFile(workflow.id, workflow);
+
+				await expect(
+					service.importWorkflowFromWorkFolder(
+						[mock<SourceControlledFile>({ id: workflow.id, file })],
+						importingUser.id,
+					),
+				).rejects.toThrow('backend unavailable');
+
+				await expect(
+					workflowRepository.findOne({ where: { id: workflow.id } }),
+				).resolves.toBeNull();
+			});
+		});
+
+		describe('auto-publish with sub-workflows', () => {
+			let pullService: SourceControlImportService;
+
+			const mainConnection = (from: string, to: string) => ({
+				[from]: {
+					main: [[{ node: to, type: NodeConnectionTypes.Main, index: 0 }]],
+				},
+			});
+
+			const makeWebhookNode = (webhookId: string): INode => ({
+				id: `webhook-${webhookId}`,
+				name: 'Webhook',
+				type: 'n8n-nodes-base.webhook',
+				typeVersion: 2,
+				position: [0, 0],
+				webhookId,
+				parameters: { httpMethod: 'GET', path: webhookId, options: {} },
+			});
+
+			const makeSubWorkflowTriggerNode = (id: string): INode => ({
+				id,
+				name: 'When Executed by Another Workflow',
+				type: 'n8n-nodes-base.executeWorkflowTrigger',
+				typeVersion: 1.1,
+				position: [0, 0],
+				parameters: { inputSource: 'passthrough' },
+			});
+
+			const makeExecuteSubWorkflowNode = (
+				id: string,
+				name: string,
+				targetWorkflowId: string,
+			): INode => ({
+				id,
+				name,
+				type: 'n8n-nodes-base.executeWorkflow',
+				typeVersion: 1.2,
+				position: [200, 0],
+				parameters: {
+					source: 'database',
+					workflowId: {
+						__rl: true,
+						mode: 'id',
+						value: targetWorkflowId,
+					},
+					options: {},
+				},
+			});
+
+			const makeNoOpNode = (id: string): INode => ({
+				id,
+				name: 'No Operation, do nothing',
+				type: 'n8n-nodes-base.noOp',
+				typeVersion: 1,
+				position: [200, 0],
+				parameters: {},
+			});
+
+			const buildSubWorkflowChain = () => {
+				const workflowCId = generateNanoId();
+				const workflowBId = generateNanoId();
+				const workflowAId = generateNanoId();
+
+				const workflowC = makeWorkflowImport({
+					id: workflowCId,
+					name: 'C',
+					nodes: [makeSubWorkflowTriggerNode('trigger-c'), makeNoOpNode('noop-c')],
+					connections: mainConnection(
+						'When Executed by Another Workflow',
+						'No Operation, do nothing',
+					),
+				});
+				const workflowB = makeWorkflowImport({
+					id: workflowBId,
+					name: 'B',
+					nodes: [
+						makeSubWorkflowTriggerNode('trigger-b'),
+						makeExecuteSubWorkflowNode('call-c', 'Call C', workflowCId),
+					],
+					connections: mainConnection('When Executed by Another Workflow', 'Call C'),
+				});
+				const workflowA = makeWorkflowImport({
+					id: workflowAId,
+					name: 'A',
+					nodes: [
+						makeWebhookNode(generateNanoId()),
+						makeExecuteSubWorkflowNode('call-b', 'Call B', workflowBId),
+					],
+					connections: mainConnection('Webhook', 'Call B'),
+				});
+
+				return { workflowA, workflowB, workflowC };
+			};
+
+			beforeAll(async () => {
+				await initNodeTypes(
+					loadNodesFromDist([
+						'n8n-nodes-base.webhook',
+						'n8n-nodes-base.executeWorkflow',
+						'n8n-nodes-base.executeWorkflowTrigger',
+						'n8n-nodes-base.noOp',
+					]),
+				);
+				pullService = createService(mock(), Container.get(WorkflowService));
+			});
+
+			// Clear activeVersionId and publication outbox rows before the shared afterEach
+			// truncates WorkflowHistory ahead of WorkflowEntity.
+			afterEach(async () => {
+				await workflowRepository
+					.createQueryBuilder()
+					.update()
+					.set({ activeVersionId: null })
+					.execute();
+				await testDb.truncate([
+					'WorkflowPublicationRetryState',
+					'WorkflowPublicationOutbox',
+					'WorkflowPublishedVersion',
+				]);
+			});
+
+			// LIGO-1362: Pulling a workflow chain A -> B -> C with autoPublish="all" must resolve
+			// sub-workflow dependencies before publishing, regardless of candidate order.
+			it.each([
+				[
+					'parent-first order (A, B, C)',
+					(chain: ReturnType<typeof buildSubWorkflowChain>) => [
+						chain.workflowA,
+						chain.workflowB,
+						chain.workflowC,
+					],
+				],
+				[
+					'interleaved order (B, A, C)',
+					(chain: ReturnType<typeof buildSubWorkflowChain>) => [
+						chain.workflowB,
+						chain.workflowA,
+						chain.workflowC,
+					],
+				],
+			])(
+				'should auto-publish a sub-workflow chain regardless of candidate order: %s',
+				async (_orderLabel, orderWorkflows) => {
+					const importingUser = await getGlobalOwner();
+					const chain = buildSubWorkflowChain();
+					const { workflowA, workflowB, workflowC } = chain;
+
+					const candidates = orderWorkflows(chain).map((workflow) =>
+						mock<SourceControlledFile>({
+							id: workflow.id,
+							file: putWorkflowFile(workflow.id, workflow),
+						}),
+					);
+
+					const result = await pullService.importWorkflowFromWorkFolder(
+						candidates,
+						importingUser.id,
+						'all',
+					);
+
+					expect(result).toHaveLength(3);
+					expect(result.filter((entry) => entry.publishingError !== undefined)).toEqual([]);
+
+					const [storedA, storedB, storedC] = await Promise.all([
+						workflowRepository.findOneByOrFail({ id: workflowA.id }),
+						workflowRepository.findOneByOrFail({ id: workflowB.id }),
+						workflowRepository.findOneByOrFail({ id: workflowC.id }),
+					]);
+					expect(storedA).toMatchObject({ active: true, activeVersionId: workflowA.versionId });
+					expect(storedB).toMatchObject({ active: true, activeVersionId: workflowB.versionId });
+					expect(storedC).toMatchObject({ active: true, activeVersionId: workflowC.versionId });
+				},
+			);
+
+			// LIGO-1362: Updating an already-published parent workflow to call a newly pulled
+			// sub-workflow must publish both instead of leaving the parent unpublished.
+			it('should keep an already-published parent published when pulling a new sub-workflow dependency', async () => {
+				const importingUser = await getGlobalOwner();
+				const parentId = generateNanoId();
+				const initialVersionId = generateNanoId();
+				const initialWebhook = makeWebhookNode(generateNanoId());
+
+				await createWorkflowWithHistory(
+					{
+						id: parentId,
+						name: 'Parent',
+						versionId: initialVersionId,
+						nodes: [initialWebhook],
+						connections: {},
+					},
+					importingUser,
+				);
+				await setActiveVersion(parentId, initialVersionId);
+
+				const childId = generateNanoId();
+				const remoteChild = makeWorkflowImport({
+					id: childId,
+					name: 'Child',
+					nodes: [makeSubWorkflowTriggerNode('trigger-child'), makeNoOpNode('noop-child')],
+					connections: mainConnection(
+						'When Executed by Another Workflow',
+						'No Operation, do nothing',
+					),
+				});
+				const remoteParent = makeWorkflowImport({
+					id: parentId,
+					name: 'Parent',
+					nodes: [
+						makeWebhookNode(generateNanoId()),
+						makeExecuteSubWorkflowNode('call-child', 'Call Child', childId),
+					],
+					connections: mainConnection('Webhook', 'Call Child'),
+				});
+
+				const candidates = [remoteParent, remoteChild].map((workflow) =>
+					mock<SourceControlledFile>({
+						id: workflow.id,
+						file: putWorkflowFile(workflow.id, workflow),
+					}),
+				);
+
+				const result = await pullService.importWorkflowFromWorkFolder(
+					candidates,
+					importingUser.id,
+					'all',
+				);
+
+				expect(result).toHaveLength(2);
+				expect(result.filter((entry) => entry.publishingError !== undefined)).toEqual([]);
+
+				const [storedParent, storedChild] = await Promise.all([
+					workflowRepository.findOneByOrFail({ id: parentId }),
+					workflowRepository.findOneByOrFail({ id: childId }),
+				]);
+				expect(storedParent).toMatchObject({
+					active: true,
+					activeVersionId: remoteParent.versionId,
+				});
+				expect(storedChild).toMatchObject({
+					active: true,
+					activeVersionId: remoteChild.versionId,
+				});
+			});
+
+			it('should publish acyclic workflows and report errors for circular sub-workflow references', async () => {
+				const importingUser = await getGlobalOwner();
+				const childId = generateNanoId();
+				const parentId = generateNanoId();
+				const cycleAId = generateNanoId();
+				const cycleBId = generateNanoId();
+
+				const child = makeWorkflowImport({
+					id: childId,
+					name: 'Child',
+					nodes: [makeSubWorkflowTriggerNode('trigger-child'), makeNoOpNode('noop-child')],
+					connections: mainConnection(
+						'When Executed by Another Workflow',
+						'No Operation, do nothing',
+					),
+				});
+				const parent = makeWorkflowImport({
+					id: parentId,
+					name: 'Parent',
+					nodes: [
+						makeWebhookNode(generateNanoId()),
+						makeExecuteSubWorkflowNode('call-child', 'Call Child', childId),
+					],
+					connections: mainConnection('Webhook', 'Call Child'),
+				});
+				const cycleA = makeWorkflowImport({
+					id: cycleAId,
+					name: 'Cycle A',
+					nodes: [
+						makeSubWorkflowTriggerNode('trigger-cycle-a'),
+						makeExecuteSubWorkflowNode('call-cycle-b', 'Call Cycle B', cycleBId),
+					],
+					connections: mainConnection('When Executed by Another Workflow', 'Call Cycle B'),
+				});
+				const cycleB = makeWorkflowImport({
+					id: cycleBId,
+					name: 'Cycle B',
+					nodes: [
+						makeSubWorkflowTriggerNode('trigger-cycle-b'),
+						makeExecuteSubWorkflowNode('call-cycle-a', 'Call Cycle A', cycleAId),
+					],
+					connections: mainConnection('When Executed by Another Workflow', 'Call Cycle A'),
+				});
+
+				const candidates = [parent, cycleA, cycleB, child].map((workflow) =>
+					mock<SourceControlledFile>({
+						id: workflow.id,
+						file: putWorkflowFile(workflow.id, workflow),
+					}),
+				);
+
+				const result = await pullService.importWorkflowFromWorkFolder(
+					candidates,
+					importingUser.id,
+					'all',
+				);
+
+				expect(result.map((entry) => entry.id)).toEqual([parentId, cycleAId, cycleBId, childId]);
+				expect(result.find((entry) => entry.id === parentId)?.publishingError).toBeUndefined();
+				expect(result.find((entry) => entry.id === childId)?.publishingError).toBeUndefined();
+				expect(result.find((entry) => entry.id === cycleAId)?.publishingError).toContain(
+					'not published',
+				);
+				expect(result.find((entry) => entry.id === cycleBId)?.publishingError).toContain(
+					'not published',
+				);
+
+				const [storedParent, storedChild, storedCycleA, storedCycleB] = await Promise.all([
+					workflowRepository.findOneByOrFail({ id: parentId }),
+					workflowRepository.findOneByOrFail({ id: childId }),
+					workflowRepository.findOneByOrFail({ id: cycleAId }),
+					workflowRepository.findOneByOrFail({ id: cycleBId }),
+				]);
+				expect(storedParent).toMatchObject({ active: true, activeVersionId: parent.versionId });
+				expect(storedChild).toMatchObject({ active: true, activeVersionId: child.versionId });
+				expect(storedCycleA).toMatchObject({ active: false, activeVersionId: null });
+				expect(storedCycleB).toMatchObject({ active: false, activeVersionId: null });
+			});
+		});
+	});
+
+	describe('folder deletion on pull', () => {
+		it.each([false, true])(
+			'keeps Agent folders when they contain an Agent: %s',
+			async (hasAgent) => {
+				const project = await createTeamProject();
+				const workflowFolder = await createFolder(project);
+				const agentFolder = await createFolder(project, { resourceType: 'agent' });
+				const agents = Container.get(AgentRepository);
+				const agent = hasAgent
+					? await createAgent({
+							id: generateNanoId(),
+							name: 'Support',
+							projectId: project.id,
+							parentFolderId: agentFolder.id,
+						})
+					: null;
+
+				try {
+					await service.deleteFoldersNotInWorkfolder([
+						mock<SourceControlledFile>({ id: workflowFolder.id }),
+						mock<SourceControlledFile>({ id: agentFolder.id }),
+					]);
+
+					expect(await folderRepository.existsBy({ id: workflowFolder.id })).toBe(false);
+					expect(await folderRepository.existsBy({ id: agentFolder.id })).toBe(true);
+
+					if (agent) {
+						expect(await agents.findOneByOrFail({ id: agent.id })).toMatchObject({
+							parentFolderId: agentFolder.id,
+						});
+					}
+				} finally {
+					if (agent) {
+						await agents.delete(agent.id);
+					}
+
+					await folderRepository.delete([workflowFolder.id, agentFolder.id]);
+				}
+			},
+		);
+	});
+
+	describe('credential deletion on pull', () => {
+		let pullService: SourceControlImportService;
+
+		beforeAll(() => {
+			pullService = createService(Container.get(CredentialsService));
+		});
+
+		const credentialAttributes = () => ({
+			name: `credential-${generateNanoId()}`,
+			data: '',
+			type: 'test',
+		});
+
+		it('deletes the credentials owned by a deleted team project', async () => {
+			const owner = await getGlobalOwner();
+			const project = await createTeamProject();
+			const credential = await createCredentials(credentialAttributes(), project);
+
+			await pullService.deleteTeamProjectsNotInWorkfolder(
+				owner,
+				[mock<SourceControlledFile>({ id: project.id })],
+				[],
+			);
+
+			await expect(projectRepository.findOneBy({ id: project.id })).resolves.toBeNull();
+			await expect(credentialsRepository.findOneBy({ id: credential.id })).resolves.toBeNull();
+		});
+
+		it('keeps a credential of a deleted team project when its import into a new project was skipped', async () => {
+			const owner = await getGlobalOwner();
+			const oldProject = await createTeamProject();
+			const newProject = await createTeamProject();
+			const credential = await createCredentials(credentialAttributes(), oldProject);
+			const credentialFile = mock<SourceControlledFile>({ id: credential.id });
+
+			vi.mocked(readFile).mockResolvedValue(Buffer.from('some-content'));
+			const stub: ExportableCredential = {
+				id: credential.id,
+				name: credential.name,
+				type: credential.type,
+				data: {},
+				ownedBy: { type: 'team', teamId: newProject.id, teamName: newProject.name },
+			};
+			vi.spyOn(utils, 'jsonParse').mockReturnValue(stub);
+			mockPolicyEnforcementService.enforceContentImport.mockRejectedValueOnce(
+				new PolicyViolationError([
+					{ kind: 'credential-type-unavailable', checkId: 'test.check', message: 'not allowed' },
+				]),
+			);
+
+			await pullService.importCredentialsFromWorkFolder([credentialFile], owner.id);
+			await pullService.deleteTeamProjectsNotInWorkfolder(
+				owner,
+				[mock<SourceControlledFile>({ id: oldProject.id })],
+				[credentialFile],
+			);
+
+			await expect(projectRepository.findOneBy({ id: oldProject.id })).resolves.toBeNull();
+			await expect(credentialsRepository.findOneBy({ id: credential.id })).resolves.not.toBeNull();
+		});
+
+		it('deletes a credential that has no owner', async () => {
+			const owner = await getGlobalOwner();
+			const credential = await createCredentials(credentialAttributes());
+
+			await pullService.deleteCredentialsNotInWorkfolder(owner, [
+				mock<SourceControlledFile>({ id: credential.id }),
+			]);
+
+			await expect(credentialsRepository.findOneBy({ id: credential.id })).resolves.toBeNull();
+		});
+
+		it('deletes a credential owned by a project that the puller is not a member of', async () => {
+			const owner = await getGlobalOwner();
+			const project = await createTeamProject();
+			const credential = await createCredentials(credentialAttributes(), project);
+
+			await pullService.deleteCredentialsNotInWorkfolder(owner, [
+				mock<SourceControlledFile>({ id: credential.id }),
+			]);
+
+			await expect(credentialsRepository.findOneBy({ id: credential.id })).resolves.toBeNull();
+		});
+
+		it('keeps a credential that still has an owner when deleting credentials without an owner', async () => {
+			const owner = await getGlobalOwner();
+			const project = await createTeamProject();
+			const credential = await createCredentials(credentialAttributes(), project);
+
+			await Container.get(CredentialsService).deleteUnowned(owner, credential.id);
+
+			await expect(credentialsRepository.findOneBy({ id: credential.id })).resolves.not.toBeNull();
+		});
+
+		it('keeps a credential that is only shared, not owned, when deleting credentials without an owner', async () => {
+			const owner = await getGlobalOwner();
+			const ownerProject = await createTeamProject();
+			const otherProject = await createTeamProject();
+			const credential = await createCredentials(credentialAttributes(), ownerProject);
+			await shareCredentialWithProjects(credential, [otherProject]);
+			await projectRepository.delete({ id: ownerProject.id });
+
+			await Container.get(CredentialsService).deleteUnowned(owner, credential.id);
+
+			await expect(credentialsRepository.findOneBy({ id: credential.id })).resolves.not.toBeNull();
+		});
+
+		it('deletes a credential whose owner project is gone but that is still shared into another project', async () => {
+			const owner = await getGlobalOwner();
+			const ownerProject = await createTeamProject();
+			const otherProject = await createTeamProject();
+			const credential = await createCredentials(credentialAttributes(), ownerProject);
+			await shareCredentialWithProjects(credential, [otherProject]);
+			await projectRepository.delete({ id: ownerProject.id });
+
+			// The remaining non-owner share is enough for the regular, access-checked delete.
+			await pullService.deleteCredentialsNotInWorkfolder(owner, [
+				mock<SourceControlledFile>({ id: credential.id }),
+			]);
+
+			await expect(credentialsRepository.findOneBy({ id: credential.id })).resolves.toBeNull();
 		});
 	});
 });

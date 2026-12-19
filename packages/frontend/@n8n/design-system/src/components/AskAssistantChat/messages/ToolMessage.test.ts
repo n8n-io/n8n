@@ -6,7 +6,7 @@ import ToolMessage from './ToolMessage.vue';
 import type { ChatUI } from '../../../types/assistant';
 
 // Mock i18n to return keys instead of translated text
-vi.mock('@n8n/design-system/composables/useI18n', () => ({
+vi.mock('../../../composables/useI18n', () => ({
 	useI18n: () => ({
 		t: (key: string) => key,
 	}),
@@ -117,8 +117,7 @@ describe('ToolMessage', () => {
 				isFirstOfRole: true,
 			});
 
-			expect(wrapper.html()).toContain('icon="spinner"');
-			expect(wrapper.html()).toContain('spin');
+			expect(wrapper.findComponent({ name: 'N8nSpinner' }).props('type')).toBe('dots');
 		});
 
 		it('should render completed status with check icon', () => {

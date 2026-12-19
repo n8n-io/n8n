@@ -1,5 +1,5 @@
 import type { INodeParameters } from 'n8n-workflow';
-import type { ZodIssue } from 'zod';
+import type { ZodIssue } from 'zod/v3';
 
 import type { AddedNode, NodeDetails, NodeSearchResult } from './nodes';
 import type { SimpleWorkflow } from './workflow';
@@ -181,18 +181,6 @@ export interface NodeConfigurationEntry {
  * Value: array of configuration entries with version and parameters
  */
 export type NodeConfigurationsMap = Record<string, NodeConfigurationEntry[]>;
-
-/**
- * Output type for get workflow examples tool
- */
-export interface GetWorkflowExamplesOutput {
-	examples: Array<{
-		name: string;
-		description?: string;
-		workflow: string;
-	}>;
-	totalResults: number;
-}
 
 /**
  * Output type for get node configuration examples tool

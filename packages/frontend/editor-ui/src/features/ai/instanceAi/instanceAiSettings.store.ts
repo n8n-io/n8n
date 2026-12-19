@@ -1,91 +1,85 @@
 import { defineStore } from 'pinia';
 import { ref, computed, reactive, toRaw, watch } from 'vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { usePushConnectionStore } from '@/app/stores/pushConnection.store';
-import { useToast } from '@/app/composables/useToast';
+import { useToast } from '@n8n/composables/useToast';
 import {
 	fetchSettings,
 	updateSettings,
-	fetchPreferences,
-	updatePreferences,
-	fetchModelCredentials,
 	fetchServiceCredentials,
+	fetchInstanceModelCredentials,
+	fetchModelCatalog,
+	verifyModel as verifyModelRequest,
+	verifySandbox as verifySandboxRequest,
+	verifySearch as verifySearchRequest,
+	fetchUserPreferences,
+	updateUserPreferences,
 } from './instanceAi.settings.api';
 import { hasPermission } from '@/app/utils/rbac/permissions';
-import { createGatewayLink, disconnectGatewaySession, getGatewayStatus } from './instanceAi.api';
-import type {
-	FrontendModuleSettings,
-	InstanceAiAdminSettingsResponse,
-	InstanceAiAdminSettingsUpdateRequest,
-	InstanceAiUserPreferencesResponse,
-	InstanceAiUserPreferencesUpdateRequest,
-	InstanceAiModelCredential,
-	InstanceAiPermissions,
-	InstanceAiPermissionMode,
-	ToolCategory,
+import { createBrowserLink, disconnectBrowserSession, getBrowserStatus } from './instanceAi.api';
+import {
+	DEFAULT_INSTANCE_AI_PERMISSIONS,
+	deriveInstanceAiSetupState,
+	type FrontendModuleSettings,
+	type InstanceAiAdminSettingsResponse,
+	type InstanceAiApprovalMode,
+	type InstanceAiAdminSettingsUpdateRequest,
+	type InstanceAiProviderConnection,
+	type InstanceAiPermissions,
+	type InstanceAiPermissionMode,
+	type InstanceAiModelCatalogResponse,
+	type ToolCategory,
+	type InstanceAiVerifyModelRequest,
+	type InstanceAiVerifySandboxRequest,
+	type InstanceAiVerifySearchRequest,
+	type InstanceAiVerificationResponse,
 } from '@n8n/api-types';
 import { i18n } from '@n8n/i18n';
+import type { ToolConnectionStatus } from '@/features/shared/toolsConnection/types';
+import { isBrowserUseSupportedOnDevice } from './utils/browserUseSupport';
+import { isInstanceAiEnvManagedSwitch, type InstanceAiEnvManagedSwitch } from './constants';
+import { useInstanceAiSetupPanelExperiment } from '@/experiments/instanceAiSetupPanel/useInstanceAiSetupPanelExperiment';
+import { MODEL_TRAINING_OPT_OUT_EXPERIMENT } from '@/app/constants/experiments';
+import { usePostHog } from '@/app/stores/posthog.store';
 
 export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () => {
 	const rootStore = useRootStore();
 	const settingsStore = useSettingsStore();
+	const posthogStore = usePostHog();
 	const toast = useToast();
 
 	const isLoading = ref(false);
 	const isSaving = ref(false);
 	const settings = ref<InstanceAiAdminSettingsResponse | null>(null);
-	const preferences = ref<InstanceAiUserPreferencesResponse | null>(null);
-	const credentials = ref<InstanceAiModelCredential[]>([]);
-	const serviceCredentials = ref<InstanceAiModelCredential[]>([]);
+	const serviceCredentials = ref<InstanceAiProviderConnection[]>([]);
+	const instanceModelCredentials = ref<InstanceAiProviderConnection[]>([]);
+	const modelCatalog = ref<InstanceAiModelCatalogResponse['models'] | null>(null);
+	const isModelCatalogLoading = ref(false);
+	let modelCatalogFetchPromise: Promise<void> | null = null;
 	const draft = reactive<InstanceAiAdminSettingsUpdateRequest>({});
-	const preferencesDraft = reactive<InstanceAiUserPreferencesUpdateRequest>({});
 
-	// ── Gateway / daemon state ──────────────────────────────────────────
-	const HAS_CONNECTED_STORAGE_KEY = 'instanceAi.gateway.hasConnected';
-	const isDaemonConnecting = ref(false);
-	const setupCommand = ref<string | null>(null);
-	const setupCommandExpiresAt = ref<string | null>(null);
-	const setupCommandTtlSeconds = ref<number | null>(null);
-	const setupCommandFetchedAt = ref<number | null>(null);
-	let setupCommandRequestId = 0;
+	const hasObservedBrowserConnection = ref(false);
 
-	const hasEverConnectedGateway = ref(
-		typeof localStorage !== 'undefined' &&
-			localStorage.getItem(HAS_CONNECTED_STORAGE_KEY) === 'true',
-	);
-
-	function markGatewayEverConnected(): void {
-		if (hasEverConnectedGateway.value) return;
-		hasEverConnectedGateway.value = true;
-		try {
-			localStorage.setItem(HAS_CONNECTED_STORAGE_KEY, 'true');
-		} catch {}
-	}
-
-	function clearGatewayEverConnected(): void {
-		hasEverConnectedGateway.value = false;
-		try {
-			localStorage.removeItem(HAS_CONNECTED_STORAGE_KEY);
-		} catch {}
-	}
-
-	const gatewayConnected = ref(false);
-	const gatewayStatusLoaded = ref(false);
-	const gatewayDirectory = ref<string | null>(null);
-	const gatewayHostIdentifier = ref<string | null>(null);
-	const gatewayToolCategories = ref<ToolCategory[]>([]);
-	const isGatewayConnected = computed(() => gatewayConnected.value);
-	const activeDirectory = computed(() => gatewayDirectory.value);
+	const browserConnected = ref(false);
+	const browserConnectedAt = ref<string | null>(null);
+	const browserToolCategories = ref<ToolCategory[]>([]);
+	const browserStatusLoaded = ref(false);
+	const browserConnectUrl = ref<string | null>(null);
+	const browserConnectUrlExpiresAt = ref<string | null>(null);
+	let browserConnectUrlRequestId = 0;
 	const isInstanceAiDisabled = computed(
 		() => settingsStore.moduleSettings?.['instance-ai']?.enabled !== true,
 	);
-	const isLocalGatewayDisabledByAdmin = computed(
-		() => settingsStore.moduleSettings?.['instance-ai']?.localGatewayDisabled !== false,
+	const isBrowserUseEnabledByAdmin = computed(
+		() => settingsStore.moduleSettings?.['instance-ai']?.browserUseEnabled === true,
 	);
-	/** Whether the local gateway is effectively disabled (admin override OR user preference). */
-	const isLocalGatewayDisabled = computed(
-		() => isLocalGatewayDisabledByAdmin.value || preferences.value?.localGatewayDisabled === true,
+	const isMcpAvailable = computed(
+		() => settingsStore.moduleSettings?.['instance-ai']?.mcpConnectionsAvailable === true,
+	);
+
+	const isBrowserUseAvailable = computed(
+		() => isBrowserUseSupportedOnDevice() && isBrowserUseEnabledByAdmin.value,
 	);
 	const isProxyEnabled = computed(
 		() => settingsStore.moduleSettings?.['instance-ai']?.proxyEnabled === true,
@@ -93,241 +87,195 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 	const isCloudManaged = computed(
 		() => settingsStore.moduleSettings?.['instance-ai']?.cloudManaged === true,
 	);
+	const isSandboxEnabled = computed(
+		() => settingsStore.moduleSettings?.['instance-ai']?.sandboxEnabled === true,
+	);
+	/** The backend registered the Assistant agent for new and existing agent threads. */
+	const isAssistantAgentEnabled = computed(
+		() =>
+			!isInstanceAiDisabled.value &&
+			settingsStore.moduleSettings?.['instance-ai']?.assistantAgentEnabled === true,
+	);
+	/** Assistant traces reach n8n through the proxy, so the instance can opt out of model training. */
+	const isModelTrainingOptOutAvailable = computed(
+		() =>
+			isProxyEnabled.value && posthogStore.isFeatureEnabled(MODEL_TRAINING_OPT_OUT_EXPERIMENT.name),
+	);
+	const isWorkflowBuilderAvailable = computed(
+		() => settingsStore.moduleSettings?.['instance-ai']?.workflowBuilderAvailable ?? true,
+	);
+	const { isEnabled: isInstanceAiSetupPanelEnabled } = useInstanceAiSetupPanelExperiment();
 
-	const isDirty = computed(() => {
-		if (!settings.value && !preferences.value) return false;
-		return Object.keys(draft).length > 0 || Object.keys(preferencesDraft).length > 0;
-	});
-
-	function syncInstanceAiFlagIntoGlobalModuleSettings(
-		adminRes: InstanceAiAdminSettingsResponse,
-	): void {
+	async function refreshSettingsAfterSave(adminRes: InstanceAiAdminSettingsResponse) {
 		const ms = settingsStore.moduleSettings;
 		const prev = ms['instance-ai'];
+		const isManaged = isCloudManaged.value || isProxyEnabled.value;
+		const setupState = deriveInstanceAiSetupState(adminRes);
 		const merged: NonNullable<FrontendModuleSettings['instance-ai']> = {
 			enabled: adminRes.enabled,
-			localGatewayDisabled: adminRes.localGatewayDisabled ?? prev?.localGatewayDisabled ?? false,
+			mcpConnectionsAvailable:
+				adminRes.mcpAccessEnabled && (prev?.mcpConnectionsAvailable ?? false),
+			browserUseEnabled: adminRes.browserUseEnabled ?? prev?.browserUseEnabled ?? true,
 			proxyEnabled: prev?.proxyEnabled ?? false,
 			cloudManaged: prev?.cloudManaged ?? false,
+			setupCompleted: isManaged || setupState.setupCompleted,
+			sandboxEnabled: adminRes.sandboxEnabled,
+			workflowBuilderAvailable: adminRes.sandboxEnabled
+				? (prev?.workflowBuilderAvailable ?? true)
+				: false,
+			sandboxUnavailableReason: adminRes.sandboxEnabled
+				? (prev?.sandboxUnavailableReason ?? null)
+				: null,
+			runDebugEnabled: prev?.runDebugEnabled ?? false,
+			workflowSuggestionsEnabled: prev?.workflowSuggestionsEnabled ?? false,
+			assistantAgentEnabled: prev?.assistantAgentEnabled ?? false,
 		};
 		settingsStore.moduleSettings = {
 			...ms,
 			'instance-ai': merged,
 		};
+		await settingsStore.getModuleSettings().catch(() => {});
 	}
 	const canManage = computed(() =>
 		hasPermission(['rbac'], { rbac: { scope: 'instanceAi:manage' } }),
 	);
+	const canManageAiUsage = computed(() =>
+		hasPermission(['rbac'], { rbac: { scope: 'aiAssistant:manage' } }),
+	);
+	const canManageInstanceCredentials = computed(() =>
+		hasPermission(['rbac'], { rbac: { scope: 'credential:manageInstance' } }),
+	);
+	// The usage is a page of Insights, so it needs the license of the Insights dashboard.
+	const canViewUsage = computed(
+		() =>
+			!isInstanceAiDisabled.value &&
+			settingsStore.moduleSettings?.insights?.dashboard === true &&
+			hasPermission(['rbac'], { rbac: { scope: 'instanceAi:viewUsage' } }),
+	);
 
-	async function fetch(): Promise<void> {
+	async function fetch(): Promise<boolean> {
 		isLoading.value = true;
 		try {
-			const promises: [
-				Promise<InstanceAiAdminSettingsResponse | null>,
-				Promise<InstanceAiUserPreferencesResponse>,
-			] = [
-				canManage.value ? fetchSettings(rootStore.restApiContext) : Promise.resolve(null),
-				fetchPreferences(rootStore.restApiContext),
-			];
-			const [s, p] = await Promise.all(promises);
-			settings.value = s;
-			preferences.value = p;
-			if (!isProxyEnabled.value) {
-				const credPromises: [
-					Promise<InstanceAiModelCredential[]>,
-					Promise<InstanceAiModelCredential[]>,
-				] = [
-					fetchModelCredentials(rootStore.restApiContext),
-					canManage.value ? fetchServiceCredentials(rootStore.restApiContext) : Promise.resolve([]),
-				];
-				const [c, sc] = await Promise.all(credPromises);
-				credentials.value = c;
+			settings.value = canManage.value ? await fetchSettings(rootStore.restApiContext) : null;
+			if (!isCloudManaged.value && canManage.value) {
+				const [sc, imc] = await Promise.all([
+					fetchServiceCredentials(rootStore.restApiContext),
+					isProxyEnabled.value
+						? Promise.resolve([])
+						: fetchInstanceModelCredentials(rootStore.restApiContext),
+				]);
 				serviceCredentials.value = sc;
+				instanceModelCredentials.value = imc;
 			}
 			clearDraft();
+			return true;
 		} catch {
-			toast.showError(new Error('Failed to load settings'), 'Settings error');
+			toast.showError(
+				new Error(i18n.baseText('settings.n8nAgent.toast.loadError')),
+				i18n.baseText('settings.n8nAgent.toast.errorTitle'),
+			);
+			return false;
 		} finally {
 			isLoading.value = false;
 		}
 	}
 
-	async function save(): Promise<void> {
+	/** The error of the last failed save, so a field can show why next to its input. */
+	const lastSaveError = ref<unknown>();
+
+	/**
+	 * Persists the staged admin draft. Returns whether the save succeeded; on
+	 * failure the draft is discarded so a later unrelated save can't flush it.
+	 */
+	async function save(showToast = true): Promise<boolean> {
+		if (Object.keys(draft).length === 0) return true;
 		isSaving.value = true;
 		try {
-			const hasAdminChanges = Object.keys(draft).length > 0;
-			const hasPreferenceChanges = Object.keys(preferencesDraft).length > 0;
-
-			const [adminResult, prefsResult] = await Promise.allSettled([
-				hasAdminChanges
-					? updateSettings(rootStore.restApiContext, {
-							...toRaw(draft),
-						} as InstanceAiAdminSettingsUpdateRequest)
-					: Promise.resolve(settings.value),
-				hasPreferenceChanges
-					? updatePreferences(rootStore.restApiContext, preferencesDraft)
-					: Promise.resolve(preferences.value),
-			]);
-
-			if (adminResult.status === 'fulfilled' && adminResult.value)
-				settings.value = adminResult.value;
-			if (prefsResult.status === 'fulfilled' && prefsResult.value)
-				preferences.value = prefsResult.value;
-
-			const failed = [adminResult, prefsResult].filter((r) => r.status === 'rejected');
-			if (failed.length > 0) {
-				throw (failed[0] as PromiseRejectedResult).reason;
-			}
-
+			const result = await updateSettings(rootStore.restApiContext, {
+				...toRaw(draft),
+			} as InstanceAiAdminSettingsUpdateRequest);
+			settings.value = result;
 			clearDraft();
-			toast.showMessage({ title: 'Settings saved', type: 'success' });
-			if (hasAdminChanges) {
-				await settingsStore.getModuleSettings();
-				const adminSaved =
-					adminResult.status === 'fulfilled' && adminResult.value ? adminResult.value : null;
-				if (adminSaved) {
-					syncInstanceAiFlagIntoGlobalModuleSettings(adminSaved);
-				}
+			lastSaveError.value = undefined;
+			if (showToast) {
+				toast.showMessage({
+					title: i18n.baseText('settings.n8nAgent.toast.saved'),
+					type: 'success',
+				});
 			}
-		} catch {
-			toast.showError(new Error('Failed to save settings'), 'Settings error');
+			await refreshSettingsAfterSave(result);
+			return true;
+		} catch (error) {
+			clearDraft();
+			lastSaveError.value = error;
+			toast.showError(error, i18n.baseText('settings.n8nAgent.toast.errorTitle'));
+			return false;
 		} finally {
 			isSaving.value = false;
 		}
 	}
 
 	/** Persists only the Instance AI on/off flag (does not send other admin draft fields). */
-	async function persistEnabled(value: boolean): Promise<void> {
+	async function persistEnabled(value: boolean, showToast = true): Promise<boolean> {
 		isSaving.value = true;
 		try {
 			const result = await updateSettings(rootStore.restApiContext, { enabled: value });
 			settings.value = result;
 			delete draft.enabled;
-			await settingsStore.getModuleSettings();
-			syncInstanceAiFlagIntoGlobalModuleSettings(result);
-			toast.showMessage({ title: 'Settings saved', type: 'success' });
+			await refreshSettingsAfterSave(result);
+			if (showToast) {
+				toast.showMessage({
+					title: i18n.baseText('settings.n8nAgent.toast.saved'),
+					type: 'success',
+				});
+			}
+			return true;
 		} catch {
-			toast.showError(new Error('Failed to save settings'), 'Settings error');
+			toast.showError(
+				new Error(i18n.baseText('settings.n8nAgent.toast.saveError')),
+				i18n.baseText('settings.n8nAgent.toast.errorTitle'),
+			);
+			return false;
 		} finally {
 			isSaving.value = false;
 		}
 	}
 
-	async function persistLocalGatewayPreference(disabled: boolean): Promise<void> {
-		try {
-			const result = await updatePreferences(rootStore.restApiContext, {
-				localGatewayDisabled: disabled,
-			});
-			preferences.value = result;
-		} catch {
-			toast.showError(new Error('Failed to save preference'), 'Settings error');
-		}
-	}
-
-	async function ensurePreferencesLoaded(): Promise<void> {
-		if (preferences.value) return;
-		try {
-			preferences.value = await fetchPreferences(rootStore.restApiContext);
-		} catch {}
-	}
-
-	// ── Sidebar connections ──────────────────────────────────────────────
-	type ConnectionStatus = 'connected' | 'waiting' | 'disconnected';
-
-	interface SidebarConnection {
-		type: 'computer-use' | 'browser-use';
-		name: string;
-		subtitle: string;
-		status: ConnectionStatus;
-	}
-
-	const hasBrowserCategory = computed(() =>
-		gatewayToolCategories.value.some((c) => c.name === 'browser'),
-	);
-
-	const isBrowserUseConnected = computed(
-		() => gatewayToolCategories.value.find((c) => c.name === 'browser')?.enabled === true,
-	);
-
-	const connections = computed<SidebarConnection[]>(() => {
-		const result: SidebarConnection[] = [];
-
-		if (!isLocalGatewayDisabled.value) {
-			result.push({
-				type: 'computer-use',
-				name: gatewayDirectory.value ?? i18n.baseText('instanceAi.connections.add.computerUse'),
-				subtitle: gatewayConnected.value
-					? i18n.baseText('instanceAi.connections.types.computerUse.subtitle')
-					: i18n.baseText('instanceAi.connections.row.status.disconnected'),
-				status: gatewayConnected.value ? 'connected' : 'disconnected',
-			});
-		}
-
-		if (gatewayConnected.value && hasBrowserCategory.value) {
-			result.push({
-				type: 'browser-use',
-				name: 'Google Chrome',
-				subtitle: i18n.baseText('instanceAi.connections.types.browserUse.subtitle'),
-				status: isBrowserUseConnected.value ? 'connected' : 'disconnected',
-			});
-		}
-
-		return result;
+	const browserUseConnectionStatus = computed<ToolConnectionStatus>(() => {
+		if (browserConnected.value) return 'connected';
+		return hasObservedBrowserConnection.value ? 'disconnected' : 'none';
 	});
 
-	/**
-	 * Tears down the paired gateway session on the server (so its tools are no
-	 * longer exposed to the agent). User preference stays enabled — the user
-	 * can re-pair via the setup modal.
-	 */
-	async function disconnectComputerUse(): Promise<void> {
-		try {
-			await disconnectGatewaySession(rootStore.restApiContext);
-		} catch {
-			toast.showError(
-				new Error(i18n.baseText('instanceAi.connections.disconnectError.message')),
-				i18n.baseText('instanceAi.connections.disconnectError.title'),
-			);
-			return;
-		}
-		clearSetupCommand();
-		clearGatewayEverConnected();
-		gatewayConnected.value = false;
-		gatewayToolCategories.value = [];
-		gatewayDirectory.value = null;
-		gatewayHostIdentifier.value = null;
+	/** Whether an env var sets this switch, so admins can't change it. */
+	function isEnvManagedSwitch(key: InstanceAiEnvManagedSwitch): boolean {
+		return settings.value?.envManaged?.[key] ?? false;
 	}
 
-	/** Destructive: disables the user preference and removes the row from the list. */
-	async function removeComputerUse(): Promise<void> {
-		await disconnectComputerUse();
-		await persistLocalGatewayPreference(true);
+	/** Whether an env var sets this approval setting, so admins can't change it. */
+	function isEnvManagedPermission(key: keyof InstanceAiPermissions): boolean {
+		return settings.value?.envManaged?.permissions?.includes(key) ?? false;
 	}
 
 	function setField<K extends keyof InstanceAiAdminSettingsUpdateRequest>(
 		key: K,
 		value: InstanceAiAdminSettingsUpdateRequest[K],
 	): void {
-		draft[key] = value;
-	}
-
-	function setPreferenceField<K extends keyof InstanceAiUserPreferencesUpdateRequest>(
-		key: K,
-		value: InstanceAiUserPreferencesUpdateRequest[K],
-	): void {
-		preferencesDraft[key] = value;
+		// Setup flows switch the sandbox on as they go. When an env var sets it, the server
+		// refuses another value, so the draft leaves it out.
+		if (isInstanceAiEnvManagedSwitch(key) && isEnvManagedSwitch(key)) return;
+		if (value === undefined) delete draft[key];
+		else draft[key] = value;
 	}
 
 	function clearDraft(): void {
 		for (const key of Object.keys(draft)) {
 			delete (draft as Record<string, unknown>)[key];
 		}
-		for (const key of Object.keys(preferencesDraft)) {
-			delete (preferencesDraft as Record<string, unknown>)[key];
-		}
 	}
 
 	function setPermission(key: keyof InstanceAiPermissions, value: InstanceAiPermissionMode): void {
+		// The server refuses another value for an approval setting that an env var sets.
+		if (isEnvManagedPermission(key)) return;
 		const existing = draft.permissions ?? {};
 		draft.permissions = { ...existing, [key]: value };
 	}
@@ -335,109 +283,168 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 	function getPermission(key: keyof InstanceAiPermissions): InstanceAiPermissionMode {
 		const draftVal = draft.permissions?.[key];
 		if (draftVal !== undefined) return draftVal;
-		return settings.value?.permissions?.[key] ?? 'require_approval';
+		// A key the server did not send falls back to its own default, not to
+		// `require_approval`: not every permission defaults to approval.
+		return settings.value?.permissions?.[key] ?? DEFAULT_INSTANCE_AI_PERMISSIONS[key];
 	}
 
-	function reset(): void {
-		clearDraft();
-	}
+	// ── Per-user preferences ───────────────────────────────────────────────
 
-	// ── Gateway status fetch ──────────────────────────────────────────────
+	/** The user's approval mode. Manual until the server says otherwise. */
+	const approvalMode = ref<InstanceAiApprovalMode>('manual');
+	/** The last mode that the server confirmed. A failed save shows it again. */
+	let savedApprovalMode: InstanceAiApprovalMode = 'manual';
+	/** Whether the mode came from the server. Before that, `approvalMode` is a placeholder. */
+	const preferencesLoaded = ref(false);
+	/** The load in progress. Callers share it, so a page with several selectors sends one request. */
+	let preferencesRequest: Promise<void> | undefined;
+	/** Counts the saves of the mode, so that a response older than the last save changes nothing. */
+	let approvalModeSaves = 0;
+	/** The save in progress. The next save waits for it, so the server keeps the last pick. */
+	let pendingApprovalModeSave: Promise<unknown> = Promise.resolve();
 
-	async function fetchGatewayStatus(): Promise<void> {
+	async function loadPreferences(): Promise<void> {
+		const savesAtStart = approvalModeSaves;
 		try {
-			const status = await getGatewayStatus(rootStore.restApiContext);
-			gatewayConnected.value = status.connected;
-			gatewayDirectory.value = status.directory;
-			gatewayHostIdentifier.value = status.hostIdentifier ?? null;
-			gatewayToolCategories.value = status.toolCategories ?? [];
-			if (status.connected) markGatewayEverConnected();
+			const preferences = await fetchUserPreferences(rootStore.restApiContext);
+			preferencesLoaded.value = true;
+			if (savesAtStart !== approvalModeSaves) return;
+			savedApprovalMode = preferences.approvalMode;
+			approvalMode.value = preferences.approvalMode;
 		} catch {
-		} finally {
-			gatewayStatusLoaded.value = true;
+			// Without preferences the chat shows no mode selector. Runs still use the saved mode.
+			// A failed reload keeps the mode of the last load.
 		}
 	}
 
-	// ── Connect to local daemon ──────────────────────────────────────────
-	// The daemon is only contacted in response to an explicit user action.
-	// Once paired, the backend keeps the connection alive on its own.
-
-	const DAEMON_BASE = 'http://127.0.0.1:7655';
+	async function fetchPreferences(): Promise<void> {
+		preferencesRequest ??= loadPreferences().finally(() => (preferencesRequest = undefined));
+		await preferencesRequest;
+	}
 
 	/**
-	 * User-initiated pairing with a running `@n8n/computer-use` daemon.
-	 * Returns true on success, false on failure (a toast is shown on failure).
+	 * Loads the preferences when no load has succeeded yet. A chat outside the Assistant
+	 * view, such as the panel in the Agent Builder, has no other load. After a failed
+	 * load, this also lets the selector come back.
 	 */
-	async function connectLocalGateway(): Promise<boolean> {
-		if (isGatewayConnected.value || isDaemonConnecting.value) return isGatewayConnected.value;
-		isDaemonConnecting.value = true;
+	async function ensurePreferences(): Promise<void> {
+		if (!preferencesLoaded.value) await fetchPreferences();
+	}
+
+	/** Saves the approval mode. The next run uses it. Returns whether the save succeeded. */
+	async function setApprovalMode(mode: InstanceAiApprovalMode): Promise<boolean> {
+		if (mode === approvalMode.value) return true;
+		const save = ++approvalModeSaves;
+		approvalMode.value = mode;
+		const request = pendingApprovalModeSave.then(
+			async () => await updateUserPreferences(rootStore.restApiContext, { approvalMode: mode }),
+		);
+		pendingApprovalModeSave = request.catch(() => undefined);
 		try {
-			const result = await createGatewayLink(rootStore.restApiContext);
-
-			let baseUrl = rootStore.restApiContext.baseUrl.replace(/\/rest$/, '');
-			if (!baseUrl.startsWith('http://') && !baseUrl.startsWith('https://')) {
-				baseUrl = `${window.location.protocol}//${window.location.host}${baseUrl}`;
-			}
-			const res = await globalThis.fetch(`${DAEMON_BASE}/connect`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					url: baseUrl,
-					token: result.token,
-				}),
-			});
-
-			if (!res.ok) {
-				const body = (await res.json()) as { error?: string };
-				throw new Error(body.error ?? 'Daemon connection failed');
-			}
-
-			void fetchGatewayStatus();
+			const preferences = await request;
+			// The saves run one at a time, so each response holds the mode on the server.
+			savedApprovalMode = preferences.approvalMode;
+			if (save !== approvalModeSaves) return true;
+			approvalMode.value = preferences.approvalMode;
 			return true;
-		} catch {
-			toast.showError(
-				new Error(
-					'Could not reach the local daemon. Make sure `npx @n8n/computer-use` is running.',
-				),
-				'Connection failed',
-			);
+		} catch (error) {
+			if (save === approvalModeSaves) approvalMode.value = savedApprovalMode;
+			toast.showError(error, i18n.baseText('instanceAi.approvalMode.saveError'));
 			return false;
-		} finally {
-			isDaemonConnecting.value = false;
 		}
 	}
 
-	// ── Gateway push listener ──────────────────────────────────────────
+	// ── Browser Use ────────────────────────────────────────────────────────
 
-	let removeGatewayPushListener: (() => void) | null = null;
+	async function fetchBrowserStatus(): Promise<void> {
+		try {
+			const status = await getBrowserStatus(rootStore.restApiContext);
+			browserConnected.value = status.connected;
+			browserConnectedAt.value = status.connectedAt;
+			browserToolCategories.value = status.toolCategories ?? [];
+			if (status.connected) hasObservedBrowserConnection.value = true;
+		} catch {
+		} finally {
+			browserStatusLoaded.value = true;
+		}
+	}
+
+	function clearBrowserConnectUrl(): void {
+		browserConnectUrlRequestId++;
+		browserConnectUrl.value = null;
+		browserConnectUrlExpiresAt.value = null;
+	}
+
+	/**
+	 * Fetch a fresh opaque extension connect URL from the server. The URL is
+	 * stored (not displayed) so the setup modal can open it on user click.
+	 */
+	async function fetchBrowserConnectUrl(): Promise<string | null> {
+		const requestId = ++browserConnectUrlRequestId;
+		try {
+			const result = await createBrowserLink(rootStore.restApiContext);
+			if (requestId !== browserConnectUrlRequestId) return null;
+			browserConnectUrl.value = result.connectUrl;
+			browserConnectUrlExpiresAt.value = result.expiresAt;
+			return result.connectUrl;
+		} catch {
+			toast.showError(
+				new Error(i18n.baseText('instanceAi.browserUse.connectLinkError.message')),
+				i18n.baseText('instanceAi.browserUse.connectLinkError.title'),
+			);
+			return null;
+		}
+	}
+
+	/** Tears down the direct browser session on the server. */
+	async function disconnectBrowserUse(): Promise<void> {
+		try {
+			await disconnectBrowserSession(rootStore.restApiContext);
+		} catch {
+			toast.showError(
+				new Error(i18n.baseText('instanceAi.browserUse.disconnectError.message')),
+				i18n.baseText('instanceAi.browserUse.disconnectError.title'),
+			);
+			return;
+		}
+		clearBrowserConnectUrl();
+		hasObservedBrowserConnection.value = false;
+		browserConnected.value = false;
+		browserConnectedAt.value = null;
+		browserToolCategories.value = [];
+	}
+
+	// ── Browser push listener ────────────────────────────────────────────
+
+	let removeBrowserPushListener: (() => void) | null = null;
 	let stopPushReconnectWatch: (() => void) | null = null;
 
-	function startGatewayPushListener(): void {
-		if (removeGatewayPushListener) return;
+	function startBrowserPushListener(): void {
+		if (removeBrowserPushListener) return;
 		const pushStore = usePushConnectionStore();
-		removeGatewayPushListener = pushStore.addEventListener((message) => {
-			if (message.type !== 'instanceAiGatewayStateChanged') return;
-			gatewayConnected.value = message.data.connected;
-			gatewayDirectory.value = message.data.directory;
-			gatewayHostIdentifier.value = message.data.hostIdentifier ?? null;
-			gatewayToolCategories.value = message.data.toolCategories ?? [];
-			if (message.data.connected) {
-				markGatewayEverConnected();
+		removeBrowserPushListener = pushStore.addEventListener((message) => {
+			if (message.type === 'instanceAiBrowserStateChanged') {
+				browserConnected.value = message.data.connected;
+				browserConnectedAt.value = message.data.connectedAt;
+				browserToolCategories.value = message.data.toolCategories ?? [];
+				if (message.data.connected) hasObservedBrowserConnection.value = true;
 			}
 		});
 
 		stopPushReconnectWatch = watch(
 			() => pushStore.isConnected,
 			(now, prev) => {
-				if (now && !prev) void fetchGatewayStatus();
+				if (now && !prev) {
+					void fetchBrowserStatus();
+				}
 			},
 		);
 	}
 
-	function stopGatewayPushListener(): void {
-		if (removeGatewayPushListener) {
-			removeGatewayPushListener();
-			removeGatewayPushListener = null;
+	function stopBrowserPushListener(): void {
+		if (removeBrowserPushListener) {
+			removeBrowserPushListener();
+			removeBrowserPushListener = null;
 		}
 		if (stopPushReconnectWatch) {
 			stopPushReconnectWatch();
@@ -445,111 +452,126 @@ export const useInstanceAiSettingsStore = defineStore('instanceAiSettings', () =
 		}
 	}
 
-	function clearSetupCommand(): void {
-		setupCommandRequestId++;
-		setupCommand.value = null;
-		setupCommandExpiresAt.value = null;
-		setupCommandTtlSeconds.value = null;
-		setupCommandFetchedAt.value = null;
-	}
-
-	async function fetchSetupCommand(): Promise<void> {
-		const requestId = ++setupCommandRequestId;
-		setupCommand.value = null;
-		setupCommandExpiresAt.value = null;
-		setupCommandTtlSeconds.value = null;
-		setupCommandFetchedAt.value = null;
-		if (isLocalGatewayDisabled.value) return;
-		const requestStartedAt = Date.now();
-		try {
-			const result = await createGatewayLink(rootStore.restApiContext);
-			if (requestId !== setupCommandRequestId) return;
-			setupCommand.value = result.command;
-			setupCommandExpiresAt.value = result.expiresAt;
-			setupCommandTtlSeconds.value = result.ttlSeconds;
-			setupCommandFetchedAt.value = requestStartedAt;
-		} catch {
-			// Fallback handled in the component
-		}
-	}
-
 	async function refreshCredentials(): Promise<void> {
-		if (isProxyEnabled.value) return;
+		if (isCloudManaged.value) return;
 		try {
-			const [c, sc] = await Promise.all([
-				fetchModelCredentials(rootStore.restApiContext),
-				fetchServiceCredentials(rootStore.restApiContext),
-			]);
-			credentials.value = c;
-			serviceCredentials.value = sc;
+			serviceCredentials.value = await fetchServiceCredentials(rootStore.restApiContext);
 		} catch {
 			// Silently fail — credentials list will refresh on next full fetch
 		}
 	}
 
-	async function refreshModuleSettings(): Promise<void> {
-		const promises: Array<Promise<unknown>> = [settingsStore.getModuleSettings()];
-		if (!preferences.value) {
-			promises.push(
-				fetchPreferences(rootStore.restApiContext).then((p) => {
-					preferences.value = p;
-				}),
+	async function refreshInstanceModelCredentials(): Promise<void> {
+		if (isProxyEnabled.value || !canManage.value) return;
+		try {
+			instanceModelCredentials.value = await fetchInstanceModelCredentials(
+				rootStore.restApiContext,
 			);
-		}
-		await Promise.all(promises);
+		} catch {}
+	}
+
+	async function loadModelCatalog(): Promise<void> {
+		if (modelCatalog.value) return;
+		if (modelCatalogFetchPromise) return await modelCatalogFetchPromise;
+
+		isModelCatalogLoading.value = true;
+		const request = fetchModelCatalog(rootStore.restApiContext)
+			.then((response) => {
+				if (Object.values(response.models).some((models) => models.length > 0)) {
+					modelCatalog.value = response.models;
+				}
+			})
+			.catch(() => {})
+			.finally(() => {
+				isModelCatalogLoading.value = false;
+				modelCatalogFetchPromise = null;
+			});
+		modelCatalogFetchPromise = request;
+
+		await request;
+	}
+
+	async function refreshModuleSettings(): Promise<void> {
+		await settingsStore.getModuleSettings();
+	}
+
+	async function verifyModel(
+		payload: InstanceAiVerifyModelRequest,
+	): Promise<InstanceAiVerificationResponse> {
+		return await verifyModelRequest(rootStore.restApiContext, payload);
+	}
+
+	async function verifySandbox(
+		payload: InstanceAiVerifySandboxRequest,
+	): Promise<InstanceAiVerificationResponse> {
+		return await verifySandboxRequest(rootStore.restApiContext, payload);
+	}
+
+	async function verifySearch(
+		payload: InstanceAiVerifySearchRequest,
+	): Promise<InstanceAiVerificationResponse> {
+		return await verifySearchRequest(rootStore.restApiContext, payload);
 	}
 
 	return {
 		canManage,
+		canManageAiUsage,
+		canManageInstanceCredentials,
+		canViewUsage,
 		settings,
-		preferences,
-		credentials,
 		serviceCredentials,
+		instanceModelCredentials,
+		modelCatalog,
 		draft,
-		preferencesDraft,
 		isLoading,
 		isSaving,
-		isDirty,
+		lastSaveError,
+		isModelCatalogLoading,
 		fetch,
 		save,
 		persistEnabled,
-		persistLocalGatewayPreference,
-		ensurePreferencesLoaded,
 		setField,
-		setPreferenceField,
+		isEnvManagedSwitch,
+		isEnvManagedPermission,
 		setPermission,
 		getPermission,
-		reset,
-		// Gateway / daemon
-		isDaemonConnecting,
-		setupCommand,
-		setupCommandExpiresAt,
-		setupCommandTtlSeconds,
-		setupCommandFetchedAt,
-		hasEverConnectedGateway,
-		isGatewayConnected,
-		gatewayStatusLoaded,
-		gatewayDirectory,
-		gatewayHostIdentifier,
-		gatewayToolCategories,
-		activeDirectory,
 		isInstanceAiDisabled,
-		isLocalGatewayDisabled,
-		isLocalGatewayDisabledByAdmin,
+		isMcpAvailable,
+		isBrowserUseAvailable,
+		isBrowserUseEnabledByAdmin,
 		isProxyEnabled,
-		fetchGatewayStatus,
-		connectLocalGateway,
+		isModelTrainingOptOutAvailable,
+		isSandboxEnabled,
+		isWorkflowBuilderAvailable,
+		isAssistantAgentEnabled,
+		isInstanceAiSetupPanelEnabled,
 		isCloudManaged,
-		startGatewayPushListener,
-		stopGatewayPushListener,
-		fetchSetupCommand,
-		clearSetupCommand,
+		startBrowserPushListener,
+		stopBrowserPushListener,
 		refreshCredentials,
+		refreshInstanceModelCredentials,
+		loadModelCatalog,
 		refreshModuleSettings,
-		// Sidebar connections
-		connections,
-		isBrowserUseConnected,
-		disconnectComputerUse,
-		removeComputerUse,
+		verifyModel,
+		verifySandbox,
+		verifySearch,
+		// Per-user preferences
+		approvalMode,
+		preferencesLoaded,
+		fetchPreferences,
+		ensurePreferences,
+		setApprovalMode,
+		// Browser Use
+		browserConnected,
+		browserUseConnectionStatus,
+		browserConnectedAt,
+		browserToolCategories,
+		browserStatusLoaded,
+		browserConnectUrl,
+		browserConnectUrlExpiresAt,
+		fetchBrowserStatus,
+		fetchBrowserConnectUrl,
+		clearBrowserConnectUrl,
+		disconnectBrowserUse,
 	};
 });

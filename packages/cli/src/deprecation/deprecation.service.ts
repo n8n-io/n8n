@@ -15,12 +15,6 @@ type Deprecation = {
 	/** Function to identify the specific value in the env var that is deprecated. */
 	checkValue?: (value?: string) => boolean;
 
-	/** Whether to show a deprecation warning if the env var is missing. */
-	warnIfMissing?: boolean;
-
-	/** Whether a config value is required to trigger a deprecation warning. */
-	matchConfig?: boolean;
-
 	/** Function to run to check whether to disable this deprecation warning. */
 	disableIf?: () => boolean;
 };
@@ -41,18 +35,18 @@ export class DeprecationService {
 		{ envVar: 'N8N_AVAILABLE_BINARY_DATA_MODES', message: SAFE_TO_REMOVE },
 		{ envVar: 'N8N_CONFIG_FILES', message: 'Please use .env files or *_FILE env vars instead.' },
 		{ envVar: 'N8N_RUNNERS_ENABLED', message: SAFE_TO_REMOVE },
+		{ envVar: 'N8N_DB_PING_TIMEOUT', message: SAFE_TO_REMOVE },
+		{
+			envVar: 'N8N_DB_PING_TIMEOUT',
+			message: 'Use DB_PING_TIMEOUT_MS instead. This variable will be removed in a future version.',
+		},
 		{
 			envVar: 'N8N_SKIP_WEBHOOK_DEREGISTRATION_SHUTDOWN',
 			message: `n8n no longer deregisters webhooks at startup and shutdown. ${SAFE_TO_REMOVE}`,
 		},
 		{
 			envVar: 'OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS',
-			message:
-				'Running manual executions in the main instance in scaling mode is deprecated. Manual executions will be routed to workers in a future version. Please set `OFFLOAD_MANUAL_EXECUTIONS_TO_WORKERS=true` to offload manual executions to workers and avoid potential issues in the future. Consider increasing memory available to workers and reducing memory available to main.',
-			checkValue: (value?: string) => value?.toLowerCase() !== 'true' && value !== '1',
-			warnIfMissing: true,
-			matchConfig: this.globalConfig.executions.mode === 'queue',
-			disableIf: () => this.instanceSettings.instanceType !== 'main',
+			message: `In queue mode, manual executions are always routed to workers. ${SAFE_TO_REMOVE}`,
 		},
 		{
 			envVar: 'N8N_EXPRESSION_EVALUATOR',
@@ -61,6 +55,149 @@ export class DeprecationService {
 		{
 			envVar: 'N8N_EXPRESSION_REPORT_DIFFERENCE',
 			message: `n8n has replaced \`tmpl\` with \`tournament\` as expression evaluator. ${SAFE_TO_REMOVE}`,
+		},
+		{
+			envVar: 'WEBHOOK_URL',
+			message:
+				'Use N8N_WEBHOOK_URL instead, which sets the base URL for both test and production webhooks.',
+		},
+		{
+			envVar: 'N8N_RUNNERS_MODE',
+			message:
+				'Internal task runner mode is deprecated and will be removed in a future version. For isolation and scaling, run the task runner launcher as a separate process, set this variable to `external` and share `N8N_RUNNERS_AUTH_TOKEN` with the launcher. See https://docs.n8n.io/deploy/host-n8n/configure-n8n/set-up-task-runners',
+			// Unset means the default, which is still `internal`, so most instances are affected without knowing it.
+			checkValue: (value?: string) => (value ?? this.globalConfig.taskRunners.mode) === 'internal',
+		},
+		{
+			envVar: 'N8N_SSRF_PROTECTION_ENABLED',
+			message:
+				"The built-in blocked IP ranges will expand in a future version to include the shared address space (100.64.0.0/10) and IPv6 transition ranges. To keep the current list, set N8N_SSRF_BLOCKED_IP_RANGES to the literal ranges instead of the `default` keyword, which always expands to the running version's built-in list.",
+			checkValue: (value?: string) => ['true', '1'].includes(value?.toLowerCase() ?? ''),
+			// Literal block lists without the `default` keyword do not pick up the expanded built-in list.
+			disableIf: () => {
+				const ranges = process.env.N8N_SSRF_BLOCKED_IP_RANGES;
+				return (
+					ranges !== undefined &&
+					!ranges
+						.toLowerCase()
+						.split(',')
+						.some((r) => r.trim() === 'default')
+				);
+			},
+		},
+		{
+			envVar: 'N8N_ENABLED_MODULES',
+			message:
+				'Chat hub is deprecated. It is off by default since v3 and will be removed in v4. Remove `chat-hub` from this variable before you update to v4.',
+			checkValue: (value?: string) =>
+				(value ?? '').split(',').some((moduleName) => moduleName.trim() === 'chat-hub'),
+		},
+		{
+			envVar: 'N8N_EXPRESSION_ENGINE',
+			message:
+				'The `legacy` expression engine runs expressions without isolation, is no longer considered secure, and will be removed in a future version. Remove this environment variable to use the default `vm` engine.',
+			checkValue: (value?: string) => value === 'legacy',
+		},
+		{
+			envVar: 'N8N_DEFAULT_BINARY_DATA_MODE',
+			message:
+				'In-memory binary data storage (`default` mode) has been removed. This value is now ignored and n8n falls back to `filesystem` mode (`database` in scaling mode). Remove this environment variable or set it to `filesystem`, `s3`, or `database`.',
+			checkValue: (value?: string) => value === 'default',
+		},
+		{
+			envVar: 'N8N_WORKFLOW_TAGS_DISABLED',
+			message: `Workflow tags are always enabled. ${SAFE_TO_REMOVE}`,
+			checkValue: (value?: string) => value !== undefined,
+		},
+		{
+			envVar: 'N8N_PRE_EXECUTE_ERROR_CREATES_EXECUTION',
+			message: `A throw from workflow.preExecute never creates an execution. ${SAFE_TO_REMOVE}`,
+			checkValue: (value?: string) => value !== undefined,
+		},
+		{
+			envVar: 'N8N_OUTBOUND_PROXY_MODE',
+			message:
+				'This variable exists only for backward compatibility and will be removed in a future version. Remove it and list every internal endpoint that must be reached directly in NO_PROXY. Until that is in place, `main-only` keeps the historical behavior where only the main process routes its default outbound HTTP through the proxy environment variables (HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, NO_PROXY).',
+			checkValue: (value?: string) => value === 'main-only',
+		},
+		{
+			envVar: 'N8N_AI_ALLOW_SENDING_PARAMETER_VALUES',
+			message:
+				'This variable is deprecated and will be removed in v4. While it is set to `false`, n8n Assistant cannot create or edit workflows.',
+			checkValue: (value?: string) =>
+				value !== undefined && ['false', '0'].includes(value.toLowerCase()),
+		},
+		{
+			envVar: 'N8N_SCHEDULER_ENABLED',
+			message: `The durable scheduler is now on by default. ${SAFE_TO_REMOVE}`,
+			checkValue: (value?: string) =>
+				value !== undefined && !['false', '0'].includes(value.toLowerCase()),
+		},
+		{
+			envVar: 'N8N_SCHEDULER_ENABLED',
+			message:
+				'The in-memory scheduler is deprecated and will be removed in a future version, together with this variable. Remove this variable to run your schedules on the durable scheduler, which is the default. It keeps scheduled runs across restarts and runs each one only once across instances.',
+			checkValue: (value?: string) =>
+				value !== undefined && ['false', '0'].includes(value.toLowerCase()),
+		},
+		{
+			envVar: 'N8N_SCHEDULER_TRIGGER_NODE_MODE',
+			message: `The \`new\` mode is now the default. ${SAFE_TO_REMOVE}`,
+			checkValue: (value?: string) => value === 'new',
+		},
+		{
+			envVar: 'N8N_SCHEDULER_TRIGGER_NODE_MODE',
+			message:
+				'The `legacy` mode is deprecated and will be removed in a future version, together with this variable. Today it keeps "every N seconds/minutes" schedules aligned to the clock (on the minute, on the hour). Remove this variable to use the default `new` mode, which spaces runs a steady N apart, timed from when the workflow was activated.',
+			checkValue: (value?: string) => value === 'legacy',
+		},
+		{
+			envVar: 'N8N_SCHEDULER_POLL_TRIGGERS_ENABLED',
+			message: `Durable poll triggers are now on by default. ${SAFE_TO_REMOVE}`,
+			checkValue: (value?: string) =>
+				value !== undefined && !['false', '0'].includes(value.toLowerCase()),
+		},
+		{
+			envVar: 'N8N_SCHEDULER_POLL_TRIGGERS_ENABLED',
+			message:
+				'The in-process poll timer is deprecated and will be removed in a future version, together with this variable. Remove this variable to run poll triggers on the durable scheduler, which is the default.',
+			checkValue: (value?: string) =>
+				value !== undefined && ['false', '0'].includes(value.toLowerCase()),
+		},
+		{
+			envVar: 'N8N_POLLER_DURABLE_CURSORS_ENABLED',
+			message: `Durable poll cursors are now on by default. ${SAFE_TO_REMOVE}`,
+			checkValue: (value?: string) =>
+				value !== undefined && !['false', '0'].includes(value.toLowerCase()),
+		},
+		{
+			envVar: 'N8N_POLLER_DURABLE_CURSORS_ENABLED',
+			message:
+				'Non-durable poll cursors are deprecated and will be removed in a future version, together with this variable. Remove this variable to save each poll cursor together with its execution, which is the default.',
+			checkValue: (value?: string) =>
+				value !== undefined && ['false', '0'].includes(value.toLowerCase()),
+		},
+		{
+			envVar: 'N8N_SCHEDULER_SYSTEM_TASKS_ENABLED',
+			message: `System tasks always run on the durable scheduler while N8N_SCHEDULER_ENABLED is on. ${SAFE_TO_REMOVE}`,
+			checkValue: (value?: string) => value !== undefined,
+		},
+		{
+			envVar: 'N8N_SCHEDULER_AGENT_TASKS_ENABLED',
+			message: `Durable agent tasks are now on by default. ${SAFE_TO_REMOVE}`,
+			checkValue: (value?: string) =>
+				value !== undefined && !['false', '0'].includes(value.toLowerCase()),
+		},
+		{
+			envVar: 'N8N_SCHEDULER_AGENT_TASKS_ENABLED',
+			message:
+				'The in-process agent task timer is deprecated and will be removed in a future version, together with this variable. Remove this variable to run agent tasks on the durable scheduler, which is the default.',
+			checkValue: (value?: string) =>
+				value !== undefined && ['false', '0'].includes(value.toLowerCase()),
+		},
+		{
+			envVar: 'N8N_ENV_FEAT_SKIP_DURABLE_SCHEDULER',
+			message: `The "Skip Durable Scheduler" option of the Schedule Trigger node no longer exists. Schedule Triggers use the durable scheduler only when the workflow publication service is enabled; otherwise they remain on the in-memory scheduler. To run all schedules on the in-memory scheduler when the workflow publication service is enabled, set N8N_SCHEDULER_ENABLED=false. ${SAFE_TO_REMOVE}`,
 		},
 		{
 			envVar: 'EXECUTIONS_PROCESS',
@@ -93,33 +230,32 @@ export class DeprecationService {
 
 			const envValue = process.env[d.envVar];
 
-			const matchConfig = d.matchConfig === true || d.matchConfig === undefined;
-			const warnIfMissing = d.warnIfMissing !== undefined && envValue === undefined;
-			const checkValue = d.checkValue ? d.checkValue(envValue) : envValue !== undefined;
-
 			this.state.set(d, {
-				mustWarn: matchConfig && (warnIfMissing || checkValue),
+				mustWarn: d.checkValue ? d.checkValue(envValue) : envValue !== undefined,
 			});
 		});
 
-		const mustWarn: Deprecation[] = [];
+		const mustWarn: string[] = [];
 		for (const [deprecation, metadata] of this.state.entries()) {
 			if (!metadata.mustWarn) {
 				continue;
 			}
 
-			mustWarn.push(deprecation);
+			mustWarn.push(` - ${deprecation.envVar} -> ${deprecation.message}\n`);
+		}
+
+		if (!this.instanceSettings.isDocker) {
+			mustWarn.push(
+				' - Running n8n outside a container is deprecated. Future versions will require Docker. Use our one-line Docker install instead. See https://docs.n8n.io/deploy/host-n8n\n',
+			);
 		}
 
 		if (mustWarn.length === 0) return;
 
 		const header = `There ${
 			mustWarn.length === 1 ? 'is a deprecation' : 'are deprecations'
-		} related to your environment variables. Please take the recommended actions to update your configuration`;
-		const deprecations = mustWarn
-			.map(({ envVar, message }) => ` - ${envVar} -> ${message}\n`)
-			.join('');
+		} related to your n8n setup. Please take the recommended actions to update your configuration`;
 
-		this.logger.warn(`\n${header}:\n${deprecations}`);
+		this.logger.warn(`\n${header}:\n${mustWarn.join('')}`);
 	}
 }

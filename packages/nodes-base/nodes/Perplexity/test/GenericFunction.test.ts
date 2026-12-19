@@ -7,6 +7,7 @@ import { NodeApiError } from 'n8n-workflow';
 
 import {
 	agentErrorPostReceive,
+	decisionsErrorPostReceive,
 	embeddingsErrorPostReceive,
 	searchErrorPostReceive,
 	sendErrorPostReceive,
@@ -65,19 +66,13 @@ describe('Generic Functions', () => {
 				},
 			};
 
-			await expect(
-				sendErrorPostReceive.call(
-					mockExecuteSingleFunctions,
-					testData,
-					errorResponse as unknown as IN8nHttpFullResponse,
-				),
-			).rejects.toThrowError(
-				new NodeApiError(mockExecuteSingleFunctions.getNode(), errorResponse.body, {
-					message: 'Invalid model',
-					description:
-						'The model is not valid. Permitted models can be found in the documentation at https://docs.perplexity.ai/guides/model-cards.',
-				}),
+			const execution = sendErrorPostReceive.call(
+				mockExecuteSingleFunctions,
+				testData,
+				errorResponse as unknown as IN8nHttpFullResponse,
 			);
+			await expect(execution).rejects.toThrow(NodeApiError);
+			await expect(execution).rejects.toThrow('Invalid model');
 		});
 
 		it('should throw NodeApiError with "Invalid parameter" message if error type is invalid_parameter', async () => {
@@ -91,19 +86,13 @@ describe('Generic Functions', () => {
 				},
 			};
 
-			await expect(
-				sendErrorPostReceive.call(
-					mockExecuteSingleFunctions,
-					testData,
-					errorResponse as unknown as IN8nHttpFullResponse,
-				),
-			).rejects.toThrowError(
-				new NodeApiError(mockExecuteSingleFunctions.getNode(), errorResponse.body, {
-					message: 'Invalid parameter provided.',
-					description:
-						'Please check all input parameters and ensure they are correctly formatted. Valid values can be found in the documentation at https://docs.perplexity.ai/api-reference/chat-completions.',
-				}),
+			const execution = sendErrorPostReceive.call(
+				mockExecuteSingleFunctions,
+				testData,
+				errorResponse as unknown as IN8nHttpFullResponse,
 			);
+			await expect(execution).rejects.toThrow(NodeApiError);
+			await expect(execution).rejects.toThrow('Invalid parameter provided.');
 		});
 
 		it('should handle "invalid_model" error with itemIndex', async () => {
@@ -118,18 +107,13 @@ describe('Generic Functions', () => {
 				},
 			};
 
-			await expect(
-				sendErrorPostReceive.call(
-					mockExecuteSingleFunctions,
-					testData,
-					errorResponse as unknown as IN8nHttpFullResponse,
-				),
-			).rejects.toThrowError(
-				new NodeApiError(mockExecuteSingleFunctions.getNode(), errorResponse.body, {
-					message: 'Invalid model',
-					description: 'Permitted models documentation...',
-				}),
+			const execution = sendErrorPostReceive.call(
+				mockExecuteSingleFunctions,
+				testData,
+				errorResponse as unknown as IN8nHttpFullResponse,
 			);
+			await expect(execution).rejects.toThrow(NodeApiError);
+			await expect(execution).rejects.toThrow('Invalid model');
 		});
 
 		it('should handle "invalid_parameter" error with non-string message', async () => {
@@ -143,18 +127,13 @@ describe('Generic Functions', () => {
 				},
 			};
 
-			await expect(
-				sendErrorPostReceive.call(
-					mockExecuteSingleFunctions,
-					testData,
-					errorResponse as unknown as IN8nHttpFullResponse,
-				),
-			).rejects.toThrowError(
-				new NodeApiError(mockExecuteSingleFunctions.getNode(), errorResponse.body, {
-					message: 'An unexpected issue occurred.',
-					description: 'Please check parameters...',
-				}),
+			const execution = sendErrorPostReceive.call(
+				mockExecuteSingleFunctions,
+				testData,
+				errorResponse as unknown as IN8nHttpFullResponse,
 			);
+			await expect(execution).rejects.toThrow(NodeApiError);
+			await expect(execution).rejects.toThrow('An unexpected issue occurred.');
 		});
 
 		it('should throw generic error for unknown error type', async () => {
@@ -168,18 +147,13 @@ describe('Generic Functions', () => {
 				},
 			};
 
-			await expect(
-				sendErrorPostReceive.call(
-					mockExecuteSingleFunctions,
-					testData,
-					errorResponse as unknown as IN8nHttpFullResponse,
-				),
-			).rejects.toThrowError(
-				new NodeApiError(mockExecuteSingleFunctions.getNode(), errorResponse.body, {
-					message: 'Internal server error.',
-					description: 'Refer to API documentation...',
-				}),
+			const execution = sendErrorPostReceive.call(
+				mockExecuteSingleFunctions,
+				testData,
+				errorResponse as unknown as IN8nHttpFullResponse,
 			);
+			await expect(execution).rejects.toThrow(NodeApiError);
+			await expect(execution).rejects.toThrow('Internal server error.');
 		});
 
 		it('should include itemIndex in error message when present', async () => {
@@ -194,17 +168,13 @@ describe('Generic Functions', () => {
 				},
 			};
 
-			await expect(
-				sendErrorPostReceive.call(
-					mockExecuteSingleFunctions,
-					testData,
-					errorResponse as unknown as IN8nHttpFullResponse,
-				),
-			).rejects.toThrowError(
-				new NodeApiError(mockExecuteSingleFunctions.getNode(), errorResponse.body, {
-					message: 'Error with item [Item 2].',
-				}),
+			const execution = sendErrorPostReceive.call(
+				mockExecuteSingleFunctions,
+				testData,
+				errorResponse as unknown as IN8nHttpFullResponse,
 			);
+			await expect(execution).rejects.toThrow(NodeApiError);
+			await expect(execution).rejects.toThrow('Error with item [Item 2].');
 		});
 	});
 
@@ -269,6 +239,50 @@ describe('Generic Functions', () => {
 						'https://docs.perplexity.ai/api-reference/agent-post',
 					),
 				}),
+			);
+		});
+	});
+
+	describe('decisionsErrorPostReceive', () => {
+		const testData: INodeExecutionData[] = [{ json: {} }];
+
+		it('should return data if status code is not 4xx or 5xx', async () => {
+			const result = await decisionsErrorPostReceive.call(mockExecuteSingleFunctions, testData, {
+				statusCode: 200,
+				headers: {},
+				body: {},
+			});
+			expect(result).toEqual(testData);
+		});
+
+		it('should throw the API error message with a link to the Decisions API documentation', async () => {
+			await expect(
+				decisionsErrorPostReceive.call(mockExecuteSingleFunctions, testData, {
+					statusCode: 400,
+					headers: {},
+					body: { error: { message: 'Each request needs at least one question' } },
+				}),
+			).rejects.toThrow(
+				expect.objectContaining({
+					name: 'NodeApiError',
+					message: 'Each request needs at least one question',
+					description: expect.stringContaining(
+						'https://docs.perplexity.ai/api-reference/decisions-post',
+					),
+				}),
+			);
+		});
+
+		it('should use statusMessage as fallback when the body has no error message', async () => {
+			await expect(
+				decisionsErrorPostReceive.call(mockExecuteSingleFunctions, testData, {
+					statusCode: 503,
+					statusMessage: 'Service Unavailable',
+					headers: {},
+					body: {},
+				}),
+			).rejects.toThrow(
+				expect.objectContaining({ name: 'NodeApiError', message: 'Service Unavailable' }),
 			);
 		});
 	});

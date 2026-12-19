@@ -1,7 +1,6 @@
 import { testDb } from '@n8n/backend-test-utils';
 import { BinaryDataRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { mock } from 'jest-mock-extended';
 import type { BinaryDataConfig } from 'n8n-core';
 import { FileTooLargeError, InvalidSourceTypeError, MissingSourceIdError } from 'n8n-core';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -9,10 +8,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { v4 as uuid } from 'uuid';
+import { mock } from 'vitest-mock-extended';
 
 import { DatabaseManager } from '@/binary-data/database.manager';
 
-jest.unmock('node:fs/promises');
+vi.unmock('node:fs/promises');
 
 let repository: BinaryDataRepository;
 let dbManager: DatabaseManager;
@@ -336,4 +336,64 @@ it('should throw FileTooLargeError when copying oversized file by path', async (
 	} finally {
 		await rm(tempDir, { recursive: true, force: true });
 	}
+});
+
+describe('assignToExecution', () => {
+	const findSourceId = async (fileId: string) =>
+		(await repository.findSourceByFileId(fileId))?.sourceId;
+
+	it('should assign a file stored without an execution ID', async () => {
+		const { fileId } = await dbManager.store(
+			{ type: 'execution', workflowId, executionId: '' },
+			buffer,
+			{},
+		);
+		expect(await findSourceId(fileId)).toBe('temp');
+
+		await dbManager.assignToExecution([fileId], executionId);
+
+		expect(await findSourceId(fileId)).toBe(executionId);
+	});
+
+	it('should leave a file of another execution unchanged', async () => {
+		const { fileId } = await dbManager.store(
+			{ type: 'execution', workflowId, executionId: 'other-execution' },
+			buffer,
+			{},
+		);
+
+		await dbManager.assignToExecution([fileId], executionId);
+
+		expect(await findSourceId(fileId)).toBe('other-execution');
+	});
+
+	it('should leave a file of another source type unchanged', async () => {
+		const { fileId } = await dbManager.store(
+			{
+				type: 'custom',
+				pathSegments: ['chat-hub', 'temp'],
+				sourceType: 'chat_message_attachment',
+				sourceId: 'temp',
+			},
+			buffer,
+			{},
+		);
+
+		await dbManager.assignToExecution([fileId], executionId);
+
+		expect(await repository.findSourceByFileId(fileId)).toEqual({
+			sourceType: 'chat_message_attachment',
+			sourceId: 'temp',
+		});
+	});
+
+	it('should leave unlisted files unchanged', async () => {
+		const location = { type: 'execution', workflowId, executionId: '' } as const;
+		const listed = await dbManager.store(location, buffer, {});
+		const unlisted = await dbManager.store(location, buffer, {});
+
+		await dbManager.assignToExecution([listed.fileId], executionId);
+
+		expect(await findSourceId(unlisted.fileId)).toBe('temp');
+	});
 });

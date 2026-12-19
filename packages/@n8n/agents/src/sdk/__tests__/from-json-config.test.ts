@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import type { AgentMessage } from '../../types/sdk/message';
 import type { InterruptibleToolContext } from '../../types/sdk/tool';
@@ -40,6 +40,17 @@ describe('Tool.describe()', () => {
 		const descriptor = tool.describe();
 
 		expect(descriptor.systemInstruction).toBe(directive);
+	});
+
+	it('persists output trust through describe()', () => {
+		const descriptor = new Tool('search')
+			.description('Search the web')
+			.input(z.object({ query: z.string() }))
+			.untrustedOutput()
+			.handler(async ({ query }) => await Promise.resolve({ result: query }))
+			.describe();
+
+		expect(descriptor.outputTrust).toBe('untrusted');
 	});
 
 	it('sets hasSuspend/hasResume when suspend/resume are defined', () => {

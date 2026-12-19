@@ -1,100 +1,47 @@
-import { createHmac } from 'crypto';
+import type { IDataObject, IWebhookFunctions } from 'n8n-workflow';
+import { mockDeep } from 'vitest-mock-extended';
 
-import { verifySignature } from '../FormstackTriggerHelpers';
+import { verifyHandshakeKey } from '../FormstackTriggerHelpers';
 
 describe('FormstackTriggerHelpers', () => {
-	let mockWebhookFunctions: any;
-	const testSecret = 'test-secret-key-12345';
-	const testPayload = Buffer.from('{"FormID":"123","UniqueID":"abc"}');
+	describe('verifyHandshakeKey', () => {
+		const handshakeKey = 'a'.repeat(64);
+		const context = mockDeep<IWebhookFunctions>();
 
-	beforeEach(() => {
-		jest.clearAllMocks();
-
-		mockWebhookFunctions = {
-			getRequestObject: jest.fn(),
-			getWorkflowStaticData: jest.fn(),
+		const verify = (staticData: IDataObject, body: IDataObject | null | undefined) => {
+			context.getWorkflowStaticData.mockReturnValue(staticData);
+			context.getBodyData.mockReturnValue(body as IDataObject);
+			return verifyHandshakeKey.call(context);
 		};
-	});
 
-	describe('verifySignature', () => {
-		it('should return true when no secret is configured', () => {
-			mockWebhookFunctions.getWorkflowStaticData.mockReturnValue({});
-			mockWebhookFunctions.getRequestObject.mockReturnValue({
-				header: jest.fn().mockReturnValue(null),
-				rawBody: testPayload,
-			});
-
-			const result = verifySignature.call(mockWebhookFunctions);
-
-			expect(result).toBe(true);
+		it('should return true when no handshake key is stored', () => {
+			expect(verify({ webhookSecret: 'unused' }, { FormID: '123' })).toBe(true);
 		});
 
-		it('should return true when signatures match', () => {
-			const hmac = createHmac('sha256', testSecret);
-			hmac.update(testPayload);
-			const expectedSignature = `sha256=${hmac.digest('hex')}`;
-
-			mockWebhookFunctions.getWorkflowStaticData.mockReturnValue({
-				webhookSecret: testSecret,
-			});
-			mockWebhookFunctions.getRequestObject.mockReturnValue({
-				header: jest.fn().mockImplementation((header) => {
-					if (header === 'x-fs-signature') return expectedSignature;
-					return null;
-				}),
-				rawBody: testPayload,
-			});
-
-			const result = verifySignature.call(mockWebhookFunctions);
-
-			expect(result).toBe(true);
+		it('should return true when the handshake key matches', () => {
+			expect(verify({ webhookHandshakeKey: handshakeKey }, { HandshakeKey: handshakeKey })).toBe(
+				true,
+			);
 		});
 
-		it('should return false when signatures do not match', () => {
-			const wrongSignature = `sha256=${'0'.repeat(64)}`;
-
-			mockWebhookFunctions.getWorkflowStaticData.mockReturnValue({
-				webhookSecret: testSecret,
-			});
-			mockWebhookFunctions.getRequestObject.mockReturnValue({
-				header: jest.fn().mockImplementation((header) => {
-					if (header === 'x-fs-signature') return wrongSignature;
-					return null;
-				}),
-				rawBody: testPayload,
-			});
-
-			const result = verifySignature.call(mockWebhookFunctions);
-
-			expect(result).toBe(false);
+		it('should return false when the handshake key does not match', () => {
+			expect(verify({ webhookHandshakeKey: handshakeKey }, { HandshakeKey: 'b'.repeat(64) })).toBe(
+				false,
+			);
 		});
 
-		it('should return false when signature header is missing', () => {
-			mockWebhookFunctions.getWorkflowStaticData.mockReturnValue({
-				webhookSecret: testSecret,
-			});
-			mockWebhookFunctions.getRequestObject.mockReturnValue({
-				header: jest.fn().mockReturnValue(null),
-				rawBody: testPayload,
-			});
-
-			const result = verifySignature.call(mockWebhookFunctions);
-
-			expect(result).toBe(false);
+		it('should return false when the handshake key is missing from the body', () => {
+			expect(verify({ webhookHandshakeKey: handshakeKey }, { FormID: '123' })).toBe(false);
 		});
 
-		it('should return false when raw body is missing', () => {
-			mockWebhookFunctions.getWorkflowStaticData.mockReturnValue({
-				webhookSecret: testSecret,
-			});
-			mockWebhookFunctions.getRequestObject.mockReturnValue({
-				header: jest.fn().mockReturnValue('sha256=anything'),
-				rawBody: undefined,
-			});
+		it.each([undefined, null])('should return false when the body is %s', (body) => {
+			expect(verify({ webhookHandshakeKey: handshakeKey }, body)).toBe(false);
+		});
 
-			const result = verifySignature.call(mockWebhookFunctions);
-
-			expect(result).toBe(false);
+		it('should return false when the handshake key in the body is not a string', () => {
+			expect(verify({ webhookHandshakeKey: handshakeKey }, { HandshakeKey: [handshakeKey] })).toBe(
+				false,
+			);
 		});
 	});
 });

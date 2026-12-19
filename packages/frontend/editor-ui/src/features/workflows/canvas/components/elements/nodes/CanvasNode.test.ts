@@ -2,13 +2,28 @@ import CanvasNode from './CanvasNode.vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { createPinia, setActivePinia } from 'pinia';
 import { NodeConnectionTypes } from 'n8n-workflow';
+import { computed, defineComponent, type ComputedRef } from 'vue';
 import { fireEvent } from '@testing-library/vue';
 import {
 	createCanvasNodeData,
 	createCanvasNodeProps,
 	createCanvasProvide,
 } from '@/features/workflows/canvas/__tests__/utils';
-import { CanvasNodeRenderType } from '../../../canvas.types';
+import {
+	CanvasConnectionMode,
+	CanvasNodeRenderType,
+	type CanvasConnectionPort,
+} from '../../../canvas.types';
+
+// Instantiates a store that derives the workflow id from the route. These tests run
+// without a router, so resolve the id directly.
+vi.mock('@/app/composables/useWorkflowId', async () => {
+	const { computed } = await import('vue');
+	return {
+		useWorkflowId: () => computed(() => ''),
+		useRouteWorkflowId: () => computed(() => ''),
+	};
+});
 
 vi.mock('@/app/stores/nodeTypes.store', () => ({
 	useNodeTypesStore: vi.fn(() => ({
@@ -24,8 +39,26 @@ vi.mock('@/app/stores/nodeTypes.store', () => ({
 	})),
 }));
 
+const renderNodeInputsMap = new Map<string, ComputedRef<CanvasConnectionPort[]>>();
+const renderNodeOutputsMap = new Map<string, ComputedRef<CanvasConnectionPort[]>>();
+
+vi.mock('@/features/workflows/canvas/canvas.utils', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@/features/workflows/canvas/canvas.utils')>();
+	return {
+		...actual,
+		injectCanvasRenderData: vi.fn(() => ({
+			value: actual.createEmptyCanvasRenderData({
+				nodeInputsByNodeId: renderNodeInputsMap,
+				nodeOutputsByNodeId: renderNodeOutputsMap,
+			}),
+		})),
+	};
+});
+
 let renderComponent: ReturnType<typeof createComponentRenderer>;
 beforeEach(() => {
+	renderNodeInputsMap.clear();
+	renderNodeOutputsMap.clear();
 	const pinia = createPinia();
 	setActivePinia(pinia);
 
@@ -65,21 +98,25 @@ describe('CanvasNode', () => {
 
 	describe('handles', () => {
 		it('should render correct number of input and output handles', async () => {
+			renderNodeInputsMap.set(
+				'node',
+				computed(() => [
+					{ type: NodeConnectionTypes.Main, index: 0 },
+					{ type: NodeConnectionTypes.Main, index: 0 },
+					{ type: NodeConnectionTypes.Main, index: 0 },
+				]),
+			);
+			renderNodeOutputsMap.set(
+				'node',
+				computed(() => [
+					{ type: NodeConnectionTypes.Main, index: 0 },
+					{ type: NodeConnectionTypes.Main, index: 0 },
+				]),
+			);
+
 			const { getAllByTestId } = renderComponent({
 				props: {
-					...createCanvasNodeProps({
-						data: {
-							inputs: [
-								{ type: NodeConnectionTypes.Main, index: 0 },
-								{ type: NodeConnectionTypes.Main, index: 0 },
-								{ type: NodeConnectionTypes.Main, index: 0 },
-							],
-							outputs: [
-								{ type: NodeConnectionTypes.Main, index: 0 },
-								{ type: NodeConnectionTypes.Main, index: 0 },
-							],
-						},
-					}),
+					...createCanvasNodeProps(),
 				},
 				global: {
 					stubs: {
@@ -96,19 +133,23 @@ describe('CanvasNode', () => {
 		});
 
 		it('should insert spacers after required non-main input handle', () => {
+			renderNodeInputsMap.set(
+				'node',
+				computed(() => [
+					{ type: NodeConnectionTypes.Main, index: 0 },
+					{ type: NodeConnectionTypes.AiAgent, index: 0, required: true },
+					{ type: NodeConnectionTypes.AiMemory, index: 0 },
+					{ type: NodeConnectionTypes.AiTool, index: 0 },
+				]),
+			);
+			renderNodeOutputsMap.set(
+				'node',
+				computed(() => []),
+			);
+
 			const { getAllByTestId } = renderComponent({
 				props: {
-					...createCanvasNodeProps({
-						data: {
-							inputs: [
-								{ type: NodeConnectionTypes.Main, index: 0 },
-								{ type: NodeConnectionTypes.AiAgent, index: 0, required: true },
-								{ type: NodeConnectionTypes.AiMemory, index: 0 },
-								{ type: NodeConnectionTypes.AiTool, index: 0 },
-							],
-							outputs: [],
-						},
-					}),
+					...createCanvasNodeProps(),
 				},
 				global: {
 					stubs: {
@@ -122,6 +163,64 @@ describe('CanvasNode', () => {
 			expect(inputHandles[1]).toHaveStyle('left: 40px');
 			expect(inputHandles[2]).toHaveStyle('left: 136px');
 			expect(inputHandles[3]).toHaveStyle('left: 184px');
+		});
+	});
+
+	describe('connections without a port', () => {
+		const Handle = defineComponent({
+			props: { id: String, type: String, position: String, isConnectable: Boolean },
+			template:
+				'<div data-test-id="handle" :data-id="id" :data-type="type" :data-position="position" :data-connectable="isConnectable" />',
+		});
+		const connection = { node: 'Other', type: NodeConnectionTypes.Main, index: 0 };
+		const connections = {
+			[CanvasConnectionMode.Input]: { [NodeConnectionTypes.Main]: [[connection]] },
+			[CanvasConnectionMode.Output]: { [NodeConnectionTypes.Main]: [[], [connection]] },
+		};
+
+		function renderHandles() {
+			const { queryAllByTestId } = renderComponent({
+				props: { ...createCanvasNodeProps({ data: { connections } }) },
+				global: { stubs: { Handle, CanvasHandleRenderer: true } },
+			});
+
+			return queryAllByTestId('handle').map(({ dataset }) => ({ ...dataset }));
+		}
+
+		// For example a node of an unknown type: it has no ports, but its connections stay
+		it('should render a handle that cannot connect for each connection that ends on a missing port', () => {
+			expect(renderHandles()).toEqual([
+				{
+					testId: 'handle',
+					id: 'inputs/main/0',
+					type: 'target',
+					position: 'top',
+					connectable: 'false',
+				},
+				{
+					testId: 'handle',
+					id: 'outputs/main/1',
+					type: 'source',
+					position: 'bottom',
+					connectable: 'false',
+				},
+			]);
+		});
+
+		it('should render no such handle for a connection that ends on a port of the node', () => {
+			renderNodeInputsMap.set(
+				'node',
+				computed(() => [{ type: NodeConnectionTypes.Main, index: 0 }]),
+			);
+			renderNodeOutputsMap.set(
+				'node',
+				computed(() => [
+					{ type: NodeConnectionTypes.Main, index: 0 },
+					{ type: NodeConnectionTypes.Main, index: 1 },
+				]),
+			);
+
+			expect(renderHandles()).toEqual([]);
 		});
 	});
 

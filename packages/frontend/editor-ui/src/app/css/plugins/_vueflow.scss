@@ -1,4 +1,4 @@
-@use '@n8n/design-system/css/mixins' as mixins;
+@use '@n8n/design-system/css/mixins/breakpoints';
 
 /**
  * Resizer
@@ -39,12 +39,24 @@
 }
 
 /**
+ * Background
+ */
+
+// Vue Flow 2 paints a dark colour behind the pattern in dark mode. Vue Flow 1 painted nothing,
+// so the canvas background colour of n8n shows.
+.vue-flow__background {
+	background-color: transparent;
+}
+
+/**
  * Minimap
  */
 
 .vue-flow__minimap {
 	height: 120px;
 	overflow: hidden;
+	// The panel margin of Vue Flow, which the n8n reset removes (see Selection below)
+	margin: 15px;
 	margin-bottom: calc(48px + 2 * var(--spacing--xs));
 	border: var(--border);
 	border-radius: var(--radius);
@@ -54,12 +66,22 @@
 		fill: var(--color--foreground--shade-1);
 	}
 
+	&.pannable {
+		cursor: grab;
+	}
+
+	// Vue Flow 1 used a fixed colour for the mask and for the nodes, also in dark mode
+	.vue-flow__minimap-mask,
+	.vue-flow__minimap-node {
+		color-scheme: light;
+	}
+
 	.minimap-node-n8n-nodes-base-stickyNote {
 		fill: var(--color--foreground--shade-1);
 		opacity: 0.2;
 	}
 
-	@include mixins.breakpoint('xs-only') {
+	@include breakpoints.breakpoint('xs-only') {
 		display: none;
 	}
 }
@@ -97,6 +119,13 @@
  */
 
 .vue-flow__handle {
+	// Vue Flow 2 gives pointer events only to a handle that can start or end the current
+	// connection. Vue Flow 1 gave them to each connectable handle, as this rule does.
+	&.connectable {
+		pointer-events: all;
+		cursor: crosshair;
+	}
+
 	&:not(.connectionindicator) .plus {
 		display: none;
 		position: absolute;
@@ -107,18 +136,34 @@
  * Selection
  */
 
+// Vue Flow 2 puts its own styles in `@layer xyflow`, so the unlayered n8n reset styles win
+// over them. Set the selection colours of Vue Flow again here. Vue Flow 1 used the light
+// colours also in dark mode.
+.vue-flow__selection,
+.vue-flow__nodesselection-rect {
+	color-scheme: light;
+	background: var(--xy-selection-background-color-default);
+	border: var(--xy-selection-border-default);
+}
+
 .vue-flow__nodesselection-rect {
 	box-sizing: content-box;
 	margin-top: calc(-1 * var(--spacing--2xs));
 	margin-left: calc(-1 * var(--spacing--2xs));
 	padding: var(--spacing--2xs);
+
+	// Vue Flow 2 has no rule for the cursor while the selection is dragged
+	&.dragging {
+		cursor: grabbing;
+	}
 }
 
 /**
  * Edges
  */
 
-.vue-flow__edges:has(.bring-to-front),
+// Vue Flow 2 draws all edges in one `.vue-flow__edges` element, with one `svg` for each edge
+.vue-flow__edges > svg:has(.bring-to-front),
 .vue-flow__edge-label.selected {
 	z-index: 1 !important;
 }
@@ -127,8 +172,19 @@
  * Pane
  */
 
+// Vue Flow 1 clipped the element around the pane, so the browser could not scroll the canvas to
+// an element outside the visible area that takes focus. Vue Flow 2 does not clip it.
+.vue-flow__renderer {
+	overflow: clip;
+}
+
 .vue-flow__pane {
 	cursor: grab;
+
+	// Vue Flow sets the pane cursors on this pseudo-element. Use the pane cursors below.
+	&::before {
+		cursor: inherit;
+	}
 
 	&.selection {
 		cursor: default;
@@ -149,7 +205,7 @@
 	gap: var(--spacing--xs);
 	box-shadow: none;
 
-	@include mixins.breakpoint('xs-only') {
+	@include breakpoints.breakpoint('xs-only') {
 		max-width: calc(100% - 3 * var(--spacing--sm) - var(--spacing--2xs));
 		overflow: auto;
 		margin-left: 0;

@@ -1,5 +1,11 @@
 import type { INodeUi, XYPosition } from '@/Interface';
-import type { IConnection, INodeParameters } from 'n8n-workflow';
+import type {
+	IConnection,
+	INodeParameters,
+	IWorkflowGroup,
+	NodeConnectionType,
+} from 'n8n-workflow';
+import { deepCopy } from 'n8n-workflow';
 import { createEventBus } from '@n8n/utils/event-bus';
 
 // Command names don't serve any particular purpose in the app
@@ -14,6 +20,10 @@ export const enum COMMANDS {
 	ENABLE_NODE_TOGGLE = 'enableNodeToggle',
 	RENAME_NODE = 'renameNode',
 	REPLACE_NODE_PARAMETERS = 'replaceNodeParameters',
+	CHANGE_NODE_VERSION = 'changeNodeVersion',
+	ADD_NODE_GROUP = 'addNodeGroup',
+	REMOVE_NODE_GROUP = 'removeNodeGroup',
+	UPDATE_NODE_GROUP = 'updateNodeGroup',
 }
 
 // Triggering multiple canvas actions in sequence leaves
@@ -22,6 +32,29 @@ export const enum COMMANDS {
 // (0 is usually enough but leaving this just in case)
 const CANVAS_ACTION_TIMEOUT = 10;
 export const historyBus = createEventBus();
+
+export type NodeVersionSnapshot = Pick<
+	INodeUi,
+	'name' | 'typeVersion' | 'parameters' | 'credentials'
+>;
+
+/** A connection endpoint by node id, so it survives a rename of either node. */
+export type NodeConnectionEndpoint = { nodeId: string; type: NodeConnectionType; index: number };
+
+export type NodeVersionConnection = [NodeConnectionEndpoint, NodeConnectionEndpoint];
+
+export type RevertChangeNodeVersionPayload = {
+	nodeId: string;
+	/** The state to put back: the node before the update on undo, the node before the undo on redo. */
+	restoreTo: NodeVersionSnapshot;
+	/** The version the node must be on now, or the revert does nothing. */
+	fromVersion: number;
+	/** Every connection of the node to put back. The node's current connections are removed first. */
+	connections: NodeVersionConnection[];
+	onBeforeRevert: (live: NodeVersionSnapshot, liveConnections: NodeVersionConnection[]) => void;
+	/** Called when the node is gone or on another version. */
+	onStale: () => void;
+};
 
 export abstract class Undoable {
 	abstract getTimestamp(): number;
@@ -318,6 +351,186 @@ export class ReplaceNodeParametersCommand extends Command {
 				currentProperties: this.currentParameters,
 				newProperties: this.newParameters,
 			});
+			resolve();
+		});
+	}
+}
+
+export function snapshotNode(node: NodeVersionSnapshot): NodeVersionSnapshot {
+	return {
+		name: node.name,
+		typeVersion: node.typeVersion,
+		parameters: deepCopy(node.parameters),
+		credentials: deepCopy(node.credentials),
+	};
+}
+
+export class ChangeNodeVersionCommand extends Command {
+	private before: NodeVersionSnapshot;
+
+	private after: NodeVersionSnapshot;
+
+	/** False when the last `revert()` was skipped: read-only canvas, or the node is gone or on another version. */
+	reverted = true;
+
+	/** True when the last `revert()` found the node gone or on another version. The entry can never run again. */
+	stale = false;
+
+	constructor(
+		readonly nodeId: string,
+		before: NodeVersionSnapshot,
+		after: NodeVersionSnapshot,
+		private connectionsBefore: NodeVersionConnection[],
+		private connectionsAfter: NodeVersionConnection[],
+		timestamp: number,
+	) {
+		super(COMMANDS.CHANGE_NODE_VERSION, timestamp);
+		this.before = snapshotNode(before);
+		this.after = snapshotNode(after);
+	}
+
+	get toVersion(): number {
+		return this.after.typeVersion;
+	}
+
+	getReverseCommand(timestamp: number): Command {
+		return new ChangeNodeVersionCommand(
+			this.nodeId,
+			this.after,
+			this.before,
+			this.connectionsAfter,
+			this.connectionsBefore,
+			timestamp,
+		);
+	}
+
+	isEqualTo(anotherCommand: Command): boolean {
+		return (
+			anotherCommand instanceof ChangeNodeVersionCommand &&
+			anotherCommand.nodeId === this.nodeId &&
+			anotherCommand.before.typeVersion === this.before.typeVersion &&
+			anotherCommand.after.typeVersion === this.after.typeVersion
+		);
+	}
+
+	// The listener must call `onBeforeRevert` synchronously inside `emit`: `getReverseCommand()` runs right after `revert()` resolves.
+	async revert(): Promise<void> {
+		return await new Promise<void>((resolve) => {
+			this.reverted = false;
+			this.stale = false;
+			const payload: RevertChangeNodeVersionPayload = {
+				nodeId: this.nodeId,
+				restoreTo: this.before,
+				fromVersion: this.after.typeVersion,
+				connections: this.connectionsBefore,
+				onBeforeRevert: (live, liveConnections) => {
+					this.reverted = true;
+					// The reverse command restores the node as it is now.
+					this.after = snapshotNode(live);
+					this.connectionsAfter = liveConnections;
+				},
+				onStale: () => {
+					this.stale = true;
+				},
+			};
+			historyBus.emit('revertChangeNodeVersion', payload);
+			resolve();
+		});
+	}
+}
+
+function cloneGroup(group: IWorkflowGroup): IWorkflowGroup {
+	return { ...group, nodeIds: [...group.nodeIds] };
+}
+
+function groupsAreEqual(a: IWorkflowGroup, b: IWorkflowGroup): boolean {
+	return (
+		a.id === b.id &&
+		a.name === b.name &&
+		a.description === b.description &&
+		a.nodeIds.length === b.nodeIds.length &&
+		a.nodeIds.every((nodeId, index) => nodeId === b.nodeIds[index])
+	);
+}
+
+export class AddNodeGroupCommand extends Command {
+	group: IWorkflowGroup;
+
+	constructor(group: IWorkflowGroup, timestamp: number) {
+		super(COMMANDS.ADD_NODE_GROUP, timestamp);
+		this.group = cloneGroup(group);
+	}
+
+	getReverseCommand(timestamp: number): Command {
+		return new RemoveNodeGroupCommand(this.group, timestamp);
+	}
+
+	isEqualTo(anotherCommand: Command): boolean {
+		return (
+			anotherCommand instanceof AddNodeGroupCommand && anotherCommand.group.id === this.group.id
+		);
+	}
+
+	async revert(): Promise<void> {
+		return await new Promise<void>((resolve) => {
+			historyBus.emit('revertAddNodeGroup', { group: this.group });
+			resolve();
+		});
+	}
+}
+
+export class RemoveNodeGroupCommand extends Command {
+	group: IWorkflowGroup;
+
+	constructor(group: IWorkflowGroup, timestamp: number) {
+		super(COMMANDS.REMOVE_NODE_GROUP, timestamp);
+		this.group = cloneGroup(group);
+	}
+
+	getReverseCommand(timestamp: number): Command {
+		return new AddNodeGroupCommand(this.group, timestamp);
+	}
+
+	isEqualTo(anotherCommand: Command): boolean {
+		return (
+			anotherCommand instanceof RemoveNodeGroupCommand && anotherCommand.group.id === this.group.id
+		);
+	}
+
+	async revert(): Promise<void> {
+		return await new Promise<void>((resolve) => {
+			historyBus.emit('revertRemoveNodeGroup', { group: this.group });
+			resolve();
+		});
+	}
+}
+
+export class UpdateNodeGroupCommand extends Command {
+	before: IWorkflowGroup;
+
+	after: IWorkflowGroup;
+
+	constructor(before: IWorkflowGroup, after: IWorkflowGroup, timestamp: number) {
+		super(COMMANDS.UPDATE_NODE_GROUP, timestamp);
+		this.before = cloneGroup(before);
+		this.after = cloneGroup(after);
+	}
+
+	getReverseCommand(timestamp: number): Command {
+		return new UpdateNodeGroupCommand(this.after, this.before, timestamp);
+	}
+
+	isEqualTo(anotherCommand: Command): boolean {
+		return (
+			anotherCommand instanceof UpdateNodeGroupCommand &&
+			groupsAreEqual(anotherCommand.before, this.before) &&
+			groupsAreEqual(anotherCommand.after, this.after)
+		);
+	}
+
+	async revert(): Promise<void> {
+		return await new Promise<void>((resolve) => {
+			historyBus.emit('revertUpdateNodeGroup', { group: this.before });
 			resolve();
 		});
 	}

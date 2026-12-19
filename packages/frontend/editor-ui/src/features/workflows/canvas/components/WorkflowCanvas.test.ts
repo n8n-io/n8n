@@ -1,10 +1,15 @@
 import { waitFor } from '@testing-library/vue';
+import { defineComponent, h, nextTick, ref } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import WorkflowCanvas from './WorkflowCanvas.vue';
 import { createEventBus } from '@n8n/utils/event-bus';
 import { createComponentRenderer } from '@/__tests__/render';
 import { STICKY_NODE_TYPE } from '@/app/constants';
-import { CanvasNodeRenderType } from '../canvas.types';
+import {
+	CANVAS_NODE_GROUP_ID_PREFIX,
+	CanvasNodeRenderType,
+	type CanvasEventBusEvents,
+} from '../canvas.types';
 import { createTestNode, createTestWorkflow, defaultNodeDescriptions } from '@/__tests__/mocks';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
@@ -14,6 +19,18 @@ import {
 } from '@/app/stores/workflowDocument.store';
 import type { IWorkflowDb } from '@/Interface';
 import * as vueuse from '@vueuse/core';
+import { setupVueFlow } from '@xyflow/vue';
+import { mockMeasuredNodeSize } from '@/features/workflows/canvas/__tests__/utils';
+
+// Instantiates a store that derives the workflow id from the route. These tests run
+// without a router, so resolve the id directly.
+vi.mock('@/app/composables/useWorkflowId', async () => {
+	const { computed } = await import('vue');
+	return {
+		useWorkflowId: () => computed(() => ''),
+		useRouteWorkflowId: () => computed(() => ''),
+	};
+});
 
 vi.mock('@vueuse/core', async () => {
 	const actual = await vi.importActual('@vueuse/core');
@@ -21,6 +38,12 @@ vi.mock('@vueuse/core', async () => {
 		...actual,
 		throttledRef: vi.fn(actual.throttledRef as typeof vueuse.throttledRef),
 	};
+});
+
+// WorkflowCanvas creates the Vue Flow store of the canvas. Spy on it to reach the store.
+vi.mock('@xyflow/vue', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@xyflow/vue')>();
+	return { ...actual, setupVueFlow: vi.fn(actual.setupVueFlow) };
 });
 
 function setupWorkflow(workflow: IWorkflowDb) {
@@ -58,6 +81,36 @@ afterEach(() => {
 });
 
 describe('WorkflowCanvas', () => {
+	describe('ensureNodesAreVisible', () => {
+		async function renderWithExposedCanvas() {
+			const eventBus = createEventBus<CanvasEventBusEvents>();
+			const emit = vi.spyOn(eventBus, 'emit');
+			const canvas = ref<InstanceType<typeof WorkflowCanvas>>();
+			const Host = defineComponent({
+				setup: () => () => h(WorkflowCanvas, { ref: canvas, id: 'canvas', eventBus }),
+			});
+			const { container } = createComponentRenderer(Host)();
+			await waitFor(() => expect(container.querySelector('.vue-flow__pane')).toBeInTheDocument());
+			return { canvas, emit };
+		}
+
+		it('asks the canvas to select and pan to nodes that are not mounted yet', async () => {
+			const { canvas, emit } = await renderWithExposedCanvas();
+
+			canvas.value?.ensureNodesAreVisible(['new']);
+
+			expect(emit).toHaveBeenCalledWith('nodes:select', { ids: ['new'], panIntoView: true });
+		});
+
+		it('keeps the selection when there are no nodes to show', async () => {
+			const { canvas, emit } = await renderWithExposedCanvas();
+
+			canvas.value?.ensureNodesAreVisible([]);
+
+			expect(emit).not.toHaveBeenCalledWith('nodes:select', expect.anything());
+		});
+	});
+
 	it('should initialize with default props', () => {
 		const { getByTestId } = renderComponent();
 
@@ -73,16 +126,71 @@ describe('WorkflowCanvas', () => {
 			connections: { 'Node 1': { main: [[{ node: 'Node 2', type: 'main', index: 0 }]] } },
 		});
 		setupWorkflow(workflow);
+		mockMeasuredNodeSize();
 
 		const { container } = renderComponent();
 
 		await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
+		// jsdom has no ResizeObserver to report the node sizes, so measure the nodes again
+		vi.mocked(setupVueFlow).mock.results[0].value.updateNodeInternals(['1', '2']);
+		await nextTick();
 
 		expect(container.querySelector('[data-id="1"]')).toBeInTheDocument();
 		expect(container.querySelector('[data-id="2"]')).toBeInTheDocument();
 		expect(
 			container.querySelector('[data-id="[1/outputs/main/0][2/inputs/main/0]"]'),
 		).toBeInTheDocument();
+		expect(container.querySelector('[data-test-id="edge"]')).toBeInTheDocument();
+	});
+
+	it('should render workflow node groups from the workflow document store collapsed by default', async () => {
+		const workflow = createTestWorkflow({
+			nodes: [createTestNode({ id: '1', name: 'Node 1' })],
+			connections: {},
+			nodeGroups: [{ id: 'g1', name: 'Group 1', nodeIds: ['1'] }],
+		});
+		setupWorkflow(workflow);
+
+		const { container } = renderComponent();
+
+		await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(1));
+
+		expect(
+			container.querySelector(`[data-id="${CANVAS_NODE_GROUP_ID_PREFIX}g1"]`),
+		).toBeInTheDocument();
+		expect(container.querySelector('[data-id="1"]')).not.toBeInTheDocument();
+	});
+
+	it('expands every group when groupExpansionMode is "all"', async () => {
+		const workflow = createTestWorkflow({
+			nodes: [createTestNode({ id: '1', name: 'Node 1' })],
+			connections: {},
+			nodeGroups: [{ id: 'g1', name: 'Group 1', nodeIds: ['1'] }],
+		});
+		setupWorkflow(workflow);
+
+		const { container } = renderComponent({ props: { groupExpansionMode: 'all' } });
+
+		// An expanded group renders its member node; a collapsed one hides it.
+		await waitFor(() => expect(container.querySelector('[data-id="1"]')).toBeInTheDocument());
+	});
+
+	it('keeps groups without an errored node collapsed when groupExpansionMode is "errored"', async () => {
+		const workflow = createTestWorkflow({
+			nodes: [createTestNode({ id: '1', name: 'Node 1' })],
+			connections: {},
+			nodeGroups: [{ id: 'g1', name: 'Group 1', nodeIds: ['1'] }],
+		});
+		setupWorkflow(workflow);
+
+		const { container } = renderComponent({ props: { groupExpansionMode: 'errored' } });
+
+		await waitFor(() =>
+			expect(
+				container.querySelector(`[data-id="${CANVAS_NODE_GROUP_ID_PREFIX}g1"]`),
+			).toBeInTheDocument(),
+		);
+		expect(container.querySelector('[data-id="1"]')).not.toBeInTheDocument();
 	});
 
 	it('should handle empty nodes and connections gracefully', async () => {

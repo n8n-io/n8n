@@ -1,0 +1,11 @@
+{
+	"extends": "./packages/@n8n/typescript-config/tsconfig.common.go.json",
+	"include": ["**/vite.config.ts", "**/vitest.config.ts"],
+	"exclude": ["**/dist/**/*", "**/node_modules/**/*"],
+	"compilerOptions": {
+		"noEmit": true,
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"types": ["node"]
+	}
+}

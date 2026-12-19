@@ -1,15 +1,26 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import type { SsrfBridge } from '@n8n/backend-network';
+import {
+	createHttpProxyAgent,
+	createHttpsProxyAgent,
+	resolveProxyUrl,
+} from '@n8n/backend-network/proxy';
 import axios from 'axios';
 import type { AxiosRequestConfig, AxiosResponse } from 'axios';
-import { Agent } from 'https';
 import * as qs from 'querystring';
 
 import type { ClientOAuth2TokenData } from './client-oauth2-token';
 import { ClientOAuth2Token } from './client-oauth2-token';
 import { CodeFlow } from './code-flow';
 import { CredentialsFlow } from './credentials-flow';
-import type { Headers, OAuth2AccessTokenErrorResponse } from './types';
-import { getAuthError } from './utils';
+import type {
+	ClientCertificate,
+	Headers,
+	OAuth2AccessTokenErrorResponse,
+	OAuth2AuthenticationMethod,
+	OAuth2ClientCredentialType,
+} from './types';
+import { getAuthError, tryParseUrl } from './utils';
 
 export interface ClientOAuth2RequestObject {
 	url: string;
@@ -22,9 +33,11 @@ export interface ClientOAuth2RequestObject {
 
 export interface ClientOAuth2Options {
 	clientId: string;
+	clientCredentialType?: OAuth2ClientCredentialType;
 	clientSecret?: string;
+	clientCertificate?: ClientCertificate;
 	accessTokenUri: string;
-	authentication?: 'header' | 'body';
+	authentication?: OAuth2AuthenticationMethod;
 	authorizationUri?: string;
 	redirectUri?: string;
 	scopes?: string[];
@@ -34,7 +47,23 @@ export interface ClientOAuth2Options {
 	additionalBodyProperties?: Record<string, any>;
 	body?: Record<string, any>;
 	query?: qs.ParsedUrlQuery;
+	resource?: string;
 	ignoreSSLIssues?: boolean;
+	/**
+	 * Extra headers to send on the token request (e.g. a caller-identifying
+	 * User-Agent). Only honored by the client-credentials grant today
+	 * ({@link CredentialsFlow}); applied before it sets its own `Authorization`,
+	 * so a caller can't use this to override the credential's auth header.
+	 */
+	headers?: Headers;
+	/**
+	 * When provided, token endpoint requests are validated against the host's
+	 * outbound network policy before dispatch, at DNS resolution time, and on
+	 * every redirect. Omit to leave the request unchecked. Narrowed to the
+	 * methods this client uses so node-facing filters (`NodeEgressFilter`)
+	 * qualify as well as the full bridge.
+	 */
+	ssrfBridge?: Pick<SsrfBridge, 'validateUrl' | 'validateRedirectSync' | 'createSecureLookup'>;
 }
 
 export class ResponseError extends Error {
@@ -47,8 +76,6 @@ export class ResponseError extends Error {
 		super(message);
 	}
 }
-
-const sslIgnoringAgent = new Agent({ rejectUnauthorized: false });
 
 /**
  * Construct an object that can handle the multiple OAuth 2.0 flows.
@@ -96,15 +123,69 @@ export class ClientOAuth2 {
 			// Axios rejects the promise by default for all status codes 4xx.
 			// We override this to reject promises only on 5xxs
 			validateStatus: (status) => status < 500,
-			// Disable axios's built-in proxy handling so requests are routed
-			// through n8n's global proxy agents (HttpProxyManager / HttpsProxyManager)
-			// instead of being double-proxied in corporate proxy-chain environments.
+			// In the shipped artifact this package resolves its own axios copy, which
+			// n8n's shared axios defaults (including the 300s timeout) do not reach —
+			// so bound the request explicitly. Matches the shared default.
+			timeout: 300_000,
+			// Disable axios's built-in proxy handling; the agents built below own
+			// env-proxy routing, avoiding double-proxying in corporate proxy-chain
+			// environments.
 			proxy: false,
 		};
 
-		if (options.ignoreSSLIssues) {
-			requestConfig.httpsAgent = sslIgnoringAgent;
+		const { ssrfBridge } = this.options;
+
+		if (ssrfBridge) {
+			const parsed = tryParseUrl(url);
+			if (parsed) {
+				const result = await ssrfBridge.validateUrl(parsed);
+				if (!result.ok) throw result.error;
+			}
 		}
+
+		const buildAgents = (targetUrl: string) => {
+			const proxyUrl = resolveProxyUrl(targetUrl);
+
+			// Re-check DNS on the agent so a hostname that changes address between
+			// validation and connect is still caught. Skip the lookup behind a proxy:
+			// the agent resolves the proxy host, not the final target.
+			const lookup = proxyUrl ? undefined : ssrfBridge?.createSecureLookup();
+
+			return {
+				httpsAgent: createHttpsProxyAgent(targetUrl, undefined, {
+					...(options.ignoreSSLIssues ? { rejectUnauthorized: false } : {}),
+					...(lookup ? { lookup } : {}),
+				}),
+				httpAgent: createHttpProxyAgent(targetUrl, undefined, {
+					...(lookup ? { lookup } : {}),
+				}),
+			};
+		};
+
+		// Always build explicit agents per request. In shipped artifacts this package
+		// resolves its own axios copy, outside n8n's shared agent interceptor. Passing
+		// explicit agents enforces env-proxy routing and avoids falling back to
+		// process-global http(s).globalAgent or axios defaults.
+		const { httpAgent, httpsAgent } = buildAgents(url);
+		requestConfig.httpsAgent = httpsAgent;
+		requestConfig.httpAgent = httpAgent;
+
+		// Re-resolve agents on redirects so a hop across the NO_PROXY boundary or
+		// between HTTP and HTTPS uses the proxy and SSRF lookup for the new target.
+		requestConfig.beforeRedirect = (redirected) => {
+			const redirectUrl = String(redirected.href);
+
+			if (ssrfBridge) {
+				ssrfBridge.validateRedirectSync(redirectUrl);
+			}
+
+			const { httpAgent: redirectHttpAgent, httpsAgent: redirectHttpsAgent } =
+				buildAgents(redirectUrl);
+			redirected.agents = { http: redirectHttpAgent, https: redirectHttpsAgent };
+			redirected.agent = redirectUrl.toLowerCase().startsWith('https:')
+				? redirectHttpsAgent
+				: redirectHttpAgent;
+		};
 
 		const response = await axios.request(requestConfig);
 
@@ -120,7 +201,13 @@ export class ClientOAuth2 {
 			throw new ResponseError(response.status, response.data);
 		}
 
-		return this.parseResponseBody<ClientOAuth2TokenData>(response);
+		// Some providers (such as Zoho and GitHub) return OAuth2 errors with HTTP 200.
+		const body = this.parseResponseBody<ClientOAuth2TokenData>(response);
+		const authErr = getAuthError(body);
+
+		if (authErr && !body.access_token) throw authErr;
+
+		return body;
 	}
 
 	/**
@@ -130,29 +217,22 @@ export class ClientOAuth2 {
 		const contentType = (response.headers['content-type'] as string) ?? '';
 		const body = response.data as string;
 
-		if (contentType.startsWith('application/json')) {
-			try {
-				return JSON.parse(body) as T;
-			} catch {
-				const preview = body.length > 100 ? body.slice(0, 100) + '...' : body;
-				throw new ResponseError(
-					response.status,
-					body,
-					undefined,
-					`Expected JSON response from OAuth2 token endpoint but received: ${preview}`,
-				);
-			}
-		}
-
 		if (contentType.startsWith('application/x-www-form-urlencoded')) {
 			return qs.parse(body) as T;
 		}
 
-		throw new ResponseError(
-			response.status,
-			body,
-			undefined,
-			`Unsupported content type: ${contentType}`,
-		);
+		// RFC 6749 §5.1 mandates a JSON body, not a JSON content-type header.
+		// Parse by body shape so providers that mislabel JSON (e.g. text/plain) still work.
+		try {
+			return JSON.parse(body) as T;
+		} catch {
+			const preview = body.length > 100 ? body.slice(0, 100) + '...' : body;
+			throw new ResponseError(
+				response.status,
+				body,
+				undefined,
+				`Expected JSON response from OAuth2 token endpoint (content-type: ${contentType || 'none'}) but received: ${preview}`,
+			);
+		}
 	}
 }

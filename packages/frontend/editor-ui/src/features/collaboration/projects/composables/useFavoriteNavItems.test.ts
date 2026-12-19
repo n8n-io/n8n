@@ -5,8 +5,9 @@ import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { useProjectsStore } from '../projects.store';
 import type { UserFavorite } from '@/app/api/favorites';
 import { useFavoriteNavItems } from './useFavoriteNavItems';
-import { VIEWS } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import { DATA_TABLE_DETAILS } from '@/features/core/dataTable/constants';
+import { AGENT_BUILDER_VIEW, PROJECT_AGENTS } from '@/features/agents/constants';
 
 vi.mock('vue-router', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('vue-router')>();
@@ -99,7 +100,10 @@ describe('useFavoriteNavItems', () => {
 
 			const { favoriteProjectItems } = useFavoriteNavItems();
 
-			expect(favoriteProjectItems.value[0].menuItem.icon).toBe('layers');
+			expect(favoriteProjectItems.value[0].menuItem.icon).toEqual({
+				type: 'icon',
+				value: 'layers',
+			});
 		});
 
 		it('should use raw resourceId as item id (no prefix)', () => {
@@ -159,6 +163,27 @@ describe('useFavoriteNavItems', () => {
 	});
 
 	describe('favoriteFolderItems', () => {
+		it('opens Agent folders in the Agent tree', () => {
+			favoritesStore.favorites = [
+				makeFavorite({
+					resourceId: 'folder-1',
+					resourceType: 'folder',
+					resourceProjectId: 'proj-1',
+					folderResourceType: 'agent',
+				}),
+			];
+
+			const { favoriteFolderItems } = useFavoriteNavItems();
+
+			expect(favoriteFolderItems.value[0].menuItem.route).toEqual({
+				to: {
+					name: PROJECT_AGENTS,
+					params: { projectId: 'proj-1' },
+					query: { folderId: 'folder-1' },
+				},
+			});
+		});
+
 		it('should map folder favorites with projectId to menu items', () => {
 			favoritesStore.favorites = [
 				makeFavorite({
@@ -203,13 +228,57 @@ describe('useFavoriteNavItems', () => {
 		});
 	});
 
+	describe('favoriteAgentItems', () => {
+		it('should map agent favorites with projectId to menu items', () => {
+			favoritesStore.favorites = [
+				makeFavorite({
+					resourceId: 'agent-1',
+					resourceType: 'agent',
+					resourceName: 'My Agent',
+					resourceProjectId: 'proj-1',
+				}),
+			];
+
+			const { favoriteAgentItems } = useFavoriteNavItems();
+
+			expect(favoriteAgentItems.value).toHaveLength(1);
+			expect(favoriteAgentItems.value[0].resourceId).toBe('agent-1');
+			expect(favoriteAgentItems.value[0].resourceType).toBe('agent');
+			expect(favoriteAgentItems.value[0].menuItem).toMatchObject({
+				id: 'favorite-agent-agent-1',
+				label: 'My Agent',
+				icon: 'robot',
+				route: {
+					to: {
+						name: AGENT_BUILDER_VIEW,
+						params: { projectId: 'proj-1', agentId: 'agent-1' },
+					},
+				},
+			});
+		});
+
+		it('should exclude agent favorites without resourceProjectId', () => {
+			favoritesStore.favorites = [
+				makeFavorite({
+					resourceId: 'agent-1',
+					resourceType: 'agent',
+					resourceName: 'My Agent',
+					resourceProjectId: undefined,
+				}),
+			];
+
+			const { favoriteAgentItems } = useFavoriteNavItems();
+
+			expect(favoriteAgentItems.value).toHaveLength(0);
+		});
+	});
+
 	describe('favoriteGroups', () => {
 		it('should return empty array when no favorites', () => {
 			const { favoriteGroups } = useFavoriteNavItems();
 
 			expect(favoriteGroups.value).toHaveLength(0);
 		});
-
 		it('should include only groups with items', () => {
 			favoritesStore.favorites = [
 				makeFavorite({ resourceId: 'wf-1', resourceType: 'workflow', resourceName: 'Workflow 1' }),
@@ -221,7 +290,7 @@ describe('useFavoriteNavItems', () => {
 			expect(favoriteGroups.value[0].type).toBe('workflow');
 		});
 
-		it('should order groups: projects first, then folders, workflows, dataTables', () => {
+		it('should order groups: projects first, then folders, workflows, dataTables, agents', () => {
 			favoritesStore.favorites = [
 				makeFavorite({ id: 1, resourceId: 'wf-1', resourceType: 'workflow' }),
 				makeFavorite({
@@ -244,6 +313,13 @@ describe('useFavoriteNavItems', () => {
 					resourceName: 'Folder 1',
 					resourceProjectId: 'proj-1',
 				}),
+				makeFavorite({
+					id: 5,
+					resourceId: 'agent-1',
+					resourceType: 'agent',
+					resourceName: 'Agent 1',
+					resourceProjectId: 'proj-1',
+				}),
 			];
 
 			const { favoriteGroups } = useFavoriteNavItems();
@@ -253,6 +329,7 @@ describe('useFavoriteNavItems', () => {
 				'folder',
 				'workflow',
 				'dataTable',
+				'agent',
 			]);
 		});
 	});

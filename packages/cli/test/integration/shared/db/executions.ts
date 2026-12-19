@@ -1,13 +1,16 @@
 import { mockInstance } from '@n8n/backend-test-utils';
-import type { ExecutionEntity, ExecutionData } from '@n8n/db';
+import type { ExecutionEntity } from '@n8n/db';
 import {
-	ExecutionDataRepository,
+	ExecutionData,
 	ExecutionMetadataRepository,
 	ExecutionRepository,
 	AnnotationTagRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { DataSource } from '@n8n/typeorm';
+import { stringify } from 'flatted';
 import type { AnnotationVote, ExecutionStatus, IWorkflowBase } from 'n8n-workflow';
+import { createEmptyRunExecutionData } from 'n8n-workflow';
 
 import { ExecutionService } from '@/executions/execution.service';
 import { Telemetry } from '@/telemetry';
@@ -44,6 +47,11 @@ export async function createExecution(
 		deletedAt,
 		metadata,
 		createdAt,
+		jsonSizeBytes,
+		binaryDataSizeBytes,
+		workflowVersionId,
+		tracingContext,
+		startedById,
 	} = attributes;
 
 	const execution = await Container.get(ExecutionRepository).save({
@@ -56,6 +64,11 @@ export async function createExecution(
 		waitTill: waitTill ?? null,
 		status: status ?? 'success',
 		deletedAt,
+		...(jsonSizeBytes !== undefined && { jsonSizeBytes }),
+		...(binaryDataSizeBytes !== undefined && { binaryDataSizeBytes }),
+		...(workflowVersionId !== undefined && { workflowVersionId }),
+		...(tracingContext !== undefined && { tracingContext }),
+		...(startedById !== undefined && { startedById }),
 	});
 
 	if (metadata?.length) {
@@ -68,11 +81,13 @@ export async function createExecution(
 		await Container.get(ExecutionMetadataRepository).save(metadataToSave);
 	}
 
-	await Container.get(ExecutionDataRepository).save({
-		data: data ?? '[]',
-		workflowData: workflow ?? {},
-		executionId: execution.id,
-	});
+	await Container.get(DataSource)
+		.getRepository(ExecutionData)
+		.save({
+			data: data ?? stringify(createEmptyRunExecutionData()),
+			workflowData: workflow ?? {},
+			executionId: execution.id,
+		});
 
 	return execution;
 }

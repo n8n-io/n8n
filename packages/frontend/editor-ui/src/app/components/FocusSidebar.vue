@@ -1,44 +1,44 @@
 <script setup lang="ts">
 import { useFocusPanelStore } from '@/app/stores/focusPanel.store';
-import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useExperimentalNdvStore } from '@/features/workflows/canvas/experimental/experimentalNdv.store';
 import { useSetupPanelStore } from '@/features/setupPanel/setupPanel.store';
-import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
-import { useTelemetry } from '@/app/composables/useTelemetry';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import { useTelemetryContext } from '@/app/composables/useTelemetryContext';
-import { computed, watch, useTemplateRef, onBeforeUnmount } from 'vue';
+import { useFocusedNode } from '@/app/composables/useFocusedNode';
+import { computed, onMounted, watch, useTemplateRef, onBeforeUnmount } from 'vue';
 import { storeToRefs } from 'pinia';
-import { useVueFlow } from '@vue-flow/core';
 import { useActiveElement, useThrottleFn } from '@vueuse/core';
-import { type CanvasNode, CanvasNodeRenderType } from '@/features/workflows/canvas/canvas.types';
-import { type ContextMenuAction } from '@/features/shared/contextMenu/composables/useContextMenuItems';
-import type { INodeUi, ResizeData } from '@/Interface';
+import { type CanvasNodeOrGroup } from '@/features/workflows/canvas/canvas.types';
+import { type CanvasMenuAction } from '@/features/workflows/canvas/composables/useCanvasMenuItems';
+import type { ResizeData } from '@/Interface';
 import { N8nResizeWrapper } from '@n8n/design-system';
 import FocusSidebarTabs from '@/features/setupPanel/components/FocusSidebarTabs.vue';
 import SetupPanel from '@/features/setupPanel/components/SetupPanel.vue';
 import FocusPanel from '@/app/components/FocusPanel.vue';
+import TestsPanel from '@/features/ai/evaluation.ee/components/Tests/TestsPanel.vue';
+import EvaluationsPaywall from '@/features/ai/evaluation.ee/components/Paywall/EvaluationsPaywall.vue';
+import { useEvaluationsWizardSidepanelExperiment } from '@/experiments/evaluationsWizardSidepanel/useEvaluationsWizardSidepanelExperiment';
+import { useEvaluationsLicense } from '@/features/ai/evaluation.ee/composables/useEvaluationsLicense';
 
 defineOptions({ name: 'FocusSidebar' });
 
-defineProps<{
+const props = defineProps<{
 	isCanvasReadOnly: boolean;
+	selectedNodes: CanvasNodeOrGroup[];
 }>();
 
 const emit = defineEmits<{
-	contextMenuAction: [action: ContextMenuAction, nodeIds: string[]];
+	canvasMenuAction: [action: CanvasMenuAction, nodeIds: string[]];
 }>();
 
 const wrapperRef = useTemplateRef('wrapper');
 
-const workflowId = useInjectWorkflowId();
 const focusPanelStore = useFocusPanelStore();
-const workflowDocumentStore = injectWorkflowDocumentStore();
 const experimentalNdvStore = useExperimentalNdvStore();
 const setupPanelStore = useSetupPanelStore();
 const telemetry = useTelemetry();
 const deviceSupport = useDeviceSupport();
-const vueFlow = useVueFlow(workflowId.value);
 const activeElement = useActiveElement();
 
 useTelemetryContext({ view_shown: 'focus_panel' });
@@ -49,22 +49,38 @@ const focusPanelWidth = computed(() => focusPanelStore.focusPanelWidth);
 const resolvedParameter = computed(() => focusPanelStore.resolvedParameter);
 
 const isSetupPanelEnabled = computed(() => setupPanelStore.isFeatureEnabled);
+const { isFeatureEnabled: isEvaluationsWizardSidepanelEnabled } =
+	useEvaluationsWizardSidepanelExperiment();
+const { isLicensed, isResolved, ensureLicenseLoaded } = useEvaluationsLicense();
 
 const showSetupPanel = computed(
 	() => setupPanelStore.isFeatureEnabled && selectedTab.value === 'setup',
 );
+// The panel is shown regardless of whether the workflow has an AI node yet — the
+// "add a node first" empty state is handled inside TestsPanel.
+const showEvaluationsPanel = computed(
+	() =>
+		isEvaluationsWizardSidepanelEnabled.value &&
+		selectedTab.value === 'evaluations' &&
+		isResolved.value &&
+		isLicensed.value,
+);
+const showEvaluationsPaywall = computed(
+	() =>
+		isEvaluationsWizardSidepanelEnabled.value &&
+		selectedTab.value === 'evaluations' &&
+		isResolved.value &&
+		!isLicensed.value,
+);
 
-const node = computed<INodeUi | undefined>(() => {
-	if (!experimentalNdvStore.isNdvInFocusPanelEnabled || resolvedParameter.value) {
-		return resolvedParameter.value?.node;
-	}
+// Tab bar visibility used to track only the setup panel; now it also needs to
+// stay shown when the evaluations tab is available, otherwise the user has no
+// way to switch back.
+const showTabs = computed(
+	() => isSetupPanelEnabled.value || isEvaluationsWizardSidepanelEnabled.value,
+);
 
-	const selected: CanvasNode | undefined = vueFlow.getSelectedNodes.value[0];
-
-	return selected?.data?.render.type === CanvasNodeRenderType.Default
-		? (workflowDocumentStore?.value?.allNodes ?? []).find((n) => n.id === selected.id)
-		: undefined;
-});
+const node = useFocusedNode(() => props.selectedNodes);
 
 const labelOverrides = computed(() => {
 	const focusLabel = resolvedParameter.value?.parameter.displayName ?? node.value?.name;
@@ -122,9 +138,13 @@ function onResize(event: ResizeData) {
 
 const onResizeThrottle = useThrottleFn(onResize, 10);
 
-function onContextMenuAction(action: ContextMenuAction, nodeIds: string[]) {
-	emit('contextMenuAction', action, nodeIds);
+function onCanvasMenuAction(action: CanvasMenuAction, nodeIds: string[]) {
+	emit('canvasMenuAction', action, nodeIds);
 }
+
+onMounted(() => {
+	void ensureLicenseLoaded();
+});
 
 onBeforeUnmount(() => {
 	unregisterKeyboardListener();
@@ -153,16 +173,26 @@ onBeforeUnmount(() => {
 			@resize="onResizeThrottle"
 		>
 			<div :class="$style.container">
-				<div v-if="isSetupPanelEnabled">
+				<div v-if="showTabs">
 					<FocusSidebarTabs v-model="selectedTab" :tab-labels="labelOverrides" />
 				</div>
 				<div v-if="showSetupPanel" :class="$style['setup-panel-wrapper']">
-					<SetupPanel />
+					<SetupPanel :is-read-only="isCanvasReadOnly" />
+				</div>
+				<div v-else-if="showEvaluationsPanel" :class="$style['setup-panel-wrapper']">
+					<TestsPanel />
+				</div>
+				<div
+					v-else-if="showEvaluationsPaywall"
+					:class="[$style['setup-panel-wrapper'], $style['evaluations-paywall-wrapper']]"
+				>
+					<EvaluationsPaywall />
 				</div>
 				<FocusPanel
 					v-else
 					:is-canvas-read-only="isCanvasReadOnly"
-					@context-menu-action="onContextMenuAction"
+					:selected-nodes="selectedNodes"
+					@canvas-menu-action="onCanvasMenuAction"
 				/>
 			</div>
 		</N8nResizeWrapper>
@@ -193,5 +223,11 @@ onBeforeUnmount(() => {
 	flex-direction: column;
 	height: calc(100% - 36px);
 	width: 100%;
+}
+
+// The paywall renders a bare action box; unlike the setup/tests panels it has no
+// internal padding, so inset it from the panel edges here.
+.evaluations-paywall-wrapper {
+	padding: var(--spacing--sm);
 }
 </style>

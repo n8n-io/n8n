@@ -1,4 +1,4 @@
-import { useUsersStore } from '@/features/settings/users/users.store';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { useI18n } from '@n8n/i18n';
 import { STORES } from '@n8n/stores';
 import { useLocalStorage } from '@vueuse/core';
@@ -9,10 +9,10 @@ import { computed, onScopeDispose, ref, watch } from 'vue';
 import { useRouter, type RouteLocationNormalized } from 'vue-router';
 import { READY_TO_RUN_AI_WORKFLOW } from '../workflows/aiWorkflow';
 import { useEmptyStateDetection } from '../composables/useEmptyStateDetection';
-import { useTelemetry } from '@/app/composables/useTelemetry';
-import { useToast } from '@/app/composables/useToast';
-import { VIEWS } from '@/app/constants';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { useToast } from '@n8n/composables/useToast';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useReadyToRunWorkflowsV2Store } from '@/experiments/readyToRunWorkflowsV2/stores/readyToRunWorkflowsV2.store';
@@ -110,6 +110,7 @@ export const useReadyToRunStore = defineStore(STORES.READY_TO_RUN, () => {
 	const userCanClaimOpenAiCredits = computed(() => {
 		return (
 			settingsStore.isAiCreditsEnabled &&
+			!settingsStore.isAiGatewayEnabled &&
 			!userHasOpenAiCredentialAlready.value &&
 			!userHasClaimedAiCreditsAlready.value
 		);

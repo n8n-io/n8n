@@ -1,3 +1,4 @@
+import type { WorkflowExecutionBlockCause, WorkflowExecutionBlockCounts } from '@n8n/api-types';
 import { DEFAULT_WORKFLOW_PAGE_SIZE } from '@/app/constants';
 import { STORES } from '@n8n/stores';
 import type { IWorkflowDb, IWorkflowsMap, WorkflowListResource } from '@/Interface';
@@ -10,13 +11,31 @@ import { computed, ref } from 'vue';
 import { isPresent } from '@/app/utils/typesUtils';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 
+export type WorkflowListFilters = {
+	query?: string;
+	tags?: string[];
+	active?: boolean;
+	isArchived?: boolean;
+	parentFolderId?: string;
+	availableInMCP?: boolean;
+	triggerNodeTypes?: string[];
+	executionBlockedBy?: WorkflowExecutionBlockCause[];
+};
+
+const ALL_PROJECTS_KEY = '__all_projects__';
+
 export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 	const rootStore = useRootStore();
 
 	// State
 	const totalWorkflowCount = ref(0);
+	/** The listed workflows that each selected "Won't execute" cause matches. */
+	const executionBlockedCounts = ref<WorkflowExecutionBlockCounts | undefined>();
 	const workflowsById = ref<Record<string, IWorkflowDb>>({});
 	const activeWorkflows = ref<string[]>([]);
+	// Set once fetchAllWorkflows resolves — distinguishes "no workflows" from "not fetched yet"
+	const allWorkflowsFetched = ref(false);
+	const allWorkflowsFetchedByProjectKey = ref<Record<string, true>>({});
 
 	// Computed
 	const allWorkflows = computed(() =>
@@ -24,7 +43,8 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 	);
 
 	// Methods - Getters
-	function getWorkflowById(id: string): IWorkflowDb {
+	// Returns undefined for a workflow that was never paged into the cache.
+	function getWorkflowById(id: string): IWorkflowDb | undefined {
 		return workflowsById.value[id];
 	}
 
@@ -62,6 +82,21 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 		}
 	}
 
+	function getAllWorkflowsFetchedKey(projectId?: string) {
+		return projectId ?? ALL_PROJECTS_KEY;
+	}
+
+	function markAllWorkflowsFetched(projectId?: string) {
+		allWorkflowsFetchedByProjectKey.value = {
+			...allWorkflowsFetchedByProjectKey.value,
+			[getAllWorkflowsFetchedKey(projectId)]: true,
+		};
+	}
+
+	function hasFetchedAllWorkflows(projectId?: string) {
+		return Boolean(allWorkflowsFetchedByProjectKey.value[getAllWorkflowsFetchedKey(projectId)]);
+	}
+
 	// Methods - Active Workflows Cache
 	function setWorkflowActiveInCache(targetWorkflowId: string, activeVersion: WorkflowHistory) {
 		if (activeWorkflows.value.indexOf(targetWorkflowId) === -1) {
@@ -90,23 +125,15 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 	}
 
 	// Methods - Fetching
-	async function fetchWorkflowsPage(
+	async function fetchWorkflowsPageWithCount(
 		projectId?: string,
 		page = 1,
 		pageSize = DEFAULT_WORKFLOW_PAGE_SIZE,
 		sortBy?: string,
-		filters: {
-			query?: string;
-			tags?: string[];
-			active?: boolean;
-			isArchived?: boolean;
-			parentFolderId?: string;
-			availableInMCP?: boolean;
-			triggerNodeTypes?: string[];
-		} = {},
+		filters: WorkflowListFilters = {},
 		includeFolders = false,
 		onlySharedWithMe = false,
-	): Promise<WorkflowListResource[]> {
+	): Promise<{ data: WorkflowListResource[]; count: number }> {
 		const filter = { ...filters, projectId };
 		const options = {
 			skip: (page - 1) * pageSize,
@@ -114,14 +141,16 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 			sortBy,
 		};
 
-		const { count, data } = await workflowsApi.getWorkflowsAndFolders(
+		const response = await workflowsApi.getWorkflowsAndFolders(
 			rootStore.restApiContext,
 			Object.keys(filter).length ? filter : undefined,
 			Object.keys(options).length ? options : undefined,
 			includeFolders ? includeFolders : undefined,
 			onlySharedWithMe ? onlySharedWithMe : undefined,
 		);
+		const { count, data } = response;
 		totalWorkflowCount.value = count;
+		executionBlockedCounts.value = response.executionBlockedCounts;
 		// Also set fetched workflows to store
 		// When fetching workflows from overview page, they don't have resource property
 		// so in order to filter out folders, we need to check if resource is not folder
@@ -135,33 +164,79 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 					versionId: '',
 				});
 			});
+		return { data, count };
+	}
+
+	async function fetchWorkflowsPage(
+		projectId?: string,
+		page = 1,
+		pageSize = DEFAULT_WORKFLOW_PAGE_SIZE,
+		sortBy?: string,
+		filters: WorkflowListFilters = {},
+		includeFolders = false,
+		onlySharedWithMe = false,
+	): Promise<WorkflowListResource[]> {
+		const { data } = await fetchWorkflowsPageWithCount(
+			projectId,
+			page,
+			pageSize,
+			sortBy,
+			filters,
+			includeFolders,
+			onlySharedWithMe,
+		);
 		return data;
+	}
+
+	// Callable rows can belong to workflows the user cannot read, so they are not
+	// added to the workflows cache.
+	async function fetchCallableSubworkflowsPage(
+		parentWorkflowId: string,
+		page = 1,
+		pageSize = DEFAULT_WORKFLOW_PAGE_SIZE,
+		query?: string,
+	) {
+		return await workflowsApi.getCallableSubworkflows(rootStore.restApiContext, parentWorkflowId, {
+			query,
+			skip: (page - 1) * pageSize,
+			take: pageSize,
+		});
 	}
 
 	async function searchWorkflows({
 		projectId,
+		ids,
 		query,
 		nodeTypes,
 		tags,
 		select,
 		isArchived,
 		triggerNodeTypes,
+		excludePersonalProjectsOfOthers,
+		options,
 	}: {
 		projectId?: string;
+		ids?: string[];
 		query?: string;
 		nodeTypes?: string[];
 		tags?: string[];
 		select?: string[];
 		isArchived?: boolean;
 		triggerNodeTypes?: string[];
+		excludePersonalProjectsOfOthers?: boolean;
+		options?: workflowsApi.GetWorkflowsOptions;
 	}): Promise<IWorkflowDb[]> {
+		if (ids?.length === 0) return [];
+
 		const filter = {
 			projectId,
+			ids,
 			query,
 			nodeTypes,
 			tags,
 			isArchived,
 			triggerNodeTypes,
+			excludePersonalProjectsOfOthers,
 		};
 
 		// Check if filter has meaningful values (not just undefined, null, or empty arrays/strings)
@@ -172,7 +247,7 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 		const { data: workflows } = await workflowsApi.getWorkflows(
 			rootStore.restApiContext,
 			hasFilter ? filter : undefined,
-			undefined,
+			options,
 			select,
 		);
 		return workflows;
@@ -181,6 +256,8 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 	async function fetchAllWorkflows(projectId?: string): Promise<IWorkflowDb[]> {
 		const workflows = await searchWorkflows({ projectId });
 		setWorkflows(workflows);
+		allWorkflowsFetched.value = true;
+		markAllWorkflowsFetched(projectId);
 		return workflows;
 	}
 
@@ -252,8 +329,10 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 	return {
 		// State
 		totalWorkflowCount,
+		executionBlockedCounts,
 		workflowsById,
 		activeWorkflows,
+		allWorkflowsFetched,
 
 		// Computed
 		allWorkflows,
@@ -266,11 +345,14 @@ export const useWorkflowsListStore = defineStore(STORES.WORKFLOWS_LIST, () => {
 		addWorkflow,
 		removeWorkflow,
 		updateWorkflowInCache,
+		hasFetchedAllWorkflows,
 		setWorkflowActiveInCache,
 		setWorkflowInactiveInCache,
 
 		// Fetching
+		fetchWorkflowsPageWithCount,
 		fetchWorkflowsPage,
+		fetchCallableSubworkflowsPage,
 		searchWorkflows,
 		fetchAllWorkflows,
 		fetchWorkflow,

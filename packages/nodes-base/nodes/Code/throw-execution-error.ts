@@ -1,6 +1,4 @@
-import { ApplicationError } from 'n8n-workflow';
-
-import { isWrappableError, WrappedExecutionError } from './errors/WrappedExecutionError';
+import { isWrappableError, UnexpectedError, WrappedExecutionError } from '@n8n/errors';
 
 export function throwExecutionError(error: unknown): never {
 	if (error instanceof Error) {
@@ -11,5 +9,5 @@ export function throwExecutionError(error: unknown): never {
 		throw new WrappedExecutionError(error);
 	}
 
-	throw new ApplicationError(`Unknown error: ${JSON.stringify(error)}`);
+	throw new UnexpectedError(`Unknown error: ${JSON.stringify(error)}`);
 }

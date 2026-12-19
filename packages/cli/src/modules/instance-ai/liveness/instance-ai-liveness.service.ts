@@ -1,19 +1,19 @@
 import type { InstanceAiEvent } from '@n8n/api-types';
+import type { Logger } from '@n8n/backend-common';
 import { Time } from '@n8n/constants';
-import type { InstanceAiLivenessPolicy, InstanceAiLivenessTimeoutReason } from '@n8n/instance-ai';
+import {
+	orchestratorAgentId,
+	type InstanceAiLivenessPolicy,
+	type InstanceAiLivenessTimeoutReason,
+} from '@n8n/instance-ai';
+import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 
 import type { InstanceAiRunTimeoutDetails } from '../run-timeout-details';
-
-const ORCHESTRATOR_AGENT_ID = 'agent-001';
 
 export const INSTANCE_AI_RUN_TIMEOUT_REASON = 'timeout';
 
 const RUN_TIMEOUT_MESSAGE =
 	'The run stopped making progress, so I cancelled it. You can retry or adjust the request.';
-
-function getErrorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
 
 export type InstanceAiLivenessTimedOutActiveRun = {
 	runId: string;
@@ -59,6 +59,7 @@ export type InstanceAiLivenessRunState<
 	cancelSuspendedRun: (threadId: string) => TSuspendedRun | undefined;
 	getActiveRunId: (threadId: string) => string | undefined;
 	getPendingConfirmation: (requestId: string) => InstanceAiLivenessPendingConfirmation | undefined;
+	hasPendingConfirmationForThread: (threadId: string) => boolean;
 	rejectPendingConfirmation: (requestId: string) => boolean;
 };
 
@@ -66,17 +67,14 @@ export type InstanceAiLivenessBackgroundTasks = {
 	timeoutTimedOutTasks: (
 		policy: InstanceAiLivenessPolicy,
 		now?: number,
+		options?: {
+			shouldSkipTask?: (task: InstanceAiLivenessTimedOutTask) => boolean;
+		},
 	) => Promise<InstanceAiLivenessTimedOutTask[]>;
 };
 
 export type InstanceAiLivenessEventBus = {
-	getEventsForRun: (threadId: string, runId: string) => Pick<InstanceAiEvent, 'responseId'>[];
 	publish: (threadId: string, event: InstanceAiEvent) => void;
-};
-
-export type InstanceAiLivenessLogger = {
-	debug: (message: string, metadata?: Record<string, unknown>) => void;
-	warn: (message: string, metadata?: Record<string, unknown>) => void;
 };
 
 export type InstanceAiLivenessServiceOptions<
@@ -86,9 +84,12 @@ export type InstanceAiLivenessServiceOptions<
 	backgroundTaskIdleTimeoutMs: number;
 	runState: InstanceAiLivenessRunState<TSuspendedRun>;
 	backgroundTasks: InstanceAiLivenessBackgroundTasks;
+	/** A task that waits for the user outside a confirmation, for example a cloud browser they control. */
+	isTaskWaitingForUser?: (taskId: string) => boolean;
 	eventBus: InstanceAiLivenessEventBus;
 	finalizeCancelledSuspendedRun: (suspended: TSuspendedRun, reason: string) => void;
-	logger: InstanceAiLivenessLogger;
+	onPendingConfirmationRejected?: (requestId: string) => void;
+	logger: Logger;
 };
 
 export class InstanceAiLivenessService<
@@ -99,6 +100,18 @@ export class InstanceAiLivenessService<
 	private readonly timedOutRunIds = new Map<string, InstanceAiRunTimeoutDetails | undefined>();
 
 	private readonly timedOutActiveRunThreads = new Set<string>();
+
+	/**
+	 * Runs whose timeout notice has already been published, so a run cancelled
+	 * by the sweep and then finalised by its own abort handler only gets the
+	 * notice once. Capped FIFO (see {@link NOTICE_DEDUPE_CACHE_SIZE}): dedupe
+	 * only has to hold across a single run's cancellation window, and a run
+	 * lives on one main for one process lifetime.
+	 */
+	private readonly noticedRunIds = new Set<string>();
+
+	/** Max retained run ids in {@link noticedRunIds}; oldest evicted first. */
+	static readonly NOTICE_DEDUPE_CACHE_SIZE = 1000;
 
 	constructor(private readonly options: InstanceAiLivenessServiceOptions<TSuspendedRun>) {}
 
@@ -121,6 +134,7 @@ export class InstanceAiLivenessService<
 		}
 		this.timedOutRunIds.clear();
 		this.timedOutActiveRunThreads.clear();
+		this.noticedRunIds.clear();
 	}
 
 	clearThreadState(threadId: string): void {
@@ -183,12 +197,18 @@ export class InstanceAiLivenessService<
 				}
 			}
 			this.options.runState.rejectPendingConfirmation(reqId);
+			this.options.onPendingConfirmationRejected?.(reqId);
 		}
 
 		try {
 			const timedOutTasks = await this.options.backgroundTasks.timeoutTimedOutTasks(
 				this.options.policy,
 				now,
+				{
+					shouldSkipTask: (task) =>
+						this.options.runState.hasPendingConfirmationForThread(task.threadId) ||
+						(this.options.isTaskWaitingForUser?.(task.taskId) ?? false),
+				},
 			);
 			for (const task of timedOutTasks) {
 				this.options.logger.debug('Timed out background task', {
@@ -225,18 +245,33 @@ export class InstanceAiLivenessService<
 	}
 
 	publishRunTimeoutNotice(threadId: string, runId: string): void {
-		const responseId = `run-timeout:${runId}`;
-		const alreadyPublished = this.options.eventBus
-			.getEventsForRun(threadId, runId)
-			.some((event) => event.responseId === responseId);
-		if (alreadyPublished) return;
+		// Deduped locally rather than by scanning the run's events: the notice is
+		// a delta, and under the durable log deltas are ephemeral (never stored,
+		// persisted only once their segment coalesces), so a read-back cannot see
+		// a notice published moments earlier.
+		if (this.noticedRunIds.has(runId)) return;
 
+		// Recorded only after the publish lands: marking first would suppress the
+		// notice permanently if publish threw.
 		this.options.eventBus.publish(threadId, {
 			type: 'text-delta',
 			runId,
-			agentId: ORCHESTRATOR_AGENT_ID,
-			responseId,
+			agentId: orchestratorAgentId(runId),
+			responseId: `run-timeout:${runId}`,
 			payload: { text: RUN_TIMEOUT_MESSAGE },
 		});
+		this.rememberNoticedRunId(runId);
+	}
+
+	/**
+	 * Record a notified run id, evicting the oldest once the cap is reached. A
+	 * Set keeps insertion order, so the first value is the oldest entry.
+	 */
+	private rememberNoticedRunId(runId: string): void {
+		this.noticedRunIds.add(runId);
+		if (this.noticedRunIds.size > InstanceAiLivenessService.NOTICE_DEDUPE_CACHE_SIZE) {
+			const oldest = this.noticedRunIds.values().next().value;
+			if (oldest !== undefined) this.noticedRunIds.delete(oldest);
+		}
 	}
 }

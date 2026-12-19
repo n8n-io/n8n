@@ -6,14 +6,13 @@ import type {
 	ResourceMapperFieldsRequestDto,
 } from '@n8n/api-types';
 import * as nodeTypesApi from '@n8n/rest-api-client/api/nodeTypes';
-import {
-	HTTP_REQUEST_NODE_TYPE,
-	CREDENTIAL_ONLY_HTTP_NODE_VERSION,
-	MODULE_ENABLED_NODES,
-} from '@/app/constants';
+import { HTTP_REQUEST_NODE_TYPE, CREDENTIAL_ONLY_HTTP_NODE_VERSION } from '@/app/constants';
+import { getNodeGatingModule, AGENT_APPROVAL_MODULE, isHumanReviewNodeType } from '@n8n/constants';
+import { AGENTS_MODULE_NAME } from '@/features/agents/constants';
 import { STORES } from '@n8n/stores';
 import type { NodeTypesByTypeNameAndVersion } from '@/Interface';
 import { addHeaders, addNodeTranslation } from '@n8n/i18n';
+import { getTypeFilesLocale } from '@/app/utils/typeFilesLocale';
 import { omit } from '@/app/utils/typesUtils';
 import type {
 	INode,
@@ -31,24 +30,33 @@ import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import * as utils from '@/app/utils/credentialOnlyNodes';
 import { groupNodeTypesByNameAndType } from '@/app/utils/nodeTypes/nodeTypeTransforms';
-import { computed, ref } from 'vue';
+import { computed, shallowRef } from 'vue';
 import { useActionsGenerator } from '@/features/shared/nodeCreator/composables/useActionsGeneration';
 import { removePreviewToken } from '@/features/shared/nodeCreator/nodeCreator.utils';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { isDataWorkerEnabled } from '@/app/workers/isDataWorkerEnabled';
+import type * as DataWorker from '@/app/workers';
+import { UnexpectedError } from '@n8n/errors';
 import type { WorkflowObjectAccessors } from '../types';
 
 export type NodeTypesStore = ReturnType<typeof useNodeTypesStore>;
 
 export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
-	const nodeTypes = ref<NodeTypesByTypeNameAndVersion>({});
+	// The catalog is immutable and only ever wholesale-replaced, so skip deep
+	// reactivity to avoid proxying thousands of nested schema objects.
+	const nodeTypes = shallowRef<NodeTypesByTypeNameAndVersion>({});
 
-	const vettedCommunityNodeTypes = ref<Map<string, CommunityNodeType>>(new Map());
+	const vettedCommunityNodeTypes = shallowRef<Map<string, CommunityNodeType>>(new Map());
 
 	const rootStore = useRootStore();
 
 	const actionsGenerator = useActionsGenerator();
 
 	const settingsStore = useSettingsStore();
+
+	// Read once, so the store never mixes two sources. A change of the flag takes effect after a reload.
+	let dataWorkerEnabled: boolean | undefined;
+	const usesDataWorker = () => (dataWorkerEnabled ??= isDataWorkerEnabled());
 
 	// ---------------------------------------------------------------------------
 	// #region Computed
@@ -89,6 +97,8 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		return actionsGenerator.generateMergedNodesAndActions(unofficialCommunityNodeTypes.value, []);
 	});
 
+	const hasNodeTypes = computed(() => Object.keys(nodeTypes.value).length > 0);
+
 	const allNodeTypes = computed(() => {
 		return Object.values(nodeTypes.value).flatMap((nodeType) =>
 			Object.keys(nodeType).map((version) => nodeType[Number(version)]),
@@ -104,23 +114,15 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 			.filter(Boolean);
 	});
 
-	// Nodes defined with `hidden: true` that are still shown if their modules are enabled
-	const moduleEnabledNodeTypes = computed<INodeTypeDescription[]>(() => {
-		return MODULE_ENABLED_NODES.flatMap((node) => {
-			const nodeVersions = nodeTypes.value[node.nodeType] ?? {};
-			const versionNumbers = Object.keys(nodeVersions).map(Number);
-			const latest = nodeVersions[Math.max(...versionNumbers)];
-
-			if (latest?.hidden && settingsStore.isModuleActive(node.module)) {
-				return {
-					...latest,
-					hidden: undefined,
-				};
-			}
-
-			return [];
-		});
-	});
+	// True for a module-gated node type whose module is off. Admins can also turn agents off in settings.
+	function isNodeTypeModuleDisabled(nodeTypeName: string): boolean {
+		if (isHumanReviewNodeType(nodeTypeName))
+			return !settingsStore.isAgentModuleActive(AGENT_APPROVAL_MODULE);
+		const moduleName = getNodeGatingModule(nodeTypeName);
+		if (!moduleName) return false;
+		if (moduleName === AGENTS_MODULE_NAME) return !settingsStore.isAgentsEnabled;
+		return !settingsStore.isModuleActive(moduleName);
+	}
 
 	const getNodeType = computed(() => {
 		return (nodeTypeName: string, version?: number): INodeTypeDescription | null => {
@@ -138,6 +140,11 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		};
 	});
 
+	const isNodeDeprecated = computed(() => {
+		return (node: { type: string; typeVersion: number }): boolean =>
+			getNodeType.value(node.type, node.typeVersion)?.deprecated === true;
+	});
+
 	const getNodeVersions = computed(() => {
 		return (nodeTypeName: string): number[] => {
 			return Object.keys(nodeTypes.value[nodeTypeName] ?? {}).map(Number);
@@ -146,7 +153,7 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 
 	const getCredentialOnlyNodeType = computed(() => {
 		return (nodeTypeName: string, version?: number): INodeTypeDescription | null => {
-			const credentialName = utils.getCredentialTypeName(nodeTypeName);
+			const credentialName = utils.getCredentialOnlyNodeCredentialType(nodeTypeName);
 			const httpNode = getNodeType.value(
 				HTTP_REQUEST_NODE_TYPE,
 				version ?? CREDENTIAL_ONLY_HTTP_NODE_VERSION,
@@ -222,8 +229,10 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 	const visibleNodeTypes = computed(() => {
 		return allLatestNodeTypes.value
 			.concat(officialCommunityNodeTypes.value)
-			.concat(moduleEnabledNodeTypes.value)
-			.filter((nodeType) => !nodeType.hidden);
+			.filter(
+				(nodeType) =>
+					!nodeType.hidden && !nodeType.deprecated && !isNodeTypeModuleDisabled(nodeType.name),
+			);
 	});
 
 	const nativelyNumberSuffixedDefaults = computed(() => {
@@ -325,7 +334,7 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 	// #region Methods
 	// ---------------------------------------------------------------------------
 
-	const setNodeTypes = (newNodeTypes: INodeTypeDescription[] = []) => {
+	const mergeNodeTypes = (newNodeTypes: INodeTypeDescription[]) => {
 		const groupedNodeTypes = groupNodeTypesByNameAndType(newNodeTypes);
 		nodeTypes.value = {
 			...nodeTypes.value,
@@ -333,7 +342,54 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		};
 	};
 
-	const removeNodeTypes = (nodeTypesToRemove: INodeTypeDescription[]) => {
+	const setNodeTypes = (newNodeTypes: INodeTypeDescription[] = []) => {
+		if (usesDataWorker()) {
+			throw new UnexpectedError('Node types can only come from the data worker');
+		}
+		mergeNodeTypes(newNodeTypes);
+	};
+
+	// With the data worker, the cache holds only what the worker returned, and its `ETag`.
+	let cachedEtag: string | null = null;
+	let lastRead = 0;
+	let lastAppliedRead = 0;
+
+	// Replaces the cache, so removed types leave it. A read that ends after a newer one is dropped.
+	const readNodeTypesFromDataWorker = async (worker: typeof DataWorker) => {
+		const read = ++lastRead;
+		const snapshot = await worker.getAllNodeTypes();
+		if (snapshot.nodeTypes.length === 0) {
+			throw new UnexpectedError('The data worker holds no node types');
+		}
+		if (read < lastAppliedRead) return;
+
+		lastAppliedRead = read;
+		cachedEtag = snapshot.etag;
+		nodeTypes.value = groupNodeTypesByNameAndType(snapshot.nodeTypes);
+	};
+
+	// App initialization connects the data worker, and calls this when another tab changed the node types.
+	const onDataWorkerNodeTypesChanged = (etag: string | null) => {
+		// Without an ETag, as behind a proxy that strips it, every notice is read.
+		if (etag !== null && etag === cachedEtag) return;
+		import('@/app/workers').then(readNodeTypesFromDataWorker).catch((error: unknown) => {
+			console.error('Failed to read the changed node types from the data worker', error);
+		});
+	};
+
+	// The worker syncs with the server first, then the cache is replaced from the worker.
+	const syncNodeTypesFromDataWorker = async () => {
+		const worker = await import('@/app/workers');
+		await worker.syncNodeTypes();
+		await readNodeTypesFromDataWorker(worker);
+	};
+
+	const removeNodeTypes = async (nodeTypesToRemove: INodeTypeDescription[]) => {
+		// The server rewrites types/nodes.json before it sends the removal, so a sync removes the type.
+		if (usesDataWorker()) {
+			await syncNodeTypesFromDataWorker();
+			return;
+		}
 		nodeTypes.value = nodeTypesToRemove.reduce(
 			(oldNodes, newNodeType) => omit(newNodeType.name, oldNodes),
 			nodeTypes.value,
@@ -344,10 +400,9 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		nodeInfos: INodeTypeNameVersion[],
 		replace = true,
 	): Promise<INodeTypeDescription[]> => {
-		const nodesInformation = await nodeTypesApi.getNodesInformation(
-			rootStore.restApiContext,
-			nodeInfos,
-		);
+		const nodesInformation = usesDataWorker()
+			? await (await import('@/app/workers')).getNodesInformation(nodeInfos)
+			: await nodeTypesApi.getNodesInformation(rootStore.restApiContext, nodeInfos);
 
 		nodesInformation.forEach((nodeInformation) => {
 			if (nodeInformation.translation) {
@@ -356,7 +411,7 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 				addNodeTranslation({ [nodeType]: nodeInformation.translation }, rootStore.defaultLocale);
 			}
 		});
-		if (replace) setNodeTypes(nodesInformation);
+		if (replace) mergeNodeTypes(nodesInformation);
 
 		return nodesInformation;
 	};
@@ -373,16 +428,39 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 	};
 
 	const getNodeTypes = async () => {
-		const nodeTypes = await nodeTypesApi.getNodeTypes(rootStore.baseUrl);
+		// No REST fallback: a broken data worker shows the types-load error.
+		if (usesDataWorker()) {
+			await syncNodeTypesFromDataWorker();
+			return;
+		}
+
+		const locale = getTypeFilesLocale();
+		const nodeTypes = await nodeTypesApi.getNodeTypes(rootStore.baseUrl, locale);
+
 		if (nodeTypes.length) {
 			setNodeTypes(nodeTypes);
+			nodeTypesLocale = locale;
 		}
 	};
 
+	// The language of the loaded node types. A user of a different language can sign in without
+	// a page reload, so the editor loads the node types again for that user.
+	let nodeTypesLocale: string | undefined;
+
+	// Callers that start while a load runs share that load, so the editor sends one request.
+	// The promise is cleared when the load ends, so a failed load can retry on the next call.
+	let nodeTypesLoad: Promise<void> | undefined;
+
 	const loadNodeTypesIfNotLoaded = async () => {
-		if (Object.keys(nodeTypes.value).length === 0) {
-			await getNodeTypes();
+		const isCurrentLocale = usesDataWorker() || nodeTypesLocale === getTypeFilesLocale();
+		if (hasNodeTypes.value && isCurrentLocale) {
+			return;
 		}
+
+		nodeTypesLoad ??= getNodeTypes().finally(() => {
+			nodeTypesLoad = undefined;
+		});
+		await nodeTypesLoad;
 	};
 
 	const getNodeTranslationHeaders = async () => {
@@ -453,6 +531,16 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		}
 	};
 
+	// True for types the instance does not load (NODES_EXCLUDE, NODES_INCLUDE). Vetted community
+	// types stay available: the node creator offers them for installation. Before the types load,
+	// nothing counts as unavailable, so callers do not hide or skip every node.
+	function isNodeTypeUnavailable(nodeTypeName: string): boolean {
+		if (Object.keys(nodeTypes.value).length === 0) return false;
+		return (
+			!getNodeType.value(removePreviewToken(nodeTypeName)) && !communityNodeType.value(nodeTypeName)
+		);
+	}
+
 	const getIsNodeInstalled = computed(() => {
 		return (nodeTypeName: string) => {
 			const cleanedNodeTypeName = removePreviewToken(nodeTypeName);
@@ -480,7 +568,7 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 					description: nodeTypeDescription,
 					// As we do not have the trigger/poll functions available in the frontend
 					// we use the information available to figure out what are trigger nodes
-					// @ts-ignore
+					// @ts-expect-error frontend flags triggers with a boolean
 					trigger:
 						(![ERROR_TRIGGER_NODE_TYPE].includes(nodeType) &&
 							nodeTypeDescription.inputs.length === 0 &&
@@ -497,9 +585,11 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 
 	return {
 		nodeTypes,
+		hasNodeTypes,
 		allNodeTypes,
 		allLatestNodeTypes,
 		getNodeType,
+		isNodeDeprecated,
 		getNodeVersions,
 		getCredentialOnlyNodeType,
 		isConfigNode,
@@ -513,7 +603,10 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		visibleNodeTypesByInputConnectionTypeNames,
 		isConfigurableNode,
 		communityNodesAndActions,
+		vettedCommunityNodeTypes,
 		communityNodeType,
+		officialCommunityNodeTypes,
+		unofficialCommunityNodeTypes,
 		fetchCommunityNodePreviews,
 		getResourceMapperFields,
 		getLocalResourceMapperFields,
@@ -528,7 +621,10 @@ export const useNodeTypesStore = defineStore(STORES.NODE_TYPES, () => {
 		getNodeTranslationHeaders,
 		setNodeTypes,
 		removeNodeTypes,
+		onDataWorkerNodeTypesChanged,
 		getCommunityNodeAttributes,
 		getIsNodeInstalled,
+		isNodeTypeUnavailable,
+		isNodeTypeModuleDisabled,
 	};
 });

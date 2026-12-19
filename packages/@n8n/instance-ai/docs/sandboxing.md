@@ -1,269 +1,374 @@
 # Sandboxing in Instance AI
 
-When the Instance AI agent builds workflows, it needs somewhere to write code, run a compiler, install packages, and execute scripts. Running all of that directly on the n8n host is risky and hard to control. Sandboxing solves this by giving the agent a dedicated, disposable environment — a workspace with its own filesystem and shell — where it can do all of that without touching the host.
+Instance AI uses a remote sandbox workspace to build workflows from
+`@n8n/workflow-sdk` source. The sandbox keeps file writes and command execution
+off the n8n host. Workflow building is unavailable when sandboxing is disabled.
 
-Today the main consumer is the workflow builder. The agent writes TypeScript files, validates them with the TypeScript compiler, executes them to produce workflow JSON, and only saves to n8n after everything passes. Without a sandbox, this falls back to a simpler string-based path that cannot run real tooling.
+Agent building is separate. `agent_builder_build_agent` delegates to
+`AgentsBuilderService` in the agents module and does not use the Instance AI
+sandbox.
 
-## How the Pieces Fit Together
-
-There are three layers between the agent and actual code execution: a workspace abstraction from Mastra, a sandbox provider (Daytona, n8n sandbox service, or local), and the execution runtime inside the sandbox. Here is how they relate:
-
-```mermaid
-graph TB
-    subgraph Agent ["Agent Layer"]
-        LLM[LLM] --> AgentRuntime["Agent Runtime (Mastra)"]
-    end
-
-    subgraph WorkspaceLayer ["Workspace Abstraction (Mastra)"]
-        AgentRuntime --> Workspace["Workspace"]
-        Workspace --> FS["Filesystem Interface<br/>(read, write, list, edit files)"]
-        Workspace --> Sandbox["Sandbox Interface<br/>(execute shell commands)"]
-    end
-
-    subgraph Providers ["Sandbox Providers"]
-        FS --> DaytonaFS["Daytona Filesystem<br/>(remote API calls)"]
-        FS --> LocalFS["Local Filesystem<br/>(host disk I/O)"]
-        FS --> N8nFS["n8n Sandbox FS<br/>(remote API calls)"]
-        Sandbox --> DaytonaSB["Daytona Sandbox<br/>(remote container)"]
-        Sandbox --> N8nSB["n8n Sandbox Service<br/>(remote container)"]
-        Sandbox --> LocalSB["Local Sandbox<br/>(host process)"]
-    end
-
-    subgraph Runtime ["Execution Runtime"]
-        DaytonaSB --> Container["Container<br/>Node.js · TypeScript · shell"]
-        DaytonaFS --> Container
-        N8nSB --> Container
-        N8nFS --> Container
-        LocalSB --> HostDir["Host Directory<br/>Node.js · TypeScript · shell"]
-        LocalFS --> HostDir
-    end
-
-    style Agent fill:#f3e8ff,stroke:#7c3aed
-    style WorkspaceLayer fill:#e0f2fe,stroke:#0284c7
-    style Providers fill:#fef3c7,stroke:#d97706
-    style Runtime fill:#dcfce7,stroke:#16a34a
-```
-
-The agent never talks to Daytona, the n8n sandbox service, or the host filesystem directly. It only sees the Workspace, which exposes two capabilities: a filesystem (read/write/list files) and a sandbox (run shell commands). The Workspace routes those operations to whichever provider is configured.
-
-## Mastra Workspaces
-
-Mastra is the agent framework that Instance AI uses. A Mastra **Workspace** is a pairing of two things:
-
-1. **A Sandbox** — an interface for executing shell commands. It accepts a command string and returns stdout, stderr, and an exit code. Think of it as a remote terminal.
-2. **A Filesystem** — an interface for file operations: read, write, list, delete, copy, move. Think of it as a remote disk.
-
-When a Workspace is attached to an agent, Mastra automatically exposes built-in tools to the LLM: `read_file`, `write_file`, `edit_file`, `list_files`, `grep`, `execute_command`, and others. The agent uses these tools naturally in its reasoning loop — it writes a file, runs a command, reads the output, and decides what to do next.
-
-The key design property is that the Workspace abstraction is provider-agnostic. The agent's code and prompts are identical regardless of whether the workspace is backed by a remote container or a local directory. The provider choice is purely an infrastructure decision.
+## Architecture
 
 ```mermaid
 graph LR
-    subgraph Workspace
-        direction TB
-        SB["Sandbox<br/>(shell execution)"]
-        FS["Filesystem<br/>(file I/O)"]
-    end
-
-    subgraph "Agent Tools (auto-generated)"
-        T1["execute_command"]
-        T2["read_file"]
-        T3["write_file"]
-        T4["edit_file"]
-        T5["list_files"]
-        T6["grep"]
-    end
-
-    SB --> T1
-    FS --> T2
-    FS --> T3
-    FS --> T4
-    FS --> T5
-    FS --> T6
-
-    style Workspace fill:#e0f2fe,stroke:#0284c7
+    Agent[Instance AI orchestrator] --> Lazy[Lazy runtime Workspace]
+    Lazy --> Service[InstanceAiSandboxService]
+    Service --> Shared[Thread-scoped Workspace]
+    Shared --> FS[Workspace filesystem]
+    Shared --> Cmd[Workspace sandbox]
+    FS --> Provider[Configured sandbox provider]
+    Cmd --> Provider
+    Provider --> N8n[n8n sandbox service]
+    Provider --> Daytona[Daytona]
 ```
 
-## Daytona: The Production Provider
+`@n8n/agents` supplies the `Workspace`, filesystem, and sandbox abstractions.
+`@n8n/instance-ai` supplies setup and workflow compilation. The CLI module
+selects credentials, creates the provider configuration, and owns the
+thread-scoped lifecycle.
 
-Daytona is a third-party platform for creating and managing isolated sandbox environments. It runs containers on its own infrastructure (cloud-hosted or self-hosted) and exposes them through an SDK. Instance AI uses Daytona as its production sandbox provider.
+The runtime attaches a lazy workspace to the orchestrator. The remote sandbox
+is created only when the agent first uses a workspace capability. Instance AI
+exposes this core workspace tool set:
 
-### What Daytona provides
+- `workspace_read_file`
+- `workspace_read_files` (several files or line ranges in one call)
+- `workspace_read_tool_result`
+- `workspace_write_file`
+- `workspace_str_replace_file`
+- `workspace_edit_files` (several writes and replacements in one call)
+- `workspace_execute_command`
 
-- **Isolated containers.** Each sandbox is a Linux container (Ubuntu, Node.js, Python, full shell) running independently of the n8n host. Package installs, file writes, and shell commands happen inside the container.
-- **An SDK for lifecycle management.** n8n creates sandboxes, executes commands, reads/writes files, and destroys sandboxes — all through API calls. No SSH, no Docker socket.
-- **Image-based provisioning.** Daytona supports pre-built images with dependencies already installed, so new sandboxes start fast without running setup scripts every time.
-- **Ephemeral by design.** Sandboxes are disposable. They are created for a task and destroyed after it completes.
+The underlying `Workspace` supports more filesystem operations. The lazy
+runtime filters the model-facing set to `CORE_WORKSPACE_TOOL_NAMES`.
 
-### How n8n uses Daytona
+## Providers
 
-```mermaid
-sequenceDiagram
-    participant n8n as n8n Backend
-    participant D as Daytona API
-    participant S as Sandbox Container
+### n8n sandbox service
 
-    Note over n8n: Builder agent invoked
-    n8n->>n8n: Build pre-warmed Image<br/>(config + node_modules baked in)
-    n8n->>D: Create sandbox from Image
-    D->>S: Provision container
-    D-->>n8n: Sandbox ID
+`n8n-sandbox` is the default provider. The service manages remote sandbox
+containers through its HTTP API. Instance AI assigns each thread a stable
+UUIDv5 sandbox ID. A process can derive the same ID after a restart or on
+another main.
 
-    n8n->>S: Write node-types catalog via filesystem API
-    n8n->>n8n: Wrap sandbox as Mastra Workspace
-    n8n->>n8n: Inject Workspace into builder agent
+The provider supports file operations and command execution. It does not need
+an interactive process API for the workflow build path.
 
-    Note over S: Agent works inside sandbox
-    S->>S: Agent writes workflow.ts
-    S->>S: Agent runs tsc (type-check)
-    S->>S: Agent runs tsx (execute → JSON)
-    S-->>n8n: Validated workflow JSON
+`N8N_INSTANCE_AI_SANDBOX_EPHEMERAL=true` asks the service to delete a sandbox
+once it goes idle instead of stopping it. Ephemeral mode is optional and is
+disabled by default.
 
-    n8n->>n8n: Save workflow to n8n
-    n8n->>D: Delete sandbox
-    D->>S: Destroy container
+### Daytona
+
+`daytona` is the explicit alternate provider. Instance AI assigns each thread
+a deterministic name and labels. Direct mode resolves a Daytona API key from
+admin settings or environment variables. Proxy mode gets short-lived provider
+tokens from the managed AI service.
+
+In direct mode, Instance AI builds from the configured image. The default image
+is `daytonaio/sandbox:0.11.0`. In proxy mode, it uses an explicit snapshot or the
+versioned snapshot `n8n/instance-ai:<n8nVersion>`. Proxy mode cannot upload an
+image-build context. A missing or unusable snapshot therefore fails sandbox
+creation.
+
+Daytona lifecycle values control auto-stop, auto-archive, and auto-delete.
+`N8N_INSTANCE_AI_SANDBOX_EPHEMERAL=true` asks Daytona to delete a sandbox when
+it stops, which supersedes the auto-delete interval.
+
+## Thread-Scoped Lifecycle
+
+Each conversation thread has one shared remote sandbox and workspace.
+
+1. A workspace tool or workflow build requests the lazy workspace.
+2. `InstanceAiSandboxService` resolves the current provider configuration.
+3. The service reuses a matching cached entry or creates the deterministic
+   thread sandbox.
+4. The service initializes the workspace once.
+5. Runs and background tasks in the same thread reuse the entry.
+6. Idle cache expiry removes only the in-process entry.
+7. A later use can reattach to the same provider sandbox by its deterministic
+   identity.
+
+The cache TTL defaults to 15 minutes. Active runs, suspended runs, and running
+background tasks keep the entry alive. A TTL of `0` disables this cache
+eviction.
+
+Cache eviction does not destroy the remote sandbox. Daytona reclaims remote
+state through its configured lifecycle. Remote reclamation for the n8n sandbox
+service is governed by that service's deployment policy, outside Instance AI.
+
+### Outbound network access
+
+`N8N_INSTANCE_AI_SANDBOX_EGRESS_ENABLED`, or the switch in Settings >
+Assistant, controls outbound network access from Assistant sandboxes on both
+runtimes.
+
+- When egress is off, the sandbox is created with `egress: 'none'`. On Daytona
+  this sets `networkBlockAll`.
+- A sandbox without egress has its own identity: `assistant-<threadId>-noegress`
+  on the Agents runtime and `instance-ai-<threadId>-noegress` on v1, and a
+  UUIDv5 of that name on the n8n sandbox service. The v1 name does not start
+  with `instance-ai-thread-`, because that name with the suffix is 64
+  characters. Providers reattach a sandbox by its identity and keep the egress
+  setting it was created with. Sandboxes with egress keep their names.
+- The thread id in these names is never cut.
+- Workspace setup cannot run `npm install` without egress. Use the shared
+  volume (n8n sandbox service) or the prebuilt snapshot (Daytona) for the
+  n8n version.
+- The system prompt tells the agent that the sandbox has no network access.
+
+Explicit thread cleanup destroys a cached workspace. Then the service
+recomputes the identities of the thread for both egress settings and deletes
+the sandboxes that are not cached. On Daytona it deletes by name. Through the
+assistant proxy, it needs the user ID of the thread, because the proxy
+authenticates as that user. Expired-thread cleanup passes the thread owner.
+Through the proxy without a user ID, an uncached Daytona sandbox is left to
+Daytona lifecycle management.
+
+Service shutdown stops local expiry timers but deliberately leaves remote
+sandboxes available for a restarted process to reuse.
+
+Settings changes invalidate the in-process cache. In-flight users retain the
+entry that they already resolved.
+
+## Workspace Initialization
+
+Initialization is lazy and idempotent. A marker file prevents repeated base
+setup. Knowledge-base content is refreshed when an existing sandbox is
+reattached. Initial setup creates or materializes:
+
+| Path                   | Purpose                                                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------ |
+| `package.json`         | Pinned `@n8n/workflow-sdk`, `tsx`, `typescript`, and Node type dependencies in normal mode |
+| `tsconfig.json`        | Strict TypeScript configuration                                                            |
+| `build.mjs`            | Workflow SDK execution and JSON conversion                                                 |
+| `node-types/index.txt` | Searchable node-type catalog                                                               |
+| `src/`                 | Workflow source files                                                                      |
+| `chunks/`              | Reusable source modules                                                                    |
+| `knowledge-base/`      | Best-practice, template, and SDK reference material                                        |
+| `.sandbox-initialized` | Setup marker                                                                               |
+
+The Daytona image or versioned snapshot includes the stable workspace files
+and installed dependencies. The node-type catalog is written after sandbox
+creation because it is instance-specific and too large for the Daytona image
+request.
+
+The release snapshot packs the workflow SDK and its runtime workspace
+dependencies from the release checkout. Its `package.json` installs these local
+tarballs instead of waiting for the same versions to become available from npm.
+The snapshot context and the n8n image build both include the tarballs and a
+manifest with a SHA-256 digest for each tarball. Daytona stages a new image
+context if the tarball contents change, even when the package version stays the
+same. This does not replace an existing named snapshot.
+
+Run this focused smoke test without the release pipeline or Daytona credentials:
+
+```sh
+pnpm --filter @n8n/instance-ai test:snapshot-packages
 ```
 
-The process starts with a **pre-warmed image**. On first use, n8n builds a Daytona Image that includes config files and pre-installed npm dependencies. This image is cached and reused across all builder invocations, so each new sandbox starts with everything already in place.
+The smoke test builds the SDK dependency graph, packs the same packages as the
+release snapshot, installs them in a temporary workspace, and rejects any n8n
+workspace package that resolves from the npm registry.
 
-One thing that cannot be baked into the image is the **node-types catalog** (a searchable index of all available n8n nodes). It is too large for the image build API, so it is written to each sandbox after creation via the filesystem API.
+To test the complete remote Daytona image build from a branch, dispatch the
+snapshot workflow in verification mode:
 
-Once the sandbox is provisioned and the catalog is written, n8n wraps it in a Mastra Workspace and hands it to the builder agent. From that point, the agent works autonomously inside the sandbox — writing files, running the compiler, fixing errors, iterating — until it produces a valid workflow.
-
-### What is inside a Daytona sandbox
-
-| Component | Purpose |
-| --- | --- |
-| Ubuntu Linux | Base OS |
-| Node.js (v25+) | JavaScript runtime |
-| tsx | TypeScript execution without a compile step |
-| npm | Package management |
-| Full shell (bash) | Arbitrary command execution |
-| Python | Available but not primary |
-
-## n8n Sandbox Service: API-Backed Alternative
-
-The n8n sandbox service exposes a simple HTTP API for creating sandboxes, executing shell commands, and manipulating files. Instance AI uses it through a custom Mastra sandbox and filesystem adapter.
-
-Builder prewarming follows Daytona-like lazy image instantiation semantics:
-- the builder creates an in-memory image placeholder from setup commands
-- the first sandbox creation sends those commands to the service
-- the returned `image_id` is cached on that placeholder
-- later builder sandboxes reuse the cached image directly
-
-This provider supports the builder's file and command workflow, but it does not expose interactive process handles. That means `execute_command` works, while process-manager-backed features such as long-lived spawned subprocesses are out of scope for this provider.
-
-## Local: The Development Fallback
-
-The local provider runs everything on the host machine in a subdirectory. There is no container, no API, no isolation. It exists so developers can iterate on sandbox-related features without needing a Daytona account or Docker.
-
-```mermaid
-graph LR
-    Agent["Builder Agent"] --> Workspace["Workspace"]
-    Workspace --> LocalSB["Local Sandbox<br/>(runs shell commands<br/>on host)"]
-    Workspace --> LocalFS["Local Filesystem<br/>(reads/writes to<br/>./workspace-builders/)"]
-    LocalSB --> Dir["Host Directory"]
-    LocalFS --> Dir
-
-    style Dir fill:#fef3c7,stroke:#d97706
+```sh
+gh workflow run release-build-daytona-snapshot.yml \
+  --ref <branch> \
+  -f n8n_version=<version> \
+  -f verify_image_only=true
 ```
 
-Commands run as child processes of the n8n server. Files are written to the host disk. There is no cleanup — directories persist after the agent finishes, which is useful for inspecting what the agent did during debugging.
+This mode uses the dev Daytona environment. It builds the branch's image as a
+uniquely named, non-versioned verification snapshot. It requires the snapshot
+to become active and then deletes it. It does not publish or retain a release
+snapshot.
 
-The local provider is **blocked in production builds**. It is a developer convenience, not a deployment option.
+The knowledge base has a manifest with a content hash. Setup compares the
+manifest hash with the expected hash. When the hashes do not match, setup
+writes the bundle again and writes the manifest last. A matching manifest is
+trusted, and setup reads no other bundle file. Each cached sandbox entry keeps
+the result, so later runs do not read the manifest again.
 
-### Daytona vs Local at a glance
+Skills are not stored in the sandbox. `load_skill` serves built-in text from memory.
+Built-in knowledge paths, such as `knowledge-base/index.json`, are relative to the
+workspace root.
 
-| | Daytona | Local |
-| --- | --- | --- |
-| **Isolation** | Full container boundary | None — same host process |
-| **Where commands run** | Remote container via API | Host machine as child process |
-| **Where files live** | Container filesystem via API | Host disk in a subdirectory |
-| **Startup** | ~seconds (pre-warmed image) | Instant (local directory) |
-| **Cleanup** | Container destroyed after use | Directory persists (debugging) |
-| **Production use** | Yes | Blocked |
-| **Setup required** | Daytona account + API key | None |
+Hub skills require the `skills`, `agents`, and `instance-ai` modules, and
+`N8N_AGENTS_SKILLS_HUB_ENABLED=true` at startup. Discovery reads summaries only. Instructions load
+when a skill is selected. Markdown reference bodies load separately through
+`load_skill({ skillId, filePath })`. Both reads use the version selected for the
+turn and check current access. Paths under `.n8n/skills/hub/<stable-id>/` are virtual
+identifiers. No files are written to the workspace.
 
-## Lifecycle
+With `N8N_LOG_LEVEL=debug`, these messages show the bundle file traffic:
 
-### Thread-scoped vs per-builder
+| Message                             | Content                                                                 |
+| ----------------------------------- | ----------------------------------------------------------------------- |
+| `Checked prebaked workspace bundle` | Decision (`reused`, `cached`, `stale`, `missing`, `invalid`) and hashes |
+| `Wrote workspace bundle`            | Bundle hash, file count, bytes, and duration                            |
+| `Read workspace file`               | Path, transport, result, bytes, and duration                            |
+| `Wrote workspace file`              | Path, transport, bytes, and duration                                    |
+| `Wrote workspace files`             | File count, bytes, and duration of a batch write                        |
 
-There are two levels of sandbox lifecycle in the system:
+When `N8N_INSTANCE_AI_SANDBOX_LINK_SDK` is enabled for local development,
+Instance AI packs and installs the local `@n8n/utils`, `@n8n/errors`,
+`n8n-workflow`, and `@n8n/workflow-sdk` packages. Build those packages before
+starting a new thread.
 
-```mermaid
-graph TB
-    subgraph Thread ["Conversation Thread"]
-        ThreadWS["Thread-scoped Workspace<br/>(persists across messages)"]
-    end
+## Workflow Build Path
 
-    subgraph Build1 ["Builder Invocation 1"]
-        B1WS["Ephemeral Builder Workspace<br/>(created → used → destroyed)"]
-    end
+The `workflow_builder_build_workflow` tool reads TypeScript (`.ts` or `.tsx`) or WorkflowJSON
+(`.json`) from the runtime workspace. The conventional filenames are
+`.workflow.ts` and `.workflow.json`.
 
-    subgraph Build2 ["Builder Invocation 2"]
-        B2WS["Ephemeral Builder Workspace<br/>(created → used → destroyed)"]
-    end
+For TypeScript source, `compileWorkflowSource()` copies or resolves the source
+inside the workspace and runs:
 
-    Thread --> Build1
-    Thread --> Build2
-
-    style Thread fill:#f3e8ff,stroke:#7c3aed
-    style Build1 fill:#dcfce7,stroke:#16a34a
-    style Build2 fill:#dcfce7,stroke:#16a34a
+```text
+node --import tsx build.mjs <source-file>
 ```
 
-- **Thread-scoped workspace.** The service can maintain a single workspace per conversation thread, reused across messages. This workspace is destroyed on server shutdown.
-- **Per-builder ephemeral workspace.** Each time the workflow builder is invoked, it gets its own isolated workspace. Multiple concurrent builders in the same thread do not share a workspace. In Daytona mode, the container is deleted after the builder finishes (best-effort). In local mode, the directory persists for debugging.
+`build.mjs` imports the default workflow, calls `validate()`, converts it with
+`toJSON({ tidyUp: true })`, and returns declared pin-data fixtures when present.
+The tool then performs server-side workflow validation, resolves credentials,
+and saves the workflow through the backend service.
 
-### Pre-warmed images
+If source construction or source validation fails, the tool runs supplemental
+TypeScript diagnostics after automatic import recovery. This pass checks the
+requested file and its imports. It uses the sandbox compiler options and the
+installed SDK declarations. It uses the TypeScript 7.1.2 async API.
+Verify the API contract before upgrading. It does not check unrelated
+workflow files or execute the source. Chat-model and node-group validation
+failures do not start this pass.
 
-In Daytona mode, creating a sandbox from scratch every time would be slow. Instead, n8n builds a Daytona Image once on first use — it includes config files, a TypeScript project setup, and pre-installed dependencies. Every builder invocation then creates a sandbox from this cached image, which starts in seconds instead of running full setup.
+The package includes `assets/workflow-diagnostics.mts` as a source asset.
+Setup copies it into new sandboxes as `workflow-diagnostics.mts`.
+Snapshot builds include this file. The tool runs it with `node --import tsx`.
+The worker extends the sandbox's `tsconfig.json` and selects the requested file.
+Worker changes do not require a package build before testing from source.
 
-The image is invalidated and rebuilt if the base image changes.
+Initialized sandboxes keep their existing compiler and files. Sandboxes without
+the worker or pinned compiler return the original build errors. They receive
+supplemental diagnostics after they are recreated.
 
-## What the Builder Does Inside the Sandbox
+The original errors appear first. Compiler findings include the file, line,
+column, and TypeScript error code. Exact duplicates are removed. The compiler
+runs in a sandbox Node process and starts a native compiler. The JavaScript heap
+limit is 512 MB; this does not limit native compiler memory. The sandbox provider
+enforces a five-second command timeout. A six-second host guard stops waiting if
+the provider does not respond. Compiler failures and timeouts preserve the
+original build errors. User cancellation still stops the build.
 
-The workflow builder uses the sandbox as an edit-compile-submit loop:
+The async API collects the native process exit status after normal completion.
+In n8n sandbox image 1.3.0, forced termination can leave exited native processes
+unreaped under PID 1. The provider stops execution, but its init process must
+also collect these exit records.
 
-```mermaid
-graph LR
-    A["Write workflow.ts"] --> B["Run tsc<br/>(type-check)"]
-    B -->|Errors| A
-    B -->|Pass| C["Run tsx<br/>(execute → JSON)"]
-    C -->|Errors| A
-    C -->|Pass| D["Validate JSON<br/>(schema + rules)"]
-    D -->|Errors| A
-    D -->|Pass| E["Save to n8n"]
+Successful builds do not run this pass. A source construction error prevents
+graph validation, so this pass cannot report graph checks that did not run.
+Node schema errors include all available findings from the selected variant.
+Discriminator errors retain the guidance for valid variants.
 
-    style A fill:#e0f2fe,stroke:#0284c7
-    style E fill:#dcfce7,stroke:#16a34a
-```
-
-1. The agent writes TypeScript code that uses the n8n workflow SDK to define a workflow.
-2. It runs the TypeScript compiler to catch type errors.
-3. It executes the file to produce workflow JSON.
-4. The JSON is validated against n8n's schema rules.
-5. Only after all checks pass does the workflow get saved to n8n.
-
-If any step fails, the agent reads the error output, fixes the code, and retries. This loop runs entirely inside the sandbox — the n8n host is never involved until the final save.
+For WorkflowJSON source, the tool parses the JSON directly and then applies the
+same server-side save controls. There is no host-side TypeScript build fallback
+when the sandbox is unavailable.
 
 ## Boundaries
 
-**Sandboxing is not the filesystem service.** The sandbox gives the agent a private workspace for building workflows. The filesystem service (and gateway) gives the agent access to the user's project files on their machine. These are separate systems with different security models and do not overlap.
+The runtime sandbox is not the user's browser. The sandbox is a
+private provider workspace for Instance AI. Browser Use exposes tools in the
+user's browser under extension permissions.
 
-**Sandboxing is not a general container platform.** The sandbox exists to serve the builder's compile-and-validate loop. It is not designed for running arbitrary user workloads, long-lived services, or anything beyond the agent's build process.
+Sandbox isolation does not grant product authorization. Backend services still
+apply RBAC, project scope, session grants, and HITL confirmation rules.
 
-**Sandboxing does not replace product safety controls.** Workflow permissions, human-in-the-loop confirmations, and domain access gating are separate systems. The sandbox provides execution isolation, not authorization.
+The workspace is for Instance AI build work. It is not a general user
+workload platform.
+
+## Tracing
+
+Sandbox operations use the active Instance AI trace. Each span inherits the
+thread metadata. The sandbox does not retain a turn's trace handle.
+
+| Operation                              | Trace data                                                                                |
+| -------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Acquire and start                      | Provider, sandbox ID, cached reuse, shared acquisition, duration, and errors              |
+| Initialize workspace                   | Marker check, node catalog, base files, dependency installation, and optional SDK linking |
+| Sync knowledge base                    | Bundle hash, file counts, byte counts, reuse or upload, and manifest check result         |
+| Read, write, and edit files            | File operations under the existing tool span, paths, byte counts, and errors              |
+| Execute commands and compile workflows | Command size, exit code, timeout or cancellation, compile result, and bounded diagnostics |
+| Retry and fallback                     | File path, failed attempt, retry delay, and command fallback                              |
+| Evict cache and destroy                | Reason, provider, sandbox ID, and cleanup errors                                          |
+
+Batch operations reject on the first failure. Their spans end at that point.
+Transfers that already started can continue. Batch spans omit individual successful
+file operations. Retry and fallback spans remain visible. Internal file spans
+omit file contents. Command spans record byte counts instead of raw commands. Failed
+commands include stdout and stderr after filtering, limited to 2,000 characters
+each. The export filter also covers status messages and exception events.
+Nonzero exit codes are command results and do not mark command spans as errors.
+Timeouts, killed commands, and thrown execution errors still mark spans as errors.
+
+Cache eviction keeps the remote sandbox. Its trace records the time of eviction.
+Uncached cleanup checks the provider before creating a trace. Disabled sandboxing,
+and Daytona cleanup through the proxy without a user ID, require no cleanup trace.
+Cleanup between turns creates an internal operation trace with the same
+`thread_id`. These sandbox lifecycle traces use the normal LangSmith settings.
+They do not require `N8N_INSTANCE_AI_TRACE_INTERNAL`. Proxy deployments resolve
+fresh trace configuration for cleanup. Cleanup requests carry the owner ID so
+other processes can trace cleanup after the thread row is deleted. Timers create
+detached traces even when they inherit an earlier turn context. Trace setup and
+finalization each have a one-second deadline. Trace failures do not change
+sandbox results or prevent cleanup. Operations still open when a turn closes
+end with a cancelled status; their underlying work can finish independently.
+
+Provider-side automatic stop and deletion are not reported. They require
+provider notifications or polling.
+
+## Workspace root
+
+The n8n sandbox service and current Daytona snapshots use `/home/user/workspace`
+as the workspace root, so the prompt is the same for both. A custom
+`N8N_INSTANCE_AI_SANDBOX_IMAGE` gets the same root, because n8n builds the
+workspace on top of it. These Daytona sandboxes still use
+`/home/daytona/workspace`:
+
+- Sandboxes created before this change, which a thread reconnects to.
+- Sandboxes from a snapshot built before this change, including a pinned
+  `N8N_INSTANCE_AI_SANDBOX_SNAPSHOT`.
+
+The agent does not know about the Daytona path. When n8n first resolves the
+root of one of these sandboxes, it creates `/home/user` (using passwordless
+`sudo` when running as a non-root user). It then
+links `/home/user/workspace` to `/home/daytona/workspace`. The prompt and shell
+commands can then use `/home/user/workspace` on every sandbox. Tool output can
+show the real path, so the workflow tools accept absolute paths under both
+roots. If n8n cannot create the link, the tools use `/home/daytona/workspace`.
 
 ## Configuration
 
-| Variable | Default | What it does |
-| --- | --- | --- |
-| `N8N_INSTANCE_AI_SANDBOX_ENABLED` | `false` | Master switch for sandboxing |
-| `N8N_INSTANCE_AI_SANDBOX_PROVIDER` | `daytona` | Which provider to use: `daytona`, `n8n-sandbox`, or `local` |
-| `DAYTONA_API_URL` | — | Daytona API endpoint (required for Daytona) |
-| `DAYTONA_API_KEY` | — | Daytona API key (required for Daytona) |
-| `N8N_SANDBOX_SERVICE_URL` | — | n8n sandbox service URL (required for `n8n-sandbox`) |
-| `N8N_SANDBOX_SERVICE_API_KEY` | — | n8n sandbox service API key (optional when using an `httpHeaderAuth` credential) |
-| `N8N_INSTANCE_AI_SANDBOX_IMAGE` | `daytonaio/sandbox:0.5.0` | Base container image for Daytona |
-| `N8N_INSTANCE_AI_SANDBOX_TIMEOUT` | `300000` | Command timeout in milliseconds |
+| Variable                                        | Default                   | Purpose                                                                       |
+| ----------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------- |
+| `N8N_INSTANCE_AI_SANDBOX_ENABLED`               | `false`                   | Enable the sandbox-backed workspace                                           |
+| `N8N_INSTANCE_AI_SANDBOX_EGRESS_ENABLED`        | `true`                    | Outbound network access from Assistant sandboxes on both runtimes             |
+| `N8N_INSTANCE_AI_SANDBOX_PROVIDER`              | `n8n-sandbox`             | Select `n8n-sandbox` or `daytona`                                             |
+| `N8N_SANDBOX_SERVICE_URL`                       | empty                     | n8n sandbox service URL                                                       |
+| `N8N_SANDBOX_SERVICE_API_KEY`                   | empty                     | n8n sandbox service API key                                                   |
+| `DAYTONA_API_URL`                               | empty                     | Daytona API URL                                                               |
+| `DAYTONA_API_KEY`                               | empty                     | Daytona API key for direct mode                                               |
+| `N8N_INSTANCE_AI_SANDBOX_IMAGE`                 | `daytonaio/sandbox:0.11.0` | Daytona base image                                                            |
+| `N8N_INSTANCE_AI_SANDBOX_SNAPSHOT`              | empty                     | Daytona proxy snapshot override                                               |
+| `N8N_INSTANCE_AI_SANDBOX_TIMEOUT`               | `300000`                  | Default command timeout in milliseconds                                       |
+| `N8N_INSTANCE_AI_BUILDER_SANDBOX_TTL_MS`        | `900000`                  | In-process idle cache TTL; `0` disables eviction                              |
+| `N8N_INSTANCE_AI_SANDBOX_EPHEMERAL`             | `false`                   | Delete the sandbox once idle instead of stopping it                           |
+| `N8N_INSTANCE_AI_SANDBOX_AUTO_STOP_MINUTES`     | `15`                      | Daytona idle time before stop; `0` disables auto-stop                         |
+| `N8N_INSTANCE_AI_SANDBOX_AUTO_ARCHIVE_MINUTES`  | `60`                      | Daytona stopped time before archive; `0` uses its maximum                     |
+| `N8N_INSTANCE_AI_SANDBOX_AUTO_DELETE_MINUTES`   | `10080`                   | Daytona stopped time before delete; negative disables and `0` deletes on stop |
+| `N8N_INSTANCE_AI_DAYTONA_TOKEN_REFRESH_SKEW_MS` | `300000`                  | Proxy-token refresh skew                                                      |
+| `N8N_INSTANCE_AI_SANDBOX_LINK_SDK`              | `false`                   | Install local workspace packages for development                              |
+
+See [Configuration](configuration.md) for the complete environment reference.

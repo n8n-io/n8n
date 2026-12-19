@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { ref, computed } from 'vue';
+import ParameterNewTag from '../ParameterNewTag.vue';
 import ParameterInputList from '../ParameterInputList.vue';
 import type { IUpdateInformation } from '@/Interface';
 
@@ -16,10 +17,11 @@ import get from 'lodash/get';
 
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
+import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
 import { useI18n } from '@n8n/i18n';
-import { storeToRefs } from 'pinia';
 
-import { N8nButton, N8nOption, N8nSelect, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nText } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import { isPresent } from '@/app/utils/typesUtils';
 
 const selectedOption = ref<string | undefined>(undefined);
@@ -41,8 +43,9 @@ const props = defineProps<Props>();
 const ndvStore = injectNDVStore();
 const i18n = useI18n();
 const nodeHelpers = useNodeHelpers();
+const aiGatewayStore = useAiGatewayStore();
 
-const { activeNode } = storeToRefs(ndvStore);
+const activeNode = computed(() => ndvStore.value.activeNode);
 
 const newlyAddedParameters = ref<Set<string>>(new Set());
 
@@ -79,7 +82,12 @@ function displayNodeParameter(parameter: INodeProperties) {
 		// If it is not defined no need to do a proper check
 		return true;
 	}
-	return nodeHelpers.displayParameter(props.nodeValues, parameter, props.path, ndvStore.activeNode);
+	return nodeHelpers.displayParameter(
+		props.nodeValues,
+		parameter,
+		props.path,
+		ndvStore.value.activeNode,
+	);
 }
 
 function getOptionProperties(
@@ -127,10 +135,13 @@ const filteredOptions = computed(() => {
 	return props.parameter.options.filter((option) => {
 		// Accept both INodeProperties and INodePropertyCollection
 		if (isINodeProperties(option)) {
-			return displayNodeParameter(option);
+			return (
+				displayNodeParameter(option) &&
+				!aiGatewayStore.isNodePropertyHidden(activeNode.value, option.name)
+			);
 		}
 		if (isINodePropertyCollection(option)) {
-			return true; // Collections are always displayed
+			return !aiGatewayStore.isNodePropertyHidden(activeNode.value, option.name);
 		}
 		return false;
 	});
@@ -223,7 +234,7 @@ function valueChanged(parameterData: IUpdateInformation) {
 				<N8nButton
 					v-if="(parameter.options ?? []).length === 1"
 					style="width: 100%"
-					variant="subtle"
+					variant="outline"
 					:label="getPlaceholderText"
 					data-test-id="collection-parameter-add"
 					@click="optionSelected(parameter.options![0].name)"
@@ -245,6 +256,10 @@ function valueChanged(parameterData: IUpdateInformation) {
 							:value="item.name"
 							data-test-id="collection-parameter-option"
 						>
+							<span :class="$style.optionLabel">
+								{{ getParameterOptionLabel(item) }}
+								<ParameterNewTag :path="`${path}.${item.name}`" />
+							</span>
 						</N8nOption>
 					</N8nSelect>
 				</div>
@@ -256,6 +271,12 @@ function valueChanged(parameterData: IUpdateInformation) {
 <style lang="scss" module>
 .collectionParameter {
 	padding-left: var(--spacing--sm);
+}
+
+.optionLabel {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
 }
 
 // Legacy UI: Add margin-top and custom styling for tertiary button to look like input

@@ -2,6 +2,7 @@ export const STORES = {
 	COMMUNITY_NODES: 'communityNodes',
 	ROOT: 'root',
 	SETTINGS: 'settings',
+	NOTIFICATIONS: 'notifications',
 	UI: 'ui',
 	USERS: 'users',
 	WORKFLOWS: 'workflows',
@@ -26,6 +27,8 @@ export const STORES = {
 	RBAC: 'rbac',
 	PUSH: 'push',
 	COLLABORATION: 'collaboration',
+	AGENT_COLLABORATION: 'agentCollaboration',
+	AGENT_N8N_CHAT_THREADS: 'agentN8nChatThreads',
 	ASSISTANT: 'assistant',
 	BUILDER: 'builder',
 	CHAT_PANEL: 'chatPanel',
@@ -34,10 +37,12 @@ export const STORES = {
 	PROJECTS: 'projects',
 	API_KEYS: 'apiKeys',
 	EVALUATION: 'evaluation',
+	EVAL_COLLECTIONS: 'evalCollections',
+	AGENT_EVALS: 'agentEvals',
 	FOLDERS: 'folders',
 	MODULES: 'modules',
+	MODALS: 'modals',
 	FOCUS_PANEL: 'focusPanel',
-	WORKFLOW_STATE: 'workflowState',
 	AI_TEMPLATES_STARTER_COLLECTION: 'aiTemplatesStarterCollection',
 	PERSONALIZED_TEMPLATES: 'personalizedTemplates',
 	EXPERIMENT_READY_TO_RUN_WORKFLOWS: 'readyToRunWorkflows',
@@ -50,11 +55,32 @@ export const STORES = {
 	CONSENT: 'consent',
 	CHAT_HUB: 'chatHub',
 	CHAT_HUB_PANEL: 'chatHubPanel',
-	EXPERIMENT_EMPTY_STATE_BUILDER_PROMPT: 'emptyStateBuilderPrompt',
 	EXPERIMENT_CREDENTIALS_APP_SELECTION: 'credentialsAppSelection',
 	EXPERIMENT_SURFACE_MCP_TO_NEW_CLOUD_USERS: 'surfaceMcpToNewCloudUsers',
+	EXPERIMENT_EXPOSE_ALL_WORKFLOWS_TO_MCP: 'exposeAllWorkflowsToMcp',
+	EXPERIMENT_MCP_PREFERENCES_ENTRY_POINTS: 'mcpPreferencesEntryPoints',
+	// Experiment cleanup (158_build_manually_by_default)
+	EXPERIMENT_BUILD_MANUALLY_BY_DEFAULT: 'buildManuallyByDefault',
+	// EOF Experiment cleanup
+	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
+	EXPERIMENT_MCP_DISCOVERY: 'surfaceMcpToClaudeTrialUsers',
+	// EOF Experiment cleanup
+	EXPERIMENT_TRIAL_INTRO_MODAL: 'trialIntroModal',
+	EXPERIMENT_INSTANCE_AI_FREE_NUDGE: 'instanceAiFreeNudge',
+	EXPERIMENT_OPEN_WORKFLOW_IN_ASSISTANT: 'openWorkflowInAssistant',
+	// Experiment cleanup (P-GROX-1813 unpublished workflows reminder)
+	EXPERIMENT_UNPUBLISHED_WORKFLOWS_REMINDER: 'unpublishedWorkflowsReminder',
+	// EOF Experiment cleanup
+	// Experiment cleanup (169_clarify_publishing)
+	EXPERIMENT_CLARIFY_PUBLISHING: 'clarifyPublishing',
+	// EOF Experiment cleanup
+	EXPERIMENT_GATEWAY_CREDITS_TOP_UP_NUDGES: 'gatewayCreditsTopUpNudges',
+	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+	EXPERIMENT_TRIGGER_PICKER_SCHEDULE_FIRST: 'triggerPickerScheduleFirst',
+	// EOF Experiment cleanup
 	SETUP_PANEL: 'setupPanel',
 	FOCUSED_NODES: 'focusedNodes',
 	FAVORITES: 'favorites',
 	AI_GATEWAY: 'aiGateway',
+	EVALUATIONS_WIZARD_SIDEPANEL: 'evaluationsWizardSidepanel',
 } as const;

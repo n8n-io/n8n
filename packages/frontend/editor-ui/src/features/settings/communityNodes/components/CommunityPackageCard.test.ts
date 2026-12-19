@@ -5,11 +5,36 @@ import { STORES } from '@n8n/stores';
 import CommunityPackageCard from './CommunityPackageCard.vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import type { PublicInstalledNode, PublicInstalledPackage } from 'n8n-workflow';
+import {
+	INSTANCE_POLICY_VIEW,
+	useTypeAvailabilityPoliciesStore,
+} from '@n8n/frontend-module-type-availability-policies';
+import type { NodeTypeAvailability } from '@n8n/api-types';
+import { waitFor } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { ref } from 'vue';
+
+const policyAccess = vi.hoisted(() => ({ kinds: [] as string[] }));
+vi.mock('@n8n/frontend-module-type-availability-policies', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@n8n/frontend-module-type-availability-policies')>()),
+	// The access rules have their own tests in the module, so the card only reads the result.
+	usePolicyAdminAccess: () => ({ manageableKinds: ref(policyAccess.kinds) }),
+}));
+
+const routerPush = vi.hoisted(() => vi.fn());
+vi.mock('vue-router', async (importOriginal) => ({
+	...(await importOriginal<typeof import('vue-router')>()),
+	useRouter: () => ({ push: routerPush }),
+}));
 
 const communityPackage: PublicInstalledPackage = {
 	packageName: 'n8n-nodes-test',
 	installedVersion: '1.0.0',
-	installedNodes: [{ name: 'TestNode' } as PublicInstalledNode],
+	installedNodes: [
+		{ name: 'OldNode', type: 'n8n-nodes-test.oldNode' } as PublicInstalledNode,
+		{ name: 'TestNode', type: 'n8n-nodes-test.testNode' } as PublicInstalledNode,
+		{ name: 'OtherNode', type: 'n8n-nodes-test.otherNode' } as PublicInstalledNode,
+	],
 	createdAt: new Date(0),
 	updatedAt: new Date(0),
 };
@@ -17,11 +42,11 @@ const communityPackage: PublicInstalledPackage = {
 const renderComponent = createComponentRenderer(CommunityPackageCard, {
 	global: {
 		stubs: {
-			N8nActionToggle: {
-				props: ['actions'],
+			ActionDropdown: {
+				props: ['items'],
 				template:
-					'<div data-test-id="action-toggle-stub">' +
-					'<span v-for="action in actions" :key="action.value" :data-action-value="action.value">{{ action.label }}</span>' +
+					'<div data-test-id="action-dropdown-stub">' +
+					'<span v-for="action in items" :key="action.id" :data-action-value="action.id">{{ action.label }}</span>' +
 					'</div>',
 			},
 		},
@@ -43,18 +68,20 @@ describe('CommunityPackageCard', () => {
 	let nodeTypesStore: ReturnType<typeof useNodeTypesStore>;
 
 	beforeEach(() => {
-		setupPinia();
+		setupPinia({ communityNodesEnabled: true });
 		nodeTypesStore = useNodeTypesStore();
+		policyAccess.kinds = [];
+		routerPush.mockReset();
 	});
 
-	it('should call nodeTypesStore methods and update latestVerifiedVersion when packageName changes', async () => {
-		Object.defineProperty(nodeTypesStore, 'visibleNodeTypes', {
-			get: () => [{ name: 'n8n-nodes-test' }],
-		});
-		nodeTypesStore.loadNodeTypesIfNotLoaded = vi.fn().mockResolvedValue(undefined);
-		nodeTypesStore.getCommunityNodeAttributes = vi.fn().mockResolvedValue({ npmVersion: '2.0.0' });
+	it('skips stale node types when loading the verified package version', async () => {
+		nodeTypesStore.getCommunityNodeAttributes = vi
+			.fn()
+			.mockImplementation(async (nodeType) =>
+				nodeType === 'n8n-nodes-test.testNode' ? { npmVersion: '2.0.0' } : null,
+			);
 
-		renderComponent({
+		const { getByText } = renderComponent({
 			props: {
 				communityPackage,
 			},
@@ -62,8 +89,30 @@ describe('CommunityPackageCard', () => {
 
 		await flushPromises();
 
-		expect(nodeTypesStore.loadNodeTypesIfNotLoaded).toHaveBeenCalled();
-		expect(nodeTypesStore.getCommunityNodeAttributes).toHaveBeenCalledWith('n8n-nodes-test');
+		expect(nodeTypesStore.getCommunityNodeAttributes).toHaveBeenNthCalledWith(
+			1,
+			'n8n-nodes-test.oldNode',
+		);
+		expect(nodeTypesStore.getCommunityNodeAttributes).toHaveBeenNthCalledWith(
+			2,
+			'n8n-nodes-test.testNode',
+		);
+		expect(nodeTypesStore.getCommunityNodeAttributes).toHaveBeenCalledTimes(2);
+		expect(getByText('Update')).toBeInTheDocument();
+	});
+
+	it('does not load verified package data without an installed node type', async () => {
+		nodeTypesStore.getCommunityNodeAttributes = vi.fn();
+
+		renderComponent({
+			props: {
+				communityPackage: { ...communityPackage, installedNodes: [] },
+			},
+		});
+
+		await flushPromises();
+
+		expect(nodeTypesStore.getCommunityNodeAttributes).not.toHaveBeenCalled();
 	});
 
 	describe('uninstall action visibility', () => {
@@ -85,6 +134,112 @@ describe('CommunityPackageCard', () => {
 			});
 
 			expect(queryByText('Uninstall package')).not.toBeInTheDocument();
+		});
+	});
+
+	describe('restricted badge', () => {
+		const mockNodeAvailability = (
+			unavailable: Record<string, Pick<NodeTypeAvailability, 'scope' | 'optInAvailable'>>,
+		) => {
+			vi.spyOn(useTypeAvailabilityPoliciesStore(), 'getNodeTypeAvailability').mockImplementation(
+				(name: string) =>
+					name in unavailable
+						? { name, available: false, ...unavailable[name] }
+						: { name, available: true },
+			);
+		};
+
+		// Reka UI only mounts tooltip content once the trigger is hovered.
+		function hoverTrigger(element: Element) {
+			element.dispatchEvent(
+				new PointerEvent('pointermove', {
+					bubbles: true,
+					cancelable: true,
+					pointerType: 'mouse',
+					clientX: 100,
+					clientY: 100,
+				}),
+			);
+		}
+
+		it('shows the badge and lists instance-blocked node types in the tooltip', async () => {
+			mockNodeAvailability({ 'n8n-nodes-test.oldNode': { scope: 'instance' } });
+
+			const { getByText } = renderComponent({ props: { communityPackage } });
+
+			const badge = getByText('Restricted');
+			expect(badge).toBeInTheDocument();
+
+			hoverTrigger(badge);
+
+			await waitFor(() => {
+				expect(document.querySelector('[data-dismissable-layer]')).toHaveTextContent('OldNode');
+			});
+			expect(document.querySelector('[data-dismissable-layer]')).not.toHaveTextContent('TestNode');
+		});
+
+		it('does not show the badge when no node type is blocked', () => {
+			mockNodeAvailability({});
+
+			const { queryByText } = renderComponent({ props: { communityPackage } });
+
+			expect(queryByText('Restricted')).not.toBeInTheDocument();
+		});
+
+		it('ignores a project-scoped restriction', () => {
+			mockNodeAvailability({ 'n8n-nodes-test.oldNode': { scope: 'project' } });
+
+			const { queryByText } = renderComponent({ props: { communityPackage } });
+
+			expect(queryByText('Restricted')).not.toBeInTheDocument();
+		});
+
+		it('ignores an instance restriction that projects can opt into', () => {
+			mockNodeAvailability({
+				'n8n-nodes-test.oldNode': { scope: 'instance', optInAvailable: true },
+			});
+
+			const { queryByText } = renderComponent({ props: { communityPackage } });
+
+			expect(queryByText('Restricted')).not.toBeInTheDocument();
+		});
+
+		describe('manage policies link', () => {
+			it('shows Manage policies to a node policy admin on a restricted package', async () => {
+				policyAccess.kinds = ['node'];
+				mockNodeAvailability({ 'n8n-nodes-test.oldNode': { scope: 'instance' } });
+
+				const { getByTestId } = renderComponent({ props: { communityPackage } });
+
+				const link = getByTestId('community-package-manage-policies');
+				expect(link).toHaveTextContent('Manage policies');
+
+				await userEvent.click(link);
+
+				expect(routerPush).toHaveBeenCalledWith({ name: INSTANCE_POLICY_VIEW });
+			});
+
+			it.each([[[]], [['credential']]])(
+				'hides Manage policies without the node policy scope (%j)',
+				(kinds) => {
+					policyAccess.kinds = kinds;
+					mockNodeAvailability({ 'n8n-nodes-test.oldNode': { scope: 'instance' } });
+
+					const { getByText, queryByTestId } = renderComponent({ props: { communityPackage } });
+
+					expect(getByText('Restricted')).toBeInTheDocument();
+					expect(queryByTestId('community-package-manage-policies')).not.toBeInTheDocument();
+				},
+			);
+
+			it('hides Manage policies when no node type is blocked', () => {
+				policyAccess.kinds = ['node'];
+				mockNodeAvailability({});
+
+				const { queryByTestId } = renderComponent({ props: { communityPackage } });
+
+				expect(queryByTestId('community-package-manage-policies')).not.toBeInTheDocument();
+			});
 		});
 	});
 });

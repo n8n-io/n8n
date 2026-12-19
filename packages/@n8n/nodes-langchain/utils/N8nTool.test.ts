@@ -1,7 +1,7 @@
 import { DynamicStructuredTool, DynamicTool } from '@langchain/core/tools';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { N8nTool } from './N8nTool';
 
@@ -53,6 +53,25 @@ describe('Test N8nTool wrapper - DynamicTool fallback', () => {
 		const dynamicTool = tool.asDynamicTool();
 
 		expect(dynamicTool).toBeInstanceOf(DynamicTool);
+	});
+
+	// `getConnectedTools` stamps `sourceNodeName` before converting, and the MCP trigger needs it
+	// on the far side to tell a worker which node to run
+	it('should carry metadata over to the dynamic tool', () => {
+		const ctx = createMockExecuteFunction<ISupplyDataFunctions>({}, mockNode);
+
+		const tool = new N8nTool(ctx, {
+			name: 'Dummy Tool',
+			description: 'A dummy tool for testing',
+			func: vi.fn(),
+			schema: z.object({ foo: z.string() }),
+		});
+		tool.metadata = { sourceNodeName: 'My Tool Node', isFromToolkit: false };
+
+		expect(tool.asDynamicTool().metadata).toEqual({
+			sourceNodeName: 'My Tool Node',
+			isFromToolkit: false,
+		});
 	});
 
 	it('should format fallback description correctly', () => {

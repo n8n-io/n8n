@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { FROM_AI_AUTO_GENERATED_MARKER } from './constants';
 import { isExpression } from './expressions/expression-helpers';
@@ -18,6 +18,15 @@ export type FromAIArgument = {
 };
 
 class ParseError extends Error {}
+
+export function isBlankFromAINumberDefault(type: unknown, value: unknown): boolean {
+	return (
+		typeof value === 'string' &&
+		value.trim() === '' &&
+		typeof type === 'string' &&
+		type.toLowerCase() === 'number'
+	);
+}
 
 /**
  * Generates a Zod schema based on the provided FromAIArgument placeholder.
@@ -100,6 +109,10 @@ export function generateZodSchema(placeholder: FromAIArgument): z.ZodTypeAny {
 		schema = schema.describe(`${schema.description ?? ''} ${placeholder.description}`.trim());
 	}
 
+	if (isBlankFromAINumberDefault(placeholder.type, placeholder.defaultValue)) {
+		return schema.optional();
+	}
+
 	if (placeholder.defaultValue !== undefined) {
 		schema = schema.default(placeholder.defaultValue);
 	}
@@ -121,7 +134,7 @@ function parseDefaultValue(
 	value: string | undefined,
 	type: FromAIArgumentType = 'string',
 ): string | number | boolean | Record<string, unknown> | undefined {
-	if (value === undefined) return value;
+	if (value === undefined || isBlankFromAINumberDefault(type, value)) return value;
 
 	const lowerValue = value.toLowerCase();
 	if (type === 'string') {
@@ -213,10 +226,13 @@ function parseArguments(argsString: string): FromAIArgument {
 		return trimmed;
 	});
 
-	const type = cleanArgs?.[2] ?? 'string';
+	const rawType = cleanArgs?.[2] ?? 'string';
+	// `isFromAIArgumentType` accepts any casing, so normalize before narrowing:
+	// consumers of `FromAIArgument.type` compare against the lowercase literals.
+	const type = rawType.toLowerCase();
 
 	if (!isFromAIArgumentType(type)) {
-		throw new ParseError(`Invalid type: ${type}`);
+		throw new ParseError(`Invalid type: ${rawType}`);
 	}
 
 	return {
@@ -352,6 +368,25 @@ export function traverseNodeParametersWithParamNames(
 }
 
 /**
+ * Strips the `=` prefix, the outer `{{ }}` delimiters, and the auto-generated
+ * marker comment from a `$fromAI()` expression.
+ */
+function stripFromAIExpressionWrapper(expr: string): string {
+	let str = expr.startsWith('=') ? expr.slice(1) : expr;
+	str = str.trim();
+
+	if (str.startsWith('{{') && str.endsWith('}}')) {
+		str = str.slice(2, -2).trim();
+	}
+
+	if (str.startsWith(FROM_AI_AUTO_GENERATED_MARKER)) {
+		str = str.slice(FROM_AI_AUTO_GENERATED_MARKER.length).trim();
+	}
+
+	return str;
+}
+
+/**
  * Checks whether an expression string contains only a single `$fromAI()` call
  * with literal arguments and nothing else.
  *
@@ -360,23 +395,11 @@ export function traverseNodeParametersWithParamNames(
  * calls like `$fromAI(evil())` are not supported.
  */
 export function isFromAIOnlyExpression(expr: string): boolean {
-	let str = expr;
+	const str = stripFromAIExpressionWrapper(expr);
 
-	// Strip leading `=` prefix
-	if (str.startsWith('=')) {
-		str = str.slice(1);
-	}
-
-	str = str.trim();
-
-	// Strip `{{ }}` delimiters if present
-	if (str.startsWith('{{') && str.endsWith('}}')) {
-		str = str.slice(2, -2).trim();
-	}
-
-	// Strip optional auto-generated marker comment
-	if (str.startsWith(FROM_AI_AUTO_GENERATED_MARKER)) {
-		str = str.slice(FROM_AI_AUTO_GENERATED_MARKER.length).trim();
+	// The expression engine finds `{{ }}` anywhere, even inside quoted arguments
+	if (str.includes('{{') || str.includes('}}')) {
+		return false;
 	}
 
 	// Must start with $fromAI( (case-insensitive)
@@ -454,6 +477,18 @@ export function isFromAIOnlyExpression(expr: string): boolean {
 	return remainder.length === 0;
 }
 
+export function isFromAIOnlyExpressionWithBlankNumberDefault(value: unknown): boolean {
+	if (!isExpression(value) || !isFromAIOnlyExpression(value)) return false;
+
+	try {
+		const [argument] = extractFromAICalls(value);
+		return !!argument && isBlankFromAINumberDefault(argument.type, argument.defaultValue);
+	} catch (error) {
+		if (!(error instanceof ParseError)) throw error;
+		return false;
+	}
+}
+
 /**
  * Recursive helper function to collect default values from node properties and their nested options.
  */
@@ -476,7 +511,7 @@ function collectDefaults(props: INodeProperties[], defaults: Set<string>) {
 						defaults.add(nested.default);
 					}
 					if (nested.options) {
-						collectDefaults([nested] as unknown as INodeProperties[], defaults);
+						collectDefaults([nested], defaults);
 					}
 				}
 			}

@@ -1,0 +1,42 @@
+operationId: getLogStreamingDestinations
+tags:
+  - LogStreaming
+summary: List log streaming destinations
+description: |-
+  List the configured log streaming destinations. Requires the Log Streaming feature to be licensed.
+
+  Requires the `eventBusDestination:list` API key scope.
+x-required-scope: eventBusDestination:list
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            data:
+              type: array
+              items:
+                oneOf:
+                  - $ref: ../../../../shared/spec/schemas/logStreamingWebhookDestination.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/logStreamingSyslogDestination.generated.yml
+                  - $ref: ../../../../shared/spec/schemas/logStreamingSentryDestination.generated.yml
+                discriminator:
+                  propertyName: type
+                  mapping:
+                    webhook: ../../../../shared/spec/schemas/logStreamingWebhookDestination.generated.yml
+                    syslog: ../../../../shared/spec/schemas/logStreamingSyslogDestination.generated.yml
+                    sentry: ../../../../shared/spec/schemas/logStreamingSentryDestination.generated.yml
+                description: 'A log streaming destination. The `type` field selects the variant and its type-specific fields: `webhook`, `syslog`, or `sentry`.'
+                type: object
+              description: The configured log streaming destinations.
+          required:
+            - data
+          additionalProperties: false
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

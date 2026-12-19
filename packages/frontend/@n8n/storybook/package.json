@@ -4,9 +4,14 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "clean": "rimraf storybook-static .turbo",
     "dev": "storybook dev -p 6006",
     "build": "storybook build",
-    "typecheck": "vue-tsc --noEmit -p tsconfig.app.json"
+    "build:unchecked": "pnpm run build",
+    "typecheck": "vize check -c vize-check.config.mjs && tsc --noEmit -p tsconfig.node.json",
+    "test:visual": "node scripts/run-visual-tests.ts",
+    "lint": "oxlint . --quiet",
+    "lint:fix": "oxlint . --fix"
   },
   "dependencies": {
     "@n8n/chat": "workspace:*",
@@ -15,39 +20,42 @@
     "@n8n/i18n": "workspace:*",
     "@n8n/stores": "workspace:*",
     "@n8n/utils": "workspace:*",
+    "element-plus": "catalog:frontend",
     "pinia": "catalog:frontend",
     "vue": "catalog:frontend",
-    "vue-router": "catalog:frontend",
-    "vue-tsc": "catalog:frontend"
+    "vue-router": "catalog:frontend"
   },
   "devDependencies": {
-    "@chromatic-com/storybook": "catalog:storybook",
+    "@iconify/json": "catalog:",
+    "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
     "@storybook/addon-a11y": "catalog:storybook",
     "@storybook/addon-docs": "catalog:storybook",
     "@storybook/addon-themes": "catalog:storybook",
     "@storybook/addon-vitest": "catalog:storybook",
+    "@storybook/vue3": "catalog:storybook",
     "@storybook/vue3-vite": "catalog:storybook",
-    "storybook-addon-vue-mdx": "3.0.0",
     "@types/node": "catalog:",
+    "@types/react": "18.3.31",
+    "@typescript/native": "catalog:typescript-tooling",
     "@vitejs/plugin-vue": "catalog:frontend",
-    "@vitest/browser-playwright": "^4.0.16",
+    "@vitest/browser-playwright": "catalog:",
     "@vitest/coverage-v8": "catalog:",
-    "@vue/tsconfig": "catalog:frontend",
     "eslint-plugin-storybook": "catalog:storybook",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
     "playwright": "catalog:e2e",
+    "prettier": "catalog:",
+    "react": "18.2.0",
+    "remark-gfm": "^4.0.1",
     "storybook": "catalog:storybook",
+    "storybook-addon-vue-mdx": "3.0.0",
     "typescript": "catalog:",
     "unplugin-icons": "catalog:frontend",
     "vite": "catalog:",
     "vite-svg-loader": "catalog:frontend",
-    "remark-gfm": "^4.0.1",
     "vitest": "catalog:",
-    "vue-tsc": "catalog:frontend"
+    "vize": "catalog:"
   },
-  "eslintConfig": {
-    "extends": [
-      "plugin:storybook/recommended"
-    ]
-  }
+  "license": "LicenseRef-n8n-sustainable-use"
 }

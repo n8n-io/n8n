@@ -6,8 +6,9 @@ import type {
 	OutputPanel,
 	MainPanelDimensions,
 	MainPanelType,
+	NodeVersionChange,
 } from './ndv.types';
-import { useStorage } from '@/app/composables/useStorage';
+import { useStorage } from '@n8n/composables/useStorage';
 import {
 	LOCAL_STORAGE_AUTOCOMPLETE_IS_ONBOARDED,
 	LOCAL_STORAGE_MAPPING_IS_ONBOARDED,
@@ -20,18 +21,18 @@ import type { INodeIssues } from 'n8n-workflow';
 import { NodeConnectionTypes } from 'n8n-workflow';
 import { defineStore, getActivePinia, type Pinia } from 'pinia';
 import { v4 as uuid } from 'uuid';
-import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import {
 	useWorkflowDocumentStore,
-	createWorkflowDocumentId,
 	type WorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
-import { computed, ref } from 'vue';
+import { useWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
+import { computed, inject, ref, shallowRef, watch, type ShallowRef } from 'vue';
+import { PANE_DEFAULT_DISPLAY_MODE, resolveDisplayMode } from './ndv.utils';
 import type { TelemetryNdvSource } from '@/app/types/telemetry';
+import { WorkflowDocumentStoreKey } from '@/app/constants/injectionKeys';
+import { injectStrict } from '@/app/utils/injectStrict';
 
 export type NDVStoreId = WorkflowDocumentId;
-
-const DEFAULT_NDV_STORE_ID = createWorkflowDocumentId('default');
 
 const DEFAULT_MAIN_PANEL_DIMENSIONS = {
 	relativeLeft: 1,
@@ -43,7 +44,7 @@ export function getNDVStoreId(id: NDVStoreId) {
 	return `${STORES.NDV}/${id}`;
 }
 
-function defineNDVStore(id: NDVStoreId, useCurrentWorkflowDocument = false) {
+function defineNDVStore(id: NDVStoreId) {
 	return defineStore(getNDVStoreId(id), () => {
 		const localStorageMappingIsOnboarded = useStorage(LOCAL_STORAGE_MAPPING_IS_ONBOARDED);
 		const localStorageTableHoverIsOnboarded = useStorage(LOCAL_STORAGE_TABLE_HOVER_IS_ONBOARDED);
@@ -66,9 +67,13 @@ function defineNDVStore(id: NDVStoreId, useCurrentWorkflowDocument = false) {
 				isEmpty: true,
 			},
 		});
-		const inputPanelDisplayMode = useLocalStorage<IRunDataDisplayMode>(
+		// The raw stored value. Read the resolved `inputPanelDisplayMode` instead.
+		const storedInputPanelDisplayMode = useLocalStorage<IRunDataDisplayMode>(
 			LOCAL_STORAGE_NDV_INPUT_PANEL_DISPLAY_MODE,
-			'schema',
+			PANE_DEFAULT_DISPLAY_MODE.input,
+		);
+		const inputPanelDisplayMode = computed(() =>
+			resolveDisplayMode(storedInputPanelDisplayMode.value, 'input'),
 		);
 		const output = ref<OutputPanel>({
 			run: undefined,
@@ -81,9 +86,12 @@ function defineNDVStore(id: NDVStoreId, useCurrentWorkflowDocument = false) {
 				value: '',
 			},
 		});
-		const outputPanelDisplayMode = useLocalStorage<IRunDataDisplayMode>(
+		const storedOutputPanelDisplayMode = useLocalStorage<IRunDataDisplayMode>(
 			LOCAL_STORAGE_NDV_OUTPUT_PANEL_DISPLAY_MODE,
-			'table',
+			PANE_DEFAULT_DISPLAY_MODE.output,
+		);
+		const outputPanelDisplayMode = computed(() =>
+			resolveDisplayMode(storedOutputPanelDisplayMode.value, 'output'),
 		);
 		const focusedMappableInput = ref('');
 		const focusedInputPath = ref('');
@@ -104,19 +112,20 @@ function defineNDVStore(id: NDVStoreId, useCurrentWorkflowDocument = false) {
 
 		const highlightDraggables = ref(false);
 		const lastSetActiveNodeSource = ref<TelemetryNdvSource>();
+		// Keyed by node id. Only ever replaced, never mutated in place.
+		const nodeVersionChanges = shallowRef<Record<string, NodeVersionChange>>({});
 
-		const workflowsStore = useWorkflowsStore();
-		const workflowDocumentStore = computed(() =>
-			useWorkflowDocumentStore(
-				useCurrentWorkflowDocument ? createWorkflowDocumentId(workflowsStore.workflowId) : id,
-			),
-		);
+		const workflowDocumentStore = useWorkflowDocumentStore(id);
+		const executionStateStore = useWorkflowExecutionStateStore(id);
 		const activeNode = computed(() => {
-			return workflowDocumentStore.value.getNodeByName(activeNodeName.value || '') ?? null;
+			return workflowDocumentStore.getNodeByName(activeNodeName.value || '') ?? null;
 		});
 
 		const ndvInputData = computed(() => {
-			const executionData = workflowsStore.getWorkflowExecution;
+			// Touch the timestamp so in-place runData mutations (which keep the
+			// execution object reference) still propagate.
+			void executionStateStore.activeExecutionResultDataLastUpdate;
+			const executionData = executionStateStore.activeExecution;
 			const inputNodeName: string | undefined = input.value.nodeName;
 			const inputRunIndex: number = input.value.run ?? 0;
 			const inputBranchIndex: number = input.value.branch ?? 0;
@@ -144,7 +153,7 @@ function defineNDVStore(id: NDVStoreId, useCurrentWorkflowDocument = false) {
 		const ndvInputDataWithPinnedData = computed(() => {
 			const data = ndvInputData.value;
 			return ndvInputNodeName.value
-				? (workflowDocumentStore.value.pinData?.[ndvInputNodeName.value] ?? data)
+				? (workflowDocumentStore.pinnedDataByNodeName?.[ndvInputNodeName.value] ?? data)
 				: data;
 		});
 
@@ -167,7 +176,7 @@ function defineNDVStore(id: NDVStoreId, useCurrentWorkflowDocument = false) {
 		const ndvNodeInputNumber = computed(() => {
 			const returnData: { [nodeName: string]: number[] } = {};
 			const activeNodeConections = (
-				workflowDocumentStore.value.connectionsByDestinationNode[activeNode.value?.name || ''] ?? {}
+				workflowDocumentStore.connectionsByDestinationNode[activeNode.value?.name || ''] ?? {}
 			).main;
 
 			if (!activeNodeConections || activeNodeConections.length < 2) return returnData;
@@ -197,7 +206,7 @@ function defineNDVStore(id: NDVStoreId, useCurrentWorkflowDocument = false) {
 			if (!activeNode.value || !inputNodeName) {
 				return false;
 			}
-			const parentNodes = workflowDocumentStore.value.getParentNodes(
+			const parentNodes = workflowDocumentStore.getParentNodes(
 				activeNode.value.name,
 				NodeConnectionTypes.Main,
 				1,
@@ -235,6 +244,7 @@ function defineNDVStore(id: NDVStoreId, useCurrentWorkflowDocument = false) {
 		const unsetActiveNodeName = (): void => {
 			activeNodeName.value = null;
 			lastSetActiveNodeSource.value = undefined;
+			// `nodeVersionChanges` is kept on purpose: the banner outlives the panel and is cleared on publish.
 		};
 
 		const setActiveNodeName = (nodeName: string, source: TelemetryNdvSource): void => {
@@ -281,9 +291,9 @@ function defineNDVStore(id: NDVStoreId, useCurrentWorkflowDocument = false) {
 			mode: IRunDataDisplayMode;
 		}): void => {
 			if (params.pane === 'input') {
-				inputPanelDisplayMode.value = params.mode;
+				storedInputPanelDisplayMode.value = params.mode;
 			} else {
-				outputPanelDisplayMode.value = params.mode;
+				storedOutputPanelDisplayMode.value = params.mode;
 			}
 		};
 
@@ -352,6 +362,17 @@ function defineNDVStore(id: NDVStoreId, useCurrentWorkflowDocument = false) {
 			}
 		};
 
+		const setNDVPanelShownDisplayMode = (params: {
+			pane: NodePanelType;
+			mode: IRunDataDisplayMode;
+		}): void => {
+			if (params.pane === 'input') {
+				input.value.shownDisplayMode = params.mode;
+			} else {
+				output.value.shownDisplayMode = params.mode;
+			}
+		};
+
 		const setNDVPanelDataIsEmpty = (params: { panel: NodePanelType; isEmpty: boolean }): void => {
 			if (params.panel === 'input') {
 				input.value.data.isEmpty = params.isEmpty;
@@ -380,10 +401,10 @@ function defineNDVStore(id: NDVStoreId, useCurrentWorkflowDocument = false) {
 		};
 
 		const updateNodeParameterIssues = (issues: INodeIssues): void => {
-			const node = workflowDocumentStore.value.getNodeByName(activeNodeName.value || '');
+			const node = workflowDocumentStore.getNodeByName(activeNodeName.value || '');
 
 			if (node?.id) {
-				workflowDocumentStore.value.updateNodeById(node.id, {
+				workflowDocumentStore.updateNodeById(node.id, {
 					issues: {
 						...node.issues,
 						...issues,
@@ -395,6 +416,18 @@ function defineNDVStore(id: NDVStoreId, useCurrentWorkflowDocument = false) {
 		const setFocusedInputPath = (path: string) => {
 			focusedInputPath.value = path;
 		};
+
+		const setNodeVersionChange = (nodeId: string, change: NodeVersionChange): void => {
+			nodeVersionChanges.value = { ...nodeVersionChanges.value, [nodeId]: change };
+		};
+
+		// A publish ends the session in which the version change can be reviewed.
+		watch(
+			() => workflowDocumentStore.activeVersionId,
+			() => {
+				nodeVersionChanges.value = {};
+			},
+		);
 
 		return {
 			activeNode,
@@ -435,6 +468,7 @@ function defineNDVStore(id: NDVStoreId, useCurrentWorkflowDocument = false) {
 			isTableHoverOnboarded,
 			mainPanelDimensions,
 			lastSetActiveNodeSource,
+			nodeVersionChanges,
 			setActiveNodeName,
 			unsetActiveNodeName,
 			setInputNodeName,
@@ -455,12 +489,14 @@ function defineNDVStore(id: NDVStoreId, useCurrentWorkflowDocument = false) {
 			setHoveringItem,
 			setNDVBranchIndex,
 			setNDVPanelDataIsEmpty,
+			setNDVPanelShownDisplayMode,
 			setMappingOnboarded,
 			setTableHoverOnboarded,
 			setAutocompleteOnboarded,
 			setHighlightDraggables,
 			updateNodeParameterIssues,
 			setFocusedInputPath,
+			setNodeVersionChange,
 		};
 	});
 }
@@ -469,15 +505,8 @@ type Writable<T> = { -readonly [Key in keyof T]: T[Key] };
 
 export type NDVStore = Writable<ReturnType<ReturnType<typeof defineNDVStore>>>;
 
-export function useNDVStore(id: NDVStoreId): NDVStore;
-export function useNDVStore(pinia: Pinia): NDVStore;
-export function useNDVStore(): NDVStore;
-export function useNDVStore(idOrPinia?: NDVStoreId | Pinia): NDVStore {
-	const pinia = typeof idOrPinia === 'string' ? undefined : idOrPinia;
-	const isExplicitStoreId = typeof idOrPinia === 'string';
-	const storeId = isExplicitStoreId ? idOrPinia : DEFAULT_NDV_STORE_ID;
-
-	return defineNDVStore(storeId, !isExplicitStoreId)(pinia);
+export function useNDVStore(id: NDVStoreId, pinia?: Pinia): NDVStore {
+	return defineNDVStore(id)(pinia);
 }
 
 export function disposeNDVStore(store: NDVStore) {
@@ -489,6 +518,53 @@ export function disposeNDVStore(store: NDVStore) {
 	}
 }
 
-export function injectNDVStore(): ReturnType<typeof useNDVStore> {
-	return useNDVStore();
+/**
+ * Injects the NDV store for the current workflow document.
+ *
+ * Resolves a workflow-scoped NDV store strictly from the injected
+ * `WorkflowDocumentStoreKey`, so it must be called from within the provide
+ * tree below `App.vue` (i.e. inside a component `setup()` whose ancestor
+ * provides the workflow document store). There is intentionally no
+ * `workflowsStore.workflowId` fallback: callers that may run outside the
+ * provide tree (socket/push handlers, router guards, `App.vue` itself) or
+ * before a workflow is loaded must derive the NDV store from
+ * `injectWorkflowDocumentStore().value.documentId` instead.
+ *
+ * Returns a `ShallowRef` so consumers re-derive when the active workflow
+ * document changes.
+ */
+export function injectNDVStore(): ShallowRef<NDVStore> {
+	const workflowDocumentStore = injectStrict(WorkflowDocumentStoreKey);
+
+	return computed(() => {
+		const documentStore = workflowDocumentStore.value;
+		if (!documentStore) {
+			throw new Error(
+				'injectNDVStore() was accessed without an active workflow document store. ' +
+					'Derive the NDV store from injectWorkflowDocumentStore().value.documentId in contexts ' +
+					'that can run without a loaded workflow.',
+			);
+		}
+		return useNDVStore(documentStore.documentId);
+	});
+}
+
+/**
+ * Non-throwing variant of {@link injectNDVStore} for parameter-input components
+ * that are reused outside a loaded workflow document (e.g. the credential and
+ * external-secrets settings modals). Resolves the workflow-scoped NDV store when
+ * a workflow document store is provided, and `null` otherwise — so consumers must
+ * guard accesses (`ndvStore.value?.x`). Editor-only components should keep the
+ * strict {@link injectNDVStore}.
+ *
+ * Returns a `ShallowRef` so consumers re-derive when the active workflow document
+ * changes.
+ */
+export function injectNDVStoreIfProvided(): ShallowRef<NDVStore | null> {
+	const workflowDocumentStore = inject(WorkflowDocumentStoreKey, null);
+
+	return computed(() => {
+		const documentStore = workflowDocumentStore?.value;
+		return documentStore ? useNDVStore(documentStore.documentId) : null;
+	});
 }

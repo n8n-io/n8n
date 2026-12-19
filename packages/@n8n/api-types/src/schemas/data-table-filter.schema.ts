@@ -11,21 +11,23 @@ export const FilterConditionSchema = z.union([
 	z.literal('gte'),
 	z.literal('lt'),
 	z.literal('lte'),
+	z.literal('isEmpty'),
+	z.literal('isNotEmpty'),
 ]);
 
 export type DataTableFilterConditionType = z.infer<typeof FilterConditionSchema>;
 
 export const dataTableFilterRecordSchema = z.object({
 	columnName: dataTableColumnNameSchema,
-	condition: FilterConditionSchema.default('eq'),
+	condition: FilterConditionSchema.prefault('eq'),
 	value: z.union([z.string(), z.number(), z.boolean(), z.date(), z.null()]),
 });
 
 export const dataTableFilterTypeSchema = z.union([z.literal('and'), z.literal('or')]);
 
 export const dataTableFilterSchema = z.object({
-	type: dataTableFilterTypeSchema.default('and'),
-	filters: z.array(dataTableFilterRecordSchema).default([]),
+	type: dataTableFilterTypeSchema.prefault('and'),
+	filters: z.array(dataTableFilterRecordSchema).prefault([]),
 });
 
 export type DataTableFilter = z.infer<typeof dataTableFilterSchema>;

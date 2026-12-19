@@ -1,35 +1,40 @@
-import type { MockProxy } from 'jest-mock-extended';
-import { mock } from 'jest-mock-extended';
+import type { MockProxy } from 'vitest-mock-extended';
+import { mock } from 'vitest-mock-extended';
 import type { IExecuteFunctions, INodeExecutionData } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { Readable } from 'stream';
 
 import { HelpScout } from './HelpScout.node';
 import * as GenericFunctions from './GenericFunctions';
+import type { Mock, MockedFunction } from 'vitest';
 
-jest.mock('./GenericFunctions');
+vi.mock('./GenericFunctions');
 
 describe('HelpScout Node', () => {
 	let helpScout: HelpScout;
 	let mockExecuteFunctions: MockProxy<IExecuteFunctions>;
-	const mockHelpscoutApiRequest = GenericFunctions.helpscoutApiRequest as jest.MockedFunction<
+	const mockHelpscoutApiRequest = GenericFunctions.helpscoutApiRequest as MockedFunction<
 		typeof GenericFunctions.helpscoutApiRequest
 	>;
+	const mockHelpscoutApiRequestAllItems =
+		GenericFunctions.helpscoutApiRequestAllItems as MockedFunction<
+			typeof GenericFunctions.helpscoutApiRequestAllItems
+		>;
 
 	beforeEach(() => {
 		helpScout = new HelpScout();
 		mockExecuteFunctions = mock<IExecuteFunctions>({
 			helpers: {
-				assertBinaryData: jest.fn(),
-				getBinaryStream: jest.fn(),
-				binaryToBuffer: jest.fn(),
-				constructExecutionMetaData: jest.fn((data: any) => data),
-				returnJsonArray: jest.fn((data: any) =>
+				assertBinaryData: vi.fn(),
+				getBinaryStream: vi.fn(),
+				binaryToBuffer: vi.fn(),
+				constructExecutionMetaData: vi.fn((data: any) => data),
+				returnJsonArray: vi.fn((data: any) =>
 					Array.isArray(data) ? data.map((d) => ({ json: d })) : [{ json: data }],
 				),
 			},
 		});
-		jest.clearAllMocks();
+		vi.clearAllMocks();
 	});
 
 	describe('Thread create operation - binary attachments', () => {
@@ -71,9 +76,9 @@ describe('HelpScout Node', () => {
 			mockExecuteFunctions.continueOnFail.mockReturnValue(false);
 
 			const mockBuffer = Buffer.from('mock-binary-content');
-			const assertBinaryData = mockExecuteFunctions.helpers.assertBinaryData as jest.Mock;
-			const getBinaryStream = mockExecuteFunctions.helpers.getBinaryStream as jest.Mock;
-			const binaryToBuffer = mockExecuteFunctions.helpers.binaryToBuffer as jest.Mock;
+			const assertBinaryData = mockExecuteFunctions.helpers.assertBinaryData as Mock;
+			const getBinaryStream = mockExecuteFunctions.helpers.getBinaryStream as Mock;
+			const binaryToBuffer = mockExecuteFunctions.helpers.binaryToBuffer as Mock;
 
 			assertBinaryData.mockReturnValue({
 				data: '',
@@ -99,7 +104,7 @@ describe('HelpScout Node', () => {
 
 			expect(mockHelpscoutApiRequest).toHaveBeenCalledWith(
 				'POST',
-				'/v2/conversations/conv-123/notes',
+				expect.objectContaining({ value: '/v2/conversations/conv-123/notes' }),
 				expect.objectContaining({
 					text: 'Test message',
 					customer: { id: 'customer-123' },
@@ -151,7 +156,7 @@ describe('HelpScout Node', () => {
 
 			mockExecuteFunctions.continueOnFail.mockReturnValue(false);
 
-			const assertBinaryData = mockExecuteFunctions.helpers.assertBinaryData as jest.Mock;
+			const assertBinaryData = mockExecuteFunctions.helpers.assertBinaryData as Mock;
 			assertBinaryData.mockReturnValue({
 				data: base64Data,
 				mimeType: 'application/pdf',
@@ -168,7 +173,7 @@ describe('HelpScout Node', () => {
 
 			expect(mockHelpscoutApiRequest).toHaveBeenCalledWith(
 				'POST',
-				'/v2/conversations/conv-456/notes',
+				expect.objectContaining({ value: '/v2/conversations/conv-456/notes' }),
 				expect.objectContaining({
 					text: 'Test message with PDF',
 					customer: { email: 'customer@example.com' },
@@ -225,7 +230,7 @@ describe('HelpScout Node', () => {
 
 			mockExecuteFunctions.continueOnFail.mockReturnValue(false);
 
-			const assertBinaryData = mockExecuteFunctions.helpers.assertBinaryData as jest.Mock;
+			const assertBinaryData = mockExecuteFunctions.helpers.assertBinaryData as Mock;
 			assertBinaryData
 				.mockReturnValueOnce({
 					data: Buffer.from('file1-content').toString('base64'),
@@ -300,7 +305,7 @@ describe('HelpScout Node', () => {
 
 			mockExecuteFunctions.continueOnFail.mockReturnValue(false);
 
-			const assertBinaryData = mockExecuteFunctions.helpers.assertBinaryData as jest.Mock;
+			const assertBinaryData = mockExecuteFunctions.helpers.assertBinaryData as Mock;
 			assertBinaryData.mockImplementation(() => {
 				throw new NodeOperationError(
 					mockExecuteFunctions.getNode(),
@@ -351,7 +356,7 @@ describe('HelpScout Node', () => {
 
 			mockExecuteFunctions.continueOnFail.mockReturnValue(false);
 
-			const assertBinaryData = mockExecuteFunctions.helpers.assertBinaryData as jest.Mock;
+			const assertBinaryData = mockExecuteFunctions.helpers.assertBinaryData as Mock;
 			assertBinaryData.mockReturnValue({
 				data: Buffer.from('content').toString('base64'),
 				mimeType: 'application/octet-stream',
@@ -364,7 +369,7 @@ describe('HelpScout Node', () => {
 
 			expect(mockHelpscoutApiRequest).toHaveBeenCalledWith(
 				'POST',
-				'/v2/conversations/conv-default/notes',
+				expect.objectContaining({ value: '/v2/conversations/conv-default/notes' }),
 				expect.objectContaining({
 					attachments: expect.arrayContaining([
 						expect.objectContaining({
@@ -413,7 +418,7 @@ describe('HelpScout Node', () => {
 
 			mockExecuteFunctions.continueOnFail.mockReturnValue(false);
 
-			const assertBinaryData = mockExecuteFunctions.helpers.assertBinaryData as jest.Mock;
+			const assertBinaryData = mockExecuteFunctions.helpers.assertBinaryData as Mock;
 			assertBinaryData.mockReturnValue(binaryDataObject);
 
 			mockHelpscoutApiRequest.mockResolvedValue({ success: true });
@@ -424,7 +429,7 @@ describe('HelpScout Node', () => {
 
 			expect(mockHelpscoutApiRequest).toHaveBeenCalledWith(
 				'POST',
-				'/v2/conversations/conv-obj/notes',
+				expect.objectContaining({ value: '/v2/conversations/conv-obj/notes' }),
 				expect.objectContaining({
 					attachments: expect.arrayContaining([
 						expect.objectContaining({
@@ -436,7 +441,97 @@ describe('HelpScout Node', () => {
 				}),
 			);
 		});
+	});
 
+	describe('Conversation getAll - modifiedSince handling', () => {
+		beforeEach(() => {
+			mockExecuteFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockExecuteFunctions.continueOnFail.mockReturnValue(false);
+			mockHelpscoutApiRequestAllItems.mockResolvedValue([]);
+		});
+
+		it('should handle modifiedSince when provided as an array (date picker)', async () => {
+			mockExecuteFunctions.getNodeParameter
+				.mockReturnValueOnce('conversation') // resource
+				.mockReturnValueOnce('getAll') // operation
+				.mockReturnValueOnce(true) // returnAll
+				.mockReturnValueOnce({ modifiedSince: ['2024-01-01T00:00:00Z'] }); // options
+
+			await helpScout.execute.call(mockExecuteFunctions);
+
+			expect(mockHelpscoutApiRequestAllItems).toHaveBeenCalledWith(
+				'_embedded.conversations',
+				'GET',
+				expect.objectContaining({ value: '/v2/conversations' }),
+				{},
+				expect.objectContaining({ modifiedSince: '2024-01-01T00:00:00Z' }),
+			);
+		});
+
+		it('should handle modifiedSince when provided as a string', async () => {
+			mockExecuteFunctions.getNodeParameter
+				.mockReturnValueOnce('conversation') // resource
+				.mockReturnValueOnce('getAll') // operation
+				.mockReturnValueOnce(true) // returnAll
+				.mockReturnValueOnce({ modifiedSince: '2024-06-15T12:00:00Z' }); // options
+
+			await helpScout.execute.call(mockExecuteFunctions);
+
+			expect(mockHelpscoutApiRequestAllItems).toHaveBeenCalledWith(
+				'_embedded.conversations',
+				'GET',
+				expect.objectContaining({ value: '/v2/conversations' }),
+				{},
+				expect.objectContaining({ modifiedSince: '2024-06-15T12:00:00Z' }),
+			);
+		});
+	});
+
+	describe('Customer getAll - modifiedSince handling', () => {
+		beforeEach(() => {
+			mockExecuteFunctions.getInputData.mockReturnValue([{ json: {} }]);
+			mockExecuteFunctions.continueOnFail.mockReturnValue(false);
+			mockHelpscoutApiRequestAllItems.mockResolvedValue([]);
+		});
+
+		it('should handle modifiedSince when provided as an array (date picker)', async () => {
+			mockExecuteFunctions.getNodeParameter
+				.mockReturnValueOnce('customer') // resource
+				.mockReturnValueOnce('getAll') // operation
+				.mockReturnValueOnce(true) // returnAll
+				.mockReturnValueOnce({ modifiedSince: ['2024-03-01T00:00:00Z'] }); // options
+
+			await helpScout.execute.call(mockExecuteFunctions);
+
+			expect(mockHelpscoutApiRequestAllItems).toHaveBeenCalledWith(
+				'_embedded.customers',
+				'GET',
+				expect.objectContaining({ value: '/v2/customers' }),
+				{},
+				expect.objectContaining({ modifiedSince: '2024-03-01T00:00:00Z' }),
+			);
+		});
+
+		it('should handle modifiedSince when provided as a string', async () => {
+			mockExecuteFunctions.getNodeParameter
+				.mockReturnValueOnce('customer') // resource
+				.mockReturnValueOnce('getAll') // operation
+				.mockReturnValueOnce(true) // returnAll
+				.mockReturnValueOnce({ modifiedSince: '2024-09-01T00:00:00Z' }); // options
+
+			await helpScout.execute.call(mockExecuteFunctions);
+
+			expect(mockHelpscoutApiRequestAllItems).toHaveBeenCalledWith(
+				'_embedded.customers',
+				'GET',
+				expect.objectContaining({ value: '/v2/customers' }),
+				{},
+				expect.objectContaining({ modifiedSince: '2024-09-01T00:00:00Z' }),
+			);
+		});
+	});
+
+	describe('Thread create operation - customer validation', () => {
 		it('should throw error when neither customer email nor customer ID is provided', async () => {
 			const inputData: INodeExecutionData[] = [
 				{

@@ -66,7 +66,7 @@ import {
 import { javascriptLanguage } from '@codemirror/lang-javascript';
 import { isPairedItemIntermediateNodesError } from '@/app/utils/expressions';
 import type { TargetNodeParameterContext } from '@/Interface';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { WorkflowDocumentId } from '@/app/stores/workflowDocument.store';
 
 /**
@@ -77,6 +77,7 @@ export async function datatypeCompletions(
 ): Promise<CompletionResult | null> {
 	const targetNodeParameterContext = context.state.facet(TARGET_NODE_PARAMETER_FACET);
 	const workflowDocumentId = context.state.facet(WORKFLOW_DOCUMENT_FACET);
+	if (!workflowDocumentId) return null;
 	const word = context.matchBefore(DATATYPE_REGEX);
 
 	if (!word) return null;
@@ -97,7 +98,7 @@ export async function datatypeCompletions(
 	} else if (base === '$vars') {
 		options = variablesOptions();
 	} else if (/\$secrets\./.test(base) && isCredential) {
-		options = secretOptions(base).map(stripExcessParens(context));
+		options = (await secretOptions(base)).map(stripExcessParens(context));
 	} else if (base === '$secrets' && isCredential) {
 		options = secretProvidersOptions();
 	} else {
@@ -1250,14 +1251,17 @@ export const workflowOptions = () => {
 	].map((doc) => createCompletionOption({ name: doc.name, doc }));
 };
 
-export const secretOptions = (base: string) => {
+export const secretOptions = async (base: string) => {
 	const externalSecretsStore = useExternalSecretsStore();
 	let resolved: Resolved;
 
 	try {
-		resolved = Expression.resolveWithoutWorkflow(`{{ ${base} }}`, {
-			$secrets: externalSecretsStore.secretsAsObject,
-		});
+		resolved = await Expression.withStandaloneResolver(
+			async (resolveStandalone) =>
+				await resolveStandalone(`{{ ${base} }}`, {
+					$secrets: externalSecretsStore.secretsAsObject,
+				}),
+		);
 	} catch {
 		return [];
 	}

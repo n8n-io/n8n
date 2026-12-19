@@ -1,8 +1,106 @@
 import type { BaseResource } from '@/Interface';
-import type { AgentJsonToolConfig, AgentSkill } from '@n8n/api-types';
-import type { Agent, ToolDescriptor, CustomToolEntry } from './agent.types';
+import type { IconName } from '@n8n/design-system';
+import type {
+	AgentJsonToolConfig,
+	AgentCreationState,
+	AgentReasoningLevel,
+	AgentSkill,
+	AgentSkillReference,
+	AgentTokenUsage,
+} from '@n8n/api-types';
+import type { Agent, ToolDescriptor, CustomToolEntry, AgentListItem } from './agent.types';
+import type { TimelineTokenBreakdown } from './session-timeline.types';
 
-export type { ToolDescriptor, CustomToolEntry, AgentSkill };
+export type { ToolDescriptor, CustomToolEntry, AgentSkill, AgentSkillReference };
+
+export interface SessionTimelineMetadata {
+	trigger: {
+		source: string | null;
+		icon: IconName;
+		label: string;
+	};
+	totalTokens: number;
+	/** Where the tokens of the saved turns went. Hovering the token total shows it. */
+	usage?: TimelineTokenBreakdown & { turns: number };
+	totalCost: number | null;
+	/** Assistant credits that the session used. When set, the header shows it instead of the cost. */
+	totalCredits?: number;
+	durationLabel: string;
+}
+
+/** A send started by the panel, from the composer or a queued handoff. */
+export interface AgentChatSend {
+	text: string;
+	isFirstMessage: boolean;
+	fromQueuedMessage?: true;
+	/** Register a callback for the first server acknowledgement of this request. */
+	onAccepted: (callback: () => void) => void;
+}
+
+export interface AgentContinueLoadedEvent {
+	sessionId: string;
+	count: number;
+}
+
+export interface AgentUsageUpdate {
+	sessionId: string;
+	executionId: string;
+	usage?: AgentTokenUsage;
+	duration?: number;
+	complete: boolean;
+}
+
+export interface AgentFixWithAssistantFailure {
+	toolCallId: string;
+	toolName: string;
+	toolDisplayName: string;
+	error: string;
+	startedAt?: number;
+	endedAt?: number;
+}
+
+export interface AgentFixWithAssistantEvent {
+	executionId: string;
+	failures: AgentFixWithAssistantFailure[];
+}
+
+/** A preview-chat message that asks the agent to change its own setup. */
+export interface AgentEditRequestEvent {
+	changeRequest: string;
+}
+
+export type AgentSendToAssistantEvent = AgentFixWithAssistantEvent | AgentEditRequestEvent;
+
+/** The saved schedule that the first message of a Preview session tests. */
+export interface AgentScheduleTest {
+	taskId: string;
+}
+
+/** A message that opens a new Preview session. `scheduleTest` makes it a test of that schedule. */
+export interface AgentPreviewPrompt {
+	text: string;
+	scheduleTest?: AgentScheduleTest;
+}
+
+/** A saved schedule to test in Preview. */
+export interface AgentTaskTestRequest {
+	objective: string;
+	taskId: string;
+	source: 'schedule' | 'schedule_modal' | 'schedule_rerun';
+}
+
+/** A saved schedule that the Test agent button offers in its menu. */
+export interface AgentScheduleTestItem {
+	id: string;
+	name: string;
+	objective: string;
+}
+
+/** The schedules the Test agent button can test, and whether one is being removed. */
+export interface AgentScheduleTestTargets {
+	schedules: AgentScheduleTestItem[];
+	removing: boolean;
+}
 
 /**
  * Agent resource type definition.
@@ -13,10 +111,22 @@ export type AgentResource = BaseResource &
 		resourceType: 'agent';
 	};
 
+/**
+ * The list endpoints' projection, wrapped as a resource so the shared list
+ * layout accepts it. The wrapper exists only at render time; the list cache
+ * stores plain `AgentListItem` values.
+ */
+export type AgentListRowResource = BaseResource &
+	AgentListItem & {
+		resourceType: 'agent';
+	};
+
+export type AgentCreationResource = AgentResource & AgentCreationState;
+
 // Extend the ModuleResources interface to include Agent
 declare module '@/Interface' {
 	interface ModuleResources {
-		agent: AgentResource;
+		agent: AgentResource | AgentListRowResource;
 	}
 }
 
@@ -26,7 +136,6 @@ export interface AgentSchema {
 	model: { provider: string | null; name: string | null; raw?: string };
 	credential: string | null;
 	instructions: string | null;
-	description: string | null;
 	tools: ToolSchema[];
 	providerTools: ProviderToolSchema[];
 	memory: MemorySchema | null;
@@ -37,9 +146,8 @@ export interface AgentSchema {
 	checkpoint: 'memory' | null;
 	config: {
 		structuredOutput: { enabled: boolean; schemaSource: string | null };
-		thinking: ThinkingSchema | null;
+		reasoning: AgentReasoningLevel | null;
 		toolCallConcurrency: number | null;
-		requireToolApproval: boolean;
 	};
 }
 
@@ -72,12 +180,6 @@ export interface ProviderToolSchema {
 export interface MemorySchema {
 	source: string | null;
 	storage: 'memory' | 'custom';
-	lastMessages: number | null;
-	semanticRecall: {
-		topK: number;
-		messageRange: { before: number; after: number } | null;
-		embedder: string | null;
-	} | null;
 	workingMemory: {
 		type: 'structured' | 'freeform';
 		schema?: Record<string, unknown>;
@@ -113,13 +215,7 @@ export interface TelemetrySchema {
 	source: string;
 }
 
-export interface ThinkingSchema {
-	provider: 'anthropic' | 'openai';
-	budgetTokens?: number;
-	reasoningEffort?: string;
-}
-
-export type WorkflowToolRef = AgentJsonToolConfig & { type: 'workflow' };
+export type WorkflowToolRef = Extract<AgentJsonToolConfig, { type: 'workflow' }>;
 
 export type {
 	NodeToolConfig,
@@ -127,5 +223,8 @@ export type {
 	AgentJsonToolConfig as AgentJsonToolRef,
 	AgentJsonSkillConfig as AgentJsonSkillRef,
 	AgentJsonConfig as AgentJsonConfigRef,
+	AgentJsonMcpServerConfig,
 	AgentJsonConfig,
+	AgentJsonVectorStoreConfig,
+	AgentVectorStoreProvider,
 } from '@n8n/api-types';

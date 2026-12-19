@@ -1,14 +1,17 @@
 import {
 	MAX_DECODED_SIZE_BYTES,
-	MAX_RESULT_CHARS,
 	formatSizeLimitMessage,
+	paginateTextContent,
 	type AttachmentInfo,
+	type TextPaginationOptions,
 } from './structured-file-parser';
 
 export interface PdfExtractionResult {
 	text: string;
 	pages: number;
 	truncated: boolean;
+	totalChars: number;
+	nextStartChar?: number;
 }
 
 /**
@@ -16,10 +19,20 @@ export interface PdfExtractionResult {
  *
  * Lazy-imported so the module is only loaded the first time a PDF is parsed.
  */
-export async function extractPdfText(attachment: AttachmentInfo): Promise<PdfExtractionResult> {
+export async function extractPdfText(
+	attachment: AttachmentInfo,
+	options?: TextPaginationOptions,
+): Promise<PdfExtractionResult> {
 	const decoded = Buffer.from(attachment.data, 'base64');
 	if (decoded.length > MAX_DECODED_SIZE_BYTES) {
 		throw new Error(formatSizeLimitMessage(decoded.length));
+	}
+
+	// pdf-parse v2 is backed by pdfjs-dist, which expects a `DOMMatrix` global
+	// that Node.js does not provide. Polyfill it before parsing.
+	if (typeof Reflect.get(globalThis, 'DOMMatrix') === 'undefined') {
+		const { default: DOMMatrix } = await import('@thednp/dommatrix');
+		Reflect.set(globalThis, 'DOMMatrix', DOMMatrix);
 	}
 
 	const { PDFParse } = await import('pdf-parse');
@@ -45,13 +58,12 @@ export async function extractPdfText(attachment: AttachmentInfo): Promise<PdfExt
 		);
 	}
 
-	if (text.length > MAX_RESULT_CHARS) {
-		return {
-			text: text.slice(0, MAX_RESULT_CHARS),
-			pages: totalPages,
-			truncated: true,
-		};
-	}
-
-	return { text, pages: totalPages, truncated: false };
+	const page = paginateTextContent(text, options);
+	return {
+		text: page.content,
+		pages: totalPages,
+		truncated: page.truncated,
+		totalChars: page.totalChars,
+		...(page.nextStartChar !== undefined ? { nextStartChar: page.nextStartChar } : {}),
+	};
 }

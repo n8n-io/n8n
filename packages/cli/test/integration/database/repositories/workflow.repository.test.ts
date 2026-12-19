@@ -1,17 +1,21 @@
 import {
-	createWorkflowWithTriggerAndHistory,
 	createWorkflowWithHistory,
 	createActiveWorkflow,
-	createManyActiveWorkflows,
 	createWorkflow,
 	testDb,
 	getWorkflowById,
 	setActiveVersion,
 } from '@n8n/backend-test-utils';
-import { WorkflowRepository, WorkflowDependencyRepository, WorkflowDependencies } from '@n8n/db';
+import {
+	DataSource,
+	WorkflowRepository,
+	WorkflowDependency,
+	WorkflowDependencyRepository,
+	WorkflowDependencies,
+	WORKFLOW_DEPENDENCY_INDEX_VERSION,
+} from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
-import { createWorkflowHistoryItem } from '@test-integration/db/workflow-history';
 
 import { createTestRun } from '../../shared/db/evaluation';
 
@@ -40,7 +44,7 @@ function expectWorkflowsMatch(
 	const oldSorted = [...oldWorkflows].sort((a, b) => a.id.localeCompare(b.id));
 	const newSorted = [...newWorkflows].sort((a, b) => a.id.localeCompare(b.id));
 
-	// Jest's toEqual does deep recursive comparison of all fields
+	// Vitest's toEqual does deep recursive comparison of all fields
 	expect(newSorted).toEqual(oldSorted);
 }
 
@@ -60,147 +64,6 @@ describe('WorkflowRepository', () => {
 
 	afterAll(async () => {
 		await testDb.terminate();
-	});
-
-	describe('publishVersion', () => {
-		it('should publish a specific workflow version', async () => {
-			//
-			// ARRANGE
-			//
-			const workflowRepository = Container.get(WorkflowRepository);
-			const workflow = await createWorkflowWithTriggerAndHistory();
-			const targetVersionId = 'custom-version-123';
-			await createWorkflowHistoryItem(workflow.id, { versionId: targetVersionId });
-
-			//
-			// ACT
-			//
-			await workflowRepository.publishVersion(workflow.id, targetVersionId);
-
-			//
-			// ASSERT
-			//
-			const updatedWorkflow = await getWorkflowById(workflow.id);
-
-			expect(updatedWorkflow?.activeVersionId).toBe(targetVersionId);
-			expect(updatedWorkflow?.active).toBe(true);
-		});
-
-		it('should update activeVersionId when publishing an already published workflow', async () => {
-			//
-			// ARRANGE
-			//
-			const workflowRepository = Container.get(WorkflowRepository);
-			const workflow = await createActiveWorkflow();
-			const newVersionId = 'new-version-id';
-			await createWorkflowHistoryItem(workflow.id, { versionId: newVersionId });
-
-			//
-			// ACT
-			//
-			await workflowRepository.publishVersion(workflow.id, newVersionId);
-
-			//
-			// ASSERT
-			//
-			const updatedWorkflow = await getWorkflowById(workflow.id);
-
-			expect(updatedWorkflow?.activeVersionId).toBe(newVersionId);
-			expect(updatedWorkflow?.active).toBe(true);
-			expect(updatedWorkflow?.versionId).toBe(workflow.versionId);
-		});
-
-		it('should throw error when version does not exist for workflow', async () => {
-			//
-			// ARRANGE
-			//
-			const workflowRepository = Container.get(WorkflowRepository);
-			const workflow = await createWorkflowWithTriggerAndHistory();
-			const nonExistentVersionId = 'non-existent-version';
-
-			//
-			// ACT & ASSERT
-			//
-			await expect(
-				workflowRepository.publishVersion(workflow.id, nonExistentVersionId),
-			).rejects.toThrow(
-				`Version "${nonExistentVersionId}" not found for workflow "${workflow.id}".`,
-			);
-		});
-
-		it('should publish current version when versionId is not provided', async () => {
-			//
-			// ARRANGE
-			//
-			const workflowRepository = Container.get(WorkflowRepository);
-			const workflow = await createWorkflowWithTriggerAndHistory();
-
-			//
-			// ACT
-			//
-			await workflowRepository.publishVersion(workflow.id);
-
-			//
-			// ASSERT
-			//
-			const updatedWorkflow = await getWorkflowById(workflow.id);
-
-			expect(updatedWorkflow?.activeVersionId).toBe(workflow.versionId);
-			expect(updatedWorkflow?.active).toBe(true);
-		});
-
-		it('should throw when workflow does not exist', async () => {
-			const workflowRepository = Container.get(WorkflowRepository);
-
-			await expect(workflowRepository.publishVersion('non-existent-id')).rejects.toThrow(
-				'Workflow "non-existent-id" not found.',
-			);
-		});
-
-		it('should throw when workflow is archived', async () => {
-			const workflowRepository = Container.get(WorkflowRepository);
-			const workflow = await createWorkflowWithTriggerAndHistory({ isArchived: true });
-
-			await expect(workflowRepository.publishVersion(workflow.id)).rejects.toThrow(
-				'Cannot publish archived Workflow',
-			);
-
-			const updatedWorkflow = await getWorkflowById(workflow.id);
-			expect(updatedWorkflow?.activeVersionId).toBeNull();
-			expect(updatedWorkflow?.active).toBe(false);
-		});
-	});
-
-	describe('unpublishAll', () => {
-		it('should unpublish all workflows and clear activeVersionId', async () => {
-			//
-			// ARRANGE
-			//
-			const workflowRepository = Container.get(WorkflowRepository);
-			const workflows = await createManyActiveWorkflows(2);
-
-			// Verify activeVersionId is initially set
-			expect(workflows[0].activeVersionId).not.toBeNull();
-			expect(workflows[1].activeVersionId).not.toBeNull();
-
-			//
-			// ACT
-			//
-			await workflowRepository.unpublishAll();
-			//
-			// ASSERT
-			//
-			// Verify activeVersionId is cleared
-			const workflow1 = await workflowRepository.findOne({
-				where: { id: workflows[0].id },
-			});
-			const workflow2 = await workflowRepository.findOne({
-				where: { id: workflows[1].id },
-			});
-
-			expect(workflow1?.activeVersionId).toBeNull();
-			expect(workflow2?.activeVersionId).toBeNull();
-		});
 	});
 
 	describe('getActiveIds', () => {
@@ -330,6 +193,94 @@ describe('WorkflowRepository', () => {
 		});
 	});
 
+	describe('versionCounter trigger', () => {
+		it('should bump versionCounter when nodes change', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const workflow = await createWorkflow();
+			const initialVersion = workflow.versionCounter;
+
+			await workflowRepository.update(workflow.id, {
+				nodes: [
+					{
+						id: 'new-node',
+						name: 'New Node',
+						type: 'n8n-nodes-base.httpRequest',
+						typeVersion: 1,
+						position: [0, 0],
+						parameters: {},
+					},
+				],
+			});
+
+			const updated = await getWorkflowById(workflow.id);
+			expect(updated?.versionCounter).toBe(initialVersion + 1);
+		});
+
+		it('should bump versionCounter when settings change', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const workflow = await createWorkflow();
+			const initialVersion = workflow.versionCounter;
+
+			await workflowRepository.update(workflow.id, {
+				settings: { errorWorkflow: 'some-other-workflow' },
+			});
+
+			const updated = await getWorkflowById(workflow.id);
+			expect(updated?.versionCounter).toBe(initialVersion + 1);
+		});
+
+		it('should not bump versionCounter when triggerCount changes', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const workflow = await createWorkflow();
+			const initialVersion = workflow.versionCounter;
+
+			await workflowRepository.updateWorkflowTriggerCount(workflow.id, 42);
+
+			const updated = await getWorkflowById(workflow.id);
+			expect(updated?.versionCounter).toBe(initialVersion);
+			expect(updated?.triggerCount).toBe(42);
+		});
+
+		it('should not bump versionCounter when active state changes', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const workflow = await createWorkflowWithHistory();
+			const initialVersion = workflow.versionCounter;
+
+			await workflowRepository.update(workflow.id, {
+				active: true,
+				activeVersionId: workflow.versionId,
+			});
+
+			const updated = await getWorkflowById(workflow.id);
+			expect(updated?.versionCounter).toBe(initialVersion);
+		});
+
+		it('should not bump versionCounter when name or description changes', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const workflow = await createWorkflow();
+			const initialVersion = workflow.versionCounter;
+
+			await workflowRepository.update(workflow.id, {
+				name: 'Renamed Workflow',
+				description: 'Something new',
+			});
+
+			const updated = await getWorkflowById(workflow.id);
+			expect(updated?.versionCounter).toBe(initialVersion);
+		});
+
+		it('should not bump versionCounter when isArchived changes', async () => {
+			const workflowRepository = Container.get(WorkflowRepository);
+			const workflow = await createWorkflow();
+			const initialVersion = workflow.versionCounter;
+
+			await workflowRepository.update(workflow.id, { isArchived: true });
+
+			const updated = await getWorkflowById(workflow.id);
+			expect(updated?.versionCounter).toBe(initialVersion);
+		});
+	});
+
 	describe('isActive()', () => {
 		it('should return `true` for active workflow in storage', async () => {
 			const workflowRepository = Container.get(WorkflowRepository);
@@ -357,28 +308,36 @@ describe('WorkflowRepository', () => {
 			const workflowRepository = Container.get(WorkflowRepository);
 			const workflowDependencyRepository = Container.get(WorkflowDependencyRepository);
 
-			// Workflow 1: No dependencies
-			const workflow1 = await createWorkflow({ versionCounter: 5 });
+			// Workflow 1: No dependencies (empty nodes so no auto-added dependencies)
+			const workflow1 = await createWorkflow({ versionCounter: 5, nodes: [] });
 
 			// Workflow 2: Has dependencies but with outdated version
-			const workflow2 = await createWorkflow({ versionCounter: 10 });
+			const workflow2 = await createWorkflow({ versionCounter: 10, nodes: [] });
 			const dependencies2 = new WorkflowDependencies(workflow2.id, 7);
 			dependencies2.add({
 				dependencyType: 'credentialId',
 				dependencyKey: 'cred-123',
 				dependencyInfo: null,
 			});
-			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow2.id, dependencies2);
+			await workflowDependencyRepository.updateDependenciesForWorkflow(
+				workflow2.id,
+				dependencies2,
+				{},
+			);
 
 			// Workflow 3: Has up-to-date dependencies
-			const workflow3 = await createWorkflow({ versionCounter: 15 });
+			const workflow3 = await createWorkflow({ versionCounter: 15, nodes: [] });
 			const dependencies3 = new WorkflowDependencies(workflow3.id, 15);
 			dependencies3.add({
 				dependencyType: 'nodeType',
 				dependencyKey: 'n8n-nodes-base.httpRequest',
 				dependencyInfo: null,
 			});
-			await workflowDependencyRepository.updateDependenciesForWorkflow(workflow3.id, dependencies3);
+			await workflowDependencyRepository.updateDependenciesForWorkflow(
+				workflow3.id,
+				dependencies3,
+				{},
+			);
 
 			//
 			// ACT
@@ -395,15 +354,63 @@ describe('WorkflowRepository', () => {
 			expect(workflowIds).not.toContain(workflow3.id);
 		});
 
+		it('should return workflows whose rows an older indexer version wrote', async () => {
+			//
+			// ARRANGE
+			//
+			const workflowRepository = Container.get(WorkflowRepository);
+			const workflowDependencyRepository = Container.get(WorkflowDependencyRepository);
+
+			// Indexed at the current version counter, but by an older indexer version.
+			const outdatedWorkflow = await createWorkflow({ versionCounter: 3, nodes: [] });
+			await Container.get(DataSource)
+				.getRepository(WorkflowDependency)
+				.insert({
+					workflowId: outdatedWorkflow.id,
+					workflowVersionId: 3,
+					publishedVersionId: null,
+					dependencyType: 'nodeType',
+					dependencyKey: 'n8n-nodes-base.httpRequest',
+					dependencyInfo: null,
+					indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION - 1,
+				});
+
+			// Indexed by the current indexer version.
+			const currentWorkflow = await createWorkflow({ versionCounter: 3, nodes: [] });
+			const dependencies = new WorkflowDependencies(currentWorkflow.id, 3);
+			dependencies.add({
+				dependencyType: 'nodeType',
+				dependencyKey: 'n8n-nodes-base.httpRequest',
+				dependencyInfo: null,
+			});
+			await workflowDependencyRepository.updateDependenciesForWorkflow(
+				currentWorkflow.id,
+				dependencies,
+				{},
+			);
+
+			//
+			// ACT
+			//
+			const workflowsNeedingIndexing = await workflowRepository.findWorkflowsNeedingIndexing();
+
+			//
+			// ASSERT
+			//
+			const workflowIds = workflowsNeedingIndexing.map((w) => w.id);
+			expect(workflowIds).toContain(outdatedWorkflow.id);
+			expect(workflowIds).not.toContain(currentWorkflow.id);
+		});
+
 		it('should respect the batch size limit', async () => {
 			//
 			// ARRANGE
 			//
 			const workflowRepository = Container.get(WorkflowRepository);
 
-			// Create 5 workflows with no dependencies
+			// Create 5 workflows with no dependencies (empty nodes so no auto-added dependencies)
 			for (let i = 0; i < 5; i++) {
-				await createWorkflow({ versionCounter: 1 });
+				await createWorkflow({ versionCounter: 1, nodes: [] });
 			}
 
 			//
@@ -417,6 +424,251 @@ describe('WorkflowRepository', () => {
 			// ASSERT
 			//
 			expect(workflowsNeedingIndexing).toHaveLength(batchSize);
+		});
+	});
+
+	describe('findWorkflowsNeedingPublishedVersionIndexing', () => {
+		it('should return active workflows with missing or outdated published rows', async () => {
+			//
+			// ARRANGE
+			//
+			const workflowRepository = Container.get(WorkflowRepository);
+			const workflowDependencyRepository = Container.get(WorkflowDependencyRepository);
+
+			// Active, but no published dependency rows exist.
+			const unindexedWorkflow = await createActiveWorkflow();
+
+			// Published rows exist, but an older indexer version wrote them.
+			const outdatedWorkflow = await createActiveWorkflow();
+			await Container.get(DataSource)
+				.getRepository(WorkflowDependency)
+				.insert({
+					workflowId: outdatedWorkflow.id,
+					workflowVersionId: 1,
+					publishedVersionId: outdatedWorkflow.activeVersionId,
+					dependencyType: 'nodeType',
+					dependencyKey: 'n8n-nodes-base.httpRequest',
+					dependencyInfo: null,
+					indexVersionId: WORKFLOW_DEPENDENCY_INDEX_VERSION - 1,
+				});
+
+			// Published rows exist at the current indexer version.
+			const currentWorkflow = await createActiveWorkflow();
+			const dependencies = new WorkflowDependencies(
+				currentWorkflow.id,
+				1,
+				currentWorkflow.activeVersionId,
+			);
+			dependencies.add({
+				dependencyType: 'nodeType',
+				dependencyKey: 'n8n-nodes-base.httpRequest',
+				dependencyInfo: null,
+			});
+			await workflowDependencyRepository.updateDependenciesForWorkflow(
+				currentWorkflow.id,
+				dependencies,
+				{},
+			);
+
+			//
+			// ACT
+			//
+			const workflowsNeedingIndexing =
+				await workflowRepository.findWorkflowsNeedingPublishedVersionIndexing();
+
+			//
+			// ASSERT
+			//
+			const workflowIds = workflowsNeedingIndexing.map((w) => w.id);
+			expect(workflowIds).toContain(unindexedWorkflow.id);
+			expect(workflowIds).toContain(outdatedWorkflow.id);
+			expect(workflowIds).not.toContain(currentWorkflow.id);
+		});
+	});
+
+	describe('findWorkflowsWithNodeType', () => {
+		it('should return workflows that have the specified node type in workflow_dependency', async () => {
+			//
+			// ARRANGE
+			//
+			const workflowRepository = Container.get(WorkflowRepository);
+
+			// Workflow 1: Has chat trigger node type
+			const workflow1 = await createWorkflow({
+				nodes: [
+					{
+						id: 'node1',
+						type: 'n8n-nodes-base.chatTrigger',
+						name: 'Chat',
+						parameters: {},
+						typeVersion: 1,
+						position: [0, 0],
+					},
+				],
+			});
+
+			// Workflow 2: Has HTTP request node type (different)
+			const workflow2 = await createWorkflow({
+				nodes: [
+					{
+						id: 'node2',
+						type: 'n8n-nodes-base.httpRequest',
+						name: 'HTTP',
+						parameters: {},
+						typeVersion: 1,
+						position: [0, 0],
+					},
+				],
+			});
+
+			// Workflow 3: Also has chat trigger node type
+			const workflow3 = await createWorkflow({
+				nodes: [
+					{
+						id: 'node3',
+						type: 'n8n-nodes-base.chatTrigger',
+						name: 'Chat 2',
+						parameters: {},
+						typeVersion: 1,
+						position: [0, 0],
+					},
+				],
+			});
+
+			//
+			// ACT
+			//
+			const workflows = await workflowRepository.findWorkflowsWithNodeType([
+				'n8n-nodes-base.chatTrigger',
+			]);
+
+			//
+			// ASSERT
+			//
+			expect(workflows).toHaveLength(2);
+			const workflowIds = workflows.map((w) => w.id);
+			expect(workflowIds).toContain(workflow1.id);
+			expect(workflowIds).toContain(workflow3.id);
+			expect(workflowIds).not.toContain(workflow2.id);
+		});
+
+		it('should return workflows matching any of the specified node types', async () => {
+			//
+			// ARRANGE
+			//
+			const workflowRepository = Container.get(WorkflowRepository);
+
+			// Workflow 1: Has chat trigger
+			const workflow1 = await createWorkflow({
+				nodes: [
+					{
+						id: 'node1',
+						type: 'n8n-nodes-base.chatTrigger',
+						name: 'Chat',
+						parameters: {},
+						typeVersion: 1,
+						position: [0, 0],
+					},
+				],
+			});
+
+			// Workflow 2: Has webhook trigger
+			const workflow2 = await createWorkflow({
+				nodes: [
+					{
+						id: 'node2',
+						type: 'n8n-nodes-base.webhook',
+						name: 'Webhook',
+						parameters: {},
+						typeVersion: 1,
+						position: [0, 0],
+					},
+				],
+			});
+
+			// Workflow 3: Has neither (just set node)
+			const workflow3 = await createWorkflow({
+				nodes: [
+					{
+						id: 'node3',
+						type: 'n8n-nodes-base.set',
+						name: 'Set',
+						parameters: {},
+						typeVersion: 1,
+						position: [0, 0],
+					},
+				],
+			});
+
+			//
+			// ACT
+			//
+			const workflows = await workflowRepository.findWorkflowsWithNodeType([
+				'n8n-nodes-base.chatTrigger',
+				'n8n-nodes-base.webhook',
+			]);
+
+			//
+			// ASSERT
+			//
+			expect(workflows).toHaveLength(2);
+			const workflowIds = workflows.map((w) => w.id);
+			expect(workflowIds).toContain(workflow1.id);
+			expect(workflowIds).toContain(workflow2.id);
+			expect(workflowIds).not.toContain(workflow3.id);
+		});
+
+		it('should return empty array when no workflows match', async () => {
+			//
+			// ARRANGE
+			//
+			const workflowRepository = Container.get(WorkflowRepository);
+
+			await createWorkflow({
+				nodes: [
+					{
+						id: 'node1',
+						type: 'n8n-nodes-base.httpRequest',
+						name: 'HTTP',
+						parameters: {},
+						typeVersion: 1,
+						position: [0, 0],
+					},
+				],
+			});
+
+			//
+			// ACT
+			//
+			const workflows = await workflowRepository.findWorkflowsWithNodeType([
+				'n8n-nodes-base.chatTrigger',
+			]);
+
+			//
+			// ASSERT
+			//
+			expect(workflows).toHaveLength(0);
+		});
+
+		it('should return empty array when workflow_dependency table is empty', async () => {
+			//
+			// ARRANGE
+			//
+			const workflowRepository = Container.get(WorkflowRepository);
+			// Create workflow with no nodes, so no dependencies are added
+			await createWorkflow({ nodes: [] });
+
+			//
+			// ACT
+			//
+			const workflows = await workflowRepository.findWorkflowsWithNodeType([
+				'n8n-nodes-base.chatTrigger',
+			]);
+
+			//
+			// ASSERT
+			//
+			expect(workflows).toHaveLength(0);
 		});
 	});
 
@@ -478,7 +730,7 @@ describe('WorkflowRepository', () => {
 
 		it('should fetch workflows using subquery for standard user with roles', async () => {
 			// ARRANGE
-			const { createMember } = await import('../../shared/db/users');
+			const { createMember } = await import('../../shared/db/users.js');
 			const { createTeamProject, linkUserToProject } = await import('@n8n/backend-test-utils');
 
 			const member = await createMember();
@@ -515,7 +767,7 @@ describe('WorkflowRepository', () => {
 
 		it('should handle personal project filtering correctly', async () => {
 			// ARRANGE
-			const { createOwner } = await import('../../shared/db/users');
+			const { createOwner } = await import('../../shared/db/users.js');
 			const { getPersonalProject } = await import('@n8n/backend-test-utils');
 
 			const owner = await createOwner();
@@ -542,7 +794,7 @@ describe('WorkflowRepository', () => {
 
 		it('should handle onlySharedWithMe filter correctly', async () => {
 			// ARRANGE
-			const { createMember } = await import('../../shared/db/users');
+			const { createMember } = await import('../../shared/db/users.js');
 			const { getPersonalProject } = await import('@n8n/backend-test-utils');
 
 			const member = await createMember();
@@ -566,7 +818,7 @@ describe('WorkflowRepository', () => {
 
 		it('should apply filters correctly with subquery approach', async () => {
 			// ARRANGE
-			const { createOwner } = await import('../../shared/db/users');
+			const { createOwner } = await import('../../shared/db/users.js');
 			const { getPersonalProject } = await import('@n8n/backend-test-utils');
 
 			const owner = await createOwner();
@@ -597,7 +849,7 @@ describe('WorkflowRepository', () => {
 
 		it('should handle pagination correctly with subquery approach', async () => {
 			// ARRANGE
-			const { createOwner } = await import('../../shared/db/users');
+			const { createOwner } = await import('../../shared/db/users.js');
 			const { getPersonalProject } = await import('@n8n/backend-test-utils');
 
 			const owner = await createOwner();
@@ -667,9 +919,9 @@ describe('WorkflowRepository', () => {
 
 		it('should fetch both workflows and folders using subquery approach', async () => {
 			// ARRANGE
-			const { createOwner } = await import('../../shared/db/users');
+			const { createOwner } = await import('../../shared/db/users.js');
 			const { getPersonalProject } = await import('@n8n/backend-test-utils');
-			const { createFolder } = await import('../../shared/db/folders');
+			const { createFolder } = await import('../../shared/db/folders.js');
 
 			const owner = await createOwner();
 			const personalProject = await getPersonalProject(owner);
@@ -697,9 +949,9 @@ describe('WorkflowRepository', () => {
 
 		it('should handle complex filtering in union query with subquery', async () => {
 			// ARRANGE
-			const { createOwner } = await import('../../shared/db/users');
+			const { createOwner } = await import('../../shared/db/users.js');
 			const { getPersonalProject } = await import('@n8n/backend-test-utils');
-			const { createFolder } = await import('../../shared/db/folders');
+			const { createFolder } = await import('../../shared/db/folders.js');
 
 			const owner = await createOwner();
 			const personalProject = await getPersonalProject(owner);
@@ -748,10 +1000,10 @@ describe('WorkflowRepository', () => {
 
 		it('should return identical results for standard user with both approaches', async () => {
 			// ARRANGE
-			const { createMember } = await import('../../shared/db/users');
+			const { createMember } = await import('../../shared/db/users.js');
 			const { createTeamProject, linkUserToProject } = await import('@n8n/backend-test-utils');
-			const { WorkflowSharingService } = await import('@/workflows/workflow-sharing.service');
-			const { RoleService } = await import('@/services/role.service');
+			const { WorkflowSharingService } = await import('@n8n/backend-services');
+			const { RoleService } = await import('@n8n/backend-services');
 
 			const member = await createMember();
 			const teamProject = await createTeamProject('test-project');
@@ -793,9 +1045,9 @@ describe('WorkflowRepository', () => {
 
 		it('should return identical results for personal project with both approaches', async () => {
 			// ARRANGE
-			const { createOwner } = await import('../../shared/db/users');
+			const { createOwner } = await import('../../shared/db/users.js');
 			const { getPersonalProject } = await import('@n8n/backend-test-utils');
-			const { WorkflowSharingService } = await import('@/workflows/workflow-sharing.service');
+			const { WorkflowSharingService } = await import('@n8n/backend-services');
 
 			const owner = await createOwner();
 			const personalProject = await getPersonalProject(owner);
@@ -834,9 +1086,9 @@ describe('WorkflowRepository', () => {
 
 		it('should return identical results with filters and pagination', async () => {
 			// ARRANGE
-			const { createOwner } = await import('../../shared/db/users');
+			const { createOwner } = await import('../../shared/db/users.js');
 			const { getPersonalProject } = await import('@n8n/backend-test-utils');
-			const { WorkflowSharingService } = await import('@/workflows/workflow-sharing.service');
+			const { WorkflowSharingService } = await import('@n8n/backend-services');
 
 			const owner = await createOwner();
 			const personalProject = await getPersonalProject(owner);
@@ -886,10 +1138,10 @@ describe('WorkflowRepository', () => {
 
 		it('should correctly filter workflows by project when workflows belong to multiple projects', async () => {
 			// ARRANGE
-			const { createMember } = await import('../../shared/db/users');
+			const { createMember } = await import('../../shared/db/users.js');
 			const { createTeamProject, linkUserToProject } = await import('@n8n/backend-test-utils');
-			const { WorkflowSharingService } = await import('@/workflows/workflow-sharing.service');
-			const { RoleService } = await import('@/services/role.service');
+			const { WorkflowSharingService } = await import('@n8n/backend-services');
+			const { RoleService } = await import('@n8n/backend-services');
 
 			const member = await createMember();
 
@@ -968,10 +1220,10 @@ describe('WorkflowRepository', () => {
 
 		it('should correctly isolate workflows by user - each user sees only their workflows', async () => {
 			// ARRANGE
-			const { createMember } = await import('../../shared/db/users');
+			const { createMember } = await import('../../shared/db/users.js');
 			const { createTeamProject, linkUserToProject } = await import('@n8n/backend-test-utils');
-			const { WorkflowSharingService } = await import('@/workflows/workflow-sharing.service');
-			const { RoleService } = await import('@/services/role.service');
+			const { WorkflowSharingService } = await import('@n8n/backend-services');
+			const { RoleService } = await import('@n8n/backend-services');
 
 			// Create two separate users
 			const userA = await createMember();

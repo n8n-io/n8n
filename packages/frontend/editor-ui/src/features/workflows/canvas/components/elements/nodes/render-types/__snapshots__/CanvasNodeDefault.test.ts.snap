@@ -7,6 +7,7 @@ exports[`CanvasNodeDefault > configurable > should render configurable node corr
   style="--canvas-node--width: 224px; --canvas-node--height: 96px; --node--icon--size: 40px; --canvas-node--border--opacity-light: 0.100; --canvas-node--border--opacity-dark: 0.200;"
 >
   <!--v-if-->
+  <!--v-if-->
   <node-icon-stub
     class="icon"
     disabled="false"
@@ -20,7 +21,6 @@ exports[`CanvasNodeDefault > configurable > should render configurable node corr
     <!--v-if-->
     <!--v-if-->
     <!--v-if-->
-    <!--v-if-->
   </div>
   <!--v-if-->
   <div
@@ -28,6 +28,7 @@ exports[`CanvasNodeDefault > configurable > should render configurable node corr
   >
     <div
       class="label"
+      title="Test Node"
     >
       Test Node
     </div>
@@ -49,6 +50,7 @@ exports[`CanvasNodeDefault > configuration > should render configurable configur
   style="--canvas-node--width: 240px; --canvas-node--height: 80px; --node--icon--size: 30px; --canvas-node--border--opacity-light: 0.100; --canvas-node--border--opacity-dark: 0.200;"
 >
   <!--v-if-->
+  <!--v-if-->
   <node-icon-stub
     class="icon"
     disabled="false"
@@ -62,6 +64,7 @@ exports[`CanvasNodeDefault > configuration > should render configurable configur
   >
     <div
       class="label"
+      title="Test Node"
     >
       Test Node
     </div>
@@ -83,6 +86,7 @@ exports[`CanvasNodeDefault > configuration > should render configuration node co
   style="--canvas-node--width: 80px; --canvas-node--height: 80px; --node--icon--size: 30px; --canvas-node--border--opacity-light: 0.100; --canvas-node--border--opacity-dark: 0.200;"
 >
   <!--v-if-->
+  <!--v-if-->
   <node-icon-stub
     class="icon"
     disabled="false"
@@ -96,6 +100,7 @@ exports[`CanvasNodeDefault > configuration > should render configuration node co
   >
     <div
       class="label"
+      title="Test Node"
     >
       Test Node
     </div>
@@ -117,6 +122,7 @@ exports[`CanvasNodeDefault > should render node correctly 1`] = `
   style="--canvas-node--width: 96px; --canvas-node--height: 96px; --node--icon--size: 40px; --canvas-node--border--opacity-light: 0.100; --canvas-node--border--opacity-dark: 0.200;"
 >
   <!--v-if-->
+  <!--v-if-->
   <node-icon-stub
     class="icon"
     disabled="false"
@@ -130,7 +136,6 @@ exports[`CanvasNodeDefault > should render node correctly 1`] = `
     <!--v-if-->
     <!--v-if-->
     <!--v-if-->
-    <!--v-if-->
   </div>
   <!--v-if-->
   <div
@@ -138,6 +143,7 @@ exports[`CanvasNodeDefault > should render node correctly 1`] = `
   >
     <div
       class="label"
+      title="Test Node"
     >
       Test Node
     </div>
@@ -159,6 +165,7 @@ exports[`CanvasNodeDefault > trigger > should render trigger node correctly 1`] 
   style="--canvas-node--width: 96px; --canvas-node--height: 96px; --node--icon--size: 40px; --canvas-node--border--opacity-light: 0.100; --canvas-node--border--opacity-dark: 0.200;"
 >
   <!--v-if-->
+  <!--v-if-->
   <node-icon-stub
     class="icon"
     disabled="false"
@@ -172,7 +179,6 @@ exports[`CanvasNodeDefault > trigger > should render trigger node correctly 1`] 
     <!--v-if-->
     <!--v-if-->
     <!--v-if-->
-    <!--v-if-->
   </div>
   <!--v-if-->
   <div
@@ -180,6 +186,7 @@ exports[`CanvasNodeDefault > trigger > should render trigger node correctly 1`] 
   >
     <div
       class="label"
+      title="Test Node"
     >
       Test Node
     </div>

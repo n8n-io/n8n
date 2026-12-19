@@ -1,28 +1,65 @@
-import type { MockInstance } from 'vitest';
+import type { Mock, MockInstance } from 'vitest';
 import { waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { createComponentRenderer } from '@/__tests__/render';
+import { createTestWorkflow } from '@/__tests__/mocks';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
-import { MODAL_CONFIRM, VIEWS } from '@/app/constants';
+import { MODAL_CONFIRM } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import WorkflowCard from '@/app/components/WorkflowCard.vue';
 import type { WorkflowResource } from '@/Interface';
 import type { IUser } from '@n8n/rest-api-client/api/users';
-import type { FrontendSettings } from '@n8n/api-types';
+import type { FrontendSettings, WorkflowSelfHealingStatus } from '@n8n/api-types';
 import * as vueRouter from 'vue-router';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { ProjectListItem } from '@/features/collaboration/projects/projects.types';
+import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { useMessage } from '@/app/composables/useMessage';
-import { useToast } from '@/app/composables/useToast';
+import { useToast } from '@n8n/composables/useToast';
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
+import { useWorkflowActivate } from '@/app/composables/useWorkflowActivate';
 import { createTestingPinia } from '@pinia/testing';
-import { useSettingsStore } from '@/app/stores/settings.store';
-import { useUsersStore } from '@/features/settings/users/users.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useUsersStore } from '@n8n/stores/users.store';
+import { useMCPStore } from '@n8n/frontend-module-mcp';
+import { useUIStore } from '@/app/stores/ui.store';
+import { SURFACE_MCP_ONBOARDING_MODAL_KEY } from '@/experiments/surfaceMcpToNewCloudUsers/constants';
+// Experiment cleanup: remove with openWorkflowInAssistant.
+import { useOpenWorkflowInAssistantStore } from '@/experiments/openWorkflowInAssistant/stores/openWorkflowInAssistant.store';
+import { INSTANCE_AI_NEW_VIEW } from '@/features/ai/instanceAi/constants';
+import { INBOX_VIEW } from '@n8n/frontend-constants/inbox';
+import {
+	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
+	SELF_HEALING_CONFIGURATION_VIEW,
+} from '@n8n/frontend-constants/self-healing';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
+import { getWorkflowSelfHealingStatuses } from '@/features/shared/selfHealing/selfHealing.api';
+import { setSelfHealingAvailability } from '@/features/shared/selfHealing/selfHealing.test.utils';
+import {
+	clearSelfHealingStatusCache,
+	useSelfHealingStatus,
+} from '@/features/shared/selfHealing/useSelfHealingStatus';
 
-vi.mock('vue-router', () => {
+const { track } = vi.hoisted(() => ({
+	track: vi.fn(),
+}));
+
+vi.mock('@n8n/composables/useTelemetry', () => ({
+	useTelemetry: () => ({ track }),
+}));
+
+vi.mock('@/features/shared/selfHealing/selfHealing.api', () => ({
+	getWorkflowSelfHealingStatuses: vi.fn(),
+	getExecutionSelfHealingStatuses: vi.fn(),
+}));
+
+vi.mock('vue-router', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('vue-router')>();
 	const push = vi.fn();
 	const resolve = vi.fn().mockReturnValue({ href: '' });
 	return {
+		...actual,
 		useRouter: () => ({
 			push,
 			resolve,
@@ -31,11 +68,11 @@ vi.mock('vue-router', () => {
 			params: {},
 			location: {},
 		}),
-		RouterLink: vi.fn(),
+		RouterLink: { props: ['to'], template: '<a :data-to="JSON.stringify(to)"><slot /></a>' },
 	};
 });
 
-vi.mock('@/app/composables/useToast', () => {
+vi.mock('@n8n/composables/useToast', () => {
 	const showError = vi.fn();
 	const showMessage = vi.fn();
 	const showToast = vi.fn();
@@ -59,9 +96,11 @@ vi.mock('@/app/composables/useMessage', () => {
 
 vi.mock('@/app/composables/useWorkflowActivate', () => {
 	const unpublishWorkflowFromHistory = vi.fn().mockResolvedValue(true);
+	const publishWorkflow = vi.fn().mockResolvedValue({ success: true });
 	return {
 		useWorkflowActivate: () => ({
 			unpublishWorkflowFromHistory,
+			publishWorkflow,
 		}),
 	};
 });
@@ -103,6 +142,8 @@ describe('WorkflowCard', () => {
 	let workflowsStore: MockedStore<typeof useWorkflowsStore>;
 	let workflowsListStore: MockedStore<typeof useWorkflowsListStore>;
 	let usersStore: MockedStore<typeof useUsersStore>;
+	let mcpStore: MockedStore<typeof useMCPStore>;
+	let uiStore: MockedStore<typeof useUIStore>;
 	let message: ReturnType<typeof useMessage>;
 	let toast: ReturnType<typeof useToast>;
 
@@ -113,6 +154,8 @@ describe('WorkflowCard', () => {
 		workflowsStore = mockedStore(useWorkflowsStore);
 		workflowsListStore = mockedStore(useWorkflowsListStore);
 		usersStore = mockedStore(useUsersStore);
+		mcpStore = mockedStore(useMCPStore);
+		uiStore = mockedStore(useUIStore);
 		message = useMessage();
 		toast = useToast();
 
@@ -222,6 +265,56 @@ describe('WorkflowCard', () => {
 
 		expect(heading).toHaveTextContent(data.name);
 		expect(badge).toHaveTextContent('John Doe');
+	});
+
+	describe('breadcrumb base-path handling', () => {
+		const FOLDER_PATH = '/projects/1/folders/1';
+
+		const breadcrumbRenderOptions = () => ({
+			props: {
+				data: createWorkflow({
+					homeProject: { id: '1', name: 'Project 1', type: ProjectTypes.Team },
+					parentFolder: { id: '2', name: 'Parent folder', parentFolderId: null },
+				}),
+				showOwnershipBadge: true,
+			},
+			global: {
+				stubs: {
+					ProjectCardBadge: { template: '<div><slot /></div>' },
+					N8nBreadcrumbs: { props: ['items'], template: '<div>{{ items[0]?.href }}</div>' },
+				},
+			},
+		});
+
+		beforeEach(() => {
+			(router.resolve as unknown as Mock).mockReturnValue({
+				href: FOLDER_PATH,
+				fullPath: FOLDER_PATH,
+			});
+		});
+
+		it('renders the parent-folder breadcrumb link', () => {
+			const { getByTestId } = renderComponent(breadcrumbRenderOptions());
+
+			expect(getByTestId('workflow-card-breadcrumbs').textContent).toBe(FOLDER_PATH);
+		});
+
+		describe('subpath deployment (e.g. N8N_PATH=/n8n/)', () => {
+			const BASE_PREFIXED = `/n8n${FOLDER_PATH}`;
+
+			beforeEach(() => {
+				(router.resolve as unknown as Mock).mockReturnValue({
+					href: BASE_PREFIXED,
+					fullPath: FOLDER_PATH,
+				});
+			});
+
+			it('keeps breadcrumb links base-relative', () => {
+				const { getByTestId } = renderComponent(breadcrumbRenderOptions());
+
+				expect(getByTestId('workflow-card-breadcrumbs').textContent).toBe(FOLDER_PATH);
+			});
+		});
 	});
 
 	it("should show 'Move' action if there is move resource permission and team projects available", async () => {
@@ -540,7 +633,7 @@ describe('WorkflowCard', () => {
 		expect(heading).toHaveTextContent('Read only');
 	});
 
-	it('should show Enable MCP action when module is enabled', async () => {
+	it('should show MCP toggle on the card when module is enabled and user can update', () => {
 		const data = createWorkflow({
 			scopes: ['workflow:update'],
 			settings: {
@@ -553,25 +646,92 @@ describe('WorkflowCard', () => {
 			props: {
 				data,
 				isMcpEnabled: true,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: true,
 			},
 		});
 
-		const actionsToggle = getByTestId('workflow-card-actions');
-		const toggleButton = within(actionsToggle).getByRole('button');
-		const controllingId = toggleButton.getAttribute('aria-controls');
-
-		await userEvent.click(toggleButton);
-
-		const actions = document.querySelector<HTMLElement>(`#${controllingId}`);
-		if (!actions) {
-			throw new Error('Actions menu not found');
-		}
-
-		expect(within(actions).getByTestId('action-enableMCPAccess')).toBeInTheDocument();
-		expect(within(actions).queryByTestId('action-removeMCPAccess')).not.toBeInTheDocument();
+		const mcpToggle = getByTestId('workflow-card-mcp-toggle');
+		expect(mcpToggle).toBeVisible();
+		expect(mcpToggle).toHaveAttribute('aria-checked', 'false');
 	});
 
-	it('should show Disable MCP action when workflow is available in MCP and module is enabled', async () => {
+	it('should mark MCP toggle as pressed when workflow is available in MCP', () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: true,
+			},
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: true,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: true,
+			},
+		});
+
+		const mcpToggle = getByTestId('workflow-card-mcp-toggle');
+		expect(mcpToggle).toHaveAttribute('aria-checked', 'true');
+	});
+
+	it('should render the MCP toggle as off when the instance module is disabled, even if the workflow is available in MCP', () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: true,
+			},
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: false,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: true,
+			},
+		});
+
+		const mcpToggle = getByTestId('workflow-card-mcp-toggle');
+		expect(mcpToggle).toHaveAttribute('aria-checked', 'false');
+	});
+
+	it('should toggle MCP access when the MCP button is clicked', async () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: false,
+			},
+		});
+
+		mcpStore.toggleWorkflowMcpAccess.mockResolvedValue({
+			updatedCount: 1,
+			skippedCount: 0,
+			unchangedCount: 0,
+			failedCount: 0,
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: true,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: true,
+			},
+		});
+
+		await userEvent.click(getByTestId('workflow-card-mcp-toggle'));
+
+		expect(mcpStore.toggleWorkflowMcpAccess).toHaveBeenCalledWith(data.id, true);
+	});
+
+	it('should not include MCP actions in the dropdown menu', async () => {
 		const data = createWorkflow({
 			scopes: ['workflow:update'],
 			settings: {
@@ -584,34 +744,11 @@ describe('WorkflowCard', () => {
 			props: {
 				data,
 				isMcpEnabled: true,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: true,
 			},
 		});
-
-		const actionsToggle = getByTestId('workflow-card-actions');
-		const toggleButton = within(actionsToggle).getByRole('button');
-		const controllingId = toggleButton.getAttribute('aria-controls');
-
-		await userEvent.click(toggleButton);
-
-		const actions = document.querySelector<HTMLElement>(`#${controllingId}`);
-		if (!actions) {
-			throw new Error('Actions menu not found');
-		}
-
-		expect(within(actions).getByTestId('action-removeMCPAccess')).toBeInTheDocument();
-		expect(within(actions).queryByTestId('action-enableMCPAccess')).not.toBeInTheDocument();
-	});
-
-	it('should hide MCP actions when module is disabled', async () => {
-		const data = createWorkflow({
-			scopes: ['workflow:update'],
-			settings: {
-				availableInMCP: true,
-			},
-			isArchived: false,
-		});
-
-		const { getByTestId } = renderComponent({ props: { data } });
 
 		const actionsToggle = getByTestId('workflow-card-actions');
 		const toggleButton = within(actionsToggle).getByRole('button');
@@ -628,7 +765,134 @@ describe('WorkflowCard', () => {
 		expect(within(actions).queryByTestId('action-removeMCPAccess')).not.toBeInTheDocument();
 	});
 
-	it('should show MCP indicator when module is enabled and workflow is available', () => {
+	it('should open the MCP onboarding modal when the switch is clicked while the instance module is off', async () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: false,
+			},
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: false,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: true,
+			},
+		});
+
+		const mcpToggle = getByTestId('workflow-card-mcp-toggle');
+		expect(mcpToggle).toBeVisible();
+		expect(mcpToggle).toHaveAttribute('aria-checked', 'false');
+
+		await userEvent.click(mcpToggle);
+
+		expect(mcpStore.toggleWorkflowMcpAccess).not.toHaveBeenCalled();
+		expect(uiStore.openModalWithData).toHaveBeenCalledWith(
+			expect.objectContaining({
+				name: SURFACE_MCP_ONBOARDING_MODAL_KEY,
+				data: expect.objectContaining({
+					surface: 'workflow_card',
+					onMcpAccessEnabled: expect.any(Function),
+				}),
+			}),
+		);
+	});
+
+	it('should enable workflow MCP access when the modal callback fires', async () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: false,
+			},
+		});
+
+		mcpStore.toggleWorkflowMcpAccess.mockResolvedValue({
+			updatedCount: 1,
+			skippedCount: 0,
+			unchangedCount: 0,
+			failedCount: 0,
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: false,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: true,
+			},
+		});
+
+		await userEvent.click(getByTestId('workflow-card-mcp-toggle'));
+
+		const openCall = vi.mocked(uiStore.openModalWithData).mock.calls.at(-1)?.[0];
+		const callback = (openCall?.data as { onMcpAccessEnabled?: () => void } | undefined)
+			?.onMcpAccessEnabled;
+		callback?.();
+
+		await waitFor(() => {
+			expect(mcpStore.toggleWorkflowMcpAccess).toHaveBeenCalledWith(data.id, true);
+		});
+	});
+
+	it('should not re-toggle when the modal callback fires and the workflow is already available', async () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: true,
+			},
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: false,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: true,
+			},
+		});
+
+		await userEvent.click(getByTestId('workflow-card-mcp-toggle'));
+
+		const openCall = vi.mocked(uiStore.openModalWithData).mock.calls.at(-1)?.[0];
+		const callback = (openCall?.data as { onMcpAccessEnabled?: () => void } | undefined)
+			?.onMcpAccessEnabled;
+		callback?.();
+
+		expect(mcpStore.toggleWorkflowMcpAccess).not.toHaveBeenCalled();
+	});
+
+	it('should leave workflow MCP off if the modal callback never fires', async () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: false,
+			},
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: false,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: true,
+			},
+		});
+
+		await userEvent.click(getByTestId('workflow-card-mcp-toggle'));
+		await waitFor(() => {
+			expect(uiStore.openModalWithData).toHaveBeenCalled();
+		});
+
+		expect(mcpStore.toggleWorkflowMcpAccess).not.toHaveBeenCalled();
+	});
+
+	it('should show MCP toggle as disabled when user cannot update but workflow is available', () => {
 		const data = createWorkflow({
 			settings: {
 				availableInMCP: true,
@@ -639,27 +903,18 @@ describe('WorkflowCard', () => {
 			props: {
 				data,
 				isMcpEnabled: true,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: true,
 			},
 		});
 
-		const indicator = getByTestId('workflow-card-mcp');
-		expect(indicator).toBeVisible();
+		const mcpToggle = getByTestId('workflow-card-mcp-toggle');
+		expect(mcpToggle).toBeVisible();
+		expect(mcpToggle).toBeDisabled();
 	});
 
-	it('should hide MCP indicator when module is disabled', () => {
-		const data = createWorkflow({
-			settings: {
-				availableInMCP: true,
-			},
-		});
-
-		const { queryByTestId } = renderComponent({ props: { data } });
-
-		const indicator = queryByTestId('workflow-card-mcp');
-		expect(indicator).not.toBeVisible();
-	});
-
-	it('should hide MCP indicator when workflow is not available in MCP', () => {
+	it('should hide MCP toggle when user cannot update and workflow is not available', () => {
 		const data = createWorkflow({
 			settings: {
 				availableInMCP: false,
@@ -670,61 +925,281 @@ describe('WorkflowCard', () => {
 			props: {
 				data,
 				isMcpEnabled: true,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: true,
 			},
 		});
 
-		const indicator = queryByTestId('workflow-card-mcp');
-		expect(indicator).not.toBeVisible();
+		expect(queryByTestId('workflow-card-mcp-toggle')).not.toBeInTheDocument();
 	});
 
-	it('should show dynamic credentials indicator when workflow has resolvable credentials', () => {
+	it('should disable the MCP toggle for non-admins when instance MCP is off', async () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: false,
+			},
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: false,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: false,
+				isWorkflowCardMcpToggleEnabled: true,
+			},
+		});
+
+		const mcpToggle = getByTestId('workflow-card-mcp-toggle');
+		expect(mcpToggle).toBeVisible();
+		expect(mcpToggle).toBeDisabled();
+
+		await userEvent.click(mcpToggle);
+		expect(uiStore.openModalWithData).not.toHaveBeenCalled();
+		expect(mcpStore.toggleWorkflowMcpAccess).not.toHaveBeenCalled();
+	});
+
+	it('should hide MCP toggle when the MCP module is not loaded on the instance', () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: true,
+			},
+		});
+
+		const { queryByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: false,
+				isMcpModuleActive: false,
+			},
+		});
+
+		expect(queryByTestId('workflow-card-mcp-toggle')).not.toBeInTheDocument();
+	});
+
+	it('should hide the inline MCP switch when the workflow-card MCP toggle experiment is off', async () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: false,
+			},
+		});
+
+		const { getByTestId, queryByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: true,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: false,
+			},
+		});
+
+		expect(queryByTestId('workflow-card-mcp-toggle')).not.toBeInTheDocument();
+
+		const actionsToggle = getByTestId('workflow-card-actions');
+		const toggleButton = within(actionsToggle).getByRole('button');
+		const controllingId = toggleButton.getAttribute('aria-controls');
+
+		await userEvent.click(toggleButton);
+
+		const actions = document.querySelector<HTMLElement>(`#${controllingId}`);
+		if (!actions) {
+			throw new Error('Actions menu not found');
+		}
+		expect(within(actions).getByTestId('action-enableMCPAccess')).toBeInTheDocument();
+	});
+
+	it('should show the legacy MCP indicator in the card description when the experiment is off and the workflow is available', () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: true,
+			},
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: true,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: false,
+			},
+		});
+
+		expect(getByTestId('workflow-card-mcp')).toBeVisible();
+	});
+
+	it('should hide the legacy MCP indicator when the experiment is on (the inline switch replaces it)', () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: true,
+			},
+		});
+
+		const { queryByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: true,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: true,
+			},
+		});
+
+		expect(queryByTestId('workflow-card-mcp')).not.toBeVisible();
+	});
+
+	it('should show Disable MCP access in the menu when the experiment is off and workflow is available', async () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: true,
+			},
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: true,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: false,
+			},
+		});
+
+		const actionsToggle = getByTestId('workflow-card-actions');
+		const toggleButton = within(actionsToggle).getByRole('button');
+		const controllingId = toggleButton.getAttribute('aria-controls');
+
+		await userEvent.click(toggleButton);
+
+		const actions = document.querySelector<HTMLElement>(`#${controllingId}`);
+		if (!actions) {
+			throw new Error('Actions menu not found');
+		}
+		expect(within(actions).getByTestId('action-removeMCPAccess')).toBeInTheDocument();
+	});
+
+	it('should call toggleWorkflowMcpAccess from the dropdown menu item when the experiment is off', async () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: false,
+			},
+		});
+
+		mcpStore.toggleWorkflowMcpAccess.mockResolvedValue({
+			updatedCount: 1,
+			skippedCount: 0,
+			unchangedCount: 0,
+			failedCount: 0,
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: true,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: false,
+			},
+		});
+
+		const actionsToggle = getByTestId('workflow-card-actions');
+		const toggleButton = within(actionsToggle).getByRole('button');
+		const controllingId = toggleButton.getAttribute('aria-controls');
+
+		await userEvent.click(toggleButton);
+
+		const actions = document.querySelector<HTMLElement>(`#${controllingId}`);
+		if (!actions) {
+			throw new Error('Actions menu not found');
+		}
+		await userEvent.click(within(actions).getByTestId('action-enableMCPAccess'));
+
+		expect(mcpStore.toggleWorkflowMcpAccess).toHaveBeenCalledWith(data.id, true);
+	});
+
+	it('should hide MCP menu items when the experiment is off and instance MCP is disabled', async () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			settings: {
+				availableInMCP: false,
+			},
+		});
+
+		const { getByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: false,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: false,
+			},
+		});
+
+		const actionsToggle = getByTestId('workflow-card-actions');
+		const toggleButton = within(actionsToggle).getByRole('button');
+		const controllingId = toggleButton.getAttribute('aria-controls');
+
+		await userEvent.click(toggleButton);
+
+		const actions = document.querySelector<HTMLElement>(`#${controllingId}`);
+		if (!actions) {
+			throw new Error('Actions menu not found');
+		}
+		expect(within(actions).queryByTestId('action-enableMCPAccess')).not.toBeInTheDocument();
+		expect(within(actions).queryByTestId('action-removeMCPAccess')).not.toBeInTheDocument();
+	});
+
+	it('should hide MCP toggle when workflow is archived', () => {
+		const data = createWorkflow({
+			scopes: ['workflow:update'],
+			isArchived: true,
+			settings: {
+				availableInMCP: false,
+			},
+		});
+
+		const { queryByTestId } = renderComponent({
+			props: {
+				data,
+				isMcpEnabled: true,
+				isMcpModuleActive: true,
+				canManageInstanceMcp: true,
+				isWorkflowCardMcpToggleEnabled: true,
+			},
+		});
+
+		expect(queryByTestId('workflow-card-mcp-toggle')).not.toBeInTheDocument();
+	});
+
+	it('should show private credential indicator when workflow has resolvable credentials', () => {
 		const data = createWorkflow({
 			hasResolvableCredentials: true,
 		});
 
 		const { getByTestId } = renderComponent({ props: { data } });
 
-		const indicator = getByTestId('workflow-card-dynamic-credentials');
+		const indicator = getByTestId('workflow-card-private-credential');
 		expect(indicator).toBeVisible();
 	});
 
-	it('should hide dynamic credentials indicator when workflow has no resolvable credentials', () => {
+	it('should hide private credential indicator when workflow has no resolvable credentials', () => {
 		const data = createWorkflow({
 			hasResolvableCredentials: false,
 		});
 
 		const { queryByTestId } = renderComponent({ props: { data } });
 
-		const indicator = queryByTestId('workflow-card-dynamic-credentials');
+		const indicator = queryByTestId('workflow-card-private-credential');
 		expect(indicator).toBeNull();
-	});
-
-	it('should show resolver missing badge when workflow has resolvable credentials but no resolver configured', () => {
-		const data = createWorkflow({
-			hasResolvableCredentials: true,
-			settings: {
-				credentialResolverId: undefined,
-			},
-		});
-
-		const { getByTestId } = renderComponent({ props: { data } });
-
-		const badge = getByTestId('workflow-card-resolver-missing');
-		expect(badge).toBeVisible();
-	});
-
-	it('should hide resolver missing badge when workflow has resolver configured', () => {
-		const data = createWorkflow({
-			hasResolvableCredentials: true,
-			settings: {
-				credentialResolverId: 'resolver-123',
-			},
-		});
-
-		const { queryByTestId } = renderComponent({ props: { data } });
-
-		const badge = queryByTestId('workflow-card-resolver-missing');
-		expect(badge).toBeNull();
 	});
 
 	it('should show Archived text on archived workflows', async () => {
@@ -973,6 +1448,623 @@ describe('WorkflowCard', () => {
 				expect(emitted()['workflow:unpublished']).toBeTruthy();
 				expect(emitted()['workflow:unpublished'][0]).toEqual([{ id: '1' }]);
 			});
+		});
+	});
+
+	describe('Publish functionality', () => {
+		const openActionsMenu = async (renderResult: { getByTestId: (id: string) => HTMLElement }) => {
+			const cardActions = renderResult.getByTestId('workflow-card-actions');
+			const cardActionsOpener = within(cardActions).getByRole('button');
+			const controllingId = cardActionsOpener.getAttribute('aria-controls');
+
+			await userEvent.click(cardActionsOpener);
+			const actions = document.querySelector<HTMLElement>(`#${controllingId}`);
+			if (!actions) {
+				throw new Error('Actions menu not found');
+			}
+			return actions;
+		};
+
+		it('should show "Publish" action when workflow is not published and user has permissions', async () => {
+			const data = createWorkflow({
+				activeVersionId: null, // Not published
+				scopes: ['workflow:publish'],
+			});
+
+			const { getByTestId } = renderComponent({ props: { data } });
+			const actions = await openActionsMenu({ getByTestId });
+
+			expect(actions).toHaveTextContent('Publish');
+		});
+
+		it('should not show "Publish" action when workflow is already published', async () => {
+			const data = createWorkflow({
+				activeVersionId: 'v1', // Published
+				scopes: ['workflow:publish'],
+			});
+
+			const { getByTestId } = renderComponent({ props: { data } });
+			const actions = await openActionsMenu({ getByTestId });
+
+			expect(actions).not.toHaveTextContent('Publish');
+		});
+
+		it('should not show "Publish" action when user lacks publish permission', async () => {
+			const data = createWorkflow({
+				activeVersionId: null,
+				scopes: ['workflow:read'], // No publish permission
+			});
+
+			const { getByTestId } = renderComponent({ props: { data } });
+			const actions = await openActionsMenu({ getByTestId });
+
+			expect(actions).not.toHaveTextContent('Publish');
+		});
+
+		it('should not show "Publish" action on archived workflows', async () => {
+			const data = createWorkflow({
+				activeVersionId: null,
+				isArchived: true,
+				scopes: ['workflow:publish'],
+			});
+
+			const { getByTestId } = renderComponent({ props: { data } });
+			const actions = await openActionsMenu({ getByTestId });
+
+			expect(actions).not.toHaveTextContent('Publish');
+		});
+
+		it('should emit workflow:published event when publish action is successful', async () => {
+			const { publishWorkflow } = useWorkflowActivate();
+			workflowsListStore.fetchWorkflow.mockResolvedValue(
+				createTestWorkflow({ id: '1', versionId: 'v2' }),
+			);
+			vi.mocked(publishWorkflow).mockResolvedValue({ success: true });
+
+			const data = createWorkflow({
+				activeVersionId: null,
+				scopes: ['workflow:publish'],
+			});
+
+			const { getByTestId, emitted } = renderComponent({ props: { data } });
+			const actions = await openActionsMenu({ getByTestId });
+
+			await userEvent.click(within(actions).getByTestId('action-publish'));
+
+			await waitFor(() => {
+				expect(workflowsListStore.fetchWorkflow).toHaveBeenCalledWith('1');
+				expect(publishWorkflow).toHaveBeenCalledWith('1', 'v2', { name: data.name });
+				expect(emitted()['workflow:published']).toBeTruthy();
+				expect(emitted()['workflow:published'][0]).toEqual([{ id: '1' }]);
+			});
+		});
+
+		it('should warn instead of publishing when the fetched workflow has no versionId', async () => {
+			const { publishWorkflow } = useWorkflowActivate();
+			workflowsListStore.fetchWorkflow.mockResolvedValue(
+				createTestWorkflow({ id: '1', versionId: '' }),
+			);
+
+			const data = createWorkflow({
+				activeVersionId: null,
+				scopes: ['workflow:publish'],
+			});
+
+			const { getByTestId } = renderComponent({ props: { data } });
+			const actions = await openActionsMenu({ getByTestId });
+
+			await userEvent.click(within(actions).getByTestId('action-publish'));
+
+			await waitFor(() => {
+				expect(toast.showMessage).toHaveBeenCalled();
+			});
+			expect(publishWorkflow).not.toHaveBeenCalled();
+		});
+
+		it('should not emit workflow:published when publish fails', async () => {
+			const { publishWorkflow } = useWorkflowActivate();
+			workflowsListStore.fetchWorkflow.mockResolvedValue(
+				createTestWorkflow({ id: '1', versionId: 'v2' }),
+			);
+			// The composable handles errors internally and reports failure in the result
+			vi.mocked(publishWorkflow).mockResolvedValue({ success: false, errorHandled: true });
+
+			const data = createWorkflow({
+				activeVersionId: null,
+				scopes: ['workflow:publish'],
+			});
+
+			const { getByTestId, emitted } = renderComponent({ props: { data } });
+			const actions = await openActionsMenu({ getByTestId });
+
+			await userEvent.click(within(actions).getByTestId('action-publish'));
+
+			await waitFor(() => {
+				expect(publishWorkflow).toHaveBeenCalled();
+			});
+			expect(emitted()['workflow:published']).toBeUndefined();
+		});
+	});
+
+	describe('metadata divider spacing (ADO-5569)', () => {
+		// The metadata row (`.cardDescription`) lays its items out with
+		// `display: flex; gap`. The flex `gap` only produces even spacing on both
+		// sides of a "|" divider when the "|" is its OWN direct flex child. When a
+		// "|" is baked into the "Last updated ..." / "Created ..." text spans it
+		// gets a plain text space on one side and the flex `gap` on the other,
+		// which makes the spacing around the divider visually uneven.
+		it('should render each "|" divider as its own flex item so spacing is even on both sides', () => {
+			const data = createWorkflow({
+				scopes: ['workflow:update'],
+				settings: {
+					availableInMCP: true,
+				},
+			});
+
+			const { getByTestId } = renderComponent({
+				props: {
+					data,
+					isMcpEnabled: true,
+					isMcpModuleActive: true,
+					canManageInstanceMcp: true,
+					isWorkflowCardMcpToggleEnabled: false,
+				},
+			});
+
+			// The MCP indicator is a direct child of the metadata flex row.
+			const metadataRow = getByTestId('workflow-card-mcp').parentElement;
+			expect(metadataRow).not.toBeNull();
+
+			// Sanity check: the row actually renders divider characters.
+			expect(metadataRow!.textContent).toContain('|');
+
+			// No content span may embed a "|"; every divider must be a dedicated
+			// direct child of the flex row so the `gap` applies symmetrically.
+			const embedsDivider = Array.from(metadataRow!.children).some((el) => {
+				const text = el.textContent ?? '';
+				return text.includes('|') && text.trim() !== '|';
+			});
+			expect(embedsDivider).toBe(false);
+		});
+	});
+
+	// Experiment cleanup: remove with openWorkflowInAssistant.
+	describe('open in assistant experiment', () => {
+		let openInAssistantStore: MockedStore<typeof useOpenWorkflowInAssistantStore>;
+
+		beforeEach(() => {
+			openInAssistantStore = mockedStore(useOpenWorkflowInAssistantStore);
+			openInAssistantStore.opensInAssistant = false;
+		});
+
+		it('opens the workflow in the assistant for treatment users', async () => {
+			openInAssistantStore.opensInAssistant = true;
+			const data = createWorkflow({
+				scopes: ['workflow:update'],
+				homeProject: { id: 'p1', type: 'personal', name: 'Personal' },
+			});
+			const { getByRole } = renderComponent({ props: { data } });
+
+			await userEvent.click(getByRole('heading', { level: 2, name: new RegExp(data.name) }));
+			await waitFor(() => {
+				expect(router.push).toHaveBeenCalledWith({
+					name: INSTANCE_AI_NEW_VIEW,
+					query: { workflowId: data.id },
+				});
+			});
+		});
+	});
+
+	describe('Publication status indicator', () => {
+		const renderCard = (overrides: Partial<WorkflowResource> = {}) =>
+			renderComponent({ props: { data: createWorkflow(overrides) } });
+
+		it.each([
+			['partial', 'Partial publish'],
+			['failed', 'Failed publish'],
+		] as const)('shows the %s indicator with its label and state', (status, label) => {
+			const { getByTestId, getByText } = renderCard({
+				publicationStatus: status,
+				activeVersionId: 'v1',
+			});
+			const indicator = getByTestId('workflow-card-publish-indicator');
+			expect(indicator).toBeVisible();
+			expect(indicator).toHaveAttribute('data-state', status);
+			expect(getByText(label)).toBeVisible();
+			// The explanation lives in a focus-openable tooltip; the trigger must be tabbable.
+			expect(indicator).toHaveAttribute('tabindex', '0');
+		});
+
+		it('lets the server status win over activeVersionId', () => {
+			const { getByTestId } = renderCard({ publicationStatus: 'failed', activeVersionId: null });
+			expect(getByTestId('workflow-card-publish-indicator')).toHaveAttribute(
+				'data-state',
+				'failed',
+			);
+		});
+
+		it('falls back to the legacy "Published" indicator when publicationStatus is absent', () => {
+			const { getByTestId, getByText } = renderCard({ activeVersionId: 'v1' });
+			const indicator = getByTestId('workflow-card-publish-indicator');
+			expect(indicator).toHaveAttribute('data-state', 'published');
+			expect(getByText('Published')).toBeVisible();
+			// The published state has no tooltip, so it must not be a focus stop.
+			expect(indicator).not.toHaveAttribute('tabindex');
+		});
+
+		it('shows no indicator when not published and no publicationStatus', () => {
+			const { queryByTestId } = renderCard({ activeVersionId: null });
+			expect(queryByTestId('workflow-card-publish-indicator')).toBeNull();
+		});
+	});
+
+	describe('Self-healing', () => {
+		const teamHomeProject = {
+			id: 'proj-team',
+			name: 'Engineering',
+			type: ProjectTypes.Team,
+			icon: null,
+		};
+
+		const personalHomeProject = {
+			id: 'proj-personal',
+			name: 'Personal',
+			type: ProjectTypes.Personal,
+			icon: null,
+		};
+
+		async function seedStatus(workflowId: string, status?: WorkflowSelfHealingStatus) {
+			vi.mocked(getWorkflowSelfHealingStatuses).mockResolvedValue(
+				status ? { [workflowId]: status } : {},
+			);
+			await useSelfHealingStatus().fetchWorkflowStatuses([workflowId]);
+		}
+
+		async function openCardMenu(getByTestId: (id: string) => HTMLElement) {
+			const toggle = within(getByTestId('workflow-card-actions')).getByRole('button');
+			await userEvent.click(toggle);
+			const menuId = toggle.getAttribute('aria-controls');
+			const menu = menuId ? document.querySelector<HTMLElement>(`#${menuId}`) : null;
+			if (!menu) throw new Error('Actions dropdown menu did not open');
+			return menu;
+		}
+
+		beforeEach(() => {
+			clearSelfHealingStatusCache();
+			setSelfHealingAvailability();
+			usersStore.currentUserId = 'user-1';
+			projectsStore.myProjects = [
+				{
+					id: 'proj-team',
+					name: 'Engineering',
+					type: ProjectTypes.Team,
+					scopes: ['project:read', 'project:update'],
+				} as ProjectListItem,
+				{
+					id: 'proj-personal',
+					name: 'Personal',
+					type: ProjectTypes.Personal,
+					role: 'project:personalOwner',
+					scopes: ['project:read'],
+				} as ProjectListItem,
+			];
+		});
+
+		afterEach(() => {
+			clearSelfHealingStatusCache();
+			setSelfHealingAvailability({ setting: false });
+		});
+
+		it('shows the grey shield when self-healing covers the workflow with no open fixes', async () => {
+			await seedStatus('1', {
+				covered: true,
+				configurationId: 7,
+				openFixCount: 0,
+				latestOpenFix: null,
+			});
+
+			const { getByTestId, queryByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+			});
+
+			const shield = getByTestId('workflow-card-self-healing-shield');
+			expect(shield).toBeVisible();
+			expect(shield).toHaveAttribute('aria-label', 'Self-healing enabled');
+			expect(shield).toHaveAttribute('tabindex', '0');
+			expect(queryByTestId('workflow-card-self-healing-fixes')).not.toBeInTheDocument();
+		});
+
+		it.each([
+			['1 fix to review', 1],
+			['2 fixes to review', 2],
+		])(
+			'shows "%s" badge link instead of the shield and tracks Inbox entry on click',
+			async (label, openFixCount) => {
+				const latestOpenFix = {
+					resultId: 'res-42',
+					projectId: 'proj-team',
+					workflowId: '1',
+				};
+				await seedStatus('1', {
+					covered: true,
+					configurationId: 7,
+					openFixCount,
+					latestOpenFix,
+				});
+
+				const { getByTestId, queryByTestId } = renderComponent({
+					props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+				});
+
+				expect(queryByTestId('workflow-card-self-healing-shield')).not.toBeInTheDocument();
+				const badgeLink = getByTestId('workflow-card-self-healing-fixes');
+				expect(badgeLink.tagName).toBe('A');
+				expect(badgeLink).toHaveTextContent(label);
+				expect(JSON.parse(badgeLink.getAttribute('data-to') ?? '')).toEqual({
+					name: 'InboxAssistantResult',
+					params: { resultId: 'res-42' },
+					query: { projectId: 'proj-team', workflowId: '1' },
+				});
+
+				await userEvent.click(badgeLink);
+
+				expect(track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
+					{
+						source: 'workflow_card_badge',
+						action: 'view_fix',
+						project_id: 'proj-team',
+						workflow_id: '1',
+						result_id: 'res-42',
+					},
+				);
+				expect(router.push).not.toHaveBeenCalled();
+			},
+		);
+
+		it('attributes sub-workflow fix badge clicks to the clicked card while linking to the parent result', async () => {
+			await seedStatus('sub-1', {
+				covered: false,
+				configurationId: null,
+				openFixCount: 1,
+				latestOpenFix: {
+					resultId: 'res-parent',
+					projectId: 'proj-team',
+					workflowId: 'parent-1',
+				},
+			});
+
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ id: 'sub-1', homeProject: teamHomeProject }) },
+			});
+
+			const badgeLink = getByTestId('workflow-card-self-healing-fixes');
+			expect(JSON.parse(badgeLink.getAttribute('data-to') ?? '')).toEqual({
+				name: 'InboxAssistantResult',
+				params: { resultId: 'res-parent' },
+				query: { projectId: 'proj-team', workflowId: 'parent-1' },
+			});
+
+			await userEvent.click(badgeLink);
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
+				{
+					source: 'workflow_card_badge',
+					action: 'view_fix',
+					project_id: 'proj-team',
+					workflow_id: 'sub-1',
+					result_id: 'res-parent',
+				},
+			);
+		});
+
+		it('falls back to the Inbox root link when open fixes exist without a latest fix target', async () => {
+			await seedStatus('1', {
+				covered: true,
+				configurationId: 7,
+				openFixCount: 1,
+				latestOpenFix: null,
+			});
+
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+			});
+
+			const badgeLink = getByTestId('workflow-card-self-healing-fixes');
+			expect(JSON.parse(badgeLink.getAttribute('data-to') ?? '')).toEqual({ name: INBOX_VIEW });
+		});
+
+		it('hides the menu action until workflow self-healing status has loaded', async () => {
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+			});
+
+			const menuBeforeLoad = await openCardMenu(getByTestId);
+			expect(
+				within(menuBeforeLoad).queryByTestId('action-configureSelfHealing'),
+			).not.toBeInTheDocument();
+
+			await seedStatus('1', {
+				covered: false,
+				configurationId: 7,
+				openFixCount: 0,
+				latestOpenFix: null,
+			});
+
+			// Close and reopen menu so the updated action list is rendered cleanly.
+			await userEvent.keyboard('{Escape}');
+			const menuAfterLoad = await openCardMenu(getByTestId);
+			await userEvent.click(within(menuAfterLoad).getByTestId('action-configureSelfHealing'));
+
+			expect(router.push).toHaveBeenCalledWith({
+				name: SELF_HEALING_CONFIGURATION_VIEW,
+				params: { projectId: 'proj-team', configurationId: '7' },
+			});
+		});
+
+		it('opens a prefilled new configuration from the menu when no configuration selects the workflow', async () => {
+			await seedStatus('1');
+
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+			});
+
+			const menu = await openCardMenu(getByTestId);
+			const configureItem = within(menu).getByTestId('action-configureSelfHealing');
+			expect(configureItem).toHaveTextContent('Configure self-healing');
+
+			await userEvent.click(configureItem);
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
+				{
+					source: 'workflow_card_menu',
+					action: 'create_configuration',
+					project_id: 'proj-team',
+					workflow_id: '1',
+				},
+			);
+			expect(router.push).toHaveBeenCalledWith({
+				name: SELF_HEALING_CONFIGURATION_VIEW,
+				params: { projectId: 'proj-team', configurationId: 'new' },
+				query: { scope: 'selected', workflowIds: ['1'] },
+			});
+		});
+
+		it('opens the existing configuration from the menu when one already selects the workflow', async () => {
+			await seedStatus('1', {
+				covered: false,
+				configurationId: 7,
+				openFixCount: 0,
+				latestOpenFix: null,
+			});
+
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+			});
+
+			const menu = await openCardMenu(getByTestId);
+			await userEvent.click(within(menu).getByTestId('action-configureSelfHealing'));
+
+			expect(track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.SELF_HEALING.USER_CLICKED_SELF_HEALING_ENTRY_POINT,
+				{
+					source: 'workflow_card_menu',
+					action: 'edit_configuration',
+					project_id: 'proj-team',
+					workflow_id: '1',
+					configuration_id: 7,
+				},
+			);
+			expect(router.push).toHaveBeenCalledWith({
+				name: SELF_HEALING_CONFIGURATION_VIEW,
+				params: { projectId: 'proj-team', configurationId: '7' },
+			});
+		});
+
+		it('opens the personal self-healing configuration view for a personal workflow', async () => {
+			await seedStatus('1');
+
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: personalHomeProject }) },
+			});
+
+			const menu = await openCardMenu(getByTestId);
+			await userEvent.click(within(menu).getByTestId('action-configureSelfHealing'));
+
+			expect(router.push).toHaveBeenCalledWith({
+				name: PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
+				params: { projectId: 'proj-personal', configurationId: 'new' },
+				query: { scope: 'selected', workflowIds: ['1'] },
+			});
+		});
+
+		it.each([
+			['self-healing setting is off', () => setSelfHealingAvailability({ setting: false })],
+			[
+				'the instance is self-hosted Enterprise',
+				() => setSelfHealingAvailability({ cloudManaged: false, plan: 'Enterprise' }),
+			],
+			[
+				'the Cloud PostHog flag is off',
+				() => setSelfHealingAvailability({ cloudManaged: true, flag: false }),
+			],
+		])('hides indicators and menu action when %s', async (_, disableSelfHealing) => {
+			await seedStatus('1', {
+				covered: true,
+				configurationId: 7,
+				openFixCount: 1,
+				latestOpenFix: { resultId: 'res-1', projectId: 'proj-team', workflowId: '1' },
+			});
+			disableSelfHealing();
+
+			const { getByTestId, queryByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+			});
+
+			expect(queryByTestId('workflow-card-self-healing-fixes')).not.toBeInTheDocument();
+			expect(queryByTestId('workflow-card-self-healing-shield')).not.toBeInTheDocument();
+
+			const menu = await openCardMenu(getByTestId);
+			expect(within(menu).queryByTestId('action-configureSelfHealing')).not.toBeInTheDocument();
+		});
+
+		it('hides the menu action for a project viewer while keeping status indicators visible', async () => {
+			projectsStore.myProjects = [
+				{
+					id: 'proj-team',
+					name: 'Engineering',
+					type: ProjectTypes.Team,
+					scopes: ['project:read'],
+				} as ProjectListItem,
+			];
+			await seedStatus('1', {
+				covered: true,
+				configurationId: null,
+				openFixCount: 0,
+				latestOpenFix: null,
+			});
+
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject }) },
+			});
+
+			expect(getByTestId('workflow-card-self-healing-shield')).toBeVisible();
+			const menu = await openCardMenu(getByTestId);
+			expect(within(menu).queryByTestId('action-configureSelfHealing')).not.toBeInTheDocument();
+		});
+
+		it('hides the menu action and covered shield for an archived workflow while keeping open fixes visible', async () => {
+			await seedStatus('1', {
+				covered: true,
+				configurationId: 7,
+				openFixCount: 0,
+				latestOpenFix: null,
+			});
+
+			const archivedCovered = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject, isArchived: true }) },
+			});
+			expect(
+				archivedCovered.queryByTestId('workflow-card-self-healing-shield'),
+			).not.toBeInTheDocument();
+			const menu = await openCardMenu(archivedCovered.getByTestId);
+			expect(within(menu).queryByTestId('action-configureSelfHealing')).not.toBeInTheDocument();
+			archivedCovered.unmount();
+
+			await seedStatus('1', {
+				covered: false,
+				configurationId: null,
+				openFixCount: 1,
+				latestOpenFix: { resultId: 'res-9', projectId: 'proj-team', workflowId: '1' },
+			});
+			const archivedWithFix = renderComponent({
+				props: { data: createWorkflow({ homeProject: teamHomeProject, isArchived: true }) },
+			});
+			expect(archivedWithFix.getByTestId('workflow-card-self-healing-fixes')).toHaveTextContent(
+				'1 fix to review',
+			);
 		});
 	});
 });

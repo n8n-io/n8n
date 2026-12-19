@@ -1,7 +1,7 @@
 import type { Logger } from '@n8n/backend-common';
-import { mock } from 'jest-mock-extended';
 import type { ErrorReporter } from 'n8n-core';
 import { CHAT_NODE_TYPE } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
 import { WebSocket } from 'ws';
 
 import type { ChatExecutionManager } from '../chat-execution-manager';
@@ -16,15 +16,18 @@ describe('ChatService', () => {
 	let mockWs: ReturnType<typeof mock<WebSocket>>;
 
 	beforeAll(() => {
-		jest.useFakeTimers();
+		vi.useFakeTimers();
 	});
 
 	afterAll(() => {
-		jest.useRealTimers();
+		vi.useRealTimers();
 	});
 
 	beforeEach(() => {
 		mockExecutionManager = mock<ChatExecutionManager>();
+		// Default: the parked node is chat-resumable. Node-type gating is covered in
+		// chat-execution-manager.test.ts; individual tests override to false.
+		mockExecutionManager.canResumeOverChat.mockReturnValue(true);
 		mockLogger = mock<Logger>();
 		mockErrorReporter = mock<ErrorReporter>();
 		chatService = new ChatService(mockExecutionManager, mockLogger, mockErrorReporter);
@@ -45,7 +48,9 @@ describe('ChatService', () => {
 
 		await chatService.startSession(req);
 
-		expect(mockWs.send).toHaveBeenCalledWith('Connection rejected');
+		expect(mockWs.send).toHaveBeenCalledWith(
+			JSON.stringify({ type: 'error', message: 'Connection rejected' }),
+		);
 		expect(mockWs.close).toHaveBeenCalledWith(1008);
 	});
 
@@ -97,7 +102,7 @@ describe('ChatService', () => {
 		});
 
 		it('should terminate existing session if the same key is used and clear interval', async () => {
-			const clearIntervalSpy = jest.spyOn(global, 'clearInterval').mockImplementation();
+			const clearIntervalSpy = vi.spyOn(global, 'clearInterval').mockImplementation(() => {});
 			const req = {
 				ws: mockWs,
 				query: {
@@ -222,7 +227,9 @@ describe('ChatService', () => {
 
 			await chatService.startSession(req);
 
-			expect(mockWs.send).toHaveBeenCalledWith('Connection rejected');
+			expect(mockWs.send).toHaveBeenCalledWith(
+				JSON.stringify({ type: 'error', message: 'Connection rejected' }),
+			);
 			expect(mockWs.close).toHaveBeenCalledWith(1008);
 		});
 
@@ -262,7 +269,7 @@ describe('ChatService', () => {
 
 				mockExecutionManager.cancelExecution.mockResolvedValue(undefined);
 				mockWs.terminate.mockImplementation(() => {});
-				jest.spyOn(global, 'clearInterval').mockImplementation(() => {});
+				vi.spyOn(global, 'clearInterval').mockImplementation(() => {});
 
 				await (chatService as any).checkHeartbeats();
 
@@ -285,11 +292,11 @@ describe('ChatService', () => {
 				mockWs.send.mockImplementation(() => {
 					throw new Error('Connection error');
 				});
-				jest.spyOn(global, 'clearInterval').mockImplementation(() => {});
+				vi.spyOn(global, 'clearInterval').mockImplementation(() => {});
 
 				await (chatService as any).checkHeartbeats();
 
-				expect(mockWs.send).toHaveBeenCalledWith('n8n|heartbeat');
+				expect(mockWs.send).toHaveBeenCalledWith(JSON.stringify({ type: 'heartbeat' }));
 				expect(clearInterval).toHaveBeenCalledWith(123);
 				expect((chatService as any).sessions.get(sessionKey)).toBeUndefined();
 			});
@@ -307,7 +314,7 @@ describe('ChatService', () => {
 
 				await (chatService as any).checkHeartbeats();
 
-				expect(mockWs.send).toHaveBeenCalledWith('n8n|heartbeat');
+				expect(mockWs.send).toHaveBeenCalledWith(JSON.stringify({ type: 'heartbeat' }));
 				expect((chatService as any).sessions.get(sessionKey)).toBeDefined();
 			});
 		});
@@ -331,7 +338,7 @@ describe('ChatService', () => {
 			};
 			(chatService as any).sessions.set(sessionKey, session);
 
-			const data = 'n8n|heartbeat-ack';
+			const data = JSON.stringify({ type: 'heartbeat-ack' });
 			const incomingMessageHandler = (chatService as any).incomingMessageHandler(sessionKey);
 			await incomingMessageHandler(data);
 
@@ -361,6 +368,22 @@ describe('ChatService', () => {
 			expect(session.nodeWaitingForChatResponse).toBeUndefined();
 		});
 
+		it('should ignore non-JSON frames without resuming or reporting an error', async () => {
+			const sessionKey = 'abc|123|public';
+			const session = {
+				executionId: '123',
+			};
+			(chatService as any).sessions.set(sessionKey, session);
+
+			const data = 'not json';
+			const incomingMessageHandler = (chatService as any).incomingMessageHandler(sessionKey);
+			await incomingMessageHandler(data);
+
+			expect(mockExecutionManager.runWorkflow).not.toHaveBeenCalled();
+			expect(mockErrorReporter.error).not.toHaveBeenCalled();
+			expect(mockLogger.error).not.toHaveBeenCalled();
+		});
+
 		it('should handle errors during message processing', async () => {
 			const sessionKey = 'abc|123|public';
 			const session = {
@@ -368,14 +391,15 @@ describe('ChatService', () => {
 			};
 			(chatService as any).sessions.set(sessionKey, session);
 
-			const data = 'invalid json';
+			// Valid JSON but not a valid chat message — parsing fails and is reported
+			const data = JSON.stringify({ foo: 'bar' });
 			const incomingMessageHandler = (chatService as any).incomingMessageHandler(sessionKey);
 			await incomingMessageHandler(data);
 
 			expect(mockLogger.error).toHaveBeenCalled();
 		});
 
-		it('should not resume execution if blockUserInput is true', async () => {
+		it('should not resume execution when the parked node is not chat-resumable', async () => {
 			const sessionKey = 'abc|123|public';
 			const session = {
 				executionId: '123',
@@ -391,12 +415,17 @@ describe('ChatService', () => {
 					nodes: [{ name: 'node1', type: CHAT_NODE_TYPE, parameters: { blockUserInput: true } }],
 				},
 			} as any);
+			// The guard refuses this node type, so the message must not resume it and
+			// the node must stay marked as waiting.
+			mockExecutionManager.canResumeOverChat.mockReturnValue(false);
 
 			const incomingMessageHandler = (chatService as any).incomingMessageHandler(sessionKey);
 			await incomingMessageHandler(data);
 
 			expect(session.nodeWaitingForChatResponse).toBe('node1');
 			expect(mockExecutionManager.runWorkflow).not.toHaveBeenCalled();
+			// The refusal is logged rather than silent.
+			expect(mockLogger.warn).toHaveBeenCalled();
 		});
 	});
 
@@ -445,7 +474,7 @@ describe('ChatService', () => {
 			const session = {
 				isProcessing: false,
 				executionId: '123',
-				connection: { send: jest.fn() },
+				connection: { send: vi.fn() },
 				nodeWaitingForChatResponse: 'node1',
 			};
 			(chatService as any).sessions.set(sessionKey, session);
@@ -460,7 +489,7 @@ describe('ChatService', () => {
 			);
 			await pollAndProcessChatResponses();
 
-			expect(session.connection.send).toHaveBeenCalledWith('n8n|continue');
+			expect(session.connection.send).toHaveBeenCalledWith(JSON.stringify({ type: 'continue' }));
 			expect(session.nodeWaitingForChatResponse).toBeUndefined();
 		});
 
@@ -469,7 +498,7 @@ describe('ChatService', () => {
 			const session = {
 				isProcessing: false,
 				executionId: '123',
-				connection: { send: jest.fn() },
+				connection: { send: vi.fn() },
 				nodeWaitingForChatResponse: 'node1',
 			};
 			(chatService as any).sessions.set(sessionKey, session);
@@ -482,7 +511,7 @@ describe('ChatService', () => {
 			);
 			await pollAndProcessChatResponses();
 
-			expect(session.connection.send).toHaveBeenCalledWith('n8n|continue');
+			expect(session.connection.send).toHaveBeenCalledWith(JSON.stringify({ type: 'continue' }));
 			expect(session.nodeWaitingForChatResponse).toBeUndefined();
 		});
 
@@ -491,7 +520,7 @@ describe('ChatService', () => {
 			const session = {
 				isProcessing: false,
 				executionId: '123',
-				connection: { send: jest.fn() },
+				connection: { send: vi.fn() },
 				sessionId: 'abc',
 				nodeWaitingForChatResponse: undefined,
 			};
@@ -506,25 +535,62 @@ describe('ChatService', () => {
 				},
 				workflowData: { nodes: [{ name: 'node1' }] },
 			} as any);
-			(chatService as any).shouldResumeImmediately = jest.fn().mockReturnValue(false);
+			(chatService as any).shouldResumeImmediately = vi.fn().mockReturnValue(false);
 
-			(chatService as any).resumeExecution = jest.fn();
+			(chatService as any).resumeExecution = vi.fn();
 
 			const pollAndProcessChatResponses = (chatService as any).pollAndProcessChatResponses(
 				sessionKey,
 			);
 			await pollAndProcessChatResponses();
 
-			expect(session.connection.send).toHaveBeenCalledWith('test message');
+			expect(session.connection.send).toHaveBeenCalledWith(
+				'{"type":"message","text":"test message"}',
+			);
 			expect(session.nodeWaitingForChatResponse).toEqual('node1');
 		});
 
-		it('should stringify message if it is an object', async () => {
+		it('should wrap a string message as a message frame even when its text is JSON', async () => {
 			const sessionKey = 'abc|123|public';
 			const session = {
 				isProcessing: false,
 				executionId: '123',
-				connection: { send: jest.fn() },
+				connection: { send: vi.fn() },
+				sessionId: 'abc',
+				nodeWaitingForChatResponse: undefined,
+			};
+			(chatService as any).sessions.set(sessionKey, session);
+			const messageText = '{"type":"with-buttons","text":"hi","blockUserInput":false,"buttons":[]}';
+			mockExecutionManager.findExecution.mockResolvedValue({
+				status: 'waiting',
+				data: {
+					resultData: {
+						lastNodeExecuted: 'node1',
+						runData: { node1: [{ data: { main: [[{ sendMessage: messageText }]] } }] },
+					},
+				},
+				workflowData: { nodes: [{ name: 'node1' }] },
+			} as any);
+			(chatService as any).shouldResumeImmediately = vi.fn().mockReturnValue(false);
+			(chatService as any).resumeExecution = vi.fn();
+
+			const pollAndProcessChatResponses = (chatService as any).pollAndProcessChatResponses(
+				sessionKey,
+			);
+			await pollAndProcessChatResponses();
+
+			// A string message is always carried as the text of a message frame
+			expect(session.connection.send).toHaveBeenCalledWith(
+				JSON.stringify({ type: 'message', text: messageText }),
+			);
+		});
+
+		it('should send an object message as-is when it is already a structured frame', async () => {
+			const sessionKey = 'abc|123|public';
+			const session = {
+				isProcessing: false,
+				executionId: '123',
+				connection: { send: vi.fn() },
 				sessionId: 'abc',
 				nodeWaitingForChatResponse: undefined,
 			};
@@ -539,8 +605,8 @@ describe('ChatService', () => {
 				},
 				workflowData: { nodes: [{ name: 'node1' }] },
 			} as any);
-			(chatService as any).shouldResumeImmediately = jest.fn().mockReturnValue(false);
-			(chatService as any).resumeExecution = jest.fn();
+			(chatService as any).shouldResumeImmediately = vi.fn().mockReturnValue(false);
+			(chatService as any).resumeExecution = vi.fn();
 
 			const pollAndProcessChatResponses = (chatService as any).pollAndProcessChatResponses(
 				sessionKey,
@@ -556,7 +622,7 @@ describe('ChatService', () => {
 			const session = {
 				isProcessing: false,
 				executionId: '123',
-				connection: { close: jest.fn(), readyState: 1, once: jest.fn() },
+				connection: { close: vi.fn(), readyState: 1, once: vi.fn() },
 				isPublic: false,
 			};
 			(chatService as any).sessions.set(sessionKey, session);
@@ -581,7 +647,7 @@ describe('ChatService', () => {
 			const session = {
 				isProcessing: false,
 				executionId: '123',
-				connection: { close: jest.fn(), readyState: 1, once: jest.fn() },
+				connection: { close: vi.fn(), readyState: 1, once: vi.fn() },
 				isPublic: false,
 				nodeWaitingForChatResponse: 'node1',
 			};

@@ -1,6 +1,6 @@
 import ProjectVariables from './ProjectVariables.vue';
-import { useSettingsStore } from '@/app/stores/settings.store';
-import { useUsersStore } from '@/features/settings/users/users.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { createComponentRenderer } from '@/__tests__/render';
 import { EnterpriseEditionFeature } from '@/app/constants';
@@ -10,14 +10,14 @@ import { createTestingPinia } from '@pinia/testing';
 import { mockedStore, SETTINGS_STORE_DEFAULT_STATE } from '@/__tests__/utils';
 import { createRouter, createWebHistory } from 'vue-router';
 import userEvent from '@testing-library/user-event';
-import { waitFor } from '@testing-library/vue';
+import { waitFor, within } from '@testing-library/vue';
 import type { IUser } from '@n8n/rest-api-client/api/users';
 import type { Scope } from '@n8n/permissions';
 import type { EnvironmentVariable } from '@/features/settings/environments.ee/environments.types';
 import useEnvironmentsStore from '@/features/settings/environments.ee/environments.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
-import type { Project } from '@/features/collaboration/projects/projects.types';
+import type { Project, ProjectListItem } from '@/features/collaboration/projects/projects.types';
 import type { SourceControlPreferences } from '@/features/integrations/sourceControl.ee/sourceControl.types';
 
 const router = createRouter({
@@ -427,198 +427,123 @@ describe('ProjectVariables', () => {
 		});
 	});
 
+	describe('protected instance', () => {
+		const protectedInstance = (variables: EnvironmentVariable[]) => {
+			const stores = userWithPrivileges(variables);
+			stores.sourceControlStore.preferences = {
+				branchReadOnly: true,
+			} as SourceControlPreferences;
+			return stores;
+		};
+
+		it('should disable creating the first variable', async () => {
+			protectedInstance([]);
+
+			const { getByTestId, queryByTestId } = renderComponent({
+				global: {
+					stubs: {
+						N8nTooltip: { template: '<div><slot /><slot name="content" /></div>' },
+					},
+				},
+			});
+
+			await waitFor(() => expect(getByTestId('empty-resources-list')).toBeVisible());
+			const emptyState = getByTestId('empty-resources-list');
+			expect(emptyState.querySelector('button')).toBeDisabled();
+			expect(emptyState).toHaveTextContent(
+				"You can't add new resources to a protected n8n instance",
+			);
+			expect(queryByTestId('cannot-create-variables')).not.toBeInTheDocument();
+		});
+
+		it('should allow editing and block deleting a variable', async () => {
+			protectedInstance([{ id: '1', key: 'TEST_VAR', value: 'value' }]);
+
+			const { getByTestId } = renderComponent();
+
+			await waitFor(() => expect(getByTestId('variables-row')).toBeVisible());
+			expect(getByTestId('variable-row-edit-button')).toBeEnabled();
+			expect(getByTestId('variable-row-delete-button')).toHaveAttribute('aria-disabled', 'true');
+		});
+	});
+
 	describe('permissions', () => {
-		it('should disable edit button when user lacks both global and project update permission', async () => {
-			const usersStore = mockedStore(useUsersStore);
-			usersStore.currentUser = { globalScopes: ['variable:read', 'variable:list'] } as IUser;
+		const memberScopes: Scope[] = ['variable:read', 'variable:list'];
 
-			const settingsStore = mockedStore(useSettingsStore);
-			settingsStore.settings.enterprise[EnterpriseEditionFeature.Variables] = true;
-
-			const environmentsStore = mockedStore(useEnvironmentsStore);
-			environmentsStore.variables = [
-				{
-					id: '1',
-					key: 'TEST_VAR',
-					value: 'value',
-				},
-			];
-
-			const projectsStore = mockedStore(useProjectsStore);
-			projectsStore.currentProject = {
-				id: 'project-id',
-				name: 'Test Project',
-				scopes: ['projectVariable:read', 'projectVariable:list'],
-			} as Project;
-
-			const { getByTestId } = renderComponent();
-			await waitFor(() => expect(getByTestId('variables-row')).toBeVisible());
-
-			await userEvent.hover(getByTestId('variables-row'));
-			const editButton = getByTestId('variable-row-edit-button');
-			expect(editButton).toBeDisabled();
+		beforeEach(() => {
+			mockedStore(useSettingsStore).settings.enterprise[EnterpriseEditionFeature.Variables] = true;
 		});
 
-		it('should disable delete button when user lacks both global and project delete permission', async () => {
-			const usersStore = mockedStore(useUsersStore);
-			usersStore.currentUser = { globalScopes: ['variable:read', 'variable:list'] } as IUser;
+		async function rowActions() {
+			const { getAllByTestId } = renderComponent();
+			await waitFor(() => expect(getAllByTestId('variables-row').length).toBeGreaterThan(0));
 
-			const settingsStore = mockedStore(useSettingsStore);
-			settingsStore.settings.enterprise[EnterpriseEditionFeature.Variables] = true;
+			const isDisabled = (row: HTMLElement, testId: string) =>
+				within(row).getByTestId(testId).getAttribute('aria-disabled') === 'true';
 
-			const environmentsStore = mockedStore(useEnvironmentsStore);
-			environmentsStore.variables = [
-				{
-					id: '1',
-					key: 'TEST_VAR',
-					value: 'value',
-				},
+			return Object.fromEntries(
+				getAllByTestId('variables-row').map((row) => [
+					row.querySelector('td')?.textContent?.trim(),
+					{
+						editDisabled: isDisabled(row, 'variable-row-edit-button'),
+						deleteDisabled: isDisabled(row, 'variable-row-delete-button'),
+					},
+				]),
+			);
+		}
+
+		it('lets an owner edit and delete a global variable', async () => {
+			mockedStore(useUsersStore).currentUser = { globalScopes: fullAccessScopes } as IUser;
+			mockedStore(useEnvironmentsStore).variables = [
+				{ id: '1', key: 'GLOBAL_VAR', value: 'value' },
 			];
 
-			const projectsStore = mockedStore(useProjectsStore);
-			projectsStore.currentProject = {
-				id: 'project-id',
-				name: 'Test Project',
-				scopes: ['projectVariable:read', 'projectVariable:list'],
-			} as Project;
-
-			const { getByTestId } = renderComponent();
-
-			await waitFor(() => expect(getByTestId('variables-row')).toBeVisible());
-
-			await userEvent.hover(getByTestId('variables-row'));
-			const deleteButton = getByTestId('variable-row-delete-button');
-			expect(deleteButton).toBeDisabled();
+			expect(await rowActions()).toEqual({
+				GLOBAL_VAR: { editDisabled: false, deleteDisabled: false },
+			});
 		});
 
-		it('should enable edit button when user has global update permission', async () => {
-			const usersStore = mockedStore(useUsersStore);
-			usersStore.currentUser = {
-				globalScopes: ['variable:read', 'variable:list', 'variable:update'],
-			} as IUser;
-
-			const settingsStore = mockedStore(useSettingsStore);
-			settingsStore.settings.enterprise[EnterpriseEditionFeature.Variables] = true;
-
-			const environmentsStore = mockedStore(useEnvironmentsStore);
-			environmentsStore.variables = [
+		it('gives each project variable on the overview the permissions of its own project', async () => {
+			mockedStore(useUsersStore).currentUser = { globalScopes: memberScopes } as IUser;
+			const projectsStore = mockedStore(useProjectsStore);
+			projectsStore.currentProject = null;
+			projectsStore.myProjects = [
 				{
-					id: '1',
-					key: 'TEST_VAR',
-					value: 'value',
+					id: 'personal',
+					name: 'Member',
+					type: 'personal',
+					role: 'project:personalOwner',
+					scopes: [
+						'projectVariable:read',
+						'projectVariable:list',
+						'projectVariable:update',
+						'projectVariable:delete',
+					],
 				},
+				{
+					id: 'team',
+					name: 'Team',
+					type: 'team',
+					role: 'project:viewer',
+					scopes: ['projectVariable:read', 'projectVariable:list'],
+				},
+			] as ProjectListItem[];
+			mockedStore(useEnvironmentsStore).variables = [
+				{ id: '1', key: 'GLOBAL_VAR', value: 'value' },
+				{
+					id: '2',
+					key: 'PERSONAL_VAR',
+					value: 'value',
+					project: { id: 'personal', name: 'Member' },
+				},
+				{ id: '3', key: 'TEAM_VAR', value: 'value', project: { id: 'team', name: 'Team' } },
 			];
 
-			const projectsStore = mockedStore(useProjectsStore);
-			projectsStore.currentProject = {
-				id: 'project-id',
-				name: 'Test Project',
-				scopes: ['projectVariable:read', 'projectVariable:list'],
-			} as Project;
-
-			const { getByTestId } = renderComponent();
-			await waitFor(() => expect(getByTestId('variables-row')).toBeVisible());
-
-			await userEvent.hover(getByTestId('variables-row'));
-			const editButton = getByTestId('variable-row-edit-button');
-			expect(editButton).not.toBeDisabled();
-		});
-
-		it('should enable edit button when user has project update permission', async () => {
-			const usersStore = mockedStore(useUsersStore);
-			usersStore.currentUser = { globalScopes: ['variable:read', 'variable:list'] } as IUser;
-
-			const settingsStore = mockedStore(useSettingsStore);
-			settingsStore.settings.enterprise[EnterpriseEditionFeature.Variables] = true;
-
-			const environmentsStore = mockedStore(useEnvironmentsStore);
-			environmentsStore.variables = [
-				{
-					id: '1',
-					key: 'TEST_VAR',
-					value: 'value',
-				},
-			];
-
-			const projectsStore = mockedStore(useProjectsStore);
-			projectsStore.currentProject = {
-				id: 'project-id',
-				name: 'Test Project',
-				scopes: ['projectVariable:read', 'projectVariable:list', 'projectVariable:update'],
-			} as Project;
-
-			const { getByTestId } = renderComponent();
-			await waitFor(() => expect(getByTestId('variables-row')).toBeVisible());
-
-			await userEvent.hover(getByTestId('variables-row'));
-			const editButton = getByTestId('variable-row-edit-button');
-			expect(editButton).not.toBeDisabled();
-		});
-
-		it('should enable delete button when user has global delete permission', async () => {
-			const usersStore = mockedStore(useUsersStore);
-			usersStore.currentUser = {
-				globalScopes: ['variable:read', 'variable:list', 'variable:delete'],
-			} as IUser;
-
-			const settingsStore = mockedStore(useSettingsStore);
-			settingsStore.settings.enterprise[EnterpriseEditionFeature.Variables] = true;
-
-			const environmentsStore = mockedStore(useEnvironmentsStore);
-			environmentsStore.variables = [
-				{
-					id: '1',
-					key: 'TEST_VAR',
-					value: 'value',
-				},
-			];
-
-			const projectsStore = mockedStore(useProjectsStore);
-			projectsStore.currentProject = {
-				id: 'project-id',
-				name: 'Test Project',
-				scopes: ['projectVariable:read', 'projectVariable:list'],
-			} as Project;
-
-			const { getByTestId } = renderComponent();
-
-			await waitFor(() => expect(getByTestId('variables-row')).toBeVisible());
-
-			await userEvent.hover(getByTestId('variables-row'));
-			const deleteButton = getByTestId('variable-row-delete-button');
-			expect(deleteButton).not.toBeDisabled();
-		});
-
-		it('should enable delete button when user has project delete permission', async () => {
-			const usersStore = mockedStore(useUsersStore);
-			usersStore.currentUser = { globalScopes: ['variable:read', 'variable:list'] } as IUser;
-
-			const settingsStore = mockedStore(useSettingsStore);
-			settingsStore.settings.enterprise[EnterpriseEditionFeature.Variables] = true;
-
-			const environmentsStore = mockedStore(useEnvironmentsStore);
-			environmentsStore.variables = [
-				{
-					id: '1',
-					key: 'TEST_VAR',
-					value: 'value',
-				},
-			];
-
-			const projectsStore = mockedStore(useProjectsStore);
-			projectsStore.currentProject = {
-				id: 'project-id',
-				name: 'Test Project',
-				scopes: ['projectVariable:read', 'projectVariable:list', 'projectVariable:delete'],
-			} as Project;
-
-			const { getByTestId } = renderComponent();
-
-			await waitFor(() => expect(getByTestId('variables-row')).toBeVisible());
-
-			await userEvent.hover(getByTestId('variables-row'));
-			const deleteButton = getByTestId('variable-row-delete-button');
-			expect(deleteButton).not.toBeDisabled();
+			expect(await rowActions()).toEqual({
+				GLOBAL_VAR: { editDisabled: true, deleteDisabled: true },
+				PERSONAL_VAR: { editDisabled: false, deleteDisabled: false },
+				TEAM_VAR: { editDisabled: true, deleteDisabled: true },
+			});
 		});
 	});
 

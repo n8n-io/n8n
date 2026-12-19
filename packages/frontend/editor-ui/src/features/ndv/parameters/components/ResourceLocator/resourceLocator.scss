@@ -112,16 +112,7 @@ $--mode-selector-width: 92px;
 .selectInput input {
 	overflow: hidden;
 	text-overflow: ellipsis;
-}
-
-.selectIcon {
-	cursor: pointer;
-	transition: transform 0.3s;
-	transform: rotateZ(0);
-
-	&.isReverse {
-		transform: rotateZ(180deg);
-	}
+	min-height: 30px;
 }
 
 .listModeInputContainer {

@@ -1,0 +1,54 @@
+operationId: updateLogStreamingDestination
+tags:
+  - LogStreaming
+summary: Update a log streaming destination
+description: |-
+  Replace an existing log streaming destination. The update takes effect exactly as it would from the UI, using the same validation. Requires the Log Streaming feature to be licensed. When destinations are managed via environment variables, the write is rejected with 409 and nothing is changed; reads still return the current values.
+
+  Requires the `eventBusDestination:update` API key scope.
+x-required-scope: eventBusDestination:update
+parameters:
+  - schema:
+      type: string
+    required: true
+    description: The id of the log streaming destination.
+    name: destinationId
+    in: path
+requestBody:
+  required: true
+  content:
+    application/json:
+      schema:
+        oneOf:
+          - $ref: ../../../../shared/spec/schemas/updateLogStreamingWebhookDestination.generated.yml
+          - $ref: ../../../../shared/spec/schemas/updateLogStreamingSyslogDestination.generated.yml
+          - $ref: ../../../../shared/spec/schemas/updateLogStreamingSentryDestination.generated.yml
+        discriminator:
+          propertyName: type
+          mapping:
+            webhook: ../../../../shared/spec/schemas/updateLogStreamingWebhookDestination.generated.yml
+            syslog: ../../../../shared/spec/schemas/updateLogStreamingSyslogDestination.generated.yml
+            sentry: ../../../../shared/spec/schemas/updateLogStreamingSentryDestination.generated.yml
+        description: 'A log streaming destination. The `type` field selects the variant and its type-specific fields: `webhook`, `syslog`, or `sentry`.'
+        type: object
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          $ref: ../../../../shared/spec/schemas/logStreamingDestinationPublicDto.generated.yml
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '404':
+    $ref: ../../../../shared/spec/responses/notFound.yml
+  '409':
+    $ref: ../../../../shared/spec/responses/conflict.yml
+  '415':
+    $ref: ../../../../shared/spec/responses/unsupportedMediaType.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

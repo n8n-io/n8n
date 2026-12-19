@@ -1,4 +1,5 @@
 name: Security - Scan Docker Image With Trivy
+run-name: 'Trivy scan of ${{ inputs.image_ref }}'
 
 on:
   workflow_dispatch:
@@ -13,15 +14,9 @@ on:
         type: string
         description: 'Full image reference to scan e.g. ghcr.io/n8n-io/n8n:latest'
         required: true
-    secrets:
-      QBOT_SLACK_TOKEN:
-        required: true
 
 permissions:
   contents: read
-
-env:
-  SLACK_CHANNEL_ID: C0AHNJU9XFA #updates-security
 
 jobs:
   security_scan:
@@ -29,14 +24,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout for VEX file
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             security/vex.openvex.json
             security/trivy.yaml
             security/trivy-ignore-policy.rego
             .github/scripts/retry.mjs
-            .github/scripts/slack
           sparse-checkout-cone-mode: false
 
       - name: Pull Docker image with retry
@@ -45,17 +39,27 @@ jobs:
         run: node .github/scripts/retry.mjs --attempts 4 --delay 15 -- docker pull "$IMAGE_REF"
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@e368e328979b113139d6f9068e03accaed98a518 # v0.34.1
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         id: trivy_scan
         with:
           image-ref: ${{ inputs.image_ref }}
-          version: 'v0.69.2'
+          version: 'v0.77.0'
           format: 'json'
           output: 'trivy-results.json'
           severity: 'CRITICAL,HIGH,MEDIUM,LOW'
           ignore-unfixed: false
           exit-code: '0'
           trivy-config: 'security/trivy.yaml'
+
+      - name: Upload Trivy results
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          # Both callers scan different images against the same reusable workflow,
+          # so scope the artifact name to the caller job to keep it unique.
+          name: trivy-results-${{ github.job }}
+          path: trivy-results.json
+          retention-days: 14
 
       - name: Calculate vulnerability counts
         id: process_results
@@ -165,17 +169,3 @@ jobs:
               echo "🔍 **View detailed logs above for full analysis**"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
-
-      - name: Send Slack notification
-        if: steps.process_results.outputs.vulnerabilities_found == 'true'
-        env:
-          SLACK_TOKEN: ${{ secrets.QBOT_SLACK_TOKEN }}
-          IMAGE_REF: ${{ inputs.image_ref }}
-        run: |
-          node .github/scripts/slack/notify.mjs \
-            --channel "$SLACK_CHANNEL_ID" \
-            --text "🚨 Trivy Scan: ${{ steps.process_results.outputs.critical_count }} Critical, ${{ steps.process_results.outputs.high_count }} High, ${{ steps.process_results.outputs.medium_count }} Medium, ${{ steps.process_results.outputs.low_count }} Low vulnerabilities found in $IMAGE_REF" \
-            --blocks trivy \
-            --results trivy-results.json \
-            --image-ref "$IMAGE_REF"
-

@@ -22,7 +22,7 @@ interface InputLabelProps {
 }
 
 defineOptions({ name: 'N8nInputLabel' });
-withDefaults(defineProps<InputLabelProps>(), {
+const props = withDefaults(defineProps<InputLabelProps>(), {
 	compact: false,
 	bold: true,
 	size: 'medium',
@@ -30,6 +30,15 @@ withDefaults(defineProps<InputLabelProps>(), {
 
 const addTargetBlank = (html: string) =>
 	html && html.includes('href=') ? html.replace(/href=/g, 'target="_blank" href=') : html;
+
+const onLabelClick = (event: MouseEvent) => {
+	// Per the HTML spec, clicking a label without a `for` target activates its
+	// first labelable descendant, unintentionally triggering slotted controls
+	if (!props.inputName) event.preventDefault();
+};
+
+// The info icon uses @click.prevent: a click on it must not activate the label.
+// That activation moves focus to the input and leaves the tooltip stuck closed.
 </script>
 
 <template>
@@ -53,6 +62,7 @@ const addTargetBlank = (html: string) =>
 					[$style[size]]: true,
 					[$style.overflow]: !!$slots.options,
 				}"
+				@click="onLabelClick"
 			>
 				<div :class="$style['main-content']">
 					<div v-if="label" :class="$style.title">
@@ -66,12 +76,17 @@ const addTargetBlank = (html: string) =>
 							}"
 						>
 							{{ label }}
-							<N8nText v-if="required" color="primary" :bold="bold" :size="size">*</N8nText>
+							<N8nText v-if="required" color="danger" :bold="bold" :size="size">*</N8nText>
 						</N8nText>
+						<span v-if="$slots.labelSuffix" :class="$style.labelSuffix">
+							<slot name="labelSuffix" />
+						</span>
 					</div>
 					<span
 						v-if="tooltipText && label"
 						:class="[$style.infoIcon, showTooltip ? $style.visible : $style.hidden]"
+						data-test-id="input-label-info-icon"
+						@click.prevent
 					>
 						<N8nTooltip placement="top" :content-class="$style.tooltipPopper" :show-after="300">
 							<N8nIcon :class="$style.icon" icon="circle-help" size="small" />
@@ -189,6 +204,20 @@ const addTargetBlank = (html: string) =>
 
 	> * {
 		white-space: nowrap;
+	}
+}
+
+.labelSuffix {
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+	margin-inline-start: var(--spacing--3xs);
+	// Keeps a badge from growing the label row
+	margin-block: calc(-1 * var(--spacing--5xs));
+
+	// A consumer can pass the slot and render nothing in it
+	&:empty {
+		display: none;
 	}
 }
 

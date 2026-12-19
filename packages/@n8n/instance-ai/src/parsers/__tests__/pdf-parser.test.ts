@@ -1,16 +1,18 @@
 import { extractPdfText } from '../pdf-parser';
 import { MAX_DECODED_SIZE_BYTES } from '../structured-file-parser';
 
-const mockGetText = jest.fn<Promise<{ text: string; total: number }>, []>();
-const mockDestroy = jest.fn<Promise<void>, []>();
-
-jest.mock('pdf-parse', () => ({
-	__esModule: true,
-	PDFParse: jest.fn().mockImplementation(() => ({
-		getText: mockGetText,
-		destroy: mockDestroy,
-	})),
+const { mockGetText, mockDestroy } = vi.hoisted(() => ({
+	mockGetText: vi.fn<() => Promise<{ text: string; total: number }>>(),
+	mockDestroy: vi.fn<() => Promise<void>>(),
 }));
+
+vi.mock('pdf-parse', () => {
+	class PDFParse {
+		getText = mockGetText;
+		destroy = mockDestroy;
+	}
+	return { PDFParse };
+});
 
 function toBase64(content: string | Buffer): string {
 	const buf = typeof content === 'string' ? Buffer.from(content, 'utf-8') : content;
@@ -53,22 +55,30 @@ describe('extractPdfText', () => {
 		expect(mockGetText).not.toHaveBeenCalled();
 	});
 
-	it('truncates extracted text beyond MAX_RESULT_CHARS and flags truncated', async () => {
-		const longText = 'a'.repeat(50_000);
+	it('truncates extracted text beyond MAX_RESULT_CHARS and paginates with startChar', async () => {
+		const longText = `${'a'.repeat(40_000)}${'b'.repeat(10_000)}`;
 		mockGetText.mockResolvedValue({
 			text: longText,
 			total: 99,
 		});
 
-		const result = await extractPdfText({
+		const attachment = {
 			data: toBase64('pdf-bytes'),
 			mimeType: 'application/pdf',
 			fileName: 'long.pdf',
-		});
+		};
+		const first = await extractPdfText(attachment);
 
-		expect(result.text.length).toBeLessThanOrEqual(40_000);
-		expect(result.truncated).toBe(true);
-		expect(result.pages).toBe(99);
+		expect(first.text.length).toBe(40_000);
+		expect(first.truncated).toBe(true);
+		expect(first.totalChars).toBe(50_000);
+		expect(first.nextStartChar).toBe(40_000);
+		expect(first.pages).toBe(99);
+
+		const second = await extractPdfText(attachment, { startChar: first.nextStartChar });
+		expect(second.text).toBe('b'.repeat(10_000));
+		expect(second.truncated).toBe(false);
+		expect(second.nextStartChar).toBeUndefined();
 	});
 
 	it('wraps pdf-parse errors with a friendly message', async () => {
@@ -94,5 +104,35 @@ describe('extractPdfText', () => {
 				fileName: 'empty.pdf',
 			}),
 		).rejects.toThrow(/no extractable text/);
+	});
+
+	// `pdf-parse` v2 is backed by pdfjs-dist, which references the `DOMMatrix`
+	// global. Node.js does not provide it, so the parser must polyfill it before
+	// parsing — otherwise pdfjs throws "DOMMatrix is not defined" on PDFs that
+	// exercise that code path.
+	describe('DOMMatrix polyfill', () => {
+		const hadDomMatrix = 'DOMMatrix' in globalThis;
+		const originalDomMatrix: unknown = Reflect.get(globalThis, 'DOMMatrix');
+
+		afterAll(() => {
+			if (hadDomMatrix) {
+				Reflect.set(globalThis, 'DOMMatrix', originalDomMatrix);
+			} else {
+				Reflect.deleteProperty(globalThis, 'DOMMatrix');
+			}
+		});
+
+		it('defines a usable DOMMatrix global before parsing when one is absent', async () => {
+			Reflect.deleteProperty(globalThis, 'DOMMatrix');
+			mockGetText.mockResolvedValue({ text: 'Hello world', total: 1 });
+
+			await extractPdfText({
+				data: toBase64('pdf-bytes'),
+				mimeType: 'application/pdf',
+				fileName: 'doc.pdf',
+			});
+
+			expect(typeof Reflect.get(globalThis, 'DOMMatrix')).toBe('function');
+		});
 	});
 });

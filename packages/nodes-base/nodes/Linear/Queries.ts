@@ -25,6 +25,22 @@ export const query = {
 					}
 			}}`;
 	},
+	getTeamWebhooks() {
+		return `query TeamWebhooks ($teamId: String!, $first: Int, $after: String){
+				team (id: $teamId){
+					webhooks (first: $first, after: $after){
+						nodes {
+							id
+							url
+							enabled
+						}
+						pageInfo {
+							hasNextPage
+							endCursor
+						}
+					}
+			}}`;
+	},
 	getStates() {
 		return `query States ($first: Int, $after: String, $filter: WorkflowStateFilter){
 				workflowStates (first: $first, after: $after, filter: $filter){
@@ -66,6 +82,7 @@ export const query = {
 						assignee {
 							id
 							displayName
+							email
 						}
 						state {
 							id
@@ -75,6 +92,11 @@ export const query = {
 						creator {
 							id
 							displayName
+							email
+						}
+						team {
+							id
+							name
 						}
 						description
 						dueDate
@@ -103,7 +125,8 @@ export const query = {
 				archivedAt,
 				assignee {
 					id,
-					displayName
+					displayName,
+					email
 				}
 				state {
 					id
@@ -113,6 +136,11 @@ export const query = {
 				creator {
 					id
 					displayName
+					email
+				}
+				team {
+					id
+					name
 				}
 				description
 				dueDate
@@ -144,6 +172,7 @@ export const query = {
 						assignee {
 							id
 							displayName
+							email
 						}
 						state {
 							id
@@ -153,6 +182,11 @@ export const query = {
 						creator {
 							id
 							displayName
+							email
+						}
+						team {
+							id
+							name
 						}
 						description
 						dueDate
@@ -198,6 +232,7 @@ export const query = {
 					assignee {
 						id
 						displayName
+						email
 					}
 					state {
 						id
@@ -207,6 +242,11 @@ export const query = {
 					creator {
 						id
 						displayName
+						email
+					}
+					team {
+						id
+						name
 					}
 					description
 					dueDate

@@ -1,46 +1,77 @@
+import { isValidSourceWorkflowId } from '@n8n/api-types';
 import { Logger, safeJoinPath } from '@n8n/backend-common';
-import type { TagEntity, ICredentialsDb } from '@n8n/db';
+import type { TagEntity, ICredentialsDb, User } from '@n8n/db';
 import {
 	Project,
 	WorkflowEntity,
 	SharedWorkflow,
+	SharedWorkflowRepository,
 	WorkflowTagMapping,
 	CredentialsRepository,
 	TagRepository,
+	UserRepository,
 	WorkflowHistory,
-	WorkflowPublishHistory,
-	WorkflowPublishHistoryRepository,
 	WorkflowRepository,
 } from '@n8n/db';
-// eslint-disable-next-line n8n-local-rules/misplaced-n8n-typeorm-import
-import { DataSource, EntityManager, In, type EntityMetadata } from '@n8n/typeorm';
+import type { PolicyCleared, PolicyViolation } from '@n8n/decorators';
 import { Service } from '@n8n/di';
+import { UserError } from '@n8n/errors';
+import { DataSource, EntityManager, In, type EntityMetadata } from '@n8n/typeorm';
+import { createReadStream } from 'fs';
+import { readdir, readFile } from 'fs/promises';
+import { Cipher } from 'n8n-core';
+import { ensureError } from '@n8n/utils/errors/ensure-error';
+import { createInterface } from 'readline';
 import {
-	ensureError,
+	pickVersionedSettings,
 	type INode,
 	type INodeCredentialsDetails,
 	type IWorkflowBase,
 } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
-import { readdir, readFile } from 'fs/promises';
+import { z } from 'zod/v3';
 
-import { replaceInvalidCredentials, validateWorkflowStructure } from '@/workflow-helpers';
-import { validateDbTypeForImportEntities } from '@/utils/validate-database-type';
-import { Cipher } from 'n8n-core';
-import { decompressFolder } from '@/utils/compression.util';
-import { z } from 'zod';
-import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import type { IWorkflowWithVersionMetadata } from '@/interfaces';
-import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
-import { DataTableDDLService } from '@/modules/data-table/data-table-ddl.service';
-import type { DataTableColumn } from '@/modules/data-table/data-table-column.entity';
 import {
+	type DataTableColumn,
+	DataTableDDLService,
 	normalizeUserRowValueForDatabase,
 	quoteIdentifier,
 	toTableName,
-} from '@/modules/data-table/utils/sql-utils';
+} from '@n8n/backend-module-data-table';
 
-const DATA_TABLE_ROWS_FILE_PREFIX = 'data_table_user_';
+import { WorkflowIndexService } from '@/modules/workflow-index/workflow-index.service';
+import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
+import { decompressFolder } from '@/utils/compression.util';
+import { validateDbTypeForImportEntities } from '@/utils/validate-database-type';
+import {
+	replaceInvalidCredentials,
+	validateWorkflowStructure,
+	sanitizeNodeGroupDescriptions,
+} from '@/workflow-helpers';
+import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
+import { sortSubWorkflowsFirst } from '@/workflows/sub-workflow-order';
+import { summarizeTimeSaved, type TimeSavedSummary } from '@/workflows/time-saved-summary';
+import { WorkflowService } from '@/workflows/workflow.service';
+
+import { DATA_TABLE_ROWS_FILE_PREFIX } from './data-table-export.constants';
+import { restoreBinaryColumns } from './entity-archive-binary';
+
+/** The entity name an archive file was written for: `user.2.jsonl` is `user`. */
+function toArchiveBaseName(file: string): string {
+	return file.replace(/\.\d+\.jsonl$/, '.jsonl').replace('.jsonl', '');
+}
+
+/**
+ * One workflow the content-import policy blocked. It was skipped — the rest of the batch still
+ * imports, so a single bad workflow cannot cost an operator a whole restore.
+ */
+export interface WorkflowImportViolations {
+	workflowId: string | null;
+	name: string;
+	violations: PolicyViolation[];
+}
 
 @Service()
 export class ImportService {
@@ -48,20 +79,22 @@ export class ImportService {
 
 	private dbTags: TagEntity[] = [];
 
+	// Postgres uses SET LOCAL so the setting ends with the import transaction, also when the
+	// import returns early. A session-level SET would stay on a connection that a pooler shares.
 	private foreignKeyCommands: Record<'enable' | 'disable', Record<string, string>> = {
 		disable: {
 			sqlite: 'PRAGMA defer_foreign_keys = ON;',
 			'sqlite-pooled': 'PRAGMA defer_foreign_keys = ON;',
 			'sqlite-memory': 'PRAGMA defer_foreign_keys = ON;',
-			postgres: 'SET session_replication_role = replica;',
-			postgresql: 'SET session_replication_role = replica;',
+			postgres: 'SET LOCAL session_replication_role = replica;',
+			postgresql: 'SET LOCAL session_replication_role = replica;',
 		},
 		enable: {
 			sqlite: 'PRAGMA defer_foreign_keys = OFF;',
 			'sqlite-pooled': 'PRAGMA defer_foreign_keys = OFF;',
 			'sqlite-memory': 'PRAGMA defer_foreign_keys = OFF;',
-			postgres: 'SET session_replication_role = ORIGIN;',
-			postgresql: 'SET session_replication_role = ORIGIN;',
+			postgres: 'SET LOCAL session_replication_role = ORIGIN;',
+			postgresql: 'SET LOCAL session_replication_role = ORIGIN;',
 		},
 	};
 
@@ -71,24 +104,38 @@ export class ImportService {
 		private readonly tagRepository: TagRepository,
 		private readonly dataSource: DataSource,
 		private readonly cipher: Cipher,
-		private readonly activeWorkflowManager: ActiveWorkflowManager,
 		private readonly workflowIndexService: WorkflowIndexService,
 		private readonly dataTableDDLService: DataTableDDLService,
+		private readonly userRepository: UserRepository,
+		private readonly workflowService: WorkflowService,
+		private readonly policyEnforcementService: PolicyEnforcementService,
+		private readonly sharedWorkflowRepository: SharedWorkflowRepository,
 		private readonly workflowRepository: WorkflowRepository,
-		private readonly workflowPublishHistoryRepository: WorkflowPublishHistoryRepository,
+		private readonly deprecatedNodesValidationService: DeprecatedNodesValidationService,
 	) {}
 
 	async initRecords() {
-		this.dbCredentials = await this.credentialsRepository.find();
+		this.dbCredentials = await this.credentialsRepository.find({
+			where: { usageScope: 'project' },
+		});
 		this.dbTags = await this.tagRepository.find();
 	}
 
 	async importWorkflows(
 		workflows: IWorkflowWithVersionMetadata[],
 		projectId: string,
-		{ activeState = 'false' }: { activeState?: 'false' | 'fromJson' } = {},
-	) {
+		userId: string,
+		{ activeState = 'false' }: { activeState?: 'false' | 'fromJson' },
+	): Promise<{
+		violations: WorkflowImportViolations[];
+		imported: Array<{ workflowId: string; timeSaved: TimeSavedSummary }>;
+	}> {
 		await this.initRecords();
+
+		const user = await this.userRepository.findOneOrFail({
+			where: { id: userId },
+			relations: ['role'],
+		});
 
 		const { manager: dbManager } = this.credentialsRepository;
 
@@ -96,20 +143,46 @@ export class ImportService {
 		const workflowIds = workflows.map((w) => w.id).filter((id) => !!id);
 		const existingWorkflowIds = new Set<string>();
 		const activeVersionIdByWorkflow = new Map<string, string>();
+		const existingNodesByWorkflow = new Map<string, INode[]>();
+
+		let existingOwnerProjects = new Map<string, Project>();
 
 		if (workflowIds.length > 0) {
 			const existingWorkflows = await dbManager.find(WorkflowEntity, {
 				where: { id: In(workflowIds) },
-				select: ['id', 'activeVersionId'],
+				select: ['id', 'activeVersionId', 'nodes'],
 			});
 
-			for (const { id, activeVersionId } of existingWorkflows) {
+			for (const { id, activeVersionId, nodes } of existingWorkflows) {
 				existingWorkflowIds.add(id);
 				if (activeVersionId !== null) {
 					activeVersionIdByWorkflow.set(id, activeVersionId);
 				}
+				existingNodesByWorkflow.set(id, nodes ?? []);
+			}
+
+			// An existing workflow's policy scope is its own project, not `projectId` — that
+			// param is where a brand-new workflow lands, and re-importing never moves ownership.
+			// Skipped when nothing would read it — a feature that is merely absent must not cost
+			// an extra query.
+			if (this.policyEnforcementService.hasChecksFor('contentImport')) {
+				existingOwnerProjects =
+					await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(workflowIds);
 			}
 		}
+
+		const invalidIds = workflowIds.filter(
+			(id) => !existingWorkflowIds.has(id) && !isValidSourceWorkflowId(id),
+		);
+		if (invalidIds.length > 0) {
+			throw new UserError(`Invalid workflow ids: ${invalidIds.join(', ')}`);
+		}
+
+		const violations: WorkflowImportViolations[] = [];
+		const admitted: Array<{
+			workflow: IWorkflowWithVersionMetadata;
+			cleared: PolicyCleared<'contentImport'>;
+		}> = [];
 
 		for (const workflow of workflows) {
 			workflow.nodes.forEach((node) => {
@@ -123,20 +196,71 @@ export class ImportService {
 			if (hasInvalidCreds) await this.replaceInvalidCreds(workflow, projectId);
 			validateWorkflowStructure(workflow);
 
-			// Remove workflows from ActiveWorkflowManager BEFORE transaction to prevent orphaned trigger listeners
-			// Only remove if the workflow already exists in the database and is active
+			// Apply the same deprecated-node enforcement that the REST/public API
+			// endpoints use: treat unknown workflow IDs as creates, known IDs as
+			// updates (so a re-import of an existing workflow with the same
+			// deprecated nodes is allowed, but introducing new ones is not).
+			const existingNodes = workflow.id ? existingNodesByWorkflow.get(workflow.id) : undefined;
+			if (existingNodes) {
+				this.deprecatedNodesValidationService.validateOnUpdate(
+					workflow.nodes,
+					existingNodes,
+					workflow.id,
+				);
+			} else {
+				this.deprecatedNodesValidationService.validateOnCreate(workflow.nodes, workflow.id);
+			}
+
+			for (const warning of sanitizeNodeGroupDescriptions(workflow)) {
+				this.logger.warn(`Workflow "${workflow.name}": ${warning}`);
+			}
+
+			// Use the workflow's own project when it already has one — re-importing never moves it.
+			const policyProjectId = workflow.id
+				? (existingOwnerProjects.get(workflow.id)?.id ?? projectId)
+				: projectId;
+
+			let cleared: PolicyCleared<'contentImport'>;
+			try {
+				cleared = await this.policyEnforcementService.enforceContentImport(
+					{
+						workflow: { id: workflow.id ?? null, name: workflow.name, nodes: workflow.nodes },
+						projectId: policyProjectId,
+						transport: 'cli',
+					},
+					{ kind: 'system', reason: 'cli-import' },
+				);
+			} catch (error) {
+				// A blocked workflow is skipped, not fatal — the operator gets the rest of the batch.
+				// A check that broke is not scoped to one workflow, so it fails the whole import
+				// rather than silently skipping every workflow in turn.
+				if (!(error instanceof PolicyViolationError)) throw error;
+
+				violations.push({
+					workflowId: workflow.id ?? null,
+					name: workflow.name,
+					violations: error.violations,
+				});
+				continue;
+			}
+
+			admitted.push({ workflow, cleared });
+		}
+
+		// Nothing is deactivated until the whole batch is admitted: admission can abort the import,
+		// and a workflow stopped by then would stay stopped with nothing imported in its place.
+		// Still before the transaction, to prevent orphaned trigger listeners.
+		for (const { workflow } of admitted) {
 			if (workflow.id && activeVersionIdByWorkflow.has(workflow.id)) {
-				await this.activeWorkflowManager.remove(workflow.id);
+				await this.workflowService.deactivateWorkflow(user, workflow.id, { source: 'import' });
 			}
 		}
 
 		const insertedWorkflows: IWorkflowWithVersionMetadata[] = [];
 		const workflowsToActivate: Array<{ workflowId: string; versionId: string }> = [];
-		await dbManager.transaction(async (tx) => {
-			const workflowsNeedingPublishHistory: Array<{ workflowId: string; versionId: string }> = [];
-
+		await this.workflowRepository.runInTransaction({}, async (tx, ctx) => {
 			// Upsert all workflows
-			for (const workflow of workflows) {
+			for (const { workflow, cleared } of admitted) {
 				// Always generate a new versionId on import to ensure proper history ordering
 				workflow.versionId = uuid();
 
@@ -157,14 +281,13 @@ export class ImportService {
 				workflow.active = false;
 				workflow.activeVersionId = null;
 
-				const upsertResult = await tx.upsert(WorkflowEntity, workflow, ['id']);
-				const workflowId = upsertResult.identifiers.at(0)?.id as string;
+				// Each workflow carries its own clearance: one token per subject, so a batch cannot
+				// have one cleared workflow vouch for another.
+				const workflowId = await this.workflowRepository.upsertImportedContent(workflow, {
+					...ctx,
+					policyCleared: cleared,
+				});
 				insertedWorkflows.push({ ...workflow, id: workflowId }); // Collect inserted workflow with correct ID, for indexing later.
-
-				// Only add publish history if workflow was previously active
-				if (oldActiveVersionId) {
-					workflowsNeedingPublishHistory.push({ workflowId, versionId: oldActiveVersionId });
-				}
 
 				if (shouldActivate) {
 					workflowsToActivate.push({ workflowId, versionId: versionIdToActivate });
@@ -202,25 +325,21 @@ export class ImportService {
 					workflowId: workflow.id,
 					nodes: workflow.nodes,
 					connections: workflow.connections,
+					nodeGroups: workflow.nodeGroups,
 					authors: 'import',
+					settings: pickVersionedSettings(workflow.settings),
 					name: versionMetadata?.name ?? null,
 					description: versionMetadata?.description ?? null,
 				});
 			}
-
-			// Add publish history records for workflows that were deactivated
-			for (const { workflowId, versionId } of workflowsNeedingPublishHistory) {
-				await tx.insert(WorkflowPublishHistory, {
-					workflowId,
-					versionId,
-					event: 'deactivated',
-					userId: null,
-				});
-			}
 		});
 
-		for (const { workflowId, versionId } of workflowsToActivate) {
-			await this.activateWorkflow(workflowId, versionId);
+		const orderedWorkflowsToActivate = this.sortWorkflowsForActivation(
+			insertedWorkflows,
+			workflowsToActivate,
+		);
+		for (const { workflowId, versionId } of orderedWorkflowsToActivate) {
+			await this.activateWorkflow(workflowId, versionId, user);
 		}
 
 		// Directly update the index for the important workflows, since they don't generate
@@ -228,30 +347,45 @@ export class ImportService {
 		for (const workflow of insertedWorkflows) {
 			await this.workflowIndexService.updateIndexForDraft(workflow);
 		}
+
+		const imported = insertedWorkflows.map((workflow) => ({
+			workflowId: workflow.id,
+			timeSaved: summarizeTimeSaved(workflow),
+		}));
+
+		return { violations, imported };
 	}
 
-	private async activateWorkflow(workflowId: string, versionIdToActivate: string): Promise<void> {
-		let didActivate = false;
-		try {
-			await this.workflowRepository.update(
-				{ id: workflowId },
-				{ activeVersionId: versionIdToActivate },
+	private sortWorkflowsForActivation(
+		allImportedWorkflows: IWorkflowWithVersionMetadata[],
+		toActivate: Array<{ workflowId: string; versionId: string }>,
+	): Array<{ workflowId: string; versionId: string }> {
+		const nodesByWorkflowId = new Map(allImportedWorkflows.map((w) => [w.id, w.nodes]));
+		const { ordered, cyclic } = sortSubWorkflowsFirst(toActivate, ({ workflowId }) => ({
+			id: workflowId,
+			nodes: nodesByWorkflowId.get(workflowId) ?? [],
+		}));
+		if (cyclic.length > 0) {
+			this.logger.warn(
+				`Detected circular subworkflow references among workflows: [${cyclic.map((w) => w.workflowId).join(', ')}]. Activating them in original order.`,
 			);
-			await this.workflowRepository.updateActiveState(workflowId, true);
-			await this.activeWorkflowManager.add(workflowId, 'activate');
-			didActivate = true;
+		}
+		return ordered;
+	}
+
+	private async activateWorkflow(
+		workflowId: string,
+		versionIdToActivate: string,
+		user: User,
+	): Promise<void> {
+		try {
+			await this.workflowService.activateWorkflow(user, workflowId, {
+				versionId: versionIdToActivate,
+				source: 'import',
+			});
 		} catch (e) {
 			const error = ensureError(e);
-			this.logger.error(`Failed to activate workflow ${workflowId}`, { error });
-		} finally {
-			if (didActivate) {
-				await this.workflowPublishHistoryRepository.addRecord({
-					workflowId,
-					versionId: versionIdToActivate,
-					event: 'activated',
-					userId: null,
-				});
-			}
+			this.logger.error(`Failed to activate workflow ${workflowId}: ${error.message}`, { error });
 		}
 	}
 
@@ -351,7 +485,7 @@ export class ImportService {
 		for (const file of files) {
 			if (!file.endsWith('.jsonl')) continue;
 
-			const baseName = file.replace(/\.\d+\.jsonl$/, '.jsonl').replace('.jsonl', '');
+			const baseName = toArchiveBaseName(file);
 
 			// Exclude migrations from regular entity import
 			if (baseName === 'migrations') {
@@ -396,22 +530,22 @@ export class ImportService {
 		};
 	}
 
-	/**
-	 * Read and parse JSONL file content
-	 * @param filePath - Path to the JSONL file
-	 * @param customEncryptionKey - Optional custom encryption key
-	 * @returns Array of parsed entity objects
-	 */
-	async readEntityFile(
+	/** Rows of each encrypted line of an archive file, read one line at a time. */
+	async *readEntityBlocks(
 		filePath: string,
 		customEncryptionKey?: string,
-	): Promise<Array<Record<string, unknown>>> {
-		const content = await readFile(filePath, 'utf8');
-		const entities: Record<string, unknown>[] = [];
+	): AsyncGenerator<Array<Record<string, unknown>>> {
 		const entitySchema = z.record(z.string(), z.unknown());
+		const blocks = createInterface({
+			input: createReadStream(filePath, 'utf8'),
+			crlfDelay: Infinity,
+		});
 
-		for (const block of content.split('\n')) {
+		for await (const block of blocks) {
+			if (!block) continue;
+
 			const lines = (await this.cipher.decryptV2(block, customEncryptionKey)).split(/\r?\n/);
+			const entities: Array<Record<string, unknown>> = [];
 
 			for (let i = 0; i < lines.length; i++) {
 				const line = lines[i].trim();
@@ -430,8 +564,19 @@ export class ImportService {
 					);
 				}
 			}
-		}
 
+			yield entities;
+		}
+	}
+
+	async readEntityFile(
+		filePath: string,
+		customEncryptionKey?: string,
+	): Promise<Array<Record<string, unknown>>> {
+		const entities: Array<Record<string, unknown>> = [];
+		for await (const block of this.readEntityBlocks(filePath, customEncryptionKey)) {
+			entities.push(...block);
+		}
 		return entities;
 	}
 
@@ -598,19 +743,18 @@ export class ImportService {
 				this.logger.info(`   📋 Target table: ${tableName}`);
 
 				let entityCount = 0;
-				await Promise.all(
-					files.map(async (filePath) => {
-						this.logger.info(`   📁 Reading file: ${filePath}`);
+				for (const filePath of files) {
+					this.logger.info(`   📁 Reading file: ${filePath}`);
 
-						const entities: Array<Record<string, unknown>> = await this.readEntityFile(
-							filePath,
-							customEncryptionKey,
-						);
+					for await (const entities of this.readEntityBlocks(filePath, customEncryptionKey)) {
 						this.logger.info(`      Found ${entities.length} entities`);
 
 						await Promise.all(
 							entities.map(async (entity) => {
-								const normalizedEntity = this.normalizeEntityJsonColumns(entity, entityMetadata);
+								const normalizedEntity = this.normalizeEntityJsonColumns(
+									restoreBinaryColumns(entity, entityMetadata),
+									entityMetadata,
+								);
 								const columns = Object.keys(normalizedEntity);
 								const columnNames = columns.map(this.dataSource.driver.escape).join(', ');
 								const columnValues = columns.map((key) => `:${key}`).join(', ');
@@ -626,8 +770,8 @@ export class ImportService {
 						);
 
 						entityCount += entities.length;
-					}),
-				);
+					}
+				}
 
 				this.logger.info(`   ✅ Completed ${entityName}: ${entityCount} entities imported`);
 				totalEntitiesImported += entityCount;

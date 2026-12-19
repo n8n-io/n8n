@@ -1,4 +1,3 @@
-import { ApplicationError } from '@n8n/errors';
 import { parse as esprimaParse, Syntax } from 'esprima-next';
 import type { Node as SyntaxNode, ExpressionStatement } from 'esprima-next';
 import FormData from 'form-data';
@@ -7,7 +6,7 @@ import merge from 'lodash/merge';
 import path from 'path';
 
 import { ALPHABET } from './constants';
-import { ManualExecutionCancelledError } from './errors/execution-cancelled.error';
+import { UserError } from '@n8n/errors';
 import type { BinaryFileType, IDisplayOptions, INodeProperties, JsonObject } from './interfaces';
 import * as LoggerProxy from './logger-proxy';
 
@@ -49,6 +48,11 @@ export const isObjectEmpty = (obj: object | null | undefined): boolean => {
 
 export type Primitives = string | number | boolean | bigint | symbol | null | undefined;
 
+// Property keys that must never be copied onto a clone: assigning `__proto__`
+// reassigns the clone's prototype, and `constructor`/`prototype` can shadow
+// built-ins. Source data parsed from JSON can carry these as own properties.
+const reservedCopyKeys = new Set(['__proto__', 'constructor', 'prototype']);
+
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-argument */
 export const deepCopy = <T extends ((object | Date) & { toJSON?: () => string }) | Primitives>(
 	source: T,
@@ -81,7 +85,7 @@ export const deepCopy = <T extends ((object | Date) & { toJSON?: () => string })
 	const clone = Object.create(Object.getPrototypeOf({}));
 	hash.set(source, clone);
 	for (const i in source) {
-		if (hasOwnProp(i)) {
+		if (hasOwnProp(i) && !reservedCopyKeys.has(i)) {
 			clone[i] = deepCopy((source as any)[i], hash, path + `.${i}`);
 		}
 	}
@@ -175,7 +179,7 @@ export const jsonParse = <T>(jsonString: string, options?: JSONParseOptions<T>):
 			}
 			return options.fallbackValue;
 		} else if (options?.errorMessage) {
-			throw new ApplicationError(options.errorMessage);
+			throw new UserError(options.errorMessage);
 		}
 
 		throw error;
@@ -215,6 +219,7 @@ export const replaceCircularReferences = <T>(value: T, knownObjects = new WeakSe
 	knownObjects.add(value);
 	const copy = (Array.isArray(value) ? [] : {}) as T;
 	for (const key in value) {
+		if (reservedCopyKeys.has(key)) continue;
 		try {
 			copy[key] = replaceCircularReferences(value[key], knownObjects);
 		} catch (error: unknown) {
@@ -236,36 +241,20 @@ export const jsonStringify = (obj: unknown, options: JSONStringifyOptions = {}):
 	return JSON.stringify(options?.replaceCircularRefs ? replaceCircularReferences(obj) : obj);
 };
 
-export const sleep = async (ms: number): Promise<void> =>
-	await new Promise((resolve) => {
-		setTimeout(resolve, ms);
-	});
-
-export const sleepWithAbort = async (ms: number, abortSignal?: AbortSignal): Promise<void> =>
-	await new Promise((resolve, reject) => {
-		if (abortSignal?.aborted) {
-			reject(new ManualExecutionCancelledError(''));
-			return;
-		}
-
-		const timeout = setTimeout(resolve, ms);
-
-		const abortHandler = () => {
-			clearTimeout(timeout);
-			reject(new ManualExecutionCancelledError(''));
-		};
-
-		abortSignal?.addEventListener('abort', abortHandler, { once: true });
-	});
+// Kept only as a backwards-compat layer for community nodes — internal code
+// must import `sleep` from `@n8n/utils/sleep` (enforced by eslint rule
+// no-restricted-sleep-import).
+export { sleep } from '@n8n/utils/sleep';
 
 export function fileTypeFromMimeType(mimeType: string): BinaryFileType | undefined {
-	if (mimeType.startsWith('application/json')) return 'json';
-	if (mimeType.startsWith('text/html')) return 'html';
-	if (mimeType.startsWith('image/')) return 'image';
-	if (mimeType.startsWith('audio/')) return 'audio';
-	if (mimeType.startsWith('video/')) return 'video';
-	if (mimeType.startsWith('text/') || mimeType.startsWith('application/javascript')) return 'text';
-	if (mimeType.startsWith('application/pdf')) return 'pdf';
+	const essence = mimeType.split(';')[0].trim().toLowerCase();
+	if (essence === 'application/json') return 'json';
+	if (essence === 'text/html') return 'html';
+	if (essence.startsWith('image/')) return 'image';
+	if (essence.startsWith('audio/')) return 'audio';
+	if (essence.startsWith('video/')) return 'video';
+	if (essence.startsWith('text/') || essence === 'application/javascript') return 'text';
+	if (essence === 'application/pdf') return 'pdf';
 	return;
 }
 
@@ -365,11 +354,22 @@ export function hasKey<T extends PropertyKey>(value: unknown, key: T): value is 
 	return value !== null && typeof value === 'object' && value.hasOwnProperty(key);
 }
 
-const unsafeObjectProperties = new Set([
+/**
+ * Names rejected for static and literal member access by the expression
+ * transform, and for runtime-built keys by each engine's runtime sanitizer.
+ * Exported so other engine runtimes can be checked against it
+ * (test/expression-sanitize-parity.test.ts).
+ */
+export const unsafeObjectProperties: ReadonlySet<string> = new Set([
 	'__proto__',
 	'prototype',
 	'constructor',
 	'getPrototypeOf',
+	'setPrototypeOf',
+	'getOwnPropertyDescriptor',
+	'getOwnPropertyDescriptors',
+	'defineProperty',
+	'defineProperties',
 	'mainModule',
 	'binding',
 	'_linkedBinding',
@@ -380,6 +380,7 @@ const unsafeObjectProperties = new Set([
 	'__defineGetter__',
 	'__defineSetter__',
 	'caller',
+	'callee',
 	'arguments',
 	'getBuiltinModule',
 	'dlopen',
@@ -395,6 +396,35 @@ const unsafeObjectProperties = new Set([
  */
 export function isSafeObjectProperty(property: string) {
 	return !unsafeObjectProperties.has(property);
+}
+
+/**
+ * Checks if a value can be used as an own key of a plain object: it has to be a string,
+ * and not a name that resolves to an inherited member.
+ *
+ * Use this where the key comes from data rather than from code — a node name, or a
+ * connection field in a stored workflow. `isSafeObjectProperty` is declared
+ * `(property: string)` but only tests the name, so a value that is not a string at
+ * runtime passes it and is then coerced by the bracket access that follows:
+ * `obj[['__proto__']]` writes to `obj['__proto__']`.
+ *
+ * It is a separate function on purpose. `isSafeObjectProperty` is also called with keys
+ * that are legitimately not strings, such as the numeric literal in `items[0]` while an
+ * expression is sanitised, so it cannot require a string itself.
+ */
+export function isUsableObjectKey(value: unknown): value is string {
+	return typeof value === 'string' && isSafeObjectProperty(value);
+}
+
+// eslint-disable-next-line n8n-local-rules/no-dynamic-regexp -- static pattern
+const unsafeObjectPropertyTokenPattern = new RegExp(
+	`\\b(?:${[...unsafeObjectProperties]
+		.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+		.join('|')})\\b`,
+);
+
+export function containsUnsafeObjectPropertyToken(input: string) {
+	return unsafeObjectPropertyTokenPattern.test(input);
 }
 
 /**
@@ -418,112 +448,6 @@ export function sanitizeXmlName(name: string) {
 	if (DANGEROUS_XML_NAMES.has(name)) return `sanitized_${name}`;
 
 	return name;
-}
-
-type NormalizedAllowedDomains = {
-	exact: Set<string>;
-	wildcards: string[];
-};
-
-const ALLOWED_DOMAINS_CACHE_LIMIT = 128;
-const normalizedAllowedDomainsCache = new Map<string, NormalizedAllowedDomains>();
-
-function stripTrailingDot(value: string) {
-	return value.endsWith('.') ? value.slice(0, -1) : value;
-}
-
-function getNormalizedAllowedDomains(allowedDomains: string) {
-	const cached = normalizedAllowedDomainsCache.get(allowedDomains);
-	if (cached) return cached;
-
-	const normalized: NormalizedAllowedDomains = {
-		exact: new Set(),
-		wildcards: [],
-	};
-	for (const rawDomain of allowedDomains.split(',')) {
-		const domain = stripTrailingDot(rawDomain.trim().toLowerCase());
-		if (!domain) continue;
-
-		if (domain.startsWith('*.')) {
-			normalized.wildcards.push(domain.substring(2));
-		} else {
-			normalized.exact.add(domain);
-		}
-	}
-
-	if (normalizedAllowedDomainsCache.size >= ALLOWED_DOMAINS_CACHE_LIMIT) {
-		const oldestKey = normalizedAllowedDomainsCache.keys().next().value;
-		if (oldestKey !== undefined) normalizedAllowedDomainsCache.delete(oldestKey);
-	}
-
-	normalizedAllowedDomainsCache.set(allowedDomains, normalized);
-	return normalized;
-}
-
-export function isDomainAllowed(
-	urlString: string,
-	options: {
-		allowedDomains: string;
-	},
-): boolean {
-	if (!options.allowedDomains || options.allowedDomains.trim() === '') {
-		return true; // If no restrictions are set, allow all domains
-	}
-
-	try {
-		const url = new URL(urlString);
-
-		// Normalize hostname: lowercase and remove trailing dot
-		const hostname = stripTrailingDot(url.hostname.toLowerCase());
-
-		// Reject empty hostnames
-		if (!hostname) {
-			return false;
-		}
-
-		const allowedDomainsList = getNormalizedAllowedDomains(options.allowedDomains);
-
-		if (allowedDomainsList.exact.has(hostname)) {
-			return true;
-		}
-
-		for (const domainSuffix of allowedDomainsList.wildcards) {
-			// Ensure the suffix itself is valid
-			if (!domainSuffix) continue;
-
-			// Wildcard matches only subdomains, not the base domain itself
-			// *.example.com matches sub.example.com but NOT example.com
-			if (hostname.endsWith('.' + domainSuffix)) {
-				return true;
-			}
-		}
-
-		return false;
-	} catch (error) {
-		// If URL parsing fails, deny access to be safe
-		return false;
-	}
-}
-
-/**
- * Extracts the allow-listed domains configured on a credential via the
- * `allowedHttpRequestDomains` + `allowedDomains` properties.
- *
- * Returns the comma-separated allow-list string when the credential is in
- * 'domains' mode with a non-empty list, otherwise `undefined`. Callers that
- * need to reject 'none' mode or an empty 'domains' list must handle that
- * explicitly.
- */
-export function getCredentialAllowedDomains(
-	credentialData: Record<string, unknown> | undefined,
-): string | undefined {
-	if (!credentialData || credentialData.allowedHttpRequestDomains !== 'domains') {
-		return undefined;
-	}
-	const allowedDomains = credentialData.allowedDomains;
-	if (typeof allowedDomains !== 'string') return undefined;
-	const trimmed = allowedDomains.trim();
-	return trimmed === '' ? undefined : trimmed;
 }
 
 const COMMUNITY_PACKAGE_NAME_REGEX = /^(?!@n8n\/)(@[\w.-]+\/)?n8n-nodes-(?!base\b)\b\w+/g;

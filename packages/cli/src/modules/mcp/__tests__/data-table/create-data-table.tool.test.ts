@@ -1,8 +1,7 @@
-import { createCreateDataTableTool } from '../../tools/data-table';
-
-import type { DataTableUserOperations } from '@/modules/data-table/data-table-proxy.service';
+import type { DataTableUserOperations } from '@n8n/backend-module-data-table';
 
 import { createTelemetry, user } from './test-utils';
+import { createCreateDataTableTool } from '../../tools/data-table';
 
 const createMocks = (overrides?: {
 	createdTable?: { id: string; name: string; projectId: string };
@@ -18,9 +17,9 @@ const createMocks = (overrides?: {
 
 	const dataTableOps = {
 		createDataTable: overrides?.error
-			? jest.fn().mockRejectedValue(overrides.error)
-			: jest.fn().mockResolvedValue(createdTable),
-		getColumns: jest.fn().mockResolvedValue(columns),
+			? vi.fn().mockRejectedValue(overrides.error)
+			: vi.fn().mockResolvedValue(createdTable),
+		getColumns: vi.fn().mockResolvedValue(columns),
 	} as unknown as DataTableUserOperations;
 
 	const telemetry = createTelemetry();
@@ -85,7 +84,8 @@ describe('create_data_table MCP tool', () => {
 		});
 
 		expect(result.isError).toBe(true);
-		expect(result.structuredContent).toEqual({ error: 'Duplicate name' });
+		expect(result.structuredContent).toBeUndefined();
+		expect(result.content).toEqual([{ type: 'text', text: 'Duplicate name' }]);
 	});
 
 	test('tracks telemetry on success', async () => {

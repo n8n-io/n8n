@@ -1,40 +1,52 @@
+import type { Mock } from 'vitest';
+import { ModuleRegistry } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
+import { WorkflowsConfig } from '@n8n/config';
 import { User } from '@n8n/db';
+import { Container } from '@n8n/di';
+import type { MockProxy } from 'vitest-mock-extended';
 import {
 	CHAT_TRIGGER_NODE_TYPE,
+	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 	FORM_TRIGGER_NODE_TYPE,
 	MANUAL_TRIGGER_NODE_TYPE,
+	SCHEDULE_TRIGGER_NODE_TYPE,
 	WEBHOOK_NODE_TYPE,
 	type INode,
 	type IWorkflowExecutionDataProcess,
 } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 
-import { createWorkflow } from './mock.utils';
+import { createWorkflow, createWorkflowHistoryVersion } from './mock.utils';
 import { WorkflowAccessError } from '../mcp.errors';
 import { createExecuteWorkflowTool, executeWorkflow } from '../tools/execute-workflow.tool';
 
 import { McpService } from '@/modules/mcp/mcp.service';
-import { Telemetry } from '@/telemetry';
 import { WorkflowRunner } from '@/workflow-runner';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
+import { WorkflowPublishedDataService, TelemetryProxy } from '@n8n/backend-services';
 
 describe('execute-workflow MCP tool', () => {
 	const user = Object.assign(new User(), { id: 'user-1' });
 	let workflowFinderService: WorkflowFinderService;
 	let workflowRunner: WorkflowRunner;
-	let telemetry: Telemetry;
+	let telemetry: TelemetryProxy;
 	let mcpService: McpService;
+	let workflowsConfig: WorkflowsConfig;
+	let workflowPublishedDataService: MockProxy<WorkflowPublishedDataService>;
 
 	beforeEach(() => {
 		workflowFinderService = mockInstance(WorkflowFinderService);
 		workflowRunner = mockInstance(WorkflowRunner);
-		telemetry = mockInstance(Telemetry, {
-			track: jest.fn(),
+		telemetry = mockInstance(TelemetryProxy, {
+			track: vi.fn(),
 		});
 		mcpService = mockInstance(McpService, {
 			isQueueMode: false,
 		});
+		workflowPublishedDataService = mockInstance(WorkflowPublishedDataService);
+		workflowsConfig = Container.get(WorkflowsConfig);
+		workflowsConfig.useWorkflowPublicationService = false;
 	});
 
 	describe('smoke tests', () => {
@@ -45,15 +57,31 @@ describe('execute-workflow MCP tool', () => {
 				workflowRunner,
 				telemetry,
 				mcpService,
+				workflowsConfig,
+				workflowPublishedDataService,
 			);
 
 			expect(tool.name).toBe('execute_workflow');
 			expect(tool.config).toBeDefined();
 			expect(typeof tool.config.description).toBe('string');
-			expect(tool.config.description).toBe(
-				'Execute a workflow by ID. Returns the execution ID immediately without waiting for completion. Before executing always ensure you know the input schema by first using the get_workflow_details tool and consulting workflow description',
+			expect(tool.config.description).toContain(
+				'Execute a workflow by ID. Returns the execution ID immediately without waiting for completion.',
 			);
+			expect(tool.config.description).toContain("detailLevel 'execution'");
 			expect(tool.config.inputSchema).toBeDefined();
+			expect(tool.config.inputSchema?.executionMode.safeParse(undefined).success).toBe(false);
+			expect(tool.config.inputSchema?.triggerNodeName.safeParse(undefined).success).toBe(true);
+			expect(tool.config.inputSchema?.inputs.safeParse({ chatInput: 'hi' }).success).toBe(true);
+			expect(tool.config.inputSchema?.inputs.safeParse({ type: 'chat' }).success).toBe(false);
+			expect(
+				tool.config.inputSchema?.inputs.safeParse({ type: 'chat', chatInput: 'hi' }).success,
+			).toBe(false);
+			expect(
+				tool.config.inputSchema?.inputs.safeParse({
+					chatInput: 'hi',
+					webhookData: { body: { x: 1 } },
+				}).success,
+			).toBe(false);
 			expect(tool.config.outputSchema).toBeDefined();
 			expect(typeof tool.handler).toBe('function');
 		});
@@ -62,7 +90,7 @@ describe('execute-workflow MCP tool', () => {
 	describe('handler tests', () => {
 		describe('workflow validation', () => {
 			test('propagates errors from getMcpWorkflow', async () => {
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(null);
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(null);
 
 				await expect(
 					executeWorkflow(
@@ -70,8 +98,11 @@ describe('execute-workflow MCP tool', () => {
 						workflowFinderService,
 						workflowRunner,
 						mcpService,
+						workflowsConfig,
+						workflowPublishedDataService,
 						'any-workflow',
 						undefined,
+						'production',
 					),
 				).rejects.toThrow(WorkflowAccessError);
 			});
@@ -81,7 +112,7 @@ describe('execute-workflow MCP tool', () => {
 					activeVersionId: null,
 					settings: { availableInMCP: true },
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
 
 				await expect(
 					executeWorkflow(
@@ -89,6 +120,8 @@ describe('execute-workflow MCP tool', () => {
 						workflowFinderService,
 						workflowRunner,
 						mcpService,
+						workflowsConfig,
+						workflowPublishedDataService,
 						'unpublished-workflow',
 						undefined,
 						'production',
@@ -102,15 +135,28 @@ describe('execute-workflow MCP tool', () => {
 				const workflow = createWorkflow({
 					activeVersionId: null,
 					settings: { availableInMCP: true },
+					nodes: [
+						{
+							id: 'node-1',
+							name: 'Manual',
+							type: MANUAL_TRIGGER_NODE_TYPE,
+							typeVersion: 1,
+							position: [0, 0],
+							disabled: false,
+							parameters: {},
+						} as INode,
+					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
-				(workflowRunner.run as jest.Mock).mockResolvedValue('execution-id');
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('execution-id');
 
 				const result = await executeWorkflow(
 					user,
 					workflowFinderService,
 					workflowRunner,
 					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 					'unpublished-workflow',
 					undefined,
 					'manual',
@@ -118,6 +164,12 @@ describe('execute-workflow MCP tool', () => {
 
 				expect(result.status).toBe('started');
 				expect(result.executionId).toBe('execution-id');
+				expect(workflowFinderService.findWorkflowForUser).toHaveBeenCalledWith(
+					'unpublished-workflow',
+					user,
+					['workflow:execute'],
+					{ includeActiveVersion: true, publishHistory: 'none' },
+				);
 			});
 
 			test('allows manual mode for workflows with only manual trigger', async () => {
@@ -136,14 +188,16 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
-				(workflowRunner.run as jest.Mock).mockResolvedValue('execution-id');
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('execution-id');
 
 				const result = await executeWorkflow(
 					user,
 					workflowFinderService,
 					workflowRunner,
 					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 					'manual-trigger-workflow',
 					undefined,
 					'manual',
@@ -180,20 +234,23 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
-				(workflowRunner.run as jest.Mock).mockResolvedValue('execution-id');
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('execution-id');
 
 				await executeWorkflow(
 					user,
 					workflowFinderService,
 					workflowRunner,
 					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 					'manual-workflow-with-pindata',
-					{ type: 'webhook', webhookData: { method: 'POST', body: { test: 'input' } } },
+					{ webhookData: { method: 'POST', body: { test: 'input' } } },
 					'manual',
+					'WebhookNode',
 				);
 
-				const runCall = (workflowRunner.run as jest.Mock).mock
+				const runCall = (workflowRunner.run as Mock).mock
 					.calls[0][0] as IWorkflowExecutionDataProcess;
 
 				expect(runCall.pinData).toMatchObject({
@@ -223,20 +280,23 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
-				(workflowRunner.run as jest.Mock).mockResolvedValue('execution-id');
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('execution-id');
 
 				await executeWorkflow(
 					user,
 					workflowFinderService,
 					workflowRunner,
 					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 					'production-workflow-with-pindata',
-					undefined,
+					{ webhookData: { method: 'POST', body: {} } },
 					'production',
+					'WebhookNode',
 				);
 
-				const runCall = (workflowRunner.run as jest.Mock).mock
+				const runCall = (workflowRunner.run as Mock).mock
 					.calls[0][0] as IWorkflowExecutionDataProcess;
 
 				expect(runCall.pinData).toMatchObject({
@@ -260,7 +320,7 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
 
 				await expect(
 					executeWorkflow(
@@ -268,8 +328,11 @@ describe('execute-workflow MCP tool', () => {
 						workflowFinderService,
 						workflowRunner,
 						mcpService,
+						workflowsConfig,
+						workflowPublishedDataService,
 						'unsupported-trigger',
 						undefined,
+						'production',
 					),
 				).rejects.toThrow(WorkflowAccessError);
 
@@ -279,10 +342,51 @@ describe('execute-workflow MCP tool', () => {
 						workflowFinderService,
 						workflowRunner,
 						mcpService,
+						workflowsConfig,
+						workflowPublishedDataService,
 						'unsupported-trigger',
 						undefined,
+						'production',
 					),
-				).rejects.toThrow(/Only workflows with the following trigger nodes can be executed/);
+				).rejects.toThrow(/no trigger that can be executed in production mode/);
+			});
+
+			test('names the supported trigger types when inputs are passed and no trigger is eligible', async () => {
+				const workflow = createWorkflow({
+					activeVersionId: uuid(),
+					nodes: [
+						{
+							id: 'node-1',
+							name: 'Error Trigger',
+							type: 'n8n-nodes-base.errorTrigger',
+							typeVersion: 1,
+							position: [0, 0],
+							disabled: false,
+							parameters: {},
+						} as INode,
+					],
+				});
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+
+				// Without the eligibility check inside the guard this reports
+				// "Available triggers: none.", which the caller cannot act on.
+				await expect(
+					executeWorkflow(
+						user,
+						workflowFinderService,
+						workflowRunner,
+						mcpService,
+						workflowsConfig,
+						workflowPublishedDataService,
+						'unsupported-trigger',
+						{ webhookData: { method: 'POST', body: { hello: 'world' } } },
+						'production',
+					),
+				).rejects.toMatchObject({
+					reason: 'unsupported_trigger',
+					message: expect.stringContaining('no trigger that can be executed in production mode'),
+				});
+				expect(workflowRunner.run).not.toHaveBeenCalled();
 			});
 
 			test('throws error with correct reason when workflow has unsupported trigger', async () => {
@@ -300,7 +404,7 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
 
 				await expect(
 					executeWorkflow(
@@ -308,8 +412,11 @@ describe('execute-workflow MCP tool', () => {
 						workflowFinderService,
 						workflowRunner,
 						mcpService,
+						workflowsConfig,
+						workflowPublishedDataService,
 						'unsupported-trigger',
 						undefined,
+						'production',
 					),
 				).rejects.toMatchObject({
 					reason: 'unsupported_trigger',
@@ -331,7 +438,7 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
 
 				await expect(
 					executeWorkflow(
@@ -339,8 +446,11 @@ describe('execute-workflow MCP tool', () => {
 						workflowFinderService,
 						workflowRunner,
 						mcpService,
+						workflowsConfig,
+						workflowPublishedDataService,
 						'disabled-trigger',
 						undefined,
+						'production',
 					),
 				).rejects.toThrow(WorkflowAccessError);
 			});
@@ -362,17 +472,18 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
-				(workflowRunner.run as jest.Mock).mockResolvedValue('exec-123');
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-123');
 
 				const result = await executeWorkflow(
 					user,
 					workflowFinderService,
 					workflowRunner,
 					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 					'webhook-workflow',
 					{
-						type: 'webhook',
 						webhookData: {
 							method: 'POST',
 							headers: { 'content-type': 'application/json' },
@@ -380,6 +491,8 @@ describe('execute-workflow MCP tool', () => {
 							body: { message: 'test' },
 						},
 					},
+					'production',
+					'WebhookNode',
 				);
 
 				expect(result).toMatchObject({
@@ -388,9 +501,12 @@ describe('execute-workflow MCP tool', () => {
 				});
 
 				// Verify the runner was called with correct pin data
-				const runCall = (workflowRunner.run as jest.Mock).mock
+				const runCall = (workflowRunner.run as Mock).mock
 					.calls[0][0] as IWorkflowExecutionDataProcess;
 				expect(runCall.startNodes).toEqual([{ name: 'WebhookNode', sourceData: null }]);
+				// The MCP caller started the run, not an HTTP request.
+				expect(runCall.executionMode).toBe('webhook');
+				expect(runCall.triggerUserId).toBe('user-1');
 				expect(runCall.pinData).toMatchObject({
 					WebhookNode: [
 						{
@@ -419,25 +535,28 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
-				(workflowRunner.run as jest.Mock).mockResolvedValue('exec-456');
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-456');
 
 				await executeWorkflow(
 					user,
 					workflowFinderService,
 					workflowRunner,
 					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 					'webhook-workflow',
 					{
-						type: 'webhook',
 						webhookData: {
 							method: 'GET',
 							query: { id: '123' },
 						},
 					},
+					'production',
+					'WebhookNode',
 				);
 
-				const runCall = (workflowRunner.run as jest.Mock).mock
+				const runCall = (workflowRunner.run as Mock).mock
 					.calls[0][0] as IWorkflowExecutionDataProcess;
 				expect(runCall.pinData).toMatchObject({
 					WebhookNode: [
@@ -450,6 +569,71 @@ describe('execute-workflow MCP tool', () => {
 						},
 					],
 				});
+			});
+		});
+
+		describe('engine of the run', () => {
+			const webhookNode = {
+				id: 'node-1',
+				name: 'WebhookNode',
+				type: WEBHOOK_NODE_TYPE,
+				typeVersion: 1,
+				position: [0, 0],
+				disabled: false,
+				parameters: {},
+			} as INode;
+
+			const runEngine = async (executionMode: 'production' | 'manual') => {
+				const workflow = createWorkflow({
+					activeVersionId: uuid(),
+					nodes: [webhookNode],
+					settings: { availableInMCP: true, engineType: 'v2' },
+					activeVersion: createWorkflowHistoryVersion({
+						workflowId: 'wf-1',
+						versionId: 'published',
+						nodes: [webhookNode],
+						settings: { engineType: 'v1' },
+					}),
+				});
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-123');
+
+				await executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'wf-1',
+					{ webhookData: { method: 'GET' } },
+					executionMode,
+					'WebhookNode',
+				);
+
+				const runCall = (workflowRunner.run as Mock).mock
+					.calls[0][0] as IWorkflowExecutionDataProcess;
+				return runCall.workflowData.settings?.engineType;
+			};
+
+			test('runs production on the engine of the published version with the engine-v2 module', async () => {
+				vi.spyOn(Container.get(ModuleRegistry), 'eligibleModules', 'get').mockReturnValue([
+					'engine-v2',
+				]);
+
+				expect(await runEngine('production')).toBe('v1');
+			});
+
+			test('runs a manual execution on the draft engine', async () => {
+				vi.spyOn(Container.get(ModuleRegistry), 'eligibleModules', 'get').mockReturnValue([
+					'engine-v2',
+				]);
+
+				expect(await runEngine('manual')).toBe('v2');
+			});
+
+			test('runs production on the draft engine without the engine-v2 module, as before', async () => {
+				expect(await runEngine('production')).toBe('v2');
 			});
 		});
 
@@ -469,19 +653,22 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
-				(workflowRunner.run as jest.Mock).mockResolvedValue('exec-789');
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-789');
 
 				const result = await executeWorkflow(
 					user,
 					workflowFinderService,
 					workflowRunner,
 					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 					'chat-workflow',
 					{
-						type: 'chat',
 						chatInput: 'Hello, how can I help?',
 					},
+					'production',
+					'ChatNode',
 				);
 
 				expect(result).toMatchObject({
@@ -489,14 +676,14 @@ describe('execute-workflow MCP tool', () => {
 					executionId: 'exec-789',
 				});
 
-				const runCall = (workflowRunner.run as jest.Mock).mock
+				const runCall = (workflowRunner.run as Mock).mock
 					.calls[0][0] as IWorkflowExecutionDataProcess;
 				expect(runCall.executionMode).toBe('chat');
 				expect(runCall.pinData).toMatchObject({
 					ChatNode: [
 						{
 							json: {
-								sessionId: expect.stringMatching(/^mcp-session-\d+$/),
+								sessionId: expect.stringMatching(/^mcp-session-[0-9a-f-]{36}$/),
 								action: 'sendMessage',
 								chatInput: 'Hello, how can I help?',
 							},
@@ -522,23 +709,26 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
-				(workflowRunner.run as jest.Mock).mockResolvedValue('exec-101');
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-101');
 
 				const result = await executeWorkflow(
 					user,
 					workflowFinderService,
 					workflowRunner,
 					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 					'form-workflow',
 					{
-						type: 'form',
 						formData: {
 							name: 'John Doe',
 							email: 'john@example.com',
 							age: 30,
 						},
 					},
+					'production',
+					'FormNode',
 				);
 
 				expect(result).toMatchObject({
@@ -546,7 +736,7 @@ describe('execute-workflow MCP tool', () => {
 					executionId: 'exec-101',
 				});
 
-				const runCall = (workflowRunner.run as jest.Mock).mock
+				const runCall = (workflowRunner.run as Mock).mock
 					.calls[0][0] as IWorkflowExecutionDataProcess;
 				expect(runCall.executionMode).toBe('trigger');
 				expect(runCall.pinData).toMatchObject({
@@ -562,6 +752,161 @@ describe('execute-workflow MCP tool', () => {
 						},
 					],
 				});
+			});
+		});
+
+		describe('"When Executed by Another Workflow" trigger execution', () => {
+			const subWorkflowTrigger = {
+				id: 'node-1',
+				name: 'SubWorkflowTrigger',
+				type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+				typeVersion: 1.1,
+				position: [0, 0],
+				disabled: false,
+				parameters: {
+					inputSource: 'workflowInputs',
+					workflowInputs: { values: [{ name: 'customerId', type: 'number' }] },
+				},
+			} as INode;
+
+			const runSubWorkflow = async ({
+				nodes = [subWorkflowTrigger],
+				inputs,
+				executionMode = 'production',
+				triggerNodeName = subWorkflowTrigger.name,
+				pinData,
+			}: {
+				nodes?: INode[];
+				inputs?: Parameters<typeof executeWorkflow>[7];
+				executionMode?: 'manual' | 'production';
+				triggerNodeName?: string | null;
+				pinData?: IWorkflowExecutionDataProcess['pinData'];
+			}) => {
+				const workflow = createWorkflow({
+					activeVersionId: executionMode === 'production' ? uuid() : null,
+					settings: { availableInMCP: true },
+					nodes,
+					pinData,
+				});
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-sub');
+				await executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'sub-workflow',
+					inputs,
+					executionMode,
+					triggerNodeName ?? undefined,
+				);
+				return (workflowRunner.run as Mock).mock.calls[0][0] as IWorkflowExecutionDataProcess;
+			};
+
+			const triggerWith = (parameters: INode['parameters']) => ({
+				...subWorkflowTrigger,
+				parameters,
+			});
+
+			test('runs in production with the trigger execution mode and pins the inputs', async () => {
+				const runCall = await runSubWorkflow({ inputs: { workflowInputs: { customerId: 42 } } });
+
+				expect(runCall.executionMode).toBe('trigger');
+				expect(runCall.pinData).toEqual({ SubWorkflowTrigger: [{ json: { customerId: 42 } }] });
+			});
+
+			test('pins the declared fields, sets omitted ones to null and drops the rest', async () => {
+				const trigger = triggerWith({
+					inputSource: 'workflowInputs',
+					workflowInputs: { values: [{ name: 'customerId', type: 'number' }, { name: 'email' }] },
+				});
+
+				const runCall = await runSubWorkflow({
+					nodes: [trigger],
+					inputs: { workflowInputs: { customerId: 42, extra: 'x' } },
+				});
+
+				expect(runCall.pinData?.SubWorkflowTrigger).toEqual([
+					{ json: { customerId: 42, email: null } },
+				]);
+			});
+
+			test('pins an empty item when the trigger declares no fields', async () => {
+				const runCall = await runSubWorkflow({
+					nodes: [triggerWith({ inputSource: 'workflowInputs' })],
+					inputs: { workflowInputs: { extra: 'x' } },
+				});
+
+				expect(runCall.pinData?.SubWorkflowTrigger).toEqual([{ json: {} }]);
+			});
+
+			test('pins every input when the trigger accepts all data', async () => {
+				const runCall = await runSubWorkflow({
+					nodes: [triggerWith({ inputSource: 'passthrough' })],
+					inputs: { workflowInputs: { anything: 'goes', count: 2 } },
+				});
+
+				expect(runCall.pinData?.SubWorkflowTrigger).toEqual([
+					{ json: { anything: 'goes', count: 2 } },
+				]);
+			});
+
+			test('converts inputs to the declared field types', async () => {
+				const runCall = await runSubWorkflow({ inputs: { workflowInputs: { customerId: '99' } } });
+
+				expect(runCall.pinData?.SubWorkflowTrigger).toEqual([{ json: { customerId: 99 } }]);
+			});
+
+			test('replaces an editor pin on the trigger with the inputs in manual mode', async () => {
+				const runCall = await runSubWorkflow({
+					executionMode: 'manual',
+					inputs: { workflowInputs: { customerId: 42 } },
+					pinData: {
+						SubWorkflowTrigger: [{ json: { customerId: 1 } }],
+						OtherNode: [{ json: { pinned: 'data' } }],
+					},
+				});
+
+				expect(runCall.executionMode).toBe('manual');
+				expect(runCall.pinData).toEqual({
+					OtherNode: [{ json: { pinned: 'data' } }],
+					SubWorkflowTrigger: [{ json: { customerId: 42 } }],
+				});
+			});
+
+			test('rejects inputs that do not match the declared field types', async () => {
+				await expect(
+					runSubWorkflow({ inputs: { workflowInputs: { customerId: 'not a number' } } }),
+				).rejects.toThrow('inputs do not match its declared fields. customerId:');
+				expect(workflowRunner.run).not.toHaveBeenCalled();
+			});
+
+			test('rejects the trigger when inputs are omitted', async () => {
+				await expect(runSubWorkflow({})).rejects.toThrow(
+					'requires inputs matching { workflowInputs: { FIELD_NAME: VALUE } }',
+				);
+				expect(workflowRunner.run).not.toHaveBeenCalled();
+			});
+
+			test('still runs the manual trigger next to it when triggerNodeName is omitted', async () => {
+				const manualTrigger = {
+					...subWorkflowTrigger,
+					id: 'node-2',
+					name: 'ManualTrigger',
+					type: MANUAL_TRIGGER_NODE_TYPE,
+					typeVersion: 1,
+					parameters: {},
+				};
+
+				const runCall = await runSubWorkflow({
+					nodes: [subWorkflowTrigger, manualTrigger],
+					executionMode: 'manual',
+					triggerNodeName: null,
+				});
+
+				expect(runCall.startNodes).toEqual([{ name: 'ManualTrigger', sourceData: null }]);
 			});
 		});
 
@@ -581,16 +926,20 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
-				(workflowRunner.run as jest.Mock).mockResolvedValue('exec-success');
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-success');
 
 				const result = await executeWorkflow(
 					user,
 					workflowFinderService,
 					workflowRunner,
 					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 					'success-workflow',
-					undefined,
+					{ webhookData: { method: 'POST', body: {} } },
+					'production',
+					'WebhookNode',
 				);
 
 				expect(result).toMatchObject({
@@ -602,7 +951,7 @@ describe('execute-workflow MCP tool', () => {
 		});
 
 		describe('workflow with no inputs', () => {
-			test('executes workflow without any inputs', async () => {
+			test('rejects webhook execution when inputs are omitted', async () => {
 				const workflow = createWorkflow({
 					activeVersionId: uuid(),
 					nodes: [
@@ -617,31 +966,99 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
-				(workflowRunner.run as jest.Mock).mockResolvedValue('exec-no-inputs');
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+
+				await expect(
+					executeWorkflow(
+						user,
+						workflowFinderService,
+						workflowRunner,
+						mcpService,
+						workflowsConfig,
+						workflowPublishedDataService,
+						'no-inputs-workflow',
+						undefined,
+						'production',
+					),
+				).rejects.toMatchObject({
+					reason: 'invalid_inputs',
+					message: expect.stringContaining('Provide triggerNodeName and inputs'),
+				});
+				expect(workflowRunner.run).not.toHaveBeenCalled();
+			});
+
+			test('executes a schedule workflow without inputs or triggerNodeName', async () => {
+				const workflow = createWorkflow({
+					activeVersionId: uuid(),
+					nodes: [
+						{
+							id: 'node-1',
+							name: 'Schedule Trigger',
+							type: SCHEDULE_TRIGGER_NODE_TYPE,
+							typeVersion: 1,
+							position: [0, 0],
+							disabled: false,
+							parameters: {},
+						} as INode,
+					],
+				});
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-schedule');
+
+				const result = await executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'schedule-workflow',
+					undefined,
+					'production',
+				);
+
+				expect(result.status).toBe('started');
+				const runCall = (workflowRunner.run as Mock).mock
+					.calls[0][0] as IWorkflowExecutionDataProcess;
+				expect(runCall.startNodes).toEqual([{ name: 'Schedule Trigger', sourceData: null }]);
+				expect(runCall.pinData).toHaveProperty('Schedule Trigger');
+			});
+
+			test('builds schedule pin data in the workflow timezone', async () => {
+				const workflow = createWorkflow({
+					nodes: [
+						{
+							id: 'node-1',
+							name: 'Schedule Trigger',
+							type: SCHEDULE_TRIGGER_NODE_TYPE,
+							typeVersion: 1,
+							position: [0, 0],
+							disabled: false,
+							parameters: {},
+						} as INode,
+					],
+					settings: { availableInMCP: true, timezone: 'Asia/Tokyo' },
+				});
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-schedule-tz');
 
 				await executeWorkflow(
 					user,
 					workflowFinderService,
 					workflowRunner,
 					mcpService,
-					'no-inputs-workflow',
+					workflowsConfig,
+					workflowPublishedDataService,
+					'schedule-workflow',
 					undefined,
+					'manual',
 				);
 
-				const runCall = (workflowRunner.run as jest.Mock).mock
+				const runCall = (workflowRunner.run as Mock).mock
 					.calls[0][0] as IWorkflowExecutionDataProcess;
-				expect(runCall.pinData).toMatchObject({
-					WebhookNode: [
-						{
-							json: {
-								headers: {},
-								query: {},
-								body: {},
-							},
-						},
-					],
-				});
+				expect(runCall.pinData?.['Schedule Trigger']?.[0]?.json.Timezone).toMatch(
+					/^Asia\/Tokyo \(UTC\+09:00\)$/,
+				);
 			});
 		});
 
@@ -661,8 +1078,8 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
-				(workflowRunner.run as jest.Mock).mockResolvedValue('exec-telemetry');
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-telemetry');
 
 				const tool = createExecuteWorkflowTool(
 					user,
@@ -670,6 +1087,8 @@ describe('execute-workflow MCP tool', () => {
 					workflowRunner,
 					telemetry,
 					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 				);
 
 				// Call through the tool handler to test telemetry
@@ -677,7 +1096,8 @@ describe('execute-workflow MCP tool', () => {
 					{
 						workflowId: 'telemetry-workflow',
 						executionMode: 'production',
-						inputs: { type: 'chat', chatInput: 'test' },
+						triggerNodeName: 'WebhookNode',
+						inputs: { webhookData: { method: 'POST', body: { hello: 'world' } } },
 					},
 					{} as any,
 				);
@@ -690,7 +1110,11 @@ describe('execute-workflow MCP tool', () => {
 						parameters: {
 							workflowId: 'telemetry-workflow',
 							executionMode: 'production',
-							inputs: { type: 'chat', parameter_count: 1 },
+							inputs: {
+								type: 'webhook',
+								parameter_count: 1,
+								triggerNodeName: 'WebhookNode',
+							},
 						},
 						results: {
 							success: true,
@@ -703,8 +1127,23 @@ describe('execute-workflow MCP tool', () => {
 				);
 			});
 
-			test('tracks failed execution when workflow not found', async () => {
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(null);
+			test('tracks the field count of sub-workflow inputs', async () => {
+				const workflow = createWorkflow({
+					activeVersionId: uuid(),
+					nodes: [
+						{
+							id: 'node-1',
+							name: 'SubWorkflowTrigger',
+							type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
+							typeVersion: 1.1,
+							position: [0, 0],
+							disabled: false,
+							parameters: { inputSource: 'passthrough' },
+						} as INode,
+					],
+				});
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-telemetry-sub');
 
 				const tool = createExecuteWorkflowTool(
 					user,
@@ -712,6 +1151,47 @@ describe('execute-workflow MCP tool', () => {
 					workflowRunner,
 					telemetry,
 					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+				);
+
+				await tool.handler(
+					{
+						workflowId: 'telemetry-sub-workflow',
+						executionMode: 'production',
+						triggerNodeName: 'SubWorkflowTrigger',
+						inputs: { workflowInputs: { customerId: 1, email: 'a@b.co' } },
+					},
+					{} as any,
+				);
+
+				expect(telemetry.track).toHaveBeenCalledWith(
+					'User called mcp tool',
+					expect.objectContaining({
+						parameters: {
+							workflowId: 'telemetry-sub-workflow',
+							executionMode: 'production',
+							inputs: {
+								type: 'workflowInputs',
+								parameter_count: 2,
+								triggerNodeName: 'SubWorkflowTrigger',
+							},
+						},
+					}),
+				);
+			});
+
+			test('tracks failed execution when workflow not found', async () => {
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(null);
+
+				const tool = createExecuteWorkflowTool(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					telemetry,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 				);
 
 				await tool.handler(
@@ -741,7 +1221,7 @@ describe('execute-workflow MCP tool', () => {
 			});
 
 			test('tracks failed execution when user lacks permission (same error as not found)', async () => {
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(null);
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(null);
 
 				const tool = createExecuteWorkflowTool(
 					user,
@@ -749,6 +1229,8 @@ describe('execute-workflow MCP tool', () => {
 					workflowRunner,
 					telemetry,
 					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 				);
 
 				await tool.handler(
@@ -779,7 +1261,7 @@ describe('execute-workflow MCP tool', () => {
 		});
 
 		describe('multiple trigger nodes', () => {
-			test('uses first eligible trigger node when multiple are present', async () => {
+			test('rejects execution when multiple triggers are present and triggerNodeName is omitted', async () => {
 				const workflow = createWorkflow({
 					activeVersionId: uuid(),
 					nodes: [
@@ -812,24 +1294,80 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
-				(workflowRunner.run as jest.Mock).mockResolvedValue('exec-multi');
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+
+				await expect(
+					executeWorkflow(
+						user,
+						workflowFinderService,
+						workflowRunner,
+						mcpService,
+						workflowsConfig,
+						workflowPublishedDataService,
+						'multi-trigger-workflow',
+						undefined,
+						'production',
+					),
+				).rejects.toMatchObject({
+					reason: 'invalid_inputs',
+					message: expect.stringContaining('Provide triggerNodeName and inputs'),
+				});
+				expect(workflowRunner.run).not.toHaveBeenCalled();
+			});
+
+			test('executes the named trigger when multiple triggers are present', async () => {
+				const workflow = createWorkflow({
+					activeVersionId: uuid(),
+					nodes: [
+						{
+							id: 'node-2',
+							name: 'WebhookNode',
+							type: WEBHOOK_NODE_TYPE,
+							typeVersion: 1,
+							position: [100, 0],
+							disabled: false,
+							parameters: {},
+						} as INode,
+						{
+							id: 'node-3',
+							name: 'ChatNode',
+							type: CHAT_TRIGGER_NODE_TYPE,
+							typeVersion: 1,
+							position: [200, 0],
+							disabled: false,
+							parameters: {},
+						} as INode,
+					],
+				});
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-multi');
 
 				await executeWorkflow(
 					user,
 					workflowFinderService,
 					workflowRunner,
 					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 					'multi-trigger-workflow',
-					undefined,
+					{ chatInput: 'THIS SHOULD REACH THE CHAT TRIGGER' },
+					'production',
+					'ChatNode',
 				);
 
-				const runCall = (workflowRunner.run as jest.Mock).mock
+				const runCall = (workflowRunner.run as Mock).mock
 					.calls[0][0] as IWorkflowExecutionDataProcess;
-				// Should use the WebhookNode (first eligible trigger)
-				expect(runCall.startNodes).toEqual([{ name: 'WebhookNode', sourceData: null }]);
-				expect(runCall.pinData).toHaveProperty('WebhookNode');
-				expect(runCall.executionMode).toBe('webhook');
+				expect(runCall.startNodes).toEqual([{ name: 'ChatNode', sourceData: null }]);
+				expect(runCall.pinData).toMatchObject({
+					ChatNode: [
+						{
+							json: {
+								chatInput: 'THIS SHOULD REACH THE CHAT TRIGGER',
+							},
+						},
+					],
+				});
+				expect(runCall.executionMode).toBe('chat');
 			});
 		});
 
@@ -857,19 +1395,23 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
-				(workflowRunner.run as jest.Mock).mockResolvedValue('exec-mcp-meta');
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-mcp-meta');
 
 				await executeWorkflow(
 					user,
 					workflowFinderService,
 					workflowRunner,
 					queueModeMcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 					'mcp-meta-workflow',
-					undefined,
+					{ webhookData: { method: 'POST', body: {} } },
+					'production',
+					'WebhookNode',
 				);
 
-				const runCall = (workflowRunner.run as jest.Mock).mock
+				const runCall = (workflowRunner.run as Mock).mock
 					.calls[0][0] as IWorkflowExecutionDataProcess;
 				expect(runCall.isMcpExecution).toBe(true);
 				expect(runCall.mcpType).toBe('service');
@@ -892,24 +1434,394 @@ describe('execute-workflow MCP tool', () => {
 						} as INode,
 					],
 				});
-				(workflowFinderService.findWorkflowForUser as jest.Mock).mockResolvedValue(workflow);
-				(workflowRunner.run as jest.Mock).mockResolvedValue('exec-regular');
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-regular');
 
 				await executeWorkflow(
 					user,
 					workflowFinderService,
 					workflowRunner,
 					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
 					'regular-workflow',
-					undefined,
+					{ webhookData: { method: 'POST', body: {} } },
+					'production',
+					'WebhookNode',
 				);
 
-				const runCall = (workflowRunner.run as jest.Mock).mock
+				const runCall = (workflowRunner.run as Mock).mock
 					.calls[0][0] as IWorkflowExecutionDataProcess;
 				// isMcpExecution should be false in regular mode - this is the key flag that
 				// determines whether queue mode MCP handling is applied
 				expect(runCall.isMcpExecution).toBe(false);
 			});
+		});
+	});
+
+	describe('trigger selection', () => {
+		const webhookAndChat = [
+			{
+				id: 'node-1',
+				name: 'Webhook',
+				type: WEBHOOK_NODE_TYPE,
+				typeVersion: 1,
+				position: [0, 0],
+				disabled: false,
+				parameters: {},
+			} as INode,
+			{
+				id: 'node-2',
+				name: 'Chat Trigger',
+				type: CHAT_TRIGGER_NODE_TYPE,
+				typeVersion: 1,
+				position: [100, 0],
+				disabled: false,
+				parameters: {},
+			} as INode,
+		];
+
+		test('rejects inputs when triggerNodeName is omitted', async () => {
+			const workflow = createWorkflow({
+				activeVersionId: uuid(),
+				nodes: webhookAndChat,
+			});
+			(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+
+			await expect(
+				executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'wf-1',
+					{ chatInput: 'THIS SHOULD NOT BE DISCARDED' },
+					'production',
+				),
+			).rejects.toMatchObject({
+				reason: 'invalid_inputs',
+				message: expect.stringContaining('Provide triggerNodeName when passing inputs'),
+			});
+			expect(workflowRunner.run).not.toHaveBeenCalled();
+		});
+
+		test('rejects a named webhook when inputs do not match that trigger', async () => {
+			const workflow = createWorkflow({
+				activeVersionId: uuid(),
+				nodes: webhookAndChat,
+			});
+			(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+
+			await expect(
+				executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'wf-1',
+					{ chatInput: 'THIS SHOULD NOT BE DISCARDED' },
+					'production',
+					'Webhook',
+				),
+			).rejects.toMatchObject({
+				reason: 'invalid_inputs',
+				message: expect.stringContaining('{ webhookData: { headers?, query?, body? } }'),
+			});
+			expect(workflowRunner.run).not.toHaveBeenCalled();
+		});
+
+		test('rejects a named webhook when inputs are omitted', async () => {
+			const workflow = createWorkflow({
+				activeVersionId: uuid(),
+				nodes: [
+					{
+						id: 'node-1',
+						name: 'Webhook',
+						type: WEBHOOK_NODE_TYPE,
+						typeVersion: 1,
+						position: [0, 0],
+						disabled: false,
+						parameters: {},
+					} as INode,
+				],
+			});
+			(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+
+			await expect(
+				executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'wf-1',
+					undefined,
+					'production',
+					'Webhook',
+				),
+			).rejects.toMatchObject({
+				reason: 'invalid_inputs',
+				message: expect.stringContaining('requires inputs matching'),
+			});
+		});
+
+		test('rejects inputs on a schedule trigger', async () => {
+			const workflow = createWorkflow({
+				activeVersionId: uuid(),
+				nodes: [
+					{
+						id: 'node-1',
+						name: 'Schedule Trigger',
+						type: SCHEDULE_TRIGGER_NODE_TYPE,
+						typeVersion: 1,
+						position: [0, 0],
+						disabled: false,
+						parameters: {},
+					} as INode,
+				],
+			});
+			(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+
+			await expect(
+				executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'wf-1',
+					{ webhookData: { method: 'POST', body: { x: 1 } } },
+					'production',
+					'Schedule Trigger',
+				),
+			).rejects.toMatchObject({
+				reason: 'invalid_inputs',
+				message: expect.stringContaining('does not accept inputs'),
+			});
+		});
+
+		test('rejects an unknown triggerNodeName', async () => {
+			const workflow = createWorkflow({
+				activeVersionId: uuid(),
+				nodes: webhookAndChat,
+			});
+			(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+
+			await expect(
+				executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'wf-1',
+					{ chatInput: 'hi' },
+					'production',
+					'Missing Trigger',
+				),
+			).rejects.toMatchObject({
+				reason: 'unsupported_trigger',
+				message: expect.stringContaining('was not found'),
+			});
+		});
+
+		test('rejects a disabled named trigger', async () => {
+			const workflow = createWorkflow({
+				activeVersionId: uuid(),
+				nodes: [
+					{
+						id: 'node-1',
+						name: 'Webhook',
+						type: WEBHOOK_NODE_TYPE,
+						typeVersion: 1,
+						position: [0, 0],
+						disabled: true,
+						parameters: {},
+					} as INode,
+				],
+			});
+			(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+
+			await expect(
+				executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'wf-1',
+					{ webhookData: { method: 'POST', body: { x: 1 } } },
+					'production',
+					'Webhook',
+				),
+			).rejects.toMatchObject({
+				reason: 'unsupported_trigger',
+				message: expect.stringContaining('is disabled'),
+			});
+		});
+
+		test('rejects a manual trigger in production mode', async () => {
+			const workflow = createWorkflow({
+				activeVersionId: uuid(),
+				nodes: [
+					{
+						id: 'node-1',
+						name: 'Manual',
+						type: MANUAL_TRIGGER_NODE_TYPE,
+						typeVersion: 1,
+						position: [0, 0],
+						disabled: false,
+						parameters: {},
+					} as INode,
+				],
+			});
+			(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+
+			await expect(
+				executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'wf-1',
+					undefined,
+					'production',
+					'Manual',
+				),
+			).rejects.toMatchObject({
+				reason: 'unsupported_trigger',
+				message: expect.stringContaining('cannot be used in production mode'),
+			});
+		});
+	});
+
+	describe('publication service flag (production reads)', () => {
+		test('production reads nodes from the published_version mapping when the flag is on', async () => {
+			workflowsConfig.useWorkflowPublicationService = true;
+
+			// The activeVersion relation carries a different trigger than the
+			// published_version mapping, so the start node proves which is used.
+			const relationTrigger = {
+				id: 'relation-node',
+				name: 'RelationWebhook',
+				type: WEBHOOK_NODE_TYPE,
+				typeVersion: 1,
+				position: [0, 0],
+				parameters: {},
+			} as INode;
+			const mappingTrigger = {
+				id: 'mapping-node',
+				name: 'MappingWebhook',
+				type: WEBHOOK_NODE_TYPE,
+				typeVersion: 1,
+				position: [0, 0],
+				parameters: {},
+			} as INode;
+
+			const workflow = createWorkflow({ activeVersionId: uuid(), nodes: [relationTrigger] });
+			(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+			(workflowRunner.run as Mock).mockResolvedValue('exec-1');
+			workflowPublishedDataService.getPublishedWorkflowData.mockResolvedValue({
+				workflow,
+				publishedVersion: createWorkflowHistoryVersion({
+					workflowId: 'wf-1',
+					versionId: 'mapping-version',
+					nodes: [mappingTrigger],
+				}),
+			});
+
+			await executeWorkflow(
+				user,
+				workflowFinderService,
+				workflowRunner,
+				mcpService,
+				workflowsConfig,
+				workflowPublishedDataService,
+				'wf-1',
+				{ webhookData: { method: 'POST', headers: {}, query: {}, body: {} } },
+				'production',
+				'MappingWebhook',
+			);
+
+			expect(workflowPublishedDataService.getPublishedWorkflowData).toHaveBeenCalledWith('wf-1');
+			const runCall = (workflowRunner.run as Mock).mock
+				.calls[0][0] as IWorkflowExecutionDataProcess;
+			expect(runCall.startNodes).toEqual([{ name: 'MappingWebhook', sourceData: null }]);
+		});
+
+		test('production executes from the mapping even when activeVersionId is stale (flag on)', async () => {
+			workflowsConfig.useWorkflowPublicationService = true;
+
+			const mappingTrigger = {
+				id: 'mapping-node',
+				name: 'MappingWebhook',
+				type: WEBHOOK_NODE_TYPE,
+				typeVersion: 1,
+				position: [0, 0],
+				parameters: {},
+			} as INode;
+
+			// activeVersionId is null, but a valid published_version mapping exists.
+			const workflow = createWorkflow({ activeVersionId: null });
+			(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+			(workflowRunner.run as Mock).mockResolvedValue('exec-1');
+			workflowPublishedDataService.getPublishedWorkflowData.mockResolvedValue({
+				workflow,
+				publishedVersion: createWorkflowHistoryVersion({
+					workflowId: 'wf-1',
+					versionId: 'mapping-version',
+					nodes: [mappingTrigger],
+				}),
+			});
+
+			await executeWorkflow(
+				user,
+				workflowFinderService,
+				workflowRunner,
+				mcpService,
+				workflowsConfig,
+				workflowPublishedDataService,
+				'wf-1',
+				{ webhookData: { method: 'POST', headers: {}, query: {}, body: {} } },
+				'production',
+				'MappingWebhook',
+			);
+
+			const runCall = (workflowRunner.run as Mock).mock
+				.calls[0][0] as IWorkflowExecutionDataProcess;
+			expect(runCall.startNodes).toEqual([{ name: 'MappingWebhook', sourceData: null }]);
+		});
+
+		test('production throws when the published-version mapping is missing (flag on)', async () => {
+			workflowsConfig.useWorkflowPublicationService = true;
+			const workflow = createWorkflow({ activeVersionId: uuid() });
+			(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+			workflowPublishedDataService.getPublishedWorkflowData.mockResolvedValue(null);
+
+			await expect(
+				executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'wf-1',
+					undefined,
+					'production',
+				),
+			).rejects.toThrow(WorkflowAccessError);
+			expect(workflowRunner.run).not.toHaveBeenCalled();
 		});
 	});
 });

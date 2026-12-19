@@ -1,3 +1,4 @@
+import type { FolderResourceType, FolderTransferResult } from '@n8n/api-types';
 import { defineStore } from 'pinia';
 import { STORES } from '@n8n/stores';
 import type { IUsedCredential } from '@/features/credentials/credentials.types';
@@ -16,7 +17,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
 import { ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import type { PathItem } from '@n8n/design-system/components/N8nBreadcrumbs/Breadcrumbs.vue';
+import type { PathItem } from '@n8n/design-system';
 
 const BREADCRUMBS_MIN_LOADING_TIME = 300;
 
@@ -99,13 +100,17 @@ export const useFoldersStore = defineStore(STORES.FOLDERS, () => {
 	async function fetchTotalWorkflowsAndFoldersCount(
 		projectId?: string,
 		parentFolderId?: string,
+		onlySharedWithMe = false,
 	): Promise<number> {
 		workflowsCountLoaded.value = false;
+		// The shared page lists no folders, so the count must not include them.
+		// Send `undefined`, not `false`: the backend reads any non-empty value, even "false", as true.
 		const { count } = await workflowsApi.getWorkflowsAndFolders(
 			rootStore.restApiContext,
 			{ projectId, parentFolderId },
 			{ skip: 0, take: 1 },
-			true,
+			onlySharedWithMe ? undefined : true,
+			onlySharedWithMe || undefined,
 		);
 		totalWorkflowCount.value = count;
 		workflowsCountLoaded.value = true;
@@ -137,6 +142,7 @@ export const useFoldersStore = defineStore(STORES.FOLDERS, () => {
 		filter?: {
 			name?: string;
 		},
+		resourceType: FolderResourceType = 'workflow',
 	): Promise<ChangeLocationSearchResult[]> {
 		const PAGE_SIZE = 100;
 		let skip = 0;
@@ -148,6 +154,7 @@ export const useFoldersStore = defineStore(STORES.FOLDERS, () => {
 				rootStore.restApiContext,
 				projectId,
 				{
+					resourceType,
 					skip,
 					take: PAGE_SIZE,
 					sortBy: 'updatedAt:desc',
@@ -178,6 +185,8 @@ export const useFoldersStore = defineStore(STORES.FOLDERS, () => {
 			);
 			totalAvailable = count;
 			skip += folders.length;
+
+			if (folders.length === 0) break;
 		} while (allFolders.length < totalAvailable && skip < totalAvailable);
 
 		const forCache: FolderShortInfo[] = allFolders.map((folder) => ({
@@ -232,8 +241,8 @@ export const useFoldersStore = defineStore(STORES.FOLDERS, () => {
 		destinationProjectId: string,
 		destinationParentFolderId?: string,
 		shareCredentials?: string[],
-	): Promise<void> {
-		await workflowsEEApi.moveFolderToProject(
+	): Promise<FolderTransferResult> {
+		const result = await workflowsEEApi.moveFolderToProject(
 			rootStore.restApiContext,
 			projectId,
 			folderId,
@@ -244,6 +253,7 @@ export const useFoldersStore = defineStore(STORES.FOLDERS, () => {
 
 		// Update the cache after moving the folder
 		delete breadcrumbsCache.value[folderId];
+		return result;
 	}
 
 	async function fetchFolderContent(

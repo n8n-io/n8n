@@ -1,6 +1,7 @@
 import { ChatOpenAI, type ClientOptions } from '@langchain/openai';
 import {
 	getProxyAgent,
+	aiClientFetch,
 	makeN8nLlmFailedAttemptHandler,
 	N8nLlmTracing,
 	getConnectionHintNoticeField,
@@ -14,6 +15,11 @@ import {
 } from 'n8n-workflow';
 
 import type { LemonadeApiCredentialsType } from '../../../credentials/LemonadeApi.credentials';
+import {
+	bearerAuthHeaders,
+	getOpenAiClientIdentity,
+	withoutHostEnvHeaders,
+} from '../../../utils/host-env-guard';
 
 import { lemonadeModel, lemonadeOptions, lemonadeDescription } from '../LMLemonade/description';
 
@@ -93,7 +99,9 @@ export class LmChatLemonade implements INodeType {
 
 		// Build configuration object like official OpenAI node
 		const configuration: ClientOptions = {
-			baseURL: credentials.baseUrl,
+			fetch: withoutHostEnvHeaders(aiClientFetch, bearerAuthHeaders(credentials.apiKey)),
+			baseURL: credentials.baseUrl || 'http://localhost:8000/api/v1',
+			...getOpenAiClientIdentity(),
 		};
 
 		// Add custom headers if API key is provided
@@ -104,7 +112,11 @@ export class LmChatLemonade implements INodeType {
 		}
 
 		configuration.fetchOptions = {
-			dispatcher: getProxyAgent(configuration.baseURL ?? '', {}),
+			dispatcher: getProxyAgent(
+				configuration.baseURL ?? '',
+				{},
+				this.helpers.getSecureEgressFilter(),
+			),
 		};
 
 		const model = new ChatOpenAI({

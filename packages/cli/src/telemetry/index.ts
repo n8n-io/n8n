@@ -1,24 +1,47 @@
 import { Logger } from '@n8n/backend-common';
+import { OutboundHttp } from '@n8n/backend-network';
+import {
+	InstanceRegistryProxyService,
+	PostHogClient,
+	TelemetryProxy,
+	type TelemetryTracker,
+} from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import {
 	ProjectRelationRepository,
 	ProjectRepository,
 	WorkflowRepository,
 	UserRepository,
+	type UserKind,
 } from '@n8n/db';
-import { OnShutdown } from '@n8n/decorators';
+import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
+import type { InferTelemetryProps, TelemetryEventDef } from '@n8n/telemetry';
+import { redactTelemetryProperties, TELEMETRY_EVENT } from '@n8n/telemetry';
 import type RudderStack from '@rudderstack/rudder-sdk-node';
-import axios from 'axios';
+import type { AxiosRequestConfig } from 'axios';
 import { ErrorReporter, InstanceSettings } from 'n8n-core';
-import type { ITelemetryTrackProperties } from 'n8n-workflow';
+import type {
+	ITelemetryTrackProperties,
+	WorkflowExecuteMode,
+	WorkflowExecutionCaller,
+} from 'n8n-workflow';
 
-import { LOWEST_SHUTDOWN_PRIORITY, N8N_VERSION } from '@/constants';
-import type { IAgentExecutionTrackProperties, IExecutionTrackProperties } from '@/interfaces';
+import { N8N_VERSION } from '@/constants';
+import type { IExecutionTrackProperties } from '@/interfaces';
 import { License } from '@/license';
-import { PostHogClient } from '@/posthog';
+import type { InternalApiClient } from '@/internal-api-client';
+import type { PublicApiClient } from '@/public-api/public-api-client';
+import type { PublicApiResult } from '@/public-api/types';
 
 import { SourceControlPreferencesService } from '../modules/source-control.ee/source-control-preferences.service.ee';
+import { USER_CALLED_MCP_TOOL_EVENT } from '../modules/mcp/mcp.constants';
+import { summarizeFootprint } from './cluster-footprint';
+
+/** A full queue of 500 events takes under 2 s on a healthy server. */
+const SHUTDOWN_FLUSH_TIMEOUT_MS = 10_000;
+
+type FlushReason = 'scheduled' | 'shutdown';
 
 type ExecutionTrackDataKey =
 	| 'manual_error'
@@ -26,63 +49,120 @@ type ExecutionTrackDataKey =
 	| 'prod_error'
 	| 'prod_success'
 	| 'manual_crashed'
-	| 'prod_crashed';
+	| 'prod_crashed'
+	| `${'instance_ai'}_${'mock' | 'real'}_${'manual' | 'prod'}_${'error' | 'success' | 'crashed'}`
+	| `personal_credentials_${'manual' | 'prod'}`;
 
 interface IExecutionTrackData {
 	count: number;
 	first: Date;
 }
 
-interface IExecutionsBuffer {
-	[workflowId: string]: {
-		manual_error?: IExecutionTrackData;
-		manual_success?: IExecutionTrackData;
-		prod_error?: IExecutionTrackData;
-		prod_success?: IExecutionTrackData;
-		manual_crashed?: IExecutionTrackData;
-		prod_crashed?: IExecutionTrackData;
-		user_id: string | undefined;
-	};
+/**
+ * One row for each trigger node, mode, caller and status. RudderStack writes a list to the
+ * warehouse as one JSON string column, but it makes one column for each key of an object, so
+ * node types as object keys would add one warehouse column for each node type.
+ */
+interface IExecutionTriggerCount extends IExecutionTrackData {
+	/** Null when no trigger was recorded. */
+	node_type: string | null;
+	/** null when the run has no run data */
+	mode: WorkflowExecuteMode | null;
+	/** null when no agent, parent workflow, public API call or Instance AI started the run */
+	caller: WorkflowExecutionCaller | null;
+	status: 'success' | 'error' | 'crashed';
+	/** Time of the last run since the last flush. `first` is the time of the first run. */
+	last: Date;
 }
 
-interface IApiInvocationProperties {
+type IExecutionsBufferEntry = Partial<Record<ExecutionTrackDataKey, IExecutionTrackData>> & {
+	user_id: string | undefined;
+	trigger_counts?: Map<string, IExecutionTriggerCount>;
+};
+
+interface IExecutionsBuffer {
+	[workflowId: string]: IExecutionsBufferEntry;
+}
+
+interface IPublicApiInvocationProperties {
 	user_id: string;
-	path: string;
-	method: string;
+	/** Whether the caller is a person or a service account. */
+	user_kind: UserKind;
+	route: string;
+	result: PublicApiResult;
 	api_version: string;
 	user_agent?: string;
+	client: PublicApiClient;
 }
 
-interface IApiInvocationsBufferEntry {
+/** One row for each route, result and caller. A flat list is easier to query in Hex. */
+interface IPublicApiRouteCalls {
+	route: string;
+	result: PublicApiResult;
+	caller: PublicApiClient;
+	calls: number;
+}
+
+interface IPublicApiInvocationsBufferEntry {
+	user_kind: UserKind;
 	total_calls: number;
 	first: Date;
 	endpoints: Record<string, number>;
+	endpoints_by_client: Record<Exclude<PublicApiClient, 'other'>, Record<string, number>>;
+	routes: IPublicApiRouteCalls[];
 	user_agents: Record<string, number>;
+	clients: Record<PublicApiClient, number>;
 }
 
-interface IApiInvocationsBuffer {
-	[userId: string]: IApiInvocationsBufferEntry;
+interface IPublicApiInvocationsBuffer {
+	[userId: string]: IPublicApiInvocationsBufferEntry;
 }
 
-interface IAgentExecutionCountsBuffer {
-	[agentId: string]: {
-		message_count: number;
-		token_count: number;
-		tool_call_count: number;
+interface IInternalApiInvocationProperties {
+	route: string;
+	client: InternalApiClient;
+}
+
+/** One row for each route, with the calls from each client. A flat list is easier to query in Hex. */
+interface IInternalApiRouteCalls {
+	route: string;
+	editor_ui: number;
+	other: number;
+}
+
+interface IInternalApiInvocationsBufferEntry {
+	total_calls: number;
+	first: Date;
+	clients: Record<InternalApiClient, number>;
+	routeCalls: Map<string, IInternalApiRouteCalls>;
+}
+
+function newInternalApiInvocationsBuffer(): IInternalApiInvocationsBufferEntry {
+	return {
+		total_calls: 0,
+		first: new Date(),
+		clients: { editor_ui: 0, other: 0 },
+		routeCalls: new Map(),
 	};
 }
 
 @Service()
-export class Telemetry {
+export class Telemetry implements TelemetryTracker {
 	private rudderStack?: RudderStack;
 
-	private pulseIntervalReference: NodeJS.Timeout;
+	private userCloudId?: string;
 
-	private executionCountsBuffer: IExecutionsBuffer = {};
+	// No prototype, so every workflow id is an own key.
+	private executionCountsBuffer: IExecutionsBuffer = Object.create(null);
 
-	private apiInvocationsBuffer: IApiInvocationsBuffer = {};
+	private publicApiInvocationsBuffer: IPublicApiInvocationsBuffer = {};
 
-	private agentExecutionCountsBuffer: IAgentExecutionCountsBuffer = {};
+	private internalApiInvocationsBuffer = newInternalApiInvocationsBuffer();
+
+	private readonly bufferFlushers: (() => void)[] = [];
+
+	/** Event names already reported by `warnAboutMissingUserId`, so each one is said once. */
+	private readonly eventsMissingUserId = new Set<string>();
 
 	constructor(
 		private readonly logger: Logger,
@@ -92,6 +172,7 @@ export class Telemetry {
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly globalConfig: GlobalConfig,
 		private readonly errorReporter: ErrorReporter,
+		private readonly outboundHttp: OutboundHttp,
 	) {}
 
 	// PostHog groupIdentify only accepts flat objects with string or number values, function sanitizes objects to match that format.
@@ -141,6 +222,8 @@ export class Telemetry {
 	}
 
 	async init() {
+		Container.get(TelemetryProxy).registerProvider(this);
+
 		const { enabled, backendConfig } = this.globalConfig.diagnostics;
 		if (enabled) {
 			const [key, dataPlaneUrl] = backendConfig.split(';');
@@ -153,13 +236,20 @@ export class Telemetry {
 			const logLevel = this.globalConfig.logging.level;
 
 			const { default: RudderStack } = await import('@rudderstack/rudder-sdk-node');
-			const axiosInstance = axios.create();
-			axiosInstance.interceptors.request.use((cfg) => {
-				cfg.headers.setContentType('application/json', false);
-				return cfg;
-			});
+
+			const { httpAgent, httpsAgent } = this.outboundHttp
+				.transport({
+					useDefaultSsrfPolicy: 'unsafe', // The data-plane host is fixed and the SDK owns the request lifecycle, so SSRF is disabled.
+				})
+				.getNodeAgent();
+			const axiosConfig: AxiosRequestConfig = {
+				httpAgent,
+				httpsAgent,
+				headers: { 'Content-Type': 'application/json' },
+			};
+
 			this.rudderStack = new RudderStack(key, {
-				axiosInstance,
+				axiosConfig,
 				logLevel,
 				dataPlaneUrl,
 				gzip: false,
@@ -167,42 +257,33 @@ export class Telemetry {
 					this.errorReporter.error(error);
 				},
 			});
-
-			this.startPulse();
 		}
 	}
 
-	private startPulse() {
-		this.pulseIntervalReference = setInterval(
-			async () => {
-				void this.pulse();
-			},
-			6 * 60 * 60 * 1000,
-		); // every 6 hours
-	}
-
-	private async pulse() {
+	/**
+	 * Sends the events buffered in this process and empties the buffers. Does
+	 * nothing while diagnostics are off, because nothing buffers then.
+	 */
+	flushBuffers(reason: FlushReason = 'scheduled'): void {
 		if (!this.rudderStack) {
 			return;
 		}
 
-		this.flushWorkflowExecutionCounts();
-		this.flushAgentExecutionCounts();
+		this.flushWorkflowExecutionCounts(reason);
+		for (const flush of this.bufferFlushers) flush();
+		this.flushPublicApiInvocations();
+		this.flushInternalApiInvocations();
+	}
 
-		// Flush API invocation counts
-		for (const userId of Object.keys(this.apiInvocationsBuffer)) {
-			const entry = this.apiInvocationsBuffer[userId];
-			if (entry.total_calls > 0) {
-				this.track('Public API usage', {
-					user_id: userId,
-					total_calls: entry.total_calls,
-					first: entry.first,
-					endpoints: JSON.stringify(entry.endpoints),
-					user_agents: JSON.stringify(entry.user_agents),
-				});
-			}
+	/**
+	 * Sends one `pulse` packet of license and usage counters. The counters
+	 * describe the whole instance, so a second sender reports the same numbers
+	 * again. Does nothing while diagnostics are off.
+	 */
+	async sendPulsePacket(): Promise<void> {
+		if (!this.rudderStack) {
+			return;
 		}
-		this.apiInvocationsBuffer = {};
 
 		const sourceControlPreferences = Container.get(
 			SourceControlPreferencesService,
@@ -213,18 +294,56 @@ export class Telemetry {
 			plan_name_current: this.license.getPlanName(),
 			quota: this.license.getTriggerLimit(),
 			usage: await this.workflowRepository.getActiveTriggerCount(),
-			role_count: await Container.get(UserRepository).countUsersByRole(),
+			role_count: await Container.get(UserRepository).countUsersByRole('person'),
 			source_control_set_up: Container.get(SourceControlPreferencesService).isSourceControlSetup(),
 			branchName: sourceControlPreferences.branchName,
 			read_only_instance: sourceControlPreferences.branchReadOnly,
 			team_projects: (await Container.get(ProjectRepository).getProjectCounts()).team,
-			project_role_count: await Container.get(ProjectRelationRepository).countUsersByRole(),
+			project_role_count: await Container.get(ProjectRelationRepository).countPeopleByRole(),
+			...summarizeFootprint(await Container.get(InstanceRegistryProxyService).getAllInstances()),
 		};
 
 		this.track('pulse', pulsePacket);
 	}
 
-	private flushWorkflowExecutionCounts() {
+	private flushPublicApiInvocations() {
+		for (const userId of Object.keys(this.publicApiInvocationsBuffer)) {
+			const entry = this.publicApiInvocationsBuffer[userId];
+			if (entry.total_calls > 0) {
+				this.track(TELEMETRY_EVENT.PUBLIC_API.PUBLIC_API_USAGE, {
+					user_id: userId,
+					user_kind: entry.user_kind,
+					total_calls: entry.total_calls,
+					first: entry.first.toISOString(),
+					endpoints: JSON.stringify(entry.endpoints),
+					endpoints_by_client: JSON.stringify(entry.endpoints_by_client),
+					routes: JSON.stringify(entry.routes),
+					user_agents: JSON.stringify(entry.user_agents),
+					clients: JSON.stringify(entry.clients),
+				});
+			}
+		}
+		this.publicApiInvocationsBuffer = {};
+	}
+
+	private flushInternalApiInvocations() {
+		const entry = this.internalApiInvocationsBuffer;
+		if (entry.total_calls === 0) {
+			this.internalApiInvocationsBuffer = newInternalApiInvocationsBuffer();
+			return;
+		}
+
+		this.track(TELEMETRY_EVENT.INTERNAL_API.INTERNAL_API_USAGE, {
+			total_calls: entry.total_calls,
+			first: entry.first.toISOString(),
+			routes: JSON.stringify([...entry.routeCalls.values()]),
+			clients: JSON.stringify(entry.clients),
+		});
+
+		this.internalApiInvocationsBuffer = newInternalApiInvocationsBuffer();
+	}
+
+	private flushWorkflowExecutionCounts(reason: FlushReason) {
 		const workflowIdsToReport = Object.keys(this.executionCountsBuffer).filter((workflowId) => {
 			const data = this.executionCountsBuffer[workflowId];
 			const sum =
@@ -239,31 +358,23 @@ export class Telemetry {
 		});
 
 		for (const workflowId of workflowIdsToReport) {
+			const { trigger_counts: triggerCounts, ...counts } = this.executionCountsBuffer[workflowId];
+			const triggerCountRows = [...(triggerCounts?.values() ?? [])].map((row) => ({
+				...row,
+				first: row.first.toISOString(),
+				last: row.last.toISOString(),
+			}));
+
 			this.track('Workflow execution count', {
-				event_version: '2',
+				event_version: '3',
+				flush_reason: reason,
 				workflow_id: workflowId,
-				...this.executionCountsBuffer[workflowId],
+				...counts,
+				trigger_counts: triggerCountRows,
 			});
 		}
 
-		this.executionCountsBuffer = {};
-	}
-
-	private flushAgentExecutionCounts() {
-		const agentIdsToReport = Object.keys(this.agentExecutionCountsBuffer).filter((agentId) => {
-			const data = this.agentExecutionCountsBuffer[agentId];
-			return data.message_count + data.token_count + data.tool_call_count > 0;
-		});
-
-		for (const agentId of agentIdsToReport) {
-			this.track('Agent execution count', {
-				event_version: '1',
-				agent_id: agentId,
-				...this.agentExecutionCountsBuffer[agentId],
-			});
-		}
-
-		this.agentExecutionCountsBuffer = {};
+		this.executionCountsBuffer = Object.create(null);
 	}
 
 	trackWorkflowExecution(properties: IExecutionTrackProperties) {
@@ -284,19 +395,30 @@ export class Telemetry {
 				}`;
 			}
 
-			const executionTrackDataKey = this.executionCountsBuffer[workflowId][key];
+			this.addExecutionTrackData(workflowId, key, execTime);
 
-			if (!executionTrackDataKey) {
-				this.executionCountsBuffer[workflowId][key] = {
-					count: 1,
-					first: execTime,
-				};
-			} else {
-				executionTrackDataKey.count++;
+			const executionStatus = properties.crashed
+				? 'crashed'
+				: properties.success
+					? 'success'
+					: 'error';
+			const executionMode = properties.is_manual ? 'manual' : 'prod';
+
+			this.addTriggerCount(workflowId, properties, executionStatus, execTime);
+
+			if (properties.execution_source === 'instance_ai') {
+				const instanceAiDataType = properties.mock_data_sources ? 'mock' : 'real';
+				const sourceKey: ExecutionTrackDataKey = `instance_ai_${instanceAiDataType}_${executionMode}_${executionStatus}`;
+				this.addExecutionTrackData(workflowId, sourceKey, execTime);
 			}
 
-			if (properties.used_dynamic_credentials) {
-				this.track('Workflow execution with dynamic credentials', properties);
+			// Counted in the per-workflow aggregate, not as an event for each run.
+			if (properties.personal_credentials_count) {
+				this.addExecutionTrackData(workflowId, `personal_credentials_${executionMode}`, execTime);
+			}
+
+			if (properties.used_end_user_credentials) {
+				this.track('Workflow execution with end-user credentials', properties);
 			}
 
 			if (
@@ -309,69 +431,168 @@ export class Telemetry {
 		}
 	}
 
-	trackAgentExecution(properties: IAgentExecutionTrackProperties) {
-		if (!this.rudderStack) return;
+	/** Each run adds to one row, so the row counts add up to the sum of the manual_* and prod_* counts. */
+	private addTriggerCount(
+		workflowId: string,
+		properties: IExecutionTrackProperties,
+		status: IExecutionTriggerCount['status'],
+		execTime: Date,
+	) {
+		const nodeType = properties.trigger_node_type ?? null;
+		const mode = properties.execution_mode ?? null;
+		const caller = properties.execution_caller ?? null;
+		const key = JSON.stringify([nodeType, mode, caller, status]);
 
-		const { agent_id, message_count = 0, token_count = 0, tool_call_count = 0 } = properties;
+		const triggerCounts = (this.executionCountsBuffer[workflowId].trigger_counts ??= new Map<
+			string,
+			IExecutionTriggerCount
+		>());
+		const row = triggerCounts.get(key);
 
-		this.agentExecutionCountsBuffer[agent_id] = this.agentExecutionCountsBuffer[agent_id] ?? {
-			message_count: 0,
-			token_count: 0,
-			tool_call_count: 0,
-		};
-
-		const agentExecutionCounts = this.agentExecutionCountsBuffer[agent_id];
-		agentExecutionCounts.message_count += message_count;
-		agentExecutionCounts.token_count += token_count;
-		agentExecutionCounts.tool_call_count += tool_call_count;
+		if (row) {
+			row.count++;
+			row.last = execTime;
+		} else {
+			triggerCounts.set(key, {
+				node_type: nodeType,
+				mode,
+				caller,
+				status,
+				count: 1,
+				first: execTime,
+				last: execTime,
+			});
+		}
 	}
 
-	trackApiInvocation(properties: IApiInvocationProperties) {
+	private addExecutionTrackData(workflowId: string, key: ExecutionTrackDataKey, execTime: Date) {
+		const executionTrackData = this.executionCountsBuffer[workflowId][key];
+
+		if (!executionTrackData) {
+			this.executionCountsBuffer[workflowId][key] = {
+				count: 1,
+				first: execTime,
+			};
+		} else {
+			executionTrackData.count++;
+		}
+	}
+
+	trackPublicApiInvocation(properties: IPublicApiInvocationProperties) {
 		if (!this.rudderStack) return;
 
-		const { user_id, path, method, user_agent } = properties;
+		const { user_id, user_kind, route, result, user_agent, client } = properties;
 
-		this.apiInvocationsBuffer[user_id] = this.apiInvocationsBuffer[user_id] ?? {
+		const entry = (this.publicApiInvocationsBuffer[user_id] ??= {
+			user_kind,
 			total_calls: 0,
 			first: new Date(),
 			endpoints: {},
+			endpoints_by_client: { editor_ui: {}, n8n_node: {}, n8n_cli: {} },
+			routes: [],
 			user_agents: {},
-		};
-
-		const entry = this.apiInvocationsBuffer[user_id];
+			clients: { editor_ui: 0, n8n_node: 0, n8n_cli: 0, other: 0 },
+		});
 		entry.total_calls++;
+		entry.clients[client]++;
 
-		const endpointKey = `${method} ${path}`;
-		entry.endpoints[endpointKey] = (entry.endpoints[endpointKey] ?? 0) + 1;
+		entry.endpoints[route] = (entry.endpoints[route] ?? 0) + 1;
+
+		// other is left out here. The routes list already counts it.
+		if (client !== 'other') {
+			const clientEndpoints = entry.endpoints_by_client[client];
+			clientEndpoints[route] = (clientEndpoints[route] ?? 0) + 1;
+		}
+
+		const existingRow = entry.routes.find(
+			(row) => row.route === route && row.result === result && row.caller === client,
+		);
+		if (existingRow) {
+			existingRow.calls++;
+		} else {
+			entry.routes.push({ route, result, caller: client, calls: 1 });
+		}
 
 		if (user_agent) {
 			entry.user_agents[user_agent] = (entry.user_agents[user_agent] ?? 0) + 1;
 		}
 	}
 
-	@OnShutdown(LOWEST_SHUTDOWN_PRIORITY)
-	async stopTracking(): Promise<void> {
-		clearInterval(this.pulseIntervalReference);
+	trackInternalApiInvocation(properties: IInternalApiInvocationProperties) {
+		if (!this.rudderStack) return;
 
-		await Promise.all([this.postHog.stop(), this.rudderStack?.flush()]);
+		const { route, client } = properties;
+
+		const entry = this.internalApiInvocationsBuffer;
+		entry.total_calls++;
+		entry.clients[client]++;
+
+		const routeRow = entry.routeCalls.get(route) ?? { route, editor_ui: 0, other: 0 };
+		routeRow[client]++;
+		entry.routeCalls.set(route, routeRow);
 	}
 
-	// Used for either adding properties to group (no userId provided), or attaching user to instance group (userId provided)
+	isEnabled(): boolean {
+		return this.rudderStack !== undefined;
+	}
+
+	addBufferFlusher(flusher: () => void): void {
+		this.bufferFlushers.push(flusher);
+	}
+
+	/** Sends the queued events now, instead of at the next flush interval. */
+	async flushQueue(): Promise<void> {
+		await this.rudderStack?.flush();
+	}
+
+	@OnShutdown(LOWEST_SHUTDOWN_PRIORITY)
+	async stopTracking(): Promise<void> {
+		this.flushBuffers('shutdown');
+		await Promise.all([this.postHog.stop(), this.flushQueueBeforeExit()]);
+	}
+
+	/**
+	 * flush() sends every queued batch and retries each one, so a telemetry server
+	 * that does not answer can hold it past the graceful shutdown timeout. Give up
+	 * after a fixed time; the events are lost either way.
+	 */
+	private async flushQueueBeforeExit(): Promise<void> {
+		if (!this.rudderStack) return;
+
+		let timer: NodeJS.Timeout | undefined;
+		const deadline = new Promise<void>((resolve) => {
+			timer = setTimeout(resolve, SHUTDOWN_FLUSH_TIMEOUT_MS);
+		});
+		try {
+			await Promise.race([this.rudderStack.flush(), deadline]);
+		} finally {
+			clearTimeout(timer);
+		}
+	}
+
+	// Sets instance group properties and attaches user to instance group.
 	groupIdentify({
 		userId,
 		traits,
+		postHog = { userId, traits },
 	}: {
 		userId?: string;
 		traits?: Record<string, string | number>;
+		/**
+		 * PostHog-only override. PostHog refuses a group update with no real person
+		 * behind it, while RudderStack accepts the bare instance ID. Use it when the
+		 * two destinations must diverge, e.g. to attribute startup facts to the owner.
+		 */
+		postHog?: { userId?: string; traits?: Record<string, string | number> };
 	}): void {
 		const { instanceId } = this.instanceSettings;
 		if (!instanceId) return;
 
-		if (this.postHog) {
+		if (this.postHog && postHog.userId) {
 			this.postHog.groupIdentify({
-				...(userId && { distinctId: `${instanceId}#${userId}` }),
+				distinctId: `${instanceId}#${postHog.userId}`,
 				instanceId,
-				properties: traits,
+				properties: this.withInstallId(postHog.traits),
 			});
 		}
 
@@ -379,7 +600,7 @@ export class Telemetry {
 			this.rudderStack.group({
 				groupId: instanceId,
 				userId: userId ? `${instanceId}#${userId}` : instanceId, // Rudderstack requires a userId for group calls, using instanceId as fallback
-				traits,
+				traits: this.withInstallId(traits),
 				context: {
 					ip: '0.0.0.0',
 				},
@@ -391,15 +612,14 @@ export class Telemetry {
 		traits?: { [key: string]: string | number | boolean | object | undefined | null },
 		userId?: string,
 	): void {
-		const { instanceId } = this.instanceSettings;
+		const { instanceId, installId } = this.instanceSettings;
 		if (!instanceId) return;
 
 		if (this.rudderStack) {
 			this.rudderStack.identify({
 				userId: userId ? `${instanceId}#${userId}` : instanceId, // If no userId provided, falling back to instanceId for cross-compatibility
-				traits: { ...traits, instanceId },
+				traits: { ...traits, instanceId, ...(installId && { installId }) },
 				context: {
-					// provide a fake IP address to instruct RudderStack to not use the user's IP address
 					ip: '0.0.0.0',
 				},
 			});
@@ -413,16 +633,40 @@ export class Telemetry {
 		}
 	}
 
-	track(eventName: string, properties: ITelemetryTrackProperties = {}) {
+	/** Instance group traits with the install ID added, when there are traits to send. */
+	private withInstallId(
+		traits: Record<string, string | number> | undefined,
+	): Record<string, string | number> | undefined {
+		const { installId } = this.instanceSettings;
+		return traits && { ...traits, ...(installId && { install_id: installId }) };
+	}
+
+	setUserCloudId(userCloudId?: string) {
+		this.userCloudId = userCloudId;
+	}
+
+	track<T extends TelemetryEventDef>(event: T, properties: InferTelemetryProps<T>): void;
+	track(eventName: string, properties?: ITelemetryTrackProperties): void;
+	track(event: string | TelemetryEventDef, properties: ITelemetryTrackProperties = {}) {
+		const eventName = typeof event === 'string' ? event : event.name;
+
+		if (typeof event !== 'string') {
+			const validationError = event.getValidationError(properties);
+			if (validationError) this.logger.warn(validationError);
+		}
+
 		if (!this.rudderStack) {
 			return;
 		}
 
-		const { instanceId } = this.instanceSettings;
+		const { instanceId, installId } = this.instanceSettings;
 		const { user_id } = properties;
 		const updatedProperties = {
-			...properties,
+			...(eventName === USER_CALLED_MCP_TOOL_EVENT
+				? redactTelemetryProperties(properties)
+				: properties),
 			instance_id: instanceId,
+			...(installId && { install_id: installId }),
 			user_id: user_id ?? undefined,
 			version_cli: N8N_VERSION,
 		};
@@ -431,7 +675,7 @@ export class Telemetry {
 			userId: `${instanceId}${user_id ? `#${user_id}` : ''}`,
 			event: eventName,
 			properties: updatedProperties,
-			context: {},
+			context: this.userCloudId ? { traits: { user_cloud_id: this.userCloudId } } : {},
 		};
 
 		// Build the actual payload that will be sent to RudderStack (with fake IP)
@@ -449,9 +693,31 @@ export class Telemetry {
 			return;
 		}
 
+		if (typeof event !== 'string' && !user_id && !event.userIdOptional) {
+			this.warnAboutMissingUserId(eventName);
+		}
+
 		this.postHog?.track(payload);
 
 		return this.rudderStack.track(rudderStackPayload);
+	}
+
+	/**
+	 * A registered event whose properties carry no `user_id` composes a distinct id of the bare
+	 * instance id, which `PostHogClient.track` drops to keep a phantom person profile out of
+	 * PostHog (#32344). The event still reaches RudderStack, so the loss is silent and only a
+	 * warehouse comparison finds it. This says so once for each event name, which is enough to
+	 * name the emit site and few enough to leave the logs readable.
+	 *
+	 * Only registered events are checked. A plain string event has no schema stating that it
+	 * describes a user action, and some of them are instance-level on purpose.
+	 */
+	private warnAboutMissingUserId(eventName: string): void {
+		if (this.eventsMissingUserId.has(eventName)) return;
+		this.eventsMissingUserId.add(eventName);
+		this.logger.warn(
+			`Telemetry event "${eventName}" carries no user_id, so PostHog drops it. Pass user_id in the event properties at the emit site.`,
+		);
 	}
 
 	// test helpers
@@ -459,11 +725,11 @@ export class Telemetry {
 		return this.executionCountsBuffer;
 	}
 
-	getApiInvocationsBuffer(): IApiInvocationsBuffer {
-		return this.apiInvocationsBuffer;
+	getPublicApiInvocationsBuffer(): IPublicApiInvocationsBuffer {
+		return this.publicApiInvocationsBuffer;
 	}
 
-	getAgentExecutionCountsBuffer(): IAgentExecutionCountsBuffer {
-		return this.agentExecutionCountsBuffer;
+	getInternalApiInvocationsBuffer(): IInternalApiInvocationsBufferEntry {
+		return this.internalApiInvocationsBuffer;
 	}
 }

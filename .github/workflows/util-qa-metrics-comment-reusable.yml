@@ -11,7 +11,9 @@ on:
         description: 'Number of days for the rolling baseline'
         required: false
         type: number
-        default: 14
+        default: 30
+
+permissions: {}
 
 jobs:
   post-comment:
@@ -25,7 +27,7 @@ jobs:
     permissions:
       pull-requests: write
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           sparse-checkout: .github/scripts/post-qa-metrics-comment.mjs
           sparse-checkout-cone-mode: false

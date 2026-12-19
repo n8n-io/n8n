@@ -1,32 +1,30 @@
-import { BROWSER_ID_STORAGE_KEY } from '@n8n/constants';
+import { getBrowserId, N8N_CLIENT_EDITOR_UI, N8N_CLIENT_HEADER } from '@n8n/constants';
 import { assert } from '@n8n/utils/assert';
-import type { AxiosRequestConfig, Method, RawAxiosRequestHeaders } from 'axios';
+import type {
+	AxiosRequestConfig,
+	AxiosResponse,
+	Method,
+	RawAxiosRequestHeaders,
+	ResponseType,
+} from 'axios';
 import axios from 'axios';
-import { ApplicationError, jsonParse } from 'n8n-workflow';
+import { jsonParse } from 'n8n-workflow';
+import { BaseError } from '@n8n/errors';
 import type { GenericValue, IDataObject } from 'n8n-workflow';
 
-import type { IRestApiContext } from './types';
-
-const getBrowserId = () => {
-	let browserId = localStorage.getItem(BROWSER_ID_STORAGE_KEY);
-	if (!browserId) {
-		browserId = crypto.randomUUID();
-		localStorage.setItem(BROWSER_ID_STORAGE_KEY, browserId);
-	}
-	return browserId;
-};
+import type { IRestApiContext, PublicApiContext } from './types';
 
 export const NO_NETWORK_ERROR_CODE = 999;
 export const STREAM_SEPARATOR = '⧉⇋⇋➽⌑⧉§§\n';
 
-export class MfaRequiredError extends ApplicationError {
+export class MfaRequiredError extends Error {
 	constructor() {
 		super('MFA is required to access this resource. Please set up MFA in your user settings.');
 		this.name = 'MfaRequiredError';
 	}
 }
 
-export class ResponseError extends ApplicationError {
+export class ResponseError extends BaseError {
 	// The HTTP status code of response
 	httpStatusCode?: number;
 
@@ -62,6 +60,7 @@ export class ResponseError extends ApplicationError {
 		} = {},
 	) {
 		super(message);
+		// Set explicitly, because minification renames the class.
 		this.name = 'ResponseError';
 
 		const { errorCode, httpStatusCode, stack, meta, hint } = options;
@@ -83,6 +82,14 @@ export class ResponseError extends ApplicationError {
 	}
 }
 
+export type UnauthorizedHandler = (baseURL: string) => void;
+let unauthorizedHandler: UnauthorizedHandler | undefined;
+
+// Called on every 401 from request() below, with its baseURL, so non-n8n hosts can be ignored.
+export function setUnauthorizedHandler(handler: UnauthorizedHandler): void {
+	unauthorizedHandler = handler;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const legacyParamSerializer = (params: Record<string, any>) =>
 	Object.keys(params)
@@ -98,22 +105,65 @@ const legacyParamSerializer = (params: Record<string, any>) =>
 		})
 		.join('&');
 
-export async function request(config: {
+type RequestConfig = {
 	method: Method;
 	baseURL: string;
 	endpoint: string;
 	headers?: RawAxiosRequestHeaders;
 	data?: GenericValue | GenericValue[];
 	withCredentials?: boolean;
-}) {
-	const { method, baseURL, endpoint, headers, data } = config;
+	responseType?: ResponseType;
+};
+
+/** The JSON body the server sends with an error response. */
+type ErrorResponseData = {
+	message?: string;
+	code?: number;
+	name?: string;
+	stack?: string;
+	meta?: Record<string, unknown>;
+	hint?: string;
+	mfaRequired?: boolean;
+	httpStatusCode?: number;
+};
+
+/** An error body arrives as a Blob when the request asked for one. Read it as the JSON it is. */
+async function readErrorResponseData(
+	data: ErrorResponseData | Blob | undefined,
+): Promise<ErrorResponseData | undefined> {
+	if (!(data instanceof Blob)) return data;
+	try {
+		return jsonParse<ErrorResponseData>(await data.text());
+	} catch {
+		return undefined;
+	}
+}
+
+export async function request(config: RequestConfig) {
+	// Untyped body, as before: every caller narrows the data itself.
+	const response: AxiosResponse = await requestResponse(config);
+	return response.data;
+}
+
+/**
+ * The whole response, for a caller that needs the headers or a non-JSON body.
+ * Shares the error handling of `request`: the session-expired handler on a
+ * 401, and `MfaRequiredError` when the 401 asks for MFA.
+ */
+export async function requestResponse<T = unknown>(
+	config: RequestConfig,
+): Promise<AxiosResponse<T>> {
+	const { method, baseURL, endpoint, headers, data, responseType } = config;
 	const options: AxiosRequestConfig = {
 		method,
 		url: endpoint,
 		baseURL,
-		headers: headers ?? {},
+		headers: { ...headers },
+		responseType,
 	};
+	// Same-origin n8n calls only. External hosts get no extra header and no CORS preflight.
 	if (baseURL.startsWith('/')) {
+		options.headers![N8N_CLIENT_HEADER] = N8N_CLIENT_EDITOR_UI;
 		options.headers!['browser-id'] = getBrowserId();
 	}
 	if (
@@ -131,8 +181,7 @@ export async function request(config: {
 	}
 
 	try {
-		const response = await axios.request(options);
-		return response.data;
+		return await axios.request<T>(options);
 	} catch (error) {
 		if (error.message === 'Network Error') {
 			throw new ResponseError("Can't connect to n8n.", {
@@ -140,13 +189,21 @@ export async function request(config: {
 			});
 		}
 
-		const errorResponseData = error.response?.data;
+		const errorResponseData = await readErrorResponseData(error.response?.data);
 		if (errorResponseData?.mfaRequired === true) {
 			throw new MfaRequiredError();
 		}
+
+		// After mfaRequired: that 401 means valid-but-unenrolled, not expired.
+		if (error.response?.status === 401) {
+			unauthorizedHandler?.(baseURL);
+		}
+
 		if (errorResponseData?.message !== undefined) {
 			if (errorResponseData.name === 'NodeApiError') {
 				errorResponseData.httpStatusCode = error.response.status;
+				// The node error payload is thrown as is, so callers keep its fields. Predates the typing.
+				// eslint-disable-next-line @typescript-eslint/only-throw-error
 				throw errorResponseData;
 			}
 
@@ -169,9 +226,9 @@ export async function request(config: {
  * @param method HTTP method
  * @param endpoint relative path to the API endpoint
  * @param data request data
- * @returns data and total count
+ * @returns data and total count, and the other fields of the response that `Extra` names
  */
-export async function getFullApiResponse<T>(
+export async function getFullApiResponse<T, Extra extends object = Record<never, never>>(
 	context: IRestApiContext,
 	method: Method,
 	endpoint: string,
@@ -185,7 +242,7 @@ export async function getFullApiResponse<T>(
 		data,
 	});
 
-	return response as { count: number; data: T };
+	return response as { count: number; data: T } & Extra;
 }
 
 export async function makeRestApiRequest<T>(
@@ -204,6 +261,23 @@ export async function makeRestApiRequest<T>(
 
 	// All cli rest api endpoints return data wrapped in `data` key
 	return response.data as T;
+}
+
+export async function makePublicApiRequest<T>(
+	context: PublicApiContext,
+	method: Method,
+	endpoint: string,
+	data?: GenericValue | GenericValue[],
+) {
+	const response = await request({
+		method,
+		baseURL: context.baseUrl,
+		endpoint,
+		headers: context.headers,
+		data,
+	});
+
+	return response as T;
 }
 
 export async function get(
@@ -251,6 +325,10 @@ export async function streamRequest<T extends object>(
 		'browser-id': getBrowserId(),
 		'Content-Type': 'application/json',
 	};
+	// Same-origin n8n calls only, as in requestResponse.
+	if (context.baseUrl.startsWith('/')) {
+		headers[N8N_CLIENT_HEADER] = N8N_CLIENT_EDITOR_UI;
+	}
 	const assistantRequest: RequestInit = {
 		headers,
 		method: 'POST',
@@ -271,14 +349,22 @@ export async function streamRequest<T extends object>(
 			async function readStream() {
 				const { done, value } = await reader.read();
 				if (done) {
-					if (response.ok) {
-						onDone?.();
-					} else {
+					if (!response.ok) {
 						onErrorOnce?.(
 							new ResponseError(response.statusText, {
 								httpStatusCode: response.status,
 							}),
 						);
+					} else if (buffer.trim()) {
+						// The stream ended with leftover content that never parsed as JSON.
+						// A JSON-like fragment means the stream was cut off mid-chunk;
+						// anything else is a plain-text error body from an upstream
+						// service — surface its content instead of silently dropping it.
+						const leftover = buffer.trim();
+						const message = /^[[{]/.test(leftover) ? 'Connection lost' : leftover.slice(0, 256);
+						onErrorOnce?.(new Error(message));
+					} else {
+						onDone?.();
 					}
 					return;
 				}

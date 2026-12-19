@@ -1,41 +1,55 @@
-import { inDevelopment, inProduction } from '@n8n/backend-common';
-import { SecurityConfig, WorkflowsConfig } from '@n8n/config';
-import { Time } from '@n8n/constants';
+import { inDevelopment, inProduction, ModuleRegistry } from '@n8n/backend-common';
+import { EventService, PostHogClient } from '@n8n/backend-services';
+import { AuthStrategyRegistry } from '@n8n/backend-services/auth';
+import { SecurityConfig } from '@n8n/config';
+import { EMBEDDED_SETTINGS_GLOBAL, HTML_NONCE_PLACEHOLDER, Time } from '@n8n/constants';
 import type { APIRequest, AuthenticatedRequest } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
+import { OperationalError } from '@n8n/errors';
+import { withTimeout } from '@n8n/utils/promise/with-timeout';
 import cookieParser from 'cookie-parser';
 import express from 'express';
-import { access as fsAccess } from 'fs/promises';
+import { access as fsAccess, readFile } from 'fs/promises';
 import helmet from 'helmet';
-import isEmpty from 'lodash/isEmpty';
-import { InstanceSettings, installGlobalProxyAgent } from 'n8n-core';
-import { jsonParse } from 'n8n-workflow';
+import escapeRegExp from 'lodash/escapeRegExp';
+import { InstanceSettings } from 'n8n-core';
 import { resolve } from 'path';
 
 import { AbstractServer } from '@/abstract-server';
 import { AuthService } from '@/auth/auth.service';
-import { CLI_DIR, EDITOR_UI_DIST_DIR, inE2ETests } from '@/constants';
+import { CLI_DIR, EDITOR_UI_DIST_DIR, EMBEDDED_SETTINGS_TIMEOUT_MS, inE2ETests } from '@/constants';
 import { ControllerRegistry } from '@/controller.registry';
 import { CredentialsOverwrites } from '@/credentials-overwrites';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
-import { EventService } from '@/events/event.service';
 import { LogStreamingEventRelay } from '@/events/relays/log-streaming.event-relay';
 import type { ICredentialsOverwrite } from '@/interfaces';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import { handleMfaDisable, isMfaFeatureEnabled } from '@/mfa/helpers';
-import { PostHogClient } from '@/posthog';
-import { isApiEnabled, loadPublicApiVersions } from '@/public-api';
+import { createContentSecurityPolicyMiddleware } from '@/middlewares/content-security-policy';
+import { loadPublicApiVersions } from '@/public-api';
 import { Push } from '@/push';
 import * as ResponseHelper from '@/response-helper';
+import { resolveContentSecurityPolicies } from '@/security/content-security-policy';
 import type { FrontendService } from '@/services/frontend.service';
+import { LOCALE_CATALOGS_PATH } from '@/services/locales/locales.service';
+import {
+	TRANSLATED_TYPE_FILE_NAMES,
+	TranslatedTypeFilesService,
+} from '@/services/locales/translated-type-files.service';
+import { Telemetry } from '@/telemetry';
+import * as requestPath from '@/utils/request-path';
+import { setImmutableAssetHeaders } from '@/utils/static-asset-cache';
+import { rejectUnknownWebSocketPaths } from '@/websocket-paths';
 
 import '@/controllers/active-workflows.controller';
 import '@/controllers/annotation-tags.controller.ee';
 import '@/controllers/auth.controller';
 import '@/controllers/binary-data.controller';
+import '@/controllers/change-email.controller';
 import '@/controllers/ai.controller';
+import '@/controllers/ai-preference.controller';
+import '@/controllers/ai-preference-settings.controller';
 import '@/controllers/dynamic-node-parameters.controller';
-import '@/controllers/dynamic-templates.controller';
 import '@/controllers/invitation.controller';
 import '@/controllers/me.controller';
 import '@/controllers/node-types.controller';
@@ -45,6 +59,7 @@ import '@/controllers/orchestration.controller';
 import '@/controllers/owner.controller';
 import '@/controllers/password-reset.controller';
 import '@/controllers/project.controller';
+import '@/controllers/project-pool-settings.controller.ee';
 import '@/controllers/role.controller';
 import '@/controllers/tags.controller';
 import '@/controllers/translation.controller';
@@ -54,24 +69,48 @@ import '@/controllers/user-settings.controller';
 import '@/controllers/workflow-statistics.controller';
 import '@/controllers/api-keys.controller';
 import '@/controllers/security-settings.controller';
+import '@/controllers/public-api-rate-limit-settings.controller';
 import '@/credentials/credentials.controller';
+import '@/credentials/credential-options.controller';
 import '@/events/events.controller';
 import '@/executions/executions.controller';
 import '@/node-execution/ephemeral-node-executor';
+import '@/jwks/jwks.controller';
 import '@/license/license.controller';
 import '@/evaluation.ee/test-runs.controller.ee';
 import '@/evaluation.ee/evaluation-config.controller';
 import '@/evaluation.ee/evaluation-collections.controller.ee';
+import '@/evaluation.ee/insights/eval-insights.controller.ee';
 import '@/workflows/workflow-history/workflow-history.controller';
 import '@/workflows/workflows.controller';
 import '@/modules/workflow-index/workflow-dependency.controller';
+import '@/webhooks/test-webhooks.controller';
 import '@/webhooks/webhooks.controller';
 
 import { ChatServer } from './chat/chat-server';
 import { MfaService } from './mfa/mfa.service';
+import { responsesApiFallback } from './modules/agents/integrations/platforms/webhook/responses-api';
+import { BrowserUseServer } from './modules/instance-ai/browser/browser-use-server';
 import { PubSubRegistry } from './scaling/pubsub/pubsub.registry';
 import { ApiKeyAuthStrategy } from './services/api-key-auth.strategy';
-import { AuthStrategyRegistry } from './services/auth-strategy.registry';
+import { SessionCookieAuthStrategy } from './services/session-cookie-auth.strategy';
+
+/**
+ * JSON that is safe inside an inline `<script>`. `<`, `>` and `&` cannot close the
+ * script or start markup, and U+2028 and U+2029 cannot end a line in older parsers.
+ * `JSON.parse` and the JS parser map the escapes back to the original characters.
+ */
+const toScriptSafeJson = (value: unknown) =>
+	JSON.stringify(value).replace(
+		/[<>&\u2028\u2029]/g,
+		(char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
+	);
+
+/** Inserts `markup` before `</head>`. Returns `html` unchanged when it has no `</head>`. */
+const insertBeforeHeadEnd = (html: string, markup: string) => {
+	const headEnd = html.indexOf('</head>');
+	return headEnd !== -1 ? html.slice(0, headEnd) + markup + html.slice(headEnd) : html;
+};
 
 @Service()
 export class Server extends AbstractServer {
@@ -95,10 +134,10 @@ export class Server extends AbstractServer {
 
 	async start() {
 		if (!this.globalConfig.endpoints.disableUi) {
-			const { FrontendService } = await import('@/services/frontend.service');
+			const { FrontendService } = await import('@/services/frontend.service.js');
 			this.frontendService = Container.get(FrontendService);
-			await import('@/controllers/module-settings.controller');
-			await import('@/controllers/third-party-licenses.controller');
+			await import('@/controllers/module-settings.controller.js');
+			await import('@/controllers/third-party-licenses.controller.js');
 		}
 
 		this.presetCredentialsLoaded = false;
@@ -108,7 +147,7 @@ export class Server extends AbstractServer {
 		await super.start();
 		this.logger.debug(`Server ID: ${this.instanceSettings.hostId}`);
 
-		if (inDevelopment && process.env.N8N_DEV_RELOAD === 'true') {
+		if (process.env.N8N_DEV_RELOAD === 'true') {
 			void this.loadNodesAndCredentials.setupHotReload();
 		}
 
@@ -119,29 +158,32 @@ export class Server extends AbstractServer {
 
 	private async registerAdditionalControllers() {
 		if (!inProduction && this.instanceSettings.isMultiMain) {
-			await import('@/controllers/debug.controller');
+			await import('@/controllers/debug.controller.js');
 		}
 
 		if (inE2ETests) {
-			await import('@/controllers/e2e.controller');
+			await import('@/controllers/e2e.controller.js');
+		}
+
+		if (process.env.N8N_DEV_RELOAD === 'true') {
+			await import('@/controllers/dev.controller.js');
 		}
 
 		if (isMfaFeatureEnabled()) {
 			await Container.get(MfaService).init();
-			await import('@/controllers/mfa.controller');
+			await import('@/controllers/mfa.controller.js');
 		}
 
 		if (!this.globalConfig.endpoints.disableUi) {
-			await import('@/controllers/cta.controller');
+			await import('@/controllers/cta.controller.js');
 		}
 
-		if (!this.globalConfig.tags.disabled) {
-			await import('@/controllers/tags.controller');
-		}
+		await import('@/controllers/tags.controller.js');
 
 		if (this.globalConfig.diagnostics.enabled) {
-			await import('@/controllers/telemetry.controller');
-			await import('@/controllers/posthog.controller');
+			await import('@/controllers/telemetry.controller.js');
+			await import('@/controllers/page-hide-telemetry.controller.js');
+			await import('@/controllers/posthog.controller.js');
 		}
 
 		// ----------------------------------------
@@ -149,7 +191,7 @@ export class Server extends AbstractServer {
 		// ----------------------------------------
 
 		try {
-			await import('@/environments.ee/variables/variables.controller.ee');
+			await import('@/environments.ee/variables/variables.controller.ee.js');
 		} catch (error) {
 			this.logger.warn(`Variables initialization failed: ${(error as Error).message}`);
 		}
@@ -157,38 +199,39 @@ export class Server extends AbstractServer {
 
 	async configure(): Promise<void> {
 		if (this.globalConfig.endpoints.metrics.enable) {
-			const { PrometheusMetricsService } = await import('@/metrics/prometheus-metrics.service');
-			await Container.get(PrometheusMetricsService).init(this.app);
+			const { PrometheusMetricsService } = await import('@/metrics/prometheus/index.js');
+			Container.get(PrometheusMetricsService).init(this.app);
 		}
 
 		const { frontendService } = this;
 		if (frontendService) {
-			await this.externalHooks.run('frontend.settings', [await frontendService.getSettings()]);
+			const frontendSettings = await frontendService.getSettings();
+			await this.externalHooks.run('frontend.settings', [frontendSettings]);
+
+			if (this.globalConfig.deployment.type === 'cloud') {
+				Container.get(Telemetry).setUserCloudId(frontendSettings.n8nMetadata?.userId);
+			}
 		}
 
 		await this.postHogClient.init();
+		this.postHogClient.setupExpressSessionContext(this.app);
 
 		const publicApiEndpoint = this.globalConfig.publicApi.path;
 
 		// Register auth strategies in priority order. The registry evaluates them
-		// sequentially — the first strategy that returns a non-null result wins.
+		// sequentially — the first strategy that does not abstain wins.
 		// API key auth is registered first so existing behavior is preserved.
+		// Session cookie auth is registered last: an explicit but wrong API
+		// key/bearer token fails fast rather than silently falling back to an
+		// ambient browser session cookie.
 		// Additional strategies (e.g. scoped JWT from the token-exchange module)
 		// can be appended later during their own module initialization.
 		const registry = Container.get(AuthStrategyRegistry);
 		registry.register(Container.get(ApiKeyAuthStrategy));
+		registry.register(Container.get(SessionCookieAuthStrategy));
 
-		// ----------------------------------------
-		// Public API
-		// ----------------------------------------
-
-		if (isApiEnabled()) {
-			const { apiRouters, apiLatestVersion } = await loadPublicApiVersions(publicApiEndpoint);
-			this.app.use(...apiRouters);
-			if (frontendService) {
-				(await frontendService.getSettings()).publicApi.latestVersion = apiLatestVersion;
-			}
-		}
+		// Parse cookies for easier access
+		this.app.use(cookieParser());
 
 		// Extract BrowserId from headers
 		this.app.use((req: APIRequest, _, next) => {
@@ -196,8 +239,32 @@ export class Server extends AbstractServer {
 			next();
 		});
 
-		// Parse cookies for easier access
-		this.app.use(cookieParser());
+		// Installed here on purpose, and the order is the mechanism: `AbstractServer` has
+		// already registered the webhook and form routes, so they never reach this
+		// middleware. Those pages serve HTML that a workflow author wrote, which the
+		// instance policy must not constrain - including when the `sandbox` policy is
+		// switched off with `N8N_INSECURE_DISABLE_*_SANDBOX`, where they carry no policy
+		// at all. Moving this line above `AbstractServer` would silently change that.
+		const securityConfig = Container.get(SecurityConfig);
+		this.app.use(
+			createContentSecurityPolicyMiddleware(
+				resolveContentSecurityPolicies(
+					securityConfig.contentSecurityPolicy,
+					securityConfig.contentSecurityPolicyReportOnly,
+					this.logger,
+				),
+			),
+		);
+
+		// ----------------------------------------
+		// Public API
+		// ----------------------------------------
+
+		const { apiRouters, apiLatestVersion } = await loadPublicApiVersions(publicApiEndpoint);
+		this.app.use(...apiRouters);
+		if (frontendService) {
+			(await frontendService.getSettings()).publicApi.latestVersion = apiLatestVersion;
+		}
 
 		const { restEndpoint, app } = this;
 
@@ -205,7 +272,7 @@ export class Server extends AbstractServer {
 		push.setupPushHandler(restEndpoint, app);
 
 		if (push.isBidirectional) {
-			const { CollaborationService } = await import('@/collaboration/collaboration.service');
+			const { CollaborationService } = await import('@/collaboration/collaboration.service.js');
 
 			const collaborationService = Container.get(CollaborationService);
 			collaborationService.init();
@@ -216,7 +283,7 @@ export class Server extends AbstractServer {
 		}
 
 		if (this.globalConfig.executions.mode === 'queue') {
-			const { ScalingService } = await import('@/scaling/scaling.service');
+			const { ScalingService } = await import('@/scaling/scaling.service.js');
 			await Container.get(ScalingService).setupQueue();
 		}
 
@@ -228,7 +295,10 @@ export class Server extends AbstractServer {
 		Container.get(PubSubRegistry).init();
 
 		// register all known controllers
-		Container.get(ControllerRegistry).activate(app);
+		this.warnAboutHiddenRootPaths(Container.get(ControllerRegistry).activate(app));
+
+		// The agent webhook keeps the OpenAI error shape for unknown routes and unparsable bodies.
+		app.use(`/${this.globalConfig.endpoints.agentWebhook}`, ...responsesApiFallback);
 
 		// ----------------------------------------
 		// Options
@@ -245,9 +315,10 @@ export class Server extends AbstractServer {
 		// ----------------------------------------
 		// EventBus Setup
 		// ----------------------------------------
+		// Before initialize(), which runs crash recovery.
+		Container.get(LogStreamingEventRelay).init();
 		const eventBus = Container.get(MessageEventBus);
 		await eventBus.initialize();
-		Container.get(LogStreamingEventRelay).init();
 
 		// ----------------------------------------
 		// Workflow Indexing Setup
@@ -310,31 +381,30 @@ export class Server extends AbstractServer {
 		}
 
 		const maxAge = Time.days.toMilliseconds;
-		const cacheOptions = inE2ETests || inDevelopment ? {} : { maxAge };
+		const cacheOptions: { maxAge?: number; setHeaders?: typeof setImmutableAssetHeaders } =
+			inE2ETests || inDevelopment ? {} : { maxAge, setHeaders: setImmutableAssetHeaders };
 		const { staticCacheDir } = Container.get(InstanceSettings);
 
-		// Protect type files with authentication regardless of UI availability
-		const authService = Container.get(AuthService);
-		const protectedTypeFiles = [
-			'/types/nodes.json',
-			'/types/credentials.json',
-			'/types/node-versions.json',
-		];
-		protectedTypeFiles.forEach((path) => {
-			this.app.get(
-				path,
-				authService.createAuthMiddleware({ allowSkipMFA: true, allowSkipPreviewAuth: true }),
-				async (_, res: express.Response) => {
-					res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-					res.sendFile(path.substring(1), {
-						root: staticCacheDir,
-					});
-				},
-			);
-		});
+		this.protectTypeFiles(staticCacheDir);
+		this.serveLocaleCatalogs(staticCacheDir);
 
 		if (frontendService) {
-			this.app.use(
+			const assetAuthMiddleware = Container.get(AuthService).createAssetAuthMiddleware();
+
+			const registerAuthenticatedRoutes = (paths: string[], handler: express.RequestHandler) => {
+				for (const assetPath of paths) {
+					this.app.get(assetPath, assetAuthMiddleware, handler);
+				}
+			};
+
+			const respondWithPrivateFile = (res: express.Response, filePath: string, assetMaxAge = 0) => {
+				const maxAgeSeconds = Math.floor(assetMaxAge * Time.milliseconds.toSeconds);
+				// `res.sendFile` writes its own `Cache-Control` only when the response carries none.
+				res.setHeader('Cache-Control', `private, max-age=${maxAgeSeconds}`);
+				return res.sendFile(filePath, { maxAge: assetMaxAge, dotfiles: 'allow' });
+			};
+
+			registerAuthenticatedRoutes(
 				[
 					'/icons/{@:scope/}:packageName/*path/*file.svg',
 					'/icons/{@:scope/}:packageName/*path/*file.png',
@@ -347,7 +417,7 @@ export class Server extends AbstractServer {
 					if (filePath) {
 						try {
 							await fsAccess(filePath);
-							return res.sendFile(filePath, { maxAge, dotfiles: 'allow' });
+							return respondWithPrivateFile(res, filePath, maxAge);
 						} catch {}
 					}
 					res.sendStatus(404);
@@ -366,34 +436,24 @@ export class Server extends AbstractServer {
 				if (filePath) {
 					try {
 						await fsAccess(filePath);
-						return res.sendFile(filePath, { ...cacheOptions, dotfiles: 'allow' });
+						return respondWithPrivateFile(res, filePath, cacheOptions.maxAge);
 					} catch {}
 				}
 				res.sendStatus(404);
 			};
-			this.app.use('/schemas/:node/:version{/:resource}{/:operation}.json', serveSchemas);
+			registerAuthenticatedRoutes(
+				['/schemas/:node/:version{/:resource}{/:operation}.json'],
+				serveSchemas,
+			);
 
 			const isTLSEnabled =
 				this.globalConfig.protocol === 'https' && !!(this.sslKey && this.sslCert);
 			const isPreviewMode = process.env.N8N_PREVIEW_MODE === 'true';
-			const cspDirectives = jsonParse<{ [key: string]: Iterable<string> }>(
-				Container.get(SecurityConfig).contentSecurityPolicy,
-				{
-					errorMessage: 'The contentSecurityPolicy is not valid JSON.',
-				},
-			);
 			const crossOriginOpenerPolicy = Container.get(SecurityConfig).crossOriginOpenerPolicy;
-			const cspReportOnly = Container.get(SecurityConfig).contentSecurityPolicyReportOnly;
+			// `createContentSecurityPolicyMiddleware` serves the CSP instead: helmet cannot
+			// inject a per-request nonce.
 			const securityHeadersMiddleware = helmet({
-				contentSecurityPolicy: isEmpty(cspDirectives)
-					? false
-					: {
-							useDefaults: false,
-							reportOnly: cspReportOnly,
-							directives: {
-								...cspDirectives,
-							},
-						},
+				contentSecurityPolicy: false,
 				xFrameOptions:
 					isPreviewMode || inE2ETests || inDevelopment ? false : { action: 'sameorigin' },
 				dnsPrefetchControl: false,
@@ -421,55 +481,170 @@ export class Server extends AbstractServer {
 				'assets',
 				'static',
 				'types',
+				'\\.well-known',
 				this.endpointHealth,
 				'metrics',
 				'e2e',
 				this.restEndpoint,
 				this.endpointPresetCredentials,
-				isApiEnabled() ? '' : publicApiEndpoint,
+				// This path may contain `.`, which the route pattern must match literally.
+				escapeRegExp(this.globalConfig.endpoints.agentWebhook),
 				...this.globalConfig.endpoints.additionalNonUIRoutes.split(':'),
 			].filter((u) => !!u);
-			const nonUIRoutesRegex = new RegExp(`^/(${nonUIRoutes.join('|')})/?.*$`);
-			const historyApiHandler: express.RequestHandler = (req, res, next) => {
+			// Matched against the normalised path, so a non-UI asset requested in another
+			// case or spelling reaches the static handler rather than the editor page.
+			const nonUIRoutesRegex = new RegExp(`^/(${nonUIRoutes.join('|')})/?.*$`, 'i');
+
+			// `index.html` does not change while n8n runs. Read it once and keep it split
+			// around the nonce placeholders, so serving a request is only a join.
+			let indexHtmlParts: string[] | undefined;
+			const indexHtmlTemplate = async () => {
+				indexHtmlParts ??= (await readFile(resolve(staticCacheDir, 'index.html'), 'utf8')).split(
+					HTML_NONCE_PLACEHOLDER,
+				);
+				return indexHtmlParts;
+			};
+
+			// Public settings only: the page handler runs no auth middleware. If they cannot
+			// be built in time, the page is served without them and the editor fetches them
+			// instead. The time limit keeps a slow database from delaying the page.
+			const embeddedSettingsScript = async (nonce: string) => {
+				try {
+					const settings = await withTimeout(
+						frontendService.getPublicSettings(false),
+						EMBEDDED_SETTINGS_TIMEOUT_MS,
+						() => new OperationalError('Building the embedded settings timed out'),
+					);
+					return `<script nonce="${nonce}">window.${EMBEDDED_SETTINGS_GLOBAL} = ${toScriptSafeJson(settings)};</script>`;
+				} catch (error) {
+					this.logger.warn('Could not embed settings in the editor page', { error });
+					return undefined;
+				}
+			};
+
+			const historyApiHandler: express.RequestHandler = async (req, res, next) => {
 				const {
 					method,
 					headers: { accept },
 				} = req;
+				// A request with no `Accept` also gets the page. Only this handler fills in the
+				// nonce placeholders, so `express.static` would serve `index.html` with the
+				// placeholders intact, and no script on it could run under the CSP.
 				if (
 					method === 'GET' &&
-					accept &&
-					(accept.includes('text/html') || accept.includes('*/*')) &&
+					(!accept || req.accepts('html') || accept.includes('*/*')) &&
 					!req.path.endsWith('.wasm') &&
-					!nonUIRoutesRegex.test(req.path)
+					!nonUIRoutesRegex.test(requestPath.normalize(req.path))
 				) {
 					res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, proxy-revalidate');
+
+					let template: string[];
+					try {
+						template = await indexHtmlTemplate();
+					} catch (error) {
+						this.logger.error('Could not read index.html', { error });
+						res.sendStatus(500);
+						return;
+					}
+
+					// Only the placeholders the build wrote get the nonce. Markup that arrived
+					// any other way must not get one.
+					const nonce = res.locals.cspNonce;
+					const settingsScript = await embeddedSettingsScript(nonce);
 					securityHeadersMiddleware(req, res, () => {
-						res.sendFile('index.html', { root: staticCacheDir, maxAge: 0, lastModified: false });
+						const page = template.join(nonce);
+						res
+							.type('html')
+							.send(settingsScript ? insertBeforeHeadEnd(page, settingsScript) : page);
 					});
 				} else {
 					next();
 				}
 			};
-			const setCustomCacheHeader = (res: express.Response) => {
-				if (/^\/types\/(nodes|credentials).json$/.test(res.req.url)) {
-					res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-				}
-			};
-
+			await this.mountExtensionRoutes();
 			this.app.use(
 				'/',
 				historyApiHandler,
-				express.static(staticCacheDir, {
-					...cacheOptions,
-					setHeaders: setCustomCacheHeader,
-				}),
+				express.static(staticCacheDir, cacheOptions),
 				express.static(EDITOR_UI_DIST_DIR, cacheOptions),
 			);
 		} else {
+			await this.mountExtensionRoutes();
 			this.app.use('/', express.static(staticCacheDir, cacheOptions));
 		}
+	}
 
-		installGlobalProxyAgent();
+	/**
+	 * Serves the translation files of the operator without authentication, because the sign-in
+	 * page shows their text.
+	 *
+	 * Each file name has a hash of its content, so the content behind a URL never changes. This
+	 * lets a browser cache a file for one year: `immutable` and `maxAge` below make `express.static`
+	 * send `Cache-Control: public, max-age=31536000, immutable`. Changed content gets a new URL.
+	 */
+	private serveLocaleCatalogs(staticCacheDir: string) {
+		this.app.use(
+			`/${LOCALE_CATALOGS_PATH}`,
+			express.static(resolve(staticCacheDir, LOCALE_CATALOGS_PATH), {
+				immutable: true,
+				maxAge: 365 * Time.days.toMilliseconds,
+				index: false,
+				redirect: false,
+			}),
+			// Answer a missing file with 404 and not with the editor page.
+			(_req: express.Request, res: express.Response) => {
+				res.status(404).end();
+			},
+		);
+	}
+
+	/** Authenticates every request that can reach a type file, whether or not the editor is served. */
+	private protectTypeFiles(staticCacheDir: string) {
+		const authMiddleware = Container.get(AuthService).createAuthMiddleware({
+			allowSkipMFA: true,
+			allowSkipPreviewAuth: true,
+		});
+
+		// Match exact urls. We always expect them in this form, and only a matched route
+		// path can skip AuthService's browser-id check, which the editor's fetch needs.
+		const typeFiles = ['/types/nodes.json', '/types/credentials.json', '/types/node-versions.json'];
+		typeFiles.forEach((typeFile) => {
+			this.app.get(typeFile, authMiddleware, async (_, res: express.Response) => {
+				res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+				res.sendFile(typeFile.substring(1), { root: staticCacheDir });
+			});
+		});
+
+		// One route covers all languages, so that the browser-id exemption of AuthService, which
+		// matches a route path, needs one entry and not one entry for each language.
+		const translatedTypeFilesService = Container.get(TranslatedTypeFilesService);
+		TRANSLATED_TYPE_FILE_NAMES.forEach((name) => {
+			this.app.get(
+				`/types/${name}.:locale.json`,
+				authMiddleware,
+				async (req: express.Request, res: express.Response) => {
+					const file = await translatedTypeFilesService.findFileToServe(name, req.params.locale);
+					if (!file) {
+						res.status(404).end();
+						return;
+					}
+
+					res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+					res.sendFile(file, { root: staticCacheDir });
+				},
+			);
+		});
+
+		// Deny any request that can reach /types/* that isn't caught above, rather than
+		// authenticating it: no client asks for those forms, and authenticating here would
+		// clear the session cookie of a signed-in caller, since this matches no route.
+		this.app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
+			if (requestPath.mayReachDirectory(req.path, 'types')) {
+				res.status(401).end();
+				return;
+			}
+			next();
+		});
 	}
 
 	private configureSettingsRoute() {
@@ -491,17 +666,28 @@ export class Server extends AbstractServer {
 	}
 
 	private async initializeWorkflowIndexing() {
-		if (Container.get(WorkflowsConfig).indexingEnabled) {
-			const { WorkflowIndexService } = await import(
-				'@/modules/workflow-index/workflow-index.service'
-			);
-			Container.get(WorkflowIndexService).init();
-		}
+		const { WorkflowIndexService } = await import(
+			'@/modules/workflow-index/workflow-index.service.js'
+		);
+		Container.get(WorkflowIndexService).init();
 	}
 
 	protected setupPushServer(): void {
 		const { restEndpoint, server, app } = this;
-		Container.get(Push).setupPushServer(restEndpoint, server, app);
-		Container.get(ChatServer).setup(server, app);
+		const push = Container.get(Push);
+		const chat = Container.get(ChatServer);
+		const browserUse = Container.get(ModuleRegistry).isActive('instance-ai')
+			? Container.get(BrowserUseServer)
+			: undefined;
+		push.setupPushServer(restEndpoint, server, app);
+		chat.setup(server, app);
+		browserUse?.setup(server, app);
+		rejectUnknownWebSocketPaths(
+			server,
+			(path) =>
+				push.isWebSocketPath(path, restEndpoint) ||
+				chat.isWebSocketPath(path) ||
+				(browserUse?.isWebSocketPath(path) ?? false),
+		);
 	}
 }

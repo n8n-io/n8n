@@ -1,11 +1,22 @@
 import CanvasNodeStickyNote from './CanvasNodeStickyNote.vue';
 import { createComponentRenderer } from '@/__tests__/render';
-import { createCanvasNodeProvide } from '@/features/workflows/canvas/__tests__/utils';
+import {
+	createCanvasNodeProvide,
+	withVueFlowProvider,
+} from '@/features/workflows/canvas/__tests__/utils';
 import { createTestingPinia } from '@pinia/testing';
 import { setActivePinia } from 'pinia';
 import { fireEvent } from '@testing-library/vue';
 
-const renderComponent = createComponentRenderer(CanvasNodeStickyNote);
+vi.mock('@/features/workflows/canvas/canvas.utils', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@/features/workflows/canvas/canvas.utils')>();
+	return {
+		...actual,
+		injectCanvasRenderData: vi.fn(() => ({ value: actual.createEmptyCanvasRenderData() })),
+	};
+});
+
+const renderComponent = createComponentRenderer(withVueFlowProvider(CanvasNodeStickyNote));
 
 beforeEach(() => {
 	const pinia = createTestingPinia();

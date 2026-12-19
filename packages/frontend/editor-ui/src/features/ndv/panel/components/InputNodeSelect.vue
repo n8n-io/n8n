@@ -9,7 +9,7 @@ import { computed } from 'vue';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { truncate } from '@n8n/utils/string/truncate';
 
-import { N8nOption, N8nSelect } from '@n8n/design-system';
+import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 type Props = {
 	nodes: IConnectedNode[];
 	modelValue: string | null;
@@ -53,7 +53,7 @@ const inputNodes = computed(
 			.filter(isPresent) ?? [],
 );
 
-const activeNode = computed(() => ndvStore.activeNode);
+const activeNode = computed(() => ndvStore.value.activeNode);
 
 const activeNodeType = computed(() => {
 	const node = activeNode.value;
@@ -68,12 +68,12 @@ const isMultiInputNode = computed(() => {
 });
 
 const connectedTo = (nodeName: string) => {
-	const connections = ndvStore.ndvNodeInputNumber[nodeName];
+	const connections = ndvStore.value.ndvNodeInputNumber[nodeName];
 	if (!connections) return '';
 	if (connections.length === 1) {
-		return `Input ${ndvStore.ndvNodeInputNumber[nodeName]}`;
+		return `Input ${ndvStore.value.ndvNodeInputNumber[nodeName]}`;
 	}
-	return `Inputs ${ndvStore.ndvNodeInputNumber[nodeName].join(', ')}`;
+	return `Inputs ${ndvStore.value.ndvNodeInputNumber[nodeName].join(', ')}`;
 };
 
 function getMultipleNodesText(nodeName: string): string {

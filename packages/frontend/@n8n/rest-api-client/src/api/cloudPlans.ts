@@ -13,6 +13,7 @@ export declare namespace Cloud {
 		metadata: PlanMetadata;
 		userIsTrialing?: boolean;
 		bannerConfig?: BannerConfig;
+		licenseFeatures?: Record<string, number>;
 	}
 
 	export interface PlanMetadata {
@@ -56,6 +57,17 @@ export declare namespace Cloud {
 		forceShow?: boolean; // Override localStorage dismissal
 	}
 
+	export interface UpgradeOffer {
+		slug: string;
+		quotas: { monthlyExecutionsLimit: number; instanceAiCredits: number };
+		currency?: { code: string; symbol: string; position: 'prefix' | 'suffix' };
+		prices?: {
+			monthly: number;
+			yearlyPerMonth: number;
+			discountPct: number;
+		};
+	}
+
 	export type UserAccount = {
 		confirmed: boolean;
 		username: string;
@@ -66,6 +78,10 @@ export declare namespace Cloud {
 		information?: {
 			[key: string]: string | string[];
 		};
+		/** Onboarding track that n8n Cloud assigned at signup (157_new_cloud_onboarding_tracks). */
+		onboardingTrack?: string;
+		/** Arm of 158_build_manually_by_default that n8n Cloud assigned at signup. */
+		buildManuallyVariant?: string;
 	};
 }
 
@@ -85,6 +101,21 @@ export async function getCurrentUsage(context: IRestApiContext): Promise<Instanc
 
 export async function getCloudUserInfo(context: IRestApiContext): Promise<Cloud.UserAccount> {
 	return await get(context.baseUrl, '/cloud/proxy/user/me');
+}
+
+// Experiment cleanup (162_onboarding_builds_prompt)
+export async function claimOnboardingPrompt(
+	context: IRestApiContext,
+	claim: { id: string; claimId: string; supportsAutoSubmit: boolean },
+): Promise<unknown> {
+	return await post(context.baseUrl, '/cloud/proxy/onboarding-prompt/claim', claim);
+}
+// EOF Experiment cleanup
+
+export async function getUpgradeOffer(
+	context: IRestApiContext,
+): Promise<Cloud.UpgradeOffer | Record<string, never>> {
+	return await post(context.baseUrl, '/cloud/proxy/upgrade-offer');
 }
 
 export async function sendConfirmationEmail(context: IRestApiContext): Promise<Cloud.UserAccount> {

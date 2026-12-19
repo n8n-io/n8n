@@ -26,6 +26,12 @@ describe('InstanceAiConfirmRequestDto', () => {
 				'approval deny with userInput (plan feedback)',
 				{ kind: 'approval', approved: false, userInput: 'please revise step 3' },
 			],
+			// InstanceAiConfirmationPanel: handleAlwaysAllow ("allow for rest of session")
+			[
+				'approval approve with session scope',
+				{ kind: 'approval', approved: true, scope: 'session' },
+			],
+			['approval approve with once scope', { kind: 'approval', approved: true, scope: 'once' }],
 			// InstanceAiConfirmationPanel: handleQuestionsSubmit
 			[
 				'questions with mixed answers',
@@ -44,6 +50,23 @@ describe('InstanceAiConfirmRequestDto', () => {
 				{
 					kind: 'credentialSelection',
 					credentials: { slackApi: 'cred-1', githubApi: 'cred-2' },
+				},
+			],
+			// InstanceAiCredentialSetup: handleSetupAutomatically
+			[
+				'credentialAutoSetup with credential type',
+				{ kind: 'credentialAutoSetup', credentialType: 'firecrawlApi' },
+			],
+			[
+				'credentialAutoSetup with attempt id',
+				{ kind: 'credentialAutoSetup', credentialType: 'firecrawlApi', attemptId: 'attempt-1' },
+			],
+			[
+				'credential destination approval',
+				{
+					kind: 'credentialDestination',
+					approved: true,
+					origin: 'https://api.example.com',
 				},
 			],
 			// DomainAccessApproval: handleAction (primary path — with action)
@@ -81,19 +104,31 @@ describe('InstanceAiConfirmRequestDto', () => {
 				},
 			],
 			['setupWorkflowApply (no node credentials)', { kind: 'setupWorkflowApply' }],
-			// useSetupActions: handleTestTrigger
+			['mcpConnect (connected)', { kind: 'mcpConnect', approved: true, connectedSlugs: ['brave'] }],
+			['mcpConnect (skipped)', { kind: 'mcpConnect', approved: false, connectedSlugs: [] }],
+			['mcpConnect (minimal)', { kind: 'mcpConnect', approved: false }],
 			[
-				'setupWorkflowTestTrigger (with node credentials)',
+				'appBlueprint with build instructions',
 				{
-					kind: 'setupWorkflowTestTrigger',
-					testTriggerNode: 'Webhook',
-					nodeCredentials: { Webhook: { httpHeaderAuth: 'cred-3' } },
-					nodeParameters: { Webhook: { path: '/trigger' } },
+					kind: 'appBlueprint',
+					approved: true,
+					blueprint: {
+						name: 'Planner',
+						namespace: 'planner',
+						description: 'Plan weekly tasks.',
+						theme: 'both',
+						bindings: [
+							{
+								kind: 'workflow',
+								name: 'Weekly summary',
+								description: 'Creates a summary for the app.',
+								status: 'existing',
+								resourceId: 'workflow-1',
+							},
+						],
+						additionalInstructions: 'Use compact cards.',
+					},
 				},
-			],
-			[
-				'setupWorkflowTestTrigger (minimal)',
-				{ kind: 'setupWorkflowTestTrigger', testTriggerNode: 'Webhook' },
 			],
 		];
 
@@ -115,6 +150,15 @@ describe('InstanceAiConfirmRequestDto', () => {
 			expect(result.success).toBe(false);
 		});
 
+		test('approval with an unknown scope', () => {
+			const result = InstanceAiConfirmRequestDto.safeParse({
+				kind: 'approval',
+				approved: true,
+				scope: 'forever',
+			});
+			expect(result.success).toBe(false);
+		});
+
 		test('questions without answers array', () => {
 			const result = InstanceAiConfirmRequestDto.safeParse({ kind: 'questions' });
 			expect(result.success).toBe(false);
@@ -122,6 +166,25 @@ describe('InstanceAiConfirmRequestDto', () => {
 
 		test('credentialSelection without credentials map', () => {
 			const result = InstanceAiConfirmRequestDto.safeParse({ kind: 'credentialSelection' });
+			expect(result.success).toBe(false);
+		});
+
+		test('credentialAutoSetup without credentialType', () => {
+			const result = InstanceAiConfirmRequestDto.safeParse({ kind: 'credentialAutoSetup' });
+			expect(result.success).toBe(false);
+		});
+
+		test('credentialAutoSetup with empty attemptId', () => {
+			const result = InstanceAiConfirmRequestDto.safeParse({
+				kind: 'credentialAutoSetup',
+				credentialType: 'slackApi',
+				attemptId: '  ',
+			});
+			expect(result.success).toBe(false);
+		});
+
+		test('mcpConnect without approved', () => {
+			const result = InstanceAiConfirmRequestDto.safeParse({ kind: 'mcpConnect' });
 			expect(result.success).toBe(false);
 		});
 
@@ -138,8 +201,11 @@ describe('InstanceAiConfirmRequestDto', () => {
 			expect(result.success).toBe(false);
 		});
 
-		test('setupWorkflowTestTrigger without testTriggerNode', () => {
-			const result = InstanceAiConfirmRequestDto.safeParse({ kind: 'setupWorkflowTestTrigger' });
+		test('the removed setupWorkflowTestTrigger kind', () => {
+			const result = InstanceAiConfirmRequestDto.safeParse({
+				kind: 'setupWorkflowTestTrigger',
+				testTriggerNode: 'Webhook',
+			});
 			expect(result.success).toBe(false);
 		});
 

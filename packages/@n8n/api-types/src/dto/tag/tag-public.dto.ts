@@ -1,0 +1,37 @@
+import { z } from 'zod';
+import { isoDateTime } from '../../schemas/iso-date-time.schema';
+
+import { tagFieldDocs, tagRequestReadOnlyFieldDocs } from './tag-public.openapi';
+import { readOnlyPublicSchema } from '../../schemas/read-only-public.schema';
+import { Z } from '../../zod-class';
+
+export const tagPublicSchema = z.object({
+	id: z.string().meta(tagFieldDocs.id),
+	name: z.string().meta(tagFieldDocs.name),
+	createdAt: isoDateTime().meta(tagFieldDocs.createdAt),
+	updatedAt: isoDateTime().meta(tagFieldDocs.updatedAt),
+});
+
+export class TagPublicDto extends Z.class(tagPublicSchema.shape) {}
+
+export class TagListPublicDto extends Z.class({
+	data: z.array(tagPublicSchema),
+	nextCursor: z.string().nullable(),
+}) {}
+
+const tagWritePublicShape = {
+	id: readOnlyPublicSchema(tagRequestReadOnlyFieldDocs.id),
+	name: z.string().meta(tagFieldDocs.name),
+	createdAt: readOnlyPublicSchema(tagRequestReadOnlyFieldDocs.createdAt),
+	updatedAt: readOnlyPublicSchema(tagRequestReadOnlyFieldDocs.updatedAt),
+};
+
+export class CreateTagPublicDto extends Z.class(tagWritePublicShape, { strict: true }) {}
+
+export class UpdateTagPublicDto extends Z.class(tagWritePublicShape, { strict: true }) {}
+
+export class UpdatedTagPublicDto extends Z.class({
+	...tagPublicSchema.shape,
+	createdAt: tagPublicSchema.shape.createdAt.optional(),
+	updatedAt: tagPublicSchema.shape.updatedAt.optional(),
+}) {}

@@ -1,6 +1,6 @@
 import * as a from 'assert';
 import type { IConnections, INode, WorkflowParameters, NodeConnectionType } from 'n8n-workflow';
-import { NodeConnectionTypes, Workflow } from 'n8n-workflow';
+import { getStronglyConnectedComponents, NodeConnectionTypes, Workflow } from 'n8n-workflow';
 
 export type GraphConnection = {
 	from: INode;
@@ -181,8 +181,11 @@ export class DirectedGraph {
 		const fromExists = this.nodes.get(from.name) === from;
 		const toExists = this.nodes.get(to.name) === to;
 
-		a.ok(fromExists);
-		a.ok(toExists);
+		a.ok(
+			fromExists,
+			`Cannot add connection: source node "${from.name}" is not part of this graph.`,
+		);
+		a.ok(toExists, `Cannot add connection: target node "${to.name}" is not part of this graph.`);
 
 		const connection: GraphConnection = {
 			...connectionInput,
@@ -212,7 +215,7 @@ export class DirectedGraph {
 
 	getDirectChildConnections(node: INode) {
 		const nodeExists = this.nodes.get(node.name) === node;
-		a.ok(nodeExists);
+		a.ok(nodeExists, `Node "${node.name}" is not part of this graph.`);
 
 		const directChildren: GraphConnection[] = [];
 
@@ -255,7 +258,7 @@ export class DirectedGraph {
 
 	getDirectParentConnections(node: INode) {
 		const nodeExists = this.nodes.get(node.name) === node;
-		a.ok(nodeExists);
+		a.ok(nodeExists, `Node "${node.name}" is not part of this graph.`);
 
 		const directParents: GraphConnection[] = [];
 
@@ -321,8 +324,6 @@ export class DirectedGraph {
 	 * The smallest strongly connected component is a single node, since it can
 	 * reach itself from itself by not following any edges.
 	 *
-	 * The algorithm implement here is Tarjan's algorithm.
-	 *
 	 * Example:
 	 * ┌─────┐    ┌─────┐    ┌─────┐    ┌─────┐
 	 * │node1├────►node2◄────┤node3├────►node5│
@@ -342,70 +343,17 @@ export class DirectedGraph {
 	 * https://www.youtube.com/watch?v=wUgWX0nc4NY
 	 */
 	getStronglyConnectedComponents(): Array<Set<INode>> {
-		let id = 0;
-		const visited = new Set<INode>();
-		const ids = new Map<INode, number>();
-		const lowLinkValues = new Map<INode, number>();
-		const stack: INode[] = [];
-		const stronglyConnectedComponents: Array<Set<INode>> = [];
-
-		const followNode = (node: INode) => {
-			if (visited.has(node)) {
-				return;
+		return getStronglyConnectedComponents(this.nodes.keys(), this.toIConnections(), {
+			connectionType: 'ALL',
+		}).map((component) => {
+			const nodes = new Set<INode>();
+			for (const name of component) {
+				const node = this.nodes.get(name);
+				a.ok(node);
+				nodes.add(node);
 			}
-
-			visited.add(node);
-			lowLinkValues.set(node, id);
-			ids.set(node, id);
-			id++;
-			stack.push(node);
-
-			const directChildren = this.getDirectChildConnections(node).map((c) => c.to);
-			for (const child of directChildren) {
-				followNode(child);
-
-				// if node is on stack min the low id
-				if (stack.includes(child)) {
-					const childLowLinkValue = lowLinkValues.get(child);
-					const ownLowLinkValue = lowLinkValues.get(node);
-					a.ok(childLowLinkValue !== undefined);
-					a.ok(ownLowLinkValue !== undefined);
-					const lowestLowLinkValue = Math.min(childLowLinkValue, ownLowLinkValue);
-
-					lowLinkValues.set(node, lowestLowLinkValue);
-				}
-			}
-
-			// after we visited all children, check if the low id is the same as the
-			// nodes id, which means we found a strongly connected component
-			const ownId = ids.get(node);
-			const ownLowLinkValue = lowLinkValues.get(node);
-			a.ok(ownId !== undefined);
-			a.ok(ownLowLinkValue !== undefined);
-
-			if (ownId === ownLowLinkValue) {
-				// pop from the stack until the stack is empty or we find a node that
-				// has a different low id
-				const scc: Set<INode> = new Set();
-				let next = stack.at(-1);
-
-				while (next && lowLinkValues.get(next) === ownId) {
-					stack.pop();
-					scc.add(next);
-					next = stack.at(-1);
-				}
-
-				if (scc.size > 0) {
-					stronglyConnectedComponents.push(scc);
-				}
-			}
-		};
-
-		for (const node of this.nodes.values()) {
-			followNode(node);
-		}
-
-		return stronglyConnectedComponents;
+			return nodes;
+		});
 	}
 
 	private depthFirstSearchRecursive(
@@ -537,16 +485,29 @@ export class DirectedGraph {
 			.addConnections(...this.getConnections().values());
 	}
 
-	private toIConnections() {
+	private toIConnections(): IConnections {
 		const result: IConnections = {};
 
 		for (const connection of this.connections.values()) {
 			const { from, to, type, outputIndex, inputIndex } = connection;
 
-			result[from.name] = result[from.name] ?? {
-				[type]: [],
-			};
+			if (!Object.hasOwn(result, from.name)) {
+				Object.defineProperty(result, from.name, {
+					value: {},
+					writable: true,
+					enumerable: true,
+					configurable: true,
+				});
+			}
 			const resultConnection = result[from.name];
+			if (!Object.hasOwn(resultConnection, type)) {
+				Object.defineProperty(resultConnection, type, {
+					value: [],
+					writable: true,
+					enumerable: true,
+					configurable: true,
+				});
+			}
 			resultConnection[type][outputIndex] = resultConnection[type][outputIndex] ?? [];
 			const group = resultConnection[type][outputIndex];
 

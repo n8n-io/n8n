@@ -6,29 +6,35 @@ import {
 	DRAG_EVENT_DATA_KEY,
 	HITL_SUBCATEGORY,
 	HUMAN_IN_THE_LOOP_CATEGORY,
+	MESSAGE_AN_AGENT_NODE_TYPE,
 } from '@/app/constants';
 import { COMMUNITY_NODES_INSTALLATION_DOCS_URL } from '@/features/settings/communityNodes/communityNodes.constants';
-import { computed, ref } from 'vue';
+import { computed, ref, type ComponentPublicInstance } from 'vue';
 
 import NodeIcon from '@/app/components/NodeIcon.vue';
-import { getNodeIconSize } from '@/app/utils/nodeIcon';
+import { getNodeIconSize, NODE_ICON_SIZES } from '@/app/utils/nodeIcon';
 import { useNodeCreatorStore } from '@/features/shared/nodeCreator/nodeCreator.store';
 import { isCommunityPackageName } from 'n8n-workflow';
 import OfficialIcon from 'virtual:icons/mdi/verified';
 
 import { useNodeType } from '@/app/composables/useNodeType';
-import { useTelemetry } from '@/app/composables/useTelemetry';
+import { useWorkflowEngineV2Compatibility } from '@/app/composables/useWorkflowEngineV2Compatibility';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useI18n } from '@n8n/i18n';
 import { useActions } from '../../composables/useActions';
 import { useViewStacks } from '../../composables/useViewStacks';
 import {
+	getNodeItemRestriction,
+	keepsFullTriggerName,
 	isNodePreviewKey,
 	removePreviewToken,
 	shouldShowCommunityNodeDetails,
 } from '../../nodeCreator.utils';
 
-import { N8nIcon, N8nNodeCreatorNode, N8nTooltip } from '@n8n/design-system';
+import { N8nIcon, N8nTooltip, type NodeCreatorTag } from '@n8n/design-system';
+import { N8nNodeCreatorNode } from '@n8n/design-system/legacy';
+import { RestrictedNodePopover } from '@n8n/frontend-module-type-availability-policies';
 export interface Props {
 	nodeType: SimplifiedNodeType;
 	subcategory?: string;
@@ -50,13 +56,21 @@ const { isSubNodeType } = useNodeType({
 	nodeType: props.nodeType,
 });
 const nodeTypesStore = useNodeTypesStore();
+const restriction = computed(() => getNodeItemRestriction(props.nodeType.name));
+const { isNodeTypeIncompatible } = useWorkflowEngineV2Compatibility();
+// A policy restriction has its own popover, so it takes priority over the engine label.
+const isEngineIncompatible = computed(
+	() => !restriction.value && isNodeTypeIncompatible(props.nodeType.name),
+);
+const isDisabled = computed(() => !!restriction.value || isEngineIncompatible.value);
+const rowRef = ref<ComponentPublicInstance | null>(null);
 
 const dragging = ref(false);
 const draggablePosition = ref({ x: -100, y: -100 });
 const draggableDataTransfer = ref(null as Element | null);
 
 const description = computed<string>(() => {
-	if (isCommunityNodePreview.value) {
+	if (isCommunityNodePreview.value || isCommunityNode.value) {
 		return props.nodeType.description;
 	}
 	if (isSendAndWaitCategory.value) {
@@ -64,7 +78,8 @@ const description = computed<string>(() => {
 	}
 	if (
 		props.subcategory === DEFAULT_SUBCATEGORY &&
-		!props.nodeType.name.startsWith(CREDENTIAL_ONLY_NODE_PREFIX)
+		!props.nodeType.name.startsWith(CREDENTIAL_ONLY_NODE_PREFIX) &&
+		!activeViewStack.search
 	) {
 		return '';
 	}
@@ -76,20 +91,31 @@ const description = computed<string>(() => {
 });
 
 const showActionArrow = computed(() => {
+	if (isDisabled.value) return false;
+
 	if (shouldShowCommunityNodeDetails(isCommunityNode.value, activeViewStack)) {
+		return true;
+	}
+
+	// Clicking opens the agent picker sub-panel; the arrow signals that and
+	// `!showActionArrow` disables dragging, so the picker can't be bypassed.
+	if (opensAgentSubPanel.value) {
 		return true;
 	}
 
 	return hasActions.value && !isSendAndWaitCategory.value;
 });
+
+const opensAgentSubPanel = computed(() => props.nodeType.name === MESSAGE_AN_AGENT_NODE_TYPE);
 const isSendAndWaitCategory = computed(
 	() =>
 		activeViewStack.subcategory === HITL_SUBCATEGORY ||
 		activeViewStack.rootView === HUMAN_IN_THE_LOOP_CATEGORY,
 );
-const dataTestId = computed(() =>
-	hasActions.value ? 'node-creator-action-item' : 'node-creator-node-item',
-);
+const dataTestId = computed(() => {
+	if (restriction.value) return 'node-creator-restricted-item';
+	return hasActions.value ? 'node-creator-action-item' : 'node-creator-node-item';
+});
 
 const hasActions = computed(() => {
 	return nodeActions.value.length > 1 && !activeViewStack.hideActions;
@@ -120,7 +146,10 @@ const displayName = computed<string>(() => {
 
 	return i18n.headerText({
 		key: `headers.${shortNodeType.value}.displayName`,
-		fallback: hasActions.value ? trimmedDisplayName.replace('Trigger', '') : trimmedDisplayName,
+		fallback:
+			hasActions.value && !keepsFullTriggerName(props.nodeType.name)
+				? trimmedDisplayName.replace('Trigger', '')
+				: trimmedDisplayName,
 	});
 });
 
@@ -140,11 +169,14 @@ const author = computed(() => {
 	return communityNodeType.value?.displayName ?? displayName.value;
 });
 
-const tag = computed(() => {
+const tag = computed<NodeCreatorTag | undefined>(() => {
+	if (isEngineIncompatible.value) {
+		return { text: i18n.baseText('nodeCreator.nodeItem.notCompatible'), type: 'info' };
+	}
 	if (props.nodeType.tag) {
 		return props.nodeType.tag;
 	}
-	if (description.value.toLowerCase().includes('deprecated')) {
+	if (props.nodeType.deprecated || description.value.toLowerCase().includes('deprecated')) {
 		return { text: i18n.baseText('nodeCreator.nodeItem.deprecated'), type: 'info' };
 	}
 	return undefined;
@@ -185,7 +217,9 @@ function onCommunityNodeTooltipClick(event: MouseEvent) {
 <template>
 	<!-- Node Item is draggable only if it doesn't contain actions -->
 	<N8nNodeCreatorNode
-		:draggable="!showActionArrow"
+		ref="rowRef"
+		:draggable="!isDisabled && !showActionArrow"
+		:disabled="isDisabled"
 		:class="$style.nodeItem"
 		:description="description"
 		:title="displayName"
@@ -199,7 +233,8 @@ function onCommunityNodeTooltipClick(event: MouseEvent) {
 		@dragend="onDragEnd"
 	>
 		<template #icon>
-			<div :class="$style.iconWrapper">
+			<!-- The slot is as wide as the largest list icon, so the names line up when icons differ in size -->
+			<div :class="$style.iconWrapper" :style="{ minWidth: `${NODE_ICON_SIZES.nodeList.new}px` }">
 				<div v-if="isSubNodeType" :class="$style.subNodeBackground"></div>
 				<NodeIcon
 					:class="$style.nodeIcon"
@@ -243,6 +278,15 @@ function onCommunityNodeTooltipClick(event: MouseEvent) {
 				<N8nIcon size="small" :class="$style.icon" icon="box" />
 			</N8nTooltip>
 		</template>
+		<template v-if="restriction" #trailing>
+			<RestrictedNodePopover
+				telemetry-source="node_creator"
+				:node-type-name="displayName"
+				:restriction="restriction"
+				:anchor="rowRef"
+				:active="active"
+			/>
+		</template>
 		<template #dragContent>
 			<div
 				v-show="dragging"
@@ -263,6 +307,8 @@ function onCommunityNodeTooltipClick(event: MouseEvent) {
 </template>
 
 <style lang="scss" module>
+@use '@/app/css/variables' as *;
+
 .nodeItem {
 	--trigger-icon--color--background: #{$trigger-icon-background-color};
 	--trigger-icon--border-color: #{$trigger-icon-border-color};

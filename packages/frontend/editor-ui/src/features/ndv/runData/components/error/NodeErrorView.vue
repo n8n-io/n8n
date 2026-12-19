@@ -1,13 +1,15 @@
 <script lang="ts" setup>
-import { computed } from 'vue';
+import { computed, toRaw } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
-import { useClipboard } from '@/app/composables/useClipboard';
+import { useClipboard } from '@n8n/composables/useClipboard';
 import { useInjectWorkflowId } from '@/app/composables/useInjectWorkflowId';
-import { useToast } from '@/app/composables/useToast';
+import { useToast } from '@n8n/composables/useToast';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
-import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import { useEditorContext } from '@/app/composables/useEditorContext';
+import { useInstanceAiEditorCapability } from '@/app/composables/useInstanceAiEditorCapability';
+import { injectWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import type {
 	IDataObject,
@@ -18,15 +20,19 @@ import type {
 	NodeError,
 	NodeOperationError,
 } from 'n8n-workflow';
-import { isCommunityPackageName } from 'n8n-workflow';
+import { isCommunityPackageName, replaceCircularReferences } from 'n8n-workflow';
 import { sanitizeHtml } from '@/app/utils/htmlUtils';
-import { MAX_DISPLAY_DATA_SIZE, NEW_ASSISTANT_SESSION_MODAL, VIEWS } from '@/app/constants';
+import { ALLOWED_HTML_TAGS } from '@n8n/frontend-utils/constants/sanitization';
+import { MAX_DISPLAY_DATA_SIZE, NEW_ASSISTANT_SESSION_MODAL } from '@/app/constants';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type { BaseTextKey } from '@n8n/i18n';
 import { useChatPanelStore } from '@/features/ai/assistant/chatPanel.store';
 import { useAssistantStore } from '@/features/ai/assistant/assistant.store';
 import type { ChatRequest } from '@/features/ai/assistant/assistant.types';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useAIAssistantHelpers } from '@/features/ai/assistant/composables/useAIAssistantHelpers';
+import { useAiGatewayTopUp } from '@/app/composables/useAiGatewayTopUp';
+import { isGatewayTrialRequestCostLimitError } from '@/features/ai/gateway/gatewayErrors';
 import {
 	N8nInlineAskAssistantButton,
 	N8nButton,
@@ -53,20 +59,29 @@ const assistantHelpers = useAIAssistantHelpers();
 const workflowId = useInjectWorkflowId();
 const nodeTypesStore = useNodeTypesStore();
 const ndvStore = injectNDVStore();
-const workflowsStore = useWorkflowsStore();
+const workflowExecutionStateStore = injectWorkflowExecutionStateStore();
 const rootStore = useRootStore();
 const assistantStore = useAssistantStore();
 const chatPanelStore = useChatPanelStore();
 const uiStore = useUIStore();
+const { openUpgrade: openAiGatewayUpgrade } = useAiGatewayTopUp();
 
-const executionId = computed(() => workflowsStore.getWorkflowExecution?.id);
+const executionId = computed(() => workflowExecutionStateStore.value.activeExecution?.id);
+
+// Error payloads can carry live request/response objects, whose graphs are
+// circular. Vue interpolates via `JSON.stringify`, which throws on those — and
+// the render error blanks the whole panel — so interpolate sanitized copies.
+// `toRaw` keeps the copy off the reactive proxy, which is far cheaper to walk.
+const safeContext = computed(() => replaceCircularReferences(toRaw(props.error.context)));
+const safeExtra = computed(() => replaceCircularReferences(toRaw(props.error.extra)));
+const safeCause = computed(() => replaceCircularReferences(toRaw(props.error.cause)));
 
 const displayCause = computed(() => {
-	return JSON.stringify(props.error.cause ?? '').length < MAX_DISPLAY_DATA_SIZE;
+	return JSON.stringify(safeCause.value ?? '').length < MAX_DISPLAY_DATA_SIZE;
 });
 
 const node = computed(() => {
-	return props.error.node || ndvStore.activeNode;
+	return props.error.node || ndvStore.value.activeNode;
 });
 
 const parameters = computed<INodeProperties[]>(() => {
@@ -94,7 +109,7 @@ const n8nVersion = computed(() => {
 });
 
 const hasManyInputItems = computed(() => {
-	return ndvStore.ndvInputData.length > 1;
+	return ndvStore.value.ndvInputData.length > 1;
 });
 
 const nodeDefaultName = computed(() => {
@@ -134,19 +149,39 @@ const prepareRawMessages = computed(() => {
 	return returnData;
 });
 
+const { aiAssistant, instanceAi } = useEditorContext();
+const instanceAiCapability = useInstanceAiEditorCapability();
+
 const isAskAssistantAvailable = computed(() => {
 	if (!node.value || isSubNodeError.value) {
 		return false;
 	}
 	const isCustomNode = node.value.type === undefined || isCommunityPackageName(node.value.type);
 
-	return chatPanelStore.canShowAiButtonOnCanvas && !isCustomNode && !nodeIsHidden();
+	return (
+		chatPanelStore.isEditableCanvasView &&
+		!isCustomNode &&
+		!nodeIsHidden() &&
+		aiAssistant.value &&
+		!instanceAi.value
+	);
 });
+
+// Replaces the assistant button when Instance AI is on: hands the workflow off
+// like the canvas action. Gated on `openWorkflow` so it's hidden in the artifact.
+const isInstanceAiHandoffAvailable = computed(
+	() =>
+		chatPanelStore.isEditableCanvasView && instanceAi.value && !!instanceAiCapability.openWorkflow,
+);
+
+const isAiGatewayRequestLimitError = computed(() =>
+	isGatewayTrialRequestCostLimitError(props.error),
+);
 
 const assistantAlreadyAsked = computed(() => {
 	return assistantStore.isNodeErrorActive({
 		error: assistantHelpers.simplifyErrorForAssistant(props.error),
-		node: props.error.node || ndvStore.activeNode,
+		node: props.error.node || ndvStore.value.activeNode,
 	});
 });
 
@@ -158,7 +193,11 @@ const isSubNodeError = computed(() => {
 });
 
 function nodeVersionTag(nodeType: NodeError['node']): string {
-	if (!nodeType || ('hidden' in nodeType && nodeType.hidden)) {
+	if (
+		!nodeType ||
+		('hidden' in nodeType && nodeType.hidden) ||
+		nodeTypesStore.isNodeDeprecated(nodeType)
+	) {
 		return i18n.baseText('nodeSettings.deprecated');
 	}
 
@@ -173,11 +212,30 @@ function nodeVersionTag(nodeType: NodeError['node']): string {
 	});
 }
 
+// Markup is a tag that sanitizeHtml keeps, or any closing tag, like those of an HTML error page.
+// Text like `<column name>` is neither, so it stays plain text.
+const HTML_TAG_PATTERN = new RegExp(
+	`<(?:/[a-z][^>]*|(?:${ALLOWED_HTML_TAGS.join('|')})\\b[^>]*)>`,
+	'i',
+);
+const LINE_BREAK_PATTERN = /\r?\n/g;
+
 function prepareDescription(description: string): string {
-	return sanitizeHtml(description.replace(/`(.*?)`/g, '<code>$1</code>'));
+	// Replace code spans first, so that a code span cannot continue across a line break.
+	const withCode = description.replace(/`(.*?)`/g, '<code>$1</code>');
+	// HTML ignores line breaks in plain text, so change them to <br>.
+	// Markup sets its own layout, and line breaks between its tags must not add empty lines.
+	const text = HTML_TAG_PATTERN.test(description)
+		? withCode
+		: withCode.trim().replace(LINE_BREAK_PATTERN, '<br>');
+	return sanitizeHtml(text);
 }
 
 function getErrorDescription(): string {
+	if (isAiGatewayRequestLimitError.value) {
+		return i18n.baseText('aiGateway.requestLimit.message');
+	}
+
 	if (props.error.context?.descriptionKey) {
 		const interpolate = {
 			nodeCause: props.error.context.nodeCause as string,
@@ -224,6 +282,8 @@ function getErrorMessage(): string {
 		message = i18n.baseText('nodeErrorView.errorSubNode', {
 			interpolate: { node: props.error.node?.name ?? '' },
 		});
+	} else if (isAiGatewayRequestLimitError.value) {
+		message = i18n.baseText('aiGateway.requestLimit.title');
 	} else if (
 		isNonEmptyString(props.error.message) &&
 		(props.error.message === props.error.description || !props.error.context?.messageTemplate)
@@ -303,7 +363,7 @@ function getParameterName(
 }
 
 function copyErrorDetails() {
-	const error = props.error;
+	const error = toRaw(props.error);
 
 	const errorInfo: IDataObject = {
 		errorMessage: getErrorMessage(),
@@ -383,7 +443,7 @@ function copyErrorDetails() {
 
 	errorInfo.n8nDetails = n8nDetails;
 
-	void clipboard.copy(JSON.stringify(errorInfo, null, 2));
+	void clipboard.copy(JSON.stringify(replaceCircularReferences(errorInfo), null, 2));
 	copySuccess();
 }
 
@@ -424,7 +484,7 @@ const onOpenErrorNodeDetailClick = () => {
 		});
 		window.open(link.href, '_blank');
 	} else {
-		ndvStore.setActiveNodeName(props.error.node.name, 'other');
+		ndvStore.value.setActiveNodeName(props.error.node.name, 'other');
 	}
 };
 
@@ -453,7 +513,12 @@ async function onAskAssistantClick() {
 		source: 'error',
 		task: 'error',
 		has_existing_session: false,
+		workflowId: workflowId.value,
 	});
+}
+
+async function onInstanceAiHandoffClick() {
+	await instanceAiCapability.openWorkflow?.('node_error_view');
 }
 </script>
 
@@ -466,7 +531,10 @@ async function onAskAssistantClick() {
 				</div>
 			</div>
 			<div
-				v-if="(error.description || error.context?.descriptionKey) && !isSubNodeError"
+				v-if="
+					isAiGatewayRequestLimitError ||
+					((error.description || error.context?.descriptionKey) && !isSubNodeError)
+				"
 				v-n8n-html="getErrorDescription()"
 				data-test-id="node-error-description"
 				class="node-error-view__header-description"
@@ -474,12 +542,31 @@ async function onAskAssistantClick() {
 
 			<div v-if="isSubNodeError">
 				<N8nButton
-					variant="subtle"
+					variant="outline"
 					icon="arrow-right"
 					:label="i18n.baseText('pushConnection.executionError.openNode')"
 					class="node-error-view__button"
 					data-test-id="node-error-view-open-node-button"
 					@click="onOpenErrorNodeDetailClick"
+				/>
+			</div>
+			<div v-if="isAiGatewayRequestLimitError">
+				<N8nButton
+					variant="outline"
+					:label="i18n.baseText('generic.upgrade')"
+					class="node-error-view__button"
+					data-test-id="node-error-view-ai-gateway-upgrade-button"
+					@click="openAiGatewayUpgrade('requestLimit')"
+				/>
+			</div>
+			<div
+				v-if="isInstanceAiHandoffAvailable"
+				class="node-error-view__button"
+				data-test-id="node-error-view-instance-ai-button"
+			>
+				<N8nInlineAskAssistantButton
+					:label="i18n.baseText('instanceAi.askAiAssistant')"
+					@click="onInstanceAiHandoffClick"
 				/>
 			</div>
 			<div
@@ -549,7 +636,7 @@ async function onAskAssistantClick() {
 								{{ i18n.baseText('nodeErrorView.details.errorData') }}
 							</p>
 							<div class="node-error-view__details-value">
-								<pre><code>{{ error.context.data }}</code></pre>
+								<pre><code>{{ safeContext?.data }}</code></pre>
 							</div>
 						</div>
 						<div v-if="error.extra" class="node-error-view__details-row">
@@ -557,15 +644,15 @@ async function onAskAssistantClick() {
 								{{ i18n.baseText('nodeErrorView.details.errorExtra') }}
 							</p>
 							<div class="node-error-view__details-value">
-								<pre><code>{{ error.extra }}</code></pre>
+								<pre><code>{{ safeExtra }}</code></pre>
 							</div>
 						</div>
-						<div v-if="error.context && error.context.request" class="node-error-view__details-row">
+						<div v-if="error.context?.request" class="node-error-view__details-row">
 							<p class="node-error-view__details-label">
 								{{ i18n.baseText('nodeErrorView.details.request') }}
 							</p>
 							<div class="node-error-view__details-value">
-								<pre><code>{{ error.context.request }}</code></pre>
+								<pre><code>{{ safeContext?.request }}</code></pre>
 							</div>
 						</div>
 					</div>
@@ -657,20 +744,17 @@ async function onAskAssistantClick() {
 								{{ i18n.baseText('nodeErrorView.details.errorCause') }}
 							</p>
 
-							<pre class="node-error-view__details-value"><code>{{ error.cause }}</code></pre>
+							<pre class="node-error-view__details-value"><code>{{ safeCause }}</code></pre>
 						</div>
 
-						<div
-							v-if="error.context && error.context.causeDetailed"
-							class="node-error-view__details-row"
-						>
+						<div v-if="error.context?.causeDetailed" class="node-error-view__details-row">
 							<p class="node-error-view__details-label">
 								{{ i18n.baseText('nodeErrorView.details.causeDetailed') }}
 							</p>
 
 							<pre
 								class="node-error-view__details-value"
-							><code>{{ error.context.causeDetailed }}</code></pre>
+							><code>{{ safeContext?.causeDetailed }}</code></pre>
 						</div>
 
 						<div v-if="error.stack" class="node-error-view__details-row">
@@ -822,7 +906,7 @@ async function onAskAssistantClick() {
 
 	&__info-title {
 		font-size: var(--font-size--2xs);
-		font-weight: var(--font-weight--bold);
+		font-weight: var(--font-weight--medium);
 		color: var(--color--text--shade-1);
 	}
 

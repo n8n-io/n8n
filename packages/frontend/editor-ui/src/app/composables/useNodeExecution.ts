@@ -1,17 +1,12 @@
-import { computed, ref, toValue, type ComputedRef, type MaybeRef } from 'vue';
+import { computed, toValue, type ComputedRef, type MaybeRef } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
-import type { IconName } from '@n8n/design-system/components/N8nIcon/icons';
+import type { IconName } from '@n8n/design-system';
 
-import {
-	AI_TRANSFORM_CODE_GENERATED_FOR_PROMPT,
-	AI_TRANSFORM_JS_CODE,
-	AI_TRANSFORM_NODE_TYPE,
-} from 'n8n-workflow';
-
-import type { INodeUi, IUpdateInformation } from '@/Interface';
+import type { INodeUi } from '@/Interface';
 
 import { useWorkflowsStore } from '@/app/stores/workflows.store';
+import { injectWorkflowExecutionStateStore } from '@/app/stores/workflowExecutionState.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useNDVStore } from '@/features/ndv/shared/ndv.store';
 import { useUIStore } from '@/app/stores/ui.store';
@@ -20,14 +15,13 @@ import { useRunWorkflow } from '@/app/composables/useRunWorkflow';
 import { useNodeHelpers } from '@/app/composables/useNodeHelpers';
 import { usePinnedData } from '@/app/composables/usePinnedData';
 import { useMessage } from '@/app/composables/useMessage';
-import { useTelemetry } from '@/app/composables/useTelemetry';
-import { useToast } from '@/app/composables/useToast';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
+import { useToast } from '@n8n/composables/useToast';
 import { useExternalHooks } from '@/app/composables/useExternalHooks';
-import { injectWorkflowState } from '@/app/composables/useWorkflowState';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
+import { useUnusableWorkflowCredentials } from '@/features/credentials/composables/useUnusableWorkflowCredentials';
 
 import { needsAgentInput } from '@/app/utils/nodes/nodeTransforms';
-import { generateCodeForAiTransform } from '@/features/ndv/parameters/utils/buttonParameter.utils';
 
 import {
 	WEBHOOK_NODE_TYPE,
@@ -51,7 +45,6 @@ export type UseNodeExecutionOptions = {
 	telemetrySource?: string;
 	executionMode?: MaybeRef<'inclusive' | 'exclusive'>;
 	source?: string;
-	onCodeGenerated?: (update: IUpdateInformation) => void;
 };
 
 export type NodeExecutionState = {
@@ -63,7 +56,6 @@ export type NodeExecutionState = {
 	disabledReason: ComputedRef<string>;
 	isTriggerNode: ComputedRef<boolean>;
 	hasIssues: ComputedRef<boolean>;
-	shouldGenerateCode: ComputedRef<boolean>;
 };
 
 export type NodeExecutionActions = {
@@ -96,16 +88,18 @@ export function useNodeExecution(
 
 	const workflowsStore = useWorkflowsStore();
 	const nodeTypesStore = useNodeTypesStore();
-	const ndvStore = useNDVStore();
 	const uiStore = useUIStore();
-	const workflowState = injectWorkflowState();
 
 	const workflowDocumentStore = injectWorkflowDocumentStore();
+	const { reason: unusableCredentialReason } = useUnusableWorkflowCredentials(
+		() => workflowDocumentStore.value.usedCredentials,
+		() => workflowDocumentStore.value.allNodes,
+	);
+	const ndvStore = computed(() => useNDVStore(workflowDocumentStore.value.documentId));
+	const workflowExecutionStateStore = injectWorkflowExecutionStateStore();
 
 	const { runWorkflow, stopCurrentExecution } = useRunWorkflow({ router });
 	const nodeHelpers = useNodeHelpers();
-
-	const codeGenerationInProgress = ref(false);
 
 	const nodeRef = computed(() => toValue(node) ?? null);
 
@@ -140,17 +134,17 @@ export function useNodeExecution(
 	const isWebhookNode = computed(() => nodeType.value?.name === WEBHOOK_NODE_TYPE);
 
 	const isNodeRunning = computed(() => {
-		if (!workflowsStore.isWorkflowRunning || codeGenerationInProgress.value) return false;
-		const triggeredNode = workflowsStore.executedNode;
+		if (!workflowExecutionStateStore.value.isWorkflowRunning) return false;
+		const triggeredNode = workflowExecutionStateStore.value.activeExecutionExecutedNode;
 		return (
-			workflowState.executingNode.isNodeExecuting(nodeRef.value?.name ?? '') ||
+			workflowExecutionStateStore.value.executingNode.isNodeExecuting(nodeRef.value?.name ?? '') ||
 			triggeredNode === nodeRef.value?.name
 		);
 	});
 
 	const isListening = computed(() => {
-		const waitingOnWebhook = workflowsStore.executionWaitingForWebhook;
-		const executedNode = workflowsStore.executedNode;
+		const waitingOnWebhook = workflowExecutionStateStore.value.executionWaitingForWebhook;
+		const executedNode = workflowExecutionStateStore.value.activeExecutionExecutedNode;
 
 		return (
 			!!nodeRef.value &&
@@ -170,9 +164,7 @@ export function useNodeExecution(
 	);
 
 	const isExecuting = computed(
-		() =>
-			codeGenerationInProgress.value ||
-			(isNodeRunning.value && !isListening.value && !isListeningForWorkflowEvents.value),
+		() => isNodeRunning.value && !isListening.value && !isListeningForWorkflowEvents.value,
 	);
 
 	const hasIssues = computed(() =>
@@ -187,8 +179,9 @@ export function useNodeExecution(
 			return '';
 		}
 
-		if (codeGenerationInProgress.value) {
-			return i18n.baseText('ndv.execute.generatingCode');
+		// An unusable credential blocks the whole run, so it outranks per-node reasons.
+		if (unusableCredentialReason.value) {
+			return unusableCredentialReason.value;
 		}
 
 		if (nodeRef.value?.disabled) {
@@ -199,7 +192,7 @@ export function useNodeExecution(
 			return i18n.baseText('ndv.execute.requiredFieldsMissing');
 		}
 
-		if (workflowsStore.isWorkflowRunning && !isNodeRunning.value) {
+		if (workflowExecutionStateStore.value.isWorkflowRunning && !isNodeRunning.value) {
 			return i18n.baseText('ndv.execute.workflowAlreadyRunning');
 		}
 
@@ -209,10 +202,6 @@ export function useNodeExecution(
 	const buttonLabel = computed(() => {
 		if (isListening.value || isListeningForWorkflowEvents.value) {
 			return i18n.baseText('ndv.execute.stopListening');
-		}
-
-		if (shouldGenerateCode.value) {
-			return i18n.baseText('ndv.execute.generateCodeAndTestNode.description');
 		}
 
 		if (isChatNode.value) {
@@ -235,106 +224,16 @@ export function useNodeExecution(
 	});
 
 	const buttonIcon = computed((): IconName | undefined => {
-		if (shouldGenerateCode.value) return 'terminal';
 		if (!isListening.value) return 'flask-conical';
 		return undefined;
 	});
 
-	const shouldGenerateCode = computed(() => {
-		if (nodeRef.value?.type !== AI_TRANSFORM_NODE_TYPE) {
-			return false;
-		}
-		if (!nodeRef.value?.parameters?.instructions) {
-			return false;
-		}
-		if (!nodeRef.value?.parameters?.jsCode) {
-			return true;
-		}
-		if (
-			nodeRef.value?.parameters[AI_TRANSFORM_CODE_GENERATED_FOR_PROMPT] &&
-			(nodeRef.value?.parameters?.instructions as string).trim() !==
-				(nodeRef.value?.parameters?.[AI_TRANSFORM_CODE_GENERATED_FOR_PROMPT] as string).trim()
-		) {
-			return true;
-		}
-		return false;
-	});
-
 	async function stopWaitingForWebhook() {
 		try {
-			await workflowsStore.removeTestWebhook(workflowsStore.workflowId);
+			await workflowsStore.removeTestWebhook(workflowDocumentStore.value.workflowId);
 		} catch (error) {
-			toast.showError(error, 'Error stopping webhook');
+			toast.showError(error, i18n.baseText('nodeView.showError.stopWaitingForWebhook.title'));
 		}
-	}
-
-	async function handleCodeGeneration(): Promise<boolean> {
-		if (!shouldGenerateCode.value || !nodeRef.value) return true;
-
-		codeGenerationInProgress.value = true;
-		try {
-			toast.showMessage({
-				title: i18n.baseText('ndv.execute.generateCode.title'),
-				message: i18n.baseText('ndv.execute.generateCode.message', {
-					interpolate: { nodeName: nodeRef.value.name },
-				}),
-				type: 'success',
-			});
-
-			const prompt = nodeRef.value.parameters?.instructions as string;
-			const updateInformation = await generateCodeForAiTransform(
-				prompt,
-				`parameters.${AI_TRANSFORM_JS_CODE}`,
-				workflowDocumentStore.value.documentId,
-				5,
-			);
-
-			if (!updateInformation) {
-				codeGenerationInProgress.value = false;
-				return false;
-			}
-
-			// Update node with generated code
-			workflowDocumentStore.value.updateNodeProperties({
-				name: nodeRef.value.name,
-				properties: {
-					parameters: {
-						...nodeRef.value.parameters,
-						[AI_TRANSFORM_JS_CODE]: updateInformation.value,
-						[AI_TRANSFORM_CODE_GENERATED_FOR_PROMPT]: prompt,
-					},
-				},
-			});
-
-			options.onCodeGenerated?.({
-				name: `parameters.${AI_TRANSFORM_JS_CODE}`,
-				value: updateInformation.value,
-			});
-			options.onCodeGenerated?.({
-				name: `parameters.${AI_TRANSFORM_CODE_GENERATED_FOR_PROMPT}`,
-				value: prompt,
-			});
-
-			telemetry.trackAiTransform('generationFinished', {
-				prompt,
-				code: updateInformation.value,
-			});
-		} catch (error) {
-			telemetry.trackAiTransform('generationFinished', {
-				prompt: nodeRef.value?.parameters?.instructions as string,
-				code: '',
-				hasError: true,
-			});
-			toast.showMessage({
-				type: 'error',
-				title: i18n.baseText('codeNodeEditor.askAi.generationFailed'),
-				message: (error as Error).message,
-			});
-			codeGenerationInProgress.value = false;
-			return false;
-		}
-		codeGenerationInProgress.value = false;
-		return true;
 	}
 
 	function chatTriggerHasInputData(): boolean {
@@ -342,7 +241,7 @@ export function useNodeExecution(
 		const startNode = workflowDocumentStore.value.getStartNode(nodeRef.value.name);
 		if (!startNode || startNode.type !== CHAT_TRIGGER_NODE_TYPE) return false;
 		const hasRunData = nodeHelpers.getNodeInputData(startNode, 0, 0, 'input')?.length > 0;
-		const hasPinData = !!workflowDocumentStore.value.pinData?.[startNode.name];
+		const hasPinData = !!workflowDocumentStore.value.pinnedDataByNodeName?.[startNode.name];
 		return hasRunData || hasPinData;
 	}
 
@@ -351,16 +250,10 @@ export function useNodeExecution(
 
 		const nodeName = nodeRef.value.name;
 
-		// AI Transform code generation
-		if (shouldGenerateCode.value) {
-			const success = await handleCodeGeneration();
-			if (!success) return 'cancelled';
-		}
-
 		// Chat nodes — open chat when: it's a chat trigger itself, or it's a child of
 		// a chat trigger that has no execution/pin data yet (needs chat input first).
 		if (isChatNode.value || (isChatChild.value && !chatTriggerHasInputData())) {
-			ndvStore.unsetActiveNodeName();
+			ndvStore.value.unsetActiveNodeName();
 			await runWorkflow({
 				destinationNode: { nodeName, mode: toValue(executionMode) },
 				source,
@@ -413,9 +306,9 @@ export function useNodeExecution(
 			// Normal execution
 			const telemetryPayload = {
 				node_type: nodeType.value ? nodeType.value.name : null,
-				workflow_id: workflowsStore.workflowId,
+				workflow_id: workflowDocumentStore.value.workflowId,
 				source: telemetrySource,
-				push_ref: ndvStore.pushRef,
+				push_ref: ndvStore.value.pushRef,
 			};
 
 			telemetry.track('User clicked execute node button', telemetryPayload);
@@ -433,9 +326,10 @@ export function useNodeExecution(
 	}
 
 	async function stopExecution(): Promise<void> {
-		if (isListening.value) {
+		// While the run waits for a test webhook there is no execution to stop.
+		if (workflowExecutionStateStore.value.executionWaitingForWebhook) {
 			await stopWaitingForWebhook();
-		} else if (isListeningForWorkflowEvents.value) {
+		} else {
 			await stopCurrentExecution();
 		}
 	}
@@ -449,7 +343,6 @@ export function useNodeExecution(
 		disabledReason,
 		isTriggerNode,
 		hasIssues,
-		shouldGenerateCode,
 		execute,
 		stopExecution,
 	};

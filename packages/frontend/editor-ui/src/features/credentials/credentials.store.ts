@@ -1,5 +1,7 @@
 import type { INodeUi } from '@/Interface';
 import type {
+	CredentialFetchScope,
+	CredentialPayload,
 	ICredentialMap,
 	ICredentialsDecryptedResponse,
 	ICredentialsResponse,
@@ -7,6 +9,7 @@ import type {
 	ICredentialTypeMap,
 	IUsedCredential,
 } from './credentials.types';
+import type { CredentialRestriction } from '@n8n/api-types';
 import * as credentialsApi from './credentials.api';
 import * as credentialsEeApi from './credentials.ee.api';
 import { EnterpriseEditionFeature } from '@/app/constants';
@@ -16,7 +19,8 @@ import type { ProjectSharingData } from '@/features/collaboration/projects/proje
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import { getAppNameFromCredType } from '@/app/utils/nodeTypesUtils';
 import { splitName } from '@/features/collaboration/projects/projects.utils';
-import { isEmpty, isPresent } from '@/app/utils/typesUtils';
+import { getTypeFilesLocale } from '@/app/utils/typeFilesLocale';
+import { isEmpty } from '@/app/utils/typesUtils';
 import type {
 	ICredentialsDecrypted,
 	ICredentialType,
@@ -29,7 +33,7 @@ import { defineStore } from 'pinia';
 import { computed, ref, type DeepReadonly } from 'vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import * as aiApi from '@/features/ai/assistant/assistant.api';
 
 const DEFAULT_CREDENTIAL_NAME = 'Unnamed credential';
@@ -38,8 +42,68 @@ const TYPES_WITH_DEFAULT_NAME = ['httpBasicAuth', 'oAuth2Api', 'httpDigestAuth',
 
 export type CredentialsStore = ReturnType<typeof useCredentialsStore>;
 
+export type { CredentialFetchScope };
+
+const scopeKey = (scope: CredentialFetchScope): string =>
+	`${'workflowId' in scope ? `workflow:${scope.workflowId}` : `project:${scope.projectId}`}${scope.forAgent ? ':agent' : ''}${scope.forAssistant ? ':assistant' : ''}`;
+
 export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 	const state = ref<ICredentialsState>({ credentialTypes: {}, credentials: {} });
+
+	/**
+	 * Credentials the backend says are usable, by scope (workflow or project, and for whom).
+	 * Kept apart from `state.credentials`, which any of ~20 unscoped
+	 * `fetchAllCredentials` callers can replace while a canvas is open — the last
+	 * fetch to resolve would otherwise own the credential picker. One entry per scope, so
+	 * views that are open together (the Assistant setup panel beside its canvas) do not
+	 * replace each other's list.
+	 */
+	const usableCredentialsByScope = ref<Record<string, ICredentialMap>>({});
+	/** The newest request per scope, so an older response cannot replace a newer one. */
+	const usableCredentialsRequestIds = new Map<string, number>();
+	/**
+	 * Restrictions from the last fetch that asked for them, by credential id. Kept apart from
+	 * `state.credentials` for the same reason: other fetches replace it without restrictions.
+	 */
+	const restrictionsById = ref<Record<string, CredentialRestriction>>({});
+	/** The scope of the newest fetch. The unscoped getters below read this scope. */
+	const usableCredentialsScope = ref<CredentialFetchScope | null>(null);
+	/** Bumped per scoped fetch, so only the newest response replaces the flat map. */
+	let usableCredentialsRequestId = 0;
+	/**
+	 * The usable credentials of the current scope. An unfetched scope reads as empty, never
+	 * as a fallback to the flat map or to another scope: falling back is the bug.
+	 */
+	const usableCredentials = computed<ICredentialMap>(() =>
+		usableCredentialsScope.value
+			? (usableCredentialsByScope.value[scopeKey(usableCredentialsScope.value)] ?? {})
+			: {},
+	);
+	/** Callers that must not act on "no credentials yet" check this. */
+	const hasFetchedUsableCredentials = computed(
+		() =>
+			usableCredentialsScope.value !== null &&
+			usableCredentialsByScope.value[scopeKey(usableCredentialsScope.value)] !== undefined,
+	);
+
+	/** Applies `update` to the credential in every scope that lists it. */
+	const updateUsableCredentialInEveryScope = (
+		id: string,
+		update: (credential: ICredentialsResponse) => ICredentialsResponse | undefined,
+	) => {
+		let next: Record<string, ICredentialMap> | undefined;
+		for (const [key, credentials] of Object.entries(usableCredentialsByScope.value)) {
+			const credential = credentials[id];
+			if (!credential) continue;
+			const updated = update(credential);
+			const scoped = { ...credentials };
+			if (updated) scoped[id] = updated;
+			else delete scoped[id];
+			next ??= { ...usableCredentialsByScope.value };
+			next[key] = scoped;
+		}
+		if (next) usableCredentialsByScope.value = next;
+	};
 
 	type CredentialTestStatus = 'pending' | 'success' | 'error';
 	const credentialTestResults = ref(new Map<string, CredentialTestStatus>());
@@ -89,19 +153,17 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 	});
 
 	const allUsableCredentialsByType = computed(() => {
-		const credentials = allCredentials.value;
-		const types = allCredentialTypes.value;
+		const byType: { [type: string]: ICredentialsResponse[] } = {};
 
-		return types.reduce(
-			(accu: { [type: string]: ICredentialsResponse[] }, type: ICredentialType) => {
-				accu[type.name] = credentials.filter((cred: ICredentialsResponse) => {
-					return cred.type === type.name;
-				});
+		for (const credential of Object.values(usableCredentials.value)) {
+			(byType[credential.type] ??= []).push(credential);
+		}
 
-				return accu;
-			},
-			{},
-		);
+		for (const credentials of Object.values(byType)) {
+			credentials.sort((a, b) => a.name.localeCompare(b.name));
+		}
+
+		return byType;
 	});
 
 	const allUsableCredentialsForNode = computed(() => {
@@ -110,7 +172,7 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 			const nodeType = useNodeTypesStore().getNodeType(node.type, node.typeVersion);
 			if (nodeType?.credentials) {
 				nodeType.credentials.forEach((cred) => {
-					credentials = credentials.concat(allUsableCredentialsByType.value[cred.name]);
+					credentials = credentials.concat(allUsableCredentialsByType.value[cred.name] ?? []);
 				});
 			}
 			return credentials.sort((a, b) => {
@@ -147,18 +209,30 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 			return allUsableCredentialsByType.value[credentialType] || [];
 		};
 	});
+	const getUsableCredentialById = (id: string) => usableCredentials.value[id];
 
-	const getNodesWithAccess = computed(() => {
-		return (credentialTypeName: string) => {
+	const isCredentialTypeTestable = computed(() => {
+		return (credentialTypeName: string): boolean => {
 			const credentialType = getCredentialTypeByName.value(credentialTypeName);
-			if (!credentialType) {
-				return [];
-			}
+			if (!credentialType) return false;
+			if (credentialType.test) return true;
+
 			const nodeTypesStore = useNodeTypesStore();
 
-			return (credentialType.supportedNodes ?? [])
-				.map((nodeType) => nodeTypesStore.getNodeType(nodeType))
-				.filter(isPresent);
+			// Every registered version has to be checked, not just the newest: `testedBy` is
+			// often declared only on an older version, and the backend resolves the test
+			// across all versions too. Reading one version hides tests that do exist.
+			return (credentialType.supportedNodes ?? []).some((nodeType) =>
+				nodeTypesStore
+					.getNodeVersions(nodeType)
+					.some((version) =>
+						nodeTypesStore
+							.getNodeType(nodeType, version)
+							?.credentials?.some(
+								(credential) => credential.name === credentialTypeName && credential.testedBy,
+							),
+					),
+			);
 		};
 	});
 
@@ -263,6 +337,7 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 	};
 
 	const upsertCredential = (credential: ICredentialsResponse) => {
+		if (credential.usageScope === 'instance') return;
 		if (credential.id) {
 			state.value.credentials = {
 				...state.value.credentials,
@@ -274,12 +349,45 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		}
 	};
 
+	// The request that runs now, if there is one. A call without `forceFetch` joins it, so the
+	// editor sends one request when many callers start together.
+	let credentialTypesLoad: Promise<void> | undefined;
+	// The language of the loaded credential types. A user of a different language can sign in
+	// without a page reload, so the editor loads the credential types again for that user.
+	let credentialTypesLocale: string | undefined;
+	// Requests can end out of order, for example a startup load and a forced refresh.
+	// A response is applied only when no newer request has been applied yet.
+	let credentialTypesRequestCount = 0;
+	let appliedCredentialTypesRequest = 0;
+
 	const fetchCredentialTypes = async (forceFetch: boolean) => {
-		if (allCredentialTypes.value.length > 0 && !forceFetch) {
-			return;
+		if (!forceFetch) {
+			if (allCredentialTypes.value.length > 0 && credentialTypesLocale === getTypeFilesLocale()) {
+				return;
+			}
+			if (credentialTypesLoad) {
+				await credentialTypesLoad;
+				return;
+			}
 		}
-		const credentialTypes = await credentialsApi.getCredentialTypes(rootStore.baseUrl);
-		setCredentialTypes(credentialTypes);
+
+		const request = ++credentialTypesRequestCount;
+		const locale = getTypeFilesLocale();
+		const load = credentialsApi
+			.getCredentialTypes(rootStore.baseUrl, locale)
+			.then((credentialTypes) => {
+				if (request < appliedCredentialTypesRequest) return;
+				appliedCredentialTypesRequest = request;
+				setCredentialTypes(credentialTypes);
+				credentialTypesLocale = locale;
+			})
+			.finally(() => {
+				if (credentialTypesLoad === load) {
+					credentialTypesLoad = undefined;
+				}
+			});
+		credentialTypesLoad = load;
+		await load;
 	};
 
 	const fetchAllCredentials = async (
@@ -288,6 +396,7 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 			includeScopes?: boolean;
 			onlySharedWithMe?: boolean;
 			includeGlobal?: boolean;
+			includeRestrictions?: boolean;
 			externalSecretsStore?: string;
 		} = {},
 	): Promise<ICredentialsResponse[]> => {
@@ -296,6 +405,7 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 			includeScopes = true,
 			onlySharedWithMe = false,
 			includeGlobal = true,
+			includeRestrictions = false,
 			externalSecretsStore,
 		} = options;
 
@@ -308,22 +418,87 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 			includeScopes,
 			onlySharedWithMe,
 			includeGlobal,
+			includeRestrictions,
 			externalSecretsStore,
 		});
 		setCredentials(credentials);
+		if (includeRestrictions) {
+			restrictionsById.value = Object.fromEntries(
+				credentials.flatMap(({ id, restriction }) => (restriction ? [[id, restriction]] : [])),
+			);
+		}
 		return credentials;
 	};
 
-	const fetchAllCredentialsForWorkflow = async (
-		options: { workflowId: string } | { projectId: string },
+	const fetchUsableCredentials = async (
+		options: CredentialFetchScope,
 	): Promise<ICredentialsResponse[]> => {
-		const credentials = await credentialsApi.getAllCredentialsForWorkflow(
+		const requestedScope = scopeKey(options);
+		// The unscoped getters follow the newest fetch right away. While a scope that was
+		// never fetched is in flight they read "not fetched yet", never the previous
+		// scope's credentials.
+		usableCredentialsScope.value = options;
+		const requestId = ++usableCredentialsRequestId;
+		usableCredentialsRequestIds.set(requestedScope, requestId);
+
+		const credentials = await credentialsApi.getUsableCredentials(
 			rootStore.restApiContext,
 			options,
 		);
-		setCredentials(credentials);
+		// Several fetches of one scope can be in flight at once — a mount racing the
+		// refresh a quick connect triggers, say — and an older response landing last
+		// would reinstate a list we already know is out of date.
+		if (usableCredentialsRequestIds.get(requestedScope) === requestId) {
+			usableCredentialsByScope.value = {
+				...usableCredentialsByScope.value,
+				[requestedScope]: credentials.reduce((accu: ICredentialMap, cred) => {
+					if (cred.id) {
+						accu[cred.id] = cred;
+					}
+					return accu;
+				}, {}),
+			};
+		}
+		// Keep the flat map and the current scope on the same response.
+		if (requestId === usableCredentialsRequestId) {
+			setCredentials(credentials);
+		}
 		return credentials;
 	};
+
+	/**
+	 * Re-reads the current scope. Flows that create a
+	 * credential outside a scoped fetch (OAuth quick connect) call this instead of
+	 * inserting locally: only the server can say whether the new credential is usable
+	 * in the scope currently open.
+	 */
+	const refreshUsableCredentials = async (): Promise<void> => {
+		const scope = usableCredentialsScope.value;
+		if (!scope) return;
+		await fetchUsableCredentials(scope);
+	};
+
+	/**
+	 * Whether the unscoped getters currently read the given scope. They follow the
+	 * newest fetch across workflows/projects, so consumers reading them for a specific
+	 * scope must check this before trusting the answer, or use
+	 * `getUsableCredentialsForScope`.
+	 */
+	const hasUsableCredentialsForScope = computed(() => {
+		return (scope: CredentialFetchScope): boolean =>
+			hasFetchedUsableCredentials.value &&
+			usableCredentialsScope.value !== null &&
+			scopeKey(usableCredentialsScope.value) === scopeKey(scope);
+	});
+
+	/**
+	 * The usable credentials of a scope, whichever scope was fetched last. Undefined
+	 * until a fetch for the scope has finished.
+	 */
+	const getUsableCredentialsForScope = computed(() => {
+		return (scope: CredentialFetchScope): ICredentialMap | undefined =>
+			usableCredentialsByScope.value[scopeKey(scope)];
+	});
 
 	const getCredentialData = async ({
 		id,
@@ -347,20 +522,23 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 	};
 
 	const createNewCredential = async (
-		data: ICredentialsDecrypted,
+		data: CredentialPayload,
 		projectId?: string,
 		uiContext?: string,
-		options?: { skipStoreUpdate?: boolean },
+		options?: { skipStoreUpdate?: boolean; pendingAuthorization?: boolean },
 	): Promise<ICredentialsResponse> => {
 		const settingsStore = useSettingsStore();
 		const credential = await credentialsApi.createNewCredential(rootStore.restApiContext, {
 			name: data.name,
+			...(data.description !== undefined ? { description: data.description } : {}),
 			type: data.type,
 			data: data.data ?? {},
 			projectId,
 			uiContext,
 			isGlobal: data.isGlobal,
 			isResolvable: data.isResolvable,
+			usageScope: data.usageScope,
+			pendingAuthorization: options?.pendingAuthorization,
 		});
 
 		if (data?.homeProject && !credential.homeProject) {
@@ -384,24 +562,64 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 	};
 
 	const updateCredential = async (params: {
-		data: ICredentialsDecrypted;
+		data: CredentialPayload;
 		id: string;
 	}): Promise<ICredentialsResponse> => {
-		const { id, data } = params;
+		const { id } = params;
+		const { description, ...data } = params.data;
+		const payload = {
+			...data,
+			...(description !== undefined ? { description } : {}),
+		};
 		credentialTestResults.value.delete(id);
-		const credential = await credentialsApi.updateCredential(rootStore.restApiContext, id, data);
+		const credential = await credentialsApi.updateCredential(rootStore.restApiContext, id, payload);
 
 		upsertCredential(credential);
 
 		return credential;
 	};
 
-	const deleteCredential = async ({ id }: { id: string }) => {
+	const deleteCredential = async ({ id }: { id: string }): Promise<boolean> => {
 		const deleted = await credentialsApi.deleteCredential(rootStore.restApiContext, id);
 		if (deleted) {
 			const { [id]: deletedCredential, ...rest } = state.value.credentials;
 			state.value.credentials = rest;
+			updateUsableCredentialInEveryScope(id, () => undefined);
 			credentialTestResults.value.delete(id);
+		}
+		return deleted;
+	};
+
+	const disconnectMyConnection = async ({ id }: { id: string }) => {
+		await credentialsApi.disconnectMyConnection(rootStore.restApiContext, id);
+		setConnectedByMe(id, false);
+	};
+
+	const disconnectOauthToken = async ({ id }: { id: string }) => {
+		await credentialsApi.disconnectOauthToken(rootStore.restApiContext, id);
+	};
+
+	/**
+	 * Mirrors the caller's own connection state locally. The account identifier is
+	 * only known server-side, so it is cleared unless one is passed in — better no
+	 * label than a stale one from the previously connected account.
+	 */
+	const setConnectedByMe = (
+		id: string,
+		connectedByMe: boolean,
+		connectedAccountIdentifier?: string,
+	) => {
+		updateUsableCredentialInEveryScope(id, (usable) => ({
+			...usable,
+			connectedByMe,
+			connectedAccountIdentifier,
+		}));
+		const existing = state.value.credentials[id];
+		if (existing) {
+			state.value.credentials = {
+				...state.value.credentials,
+				[id]: { ...existing, connectedByMe, connectedAccountIdentifier },
+			};
 		}
 	};
 
@@ -419,19 +637,31 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		if (data.id) {
 			credentialTestResults.value.set(data.id, 'pending');
 		}
-		const result = await credentialsApi.testCredential(rootStore.restApiContext, {
-			credentials: data,
-		});
-		if (data.id) {
-			credentialTestResults.value.set(data.id, result.status === 'OK' ? 'success' : 'error');
+		try {
+			const result = await credentialsApi.testCredential(rootStore.restApiContext, {
+				credentials: data,
+			});
+			if (data.id) {
+				credentialTestResults.value.set(data.id, result.status === 'OK' ? 'success' : 'error');
+			}
+			return result;
+		} catch (error) {
+			// A rejected request must not leave the credential stuck in 'pending' —
+			// consumers gate on reaching a definitive result.
+			if (data.id) {
+				credentialTestResults.value.set(data.id, 'error');
+			}
+			throw error;
 		}
-		return result;
 	};
 
-	const getNewCredentialName = async (params: { credentialTypeName: string }): Promise<string> => {
+	const getNewCredentialName = async (params: {
+		credentialTypeName: string;
+		fallbackName?: string;
+	}): Promise<string> => {
+		const { credentialTypeName, fallbackName } = params;
 		try {
-			const { credentialTypeName } = params;
-			let newName = DEFAULT_CREDENTIAL_NAME;
+			let newName = fallbackName ?? DEFAULT_CREDENTIAL_NAME;
 			if (!TYPES_WITH_DEFAULT_NAME.includes(credentialTypeName)) {
 				const cred = getCredentialTypeByName.value(credentialTypeName);
 				newName = cred ? getAppNameFromCredType(cred.displayName) : '';
@@ -441,7 +671,17 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 			const res = await credentialsApi.getCredentialsNewName(rootStore.restApiContext, newName);
 			return res.name;
 		} catch (e) {
-			return DEFAULT_CREDENTIAL_NAME;
+			return fallbackName ?? DEFAULT_CREDENTIAL_NAME;
+		}
+	};
+
+	/** Run a caller-chosen name through the server's numbering dedup ("X" → "X 2" on clash). */
+	const getDedupedCredentialName = async (name: string): Promise<string> => {
+		try {
+			const res = await credentialsApi.getCredentialsNewName(rootStore.restApiContext, name);
+			return res.name;
+		} catch (e) {
+			return name;
 		}
 	};
 
@@ -485,6 +725,11 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 
 	return {
 		state,
+		usableCredentials,
+		hasFetchedUsableCredentials,
+		hasUsableCredentialsForScope,
+		getUsableCredentialsForScope,
+		refreshUsableCredentials,
 		credentialTestResults,
 		isCredentialTestedOk,
 		isCredentialTestPending,
@@ -493,8 +738,9 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		getCredentialById,
 		getCredentialTypeByName,
 		getCredentialByIdAndType,
-		getNodesWithAccess,
+		isCredentialTypeTestable,
 		getUsableCredentialByType,
+		getUsableCredentialById,
 		credentialTypesById,
 		httpOnlyCredentialTypes,
 		getScopesByCredentialType,
@@ -507,10 +753,14 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		addCredentials,
 		setCredentials,
 		deleteCredential,
+		disconnectMyConnection,
+		disconnectOauthToken,
+		setConnectedByMe,
 		upsertCredential,
 		fetchCredentialTypes,
 		fetchAllCredentials,
-		fetchAllCredentialsForWorkflow,
+		fetchUsableCredentials,
+		restrictionsById,
 		createNewCredential,
 		updateCredential,
 		getCredentialData,
@@ -518,6 +768,7 @@ export const useCredentialsStore = defineStore(STORES.CREDENTIALS, () => {
 		oAuth1Authorize,
 		oAuth2Authorize,
 		getNewCredentialName,
+		getDedupedCredentialName,
 		testCredential,
 		getCredentialTranslation,
 		setCredentialSharedWith,
@@ -547,6 +798,8 @@ export const listenForCredentialChanges = (opts: {
 
 			switch (name) {
 				case 'createNewCredential':
+					// Connection flows publish only after authorization or testing succeeds.
+					if (args[3]?.skipStoreUpdate) return;
 					const createdCredential = returnValue as unknown as ICredentialsResponse;
 					onCredentialCreated?.(createdCredential);
 					break;
@@ -557,6 +810,8 @@ export const listenForCredentialChanges = (opts: {
 					break;
 
 				case 'deleteCredential':
+					// Action returns the API delete flag; do not treat failures as deletes.
+					if (returnValue !== true) return;
 					const credentialId = args[0].id;
 					onCredentialDeleted?.(credentialId);
 					break;

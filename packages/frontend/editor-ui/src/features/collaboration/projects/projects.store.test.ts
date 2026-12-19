@@ -1,16 +1,36 @@
 import { setActivePinia, createPinia } from 'pinia';
-import { reactive } from 'vue';
+import { nextTick, reactive } from 'vue';
 import { vi } from 'vitest';
 import { useProjectsStore } from './projects.store';
 import * as projectsApi from './projects.api';
-import type { Project, ProjectListItem } from './projects.types';
+import * as workflowsEEApi from '@/app/api/workflows.ee';
+import * as credentialsEEApi from '@/features/credentials/credentials.ee.api';
+import { useCredentialsStore } from '@/features/credentials/credentials.store';
+import type { Project, ProjectListItem, ProjectType } from './projects.types';
 import { ProjectTypes } from './projects.types';
 import type { ProjectRole, Scope } from '@n8n/permissions';
+import type { FrontendSettings, ProjectPoolSettingsResponse } from '@n8n/api-types';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { ResponseError } from '@n8n/rest-api-client/utils';
+import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
+import * as workflowReviewsApi from '@/features/workflow-reviews/workflowReviews.api';
+import * as restApiClient from '@n8n/rest-api-client';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+
+type MockRoute = {
+	params: Record<string, string>;
+	query: Record<string, string>;
+	path: string;
+};
 
 // Minimal router mock to satisfy useRoute usage in the store
+const { mockRoute } = vi.hoisted(() => ({
+	mockRoute: { params: {}, query: {}, path: '' } as MockRoute,
+}));
+
 vi.mock('vue-router', async (importOriginal) => ({
 	...(await importOriginal()),
-	useRoute: () => reactive({ params: {}, query: {}, path: '' }),
+	useRoute: () => reactive(mockRoute),
 }));
 
 vi.mock('./projects.api', () => ({
@@ -19,6 +39,19 @@ vi.mock('./projects.api', () => ({
 	addProjectMembers: vi.fn(),
 	updateProjectMemberRole: vi.fn(),
 	deleteProjectMember: vi.fn(),
+}));
+
+vi.mock('@/app/api/workflows.ee', () => ({ moveWorkflowToProject: vi.fn() }));
+vi.mock('@/features/workflow-reviews/workflowReviews.api', () => ({
+	getProjectWorkflowReviewSettings: vi.fn(),
+	updateProjectWorkflowReviewSettings: vi.fn(),
+}));
+vi.mock('@/features/credentials/credentials.ee.api', () => ({
+	moveCredentialToProject: vi.fn(),
+}));
+vi.mock('@n8n/rest-api-client', async (importOriginal) => ({
+	...(await importOriginal()),
+	getProjectPoolSettings: vi.fn(),
 }));
 
 // Typed mocked facade for the API module
@@ -59,6 +92,7 @@ describe('useProjectsStore.updateProject (partial payloads)', () => {
 				{ id: 'u1', email: 'x@y.z', firstName: 'X', lastName: 'Y', role: 'project:editor' },
 			],
 			scopes: ['project:read' as Scope],
+			rolesManaged: false,
 		};
 		store.currentProject = project;
 		return store;
@@ -79,6 +113,46 @@ describe('useProjectsStore.updateProject (partial payloads)', () => {
 		expect(store.currentProject?.description).toBe('desc');
 		// No relations refetch
 		expect(mockedProjectsApi.getProject).not.toHaveBeenCalled();
+	});
+
+	it('includes customTelemetryTags in payload and updates currentProject when provided', async () => {
+		const store = makeStoreWithProject();
+		mockedProjectsApi.updateProject.mockResolvedValue(undefined);
+		const tags = [{ key: 'env', value: 'production' }];
+
+		await store.updateProject('p1', { customTelemetryTags: tags });
+
+		expect(mockedProjectsApi.updateProject).toHaveBeenCalledWith(expect.anything(), 'p1', {
+			customTelemetryTags: tags,
+		});
+		expect(store.currentProject?.customTelemetryTags).toEqual(tags);
+	});
+
+	it('updates icon in myProjects and currentProject when provided', async () => {
+		const store = makeStoreWithProject();
+		mockedProjectsApi.updateProject.mockResolvedValue(undefined);
+		const newIcon = { type: 'emoji' as const, value: '🚀' };
+
+		await store.updateProject('p1', { icon: newIcon });
+
+		expect(store.myProjects[0].icon).toEqual(newIcon);
+		expect(store.currentProject?.icon).toEqual(newIcon);
+	});
+
+	it('omits customTelemetryTags from payload when not provided', async () => {
+		const store = makeStoreWithProject();
+		mockedProjectsApi.updateProject.mockResolvedValue(undefined);
+
+		await store.updateProject('p1', { name: 'B' });
+
+		expect(mockedProjectsApi.updateProject).toHaveBeenCalledWith(expect.anything(), 'p1', {
+			name: 'B',
+		});
+		expect(mockedProjectsApi.updateProject).not.toHaveBeenCalledWith(
+			expect.anything(),
+			expect.anything(),
+			expect.objectContaining({ customTelemetryTags: expect.anything() }),
+		);
 	});
 
 	it('updates description only when provided', async () => {
@@ -114,6 +188,7 @@ describe('useProjectsStore.updateProject (partial payloads)', () => {
 				{ id: 'u2', email: 'a@b.c', firstName: 'A', lastName: 'B', role: 'project:viewer' },
 			],
 			scopes: ['project:read' as Scope],
+			rolesManaged: false,
 		};
 		mockedProjectsApi.getProject.mockResolvedValue(serverProject);
 
@@ -141,6 +216,7 @@ describe('useProjectsStore.updateProject (partial payloads)', () => {
 				{ id: 'u1', email: 'x@y.z', firstName: 'X', lastName: 'Y', role: 'project:viewer' },
 			],
 			scopes: ['project:read' as Scope],
+			rolesManaged: false,
 		};
 		mockedProjectsApi.getProject.mockResolvedValue(serverProject);
 
@@ -168,6 +244,7 @@ describe('useProjectsStore.updateProject (partial payloads)', () => {
 			updatedAt: now,
 			relations: [],
 			scopes: ['project:read' as Scope],
+			rolesManaged: false,
 		};
 		mockedProjectsApi.getProject.mockResolvedValue(serverProject);
 
@@ -179,5 +256,347 @@ describe('useProjectsStore.updateProject (partial payloads)', () => {
 		);
 		expect(mockedProjectsApi.getProject).toHaveBeenCalledWith(expect.anything(), 'p1');
 		expect(store.currentProject?.relations.length).toBe(0);
+	});
+});
+
+describe('useProjectsStore.setProjectNavActiveIdByWorkflowHomeProject', () => {
+	const route = reactive(mockRoute);
+
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		vi.clearAllMocks();
+		route.params = {};
+		route.query = {};
+		route.path = '';
+	});
+
+	const now = new Date().toISOString();
+	const makeProject = (id: string, type: ProjectType = ProjectTypes.Team): Project => ({
+		id,
+		name: `Project ${id}`,
+		description: null,
+		icon: { type: 'icon', value: 'layers' },
+		type,
+		createdAt: now,
+		updatedAt: now,
+		relations: [],
+		scopes: [] as Scope[],
+		rolesManaged: false,
+	});
+
+	const makeStore = () => {
+		const store = useProjectsStore();
+		store.personalProject = makeProject('personal-1', ProjectTypes.Personal);
+		return store;
+	};
+
+	it('fetches the workflow home project when none is loaded', async () => {
+		const store = makeStore();
+		const teamProject = makeProject('team-1');
+		mockedProjectsApi.getProject.mockResolvedValue(teamProject);
+
+		await store.setProjectNavActiveIdByWorkflowHomeProject(teamProject);
+
+		expect(mockedProjectsApi.getProject).toHaveBeenCalledWith(expect.anything(), 'team-1');
+		expect(store.currentProject?.id).toBe('team-1');
+		expect(store.projectNavActiveId).toBe('team-1');
+	});
+
+	it('fetches the workflow home project even when the route has a projectId query param', async () => {
+		route.query = { projectId: 'team-1' };
+		const store = makeStore();
+		const teamProject = makeProject('team-1');
+		mockedProjectsApi.getProject.mockResolvedValue(teamProject);
+
+		await store.setProjectNavActiveIdByWorkflowHomeProject(teamProject);
+
+		expect(mockedProjectsApi.getProject).toHaveBeenCalledWith(expect.anything(), 'team-1');
+		expect(store.currentProject?.id).toBe('team-1');
+	});
+
+	it('replaces a previously loaded project that does not match the workflow home project', async () => {
+		const store = makeStore();
+		store.currentProject = makeProject('team-2');
+		const teamProject = makeProject('team-1');
+		mockedProjectsApi.getProject.mockResolvedValue(teamProject);
+
+		await store.setProjectNavActiveIdByWorkflowHomeProject(teamProject);
+
+		expect(mockedProjectsApi.getProject).toHaveBeenCalledWith(expect.anything(), 'team-1');
+		expect(store.currentProject?.id).toBe('team-1');
+	});
+
+	it('marks a team workflow as shared when the user cannot read its home project', async () => {
+		const store = makeStore();
+		mockedProjectsApi.getProject.mockRejectedValueOnce(
+			new ResponseError('Forbidden', { httpStatusCode: 403 }),
+		);
+
+		await store.setProjectNavActiveIdByWorkflowHomeProject(makeProject('team-1'));
+
+		expect(store.currentProject).toBeNull();
+		expect(store.projectNavActiveId).toBe('shared');
+	});
+
+	it('ignores a late 403 when a later call already set the nav for another workflow', async () => {
+		const store = makeStore();
+		let rejectFirst: (error: Error) => void = () => {};
+		mockedProjectsApi.getProject.mockImplementationOnce(
+			async () => await new Promise<Project>((_, reject) => (rejectFirst = reject)),
+		);
+		mockedProjectsApi.getProject.mockResolvedValueOnce(makeProject('team-2'));
+
+		const first = store.setProjectNavActiveIdByWorkflowHomeProject(makeProject('team-1'));
+		await store.setProjectNavActiveIdByWorkflowHomeProject(makeProject('team-2'));
+		rejectFirst(new ResponseError('Forbidden', { httpStatusCode: 403 }));
+		await first;
+
+		expect(store.currentProject?.id).toBe('team-2');
+		expect(store.projectNavActiveId).toBe('team-2');
+	});
+
+	it('rethrows other errors when it loads the workflow home project', async () => {
+		const store = makeStore();
+		mockedProjectsApi.getProject.mockRejectedValueOnce(
+			new ResponseError('Error', { httpStatusCode: 500 }),
+		);
+
+		await expect(
+			store.setProjectNavActiveIdByWorkflowHomeProject(makeProject('team-1')),
+		).rejects.toThrow('Error');
+	});
+
+	it('does not refetch when the workflow home project is already loaded', async () => {
+		const store = makeStore();
+		store.currentProject = makeProject('team-1');
+
+		await store.setProjectNavActiveIdByWorkflowHomeProject(makeProject('team-1'));
+
+		expect(mockedProjectsApi.getProject).not.toHaveBeenCalled();
+		expect(store.currentProject?.id).toBe('team-1');
+	});
+
+	it('sets the personal project as current for own personal workflows', async () => {
+		route.query = { projectId: 'personal-1' };
+		const store = makeStore();
+
+		await store.setProjectNavActiveIdByWorkflowHomeProject(
+			makeProject('personal-1', ProjectTypes.Personal),
+		);
+
+		expect(mockedProjectsApi.getProject).not.toHaveBeenCalled();
+		expect(store.currentProject?.id).toBe('personal-1');
+		expect(store.projectNavActiveId).toBe('personal-1');
+	});
+
+	it('marks workflows shared with the user as shared context', async () => {
+		const store = makeStore();
+
+		await store.setProjectNavActiveIdByWorkflowHomeProject(
+			makeProject('other-personal', ProjectTypes.Personal),
+			[makeProject('personal-1', ProjectTypes.Personal)],
+		);
+
+		expect(mockedProjectsApi.getProject).not.toHaveBeenCalled();
+		expect(store.currentProject).toBeNull();
+		expect(store.projectNavActiveId).toBe('shared');
+	});
+
+	it('clears the workflow project context when opening Reviews', async () => {
+		const store = makeStore();
+		store.currentProject = makeProject('team-1');
+		await store.setProjectNavActiveIdByWorkflowHomeProject(store.currentProject);
+
+		route.path = '/inbox';
+		await nextTick();
+
+		expect(store.projectNavActiveId).toBe('inbox');
+		expect(store.currentProject).toBeNull();
+	});
+});
+
+describe('useProjectsStore.hasTeamProjectQuota', () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+	});
+
+	it('keeps team project quota available on a protected instance', () => {
+		useSettingsStore().settings = {
+			enterprise: { projects: { team: { limit: 1 } } },
+		} as FrontendSettings;
+		useSourceControlStore().setPreferences({ branchReadOnly: true });
+		const store = useProjectsStore();
+
+		expect(store.hasTeamProjectQuota).toBe(true);
+		expect(store.canCreateProjects).toBe(false);
+	});
+});
+
+describe('useProjectsStore.moveResourceToProject', () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		vi.clearAllMocks();
+	});
+
+	it('should return the workflow transfer result from the API', async () => {
+		const result = { unpublishReasons: [] };
+		vi.mocked(workflowsEEApi.moveWorkflowToProject).mockResolvedValue(result);
+		const store = useProjectsStore();
+
+		const returned = await store.moveResourceToProject('workflow', 'w1', 'p2', 'f1', ['c1']);
+
+		expect(returned).toBe(result);
+		expect(workflowsEEApi.moveWorkflowToProject).toHaveBeenCalledWith(expect.anything(), 'w1', {
+			destinationProjectId: 'p2',
+			destinationParentFolderId: 'f1',
+			shareCredentials: ['c1'],
+		});
+	});
+
+	it('should move a credential and return undefined', async () => {
+		vi.mocked(credentialsEEApi.moveCredentialToProject).mockResolvedValue(undefined);
+		const store = useProjectsStore();
+		const credentialsStore = useCredentialsStore();
+		vi.spyOn(credentialsStore, 'fetchAllCredentials').mockResolvedValue([]);
+
+		const returned = await store.moveResourceToProject('credential', 'c1', 'p2');
+
+		expect(returned).toBeUndefined();
+		expect(credentialsEEApi.moveCredentialToProject).toHaveBeenCalledWith(
+			expect.anything(),
+			'c1',
+			'p2',
+		);
+		expect(workflowsEEApi.moveWorkflowToProject).not.toHaveBeenCalled();
+		expect(credentialsStore.fetchAllCredentials).toHaveBeenCalled();
+	});
+});
+
+describe('useProjectsStore workflow review settings', () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		vi.clearAllMocks();
+		mockRoute.params = { projectId: 'p1' };
+	});
+
+	afterEach(() => {
+		mockRoute.params = {};
+	});
+
+	it('loads and saves the workflow review settings of a project', async () => {
+		vi.mocked(workflowReviewsApi.getProjectWorkflowReviewSettings).mockResolvedValue({
+			requiredByProject: false,
+			requiredByInstance: false,
+		});
+		vi.mocked(workflowReviewsApi.updateProjectWorkflowReviewSettings).mockResolvedValue({
+			requiredByProject: true,
+			requiredByInstance: false,
+		});
+		const store = useProjectsStore();
+
+		await store.fetchProjectWorkflowReviewSettings('p1');
+		expect(store.currentProjectWorkflowReviewSettings).toEqual({
+			requiredByProject: false,
+			requiredByInstance: false,
+		});
+
+		await store.updateCurrentProjectWorkflowReviewSettings('p1', { requiredByProject: true });
+
+		expect(workflowReviewsApi.updateProjectWorkflowReviewSettings).toHaveBeenCalledWith(
+			expect.anything(),
+			'p1',
+			{ requiredByProject: true },
+		);
+		expect(store.currentProjectWorkflowReviewSettings).toEqual({
+			requiredByProject: true,
+			requiredByInstance: false,
+		});
+	});
+
+	it('clears the previous project value when the fetch for a new project fails', async () => {
+		vi.mocked(workflowReviewsApi.getProjectWorkflowReviewSettings)
+			.mockResolvedValueOnce({ requiredByProject: true, requiredByInstance: false })
+			.mockRejectedValueOnce(new Error('network down'));
+		const store = useProjectsStore();
+		await store.fetchProjectWorkflowReviewSettings('p1');
+
+		mockRoute.params = { projectId: 'p2' };
+		await expect(store.fetchProjectWorkflowReviewSettings('p2')).rejects.toThrow('network down');
+
+		expect(store.currentProjectWorkflowReviewSettings).toBeNull();
+	});
+
+	it('drops a response for a project that is no longer current', async () => {
+		vi.mocked(workflowReviewsApi.getProjectWorkflowReviewSettings).mockResolvedValue({
+			requiredByProject: true,
+			requiredByInstance: false,
+		});
+		const store = useProjectsStore();
+		const fetch = store.fetchProjectWorkflowReviewSettings('p1');
+
+		mockRoute.params = { projectId: 'p2' };
+		await fetch;
+
+		expect(store.currentProjectWorkflowReviewSettings).toBeNull();
+	});
+
+	it('drops a saved value for a project that is no longer current', async () => {
+		vi.mocked(workflowReviewsApi.updateProjectWorkflowReviewSettings).mockResolvedValue({
+			requiredByProject: true,
+			requiredByInstance: false,
+		});
+		const store = useProjectsStore();
+		const save = store.updateCurrentProjectWorkflowReviewSettings('p1', {
+			requiredByProject: true,
+		});
+
+		mockRoute.params = { projectId: 'p2' };
+		await save;
+
+		expect(store.currentProjectWorkflowReviewSettings).toBeNull();
+	});
+});
+
+describe('useProjectsStore pool settings', () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		vi.clearAllMocks();
+		mockRoute.params = { projectId: 'p1' };
+	});
+
+	afterEach(() => {
+		mockRoute.params = {};
+	});
+
+	it('drops a response for a project that is no longer current', async () => {
+		vi.mocked(restApiClient.getProjectPoolSettings).mockResolvedValue({
+			defaultPool: 'pool-a',
+			availablePools: ['pool-a'],
+		});
+		const store = useProjectsStore();
+		const fetch = store.fetchProjectPoolSettings('p1');
+
+		mockRoute.params = { projectId: 'p2' };
+		await fetch;
+
+		expect(store.currentProjectPoolSettings).toBeNull();
+	});
+
+	it('drops a response from an older fetch for the same project', async () => {
+		const olderFetch = createDeferredPromise<ProjectPoolSettingsResponse>();
+		vi.mocked(restApiClient.getProjectPoolSettings)
+			.mockReturnValueOnce(olderFetch.promise)
+			.mockResolvedValueOnce({ defaultPool: 'pool-b', availablePools: ['pool-a', 'pool-b'] });
+		const store = useProjectsStore();
+		const olderFetchDone = store.fetchProjectPoolSettings('p1');
+		await store.fetchProjectPoolSettings('p1');
+
+		olderFetch.resolve({ defaultPool: 'pool-a', availablePools: ['pool-a'] });
+		await olderFetchDone;
+
+		expect(store.currentProjectPoolSettings).toEqual({
+			defaultPool: 'pool-b',
+			availablePools: ['pool-a', 'pool-b'],
+		});
 	});
 });

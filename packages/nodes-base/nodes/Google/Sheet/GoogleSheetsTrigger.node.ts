@@ -6,21 +6,38 @@ import type {
 	INodeProperties,
 	IPollFunctions,
 } from 'n8n-workflow';
-import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
+import { NodeConnectionTypes, NodeOperationError, requestPath, requestUrl } from 'n8n-workflow';
 
 import {
 	arrayOfArraysToJson,
 	BINARY_MIME_TYPE,
 	compareRevisions,
 	getRevisionFile,
-	sheetBinaryToArrayOfArrays,
+	sheetBinaryToArrayOfArraysInWorker,
 } from './GoogleSheetsTrigger.utils';
 import { GOOGLE_DRIVE_FILE_URL_REGEX, GOOGLE_SHEETS_SHEET_URL_REGEX } from '../constants';
 import { GoogleSheet } from './v2/helpers/GoogleSheet';
 import type { ResourceLocator, ValueRenderOption } from './v2/helpers/GoogleSheets.types';
+import { googleApiCredentialTest } from './v2/methods/credentialTest';
 import { sheetsSearch, spreadSheetsSearch } from './v2/methods/listSearch';
 import { getSheetHeaderRowAndSkipEmpty } from './v2/methods/loadOptions';
 import { apiRequest } from './v2/transport';
+
+// Guard against overlapping polls for the same trigger node while
+// an earlier tick is still downloading or parsing a revision.
+const inFlightPolls = new Set<string>();
+
+function getInFlightPollKey(
+	context: IPollFunctions,
+	documentId: string,
+	sheetWithinDocument: number | string,
+): string {
+	const rawWorkflowId = context.getWorkflow().id;
+	const workflowId = typeof rawWorkflowId === 'string' ? rawWorkflowId : '';
+	const node = context.getNode();
+	const nodeKey = (typeof node.id === 'string' && node.id) || node.name;
+	return `${workflowId}:${nodeKey}:${documentId}:${sheetWithinDocument}`;
+}
 
 export const document: INodeProperties = {
 	displayName: 'Document',
@@ -145,6 +162,16 @@ export class GoogleSheetsTrigger implements INodeType {
 		outputs: [NodeConnectionTypes.Main],
 		credentials: [
 			{
+				name: 'googleApi',
+				required: true,
+				displayOptions: {
+					show: {
+						authentication: ['serviceAccount'],
+					},
+				},
+				testedBy: 'googleApiCredentialTest',
+			},
+			{
 				name: 'googleSheetsTriggerOAuth2Api',
 				required: true,
 				displayOptions: {
@@ -160,8 +187,12 @@ export class GoogleSheetsTrigger implements INodeType {
 			{
 				displayName: 'Authentication',
 				name: 'authentication',
-				type: 'hidden',
+				type: 'options',
 				options: [
+					{
+						name: 'Service Account',
+						value: 'serviceAccount',
+					},
 					{
 						// eslint-disable-next-line n8n-nodes-base/node-param-display-name-miscased
 						name: 'OAuth2 (recommended)',
@@ -393,9 +424,11 @@ export class GoogleSheetsTrigger implements INodeType {
 	methods = {
 		listSearch: { spreadSheetsSearch, sheetsSearch },
 		loadOptions: { getSheetHeaderRowAndSkipEmpty },
+		credentialTest: { googleApiCredentialTest },
 	};
 
 	async poll(this: IPollFunctions): Promise<INodeExecutionData[][] | null> {
+		let claimedPollKey: string | undefined;
 		try {
 			const workflowStaticData = this.getWorkflowStaticData('node');
 			const event = this.getNodeParameter('event', 0) as string;
@@ -410,6 +443,17 @@ export class GoogleSheetsTrigger implements INodeType {
 			const { mode: sheetMode } = this.getNodeParameter('sheetName', 0) as {
 				mode: ResourceLocator;
 			};
+
+			// Claim before any async work or cursor read so overlapping polls
+			// cannot read the same saved revision and emit duplicate changes.
+			if (this.getMode() !== 'manual' && event !== 'rowAdded') {
+				const pollKey = getInFlightPollKey(this, documentId, sheetWithinDocument);
+				if (inFlightPolls.has(pollKey)) {
+					return null;
+				}
+				inFlightPolls.add(pollKey);
+				claimedPollKey = pollKey;
+			}
 
 			const googleSheet = new GoogleSheet(documentId, this);
 			const { sheetId, title: sheetName } = await googleSheet.spreadsheetGetSheet(
@@ -434,21 +478,37 @@ export class GoogleSheetsTrigger implements INodeType {
 
 			const previousRevision = workflowStaticData.lastRevision as number;
 			const previousRevisionLink = workflowStaticData.lastRevisionLink as string;
+			let nextRevision: number | undefined;
+			let nextRevisionLink: string | undefined;
+
+			const commitRevisionState = () => {
+				if (this.getMode() !== 'manual' && nextRevision !== undefined) {
+					workflowStaticData.lastRevision = nextRevision;
+					workflowStaticData.lastRevisionLink = nextRevisionLink;
+				}
+			};
 
 			if (event !== 'rowAdded') {
 				let pageToken;
 				do {
+					// Run the Drive revisions listing with the broader trigger scope
+					// (drive.readonly). The default sheetV2 scope (drive.metadata) lists
+					// revisions but omits exportLinks, which are required to download the
+					// previous revision below.
 					const { revisions, nextPageToken } = await apiRequest.call(
 						this,
 						'GET',
-						'',
+						requestPath``,
 						undefined,
 						{
 							fields: 'revisions(id, exportLinks), nextPageToken',
 							pageToken,
 							pageSize: 1000,
 						},
-						`https://www.googleapis.com/drive/v3/files/${documentId}/revisions`,
+						requestUrl`https://www.googleapis.com/drive/v3/files/${documentId}/revisions`,
+						{},
+						{},
+						'sheetV2Trigger',
 					);
 
 					if (nextPageToken) {
@@ -456,15 +516,29 @@ export class GoogleSheetsTrigger implements INodeType {
 					} else {
 						pageToken = undefined;
 
+						if (!Array.isArray(revisions)) {
+							throw new NodeOperationError(
+								this.getNode(),
+								'Could not retrieve document revisions',
+								{
+									description:
+										'Use OAuth2 authentication, or enable "Impersonate a User" in your service account credential. For impersonation, configure domain-wide delegation in Google Workspace.',
+								},
+							);
+						}
+
+						if (revisions.length === 0) {
+							return null;
+						}
+
 						const lastRevision = +revisions[revisions.length - 1].id;
 						if (lastRevision <= previousRevision) {
 							return null;
-						} else {
-							if (this.getMode() !== 'manual') {
-								workflowStaticData.lastRevision = lastRevision;
-								workflowStaticData.lastRevisionLink =
-									revisions[revisions.length - 1].exportLinks[BINARY_MIME_TYPE];
-							}
+						} else if (this.getMode() !== 'manual') {
+							// Defer saving the new revision until the diff succeeds so a failed
+							// download, oversize file, or parse timeout does not drop changes.
+							nextRevision = lastRevision;
+							nextRevisionLink = revisions[revisions.length - 1].exportLinks[BINARY_MIME_TYPE];
 						}
 					}
 				} while (pageToken);
@@ -521,7 +595,7 @@ export class GoogleSheetsTrigger implements INodeType {
 					(await apiRequest.call(
 						this,
 						'GET',
-						`/v4/spreadsheets/${documentId}/values/${encodeURIComponent(sheetName)}!${keyRange}`,
+						requestPath`/v4/spreadsheets/${documentId}/values/${sheetName}!${keyRange}`,
 					)) as IDataObject
 				).values as string[][]) || [[]];
 
@@ -602,6 +676,7 @@ export class GoogleSheetsTrigger implements INodeType {
 
 				if (previousRevision === undefined) {
 					if (currentData.length === 0) {
+						commitRevisionState();
 						return [[]];
 					}
 					const zeroBasedKeyRow = keyRow - 1;
@@ -615,6 +690,7 @@ export class GoogleSheetsTrigger implements INodeType {
 						returnData = arrayOfArraysToJson(currentData, columns);
 					}
 
+					commitRevisionState();
 					if (Array.isArray(returnData) && returnData.length !== 0 && this.getMode() === 'manual') {
 						return [this.helpers.returnJsonArray(returnData)];
 					} else {
@@ -622,14 +698,43 @@ export class GoogleSheetsTrigger implements INodeType {
 					}
 				}
 
-				const previousRevisionBinaryData = await getRevisionFile.call(this, previousRevisionLink);
+				const previousRevisionBinaryData = await getRevisionFile.call(
+					this,
+					previousRevisionLink,
+					documentId,
+				);
 
-				const previousRevisionSheetData =
-					sheetBinaryToArrayOfArrays(
-						previousRevisionBinaryData,
-						sheetName,
-						rangeDefinition === 'specifyRangeA1' ? range : undefined,
-					) || [];
+				const revisionParseResult = await sheetBinaryToArrayOfArraysInWorker(
+					this.getNode(),
+					previousRevisionBinaryData,
+					sheetName,
+					rangeDefinition === 'specifyRangeA1' ? range : undefined,
+					this.getPollBudgetMs(),
+				);
+
+				if (revisionParseResult.status === 'busy') {
+					// Another trigger's revision parse held the worker slot for the rest
+					// of this poll's budget. Defer without advancing lastRevision so the
+					// next poll retries the same revision without a misleading parse error.
+					this.logger.warn(
+						'Google Sheets Trigger deferred poll because the revision parser worker was busy',
+						{
+							workflowId: this.getWorkflow().id,
+							nodeName: this.getNode().name,
+						},
+					);
+					return null;
+				}
+
+				if (revisionParseResult.status === 'missingSheet') {
+					// The watched tab is absent from the previous revision (for example,
+					// after a rename). Advance to the current revision instead of diffing
+					// against an empty sheet and emitting every row as added.
+					commitRevisionState();
+					return null;
+				}
+
+				const previousRevisionSheetData = revisionParseResult.rows;
 
 				const includeInOutput = this.getNodeParameter('includeInOutput', 'new') as string;
 
@@ -655,6 +760,8 @@ export class GoogleSheetsTrigger implements INodeType {
 						event,
 					);
 				}
+
+				commitRevisionState();
 
 				if (Array.isArray(returnData) && returnData.length !== 0) {
 					return [this.helpers.returnJsonArray(returnData)];
@@ -686,6 +793,10 @@ export class GoogleSheetsTrigger implements INodeType {
 				});
 			}
 			throw error;
+		} finally {
+			if (claimedPollKey) {
+				inFlightPolls.delete(claimedPollKey);
+			}
 		}
 		return null;
 	}

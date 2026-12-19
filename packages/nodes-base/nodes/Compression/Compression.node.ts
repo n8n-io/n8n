@@ -1,3 +1,5 @@
+import { CompressionNodeConfig } from '@n8n/config';
+import { Container } from '@n8n/di';
 import * as fflate from 'fflate';
 import * as mime from 'mime-types';
 import {
@@ -9,12 +11,34 @@ import {
 	type INodeType,
 	type INodeTypeDescription,
 } from 'n8n-workflow';
+import { parse } from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import { promisify } from 'util';
 
-const gunzip = promisify(fflate.gunzip);
+import { boundedGunzip } from './decompress/BoundedGunzip';
+import { boundedUntar } from './decompress/BoundedUntar';
+import { boundedUnzip } from './decompress/BoundedUnzip';
+
 const gzip = promisify(fflate.gzip);
-const unzip = promisify(fflate.unzip);
 const zip = promisify(fflate.zip);
+
+type TarInputFile = { fileName: string; data: Buffer };
+
+/**
+ * Bundle the given files into a tar archive, optionally gzip-compressed
+ * (.tar.gz/.tgz). The archive is built entirely in memory.
+ */
+async function createTar(files: TarInputFile[], gzipOutput: boolean): Promise<Buffer> {
+	// Lazy-load tar since it is only needed on this compress path.
+	const { WriteEntry, create } = await import('tar');
+
+	const entries = files.map(
+		({ fileName, data }) =>
+			new WriteEntry({ path: fileName, size: data.length, mode: 0o644, type: 'File' }, data),
+	);
+
+	return await buffer(create(gzipOutput ? { gzip: true } : {}, entries));
+}
 
 const ALREADY_COMPRESSED = [
 	'7z',
@@ -51,7 +75,7 @@ export class Compression implements INodeType {
 		iconColor: 'green',
 		group: ['transform'],
 		subtitle: '={{$parameter["operation"]}}',
-		version: [1, 1.1],
+		version: [1, 1.1, 1.2],
 		description: 'Compress and decompress files',
 		defaults: {
 			name: 'Compression',
@@ -124,6 +148,14 @@ export class Compression implements INodeType {
 						value: 'gzip',
 					},
 					{
+						name: 'Tar',
+						value: 'tar',
+					},
+					{
+						name: 'Tar (Gzip)',
+						value: 'targz',
+					},
+					{
 						name: 'Zip',
 						value: 'zip',
 					},
@@ -145,6 +177,14 @@ export class Compression implements INodeType {
 					{
 						name: 'Gzip',
 						value: 'gzip',
+					},
+					{
+						name: 'Tar',
+						value: 'tar',
+					},
+					{
+						name: 'Tar (Gzip)',
+						value: 'targz',
 					},
 					{
 						name: 'Zip',
@@ -171,7 +211,7 @@ export class Compression implements INodeType {
 				displayOptions: {
 					show: {
 						operation: ['compress'],
-						outputFormat: ['zip'],
+						outputFormat: ['zip', 'tar', 'targz'],
 					},
 				},
 				description: 'Name of the output file',
@@ -183,7 +223,7 @@ export class Compression implements INodeType {
 				default: 'data',
 				displayOptions: {
 					show: {
-						outputFormat: ['zip'],
+						outputFormat: ['zip', 'tar', 'targz'],
 						operation: ['compress'],
 					},
 				},
@@ -259,6 +299,7 @@ export class Compression implements INodeType {
 		const returnData: INodeExecutionData[] = [];
 		const operation = this.getNodeParameter('operation', 0);
 		const nodeVersion = this.getNode().typeVersion;
+		const { maxDecompressedSize, maxZipEntries } = Container.get(CompressionNodeConfig);
 
 		for (let i = 0; i < length; i++) {
 			try {
@@ -285,8 +326,16 @@ export class Compression implements INodeType {
 							);
 						}
 
-						if (fileExtension === 'zip') {
-							const files = await unzip(binaryDataBuffer);
+						// .tar.gz keeps the gz extension, so detect it from the file name
+						const isTar =
+							fileExtension === 'tar' ||
+							fileExtension === 'tgz' ||
+							(binaryData.fileName?.toLowerCase().endsWith('.tar.gz') ?? false);
+
+						if (fileExtension === 'zip' || isTar) {
+							const files = isTar
+								? await boundedUntar(binaryDataBuffer, maxDecompressedSize, maxZipEntries)
+								: await boundedUnzip(binaryDataBuffer, maxDecompressedSize, maxZipEntries);
 
 							for (const key of Object.keys(files)) {
 								// when files are compressed using MACOSX for some reason they are duplicated under __MACOSX
@@ -294,17 +343,18 @@ export class Compression implements INodeType {
 									continue;
 								}
 
-								const data = await this.helpers.prepareBinaryData(
-									Buffer.from(files[key].buffer),
-									key,
-								);
+								const data = await this.helpers.prepareBinaryData(files[key], key);
 
 								binaryObject[`${outputPrefix}${zipIndex++}`] = data;
 							}
 						} else if (['gz', 'gzip'].includes(fileExtension)) {
-							const file = await gunzip(binaryDataBuffer);
+							const file = await boundedGunzip(binaryDataBuffer, maxDecompressedSize);
 
-							const fileName = binaryData.fileName?.split('.')[0];
+							// The extension is added again below, so keep all of the name except the last extension
+							const fileName =
+								nodeVersion >= 1.2 && binaryData.fileName
+									? parse(binaryData.fileName.replace(/\.(gz|gzip)$/i, '')).name
+									: binaryData.fileName?.split('.')[0];
 							let fileExtension;
 							let mimeType;
 
@@ -319,7 +369,7 @@ export class Compression implements INodeType {
 							const propertyName = `${outputPrefix}${index}`;
 
 							binaryObject[propertyName] = await this.helpers.prepareBinaryData(
-								Buffer.from(file.buffer),
+								file,
 								fileName,
 								mimeType,
 							);
@@ -332,6 +382,15 @@ export class Compression implements INodeType {
 							binaryObject[propertyName].fileName = `${fileName}.${fileExtension}`;
 							binaryObject[propertyName].fileExtension = fileExtension;
 							binaryObject[propertyName].mimeType = mimeType as string;
+						} else {
+							throw new NodeOperationError(
+								this.getNode(),
+								`Unsupported archive format ".${fileExtension}" for binary data ${binaryPropertyName}`,
+								{
+									description:
+										'The Decompress operation supports the following formats: zip, gzip, tar, tar.gz and tgz',
+								},
+							);
 						}
 					}
 
@@ -360,6 +419,7 @@ export class Compression implements INodeType {
 					const outputFormat = this.getNodeParameter('outputFormat', 0) as string;
 
 					const zipData: fflate.Zippable = {};
+					const tarFiles: TarInputFile[] = [];
 					const binaryObject: IBinaryKeyData = {};
 
 					for (const [index, binaryPropertyName] of binaryPropertyNames.entries()) {
@@ -373,6 +433,11 @@ export class Compression implements INodeType {
 									level: ALREADY_COMPRESSED.includes(binaryData.fileExtension as string) ? 0 : 6,
 								},
 							];
+						} else if (outputFormat === 'tar' || outputFormat === 'targz') {
+							tarFiles.push({
+								fileName: binaryData.fileName as string,
+								data: binaryDataBuffer,
+							});
 						} else if (outputFormat === 'gzip') {
 							let outputPrefix;
 							let fileName;
@@ -383,16 +448,27 @@ export class Compression implements INodeType {
 								outputPrefix = this.getNodeParameter('binaryPropertyOutput', i, 'data');
 								binaryProperty = `${outputPrefix}${index ? index : ''}`;
 
-								fileName = this.getNodeParameter('fileName', i, '') as string;
-								if (!fileName) {
-									fileName = binaryData.fileName?.split('.')[0];
-								} else {
-									fileName = fileName.replace('.gz', '').replace('.gzip', '');
-								}
-
-								const fileExtension = binaryData.fileExtension
+								let fileExtension = binaryData.fileExtension
 									? `.${binaryData.fileExtension.toLowerCase()}`
 									: '';
+
+								fileName = this.getNodeParameter('fileName', i, '') as string;
+								if (!fileName) {
+									if (nodeVersion >= 1.2 && binaryData.fileName) {
+										// The extension is added again below, so keep all of the name except the last extension
+										const parsedFileName = parse(binaryData.fileName);
+										fileName = parsedFileName.name;
+										// Binary data can have a file name without extension metadata
+										if (!fileExtension) {
+											fileExtension = parsedFileName.ext.toLowerCase();
+										}
+									} else {
+										fileName = binaryData.fileName?.split('.')[0];
+									}
+								} else {
+									fileName = fileName.replace(/\.(gz|gzip)$/, '');
+								}
+
 								filePath = `${fileName}${fileExtension}.gz`;
 							} else {
 								outputPrefix = this.getNodeParameter('outputPrefix', 0) as string;
@@ -422,6 +498,30 @@ export class Compression implements INodeType {
 						);
 						const buffer = await zip(zipData);
 						const data = await this.helpers.prepareBinaryData(Buffer.from(buffer), fileName);
+
+						returnData.push({
+							json: items[i].json,
+							binary: {
+								[binaryPropertyOutput]: data,
+							},
+							pairedItem: {
+								item: i,
+							},
+						});
+					}
+
+					if (outputFormat === 'tar' || outputFormat === 'targz') {
+						let tarOptionsIndex = 0;
+						if (nodeVersion > 1) {
+							tarOptionsIndex = i;
+						}
+						const fileName = this.getNodeParameter('fileName', tarOptionsIndex) as string;
+						const binaryPropertyOutput = this.getNodeParameter(
+							'binaryPropertyOutput',
+							tarOptionsIndex,
+						);
+						const buffer = await createTar(tarFiles, outputFormat === 'targz');
+						const data = await this.helpers.prepareBinaryData(buffer, fileName);
 
 						returnData.push({
 							json: items[i].json,

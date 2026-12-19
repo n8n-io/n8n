@@ -3,8 +3,8 @@ import { computed, ref, useTemplateRef, watch } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
 import { useI18n } from '@n8n/i18n';
 import { N8nIconButton, N8nScrollArea, N8nText, N8nTooltip } from '@n8n/design-system';
-import { useClipboard } from '@/app/composables/useClipboard';
-import { useToast } from '@/app/composables/useToast';
+import { useClipboard } from '@n8n/composables/useClipboard';
+import { useToast } from '@n8n/composables/useToast';
 import type {
 	AgentIconOrEmoji,
 	ChatHubSendMessageRequest,
@@ -13,18 +13,17 @@ import type {
 	ChatSessionId,
 } from '@n8n/api-types';
 import { CHAT_TRIGGER_NODE_TYPE } from '@/app/constants';
-import { useTelemetry } from '@/app/composables/useTelemetry';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { flattenModel } from '@/features/ai/chatHub/chat.utils';
 import { useChatStore } from '../chat.store';
-import { useWorkflowsStore } from '@/app/stores/workflows.store';
 import { injectWorkflowDocumentStore } from '@/app/stores/workflowDocument.store';
 import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { useChatSession } from '../composables/useChatSession';
-import { useFileDrop } from '../composables/useFileDrop';
-import ChatMessage from './ChatMessage.vue';
-import ChatPrompt from './ChatPrompt.vue';
-import ChatGreetings from './ChatGreetings.vue';
-import ChatAgentAvatar from './ChatAgentAvatar.vue';
+import { useFileDrop } from '@/features/ai/shared/composables/useFileDrop';
+import ChatHubMessage from './ChatHubMessage.vue';
+import ChatHubPrompt from './ChatHubPrompt.vue';
+import ChatHubGreetings from './ChatHubGreetings.vue';
+import ChatHubAgentAvatar from './ChatHubAgentAvatar.vue';
 import CanvasChatSessionDropdown from './CanvasChatSessionDropdown.vue';
 import type { ChatMessage as ChatMessageType } from '../chat.types';
 
@@ -42,7 +41,6 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const chatStore = useChatStore();
-const workflowsStore = useWorkflowsStore();
 const workflowDocumentStore = injectWorkflowDocumentStore();
 const chatHubPanelStore = useChatHubPanelStore();
 const telemetry = useTelemetry();
@@ -72,7 +70,7 @@ const agentDisplayName = computed(() => {
 });
 
 const workflowAgent = computed<ChatModelDto | null>(() => {
-	const workflowId = workflowsStore.workflowId;
+	const workflowId = workflowDocumentStore.value.workflowId;
 	if (!workflowId) return null;
 
 	const params = chatTriggerNode.value?.parameters;
@@ -174,7 +172,7 @@ async function handleSelectSession(selectedSessionId: ChatSessionId) {
 
 // Reset session when workflow changes
 watch(
-	() => workflowsStore.workflowId,
+	() => workflowDocumentStore.value.workflowId,
 	() => {
 		sessionId.value = uuidv4();
 	},
@@ -189,6 +187,7 @@ async function onSubmit(message: string, attachments: File[]) {
 		workflowAgent.value,
 		{} as ChatHubSendMessageRequest['credentials'],
 		attachments,
+		workflowDocumentStore.value.workflowId,
 	);
 
 	inputRef.value?.reset();
@@ -208,6 +207,7 @@ async function handleRegenerateMessage(message: ChatMessageType) {
 		message.id,
 		workflowAgent.value,
 		{} as ChatHubSendMessageRequest['credentials'],
+		workflowDocumentStore.value.workflowId,
 	);
 }
 
@@ -234,6 +234,7 @@ async function handleEditMessage(
 		{} as ChatHubSendMessageRequest['credentials'],
 		keptAttachmentIndices,
 		newFiles,
+		workflowDocumentStore.value.workflowId,
 	);
 
 	editingMessageId.value = undefined;
@@ -288,7 +289,7 @@ defineExpose({
 
 		<div v-if="!props.floating" :class="$style.header">
 			<div :class="$style.headerTitle">
-				<ChatAgentAvatar :agent="workflowAgent" size="sm" />
+				<ChatHubAgentAvatar :agent="workflowAgent" size="sm" />
 				<N8nText size="medium" :bold="true" :class="$style.headerTitleText">
 					{{ agentDisplayName }}
 				</N8nText>
@@ -300,7 +301,7 @@ defineExpose({
 				<CanvasChatSessionDropdown
 					:session-id="sessionId"
 					:session-title="sessionIdText"
-					:workflow-id="workflowsStore.workflowId"
+					:workflow-id="workflowDocumentStore.workflowId"
 					@select-session="handleSelectSession"
 				/>
 				<N8nTooltip placement="bottom">
@@ -363,11 +364,11 @@ defineExpose({
 				:class="{ [$style.scrollable]: true, [$style.isNewSession]: isNewSession }"
 			>
 				<div v-if="isNewSession" :class="$style.greetingsWrapper">
-					<ChatGreetings :selected-agent="workflowAgent" @select-prompt="handleSelectPrompt" />
+					<ChatHubGreetings :selected-agent="workflowAgent" @select-prompt="handleSelectPrompt" />
 				</div>
 
 				<div v-else role="log" aria-live="polite" :class="$style.messageList">
-					<ChatMessage
+					<ChatHubMessage
 						v-for="message in chatMessages"
 						:key="message.id"
 						:message="message"
@@ -388,14 +389,14 @@ defineExpose({
 				<div :class="$style.promptContainer">
 					<N8nIconButton
 						v-if="!arrivedState.bottom && !isNewSession"
-						variant="subtle"
+						variant="outline"
 						icon="arrow-down"
 						:class="$style.scrollToBottomButton"
 						:title="i18n.baseText('chatHub.chat.scrollToBottom')"
 						@click="scrollToBottom(true)"
 					/>
 
-					<ChatPrompt
+					<ChatHubPrompt
 						ref="inputRef"
 						:class="$style.prompt"
 						:selected-model="workflowAgent"
@@ -474,7 +475,7 @@ defineExpose({
 	display: inline-block;
 	color: var(--color--secondary);
 	font-size: var(--font-size--3xs);
-	font-weight: var(--font-weight--bold);
+	font-weight: var(--font-weight--medium);
 	background-color: var(--color--secondary--tint-2);
 	padding: var(--spacing--5xs) var(--spacing--4xs);
 	border-radius: 16px;

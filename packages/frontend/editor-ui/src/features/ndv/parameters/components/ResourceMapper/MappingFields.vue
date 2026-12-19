@@ -19,6 +19,7 @@ import {
 	isMatchingField,
 	parseResourceMapperFieldName,
 } from '@/app/utils/nodeTypesUtils';
+import ParameterNewTag from '../ParameterNewTag.vue';
 import { useNodeSpecificationValues } from '../../composables/useNodeSpecificationValues';
 import {
 	N8nButton,
@@ -250,9 +251,9 @@ function getParameterValue(parameterName: string): string | number | boolean | n
 }
 
 function getFieldIssues(field: INodeProperties): string[] {
-	if (!ndvStore.activeNode) return [];
+	if (!ndvStore.value.activeNode) return [];
 
-	const nodeIssues = ndvStore.activeNode.issues || ({} as INodeIssues);
+	const nodeIssues = ndvStore.value.activeNode.issues || ({} as INodeIssues);
 	const fieldName = parseResourceMapperFieldName(field.name);
 	if (!fieldName) return [];
 
@@ -270,6 +271,7 @@ function getParamType(field: ResourceMapperField): NodePropertyTypes {
 		case 'array':
 			return 'json';
 		case 'time':
+		case 'url':
 			return 'string';
 		default:
 			return (field.type as NodePropertyTypes) ?? 'string';
@@ -324,6 +326,10 @@ defineExpose({
 			input-name="columns"
 			color="text-dark"
 		>
+			<!-- With auto-map off there is no mode select, so this label carries the tag. -->
+			<template v-if="!showMappingModeSelect" #labelSuffix>
+				<ParameterNewTag :path="path" />
+			</template>
 			<template #options>
 				<div v-if="props.isDataStale && !props.refreshInProgress" :class="$style.staleDataWarning">
 					<N8nTooltip>

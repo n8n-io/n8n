@@ -1,37 +1,55 @@
 import {
 	GLOBAL_MEMBER_ROLE,
+	GLOBAL_OWNER_ROLE,
 	ProjectRepository,
+	RoleRepository,
 	SharedCredentialsRepository,
 	SharedWorkflowRepository,
 	CredentialsRepository,
 	type User,
+	type Role,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { type Scope } from '@n8n/permissions';
-import { mock } from 'jest-mock-extended';
+import {
+	CREDENTIALS_SHARING_SCOPE_MAP,
+	WORKFLOW_SHARING_SCOPE_MAP,
+	type Scope,
+} from '@n8n/permissions';
+import type { EntityManager } from '@n8n/typeorm';
+import type { Mock } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
-import { CredentialsFinderService } from '@/credentials/credentials-finder.service';
-import { NotFoundError } from '@/errors/response-errors/not-found.error';
-import { RoleService } from '@/services/role.service';
+import { CredentialsFinderService, RoleService } from '@n8n/backend-services';
+import { ModuleRegistry } from '@n8n/backend-common';
+import { NotFoundError, UnexpectedError } from '@n8n/errors';
+
+import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 
 import { userHasScopes } from '../check-access';
 
 describe('userHasScopes', () => {
-	let findByWorkflowMock: jest.Mock;
-	let findByCredentialMock: jest.Mock;
-	let findByGlobalCredentialMock: jest.Mock;
-	let findGlobalCredentialByIdMock: jest.Mock;
-	let hasGlobalReadOnlyAccessMock: jest.Mock;
-	let roleServiceMock: jest.Mock;
+	let findByWorkflowMock: Mock;
+	let findByCredentialMock: Mock;
+	let findByGlobalCredentialMock: Mock;
+	let instanceCredentialExistsMock: Mock;
+	let findGlobalCredentialByIdMock: Mock;
+	let hasGlobalReadOnlyAccessMock: Mock;
+	let hasGlobalConnectAccessMock: Mock;
+	let roleServiceMock: Mock;
+	let agentFindByIdMock: Mock;
+	let moduleIsActiveMock: Mock;
 	let mockQueryBuilder: any;
+	const roleRepository = mock<RoleRepository>();
 
 	beforeAll(() => {
-		findByWorkflowMock = jest.fn();
-		findByCredentialMock = jest.fn();
-		findByGlobalCredentialMock = jest.fn();
-		findGlobalCredentialByIdMock = jest.fn();
-		hasGlobalReadOnlyAccessMock = jest.fn();
-		roleServiceMock = jest.fn();
+		findByWorkflowMock = vi.fn();
+		findByCredentialMock = vi.fn();
+		findByGlobalCredentialMock = vi.fn();
+		instanceCredentialExistsMock = vi.fn();
+		findGlobalCredentialByIdMock = vi.fn();
+		hasGlobalReadOnlyAccessMock = vi.fn();
+		hasGlobalConnectAccessMock = vi.fn();
+		roleServiceMock = vi.fn();
 
 		Container.set(
 			SharedWorkflowRepository,
@@ -51,6 +69,7 @@ describe('userHasScopes', () => {
 			CredentialsRepository,
 			mock<CredentialsRepository>({
 				findBy: findByGlobalCredentialMock,
+				existsBy: instanceCredentialExistsMock,
 			}),
 		);
 
@@ -59,23 +78,24 @@ describe('userHasScopes', () => {
 			mock<CredentialsFinderService>({
 				findGlobalCredentialById: findGlobalCredentialByIdMock,
 				hasGlobalReadOnlyAccess: hasGlobalReadOnlyAccessMock,
+				hasGlobalConnectAccess: hasGlobalConnectAccessMock,
 			}),
 		);
 
 		mockQueryBuilder = {
-			innerJoin: jest.fn().mockReturnThis(),
-			where: jest.fn().mockReturnThis(),
-			andWhere: jest.fn().mockReturnThis(),
-			groupBy: jest.fn().mockReturnThis(),
-			having: jest.fn().mockReturnThis(),
-			select: jest.fn().mockReturnThis(),
-			getRawMany: jest.fn().mockResolvedValue([{ id: 'projectId' }]),
+			innerJoin: vi.fn().mockReturnThis(),
+			where: vi.fn().mockReturnThis(),
+			andWhere: vi.fn().mockReturnThis(),
+			groupBy: vi.fn().mockReturnThis(),
+			having: vi.fn().mockReturnThis(),
+			select: vi.fn().mockReturnThis(),
+			getRawMany: vi.fn().mockResolvedValue([{ id: 'projectId' }]),
 		};
 
 		Container.set(
 			ProjectRepository,
 			mock<ProjectRepository>({
-				createQueryBuilder: jest.fn().mockReturnValue(mockQueryBuilder),
+				createQueryBuilder: vi.fn().mockReturnValue(mockQueryBuilder),
 			}),
 		);
 
@@ -85,44 +105,449 @@ describe('userHasScopes', () => {
 				rolesWithScope: roleServiceMock,
 			}),
 		);
+		Container.set(RoleRepository, roleRepository);
+
+		agentFindByIdMock = vi.fn();
+		moduleIsActiveMock = vi.fn().mockImplementation(() => true);
+
+		Container.set(
+			AgentRepository,
+			mock<AgentRepository>({
+				findById: agentFindByIdMock,
+			}),
+		);
+		Container.set(
+			ModuleRegistry,
+			mock<ModuleRegistry>({
+				isActive: moduleIsActiveMock,
+			}),
+		);
 	});
 
 	beforeEach(() => {
-		jest.clearAllMocks();
+		vi.clearAllMocks();
 		findByWorkflowMock.mockReset();
 		findByCredentialMock.mockReset();
 		findByGlobalCredentialMock.mockReset();
+		instanceCredentialExistsMock.mockReset();
 		findGlobalCredentialByIdMock.mockReset();
 		hasGlobalReadOnlyAccessMock.mockReset();
+		hasGlobalConnectAccessMock.mockReset();
 		roleServiceMock.mockReset();
 
 		// Default mock responses
 		mockQueryBuilder.getRawMany.mockResolvedValue([{ id: 'projectId' }]);
+		moduleIsActiveMock.mockImplementation(() => true);
+		agentFindByIdMock.mockReset();
+	});
+
+	describe('instance credential management', () => {
+		it('allows the dedicated global scope through legacy credential route checks', async () => {
+			instanceCredentialExistsMock.mockResolvedValue(true);
+			const user = {
+				id: 'userId',
+				role: {
+					...GLOBAL_MEMBER_ROLE,
+					scopes: [{ slug: 'credential:manageInstance' }],
+				},
+			} as unknown as User;
+
+			await expect(
+				userHasScopes(user, ['credential:update'], false, { credentialId: 'instance-cred' }),
+			).resolves.toBe(true);
+			expect(instanceCredentialExistsMock).toHaveBeenCalledWith({
+				id: 'instance-cred',
+				usageScope: 'instance',
+			});
+		});
+
+		it('does not use the dedicated scope for sharing operations', async () => {
+			findByCredentialMock.mockResolvedValue([]);
+			const user = {
+				id: 'userId',
+				role: {
+					...GLOBAL_MEMBER_ROLE,
+					scopes: [{ slug: 'credential:manageInstance' }],
+				},
+			} as unknown as User;
+
+			await expect(
+				userHasScopes(user, ['credential:share'], false, { credentialId: 'instance-cred' }),
+			).rejects.toThrow(NotFoundError);
+			expect(instanceCredentialExistsMock).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('resource not found scenarios', () => {
-		it.each<{ type: 'workflow' | 'credential'; id: string }>([
-			{ type: 'workflow', id: 'workflowId' },
-			{ type: 'credential', id: 'credentialId' },
-		])('should throw NotFoundError if $type is not found', async ({ type, id }) => {
+		it.each<{
+			type: 'workflow' | 'credential';
+			id: string;
+			scopes: Scope[];
+			params: { credentialId?: string; workflowId?: string };
+		}>([
+			{
+				type: 'workflow',
+				id: 'workflowId',
+				scopes: ['workflow:read'],
+				params: { workflowId: 'workflowId' },
+			},
+			{
+				type: 'credential',
+				id: 'credentialId',
+				scopes: ['credential:read'],
+				params: { credentialId: 'credentialId' },
+			},
+		])('should throw NotFoundError if $type is not found', async ({ scopes, params }) => {
 			findByWorkflowMock.mockResolvedValue([]);
 			findByCredentialMock.mockResolvedValue([]);
 
 			const user = { id: 'userId', scopes: [], role: GLOBAL_MEMBER_ROLE } as unknown as User;
-			const scopes = ['workflow:read', 'credential:read'] as Scope[];
-
-			const params: { credentialId?: string; workflowId?: string; projectId?: string } = {};
-			if (type === 'credential') {
-				params.credentialId = id;
-			} else {
-				params.workflowId = id;
-			}
 
 			await expect(userHasScopes(user, scopes, false, params)).rejects.toThrow(NotFoundError);
 		});
 	});
 
+	describe('agents', () => {
+		const agent = {
+			id: 'agent123',
+			projectId: 'projectId',
+			scope: 'project',
+		};
+
+		it('should grant access when the agent belongs to a project the user can access', async () => {
+			agentFindByIdMock.mockResolvedValue(agent);
+
+			const user = { id: 'userId', scopes: [], role: GLOBAL_MEMBER_ROLE } as unknown as User;
+			const scopes = ['agent:delete'] as Scope[];
+
+			const result = await userHasScopes(user, scopes, false, { agentId: 'agent123' });
+
+			expect(result).toBe(true);
+		});
+
+		it('should deny access when the agent belongs to another project', async () => {
+			agentFindByIdMock.mockResolvedValue({ ...agent, projectId: 'otherProjectId' });
+			mockQueryBuilder.getRawMany.mockResolvedValue([{ id: 'projectId' }]);
+
+			const user = { id: 'userId', scopes: [], role: GLOBAL_MEMBER_ROLE } as unknown as User;
+			const scopes = ['agent:delete'] as Scope[];
+
+			const result = await userHasScopes(user, scopes, false, { agentId: 'agent123' });
+
+			expect(result).toBe(false);
+		});
+
+		it('should throw NotFoundError when the agents module is inactive', async () => {
+			moduleIsActiveMock.mockImplementation(() => false);
+
+			const user = { id: 'userId', scopes: [], role: GLOBAL_MEMBER_ROLE } as unknown as User;
+
+			await expect(
+				userHasScopes(user, ['agent:delete'], false, { agentId: 'agent123' }),
+			).rejects.toThrow(NotFoundError);
+			expect(agentFindByIdMock).not.toHaveBeenCalled();
+		});
+
+		it('should throw NotFoundError when the agent does not exist or is an instance agent', async () => {
+			agentFindByIdMock.mockResolvedValue(null); // instance agents resolve to null too
+
+			const user = { id: 'userId', scopes: [], role: GLOBAL_MEMBER_ROLE } as unknown as User;
+
+			await expect(
+				userHasScopes(user, ['agent:delete'], false, { agentId: 'agent123' }),
+			).rejects.toThrow(NotFoundError);
+		});
+	});
+
+	describe('composite agent and credential resources', () => {
+		const agentId = 'agent123';
+		const credentialId = 'cred123';
+		const agent = { id: agentId, projectId: 'projectId', scope: 'project' };
+		const credentialShare = {
+			credentialsId: credentialId,
+			projectId: 'projectId',
+			role: 'credential:owner',
+		};
+		const user = { id: 'userId', scopes: [], role: GLOBAL_MEMBER_ROLE } as unknown as User;
+
+		// Resolve sharing roles from the real role definitions instead of
+		// returning a predetermined success.
+		const resolveRolesWithScope = (namespace: 'credential' | 'workflow', scopes: Scope[]) => {
+			const roleMap =
+				namespace === 'credential' ? CREDENTIALS_SHARING_SCOPE_MAP : WORKFLOW_SHARING_SCOPE_MAP;
+
+			return Object.entries(roleMap)
+				.filter(([, roleScopes]) => scopes.every((scope) => roleScopes.includes(scope)))
+				.map(([slug]) => slug);
+		};
+
+		const denyGlobalCredentialAccess = () => {
+			hasGlobalReadOnlyAccessMock.mockReturnValue(false);
+			hasGlobalConnectAccessMock.mockReturnValue(false);
+			findGlobalCredentialByIdMock.mockResolvedValue(null);
+		};
+
+		it('allows agent:update for a personal project owner when a credential is also in the URL', async () => {
+			agentFindByIdMock.mockResolvedValue(agent);
+			findByCredentialMock.mockResolvedValue([credentialShare]);
+			roleServiceMock.mockImplementation(resolveRolesWithScope);
+			denyGlobalCredentialAccess();
+
+			const result = await userHasScopes(user, ['agent:update'], false, {
+				agentId,
+				credentialId,
+			});
+
+			expect(result).toBe(true);
+		});
+
+		it('denies an agent scope when the agent belongs to another project, even if the credential is shared', async () => {
+			agentFindByIdMock.mockResolvedValue({ ...agent, projectId: 'otherProjectId' });
+			findByCredentialMock.mockResolvedValue([credentialShare]);
+			roleServiceMock.mockImplementation(resolveRolesWithScope);
+			denyGlobalCredentialAccess();
+
+			const result = await userHasScopes(user, ['agent:update'], false, {
+				agentId,
+				credentialId,
+			});
+
+			expect(result).toBe(false);
+		});
+
+		it('does not let credential access satisfy an agent scope when the agent ID is missing', async () => {
+			findByCredentialMock.mockResolvedValue([credentialShare]);
+			roleServiceMock.mockImplementation(resolveRolesWithScope);
+			denyGlobalCredentialAccess();
+
+			const result = await userHasScopes(user, ['agent:update'], false, { credentialId });
+
+			expect(result).toBe(false);
+		});
+
+		it('does not let agent access satisfy a credential scope when the credential ID is missing', async () => {
+			agentFindByIdMock.mockResolvedValue(agent);
+			findByCredentialMock.mockResolvedValue([credentialShare]);
+			roleServiceMock.mockImplementation(resolveRolesWithScope);
+			denyGlobalCredentialAccess();
+
+			const result = await userHasScopes(user, ['credential:read'], false, { agentId });
+
+			expect(result).toBe(false);
+			expect(findByCredentialMock).not.toHaveBeenCalled();
+			expect(agentFindByIdMock).not.toHaveBeenCalled();
+		});
+
+		it('rejects a recognized scope with no matching ID when no project ID is present', async () => {
+			agentFindByIdMock.mockResolvedValue(agent);
+			roleServiceMock.mockImplementation(resolveRolesWithScope);
+			denyGlobalCredentialAccess();
+
+			const result = await userHasScopes(user, ['workflow:read'], false, {
+				agentId,
+				credentialId,
+			});
+
+			expect(result).toBe(false);
+			expect(findByWorkflowMock).not.toHaveBeenCalled();
+			expect(findByCredentialMock).not.toHaveBeenCalled();
+		});
+
+		it.each<Scope>(['credential:create', 'agent:execute', 'workflow:read'])(
+			'allows the project-level scope %s when only the project ID is in the URL',
+			async (scope) => {
+				denyGlobalCredentialAccess();
+
+				const result = await userHasScopes(user, [scope], false, { projectId: 'projectId' });
+
+				expect(result).toBe(true);
+				expect(findByCredentialMock).not.toHaveBeenCalled();
+				expect(findByWorkflowMock).not.toHaveBeenCalled();
+				expect(agentFindByIdMock).not.toHaveBeenCalled();
+			},
+		);
+
+		it('deduplicates scopes before checking project roles', async () => {
+			mockQueryBuilder.andWhere.mockClear();
+			mockQueryBuilder.having.mockClear();
+
+			const result = await userHasScopes(user, ['credential:read', 'credential:read'], false, {
+				projectId: 'projectId',
+			});
+
+			expect(result).toBe(true);
+			expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('scope.slug IN (:...scopes)', {
+				scopes: ['credential:read'],
+			});
+			expect(mockQueryBuilder.having).toHaveBeenCalledWith(
+				'COUNT(DISTINCT scope.slug) = :scopeCount',
+				{ scopeCount: 1 },
+			);
+		});
+
+		it('throws the decorator misconfiguration error when no resource IDs are present', async () => {
+			await expect(userHasScopes(user, ['credential:read'], false, {})).rejects.toThrow(
+				UnexpectedError,
+			);
+		});
+
+		it('allows a credential scope on a composite route with valid credential access', async () => {
+			agentFindByIdMock.mockResolvedValue(agent);
+			findByCredentialMock.mockResolvedValue([credentialShare]);
+			roleServiceMock.mockImplementation(resolveRolesWithScope);
+			denyGlobalCredentialAccess();
+
+			const result = await userHasScopes(user, ['credential:read'], false, {
+				agentId,
+				credentialId,
+			});
+
+			expect(result).toBe(true);
+		});
+
+		it('does not let agent access satisfy a credential scope on a composite route', async () => {
+			agentFindByIdMock.mockResolvedValue(agent);
+			findByCredentialMock.mockResolvedValue([{ ...credentialShare, projectId: 'otherProjectId' }]);
+			roleServiceMock.mockImplementation(resolveRolesWithScope);
+			denyGlobalCredentialAccess();
+
+			const result = await userHasScopes(user, ['credential:read'], false, {
+				agentId,
+				credentialId,
+			});
+
+			expect(result).toBe(false);
+		});
+
+		it('evaluates mixed agent and credential scopes independently when both are allowed', async () => {
+			agentFindByIdMock.mockResolvedValue(agent);
+			findByCredentialMock.mockResolvedValue([credentialShare]);
+			roleServiceMock.mockImplementation(resolveRolesWithScope);
+			denyGlobalCredentialAccess();
+
+			const result = await userHasScopes(user, ['agent:update', 'credential:read'], false, {
+				agentId,
+				credentialId,
+			});
+
+			expect(result).toBe(true);
+		});
+
+		it('denies a mixed request when the credential permission is missing', async () => {
+			agentFindByIdMock.mockResolvedValue(agent);
+			findByCredentialMock.mockResolvedValue([{ ...credentialShare, projectId: 'otherProjectId' }]);
+			roleServiceMock.mockImplementation(resolveRolesWithScope);
+			denyGlobalCredentialAccess();
+
+			const result = await userHasScopes(user, ['agent:update', 'credential:read'], false, {
+				agentId,
+				credentialId,
+			});
+
+			expect(result).toBe(false);
+		});
+
+		it('denies a mixed request when the agent permission is missing', async () => {
+			agentFindByIdMock.mockResolvedValue({ ...agent, projectId: 'otherProjectId' });
+			findByCredentialMock.mockResolvedValue([credentialShare]);
+			roleServiceMock.mockImplementation(resolveRolesWithScope);
+			denyGlobalCredentialAccess();
+
+			const result = await userHasScopes(user, ['agent:update', 'credential:read'], false, {
+				agentId,
+				credentialId,
+			});
+
+			expect(result).toBe(false);
+		});
+
+		it('allows mixed scopes when the agent and credential belong to different accessible projects', async () => {
+			agentFindByIdMock.mockResolvedValue(agent);
+			findByCredentialMock.mockResolvedValue([{ ...credentialShare, projectId: 'otherProjectId' }]);
+			mockQueryBuilder.getRawMany.mockResolvedValue([
+				{ id: 'projectId' },
+				{ id: 'otherProjectId' },
+			]);
+			roleServiceMock.mockImplementation(resolveRolesWithScope);
+			denyGlobalCredentialAccess();
+
+			const result = await userHasScopes(user, ['agent:update', 'credential:read'], false, {
+				agentId,
+				credentialId,
+			});
+
+			expect(result).toBe(true);
+		});
+
+		it('denies mixed scopes when the credential project is inaccessible', async () => {
+			agentFindByIdMock.mockResolvedValue(agent);
+			findByCredentialMock.mockResolvedValue([{ ...credentialShare, projectId: 'otherProjectId' }]);
+			mockQueryBuilder.getRawMany.mockResolvedValue([{ id: 'projectId' }]);
+			roleServiceMock.mockImplementation(resolveRolesWithScope);
+			denyGlobalCredentialAccess();
+
+			const result = await userHasScopes(user, ['agent:update', 'credential:read'], false, {
+				agentId,
+				credentialId,
+			});
+
+			expect(result).toBe(false);
+		});
+
+		it('keeps resource checks for an empty scope list', async () => {
+			findByCredentialMock.mockResolvedValue([]);
+
+			await expect(userHasScopes(user, [], false, { agentId, credentialId })).rejects.toThrow(
+				NotFoundError,
+			);
+		});
+
+		it('preserves global owner behaviour on composite routes', async () => {
+			const owner = { id: 'ownerId', scopes: [], role: GLOBAL_OWNER_ROLE } as unknown as User;
+
+			const result = await userHasScopes(owner, ['agent:update', 'credential:read'], false, {
+				agentId,
+				credentialId,
+			});
+
+			expect(result).toBe(true);
+			expect(agentFindByIdMock).not.toHaveBeenCalled();
+			expect(findByCredentialMock).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('RoleService integration', () => {
+		it('should load roles through the supplied transaction manager', async () => {
+			const credentialId = 'cred123';
+			const entityManager = mock<EntityManager>();
+			const sharedCredentialsRepository = mock<SharedCredentialsRepository>();
+			entityManager.createQueryBuilder.mockReturnValue(mockQueryBuilder);
+			entityManager.getRepository.mockReturnValue(sharedCredentialsRepository);
+			sharedCredentialsRepository.findBy.mockResolvedValue([
+				{
+					credentialsId: credentialId,
+					projectId: 'projectId',
+					role: 'credential:custom',
+				},
+			] as never);
+			roleRepository.findAll.mockResolvedValue([mock<Role>({ slug: 'credential:custom' })]);
+			roleServiceMock.mockImplementation(
+				async (_namespace, _scopes, loadRoles: () => Promise<Role[]>) =>
+					(await loadRoles()).map(({ slug }) => slug),
+			);
+
+			const result = await userHasScopes(
+				{ id: 'userId', scopes: [], role: GLOBAL_MEMBER_ROLE } as unknown as User,
+				['credential:read'],
+				false,
+				{ credentialId },
+				entityManager,
+			);
+
+			expect(roleRepository.findAll).toHaveBeenCalledWith(entityManager);
+			expect(result).toBe(true);
+		});
+
 		it('should use RoleService for credential role resolution', async () => {
 			const credentialId = 'cred123';
 			const mockRoles = ['credential:owner', 'custom:credential-admin'];
@@ -368,7 +793,7 @@ describe('userHasScopes', () => {
 			]);
 
 			const user = { id: 'userId', scopes: [], role: GLOBAL_MEMBER_ROLE } as unknown as User;
-			const scopes = ['*' as const] as Scope[]; // Use wildcard scope for testing
+			const scopes = ['credential:read' as const] as Scope[];
 
 			const result = await userHasScopes(user, scopes, false, { credentialId });
 
@@ -490,6 +915,66 @@ describe('userHasScopes', () => {
 
 			const user = { id: 'userId', scopes: [], role: GLOBAL_MEMBER_ROLE } as unknown as User;
 			const scopes = ['credential:read'] as Scope[];
+
+			const result = await userHasScopes(user, scopes, false, { credentialId });
+
+			expect(result).toBe(false);
+		});
+
+		it('should grant connect access to a global end-user credential when user lacks project access', async () => {
+			const credentialId = 'global-cred-123';
+			roleServiceMock.mockResolvedValue(['credential:owner']);
+			mockQueryBuilder.getRawMany.mockResolvedValue([]); // No project access
+
+			findByCredentialMock.mockResolvedValue([
+				{
+					credentialsId: credentialId,
+					projectId: 'otherProjectId',
+					role: 'credential:owner',
+				},
+			]);
+
+			hasGlobalReadOnlyAccessMock.mockReturnValue(false);
+			hasGlobalConnectAccessMock.mockReturnValue(true);
+			findGlobalCredentialByIdMock.mockResolvedValue({
+				id: credentialId,
+				isGlobal: true,
+				isResolvable: true,
+			});
+
+			const user = { id: 'userId', scopes: [], role: GLOBAL_MEMBER_ROLE } as unknown as User;
+			const scopes = ['credential:connect'] as Scope[];
+
+			const result = await userHasScopes(user, scopes, false, { credentialId });
+
+			expect(hasGlobalConnectAccessMock).toHaveBeenCalledWith(scopes);
+			expect(findGlobalCredentialByIdMock).toHaveBeenCalledWith(credentialId);
+			expect(result).toBe(true);
+		});
+
+		it('should not grant connect access to a global credential that is not an end-user credential', async () => {
+			const credentialId = 'global-cred-123';
+			roleServiceMock.mockResolvedValue(['credential:owner']);
+			mockQueryBuilder.getRawMany.mockResolvedValue([]); // No project access
+
+			findByCredentialMock.mockResolvedValue([
+				{
+					credentialsId: credentialId,
+					projectId: 'otherProjectId',
+					role: 'credential:owner',
+				},
+			]);
+
+			hasGlobalReadOnlyAccessMock.mockReturnValue(false);
+			hasGlobalConnectAccessMock.mockReturnValue(true);
+			findGlobalCredentialByIdMock.mockResolvedValue({
+				id: credentialId,
+				isGlobal: true,
+				isResolvable: false,
+			});
+
+			const user = { id: 'userId', scopes: [], role: GLOBAL_MEMBER_ROLE } as unknown as User;
+			const scopes = ['credential:connect'] as Scope[];
 
 			const result = await userHasScopes(user, scopes, false, { credentialId });
 

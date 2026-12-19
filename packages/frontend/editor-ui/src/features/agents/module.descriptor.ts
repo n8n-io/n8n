@@ -1,21 +1,27 @@
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { defineFrontendModule } from '@n8n/frontend-module-sdk';
 import { i18n } from '@n8n/i18n';
-import { VIEWS } from '@/app/constants';
-import { type FrontendModuleDescription } from '@/app/moduleInitializer/module.types';
 import { hasPermission } from '@/app/utils/rbac/permissions';
+import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
+import { useInstanceAiAvailable } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
 import {
 	AGENTS_LIST_VIEW,
-	AGENT_BUILDER_SETTINGS_VIEW,
+	AGENTS_SETTINGS_VIEW,
 	AGENT_BUILDER_VIEW,
-	AGENT_TOOLS_MODAL_KEY,
-	AGENT_TOOL_CONFIG_MODAL_KEY,
-	AGENT_SKILL_MODAL_KEY,
-	AGENT_ADD_TRIGGER_MODAL_KEY,
+	AGENT_N8N_CHAT_VIEW,
+	AGENT_N8N_CHAT_LIBRARY_VIEW,
+	AGENT_PREVIEW_VIEW,
 	AGENT_VIEW,
 	AGENT_SESSIONS_LIST_VIEW,
 	AGENT_SESSION_DETAIL_VIEW,
-	NEW_AGENT_VIEW,
+	AGENT_MODEL_COMPARISON_LIST_VIEW,
+	AGENT_MODEL_COMPARISON_REPORT_VIEW,
 	PROJECT_AGENTS,
 } from '@/features/agents/constants';
+import { isAgentsModelComparisonFlagEnabledOnceEvaluated } from '@/features/agents/composables/useAgentsModelComparisonFlag';
+import { isAgentsN8nChatFlagEnabledOnceEvaluated } from '@/features/agents/composables/useAgentsN8nChatFlag';
+import { isAgentsN8nChatVariantCOnceEvaluated } from '@/features/agents/composables/useAgentsN8nChatVariantC';
+import { AGENTS_MODALS } from '@/features/agents/modals';
 
 const AgentsListView = async (): Promise<unknown> =>
 	await import('@/features/agents/views/AgentsListView.vue');
@@ -27,68 +33,54 @@ const AgentSessionsListView = async (): Promise<unknown> =>
 	await import('@/features/agents/views/AgentSessionsListView.vue');
 const AgentSessionTimelineView = async (): Promise<unknown> =>
 	await import('@/features/agents/views/AgentSessionTimelineView.vue');
-const NewAgentView = async (): Promise<unknown> =>
-	await import('@/features/agents/views/NewAgentView.vue');
-const SettingsAgentBuilderView = async (): Promise<unknown> =>
-	await import('@/features/agents/views/SettingsAgentBuilderView.vue');
+const AgentModelComparisonListView = async (): Promise<unknown> =>
+	await import('@/features/agents/views/AgentModelComparisonListView.vue');
+const AgentModelComparisonReportView = async (): Promise<unknown> =>
+	await import('@/features/agents/views/AgentModelComparisonReportView.vue');
+// A flag-off user who opens a comparison link lands on the agent instead.
+const modelComparisonRouteGuard = async (to: { params: Record<string, string | string[]> }) =>
+	(await isAgentsModelComparisonFlagEnabledOnceEvaluated())
+		? true
+		: { name: AGENT_BUILDER_VIEW, params: to.params };
 
-export const AgentsModule: FrontendModuleDescription = {
+const AgentN8nChatView = async (): Promise<unknown> =>
+	await import('@/features/agents/n8nChatPage/AgentN8nChatView.vue');
+const N8nChatAgentLibraryView = async (): Promise<unknown> =>
+	await import('@/features/agents/n8nChatPage/N8nChatAgentLibraryView.vue');
+
+// Same availability gate as `/assistant` itself, then the PostHog flag — posthog
+// loads flags asynchronously, so the guard waits for them before deciding.
+const n8nChatRouteGuard = async () => {
+	if (!useInstanceAiAvailable().value) return { name: VIEWS.HOMEPAGE };
+	return (await isAgentsN8nChatFlagEnabledOnceEvaluated()) ? true : { name: INSTANCE_AI_VIEW };
+};
+
+// The agents library lives on the New chat page; variant C takes agents out of Chat.
+const n8nChatLibraryRouteGuard = async () => {
+	// Availability first: no waiting for flags, and no double redirect, when it would go home.
+	if (!useInstanceAiAvailable().value) return { name: VIEWS.HOMEPAGE };
+	if (await isAgentsN8nChatVariantCOnceEvaluated()) return { name: INSTANCE_AI_VIEW };
+	return await n8nChatRouteGuard();
+};
+
+export const AgentsModule = defineFrontendModule({
 	id: 'agents',
 	name: 'Agents',
 	description: 'Build and manage AI agents',
 	icon: 'robot',
-	modals: [
-		{
-			key: AGENT_TOOLS_MODAL_KEY,
-			component: async () => await import('./components/AgentToolsModal.vue'),
-			initialState: {
-				open: false,
-				data: {
-					tools: [],
-					onConfirm: () => {},
-				},
-			},
-		},
-		{
-			key: AGENT_TOOL_CONFIG_MODAL_KEY,
-			component: async () => await import('./components/AgentToolConfigModal.vue'),
-			initialState: {
-				open: false,
-				data: {
-					toolRef: null,
-					existingToolNames: [],
-					onConfirm: () => {},
-				},
-			},
-		},
-		{
-			key: AGENT_SKILL_MODAL_KEY,
-			component: async () => await import('./components/AgentSkillModal.vue'),
-			initialState: {
-				open: false,
-				data: {
-					projectId: '',
-					agentId: '',
-					onConfirm: () => {},
-				},
-			},
-		},
-		{
-			key: AGENT_ADD_TRIGGER_MODAL_KEY,
-			component: async () => await import('./components/AgentAddTriggerModal.vue'),
-			initialState: {
-				open: false,
-				data: {
-					projectId: '',
-					agentId: '',
-					connectedTriggers: [],
-					onConnectedTriggersChange: () => {},
-					onTriggerAdded: () => {},
-				},
-			},
-		},
-	],
+	modals: AGENTS_MODALS,
 	routes: [
+		{
+			name: AGENTS_SETTINGS_VIEW,
+			path: 'agents',
+			component: async () => await import('./views/SettingsAgentsView.vue'),
+			meta: {
+				layout: 'settings',
+				middleware: ['authenticated', 'rbac', 'custom'],
+				middlewareOptions: { rbac: { scope: 'agent:manage' } },
+				telemetry: { pageCategory: 'settings' },
+			},
+		},
 		{
 			name: AGENTS_LIST_VIEW,
 			path: '/home/agents',
@@ -103,14 +95,6 @@ export const AgentsModule: FrontendModuleDescription = {
 			component: AgentsListView,
 			meta: {
 				projectRoute: true,
-				middleware: ['authenticated', 'custom'],
-			},
-		},
-		{
-			name: NEW_AGENT_VIEW,
-			path: '/new-agent',
-			component: NewAgentView,
-			meta: {
 				middleware: ['authenticated', 'custom'],
 			},
 		},
@@ -130,6 +114,12 @@ export const AgentsModule: FrontendModuleDescription = {
 					component: AgentBuilderView,
 				},
 				{
+					name: AGENT_PREVIEW_VIEW,
+					path: 'preview',
+					props: true,
+					component: AgentBuilderView,
+				},
+				{
 					name: AGENT_SESSIONS_LIST_VIEW,
 					path: 'sessions',
 					component: AgentSessionsListView,
@@ -139,24 +129,44 @@ export const AgentsModule: FrontendModuleDescription = {
 					path: 'sessions/:threadId',
 					component: AgentSessionTimelineView,
 				},
+				{
+					name: AGENT_MODEL_COMPARISON_LIST_VIEW,
+					path: 'comparisons',
+					component: AgentModelComparisonListView,
+					beforeEnter: modelComparisonRouteGuard,
+				},
+				{
+					name: AGENT_MODEL_COMPARISON_REPORT_VIEW,
+					path: 'comparisons/:comparisonId',
+					component: AgentModelComparisonReportView,
+					beforeEnter: modelComparisonRouteGuard,
+				},
 			],
 		},
 		{
-			name: AGENT_BUILDER_SETTINGS_VIEW,
-			path: 'agent-builder',
-			component: SettingsAgentBuilderView,
+			name: AGENT_N8N_CHAT_LIBRARY_VIEW,
+			// A static path outranks `:agentId` and instanceAi's `/assistant/:threadId`, regardless of registration order.
+			path: '/assistant/agents',
+			component: N8nChatAgentLibraryView,
 			meta: {
-				layout: 'settings',
-				middleware: ['authenticated', 'rbac'],
-				middlewareOptions: {
-					rbac: {
-						scope: 'agent:manage',
-					},
-				},
-				telemetry: {
-					pageCategory: 'settings',
-				},
+				layout: 'instanceAi',
+				middleware: ['authenticated', 'custom'],
 			},
+			beforeEnter: n8nChatLibraryRouteGuard,
+		},
+		{
+			name: AGENT_N8N_CHAT_VIEW,
+			// `agentThreadId`, not `threadId`: the sibling instanceAi routes read
+			// `route.params.threadId` for an n8n Assistant thread id, and the two
+			// param names must not collide on this route.
+			path: '/assistant/agents/:agentId/:agentThreadId?',
+			component: AgentN8nChatView,
+			props: true,
+			meta: {
+				layout: 'instanceAi',
+				middleware: ['authenticated', 'custom'],
+			},
+			beforeEnter: n8nChatRouteGuard,
 		},
 	],
 	projectTabs: {
@@ -164,7 +174,7 @@ export const AgentsModule: FrontendModuleDescription = {
 			{
 				label: 'Agents',
 				value: AGENTS_LIST_VIEW,
-				preview: true,
+				hasPreviewBadge: true,
 				insertAfter: VIEWS.WORKFLOWS,
 				to: {
 					name: AGENTS_LIST_VIEW,
@@ -175,7 +185,7 @@ export const AgentsModule: FrontendModuleDescription = {
 			{
 				label: 'Agents',
 				value: PROJECT_AGENTS,
-				preview: true,
+				hasPreviewBadge: true,
 				insertAfter: VIEWS.PROJECTS_WORKFLOWS,
 				dynamicRoute: {
 					name: PROJECT_AGENTS,
@@ -184,23 +194,25 @@ export const AgentsModule: FrontendModuleDescription = {
 			},
 		],
 	},
+	settingsPages: [
+		{
+			id: 'settings-agents',
+			order: 30,
+			section: 'ai',
+			icon: 'robot',
+			label: i18n.baseText('settings.agents'),
+			position: 'top',
+			route: { to: { name: AGENTS_SETTINGS_VIEW } },
+			preview: true,
+			get available() {
+				return hasPermission(['rbac'], { rbac: { scope: 'agent:manage' } });
+			},
+		},
+	],
 	resources: [
 		{
 			key: 'agent',
 			displayName: 'Agent',
 		},
 	],
-	settingsPages: [
-		{
-			id: 'settings-agent-builder',
-			icon: 'robot',
-			label: i18n.baseText('settings.agentBuilder.title'),
-			position: 'top',
-			preview: true,
-			route: { to: { name: AGENT_BUILDER_SETTINGS_VIEW } },
-			get available() {
-				return hasPermission(['rbac'], { rbac: { scope: 'agent:manage' } });
-			},
-		},
-	],
-};
+});

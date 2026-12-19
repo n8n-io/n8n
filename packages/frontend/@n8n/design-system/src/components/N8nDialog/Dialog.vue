@@ -1,21 +1,12 @@
 <script setup lang="ts">
 import { DialogRoot, DialogPortal } from 'reka-ui';
+import { computed } from 'vue';
 
 import N8nDialogContent from './DialogContent.vue';
-import N8nDialogDescription from './DialogDescription.vue';
 import N8nDialogHeader from './DialogHeader.vue';
 import N8nDialogOverlay from './DialogOverlay.vue';
 import N8nDialogTitle from './DialogTitle.vue';
-
-export type DialogSize =
-	| 'small'
-	| 'medium'
-	| 'large'
-	| 'xlarge'
-	| '2xlarge'
-	| 'fit'
-	| 'full'
-	| 'cover';
+import type { DialogSize } from './Dialog.types';
 
 export interface DialogProps {
 	/**
@@ -52,7 +43,19 @@ export interface DialogProps {
 	 */
 	disableOutsidePointerEvents?: boolean;
 	/**
-	 * Shows/hides close button in top right
+	 * Close the dialog when the user clicks outside it.
+	 * Escape and the close button still close the dialog.
+	 * @default true
+	 */
+	closeOnOverlayClick?: boolean;
+	/**
+	 * Close the dialog when the user presses Escape.
+	 * An overlay click and the close button still close the dialog.
+	 * @default true
+	 */
+	closeOnEscape?: boolean;
+	/**
+	 * Show the close button on the title row. The button is the last stop in the tab order.
 	 * @default true
 	 */
 	showCloseButton?: boolean;
@@ -70,11 +73,18 @@ export interface DialogProps {
 	 */
 	header?: string;
 	/**
-	 * Shorthand for rendering a dialog description below the header.
-	 * Alternative to using N8nDialogDescription as a child.
-	 * Only rendered when header prop is also provided.
+	 * Render above another open dialog
 	 */
-	description?: string;
+	stacked?: boolean;
+	/**
+	 * Custom class for the dialog container
+	 */
+	containerClass?: string;
+	/**
+	 * Stacking order of the dialog. The overlay renders one level below it.
+	 * Use it for a dialog that must render below a layer that it opens.
+	 */
+	zIndex?: number;
 }
 
 export interface DialogEmits {
@@ -85,18 +95,28 @@ export interface DialogEmits {
 	'update:open': [value: boolean];
 }
 
-withDefaults(defineProps<DialogProps>(), {
+const props = withDefaults(defineProps<DialogProps>(), {
 	modal: true,
 	size: 'medium',
 	trapFocus: true,
 	disableOutsidePointerEvents: true,
+	closeOnOverlayClick: true,
+	closeOnEscape: true,
 	showCloseButton: true,
+	stacked: false,
 });
 const emit = defineEmits<DialogEmits>();
+
+defineOptions({ inheritAttrs: false });
 
 const handleOpenChange = (value: boolean) => {
 	emit('update:open', value);
 };
+
+const contentStyle = computed(() =>
+	props.zIndex === undefined ? undefined : { zIndex: props.zIndex },
+);
+const overlayZIndex = computed(() => (props.zIndex === undefined ? undefined : props.zIndex - 1));
 </script>
 
 <template>
@@ -107,15 +127,21 @@ const handleOpenChange = (value: boolean) => {
 		@update:open="handleOpenChange"
 	>
 		<DialogPortal>
-			<N8nDialogOverlay />
+			<N8nDialogOverlay :stacked="stacked" :z-index="overlayZIndex" />
 			<N8nDialogContent
+				v-bind="$attrs"
 				:size="size"
 				:force-mount="forceMount"
 				:trap-focus="trapFocus"
 				:disable-outside-pointer-events="disableOutsidePointerEvents"
+				:close-on-overlay-click="closeOnOverlayClick"
+				:close-on-escape="closeOnEscape"
 				:show-close-button="showCloseButton"
 				:aria-label="ariaLabel"
 				:aria-description="ariaDescription"
+				:stacked="stacked"
+				:class="containerClass"
+				:style="contentStyle"
 				@escape-key-down="emit('escapeKeyDown', $event)"
 				@interact-outside="emit('interactOutside', $event)"
 				@open-auto-focus="emit('openAutoFocus', $event)"
@@ -123,7 +149,6 @@ const handleOpenChange = (value: boolean) => {
 			>
 				<N8nDialogHeader v-if="header">
 					<N8nDialogTitle>{{ header }}</N8nDialogTitle>
-					<N8nDialogDescription v-if="description">{{ description }}</N8nDialogDescription>
 				</N8nDialogHeader>
 				<slot />
 			</N8nDialogContent>

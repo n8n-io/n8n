@@ -2,8 +2,8 @@ import type { ExecutionSummary, RelatedExecution } from 'n8n-workflow';
 import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
 import { useI18n } from '@n8n/i18n';
 import { useRouter } from 'vue-router';
-import { VIEWS } from '@/app/constants';
-import { useTelemetry } from '@/app/composables/useTelemetry';
+import { VIEWS } from '@n8n/frontend-constants/views';
+import { useTelemetry } from '@n8n/composables/useTelemetry';
 import type { IRunDataDisplayMode } from '@/Interface';
 
 export interface IExecutionUIData {
@@ -67,7 +67,7 @@ export function useExecutionHelpers() {
 	}
 
 	function formatDate(fullDate: Date | string | number) {
-		const { date, time } = convertToDisplayDate(fullDate);
+		const { date, time } = convertToDisplayDate(fullDate, { includeTimeZone: true });
 		return i18n.baseText('executionsList.started', { interpolate: { time, date } });
 	}
 
@@ -95,10 +95,13 @@ export function useExecutionHelpers() {
 
 		const { workflowId, executionId } = info;
 
+		// Rendered as a real `<a href target="_blank">`, so the URL must include the
+		// router base (N8N_PATH). Use `.href` (base-included), not `.fullPath`, else the
+		// base is dropped and the link 404s under a sub-path (cf. openExecutionInNewTab).
 		return router.resolve({
 			name: VIEWS.EXECUTION_PREVIEW,
 			params: { workflowId, executionId },
-		}).fullPath;
+		}).href;
 	}
 
 	function trackOpeningRelatedExecution(

@@ -1,11 +1,11 @@
 import { computed, ref, type Ref } from 'vue';
-import type { ViewportTransform } from '@vue-flow/core';
+import type { Viewport } from '@xyflow/vue';
 
 /**
  * Composable for calculating zoom-adjusted visual values (lightness, opacity, etc.)
  * Uses gamma correction for perceptually smooth transitions
  */
-export function useZoomAdjustedValues(viewport: Ref<ViewportTransform>) {
+export function useZoomAdjustedValues(viewport: Ref<Viewport>) {
 	/**
 	 * Core calculation function with gamma correction
 	 * @param zoom - Current zoom level
@@ -86,10 +86,21 @@ export function useZoomAdjustedValues(viewport: Ref<ViewportTransform>) {
 		});
 	}
 
+	/**
+	 * Zoom-adjusted node border opacity mapped to the CSS custom properties
+	 */
+	function calculateNodeBorderOpacityStyle() {
+		const opacity = calculateNodeBorderOpacity();
+		return computed(() => ({
+			'--canvas-node--border--opacity-light': opacity.value.light,
+			'--canvas-node--border--opacity-dark': opacity.value.dark,
+		}));
+	}
+
 	return {
 		calculateZoomAdjustedValue,
 		calculateEdgeLightness,
 		calculateHandleLightness,
-		calculateNodeBorderOpacity,
+		calculateNodeBorderOpacityStyle,
 	};
 }

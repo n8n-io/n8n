@@ -13,12 +13,15 @@
 // `BuilderRecord` shape, joined by prompt text.
 // ---------------------------------------------------------------------------
 
+import { REMOVED_BUILDER_TOOL_NAMES, resolveBuilderToolName } from '@n8n/api-types';
+import { isRecord } from '@n8n/utils/is-record';
+import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { jsonParse } from 'n8n-workflow';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
-import { scrubSecretsInText } from '../../src/utils/scrub-secrets';
 import { redactSecrets } from '../harness/redact';
+import { DOMAIN_TOOL_IDS, ORCHESTRATION_TOOL_IDS } from '../../src/tools/tool-ids';
 
 // ---------------------------------------------------------------------------
 // Shared shape after normalization
@@ -192,7 +195,8 @@ async function loadInstanceAiRun(dir: string): Promise<BuilderRun> {
 			feedback: r.feedback,
 			tokenInput: r.build.tokenUsage?.input,
 			tokenOutput: r.build.tokenUsage?.output,
-			submitCalls: tcs.filter((tc) => tc.toolName === 'submit-workflow').length,
+			submitCalls: tcs.filter((tc) => tc.toolName === REMOVED_BUILDER_TOOL_NAMES.SUBMIT_WORKFLOW)
+				.length,
 			toolCallErrors: tcs.filter(isErroredIAToolCall).length,
 			toolCallsTotal: tcs.length,
 			toolCalls: tcs,
@@ -674,39 +678,43 @@ function summarizeToolCallArgs(toolName: string, args: unknown): string {
 	const a = redactSecrets(args) as Record<string, unknown>;
 	const str = (v: unknown): string => (typeof v === 'string' ? scrubSecretsInText(v) : '');
 	const trunc = (s: string, n = 160): string => (s.length > n ? s.slice(0, n) + '…' : s);
-	switch (toolName) {
-		case 'mastra_workspace_execute_command':
+	// Stored runs can carry former builder tool names.
+	switch (resolveBuilderToolName(toolName, isRecord(args) ? args.action : undefined)) {
+		case 'workspace_execute_command':
 			return trunc(str(a.command));
-		case 'mastra_workspace_edit_file':
+		case 'workspace_str_replace_file':
 			return trunc(str(a.path));
-		case 'mastra_workspace_write_file': {
+		case 'workspace_write_file': {
 			const p = str(a.path);
 			const len = typeof a.content === 'string' ? a.content.length : 0;
 			return `${p}${len ? ` (${len} chars)` : ''}`;
 		}
-		case 'mastra_workspace_read_file': {
+		case 'workspace_read_file': {
 			const p = str(a.path);
 			const off = typeof a.offset === 'number' ? a.offset : undefined;
 			const lim = typeof a.limit === 'number' ? a.limit : undefined;
 			const range = off !== undefined || lim !== undefined ? ` @${off ?? 0}+${lim ?? '∞'}` : '';
 			return trunc(`${p}${range}`);
 		}
-		case 'mastra_workspace_grep':
+		case 'workspace_grep':
 			return trunc(`${str(a.pattern)}${a.path ? ` in ${str(a.path)}` : ''}`);
-		case 'mastra_workspace_lsp_inspect': {
-			const line = typeof a.line === 'number' ? String(a.line) : '?';
-			return trunc(`${str(a.path)}:${line} ${str(a.match)}`);
-		}
-		case 'mastra_workspace_mkdir':
+		case 'workspace_file_stat': {
 			return trunc(str(a.path));
-		case 'submit-workflow':
+		}
+		case 'workspace_mkdir':
+			return trunc(str(a.path));
+		case REMOVED_BUILDER_TOOL_NAMES.SUBMIT_WORKFLOW:
 			return trunc(`${str(a.name)} ${str(a.filePath)}`);
-		case 'verify-built-workflow':
+		case ORCHESTRATION_TOOL_IDS.VERIFY_BUILT_WORKFLOW:
 			return trunc(str(a.workflowId) || str(a.workItemId));
-		case 'credentials':
-		case 'data-tables':
-		case 'nodes':
-		case 'workflows':
+		case DOMAIN_TOOL_IDS.SETUP_CREDENTIALS: {
+			// `redactSecrets` replaces the `credentials` key, so read the types from the raw args.
+			const requests = isRecord(args) && Array.isArray(args.credentials) ? args.credentials : [];
+			return trunc(
+				requests.map((c: unknown) => (isRecord(c) ? str(c.credentialType) : '')).join(', '),
+			);
+		}
+		case DOMAIN_TOOL_IDS.NODES:
 			return trunc(str(a.action));
 		default:
 			return trunc(scrubSecretsInText(JSON.stringify(a)), 120);

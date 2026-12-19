@@ -1,125 +1,187 @@
 <script lang="ts" setup>
-import { truncate } from '@n8n/utils';
-import { useToast } from '@/app/composables/useToast';
-import { VIEWS } from '@/app/constants';
-import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
-import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
+import { n8nChatOriginLabelKey } from '../composables/useAgentsN8nChatVariantC';
+import { truncate } from '@n8n/utils/string/truncate';
+import { useClipboard } from '@n8n/composables/useClipboard';
+import { useAgentPermissions } from '../composables/useAgentPermissions';
+import { useAgentSessionStop } from '../composables/useAgentSessionStop';
+import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
+import { MODAL_CONFIRM } from '@/app/constants';
+import { useAgentProjectBreadcrumb } from '@/features/agents/composables/useAgentProjectBreadcrumb';
 import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
+import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
+import { useAgentsModelComparisonFlag } from '@/features/agents/composables/useAgentsModelComparisonFlag';
 import {
 	AGENT_BUILDER_VIEW,
-	CONTINUE_SESSION_ID_PARAM,
+	PROJECT_AGENTS,
 	AGENT_SESSION_DETAIL_VIEW,
+	AGENT_SESSIONS_LIST_VIEW,
+	PENDING_ASSISTANT_HANDOFF_STATE,
 } from '@/features/agents/constants';
+import { SESSION_TIMELINE_FIX_ERRORS_KEY } from '@/features/agents/components/agentChatInjectionKeys';
+import { useInstanceAiReady } from '@/features/ai/instanceAi/composables/useInstanceAiAvailability';
+import { useAgentSessionLangSmithExport } from '@/features/agents/composables/useAgentSessionLangSmithExport';
+import { useAgentSessionUsage } from '@/features/agents/composables/useAgentSessionUsage';
+import { useAgentExecutionUpdates } from '@/features/agents/composables/useAgentExecutionUpdates';
+import { useAgentThreadTitleUpdates } from '@/features/agents/composables/useAgentThreadTitleUpdates';
 import { useThreadTitle } from '@/features/agents/utils/thread-title';
-import type {
-	AgentExecution,
-	AgentExecutionThread,
-} from '@/features/agents/composables/useAgentThreadsApi';
-import SessionTimelineChart from '@/features/agents/components/SessionTimelineChart.vue';
-import SessionEventFilter from '@/features/agents/components/SessionEventFilter.vue';
-import SessionTimelineTable from '@/features/agents/components/SessionTimelineTable.vue';
-import SessionDetailPanel from '@/features/agents/components/SessionDetailPanel.vue';
+import { formatSessionDateTime } from '@/features/agents/utils/timeline-time';
+import { formatDuration, threadTokenBreakdownOf } from '@/features/agents/session-timeline.utils';
 import {
-	flattenExecutionsToTimelineItems,
-	computeIdleRanges,
-	sessionBounds,
-	itemFilterKey,
-	chartBlockColor,
-	filteredTimelineItemIndexes,
-} from '@/features/agents/session-timeline.utils';
-import { shouldIgnoreCanvasShortcut } from '@/features/workflows/canvas/canvas.utils';
-import type { FilterOption, TimelineItem } from '@/features/agents/session-timeline.types';
+	defaultAgentSessionFilters,
+	type AgentExecution,
+	type AgentExecutionThread,
+	type ThreadDetail,
+} from '@/features/agents/composables/useAgentThreadsApi';
+import AgentSessionTimelineHeader from '@/features/agents/components/AgentSessionTimelineHeader.vue';
+import { useBackOrFallback } from '@/features/agents/composables/useBackOrFallback';
+import AgentSessionTimelinePanel from '@/features/agents/components/AgentSessionTimelinePanel.vue';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { useSettingsStore } from '@n8n/stores/settings.store';
+import { getAgent } from '../composables/useAgentApi';
+import { useAgentFolderBreadcrumb } from '../composables/useAgentFolderBreadcrumb';
+import { useAgentConfig } from '@/features/agents/composables/useAgentConfig';
+import {
+	increasedBudgetConfig,
+	type BudgetAmountField,
+} from '@/features/agents/utils/budget-config';
+import { useToast } from '@n8n/composables/useToast';
+import type { SessionTimelineMetadata } from '@/features/agents/types';
 import { useI18n } from '@n8n/i18n';
-import { N8nBreadcrumbs, N8nButton, N8nDropdownMenu, N8nIcon, N8nInput } from '@n8n/design-system';
-import type { PathItem } from '@n8n/design-system/components/N8nBreadcrumbs/Breadcrumbs.vue';
-import type { DropdownMenuItemProps } from '@n8n/design-system';
-import { computed, ref, watch } from 'vue';
-import { useActiveElement, useEventListener } from '@vueuse/core';
+import type { DropdownMenuItemProps, IconName, PathItem } from '@n8n/design-system';
+import { computed, onScopeDispose, provide, ref, watch } from 'vue';
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 
 const i18n = useI18n();
 const threadTitleOf = useThreadTitle();
 const route = useRoute();
 const router = useRouter();
-const toast = useToast();
 const sessionsStore = useAgentSessionsStore();
-const projectsStore = useProjectsStore();
-const activeElement = useActiveElement();
+const {
+	isEnabled: isLangSmithExportEnabled,
+	isExporting,
+	sendSession,
+} = useAgentSessionLangSmithExport();
+const { config: localConfig, fetchConfig, updateConfig } = useAgentConfig();
 
 const projectId = computed(() => route.params.projectId as string);
 const agentId = computed(() => route.params.agentId as string);
 const threadId = computed(() => route.params.threadId as string);
 
-const thread = ref<AgentExecutionThread | null>(null);
-const executions = ref<AgentExecution[]>([]);
-const loading = ref(true);
-const selectedIndex = ref<number | null>(null);
-const highlightedIndex = ref<number | null>(null);
-const selectedFilters = ref<Set<string>>(new Set());
-const searchQuery = ref('');
-let loadThreadDetailRequestId = 0;
+const clipboard = useClipboard();
+const toast = useToast();
+const { canUpdate, canUpdate: canDeleteSession } = useAgentPermissions(projectId);
+const { openAgentConfirmationModal } = useAgentConfirmationModal();
+const isDeletingSession = ref(false);
+let isDisposed = false;
+onScopeDispose(() => {
+	isDisposed = true;
+});
 
-const items = computed<TimelineItem[]>(() => flattenExecutionsToTimelineItems(executions.value));
-const idleRanges = computed(() => computeIdleRanges(items.value));
-const bounds = computed(() => sessionBounds(items.value));
-
-function labelForKey(key: string): string {
-	switch (key) {
-		case 'user':
-			return i18n.baseText('agentSessions.timeline.user');
-		case 'agent':
-			return i18n.baseText('agentSessions.timeline.agent');
-		case 'tool':
-			return i18n.baseText('agentSessions.timeline.tool');
-		case 'workflow':
-			return i18n.baseText('agentSessions.timeline.workflow');
-		case 'node':
-			return i18n.baseText('agentSessions.timeline.node');
-		case 'working-memory':
-			return i18n.baseText('agentSessions.timeline.memory');
-		case 'working-memory-updated':
-			return i18n.baseText('agentSessions.timeline.memoryUpdated');
-		case 'suspension':
-			return i18n.baseText('agentSessions.timeline.suspension');
-		case 'suspension-waiting':
-			return i18n.baseText('agentSessions.timeline.waitingForUser');
-		case 'agentSessions.timeline.tool.richInteraction':
-		case 'agentSessions.timeline.tool.richInteractionDisplay':
-			return i18n.baseText(key);
-		default:
-			return key;
+async function copySessionLink() {
+	if (!hasLoadedThread.value) return;
+	try {
+		const { href } = router.resolve({
+			name: AGENT_SESSION_DETAIL_VIEW,
+			params: { projectId: projectId.value, agentId: agentId.value, threadId: threadId.value },
+		});
+		await clipboard.copy(new URL(href, window.location.origin).href);
+		toast.showMessage({
+			title: i18n.baseText('agents.builder.preview.more.linkCopied'),
+			type: 'success',
+		});
+	} catch (error) {
+		toast.showError(error, i18n.baseText('agents.builder.preview.more.copyLinkError'));
 	}
 }
 
-const filterOptions = computed<FilterOption[]>(() => {
-	const counts = new Map<string, number>();
-	const colorByKey = new Map<string, string>();
-	for (const item of items.value) {
-		const key = itemFilterKey(item);
-		counts.set(key, (counts.get(key) ?? 0) + 1);
-		if (!colorByKey.has(key)) colorByKey.set(key, chartBlockColor(item.kind));
+async function deleteSession() {
+	if (!hasLoadedThread.value || !canDeleteSession.value || isDeletingSession.value) return;
+	const target = { projectId: projectId.value, agentId: agentId.value, threadId: threadId.value };
+	const isCurrentSession = () =>
+		!isDisposed &&
+		projectId.value === target.projectId &&
+		agentId.value === target.agentId &&
+		threadId.value === target.threadId;
+	isDeletingSession.value = true;
+	try {
+		const confirmed = await openAgentConfirmationModal({
+			title: i18n.baseText('agentSessions.deleteConfirm.headline'),
+			description: i18n.baseText('agentSessions.deleteConfirm.message'),
+			confirmButtonText: i18n.baseText('agentSessions.deleteConfirm.confirmButtonText'),
+			cancelButtonText: i18n.baseText('generic.cancel'),
+		});
+		if (confirmed !== MODAL_CONFIRM || !isCurrentSession() || !canDeleteSession.value) return;
+		await sessionsStore.deleteThread(target.projectId, target.agentId, target.threadId);
+		toast.showMessage({
+			title: i18n.baseText('agentSessions.showMessage.deleted'),
+			type: 'success',
+		});
+		if (isCurrentSession()) {
+			await router.push({
+				name: AGENT_SESSIONS_LIST_VIEW,
+				params: { projectId: target.projectId, agentId: target.agentId },
+			});
+		}
+	} catch (error) {
+		toast.showError(error, i18n.baseText('agentSessions.showError.delete'));
+	} finally {
+		isDeletingSession.value = false;
 	}
-	return Array.from(counts.entries()).map(([key, count]) => ({
-		key,
-		label: labelForKey(key),
-		color: colorByKey.get(key) ?? 'var(--border-color)',
-		count,
-	}));
-});
+}
+
+// Populated by the timeline panel's `loaded` event so the header can render its
+// title/metrics/trigger without a second fetch of the same thread.
+const thread = ref<AgentExecutionThread | null>(null);
+const executions = ref<AgentExecution[]>([]);
 
 const triggerSource = computed((): string | null => {
 	if (executions.value.length === 0) return null;
-	const first = executions.value[0];
-	return first.source ?? 'chat';
+	return executions.value[0].source ?? 'chat';
 });
 
-const triggerIcon = computed((): 'slack' | 'bolt-filled' => {
-	return triggerSource.value === 'slack' ? 'slack' : 'bolt-filled';
+const triggerIcon = computed((): IconName => {
+	const source = triggerSource.value;
+	if (!source) return 'bolt-filled';
+
+	switch (source) {
+		case 'slack':
+			return 'slack';
+		case 'instance-ai':
+			return 'sparkles';
+		case 'n8n_chat_production':
+			return 'message-square';
+		case 'webhook':
+		case 'public_api':
+			return 'plug';
+		case 'mcp_server':
+			return 'mcp';
+		default:
+			return 'bolt-filled';
+	}
 });
 
 const triggerLabel = computed((): string => {
 	const source = triggerSource.value;
 	if (!source) return '';
+	if (source === 'chat' || source === 'n8n_chat') {
+		return i18n.baseText('agentSessions.origin.preview');
+	}
+	// Instance AI runs are labelled with the product name, not the source id.
+	if (source === 'instance-ai') {
+		return i18n.baseText('agentSessions.origin.instanceAi');
+	}
+	if (source === 'n8n_chat_production') {
+		return i18n.baseText(n8nChatOriginLabelKey());
+	}
+	if (source === 'webhook') {
+		return i18n.baseText('agentSessions.origin.webhook');
+	}
+	if (source === 'public_api') {
+		return i18n.baseText('agentSessions.origin.publicApi');
+	}
+	if (source === 'mcp_server') {
+		return i18n.baseText('agentSessions.origin.mcpServer');
+	}
 	return source.charAt(0).toUpperCase() + source.slice(1);
 });
 
@@ -128,18 +190,10 @@ const sessionTitle = computed(() => {
 	return truncate(threadTitleOf(thread.value), 64);
 });
 
-const projectName = computed<string | null>(() => {
-	if (projectsStore.personalProject?.id === projectId.value) {
-		return i18n.baseText('projects.menu.personal');
-	}
-	const current = projectsStore.currentProject;
-	if (current && current.id === projectId.value) return current.name ?? null;
-	const match = projectsStore.myProjects.find((p) => p.id === projectId.value);
-	return match?.name ?? null;
-});
+const { projectName, projectIcon } = useAgentProjectBreadcrumb(projectId);
 
 const projectRoute = computed<RouteLocationRaw>(() => ({
-	name: VIEWS.PROJECTS_WORKFLOWS,
+	name: PROJECT_AGENTS,
 	params: { projectId: projectId.value },
 }));
 
@@ -148,12 +202,42 @@ const agentRoute = computed<RouteLocationRaw>(() => ({
 	params: { projectId: projectId.value, agentId: agentId.value },
 }));
 
+const parentFolderId = ref<string | null>(null);
+const rootStore = useRootStore();
+const settingsStore = useSettingsStore();
+const folderBreadcrumbs = useAgentFolderBreadcrumb(projectId, parentFolderId);
+
+watch(
+	[projectId, agentId, () => settingsStore.isFoldersFeatureEnabled],
+	async ([project, agent, foldersEnabled], _, onCleanup) => {
+		let current = true;
+		onCleanup(() => {
+			current = false;
+		});
+		parentFolderId.value = null;
+
+		if (!foldersEnabled) return;
+
+		try {
+			const resource = await getAgent(rootStore.restApiContext, project, agent);
+
+			if (current) {
+				parentFolderId.value = resource.parentFolderId ?? null;
+			}
+		} catch {
+			// The session can remain readable after its Agent is deleted.
+		}
+	},
+	{ immediate: true },
+);
+
 const breadcrumbItems = computed<PathItem[]>(() => [
 	{
 		id: projectId.value,
 		label: projectName.value ?? i18n.baseText('agents.builder.header.projectFallback'),
 		href: router.resolve(projectRoute.value).href,
 	},
+	...folderBreadcrumbs.value,
 	{
 		id: agentId.value,
 		label: thread.value?.agentName ?? '…',
@@ -182,147 +266,157 @@ const sessionOptions = computed<Array<DropdownMenuItemProps<string, SessionDropd
 		label: truncate(threadTitleOf(session), 64),
 		class: session.id === threadId.value ? 'session-dropdown-item-active' : undefined,
 		data: {
-			date: formatDate(session.updatedAt),
+			date: formatSessionDateTime(session.updatedAt),
 			active: session.id === threadId.value,
 		},
 	}));
 });
 
-const selectedItem = computed<TimelineItem | null>(() =>
-	selectedIndex.value !== null ? (items.value[selectedIndex.value] ?? null) : null,
+const {
+	usage: sessionUsage,
+	duration,
+	onExecutionUpdated,
+} = useAgentSessionUsage(
+	() => (thread.value ? { thread: thread.value, executions: executions.value } : null),
+	() => ({}),
 );
-
-const visibleItemIndexes = computed(() =>
-	filteredTimelineItemIndexes(items.value, selectedFilters.value, searchQuery.value, labelForKey),
-);
-
-function moveSelectedIndex(direction: 1 | -1) {
-	const indexes = visibleItemIndexes.value;
-	if (indexes.length === 0) return;
-
-	if (highlightedIndex.value === null || !indexes.includes(highlightedIndex.value)) {
-		highlightedIndex.value = direction === 1 ? indexes[0] : indexes[indexes.length - 1];
+useAgentExecutionUpdates({ projectId, agentId, threadId }, () => {}, onExecutionUpdated);
+// The detail loads before the first turn has a title. Show the title as soon as it is stored.
+useAgentThreadTitleUpdates((update) => {
+	const current = thread.value;
+	if (
+		!current ||
+		current.id !== update.threadId ||
+		current.projectId !== update.projectId ||
+		current.agentId !== update.agentId
+	) {
 		return;
 	}
+	thread.value = { ...current, title: update.title, emoji: update.emoji ?? current.emoji };
+});
+const totalTokens = computed(() => sessionUsage.value.totalTokens);
 
-	const currentVisibleIndex = indexes.indexOf(highlightedIndex.value);
-	const nextVisibleIndex = currentVisibleIndex + direction;
-	if (nextVisibleIndex < 0 || nextVisibleIndex >= indexes.length) return;
-	highlightedIndex.value = indexes[nextVisibleIndex];
+const hasLoadedThread = computed(() => thread.value?.id === threadId.value);
+const { canStop, stoppingSessionIds, stop: stopSession } = useAgentSessionStop(projectId, agentId);
+const canStopSession = computed(
+	() =>
+		hasLoadedThread.value &&
+		canStop.value &&
+		executions.value.some(({ status }) => status === 'running'),
+);
+
+function onStopSession() {
+	if (canStopSession.value) void stopSession(threadId.value);
 }
 
-function moveSelectedIndexToBoundary(direction: 1 | -1) {
-	const indexes = visibleItemIndexes.value;
-	if (indexes.length === 0) return;
-	highlightedIndex.value = direction === 1 ? indexes[indexes.length - 1] : indexes[0];
-}
+const goldCasesStore = useAgentGoldCasesStore();
+const isComparisonFlagEnabled = useAgentsModelComparisonFlag();
+// Marking a gold case writes eval data, so it needs the update scope. A failed session cannot be one.
+const showGoldCase = computed(
+	() =>
+		isComparisonFlagEnabled.value &&
+		canUpdate.value &&
+		hasLoadedThread.value &&
+		executions.value.at(-1)?.status !== 'error',
+);
+const goldCaseState = computed(() =>
+	showGoldCase.value ? goldCasesStore.stateFor(threadId.value) : undefined,
+);
 
-function selectTimelineItem(index: number | null) {
-	selectedIndex.value = index;
-	highlightedIndex.value = index;
-}
-
-function onKeyDown(event: KeyboardEvent) {
-	if (activeElement.value && shouldIgnoreCanvasShortcut(activeElement.value)) return;
-
-	if (event.key === 'Escape') {
-		if (selectedIndex.value !== null || highlightedIndex.value !== null) {
-			event.preventDefault();
-			selectTimelineItem(null);
+watch(
+	[projectId, agentId, () => isComparisonFlagEnabled.value && canUpdate.value],
+	async ([targetProjectId, targetAgentId, enabled]) => {
+		if (!enabled || !targetProjectId || !targetAgentId) return;
+		try {
+			await goldCasesStore.load(targetProjectId, targetAgentId);
+		} catch (error) {
+			if (!isDisposed)
+				toast.showError(error, i18n.baseText('agentSessions.goldCase.loadError.title'));
 		}
-		return;
-	}
+	},
+	{ immediate: true },
+);
 
-	if (event.key === 'ArrowDown') {
-		event.preventDefault();
-		if (event.metaKey) {
-			moveSelectedIndexToBoundary(1);
-		} else {
-			moveSelectedIndex(1);
-		}
-	} else if (event.key === 'ArrowUp') {
-		event.preventDefault();
-		if (event.metaKey) {
-			moveSelectedIndexToBoundary(-1);
-		} else {
-			moveSelectedIndex(-1);
-		}
-	}
-}
-
-useEventListener(document, 'keydown', onKeyDown);
-
-function onKeyUp(event: KeyboardEvent) {
-	if (activeElement.value && shouldIgnoreCanvasShortcut(activeElement.value)) return;
-	if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-	if (highlightedIndex.value === selectedIndex.value) return;
-	event.preventDefault();
-	selectedIndex.value = highlightedIndex.value;
-}
-
-useEventListener(document, 'keyup', onKeyUp);
-
-async function loadThreadDetail() {
-	const currentProjectId = projectId.value;
-	const currentAgentId = agentId.value;
-	const currentThreadId = threadId.value;
-	const requestId = ++loadThreadDetailRequestId;
-
-	thread.value = null;
-	executions.value = [];
-	selectedFilters.value = new Set();
-	searchQuery.value = '';
-	selectTimelineItem(null);
-	loading.value = true;
-
-	void sessionsStore.fetchThreads(currentProjectId, currentAgentId);
-
+async function onToggleGoldCase() {
+	if (!showGoldCase.value) return;
+	const next = goldCasesStore.stateFor(threadId.value) === 'gold' ? 'rejected' : 'gold';
 	try {
-		const result = await sessionsStore.getThreadDetail(
-			currentProjectId,
-			currentThreadId,
-			currentAgentId,
-		);
-		if (requestId !== loadThreadDetailRequestId) return;
-		thread.value = result.thread;
-		executions.value = result.executions;
+		await goldCasesStore.setState(projectId.value, agentId.value, threadId.value, next);
 	} catch (error) {
-		if (requestId !== loadThreadDetailRequestId) return;
-		toast.showError(error, i18n.baseText('agentSessions.showError.load'));
-	} finally {
-		if (requestId === loadThreadDetailRequestId) {
-			loading.value = false;
-		}
+		if (!isDisposed) toast.showError(error, i18n.baseText('agentSessions.goldCase.error.title'));
 	}
 }
 
-watch([projectId, agentId, threadId], loadThreadDetail, { immediate: true });
+const instanceAiReady = useInstanceAiReady();
 
-function formatDuration(ms: number): string {
-	if (!ms || ms <= 0) return '0ms';
-	if (ms < 1000) return `${ms}ms`;
-	return `${(ms / 1000).toFixed(1)}s`;
-}
-
-function formatDate(fullDate: string): string {
-	if (!fullDate) return '';
-	const { date, time } = convertToDisplayDate(fullDate);
-	return `${date} ${time}`;
-}
-
-function continueChat() {
+function fixSessionErrorsWithAssistant() {
 	void router.push({
 		name: AGENT_BUILDER_VIEW,
 		params: { projectId: projectId.value, agentId: agentId.value },
-		query: { [CONTINUE_SESSION_ID_PARAM]: threadId.value },
+		state: {
+			[PENDING_ASSISTANT_HANDOFF_STATE]: {
+				threadId: threadId.value,
+				text: i18n.baseText('agentSessions.timeline.fixErrorsPrompt', {
+					interpolate: { sessionId: threadId.value },
+				}),
+			},
+		},
 	});
 }
+
+provide(SESSION_TIMELINE_FIX_ERRORS_KEY, {
+	isAvailable: computed(() => hasLoadedThread.value && canUpdate.value && instanceAiReady.value),
+	fixErrors: fixSessionErrorsWithAssistant,
+});
+
+const totalCost = computed(() => sessionUsage.value.cost);
+const durationLabel = computed(() => formatDuration(duration.value));
+const sessionMetadata = computed<SessionTimelineMetadata>(() => ({
+	trigger: {
+		source: triggerSource.value,
+		icon: triggerIcon.value,
+		label: triggerLabel.value,
+	},
+	totalTokens: totalTokens.value,
+	usage: threadTokenBreakdownOf(executions.value),
+	totalCost: totalCost.value,
+	durationLabel: durationLabel.value,
+}));
+
+function onPanelLoaded(detail: ThreadDetail | null) {
+	thread.value = detail?.thread ?? null;
+	executions.value = detail?.executions ?? [];
+}
+
+watch(
+	[projectId, agentId],
+	async ([nextProjectId, nextAgentId]) => {
+		await Promise.all([
+			fetchConfig(nextProjectId, nextAgentId),
+			sessionsStore.fetchThreads(nextProjectId, nextAgentId, {
+				filters: defaultAgentSessionFilters(),
+			}),
+		]);
+	},
+	{ immediate: true },
+);
+
+const closeTimeline = useBackOrFallback(() => ({
+	name: AGENT_SESSIONS_LIST_VIEW,
+	params: { projectId: projectId.value, agentId: agentId.value },
+}));
 
 function onBreadcrumbSelect(item: PathItem) {
 	if (item.id === projectId.value) {
 		void router.push(projectRoute.value);
 	} else if (item.id === agentId.value) {
 		void router.push(agentRoute.value);
+	} else {
+		void router.push({
+			name: PROJECT_AGENTS,
+			params: { projectId: projectId.value },
+			query: { folderId: item.id },
+		});
 	}
 }
 
@@ -333,316 +427,85 @@ function onSessionSelect(nextThreadId: string) {
 		params: { projectId: projectId.value, agentId: agentId.value, threadId: nextThreadId },
 	});
 }
+
+/**
+ * Raises a budget cap from the timeline's budget notice. Only a persisted cap
+ * counts: a stale or failed save would stop the next run against the old cap.
+ */
+async function onIncreaseBudget(payload: {
+	field: BudgetAmountField;
+	amount: number;
+}): Promise<boolean> {
+	const current = localConfig.value;
+	if (!canUpdate.value || !current) return false;
+	const update = increasedBudgetConfig(current, payload.field, payload.amount);
+	if (!update) return false;
+	try {
+		const result = await updateConfig(projectId.value, agentId.value, { ...current, ...update });
+		if (result.stale) return false;
+		localConfig.value = result.config;
+		return true;
+	} catch (error) {
+		toast.showError(error, i18n.baseText('agentSessions.showError.budget'));
+		return false;
+	}
+}
 </script>
 
 <template>
 	<div :class="$style.view">
-		<div :class="$style.topBar">
-			<div :class="$style.topBarLeft">
-				<N8nBreadcrumbs :items="breadcrumbItems" theme="medium" @item-selected="onBreadcrumbSelect">
-					<template #append>
-						<span :class="$style.crumbSeparator" aria-hidden="true">/</span>
-						<N8nDropdownMenu
-							:items="sessionOptions"
-							placement="bottom-start"
-							:extra-popper-class="$style.sessionDropdownMenu"
-							data-testid="session-header-switcher"
-							@select="onSessionSelect"
-						>
-							<template #trigger>
-								<N8nButton
-									variant="ghost"
-									size="small"
-									:class="$style.switcherButton"
-									:aria-label="i18n.baseText('agentSessions.sessionName')"
-								>
-									<span :class="$style.switcherLabel">{{ sessionTitle }}</span>
-									<N8nIcon icon="chevron-down" :size="14" />
-								</N8nButton>
-							</template>
-							<template #item-label="{ item }">
-								<span :class="$style.sessionDropdownName">
-									{{ item.label }}
-								</span>
-							</template>
-							<template #item-trailing="{ item }">
-								<span v-if="item.data?.date" :class="$style.sessionDropdownDate">
-									{{ item.data.date }}
-								</span>
-							</template>
-						</N8nDropdownMenu>
-					</template>
-				</N8nBreadcrumbs>
-			</div>
-			<div v-if="thread" :class="$style.topBarRight">
-				<span v-if="triggerSource" :class="$style.metricItem">
-					<N8nIcon :icon="triggerIcon" :size="12" />
-					<span>{{ triggerLabel }}</span>
-				</span>
-				<span :class="$style.sep">·</span>
-				<span :class="$style.metricItem">
-					<N8nIcon icon="circle-dollar-sign" :size="12" />
-					<span>
-						{{ (thread.totalPromptTokens + thread.totalCompletionTokens).toLocaleString() }}t (${{
-							thread.totalCost.toFixed(4)
-						}})
-					</span>
-				</span>
-				<span :class="$style.sep">·</span>
-				<span :class="$style.metricItem">
-					<N8nIcon icon="clock" :size="12" />
-					<span>{{ formatDuration(thread.totalDuration) }}</span>
-				</span>
-				<button
-					v-if="triggerSource === 'chat'"
-					:class="$style.continueButton"
-					@click="continueChat"
-				>
-					<N8nIcon icon="message-square" :size="12" />
-					{{ i18n.baseText('agentSessions.timeline.continueChat') }}
-				</button>
-			</div>
-		</div>
+		<AgentSessionTimelineHeader
+			:breadcrumb-items="breadcrumbItems"
+			:project-icon="projectIcon"
+			:session-title="sessionTitle"
+			:session-options="sessionOptions"
+			:show-langsmith-export="isLangSmithExportEnabled && hasLoadedThread"
+			:langsmith-export-loading="isExporting"
+			:metadata="hasLoadedThread ? sessionMetadata : undefined"
+			:has-session="hasLoadedThread"
+			:can-delete-session="canDeleteSession"
+			:is-deleting-session="isDeletingSession"
+			:show-stop="canStopSession"
+			:stop-loading="stoppingSessionIds.has(threadId)"
+			:gold-case-state="goldCaseState"
+			@copy-link="copySessionLink"
+			@delete-session="deleteSession"
+			@breadcrumb-select="onBreadcrumbSelect"
+			@session-select="onSessionSelect"
+			@langsmith-export="sendSession({ projectId, agentId, threadId })"
+			@stop="onStopSession"
+			@gold-case-toggle="onToggleGoldCase"
+			@close="closeTimeline"
+		/>
 
-		<div v-if="!loading" :class="$style.subHeader">
-			<div :class="$style.search">
-				<N8nInput
-					size="medium"
-					v-model="searchQuery"
-					:placeholder="i18n.baseText('agentSessions.timeline.searchPlaceholder')"
-					clearable
-				>
-					<template #prefix>
-						<N8nIcon icon="search" :size="12" />
-					</template>
-				</N8nInput>
-			</div>
-			<SessionEventFilter
-				:available="filterOptions"
-				:selected="selectedFilters"
-				@update="(next) => (selectedFilters = next)"
+		<div :class="$style.content">
+			<AgentSessionTimelinePanel
+				:project-id="projectId"
+				:agent-id="agentId"
+				:thread-id="threadId"
+				:increase-budget="canUpdate ? onIncreaseBudget : undefined"
+				:agent-name="thread?.agentName"
+				:personalisation="localConfig?.personalisation"
+				:tools="localConfig?.tools"
+				@loaded="onPanelLoaded"
 			/>
-		</div>
-
-		<div v-if="!loading && items.length > 0" :class="$style.chartRow">
-			<SessionTimelineChart
-				:items="items"
-				:idle-ranges="idleRanges"
-				:session-start="bounds.start"
-				:session-end="bounds.end"
-				:visible-kinds="selectedFilters"
-				:selected-index="highlightedIndex"
-				@select="selectTimelineItem"
-			/>
-		</div>
-
-		<div :class="$style.panels">
-			<div :class="$style.tablePanel">
-				<div v-if="loading" :class="$style.loading">Loading...</div>
-				<SessionTimelineTable
-					v-else
-					:items="items"
-					:idle-ranges="idleRanges"
-					:selected-index="highlightedIndex"
-					:visible-kinds="selectedFilters"
-					:search-query="searchQuery"
-					@select="selectTimelineItem"
-				/>
-			</div>
-			<Transition name="session-detail-panel">
-				<div v-if="selectedItem" :class="$style.detailPanel">
-					<SessionDetailPanel :item="selectedItem" @close="selectTimelineItem(null)" />
-				</div>
-			</Transition>
 		</div>
 	</div>
 </template>
 
 <style module lang="scss">
-:global(body) {
-	--color--session-timeline-block-bg-alpha: 75%;
-}
-:global(body[data-theme='dark']) {
-	--color--session-timeline-block-bg-alpha: 45%;
-}
-@media (prefers-color-scheme: dark) {
-	:global(body:not([data-theme])) {
-		--color--session-timeline-block-bg-alpha: 45%;
-	}
-}
-
 .view {
 	display: flex;
 	flex-direction: column;
 	height: 100%;
 	overflow: hidden;
 }
-.topBar {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	padding: var(--spacing--xs) var(--spacing--md);
-	background-color: var(--background--surface);
-	border-bottom: var(--border);
-	flex-shrink: 0;
-	height: var(--height--4xl);
-}
-.topBarLeft {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	min-width: 0;
-}
-.topBarRight {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--3xs);
-	font-size: var(--font-size--xs);
-	font-weight: var(--font-weight--medium);
-	user-select: none;
-	color: var(--text-color--subtler);
-	margin-left: auto;
-}
-.sep {
-	color: var(--text-color--subtler);
-}
-.metricItem {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--spacing--4xs);
-	white-space: nowrap;
-}
-.crumbSeparator {
-	color: var(--border-color);
-	margin: 0 var(--spacing--4xs);
-	user-select: none;
-}
-.switcherButton {
-	font-size: var(--font-size--sm);
-	gap: var(--spacing--4xs);
-	margin-top: var(--spacing--5xs);
-}
-.switcherLabel {
-	max-width: 200px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.sessionDropdownMenu {
-	min-width: 360px;
-}
-:global(.session-dropdown-item-active),
-:global(.session-dropdown-item-active:hover),
-:global(.session-dropdown-item-active:focus),
-:global(.session-dropdown-item-active[data-highlighted]) {
-	background-color: var(--background--active);
-}
-.sessionDropdownName {
-	display: block;
-	max-width: 60%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.sessionDropdownDate {
-	color: var(--text-color--subtler);
-	font-size: var(--font-size--3xs);
-	text-align: right;
-	white-space: nowrap;
-	margin-left: auto;
-}
-.sessionTitle {
-	font-size: var(--font-size--sm);
-	font-weight: var(--font-weight--bold);
-	color: var(--text-color);
-}
-.continueButton {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--spacing--4xs);
-	margin-left: var(--spacing--2xs);
-	padding: var(--spacing--4xs) var(--spacing--2xs);
-	background: none;
-	border: var(--border);
-	border-radius: var(--radius);
-	color: var(--background--brand);
-	font-size: var(--font-size--2xs);
-	font-weight: var(--font-weight--bold);
-	cursor: pointer;
-	&:hover {
-		background-color: var(--background--hover);
-	}
-}
-.subHeader {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	padding: var(--spacing--xs) var(--spacing--md);
-	background-color: var(--background--surface);
-	border-bottom: var(--border);
-	flex-shrink: 0;
-}
-.search {
-	flex: 1;
-	min-width: 0;
-}
-.chartRow {
-	padding: var(--spacing--sm) var(--spacing--lg);
-	border-bottom: var(--border);
-	flex-shrink: 0;
-	background-color: var(--background--surface);
-}
-.panels {
-	display: flex;
-	flex: 1;
-	min-height: 0;
-}
-.tablePanel {
-	flex: 6;
-	overflow-y: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--border-color) transparent;
-	height: 100%;
-}
-.detailPanel {
-	flex: 0 0 40%;
-	min-width: 0;
-	overflow-y: auto;
-	scrollbar-width: thin;
-	scrollbar-color: var(--border-color) transparent;
-	border-left: var(--border);
-	background-color: var(--background--surface);
-}
 
-:global(.session-detail-panel-enter-active),
-:global(.session-detail-panel-leave-active) {
-	transition:
-		flex-basis var(--duration--snappy) var(--easing--ease-out),
-		opacity var(--duration--snappy) var(--easing--ease-out),
-		transform var(--duration--snappy) var(--easing--ease-out);
+.content {
+	position: relative;
+	display: flex;
+	flex: 1 1 auto;
+	min-height: 0;
 	overflow: hidden;
-}
-:global(.session-detail-panel-enter-from),
-:global(.session-detail-panel-leave-to) {
-	flex-basis: 0;
-	opacity: 0;
-	transform: translateX(var(--spacing--sm));
-	border-left-color: transparent;
-}
-:global(.session-detail-panel-enter-to),
-:global(.session-detail-panel-leave-from) {
-	flex-basis: 40%;
-	opacity: 1;
-	transform: translateX(0);
-}
-@media (prefers-reduced-motion: reduce) {
-	:global(.session-detail-panel-enter-active),
-	:global(.session-detail-panel-leave-active) {
-		transition: none;
-	}
-}
-.loading {
-	padding: var(--spacing--sm);
-	color: var(--text-color--subtler);
 }
 </style>

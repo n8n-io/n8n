@@ -11,7 +11,7 @@
 // PD denotes that the node has pinned data
 
 import { TOOL_EXECUTOR_NODE_NAME } from '@n8n/constants';
-import { mock } from 'jest-mock-extended';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import pick from 'lodash/pick';
 import type {
 	ExecutionBaseError,
@@ -25,6 +25,8 @@ import type {
 	IRun,
 	IRunData,
 	IRunExecutionData,
+	ITaskData,
+	ITaskMetadata,
 	ITriggerResponse,
 	IWorkflowExecuteAdditionalData,
 	WorkflowTestData,
@@ -34,17 +36,20 @@ import type {
 	IDestinationNode,
 } from 'n8n-workflow';
 import {
-	ApplicationError,
-	createDeferredPromise,
 	createRunExecutionData,
+	Expression,
 	NodeApiError,
 	NodeConnectionTypes,
 	NodeHelpers,
 	NodeOperationError,
 	Workflow,
+	WorkflowDataProxy,
 	BINARY_MODE_COMBINED,
 } from 'n8n-workflow';
+import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 import assert from 'node:assert';
+import type { MockInstance } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 import * as Helpers from '@test/helpers';
 import { legacyWorkflowExecuteTests, v1WorkflowExecuteTests } from '@test/helpers/constants';
@@ -54,30 +59,30 @@ import { DirectedGraph } from '../partial-execution-utils';
 import * as partialExecutionUtils from '../partial-execution-utils';
 import { createNodeData, toITaskData } from '../partial-execution-utils/__tests__/helpers';
 import { WorkflowExecute } from '../workflow-execute';
+import { modifyNode, nodeTypeArguments, passThroughNode, types } from './mock-node-types';
 
-jest.mock('node:fs', () => ({
-	...jest.requireActual('node:fs'),
-	existsSync: jest.fn().mockReturnValue(false),
-	renameSync: jest.fn(),
+vi.mock('node:fs', async (importActual) => ({
+	...(await importActual()),
+	existsSync: vi.fn().mockReturnValue(false),
+	renameSync: vi.fn(),
+	writeFileSync: vi.fn(),
 }));
 
 const nodeTypes = Helpers.NodeTypes();
 
 beforeEach(() => {
-	jest.restoreAllMocks();
-	jest.resetAllMocks();
+	vi.restoreAllMocks();
+	vi.resetAllMocks();
 });
 
 describe('WorkflowExecute', () => {
 	beforeEach(() => {
 		// Test workflows are not fully configured and would fail validation.
 		// Mock out the check so execution tests can focus on execution logic.
-		jest
-			.spyOn(
-				WorkflowExecute.prototype as unknown as { checkForWorkflowIssues: () => void },
-				'checkForWorkflowIssues',
-			)
-			.mockImplementation(() => {});
+		vi.spyOn(
+			WorkflowExecute.prototype as unknown as { checkForWorkflowIssues: () => void },
+			'checkForWorkflowIssues',
+		).mockImplementation(() => {});
 	});
 
 	describe('retryOnFail', () => {
@@ -98,7 +103,7 @@ describe('WorkflowExecute', () => {
 			const waitPromise = createDeferredPromise<IRun>();
 			const additionalData = Helpers.WorkflowExecuteAdditionalData(waitPromise);
 			const workflowExecute = new WorkflowExecute(additionalData, 'manual');
-			const runNodeSpy = jest.spyOn(workflowExecute, 'runNode').mockResolvedValue({
+			const runNodeSpy = vi.spyOn(workflowExecute, 'runNode').mockResolvedValue({
 				data: [[{ json: { error: null } }]],
 			});
 
@@ -107,6 +112,76 @@ describe('WorkflowExecute', () => {
 
 			expect(result.finished).toBe(true);
 			expect(runNodeSpy).toHaveBeenCalledTimes(1);
+		});
+
+		describe('after the execution is cancelled', () => {
+			const setup = (nodeOverrides: Partial<INode> = {}) => {
+				const retryNode: INode = {
+					...createNodeData({ name: 'retryNode' }),
+					retryOnFail: true,
+					maxTries: 3,
+					waitBetweenTries: 1,
+					...nodeOverrides,
+				};
+				const workflow = new Workflow({
+					id: 'test',
+					nodes: [retryNode],
+					connections: {},
+					active: false,
+					nodeTypes,
+				});
+				const additionalData = Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>());
+				const workflowExecute = new WorkflowExecute(additionalData, 'manual');
+
+				return { workflowExecute, workflow, retryNode };
+			};
+
+			it('should not retry a node that throws', async () => {
+				const { workflowExecute, workflow, retryNode } = setup();
+				let execution: ReturnType<WorkflowExecute['run']> | undefined;
+				const runNodeSpy = vi.spyOn(workflowExecute, 'runNode').mockImplementation(async () => {
+					execution!.cancel();
+					throw new Error('aborted');
+				});
+
+				execution = workflowExecute.run({ workflow, startNode: retryNode });
+				const result = await execution;
+
+				expect(runNodeSpy).toHaveBeenCalledTimes(1);
+				expect(result.data.resultData.error?.message).toBe('aborted');
+			});
+
+			it('should not retry a node that continues on error', async () => {
+				const { workflowExecute, workflow, retryNode } = setup({
+					onError: 'continueRegularOutput',
+				});
+				let execution: ReturnType<WorkflowExecute['run']> | undefined;
+				const runNodeSpy = vi.spyOn(workflowExecute, 'runNode').mockImplementation(async () => {
+					execution!.cancel();
+					return { data: [[{ json: { error: 'aborted' } }]] };
+				});
+
+				execution = workflowExecute.run({ workflow, startNode: retryNode });
+				await execution;
+
+				expect(runNodeSpy).toHaveBeenCalledTimes(1);
+			});
+
+			it('should stop waiting between tries', async () => {
+				const { workflowExecute, workflow, retryNode } = setup({ waitBetweenTries: 5000 });
+				let execution: ReturnType<WorkflowExecute['run']> | undefined;
+				const runNodeSpy = vi.spyOn(workflowExecute, 'runNode').mockImplementation(async () => {
+					setTimeout(() => execution!.cancel(), 10);
+					throw new Error('failed');
+				});
+
+				const startedAt = Date.now();
+				execution = workflowExecute.run({ workflow, startNode: retryNode });
+				await execution;
+
+				expect(runNodeSpy).toHaveBeenCalledTimes(1);
+				expect(Date.now() - startedAt).toBeLessThan(1000);
+			});
 		});
 	});
 
@@ -144,7 +219,7 @@ describe('WorkflowExecute', () => {
 				// Check if the output data of the nodes is correct
 				for (const nodeName of Object.keys(testData.output.nodeData)) {
 					if (result.data.resultData.runData[nodeName] === undefined) {
-						throw new ApplicationError('Data for node is missing', { extra: { nodeName } });
+						throw new UnexpectedError('Data for node is missing', { extra: { nodeName } });
 					}
 
 					const resultData = result.data.resultData.runData[nodeName].map((nodeData) => {
@@ -217,7 +292,7 @@ describe('WorkflowExecute', () => {
 				// Check if the output data of the nodes is correct
 				for (const nodeName of Object.keys(testData.output.nodeData)) {
 					if (result.data.resultData.runData[nodeName] === undefined) {
-						throw new ApplicationError('Data for node is missing', { extra: { nodeName } });
+						throw new UnexpectedError('Data for node is missing', { extra: { nodeName } });
 					}
 
 					const resultData = result.data.resultData.runData[nodeName].map((nodeData) => {
@@ -276,7 +351,7 @@ describe('WorkflowExecute', () => {
 				.toWorkflow({ name: '', active: false, nodeTypes, settings: { executionOrder } });
 
 			const additionalData = Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>());
-			const runHookSpy = jest.spyOn(additionalData.hooks!, 'runHook');
+			const runHookSpy = vi.spyOn(additionalData.hooks!, 'runHook');
 
 			const workflowExecute = new WorkflowExecute(additionalData, executionMode);
 
@@ -319,10 +394,10 @@ describe('WorkflowExecute', () => {
 				.toWorkflow({ name: '', active: false, nodeTypes, settings: { executionOrder } });
 
 			const additionalData = Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>());
-			const runHookSpy = jest.spyOn(additionalData.hooks!, 'runHook');
+			const runHookSpy = vi.spyOn(additionalData.hooks!, 'runHook');
 
 			const workflowExecute = new WorkflowExecute(additionalData, executionMode);
-			jest.spyOn(workflowExecute, 'ensureInputData').mockReturnValue(false);
+			vi.spyOn(workflowExecute, 'ensureInputData').mockReturnValue(false);
 
 			// ACT
 			await workflowExecute.run({ workflow: workflowInstance, startNode: trigger });
@@ -354,7 +429,7 @@ describe('WorkflowExecute', () => {
 				.toWorkflow({ name: '', active: false, nodeTypes, settings: { executionOrder } });
 
 			const additionalData = Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>());
-			const runHookSpy = jest.spyOn(additionalData.hooks!, 'runHook');
+			const runHookSpy = vi.spyOn(additionalData.hooks!, 'runHook');
 
 			const workflowExecute = new WorkflowExecute(additionalData, executionMode);
 
@@ -399,7 +474,7 @@ describe('WorkflowExecute', () => {
 				.toWorkflow({ name: '', active: false, nodeTypes, settings: { executionOrder } });
 
 			const additionalData = Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>());
-			const runHookSpy = jest.spyOn(additionalData.hooks!, 'runHook');
+			const runHookSpy = vi.spyOn(additionalData.hooks!, 'runHook');
 
 			const workflowExecute = new WorkflowExecute(additionalData, executionMode);
 
@@ -442,10 +517,10 @@ describe('WorkflowExecute', () => {
 				.toWorkflow({ name: '', active: false, nodeTypes, settings: { executionOrder } });
 
 			const additionalData = Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>());
-			const runHookSpy = jest.spyOn(additionalData.hooks!, 'runHook');
+			const runHookSpy = vi.spyOn(additionalData.hooks!, 'runHook');
 
 			const workflowExecute = new WorkflowExecute(additionalData, executionMode);
-			jest.spyOn(workflowExecute, 'ensureInputData').mockReturnValue(false);
+			vi.spyOn(workflowExecute, 'ensureInputData').mockReturnValue(false);
 
 			// ACT
 			await workflowExecute.run({ workflow: workflowInstance, startNode: trigger });
@@ -477,7 +552,7 @@ describe('WorkflowExecute', () => {
 				.toWorkflow({ name: '', active: false, nodeTypes, settings: { executionOrder } });
 
 			const additionalData = Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>());
-			const runHookSpy = jest.spyOn(additionalData.hooks!, 'runHook');
+			const runHookSpy = vi.spyOn(additionalData.hooks!, 'runHook');
 
 			const workflowExecute = new WorkflowExecute(additionalData, executionMode);
 
@@ -523,7 +598,7 @@ describe('WorkflowExecute', () => {
 			const additionalData = Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>());
 			// Set restartExecutionId to simulate a resumed execution
 			additionalData.restartExecutionId = 'previous-execution-id';
-			const runHookSpy = jest.spyOn(additionalData.hooks!, 'runHook');
+			const runHookSpy = vi.spyOn(additionalData.hooks!, 'runHook');
 
 			const workflowExecute = new WorkflowExecute(additionalData, executionMode);
 
@@ -533,6 +608,7 @@ describe('WorkflowExecute', () => {
 			// ASSERT
 			const workflowHooks = runHookSpy.mock.calls.filter(
 				(call) =>
+					call[0] === 'workflowExecuteStart' ||
 					call[0] === 'workflowExecuteBefore' ||
 					call[0] === 'workflowExecuteAfter' ||
 					call[0] === 'workflowExecuteResume',
@@ -540,6 +616,7 @@ describe('WorkflowExecute', () => {
 
 			// Should have workflowExecuteResume instead of workflowExecuteBefore
 			expect(workflowHooks.map((hook) => hook[0])).toEqual([
+				'workflowExecuteStart',
 				'workflowExecuteResume',
 				'workflowExecuteAfter',
 			]);
@@ -556,7 +633,7 @@ describe('WorkflowExecute', () => {
 
 			const additionalData = Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>());
 			// restartExecutionId is undefined by default
-			const runHookSpy = jest.spyOn(additionalData.hooks!, 'runHook');
+			const runHookSpy = vi.spyOn(additionalData.hooks!, 'runHook');
 
 			const workflowExecute = new WorkflowExecute(additionalData, executionMode);
 
@@ -566,6 +643,7 @@ describe('WorkflowExecute', () => {
 			// ASSERT
 			const workflowHooks = runHookSpy.mock.calls.filter(
 				(call) =>
+					call[0] === 'workflowExecuteStart' ||
 					call[0] === 'workflowExecuteBefore' ||
 					call[0] === 'workflowExecuteAfter' ||
 					call[0] === 'workflowExecuteResume',
@@ -573,6 +651,7 @@ describe('WorkflowExecute', () => {
 
 			// Should have workflowExecuteBefore, not workflowExecuteResume
 			expect(workflowHooks.map((hook) => hook[0])).toEqual([
+				'workflowExecuteStart',
 				'workflowExecuteBefore',
 				'workflowExecuteAfter',
 			]);
@@ -616,6 +695,94 @@ describe('WorkflowExecute', () => {
 			expect(runNodeFilter).toContain(agent.name);
 			expect(runNodeFilter).toContain(tool.name);
 		});
+
+		test('runs the tool nodes of an agent upstream of the destination node', async () => {
+			const agentNodeType = modifyNode(passThroughNode)
+				.return({
+					actions: [
+						{
+							actionType: 'ExecutionNodeAction',
+							nodeName: 'tool',
+							input: { query: 'test input' },
+							type: 'ai_tool',
+							id: 'action_1',
+							metadata: {},
+						},
+					],
+					metadata: {},
+				})
+				.return((response) => [
+					[
+						{
+							json: {
+								toolResult:
+									response?.actionResponses[0]?.data.data?.ai_tool?.[0]?.[0]?.json ?? null,
+							},
+						},
+					],
+				])
+				.done();
+
+			const trigger = createNodeData({ name: 'trigger', type: types.passThrough });
+			const agent = createNodeData({ name: 'agent', type: 'agent' });
+			const merge = createNodeData({ name: 'merge', type: types.passThrough });
+			const tool = createNodeData({ name: 'tool', type: types.passThrough });
+			const customNodeTypes = Helpers.NodeTypes({
+				...nodeTypeArguments,
+				agent: { type: agentNodeType, sourcePath: '' },
+			});
+
+			const workflow = new DirectedGraph()
+				.addNodes(trigger, agent, merge, tool)
+				.addConnections(
+					{ from: trigger, to: agent, type: NodeConnectionTypes.Main },
+					{ from: agent, to: merge, type: NodeConnectionTypes.Main },
+					{ from: tool, to: agent, type: NodeConnectionTypes.AiTool },
+				)
+				.toWorkflow({
+					name: '',
+					active: false,
+					nodeTypes: customNodeTypes,
+					settings: { executionOrder },
+				});
+
+			const workflowExecute = new WorkflowExecute(
+				Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>()),
+				executionMode,
+			);
+
+			const result = await workflowExecute.run({
+				workflow,
+				startNode: trigger,
+				destinationNode: { nodeName: merge.name, mode: 'inclusive' },
+			});
+
+			const runData = result.data.resultData.runData;
+			expect(runData[tool.name][0].executionStatus).toBe('success');
+
+			const agentRuns = runData[agent.name];
+			expect(agentRuns[agentRuns.length - 1].data?.main?.[0]?.[0]?.json.toolResult).toMatchObject({
+				query: 'test input',
+				toolCallId: 'action_1',
+			});
+		});
+	});
+
+	it('preserves binary data grants when it reconstructs a full execution', async () => {
+		const trigger = createNodeData({ name: 'trigger', type: 'n8n-nodes-base.manualTrigger' });
+		const workflow = new DirectedGraph()
+			.addNodes(trigger)
+			.toWorkflow({ name: '', active: false, nodeTypes });
+		const workflowExecute = new WorkflowExecute(
+			Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>()),
+			'manual',
+			createRunExecutionData({ binaryDataAccess: ['binary-1'] }),
+		);
+		vi.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(vi.fn());
+
+		await workflowExecute.run({ workflow, startNode: trigger });
+
+		expect(workflowExecute.getFullRunData(new Date()).data.binaryDataAccess).toEqual(['binary-1']);
 	});
 
 	describe('runPartialWorkflow2', () => {
@@ -645,7 +812,7 @@ describe('WorkflowExecute', () => {
 			const dirtyNodeNames = [node1.name];
 			const destinationNode: IDestinationNode = { nodeName: node2.name, mode: 'inclusive' };
 
-			jest.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(jest.fn());
+			vi.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(vi.fn());
 
 			// ACT
 			await workflowExecute.runPartialWorkflow2(
@@ -662,6 +829,59 @@ describe('WorkflowExecute', () => {
 			expect(fullRunData.data.resultData.runData).not.toHaveProperty(node1.name);
 		});
 
+		test('records the trigger that the partial execution reuses', async () => {
+			const workflowExecute = new WorkflowExecute(
+				Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>()),
+				'manual',
+			);
+			const trigger = createNodeData({ name: 'trigger', type: 'n8n-nodes-base.manualTrigger' });
+			const node1 = createNodeData({ name: 'node1' });
+			const workflow = new DirectedGraph()
+				.addNodes(trigger, node1)
+				.addConnections({ from: trigger, to: node1 })
+				.toWorkflow({ name: '', active: false, nodeTypes });
+			const runData: IRunData = {
+				[trigger.name]: [toITaskData([{ data: { name: trigger.name } }])],
+			};
+			vi.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(vi.fn());
+
+			await workflowExecute.runPartialWorkflow2(workflow, runData, {}, [], {
+				nodeName: node1.name,
+				mode: 'inclusive',
+			});
+
+			expect(workflowExecute.getFullRunData(new Date()).data.startData?.triggerNodeType).toBe(
+				'n8n-nodes-base.manualTrigger',
+			);
+		});
+
+		it('preserves binary data grants when it reconstructs a partial execution', async () => {
+			const trigger = createNodeData({ name: 'trigger', type: 'n8n-nodes-base.manualTrigger' });
+			const destination = createNodeData({ name: 'destination' });
+			const workflow = new DirectedGraph()
+				.addNodes(trigger, destination)
+				.addConnections({ from: trigger, to: destination })
+				.toWorkflow({ name: '', active: false, nodeTypes });
+			const workflowExecute = new WorkflowExecute(
+				Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>()),
+				'manual',
+				createRunExecutionData({ binaryDataAccess: ['binary-1'] }),
+			);
+			vi.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(vi.fn());
+
+			await workflowExecute.runPartialWorkflow2(
+				workflow,
+				{ [trigger.name]: [toITaskData([{ data: { name: trigger.name } }])] },
+				{},
+				[],
+				{ nodeName: destination.name, mode: 'inclusive' },
+			);
+
+			expect(workflowExecute.getFullRunData(new Date()).data.binaryDataAccess).toEqual([
+				'binary-1',
+			]);
+		});
+
 		//
 		// ┌───────┐1  ┌────┐1
 		// │trigger├───►set1├─┐ ┌─────┐    ►►
@@ -675,9 +895,9 @@ describe('WorkflowExecute', () => {
 			const waitPromise = createDeferredPromise<IRun>();
 			const additionalData = Helpers.WorkflowExecuteAdditionalData(waitPromise);
 			const workflowExecute = new WorkflowExecute(additionalData, 'manual');
-			jest.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(jest.fn());
+			vi.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(vi.fn());
 
-			const recreateNodeExecutionStackSpy = jest.spyOn(
+			const recreateNodeExecutionStackSpy = vi.spyOn(
 				partialExecutionUtils,
 				'recreateNodeExecutionStack',
 			);
@@ -753,9 +973,9 @@ describe('WorkflowExecute', () => {
 			const dirtyNodeNames: string[] = [];
 			const destinationNode: IDestinationNode = { nodeName: node2.name, mode: 'inclusive' };
 
-			const processRunExecutionDataSpy = jest
+			const processRunExecutionDataSpy = vi
 				.spyOn(workflowExecute, 'processRunExecutionData')
-				.mockImplementationOnce(jest.fn());
+				.mockImplementationOnce(vi.fn());
 
 			// ACT
 			await workflowExecute.runPartialWorkflow2(
@@ -818,8 +1038,8 @@ describe('WorkflowExecute', () => {
 			};
 			const dirtyNodeNames: string[] = [];
 
-			jest.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(jest.fn());
-			const recreateNodeExecutionStackSpy = jest.spyOn(
+			vi.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(vi.fn());
+			const recreateNodeExecutionStackSpy = vi.spyOn(
 				partialExecutionUtils,
 				'recreateNodeExecutionStack',
 			);
@@ -871,8 +1091,8 @@ describe('WorkflowExecute', () => {
 			};
 			const dirtyNodeNames: string[] = [];
 
-			jest.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(jest.fn());
-			const cleanRunDataSpy = jest.spyOn(partialExecutionUtils, 'cleanRunData');
+			vi.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(vi.fn());
+			const cleanRunDataSpy = vi.spyOn(partialExecutionUtils, 'cleanRunData');
 
 			// ACT
 			await workflowExecute.runPartialWorkflow2(workflow, runData, pinData, dirtyNodeNames, {
@@ -924,8 +1144,8 @@ describe('WorkflowExecute', () => {
 			const runData: IRunData = {};
 			const dirtyNodeNames: string[] = [trigger.name, dirtyNode.name];
 
-			jest.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(jest.fn());
-			const cleanRunDataSpy = jest.spyOn(partialExecutionUtils, 'cleanRunData');
+			vi.spyOn(workflowExecute, 'processRunExecutionData').mockImplementationOnce(vi.fn());
+			const cleanRunDataSpy = vi.spyOn(partialExecutionUtils, 'cleanRunData');
 
 			// ACT
 			await workflowExecute.runPartialWorkflow2(workflow, runData, pinData, dirtyNodeNames, {
@@ -977,9 +1197,9 @@ describe('WorkflowExecute', () => {
 			};
 			const dirtyNodeNames: string[] = [];
 
-			const processRunExecutionDataSpy = jest
+			const processRunExecutionDataSpy = vi
 				.spyOn(workflowExecute, 'processRunExecutionData')
-				.mockImplementationOnce(jest.fn());
+				.mockImplementationOnce(vi.fn());
 
 			const expectedToolExecutor: INode = {
 				name: 'PartialExecutionToolExecutor',
@@ -1029,7 +1249,9 @@ describe('WorkflowExecute', () => {
 			const waitPromise = createDeferredPromise<IRun>();
 			const additionalData = Helpers.WorkflowExecuteAdditionalData(waitPromise);
 			additionalData.hooks = mock<ExecutionLifecycleHooks>();
-			jest.spyOn(additionalData.hooks, 'runHook');
+			// Touch the proxy property so vi.spyOn can find it.
+			void additionalData.hooks.runHook;
+			vi.spyOn(additionalData.hooks, 'runHook');
 
 			const workflowExecute = new WorkflowExecute(additionalData, 'manual');
 
@@ -1052,7 +1274,7 @@ describe('WorkflowExecute', () => {
 			const dirtyNodeNames: string[] = [];
 			const destinationNode = node2.name;
 
-			const processRunExecutionDataSpy = jest.spyOn(workflowExecute, 'processRunExecutionData');
+			const processRunExecutionDataSpy = vi.spyOn(workflowExecute, 'processRunExecutionData');
 
 			// ACT
 			await workflowExecute.runPartialWorkflow2(workflow, runData, pinData, dirtyNodeNames, {
@@ -1077,7 +1299,9 @@ describe('WorkflowExecute', () => {
 			const waitPromise = createDeferredPromise<IRun>();
 			const additionalData = Helpers.WorkflowExecuteAdditionalData(waitPromise);
 			additionalData.hooks = mock<ExecutionLifecycleHooks>();
-			jest.spyOn(additionalData.hooks, 'runHook');
+			// Touch the proxy property so vi.spyOn can find it.
+			void additionalData.hooks.runHook;
+			vi.spyOn(additionalData.hooks, 'runHook');
 
 			const workflowExecute = new WorkflowExecute(additionalData, 'manual');
 
@@ -1098,7 +1322,7 @@ describe('WorkflowExecute', () => {
 			const dirtyNodeNames: string[] = [];
 			const destinationNode = node1.name;
 
-			const processRunExecutionDataSpy = jest.spyOn(workflowExecute, 'processRunExecutionData');
+			const processRunExecutionDataSpy = vi.spyOn(workflowExecute, 'processRunExecutionData');
 
 			// ACT
 			await workflowExecute.runPartialWorkflow2(workflow, runData, pinData, dirtyNodeNames, {
@@ -1138,9 +1362,9 @@ describe('WorkflowExecute', () => {
 			const dirtyNodeNames: string[] = [];
 			const destinationNode = node2.name;
 
-			const processRunExecutionDataSpy = jest
+			const processRunExecutionDataSpy = vi
 				.spyOn(workflowExecute, 'processRunExecutionData')
-				.mockImplementationOnce(jest.fn());
+				.mockImplementationOnce(vi.fn());
 
 			// ACT
 			await workflowExecute.runPartialWorkflow2(workflow, runData, pinData, dirtyNodeNames, {
@@ -1151,6 +1375,347 @@ describe('WorkflowExecute', () => {
 			// ASSERT
 			expect(processRunExecutionDataSpy).toHaveBeenCalledTimes(1);
 		});
+
+		//   XX                       ►►
+		// ┌──────────┐1     ┌─────────────┐
+		// │  source  ├─────►│ destination │
+		// └──────────┘      └─────────────┘
+		// `source` is the destination's only parent and it is disabled. The start-node
+		// fallback skips it and finds no enabled parent with run data, so it throws a
+		// UserError. Before the fix the disabled `source` (it has run data) was elected as
+		// the start node and the subgraph search tripped a membership assertion.
+		test('throws a user error when the only resolvable start node is disabled', async () => {
+			const waitPromise = createDeferredPromise<IRun>();
+			const additionalData = Helpers.WorkflowExecuteAdditionalData(waitPromise);
+			const workflowExecute = new WorkflowExecute(additionalData, 'manual');
+
+			const source = createNodeData({ name: 'source', disabled: true });
+			const destination = createNodeData({ name: 'destination' });
+			const workflow = new DirectedGraph()
+				.addNodes(source, destination)
+				.addConnections({ from: source, to: destination })
+				.toWorkflow({ name: '', active: false, nodeTypes });
+
+			const runData: IRunData = {
+				[source.name]: [toITaskData([{ data: { name: source.name } }])],
+			};
+
+			// runPartialWorkflow2 is non-async; the user error is thrown synchronously.
+			let error: unknown;
+			try {
+				await workflowExecute.runPartialWorkflow2(workflow, runData, {}, [], {
+					nodeName: destination.name,
+					mode: 'inclusive',
+				});
+			} catch (e) {
+				error = e;
+			}
+			expect(error).toBeInstanceOf(UserError);
+		});
+
+		//   XX PD                            ►►
+		// ┌─────────┐1   ┌────────┐1   ┌─────────────┐
+		// │disabled1├───►│enabled1├───►│ destination │
+		// └─────────┘    └────────┘    └─────────────┘
+		// The fallback skips the disabled parent and walks up to `enabled1`, the closest
+		// enabled parent with run data, so the run still starts from there.
+		test('picks the closest enabled parent with run data, skipping disabled ones', async () => {
+			const waitPromise = createDeferredPromise<IRun>();
+			const additionalData = Helpers.WorkflowExecuteAdditionalData(waitPromise);
+			const workflowExecute = new WorkflowExecute(additionalData, 'manual');
+			const processRunExecutionDataSpy = vi
+				.spyOn(workflowExecute, 'processRunExecutionData')
+				.mockImplementationOnce(vi.fn());
+			const recreateNodeExecutionStackSpy = vi.spyOn(
+				partialExecutionUtils,
+				'recreateNodeExecutionStack',
+			);
+
+			const disabled1 = createNodeData({ name: 'disabled1', disabled: true });
+			const enabled1 = createNodeData({ name: 'enabled1' });
+			const destination = createNodeData({ name: 'destination' });
+			const workflow = new DirectedGraph()
+				.addNodes(disabled1, enabled1, destination)
+				.addConnections({ from: disabled1, to: enabled1 }, { from: enabled1, to: destination })
+				.toWorkflow({ name: '', active: false, nodeTypes });
+
+			const runData: IRunData = {
+				[disabled1.name]: [toITaskData([{ data: { name: disabled1.name } }])],
+				[enabled1.name]: [toITaskData([{ data: { name: enabled1.name } }])],
+			};
+			const pinData: IPinData = {
+				[disabled1.name]: [{ json: { name: disabled1.name } }],
+			};
+
+			await workflowExecute.runPartialWorkflow2(workflow, runData, pinData, [], {
+				nodeName: destination.name,
+				mode: 'inclusive',
+			});
+
+			// The subgraph is built from the enabled parent, not the disabled one.
+			expect(processRunExecutionDataSpy).toHaveBeenCalledTimes(1);
+			const subgraph = recreateNodeExecutionStackSpy.mock.calls[0][0];
+			expect(subgraph.hasNode(enabled1.name)).toBe(true);
+			expect(subgraph.hasNode(disabled1.name)).toBe(false);
+		});
+
+		//                       ►► XX
+		// ┌─────────────┐1   ┌─────────────┐
+		// │manualTrigger├───►│ destination │
+		// └─────────────┘    └─────────────┘
+		// The destination itself is disabled. The guard detects this before the subgraph
+		// search and throws a UserError; without it the search would trip a membership
+		// assertion on the (filtered-out) destination.
+		test('throws a user error when the destination node is disabled', async () => {
+			const waitPromise = createDeferredPromise<IRun>();
+			const additionalData = Helpers.WorkflowExecuteAdditionalData(waitPromise);
+			const workflowExecute = new WorkflowExecute(additionalData, 'manual');
+
+			const trigger = createNodeData({ name: 'trigger', type: 'n8n-nodes-base.manualTrigger' });
+			const destination = createNodeData({ name: 'destination', disabled: true });
+			const workflow = new DirectedGraph()
+				.addNodes(trigger, destination)
+				.addConnections({ from: trigger, to: destination })
+				.toWorkflow({ name: '', active: false, nodeTypes });
+
+			const runData: IRunData = {
+				[trigger.name]: [toITaskData([{ data: { name: trigger.name } }])],
+			};
+
+			let error: unknown;
+			try {
+				await workflowExecute.runPartialWorkflow2(workflow, runData, {}, [], {
+					nodeName: destination.name,
+					mode: 'inclusive',
+				});
+			} catch (e) {
+				error = e;
+			}
+			expect(error).toBeInstanceOf(UserError);
+		});
+
+		describe('gives a merge node the same inputs as a full run', () => {
+			const append = { mode: 'append' };
+			const chooseBranch = {
+				mode: 'chooseBranch',
+				chooseBranchMode: 'waitForAll',
+				output: 'specifiedInput',
+				useDataOfInput: 1,
+			};
+
+			function createMerge(parameters: INode['parameters']): INode {
+				return {
+					...createNodeData({ name: 'merge', type: 'n8n-nodes-base.merge', parameters }),
+					typeVersion: 3,
+				};
+			}
+
+			//                 ┌────┐ PD
+			//            ┌───►│set1├─────┐
+			//┌───────┐1  │    └────┘     │   ┌─────┐ ►►
+			//│trigger├───┤               ├──►│merge│
+			//└───────┘   │    ┌────┐     │   └─────┘
+			//            └───►│set2├─────┘
+			//                 └────┘
+			function pinnedSibling(parameters: INode['parameters']) {
+				const merge = createMerge(parameters);
+				const trigger = createNodeData({ name: 'trigger', type: 'n8n-nodes-base.manualTrigger' });
+				const set1 = createNodeData({ name: 'set1' });
+				const set2 = createNodeData({ name: 'set2' });
+				return new DirectedGraph()
+					.addNodes(trigger, set1, set2, merge)
+					.addConnections(
+						{ from: trigger, to: set1 },
+						{ from: trigger, to: set2 },
+						{ from: set1, to: merge, inputIndex: 0 },
+						{ from: set2, to: merge, inputIndex: 1 },
+					);
+			}
+
+			//                      PD
+			//┌───────┐1  ┌─────────────────┐0         ┌─────┐ ►►
+			//│trigger├──►│http (error out.)├─────────►│merge│
+			//└───────┘   └────────┬────────┘       ┌─►│     │
+			//                    1│  ┌───────────┐ │  └─────┘
+			//                     └─►│handleError├─┘
+			//                        └───────────┘
+			function pinnedErrorOutput(parameters: INode['parameters']) {
+				const merge = createMerge(parameters);
+				const trigger = createNodeData({ name: 'trigger', type: 'n8n-nodes-base.manualTrigger' });
+				const http: INode = { ...createNodeData({ name: 'http' }), onError: 'continueErrorOutput' };
+				const handleError = createNodeData({ name: 'handleError' });
+				return new DirectedGraph()
+					.addNodes(trigger, http, handleError, merge)
+					.addConnections(
+						{ from: trigger, to: http },
+						{ from: http, to: merge, outputIndex: 0, inputIndex: 0 },
+						{ from: http, to: handleError, outputIndex: 1 },
+						{ from: handleError, to: merge, inputIndex: 1 },
+					);
+			}
+
+			//┌───────┐1  ┌──┐1                ┌─────┐ ►►
+			//│trigger├──►│if├────────────────►│merge│
+			//└───────┘   └┬─┘            ┌───►│     │
+			//            0│  ┌───────┐0  │    └─────┘
+			//             └─►│onFalse├───┘
+			//                └───────┘
+			function unusedIfBranch(parameters: INode['parameters']) {
+				const merge = createMerge(parameters);
+				const trigger = createNodeData({ name: 'trigger', type: 'n8n-nodes-base.manualTrigger' });
+				const ifNode = createNodeData({
+					name: 'if',
+					type: 'n8n-nodes-base.if',
+					parameters: { conditions: { boolean: [{ value1: true, value2: true }] } },
+				});
+				const onFalse = createNodeData({ name: 'onFalse' });
+				return new DirectedGraph()
+					.addNodes(trigger, ifNode, onFalse, merge)
+					.addConnections(
+						{ from: trigger, to: ifNode },
+						{ from: ifNode, to: merge, outputIndex: 0, inputIndex: 0 },
+						{ from: ifNode, to: onFalse, outputIndex: 1 },
+						{ from: onFalse, to: merge, inputIndex: 1 },
+					);
+			}
+
+			test.each<{
+				case: string;
+				graph: DirectedGraph;
+				pinData: IPinData;
+				nodesRunBefore: string[];
+				mergeRuns: boolean;
+			}>([
+				{
+					case: 'a pinned input and an input that did not run yet, append',
+					graph: pinnedSibling(append),
+					pinData: { set1: [{ json: { name: 'set1' } }] },
+					nodesRunBefore: ['trigger'],
+					mergeRuns: true,
+				},
+				{
+					case: 'a pinned input and an input that did not run yet, choose branch',
+					graph: pinnedSibling(chooseBranch),
+					pinData: { set1: [{ json: { name: 'set1' } }] },
+					nodesRunBefore: ['trigger'],
+					mergeRuns: true,
+				},
+				{
+					case: 'an input pinned with no items, choose branch',
+					graph: pinnedSibling(chooseBranch),
+					pinData: { set1: [] },
+					nodesRunBefore: ['trigger'],
+					mergeRuns: false,
+				},
+				{
+					case: 'the error output of a pinned node, append',
+					graph: pinnedErrorOutput(append),
+					pinData: { http: [{ json: { name: 'http' } }] },
+					nodesRunBefore: ['trigger', 'http'],
+					mergeRuns: true,
+				},
+				{
+					case: 'the error output of a pinned node, choose branch',
+					graph: pinnedErrorOutput(chooseBranch),
+					pinData: { http: [{ json: { name: 'http' } }] },
+					nodesRunBefore: ['trigger', 'http'],
+					mergeRuns: false,
+				},
+				{
+					case: 'an IF branch that had no items in the last run, append',
+					graph: unusedIfBranch(append),
+					pinData: {},
+					nodesRunBefore: ['trigger', 'if'],
+					mergeRuns: true,
+				},
+			])('$case', async ({ graph, pinData, nodesRunBefore, mergeRuns }) => {
+				// ARRANGE
+				const toWorkflow = () =>
+					graph.toWorkflow({
+						name: '',
+						active: false,
+						nodeTypes,
+						settings: { executionOrder: 'v1' },
+					});
+				const fullRunPromise = createDeferredPromise<IRun>();
+				const fullRunWorkflow = toWorkflow();
+				await new WorkflowExecute(
+					Helpers.WorkflowExecuteAdditionalData(fullRunPromise),
+					'manual',
+				).run({
+					workflow: fullRunWorkflow,
+					startNode: fullRunWorkflow.getNode('trigger')!,
+					pinData,
+				});
+				const fullRunData = (await fullRunPromise.promise).data.resultData.runData;
+
+				// ACT
+				const partialRunPromise = createDeferredPromise<IRun>();
+				await new WorkflowExecute(
+					Helpers.WorkflowExecuteAdditionalData(partialRunPromise),
+					'manual',
+				).runPartialWorkflow2(
+					toWorkflow(),
+					structuredClone(pick(fullRunData, nodesRunBefore)),
+					pinData,
+					[],
+					{ nodeName: 'merge', mode: 'inclusive' },
+				);
+				const partialRunData = (await partialRunPromise.promise).data.resultData.runData;
+
+				// ASSERT
+				const executedNodes = (runData: IRunData) =>
+					Object.keys(runData)
+						.filter((name) => !(name in pinData))
+						.sort();
+				expect(fullRunData.merge !== undefined).toBe(mergeRuns);
+				expect(executedNodes(partialRunData)).toEqual(executedNodes(fullRunData));
+				expect(partialRunData.merge?.[0]?.data).toEqual(fullRunData.merge?.[0]?.data);
+			});
+
+			test('runs a merge node that gets data on one input only when expressions run in the vm engine', async () => {
+				// ARRANGE
+				await Expression.initExpressionEngine({
+					engine: 'vm',
+					bridgeTimeout: 1000,
+					bridgeMemoryLimit: 128,
+					poolSize: 1,
+					maxCodeCacheSize: 10,
+				});
+
+				try {
+					const waitPromise = createDeferredPromise<IRun>();
+					const workflow = unusedIfBranch(append).toWorkflow({
+						name: '',
+						active: false,
+						nodeTypes,
+						settings: { executionOrder: 'v1' },
+					});
+					const item = { json: { value: 1 } };
+					const runData: IRunData = {
+						trigger: [toITaskData([{ data: { value: 1 } }])],
+						if: [{ ...toITaskData([]), data: { main: [[item], []] } }],
+					};
+
+					// ACT
+					await new WorkflowExecute(
+						Helpers.WorkflowExecuteAdditionalData(waitPromise),
+						'manual',
+					).runPartialWorkflow2(workflow, runData, {}, [], {
+						nodeName: 'merge',
+						mode: 'inclusive',
+					});
+					const result = await waitPromise.promise;
+
+					// ASSERT
+					expect(result.data.resultData.error).toBeUndefined();
+					const mergeOutput = result.data.resultData.runData.merge?.[0]?.data?.main?.[0];
+					expect(mergeOutput?.map(({ json }) => json)).toEqual([item.json]);
+				} finally {
+					await Expression.disposeExpressionEngine();
+				}
+			});
+		});
 	});
 
 	describe('checkReadyForExecution', () => {
@@ -1158,12 +1723,12 @@ describe('WorkflowExecute', () => {
 		const startNode = mock<INode>({ name: 'Start Node' });
 		const unknownNode = mock<INode>({ name: 'Unknown Node', type: 'unknownNode' });
 
-		let nodeParamIssuesSpy: jest.SpyInstance;
+		let nodeParamIssuesSpy: MockInstance;
 
 		const nodeTypes = mock<INodeTypes>();
 
 		beforeEach(() => {
-			nodeParamIssuesSpy = jest.spyOn(NodeHelpers, 'getNodeParametersIssues');
+			nodeParamIssuesSpy = vi.spyOn(NodeHelpers, 'getNodeParametersIssues');
 			nodeTypes.getByNameAndVersion.mockImplementation((type) => {
 				// TODO: getByNameAndVersion signature needs to be updated to allow returning undefined
 				if (type === 'unknownNode') return undefined as unknown as INodeType;
@@ -1243,6 +1808,46 @@ describe('WorkflowExecute', () => {
 			expect(issues).toEqual({ [startNode.name]: { execution: false } });
 			expect(nodeTypes.getByNameAndVersion).toHaveBeenCalledTimes(2);
 			expect(nodeParamIssuesSpy).toHaveBeenCalled();
+		});
+
+		it('should name the node when checking its parameters throws', () => {
+			const workflow = new Workflow({
+				nodes: [startNode],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+			const regexTimeout = new Error('Regular expression execution timed out');
+			nodeParamIssuesSpy.mockImplementation(() => {
+				throw regexTimeout;
+			});
+
+			expect(() =>
+				workflowExecute.checkReadyForExecution(workflow, { startNode: startNode.name }),
+			).toThrow(
+				expect.objectContaining({
+					message:
+						'Could not check the parameters of node "Start Node": Regular expression execution timed out',
+					cause: regexTimeout,
+					level: 'error',
+				}),
+			);
+		});
+
+		it('should keep the level of a warning-level error when checking parameters throws', () => {
+			const workflow = new Workflow({
+				nodes: [startNode],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+			nodeParamIssuesSpy.mockImplementation(() => {
+				throw new OperationalError('Regular expression execution timed out');
+			});
+
+			expect(() =>
+				workflowExecute.checkReadyForExecution(workflow, { startNode: startNode.name }),
+			).toThrow(expect.objectContaining({ level: 'warning' }));
 		});
 
 		it('should check destination node when mode is inclusive', () => {
@@ -1406,7 +2011,7 @@ describe('WorkflowExecute', () => {
 			// This simulates a scenario where TOOL_EXECUTOR_NODE_NAME would be in checkNodes
 			// but doesn't exist in the workflow.nodes (e.g., dynamically added during execution)
 			const originalGetParentNodes = workflow.getParentNodes.bind(workflow);
-			jest.spyOn(workflow, 'getParentNodes').mockImplementation((nodeName) => {
+			vi.spyOn(workflow, 'getParentNodes').mockImplementation((nodeName) => {
 				if (nodeName === 'destination') {
 					// Return parent nodes including TOOL_EXECUTOR_NODE_NAME that doesn't exist in workflow.nodes
 					return [TOOL_EXECUTOR_NODE_NAME, 'node1', 'trigger'];
@@ -1438,8 +2043,9 @@ describe('WorkflowExecute', () => {
 	describe('runNode', () => {
 		const nodeTypes = mock<INodeTypes>();
 		const triggerNode = mock<INode>();
+		const closeFunctionSpy = vi.fn();
 		const triggerResponse = mock<ITriggerResponse>({
-			closeFunction: jest.fn(),
+			closeFunction: closeFunctionSpy,
 			// This node should never trigger, or return
 			manualTriggerFunction: async () => await new Promise(() => {}),
 		});
@@ -1494,11 +2100,84 @@ describe('WorkflowExecute', () => {
 			});
 			expect(isSettled).toBe(false);
 			expect(abortController.signal.aborted).toBe(false);
-			expect(triggerResponse.closeFunction).not.toHaveBeenCalled();
+			expect(closeFunctionSpy).not.toHaveBeenCalled();
 
 			abortController.abort();
-			expect(triggerResponse.closeFunction).toHaveBeenCalled();
+			await new Promise((resolve) => setImmediate(resolve));
+			expect(closeFunctionSpy).toHaveBeenCalled();
 		});
+	});
+
+	describe('continueErrorOutput pairedItem', () => {
+		// Runs a node with the error output enabled on two input items. The node
+		// returns `output` without pairing it, like a declarative node or a
+		// programmatic node on its continue-on-fail path.
+		const runWithErrorOutput = async (output: INodeExecutionData[]) => {
+			// A modified node returns its predetermined output once, so build it per run.
+			const nodeTypes = Helpers.NodeTypes({
+				...nodeTypeArguments,
+				twoItems: {
+					type: modifyNode(passThroughNode)
+						.return([[{ json: { city: 'a' } }, { json: { city: 'b' } }]])
+						.done(),
+					sourcePath: '',
+				},
+				unpaired: { type: modifyNode(passThroughNode).return([output]).done(), sourcePath: '' },
+			});
+			const trigger = createNodeData({ name: 'trigger', type: 'twoItems' });
+			const node = {
+				...createNodeData({ name: 'node', type: 'unpaired' }),
+				onError: 'continueErrorOutput' as const,
+			};
+			const workflow = new DirectedGraph()
+				.addNodes(trigger, node)
+				.addConnections({ from: trigger, to: node, type: NodeConnectionTypes.Main })
+				.toWorkflow({ name: '', active: false, nodeTypes });
+
+			const workflowExecute = new WorkflowExecute(
+				Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>()),
+				'manual',
+			);
+
+			const result = await workflowExecute.run({ workflow, startNode: trigger });
+			return result.data.resultData.runData[node.name][0].data!.main;
+		};
+
+		test('should pair success and error items with their input items', async () => {
+			const [successOutput, errorOutput] = await runWithErrorOutput([
+				{ json: { ok: true } },
+				{ json: { error: 'boom' } },
+			]);
+
+			expect(successOutput).toEqual([{ json: { ok: true }, pairedItem: { item: 0 } }]);
+			expect(errorOutput).toEqual([
+				{ json: { city: 'b', error: 'boom' }, pairedItem: { item: 1 } },
+			]);
+		});
+
+		test('should pair a single error item for several inputs with the first input', async () => {
+			// Same rule as on the regular output: N inputs and one output item pair to item 0.
+			const [successOutput, errorOutput] = await runWithErrorOutput([
+				{ json: { error: 'whole batch failed' } },
+			]);
+
+			expect(successOutput).toEqual([]);
+			expect(errorOutput).toEqual([
+				{ json: { city: 'a', error: 'whole batch failed' }, pairedItem: { item: 0 } },
+			]);
+		});
+
+		test.each([5, -1, NaN, null, undefined] as number[])(
+			'should route an error item to the error output when its input item %s cannot be resolved',
+			async (item) => {
+				const [successOutput, errorOutput] = await runWithErrorOutput([
+					{ json: { error: 'boom' }, pairedItem: { item } },
+				]);
+
+				expect(successOutput).toEqual([]);
+				expect(errorOutput).toEqual([{ json: { error: 'boom' }, pairedItem: { item } }]);
+			},
+		);
 	});
 
 	describe('handleNodeErrorOutput', () => {
@@ -1579,7 +2258,7 @@ describe('WorkflowExecute', () => {
 		let workflowExecute: WorkflowExecute;
 
 		beforeEach(() => {
-			jest.clearAllMocks();
+			vi.clearAllMocks();
 
 			nodeTypes.getByNameAndVersion.mockReturnValue(nodeType);
 
@@ -1598,7 +2277,7 @@ describe('WorkflowExecute', () => {
 				[undefined as unknown as INodeExecutionData],
 			];
 			workflowExecute.handleNodeErrorOutput(workflow, executionData, nodeSuccessData, 0);
-			expect(nodeSuccessData[0]).toEqual([undefined]);
+			expect(nodeSuccessData[0]).toEqual([]);
 			expect(nodeSuccessData[1]).toEqual([]);
 		});
 
@@ -1658,6 +2337,43 @@ describe('WorkflowExecute', () => {
 					json: {
 						error: 'Error occurred',
 						message: 'Error details',
+						someData: 'test',
+					},
+					pairedItem: { item: 0, input: 0 },
+				},
+			]);
+		});
+
+		test.each([
+			{
+				name: 'details',
+				json: { error: 'Error occurred', details: { httpCode: '500' } },
+			},
+			{
+				name: 'message and details',
+				json: {
+					error: 'Error occurred',
+					message: 'Error details',
+					details: { httpCode: '500' },
+				},
+			},
+		])('should handle error in json with $name properties', ({ json }) => {
+			const nodeSuccessData: INodeExecutionData[][] = [
+				[
+					{
+						json,
+						pairedItem: { item: 0, input: 0 },
+					},
+				],
+			];
+
+			workflowExecute.handleNodeErrorOutput(workflow, executionData, nodeSuccessData, 0);
+
+			expect(nodeSuccessData[0]).toEqual([]);
+			expect(nodeSuccessData[1]).toEqual([
+				{
+					json: {
+						...json,
 						someData: 'test',
 					},
 					pairedItem: { item: 0, input: 0 },
@@ -1748,6 +2464,144 @@ describe('WorkflowExecute', () => {
 			]);
 		});
 
+		test('should store plain input data in the error item of a Code node', () => {
+			const codeNode: INode = { ...testNode, name: 'Code', type: 'n8n-nodes-base.code' };
+			const codeWorkflow = new Workflow({
+				id: 'test',
+				nodes: [codeNode],
+				connections: {},
+				active: false,
+				nodeTypes,
+			});
+			const inputItem = { json: { headers: { host: 'localhost' }, tags: ['a'] } };
+			const codeExecutionData = {
+				...executionData,
+				node: codeWorkflow.nodes.Code,
+				data: { main: [[inputItem]] },
+			};
+			workflowExecute = new WorkflowExecute(
+				mock<IWorkflowExecuteAdditionalData>({
+					webhookWaitingBaseUrl: 'http://localhost:5678/webhook-waiting',
+					formWaitingBaseUrl: 'http://localhost:5678/form-waiting',
+				}),
+				'manual',
+				createRunExecutionData({
+					resultData: {
+						runData: {
+							previousNode: [
+								{
+									data: { main: [[inputItem]] },
+									source: [],
+									startTime: 0,
+									executionIndex: 0,
+									executionTime: 0,
+								},
+							],
+						},
+					},
+				}),
+			);
+			const nodeSuccessData: INodeExecutionData[][] = [
+				[{ json: { error: 'Test error' }, pairedItem: { item: 0, input: 0 } }],
+			];
+
+			workflowExecute.handleNodeErrorOutput(codeWorkflow, codeExecutionData, nodeSuccessData, 0);
+
+			const [errorItem] = nodeSuccessData[1];
+			expect(structuredClone(errorItem)).toEqual({
+				json: { headers: { host: 'localhost' }, tags: ['a'], error: 'Test error' },
+				pairedItem: { item: 0, input: 0 },
+			});
+		});
+
+		test('should keep the input data of a node without proxies unchanged in the error item', () => {
+			const inputJson: IDataObject = JSON.parse('{"constructor":"a","prototype":"b","list":[1]}');
+			(inputJson.list as unknown[]).push(inputJson.list);
+			workflowExecute = new WorkflowExecute(
+				mock<IWorkflowExecuteAdditionalData>({
+					webhookWaitingBaseUrl: 'http://localhost:5678/webhook-waiting',
+					formWaitingBaseUrl: 'http://localhost:5678/form-waiting',
+				}),
+				'manual',
+				createRunExecutionData({
+					resultData: {
+						runData: {
+							previousNode: [
+								{
+									data: { main: [[{ json: inputJson }]] },
+									source: [],
+									startTime: 0,
+									executionIndex: 0,
+									executionTime: 0,
+								},
+							],
+						},
+					},
+				}),
+			);
+			const nodeSuccessData: INodeExecutionData[][] = [
+				[{ json: { error: 'Test error' }, pairedItem: { item: 0, input: 0 } }],
+			];
+
+			workflowExecute.handleNodeErrorOutput(workflow, executionData, nodeSuccessData, 0);
+
+			const [errorItem] = nodeSuccessData[1];
+			expect(Object.keys(errorItem.json)).toEqual(['constructor', 'prototype', 'list', 'error']);
+			expect(errorItem.json.list).toBe(inputJson.list);
+		});
+
+		test('should route an error item undecorated when its source points at a missing output', () => {
+			const mismatchedSource = {
+				...executionData,
+				source: {
+					[NodeConnectionTypes.Main]: [
+						{ previousNode: 'previousNode', previousNodeOutput: 1, previousNodeRun: 0 },
+					],
+				},
+			};
+			const nodeSuccessData: INodeExecutionData[][] = [
+				[{ json: { error: 'Test error' }, pairedItem: { item: 0, input: 0 } }],
+			];
+
+			workflowExecute.handleNodeErrorOutput(workflow, mismatchedSource, nodeSuccessData, 0);
+
+			expect(nodeSuccessData[0]).toEqual([]);
+			expect(nodeSuccessData[1]).toEqual([
+				{ json: { error: 'Test error' }, pairedItem: { item: 0, input: 0 } },
+			]);
+		});
+
+		test.each([
+			{
+				name: 'throws',
+				getPairedItem: () => {
+					throw new Error('paired item not found');
+				},
+			},
+			{ name: 'returns null', getPairedItem: () => null as unknown as INodeExecutionData },
+			{
+				name: 'returns undefined',
+				getPairedItem: () => undefined as unknown as INodeExecutionData,
+			},
+		])(
+			'should route an error item undecorated when the paired item lookup $name',
+			({ getPairedItem }) => {
+				vi.spyOn(WorkflowDataProxy.prototype, 'resolvePairedItem').mockImplementation(
+					getPairedItem,
+				);
+				const nodeSuccessData: INodeExecutionData[][] = [
+					[{ json: { error: 'Test error' }, pairedItem: { item: 0, input: 0 } }],
+				];
+
+				workflowExecute.handleNodeErrorOutput(workflow, executionData, nodeSuccessData, 0);
+
+				expect(nodeSuccessData[0]).toEqual([]);
+				expect(nodeSuccessData[1]).toEqual([
+					{ json: { error: 'Test error' }, pairedItem: { item: 0, input: 0 } },
+				]);
+			},
+		);
+
 		test('should handle top-level error property correctly', () => {
 			const nodeSuccessData: INodeExecutionData[][] = [
 				[{ json: {}, error: { message: 'Test error' } as NodeApiError }],
@@ -1759,6 +2613,261 @@ describe('WorkflowExecute', () => {
 			expect(nodeSuccessData[1]).toEqual([
 				{ json: {}, error: { message: 'Test error' } as NodeApiError },
 			]);
+		});
+	});
+
+	describe('AI tool continue-on-fail default', () => {
+		// Runs an AI tool node (rewireOutputLogTo === ai_tool) whose execute() throws,
+		// wired to a downstream node that consumes its output (mirroring the agent that
+		// reads the tool result), then returns the finished run for assertions.
+		async function runFailingAiTool(nodeOverrides: Partial<INode> = {}) {
+			const toolNodeTypes = mock<INodeTypes>();
+			const toolNode: INode = {
+				...createNodeData({ name: 'My Tool', type: 'test.tool' }),
+				rewireOutputLogTo: NodeConnectionTypes.AiTool,
+				...nodeOverrides,
+			};
+			const consumer = createNodeData({ name: 'Consumer', type: 'test.consumer' });
+
+			const throwingType = mock<INodeType>({
+				description: {
+					name: 'test.tool',
+					displayName: 'Test Tool',
+					defaultVersion: 1,
+					properties: [],
+					inputs: [{ type: NodeConnectionTypes.Main }],
+					outputs: [{ type: NodeConnectionTypes.Main }],
+				},
+				async execute() {
+					throw new NodeOperationError(toolNode, 'boom');
+				},
+			});
+			const successType = mock<INodeType>({
+				description: {
+					name: 'test.consumer',
+					displayName: 'Test Consumer',
+					defaultVersion: 1,
+					properties: [],
+					inputs: [{ type: NodeConnectionTypes.Main }],
+					outputs: [{ type: NodeConnectionTypes.Main }],
+				},
+				async execute() {
+					return [[{ json: { consumed: true } }]];
+				},
+			});
+			toolNodeTypes.getByNameAndVersion.mockImplementation((type) =>
+				type === 'test.tool' ? throwingType : successType,
+			);
+
+			const workflow = new DirectedGraph()
+				.addNodes(toolNode, consumer)
+				.addConnections({ from: toolNode, to: consumer })
+				.toWorkflow({ name: '', active: false, nodeTypes: toolNodeTypes });
+
+			const waitPromise = createDeferredPromise<IRun>();
+			const additionalData = Helpers.WorkflowExecuteAdditionalData(waitPromise);
+			const workflowExecute = new WorkflowExecute(additionalData, 'manual');
+
+			const runExecutionData = createRunExecutionData({
+				startData: {},
+				resultData: { runData: {} },
+				executionData: {
+					contextData: {},
+					nodeExecutionStack: [{ node: toolNode, data: { main: [[{ json: {} }]] }, source: null }],
+					metadata: {},
+					waitingExecution: {},
+					waitingExecutionSource: null,
+				},
+			});
+			// @ts-expect-error private data
+			workflowExecute.runExecutionData = runExecutionData;
+
+			return await workflowExecute.processRunExecutionData(workflow);
+		}
+
+		it('continues the workflow and surfaces the error on the ai_tool channel by default', async () => {
+			const result = await runFailingAiTool();
+
+			// Workflow did not halt: the downstream consumer still ran.
+			expect(result.finished).toBe(true);
+			expect(result.data.resultData.error).toBeUndefined();
+			expect(result.data.resultData.runData.Consumer).toBeDefined();
+
+			// The tool run is recorded as an error (canvas shows red)...
+			const toolRun = result.data.resultData.runData['My Tool'][0];
+			expect(toolRun.executionStatus).toBe('error');
+			expect(toolRun.error?.message).toBe('boom');
+
+			// ...and the error is surfaced on the ai_tool channel for the agent.
+			expect(toolRun.data?.[NodeConnectionTypes.AiTool]).toEqual([[{ json: { error: 'boom' } }]]);
+		});
+
+		it("halts the workflow when onError is explicitly 'stopWorkflow'", async () => {
+			const result = await runFailingAiTool({ onError: 'stopWorkflow' });
+
+			// Explicit opt-out wins: the workflow stops as it did before the default changed.
+			expect(result.finished).not.toBe(true);
+			expect(result.data.resultData.error?.message).toBe('boom');
+		});
+	});
+
+	describe('resuming Execute Workflow node after sub-workflow error', () => {
+		// With Execute Workflow nodes, if the sub errors after it resumes
+		// the resume must fail the node via the node's normal onError
+		// handling instead of resuming as a success with input passthrough.
+		// The sub-workflow error is carried onto the stack entry as `metadata.resumeError`.
+		const SUB_ERROR = 'Sub-workflow error';
+		const SUB_NODE = 'Execute Sub-workflow';
+		const SUB_EXECUTION = { executionId: 'child-execution-id', workflowId: 'child-workflow-id' };
+
+		// Plain object (not a mock) so `description.outputs` stays a real array for
+		// NodeHelpers.getNodeOutputs (used when routing the error output). The node must
+		// NOT run on resume — returning passthrough data is the very bug the fix prevents.
+		const nodeType = (name: string) =>
+			({
+				description: {
+					name,
+					displayName: name,
+					defaultVersion: 1,
+					properties: [],
+					inputs: [{ type: NodeConnectionTypes.Main }],
+					outputs: [{ type: NodeConnectionTypes.Main }],
+				},
+				execute: async () => [[{ json: { ran: true } }]],
+			}) as unknown as INodeType;
+
+		async function runResumedSubError(
+			nodeOverrides: Partial<INode> = {},
+			metadataExtras: ITaskMetadata = {},
+		): Promise<{ result: IRun; runNodeCalls: number }> {
+			const subNode: INode = {
+				...createNodeData({ name: SUB_NODE, type: 'sub' }),
+				...nodeOverrides,
+			};
+			const afterNode = createNodeData({ name: 'After', type: 'after' });
+
+			const nodeTypes = mock<INodeTypes>();
+			nodeTypes.getByNameAndVersion.mockImplementation((type) => nodeType(type));
+
+			const workflow = new DirectedGraph()
+				.addNodes(subNode, afterNode)
+				.addConnections({ from: subNode, to: afterNode })
+				.toWorkflow({ name: '', active: false, nodeTypes });
+
+			const workflowExecute = new WorkflowExecute(
+				Helpers.WorkflowExecuteAdditionalData(createDeferredPromise<IRun>()),
+				'manual',
+			);
+
+			const runNodeSpy = vi.spyOn(
+				workflowExecute as unknown as { runNode: WorkflowExecute['runNode'] },
+				'runNode',
+			);
+
+			const runExecutionData = createRunExecutionData({
+				resultData: { runData: { [SUB_NODE]: [mock<ITaskData>()] }, lastNodeExecuted: SUB_NODE },
+				executionData: {
+					contextData: {},
+					nodeExecutionStack: [
+						{
+							node: subNode,
+							data: { main: [[{ json: { in: 1 } }]] },
+							source: null,
+							metadata: {
+								resumeError: { name: 'NodeOperationError', message: SUB_ERROR },
+								subExecution: SUB_EXECUTION,
+								...metadataExtras,
+							},
+						} as unknown as IExecuteData,
+					],
+					metadata: {},
+					waitingExecution: {},
+					waitingExecutionSource: null,
+				},
+			});
+
+			// Mark as a resumed waiting execution so `handleWaitingState` runs.
+			runExecutionData.waitTill = new Date('3000-01-01T00:00:00.000Z');
+			// @ts-expect-error private data
+			workflowExecute.runExecutionData = runExecutionData;
+
+			const result = await workflowExecute.processRunExecutionData(workflow);
+			return { result, runNodeCalls: runNodeSpy.mock.calls.length };
+		}
+
+		const lastRun = (result: IRun) => result.data.resultData.runData[SUB_NODE].at(-1)!;
+
+		it('runs a waiting node again when the resume mode requires execution', async () => {
+			// The waiting node must execute again instead of passing its input through.
+			const { result } = await runResumedSubError(
+				{},
+				{ resumeError: undefined, resumeMode: 'reexecute' },
+			);
+			expect(result.status).toBe('success');
+			expect(lastRun(result).data?.main?.[0]?.[0]?.json).toEqual({ ran: true });
+		});
+
+		it('should halt the parent execution when onError = stopWorkflow', async () => {
+			const { result } = await runResumedSubError({ onError: 'stopWorkflow' });
+
+			expect(result.status).toBe('error');
+			expect(result.data.resultData.error?.message).toBe(SUB_ERROR);
+			expect(lastRun(result).executionStatus).toBe('error');
+		});
+
+		it('should not re-run the sub-workflow when the node has retryOnFail', async () => {
+			const { result, runNodeCalls } = await runResumedSubError({
+				onError: 'stopWorkflow',
+				retryOnFail: true,
+				maxTries: 2,
+				waitBetweenTries: 0,
+			});
+
+			expect(result.status).toBe('error');
+			expect(result.data.resultData.error?.message).toBe(SUB_ERROR);
+			// The error already happened in sub-workflow, so the node must run
+			// exactly once; retryOnFail must not re-execute it.
+			expect(runNodeCalls).toBe(1);
+		});
+
+		it('should route the error to the error output onError = continueErrorOutput', async () => {
+			const { result } = await runResumedSubError({ onError: 'continueErrorOutput' });
+
+			expect(result.status).toBe('success');
+			expect(result.data.resultData.error).toBeUndefined();
+			expect(lastRun(result).data?.main?.[0] ?? []).toEqual([]);
+			// Error gets added to `json.error` with no other node output
+			expect(lastRun(result).data?.main?.[1]?.[0]?.json?.error).toBe(SUB_ERROR);
+		});
+
+		// `continueRegularOutput` and `continueOnFail` both continue the
+		// workflow with an error item in `json.error`.
+		it.each([{ onError: 'continueRegularOutput' as const }, { continueOnFail: true }])(
+			'should emit an error item in `json.error` and continues with %o',
+			async (nodeOverrides) => {
+				const { result } = await runResumedSubError(nodeOverrides);
+
+				expect(result.status).toBe('success');
+				expect(result.data.resultData.error).toBeUndefined();
+				const errorItem = lastRun(result).data?.main?.[0]?.[0];
+				expect(errorItem?.json?.error).toBe(SUB_ERROR);
+				// The error item must keep item lineage (one entry per input item) and
+				// link to the failed child execution, like a live node failure would.
+				expect(errorItem?.pairedItem).toEqual([{ item: 0 }]);
+				expect(errorItem?.metadata).toEqual({ subExecution: SUB_EXECUTION });
+			},
+		);
+
+		it('should restore a dynamic-credential stash also when the resume carries a sub-workflow error', async () => {
+			const { result } = await runResumedSubError(
+				{ onError: 'continueRegularOutput' },
+				{ dynamicCredentialsUsage: { attemptedDynamicCredentials: true } },
+			);
+
+			expect(result.status).toBe('success');
+			const run = lastRun(result);
+			expect(run.attemptedDynamicCredentials).toBe(true);
+			expect(run.usedDynamicCredentials).toBeUndefined();
 		});
 	});
 
@@ -1837,6 +2946,62 @@ describe('WorkflowExecute', () => {
 			expect(nodeWaiting[1].main).toHaveLength(2);
 			expect(nodeWaitingSource[0].main).toHaveLength(2);
 			expect(nodeWaitingSource[1].main).toHaveLength(2);
+		});
+	});
+
+	describe('prepareConnectionInputData', () => {
+		// Legacy (v0) order with the first input dead-padded: data delivered
+		// through a loop-back edge is used, data from upstream keeps the drop.
+		const workflow = new Workflow({
+			id: 'test',
+			nodes: [
+				{
+					parameters: {},
+					id: 'uuid-1',
+					name: 'Start',
+					type: 'n8n-nodes-base.manualTrigger',
+					typeVersion: 1,
+					position: [0, 0],
+				},
+				{
+					parameters: {},
+					id: 'uuid-2',
+					name: 'Loop',
+					type: 'n8n-nodes-base.merge',
+					typeVersion: 2.1,
+					position: [200, 0],
+				},
+			],
+			connections: {
+				Start: { main: [[{ node: 'Loop', type: NodeConnectionTypes.Main, index: 0 }]] },
+				Loop: { main: [[{ node: 'Loop', type: NodeConnectionTypes.Main, index: 1 }]] },
+			},
+			active: false,
+			nodeTypes: Helpers.NodeTypes(),
+			settings: { executionOrder: 'v0' },
+		});
+		const node = workflow.getNode('Loop')!;
+		const nodeType = workflow.nodeTypes.getByNameAndVersion(node.type, node.typeVersion);
+		const workflowExecute = new WorkflowExecute(mock<IWorkflowExecuteAdditionalData>(), 'manual');
+		const loopBackItems = [{ json: { attempt: 1 } }];
+
+		const prepare = (previousNode: string) =>
+			// @ts-expect-error private method
+			workflowExecute.prepareConnectionInputData(
+				workflow,
+				nodeType,
+				undefined,
+				node,
+				{ main: [[], loopBackItems] },
+				{ main: [null, { previousNode }] },
+			);
+
+		test('should use data a node sent to a later input of itself', () => {
+			expect(prepare('Loop')).toEqual(loopBackItems);
+		});
+
+		test('should skip the run when the data came from an upstream node', () => {
+			expect(prepare('Start')).toBeNull();
 		});
 	});
 
@@ -2069,7 +3234,7 @@ describe('WorkflowExecute', () => {
 
 	describe('getFullRunData', () => {
 		afterAll(() => {
-			jest.useRealTimers();
+			vi.useRealTimers();
 		});
 
 		test('should return complete IRun object with all properties correctly set', () => {
@@ -2085,7 +3250,7 @@ describe('WorkflowExecute', () => {
 			);
 
 			const startedAt = new Date('2023-01-01T00:00:00.000Z');
-			jest.useFakeTimers().setSystemTime(startedAt);
+			vi.useFakeTimers().setSystemTime(startedAt);
 
 			const result1 = workflowExecute.getFullRunData(startedAt);
 
@@ -2099,7 +3264,7 @@ describe('WorkflowExecute', () => {
 			});
 
 			const stoppedAt = new Date('2023-01-01T00:00:10.000Z');
-			jest.setSystemTime(stoppedAt);
+			vi.setSystemTime(stoppedAt);
 			// @ts-expect-error read-only property
 			workflowExecute.status = 'running';
 
@@ -2147,8 +3312,10 @@ describe('WorkflowExecute', () => {
 
 			workflowExecute = new WorkflowExecute(additionalData, 'manual', runExecutionData);
 
-			jest.spyOn(additionalData.hooks, 'runHook').mockResolvedValue(undefined);
-			jest.spyOn(workflowExecute, 'moveNodeMetadata').mockImplementation();
+			// Touch the proxy property so vi.spyOn can find it.
+			void additionalData.hooks.runHook;
+			vi.spyOn(additionalData.hooks, 'runHook').mockResolvedValue(undefined);
+			vi.spyOn(workflowExecute, 'moveNodeMetadata').mockImplementation(() => {});
 		});
 
 		test('should handle different workflow completion scenarios', async () => {
@@ -2267,14 +3434,14 @@ describe('WorkflowExecute', () => {
 		test('should default to current time when stoppedAt not provided to getFullRunData', () => {
 			const startedAt = new Date('2023-01-01T00:00:00.000Z');
 			const currentTime = new Date('2023-01-01T00:00:03.250Z');
-			jest.useFakeTimers().setSystemTime(currentTime);
+			vi.useFakeTimers().setSystemTime(currentTime);
 
 			const result = workflowExecute.getFullRunData(startedAt);
 
 			expect(result.startedAt).toEqual(startedAt);
 			expect(result.stoppedAt).toEqual(currentTime);
 
-			jest.useRealTimers();
+			vi.useRealTimers();
 		});
 	});
 
@@ -2366,6 +3533,31 @@ describe('WorkflowExecute', () => {
 			expect(result?.[0][1].pairedItem).toBeUndefined();
 			expect(result?.[0][2].pairedItem).toBeUndefined();
 		});
+
+		test('should fill empty output slots with empty arrays', () => {
+			// Execute Sub-workflow < v1.3 with "Continue" on error writes successful items to
+			// output 0 and the error for item i to output i, so earlier slots stay empty.
+			const nodeOutput: INodeExecutionData[][] = [];
+			nodeOutput[0] = [
+				{ json: { n: 1 }, pairedItem: { item: 0 } },
+				{ json: { n: 2 }, pairedItem: { item: 1 } },
+			];
+			nodeOutput[2] = [{ json: { error: 'Item 3 failed' }, pairedItem: { item: 2 } }];
+			const executionData = mock<IExecuteData>({
+				data: { main: [[{ json: { n: 1 } }, { json: { n: 2 } }, { json: { n: 3 } }]] },
+			});
+
+			const result = workflowExecute.assignPairedItems(nodeOutput, executionData);
+
+			expect(result).toEqual([
+				[
+					{ json: { n: 1 }, pairedItem: { item: 0 } },
+					{ json: { n: 2 }, pairedItem: { item: 1 } },
+				],
+				[],
+				[{ json: { error: 'Item 3 failed' }, pairedItem: { item: 2 } }],
+			]);
+		});
 	});
 
 	describe('ensureInputData', () => {
@@ -2414,7 +3606,7 @@ describe('WorkflowExecute', () => {
 				'manual',
 				runExecutionData,
 			);
-			jest.resetAllMocks();
+			vi.resetAllMocks();
 		});
 
 		test('should return true when node has no input connections', () => {
@@ -2635,13 +3827,16 @@ describe('WorkflowExecute', () => {
 			additionalData = mock<IWorkflowExecuteAdditionalData>({
 				webhookWaitingBaseUrl: 'http://localhost:5678/webhook-waiting',
 				formWaitingBaseUrl: 'http://localhost:5678/form-waiting',
+				encryptedRunnerIdentity: undefined,
 			});
 			additionalData.hooks = mockHooks;
 			additionalData.currentNodeExecutionIndex = 0;
 
 			workflowExecute = new WorkflowExecute(additionalData, 'manual', runExecutionData);
 
-			jest.spyOn(mockHooks, 'runHook').mockResolvedValue(undefined);
+			// Touch the proxy property so vi.spyOn can find it.
+			void mockHooks.runHook;
+			vi.spyOn(mockHooks, 'runHook').mockResolvedValue(undefined);
 		});
 
 		test('should send error chunk when workflow execution fails', async () => {
@@ -2996,8 +4191,8 @@ describe('WorkflowExecute', () => {
 			const workflowExecute = new WorkflowExecute(additionalData, 'manual');
 
 			// Spy on convertBinaryData
-			const convertBinaryDataModule = await import('../../utils/convert-binary-data');
-			const convertBinaryDataSpy = jest.spyOn(convertBinaryDataModule, 'convertBinaryData');
+			const convertBinaryDataModule = await import('../../utils/convert-binary-data.js');
+			const convertBinaryDataSpy = vi.spyOn(convertBinaryDataModule, 'convertBinaryData');
 
 			// ACT
 			await workflowExecute.run({
@@ -3071,7 +4266,7 @@ describe('WorkflowExecute', () => {
 			workflowExecute.runExecutionData = runExecutionData;
 
 			assert(additionalData.hooks);
-			const runHook = jest.fn();
+			const runHook = vi.fn();
 			additionalData.hooks.runHook = runHook;
 
 			const promise = workflowExecute.processRunExecutionData(workflow);
@@ -3103,15 +4298,15 @@ describe('WorkflowExecute', () => {
 						waitingExecutionSource: {},
 						runtimeData: { version: 1, establishedAt: 1763723652184, source: 'manual' },
 					},
-					resumeToken: runHook.mock.lastCall[1][0].data?.resumeToken,
+					resumeToken: runHook.mock.lastCall![1][0].data?.resumeToken,
 				},
 			};
 
-			expect(runHook.mock.lastCall[0]).toEqual('workflowExecuteAfter');
-			expect(JSON.stringify(runHook.mock.lastCall[1][0].data)).toBe(
+			expect(runHook.mock.lastCall![0]).toEqual('workflowExecuteAfter');
+			expect(JSON.stringify(runHook.mock.lastCall![1][0].data)).toBe(
 				JSON.stringify(updatedExecutionData.data),
 			);
-			expect(runHook.mock.lastCall[1][0].status).toEqual('canceled');
+			expect(runHook.mock.lastCall![1][0].status).toEqual('canceled');
 		});
 
 		test('should set status to canceled when execution timeout is reached', async () => {

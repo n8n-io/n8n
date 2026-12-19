@@ -1,10 +1,19 @@
-import { getOctokit } from '@actions/github';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
-import semver from 'semver';
 
-export const CURRENT_MAJOR_VERSION = 2;
+// Scripts that run through `run-workflow-script` have no node_modules: they
+// get their client through `setOctokit` and never call the release helpers.
+const actionsGithub = await import('@actions/github').catch((error) => {
+	if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+	return null;
+});
+const require = createRequire(import.meta.url);
+/** @returns { typeof import('semver') } */
+const loadSemver = () => require('semver');
+
+export const CURRENT_MAJOR_VERSION = 3;
 export const RELEASE_CANDIDATE_BRANCH_PREFIX = 'release-candidate/';
 
 export const RELEASE_TRACKS = /** @type { const } */ ([
@@ -12,7 +21,15 @@ export const RELEASE_TRACKS = /** @type { const } */ ([
 	'stable',
 	'beta',
 	'v1',
+	'v2',
 ]);
+
+const MAINTENANCE_BRANCHES = /** @type { const } */ ({ v1: '1.x', v2: '2.x' });
+
+/** @param {ReleaseTrack} track */
+function maintenanceBranchForTrack(track) {
+	return track === 'v1' || track === 'v2' ? MAINTENANCE_BRANCHES[track] : null;
+}
 
 /**
  * @typedef { InstanceType<typeof import("@actions/github/lib/utils").GitHub> } GitHubInstance
@@ -48,8 +65,8 @@ export function pickHighestReleaseTag(tags) {
 	const versions = tags
 		.filter((t) => t.startsWith(RELEASE_PREFIX))
 		.map((t) => ({ tag: t, v: stripReleasePrefixes(t) }))
-		.filter(({ v }) => semver.valid(v))
-		.sort((a, b) => semver.rcompare(a.v, b.v));
+		.filter(({ v }) => loadSemver().valid(v))
+		.sort((a, b) => loadSemver().rcompare(a.v, b.v));
 
 	return /** @type { ReleaseVersion } */ (versions[0]?.tag) ?? null;
 }
@@ -101,37 +118,39 @@ export function resolveReleaseTagForTrack(track) {
 }
 
 /**
- * Resolve a release track tag (stable/beta/etc.) to the corresponding
- * release-candidate/<major>.<minor>.x branch, based on the n8n@<x.y.z> tag
- * pointing at the same commit.
+ * Resolve a track to its maintenance branch or use the release tag to resolve
+ * its release-candidate branch.
+ *
+ * Queries tags via `git ls-remote` so it works with shallow checkouts where
+ * the tags aren't present locally.
  *
  * Returns null if the track tag or release tag is missing.
  *
  * @param { ReleaseTrack } track
  * */
 export function resolveRcBranchForTrack(track) {
-	if (track === 'v1') {
-		return '1.x';
-	}
+	const maintenanceBranch = maintenanceBranchForTrack(track);
+	if (maintenanceBranch) return maintenanceBranch;
 
-	const commit = getCommitForRef(track);
-	if (!commit) return null;
+	const tagToSha = listRemoteTagsWithCommits();
+	const trackSha = tagToSha.get(track);
+	if (!trackSha) return null;
 
-	const tagsAtCommit = listTagsPointingAt(commit);
+	const tagsAtCommit = [...tagToSha].filter(([, sha]) => sha === trackSha).map(([tag]) => tag);
+
 	const releaseTag = pickHighestReleaseTag(tagsAtCommit);
 	if (!releaseTag) return null;
 
-	const version = stripReleasePrefixes(releaseTag);
-	const parsed = semver.parse(version);
-	if (!parsed) return null;
-
-	return `release-candidate/${parsed.major}.${parsed.minor}.x`;
+	return tagVersionInfoToReleaseCandidateBranchName({
+		tag: releaseTag,
+		version: stripReleasePrefixes(releaseTag),
+	});
 }
 
 /**
  * Takes a TagVersionInfo object and returns a rc-branch name.
  *
- * e.g. release-candidate/2.8.x or 1.x
+ * e.g. release-candidate/3.5.x or 2.x
  *
  * @param {import('./github-helpers.mjs').TagVersionInfo} tagVersionInfo
  *
@@ -139,12 +158,12 @@ export function resolveRcBranchForTrack(track) {
  * */
 export function tagVersionInfoToReleaseCandidateBranchName(tagVersionInfo) {
 	const version = tagVersionInfo.version;
-	const majorVersion = semver.major(version);
+	const majorVersion = loadSemver().major(version);
 	if (majorVersion < CURRENT_MAJOR_VERSION) {
 		return `${majorVersion}.x`;
 	}
 
-	return `${RELEASE_CANDIDATE_BRANCH_PREFIX}${majorVersion}.${semver.minor(version)}.x`;
+	return `${RELEASE_CANDIDATE_BRANCH_PREFIX}${majorVersion}.${loadSemver().minor(version)}.x`;
 }
 
 /**
@@ -242,9 +261,10 @@ export function trySh(cmd, args, opts = {}) {
  * Append outputs to GITHUB_OUTPUT if available.
  *
  * @param {Record<string, string | boolean>} obj
+ * @param {NodeJS.ProcessEnv} [env] Environment to read GITHUB_OUTPUT from.
  */
-export function writeGithubOutput(obj) {
-	const path = process.env.GITHUB_OUTPUT;
+export function writeGithubOutput(obj, env = process.env) {
+	const path = env.GITHUB_OUTPUT;
 	if (!path) return;
 
 	const lines = Object.entries(obj)
@@ -252,6 +272,19 @@ export function writeGithubOutput(obj) {
 		.join('\n');
 
 	fs.appendFileSync(path, lines + '\n', 'utf8');
+}
+
+/**
+ * Append Markdown to GITHUB_STEP_SUMMARY if available.
+ *
+ * @param {string} markdown
+ * @param {NodeJS.ProcessEnv} [env] Environment to read GITHUB_STEP_SUMMARY from.
+ */
+export function appendStepSummary(markdown, env = process.env) {
+	const path = env.GITHUB_STEP_SUMMARY;
+	if (!path) return;
+
+	fs.appendFileSync(path, markdown + '\n', 'utf8');
 }
 
 /**
@@ -264,6 +297,34 @@ export function writeGithubOutput(obj) {
 export function getCommitForRef(ref) {
 	const res = trySh('git', ['rev-parse', `${ref}^{}`]);
 	return res.ok && res.out ? res.out : null;
+}
+
+/**
+ * List every tag on `origin` together with the commit SHA it resolves to.
+ * Uses `git ls-remote --tags`, so it works without a deep local clone.
+ *
+ * Annotated tags appear twice in ls-remote output: once as the tag-object
+ * SHA, then again with a `^{}` suffix and the underlying commit SHA. We
+ * prefer the peeled `^{}` value so the map always points at commits.
+ *
+ * @returns { Map<string, string> } tag name → commit SHA
+ */
+export function listRemoteTagsWithCommits() {
+	const res = trySh('git', ['ls-remote', '--tags', 'origin']);
+	if (!res.ok || !res.out) return new Map();
+
+	const tagToSha = new Map();
+	for (const line of res.out.split('\n')) {
+		const match = line.match(/^([0-9a-f]+)\s+refs\/tags\/(.+)$/);
+		if (!match) continue;
+		const [, sha, ref] = match;
+		if (ref.endsWith('^{}')) {
+			tagToSha.set(ref.slice(0, -3), sha);
+		} else if (!tagToSha.has(ref)) {
+			tagToSha.set(ref, sha);
+		}
+	}
+	return tagToSha;
 }
 
 /**
@@ -316,18 +377,39 @@ export function localRefExists(ref) {
 	return res.ok;
 }
 
+/** @type { GitHubInstance | null } */
+let injectedOctokit = null;
+
 /**
- * Initializes octokit with GITHUB_TOKEN from env vars.
+ * Use a ready client instead of building one from GITHUB_TOKEN.
+ * `run-workflow-script` passes the client that actions/github-script provides.
  *
- * Also ensures the existence of useful environment variables.
+ * @param { GitHubInstance | null } octokit
+ */
+export function setOctokit(octokit) {
+	injectedOctokit = octokit;
+}
+
+/**
+ * Returns the octokit client and the current repository.
+ *
+ * Uses the injected client when set, otherwise builds one from GITHUB_TOKEN.
  * */
 export function initGithub() {
-	const token = ensureEnvVar('GITHUB_TOKEN');
 	const repoFullName = ensureEnvVar('GITHUB_REPOSITORY');
-
 	const [owner, repo] = repoFullName.split('/');
 
-	const octokit = getOctokit(token);
+	if (injectedOctokit) {
+		return { octokit: injectedOctokit, owner, repo };
+	}
+
+	if (!actionsGithub) {
+		throw new Error(
+			'No Octokit client: call setOctokit() or install the .github/scripts dependencies',
+		);
+	}
+	const token = ensureEnvVar('GITHUB_TOKEN');
+	const octokit = actionsGithub.getOctokit(token);
 
 	return {
 		octokit,
@@ -349,6 +431,156 @@ export async function getPullRequestById(pullRequestId) {
 	});
 
 	return pullRequest.data;
+}
+
+/**
+ * Returns the set of files changed in a PR, including previous filenames for renames.
+ *
+ * @param { number } pullRequestNumber
+ * @returns { Promise<Set<string>> }
+ * */
+export async function getChangedFiles(pullRequestNumber) {
+	const { octokit, owner, repo } = initGithub();
+
+	const files = await octokit.paginate(octokit.rest.pulls.listFiles, {
+		owner,
+		repo,
+		pull_number: pullRequestNumber,
+		per_page: 100,
+	});
+
+	return new Set([
+		...files.map((file) => file.filename),
+		...files.map((file) => file.previous_filename).filter((filename) => filename !== undefined),
+	]);
+}
+
+/**
+ * The comment a previous run left, found by its bot marker.
+ *
+ * @param { number } pullRequestNumber
+ * @param { string } botMarker
+ * @returns { Promise<{ id: number, body: string } | undefined> }
+ */
+export async function findCommentByMarker(pullRequestNumber, botMarker) {
+	const { octokit, owner, repo } = initGithub();
+
+	const comments = await octokit.paginate(octokit.rest.issues.listComments, {
+		owner,
+		repo,
+		issue_number: pullRequestNumber,
+		per_page: 100,
+	});
+
+	const existing = comments.find((c) => c.body?.includes(botMarker));
+
+	return existing ? { id: existing.id, body: existing.body ?? '' } : undefined;
+}
+
+/**
+ * Overwrite a comment whose id is already known. A caller that edits the same
+ * comment repeatedly uses this instead of paginating every comment each time.
+ *
+ * @param { number } commentId
+ * @param { string } body
+ */
+export async function updateCommentById(commentId, body) {
+	const { octokit, owner, repo } = initGithub();
+
+	await octokit.rest.issues.updateComment({ owner, repo, comment_id: commentId, body });
+}
+
+/**
+ * Post a PR comment, or update the existing one if a previous run already
+ * left one identified by the provided bot marker.
+ *
+ * @param { number } pullRequestNumber
+ * @param { string } body
+ * @param { string } botMarker
+ * @returns { Promise<number> } the id of the comment it wrote
+ */
+export async function postOrUpdateComment(pullRequestNumber, body, botMarker) {
+	const { octokit, owner, repo } = initGithub();
+
+	const existing = await findCommentByMarker(pullRequestNumber, botMarker);
+
+	if (existing) {
+		await updateCommentById(existing.id, body);
+		return existing.id;
+	}
+
+	const created = await octokit.rest.issues.createComment({
+		owner,
+		repo,
+		issue_number: pullRequestNumber,
+		body,
+	});
+
+	return created.data.id;
+}
+
+/**
+ * Request review from the given GitHub teams on a PR.
+ *
+ * Team slugs are the part after the org, e.g. `catalysts` for
+ * `@n8n-io/catalysts`. Re-requesting an already-requested team is a no-op on
+ * GitHub's side, so this is safe to call on every PR update.
+ *
+ * @param { number } pullRequestNumber
+ * @param { string[] } teamSlugs
+ */
+export async function requestTeamReviewers(pullRequestNumber, teamSlugs) {
+	if (teamSlugs.length === 0) return;
+
+	const { octokit, owner, repo } = initGithub();
+
+	await octokit.rest.pulls.requestReviewers({
+		owner,
+		repo,
+		pull_number: pullRequestNumber,
+		team_reviewers: teamSlugs,
+	});
+}
+
+/**
+ * Add a label to a PR (issue). Adding a label that is already present is a
+ * no-op on GitHub's side.
+ *
+ * @param { number } pullRequestNumber
+ * @param { string } label
+ */
+export async function addLabel(pullRequestNumber, label) {
+	const { octokit, owner, repo } = initGithub();
+
+	await octokit.rest.issues.addLabels({
+		owner,
+		repo,
+		issue_number: pullRequestNumber,
+		labels: [label],
+	});
+}
+
+/**
+ * Remove a label from a PR (issue). Removing a label that is not present
+ * returns 404 from GitHub; that case is swallowed so the call is idempotent.
+ *
+ * @param { number } pullRequestNumber
+ * @param { string } label
+ */
+export async function removeLabel(pullRequestNumber, label) {
+	const { octokit, owner, repo } = initGithub();
+
+	try {
+		await octokit.rest.issues.removeLabel({
+			owner,
+			repo,
+			issue_number: pullRequestNumber,
+			name: label,
+		});
+	} catch (ex) {
+		if (ex?.status === 404) return;
+		throw ex;
+	}
 }
 
 /**

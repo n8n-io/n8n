@@ -1,9 +1,10 @@
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { Config, Env } from '../decorators';
+import { positiveIntSchema } from '../schemas';
 
 /** Schema for sample rates (0.0 to 1.0). */
-export const sampleRateSchema = z.number({ coerce: true }).min(0).max(1);
+export const sampleRateSchema = z.coerce.number().min(0).max(1);
 
 @Config
 export class SentryConfig {
@@ -26,14 +27,44 @@ export class SentryConfig {
 	tracesSampleRate: number = 0;
 
 	/**
-	 * Sample rate for Sentry profiling (0.0 to 1.0).
-	 * This determines whether profiling is enabled and what percentage of
-	 * transactions are profiled.
+	 * Whether to record Sentry profiles. When on, n8n profiles every request that
+	 * Sentry traces, so `N8N_SENTRY_TRACES_SAMPLE_RATE` sets how many requests get
+	 * profiled. Profiling needs `N8N_SENTRY_TRACES_SAMPLE_RATE` above 0.
 	 *
-	 * @default 0 (disabled)
+	 * @default false
 	 */
-	@Env('N8N_SENTRY_PROFILES_SAMPLE_RATE', sampleRateSchema)
-	profilesSampleRate: number = 0;
+	@Env('N8N_SENTRY_PROFILING_ENABLED')
+	profilingEnabled: boolean = false;
+
+	/**
+	 * Spans (`db`, `http.client`) shorter than this and not errored are dropped
+	 * before being sent to Sentry, to cut auto-instrumentation trace volume
+	 * while keeping slow/failed operations. In milliseconds.
+	 *
+	 * @default 1000
+	 */
+	@Env('N8N_SENTRY_TRACES_SLOW_SPAN_THRESHOLD_MS', z.coerce.number().int().positive())
+	tracesSlowSpanThresholdMs: number = 1000;
+
+	/**
+	 * Sample rate (0.0 to 1.0) for successful production webhook transaction
+	 * traces. These are by far the highest-volume route, so they are sampled
+	 * below the base rate. Errored webhook transactions are always kept.
+	 *
+	 * @default 0.05
+	 */
+	@Env('N8N_SENTRY_WEBHOOK_TRACES_SAMPLE_RATE', sampleRateSchema)
+	webhookTracesSampleRate: number = 0.05;
+
+	/**
+	 * Whether Sentry's native event-loop-block detection is enabled. When on, a
+	 * native watchdog (`@sentry/node-native`) captures the main thread's stack
+	 * whenever the event loop is blocked beyond the threshold below.
+	 *
+	 * @default false
+	 */
+	@Env('N8N_SENTRY_EVENT_LOOP_BLOCK_DETECTION_ENABLED')
+	eventLoopBlockDetectionEnabled: boolean = false;
 
 	/**
 	 * Threshold in milliseconds for event loop block detection.
@@ -42,14 +73,11 @@ export class SentryConfig {
 	 *
 	 * @default 500
 	 */
-	@Env('N8N_SENTRY_EVENT_LOOP_BLOCK_THRESHOLD', z.number({ coerce: true }).int().positive())
+	@Env('N8N_SENTRY_EVENT_LOOP_BLOCK_THRESHOLD', positiveIntSchema)
 	eventLoopBlockThreshold: number = 500;
 
 	/** Leaky-bucket cap on event loop block events reported per hour per instance. @default 5 */
-	@Env(
-		'N8N_SENTRY_EVENT_LOOP_BLOCK_MAX_EVENTS_PER_HOUR',
-		z.number({ coerce: true }).int().positive(),
-	)
+	@Env('N8N_SENTRY_EVENT_LOOP_BLOCK_MAX_EVENTS_PER_HOUR', positiveIntSchema)
 	eventLoopBlockMaxEventsPerHour: number = 5;
 
 	/**

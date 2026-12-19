@@ -5,15 +5,14 @@ import { Container } from '@n8n/di';
 @BackendModule({ name: 'external-secrets', licenseFlag: 'feat:externalSecrets' })
 export class ExternalSecretsModule implements ModuleInterface {
 	async init() {
-		await import('./external-secrets.controller.ee');
-		await import('./external-secrets-settings.controller.ee');
+		await import('./external-secrets.controller.ee.js');
 
-		await import('./secrets-providers-types.controller.ee');
-		await import('./secrets-providers-connections.controller.ee');
-		await import('./secrets-providers-completions.controller.ee');
-		await import('./secrets-providers-project.controller.ee');
+		await import('./secrets-providers-types.controller.ee.js');
+		await import('./secrets-providers-connections.controller.ee.js');
+		await import('./secrets-providers-completions.controller.ee.js');
+		await import('./secrets-providers-project.controller.ee.js');
 
-		const { ExternalSecretsManager } = await import('./external-secrets-manager.ee');
+		const { ExternalSecretsManager } = await import('./external-secrets-manager.ee.js');
 		const { ExternalSecretsProxy } = await import('n8n-core');
 
 		const externalSecretsManager = Container.get(ExternalSecretsManager);
@@ -23,28 +22,25 @@ export class ExternalSecretsModule implements ModuleInterface {
 		externalSecretsProxy.setManager(externalSecretsManager);
 	}
 
-	async settings() {
-		const { ExternalSecretsConfig } = await import('./external-secrets.config');
-		const config = Container.get(ExternalSecretsConfig);
+	async systemTasks() {
+		const { ExternalSecretsRefreshTask } = await import('./external-secrets-refresh.task.js');
+		return [ExternalSecretsRefreshTask];
+	}
 
-		const { ExternalSecretsSettingsService } = await import(
-			'./external-secrets-settings.service.ee'
-		);
-		const settingsService = Container.get(ExternalSecretsSettingsService);
+	async settings() {
+		const { ExternalSecretsConfig } = await import('./external-secrets.config.js');
+		const config = Container.get(ExternalSecretsConfig);
 
 		return {
 			multipleConnections: config.externalSecretsMultipleConnections,
 			forProjects: config.externalSecretsForProjects,
 			roleBasedAccess: config.externalSecretsRoleBasedAccess,
-			systemRolesEnabled: config.externalSecretsRoleBasedAccess
-				? await settingsService.isSystemRolesEnabled()
-				: false,
 		};
 	}
 
 	@OnShutdown()
 	async shutdown() {
-		const { ExternalSecretsManager } = await import('./external-secrets-manager.ee');
+		const { ExternalSecretsManager } = await import('./external-secrets-manager.ee.js');
 
 		Container.get(ExternalSecretsManager).shutdown();
 	}

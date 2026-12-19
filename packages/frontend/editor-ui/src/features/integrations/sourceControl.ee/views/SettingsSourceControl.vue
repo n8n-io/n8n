@@ -4,28 +4,36 @@ import { useDocumentTitle } from '@/app/composables/useDocumentTitle';
 import { useLoadingService } from '@/app/composables/useLoadingService';
 import { useMessage } from '@/app/composables/useMessage';
 import { usePageRedirectionHelper } from '@/app/composables/usePageRedirectionHelper';
-import { useToast } from '@/app/composables/useToast';
+import { useToast } from '@n8n/composables/useToast';
 import { MODAL_CONFIRM } from '@/app/constants';
+import { useEnvironmentsVersionSwitch } from '@/features/shared/promotions/useEnvironmentsVersionSwitch';
+import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
+import { ENVIRONMENTS_UPGRADE_DOCS_URL } from '@n8n/frontend-module-promotions';
 import { useSourceControlStore } from '../sourceControl.store';
+import {
+	SOURCE_CONTROL_HTTPS_REPO_URL_REGEX,
+	SOURCE_CONTROL_SSH_REPO_URL_REGEX,
+} from '../sourceControl.constants';
 import type { SshKeyTypes, SourceControlPreferences } from '../sourceControl.types';
 import type { TupleToUnion } from '@/app/utils/typeHelpers';
-import type { Rule, RuleGroup } from '@n8n/design-system/types';
+import type { Rule, RuleGroup } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { Validatable } from '@n8n/design-system';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { I18nT } from 'vue-i18n';
 
 import {
-	N8nActionBox,
+	N8nEmptyState,
 	N8nButton,
 	N8nCallout,
 	N8nCheckbox,
-	N8nColorPicker,
+	N8nExternalLink,
 	N8nFormInput,
-	N8nHeading,
 	N8nNotice,
+	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
+import { N8nColorPicker } from '@n8n/design-system/legacy';
 const locale = useI18n();
 const sourceControlStore = useSourceControlStore();
 const pageRedirectionHelper = usePageRedirectionHelper();
@@ -33,7 +41,17 @@ const toast = useToast();
 const message = useMessage();
 const documentTitle = useDocumentTitle();
 const loadingService = useLoadingService();
+const { isAvailable: isPromotionsAvailable } = usePromotionsEnabled();
+const { busy: switchBusy, switchTo: switchEnvironmentsVersion } = useEnvironmentsVersionSwitch();
+const title = computed(() =>
+	locale.baseText(
+		isPromotionsAvailable.value
+			? 'settings.sourceControl.title.classic'
+			: 'settings.sourceControl.title',
+	),
+);
 
+const isInitializing = ref(true);
 const isConnected = ref(false);
 const connectionType = ref<'ssh' | 'https'>('ssh');
 const httpsUsername = ref('');
@@ -150,9 +168,17 @@ const initialize = async () => {
 };
 
 onMounted(async () => {
-	documentTitle.set(locale.baseText('settings.sourceControl.title'));
-	if (!sourceControlStore.isEnterpriseSourceControlEnabled) return;
-	await initialize();
+	documentTitle.set(title.value);
+	if (!sourceControlStore.isEnterpriseSourceControlEnabled) {
+		isInitializing.value = false;
+		return;
+	}
+
+	try {
+		await initialize();
+	} finally {
+		isInitializing.value = false;
+	}
 });
 
 const formValidationStatus = reactive<Record<string, boolean>>({
@@ -173,8 +199,7 @@ const repoUrlValidationRules = computed<Array<Rule | RuleGroup>>(() => {
 		baseRules.push({
 			name: 'MATCH_REGEX',
 			config: {
-				regex:
-					/^(?:git@|ssh:\/\/git@|[\w.-]+@)(?:[\w.-]+|\[[0-9a-fA-F:]+])(?::\d+)?[:\/][\w\-~.]+(?:\/[\w\-~.]+)*(?:\.git)?(?:\/.*)?$/,
+				regex: SOURCE_CONTROL_SSH_REPO_URL_REGEX,
 				message: locale.baseText('settings.sourceControl.repoUrlInvalid'),
 			},
 		});
@@ -182,7 +207,7 @@ const repoUrlValidationRules = computed<Array<Rule | RuleGroup>>(() => {
 		baseRules.push({
 			name: 'MATCH_REGEX',
 			config: {
-				regex: /^https:\/\/.+$/,
+				regex: SOURCE_CONTROL_HTTPS_REPO_URL_REGEX,
 				message: locale.baseText('settings.sourceControl.enterValidHttpsUrl'),
 			},
 		});
@@ -264,25 +289,45 @@ watch(connectionType, () => {
 
 <template>
 	<div>
-		<N8nHeading size="2xlarge" tag="h1">{{
-			locale.baseText('settings.sourceControl.title')
-		}}</N8nHeading>
+		<N8nText step="2xl" tag="h1">{{ title }}</N8nText>
 		<div
 			v-if="sourceControlStore.isEnterpriseSourceControlEnabled"
 			data-test-id="source-control-content-licensed"
 		>
-			<N8nCallout theme="secondary" icon="info" class="mt-2xl mb-l">
-				<I18nT keypath="settings.sourceControl.description" tag="span" scope="global">
+			<N8nCallout v-if="isPromotionsAvailable" theme="info" iconless class="mt-l">
+				<I18nT keypath="settings.sourceControl.switch.callout" tag="span" scope="global">
 					<template #link>
-						<a :href="locale.baseText('settings.sourceControl.docs.url')" target="_blank">
-							{{ locale.baseText('settings.sourceControl.description.link') }}
-						</a>
+						<N8nExternalLink inline size="small" :href="ENVIRONMENTS_UPGRADE_DOCS_URL">{{
+							locale.baseText('settings.sourceControl.switch.link')
+						}}</N8nExternalLink>
 					</template>
 				</I18nT>
+				<template #trailingContent>
+					<N8nButton
+						variant="outline"
+						size="small"
+						:label="locale.baseText('settings.sourceControl.switch.button')"
+						:loading="switchBusy"
+						data-test-id="source-control-switch-to-v2"
+						@click="switchEnvironmentsVersion('v2')"
+					/>
+				</template>
 			</N8nCallout>
-			<N8nHeading size="xlarge" tag="h2" class="mb-s">{{
+			<N8nText tag="p" size="small" color="text-base" class="mt-l mb-l">
+				<I18nT keypath="settings.sourceControl.description" tag="span" scope="global">
+					<template #link>
+						<N8nExternalLink
+							inline
+							size="small"
+							:href="locale.baseText('settings.sourceControl.docs.url')"
+							>{{ locale.baseText('settings.sourceControl.description.link') }}</N8nExternalLink
+						>
+					</template>
+				</I18nT>
+			</N8nText>
+			<N8nText step="xl" tag="h2" class="mb-s">{{
 				locale.baseText('settings.sourceControl.gitConfig')
-			}}</N8nHeading>
+			}}</N8nText>
 
 			<div v-if="!isConnected" :class="$style.group">
 				<label for="connectionType">{{
@@ -317,7 +362,7 @@ watch(connectionType, () => {
 						name="repoUrl"
 						validate-on-blur
 						:validation-rules="repoUrlValidationRules"
-						:disabled="isConnected"
+						:disabled="isInitializing || isConnected"
 						:placeholder="
 							connectionType === 'ssh'
 								? locale.baseText('settings.sourceControl.sshRepoUrlPlaceholder')
@@ -326,7 +371,7 @@ watch(connectionType, () => {
 						@validate="(value: boolean) => onValidate('repoUrl', value)"
 					/>
 					<N8nButton
-						variant="subtle"
+						variant="outline"
 						v-if="isConnected"
 						:class="$style.disconnectButton"
 						size="large"
@@ -413,6 +458,7 @@ watch(connectionType, () => {
 						:validation-rules="keyGeneratorTypeValidationRules"
 						:options="sourceControlStore.sshKeyTypesWithLabel"
 						:model-value="sourceControlStore.preferences.keyGeneratorType"
+						:disabled="isInitializing"
 						@validate="(value: boolean) => onValidate('keyGeneratorType', value)"
 						@update:model-value="onSelectSshKeyType"
 					/>
@@ -424,11 +470,12 @@ watch(connectionType, () => {
 						:copy-button-text="locale.baseText('generic.clickToCopy')"
 					/>
 					<N8nButton
-						variant="subtle"
+						variant="outline"
 						v-if="!isConnected"
 						size="large"
 						icon="refresh-cw"
 						data-test-id="source-control-refresh-ssh-key-button"
+						:disabled="isInitializing"
 						@click="refreshSshKey"
 					>
 						{{ locale.baseText('settings.sourceControl.refreshSshKey') }}
@@ -449,7 +496,7 @@ watch(connectionType, () => {
 			<N8nButton
 				v-if="!isConnected"
 				size="large"
-				:disabled="!validForConnection"
+				:disabled="isInitializing || !validForConnection"
 				:class="$style.connect"
 				data-test-id="source-control-connect-button"
 				@click="onConnect"
@@ -459,9 +506,9 @@ watch(connectionType, () => {
 			<div v-if="isConnected" data-test-id="source-control-connected-content">
 				<div :class="$style.group">
 					<hr />
-					<N8nHeading size="xlarge" tag="h2" class="mb-s">{{
+					<N8nText step="xl" tag="h2" class="mb-s">{{
 						locale.baseText('settings.sourceControl.instanceSettings')
-					}}</N8nHeading>
+					}}</N8nText>
 					<label>{{ locale.baseText('settings.sourceControl.branches') }}</label>
 					<div :class="$style.branchSelection">
 						<N8nFormInput
@@ -485,7 +532,7 @@ watch(connectionType, () => {
 								</span>
 							</template>
 							<N8nButton
-								variant="subtle"
+								variant="outline"
 								iconOnly
 								size="xlarge"
 								icon="refresh-cw"
@@ -527,7 +574,7 @@ watch(connectionType, () => {
 				</div>
 			</div>
 		</div>
-		<N8nActionBox
+		<N8nEmptyState
 			v-else
 			data-test-id="source-control-content-unlicensed"
 			:class="$style.actionBox"
@@ -544,7 +591,7 @@ watch(connectionType, () => {
 					{{ locale.baseText('settings.sourceControl.actionBox.description.link') }}
 				</a>
 			</template>
-		</N8nActionBox>
+		</N8nEmptyState>
 	</div>
 </template>
 

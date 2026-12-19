@@ -1,12 +1,14 @@
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { LangChainTracer } from '@langchain/core/tracers/tracer_langchain';
 import { MemorySaver } from '@langchain/langgraph';
+import { Tournament } from '@n8n/tournament';
 import fs from 'fs';
 import { Client } from 'langsmith/client';
-import type { INodeTypeDescription } from 'n8n-workflow';
+import { Expression, type INodeTypeDescription } from 'n8n-workflow';
 import path from 'path';
 
 import { DEFAULT_MODEL, getApiKeyEnvVar, MODEL_FACTORIES, type ModelId } from '@/llm-config';
+import { createPassthroughSsrfGuard } from '@/tools/utils/ssrf-guard';
 import type { BuilderFeatureFlags } from '@/workflow-builder-agent';
 import { WorkflowBuilderAgent } from '@/workflow-builder-agent';
 
@@ -219,17 +221,6 @@ export function findRepoRoot(startDir: string): string | undefined {
 }
 
 /**
- * Resolve the path to packages/nodes-base/nodes/ for __schema__ resolution.
- * Returns undefined if the path doesn't exist (e.g. running outside the monorepo).
- */
-export function resolveNodesBasePath(): string | undefined {
-	const repoRoot = findRepoRoot(__dirname);
-	if (!repoRoot) return undefined;
-	const p = path.join(repoRoot, 'packages', 'nodes-base', 'nodes');
-	return fs.existsSync(p) ? p : undefined;
-}
-
-/**
  * Sets up the test environment with LLM, nodes, and tracing
  * @param stageModels - Per-stage model configuration (optional, uses default model if not provided)
  * @param logger - Optional logger for trace filter output
@@ -239,6 +230,9 @@ export async function setupTestEnvironment(
 	stageModels?: StageModels,
 	logger?: EvalLogger,
 ): Promise<TestEnvironment> {
+	// The connection checks resolve dynamic inputs and outputs with the legacy evaluator.
+	Expression.registerLegacyEvaluator(Tournament);
+
 	const parsedNodeTypes = loadNodesFromFile();
 
 	// Use provided stage models or default configuration
@@ -295,6 +289,7 @@ export function createAgent(options: CreateAgentOptions): WorkflowBuilderAgent {
 			featureFlags: featureFlags ?? {},
 			experimentName,
 		},
+		ssrf: createPassthroughSsrfGuard(),
 	});
 }
 

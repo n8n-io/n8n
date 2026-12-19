@@ -12,11 +12,12 @@ import {
 	AI_CATEGORY_TOOLS,
 	AI_CATEGORY_VECTOR_STORES,
 	AI_CODE_TOOL_LANGCHAIN_NODE_TYPE,
+	AI_EVALUATION,
 	AI_NODE_CREATOR_VIEW,
 	AI_OTHERS_NODE_CREATOR_VIEW,
 	AI_SUBCATEGORY,
-	AI_TRANSFORM_NODE_TYPE,
 	AI_UNCATEGORIZED_CATEGORY,
+	ADD_EMPTY_GROUP_NODE_CREATOR_ITEM,
 	AI_WORKFLOW_TOOL_LANGCHAIN_NODE_TYPE,
 	CHAT_TRIGGER_NODE_TYPE,
 	CODE_NODE_TYPE,
@@ -45,6 +46,7 @@ import {
 	MANUAL_TRIGGER_NODE_TYPE,
 	MARKDOWN_NODE_TYPE,
 	MERGE_NODE_TYPE,
+	MESSAGE_AN_AGENT_NODE_TYPE,
 	OTHER_TRIGGER_NODES_SUBCATEGORY,
 	REGULAR_NODE_CREATOR_VIEW,
 	REMOVE_DUPLICATES_NODE_TYPE,
@@ -61,17 +63,24 @@ import {
 	XML_NODE_TYPE,
 } from '@/app/constants';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import type { NodeIconSource } from '@/app/utils/nodeIcon';
 import { useEvaluationStore } from '@/features/ai/evaluation.ee/evaluation.store';
 import { useTemplatesStore } from '@/features/workflows/templates/templates.store';
-import type { SimplifiedNodeType } from '@/Interface';
+import type {
+	CommandCreateElement,
+	NodeFilterType,
+	SectionCreateElement,
+	SimplifiedNodeType,
+	ViewCreateElement,
+} from '@/Interface';
 import type { BaseTextKey } from '@n8n/i18n';
 import { useI18n } from '@n8n/i18n';
+import { useTriggerPickerScheduleFirstStore } from '@/experiments/triggerPickerScheduleFirst/stores/triggerPickerScheduleFirst.store'; // Experiment cleanup (P-GROX-1969 trigger picker schedule first)
 import camelCase from 'lodash/camelCase';
 import type { INodeTypeDescription, NodeConnectionType, Themed } from 'n8n-workflow';
 import { EVALUATION_TRIGGER_NODE_TYPE, isHitlToolType, NodeConnectionTypes } from 'n8n-workflow';
-import { getAiTemplatesCallout } from '../nodeCreator.utils';
+import { getAiTemplatesCallout, getSendAndWaitNodes } from '../nodeCreator.utils';
 
 export interface NodeViewItemSection {
 	key: string;
@@ -100,7 +109,8 @@ export interface NodeViewItem {
 		displayName?: string;
 		tag?: {
 			type?: string;
-			text: string;
+			text?: string;
+			preview?: boolean;
 		};
 		forceIncludeNodes?: string[];
 		iconData?: { type: 'file'; fileBuffer: string } | { type: 'icon'; icon: string };
@@ -108,12 +118,22 @@ export interface NodeViewItem {
 	category?: string | string[];
 }
 
+export type NodeViewElement = NodeViewItem | SectionCreateElement;
+
+export function isNodeViewItem(item: NodeViewElement): item is NodeViewItem {
+	return 'properties' in item;
+}
+
+export function isNodeViewSection(item: NodeViewElement): item is SectionCreateElement {
+	return item.type === 'section' && 'children' in item;
+}
+
 export interface NodeView {
-	value: string;
+	value: NodeFilterType;
 	title: string;
 	info?: string;
 	subtitle?: string;
-	items: NodeViewItem[];
+	items: NodeViewElement[];
 	nodeIcon?: NodeIconSource;
 }
 
@@ -160,9 +180,9 @@ function getEvaluationNode(
 			...evaluationNode,
 			properties: {
 				...evaluationNode.properties,
+				iconColor: 'neutral',
 				defaults: {
 					name: 'Evaluation',
-					color: '#c3c9d5',
 				},
 			},
 		},
@@ -172,27 +192,35 @@ function getEvaluationNode(
 export function AIView(_nodes: SimplifiedNodeType[]): NodeView {
 	const i18n = useI18n();
 	const nodeTypesStore = useNodeTypesStore();
+	const settingsStore = useSettingsStore();
 	const templatesStore = useTemplatesStore();
 	const evaluationStore = useEvaluationStore();
 	const isEvaluationEnabled = evaluationStore.isEvaluationEnabled;
 
 	const evaluationNode = getEvaluationNode(nodeTypesStore, isEvaluationEnabled);
 
-	const chainNodes = getAiNodesBySubcategory(nodeTypesStore.allLatestNodeTypes, AI_CATEGORY_CHAINS);
-	const agentNodes = getAiNodesBySubcategory(nodeTypesStore.allLatestNodeTypes, AI_CATEGORY_AGENTS);
+	const aiNodeTypes = nodeTypesStore.allLatestNodeTypes.filter(
+		(node) => !nodeTypesStore.isNodeTypeModuleDisabled(node.name),
+	);
+	const chainNodes = getAiNodesBySubcategory(aiNodeTypes, AI_CATEGORY_CHAINS);
+	// Message an Agent leads the agents list
+	const agentNodes = getAiNodesBySubcategory(aiNodeTypes, AI_CATEGORY_AGENTS).sort(
+		(a, b) =>
+			Number(b.key === MESSAGE_AN_AGENT_NODE_TYPE) - Number(a.key === MESSAGE_AN_AGENT_NODE_TYPE),
+	);
 
-	const websiteCategoryURLParams = templatesStore.websiteTemplateRepositoryParameters;
-	websiteCategoryURLParams.append('utm_user_role', 'AdvancedAI');
+	const websiteCategoryURLParams = new URLSearchParams(
+		templatesStore.websiteTemplateRepositoryParameters,
+	);
+	websiteCategoryURLParams.set('utm_user_role', 'AdvancedAI');
 	const aiTemplatesURL = templatesStore.constructTemplateRepositoryURL(
 		websiteCategoryURLParams,
 		TEMPLATE_CATEGORY_AI,
 	);
 
-	const askAiEnabled = useSettingsStore().isAskAiEnabled;
-	const aiTransformNode = nodeTypesStore.getNodeType(AI_TRANSFORM_NODE_TYPE);
-	const transformNode = askAiEnabled && aiTransformNode ? [getNodeView(aiTransformNode)] : [];
-
-	const callouts: NodeViewItem[] = [getAiTemplatesCallout(aiTemplatesURL)];
+	const callouts: NodeViewItem[] = settingsStore.isCanvasOnly
+		? []
+		: [getAiTemplatesCallout(aiTemplatesURL)];
 
 	return {
 		value: AI_NODE_CREATOR_VIEW,
@@ -202,7 +230,6 @@ export function AIView(_nodes: SimplifiedNodeType[]): NodeView {
 			...callouts,
 			...agentNodes,
 			...chainNodes,
-			...transformNode,
 			...evaluationNode,
 			{
 				key: AI_OTHERS_NODE_CREATOR_VIEW,
@@ -356,7 +383,19 @@ export function AINodesView(_nodes: SimplifiedNodeType[]): NodeView {
 	};
 }
 
-export function TriggerView() {
+function getAddEmptyGroupCommand(i18n: ReturnType<typeof useI18n>): CommandCreateElement {
+	return {
+		key: ADD_EMPTY_GROUP_NODE_CREATOR_ITEM,
+		type: 'command',
+		properties: {
+			title: i18n.baseText('nodeCreator.triggerHelperPanel.addGroup'),
+			icon: 'group',
+			description: i18n.baseText('nodeCreator.triggerHelperPanel.addGroupDescription'),
+		},
+	};
+}
+
+export function TriggerView(_nodes: SimplifiedNodeType[] = []) {
 	const i18n = useI18n();
 	const evaluationStore = useEvaluationStore();
 	const isEvaluationEnabled = evaluationStore.isEvaluationEnabled;
@@ -372,9 +411,9 @@ export function TriggerView() {
 					displayName: 'When running evaluation',
 					description: 'Run a dataset through your workflow to test performance',
 					icon: 'fa:check-double',
+					iconColor: 'neutral',
 					defaults: {
 						name: 'Evaluation',
-						color: '#c3c9d5',
 					},
 				},
 			}
@@ -394,7 +433,7 @@ export function TriggerView() {
 					name: MANUAL_TRIGGER_NODE_TYPE,
 					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.manualTriggerDisplayName'),
 					description: i18n.baseText('nodeCreator.triggerHelperPanel.manualTriggerDescription'),
-					icon: 'fa:mouse-pointer',
+					icon: 'node:manual-trigger',
 				},
 			},
 			{
@@ -415,7 +454,7 @@ export function TriggerView() {
 					name: SCHEDULE_TRIGGER_NODE_TYPE,
 					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.scheduleTriggerDisplayName'),
 					description: i18n.baseText('nodeCreator.triggerHelperPanel.scheduleTriggerDescription'),
-					icon: 'fa:clock',
+					icon: 'node:schedule-trigger',
 				},
 			},
 			{
@@ -451,7 +490,7 @@ export function TriggerView() {
 					name: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
 					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.workflowTriggerDisplayName'),
 					description: i18n.baseText('nodeCreator.triggerHelperPanel.workflowTriggerDescription'),
-					icon: 'fa:sign-out-alt',
+					icon: 'node:sub-workflow-trigger',
 				},
 			},
 			{
@@ -463,7 +502,7 @@ export function TriggerView() {
 					name: CHAT_TRIGGER_NODE_TYPE,
 					displayName: i18n.baseText('nodeCreator.triggerHelperPanel.chatTriggerDisplayName'),
 					description: i18n.baseText('nodeCreator.triggerHelperPanel.chatTriggerDescription'),
-					icon: 'fa:comments',
+					icon: 'node:chat-trigger',
 				},
 			},
 			...(evaluationTriggerNode ? [evaluationTriggerNode] : []),
@@ -476,8 +515,19 @@ export function TriggerView() {
 					icon: 'folder-open',
 				},
 			},
+			getAddEmptyGroupCommand(i18n),
 		],
 	};
+
+	// Experiment cleanup (P-GROX-1969 trigger picker schedule first)
+	// Treatment: "On a schedule" first, "On app event" second and "Trigger manually" third. The
+	// other triggers keep their order. Removal: drop this block.
+	if (useTriggerPickerScheduleFirstStore().isTreatment) {
+		const firstKeys = [SCHEDULE_TRIGGER_NODE_TYPE, DEFAULT_SUBCATEGORY, MANUAL_TRIGGER_NODE_TYPE];
+		const firstItems = firstKeys.flatMap((key) => view.items.filter((item) => item.key === key));
+		view.items = [...firstItems, ...view.items.filter((item) => !firstKeys.includes(item.key))];
+	}
+	// EOF Experiment cleanup
 
 	return view;
 }
@@ -490,14 +540,7 @@ export function RegularView(nodes: SimplifiedNodeType[]) {
 		CODE_NODE_TYPE,
 		DATA_TABLE_NODE_TYPE,
 		DATETIME_NODE_TYPE,
-		AI_TRANSFORM_NODE_TYPE,
 	];
-
-	const getSendAndWaitNodes = (nodes: SimplifiedNodeType[]) => {
-		return (nodes ?? [])
-			.filter((node) => node.codex?.categories?.includes(HUMAN_IN_THE_LOOP_CATEGORY))
-			.map((node) => node.name);
-	};
 
 	const view: NodeView = {
 		value: REGULAR_NODE_CREATOR_VIEW,
@@ -518,7 +561,7 @@ export function RegularView(nodes: SimplifiedNodeType[]) {
 				category: CORE_NODES_CATEGORY,
 				properties: {
 					title: TRANSFORM_DATA_SUBCATEGORY,
-					icon: 'pen',
+					icon: 'pencil',
 					sections: [
 						{
 							key: 'popular',
@@ -563,7 +606,7 @@ export function RegularView(nodes: SimplifiedNodeType[]) {
 				category: CORE_NODES_CATEGORY,
 				properties: {
 					title: FLOWS_CONTROL_SUBCATEGORY,
-					icon: 'git-branch',
+					icon: 'flow',
 					sections: [
 						{
 							key: 'popular',
@@ -579,7 +622,7 @@ export function RegularView(nodes: SimplifiedNodeType[]) {
 				category: CORE_NODES_CATEGORY,
 				properties: {
 					title: HELPERS_SUBCATEGORY,
-					icon: 'toolbox',
+					icon: 'briefcase',
 					sections: [
 						{
 							key: 'popular',
@@ -605,7 +648,7 @@ export function RegularView(nodes: SimplifiedNodeType[]) {
 				category: HUMAN_IN_THE_LOOP_CATEGORY,
 				properties: {
 					title: HITL_SUBCATEGORY,
-					icon: 'badge-check',
+					icon: 'user',
 					sections: [
 						{
 							key: 'sendAndWait',
@@ -618,28 +661,37 @@ export function RegularView(nodes: SimplifiedNodeType[]) {
 		],
 	};
 
-	const hasAINodes = (nodes ?? []).some((node) => node.codex?.categories?.includes(AI_SUBCATEGORY));
-	if (hasAINodes)
-		view.items.unshift({
-			key: AI_NODE_CREATOR_VIEW,
-			type: 'view',
-			properties: {
-				title: i18n.baseText('nodeCreator.aiPanel.langchainAiNodes'),
-				icon: 'robot',
-				description: i18n.baseText('nodeCreator.aiPanel.nodesForAi'),
-				borderless: true,
-			},
-		} as NodeViewItem);
-
-	view.items.push({
-		key: TRIGGER_NODE_CREATOR_VIEW,
+	view.items.unshift({
+		key: AI_NODE_CREATOR_VIEW,
 		type: 'view',
 		properties: {
-			title: i18n.baseText('nodeCreator.triggerHelperPanel.addAnotherTrigger'),
-			icon: 'bolt-filled',
-			description: i18n.baseText('nodeCreator.triggerHelperPanel.addAnotherTriggerDescription'),
+			title: i18n.baseText('nodeCreator.aiPanel.langchainAiNodes'),
+			icon: 'robot',
+			description: i18n.baseText('nodeCreator.aiPanel.nodesForAi'),
+			borderless: true,
 		},
+	} as NodeViewItem);
+
+	view.items.push({
+		type: 'section',
+		key: 'additional-workflow-elements',
+		title: '',
+		children: [
+			{
+				uuid: 'additional-workflow-elements-trigger',
+				key: TRIGGER_NODE_CREATOR_VIEW,
+				type: 'view',
+				properties: {
+					title: i18n.baseText('nodeCreator.triggerHelperPanel.addAnotherTrigger'),
+					icon: 'zap',
+					description: i18n.baseText('nodeCreator.triggerHelperPanel.addAnotherTriggerDescription'),
+				},
+			} satisfies ViewCreateElement,
+		],
+		hideHeader: true,
 	});
+
+	view.items.push(getAddEmptyGroupCommand(i18n));
 
 	return view;
 }
@@ -662,4 +714,19 @@ export function HitlToolView(nodes: SimplifiedNodeType[]): NodeView {
 			name: 'badge-check',
 		},
 	};
+}
+
+export const NODE_CREATOR_VIEWS: Record<NodeFilterType, (nodes: SimplifiedNodeType[]) => NodeView> =
+	{
+		[TRIGGER_NODE_CREATOR_VIEW]: TriggerView,
+		[REGULAR_NODE_CREATOR_VIEW]: RegularView,
+		[AI_NODE_CREATOR_VIEW]: AIView,
+		[AI_OTHERS_NODE_CREATOR_VIEW]: AINodesView,
+		[AI_UNCATEGORIZED_CATEGORY]: AINodesView,
+		[AI_EVALUATION]: AINodesView,
+		[HUMAN_IN_THE_LOOP_CATEGORY]: HitlToolView,
+	};
+
+export function isNodeCreatorView(key: string): key is NodeFilterType {
+	return Object.hasOwn(NODE_CREATOR_VIEWS, key);
 }

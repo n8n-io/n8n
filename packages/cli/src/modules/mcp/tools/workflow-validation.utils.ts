@@ -1,4 +1,6 @@
-import type { User } from '@n8n/db';
+import { UrlService } from '@n8n/backend-services';
+import type { PublishHistoryScope, User } from '@n8n/db';
+import { Container } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
 
 import type { WorkflowFinderService } from '@/workflows/workflow-finder.service';
@@ -26,11 +28,13 @@ export function getSdkReferenceHint(
 		(error.name === 'WorkflowCodeParseError' || error instanceof SyntaxError);
 	if (!isParseError) return undefined;
 
+	// The default is for the validate tool. It does not make validation a step before
+	// a create: create_workflow_from_code validates the code itself.
 	const afterReference =
 		options.afterReference ??
-		`Rewrite the code using the documented patterns, then call ${CODE_BUILDER_VALIDATE_TOOL.toolName} again before creating or updating a workflow.`;
+		`Rewrite the code using the documented patterns, then call ${CODE_BUILDER_VALIDATE_TOOL.toolName} again.`;
 
-	return `The code failed to parse as n8n Workflow SDK code. This usually means it does not follow the required SDK patterns. Before retrying, call ${MCP_GET_SDK_REFERENCE_TOOL.toolName} to read the Workflow SDK reference. Use workflow(), trigger()/node(), .add()/.to(), expr(), and newCredential() exactly as documented. ${afterReference}`;
+	return `The code failed to parse as n8n Workflow SDK code. If you have not read the Workflow SDK reference in this conversation, call ${MCP_GET_SDK_REFERENCE_TOOL.toolName} first. Use workflow(), trigger()/node(), .add()/.to(), expr(), and newCredential() exactly as documented. ${afterReference}`;
 }
 
 export type FoundWorkflow = NonNullable<
@@ -39,7 +43,49 @@ export type FoundWorkflow = NonNullable<
 
 export type GetMcpWorkflowOptions = {
 	includeActiveVersion?: boolean;
+	includeTags?: boolean;
+	includeParentFolder?: boolean;
+	publishHistory?: PublishHistoryScope;
 };
+
+/** The editor opens the workflow settings modal when the `settings` query parameter is set. */
+function getWorkflowSettingsUrl(workflowId: string): string {
+	const baseUrl = Container.get(UrlService).getInstanceBaseUrl();
+	return `${baseUrl}/workflow/${encodeURIComponent(workflowId)}?settings=true`;
+}
+
+/**
+ * Validates an already-fetched workflow for MCP operations: permission
+ * (present at all), archive, and MCP availability checks.
+ *
+ * @throws WorkflowAccessError with appropriate reason if validation fails
+ */
+export function validateMcpWorkflow<
+	T extends Pick<FoundWorkflow, 'id' | 'isArchived' | 'settings'>,
+>(workflow: T | null | undefined, { allowArchived = false } = {}): T {
+	if (!workflow) {
+		throw new WorkflowAccessError(
+			"Workflow not found or you don't have permission to access it.",
+			'no_permission',
+		);
+	}
+
+	if (workflow.isArchived && !allowArchived) {
+		throw new WorkflowAccessError(
+			`Workflow '${workflow.id}' is archived and cannot be accessed.`,
+			'workflow_archived',
+		);
+	}
+
+	if (!workflow.settings?.availableInMCP) {
+		throw new WorkflowAccessError(
+			`Workflow is not available in MCP. Enable MCP access from the workflow card in the workflows list, or from the workflow settings: ${getWorkflowSettingsUrl(workflow.id)}`,
+			'not_available_in_mcp',
+		);
+	}
+
+	return workflow;
+}
 
 /**
  * Validates and retrieves a workflow for MCP operations.
@@ -54,30 +100,12 @@ export async function getMcpWorkflow(
 	workflowFinderService: WorkflowFinderService,
 	options?: GetMcpWorkflowOptions,
 ): Promise<FoundWorkflow> {
-	const workflow = await workflowFinderService.findWorkflowForUser(workflowId, user, scopes, {
-		includeActiveVersion: options?.includeActiveVersion,
-	});
+	const workflow = await workflowFinderService.findWorkflowForUser(
+		workflowId,
+		user,
+		scopes,
+		options ?? {},
+	);
 
-	if (!workflow) {
-		throw new WorkflowAccessError(
-			"Workflow not found or you don't have permission to access it.",
-			'no_permission',
-		);
-	}
-
-	if (workflow.isArchived) {
-		throw new WorkflowAccessError(
-			`Workflow '${workflowId}' is archived and cannot be accessed.`,
-			'workflow_archived',
-		);
-	}
-
-	if (!workflow.settings?.availableInMCP) {
-		throw new WorkflowAccessError(
-			'Workflow is not available in MCP. Enable MCP access in workflow settings.',
-			'not_available_in_mcp',
-		);
-	}
-
-	return workflow;
+	return validateMcpWorkflow(workflow);
 }

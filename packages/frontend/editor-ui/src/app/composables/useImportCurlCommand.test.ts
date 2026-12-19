@@ -3,10 +3,12 @@ import {
 	toHttpNodeParameters,
 	useImportCurlCommand,
 } from '@/app/composables/useImportCurlCommand';
+import { mapCurlParametersForNode } from '@/app/utils/curlImport.utils';
+import type { CurlToJSONResponse } from '@/Interface';
 
 const showToast = vi.fn();
 
-vi.mock('@/app/composables/useToast', () => ({
+vi.mock('@n8n/composables/useToast', () => ({
 	useToast: () => ({ showToast }),
 }));
 
@@ -38,6 +40,29 @@ describe('useImportCurlCommand', () => {
 			expect(parameters.contentType).toBe('form-urlencoded');
 			expect(parameters.sendHeaders).toBe(false);
 			expect(parameters.sendQuery).toBe(false);
+		});
+
+		test('Should preserve form-urlencoded data when content type includes a charset', () => {
+			const curl = `curl --url 'https://example.com' \\
+  -H 'content-type: application/x-www-form-urlencoded; charset=UTF-8' \\
+  --data-raw 'from=2026-10-30&to=2026-10-30&mode=action'`;
+
+			const parameters = toHttpNodeParameters(curl);
+
+			expect(parameters.contentType).toBe('raw');
+			expect(parameters.rawContentType).toBe('application/x-www-form-urlencoded; charset=UTF-8');
+			expect(parameters.body).toBe('from=2026-10-30&to=2026-10-30&mode=action');
+		});
+
+		test('Should keep repeated keys when form-urlencoded content type includes a charset', () => {
+			const curl = `curl --url 'https://example.com' \\
+  -H 'content-type: application/x-www-form-urlencoded; charset=UTF-8' \\
+  --data-raw 'a=1&a=2&b=x'`;
+
+			const parameters = toHttpNodeParameters(curl);
+
+			expect(parameters.contentType).toBe('raw');
+			expect(parameters.body).toBe('a=1&a=2&b=x');
 		});
 
 		test('Should parse JSON content type correctly', () => {
@@ -478,6 +503,19 @@ describe('useImportCurlCommand', () => {
 			]);
 		});
 
+		test('Should parse cURL command with repeated query parameter names', () => {
+			const curl = "curl 'https://example.com/api?type[]=foo&type[]=bar&type[]=baz&page=0'";
+			const parameters = toHttpNodeParameters(curl);
+			expect(parameters.url).toBe('https://example.com/api');
+			expect(parameters.sendQuery).toBe(true);
+			expect(parameters.queryParameters?.parameters).toEqual([
+				{ name: 'type[]', value: 'foo' },
+				{ name: 'type[]', value: 'bar' },
+				{ name: 'type[]', value: 'baz' },
+				{ name: 'page', value: '0' },
+			]);
+		});
+
 		test('Should parse cURL command with a comma in query parameter value', () => {
 			const curl = 'curl "https://example.com?bla=blu,bli"';
 			const parameters = toHttpNodeParameters(curl);
@@ -571,6 +609,72 @@ describe('useImportCurlCommand', () => {
 		test('Should parse cURL command with no URL', () => {
 			const curl = 'curl -X POST -d "key=value"';
 			expect(() => toHttpNodeParameters(curl)).toThrow('no URL specified!');
+		});
+
+		test('Should wrap integer JSON body values in expressions', () => {
+			const curl =
+				"curl 'http://hostname' -H 'content-type: application/json' --data-raw '{\"size\":100}'";
+			const parameters = toHttpNodeParameters(curl);
+			expect(parameters.contentType).toBe('json');
+			expect(parameters.specifyBody).toBe('keypair');
+			expect(parameters.bodyParameters?.parameters[0]).toEqual({
+				name: 'size',
+				value: '={{ 100 }}',
+			});
+		});
+
+		test('Should wrap boolean JSON body values in expressions', () => {
+			const curl =
+				"curl 'http://hostname' -H 'content-type: application/json' --data-raw '{\"active\":true,\"verified\":false}'";
+			const parameters = toHttpNodeParameters(curl);
+			expect(parameters.contentType).toBe('json');
+			expect(parameters.specifyBody).toBe('keypair');
+			expect(parameters.bodyParameters?.parameters[0]).toEqual({
+				name: 'active',
+				value: '={{ true }}',
+			});
+			expect(parameters.bodyParameters?.parameters[1]).toEqual({
+				name: 'verified',
+				value: '={{ false }}',
+			});
+		});
+
+		test('Should wrap null JSON body values in expressions', () => {
+			const curl =
+				"curl 'http://hostname' -H 'content-type: application/json' --data-raw '{\"name\":null}'";
+			const parameters = toHttpNodeParameters(curl);
+			expect(parameters.contentType).toBe('json');
+			expect(parameters.specifyBody).toBe('keypair');
+			expect(parameters.bodyParameters?.parameters[0]).toEqual({
+				name: 'name',
+				value: '={{ null }}',
+			});
+		});
+
+		test('Should use plain strings and expressions for mixed JSON body values', () => {
+			const curl =
+				'curl \'http://hostname\' -H \'content-type: application/json\' --data-raw \'{"name":"Alice","age":30}\'';
+			const parameters = toHttpNodeParameters(curl);
+			expect(parameters.contentType).toBe('json');
+			expect(parameters.specifyBody).toBe('keypair');
+			expect(parameters.bodyParameters?.parameters[0]).toEqual({ name: 'name', value: 'Alice' });
+			expect(parameters.bodyParameters?.parameters[1]).toEqual({
+				name: 'age',
+				value: '={{ 30 }}',
+			});
+		});
+
+		test('Should use keypair mode with plain strings when all JSON body values are strings', () => {
+			const curl =
+				'curl \'http://hostname\' -H \'content-type: application/json\' --data-raw \'{"login":"user","password":"pass"}\'';
+			const parameters = toHttpNodeParameters(curl);
+			expect(parameters.contentType).toBe('json');
+			expect(parameters.specifyBody).toBe('keypair');
+			expect(parameters.bodyParameters?.parameters[0]).toEqual({ name: 'login', value: 'user' });
+			expect(parameters.bodyParameters?.parameters[1]).toEqual({
+				name: 'password',
+				value: 'pass',
+			});
 		});
 	});
 });
@@ -676,5 +780,65 @@ describe('sanitizeCurlUrlPlaceholders', () => {
 		expect(parameters.contentType).toBe('raw');
 		expect(parameters.rawContentType).toBe('application/json; charset=UTF-8');
 		expect(parameters.body).toEqual('{"userId":"123","active":false,"visited":false}');
+	});
+
+	describe('mapCurlParametersForNode', () => {
+		const curlParams = {
+			'parameters.url': 'https://api.example.com/v1/orders/{order_id}/refunds',
+			'parameters.method': 'POST',
+		} as unknown as CurlToJSONResponse;
+
+		test('splits url into baseUrl and path with preserved placeholders for httpRequestTool v4.6+', () => {
+			expect(
+				mapCurlParametersForNode(curlParams, {
+					type: 'n8n-nodes-base.httpRequestTool',
+					typeVersion: 4.6,
+				}),
+			).toEqual({
+				'parameters.method': 'POST',
+				'parameters.baseUrl': 'https://api.example.com',
+				'parameters.path': '/v1/orders/{order_id}/refunds',
+			});
+		});
+
+		test('preserves spaces inside placeholders and ignores non-HTTP Tool nodes', () => {
+			const exprCurl = {
+				'parameters.url': "https://api.example.com/v1/workflows/{{ $fromAI('workflow_id') }}",
+				'parameters.method': 'GET',
+			} as unknown as CurlToJSONResponse;
+
+			expect(
+				mapCurlParametersForNode(exprCurl, {
+					type: 'n8n-nodes-base.httpRequestTool',
+					typeVersion: 4.6,
+				}),
+			).toEqual({
+				'parameters.method': 'GET',
+				'parameters.baseUrl': 'https://api.example.com',
+				'parameters.path': "/v1/workflows/{{ $fromAI('workflow_id') }}",
+			});
+
+			expect(
+				mapCurlParametersForNode(exprCurl, {
+					type: 'n8n-nodes-base.otherTool',
+					typeVersion: 5,
+				}),
+			).toBe(exprCurl);
+		});
+
+		test('keeps parameters.url unchanged for workflow httpRequest and older tool versions', () => {
+			expect(
+				mapCurlParametersForNode(curlParams, {
+					type: 'n8n-nodes-base.httpRequest',
+					typeVersion: 4.6,
+				}),
+			).toBe(curlParams);
+			expect(
+				mapCurlParametersForNode(curlParams, {
+					type: 'n8n-nodes-base.httpRequestTool',
+					typeVersion: 4.5,
+				}),
+			).toBe(curlParams);
+		});
 	});
 });

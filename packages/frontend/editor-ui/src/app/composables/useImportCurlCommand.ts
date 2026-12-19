@@ -4,7 +4,7 @@ import get from 'lodash/get';
 import { toJsonObject as curlToJson, type JSONOutput } from 'curlconverter';
 
 import { CURL_IMPORT_NODES_PROTOCOLS, CURL_IMPORT_NOT_SUPPORTED_PROTOCOLS } from '@/app/constants';
-import { useToast } from '@/app/composables/useToast';
+import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { importCurlEventBus } from '@/app/event-bus';
 import type { BaseTextKey } from '@n8n/i18n';
@@ -75,6 +75,9 @@ const getContentTypeHeader = (headers: JSONOutput['headers']): string | undefine
 	return get(headers, CONTENT_TYPE_KEY) ?? undefined;
 };
 
+const getMediaType = (headers: JSONOutput['headers']): string | undefined =>
+	getContentTypeHeader(headers)?.split(';', 1)[0]?.trim().toLowerCase();
+
 const isContentType = (headers: JSONOutput['headers'], contentType: ContentTypes): boolean => {
 	return getContentTypeHeader(headers) === contentType;
 };
@@ -119,7 +122,7 @@ const isBinaryRequest = (curlJson: JSONOutput): boolean => {
 
 const toKeyValueArray = ([key, value]: [string, unknown]) => ({
 	name: key,
-	value: value?.toString() ?? '',
+	value: typeof value === 'string' ? value : `={{ ${value} }}`,
 });
 
 const extractHeaders = (headers: JSONOutput['headers'] = {}): HttpNodeHeaders => {
@@ -148,7 +151,9 @@ const extractQueries = (queries: JSONOutput['queries'] = {}): HttpNodeQueries =>
 	return {
 		sendQuery: true,
 		queryParameters: {
-			parameters: Object.entries(queries).map(toKeyValueArray),
+			parameters: Object.entries(queries).flatMap(([key, value]) =>
+				Array.isArray(value) ? value.map((v) => ({ name: key, value: v })) : [{ name: key, value }],
+			),
 		},
 	};
 };
@@ -168,6 +173,24 @@ const jsonBodyToNodeParameters = (body: JSONOutput['data'] = {}): Parameter[] | 
 		});
 	}
 	return keyValueBodyToNodeParameters(body);
+};
+
+const serializeRawBody = (data: JSONOutput['data'], mediaType?: string): string | undefined => {
+	if (!data) return undefined;
+	if (typeof data === 'string') return data;
+
+	if (mediaType === 'application/x-www-form-urlencoded') {
+		// Append each value so repeated keys (`a=1&a=2`) stay as they were.
+		const params = new URLSearchParams();
+		for (const [key, value] of Object.entries(data)) {
+			for (const item of Array.isArray(value) ? value : [value]) {
+				params.append(key, typeof item === 'string' ? item : JSON.stringify(item));
+			}
+		}
+		return params.toString();
+	}
+
+	return JSON.stringify(data);
 };
 
 const multipartToNodeParameters = (
@@ -201,7 +224,7 @@ const lowerCaseContentTypeKey = (obj: JSONOutput['headers']): void => {
 const encodeBasicAuthentication = (username: string, password: string) =>
 	btoa(`${username}:${password}`);
 const jsonHasNestedObjects = (json: { [key: string]: string | number | object }) =>
-	Object.values(json).some((e) => typeof e === 'object');
+	Object.values(json).some((e) => typeof e === 'object' && e !== null);
 
 const mapCookies = (cookies: JSONOutput['cookies']): { cookie: string } | {} => {
 	if (!cookies) return {};
@@ -267,7 +290,14 @@ export const toHttpNodeParameters = (curlCommand: string): HttpNodeParameters =>
 	const url = new URL(curlJson.url);
 	const queries = curlJson.queries ?? {};
 	for (const [key, value] of url.searchParams) {
-		queries[key] = value;
+		const existing = queries[key];
+		if (existing === undefined) {
+			queries[key] = value;
+		} else if (Array.isArray(existing)) {
+			queries[key] = [...existing, value];
+		} else {
+			queries[key] = [existing, value];
+		}
 	}
 
 	url.search = '';
@@ -321,7 +351,8 @@ export const toHttpNodeParameters = (curlCommand: string): HttpNodeParameters =>
 		httpNodeParameters.options.response.response.responseFormat = 'autodetect';
 	}
 
-	const contentType = curlJson?.headers?.[CONTENT_TYPE_KEY] as ContentTypes;
+	const contentTypeHeader = getContentTypeHeader(curlJson.headers);
+	const mediaType = getMediaType(curlJson.headers);
 
 	if (isBinaryRequest(curlJson)) {
 		return Object.assign(httpNodeParameters, {
@@ -330,14 +361,14 @@ export const toHttpNodeParameters = (curlCommand: string): HttpNodeParameters =>
 		});
 	}
 
-	if (contentType && !SUPPORTED_CONTENT_TYPES.includes(contentType)) {
+	if (contentTypeHeader && !SUPPORTED_CONTENT_TYPES.includes(contentTypeHeader as ContentTypes)) {
 		const data = curlJson?.data;
 
 		return Object.assign(httpNodeParameters, {
 			sendBody: true,
 			contentType: 'raw',
-			rawContentType: contentType,
-			body: data ? (typeof data === 'string' ? data : JSON.stringify(data)) : undefined,
+			rawContentType: contentTypeHeader,
+			body: serializeRawBody(data, mediaType),
 		});
 	}
 
@@ -391,12 +422,12 @@ export const toHttpNodeParameters = (curlCommand: string): HttpNodeParameters =>
 	}
 
 	if (!Object.keys(httpNodeParameters.options?.redirect.redirect).length) {
-		// @ts-ignore
+		// @ts-expect-error key is not optional in type
 		delete httpNodeParameters.options.redirect;
 	}
 
 	if (!Object.keys(httpNodeParameters.options.response.response).length) {
-		// @ts-ignore
+		// @ts-expect-error key is not optional in type
 		delete httpNodeParameters.options.response;
 	}
 

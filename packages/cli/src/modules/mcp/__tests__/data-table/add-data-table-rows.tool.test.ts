@@ -1,14 +1,13 @@
-import { createAddDataTableRowsTool } from '../../tools/data-table';
-
-import type { DataTableUserOperations } from '@/modules/data-table/data-table-proxy.service';
+import type { DataTableUserOperations } from '@n8n/backend-module-data-table';
 
 import { createTelemetry, user } from './test-utils';
+import { createAddDataTableRowsTool } from '../../tools/data-table';
 
 const createMocks = (overrides?: { insertedRows?: number; error?: Error }) => {
 	const dataTableOps = {
 		insertRows: overrides?.error
-			? jest.fn().mockRejectedValue(overrides.error)
-			: jest.fn().mockResolvedValue({ insertedRows: overrides?.insertedRows ?? 3 }),
+			? vi.fn().mockRejectedValue(overrides.error)
+			: vi.fn().mockResolvedValue({ insertedRows: overrides?.insertedRows ?? 3 }),
 	} as unknown as DataTableUserOperations;
 
 	const telemetry = createTelemetry();
@@ -75,11 +74,8 @@ describe('add_data_table_rows MCP tool', () => {
 		});
 
 		expect(result.isError).toBe(true);
-		expect(result.structuredContent).toEqual({
-			success: false,
-			insertedCount: 0,
-			error: 'Column mismatch',
-		});
+		expect(result.structuredContent).toBeUndefined();
+		expect(result.content).toEqual([{ type: 'text', text: 'Column mismatch' }]);
 	});
 
 	test('tracks telemetry on success', async () => {

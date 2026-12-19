@@ -1,3 +1,8 @@
+import { Tournament } from '@n8n/tournament';
+import { Expression } from 'n8n-workflow';
+
+Expression.registerLegacyEvaluator(Tournament);
+
 /**
  * Global test setup file.
  *
@@ -5,11 +10,6 @@
  * `Container.get(AiConfig)` at module level don't need to set up their own
  * DI mocks unless they need custom behaviour.
  */
-
-// jest-mock-extended (used by NodeTestHarness) requires `jest` as a global.
-// Vitest does not set this alias automatically.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-(globalThis as any).jest = vi;
 
 vi.mock('@n8n/di', () => ({
 	Container: {

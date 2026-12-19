@@ -1,42 +1,55 @@
 <script setup lang="ts">
-import { reactiveOmit, reactivePick } from '@vueuse/core';
+import { reactivePick } from '@vueuse/core';
 import { Label, Primitive, SwitchRoot, SwitchThumb, useForwardProps } from 'reka-ui';
-import { computed, useAttrs, useId } from 'vue';
+import { computed, useAttrs, useId, useModel } from 'vue';
 
-import type { SwitchProps, SwitchSlots } from './Switch.types';
+import type { SwitchEmits, SwitchProps, SwitchSlots } from './Switch.types';
 
 defineOptions({ inheritAttrs: false });
 
+// The model is declared without `defineModel`, because its types reject a default of `undefined`.
+// With the default `undefined`, Vue does not cast a missing value to `false`,
+// so the switch stays uncontrolled and uses `defaultValue`.
 const props = withDefaults(defineProps<SwitchProps>(), {
 	size: 'small',
+	modelValue: undefined,
 });
+defineEmits<SwitchEmits>();
 const slots = defineSlots<SwitchSlots>();
 const uuid = computed(() => props.id ?? useId());
 
 const rootProps = useForwardProps(reactivePick(props, 'required', 'value', 'defaultValue'));
 
-const modelValue = defineModel<boolean>({ default: undefined });
+const modelValue = useModel(props, 'modelValue');
 
 const attrs = useAttrs();
-const primitiveClass = computed(() => attrs.class);
-const rootAttrs = computed(() => reactiveOmit(attrs, ['class']));
+const ariaLabel = computed(() => {
+	if (props.label || attrs['aria-labelledby']) return undefined;
+	const explicitLabel = attrs['aria-label'];
+	return typeof explicitLabel === 'string' ? explicitLabel : 'Toggle';
+});
+const getRootAttrs = () => {
+	const rootAttrs = { ...attrs };
+	delete rootAttrs.class;
+	return rootAttrs;
+};
 </script>
 
 <template>
 	<Primitive
 		:as
-		:class="[$style.switch, $style[size], primitiveClass]"
+		:class="[$style.switch, $style[size], attrs.class]"
 		:data-disabled="disabled ? '' : undefined"
 	>
 		<SwitchRoot
 			:id="uuid"
-			v-bind="{ ...rootProps, ...rootAttrs }"
+			v-bind="{ ...rootProps, ...getRootAttrs() }"
 			v-model="modelValue"
 			:name="name"
 			:disabled="disabled"
 			:class="$style.switchRoot"
-			:aria-labelledby="label ? uuid : undefined"
-			:aria-label="!label && 'Toggle'"
+			:aria-labelledby="label ? uuid : attrs['aria-labelledby']"
+			:aria-label="ariaLabel"
 		>
 			<SwitchThumb :class="$style.switchThumb" />
 		</SwitchRoot>
@@ -59,7 +72,7 @@ const rootAttrs = computed(() => reactiveOmit(attrs, ['class']));
 	flex-direction: row;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	cursor: default;
+	cursor: pointer;
 
 	&[data-disabled] {
 		cursor: not-allowed;
@@ -99,11 +112,17 @@ const rootAttrs = computed(() => reactiveOmit(attrs, ['class']));
 	transform: translateY(-50%);
 	display: block;
 	background-color: var(--switch--toggle--color);
-	border-radius: 50%;
-	transition: left 0.15s ease;
-	will-change: left;
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+	transition:
+		left var(--duration--snappy) var(--easing--ease-out),
+		width var(--duration--snappy) var(--easing--ease-out);
+	will-change: left, width;
 }
+
+/*
+ * Hover/press stretch: the thumb elongates by 2px along the track. Unchecked is anchored
+ * left (grows inward to the right), checked is anchored right (left shifts in sync so it
+ * grows inward to the left). Disabled switches don't stretch.
+ */
 
 .label {
 	flex: 1;
@@ -130,10 +149,23 @@ const rootAttrs = computed(() => reactiveOmit(attrs, ['class']));
 .small .switchThumb {
 	width: 12px;
 	height: 12px;
+
+	/* Fixed half-height radius (not 50%) so the thumb reads as a pill while stretched. */
+	border-radius: var(--radius--2xs);
 }
 
 .small .switchRoot[data-state='checked'] .switchThumb {
 	left: calc(100% - 14px);
+}
+
+.small .switchRoot:not([data-disabled]):hover .switchThumb,
+.small .switchRoot:not([data-disabled]):active .switchThumb {
+	width: 14px;
+}
+
+.small .switchRoot[data-state='checked']:not([data-disabled]):hover .switchThumb,
+.small .switchRoot[data-state='checked']:not([data-disabled]):active .switchThumb {
+	left: calc(100% - 16px);
 }
 
 .small .label {
@@ -150,9 +182,22 @@ const rootAttrs = computed(() => reactiveOmit(attrs, ['class']));
 .large .switchThumb {
 	width: 16px;
 	height: 16px;
+
+	/* Fixed half-height radius (not 50%) so the thumb reads as a pill while stretched. */
+	border-radius: var(--radius--xs);
 }
 
 .large .switchRoot[data-state='checked'] .switchThumb {
 	left: calc(100% - 18px);
+}
+
+.large .switchRoot:not([data-disabled]):hover .switchThumb,
+.large .switchRoot:not([data-disabled]):active .switchThumb {
+	width: 18px;
+}
+
+.large .switchRoot[data-state='checked']:not([data-disabled]):hover .switchThumb,
+.large .switchRoot[data-state='checked']:not([data-disabled]):active .switchThumb {
+	left: calc(100% - 20px);
 }
 </style>

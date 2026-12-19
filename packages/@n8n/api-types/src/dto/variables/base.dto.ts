@@ -11,7 +11,7 @@ export const variableValueSchema = z
 	.string()
 	.max(VALUE_MAX_LENGTH, `value cannot be longer than ${VALUE_MAX_LENGTH} characters`);
 
-export const variableTypeSchema = z.enum(TYPE_ENUM).default(TYPE_DEFAULT);
+export const variableTypeSchema = z.enum(TYPE_ENUM).prefault(TYPE_DEFAULT);
 
 export class BaseVariableRequestDto extends Z.class({
 	type: variableTypeSchema,

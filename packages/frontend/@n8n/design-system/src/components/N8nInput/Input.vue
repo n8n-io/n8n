@@ -1,19 +1,9 @@
 <script setup lang="ts">
-import { useResizeObserver } from '@vueuse/core';
-import {
-	ref,
-	computed,
-	useCssModule,
-	watch,
-	nextTick,
-	onMounted,
-	onBeforeUnmount,
-	useAttrs,
-} from 'vue';
-
-import Icon from '@n8n/design-system/components/N8nIcon/Icon.vue';
+import { ref, computed, useCssModule, watch, nextTick, onMounted, useAttrs } from 'vue';
 
 import type { InputProps, InputEmits, InputSlots, InputSize } from './Input.types';
+import { useAutosizeTextarea } from '../../composables/useAutosizeTextarea';
+import Icon from '../N8nIcon/Icon.vue';
 
 defineOptions({ name: 'N8nInput', inheritAttrs: false });
 
@@ -27,8 +17,10 @@ const props = withDefaults(defineProps<InputProps>(), {
 	placeholder: '',
 	disabled: false,
 	readonly: false,
+	required: false,
 	clearable: false,
 	rows: 2,
+	masked: false,
 	maxlength: undefined,
 	autosize: false,
 	autofocus: false,
@@ -98,8 +90,10 @@ const containerClasses = computed(() => [
 		[$style.readonly]: props.readonly,
 		[$style.hasPrepend]: !!slots.prepend,
 		[$style.hasAppend]: !!slots.append,
+		// A custom append class (e.g. N8nCopyInput) styles its own group.
+		[$style.hasAddon]: !!slots.prepend || (!!slots.append && !props.appendClass),
 		[$style.isTextarea]: isTextarea.value,
-		'ph-no-capture': props.type === 'password',
+		'ph-no-capture': props.type === 'password' || props.masked,
 	},
 ]);
 
@@ -156,116 +150,15 @@ const showClearButton = computed(() => {
 	return props.clearable && !props.disabled && props.modelValue !== '' && props.modelValue !== null;
 });
 
-// Autosize textarea functionality using hidden textarea measurement (Element+ approach)
-const textareaStyles = ref<{ height?: string; minHeight?: string }>({});
-let hiddenTextarea: HTMLTextAreaElement | undefined;
-
-const CONTEXT_STYLE_PROPS = [
-	'letter-spacing',
-	'line-height',
-	'padding-top',
-	'padding-bottom',
-	'font-family',
-	'font-weight',
-	'font-size',
-	'text-rendering',
-	'text-transform',
-	'width',
-	'text-indent',
-	'padding-left',
-	'padding-right',
-	'border-width',
-	'box-sizing',
-];
-
-function calcTextareaHeight(
-	targetElement: HTMLTextAreaElement,
-	minRows?: number,
-	maxRows?: number,
-): { height: string; minHeight?: string } {
-	if (!hiddenTextarea) {
-		hiddenTextarea = document.createElement('textarea');
-		document.body.appendChild(hiddenTextarea);
-	}
-
-	const style = window.getComputedStyle(targetElement);
-	const boxSizing = style.getPropertyValue('box-sizing');
-	const paddingSize =
-		parseFloat(style.getPropertyValue('padding-bottom')) +
-		parseFloat(style.getPropertyValue('padding-top'));
-	const borderSize =
-		parseFloat(style.getPropertyValue('border-bottom-width')) +
-		parseFloat(style.getPropertyValue('border-top-width'));
-	const contextStyle = CONTEXT_STYLE_PROPS.map(
-		(name) => `${name}:${style.getPropertyValue(name)}`,
-	).join(';');
-
-	hiddenTextarea.className = $style.hiddenTextarea;
-	hiddenTextarea.setAttribute('style', contextStyle);
-	hiddenTextarea.value = targetElement.value || targetElement.placeholder || '';
-
-	let height = hiddenTextarea.scrollHeight;
-	const result: { height: string; minHeight?: string } = { height: '' };
-
-	if (boxSizing === 'border-box') {
-		height = height + borderSize;
-	} else if (boxSizing === 'content-box') {
-		height = height - paddingSize;
-	}
-
-	// Calculate single row height
-	hiddenTextarea.value = '';
-	const singleRowHeight = hiddenTextarea.scrollHeight - paddingSize;
-
-	if (minRows !== undefined) {
-		let minHeight = singleRowHeight * minRows;
-		if (boxSizing === 'border-box') {
-			minHeight = minHeight + paddingSize + borderSize;
-		}
-		height = Math.max(minHeight, height);
-		result.minHeight = `${minHeight}px`;
-	}
-
-	if (maxRows !== undefined) {
-		let maxHeight = singleRowHeight * maxRows;
-		if (boxSizing === 'border-box') {
-			maxHeight = maxHeight + paddingSize + borderSize;
-		}
-		height = Math.min(maxHeight, height);
-	}
-
-	result.height = `${height}px`;
-	return result;
-}
-
-function cleanupHiddenTextarea() {
-	if (hiddenTextarea?.parentNode) {
-		hiddenTextarea.parentNode.removeChild(hiddenTextarea);
-		hiddenTextarea = undefined;
-	}
-}
-
-const calculateTextareaHeight = () => {
-	if (props.type !== 'textarea' || !props.autosize || !inputRef.value) return;
-
-	const textarea = inputRef.value as HTMLTextAreaElement;
-	const minRows = typeof props.autosize === 'object' ? props.autosize.minRows : undefined;
-	const maxRows = typeof props.autosize === 'object' ? props.autosize.maxRows : undefined;
-
-	textareaStyles.value = calcTextareaHeight(textarea, minRows, maxRows);
-	cleanupHiddenTextarea();
-};
-
-// Use ResizeObserver for responsive behavior
-useResizeObserver(
-	computed(() => (props.type === 'textarea' && props.autosize ? inputRef.value : null)),
-	() => {
-		calculateTextareaHeight();
-	},
+const autosizeRows = computed(() =>
+	typeof props.autosize === 'object'
+		? { minRows: props.autosize.minRows, maxRows: props.autosize.maxRows }
+		: undefined,
 );
-
-onBeforeUnmount(() => {
-	cleanupHiddenTextarea();
+const { textareaStyles, calculateTextareaHeight } = useAutosizeTextarea({
+	textarea: computed(() => (inputRef.value instanceof HTMLTextAreaElement ? inputRef.value : null)),
+	enabled: computed(() => props.type === 'textarea' && Boolean(props.autosize)),
+	rows: autosizeRows,
 });
 
 // Watch for value changes to recalculate height
@@ -320,6 +213,7 @@ defineExpose({ focus, blur, select });
 				:placeholder="placeholder"
 				:disabled="disabled"
 				:readonly="readonly"
+				:required="required"
 				:maxlength="maxlength"
 				:autocomplete="autocomplete"
 				:name="name"
@@ -336,10 +230,11 @@ defineExpose({ focus, blur, select });
 				v-else
 				ref="inputRef"
 				:value="modelValue ?? ''"
-				:class="[$style.input, $style.textarea]"
+				:class="[$style.input, $style.textarea, { [$style.masked]: masked }]"
 				:placeholder="placeholder"
 				:disabled="disabled"
 				:readonly="readonly"
+				:required="required"
 				:rows="autosize ? undefined : rows"
 				:maxlength="maxlength"
 				:autocomplete="autocomplete"
@@ -371,7 +266,7 @@ defineExpose({ focus, blur, select });
 		</div>
 
 		<!-- Append slot (outside input container, after) -->
-		<span v-if="$slots.append" :class="$style.append">
+		<span v-if="$slots.append" :class="props.appendClass || $style.append">
 			<slot name="append" />
 		</span>
 	</div>
@@ -379,6 +274,7 @@ defineExpose({ focus, blur, select });
 
 <style module lang="scss">
 @use '../../css/mixins/focus';
+@use '../../css/mixins/input' as input-mixin;
 
 .inputContainer {
 	display: inline-flex;
@@ -386,52 +282,28 @@ defineExpose({ focus, blur, select });
 	width: 100%;
 	gap: var(--spacing--3xs);
 
-	--input--height: var(--height--lg);
-	--input--radius: var(--radius--2xs);
-	--input--font-size: var(--font-size--sm);
-	--input--padding: var(--spacing--xs);
+	@include input-mixin.size-variables;
 
-	--input--color--background: light-dark(var(--color--neutral-white), var(--color--neutral-950));
-	--input--shadow: 0 0 0 0 transparent;
-	--input--shadow--hover: 0 0 0 0 transparent;
-	--input--shadow--focus: 0 0 0 0 transparent;
-	--input--border-color: var(--border-color);
-	--input--border-color--hover: var(--border-color--strong);
-	--input--border-color--focus: var(--focus--border-color);
-	--input--border--shadow: 0 0 0 1px var(--input--border-color);
-	--input--border--shadow--hover: 0 0 0 1px var(--input--border-color--hover);
-	--input--border--shadow--focus: 0 0 0 1px var(--input--border-color--focus);
+	@include input-mixin.theme-variables;
 
 	&.xlarge {
-		--input--height: var(--height--xl);
-		--input--radius: var(--radius--2xs);
-		--input--font-size: var(--font-size--md);
+		@include input-mixin.size-variables('xlarge');
 	}
 
 	&.large {
-		--input--height: var(--height--lg);
-		--input--radius: var(--radius--2xs);
-		--input--font-size: var(--font-size--sm);
+		@include input-mixin.size-variables('large');
 	}
 
 	&.medium {
-		--input--height: var(--height--md);
-		--input--radius: var(--radius--3xs);
-		--input--font-size: var(--font-size--sm);
+		@include input-mixin.size-variables('medium');
 	}
 
 	&.small {
-		--input--height: var(--height--sm);
-		--input--radius: var(--radius--3xs);
-		--input--font-size: var(--font-size--xs);
-		--input--padding: var(--spacing--2xs);
+		@include input-mixin.size-variables('small');
 	}
 
 	&.mini {
-		--input--height: var(--height--xs);
-		--input--radius: var(--radius--3xs);
-		--input--font-size: var(--font-size--2xs);
-		--input--padding: var(--spacing--2xs);
+		@include input-mixin.size-variables('mini');
 	}
 }
 
@@ -460,6 +332,10 @@ defineExpose({ focus, blur, select });
 	}
 
 	@include focus.focus-within-ring;
+
+	&:has(> [aria-invalid='true']) {
+		@include input-mixin.invalid-variables;
+	}
 
 	&:hover:not(.disabled):not(:focus-within) {
 		box-shadow:
@@ -492,6 +368,54 @@ defineExpose({ focus, blur, select });
 	cursor: default;
 }
 
+// With an addon, the container draws the one border, background and focus
+// ring around the field and the addon, so the borders do not stack.
+.hasAddon {
+	gap: 0;
+	border-radius: var(--input--radius);
+	background-color: var(--input--color--background);
+	box-shadow:
+		var(--input--shadow),
+		inset var(--input--border--shadow);
+
+	&:hover:not(.disabled):not(:focus-within) {
+		box-shadow:
+			var(--input--shadow--hover),
+			inset var(--input--border--shadow--hover);
+	}
+
+	@include focus.focus-within-ring;
+
+	&:focus-within {
+		box-shadow:
+			var(--input--shadow--focus),
+			inset var(--input--border--shadow--focus);
+	}
+
+	&.disabled {
+		opacity: 0.6;
+	}
+
+	> .inputWrapper {
+		--input--color--background: transparent;
+		--input--shadow: 0 0 0 0 transparent;
+		--input--shadow--hover: 0 0 0 0 transparent;
+		--input--shadow--focus: 0 0 0 0 transparent;
+		--input--border--shadow: 0 0 0 0 transparent;
+		--input--border--shadow--hover: 0 0 0 0 transparent;
+		--input--border--shadow--focus: 0 0 0 0 transparent;
+
+		&:focus-within {
+			outline: none;
+		}
+
+		// The container fades the whole group once.
+		&.disabled {
+			opacity: 1;
+		}
+	}
+}
+
 .hasPrepend .inputWrapper {
 	border-top-left-radius: 0;
 	border-bottom-left-radius: 0;
@@ -512,11 +436,11 @@ defineExpose({ focus, blur, select });
 	outline: none;
 	font-family: inherit;
 	font-size: var(--input--font-size, var(--font-size--md));
-	color: var(--color--text--shade-1);
+	color: var(--input--color--text);
 }
 
 .input::placeholder {
-	color: var(--color--text--tint-1);
+	color: var(--input--placeholder--color);
 }
 
 .input:read-only {
@@ -525,7 +449,11 @@ defineExpose({ focus, blur, select });
 
 .input:disabled {
 	cursor: not-allowed;
-	color: var(--color--text--tint-1);
+	color: var(--input--color--disabled);
+
+	&::placeholder {
+		color: var(--input--placeholder--color--disabled);
+	}
 }
 
 .textarea {
@@ -542,7 +470,7 @@ defineExpose({ focus, blur, select });
 }
 
 .textarea::placeholder {
-	color: var(--color--text--tint-1);
+	color: var(--input--placeholder--color);
 }
 
 .textarea:read-only {
@@ -551,7 +479,19 @@ defineExpose({ focus, blur, select });
 
 .textarea:disabled {
 	cursor: not-allowed;
-	color: var(--color--text--tint-1);
+	color: var(--input--color--disabled);
+
+	&::placeholder {
+		color: var(--input--placeholder--color--disabled);
+	}
+}
+
+/* Masks a multiline secret (e.g. a PEM private key) as dots via
+   -webkit-text-security (supported in Chromium, Safari, and Firefox 114+).
+   Display-only: the real value is never re-sent to the client (backend
+   redaction), and this masks rendering, not copy/paste. */
+.masked {
+	-webkit-text-security: disc;
 }
 
 .prefix,
@@ -595,27 +535,27 @@ defineExpose({ focus, blur, select });
 	display: flex;
 	align-items: center;
 	flex-shrink: 0;
+	align-self: stretch;
+	padding: 0 var(--input--padding);
 	background-color: light-dark(var(--color--neutral-150), var(--color--neutral-800));
-	padding: 0 var(--spacing--xs);
+	color: var(--color--text);
+	font-size: var(--input--font-size, var(--font-size--sm));
+	white-space: nowrap;
 }
 
+// The outer margin keeps the container border visible around the addon, so
+// the addon draws only the divider next to the field.
 .prepend {
-	border-right: var(--border);
-	margin-left: calc(-1 * var(--spacing--xs));
+	margin: var(--border-width) 0 var(--border-width) var(--border-width);
+	border-right: var(--border-width) var(--border-style) var(--input--border-color);
+	border-radius: calc(var(--input--radius) - var(--border-width)) 0 0
+		calc(var(--input--radius) - var(--border-width));
 }
 
 .append {
-	border-left: var(--border);
-	margin-right: calc(-1 * var(--spacing--xs));
-}
-
-.hiddenTextarea {
-	height: 0 !important;
-	visibility: hidden !important;
-	overflow: hidden !important;
-	position: absolute !important;
-	z-index: -1000 !important;
-	top: 0 !important;
-	right: 0 !important;
+	margin: var(--border-width) var(--border-width) var(--border-width) 0;
+	border-left: var(--border-width) var(--border-style) var(--input--border-color);
+	border-radius: 0 calc(var(--input--radius) - var(--border-width))
+		calc(var(--input--radius) - var(--border-width)) 0;
 }
 </style>

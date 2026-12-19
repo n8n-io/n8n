@@ -1,13 +1,15 @@
 import { computed, reactive } from 'vue';
 import { defineStore } from 'pinia';
 import { EnterpriseEditionFeature } from '@/app/constants';
-import { useSettingsStore } from '@/app/stores/settings.store';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import * as vcApi from './sourceControl.api';
 import type { SourceControlPreferences, SshKeyTypes } from './sourceControl.types';
 import type { TupleToUnion } from '@/app/utils/typeHelpers';
 import type { SourceControlledFile } from '@n8n/api-types';
 import type { AutoPublishMode } from 'n8n-workflow';
+
+const DEFAULT_BRANCH_COLOR = '#5296D6';
 
 export const useSourceControlStore = defineStore('sourceControl', () => {
 	const rootStore = useRootStore();
@@ -27,7 +29,7 @@ export const useSourceControlStore = defineStore('sourceControl', () => {
 		branches: [],
 		repositoryUrl: '',
 		branchReadOnly: false,
-		branchColor: '#5296D6',
+		branchColor: DEFAULT_BRANCH_COLOR,
 		connected: false,
 		publicKey: '',
 		keyGeneratorType: 'ed25519',
@@ -43,11 +45,13 @@ export const useSourceControlStore = defineStore('sourceControl', () => {
 	const pushWorkfolder = async (data: {
 		commitMessage: string;
 		fileNames: SourceControlledFile[];
-		force: boolean;
+		force?: boolean;
+		acceptConflicts?: boolean;
 	}) => {
 		state.commitMessage = data.commitMessage;
 		return await vcApi.pushWorkfolder(rootStore.restApiContext, {
 			force: data.force,
+			acceptConflicts: data.acceptConflicts,
 			commitMessage: data.commitMessage,
 			fileNames: data.fileNames,
 		});
@@ -63,8 +67,8 @@ export const useSourceControlStore = defineStore('sourceControl', () => {
 
 	const makePreferencesAction =
 		(action: typeof vcApi.savePreferences) =>
-		async (preferences: Partial<SourceControlPreferences>) => {
-			const data = await action(rootStore.restApiContext, preferences);
+		async (preferencesUpdate: Partial<SourceControlPreferences>) => {
+			const data = await action(rootStore.restApiContext, preferencesUpdate);
 			setPreferences(data);
 		};
 
@@ -84,16 +88,27 @@ export const useSourceControlStore = defineStore('sourceControl', () => {
 
 	const disconnect = async (keepKeyPair: boolean) => {
 		await vcApi.disconnect(rootStore.restApiContext, keepKeyPair);
-		setPreferences({ connected: false, branches: [] });
+
+		// Connection related preferences are intentionally ommited here.
+		// This allows users to disconnect and reconnect when troubleshooting issues.
+		setPreferences({
+			connected: false,
+			branches: [],
+			branchName: '',
+			currentBranch: '',
+			branchReadOnly: false,
+			branchColor: DEFAULT_BRANCH_COLOR,
+		});
 	};
 
 	const generateKeyPair = async (keyGeneratorType?: TupleToUnion<SshKeyTypes>) => {
 		await vcApi.generateKeyPair(rootStore.restApiContext, keyGeneratorType);
 		const data = await vcApi.getPreferences(rootStore.restApiContext); // To be removed once the API is updated
 
-		preferences.publicKey = data.publicKey;
+		const publicKey = 'publicKey' in data ? data.publicKey : undefined;
+		preferences.publicKey = publicKey;
 
-		return { publicKey: data.publicKey };
+		return { publicKey };
 	};
 
 	const getStatus = async () => {

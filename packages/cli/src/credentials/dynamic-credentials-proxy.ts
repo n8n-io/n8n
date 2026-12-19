@@ -8,7 +8,8 @@ import type {
 	IExecutionContext,
 	IWorkflowSettings,
 } from 'n8n-workflow';
-import { toCredentialContext, UnexpectedError } from 'n8n-workflow';
+import { toCredentialContext } from 'n8n-workflow';
+import { UnexpectedError } from '@n8n/errors';
 
 import type {
 	CredentialResolutionResult,
@@ -37,11 +38,36 @@ export class DynamicCredentialsProxy
 		this.resolvingProvider = provider;
 	}
 
+	/**
+	 * Returns the seeded system resolver id used to store private credentials
+	 * on the user's behalf (e.g. OAuth2 callback for `isResolvable` credentials).
+	 * Returns null when the system resolver has not been seeded or the dynamic
+	 * credentials provider is not registered.
+	 */
+	getSystemResolverId(): string | null {
+		if (!this.resolvingProvider) {
+			return null;
+		}
+		return this.resolvingProvider.getSystemResolverId();
+	}
+
+	/**
+	 * Returns the resolver id that should be used for a workflow: the explicit
+	 * `settings.credentialResolverId` override if present, otherwise the seeded
+	 * system resolver id (null when the system resolver isn't available).
+	 */
+	getEffectiveResolverId(
+		settings: Pick<IWorkflowSettings, 'credentialResolverId'> | undefined,
+	): string | null {
+		return settings?.credentialResolverId ?? this.getSystemResolverId();
+	}
+
 	async resolveIfNeeded(
 		credentialsResolveMetadata: CredentialResolveMetadata,
 		staticData: ICredentialDataDecryptedObject,
 		executionContext?: IExecutionContext,
 		workflowSettings?: IWorkflowSettings,
+		executionId?: string,
 	): Promise<CredentialResolutionResult> {
 		if (!this.resolvingProvider) {
 			if (credentialsResolveMetadata.isResolvable) {
@@ -57,6 +83,7 @@ export class DynamicCredentialsProxy
 			staticData,
 			executionContext,
 			workflowSettings,
+			executionId,
 		);
 	}
 
@@ -66,6 +93,7 @@ export class DynamicCredentialsProxy
 		credentialContext: ICredentialContext,
 		staticData?: ICredentialDataDecryptedObject,
 		workflowSettings?: IWorkflowSettings,
+		executionId?: string,
 	): Promise<void> {
 		if (!this.storageProvider) {
 			if (credentialStoreMetadata.isResolvable) {
@@ -82,6 +110,7 @@ export class DynamicCredentialsProxy
 			credentialContext,
 			staticData,
 			workflowSettings,
+			executionId,
 		);
 	}
 
@@ -94,6 +123,7 @@ export class DynamicCredentialsProxy
 		executionContext: IExecutionContext | undefined,
 		staticData: ICredentialDataDecryptedObject,
 		workflowSettings?: IWorkflowSettings,
+		executionId?: string,
 	): Promise<void> {
 		if (!credentialStoreMetadata.isResolvable || !credentialStoreMetadata.resolverId) {
 			return;
@@ -105,7 +135,7 @@ export class DynamicCredentialsProxy
 
 		if (executionContext?.credentials) {
 			const decrypted = await cipher.decryptV2(executionContext.credentials);
-			credentialContext = toCredentialContext(decrypted) as { version: 1; identity: string };
+			credentialContext = toCredentialContext(decrypted);
 		}
 
 		if (!credentialContext) {
@@ -119,10 +149,39 @@ export class DynamicCredentialsProxy
 
 		await this.storeIfNeeded(
 			credentialStoreMetadata,
-			{ oauthTokenData } as ICredentialDataDecryptedObject,
+			{ oauthTokenData },
 			credentialContext,
 			staticData,
 			workflowSettings,
+			executionId,
+		);
+	}
+
+	/**
+	 * Discards a per-user OAuth token that the provider rejected, handling execution context decryption
+	 */
+	async discardRejectedOAuthTokenDataIfNeeded(
+		credentialStoreMetadata: CredentialStoreMetadata,
+		rejectedRefreshToken: string,
+		executionContext: IExecutionContext | undefined,
+		workflowSettings?: IWorkflowSettings,
+		executionId?: string,
+	): Promise<void> {
+		if (!credentialStoreMetadata.isResolvable || !credentialStoreMetadata.resolverId) return;
+		if (!this.storageProvider?.discardRejectedOAuthTokenData || !executionContext?.credentials) {
+			return;
+		}
+
+		const decrypted = await Container.get(Cipher).decryptV2(executionContext.credentials);
+		const credentialContext = toCredentialContext(decrypted);
+		if (!credentialContext) return;
+
+		await this.storageProvider.discardRejectedOAuthTokenData(
+			credentialStoreMetadata,
+			rejectedRefreshToken,
+			credentialContext,
+			workflowSettings,
+			executionId,
 		);
 	}
 }

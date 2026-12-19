@@ -1,11 +1,14 @@
 import type { UpsertEvaluationConfigDto } from '@n8n/api-types';
 import type { CredentialsEntity, User } from '@n8n/db';
-import { mock } from 'jest-mock-extended';
 import type { IConnections, INode, IWorkflowBase } from 'n8n-workflow';
+import type { Mocked } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
-import type { CredentialsFinderService } from '@/credentials/credentials-finder.service';
-import type { DataTable as DataTableEntity } from '@/modules/data-table/data-table.entity';
-import type { DataTableRepository } from '@/modules/data-table/data-table.repository';
+import type { CredentialsFinderService } from '@n8n/backend-services';
+import {
+	type DataTable as DataTableEntity,
+	type DataTableRepository,
+} from '@n8n/backend-module-data-table';
 
 import {
 	EvaluationConfigValidator,
@@ -82,7 +85,7 @@ function makeConfig(over: Partial<UpsertEvaluationConfigDto> = {}): UpsertEvalua
 	} as UpsertEvaluationConfigDto;
 }
 
-function makeRegistry(): jest.Mocked<LlmJudgeProviderRegistry> {
+function makeRegistry(): Mocked<LlmJudgeProviderRegistry> {
 	const registry = mock<LlmJudgeProviderRegistry>();
 	registry.get.mockImplementation((nodeType) =>
 		nodeType === '@n8n/n8n-nodes-langchain.lmChatOpenAi'
@@ -97,7 +100,7 @@ function makeRegistry(): jest.Mocked<LlmJudgeProviderRegistry> {
 	return registry;
 }
 
-function makeDataTableRepo(): jest.Mocked<DataTableRepository> {
+function makeDataTableRepo(): Mocked<DataTableRepository> {
 	const repo = mock<DataTableRepository>();
 	repo.findOne.mockResolvedValue({
 		id: 'dt-1',
@@ -107,7 +110,7 @@ function makeDataTableRepo(): jest.Mocked<DataTableRepository> {
 	return repo;
 }
 
-function makeCredentialsFinder(): jest.Mocked<CredentialsFinderService> {
+function makeCredentialsFinder(): Mocked<CredentialsFinderService> {
 	const finder = mock<CredentialsFinderService>();
 	finder.findCredentialForUser.mockResolvedValue({
 		id: 'cred-1',
@@ -123,9 +126,9 @@ function makeUser(): User {
 
 describe('EvaluationConfigValidator', () => {
 	let validator: EvaluationConfigValidator;
-	let registry: jest.Mocked<LlmJudgeProviderRegistry>;
-	let dataTableRepo: jest.Mocked<DataTableRepository>;
-	let credentialsFinder: jest.Mocked<CredentialsFinderService>;
+	let registry: Mocked<LlmJudgeProviderRegistry>;
+	let dataTableRepo: Mocked<DataTableRepository>;
+	let credentialsFinder: Mocked<CredentialsFinderService>;
 
 	beforeEach(() => {
 		registry = makeRegistry();
@@ -223,7 +226,7 @@ describe('EvaluationConfigValidator', () => {
 				...makeWorkflow(),
 				nodes: [
 					makeNode({ name: 'TriggerA', type: 'n8n-nodes-base.manualTrigger' }),
-					makeNode({ name: 'TriggerB', type: 'n8n-nodes-base.cron' }),
+					makeNode({ name: 'TriggerB', type: 'n8n-nodes-base.scheduleTrigger' }),
 					makeNode({ name: 'Start' }),
 					makeNode({ name: 'End' }),
 				],
@@ -249,6 +252,50 @@ describe('EvaluationConfigValidator', () => {
 		it('does not emit for a single-parent entry', async () => {
 			const errors = await validator.validate({
 				workflow: makeWorkflow(),
+				config: makeConfig(),
+				user: makeUser(),
+			});
+			expect(errors.find((e) => e.code === 'AMBIGUOUS_ENTRY_NODE')).toBeUndefined();
+		});
+
+		it('does not emit when a pre-existing Evaluation Trigger converges with the real trigger (TRUST-407)', async () => {
+			const wf: IWorkflowBase = {
+				...makeWorkflow(),
+				nodes: [
+					makeNode({ name: 'RealTrigger', type: 'n8n-nodes-base.manualTrigger' }),
+					makeNode({ name: 'EvalTrigger', type: 'n8n-nodes-base.evaluationTrigger' }),
+					makeNode({ name: 'Start' }),
+					makeNode({ name: 'End' }),
+				],
+				connections: {
+					RealTrigger: { main: [[{ node: 'Start', type: 'main', index: 0 }]] },
+					EvalTrigger: { main: [[{ node: 'Start', type: 'main', index: 0 }]] },
+					Start: { main: [[{ node: 'End', type: 'main', index: 0 }]] },
+				},
+			};
+			const errors = await validator.validate({
+				workflow: wf,
+				config: makeConfig(),
+				user: makeUser(),
+			});
+			expect(errors.find((e) => e.code === 'AMBIGUOUS_ENTRY_NODE')).toBeUndefined();
+		});
+
+		it("does not emit when the entry's sole parent is a pre-existing Evaluation Trigger (TRUST-407)", async () => {
+			const wf: IWorkflowBase = {
+				...makeWorkflow(),
+				nodes: [
+					makeNode({ name: 'EvalTrigger', type: 'n8n-nodes-base.evaluationTrigger' }),
+					makeNode({ name: 'Start' }),
+					makeNode({ name: 'End' }),
+				],
+				connections: {
+					EvalTrigger: { main: [[{ node: 'Start', type: 'main', index: 0 }]] },
+					Start: { main: [[{ node: 'End', type: 'main', index: 0 }]] },
+				},
+			};
+			const errors = await validator.validate({
+				workflow: wf,
 				config: makeConfig(),
 				user: makeUser(),
 			});
@@ -552,6 +599,62 @@ describe('EvaluationConfigValidator', () => {
 				expect.objectContaining({
 					code: 'DUPLICATE_METRIC_NAME',
 					details: expect.objectContaining({ metricName: 'Helpful' }),
+				}),
+			);
+		});
+	});
+
+	describe('METRIC_INPUT_EMPTY', () => {
+		it('points details.field at config.expression for expression metrics, not config.inputs.expression', async () => {
+			const errors = await validator.validate({
+				workflow: makeWorkflow(),
+				config: makeConfig({
+					metrics: [
+						{
+							id: 'm-empty-expr',
+							name: 'Empty expr',
+							type: 'expression',
+							config: { expression: '   ', outputType: 'numeric' },
+						},
+					],
+				}),
+				user: makeUser(),
+			});
+			expect(errors).toContainEqual(
+				expect.objectContaining({
+					code: 'METRIC_INPUT_EMPTY',
+					details: expect.objectContaining({
+						metricId: 'm-empty-expr',
+						field: 'config.expression',
+					}),
+				}),
+			);
+		});
+
+		it('points details.field at config.inputs.<name> for non-expression metrics', async () => {
+			const errors = await validator.validate({
+				workflow: makeWorkflow(),
+				config: makeConfig({
+					metrics: [
+						{
+							id: 'm-empty-sim',
+							name: 'Empty sim',
+							type: 'string_similarity',
+							config: {
+								inputs: { actualAnswer: '', expectedAnswer: 'ok' },
+							},
+						},
+					],
+				}),
+				user: makeUser(),
+			});
+			expect(errors).toContainEqual(
+				expect.objectContaining({
+					code: 'METRIC_INPUT_EMPTY',
+					details: expect.objectContaining({
+						metricId: 'm-empty-sim',
+						field: 'config.inputs.actualAnswer',
+					}),
 				}),
 			);
 		});

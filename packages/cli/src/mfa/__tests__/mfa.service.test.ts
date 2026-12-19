@@ -1,10 +1,12 @@
 import type { LicenseState } from '@n8n/backend-common';
 import { mockLogger } from '@n8n/backend-test-utils';
-import type { SettingsRepository, UserRepository } from '@n8n/db';
-import { mock } from 'jest-mock-extended';
+import type { PersonRepository, SettingsRepository } from '@n8n/db';
+import { NotFoundError } from '@n8n/errors';
 import type { Cipher } from 'n8n-core';
+import type { Mocked } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
-import type { CacheService } from '@/services/cache/cache.service';
+import type { CacheService } from '@n8n/backend-services';
 
 import { MFA_ENFORCE_SETTING } from '../constants';
 import { MFA_CACHE_KEY, MfaService } from '../mfa.service';
@@ -12,17 +14,17 @@ import type { TOTPService } from '../totp.service';
 
 describe('MfaService', () => {
 	let mfaService: MfaService;
-	let mockUserRepository: jest.Mocked<UserRepository>;
-	let mockSettingsRepository: jest.Mocked<SettingsRepository>;
-	let mockCacheService: jest.Mocked<CacheService>;
-	let mockLicense: jest.Mocked<LicenseState>;
-	let mockTotpService: jest.Mocked<TOTPService>;
-	let mockCipher: jest.Mocked<Cipher>;
+	let mockPersonRepository: Mocked<PersonRepository>;
+	let mockSettingsRepository: Mocked<SettingsRepository>;
+	let mockCacheService: Mocked<CacheService>;
+	let mockLicense: Mocked<LicenseState>;
+	let mockTotpService: Mocked<TOTPService>;
+	let mockCipher: Mocked<Cipher>;
 
 	beforeEach(() => {
-		jest.clearAllMocks();
+		vi.clearAllMocks();
 
-		mockUserRepository = mock<UserRepository>();
+		mockPersonRepository = mock<PersonRepository>();
 		mockSettingsRepository = mock<SettingsRepository>();
 		mockCacheService = mock<CacheService>();
 		mockLicense = mock<LicenseState>();
@@ -30,7 +32,7 @@ describe('MfaService', () => {
 		mockCipher = mock<Cipher>();
 
 		mfaService = new MfaService(
-			mockUserRepository,
+			mockPersonRepository,
 			mockSettingsRepository,
 			mockCacheService,
 			mockLicense,
@@ -160,6 +162,30 @@ describe('MfaService', () => {
 			expect(result).toBe(false);
 			expect(mockSettingsRepository.findByKey).toHaveBeenCalledWith(MFA_ENFORCE_SETTING);
 			expect(mockCacheService.set).toHaveBeenCalledWith(MFA_CACHE_KEY, '');
+		});
+	});
+
+	describe('person lookups', () => {
+		it('should throw NotFoundError when no person has the id', async () => {
+			mockPersonRepository.findById.mockResolvedValue(null);
+			mockPersonRepository.enableMfa.mockResolvedValue(null);
+
+			await expect(mfaService.getSecretAndRecoveryCodes('id-1')).rejects.toThrow(NotFoundError);
+			await expect(mfaService.validateMfa('id-1', '123456', undefined)).rejects.toThrow(
+				NotFoundError,
+			);
+			await expect(mfaService.enableMfa('id-1')).rejects.toThrow(NotFoundError);
+			expect(mockPersonRepository.save).not.toHaveBeenCalled();
+		});
+
+		it('should delegate enableMfa to PersonRepository.enableMfa', async () => {
+			const updated = mock<Awaited<ReturnType<PersonRepository['enableMfa']>>>();
+			mockPersonRepository.enableMfa.mockResolvedValue(updated);
+
+			const result = await mfaService.enableMfa('id-1');
+
+			expect(result).toBe(updated);
+			expect(mockPersonRepository.enableMfa).toHaveBeenCalledWith('id-1');
 		});
 	});
 

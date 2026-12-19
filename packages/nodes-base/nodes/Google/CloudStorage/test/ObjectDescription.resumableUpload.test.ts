@@ -1,13 +1,21 @@
-import type { MockProxy } from 'jest-mock-extended';
-import { mock } from 'jest-mock-extended';
+import type { MockProxy } from 'vitest-mock-extended';
+import { mock } from 'vitest-mock-extended';
 import type {
 	IExecuteSingleFunctions,
 	IHttpRequestOptions,
 	INodePropertyOptions,
 } from 'n8n-workflow';
+import { requestPath } from 'n8n-workflow';
 import { Readable } from 'stream';
 
+import { getGoogleAccessToken } from '../../GenericFunctions';
 import { objectOperations } from '../ObjectDescription';
+
+vi.mock('../../GenericFunctions', () => ({
+	getGoogleAccessToken: vi.fn(),
+}));
+
+const getGoogleAccessTokenMock = vi.mocked(getGoogleAccessToken);
 
 // Extract the body-creation preSend (index 1 — index 0 handles query params/headers)
 type PreSendFn = (
@@ -21,11 +29,11 @@ const bodySend = createOption.routing!.send!.preSend![1] as unknown as PreSendFn
 const CHUNK_SIZE = 8 * 1024 * 1024;
 
 // Hoisted mocks shared across all tests
-const httpRequestWithAuthentication = jest.fn();
-const httpRequest = jest.fn();
-const assertBinaryData = jest.fn();
-const getBinaryMetadata = jest.fn();
-const getBinaryStream = jest.fn();
+const httpRequestWithAuthentication = vi.fn();
+const httpRequest = vi.fn();
+const assertBinaryData = vi.fn();
+const getBinaryMetadata = vi.fn();
+const getBinaryStream = vi.fn();
 
 describe('Google Cloud Storage - Create object resumable upload (preSend)', () => {
 	let ctx: MockProxy<IExecuteSingleFunctions>;
@@ -52,7 +60,7 @@ describe('Google Cloud Storage - Create object resumable upload (preSend)', () =
 			type: 'n8n-nodes-base.googleCloudStorage',
 			typeVersion: 1.1,
 		} as never);
-		jest.clearAllMocks();
+		vi.clearAllMocks();
 	});
 
 	/** Sets up getNodeParameter for the happy-path resumable upload. */
@@ -98,6 +106,22 @@ describe('Google Cloud Storage - Create object resumable upload (preSend)', () =
 						'X-Upload-Content-Length': fileSize,
 					}),
 				}),
+			);
+		});
+
+		it('encodes the bucket name in the session request URL', async () => {
+			setupParams('my-object', 'my-bucket/other');
+			assertBinaryData.mockReturnValue({ id: 'binary-id', mimeType: 'image/png' });
+			getBinaryMetadata.mockResolvedValue({ mimeType: 'image/png', fileSize: 100 });
+			getBinaryStream.mockResolvedValue(Readable.from([Buffer.alloc(100, 'a')]));
+			setupSessionResponse();
+			httpRequest.mockResolvedValue({ statusCode: 200 });
+
+			await bodySend.call(ctx, { ...baseOptions });
+
+			expect(httpRequestWithAuthentication).toHaveBeenCalledWith(
+				'googleCloudStorageOAuth2Api',
+				expect.objectContaining({ url: requestPath`/b/my-bucket%2Fother/o/` }),
 			);
 		});
 
@@ -210,6 +234,170 @@ describe('Google Cloud Storage - Create object resumable upload (preSend)', () =
 		});
 	});
 
+	describe('service account branch', () => {
+		/**
+		 * Mirrors setupParams but injects 'serviceAccount' at the authentication slot
+		 * so the session initiation takes the new code path.
+		 */
+		function setupParamsServiceAccount(objectName = 'my-object', bucketName = 'my-bucket') {
+			ctx.getNodeParameter
+				.mockReturnValueOnce(objectName) //   objectName  → metadata
+				.mockReturnValueOnce({}) //            createData
+				.mockReturnValueOnce(true) //          createFromBinary
+				.mockReturnValueOnce('data') //        createBinaryPropertyName
+				.mockReturnValueOnce(bucketName) //    bucketName  → resumable path
+				.mockReturnValueOnce(objectName) //    objectName  → resumable path
+				.mockReturnValueOnce('serviceAccount') // authentication
+				.mockReturnValueOnce({}); //           encryptionHeaders
+		}
+
+		beforeEach(() => {
+			ctx.getCredentials.mockResolvedValue({
+				email: 'svc@example.iam.gserviceaccount.com',
+				privateKey: 'PRIVATE_KEY',
+			});
+			getGoogleAccessTokenMock.mockResolvedValue({ access_token: 'sa-token' });
+		});
+
+		it('initiates the upload session via httpRequest with a bearer token', async () => {
+			const fileSize = 100;
+			setupParamsServiceAccount();
+			assertBinaryData.mockReturnValue({ id: 'binary-id', mimeType: 'image/png' });
+			getBinaryMetadata.mockResolvedValue({ mimeType: 'image/png', fileSize });
+			getBinaryStream.mockResolvedValue(Readable.from([Buffer.alloc(fileSize, 'a')]));
+			httpRequest
+				.mockResolvedValueOnce({
+					headers: { location: 'https://storage.googleapis.com/upload/session' },
+					body: {},
+				})
+				.mockResolvedValue({ statusCode: 200 });
+
+			await bodySend.call(ctx, { ...baseOptions });
+
+			expect(httpRequestWithAuthentication).not.toHaveBeenCalled();
+			expect(ctx.getCredentials).toHaveBeenCalledWith('googleApi');
+			expect(getGoogleAccessTokenMock).toHaveBeenCalledWith(
+				{
+					email: 'svc@example.iam.gserviceaccount.com',
+					privateKey: 'PRIVATE_KEY',
+				},
+				'cloudStorage',
+			);
+			expect(httpRequest).toHaveBeenNthCalledWith(
+				1,
+				expect.objectContaining({
+					method: 'POST',
+					url: requestPath`/b/my-bucket/o/`,
+					baseURL: 'https://storage.googleapis.com/upload/storage/v1',
+					qs: expect.objectContaining({ uploadType: 'resumable' }),
+					json: true,
+					headers: expect.objectContaining({
+						Authorization: 'Bearer sa-token',
+						'Content-Type': 'application/json',
+						'X-Upload-Content-Type': 'image/png',
+						'X-Upload-Content-Length': fileSize,
+					}),
+				}),
+			);
+		});
+
+		it('throws when the service account session response has no location header', async () => {
+			setupParamsServiceAccount();
+			assertBinaryData.mockReturnValue({ id: 'binary-id', mimeType: 'image/png' });
+			getBinaryMetadata.mockResolvedValue({ mimeType: 'image/png', fileSize: 100 });
+			getBinaryStream.mockResolvedValue(Readable.from([Buffer.alloc(100, 'a')]));
+			httpRequest.mockResolvedValueOnce({
+				headers: {}, // no location
+				body: { error: { message: 'Forbidden' } },
+			});
+
+			await expect(bodySend.call(ctx, { ...baseOptions })).rejects.toThrow();
+		});
+
+		it('uploads chunks against the session URL returned by the service account flow', async () => {
+			const fileSize = 256;
+			setupParamsServiceAccount();
+			assertBinaryData.mockReturnValue({ id: 'binary-id', mimeType: 'image/png' });
+			getBinaryMetadata.mockResolvedValue({ mimeType: 'image/png', fileSize });
+			getBinaryStream.mockResolvedValue(Readable.from([Buffer.alloc(fileSize, 'a')]));
+			httpRequest
+				.mockResolvedValueOnce({
+					headers: { location: 'https://storage.googleapis.com/upload/session-sa' },
+					body: {},
+				})
+				.mockResolvedValue({ statusCode: 200 });
+
+			const result = await bodySend.call(ctx, { ...baseOptions });
+
+			// First call = session init, second call = chunk upload to the session URL
+			expect(httpRequest).toHaveBeenNthCalledWith(
+				2,
+				expect.objectContaining({
+					method: 'PUT',
+					url: 'https://storage.googleapis.com/upload/session-sa',
+					headers: expect.objectContaining({
+						'Content-Range': `bytes 0-${fileSize - 1}/${fileSize}`,
+					}),
+				}),
+			);
+			expect(result.method).toBe('GET');
+			expect(result.url).toBe('/b/my-bucket/o/my-object');
+		});
+
+		it('keeps the bearer token on the follow-up metadata request', async () => {
+			const fileSize = 100;
+			setupParamsServiceAccount();
+			assertBinaryData.mockReturnValue({ id: 'binary-id', mimeType: 'image/png' });
+			getBinaryMetadata.mockResolvedValue({ mimeType: 'image/png', fileSize });
+			getBinaryStream.mockResolvedValue(Readable.from([Buffer.alloc(fileSize, 'a')]));
+			httpRequest
+				.mockResolvedValueOnce({
+					headers: { location: 'https://storage.googleapis.com/upload/session-sa' },
+					body: {},
+				})
+				.mockResolvedValue({ statusCode: 200 });
+
+			const result = await bodySend.call(ctx, {
+				...baseOptions,
+				headers: { Authorization: 'Bearer sa-token' },
+			});
+
+			expect(result.headers).toEqual({ Authorization: 'Bearer sa-token' });
+		});
+
+		it('merges encryption headers into the follow-up metadata request', async () => {
+			const fileSize = 100;
+			ctx.getNodeParameter
+				.mockReturnValueOnce('my-object') //     objectName  → metadata
+				.mockReturnValueOnce({}) //              createData
+				.mockReturnValueOnce(true) //            createFromBinary
+				.mockReturnValueOnce('data') //          createBinaryPropertyName
+				.mockReturnValueOnce('my-bucket') //     bucketName  → resumable path
+				.mockReturnValueOnce('my-object') //     objectName  → resumable path
+				.mockReturnValueOnce('serviceAccount') // authentication
+				.mockReturnValueOnce({ 'x-goog-encryption-algorithm': 'AES256' }); // encryptionHeaders
+			assertBinaryData.mockReturnValue({ id: 'binary-id', mimeType: 'image/png' });
+			getBinaryMetadata.mockResolvedValue({ mimeType: 'image/png', fileSize });
+			getBinaryStream.mockResolvedValue(Readable.from([Buffer.alloc(fileSize, 'a')]));
+			httpRequest
+				.mockResolvedValueOnce({
+					headers: { location: 'https://storage.googleapis.com/upload/session-sa' },
+					body: {},
+				})
+				.mockResolvedValue({ statusCode: 200 });
+
+			const result = await bodySend.call(ctx, {
+				...baseOptions,
+				headers: { Authorization: 'Bearer sa-token' },
+			});
+
+			expect(result.headers).toEqual({
+				Authorization: 'Bearer sa-token',
+				'x-goog-encryption-algorithm': 'AES256',
+			});
+		});
+	});
+
 	describe('final GET request', () => {
 		it('returns a GET request pointing at the metadata endpoint', async () => {
 			const fileSize = 100;
@@ -227,8 +415,14 @@ describe('Google Cloud Storage - Create object resumable upload (preSend)', () =
 			expect(result.url).toBe('/b/my-bucket/o/my-object');
 		});
 
-		it('URL-encodes object names that contain special characters', async () => {
-			const objectName = 'folder/image file.png';
+		it.each([
+			['folder/image file.png', '/b/my-bucket/o/folder%2Fimage%20file.png'],
+			[
+				'logs/2024-01-01T10:00:00+00:00.json',
+				'/b/my-bucket/o/logs%2F2024-01-01T10:00:00%2B00:00.json',
+			],
+			['a%20b.png', '/b/my-bucket/o/a%2520b.png'],
+		])('URL-encodes the object name %s', async (objectName, expectedUrl) => {
 			const fileSize = 100;
 			setupParams(objectName, 'my-bucket');
 			assertBinaryData.mockReturnValue({ id: 'binary-id', mimeType: 'image/png' });
@@ -239,7 +433,7 @@ describe('Google Cloud Storage - Create object resumable upload (preSend)', () =
 
 			const result = await bodySend.call(ctx, { ...baseOptions });
 
-			expect(result.url).toBe(`/b/my-bucket/o/${encodeURIComponent(objectName)}`);
+			expect(result.url).toBe(expectedUrl);
 		});
 	});
 });

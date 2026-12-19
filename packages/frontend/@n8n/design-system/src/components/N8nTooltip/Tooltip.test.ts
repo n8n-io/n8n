@@ -1,7 +1,16 @@
 import userEvent from '@testing-library/user-event';
 import { render, waitFor } from '@testing-library/vue';
+import { mount } from '@vue/test-utils';
+import { useZIndex } from 'element-plus';
+import { TooltipProvider } from 'reka-ui';
+import { h } from 'vue';
 
+// eslint-disable-next-line import-x/no-duplicates -- ?raw imports the source as a string
 import Tooltip from './Tooltip.vue';
+import N8nTooltipProvider from './TooltipProvider.vue';
+// eslint-disable-next-line import-x/no-duplicates -- ?raw imports the source as a string
+import tooltipSource from './Tooltip.vue?raw';
+import N8nButton from '../N8nButton/Button.vue';
 
 /**
  * Get tooltip content element from the DOM.
@@ -15,11 +24,19 @@ async function getTooltip() {
 	});
 }
 
+/** Resolves when the clock has left the current millisecond. */
+async function nextMillisecond() {
+	const now = Date.now();
+	await vi.waitUntil(() => Date.now() > now, { interval: 1 });
+}
+
 /**
  * Hover over an element to trigger Reka UI tooltip.
  * Reka UI requires pointermove with pointerType: 'mouse' to show tooltips.
+ * Vue ignores bubbling events with the same timestamp as their listeners.
  */
-function hoverTooltipTrigger(element: Element) {
+async function hoverTooltipTrigger(element: Element) {
+	await nextMillisecond();
 	element.dispatchEvent(
 		new PointerEvent('pointermove', {
 			bubbles: true,
@@ -32,6 +49,100 @@ function hoverTooltipTrigger(element: Element) {
 }
 
 describe('components/N8nTooltip', () => {
+	describe('provider', () => {
+		it('creates a fallback provider for standalone use', () => {
+			const wrapper = mount(Tooltip, {
+				slots: { default: '<button>Hover me</button>' },
+			});
+
+			expect(wrapper.findAllComponents(TooltipProvider)).toHaveLength(1);
+			wrapper.unmount();
+		});
+
+		it('reuses an existing provider without creating another one', () => {
+			const wrapper = mount({
+				render() {
+					return h(
+						N8nTooltipProvider,
+						{},
+						{
+							default: () =>
+								h(
+									Tooltip,
+									{},
+									{
+										default: () => h('button', 'Hover me'),
+									},
+								),
+						},
+					);
+				},
+			});
+
+			expect(wrapper.findComponent(Tooltip).findAllComponents(TooltipProvider)).toHaveLength(0);
+			expect(wrapper.findComponent(Tooltip).find('button').text()).toBe('Hover me');
+			wrapper.unmount();
+		});
+	});
+
+	describe('disabled button explanations', () => {
+		const reason = 'Add a credential before you run this workflow';
+		const renderExplainedButton = () =>
+			render({
+				components: { Tooltip, N8nButton },
+				setup: () => ({ reason }),
+				template: `
+					<Tooltip as-child :content="reason">
+						<N8nButton disabled focusable-when-disabled aria-describedby="disabled-reason">
+							Run workflow
+						</N8nButton>
+					</Tooltip>
+					<p id="disabled-reason">{{ reason }}</p>
+				`,
+			});
+
+		it('shows the explanation on keyboard focus and dismisses it with Escape', async () => {
+			const user = userEvent.setup();
+			const { getByRole, queryByRole } = renderExplainedButton();
+			const button = getByRole('button', { name: 'Run workflow' });
+
+			expect(button).toHaveAttribute('aria-disabled', 'true');
+			expect(button).toHaveAccessibleDescription(reason);
+			expect(queryByRole('tooltip')).not.toBeInTheDocument();
+			await user.tab();
+			expect(button).toHaveFocus();
+			expect(await getTooltip()).toHaveTextContent(reason);
+			expect(button).toHaveAccessibleDescription(reason);
+
+			await user.keyboard('{Escape}');
+			await waitFor(() => expect(queryByRole('tooltip')).not.toBeInTheDocument());
+			expect(button).toHaveFocus();
+			expect(button).toHaveAccessibleDescription(reason);
+		});
+
+		it('shows the explanation on hover and dismisses it with Escape', async () => {
+			const user = userEvent.setup();
+			const { getByRole, queryByRole } = renderExplainedButton();
+			await hoverTooltipTrigger(getByRole('button', { name: 'Run workflow' }));
+
+			expect(await getTooltip()).toHaveTextContent(reason);
+			await user.keyboard('{Escape}');
+			await waitFor(() => expect(queryByRole('tooltip')).not.toBeInTheDocument());
+		});
+
+		it('keeps the linked explanation visible for touch users without opening a tooltip', async () => {
+			const user = userEvent.setup();
+			const { getByRole, getByText, queryByRole } = renderExplainedButton();
+			const button = getByRole('button', { name: 'Run workflow' });
+
+			await user.pointer([{ keys: '[TouchA>]', target: button }, { keys: '[/TouchA]' }]);
+
+			expect(queryByRole('tooltip')).not.toBeInTheDocument();
+			expect(getByText(reason)).toBeVisible();
+			expect(button).toHaveAccessibleDescription(reason);
+		});
+	});
+
 	describe('rendering', () => {
 		it('should render trigger element', () => {
 			const wrapper = render(Tooltip, {
@@ -232,6 +343,43 @@ describe('components/N8nTooltip', () => {
 				expect(tooltipContent).toBeInTheDocument();
 			});
 		});
+
+		it('should emit before-show and hide when visible prop changes', async () => {
+			const wrapper = render(Tooltip, {
+				props: {
+					content: 'Test tooltip',
+					visible: false,
+				},
+				slots: {
+					default: '<button>Click me</button>',
+				},
+			});
+
+			expect(wrapper.emitted('before-show')).toBeUndefined();
+
+			await wrapper.rerender({ visible: true });
+			await waitFor(() => expect(wrapper.emitted('before-show')).toHaveLength(1));
+			expect(wrapper.emitted('hide')).toBeUndefined();
+
+			await wrapper.rerender({ visible: false });
+			await waitFor(() => expect(wrapper.emitted('hide')).toHaveLength(1));
+			expect(wrapper.emitted('before-show')).toHaveLength(1);
+		});
+
+		it('should emit before-show once when mounted with visible true', async () => {
+			const wrapper = render(Tooltip, {
+				props: {
+					content: 'Test tooltip',
+					visible: true,
+				},
+				slots: {
+					default: '<button>Click me</button>',
+				},
+			});
+
+			await waitFor(() => expect(wrapper.emitted('before-show')).toHaveLength(1));
+			expect(wrapper.emitted('hide')).toBeUndefined();
+		});
 	});
 
 	describe('default class', () => {
@@ -254,8 +402,8 @@ describe('components/N8nTooltip', () => {
 	});
 
 	describe('teleportation', () => {
-		it('should teleport tooltip to body by default', async () => {
-			render(Tooltip, {
+		it('should teleport tooltip outside its container by default', async () => {
+			const { container } = render(Tooltip, {
 				props: {
 					content: 'Test tooltip',
 					visible: true,
@@ -265,15 +413,13 @@ describe('components/N8nTooltip', () => {
 				},
 			});
 
-			await waitFor(() => {
-				const tooltipContent = document.querySelector('[data-dismissable-layer]');
-				expect(tooltipContent).toBeInTheDocument();
-				// Tooltip should be teleported (rendered via portal)
-			});
+			const tooltipContent = await getTooltip();
+			expect(container).not.toContainElement(tooltipContent);
+			expect(document.body).toContainElement(tooltipContent);
 		});
 
-		it('should not teleport when teleported is false', async () => {
-			render(Tooltip, {
+		it('should render tooltip inside its container when teleported is false', async () => {
+			const { container } = render(Tooltip, {
 				props: {
 					content: 'Test tooltip',
 					teleported: false,
@@ -284,10 +430,52 @@ describe('components/N8nTooltip', () => {
 				},
 			});
 
-			await waitFor(() => {
-				const tooltipContent = document.querySelector('[data-dismissable-layer]');
-				expect(tooltipContent).toBeInTheDocument();
+			const tooltipContent = await getTooltip();
+			expect(container).toContainElement(tooltipContent);
+		});
+	});
+
+	describe('stacking order', () => {
+		it('should open a hovered tooltip above a menu opened after mount', async () => {
+			const { nextZIndex } = useZIndex();
+			const wrapper = render(Tooltip, {
+				props: { content: 'Test tooltip' },
+				slots: { default: '<button>Hover me</button>' },
 			});
+			const menuZIndex = nextZIndex();
+
+			await hoverTooltipTrigger(wrapper.getByText('Hover me'));
+
+			const tooltip = await getTooltip();
+			expect(Number(tooltip.style.getPropertyValue('--tooltip--z'))).toBeGreaterThan(menuZIndex);
+		});
+
+		it('should open a visible tooltip above existing menus', async () => {
+			const { nextZIndex } = useZIndex();
+			const menuZIndex = nextZIndex();
+			render(Tooltip, {
+				props: { content: 'Test tooltip', visible: true },
+				slots: { default: '<button>Hover me</button>' },
+			});
+
+			const tooltip = await getTooltip();
+			expect(Number(tooltip.style.getPropertyValue('--tooltip--z'))).toBeGreaterThan(menuZIndex);
+		});
+
+		it('should update the stacking order each time the tooltip opens', async () => {
+			const { nextZIndex } = useZIndex();
+			const wrapper = render(Tooltip, {
+				props: { content: 'Test tooltip', visible: false },
+				slots: { default: '<button>Hover me</button>' },
+			});
+
+			for (let openCount = 0; openCount < 2; openCount++) {
+				const menuZIndex = nextZIndex();
+				await wrapper.rerender({ visible: true });
+				const tooltip = await getTooltip();
+				expect(Number(tooltip.style.getPropertyValue('--tooltip--z'))).toBeGreaterThan(menuZIndex);
+				await wrapper.rerender({ visible: false });
+			}
 		});
 	});
 
@@ -492,6 +680,37 @@ describe('components/N8nTooltip', () => {
 		});
 	});
 
+	describe('long unbroken strings (ADO-5415)', () => {
+		// ADO-5415: Long unbroken strings (e.g. session IDs) overflow the tooltip bounds.
+		//
+		// The tooltip is a flex container with `max-width: 180px`. The inner content span
+		// is a flex item, which defaults to `min-width: auto` (= `min-content`). For a
+		// string with no break opportunities, `min-content` equals the full string width,
+		// so the flex item — and therefore the tooltip — overflows.
+		//
+		// `word-wrap: break-word` (currently set) does NOT shrink the min-content size of
+		// a flex item. To bound the tooltip width, the CSS must use one of:
+		//   - `overflow-wrap: anywhere`  (shrinks min-content)
+		//   - `word-break: break-all`    (breaks at any character)
+		//   - `word-break: break-word`   (legacy alias that shrinks min-content)
+		// …or set `min-width: 0` on the flex item so it can shrink below its content.
+		it('should declare CSS that breaks long unbroken strings', () => {
+			const globalRuleMatch = tooltipSource.match(/:global\(\.n8n-tooltip\)\s*\{([\s\S]*?)\}/);
+			expect(globalRuleMatch, 'expected :global(.n8n-tooltip) rule').not.toBeNull();
+			const globalRuleBody = globalRuleMatch![1];
+
+			const breaksUnbreakableContent =
+				/overflow-wrap:\s*anywhere/.test(globalRuleBody) ||
+				/word-break:\s*break-(all|word)/.test(globalRuleBody) ||
+				/min-width:\s*0/.test(globalRuleBody);
+
+			expect(
+				breaksUnbreakableContent,
+				'long unbroken strings will overflow the tooltip — see ADO-5415',
+			).toBe(true);
+		});
+	});
+
 	describe('hover interaction', () => {
 		it('should show tooltip on hover', async () => {
 			const wrapper = render(Tooltip, {
@@ -509,13 +728,14 @@ describe('components/N8nTooltip', () => {
 			expect(document.querySelector('[data-dismissable-layer]')).not.toBeInTheDocument();
 
 			// Hover to show tooltip
-			hoverTooltipTrigger(trigger);
+			await hoverTooltipTrigger(trigger);
 
 			// Wait for tooltip to appear
 			await waitFor(() => {
 				expect(document.querySelector('[data-dismissable-layer]')).toBeInTheDocument();
 			});
 			expect(document.querySelector('[data-dismissable-layer]')).toHaveTextContent('Test tooltip');
+			expect(wrapper.emitted('before-show')).toHaveLength(1);
 		});
 
 		it('should not show tooltip on hover when disabled', async () => {
@@ -532,7 +752,7 @@ describe('components/N8nTooltip', () => {
 			const trigger = wrapper.getByText('Hover me');
 
 			// Hover to try showing tooltip
-			hoverTooltipTrigger(trigger);
+			await hoverTooltipTrigger(trigger);
 
 			// Give some time for potential tooltip to appear
 			await new Promise((r) => setTimeout(r, 100));

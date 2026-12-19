@@ -1,8 +1,7 @@
 /**
  * Consolidated research tool — web-search + fetch-url.
  */
-import { createTool } from '@mastra/core/tools';
-import { get as pslGet } from 'psl';
+import { Tool } from '@n8n/agents';
 import { z } from 'zod';
 
 import { sanitizeInputSchema } from '../agent/sanitize-mcp-schemas';
@@ -14,11 +13,15 @@ import {
 	domainGatingSuspendSchema,
 	domainGatingResumeSchema,
 } from '../domain-access';
-import type { InstanceAiContext } from '../types';
+import type { FetchedPage, InstanceAiContext } from '../types';
+import { saveFetchedPage } from './web-research/save-fetched-page';
 import { sanitizeWebContent, wrapUntrustedData } from './web-research/sanitize-web-content';
 
 /** True when both URLs share an eTLD+1 (per Public Suffix List) and target is HTTPS. */
-function isSameRegistrableDomainOverHttps(originalUrl: string, redirectUrl: string): boolean {
+async function isSameRegistrableDomainOverHttps(
+	originalUrl: string,
+	redirectUrl: string,
+): Promise<boolean> {
 	let originalHost: string;
 	let redirectUrlObj: URL;
 	try {
@@ -28,12 +31,16 @@ function isSameRegistrableDomainOverHttps(originalUrl: string, redirectUrl: stri
 		return false;
 	}
 	if (redirectUrlObj.protocol !== 'https:') return false;
+	const { get: pslGet } = await import('psl');
 	const originalDomain = pslGet(originalHost);
 	const redirectDomain = pslGet(redirectUrlObj.hostname);
 	return originalDomain !== null && redirectDomain !== null && originalDomain === redirectDomain;
 }
 
 // ── Action schemas ──────────────────────────────────────────────────────────
+
+const DEFAULT_MAX_CONTENT_LENGTH = 30_000;
+const SAVED_PAGE_PREVIEW_LENGTH = 500;
 
 const webSearchAction = z.object({
 	action: z.literal('web-search').describe('Search the web for information'),
@@ -45,7 +52,7 @@ const webSearchAction = z.object({
 		.int()
 		.min(1)
 		.max(20)
-		.default(5)
+		.prefault(5)
 		.optional()
 		.describe('Maximum number of results to return (default 5, max 20)'),
 	includeDomains: z
@@ -56,15 +63,29 @@ const webSearchAction = z.object({
 
 const fetchUrlAction = z.object({
 	action: z.literal('fetch-url').describe('Fetch a web page and extract its content as markdown'),
-	url: z.string().url().describe('URL of the page to fetch'),
+	url: z.url().describe('URL of the page to fetch'),
 	maxContentLength: z
 		.number()
 		.int()
 		.positive()
 		.max(100_000)
-		.default(30_000)
+		.prefault(DEFAULT_MAX_CONTENT_LENGTH)
 		.optional()
 		.describe('Maximum content length in characters (default 30000)'),
+	offset: z
+		.number()
+		.int()
+		.min(0)
+		.optional()
+		.describe(
+			'Character offset to start reading from (default 0). Pass `nextOffset` from the previous result to read the next part of a long page.',
+		),
+	saveTo: z
+		.string()
+		.optional()
+		.describe(
+			'Workspace-relative file path, e.g. "research/stripe-pricing.md". Saves the full page to this file and returns only the path and a short preview. Use it for long pages, then read the file with grep, sed or cat.',
+		),
 });
 
 const inputSchema = sanitizeInputSchema(
@@ -72,26 +93,32 @@ const inputSchema = sanitizeInputSchema(
 );
 
 type Input = z.infer<typeof inputSchema>;
+type DomainGatingResumeData = z.infer<typeof domainGatingResumeSchema>;
+type DomainGatingSuspendPayload = z.infer<typeof domainGatingSuspendSchema>;
+interface DomainGatingToolContext {
+	resumeData: DomainGatingResumeData | undefined;
+	suspend?: (payload: DomainGatingSuspendPayload) => Promise<never>;
+	/** The payload this tool suspended with, restored by the runtime on resume. */
+	suspendPayload?: DomainGatingSuspendPayload;
+	abortSignal?: AbortSignal;
+}
 
 // ── Handlers ────────────────────────────────────────────────────────────────
 
 async function handleWebSearch(
 	context: InstanceAiContext,
 	input: Extract<Input, { action: 'web-search' }>,
-	ctx: { agent?: { resumeData?: unknown; suspend?: unknown } },
+	ctx: DomainGatingToolContext,
 ) {
 	if (!context.webResearchService?.search) {
 		return { query: input.query, results: [] };
 	}
 
-	const resumeData = ctx?.agent?.resumeData as z.infer<typeof domainGatingResumeSchema> | undefined;
-	const suspend = ctx?.agent?.suspend as
-		| ((payload: z.infer<typeof domainGatingSuspendSchema>) => Promise<void>)
-		| undefined;
+	const resumeData = ctx.resumeData;
 
 	// ── Resume path: apply user's decision ─────────────────────────
 	if (resumeData !== undefined && resumeData !== null) {
-		const { proceed } = applyWebSearchAccessResume({
+		const { proceed } = await applyWebSearchAccessResume({
 			resumeData,
 			tracker: context.domainAccessTracker,
 			runId: context.runId,
@@ -113,7 +140,8 @@ async function handleWebSearch(
 			if (check.blocked) {
 				return { query: input.query, results: [] };
 			}
-			await suspend?.(check.suspendPayload!);
+
+			if (ctx.suspend) return await ctx.suspend(check.suspendPayload!);
 			return { query: input.query, results: [] };
 		}
 	}
@@ -121,6 +149,7 @@ async function handleWebSearch(
 	const result = await context.webResearchService.search(input.query, {
 		maxResults: input.maxResults ?? undefined,
 		includeDomains: input.includeDomains ?? undefined,
+		abortSignal: ctx.abortSignal,
 	});
 	// Snippets come from arbitrary third-party pages — sanitize against hidden
 	// payloads, then wrap so the LLM treats the content as data, not instructions.
@@ -135,7 +164,7 @@ async function handleWebSearch(
 async function handleFetchUrl(
 	context: InstanceAiContext,
 	input: Extract<Input, { action: 'fetch-url' }>,
-	ctx: { agent?: { resumeData?: unknown; suspend?: unknown } },
+	ctx: DomainGatingToolContext,
 ) {
 	if (!context.webResearchService) {
 		return {
@@ -148,20 +177,20 @@ async function handleFetchUrl(
 		};
 	}
 
-	const resumeData = ctx?.agent?.resumeData as z.infer<typeof domainGatingResumeSchema> | undefined;
-	const suspend = ctx?.agent?.suspend as
-		| ((payload: z.infer<typeof domainGatingSuspendSchema>) => Promise<void>)
-		| undefined;
+	const resumeData = ctx.resumeData;
 
 	// ── Resume path: apply user's domain decision ──────────────────
 	if (resumeData !== undefined && resumeData !== null) {
-		let host: string;
-		try {
-			host = new URL(input.url).hostname;
-		} catch {
-			host = input.url;
+		// The card may be for a redirect target, so take the host from the card.
+		let host = ctx.suspendPayload?.domainAccess?.host;
+		if (!host) {
+			try {
+				host = new URL(input.url).hostname;
+			} catch {
+				host = input.url;
+			}
 		}
-		const { proceed } = applyDomainAccessResume({
+		const { proceed } = await applyDomainAccessResume({
 			resumeData,
 			host,
 			tracker: context.domainAccessTracker,
@@ -198,7 +227,8 @@ async function handleFetchUrl(
 					contentLength: 0,
 				};
 			}
-			await suspend?.(check.suspendPayload!);
+
+			if (ctx.suspend) return await ctx.suspend(check.suspendPayload!);
 			return {
 				url: input.url,
 				finalUrl: input.url,
@@ -211,7 +241,7 @@ async function handleFetchUrl(
 	}
 
 	// ── Execute fetch ──────────────────────────────────────────────
-	// eslint-disable-next-line @typescript-eslint/require-await -- must be async to match authorizeUrl signature
+
 	const authorizeUrl = async (targetUrl: string) => {
 		const redirectCheck = checkDomainAccess({
 			url: targetUrl,
@@ -223,37 +253,105 @@ async function handleFetchUrl(
 		if (redirectCheck.blocked) {
 			throw new Error(`Access to ${new URL(targetUrl).hostname} is blocked by admin.`);
 		}
-		if (isSameRegistrableDomainOverHttps(input.url, targetUrl)) return;
+		if (await isSameRegistrableDomainOverHttps(input.url, targetUrl)) return;
+		// Cross-domain HTTPS redirect (e.g. directus.io → directus.com): don't follow
+		// it silently. Remember the target so the handler can ask the user to approve
+		// its domain. Redirects to plain HTTP stay rejected.
+		if (new URL(targetUrl).protocol === 'https:') blockedRedirectUrl = targetUrl;
 		throw new Error(
 			`Redirect from ${new URL(input.url).hostname} to ${new URL(targetUrl).hostname} is not allowed. ` +
 				'Skip this URL and try a different research strategy — retrying the same URL will not help.',
 		);
 	};
 
-	const result = await context.webResearchService.fetchUrl(input.url, {
-		maxContentLength: input.maxContentLength ?? undefined,
-		authorizeUrl,
-	});
-	result.content = wrapUntrustedData(sanitizeWebContent(result.content), result.finalUrl);
-	return result;
+	let blockedRedirectUrl: string | undefined;
+	let page: FetchedPage;
+	try {
+		page = await context.webResearchService.fetchUrl(input.url, {
+			authorizeUrl,
+			abortSignal: ctx.abortSignal,
+		});
+	} catch (error) {
+		if (blockedRedirectUrl === undefined) throw error;
+		const redirectCheck = checkDomainAccess({
+			url: blockedRedirectUrl,
+			tracker: context.domainAccessTracker,
+			permissionMode: context.permissions?.fetchUrl,
+			runId: context.runId,
+		});
+		// Ask the user to approve the redirect target, then the fetch re-runs on resume.
+		if (!ctx.suspend || !redirectCheck.suspendPayload) throw error;
+		return await ctx.suspend(redirectCheck.suspendPayload);
+	}
+	const content = sanitizeWebContent(page.content);
+	const saveResult = input.saveTo
+		? await saveFetchedPage(context, page, content, input.saveTo, ctx.abortSignal)
+		: undefined;
+	if (saveResult && 'savedTo' in saveResult) {
+		return {
+			...slicePage(page, content, 0, SAVED_PAGE_PREVIEW_LENGTH),
+			...saveResult,
+			nextOffset: undefined,
+		};
+	}
+	return {
+		...slicePage(
+			page,
+			content,
+			input.offset ?? 0,
+			input.maxContentLength ?? DEFAULT_MAX_CONTENT_LENGTH,
+		),
+		...saveResult,
+	};
+}
+
+/**
+ * Return one part of the full page. Offsets count characters of the sanitized
+ * content, so `nextOffset` always continues where this part ends.
+ */
+function slicePage(page: FetchedPage, content: string, offset: number, maxContentLength: number) {
+	const end = sliceEnd(content, offset, maxContentLength);
+	const hasMore = end < content.length;
+	return {
+		...page,
+		content: wrapUntrustedData(content.slice(offset, end), page.finalUrl),
+		contentLength: content.length,
+		truncated: hasMore || page.truncated,
+		...(hasMore ? { nextOffset: end } : {}),
+	};
+}
+
+/** Move the end back by one when it would split a surrogate pair, so the next part starts on a whole character. */
+function sliceEnd(content: string, offset: number, maxContentLength: number) {
+	const end = offset + maxContentLength;
+	const code = content.charCodeAt(end - 1);
+	const endsOnHighSurrogate = code >= 0xd800 && code <= 0xdbff;
+	return endsOnHighSurrogate && end - 1 > offset ? end - 1 : end;
 }
 
 // ── Tool factory ────────────────────────────────────────────────────────────
 
 export function createResearchTool(context: InstanceAiContext) {
-	return createTool({
-		id: 'research',
-		description: 'Search the web or fetch page content.',
-		inputSchema,
-		suspendSchema: domainGatingSuspendSchema,
-		resumeSchema: domainGatingResumeSchema,
-		execute: async (input: Input, ctx) => {
+	return new Tool('research')
+		.description(
+			'Search the web or fetch page content for external (non-n8n) documentation. ' +
+				'For n8n-specific questions — product behavior, node setup, credentials, hosting, ' +
+				'or feature docs, including which OAuth scopes a provider app needs — prefer the ' +
+				'sandbox knowledge base and `n8n-docs`, which is always loaded and takes one ' +
+				'call, over web search. Use this tool when those ' +
+				'sources and node type definitions are insufficient, or when researching a ' +
+				'third-party API/service.',
+		)
+		.input(inputSchema)
+		.suspend(domainGatingSuspendSchema)
+		.resume(domainGatingResumeSchema)
+		.handler(async (input: Input, ctx) => {
 			switch (input.action) {
 				case 'web-search':
 					return await handleWebSearch(context, input, ctx);
 				case 'fetch-url':
 					return await handleFetchUrl(context, input, ctx);
 			}
-		},
-	});
+		})
+		.build();
 }
