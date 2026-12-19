@@ -7,6 +7,7 @@ import type {
 import { createTeamProject, testDb, testModules } from '@n8n/backend-test-utils';
 import type { Project } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { Settings } from 'luxon';
 import type { DataTableRow } from 'n8n-workflow';
 
 import { DataTableRowsRepository } from '../data-table-rows.repository';
@@ -1659,6 +1660,41 @@ describe('dataTable', () => {
 			// ASSERT
 			expect((inserted[0].registeredAt as Date).getTime()).toBe(expectedUtcTime.getTime());
 			expect((inserted[1].registeredAt as Date).getTime()).toBe(expectedUtcTime.getTime());
+		});
+
+		it('stores a date string without an offset in the same instant whatever workflow ran before', async () => {
+			// ARRANGE
+			const { id: dataTableId } = await dataTableService.createDataTable(project1.id, {
+				name: 'dataTable',
+				columns: [{ name: 'startsAt', type: 'date' }],
+			});
+			const previousZone = Settings.defaultZone;
+
+			try {
+				// Expression evaluation leaves the timezone of the last workflow in Luxon's global default zone
+				Settings.defaultZone = 'Asia/Kolkata';
+				const afterKolkataWorkflow = await dataTableService.insertRows(
+					dataTableId,
+					project1.id,
+					[{ startsAt: '2026-02-01 09:00' }],
+					'all',
+				);
+
+				Settings.defaultZone = 'UTC';
+				const afterUtcWorkflow = await dataTableService.insertRows(
+					dataTableId,
+					project1.id,
+					[{ startsAt: '2026-02-01 09:00' }],
+					'all',
+				);
+
+				// ASSERT
+				expect((afterKolkataWorkflow[0].startsAt as Date).getTime()).toBe(
+					(afterUtcWorkflow[0].startsAt as Date).getTime(),
+				);
+			} finally {
+				Settings.defaultZone = previousZone;
+			}
 		});
 
 		it('rejects unknown data table id', async () => {

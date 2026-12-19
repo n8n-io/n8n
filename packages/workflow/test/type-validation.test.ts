@@ -103,6 +103,23 @@ describe('Type Validation', () => {
 			);
 		});
 
+		test('should read a date without an offset in the given defaultZone, not the ambient zone', () => {
+			const previousZone = Settings.defaultZone;
+			Settings.defaultZone = 'Asia/Kolkata';
+
+			try {
+				const result = validateFieldType('date', '2008-11-11 13:23:44', 'dateTime', {
+					defaultZone: 'Europe/Brussels',
+				});
+
+				expect(result.valid).toBe(true);
+				const newValue: unknown = result.valid ? result.newValue : undefined;
+				expect((newValue as DateTime).toUTC().toISO()).toBe('2008-11-11T12:23:44.000Z');
+			} finally {
+				Settings.defaultZone = previousZone;
+			}
+		});
+
 		test('should validate and cast other valid dates', () => {
 			const OTHER_VALID_DATES = [
 				'Wed, 17 May 2023 10:52:32',

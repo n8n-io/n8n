@@ -44,7 +44,7 @@ import type {
 	DataTableColumnType,
 	DataTableRowReturnWithState,
 } from 'n8n-workflow';
-import { DATA_TABLE_SYSTEM_COLUMN_TYPE_MAP, validateFieldType } from 'n8n-workflow';
+import { DATA_TABLE_SYSTEM_COLUMN_TYPE_MAP, getGlobalState, validateFieldType } from 'n8n-workflow';
 
 import { DataTableColumn } from './data-table-column.entity';
 import { DataTableColumnRepository } from './data-table-column.repository';
@@ -913,6 +913,10 @@ export class DataTableService {
 		const validationResult = validateFieldType(key, cell, fieldType, {
 			strict: false, // Allow type coercion (e.g., string numbers to numbers)
 			parseStrings: false,
+			// Read date strings without an offset in the instance timezone. Leaving
+			// Luxon's process-wide default zone in charge here would make the stored
+			// instant depend on the timezone of the last workflow that was executed.
+			defaultZone: columnType === 'date' ? getGlobalState().defaultTimezone : undefined,
 		});
 
 		if (!validationResult.valid) {
