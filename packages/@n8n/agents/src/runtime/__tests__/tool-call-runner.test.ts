@@ -1,5 +1,6 @@
 import type { ModelMessage } from 'ai';
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import { InMemoryFilesystem } from '../../__tests__/workspace/test-utils';
 import type { AgentRuntimeConfig } from '../../types/runtime/agent-runtime';
@@ -414,6 +415,33 @@ describe('ToolCallRunner guardrail after-stage stop', () => {
 			expect.objectContaining({ abortSignal: run.signal }),
 			expect.any(Function),
 		);
+	});
+
+	it('rejects unknown keys against a strict tool input schema before running the handler', async () => {
+		const handler = vi.fn<NonNullable<BuiltTool['handler']>>().mockResolvedValue('ran');
+		const tool: BuiltTool = {
+			name: 'closed_tool',
+			description: 'Tool with a closed input schema',
+			// A strict schema, like the one buildWorkflowToolInputSchema returns for a
+			// non-passthrough Execute Workflow Trigger with declared fields.
+			inputSchema: z.object({}).strict(),
+			handler,
+		};
+		const { runner } = makeRunner();
+		const { params } = makeCall(tool);
+
+		const outcome = await runner.processToolCall({
+			...params,
+			input: { extra: true },
+		});
+
+		expect(outcome.outcome).toBe('error');
+		if (outcome.outcome !== 'error' || typeof outcome.error !== 'string') {
+			throw new Error('Expected an input-validation error outcome');
+		}
+		expect(outcome.error).toContain('Invalid input for tool closed_tool');
+		expect(outcome.error).toContain('unknown key `extra`');
+		expect(handler).not.toHaveBeenCalled();
 	});
 });
 
