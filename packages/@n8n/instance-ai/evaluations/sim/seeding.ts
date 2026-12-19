@@ -95,7 +95,7 @@ export function substituteStrings(value: unknown, substitute: (text: string) => 
 	}
 }
 
-const DATE_TOKEN = /\{\{(date|datetime):([+-]\d+)(mo|[dhm])(?:\|([^}]+))?\}\}/g;
+const DATE_TOKEN = /\{\{(date|datetime):(week)?([+-]\d+)(mo|[dhm])(?:\|([^}]+))?\}\}/g;
 const UNITS = { mo: 'months', d: 'days', h: 'hours', m: 'minutes' } as const;
 const FORMATS: Record<string, string> = { YYYY: 'yyyy', MM: 'MM', DD: 'dd', HH: 'HH', mm: 'mm' };
 
@@ -103,16 +103,23 @@ const FORMATS: Record<string, string> = { YYYY: 'yyyy', MM: 'MM', DD: 'dd', HH: 
  * Stored data is used on later days: a date the case gives relative to now is kept as
  * `{{date:+2d}}` (`YYYY-MM-DD`), `{{date:-1mo|YYYY-MM}}` or `{{datetime:-3h}}` (an ISO time),
  * and filled in here, as the date in `timeZone`. A format can follow a `|`, from YYYY, MM, DD,
- * HH and mm: `{{date:+2d|DD/MM}}`.
+ * HH and mm: `{{date:+2d|DD/MM}}`. `week` counts from the Monday of this week: `{{date:week-6d}}`
+ * is the Tuesday of last week.
  */
 export const fillDates = (text: string, timeZone = 'UTC', now = Date.now()): string =>
 	text.replace(
 		DATE_TOKEN,
-		(_, kind: string, amount: string, unit: keyof typeof UNITS, format?: string) => {
+		(
+			_,
+			kind: string,
+			week: string | undefined,
+			amount: string,
+			unit: keyof typeof UNITS,
+			format?: string,
+		) => {
+			const from = DateTime.fromMillis(now, { zone: timeZone });
 			// Days and months keep the local time of day, so a clock change on the way cannot move the day.
-			const at = DateTime.fromMillis(now, { zone: timeZone }).plus({
-				[UNITS[unit]]: Number(amount),
-			});
+			const at = (week ? from.startOf('week') : from).plus({ [UNITS[unit]]: Number(amount) });
 			if (!at.isValid) throw new RangeError(`Invalid time zone: ${timeZone}`);
 			if (format) return format.replace(/YYYY|MM|DD|HH|mm/g, (part) => at.toFormat(FORMATS[part]));
 			return kind === 'date' ? at.toFormat('yyyy-MM-dd') : new Date(at.toMillis()).toISOString();
