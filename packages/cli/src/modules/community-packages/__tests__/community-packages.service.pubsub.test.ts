@@ -121,7 +121,7 @@ describe('CommunityPackagesService pubsub handlers', () => {
 		loadNodesAndCredentials.unloadPackage.mockResolvedValue(undefined);
 		loadNodesAndCredentials.postProcessLoaders.mockResolvedValue(undefined);
 
-		installedPackageRepository.findOne.mockResolvedValue(null);
+		installedPackageRepository.findByPackageNameWithNodes.mockResolvedValue(null);
 		loadNodesAndCredentials.loaders = {};
 	});
 
@@ -137,7 +137,9 @@ describe('CommunityPackagesService pubsub handlers', () => {
 	const arrangeInstalledPackage = (
 		overrides: Partial<Pick<InstalledPackages, 'packageName' | 'installedVersion'>> = {},
 	) => {
-		installedPackageRepository.findOne.mockResolvedValue(installedPackage(overrides));
+		installedPackageRepository.findByPackageNameWithNodes.mockResolvedValue(
+			installedPackage(overrides),
+		);
 	};
 
 	const expectNoDownloadOrLoad = () => {
@@ -511,7 +513,7 @@ describe('CommunityPackagesService pubsub handlers', () => {
 
 		test('should not install a package whose record went away while the lock was held', async () => {
 			const service = createService();
-			installedPackageRepository.findOne
+			installedPackageRepository.findByPackageNameWithNodes
 				.mockResolvedValueOnce(installedPackage())
 				.mockResolvedValue(null);
 
@@ -525,7 +527,7 @@ describe('CommunityPackagesService pubsub handlers', () => {
 
 		test('should not uninstall a package whose record came back while the lock was held', async () => {
 			const service = createService();
-			installedPackageRepository.findOne
+			installedPackageRepository.findByPackageNameWithNodes
 				.mockResolvedValueOnce(null)
 				.mockResolvedValue(installedPackage());
 

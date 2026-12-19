@@ -1,6 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { HttpRequestClient, OutboundHttp } from '@n8n/backend-network';
-import { mockInstance, randomName } from '@n8n/backend-test-utils';
+import { mockInstance } from '@n8n/backend-test-utils';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type { InstanceSettings, PackageDirectoryLoader } from 'n8n-core';
 import {
@@ -19,7 +19,7 @@ import { CredentialTypeConflictError } from '@/errors/response-errors/credential
 import type { License } from '@/license';
 import type { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
 import type { Publisher } from '@n8n/backend-services';
-import { COMMUNITY_NODE_VERSION, COMMUNITY_PACKAGE_VERSION } from '@test-integration/constants';
+import { COMMUNITY_PACKAGE_VERSION } from '@test-integration/constants';
 import { mockPackageName, mockPackagePair } from '@test-integration/utils';
 
 import { getCommunityNodeTypes } from '../community-node-types-utils';
@@ -27,7 +27,6 @@ import type { CommunityPackagesConfig } from '../community-packages.config';
 import { CommunityPackagesService } from '../community-packages.service';
 import type { CommunityPackages } from '../community-packages.types';
 import { InstalledNodes } from '../installed-nodes.entity';
-import { InstalledNodesRepository } from '../installed-nodes.repository';
 import { InstalledPackages } from '../installed-packages.entity';
 import { InstalledPackagesRepository } from '../installed-packages.repository';
 import { executeNpmCommand } from '../npm-utils';
@@ -74,7 +73,6 @@ describe('CommunityPackagesService', () => {
 	};
 	const config = mock<CommunityPackagesConfig>({ ...configDefaults });
 	const loadNodesAndCredentials = mock<LoadNodesAndCredentials>();
-	const installedNodesRepository = mockInstance(InstalledNodesRepository);
 	const installedPackageRepository = mockInstance(InstalledPackagesRepository);
 
 	const nodesDownloadDir = path.join('tmp', 'n8n-vi-global-downloads');
@@ -103,21 +101,6 @@ describe('CommunityPackagesService', () => {
 		Object.assign(config, configDefaults);
 		loadNodesAndCredentials.postProcessLoaders.mockResolvedValue(undefined);
 		publisher.publishCommand.mockResolvedValue(undefined);
-
-		const nodeName = randomName();
-		installedNodesRepository.create.mockImplementation(() => {
-			return Object.assign(new InstalledNodes(), {
-				name: nodeName,
-				type: nodeName,
-				latestVersion: COMMUNITY_NODE_VERSION.CURRENT,
-			});
-		});
-		installedPackageRepository.create.mockImplementation(() => {
-			return Object.assign(new InstalledPackages(), {
-				packageName: mockPackageName(),
-				installedVersion: COMMUNITY_PACKAGE_VERSION.CURRENT,
-			});
-		});
 	});
 
 	describe('parseNpmPackageName()', () => {
@@ -499,7 +482,7 @@ describe('CommunityPackagesService', () => {
 			loadNodesAndCredentials.unloadPackage.mockResolvedValue(undefined);
 			loadNodesAndCredentials.postProcessLoaders.mockResolvedValue(undefined);
 
-			installedPackageRepository.remove.mockResolvedValue(undefined as any);
+			installedPackageRepository.removePackage.mockResolvedValue(undefined as any);
 			installedPackageRepository.saveInstalledPackageWithNodes.mockResolvedValue(
 				installedPackageForUpdateTest,
 			);
@@ -1023,8 +1006,9 @@ describe('CommunityPackagesService', () => {
 			expect(installedPackageRepository.replaceInstalledPackageWithNodes).toHaveBeenCalledWith(
 				installedPackageForUpdateTest,
 				packageDirectoryLoader,
+				{},
 			);
-			expect(installedPackageRepository.remove).not.toHaveBeenCalled();
+			expect(installedPackageRepository.removePackage).not.toHaveBeenCalled();
 			expect(installedPackageRepository.saveInstalledPackageWithNodes).not.toHaveBeenCalled();
 
 			expect(publisher.publishCommand).toHaveBeenCalledWith({
@@ -1146,7 +1130,7 @@ describe('CommunityPackagesService', () => {
 			loadNodesAndCredentials.unloadPackage.mockResolvedValue(undefined);
 			loadNodesAndCredentials.postProcessLoaders.mockResolvedValue(undefined);
 			vi.mocked(rm).mockResolvedValue(undefined);
-			installedPackageRepository.remove.mockResolvedValue(undefined as never);
+			installedPackageRepository.removePackage.mockResolvedValue(undefined as never);
 
 			await expect(
 				communityPackagesService.removePackage(PACKAGE_NAME, installedPackage),
@@ -1157,7 +1141,7 @@ describe('CommunityPackagesService', () => {
 				force: true,
 				maxRetries: 3,
 			});
-			expect(installedPackageRepository.remove).toHaveBeenCalledWith(installedPackage);
+			expect(installedPackageRepository.removePackage).toHaveBeenCalledWith(installedPackage, {});
 			expect(loadNodesAndCredentials.loadPackage).not.toHaveBeenCalled();
 		});
 
@@ -1168,7 +1152,7 @@ describe('CommunityPackagesService', () => {
 			loadNodesAndCredentials.unloadPackage.mockResolvedValue(undefined);
 			loadNodesAndCredentials.postProcessLoaders.mockResolvedValue(undefined);
 			vi.mocked(rm).mockResolvedValue(undefined);
-			installedPackageRepository.remove.mockResolvedValue(undefined as never);
+			installedPackageRepository.removePackage.mockResolvedValue(undefined as never);
 			publisher.publishCommand.mockRejectedValue(new Error('Redis unreachable'));
 
 			await expect(
@@ -1311,7 +1295,7 @@ describe('CommunityPackagesService', () => {
 			JSON.stringify({ name: 'installed-nodes', private: true, dependencies }, null, 2);
 
 		beforeEach(() => {
-			installedPackageRepository.find.mockResolvedValue([]);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue([]);
 		});
 
 		test('should not recreate package.json if its content is valid', async () => {
@@ -1370,7 +1354,7 @@ describe('CommunityPackagesService', () => {
 			// An empty `dependencies` leaves `npm outdated` nothing to compare, so every
 			// package silently loses its available-update indicator.
 			vi.mocked(readFile).mockResolvedValue('{ "name": "installed-nodes", "depende');
-			installedPackageRepository.find.mockResolvedValue([
+			installedPackageRepository.findAllWithNodes.mockResolvedValue([
 				mock<InstalledPackages>({ packageName: 'n8n-nodes-a', installedVersion: '1.2.3' }),
 				mock<InstalledPackages>({ packageName: 'n8n-nodes-b', installedVersion: '4.5.6' }),
 			]);
@@ -1407,7 +1391,7 @@ describe('CommunityPackagesService', () => {
 		test('should not attempt to reinstall when no packages are missing', async () => {
 			const installedPackages = [installedPackage1];
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(true);
 
 			await communityPackagesService.checkForMissingPackages();
@@ -1426,7 +1410,7 @@ describe('CommunityPackagesService', () => {
 				installedNodes: [{ type: 'old-dropped-node' }, { type: 'current-node' }],
 			});
 
-			installedPackageRepository.find.mockResolvedValue([installedPackage]);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue([installedPackage]);
 			loadNodesAndCredentials.isKnownNode.mockImplementation((type) => type === 'current-node');
 			config.reinstallMissing = true;
 
@@ -1439,7 +1423,7 @@ describe('CommunityPackagesService', () => {
 		test('should identify missing packages without reinstalling when reinstallMissing is false', async () => {
 			const installedPackages = [installedPackage1, installedPackage2];
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockImplementation(
 				(nodeType) => nodeType === 'node-type-2',
 			);
@@ -1455,7 +1439,7 @@ describe('CommunityPackagesService', () => {
 		test('should reinstall missing packages when reinstallMissing is true', async () => {
 			const installedPackages = [installedPackage1];
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(false);
 			config.reinstallMissing = true;
 
@@ -1478,7 +1462,7 @@ describe('CommunityPackagesService', () => {
 			// `loadPackage` would import its node code, bypassing the startup guard.
 			const installedPackages = [installedPackage1];
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(false);
 			config.reinstallMissing = true;
 			vi.mocked(readFile).mockResolvedValue(
@@ -1501,7 +1485,7 @@ describe('CommunityPackagesService', () => {
 		test('should not reinstall a package with a malformed node API version on disk', async () => {
 			const installedPackages = [installedPackage1];
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(false);
 			config.reinstallMissing = true;
 			vi.mocked(readFile).mockResolvedValue(
@@ -1519,7 +1503,7 @@ describe('CommunityPackagesService', () => {
 		test('should reinstall a not-loaded package whose on-disk copy is compatible', async () => {
 			const installedPackages = [installedPackage1];
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(false);
 			config.reinstallMissing = true;
 			vi.mocked(readFile).mockResolvedValue(
@@ -1544,7 +1528,7 @@ describe('CommunityPackagesService', () => {
 			// reinstall is the repair path, incompatibility is not the diagnosis.
 			const installedPackages = [installedPackage1];
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(false);
 			config.reinstallMissing = true;
 			vi.mocked(readFile).mockRejectedValue(new Error('ENOENT'));
@@ -1561,7 +1545,7 @@ describe('CommunityPackagesService', () => {
 		test('should log an error for a failed reinstallation', async () => {
 			const installedPackages = [installedPackage1];
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(false);
 			config.reinstallMissing = true;
 			communityPackagesService.installPackage = vi
@@ -1583,7 +1567,7 @@ describe('CommunityPackagesService', () => {
 		test('should continue reinstalling remaining packages after one fails', async () => {
 			const installedPackages = [installedPackage1, installedPackage2];
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(false);
 			config.reinstallMissing = true;
 
@@ -1614,7 +1598,7 @@ describe('CommunityPackagesService', () => {
 		test('should pass checksum from vetted packages when reinstalling', async () => {
 			const installedPackages = [installedPackage1];
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(false);
 			config.reinstallMissing = true;
 
@@ -1638,7 +1622,7 @@ describe('CommunityPackagesService', () => {
 		test('should use version-specific checksum from nodeVersions when installed version differs from latest', async () => {
 			const installedPackages = [installedPackage1]; // version 1.0.0
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(false);
 			config.reinstallMissing = true;
 
@@ -1666,7 +1650,7 @@ describe('CommunityPackagesService', () => {
 		test('should pass undefined checksum when installed version is not in vetted list', async () => {
 			const installedPackages = [installedPackage1]; // version 1.0.0
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(false);
 			config.reinstallMissing = true;
 
@@ -1691,7 +1675,7 @@ describe('CommunityPackagesService', () => {
 		test('should pass undefined checksum when package is not in vetted list at all', async () => {
 			const installedPackages = [installedPackage1]; // version 1.0.0
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(false);
 			config.reinstallMissing = true;
 
@@ -1710,7 +1694,7 @@ describe('CommunityPackagesService', () => {
 		test('should handle multiple missing packages with mixed vetted status', async () => {
 			const installedPackages = [installedPackage1, installedPackage2];
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(false);
 			config.reinstallMissing = true;
 
@@ -1746,7 +1730,7 @@ describe('CommunityPackagesService', () => {
 		test('should call getCommunityNodeTypes with correct filters for each package', async () => {
 			const installedPackages = [installedPackage1];
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(false);
 			config.reinstallMissing = true;
 
@@ -1769,7 +1753,7 @@ describe('CommunityPackagesService', () => {
 			const installedPackages = [installedPackage1];
 			const originalEnv = process.env.ENVIRONMENT;
 
-			installedPackageRepository.find.mockResolvedValue(installedPackages);
+			installedPackageRepository.findAllWithNodes.mockResolvedValue(installedPackages);
 			loadNodesAndCredentials.isKnownNode.mockReturnValue(false);
 			config.reinstallMissing = true;
 
@@ -1820,7 +1804,7 @@ describe('CommunityPackagesService', () => {
 			// Without this the mutation throws on the corrupt file, so every install and
 			// uninstall stays broken until the process restarts.
 			vi.mocked(readFile).mockResolvedValue('{ "dependencies": { "n8n-nodes-a": "1.0.0"');
-			installedPackageRepository.find.mockResolvedValue([
+			installedPackageRepository.findAllWithNodes.mockResolvedValue([
 				mock<InstalledPackages>({ packageName: 'n8n-nodes-a', installedVersion: '1.0.0' }),
 			]);
 
