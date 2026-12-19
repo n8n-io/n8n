@@ -39,4 +39,13 @@ describe('ModelUsagePricing', () => {
 
 		expect(pricing.priceRow(row)).toBeNull();
 	});
+
+	it('starts loading the prices without waiting for them', () => {
+		const loadIfDue = vi.fn().mockReturnValue(new Promise(() => {}));
+		const source = { lookup: vi.fn(), revision: vi.fn(), loadIfDue };
+
+		new ModelUsagePricing(source as unknown as ModelsDevPriceSource).startLoading();
+
+		expect(loadIfDue).toHaveBeenCalledTimes(1);
+	});
 });

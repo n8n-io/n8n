@@ -98,6 +98,52 @@ describe('withModelUsageReporting', () => {
 		]);
 	});
 
+	it('reports the reasoning tokens of a generated and of a streamed call', async () => {
+		const withReasoning: CallUsage = {
+			...usage,
+			outputTokens: { total: 47, text: 7, reasoning: 40 },
+		};
+
+		await generateText({
+			model: withModelUsageReporting(mockModel(withReasoning)),
+			prompt: 'hi',
+		});
+		const result = streamText({
+			model: withModelUsageReporting(mockModel(withReasoning)),
+			prompt: 'hi',
+		});
+		await result.consumeStream();
+
+		expect(records).toEqual([
+			expect.objectContaining({ outputTokens: 47, reasoningTokens: 40 }),
+			expect.objectContaining({ outputTokens: 47, reasoningTokens: 40 }),
+		]);
+	});
+
+	it('reports the cache writes with the 1-hour lifetime from the raw Anthropic usage', async () => {
+		const withLongTtlWrites: CallUsage = {
+			...usage,
+			raw: { cache_creation: { ephemeral_5m_input_tokens: 4, ephemeral_1h_input_tokens: 6 } },
+		};
+
+		await generateText({
+			model: withModelUsageReporting(mockModel(withLongTtlWrites)),
+			prompt: 'hi',
+		});
+		const result = streamText({
+			model: withModelUsageReporting(mockModel(withLongTtlWrites)),
+			prompt: 'hi',
+		});
+		await result.consumeStream();
+		await generateText({ model: withModelUsageReporting(mockModel()), prompt: 'hi' });
+
+		expect(records).toEqual([
+			expect.objectContaining({ cacheWriteTokens: 10, cacheWriteLongTtlTokens: 6 }),
+			expect.objectContaining({ cacheWriteTokens: 10, cacheWriteLongTtlTokens: 6 }),
+			expect.objectContaining({ cacheWriteTokens: 10, cacheWriteLongTtlTokens: undefined }),
+		]);
+	});
+
 	it('gives the record the context of the call scope', async () => {
 		const context = { callerType: 'agent' as const, agentId: 'agent-1', threadId: 'thread-1' };
 

@@ -162,10 +162,18 @@ describe('ModelsDevPriceSource', () => {
 	it.each([
 		['ollama', 'llama3'],
 		['openai', 'gpt-without-price'],
-		['anthropic', 'claude-old'],
 		['unknown-host', 'gpt-4o'],
 	])('gives no prices for %s model %s', async (provider, model) => {
 		expect((await loadedSource()).lookup(call(provider, model))).toBeUndefined();
+	});
+
+	it('prices a deprecated model, which still runs until the provider shuts it down', async () => {
+		const source = await loadedSource();
+
+		expect(source.lookup(call('anthropic', 'claude-old'))).toMatchObject({
+			input: 1 / 1_000_000,
+			output: 1 / 1_000_000,
+		});
 	});
 
 	it('starts one load for many lookups', async () => {

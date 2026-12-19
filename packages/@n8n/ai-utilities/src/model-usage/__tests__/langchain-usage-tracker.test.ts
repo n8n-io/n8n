@@ -77,6 +77,35 @@ describe('LangChainUsageTracker', () => {
 		]);
 	});
 
+	it('reports the cache writes with the 1-hour lifetime of an Anthropic response', () => {
+		tracker.start('run-1', { ls_provider: 'anthropic', ls_model_name: 'claude-x' });
+
+		// LangChain's Anthropic adapter keeps this count only in the raw usage of the response.
+		endRun(
+			chatResult(
+				new AIMessage({
+					content: 'hi',
+					response_metadata: {
+						model_provider: 'anthropic',
+						usage: {
+							cache_creation: { ephemeral_5m_input_tokens: 4, ephemeral_1h_input_tokens: 6 },
+						},
+					},
+					usage_metadata: {
+						input_tokens: 100,
+						output_tokens: 5,
+						total_tokens: 105,
+						input_token_details: { cache_creation: 10 },
+					},
+				}),
+			),
+		);
+
+		expect(records).toEqual([
+			expect.objectContaining({ cacheWriteTokens: 10, cacheWriteLongTtlTokens: 6 }),
+		]);
+	});
+
 	it('reports a streamed run from its message chunk', () => {
 		tracker.start('run-1');
 

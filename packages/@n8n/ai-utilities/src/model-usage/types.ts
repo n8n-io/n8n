@@ -38,6 +38,10 @@ export interface ModelUsage {
 	reasoningTokens?: number;
 	cacheReadTokens?: number;
 	cacheWriteTokens?: number;
+	/** Cache writes with the long (1 hour) lifetime, which cost more. Part of `cacheWriteTokens`. */
+	cacheWriteLongTtlTokens?: number;
+	/** The counts are estimated, because the response reported no usage. */
+	usageEstimated?: boolean;
 	units?: ModelUsageUnits;
 	startedAt?: Date;
 	finishedAt: Date;
