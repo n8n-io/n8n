@@ -170,6 +170,49 @@ describe('runAgent - iteration count tracking', () => {
 		expect((result as any).metadata.iterationCount).toBe(3);
 	});
 
+	it('does not start the model if the opening chunk fails', async () => {
+		vi.mocked(agentExecution.processEventStream).mockResolvedValue({ output: 'ok' });
+		const streamEvents = vi.fn();
+		const executor = mock<AgentRunnableSequence>({
+			withConfig: vi.fn().mockReturnValue({ streamEvents }),
+		});
+		const ctx = mock<IExecuteFunctions>({
+			getNode: () => mockNode,
+			isStreaming: () => true,
+			sendChunk: vi.fn().mockRejectedValue(new Error('Delivery failed')),
+		});
+		const item = mock<ItemContext>({ itemIndex: 0, options: { enableStreaming: true } });
+
+		await expect(runAgent(ctx, executor, item, mock(), undefined)).rejects.toThrow(
+			'Delivery failed',
+		);
+		expect(streamEvents).not.toHaveBeenCalled();
+	});
+
+	it('aborts only the failed stream when delivery fails', async () => {
+		vi.mocked(agentExecution.processEventStream).mockRejectedValueOnce(
+			new Error('Delivery failed'),
+		);
+		const streamEvents = vi.fn();
+		const executor = mock<AgentRunnableSequence>({
+			withConfig: vi.fn().mockReturnValue({ streamEvents }),
+		});
+		const execution = new AbortController();
+		const ctx = mock<IExecuteFunctions>({
+			getNode: () => mockNode,
+			isStreaming: () => true,
+			getExecutionCancelSignal: () => execution.signal,
+		});
+		const item = mock<ItemContext>({ itemIndex: 0, options: { enableStreaming: true } });
+
+		await expect(runAgent(ctx, executor, item, mock(), undefined)).rejects.toThrow(
+			'Delivery failed',
+		);
+
+		expect(streamEvents.mock.calls[0][1].signal.aborted).toBe(true);
+		expect(execution.signal.aborted).toBe(false);
+	});
+
 	it('should set iteration count to 1 in streaming mode on first call', async () => {
 		const mockEventStream = (async function* () {})();
 		const mockStreamEvents = vi.fn().mockReturnValue(mockEventStream);
@@ -426,6 +469,7 @@ describe('runAgent - tracing configuration', () => {
 			additionalMetadata: {},
 		});
 		expect(mockWithConfig).toHaveBeenCalledWith(mockTracingConfig);
+		expect(streamingContext.sendChunk).toHaveBeenCalledWith('begin', 0);
 		expect(mockStreamEvents).toHaveBeenCalled();
 	});
 });

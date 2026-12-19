@@ -10,6 +10,8 @@ import {
 	type ToolCallData,
 } from '@utils/agent-execution';
 import { buildResponseMetadata } from '@utils/agent-execution/buildResponseMetadata';
+import { sendAgentChunk } from '@utils/agent-execution/consumeAgentStream';
+import { createRunCancellation } from '@utils/agent-execution/createRunCancellation';
 import { buildTracingMetadata, getTracingConfig } from '@utils/tracing';
 import type {
 	EngineRequest,
@@ -115,6 +117,8 @@ export async function runAgent(
 		if (memory && memoryHits) {
 			memoryHits.loads++;
 		}
+		await sendAgentChunk(ctx, 'begin', itemIndex);
+		const runCancellation = createRunCancellation(executeOptions.signal);
 		const eventStream = executorWithTracing.streamEvents(
 			{
 				...invokeParams,
@@ -122,11 +126,13 @@ export async function runAgent(
 			},
 			{
 				version: 'v2',
-				...executeOptions,
+				signal: runCancellation.signal,
 			},
 		);
 
-		const result = await processEventStream(ctx, eventStream, itemIndex, finalizeOutput);
+		const result = await runCancellation.abortOnFailure(
+			processEventStream(ctx, eventStream, itemIndex, finalizeOutput),
+		);
 
 		// If result contains tool calls, build the request object like the normal flow
 		if (result.toolCalls && result.toolCalls.length > 0) {
