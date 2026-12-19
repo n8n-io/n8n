@@ -28,10 +28,9 @@ import {
 	N8nResizeWrapper,
 	N8nButton,
 	N8nSpinner,
-	type ActionDropdownItem,
 	type ResizeData,
 } from '@n8n/design-system';
-import { useI18n, type BaseTextKey } from '@n8n/i18n';
+import { useI18n } from '@n8n/i18n';
 import {
 	N8N_CHAT_INTEGRATION_TYPE,
 	addMissingAgentPersonalisation,
@@ -93,6 +92,10 @@ import { useAgentsN8nChatFlag } from '../composables/useAgentsN8nChatFlag';
 import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import { useAgentArchive } from '../composables/useAgentArchive';
+import {
+	downloadAgentConfigJson,
+	useAgentMenuItems,
+} from '@/features/agents/composables/useAgentMenuItems';
 import { useAgentConfirmationModal } from '../composables/useAgentConfirmationModal';
 import { useAgentConfig } from '../composables/useAgentConfig';
 import { useAgentConfigValidation } from '../composables/useAgentConfigValidation';
@@ -2787,7 +2790,13 @@ async function replayPendingExternalRefresh() {
 	await refreshAndMarkUpdated(projectId.value, agentId.value, source);
 }
 
+function onExternalOpenVersionHistory(event: { agentId: string }) {
+	if (event.agentId !== agentId.value) return;
+	onOpenVersionHistory();
+}
+
 agentsEventBus.on('agentUpdated', onExternalAgentUpdated);
+agentsEventBus.on('openVersionHistory', onExternalOpenVersionHistory);
 pushConnectionStore.pushConnect();
 const removeAgentUpdateListener = pushConnectionStore.addEventListener(onAgentPushMessage);
 
@@ -2813,91 +2822,19 @@ watch(
 );
 
 const folderMoveAction = ref<AgentFolderAction | null>(null);
+const { buildAgentHeaderActions } = useAgentMenuItems();
 
-const headerActions = computed(() => {
-	const actions: Array<ActionDropdownItem<string>> = [];
-
-	if (
-		agent.value &&
-		!isUnsaved.value &&
-		effectiveCanEditAgent.value &&
-		settingsStore.isFoldersFeatureEnabled
-	) {
-		actions.push({
-			id: 'move-folder',
-			label: locale.baseText('agents.folders.move'),
-			icon: 'folder',
-		});
-	}
-
-	// Same order as the workflow menu: description and favorite first, then import/export.
-	if (effectiveCanEditAgent.value) {
-		actions.push({
-			id: 'edit-description',
-			label: locale.baseText('agents.builder.editDescription'),
-			icon: 'tags',
-		});
-	}
-
-	if (agent.value) {
-		actions.push({
-			id: 'toggleFavorite',
-			label:
-				isFavorite.value === true
-					? locale.baseText('favorites.remove')
-					: locale.baseText('favorites.add'),
-			icon: isFavorite.value === true ? 'star-filled' : 'star',
-		});
-	}
-
-	actions.push({
-		id: 'export-json',
-		label: locale.baseText('agents.builder.exportJson' as BaseTextKey),
-		icon: 'arrow-block-up',
-		divided: actions.length > 0,
-	});
-
-	if (effectiveCanEditAgent.value) {
-		actions.push({
-			id: 'import-json',
-			label: locale.baseText('agents.builder.importJson' as BaseTextKey),
-			icon: 'arrow-block-down',
-		});
-	}
-
-	actions.push({
-		id: 'version-history',
-		label: locale.baseText('menuActions.versionHistory'),
-		icon: 'history',
-		disabled: !agent.value || isUnsaved.value || isAiPanelFullWidth.value,
-		divided: true,
-	});
-
-	return [...actions, ...archiveHeaderActions.value];
-});
-
-const archiveHeaderActions = computed((): Array<ActionDropdownItem<string>> => {
-	if (!canDeleteAgent.value || isUnsaved.value) return [];
-	if (!isAgentArchived.value) {
-		return [
-			{
-				id: 'archive',
-				label: locale.baseText('menuActions.archive'),
-				icon: 'archive',
-				divided: true,
-			},
-		];
-	}
-	return [
-		{
-			id: 'unarchive',
-			label: locale.baseText('menuActions.unarchive'),
-			icon: 'archive-restore',
-			divided: true,
-		},
-		{ id: 'delete', label: locale.baseText('agents.builder.deleteAgent'), icon: 'trash-2' },
-	];
-});
+const headerActions = computed(() =>
+	buildAgentHeaderActions({
+		hasAgent: Boolean(agent.value),
+		isUnsaved: isUnsaved.value,
+		canEdit: effectiveCanEditAgent.value,
+		canDelete: canDeleteAgent.value,
+		isArchived: isAgentArchived.value,
+		isFavorite: isFavorite.value === true,
+		versionHistoryDisabled: isAiPanelFullWidth.value,
+	}),
+);
 
 async function onArchiveAgent() {
 	const target = agent.value;
@@ -2931,19 +2868,7 @@ async function exportAgentJson() {
 	}
 	if (!localConfig.value) return;
 
-	const blob = new Blob([`${JSON.stringify(localConfig.value, null, 2)}\n`], {
-		type: 'application/json',
-	});
-	const url = URL.createObjectURL(blob);
-	const name = localConfig.value.name.trim().replace(/[\\/:*?"<>|]+/g, '-') || 'agent';
-	const link = Object.assign(document.createElement('a'), {
-		href: url,
-		download: `${name}.json`,
-	});
-	document.body.appendChild(link);
-	link.click();
-	link.remove();
-	URL.revokeObjectURL(url);
+	downloadAgentConfigJson(localConfig.value);
 }
 
 function openImportJsonModal() {
@@ -3441,6 +3366,7 @@ onBeforeUnmount(async () => {
 	cancelQueuedAiHandoff();
 	latestSessionsFetchRequestId++;
 	agentsEventBus.off('agentUpdated', onExternalAgentUpdated);
+	agentsEventBus.off('openVersionHistory', onExternalOpenVersionHistory);
 	agentsEventBus.off('credentialHelpRequested', onCredentialHelpRequested);
 	agentsEventBus.off('workflowPublishHelpRequested', onWorkflowPublishHelpRequested);
 	removeAgentUpdateListener();

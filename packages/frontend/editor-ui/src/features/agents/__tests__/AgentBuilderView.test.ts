@@ -5042,6 +5042,18 @@ describe('AgentBuilderView — three-column shell', () => {
 		expect(wrapper.findComponent({ name: 'AgentVersionHistoryPanel' }).exists()).toBe(false);
 	});
 
+	it('opens version history from agentsEventBus only for the matching mounted agent', async () => {
+		const wrapper = await renderView();
+
+		agentsEventBus.emit('openVersionHistory', { agentId: 'other-agent' });
+		await flushPromises();
+		expect(wrapper.findComponent({ name: 'AgentVersionHistoryPanel' }).exists()).toBe(false);
+
+		agentsEventBus.emit('openVersionHistory', { agentId: 'a1' });
+		await flushPromises();
+		expect(wrapper.findComponent({ name: 'AgentVersionHistoryPanel' }).exists()).toBe(true);
+	});
+
 	it('blocks both history entry points until the Agent is persisted', async () => {
 		history.replaceState({ instanceAiPendingAgentId: 'a1' }, '');
 		const wrapper = await renderView();
