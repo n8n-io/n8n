@@ -222,7 +222,7 @@ export const resolveVersion = (metadata: PackageMetadata, version: string | null
 
 	switch (true) {
 		case !version: {
-			const latest = metadata['dist-tags'].latest;
+			const latest = metadata['dist-tags']?.latest;
 			if (!latest) throw new Error('No latest version found');
 			return latest;
 		}
@@ -232,7 +232,7 @@ export const resolveVersion = (metadata: PackageMetadata, version: string | null
 			return match;
 		}
 		default:
-			return metadata['dist-tags'][version] ?? version;
+			return metadata['dist-tags']?.[version] ?? version;
 	}
 };
 

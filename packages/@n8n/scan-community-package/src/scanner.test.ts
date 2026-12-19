@@ -225,6 +225,21 @@ describe('resolveVersion', () => {
 			'No latest version found',
 		);
 	});
+
+	it('throws No latest version found when dist-tags is omitted and no version is given', () => {
+		const metadataWithoutDistTags = { versions: metadata.versions };
+
+		expect(() => resolveVersion(metadataWithoutDistTags, null)).toThrow('No latest version found');
+	});
+
+	it.each([
+		['1.0.0', '1.0.0'],
+		['latest', 'latest'],
+	])('returns %s when dist-tags is omitted', (version, expected) => {
+		const metadataWithoutDistTags = { versions: metadata.versions };
+
+		expect(resolveVersion(metadataWithoutDistTags, version)).toBe(expected);
+	});
 });
 
 describe('findPackageRoot', () => {
