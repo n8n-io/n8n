@@ -1,4 +1,5 @@
 import { mock } from 'vitest-mock-extended';
+import { ManualExecutionCancelledError } from 'n8n-workflow';
 import type { IExecuteFunctions, IWorkflowDataProxyData, INode } from 'n8n-workflow';
 
 import { ExecuteWorkflow } from './ExecuteWorkflow.node';
@@ -12,6 +13,7 @@ describe('ExecuteWorkflow', () => {
 	const executeWorkflow = new ExecuteWorkflow();
 	const executeFunctions = mock<IExecuteFunctions>({
 		getNodeParameter: vi.fn(),
+		getExecutionCancelSignal: vi.fn(),
 		getInputData: vi.fn(),
 		getWorkflowDataProxy: vi.fn(),
 		executeWorkflow: vi.fn(),
@@ -101,6 +103,61 @@ describe('ExecuteWorkflow', () => {
 				},
 			},
 		);
+	});
+
+	describe('cancellation in each mode', () => {
+		let parent: AbortController;
+
+		beforeEach(() => {
+			parent = new AbortController();
+			executeFunctions.getExecutionCancelSignal.mockReturnValue(parent.signal);
+			executeFunctions.continueOnFail.mockReturnValue(true);
+			executeFunctions.getNode.mockReturnValue(mock<INode>({ typeVersion: 1.3 }));
+			executeFunctions.getInputData.mockReturnValue([{ json: {} }, { json: {} }]);
+			executeFunctions.getNodeParameter
+				.mockReturnValueOnce('database')
+				.mockReturnValueOnce('each')
+				.mockReturnValueOnce({})
+				.mockReturnValueOnce({})
+				.mockReturnValueOnce([])
+				.mockReturnValueOnce(true);
+			vi.mocked(getWorkflowInfo).mockResolvedValue({ id: 'child' });
+		});
+
+		afterEach(() => {
+			executeFunctions.getExecutionCancelSignal.mockReset();
+		});
+
+		test('does not start the next item after the parent stops', async () => {
+			executeFunctions.executeWorkflow.mockImplementationOnce(() => {
+				parent.abort();
+				return Promise.resolve({ executionId: 'child-1', data: [[]] });
+			});
+
+			await expect(executeWorkflow.execute.call(executeFunctions)).rejects.toThrow(
+				'The execution was canceled',
+			);
+			expect(executeFunctions.executeWorkflow).toHaveBeenCalledTimes(1);
+		});
+
+		test('rethrows cancellation even when the node continues on failure', async () => {
+			const error = new ManualExecutionCancelledError('child-1');
+			executeFunctions.executeWorkflow.mockRejectedValueOnce(error);
+
+			await expect(executeWorkflow.execute.call(executeFunctions)).rejects.toBe(error);
+			expect(executeFunctions.executeWorkflow).toHaveBeenCalledTimes(1);
+		});
+
+		test('propagates a wrapped child error when the parent stops', async () => {
+			const error = new Error('Child stopped');
+			executeFunctions.executeWorkflow.mockImplementationOnce(() => {
+				parent.abort();
+				return Promise.reject(error);
+			});
+
+			await expect(executeWorkflow.execute.call(executeFunctions)).rejects.toBe(error);
+			expect(executeFunctions.executeWorkflow).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	test('should execute workflow in "once" mode and not wait for sub-workflow completion', async () => {
