@@ -202,6 +202,7 @@ erDiagram
   timestamp_3__with_time_zone createdAt
   varchar_8_ emoji
   varchar_128_ id
+  boolean isReplay
   boolean isTestChat
   uuid ownerId FK
   varchar_36_ parentAgentId

@@ -17,6 +17,8 @@ export interface GoldCaseRecord {
 	state: GoldCaseState;
 	/** The first user message of the session, cut to 140 characters. */
 	firstUserMessage: string;
+	/** What the user wanted. `null` until the first comparison finds it. */
+	goal: string | null;
 }
 
 export class GoldCaseStateDto extends Z.class({
@@ -53,6 +55,12 @@ export class StartModelComparisonDto extends Z.class({
 		.max(MODEL_COMPARISON_MAX_REPEATS)
 		.optional(),
 	/** Empty or missing: all gold cases of the agent. Each case has at least two runs. */
+	goldCaseIds: z.array(z.guid()).max(MODEL_COMPARISON_MAX_RUNS).optional(),
+}) {}
+
+/** Runs the tried models of a finished comparison again, on some of its examples. */
+export class ReplayModelComparisonDto extends Z.class({
+	/** Empty or missing: every example of the comparison. */
 	goldCaseIds: z.array(z.guid()).max(MODEL_COMPARISON_MAX_RUNS).optional(),
 }) {}
 
@@ -143,13 +151,26 @@ export interface ModelComparisonCaseRun {
 	repeatIndex: number;
 	status: ModelComparisonRunStatus;
 	verdict: ModelComparisonRunVerdict | null;
-	/** The replayed session, for the link to its transcript. */
+	/**
+	 * The replayed session, for the link to its transcript. It is set when the run starts, so the
+	 * editor can read the session while the run goes on.
+	 */
 	sessionId: string | null;
+	/** Why the goal check gave the verdict. Empty when the user cannot read the original session. */
+	verdictReason: string | null;
+	/** What the replay cost. `null` when a model of the session has no price, or the run has no usage. */
+	costUsd: number | null;
+	/** The time of the model in the replay, without the time inside tool calls. `null` when unknown. */
+	latencyMs: number | null;
 }
 
 export interface ModelComparisonCaseRow {
+	/** The gold case, to replay the example. `null` when the session is no longer a gold case. */
+	goldCaseId: string | null;
 	originalThreadId: string;
 	caseTitle: string;
+	/** What the user wanted in the original session. `null` when unknown or not readable by the user. */
+	goal: string | null;
 	byModel: Record<string, ModelComparisonCaseRun[]>;
 }
 

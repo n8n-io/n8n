@@ -257,6 +257,8 @@ export class ListAgentSessionsQueryDto extends Z.class({
 	origin: z.enum(AGENT_SESSION_ORIGINS).optional(),
 	/** `mine` keeps only the sessions the requesting user owns. */
 	scope: z.enum(['all', 'mine']).optional(),
+	/** Leaves out the sessions that a model comparison replayed. */
+	excludeReplays: booleanFromString.optional(),
 	updatedAfter: z.coerce.date().optional(),
 	updatedBefore: z.coerce.date().optional(),
 	/** Comma-separated session IDs, or repeated query parameters. An empty list matches nothing. */
@@ -274,7 +276,14 @@ export class ListAgentSessionsQueryDto extends Z.class({
 
 export type AgentSessionQueryFilters = Pick<
 	ListAgentSessionsQueryDto,
-	'status' | 'origin' | 'scope' | 'updatedAfter' | 'updatedBefore' | 'previewOnly' | 'sessionIds'
+	| 'status'
+	| 'origin'
+	| 'scope'
+	| 'updatedAfter'
+	| 'updatedBefore'
+	| 'previewOnly'
+	| 'sessionIds'
+	| 'excludeReplays'
 >;
 
 export class ListAgentMemoryEntriesQueryDto extends Z.class({
