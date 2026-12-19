@@ -1247,6 +1247,12 @@ export class N8nClient {
 		return await this.personalProjectId;
 	}
 
+	/** The time zone a workflow runs in when it sets none. GET /rest/settings */
+	async getTimezone(): Promise<string> {
+		const result = (await this.fetch('/rest/settings')) as { data?: { timezone?: string } };
+		return result.data?.timezone ?? 'UTC';
+	}
+
 	/**
 	 * Whether the license allows team projects (`quota:maxTeamProjects` is not 0).
 	 * GET /rest/settings

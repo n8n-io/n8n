@@ -397,6 +397,12 @@ export async function calledServicesData(
 				),
 		}).then((authored) => {
 			for (const gap of authored.gaps) logger.warn(`    [${scenario.name}] sim gap: ${gap}`);
+			const left = slugs.filter((slug) => !authored.worlds[slug]);
+			if (left.length > 0) {
+				logger.info(
+					`    [${scenario.name}] sim: no data written for ${left.join(', ')} after the build. ${authored.notes}`,
+				);
+			}
 			return {
 				worlds: authored.worlds,
 				arrivals: [],

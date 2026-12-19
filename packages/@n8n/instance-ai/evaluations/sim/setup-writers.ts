@@ -14,11 +14,12 @@
 // ---------------------------------------------------------------------------
 
 import { isRecord } from '@n8n/utils/is-record';
+import { DateTime } from 'luxon';
 import { z } from 'zod';
 
 import { createEvalAgent } from '../../src';
 import { bareId, type CaseId } from './seeding';
-import type { SimArrival, SimService } from './sim-admin-client';
+import { GENERIC_HTTP, type SimArrival, type SimService } from './sim-admin-client';
 import type { WorkflowResponse } from '../clients/n8n-client';
 import type { ExecutionScenario } from '../types';
 
@@ -46,8 +47,30 @@ const cap = (value: unknown, max: number): string => {
 	return text.length > max ? `${text.slice(0, max)} …` : text;
 };
 
+const GENERIC_HTTP_DOC = `This service answers for an API or a web page that no other listed service covers: a company's own API,
+a public test API, a page that a workflow reads. A route is the answer to one request: "host", "method", "path",
+"status" and "body" (JSON, or text with a "content_type" such as text/html). A path part in braces, as in
+/orders/{id}, matches any value. Write one route for each request that the case or the scenario describes, with the
+host and the path that the text gives. When the text gives no path, write the path that such an API usually has. The
+body holds the records that the text describes, with its exact values, in the shape that this kind of API returns. A
+route answers the same on every call of one scenario, and a scenario can have routes of its own. A body is fixed
+text: it cannot repeat a value of the request. When the answer holds a value of the request (the date or the id of
+the path), write one route for each value that the records of the scenario use, with the value in the path and in
+the body. When one path answers differently for different query values (the pages of a list), write one route for
+each answer and give it a "query": an object of the query values, as strings, that the request must have. The
+route with the most matching query values answers. A request with no route gets 404. Never write a route for a host of another listed service or
+of an AI model provider. The service also refuses the host of a product that the simulation covers with a service of
+its own, listed here or not (error simulated_host_conflict): leave such a host out.`;
+
 /** What one service accepts: an example world and the events it takes. */
 export function serviceMaterial(service: SimService): string {
+	if (service.slug === GENERIC_HTTP) {
+		return [
+			`### Service "${GENERIC_HTTP}" (hosts: every host that no other listed service covers)`,
+			GENERIC_HTTP_DOC,
+			`Example world: ${cap(service.example, 6000)}`,
+		].join('\n');
+	}
 	const lines = [`### Service "${service.slug}" (hosts: ${service.hosts.join(', ')})`];
 	if (service.example) lines.push(`Example world: ${cap(service.example, 6000)}`);
 	if (service.events?.length) lines.push(`Events (arrivals): ${cap(service.events, 6000)}`);
@@ -138,8 +161,13 @@ export function parseWorlds(entries: Array<{ service: string; world: string }>) 
 const PICK_INSTRUCTIONS = `You get one test case of an AI agent that builds n8n workflows for a user: the user's request and
 the test scenarios, and sometimes an earlier conversation and the workflows the user already has. You also get the list of SaaS services that a simulation can stand in for. Pick the services of the
 list that the user has an account on in this case: a service the request or a scenario names, or one a workflow must
-call to do what the request asks. Answer with slugs from the list only. A company's own API and any service that is not
-on the list are left out.`;
+call to do what the request asks. Answer with slugs from the list only. A service that is not on the list is left
+out.
+
+The list can have the entry "${GENERIC_HTTP}". It is not a product and the user needs no account for it: it stands
+for every API and web page that no other entry covers. Pick it when the request, the earlier conversation or a
+scenario gives the URL or the host of such an API or page (an example host such as api.example.com counts), or
+describes an API or a site of the user's own that a workflow must call.`;
 
 const pickSchema = z.object({ services: z.array(z.string()) });
 
@@ -154,6 +182,9 @@ export async function pickServices(input: {
 		'## Simulated services',
 		input.services
 			.map((s) => {
+				if (s.slug === GENERIC_HTTP) {
+					return `- ${GENERIC_HTTP} (any API or web page that no other service of this list covers)`;
+				}
 				const types = s.credentialInfo.flatMap((c) => (c.n8nType ? [c.n8nType] : []));
 				return `- ${s.slug} (hosts: ${s.hosts.join(', ')}${types.length > 0 ? `; n8n credentials: ${types.join(', ')}` : ''})`;
 			})
@@ -326,9 +357,11 @@ build picked one. You do not see the workflow. When it calls such a service with
 method and the URL of that request, and nothing else. For each service, write the records that the scenario says such
 a provider returns or holds, with the exact values of the scenario's dataSetup, in the form of the service's example:
 the data as the vendor holds it. A resource that a URL names (an actor, a dataset, a board) is the one that holds
-those records: give it the id or the name that the URL uses. Leave a service out when the scenario gives nothing that
-it would return or hold, for example a service that only sends: its account stays empty. Write no arrivals for these
-services.`;
+those records: give it the id or the name that the URL uses. You do not know the values that the workflow searches
+with (dates, limits, sort order). So give a record only the search fields that the scenario states, and leave out a
+field that would make the record match one date or one query only. Leave a service out when the scenario gives
+nothing that it would return or hold, for example a service that only sends: its account stays empty. Write no
+arrivals for these services.`;
 
 interface ScenarioWriterInput {
 	services: SimService[];
@@ -401,7 +434,7 @@ export interface TriggerInput {
 const TRIGGER_INSTRUCTIONS = `You write the input of one n8n workflow test run.
 Pick the trigger node the scenario starts from, and write the items it emits, exactly as that n8n trigger node outputs
 them (field names, nesting and types of the real node), with the values the scenario's dataSetup gives. A schedule or
-manual trigger emits one item with the fields that node really outputs. A webhook or form trigger emits what n8n puts
+manual trigger emits one item with the fields that node really outputs; its time fields carry the time of the run. A webhook or form trigger emits what n8n puts
 in its item for the request the scenario describes. Field names come from the trigger's own definition (its form
 fields, the payload the scenario describes), never from the expressions of the nodes that read them: a reader that
 asks for a field the trigger does not emit is a workflow mistake to keep. A field that holds the id or URL of a record
@@ -417,6 +450,14 @@ and writes an underscore for each character that is not a letter, a digit or an 
 several files adds "_0", "_1" and so on, one for each file. An entry has "fileName", "mimeType" and "text": the name of
 the file and its readable content, as the scenario gives them. The run turns each entry into a real file.`;
 
+/** The writer sometimes gives a whole n8n item: its fields are then under `json`. */
+const itemFields = (item: unknown): unknown => {
+	if (!isRecord(item) || !isRecord(item.json)) return item;
+	const { json, binary, ...rest } = item;
+	if (Object.keys(rest).length > 0) return item;
+	return binary === undefined ? json : { ...json, binary };
+};
+
 export async function writeTriggerInput(input: {
 	workflow: WorkflowResponse;
 	triggerNodes: string[];
@@ -424,6 +465,8 @@ export async function writeTriggerInput(input: {
 	refs: Record<string, string>;
 	/** What the simulated services hold when the trigger fires, with their ids. */
 	state: Record<string, unknown>;
+	/** Where the workflow runs. */
+	timeZone: string;
 }): Promise<TriggerInput> {
 	const triggers = input.workflow.nodes.filter((n) => input.triggerNodes.includes(n.name));
 	const downstream = Object.entries(input.workflow.connections ?? {})
@@ -449,6 +492,8 @@ export async function writeTriggerInput(input: {
 		cap(Object.fromEntries(Object.entries(input.refs).map(([ref, id]) => [ref, bareId(id)])), 6000),
 		'## Seeded state (what each simulated service holds, with native ids)',
 		cap(input.state, 12000),
+		'## Time of the run',
+		DateTime.now().setZone(input.timeZone).toFormat("yyyy-MM-dd'T'HH:mm:ssZZ (cccc, z)"),
 		scenarioText(input.scenario),
 	].join('\n\n');
 	const agent = createEvalAgent('eval-sim-trigger-writer', {
@@ -466,7 +511,7 @@ export async function writeTriggerInput(input: {
 	}
 	const items = trigger.data.items.map((item): unknown => {
 		try {
-			return JSON.parse(item);
+			return itemFields(JSON.parse(item));
 		} catch {
 			return undefined;
 		}

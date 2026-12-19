@@ -77,12 +77,18 @@ You have a scratch copy of the services. Use it before you answer:
    comes back empty, a default value in place of yours, or a literal placeholder is a mistake in your data: correct
    it and load again.
 4. submit your answer. It is loaded into a fresh copy: when that fails you get the errors, and you submit again.
+   The first answer that loads is final. Submit the whole answer, never a part of it as a test.
 
 Dates. The data is kept and used on later days. Never write a calendar date that is only right today. For a date
 that the case gives relative to now ("due in 2 days", "received yesterday"), write {{date:+2d}} or {{date:-1d}}
 (a YYYY-MM-DD date) or {{datetime:-3h}} (an ISO time) inside the value: it is filled in when the data is loaded,
 and you see the result when you read it back. For another format, add it after a "|", from YYYY, MM, DD, HH and
-mm: {{date:+2d|DD/MM}}. A date the case gives as a fixed date stays as written.
+mm: {{date:+2d|DD/MM}}. Count calendar months with "mo": last month is {{date:-1mo|YYYY-MM}}, never a number of
+days. For a day of this week or of last week, count from the Monday of this week with "week": the Tuesday of last
+week is {{date:week-6d}}, the Friday of this week is {{date:week+4d}}. The date is the date where the workflow runs. Set the "timezone" of the world to the time zone that the case names. A date the
+case gives as a fixed date stays as written. When the case works on the records of a period (yesterday's orders,
+last week's tickets), a workflow asks the service for that period only: give each of those records a time inside
+the period ("-1d" for yesterday), not the time of loading.
 
 Gaps. When a service cannot hold something the case needs (a field it drops, a past date it will not take, an
 action it does not have), try another way to write it, at most three ways. If none works, leave it out and name
