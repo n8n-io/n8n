@@ -49,6 +49,7 @@ import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
 import type { SystemAgentProvider } from '../system-agents/system-agent.types';
 import type { EventService } from '@n8n/backend-services';
 import { AgentQueueMetrics } from '../queue/agent-queue-metrics';
+import { runAsAgentTurnJob } from '../queue/agent-turn-job-context';
 import { testCluster } from './test-utils/cluster';
 
 const previewAccess = { accessScope: 'user' as const, ownerId: 'user-1' };
@@ -724,13 +725,13 @@ describe('AgentExecutionService', () => {
 		});
 	});
 
-	async function startSnapshotExecution() {
+	async function startSnapshotExecution(executionId = 'execution-1') {
 		agentExecutionThreadRepository.findOrCreate.mockResolvedValue({
 			thread: makeThread(),
 			created: false,
 		});
 		agentExecutionRepository.saveInContext.mockResolvedValue(
-			mock<AgentExecution>({ id: 'execution-1' }),
+			mock<AgentExecution>({ id: executionId }),
 		);
 		const params = {
 			access: previewAccess,
@@ -950,6 +951,24 @@ describe('AgentExecutionService', () => {
 
 			await expect(startSnapshotExecution()).rejects.toThrow(AgentInstanceShuttingDownError);
 			expect(agentExecutionRepository.saveInContext).not.toHaveBeenCalled();
+		});
+
+		it('interrupts only the turns of agent turn jobs when asked to', async () => {
+			// A turn of a workflow job, then a turn of an `agent-turns` job.
+			await startSnapshotExecution();
+			await runAsAgentTurnJob(async () => {
+				await startSnapshotExecution('execution-2');
+			});
+			const workflowJobSignal = service.getAbortSignal('execution-1');
+			agentExecutionRepository.findRunningByIds.mockResolvedValue([]);
+
+			expect(service.localExecutionIds({ agentTurnJobsOnly: true })).toEqual(['execution-2']);
+
+			await service.interruptLocalExecutions({ agentTurnJobsOnly: true });
+
+			expect(agentExecutionRepository.findRunningByIds).toHaveBeenCalledWith(['execution-2']);
+			expect(workflowJobSignal.aborted).toBe(false);
+			expect(service.localExecutionIds()).toEqual(['execution-1']);
 		});
 
 		it('interrupts a turn whose reservation passed the check just before shutdown began', async () => {
@@ -1839,6 +1858,7 @@ describe('AgentExecutionService', () => {
 				tool_call_count: 1,
 				skill_load_count: 0,
 				loaded_skill_ids: [],
+				turn_location: 'main',
 			});
 		});
 

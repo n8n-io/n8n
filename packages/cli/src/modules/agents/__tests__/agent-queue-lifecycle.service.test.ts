@@ -1,0 +1,110 @@
+import { AGENT_TURNS_CAPABILITY } from '@n8n/api-types';
+import { mockLogger } from '@n8n/backend-test-utils';
+import { InstanceRegistryProxyService } from '@n8n/backend-services';
+import type { AgentsConfig } from '@n8n/config';
+import { mock } from 'vitest-mock-extended';
+
+import type { AgentMessageQueueConsumer } from '../agent-message-queue-consumer.service';
+import type { AgentBackgroundJobService } from '../background/agent-background-job.service';
+import { AgentQueueLifecycle } from '../queue/agent-queue-lifecycle.service';
+import { AgentQueueMetrics } from '../queue/agent-queue-metrics';
+import { AgentWorkerCapacity } from '../queue/agent-worker-capacity.service';
+import type { AgentTurnPlacement } from '../queue/agent-turn-placement.service';
+import type { AgentTurnQueue, AgentTurnJobHandlers } from '../queue/agent-turn-queue.service';
+
+describe('AgentQueueLifecycle', () => {
+	const turnQueue = mock<AgentTurnQueue>();
+	const consumer = mock<AgentMessageQueueConsumer>();
+	let backgroundJobs: AgentBackgroundJobService;
+	let capacity: AgentWorkerCapacity;
+	let registry: InstanceRegistryProxyService;
+	const refreshRegistration = vi.fn(async () => {});
+
+	function setup(placement: Partial<AgentTurnPlacement>) {
+		return new AgentQueueLifecycle(
+			mock<AgentTurnPlacement>(placement),
+			turnQueue,
+			consumer,
+			registry,
+			{ workerConcurrency: 3 } as AgentsConfig,
+			mockLogger(),
+			capacity,
+			backgroundJobs,
+			new AgentQueueMetrics(),
+		);
+	}
+
+	beforeEach(() => {
+		vi.resetAllMocks();
+		backgroundJobs = mock<AgentBackgroundJobService>({ localRunCount: 0 });
+		capacity = new AgentWorkerCapacity({ workerConcurrency: 3 } as AgentsConfig);
+		registry = new InstanceRegistryProxyService();
+		registry.registerProvider({
+			getAllInstances: async () => [],
+			getLocalInstance: () => null,
+			refreshRegistration,
+		});
+	});
+
+	it('does nothing on a main outside queue mode', async () => {
+		await setup({ dispatchEnabled: false }).startOnMain();
+		expect(turnQueue.init).not.toHaveBeenCalled();
+		expect(registry.localCapabilities()).toEqual([]);
+	});
+
+	it('opens the queue on a main in queue mode, and advertises nothing', async () => {
+		await setup({ dispatchEnabled: true }).startOnMain();
+		expect(turnQueue.init).toHaveBeenCalledOnce();
+		expect(registry.localCapabilities()).toEqual([]);
+	});
+
+	it('does nothing on a worker that runs no agent turns', async () => {
+		await setup({ runsTurnsOnWorker: false }).startOnWorker();
+		expect(turnQueue.process).not.toHaveBeenCalled();
+		expect(consumer.startOnWorker).not.toHaveBeenCalled();
+	});
+
+	it('pulls agent jobs and advertises agent turns on a worker', async () => {
+		await setup({ runsTurnsOnWorker: true }).startOnWorker();
+		expect(consumer.startOnWorker).toHaveBeenCalledOnce();
+		expect(turnQueue.process).toHaveBeenCalledWith(3, expect.any(Object));
+		expect(registry.localCapabilities()).toEqual([AGENT_TURNS_CAPABILITY]);
+
+		const handlers = turnQueue.process.mock.calls[0][1] as AgentTurnJobHandlers;
+		await handlers.drain({ threadId: 'thread' });
+		expect(consumer.drainForJob).toHaveBeenCalledWith('thread');
+	});
+
+	it('stops pulling jobs while background sub-agents fill the worker', async () => {
+		await setup({ runsTurnsOnWorker: true }).startOnWorker();
+		const listener = vi.mocked(backgroundJobs.onLocalRunsChange).mock.calls[0][0];
+		const handlers = turnQueue.process.mock.calls[0][1] as AgentTurnJobHandlers;
+
+		let finishJob = () => {};
+		consumer.drainForJob.mockImplementation(
+			async () => await new Promise<void>((resolve) => (finishJob = resolve)),
+		);
+		const job = handlers.drain({ threadId: 'thread' });
+
+		listener(2);
+		expect(turnQueue.hold).toHaveBeenLastCalledWith(true);
+
+		finishJob();
+		await job;
+		expect(turnQueue.hold).toHaveBeenLastCalledWith(false);
+	});
+
+	it('withdraws the capability on shutdown', async () => {
+		const lifecycle = setup({ runsTurnsOnWorker: true });
+		await lifecycle.startOnWorker();
+		await lifecycle.stop();
+		expect(registry.localCapabilities()).toEqual([]);
+		expect(refreshRegistration).toHaveBeenCalledTimes(2);
+	});
+
+	it('keeps the capability when the first registry write fails', async () => {
+		refreshRegistration.mockRejectedValueOnce(new Error('Redis unavailable'));
+		await setup({ runsTurnsOnWorker: true }).startOnWorker();
+		expect(registry.localCapabilities()).toEqual([AGENT_TURNS_CAPABILITY]);
+	});
+});

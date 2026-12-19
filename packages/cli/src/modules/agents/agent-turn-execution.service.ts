@@ -20,11 +20,11 @@ import { UnexpectedError } from '@n8n/errors';
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 
 import type { AgentChatSurface, AgentSessionMode } from './utils/agent-thread-access';
+import { isAgentExecutionInterrupted } from './agent-execution-interrupted.error';
 import { AgentExecutionRecordingError } from './agent-execution-recording.error';
 import { AgentTurnAlreadyRunningError } from './agent-turn-already-running.error';
 import { AgentChatExecutionService } from './agent-chat-execution.service';
 import { SESSION_STOPPED_REASON } from './agent-session-stop-reason';
-import { isAgentExecutionInterrupted } from './agent-execution-interrupted.error';
 import { AgentKnowledgeUsageTracker } from './agent-knowledge-usage-tracker';
 import { AgentMessageQueueService } from './agent-message-queue.service';
 import { AgentMessageSteeringService } from './agent-message-steering.service';
@@ -230,11 +230,17 @@ export class AgentTurnExecutionService {
 				return;
 			}
 
-			state.executionError = error;
-			const formatted = await config.formatError?.(error);
-			recorder.record({ type: 'error', error: formatted?.message ?? error });
+			// The runtime throws a plain abort error when this process interrupts the
+			// turn, for example at shutdown. Throw the reason instead, so callers can
+			// tell the user that the turn was interrupted, also from a worker.
+			const reason: unknown = turn?.options.abortSignal?.reason;
+			const thrown =
+				isAgentExecutionInterrupted(reason) && !isAgentExecutionInterrupted(error) ? reason : error;
+			state.executionError = thrown;
+			const formatted = await config.formatError?.(thrown);
+			recorder.record({ type: 'error', error: formatted?.message ?? thrown });
 			recorder.record({ type: 'finish', finishReason: 'error' });
-			throw error;
+			throw thrown;
 		} finally {
 			this.sandboxFiles.untrackRun(threadId, activeRun);
 			chatControl?.dispose();

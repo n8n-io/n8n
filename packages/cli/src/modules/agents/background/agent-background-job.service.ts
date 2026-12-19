@@ -901,10 +901,61 @@ export class AgentBackgroundJobService {
 
 	registerAbortController(jobId: string, controller: AbortController): void {
 		this.abortControllers.set(jobId, controller);
+		this.localRunsChanged();
 	}
 
 	unregisterAbortController(jobId: string, controller: AbortController): void {
 		if (this.abortControllers.get(jobId) === controller) this.abortControllers.delete(jobId);
+		this.localRunsChanged();
+	}
+
+	/** Background jobs that run in this process now. */
+	get localRunCount(): number {
+		return this.abortControllers.size;
+	}
+
+	/**
+	 * Called with the new count each time a local background job starts or
+	 * stops. An agent worker counts these runs against its concurrency.
+	 */
+	onLocalRunsChange(listener: (count: number) => void): void {
+		this.localRunsListener = listener;
+	}
+
+	private localRunsListener?: (count: number) => void;
+
+	/**
+	 * Fails the background sub-agents that still run in this process, then stops
+	 * them. The shutdown drain calls this when the jobs do not finish in time, so
+	 * that no job row stays `running` after the process exits. Returns the count
+	 * of rows that this call settled.
+	 */
+	async stopLocalRuns(error: string): Promise<number> {
+		let settled = 0;
+		for (const [jobId, controller] of [...this.abortControllers]) {
+			try {
+				if (await this.settle(jobId, { status: 'failed', error }, { status: 'running' })) {
+					settled++;
+				}
+			} catch (settleError) {
+				// The orphan check fails the job later, from the status of its child execution.
+				this.logger.warn('Failed to settle a background job on shutdown', {
+					jobId,
+					error: settleError,
+				});
+			} finally {
+				controller.abort();
+			}
+		}
+		return settled;
+	}
+
+	private localRunsChanged(): void {
+		try {
+			this.localRunsListener?.(this.abortControllers.size);
+		} catch (error) {
+			this.logger.warn('Failed to report the count of local background jobs', { error });
+		}
 	}
 
 	/**
@@ -1128,6 +1179,7 @@ export class AgentBackgroundJobService {
 		if (controller) {
 			controller.abort();
 			this.abortControllers.delete(jobId);
+			this.localRunsChanged();
 		}
 		// publishCommand is a no-op outside queue mode.
 		// The row is already claimed, so a relay failure must not become a tool error.
@@ -1315,13 +1367,16 @@ export class AgentBackgroundJobService {
 		}
 	}
 
-	@OnPubSubEvent('cancel-agent-background-job', { instanceType: 'main' })
+	// Not main-only: in agent queue mode a background job runs on the agent
+	// worker that ran the turn which started it.
+	@OnPubSubEvent('cancel-agent-background-job')
 	handleCancelRelay({ jobId }: { jobId: string }): void {
 		const controller = this.abortControllers.get(jobId);
 		if (!controller) return;
 
 		controller.abort();
 		this.abortControllers.delete(jobId);
+		this.localRunsChanged();
 		this.logger.debug('Aborted background job after relayed cancellation', { jobId });
 	}
 

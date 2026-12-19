@@ -850,6 +850,8 @@ describe('GlobalConfig', () => {
 			channelReconcileIntervalSeconds: 60,
 			webhookChannelRateLimit: 300,
 			whatsAppAllowTemporaryToken: false,
+			runOnWorkers: false,
+			workerConcurrency: 30,
 			mainMaxTurns: 20,
 		},
 	} satisfies GlobalConfigShape;
