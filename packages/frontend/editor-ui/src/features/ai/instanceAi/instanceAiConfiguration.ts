@@ -29,9 +29,13 @@ export function deriveInstanceAiConfiguration(
 	);
 	const modelConfigured = state !== null && state.modelSource !== 'none';
 	const sandboxConfigured = state !== null && state.sandboxSource !== 'none';
-	const searchState: InstanceAiSearchState = state
+	let searchState: InstanceAiSearchState = state
 		? SEARCH_STATE_BY_SOURCE[state.webSearchSource]
 		: 'notset';
+	if (settings?.searchEnvConfigured) {
+		if (settings.searchDisabled) searchState = 'disabled';
+		else if (settings.searchNative) searchState = 'native';
+	}
 
 	return {
 		modelCredential,

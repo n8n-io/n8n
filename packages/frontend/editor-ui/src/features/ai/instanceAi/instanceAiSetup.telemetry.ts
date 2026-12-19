@@ -15,11 +15,16 @@ type SetupPageViewedProps = InferTelemetryProps<
 >;
 type SetupSnapshot = Omit<SetupPageViewedProps, 'page'>;
 
+function envSearchProvider(settings: InstanceAiAdminSettingsResponse) {
+	if (settings.searchNative) return 'native';
+	if (settings.envManaged?.search.apiKey) return 'brave';
+	if (settings.envManaged?.search.url) return 'searxng';
+	return null;
+}
+
 /**
  * Configuration state of each setup component, from the same
- * `deriveInstanceAiSetupState` derivation the backend snapshot uses. Provider
- * names for env-var configuration are not exposed to the frontend, so they
- * report as null here.
+ * `deriveInstanceAiSetupState` derivation the backend snapshot uses.
  */
 export function buildSetupSnapshot(
 	settings: InstanceAiAdminSettingsResponse,
@@ -43,11 +48,7 @@ export function buildSetupSnapshot(
 					(provider) => provider.credentialType === searchCredentialType,
 				)?.id ?? null)
 			: state.webSearchSource === 'env'
-				? settings.envManaged?.search.apiKey
-					? 'brave'
-					: settings.envManaged?.search.url
-						? 'searxng'
-						: null
+				? envSearchProvider(settings)
 				: null;
 	return {
 		model_source: state.modelSource,
