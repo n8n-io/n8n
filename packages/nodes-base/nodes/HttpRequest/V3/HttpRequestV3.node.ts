@@ -188,6 +188,20 @@ export class HttpRequestV3 implements INodeType {
 		const updadeQueryParameter = updadeQueryParameterConfig(nodeVersion);
 
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
+			// A dispatched request owns its upload streams. The transport closes them when the request
+			// fails or closes. Destroying them after a successful response would cut off an upload
+			// that a server answered before it read the whole body.
+			const openedStreams: Readable[] = [];
+			const destroyOpenedStreams = () => {
+				for (const stream of openedStreams) {
+					stream.destroy();
+				}
+			};
+			const destroyOnFailure = (error: unknown): never => {
+				destroyOpenedStreams();
+				throw error;
+			};
+			let requestDispatched = false;
 			try {
 				let allowedDomains: string | undefined;
 				if (authentication === 'genericCredentialType') {
@@ -434,9 +448,10 @@ export class HttpRequestV3 implements INodeType {
 						let knownLength: number | undefined;
 
 						if (binaryData.id) {
-							uploadData = await this.helpers.getBinaryStream(binaryData.id);
 							const metadata = await this.helpers.getBinaryMetadata(binaryData.id);
 							knownLength = metadata.fileSize;
+							uploadData = await this.helpers.getBinaryStream(binaryData.id);
+							openedStreams.push(uploadData);
 						} else {
 							uploadData = Buffer.from(binaryData.data, BINARY_ENCODING);
 						}
@@ -502,9 +517,10 @@ export class HttpRequestV3 implements INodeType {
 						const itemBinaryData = this.helpers.assertBinaryData(itemIndex, inputDataFieldName);
 
 						if (itemBinaryData.id) {
-							uploadData = await this.helpers.getBinaryStream(itemBinaryData.id);
 							const metadata = await this.helpers.getBinaryMetadata(itemBinaryData.id);
 							contentLength = metadata.fileSize;
+							uploadData = await this.helpers.getBinaryStream(itemBinaryData.id);
+							openedStreams.push(uploadData);
 						} else {
 							uploadData = Buffer.from(itemBinaryData.data, BINARY_ENCODING);
 							contentLength = uploadData.length;
@@ -799,31 +815,31 @@ export class HttpRequestV3 implements INodeType {
 							}
 
 							throw error;
-						});
+						})
+						.catch(destroyOnFailure);
+					requestDispatched = true;
 					requestPromises.push(requestPromise);
 				} else if (authentication === 'genericCredentialType' || authentication === 'none') {
 					if (oAuth1Api) {
-						const requestOAuth1 = this.helpers.requestOAuth1.call(
-							this,
-							'oAuth1Api',
-							requestOptions,
-						);
+						const requestOAuth1 = this.helpers.requestOAuth1
+							.call(this, 'oAuth1Api', requestOptions)
+							.catch(destroyOnFailure);
+						requestDispatched = true;
 						requestOAuth1.catch(() => {});
 						requestPromises.push(requestOAuth1);
 					} else if (oAuth2Api) {
-						const requestOAuth2 = this.helpers.requestOAuth2.call(
-							this,
-							'oAuth2Api',
-							requestOptions,
-							{
+						const requestOAuth2 = this.helpers.requestOAuth2
+							.call(this, 'oAuth2Api', requestOptions, {
 								tokenType: 'Bearer',
-							},
-						);
+							})
+							.catch(destroyOnFailure);
+						requestDispatched = true;
 						requestOAuth2.catch(() => {});
 						requestPromises.push(requestOAuth2);
 					} else {
 						// bearerAuth, queryAuth, headerAuth, digestAuth, none
-						const request = this.helpers.request(requestOptions);
+						const request = this.helpers.request(requestOptions).catch(destroyOnFailure);
+						requestDispatched = true;
 						request.catch(() => {});
 						requestPromises.push(request);
 					}
@@ -832,13 +848,16 @@ export class HttpRequestV3 implements INodeType {
 
 					// service-specific cred: OAuth1, OAuth2, plain
 
-					const requestWithAuthentication = this.helpers.requestWithAuthentication.call(
-						this,
-						nodeCredentialType,
-						requestOptions,
-						additionalOAuth2Options && { oauth2: additionalOAuth2Options },
-						itemIndex,
-					);
+					const requestWithAuthentication = this.helpers.requestWithAuthentication
+						.call(
+							this,
+							nodeCredentialType,
+							requestOptions,
+							additionalOAuth2Options && { oauth2: additionalOAuth2Options },
+							itemIndex,
+						)
+						.catch(destroyOnFailure);
+					requestDispatched = true;
 					requestWithAuthentication.catch(() => {});
 					requestPromises.push(requestWithAuthentication);
 				}
@@ -863,6 +882,10 @@ export class HttpRequestV3 implements INodeType {
 				}
 
 				continue;
+			} finally {
+				if (!requestDispatched) {
+					destroyOpenedStreams();
+				}
 			}
 		}
 

@@ -142,12 +142,17 @@ export async function execute(
 
 				if (binaryData.id) {
 					const stream = await this.helpers.getBinaryStream(binaryData.id);
-					await new Promise<void>((resolve, reject) => {
-						stream.on('error', reject);
-						parser.on('error', reject);
-						parser.on('end', resolve);
-						stream.pipe(parser);
-					});
+					try {
+						await new Promise<void>((resolve, reject) => {
+							stream.on('error', reject);
+							parser.on('error', reject);
+							parser.on('end', resolve);
+							stream.pipe(parser);
+						});
+					} finally {
+						stream.unpipe(parser);
+						stream.destroy();
+					}
 				} else {
 					parser.write(binaryData.data, BINARY_ENCODING);
 

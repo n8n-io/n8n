@@ -98,7 +98,7 @@ describe('resolveBinaryUpload', () => {
 		return { context: { helpers } as unknown as IExecuteFunctions, helpers, stream };
 	}
 
-	it('streams files stored by the binary data manager', async () => {
+	it('streams files stored by the binary data manager and sends the binary stream', async () => {
 		const { context, helpers, stream } = makeContext({
 			id: 'filesystem:abc',
 			data: '',
@@ -111,6 +111,11 @@ describe('resolveBinaryUpload', () => {
 		expect(upload.fileName).toBe('rows.csv');
 		expect(upload.mimeType).toBe('text/csv');
 		expect(helpers.getBinaryStream).toHaveBeenCalledWith('filesystem:abc');
+		const received: Buffer[] = [];
+		for await (const chunk of upload.body as Readable) {
+			received.push(Buffer.from(chunk as Buffer));
+		}
+		expect(Buffer.concat(received).toString()).toBe('a,b\n1,2\n');
 	});
 
 	it('decodes inline base64 payloads into a Buffer', async () => {
