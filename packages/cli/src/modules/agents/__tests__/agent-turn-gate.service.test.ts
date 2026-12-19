@@ -6,6 +6,8 @@ import {
 	type AgentTurnAdmission,
 	type AgentTurnClaim,
 	AgentTurnGate,
+	requestTurnClass,
+	TURN_PRIORITY,
 } from '../queue/agent-turn-gate.service';
 
 function claimOf(admission: AgentTurnAdmission): AgentTurnClaim {
@@ -375,5 +377,17 @@ describe('AgentTurnGate', () => {
 				expect(full).toBeLessThanOrEqual(AgentTurnGate.MAX_RETRY_AFTER_SECONDS);
 			}
 		});
+	});
+
+	it('orders request kinds by urgency', () => {
+		expect(TURN_PRIORITY[requestTurnClass('chat-resume')]).toBeLessThan(
+			TURN_PRIORITY[requestTurnClass('app-chat')],
+		);
+		expect(TURN_PRIORITY[requestTurnClass('app-chat')]).toBeLessThan(
+			TURN_PRIORITY[requestTurnClass('webhook-respond')],
+		);
+		expect(TURN_PRIORITY[requestTurnClass('webhook-respond')]).toBeLessThan(
+			TURN_PRIORITY[requestTurnClass('task-run')],
+		);
 	});
 });

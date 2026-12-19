@@ -5,6 +5,8 @@ import { AgentsConfig } from '@n8n/config';
 import { HIGHEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 
+import { AgentClusterService } from '../agent-cluster.service';
+import { AgentChatResumeService } from '../agent-chat-resume.service';
 import { AgentMessageQueueConsumer } from '../agent-message-queue-consumer.service';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import { AgentQueueMetrics } from './agent-queue-metrics';
@@ -12,6 +14,7 @@ import { runAsAgentTurnJob } from './agent-turn-job-context';
 import { AgentWorkerCapacity } from './agent-worker-capacity.service';
 import { AgentTurnPlacement } from './agent-turn-placement.service';
 import { AgentTurnQueue } from './agent-turn-queue.service';
+import { QueuedTurnRunner } from './queued-turn-runner';
 
 /**
  * Starts and stops agent queue mode on this process.
@@ -24,15 +27,25 @@ import { AgentTurnQueue } from './agent-turn-queue.service';
  */
 @Service()
 export class AgentQueueLifecycle {
+	/** How often the leader removes turn requests that a crashed process left behind. */
+	static readonly STALE_REQUEST_SWEEP_MS = 10 * 60 * 1_000;
+
 	private advertised?: string;
+
+	private staleRequestSweep?: NodeJS.Timeout;
 
 	constructor(
 		private readonly placement: AgentTurnPlacement,
+		private readonly cluster: AgentClusterService,
 		private readonly turnQueue: AgentTurnQueue,
 		private readonly consumer: AgentMessageQueueConsumer,
+		private readonly queuedTurns: QueuedTurnRunner,
 		private readonly registry: InstanceRegistryProxyService,
 		private readonly agentsConfig: AgentsConfig,
 		private readonly logger: Logger,
+		// Registers the request kinds it runs when it is built, so a worker must
+		// build it before it pulls request jobs.
+		_chatResume: AgentChatResumeService,
 		private readonly capacity: AgentWorkerCapacity,
 		private readonly backgroundJobs: AgentBackgroundJobService,
 		private readonly metrics: AgentQueueMetrics,
@@ -47,6 +60,7 @@ export class AgentQueueLifecycle {
 	async startOnMain(): Promise<void> {
 		if (!this.placement.dispatchEnabled) return;
 		await this.turnQueue.init();
+		this.startStaleRequestSweep();
 		this.logger.info('This main sends agent turns to workers while a worker can take them.');
 	}
 
@@ -54,6 +68,7 @@ export class AgentQueueLifecycle {
 		if (!this.placement.runsTurnsOnWorker) return;
 		await this.turnQueue.init();
 		this.consumer.startOnWorker();
+		await this.queuedTurns.startWorker();
 		const concurrency = this.agentsConfig.workerConcurrency;
 		// Background sub-agents outlive the job of the turn that started them. Count
 		// them too, and stop pulling jobs while they fill this worker.
@@ -66,6 +81,8 @@ export class AgentQueueLifecycle {
 		this.turnQueue.process(concurrency, {
 			drain: async ({ threadId }) =>
 				await this.counted(async () => await this.consumer.drainForJob(threadId)),
+			request: async ({ requestId }) =>
+				await this.counted(async () => await this.queuedTurns.runJob(requestId)),
 		});
 		await this.advertise(AGENT_TURNS_CAPABILITY);
 		this.logger.info('This worker runs agent turns', { concurrency });
@@ -74,6 +91,8 @@ export class AgentQueueLifecycle {
 	/** Leave the registry first, so that no new turns come here during the drain. */
 	@OnShutdown(HIGHEST_SHUTDOWN_PRIORITY)
 	async stop(): Promise<void> {
+		clearInterval(this.staleRequestSweep);
+		this.staleRequestSweep = undefined;
 		if (!this.advertised) return;
 		const capability = this.advertised;
 		this.advertised = undefined;
@@ -82,6 +101,16 @@ export class AgentQueueLifecycle {
 		} catch (error) {
 			this.logger.warn('Failed to withdraw an agent queue capability', { capability, error });
 		}
+	}
+
+	/** One sweep per cluster is enough, so only the leader deletes. */
+	private startStaleRequestSweep(): void {
+		const sweep = () => {
+			if (this.cluster.isLeader) this.queuedTurns.removeStaleRequests();
+		};
+		sweep();
+		this.staleRequestSweep = setInterval(sweep, AgentQueueLifecycle.STALE_REQUEST_SWEEP_MS);
+		this.staleRequestSweep.unref();
 	}
 
 	private async counted(run: () => Promise<void>): Promise<void> {

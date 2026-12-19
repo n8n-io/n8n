@@ -9,6 +9,7 @@ import {
 	type AgentTurnHoldReason,
 	type AgentTurnRejectReason,
 } from './agent-queue-metrics';
+import type { AgentTurnRequestPayload } from './agent-turn-request.types';
 
 /**
  * How urgent an agent turn is. The class sets the order in which waiting
@@ -34,6 +35,24 @@ export const TURN_PRIORITY: Record<AgentTurnClass, number> = {
 	channel: 3,
 	background: 4,
 };
+
+/** The class of a turn that a request row carries. */
+export function requestTurnClass(kind: AgentTurnRequestPayload['kind']): AgentTurnClass {
+	switch (kind) {
+		case 'chat-resume':
+		case 'app-resume':
+		case 'workflow-tool-resume':
+		case 'wake':
+			return 'resume';
+		case 'app-chat':
+			return 'chat';
+		case 'webhook-respond':
+		case 'webhook-decide':
+			return 'channel';
+		case 'task-run':
+			return 'background';
+	}
+}
 
 /**
  * The place that the gate gave to one admitted turn. It counts toward the
