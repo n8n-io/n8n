@@ -32,6 +32,8 @@ import { OAuthTokenService } from '../oauth-token.service';
  * but the network: the token endpoint, the pipeline and the two surfaces are the real ones.
  */
 const testServer = setupTestServer({
+	// Use one listening socket so Supertest does not select a new port for each request.
+	reuseServer: true,
 	// Production order: the MCP middleware resolves the inbound-auth contracts when it is built.
 	modules: ['inbound-auth-core', 'oauth-jwe', 'oauth-server', 'mcp'],
 	endpointGroups: ['mcp', 'jwks', 'publicApi'],
