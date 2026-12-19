@@ -17,7 +17,6 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import type { Scope } from '@n8n/permissions';
-import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { PROJECT_ROOT } from 'n8n-workflow';
 import { v4 as uuid } from 'uuid';
 
@@ -27,7 +26,6 @@ import { UninspectableSubworkflowSourceError } from '@/errors/uninspectable-subw
 import type { WorkflowActionSource } from '@/events/maps/relay.event-map';
 import { ExternalHooks, toWorkflowLifecycleHookActor } from '@/external-hooks';
 import { validateEntity } from '@/generic-helpers';
-import { McpSettingsService } from '@/modules/mcp/mcp.settings.service';
 import { InstanceRedactionEnforcementService } from '@/modules/redaction/instance-redaction-enforcement.service';
 import { policyForFloor, policyMeetsFloor } from '@/modules/redaction/redaction-policy';
 import { NodeTypes } from '@/node-types';
@@ -60,7 +58,6 @@ export interface WorkflowCreateBatchContext {
 	missingCredentialIds: Set<string>;
 	credentialResolutionCache: WorkflowHelpers.ReplaceInvalidCredentialsCache;
 	redactionFloor: RedactionFloor;
-	autoExposeNewWorkflows: boolean;
 }
 
 @Service()
@@ -84,7 +81,6 @@ export class WorkflowCreationService {
 		private readonly workflowValidationService: WorkflowValidationService,
 		private readonly instanceRedactionEnforcementService: InstanceRedactionEnforcementService,
 		private readonly workflowHookContextService: WorkflowHookContextService,
-		private readonly mcpSettingsService: McpSettingsService,
 		private readonly policyEnforcementService: PolicyEnforcementService,
 		private readonly workflowRepository: WorkflowRepository,
 		private readonly nodeGroupRulesFlagGate: NodeGroupRulesFlagGate,
@@ -165,9 +161,8 @@ export class WorkflowCreationService {
 			(id) => !validatedCredentialIds.has(id),
 		);
 
-		const [redactionFloor, autoExposeNewWorkflows, accessibleCredentialIds] = await Promise.all([
+		const [redactionFloor, accessibleCredentialIds] = await Promise.all([
 			this.readActiveRedactionFloor(),
-			this.readAutoExposeNewWorkflows(),
 			this.findCredentialIdsUserMaySave(credentialIdsToCheck, user, project),
 		]);
 		const unresolvedCredentialIds = credentialIdsToCheck.filter((id) =>
@@ -190,7 +185,6 @@ export class WorkflowCreationService {
 			missingCredentialIds: new Set(missingCredentialIds),
 			credentialResolutionCache: new Map(),
 			redactionFloor,
-			autoExposeNewWorkflows,
 		};
 	}
 
@@ -427,12 +421,6 @@ export class WorkflowCreationService {
 					floor,
 				);
 
-				await this.resolveMcpExposureOnCreate(
-					newWorkflow,
-					transactionManager,
-					batchContext?.autoExposeNewWorkflows,
-				);
-
 				newWorkflow.settings = this.workflowEngineDefaults.applyTo(newWorkflow.settings);
 
 				if (parentFolderId && parentFolderId !== PROJECT_ROOT) {
@@ -571,17 +559,6 @@ export class WorkflowCreationService {
 		return await this.instanceRedactionEnforcementService.get();
 	}
 
-	private async readAutoExposeNewWorkflows(): Promise<boolean> {
-		try {
-			return await this.mcpSettingsService.getAutoExposeNewWorkflows();
-		} catch (error) {
-			this.logger.warn('Failed to resolve auto-expose setting for new workflow', {
-				cause: getErrorMessage(error),
-			});
-			return false;
-		}
-	}
-
 	private async resolveRedactionPolicyOnCreate(
 		newWorkflow: WorkflowEntity,
 		user: User,
@@ -623,33 +600,5 @@ export class WorkflowCreationService {
 		if (seed === undefined) return;
 
 		newWorkflow.settings = { ...(newWorkflow.settings ?? {}), redactionPolicy: seed };
-	}
-
-	private async resolveMcpExposureOnCreate(
-		newWorkflow: WorkflowEntity,
-		transactionManager: EntityManager,
-		autoExposeNewWorkflows?: boolean,
-	): Promise<void> {
-		if (newWorkflow.settings?.availableInMCP !== undefined) return;
-
-		if (autoExposeNewWorkflows !== undefined) {
-			if (!autoExposeNewWorkflows) return;
-			newWorkflow.settings = { ...(newWorkflow.settings ?? {}), availableInMCP: true };
-			return;
-		}
-
-		try {
-			// Read through the create transaction's connection: a settings read on a
-			// separate pool connection would deadlock small pools (the transaction
-			// holds one, the read waits for another that never frees).
-			if (!(await this.mcpSettingsService.getAutoExposeNewWorkflows(transactionManager))) return;
-		} catch (error) {
-			this.logger.warn('Failed to resolve auto-expose setting for new workflow', {
-				cause: getErrorMessage(error),
-			});
-			return;
-		}
-
-		newWorkflow.settings = { ...(newWorkflow.settings ?? {}), availableInMCP: true };
 	}
 }

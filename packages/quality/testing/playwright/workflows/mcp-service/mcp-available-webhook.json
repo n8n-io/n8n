@@ -1,5 +1,5 @@
 {
-	"name": "MCP Available Webhook Test",
+	"name": "MCP Webhook Test",
 	"active": false,
 	"nodes": [
 		{
@@ -23,7 +23,7 @@
 						{
 							"id": "set-data-1",
 							"name": "received",
-							"value": "={{ $json.body }}",
+							"value": "={{ $json.body.message }}",
 							"type": "string"
 						},
 						{
@@ -56,8 +56,7 @@
 		}
 	},
 	"settings": {
-		"executionOrder": "v1",
-		"availableInMCP": true
+		"executionOrder": "v1"
 	},
 	"staticData": null,
 	"meta": null,

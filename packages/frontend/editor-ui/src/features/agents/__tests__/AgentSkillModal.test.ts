@@ -2059,9 +2059,9 @@ describe('AgentSkillModal', () => {
 				{
 					id: 'wf1',
 					name: 'Report',
-					nodes: [{ type: 'n8n-nodes-base.executeWorkflowTrigger', name: 'Start' }],
+					nodes: [{ type: 'n8n-nodes-base.manualTrigger', name: 'Start' }],
 					activeVersionId: 'v1',
-					settings: { availableInMCP: false },
+					settings: {},
 				},
 			]);
 			getSkillDetail.mockResolvedValue(
@@ -2080,7 +2080,7 @@ describe('AgentSkillModal', () => {
 			await waitFor(async () =>
 				expect(await findByTestId('agent-skill-workflow-notes')).toHaveAttribute(
 					'aria-label',
-					expect.stringContaining('note.mcpUnavailable'),
+					expect.stringContaining('note.mcpTrigger'),
 				),
 			);
 		});

@@ -5,6 +5,7 @@ import { createComponentRenderer, mockedStore, type MockedStore } from '@n8n/fro
 import McpConnectClientDialog from './McpConnectClientDialog.vue';
 import { useMCPStore } from '../mcp.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useRBACStore } from '@n8n/stores/rbac.store';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import type { McpPreferencesEntryPoints } from '@n8n/frontend-module-sdk';
 import { mock } from 'vitest-mock-extended';
@@ -77,6 +78,7 @@ const pickClient = async (name: string) => {
 describe('McpConnectClientDialog', () => {
 	beforeEach(() => {
 		pinia = createTestingPinia();
+		mockedStore(useRBACStore).hasScope.mockReturnValue(true);
 		const rootStore = mockedStore(useRootStore);
 		rootStore.urlBaseEditor = 'https://acme.app.n8n.cloud/';
 		mcpStore = mockedStore(useMCPStore);
@@ -351,6 +353,20 @@ describe('McpConnectClientDialog', () => {
 		expect(body().queryByTestId('mcp-connect-client-picker-trigger')).not.toBeInTheDocument();
 	});
 
+	it('hides the key setup from OAuth-only users', async () => {
+		mockedStore(useRBACStore).hasScope.mockImplementation((scope) => scope === 'mcp:oauth');
+		renderComponent({ pinia });
+		expect(await body().findByTestId('mcp-connect-client-picker-trigger')).toBeVisible();
+		expect(body().queryByText('API key')).not.toBeInTheDocument();
+	});
+
+	it('opens key setup without OAuth for key-only users', async () => {
+		mockedStore(useRBACStore).hasScope.mockImplementation((scope) => scope === 'mcpApiKey:create');
+		renderComponent({ pinia });
+		expect(await body().findByTestId('token-tab-stub')).toBeVisible();
+		expect(body().queryByTestId('mcp-connect-client-picker-trigger')).not.toBeInTheDocument();
+	});
+
 	it('should close through the store', async () => {
 		renderComponent({ pinia });
 
@@ -426,7 +442,6 @@ describe('McpConnectClientDialog', () => {
 
 			expect(entryPoints.trackEntryPointClicked).toHaveBeenCalledWith('connect_dialog');
 			expect(mcpStore.closeConnectPopover).toHaveBeenCalled();
-			expect(mcpStore.resetCurrentUserMCPKey).toHaveBeenCalled();
 		});
 	});
 });

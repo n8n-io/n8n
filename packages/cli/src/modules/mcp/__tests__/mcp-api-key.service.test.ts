@@ -1,149 +1,95 @@
-import type { Mocked } from 'vitest';
-import type { ApiKeyRepository, User, TokenGrant } from '@n8n/db';
+import type { Logger } from '@n8n/backend-common';
+import { JwtService } from '@n8n/backend-services';
+import type { GlobalConfig } from '@n8n/config';
+import { ApiKey, type ApiKeyRepository, GLOBAL_MEMBER_ROLE, type User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
-import type { AuthStrategyRegistry } from '@n8n/backend-services/auth';
-import type { JwtService } from '@n8n/backend-services';
+import { ApiKeyAuthStrategy } from '@/services/api-key-auth.strategy';
+import { PublicApiKeyService } from '@/services/public-api-key.service';
 
 import { McpServerApiKeyService } from '../mcp-api-key.service';
+import { McpProtectedResource } from '../mcp-protected-resource';
+import type { McpSettingsService } from '../mcp.settings.service';
 
-const makeUser = (id: string): User => ({ ...mock<User>(), id }) as unknown as User;
+function setup() {
+	const logger = mock<Logger>();
+	const jwt = new JwtService(
+		mock(),
+		mock<GlobalConfig>({ userManagement: { jwtSecret: 'test' } }),
+		logger,
+	);
+	const user = mock<User>({ id: 'user', role: GLOBAL_MEMBER_ROLE, disabled: false });
+	const record = Object.assign(new ApiKey(), {
+		user,
+		lastUsedAt: new Date(),
+		scopes: ['workflow:read'],
+	});
+	const repository = mock<ApiKeyRepository>();
+	repository.findOne.mockResolvedValue(record);
+	const settings = mock<McpSettingsService>();
+	settings.isEnabled.mockResolvedValue(true);
+	const resource = new McpProtectedResource(mock(), settings, mock(), mock(), mock(), mock());
+	resource.registerOperations([
+		{ name: 'list_apps', scope: { editor: 'app:list' } },
+		{ name: 'usage', scope: { editor: 'modelUsage:read' } },
+	]);
+	const service = new McpServerApiKeyService(
+		repository,
+		jwt,
+		new ApiKeyAuthStrategy(repository, jwt, logger),
+		new PublicApiKeyService(repository, jwt, mock(), logger),
+		settings,
+		resource,
+	);
+	return { jwt, service, repository, record, settings, user };
+}
 
 describe('McpServerApiKeyService', () => {
-	let authStrategyRegistry: Mocked<AuthStrategyRegistry>;
-	let service: McpServerApiKeyService;
-	// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-	let apiKeys: Mocked<ApiKeyRepository>;
-	// EOF Experiment cleanup
-
-	beforeEach(() => {
-		authStrategyRegistry = mock<AuthStrategyRegistry>();
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-		apiKeys = mock<ApiKeyRepository>();
-		// EOF Experiment cleanup
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users): replace apiKeys with mock<ApiKeyRepository>(); keep the service.
-		service = new McpServerApiKeyService(apiKeys, mock<JwtService>(), authStrategyRegistry);
+	it('rejects a previous generation key even if the record has scopes', async () => {
+		const { service, jwt } = setup();
+		const key = jwt.sign('mcpApiKey', { iss: 'n8n', sub: 'user' });
+		expect(await service.authenticate(key)).toBeUndefined();
 	});
 
-	describe('verifyApiKey', () => {
-		it('delegates to the registry with audience=mcp-server-api and maps the grant to UserWithContext', async () => {
-			const subject = makeUser('subject-1');
-			authStrategyRegistry.buildContextFromToken.mockResolvedValue({
-				subject,
-				scopes: [],
-			} satisfies TokenGrant);
+	it.each([
+		{ stored: [], expected: undefined },
+		{ stored: ['user:delete'], expected: undefined },
+		{ stored: ['workflow:read', 'user:delete'], expected: ['workflow:read'] },
+	])(
+		'only grants stored scopes still allowed by the role: $stored',
+		async ({ stored, expected }) => {
+			const { service, jwt, record } = setup();
+			const key = jwt.sign('mcpApiKey', { iss: 'n8n:instance-mcp:v1', sub: 'user' });
+			Object.assign(record, { scopes: stored });
+			const result = await service.authenticate(key);
+			expect(result?.scopes).toEqual(expected);
+		},
+	);
 
-			const result = await service.verifyApiKey('any-token');
-
-			expect(authStrategyRegistry.buildContextFromToken).toHaveBeenCalledWith('any-token', {
-				audience: 'mcp-server-api',
+	it.each([
+		{ claim: undefined, expected: [] },
+		{ claim: 'app:list', expected: [] },
+		{ claim: ['app:list', 'modelUsage:read', 'app:read'], expected: ['app:list'] },
+	])(
+		'limits editor access to the signed grant and current role: $claim',
+		async ({ claim, expected }) => {
+			const { service, jwt } = setup();
+			const key = jwt.sign('mcpApiKey', {
+				iss: 'n8n:instance-mcp:v1',
+				sub: 'user',
+				editorScopes: claim,
 			});
-			expect(result?.user).toBe(subject);
-			expect(result?.actor).toBeUndefined();
-		});
+			const result = await service.authenticate(key);
+			expect(result?.scopes).toEqual(['workflow:read']);
+			expect(result?.editorScopes).toEqual(expected);
+		},
+	);
 
-		it('returns the actor as user when delegation is present', async () => {
-			const subject = makeUser('subject-1');
-			const actor = makeUser('actor-1');
-			authStrategyRegistry.buildContextFromToken.mockResolvedValue({
-				subject,
-				actor,
-				scopes: [],
-			} satisfies TokenGrant);
-
-			const result = await service.verifyApiKey('token');
-
-			expect(result?.user).toBe(actor);
-			expect(result?.actor).toBe(actor);
-		});
-
-		it('reports `api_key` for a delegated token-exchange grant, not a distinct type', async () => {
-			// Deliberate: `api_key` covers every non-OAuth bearer token the strategy
-			// chain admits, scoped JWTs included, matching what the MCP connection
-			// telemetry has reported for them since they were accepted here.
-			const subject = makeUser('subject-1');
-			const actor = makeUser('actor-1');
-			authStrategyRegistry.buildContextFromToken.mockResolvedValue({
-				subject,
-				actor,
-				scopes: [],
-			} satisfies TokenGrant);
-
-			const result = await service.verifyApiKey('scoped-jwt');
-
-			expect(result?.caller).toEqual({ authType: 'api_key' });
-		});
-
-		// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-		it('passes only the verified stored key ID for connection tracking', async () => {
-			const subject = makeUser('subject-1');
-			authStrategyRegistry.buildContextFromToken.mockResolvedValue({
-				subject,
-				scopes: [],
-				apiKeyId: 'key-1',
-			});
-			const result = await service.verifyApiKey('secret-key');
-			expect(result?.caller).toEqual({ authType: 'api_key', apiKeyId: 'key-1' });
-			expect(apiKeys.findOne).not.toHaveBeenCalled();
-		});
-
-		it('does not look up a key for a scoped JWT grant', async () => {
-			const subject = makeUser('subject-1');
-			const actor = makeUser('actor-1');
-			authStrategyRegistry.buildContextFromToken.mockResolvedValue({ subject, actor, scopes: [] });
-			const result = await service.verifyApiKey('scoped-jwt');
-			expect(result?.user).toBe(actor);
-			expect(result?.caller).toEqual({ authType: 'api_key' });
-			expect(apiKeys.findOne).not.toHaveBeenCalled();
-		});
-		// EOF Experiment cleanup
-
-		it('reports which strategy admitted the caller, for the log line', async () => {
-			const subject = makeUser('subject-1');
-			authStrategyRegistry.buildContextFromToken.mockResolvedValueOnce({
-				subject,
-				scopes: [],
-				apiKeyId: 'key-1',
-			} satisfies TokenGrant);
-			authStrategyRegistry.buildContextFromToken.mockResolvedValueOnce({
-				subject,
-				scopes: [],
-			} satisfies TokenGrant);
-
-			expect((await service.verifyApiKey('api-key'))?.authMethod).toBe('api-key');
-			expect((await service.verifyApiKey('scoped-jwt'))?.authMethod).toBe('scoped-jwt');
-		});
-
-		it('abstains when no strategy knows the token', async () => {
-			authStrategyRegistry.buildContextFromToken.mockResolvedValue(null);
-
-			expect(await service.verifyApiKey('unknown-token')).toBeNull();
-		});
-
-		it('returns a rejection context when a strategy refuses the token', async () => {
-			authStrategyRegistry.buildContextFromToken.mockResolvedValue(false);
-
-			const result = await service.verifyApiKey('bad-token');
-
-			expect(result?.user).toBeNull();
-			expect(result?.context).toEqual({ reason: 'invalid_token', auth_type: 'api_key' });
-		});
-
-		it.each([
-			['JsonWebTokenError', 'invalid_token' as const, 'jwt malformed'],
-			['Error', 'unknown_error' as const, 'boom'],
-		])('maps %s thrown by a strategy to reason=%s', async (name, reason, message) => {
-			const error = Object.assign(new Error(message), { name });
-			authStrategyRegistry.buildContextFromToken.mockRejectedValue(error);
-
-			const result = await service.verifyApiKey('token');
-
-			expect(result?.user).toBeNull();
-			expect(result?.context).toEqual({
-				reason,
-				auth_type: 'api_key',
-				error_details: message,
-			});
-		});
+	it('denies key access and rotation when instance MCP is off', async () => {
+		const { service, jwt, settings, user } = setup();
+		settings.isEnabled.mockResolvedValue(false);
+		const key = jwt.sign('mcpApiKey', { iss: 'n8n:instance-mcp:v1', sub: 'user' });
+		expect(await service.authenticate(key)).toBeUndefined();
+		await expect(service.rotateApiKey(user)).rejects.toThrow('not enabled');
 	});
 });

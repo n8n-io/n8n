@@ -18,7 +18,7 @@ import {
 	N8nText,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { MCP_SCOPE_GROUPS } from '@n8n/frontend-module-mcp';
+import { MCP_SCOPE_GROUPS, scopeLabel } from '@n8n/frontend-module-mcp';
 import { useToast } from '@n8n/composables/useToast';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { ScopesSelector } from '@n8n/frontend-module-api-keys';
@@ -161,7 +161,8 @@ watch(
 	availableScopes,
 	(scopes) => {
 		const previous = clientDetails.value?.previousScopes ?? [];
-		selectedScopes.value = previous.length > 0 ? previous : [...scopes];
+		selectedScopes.value =
+			previous.length > 0 ? scopes.filter((scope) => previous.includes(scope)) : [...scopes];
 	},
 	{ immediate: true },
 );
@@ -436,6 +437,7 @@ watch(
 						v-model="selectedScopes"
 						:available-scopes="availableScopes"
 						:groups="MCP_SCOPE_GROUPS"
+						:scope-label="(scope) => scopeLabel(i18n, scope)"
 						:scope-tools="clientDetails?.scopeTools"
 						i18n-key-prefix="oauth.consentView.scopes"
 						root-test-id="consent-scopes"

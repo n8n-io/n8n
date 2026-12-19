@@ -225,14 +225,6 @@ async function restoreArtifacts(
 			)
 		: { workflowIds: [], dataTableIds: [], agentIds: [] };
 
-	// MCP tools skip any workflow or Agent that is not exposed to MCP.
-	if (result.workflowIds.length > 0) {
-		await ownerClient.setWorkflowsAvailableInMcp(result.workflowIds);
-	}
-	if (result.agentIds.length > 0) {
-		await ownerClient.setAgentsAvailableInMcp(result.agentIds);
-	}
-
 	// The remap keeps order, so authored and restored artifacts align by index.
 	return {
 		workflowIds: result.workflowIds,

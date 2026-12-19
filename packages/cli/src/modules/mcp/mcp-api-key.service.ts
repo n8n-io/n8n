@@ -1,163 +1,211 @@
-import { ApiKey, ApiKeyRepository, User } from '@n8n/db';
-import { Service } from '@n8n/di';
-import type { AuthMethod } from '@n8n/permissions';
-import { EntityManager } from '@n8n/typeorm';
-import { randomUUID } from 'crypto';
-import { ensureError } from '@n8n/utils/errors/ensure-error';
-import { ApiKeyAudience } from 'n8n-workflow';
-
-import { AuthStrategyRegistry, UserWithContext } from '@n8n/backend-services/auth';
 import { JwtService } from '@n8n/backend-services';
+import { ApiKey, ApiKeyRepository, type User } from '@n8n/db';
+import { Service } from '@n8n/di';
+import { ForbiddenError, NotFoundError } from '@n8n/errors';
+import { type ApiKeyScope, getApiKeyScopesForRole, hasGlobalScope } from '@n8n/permissions';
+import { JsonWebTokenError } from 'jsonwebtoken';
+import { randomUUID } from 'node:crypto';
 
-const API_KEY_AUDIENCE: ApiKeyAudience = 'mcp-server-api';
-const API_KEY_ISSUER = 'n8n';
-const REDACT_API_KEY_REVEAL_COUNT = 4;
-const REDACT_API_KEY_MAX_LENGTH = 10;
-const API_KEY_LABEL = 'MCP Server API Key';
-const REDACT_API_KEY_MIN_HIDDEN_CHARS = 6;
+import { ApiKeyAuthStrategy } from '@/services/api-key-auth.strategy';
+import { PREFIX_LEGACY_API_KEY, PublicApiKeyService } from '@/services/public-api-key.service';
 
-export type McpApiKeyResult = UserWithContext & {
-	/** Set on success, for the authentication log line. */
-	authMethod?: Extract<AuthMethod, 'api-key' | 'scoped-jwt'>;
-};
+import { McpProtectedResource } from './mcp-protected-resource';
+import { McpSettingsService } from './mcp.settings.service';
+import { type EditorScope, scopeAtoms } from './operation';
 
-/**
- * Service for managing MCP server API keys, including creation, retrieval, deletion, and authentication middleware.
- */
+type KeyPreset = 'read-only' | 'build' | 'full';
+type KeyScope = ApiKeyScope | EditorScope;
+
+// A scope must be on this list and its enabled operations must match the preset.
+const readScopes = new Set<KeyScope>([
+	'workflow:list',
+	'workflow:read',
+	'workflowTags:list',
+	'agent:list',
+	'agent:read',
+	'app:list',
+	'app:read',
+	'credential:list',
+	'credential:read',
+	'dataTable:list',
+	'dataTable:read',
+	'dataTableColumn:read',
+	'dataTableRow:read',
+	'execution:list',
+	'execution:read',
+	'executionTags:list',
+	'executionLimit:read',
+	'modelUsage:read',
+	'folder:list',
+	'folder:read',
+	'knowledge:list',
+	'knowledge:read',
+	'mcpServer:list',
+	'mcpServer:read',
+	'project:list',
+	'skill:list',
+	'skill:read',
+	'tag:list',
+	'tag:read',
+	'testRun:list',
+	'testRun:read',
+]);
+const buildScopes = new Set<KeyScope>([
+	...readScopes,
+	'workflow:create',
+	'workflow:update',
+	'workflowTags:update',
+	'agent:create',
+	'agent:update',
+	'app:create',
+	'app:update',
+	'dataTable:create',
+	'dataTable:update',
+	'dataTableColumn:create',
+	'dataTableColumn:update',
+	'folder:create',
+	'folder:update',
+	'knowledge:create',
+	'knowledge:update',
+	'mcpServer:create',
+	'mcpServer:update',
+	'skill:create',
+	'skill:update',
+	'tag:create',
+	'tag:update',
+]);
+
+const AUDIENCE = 'mcp-server-api';
+const LABEL = 'n8n instance MCP (role-based v1)';
+// The signed issuer distinguishes role-based keys from keys for selected workflows.
+const ISSUER = 'n8n:instance-mcp:v1';
+
 @Service()
 export class McpServerApiKeyService {
 	constructor(
-		private readonly apiKeyRepository: ApiKeyRepository,
-		private readonly jwtService: JwtService,
-		private readonly authStrategyRegistry: AuthStrategyRegistry,
+		private readonly repository: ApiKeyRepository,
+		private readonly jwt: JwtService,
+		private readonly strategy: ApiKeyAuthStrategy,
+		private readonly publicKeys: PublicApiKeyService,
+		private readonly settings: McpSettingsService,
+		private readonly resource: McpProtectedResource,
 	) {}
 
-	async createMcpServerApiKey(user: User, trx?: EntityManager) {
-		const manager = trx ?? this.apiKeyRepository.manager;
+	private async checkAccess(user: User) {
+		if (
+			user.disabled ||
+			!(await this.settings.isEnabled()) ||
+			!hasGlobalScope(user, 'mcpApiKey:create')
+		) {
+			throw new ForbiddenError('MCP key access is not enabled');
+		}
+	}
 
-		const apiKey = this.jwtService.sign('mcpApiKey', {
-			sub: user.id,
-			iss: API_KEY_ISSUER,
-			jti: randomUUID(),
-		});
-
-		const apiKeyEntity = this.apiKeyRepository.create({
+	async getApiKey(user: User) {
+		await this.checkAccess(user);
+		const record = await this.repository.findOneBy({
 			userId: user.id,
-			apiKey,
-			audience: API_KEY_AUDIENCE,
-			scopes: [],
-			label: API_KEY_LABEL,
+			audience: AUDIENCE,
+			label: LABEL,
 		});
-
-		await manager.insert(ApiKey, apiKeyEntity);
-
-		return await manager.findOneByOrFail(ApiKey, { apiKey });
+		if (!record?.scopes.length) throw new NotFoundError('No instance MCP key found');
+		return { ...record, apiKey: this.publicKeys.redactApiKey(record.apiKey), expiresAt: null };
 	}
 
-	async findServerApiKeyForUser(user: User, { redact = true } = {}) {
-		const apiKey = await this.apiKeyRepository.findOne({
-			where: {
-				userId: user.id,
-				audience: API_KEY_AUDIENCE,
-			},
-		});
+	private keyScopes(user: User, preset?: KeyPreset) {
+		const scopes = getApiKeyScopesForRole(user);
+		const editorScopes = this.resource.editorScopesForKey(user);
+		// Existing API clients rotate without options. Keep their role-based grant.
+		if (preset === undefined) return { scopes, editorScopes };
 
-		if (apiKey && redact) {
-			apiKey.apiKey = this.redactApiKey(apiKey.apiKey);
-		}
-
-		return apiKey;
-	}
-
-	/** `null`: no strategy knows the token, so the caller must send it down another path. */
-	async verifyApiKey(apiKey: string): Promise<McpApiKeyResult | null> {
-		try {
-			const tokenGrant = await this.authStrategyRegistry.buildContextFromToken(apiKey, {
-				audience: API_KEY_AUDIENCE,
-			});
-
-			if (tokenGrant === null) return null;
-
-			if (tokenGrant === false) {
-				return {
-					user: null,
-					context: {
-						reason: 'invalid_token',
-						auth_type: 'api_key',
-					},
-				};
-			}
-
-			return {
-				user: tokenGrant.actor ?? tokenGrant.subject,
-				actor: tokenGrant.actor,
-				// Every non-OAuth bearer token the strategy chain admits is reported
-				// as `api_key`, token-exchange scoped JWTs included. The distinction
-				// between them is not surfaced to telemetry or log streaming.
-				caller: {
-					authType: 'api_key',
-					// Experiment cleanup (123_surface_mcp_to_claude_trial_users)
-					...(tokenGrant.apiKeyId ? { apiKeyId: tokenGrant.apiKeyId } : {}),
-					// EOF Experiment cleanup
-				},
-				// Only the API-key strategy sets `apiKeyId`; a token-exchange grant has none.
-				authMethod: tokenGrant.apiKeyId === undefined ? 'scoped-jwt' : 'api-key',
-			};
-		} catch (error) {
-			const errorForSure = ensureError(error);
-			return {
-				user: null,
-				context: {
-					reason: errorForSure.name === 'JsonWebTokenError' ? 'invalid_token' : 'unknown_error',
-					auth_type: 'api_key',
-					error_details: errorForSure.message,
-				},
-			};
-		}
-	}
-
-	async deleteAllMcpApiKeysForUser(user: User, trx?: EntityManager) {
-		const manager = trx ?? this.apiKeyRepository.manager;
-
-		await manager.delete(ApiKey, {
-			userId: user.id,
-			audience: API_KEY_AUDIENCE,
-		});
-	}
-
-	private redactApiKey(apiKey: string) {
-		if (REDACT_API_KEY_REVEAL_COUNT >= apiKey.length - REDACT_API_KEY_MIN_HIDDEN_CHARS) {
-			return '*'.repeat(apiKey.length);
-		}
-
-		const visiblePart = apiKey.slice(-REDACT_API_KEY_REVEAL_COUNT);
-		const redactedPart = '*'.repeat(
-			Math.max(0, REDACT_API_KEY_MAX_LENGTH - REDACT_API_KEY_REVEAL_COUNT),
+		const operations = this.resource.getKeyOperations();
+		const available = new Set(operations.flatMap(({ scope }) => scopeAtoms(scope)));
+		const allowed = preset === 'build' ? buildScopes : readScopes;
+		const selected = new Set<KeyScope>(
+			[...scopes, ...editorScopes].filter(
+				(scope) => available.has(scope) && (preset === 'full' || allowed.has(scope)),
+			),
 		);
-
-		return redactedPart + visiblePart;
-	}
-
-	async getOrCreateApiKey(user: User) {
-		const apiKey = await this.apiKeyRepository.findOne({
-			where: {
-				userId: user.id,
-				audience: API_KEY_AUDIENCE,
-			},
-		});
-
-		if (apiKey) {
-			apiKey.apiKey = this.redactApiKey(apiKey.apiKey);
-			return apiKey;
+		// A single atom can enable several actions. Exclude it if any action exceeds
+		// the preset. For an allOf requirement, a missing atom already blocks the action.
+		if (preset !== 'full') {
+			for (const { scope, risk } of operations) {
+				if (risk === 'read' || (preset === 'build' && risk === 'write')) continue;
+				if (
+					typeof scope === 'object' &&
+					'allOf' in scope &&
+					!scope.allOf.every((atom) => selected.has(atom))
+				) {
+					continue;
+				}
+				for (const atom of scopeAtoms(scope)) selected.delete(atom);
+			}
 		}
-
-		return await this.createMcpServerApiKey(user);
+		return {
+			scopes: scopes.filter((scope) => selected.has(scope)),
+			editorScopes: editorScopes.filter((scope) => selected.has(scope)),
+		};
 	}
 
-	async rotateMcpServerApiKey(user: User) {
-		return await this.apiKeyRepository.manager.transaction(async (trx) => {
-			await this.deleteAllMcpApiKeysForUser(user, trx);
-			return await this.createMcpServerApiKey(user, trx);
+	async rotateApiKey(user: User, preset?: KeyPreset) {
+		await this.checkAccess(user);
+		if (!hasGlobalScope(user, 'mcpApiKey:rotate')) {
+			throw new ForbiddenError('Cannot rotate MCP keys');
+		}
+		const { scopes, editorScopes } = this.keyScopes(user, preset);
+		if (!scopes.length) throw new ForbiddenError('No MCP key scopes available');
+
+		const apiKey = this.jwt.sign('mcpApiKey', {
+			sub: user.id,
+			iss: ISSUER,
+			jti: randomUUID(),
+			preset,
+			editorScopes,
 		});
+		const owner = { userId: user.id, audience: AUDIENCE } as const;
+		const record = this.repository.create({ ...owner, label: LABEL, apiKey, scopes });
+		await this.repository.manager.transaction(async (manager) => {
+			await manager.delete(ApiKey, owner);
+			await manager.save(record);
+		});
+		// Only the rotation response contains the complete key.
+		return { ...record, expiresAt: null };
+	}
+
+	async authenticate(
+		token: string,
+	): Promise<
+		{ user: User; scopes: readonly ApiKeyScope[]; editorScopes: readonly EditorScope[] } | undefined
+	> {
+		if (!token || token.startsWith(PREFIX_LEGACY_API_KEY) || !(await this.settings.isEnabled())) {
+			return undefined;
+		}
+		try {
+			const grant = await this.strategy.buildTokenGrant(token, {
+				audience: AUDIENCE,
+				issuer: ISSUER,
+			});
+			if (!grant || !Array.isArray(grant.apiKeyScopes) || !grant.apiKeyScopes.length) {
+				return undefined;
+			}
+			const user = grant.subject;
+			if (!hasGlobalScope(user, 'mcpApiKey:create')) return undefined;
+			const { preset, editorScopes: signed } = this.jwt.verify<{
+				preset?: KeyPreset;
+				editorScopes?: unknown;
+			}>('mcpApiKey', token, { issuer: ISSUER, subject: user.id });
+			// Recheck the preset if a new action now uses one of the issued scopes.
+			const eligible = this.keyScopes(user, preset);
+			const issued = new Set(grant.apiKeyScopes);
+			const scopes = eligible.scopes.filter((scope) => issued.has(scope));
+			if (!scopes.length) return undefined;
+			const editorScopes = Array.isArray(signed)
+				? eligible.editorScopes.filter((scope) => signed.includes(scope))
+				: [];
+			return { user, scopes, editorScopes };
+		} catch (error) {
+			if (error instanceof JsonWebTokenError) return undefined;
+			throw error;
+		}
 	}
 }

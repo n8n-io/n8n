@@ -9,7 +9,6 @@ import {
 	MFA_SETUP_MODAL_KEY,
 	PROMPT_MFA_CODE_MODAL_KEY,
 } from '@/features/core/auth/auth.constants';
-import { EXPOSE_ALL_WORKFLOWS_TO_MCP_MODAL_KEY } from '@/experiments/exposeAllWorkflowsToMcp/constants';
 import { MCP_JSON_NUDGE_MODAL_KEY } from '@/experiments/mcpJsonNudge/constants';
 import { SURFACE_MCP_ONBOARDING_MODAL_KEY } from '@/experiments/surfaceMcpToNewCloudUsers/constants';
 
@@ -76,11 +75,7 @@ describe('registerEagerModals', () => {
 });
 
 describe('registerExperimentModals', () => {
-	const EXPERIMENT_MODAL_KEYS = [
-		SURFACE_MCP_ONBOARDING_MODAL_KEY,
-		EXPOSE_ALL_WORKFLOWS_TO_MCP_MODAL_KEY,
-		MCP_JSON_NUDGE_MODAL_KEY,
-	];
+	const EXPERIMENT_MODAL_KEYS = [SURFACE_MCP_ONBOARDING_MODAL_KEY, MCP_JSON_NUDGE_MODAL_KEY];
 
 	beforeEach(() => {
 		setActivePinia(createPinia());

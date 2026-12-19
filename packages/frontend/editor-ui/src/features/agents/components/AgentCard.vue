@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue';
+import { computed, useId } from 'vue';
 import dateformat from 'dateformat';
 import {
 	N8nActionDropdown,
 	N8nBadge,
 	N8nCard,
-	N8nIcon,
 	N8nIconButton,
 	N8nText,
 	N8nTooltip,
@@ -16,9 +15,7 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { MODAL_CONFIRM } from '@/app/constants';
 import PublicationIndicator from '@/app/components/PublicationIndicator.vue';
 import TimeAgo from '@/app/components/TimeAgo.vue';
-import { useToast } from '@n8n/composables/useToast';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { useMcp, useMCPStore } from '@n8n/frontend-module-mcp';
 import ProjectCardBadge from '@/features/collaboration/projects/components/ProjectCardBadge.vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { ResourceType } from '@/features/collaboration/projects/projects.utils';
@@ -60,12 +57,9 @@ const emit = defineEmits<{
 }>();
 
 const locale = useI18n();
-const toast = useToast();
 const rootStore = useRootStore();
 const settingsStore = useSettingsStore();
-const mcpStore = useMCPStore();
 const projectsStore = useProjectsStore();
-const mcp = useMcp();
 const { openAgentConfirmationModal } = useAgentConfirmationModal();
 const { publish, unpublish } = useAgentPublish();
 const { isTalkToAgentEnabled, agentChatHref } = useTalkToAgent();
@@ -93,27 +87,6 @@ const badgeResource = computed<AgentListRowResource>(() => ({
 
 const hasUnpublishedChanges = computed(() => hasAgentUnpublishedChanges(props.agent));
 const isUntitled = computed(() => props.agent.name === locale.baseText('agents.new.defaultName'));
-
-const isMcpEnabled = computed(
-	() => settingsStore.isModuleActive('mcp') && !!settingsStore.moduleSettings.mcp?.mcpAccessEnabled,
-);
-
-// Optimistic state so the action label flips without refetching the list
-// (same pattern as the workflow card's 3-dot menu).
-const mcpToggleStatus = ref<boolean | null>(null);
-
-const isAvailableInMCP = computed(
-	() => mcpToggleStatus.value ?? props.agent.availableInMCP ?? false,
-);
-
-watch([() => props.agent, () => props.agent.availableInMCP], () => {
-	mcpToggleStatus.value = null;
-});
-
-// MCP tools refuse an archived agent, so the indicator would mislead.
-const showMcpIndicator = computed(
-	() => isMcpEnabled.value && isAvailableInMCP.value && !props.agent.isArchived,
-);
 
 const favoriteStore = useFavoritesStore();
 const isFavorite = computed(() => favoriteStore.isFavorite(props.agent.id, 'agent'));
@@ -175,18 +148,6 @@ const actions = computed(() => {
 		});
 	}
 
-	if (isMcpEnabled.value && canUpdate.value) {
-		items.push({
-			id: 'toggleMCPAccess',
-			label: locale.baseText(
-				isAvailableInMCP.value
-					? 'agents.list.actions.disableMCPAccess'
-					: 'agents.list.actions.enableMCPAccess',
-			),
-			divided: true,
-		});
-	}
-
 	return [...items, ...archiveActions.value];
 });
 
@@ -241,24 +202,10 @@ async function onAction(action: string) {
 		if (updated) emit('unpublished', updated);
 	} else if (action === 'toggleFavorite') {
 		await favoriteStore.toggleFavorite(props.agent.id, 'agent');
-	} else if (action === 'toggleMCPAccess') {
-		await toggleMCPAccess(!isAvailableInMCP.value);
 	} else if (action === 'delete') {
 		await deleteArchivedAgent();
 	} else if (action === 'duplicate') {
 		emit('duplicate', props.agent.id);
-	}
-}
-
-async function toggleMCPAccess(enabled: boolean) {
-	try {
-		await mcpStore.toggleAgentMcpAccess(props.agent.id, enabled);
-		mcpToggleStatus.value = enabled;
-		if (enabled) {
-			mcp.trackMcpAccessEnabledForAgent(props.agent.id);
-		}
-	} catch (error) {
-		toast.showError(error, locale.baseText('agents.toggleMCP.error.title'));
 	}
 }
 </script>
@@ -305,12 +252,6 @@ async function toggleMCPAccess(enabled: boolean) {
 			</span>
 			<span :class="$style.divider">|</span>
 			<span>{{ locale.baseText('agents.list.created') }} {{ formattedCreatedAtDate }}</span>
-			<span v-if="showMcpIndicator" :class="$style.divider">|</span>
-			<span v-if="showMcpIndicator" :class="$style.mcpIndicator" data-test-id="agent-card-mcp">
-				<N8nTooltip placement="right" :content="locale.baseText('agents.list.availableInMCP')">
-					<N8nIcon icon="mcp" size="medium" />
-				</N8nTooltip>
-			</span>
 		</div>
 		<template #append>
 			<div :class="$style.cardActions" @click.stop>
@@ -451,11 +392,6 @@ async function toggleMCPAccess(enabled: boolean) {
 .folderPath {
 	padding: 0 var(--spacing--sm);
 	overflow-wrap: anywhere;
-}
-
-.mcpIndicator {
-	display: inline-flex;
-	align-items: center;
 }
 
 .divider {

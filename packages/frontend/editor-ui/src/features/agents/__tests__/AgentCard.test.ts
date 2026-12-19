@@ -76,18 +76,6 @@ vi.mock('@n8n/stores/settings.store', () => ({
 	useSettingsStore: () => settingsStoreMock,
 }));
 
-const mcpStoreMock = {
-	toggleAgentMcpAccess: vi.fn().mockResolvedValue({ updatedCount: 1 }),
-};
-
-const trackMcpAccessEnabledForAgentMock = vi.fn();
-
-vi.mock('@n8n/frontend-module-mcp', async (importOriginal) => ({
-	...(await importOriginal()),
-	useMCPStore: () => mcpStoreMock,
-	useMcp: () => ({ trackMcpAccessEnabledForAgent: trackMcpAccessEnabledForAgentMock }),
-}));
-
 function enableMcp() {
 	settingsStoreMock.isModuleActive.mockReturnValue(true);
 	settingsStoreMock.moduleSettings.mcp.mcpAccessEnabled = true;
@@ -182,8 +170,6 @@ describe('AgentCard', () => {
 		openAgentConfirmationModalMock.mockClear();
 		settingsStoreMock.isModuleActive.mockReturnValue(false);
 		settingsStoreMock.moduleSettings.mcp.mcpAccessEnabled = false;
-		mcpStoreMock.toggleAgentMcpAccess.mockClear();
-		trackMcpAccessEnabledForAgentMock.mockClear();
 	});
 
 	it('styles the default Untitled name as a placeholder', async () => {
@@ -428,65 +414,12 @@ describe('AgentCard', () => {
 		expect(wrapper.find('[data-action="toggleMCPAccess"]').exists()).toBe(false);
 	});
 
-	it('offers to enable MCP access on an unexposed agent when MCP is on', async () => {
+	it.each([true, false])('ignores legacy MCP availability %s', async (availableInMCP) => {
 		enableMcp();
-		const wrapper = await renderComponent(createAgent({ availableInMCP: false }));
-
-		const action = wrapper.find('[data-action="toggleMCPAccess"]');
-		expect(action.exists()).toBe(true);
-		expect(action.text()).toBe('agents.list.actions.enableMCPAccess');
-	});
-
-	it('offers to disable MCP access on an available agent', async () => {
-		enableMcp();
-		const wrapper = await renderComponent(createAgent({ availableInMCP: true }));
-
-		expect(wrapper.find('[data-action="toggleMCPAccess"]').text()).toBe(
-			'agents.list.actions.disableMCPAccess',
-		);
-	});
-
-	it('shows the MCP indicator only when the agent is not archived', async () => {
-		enableMcp();
-		const available = await renderComponent(createAgent({ availableInMCP: true }));
-		expect(available.find('[data-test-id="agent-card-mcp"]').exists()).toBe(true);
-
-		const archived = await renderComponent(createAgent({ availableInMCP: true, isArchived: true }));
-		expect(archived.find('[data-test-id="agent-card-mcp"]').exists()).toBe(false);
-	});
-
-	it('hides the MCP action without agent update permission', async () => {
-		enableMcp();
-		agentPermissionsMock.canUpdate.value = false;
-		const wrapper = await renderComponent();
+		const wrapper = await renderComponent(createAgent({ availableInMCP }));
 
 		expect(wrapper.find('[data-action="toggleMCPAccess"]').exists()).toBe(false);
-	});
-
-	it('toggles agent MCP access via the store and tracks the enablement', async () => {
-		enableMcp();
-		const wrapper = await renderComponent(createAgent({ availableInMCP: false }));
-
-		await wrapper.find('[data-action="toggleMCPAccess"]').trigger('click');
-
-		expect(mcpStoreMock.toggleAgentMcpAccess).toHaveBeenCalledWith('agent-1', true);
-		expect(trackMcpAccessEnabledForAgentMock).toHaveBeenCalledWith('agent-1');
-	});
-
-	it('uses refreshed MCP availability after an optimistic toggle', async () => {
-		enableMcp();
-		const wrapper = await renderComponent(createAgent({ availableInMCP: true }));
-
-		await wrapper.find('[data-action="toggleMCPAccess"]').trigger('click');
-		expect(wrapper.find('[data-action="toggleMCPAccess"]').text()).toBe(
-			'agents.list.actions.enableMCPAccess',
-		);
-
-		await wrapper.setProps({ agent: createAgent({ availableInMCP: true }) });
-
-		expect(wrapper.find('[data-action="toggleMCPAccess"]').text()).toBe(
-			'agents.list.actions.disableMCPAccess',
-		);
+		expect(wrapper.find('[data-test-id="agent-card-mcp"]').exists()).toBe(false);
 	});
 
 	describe('talk to your agent (n8n Chat variant C)', () => {

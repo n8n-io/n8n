@@ -19,13 +19,13 @@ test.describe(
 		test('should challenge a request with no credential', async ({ caller }) => {
 			const { resource } = await waitForResourceMetadata(caller, 'mcp-server/http');
 
-			const response = await caller.mcp.internalMcpInitialize();
+			const response = await caller.mcp.internalMcpDiscover();
 
 			expectNoCredentialChallenge(response, resource);
 		});
 
 		for (const kind of SOURCE_KINDS) {
-			test(`should initialize and list tools with a token from ${kind}`, async ({
+			test(`should discover the server and list tools with a token from ${kind}`, async ({
 				api,
 				memberApi,
 				caller,
@@ -49,16 +49,17 @@ test.describe(
 				expect(metadata.authorization_servers).toContain(source.issuer);
 				const token = await source.bearerFor(metadata.resource);
 
-				const initialized = await caller.mcp.internalMcpInitialize(token);
-				expect(initialized.status()).toBe(200);
-				const { result } = await caller.mcp.parseResponseEnvelope(initialized);
-				expect(result).toMatchObject({ serverInfo: { name: 'n8n MCP Server' } });
+				const discovery = await caller.mcp.internalMcpDiscover(token);
+				expect(discovery.status()).toBe(200);
+				expect(await caller.mcp.parseResponse(discovery)).toMatchObject({
+					_meta: { 'io.modelcontextprotocol/serverInfo': { name: 'n8n' } },
+				});
 
 				const tools = await caller.mcp.internalMcpListTools(token);
-				expect(tools.map(({ name }) => name)).toContain('search_workflows');
+				expect(tools.map(({ name }) => name)).toContain('get_workflows');
 
 				// The token resolved to the member: their workflow is found, the owner's private one is not.
-				const found = await caller.mcp.internalMcpSearchWorkflows(token, { query: runId });
+				const found = await caller.mcp.internalMcpGetWorkflows(token, { name: runId });
 				const ids = found.data.map(({ id }) => id);
 				expect(ids).toContain(memberWorkflow.id);
 				expect(ids).not.toContain(ownerWorkflow.id);

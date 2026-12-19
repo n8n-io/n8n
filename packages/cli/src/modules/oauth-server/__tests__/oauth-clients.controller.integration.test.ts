@@ -40,7 +40,7 @@ describe('GET /rest/mcp/oauth-clients', () => {
 		expect(response.statusCode).toBe(200);
 		expect(response.body.data.scopeTools).toEqual(
 			expect.objectContaining({
-				'workflow:read': expect.arrayContaining(['search_workflows']),
+				'instance:workflow:read': expect.arrayContaining(['get_workflow']),
 			}),
 		);
 	});

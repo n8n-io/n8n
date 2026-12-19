@@ -5465,9 +5465,6 @@ importers:
       '@n8n/leases':
         specifier: workspace:*
         version: link:../@n8n/leases
-      '@n8n/mcp-apps':
-        specifier: workspace:*
-        version: link:../@n8n/mcp-apps
       '@n8n/mcp-browser':
         specifier: workspace:*
         version: link:../@n8n/mcp-browser
@@ -9575,15 +9572,9 @@ importers:
       '@n8n/telemetry':
         specifier: workspace:*
         version: link:../../../@n8n/telemetry
-      '@n8n/utils':
-        specifier: workspace:*
-        version: link:../../../@n8n/utils
       lodash:
         specifier: 4.18.1
         version: 4.18.1(patch_hash=e223d65bf347470fa0c05daa1452b305f500486ec18e73333415a26152d74322)
-      n8n-workflow:
-        specifier: workspace:*
-        version: link:../../../workflow
       pinia:
         specifier: catalog:frontend
         version: 2.2.4(typescript@6.0.2)(vue@3.5.47(typescript@6.0.2))

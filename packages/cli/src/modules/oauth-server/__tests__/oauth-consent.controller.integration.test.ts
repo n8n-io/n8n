@@ -15,7 +15,10 @@ import { sessionCookieFor, TEST_FLOW_ID } from './oauth-flow-test-utils';
 
 // This suite starts backend modules and a database. The integration runner reuses
 // the migrated SQLite template in CI.
-const testServer = setupTestServer({ endpointGroups: ['mcp'], modules: ['oauth-server', 'mcp'] });
+const testServer = setupTestServer({
+	endpointGroups: ['mcp'],
+	modules: ['inbound-auth-core', 'oauth-server', 'mcp'],
+});
 
 let owner: User;
 let member: User;
@@ -37,16 +40,6 @@ beforeAll(async () => {
 	oauthClientRepository = Container.get(DataSource).getRepository(OAuthClient);
 	supportedScopes = Container.get(ProtectedResourceRegistry).getDefaultResource()?.scopes ?? [];
 });
-
-/**
- * Advertised scopes minus the ones this instance cannot actually grant.
- * `communityPackage:install` is advertised in discovery (which is
- * unauthenticated and describes what the resource supports) but withheld at
- * consent here, because the community-packages module is inactive in the test
- * instance so `install_community_node` would never register.
- */
-const grantable = (scopes: string[]) =>
-	scopes.filter((scope) => scope !== 'communityPackage:install');
 
 afterEach(async () => {
 	await testDb.truncate(['OAuthClient', 'AuthorizationCode', 'UserConsent']);
@@ -81,9 +74,9 @@ describe('GET /rest/consent/details', () => {
 			clientName: 'Test OAuth Client',
 			clientId: 'test-client-id',
 			redirectUri: 'https://example.com/callback',
-			scopes: grantable(supportedScopes),
+			scopes: supportedScopes,
 			scopeTools: expect.objectContaining({
-				'workflow:read': expect.arrayContaining(['search_workflows']),
+				'instance:workflow:read': expect.arrayContaining(['get_workflow']),
 			}),
 			isFirstParty: false,
 		});
@@ -296,7 +289,7 @@ describe('POST /rest/consent/approve', () => {
 			.authAgentFor(owner)
 			.post('/consent/approve')
 			.set('Cookie', sessionCookieFor(TEST_FLOW_ID, sessionToken))
-			.send({ approved: true, scopes: ['workflow:read'], flow: TEST_FLOW_ID });
+			.send({ approved: true, scopes: ['instance:workflow:read'], flow: TEST_FLOW_ID });
 
 		expect(response.statusCode).toBe(200);
 		expect(response.body.data).toEqual({
@@ -318,7 +311,11 @@ describe('POST /rest/consent/approve', () => {
 			.authAgentFor(owner)
 			.post('/consent/approve')
 			.set('Cookie', sessionCookieFor(TEST_FLOW_ID, sessionToken))
-			.send({ approved: true, scopes: ['workflow:read', 'workflow:read'], flow: TEST_FLOW_ID });
+			.send({
+				approved: true,
+				scopes: ['instance:workflow:read', 'instance:workflow:read'],
+				flow: TEST_FLOW_ID,
+			});
 
 		expect(response.statusCode).toBe(400);
 	});
@@ -350,7 +347,7 @@ describe('POST /rest/consent/approve', () => {
 			.authAgentFor(owner)
 			.post('/consent/approve')
 			.set('Cookie', sessionCookieFor(TEST_FLOW_ID, sessionToken))
-			.send({ approved: true, scopes: ['workflow:read'], flow: TEST_FLOW_ID });
+			.send({ approved: true, scopes: ['instance:workflow:read'], flow: TEST_FLOW_ID });
 
 		expect(response.statusCode).toBe(200);
 
@@ -394,7 +391,7 @@ describe('POST /rest/consent/approve', () => {
 		const response = await testServer
 			.authAgentFor(owner)
 			.post('/consent/approve')
-			.send({ approved: true, scopes: ['workflow:read'], flow: TEST_FLOW_ID });
+			.send({ approved: true, scopes: ['instance:workflow:read'], flow: TEST_FLOW_ID });
 
 		expect(response.statusCode).toBeGreaterThanOrEqual(400);
 		expect(response.body).toEqual({
@@ -408,7 +405,7 @@ describe('POST /rest/consent/approve', () => {
 			.authAgentFor(owner)
 			.post('/consent/approve')
 			.set('Cookie', sessionCookieFor(TEST_FLOW_ID, 'invalid-token'))
-			.send({ approved: true, scopes: ['workflow:read'], flow: TEST_FLOW_ID });
+			.send({ approved: true, scopes: ['instance:workflow:read'], flow: TEST_FLOW_ID });
 
 		expect(response.statusCode).toBeGreaterThanOrEqual(400);
 		expect(response.body.status).toBe('error');
@@ -419,7 +416,7 @@ describe('POST /rest/consent/approve', () => {
 			.authAgentFor(owner)
 			.post('/consent/approve')
 			.set('Cookie', sessionCookieFor(TEST_FLOW_ID, 'invalid-token'))
-			.send({ approved: true, scopes: ['workflow:read'], flow: TEST_FLOW_ID });
+			.send({ approved: true, scopes: ['instance:workflow:read'], flow: TEST_FLOW_ID });
 
 		const setCookieHeader = response.headers['set-cookie'];
 		expect(setCookieHeader).toBeDefined();
@@ -431,7 +428,7 @@ describe('POST /rest/consent/approve', () => {
 		const response = await testServer.authlessAgent
 			.post('/consent/approve')
 			.set('Cookie', sessionCookieFor(TEST_FLOW_ID, sessionToken))
-			.send({ approved: true, scopes: ['workflow:read'], flow: TEST_FLOW_ID });
+			.send({ approved: true, scopes: ['instance:workflow:read'], flow: TEST_FLOW_ID });
 
 		expect(response.statusCode).toBe(401);
 	});
@@ -441,7 +438,7 @@ describe('POST /rest/consent/approve', () => {
 			.authAgentFor(owner)
 			.post('/consent/approve')
 			.set('Cookie', sessionCookieFor(TEST_FLOW_ID, sessionToken))
-			.send({ approved: true, scopes: ['workflow:read'], flow: TEST_FLOW_ID });
+			.send({ approved: true, scopes: ['instance:workflow:read'], flow: TEST_FLOW_ID });
 
 		expect(response.statusCode).toBe(200);
 
@@ -484,7 +481,7 @@ describe('POST /rest/consent/approve', () => {
 			.authAgentFor(owner)
 			.post('/consent/approve')
 			.set('Cookie', sessionCookieFor(TEST_FLOW_ID, sessionToken))
-			.send({ approved: true, scopes: ['workflow:read'], flow: TEST_FLOW_ID });
+			.send({ approved: true, scopes: ['instance:workflow:read'], flow: TEST_FLOW_ID });
 
 		expect(ownerResponse.statusCode).toBe(200);
 		expect(ownerResponse.body.data.redirectUrl).toContain('code=');
@@ -538,7 +535,7 @@ describe('Consent Flow - End-to-End', () => {
 			.authAgentFor(owner)
 			.post('/consent/approve')
 			.set('Cookie', sessionCookieFor(TEST_FLOW_ID, sessionToken))
-			.send({ approved: true, scopes: ['workflow:read'], flow: TEST_FLOW_ID });
+			.send({ approved: true, scopes: ['instance:workflow:read'], flow: TEST_FLOW_ID });
 
 		expect(approvalResponse.statusCode).toBe(200);
 		expect(approvalResponse.body.data.status).toBe('success');

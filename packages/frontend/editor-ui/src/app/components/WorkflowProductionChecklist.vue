@@ -181,58 +181,22 @@ const availableActions = computed(() => {
 		});
 	}
 
-	// MCP access action
-	const mcpAction = getMcpAction();
-	if (mcpAction) {
-		actions.push(mcpAction);
+	if (
+		isMcpModuleEnabled.value &&
+		!isMcpAccessEnabled.value &&
+		canToggleInstanceMCPAccess.value &&
+		!suggestedActionSettings['instance-mcp-access']?.ignored
+	) {
+		actions.push({
+			id: 'instance-mcp-access',
+			title: i18n.baseText('mcp.productionChecklist.title'),
+			description: i18n.baseText('mcp.productionChecklist.instance.description'),
+			moreInfoLink: MCP_DOCS_PAGE_URL,
+			completed: false,
+		});
 	}
 
 	return actions;
-
-	function getMcpAction(): {
-		id: ActionType;
-		title: string;
-		description: string;
-		moreInfoLink: string;
-		completed: boolean;
-	} | null {
-		if (!isMcpModuleEnabled.value) return null;
-
-		const baseAction = {
-			title: i18n.baseText('mcp.productionChecklist.title'),
-			moreInfoLink: MCP_DOCS_PAGE_URL,
-		};
-
-		// Instance-level MCP access is disabled - show action to enable it
-		if (!isMcpAccessEnabled.value) {
-			// Only show to admins if not ignored
-			if (
-				!canToggleInstanceMCPAccess.value ||
-				suggestedActionSettings['instance-mcp-access']?.ignored
-			) {
-				return null;
-			}
-
-			return {
-				...baseAction,
-				id: 'instance-mcp-access',
-				description: i18n.baseText('mcp.productionChecklist.instance.description'),
-				completed: false,
-			};
-		}
-
-		// Workflow-level MCP access (instance-level is enabled)
-		if (suggestedActionSettings['workflow-mcp-access']?.ignored) {
-			return null;
-		}
-
-		return {
-			...baseAction,
-			id: 'workflow-mcp-access',
-			description: i18n.baseText('mcp.productionChecklist.workflow.description'),
-			completed: workflowDocumentStore?.value?.settings?.availableInMCP ?? false,
-		};
-	}
 });
 
 async function loadWorkflowSettings() {
@@ -254,7 +218,6 @@ async function handleActionClick(actionId: string) {
 			break;
 		case 'errorWorkflow':
 		case 'timeSaved':
-		case 'workflow-mcp-access':
 			// Open workflow settings modal
 			uiStore.openModal(WORKFLOW_SETTINGS_MODAL_KEY);
 			break;

@@ -9,7 +9,7 @@ import {
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
-import { FOLDER_LIST_ITEM_ACTIONS, MCP_ACCESS_ACTIONS } from '../folders.constants';
+import { FOLDER_LIST_ITEM_ACTIONS } from '../folders.constants';
 
 export type FolderCardAction = {
 	value: string;
@@ -27,39 +27,14 @@ const props = withDefaults(
 	defineProps<{
 		folder: { id: string; name: string };
 		actions?: FolderCardAction[];
-		showMcpAccessActions?: boolean;
 	}>(),
-	{ actions: () => [], showMcpAccessActions: false },
+	{ actions: () => [] },
 );
 
 const emit = defineEmits<{ action: [action: string] }>();
 const i18n = useI18n();
 const favoritesStore = useFavoritesStore();
 const dropdownId = `folder-card-actions-dropdown-${getCurrentInstance()?.uid ?? 0}`;
-
-const mcpAccessAction = computed<FolderCardAction>(() => ({
-	label: i18n.baseText('resourceActions.mcpAccess.manage'),
-	value: MCP_ACCESS_ACTIONS.MANAGE,
-	disabled: false,
-	children: [
-		{
-			label: i18n.baseText('resourceActions.mcpAccess.enable'),
-			value: MCP_ACCESS_ACTIONS.ENABLE,
-			disabled: false,
-			tooltip: i18n.baseText('resourceActions.mcpAccess.enable.tooltip', {
-				interpolate: { scopeName: props.folder.name },
-			}),
-		},
-		{
-			label: i18n.baseText('resourceActions.mcpAccess.disable'),
-			value: MCP_ACCESS_ACTIONS.DISABLE,
-			disabled: false,
-			tooltip: i18n.baseText('resourceActions.mcpAccess.disable.tooltip', {
-				interpolate: { scopeName: props.folder.name },
-			}),
-		},
-	],
-}));
 
 const allActions = computed<FolderCardAction[]>(() => {
 	const favoriteAction: FolderCardAction = {
@@ -76,7 +51,7 @@ const allActions = computed<FolderCardAction[]>(() => {
 
 	actions.splice(renameIndex === -1 ? actions.length : renameIndex, 0, favoriteAction);
 
-	return props.showMcpAccessActions ? [...actions, mcpAccessAction.value] : actions;
+	return actions;
 });
 
 function toMenuItem(action: FolderCardAction): DropdownMenuItemProps<string, MenuItemData> {

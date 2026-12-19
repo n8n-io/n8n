@@ -8,6 +8,8 @@ export { AppGrantRevocation, registerAppGrantRevocation } from './auth/app-grant
 export { AppVersionService } from './versions/app-version.service';
 export { AppBuildService } from './build/app-build.service';
 export { AppChangeService } from './versions/app-change.service';
+export { AppPublicationService } from './publication/app-publication.service';
+export { createAppScaffold } from './scaffold/app-scaffold';
 export { AppSourceArchiveService } from './versions/app-source-archive.service';
 export { AppSandboxSettings, type AppSandboxResolveOptions } from './build/app-sandbox-settings';
 export {

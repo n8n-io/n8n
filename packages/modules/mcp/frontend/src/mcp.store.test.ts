@@ -1,18 +1,14 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
-import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 
 import * as mcpApi from './mcp.api';
 import { useMCPStore } from './mcp.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { createOAuthClient, createWorkflow } from './mcp.test.utils';
+import { createOAuthClient } from './mcp.test.utils';
 
 vi.mock('@n8n/stores/useRootStore', () => ({
 	useRootStore: () => ({ restApiContext: {} }),
 }));
-
-// There is no shell in a module test, so stub the capability the store calls.
-const syncWorkflowMcpAccess = vi.fn<(workflowIds: string[], availableInMCP: boolean) => void>();
 
 describe('mcp.store', () => {
 	let store: ReturnType<typeof useMCPStore>;
@@ -21,103 +17,6 @@ describe('mcp.store', () => {
 		vi.clearAllMocks();
 		setActivePinia(createPinia());
 		store = useMCPStore();
-		capabilityRegistry.provide(capabilities.workflowMcpAccessSync, syncWorkflowMcpAccess);
-	});
-
-	afterEach(() => {
-		capabilityRegistry.clear();
-	});
-
-	describe('fetchWorkflowsAvailableForMCP', () => {
-		it('returns paginated workflows and total count', async () => {
-			const workflow = createWorkflow({ id: 'wf-1' });
-			const fetchSpy = vi.spyOn(mcpApi, 'fetchMcpExposedWorkflows').mockResolvedValue({
-				data: [workflow],
-				count: 11,
-			});
-
-			await expect(store.fetchWorkflowsAvailableForMCP(2, 25)).resolves.toEqual({
-				data: [workflow],
-				count: 11,
-			});
-			expect(fetchSpy).toHaveBeenCalledWith({}, { skip: 25, take: 25 });
-		});
-	});
-
-	describe('fetchAgentsAvailableForMCP', () => {
-		it('fetches exposed agents through the permission-aware MCP endpoint', async () => {
-			const fetchSpy = vi.spyOn(mcpApi, 'fetchMcpAgents').mockResolvedValue({
-				data: [],
-				count: 11,
-			});
-
-			await expect(store.fetchAgentsAvailableForMCP(2, 25)).resolves.toEqual({
-				data: [],
-				count: 11,
-			});
-			expect(fetchSpy).toHaveBeenCalledWith(
-				{},
-				{
-					offset: 25,
-					limit: 25,
-					availableInMCP: true,
-				},
-			);
-		});
-
-		it('keeps the eligible-agent query on the default availability filter', async () => {
-			const fetchSpy = vi.spyOn(mcpApi, 'fetchMcpAgents').mockResolvedValue({
-				data: [],
-				count: 0,
-			});
-
-			await store.getMcpEligibleAgents({ limit: 10, query: 'sales' });
-
-			expect(fetchSpy).toHaveBeenCalledWith({}, { limit: 10, query: 'sales' });
-		});
-	});
-
-	describe('toggleWorkflowMcpAccess', () => {
-		it('syncs the confirmed workflow into the shell stores', async () => {
-			vi.spyOn(mcpApi, 'toggleWorkflowsMcpAccessApi').mockResolvedValue({
-				updatedCount: 1,
-				updatedIds: ['wf-1'],
-				unchangedCount: 0,
-				unchangedIds: [],
-				skippedCount: 0,
-				failedCount: 0,
-			});
-
-			await store.toggleWorkflowMcpAccess('wf-1', true);
-
-			expect(syncWorkflowMcpAccess).toHaveBeenCalledWith(['wf-1'], true);
-		});
-
-		it('throws when the backend silently skipped the workflow', async () => {
-			vi.spyOn(mcpApi, 'toggleWorkflowsMcpAccessApi').mockResolvedValue({
-				updatedCount: 0,
-				updatedIds: [],
-				unchangedCount: 0,
-				unchangedIds: [],
-				skippedCount: 1,
-				failedCount: 0,
-			});
-
-			await expect(store.toggleWorkflowMcpAccess('wf-1', true)).rejects.toThrow(
-				/could not be updated/i,
-			);
-
-			// Local state must remain untouched when the backend rejected the change.
-			expect(syncWorkflowMcpAccess).not.toHaveBeenCalled();
-		});
-
-		it('propagates network errors without patching local state', async () => {
-			vi.spyOn(mcpApi, 'toggleWorkflowsMcpAccessApi').mockRejectedValue(new Error('network'));
-
-			await expect(store.toggleWorkflowMcpAccess('wf-1', true)).rejects.toThrow('network');
-
-			expect(syncWorkflowMcpAccess).not.toHaveBeenCalled();
-		});
 	});
 
 	describe('fetchOAuthClientsPreview', () => {
@@ -441,160 +340,35 @@ describe('mcp.store', () => {
 		});
 	});
 
-	describe('toggleWorkflowsMcpAccess (bulk)', () => {
-		it('syncs only the workflows the backend confirmed', async () => {
-			vi.spyOn(mcpApi, 'toggleWorkflowsMcpAccessApi').mockResolvedValue({
-				updatedCount: 1,
-				updatedIds: ['wf-1'],
-				unchangedCount: 1,
-				unchangedIds: ['wf-2'],
-				skippedCount: 1,
-				failedCount: 0,
-			});
-
-			const response = await store.toggleWorkflowsMcpAccess(
-				{ workflowIds: ['wf-1', 'wf-2', 'wf-3'] },
-				true,
-			);
-
-			expect(response.updatedIds).toEqual(['wf-1']);
-			expect(response.unchangedIds).toEqual(['wf-2']);
-			// The skipped workflow is left out of the sync.
-			expect(syncWorkflowMcpAccess).toHaveBeenCalledWith(['wf-1', 'wf-2'], true);
-		});
-
-		it('does not throw when none of the targeted workflows were updated', async () => {
-			vi.spyOn(mcpApi, 'toggleWorkflowsMcpAccessApi').mockResolvedValue({
-				updatedCount: 0,
-				updatedIds: [],
-				unchangedCount: 2,
-				unchangedIds: ['wf-1', 'wf-2'],
-				skippedCount: 0,
-				failedCount: 0,
-			});
-
-			await expect(
-				store.toggleWorkflowsMcpAccess({ workflowIds: ['wf-1', 'wf-2'] }, true),
-			).resolves.toEqual({
-				updatedCount: 0,
-				updatedIds: [],
-				unchangedCount: 2,
-				unchangedIds: ['wf-1', 'wf-2'],
-				skippedCount: 0,
-				failedCount: 0,
-			});
-		});
-
-		it('forwards projectId scope to the API', async () => {
-			// Project-scoped responses from the backend omit `updatedIds`.
-			const spy = vi.spyOn(mcpApi, 'toggleWorkflowsMcpAccessApi').mockResolvedValue({
-				updatedCount: 0,
-				unchangedCount: 0,
-				skippedCount: 0,
-				failedCount: 0,
-			});
-
-			await store.toggleWorkflowsMcpAccess({ projectId: 'project-1' }, false);
-
-			expect(spy).toHaveBeenCalledWith({}, { projectId: 'project-1' }, false);
-		});
-
-		it('forwards folderId scope to the API', async () => {
-			// Folder-scoped responses from the backend omit `updatedIds`.
-			const spy = vi.spyOn(mcpApi, 'toggleWorkflowsMcpAccessApi').mockResolvedValue({
-				updatedCount: 0,
-				unchangedCount: 0,
-				skippedCount: 0,
-				failedCount: 0,
-			});
-
-			await store.toggleWorkflowsMcpAccess({ folderId: 'folder-1' }, true);
-
-			expect(spy).toHaveBeenCalledWith({}, { folderId: 'folder-1' }, true);
-		});
-
-		it('does not sync when the response omits updatedIds (scope mode)', async () => {
-			vi.spyOn(mcpApi, 'toggleWorkflowsMcpAccessApi').mockResolvedValue({
-				updatedCount: 5,
-				unchangedCount: 0,
-				skippedCount: 0,
-				failedCount: 0,
-			});
-
-			await expect(
-				store.toggleWorkflowsMcpAccess({ projectId: 'project-1' }, true),
-			).resolves.toEqual({ updatedCount: 5, unchangedCount: 0, skippedCount: 0, failedCount: 0 });
-
-			expect(syncWorkflowMcpAccess).not.toHaveBeenCalled();
-		});
-
-		it('surfaces partial failures from the backend via failedCount', async () => {
-			vi.spyOn(mcpApi, 'toggleWorkflowsMcpAccessApi').mockResolvedValue({
-				updatedCount: 500,
-				unchangedCount: 0,
-				skippedCount: 0,
-				failedCount: 100,
-			});
-
-			await expect(
-				store.toggleWorkflowsMcpAccess({ projectId: 'big-project' }, true),
-			).resolves.toEqual({
-				updatedCount: 500,
-				unchangedCount: 0,
-				skippedCount: 0,
-				failedCount: 100,
-			});
-		});
-	});
-
 	describe('setMcpAccessEnabled', () => {
-		it.each([
-			{
-				desc: 'syncs both values from the response when enabling (auto-expose surfaced)',
-				response: {
-					mcpAccessEnabled: true,
-					autoExposeNewWorkflows: true,
-					preferencesEnabled: true,
-					skillsEnabled: false,
-				},
-			},
-			{
-				desc: 'syncs both values from the response when disabling (auto-expose gated to false)',
-				response: {
-					mcpAccessEnabled: false,
-					autoExposeNewWorkflows: false,
-					preferencesEnabled: true,
-					skillsEnabled: false,
-				},
-			},
-		])('$desc', async ({ response }) => {
+		it.each([true, false])('syncs settings after setting MCP access to %s', async (enabled) => {
+			const response = {
+				mcpAccessEnabled: enabled,
+				autoExposeNewWorkflows: false,
+				preferencesEnabled: true,
+				skillsEnabled: false,
+			};
 			const updateSpy = vi.spyOn(mcpApi, 'updateMcpSettings').mockResolvedValue(response);
 			const settingsStore = useSettingsStore();
 			const getModuleSettings = vi.spyOn(settingsStore, 'getModuleSettings').mockResolvedValue();
 			settingsStore.moduleSettings.mcp = {
-				mcpAccessEnabled: !response.mcpAccessEnabled,
+				mcpAccessEnabled: !enabled,
 				mcpManagedByEnv: false,
-				autoExposeNewWorkflows: !response.autoExposeNewWorkflows,
-				preferencesEnabled: true,
-				skillsEnabled: false,
+				autoExposeNewWorkflows: false,
+				preferencesEnabled: false,
+				skillsEnabled: true,
 				serverUrl: 'https://example.com/mcp',
 			};
 
-			const result = await useMCPStore().setMcpAccessEnabled(response.mcpAccessEnabled);
+			const result = await store.setMcpAccessEnabled(enabled);
 
-			expect(updateSpy).toHaveBeenCalledWith(expect.anything(), {
-				mcpAccessEnabled: response.mcpAccessEnabled,
-			});
-			expect(result).toBe(response.mcpAccessEnabled);
+			expect(updateSpy).toHaveBeenCalledWith(expect.anything(), { mcpAccessEnabled: enabled });
+			expect(result).toBe(enabled);
 			expect(settingsStore.moduleSettings.mcp).toEqual({
-				mcpAccessEnabled: response.mcpAccessEnabled,
+				...response,
 				mcpManagedByEnv: false,
-				autoExposeNewWorkflows: response.autoExposeNewWorkflows,
-				preferencesEnabled: true,
-				skillsEnabled: false,
 				serverUrl: 'https://example.com/mcp',
 			});
-			// The response carries both values, so no follow-up module-settings fetch.
 			expect(getModuleSettings).not.toHaveBeenCalled();
 		});
 
@@ -618,34 +392,6 @@ describe('mcp.store', () => {
 				preferencesEnabled: true,
 				skillsEnabled: false,
 			});
-		});
-	});
-
-	describe('autoExposeNewWorkflows', () => {
-		it('patches only autoExposeNewWorkflows and syncs both values from the response', async () => {
-			const updateSpy = vi.spyOn(mcpApi, 'updateMcpSettings').mockResolvedValue({
-				mcpAccessEnabled: true,
-				autoExposeNewWorkflows: true,
-				preferencesEnabled: true,
-				skillsEnabled: false,
-			});
-			const settingsStore = useSettingsStore();
-			settingsStore.moduleSettings.mcp = {
-				mcpAccessEnabled: true,
-				mcpManagedByEnv: false,
-				autoExposeNewWorkflows: false,
-				preferencesEnabled: true,
-				skillsEnabled: false,
-			};
-
-			const result = await useMCPStore().setAutoExposeNewWorkflows(true);
-
-			expect(updateSpy).toHaveBeenCalledWith(expect.anything(), {
-				autoExposeNewWorkflows: true,
-			});
-			expect(result).toBe(true);
-			expect(settingsStore.moduleSettings.mcp?.autoExposeNewWorkflows).toBe(true);
-			expect(settingsStore.moduleSettings.mcp?.mcpAccessEnabled).toBe(true);
 		});
 	});
 

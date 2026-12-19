@@ -15,6 +15,7 @@ describe('public API', () => {
 			'CustomMcpServersGate',
 			'McpServerAdapters',
 			'McpServerFilePort',
+			'McpServerHistoryService',
 			'McpServerToolsService',
 			'McpServersConfig',
 			'McpServersService',

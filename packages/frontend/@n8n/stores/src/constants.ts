@@ -57,7 +57,6 @@ export const STORES = {
 	CHAT_HUB_PANEL: 'chatHubPanel',
 	EXPERIMENT_CREDENTIALS_APP_SELECTION: 'credentialsAppSelection',
 	EXPERIMENT_SURFACE_MCP_TO_NEW_CLOUD_USERS: 'surfaceMcpToNewCloudUsers',
-	EXPERIMENT_EXPOSE_ALL_WORKFLOWS_TO_MCP: 'exposeAllWorkflowsToMcp',
 	EXPERIMENT_MCP_PREFERENCES_ENTRY_POINTS: 'mcpPreferencesEntryPoints',
 	// Experiment cleanup (158_build_manually_by_default)
 	EXPERIMENT_BUILD_MANUALLY_BY_DEFAULT: 'buildManuallyByDefault',

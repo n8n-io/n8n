@@ -23,7 +23,6 @@ import {
 	N8nSettingsRowConfigure,
 	N8nSettingsRowGroup,
 	N8nSettingsSection,
-	N8nSwitch,
 } from '@n8n/design-system';
 
 import { useDocumentTitle } from '@n8n/composables/useDocumentTitle';
@@ -39,13 +38,7 @@ import OAuthClientDetailsModal from './components/OAuthClientDetailsModal.vue';
 import RevokeOAuthClientConfirmModal from './components/RevokeOAuthClientConfirmModal.vue';
 import { useMcp } from './composables/useMcp';
 import { useOAuthClientRevoke } from './composables/useOAuthClientRevoke';
-import {
-	MCP_AGENTS_VIEW,
-	MCP_CLIENTS_VIEW,
-	MCP_DOCS_PAGE_URL,
-	MCP_WORKFLOWS_VIEW,
-	UNKNOWN_COUNT_VALUE,
-} from './mcp.constants';
+import { MCP_CLIENTS_VIEW, MCP_DOCS_PAGE_URL, UNKNOWN_COUNT_VALUE } from './mcp.constants';
 import { useMCPStore } from './mcp.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRBACStore } from '@n8n/stores/rbac.store';
@@ -66,10 +59,8 @@ const router = useRouter();
 const mcpStore = useMCPStore();
 const settingsStore = useSettingsStore();
 const rbacStore = useRBACStore();
-const exposeAllOffer = capabilityRegistry.tryUse(capabilities.mcpExposeAllOffer);
-const isExposeAllOfferEnabled = computed(() => exposeAllOffer?.isEnabled() ?? false);
-
-const agentsEnabled = computed(() => settingsStore.isAgentsEnabled);
+const canUseOAuth = computed(() => rbacStore.hasScope('mcp:oauth'));
+const canConnect = computed(() => canUseOAuth.value || rbacStore.hasScope('mcpApiKey:create'));
 
 const mcpStatusLoading = ref(false);
 const showDisableDialog = ref(false);
@@ -78,8 +69,6 @@ const isLoadingClients = ref(true);
 const canManageMcpInstance = computed(() => rbacStore.hasScope('mcp:manage'));
 const canToggleMCP = computed(() => canManageMcpInstance.value && !mcpStore.mcpManagedByEnv);
 
-const exposedWorkflowsCount = ref<number | null>(null);
-const autoExposeSaving = ref(false);
 const showCallbackUrlsDialog = ref(false);
 const savingCallbackUrls = ref(false);
 
@@ -171,22 +160,6 @@ const onTogglePreferences = async (enabled: boolean) => {
 	}
 };
 
-const onAutoExposeSwitchUpdate = (value: string | number | boolean) => {
-	void onToggleAutoExpose(value === true);
-};
-
-const onToggleAutoExpose = async (value: boolean) => {
-	autoExposeSaving.value = true;
-	try {
-		const updated = await mcpStore.setAutoExposeNewWorkflows(value);
-		mcp.trackAutoExposeToggled({ enabled: updated, source: 'settings' });
-	} catch (error) {
-		toast.showError(error, i18n.baseText('settings.mcp.autoExpose.error.title'));
-	} finally {
-		autoExposeSaving.value = false;
-	}
-};
-
 const showInstanceCapacityNotice = computed(
 	() => canManageMcpInstance.value && mcpStore.instanceClientStats?.atCapacity === true,
 );
@@ -199,26 +172,6 @@ const instanceCapacityNoticeContent = computed(() => {
 	});
 });
 
-const workflowsExposedValue = computed(() =>
-	exposedWorkflowsCount.value === null
-		? UNKNOWN_COUNT_VALUE
-		: i18n.baseText('settings.mcp.workflowsExposed.count', {
-				adjustToNumber: exposedWorkflowsCount.value,
-				interpolate: { count: String(exposedWorkflowsCount.value) },
-			}),
-);
-
-const exposedAgentsCount = ref<number | null>(null);
-
-const agentsExposedValue = computed(() =>
-	exposedAgentsCount.value === null
-		? UNKNOWN_COUNT_VALUE
-		: i18n.baseText('settings.mcp.agentsExposed.count', {
-				adjustToNumber: exposedAgentsCount.value,
-				interpolate: { count: String(exposedAgentsCount.value) },
-			}),
-);
-
 const callbackUrlsValue = computed(() =>
 	mcpStore.allowedRedirectUris.length === 0
 		? i18n.baseText('settings.mcp.callbackUrls.value.all')
@@ -228,44 +181,12 @@ const callbackUrlsValue = computed(() =>
 			}),
 );
 
-const fetchExposedWorkflowsCount = async () => {
-	try {
-		const response = await mcpStore.fetchWorkflowsAvailableForMCP(1, 1);
-		exposedWorkflowsCount.value = response.count;
-	} catch (error) {
-		toast.showError(error, i18n.baseText('workflows.list.error.fetching'));
-	}
-};
-
-const fetchExposedAgentsCount = async () => {
-	if (!agentsEnabled.value) return;
-	try {
-		const response = await mcpStore.fetchAgentsAvailableForMCP(1, 1);
-		exposedAgentsCount.value = response.count;
-	} catch (error) {
-		toast.showError(error, i18n.baseText('settings.mcp.agents.list.error.fetching'));
-	}
-};
-
 const onToggleMCPAccess = async (enabled: boolean) => {
 	try {
 		mcpStatusLoading.value = true;
 		const updated = await mcpStore.setMcpAccessEnabled(enabled);
-		if (updated) {
-			await Promise.all([
-				fetchExposedWorkflowsCount(),
-				fetchExposedAgentsCount(),
-				fetchConnectedClientsPreview(),
-			]);
-		}
-		mcp.trackUserToggledMcpAccess(enabled);
-		if (enabled && updated) {
-			// Best-effort expose-all offer for enrolled users; enabling MCP no longer
-			// auto-opens the connect dialog (the user connects a client when ready).
-			void exposeAllOffer?.offer(async () => {
-				await Promise.all([fetchExposedWorkflowsCount(), fetchExposedAgentsCount()]);
-			});
-		}
+		if (updated) await loadConnectionSettings();
+		mcp.trackUserToggledMcpAccess(updated);
 	} catch (error) {
 		toast.showError(error, i18n.baseText('settings.mcp.toggle.error'));
 	} finally {
@@ -333,14 +254,6 @@ const openClientDetails = (client: OAuthClientResponseDto) => {
 const { revokeClient, revoking, isRevokingForOther, requestRevoke, cancelRevoke, confirmRevoke } =
 	useOAuthClientRevoke({ refreshList: false, onRevoked: fetchConnectedClientsPreview });
 
-const openWorkflowsView = () => {
-	void router.push({ name: MCP_WORKFLOWS_VIEW });
-};
-
-const openAgentsView = () => {
-	void router.push({ name: MCP_AGENTS_VIEW });
-};
-
 const loadRedirectUris = async () => {
 	try {
 		await mcpStore.fetchAllowedRedirectUris();
@@ -365,21 +278,19 @@ const onSaveCallbackUrls = async (uris: string[]) => {
 	}
 };
 
-onMounted(async () => {
-	documentTitle.set(i18n.baseText('settings.mcp'));
-	if (!mcpStore.mcpAccessEnabled) {
-		return;
-	}
-	const fetches: Array<Promise<unknown>> = [
-		fetchExposedWorkflowsCount(),
-		fetchExposedAgentsCount(),
-		fetchConnectedClientsPreview(),
-	];
+const loadConnectionSettings = async () => {
+	const fetches: Array<Promise<unknown>> = [];
+	if (canUseOAuth.value) fetches.push(fetchConnectedClientsPreview());
 	if (canManageMcpInstance.value) {
 		fetches.push(loadRedirectUris());
 		fetches.push(mcpStore.getInstanceClientStats());
 	}
 	await Promise.all(fetches);
+};
+
+onMounted(async () => {
+	documentTitle.set(i18n.baseText('settings.mcp'));
+	if (mcpStore.mcpAccessEnabled) await loadConnectionSettings();
 });
 
 // The preview is per-user data; don't let it outlive the page (a soft-redirect
@@ -401,6 +312,12 @@ onBeforeUnmount(() => {
 			:docs-url="MCP_DOCS_PAGE_URL"
 			:docs-label="i18n.baseText('settings.mcp.page.docsLabel')"
 			data-test-id="mcp-settings-header"
+		/>
+
+		<N8nNotice
+			theme="warning"
+			data-test-id="mcp-access-notice"
+			:content="i18n.baseText('settings.mcp.access.notice')"
 		/>
 
 		<MCPEmptyState
@@ -445,6 +362,7 @@ onBeforeUnmount(() => {
 					</N8nSettingsRow>
 					<!-- Experiment cleanup (123_surface_mcp_to_claude_trial_users): keep the row and button; use title/description fallbacks, unwrap connectHint, and remove the variant binding. -->
 					<N8nSettingsRow
+						v-if="canConnect"
 						:title="
 							discoveryOverrides?.clientTitle ?? i18n.baseText('settings.mcp.yourClient.title')
 						"
@@ -490,49 +408,11 @@ onBeforeUnmount(() => {
 				</N8nSettingsRowGroup>
 			</N8nSettingsSection>
 
-			<N8nSettingsSection :title="i18n.baseText('settings.mcp.access.title')">
+			<N8nSettingsSection
+				v-if="canManageMcpInstance"
+				:title="i18n.baseText('settings.mcp.access.title')"
+			>
 				<N8nSettingsRowGroup>
-					<N8nSettingsRow
-						:title="i18n.baseText('settings.mcp.workflowsExposed.title')"
-						:description="i18n.baseText('settings.mcp.workflowsExposed.description')"
-						clickable
-						data-test-id="mcp-workflows-exposed-row"
-						@click="openWorkflowsView"
-					>
-						<template #action>
-							<N8nSettingsRowConfigure :value="workflowsExposedValue" />
-						</template>
-					</N8nSettingsRow>
-					<N8nSettingsRow
-						v-if="canManageMcpInstance && isExposeAllOfferEnabled"
-						:title="i18n.baseText('settings.mcp.autoExpose.title')"
-						:description="i18n.baseText('settings.mcp.autoExpose.description')"
-					>
-						<template #action>
-							<N8nSwitch
-								data-test-id="mcp-auto-expose-toggle"
-								size="large"
-								:model-value="mcpStore.autoExposeNewWorkflows"
-								:disabled="mcpStore.mcpManagedByEnv || autoExposeSaving"
-								@update:model-value="onAutoExposeSwitchUpdate"
-							/>
-						</template>
-					</N8nSettingsRow>
-				</N8nSettingsRowGroup>
-				<N8nSettingsRowGroup v-if="agentsEnabled">
-					<N8nSettingsRow
-						:title="i18n.baseText('settings.mcp.agentsExposed.title')"
-						:description="i18n.baseText('settings.mcp.agentsExposed.description')"
-						clickable
-						data-test-id="mcp-agents-exposed-row"
-						@click="openAgentsView"
-					>
-						<template #action>
-							<N8nSettingsRowConfigure :value="agentsExposedValue" />
-						</template>
-					</N8nSettingsRow>
-				</N8nSettingsRowGroup>
-				<N8nSettingsRowGroup v-if="canManageMcpInstance">
 					<N8nSettingsRow
 						:title="i18n.baseText('settings.mcp.callbackUrls.title')"
 						:description="i18n.baseText('settings.mcp.callbackUrls.description')"
@@ -575,7 +455,10 @@ onBeforeUnmount(() => {
 				</N8nSettingsRowGroup>
 			</N8nSettingsSection>
 
-			<N8nSettingsSection :title="i18n.baseText('settings.mcp.connectedClients.title')">
+			<N8nSettingsSection
+				v-if="canUseOAuth"
+				:title="i18n.baseText('settings.mcp.connectedClients.title')"
+			>
 				<N8nSettingsRowGroup v-if="previewClients.length > 0" data-test-id="mcp-clients-preview">
 					<McpConnectedClientRow
 						v-for="client in previewClients"
@@ -635,7 +518,7 @@ onBeforeUnmount(() => {
 			</N8nDialogFooter>
 		</N8nDialog>
 
-		<McpConnectClientDialog />
+		<McpConnectClientDialog v-if="mcpStore.mcpAccessEnabled && canConnect" />
 
 		<OAuthClientDetailsModal
 			v-model:open="detailsOpen"

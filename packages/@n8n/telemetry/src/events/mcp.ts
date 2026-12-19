@@ -21,7 +21,85 @@ const nudgeSurface = z
 		'The action that opened the nudge: the Export JSON menu item, Import from file, Import from URL, copying nodes, or pasting workflow JSON onto the canvas',
 	);
 
+const requestClient = {
+	user_id: z.string(),
+	client_brand: clientBrand,
+	client_type: clientType,
+	protocol_version: z.string().optional().describe('Protocol version declared on this request'),
+	client_capabilities: z
+		.string()
+		.optional()
+		.describe('JSON array of known capability labels. Absent if not reported'),
+	conversation_key: z
+		.string()
+		.optional()
+		.describe('Scoped hash of an optional client conversation UUID. Not an MCP session ID'),
+};
+
+const caller = {
+	...requestClient,
+	user_kind: z.string().describe('Person or service account'),
+	auth_type: z
+		.enum(['api_key', 'oauth'])
+		.optional()
+		.describe('Authentication method for this request'),
+};
+
 export const MCP_TELEMETRY = defineTelemetryEvents({
+	USER_CONNECTED_TO_MCP_SERVER: {
+		name: 'User connected to MCP server',
+		description:
+			'An authenticated instance MCP client attempted initialize or server/discover. A client can repeat the handshake.',
+		properties: z.object({
+			...caller,
+			mcp_connection_status: z
+				.enum(['success', 'error'])
+				.describe('Transport outcome of the handshake'),
+			http_status: z.number().int().optional().describe('HTTP status for a failed handshake'),
+		}),
+	},
+	USER_CALLED_MCP_TOOL: {
+		name: 'User called mcp tool',
+		description:
+			'An authenticated instance MCP tools/call handler finished. Includes failed and cancelled attempts. Does not measure workflow runs.',
+		properties: z.object({
+			...caller,
+			tool_name: z.string().describe('Logical operation, or the protocol tool if unresolved'),
+			wire_tool_name: z.string().describe('MCP tool from the catalog, or unknown'),
+			risk: z
+				.enum(['read', 'write', 'destructive', 'admin'])
+				.optional()
+				.describe('Risk of the protocol tool'),
+			outcome: z.enum(['success', 'error', 'cancelled']).describe('MCP call outcome'),
+			results: z
+				.object({ success: z.boolean() })
+				.describe('Legacy success flag. False includes cancellations'),
+			duration_ms: z
+				.number()
+				.int()
+				.nonnegative()
+				.describe('Handler time through result formatting, before audit and network delivery'),
+			intent: z.string().describe('Client category or the logical operation. Never a prompt'),
+			intent_source: z.enum(['client', 'operation']).describe('Source of the intent label'),
+			missing_capability: z
+				.string()
+				.optional()
+				.describe('Category explicitly reported by the client, not inferred from errors'),
+			input_actions: z
+				.string()
+				.optional()
+				.describe('JSON array of input response actions. No content or identifiers'),
+			discovery_total: z
+				.number()
+				.int()
+				.optional()
+				.describe('Matches across all pages of a discovery search'),
+			discovered_names: z
+				.string()
+				.optional()
+				.describe('JSON array of catalog names on this page or in the requested schema'),
+		}),
+	},
 	UNAVAILABLE_TOOL_REQUESTED: {
 		name: 'MCP client requested unavailable tool',
 		description:
@@ -38,9 +116,11 @@ export const MCP_TELEMETRY = defineTelemetryEvents({
 		description:
 			'The instance MCP server returned a tool list. This includes initial discovery and automatic or manual refreshes. It does not confirm that the client applied the list.',
 		properties: z.object({
-			user_id: z.string(),
-			client_brand: clientBrand,
-			client_type: clientType,
+			...requestClient,
+			listed_tool_names: z
+				.string()
+				.optional()
+				.describe('JSON array of protocol tools in this response after permission checks'),
 			tool_count: z.number().int().nonnegative().describe('Number of tools in this response'),
 		}),
 	},

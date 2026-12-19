@@ -154,22 +154,26 @@ test.describe(
 			const { resource } = await waitForResourceMetadata(caller, 'mcp-server/http');
 			const token = await serviceAccount.tokenFor(resource);
 
-			const initialized = await caller.mcp.internalMcpInitialize(token);
-			expect(initialized.status()).toBe(200);
-			const { result } = await caller.mcp.parseResponseEnvelope(initialized);
-			expect(result).toMatchObject({ serverInfo: { name: 'n8n MCP Server' } });
+			const discovery = await caller.mcp.internalMcpDiscover(token);
+			expect(discovery.status()).toBe(200);
+			expect(await caller.mcp.parseResponse(discovery)).toMatchObject({
+				_meta: { 'io.modelcontextprotocol/serverInfo': { name: 'n8n' } },
+			});
 			// With no `scope` in the request, the token holds every scope of the resource.
 			expect(await toolNames(token)).toEqual(
-				expect.arrayContaining(['search_workflows', 'execute_workflow']),
+				expect.arrayContaining(['get_workflows', 'execute_workflow']),
 			);
 
-			const found = await caller.mcp.internalMcpSearchWorkflows(token, { query: runId });
+			const found = await caller.mcp.internalMcpGetWorkflows(token, { name: runId });
 			const ids = found.data.map(({ id }) => id);
 			expect(ids).toContain(projectWorkflow.id);
 			expect(ids).not.toContain(privateWorkflow.id);
 
-			const readTools = await toolNames(await serviceAccount.tokenFor(resource, 'workflow:read'));
-			expect(readTools).toContain('search_workflows');
+			const readTools = await toolNames(
+				await serviceAccount.tokenFor(resource, 'instance:workflow:list'),
+			);
+			expect(readTools).toContain('get_workflows');
+			expect(readTools).not.toContain('get_workflow');
 			expect(readTools).not.toContain('execute_workflow');
 		});
 

@@ -71,8 +71,10 @@ envelopes, `GET`/`HEAD`, no token, the newest protocol revision.
 
 - One instance for the whole sweep. Start a second only for a different
   environment variable, and stop it when done.
-- Workflows are visible to MCP only with `settings.availableInMCP: true`;
-  `createWorkflow()` sets it.
+- New keys use current role and project access. OAuth requires `instance:` scopes such as
+  `instance:workflow:list`. The old workflow exposure flag does not grant or deny access.
+- Run `node .agents/skills/context-mcp-qa/scripts/lifecycle.mjs` for workflow and data table
+  changes, execution results, edit conflicts and key rotation.
 - `rest()` throws on a non-2xx answer. Pass `allowFailure: true` when the
   failure is the scenario.
 - Provoked errors show up in the log. Pass them to `suspiciousLogLines` as

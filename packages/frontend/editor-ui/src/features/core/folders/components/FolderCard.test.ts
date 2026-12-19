@@ -185,15 +185,10 @@ describe('FolderCard', () => {
 		expect(useRouter().push).not.toHaveBeenCalled();
 	});
 
-	it('keeps the workflow MCP submenu and forwards its actions', async () => {
-		const { getByRole, findByTestId, emitted } = renderComponent({
-			props: { showMcpAccessActions: true },
-		});
+	it('does not offer workflow access controls on folders', async () => {
+		const { getByRole, queryByRole } = renderComponent();
 		await userEvent.click(getByRole('button', { name: 'More' }));
-		await userEvent.hover(getByRole('menuitem', { name: 'Manage MCP access' }));
-		await userEvent.click(await findByTestId('action-enableMcpAccess'));
-
-		expect(emitted('action')).toEqual([[{ action: 'enableMcpAccess', folderId: '1' }]]);
+		expect(queryByRole('menuitem', { name: 'Manage MCP access' })).not.toBeInTheDocument();
 	});
 
 	describe('navigation base-path handling', () => {

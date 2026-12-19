@@ -90,16 +90,6 @@ export interface DataWorker {
 	isEnabled(): boolean;
 }
 
-export interface McpExposeAllOffer {
-	/** Whether the experiment is on for this user. Reads reactive state, so call it in a `computed`. */
-	isEnabled(): boolean;
-	/**
-	 * Opens the expose-all modal when there is something to expose. Resolves `true`
-	 * when the modal opened. `onExposed` runs after the user exposes everything.
-	 */
-	offer(onExposed: () => Promise<void> | void): Promise<boolean>;
-}
-
 export type SelfHealingChatInput = Pick<
 	SelfHealingResultDetail,
 	'resultId' | 'workflowId' | 'report' | 'outcome' | 'reviewState' | 'execution'

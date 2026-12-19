@@ -194,7 +194,6 @@ packages/cli/test/integration/agents/                   @n8n-io/ai-agents
 packages/cli/src/tool-generation/                       @n8n-io/ai
 packages/modules/workflow-builder/                     @n8n-io/ai-assistant
 packages/cli/src/modules/mcp/                           @n8n-io/context
-packages/cli/test/integration/mcp/                      @n8n-io/context
 packages/cli/src/modules/skills/                        @n8n-io/context
 packages/modules/mcp-servers/                          @n8n-io/context
 packages/cli/src/modules/chat-hub/                      @n8n-io/ai-assistant
@@ -369,7 +368,6 @@ packages/@n8n/config/src/configs/ai-gateway.config.ts   @n8n-io/relay
 packages/@n8n/api-types/src/dto/ai/ai-gateway-config-response.dto.ts @n8n-io/relay
 packages/@n8n/api-types/src/dto/ai/ai-gateway-usage-response.dto.ts @n8n-io/relay
 packages/@n8n/api-types/src/dto/ai/ai-gateway-wallet-response.dto.ts @n8n-io/relay
-packages/cli/src/modules/mcp/mcp-ai-gateway.helper.ts   @n8n-io/relay
 packages/cli/src/modules/agents/json-config/node-tool-ai-gateway.service.ts @n8n-io/relay
 packages/frontend/editor-ui/src/app/stores/aiGateway.store.ts @n8n-io/relay
 packages/frontend/editor-ui/src/app/composables/useAiGateway.ts @n8n-io/relay

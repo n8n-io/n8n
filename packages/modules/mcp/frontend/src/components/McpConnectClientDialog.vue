@@ -21,6 +21,7 @@ import type { DropdownMenuItemProps, TabOptions } from '@n8n/design-system';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { VIEWS } from '@n8n/frontend-constants/views';
+import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useMCPStore } from '../mcp.store';
 import { getMcpClientCatalog } from '../mcp.clients.catalog';
 import type { McpClientSetup } from '../mcp.clients.catalog';
@@ -46,7 +47,13 @@ const clientsById = computed(
 );
 
 type ConnectMethod = 'oauth' | 'apiKey';
+const rbacStore = useRBACStore();
+const canUseOAuth = computed(() => rbacStore.hasScope('mcp:oauth'));
+const canUseApiKey = computed(() => rbacStore.hasScope('mcpApiKey:create'));
 const activeMethod = ref<ConnectMethod>('oauth');
+const showOAuth = computed(
+	() => canUseOAuth.value && (!canUseApiKey.value || activeMethod.value === 'oauth'),
+);
 const methodTabs = computed<Array<TabOptions<ConnectMethod>>>(() => [
 	{ label: i18n.baseText('settings.mcp.connectDialog.method.oauth'), value: 'oauth' },
 	{ label: i18n.baseText('settings.mcp.connectDialog.method.apiKey'), value: 'apiKey' },
@@ -94,7 +101,6 @@ const onOpenChange = (open: boolean) => {
 		mcpStore.openConnectPopover();
 	} else {
 		mcpStore.closeConnectPopover();
-		mcpStore.resetCurrentUserMCPKey();
 		activeMethod.value = 'oauth';
 	}
 };
@@ -198,6 +204,7 @@ const onPreferencesLinkClick = () => {
 					{{ i18n.baseText('settings.mcp.connectDialog.description') }}
 				</N8nDialogDescription>
 				<N8nTabs
+					v-if="canUseOAuth && canUseApiKey"
 					:model-value="activeMethod"
 					:options="methodTabs"
 					:class="$style.tabs"
@@ -207,7 +214,7 @@ const onPreferencesLinkClick = () => {
 			</div>
 		</N8nDialogHeader>
 		<N8nDialogBody :class="$style.body">
-			<N8nItemGroup v-if="activeMethod === 'oauth'" :class="$style.group">
+			<N8nItemGroup v-if="showOAuth" :class="$style.group">
 				<N8nItem
 					:title="i18n.baseText('settings.mcp.connectDialog.yourClient.title')"
 					:description="i18n.baseText('settings.mcp.connectDialog.yourClient.description')"
@@ -467,7 +474,10 @@ const onPreferencesLinkClick = () => {
 				</N8nItem>
 			</N8nItemGroup>
 
-			<div v-else data-test-id="mcp-connect-token-setup">
+			<div
+				v-else-if="canUseApiKey && mcpStore.connectPopoverOpen"
+				data-test-id="mcp-connect-token-setup"
+			>
 				<McpAccessTokenTab :server-url="serverUrl" @copied="handleTokenTabCopy" />
 			</div>
 		</N8nDialogBody>
