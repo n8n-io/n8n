@@ -355,7 +355,10 @@ const isBulkNotifying = computed(() =>
 );
 
 const selectedWithoutOwnerCount = computed(
-	() => selectedWorkflows.value.filter((workflow) => !workflow.owner?.email).length,
+	() =>
+		selectedWorkflows.value.filter(
+			(workflow) => isUnresolved(workflow, migrationContext.value) && !workflow.owner?.email,
+		).length,
 );
 
 async function onBulkNotify() {
