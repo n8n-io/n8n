@@ -43,6 +43,7 @@ import {
 	getOldGenerationLimit,
 	type MemoryUsage,
 	readMemoryUsage,
+	usedBytesForSource,
 } from './memory-usage';
 import { ProductionHold } from './production-hold';
 import { type RunDataEstimate, RunDataTracker } from './run-data-tracker';
@@ -402,7 +403,10 @@ export class MemoryGuardService {
 		holdStartedAt: number | undefined,
 	) {
 		await settleWithin(engines, RELEASE_TIMEOUT_MS);
-		const { after, freedMemory } = await this.measureAfterStop(before, target.estimatedBytes);
+		const { after, afterUsedBytes, freedMemory } = await this.measureAfterStop(
+			before,
+			target.estimatedBytes,
+		);
 		// A stop below the stop level, for example at the hold limit, says nothing about this workflow.
 		const isCounted =
 			freedMemory &&
@@ -411,7 +415,7 @@ export class MemoryGuardService {
 		const workflowDeactivationStarted = isCounted && this.countStop(target);
 
 		this.logger.warn(
-			`Stopped execution ${target.rootId} of workflow ${target.workflow.id} at ${formatBytes(before.usedBytes)} of ${formatBytes(before.limitBytes)} (${trigger}). It held an estimated ${formatBytes(target.estimatedBytes)} of run data. Memory after the stop: ${formatBytes(after.usedBytes)}`,
+			`Stopped execution ${target.rootId} of workflow ${target.workflow.id} at ${formatBytes(before.usedBytes)} of ${formatBytes(before.limitBytes)} (${trigger}). It held an estimated ${formatBytes(target.estimatedBytes)} of run data. Memory after the stop: ${formatBytes(afterUsedBytes)}`,
 			{ executionId: target.rootId, workflowId: target.workflow.id },
 		);
 
@@ -447,8 +451,9 @@ export class MemoryGuardService {
 		for (;;) {
 			this.forceGc?.();
 			const after = readMemoryUsage(this.containerLimit, this.oldGenerationLimit);
-			const freedMemory = before.usedBytes - after.usedBytes >= estimatedBytes * FREED_SHARE;
-			if (freedMemory || Date.now() >= deadline) return { after, freedMemory };
+			const afterUsedBytes = usedBytesForSource(after, before.source);
+			const freedMemory = before.usedBytes - afterUsedBytes >= estimatedBytes * FREED_SHARE;
+			if (freedMemory || Date.now() >= deadline) return { after, afterUsedBytes, freedMemory };
 			await sleep(REMEASURE_INTERVAL_MS);
 		}
 	}

@@ -27,7 +27,7 @@ import type { WorkflowPushNotifier } from '@/workflows/workflow-push-notifier.se
 import { HOLD_LIMIT_MS } from '../memory-guard.constants';
 import type { MemoryGuardJournal } from '../memory-guard-journal';
 import { MemoryGuardService } from '../memory-guard.service';
-import { readMemoryUsage } from '../memory-usage';
+import { type MemoryUsage, readMemoryUsage } from '../memory-usage';
 import { ProductionHold } from '../production-hold';
 import type { RunDataEstimate, RunDataTracker } from '../run-data-tracker';
 import { MemoryStoppedExecutions } from '../memory-stopped-executions';
@@ -40,7 +40,8 @@ vi.mock('../memory-guard.utils', async (importOriginal) => ({
 	exposeGc: () => forceGc,
 }));
 
-vi.mock('../memory-usage', () => ({
+vi.mock('../memory-usage', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../memory-usage')>()),
 	getContainerLimit: () => 1_000,
 	getOldGenerationLimit: () => 1_000,
 	readMemoryUsage: vi.fn(),
@@ -55,11 +56,13 @@ const MB = 1024 * 1024;
 
 describe('MemoryGuardService', () => {
 	let utilization = 0.5;
-	vi.mocked(readMemoryUsage).mockImplementation(() => ({
+	const defaultReadMemoryUsage = (): MemoryUsage => ({
 		utilization,
 		usedBytes: utilization * 1_000 * MB,
 		limitBytes: 1_000 * MB,
-	}));
+		source: 'heap',
+		heapUsedBytes: utilization * 1_000 * MB,
+	});
 
 	const globalConfig = mockInstance(GlobalConfig, {
 		executions: { mode: 'regular', concurrency: { productionLimit: -1, evaluationLimit: -1 } },
@@ -164,6 +167,7 @@ describe('MemoryGuardService', () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
 		utilization = 0.5;
+		vi.mocked(readMemoryUsage).mockImplementation(defaultReadMemoryUsage);
 		executions.clear();
 		estimates.clear();
 		deactivateWorkflowAsSystem.mockReset();
@@ -706,6 +710,85 @@ describe('MemoryGuardService', () => {
 			);
 		});
 
+		it('should count freed heap memory when the dominant source switches from heap to RSS after a stop', async () => {
+			addExecution('first', { megabytes: 300 });
+			addExecution('second', { megabytes: 200 });
+			const heapBefore: MemoryUsage = {
+				utilization: 0.95,
+				usedBytes: 950 * MB,
+				limitBytes: 1_000 * MB,
+				source: 'heap',
+				heapUsedBytes: 950 * MB,
+				rssBytes: 1_290 * MB,
+			};
+			const rssAfter: MemoryUsage = {
+				utilization: 1_290 / 1_500,
+				usedBytes: 1_290 * MB,
+				limitBytes: 1_500 * MB,
+				source: 'rss',
+				heapUsedBytes: 700 * MB,
+				rssBytes: 1_290 * MB,
+			};
+			readMemoryUsageSampleOnce(heapBefore);
+			readMemoryUsageSampleOnce(heapBefore);
+			readMemoryUsageSampleOnce(rssAfter);
+
+			await sample();
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(stopLogs()).toEqual([expect.stringContaining('Memory after the stop: 700MB')]);
+			expect(guardLogger.warn).not.toHaveBeenCalledWith(
+				expect.stringContaining('freed less memory than expected'),
+			);
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'memory-guard-execution-stopped',
+				expect.objectContaining({ executionId: 'first', freedMemory: true }),
+			);
+
+			utilization = 0.9;
+			await sample(2);
+			expect(stoppedIds()).toEqual(['first', 'second']);
+		});
+
+		it('should stand down when the dominant source switches from RSS to heap without freeing enough RSS', async () => {
+			addExecution('first', { megabytes: 300 });
+			addExecution('second', { megabytes: 200 });
+			const rssBefore: MemoryUsage = {
+				utilization: 0.95,
+				usedBytes: 950 * MB,
+				limitBytes: 1_000 * MB,
+				source: 'rss',
+				heapUsedBytes: 720 * MB,
+				rssBytes: 950 * MB,
+			};
+			const heapAfter: MemoryUsage = {
+				utilization: 0.9,
+				usedBytes: 720 * MB,
+				limitBytes: 800 * MB,
+				source: 'heap',
+				heapUsedBytes: 720 * MB,
+				rssBytes: 850 * MB,
+			};
+			readMemoryUsageSampleOnce(rssBefore);
+			readMemoryUsageSampleOnce(rssBefore);
+			vi.mocked(readMemoryUsage).mockImplementation(() => heapAfter);
+
+			await sample();
+			await vi.advanceTimersByTimeAsync(3_000);
+
+			expect(stopLogs()).toEqual([expect.stringContaining('Memory after the stop: 850MB')]);
+			expect(guardLogger.warn).toHaveBeenCalledWith(
+				expect.stringContaining('freed less memory than expected'),
+			);
+			expect(eventService.emit).toHaveBeenCalledWith(
+				'memory-guard-execution-stopped',
+				expect.objectContaining({ executionId: 'first', freedMemory: false }),
+			);
+
+			await sample(3);
+			expect(stoppedIds()).toEqual(['first']);
+		});
+
 		it('should keep holding and stop only at the critical level after a stop frees no memory', async () => {
 			addExecution('first', { megabytes: 300 });
 			addExecution('second', { megabytes: 200 });
@@ -770,7 +853,13 @@ describe('MemoryGuardService', () => {
 			readMemoryUsageOnce(0.96);
 			vi.mocked(readMemoryUsage).mockImplementationOnce(() => {
 				isResultHeld = result.deref() !== undefined;
-				return { utilization: 0.5, usedBytes: 500 * MB, limitBytes: 1_000 * MB };
+				return {
+					utilization: 0.5,
+					usedBytes: 500 * MB,
+					limitBytes: 1_000 * MB,
+					source: 'heap',
+					heapUsedBytes: 500 * MB,
+				};
 			});
 
 			await sample();
@@ -1219,10 +1308,16 @@ describe('MemoryGuardService', () => {
 
 	/** Make only the next memory read return `value`. Later reads return `utilization`. */
 	function readMemoryUsageOnce(value: number) {
-		vi.mocked(readMemoryUsage).mockImplementationOnce(() => ({
+		readMemoryUsageSampleOnce({
 			utilization: value,
 			usedBytes: value * 1_000 * MB,
 			limitBytes: 1_000 * MB,
-		}));
+			source: 'heap',
+			heapUsedBytes: value * 1_000 * MB,
+		});
+	}
+
+	function readMemoryUsageSampleOnce(sampleUsage: MemoryUsage) {
+		vi.mocked(readMemoryUsage).mockImplementationOnce(() => sampleUsage);
 	}
 });
