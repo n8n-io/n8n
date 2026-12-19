@@ -1219,7 +1219,7 @@ export function runDetachedInTrace(
 	work: () => Promise<void>,
 ): void {
 	const currentTrace = getCurrentProductTrace();
-	if (currentTrace) {
+	if (currentTrace && !currentTrace.runtime.shutdown) {
 		trackBackgroundOperation(
 			currentTrace.runtime,
 			work().catch(() => undefined),
@@ -1269,7 +1269,7 @@ export async function emitTraceOnlyChildRun(
 		? { ...init.metadata, raw_trace_payload: true }
 		: init.metadata;
 	const currentTrace = getCurrentProductTrace();
-	if (currentTrace) {
+	if (currentTrace && !currentTrace.runtime.shutdown) {
 		await startAndFinishProductChildSpan(currentTrace, {
 			name: init.name,
 			canonicalName: init.canonicalName,
