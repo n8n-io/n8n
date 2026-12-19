@@ -100,6 +100,7 @@ import type {
 	CredentialsPermissionChecker,
 	PreExecuteResult,
 } from '@/executions/pre-execution-checks';
+import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resuming.error';
 import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import type { ExternalHooks } from '@/external-hooks';
 import type { EngineV2ResumeRequest } from '@/interfaces';
@@ -4836,7 +4837,7 @@ describe('executeWebhook when the node webhook throws', () => {
 		]);
 	});
 
-	it('should call onResume once before a waiting execution resumes', async () => {
+	it('runs the node callback only after the runner accepts the resume', async () => {
 		const runExecutionData = createRunExecutionData({
 			executionData: {
 				nodeExecutionStack: [{ node: startNode, data: { main: [[]] }, source: null }],
@@ -4844,13 +4845,14 @@ describe('executeWebhook when the node webhook throws', () => {
 			resultData: { runData: {}, lastNodeExecuted: 'Form Ending' },
 		});
 		const onResume = vi.fn();
+		const afterResume = vi.fn<() => Promise<void>>().mockRejectedValue(new Error('Edit failed'));
 
-		await runRequest({
+		const { responseCallback } = await runRequest({
 			runExecutionData,
 			executionId: EXECUTION_ID,
 			method: 'POST',
 			onResume,
-			webhookResult: { workflowData: [[{ json: { ok: true } }]] },
+			webhookResult: { workflowData: [[{ json: { ok: true } }]], afterResume },
 		});
 
 		expect(onResume).toHaveBeenCalledTimes(1);
@@ -4858,6 +4860,32 @@ describe('executeWebhook when the node webhook throws', () => {
 		expect(onResume.mock.invocationCallOrder[0]).toBeLessThan(
 			workflowRunner.run.mock.invocationCallOrder[0],
 		);
+		expect(afterResume).toHaveBeenCalledTimes(1);
+		expect(responseCallback).toHaveBeenCalledWith(null, expect.anything());
+		expect(afterResume.mock.invocationCallOrder[0]).toBeGreaterThan(
+			workflowRunner.run.mock.invocationCallOrder[0],
+		);
+	});
+
+	it('skips the node callback when another request claims the execution', async () => {
+		const afterResume = vi.fn<() => Promise<void>>();
+		workflowRunner.run.mockRejectedValueOnce(new ExecutionAlreadyResumingError(EXECUTION_ID));
+
+		const { responseCallback } = await runRequest({
+			runExecutionData: createRunExecutionData({
+				executionData: {
+					nodeExecutionStack: [{ node: startNode, data: { main: [[]] }, source: null }],
+				},
+				resultData: { runData: {}, lastNodeExecuted: 'Form Ending' },
+			}),
+			executionId: EXECUTION_ID,
+			method: 'POST',
+			webhookResult: { workflowData: [[{ json: { ok: true } }]], afterResume },
+		});
+
+		expect(workflowRunner.run).toHaveBeenCalledTimes(1);
+		expect(afterResume).not.toHaveBeenCalled();
+		expect(responseCallback).toHaveBeenCalledWith(expect.any(Error), {});
 	});
 
 	it('should not resume when the node returns no workflow data', async () => {

@@ -194,6 +194,23 @@ describe('WaitingWebhooks', () => {
 		await expect(promise).rejects.toThrowError(ConflictError);
 	});
 
+	it.each(['canceled', 'crashed', 'error', 'success', 'new', 'unknown'] as const)(
+		'rejects a %s execution without a stored error or finished flag',
+		async (status) => {
+			executionPersistence.findSingleExecution.mockResolvedValue(
+				mock<IExecutionResponse>({
+					status,
+					finished: false,
+					waitTill: null,
+					data: { resumeToken: undefined, resultData: { error: undefined } },
+				}),
+			);
+
+			const req = mock<WaitingWebhookRequest>({ params: { path: '123', suffix: undefined } });
+			await expect(waitingWebhooks.executeWebhook(req, mock())).rejects.toThrow(ConflictError);
+		},
+	);
+
 	it('should throw ConflictError if the execution to resume already finished', async () => {
 		/**
 		 * Arrange

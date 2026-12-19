@@ -166,19 +166,22 @@ describe('TelegramInteractionWebhooks', () => {
 		expect(getWebhookExecutionData).not.toHaveBeenCalled();
 	});
 
-	it('responds 409 and does not resume when the execution is running', async () => {
-		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
-		const res = makeRes();
-		executionPersistence.findSingleExecution.mockResolvedValue(
-			executionAtNode('node-1', { status: 'running' }),
-		);
+	it.each(['running', 'canceled', 'crashed', 'error', 'success', 'new', 'unknown'] as const)(
+		'responds 409 without resuming a %s execution',
+		async (executionStatus) => {
+			const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);
+			const res = makeRes();
+			executionPersistence.findSingleExecution.mockResolvedValue(
+				executionAtNode('node-1', { status: executionStatus }),
+			);
 
-		const result = await svc.executeWebhook(makeReq(reference), res);
+			const result = await svc.executeWebhook(makeReq(reference), res);
 
-		expect(res.status).toHaveBeenCalledWith(409);
-		expect(result).toEqual({ noWebhookResponse: true });
-		expect(getWebhookExecutionData).not.toHaveBeenCalled();
-	});
+			expect(res.status).toHaveBeenCalledWith(409);
+			expect(result).toEqual({ noWebhookResponse: true });
+			expect(getWebhookExecutionData).not.toHaveBeenCalled();
+		},
+	);
 
 	it('resolves the node id from lastNodeExecuted and routes into the shared resume', async () => {
 		const reference = buildHitlCallbackReference('1', WAIT_ID, 'a', TEST_HMAC_SECRET);

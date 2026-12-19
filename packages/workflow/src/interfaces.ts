@@ -3604,6 +3604,8 @@ export interface IWorkflowMetadata {
 }
 
 export interface IWebhookResponseData {
+	/** Run only after the runner accepts the resume. This callback stays on the webhook process. */
+	afterResume?: () => Promise<void>;
 	workflowData?: INodeExecutionData[][];
 	webhookResponse?: any;
 	noWebhookResponse?: boolean;

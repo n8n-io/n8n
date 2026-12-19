@@ -441,6 +441,10 @@ export class WaitingWebhooks implements IWebhookManager {
 			}
 		}
 
+		if (execution.status !== 'waiting') {
+			throw new ConflictError(`The execution "${executionId}" is not waiting.`);
+		}
+
 		const lastNodeExecuted = execution.data.resultData.lastNodeExecuted as string;
 
 		applyCors(req, res);
