@@ -185,8 +185,8 @@ pnpm agent:test --filter n8n -- src/services/__tests__/active-workflows.service.
 pnpm agent:test --filter n8n-editor-ui -- src/app/composables/useBackendStatus.spec.ts --maxWorkers=1
 ```
 
-Do not use watch mode. For the other checks, follow "Verify changes" in the
-root [AGENTS.md](../../../AGENTS.md).
+Do not use watch mode. For the other checks, follow the root
+[AGENTS.md](../../../AGENTS.md).
 
 ## Before you finish
 

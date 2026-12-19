@@ -187,44 +187,5 @@ test.describe(
 			await n8n.canvas.clickWorkflowMenu();
 			await expect(n8n.canvas.getProductionChecklistMenuItem()).toBeHidden();
 		});
-
-		// Flaky in multi-main mode
-		test.fixme('should show completed state for configured actions', async ({ n8n, api }) => {
-			const errorWorkflow = await api.workflows.createWorkflow({
-				name: 'Error Handler',
-				nodes: [
-					{
-						id: 'error-trigger',
-						name: 'Error Trigger',
-						type: 'n8n-nodes-base.errorTrigger',
-						parameters: {},
-						typeVersion: 1,
-						position: [0, 0],
-					},
-				],
-				connections: {},
-				settings: {},
-				active: false,
-			});
-			await api.workflows.activate(errorWorkflow.id, errorWorkflow.versionId);
-
-			await n8n.start.fromBlankCanvas();
-			await n8n.canvas.addNode(SCHEDULE_TRIGGER_NODE_NAME, { closeNDV: true });
-			await n8n.canvas.publishWorkflow();
-			await expect(n8n.workflowActivationModal.getModal()).toBeVisible();
-			await n8n.workflowActivationModal.close();
-
-			await n8n.workflowSettingsModal.open();
-			await expect(n8n.workflowSettingsModal.getModal()).toBeVisible();
-
-			await n8n.workflowSettingsModal.selectErrorWorkflow('Error Handler');
-			await n8n.workflowSettingsModal.clickSave();
-			await expect(n8n.workflowSettingsModal.getModal()).toBeHidden();
-
-			await n8n.canvas.openProductionChecklist();
-			await expect(n8n.canvas.getProductionChecklistPopover()).toBeVisible();
-
-			await expect(n8n.canvas.getProductionChecklistActionCompletedIcon()).toBeVisible();
-		});
 	},
 );

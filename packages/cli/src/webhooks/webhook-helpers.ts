@@ -77,11 +77,13 @@ import {
 	UnexpectedError,
 	UserError,
 } from '@n8n/errors';
+import { PreExecuteBlockedError } from '@/errors/pre-execute-blocked.error';
 import {
 	createExecutionIdV2,
 	isExecutionIdV2,
 	type ExecutionIdV2,
 } from '@/executions/execution-id';
+import type { PreExecuteResult } from '@/executions/pre-execution-checks';
 import type { EngineV2ResumeRequest } from '@/interfaces';
 import { parseBody } from '@/middlewares';
 import { PolicyCheckFailedError } from '@/policy/policy-check-failed.error';
@@ -193,22 +195,32 @@ function isMcpToolCall(value: unknown): value is McpToolCallPayload {
 	);
 }
 
-interface McpListToolsRelayPayload {
+interface McpRelayPayload {
 	sessionId: string;
 	messageId: string;
-	marker: { _listToolsRequest: boolean };
+	marker: Record<string, unknown>;
 }
 
-function isMcpListToolsRelay(value: unknown): value is McpListToolsRelayPayload {
+function isMcpRelay(value: unknown): value is McpRelayPayload {
 	return (
-		typeof value === 'object' &&
-		value !== null &&
-		'sessionId' in value &&
-		typeof (value as Record<string, unknown>).sessionId === 'string' &&
-		'messageId' in value &&
-		typeof (value as Record<string, unknown>).messageId === 'string' &&
-		'marker' in value
+		isRecord(value) &&
+		typeof value.sessionId === 'string' &&
+		typeof value.messageId === 'string' &&
+		isRecord(value.marker)
 	);
+}
+
+function publicRefusalMessage(error: Error): string {
+	const cause = ensureError(PreExecuteBlockedError.unwrap(error));
+	const policyMessage = toPublicPolicyResponseError(cause)?.message;
+	if (policyMessage !== undefined) {
+		if (cause instanceof PolicyCheckFailedError) Container.get(ErrorReporter).error(cause);
+		return policyMessage;
+	}
+	if (cause instanceof ResponseError && cause.httpStatusCode < 500) return cause.message;
+
+	Container.get(ErrorReporter).error(cause);
+	return 'There was a problem executing the workflow';
 }
 
 /** Adds MCP queue metadata and returns whether the request was handled as a tools relay. */
@@ -253,16 +265,19 @@ async function prepareMcpQueueExecution(
 	// The worker has no access to the request, so carry the node input the trigger built
 	runData.mcpToolInput = webhookResultData.toolInput;
 
-	const mcpListToolsRelayValue =
-		firstItem && 'json' in firstItem ? firstItem.json?.mcpListToolsRelay : null;
-	if (!isMcpListToolsRelay(mcpListToolsRelayValue)) return false;
+	const { MCP_RELAY_KEYS } = await import('@n8n/n8n-nodes-langchain/mcp/core');
+	const mcpRelayValue =
+		firstItem && 'json' in firstItem
+			? (firstItem.json?.[MCP_RELAY_KEYS.listTools] ?? firstItem.json?.[MCP_RELAY_KEYS.toolRefusal])
+			: null;
+	if (!isMcpRelay(mcpRelayValue)) return false;
 
 	const { Publisher } = await import('@n8n/backend-services');
 	const publisher = Container.get(Publisher);
 	await publisher.publishMcpRelay({
-		sessionId: mcpListToolsRelayValue.sessionId,
-		messageId: mcpListToolsRelayValue.messageId,
-		response: mcpListToolsRelayValue.marker,
+		sessionId: mcpRelayValue.sessionId,
+		messageId: mcpRelayValue.messageId,
+		response: mcpRelayValue.marker,
 	});
 
 	return true;
@@ -1020,6 +1035,8 @@ async function prepareWebhookAdditionalData({
 		// token, for example the Chat trigger when another user is signed in.
 		if (admittedBy?.resource === resource && admittedBy.token === token) {
 			recordOAuthClientUse(res, admittedBy.context, token);
+			// Use the subject that the admission verified, not the one the node passes.
+			additionalData.triggerUserId = admittedBy.context.subject.id;
 		}
 
 		const runExecutionData = getRunExecutionData();
@@ -1151,6 +1168,27 @@ export async function executeWebhook(
 		encryptedRunnerIdentity: options?.encryptedRunnerIdentity,
 		getRunExecutionData: () => runExecutionData,
 	});
+
+	let preparedExecution: Promise<PreExecuteResult> | undefined;
+	const prepareExecution: WorkflowRunner['prepareNewExecution'] = async (data, loadStaticData) => {
+		preparedExecution ??= Container.get(WorkflowRunner).prepareNewExecution(data, loadStaticData);
+		return await preparedExecution;
+	};
+
+	const isResume = executionId !== undefined;
+	additionalData.checkExecutionAdmission = async () => {
+		if (isResume) return { allowed: true };
+
+		try {
+			await prepareExecution(
+				{ executionMode, workflowData, projectId: project?.id, projectType: project?.type },
+				true,
+			);
+			return { allowed: true };
+		} catch (error) {
+			return { allowed: false, message: publicRefusalMessage(ensureError(error)) };
+		}
+	};
 
 	const {
 		responseMode: configuredResponseMode,
@@ -1359,6 +1397,7 @@ export async function executeWebhook(
 			projectType: project?.type,
 			userId: webhookData.userId,
 			encryptedRunnerIdentity: additionalData.encryptedRunnerIdentity,
+			...(additionalData.triggerUserId ? { triggerUserId: additionalData.triggerUserId } : {}),
 			callerAwaitsOutcome: IMMEDIATE_RESPONSE_MODES.has(responseMode) ? 'none' : 'response',
 			// A queue worker can finish before this handler registers the response mode.
 			forceFullExecutionData: useLastNodeForChatHistory,
@@ -1470,6 +1509,7 @@ export async function executeWebhook(
 					}
 				: undefined,
 			responsePromise,
+			prepareExecution,
 		);
 
 		/**

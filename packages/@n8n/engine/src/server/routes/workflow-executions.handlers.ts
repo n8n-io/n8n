@@ -1,16 +1,22 @@
 import type { Request, RequestHandler, Response } from 'express';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	ExecutionNotFoundError,
 	type CancelExecutionResult,
 	type CancelExecutionService,
 	type ExecutionQueryService,
+	type ExecutionProgressView,
 	type ExecutionView,
 	type ExecutionWithStepsView,
 	type StepView,
 } from '../../execution';
-import type { CancelExecutionResponse, ExecutionSnapshot, StepDetail } from '../api.types';
+import type {
+	CancelExecutionResponse,
+	ExecutionProgressSnapshot,
+	ExecutionSnapshot,
+	StepDetail,
+} from '../api.types';
 import { fail } from '../error-response';
 
 const ExecutionIdParams = z.object({ id: z.string().uuid() });
@@ -133,6 +139,7 @@ export function toExecutionSnapshot(
 		createdAt: record.createdAt.toISOString(),
 		updatedAt: record.updatedAt.toISOString(),
 		finishedAt: record.finishedAt?.toISOString() ?? null,
+		deadline: record.deadline?.toISOString() ?? null,
 		// Absent unless the request asked for steps, which a caller cannot tell
 		// from an execution that ran none.
 		...('steps' in record
@@ -187,6 +194,40 @@ export function createGetExecutionHandler(executionQuery: ExecutionQueryService)
 		}
 
 		res.status(200).json(toExecutionSnapshot(execution));
+	};
+}
+
+function toExecutionProgressSnapshot(record: ExecutionProgressView): ExecutionProgressSnapshot {
+	return {
+		id: record.id,
+		workflowId: record.workflowId,
+		status: record.status,
+		createdAt: record.createdAt.toISOString(),
+		finishedAt: record.finishedAt?.toISOString() ?? null,
+		steps: record.steps,
+		subExecutions: record.subExecutions,
+	};
+}
+
+export function createGetExecutionProgressHandler(
+	executionQuery: ExecutionQueryService,
+): RequestHandler {
+	return async (req, res) => {
+		const id = parseExecutionId(req, res);
+		if (id === null) return;
+
+		let progress: ExecutionProgressView;
+		try {
+			progress = await executionQuery.getExecutionProgress(id);
+		} catch (error) {
+			if (error instanceof ExecutionNotFoundError) {
+				fail(res, 404, { error: 'not_found' });
+				return;
+			}
+			throw error;
+		}
+
+		res.status(200).json(toExecutionProgressSnapshot(progress));
 	};
 }
 

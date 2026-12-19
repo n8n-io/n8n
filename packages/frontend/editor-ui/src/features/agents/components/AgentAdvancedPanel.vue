@@ -9,8 +9,7 @@ import {
 	resolveAgentSandboxEgressEnabled,
 	type AgentReasoningLevel,
 } from '@n8n/api-types';
-import { N8nCallout, N8nInputNumber, N8nSwitch, N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nCallout, N8nInputNumber, N8nSelect2, N8nSwitch, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import AgentMemoryModelSetting from './AgentMemoryModelSetting.vue';
@@ -20,7 +19,7 @@ import { useModelCatalog } from '../composables/useModelCatalog';
 import type { AgentJsonConfig } from '../types';
 import { ANTHROPIC_CACHE_TTL_OPTIONS, type AnthropicCacheTtl } from '../provider-capabilities';
 import { modelToString, parseModelString } from '../utils/model-string';
-import { getMemoryWindowWarnings } from '../utils/memory-context-window';
+import { getMemoryWindowWarnings } from '@/features/agents/utils/memory-context-window';
 import shared from '../styles/agent-panel.module.scss';
 
 const i18n = useI18n();
@@ -250,8 +249,15 @@ function onReasoningToggle(value: boolean) {
 	emitReasoning();
 }
 
-function onReasoningLevelChange(value: AgentReasoningLevel) {
-	reasoningLevel.value = value;
+const reasoningLevelItems = AGENT_REASONING_LEVELS.map((level) => ({
+	value: level,
+	label: level,
+}));
+
+function onReasoningLevelChange(value: string | number | undefined) {
+	const level = AGENT_REASONING_LEVELS.find((item) => item === value);
+	if (!level) return;
+	reasoningLevel.value = level;
 	emitReasoning();
 }
 
@@ -295,12 +301,19 @@ function emitPromptCaching(enabled: boolean) {
 	});
 }
 
-function onAnthropicTtlChange(value: AnthropicCacheTtl) {
-	anthropicTtl.value = value;
+const anthropicTtlItems = ANTHROPIC_CACHE_TTL_OPTIONS.map((ttl) => ({
+	value: ttl,
+	label: ttl,
+}));
+
+function onAnthropicTtlChange(value: string | number | undefined) {
+	const ttl = ANTHROPIC_CACHE_TTL_OPTIONS.find((item) => item === value);
+	if (!ttl) return;
+	anthropicTtl.value = ttl;
 	emit('update:config', {
 		config: {
 			...props.config?.config,
-			promptCaching: { enabled: true, anthropic: { ttl: value } },
+			promptCaching: { enabled: true, anthropic: { ttl } },
 		},
 	});
 }
@@ -382,6 +395,8 @@ function onSandboxEgressToggle(enabled: boolean) {
 					<N8nCallout
 						v-for="warning in memoryWindowWarnings"
 						:key="warning.role"
+						:class="$style.memoryWarning"
+						role="status"
 						theme="warning"
 						slim
 						:data-testid="`agent-memory-context-window-${warning.role}-warning`"
@@ -431,21 +446,16 @@ function onSandboxEgressToggle(enabled: boolean) {
 									i18n.baseText('agents.builder.advanced.reasoningEffort.label')
 								}}</N8nText>
 							</div>
-							<N8nSelect
-								:model-value="reasoningLevel"
-								size="small"
-								:disabled="props.disabled || isReasoningUnavailable"
-								:class="shared.settingControlShort"
-								data-testid="agent-reasoning-effort-select"
-								@update:model-value="onReasoningLevelChange"
-							>
-								<N8nOption
-									v-for="opt in AGENT_REASONING_LEVELS"
-									:key="opt"
-									:value="opt"
-									:label="opt"
+							<div :class="shared.settingControlShort">
+								<N8nSelect2
+									:model-value="reasoningLevel"
+									:items="reasoningLevelItems"
+									size="medium"
+									:disabled="props.disabled || isReasoningUnavailable"
+									data-testid="agent-reasoning-effort-select"
+									@update:model-value="onReasoningLevelChange"
 								/>
-							</N8nSelect>
+							</div>
 						</div>
 					</div>
 				</div>
@@ -503,21 +513,16 @@ function onSandboxEgressToggle(enabled: boolean) {
 									i18n.baseText('agents.builder.advanced.promptCachingTtl.label')
 								}}</N8nText>
 							</div>
-							<N8nSelect
-								:model-value="anthropicTtl"
-								size="small"
-								:disabled="props.disabled"
-								:class="shared.settingControlShort"
-								data-testid="agent-prompt-caching-ttl-select"
-								@update:model-value="(v) => onAnthropicTtlChange(v as AnthropicCacheTtl)"
-							>
-								<N8nOption
-									v-for="opt in ANTHROPIC_CACHE_TTL_OPTIONS"
-									:key="opt"
-									:value="opt"
-									:label="opt"
+							<div :class="shared.settingControlShort">
+								<N8nSelect2
+									:model-value="anthropicTtl"
+									:items="anthropicTtlItems"
+									size="medium"
+									:disabled="props.disabled"
+									data-testid="agent-prompt-caching-ttl-select"
+									@update:model-value="onAnthropicTtlChange"
 								/>
-							</N8nSelect>
+							</div>
 						</div>
 					</div>
 				</div>
@@ -615,6 +620,10 @@ function onSandboxEgressToggle(enabled: boolean) {
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--2xs);
+}
+
+.memoryWarning {
+	--callout--color--text--warning: var(--text-color--warning);
 }
 
 .subSettings {

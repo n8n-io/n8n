@@ -2,8 +2,9 @@ import type { ProviderOptions } from '@ai-sdk/provider-utils';
 import type { ModelMessage, SystemModelMessage } from 'ai';
 
 import { toAiMessages } from './messages';
-import { filterLlmMessages, getCreatedAt } from '../../sdk/message';
+import { filterLlmMessages, getCreatedAt, markRuntimeMessage } from '../../sdk/message';
 import { detectLoadedSkills } from '../../skills/loaded-skills';
+import type { MemoryClock } from '../../types/sdk/memory';
 import type { SerializedMessageList } from '../../types/runtime/message-list';
 import type {
 	AgentDbMessage,
@@ -36,7 +37,7 @@ export const OBSERVATION_CONTINUATION_REMINDER =
 function prependNotes(messages: ModelMessage[], notes: string): void {
 	const first = messages[0];
 	if (first?.role !== 'user') {
-		messages.unshift({ role: 'user', content: notes });
+		messages.unshift(markRuntimeMessage({ role: 'user', content: notes }));
 		return;
 	}
 	const parts =
@@ -127,8 +128,17 @@ export class AgentMessageList {
 	private inputSet = new Set<AgentDbMessage>();
 
 	private responseSet = new Set<AgentDbMessage>();
+	// Observation can cover a tool batch before the model gets its first look at it.
+	private readonly unseenToolHosts = new Set<AgentDbMessage>();
 
 	private lastCreatedAt: number = 0;
+
+	/** Dates live messages. See {@link MemoryClock}. */
+	private readonly now: () => number;
+
+	constructor(clock?: MemoryClock) {
+		this.now = clock ? () => clock().getTime() : () => Date.now();
+	}
 
 	private toolContinuation?: SerializedMessageList['toolContinuation'];
 
@@ -159,7 +169,7 @@ export class AgentMessageList {
 	 *   The message is a live, in-flight message.  Its existing createdAt (if any)
 	 *   is used as a hint, but it is bumped to max(hint, lastCreatedAt + 1) so
 	 *   every message in the list has a unique, ordered timestamp.
-	 *   If no createdAt is present, Date.now() is used as the hint.
+	 *   If no createdAt is present, the list's clock is used as the hint.
 	 */
 	private addMessage(message: AgentMessage, source: MessageSource): AgentDbMessage {
 		const id = 'id' in message && typeof message.id === 'string' ? message.id : crypto.randomUUID();
@@ -172,7 +182,7 @@ export class AgentMessageList {
 			this.lastCreatedAt = Math.max(this.lastCreatedAt, createdAt.getTime());
 		} else {
 			// Live message — use any existing createdAt as a hint, then ensure monotonicity
-			const hint = existing !== null ? existing.getTime() : Date.now();
+			const hint = existing !== null ? existing.getTime() : this.now();
 			const ts = Math.max(hint, this.lastCreatedAt + 1);
 			createdAt = new Date(ts);
 			this.lastCreatedAt = ts;
@@ -321,6 +331,7 @@ export class AgentMessageList {
 		}
 
 		this.responseSet.add(host);
+		this.unseenToolHosts.add(host);
 		return host;
 	}
 
@@ -344,6 +355,7 @@ export class AgentMessageList {
 		}
 
 		this.responseSet.add(host);
+		this.unseenToolHosts.add(host);
 		return host;
 	}
 
@@ -419,16 +431,20 @@ export class AgentMessageList {
 		// A masked window may be empty or start mid-exchange; anchor it with a
 		// synthetic user message so the model call stays valid.
 		if (this.observationMaskBoundary && messages[0]?.role !== 'user') {
-			messages.unshift({ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER });
+			messages.unshift(
+				markRuntimeMessage({ role: 'user', content: OBSERVATION_CONTINUATION_REMINDER }),
+			);
 		}
 		const logInMessage =
 			this.observationLogPlacement === 'message' && this.observationLogMemory?.trim();
 		if (logInMessage) prependNotes(messages, logInMessage);
 		if (this.toolContinuation?.ready && this.toolContinuation.instruction) {
-			messages.push({
-				role: 'user',
-				content: `<system-reminder>${this.toolContinuation.instruction}</system-reminder>`,
-			});
+			messages.push(
+				markRuntimeMessage({
+					role: 'user',
+					content: `<system-reminder>${this.toolContinuation.instruction}</system-reminder>`,
+				}),
+			);
 		}
 		return {
 			system: buildSystemMessages(
@@ -466,20 +482,25 @@ export class AgentMessageList {
 		};
 	}
 
+	clearUnseenToolHosts(): void {
+		this.unseenToolHosts.clear();
+	}
+
 	/**
 	 * Messages visible to the LLM: everything after the observation mask
 	 * boundary. Every user input of the current turn stays visible after a
 	 * mid-turn swap, so the model sees the notes, then the request (and any
 	 * follow-ups added during the run), then its own steps.
 	 */
-	llmVisibleMessages(): AgentDbMessage[] {
+	llmVisibleMessages({ includeUnseenTools = true } = {}): AgentDbMessage[] {
 		const boundary = this.observationMaskBoundary;
 		if (!boundary) return this.all;
 		const resumedToolCallHost = this.toolContinuation?.ready
 			? this.findToolCallHost(this.toolContinuation.toolCallId)
 			: undefined;
 		return this.all.filter((m) => {
-			if (m === resumedToolCallHost) return true;
+			if (m === resumedToolCallHost || (includeUnseenTools && this.unseenToolHosts.has(m)))
+				return true;
 			if (this.inputSet.has(m) && 'role' in m && m.role === 'user') return true;
 			// createdAt can be an ISO string after a checkpoint JSON round-trip. An
 			// unparseable date cannot be compared — keep the message visible rather
@@ -514,6 +535,55 @@ export class AgentMessageList {
 		return this.all.filter((m) => this.inputSet.has(m));
 	}
 
+	/**
+	 * Text parts of the last user message, in order. This is the text the
+	 * user stored. A model copy can add a file label or observation notes,
+	 * and those are not included.
+	 */
+	lastUserTextParts(): string[] | undefined {
+		for (let i = this.all.length - 1; i >= 0; i--) {
+			const message = this.all[i];
+			if (!('role' in message) || message.role !== 'user' || !Array.isArray(message.content)) {
+				continue;
+			}
+			return message.content.flatMap((part) =>
+				part.type === 'text' && part.text.length > 0 ? [part.text] : [],
+			);
+		}
+		return undefined;
+	}
+
+	/**
+	 * The id of the last user message. A before-model check runs once for
+	 * this id. A later step of the same message reuses that result.
+	 */
+	lastUserMessageId(): string | undefined {
+		for (let i = this.all.length - 1; i >= 0; i--) {
+			const message = this.all[i];
+			if (!('role' in message) || message.role !== 'user') continue;
+			return message.id;
+		}
+		return undefined;
+	}
+
+	/**
+	 * Replace the text parts of the last user message in place. The message id
+	 * stays the same, so a later save updates the stored row. File parts stay.
+	 * Pass the user's own text. A file label or observation note belongs on
+	 * the model copy only, and must not be saved here.
+	 */
+	replaceLastUserMessageText(text: string): void {
+		for (let i = this.all.length - 1; i >= 0; i--) {
+			const message = this.all[i];
+			if (!('role' in message) || message.role !== 'user' || !Array.isArray(message.content)) {
+				continue;
+			}
+			const nonText = message.content.filter((part) => part.type !== 'text');
+			message.content = [{ type: 'text', text }, ...nonText];
+			return;
+		}
+	}
+
 	removeInput(messageIds: readonly string[]): void {
 		const ids = new Set(messageIds);
 		this.all = this.all.filter((message) => {
@@ -545,6 +615,7 @@ export class AgentMessageList {
 			historyIds: toIds(this.historySet),
 			inputIds: toIds(this.inputSet),
 			responseIds: toIds(this.responseSet),
+			...(this.unseenToolHosts.size > 0 && { unseenToolHostIds: toIds(this.unseenToolHosts) }),
 			...(this.toolContinuation && { toolContinuation: { ...this.toolContinuation } }),
 			...(this.earlierLoadedSkillIds.size > 0 && {
 				earlierLoadedSkillIds: [...this.earlierLoadedSkillIds],
@@ -555,11 +626,12 @@ export class AgentMessageList {
 		};
 	}
 
-	static deserialize(data: SerializedMessageList): AgentMessageList {
-		const list = new AgentMessageList();
+	static deserialize(data: SerializedMessageList, clock?: MemoryClock): AgentMessageList {
+		const list = new AgentMessageList(clock);
 		const historyIdSet = new Set(data.historyIds);
 		const inputIdSet = new Set(data.inputIds);
 		const responseIdSet = new Set(data.responseIds);
+		const unseenToolHostIds = new Set(data.unseenToolHostIds);
 		for (const m of data.messages) {
 			// createdAt is an ISO string after the checkpoint JSON round-trip —
 			// rehydrate so downstream consumers can rely on the declared Date type.
@@ -569,6 +641,7 @@ export class AgentMessageList {
 			if (historyIdSet.has(msg.id)) list.historySet.add(msg);
 			if (inputIdSet.has(msg.id)) list.inputSet.add(msg);
 			if (responseIdSet.has(msg.id)) list.responseSet.add(msg);
+			if (unseenToolHostIds.has(msg.id)) list.unseenToolHosts.add(msg);
 		}
 		list.toolContinuation = data.toolContinuation && { ...data.toolContinuation };
 		list.addEarlierLoadedSkills(data.earlierLoadedSkillIds ?? []);

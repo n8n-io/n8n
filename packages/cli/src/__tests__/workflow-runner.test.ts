@@ -1,4 +1,5 @@
 import type { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { testDb, createWorkflow, mockInstance } from '@n8n/backend-test-utils';
 import { GlobalConfig } from '@n8n/config';
 import {
@@ -65,6 +66,7 @@ import { Telemetry } from '@/telemetry';
 import * as WorkflowExecuteAdditionalData from '@/workflow-execute-additional-data';
 import { EXECUTION_ENDED_WITHOUT_RESPONSE } from '@/webhooks/constants';
 import { InProcessRunLeases } from '@/scaling/in-process-run-leases';
+import { createErrorChunk } from '@/webhooks/streaming-webhook-response-chunk';
 import type { Job, JobFinishedProps } from '@/scaling/scaling.types';
 import { WorkflowRunner } from '@/workflow-runner';
 import { WorkflowStaticDataService } from '@/workflows/workflow-static-data.service';
@@ -1810,6 +1812,35 @@ describe('enqueueExecution', () => {
 		);
 	});
 
+	it('enqueues the job only after workflowExecuteBefore has finished', async () => {
+		vi.spyOn(runner, 'processError').mockResolvedValue();
+		let startHookDone = false;
+		vi.spyOn(ExecutionLifecycleHooks, 'getLifecycleHooksForScalingMain').mockReturnValueOnce(
+			mock<core.ExecutionLifecycleHooks>({
+				runHook: vi.fn(async () => {
+					await new Promise(setImmediate);
+					startHookDone = true;
+				}),
+			}),
+		);
+		let startHookDoneAtEnqueue: boolean | undefined;
+		addJob.mockImplementationOnce(async () => {
+			startHookDoneAtEnqueue = startHookDone;
+			throw new Error('stop for test purposes');
+		});
+		const data = mock<IWorkflowExecutionDataProcess>({
+			workflowData: { nodes: [], staticData: {} },
+			executionData: undefined,
+		});
+
+		// @ts-expect-error Private method
+		await expect(runner.enqueueExecution('1', 'workflow-xyz', data)).rejects.toThrow(
+			'stop for test purposes',
+		);
+
+		expect(startHookDoneAtEnqueue).toBe(true);
+	});
+
 	describe('when the start fails on main', () => {
 		const runHook = vi.fn().mockResolvedValue(undefined);
 		const data = mock<IWorkflowExecutionDataProcess>({
@@ -1842,8 +1873,7 @@ describe('enqueueExecution', () => {
 			expect(finishedRun().data.resultData.failedBeforeStart).toBe('startFailed');
 		});
 
-		it('does not flag the run once the job is enqueued', async () => {
-			addJob.mockResolvedValueOnce(mock<Job>({ id: 'job-1', data: { executionId: '1' } }));
+		it('flags the run as failed before start and does not enqueue the job when workflowExecuteBefore fails', async () => {
 			vi.spyOn(ExecutionLifecycleHooks, 'getLifecycleHooksForScalingMain').mockReturnValueOnce(
 				mock<core.ExecutionLifecycleHooks>({
 					runHook: vi.fn().mockRejectedValue(new Error('hook failed')),
@@ -1855,8 +1885,40 @@ describe('enqueueExecution', () => {
 				'hook failed',
 			);
 
-			expect(finishedRun().data.resultData.failedBeforeStart).toBeUndefined();
+			expect(addJob).not.toHaveBeenCalled();
+			expect(finishedRun().data.resultData.failedBeforeStart).toBe('startFailed');
 		});
+	});
+
+	it('sends the workflow end event after the start event when the job cannot be enqueued', async () => {
+		vi.spyOn(Container.get(ActiveExecutions), 'finalizeExecution').mockReturnValue();
+		const emit = vi.spyOn(Container.get(EventService), 'emit');
+		const data = mock<IWorkflowExecutionDataProcess>({
+			executionMode: 'webhook',
+			workflowData: { id: 'workflow-xyz', nodes: [], staticData: {} },
+			executionData: undefined,
+		});
+		vi.spyOn(ExecutionLifecycleHooks, 'getLifecycleHooksForScalingWorker').mockReturnValueOnce(
+			new core.ExecutionLifecycleHooks('webhook', '1', data.workflowData),
+		);
+		addJob.mockRejectedValueOnce(new Error('queue unavailable'));
+
+		// @ts-expect-error Private method
+		await expect(runner.enqueueExecution('1', 'workflow-xyz', data)).rejects.toThrow(
+			'queue unavailable',
+		);
+
+		const workflowEvents = emit.mock.calls
+			.map(([name]) => name)
+			.filter((name) => name === 'workflow-pre-execute' || name === 'workflow-post-execute');
+		expect(workflowEvents).toEqual(['workflow-pre-execute', 'workflow-post-execute']);
+		expect(emit).toHaveBeenCalledWith(
+			'workflow-post-execute',
+			expect.objectContaining({
+				executionId: '1',
+				runData: expect.objectContaining({ status: 'error' }),
+			}),
+		);
 	});
 
 	it('keeps the recorded trigger and failedBeforeStart in the job result', async () => {
@@ -2831,6 +2893,14 @@ describe('streaming functionality', () => {
 		expect(mockSetInterval).toHaveBeenCalledWith(expect.any(Function), 30_000);
 		// sendChunk handler is still registered on lifecycle hooks
 		expect(mockHooks.addHandler).toHaveBeenCalledWith('sendChunk', expect.any(Function));
+
+		const sendChunk = mockHooks.addHandler.mock.calls.find(([name]) => name === 'sendChunk')?.[1] as
+			| core.ExecutionLifecycleHooks['handlers']['sendChunk'][number]
+			| undefined;
+		const chunk = createErrorChunk('The run failed', 'node-1', 'Webhook');
+		await sendChunk?.call(mockHooks, chunk);
+		expect(mockResponse.write).toHaveBeenCalledWith(`${JSON.stringify(chunk)}\n`);
+		expect(mockResponse.flush).toHaveBeenCalled();
 
 		const closeHandler = mockResponse.once.mock.calls.find(([event]) => event === 'close')?.[1];
 		closeHandler?.();

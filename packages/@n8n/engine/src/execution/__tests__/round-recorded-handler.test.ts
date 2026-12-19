@@ -33,8 +33,12 @@ const graph: WorkflowGraph = {
 
 const round: RoundRecord = {
 	actions: [
-		{ nodeId: 'tool', inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] }, metadata: null },
-		{ nodeId: 'search', inputs: { kind: 'raw', value: [null] }, metadata: { id: 'b' } },
+		{ nodeId: 'tool', inputs: { kind: 'inputItem', itemIndex: 0 }, context: null },
+		{
+			nodeId: 'search',
+			inputs: { kind: 'inputItem', itemIndex: 1 },
+			context: { id: 'b' },
+		},
 	],
 	payload: { messages: ['hi'] },
 };
@@ -57,6 +61,7 @@ function makeExecutionStore(
 		parent: null,
 		lifecycleEventSubscription: { kind: 'all' },
 		finishedAt: null,
+		deadline: null,
 		graph: { seeded: [], ...graph },
 		...overrides,
 	};
@@ -64,6 +69,9 @@ function makeExecutionStore(
 		createExecution: vi.fn(),
 		loadExecution: vi.fn().mockResolvedValue(execution),
 		loadExecutionStatus: vi.fn(),
+		loadDeadline: vi.fn().mockResolvedValue(null),
+		findExecutionsPastDeadline: vi.fn().mockResolvedValue([]),
+		nextDeadline: vi.fn().mockResolvedValue(null),
 		transitionStatus: vi.fn(),
 		finishExecution: vi.fn(),
 		cancelExecution: vi.fn(),
@@ -112,6 +120,10 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 			{ id: 'step-s0', position: 0 },
 			{ id: 'step-s1', position: 1 },
 		]),
+		loadRoundProgress: vi.fn(),
+		loadRounds: vi.fn(),
+		loadSpawnedStepOutcomes: vi.fn(),
+		resumeAfterRound: vi.fn().mockResolvedValue(true),
 		resumeStep: vi.fn(),
 		resumeDueSteps: vi.fn(),
 		nextWaitDeadline: vi.fn(),
@@ -133,8 +145,7 @@ function makeStepStore(step: Partial<StepRecord> = {}, overrides: Partial<StepSt
 		loadAllGraphSteps: vi.fn(),
 		loadGraphStepsByNodeIds: vi.fn(),
 		loadWaitingSteps: vi.fn(),
-		countSettledGraphSteps: vi.fn(),
-		hasFailedGraphSteps: vi.fn(),
+		countFinishedGraphSteps: vi.fn(),
 		loadFailedGraphSteps: vi.fn(),
 		...overrides,
 	} satisfies StepStore;
@@ -161,6 +172,7 @@ describe('RoundRecordedHandler', () => {
 		await handler.handle(event);
 
 		expect(stepStore.loadRound).toHaveBeenCalledExactlyOnceWith('step-agent', 1);
+		expect(stepStore.resumeAfterRound).not.toHaveBeenCalled();
 		expect(stepStore.createSpawnedSteps).toHaveBeenCalledExactlyOnceWith({
 			executionId: 'exec-1',
 			declaringStepId: 'step-agent',
@@ -176,6 +188,47 @@ describe('RoundRecordedHandler', () => {
 		expect(stepQueue.publish.mock.invocationCallOrder[1]).toBeLessThan(
 			vi.mocked(executionStore.refreshLiveStatus).mock.invocationCallOrder[0],
 		);
+	});
+
+	it.each<[string, boolean, string[]]>([
+		['announces it before the status refresh when the wake succeeds', true, ['step-agent']],
+		['announces nothing when another caller woke it first', false, []],
+	])(
+		'wakes the declaring step of a round without actions at once, and %s',
+		async (_, woken, announced) => {
+			const stepStore = makeStepStore(
+				{},
+				{
+					loadRound: vi.fn().mockResolvedValue({ ...round, actions: [] }),
+					resumeAfterRound: vi.fn().mockResolvedValue(woken),
+				},
+			);
+			const executionStore = makeExecutionStore();
+			const { handler, stepQueue } = makeHandler(stepStore, executionStore);
+
+			await handler.handle(event);
+
+			expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
+			expect(stepStore.resumeAfterRound).toHaveBeenCalledExactlyOnceWith('step-agent', 1);
+			expect(stepQueue.publish.mock.calls.map(([message]) => message.stepId)).toEqual(announced);
+			const refreshed = vi.mocked(executionStore.refreshLiveStatus).mock.invocationCallOrder[0];
+			for (const published of stepQueue.publish.mock.invocationCallOrder) {
+				expect(published).toBeLessThan(refreshed);
+			}
+		},
+	);
+
+	it('does not wake the declaring step of a round with actions, even when the store creates no spawned step', async () => {
+		const stepStore = makeStepStore({}, { createSpawnedSteps: vi.fn().mockResolvedValue([]) });
+		const executionStore = makeExecutionStore();
+		const { handler, stepQueue } = makeHandler(stepStore, executionStore);
+
+		await handler.handle(event);
+
+		expect(stepStore.createSpawnedSteps).toHaveBeenCalledOnce();
+		expect(stepStore.resumeAfterRound).not.toHaveBeenCalled();
+		expect(stepQueue.publish).not.toHaveBeenCalled();
+		expect(executionStore.refreshLiveStatus).toHaveBeenCalledExactlyOnceWith('exec-1');
 	});
 
 	it('announces only the spawned steps that the store created', async () => {
@@ -200,13 +253,7 @@ describe('RoundRecordedHandler', () => {
 			awaitsRequest: false,
 			lastDeadline: null,
 		};
-		const stepStore = makeStepStore(
-			{},
-			{
-				loadRound: vi.fn().mockResolvedValue({ actions: [], payload: {} }),
-				createSpawnedSteps: vi.fn().mockResolvedValue([]),
-			},
-		);
+		const stepStore = makeStepStore({}, { createSpawnedSteps: vi.fn().mockResolvedValue([]) });
 		const executionStore = makeExecutionStore(
 			{},
 			{ refreshLiveStatus: vi.fn().mockResolvedValue(wait) },
@@ -225,7 +272,7 @@ describe('RoundRecordedHandler', () => {
 	});
 
 	it.each(['completed', 'failed', 'cancelled'] as const)(
-		'creates no spawned step in a %s execution',
+		'creates, wakes, announces and refreshes nothing in a %s execution',
 		async (status) => {
 			const stepStore = makeStepStore();
 			const executionStore = makeExecutionStore({ status });
@@ -234,6 +281,7 @@ describe('RoundRecordedHandler', () => {
 			await handler.handle(event);
 
 			expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
+			expect(stepStore.resumeAfterRound).not.toHaveBeenCalled();
 			expect(stepQueue.publish).not.toHaveBeenCalled();
 			expect(executionStore.refreshLiveStatus).not.toHaveBeenCalled();
 		},
@@ -242,15 +290,43 @@ describe('RoundRecordedHandler', () => {
 	it.each<[string, Partial<StepRecord>]>([
 		['no longer waits', { status: 'completed', waitDeclaration: { round: 1 } }],
 		['waits on something else than a round', { waitDeclaration: { resumeBinding: 'execution' } }],
-	])('creates no spawned step when the declaring step %s', async (_, step) => {
-		const stepStore = makeStepStore(step);
-		const { handler, stepQueue } = makeHandler(stepStore);
+	])(
+		'creates and announces nothing, and only refreshes the execution status, when the declaring step %s',
+		async (_, step) => {
+			const stepStore = makeStepStore(step);
+			const executionStore = makeExecutionStore();
+			const { handler, stepQueue } = makeHandler(stepStore, executionStore);
+
+			await handler.handle(event);
+
+			expect(stepStore.loadRound).not.toHaveBeenCalled();
+			expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
+			expect(stepStore.resumeAfterRound).not.toHaveBeenCalled();
+			expect(stepQueue.publish).not.toHaveBeenCalled();
+			expect(executionStore.refreshLiveStatus).toHaveBeenCalledExactlyOnceWith('exec-1');
+		},
+	);
+
+	it('refreshes the execution status on a repeated event after an earlier attempt woke the step and failed before its refresh', async () => {
+		const stepStore = makeStepStore(
+			{},
+			{ loadRound: vi.fn().mockResolvedValue({ ...round, actions: [] }) },
+		);
+		const executionStore = makeExecutionStore(
+			{},
+			{ refreshLiveStatus: vi.fn().mockRejectedValueOnce(new Error('connection lost')) },
+		);
+		const { handler } = makeHandler(stepStore, executionStore);
+		await expect(handler.handle(event)).rejects.toThrow('connection lost');
+		vi.mocked(stepStore.loadStep).mockResolvedValue({
+			...(await stepStore.loadStep('step-agent')),
+			status: 'queued',
+		});
 
 		await handler.handle(event);
 
-		expect(stepStore.loadRound).not.toHaveBeenCalled();
-		expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
-		expect(stepQueue.publish).not.toHaveBeenCalled();
+		expect(stepStore.resumeAfterRound).toHaveBeenCalledOnce();
+		expect(executionStore.refreshLiveStatus).toHaveBeenCalledTimes(2);
 	});
 
 	it('does nothing when a deletion removed the execution and its steps', async () => {
@@ -279,12 +355,12 @@ describe('RoundRecordedHandler', () => {
 		expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
 	});
 
-	it('throws, creating nothing, when the round the step waits on does not exist', async () => {
+	it('throws, creating nothing, when the step waits on a round that does not exist', async () => {
 		const stepStore = makeStepStore({}, { loadRound: vi.fn().mockResolvedValue(null) });
 		const { handler, stepQueue } = makeHandler(stepStore);
 
 		await expect(handler.handle(event)).rejects.toThrow(
-			'step step-agent of node "Agent" waits on round 1, which does not exist',
+			/^step step-agent of node "Agent" waits on round 1, which does not exist$/,
 		);
 
 		expect(stepStore.createSpawnedSteps).not.toHaveBeenCalled();
@@ -292,8 +368,8 @@ describe('RoundRecordedHandler', () => {
 	});
 
 	it.each([
-		['names no target node', { inputs: { kind: 'raw', value: [] } }],
-		['names an empty target node', { nodeId: '', inputs: { kind: 'raw', value: [] } }],
+		['names no target node', { inputs: { kind: 'inputItem', itemIndex: 0 } }],
+		['names an empty target node', { nodeId: '', inputs: { kind: 'inputItem', itemIndex: 0 } }],
 	])('throws, creating nothing, when an action %s', async (_, action) => {
 		const stepStore = makeStepStore(
 			{},
@@ -319,7 +395,10 @@ describe('RoundRecordedHandler', () => {
 			{
 				loadRound: vi.fn().mockResolvedValue({
 					...round,
-					actions: [round.actions[0], { nodeId: 'ghost', inputs: { kind: 'raw', value: [] } }],
+					actions: [
+						round.actions[0],
+						{ nodeId: 'ghost', inputs: { kind: 'inputItem', itemIndex: 0 } },
+					],
 				}),
 			},
 		);

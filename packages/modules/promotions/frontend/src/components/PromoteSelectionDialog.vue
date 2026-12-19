@@ -21,7 +21,6 @@ const props = withDefaults(
 		open: boolean;
 		changeCount: number;
 		environmentName: string;
-		baseBranchName: string;
 		createBranchOnPromotion: boolean;
 		providerType: PromotionProviderType;
 		/**
@@ -48,25 +47,27 @@ const messageField = useTemplateRef('messageField');
 const hasUnresolved = computed(() => props.unresolved.length > 0);
 const { lead, rows } = usePromotionUnresolvedSummary(() => props.unresolved, 'promote');
 
-const counted = (
-	key: 'promotions.preview.promote.dialog.title' | 'promotions.preview.submit.promote',
-) =>
-	i18n.baseText(key, {
+const dialogTitle = computed(() =>
+	i18n.baseText('promotions.preview.promote.dialog.title', {
 		adjustToNumber: props.changeCount,
-		interpolate: { count: String(props.changeCount) },
-	});
+		interpolate: { count: String(props.changeCount), environment: props.environmentName },
+	}),
+);
 
 // With unresolved dependencies, the button repeats the label of the button that opened the dialog.
 const confirmLabel = computed(() =>
 	hasUnresolved.value
-		? counted('promotions.preview.submit.promote')
+		? i18n.baseText('promotions.preview.submit.promote', {
+				adjustToNumber: props.changeCount,
+				interpolate: { count: String(props.changeCount) },
+			})
 		: i18n.baseText('promotions.preview.promote.dialog.confirm'),
 );
 
 const bodyText = computed(() => {
 	if (props.providerType === 'gitlab' && props.createBranchOnPromotion) {
 		return i18n.baseText('promotions.preview.promote.dialog.body.mergeRequest', {
-			interpolate: { environment: props.environmentName, branch: props.baseBranchName },
+			interpolate: { environment: props.environmentName },
 		});
 	}
 	return props.createBranchOnPromotion
@@ -74,7 +75,7 @@ const bodyText = computed(() => {
 				interpolate: { environment: props.environmentName },
 			})
 		: i18n.baseText('promotions.preview.promote.dialog.body.toBranch', {
-				interpolate: { environment: props.environmentName, branch: props.baseBranchName },
+				interpolate: { environment: props.environmentName },
 			});
 });
 
@@ -98,7 +99,7 @@ function submit() {
 		@update:open="emit('update:open', $event)"
 	>
 		<N8nDialogHeader>
-			<N8nDialogTitle>{{ counted('promotions.preview.promote.dialog.title') }}</N8nDialogTitle>
+			<N8nDialogTitle>{{ dialogTitle }}</N8nDialogTitle>
 		</N8nDialogHeader>
 		<N8nDialogBody>
 			<form

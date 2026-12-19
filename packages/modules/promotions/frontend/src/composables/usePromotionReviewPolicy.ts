@@ -11,12 +11,14 @@ import { getPromotionSettings } from '../promotions.api';
 export function usePromotionReviewPolicy() {
 	const rootStore = useRootStore();
 	const policy = ref<PromotionReviewPolicy>();
+	// Read from the same settings response, so a dialog needs one request.
+	const projectEnvironments = ref<boolean>();
 
 	onMounted(async () => {
 		try {
-			policy.value = toPromotionReviewPolicy(
-				await getPromotionSettings(rootStore.publicApiContext),
-			);
+			const settings = await getPromotionSettings(rootStore.publicApiContext);
+			policy.value = toPromotionReviewPolicy(settings);
+			projectEnvironments.value = settings.projectEnvironments;
 		} catch {
 			// The server applies the policy on every promote, so the page works without it.
 		}
@@ -29,5 +31,8 @@ export function usePromotionReviewPolicy() {
 		policy.value === undefined ? undefined : policy.value === 'off',
 	);
 
-	return { isAlwaysRequired, isReviewsOff };
+	/** Undefined until the settings load. */
+	const isProjectEnvironmentsOn = computed(() => projectEnvironments.value);
+
+	return { isAlwaysRequired, isReviewsOff, isProjectEnvironmentsOn };
 }

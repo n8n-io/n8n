@@ -6,7 +6,7 @@ import { createListTagsTool } from '../tools/list-tags.tool';
 // EOF Experiment cleanup
 
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users): restore `type McpServer`; keep createMcpHandler.
-import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
+import { createMcpHandler, InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
 import { LicenseState, ModuleRegistry, type Logger } from '@n8n/backend-common';
 import {
 	EventService,
@@ -37,6 +37,7 @@ import {
 } from '@n8n/db';
 import { Container } from '@n8n/di';
 import type { SecurityContext } from '@n8n/permissions';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { InstanceSettings } from 'n8n-core';
 import type { IRun } from 'n8n-workflow';
 import {
@@ -95,6 +96,7 @@ import type {
 	McpClientInfo,
 	ToolDefinition,
 	ToolHandlerResult,
+	ToolShape,
 } from '../mcp.types';
 import { McpPreferencesNoteService } from '../mcp-preferences-note.service';
 import { createWorkflow } from './mock.utils';
@@ -583,18 +585,6 @@ describe('McpService', () => {
 	});
 
 	describe('getServer', () => {
-		it('should create MCP server with registered tools', async () => {
-			const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
-
-			const server = await mcpService.getServer(user, mcpFeatureFlags());
-
-			expect(server).toBeDefined();
-			// Verify server has expected MCP server methods
-			expect(typeof server.connect).toBe('function');
-			expect(typeof server.close).toBe('function');
-			expect(typeof server.registerTool).toBe('function');
-		});
-
 		it.each([true, false])(
 			'registers the preference tools only while the MCP Preferences switch is %s',
 			async (preferencesEnabled) => {
@@ -617,6 +607,27 @@ describe('McpService', () => {
 			},
 		);
 
+		it('keeps telemetry failures separate from transport failures', async () => {
+			const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
+			const server = await mcpService.getServer(user, mcpFeatureFlags());
+			const [client, transport] = InMemoryTransport.createLinkedPair();
+			const received: unknown[] = [];
+			client.onmessage = (message) => received.push(message);
+			await server.connect(transport);
+			const track = vi.mocked(Container.get(TelemetryProxy).track);
+			track.mockImplementationOnce(() => {
+				throw new Error('Telemetry failed');
+			});
+			const response = { jsonrpc: '2.0', id: 1, result: { tools: [] } } as const;
+
+			await transport.send(response);
+			expect(received).toEqual([response]);
+
+			await client.close();
+			await expect(transport.send(response)).rejects.toThrow('Not connected');
+			expect(track).toHaveBeenCalledTimes(1);
+		});
+
 		describe('protocol serving through createMcpHandler', () => {
 			const sseData = (text: string): Array<Record<string, unknown>> =>
 				text
@@ -624,10 +635,14 @@ describe('McpService', () => {
 					.filter((line) => line.startsWith('data: '))
 					.map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>);
 
-			const buildHandler = async (flags = mcpFeatureFlags(), auth?: McpAuthContext) => {
+			const buildHandler = async (
+				flags = mcpFeatureFlags(),
+				auth?: McpAuthContext,
+				clientInfo?: McpClientInfo,
+			) => {
 				const user = Object.assign(new User(), { id: 'user-1', role: GLOBAL_MEMBER_ROLE });
 				return createMcpHandler(
-					async () => await mcpService.getServer(user, flags, undefined, auth),
+					async () => await mcpService.getServer(user, flags, clientInfo, auth),
 					{ legacy: 'stateless' },
 				);
 			};
@@ -737,6 +752,77 @@ describe('McpService', () => {
 				},
 			);
 
+			it.each([
+				{ name: 'get_user_preferences', reported: 'get_user_preferences', modern: true },
+				{ name: 'private_tool_name', reported: 'unknown', modern: false },
+			])(
+				'tracks an unavailable tool without sending client input (modern: $modern)',
+				async ({ name, reported, modern }) => {
+					const clientInfo = modern ? { name: 'ChatGPT', version: '1.0.0' } : undefined;
+					const handler = await buildHandler(
+						mcpFeatureFlags(),
+						{ grantedScopes: ['workflow:read'] },
+						clientInfo,
+					);
+					const meta = modern
+						? {
+								'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+								'io.modelcontextprotocol/clientCapabilities': {},
+								'io.modelcontextprotocol/clientInfo': clientInfo,
+							}
+						: undefined;
+					const response = await handler.fetch(
+						new Request('http://n8n.local/mcp-server/http', {
+							method: 'POST',
+							headers: {
+								'content-type': 'application/json',
+								accept: 'application/json, text/event-stream',
+								...(modern && {
+									'mcp-method': 'tools/call',
+									'mcp-name': name,
+									'mcp-protocol-version': '2026-07-28',
+								}),
+							},
+							body: JSON.stringify({
+								jsonrpc: '2.0',
+								id: 1,
+								method: 'tools/call',
+								params: { name, arguments: { query: 'private input' }, _meta: meta },
+							}),
+						}),
+					);
+					const text = await response.text();
+					const reply = modern ? (JSON.parse(text) as Record<string, unknown>) : sseData(text)[0];
+					expect(reply.error).toMatchObject({ code: -32602, message: `Tool ${name} not found` });
+					expect(Container.get(TelemetryProxy).track).toHaveBeenCalledExactlyOnceWith(
+						TELEMETRY_EVENT.MCP.UNAVAILABLE_TOOL_REQUESTED,
+						{
+							user_id: 'user-1',
+							tool_name: reported,
+							client_brand: modern ? 'openai' : null,
+							client_type: modern ? 'assistant' : null,
+						},
+					);
+				},
+			);
+
+			it('does not count other invalid params errors as missing tools', async () => {
+				const handler = await buildHandler();
+				const response = await handler.fetch(
+					new Request('http://n8n.local/mcp-server/http', {
+						method: 'POST',
+						headers: {
+							'content-type': 'application/json',
+							accept: 'application/json, text/event-stream',
+						},
+						body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {} }),
+					}),
+				);
+
+				expect(sseData(await response.text())[0].error).toMatchObject({ code: -32602 });
+				expect(Container.get(TelemetryProxy).track).not.toHaveBeenCalled();
+			});
+
 			it('serves tools/list to a 2026-07-28 client with bridged JSON schemas', async () => {
 				const handler = await buildHandler();
 
@@ -772,6 +858,16 @@ describe('McpService', () => {
 					};
 				};
 				expect(body.result.resultType).toBe('complete');
+
+				expect(Container.get(TelemetryProxy).track).toHaveBeenCalledExactlyOnceWith(
+					TELEMETRY_EVENT.MCP.TOOLS_LISTED,
+					{
+						user_id: 'user-1',
+						client_brand: null,
+						client_type: null,
+						tool_count: body.result.tools.length,
+					},
+				);
 
 				const toolNames = body.result.tools.map((tool) => tool.name);
 				expect(toolNames).toContain('search_workflows');
@@ -1525,7 +1621,10 @@ describe('McpService', () => {
 
 		describe('login id of the caller', () => {
 			const loginCtx = (): OperationContext => ({
-				security: mock<SecurityContext>({ subIdentityId: 'login-1' }),
+				security: mock<SecurityContext>({
+					subIdentityId: 'login-1',
+					subjectClaim: { sourceId: 'source-1', issuer: 'https://idp.example', subject: 'bot' },
+				}),
 			});
 
 			it('should pass the operation context to the registrar', async () => {
@@ -1538,7 +1637,7 @@ describe('McpService', () => {
 			});
 
 			it('should pass the operation context to the tools the server registers', async () => {
-				const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+				const tools = new Map<string, ToolDefinition<ToolShape, ToolHandlerResult>>();
 				const createRegistrar = mcpService.createToolRegistrar.bind(mcpService);
 				vi.spyOn(mcpService, 'createToolRegistrar').mockImplementation((...args) => {
 					const register = createRegistrar(...args);
@@ -1566,18 +1665,25 @@ describe('McpService', () => {
 						throw new Error('boom');
 					},
 				],
-			])('should emit `mcp-tool-called` with the login id when a tool %s', async (_, impl) => {
-				const server = await mcpService.getServer(mcpUser(), mcpFeatureFlags());
+			])(
+				'should emit `mcp-tool-called` with the login and its source when a tool %s',
+				async (_, impl) => {
+					const server = await mcpService.getServer(mcpUser(), mcpFeatureFlags());
 
-				await registerAndInvoke(server, 'my_tool', impl, {}, { ctx: loginCtx() }).catch(
-					() => undefined,
-				);
+					await registerAndInvoke(server, 'my_tool', impl, {}, { ctx: loginCtx() }).catch(
+						() => undefined,
+					);
 
-				expect(eventService.emit).toHaveBeenCalledWith(
-					'mcp-tool-called',
-					expect.objectContaining({ toolName: 'my_tool', loginId: 'login-1' }),
-				);
-			});
+					expect(eventService.emit).toHaveBeenCalledWith(
+						'mcp-tool-called',
+						expect.objectContaining({
+							toolName: 'my_tool',
+							loginId: 'login-1',
+							loginSourceId: 'source-1',
+						}),
+					);
+				},
+			);
 
 			it('should emit `mcp-tool-called` without a login id when there is no context', async () => {
 				const server = await mcpService.getServer(mcpUser(), mcpFeatureFlags());
@@ -1591,12 +1697,13 @@ describe('McpService', () => {
 					.mock.calls.find(([name]) => name === 'mcp-tool-called')!;
 				expect(payload).toMatchObject({ toolName: 'my_tool' });
 				expect((payload as { loginId?: string }).loginId).toBeUndefined();
+				expect(payload).not.toHaveProperty('loginSourceId');
 			});
 		});
 
 		describe('get_workflow_execution data size limit', () => {
 			const captureTools = () => {
-				const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+				const tools = new Map<string, ToolDefinition<ToolShape, ToolHandlerResult>>();
 				const createRegistrar = mcpService.createToolRegistrar.bind(mcpService);
 				vi.spyOn(mcpService, 'createToolRegistrar').mockImplementation((...args) => {
 					const register = createRegistrar(...args);
@@ -1838,7 +1945,7 @@ describe('McpService', () => {
 				mockInstance(WorkflowPublicationStatusService),
 			);
 
-			const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+			const tools = new Map<string, ToolDefinition<ToolShape, ToolHandlerResult>>();
 			const createRegistrar = service.createToolRegistrar.bind(service);
 			vi.spyOn(service, 'createToolRegistrar').mockImplementation((...args) => {
 				const register = createRegistrar(...args);
@@ -1913,7 +2020,7 @@ describe('McpService', () => {
 				mockInstance(WorkflowPublicationStatusService),
 			);
 
-			const tools = new Map<string, ToolDefinition<z.ZodRawShape, ToolHandlerResult>>();
+			const tools = new Map<string, ToolDefinition<ToolShape, ToolHandlerResult>>();
 			const createRegistrar = service.createToolRegistrar.bind(service);
 			vi.spyOn(service, 'createToolRegistrar').mockImplementation((...args) => {
 				const register = createRegistrar(...args);

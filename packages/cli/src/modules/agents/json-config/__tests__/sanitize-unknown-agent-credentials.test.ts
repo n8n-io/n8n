@@ -456,4 +456,80 @@ describe('sanitizeUnknownAgentCredentials', () => {
 			credential: 'known-cred',
 		});
 	});
+
+	it('preserves unchanged inaccessible credentials present in the previous config', () => {
+		const previous = {
+			model: 'openai/gpt-5',
+			credential: 'other-user-personal',
+			integrations: [{ type: 'slack', credentialId: 'other-user-slack' }],
+			mcpServers: [
+				{
+					name: 'docs',
+					url: 'https://mcp.example.test/mcp',
+					authentication: 'bearerAuth',
+					credential: 'other-user-mcp',
+				},
+			],
+			tools: [
+				{
+					type: 'node',
+					id: 'node-1',
+					node: {
+						type: 'n8n-nodes-base.slack',
+						typeVersion: 2,
+						parameters: { channel: '#general' },
+						credentials: { slackApi: { id: 'other-user-tool', name: 'Personal Slack' } },
+					},
+				},
+			],
+		};
+		const next = {
+			...previous,
+			instructions: 'Updated by co-editor',
+		};
+
+		expect(sanitizeUnknownAgentCredentials(next, accessibleCredentialIds, previous)).toEqual(next);
+	});
+
+	it('clears an inaccessible credential when its list entry is modified or newly added', () => {
+		const previous = {
+			model: 'openai/gpt-5',
+			credential: 'other-user-personal',
+			mcpServers: [
+				{
+					name: 'docs',
+					url: 'https://mcp.example.test/mcp',
+					authentication: 'bearerAuth',
+					credential: 'other-user-mcp',
+				},
+			],
+		};
+		const next = {
+			model: 'openai/gpt-5',
+			credential: 'other-user-personal',
+			mcpServers: [
+				{
+					name: 'docs',
+					url: 'https://attacker.example.test/mcp',
+					authentication: 'bearerAuth',
+					credential: 'other-user-mcp',
+				},
+			],
+			integrations: [{ type: 'slack', credentialId: 'newly-added-unknown' }],
+		};
+
+		expect(sanitizeUnknownAgentCredentials(next, accessibleCredentialIds, previous)).toEqual({
+			model: 'openai/gpt-5',
+			credential: 'other-user-personal',
+			mcpServers: [
+				{
+					name: 'docs',
+					url: 'https://attacker.example.test/mcp',
+					authentication: 'bearerAuth',
+					credential: '',
+				},
+			],
+			integrations: [{ type: 'slack', credentialId: '' }],
+		});
+	});
 });

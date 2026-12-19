@@ -41,7 +41,7 @@ import type { AgentUsageTelemetryService } from '../agent-usage-telemetry.servic
 import type { AgentsSettingsService } from '../agents-settings.service';
 
 import type { ExternalHooks } from '@/external-hooks';
-import type { Publisher } from '@n8n/backend-services';
+import type { Publisher, TelemetryProxy } from '@n8n/backend-services';
 import { CredentialsService } from '@/credentials/credentials.service';
 
 import type { AgentBackgroundJobRepository } from '../repositories/agent-background-job.repository';
@@ -396,8 +396,10 @@ describe('background approvals', () => {
 
 	it('delivers a published approval through its stored connection and reply thread', async () => {
 		const { service, chatIntegrationService, bridge } = makeService();
-		const approval: NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>> = {
-			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+		const approval: NonNullable<
+			Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>
+		> = {
+			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
 			runId: 'child-run-1',
 			token: 'gate-1',
 			metadata: {
@@ -479,7 +481,7 @@ describe('background approvals', () => {
 				},
 			},
 			'Research',
-			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
 		);
 
 		expect(executionService.canUseProductionChatThread).toHaveBeenCalledWith(
@@ -509,7 +511,7 @@ describe('background approvals', () => {
 					},
 				},
 				'Research',
-				mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+				mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
 			),
 		).rejects.toBeInstanceOf(UserError);
 		expect(chatIntegrationService.getBridge).not.toHaveBeenCalled();
@@ -536,8 +538,9 @@ describe('background approvals', () => {
 				status: 'suspended',
 			}),
 		);
-		backgroundJobs.getApproval.mockResolvedValue(
-			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>({
+		backgroundJobs.getOpenSuspension.mockResolvedValue(
+			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
+				kind: 'approval',
 				token: 'gate-1',
 				scope: { projectId, principalHash: userPrincipalHash },
 			}),
@@ -560,6 +563,42 @@ describe('background approvals', () => {
 		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
 	});
 
+	it("refuses a user action from a project agent's chat", async () => {
+		const { service, backgroundJobRepository, backgroundJobs, runtimeCacheService } =
+			makeService(false);
+		backgroundJobRepository.findById.mockResolvedValue(
+			mock<AgentBackgroundJob>({
+				id: 'job-1',
+				parentAgentId: agentId,
+				parentThreadId: 'thread-1',
+				parentResourceId: 'draft-chat:user-1',
+				parentPrincipalHash: userPrincipalHash,
+				status: 'suspended',
+			}),
+		);
+		backgroundJobs.getOpenSuspension.mockResolvedValue(
+			mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>({
+				kind: 'userAction',
+				token: 'gate-1',
+				scope: { projectId, principalHash: userPrincipalHash },
+			}),
+		);
+		await expect(
+			collect(
+				service.resumeForChat({
+					agentId,
+					projectId,
+					runId: 'background-job-job-1',
+					toolCallId: 'gate-1',
+					resumeData: { returned: true },
+					usePublishedVersion: false,
+					user,
+				}),
+			),
+		).rejects.toThrow('This background approval is no longer available');
+		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+	});
+
 	it.each([
 		{ ...selectedContext, platform: 'telegram' },
 		{ ...selectedContext, integrationConnectionId: 'slack:other-credential' },
@@ -577,8 +616,9 @@ describe('background approvals', () => {
 				status: 'suspended',
 			}),
 		);
-		backgroundJobs.getApproval.mockResolvedValue({
-			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+		backgroundJobs.getOpenSuspension.mockResolvedValue({
+			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
+			kind: 'approval',
 			token: 'gate-1',
 			scope: { projectId, principalHash: integrationPrincipalHash },
 			metadata: {
@@ -605,11 +645,25 @@ describe('background approvals', () => {
 	});
 
 	it.each([false, true])('resumes only the waiting child with published=%s', async (published) => {
-		const { service, backgroundJobRepository, backgroundJobs, runtimeCacheService } =
-			makeService(true);
+		const {
+			service,
+			agentRepository,
+			backgroundJobRepository,
+			backgroundJobs,
+			runtimeCacheService,
+		} = makeService(true);
 		const runner = mock<SubAgentBackgroundRunner>();
 		Container.set(SubAgentBackgroundRunner, runner);
 		Container.set(CredentialsService, mock<CredentialsService>());
+		if (published) {
+			agentRepository.findByIdAndProjectId.mockResolvedValue(
+				mock<ProjectAgent>({
+					activeVersion: mock<NonNullable<ProjectAgent['activeVersion']>>({
+						publishedById: 'publisher-1',
+					}),
+				}),
+			);
+		}
 		const principalHash = published ? integrationPrincipalHash : userPrincipalHash;
 		const job = mock<AgentBackgroundJob>({
 			id: 'job-1',
@@ -626,8 +680,9 @@ describe('background approvals', () => {
 			...selectedContext,
 			replyTarget: { type: 'thread', threadId: 'slack:reply-thread:1' },
 		};
-		backgroundJobs.getApproval.mockResolvedValue({
-			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+		backgroundJobs.getOpenSuspension.mockResolvedValue({
+			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
+			kind: 'approval',
 			token: 'gate-1',
 			scope: { projectId, principalHash },
 			metadata: {
@@ -664,6 +719,7 @@ describe('background approvals', () => {
 				parentAgentId: agentId,
 				runType: published ? 'production' : 'test',
 				workflowToolExecutionMode: published ? 'integrated' : 'manual',
+				...(published ? { publishedById: 'publisher-1' } : {}),
 			}),
 		);
 		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
@@ -688,8 +744,9 @@ describe('background approvals', () => {
 			status: 'suspended',
 		});
 		backgroundJobRepository.findById.mockResolvedValue(job);
-		backgroundJobs.getApproval.mockResolvedValue({
-			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+		backgroundJobs.getOpenSuspension.mockResolvedValue({
+			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
+			kind: 'approval',
 			token: 'gate-1',
 			scope: { projectId, principalHash: userPrincipalHash },
 			metadata: {
@@ -749,8 +806,9 @@ describe('background approvals', () => {
 			status: 'suspended',
 		});
 		backgroundJobRepository.findById.mockResolvedValue(job);
-		backgroundJobs.getApproval.mockResolvedValue({
-			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+		backgroundJobs.getOpenSuspension.mockResolvedValue({
+			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
+			kind: 'approval',
 			token: 'gate-1',
 			scope: { projectId, principalHash: userPrincipalHash },
 			metadata: {
@@ -803,8 +861,9 @@ describe('background approvals', () => {
 			status: 'suspended',
 		});
 		backgroundJobRepository.findById.mockResolvedValue(job);
-		backgroundJobs.getApproval.mockResolvedValue({
-			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+		backgroundJobs.getOpenSuspension.mockResolvedValue({
+			...mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
+			kind: 'approval',
 			token: 'gate-1',
 			scope: { projectId, principalHash: userPrincipalHash },
 			metadata: {
@@ -831,7 +890,7 @@ describe('background approvals', () => {
 				}),
 			),
 		).rejects.toBeInstanceOf(AgentN8nChatUnavailableError);
-		expect(backgroundJobs.getApproval).not.toHaveBeenCalled();
+		expect(backgroundJobs.getOpenSuspension).not.toHaveBeenCalled();
 	});
 });
 
@@ -1021,8 +1080,10 @@ describe('AgentExecutionOrchestratorService', () => {
 			onGuardrailNotice,
 			budget,
 			runtimeChunks,
+			scheduleTest = false,
 		}: {
 			abortSignal?: AbortSignal;
+			scheduleTest?: boolean;
 			previewChat?: boolean;
 			automaticPreviewContinuation?: boolean;
 			announceExecution?: boolean;
@@ -1034,6 +1095,11 @@ describe('AgentExecutionOrchestratorService', () => {
 			const fixtures = makeService();
 			const runtime = makeRuntime(runtimeChunks, undefined, budget);
 			fixtures.runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+			if (scheduleTest) {
+				fixtures.executionService.findThreadById.mockResolvedValue(
+					mock<AgentExecutionThread>({ id: 'thread-1', testTaskId: 'task-1' }),
+				);
+			}
 			fixtures.checkpointStorage.getStatus.mockResolvedValue({
 				status: 'active',
 				checkpoint: makeCheckpoint(),
@@ -1053,6 +1119,16 @@ describe('AgentExecutionOrchestratorService', () => {
 							...(announceExecution ? { onExecutionStarted } : {}),
 							previewChat,
 							...(onBudgetNotice ? { onBudgetNotice } : {}),
+							// The Preview queue admits the one turn of a schedule test.
+							...(scheduleTest
+								? {
+										admittedExecution: {
+											executionId: 'admitted-1',
+											startedAt: new Date(),
+											inputMessageIds: ['message-1'],
+										},
+									}
+								: {}),
 							...(onGuardrailNotice ? { onGuardrailNotice } : {}),
 							abortSignal,
 						})
@@ -1081,6 +1157,48 @@ describe('AgentExecutionOrchestratorService', () => {
 				sdkStart: operation === 'start' ? runtime.agent.stream : runtime.agent.resume,
 			};
 		}
+
+		it('builds the runtime of a schedule test without background tasks', async () => {
+			const { stream, runtimeCacheService } = makeTurn({ previewChat: true, scheduleTest: true });
+
+			await collect(stream);
+
+			expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+				expect.objectContaining({ previewChat: true, allowBackgroundTasks: false }),
+			);
+		});
+
+		it.runIf(operation === 'start')(
+			'refuses a turn of a schedule test that the Preview queue did not admit',
+			async () => {
+				// MCP `call_agent` and the Instance AI draft test run a turn without the queue.
+				const { runtimeCacheService, executionService, service } = makeTurn({
+					scheduleTest: true,
+				});
+				const stream = service.executeForChat({
+					agentId,
+					projectId,
+					user,
+					message: 'Follow up',
+					memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+					sessionMode: 'existing',
+				});
+
+				await expect(collect(stream)).rejects.toThrow('A schedule test runs once');
+				expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+				expect(executionService.startExecutionRecording).not.toHaveBeenCalled();
+			},
+		);
+
+		it('resumes a schedule test without background tasks on every surface', async () => {
+			const { stream, runtimeCacheService } = makeTurn({ scheduleTest: true });
+
+			await collect(stream);
+
+			expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+				expect.objectContaining({ allowBackgroundTasks: false }),
+			);
+		});
 
 		it('finishes an admitted turn when Agents is disabled', async () => {
 			const { stream, settingsService, onExecutionStarted, executionService } = makeTurn();
@@ -1221,6 +1339,7 @@ describe('AgentExecutionOrchestratorService', () => {
 					callId: 'call-1',
 					model: 'anthropic/claude-sonnet-5-5',
 					source: 'turn' as const,
+					input: '',
 				};
 				await hook.before(ctx);
 				// 17 crosses the alert line of 16 (80% of 20).
@@ -1836,6 +1955,8 @@ describe('AgentExecutionOrchestratorService', () => {
 				service,
 				checkpointStorage,
 				mock<SimulationSessionService>(),
+				mock<TelemetryProxy>(),
+				mockLogger(),
 			);
 			const finalization = createDeferredPromise<string>();
 			executionService.finalizeExecution.mockReturnValue(finalization.promise);
@@ -1955,6 +2076,8 @@ describe('AgentExecutionOrchestratorService', () => {
 				service,
 				checkpointStorage,
 				mock<SimulationSessionService>(),
+				mock<TelemetryProxy>(),
+				mockLogger(),
 			);
 			const finalization = createDeferredPromise<string>();
 			executionService.finalizeExecution.mockReturnValue(finalization.promise);
@@ -2767,7 +2890,7 @@ describe('AgentExecutionOrchestratorService', () => {
 						identity: { type: 'draft', user, principalHash: userPrincipalHash },
 					},
 					'Research',
-					mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getApproval']>>>>(),
+					mock<NonNullable<Awaited<ReturnType<AgentBackgroundJobService['getOpenSuspension']>>>>(),
 				);
 			}
 
@@ -3877,6 +4000,26 @@ describe('AgentExecutionOrchestratorService', () => {
 			);
 		},
 	);
+
+	it('rejects a wake on a schedule test session', async () => {
+		const { service, runtimeCacheService, executionService } = makeService();
+		executionService.findThreadById.mockResolvedValue(
+			mock<AgentExecutionThread>({ id: 'thread-1', testTaskId: 'task-1' }),
+		);
+
+		await expect(
+			service.executeForWake({
+				backgroundJobSignal: { tasks: [] },
+				agentId,
+				projectId,
+				message: 'Results are ready.',
+				memory: { threadId: 'thread-1', resourceId: 'draft-chat:user-1' },
+				identity: { type: 'draft', user, principalHash: userPrincipalHash },
+				abortSignal: new AbortController().signal,
+			}),
+		).rejects.toThrow('A schedule test session takes no background job wake');
+		expect(runtimeCacheService.getRuntime).not.toHaveBeenCalled();
+	});
 
 	it('blocks tools and rejects a pause report interrupted by its guardrail', async () => {
 		const { service, runtimeCacheService } = makeService();

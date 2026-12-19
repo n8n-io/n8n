@@ -16,7 +16,10 @@ export type SharedPolicyInput = ExecutionLimits & { name: string };
 /** A named policy that an admin can give to many projects. */
 export type SharedPolicy = SharedPolicyInput & { id: string };
 
-export type SharedPolicyWithProjectCount = SharedPolicy & { projectCount: number };
+export type SharedPolicyWithProjectCount = SharedPolicy & {
+	projectCount: number;
+	scopes: AssignablePolicyScope[];
+};
 
 export type ProjectOfPolicy = { id: string; name: string };
 

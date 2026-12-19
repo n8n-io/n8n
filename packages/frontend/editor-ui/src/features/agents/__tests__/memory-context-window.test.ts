@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ProviderCatalog } from '../composables/useAgentApi';
-import type { AgentJsonConfig } from '../types';
-import { getMemoryWindowWarnings } from '../utils/memory-context-window';
+import type { ProviderCatalog } from '@/features/agents/composables/useAgentApi';
+import type { AgentJsonConfig } from '@/features/agents/types';
+import { getMemoryWindowWarnings } from '@/features/agents/utils/memory-context-window';
 
 const catalog: ProviderCatalog = {
 	openai: {

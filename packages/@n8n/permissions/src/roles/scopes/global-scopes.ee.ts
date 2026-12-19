@@ -9,6 +9,7 @@ export const GLOBAL_OWNER_SCOPES: Scope[] = [
 	'mcpServer:create',
 	'mcpServer:read',
 	'mcpServer:update',
+	'mcpServer:publish',
 	'mcpServer:delete',
 	'mcpServer:list',
 	'mcpServer:connect',
@@ -201,6 +202,7 @@ export const GLOBAL_OWNER_SCOPES: Scope[] = [
 	'executionLimit:update',
 	'projectExecutionLimit:read',
 	'projectExecutionLimit:update',
+	'modelUsage:read',
 	'apiKey:manage',
 	'apiKey:create',
 	'apiKey:update',
@@ -228,6 +230,8 @@ export const GLOBAL_OWNER_SCOPES: Scope[] = [
 	'trustedSource:list',
 	'serviceAccount:create',
 	'serviceAccount:read',
+	'serviceAccount:update',
+	'serviceAccount:delete',
 	'serviceAccount:list',
 ];
 

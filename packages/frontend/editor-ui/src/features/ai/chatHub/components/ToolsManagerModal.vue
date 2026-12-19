@@ -44,6 +44,7 @@ import { useRestrictedNodeWarning } from '@/features/shared/nodeCreator/composab
 import { RestrictedTypeCallout } from '@n8n/frontend-module-type-availability-policies';
 import { useChatToolRestriction } from '@/features/ai/chatHub/composables/useChatToolRestriction';
 import { partitionLast } from '@n8n/utils/sort/partition-last';
+import { matchesAllTerms } from '@n8n/utils/search/matches-all-terms';
 
 defineOptions({ inheritAttrs: false });
 
@@ -179,25 +180,19 @@ const filteredConfiguredTools = computed(() => {
 	if (!debouncedSearchQuery.value) {
 		return tools.value;
 	}
-	const query = debouncedSearchQuery.value.toLowerCase();
 	return tools.value.filter((tool) => {
 		const def = tool.definition;
 		const nodeType = nodeTypesStore.getNodeType(def.type, def.typeVersion);
-		const nameMatch = def.name.toLowerCase().includes(query);
-		const typeMatch = nodeType?.displayName.toLowerCase().includes(query);
-		return nameMatch || typeMatch;
+		return matchesAllTerms(debouncedSearchQuery.value, [def.name, nodeType?.displayName]);
 	});
 });
 
 const matchingAvailableTools = computed(() => {
 	const base = !debouncedSearchQuery.value
 		? availableToolTypes.value
-		: availableToolTypes.value.filter((nodeType) => {
-				const query = debouncedSearchQuery.value.toLowerCase();
-				const nameMatch = nodeType.displayName.toLowerCase().includes(query);
-				const descMatch = nodeType.description?.toLowerCase().includes(query);
-				return nameMatch || descMatch;
-			});
+		: availableToolTypes.value.filter((nodeType) =>
+				matchesAllTerms(debouncedSearchQuery.value, [nodeType.displayName, nodeType.description]),
+			);
 
 	if (!debouncedSearchQuery.value) return base;
 

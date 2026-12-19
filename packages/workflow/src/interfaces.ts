@@ -1358,6 +1358,8 @@ export type CredentialCheckResult = {
 	credentials: CredentialCheckStatus[];
 };
 
+export type ExecutionAdmissionResult = { allowed: true } | { allowed: false; message: string };
+
 /**
  * The authoritative root-workflow nodes to check, taken from the SAME workflow snapshot
  * that is executing — the published version on a live webhook, the execution snapshot on a
@@ -1547,6 +1549,67 @@ export interface IExecuteSingleFunctions extends BaseExecutionFunctions {
 		};
 }
 
+/**
+ * Who runs a node, for the records of its model calls. Mirrors `ModelCallContext` of
+ * `@n8n/ai-utilities/model-usage`, because `n8n-workflow` cannot depend on that package.
+ */
+export interface ModelUsageNodeContext {
+	callerType: 'node';
+	workflowId?: string;
+	executionId?: string;
+	/** Mode of the run that started the work, so a sub-workflow reports its parent's mode. */
+	executionMode?: string;
+	nodeName: string;
+	nodeType: string;
+	projectId?: string;
+	userId?: string;
+}
+
+/** Who pays for a model call: a credential, or a key that n8n manages. */
+export type ModelUsageNodeCredential = { id: string } | { managedBy: 'aiGateway' | 'assistant' };
+
+/** Who made a model call. Mirrors `ModelCallContext` of `@n8n/ai-utilities/model-usage`. */
+export interface ModelUsageCallContext {
+	callerType: 'node' | 'agent' | 'instance-ai' | 'unknown';
+	workflowId?: string;
+	executionId?: string;
+	executionMode?: string;
+	nodeName?: string;
+	nodeType?: string;
+	agentId?: string;
+	threadId?: string;
+	projectId?: string;
+	userId?: string;
+	credential?: ModelUsageNodeCredential;
+}
+
+/**
+ * One model call, ready to store. Mirrors `ModelUsageRecord` of `@n8n/ai-utilities/model-usage`,
+ * which documents each field. A type test in that package keeps the two the same.
+ */
+export interface ModelUsageNodeRecord {
+	id: string;
+	provider: string;
+	model: string;
+	providerResponseId?: string;
+	inputTokens: number;
+	outputTokens: number;
+	reasoningTokens?: number;
+	cacheReadTokens?: number;
+	cacheWriteTokens?: number;
+	units?: Partial<Record<'webSearchCall' | 'fileSearchCall' | 'codeExecutionCall', number>>;
+	startedAt?: Date;
+	finishedAt: Date;
+	capturedBy?: 'langchain' | 'ai-sdk' | 'http';
+	credential?: ModelUsageNodeCredential;
+	context: ModelUsageCallContext;
+}
+
+/** Receives the model calls that nodes report. Must not block and must not throw. */
+export interface ModelUsageNodeSink {
+	write(record: ModelUsageNodeRecord): void;
+}
+
 export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 	FunctionsBaseWithRequiredKeys<'getMode'> &
 	Pick<
@@ -1578,6 +1641,10 @@ export type ISupplyDataFunctions = ExecuteFunctions.GetNodeParameterFn &
 			/** Omit to read a tool run whose input was already recorded. */
 			inputData?: INodeExecutionData[][];
 		}): ISupplyDataFunctions;
+		/** Who runs this node, for the records of its model calls. */
+		getModelUsageContext?(): ModelUsageNodeContext;
+		/** Where this node reports its model calls. `undefined` while model usage capture is off. */
+		getModelUsageSink?(): ModelUsageNodeSink | undefined;
 	};
 
 export interface IExecutePaginationFunctions extends IExecuteSingleFunctions {
@@ -1792,6 +1859,7 @@ export interface IWebhookFunctions extends FunctionsBaseWithRequiredKeys<'getMod
 	 * execution is enqueued.
 	 */
 	checkTriggerCredentialStatus(): Promise<CredentialCheckResult | undefined>;
+	checkExecutionAdmission(): Promise<ExecutionAdmissionResult>;
 	getInputConnectionData(
 		connectionType: AINodeConnectionType,
 		itemIndex: number,
@@ -2946,8 +3014,12 @@ export interface NodeParametersCarryOver {
 	parameters: INodeParameters;
 	/**
 	 * Values that the target version cannot keep.
-	 * `name` is a display label, for example `options.compression` or `rules.values[0].kind`.
+	 * `name` is the internal path as text, for example `options.compression` or `rules.values[0].kind`.
 	 * Do not use it as a lodash path, because a saved key can contain a dot. Use `path`.
+	 * `displayName` is the text to show: the display name of a top-level parameter, or for a nested
+	 * value the labels of each level joined with ` > `, for example `Options > Compression` or
+	 * `Headers > Header 2 > Name`. A level without a label shows its internal name.
+	 * Nested values that would get the same label show `name`.
 	 * The values are raw user data. Do not log them.
 	 */
 	setAside: Array<{
@@ -3502,7 +3574,7 @@ export interface IWorkflowDataProxyData {
 export type IWorkflowExecutionCustomData = {
 	set(key: string, value: string): void;
 	setAll(obj: Record<string, string>): void;
-	get(key: string): string;
+	get(key: string): string | undefined;
 	getAll(): Record<string, string>;
 };
 
@@ -4125,6 +4197,13 @@ export interface IWorkflowExecutionDataProcess {
 	tracingContext?: Omit<ExecutionTracingContext, 'identity'>;
 	/** Encrypted credential context for a triggered execution. */
 	encryptedRunnerIdentity?: string;
+	/**
+	 * The n8n user that n8n verified as the caller, for "Started by": the caller of a
+	 * trigger with n8n user auth, the visitor of an app, or the user who ran the
+	 * workflow from the assistant or an MCP client. Unlike `userId`, never the user
+	 * who published the workflow.
+	 */
+	triggerUserId?: string;
 	/** Parent evaluation TestRun.id, exposed to expressions as `$evaluation.runId`. */
 	evaluationRunId?: string;
 }
@@ -4240,7 +4319,10 @@ export interface IWorkflowExecuteAdditionalData {
 		resourceUrl: string,
 	) => Promise<N8nOAuth2ValidationResult>;
 	establishTriggerIdentity?(token: string, resource: string, subject?: string): Promise<void>;
+	/** The n8n user whose identity `establishTriggerIdentity` accepted. */
+	triggerUserId?: string;
 	checkTriggerCredentialStatus?(): Promise<CredentialCheckResult | undefined>;
+	checkExecutionAdmission?(): Promise<ExecutionAdmissionResult>;
 	currentNodeExecutionIndex: number;
 	httpResponse?: express.Response;
 	httpRequest?: express.Request;
@@ -4412,7 +4494,7 @@ export interface WorkflowTestData {
 			requestBody?: RequestBodyMatcher;
 			requestHeaders?: Record<string, RequestHeaderMatcher>;
 			statusCode: number;
-			responseBody: string | object;
+			responseBody: string | object | boolean;
 			responseHeaders?: ReplyHeaders;
 		}>;
 	};
@@ -4619,6 +4701,8 @@ export interface ExecutionSummary {
 		[key: string]: IExecutionSummaryNodeExecutionResult;
 	};
 	usedPrivateCredentials?: boolean;
+	/** The account that started this execution: a person, or the service account of an agent. */
+	startedById?: string | null;
 	annotation?: {
 		vote?: AnnotationVote | null;
 		tags: Array<{
@@ -4813,6 +4897,7 @@ export interface IUserSettings {
 	easyAIWorkflowOnboarded?: boolean;
 	userClaimedAiCredits?: boolean;
 	dismissedCallouts?: Record<string, boolean>;
+	locale?: string;
 	instanceAi?: {
 		credentialId?: string | null;
 		modelName?: string;

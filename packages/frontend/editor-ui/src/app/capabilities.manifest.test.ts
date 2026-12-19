@@ -37,7 +37,9 @@ const {
 	createSelfHealingChatHandoff,
 	createAppAssistantHandoff,
 	createMcpServerAssistantHandoff,
+	openSkill,
 } = vi.hoisted(() => ({
+	openSkill: vi.fn(),
 	openDocumentStores: new Map<string, { mergeSettings: ReturnType<typeof vi.fn> }>(),
 	offerToExposeAllWorkflows: vi.fn(),
 	createSelfHealingChatHandoff: vi.fn(),
@@ -45,6 +47,7 @@ const {
 	createMcpServerAssistantHandoff: vi.fn(),
 }));
 
+vi.mock('@/features/shared/skills/openSkill', () => ({ openSkill }));
 vi.mock('@/features/ai/instanceAi/composables/useSelfHealingChatHandoff', () => ({
 	useSelfHealingChatHandoff: createSelfHealingChatHandoff,
 }));
@@ -282,10 +285,13 @@ describe('registerShellCapabilities', () => {
 		it('reads and sets the project that the shell shows', () => {
 			const projectsStore = mockedStore(useProjectsStore);
 			const project = mock<Project>({ id: 'project-1' });
+			const personal = mock<Project>({ id: 'personal-1', type: 'personal' });
 			projectsStore.currentProject = project;
+			projectsStore.personalProject = personal;
 			const context = capabilityRegistry.use(capabilities.projectContext);
 
 			expect(context.currentProject()).toBe(project);
+			expect(context.personalProject?.()).toBe(personal);
 
 			const changed = mock<Project>({ id: 'project-1', name: 'Renamed' });
 			context.setCurrentProject(changed);
@@ -539,6 +545,31 @@ describe('registerShellCapabilities', () => {
 		});
 	});
 
+	describe('knowledgeFileViewer', () => {
+		it('opens the file viewer of the agent builder for a file of a module', async () => {
+			registerShellCapabilities();
+			const { AGENT_KNOWLEDGE_FILE_VIEWER_MODAL_KEY } = await import('@/features/agents/constants');
+			const uiStore = mockedStore(useUIStore);
+			const file = {
+				id: 'f1',
+				fileName: 'policy.md',
+				mimeType: 'text/markdown',
+				fileSizeBytes: 20,
+			};
+
+			await capabilityRegistry.use(capabilities.knowledgeFileViewer).open({
+				source: 'mcp_server',
+				file,
+				loadContent: async () => ({ content: '', truncated: false }),
+			});
+
+			expect(uiStore.openModalWithData).toHaveBeenCalledWith({
+				name: AGENT_KNOWLEDGE_FILE_VIEWER_MODAL_KEY,
+				data: expect.objectContaining({ source: 'mcp_server', file }),
+			});
+		});
+	});
+
 	describe('skillPicker', () => {
 		it('opens the skill modal of the agent builder for the target', async () => {
 			registerShellCapabilities();
@@ -558,6 +589,31 @@ describe('registerShellCapabilities', () => {
 				name: AGENT_SKILL_MODAL_KEY,
 				data: expect.objectContaining({ projectId: 'project-1', pickerTarget: 'mcp_server' }),
 			});
+		});
+	});
+
+	describe('skillViewer', () => {
+		it('opens the skill and gives the result of the editor', async () => {
+			registerShellCapabilities();
+			openSkill.mockResolvedValue(true);
+
+			const opened = await capabilityRegistry
+				.use(capabilities.skillViewer)
+				.open({ skillId: 'skill-1' });
+
+			expect(opened).toBe(true);
+			expect(openSkill).toHaveBeenCalledWith({ skillId: 'skill-1' });
+		});
+
+		it('resolves false when the editor fails, so the caller can show its fallback', async () => {
+			registerShellCapabilities();
+			openSkill.mockRejectedValue(new Error('The editor did not load'));
+
+			const opened = await capabilityRegistry
+				.use(capabilities.skillViewer)
+				.open({ skillId: 'skill-1' });
+
+			expect(opened).toBe(false);
 		});
 	});
 

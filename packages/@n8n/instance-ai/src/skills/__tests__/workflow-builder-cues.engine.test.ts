@@ -26,15 +26,8 @@ describe('getWorkflowBuilderCues', () => {
 		(newWorkflowEngine) => {
 			const cues = getWorkflowBuilderCues({ engineV2Available: true, newWorkflowEngine });
 
-			// The duplicate-notifications hint belongs to the v1 advice, so it comes before v2.
-			expect(cueText(cues, 'execute-once')).toMatch(
-				/^On engine v1: set `executeOnce: true`.*Duplicate notifications mean it is missing\. On engine v2: /,
-			);
-			expect(cueText(cues, 'execute-once')).toContain(
-				`On engine v2: ${ENGINE_V2_NODE_SETTING_RULES.EXECUTE_ONCE.text}`,
-			);
-			// Engine v2 supports Always Output Data, so these cues keep their v1 text.
-			for (const id of ['zero-items-end-branch', 'always-output-data-empty-json']) {
+			// Engine v2 supports Always Output Data and Execute Once, so these cues keep their v1 text.
+			for (const id of ['zero-items-end-branch', 'always-output-data-empty-json', 'execute-once']) {
 				expect(cueText(cues, id)).toBe(cueText(WORKFLOW_BUILDER_CUES, id));
 			}
 			expect(cueText(cues, 'on-error-one-handler')).toContain(
@@ -49,14 +42,10 @@ describe('getWorkflowBuilderCues', () => {
 	it('builds each engine-aware text from the v1 cue text', () => {
 		const cues = getWorkflowBuilderCues({ engineV2Available: true, newWorkflowEngine: 'v2' });
 		const v1 = (id: string) => cueText(WORKFLOW_BUILDER_CUES, id) ?? '';
-		const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 		// An edit to a v1 cue reaches its engine-aware text, so the two cannot drift.
 		expect(cueText(cues, 'on-error-one-handler')).toMatch(
 			new RegExp(`^${escapeRegExp(v1('on-error-one-handler'))} On engine v2: `),
-		);
-		expect(cueText(cues, 'execute-once')).toMatch(
-			new RegExp(`^On engine v1: ${escapeRegExp(lowerFirst(v1('execute-once')))} On engine v2: `),
 		);
 	});
 
@@ -80,21 +69,17 @@ describe('getWorkflowBuilderCues', () => {
 				await importOriginal<typeof import('@n8n/workflow-sdk/prompts/sdk-reference')>();
 			return {
 				...actual,
-				// Engine v2 supports everything but Execute Once.
+				// Engine v2 supports everything but the error output.
 				getBlockedEngineV2NodeSettingRules: () => ({
-					EXECUTE_ONCE: actual.ENGINE_V2_NODE_SETTING_RULES.EXECUTE_ONCE,
+					CONTINUE_ERROR_OUTPUT: actual.ENGINE_V2_NODE_SETTING_RULES.CONTINUE_ERROR_OUTPUT,
 				}),
 			};
 		});
 		const fresh = await import('../context-cues/workflow-builder.cues.js');
 		const cues = fresh.getWorkflowBuilderCues({ engineV2Available: true, newWorkflowEngine: 'v2' });
 
-		expect(cueText(cues, 'execute-once')).toContain('On engine v2:');
-		for (const id of [
-			'zero-items-end-branch',
-			'always-output-data-empty-json',
-			'on-error-one-handler',
-		]) {
+		expect(cueText(cues, 'on-error-one-handler')).toContain('On engine v2:');
+		for (const id of ['zero-items-end-branch', 'always-output-data-empty-json', 'execute-once']) {
 			expect(cueText(cues, id)).toBe(cueText(fresh.WORKFLOW_BUILDER_CUES, id));
 		}
 		expect(cueText(cues, 'engine-v2-retry-on-fail')).toBeUndefined();

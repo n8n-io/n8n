@@ -1,5 +1,5 @@
-import type { ProviderCatalog } from '../composables/useAgentApi';
-import type { AgentJsonConfig } from '../types';
+import type { ProviderCatalog } from '@/features/agents/composables/useAgentApi';
+import type { AgentJsonConfig } from '@/features/agents/types';
 import { modelToString, parseModelString } from './model-string';
 
 type MemoryWindowWarning = {

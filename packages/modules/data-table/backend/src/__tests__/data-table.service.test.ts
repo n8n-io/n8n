@@ -26,6 +26,7 @@ import { DataTableCsvImportService } from '../data-table-csv-import.service';
 import { DataTableRowsRepository } from '../data-table-rows.repository';
 import { DataTableSizeValidator } from '../data-table-size-validator.service';
 import type { DataTable } from '../data-table.entity';
+import { DataTableStorageService } from '../data-table-storage.service';
 import { DataTableRepository } from '../data-table.repository';
 import { DataTableService } from '../data-table.service';
 import { DataTableAccessDeniedError } from '../errors/data-table-access-denied.error';
@@ -88,6 +89,7 @@ describe('DataTableService', () => {
 			mockProjectScopeService,
 			mockModuleRegistry,
 			mockTransactionRunner,
+			mockInstance(DataTableStorageService),
 		);
 
 		vi.clearAllMocks();
