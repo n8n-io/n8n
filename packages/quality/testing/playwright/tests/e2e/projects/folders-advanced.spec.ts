@@ -108,7 +108,7 @@ test.describe(
 				await n8n.navigate.toFolder(parentFolder.id, project.id);
 
 				const sourceFolderCard = n8n.workflows.cards.getFolder(targetFolder.name);
-				const projectBreadcrumb = n8n.breadcrumbs.getHomeProjectBreadcrumb();
+				const projectBreadcrumb = n8n.breadcrumbs.getListRootBreadcrumb();
 
 				await n8n.interactions.precisionDragToTarget(sourceFolderCard, projectBreadcrumb);
 

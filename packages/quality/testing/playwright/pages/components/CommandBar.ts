@@ -24,7 +24,8 @@ export class CommandBar {
 	}
 
 	async open(): Promise<void> {
-		await this.page.getByRole('button', { name: 'Open command palette' }).click();
+		// The search button in the header of the navigation panel
+		await this.page.getByRole('button', { name: 'Command bar' }).click();
 		await expect(this.getContainer()).toBeVisible();
 	}
 

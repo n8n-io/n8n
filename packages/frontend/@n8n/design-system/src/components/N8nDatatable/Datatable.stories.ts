@@ -42,3 +42,11 @@ Default.args = {
 	columns,
 	rows,
 };
+
+/** No frame and hairline dividers, like the resource lists */
+export const Flat = Default.bind({});
+Flat.args = {
+	columns,
+	rows,
+	variant: 'flat',
+};

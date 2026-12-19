@@ -18,6 +18,8 @@ type Props = {
 	showExecutions?: boolean;
 	pageType?: 'overview' | 'shared' | 'project';
 	additionalTabs?: DynamicTabOptions[];
+	/** `filled` shows the tabs as pills, for a row that has no underline of its own. */
+	variant?: 'underline' | 'filled';
 };
 
 const props = withDefaults(defineProps<Props>(), {
@@ -25,6 +27,7 @@ const props = withDefaults(defineProps<Props>(), {
 	showExecutions: true,
 	pageType: 'project',
 	additionalTabs: () => [],
+	variant: 'underline',
 });
 
 const locale = useI18n();
@@ -115,12 +118,6 @@ const options = computed<Array<TabOptions<string>>>(() => {
 		tabs.push(createTab('mainSidebar.executions', 'executions', routes));
 	}
 
-	// Optimistic while currentProject loads — hiding the tab until the fetch
-	// resolves would shift the tab strip on every overview → project navigation
-	if (props.pageType === 'overview' || (props.pageType === 'project' && !isPublicProject.value)) {
-		tabs.push(createTab('mainSidebar.variables', 'variables', routes));
-	}
-
 	if (props.additionalTabs?.length) {
 		const processedAdditionalTabs = processDynamicTabs(props.additionalTabs, projectId.value);
 		for (const processed of processedAdditionalTabs) {
@@ -132,6 +129,13 @@ const options = computed<Array<TabOptions<string>>>(() => {
 				tabs.push(tab);
 			}
 		}
+	}
+
+	// Variables is the last tab, after the module tabs.
+	// Optimistic while currentProject loads — hiding the tab until the fetch
+	// resolves would shift the tab strip on every overview → project navigation
+	if (props.pageType === 'overview' || (props.pageType === 'project' && !isPublicProject.value)) {
+		tabs.push(createTab('mainSidebar.variables', 'variables', routes));
 	}
 
 	if (props.showSettings) {
@@ -170,7 +174,8 @@ function onSelectTab(value: string | number) {
 		:model-value="selectedTabLabel"
 		:options="options"
 		data-test-id="project-tabs"
-		:show-border="true"
+		:variant="variant"
+		:show-border="variant === 'underline'"
 		@update:model-value="onSelectTab"
 	>
 		<template #trailing="{ option }">

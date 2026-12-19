@@ -116,7 +116,7 @@ test.describe(
 			await n8n.navigate.toCredentials();
 
 			// Open the global credential
-			await n8n.credentials.cards.getCredential('Global HTTP Header Cred').click();
+			await n8n.credentials.cards.clickCredentialCard('Global HTTP Header Cred');
 
 			// Switch to Sharing tab
 			await n8n.credentials.credentialModal.changeTab('Sharing');

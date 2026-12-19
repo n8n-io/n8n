@@ -139,8 +139,7 @@ test.describe(
 				projectId: testProject.id,
 			});
 
-			await n8n.navigate.toProject(testProject.id);
-			await n8n.projectTabs.clickWorkflowsTab();
+			await n8n.navigate.toWorkflows(testProject.id);
 			await n8n.workflows.clickNewWorkflowButtonFromProject();
 			await n8n.canvas.addNode('Manual Trigger');
 			await n8n.canvas.addNode('Notion');

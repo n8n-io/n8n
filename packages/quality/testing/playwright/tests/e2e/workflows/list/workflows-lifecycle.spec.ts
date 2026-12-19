@@ -103,7 +103,7 @@ test.describe(
 			await expect(workflow).toBeVisible();
 
 			// Open workflow to verify it's no longer published
-			await workflow.click();
+			await n8n.workflows.cards.clickWorkflowCard(workflowName);
 			await expect(n8n.canvas.getPublishedIndicator()).toBeHidden();
 			await expect(n8n.canvas.getOpenPublishModalButton()).toBeVisible();
 		});

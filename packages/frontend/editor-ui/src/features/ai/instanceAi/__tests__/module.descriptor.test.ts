@@ -8,11 +8,7 @@ import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { mockedStore } from '@/__tests__/utils';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import {
-	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
-	PERSONAL_SELF_HEALING_VIEW,
-	SELF_HEALING_CONFIGURATION_VIEW,
-} from '@n8n/frontend-constants/self-healing';
+import { SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useUsersStore } from '@n8n/stores/users.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
@@ -90,7 +86,10 @@ function createTestRouter() {
 			{
 				path: '/projects/:projectId',
 				component: stub,
-				children: moduleRoutes.filter((route) => route.meta?.projectRoute),
+				children: [
+					{ path: 'settings/:section?', name: VIEWS.PROJECT_SETTINGS, component: stub },
+					...moduleRoutes.filter((route) => route.meta?.projectRoute),
+				],
 			},
 		],
 	});
@@ -207,15 +206,7 @@ describe('InstanceAiModule legacy route redirects', () => {
 	});
 });
 
-const selfHealingRoutes = {
-	projectSettings: [
-		{ path: '/projects/project/settings/self-healing/new', name: SELF_HEALING_CONFIGURATION_VIEW },
-	],
-	personalTab: [
-		{ path: '/projects/project/self-healing', name: PERSONAL_SELF_HEALING_VIEW },
-		{ path: '/projects/project/self-healing/new', name: PERSONAL_SELF_HEALING_CONFIGURATION_VIEW },
-	],
-};
+const CONFIGURATION_PATH = '/projects/project/settings/self-healing/new';
 
 describe.each(['initial navigation', 'from another page'])('self-healing access %s', (entry) => {
 	async function open(path: string) {
@@ -253,16 +244,16 @@ describe.each(['initial navigation', 'from another page'])('self-healing access 
 	});
 
 	it.each([
-		{ enabled: false, type: 'team', canUpdate: true, owner: 'other', allowedIn: null },
-		{ enabled: true, type: 'team', canUpdate: false, owner: 'other', allowedIn: null },
-		{ enabled: true, type: 'team', canUpdate: true, owner: 'other', allowedIn: 'projectSettings' },
-		{ enabled: true, type: 'personal', canUpdate: false, owner: 'user', allowedIn: 'personalTab' },
-		{ enabled: false, type: 'personal', canUpdate: false, owner: 'user', allowedIn: null },
-		{ enabled: true, type: 'personal', canUpdate: false, owner: 'other', allowedIn: null },
-		{ enabled: true, type: 'personal', canUpdate: true, owner: 'other', allowedIn: null },
+		{ enabled: false, type: 'team', canUpdate: true, owner: 'other', allowed: false },
+		{ enabled: true, type: 'team', canUpdate: false, owner: 'other', allowed: false },
+		{ enabled: true, type: 'team', canUpdate: true, owner: 'other', allowed: true },
+		{ enabled: true, type: 'personal', canUpdate: false, owner: 'user', allowed: true },
+		{ enabled: false, type: 'personal', canUpdate: false, owner: 'user', allowed: false },
+		{ enabled: true, type: 'personal', canUpdate: false, owner: 'other', allowed: false },
+		{ enabled: true, type: 'personal', canUpdate: true, owner: 'other', allowed: false },
 	] as const)(
 		'checks feature=$enabled, $type project update=$canUpdate and owner=$owner',
-		async ({ enabled, type, canUpdate, owner, allowedIn }) => {
+		async ({ enabled, type, canUpdate, owner, allowed }) => {
 			useSettingsStore().moduleSettings = {
 				'instance-ai': { ...instanceAiModuleSettings, workflowSuggestionsEnabled: enabled },
 			};
@@ -274,17 +265,34 @@ describe.each(['initial navigation', 'from another page'])('self-healing access 
 				scopes: canUpdate ? ['project:update'] : ['project:read'],
 			});
 
-			for (const [location, routes] of Object.entries(selfHealingRoutes)) {
-				for (const { path, name } of routes) {
-					const router = await open(path);
+			const router = await open(CONFIGURATION_PATH);
 
-					expect(router.currentRoute.value.name).toBe(
-						location === allowedIn ? name : VIEWS.HOMEPAGE,
-					);
-				}
-			}
+			expect(router.currentRoute.value.name).toBe(
+				allowed ? SELF_HEALING_CONFIGURATION_VIEW : VIEWS.HOMEPAGE,
+			);
 		},
 	);
+
+	it('sends the old personal self-healing links to the project settings', async () => {
+		useSettingsStore().moduleSettings = {
+			'instance-ai': { ...instanceAiModuleSettings, workflowSuggestionsEnabled: true },
+		};
+		mockProject({
+			type: 'personal',
+			relations: [{ id: 'user', role: 'project:personalOwner' }] as Project['relations'],
+			scopes: ['project:read'],
+		});
+
+		const list = (await open('/projects/project/self-healing')).currentRoute.value;
+		expect(list.name).toBe(VIEWS.PROJECT_SETTINGS);
+		expect(list.params).toEqual({ projectId: 'project', section: 'self-healing' });
+
+		const configuration = (await open('/projects/project/self-healing/new?workflowId=w1'))
+			.currentRoute.value;
+		expect(configuration.name).toBe(SELF_HEALING_CONFIGURATION_VIEW);
+		expect(configuration.params).toEqual({ projectId: 'project', configurationId: 'new' });
+		expect(configuration.query).toEqual({ workflowId: 'w1' });
+	});
 
 	it('allows a team role with project:update but without project:read', async () => {
 		setGlobalScopes(GLOBAL_MEMBER_SCOPES);
@@ -310,9 +318,7 @@ describe.each(['initial navigation', 'from another page'])('self-healing access 
 			scopes: ['project:read'],
 		});
 
-		expect((await open('/projects/project/self-healing')).currentRoute.value.name).toBe(
-			VIEWS.HOMEPAGE,
-		);
+		expect((await open(CONFIGURATION_PATH)).currentRoute.value.name).toBe(VIEWS.HOMEPAGE);
 	});
 
 	it('loads the project when the store holds the personal project without relations', async () => {
@@ -331,8 +337,8 @@ describe.each(['initial navigation', 'from another page'])('self-healing access 
 			scopes: ['project:read'],
 		});
 
-		expect((await open('/projects/project/self-healing')).currentRoute.value.name).toBe(
-			PERSONAL_SELF_HEALING_VIEW,
+		expect((await open(CONFIGURATION_PATH)).currentRoute.value.name).toBe(
+			SELF_HEALING_CONFIGURATION_VIEW,
 		);
 		expect(getProject).toHaveBeenCalledWith(expect.anything(), 'project');
 		expect(useProjectsStore().currentProject).toStrictEqual(cachedPersonalProject);
@@ -345,9 +351,7 @@ describe.each(['initial navigation', 'from another page'])('self-healing access 
 		mockProject({ type: 'personal', scopes: ['project:read'] });
 		getProject.mockRejectedValue(new Error('Forbidden'));
 
-		expect((await open('/projects/project/self-healing')).currentRoute.value.name).toBe(
-			VIEWS.HOMEPAGE,
-		);
+		expect((await open(CONFIGURATION_PATH)).currentRoute.value.name).toBe(VIEWS.HOMEPAGE);
 	});
 
 	it('denies access when the project list cannot be loaded', async () => {
@@ -381,8 +385,8 @@ describe.each(['initial navigation', 'from another page'])('self-healing access 
 				scopes: ['project:read'],
 			});
 
-			expect((await open('/projects/project/self-healing')).currentRoute.value.name).toBe(
-				PERSONAL_SELF_HEALING_VIEW,
+			expect((await open(CONFIGURATION_PATH)).currentRoute.value.name).toBe(
+				SELF_HEALING_CONFIGURATION_VIEW,
 			);
 		},
 	);

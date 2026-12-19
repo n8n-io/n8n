@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue';
+import { computed, defineAsyncComponent, inject, ref, useSlots } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useElementSize, useResizeObserver } from '@vueuse/core';
 import type { TabOptions, UserAction } from '@n8n/design-system';
@@ -7,8 +7,12 @@ import type { SlotProjectHeaderMainButton, SlotProjectHeaderProps } from '@n8n/f
 import { useI18n } from '@n8n/i18n';
 import { ProjectTypes } from '../projects.types';
 import { useProjectsStore } from '../projects.store';
-import { canConfigureSelfHealing, selfHealingLocation } from '../projects.utils';
+import { canConfigureSelfHealing, hasProjectSettings } from '../projects.utils';
 import ProjectTabs from './ProjectTabs.vue';
+import {
+	ResourceListSearchTargetKey,
+	ResourceListToolbarTargetKey,
+} from '@/app/components/layouts/resourceListToolbar';
 import ProjectIcon from './ProjectIcon.vue';
 import { getResourcePermissions } from '@n8n/permissions';
 import { EnterpriseEditionFeature } from '@/app/constants';
@@ -23,15 +27,20 @@ import type { IUser } from 'n8n-workflow';
 import { type IconOrEmoji, isIconOrEmoji } from '@n8n/design-system';
 import { useUIStore } from '@/app/stores/ui.store';
 import { PROJECT_DATA_TABLES } from '@/features/core/dataTable/constants';
-import {
-	PERSONAL_SELF_HEALING_VIEW,
-	PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
-} from '@n8n/frontend-constants/self-healing';
+import { SELF_HEALING_CONFIGURATION_VIEW } from '@n8n/frontend-constants/self-healing';
 import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
 import ReadyToRunButton from '@/features/workflows/readyToRun/components/ReadyToRunButton.vue';
 import { loadPromotionPreviewBadges } from '@n8n/frontend-module-promotions';
 
-import { N8nButton, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nDropdownMenu,
+	N8nIcon,
+	N8nIconButton,
+	N8nText,
+	N8nTooltip,
+	type DropdownMenuItemProps,
+} from '@n8n/design-system';
 import { VARIABLE_MODAL_KEY } from '@/features/settings/environments.ee/environments.constants';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useCreateAgent } from '@/features/agents/composables/useCreateAgent';
@@ -44,6 +53,16 @@ import { customMcpServersEnabled } from '@/experiments/customMcpServers/customMc
 
 // Lazy, so the badges and their preview code stay out of the boot chunk.
 const PromotionPreviewBadges = defineAsyncComponent(loadPromotionPreviewBadges);
+
+// A list page puts its search, sort and filters at the end of the tab row
+const setListToolbarTarget = inject(ResourceListToolbarTargetKey, undefined);
+const setListSearchTarget = inject(ResourceListSearchTargetKey, undefined);
+const onListSearchTargetRef = (element: unknown) => {
+	setListSearchTarget?.(element instanceof HTMLElement ? element : null);
+};
+const onListToolbarTargetRef = (element: unknown) => {
+	setListToolbarTarget?.(element instanceof HTMLElement ? element : null);
+};
 
 const route = useRoute();
 const router = useRouter();
@@ -75,11 +94,20 @@ async function onToggleProjectFavorite() {
 const projectPages = useProjectPages();
 
 const props = defineProps<
-	SlotProjectHeaderProps & { disableAgentCreation?: boolean; hideFolderCreation?: boolean }
+	SlotProjectHeaderProps & {
+		disableAgentCreation?: boolean;
+		hideFolderCreation?: boolean;
+		/** Hide the create button, for a page that does not create resources, such as executions */
+		hideCreateButton?: boolean;
+		/** Actions of the open page, such as MCP access or the open folder. They show in the "…" menu, after the project actions. */
+		menuItems?: Array<DropdownMenuItemProps<string>>;
+	}
 >();
 
 const emit = defineEmits<{
 	createFolder: [];
+	/** The user selected one of `menuItems`. */
+	menuSelect: [id: string];
 }>();
 
 const headerIcon = computed((): IconOrEmoji => {
@@ -130,9 +158,6 @@ const projectName = computed(() => {
 	}
 });
 
-const projectPermissions = computed(
-	() => getResourcePermissions(projectsStore.currentProject?.scopes).project,
-);
 const projectVariablePermissions = computed(
 	() => getResourcePermissions(homeProject.value?.scopes).projectVariable,
 );
@@ -140,20 +165,29 @@ const globalVariablesPermissions = computed(
 	() => getResourcePermissions(usersStore.currentUser?.globalScopes).variable,
 );
 
-const externalSecretsProviderPermissions = computed(
-	() => getResourcePermissions(projectsStore.currentProject?.scopes).externalSecretsProvider,
+// Without team projects and without folders, the sidebar has no Personal row: Home is the
+// personal project. The same rule as the sidebar, so Home leads to the personal settings.
+const isHomeThePersonalProject = computed(
+	() =>
+		projectPages.isOverviewSubPage &&
+		!projectPages.isSharedSubPage &&
+		!projectsStore.isTeamProjectFeatureEnabled &&
+		!settingsStore.isFoldersFeatureEnabled,
 );
 
-const showSettings = computed(
-	() =>
-		!!route?.params?.projectId &&
-		// Each section of the settings page is entered by its own scope, so any one
-		// of them is enough to reach the page.
-		(!!projectPermissions.value.update ||
-			!!projectPermissions.value.manageMembers ||
-			!!externalSecretsProviderPermissions.value.read) &&
-		projectsStore.currentProject?.type === ProjectTypes.Team,
-);
+// The project that "Project settings" opens. Any one section's scope opens the page. A personal
+// project has only the self-healing section.
+const settingsProjectId = computed<string | undefined>(() => {
+	const projectId = route?.params?.projectId;
+	if (typeof projectId === 'string' && projectId) {
+		return hasProjectSettings(projectsStore.currentProject) ? projectId : undefined;
+	}
+	const personal = projectsStore.personalProject;
+	return isHomeThePersonalProject.value && personal && hasProjectSettings(personal)
+		? personal.id
+		: undefined;
+});
+const showSettings = computed(() => settingsProjectId.value !== undefined);
 
 const showFolders = computed(() => {
 	return (
@@ -172,37 +206,35 @@ const pageType = computed(() => {
 	}
 });
 
-type ProjectHeaderTab = TabOptions<string> & { hasPreviewBadge?: boolean };
-
-const personalSelfHealingTab = computed((): ProjectHeaderTab | null => {
-	const project = projectsStore.currentProject;
-	if (
-		pageType.value !== 'project' ||
-		!project ||
-		project.id !== route?.params?.projectId ||
-		selfHealingLocation(project) !== 'personalTab' ||
-		!canConfigureSelfHealing(project)
-	) {
-		return null;
-	}
-	return {
-		label: i18n.baseText('selfHealing.config.heading'),
-		value: PERSONAL_SELF_HEALING_VIEW,
-		hasPreviewBadge: true,
-		to: { name: PERSONAL_SELF_HEALING_VIEW, params: { projectId: project.id } },
-	};
+// The sidebar lists only the projects. The pages of Overview, of a project and of the shared
+// items show as tabs under the title. Inside a folder the title path leads back, so the tabs go.
+const isInFolder = computed(() => {
+	const folderId = route.params?.folderId;
+	return typeof folderId === 'string' && folderId !== '';
 });
+const showTabs = computed(
+	() =>
+		!isInFolder.value &&
+		(pageType.value === 'shared' ||
+			pageType.value === 'overview' ||
+			(pageType.value === 'project' && !!projectsStore.currentProject)),
+);
+const slots = useSlots();
+// A view can continue the path after the project name, such as a list that shows the open
+// folder. `slots` is not reactive in production builds, so this is a function that each
+// render calls again, not a computed value that would keep the first answer.
+const isPagePathShown = () => pageType.value !== 'shared' && !!projectName.value && !!slots.page;
+
+type ProjectHeaderTab = TabOptions<string> & { hasPreviewBadge?: boolean };
 
 const customProjectTabs = computed((): ProjectHeaderTab[] => {
 	// Only pick up tabs from active modules
 	const moduleTabs = uiStore.moduleTabs[pageType.value];
-	const activeModules = Object.keys(moduleTabs).filter(
-		(module) =>
-			settingsStore.isModuleActive(module) &&
-			(module !== 'agents' || settingsStore.isAgentsEnabled),
+	const activeModules = Object.keys(moduleTabs).filter((module) =>
+		settingsStore.isModuleActive(module),
 	);
 	const tabs = activeModules.flatMap((module) => moduleTabs[module]);
-	return personalSelfHealingTab.value ? [...tabs, personalSelfHealingTab.value] : tabs;
+	return tabs;
 });
 
 const ACTION_TYPES = {
@@ -220,7 +252,7 @@ type ActionTypes = (typeof ACTION_TYPES)[keyof typeof ACTION_TYPES];
 
 const createWorkflowButton = computed(() => ({
 	value: ACTION_TYPES.WORKFLOW,
-	label: i18n.baseText('projects.header.create.workflow'),
+	label: i18n.baseText('projects.menu.create.workflow'),
 	icon: sourceControlStore.preferences.branchReadOnly ? ('lock' as IconName) : undefined,
 	size: 'mini' as const,
 	disabled:
@@ -230,7 +262,7 @@ const createWorkflowButton = computed(() => ({
 
 const createCredentialButton = computed(() => ({
 	value: ACTION_TYPES.CREDENTIAL,
-	label: i18n.baseText('projects.header.create.credential'),
+	label: i18n.baseText('projects.menu.create.credential'),
 	icon: sourceControlStore.preferences.branchReadOnly ? ('lock' as IconName) : undefined,
 	size: 'mini' as const,
 	disabled:
@@ -240,7 +272,7 @@ const createCredentialButton = computed(() => ({
 
 const createDataTableButton = computed(() => ({
 	value: ACTION_TYPES.DATA_TABLE,
-	label: i18n.baseText('dataTable.add.button.label'),
+	label: i18n.baseText('projects.menu.create.dataTable'),
 	icon: sourceControlStore.preferences.branchReadOnly ? ('lock' as IconName) : undefined,
 	size: 'mini' as const,
 	disabled:
@@ -250,7 +282,7 @@ const createDataTableButton = computed(() => ({
 
 const createVariableButton = computed(() => ({
 	value: ACTION_TYPES.VARIABLE,
-	label: i18n.baseText('variables.add.button.label'),
+	label: i18n.baseText('projects.menu.create.variable'),
 	icon: sourceControlStore.preferences.branchReadOnly ? ('lock' as IconName) : undefined,
 	size: 'mini' as const,
 	disabled:
@@ -261,7 +293,7 @@ const createVariableButton = computed(() => ({
 
 const createAgentButton = computed(() => ({
 	value: ACTION_TYPES.AGENT,
-	label: i18n.baseText('projects.header.create.agent'),
+	label: i18n.baseText('projects.menu.create.agent'),
 	size: 'mini' as const,
 	disabled: props.disableAgentCreation || !canCreateAgent.value,
 }));
@@ -296,7 +328,11 @@ const createSelfHealingButton = computed(() => ({
 	label: i18n.baseText('selfHealing.config.create'),
 	icon: sourceControlStore.preferences.branchReadOnly ? ('lock' as IconName) : undefined,
 	size: 'mini' as const,
-	disabled: sourceControlStore.preferences.branchReadOnly || !personalSelfHealingTab.value,
+	// The loaded project must be the one in the route, or the new configuration lands in the wrong one.
+	disabled:
+		sourceControlStore.preferences.branchReadOnly ||
+		projectsStore.currentProject?.id !== route?.params?.projectId ||
+		!canConfigureSelfHealing(projectsStore.currentProject),
 }));
 
 const selectedMainButtonType = computed(() => {
@@ -341,7 +377,7 @@ const menu = computed(() => {
 	if (selectedMainButtonType.value !== ACTION_TYPES.WORKFLOW) {
 		items.push({
 			value: ACTION_TYPES.WORKFLOW,
-			label: i18n.baseText('projects.header.create.workflow'),
+			label: i18n.baseText('projects.menu.create.workflow'),
 			disabled:
 				sourceControlStore.preferences.branchReadOnly ||
 				!getResourcePermissions(homeProject.value?.scopes).workflow.create,
@@ -351,7 +387,7 @@ const menu = computed(() => {
 	if (settingsStore.isAgentsEnabled && selectedMainButtonType.value !== ACTION_TYPES.AGENT) {
 		items.push({
 			value: ACTION_TYPES.AGENT,
-			label: i18n.baseText('projects.header.create.agent'),
+			label: i18n.baseText('projects.menu.create.agent'),
 			disabled: createAgentButton.value.disabled,
 		});
 	}
@@ -360,7 +396,7 @@ const menu = computed(() => {
 	if (selectedMainButtonType.value !== ACTION_TYPES.CREDENTIAL) {
 		items.push({
 			value: ACTION_TYPES.CREDENTIAL,
-			label: i18n.baseText('projects.header.create.credential'),
+			label: i18n.baseText('projects.menu.create.credential'),
 			disabled:
 				sourceControlStore.preferences.branchReadOnly ||
 				!getResourcePermissions(homeProject.value?.scopes).credential.create,
@@ -373,7 +409,7 @@ const menu = computed(() => {
 	) {
 		items.push({
 			value: ACTION_TYPES.VARIABLE,
-			label: i18n.baseText('variables.add.button.label'),
+			label: i18n.baseText('projects.menu.create.variable'),
 			disabled:
 				sourceControlStore.preferences.branchReadOnly ||
 				!getResourcePermissions(homeProject.value?.scopes).projectVariable.create,
@@ -383,7 +419,7 @@ const menu = computed(() => {
 	if (showFolders.value && !props.hideFolderCreation) {
 		items.push({
 			value: ACTION_TYPES.FOLDER,
-			label: i18n.baseText('projects.header.create.folder'),
+			label: i18n.baseText('projects.menu.create.folder'),
 			disabled:
 				sourceControlStore.preferences.branchReadOnly ||
 				!getResourcePermissions(homeProject.value?.scopes).folder.create,
@@ -397,7 +433,7 @@ const menu = computed(() => {
 		// TODO: this should probably be moved to the module descriptor as a setting
 		items.push({
 			value: ACTION_TYPES.DATA_TABLE,
-			label: i18n.baseText('dataTable.add.button.label'),
+			label: i18n.baseText('projects.menu.create.dataTable'),
 			disabled:
 				sourceControlStore.preferences.branchReadOnly ||
 				!getResourcePermissions(homeProject.value?.scopes)?.dataTable?.create,
@@ -425,7 +461,10 @@ const menu = computed(() => {
 
 const showProjectIcon = computed(() => {
 	return (
-		!projectPages.isOverviewSubPage && !projectPages.isSharedSubPage && !isPersonalProject.value
+		!isPagePathShown() &&
+		!projectPages.isOverviewSubPage &&
+		!projectPages.isSharedSubPage &&
+		!isPersonalProject.value
 	);
 });
 
@@ -500,7 +539,7 @@ const actions: Record<ActionTypes, (projectId: string, source: CreateSource) => 
 	},
 	[ACTION_TYPES.SELF_HEALING]: (projectId) => {
 		void router.push({
-			name: PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
+			name: SELF_HEALING_CONFIGURATION_VIEW,
 			params: { projectId, configurationId: 'new' },
 		});
 	},
@@ -515,26 +554,6 @@ const actions: Record<ActionTypes, (projectId: string, source: CreateSource) => 
 	},
 } as const;
 
-const sectionDescription = computed(() => {
-	if (projectPages.isSharedSubPage) {
-		return i18n.baseText('projects.header.shared.subtitle');
-	} else if (projectPages.isOverviewSubPage) {
-		return i18n.baseText(
-			settingsStore.isDataTableFeatureEnabled
-				? 'projects.header.overview.subtitleWithDataTables'
-				: 'projects.header.overview.subtitle',
-		);
-	} else if (isPersonalProject.value) {
-		return i18n.baseText(
-			settingsStore.isDataTableFeatureEnabled
-				? 'projects.header.personal.subtitleWithDataTables'
-				: 'projects.header.personal.subtitle',
-		);
-	}
-
-	return null;
-});
-
 const projectDescription = computed(() => {
 	if (projectPages.isProjectsSubPage) {
 		return projectsStore.currentProject?.description;
@@ -543,7 +562,65 @@ const projectDescription = computed(() => {
 	return null;
 });
 
-const favoriteIcon = computed(() => (isProjectFavorited.value ? 'star-filled' : 'star'));
+// One "…" menu holds every action on the project, then the actions of the open page. The
+// project actions show only next to the project name, not in a page path such as a folder.
+const PROJECT_MENU_FAVORITE = 'project-favorite';
+const PROJECT_MENU_SETTINGS = 'project-settings';
+
+const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
+	const settingsItem: DropdownMenuItemProps<string> | null =
+		showSettings.value && route.name !== VIEWS.PROJECT_SETTINGS
+			? {
+					id: PROJECT_MENU_SETTINGS,
+					testId: 'project-settings-btn',
+					label: i18n.baseText('projects.settings'),
+					icon: { type: 'icon', value: 'settings' },
+				}
+			: null;
+	// In a page path, such as a folder, the menu acts on the open page. Project settings is
+	// only a way to the settings page, so it stays at the end. The other project actions are
+	// on the project page, one click away through the project name in the path.
+	if (isPagePathShown()) {
+		const pageItems = props.menuItems ?? [];
+		if (!settingsItem) return pageItems;
+		return [...pageItems, { ...settingsItem, divided: pageItems.length > 0 }];
+	}
+	const projectItems: Array<DropdownMenuItemProps<string>> = [];
+	if (settingsItem) projectItems.push(settingsItem);
+	if (isTeamProject.value) {
+		// The filled star shows that the project is a favorite.
+		projectItems.push({
+			id: PROJECT_MENU_FAVORITE,
+			testId: 'project-favorite-btn',
+			label: i18n.baseText(isProjectFavorited.value ? 'favorites.remove' : 'favorites.add'),
+			icon: { type: 'icon', value: isProjectFavorited.value ? 'star-filled' : 'star' },
+		});
+	}
+	const pageItems = props.menuItems ?? [];
+	if (projectItems.length && pageItems.length) {
+		return [...projectItems, { ...pageItems[0], divided: true }, ...pageItems.slice(1)];
+	}
+	return [...projectItems, ...pageItems];
+});
+
+// The project name in a page path leads back to the project.
+const projectRootRoute = computed(() => ({
+	name: VIEWS.PROJECTS_WORKFLOWS,
+	params: { projectId: route.params?.projectId },
+}));
+
+async function onHeaderMenuSelect(id: string) {
+	if (id === PROJECT_MENU_FAVORITE) {
+		await onToggleProjectFavorite();
+	} else if (id === PROJECT_MENU_SETTINGS) {
+		await router.push({
+			name: VIEWS.PROJECT_SETTINGS,
+			params: { projectId: settingsProjectId.value },
+		});
+	} else {
+		emit('menuSelect', id);
+	}
+}
 
 const projectHeaderRef = ref<HTMLElement | null>(null);
 const projectInfoRef = ref<HTMLElement | null>(null);
@@ -592,8 +669,26 @@ const onSelect = (action: string, source: CreateSource) => {
 				<ProjectIcon v-if="showProjectIcon" :icon="headerIcon" :border-less="true" size="medium" />
 				<div ref="projectInfoRef" :class="$style.projectInfo">
 					<div :class="$style.titleRow">
+						<nav
+							v-if="isPagePathShown()"
+							:class="$style.pagePath"
+							:aria-label="i18n.baseText('projects.header.pagePath')"
+							data-test-id="project-page-path"
+						>
+							<RouterLink
+								:to="projectRootRoute"
+								:class="$style.pagePathRoot"
+								:title="projectName ?? undefined"
+								data-test-id="project-name"
+							>
+								{{ projectName }}
+							</RouterLink>
+							<N8nIcon icon="chevron-right-12" :size="12" :class="$style.pagePathSeparator" />
+							<!-- A page can continue the path, such as a list that shows the open folder. -->
+							<slot name="page" />
+						</nav>
 						<N8nText
-							v-if="projectName"
+							v-else-if="projectName"
 							:class="$style.projectName"
 							:title="projectName"
 							bold
@@ -602,45 +697,59 @@ const onSelect = (action: string, source: CreateSource) => {
 							data-test-id="project-name"
 							>{{ projectName }}</N8nText
 						>
-						<N8nIconButton
-							v-if="isTeamProject"
-							:class="[$style.favoriteBtn, isProjectFavorited && $style.favoriteBtnActive]"
-							:icon="favoriteIcon"
-							:aria-label="i18n.baseText(isProjectFavorited ? 'favorites.remove' : 'favorites.add')"
-							variant="ghost"
-							size="medium"
-							data-test-id="project-favorite-btn"
-							@click.stop="onToggleProjectFavorite"
-						/>
+						<N8nDropdownMenu
+							v-if="headerMenuItems.length"
+							:items="headerMenuItems"
+							placement="bottom-start"
+							content-test-id="project-header-actions-dropdown"
+							@select="onHeaderMenuSelect"
+						>
+							<template #trigger>
+								<N8nIconButton
+									variant="ghost"
+									icon="ellipsis-12"
+									size="medium"
+									:aria-label="i18n.baseText('projects.header.moreActions')"
+									data-test-id="project-header-actions"
+								/>
+							</template>
+						</N8nDropdownMenu>
 						<PromotionPreviewBadges :class="$style.promotionBadges" />
 					</div>
-					<N8nText v-if="sectionDescription" color="text-light" data-test-id="project-subtitle">
-						{{ sectionDescription }}
-					</N8nText>
-					<template v-else-if="projectDescription">
-						<div :class="$style.projectDescriptionWrapper">
-							<N8nText
-								:class="$style.descriptionText"
-								color="text-light"
-								data-test-id="project-subtitle"
-							>
-								{{ projectDescriptionTruncated || projectDescription }}
-							</N8nText>
-							<div v-if="projectDescriptionTruncated" :class="$style.tooltip">
-								<N8nText color="text-light">{{ projectDescription }}</N8nText>
-							</div>
+					<div
+						v-if="projectDescription && !isPagePathShown()"
+						:class="$style.projectDescriptionWrapper"
+					>
+						<N8nText
+							:class="$style.descriptionText"
+							color="text-light"
+							data-test-id="project-subtitle"
+						>
+							{{ projectDescriptionTruncated || projectDescription }}
+						</N8nText>
+						<div v-if="projectDescriptionTruncated" :class="$style.tooltip">
+							<N8nText color="text-light">{{ projectDescription }}</N8nText>
 						</div>
-					</template>
+					</div>
 				</div>
 			</div>
 			<div v-if="route.name !== VIEWS.PROJECT_SETTINGS" :class="[$style.headerActions]">
+				<!-- The list search sits next to the main button. It works in a read-only environment,
+				so it stays outside the read-only tooltip. -->
+				<div
+					v-if="setListSearchTarget"
+					:ref="onListSearchTargetRef"
+					:class="$style.listSearch"
+					data-test-id="project-header-list-search"
+				/>
 				<N8nTooltip
 					:disabled="!sourceControlStore.preferences.branchReadOnly"
 					:content="i18n.baseText('readOnlyEnv.cantAdd.any')"
 				>
-					<div style="display: flex; gap: var(--spacing--xs); align-items: center">
+					<div :class="$style.headerActionGroup">
 						<ReadyToRunButton :has-active-callouts="props.hasActiveCallouts" />
 						<ProjectCreateResource
+							v-if="!props.hideCreateButton"
 							data-test-id="add-resource-buttons"
 							:actions="menu"
 							variant="brand"
@@ -659,27 +768,42 @@ const onSelect = (action: string, source: CreateSource) => {
 				</N8nTooltip>
 			</div>
 		</div>
-		<slot></slot>
-		<div :class="$style.actions">
+		<!-- The pages on the left, and the list search, sort and filter on the right. The list
+		controls work in a read-only environment, so they stay outside the read-only tooltip. -->
+		<div
+			v-if="showTabs || setListToolbarTarget"
+			:class="[$style.actions, { [$style.actionsWithoutTabs]: !showTabs }]"
+		>
 			<ProjectTabs
+				v-if="showTabs"
+				:class="$style.tabs"
+				variant="filled"
 				:page-type="pageType"
 				:show-executions="!projectPages.isSharedSubPage"
-				:show-settings="showSettings"
 				:additional-tabs="customProjectTabs"
 			/>
+			<div
+				v-if="setListToolbarTarget && route.name !== VIEWS.PROJECT_SETTINGS"
+				:ref="onListToolbarTargetRef"
+				:class="$style.listToolbar"
+				data-test-id="project-header-list-toolbar"
+			/>
 		</div>
+		<!-- Content under the tabs, such as the insights summary of the page -->
+		<slot></slot>
 	</div>
 </template>
 
 <style lang="scss" module>
 @use '@n8n/design-system/css/mixins/breakpoints';
+@use '@n8n/design-system/css/mixins/utils';
 
 .projectHeader {
 	display: flex;
 	align-items: flex-start;
 	justify-content: space-between;
 	gap: var(--spacing--sm);
-	min-height: var(--spacing--3xl);
+	min-height: var(--spacing--2xl);
 }
 
 .projectDetails {
@@ -698,10 +822,8 @@ const onSelect = (action: string, source: CreateSource) => {
 }
 
 .projectName {
+	@include utils.utils-ellipsis;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .promotionBadges {
@@ -709,7 +831,55 @@ const onSelect = (action: string, source: CreateSource) => {
 }
 
 .actions {
-	padding: var(--spacing--xs) 0 var(--spacing--xs);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--sm);
+	margin: var(--spacing--xs) 0 var(--spacing--xs);
+	// A hairline under the whole row separates the header from the list.
+	padding-bottom: var(--spacing--xs);
+	border-bottom: var(--border-width, 1px) solid var(--border-color--subtle);
+}
+
+// Without tabs, the list controls still sit on the right.
+.actionsWithoutTabs {
+	justify-content: flex-end;
+}
+
+.tabs {
+	flex: 1;
+	min-width: 0;
+}
+
+// Every control in the header row sits the same distance from the next one: the list search,
+// sort and filter, the secondary actions and the main button.
+.headerActions,
+.headerActionGroup {
+	--project-header--control-gap: var(--spacing--2xs);
+	display: flex;
+	align-items: center;
+	gap: var(--project-header--control-gap);
+}
+
+.listSearch {
+	display: flex;
+	align-items: center;
+
+	&:empty {
+		display: none;
+	}
+}
+
+.listToolbar {
+	--resource-list-toolbar--gap: var(--spacing--2xs);
+
+	display: flex;
+	align-items: center;
+	flex: none;
+
+	&:empty {
+		display: none;
+	}
 }
 
 .projectDescriptionWrapper {
@@ -740,15 +910,33 @@ const onSelect = (action: string, source: CreateSource) => {
 	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
 
-.favoriteBtn {
-	flex-shrink: 0;
-	cursor: pointer;
-	color: var(--color--text--tint-2);
-	opacity: 0.8;
+.pagePath {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	min-width: 0;
+}
 
-	&.favoriteBtnActive {
-		color: var(--color--yellow-500);
+// The page name carries the weight.
+.pagePathRoot {
+	@include utils.utils-ellipsis;
+	min-width: 0;
+	color: var(--text-color--subtle);
+	font-size: var(--font-size--xl);
+	font-weight: var(--font-weight--medium);
+	line-height: var(--line-height--sm);
+	text-decoration: none;
+	// The project name gives way first, so the page name stays readable.
+	flex-shrink: 1;
+
+	&:hover {
+		color: var(--text-color);
 	}
+}
+
+.pagePathSeparator {
+	flex-shrink: 0;
+	color: var(--text-color--subtler);
 }
 
 .titleRow {
@@ -756,10 +944,6 @@ const onSelect = (action: string, source: CreateSource) => {
 	align-items: center;
 	gap: var(--spacing--2xs);
 	min-height: var(--height--md);
-}
-
-.projectDetails:hover .favoriteBtn {
-	opacity: 1;
 }
 
 @include breakpoints.breakpoint('xs-only') {

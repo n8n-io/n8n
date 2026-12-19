@@ -1,7 +1,19 @@
 <script setup lang="ts">
+import omit from 'lodash/omit';
+import ResourceScopeMenu from '@/app/components/forms/ResourceScopeMenu.vue';
+import {
+	parseResourceOwnership,
+	type ResourceOwnership,
+} from '@/app/components/forms/resourceOwnership';
 import CredentialCard from '../components/CredentialCard.vue';
 import EmptySharedSectionActionBox from '@/features/core/folders/components/EmptySharedSectionActionBox.vue';
 import ResourcesListLayout from '@/app/components/layouts/ResourcesListLayout.vue';
+import {
+	RESOURCE_LIST_COLUMN_WIDTH,
+	RESOURCE_LIST_SORT_OPTIONS,
+	type ResourceListColumn,
+	useResourceListColumns,
+} from '@/app/components/layouts/resourceListColumns';
 import ResourcesListEmptyState from '@/app/components/layouts/ResourcesListEmptyState.vue';
 import type { BaseFilters, Resource } from '@/Interface';
 import type { ICredentialsResponse, ICredentialTypeMap } from '../credentials.types';
@@ -13,14 +25,13 @@ import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { CREDENTIAL_EDIT_MODAL_KEY, CREDENTIAL_SELECT_MODAL_KEY } from '../credentials.constants';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
-import { InsightsSummary, useInsightsStore } from '@n8n/frontend-module-insights';
 import { useExternalSecretsStore } from '@/features/integrations/externalSecrets.ee/externalSecrets.ee.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { listenForModalChanges, useUIStore } from '@/app/stores/ui.store';
-import type { Project } from '@/features/collaboration/projects/projects.types';
+import { ProjectTypes, type Project } from '@/features/collaboration/projects/projects.types';
 import { isCredentialsResource } from '@/app/utils/typeGuards';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { getResourcePermissions } from '@n8n/permissions';
@@ -47,6 +58,7 @@ import {
 
 import { N8nCheckbox, N8nInputLabel } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { useCanReceiveShares } from '@/features/collaboration/projects/composables/useCanReceiveShares';
 const props = defineProps<{
 	credentialId?: string;
 }>();
@@ -63,7 +75,6 @@ const projectsStore = useProjectsStore();
 // Credentials-list credential help (shared with the new-credential dialog): opens
 // Instance AI in a new tab asking about the credential alone.
 const instanceAiCredentialHelp = useInstanceAiCredentialHelp();
-const insightsStore = useInsightsStore();
 const { fetchDependencyCounts } = useDependencies();
 
 const documentTitle = useDocumentTitle();
@@ -71,6 +82,23 @@ const route = useRoute();
 const router = useRouter();
 const telemetry = useTelemetry();
 const i18n = useI18n();
+const resourceListColumns = useResourceListColumns();
+
+const listColumns = computed<ResourceListColumn[]>(() => [
+	resourceListColumns.name(),
+	{
+		key: 'type',
+		label: i18n.baseText('resourcesList.column.type'),
+		width: RESOURCE_LIST_COLUMN_WIDTH.medium,
+		priority: 2,
+	},
+	// Credentials show a project badge without a folder path, so a medium column fits.
+	{ ...resourceListColumns.location(), width: RESOURCE_LIST_COLUMN_WIDTH.medium, priority: 3 },
+	resourceListColumns.updated(),
+	resourceListColumns.created(),
+	resourceListColumns.dependencies(),
+	resourceListColumns.actions(),
+]);
 const overview = useProjectPages();
 
 const USABILITY_REASON_LABEL_KEY: Record<CredentialTypeUsabilityReason, BaseTextKey> = {
@@ -83,6 +111,8 @@ type Filters = BaseFilters & {
 	setupNeeded?: boolean;
 	cannotBeUsed?: CredentialTypeUsabilityReason[];
 	externalSecretsStore?: string;
+	/** On Overview: All, Mine (my Personal project) or Shared with me. */
+	ownership?: ResourceOwnership;
 };
 const updateFilter = (state: Filters) => {
 	// `pickBy` drops the empty string of an empty selection.
@@ -95,14 +125,17 @@ const onSearchUpdated = (search: string) => {
 };
 
 const filters = ref<Filters>({
-	...route.query,
+	// Old links use `sharedWithMe=true`. It becomes `ownership` below.
+	...omit(route.query, 'sharedWithMe'),
 	setupNeeded: route.query.setupNeeded?.toString() === 'true',
+	ownership: parseResourceOwnership(route.query.ownership, route.query.sharedWithMe?.toString()),
 	cannotBeUsed: parseCredentialTypeUsabilityReasons(route.query.cannotBeUsed),
 	...(route.query.externalSecretsStore
 		? { externalSecretsStore: route.query.externalSecretsStore.toString() }
 		: {}),
 } as Filters);
-const loading = ref(false);
+// The list loads on mount. Until then the store can still hold the credentials of another page.
+const loading = ref(true);
 
 const needsSetup = (credential: ICredentialsResponse): boolean => {
 	// Private (resolvable) credentials store their connection data per-user via a
@@ -192,7 +225,9 @@ const fetchCredentials = async () =>
 	await credentialsStore.fetchAllCredentials({
 		projectId: route?.params?.projectId as string | undefined,
 		includeScopes: true,
-		onlySharedWithMe: overview.isSharedSubPage,
+		onlySharedWithMe:
+			overview.isSharedSubPage ||
+			(overview.isOverviewSubPage && filters.value.ownership === 'sharedWithMe'),
 		// a credential shared with all users and projects belongs in every
 		// project list, the personal one included
 		includeGlobal: true,
@@ -240,6 +275,10 @@ const onFilter = (resource: Resource, newFilters: BaseFilters, matches: boolean)
 	// Re-apply homeProject because the search OR above can override the project check in ResourcesListLayout.
 	if (filtersToApply.homeProject) {
 		matches = matches && resource.homeProject?.id === filtersToApply.homeProject;
+	}
+
+	if (overview.isOverviewSubPage && filtersToApply.ownership === 'mine') {
+		matches = matches && resource.homeProject?.id === projectsStore.personalProject?.id;
 	}
 
 	if (filtersToApply.type && filtersToApply.type.length > 0) {
@@ -359,6 +398,39 @@ watch(
 	},
 );
 
+// "Shared with me" is a backend filter too, so a change to or from it loads the list again.
+watch(
+	() => filters.value.ownership,
+	(newValue, oldValue) => {
+		if ((newValue === 'sharedWithMe') !== (oldValue === 'sharedWithMe')) void initialize();
+	},
+);
+
+// The scope menu sets the ownership and project filters together.
+const onScopeChange = (scope: { ownership: ResourceOwnership; homeProject: string }) => {
+	filters.value = { ...filters.value, ...scope };
+};
+
+// Home shows the scope menu when there is more than one scope to pick: the user has team
+// projects, or a link opened the shared items.
+const { canReceiveShares } = useCanReceiveShares();
+const showScopeMenu = computed(
+	() =>
+		overview.isOverviewSubPage &&
+		(projectsStore.myProjects.some((project) => project.type === ProjectTypes.Team) ||
+			canReceiveShares.value ||
+			!!filters.value.ownership),
+);
+
+watch(
+	() => filters.value.homeProject,
+	(homeProject) => {
+		if (homeProject && filters.value.ownership) {
+			filters.value = { ...filters.value, ownership: '' };
+		}
+	},
+);
+
 onMounted(() => {
 	documentTitle.set(i18n.baseText('credentials.heading'));
 });
@@ -367,35 +439,26 @@ onMounted(() => {
 <template>
 	<ResourcesListLayout
 		ref="layout"
+		:sort-options="RESOURCE_LIST_SORT_OPTIONS"
 		v-model:filters="filters"
 		resource-key="credentials"
 		:resources="allCredentials"
 		:initialize="initialize"
 		:additional-filters-handler="onFilter"
-		:type-props="{ itemSize: 77 }"
+		:type-props="{ itemSize: 54 }"
+		:list-columns="listColumns"
+		:scope-keys="showScopeMenu ? ['ownership', 'homeProject'] : []"
 		:loading="loading"
 		:disabled="readOnlyEnv || !projectPermissions.credential.create"
 		@update:filters="updateFilter"
 		@update:search="onSearchUpdated"
 	>
 		<template #header>
-			<ProjectHeader main-button="credential">
-				<InsightsSummary
-					v-if="
-						overview.isOverviewSubPage &&
-						!overview.isSharedSubPage &&
-						insightsStore.isSummaryEnabled
-					"
-					:loading="insightsStore.weeklySummary.isLoading"
-					:summary="insightsStore.weeklySummary.state"
-					time-range="week"
-				/>
-			</ProjectHeader>
+			<ProjectHeader main-button="credential" />
 		</template>
 		<template #default="{ data }">
 			<CredentialCard
 				data-test-id="resources-list-item"
-				class="mb-2xs"
 				:data="data"
 				:read-only="data.readOnly"
 				:needs-setup="data.needsSetup"
@@ -479,10 +542,17 @@ onMounted(() => {
 				</N8nSelect>
 			</div>
 		</template>
+		<template #scope>
+			<ResourceScopeMenu
+				v-if="showScopeMenu"
+				:ownership="filters.ownership ?? ''"
+				:home-project="filters.homeProject ?? ''"
+				@update="onScopeChange"
+			/>
+		</template>
 		<template #empty>
 			<EmptySharedSectionActionBox
 				v-if="overview.isSharedSubPage && personalProject"
-				:personal-project="personalProject"
 				resource-type="credentials"
 			/>
 			<ResourcesListEmptyState

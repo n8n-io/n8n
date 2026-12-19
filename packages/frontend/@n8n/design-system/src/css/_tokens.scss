@@ -633,9 +633,30 @@
 	--link--color--secondary--hover: var(--color--secondary--shade-1);
 
 	// Menu
-	--menu--color--background: var(--color--neutral-white);
+	// The app sidebar sits a step below the main content surface.
+	--menu--color--background: var(--color--neutral-100);
 	--menu--color--background--hover: var(--color--neutral-200);
 	--menu--color--background--active: var(--color--neutral-200);
+
+	// App shell: the frame around the main content panel, and the panel itself
+	// The sidebar sits on the frame, one step below the raised content surface.
+	--app-shell--color--background: var(--color--neutral-100);
+	--app-shell--panel--color--background: var(--background--surface);
+	--app-shell--panel--border-color: var(--color--neutral-250);
+	// A soft drop plus a tight contact shadow. No primitive has these low alphas.
+	--app-shell--panel--shadow: 0 3px 6px -2px oklch(0% 0 0 / 0.02), 0 1px 1px oklch(0% 0 0 / 0.04);
+	// Three steps from dark to light: the navigation rail, the navigation panel, the content.
+	--app-shell--rail--color--background: var(--color--neutral-150);
+	--app-shell--nav-panel--color--background: var(--color--neutral-50);
+	--app-shell--content--color--background: var(--background--surface);
+	// The navigation panel and the content sit above the rail and cast a soft shadow onto it.
+	// "surface" names the raised layer here, not a value, so the naming rule misreads it.
+	/* stylelint-disable-next-line @n8n/css-var-naming */
+	--app-shell--surface--radius: var(--radius--sm);
+	// A hairline ring and a soft blur on all sides, so the edge and the rounded corners show on the frame.
+	// The blur stays faint, so the nav reads as the same plane as the frame.
+	/* stylelint-disable-next-line @n8n/css-var-naming */
+	--app-shell--surface--shadow: 0 0 0 0.5px oklch(0% 0 0 / 0.08), 0 1px 12px oklch(0% 0 0 / 0.03);
 
 	// Params
 	--icon--color: var(--color--text--tint-1);
@@ -1244,9 +1265,22 @@
 	--icon--color: var(--color--text--tint-1);
 	--icon--color--hover: var(--color--pink-500);
 
-	--menu--color--background: var(--color--neutral-900);
+	--menu--color--background: var(--color--neutral-950);
 	--menu--color--background--hover: var(--color--neutral-700);
 	--menu--color--background--active: var(--color--neutral-700);
+
+	// The frame is darker than the panel, so the panel reads as the foreground.
+	--app-shell--color--background: var(--color--neutral-950);
+	--app-shell--panel--color--background: var(--color--neutral-950);
+	// A shadow does not show on a black frame, so the border separates the panel.
+	--app-shell--panel--border-color: var(--color--white-alpha-150);
+	--app-shell--panel--shadow: none;
+	--app-shell--rail--color--background: var(--color--neutral-black);
+	--app-shell--nav-panel--color--background: var(--color--neutral-950);
+	--app-shell--content--color--background: var(--color--neutral-900);
+	/* stylelint-disable-next-line @n8n/css-var-naming */
+	--app-shell--surface--shadow:
+		0 0 0 0.5px var(--color--white-alpha-50), 0 1px 12px oklch(0% 0 0 / 0.175);
 
 	/* Ag Grid */
 	--grid--row--color--background--selected: var(--color--purple-900);

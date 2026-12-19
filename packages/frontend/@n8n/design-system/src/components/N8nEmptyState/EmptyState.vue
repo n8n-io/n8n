@@ -162,6 +162,8 @@ const resolvedButtonVariant = computed(
 .description {
 	color: var(--color--text);
 	text-align: center;
+	// Evens out the lines, so a centered text does not end on one short word.
+	text-wrap: balance;
 }
 
 .callout {

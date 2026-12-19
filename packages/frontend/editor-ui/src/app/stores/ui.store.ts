@@ -85,6 +85,8 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		},
 	});
 	const sidebarWidth = useLocalStorage(LOCAL_STORAGE_SIDEBAR_WIDTH, 200);
+	/** The width of the expanded navigation sidebar, in px. The user sets it with a drag. */
+	const navigationWidth = useLocalStorage<number>('appNavigation.sidebarWidth', 240);
 	const currentView = ref<string>('');
 	const stateIsDirty = ref<boolean>(false);
 	// This tracks only structural changes without metadata (name or tags)
@@ -123,7 +125,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 
 	/**
 	 * Settings sidebar items registry per module.
-	 * Modules can register items and SettingsSidebar will render them
+	 * Modules can register items, and the navigation panel lists them on settings pages
 	 * when the corresponding module is active.
 	 */
 	const registeredSettingsPages = ref<Record<string, IMenuSettingItem[]>>({});
@@ -557,6 +559,7 @@ export const useUIStore = defineStore(STORES.UI, () => {
 		addFirstStepOnLoad,
 		sidebarMenuCollapsed,
 		sidebarWidth,
+		navigationWidth,
 		theme: computed(() => theme.value),
 		modalsById,
 		modalStateById,

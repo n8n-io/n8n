@@ -62,10 +62,10 @@ async function renderSection(saved: Partial<SelfHealingConfigurationDto> = {}) {
 
 beforeEach(() => vi.clearAllMocks());
 
-it('shows the Preview and enterprise readiness badges next to the heading', async () => {
+// The page around the section shows the title and its badges.
+it('has no heading of its own', async () => {
 	const { view } = await renderSection();
-	expect(view.getByTestId('self-healing-preview-badge')).toBeInTheDocument();
-	expect(view.getByTestId('self-healing-enterprise-readiness-badge')).toBeInTheDocument();
+	expect(view.queryByText('Self-healing')).not.toBeInTheDocument();
 });
 
 // Only the configuration page shows the Assistant notice.
@@ -161,6 +161,19 @@ it('labels the all-workflows configuration as the rest when another selects work
 
 	store.configurations.project.pop();
 	expect(await view.findByText('All workflows')).toBeVisible();
+});
+
+it('shows the setup empty state instead of the add button when there are no configurations', async () => {
+	const store = useSelfHealingStore();
+	store.configurations.project = [];
+	vi.spyOn(store, 'load').mockResolvedValue();
+	const view = render(ProjectSelfHealingSection, {
+		props: { projectId: 'project' },
+		global: { plugins: [createRouter({ history: createMemoryHistory(), routes: [] })] },
+	});
+
+	expect(await view.findByText('Set up self-healing')).toBeVisible();
+	expect(view.queryByTestId('self-healing-create')).not.toBeInTheDocument();
 });
 
 it('opens a new configuration in the current project', async () => {
@@ -262,10 +275,10 @@ it('shows a one-line placeholder until the first load finishes', async () => {
 
 	expect(await view.findByTestId('self-healing-config-loading')).toBeInTheDocument();
 	expect(view.queryByText('Scope')).not.toBeInTheDocument();
-	expect(view.queryByText(/investigate failed workflows in this project/)).not.toBeInTheDocument();
+	expect(view.queryByText('Set up self-healing')).not.toBeInTheDocument();
 
 	pending.resolve(undefined);
-	expect(await view.findByText(/investigate failed workflows in this project/)).toBeVisible();
+	expect(await view.findByText('Set up self-healing')).toBeVisible();
 	expect(view.queryByTestId('self-healing-config-loading')).not.toBeInTheDocument();
 });
 

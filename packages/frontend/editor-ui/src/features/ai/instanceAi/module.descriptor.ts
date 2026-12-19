@@ -95,8 +95,6 @@ const SettingsInstanceAiView = async () => await import('./views/SettingsInstanc
 
 const SelfHealingConfigView = async () =>
 	(await import('@n8n/frontend-module-self-healing')).SelfHealingConfigView;
-const PersonalSelfHealingView = async () =>
-	await import('@/features/collaboration/projects/views/PersonalSelfHealingView.vue');
 
 function selfHealingGuard(location: SelfHealingLocation) {
 	return async (to: RouteLocationNormalized) => {
@@ -123,20 +121,29 @@ export const InstanceAiModule = defineFrontendModule({
 			meta: { projectRoute: true },
 			beforeEnter: selfHealingGuard('projectSettings'),
 		},
+		// The personal project kept self-healing in its own tab. It is on the settings page
+		// now, like in other projects, so the old links go there.
 		{
 			path: 'self-healing',
 			name: PERSONAL_SELF_HEALING_VIEW,
-			component: PersonalSelfHealingView,
+			redirect: (to) => ({
+				name: VIEWS.PROJECT_SETTINGS,
+				params: { projectId: to.params.projectId, section: 'self-healing' },
+			}),
 			meta: { projectRoute: true },
-			beforeEnter: selfHealingGuard('personalTab'),
 		},
 		{
 			path: 'self-healing/:configurationId',
 			name: PERSONAL_SELF_HEALING_CONFIGURATION_VIEW,
-			component: SelfHealingConfigView,
-			props: true,
+			redirect: (to) => ({
+				name: SELF_HEALING_CONFIGURATION_VIEW,
+				params: {
+					projectId: to.params.projectId,
+					configurationId: to.params.configurationId,
+				},
+				query: to.query,
+			}),
 			meta: { projectRoute: true },
-			beforeEnter: selfHealingGuard('personalTab'),
 		},
 		{
 			path: '/assistant',
