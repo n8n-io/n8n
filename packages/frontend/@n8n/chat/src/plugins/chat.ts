@@ -217,6 +217,9 @@ export const ChatPlugin: Plugin<ChatOptions> = {
 		const blockUserInput = ref(false);
 		const credentialStatus = ref<CredentialStatus | null>(null);
 
+		// Get Started can reuse the same session ID while history is still loading.
+		let historyVersion = 0;
+
 		const initialMessages = computed<ChatMessage[]>(() =>
 			(options.initialMessages ?? []).map((text) => ({
 				id: uuidv4(),
@@ -229,7 +232,7 @@ export const ChatPlugin: Plugin<ChatOptions> = {
 			text: string,
 			files: File[] = [],
 		): Promise<SendMessageResponse | null> {
-			// Create and add user message
+			historyVersion += 1;
 			const sentMessage = createUserMessage(text, files);
 			messages.value.push(sentMessage);
 			waitingForResponse.value = true;
@@ -315,7 +318,11 @@ export const ChatPlugin: Plugin<ChatOptions> = {
 				localStorage.setItem(localStorageSessionIdKey, sessionId);
 			}
 
+			const loadVersion = ++historyVersion;
 			const previousMessagesResponse = await api.loadPreviousSession(sessionId, options);
+			if (loadVersion !== historyVersion) {
+				return currentSessionId.value ?? undefined;
+			}
 
 			if (previousMessagesResponse?.data) {
 				messages.value = previousMessagesResponse.data.map((message, index) => ({
@@ -336,7 +343,8 @@ export const ChatPlugin: Plugin<ChatOptions> = {
 
 		// eslint-disable-next-line @typescript-eslint/require-await
 		async function startNewSession() {
-			// Use provided sessionId if available, otherwise generate new one
+			historyVersion += 1;
+
 			const existingSessionId = localStorage.getItem(localStorageSessionIdKey);
 
 			// Only preserve existing sessionId if loadPreviousSession is enabled
