@@ -1,11 +1,13 @@
 import type { AgentExecutionPublicItemDto } from '@n8n/api-types';
-import { ModuleRegistry } from '@n8n/backend-common';
+import { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { mock } from 'vitest-mock-extended';
+import { z } from 'zod';
 
 import { agentAnalytics } from '..';
 import { Catalog } from '../../../catalog';
 import type { Call } from '../../../operation';
+import { analyticsActions } from '../../analytics';
 
 import { AgentPublicRunService, AgentsService, AgentsSettingsService } from '@/modules/agents';
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -32,6 +34,7 @@ const run: AgentExecutionPublicItemDto = {
 
 describe('Agent execution trends', () => {
 	const modules = mockInstance(ModuleRegistry);
+	const license = mockInstance(LicenseState);
 	const settings = mockInstance(AgentsSettingsService);
 	const agents = mockInstance(AgentsService);
 	const runs = mockInstance(AgentPublicRunService);
@@ -62,6 +65,48 @@ describe('Agent execution trends', () => {
 
 	afterEach(() => {
 		vi.useRealTimers();
+	});
+
+	it('discovers both dictionaries with both grants and runs an agent example without Insights', async () => {
+		const all = new Catalog([...analyticsActions(), ...agentAnalytics()]);
+		const both: Call = { ...call, scopes: ['execution:list', 'agent:read'] };
+		const agentMetrics = 'describe_agent_execution_metrics';
+		const search = { query: 'execution analytics metric dictionary' };
+		license.isInsightsDashboardLicensed.mockReturnValue(true);
+		await expect(all.execute(both, 'discover_operations', search)).resolves.toMatchObject({
+			operations: [{ name: 'describe_execution_metrics' }, { name: agentMetrics }],
+		});
+		const request = { name: agentMetrics, input: {} };
+		await expect(
+			all.execute({ ...call, scopes: ['execution:list'] }, 'read_operation', request),
+		).rejects.toThrow('Operation not available');
+
+		license.isInsightsDashboardLicensed.mockReturnValue(false);
+		await expect(all.execute(both, 'discover_operations', search)).resolves.toMatchObject({
+			operations: [{ name: agentMetrics }],
+		});
+		const dictionary = await all.execute(call, 'read_operation', request);
+		expect(dictionary).toMatchObject({
+			dataset: 'agent',
+			limits: { executions: 250, groups: 8, examples: 5 },
+			metrics: { errorRate: expect.stringContaining('all runs') },
+		});
+		const example = z.object({ tool: z.string(), arguments: z.record(z.string(), z.unknown()) });
+		const [first] = z.object({ queryExamples: z.array(example) }).parse(dictionary).queryExamples;
+		runs.listExecutions.mockResolvedValue({ count: 1, data: [run] });
+		await expect(all.execute(call, first.tool, first.arguments)).resolves.toMatchObject({
+			current: { totals: { executions: 1, totalTokens: 40 } },
+		});
+	});
+
+	it('does not advertise agent metrics when agents are disabled', async () => {
+		settings.getEnabled.mockResolvedValue(false);
+		await expect(
+			catalog.execute(call, 'read_operation', {
+				name: 'describe_agent_execution_metrics',
+				input: {},
+			}),
+		).rejects.toThrow('Agents are disabled');
 	});
 
 	it.each(['module', 'settings', 'scope', 'role', 'cancelled'])(
@@ -149,6 +194,28 @@ describe('Agent execution trends', () => {
 		});
 	});
 
+	it('compares complete periods without replacing missing measurements or zero baselines', async () => {
+		runs.listExecutions.mockResolvedValue({
+			count: 3,
+			data: [
+				run,
+				{ ...run, status: 'success', stoppedAt: '2026-06-07T00:00:04Z' },
+				{
+					...run,
+					status: 'success',
+					createdAt: '2026-05-31T00:00:00Z',
+					usage: { ...run.usage, totalTokens: null },
+				},
+			],
+		});
+
+		await expect(query({ comparePrevious: true })).resolves.toMatchObject({
+			current: { totals: { p50LatencyMs: 1000 } },
+			delta: { executions: 1, errorRate: 0.5, totalTokens: null },
+			relativeChange: { executions: 1, errorRate: null, avgLatencyMs: 1, totalTokens: null },
+		});
+	});
+
 	it('compares adjacent periods by source and marks only the period cut short by the page limit', async () => {
 		const earlier = { ...run, source: null, createdAt: '2026-05-31T00:00:00Z' };
 		runs.listExecutions.mockResolvedValue({
@@ -172,6 +239,8 @@ describe('Agent execution trends', () => {
 					{ value: 'chat', errors: 0 },
 				],
 			},
+			delta: null,
+			relativeChange: null,
 			previous: {
 				from: '2026-05-25T00:00:00.000Z',
 				to: '2026-06-01T00:00:00.000Z',

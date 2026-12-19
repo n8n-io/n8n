@@ -1,19 +1,24 @@
 import { LicenseState } from '@n8n/backend-common';
 import { WorkflowSharingService } from '@n8n/backend-services';
-import { Time } from '@n8n/constants';
 import { ExecutionRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DateTime } from 'luxon';
 
 import type { Query } from './index';
+import { exampleLimit } from './metrics';
+import { defaultBucket, intervals, windows } from './trend-math';
 import { trends } from './trends';
 import { type Call, OperationError } from '../../operation';
 
-export const limits = { days: 31, buckets: 96, executions: 10_000, workflows: 900 };
-const day = Time.days.toMilliseconds;
-const intervals = { hour: Time.hours.toMilliseconds, day, week: 7 * day };
-
-const windows = { '24h': day, '7d': 7 * day, '30d': 30 * day };
+export const limits = {
+	days: 31,
+	buckets: 96,
+	executions: 10_000,
+	workflows: 900,
+	groups: 10,
+	examples: exampleLimit,
+};
+const { day } = intervals;
 
 function windowFor({ from, to, bucket, window, comparePrevious }: Query) {
 	if (Boolean(from) !== Boolean(to) || (window && from)) {
@@ -25,7 +30,7 @@ function windowFor({ from, to, bucket, window, comparePrevious }: Query) {
 	if (!Number.isFinite(length) || length <= 0 || length > limits.days * day) {
 		throw new OperationError('The end must be after the start and no more than 31 days later.');
 	}
-	const unit = bucket ?? (window === '24h' ? 'hour' : 'day');
+	const unit = bucket ?? defaultBucket(window);
 	const step = intervals[unit];
 	const buckets = Math.ceil(length / step);
 	if (buckets > limits.buckets) {

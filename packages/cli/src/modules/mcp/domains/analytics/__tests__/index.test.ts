@@ -125,11 +125,14 @@ describe('execution analytics', () => {
 					successRate: 0.5,
 					failureRate: 0.5,
 					latencySamples: 2,
+					avgLatencyMs: 20,
 					p50LatencyMs: 10,
 					p95LatencyMs: 30,
 				},
 				examples: [{ executionId: '5' }, { executionId: '6' }],
 			},
+			delta: { failureRate: -0.5, avgLatencyMs: 10 },
+			relativeChange: { failureRate: -0.5, avgLatencyMs: 1, successRate: null },
 			topWorkflows: [{ workflowId: 'a', previous: 3, current: 0, delta: -3 }],
 			breakdown: {
 				groupCount: 2,
@@ -150,6 +153,20 @@ describe('execution analytics', () => {
 		await expect(
 			catalog.execute(call, 'read_operation', { name: dictionary, input: {} }),
 		).resolves.toMatchObject({
+			dataset: 'workflow',
+			limits: { executions: 10000, groups: 10, examples: 5, hourly: false, historyDays: -1 },
+			queryExamples: expect.arrayContaining([
+				{
+					tool: 'query_execution_trends',
+					arguments: {
+						window: '7d',
+						metric: 'failureRate',
+						comparePrevious: true,
+						breakdown: 'workflow',
+						examples: 'errors',
+					},
+				},
+			]),
 			metrics: {
 				failures: expect.stringContaining('crashed'),
 				failureRate: expect.stringContaining('completed'),

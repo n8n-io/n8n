@@ -3,6 +3,13 @@ import { Container } from '@n8n/di';
 import { ExecutionStatusList, WorkflowExecuteModeList } from 'n8n-workflow';
 import { z } from 'zod';
 
+import {
+	comparePrevious,
+	comparison,
+	discoverDatasets,
+	latencyMetrics,
+	rollingWindow,
+} from './metrics';
 import { limits, queryTrends } from './query';
 import { operation, type Operation } from '../../operation';
 
@@ -13,9 +20,9 @@ const metrics = {
 	failures: 'Executions with status error or crashed.',
 	failureRate: 'Failures divided by completed executions (0 to 1).',
 	successRate: 'Successes divided by completed executions (0 to 1).',
-	latencySamples: 'Completed runs with a stop time at or after the start time.',
-	p50LatencyMs: 'Nearest-rank 50th percentile of elapsed milliseconds, including waits.',
-	p95LatencyMs: 'Nearest-rank 95th percentile of elapsed milliseconds, including waits.',
+	latencySamples:
+		'Completed runs with a stop time at or after the start time. Elapsed time includes waits.',
+	...latencyMetrics,
 };
 
 const id = z.string().min(1).max(128);
@@ -25,8 +32,7 @@ const timestamp = z.iso
 	.refine((s) => !/\.\d{4}/.test(s))
 	.optional();
 const input = z.strictObject({
-	window: z
-		.enum(['24h', '7d', '30d'])
+	window: rollingWindow
 		.optional()
 		.describe('Rolling period ending now. Defaults to 7d. For custom dates, use from and to.'),
 	from: timestamp.describe('Inclusive start (ISO 8601 with zone, up to millisecond precision).'),
@@ -35,10 +41,7 @@ const input = z.strictObject({
 		.enum(['hour', 'day', 'week'])
 		.optional()
 		.describe('Up to 96 fixed intervals. Defaults to hour for window 24h, otherwise day.'),
-	comparePrevious: z
-		.boolean()
-		.default(false)
-		.describe('Include the preceding period of the same length.'),
+	comparePrevious,
 	examples: z
 		.enum(['latest', 'errors', 'slowest'])
 		.default('latest')
@@ -49,13 +52,30 @@ const input = z.strictObject({
 	status: z.enum(ExecutionStatusList).optional(),
 	breakdown: z.enum(['workflow', 'mode', 'status']).optional(),
 	metric: z
-		.enum(Object.keys(metrics) as Array<keyof typeof metrics>)
+		.enum(Object.keys(metrics) as (keyof typeof metrics)[])
 		.default('executions')
 		.describe('Rank groups by absolute change with comparePrevious, otherwise by value.'),
-	limit: z.int().min(1).max(10).default(5).describe('Maximum workflows and breakdown groups.'),
+	limit: z
+		.int()
+		.min(1)
+		.max(limits.groups)
+		.default(5)
+		.describe('Maximum workflows and breakdown groups.'),
 });
 
 export type Query = z.output<typeof input>;
+
+const queryName = 'query_execution_trends';
+const queryExamples: z.input<typeof input>[] = [
+	{
+		window: '7d',
+		metric: 'failureRate',
+		comparePrevious: true,
+		breakdown: 'workflow',
+		examples: 'errors',
+	},
+	{ window: '7d', metric: 'p95LatencyMs', breakdown: 'mode', examples: 'slowest' },
+];
 
 const coverage =
 	'Only retained, accessible control-plane executions with a start time. Save settings, pruning and deletion can leave gaps. Zero does not prove inactivity.';
@@ -70,7 +90,7 @@ function enabled() {
 export function analyticsActions(): Operation[] {
 	return [
 		operation({
-			name: 'query_execution_trends',
+			name: queryName,
 			description:
 				'Analyze workflow execution counts, failures, rates and p50/p95 duration. Compare periods and identify top changes. ' +
 				'Up to 10,000 retained executions across both periods. See describe_execution_metrics.',
@@ -84,19 +104,30 @@ export function analyticsActions(): Operation[] {
 		operation({
 			name: 'describe_execution_metrics',
 			description:
-				'Execution analytics metric dictionary: counts, failures, rates, latency percentiles, comparison, coverage and query limits.',
+				'Workflow execution analytics metric dictionary: counts, failures, rates, latency, comparisons, limits and example queries.',
 			risk: 'read',
 			scope: 'execution:list',
 			enabled,
 			input: z.strictObject({}),
 			run: async () => ({
+				dataset: 'workflow',
+				discoverDatasets,
 				metrics,
-				limits,
+				limits: {
+					...limits,
+					hourly: Container.get(LicenseState).isInsightsHourlyDataLicensed(),
+					historyDays: Container.get(LicenseState).getInsightsMaxHistory(),
+				},
+				windows: rollingWindow.options,
+				filters: ['projectId', 'workflowId', 'mode', 'status'],
+				breakdowns: input.shape.breakdown.unwrap().options,
+				queryExamples: queryExamples.map((args) => ({ tool: queryName, arguments: args })),
 				coverage,
 				periods:
-					'Group by start time in UTC. The last bucket can be shorter. Filters apply before aggregation in both periods. The row limit applies to both periods together.',
-				comparison:
-					'Delta is current minus previous. Rates and percentiles without observations are null. Undefined changes are null and rank last.',
+					'Group by start time in UTC, from inclusive to exclusive. The last bucket can be shorter. ' +
+					'Filters, historyDays (-1 means unlimited) and the execution limit apply to both periods together. ' +
+					'Without hourly access, use whole days with daily or weekly buckets.',
+				comparison: `${comparison} Undefined changes rank last.`,
 				breakdown:
 					'Series contain values of the selected metric in bucket order. Totals include groups outside the top results.',
 				examples:
