@@ -1,3 +1,4 @@
+import { EventService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
 import { Container, Service } from '@n8n/di';
 import type { LifecycleEventSubscription, SeededSteps, StartExecutionRequest } from '@n8n/engine';
@@ -24,6 +25,7 @@ import {
 	getPushRefUserId,
 	resolveSuppressErrorWorkflow,
 } from '@/execution-lifecycle/execution-lifecycle-hooks';
+import type { EngineV2RunRefusalReason } from '@/events/maps/relay.event-map';
 import {
 	createExecutionIdV2,
 	type ExecutionIdV2,
@@ -105,6 +107,7 @@ export class EngineV2Dispatcher {
 		private readonly manualRunPlanner: EngineV2ManualRunPlanner,
 		private readonly nodeTypes: NodeTypes,
 		private readonly globalConfig: GlobalConfig,
+		private readonly eventService: EventService,
 	) {}
 
 	/**
@@ -205,10 +208,11 @@ export class EngineV2Dispatcher {
 
 		let prepared: PreparedStart;
 		try {
-			this.assertAvailable();
+			this.assertAvailable(data);
 			// Before the plan: the planner cannot plan a tool run, and its error
 			// would hide the real cause.
 			if (data.agentRequest !== undefined) {
+				this.reportRefusal('ai_tool', data);
 				throw new NotImplementedError('Engine v2 cannot run a workflow as an AI tool yet.');
 			}
 
@@ -421,10 +425,23 @@ export class EngineV2Dispatcher {
 	 * Checked before anything else, so a run that would also fail planning or
 	 * conversion does not report that problem and hide the real cause.
 	 */
-	private assertAvailable(): void {
+	private assertAvailable(data: IWorkflowExecutionDataProcess): void {
 		if (!this.proxy.isAvailable()) {
+			this.reportRefusal('engine_unavailable', data);
 			throw new EngineV2UnavailableError();
 		}
+	}
+
+	/**
+	 * Telemetry counts the runs that the v2 path refuses before a run exists.
+	 * Only these deliberate refusals count. Other errors, such as a failed
+	 * credential check, do not.
+	 */
+	private reportRefusal(reason: EngineV2RunRefusalReason, data: IWorkflowExecutionDataProcess) {
+		this.eventService.emit('engine-v2-run-refused', {
+			reason,
+			mode: data.executionMode === 'manual' ? 'manual' : 'production',
+		});
 	}
 
 	/** Rejects what the v2 path cannot do yet. */
@@ -434,6 +451,7 @@ export class EngineV2Dispatcher {
 		// its own, so they only matter where v1 starts the run at one: a single
 		// pinned node in place of the trigger.
 		if (this.startsAtPinnedNode(data)) {
+			this.reportRefusal('pinned_start_node', data);
 			throw new NotImplementedError(
 				'Engine v2 cannot start a run at a pinned node yet. Run the workflow from the trigger instead.',
 			);
@@ -449,6 +467,7 @@ export class EngineV2Dispatcher {
 			firedNode !== undefined &&
 			classifyTriggerIdentity(firedNode.type, firedNode.parameters).providesExternalIdentity
 		) {
+			this.reportRefusal('trigger_credentials_from_request', data);
 			throw new NotImplementedError(
 				`Engine v2 cannot run the "${firedNode.name}" trigger yet, because it takes credentials from the request.`,
 			);

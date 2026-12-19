@@ -5712,6 +5712,54 @@ describe('TelemetryEventRelay', () => {
 		});
 	});
 
+	describe('engine v2 events', () => {
+		it.each([
+			{ mode: 'manual', status: 'completed' },
+			{ mode: 'production', status: 'failed' },
+			{ mode: 'production', status: 'cancelled' },
+		] as const)(
+			'should count a $mode v2 run with status $status on `engine-v2-execution-finished` event',
+			async ({ mode, status }) => {
+				const event: RelayEventMap['engine-v2-execution-finished'] = {
+					workflowId: 'workflow123',
+					mode,
+					status,
+				};
+
+				eventService.emit('engine-v2-execution-finished', event);
+				await flushPromises();
+
+				expect(telemetry.trackEngineV2Execution).toHaveBeenCalledTimes(1);
+				expect(telemetry.trackEngineV2Execution).toHaveBeenCalledWith({
+					workflowId: 'workflow123',
+					mode,
+					status,
+				});
+				// A v2 run must not go into the v1 counts.
+				expect(telemetry.trackWorkflowExecution).not.toHaveBeenCalled();
+				expect(telemetry.track).not.toHaveBeenCalled();
+			},
+		);
+
+		it('should count a refusal on `engine-v2-run-refused` event and send no event for each run', async () => {
+			const event: RelayEventMap['engine-v2-run-refused'] = {
+				reason: 'pinned_start_node',
+				mode: 'manual',
+			};
+
+			eventService.emit('engine-v2-run-refused', event);
+			await flushPromises();
+
+			expect(telemetry.trackEngineV2RunRefusal).toHaveBeenCalledTimes(1);
+			expect(telemetry.trackEngineV2RunRefusal).toHaveBeenCalledWith({
+				reason: 'pinned_start_node',
+				mode: 'manual',
+			});
+			expect(telemetry.trackEngineV2Execution).not.toHaveBeenCalled();
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('email events', () => {
 		it('should track on `email-failed` event', () => {
 			const event: RelayEventMap['email-failed'] = {

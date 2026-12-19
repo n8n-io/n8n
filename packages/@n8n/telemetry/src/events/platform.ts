@@ -88,6 +88,40 @@ export const PLATFORM_TELEMETRY = defineTelemetryEvents({
 			mode: z.enum(['internal', 'external']).describe('Task runners deployment mode'),
 		}),
 	},
+	ENGINE_V2_REFUSED_WORKFLOW_RUNS: {
+		name: 'Engine v2 refused workflow runs',
+		description:
+			'Pulse of the workflow runs that the engine v2 dispatcher refused before an execution existed, sent with each telemetry flush when there is at least one refusal. One row for each reason and mode. Other errors, such as a failed credential check or a failed call to the data plane, are not refusals.',
+		userIdOptional: true,
+		properties: z.object({
+			flush_reason: z
+				.enum(['scheduled', 'shutdown'])
+				.describe('Whether the regular flush or the shutdown of the instance sent the event'),
+			refusals: z
+				.array(
+					z.object({
+						reason: z
+							.enum([
+								'engine_unavailable',
+								'ai_tool',
+								'pinned_start_node',
+								'trigger_credentials_from_request',
+							])
+							.describe(
+								"'engine_unavailable' = the engine-v2 module is off, 'ai_tool' = an agent called the workflow as a tool, 'pinned_start_node' = a manual run started at a pinned node, 'trigger_credentials_from_request' = the trigger takes credentials from the request",
+							),
+						mode: z
+							.enum(['production', 'manual'])
+							.describe('The engine mode of the run: manual for a run from the editor'),
+						count: z.number().int().positive().describe('Refused runs since the last flush'),
+						first: z.iso.datetime().describe('Time of the first refusal since the last flush'),
+						last: z.iso.datetime().describe('Time of the last refusal since the last flush'),
+					}),
+				)
+				.min(1)
+				.describe('One row for each reason and mode'),
+		}),
+	},
 	MEMORY_GUARD_STOPPED_EXECUTION: {
 		name: 'Memory guard stopped execution',
 		description:

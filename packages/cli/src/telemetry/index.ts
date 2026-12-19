@@ -28,6 +28,7 @@ import type {
 } from 'n8n-workflow';
 
 import { N8N_VERSION } from '@/constants';
+import type { EngineV2RunRefusalReason } from '@/events/maps/relay.event-map';
 import type { IExecutionTrackProperties } from '@/interfaces';
 import { License } from '@/license';
 import type { InternalApiClient } from '@/internal-api-client';
@@ -50,6 +51,9 @@ type ExecutionTrackDataKey =
 	| 'prod_success'
 	| 'manual_crashed'
 	| 'prod_crashed'
+	// Only engine v2 counts canceled runs for now. v1 counts them as errors.
+	| 'manual_canceled'
+	| 'prod_canceled'
 	| `${'instance_ai'}_${'mock' | 'real'}_${'manual' | 'prod'}_${'error' | 'success' | 'crashed'}`
 	| `personal_credentials_${'manual' | 'prod'}`;
 
@@ -82,6 +86,42 @@ type IExecutionsBufferEntry = Partial<Record<ExecutionTrackDataKey, IExecutionTr
 
 interface IExecutionsBuffer {
 	[workflowId: string]: IExecutionsBufferEntry;
+}
+
+type EngineV2ExecutionKey = Extract<
+	ExecutionTrackDataKey,
+	`${'manual' | 'prod'}_${'success' | 'error' | 'canceled'}`
+>;
+
+/**
+ * Counts of engine v2 runs, by workflow. Kept apart from the v1 counts,
+ * because a workflow can run on both engines in one flush window.
+ */
+interface IEngineV2ExecutionsBuffer {
+	[workflowId: string]: Partial<Record<EngineV2ExecutionKey, IExecutionTrackData>>;
+}
+
+interface IEngineV2ExecutionProperties {
+	workflowId: string;
+	mode: 'production' | 'manual';
+	status: 'completed' | 'failed' | 'cancelled';
+}
+
+const ENGINE_V2_STATUS_KEYS = {
+	completed: 'success',
+	failed: 'error',
+	cancelled: 'canceled',
+} as const;
+
+type EngineV2RunRefusal = Pick<EngineV2RunRefusalRow, 'reason' | 'mode'>;
+
+/** One row for each reason and mode, sent as a list like `trigger_counts`. */
+interface EngineV2RunRefusalRow {
+	reason: EngineV2RunRefusalReason;
+	mode: 'production' | 'manual';
+	count: number;
+	first: Date;
+	last: Date;
 }
 
 interface IPublicApiInvocationProperties {
@@ -154,6 +194,12 @@ export class Telemetry implements TelemetryTracker {
 
 	// No prototype, so every workflow id is an own key.
 	private executionCountsBuffer: IExecutionsBuffer = Object.create(null);
+
+	// No prototype, so every workflow id is an own key.
+	private engineV2ExecutionCountsBuffer: IEngineV2ExecutionsBuffer = Object.create(null);
+
+	/** Keyed by reason and mode. */
+	private engineV2RunRefusals = new Map<string, EngineV2RunRefusalRow>();
 
 	private publicApiInvocationsBuffer: IPublicApiInvocationsBuffer = {};
 
@@ -270,6 +316,8 @@ export class Telemetry implements TelemetryTracker {
 		}
 
 		this.flushWorkflowExecutionCounts(reason);
+		this.flushEngineV2ExecutionCounts(reason);
+		this.flushEngineV2RunRefusals(reason);
 		for (const flush of this.bufferFlushers) flush();
 		this.flushPublicApiInvocations();
 		this.flushInternalApiInvocations();
@@ -369,12 +417,82 @@ export class Telemetry implements TelemetryTracker {
 				event_version: '3',
 				flush_reason: reason,
 				workflow_id: workflowId,
+				engine_type: 'v1',
 				...counts,
 				trigger_counts: triggerCountRows,
 			});
 		}
 
 		this.executionCountsBuffer = Object.create(null);
+	}
+
+	/**
+	 * Sends the engine v2 counts as their own `Workflow execution count` events,
+	 * so a workflow that ran on both engines sends one event for each engine.
+	 */
+	private flushEngineV2ExecutionCounts(reason: FlushReason) {
+		for (const [workflowId, counts] of Object.entries(this.engineV2ExecutionCountsBuffer)) {
+			const sum = Object.values(counts).reduce((total, data) => total + data.count, 0);
+			if (sum === 0) continue;
+
+			this.track('Workflow execution count', {
+				event_version: '3',
+				flush_reason: reason,
+				workflow_id: workflowId,
+				engine_type: 'v2',
+				...counts,
+				// The v2 path records no trigger data yet.
+				trigger_counts: [],
+			});
+		}
+
+		this.engineV2ExecutionCountsBuffer = Object.create(null);
+	}
+
+	/** Sends one event with all refusals since the last flush, and none when there are none. */
+	private flushEngineV2RunRefusals(reason: FlushReason) {
+		if (this.engineV2RunRefusals.size === 0) return;
+
+		const refusals = [...this.engineV2RunRefusals.values()].map((row) => ({
+			...row,
+			first: row.first.toISOString(),
+			last: row.last.toISOString(),
+		}));
+		this.engineV2RunRefusals = new Map();
+
+		this.track(TELEMETRY_EVENT.PLATFORM.ENGINE_V2_REFUSED_WORKFLOW_RUNS, {
+			flush_reason: reason,
+			refusals,
+		});
+	}
+
+	/**
+	 * Counts an engine v2 run that ended. The v2 path does not run the hooks that
+	 * call `trackWorkflowExecution`, so its runs are counted here.
+	 */
+	trackEngineV2Execution({ workflowId, mode, status }: IEngineV2ExecutionProperties) {
+		if (!this.rudderStack) return;
+
+		const key: EngineV2ExecutionKey = `${mode === 'manual' ? 'manual' : 'prod'}_${ENGINE_V2_STATUS_KEYS[status]}`;
+		const counts = (this.engineV2ExecutionCountsBuffer[workflowId] ??= {});
+		const data = counts[key];
+		if (data) data.count++;
+		else counts[key] = { count: 1, first: new Date() };
+	}
+
+	/** Counts a run that the engine v2 dispatcher refused. One row for each reason and mode. */
+	trackEngineV2RunRefusal({ reason, mode }: EngineV2RunRefusal) {
+		if (!this.rudderStack) return;
+
+		const now = new Date();
+		const key = JSON.stringify([reason, mode]);
+		const row = this.engineV2RunRefusals.get(key);
+		if (row) {
+			row.count++;
+			row.last = now;
+		} else {
+			this.engineV2RunRefusals.set(key, { reason, mode, count: 1, first: now, last: now });
+		}
 	}
 
 	trackWorkflowExecution(properties: IExecutionTrackProperties) {
@@ -723,6 +841,14 @@ export class Telemetry implements TelemetryTracker {
 	// test helpers
 	getCountsBuffer(): IExecutionsBuffer {
 		return this.executionCountsBuffer;
+	}
+
+	getEngineV2CountsBuffer(): IEngineV2ExecutionsBuffer {
+		return this.engineV2ExecutionCountsBuffer;
+	}
+
+	getEngineV2RunRefusals(): EngineV2RunRefusalRow[] {
+		return [...this.engineV2RunRefusals.values()];
 	}
 
 	getPublicApiInvocationsBuffer(): IPublicApiInvocationsBuffer {

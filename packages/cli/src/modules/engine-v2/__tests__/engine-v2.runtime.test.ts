@@ -20,7 +20,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { CredentialTypes } from '@/credential-types';
 import type { CredentialsHelper } from '@/credentials-helper';
-import type { NodeTypesProxy } from '@n8n/backend-services';
+import type { EventService, NodeTypesProxy } from '@n8n/backend-services';
 
 import type { EngineAdditionalDataBuilder } from '../engine-additional-data';
 import type { EngineControlPlaneTransport } from '../control-plane/engine-control-plane-transport';
@@ -155,6 +155,7 @@ describe('EngineV2Runtime', () => {
 	const credentialTypes = mock<CredentialTypes>();
 	const additionalDataBuilder = mock<EngineAdditionalDataBuilder>();
 	const binaryDataService = mock<BinaryDataService>();
+	const eventService = mock<EventService>();
 
 	// `@n8n/engine` is mocked below, so the senders and queues are stand-ins too.
 	const initOptions = () => ({
@@ -189,6 +190,7 @@ describe('EngineV2Runtime', () => {
 			additionalDataBuilder,
 			binaryDataService,
 			mock<PrometheusMetricsConfig>({ prefix: 'n8n_', includeDbPoolMetrics: true, ...metrics }),
+			eventService,
 		);
 
 	const stepContext = {
@@ -659,7 +661,11 @@ describe('EngineV2Runtime', () => {
 
 			expect(engineOptions().workQueueFactory).not.toBe(options.workQueueFactory);
 			expect(registry.getSingleMetric('n8n_engine_queue_depth')).toBeDefined();
-			const finishExecution = vi.fn().mockResolvedValue({ finishedAt: new Date() });
+			const finishExecution = vi.fn().mockResolvedValue({
+				finishedAt: new Date(),
+				workflowId: 'wf-1',
+				mode: 'production',
+			});
 			const stores = engineOptions().instrumentation?.wrapStores({
 				executionStore: { finishExecution },
 				stepStore: {},
@@ -672,6 +678,12 @@ describe('EngineV2Runtime', () => {
 			expect(await registry.metrics()).toContain(
 				'n8n_engine_executions_finished_total{status="completed"} 1',
 			);
+			// The metrics wrap the telemetry wrapper, so both see the finish.
+			expect(eventService.emit).toHaveBeenCalledWith('engine-v2-execution-finished', {
+				workflowId: 'wf-1',
+				mode: 'production',
+				status: 'completed',
+			});
 			const executor = externalDependencies({ executionStore: {}, stepStore: {} })
 				.v1StepExecutor as { execute: (request: unknown) => Promise<unknown> };
 			expect(executor).not.toBe(mocks.v1StepExecutor);
@@ -685,13 +697,31 @@ describe('EngineV2Runtime', () => {
 			expect(mocks.stepDataLoader).toHaveBeenCalledWith('context');
 		});
 
-		it('runs the engine on what it builds, unwrapped, without a registry', async () => {
+		it('runs the engine on what it builds without a registry, with stores that only report finishes', async () => {
 			const options = initOptions();
 
 			await newRuntime().init(options);
 
 			expect(engineOptions().workQueueFactory).toBe(options.workQueueFactory);
-			expect(engineOptions().instrumentation).toBeUndefined();
+			// Telemetry counts finished executions also without a registry.
+			const finishExecution = vi.fn().mockResolvedValue({
+				finishedAt: new Date(),
+				workflowId: 'wf-1',
+				mode: 'manual',
+			});
+			const stores = engineOptions().instrumentation?.wrapStores({
+				executionStore: { finishExecution },
+				stepStore: {},
+				executionViewStore: {},
+			}) as {
+				executionStore: { finishExecution: (id: string, status: string) => Promise<unknown> };
+			};
+			await stores.executionStore.finishExecution('e1', 'failed');
+			expect(eventService.emit).toHaveBeenCalledWith('engine-v2-execution-finished', {
+				workflowId: 'wf-1',
+				mode: 'manual',
+				status: 'failed',
+			});
 			expect(externalDependencies({ executionStore: {}, stepStore: {} }).v1StepExecutor).toBe(
 				mocks.v1StepExecutor,
 			);

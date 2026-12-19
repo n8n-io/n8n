@@ -158,6 +158,14 @@ export function isMissingExecution(error: unknown, executionId: string): boolean
 	return error instanceof ExecutionNotFoundError && error.executionId === executionId;
 }
 
+/** What the write that ends an execution returns, when it wins. */
+export interface EndedExecution {
+	/** The finish time that the row records. */
+	finishedAt: Date;
+	workflowId: string;
+	mode: ExecutionMode;
+}
+
 /**
  * Persistence interface for executions.
  *
@@ -224,19 +232,21 @@ export interface ExecutionStore {
 	 * Record an execution's outcome: writes the final status and the finish time
 	 * together, as a compare-and-set on the live statuses, so they can't be
 	 * observed apart. Returns the finish time it wrote, so the caller reports the
-	 * time the row records, or `null` when the compare-and-set lost.
+	 * time the row records, or `null` when the compare-and-set lost. The same
+	 * write also returns the workflow id and the mode of the row.
 	 *
 	 * A `failed` outcome of an execution with `resolveErrorWorkflowOnFailure` also
 	 * sets the pending error workflow marker, in the same write.
 	 */
-	finishExecution(id: string, status: 'completed' | 'failed'): Promise<{ finishedAt: Date } | null>;
+	finishExecution(id: string, status: 'completed' | 'failed'): Promise<EndedExecution | null>;
 
 	/**
 	 * End an execution on request, from any status that has not ended. Returns
 	 * the finish time it wrote, so the caller reports the time the row records,
-	 * or `null` when the execution had already ended.
+	 * or `null` when the execution had already ended. The same write also
+	 * returns the workflow id and the mode of the row.
 	 */
-	cancelExecution(id: string): Promise<{ finishedAt: Date } | null>;
+	cancelExecution(id: string): Promise<EndedExecution | null>;
 
 	/** What the error start needs of an execution. Throws `ExecutionNotFoundError` if absent. */
 	loadErrorWorkflowState(id: string): Promise<ErrorWorkflowState>;
