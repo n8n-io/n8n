@@ -45,11 +45,15 @@ export class WorkflowReviewRequestStatusService {
 		}
 
 		const [[requests, count], canPublish, reviewRequiredBy] = await Promise.all([
-			this.workflowReviewRequestRepository.findRequestsForWorkflow(query.workflowId, {
-				state: query.state,
-				skip: query.skip,
-				take: query.take,
-			}),
+			this.workflowReviewRequestRepository.findRequestsForWorkflow(
+				query.workflowId,
+				{
+					state: query.state,
+					skip: query.skip,
+					take: query.take,
+				},
+				{},
+			),
 			this.workflowFinderService
 				.findWorkflowForUser(query.workflowId, user, ['workflow:publish'])
 				.then((found) => found !== null),

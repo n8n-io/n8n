@@ -307,8 +307,12 @@ describe('WorkflowReviewAuthorizationService: who may see a review', () => {
 			const openable = await service.resolveOpenableRequestIds(member, requests);
 
 			expect(openable).toEqual(new Set(['req-1', 'req-2']));
-			expect(authorRepository.findRequestIdsForUser).toHaveBeenCalledWith(['req-2'], member.id);
-			expect(reviewerRepository.findRequestIdsForUser).toHaveBeenCalledWith(['req-2'], member.id);
+			expect(authorRepository.findRequestIdsForUser).toHaveBeenCalledWith(['req-2'], member.id, {});
+			expect(reviewerRepository.findRequestIdsForUser).toHaveBeenCalledWith(
+				['req-2'],
+				member.id,
+				{},
+			);
 		});
 
 		it('opens requests the user authored — the requester and version-pinning co-authors', async () => {

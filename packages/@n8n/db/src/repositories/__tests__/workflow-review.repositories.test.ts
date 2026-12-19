@@ -176,7 +176,7 @@ describe('workflow review repositories', () => {
 		});
 
 		it('scopes to the requested workflow and orders newest first, ties broken by id', async () => {
-			await requestRepository.findRequestsForWorkflow('workflow-1');
+			await requestRepository.findRequestsForWorkflow('workflow-1', {}, {});
 
 			expect(queryBuilder.where).toHaveBeenCalledWith('requestWorkflow.workflowId = :workflowId', {
 				workflowId: 'workflow-1',
@@ -189,7 +189,7 @@ describe('workflow review repositories', () => {
 		});
 
 		it.each(['open', 'closed'] as const)('narrows to state %s when given', async (state) => {
-			await requestRepository.findRequestsForWorkflow('workflow-1', { state });
+			await requestRepository.findRequestsForWorkflow('workflow-1', { state }, {});
 
 			expect(queryBuilder.andWhere).toHaveBeenCalledWith('request.state = :state', { state });
 		});
@@ -202,10 +202,14 @@ describe('workflow review repositories', () => {
 			});
 			queryBuilder.getCount.mockResolvedValue(5);
 
-			const [data, count] = await requestRepository.findRequestsForWorkflow('workflow-1', {
-				skip: 1,
-				take: 1,
-			});
+			const [data, count] = await requestRepository.findRequestsForWorkflow(
+				'workflow-1',
+				{
+					skip: 1,
+					take: 1,
+				},
+				{},
+			);
 
 			expect(queryBuilder.skip).toHaveBeenCalledWith(1);
 			expect(queryBuilder.take).toHaveBeenCalledWith(1);
@@ -237,7 +241,7 @@ describe('workflow review repositories', () => {
 				],
 			});
 
-			const [data] = await requestRepository.findRequestsForWorkflow('workflow-1');
+			const [data] = await requestRepository.findRequestsForWorkflow('workflow-1', {}, {});
 
 			expect(data[0]).toEqual({
 				id: 'req-1',
@@ -252,7 +256,7 @@ describe('workflow review repositories', () => {
 		});
 
 		it('applies skip and take when they are zero', async () => {
-			await requestRepository.findRequestsForWorkflow('workflow-1', { skip: 0, take: 0 });
+			await requestRepository.findRequestsForWorkflow('workflow-1', { skip: 0, take: 0 }, {});
 
 			expect(queryBuilder.skip).toHaveBeenCalledWith(0);
 			expect(queryBuilder.take).toHaveBeenCalledWith(0);
@@ -275,7 +279,7 @@ describe('workflow review repositories', () => {
 			});
 			queryBuilder.getCount.mockResolvedValue(2);
 
-			const [data] = await requestRepository.findRequestsForWorkflow('workflow-1');
+			const [data] = await requestRepository.findRequestsForWorkflow('workflow-1', {}, {});
 
 			expect(queryBuilder.addSelect).toHaveBeenCalledWith(
 				'requestWorkflow.workflowVersionId',
@@ -429,16 +433,18 @@ describe('workflow review repositories', () => {
 				},
 			]);
 
-			expect(await lifecycleRepository.findUnreviewableOpenRequestIds({})).toEqual(['req-orphan']);
+			expect(await lifecycleRepository.findUnreviewableOpenRequestIds(undefined, {})).toEqual([
+				'req-orphan',
+			]);
 			expect(queryBuilder.andWhere).not.toHaveBeenCalled();
 
-			await lifecycleRepository.findUnreviewableOpenRequestIds({}, ['req-1', 'req-2']);
+			await lifecycleRepository.findUnreviewableOpenRequestIds(['req-1', 'req-2'], {});
 			expect(queryBuilder.andWhere).toHaveBeenCalledWith('review.id IN (:...candidateRequestIds)', {
 				candidateRequestIds: ['req-1', 'req-2'],
 			});
 
 			(entityManager.createQueryBuilder as Mock).mockClear();
-			expect(await lifecycleRepository.findUnreviewableOpenRequestIds({}, [])).toEqual([]);
+			expect(await lifecycleRepository.findUnreviewableOpenRequestIds([], {})).toEqual([]);
 			expect(entityManager.createQueryBuilder).not.toHaveBeenCalled();
 		});
 	});

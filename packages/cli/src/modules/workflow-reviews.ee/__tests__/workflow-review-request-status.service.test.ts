@@ -109,8 +109,21 @@ describe('WorkflowReviewRequestStatusService.list', () => {
 		mockLatestReview({ decision: 'changes_requested' });
 		userRepository.findManyByIds.mockResolvedValue([reviewer]);
 
-		const { count, data } = await service.list(user, query);
+		const { count, data } = await service.list(
+			user,
+			mock<ListWorkflowReviewRequestsQueryDto>({
+				workflowId: 'wf-1',
+				state: 'open',
+				skip: 0,
+				take: 1,
+			}),
+		);
 
+		expect(requestRepository.findRequestsForWorkflow).toHaveBeenCalledWith(
+			'wf-1',
+			{ state: 'open', skip: 0, take: 1 },
+			{},
+		);
 		expect(userRepository.findManyByIds).toHaveBeenCalledWith(['user-2']);
 		expect(count).toBe(1);
 		expect(data).toEqual([

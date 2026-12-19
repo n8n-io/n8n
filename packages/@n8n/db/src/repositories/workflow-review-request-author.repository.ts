@@ -5,10 +5,18 @@ import { BaseRepository } from './base-repository';
 import { WorkflowReviewRequestAuthor } from '../entities/workflow-review-request-author.ee';
 import { type OperationContext, TransactionRunner } from '../services/transaction';
 
-@Service()
-export class WorkflowReviewRequestAuthorRepository extends BaseRepository<WorkflowReviewRequestAuthor> {
+class WorkflowReviewRequestAuthorTable extends BaseRepository<WorkflowReviewRequestAuthor> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(WorkflowReviewRequestAuthor, dataSource.manager, transactionRunner);
+	}
+}
+
+@Service()
+export class WorkflowReviewRequestAuthorRepository {
+	private readonly table: WorkflowReviewRequestAuthorTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new WorkflowReviewRequestAuthorTable(dataSource, transactionRunner);
 	}
 
 	async addAuthor(
@@ -18,12 +26,12 @@ export class WorkflowReviewRequestAuthorRepository extends BaseRepository<Workfl
 		},
 		ctx: OperationContext,
 	): Promise<WorkflowReviewRequestAuthor> {
-		const entity = this.create({
+		const entity = this.table.create({
 			workflowReviewRequestId: input.workflowReviewRequestId,
 			userId: input.userId,
 		});
 
-		return await this.managerFor(ctx).save(WorkflowReviewRequestAuthor, entity);
+		return await this.table.managerFor(ctx).save(WorkflowReviewRequestAuthor, entity);
 	}
 
 	/** Idempotent: checks the composite PK explicitly instead of relying on `save` upsert semantics. */
@@ -46,30 +54,37 @@ export class WorkflowReviewRequestAuthorRepository extends BaseRepository<Workfl
 		},
 		ctx: OperationContext,
 	): Promise<boolean> {
-		return await this.managerFor(ctx).existsBy(WorkflowReviewRequestAuthor, {
+		return await this.table.managerFor(ctx).existsBy(WorkflowReviewRequestAuthor, {
 			workflowReviewRequestId: input.workflowReviewRequestId,
 			userId: input.userId,
 		});
 	}
 
-	async findByRequestIds(requestIds: string[]): Promise<WorkflowReviewRequestAuthor[]> {
+	async findByRequestIds(
+		requestIds: string[],
+		ctx: OperationContext,
+	): Promise<WorkflowReviewRequestAuthor[]> {
 		if (requestIds.length === 0) {
 			return [];
 		}
 
-		return await this.find({
+		return await this.table.managerFor(ctx).find(WorkflowReviewRequestAuthor, {
 			where: { workflowReviewRequestId: In(requestIds) },
 			order: { userId: 'ASC' },
 		});
 	}
 
 	/** Of the given requests, the ones this user authored — batched `isAuthor`. */
-	async findRequestIdsForUser(requestIds: string[], userId: string): Promise<Set<string>> {
+	async findRequestIdsForUser(
+		requestIds: string[],
+		userId: string,
+		ctx: OperationContext,
+	): Promise<Set<string>> {
 		if (requestIds.length === 0) {
 			return new Set();
 		}
 
-		const rows = await this.find({
+		const rows = await this.table.managerFor(ctx).find(WorkflowReviewRequestAuthor, {
 			select: { workflowReviewRequestId: true },
 			where: { workflowReviewRequestId: In(requestIds), userId },
 		});

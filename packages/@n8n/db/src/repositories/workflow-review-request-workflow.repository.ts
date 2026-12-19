@@ -29,10 +29,18 @@ export type WorkflowReviewRequestWorkflowDetailRow = {
 	requestState: WorkflowReviewRequestState;
 };
 
-@Service()
-export class WorkflowReviewRequestWorkflowRepository extends BaseRepository<WorkflowReviewRequestWorkflow> {
+class WorkflowReviewRequestWorkflowTable extends BaseRepository<WorkflowReviewRequestWorkflow> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
 		super(WorkflowReviewRequestWorkflow, dataSource.manager, transactionRunner);
+	}
+}
+
+@Service()
+export class WorkflowReviewRequestWorkflowRepository {
+	private readonly table: WorkflowReviewRequestWorkflowTable;
+
+	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
+		this.table = new WorkflowReviewRequestWorkflowTable(dataSource, transactionRunner);
 	}
 
 	async createWorkflowRow(
@@ -44,14 +52,14 @@ export class WorkflowReviewRequestWorkflowRepository extends BaseRepository<Work
 		},
 		ctx: OperationContext,
 	): Promise<WorkflowReviewRequestWorkflow> {
-		const entity = this.create({
+		const entity = this.table.create({
 			id: input.id,
 			workflowReviewRequestId: input.workflowReviewRequestId,
 			workflowId: input.workflowId,
 			workflowVersionId: input.workflowVersionId ?? null,
 		});
 
-		return await this.managerFor(ctx).save(WorkflowReviewRequestWorkflow, entity);
+		return await this.table.managerFor(ctx).save(WorkflowReviewRequestWorkflow, entity);
 	}
 
 	/** Targets the (requestId, workflowId) pair so another workflow's row can never be re-pinned. */
@@ -63,7 +71,7 @@ export class WorkflowReviewRequestWorkflowRepository extends BaseRepository<Work
 		},
 		ctx: OperationContext,
 	): Promise<void> {
-		await this.managerFor(ctx).update(
+		await this.table.managerFor(ctx).update(
 			WorkflowReviewRequestWorkflow,
 			{
 				workflowReviewRequestId: input.workflowReviewRequestId,
@@ -83,7 +91,7 @@ export class WorkflowReviewRequestWorkflowRepository extends BaseRepository<Work
 		input: { workflowId: string; workflowVersionId: string },
 		ctx: OperationContext,
 	): Promise<string[]> {
-		const rows = await this.managerFor(ctx).find(WorkflowReviewRequestWorkflow, {
+		const rows = await this.table.managerFor(ctx).find(WorkflowReviewRequestWorkflow, {
 			select: ['workflowReviewRequestId'],
 			where: {
 				workflowId: input.workflowId,
@@ -111,12 +119,12 @@ export class WorkflowReviewRequestWorkflowRepository extends BaseRepository<Work
 		},
 		ctx: OperationContext,
 	): Promise<void> {
-		const workflow = await this.managerFor(ctx).findOne(WorkflowEntity, {
+		const workflow = await this.table.managerFor(ctx).findOne(WorkflowEntity, {
 			select: ['activeVersionId'],
 			where: { id: input.workflowId },
 		});
 
-		await this.managerFor(ctx).update(
+		await this.table.managerFor(ctx).update(
 			WorkflowReviewRequestWorkflow,
 			{
 				workflowReviewRequestId: input.workflowReviewRequestId,
@@ -130,7 +138,7 @@ export class WorkflowReviewRequestWorkflowRepository extends BaseRepository<Work
 		requestId: string,
 		ctx: OperationContext,
 	): Promise<WorkflowReviewRequestWorkflow[]> {
-		return await this.managerFor(ctx).find(WorkflowReviewRequestWorkflow, {
+		return await this.table.managerFor(ctx).find(WorkflowReviewRequestWorkflow, {
 			where: { workflowReviewRequestId: requestId },
 			order: { id: 'ASC' },
 		});
@@ -143,13 +151,16 @@ export class WorkflowReviewRequestWorkflowRepository extends BaseRepository<Work
 	 */
 	async findLinkedWorkflowsByRequestIds(
 		requestIds: string[],
+		ctx: OperationContext,
 	): Promise<Map<string, WorkflowReviewRequestLinkedWorkflow>> {
 		if (requestIds.length === 0) {
 			return new Map();
 		}
 
 		// Join via entity so DB_TABLE_PREFIX is applied (postgres ITs).
-		const rows = await this.createQueryBuilder('wrw')
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(WorkflowReviewRequestWorkflow, 'wrw')
 			.innerJoin(WorkflowEntity, 'workflow', 'workflow.id = wrw.workflowId')
 			.select('wrw.workflowReviewRequestId', 'requestId')
 			.addSelect('workflow.name', 'workflowName')
@@ -171,9 +182,12 @@ export class WorkflowReviewRequestWorkflowRepository extends BaseRepository<Work
 
 	async findLinkedWorkflowDetailsByRequestId(
 		requestId: string,
+		ctx: OperationContext,
 	): Promise<WorkflowReviewRequestWorkflowDetailRow[]> {
 		// Join via entity so DB_TABLE_PREFIX is applied (postgres ITs).
-		const rows = await this.createQueryBuilder('wrw')
+		const rows = await this.table
+			.managerFor(ctx)
+			.createQueryBuilder(WorkflowReviewRequestWorkflow, 'wrw')
 			// The inner join is safe: `workflowId` FKs onto `workflow_entity` with
 			// `ON DELETE CASCADE`, so a child row never outlives its workflow.
 			.innerJoin(WorkflowEntity, 'workflow', 'workflow.id = wrw.workflowId')
