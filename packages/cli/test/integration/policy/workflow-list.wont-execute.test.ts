@@ -23,6 +23,7 @@ import * as utils from '../shared/utils/';
 import { denyRule, putCredentialTypePolicy } from './shared/credential-type-policy';
 import { reloadPolicySnapshot } from './shared/policy-snapshot';
 import { indexDraft, indexVersion } from './shared/workflow-index';
+import { executionBlockedByOfEach } from './shared/workflow-list';
 
 const MANUAL_TRIGGER = 'n8n-nodes-base.manualTrigger';
 const SLACK = 'n8n-nodes-base.slack';
@@ -478,6 +479,26 @@ describe('GET /workflows with several causes', () => {
 		});
 	});
 
+	test('tags each listed workflow with the causes that block it', async () => {
+		const slack = await createCredential(SLACK_API);
+		const restrictedNode = await createWorkflow({ nodes: [node(SLACK)] }, owner);
+		const restrictedCredential = await createWorkflowUsingCredentials([slack.id], owner);
+		const both = await createWorkflowUsingCredentials([slack.id, 'deleted-credential-id'], owner);
+
+		await ownerAgent.put('/node-type-policies/instance').send(denySlack).expect(200);
+		await denySlackApi(null);
+
+		const filter = JSON.stringify({
+			executionBlockedBy: ['restrictedNode', 'restrictedCredential', 'missingCredential'],
+		});
+		const response = await ownerAgent.get('/workflows').query({ filter }).expect(200);
+		expect(executionBlockedByOfEach(response.body)).toEqual({
+			[restrictedNode.id]: ['restrictedNode'],
+			[restrictedCredential.id]: ['restrictedCredential'],
+			[both.id]: ['restrictedCredential', 'missingCredential'],
+		});
+	});
+
 	test('counts the listed workflows that each cause matches', async () => {
 		const slack = await createCredential(SLACK_API);
 		await createWorkflow({ nodes: [node(SLACK)] }, owner);
@@ -549,6 +570,10 @@ describe('GET /workflows with the filter, for a member', () => {
 		expect(response.body.executionBlockedCounts).toEqual({
 			restrictedNode: 1,
 			missingCredential: 1,
+		});
+		expect(executionBlockedByOfEach(response.body)).toEqual({
+			[restrictedNode.id]: ['restrictedNode'],
+			[missingCredential.id]: ['missingCredential'],
 		});
 	});
 });

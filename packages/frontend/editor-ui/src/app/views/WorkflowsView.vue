@@ -568,6 +568,7 @@ const workflowListResources = computed<Resource[]>(() => {
 				settings: resource.settings,
 				hasResolvableCredentials: resource.hasResolvableCredentials,
 				publicationStatus: resource.publicationStatus,
+				executionBlockedBy: resource.executionBlockedBy,
 			} satisfies WorkflowResource;
 		}
 	});

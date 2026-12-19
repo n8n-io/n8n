@@ -457,11 +457,14 @@ export class WorkflowService {
 
 		this.cleanupSharedField(workflows);
 
-		// Kicked off before the folder merge — `workflows` holds only workflow rows
-		// here — and awaited last, so it overlaps the resolvable-credentials lookup.
+		// Before the folder merge, so it holds only workflow rows.
+		const workflowIds = workflows.map((w) => w.id);
+
+		// Kicked off before the folder merge and awaited last, so it overlaps the
+		// resolvable-credentials lookup.
 		const publicationStatuses =
 			includePublicationStatus && this.globalConfig.workflows.useWorkflowPublicationService
-				? this.getListPublicationStatuses(workflows.map((w) => w.id))
+				? this.getListPublicationStatuses(workflowIds)
 				: null;
 
 		if (includeFolders) {
@@ -480,6 +483,14 @@ export class WorkflowService {
 			workflows = workflows.map((workflow) => {
 				const publicationStatus = statuses.get(workflow.id);
 				return publicationStatus ? { ...workflow, publicationStatus } : workflow;
+			});
+		}
+
+		if (executionBlocked) {
+			const causes = await this.findExecutionBlockCausesOf(workflowIds, executionBlocked);
+			workflows = workflows.map((workflow) => {
+				const executionBlockedBy = causes.get(workflow.id);
+				return executionBlockedBy ? { ...workflow, executionBlockedBy } : workflow;
 			});
 		}
 
@@ -540,6 +551,42 @@ export class WorkflowService {
 		const queries =
 			await this.executionBlockedWorkflowsProvider.findExecutionBlockedWorkflowIds(causes);
 		return { causes, queries };
+	}
+
+	/**
+	 * The selected causes that block each of `workflowIds`. The list holds only blocked workflows,
+	 * so with one matchable cause each listed workflow has that cause.
+	 */
+	private async findExecutionBlockCausesOf(
+		workflowIds: string[],
+		{ causes, queries }: ExecutionBlockedSelection,
+	): Promise<Map<string, WorkflowExecutionBlockCause[]>> {
+		const causesById = new Map<string, WorkflowExecutionBlockCause[]>();
+		const matchable = causes.flatMap((cause) => {
+			const idsQuery = queries.byCause[cause];
+			return idsQuery ? [{ cause, idsQuery }] : [];
+		});
+		if (workflowIds.length === 0 || matchable.length === 0) return causesById;
+
+		if (matchable.length === 1) {
+			for (const id of workflowIds) causesById.set(id, [matchable[0].cause]);
+			return causesById;
+		}
+
+		const idsByCause = await Promise.all(
+			matchable.map(
+				async ({ idsQuery }) => await this.workflowRepository.findIdsInQuery(workflowIds, idsQuery),
+			),
+		);
+
+		matchable.forEach(({ cause }, i) => {
+			for (const id of idsByCause[i]) {
+				const idCauses = causesById.get(id);
+				if (idCauses) idCauses.push(cause);
+				else causesById.set(id, [cause]);
+			}
+		});
+		return causesById;
 	}
 
 	/**

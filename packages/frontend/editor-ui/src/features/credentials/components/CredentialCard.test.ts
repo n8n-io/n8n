@@ -603,6 +603,25 @@ describe('CredentialCard', () => {
 			},
 		);
 
+		it('shows Needs first setup when nothing restricts the credential', () => {
+			const { getByText } = renderComponent({
+				props: { data: createCredential(), needsSetup: true },
+			});
+
+			expect(getByText('Needs first setup')).toBeInTheDocument();
+		});
+
+		it.each([typeRestricted, nodesRestricted])(
+			'hides Needs first setup when the $reason',
+			(restriction) => {
+				const { queryByText } = renderComponent({
+					props: { data: createCredential({ restriction }), needsSetup: true },
+				});
+
+				expect(queryByText('Needs first setup')).not.toBeInTheDocument();
+			},
+		);
+
 		it('still opens a credential of a blocked type', async () => {
 			const { getByRole, emitted } = renderComponent({
 				props: {

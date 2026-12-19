@@ -1655,6 +1655,25 @@ describe('WorkflowCard', () => {
 		});
 	});
 
+	describe("Won't execute badge", () => {
+		it('shows the badge when the workflow has causes', () => {
+			const { getByTestId } = renderComponent({
+				props: { data: createWorkflow({ executionBlockedBy: ['missingCredential'] }) },
+			});
+
+			expect(getByTestId('wont-execute-badge')).toHaveAttribute(
+				'aria-label',
+				"Won't execute: Missing credential",
+			);
+		});
+
+		it('shows no badge without causes', () => {
+			const { queryByTestId } = renderComponent({ props: { data: createWorkflow() } });
+
+			expect(queryByTestId('wont-execute-badge')).toBeNull();
+		});
+	});
+
 	describe('Publication status indicator', () => {
 		const renderCard = (overrides: Partial<WorkflowResource> = {}) =>
 			renderComponent({ props: { data: createWorkflow(overrides) } });
