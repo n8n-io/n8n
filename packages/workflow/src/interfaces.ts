@@ -3014,8 +3014,12 @@ export interface NodeParametersCarryOver {
 	parameters: INodeParameters;
 	/**
 	 * Values that the target version cannot keep.
-	 * `name` is a display label, for example `options.compression` or `rules.values[0].kind`.
+	 * `name` is the internal path as text, for example `options.compression` or `rules.values[0].kind`.
 	 * Do not use it as a lodash path, because a saved key can contain a dot. Use `path`.
+	 * `displayName` is the text to show: the display name of a top-level parameter, or for a nested
+	 * value the labels of each level joined with ` > `, for example `Options > Compression` or
+	 * `Headers > Header 2 > Name`. A level without a label shows its internal name.
+	 * Nested values that would get the same label show `name`.
 	 * The values are raw user data. Do not log them.
 	 */
 	setAside: Array<{
@@ -4193,6 +4197,13 @@ export interface IWorkflowExecutionDataProcess {
 	tracingContext?: Omit<ExecutionTracingContext, 'identity'>;
 	/** Encrypted credential context for a triggered execution. */
 	encryptedRunnerIdentity?: string;
+	/**
+	 * The n8n user that n8n verified as the caller, for "Started by": the caller of a
+	 * trigger with n8n user auth, the visitor of an app, or the user who ran the
+	 * workflow from the assistant or an MCP client. Unlike `userId`, never the user
+	 * who published the workflow.
+	 */
+	triggerUserId?: string;
 	/** Parent evaluation TestRun.id, exposed to expressions as `$evaluation.runId`. */
 	evaluationRunId?: string;
 }
@@ -4308,6 +4319,8 @@ export interface IWorkflowExecuteAdditionalData {
 		resourceUrl: string,
 	) => Promise<N8nOAuth2ValidationResult>;
 	establishTriggerIdentity?(token: string, resource: string, subject?: string): Promise<void>;
+	/** The n8n user whose identity `establishTriggerIdentity` accepted. */
+	triggerUserId?: string;
 	checkTriggerCredentialStatus?(): Promise<CredentialCheckResult | undefined>;
 	checkExecutionAdmission?(): Promise<ExecutionAdmissionResult>;
 	currentNodeExecutionIndex: number;
@@ -4481,7 +4494,7 @@ export interface WorkflowTestData {
 			requestBody?: RequestBodyMatcher;
 			requestHeaders?: Record<string, RequestHeaderMatcher>;
 			statusCode: number;
-			responseBody: string | object;
+			responseBody: string | object | boolean;
 			responseHeaders?: ReplyHeaders;
 		}>;
 	};
@@ -4688,6 +4701,8 @@ export interface ExecutionSummary {
 		[key: string]: IExecutionSummaryNodeExecutionResult;
 	};
 	usedPrivateCredentials?: boolean;
+	/** The account that started this execution: a person, or the service account of an agent. */
+	startedById?: string | null;
 	annotation?: {
 		vote?: AnnotationVote | null;
 		tags: Array<{

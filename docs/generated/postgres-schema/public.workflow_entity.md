@@ -126,6 +126,7 @@ erDiagram
   json connections
   timestamp_3__with_time_zone createdAt
   text description
+  boolean isDisposable
   varchar_128_ name
   json nodeGroups
   json nodes
@@ -240,6 +241,7 @@ erDiagram
   varchar retryOf
   varchar retrySuccessId
   timestamp_3__with_time_zone startedAt
+  uuid startedById
   varchar status
   timestamp_3__with_time_zone stoppedAt
   varchar_2_ storedAt

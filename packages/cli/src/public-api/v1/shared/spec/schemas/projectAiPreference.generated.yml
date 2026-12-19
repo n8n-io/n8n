@@ -1,0 +1,21 @@
+type: object
+properties:
+  scope:
+    type: string
+    enum:
+      - project
+  content:
+    type: string
+    minLength: 1
+    maxLength: 2000
+    description: One instruction, written as the user would say it. At most 2000 characters. A scope that already holds 50 preferences refuses a new one, so edit or delete one first.
+  projectId:
+    type: string
+    maxLength: 36
+    description: The ID of the project that owns the preference
+required:
+  - scope
+  - content
+  - projectId
+additionalProperties: false
+description: A preference for one project.

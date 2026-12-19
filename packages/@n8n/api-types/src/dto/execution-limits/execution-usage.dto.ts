@@ -1,4 +1,3 @@
-import '../../openapi-extend';
 import { z } from 'zod';
 import { isoDateTime } from '../../schemas/iso-date-time.schema';
 
@@ -10,29 +9,29 @@ import {
 import { Z } from '../../zod-class';
 
 const executionUsageShape = {
-	periodUnit: executionLimitPeriodUnitSchema.openapi({
+	periodUnit: executionLimitPeriodUnitSchema.meta({
 		description: 'The period over which executions are counted.',
 		example: 'month',
 	}),
-	periodStart: z.iso.date().openapi({
+	periodStart: z.iso.date().meta({
 		format: 'date',
 		description: 'The first UTC day of the current period.',
 		example: '2026-11-01',
 	}),
-	resetsAt: isoDateTime().openapi({
+	resetsAt: isoDateTime().meta({
 		description: 'Start of the next period, at 00:00 UTC.',
 		example: '2026-12-01T00:00:00.000Z',
 	}),
-	maxExecutions: executionLimitMaxExecutionsSchema.nullable().openapi({
+	maxExecutions: executionLimitMaxExecutionsSchema.nullable().meta({
 		description:
 			'Maximum executions allowed for the scope per period, or null when the scope has no limit.',
 		example: 100_000,
 	}),
-	workflowExecutions: z.number().int().min(0).openapi({
+	workflowExecutions: z.number().int().min(0).meta({
 		description: 'Workflow executions counted in the current period.',
 		example: 42_500,
 	}),
-	remaining: z.number().int().min(0).nullable().openapi({
+	remaining: z.number().int().min(0).nullable().meta({
 		description:
 			'Executions left before the limit is reached, never below 0, or null when the scope has no limit.',
 		example: 57_500,

@@ -1,6 +1,7 @@
 import {
 	BaseRepository,
 	CredentialsEntity,
+	type CredentialDependencyInfo,
 	SharedWorkflow,
 	TransactionRunner,
 	WorkflowDependency,
@@ -11,8 +12,15 @@ import {
 import { Service } from '@n8n/di';
 import { DataSource, type SelectQueryBuilder } from '@n8n/typeorm';
 
-import { restrictedTypeMatch, type RestrictedTypes } from './restricted-type-match';
+import {
+	bindStringList,
+	inBoundStringList,
+	restrictedTypeMatch,
+	type RestrictedTypes,
+} from './restricted-type-match';
 import { runningVersionRows } from './running-version-rows';
+
+const DISABLED_KEY = 'disabled' satisfies keyof CredentialDependencyInfo;
 
 class WorkflowDependencyTable extends BaseRepository<WorkflowDependency> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -43,15 +51,9 @@ export class RestrictedWorkflowRepository {
 	 * because there are fewer credentials than index rows that use them.
 	 */
 	async findRunningCredentialTypes(ctx: OperationContext): Promise<string[]> {
-		const usedIds = this.runningDependencies(ctx, 'usedCredential', 'credentialId').select(
-			'usedCredential.dependencyKey',
-		);
-		const rows = await this.table
-			.managerFor(ctx)
-			.createQueryBuilder(CredentialsEntity, 'credential')
+		const rows = await this.runningCredentials(ctx)
 			.select('credential.type', 'credentialType')
 			.distinct(true)
-			.where(`credential.id IN (${usedIds.getQuery()})`)
 			.getRawMany<{ credentialType: string }>();
 
 		return rows.map(({ credentialType }) => credentialType);
@@ -90,8 +92,9 @@ export class RestrictedWorkflowRepository {
 	}
 
 	/**
-	 * The workflows whose running version uses a credential id with no credential. A delete
-	 * removes the credential row, but not the index rows of the workflows that use it.
+	 * The workflows whose running version uses a credential id with no credential, on a node
+	 * that is not disabled. A delete removes the credential row, but not the index rows of the
+	 * workflows that use it. A run skips a disabled node, so its credential does not stop the run.
 	 */
 	missingCredentialWorkflowIdsQuery(ctx: OperationContext): WorkflowIdsQuery {
 		const subQuery = this.runningDependencies(ctx, 'missingCredential', 'credentialId')
@@ -101,9 +104,46 @@ export class RestrictedWorkflowRepository {
 				'missingCredentialEntity',
 				'missingCredentialEntity.id = missingCredential.dependencyKey',
 			)
-			.andWhere('missingCredentialEntity.id IS NULL');
+			.andWhere('missingCredentialEntity.id IS NULL')
+			.andWhere(this.onEnabledNode('missingCredential', ctx));
 
 		return { query: subQuery.getQuery(), parameters: subQuery.getParameters() };
+	}
+
+	/** The credentials that the running version of a workflow uses, except private ones. */
+	async findRunningCredentials(ctx: OperationContext): Promise<CredentialsEntity[]> {
+		return await this.runningCredentials(ctx)
+			.select(['credential.id', 'credential.name', 'credential.type', 'credential.data'])
+			.andWhere('credential.isResolvable = :isResolvable', { isResolvable: false })
+			.getMany();
+	}
+
+	/** The workflows whose running version uses one of the credentials. */
+	credentialNeedsSetupWorkflowIdsQuery(
+		credentialIds: string[],
+		ctx: OperationContext,
+	): WorkflowIdsQuery {
+		const isPostgres = this.isPostgres(ctx);
+		const subQuery = this.runningDependencies(ctx, 'setupCredential', 'credentialId')
+			.select('setupCredential.workflowId')
+			.andWhere(
+				`setupCredential.dependencyKey ${inBoundStringList(isPostgres, 'setupCredentialIds')}`,
+				{ setupCredentialIds: bindStringList(isPostgres, credentialIds) },
+			);
+
+		return { query: subQuery.getQuery(), parameters: subQuery.getParameters() };
+	}
+
+	/** The credentials, as `credential`, that the running version of a workflow uses. */
+	private runningCredentials(ctx: OperationContext) {
+		const usedIds = this.runningDependencies(ctx, 'usedCredential', 'credentialId').select(
+			'usedCredential.dependencyKey',
+		);
+
+		return this.table
+			.managerFor(ctx)
+			.createQueryBuilder(CredentialsEntity, 'credential')
+			.where(`credential.id IN (${usedIds.getQuery()})`);
 	}
 
 	/**
@@ -154,6 +194,14 @@ export class RestrictedWorkflowRepository {
 			.andWhere(condition, parameters);
 
 		return { query: subQuery.getQuery(), parameters: subQuery.getParameters() };
+	}
+
+	/** Keeps the rows that the index did not flag as rows of a disabled node. */
+	private onEnabledNode(alias: string, ctx: OperationContext): string {
+		// The space before `->>` lets TypeORM quote the column name.
+		return this.isPostgres(ctx)
+			? `${alias}.dependencyInfo ->> '${DISABLED_KEY}' IS NULL`
+			: `json_extract(${alias}.dependencyInfo, '$.${DISABLED_KEY}') IS NULL`;
 	}
 
 	private isPostgres(ctx: OperationContext): boolean {
