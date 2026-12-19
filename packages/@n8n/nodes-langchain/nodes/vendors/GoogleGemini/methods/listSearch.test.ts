@@ -4,6 +4,7 @@ import { mock } from 'vitest-mock-extended';
 
 import {
 	audioModelSearch,
+	decisionModelSearch,
 	imageEditModelSearch,
 	imageGenerationModelSearch,
 	modelSearch,
@@ -54,6 +55,9 @@ const mockResponse = {
 		},
 		{
 			name: 'models/gemini-3.1-flash-lite-image',
+		},
+		{
+			name: 'models/gemini-decision-1',
 		},
 	],
 };
@@ -162,6 +166,18 @@ describe('GoogleGemini -> listSearch', () => {
 						value: 'models/gemma-3-1b-it',
 					},
 				],
+			});
+		});
+	});
+
+	describe('decisionModelSearch', () => {
+		it('should return only decision models', async () => {
+			apiRequestMock.mockResolvedValue(mockResponse);
+
+			const result = await decisionModelSearch.call(mockExecuteFunctions);
+
+			expect(result).toEqual({
+				results: [{ name: 'models/gemini-decision-1', value: 'models/gemini-decision-1' }],
 			});
 		});
 	});
