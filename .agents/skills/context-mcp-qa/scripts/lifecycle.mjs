@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import {
 	connectClient,
 	createReport,
+	mintOAuthToken,
 	REPO_ROOT,
 	schemaErrors,
 	startInstance,
@@ -62,7 +63,15 @@ async function catalog(client) {
 		return await call(spec.tool, { name, input });
 	}
 
-	return { call, operation };
+	// A client can still send a tool name that it learned before its grant changed.
+	async function denied(name, args) {
+		assert.equal(schemas.has(name), false, `${name} should be hidden`);
+		const result = await client.callTool({ name, arguments: args });
+		assert.equal(result.isError, true, `${name} should be denied`);
+		assert.match(result.content[0].text, /operation not available/i);
+	}
+
+	return { call, operation, denied, tools };
 }
 
 // A manual trigger accepts a test item. The schedule makes the workflow publishable.
@@ -168,6 +177,22 @@ async function workflows({ call, operation }) {
 	});
 	assert.equal(published.activeVersionId, update.versionId);
 	assert.equal((await saved()).activeVersionId, update.versionId);
+	await scenario('JSON edits keep the published version and reject stale revisions', async () => {
+		const current = await call('get_workflow', { params });
+		const { name, nodes, connections, settings, versionId, updatedAt } = current;
+		const edit = {
+			params,
+			body: { name: `${name} draft`, nodes, connections, settings },
+			expectedVersionId: versionId,
+			expectedUpdatedAt: updatedAt,
+		};
+		const result = await call('update_workflow', edit);
+		const row = await saved();
+		assert.equal(row.name, `${name} draft`);
+		assert.equal(row.versionId, result.versionId);
+		assert.equal(row.activeVersionId, update.versionId);
+		await call('update_workflow', edit, /workflow changed/i);
+	});
 	await operation('destructive', 'archive_workflow', { params });
 	const archived = await saved();
 	assert.equal(archived.isArchived, true);
@@ -256,13 +281,155 @@ async function tables({ call, operation }) {
 	assert.deepEqual((await call('list_data_tables')).data, []);
 }
 
+async function rowGrant(dataTableId) {
+	const token = await mintOAuthToken(instance, ['instance:dataTableRow:read']);
+	const connection = await connectClient(instance, { token });
+	try {
+		const { call, denied, tools } = await catalog(connection.client);
+		assert.deepEqual(tools.map((tool) => tool.name).sort(), [
+			'discover_operations',
+			'list_data_table_rows',
+			'query_data_table',
+			'read_operation',
+		]);
+		const { operations } = await call('discover_operations', { query: 'data_table' });
+		assert.deepEqual(
+			operations.map((op) => op.name),
+			['export_data_table_csv'],
+		);
+		assert.equal((await call('query_data_table', { dataTableId })).matchedRows, 5);
+		await denied('get_data_table', { params: { dataTableId } });
+		await denied('write_operation', {
+			name: 'import_data_table_csv',
+			input: { dataTableId, csv: 'region,paid,amount\nEast,true,100' },
+		});
+	} finally {
+		await connection.close();
+	}
+}
+
+async function csvTable({ call, operation }) {
+	const { id: dataTableId, projectId } = await call('create_data_table', {
+		body: {
+			name: 'Sales',
+			columns: [
+				{ name: 'region', type: 'string' },
+				{ name: 'paid', type: 'boolean' },
+				{ name: 'amount', type: 'number' },
+			],
+		},
+	});
+	const path = `/rest/projects/${projectId}/data-tables`;
+	const saved = async () => {
+		const { data } = await instance.rest(`${path}/${dataTableId}/rows`);
+		return data.data.sort((a, b) => a.id - b.id);
+	};
+	const header = 'region,paid,amount';
+	const first = ['"North, West",true,2', 'East,true,13', '"North, West",true,9'];
+	const last = ['East,false,500', '"North, West",true,'];
+	try {
+		const imported = await operation('write', 'import_data_table_csv', {
+			dataTableId,
+			csv: [header, ...first, ...last].join('\n'),
+		});
+		assert.equal(imported.importedRows, 5);
+		const rows = await saved();
+		assert.deepEqual(
+			rows.map(({ region, paid, amount }) => [region, paid, amount]),
+			[
+				['North, West', true, 2],
+				['East', true, 13],
+				['North, West', true, 9],
+				['East', false, 500],
+				['North, West', true, null],
+			],
+		);
+
+		await scenario('Typed filter, group counts, sums and means without nulls', async () => {
+			const result = await call('query_data_table', {
+				dataTableId,
+				filter: { filters: [{ columnName: 'paid', value: true }] },
+				groupBy: ['region'],
+				metrics: [
+					{ op: 'count' },
+					{ op: 'sum', column: 'amount' },
+					{ op: 'mean', column: 'amount' },
+				],
+			});
+			assert.deepEqual(result, {
+				matchedRows: 4,
+				totalGroups: 2,
+				truncated: false,
+				groups: [
+					{
+						dimensions: { region: 'North, West' },
+						metrics: { count: 3, sum_amount: 11, mean_amount: 5.5 },
+					},
+					{
+						dimensions: { region: 'East' },
+						metrics: { count: 1, sum_amount: 13, mean_amount: 13 },
+					},
+				],
+			});
+			await call(
+				'query_data_table',
+				{ dataTableId, filter: { filters: [{ columnName: 'paid', value: 'true' }] } },
+				/incorrect filter value type/i,
+			);
+		});
+
+		await scenario('CSV export preserves headers, quoted fields and page boundaries', async () => {
+			const page = async (offset) =>
+				await operation('read', 'export_data_table_csv', { dataTableId, limit: 3, offset });
+			const start = await page(0);
+			assert.deepEqual(start, {
+				csv: [header, ...first].join('\r\n'),
+				totalRows: 5,
+				exportedRows: 3,
+				nextOffset: 3,
+			});
+			assert.deepEqual(await page(start.nextOffset), {
+				csv: [header, ...last].join('\r\n'),
+				totalRows: 5,
+				exportedRows: 2,
+			});
+		});
+
+		await scenario('OAuth PKCE with only the row read grant', async () => {
+			await rowGrant(dataTableId);
+			assert.deepEqual(await saved(), rows);
+		});
+	} finally {
+		await operation('destructive', 'delete_data_table', { params: { dataTableId } });
+		assert.equal((await instance.rest(path)).data.count, 0);
+	}
+}
+
+async function readOnlyKey({ call, denied, tools }) {
+	for (const tool of tools) assert.equal(tool.annotations.readOnlyHint, true, tool.name);
+	const { operations } = await call('discover_operations', { query: 'data_table' });
+	assert.ok(operations.some((op) => op.name === 'export_data_table_csv'));
+	assert.ok(operations.every((op) => op.risk === 'read'));
+	await call('discover_operations', { name: 'import_data_table_csv' }, /not available/i);
+	await denied('create_data_table', {
+		body: { name: 'Not saved', columns: [{ name: 'item', type: 'string' }] },
+	});
+	await denied('create_workflow_from_code', { code: workflowCode(2) });
+	assert.deepEqual((await call('list_data_tables')).data, []);
+	assert.deepEqual((await call('get_workflows')).data, []);
+}
+
 async function rotateKey(client) {
-	const { data } = await instance.rest('/rest/mcp/api-key/rotate', { method: 'POST' });
+	const { data } = await instance.rest('/rest/mcp/api-key/rotate', {
+		method: 'POST',
+		body: { preset: 'read-only' },
+	});
 	await assert.rejects(client.listTools(), { code: 401 });
 	const fresh = await connectClient(instance, { token: data.apiKey });
 	try {
-		const { tools } = await fresh.client.listTools();
-		assert.ok(tools.some((tool) => tool.name === 'get_workflows'));
+		const api = await catalog(fresh.client);
+		assert.ok(api.tools.some((tool) => tool.name === 'get_workflows'));
+		await scenario('Read-only key hides and denies writes', async () => await readOnlyKey(api));
 	} finally {
 		await fresh.close();
 	}
@@ -279,6 +446,10 @@ try {
 		await scenario(
 			'Data table, columns, filtered rows, wrong risk and cleanup',
 			async () => await tables(api),
+		);
+		await scenario(
+			'CSV import saves typed rows and cleanup succeeds',
+			async () => await csvTable(api),
 		);
 		await scenario(
 			'Key rotation revokes the old key and enables the new one',

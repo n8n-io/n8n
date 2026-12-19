@@ -9,6 +9,7 @@ import { sign } from 'jsonwebtoken';
 import { mock } from 'vitest-mock-extended';
 
 import { InstanceAuthentication } from '../authentication';
+import { McpAvailability } from '../availability';
 import type { McpServerApiKeyService } from '../mcp-api-key.service';
 import { McpProtectedResource } from '../mcp-protected-resource';
 import { McpConfig } from '../mcp.config';
@@ -37,6 +38,8 @@ function setup(tokenScopes?: string[]) {
 		{ name: 'read', scope: 'workflow:read' },
 		{ name: 'delete', scope: 'user:delete' },
 		{ name: 'list_apps', scope: { editor: 'app:list' } },
+		{ name: 'list_servers', scope: { editor: 'mcpServer:list' } },
+		{ name: 'list_agents', scope: 'agent:list' },
 		{ name: 'read_usage', scope: { editor: 'modelUsage:read' } },
 		{ name: 'share_workflow', scope: { editor: 'workflow:share' } },
 	]);
@@ -45,7 +48,7 @@ function setup(tokenScopes?: string[]) {
 	users.findByIdWithRole.mockResolvedValue(user);
 	const keys = mock<McpServerApiKeyService>();
 	const admission = mock<ResourceAdmission>();
-	const context = mock<SecurityContext>({ subject: { id: user.id }, tokenScopes });
+	const context = { ...mock<SecurityContext>({ subject: { id: user.id } }), tokenScopes };
 	admission.admit.mockResolvedValue({ ok: true, context });
 	admission.refuse.mockImplementation(({ surface, resource }, reason) => ({
 		ok: false,
@@ -59,6 +62,7 @@ function setup(tokenScopes?: string[]) {
 		users,
 		new JwtService(mock(), mock(), mock()),
 		admission,
+		new McpAvailability(modules, settings, mock(), resource),
 	);
 	const token = sign({ iss: 'https://n8n.test' }, 'test', { noTimestamp: true });
 	const req = mock<Request & { ctx?: OperationContext }>({
@@ -80,6 +84,17 @@ describe('InstanceAuthentication', () => {
 			expect(res.setHeader).toHaveBeenCalledWith('WWW-Authenticate', 'Bearer insufficient_scope');
 		},
 	);
+
+	it('keeps a key with only unavailable features authenticated but gives it no tool scopes', async () => {
+		const { auth, req, res, modules, keys, user } = setup();
+		modules.isActive.mockImplementation((name) => name === 'mcp');
+		req.headers = { authorization: 'Bearer key' };
+		req.body = { method: 'tools/list' };
+		keys.authenticate.mockResolvedValue({ user, scopes: ['skill:list'], editorScopes: [] });
+
+		expect(await auth.authenticate(req, res)).toEqual({ user, scopes: [], editorScopes: [] });
+		expect(req.ctx?.security?.apiKeyScopes).toEqual([]);
+	});
 
 	it('answers a session-only request with the resource challenge', async () => {
 		const { auth, req, res, admission } = setup();
@@ -148,6 +163,28 @@ describe('InstanceAuthentication', () => {
 
 		expect(await auth.authenticate(req, res)).toBeUndefined();
 		expect(res.status).toHaveBeenCalledWith(404);
+	});
+
+	it('narrows both OAuth scope sets without changing the original token grants', async () => {
+		const { auth, req, res, modules, user } = setup([
+			'instance:workflow:read',
+			'instance:agent:list',
+			'instance:mcpServer:list',
+		]);
+		modules.isActive.mockImplementation((name) => name !== 'agents' && name !== 'mcp-servers');
+		req.body = { method: 'tools/call', params: { name: 'discover_operations' } };
+
+		expect(await auth.authenticate(req, res)).toEqual({
+			user,
+			scopes: ['workflow:read'],
+			editorScopes: [],
+		});
+		expect(req.ctx?.security?.apiKeyScopes).toEqual(['workflow:read']);
+		expect(req.ctx?.security?.tokenScopes).toEqual([
+			'instance:workflow:read',
+			'instance:agent:list',
+			'instance:mcpServer:list',
+		]);
 	});
 
 	it('accepts explicit editor-only OAuth grants without adding public permissions', async () => {

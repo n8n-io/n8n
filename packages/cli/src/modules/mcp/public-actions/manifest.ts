@@ -9,7 +9,6 @@ export const manifest: Record<string, { risk: Risk; direct?: boolean; name?: str
 	getWorkflows: { risk: 'read', direct: true },
 	getWorkflow: { risk: 'read', direct: true },
 	createWorkflow: { risk: 'write', direct: true },
-	updateWorkflow: { risk: 'write', direct: true },
 	publishWorkflow: { risk: 'write', direct: true },
 	unpublishWorkflow: { risk: 'destructive' },
 	deleteWorkflow: { risk: 'destructive' },

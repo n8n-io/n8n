@@ -45,7 +45,11 @@ function domainOf(op: Operation) {
 }
 
 function available(call: Call, op: Operation) {
-	return permits(call, op.scope) && (op.enabled === undefined || op.enabled());
+	return (
+		permits(call, op.scope) &&
+		(!call.isOperationAvailable || call.isOperationAvailable(op)) &&
+		(!op.enabled || op.enabled())
+	);
 }
 
 function describeTool({ name, description, risk, schema }: Operation): Tool {

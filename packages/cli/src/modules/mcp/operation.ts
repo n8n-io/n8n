@@ -55,6 +55,7 @@ export type Call = {
 	ctx: OperationContext;
 	scopes: readonly ApiKeyScope[];
 	editorScopes?: readonly EditorScope[];
+	isOperationAvailable?: (operation: Operation) => boolean;
 	signal: AbortSignal;
 };
 

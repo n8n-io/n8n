@@ -1,24 +1,41 @@
 import {
 	PUBLIC_API_IGNORED_NODE_FIELDS,
+	UpdateWorkflowPublicDto,
+	workflowIdParamSchema,
 	workflowVersionDescriptionSchema,
 	workflowVersionNameSchema,
 } from '@n8n/api-types';
 import type { WorkflowEntity } from '@n8n/db';
 import { Container } from '@n8n/di';
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
+import {
+	BadRequestError,
+	ConflictError,
+	ForbiddenError,
+	LockedError,
+	NotFoundError,
+} from '@n8n/errors';
 import { bestPracticesRegistry, WorkflowTechnique } from '@n8n/workflow-sdk/prompts/best-practices';
 import {
 	WORKFLOW_SDK_GUIDE,
 	WORKFLOW_SDK_GUIDE_SECTIONS,
 	type WorkflowSdkGuideSection,
 } from '@n8n/workflow-sdk/prompts/sdk-reference';
-import { calculateWorkflowChecksum } from 'n8n-workflow';
+import { calculateWorkflowChecksum, PROJECT_ROOT } from 'n8n-workflow';
 import { z } from 'zod';
 
 import { draft } from './draft';
-import { operation, type Operation, OperationError } from '../../operation';
+import {
+	type Call,
+	operation,
+	type Operation,
+	OperationError,
+	parseInput,
+	permits,
+} from '../../operation';
 
+import { FolderNotFoundError } from '@/errors/folder-not-found.error';
 import { isPolicyRefusal } from '@/policy/policy-violation.error';
+import { createWorkflowEntityFromPayload } from '@/workflows/workflow-entity-mapper';
 
 const code = z
 	.string()
@@ -51,10 +68,16 @@ const conflict =
 
 function saveError(error: unknown): never {
 	if (error instanceof ConflictError) throw new OperationError(conflict);
+	if (error instanceof LockedError) {
+		throw new OperationError('The editor holds the write lock. Wait for editing to finish.');
+	}
 	if (isPolicyRefusal(error)) {
 		throw new OperationError(
 			'A policy blocked the save. Check the allowed nodes and credentials for this project.',
 		);
+	}
+	if (error instanceof FolderNotFoundError) {
+		throw new OperationError('Select a folder in the workflow project.');
 	}
 	if (error instanceof ForbiddenError || error instanceof NotFoundError) {
 		throw new OperationError('Check your access to the workflow, project and folder.');
@@ -75,6 +98,92 @@ function summary(saved: WorkflowEntity, warnings: string[]) {
 		updatedAt: saved.updatedAt,
 		warnings,
 	};
+}
+
+const update = {
+	risk: 'write',
+	scope: { allOf: ['workflow:read', 'workflow:update'] },
+	direct: true,
+} as const;
+const workflowId = workflowIdParamSchema.min(1);
+const revision = z.strictObject({
+	expectedVersionId: z.string().min(1),
+	expectedUpdatedAt: z.iso.datetime(),
+});
+const jsonUpdate = revision.extend({
+	params: z.strictObject({ workflowId }),
+	body: UpdateWorkflowPublicDto.schema,
+});
+
+// Validate the full public DTO, but only advertise fields that the editor can write.
+const jsonUpdateSchema = z.toJSONSchema(
+	jsonUpdate.extend({
+		body: UpdateWorkflowPublicDto.schema.pick({
+			name: true,
+			description: true,
+			nodes: true,
+			connections: true,
+			settings: true,
+			pinData: true,
+			nodeGroups: true,
+			parentFolderId: true,
+		}),
+	}),
+	{ io: 'input', metadata: z.registry(), unrepresentable: 'any' },
+);
+
+async function updateDraft(
+	call: Call,
+	workflowId: string,
+	expected: z.output<typeof revision>,
+	build: () => ReturnType<typeof draft>,
+	options: { parentFolderId?: string; versionName?: string; versionDescription?: string },
+) {
+	if (!permits(call, update.scope)) throw new OperationError('Operation not available.');
+	const { user, ctx, signal, scopes } = call;
+	const { WorkflowFinderService } = await import('@/workflows/workflow-finder.service.js');
+	const current = await Container.get(WorkflowFinderService).findWorkflowForUser(
+		workflowId,
+		user,
+		['workflow:read', 'workflow:update'],
+		{ ctx },
+	);
+	if (!current) throw new OperationError('Workflow not found or not editable.');
+	if (
+		current.versionId !== expected.expectedVersionId ||
+		current.updatedAt.getTime() !== Date.parse(expected.expectedUpdatedAt)
+	) {
+		throw new OperationError(conflict);
+	}
+	const { entity, warnings } = build();
+	const { WorkflowService } = await import('@/workflows/workflow.service.js');
+	const { CollaborationService } = await import('@/collaboration/collaboration.service.js');
+	const collaboration = Container.get(CollaborationService);
+	const expectedChecksum = await calculateWorkflowChecksum(current);
+	let saved: WorkflowEntity;
+	try {
+		await collaboration.ensureWorkflowEditable(workflowId);
+		signal.throwIfAborted();
+		saved = await Container.get(WorkflowService).update(
+			user,
+			entity,
+			workflowId,
+			{
+				...options,
+				expectedChecksum,
+				source: 'n8n-mcp',
+				readOnlyNodeEdits: 'reject',
+				unsentNodeFields: PUBLIC_API_IGNORED_NODE_FIELDS,
+				publishIfActive: false,
+				apiKeyScopes: scopes,
+			},
+			ctx,
+		);
+	} catch (error) {
+		saveError(error);
+	}
+	await collaboration.broadcastWorkflowUpdate(workflowId, user.id);
+	return summary(saved, warnings);
 }
 
 export function workflowAuthoring(): Operation[] {
@@ -159,60 +268,38 @@ export function workflowAuthoring(): Operation[] {
 				return summary(saved, warnings);
 			},
 		}),
+		{
+			...update,
+			name: 'update_workflow',
+			description:
+				'Replace a draft with workflow JSON. Copy versionId and updatedAt from get_workflow. Use publish_workflow separately. Settings can affect the live workflow. Omit parentFolderId to keep the folder or set it to null to move to the project root.',
+			schema: jsonUpdateSchema,
+			invoke: async (call, input) => {
+				const { params, body, ...expected } = await parseInput(jsonUpdate, input);
+				const { parentFolderId, shared: _shared, staticData: _staticData, ...payload } = body;
+				return await updateDraft(
+					call,
+					params.workflowId,
+					expected,
+					() => ({ entity: createWorkflowEntityFromPayload(payload), warnings: [] }),
+					{ parentFolderId: parentFolderId === null ? PROJECT_ROOT : parentFolderId },
+				);
+			},
+		},
 		operation({
+			...update,
 			name: 'update_workflow_from_code',
 			description:
-				'Replace the complete draft graph and name. Supply versionId and updatedAt from get_workflow. This does not publish a new version. Settings can affect the live workflow.',
-			risk: 'write',
-			scope: { allOf: ['workflow:read', 'workflow:update'] },
-			direct: true,
-			input: z.strictObject({
-				...fields,
-				workflowId: z.string().min(1),
-				expectedVersionId: z.string().min(1),
-				expectedUpdatedAt: z.iso.datetime(),
-			}),
+				'Replace the complete draft graph and name. Supply versionId and updatedAt from get_workflow. Use publish_workflow separately. Settings can affect the live workflow.',
+			input: revision.extend({ ...fields, workflowId }),
 			run: async (
-				{ user, ctx, signal, scopes },
-				{ workflowId, expectedVersionId, expectedUpdatedAt, code, description, ...version },
-			) => {
-				const { WorkflowFinderService } = await import('@/workflows/workflow-finder.service.js');
-				const current = await Container.get(WorkflowFinderService).findWorkflowForUser(
-					workflowId,
-					user,
-					['workflow:read', 'workflow:update'],
-					{ ctx },
-				);
-				if (!current) throw new OperationError('Workflow not found or not editable.');
-				if (
-					current.versionId !== expectedVersionId ||
-					current.updatedAt.getTime() !== Date.parse(expectedUpdatedAt)
-				) {
-					throw new OperationError(conflict);
-				}
-				const { entity, warnings } = draft(code, description);
-				const { WorkflowService } = await import('@/workflows/workflow.service.js');
-				const expectedChecksum = await calculateWorkflowChecksum(current);
-				signal.throwIfAborted();
-				const saved = await Container.get(WorkflowService)
-					.update(
-						user,
-						entity,
-						workflowId,
-						{
-							...version,
-							expectedChecksum,
-							source: 'n8n-mcp',
-							readOnlyNodeEdits: 'reject',
-							unsentNodeFields: PUBLIC_API_IGNORED_NODE_FIELDS,
-							publishIfActive: false,
-							apiKeyScopes: scopes,
-						},
-						ctx,
-					)
-					.catch(saveError);
-				return summary(saved, warnings);
-			},
+				call,
+				{ workflowId, code, description, versionName, versionDescription, ...expected },
+			) =>
+				await updateDraft(call, workflowId, expected, () => draft(code, description), {
+					versionName,
+					versionDescription,
+				}),
 		}),
 	];
 }

@@ -7,13 +7,17 @@ import {
 	DraftMcpServerToolDto,
 	DraftMcpServerWorkflowToolDto,
 	MCP_SERVER_ACTION_SCOPES as scopes,
+	MCP_SERVER_HTTP_REQUEST_NODE_TYPES,
 	mcpServerDraftVersionIdSchema,
+	type McpServerNodeTool,
 	McpServerSkillCandidatesQueryDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { z } from 'zod';
 
+import { OperationError } from '../../operation';
 import { serverOperation, target } from './access';
 
 const draft = { ...target, draftVersionId: mcpServerDraftVersionIdSchema };
@@ -124,6 +128,37 @@ const addSkills = serverOperation({
 		await tools.addSkills(user, projectId, serverId, skillIds, actor, draftVersionId),
 });
 
+async function withNodeErrors<T>(node: McpServerNodeTool, run: () => Promise<T>) {
+	try {
+		return await run();
+	} catch (error) {
+		// The service can include node parameters or credential IDs in its error messages.
+		if (error instanceof BadRequestError) {
+			const { url } = node.nodeParameters;
+			if (
+				MCP_SERVER_HTTP_REQUEST_NODE_TYPES.includes(node.nodeType) &&
+				(typeof url !== 'string' || !url.trim() || url.startsWith('='))
+			) {
+				throw new OperationError(
+					'Set a fixed URL in nodeParameters.url for the HTTP Request tool.',
+				);
+			}
+			throw new OperationError(
+				'Invalid node tool configuration. Use get_node_types to check the node type, version and required parameters. Check credential access in this project.',
+			);
+		}
+		if (error instanceof NotFoundError || error instanceof ForbiddenError) {
+			throw new OperationError('Check the server and tool IDs and your access to this project.');
+		}
+		if (error instanceof ConflictError) {
+			throw new OperationError(
+				'Call get_custom_mcp_server and review the current draft before retrying.',
+			);
+		}
+		throw error;
+	}
+}
+
 const checkNode = serverOperation({
 	name: 'check_custom_mcp_server_node_tool',
 	description:
@@ -134,7 +169,7 @@ const checkNode = serverOperation({
 		.pick({ node: true })
 		.extend({ projectId: target.projectId }),
 	run: async ({ tools, user }, { projectId, node }) => {
-		await tools.checkNodeTool(user, projectId, node);
+		await withNodeErrors(node, async () => await tools.checkNodeTool(user, projectId, node));
 		return { valid: true };
 	},
 });
@@ -147,7 +182,10 @@ const addNode = serverOperation({
 	scope: scopes.addTools,
 	input: AddMcpServerNodeToolDto.schema.extend(draft),
 	run: async ({ tools, actor, user }, { projectId, serverId, node, draftVersionId }) =>
-		await tools.addNodeTool(user, projectId, serverId, node, actor, draftVersionId),
+		await withNodeErrors(
+			node,
+			async () => await tools.addNodeTool(user, projectId, serverId, node, actor, draftVersionId),
+		),
 });
 
 const updateNode = serverOperation({
@@ -158,7 +196,11 @@ const updateNode = serverOperation({
 	scope: scopes.updateTool,
 	input: UpdateMcpServerNodeToolDto.schema.extend(toolDraft),
 	run: async ({ tools, actor, user }, { projectId, serverId, toolId, node, draftVersionId }) =>
-		await tools.updateNodeTool(user, projectId, serverId, toolId, node, actor, draftVersionId),
+		await withNodeErrors(
+			node,
+			async () =>
+				await tools.updateNodeTool(user, projectId, serverId, toolId, node, actor, draftVersionId),
+		),
 });
 
 const update = serverOperation({

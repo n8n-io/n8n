@@ -7,6 +7,8 @@ import { resolvePublicApiRoutes } from '@/public-api/public-api-route-resolver';
 // A new controller method needs a decision here or in the manifest. This list is not a
 // runtime filter: an unreviewed handler must never become an operation by default.
 const excluded = [
+	// Both JSON and SDK edits use the same draft revision checks.
+	'updateWorkflow',
 	// Separate execution tools, hidden routes and deprecated aliases.
 	'runAgent',
 	'runWorkflow',

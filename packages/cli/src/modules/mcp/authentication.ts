@@ -1,5 +1,5 @@
 import { JwtService } from '@n8n/backend-services';
-import { principalFromUser, UserRepository, type OperationContext, type User } from '@n8n/db';
+import { principalFromUser, UserRepository, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import {
 	extractBearer,
@@ -9,14 +9,12 @@ import {
 	ResourceAdmission,
 	type Refused,
 } from '@n8n/inbound-auth';
-import { getApiKeyScopesForRole, type ApiKeyScope } from '@n8n/permissions';
+import { getApiKeyScopesForRole } from '@n8n/permissions';
 import type { Request, Response } from 'express';
 
+import { McpAvailability, type Caller } from './availability';
 import { McpServerApiKeyService } from './mcp-api-key.service';
 import { McpProtectedResource } from './mcp-protected-resource';
-import type { EditorScope } from './operation';
-
-type Caller = { user: User; scopes: ApiKeyScope[]; editorScopes?: readonly EditorScope[] };
 
 @Service()
 export class InstanceAuthentication {
@@ -26,6 +24,7 @@ export class InstanceAuthentication {
 		private readonly users: UserRepository,
 		private readonly jwt: JwtService,
 		private readonly admission: ResourceAdmission,
+		private readonly availability: McpAvailability,
 	) {}
 
 	private async deny(res: Response, refusal?: Refused): Promise<undefined> {
@@ -61,14 +60,19 @@ export class InstanceAuthentication {
 			if (!scopes.length) {
 				return await this.deny(res, admission?.refuse(inbound, 'insufficient_scope'));
 			}
+			const caller = await this.availability.forRequest(req.body, {
+				user: key.user,
+				scopes,
+				editorScopes: key.editorScopes,
+			});
 			req.ctx = {
 				security: {
 					subject: principalFromUser(key.user),
 					authMethod: 'api-key',
-					apiKeyScopes: scopes,
+					apiKeyScopes: caller.scopes,
 				},
 			};
-			return { user: key.user, scopes, editorScopes: key.editorScopes };
+			return caller;
 		}
 
 		if (!admission) return await this.deny(res);
@@ -87,7 +91,8 @@ export class InstanceAuthentication {
 		if (!scopes.length && !editorScopes.length) {
 			return await this.deny(res, admission.refuse(inbound, 'insufficient_scope', context));
 		}
-		req.ctx = { security: { ...context, apiKeyScopes: scopes } };
-		return { user, scopes, editorScopes };
+		const caller = await this.availability.forRequest(req.body, { user, scopes, editorScopes });
+		req.ctx = { security: { ...context, apiKeyScopes: caller.scopes } };
+		return caller;
 	}
 }

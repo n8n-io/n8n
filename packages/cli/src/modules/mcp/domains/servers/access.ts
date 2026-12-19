@@ -16,7 +16,9 @@ async function builder({ user }: Call, scope: Scope, project: string | undefined
 	if (!enabled()) throw new OperationError('Custom MCP servers are unavailable.');
 	const api = await import('@n8n/backend-module-mcp-servers');
 	if (!(await Container.get(api.CustomMcpServersGate).isEnabled())) {
-		throw new OperationError('Custom MCP servers are unavailable.');
+		throw new OperationError(
+			'Custom MCP servers are disabled on this instance. Ask an administrator to check the custom MCP server settings.',
+		);
 	}
 	// Only listForUser can resolve access without a project ID.
 	const allowed =

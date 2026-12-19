@@ -1,3 +1,4 @@
+import { ModuleRegistry } from '@n8n/backend-common';
 import { type Controller, ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
@@ -9,9 +10,7 @@ import {
 	hasPublicApiAccess,
 	hasPublicApiUserQuota,
 } from '@/public-api/public-api-controller.registry';
-import { parsePathParam } from '@/public-api/public-api-controller.utils';
 import {
-	apiKeyScopesSatisfy,
 	isRequestBodyRequired,
 	resolvePublicApiRoutes,
 	type ResolvedPublicApiRoute,
@@ -19,8 +18,9 @@ import {
 import { parseRequestInput } from '@/utils/parse-request-input';
 import '@/public-api/v1/controllers';
 
+import { controllerModules } from './controller-modules';
 import { manifest } from './manifest';
-import { type Operation, OperationError } from '../operation';
+import { type Operation, OperationError, permits } from '../operation';
 
 function bindInput(route: ResolvedPublicApiRoute) {
 	const paramsSchema: Record<string, z.ZodType> = {};
@@ -29,7 +29,8 @@ function bindInput(route: ResolvedPublicApiRoute) {
 		if (arg.type === 'param') paramsSchema[arg.key] = arg.schema ?? z.string();
 	}
 	const keys = Object.keys(paramsSchema);
-	if (keys.length) shape.params = z.strictObject(paramsSchema);
+	const pathParams = z.strictObject(paramsSchema);
+	if (keys.length) shape.params = pathParams;
 	if (route.requestQueryDto) {
 		const dto = route.requestQueryDto;
 		shape.query = dto.safeParse({}).success ? dto.schema.optional() : dto.schema;
@@ -54,14 +55,12 @@ function bindInput(route: ResolvedPublicApiRoute) {
 		if (!parsed.success) throw new OperationError('Invalid parameters');
 		const params = parsed.data;
 		// The access check needs exactly the raw strings from the declared path parameters.
-		const values: Record<string, unknown> = {};
-		for (const key of keys) {
-			values[key] = parsePathParam(key, paramsSchema[key], params);
-		}
+		const values = pathParams.safeParse(params);
+		if (!values.success) throw new OperationError('Invalid parameters');
 		const args = () => {
 			if (required && input.body === undefined) throw new OperationError('Missing body');
 			return route.args.map((arg) => {
-				if (arg.type === 'param') return values[arg.key];
+				if (arg.type === 'param') return values.data[arg.key];
 				const value = input[arg.type];
 				const output = parseRequestInput(arg.dto, value === undefined ? {} : value);
 				if (!output.success) throw new OperationError(`Invalid ${arg.type}`);
@@ -102,7 +101,9 @@ export function publicActions(): Operation[] {
 		const entry = manifest[handlerName];
 		const { schema, parse } = bindInput(route);
 		const { enabledWhen, licenseFeature, requiresUserQuota, accessScope } = metadata;
+		const moduleName = controllerModules.get(controllerClass);
 		const enabled = () =>
+			(!moduleName || Container.get(ModuleRegistry).isActive(moduleName)) &&
 			(!enabledWhen || enabledWhen()) &&
 			(!licenseFeature || Container.get(License).isLicensed(licenseFeature)) &&
 			(!requiresUserQuota || hasPublicApiUserQuota());
@@ -113,10 +114,11 @@ export function publicActions(): Operation[] {
 			scope: apiKeyScope,
 			schema,
 			enabled,
-			invoke: async ({ user, ctx, scopes, signal }, input) => {
-				if (!enabled() || !apiKeyScopesSatisfy(scopes, apiKeyScope)) {
-					throw new OperationError('Operation not available');
+			invoke: async (call, input) => {
+				if (!permits(call, apiKeyScope) || !enabled()) {
+					throw new OperationError('Operation not available.');
 				}
+				const { user, ctx, scopes, signal } = call;
 				const { params, args } = parse(input);
 				if (accessScope && !(await hasPublicApiAccess(user, accessScope, params))) {
 					throw new OperationError('Forbidden');

@@ -8,10 +8,11 @@ import {
 import { ProjectScopeService } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { User } from '@n8n/db';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
 import { Catalog } from '../../../catalog';
-import type { Call } from '../../../operation';
+import { type Call, OperationError } from '../../../operation';
 import { serverActions } from '../index';
 
 const user = Object.assign(new User(), { id: 'builder' });
@@ -73,7 +74,7 @@ describe('Custom MCP server operations', () => {
 		const create = action('create_custom_mcp_server');
 		const input = { projectId, name: 'Sales' };
 		gate.isEnabled.mockResolvedValueOnce(false);
-		await expect(create.invoke(call, input)).rejects.toThrow('unavailable');
+		await expect(create.invoke(call, input)).rejects.toThrow('disabled');
 		modules.isActive.mockReturnValue(false);
 		expect(create.enabled?.()).toBe(false);
 		await expect(create.invoke(call, input)).rejects.toThrow('unavailable');
@@ -141,6 +142,66 @@ describe('Custom MCP server operations', () => {
 			allowDraft: false,
 			description: 'Review sales',
 			draftSource: 'ai',
+		});
+	});
+
+	describe('node tool validation', () => {
+		const check = action('check_custom_mcp_server_node_tool');
+		const node = { name: 'Private name', nodeType: 'privateNode', nodeTypeVersion: 1 };
+
+		it('directs the user to an administrator when custom servers are disabled', async () => {
+			gate.isEnabled.mockResolvedValueOnce(false);
+			await expect(check.invoke(call, { projectId, node })).rejects.toStrictEqual(
+				new OperationError(
+					'Custom MCP servers are disabled on this instance. Ask an administrator to check the custom MCP server settings.',
+				),
+			);
+			expect(tools.checkNodeTool).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			[
+				'n8n-nodes-base.httpRequestTool',
+				'Set a fixed URL in nodeParameters.url for the HTTP Request tool.',
+			],
+			[
+				'privateNode',
+				'Invalid node tool configuration. Use get_node_types to check the node type, version and required parameters. Check credential access in this project.',
+			],
+		])('gives safe configuration guidance for %s', async (nodeType, message) => {
+			tools.checkNodeTool.mockRejectedValueOnce(new BadRequestError('Private service detail'));
+			await expect(
+				check.invoke(call, { projectId, node: { ...node, nodeType } }),
+			).rejects.toStrictEqual(new OperationError(message));
+		});
+
+		it.each([new NotFoundError('Private detail'), new ForbiddenError('Private detail')])(
+			'gives the same access guidance for a missing or inaccessible node tool',
+			async (error) => {
+				tools.updateNodeTool.mockRejectedValueOnce(error);
+				const update = action('update_custom_mcp_server_node_tool');
+				await expect(
+					update.invoke(call, { ...target, node, toolId, draftVersionId }),
+				).rejects.toStrictEqual(
+					new OperationError('Check the server and tool IDs and your access to this project.'),
+				);
+			},
+		);
+
+		it('asks for a fresh draft when a node tool change conflicts', async () => {
+			tools.addNodeTool.mockRejectedValueOnce(new ConflictError('Private detail'));
+			const add = action('add_custom_mcp_server_node_tool');
+			await expect(add.invoke(call, { ...target, node, draftVersionId })).rejects.toStrictEqual(
+				new OperationError(
+					'Call get_custom_mcp_server and review the current draft before retrying.',
+				),
+			);
+		});
+
+		it('leaves unexpected errors for the transport to redact', async () => {
+			const failure = new Error('Private detail');
+			tools.checkNodeTool.mockRejectedValueOnce(failure);
+			await expect(check.invoke(call, { projectId, node })).rejects.toBe(failure);
 		});
 	});
 
