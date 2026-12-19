@@ -1,4 +1,4 @@
-import { Logger } from '@n8n/backend-common';
+import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
 	InstanceRegistryProxyService,
@@ -300,10 +300,23 @@ export class Telemetry implements TelemetryTracker {
 			read_only_instance: sourceControlPreferences.branchReadOnly,
 			team_projects: (await Container.get(ProjectRepository).getProjectCounts()).team,
 			project_role_count: await Container.get(ProjectRelationRepository).countPeopleByRole(),
-			...summarizeFootprint(await Container.get(InstanceRegistryProxyService).getAllInstances()),
+			...summarizeFootprint(await Container.get(InstanceRegistryProxyService).getAllInstances(), {
+				countWorkerPools: this.globalConfig.queue.workerPool.enabled,
+			}),
+			...(await this.countWorkflowsByEngine()),
 		};
 
 		this.track('pulse', pulsePacket);
+	}
+
+	/**
+	 * Workflow counts by engine, only while the `engine-v2` module is active.
+	 * Without it every workflow runs on v1, so the query would add nothing.
+	 */
+	private async countWorkflowsByEngine() {
+		if (!Container.get(ModuleRegistry).isActive('engine-v2')) return {};
+
+		return { workflows_by_engine: await this.workflowRepository.getCountByEngine() };
 	}
 
 	private flushPublicApiInvocations() {
