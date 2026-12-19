@@ -462,6 +462,7 @@ export const INodeCredentialsDetailsSchema: z.ZodType<INodeCredentialsDetails> =
 	id: z.string().nullable(),
 	name: z.string(),
 	__aiGatewayManaged: z.boolean().optional(),
+	__aiGatewayFallback: z.boolean().optional(),
 });
 
 export const INodeCredentialsSchema: z.ZodType<INodeCredentials> = z.record(

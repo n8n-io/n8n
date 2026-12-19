@@ -36,6 +36,10 @@ import { useLogsStore } from '@/app/stores/logs.store';
 import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { useRunsOnGatewayCredits } from '@/experiments/gatewayCreditsTopUpNudges/composables/useRunsOnGatewayCredits';
 import {
+	getGatewayCreditsBackupNodes,
+	useGatewayCreditsBackupRunToast,
+} from '@/experiments/gatewayCreditsByokFallback/composables/useGatewayCreditsBackupRunToast';
+import {
 	WORKFLOW_ERROR_NUDGE_TOAST_CUSTOM_CLASS,
 	dismissWorkflowErrorNudge,
 	releaseWorkflowErrorNudge,
@@ -255,6 +259,26 @@ export async function executionFinished({ data }: ExecutionFinished, options: Pu
 		);
 	}
 
+	// Experiment cleanup (171_gateway_credits_adoption_nudges)
+	// A failed run can also use Gateway credits before a later node fails.
+	if (execution.data?.waitTill === undefined) {
+		const runData = runExecutionData.resultData.runData;
+		// A partial run gets the tasks of an earlier run again. Count only the tasks of this run.
+		const startedAt = execution.startedAt ? new Date(execution.startedAt).getTime() : undefined;
+		const suppressToasts = isFailedOrCanceledStatus(execution.status)
+			? suppressExecutionErrorToasts
+			: suppressExecutionSuccessToasts;
+		// Also called for a run without the backup, so that the toast of an earlier run closes.
+		if (!suppressToasts) {
+			useGatewayCreditsBackupRunToast().showIfBackupUsed(runData, documentId, startedAt);
+		}
+		if (getGatewayCreditsBackupNodes(runData, startedAt).length > 0 && !walletRefresh) {
+			// The saved nodes keep the user's own credential, so the refresh above skips this run.
+			void useAiGatewayStore().fetchWallet({ force: true });
+		}
+	}
+	// EOF Experiment cleanup
+
 	setRunExecutionData(execution, runExecutionData, documentId);
 
 	continueEvaluationLoop(execution, options);
@@ -387,7 +411,10 @@ export async function fetchExecutionData(
 			workflowData: workflowDocumentStore.getSnapshot(),
 			data: executionResponse.data,
 			status: executionResponse.status,
-			startedAt: useWorkflowExecutionStateStore(documentId).activeExecution?.startedAt as Date,
+			// The server time, so that it compares with the start times of the tasks.
+			startedAt:
+				executionResponse.startedAt ??
+				(useWorkflowExecutionStateStore(documentId).activeExecution?.startedAt as Date),
 			stoppedAt: new Date(),
 		};
 	} catch {

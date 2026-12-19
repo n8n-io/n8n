@@ -659,6 +659,7 @@ export async function resolveCredentials(
 					}
 				}
 				if (isKnownCredentialForType(value, key, availableCredentials)) {
+					keepGatewayCreditsBackup(creds, key, value, existingCreds?.[key]);
 					cleanupMockPinData(json, node.name);
 					continue;
 				}
@@ -795,6 +796,23 @@ function namesSameAccount(requestedName: string, binding: SiblingBinding): boole
 	return [binding.name, binding.requestedName].some(
 		(name) => name !== undefined && normalize(name) === requested,
 	);
+}
+
+/**
+ * The generated workflow code keeps only the id and the name of a credential. When the
+ * credential does not change, keep the saved "Gateway credits as backup" choice.
+ */
+function keepGatewayCreditsBackup(
+	creds: Record<string, unknown>,
+	key: string,
+	value: unknown,
+	saved: unknown,
+): void {
+	if (typeof value !== 'object' || value === null) return;
+	if (typeof saved !== 'object' || saved === null || !('__aiGatewayFallback' in saved)) return;
+	if (saved.__aiGatewayFallback !== true) return;
+	if (getCredentialId(saved) !== getCredentialId(value)) return;
+	creds[key] = { ...value, __aiGatewayFallback: true };
 }
 
 function getCredentialId(value: unknown): string | undefined {

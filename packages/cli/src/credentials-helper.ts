@@ -398,6 +398,34 @@ export class CredentialsHelper extends ICredentialsHelper {
 		return this.credentialTypes.getProperties(type);
 	}
 
+	/**
+	 * Gateway credits replace only a credential that uses the provider's default URL. A
+	 * custom URL (for example a self-hosted model) must not send its requests to Gateway.
+	 */
+	private async assertGatewayCanReplace(type: string, own: ICredentialDataDecryptedObject) {
+		const { providerConfig } = await this.aiGatewayService.getGatewayConfig();
+		const config = providerConfig[type];
+		if (!config) throw new UserError(`Gateway credits do not support "${type}".`);
+
+		const urlFields = config.routing ? Object.keys(config.routing) : [];
+		if (urlFields.length === 0) urlFields.push(config.urlField);
+		const properties = this.getCredentialsProperties(type);
+		const normalize = (value: unknown) =>
+			typeof value === 'string' ? value.trim().replace(/\/+$/, '') : value;
+
+		const usesCustomUrl = urlFields.some((field) => {
+			const defaultValue = properties.find((property) => property.name === field)?.default;
+			return normalize(own[field]) !== normalize(defaultValue);
+		});
+		if (usesCustomUrl) {
+			throw new UserError('Gateway credits cannot replace a credential with a custom URL.');
+		}
+		// The value of a custom header can be a secret, and the Gateway must not get it.
+		if (own.header === true) {
+			throw new UserError('Gateway credits cannot replace a credential with a custom header.');
+		}
+	}
+
 	private resolveCredentialExpressions(
 		workflow: Workflow,
 		credentialsProperties: INodeProperties[],
@@ -551,6 +579,27 @@ export class CredentialsHelper extends ICredentialsHelper {
 		const consumerNode = expressionResolveValues?.node ?? executeData?.node;
 
 		if (nodeCredentials.__aiGatewayManaged) {
+			// A Gateway credits backup request keeps the id of the own credential. The backup is
+			// only for the experiment variant, and the own credential must still pass its checks
+			// (for example the policy) and use the provider's URL.
+			if (nodeCredentials.__aiGatewayFallback === true && nodeCredentials.id) {
+				if (!(await this.aiGatewayService.isOwnCredentialBackupEnabled())) {
+					throw new UserError('The Gateway credits backup is not available on this instance.');
+				}
+				const { id, name } = nodeCredentials;
+				const own = await this.getDecrypted(
+					additionalData,
+					{ id, name },
+					type,
+					mode,
+					executeData,
+					false,
+					expressionResolveValues,
+					options,
+				);
+				await this.assertGatewayCanReplace(type, own);
+			}
+
 			const { userId, workflowId, projectId, executionId } = additionalData;
 			return await this.aiGatewayService.getSyntheticCredential({
 				credentialType: type,

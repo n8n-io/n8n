@@ -134,6 +134,7 @@ describe('LmChatGoogleGemini', () => {
 			validateRedirectSync: vi.fn(),
 		};
 		const ctx = mockDeep<ISupplyDataFunctions>();
+		ctx.helpers.withGatewayCreditsBackup.mockImplementation((_type, fetchFn) => fetchFn);
 		ctx.getNode.mockReturnValue(nodeDef);
 		ctx.getCredentials.mockResolvedValue({
 			apiKey: 'test-key',
@@ -176,6 +177,7 @@ describe('LmChatGoogleGemini', () => {
 		it('should retry twice and show the network cause', async () => {
 			vi.useFakeTimers();
 			const ctx = mockDeep<ISupplyDataFunctions>();
+			ctx.helpers.withGatewayCreditsBackup.mockImplementation((_type, fetchFn) => fetchFn);
 			ctx.getNode.mockReturnValue(nodeDef);
 			ctx.getCredentials.mockResolvedValue({ apiKey: 'test-key', host: 'https://gemini.test' });
 			ctx.getNodeParameter.mockImplementation((name: string) => {
@@ -209,6 +211,7 @@ describe('LmChatGoogleGemini', () => {
 	describe('when Gemini returns no candidates', () => {
 		const invokeWithResponse = async (body: object) => {
 			const ctx = mockDeep<ISupplyDataFunctions>();
+			ctx.helpers.withGatewayCreditsBackup.mockImplementation((_type, fetchFn) => fetchFn);
 			ctx.getNode.mockReturnValue(nodeDef);
 			ctx.getCredentials.mockResolvedValue({ apiKey: 'test-key', host: 'https://gemini.test' });
 			ctx.getNodeParameter.mockImplementation((name: string) => {
@@ -243,6 +246,7 @@ describe('LmChatGoogleGemini', () => {
 
 		it('should throw an empty response error when a stream has no candidates', async () => {
 			const ctx = mockDeep<ISupplyDataFunctions>();
+			ctx.helpers.withGatewayCreditsBackup.mockImplementation((_type, fetchFn) => fetchFn);
 			ctx.getNode.mockReturnValue(nodeDef);
 			ctx.getCredentials.mockResolvedValue({ apiKey: 'test-key', host: 'https://gemini.test' });
 			ctx.getNodeParameter.mockImplementation((name: string) => {
@@ -274,6 +278,7 @@ describe('LmChatGoogleGemini', () => {
 
 		const supplyModel = async (modelName: string) => {
 			const ctx = mockDeep<ISupplyDataFunctions>();
+			ctx.helpers.withGatewayCreditsBackup.mockImplementation((_type, fetchFn) => fetchFn);
 			ctx.getNode.mockReturnValue(nodeDef);
 			ctx.getCredentials.mockResolvedValue({ apiKey: 'test-key', host: 'https://gemini.test' });
 			ctx.getNodeParameter.mockImplementation((name: string) => {

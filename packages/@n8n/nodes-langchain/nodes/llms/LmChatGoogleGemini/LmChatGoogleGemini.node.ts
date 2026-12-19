@@ -349,8 +349,11 @@ export class LmChatGoogleGemini implements INodeType {
 		const model = new N8nChatGoogleGenerativeAI({
 			apiKey: getRequiredApiKey(this.getNode(), credentials.apiKey),
 			baseUrl: credentials.host as string,
-			fetch: async (input: RequestInfo | URL, init?: RequestInit) =>
-				await proxyFetch({ input, init, egressFilter }),
+			fetch: this.helpers.withGatewayCreditsBackup(
+				'googlePalmApi',
+				async (input: RequestInfo | URL, init?: RequestInit) =>
+					await proxyFetch({ input, init, egressFilter }),
+			),
 			model: modelName,
 			topK: options.topK,
 			topP: options.topP,

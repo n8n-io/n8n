@@ -261,7 +261,10 @@ export class LmChatDeepSeek implements INodeType {
 		const timeout = options.timeout;
 		const configuration: ClientOptions = {
 			baseURL: credentials.url || 'https://api.deepseek.com',
-			fetch: withoutHostEnvHeaders(aiClientFetch, bearerAuthHeaders(credentials.apiKey)),
+			fetch: withoutHostEnvHeaders(
+				this.helpers.withGatewayCreditsBackup('deepSeekApi', aiClientFetch),
+				bearerAuthHeaders(credentials.apiKey),
+			),
 			...getOpenAiClientIdentity(),
 			fetchOptions: {
 				dispatcher: getProxyAgent(
