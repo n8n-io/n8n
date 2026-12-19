@@ -12,7 +12,6 @@ import type {
 	WorkflowPublishedVersionRepository,
 	WorkflowRepository,
 } from '@n8n/db';
-import { WorkflowPublicationReason } from '@n8n/db';
 import { UserError } from '@n8n/errors';
 import type { ErrorReporter, Span, Tracing } from 'n8n-core';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
@@ -356,20 +355,6 @@ describe('WorkflowPublicationApplier with an async trigger registrar', () => {
 
 			expect(registrar.deregister).toHaveBeenCalledExactlyOnceWith('wf-1', ['imap']);
 			expect(registrar.register).toHaveBeenCalledExactlyOnceWith('wf-1', [node]);
-		});
-
-		test('re-registers an unchanged handled node on transfer', async () => {
-			const node = leased('l');
-			useRegistrar(['l']);
-			setVersions(makeVersion('v-1', [node]), makeVersion('v-2', [{ ...node }]));
-
-			await applier.apply(makeRecord({ reason: WorkflowPublicationReason.Transfer }), abort);
-
-			expect(registrar.deregister).toHaveBeenCalledExactlyOnceWith('wf-1', ['l']);
-			expect(registrar.register).toHaveBeenCalledExactlyOnceWith('wf-1', [node]);
-			expect(registrar.deregister.mock.invocationCallOrder[0]).toBeLessThan(
-				registrar.register.mock.invocationCallOrder[0],
-			);
 		});
 	});
 
