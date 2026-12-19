@@ -311,8 +311,7 @@
     "sanitize-html": "catalog:",
     "uuid": "catalog:",
     "weaviate-client": "3.9.0",
-    "zod": "catalog:",
-    "zod-to-json-schema": "catalog:"
+    "zod": "catalog:"
   },
   "license": "LicenseRef-n8n-sustainable-use"
 }

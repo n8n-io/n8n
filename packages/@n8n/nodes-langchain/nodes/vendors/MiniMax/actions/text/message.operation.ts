@@ -6,7 +6,7 @@ import type {
 	INodeProperties,
 } from 'n8n-workflow';
 import { accumulateTokenUsage, jsonParse, requestPath, updateDisplayOptions } from 'n8n-workflow';
-import zodToJsonSchema from 'zod-to-json-schema';
+import { toolSchemaToJsonSchema } from '@utils/schemaParsing';
 
 import { getConnectedTools } from '@utils/helpers';
 
@@ -355,7 +355,7 @@ async function getToolDefinitions(this: IExecuteFunctions) {
 		function: {
 			name: t.name,
 			description: t.description,
-			parameters: zodToJsonSchema(t.schema) as IDataObject,
+			parameters: toolSchemaToJsonSchema(t.schema) as IDataObject,
 		},
 	}));
 

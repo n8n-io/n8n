@@ -1,7 +1,14 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import type { JsonSchemaObject } from '../types';
 import { extendSchemaWithMessage } from '../utils/extend-schema';
+
+/**
+ * Accepts any whole number, as JSON Schema and zod 3 do. zod 4 `.int()` accepts only safe
+ * integers, so a long ID such as a Discord snowflake fails. `meta` keeps `type: integer` in JSON Schema.
+ */
+const int = (zodSchema: z.ZodNumber, errorMessage?: string) =>
+	zodSchema.refine(Number.isInteger, errorMessage ?? 'Expected integer').meta({ type: 'integer' });
 
 export const parseNumber = (jsonSchema: JsonSchemaObject & { type: 'number' | 'integer' }) => {
 	let zodSchema = z.number();
@@ -10,12 +17,12 @@ export const parseNumber = (jsonSchema: JsonSchemaObject & { type: 'number' | 'i
 	if (jsonSchema.type === 'integer') {
 		isInteger = true;
 		zodSchema = extendSchemaWithMessage(zodSchema, jsonSchema, 'type', (zs, _, errorMsg) =>
-			zs.int(errorMsg),
+			int(zs, errorMsg),
 		);
 	} else if (jsonSchema.format === 'int64') {
 		isInteger = true;
 		zodSchema = extendSchemaWithMessage(zodSchema, jsonSchema, 'format', (zs, _, errorMsg) =>
-			zs.int(errorMsg),
+			int(zs, errorMsg),
 		);
 	}
 
@@ -27,7 +34,7 @@ export const parseNumber = (jsonSchema: JsonSchemaObject & { type: 'number' | 'i
 			if (multipleOf === 1) {
 				if (isInteger) return zs;
 
-				return zs.int(errorMsg);
+				return int(zs, errorMsg);
 			}
 
 			return zs.multipleOf(multipleOf, errorMsg);

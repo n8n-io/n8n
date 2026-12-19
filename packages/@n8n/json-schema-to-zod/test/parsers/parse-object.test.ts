@@ -1,6 +1,6 @@
 /* eslint-disable n8n-local-rules/no-skipped-tests */
 import type { JSONSchema7 } from 'json-schema';
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { parseObject } from '../../src/parsers/parse-object';
 
@@ -13,7 +13,7 @@ describe('parseObject', () => {
 				},
 				{ path: [], seen: new Map() },
 			),
-		).toMatchZod(z.record(z.any()));
+		).toMatchZod(z.record(z.string(), z.any()));
 	});
 
 	test('should handle with empty properties', () => {
@@ -51,21 +51,39 @@ describe('parseObject', () => {
 	});
 
 	test('With properties - should handle additionalProperties when set to false', () => {
-		expect(
-			parseObject(
-				{
-					type: 'object',
-					required: ['myString'],
-					properties: {
-						myString: {
-							type: 'string',
-						},
+		const schema = parseObject(
+			{
+				type: 'object',
+				required: ['myString'],
+				properties: {
+					myString: {
+						type: 'string',
 					},
-					additionalProperties: false,
 				},
-				{ path: [], seen: new Map() },
-			),
-		).toMatchZod(z.object({ myString: z.string() }).strict());
+				additionalProperties: false,
+			},
+			{ path: [], seen: new Map() },
+		);
+
+		expect(schema.safeParse({ myString: 'a' }).success).toBe(true);
+		expect(schema.safeParse({ myString: 'a', other: 1 }).success).toBe(false);
+		expect(z.toJSONSchema(schema)).toMatchObject({ additionalProperties: false });
+	});
+
+	test('rejects unknown keys of a closed object that is a member of allOf', () => {
+		const schema = parseObject(
+			{
+				type: 'object',
+				allOf: [
+					{ type: 'object', additionalProperties: false, properties: { x: { type: 'string' } } },
+					{ type: 'object', properties: { y: { type: 'string' } } },
+				],
+			},
+			{ path: [], seen: new Map() },
+		);
+
+		expect(schema.safeParse({ x: 'a' }).success).toBe(true);
+		expect(schema.safeParse({ x: 'a', y: 'b' }).success).toBe(false);
 	});
 
 	test('With properties - should handle additionalProperties when set to true', () => {
@@ -113,7 +131,7 @@ describe('parseObject', () => {
 				},
 				{ path: [], seen: new Map() },
 			),
-		).toMatchZod(z.record(z.never()));
+		).toMatchZod(z.record(z.string(), z.never()));
 	});
 
 	test('Without properties - should handle additionalProperties when set to true', () => {
@@ -125,7 +143,7 @@ describe('parseObject', () => {
 				},
 				{ path: [], seen: new Map() },
 			),
-		).toMatchZod(z.record(z.any()));
+		).toMatchZod(z.record(z.string(), z.any()));
 	});
 
 	test('Without properties - should handle additionalProperties when provided a schema', () => {
@@ -138,7 +156,7 @@ describe('parseObject', () => {
 
 				{ path: [], seen: new Map() },
 			),
-		).toMatchZod(z.record(z.number()));
+		).toMatchZod(z.record(z.string(), z.number()));
 	});
 
 	test('Without properties - should include falsy defaults', () => {
@@ -155,7 +173,7 @@ describe('parseObject', () => {
 				},
 				{ path: [], seen: new Map() },
 			),
-		).toMatchZod(z.object({ s: z.string().default('') }));
+		).toMatchZod(z.object({ s: z.string().prefault('').meta({ default: '' }).optional() }));
 	});
 
 	test('eh', () => {
@@ -266,9 +284,8 @@ describe('parseObject', () => {
 					);
 					if (schemas.length - errors.length !== 1) {
 						ctx.addIssue({
-							path: ctx.path,
 							code: 'invalid_union',
-							unionErrors: errors,
+							errors: errors.map((error) => error.issues),
 							message: 'Invalid input: Should pass single schema',
 						});
 					}
@@ -313,9 +330,8 @@ describe('parseObject', () => {
 					);
 					if (schemas.length - errors.length !== 1) {
 						ctx.addIssue({
-							path: ctx.path,
 							code: 'invalid_union',
-							unionErrors: errors,
+							errors: errors.map((error) => error.issues),
 							message: 'Invalid input: Should pass single schema',
 						});
 					}
@@ -439,16 +455,14 @@ describe('parseObject', () => {
 					{
 						code: 'invalid_type',
 						expected: 'string',
-						received: 'undefined',
 						path: ['a'],
-						message: 'Required',
+						message: 'Invalid input: expected string, received undefined',
 					},
 					{
 						code: 'invalid_type',
 						expected: 'number',
-						received: 'string',
 						path: ['b'],
-						message: 'Expected number, received string',
+						message: 'Invalid input: expected number, received string',
 					},
 				],
 			}),
@@ -483,23 +497,20 @@ describe('parseObject', () => {
 					{
 						code: 'invalid_type',
 						expected: 'string',
-						received: 'undefined',
 						path: ['a'],
-						message: 'Required',
+						message: 'Invalid input: expected string, received undefined',
 					},
 					{
 						code: 'invalid_type',
 						expected: 'number',
-						received: 'string',
 						path: ['b'],
-						message: 'Expected number, received string',
+						message: 'Invalid input: expected number, received string',
 					},
 					{
 						code: 'invalid_type',
 						expected: 'boolean',
-						received: 'string',
 						path: ['x'],
-						message: 'Expected boolean, received string',
+						message: 'Invalid input: expected boolean, received string',
 					},
 				],
 			}),
@@ -532,7 +543,7 @@ describe('parseObject', () => {
 						const result = z.array(z.any()).safeParse(value[key]);
 						if (!result.success) {
 							ctx.addIssue({
-								path: [...ctx.path, key],
+								path: [key],
 								code: 'custom',
 								message: `Invalid input: Key matching regex /${key}/ must match schema`,
 								params: {
@@ -560,9 +571,8 @@ describe('parseObject', () => {
 					{
 						code: 'invalid_type',
 						expected: 'array',
-						received: 'string',
 						path: ['.'],
-						message: 'Expected array, received string',
+						message: 'Invalid input: expected array, received string',
 					},
 				],
 			}),
@@ -599,7 +609,7 @@ describe('parseObject', () => {
 						const result = z.array(z.any()).safeParse(value[key]);
 						if (!result.success) {
 							ctx.addIssue({
-								path: [...ctx.path, key],
+								path: [key],
 								code: 'custom',
 								message: `Invalid input: Key matching regex /${key}/ must match schema`,
 								params: {
@@ -613,7 +623,7 @@ describe('parseObject', () => {
 						const result = z.array(z.any()).min(1).safeParse(value[key]);
 						if (!result.success) {
 							ctx.addIssue({
-								path: [...ctx.path, key],
+								path: [key],
 								code: 'custom',
 								message: `Invalid input: Key matching regex /${key}/ must match schema`,
 								params: {
@@ -626,7 +636,7 @@ describe('parseObject', () => {
 						const result = z.boolean().safeParse(value[key]);
 						if (!result.success) {
 							ctx.addIssue({
-								path: [...ctx.path, key],
+								path: [key],
 								code: 'custom',
 								message: 'Invalid input: must match catchall schema',
 								params: {
@@ -649,7 +659,7 @@ describe('parseObject', () => {
 			additionalProperties: { type: 'boolean' },
 		};
 
-		const expected = z.record(z.boolean());
+		const expected = z.record(z.string(), z.boolean());
 
 		const result = parseObject(schema, { path: [], seen: new Map() });
 
@@ -667,7 +677,7 @@ describe('parseObject', () => {
 		};
 
 		const expected = z
-			.record(z.union([z.array(z.any()), z.array(z.any()).min(1), z.boolean()]))
+			.record(z.string(), z.union([z.array(z.any()), z.array(z.any()).min(1), z.boolean()]))
 			.superRefine((value, ctx) => {
 				for (const key in value) {
 					let evaluated = false;
@@ -676,7 +686,7 @@ describe('parseObject', () => {
 						const result = z.array(z.any()).safeParse(value[key]);
 						if (!result.success) {
 							ctx.addIssue({
-								path: [...ctx.path, key],
+								path: [key],
 								code: 'custom',
 								message: `Invalid input: Key matching regex /${key}/ must match schema`,
 								params: {
@@ -690,7 +700,7 @@ describe('parseObject', () => {
 						const result = z.array(z.any()).min(1).safeParse(value[key]);
 						if (!result.success) {
 							ctx.addIssue({
-								path: [...ctx.path, key],
+								path: [key],
 								code: 'custom',
 								message: `Invalid input: Key matching regex /${key}/ must match schema`,
 								params: {
@@ -703,7 +713,7 @@ describe('parseObject', () => {
 						const result = z.boolean().safeParse(value[key]);
 						if (!result.success) {
 							ctx.addIssue({
-								path: [...ctx.path, key],
+								path: [key],
 								code: 'custom',
 								message: 'Invalid input: must match catchall schema',
 								params: {
@@ -732,10 +742,9 @@ describe('parseObject', () => {
 								{
 									code: 'too_small',
 									minimum: 1,
-									type: 'array',
+									origin: 'array',
 									inclusive: true,
-									exact: false,
-									message: 'Array must contain at least 1 element(s)',
+									message: 'Too small: expected array to have >=1 items',
 									path: [],
 								},
 							],
@@ -754,13 +763,13 @@ describe('parseObject', () => {
 			},
 		};
 
-		const expected = z.record(z.array(z.any())).superRefine((value, ctx) => {
+		const expected = z.record(z.string(), z.array(z.any())).superRefine((value, ctx) => {
 			for (const key in value) {
 				if (key.match(new RegExp('\\\\.'))) {
 					const result = z.array(z.any()).safeParse(value[key]);
 					if (!result.success) {
 						ctx.addIssue({
-							path: [...ctx.path, key],
+							path: [key],
 							code: 'custom',
 							message: `Invalid input: Key matching regex /${key}/ must match schema`,
 							params: {
@@ -787,14 +796,14 @@ describe('parseObject', () => {
 		};
 
 		const expected = z
-			.record(z.union([z.array(z.any()), z.array(z.any()).min(1)]))
+			.record(z.string(), z.union([z.array(z.any()), z.array(z.any()).min(1)]))
 			.superRefine((value, ctx) => {
 				for (const key in value) {
 					if (key.match(new RegExp('\\.'))) {
 						const result = z.array(z.any()).safeParse(value[key]);
 						if (!result.success) {
 							ctx.addIssue({
-								path: [...ctx.path, key],
+								path: [key],
 								code: 'custom',
 								message: `Invalid input: Key matching regex /${key}/ must match schema`,
 								params: {
@@ -807,7 +816,7 @@ describe('parseObject', () => {
 						const result = z.array(z.any()).min(1).safeParse(value[key]);
 						if (!result.success) {
 							ctx.addIssue({
-								path: [...ctx.path, key],
+								path: [key],
 								code: 'custom',
 								message: `Invalid input: Key matching regex /${key}/ must match schema`,
 								params: {
@@ -839,10 +848,9 @@ describe('parseObject', () => {
 								{
 									code: 'too_small',
 									minimum: 1,
-									type: 'array',
+									origin: 'array',
 									inclusive: true,
-									exact: false,
-									message: 'Array must contain at least 1 element(s)',
+									message: 'Too small: expected array to have >=1 items',
 									path: [],
 								},
 							],
@@ -882,7 +890,7 @@ describe('parseObject', () => {
 						const result = z.array(z.any()).safeParse(value[key]);
 						if (!result.success) {
 							ctx.addIssue({
-								path: [...ctx.path, key],
+								path: [key],
 								code: 'custom',
 								message: `Invalid input: Key matching regex /${key}/ must match schema`,
 								params: {
@@ -895,7 +903,7 @@ describe('parseObject', () => {
 						const result = z.array(z.any()).min(1).safeParse(value[key]);
 						if (!result.success) {
 							ctx.addIssue({
-								path: [...ctx.path, key],
+								path: [key],
 								code: 'custom',
 								message: `Invalid input: Key matching regex /${key}/ must match schema`,
 								params: {

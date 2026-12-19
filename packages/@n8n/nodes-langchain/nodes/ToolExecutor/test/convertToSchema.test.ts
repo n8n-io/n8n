@@ -1,9 +1,19 @@
+import { z as z4 } from 'zod';
 import { z } from 'zod/v3';
 
 import { convertValueBySchema, convertObjectBySchema } from '../utils/convertToSchema';
 
 describe('convertToSchema', () => {
 	describe('convertValueBySchema', () => {
+		it('converts string input for a zod 4 schema too', () => {
+			const schema = z4.object({ count: z4.number(), active: z4.boolean() });
+
+			expect(convertValueBySchema('{"count":"5","active":"true"}', schema)).toEqual({
+				count: 5,
+				active: true,
+			});
+		});
+
 		it('should convert string to number when schema is ZodNumber', () => {
 			const result = convertValueBySchema('42', z.number());
 			expect(result).toBe(42);

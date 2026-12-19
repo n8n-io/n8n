@@ -1,4 +1,4 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { parseSchema } from '../../src/parsers/parse-schema';
 
@@ -13,6 +13,6 @@ describe('parseNullable', () => {
 				},
 				{ path: [], seen: new Map() },
 			),
-		).toMatchZod(z.string().nullable().default(null));
+		).toMatchZod(z.string().nullable().prefault(null).meta({ default: null }).optional());
 	});
 });

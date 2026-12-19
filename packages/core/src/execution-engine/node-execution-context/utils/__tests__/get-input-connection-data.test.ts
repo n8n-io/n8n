@@ -21,6 +21,7 @@ import type {
 import { NodeConnectionTypes, NodeOperationError, createRunExecutionData } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
+import { z as z4 } from 'zod';
 import { z } from 'zod/v3';
 
 import { ExecuteContext } from '../../execute-context';
@@ -1465,6 +1466,29 @@ describe('createHitlToolkit', () => {
 		const schemaShape = (wrappedTool.schema as z.ZodObject<z.ZodRawShape>).shape;
 		expect(schemaShape).toHaveProperty('toolParameters');
 		expect(schemaShape).toHaveProperty('hitlParameters');
+	});
+
+	it('wraps a zod 4 tool schema with zod 4, so the HITL parameters reach the model', () => {
+		const originalTool = new DynamicStructuredTool({
+			name: 'test_tool',
+			description: 'Test tool',
+			schema: z4.object({ input: z4.string() }),
+			func: async () => 'result',
+		});
+
+		const wrapped = createHitlToolkit(originalTool, hitlNode).tools[0].schema as z4.ZodObject;
+
+		expect(Object.keys(wrapped.shape)).toEqual(['toolParameters', 'hitlParameters']);
+		expect(
+			wrapped.safeParse({
+				toolParameters: { input: 'x' },
+				hitlParameters: { approvalRequired: true, message: 'ok' },
+			}).success,
+		).toBe(true);
+		expect(
+			wrapped.safeParse({ toolParameters: { input: 'x' }, hitlParameters: { message: 'ok' } })
+				.success,
+		).toBe(false);
 	});
 
 	it('should handle array of tools', () => {

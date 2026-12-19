@@ -1,42 +1,70 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import type { JsonSchemaObject } from '../types';
 import { extendSchemaWithMessage } from '../utils/extend-schema';
+import { dateTimeRegex, durationRegex, ipv6Regex } from '../utils/zod3-formats';
+
+type StringSchema = z.ZodString | z.ZodStringFormat;
+
+const isUrl = (value: string) => URL.canParse(value);
+
+const isIp = (value: string) => z.ipv4().safeParse(value).success || ipv6Regex.test(value);
+
+/** A zod 3 format check. `meta` keeps the format in JSON Schema. */
+const zod3Format = (format: string, isValid: (value: string) => boolean, error?: string) =>
+	z
+		.string()
+		.refine(isValid, error ?? `Invalid ${format}`)
+		.meta({ format });
+
+const isBase64 = (value: string) => z.base64().safeParse(value).success;
+
+/** The string schema for a JSON Schema `format`, so that JSON Schema output keeps the format. */
+const formatSchema = (format: string | undefined, error: string | undefined): StringSchema => {
+	switch (format) {
+		case 'email':
+			return z.email(error);
+		case 'ip':
+			return z.string().refine(isIp, error ?? 'Invalid ip');
+		case 'ipv4':
+			return z.ipv4(error);
+		case 'ipv6':
+			return zod3Format('ipv6', (value) => ipv6Regex.test(value), error);
+		case 'uri':
+			// z.url() trims and normalizes the value. This check keeps the value as it is, like zod 3.
+			return z
+				.string()
+				.refine(isUrl, error ?? 'Invalid url')
+				.meta({ format: 'uri' });
+		case 'uuid':
+			// z.uuid() accepts only RFC 9562 versions and variants. z.guid() accepts any 8-4-4-4-12 hex string.
+			return z.guid(error);
+		case 'date-time':
+			return zod3Format('date-time', (value) => dateTimeRegex.test(value), error);
+		case 'time':
+			return z.iso.time(error);
+		case 'date':
+			return z.iso.date(error);
+		case 'binary':
+			return z.base64(error);
+		case 'duration':
+			return zod3Format('duration', (value) => durationRegex.test(value), error);
+		default:
+			return z.string();
+	}
+};
 
 export const parseString = (jsonSchema: JsonSchemaObject & { type: 'string' }) => {
-	let zodSchema = z.string();
+	let zodSchema = formatSchema(jsonSchema.format, jsonSchema.errorMessage?.format);
 
-	zodSchema = extendSchemaWithMessage(zodSchema, jsonSchema, 'format', (zs, format, errorMsg) => {
-		switch (format) {
-			case 'email':
-				return zs.email(errorMsg);
-			case 'ip':
-				return zs.ip(errorMsg);
-			case 'ipv4':
-				return zs.ip({ version: 'v4', message: errorMsg });
-			case 'ipv6':
-				return zs.ip({ version: 'v6', message: errorMsg });
-			case 'uri':
-				return zs.url(errorMsg);
-			case 'uuid':
-				return zs.uuid(errorMsg);
-			case 'date-time':
-				return zs.datetime({ offset: true, message: errorMsg });
-			case 'time':
-				return zs.time(errorMsg);
-			case 'date':
-				return zs.date(errorMsg);
-			case 'binary':
-				return zs.base64(errorMsg);
-			case 'duration':
-				return zs.duration(errorMsg);
-			default:
-				return zs;
-		}
-	});
-
-	zodSchema = extendSchemaWithMessage(zodSchema, jsonSchema, 'contentEncoding', (zs, _, errorMsg) =>
-		zs.base64(errorMsg),
+	zodSchema = extendSchemaWithMessage(
+		zodSchema,
+		jsonSchema,
+		'contentEncoding',
+		(zs, _, errorMsg) =>
+			jsonSchema.format === undefined
+				? z.base64(errorMsg)
+				: zs.refine(isBase64, errorMsg ?? 'Invalid base64'),
 	);
 	zodSchema = extendSchemaWithMessage(zodSchema, jsonSchema, 'pattern', (zs, pattern, errorMsg) =>
 		zs.regex(new RegExp(pattern), errorMsg),
@@ -45,13 +73,26 @@ export const parseString = (jsonSchema: JsonSchemaObject & { type: 'string' }) =
 		zodSchema,
 		jsonSchema,
 		'minLength',
-		(zs, minLength, errorMsg) => zs.min(minLength, errorMsg),
+		// zod 4 counts code points. zod 3 counted UTF-16 code units, like `String.length`.
+		(zs, minLength, errorMsg) =>
+			zs
+				.refine(
+					(value) => value.length >= minLength,
+					errorMsg ?? `Too short: expected string to have >=${minLength} characters`,
+				)
+				.meta({ minLength }),
 	);
 	zodSchema = extendSchemaWithMessage(
 		zodSchema,
 		jsonSchema,
 		'maxLength',
-		(zs, maxLength, errorMsg) => zs.max(maxLength, errorMsg),
+		(zs, maxLength, errorMsg) =>
+			zs
+				.refine(
+					(value) => value.length <= maxLength,
+					errorMsg ?? `Too big: expected string to have <=${maxLength} characters`,
+				)
+				.meta({ maxLength }),
 	);
 
 	return zodSchema;
