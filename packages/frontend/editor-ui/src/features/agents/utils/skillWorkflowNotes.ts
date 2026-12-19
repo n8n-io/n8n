@@ -8,7 +8,6 @@ export type SkillWorkflowNote =
 	| 'archived'
 	| 'agentTrigger'
 	| 'mcpTrigger'
-	| 'mcpUnavailable'
 	| 'unpublished'
 	| 'outsideProject';
 
@@ -45,7 +44,6 @@ export function getSkillWorkflowNotes(
 		if (!nodes.some(({ type, disabled }) => !disabled && MCP_TRIGGER_TYPES.has(type))) {
 			notes.push('mcpTrigger');
 		}
-		if (!workflow.settings?.availableInMCP) notes.push('mcpUnavailable');
 	}
 	if (!workflow.activeVersionId) notes.push('unpublished');
 	if (projectId && !isInProject(workflow, projectId)) notes.push('outsideProject');

@@ -49,13 +49,11 @@ try {
 
 	const { tools } = await client.listTools();
 	report.check('tools/list returns tools', tools.length > 0, `${tools.length} tools`);
-	const loose = tools.filter(
-		(t) => t.outputSchema && t.outputSchema.additionalProperties !== false,
-	);
+	const invalid = tools.filter((tool) => tool.inputSchema?.type !== 'object');
 	report.check(
-		'Every outputSchema is closed (additionalProperties: false)',
-		loose.length === 0,
-		loose.map((t) => t.name),
+		'Every tool takes an object',
+		invalid.length === 0,
+		invalid.map((t) => t.name),
 	);
 
 	const workflow = await instance.createWorkflow({
@@ -72,19 +70,21 @@ try {
 		],
 		connections: {},
 	});
-	const search = tools.find((t) => t.name === 'search_workflows');
-	if (report.check('search_workflows is offered', Boolean(search))) {
+	const search = tools.find((t) => t.name === 'get_workflows');
+	if (report.check('get_workflows is offered', Boolean(search))) {
 		// The client itself rejects a result that breaks the tool's outputSchema.
-		const result = await client.callTool({ name: 'search_workflows', arguments: {} });
+		const result = await client.callTool({ name: 'get_workflows', arguments: {} });
 		report.check(
-			'search_workflows finds the new workflow',
+			'get_workflows finds the new workflow',
 			!result.isError && JSON.stringify(result.structuredContent).includes(workflow.id),
 			result.isError ? result.content : undefined,
 		);
 		report.check(
-			'search_workflows result matches its outputSchema',
-			schemaErrors(search.outputSchema, result.structuredContent).length === 0,
-			schemaErrors(search.outputSchema, result.structuredContent),
+			'get_workflows returns a page of workflow summaries',
+			schemaErrors(
+				{ type: 'object', required: ['data'], properties: { data: { type: 'array' } } },
+				result.structuredContent,
+			).length === 0,
 		);
 	}
 
@@ -97,7 +97,7 @@ try {
 	await close();
 
 	// The newest protocol revision, which the client above does not speak yet.
-	const modern = modernRequest('tools/call', { name: 'search_workflows', arguments: {} });
+	const modern = modernRequest('tools/call', { name: 'get_workflows', arguments: {} });
 	const modernCall = await rawMcp(instance, modern);
 	report.check(
 		'2026-07-28: tools/call works',

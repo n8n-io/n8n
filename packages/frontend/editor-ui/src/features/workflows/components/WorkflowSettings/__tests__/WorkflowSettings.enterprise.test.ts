@@ -1,12 +1,10 @@
 import { reactive } from 'vue';
 import { flushPromises } from '@vue/test-utils';
-import type { RenderResult } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import type { Scope } from '@n8n/permissions';
 import * as restApiClient from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useRolesStore } from '@n8n/stores/roles.store';
-import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { createComponentRenderer } from '@/__tests__/render';
 import { getDropdownItems, mockedStore, type MockedStore } from '@/__tests__/utils';
 import { CREDENTIAL_RESOLVER_EDIT_MODAL_KEY, EnterpriseEditionFeature } from '@/app/constants';
@@ -20,7 +18,6 @@ import {
 	saveSettings,
 	selectOption,
 	setupWorkflowSettingsTest,
-	TEST_WORKFLOW_ID,
 	workflowSettingsStubs,
 	type WorkflowSettingsTestContext,
 } from './utils';
@@ -331,15 +328,6 @@ describe('WorkflowSettings enterprise rows', () => {
 			};
 		}
 
-		// The row and the switch share one test id.
-		function getMcpSwitch(rendered: RenderResult) {
-			const mcpSwitch = rendered
-				.getAllByTestId(MCP_TEST_ID)
-				.find((element) => element.getAttribute('role') === 'switch');
-			if (!mcpSwitch) throw new Error('MCP switch not found');
-			return mcpSwitch;
-		}
-
 		it('hides the row when the MCP module is not active', async () => {
 			setupMcp({ moduleActive: false, accessEnabled: true });
 
@@ -356,42 +344,13 @@ describe('WorkflowSettings enterprise rows', () => {
 			expect(rendered.queryAllByTestId(MCP_TEST_ID)).toHaveLength(0);
 		});
 
-		it('shows the stored value', async () => {
+		it('does not offer workflow opt-in even when a legacy value exists', async () => {
 			setupMcp({ moduleActive: true, accessEnabled: true });
 			context.workflowDocumentStore.setSettings({ executionOrder: 'v1', availableInMCP: true });
 
 			const rendered = await renderSettings();
 
-			expect(getMcpSwitch(rendered)).toHaveAttribute('aria-checked', 'true');
-		});
-
-		it('saves the workflow as available and reports the new access', async () => {
-			setupMcp({ moduleActive: true, accessEnabled: true });
-			const rendered = await renderSettings();
-			expect(getMcpSwitch(rendered)).toHaveAttribute('aria-checked', 'false');
-
-			await userEvent.click(getMcpSwitch(rendered));
-			await saveSettings(rendered);
-
-			expect(getSavedSettings(context.workflowsStore).availableInMCP).toBe(true);
-			expect(track).toHaveBeenCalledWith(TELEMETRY_EVENT.MCP.USER_GAVE_MCP_ACCESS_TO_WORKFLOW, {
-				workflow_id: TEST_WORKFLOW_ID,
-			});
-		});
-
-		it('saves the workflow as not available and sends no MCP event', async () => {
-			setupMcp({ moduleActive: true, accessEnabled: true });
-			context.workflowDocumentStore.setSettings({ executionOrder: 'v1', availableInMCP: true });
-			const rendered = await renderSettings();
-
-			await userEvent.click(getMcpSwitch(rendered));
-			await saveSettings(rendered);
-
-			expect(getSavedSettings(context.workflowsStore).availableInMCP).toBe(false);
-			expect(track).not.toHaveBeenCalledWith(
-				TELEMETRY_EVENT.MCP.USER_GAVE_MCP_ACCESS_TO_WORKFLOW,
-				expect.anything(),
-			);
+			expect(rendered.queryAllByTestId(MCP_TEST_ID)).toHaveLength(0);
 		});
 	});
 

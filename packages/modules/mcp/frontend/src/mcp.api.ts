@@ -1,5 +1,4 @@
 import type {
-	ApiKey,
 	InstanceMcpClientStatsResponseDto,
 	ListOAuthClientsResponseDto,
 	DeleteOAuthClientResponseDto,
@@ -51,11 +50,11 @@ export async function updateMcpSettings(
 	return await makeRestApiRequest(context, 'PATCH', '/mcp/settings', settings);
 }
 
-export async function fetchApiKey(context: IRestApiContext): Promise<ApiKey> {
+export async function fetchApiKey(context: IRestApiContext): Promise<{ apiKey: string }> {
 	return await makeRestApiRequest(context, 'GET', '/mcp/api-key');
 }
 
-export async function rotateApiKey(context: IRestApiContext): Promise<ApiKey> {
+export async function rotateApiKey(context: IRestApiContext): Promise<{ apiKey: string }> {
 	return await makeRestApiRequest(context, 'POST', '/mcp/api-key/rotate');
 }
 

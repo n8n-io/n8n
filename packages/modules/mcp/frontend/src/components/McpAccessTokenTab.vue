@@ -2,104 +2,78 @@
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
-import { useMCPStore } from '../mcp.store';
-import { LOADING_INDICATOR_TIMEOUT, MCP_TOOLTIP_DELAY } from '../mcp.constants';
-import { N8nTooltip, N8nButton, N8nNotice } from '@n8n/design-system';
+import { N8nButton, N8nNotice } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
+import { ResponseError } from '@n8n/rest-api-client';
+import { useRBACStore } from '@n8n/stores/rbac.store';
+import { useRootStore } from '@n8n/stores/useRootStore';
+import { fetchApiKey, rotateApiKey } from '../mcp.api';
 import ConnectionParameter from './ConnectionParameter.vue';
 import McpConfigSnippet from './McpConfigSnippet.vue';
 
-type Props = {
-	serverUrl: string;
-};
-
-const props = defineProps<Props>();
-
+const props = defineProps<{ serverUrl: string }>();
 const emit = defineEmits<{
-	copied: [type: 'serverUrl' | 'accessToken' | 'mcpJson', value: string];
+	copied: [type: 'serverUrl' | 'accessToken' | 'mcpJson'];
 }>();
 
 const i18n = useI18n();
 const toast = useToast();
-const mcpStore = useMCPStore();
+const rootStore = useRootStore();
+const rbacStore = useRBACStore();
+const canIssue = computed(
+	() => rbacStore.hasScope('mcpApiKey:create') && rbacStore.hasScope('mcpApiKey:rotate'),
+);
+const loading = ref(true);
+const hasKey = ref<boolean>();
+const confirming = ref(false);
+const issuing = ref(false);
+// Keep the secret in this tab only. Do not put it in the shared store.
+const secret = ref('');
+const connectionString = computed(() =>
+	JSON.stringify(
+		{
+			mcpServers: {
+				'n8n-mcp': {
+					type: 'http',
+					url: props.serverUrl,
+					headers: { Authorization: `Bearer ${secret.value}` },
+				},
+			},
+		},
+		null,
+		2,
+	),
+);
 
-const loadingApiKey = ref(true);
-const keyRotating = ref(false);
-const apiKey = computed(() => mcpStore.currentUserMCPKey);
-
-// mcp.json value that's to be copied / rendered as the config snippet
-const connectionString = computed(() => {
-	return `{
-  "mcpServers": {
-    "n8n-mcp": {
-      "type": "http",
-      "url": "${props.serverUrl}",
-      "headers": {
-        "Authorization": "Bearer ${apiKeyText.value}"
-      }
-    }
-  }
-}`;
-});
-
-const isKeyRedacted = computed(() => {
-	return apiKey.value?.apiKey?.includes('******') ?? false;
-});
-
-const apiKeyText = computed(() => {
-	if (keyRotating.value) {
-		return `<${i18n.baseText('generic.loading')}...>`;
-	}
-	return isKeyRedacted.value ? '<YOUR_ACCESS_TOKEN_HERE>' : apiKey.value?.apiKey;
-});
-
-const fetchApiKey = async () => {
+onMounted(async () => {
 	try {
-		loadingApiKey.value = true;
-		await mcpStore.getOrCreateApiKey();
+		await fetchApiKey(rootStore.restApiContext);
+		hasKey.value = true;
 	} catch (error) {
-		toast.showError(error, i18n.baseText('settings.mcp.error.fetching.apiKey'));
+		if (error instanceof ResponseError && error.httpStatusCode === 404) {
+			hasKey.value = false;
+		} else {
+			toast.showError(error, i18n.baseText('settings.mcp.error.fetching.apiKey'));
+		}
 	} finally {
-		setTimeout(() => {
-			loadingApiKey.value = false;
-		}, LOADING_INDICATOR_TIMEOUT);
+		loading.value = false;
 	}
-};
+});
 
-const rotateKey = async () => {
+async function issueKey() {
+	if (!confirming.value || !canIssue.value || issuing.value) return;
+	issuing.value = true;
 	try {
-		keyRotating.value = true;
-		await mcpStore.generateNewApiKey();
+		const { apiKey } = await rotateApiKey(rootStore.restApiContext);
+		secret.value = apiKey;
+		hasKey.value = true;
 	} catch (error) {
 		toast.showError(error, i18n.baseText('settings.mcp.error.rotating.apiKey'));
 	} finally {
-		setTimeout(() => {
-			keyRotating.value = false;
-		}, LOADING_INDICATOR_TIMEOUT);
+		issuing.value = false;
+		confirming.value = false;
 	}
-};
-
-const handleConnectionStringCopy = (value: string) => {
-	emit('copied', 'mcpJson', value);
-};
-
-const handleUrlCopy = (url: string) => {
-	emit('copied', 'serverUrl', url);
-};
-
-const handleAccessTokenCopy = () => {
-	if (apiKey.value?.apiKey) {
-		emit('copied', 'accessToken', apiKey.value.apiKey);
-	}
-};
-
-onMounted(async () => {
-	if (!apiKey.value) {
-		await fetchApiKey();
-	} else {
-		loadingApiKey.value = false;
-	}
-});
+}
 </script>
 
 <template>
@@ -108,52 +82,55 @@ onMounted(async () => {
 			id="oauth-server-url"
 			:label="i18n.baseText('settings.mcp.connectDialog.serverUrl')"
 			:value="props.serverUrl"
-			@copy="handleUrlCopy"
+			@copy="emit('copied', 'serverUrl')"
 		/>
-		<div v-if="loadingApiKey" :class="$style['loading-container']">
-			<N8nLoading :loading="loadingApiKey" variant="h1" :class="$style['url-skeleton']" />
-			<N8nLoading :loading="loadingApiKey" variant="button" :class="$style['code-skeleton']" />
-		</div>
-
-		<div v-else-if="apiKey?.apiKey" :class="$style['parameters-container']">
+		<N8nLoading v-if="loading" :loading="loading" variant="button" />
+		<N8nNotice v-else-if="!canIssue" :content="i18n.baseText('settings.mcp.access.token.denied')" />
+		<template v-else-if="secret">
+			<N8nNotice :content="i18n.baseText('settings.mcp.access.token.notice')" />
 			<ConnectionParameter
 				id="access-token"
-				:value="apiKey.apiKey"
-				:value-loading="keyRotating"
+				:value="secret"
 				:label="i18n.baseText('settings.mcp.connectDialog.tab.accessToken')"
 				:info-tip="i18n.baseText('settings.mcp.instructions.apiKey.tip')"
-				:allow-copy="!isKeyRedacted"
-				@copy="handleAccessTokenCopy"
-			>
-				<template #customActions>
-					<N8nTooltip
-						:content="i18n.baseText('settings.mcp.instructions.rotateKey.tooltip')"
-						:show-after="MCP_TOOLTIP_DELAY"
-					>
-						<N8nButton
-							variant="outline"
-							icon-only
-							icon="refresh-cw"
-							:disabled="keyRotating"
-							@click="rotateKey"
-						/>
-					</N8nTooltip>
-				</template>
-			</ConnectionParameter>
-			<N8nNotice v-if="!isKeyRedacted">
-				{{ i18n.baseText('settings.mcp.access.token.notice') }}
-			</N8nNotice>
-			<div :class="$style['json-container']" data-test-id="mcp-access-token-json">
+				@copy="emit('copied', 'accessToken')"
+			/>
+			<div data-test-id="mcp-access-token-json">
 				<label :class="$style.label">
 					{{ i18n.baseText('settings.mcp.connectDialog.jsonConfig') }}
 				</label>
-				<McpConfigSnippet
-					:value="connectionString"
-					:disabled="keyRotating"
-					@copy="handleConnectionStringCopy"
+				<McpConfigSnippet :value="connectionString" @copy="emit('copied', 'mcpJson')" />
+			</div>
+		</template>
+		<template v-else-if="hasKey !== undefined">
+			<N8nNotice theme="warning">
+				{{ i18n.baseText('settings.mcp.access.token.warning') }}
+				<span v-if="hasKey">{{ i18n.baseText('settings.mcp.access.token.replace') }}</span>
+			</N8nNotice>
+			<div v-if="confirming" :class="$style.actions">
+				<N8nButton
+					variant="outline"
+					:disabled="issuing"
+					:label="i18n.baseText('generic.cancel')"
+					@click="confirming = false"
+				/>
+				<N8nButton
+					:variant="hasKey ? 'destructive' : 'solid'"
+					:loading="issuing"
+					:label="i18n.baseText('generic.confirm')"
+					@click="issueKey"
 				/>
 			</div>
-		</div>
+			<N8nButton
+				v-else
+				:label="
+					hasKey
+						? i18n.baseText('settings.mcp.access.token.rotate')
+						: i18n.baseText('settings.mcp.access.token.create')
+				"
+				@click="confirming = true"
+			/>
+		</template>
 	</div>
 </template>
 
@@ -161,42 +138,19 @@ onMounted(async () => {
 .container {
 	display: flex;
 	flex-direction: column;
+	gap: var(--spacing--sm);
 }
 
-.loading-container {
+.actions {
 	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--xs);
+	justify-content: flex-end;
+	gap: var(--spacing--2xs);
 }
 
-// Make skeletons same height as the actual content
-// so nothing moves when loading finishes
-.url-skeleton div {
-	width: 100%;
-	min-height: 40px;
-}
-
-.code-skeleton div {
-	width: 100%;
-	min-height: 350px;
-}
-
-.parameters-container {
-	display: flex;
-	flex-direction: column;
-
-	padding-top: var(--spacing--sm);
-}
-
-.json-container {
-	flex-grow: 1;
-	margin-top: var(--spacing--sm);
-
-	.label {
-		display: inline-flex;
-		font-size: var(--font-size--sm);
-		color: var(--color--text--shade-1);
-		margin-bottom: var(--spacing--4xs);
-	}
+.label {
+	display: inline-flex;
+	font-size: var(--font-size--sm);
+	color: var(--color--text--shade-1);
+	margin-bottom: var(--spacing--4xs);
 }
 </style>

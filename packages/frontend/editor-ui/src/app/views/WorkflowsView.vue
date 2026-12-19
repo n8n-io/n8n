@@ -4,10 +4,7 @@ import Draggable from '@/app/components/Draggable.vue';
 import EmptySharedSectionActionBox from '@/features/core/folders/components/EmptySharedSectionActionBox.vue';
 import FolderBreadcrumbs from '@/features/core/folders/components/FolderBreadcrumbs.vue';
 import FolderCard from '@/features/core/folders/components/FolderCard.vue';
-import {
-	FOLDER_LIST_ITEM_ACTIONS,
-	MCP_ACCESS_ACTIONS,
-} from '@/features/core/folders/folders.constants';
+import { FOLDER_LIST_ITEM_ACTIONS } from '@/features/core/folders/folders.constants';
 import ResourcesListEmptyState from '@/app/components/layouts/ResourcesListEmptyState.vue';
 import ResourcesListLoadingState from '@/app/components/layouts/ResourcesListLoadingState.vue';
 import ResourcesListLayout from '@/app/components/layouts/ResourcesListLayout.vue';
@@ -35,7 +32,6 @@ import { useMessage } from '@/app/composables/useMessage';
 import { useProjectPages } from '@/features/collaboration/projects/composables/useProjectPages';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
-import { hasPermission } from '@/app/utils/rbac/permissions';
 import {
 	DEBOUNCE_TIME,
 	DEFAULT_WORKFLOW_PAGE_SIZE,
@@ -73,8 +69,6 @@ import type {
 import { useFoldersStore } from '@/features/core/folders/folders.store';
 import { foldersEventBus } from '@/features/core/folders/folders.eventBus';
 import { useFavoritesStore } from '@/app/stores/favorites.store';
-import { usePostHog } from '@/app/stores/posthog.store';
-import { WORKFLOW_CARD_MCP_TOGGLE_EXPERIMENT } from '@/app/constants/experiments';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
@@ -88,11 +82,6 @@ import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useCredentialsStore } from '@/features/credentials/credentials.store';
 import { useEnvironmentsStore } from '@/features/settings/environments.ee/environments.store';
 import { useDataTableStore } from '@/features/core/dataTable/dataTable.store';
-import {
-	MCP_SETTINGS_VIEW,
-	useMCPStore,
-	type ToggleWorkflowsMcpAccessResponse,
-} from '@n8n/frontend-module-mcp';
 import {
 	useTypeAvailabilityPoliciesStore,
 	WontExecuteCallout,
@@ -176,7 +165,6 @@ const workflowsListStore = useWorkflowsListStore();
 const credentialsStore = useCredentialsStore();
 const environmentsStore = useEnvironmentsStore();
 const dataTableStore = useDataTableStore();
-const mcpStore = useMCPStore();
 const settingsStore = useSettingsStore();
 const projectsStore = useProjectsStore();
 const telemetry = useTelemetry();
@@ -184,7 +172,6 @@ const uiStore = useUIStore();
 const tagsStore = useTagsStore();
 const foldersStore = useFoldersStore();
 const favoritesStore = useFavoritesStore();
-const posthogStore = usePostHog();
 const usageStore = useUsageStore();
 const insightsStore = useInsightsStore();
 const aiStarterTemplatesStore = useAITemplatesStarterCollectionStore();
@@ -236,12 +223,6 @@ type BreadcrumbAction = UserAction<IUser> & {
 	children?: BreadcrumbAction[];
 	tooltip?: string;
 	suppressCloseAutoFocus?: boolean;
-};
-
-type McpAccessScope = {
-	type: 'folder' | 'project';
-	id: string;
-	name: string;
 };
 
 type ResourcesListLayoutExpose = {
@@ -334,23 +315,6 @@ const foldersEnabled = computed(() => {
 	return settingsStore.isFoldersFeatureEnabled;
 });
 
-const mcpModuleActive = computed(() => settingsStore.isModuleActive('mcp'));
-
-const mcpEnabled = computed(() => {
-	return mcpModuleActive.value && settingsStore.moduleSettings.mcp?.mcpAccessEnabled;
-});
-
-const canManageInstanceMcp = computed(() =>
-	hasPermission(['rbac'], { rbac: { scope: ['mcp:manage'] } }),
-);
-
-const isWorkflowCardMcpToggleEnabled = computed(() =>
-	posthogStore.isVariantEnabled(
-		WORKFLOW_CARD_MCP_TOGGLE_EXPERIMENT.name,
-		WORKFLOW_CARD_MCP_TOGGLE_EXPERIMENT.variant,
-	),
-);
-
 const showFolders = computed(() => {
 	return foldersEnabled.value && !projectPages.isOverviewSubPage && !projectPages.isSharedSubPage;
 });
@@ -412,12 +376,6 @@ const hasPermissionToCreateWorkflows = computed(() => {
 	return getResourcePermissions(currentProject.value.scopes).workflow.create === true;
 });
 
-const hasPermissionToUpdateWorkflows = computed(() => {
-	const project = currentProject.value ?? projectsStore.personalProject;
-	if (!project) return false;
-	return getResourcePermissions(project.scopes).workflow.update === true;
-});
-
 const currentProject = computed(() => projectsStore.currentProject);
 
 const currentBreadcrumbsProject = computed(
@@ -458,77 +416,9 @@ const projectRootBreadcrumbsActions = computed<Array<UserAction<IUser>>>(() => {
 	return actions;
 });
 
-const mcpAccessScope = computed<McpAccessScope | null>(() => {
-	if (currentFolderId.value) {
-		if (!currentFolder.value) return null;
-
-		return {
-			type: 'folder' as const,
-			id: currentFolder.value.id,
-			name: currentFolder.value.name,
-		};
-	}
-
-	const project = currentBreadcrumbsProject.value;
-	const name = currentBreadcrumbsProjectName.value;
-
-	if (!project?.id || !name) return null;
-
-	return {
-		type: 'project' as const,
-		id: project.id,
-		name,
-	};
-});
-
-const showMcpAccessActions = computed(
-	() =>
-		mcpModuleActive.value &&
-		mcpAccessScope.value !== null &&
-		!projectPages.isOverviewSubPage &&
-		!projectPages.isSharedSubPage &&
-		!readOnlyEnv.value &&
-		hasPermissionToUpdateWorkflows.value,
+const breadcrumbsActions = computed<BreadcrumbAction[]>(() =>
+	currentFolder.value ? mainBreadcrumbsActions.value : projectRootBreadcrumbsActions.value,
 );
-
-const settingsLink = computed(() => router.resolve({ name: MCP_SETTINGS_VIEW }).href);
-
-const mcpAccessBreadcrumbsAction = computed<BreadcrumbAction | null>(() => {
-	if (!showMcpAccessActions.value || !mcpAccessScope.value) return null;
-
-	return {
-		label: i18n.baseText('resourceActions.mcpAccess.manage'),
-		value: MCP_ACCESS_ACTIONS.MANAGE,
-		disabled: false,
-		children: [
-			{
-				label: i18n.baseText('resourceActions.mcpAccess.enable'),
-				value: MCP_ACCESS_ACTIONS.ENABLE,
-				disabled: false,
-				tooltip: i18n.baseText('resourceActions.mcpAccess.enable.tooltip', {
-					interpolate: { scopeName: mcpAccessScope.value.name },
-				}),
-			},
-			{
-				label: i18n.baseText('resourceActions.mcpAccess.disable'),
-				value: MCP_ACCESS_ACTIONS.DISABLE,
-				disabled: false,
-				tooltip: i18n.baseText('resourceActions.mcpAccess.disable.tooltip', {
-					interpolate: { scopeName: mcpAccessScope.value.name },
-				}),
-			},
-		],
-	};
-});
-
-const breadcrumbsActions = computed<BreadcrumbAction[]>(() => {
-	const actions = currentFolder.value
-		? mainBreadcrumbsActions.value
-		: projectRootBreadcrumbsActions.value;
-	const mcpAction = mcpAccessBreadcrumbsAction.value;
-
-	return mcpAction ? [...actions, mcpAction] : actions;
-});
 
 const personalProject = computed<Project | null>(() => {
 	return projectsStore.personalProject;
@@ -1557,12 +1447,6 @@ const onBreadcrumbItemClick = (item: PathItem) => {
 // These render next to the breadcrumbs and are applied to the current folder/project
 const onBreadCrumbsAction = async (action: string) => {
 	switch (action) {
-		case MCP_ACCESS_ACTIONS.ENABLE:
-			await toggleMcpAccess(true);
-			break;
-		case MCP_ACCESS_ACTIONS.DISABLE:
-			await toggleMcpAccess(false);
-			break;
 		case FOLDER_LIST_ITEM_ACTIONS.CREATE:
 			if (!currentBreadcrumbsProject.value) return;
 			const currentParent = currentFolder.value?.name || currentBreadcrumbsProjectName.value;
@@ -1612,198 +1496,12 @@ const onBreadCrumbsAction = async (action: string) => {
 	}
 };
 
-function getMcpAccessTarget(scope: McpAccessScope | null = mcpAccessScope.value) {
-	if (!scope) return null;
-
-	return scope.type === 'folder' ? { folderId: scope.id } : { projectId: scope.id };
-}
-
-function openSettingsFromToast(event?: MouseEvent) {
-	if (!(event?.target instanceof HTMLAnchorElement)) return;
-
-	event.preventDefault();
-	void router.push(settingsLink.value);
-}
-
-function getMCPAccessUpdatedSummary(enabled: boolean, count: number, scopeName: string) {
-	return enabled
-		? i18n.baseText('resourceActions.mcpAccess.summary.updated.enabled', {
-				adjustToNumber: count,
-				interpolate: { count: String(count), scopeName },
-			})
-		: i18n.baseText('resourceActions.mcpAccess.summary.updated.disabled', {
-				adjustToNumber: count,
-				interpolate: { count: String(count), scopeName },
-			});
-}
-
-function getMCPAccessUnchangedSummary(enabled: boolean, count: number, scopeName: string) {
-	return enabled
-		? i18n.baseText('resourceActions.mcpAccess.summary.unchanged.enabled', {
-				adjustToNumber: count,
-				interpolate: { count: String(count), scopeName },
-			})
-		: i18n.baseText('resourceActions.mcpAccess.summary.unchanged.disabled', {
-				adjustToNumber: count,
-				interpolate: { count: String(count), scopeName },
-			});
-}
-
-function getMCPAccessSkippedSummary(count: number, scopeName: string) {
-	return i18n.baseText('resourceActions.mcpAccess.summary.skipped', {
-		adjustToNumber: count,
-		interpolate: { count: String(count), scopeName },
-	});
-}
-
-function getMCPAccessOutcomeMessage(
-	enabled: boolean,
-	response: ToggleWorkflowsMcpAccessResponse,
-	scopeName: string,
-) {
-	const summaries: string[] = [];
-
-	if (response.updatedCount > 0) {
-		summaries.push(getMCPAccessUpdatedSummary(enabled, response.updatedCount, scopeName));
-	}
-
-	if (response.unchangedCount > 0) {
-		summaries.push(getMCPAccessUnchangedSummary(enabled, response.unchangedCount, scopeName));
-	}
-
-	if (response.skippedCount > 0) {
-		summaries.push(getMCPAccessSkippedSummary(response.skippedCount, scopeName));
-	}
-
-	if (summaries.length === 0) {
-		return i18n.baseText('resourceActions.mcpAccess.noWorkflows.message', {
-			interpolate: { link: settingsLink.value, scopeName },
-		});
-	}
-
-	return i18n.baseText('resourceActions.mcpAccess.outcome.message', {
-		interpolate: { link: settingsLink.value, summary: `${summaries.join('. ')}.` },
-	});
-}
-
-function showMCPAccessOutcomeToast(
-	enabled: boolean,
-	response: ToggleWorkflowsMcpAccessResponse,
-	scopeName: string,
-) {
-	const hasUpdated = response.updatedCount > 0;
-	const hasSkipped = response.skippedCount > 0;
-	const hasUnchanged = response.unchangedCount > 0;
-	let title = i18n.baseText('resourceActions.mcpAccess.noWorkflows.title');
-	let type: 'info' | 'success' | 'warning' = 'info';
-
-	if (hasSkipped) {
-		title = i18n.baseText('resourceActions.mcpAccess.partial.title');
-		type = 'warning';
-	} else if (hasUpdated) {
-		title = enabled
-			? i18n.baseText('resourceActions.mcpAccess.success.enabled.title')
-			: i18n.baseText('resourceActions.mcpAccess.success.disabled.title');
-		type = 'success';
-	} else if (hasUnchanged) {
-		title = i18n.baseText('resourceActions.mcpAccess.noChanges.title');
-	}
-
-	toast.showToast({
-		title,
-		message: getMCPAccessOutcomeMessage(enabled, response, scopeName),
-		onClick: openSettingsFromToast,
-		type,
-	});
-}
-
-function showMCPAccessErrorToast(enabled: boolean, scopeName: string) {
-	const title = enabled
-		? i18n.baseText('resourceActions.mcpAccess.error.enabled.title')
-		: i18n.baseText('resourceActions.mcpAccess.error.disabled.title');
-	const message = enabled
-		? i18n.baseText('resourceActions.mcpAccess.error.enabled.message', {
-				interpolate: {
-					link: settingsLink.value,
-					scopeName,
-				},
-			})
-		: i18n.baseText('resourceActions.mcpAccess.error.disabled.message', {
-				interpolate: {
-					link: settingsLink.value,
-					scopeName,
-				},
-			});
-
-	toast.showToast({
-		title,
-		message,
-		onClick: openSettingsFromToast,
-		type: 'error',
-		duration: 0,
-	});
-}
-
-function showMCPAccessDisabledToast() {
-	toast.showToast({
-		title: i18n.baseText('resourceActions.mcpAccess.disabled.title'),
-		message: i18n.baseText('resourceActions.mcpAccess.disabled.message', {
-			interpolate: { link: settingsLink.value },
-		}),
-		onClick: openSettingsFromToast,
-		type: 'warning',
-	});
-}
-
-async function toggleMcpAccess(
-	enabled: boolean,
-	scope: McpAccessScope | null = mcpAccessScope.value,
-) {
-	if (!mcpEnabled.value) {
-		showMCPAccessDisabledToast();
-		return;
-	}
-
-	if (!scope) return;
-
-	const target = getMcpAccessTarget(scope);
-	if (!target) return;
-
-	try {
-		const response = await mcpStore.toggleWorkflowsMcpAccess(target, enabled);
-		await fetchWorkflows();
-
-		if (response.failedCount > 0) {
-			showMCPAccessErrorToast(enabled, scope.name);
-			return;
-		}
-
-		showMCPAccessOutcomeToast(enabled, response, scope.name);
-	} catch {
-		showMCPAccessErrorToast(enabled, scope.name);
-	}
-}
-
 // Folder card action handlers
 // These render on each folder card and are applied to the clicked folder
 const onFolderCardAction = async (payload: { action: string; folderId: string }) => {
 	const clickedFolder = foldersStore.getCachedFolder(payload.folderId);
 	if (!clickedFolder) return;
 	switch (payload.action) {
-		case MCP_ACCESS_ACTIONS.ENABLE:
-			await toggleMcpAccess(true, {
-				type: 'folder',
-				id: clickedFolder.id,
-				name: clickedFolder.name,
-			});
-			break;
-		case MCP_ACCESS_ACTIONS.DISABLE:
-			await toggleMcpAccess(false, {
-				type: 'folder',
-				id: clickedFolder.id,
-				name: clickedFolder.name,
-			});
-			break;
 		case FOLDER_LIST_ITEM_ACTIONS.CREATE:
 			await createFolder(
 				{
@@ -2507,7 +2205,6 @@ const onNameSubmit = async (name: string) => {
 							foldersStore.activeDropTarget?.id === (data as FolderResource).id,
 					}"
 					:show-ownership-badge="showCardsBadge"
-					:show-mcp-access-actions="showMcpAccessActions"
 					data-target="folder"
 					data-droppable
 					class="mb-2xs"
@@ -2554,10 +2251,6 @@ const onNameSubmit = async (name: string) => {
 						:data-resourcename="(data as WorkflowResource).name"
 						:show-ownership-badge="showCardsBadge"
 						:are-folders-enabled="settingsStore.isFoldersFeatureEnabled"
-						:is-mcp-enabled="mcpEnabled"
-						:is-mcp-module-active="mcpModuleActive"
-						:can-manage-instance-mcp="canManageInstanceMcp"
-						:is-workflow-card-mcp-toggle-enabled="isWorkflowCardMcpToggleEnabled"
 						@click:tag="onClickTag"
 						@workflow:deleted="refreshWorkflows"
 						@workflow:archived="refreshWorkflows"

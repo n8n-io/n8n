@@ -10,17 +10,12 @@ import type {
 	VariableEditorOptions,
 } from '@n8n/frontend-module-sdk';
 
-import type { IWorkflowSettings, ModalKey } from '@/Interface';
+import type { ModalKey } from '@/Interface';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useModalPrefetch } from '@/app/composables/usePrefetchModals';
 import { useWorkflowDocument } from '@/app/composables/useWorkflowDocument';
 import { useUIStore } from '@/app/stores/ui.store';
-import {
-	createWorkflowDocumentId,
-	useExistingWorkflowDocumentStore,
-} from '@/app/stores/workflowDocument.store';
-import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '@/features/credentials/credentials.constants';
@@ -31,7 +26,6 @@ import { useEnvironmentsVersionSwitch } from '@/features/shared/promotions/useEn
 import { isPromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
 import { useTagsStore } from '@/features/shared/tags/tags.store';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { useExposeAllWorkflowsToMcpStore } from '@/experiments/exposeAllWorkflowsToMcp/stores/exposeAllWorkflowsToMcp.store';
 import { useSelfHealingChatHandoff } from '@/features/ai/instanceAi/composables/useSelfHealingChatHandoff';
 import { useAppAssistantHandoff } from '@/features/ai/instanceAi/composables/useAppAssistantHandoff';
 import { useMcpServerAssistantHandoff } from '@/features/ai/instanceAi/composables/useMcpServerAssistantHandoff';
@@ -59,37 +53,6 @@ const modalOpeners = {
 
 const modalCloser = {
 	closeModal: (name: ModalKey) => useUIStore().closeModal(name),
-};
-
-const syncWorkflowMcpAccess = (workflowIds: string[], availableInMCP: boolean) => {
-	const workflowsListStore = useWorkflowsListStore();
-
-	for (const workflowId of workflowIds) {
-		const existing = workflowsListStore.workflowsById[workflowId];
-		if (existing) {
-			if (existing.settings) {
-				existing.settings.availableInMCP = availableInMCP;
-			} else {
-				existing.settings = { availableInMCP } as IWorkflowSettings;
-			}
-		}
-
-		// Only an open document needs the value. A document opened later loads it from the server.
-		useExistingWorkflowDocumentStore(createWorkflowDocumentId(workflowId))?.mergeSettings({
-			availableInMCP,
-		});
-	}
-};
-
-// The offer loads lazily: it reaches the MCP store, which the boot chunk does not need.
-const mcpExposeAllOffer = {
-	isEnabled: () => useExposeAllWorkflowsToMcpStore().isEnabled,
-	offer: async (onExposed: () => Promise<void> | void) => {
-		const { useExposeAllWorkflowsToMcpOffer } = await import(
-			'@/experiments/exposeAllWorkflowsToMcp/composables/useExposeAllWorkflowsToMcpOffer'
-		);
-		return await useExposeAllWorkflowsToMcpOffer().offerToExposeAllWorkflows(onExposed);
-	},
 };
 
 // The flag payload holds the form address, so the form can change without a release.
@@ -268,8 +231,6 @@ export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.modalPrefetch, useModalPrefetch);
 	capabilityRegistry.provide(capabilities.workflowDocument, useWorkflowDocument);
 	capabilityRegistry.provide(capabilities.projectPermissions, projectPermissions);
-	capabilityRegistry.provide(capabilities.workflowMcpAccessSync, syncWorkflowMcpAccess);
-	capabilityRegistry.provide(capabilities.mcpExposeAllOffer, mcpExposeAllOffer);
 	capabilityRegistry.provide(capabilities.createSelfHealingChatHandoff, useSelfHealingChatHandoff);
 	capabilityRegistry.provide(capabilities.projectContext, projectContext);
 	capabilityRegistry.provide(capabilities.resourceEditors, resourceEditors);

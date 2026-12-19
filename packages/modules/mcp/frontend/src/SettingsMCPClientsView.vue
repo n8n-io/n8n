@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from '@n8n/i18n';
 import { N8nSettingsLayout, N8nSettingsPageHeader } from '@n8n/design-system';
@@ -26,6 +26,7 @@ const documentTitle = useDocumentTitle({
 });
 const mcpStore = useMCPStore();
 const rbacStore = useRBACStore();
+const canViewClients = computed(() => mcpStore.mcpAccessEnabled && rbacStore.hasScope('mcp:oauth'));
 
 const oAuthClientsLoading = ref(false);
 const { revokeClient, revoking, isRevokingForOther, requestRevoke, cancelRevoke, confirmRevoke } =
@@ -99,7 +100,7 @@ const onBack = () => {
 
 onMounted(async () => {
 	documentTitle.set(i18n.baseText('settings.mcp.connectedClients.title'));
-	if (!mcpStore.mcpAccessEnabled) {
+	if (!canViewClients.value) {
 		await router.replace({ name: MCP_SETTINGS_VIEW });
 		return;
 	}
@@ -114,6 +115,7 @@ onMounted(async () => {
 
 <template>
 	<N8nSettingsLayout
+		v-if="canViewClients"
 		full-width
 		show-back
 		:back-label="i18n.baseText('settings.mcp.back')"

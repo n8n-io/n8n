@@ -9,6 +9,11 @@ import MCPOnboardingModal from './MCPOnboardingModal.vue';
 
 const mockClipboardCopy = vi.fn();
 const mockShowError = vi.fn();
+const mockHasScope = vi.fn();
+
+vi.mock('@n8n/stores/rbac.store', () => ({
+	useRBACStore: () => ({ hasScope: mockHasScope }),
+}));
 
 vi.mock('@n8n/composables/useClipboard', () => ({
 	useClipboard: () => ({
@@ -95,6 +100,7 @@ describe('MCPOnboardingModal', () => {
 	beforeEach(() => {
 		mockClipboardCopy.mockReset();
 		mockShowError.mockReset();
+		mockHasScope.mockImplementation((scope: string) => scope === 'mcp:manage');
 		vi.clearAllMocks();
 
 		mockMcpStore = reactive({
@@ -119,6 +125,12 @@ describe('MCPOnboardingModal', () => {
 		expect(mockExperimentStore.trackEnableClicked).toHaveBeenCalledWith('tile');
 		expect(await findByText(/Show me the n8n MCP connector/)).toBeInTheDocument();
 		expect(mockExperimentStore.trackEnabled).toHaveBeenCalledWith('tile');
+	});
+
+	it('does not let members without management permission enable MCP', async () => {
+		mockHasScope.mockReturnValue(false);
+		const { getByRole } = await renderComponent();
+		expect(getByRole('switch')).toBeDisabled();
 	});
 
 	it('hides the prompt when toggled off', async () => {

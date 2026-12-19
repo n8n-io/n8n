@@ -164,7 +164,6 @@ const NOTE_TEXT_KEYS: Record<SkillWorkflowNote, BaseTextKey> = {
 	archived: 'agents.builder.skills.workflowMentions.note.archived',
 	agentTrigger: 'agents.builder.skills.workflowMentions.note.agentTrigger',
 	mcpTrigger: 'agents.builder.skills.workflowMentions.note.mcpTrigger',
-	mcpUnavailable: 'agents.builder.skills.workflowMentions.note.mcpUnavailable',
 	unpublished: 'agents.builder.skills.workflowMentions.note.unpublished',
 	outsideProject: 'agents.builder.skills.workflowMentions.note.outsideProject',
 };

@@ -6,8 +6,6 @@ import {
 	updateMcpSettings,
 	toggleWorkflowsMcpAccessApi,
 	toggleAgentsMcpAccessApi,
-	fetchApiKey,
-	rotateApiKey,
 	fetchOAuthClients,
 	fetchInstanceMcpClientStats,
 	deleteOAuthClient,
@@ -27,7 +25,6 @@ import { computed, ref } from 'vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { EMPTY_OAUTH_CLIENT_FILTERS, type OAuthClientFilters } from './clients.utils';
 import type {
-	ApiKey,
 	InstanceMcpClientStatsResponseDto,
 	ListOAuthClientsResponseDto,
 	OAuthClientResponseDto,
@@ -39,7 +36,6 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 	const rootStore = useRootStore();
 	const settingsStore = useSettingsStore();
 
-	const currentUserMCPKey = ref<ApiKey | null>(null);
 	const oauthClients = ref<OAuthClientResponseDto[]>([]);
 	/** The current user's first few connected clients, previewed on the settings overview. */
 	const oauthClientsPreview = ref<OAuthClientResponseDto[]>([]);
@@ -270,22 +266,6 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 		return await toggleAgentsMcpAccessApi(rootStore.restApiContext, target, availableInMCP);
 	}
 
-	async function getOrCreateApiKey(): Promise<ApiKey> {
-		const apiKey = await fetchApiKey(rootStore.restApiContext);
-		currentUserMCPKey.value = apiKey;
-		return apiKey;
-	}
-
-	async function generateNewApiKey(): Promise<ApiKey> {
-		const apiKey = await rotateApiKey(rootStore.restApiContext);
-		currentUserMCPKey.value = apiKey;
-		return apiKey;
-	}
-
-	function resetCurrentUserMCPKey(): void {
-		currentUserMCPKey.value = null;
-	}
-
 	function applyOAuthClientMetadata(seq: number, response: ListOAuthClientsResponseDto) {
 		if (seq !== oauthClientMetadataRequestSeq) return;
 		oauthClientScopeTools.value = response.scopeTools;
@@ -475,10 +455,6 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 		toggleWorkflowsMcpAccess,
 		toggleAgentMcpAccess,
 		toggleAgentsMcpAccess,
-		currentUserMCPKey,
-		getOrCreateApiKey,
-		generateNewApiKey,
-		resetCurrentUserMCPKey,
 		oauthClients,
 		oauthClientsPreview,
 		fetchOAuthClientsPreview,

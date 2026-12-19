@@ -3,12 +3,7 @@ import type { Scope } from '@n8n/permissions';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { createPinia, setActivePinia } from 'pinia';
 
-import {
-	MCP_AGENTS_VIEW,
-	MCP_CLIENTS_VIEW,
-	MCP_SETTINGS_VIEW,
-	MCP_WORKFLOWS_VIEW,
-} from './mcp.constants';
+import { MCP_CLIENTS_VIEW, MCP_SETTINGS_VIEW } from './mcp.constants';
 import { MCPModule } from './mcp.module';
 
 describe('MCPModule', () => {
@@ -87,8 +82,6 @@ describe('MCPModule', () => {
 		it('should keep the route names and paths', () => {
 			expect(MCPModule.routes?.map(({ path, name }) => ({ path, name }))).toEqual([
 				{ path: 'mcp', name: MCP_SETTINGS_VIEW },
-				{ path: 'mcp/workflows', name: MCP_WORKFLOWS_VIEW },
-				{ path: 'mcp/agents', name: MCP_AGENTS_VIEW },
 				{ path: 'mcp/clients', name: MCP_CLIENTS_VIEW },
 			]);
 		});

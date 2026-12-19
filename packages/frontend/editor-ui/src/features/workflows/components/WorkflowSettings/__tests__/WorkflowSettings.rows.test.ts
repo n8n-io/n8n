@@ -118,13 +118,7 @@ describe('WorkflowSettings rows', () => {
 				'workflow-settings-timeout-minutes',
 				'workflow-settings-timeout-seconds',
 			],
-			Access: [
-				'workflow-caller-policy-select',
-				'workflow-caller-policy-workflow-ids',
-				// The MCP row and its switch share one test id.
-				'workflow-settings-available-in-mcp',
-				'workflow-settings-available-in-mcp',
-			],
+			Access: ['workflow-caller-policy-select', 'workflow-caller-policy-workflow-ids'],
 			'Execution data': [
 				'workflow-settings-save-failed-executions',
 				'workflow-settings-save-success-executions',
@@ -228,7 +222,6 @@ describe('WorkflowSettings rows', () => {
 
 		it.each([
 			['workflow-settings-timezone', 'workflow-settings-timeout-workflow'],
-			['workflow-caller-policy-workflow-ids', 'workflow-settings-available-in-mcp'],
 			['workflow-settings-redact-manual-select', 'workflow-settings-redact-caller-executions'],
 		])('shows a divider between %s and %s', async (first, second) => {
 			setupSections();
@@ -244,7 +237,7 @@ describe('WorkflowSettings rows', () => {
 
 		it.each([
 			{ flags: { sharing: true, mcp: false }, shown: true },
-			{ flags: { sharing: false, mcp: true }, shown: true },
+			{ flags: { sharing: false, mcp: true }, shown: false },
 			{ flags: { sharing: false, mcp: false }, shown: false },
 		])('shows the Access section: $shown, with $flags', async ({ flags, shown }) => {
 			setupSections(flags);

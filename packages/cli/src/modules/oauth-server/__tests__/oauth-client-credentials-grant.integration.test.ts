@@ -131,10 +131,11 @@ beforeAll(async () => {
 	refreshTokens = dataSource.getRepository(RefreshToken);
 	publicApi = Container.get(PublicApiProtectedResource);
 	mcp = Container.get(McpProtectedResource);
-	mcpScopes = await mcp.getAdvertisedScopes();
 
 	await Container.get(CacheService).init();
 	await Container.get(McpSettingsService).setEnabled(true);
+	// The settings refresh can change which operations are available.
+	mcpScopes = await mcp.getAdvertisedScopes();
 
 	// The module seeded `n8n-internal` at init; discovery normally runs as a system task. Run it
 	// once here, reading the local authorization server in process, never over HTTP.

@@ -43,6 +43,7 @@ const props = withDefaults(
 		i18nKeyPrefix: string;
 		rootTestId?: string;
 		readActions?: readonly string[];
+		scopeLabel?: (scope: S) => string;
 		disabled?: boolean;
 		/**
 		 * Tool names each scope unlocks. When provided, group rows show a tool
@@ -110,7 +111,11 @@ const filteredGroups = computed<Array<{ group: ScopeGroup<S>; visibleScopes: S[]
 	return groupedScopes.value
 		.map((group) => ({
 			group,
-			visibleScopes: group.scopes.filter((scope) => scope.toLowerCase().includes(term)),
+			visibleScopes: group.scopes.filter(
+				(scope) =>
+					scope.toLowerCase().includes(term) ||
+					props.scopeLabel?.(scope).toLowerCase().includes(term),
+			),
 		}))
 		.filter((entry) => entry.visibleScopes.length > 0);
 });
@@ -416,7 +421,7 @@ function toggleScope(scope: S, checked: boolean) {
 										<div v-for="scope in visibleScopes" :key="scope" :class="$style.scopeRow">
 											<N8nCheckbox
 												:model-value="selectedSet.has(scope)"
-												:label="scope"
+												:label="scopeLabel?.(scope) ?? scope"
 												:disabled="disabled"
 												:data-test-id="`scope-checkbox-${scope}`"
 												@update:model-value="(checked: boolean) => toggleScope(scope, checked)"

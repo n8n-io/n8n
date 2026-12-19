@@ -45,7 +45,6 @@ import AgentFilesPanel from './AgentFilesPanel.vue';
 import AgentKnowledgeCollectionsPanel from './AgentKnowledgeCollectionsPanel.vue';
 import AgentMemoryEntriesPanel from './AgentMemoryEntriesPanel.vue';
 import AgentVectorStoresPanel from './AgentVectorStoresPanel.vue';
-import AgentMcpPanel from './AgentMcpPanel.vue';
 import AgentTraceCollectionPanel from './AgentTraceCollectionPanel.vue';
 import AgentMemoryPanel from './AgentMemoryPanel.vue';
 import AgentGuardrailsSection from './AgentGuardrailsSection.vue';
@@ -75,7 +74,6 @@ const props = defineProps<{
 	canEditAgent: boolean;
 	/** `agent:execute`, which a project viewer holds without holding update. */
 	canExecuteAgent?: boolean;
-	agentAvailableInMcp?: boolean;
 	executionsDescription: string;
 	generatingEvalCases?: boolean;
 	tasksReloadKey?: number;
@@ -125,9 +123,6 @@ watch(
 
 const settingsStore = useSettingsStore();
 const approvalDestinationsEnabled = useAgentApprovalDestinationsEnabled();
-const isMcpAvailable = computed(
-	() => settingsStore.isModuleActive('mcp') && !!settingsStore.moduleSettings.mcp?.mcpAccessEnabled,
-);
 // The setting is stored on the agent row, so it needs a saved agent.
 const isTraceCollectionAvailable = computed(
 	() => !!settingsStore.moduleSettings.agents?.traceCollectionAllowed && !props.agentUnsaved,
@@ -164,7 +159,6 @@ const emit = defineEmits<{
 	'trigger-added': [payload: { triggerType: string; triggers: string[] }];
 	'trigger-removed': [payload: { triggerType: string; triggers: string[] }];
 	'toggle-task': [payload: { id: string; enabled: boolean }];
-	'toggle-mcp-access': [enabled: boolean];
 	'update:collect-traces': [enabled: boolean];
 	'tasks-changed': [];
 	'preview-task': [request: AgentTaskTestRequest];
@@ -664,18 +658,6 @@ defineExpose({ onSetupTaskAction });
 							:agent-id="agentId"
 							@update:config="emit('update:config', $event)"
 						/>
-						<N8nCard
-							v-if="isMcpAvailable"
-							:class="$style.settingsCard"
-							data-testid="agent-settings-card"
-						>
-							<AgentMcpPanel
-								:available-in-mcp="agentAvailableInMcp ?? false"
-								:disabled="childrenDisabled"
-								data-testid="agent-mcp-panel"
-								@toggle-mcp-access="emit('toggle-mcp-access', $event)"
-							/>
-						</N8nCard>
 						<N8nCard
 							v-if="isTraceCollectionAvailable"
 							:class="$style.settingsCard"

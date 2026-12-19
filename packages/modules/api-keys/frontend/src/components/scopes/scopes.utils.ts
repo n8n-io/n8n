@@ -1,3 +1,5 @@
+import { READ_SCOPE_ACTIONS } from '../../apiKeys.constants';
+
 export type ScopeAccess = 'read' | 'write';
 
 export type ScopeSelectionMode = 'all' | 'readOnly' | 'custom';
@@ -14,16 +16,20 @@ export interface ScopeGroupDefinition {
 	resources: readonly string[];
 }
 
-// Actions treated as read-only for the "Read only" preset and the read/write badge.
-// `export` is intentionally included: it is non-mutating, even though `workflow:export`
-// returns the full workflow definition.
-export const DEFAULT_READ_SCOPE_ACTIONS = ['read', 'list', 'export'] as const;
+// API keys and instance OAuth use the same actions for the read-only preset and badges.
+export const DEFAULT_READ_SCOPE_ACTIONS = READ_SCOPE_ACTIONS;
+
+// Instance OAuth grants wrap an API scope. Keep the full grant for selection and submission.
+function splitScope(scope: string) {
+	return scope.replace(/^instance:/, '').split(':');
+}
 
 export function classifyScope(
 	scope: string,
 	readActions: readonly string[] = DEFAULT_READ_SCOPE_ACTIONS,
 ): ScopeAccess {
-	const action = scope.split(':')[1];
+	const [, action, extra] = splitScope(scope);
+	if (extra !== undefined) return 'write';
 	return readActions.includes(action) ? 'read' : 'write';
 }
 
@@ -41,7 +47,7 @@ export function groupScopes<S extends string>(
 	const scopesByResource = new Map<string, S[]>();
 
 	for (const scope of availableScopes) {
-		const resource = scope.split(':')[0];
+		const [resource] = splitScope(scope);
 		const scopes = scopesByResource.get(resource) ?? [];
 		scopes.push(scope);
 		scopesByResource.set(resource, scopes);

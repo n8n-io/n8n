@@ -5,17 +5,34 @@ export const MCP_DOCS_PAGE_URL = 'https://docs.n8n.io/connect/connect-to-n8n-mcp
 /** ChatGPT page where a user adds a custom MCP server as a plugin. */
 export const CHATGPT_PLUGINS_URL = 'https://chatgpt.com/plugins';
 
-// Display groups for the MCP OAuth consent scope picker, keyed by the
-// `resource:` prefix of the scopes in MCP_INSTANCE_SCOPES (@n8n/api-types).
+// The consent picker uses the resource part of `instance:resource:action`.
 export const MCP_SCOPE_GROUPS: Array<{ key: string; resources: readonly string[] }> = [
-	{ key: 'workflows', resources: ['workflow', 'tag'] },
-	{ key: 'executions', resources: ['execution'] },
+	{ key: 'workflows', resources: ['workflow', 'tag', 'workflowTags'] },
+	{ key: 'executions', resources: ['execution', 'executionTags', 'testRun'] },
 	{ key: 'agents', resources: ['agent'] },
 	{ key: 'skills', resources: ['skill'] },
 	{ key: 'mcpServers', resources: ['mcpServer'] },
 	{ key: 'credentials', resources: ['credential'] },
-	{ key: 'dataTables', resources: ['dataTable'] },
-	{ key: 'projectsAndFolders', resources: ['project'] },
+	{ key: 'dataTables', resources: ['dataTable', 'dataTableRow', 'dataTableColumn'] },
+	{ key: 'projectsAndFolders', resources: ['project', 'folder'] },
+	{ key: 'usersAndRoles', resources: ['user', 'role', 'roleMappingRule'] },
+	{ key: 'environments', resources: ['sourceControl', 'promotions', 'variable'] },
+	{
+		key: 'administration',
+		resources: [
+			'securityAudit',
+			'securitySettings',
+			'saml',
+			'oidc',
+			'otel',
+			'ldap',
+			'eventBusDestination',
+			'insights',
+			'nodeTypePolicy',
+			'credentialTypePolicy',
+			'executionLimit',
+		],
+	},
 	{ key: 'communityNodes', resources: ['communityPackage'] },
 	{ key: 'preferences', resources: ['aiPreference'] },
 	{ key: 'migrationReport', resources: ['breakingChanges'] },
@@ -37,8 +54,6 @@ export const MCP_SCOPE_RESOURCE_ICONS: Record<string, IconName> = {
 	breakingChanges: 'list-checks',
 };
 export const MCP_SETTINGS_VIEW = 'McpSettings';
-export const MCP_WORKFLOWS_VIEW = 'McpSettingsWorkflows';
-export const MCP_AGENTS_VIEW = 'McpSettingsAgents';
 export const MCP_CLIENTS_VIEW = 'McpSettingsClients';
 export const MCP_STORE = 'mcp';
 

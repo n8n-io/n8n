@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useToast } from '@n8n/composables/useToast';
+import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import SurfaceMcpBridgeGraphic from '@/experiments/surfaceMcpToNewCloudUsers/components/SurfaceMcpBridgeGraphic.vue';
 import { SURFACE_MCP_ONBOARDING_MODAL_KEY } from '@/experiments/surfaceMcpToNewCloudUsers/constants';
@@ -40,13 +41,14 @@ const MCP_ONBOARDING_DOCS_URL = 'https://docs.n8n.io/advanced-ai/mcp/accessing-n
 const props = defineProps<{
 	data?: {
 		surface?: MCPOnboardingSurface;
-		onMcpAccessEnabled?: () => void | Promise<void>;
 	};
 }>();
 
 const i18n = useI18n();
 const toast = useToast();
 const mcpStore = useMCPStore();
+const rbacStore = useRBACStore();
+const canToggleMcp = computed(() => !mcpStore.mcpManagedByEnv && rbacStore.hasScope('mcp:manage'));
 const experimentStore = useSurfaceMcpToNewCloudUsersStore();
 const uiStore = useUIStore();
 const modalBus = createEventBus();
@@ -166,6 +168,7 @@ function trackCurrentSetupShown() {
 }
 
 async function handleToggleMcpAccess() {
+	if (!canToggleMcp.value || isToggling.value) return;
 	const nextValue = !mcpStore.mcpAccessEnabled;
 
 	try {
@@ -182,7 +185,6 @@ async function handleToggleMcpAccess() {
 			enabledDuringThisOpen.value = true;
 			experimentStore.trackEnabled(surface.value);
 			trackCurrentSetupShown();
-			void props.data?.onMcpAccessEnabled?.();
 			return;
 		}
 
@@ -294,7 +296,7 @@ onBeforeUnmount(() => {
 						</div>
 						<MCPAccessToggle
 							:model-value="mcpStore.mcpAccessEnabled"
-							:disabled="mcpStore.mcpManagedByEnv"
+							:disabled="!canToggleMcp"
 							:loading="isToggling"
 							:managed-by-env="mcpStore.mcpManagedByEnv"
 							@disable-mcp-access="handleToggleMcpAccess"

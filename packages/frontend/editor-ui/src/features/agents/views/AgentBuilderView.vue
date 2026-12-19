@@ -203,7 +203,6 @@ import InstanceAiChatPanel from '@/features/ai/instanceAi/embed/InstanceAiChatPa
 import type { persistPendingAgent } from '@/features/ai/instanceAi/instanceAi.memory.api';
 import type { InstanceAiEmbedSubject } from '@/features/ai/instanceAi/embed/instanceAiEmbed.types';
 import AgentBuildingIndicator from '@/features/ai/instanceAi/components/AgentBuildingIndicator.vue';
-import { useMcp, useMCPStore } from '@n8n/frontend-module-mcp';
 import { useAgentCollaborationStore } from '../stores/agentCollaboration.store';
 import { useActivityDetection } from '@/app/composables/useActivityDetection';
 import { buildAgentChangeRequestPrompt } from '../utils/agent-change-request';
@@ -290,8 +289,6 @@ const settingsStore = useSettingsStore();
 const uiStore = useUIStore();
 const nodeTypesStore = useNodeTypesStore();
 const favoritesStore = useFavoritesStore();
-const mcpStore = useMCPStore();
-const mcp = useMcp();
 const agentCollaborationStore = useAgentCollaborationStore();
 useActivityDetection(agentCollaborationStore);
 const { isCtrlKeyPressed } = useDeviceSupport();
@@ -1592,18 +1589,11 @@ interface SkillAutosaveSnapshot {
 	availableTo?: AgentSkillAvailability;
 }
 
-interface McpAvailabilitySnapshot {
-	type: 'mcp';
-	projectId: string;
-	agentId: string;
-	enabled: boolean;
-}
-
 /**
  * Create the agent the first time the user actually configures something, so an
  * artifact that is only looked at never reaches the database. Every mutating
  * path funnels through here; the cached promise keeps the independent autosave
- * chains (config, skill, MCP) from racing into two agents.
+ * chains (config and skill) from racing into two agents.
  *
  * The agent is created under the already-minted `agentId`, so an agent-building
  * chat request on the same thread converges on this agent rather than a second
@@ -1959,70 +1949,14 @@ const skillAutosave = useAgentConfigAutosave<SkillAutosaveSnapshot>({
 		showError(error, locale.baseText('agents.builder.skills.saveError'));
 	},
 });
-// The MCP availability flag lives on the agent resource, not the JSON config,
-// so it saves through its own autosave loop — while sharing the header's
-// Saving/Saved indicator with config and skill edits.
-const mcpAvailabilityOverride = ref<boolean | null>(null);
-const agentAvailableInMcp = computed(
-	() => mcpAvailabilityOverride.value ?? agent.value?.availableInMCP ?? false,
-);
-
-async function saveMcpAvailability(
-	snapshot: McpAvailabilitySnapshot,
-): Promise<'skipped' | undefined> {
-	// The AI may be mutating this agent right now — mirrors `saveConfig`/`saveSkill`.
-	if (isEditingLocked.value) return 'skipped';
-	await ensureAgentPersisted();
-	await mcpStore.toggleAgentMcpAccess(snapshot.agentId, snapshot.enabled);
-	if (snapshot.enabled) {
-		mcp.trackMcpAccessEnabledForAgent(snapshot.agentId);
-	}
-	if (isStaleAgentTarget(snapshot.projectId, snapshot.agentId)) return undefined;
-	if (agent.value?.id === snapshot.agentId) {
-		agent.value = { ...agent.value, availableInMCP: snapshot.enabled };
-	}
-	// Keep the override if the user flipped the switch again while this save
-	// was in flight — the newer value has its own save chained behind us.
-	if (mcpAvailabilityOverride.value === snapshot.enabled) {
-		mcpAvailabilityOverride.value = null;
-	}
-	return undefined;
-}
-
-const mcpAutosave = useAgentConfigAutosave<McpAvailabilitySnapshot>({
-	save: saveMcpAvailability,
-	onError: (error: unknown) => {
-		// Revert the optimistic toggle — unlike config edits there is no local
-		// pending state that a later autosave would persist.
-		mcpAvailabilityOverride.value = null;
-		showError(error, locale.baseText('agents.toggleMCP.error.title'));
-	},
-});
 
 function onCollectTracesUpdated(collectTraces: boolean) {
 	if (!agent.value) return;
 	agent.value = { ...agent.value, collectTraces };
 }
 
-function onToggleMcpAccess(enabled: boolean) {
-	if (!agent.value) return;
-	// Acquire the write lock before persisting any change.
-	agentCollaborationStore.requestWriteAccess();
-	mcpAvailabilityOverride.value = enabled;
-	mcpAutosave.scheduleAutosave({
-		type: 'mcp',
-		projectId: projectId.value,
-		agentId: agentId.value,
-		enabled,
-	});
-}
-
 const saveStatus = computed(() => {
-	const statuses = [
-		configAutosave.saveStatus.value,
-		skillAutosave.saveStatus.value,
-		mcpAutosave.saveStatus.value,
-	];
+	const statuses = [configAutosave.saveStatus.value, skillAutosave.saveStatus.value];
 	if (statuses.includes('saving')) {
 		return 'saving';
 	}
@@ -2033,11 +1967,7 @@ const saveStatus = computed(() => {
 });
 
 async function settleAutosave() {
-	await Promise.all([
-		configAutosave.settleAutosave(),
-		skillAutosave.settleAutosave(),
-		mcpAutosave.settleAutosave(),
-	]);
+	await Promise.all([configAutosave.settleAutosave(), skillAutosave.settleAutosave()]);
 }
 
 /** Acquire the write lock, then settle pending autosaves before a
@@ -2051,12 +1981,11 @@ async function beforeRevertToPublished() {
 function cancelQueuedAutosaves() {
 	configAutosave.cancelPendingAutosave();
 	skillAutosave.cancelPendingAutosave();
-	mcpAutosave.cancelPendingAutosave();
 }
 
 /**
  * Flushes every autosave loop. The result is the config save.
- * Set `isolateSideSaveErrors` so a skill or MCP failure does not change it.
+ * Set `isolateSideSaveErrors` so a skill save failure does not change it.
  * Leave it unset when a failure must reject, so a route change can retry the edit.
  */
 async function flushAutosaveLoops(isolateSideSaveErrors = false): Promise<AutosaveResult> {
@@ -2077,7 +2006,6 @@ async function flushAutosaveLoops(isolateSideSaveErrors = false): Promise<Autosa
 	const [configResult] = await Promise.all([
 		configAutosave.flushAutosave(),
 		sideFlush(skillAutosave.flushAutosave()),
-		sideFlush(mcpAutosave.flushAutosave()),
 	]);
 	return configResult;
 }
@@ -2127,7 +2055,7 @@ async function flushAutosave(): Promise<AutosaveResult> {
 }
 
 /**
- * Config outcome only. Skill and MCP saves still run. Their failures do not
+ * Config outcome only. Skill saves still run. Their failures do not
  * change the result: a persisted cap must clear its budget stop. A later save
  * of that same cap would not try again.
  */
@@ -2206,7 +2134,7 @@ onBeforeRouteUpdate(async (to) => {
 });
 
 async function beforePreviewSend() {
-	// Autosave failures already use their config/skill/MCP-specific error toasts.
+	// Autosave failures already use their config and skill error toasts.
 	await flushAutosave();
 	try {
 		await ensureAgentPersisted();
@@ -2288,7 +2216,6 @@ function clearPreviewBudgetStops(fields: BudgetAmountField[]) {
 watch(isEditingLocked, (locked) => {
 	if (!locked) return;
 	cancelQueuedAutosaves();
-	mcpAvailabilityOverride.value = null;
 });
 
 async function flushBeforePublish(): Promise<boolean> {
@@ -2700,8 +2627,7 @@ const canApplyPushedAgentUpdate = computed(
 	() =>
 		!isEditingLocked.value &&
 		!configAutosave.hasPendingSave.value &&
-		!skillAutosave.hasPendingSave.value &&
-		!mcpAutosave.hasPendingSave.value,
+		!skillAutosave.hasPendingSave.value,
 );
 
 /**
@@ -3161,7 +3087,6 @@ let autosaveResetPending = false;
 function resetAutosaveLoops() {
 	configAutosave.reset();
 	skillAutosave.reset();
-	mcpAutosave.reset();
 	autosaveResetPending = false;
 }
 
@@ -3203,15 +3128,8 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 			// instance: a same-target preserveState init that supersedes us
 			// picks it up via this flag. Only `resetAutosaveLoops` clears it.
 			autosaveResetPending = true;
-			// Persist a pending MCP toggle before the new agent can replace its
-			// snapshot. Other pending edits remain governed by their existing
-			// switch/revert behavior.
 			try {
-				await Promise.all([
-					configAutosave.settleAutosave(),
-					skillAutosave.settleAutosave(),
-					mcpAutosave.flushAutosave(),
-				]);
+				await settleAutosave();
 			} finally {
 				// Genuine A→B switch: always detach A's autosave loop from
 				// `saveStatus`/`lastSaveError`, even when the drain throws —
@@ -3226,7 +3144,6 @@ async function initialize({ preserveState = false }: { preserveState?: boolean }
 		if (!preserveState) {
 			agent.value = null;
 			agentName.value = '';
-			mcpAvailabilityOverride.value = null;
 			activeChatSessionId.value = null;
 			localConfig.value = null;
 			connectedTriggers.value = [];
@@ -3452,7 +3369,7 @@ onBeforeUnmount(async () => {
 	// writes land while this tab still holds the lock. Without this,
 	// terminate() releases the lock immediately and the backend accepts
 	// the queued saves after release — a new writer or Instance AI mutation
-	// can then be overwritten by stale config or MCP state.
+	// can then be overwritten by stale config.
 	if (!isArtifactMode.value) {
 		try {
 			await flushAutosave();
@@ -3964,7 +3881,6 @@ useKeybindings({
 					:connected-triggers="connectedTriggers"
 					:can-edit-agent="effectiveCanEditAgent"
 					:can-execute-agent="canExecuteAgent"
-					:agent-available-in-mcp="agentAvailableInMcp"
 					:tasks-reload-key="tasksReloadKey"
 					:main-tab-options="mainTabOptions"
 					:agent-unsaved="isUnsaved"
@@ -3997,7 +3913,6 @@ useKeybindings({
 					@trigger-added="caps.onTriggerAdded"
 					@trigger-removed="caps.onTriggerRemoved"
 					@toggle-task="caps.onToggleTask"
-					@toggle-mcp-access="onToggleMcpAccess"
 					@update:collect-traces="onCollectTracesUpdated"
 					@tasks-changed="() => onConfigUpdated()"
 					@preview-task="onPreviewTask"

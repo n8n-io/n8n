@@ -203,7 +203,7 @@ describe('AgentSkillFileNav', () => {
 		await waitFor(() =>
 			expect(byTestId(container, 'agent-skill-workflow-notes')).toHaveAttribute(
 				'aria-label',
-				'To run this workflow from MCP, add a Schedule, Webhook, Form, Chat, or "When Executed by Another Workflow" trigger. To run this workflow from MCP, turn on \'Available in MCP\' in the workflow settings.',
+				'To run this workflow from MCP, add a Schedule, Webhook, Form, Chat, or "When Executed by Another Workflow" trigger.',
 			),
 		);
 	});
@@ -271,7 +271,8 @@ describe('AgentSkillFileNav', () => {
 
 	it('notes a workflow outside the project of a project skill in the skills hub only', async () => {
 		flag.enabled = true;
-		const startNode = { type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, name: 'Start' };
+		// The disabled trigger still produces an MCP note in the agent context.
+		const startNode = { type: EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE, name: 'Start', disabled: true };
 		searchWorkflows.mockResolvedValue([
 			{
 				id: 'wf1',
