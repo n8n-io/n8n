@@ -115,6 +115,12 @@ function serverToOAuth2CredentialDescription(server: McpRegistryServer): ICreden
 				type: 'hidden',
 				default: '',
 			},
+			{
+				displayName: 'Scope',
+				name: 'requestedScope',
+				type: 'hidden',
+				default: '',
+			},
 			...buildDomainRestrictionProperties(remote.endpointHostname),
 		],
 	};

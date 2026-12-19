@@ -5943,7 +5943,6 @@ describe('OauthService', () => {
 				await mockClientOAuth2UriFromOptions();
 				vi.spyOn(service, 'encryptAndSaveData').mockResolvedValue(undefined);
 				vi.spyOn(service, 'getNewConnectionCredentials').mockResolvedValue({
-					// An empty scope uses discovery; an explicit scope takes precedence.
 					oauthCredentials: makeDcrCredentials({
 						serverUrl: ATLASSIAN_SERVER_URL,
 						scope: '',
@@ -6028,7 +6027,9 @@ describe('OauthService', () => {
 					mockProtectedResourceDiscovery(RESOURCE_SCOPES);
 					mockAuthServerWithScopes([...RESOURCE_SCOPES, 'profile']);
 
-					const { registerPayload, clientOptions, persisted } = await runAtlassianFlow({ scope });
+					const { registerPayload, clientOptions, persisted } = await runAtlassianFlow({
+						requestedScope: scope,
+					});
 
 					expect(registerPayload.scope).toBe('read:jira-work');
 					expect(persisted.scope).toBe('read:jira-work');
@@ -6043,7 +6044,7 @@ describe('OauthService', () => {
 				mockAuthServerWithoutScopes();
 
 				const { registerPayload, clientOptions, persisted } = await runAtlassianFlow({
-					scope: 'read:jira-work search:confluence',
+					requestedScope: 'read:jira-work search:confluence',
 				});
 
 				expect(registerPayload.scope).toBe('read:jira-work search:confluence');
@@ -6053,15 +6054,25 @@ describe('OauthService', () => {
 				);
 			});
 
-			it('uses discovered scopes when the configured scope is whitespace', async () => {
-				mockProtectedResourceDiscovery(['mcp']);
-				mockAuthServerWithScopes(['mcp', 'offline_access']);
+			it.each([undefined, '', ' \t '])(
+				'rediscovers scopes on reconnect when the requested scope is %j',
+				async (requestedScope) => {
+					mockProtectedResourceDiscovery(['mcp']);
+					mockAuthServerWithScopes(['mcp', 'offline_access']);
 
-				const { registerPayload, persisted } = await runAtlassianFlow({ scope: ' \t ' });
+					const { registerPayload, clientOptions, persisted } = await runAtlassianFlow({
+						scope: 'previous:read',
+						requestedScope,
+					});
 
-				expect(registerPayload.scope).toBe('mcp offline_access');
-				expect(persisted.scope).toBe('mcp offline_access');
-			});
+					expect(registerPayload.scope).toBe('mcp offline_access');
+					expect(clientOptions.scopes?.join(clientOptions.scopesSeparator)).toBe(
+						'mcp offline_access',
+					);
+					expect(persisted.scope).toBe('mcp offline_access');
+					expect(persisted).not.toHaveProperty('requestedScope');
+				},
+			);
 
 			it.each(['', ' \t ', undefined])(
 				'omits blank scope %j when neither discovery document lists scopes',
@@ -6069,7 +6080,10 @@ describe('OauthService', () => {
 					mockProtectedResourceDiscovery();
 					mockAuthServerWithoutScopes();
 
-					const { registerPayload, clientOptions, persisted } = await runAtlassianFlow({ scope });
+					const { registerPayload, clientOptions, persisted } = await runAtlassianFlow({
+						scope: 'previous:read',
+						requestedScope: scope,
+					});
 
 					expect(registerPayload.scope).toBeUndefined();
 					// The MCP spec omits the scope parameter when no scope is known.
