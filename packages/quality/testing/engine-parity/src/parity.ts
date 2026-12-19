@@ -67,7 +67,13 @@ export async function checkCase(
 	rules: ParityRules,
 	report?: CoverageReport,
 ): Promise<CaseResult> {
-	const blocking = blockingCodes(parityCase.workflow);
+	// The check does not follow sub-workflows, so each one is checked on its own.
+	const blocking = [
+		...blockingCodes(parityCase.workflow),
+		...Object.values(parityCase.subWorkflows).flatMap((subWorkflow) =>
+			blockingCodes(subWorkflow).map((code) => `SUB_WORKFLOW:${code}`),
+		),
+	];
 	const isNew = report?.recordCase(parityCase, blocking) ?? false;
 	const result: CaseResult = {
 		verdict: 'discarded',
@@ -97,10 +103,12 @@ export async function checkCase(
 	result.outcomes.v1 = normalize(result.raw.v1, parityCase);
 	result.outcomes.v2 = normalize(result.raw.v2, parityCase);
 	if (result.outcomes.v1 && result.outcomes.v2) {
-		for (const diff of compare(result.outcomes.v1, result.outcomes.v2, parityCase, rules)) {
-			const known = matchKnownDivergence(diff, parityCase);
-			if (known) result.known.push(known);
-			else if (diff.severity === 'fail') result.failures.push(diff);
+		const diffs = compare(result.outcomes.v1, result.outcomes.v2, parityCase, rules);
+		for (const diff of diffs) {
+			const known = matchKnownDivergence(diff, parityCase, diffs, result.raw);
+			if (known) {
+				if (!result.known.includes(known)) result.known.push(known);
+			} else if (diff.severity === 'fail') result.failures.push(diff);
 			else result.warnings.push(diff);
 		}
 	}

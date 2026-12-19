@@ -21,7 +21,7 @@ export function parityAdditionalData(
 		formWaitingBaseUrl: 'http://localhost:5678/form-waiting',
 		variables: {},
 		currentNodeExecutionIndex: 0,
-		// No run data of another execution, as the engine v2 data plane answers.
+		// Engine v1 overrides this lookup to trace paired items through child runs.
 		getRunExecutionData: async () => await Promise.resolve(undefined),
 		startRunnerTask,
 		getRunnerStatus: () => ({ available: true }),
