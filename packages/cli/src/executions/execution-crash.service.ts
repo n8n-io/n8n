@@ -1,5 +1,5 @@
 import { EventService, ExecutionLedger, toEndedFactsFromCrash } from '@n8n/backend-services';
-import type { CrashedExecution, ResumableExecutionStatus } from '@n8n/db';
+import type { CrashedExecution, OperationContext, ResumableExecutionStatus } from '@n8n/db';
 import { ExecutionRepository } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
@@ -31,11 +31,14 @@ export class ExecutionCrashService {
 		executionIds: string | string[],
 		detector: CrashDetector,
 	): Promise<CrashedExecution[]> {
-		return await this.executionRepository.markAsCrashed(executionIds, (batch) => {
-			this.count(batch);
-			this.announce(batch, detector);
-			this.recordEnded(batch, detector);
-		});
+		return await this.executionRepository.markAsCrashed(
+			executionIds,
+			(batch) => {
+				this.count(batch);
+				this.announce(batch, detector);
+			},
+			this.recordEndedInTransaction({ detector }),
+		);
 	}
 
 	/** Mark a `waiting` or `new` execution as `crashed`, which `markAsCrashed` skips. */
@@ -50,8 +53,8 @@ export class ExecutionCrashService {
 			onTransitioned: (batch) => {
 				this.count(batch);
 				this.announce(batch, detector);
-				this.recordEnded(batch);
 			},
+			inTransaction: this.recordEndedInTransaction(),
 		});
 	}
 
@@ -65,15 +68,20 @@ export class ExecutionCrashService {
 		detector: CrashDetector,
 		options: { stoppedAt?: Date } = {},
 	): Promise<CrashedExecution[]> {
-		return await this.executionRepository.markAsCrashed(executionIds, (batch) => {
-			const stopped = batch.map((execution) => ({
-				...execution,
-				stoppedAt: options.stoppedAt ?? execution.stoppedAt,
-			}));
-			this.announce(stopped, detector);
-			// The caller's hooks find the run already crashed, so they record no `ended` row.
-			this.recordEnded(stopped, options.stoppedAt ? undefined : detector);
-		});
+		return await this.executionRepository.markAsCrashed(
+			executionIds,
+			(batch) => {
+				const stopped = batch.map((execution) => ({
+					...execution,
+					stoppedAt: options.stoppedAt ?? execution.stoppedAt,
+				}));
+				this.announce(stopped, detector);
+			},
+			this.recordEndedInTransaction({
+				stoppedAt: options.stoppedAt,
+				detector: options.stoppedAt ? undefined : detector,
+			}),
+		);
 	}
 
 	/**
@@ -99,31 +107,42 @@ export class ExecutionCrashService {
 		};
 		this.announce([crashed], 'stall');
 		// The hooks on main did not run this run, so the ledger handler skips it.
-		this.recordEnded([crashed]);
+		if (this.executionLedger.isEnabled) {
+			void this.executionLedger.recordEndedInSequence([toEndedFactsFromCrash(crashed)]);
+		}
 	}
 
 	async markWorkflowExecutionsAsCrashed(workflowId: string): Promise<CrashedExecution[]> {
-		const crashed = await this.executionRepository.markWorkflowExecutionsAsCrashed(workflowId);
+		const crashed = await this.executionRepository.markWorkflowExecutionsAsCrashed(
+			workflowId,
+			this.recordEndedInTransaction(),
+		);
 
 		this.count(crashed);
 		this.announce(crashed, 'workflow-deactivation');
-		this.recordEnded(crashed);
 
 		return crashed;
 	}
 
-	private recordEnded(executions: CrashedExecution[], detector?: CrashDetector) {
-		if (!this.executionLedger.isEnabled || executions.length === 0) return;
+	/** Writes the `ended` rows of the claimed executions in the status transaction. */
+	private recordEndedInTransaction(options: { stoppedAt?: Date; detector?: CrashDetector } = {}) {
+		if (!this.executionLedger.isEnabled) return undefined;
 
-		const facts = executions.map((execution) => {
-			const ended = toEndedFactsFromCrash(execution);
-			// Recovery knows when it found the run, not when the run stopped.
-			if (detector && RECOVERY_DETECTORS.has(detector) && ended.outcome === 'crashed') {
-				ended.runtimeMs = 0;
-			}
-			return ended;
-		});
-		void this.executionLedger.recordEndedInSequence(facts);
+		const { stoppedAt, detector } = options;
+		return async (executions: CrashedExecution[], ctx: OperationContext) => {
+			if (executions.length === 0) return;
+
+			const facts = executions.map((execution) => {
+				const claimed = stoppedAt ? { ...execution, stoppedAt } : execution;
+				const ended = toEndedFactsFromCrash(claimed);
+				// Recovery knows when it found the run, not when the run stopped.
+				if (detector && RECOVERY_DETECTORS.has(detector) && ended.outcome === 'crashed') {
+					ended.runtimeMs = 0;
+				}
+				return ended;
+			});
+			await this.executionLedger.recordEndedBatchInTransaction(facts, ctx);
+		};
 	}
 
 	private count(executions: CrashedExecution[]) {

@@ -14,11 +14,13 @@ export function toEndedFactsFromRun({
 	workflow,
 	run,
 	source,
+	projectId,
 }: {
 	executionId: string;
 	workflow: IWorkflowBase;
 	run: IRun;
 	source?: WorkflowExecutionSource;
+	projectId?: string;
 }): ExecutionLedgerEndedFacts | undefined {
 	const ended = toLedgerOutcome(run);
 	if (ended.outcome === 'none' || !workflow.id) return undefined;
@@ -29,6 +31,7 @@ export function toEndedFactsFromRun({
 		workflowName: workflow.name,
 		mode: run.mode,
 		source,
+		projectId,
 		occurredAt: run.stoppedAt ?? new Date(),
 	};
 	if (ended.outcome === 'blocked') return { ...facts, ...ended };
@@ -48,7 +51,10 @@ export function toEndedFactsFromRun({
 }
 
 /** The `ended` facts of a row that a crash sweep claimed. A run that no runner took ends blocked. */
-export function toEndedFactsFromCrash(execution: CrashedExecution): ExecutionLedgerEndedFacts {
+export function toEndedFactsFromCrash(
+	execution: CrashedExecution,
+	projectId = execution.project?.id,
+): ExecutionLedgerEndedFacts {
 	const { mode, startedAt, stoppedAt } = execution;
 	const ended = toLedgerOutcome({ mode, status: 'crashed', startedAt });
 
@@ -56,7 +62,7 @@ export function toEndedFactsFromCrash(execution: CrashedExecution): ExecutionLed
 		executionId: execution.id,
 		workflowId: execution.workflowId,
 		workflowName: execution.workflowName ?? '',
-		projectId: execution.project?.id,
+		projectId,
 		mode,
 		occurredAt: stoppedAt,
 	};
@@ -71,13 +77,17 @@ export function toEndedFactsFromCrash(execution: CrashedExecution): ExecutionLed
 }
 
 /** The `ended` facts of a row that a cancel write moved to `canceled`. */
-export function toEndedFactsFromCancel(execution: CanceledExecution): ExecutionLedgerEndedFacts {
+export function toEndedFactsFromCancel(
+	execution: CanceledExecution,
+	projectId = execution.project?.id,
+): ExecutionLedgerEndedFacts {
 	const { startedAt, stoppedAt } = execution;
 
 	return {
 		executionId: execution.id,
 		workflowId: execution.workflowId,
 		workflowName: execution.workflowName ?? '',
+		projectId,
 		mode: execution.mode,
 		occurredAt: stoppedAt,
 		outcome: 'canceled',
