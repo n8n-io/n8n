@@ -92,6 +92,7 @@ import type { AgentChatBridge } from './integrations/agent-chat-bridge';
 import {
 	encodeIntegrationMessageContext,
 	inheritIntegrationMessageContext,
+	replyRouteOf,
 } from './integrations/integration-message-context';
 import type {
 	IntegrationMessageContext,
@@ -984,23 +985,28 @@ export class AgentExecutionOrchestratorService {
 		}
 		const delivery = await this.getWakeDelivery(
 			config.agentId,
+			config.projectId,
 			config.identity.integrationType,
 			approval.metadata.messageContext,
 		);
-		await delivery.bridge.deliverBackgroundApproval(delivery.threadId, {
-			jobId: approval.metadata.jobId,
-			title,
-			token: approval.token,
-			toolCall: {
-				type: 'tool-call-suspended',
-				runId: approval.runId,
-				toolCallId: approval.pending.toolCallId,
-				toolName: approval.pending.toolName,
-				input: approval.pending.input,
-				suspendPayload: approval.pending.suspendPayload,
-				resumeSchema: approval.pending.resumeSchema,
-			},
-		});
+		try {
+			await delivery.bridge.deliverBackgroundApproval(delivery.threadId, {
+				jobId: approval.metadata.jobId,
+				title,
+				token: approval.token,
+				toolCall: {
+					type: 'tool-call-suspended',
+					runId: approval.runId,
+					toolCallId: approval.pending.toolCallId,
+					toolName: approval.pending.toolName,
+					input: approval.pending.input,
+					suspendPayload: approval.pending.suspendPayload,
+					resumeSchema: approval.pending.resumeSchema,
+				},
+			});
+		} finally {
+			delivery.release();
+		}
 	}
 
 	/**
@@ -1553,7 +1559,7 @@ export class AgentExecutionOrchestratorService {
 				: undefined;
 		const delivery = setup
 			? undefined
-			: await this.getWakeDelivery(agentId, integrationType, messageContext);
+			: await this.getWakeDelivery(agentId, config.projectId, integrationType, messageContext);
 		let usageWrite: Promise<void> | undefined;
 		const wakeConfig: ExecuteForWakeConfig = {
 			...config,
@@ -1586,6 +1592,7 @@ export class AgentExecutionOrchestratorService {
 				// Complete execution and reply delivery within the runtime lease.
 			}
 		} finally {
+			delivery?.release();
 			await usageWrite;
 		}
 	}
@@ -1623,31 +1630,23 @@ export class AgentExecutionOrchestratorService {
 
 	private async getWakeDelivery(
 		agentId: string,
+		projectId: string,
 		integrationType: string,
 		context: IntegrationMessageContext | null,
-	) {
-		const target = context?.replyTarget ?? context?.target;
-		const [platform, credentialId] = context?.integrationConnectionId.split(':') ?? [];
-		if (
-			context?.platform !== integrationType ||
-			platform !== integrationType ||
-			!credentialId ||
-			!target?.threadId
-		) {
-			throw new OperationalError('Background job wake has no reply context');
-		}
+	): Promise<{ bridge: AgentChatBridge; threadId: string; release: () => void }> {
+		const route = replyRouteOf(context, integrationType);
+		if (!route) throw new OperationalError('Background job wake has no reply context');
 
 		// Use the stored connection so results return to the correct workspace.
 		const { ChatIntegrationService } = await import('./integrations/chat-integration.service.js');
-		const bridge = Container.get(ChatIntegrationService).getBridge(
+		const lease = await Container.get(ChatIntegrationService).leaseReplyBridge(
 			agentId,
+			projectId,
 			integrationType,
-			credentialId,
+			route.credentialId,
 		);
-		if (!bridge) {
-			throw new OperationalError('Background job wake chat connection is unavailable');
-		}
-		return { bridge, threadId: target.threadId };
+		if (!lease) throw new OperationalError('Background job wake chat connection is unavailable');
+		return { ...lease, threadId: route.threadId };
 	}
 
 	/**

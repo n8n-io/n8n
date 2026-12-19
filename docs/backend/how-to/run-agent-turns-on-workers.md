@@ -13,11 +13,12 @@ In [queue mode](../how-n8n-runs.md#workers), workers can run agent turns as well
 
 | Work | Main | Worker | Webhook process |
 |---|---|---|---|
-| Accept chat messages | yes | no | no |
-| Run agent turns and tool approvals from n8n Chat and the editor preview | only without workers | yes | no |
-| Run agent turns from apps, the Responses API, webhook channels and chat platforms | yes | no | no |
-| Run scheduled tasks, wakes and workflow tool resumes | yes | no | no |
+| Accept chat messages, app chats and webhook channel calls | yes | no | no |
+| Run agent turns from n8n Chat, the editor preview, apps, the Responses API and webhook channels | only without workers | yes | no |
+| Run agent turns from Slack, Teams, Telegram and Linear | only without workers | yes | no |
+| Run scheduled tasks, wakes, tool approvals and workflow tool resumes | only without workers | yes | no |
 | Run n8n Assistant turns, with the cloud browser | yes | no | no |
+| Run Discord and WhatsApp turns | yes | no | no |
 | Run evaluations and simulations | yes | no | no |
 
 An agent turn inside a workflow, such as a Message an Agent node, runs where the workflow execution runs.
@@ -26,7 +27,7 @@ A worker with the setting advertises that it runs agent turns once it pulls jobs
 
 The limits, the busy rejections and the metrics below apply with or without the setting.
 
-Chat platform turns stay on mains because their connections live there. The Assistant and its cloud browser only exist on mains.
+Discord and WhatsApp stay on mains because their connections live there. The Assistant and its cloud browser only exist on mains.
 
 ## Settings
 

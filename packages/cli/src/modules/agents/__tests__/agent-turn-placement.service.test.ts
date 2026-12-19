@@ -58,8 +58,13 @@ const agentWorker = { instanceType: 'worker' as const, capabilities: [AGENT_TURN
 const recent = () => new Date();
 
 /** Whether `placement` gives a claim for the message. Releases the claim at once. */
-async function mayClaim(placement: AgentTurnPlacement, kind: QueuedTurnKind, queuedAt: Date) {
-	const claim = await placement.claimQueued(kind, queuedAt);
+async function mayClaim(
+	placement: AgentTurnPlacement,
+	kind: QueuedTurnKind,
+	queuedAt: Date,
+	platform?: string,
+) {
+	const claim = await placement.claimQueued(kind, queuedAt, platform);
 	claim?.release();
 	return claim !== undefined;
 }
@@ -200,7 +205,7 @@ describe('AgentTurnPlacement', () => {
 			for (const instances of [[], [agentWorker]]) {
 				const { placement, events } = setup({ instances, mainMaxTurns: 3, localTurns: 3 });
 				expect(await mayClaim(placement, 'system', recent())).toBe(false);
-				expect(await mayClaim(placement, 'integration', recent())).toBe(false);
+				expect(await mayClaim(placement, 'integration', recent(), 'discord')).toBe(false);
 				expect(events.at(-1)).toEqual({ type: 'turn-held', reason: 'main-at-limit' });
 			}
 			const { placement } = setup({ mainMaxTurns: 3, localTurns: 3 });
@@ -241,10 +246,17 @@ describe('AgentTurnPlacement', () => {
 			expect(await mayClaim(placement, 'preview', recent())).toBe(true);
 		});
 
-		it('keeps system and chat platform turns on mains', async () => {
+		it('keeps system turns and turns of main-only platforms on mains', async () => {
 			const { placement } = setup({ instances: [agentWorker] });
 			expect(await mayClaim(placement, 'system', recent())).toBe(true);
-			expect(await mayClaim(placement, 'integration', recent())).toBe(true);
+			expect(await mayClaim(placement, 'integration', recent(), 'discord')).toBe(true);
+			expect(await mayClaim(placement, 'integration', recent(), 'whatsapp')).toBe(true);
+		});
+
+		it('leaves turns of send-only platforms to workers', async () => {
+			const { placement } = setup({ instances: [agentWorker] });
+			expect(await mayClaim(placement, 'integration', recent(), 'slack')).toBe(false);
+			expect(await mayClaim(placement, 'integration', recent(), 'telegram')).toBe(false);
 		});
 	});
 
@@ -257,6 +269,14 @@ describe('AgentTurnPlacement', () => {
 			expect(await mayClaim(placement, 'n8n_chat', recent())).toBe(true);
 			expect(await mayClaim(placement, 'system', recent())).toBe(false);
 			expect(await mayClaim(placement, 'integration', recent())).toBe(false);
+			expect(await mayClaim(placement, 'integration', recent(), 'discord')).toBe(false);
+		});
+
+		it('claims integration turns of send-only platforms', async () => {
+			const { placement } = setup({ cluster: worker });
+			for (const platform of ['slack', 'teams', 'telegram', 'linear']) {
+				expect(await mayClaim(placement, 'integration', recent(), platform)).toBe(true);
+			}
 		});
 
 		it('claims nothing with a concurrency of 0', async () => {

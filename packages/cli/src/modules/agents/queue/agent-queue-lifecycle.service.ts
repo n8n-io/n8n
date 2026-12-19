@@ -5,9 +5,14 @@ import { AgentsConfig } from '@n8n/config';
 import { HIGHEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 
+import { AgentAppTurnService } from '../agent-app-turn.service';
 import { AgentClusterService } from '../agent-cluster.service';
 import { AgentChatResumeService } from '../agent-chat-resume.service';
 import { AgentMessageQueueConsumer } from '../agent-message-queue-consumer.service';
+import { AgentTaskService } from '../agent-task.service';
+import { AgentWakeService } from '../background/agent-wake.service';
+import { AgentWorkflowToolResumeService } from '../agent-workflow-tool-resume.service';
+import { WebhookChannelService } from '../integrations/platforms/webhook/webhook-channel.service';
 import { AgentBackgroundJobService } from '../background/agent-background-job.service';
 import { AgentQueueMetrics } from './agent-queue-metrics';
 import { runAsAgentTurnJob } from './agent-turn-job-context';
@@ -43,9 +48,14 @@ export class AgentQueueLifecycle {
 		private readonly registry: InstanceRegistryProxyService,
 		private readonly agentsConfig: AgentsConfig,
 		private readonly logger: Logger,
-		// Registers the request kinds it runs when it is built, so a worker must
-		// build it before it pulls request jobs.
+		// Each of these registers the request kinds it runs when it is built, so a
+		// worker must build them before it pulls request jobs.
 		_chatResume: AgentChatResumeService,
+		_webhookChannel: WebhookChannelService,
+		_appTurns: AgentAppTurnService,
+		_workflowToolResume: AgentWorkflowToolResumeService,
+		_tasks: AgentTaskService,
+		_wakes: AgentWakeService,
 		private readonly capacity: AgentWorkerCapacity,
 		private readonly backgroundJobs: AgentBackgroundJobService,
 		private readonly metrics: AgentQueueMetrics,
