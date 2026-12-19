@@ -91,6 +91,15 @@ export const promotionResourceSchema = z
 		 * into this project on this instance, and a project promote refuses it.
 		 */
 		movedFromProject: promotionBindingProjectSchema.optional(),
+		/**
+		 * Only for workflows of another project on Promote, such as a sub-workflow that a listed
+		 * workflow calls: the team project that owns the workflow. Left out when the user cannot read
+		 * that project, or when a personal project owns the workflow.
+		 */
+		ownerProject: promotionBindingProjectSchema.optional().openapi({
+			description:
+				'Promote only. For a workflow of another project, such as a sub-workflow that a listed workflow calls: the team project that owns it. Left out when the caller cannot read that project, or when a personal project owns the workflow.',
+		}),
 		revision: revisionSchema,
 	})
 	.meta({ id: 'PromotionResource' });

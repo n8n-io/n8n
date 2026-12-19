@@ -160,6 +160,27 @@ function addWorkflowRows(
 	}
 }
 
+/**
+ * The team project that owns each workflow that the promoted workflows call or use as an error
+ * workflow, when that project is outside the Promote and the user can read it. Unlike the missing
+ * dependencies, this includes a workflow that the branch already holds, so the preview can always
+ * name the project of a workflow that the Promote does not carry.
+ */
+export function outsideWorkflowProjects(
+	facts: PromoteDependencyFacts,
+): Map<string, { id: string; name: string }> {
+	const projects = new Map<string, { id: string; name: string }>();
+	const exported = new Set((facts.manifest.workflows ?? []).map(({ id }) => id));
+	for (const { id } of facts.manifest.requirements?.workflows ?? []) {
+		if (exported.has(id)) continue;
+		const owner = facts.workflowOwners.get(id);
+		if (owner?.type !== 'team' || facts.promotedProjectIds.has(owner.id)) continue;
+		if (!facts.readableProjectIds.has(owner.id)) continue;
+		projects.set(id, { id: owner.id, name: owner.name });
+	}
+	return projects;
+}
+
 /** A variable never belongs to another project, so it gives only a warning. */
 function addVariableRows(
 	facts: PromoteDependencyFacts,

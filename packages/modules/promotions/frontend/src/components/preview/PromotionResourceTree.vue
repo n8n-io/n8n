@@ -198,7 +198,12 @@ function onToggle(resource: PromotionResource) {
 							}}</N8nText>
 						</span>
 					</span>
-					<N8nTooltip placement="right" as-child>
+					<!-- A project row of workflows that the branch already holds has nothing to lock. -->
+					<N8nTooltip
+						v-if="item.children?.some((child) => child.locked)"
+						placement="right"
+						as-child
+					>
 						<template #content>{{ projectLockedReason(item.plain) }}</template>
 						<span
 							role="img"

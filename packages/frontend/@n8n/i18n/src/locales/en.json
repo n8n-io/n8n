@@ -13816,6 +13816,8 @@
 	"promotions.preview.card.usedBy": "Used by {names}",
 	"promotions.preview.card.calledBy": "Called by {names}",
 	"promotions.preview.card.globalScope": "Global",
+	"promotions.preview.card.ownerProject": "In project {project}",
+	"promotions.preview.card.outsideWorkflow": "This workflow belongs to another project. This promotion doesn't include it.",
 	"promotions.preview.card.credential.valuesNotPromoted": "Credential values are not promoted. Enter them on the destination.",
 	"promotions.preview.card.credential.outsideAccess": "This credential is outside your access. You can apply without it.",
 	"promotions.preview.field.before": "Before",

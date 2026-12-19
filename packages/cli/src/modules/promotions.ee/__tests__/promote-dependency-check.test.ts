@@ -6,6 +6,7 @@ import type { PackageRequirements } from '@/modules/n8n-packages/spec/requiremen
 
 import {
 	checkPromoteDependencies,
+	outsideWorkflowProjects,
 	type DependencyOwner,
 	type PromoteDependencyFacts,
 } from '../promote-dependency-check';
@@ -611,5 +612,60 @@ describe('checkPromoteDependencies', () => {
 				['sub', 'sub'],
 			]);
 		});
+	});
+});
+
+describe('outsideWorkflowProjects', () => {
+	const manifest = exportOf({ workflows: [workflowRow] });
+	const facts = (over: Partial<PromoteDependencyFacts>): PromoteDependencyFacts => ({
+		manifest,
+		promotedProjectIds: new Set(['A']),
+		branchManifest: null,
+		existingCredentialIds: new Set(),
+		credentialOwners: new Map(),
+		workflowOwners: new Map([['sub', BETA_OWNER]]),
+		readableProjectIds: new Set(['B']),
+		readableCredentialIds: new Set(),
+		readableWorkflowIds: new Set(),
+		variables: [],
+		credentialNames: new Map(),
+		workflowNames: new Map(),
+		...over,
+	});
+
+	it('names the project of a workflow that the branch already holds', () => {
+		const branchManifest = manifestOf({
+			projects: [BETA],
+			workflows: [
+				{
+					id: 'sub',
+					name: 'Notify',
+					target: `${BETA.target}/workflows/notify-sub`,
+					isArchived: false,
+				},
+			],
+		});
+
+		expect(checkPromoteDependencies(facts({ branchManifest })).missingDependencies).toEqual([]);
+		expect(outsideWorkflowProjects(facts({ branchManifest }))).toEqual(
+			new Map([['sub', { id: 'B', name: 'Beta' }]]),
+		);
+	});
+
+	it.each([
+		{
+			case: 'a project that the user cannot read',
+			over: { readableProjectIds: new Set<string>() },
+		},
+		{ case: 'a personal project', over: { workflowOwners: new Map([['sub', PERSONAL_OWNER]]) } },
+		{
+			case: 'the promoted project',
+			over: {
+				workflowOwners: new Map([['sub', { id: 'A', type: 'team', name: 'Alpha' } as const]]),
+			},
+		},
+		{ case: 'no project on this instance', over: { workflowOwners: new Map() } },
+	])('names no project for $case', ({ over }) => {
+		expect(outsideWorkflowProjects(facts(over))).toEqual(new Map());
 	});
 });
