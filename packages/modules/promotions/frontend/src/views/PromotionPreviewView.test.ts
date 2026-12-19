@@ -1006,10 +1006,10 @@ describe('PromotionPreviewView', () => {
 			expected: 'This promotes the selected changes to Staging.',
 		},
 		{
-			setup: 'Generic Git creating a new branch',
+			setup: 'Generic Git with a stored review setting',
 			providerType: 'git' as const,
 			createBranchOnPromotion: true,
-			expected: 'This pushes the changes to a new branch. Merge it to get them to Staging.',
+			expected: 'This promotes the selected changes to Staging.',
 		},
 		{
 			setup: 'GitLab opening a merge request',

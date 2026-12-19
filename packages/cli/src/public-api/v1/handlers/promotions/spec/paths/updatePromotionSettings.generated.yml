@@ -45,7 +45,7 @@ requestBody:
             enum:
               - whenConfigured
               - alwaysRequired
-            description: 'Whether a promote needs a review. `whenConfigured`: each Promote environment uses its own review setting. `alwaysRequired`: every promote with a `gitlab` provider pushes a new branch and opens a merge request. A `git` provider has no reviews, so each Promote environment keeps its own setting.'
+            description: 'Whether a promote needs a review. `whenConfigured`: each Promote environment with a `gitlab` provider uses its own review setting. `alwaysRequired`: every promote with a `gitlab` provider pushes a new branch and opens a merge request. A `git` provider has no reviews, so a promote with a `git` provider always pushes to the base branch.'
           projectEnvironments:
             type: boolean
             description: Whether project environments are on for this instance.

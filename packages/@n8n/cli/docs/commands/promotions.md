@@ -262,7 +262,7 @@ n8n-cli promotion-environment create --file=promote.json
 | `direction` | `promote` or `apply`. |
 | `settings.branchName` | For `apply`: the branch to import from. |
 | `settings.baseBranchName` | For `promote`: the branch to push to. |
-| `settings.createBranchOnPromotion` | For `promote`: required. Push to a new timestamped branch instead of the base branch. When the `promotion-settings` option `--require-approval` is `alwaysRequired`, every promote pushes a new branch, and the stored value applies again when it goes back to `whenConfigured`. |
+| `settings.createBranchOnPromotion` | For `promote`: required. With a `gitlab` provider, push to a new timestamped branch instead of the base branch, and open a merge request. With a `git` provider, the value is stored but has no effect: every promote pushes to the base branch, and `create` and `update` print a warning to stderr when the value is `true`. When the `promotion-settings` option `--require-approval` is `alwaysRequired`, every promote with a `gitlab` provider pushes a new branch, and the stored value applies again when it goes back to `whenConfigured`. |
 
 ## `promotion-environment list` / `get` / `update` / `delete`
 
@@ -1300,8 +1300,10 @@ Each who-can setting takes one of these values:
 
 | Value | What a promote does |
 |-------|---------------------|
-| `whenConfigured` | Each Promote environment uses its own `createBranchOnPromotion` setting (default) |
-| `alwaysRequired` | Every promote pushes a new branch. With a `gitlab` provider, it also opens a merge request. With a `git` provider, n8n cannot see the review and cannot stop direct pushes |
+| `whenConfigured` | Each Promote environment with a `gitlab` provider uses its own `createBranchOnPromotion` setting (default) |
+| `alwaysRequired` | Every promote with a `gitlab` provider pushes a new branch and opens a merge request |
+
+A `git` provider has no reviews. A promote with a `git` provider always pushes to the base branch, with each value.
 
 A setting that you leave out keeps its value. The who-can settings change the
 project admin and project editor roles. Custom project roles keep their own
