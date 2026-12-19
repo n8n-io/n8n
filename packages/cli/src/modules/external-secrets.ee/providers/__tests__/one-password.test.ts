@@ -1,3 +1,4 @@
+import { createClient } from '@1password/sdk';
 import { Logger } from '@n8n/backend-common';
 import { mockInstance } from '@n8n/backend-test-utils';
 import get from 'lodash/get';
@@ -11,6 +12,8 @@ const mockListVaults = vi.fn();
 const mockListItems = vi.fn();
 const mockGetItemById = vi.fn();
 
+const mockGetVariables = vi.fn();
+
 vi.mock('@1password/connect', () => ({
 	OnePasswordConnect: vi.fn(() => ({
 		listVaults: mockListVaults,
@@ -18,6 +21,14 @@ vi.mock('@1password/connect', () => ({
 		getItemById: mockGetItemById,
 	})),
 }));
+
+vi.mock('@1password/sdk', () => ({
+	createClient: vi.fn(async () => ({
+		environments: { getVariables: mockGetVariables },
+	})),
+}));
+
+const ENVIRONMENT_ID = 'blgexucrwfr2dtsxe2q4uu7dp4';
 
 describe('OnePasswordProvider', () => {
 	const logger = mockInstance(Logger);
@@ -367,6 +378,183 @@ describe('OnePasswordProvider', () => {
 
 		it('should return no field names before secrets are loaded', () => {
 			expect(provider.getSecretNames()).toEqual([]);
+		});
+	});
+
+	describe('connection type', () => {
+		const visibleFields = (connectionType?: string) =>
+			provider.properties
+				.filter((property) => {
+					const show = property.displayOptions?.show?.connectionType;
+					const hide = property.displayOptions?.hide?.connectionType;
+					if (show) return show.includes(connectionType as string);
+					if (hide) return !hide.includes(connectionType as string);
+					return property.type !== 'notice';
+				})
+				.map((property) => property.name);
+
+		it('should default to Connect Server and keep it for connections saved without a type', () => {
+			const connectionType = provider.properties.find((p) => p.name === 'connectionType');
+			expect(connectionType?.default).toBe('connectServer');
+			expect(connectionType?.required).toBeFalsy();
+			expect(visibleFields(undefined)).toEqual(['connectionType', 'serverUrl', 'accessToken']);
+		});
+
+		it('should show only the Environment fields for the Environment type', () => {
+			expect(visibleFields('environment')).toEqual([
+				'connectionType',
+				'serviceAccountToken',
+				'environmentId',
+			]);
+		});
+
+		it('should use the Connect Server client when the type is missing', async () => {
+			await provider.init(
+				mock<OnePasswordContext>({
+					settings: { serverUrl: 'http://localhost:8080', accessToken: 'test-token' },
+				}),
+			);
+			mockListVaults.mockResolvedValue([]);
+
+			await provider.connect();
+
+			expect(provider.state).toBe('connected');
+			expect(mockListVaults).toHaveBeenCalled();
+			expect(createClient).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('Environment', () => {
+		const initEnvironment = async (
+			settings: Partial<OnePasswordContext['settings']> = {
+				serviceAccountToken: 'ops_test-token',
+				environmentId: ENVIRONMENT_ID,
+			},
+		) =>
+			await provider.init(
+				mock<OnePasswordContext>({ settings: { connectionType: 'environment', ...settings } }),
+			);
+
+		describe('init validation', () => {
+			it.each([
+				['the token is empty', { serviceAccountToken: '', environmentId: ENVIRONMENT_ID }],
+				['the token is whitespace', { serviceAccountToken: '   ', environmentId: ENVIRONMENT_ID }],
+				['the environment ID is empty', { serviceAccountToken: 'ops_test', environmentId: '' }],
+				[
+					'the environment ID is not a 1Password ID',
+					{ serviceAccountToken: 'ops_test', environmentId: 'Production' },
+				],
+			])('should throw UserError when %s', async (_, settings) => {
+				await expect(initEnvironment(settings)).rejects.toThrow(UserError);
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to initialize 1Password provider',
+					expect.objectContaining({ providerName: 'onePassword', operation: 'initialize' }),
+				);
+			});
+
+			it('should not require the Connect Server fields', async () => {
+				await expect(initEnvironment()).resolves.not.toThrow();
+			});
+		});
+
+		describe('connect', () => {
+			it('should create the SDK client with the service account token and read the environment', async () => {
+				await initEnvironment();
+				mockGetVariables.mockResolvedValue({ variables: [] });
+
+				await provider.connect();
+
+				expect(provider.state).toBe('connected');
+				expect(createClient).toHaveBeenCalledWith(
+					expect.objectContaining({ auth: 'ops_test-token', integrationName: 'n8n' }),
+				);
+				expect(mockGetVariables).toHaveBeenCalledWith(ENVIRONMENT_ID);
+				expect(mockListVaults).not.toHaveBeenCalled();
+			});
+
+			it('should transition to error state without logging the token when reading fails', async () => {
+				await initEnvironment();
+				mockGetVariables.mockRejectedValue(new Error('environment not found'));
+
+				await provider.connect();
+
+				expect(provider.state).toBe('error');
+				expect(logger.warn).toHaveBeenCalledWith(
+					'Failed to connect 1Password provider',
+					expect.objectContaining({
+						operation: 'connect',
+						connectionType: 'environment',
+						environmentId: ENVIRONMENT_ID,
+					}),
+				);
+				expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('ops_test-token');
+			});
+		});
+
+		describe('test', () => {
+			it('should return the error message when the environment cannot be read', async () => {
+				await initEnvironment();
+				mockGetVariables.mockResolvedValueOnce({ variables: [] });
+				await provider.connect();
+				mockGetVariables.mockRejectedValueOnce(new Error('access denied'));
+
+				await expect(provider.test()).resolves.toEqual([false, 'access denied']);
+			});
+
+			it('should return [true] when the environment can be read', async () => {
+				await initEnvironment();
+				mockGetVariables.mockResolvedValue({ variables: [] });
+				await provider.connect();
+
+				await expect(provider.test()).resolves.toEqual([true]);
+			});
+		});
+
+		describe('update', () => {
+			beforeEach(async () => {
+				await initEnvironment();
+				mockGetVariables.mockResolvedValue({ variables: [] });
+				await provider.connect();
+			});
+
+			it('should cache the secrets of the environment by name', async () => {
+				mockGetVariables.mockResolvedValue({
+					variables: [
+						{ name: 'API_KEY', value: 'secret-key', masked: true },
+						{ name: 'API_URL', value: 'https://api.example.com', masked: false },
+						{ name: '', value: 'orphan', masked: false },
+					],
+				});
+
+				await provider.update();
+
+				expect(provider.getSecret('API_KEY')).toBe('secret-key');
+				expect(provider.hasSecret('API_URL')).toBe(true);
+				expect(provider.hasSecret('MISSING')).toBe(false);
+				expect(provider.getSecretNames()).toEqual(['API_KEY', 'API_URL']);
+			});
+
+			it('should format names with dots for discovery', async () => {
+				mockGetVariables.mockResolvedValue({
+					variables: [{ name: 'app.token', value: 'value', masked: true }],
+				});
+
+				await provider.update();
+
+				expect(provider.getSecret('app.token')).toBe('value');
+				expect(provider.getSecretNames()).toEqual(["['app.token']"]);
+			});
+
+			it('should keep the previous secrets and throw when reading fails', async () => {
+				mockGetVariables.mockResolvedValueOnce({
+					variables: [{ name: 'KEY', value: 'value', masked: false }],
+				});
+				await provider.update();
+				mockGetVariables.mockRejectedValueOnce(new Error('rate limited'));
+
+				await expect(provider.update()).rejects.toThrow('rate limited');
+				expect(provider.getSecret('KEY')).toBe('value');
+			});
 		});
 	});
 });

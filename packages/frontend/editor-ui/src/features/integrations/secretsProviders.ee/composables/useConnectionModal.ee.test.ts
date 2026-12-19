@@ -206,6 +206,64 @@ describe('useConnectionModal', () => {
 		});
 	});
 
+	describe('connections saved before a new option', () => {
+		it('should allow saving an edit when an optional field with a default has no value', async () => {
+			const providerTypes = ref<SecretProviderTypeResponse[]>([
+				{
+					type: 'onePassword',
+					displayName: '1Password',
+					icon: 'one-password',
+					properties: [
+						{
+							name: 'connectionType',
+							displayName: 'Connect To',
+							type: 'options',
+							default: 'connectServer',
+							typeOptions: { segmentedControl: true },
+							options: [
+								{ name: 'Connect Server', value: 'connectServer' },
+								{ name: 'Environment', value: 'environment' },
+							],
+						},
+						{
+							name: 'serverUrl',
+							displayName: 'Connect Server URL',
+							type: 'string',
+							default: '',
+							required: true,
+							displayOptions: { hide: { connectionType: ['environment'] } },
+						},
+						{
+							name: 'serviceAccountToken',
+							displayName: 'Service Account Token',
+							type: 'string',
+							default: '',
+							required: true,
+							displayOptions: { show: { connectionType: ['environment'] } },
+						},
+					],
+				},
+			]);
+			mockConnection.getConnection.mockResolvedValue({
+				id: 'legacy-id',
+				name: 'legacyVault',
+				type: 'onePassword',
+				state: 'connected',
+				settings: { serverUrl: 'http://localhost:8080' },
+			});
+
+			const modal = useConnectionModal({
+				providerTypes,
+				existingProviderNames: ref([]),
+				providerKey: ref('legacyVault'),
+			});
+			await modal.loadConnection();
+			modal.updateSettings('serverUrl', 'http://connect.internal:8080');
+
+			expect(modal.canSave.value).toBe(true);
+		});
+	});
+
 	describe('computed properties', () => {
 		it('should detect unsaved changes', async () => {
 			const options = { ...defaultOptions, providerKey: ref('testKey') };
