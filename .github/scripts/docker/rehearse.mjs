@@ -17,30 +17,34 @@ const report = (line) => {
 	if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
 };
 
+async function importImage(container, label, arch) {
+	const dir = join(root, `rehearsal-${arch}`);
+	const digest = read(join(dir, 'metadata.json'))[label]['containerimage.digest'];
+	assert.match(digest, /^sha256:[0-9a-f]{64}$/);
+
+	await docker(
+		'run',
+		'--rm',
+		'--network',
+		`container:${container}`,
+		'-v',
+		`${dir}:/in:ro`,
+		'regclient/regctl@sha256:6e4dba784d54b82bc3556b47daac5b8af898c138e5024c628054715ccd4e2d2b',
+		'--host',
+		'reg=127.0.0.1:5000,tls=disabled',
+		'image',
+		'import',
+		`127.0.0.1:5000/rehearsal/${label}:${arch}`,
+		`/in/${label}.tar`,
+	);
+
+	return digest;
+}
+
 async function validateImage(container, registry, label) {
 	const image = `${registry}/rehearsal/${label}`;
 	const expected = {};
-	for (const arch of ['amd64', 'arm64']) {
-		const dir = join(root, `rehearsal-${arch}`);
-		const digest = read(join(dir, 'metadata.json'))[label]['containerimage.digest'];
-		assert.match(digest, /^sha256:[0-9a-f]{64}$/);
-		expected[arch] = digest;
-		await docker(
-			'run',
-			'--rm',
-			'--network',
-			`container:${container}`,
-			'-v',
-			`${dir}:/in:ro`,
-			'regclient/regctl@sha256:6e4dba784d54b82bc3556b47daac5b8af898c138e5024c628054715ccd4e2d2b',
-			'--host',
-			'reg=127.0.0.1:5000,tls=disabled',
-			'image',
-			'import',
-			`127.0.0.1:5000/rehearsal/${label}:${arch}`,
-			`/in/${label}.tar`,
-		);
-	}
+	for (const arch of ['amd64', 'arm64']) expected[arch] = await importImage(container, label, arch);
 	const sources = Object.values(expected).map((digest) => `${image}@${digest}`);
 	const target = await merge(
 		{ label, image, expected, sources, tags: [`${image}:release`] },
@@ -57,6 +61,32 @@ async function validateImage(container, registry, label) {
 	);
 	console.log(stdout);
 	report(`| ${label} | ${target.digest} | PASS | ${Math.round((Date.now() - start) / 1000)}s |`);
+}
+
+async function withRegistry(callback, keep = false) {
+	const container = await docker(
+		'run',
+		'-d',
+		'--rm',
+		'-p',
+		'127.0.0.1::5000',
+		'registry:3@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a',
+	);
+	try {
+		const registry = await docker('port', container, '5000/tcp');
+		assert.match(registry, /^127\.0\.0\.1:\d+$/);
+		for (let i = 0; i < 30; i++) {
+			const response = await fetch(`http://${registry}/v2/`, {
+				signal: AbortSignal.timeout(1000),
+			}).catch(() => null);
+			if (response?.ok) break;
+			if (i === 29) throw new Error('Local registry did not start');
+			await delay(200);
+		}
+		await callback(container, registry);
+	} finally {
+		if (!keep) await docker('stop', container);
+	}
 }
 
 async function validate() {
@@ -81,25 +111,7 @@ async function validate() {
 	report(
 		`### Release rehearsal · ${vex.statements.length} OpenVEX statements · no signing or external push\n\n| Image | Local index | SBOM | Pull + scan |\n|---|---|---|---|`,
 	);
-	const container = await docker(
-		'run',
-		'-d',
-		'--rm',
-		'-p',
-		'127.0.0.1::5000',
-		'registry:3@sha256:5899cc96578f6bebce9d7cf8a910ced5f15b42ca5914544d2552ba8e89cfb92a',
-	);
-	try {
-		const registry = await docker('port', container, '5000/tcp');
-		assert.match(registry, /^127\.0\.0\.1:\d+$/);
-		for (let i = 0; i < 30; i++) {
-			const response = await fetch(`http://${registry}/v2/`, {
-				signal: AbortSignal.timeout(1000),
-			}).catch(() => null);
-			if (response?.ok) break;
-			if (i === 29) throw new Error('Local registry did not start');
-			await delay(200);
-		}
+	await withRegistry(async (container, registry) => {
 		const results = await Promise.allSettled(
 			labels.map((label) => validateImage(container, registry, label)),
 		);
@@ -110,10 +122,8 @@ async function validate() {
 				errors.push(result.reason);
 			}
 		if (errors.length) throw new AggregateError(errors, 'Release rehearsal failed');
-	} finally {
-		await docker('stop', container);
-		report(`\nValidation time: ${Math.round((Date.now() - start) / 1000)}s`);
-	}
+	});
+	report(`\nValidation time: ${Math.round((Date.now() - start) / 1000)}s`);
 }
 
 if (process.argv[2] === 'export') {
@@ -141,4 +151,21 @@ if (process.argv[2] === 'export') {
 		{ stdio: 'inherit' },
 	);
 } else if (process.argv[2] === 'validate') await validate();
-else throw new Error('Expected export or validate');
+else if (process.argv[2] === 'smoke') {
+	const pair = { compose: ['n8n', 'runners'], 'cloud-runtime': ['n8n-pc', 'runners-distroless'] }[
+		process.env.SMOKE_PROFILE
+	];
+	assert.ok(Array.isArray(pair), 'Unknown smoke profile');
+	// Compose pulls these digests in a later step on the same ephemeral runner.
+	await withRegistry(async (container, registry) => {
+		appendFileSync(process.env.GITHUB_ENV, `SMOKE_REGISTRY=${container}\n`);
+		for (const label of pair) {
+			const digest = await importImage(container, label, 'amd64');
+			const key = label.toUpperCase().replaceAll('-', '_');
+			appendFileSync(
+				process.env.GITHUB_ENV,
+				`SMOKE_${key}_IMAGE=${registry}/rehearsal/${label}@${digest}\n`,
+			);
+		}
+	}, true);
+} else throw new Error('Expected export, validate or smoke');

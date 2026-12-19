@@ -660,8 +660,8 @@ ci-master.yml
 
 release-publish.yml
     ├──────────────────────────▶  docker-build-push.yml
-    │                                 └──────────▶  security-trivy-scan-callable.yml
-    ├──────────────────────────▶  test-release-smoke.yml
+    │                                 ├──────────▶  security-trivy-scan-callable.yml
+    │                                 └──────────▶  test-release-smoke.yml
     ├──────────────────────────▶  release-build-volumes-reusable.yml
     │                                 └──────────▶  release-build-volume-reusable.yml
     ├──────────────────────────▶  release-upload-volumes-reusable.yml
@@ -717,10 +717,9 @@ test-workflows-nightly.yml  (manual dispatch only — nightly schedule disabled,
 │  ├─ publish-to-docker-hub ────────▶ docker-build-push.yml                  │
 │  │   ├─ Build the application once on amd64                                │
 │  │   ├─ Build/push images on native amd64 + arm64 runners                  │
-│  │   └─ Merge manifests, then add release provenance                       │
-│  │       └─ Release VEX/SBOM attestations follow provenance                │
-│  ├─ test-release-smoke ───────────▶ test-release-smoke.yml                 │
-│  │   └─ Smoke-test published compose + cloud-runtime images by digest      │
+│  │   └─ Merge manifests, then run in parallel:                             │
+│  │       ├─ Provenance, SBOM generation and security scans                 │
+│  │       └─ Compose and cloud-runtime smoke tests by digest                │
 │  ├─ create-github-release                                                  │
 │  ├─ create-sentry-release (sourcemaps)                                     │
 │  ├─ generate-sbom ────────────────▶ sbom-generation-callable.yml           │
@@ -1064,8 +1063,9 @@ It checks all source components for valid SPDX licenses or permitted license ref
 
 The two builders upload OCI archives for one day. One validation runner imports them into a temporary
 loopback registry, verifies each index, and runs six SBOM and license checks in parallel on the host architecture.
+At the same time, the Compose and Cloud runtime smoke jobs pull the amd64 images by digest from a local registry on each runner.
 The summary shows build times, local index digests, and scan results. The policy tests simulate verification failures.
-This run does not test GitHub OIDC or registry permissions. To retry a failed export, rerun all jobs so that the build context uses the same run attempt.
+Only smoke jobs can request OIDC tokens for Currents. This run does not test release signing or registry writes. To retry a failed export, rerun all jobs so that the build context uses the same run attempt.
 
 ### Docker Scripts
 

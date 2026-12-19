@@ -164,9 +164,15 @@ describe('Protected Docker release', () => {
 		assert.equal(job.with.sha, '${{ needs.determine-build-context.outputs.source_sha }}');
 		assert.deepEqual(job.permissions, { contents: 'read' });
 	});
-	it('keeps rehearsal on read-only jobs even when manual push defaults to true', () => {
+	it('keeps rehearsal registry access read-only even when manual push defaults to true', () => {
 		assert.equal(jobs['build-and-push-docker'].if, '${{ !inputs.rehearsal }}');
-		assert.deepEqual(jobs.rehearse.permissions, { contents: 'read' });
+		assert.deepEqual(jobs.rehearse.permissions, {
+			contents: 'read',
+			packages: 'read',
+			'id-token': 'write',
+		});
+		for (const job of [rehearsal.export, rehearsal.validate])
+			assert.equal(job.permissions?.['id-token'], undefined);
 		assert.equal(jobs.rehearse.secrets, undefined);
 		const context = jobs['determine-build-context'].steps.find((step) => step.id === 'context');
 		const output = mkdtempSync(join(tmpdir(), 'release-plan-'));
@@ -243,6 +249,21 @@ describe('Protected Docker release', () => {
 	const rehearsal = parse(
 		readFileSync(join(import.meta.dirname, '../../workflows/docker-rehearse.yml'), 'utf8'),
 	).jobs;
+	it('starts smoke tests without waiting for evidence and never uses nightly images in rehearsal', () => {
+		const release = jobs['test-release-smoke'];
+		assert.equal(release?.needs, 'create_multi_arch_manifest');
+		assert.equal(release.if, 'inputs.create_attestations');
+		for (const name of ['n8n', 'n8n_pc', 'runners', 'runners_distroless']) {
+			assert.ok(
+				release.with[`${name}_image`].includes(
+					`needs.create_multi_arch_manifest.outputs.${name}_digest`,
+				),
+			);
+		}
+		assert.equal(rehearsal.smoke.needs, 'export');
+		assert.equal(rehearsal.smoke.uses, release.uses);
+		assert.equal(rehearsal.smoke.with.rehearsal, true);
+	});
 	for (const job of [jobs.create_multi_arch_manifest, rehearsal.validate]) {
 		it(`installs Buildx with imagetools metadata support before ${job.name ?? 'validation'}`, () => {
 			const merge = job.steps.findIndex((s) =>
