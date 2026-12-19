@@ -3047,7 +3047,7 @@ it('reserves selected plan jobs and releases tasks after they resume', async () 
 });
 
 describe('approval receipt retention', () => {
-	it.each(['not-found', 'expired', 'pending', 'consumed'] as const)(
+	it.each(['not-found', 'expired', 'pending', 'consumed', 'running'] as const)(
 		'releases a receipt only after checkpoint consumption: %s',
 		async (state) => {
 			const { service, jobRepository, checkpointStorage } = setup();
@@ -3063,7 +3063,7 @@ describe('approval receipt retention', () => {
 					: ({
 							status: 'active',
 							checkpoint: {
-								status: 'suspended',
+								status: state === 'running' ? 'running' : 'suspended',
 								pendingToolCalls:
 									state === 'pending'
 										? {
@@ -3077,7 +3077,9 @@ describe('approval receipt retention', () => {
 						} as never),
 			);
 			await service.consumeSettledApprovals('run-1', 'agent-1');
-			if (state !== 'not-found') {
+			// A running step checkpoint means the suspension is not saved yet: the
+			// job list is not even read, same as a missing checkpoint.
+			if (state !== 'not-found' && state !== 'running') {
 				expect(jobRepository.findUnconsumedSettledApprovals).toHaveBeenCalledWith(
 					{ runId: 'run-1', agentId: 'agent-1' },
 					{},

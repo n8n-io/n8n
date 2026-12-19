@@ -13,6 +13,34 @@ function makeToolResultChunk(toolName: string, output: unknown, toolCallId = 'tc
 }
 
 describe('ExecutionRecorder', () => {
+	it('closes an open tool call from before a restart', () => {
+		const recorder = new ExecutionRecorder(undefined, undefined, undefined, new Date(1_000), [
+			{
+				type: 'tool-call',
+				kind: 'tool',
+				name: 'Search',
+				toolCallId: 'tc-1',
+				input: { q: 'a' },
+				output: null,
+				startTime: 1,
+				endTime: 0,
+				success: false,
+			},
+			{ type: 'text', content: 'Before', timestamp: 2 },
+		]);
+
+		const timeline = recorder.getMessageRecord().timeline;
+		expect(timeline[0]).toMatchObject({
+			type: 'tool-call',
+			toolCallId: 'tc-1',
+			success: false,
+			output: 'n8n restarted before this step finished.',
+		});
+		expect(timeline[0]).toMatchObject({ endTime: expect.any(Number) });
+		expect((timeline[0] as { endTime: number }).endTime).toBeGreaterThan(0);
+		expect(timeline[1]).toEqual({ type: 'text', content: 'Before', timestamp: 2 });
+	});
+
 	it.each([true, false])(
 		'records an immediate approval decision of %s without suspending',
 		(approved) => {

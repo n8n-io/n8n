@@ -175,7 +175,13 @@ describe('Agent executions that a restart interrupted', () => {
 
 			await Container.get(AgentInterruptedExecutionSweeper).sweep();
 
-			expect(await statusOf(run.executionId)).toBe('interrupted');
+			await vi.waitFor(async () => {
+				const execution = await executions.findOneByOrFail({ id: run.executionId });
+				expect(execution.status).toBe('interrupted');
+				expect(execution.error).toBe(
+					'Agent execution stopped because n8n restarted, for example after a crash or an update.',
+				);
+			});
 		});
 
 		it.each(['preview', 'system'] as const)(
@@ -243,7 +249,10 @@ describe('Agent executions that a restart interrupted', () => {
 			await Container.get(AgentInterruptedExecutionSweeper).sweep();
 
 			expect(await statusOf(missedTwo.executionId)).toBe('running');
-			expect(await statusOf(missedMore.executionId)).toBe('interrupted');
+			await vi.waitFor(async () => {
+				expect(await statusOf(missedMore.executionId)).toBe('interrupted');
+			});
+			expect(await statusOf(missedTwo.executionId)).toBe('running');
 		});
 	});
 });

@@ -1,7 +1,7 @@
 import type { AgentExecutionStatus } from '@n8n/api-types';
 import { BaseRepository, TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, In, IsNull, Not } from '@n8n/typeorm';
+import { DataSource, In, IsNull, LessThanOrEqual, Not } from '@n8n/typeorm';
 import type { QueryDeepPartialEntity } from '@n8n/typeorm/query-builder/QueryPartialEntity';
 import { jsonParse } from 'n8n-workflow';
 
@@ -254,6 +254,15 @@ export class AgentExecutionRepository extends BaseRepository<AgentExecution> {
 	async touchRunning(executionId: string): Promise<boolean> {
 		const result = await this.update(
 			{ id: executionId, status: 'running' },
+			{ updatedAt: new Date() },
+		);
+		return result.affected === 1;
+	}
+
+	/** One main claims a dead run. A newer heartbeat or a finished row loses. */
+	async claimStaleRunning(executionId: string, staleBefore: Date): Promise<boolean> {
+		const result = await this.update(
+			{ id: executionId, status: 'running', updatedAt: LessThanOrEqual(staleBefore) },
 			{ updatedAt: new Date() },
 		);
 		return result.affected === 1;

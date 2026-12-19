@@ -16,7 +16,7 @@ import type {
 	AgentBudgetNotice,
 	AgentGuardrailReviewNotice,
 } from '@n8n/api-types';
-import { N8N_CHAT_INTEGRATION_TYPE } from '@n8n/api-types';
+import { N8N_CHAT_INTEGRATION_TYPE, WEBHOOK_INTEGRATION_TYPE } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { AiConfig } from '@n8n/config';
 import {
@@ -38,6 +38,7 @@ import {
 	type AgentReviewRequester,
 } from './approval/review-requester';
 import { AgentExecutionService, type StartExecutionParams } from './agent-execution.service';
+import type { RunningAgentExecution } from './repositories/agent-execution.repository';
 import type { ModelOverride } from './agent-context.contracts';
 import {
 	AgentChatExecutionService,
@@ -456,6 +457,9 @@ interface ResumeSandboxRule {
 	 */
 	owner?: { principalHash: AgentSandboxPrincipalHash | undefined };
 }
+
+const RESTART_CONTEXT_NOTE =
+	'n8n restarted while a step was still running, for example after a crash or an update. That step may not have finished. Check its result before you try it again.';
 
 @Service()
 export class AgentExecutionOrchestratorService {
@@ -1692,6 +1696,214 @@ export class AgentExecutionOrchestratorService {
 				: {}),
 			prepare: async () => await this.prepareChatTurn(config),
 		});
+	}
+
+	/**
+	 * Continue one claimed run from its last finished step. A run that cannot
+	 * continue is marked interrupted.
+	 */
+	async resumeInterruptedExecution(execution: RunningAgentExecution): Promise<void> {
+		let runtime: AgentRuntime | undefined;
+		try {
+			const full = await this.agentExecutionService.findExecutionById(execution.id);
+			const thread = full ? await this.agentExecutionService.findThreadById(full.threadId) : null;
+			const checkpoint =
+				full && thread
+					? await this.n8nCheckpointStorage.findRunningStepForExecution(
+							thread.agentId,
+							thread.id,
+							full.id,
+						)
+					: undefined;
+			const resourceId = checkpoint?.state.persistence?.resourceId;
+			const owner = thread?.ownerId
+				? await this.userRepository.findByIdWithRole(thread.ownerId)
+				: undefined;
+			if (
+				!full ||
+				!thread ||
+				full.parentExecutionId ||
+				thread.testChat ||
+				!checkpoint ||
+				!resourceId ||
+				(thread.ownerId && !owner)
+			) {
+				await this.abandonClaimedExecution(execution);
+				return;
+			}
+
+			const draft = full.source === 'chat' || full.source === 'preview';
+			const chatSurface =
+				thread.accessScope === 'user'
+					? draft
+						? ('preview' as const)
+						: full.source === N8N_CHAT_PRODUCTION_SOURCE
+							? ('n8n-chat' as const)
+							: undefined
+					: undefined;
+			// The sandbox scope of the crashed run rides on its step checkpoint.
+			// A sandbox-enabled instance cannot rebuild the runtime without it.
+			const sandboxScope = decodeAgentSandboxHostMetadata(
+				checkpoint.state.persistence?.hostMetadata,
+			);
+			if (
+				this.agentSandboxRuntimeService.isEnabled() &&
+				(!sandboxScope ||
+					sandboxScope.projectId !== thread.projectId ||
+					!sandboxScope.principalHash)
+			) {
+				this.logger.warn('Cannot resume an interrupted agent execution without its sandbox scope', {
+					executionId: execution.id,
+					threadId: execution.threadId,
+				});
+				await this.abandonClaimedExecution(execution);
+				return;
+			}
+			runtime = await this.runtimeCacheService.getRuntime({
+				agentId: thread.agentId,
+				projectId: thread.projectId,
+				usePublishedVersion: !draft,
+				previewChat: draft,
+				integrationType:
+					draft || full.source === N8N_CHAT_PRODUCTION_SOURCE
+						? N8N_CHAT_INTEGRATION_TYPE
+						: (full.source ?? undefined),
+				// Published runs keep the project-scoped runtime. Only draft runs
+				// are scoped to the thread owner.
+				user: draft ? (owner ?? undefined) : undefined,
+				attributionUserId: owner?.id,
+				...(sandboxScope?.principalHash
+					? { sandboxPrincipalHash: sandboxScope.principalHash }
+					: {}),
+				// Synchronous channels cannot receive a background job wake, so
+				// their runs schedule no background tasks. Matches the normal
+				// start paths of the Public API, the webhook channel, and tasks.
+				allowBackgroundTasks:
+					thread.taskId === null &&
+					full.source !== PUBLIC_API_SOURCE &&
+					full.source !== WEBHOOK_INTEGRATION_TYPE,
+			});
+			const timeline =
+				full.timeline ??
+				(await this.agentExecutionService.findExecutionTimeline(
+					thread.agentId,
+					thread.id,
+					full.id,
+				)) ??
+				[];
+			const recording: StartExecutionParams = {
+				projectId: thread.projectId,
+				agentId: thread.agentId,
+				agentName: thread.agentName,
+				threadId: thread.id,
+				resourceId,
+				userMessage: full.userMessage,
+				author: full.author ?? undefined,
+				attachments: full.attachments ?? undefined,
+				source: full.source ?? undefined,
+				access: { ownerId: thread.ownerId, accessScope: thread.accessScope },
+				sessionMode: 'existing',
+			};
+			// A recovered turn runs under the same guardrails, budget, and
+			// telemetry as the turn the process started. The SDK restores none
+			// of them from the checkpoint.
+			const budgetInput = {
+				budget: runtime.budget,
+				sessionId: thread.id,
+				agentId: thread.agentId,
+				...(runtime.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			};
+			const tracing = await this.agentRunTracingService.build({
+				agentId: thread.agentId,
+				projectId: thread.projectId,
+				threadId: thread.id,
+				userId: owner?.id,
+				source: full.source ?? 'unknown',
+				modelId: modelIdFromSnapshot(runtime.agent.snapshot.model),
+			});
+			const crashResumeOptions = withToolGuardrails(
+				withBudgetGuardrail(
+					{
+						stepCheckpoints: true,
+						executionCounter: createAgentExecutionCounter(this.agentUsageTelemetry, {
+							agentId: thread.agentId,
+							userId: owner?.id,
+							runType: draft ? 'test' : 'production',
+							source: full.source ?? undefined,
+						}),
+						...modelStreamStallOptions(this.aiConfig),
+						...(tracing ? { telemetry: tracing } : {}),
+					},
+					budgetInput,
+				),
+				{
+					toolGuardrails: runtime.toolGuardrails,
+					modelGuardrails: runtime.modelGuardrails,
+					toolRegistry: runtime.toolRegistry,
+					guardrailModel: runtime.guardrailModel,
+					guardrailModelId: runtime.guardrailModelId,
+					budget: budgetChargeOptions(budgetInput),
+					guardrailWorkflowContext: runtime.guardrailWorkflowContext,
+					guardrailApproval: runtime.guardrailApproval,
+				},
+			);
+			try {
+				// The session record keeps the continued text. This sweep has no open client.
+				for await (const chunk of this.turnExecutionService.execute({
+					agentInstance: runtime.agent,
+					agentAccount: runtime.agentAccount,
+					toolRegistry: runtime.toolRegistry,
+					mcpServerAttributions: runtime.mcpServerAttributions,
+					context: recording,
+					chatSurface,
+					admittedExecution: {
+						executionId: full.id,
+						startedAt: full.startedAt ?? new Date(),
+						inputMessageIds: full.inputMessageIds ?? [],
+					},
+					seedTimeline: timeline,
+					prepare: async () => ({
+						type: 'crash-resume',
+						runId: checkpoint.runId,
+						contextNotes: [RESTART_CONTEXT_NOTE],
+						options: crashResumeOptions,
+						recording,
+					}),
+				})) {
+					void chunk;
+				}
+			} catch (error) {
+				this.logger.error('Failed to resume an interrupted agent execution', {
+					executionId: execution.id,
+					threadId: execution.threadId,
+					error,
+				});
+			}
+			const current = await this.agentExecutionService.findExecutionById(execution.id);
+			if (current?.status === 'running') await this.abandonClaimedExecution(execution);
+		} catch (error) {
+			this.logger.error('Failed to resume an interrupted agent execution', {
+				executionId: execution.id,
+				threadId: execution.threadId,
+				error,
+			});
+			await this.abandonClaimedExecution(execution);
+		} finally {
+			if (runtime) this.runtimeCacheService.releaseRuntimeLease(runtime.agent);
+		}
+	}
+
+	/** Mark a claimed run interrupted. A row that already finished stays as it is. */
+	async abandonClaimedExecution(execution: RunningAgentExecution): Promise<void> {
+		const current = await this.agentExecutionService.findExecutionById(execution.id);
+		if (current?.status !== 'running') return;
+		this.agentExecutionService.detachExecution(execution.id);
+		if (await this.agentExecutionService.finalizeInterruptedExecution(execution)) {
+			this.logger.info('Marked abandoned agent execution as interrupted', {
+				executionId: execution.id,
+				threadId: execution.threadId,
+			});
+		}
 	}
 
 	private async *withRuntimeLease(
