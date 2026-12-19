@@ -266,7 +266,7 @@ export class ExecutionLimitsPublicController {
 	@GlobalScope('executionLimit:read')
 	@ApiSummary('Preview: Retrieve the execution limit policy of a scope')
 	@ApiDescription(
-		`${PREVIEW}Returns the named policy of the scope in \`policy\`, with its \`id\`, \`name\`, \`periodUnit\`, and \`maxExecutions\`. When the scope has no policy, \`policy\` is \`null\`. Supported scopes are \`newProjects\` and \`personalProjects\`. Another scope returns 400.`,
+		`${PREVIEW}Returns the named policy of the scope in \`policy\`, with its \`id\`, \`name\`, \`description\`, \`periodUnit\`, and \`maxExecutions\`. When the scope has no policy, \`policy\` is \`null\`. Supported scopes are \`newProjects\` and \`personalProjects\`. Another scope returns 400.`,
 	)
 	@ApiTags(tags)
 	@ApiResponse(200, ExecutionLimitScopePolicyDto)

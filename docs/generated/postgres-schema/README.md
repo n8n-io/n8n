@@ -93,7 +93,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.execution_ledger_parked](public.execution_ledger_parked.md) | 20 |  | BASE TABLE |
 | [public.execution_limit_audit](public.execution_limit_audit.md) | 10 |  | BASE TABLE |
 | [public.execution_limit_instance_usage](public.execution_limit_instance_usage.md) | 5 |  | BASE TABLE |
-| [public.execution_limit_policy](public.execution_limit_policy.md) | 6 |  | BASE TABLE |
+| [public.execution_limit_policy](public.execution_limit_policy.md) | 7 |  | BASE TABLE |
 | [public.execution_limit_policy_assignment](public.execution_limit_policy_assignment.md) | 3 |  | BASE TABLE |
 | [public.execution_limit_policy_scope_assignment](public.execution_limit_policy_scope_assignment.md) | 3 |  | BASE TABLE |
 | [public.execution_limit_usage](public.execution_limit_usage.md) | 6 |  | BASE TABLE |
@@ -1544,6 +1544,7 @@ erDiagram
 }
 "public.execution_limit_policy" {
   timestamp_3__with_time_zone createdAt
+  varchar_255_ description
   uuid id
   integer maxExecutions
   varchar_128_ name

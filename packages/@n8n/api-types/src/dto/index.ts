@@ -1057,6 +1057,7 @@ export {
 	AssignExecutionLimitPolicyProjectsDto,
 	CreateExecutionLimitPolicyDto,
 	DuplicateExecutionLimitPolicyDto,
+	EXECUTION_LIMIT_POLICY_DESCRIPTION_MAX_LENGTH,
 	ExecutionLimitPolicyDto,
 	ExecutionLimitPolicyListDto,
 	ExecutionLimitPolicyPageQueryDto,
