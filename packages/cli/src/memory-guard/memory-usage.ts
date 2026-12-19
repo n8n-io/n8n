@@ -1,6 +1,8 @@
 import { totalmem } from 'node:os';
 import { getHeapSpaceStatistics, getHeapStatistics } from 'node:v8';
 
+export type MemorySource = 'heap' | 'rss';
+
 export interface MemoryUsage {
 	/** The higher of the two ratios: RSS to the container limit, and old generation to its limit. */
 	utilization: number;
@@ -8,6 +10,12 @@ export interface MemoryUsage {
 	usedBytes: number;
 	/** Limit in bytes for the ratio that sets the utilization. */
 	limitBytes: number;
+	/** Which metric sets the utilization. */
+	source: MemorySource;
+	/** Old generation bytes in use. */
+	heapUsedBytes: number;
+	/** Resident set size in bytes, when a container limit is set. */
+	rssBytes?: number;
 }
 
 const MB = 1024 * 1024;
@@ -78,14 +86,25 @@ export function readMemoryUsage(
 		utilization: oldGenerationUsed / oldGenerationLimit,
 		usedBytes: oldGenerationUsed,
 		limitBytes: oldGenerationLimit,
+		source: 'heap',
+		heapUsedBytes: oldGenerationUsed,
 	};
 	if (containerLimit === undefined) return heapUsage;
 
 	const rss = process.memoryUsage.rss();
+	heapUsage.rssBytes = rss;
 	const containerUsage: MemoryUsage = {
 		utilization: rss / containerLimit,
 		usedBytes: rss,
 		limitBytes: containerLimit,
+		source: 'rss',
+		heapUsedBytes: oldGenerationUsed,
+		rssBytes: rss,
 	};
 	return containerUsage.utilization >= heapUsage.utilization ? containerUsage : heapUsage;
+}
+
+/** Bytes in use for `source` in `usage`, so two samples can be compared on the same metric. */
+export function usedBytesForSource(usage: MemoryUsage, source: MemorySource): number {
+	return source === 'rss' ? (usage.rssBytes ?? usage.usedBytes) : usage.heapUsedBytes;
 }

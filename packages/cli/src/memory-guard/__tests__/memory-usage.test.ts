@@ -1,7 +1,12 @@
 import { totalmem } from 'node:os';
 import * as v8 from 'node:v8';
 
-import { getContainerLimit, getOldGenerationLimit, readMemoryUsage } from '../memory-usage';
+import {
+	getContainerLimit,
+	getOldGenerationLimit,
+	readMemoryUsage,
+	usedBytesForSource,
+} from '../memory-usage';
 
 vi.mock('node:os', async (importOriginal) => ({
 	...(await importOriginal<typeof import('node:os')>()),
@@ -122,6 +127,8 @@ describe('memory usage', () => {
 				utilization: 0.3,
 				usedBytes: 300,
 				limitBytes: 1_000,
+				source: 'heap',
+				heapUsedBytes: 300,
 			});
 		});
 
@@ -132,13 +139,47 @@ describe('memory usage', () => {
 				utilization: 0.8,
 				usedBytes: 800,
 				limitBytes: 1_000,
+				source: 'rss',
+				heapUsedBytes: 300,
+				rssBytes: 800,
 			});
 		});
 
 		it('should use the old generation when its ratio is higher', () => {
 			vi.spyOn(process.memoryUsage, 'rss').mockReturnValue(1_000);
 
-			expect(readMemoryUsage(10_000, 1_000).usedBytes).toBe(300);
+			expect(readMemoryUsage(10_000, 1_000)).toEqual({
+				utilization: 0.3,
+				usedBytes: 300,
+				limitBytes: 1_000,
+				source: 'heap',
+				heapUsedBytes: 300,
+				rssBytes: 1_000,
+			});
+		});
+	});
+
+	describe('usedBytesForSource', () => {
+		it('should return the bytes for the requested metric even when the other metric is dominant', () => {
+			const heapDominant = {
+				utilization: 0.95,
+				usedBytes: 950,
+				limitBytes: 1_000,
+				source: 'heap' as const,
+				heapUsedBytes: 950,
+				rssBytes: 1_290,
+			};
+			const rssDominant = {
+				utilization: 0.86,
+				usedBytes: 1_290,
+				limitBytes: 1_500,
+				source: 'rss' as const,
+				heapUsedBytes: 700,
+				rssBytes: 1_290,
+			};
+
+			expect(usedBytesForSource(rssDominant, 'heap')).toBe(700);
+			expect(usedBytesForSource(heapDominant, 'rss')).toBe(1_290);
 		});
 	});
 });
