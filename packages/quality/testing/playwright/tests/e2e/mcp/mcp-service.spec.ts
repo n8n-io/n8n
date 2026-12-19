@@ -33,15 +33,15 @@ test.describe(
 			test('should issue a key only on request and redact later reads', async ({ api }) => {
 				// Accepting the invitation signs in a user who has never requested a key.
 				const member = await api.users.create();
-				const before = await api.request.get('/rest/mcp/api-key');
+				const before = await api.getMcpApiKeyRaw();
 				expect(before.status()).toBe(404);
 
-				const issued = await api.request.post('/rest/mcp/api-key/rotate');
+				const issued = await api.rotateMcpApiKeyRaw();
 				expect(issued.ok()).toBe(true);
 				expect(issued.headers()['cache-control']).toContain('no-store');
 				const { data } = await issued.json();
 				expect(data.userId).toBe(member.id);
-				const after = await api.request.get('/rest/mcp/api-key');
+				const after = await api.getMcpApiKeyRaw();
 				expect(after.ok()).toBe(true);
 				const { data: stored } = await after.json();
 				expect(stored.id).toBe(data.id);
@@ -73,7 +73,7 @@ test.describe(
 					expect(response.status()).toBe(404);
 					expect(response.headers()['www-authenticate']).toBeUndefined();
 					expect(await response.text()).toBe('');
-					const rotation = await api.request.post('/rest/mcp/api-key/rotate');
+					const rotation = await api.rotateMcpApiKeyRaw();
 					expect(rotation.status()).toBe(403);
 				} finally {
 					await api.setMcpAccess(true);

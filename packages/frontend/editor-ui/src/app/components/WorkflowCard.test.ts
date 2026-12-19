@@ -22,7 +22,6 @@ import { useWorkflowActivate } from '@/app/composables/useWorkflowActivate';
 import { createTestingPinia } from '@pinia/testing';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUsersStore } from '@n8n/stores/users.store';
-import { useUIStore } from '@/app/stores/ui.store';
 // Experiment cleanup: remove with openWorkflowInAssistant.
 import { useOpenWorkflowInAssistantStore } from '@/experiments/openWorkflowInAssistant/stores/openWorkflowInAssistant.store';
 import { INSTANCE_AI_NEW_VIEW } from '@/features/ai/instanceAi/constants';
@@ -140,7 +139,6 @@ describe('WorkflowCard', () => {
 	let workflowsStore: MockedStore<typeof useWorkflowsStore>;
 	let workflowsListStore: MockedStore<typeof useWorkflowsListStore>;
 	let usersStore: MockedStore<typeof useUsersStore>;
-	let uiStore: MockedStore<typeof useUIStore>;
 	let message: ReturnType<typeof useMessage>;
 	let toast: ReturnType<typeof useToast>;
 
@@ -151,7 +149,6 @@ describe('WorkflowCard', () => {
 		workflowsStore = mockedStore(useWorkflowsStore);
 		workflowsListStore = mockedStore(useWorkflowsListStore);
 		usersStore = mockedStore(useUsersStore);
-		uiStore = mockedStore(useUIStore);
 		message = useMessage();
 		toast = useToast();
 

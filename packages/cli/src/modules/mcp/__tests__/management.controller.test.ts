@@ -1,5 +1,5 @@
 import type { AuthenticatedRequest } from '@n8n/db';
-import { ControllerRegistryMetadata } from '@n8n/decorators';
+import { type Controller, ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
 import type { Response } from 'express';
@@ -14,7 +14,7 @@ vi.mock('../mcp-api-key.service', () => ({ McpServerApiKeyService: class {} }));
 describe('McpManagementController', () => {
 	it('requires global permissions for each management route', () => {
 		const { routes } = Container.get(ControllerRegistryMetadata).getControllerMetadata(
-			McpManagementController as never,
+			McpManagementController as Controller,
 		);
 		expect(
 			Object.fromEntries(Array.from(routes, ([name, route]) => [name, route.accessScope])),

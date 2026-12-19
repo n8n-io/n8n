@@ -20,7 +20,7 @@ export function workspaceDistExternals(): Plugin {
 	const projectDir = process.cwd();
 	const req = createRequire(path.join(projectDir, 'index.js'));
 
-	const EXCLUDE = new Set(['@n8n/backend-test-utils', '@n8n/mcp-apps/server']);
+	const EXCLUDE = new Set(['@n8n/backend-test-utils']);
 	const N8N_PREFIXES = ['n8n-workflow', 'n8n-core', 'n8n-nodes-base', 'n8n-editor-ui'];
 
 	const isWorkspacePkg = (source: string) => {

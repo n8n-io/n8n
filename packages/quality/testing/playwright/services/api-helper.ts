@@ -8,7 +8,7 @@ import type {
 	InstanceAiApprovalMode,
 	InstanceAiThreadInfo,
 } from '@n8n/api-types';
-import { request, type APIRequestContext, type Page } from '@playwright/test';
+import { request, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 import type { IWorkflowSettings } from 'n8n-workflow';
 
 import type { UserCredentials } from '../config/test-users';
@@ -741,6 +741,14 @@ export class ApiHelpers {
 
 	// ===== MCP API KEY METHODS =====
 
+	async getMcpApiKeyRaw(): Promise<APIResponse> {
+		return await this.request.get('/rest/mcp/api-key');
+	}
+
+	async rotateMcpApiKeyRaw(): Promise<APIResponse> {
+		return await this.request.post('/rest/mcp/api-key/rotate');
+	}
+
 	/**
 	 * Rotate the MCP API key for the authenticated user.
 	 * Creates a new API key and invalidates the old one.
@@ -748,7 +756,7 @@ export class ApiHelpers {
 	 * @returns The new MCP API key data
 	 */
 	async rotateMcpApiKey(): Promise<{ id: string; apiKey: string; userId: string }> {
-		const response = await this.request.post('/rest/mcp/api-key/rotate');
+		const response = await this.rotateMcpApiKeyRaw();
 
 		if (!response.ok()) {
 			throw new TestError(
