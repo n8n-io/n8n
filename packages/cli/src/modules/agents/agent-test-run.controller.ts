@@ -76,6 +76,7 @@ export class AgentTestRunController {
 		await this.flagGate.assertEnabled(req.user);
 		// A world belongs to the chat of the run. No run uses a thread that the server could guess.
 		const chat = { userId: req.user.id, projectId, agentId, testChatId: payload.sessionId };
+		await this.simulationSessions.clearSavedWorld(chat);
 		this.simulationSessions.resetForTestChat(chat);
 		// Any main can run the chat's next turn, so each one drops its world. A no-op outside queue mode.
 		try {

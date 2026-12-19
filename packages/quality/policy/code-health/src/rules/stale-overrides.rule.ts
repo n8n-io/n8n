@@ -52,7 +52,7 @@ export class StaleOverridesRule extends BaseRule<CodeHealthContext> {
 		const violations: Violation[] = [];
 
 		for (const ov of overrides) {
-			if (isCatalogTarget(ov.targetVersion)) continue;
+			if (ov.targetVersion === '-' || isCatalogTarget(ov.targetVersion)) continue;
 			if (isEmptyPackageTarget(ov.targetVersion)) continue;
 
 			const match = findInCatalog(catalogData, ov.packageName);
@@ -96,6 +96,9 @@ export class StaleOverridesRule extends BaseRule<CodeHealthContext> {
 				continue;
 			}
 
+			// A removal override keeps the child out of the lockfile by design.
+			if (ov.targetVersion === '-') continue;
+
 			if (!lockData.resolvedVersions.has(ov.packageName)) {
 				violations.push(
 					this.createViolation(
@@ -123,7 +126,7 @@ export class StaleOverridesRule extends BaseRule<CodeHealthContext> {
 		const violations: Violation[] = [];
 
 		for (const ov of overrides) {
-			if (isCatalogTarget(ov.targetVersion)) continue;
+			if (ov.targetVersion === '-' || isCatalogTarget(ov.targetVersion)) continue;
 			if (isEmptyPackageTarget(ov.targetVersion)) continue;
 			if (ov.parent) continue;
 			if (ov.versionSelector) continue;

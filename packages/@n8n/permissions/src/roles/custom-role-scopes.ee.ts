@@ -120,7 +120,11 @@ export const GLOBAL_CUSTOM_ROLE_SCOPE_GROUPS = {
 			'credentialResolver:create',
 			'credentialResolver:update',
 			'credentialResolver:delete',
-			'sourceControl:manage', // Environments (Source Control)
+			'sourceControl:manage', // Environments (classic and v2)
+			'promotions:readProviders', // Environments v2
+			'promotions:readEnvironments',
+			'promotions:manageProviders',
+			'promotions:manageEnvironments',
 			'externalSecretsProvider:list', // External Secrets
 			'externalSecretsProvider:update',
 			'saml:manage', // Single Sign-On

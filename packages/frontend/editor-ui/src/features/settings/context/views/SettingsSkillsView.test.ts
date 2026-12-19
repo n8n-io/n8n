@@ -189,9 +189,20 @@ function setPermissions({
 	projectsStore.getMyProjects.mockResolvedValue(undefined);
 }
 
+function setMcpSettings(mcpAccessEnabled: boolean, skillsEnabled: boolean) {
+	mockedStore(useSettingsStore).moduleSettings.mcp = {
+		mcpAccessEnabled,
+		skillsEnabled,
+		mcpManagedByEnv: false,
+		autoExposeNewWorkflows: false,
+		preferencesEnabled: false,
+	};
+}
+
 describe('SettingsSkillsView', () => {
 	beforeEach(() => {
 		createTestingPinia();
+		setMcpSettings(true, true);
 		localStorage.clear();
 		skillsStore = mockedStore(useSkillsStore);
 		skillsStore.loading = false;
@@ -1961,6 +1972,20 @@ describe('SettingsSkillsView', () => {
 			await new Promise(process.nextTick);
 		}
 
+		it.each([
+			{ access: true, skills: false },
+			{ access: false, skills: true },
+		])(
+			'hides the MCP toggle with access=$access and skills=$skills',
+			async ({ access, skills }) => {
+				setMcpSettings(access, skills);
+				mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
+				await openSkill(detail({ availableToMCP: true }));
+
+				expect(lastModalData().availableToMCP).toBeUndefined();
+			},
+		);
+
 		it('hides the toggle while the MCP skills extension is off', async () => {
 			await openSkill(detail({ availableToMCP: true }));
 
@@ -3492,18 +3517,34 @@ describe('SettingsSkillsView', () => {
 					expect.anything(),
 				);
 				expect(skillsStore.stopSyncingSkill).toHaveBeenCalledWith('s1');
+				expect(skillsStore.fetchSources).not.toHaveBeenCalled();
 				expect(showMessageMock).toHaveBeenCalledWith({
 					title: 'research-search stopped syncing',
 					type: 'success',
 				});
 			});
 
-			it('locks the scope of a synced skill to its source', async () => {
+			it('locks the scope of a synced skill to its source while Skill Sync is on', async () => {
+				enableSkillSync();
 				await openSynced();
 
 				expect(lastModalData().scopeLockedReason).toBe(
 					'Set by the source acme/skills. To move all its skills, select Move in the source menu. To move only this skill, stop syncing it first.',
 				);
+			});
+
+			it('does not mention the source menu in the scope lock tooltip while Skill Sync is off', async () => {
+				await openSynced();
+
+				expect(lastModalData().scopeLockedReason).toBe(
+					'Set by the source acme/skills. To move this skill, stop syncing it first.',
+				);
+			});
+
+			it('does not mention stopping sync in the scope lock tooltip when the user cannot stop syncing while Skill Sync is off', async () => {
+				await openSynced({ syncedFrom: { ...syncedFrom, canStopSyncing: false } });
+
+				expect(lastModalData().scopeLockedReason).toBe('Set by the source acme/skills');
 			});
 
 			it('saves only the availability of a synced skill and reloads the list', async () => {
