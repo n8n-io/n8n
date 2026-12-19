@@ -324,7 +324,8 @@ function assertPrimitiveElements(receiver: unknown[]): void {
 function elementContentWork(receiver: unknown[], method: string): number {
 	if (method === 'toSorted') {
 		let content = 0;
-		for (const element of receiver) content += toStr(element).length;
+		// Every element costs at least 1 unit so empty strings still accrue O(n log n) comparison work.
+		for (const element of receiver) content += Math.max(1, toStr(element).length);
 
 		// Each comparison reads both operands, so a pass can read the content twice.
 		return 2 * content * Math.ceil(Math.log2(receiver.length + 1));
