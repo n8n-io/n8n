@@ -3,7 +3,7 @@ import type {
 	ExecutionLedgerStartedFacts,
 	WorkflowProjectService,
 } from '@n8n/backend-services';
-import type { OperationContext, SharedWorkflowRepository, Transaction } from '@n8n/db';
+import type { OperationContext, Transaction } from '@n8n/db';
 import { EntityNotFoundError } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
 
@@ -27,15 +27,9 @@ const endedFacts: ExecutionLedgerEndedFacts = {
 
 describe('ExecutionLedgerRowWriter', () => {
 	const repository = mock<ExecutionLedgerRepository>();
-	const sharedWorkflowRepository = mock<SharedWorkflowRepository>();
 	const workflowProjectService = mock<WorkflowProjectService>();
 	const parkedStats = mock<ExecutionLedgerParkedStatsService>();
-	const writer = new ExecutionLedgerRowWriter(
-		repository,
-		sharedWorkflowRepository,
-		workflowProjectService,
-		parkedStats,
-	);
+	const writer = new ExecutionLedgerRowWriter(repository, workflowProjectService, parkedStats);
 
 	beforeEach(() => {
 		vi.resetAllMocks();
@@ -59,7 +53,7 @@ describe('ExecutionLedgerRowWriter', () => {
 				'given',
 				'given',
 			]);
-			expect(sharedWorkflowRepository.getWorkflowOwningProjectId).not.toHaveBeenCalled();
+			expect(workflowProjectService.findWorkflowProjectId).not.toHaveBeenCalled();
 			expect(workflowProjectService.getWorkflowProjectCached).not.toHaveBeenCalled();
 		});
 
@@ -75,11 +69,11 @@ describe('ExecutionLedgerRowWriter', () => {
 
 		it('looks the project id up on the transaction when the facts have none', async () => {
 			const ctx = { trx: mock<Transaction>() };
-			sharedWorkflowRepository.getWorkflowOwningProjectId.mockResolvedValue('owner');
+			workflowProjectService.findWorkflowProjectId.mockResolvedValue('owner');
 
 			await expect(write(ctx)).resolves.toEqual({ hasOwnerProject: true });
 
-			expect(sharedWorkflowRepository.getWorkflowOwningProjectId).toHaveBeenCalledWith('wf-1', ctx);
+			expect(workflowProjectService.findWorkflowProjectId).toHaveBeenCalledWith('wf-1', ctx);
 			expect(workflowProjectService.getWorkflowProjectCached).not.toHaveBeenCalled();
 			expect(repository.append).toHaveBeenCalledWith(
 				expect.objectContaining({ projectId: 'owner' }),
@@ -89,7 +83,7 @@ describe('ExecutionLedgerRowWriter', () => {
 
 		it('appends a row with no project when the transaction lookup finds none', async () => {
 			const ctx = { trx: mock<Transaction>() };
-			sharedWorkflowRepository.getWorkflowOwningProjectId.mockResolvedValue(undefined);
+			workflowProjectService.findWorkflowProjectId.mockResolvedValue(undefined);
 
 			await expect(write(ctx)).resolves.toEqual({ hasOwnerProject: false });
 

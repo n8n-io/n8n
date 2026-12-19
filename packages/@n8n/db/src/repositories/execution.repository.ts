@@ -66,7 +66,7 @@ import type {
 	IExecutionFlattedDb,
 	IExecutionResponse,
 } from '../entities/types-db';
-import { TransactionRunner } from '../services/transaction';
+import { TransactionRunner, type OperationContext } from '../services/transaction';
 import { applyWorkflowBooleanSettingFilter } from '../utils/apply-workflow-boolean-setting-filter';
 import { chunkIds } from '../utils/chunk-ids';
 import { dbTxNowLiteral, dbTxNowPlusMsLiteral, parseDbTime } from '../utils/dialect-time';
@@ -121,8 +121,14 @@ export type CrashedExecution = {
 
 export type CanceledExecution = Pick<
 	CrashedExecution,
-	'id' | 'workflowId' | 'workflowName' | 'mode' | 'startedAt' | 'stoppedAt'
+	'id' | 'workflowId' | 'workflowName' | 'mode' | 'startedAt' | 'stoppedAt' | 'project'
 >;
+
+/** Runs in the status transaction, after the claimed rows are read back and before the commit. */
+export type TransitionedInTransaction = (
+	rows: CrashedExecution[],
+	ctx: OperationContext,
+) => Promise<void>;
 
 export type ResumableExecutionStatus = 'waiting' | 'new';
 
@@ -462,6 +468,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	async markAsCrashed(
 		executionIds: string | string[],
 		onBatchTransitioned?: (batch: CrashedExecution[]) => void,
+		inTransaction?: TransitionedInTransaction,
 	): Promise<CrashedExecution[]> {
 		// Dedupe so a repeated id is reported, and counted, once.
 		const ids = [...new Set(Array.isArray(executionIds) ? executionIds : [executionIds])];
@@ -469,8 +476,11 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		const crashed: CrashedExecution[] = [];
 
 		for (const batch of chunk(ids, MAX_UPDATE_BATCH_SIZE)) {
-			const transitioned = await this.withOwnerProjects(
-				await this.transitionTo('crashed', { id: In(batch) }, CRASHABLE_EXECUTION_STATUSES),
+			const transitioned = await this.transitionTo(
+				'crashed',
+				{ id: In(batch) },
+				CRASHABLE_EXECUTION_STATUSES,
+				inTransaction,
 			);
 
 			crashed.push(...transitioned);
@@ -483,9 +493,15 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	}
 
 	/** Set the workflow's in-progress executions to `crashed`. */
-	async markWorkflowExecutionsAsCrashed(workflowId: string): Promise<CrashedExecution[]> {
-		const transitioned = await this.withOwnerProjects(
-			await this.transitionTo('crashed', { workflowId }, CRASHABLE_EXECUTION_STATUSES),
+	async markWorkflowExecutionsAsCrashed(
+		workflowId: string,
+		inTransaction?: TransitionedInTransaction,
+	): Promise<CrashedExecution[]> {
+		const transitioned = await this.transitionTo(
+			'crashed',
+			{ workflowId },
+			CRASHABLE_EXECUTION_STATUSES,
+			inTransaction,
 		);
 
 		if (transitioned.length > 0) {
@@ -507,14 +523,17 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		{
 			expectedAttempts,
 			onTransitioned,
-		}: { expectedAttempts?: number; onTransitioned?: (batch: CrashedExecution[]) => void } = {},
+			inTransaction,
+		}: {
+			expectedAttempts?: number;
+			onTransitioned?: (batch: CrashedExecution[]) => void;
+			inTransaction?: TransitionedInTransaction;
+		} = {},
 	): Promise<boolean> {
 		const where: FindOptionsWhere<ExecutionEntity> = { id: executionId };
 		if (expectedAttempts !== undefined) where.resumeAttempts = expectedAttempts;
 
-		const transitioned = await this.withOwnerProjects(
-			await this.transitionTo('crashed', where, [status]),
-		);
+		const transitioned = await this.transitionTo('crashed', where, [status], inTransaction);
 
 		if (transitioned.length === 0) return false;
 
@@ -530,11 +549,14 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 	async markAsCanceled(
 		executionIds: string[],
 		fromStatuses: readonly ExecutionStatus[] = UNFINISHED_EXECUTION_STATUSES,
+		inTransaction?: TransitionedInTransaction,
 	): Promise<CanceledExecution[]> {
 		const canceled: CanceledExecution[] = [];
 
 		for (const batch of chunk([...new Set(executionIds)], MAX_UPDATE_BATCH_SIZE)) {
-			canceled.push(...(await this.transitionTo('canceled', { id: In(batch) }, fromStatuses)));
+			canceled.push(
+				...(await this.transitionTo('canceled', { id: In(batch) }, fromStatuses, inTransaction)),
+			);
 		}
 
 		return canceled;
@@ -548,13 +570,14 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 		status: 'crashed' | 'canceled',
 		where: FindOptionsWhere<ExecutionEntity>,
 		fromStatuses: readonly ExecutionStatus[],
+		inTransaction?: TransitionedInTransaction,
 	): Promise<CrashedExecution[]> {
 		// `stoppedAt` doubles as a claim token, so the read below can match the rows this
 		// UPDATE wrote without `SELECT ... FOR UPDATE`, which SQLite does not support. A
 		// batch that partly overlaps a concurrent sweep still reads the shared rows back.
 		const stoppedAt = new Date();
 
-		return await this.runInTransaction({}, async (tx) => {
+		const transitioned = await this.runInTransaction({}, async (tx, ctx) => {
 			// The status guard keeps a run that moved on since the caller read it.
 			const updateResult = await tx.update(
 				ExecutionEntity,
@@ -584,7 +607,7 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 				withDeleted: true,
 			});
 
-			return rows.map(
+			const executions = rows.map(
 				({
 					id,
 					workflowId,
@@ -607,33 +630,45 @@ export class ExecutionRepository extends BaseRepository<ExecutionEntity> {
 					workflowCustomTelemetryTags: workflow?.settings?.customTelemetryTags,
 				}),
 			);
+
+			if (!inTransaction || executions.length === 0) return executions;
+
+			const withProjects = await this.withOwnerProjects(executions, ctx);
+			await inTransaction(withProjects, ctx);
+			return withProjects;
 		});
+
+		if (inTransaction || status === 'canceled') return transitioned;
+
+		// Load optional crash telemetry after commit. A failed query aborts a PostgreSQL transaction.
+		try {
+			return await this.withOwnerProjects(transitioned, {});
+		} catch (error) {
+			this.logger.warn('Failed to load owner projects for crashed executions', { error });
+			return transitioned;
+		}
 	}
 
-	/** Add the owner project of each execution's workflow. */
-	private async withOwnerProjects(executions: CrashedExecution[]): Promise<CrashedExecution[]> {
+	private async withOwnerProjects(
+		executions: CrashedExecution[],
+		ctx: OperationContext,
+	): Promise<CrashedExecution[]> {
 		if (executions.length === 0) return executions;
 
-		try {
-			const projects = await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds([
-				...new Set(executions.map(({ workflowId }) => workflowId)),
-			]);
+		const projects = await this.sharedWorkflowRepository.findOwnerProjectsByWorkflowIds(
+			[...new Set(executions.map(({ workflowId }) => workflowId))],
+			ctx,
+		);
 
-			return executions.map((execution) => {
-				const project = projects.get(execution.workflowId);
-				if (!project) return execution;
+		return executions.map((execution) => {
+			const project = projects.get(execution.workflowId);
+			if (!project) return execution;
 
-				return {
-					...execution,
-					project: { id: project.id, customTelemetryTags: project.customTelemetryTags },
-				};
-			});
-		} catch (error) {
-			// The project only decorates the report, so a failed lookup must still let the
-			// crash be counted and announced.
-			this.logger.warn('Failed to load owner projects for crashed executions', { error });
-			return executions;
-		}
+			return {
+				...execution,
+				project: { id: project.id, customTelemetryTags: project.customTelemetryTags },
+			};
+		});
 	}
 
 	async setRunning(executionId: string) {

@@ -13,7 +13,7 @@ export function registerApprovalRuntime(): void {
 	);
 	Container.get(WorkflowProjectService).registerPrivateOwner(
 		'agent-approvals',
-		async (workflowId) =>
-			await Container.get(AgentHitlWorkflowRepository).findExecutionProject(workflowId),
+		async (workflowId, ctx) =>
+			await Container.get(AgentHitlWorkflowRepository).findExecutionProject(workflowId, ctx),
 	);
 }
