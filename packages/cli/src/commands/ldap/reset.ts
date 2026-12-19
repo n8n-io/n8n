@@ -15,8 +15,9 @@ import { Container } from '@n8n/di';
 import { UserError } from '@n8n/errors';
 import { z } from 'zod/v3';
 
-import { UM_FIX_INSTRUCTION } from '@/constants';
+import { POLICY_BLOCKED_RESET_INSTRUCTION, UM_FIX_INSTRUCTION } from '@/constants';
 import { CredentialsService } from '@/credentials/credentials.service';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { OwnershipTransferService } from '@/services/ownership-transfer/ownership-transfer.service';
 import { WorkflowService } from '@/workflows/workflow.service';
 
@@ -61,6 +62,12 @@ export class Reset extends BaseCommand<z.infer<typeof flagsSchema>> {
 	// Deleting active workflows deregisters their webhooks, whose parameters may be expressions
 	override needsExpressionEngine = true;
 
+	async init() {
+		await super.init();
+		await this.initLicense();
+		await this.initPolicyEnforcement();
+	}
+
 	async run(): Promise<void> {
 		const { flags } = this;
 		const numberOfOptions =
@@ -96,11 +103,16 @@ export class Reset extends BaseCommand<z.infer<typeof flagsSchema>> {
 			}
 
 			const project = await this.getProject(flags.userId, flags.projectId);
+			const ownershipTransferService = Container.get(OwnershipTransferService);
 
-			await Container.get(OwnershipTransferService).transferAllResources(
-				personalProjectIds,
-				project.id,
-			);
+			for (const fromProjectId of personalProjectIds) {
+				await ownershipTransferService.enforceTransferPolicy(fromProjectId, project.id, {
+					kind: 'system',
+					reason: 'cli-reset',
+				});
+			}
+
+			await ownershipTransferService.transferAllResources(personalProjectIds, project.id);
 		}
 
 		const [ownedWorkflowIds, ownedCredentials] = await Promise.all([
@@ -164,6 +176,7 @@ export class Reset extends BaseCommand<z.infer<typeof flagsSchema>> {
 	async catch(error: Error): Promise<void> {
 		this.logger.error('Error resetting database. See log messages for details.');
 		this.logger.error(error.message);
+		if (error instanceof PolicyViolationError) this.logger.error(POLICY_BLOCKED_RESET_INSTRUCTION);
 	}
 
 	private async getOwner() {
