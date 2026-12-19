@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, useId } from 'vue';
 import { useRouter } from 'vue-router';
 import {
 	N8nButton,
@@ -36,6 +36,7 @@ const emit = defineEmits<{
 	remove: [];
 }>();
 const i18n = useI18n();
+const destinationLabelId = useId();
 const router = useRouter();
 const workflowList = useWorkflowsListStore();
 const destination = ref<ApprovalDestination>({
@@ -120,6 +121,7 @@ function save() {
 			<N8nItemGroup divider="none" :class="$style.group">
 				<div :class="$style.row">
 					<AgentFormSettingRow
+						v-slot="{ controlProps }"
 						action-max-width="50%"
 						:title="i18n.baseText('agents.hitl.mcpRoute')"
 						:description="i18n.baseText('agents.hitl.destinationHint')"
@@ -135,6 +137,8 @@ function save() {
 							>
 								<template #trigger>
 									<N8nButton
+										:aria-labelledby="`${controlProps['aria-labelledby']} ${destinationLabelId}`"
+										:aria-describedby="controlProps['aria-describedby']"
 										variant="outline"
 										size="small"
 										:class="$style.selectTrigger"
@@ -146,7 +150,9 @@ function save() {
 											:class="$style.selectIcon"
 											aria-hidden="true"
 										/>
-										<span :class="$style.selectLabel">{{ destination.name }}</span>
+										<span :id="destinationLabelId" :class="$style.selectLabel">{{
+											destination.name
+										}}</span>
 										<N8nIcon
 											icon="chevron-down"
 											size="small"
@@ -193,12 +199,16 @@ function save() {
 						"
 					/>
 				</div>
-				<AgentFormSettingRow :class="$style.row" :title="i18n.baseText('agents.hitl.expiry')">
+				<AgentFormSettingRow
+					v-slot="{ controlProps }"
+					:class="$style.row"
+					:title="i18n.baseText('agents.hitl.expiry')"
+				>
 					<N8nSelect2
+						v-bind="controlProps"
 						:model-value="String(expiry ?? 'none')"
 						:items="expiryOptions"
 						:teleported="false"
-						:aria-label="i18n.baseText('agents.hitl.expiry')"
 						data-testid="agent-hitl-expiry"
 						@update:model-value="updateExpiry"
 					/>

@@ -10,10 +10,12 @@ vi.mock('@n8n/i18n', () => {
 	return { useI18n: () => i18n, i18n, i18nInstance: { install: vi.fn() } };
 });
 
-vi.mock('@n8n/design-system', async () => {
+vi.mock('@n8n/design-system', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@n8n/design-system')>();
 	const { defineComponent } = await import('vue');
 
 	return {
+		...actual,
 		N8nText: { template: '<span><slot /></span>' },
 		N8nSwitch: defineComponent({
 			props: { modelValue: { type: Boolean, default: false } },

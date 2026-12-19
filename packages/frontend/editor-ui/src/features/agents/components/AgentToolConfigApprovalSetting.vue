@@ -17,15 +17,14 @@ const i18n = useI18n();
 
 <template>
 	<AgentFormSettingRow
-		control-id="agent-tool-approval-toggle"
+		v-slot="{ controlProps }"
 		:title="i18n.baseText('agents.toolConfig.approval.label')"
 		:description="i18n.baseText('agents.toolConfig.approval.hint')"
 	>
 		<N8nSwitch
-			id="agent-tool-approval-toggle"
+			v-bind="controlProps"
 			:model-value="modelValue"
 			:disabled="disabled"
-			:aria-label="i18n.baseText('agents.toolConfig.approval.label')"
 			data-test-id="agent-tool-approval-toggle"
 			@update:model-value="emit('update:modelValue', $event)"
 		/>

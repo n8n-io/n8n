@@ -338,7 +338,7 @@ describe('AgentChannelSlackEditView', () => {
 		await wrapper.setProps({ modelValue: 'new-slack-credential' });
 
 		expect(view.queryByText('#general')).not.toBeInTheDocument();
-		expect(wrapper.get('#slack-chat-access-picker').element).toBeDisabled();
+		expect(view.getByRole('combobox', { name: accessLabel })).toBeDisabled();
 		expect(wrapper.text()).toContain('Save the Slack credential to choose channels and users');
 		expect(wrapper.vm.currentSettings).toEqual({
 			messagingExperience: 'agent',
@@ -360,7 +360,7 @@ describe('AgentChannelSlackEditView', () => {
 		'exposes the reply setting for a managed connection: %s',
 		async (managed) => {
 			const { wrapper } = mountForm({}, managed);
-			expect(wrapper.get(switchSelector).attributes('aria-label')).toBe(
+			expect(wrapper.get(switchSelector).element).toHaveAccessibleName(
 				'Reply only when @mentioned',
 			);
 			expect(wrapper.get(switchSelector).attributes('aria-checked')).toBe('false');

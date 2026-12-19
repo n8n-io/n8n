@@ -163,85 +163,78 @@ function updateSelection(value: unknown) {
 </script>
 
 <template>
-	<div :class="$style.field">
-		<N8nSelect
-			id="slack-chat-access-picker"
-			ref="select"
-			:model-value="selected"
-			value-key="key"
-			:aria-label="label"
-			:placeholder="placeholder"
-			:disabled="disabled"
-			:teleported="false"
-			:popper-options="popperOptions"
-			:filter-method="search"
-			size="medium"
-			multiple
-			filterable
-			reserve-keyword
-			@visible-change="open = $event"
-			@update:model-value="updateSelection"
-		>
-			<!-- Element Plus tracks the options present when a group mounts. -->
-			<ElOptionGroup v-for="group in groups" :key="group.options[0]?.key" :label="group.label">
-				<ElOption
-					v-for="option in group.options"
-					:key="option.key"
-					:value="option"
-					:label="option.label"
-				/>
-			</ElOptionGroup>
-			<N8nOption v-if="inventory?.failure" :value="RETRY" :label="i18n.baseText('generic.retry')" />
-			<N8nOption
-				v-else-if="hasMore && !inventory?.loading"
-				:value="LOAD_MORE"
-				:label="i18n.baseText('agents.hitl.loadMore')"
+	<N8nSelect
+		ref="select"
+		:model-value="selected"
+		value-key="key"
+		:aria-label="label"
+		:placeholder="placeholder"
+		:disabled="disabled"
+		:teleported="false"
+		:popper-options="popperOptions"
+		:filter-method="search"
+		size="medium"
+		multiple
+		filterable
+		reserve-keyword
+		@visible-change="open = $event"
+		@update:model-value="updateSelection"
+	>
+		<!-- Element Plus tracks the options present when a group mounts. -->
+		<ElOptionGroup v-for="group in groups" :key="group.options[0]?.key" :label="group.label">
+			<ElOption
+				v-for="option in group.options"
+				:key="option.key"
+				:value="option"
+				:label="option.label"
 			/>
-			<template #empty>
-				<div v-if="!options.length && !inventory?.failure" :class="$style.status" role="status">
-					<N8nText size="small" color="text-light">
+		</ElOptionGroup>
+		<N8nOption v-if="inventory?.failure" :value="RETRY" :label="i18n.baseText('generic.retry')" />
+		<N8nOption
+			v-else-if="hasMore && !inventory?.loading"
+			:value="LOAD_MORE"
+			:label="i18n.baseText('agents.hitl.loadMore')"
+		/>
+		<template #empty>
+			<div v-if="!options.length && !inventory?.failure" :class="$style.status" role="status">
+				<N8nText size="small" color="text-light">
+					{{
+						i18n.baseText(
+							!inventory || inventory.loading
+								? 'agents.hitl.loading'
+								: 'agents.channels.slack.settings.chatAccessNoResults',
+						)
+					}}
+				</N8nText>
+			</div>
+		</template>
+		<template #footer>
+			<div :class="$style.status">
+				<template v-if="inventory?.failure">
+					<N8nText size="small" color="text-light" role="status">
 						{{
 							i18n.baseText(
-								!inventory || inventory.loading
-									? 'agents.hitl.loading'
-									: 'agents.channels.slack.settings.chatAccessNoResults',
+								inventory.failure === 'rateLimited'
+									? 'agents.channels.slack.settings.chatAccessRateLimited'
+									: 'agents.channels.slack.settings.chatAccessLoadFailed',
 							)
 						}}
 					</N8nText>
-				</div>
-			</template>
-			<template #footer>
-				<div :class="$style.status">
-					<template v-if="inventory?.failure">
-						<N8nText size="small" color="text-light" role="status">
-							{{
-								i18n.baseText(
-									inventory.failure === 'rateLimited'
-										? 'agents.channels.slack.settings.chatAccessRateLimited'
-										: 'agents.channels.slack.settings.chatAccessLoadFailed',
-								)
-							}}
-						</N8nText>
-					</template>
-					<N8nText
-						v-else-if="inventory?.loading && options.length"
-						size="small"
-						color="text-light"
-						role="status"
-					>
-						{{ i18n.baseText('agents.hitl.loading') }}
-					</N8nText>
-				</div>
-			</template>
-		</N8nSelect>
-	</div>
+				</template>
+				<N8nText
+					v-else-if="inventory?.loading && options.length"
+					size="small"
+					color="text-light"
+					role="status"
+				>
+					{{ i18n.baseText('agents.hitl.loading') }}
+				</N8nText>
+			</div>
+		</template>
+	</N8nSelect>
 </template>
 
 <style module lang="scss">
-.field {
-	width: 100%;
-}
-
 .status {
 	padding: var(--spacing--2xs) var(--spacing--xs);
 

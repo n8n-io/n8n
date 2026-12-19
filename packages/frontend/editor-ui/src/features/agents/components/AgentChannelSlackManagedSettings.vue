@@ -85,15 +85,14 @@ defineExpose({ currentSettings, validationError });
 				data-testid="slack-managed-app-description"
 			/>
 			<AgentFormSettingRow
-				control-id="slack-managed-app-always-online"
+				v-slot="{ controlProps }"
 				:title="i18n.baseText('agents.channels.slack.managed.settings.alwaysOnline')"
 			>
 				<N8nSwitch
-					id="slack-managed-app-always-online"
+					v-bind="controlProps"
 					:model-value="alwaysOnline"
 					:disabled="disabled || loading"
 					data-testid="slack-managed-app-always-online"
-					:aria-label="i18n.baseText('agents.channels.slack.managed.settings.alwaysOnline')"
 					@update:model-value="alwaysOnline = Boolean($event)"
 				/>
 			</AgentFormSettingRow>

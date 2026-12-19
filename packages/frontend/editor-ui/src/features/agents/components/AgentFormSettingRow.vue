@@ -1,72 +1,55 @@
 <script setup lang="ts">
-import { N8nText } from '@n8n/design-system';
+import { computed } from 'vue';
+import { N8nFormField, type FormFieldSlotProps } from '@n8n/design-system';
 
-defineProps<{
-	controlId?: string;
-	layout?: 'horizontal' | 'vertical';
-	actionMaxWidth?: string;
-	title: string;
-	description?: string;
+const props = withDefaults(
+	defineProps<{
+		layout?: 'horizontal' | 'vertical';
+		actionMaxWidth?: string;
+		title: string;
+		description?: string;
+	}>(),
+	{
+		layout: 'horizontal',
+	},
+);
+
+defineSlots<{
+	default?: (props: FormFieldSlotProps) => unknown;
 }>();
+
+const fieldStyle = computed(() =>
+	props.actionMaxWidth && props.layout !== 'vertical'
+		? { gridTemplateColumns: `minmax(0, 1fr) fit-content(${props.actionMaxWidth})` }
+		: undefined,
+);
 </script>
 
 <template>
-	<div :class="[$style.row, { [$style.vertical]: layout === 'vertical' }]" :data-layout="layout">
-		<div :class="$style.info">
-			<!-- Rows without a control ID rely on the control's own accessible name. -->
-			<component :is="controlId ? 'label' : 'span'" :for="controlId">
-				<N8nText size="medium" color="text-dark" bold :class="$style.label">{{ title }}</N8nText>
-			</component>
-			<N8nText v-if="description" size="small" :class="$style.description">
-				{{ description }}
-			</N8nText>
-		</div>
-		<div
-			:class="$style.action"
-			:style="{ maxWidth: layout === 'vertical' ? undefined : actionMaxWidth }"
-		>
-			<slot />
-		</div>
-	</div>
+	<N8nFormField
+		:class="{ [$style.singleLine]: layout !== 'vertical' && !description }"
+		:style="fieldStyle"
+		:label="title"
+		:hint="description"
+		:orientation="layout"
+		:data-layout="layout"
+	>
+		<template #default="{ controlProps }">
+			<div :class="$style.control">
+				<slot :control-props="controlProps" />
+			</div>
+		</template>
+	</N8nFormField>
 </template>
 
 <style lang="scss" module>
-.row {
+.singleLine.singleLine {
+	align-items: center;
+}
+
+.control {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--sm);
-}
-
-.row.vertical {
-	flex-direction: column;
-	align-items: stretch;
-	gap: var(--spacing--4xs);
-
-	.action {
-		width: 100%;
-	}
-}
-
-.info {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--5xs);
 	min-width: 0;
-}
-
-.label {
-	font-size: var(--font-size--sm);
-}
-
-.description {
-	font-size: var(--font-size--2xs);
-	color: var(--text-color--subtler);
-}
-
-.action {
-	display: flex;
-	align-items: center;
-	flex-shrink: 0;
 }
 </style>

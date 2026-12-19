@@ -42,8 +42,6 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 
-const toggleId = 'agent-channel-approval-toggle';
-
 const enabled = ref(props.modelValue !== undefined);
 
 // Judged here rather than taken from the selector: the selector unmounts when
@@ -95,14 +93,13 @@ function handleToggle(value: boolean) {
 <template>
 	<div :class="$style.container">
 		<AgentFormSettingRow
-			:control-id="toggleId"
+			v-slot="{ controlProps }"
 			:title="i18n.baseText('agents.channels.approval.label')"
 			:description="i18n.baseText('agents.channels.approval.hint')"
 		>
 			<N8nSwitch
-				:id="toggleId"
+				v-bind="controlProps"
 				:model-value="enabled"
-				:aria-label="i18n.baseText('agents.channels.approval.label')"
 				data-test-id="agent-channel-approval-toggle"
 				@update:model-value="handleToggle"
 			/>
