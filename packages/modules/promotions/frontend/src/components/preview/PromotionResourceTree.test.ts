@@ -233,6 +233,16 @@ describe('PromotionResourceTree', () => {
 			);
 		});
 
+		it('should say on the disabled checkbox of a stopped workflow why users cannot select it', async () => {
+			const { getAllByTestId, findByTestId } = renderBlocked(outside);
+
+			await userEvent.hover(
+				row(getAllByTestId, 'workflow:w1').getByTestId('promotion-preview-tree-checkbox-hint'),
+			);
+
+			expect(await findByTestId('tooltip-content')).toHaveTextContent('1 issue needs your action.');
+		});
+
 		it('should count each issue that stops a workflow, of both kinds', () => {
 			const { getAllByTestId } = renderBlocked([
 				...outside,

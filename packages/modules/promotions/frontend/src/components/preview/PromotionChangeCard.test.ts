@@ -340,6 +340,50 @@ describe('PromotionChangeCard', () => {
 		);
 	});
 
+	describe('the marker of a blocker', () => {
+		const renderBlocked = (direction: PromotionDirection) =>
+			renderComponent({
+				pinia: createTestingPinia(),
+				props: {
+					resource: { ...billingResources.stripe, change: 'added' },
+					graph: buildSelectionGraph(billingPreview(), direction),
+					direction,
+					selection: readOnly(false),
+					inspected: false,
+					blockers: [
+						{ kind: 'missing', resourceKey: 'credential:c1', workflowKeys: ['workflow:w1'] },
+					],
+				},
+			});
+
+		it('should ask for the Issues tab on Apply, and keep the card open', async () => {
+			const { getByTestId, emitted } = renderBlocked('apply');
+
+			await userEvent.click(getByTestId('promotion-preview-card-blocker'));
+
+			expect(emitted('showBlockers')).toHaveLength(1);
+			expect(getByTestId('promotion-preview-card-toggle')).toHaveAttribute('aria-expanded', 'true');
+		});
+
+		it('should not ask for the Issues tab on Promote, because the tab does not list the blocker', async () => {
+			const { getByTestId, emitted } = renderBlocked('promote');
+
+			await userEvent.click(getByTestId('promotion-preview-card-blocker'));
+
+			expect(emitted('showBlockers')).toBeUndefined();
+		});
+
+		it('should say on the disabled checkbox why users cannot select the resource', async () => {
+			const { getByTestId, findByTestId } = renderBlocked('apply');
+
+			await userEvent.hover(getByTestId('promotion-preview-card-checkbox-hint'));
+
+			expect(await findByTestId('tooltip-content')).toHaveTextContent(
+				"This credential isn't on this instance, and 1 workflow depends on it. Add it to resolve the issue.",
+			);
+		});
+	});
+
 	it('should say that Apply continues without a missing credential that is outside the user access', () => {
 		const stripe = { ...billingResources.stripe, change: 'added' as const };
 		const outside = buildSelectionGraph(
