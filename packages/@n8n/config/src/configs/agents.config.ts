@@ -44,6 +44,10 @@ class AgentsModuleArray extends CommaSeparatedStringArray<AgentsModuleName> {
 
 const simulationBackendSchema = z.enum(['llm-mock', 'gym']);
 
+export const AGENT_TELEGRAM_MODES = ['auto', 'polling', 'webhook'] as const;
+export type AgentTelegramMode = (typeof AGENT_TELEGRAM_MODES)[number];
+const agentTelegramModeSchema = z.enum(AGENT_TELEGRAM_MODES);
+
 @Config
 export class AgentsConfig {
 	@Env('N8N_AGENTS_PLAN_TOOLS_ENABLED')
@@ -221,6 +225,14 @@ export class AgentsConfig {
 	 */
 	@Env('N8N_AGENTS_WEBHOOK_CHANNEL_RATE_LIMIT', nonnegativeIntSchema)
 	webhookChannelRateLimit: number = 300;
+
+	/**
+	 * How Agent Telegram channels get messages, one of `auto`, `polling`, or `webhook`.
+	 * `auto` uses a webhook when the webhook URL uses HTTPS and isn't `localhost`, and polling otherwise.
+	 * Set to `polling` when Telegram can't reach your webhook URL, for example on an internal hostname.
+	 */
+	@Env('N8N_AGENTS_TELEGRAM_MODE', agentTelegramModeSchema)
+	telegramMode: AgentTelegramMode = 'auto';
 
 	/**
 	 * For testing only. Lets the WhatsApp setup accept a short-lived access token,

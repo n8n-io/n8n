@@ -849,6 +849,7 @@ describe('GlobalConfig', () => {
 			maxImportMb: 200,
 			channelReconcileIntervalSeconds: 60,
 			webhookChannelRateLimit: 300,
+			telegramMode: 'auto',
 			whatsAppAllowTemporaryToken: false,
 		},
 	} satisfies GlobalConfigShape;

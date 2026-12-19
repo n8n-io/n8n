@@ -4129,7 +4129,7 @@ describe('AgentChatBridge — queued chat access', () => {
 
 	it('notifies the Telegram sender when access is revoked before the queued turn runs', async () => {
 		const registry = new ChatIntegrationRegistry();
-		registry.register(new TelegramIntegration(mock(), mock(), mock(), mock(), mock()));
+		registry.register(new TelegramIntegration(mock(), mock(), mock(), mock(), mock(), mock()));
 		Container.set(ChatIntegrationRegistry, registry);
 		const { bot } = makeBot();
 		const thread = makeThread('telegram:123');
