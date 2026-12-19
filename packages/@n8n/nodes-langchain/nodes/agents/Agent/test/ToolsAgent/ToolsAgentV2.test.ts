@@ -1,7 +1,7 @@
 import { AgentExecutor } from '@langchain/classic/agents';
 import type { Tool } from '@langchain/classic/tools';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
-import { AIMessage, AIMessageChunk } from '@langchain/core/messages';
+import { AIMessage, AIMessageChunk, ToolMessage } from '@langchain/core/messages';
 import type { ISupplyDataFunctions, IExecuteFunctions, INode } from 'n8n-workflow';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -1020,6 +1020,37 @@ describe('toolsAgentExecute', () => {
 			expect(messageLogEntry.content).toBe('I need to call a tool');
 			expect(messageLogEntry.tool_calls).toEqual([
 				{ id: 'call_123', name: 'TestTool', args: { input: 'test data' }, type: 'tool_call' },
+			]);
+		});
+
+		it('matches tool messages by call ID when the same tool finishes out of order', async () => {
+			vi.spyOn(helpers, 'getConnectedTools').mockResolvedValue([mock<Tool>()]);
+			mockContext.isStreaming.mockReturnValue(true);
+			mockContext.getNodeParameter.mockImplementation((param, _i, fallback) => {
+				if (param === 'text') return 'Look up both keys';
+				if (param === 'options') return { returnIntermediateSteps: true };
+				return fallback;
+			});
+
+			const calls = ['a', 'b'].map((id) => ({ id, name: 'lookup', args: { key: id } }));
+			const output = new AIMessage({ content: '', tool_calls: calls });
+			const events = async function* () {
+				yield { event: 'on_chat_model_end', data: { output } };
+				for (const id of ['unknown', 'b', 'b', 'a']) {
+					const message = new ToolMessage({ tool_call_id: id, content: id });
+					yield { event: 'on_tool_end', name: 'lookup', data: { output: message } };
+				}
+			};
+			const executor = ensureWithConfig({ streamEvents: events });
+			vi.spyOn(AgentExecutor, 'fromAgentAndTools').mockReturnValue(
+				executor as unknown as AgentExecutor,
+			);
+
+			const [[{ json }]] = await toolsAgentExecute.call(mockContext);
+
+			expect(json.intermediateSteps).toMatchObject([
+				{ action: { toolCallId: 'a' }, observation: { tool_call_id: 'a' } },
+				{ action: { toolCallId: 'b' }, observation: { tool_call_id: 'b' } },
 			]);
 		});
 
