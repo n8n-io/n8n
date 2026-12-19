@@ -42,20 +42,19 @@ const baseConfig: AgentJsonConfig = {
 
 function setup(config: AgentJsonConfig | null = baseConfig) {
 	const settings = mock<Dependencies[0]>();
-	const executions = mock<Dependencies[1]>({ mode: 'regular' });
-	const repository = mock<Dependencies[2]>();
+	const repository = mock<Dependencies[1]>();
 	const skillRefs = createAgentSkillRefsService();
-	const reconstruction = mock<Dependencies[4]>();
-	const credentials = mock<Dependencies[5]>();
-	const memoryReader = mock<Dependencies[6]>();
-	const threads = mock<Dependencies[7]>();
-	const txRunner = mock<Dependencies[8]>();
-	const backgroundJobs = mock<Dependencies[9]>();
-	const backgroundJobRepository = mock<Dependencies[10]>();
-	const chatAttachments = mock<Dependencies[11]>();
-	const executionLogs = mock<Dependencies[12]>();
+	const reconstruction = mock<Dependencies[3]>();
+	const credentials = mock<Dependencies[4]>();
+	const memoryReader = mock<Dependencies[5]>();
+	const threads = mock<Dependencies[6]>();
+	const txRunner = mock<Dependencies[7]>();
+	const backgroundJobs = mock<Dependencies[8]>();
+	const backgroundJobRepository = mock<Dependencies[9]>();
+	const chatAttachments = mock<Dependencies[10]>();
+	const executionLogs = mock<Dependencies[11]>();
 	const txCtx = { transaction: mock() } as unknown as Parameters<
-		Parameters<Dependencies[8]['run']>[1]
+		Parameters<Dependencies[7]['run']>[1]
 	>[0];
 	txRunner.run.mockImplementation(async (_ctx, fn) => await fn(txCtx));
 	threads.findByParentThreadId.mockResolvedValue([]);
@@ -72,7 +71,6 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 	return {
 		service: new AgentEvaluationService(
 			settings,
-			executions,
 			repository,
 			skillRefs,
 			reconstruction,
@@ -86,7 +84,6 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 			executionLogs,
 		),
 		settings,
-		executions,
 		repository,
 		skillRefs,
 		reconstruction,
@@ -107,15 +104,6 @@ describe('AgentEvaluationService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		vi.mocked(userHasScopes).mockResolvedValue(true);
-	});
-
-	it('rejects queue mode before loading an Agent', async () => {
-		const { service, executions, repository } = setup();
-		executions.mode = 'queue';
-		expect(await service.prepare(user, 'proj-1', 'agent-1')).toEqual({
-			error: expect.stringContaining('queue mode is not supported'),
-		});
-		expect(repository.findByIdAndProjectId).not.toHaveBeenCalled();
 	});
 
 	it.each(['disabled', 'denied'])('checks access before reading a draft: %s', async (failure) => {
@@ -407,13 +395,12 @@ describe('AgentEvaluationService', () => {
 		);
 	});
 
-	it.each(['queue', 'disabled', 'denied'])(
+	it.each(['disabled', 'denied'])(
 		'rechecks access before runtime construction: %s',
 		async (failure) => {
-			const { service, executions, settings, reconstruction } = setup();
+			const { service, settings, reconstruction } = setup();
 			const result = await service.prepare(user, 'proj-1', 'agent-1');
 			if (!result.preparation) throw new Error('Expected evaluation preparation');
-			if (failure === 'queue') executions.mode = 'queue';
 			if (failure === 'disabled') settings.getEnabled.mockResolvedValue(false);
 			if (failure === 'denied') vi.mocked(userHasScopes).mockResolvedValue(false);
 			await expect(result.preparation.buildRuntime({})).rejects.toThrow();
