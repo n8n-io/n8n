@@ -65,6 +65,7 @@ import {
 	UserError,
 } from '@n8n/errors';
 import { License } from '@/license';
+import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { AiService } from '@/services/ai.service';
 import { toUserLike } from '@/utils/to-user-like';
 import {
@@ -400,6 +401,8 @@ interface PreparedConnection {
 	 * `null` creates one. When it is missing, the assigned connection is the target.
 	 */
 	targetId?: string | null;
+	/** `unredact` filled fields from a saved credential, which was read without the credential policy. */
+	restoredFromSaved: boolean;
 	expectedCredentialId: string | null;
 	expectedCredentialName?: string;
 	expectedCredentialType?: string;
@@ -829,7 +832,7 @@ export class InstanceAiSettingsService {
 						INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
 						INSTANCE_AI_LEGACY_MODEL_CONNECTION_NAME,
 						modelConnection,
-						{ targetId: modelConnection?.id, name: modelConnection?.name, user },
+						{ targetId: modelConnection?.id, name: modelConnection?.name },
 					),
 					this.prepareConnection(
 						INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
@@ -1182,7 +1185,7 @@ export class InstanceAiSettingsService {
 			throw new UnexpectedError('Prepared provider connection is missing encrypted data');
 		}
 
-		const current = await this.resolveCurrentConnection(policy, prepared.targetId, user, ctx);
+		const current = await this.resolveCurrentConnection(policy, prepared.targetId, ctx);
 
 		if (
 			(current?.id ?? null) !== prepared.expectedCredentialId ||
@@ -1228,22 +1231,15 @@ export class InstanceAiSettingsService {
 	private async resolveCurrentConnection(
 		policy: InstanceCredentialUse,
 		targetId: string | null | undefined,
-		user: User | undefined,
 		ctx?: OperationContext,
 	): Promise<ResolvedInstanceCredential | null> {
 		if (targetId === null) return null;
 		if (targetId !== undefined) {
-			if (!user) throw new UnexpectedError('A target connection needs a user');
-			return await this.instanceCredentialBroker.resolveAvailableForUse(
-				policy,
-				targetId,
-				user,
-				ctx,
-			);
+			return await this.instanceCredentialBroker.readAvailable(policy, targetId, ctx);
 		}
 		// A current assignment outside the allowed types (legacy data) is replaced, not fatal.
 		try {
-			return await this.instanceCredentialBroker.resolveForUse(policy, ctx);
+			return await this.instanceCredentialBroker.readAssigned(policy, ctx);
 		} catch (error) {
 			if (!(error instanceof UnprocessableRequestError)) throw error;
 			return null;
@@ -1254,7 +1250,7 @@ export class InstanceAiSettingsService {
 		policy: InstanceCredentialUse,
 		name: string,
 		connection: InstanceAiConnectionUpdate | null | undefined,
-		target: { targetId?: string | null; name?: string; user?: User } = {},
+		target: { targetId?: string | null; name?: string } = {},
 	): Promise<PreparedConnection | undefined> {
 		if (!connection) return undefined;
 		if (!policy.credentialTypes.includes(connection.type)) {
@@ -1264,7 +1260,7 @@ export class InstanceAiSettingsService {
 		}
 
 		// The connection that gives the redacted values, and that an update writes to
-		const current = await this.resolveCurrentConnection(policy, target.targetId, target.user);
+		const current = await this.resolveCurrentConnection(policy, target.targetId);
 		if (typeof target.targetId === 'string' && current?.type !== connection.type) {
 			throw new UnprocessableRequestError(
 				'Provider connection type cannot be changed. Create a new connection instead.',
@@ -1285,6 +1281,7 @@ export class InstanceAiSettingsService {
 		return {
 			event: existing ? 'update' : 'create',
 			targetId: target.targetId,
+			restoredFromSaved: existing !== null && !isDeepStrictEqual(data, connection.data),
 			expectedCredentialId: current?.id ?? null,
 			expectedCredentialName: current?.name,
 			expectedCredentialType: current?.type,
@@ -1416,44 +1413,49 @@ export class InstanceAiSettingsService {
 	/** Restores redacted fields from the assigned credential without sending them to the client. */
 	async resolveModelConnectionForVerification(
 		connection: InstanceAiModelConnectionUpdate,
-		user?: User,
+		user: User,
 	): Promise<InstanceAiConnectionUpdate> {
 		// With an ID, the redacted fields come from that connection, not from the assigned one
 		const prepared = await this.prepareConnection(
 			INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
 			INSTANCE_AI_LEGACY_MODEL_CONNECTION_NAME,
 			connection,
-			{ targetId: connection?.id, user },
+			{ targetId: connection?.id },
 		);
-		return this.connectionForVerification(prepared);
+		return await this.connectionForVerification(prepared, user);
 	}
 
 	async resolveSandboxConnectionForVerification(
 		connection: InstanceAiConnectionUpdate,
+		user: User,
 	): Promise<InstanceAiConnectionUpdate> {
 		const prepared = await this.prepareSandboxConnection(connection);
-		return this.connectionForVerification(prepared);
+		return await this.connectionForVerification(prepared, user);
 	}
 
 	async resolveSearchConnectionForVerification(
 		connection: InstanceAiConnectionUpdate,
+		user: User,
 	): Promise<InstanceAiConnectionUpdate> {
 		const prepared = await this.prepareConnection(
 			INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
 			'n8n Assistant web search',
 			connection,
 		);
-		return this.connectionForVerification(prepared);
+		return await this.connectionForVerification(prepared, user);
 	}
 
-	private connectionForVerification(
+	private async connectionForVerification(
 		prepared: PreparedConnection | undefined,
-	): InstanceAiConnectionUpdate {
+		user: User,
+	): Promise<InstanceAiConnectionUpdate> {
 		if (!prepared) throw new UnexpectedError('Prepared provider connection is missing');
-		return {
-			type: prepared.credential.type,
-			data: prepared.credential.data,
-		};
+		const { id, type, data } = prepared.credential;
+		// Verification sends the restored secret to the provider.
+		if (prepared.restoredFromSaved && id) {
+			await this.instanceCredentialBroker.enforceUse({ id, type }, user);
+		}
+		return { type, data };
 	}
 
 	/** The saved model connections, each with the model that it ran last. */
@@ -1486,18 +1488,17 @@ export class InstanceAiSettingsService {
 					type,
 					modelName: record?.modelName ?? null,
 					modelApiFormat: record?.modelApiFormat ?? 'auto',
-					...(detailUser ? { detail: await this.readConnectionDetail(id, detailUser) } : {}),
+					...(detailUser ? { detail: await this.readConnectionDetail(id) } : {}),
 				};
 			}),
 		);
 	}
 
-	private async readConnectionDetail(id: string, user: User): Promise<string | null> {
+	private async readConnectionDetail(id: string): Promise<string | null> {
 		try {
-			const { type, data } = await this.instanceCredentialBroker.resolveAvailableForUse(
+			const { type, data } = await this.instanceCredentialBroker.readAvailable(
 				INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
 				id,
-				user,
 			);
 			return modelConnectionDetail(type, readSavedCredentialData(type, data));
 		} catch {
@@ -1587,24 +1588,42 @@ export class InstanceAiSettingsService {
 		policy: InstanceCredentialUse,
 		ctx: OperationContext,
 	): Promise<void> {
-		const resolved = await this.instanceCredentialBroker.resolveForUse(policy, ctx);
+		const resolved = await this.instanceCredentialBroker.readAssigned(policy, ctx);
 		if (!resolved) return;
 		validateInstanceAiCredential(policy, { type: resolved.type, data: resolved.data });
 	}
 
+	/**
+	 * With `verifier`, the credential policy of that user applies, and a block fails the check:
+	 * a fallback to the environment would hide why the saved connection does not work.
+	 */
 	private async resolveServiceCredential(
 		policy: InstanceCredentialUse,
 		service: string,
 		ctx?: OperationContext,
+		verifier?: User,
 	): Promise<ResolvedInstanceCredential | null> {
 		if (this.isCloud || this.aiService.isProxyEnabled()) return null;
-		const resolved = ctx
-			? this.instanceCredentialBroker.resolveForUse(policy, ctx)
-			: this.instanceCredentialBroker.resolveForUse(policy);
+		const resolved = verifier
+			? this.readAssignedForVerification(policy, verifier, ctx)
+			: ctx
+				? this.instanceCredentialBroker.resolveForUse(policy, ctx)
+				: this.instanceCredentialBroker.resolveForUse(policy);
 		return await resolved.catch((error: unknown) => {
+			if (verifier && error instanceof PolicyViolationError) throw error;
 			this.warnCredentialFallback(service, policy.id, ensureError(error).message);
 			return null;
 		});
+	}
+
+	private async readAssignedForVerification(
+		policy: InstanceCredentialUse,
+		verifier: User,
+		ctx?: OperationContext,
+	): Promise<ResolvedInstanceCredential | null> {
+		const assigned = await this.instanceCredentialBroker.readAssigned(policy, ctx);
+		if (assigned) await this.instanceCredentialBroker.enforceUse(assigned, verifier);
+		return assigned;
 	}
 
 	private warnCredentialFallback(service: string, credentialUseId: string, reason: string): void {
@@ -1771,8 +1790,14 @@ export class InstanceAiSettingsService {
 		return adminModelName ?? prefs.modelName ?? this.extractModelName(this.config.model);
 	}
 
-	async resolveModelConfig(user: User): Promise<ModelConfig> {
-		return (await this.resolveCredentialModelConfig(user)) ?? this.envVarModelConfig();
+	async resolveModelConfig(
+		user: User,
+		options: { forVerification?: boolean } = {},
+	): Promise<ModelConfig> {
+		return (
+			(await this.resolveCredentialModelConfig(user, undefined, options)) ??
+			this.envVarModelConfig()
+		);
 	}
 
 	/**
@@ -1781,11 +1806,19 @@ export class InstanceAiSettingsService {
 	 * resolves. `modelName` replaces the saved model name. A self-hosted URL gets
 	 * its route from the model name, so a caller that runs another model on the
 	 * same credential builds it here instead of renaming a resolved config.
+	 * `forVerification` makes a policy block of the admin credential fail.
 	 */
-	async resolveCredentialModelConfig(user: User, modelName?: string): Promise<ModelConfig | null> {
+	async resolveCredentialModelConfig(
+		user: User,
+		modelName?: string,
+		{ forVerification = false }: { forVerification?: boolean } = {},
+	): Promise<ModelConfig | null> {
 		if (this.isDirectSelfManaged() && this.hasEnvironmentModelConnection()) return null;
 
-		const adminModelConfig = await this.resolveAdminModelConfig(modelName);
+		const adminModelConfig = await this.resolveAdminModelConfig(
+			modelName,
+			forVerification ? user : undefined,
+		);
 		if (adminModelConfig) return adminModelConfig;
 
 		const prefs = this.readUserPreferences(user);
@@ -1798,16 +1831,17 @@ export class InstanceAiSettingsService {
 		if (!credential) return null;
 		const credentialModelName =
 			modelName ?? prefs.modelName ?? this.extractModelName(this.config.model);
-		return await this.buildModelConfigFromCredential(credential, credentialModelName);
+		return await this.buildModelConfigFromCredential(user, credential, credentialModelName);
 	}
 
 	async resolveModelConfigForVerification(user: User, modelName?: string): Promise<ModelConfig> {
-		if (!modelName) return await this.resolveModelConfig(user);
+		const options = { forVerification: true };
+		if (!modelName) return await this.resolveModelConfig(user, options);
 		// A saved credential is built again for the selected model, because the model
 		// name decides the route of a self-hosted URL (see `customProviderFor`).
-		const credentialConfig = await this.resolveCredentialModelConfig(user, modelName);
+		const credentialConfig = await this.resolveCredentialModelConfig(user, modelName, options);
 		if (credentialConfig) return credentialConfig;
-		const config = await this.resolveModelConfig(user);
+		const config = await this.resolveModelConfig(user, options);
 		// The check runs the main model, so it uses the API format of a run
 		return (
 			withModelName(config, modelName, { apiFormat: this.environmentModelApiFormat }) ?? config
@@ -1848,7 +1882,10 @@ export class InstanceAiSettingsService {
 	}
 
 	/** `modelName` replaces the saved admin model name. Without a saved name, no admin config applies. */
-	private async resolveAdminModelConfig(modelName?: string): Promise<ModelConfig | null> {
+	private async resolveAdminModelConfig(
+		modelName?: string,
+		verifier?: User,
+	): Promise<ModelConfig | null> {
 		if (
 			this.isCloud ||
 			this.aiService.isProxyEnabled() ||
@@ -1863,6 +1900,7 @@ export class InstanceAiSettingsService {
 				INSTANCE_AI_MODEL_CREDENTIAL_POLICY,
 				'model',
 				ctx,
+				verifier,
 			);
 			if (!resolved) return null;
 
@@ -1884,10 +1922,11 @@ export class InstanceAiSettingsService {
 	}
 
 	private async buildModelConfigFromCredential(
+		user: User,
 		credential: CredentialsEntity,
 		modelName: string,
 	): Promise<ModelConfig | null> {
-		const data = await this.credentialsService.decrypt(credential, true);
+		const data = await this.credentialsService.decryptForUse(credential, { kind: 'user', user });
 		return this.buildModelConfig(credential.type, data, modelName);
 	}
 

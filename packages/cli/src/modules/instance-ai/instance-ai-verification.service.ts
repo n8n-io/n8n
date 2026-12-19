@@ -243,7 +243,10 @@ export class InstanceAiVerificationService {
 		let provider: string | null = null;
 		try {
 			const connection = request.connection
-				? await this.settingsService.resolveSearchConnectionForVerification(request.connection)
+				? await this.settingsService.resolveSearchConnectionForVerification(
+						request.connection,
+						user,
+					)
 				: undefined;
 			const saved = connection ? undefined : await this.settingsService.resolveSearchConfig();
 			const braveApiKey = connectionString(connection, 'apiKey') ?? saved?.braveApiKey;
@@ -290,13 +293,13 @@ export class InstanceAiVerificationService {
 	}
 
 	private async resolveSandboxConfig(
-		_user: User,
+		user: User,
 		request: InstanceAiVerifySandboxRequest,
 	): Promise<SandboxConfig> {
 		const instanceAi = this.globalConfig.instanceAi;
 		const provider = request.provider ?? instanceAi.sandboxProvider;
 		const connection = request.connection
-			? await this.settingsService.resolveSandboxConnectionForVerification(request.connection)
+			? await this.settingsService.resolveSandboxConnectionForVerification(request.connection, user)
 			: undefined;
 		if (provider === 'daytona') {
 			const saved = connection ? undefined : await this.settingsService.resolveDaytonaConfig();
