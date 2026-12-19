@@ -112,6 +112,23 @@ describe('accounts with no records', () => {
 		expect(seeded.errors).toEqual([]);
 		expect(seeded.refsByService).toEqual({ 'google-sheets': { 'table:leads': 'sheet-1' } });
 	});
+
+	it('fills a relative date as the date where the workflow runs, not in the zone of the world', async () => {
+		vi.useFakeTimers({ now: new Date('2026-12-19T01:20:00Z') });
+		const admin = mock<SimAdminClient>();
+		admin.refsByService.mockResolvedValue({});
+		admin.seedWorld.mockResolvedValue({});
+		const worlds = { airtable: { timezone: 'UTC', entities: [{ created: '{{date:-1d}}' }] } };
+
+		const seeded = await seed(admin, [service('airtable')], worlds, [], [], 'America/New_York');
+		vi.useRealTimers();
+
+		expect(admin.seedWorld.mock.calls[0][2]).toEqual({
+			timezone: 'UTC',
+			entities: [{ created: '2026-12-17' }],
+		});
+		expect(seeded.timeZones).toEqual({ airtable: 'America/New_York' });
+	});
 });
 
 describe('assignedId', () => {

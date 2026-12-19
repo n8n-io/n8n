@@ -84,7 +84,7 @@ that the case gives relative to now ("due in 2 days", "received yesterday"), wri
 (a YYYY-MM-DD date) or {{datetime:-3h}} (an ISO time) inside the value: it is filled in when the data is loaded,
 and you see the result when you read it back. For another format, add it after a "|", from YYYY, MM, DD, HH and
 mm: {{date:+2d|DD/MM}}. Count calendar months with "mo": last month is {{date:-1mo|YYYY-MM}}, never a number of
-days. The date is the date in the "timezone" of the world: set it to the time zone that the case names. A date the
+days. The date is the date where the workflow runs. Set the "timezone" of the world to the time zone that the case names. A date the
 case gives as a fixed date stays as written. When the case works on the records of a period (yesterday's orders,
 last week's tickets), a workflow asks the service for that period only: give each of those records a time inside
 the period ("-1d" for yesterday), not the time of loading.

@@ -129,6 +129,8 @@ export interface SimContext {
 	options: SimOptions;
 	/** Sends a request to a simulated service inside a tenant: the data writer reads its data back with it. */
 	request: SimRequest;
+	/** The time zone of the instance: a workflow that sets none runs in it. */
+	timeZone: string;
 }
 
 /** One context per build instance: each runs its own AI Gym, and lanes may run different n8n builds. */
@@ -152,6 +154,7 @@ async function createContext(options: SimOptions, client: N8nClient): Promise<Si
 		nodeTypes: Promise.resolve(nodeTypes),
 		options,
 		request: async (request) => await client.simRequest(request),
+		timeZone: await client.getTimezone(),
 	};
 }
 
@@ -400,7 +403,10 @@ export async function runScenarioInSim(input: {
 		service.slug === GENERIC_HTTP ? routeHosts(worlds[GENERIC_HTTP]) : service.hosts;
 	const arrivals = data.arrivals.filter((a) => withData.some((s) => s.slug === a.service));
 	const empty = [...called, ...sameAccountServices(context.services, candidates)];
-	const seeded = await seed(context.admin, withData, worlds, data.ids, empty);
+	const ownZone = workflow.settings?.timezone;
+	const timeZone =
+		typeof ownZone === 'string' && ownZone !== 'DEFAULT' ? ownZone : context.timeZone;
+	const seeded = await seed(context.admin, withData, worlds, data.ids, empty, timeZone);
 	const services = [...withData, ...empty.filter((s) => seeded.emptyAccounts.includes(s.slug))];
 	// A service that takes no empty account stays with the LLM mock.
 	const refused = called.filter((s) => !services.includes(s)).map((s) => s.slug);
@@ -567,6 +573,7 @@ export async function runScenarioInSim(input: {
 				},
 				refs: seeded.refs,
 				state,
+				timeZone,
 			});
 		}
 		const startNode = trigger.startNode;

@@ -14,6 +14,7 @@
 // ---------------------------------------------------------------------------
 
 import { isRecord } from '@n8n/utils/is-record';
+import { DateTime } from 'luxon';
 import { z } from 'zod';
 
 import { createEvalAgent } from '../../src';
@@ -433,7 +434,7 @@ export interface TriggerInput {
 const TRIGGER_INSTRUCTIONS = `You write the input of one n8n workflow test run.
 Pick the trigger node the scenario starts from, and write the items it emits, exactly as that n8n trigger node outputs
 them (field names, nesting and types of the real node), with the values the scenario's dataSetup gives. A schedule or
-manual trigger emits one item with the fields that node really outputs. A webhook or form trigger emits what n8n puts
+manual trigger emits one item with the fields that node really outputs; its time fields carry the time of the run. A webhook or form trigger emits what n8n puts
 in its item for the request the scenario describes. Field names come from the trigger's own definition (its form
 fields, the payload the scenario describes), never from the expressions of the nodes that read them: a reader that
 asks for a field the trigger does not emit is a workflow mistake to keep. A field that holds the id or URL of a record
@@ -464,6 +465,8 @@ export async function writeTriggerInput(input: {
 	refs: Record<string, string>;
 	/** What the simulated services hold when the trigger fires, with their ids. */
 	state: Record<string, unknown>;
+	/** Where the workflow runs. */
+	timeZone: string;
 }): Promise<TriggerInput> {
 	const triggers = input.workflow.nodes.filter((n) => input.triggerNodes.includes(n.name));
 	const downstream = Object.entries(input.workflow.connections ?? {})
@@ -489,6 +492,8 @@ export async function writeTriggerInput(input: {
 		cap(Object.fromEntries(Object.entries(input.refs).map(([ref, id]) => [ref, bareId(id)])), 6000),
 		'## Seeded state (what each simulated service holds, with native ids)',
 		cap(input.state, 12000),
+		'## Time of the run',
+		DateTime.now().setZone(input.timeZone).toFormat("yyyy-MM-dd'T'HH:mm:ssZZ (cccc, z)"),
 		scenarioText(input.scenario),
 	].join('\n\n');
 	const agent = createEvalAgent('eval-sim-trigger-writer', {

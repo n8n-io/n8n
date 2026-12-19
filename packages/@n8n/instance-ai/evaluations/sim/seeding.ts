@@ -131,6 +131,8 @@ export async function seed(
 	ids: CaseId[] = [],
 	/** The user gets an account with no records on each one that takes it. */
 	empty: SimService[] = [],
+	/** Where the workflow runs: "yesterday" in the data is then the workflow's yesterday. Default: the world's zone. */
+	runTimeZone?: string,
 ): Promise<SeededTenant> {
 	const seeded: SeededTenant = {
 		tenant: `ev-${newToken().slice(0, 12)}`,
@@ -169,7 +171,8 @@ export async function seed(
 		pending.splice(pending.indexOf(service), 1);
 		const world = structuredClone(worlds[service.slug] ?? PERSONA_WORLD);
 		const timeZone =
-			isRecord(world) && typeof world.timezone === 'string' ? world.timezone : undefined;
+			runTimeZone ??
+			(isRecord(world) && typeof world.timezone === 'string' ? world.timezone : undefined);
 		if (timeZone) seeded.timeZones[service.slug] = timeZone;
 		try {
 			substituteStrings(world, (value) =>
