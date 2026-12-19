@@ -153,7 +153,7 @@ describe('step journal (integration)', () => {
 		expect((await loadEntries(executionId)).map(({ payload }) => payload)).toEqual([{ call: 1 }]);
 	});
 
-	it('labels the entries of a step that the reconciliation sweeper queued again with attempt 1 and attempt 2', async () => {
+	it('labels the entries of a step that the reconciliation sweeper queued again with the attempt of the run that appended them', async () => {
 		let release!: () => void;
 		const held = new Promise<void>((resolve) => (release = resolve));
 		let runs = 0;
@@ -161,7 +161,11 @@ describe('step journal (integration)', () => {
 			const run = ++runs;
 			await appendToJournal([{ run }]);
 			// The first run stays `running` past its stale time, so the sweeper queues the step again.
-			if (run === 1) await held;
+			// It appends again after the second run has completed the step.
+			if (run === 1) {
+				await held;
+				await appendToJournal([{ run, late: true }]);
+			}
 			return { outputs: [[{ json: { run } }]] };
 		};
 
@@ -188,11 +192,34 @@ describe('step journal (integration)', () => {
 				.sort((a, b) => a.attempt - b.attempt),
 		).toEqual([
 			{ attempt: 1, payload: { run: 1 } },
+			{ attempt: 1, payload: { run: 1, late: true } },
 			{ attempt: 2, payload: { run: 2 } },
 		]);
 	});
 
-	it.todo('labels the entries that a step appends in its second round with round 1');
+	it('labels the entries that a step appends in its second round with round 1', async () => {
+		const executionId = await runWorkflow(
+			{
+				execute: async ({ appendToJournal, continuation }) => {
+					await appendToJournal([{ continued: continuation !== undefined }]);
+					if (continuation) return { outputs: [[{ json: { ok: true } }]] };
+					return { actions: { actions: [], payload: 'first round' } };
+				},
+			},
+			'completed',
+		);
+
+		expect(
+			(await loadEntries(executionId)).map(({ attempt, round, payload }) => ({
+				attempt,
+				round,
+				payload,
+			})),
+		).toEqual([
+			{ attempt: 1, round: 0, payload: { continued: false } },
+			{ attempt: 1, round: 1, payload: { continued: true } },
+		]);
+	});
 
 	it('deletes the entries with their execution', async () => {
 		const executionId = await runWorkflow(
