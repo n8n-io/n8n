@@ -3066,6 +3066,9 @@ export interface InstanceAiAdminSettingsResponse {
 	sandboxEnvConfigured: boolean;
 	searchEnvConfigured: boolean;
 	searchDisabled: boolean;
+	searchNative?: boolean;
+	/** Whether the current model connection supports native search, independent of permissions. */
+	searchNativeAvailable?: boolean;
 	n8nSandboxServiceUrl: string | null;
 	envManaged: InstanceAiEnvManagedFields;
 	browserUseEnabled: boolean;
@@ -3076,7 +3079,7 @@ export interface InstanceAiAdminSettingsResponse {
 }
 
 export type InstanceAiComponentSource = 'ui' | 'env' | 'none';
-export type InstanceAiWebSearchSource = InstanceAiComponentSource | 'disabled';
+export type InstanceAiWebSearchSource = InstanceAiComponentSource | 'disabled' | 'native';
 
 export type InstanceAiSetupStateInput = Pick<
 	InstanceAiAdminSettingsResponse,
@@ -3091,6 +3094,7 @@ export type InstanceAiSetupStateInput = Pick<
 	| 'searchCredentialId'
 	| 'searchEnvConfigured'
 	| 'searchDisabled'
+	| 'searchNative'
 >;
 
 export interface InstanceAiSetupState {
@@ -3136,7 +3140,9 @@ export function deriveInstanceAiSetupState(
 			? 'env'
 			: settings.searchDisabled
 				? 'disabled'
-				: 'none';
+				: settings.searchNative
+					? 'native'
+					: 'none';
 	return {
 		modelSource,
 		sandboxSource,
@@ -3204,6 +3210,7 @@ export class InstanceAiAdminSettingsUpdateRequest extends Z.class({
 	modelName: z.string().trim().min(1).nullable().optional(),
 	modelApiFormat: instanceAiModelApiFormatSchema.optional(),
 	searchDisabled: z.boolean().optional(),
+	searchNative: z.boolean().optional(),
 	n8nSandboxServiceUrl: z.url().nullable().optional(),
 	browserUseEnabled: z.boolean().optional(),
 	cloudBrowserEnabled: z.boolean().optional(),
@@ -3241,6 +3248,7 @@ export class InstanceAiVerifySandboxRequest extends Z.class({
 }) {}
 
 export class InstanceAiVerifySearchRequest extends Z.class({
+	native: z.literal(true).optional(),
 	connection: instanceAiConnectionSchema.optional(),
 }) {}
 

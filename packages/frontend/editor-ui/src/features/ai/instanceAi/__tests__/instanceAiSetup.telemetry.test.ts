@@ -73,6 +73,13 @@ describe('buildSetupSnapshot', () => {
 		},
 	);
 
+	it('distinguishes model provider search from a separate search credential', () => {
+		const snapshot = buildSetupSnapshot({ ...baseSettings, searchNative: true }, [], []);
+
+		expect(snapshot.web_search_source).toBe('native');
+		expect(snapshot.web_search_provider).toBe('native');
+	});
+
 	it('reports env-configured components, with the search provider from env flags', () => {
 		const snapshot = buildSetupSnapshot(
 			{

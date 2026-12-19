@@ -1196,6 +1196,7 @@ export {
 	findCustomModelDefaults,
 	hasCustomModelDefaults,
 	isMoonshotaiKimiK3ModelId,
+	supportsInstanceAiNativeSearch,
 } from './constants/instance-ai-models';
 export {
 	BLOCK_ACCESS_ASSIGNMENT,

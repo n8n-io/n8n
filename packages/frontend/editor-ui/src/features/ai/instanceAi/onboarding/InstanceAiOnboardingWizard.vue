@@ -152,7 +152,7 @@ const sandboxProvider = ref<'n8n-sandbox' | 'daytona' | null>(null);
 const sandboxServiceUrl = ref('');
 const sandboxApiKey = ref('');
 const daytonaApiKey = ref('');
-const searchProvider = ref<InstanceAiSearchProvider | null>(null);
+const searchProvider = ref<InstanceAiSearchProvider | 'native' | null>(null);
 const searchInput = ref('');
 const selectedExistingCredentialId = ref('');
 const connectionName = ref('');
@@ -298,6 +298,45 @@ const modelOptions = computed(() =>
 );
 const sandboxEnvManaged = computed(() => store.settings?.sandboxEnvConfigured === true);
 const searchEnvManaged = computed(() => store.settings?.searchEnvConfigured === true);
+const nativeSearchAvailable = computed(
+	() =>
+		!store.isProxyEnabled &&
+		!store.isCloudManaged &&
+		!searchEnvManaged.value &&
+		store.settings?.searchNativeAvailable === true &&
+		(!store.isEnvManagedPermission('webSearch') ||
+			store.getPermission('webSearch') === 'always_allow'),
+);
+const searchOptions = computed(() => [
+	...(nativeSearchAvailable.value
+		? [
+				{
+					id: 'native',
+					label: i18n.baseText('instanceAi.onboarding.search.native'),
+					description: i18n.baseText('instanceAi.onboarding.search.nativeDescription'),
+					badge: i18n.baseText('settings.n8nAgent.search.recommended'),
+				},
+			]
+		: []),
+	...INSTANCE_AI_SEARCH_PROVIDERS.map(({ id, label }) => ({
+		id,
+		label,
+		description:
+			id === 'searxng'
+				? i18n.baseText('instanceAi.onboarding.search.searxngDescription')
+				: i18n.baseText('instanceAi.onboarding.search.braveDescription'),
+		badge:
+			id === 'searxng' && !nativeSearchAvailable.value
+				? i18n.baseText('instanceAi.onboarding.search.free')
+				: undefined,
+	})),
+	{
+		id: 'disabled',
+		label: i18n.baseText('instanceAi.onboarding.search.disable'),
+		description: i18n.baseText('instanceAi.onboarding.search.disabledDescription'),
+		badge: undefined,
+	},
+]);
 const isProxyDaytonaSelection = computed(
 	() =>
 		props.step === 'sandbox' &&
@@ -421,6 +460,7 @@ const stepReady = computed(() => {
 	}
 	if (searchEnvManaged.value) return true;
 	if (selectedExistingCredentialId.value) return true;
+	if (searchProvider.value === 'native') return nativeSearchAvailable.value;
 	if (searchProvider.value === 'disabled') return true;
 	return Boolean(searchProvider.value && searchInput.value.trim());
 });
@@ -647,6 +687,12 @@ async function hydrateSearch(generation: number): Promise<void> {
 	searchProvider.value = store.settings?.searchDisabled ? 'disabled' : null;
 	searchInput.value = '';
 	if (searchEnvManaged.value) return;
+	if (store.settings?.searchNative && !store.settings.searchDisabled) {
+		if (nativeSearchAvailable.value && store.settings.permissions?.webSearch === 'always_allow') {
+			searchProvider.value = 'native';
+		}
+		return;
+	}
 	const assigned = store.serviceCredentials.find(
 		({ id }) => id === store.settings?.searchCredentialId,
 	);
@@ -770,8 +816,9 @@ function selectSandboxProvider(provider: unknown): void {
 }
 
 function selectSearchProvider(provider: unknown): void {
+	if (busy.value) return;
 	selectedExistingCredentialId.value = '';
-	if (provider === 'disabled') {
+	if (provider === 'disabled' || (provider === 'native' && nativeSearchAvailable.value)) {
 		searchProvider.value = provider;
 		return;
 	}
@@ -878,7 +925,12 @@ async function saveVerifiedSandbox(connection: InstanceAiConnectionUpdate): Prom
 }
 
 async function saveSearchDecision(connection?: InstanceAiConnectionUpdate): Promise<boolean> {
-	if (searchProvider.value === 'disabled') {
+	if (searchProvider.value === 'native') {
+		if (!nativeSearchAvailable.value) return false;
+		store.setField('searchNative', true);
+		store.setField('searchDisabled', false);
+		store.setPermission('webSearch', 'always_allow');
+	} else if (searchProvider.value === 'disabled') {
 		store.setField('searchDisabled', true);
 	} else if (connection) {
 		store.setField('searchConnection', connection);
@@ -969,6 +1021,7 @@ async function runVerification(): Promise<InstanceAiVerificationResponse | 'skip
 	}
 	if (props.step === 'search') {
 		if (searchEnvManaged.value || searchProvider.value === 'disabled') return 'skipped';
+		if (searchProvider.value === 'native') return await store.verifySearch({ native: true });
 		const connection = searchConnection();
 		return connection ? await store.verifySearch({ connection }) : null;
 	}
@@ -1093,6 +1146,8 @@ const successMessage = computed(() => {
 			interpolate: { seconds: ((success.value.startupMs ?? 0) / 1000).toFixed(1) },
 		});
 	}
+	if (searchProvider.value === 'native')
+		return i18n.baseText('instanceAi.onboarding.search.nativeSuccess');
 	return i18n.baseText('instanceAi.onboarding.search.success', {
 		interpolate: { count: String(success.value.resultCount ?? 0) },
 	});
@@ -1658,6 +1713,16 @@ const stepLede = computed(() => {
 				</template>
 
 				<template v-else-if="step === 'search'">
+					<N8nCallout
+						v-if="
+							store.settings?.searchNative &&
+							!store.settings.searchNativeAvailable &&
+							!searchEnvManaged
+						"
+						theme="warning"
+					>
+						{{ i18n.baseText('instanceAi.onboarding.search.unavailable') }}
+					</N8nCallout>
 					<N8nCallout v-if="searchEnvManaged" theme="warning">
 						<span>{{ i18n.baseText('instanceAi.onboarding.env.title') }}</span>
 						{{ i18n.baseText('instanceAi.onboarding.env.description') }}
@@ -1670,6 +1735,7 @@ const stepLede = computed(() => {
 					>
 						<N8nSelect2
 							id="assistant-existing-search-credential"
+							:disabled="busy"
 							:model-value="existingCredentialValue"
 							:items="existingCredentialItems"
 							size="large"
@@ -1680,19 +1746,14 @@ const stepLede = computed(() => {
 					<N8nRadioGroup
 						v-if="!searchEnvManaged && !readOnly && !selectedExistingCredentialId"
 						:model-value="searchProvider ?? undefined"
+						:disabled="busy"
 						orientation="vertical"
 						:class="$style.joinedCards"
 						:data-test-id="surface === 'settings' ? 'n8n-agent-search-provider-select' : undefined"
 						@update:model-value="selectSearchProvider"
 					>
 						<div
-							v-for="provider in [
-								...INSTANCE_AI_SEARCH_PROVIDERS,
-								{
-									id: 'disabled' as const,
-									label: i18n.baseText('instanceAi.onboarding.search.disable'),
-								},
-							]"
+							v-for="provider in searchOptions"
 							:key="provider.id"
 							:class="$style.optionCard"
 							:data-test-id="`assistant-search-${provider.id}`"
@@ -1707,22 +1768,12 @@ const stepLede = computed(() => {
 							<span :class="$style.optionCopy">
 								<span :class="$style.optionTitle">
 									<N8nText bold step="sm">{{ provider.label }}</N8nText>
-									<N8nBadge
-										v-if="provider.id === 'searxng'"
-										variant="secondary"
-										:class="$style.optionBadge"
-									>
-										{{ i18n.baseText('instanceAi.onboarding.search.free') }}
+									<N8nBadge v-if="provider.badge" variant="secondary" :class="$style.optionBadge">
+										{{ provider.badge }}
 									</N8nBadge>
 								</span>
 								<N8nText color="text-base" step="sm" :class="$style.optionDescription">
-									{{
-										provider.id === 'searxng'
-											? i18n.baseText('instanceAi.onboarding.search.searxngDescription')
-											: provider.id === 'brave'
-												? i18n.baseText('instanceAi.onboarding.search.braveDescription')
-												: i18n.baseText('instanceAi.onboarding.search.disabledDescription')
-									}}
+									{{ provider.description }}
 								</N8nText>
 							</span>
 						</div>
@@ -1731,8 +1782,7 @@ const stepLede = computed(() => {
 						v-if="
 							!searchEnvManaged &&
 							!selectedExistingCredentialId &&
-							searchProvider &&
-							searchProvider !== 'disabled'
+							(searchProvider === 'brave' || searchProvider === 'searxng')
 						"
 						:class="$style.fields"
 						:data-test-id="

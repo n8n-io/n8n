@@ -2143,6 +2143,31 @@ describe('AssistantAgentProvider', () => {
 			);
 		});
 
+		it('leaves source handling off for the existing research tool', async () => {
+			const { provider } = setup();
+			const handle = await provider.prepareTurn(startTurn());
+			expect(handle.runOptions?.onWebSources).toBeUndefined();
+		});
+
+		it('stores one list of web sources for the reply across model calls', async () => {
+			const { provider, environment } = setup();
+			environment.context.nativeWebSearch = true;
+			const turn = startTurn();
+			const handle = await provider.prepareTurn(turn);
+			handle.runOptions?.onWebSources?.([{ url: 'https://example.org/docs' }]);
+			handle.runOptions?.onWebSources?.([
+				{ url: 'https://example.org/docs', title: 'Guide' },
+				{ url: 'http://example.net/help' },
+			]);
+			await handle.onSettled?.({ executionId: 'exec-1', status: 'completed' });
+			expect(turn.emitHostEvent).toHaveBeenCalledWith('web-sources', {
+				sources: [
+					{ url: 'https://example.org/docs', title: 'Guide' },
+					{ url: 'http://example.net/help' },
+				],
+			});
+		});
+
 		describe('settled turn telemetry', () => {
 			const scope = { thread_id: 'thread-1', runtime: 'agents' };
 			const text = (delta: string) => ({ type: 'text-delta', delta }) as never;
