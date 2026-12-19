@@ -27,6 +27,9 @@ export interface StalenessThresholds {
 
 const DEFAULT_ERROR_WORKFLOW_PENDING_MS = 60_000;
 
+/** Maximum timestamp supported by ECMAScript `Date` (±100,000,000 days from epoch). */
+const MAX_DATE_MS = 8_640_000_000_000_000;
+
 export const DEFAULT_STALENESS_THRESHOLDS: StalenessThresholds = {
 	queuedMs: 60_000,
 	// Ten minutes: the engine fails a step that is `running` past this time, and
@@ -45,14 +48,22 @@ export function errorWorkflowPendingMs(thresholds: StalenessThresholds): number 
 	return thresholds.errorWorkflowPendingMs ?? DEFAULT_ERROR_WORKFLOW_PENDING_MS;
 }
 
-/** Throws when a threshold is not a positive whole number of milliseconds. */
+/** Throws when a threshold is not a positive whole number of milliseconds or overflows `Date`. */
 export function assertValidStalenessThresholds(thresholds: StalenessThresholds): void {
 	// Only the optional threshold has a default. A required one must be set.
 	const resolved = { ...thresholds, errorWorkflowPendingMs: errorWorkflowPendingMs(thresholds) };
-	const invalid = Object.entries(resolved).find(([, ms]) => !Number.isSafeInteger(ms) || ms <= 0);
+	const entries = Object.entries(resolved);
+	const invalid = entries.find(([, ms]) => !Number.isSafeInteger(ms) || ms <= 0);
 	if (invalid) {
 		throw new UnexpectedError(
 			`The staleness threshold "${invalid[0]}" must be a positive whole number of milliseconds`,
+		);
+	}
+	const maxMs = MAX_DATE_MS - Date.now();
+	const overflow = entries.find(([, ms]) => ms > maxMs);
+	if (overflow) {
+		throw new UnexpectedError(
+			`The staleness threshold "${overflow[0]}" must not overflow Date when added to the current time`,
 		);
 	}
 }
