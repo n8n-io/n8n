@@ -33,8 +33,10 @@ export class AgentWhatsAppIntegrationsController {
 	async checkCredential(
 		req: AuthenticatedRequest<{ projectId: string }>,
 		_res: Response,
+		@Param('agentId') agentId: string,
 		@Param('credentialId') credentialId: string,
 	): Promise<WhatsAppCredentialCheck> {
+		await this.assertAgentExists(req.params.projectId, agentId);
 		return await this.credentialCheckService.check(req.user, req.params.projectId, credentialId);
 	}
 

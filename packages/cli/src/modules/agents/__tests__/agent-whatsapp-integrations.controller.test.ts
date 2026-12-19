@@ -46,15 +46,39 @@ describe('AgentWhatsAppIntegrationsController', () => {
 	const request = { params: { projectId: 'project-1' }, user } as never;
 
 	describe('checkCredential', () => {
-		it('delegates to the credential check with the caller, project and credential', async () => {
-			const { controller, credentialCheckService } = makeController();
+		it('checks the agent exists, then delegates to the credential check', async () => {
+			const { controller, credentialCheckService, agentRepository } = makeController();
 			const check: WhatsAppCredentialCheck = { status: 'failed', reason: 'mismatch' };
+			agentRepository.existsBy.mockResolvedValue(true);
 			credentialCheckService.check.mockResolvedValue(check);
 
-			const result = await controller.checkCredential(request, undefined as never, 'cred-1');
+			const result = await controller.checkCredential(
+				request,
+				undefined as never,
+				'agent-1',
+				'cred-1',
+			);
 
+			expect(agentRepository.existsBy).toHaveBeenCalledWith({
+				id: 'agent-1',
+				projectId: 'project-1',
+			});
 			expect(credentialCheckService.check).toHaveBeenCalledWith(user, 'project-1', 'cred-1');
 			expect(result).toBe(check);
+		});
+
+		it('throws NotFoundError when the agent is not in the project', async () => {
+			const { controller, credentialCheckService, agentRepository } = makeController();
+			agentRepository.existsBy.mockResolvedValue(false);
+
+			await expect(
+				controller.checkCredential(request, undefined as never, 'agent-1', 'cred-1'),
+			).rejects.toThrow(NotFoundError);
+			expect(agentRepository.existsBy).toHaveBeenCalledWith({
+				id: 'agent-1',
+				projectId: 'project-1',
+			});
+			expect(credentialCheckService.check).not.toHaveBeenCalled();
 		});
 	});
 
