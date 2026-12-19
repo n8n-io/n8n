@@ -176,7 +176,7 @@ make one batched repair in the source file and rebuild with the same `filePath`.
 
 The SDK source lint in `workflow_builder_build_workflow` reports common SDK and
 Code-node defects, such as forbidden imports in Code nodes or an
-unsolicited `sticky()`. Fix every reported finding, then build again.
+unsolicited `sticky()`. Fix every SDK lint finding, then build again.
 
 - Native node first: shape, compute and format fields with **Edit Fields (Set)**
   and expressions; use **Filter**, **IF** / **Switch**, **Sort**, **Remove
@@ -202,6 +202,13 @@ unsolicited `sticky()`. Fix every reported finding, then build again.
 - Use string values for discriminators (`resource: 'message'`).
 - Always use `newCredential()` for authentication, never placeholder strings or
   invented IDs.
+- Never hardcode secrets, tokens, or passwords in Code nodes. Code nodes cannot
+  use credentials. Use HTTP Request, Webhook auth, Crypto, or a native
+  integration node for the authenticated step.
+- If a successful build reports `HARDCODED_CREDENTIALS` for a Code node, check
+  the assignment. If it contains a real credential, remove it and build again.
+  Ignore false positives, such as field names or redaction markers. Do not
+  change the workflow or rebuild it for a false positive.
 
 Define nodes first, then compose:
 

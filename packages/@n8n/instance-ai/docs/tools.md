@@ -440,6 +440,13 @@ introduce a new hardcoded value. Changed auth, destination settings, or enabled
 state still block. Expression URLs stay blocking because their destination
 depends on execution data.
 
+Before saving, the builder checks the active code in new or changed, enabled
+Code, Code Tool, and legacy Function nodes. A quoted literal of at least eight
+characters assigned to a sensitive name such as `ADMIN_SECRET` can trigger a
+`HARDCODED_CREDENTIALS` warning. This check does not block the save. The warning
+identifies the node and code field but does not include the matched value. The
+check runs locally and can miss values assembled from shorter strings.
+
 For `SWITCH_NO_OUTPUT_CONNECTIONS`, check whether the same enabled Switch already
 had no main outputs. Changes to its inputs or rules leave that finding
 informational, including connecting an existing parked Switch. New or re-enabled
