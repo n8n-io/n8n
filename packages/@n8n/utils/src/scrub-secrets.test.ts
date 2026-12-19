@@ -310,4 +310,10 @@ describe('scrubSecretsInText', () => {
 			'?X-Amz-Credential=REDACTED&X-Amz-Signature=abc',
 		);
 	});
+
+	it('redacts AWS secret access key assignments', () => {
+		expect(scrubSecretsInText('aws_secret_access_key=wJalrXUtnFEMI')).toBe('[REDACTED]');
+		expect(scrubSecretsInText('"aws_secret_access_key": "wJalrXUtnFEMI"')).toBe('[REDACTED]');
+		expect(scrubSecretsInText('access_key=wJalrXUtnFEMI')).toBe('[REDACTED]');
+	});
 });

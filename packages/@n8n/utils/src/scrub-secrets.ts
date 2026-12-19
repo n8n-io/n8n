@@ -13,7 +13,7 @@
  * unreadable.
  */
 export const SECRET_KEYS =
-	'password|passwd|secret|credentials?|api[_-]?key|authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|session[_-]?cookie|token';
+	'password|passwd|secret[_-]?access[_-]?key|access[_-]?key|secret|credentials?|api[_-]?key|authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|session[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|session[_-]?cookie|token';
 
 // `\b` never fires inside a compound key (`webhook_secret`, `bot_token`)
 // because `_` is a word character, so key patterns also accept an optional
