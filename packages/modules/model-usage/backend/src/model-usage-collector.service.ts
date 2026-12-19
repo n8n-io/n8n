@@ -12,6 +12,7 @@ import {
 } from './database/repositories/model-usage.repository';
 import { ExecutionPublishers } from './execution-publishers.service';
 import type { ModelUsageMetricsEventMap } from './model-usage-metrics.events';
+import { ModelUsagePricing } from './pricing/model-usage-pricing.service';
 
 /** How often the buffer is written, and the first retry delay after a failed write. */
 const FLUSH_INTERVAL_MS = 5 * Time.seconds.toMilliseconds;
@@ -76,7 +77,7 @@ function toRow(record: ModelUsageRecord): NewModelUsageRow {
 		cacheReadTokens: record.cacheReadTokens ?? 0,
 		cacheWriteTokens: record.cacheWriteTokens ?? 0,
 		units: record.units ?? null,
-		// Pricing is a later step: until then, every call is stored without a price.
+		// Priced when its batch is written: the prices can load after the call.
 		estimatedCostUsd: null,
 	};
 }
@@ -111,6 +112,7 @@ export class ModelUsageCollector implements ModelUsageSink {
 	constructor(
 		private readonly repository: ModelUsageRepository,
 		private readonly executionPublishers: ExecutionPublishers,
+		private readonly pricing: ModelUsagePricing,
 		private readonly logger: Logger,
 		private readonly eventService: EventService,
 	) {
@@ -193,6 +195,7 @@ export class ModelUsageCollector implements ModelUsageSink {
 		while (this.buffer.length > 0 && Date.now() >= this.retryAt) {
 			const batch = this.buffer.splice(0, FLUSH_SIZE);
 			try {
+				this.addPrices(batch);
 				await this.addPublishers(batch);
 				await this.repository.insertIgnoringDuplicates(batch, {});
 				this.reportRowsWritten(batch);
@@ -231,6 +234,11 @@ export class ModelUsageCollector implements ModelUsageSink {
 			error,
 			count: rows.length,
 		});
+	}
+
+	/** A batch that is written again after an error keeps its prices, and prices the rest. */
+	private addPrices(rows: NewModelUsageRow[]) {
+		for (const row of rows) row.estimatedCostUsd ??= this.pricing.priceRow(row);
 	}
 
 	/** Makes the publisher of its execution accountable for each call without a user. */

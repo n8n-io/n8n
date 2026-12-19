@@ -4,9 +4,8 @@ import { BadRequestError, UserError } from '@n8n/errors';
 import { deepFreeze } from '@n8n/utils/object/deep-freeze';
 import { LRUCache } from 'lru-cache';
 import { InstanceSettings } from 'n8n-core';
-import { jsonParse } from 'n8n-workflow';
 import path from 'node:path';
-import { z, ZodError } from 'zod';
+import { ZodError } from 'zod';
 
 import { CredentialRequirementsExtractor } from '@/modules/n8n-packages/entities/credential/credential-requirements.extractor';
 import { DataTableRequirementsExtractor } from '@/modules/n8n-packages/entities/data-table/data-table-requirements.extractor';
@@ -21,8 +20,7 @@ import {
 	type PackageFileSource,
 } from '@/modules/n8n-packages/io/directory/package-directory-inventory-reader';
 import { entityIdOfSegment } from '@/modules/n8n-packages/io/manifest-entry';
-import { readWorkflowMetadataFile } from '@/modules/n8n-packages';
-import { FORMAT_VERSION, MANIFEST_FILE } from '@/modules/n8n-packages/spec/constants';
+import { FORMAT_VERSION, readWorkflowMetadataFile } from '@/modules/n8n-packages';
 import {
 	packageManifestSchema,
 	type ManifestEntry,
@@ -58,77 +56,6 @@ export interface RequirementExtractors {
 	dataTable: DataTableRequirementsExtractor;
 	variable: VariableRequirementsExtractor;
 	tag: TagRequirementsExtractor;
-}
-
-const branchManifestVersionSchema = z.object({
-	packageFormatVersion: z.string(),
-});
-
-/**
- * What the slice of a project leaves out of the branch. A read of a slice needs it, because a
- * credential file of another project is not in the slice.
- */
-export type SliceOutside = Readonly<{
-	/** The ids of the credentials that the branch holds in the folder of another project. */
-	credentialIds: ReadonlySet<string>;
-}>;
-
-const NO_SLICE_OUTSIDE: SliceOutside = { credentialIds: new Set() };
-
-/**
- * The names that the exporting instance wrote into the requirement rows of `manifest.json`.
- * They only label a dependency that the branch holds no file for: a damaged or missing name
- * leaves the id. Only the read of a project slice also reads the credential types.
- */
-export interface CommittedNames {
-	credentials: ReadonlyMap<string, string>;
-	workflows: ReadonlyMap<string, string>;
-	dataTables: ReadonlyMap<string, string>;
-	/**
-	 * A slice leaves out the credential files of other projects. The type of such a credential
-	 * comes from its committed row, as the type in its file would. A credential that no project
-	 * of the branch holds has no row here, so its type is the type in the workflow, as in Apply.
-	 */
-	credentialTypes?: ReadonlyMap<string, string>;
-}
-
-const NO_COMMITTED_NAMES: CommittedNames = {
-	credentials: new Map(),
-	workflows: new Map(),
-	dataTables: new Map(),
-};
-
-const committedNameRowSchema = z.object({ id: z.string(), name: z.string().min(1) });
-const committedTypeRowSchema = z.object({ id: z.string(), type: z.string().min(1) });
-
-function committedNames(wire: unknown, outside?: SliceOutside): CommittedNames {
-	const requirements = z
-		.object({ requirements: z.record(z.string(), z.unknown()) })
-		.safeParse(wire);
-	if (!requirements.success) return NO_COMMITTED_NAMES;
-	const namesOf = (kind: string) => {
-		const rows = requirements.data.requirements[kind];
-		const names = new Map<string, string>();
-		for (const row of Array.isArray(rows) ? rows : []) {
-			const parsed = committedNameRowSchema.safeParse(row);
-			if (parsed.success) names.set(parsed.data.id, parsed.data.name);
-		}
-		return names;
-	};
-	const credentialTypes = new Map<string, string>();
-	const credentialRows = requirements.data.requirements.credentials;
-	for (const row of outside && Array.isArray(credentialRows) ? credentialRows : []) {
-		const parsed = committedTypeRowSchema.safeParse(row);
-		if (parsed.success && outside?.credentialIds.has(parsed.data.id)) {
-			credentialTypes.set(parsed.data.id, parsed.data.type);
-		}
-	}
-	return {
-		credentials: namesOf('credentials'),
-		workflows: namesOf('workflows'),
-		dataTables: namesOf('dataTables'),
-		...(outside ? { credentialTypes } : {}),
-	};
 }
 
 function compareStrings(a: string, b: string): number {
@@ -279,7 +206,6 @@ function assertValidCredentialRequirement(
 function deriveRequirements(
 	inventory: PackageDirectoryInventory,
 	extractors: RequirementExtractors,
-	names: CommittedNames,
 ): PackageRequirements | undefined {
 	const credentialsById = new Map(
 		inventory.credentials.map(({ credential }) => [credential.id, credential]),
@@ -307,8 +233,8 @@ function deriveRequirements(
 		const file = credentialsById.get(id);
 		const row = {
 			id,
-			name: file?.name ?? names.credentials.get(id) ?? id,
-			type: file?.type ?? names.credentialTypes?.get(id) ?? credentialTypeById.get(id),
+			name: file?.name ?? id,
+			type: file?.type ?? credentialTypeById.get(id),
 			usedBy,
 		};
 		assertValidCredentialRequirement(row, workflowsById);
@@ -322,7 +248,7 @@ function deriveRequirements(
 		...groupRequirementUsage(dataTableExtracted, ({ dataTableId }) => dataTableId),
 	].map(([id, { usedBy }]) => ({
 		id,
-		name: dataTablesById.get(id)?.name ?? names.dataTables.get(id) ?? id,
+		name: dataTablesById.get(id)?.name ?? id,
 		usedBy,
 	}));
 
@@ -347,7 +273,7 @@ function deriveRequirements(
 	const workflows: PackageWorkflowRequirement[] = [
 		...groupRequirementUsage(workflowExtracted, ({ referencedWorkflowId }) => referencedWorkflowId),
 	].map(([id, { usedBy }]) => {
-		const name = workflowsById.get(id)?.name ?? names.workflows.get(id);
+		const name = workflowsById.get(id)?.name;
 		return {
 			id,
 			...(name !== undefined ? { name } : {}),
@@ -390,7 +316,6 @@ export function derivePackage(
 	inventory: PackageDirectoryInventory,
 	header: DerivedPackageHeader,
 	extractors: RequirementExtractors,
-	names: CommittedNames = NO_COMMITTED_NAMES,
 ): PackageManifest {
 	assertUniqueVariableIds(inventory);
 
@@ -449,7 +374,7 @@ export function derivePackage(
 		})),
 	);
 
-	const requirements = deriveRequirements(inventory, extractors, names);
+	const requirements = deriveRequirements(inventory, extractors);
 	const manifest = {
 		packageFormatVersion: header.packageFormatVersion,
 		sourceN8nVersion: header.sourceN8nVersion,
@@ -482,8 +407,6 @@ export type CommitPackageFiles = Readonly<{
 	files: ReadonlyMap<string, Buffer>;
 	/** The project of a slice. Omitted, the files are the whole package. */
 	projectId?: string;
-	/** What the slice leaves out. Omitted for a slice, it leaves out no credential file. */
-	outside?: SliceOutside;
 }>;
 
 /** A derived package that the reader can share between calls. Callers must not change it. */
@@ -582,22 +505,10 @@ export class DerivedPackageReader {
 		private readonly tagExtractor: TagRequirementsExtractor,
 	) {}
 
-	/**
-	 * Derives the package of any file source, without the cache. `sourceId` is the instance that
-	 * reads the branch, not the one that exported it. Set `outside` when the source holds the slice
-	 * of one project.
-	 */
-	async read(
-		source: PackageFileSource,
-		{ outside }: { outside?: SliceOutside } = {},
-	): Promise<DerivedPackage | null> {
-		return await this.readUncached(source, outside);
-	}
-
 	/** Serves `cacheKey` from the cache, or from a read in flight, before it calls `loadSource`. */
 	private async readShared(
 		cacheKey: string,
-		loadSource: () => Promise<{ source: PackageFileSource; outside?: SliceOutside }>,
+		loadSource: () => Promise<PackageFileSource>,
 	): Promise<DerivedPackage | null> {
 		const cached = this.cache.get(cacheKey);
 		if (cached) return cached.value;
@@ -614,11 +525,10 @@ export class DerivedPackageReader {
 
 	private async readAndCache(
 		cacheKey: string,
-		loadSource: () => Promise<{ source: PackageFileSource; outside?: SliceOutside }>,
+		loadSource: () => Promise<PackageFileSource>,
 	): Promise<DerivedPackage | null> {
-		const { source, outside } = await loadSource();
-		const counted = countingSource(source);
-		const value = freezeDerivedPackage(await this.readUncached(counted.source, outside));
+		const counted = countingSource(await loadSource());
+		const value = freezeDerivedPackage(await this.read(counted.source));
 		// A result above `maxSize` is not stored.
 		this.cache.set(cacheKey, { value, bytes: counted.bytes() });
 		return value;
@@ -627,18 +537,16 @@ export class DerivedPackageReader {
 	/**
 	 * Derives the package at a commit once, and shares the result with later reads of the commit.
 	 * A cache hit, or a read of the commit in flight, does not call `readFiles`, so it skips the
-	 * Git read. `null` when the commit holds no package. A slice also calls `readOutside`, for the
-	 * credentials that the branch holds in other projects.
+	 * Git read. `null` when the commit holds no package. `projectId` keeps the slice of a project
+	 * apart from the whole package in the cache.
 	 */
 	async readAtCommit(
-		{ commitSha, projectId }: Omit<CommitPackageFiles, 'files' | 'outside'>,
+		{ commitSha, projectId }: Omit<CommitPackageFiles, 'files'>,
 		readFiles: () => Promise<ReadonlyMap<string, Buffer>>,
-		readOutside?: () => Promise<SliceOutside>,
 	): Promise<DerivedPackage | null> {
-		return await this.readShared(commitPackageCacheKey(commitSha, projectId), async () => ({
-			source: commitFileSource(await readFiles()),
-			outside: projectId === undefined ? undefined : ((await readOutside?.()) ?? NO_SLICE_OUTSIDE),
-		}));
+		return await this.readShared(commitPackageCacheKey(commitSha, projectId), async () =>
+			commitFileSource(await readFiles()),
+		);
 	}
 
 	/**
@@ -648,52 +556,18 @@ export class DerivedPackageReader {
 	async readCommit(
 		commit: CommitPackageFiles,
 	): Promise<DerivedPackage & { reader: GitCommitPackageReader }> {
-		const derived = await this.readAtCommit(
-			commit,
-			async () => commit.files,
-			async () => commit.outside ?? NO_SLICE_OUTSIDE,
-		);
-		// The commit holds no manifest.json and no entity files.
+		const derived = await this.readAtCommit(commit, async () => commit.files);
+		// The commit holds no entity files.
 		if (!derived) throw new BadRequestError(NO_APPLY_PACKAGE_MESSAGE);
 		return { ...derived, reader: new GitCommitPackageReader(commit.files, derived.manifest) };
 	}
 
-	private async readUncached(
-		source: PackageFileSource,
-		outside?: SliceOutside,
-	): Promise<DerivedPackage | null> {
-		const entries = await source.listEntries();
-
-		if (!entries.includes(MANIFEST_FILE)) {
-			// A new repository can hold files such as README.md and no package yet.
-			const inventory = await this.inventoryReader.read(source, { includeTags: true });
-			if (isEmptyInventory(inventory)) return null;
-			throw new UserError(`Package is missing ${MANIFEST_FILE}.`);
-		}
-
-		const wire = jsonParse<unknown>((await source.readFile(MANIFEST_FILE)).toString('utf-8'), {
-			errorMessage: `Package ${MANIFEST_FILE} is not valid JSON.`,
-		});
-
-		let packageFormatVersion: string;
-		try {
-			({ packageFormatVersion } = branchManifestVersionSchema.parse(wire));
-		} catch (cause) {
-			if (cause instanceof ZodError) {
-				throw new UserError(`Package ${MANIFEST_FILE} does not contain packageFormatVersion.`, {
-					cause,
-				});
-			}
-			throw cause;
-		}
-
-		if (packageFormatVersion !== FORMAT_VERSION) {
-			throw new UserError(
-				`Package ${MANIFEST_FILE} has package format version "${packageFormatVersion}", which is not supported.`,
-			);
-		}
-
+	/** Derives the package of any file source, without the cache. */
+	async read(source: PackageFileSource): Promise<DerivedPackage | null> {
 		const inventory = await this.inventoryReader.read(source, { includeTags: true });
+		// A source without entity files holds no package, for example a new repository with a README.
+		if (isEmptyInventory(inventory)) return null;
+
 		// Apply reads the metadata file of each workflow. Check it here, so Promote fails first.
 		for (const workflow of inventory.workflows) {
 			await readWorkflowMetadataFile(source, entryTarget(workflow.path));
@@ -706,17 +580,12 @@ export class DerivedPackageReader {
 
 		let manifest: PackageManifest;
 		try {
-			manifest = derivePackage(
-				inventory,
-				header,
-				{
-					credential: this.credentialExtractor,
-					dataTable: this.dataTableExtractor,
-					variable: this.variableExtractor,
-					tag: this.tagExtractor,
-				},
-				committedNames(wire, outside),
-			);
+			manifest = derivePackage(inventory, header, {
+				credential: this.credentialExtractor,
+				dataTable: this.dataTableExtractor,
+				variable: this.variableExtractor,
+				tag: this.tagExtractor,
+			});
 		} catch (cause) {
 			// The entity schemas are looser than the manifest schema, for example a node
 			// credential with an empty type key passes `workflow.json` but not the requirement row.

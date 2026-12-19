@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import { z } from 'zod';
 
 import { n8nIdSchema } from '../../schemas/id.schema';
@@ -17,11 +15,11 @@ import {
  */
 export const promoteRequestSchema = z.object({
 	workflowIds: promotionSelectedIdsSchema('workflowIds'),
-	folderIds: promotionSelectedIdsSchema('folderIds').openapi({
+	folderIds: promotionSelectedIdsSchema('folderIds').meta({
 		description:
 			'Folders of the project to promote. Promote writes a selected folder with its current name and place, even when it is empty.',
 	}),
-	credentialIds: promotionSelectedIdsSchema('credentialIds').openapi({
+	credentialIds: promotionSelectedIdsSchema('credentialIds').meta({
 		description:
 			'Credentials that the project owns, to promote without a selected workflow that uses them. Promote writes a credential under the folder of its owner project. It never writes secret values.',
 	}),

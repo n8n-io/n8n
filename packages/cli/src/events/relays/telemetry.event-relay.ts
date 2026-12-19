@@ -444,6 +444,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'sso-trusted-source-startup-checked': (event) => this.ssoTrustedSourceStartupChecked(event),
 			'trusted-source-first-authenticated': (event) => this.trustedSourceFirstAuthenticated(event),
 			'oidc-trusted-source-sync-failed': (event) => this.oidcTrustedSourceSyncFailed(event),
+			'oidc-login-fallback-used': (event) => this.oidcLoginFallbackUsed(event),
 			'app-created': (event) => this.appCreated(event),
 			'app-deleted': (event) => this.appDeleted(event),
 			'app-published': (event) => this.appPublished(event),
@@ -459,6 +460,7 @@ export class TelemetryEventRelay extends EventRelay {
 			'mcp-server-updated': (event) => this.mcpServerUpdated(event),
 			'mcp-server-url-changed': (event) => this.mcpServerUrlChanged(event),
 			'mcp-server-published': (event) => this.mcpServerPublished(event),
+			'mcp-server-unpublished': (event) => this.mcpServerUnpublished(event),
 			'mcp-server-deleted': (event) => this.mcpServerDeleted(event),
 			'mcp-server-tool-added': (event) => this.mcpServerToolAdded(event),
 			'mcp-server-tool-updated': (event) => this.mcpServerToolUpdated(event),
@@ -758,6 +760,24 @@ export class TelemetryEventRelay extends EventRelay {
 			capability_count: capabilityCount,
 			changed_capability_count: changedCapabilityCount,
 			first_publish: firstPublish,
+			source,
+			thread_id: threadId,
+		});
+	}
+
+	private mcpServerUnpublished({
+		serverId,
+		projectId,
+		userId,
+		versionNumber,
+		source,
+		threadId,
+	}: RelayEventMap['mcp-server-unpublished']) {
+		this.telemetry.track(TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_UNPUBLISHED_CUSTOM_MCP_SERVER, {
+			server_id: serverId,
+			project_id: projectId,
+			user_id: userId,
+			version_number: versionNumber,
 			source,
 			thread_id: threadId,
 		});
@@ -1368,6 +1388,13 @@ export class TelemetryEventRelay extends EventRelay {
 		});
 	}
 
+	private oidcLoginFallbackUsed({ reason, stage }: RelayEventMap['oidc-login-fallback-used']) {
+		this.telemetry.track(TELEMETRY_EVENT.TRUSTED_SOURCES.OIDC_LOGIN_USED_FALLBACK, {
+			reason,
+			stage,
+		});
+	}
+
 	// #endregion
 
 	// #region License
@@ -1630,6 +1657,7 @@ export class TelemetryEventRelay extends EventRelay {
 						? violation.subject
 						: null,
 				scope: violation.scope,
+				managed_by: violation.managedBy,
 				matched_rule: violation.matchedRuleId !== null,
 			})),
 			target_type: policedTargetType(event),

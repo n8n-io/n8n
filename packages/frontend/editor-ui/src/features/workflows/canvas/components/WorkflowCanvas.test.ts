@@ -1,6 +1,6 @@
-import { fireEvent, waitFor, within } from '@testing-library/vue';
-import { useVueFlow } from '@vue-flow/core';
-import { defineComponent, h, ref } from 'vue';
+import userEvent from '@testing-library/user-event';
+import { waitFor, within } from '@testing-library/vue';
+import { defineComponent, h, nextTick, ref } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { createEmptyRunExecutionData } from 'n8n-workflow';
 import WorkflowCanvas from './WorkflowCanvas.vue';
@@ -28,6 +28,8 @@ import {
 } from '@/app/stores/workflowDocument.store';
 import type { IWorkflowDb } from '@/Interface';
 import * as vueuse from '@vueuse/core';
+import { setupVueFlow } from '@xyflow/vue';
+import { mockMeasuredNodeSize } from '@/features/workflows/canvas/__tests__/utils';
 
 // Instantiates a store that derives the workflow id from the route. These tests run
 // without a router, so resolve the id directly.
@@ -46,6 +48,18 @@ vi.mock('@vueuse/core', async () => {
 		throttledRef: vi.fn(actual.throttledRef as typeof vueuse.throttledRef),
 	};
 });
+
+// WorkflowCanvas creates the Vue Flow store of the canvas. Spy on it to reach the store.
+vi.mock('@xyflow/vue', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('@xyflow/vue')>();
+	return { ...actual, setupVueFlow: vi.fn(actual.setupVueFlow) };
+});
+
+function getTestVueFlow() {
+	const result = vi.mocked(setupVueFlow).mock.results[0];
+	if (result?.type !== 'return') throw new Error('Render the canvas first');
+	return result.value;
+}
 
 function setupWorkflow(workflow: IWorkflowDb) {
 	useWorkflowsStore().workflowId = workflow.id;
@@ -127,16 +141,21 @@ describe('WorkflowCanvas', () => {
 			connections: { 'Node 1': { main: [[{ node: 'Node 2', type: 'main', index: 0 }]] } },
 		});
 		setupWorkflow(workflow);
+		mockMeasuredNodeSize();
 
 		const { container } = renderComponent();
 
 		await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
+		// jsdom has no ResizeObserver to report the node sizes, so measure the nodes again
+		getTestVueFlow().updateNodeInternals(['1', '2']);
+		await nextTick();
 
 		expect(container.querySelector('[data-id="1"]')).toBeInTheDocument();
 		expect(container.querySelector('[data-id="2"]')).toBeInTheDocument();
 		expect(
 			container.querySelector('[data-id="[1/outputs/main/0][2/inputs/main/0]"]'),
 		).toBeInTheDocument();
+		expect(container.querySelector('[data-test-id="edge"]')).toBeInTheDocument();
 	});
 
 	it('should render workflow node groups from the workflow document store collapsed by default', async () => {
@@ -190,6 +209,7 @@ describe('WorkflowCanvas', () => {
 	});
 
 	it('restores the selected expansion default when switching modes or reloading groups', async () => {
+		mockMeasuredNodeSize();
 		const workflow = createTestWorkflow({
 			nodes: [
 				createTestNode({ id: '1', name: 'Failed node' }),
@@ -218,8 +238,9 @@ describe('WorkflowCanvas', () => {
 
 		await rerender({ groupExpansionMode: 'all' });
 		await waitFor(() => expect(otherNode()).toBeInTheDocument());
-		const vueFlow = useVueFlow('canvas');
+		const vueFlow = getTestVueFlow();
 		expect(vueFlow.getSelectedNodes.value).toHaveLength(0);
+		vueFlow.updateNodeInternals(['1', '2']);
 		await waitFor(() =>
 			expect(
 				container.querySelector('[data-id="[1/outputs/main/0][2/inputs/main/0]"]'),
@@ -228,7 +249,7 @@ describe('WorkflowCanvas', () => {
 		const otherGroup = container.querySelector<HTMLElement>(
 			`[data-id="${CANVAS_NODE_GROUP_ID_PREFIX}g2"]`,
 		)!;
-		await fireEvent.click(within(otherGroup).getByTestId('canvas-node-group-toggle'));
+		await userEvent.click(within(otherGroup).getByTestId('canvas-node-group-toggle'));
 		await waitFor(() => expect(otherNode()).not.toBeInTheDocument());
 
 		// Selecting another execution of the same version hydrates the same document.
@@ -279,8 +300,8 @@ describe('WorkflowCanvas', () => {
 			expect(container.querySelector(`[data-id="${groupNodeId}"]`)).toBeInTheDocument(),
 		);
 
-		const vueFlow = useVueFlow('canvas');
-		vueFlow.addSelectedNodes([vueFlow.findNode(groupNodeId)!]);
+		const vueFlow = getTestVueFlow();
+		vueFlow.addSelectedNodes([vueFlow.getNode(groupNodeId)!]);
 		await waitFor(() =>
 			expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual([groupNodeId]),
 		);
@@ -300,16 +321,16 @@ describe('WorkflowCanvas', () => {
 		);
 
 		// Opening another group must not turn a direct member selection into a group selection.
-		vueFlow.removeSelectedNodes(vueFlow.getSelectedNodes.value);
-		vueFlow.addSelectedNodes([vueFlow.findNode('1')!]);
+		vueFlow.removeSelectedNodes([...vueFlow.getSelectedNodes.value]);
+		vueFlow.addSelectedNodes([vueFlow.getNode('1')!]);
 		await waitFor(() => expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(['1']));
 		await rerender({ groupExpansionMode: 'all' });
 		await waitFor(() => expect(container.querySelector('[data-id="2"]')).toBeInTheDocument());
 		expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(['1']);
 
 		// Collapsing also drops a standalone selected member when the header was not selected.
-		vueFlow.removeSelectedNodes(vueFlow.getSelectedNodes.value);
-		vueFlow.addSelectedNodes([vueFlow.findNode('2')!]);
+		vueFlow.removeSelectedNodes([...vueFlow.getSelectedNodes.value]);
+		vueFlow.addSelectedNodes([vueFlow.getNode('2')!]);
 		await waitFor(() => expect(vueFlow.getSelectedNodes.value.map(({ id }) => id)).toEqual(['2']));
 
 		await rerender({ groupExpansionMode: 'errored' });

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, type ComputedRef, ref, useTemplateRef, watch } from 'vue';
-import type { IUpdateInformation } from '@/Interface';
+import type { IUpdateInformation, XYPosition } from '@/Interface';
 
 import DraggableTarget from '@/app/components/DraggableTarget.vue';
 import ParameterInputWrapper from './ParameterInputWrapper.vue';
@@ -12,7 +12,7 @@ import ParameterOverrideSelectableList from './ParameterInputOverrides/Parameter
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
 import { injectNDVStore } from '@/features/ndv/shared/ndv.store';
-import { getMappedResult } from '@/app/utils/mappingUtils';
+import { getFixedMappingPrefix, getMappedResult } from '@/app/utils/mappingUtils';
 import {
 	hasExpressionMapping,
 	hasOnlyListMode,
@@ -332,6 +332,76 @@ function onDrop(newParamValue: string) {
 	}, 200);
 }
 
+const PREVIEW_INSET = 3;
+
+// Use browser layout so the marker follows soft wraps as well as explicit line breaks.
+function measurePrefix(field: HTMLInputElement | HTMLTextAreaElement, prefix: string): XYPosition {
+	const style = window.getComputedStyle(field);
+	const mirror = document.createElement('div');
+	Object.assign(mirror.style, {
+		position: 'fixed',
+		visibility: 'hidden',
+		overflow: 'hidden',
+		height: '0',
+		boxSizing: 'border-box',
+		width: `${field.clientWidth}px`,
+		padding: style.padding,
+		fontFamily: style.fontFamily,
+		fontSize: style.fontSize,
+		fontWeight: style.fontWeight,
+		letterSpacing: style.letterSpacing,
+		lineHeight: style.lineHeight,
+		whiteSpace: field instanceof HTMLTextAreaElement ? style.whiteSpace : 'pre',
+		overflowWrap: style.overflowWrap,
+	});
+	const marker = document.createElement('span');
+	marker.style.display = 'inline-block';
+	marker.style.verticalAlign = 'top';
+	mirror.append(prefix, marker);
+	document.body.append(mirror);
+	const position: XYPosition = [marker.offsetLeft, marker.offsetTop];
+	mirror.remove();
+	return position;
+}
+
+function getStickyOffset(target: HTMLElement): XYPosition {
+	const prefix = getFixedMappingPrefix(props.parameter, props.value);
+	if (!prefix && props.parameter.requiresDataPath !== 'multiple') {
+		return [PREVIEW_INSET, PREVIEW_INSET];
+	}
+
+	const field = target.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
+	if (!field) return [PREVIEW_INSET, PREVIEW_INSET];
+
+	const targetRect = target.getBoundingClientRect();
+	const rect = field.getBoundingClientRect();
+	const left = rect.left - targetRect.left;
+	const top = rect.top - targetRect.top;
+	if (!prefix) return [left + PREVIEW_INSET, top + PREVIEW_INSET];
+
+	// Reveal the line where the drop appends the field before positioning the preview.
+	if (field instanceof HTMLTextAreaElement) {
+		field.scrollTop = field.scrollHeight - field.clientHeight;
+	}
+
+	// A table header can be much wider than its preview pill.
+	const preview = document
+		.querySelector('[data-drag-preview="mapping"] > *')
+		?.getBoundingClientRect();
+	// Never copy a masked value into the measurement element.
+	const visiblePrefix = props.parameter.typeOptions?.password
+		? prefix.replace(/[^\n]/gu, '•')
+		: prefix;
+	const [x, y] = measurePrefix(field, visiblePrefix);
+	const maxX = rect.width - (preview?.width ?? 0) - PREVIEW_INSET;
+	const maxY = rect.height - (preview?.height ?? 0) - PREVIEW_INSET;
+	// The marker offsets already include the field's padding.
+	return [
+		left + Math.max(PREVIEW_INSET, Math.min(x - field.scrollLeft, maxX)),
+		top + Math.max(PREVIEW_INSET, Math.min(y - field.scrollTop, maxY)),
+	];
+}
+
 const showOverrideButton = computed(
 	() => canCreateContentOverride.value && !isContentOverride.value && !props.isReadOnly,
 );
@@ -530,7 +600,7 @@ function removeOverride(clearField = false) {
 			type="mapping"
 			:disabled="isDropDisabled"
 			sticky
-			:sticky-offset="[3, 3]"
+			:sticky-offset="getStickyOffset"
 			@drop="onDrop"
 		>
 			<template #default="{ droppable, activeDrop }">

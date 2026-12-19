@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { waitFor, within } from '@testing-library/vue';
 import { faker } from '@faker-js/faker';
 import { createRouter, createWebHistory, RouterLink } from 'vue-router';
-import { randomInt, type ExecutionSummary, type AnnotationVote } from 'n8n-workflow';
+import {
+	randomInt,
+	type ExecutionSummary,
+	type AnnotationVote,
+	type WorkflowExecuteMode,
+} from 'n8n-workflow';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useUIStore } from '@/app/stores/ui.store';
 import { DEBUG_PAYWALL_MODAL_KEY } from '@/features/execution/executions/executions.constants';
@@ -11,9 +16,10 @@ import WorkflowExecutionsPreview from './WorkflowExecutionsPreview.vue';
 import { EnterpriseEditionFeature } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
+import { DEFAULT_AGENT_PERSONALISATION } from '@n8n/api-types';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
 import { LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS } from '@/app/constants/localStorage';
-import { useExecutionsStore } from '../../executions.store';
+import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
@@ -24,7 +30,7 @@ import type { ExecutionSummaryWithScopes, IExecutionResponse } from '../../execu
 import { createComponentRenderer } from '@/__tests__/render';
 import { createTestingPinia } from '@pinia/testing';
 import { mockedStore } from '@/__tests__/utils';
-import type { ExecutionAgentRun, FrontendSettings } from '@n8n/api-types';
+import type { ExecutionAgentRun, ExecutionRunBy, FrontendSettings } from '@n8n/api-types';
 import { STORES } from '@n8n/stores';
 import { nextTick, computed, ref } from 'vue';
 import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
@@ -964,13 +970,15 @@ describe('WorkflowExecutionsPreview.vue', () => {
 	describe('agent run', () => {
 		const previewPath = `/workflow/${executionData.workflowId}/executions/${executionData.id}`;
 
-		const seedAgentRun = (agentRun?: ExecutionAgentRun) => {
+		const seedRunBy = (runBy?: ExecutionRunBy | null, mode: WorkflowExecuteMode = 'manual') => {
 			useExecutionDataStore(createExecutionDataId(executionData.id)).setExecution({
 				id: executionData.id,
+				mode,
 				data: { resultData: { runData: {} } },
-				agentRun,
+				runBy,
 			} as unknown as IExecutionResponse);
 		};
+		const seedAgentRun = (agent: ExecutionAgentRun) => seedRunBy({ kind: 'agent', agent });
 
 		beforeEach(async () => {
 			createTestingPinia({ stubActions: false });
@@ -984,6 +992,7 @@ describe('WorkflowExecutionsPreview.vue', () => {
 				projectId: 'project-1',
 				name: 'Support Agent',
 				canOpen: true,
+				personalisation: DEFAULT_AGENT_PERSONALISATION,
 			});
 
 			const { getByTestId } = renderComponent({ props: { execution: executionData } });
@@ -1003,6 +1012,7 @@ describe('WorkflowExecutionsPreview.vue', () => {
 				projectId: 'project-1',
 				name: 'Support Agent',
 				canOpen: false,
+				personalisation: DEFAULT_AGENT_PERSONALISATION,
 			});
 
 			const { getByTestId } = renderComponent({ props: { execution: executionData } });
@@ -1031,8 +1041,9 @@ describe('WorkflowExecutionsPreview.vue', () => {
 					projectId: 'project-1',
 					name: 'Support Agent',
 					canOpen: false,
+					personalisation: DEFAULT_AGENT_PERSONALISATION,
 				},
-				'Started by Support Agent for Alice Ng',
+				/Started by Support Agent for .*Alice Ng/,
 			],
 			[
 				'a deleted agent',
@@ -1047,12 +1058,56 @@ describe('WorkflowExecutionsPreview.vue', () => {
 			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent(text);
 		});
 
-		it('shows nothing when no agent started the execution', () => {
-			seedAgentRun(undefined);
+		it('shows nothing for a manual execution with no recorded account', () => {
+			seedRunBy(null, 'manual');
 
 			const { queryByTestId } = renderComponent({ props: { execution: executionData } });
 
 			expect(queryByTestId('execution-preview-agent-run')).not.toBeInTheDocument();
+		});
+
+		it('names the source when no account started the execution', () => {
+			seedRunBy(null, 'webhook');
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent('Started by a webhook');
+		});
+
+		it('names no source for an entry that another endpoint stored without runBy', () => {
+			// For example the last successful run, which the editor loads when a workflow opens.
+			seedRunBy(undefined, 'integrated');
+
+			const { queryByTestId } = renderComponent({ props: { execution: executionData } });
+
+			expect(queryByTestId('execution-preview-agent-run')).not.toBeInTheDocument();
+		});
+
+		it('shows the user from the execution, also when the list does not have it', () => {
+			seedRunBy({ kind: 'user', firstName: 'Ada', lastName: 'Lovelace' });
+
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+
+			const row = getByTestId('execution-preview-agent-run');
+			expect(row).toHaveTextContent(/^Started by /);
+			expect(within(row).getByText('Ada Lovelace')).toBeInTheDocument();
+		});
+
+		it('reads who started the execution from the execution, not from the list entry', () => {
+			seedRunBy({ kind: 'agent', agent: { status: 'deleted' } });
+
+			const { getByTestId } = renderComponent({
+				props: {
+					execution: {
+						...executionData,
+						runBy: { kind: 'user', firstName: 'Ada', lastName: 'Lovelace' },
+					} as typeof executionData,
+				},
+			});
+
+			expect(getByTestId('execution-preview-agent-run')).toHaveTextContent(
+				'Started by a deleted agent',
+			);
 		});
 	});
 });

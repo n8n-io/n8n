@@ -6,6 +6,7 @@ import {
 	mcpServerToolCallSortBySchema,
 	mcpServerToolCallSortDirectionSchema,
 	mcpServerToolCallStatusSchema,
+	mcpServerUrlTargetSchema,
 } from '../../schemas/mcp-server.schema';
 import { Z } from '../../zod-class';
 
@@ -18,6 +19,7 @@ export class ListMcpServerToolCallsDto extends Z.class({
 	toolName: z.string().trim().min(1).max(MCP_SERVER_TOOL_NAME_MAX_LENGTH).optional(),
 	userId: z.guid().optional(),
 	status: mcpServerToolCallStatusSchema.optional(),
+	target: mcpServerUrlTargetSchema.optional(),
 	startedAfter: isoDateTime({ offset: true }).optional(),
 	startedBefore: isoDateTime({ offset: true }).optional(),
 	sortBy: mcpServerToolCallSortBySchema.prefault('startedAt'),

@@ -95,6 +95,11 @@ export interface McpServerEventMap {
 		changedCapabilityCount: number;
 		firstPublish: boolean;
 	};
+	'mcp-server-unpublished': McpServerActor & {
+		serverId: string;
+		projectId: string;
+		versionNumber: number;
+	};
 	'mcp-server-deleted': McpServerActor & {
 		serverId: string;
 		projectId: string;

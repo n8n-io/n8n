@@ -9,6 +9,7 @@ import {
 import { LICENSE_FEATURES } from '@n8n/constants';
 import {
 	GLOBAL_AGENT_ROLE,
+	GLOBAL_MEMBER_ROLE,
 	Project,
 	ProjectRelation,
 	ServiceAccountRepository,
@@ -331,6 +332,59 @@ describe('DELETE /service-accounts/:id', () => {
 				serviceAccountName: 'Deploy bot',
 			}),
 		);
+	});
+});
+
+// An account that a trusted source provisioned has no creator and no client at the OAuth server.
+describe('an account with no creator and no client', () => {
+	const createProvisionedAccount = async () => {
+		const { serviceAccount } = await Container.get(
+			ServiceAccountRepository,
+		).createWithPersonalProject({ name: 'client-a', role: GLOBAL_MEMBER_ROLE });
+		return serviceAccount;
+	};
+
+	test('shows in the list', async () => {
+		const account = await createProvisionedAccount();
+
+		expect(await listAccounts()).toEqual([
+			expect.objectContaining({
+				id: account.id,
+				name: 'client-a',
+				role: 'global:member',
+				clientId: null,
+				createdBy: null,
+				disabled: false,
+			}),
+		]);
+	});
+
+	test('an admin renames, disables and deletes it', async () => {
+		const account = await createProvisionedAccount();
+		const agent = testServer.authAgentFor(admin);
+
+		const renamed = await agent
+			.patch(`/service-accounts/${account.id}`)
+			.send({ name: 'Deploy bot' });
+		const disabled = await agent.post(`/service-accounts/${account.id}/disable`);
+
+		expect(renamed.statusCode).toBe(200);
+		expect(disabled.statusCode).toBe(200);
+		expect(await listAccounts()).toEqual([
+			expect.objectContaining({
+				id: account.id,
+				name: 'Deploy bot',
+				disabled: true,
+				clientId: null,
+			}),
+		]);
+		expect(await repo(Project).countBy({ creatorId: account.id, name: 'Deploy bot' })).toBe(1);
+
+		const deleted = await agent.delete(`/service-accounts/${account.id}`);
+
+		expect(deleted.statusCode).toBe(200);
+		expect(await listAccounts()).toEqual([]);
+		expect(await repo(Project).countBy({ creatorId: account.id })).toBe(0);
 	});
 });
 

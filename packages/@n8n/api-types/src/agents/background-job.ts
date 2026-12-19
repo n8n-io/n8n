@@ -68,6 +68,8 @@ export const agentUserActionSuspendSchema = z.object({
 	 * the job waits until they give it back. Without it, the agent asked.
 	 */
 	requestedBy: z.enum(['agent', 'user']).optional(),
+	/** The agent asked the user to sign in. The user can then save the login. */
+	isLoginRequest: z.boolean().optional(),
 });
 
 export type AgentUserActionSuspendPayload = z.infer<typeof agentUserActionSuspendSchema>;

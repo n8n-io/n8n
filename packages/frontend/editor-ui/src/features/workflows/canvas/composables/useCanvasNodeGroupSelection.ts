@@ -1,5 +1,5 @@
 import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
-import { useVueFlow } from '@vue-flow/core';
+import { storeToRefs, useVueFlow, useVueFlowStore } from '@xyflow/vue';
 import type { IWorkflowGroup } from 'n8n-workflow';
 import { isPresent } from '@/app/utils/typesUtils';
 import {
@@ -7,12 +7,12 @@ import {
 	isCanvasGroupNode,
 	parseCanvasGroupNodeId,
 	type BoundingBox,
-	type CanvasGroupNodeData,
+	type CanvasConnection,
+	type CanvasNodeOrGroup,
 } from '../canvas.types';
 import { computeGroupFrameRects } from './useCanvasMapping.groups';
 
 export interface UseCanvasNodeGroupSelectionDeps {
-	canvasId?: string;
 	isEnabled: MaybeRefOrGetter<boolean>;
 	getGroupById: (groupId: string) => IWorkflowGroup | undefined;
 	getGroupForNode: (nodeId: string) => IWorkflowGroup | undefined;
@@ -35,15 +35,11 @@ export interface UseCanvasNodeGroupSelectionDeps {
  * (see `selectedNodeIdsWithGroupMembers` in Canvas.vue).
  */
 export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDeps) {
-	const {
-		getSelectedNodes,
-		addSelectedNodes,
-		removeSelectedNodes,
-		findNode,
-		userSelectionActive,
-		nodesSelectionActive,
-		nodes,
-	} = useVueFlow(deps.canvasId);
+	const { getSelectedNodes, addSelectedNodes, removeSelectedNodes, getNode, getInternalNode } =
+		useVueFlow<CanvasNodeOrGroup, CanvasConnection>();
+	const { userSelectionActive, nodesSelectionActive, nodes } = storeToRefs(
+		useVueFlowStore<CanvasNodeOrGroup, CanvasConnection>(),
+	);
 
 	// Selection snapshot from the last reconciliation — diffing against it
 	// tells user-driven changes apart from our own.
@@ -51,6 +47,9 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 	const explicitlySelectedGroupIds = ref<Set<string>>(new Set());
 
 	const selectedIds = computed(() => new Set(getSelectedNodes.value.map((node) => node.id)));
+	// Vue Flow 2 builds the selected nodes again for each node change, also when the selection
+	// stays the same. Reconcile only when the selected ids change.
+	const selectedIdsKey = computed(() => [...selectedIds.value].sort().join('|'));
 
 	// Track mounted groups and their collapse state, not changes to their layout.
 	const groupCollapseState = computed<Map<string, boolean>>((previous) => {
@@ -69,6 +68,19 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		return state;
 	});
 	let lastGroupCollapseState = groupCollapseState.value;
+
+	// Mounted group title bars with their members, so that a change of members reconciles too
+	const mountedGroupNodeIdsKey = computed(() =>
+		nodes.value
+			.filter(isCanvasGroupNode)
+			.map((node) => {
+				const groupId = parseCanvasGroupNodeId(node.id);
+				const memberIds = groupId === undefined ? [] : (deps.getGroupById(groupId)?.nodeIds ?? []);
+				return `${node.id}:${memberIds.join(',')}`;
+			})
+			.sort()
+			.join('|'),
+	);
 
 	function expandedGroupOfGroupNode(id: string): IWorkflowGroup | undefined {
 		const groupId = parseCanvasGroupNodeId(id);
@@ -151,9 +163,9 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 	}
 
 	function applySelection(target: Set<string>, currentIds: Set<string>) {
-		const targetNodes = [...target].map((id) => findNode(id)).filter(isPresent);
+		const targetNodes = [...target].map((id) => getNode(id)).filter(isPresent);
 		if (targetNodes.length === 0) {
-			removeSelectedNodes(getSelectedNodes.value);
+			removeSelectedNodes([...getSelectedNodes.value]);
 			return;
 		}
 		// addSelectedNodes replaces the selection outside multi-selection mode
@@ -161,7 +173,7 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		addSelectedNodes(targetNodes);
 		const nodesToRemove = [...currentIds]
 			.filter((id) => !target.has(id))
-			.map((id) => findNode(id))
+			.map((id) => getNode(id))
 			.filter(isPresent)
 			.filter((node) => node.selected);
 		if (nodesToRemove.length > 0) removeSelectedNodes(nodesToRemove);
@@ -197,7 +209,7 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		return count;
 	});
 
-	watch([selectedIds, userSelectionActive, groupCollapseState], () => {
+	watch([selectedIdsKey, userSelectionActive, mountedGroupNodeIdsKey, groupCollapseState], () => {
 		if (!toValue(deps.isEnabled)) {
 			explicitlySelectedGroupIds.value = new Set();
 			lastSelectedIds = selectedIds.value;
@@ -206,7 +218,13 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		}
 		// Rubber-band selection updates continuously while the box is drawn;
 		// reconcile once it settles so additions don't fight the box contents.
-		if (userSelectionActive.value) return;
+		if (userSelectionActive.value) {
+			// Vue Flow 2 clears the selection in the same step as it starts the box, so this watcher
+			// does not see the empty selection. Start from it, as with Vue Flow 1.
+			lastSelectedIds = new Set();
+			if (explicitlySelectedGroupIds.value.size > 0) explicitlySelectedGroupIds.value = new Set();
+			return;
+		}
 
 		const currentIds = selectedIds.value;
 		const added = [...currentIds].filter((id) => !lastSelectedIds.has(id));
@@ -254,10 +272,13 @@ export function useCanvasNodeGroupSelection(deps: UseCanvasNodeGroupSelectionDep
 		let maxY = -Infinity;
 
 		for (const node of selectedNodes) {
-			const { x, y } = node.computedPosition;
-			let { width, height } = node.dimensions;
+			const internalNode = getInternalNode(node.id);
+			if (!internalNode) continue;
+			const { x, y } = internalNode.internals.positionAbsolute;
+			let width = internalNode.measured.width ?? 0;
+			let height = internalNode.measured.height ?? 0;
 			if (isCanvasGroupNode(node)) {
-				const data = node.data as CanvasGroupNodeData;
+				const data = node.data;
 				if (!data.isCollapsed) {
 					const { expanded } = computeGroupFrameRects(data.nodesRect);
 					width = Math.max(width, expanded.width);

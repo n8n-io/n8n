@@ -15,6 +15,8 @@ import {
 	createWorkflowDocumentId,
 } from '@/app/stores/workflowDocument.store';
 import { useWorkflowSettingsCache } from '@/app/composables/useWorkflowsCache';
+import { GLOBAL_MEMBER_SCOPES, GLOBAL_OWNER_SCOPES, type Scope } from '@n8n/permissions';
+import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
@@ -154,6 +156,33 @@ describe('ActionsDropdownMenu', () => {
 			const { getByTestId, queryByText } = renderOn(VIEWS.WORKFLOW);
 			await userEvent.click(getByTestId('workflow-menu'));
 			expect(queryByText('Auto-expand groups')).not.toBeInTheDocument();
+		});
+	});
+
+	describe('Push to git', () => {
+		async function openMenu(scopes: Scope[]) {
+			const pinia = createTestingPinia({ stubActions: false });
+			useRBACStore(pinia).setGlobalScopes(scopes);
+			vi.mocked(useRoute).mockReturnValue({
+				name: VIEWS.NEW_WORKFLOW,
+				params: {},
+				query: {},
+				meta: {},
+			} as unknown as ReturnType<typeof useRoute>);
+			const menu = renderComponent({ pinia, props: { isNewWorkflow: true } });
+			await userEvent.click(menu.getByRole('button', { name: 'More actions' }));
+			return menu;
+		}
+
+		it('hides Push to git for members', async () => {
+			const menu = await openMenu(GLOBAL_MEMBER_SCOPES);
+			expect(menu.getByRole('menu')).toBeVisible();
+			expect(menu.queryByText('Push to git')).not.toBeInTheDocument();
+		});
+
+		it('shows Push to git for owners', async () => {
+			const menu = await openMenu(GLOBAL_OWNER_SCOPES);
+			expect(menu.getByRole('menuitem', { name: 'Push to git' })).toBeVisible();
 		});
 	});
 

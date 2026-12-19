@@ -18,6 +18,7 @@ import type { Scope } from '@n8n/permissions';
 
 import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import { McpServerBlockRepository } from '../database/repositories/mcp-server-block.repository';
+import { McpServerVersionRepository } from '../database/repositories/mcp-server-version.repository';
 import { McpServerRepository } from '../database/repositories/mcp-server.repository';
 import { CustomMcpServersGate } from './custom-mcp-servers-gate';
 
@@ -31,12 +32,20 @@ export const MCP_SERVERS_SURFACE = 'mcp-servers';
 export const MCP_SERVER_PREVIEW_SEGMENT = 'preview';
 
 const CONNECT_SCOPE: Scope = 'mcpServer:connect';
+export const EDITOR_PREVIEW_SCOPES: Scope[] = [CONNECT_SCOPE, 'mcpServer:update'];
+/** The test URL runs the draft as a manual run, so a project member must also run workflows. */
+export const MEMBER_PREVIEW_SCOPES: Scope[] = [CONNECT_SCOPE, 'workflow:execute'];
 
-/**
- * Only people who can edit a server can use its preview. The preview also asks for the connect
- * scope, so a global grant of the update scope alone does not open the preview of every project.
- */
-const PREVIEW_SCOPE: Scope = 'mcpServer:update';
+/** Both URLs require connect. By default, the test URL also requires update. */
+function editorsOnly({ server, target }: McpServerServed): boolean {
+	return target === 'preview' && server.previewAccess !== 'members';
+}
+
+/** The scopes that a URL requires from the user. */
+function requiredScopes(served: McpServerServed): Scope[] {
+	if (served.target !== 'preview') return [CONNECT_SCOPE];
+	return editorsOnly(served) ? EDITOR_PREVIEW_SCOPES : MEMBER_PREVIEW_SCOPES;
+}
 
 /** A server as one of its URLs serves it: the published version, or the draft for the preview. */
 export type McpServerServed = { server: McpServerRecord; target: McpServerUrlTarget };
@@ -60,18 +69,11 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		private readonly urls: UrlService,
 		private readonly flag: CustomMcpServersGate,
 		private readonly blocks: McpServerBlockRepository,
+		private readonly versions: McpServerVersionRepository,
 	) {}
 
 	serverUrl(server: Pick<McpServerRecord, 'slug'>): string {
 		return `${this.urls.getInstanceBaseUrl()}${MCP_SERVERS_PATH}/${server.slug}`;
-	}
-
-	/**
-	 * The URL that the published version serves, also for a draft record. Tokens belong to this
-	 * URL. `null` when the server is not published.
-	 */
-	publishedUrl(server: Pick<McpServerRecord, 'publishedSlug'>): string | null {
-		return server.publishedSlug === null ? null : this.serverUrl({ slug: server.publishedSlug });
 	}
 
 	/** The preview URL of the server. It serves the draft, so it uses the slug of the draft. */
@@ -79,18 +81,15 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		return `${this.serverUrl(server)}/${MCP_SERVER_PREVIEW_SEGMENT}`;
 	}
 
-	/**
-	 * The URLs that have tokens now: the published URL (when published) and the preview URL. A
-	 * block or a delete ends the tokens of both.
-	 */
-	urlsOf(server: Pick<McpServerRecord, 'slug' | 'publishedSlug'>): string[] {
-		const publishedUrl = this.publishedUrl(server);
-		return [...(publishedUrl === null ? [] : [publishedUrl]), this.previewUrl(server)];
+	/** Tokens belong to the last published URL even while the server is offline. */
+	async urlsOf(server: Pick<McpServerRecord, 'id' | 'slug' | 'publishedSlug'>): Promise<string[]> {
+		const slug = server.publishedSlug ?? (await this.versions.lastPublished(server.id))?.slug;
+		return [...(slug ? [this.serverUrl({ slug })] : []), this.previewUrl(server)];
 	}
 
 	urlOf({ server, target }: McpServerServed): string {
 		if (target === 'preview') return this.previewUrl(server);
-		return this.publishedUrl(server) ?? this.serverUrl(server);
+		return this.serverUrl({ slug: server.publishedSlug ?? server.slug });
 	}
 
 	/** True for a URL that `serverUrl` can return. The server itself can be gone. */
@@ -129,10 +128,9 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 	 * block takes effect at once, also for an access token that is still valid. A block applies
 	 * to both URLs.
 	 */
-	async canConnect({ server, target }: McpServerServed, user: ResourcePrincipal): Promise<boolean> {
-		if (await this.blocks.isBlocked(server.id, user.id)) return false;
-		const scopes: Scope[] = target === 'preview' ? [PREVIEW_SCOPE, CONNECT_SCOPE] : [CONNECT_SCOPE];
-		return await this.projectScope.hasScopes(user, server.projectId, scopes);
+	async canConnect(served: McpServerServed, user: ResourcePrincipal): Promise<boolean> {
+		if (await this.blocks.isBlocked(served.server.id, user.id)) return false;
+		return await this.projectScope.hasScopes(user, served.server.projectId, requiredScopes(served));
 	}
 
 	async resolveByUrl(value: string): Promise<ProtectedResource | undefined> {
@@ -146,6 +144,15 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		const prefix = `${basePath}${MCP_SERVERS_PATH}/`;
 		if (!pathname.startsWith(prefix)) return undefined;
 		return await this.resolvePath(pathname.slice(prefix.length));
+	}
+
+	/** The share page can report an offline server, but never returns its draft. */
+	async isUnpublished(slug: string): Promise<boolean> {
+		return (
+			mcpServerSlugSchema.safeParse(slug).success &&
+			(await this.servers.hasUnpublishedSlug(slug)) &&
+			(await this.flag.isEnabled())
+		);
 	}
 
 	/**
@@ -191,9 +198,10 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 
 	/** A block comes first: a blocked person can also have a role that cannot connect. */
 	private async describeRefusal(
-		{ server, target }: McpServerServed,
+		served: McpServerServed,
 		user: ResourcePrincipal,
 	): Promise<ConsentRefusal | undefined> {
+		const { server } = served;
 		const [withProject] = await this.servers.withProjects([server]);
 		if (!withProject) return undefined;
 		// The name of a personal project holds the email of its owner, so the screen gets no name.
@@ -205,7 +213,10 @@ export class McpServerProtectedResource implements ProtectedResourceResolver {
 		});
 		if (!role) return { reason: 'not_member', projectName };
 		const reason: McpServerConnectRefusal =
-			target === 'preview' ? 'no_preview_access' : 'no_connect_scope';
+			served.target === 'preview' &&
+			(await this.projectScope.hasScopes(user, server.projectId, [CONNECT_SCOPE]))
+				? 'no_preview_access'
+				: 'no_connect_scope';
 		return { reason, projectName };
 	}
 }

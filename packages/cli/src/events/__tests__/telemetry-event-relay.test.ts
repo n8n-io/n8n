@@ -1695,6 +1695,7 @@ describe('TelemetryEventRelay', () => {
 						subject: 'n8n-nodes-base.executeCommand',
 						subjectType: 'nodeType',
 						scope: 'instance',
+						managedBy: 'n8n',
 						matchedRuleId: 'rule-1',
 					},
 				],
@@ -1719,6 +1720,7 @@ describe('TelemetryEventRelay', () => {
 						subject_type: 'nodeType',
 						subject: 'n8n-nodes-base.executeCommand',
 						scope: 'instance',
+						managed_by: 'n8n',
 						matched_rule: true,
 					},
 				],
@@ -1747,6 +1749,7 @@ describe('TelemetryEventRelay', () => {
 						subject: 'n8n-nodes-base.executeCommand',
 						subjectType: 'nodeType',
 						scope: 'instance',
+						managedBy: 'admin',
 						matchedRuleId: 'rule-1',
 					},
 				],
@@ -1814,6 +1817,7 @@ describe('TelemetryEventRelay', () => {
 						subject: 'internal.acme.com',
 						subjectType: 'domain',
 						scope: 'instance',
+						managedBy: 'admin',
 						matchedRuleId: null,
 					},
 				],
@@ -1846,6 +1850,7 @@ describe('TelemetryEventRelay', () => {
 						subject: 'n8n-nodes-base.executeCommand',
 						subjectType: 'nodeType',
 						scope: 'instance',
+						managedBy: 'admin',
 						matchedRuleId: null,
 					},
 				],
@@ -1919,6 +1924,7 @@ describe('TelemetryEventRelay', () => {
 				subject: `n8n-nodes-base.node${index}`,
 				subjectType: 'nodeType',
 				scope: 'instance',
+				managedBy: 'admin' as const,
 				matchedRuleId: null,
 			}));
 
@@ -7621,6 +7627,15 @@ describe('TelemetryEventRelay', () => {
 			);
 		});
 
+		it('should track on `oidc-login-fallback-used` event', () => {
+			eventService.emit('oidc-login-fallback-used', { reason: 'no-holder', stage: 'callback' });
+
+			expect(telemetry.track).toHaveBeenCalledWith(
+				TELEMETRY_EVENT.TRUSTED_SOURCES.OIDC_LOGIN_USED_FALLBACK,
+				{ reason: 'no-holder', stage: 'callback' },
+			);
+		});
+
 		it('never sends the issuer of a trusted source', () => {
 			eventService.emit('trusted-source-created', { user, sourceId: 'source-1', issuer, facets });
 			eventService.emit('trusted-source-updated', { user, sourceId: 'source-1', issuer, facets });
@@ -8317,6 +8332,29 @@ describe('TelemetryEventRelay', () => {
 					first_publish: false,
 					source: 'ui',
 					thread_id: undefined,
+				},
+			);
+		});
+
+		it('tracks the version a builder unpublished and the source of the action', () => {
+			mcpEventService.emit('mcp-server-unpublished', {
+				serverId: 'server-1',
+				projectId: 'project-1',
+				userId: 'user-1',
+				versionNumber: 4,
+				source: 'assistant',
+				threadId: 'thread-1',
+			});
+
+			expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+				TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_UNPUBLISHED_CUSTOM_MCP_SERVER,
+				{
+					server_id: 'server-1',
+					project_id: 'project-1',
+					user_id: 'user-1',
+					version_number: 4,
+					source: 'assistant',
+					thread_id: 'thread-1',
 				},
 			);
 		});

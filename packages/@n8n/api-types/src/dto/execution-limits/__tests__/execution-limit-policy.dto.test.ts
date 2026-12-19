@@ -220,6 +220,7 @@ describe('ExecutionLimitPolicyDto', () => {
 			periodUnit: 'week' as const,
 			maxExecutions: null,
 			projectCount: 3,
+			scopes: ['newProjects'],
 			createdAt: new Date(),
 		};
 
@@ -229,7 +230,21 @@ describe('ExecutionLimitPolicyDto', () => {
 			periodUnit: 'week',
 			maxExecutions: null,
 			projectCount: 3,
+			scopes: ['newProjects'],
 		});
+	});
+
+	test('rejects an unknown scope', () => {
+		const source = {
+			id: 'a1',
+			name: 'Standard',
+			periodUnit: 'week' as const,
+			maxExecutions: null,
+			projectCount: 3,
+			scopes: ['instance'],
+		};
+
+		expect(ExecutionLimitPolicyDto.safeParse(source).success).toBe(false);
 	});
 });
 
@@ -263,6 +278,19 @@ describe('toExecutionLimitScopePolicy', () => {
 		expect(toExecutionLimitScopePolicy(policyWithCount)).toEqual({
 			policy: { id: 'policy-1', name: 'Standard team', periodUnit: 'day', maxExecutions: 5 },
 		});
+	});
+
+	test('keeps scopes out of the scope policy', () => {
+		const policy = {
+			id: '0b0f6f3e-6a53-4f0c-9d3b-2f2a8f1c5e11',
+			name: 'Standard team',
+			periodUnit: 'month' as const,
+			maxExecutions: 1000,
+		};
+
+		expect(
+			ExecutionLimitScopePolicyDto.parse({ policy: { ...policy, scopes: ['newProjects'] } }),
+		).toEqual({ policy });
 	});
 
 	test('produces output that the response DTO accepts', () => {
