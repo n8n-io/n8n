@@ -1,0 +1,265 @@
+{
+	"name": "Sort null values test",
+	"nodes": [
+		{
+			"parameters": {},
+			"id": "4aa837a2-7668-599c-8d8e-681288b7c91c",
+			"name": "When clicking \"Execute Workflow\"",
+			"type": "n8n-nodes-base.manualTrigger",
+			"typeVersion": 1,
+			"position": [0, 0]
+		},
+		{
+			"parameters": {
+				"data": [
+					{
+						"id": 1,
+						"value": "cherry"
+					},
+					{
+						"id": 2,
+						"value": null
+					},
+					{
+						"id": 3
+					},
+					{
+						"id": 4,
+						"value": "apple"
+					},
+					{
+						"id": 5,
+						"value": "date"
+					},
+					{
+						"id": 6,
+						"value": null
+					},
+					{
+						"id": 7,
+						"value": "banana"
+					},
+					{
+						"id": 8
+					},
+					{
+						"id": 9,
+						"value": "elder"
+					},
+					{
+						"id": 10,
+						"value": null
+					},
+					{
+						"id": 11,
+						"value": "fig"
+					}
+				]
+			},
+			"id": "2af063e0-f569-5f1e-bf2e-17bdbebb92b9",
+			"name": "Text With Nulls",
+			"type": "n8n-nodes-testing.testData",
+			"typeVersion": 1,
+			"position": [220, 0]
+		},
+		{
+			"parameters": {
+				"sortFieldsUi": {
+					"sortField": [
+						{
+							"fieldName": "value",
+							"order": "ascending"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "a6077923-3602-5eaa-978b-594c43e8466e",
+			"name": "Sort Ascending",
+			"type": "n8n-nodes-base.sort",
+			"typeVersion": 1.1,
+			"position": [440, 0]
+		},
+		{
+			"parameters": {
+				"sortFieldsUi": {
+					"sortField": [
+						{
+							"fieldName": "value",
+							"order": "descending"
+						}
+					]
+				},
+				"options": {}
+			},
+			"id": "fe58623b-db4f-5d78-8a97-03ec65005c24",
+			"name": "Sort Descending",
+			"type": "n8n-nodes-base.sort",
+			"typeVersion": 1.1,
+			"position": [440, 150]
+		}
+	],
+	"pinData": {
+		"Sort Ascending": [
+			{
+				"json": {
+					"id": 4,
+					"value": "apple"
+				}
+			},
+			{
+				"json": {
+					"id": 7,
+					"value": "banana"
+				}
+			},
+			{
+				"json": {
+					"id": 1,
+					"value": "cherry"
+				}
+			},
+			{
+				"json": {
+					"id": 5,
+					"value": "date"
+				}
+			},
+			{
+				"json": {
+					"id": 9,
+					"value": "elder"
+				}
+			},
+			{
+				"json": {
+					"id": 11,
+					"value": "fig"
+				}
+			},
+			{
+				"json": {
+					"id": 2,
+					"value": null
+				}
+			},
+			{
+				"json": {
+					"id": 6,
+					"value": null
+				}
+			},
+			{
+				"json": {
+					"id": 10,
+					"value": null
+				}
+			},
+			{
+				"json": {
+					"id": 3
+				}
+			},
+			{
+				"json": {
+					"id": 8
+				}
+			}
+		],
+		"Sort Descending": [
+			{
+				"json": {
+					"id": 3
+				}
+			},
+			{
+				"json": {
+					"id": 8
+				}
+			},
+			{
+				"json": {
+					"id": 2,
+					"value": null
+				}
+			},
+			{
+				"json": {
+					"id": 6,
+					"value": null
+				}
+			},
+			{
+				"json": {
+					"id": 10,
+					"value": null
+				}
+			},
+			{
+				"json": {
+					"id": 11,
+					"value": "fig"
+				}
+			},
+			{
+				"json": {
+					"id": 9,
+					"value": "elder"
+				}
+			},
+			{
+				"json": {
+					"id": 5,
+					"value": "date"
+				}
+			},
+			{
+				"json": {
+					"id": 1,
+					"value": "cherry"
+				}
+			},
+			{
+				"json": {
+					"id": 7,
+					"value": "banana"
+				}
+			},
+			{
+				"json": {
+					"id": 4,
+					"value": "apple"
+				}
+			}
+		]
+	},
+	"connections": {
+		"When clicking \"Execute Workflow\"": {
+			"main": [
+				[
+					{
+						"node": "Text With Nulls",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		},
+		"Text With Nulls": {
+			"main": [
+				[
+					{
+						"node": "Sort Ascending",
+						"type": "main",
+						"index": 0
+					},
+					{
+						"node": "Sort Descending",
+						"type": "main",
+						"index": 0
+					}
+				]
+			]
+		}
+	}
+}
