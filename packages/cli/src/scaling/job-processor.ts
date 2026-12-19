@@ -43,7 +43,10 @@ import {
 } from '@/execution-lifecycle/execution-lifecycle-hooks';
 import { prepareExecutionDataForDbUpdate } from '@/execution-lifecycle/shared/shared-hook-functions';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
-import { getWorkflowActiveStatusFromWorkflowData } from '@/executions/execution.utils';
+import {
+	getWorkflowActiveStatusFromWorkflowData,
+	getWorkflowDataForRun,
+} from '@/executions/execution.utils';
 import { ManualExecutionService } from '@/manual-execution.service';
 import { NodeTypes } from '@/node-types';
 import { withExpressionIsolate } from '@/utils';
@@ -242,7 +245,7 @@ export class JobProcessor {
 
 		const hooksData: IWorkflowExecutionDataProcess = {
 			executionMode: execution.mode,
-			workflowData: execution.workflowData,
+			workflowData: getWorkflowDataForRun(execution),
 			executionData: execution.data,
 			retryOf: execution.retryOf,
 			pushRef,

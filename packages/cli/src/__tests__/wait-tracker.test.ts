@@ -47,6 +47,7 @@ describe('WaitTracker', () => {
 	const project = mock<Project>({ id: 'projectId' });
 	const execution = mock<IExecutionResponse>({
 		id: '123',
+		workflowVersionId: null,
 		finished: false,
 		storedAt: 'fs',
 		waitTill: new Date(Date.now() + 1000),
@@ -224,6 +225,28 @@ describe('WaitTracker', () => {
 				false,
 				{ executionId: execution.id, expectedStatus: 'waiting', storedAt: 'fs' },
 			);
+		});
+
+		it('resumes with the version that started the execution after the workflow is republished', async () => {
+			const workflowData = mock<IWorkflowBase>({
+				id: 'abcd',
+				nodes: [],
+				activeVersionId: 'version-b',
+				versionId: undefined,
+			});
+			const savedExecution: IExecutionResponse = {
+				...execution,
+				workflowData,
+				workflowVersionId: 'version-a',
+			};
+			executionPersistence.findSingleExecution
+				.calledWith(execution.id)
+				.mockResolvedValueOnce(savedExecution);
+
+			await waitTracker.startExecution(execution.id);
+
+			expect(workflowRunner.run.mock.calls[0][0].workflowData.versionId).toBe('version-a');
+			expect(workflowData.versionId).toBeUndefined();
 		});
 
 		it('claims a resume attempt before reading the execution', async () => {
@@ -407,6 +430,7 @@ describe('WaitTracker', () => {
 			const setupParentExecutionTest = (shouldResume: boolean | undefined) => {
 				const parentExecution = mock<IExecutionResponse>({
 					id: 'parent_execution_id',
+					workflowVersionId: null,
 					finished: false,
 					storedAt: 'fs',
 					status: 'waiting',

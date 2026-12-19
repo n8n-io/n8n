@@ -135,6 +135,7 @@ describe('OTEL Workflow Tracing Integration', () => {
 		const resumed = workflowSpans.find((s) => s.attributes['n8n.execution.status'] === 'success')!;
 		expect(parked).toBeDefined();
 		expect(resumed).toBeDefined();
+		expect(resumed.attributes['n8n.workflow.version_id']).toBe(workflow.versionId);
 
 		expect(resumed.spanContext().traceId).toBe(parked.spanContext().traceId);
 		expect(resumed.parentSpanContext?.spanId).toBe(parked.spanContext().spanId);
@@ -193,6 +194,9 @@ describe('OTEL Workflow Tracing Integration', () => {
 		const workflow = await createWorkflow(createMultiNodeWorkflowFixture(), project);
 
 		const executionId = await executeWorkflowOnWorker(workflow, project.id);
+
+		const workflowSpan = otel.getFinishedSpans().find((s) => s.name === 'workflow.execute')!;
+		expect(workflowSpan.attributes['n8n.workflow.version_id']).toBe(workflow.versionId);
 
 		const nodeSpans = otel.getFinishedSpans().filter((s) => s.name === 'node.execute');
 		expect(nodeSpans).toHaveLength(workflow.nodes.length);

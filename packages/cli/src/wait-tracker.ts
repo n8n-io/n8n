@@ -17,6 +17,7 @@ import { UnexpectedError, UserError } from '@n8n/errors';
 import { ActiveExecutions } from '@/active-executions';
 import { ExecutionAlreadyResumingError } from '@/errors/execution-already-resuming.error';
 import { ExecutionPersistence } from '@/executions/execution-persistence';
+import { getWorkflowDataForRun } from '@/executions/execution.utils';
 import { ResumeAttemptService } from '@/executions/resume-attempt.service';
 import { OwnershipService } from '@/services/ownership.service';
 import { WorkflowPublisherService } from '@/workflows/workflow-publisher.service';
@@ -214,7 +215,7 @@ export class WaitTracker {
 		const data: IWorkflowExecutionDataProcess = {
 			executionMode: fullExecutionData.mode,
 			executionData: fullExecutionData.data,
-			workflowData: fullExecutionData.workflowData,
+			workflowData: getWorkflowDataForRun(fullExecutionData),
 			projectId: project.id,
 			pushRef: fullExecutionData.data.pushRef,
 			startedAt: fullExecutionData.startedAt,
