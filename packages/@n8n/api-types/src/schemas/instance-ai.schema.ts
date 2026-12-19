@@ -3527,7 +3527,8 @@ const simRunFields = {
 	/**
 	 * Requests the scenario makes fail. The next `count` requests to one of `hosts` get
 	 * `status` and never reach the simulated service. With `contains`, only a request that holds
-	 * that text fails (the one email to a given recipient).
+	 * that text fails (the one email to a given recipient). With `path`, only a request whose URL
+	 * path ends with it fails (the call that creates a record, not the lookup before it).
 	 */
 	faults: z
 		.array(
@@ -3536,6 +3537,7 @@ const simRunFields = {
 				status: z.number().int().min(400).max(599),
 				count: z.number().int().min(1).max(1000),
 				contains: z.string().min(1).max(500).optional(),
+				path: z.string().min(1).max(500).optional(),
 			}),
 		)
 		.max(50)

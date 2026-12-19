@@ -437,6 +437,7 @@ export async function runScenarioInSim(input: {
 			status: number;
 			count: number;
 			contains?: string;
+			path?: string;
 		}> = [];
 		const applyFaults = async () => {
 			for (const fault of data.faults) {
@@ -445,7 +446,7 @@ export async function runScenarioInSim(input: {
 				const { status, count } = faultPlan(fault);
 				// The service's own flag answers in the vendor's error format, but it cannot pick one call.
 				const flag =
-					fault.contains || fault.type === 'revoke_tokens'
+					fault.contains || fault.path || fault.type === 'revoke_tokens'
 						? undefined
 						: service.faultFlags.find((f) => f.status === status);
 				if (flag) await context.admin.setFault(seeded.tenant, flag.name, count);
@@ -455,6 +456,7 @@ export async function runScenarioInSim(input: {
 						status,
 						count,
 						...(fault.contains ? { contains: fault.contains } : {}),
+						...(fault.path ? { path: fault.path } : {}),
 					});
 				}
 			}

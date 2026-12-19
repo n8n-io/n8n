@@ -4,6 +4,7 @@
 
 import { getErrorMessage } from '@n8n/utils/errors/get-error-message';
 import { isRecord } from '@n8n/utils/is-record';
+import { DateTime } from 'luxon';
 import { randomBytes } from 'node:crypto';
 
 import { wholeId } from './evidence';
@@ -95,35 +96,8 @@ export function substituteStrings(value: unknown, substitute: (text: string) => 
 }
 
 const DATE_TOKEN = /\{\{(date|datetime):([+-]\d+)(mo|[dhm])(?:\|([^}]+))?\}\}/g;
-const UNIT_MS = { h: 3_600_000, m: 60_000 };
-
-/** The calendar fields of a moment in a time zone. */
-const localParts = (at: number, timeZone: string): Record<string, string> =>
-	Object.fromEntries(
-		new Intl.DateTimeFormat('en-CA', {
-			timeZone,
-			hourCycle: 'h23',
-			year: 'numeric',
-			month: '2-digit',
-			day: '2-digit',
-			hour: '2-digit',
-			minute: '2-digit',
-		})
-			.formatToParts(at)
-			.map((part) => [part.type, part.value]),
-	);
-
-/**
- * The calendar date `amount` days or months from the date of `at` in the time zone, as UTC midnight.
- * A day past the end of the target month becomes its last day.
- */
-const shiftDate = (at: number, amount: number, unit: 'd' | 'mo', timeZone: string): number => {
-	const local = localParts(at, timeZone);
-	const [year, month, day] = [Number(local.year), Number(local.month) - 1, Number(local.day)];
-	if (unit === 'd') return Date.UTC(year, month, day + amount);
-	const lastDay = new Date(Date.UTC(year, month + amount + 1, 0)).getUTCDate();
-	return Date.UTC(year, month + amount, Math.min(day, lastDay));
-};
+const UNITS = { mo: 'months', d: 'days', h: 'hours', m: 'minutes' } as const;
+const FORMATS: Record<string, string> = { YYYY: 'yyyy', MM: 'MM', DD: 'dd', HH: 'HH', mm: 'mm' };
 
 /**
  * Stored data is used on later days: a date the case gives relative to now is kept as
@@ -134,32 +108,14 @@ const shiftDate = (at: number, amount: number, unit: 'd' | 'mo', timeZone: strin
 export const fillDates = (text: string, timeZone = 'UTC', now = Date.now()): string =>
 	text.replace(
 		DATE_TOKEN,
-		(_, kind: string, amount: string, unit: 'mo' | 'd' | 'h' | 'm', format?: string) => {
-			let at = now;
-			let local: Record<string, string>;
-			if (unit === 'h' || unit === 'm') {
-				at += Number(amount) * UNIT_MS[unit];
-				local = localParts(at, timeZone);
-			} else {
-				// Days and months move the calendar date, so a clock change on the way cannot move the day.
-				const date = shiftDate(now, Number(amount), unit, timeZone);
-				at += date - shiftDate(now, 0, 'd', timeZone);
-				const [year, month, day] = new Date(date).toISOString().slice(0, 10).split('-');
-				local = { ...localParts(at, timeZone), year, month, day };
-			}
-			if (!format) {
-				return kind === 'date'
-					? `${local.year}-${local.month}-${local.day}`
-					: new Date(at).toISOString();
-			}
-			const parts: Record<string, string> = {
-				YYYY: local.year,
-				MM: local.month,
-				DD: local.day,
-				HH: local.hour,
-				mm: local.minute,
-			};
-			return format.replace(/YYYY|MM|DD|HH|mm/g, (part) => parts[part]);
+		(_, kind: string, amount: string, unit: keyof typeof UNITS, format?: string) => {
+			// Days and months keep the local time of day, so a clock change on the way cannot move the day.
+			const at = DateTime.fromMillis(now, { zone: timeZone }).plus({
+				[UNITS[unit]]: Number(amount),
+			});
+			if (!at.isValid) throw new RangeError(`Invalid time zone: ${timeZone}`);
+			if (format) return format.replace(/YYYY|MM|DD|HH|mm/g, (part) => at.toFormat(FORMATS[part]));
+			return kind === 'date' ? at.toFormat('yyyy-MM-dd') : new Date(at.toMillis()).toISOString();
 		},
 	);
 
