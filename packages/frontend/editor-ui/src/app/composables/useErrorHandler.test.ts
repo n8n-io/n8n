@@ -1,5 +1,6 @@
 import { NO_NETWORK_ERROR_CODE, ResponseError } from '@n8n/rest-api-client';
 import { captureException } from '@sentry/vue';
+import { AxiosError } from 'axios';
 import { useErrorHandler } from './useErrorHandler';
 
 const showMessageSpy = vi.hoisted(() => vi.fn());
@@ -27,6 +28,9 @@ describe('useErrorHandler', () => {
 	it.each([
 		['401 ResponseError', new ResponseError('Unauthorized', { httpStatusCode: 401 })],
 		['403 ResponseError', new ResponseError('Forbidden', { httpStatusCode: 403 })],
+		['404 ResponseError', new ResponseError('Not Found', { httpStatusCode: 404 })],
+		['404 AxiosError', Object.assign(new AxiosError('Not Found'), { response: { status: 404 } })],
+		['offline AxiosError', new AxiosError('Network Error')],
 		[
 			'offline ResponseError',
 			new ResponseError('Network unavailable', { errorCode: NO_NETWORK_ERROR_CODE }),
@@ -53,14 +57,15 @@ describe('useErrorHandler', () => {
 	);
 
 	it.each([
-		['500 ResponseError', new ResponseError('Internal Server Error', { httpStatusCode: 500 })],
+		['500 ResponseError', new ResponseError('Session not found', { httpStatusCode: 500 })],
+		['502 AxiosError', Object.assign(new AxiosError('Bad Gateway'), { response: { status: 502 } })],
 		['unexpected Error', new Error('Unexpected builder failure')],
 	])('reports %s to Sentry with source and context tags', (_, error) => {
 		const { handleError } = useErrorHandler({ source: 'ai-builder' });
 
 		handleError(error, { context: 'addNodes' });
 
-		expect(captureException).toHaveBeenCalledWith(error, {
+		expect(captureException).toHaveBeenCalledExactlyOnceWith(error, {
 			tags: {
 				source: 'ai-builder',
 				context: 'addNodes',

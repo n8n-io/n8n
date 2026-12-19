@@ -37,7 +37,8 @@ const HOST_REDACTION_OPTIONS: RedactionOptions = {
 };
 
 const ignoredErrors = [
-	{ instanceof: AxiosError },
+	// A 5xx status takes precedence: ECONNREFUSED can mean n8n could not reach another service.
+	// Keep these patterns for errors without a status and events without an original exception.
 	{ instanceof: ResponseError, message: /ECONNREFUSED/ },
 	{ instanceof: ResponseError, message: "Can't connect to n8n." },
 	{ instanceof: ResponseError, message: 'Unauthorized' },
@@ -92,32 +93,36 @@ function matchesEntryMessage(pattern: string | RegExp, message: string): boolean
 }
 
 function isIgnoredError(error: unknown): boolean {
-	return ignoredErrors.some((entry) => {
-		if (!(error instanceof entry.instanceof)) {
-			return false;
-		}
-
-		if ('message' in entry) {
-			// Stryker disable next-line StringLiteral: fallback empty string when Error.message is absent; no ignoredErrors regex matches an arbitrary sentinel
-			return matchesEntryMessage(entry.message, error.message ?? '');
-		}
-
-		return true;
-	});
-}
-
-function matchesIgnoredMessage(message: string): boolean {
 	return ignoredErrors.some(
-		(entry) => 'message' in entry && matchesEntryMessage(entry.message, message),
+		(entry) =>
+			error instanceof entry.instanceof &&
+			// Stryker disable next-line StringLiteral: No ignored pattern matches the fallback for a missing message.
+			matchesEntryMessage(entry.message, error.message ?? ''),
 	);
 }
 
+function matchesIgnoredMessage(message: string): boolean {
+	return ignoredErrors.some((entry) => matchesEntryMessage(entry.message, message));
+}
+
+function isServerErrorStatus(status: number | undefined): boolean {
+	return status !== undefined && status >= 500 && status < 600;
+}
+
 export function shouldReportError(error: unknown): boolean {
-	if (isReleaseExpired(activeReleaseExpiresAt)) {
+	if (isReleaseExpired(activeReleaseExpiresAt) || isNonReportableResponseError(error)) {
 		return false;
 	}
 
-	return !isNonReportableResponseError(error) && !isIgnoredError(error);
+	if (error instanceof AxiosError) {
+		return isServerErrorStatus(error.response?.status);
+	}
+
+	if (error instanceof ResponseError && isServerErrorStatus(error.httpStatusCode)) {
+		return true;
+	}
+
+	return !isIgnoredError(error);
 }
 
 function redactSearchParams(params: URLSearchParams): string {
