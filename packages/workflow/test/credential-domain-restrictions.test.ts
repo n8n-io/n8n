@@ -193,6 +193,33 @@ describe('isDomainAllowed', () => {
 		});
 	});
 
+	describe('with repeated checks of the same allowlist', () => {
+		it('should give the same answers after many distinct allowlists', () => {
+			const allowedDomains = 'api.example.com, *.example.org, münchen.de';
+			const check = () => {
+				expect(isDomainAllowed({ url: 'https://api.example.com', allowedDomains })).toBe(true);
+				expect(isDomainAllowed({ url: 'https://sub.example.org', allowedDomains })).toBe(true);
+				expect(isDomainAllowed({ url: 'https://example.org', allowedDomains })).toBe(false);
+				expect(isDomainAllowed({ url: 'https://xn--mnchen-3ya.de', allowedDomains })).toBe(true);
+			};
+
+			check();
+			check();
+
+			// More distinct allowlists than the cache keeps, so the first one is evicted.
+			for (let i = 0; i < 130; i++) {
+				expect(
+					isDomainAllowed({
+						url: `https://site-${i}.example.com`,
+						allowedDomains: `site-${i}.example.com`,
+					}),
+				).toBe(true);
+			}
+
+			check();
+		});
+	});
+
 	describe('edge cases', () => {
 		it('should handle invalid URLs safely', () => {
 			expect(isDomainAllowed({ url: 'not-a-valid-url', allowedDomains: 'example.com' })).toBe(

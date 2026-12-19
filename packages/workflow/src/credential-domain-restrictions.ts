@@ -134,6 +134,46 @@ function normalizeAllowedDomain(domain: string): string {
 	return isWildcard ? `*.${asciiHost}` : asciiHost;
 }
 
+type NormalizedAllowedDomains = {
+	exact: Set<string>;
+	/** Suffixes of `*.` entries, without the `*.` prefix. Never empty strings. */
+	wildcards: string[];
+};
+
+/**
+ * Normalising an allowlist parses every entry with `URL`, and the same allowlist
+ * string is checked on every request a credential makes. Keep the parsed form of
+ * the most recently used allowlists. Bounded so a stream of distinct strings
+ * cannot grow memory without limit.
+ */
+const ALLOWED_DOMAINS_CACHE_LIMIT = 128;
+const normalizedAllowedDomainsCache = new Map<string, NormalizedAllowedDomains>();
+
+function getNormalizedAllowedDomains(allowedDomains: string): NormalizedAllowedDomains {
+	const cached = normalizedAllowedDomainsCache.get(allowedDomains);
+	if (cached) return cached;
+
+	const normalized: NormalizedAllowedDomains = { exact: new Set(), wildcards: [] };
+	for (const rawDomain of allowedDomains.split(',')) {
+		const domain = normalizeAllowedDomain(rawDomain.trim().toLowerCase().replace(/\.$/, ''));
+		if (!domain) continue;
+
+		if (domain.startsWith('*.')) {
+			const domainSuffix = domain.substring(2);
+			if (domainSuffix) normalized.wildcards.push(domainSuffix);
+		} else {
+			normalized.exact.add(domain);
+		}
+	}
+
+	if (normalizedAllowedDomainsCache.size >= ALLOWED_DOMAINS_CACHE_LIMIT) {
+		const oldestKey = normalizedAllowedDomainsCache.keys().next().value;
+		if (oldestKey !== undefined) normalizedAllowedDomainsCache.delete(oldestKey);
+	}
+	normalizedAllowedDomainsCache.set(allowedDomains, normalized);
+	return normalized;
+}
+
 /** `*.example.com` matches subdomains only, never the bare domain. */
 export function isDomainAllowed(options: { url: string; allowedDomains: string }): boolean {
 	const { url: urlString, allowedDomains } = options;
@@ -144,19 +184,11 @@ export function isDomainAllowed(options: { url: string; allowedDomains: string }
 	const hostname = toHostname(urlString);
 	if (!hostname) return false;
 
-	const allowedDomainsList = allowedDomains
-		.split(',')
-		.map((domain) => normalizeAllowedDomain(domain.trim().toLowerCase().replace(/\.$/, '')))
-		.filter(Boolean);
+	const { exact, wildcards } = getNormalizedAllowedDomains(allowedDomains);
+	if (exact.has(hostname)) return true;
 
-	for (const allowedDomain of allowedDomainsList) {
-		if (allowedDomain.startsWith('*.')) {
-			const domainSuffix = allowedDomain.substring(2);
-			if (!domainSuffix) continue;
-			if (hostname.endsWith('.' + domainSuffix)) return true;
-		} else if (hostname === allowedDomain) {
-			return true;
-		}
+	for (const domainSuffix of wildcards) {
+		if (hostname.endsWith('.' + domainSuffix)) return true;
 	}
 
 	return false;
