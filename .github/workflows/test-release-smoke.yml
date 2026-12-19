@@ -16,6 +16,9 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      rehearsal:
+        type: boolean
+        default: false
       channel:
         description: 'Release channel or track label (for example master or beta)'
         required: false
@@ -109,6 +112,7 @@ jobs:
       - name: Determine channel and image references
         id: context
         env:
+          REHEARSAL: ${{ inputs.rehearsal }}
           INPUT_CHANNEL: ${{ inputs.channel }}
           INPUT_N8N_IMAGE: ${{ inputs.n8n_image }}
           INPUT_N8N_PC_IMAGE: ${{ inputs.n8n_pc_image }}
@@ -116,6 +120,10 @@ jobs:
           INPUT_RUNNERS_DISTROLESS_IMAGE: ${{ inputs.runners_distroless_image }}
         run: |
           set -euo pipefail
+          if [[ "$REHEARSAL" == true ]]; then
+            printf 'channel=rehearsal\nchannel_slug=rehearsal\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           CHANNEL="${INPUT_CHANNEL:-master}"
 
           if [[ "$CHANNEL" == *$'\n'* || "$CHANNEL" == *$'\r'* || ! "$CHANNEL" =~ ^[A-Za-z0-9._/-]+$ ]]; then
@@ -223,6 +231,7 @@ jobs:
 
       - name: Pin image references by digest
         id: pin
+        if: ${{ !inputs.rehearsal }}
         env:
           CHANNEL: ${{ steps.context.outputs.channel }}
           N8N_TAG: ${{ steps.context.outputs.n8n_tag }}
@@ -278,7 +287,7 @@ jobs:
   compose:
     name: smoke · ${{ needs.resolve.outputs.channel }} · compose
     needs: resolve
-    if: needs.resolve.outputs.n8n != '' && needs.resolve.outputs.runners != ''
+    if: inputs.rehearsal || (needs.resolve.outputs.n8n != '' && needs.resolve.outputs.runners != '')
     runs-on: blacksmith-4vcpu-bmi-n8n
     timeout-minutes: 25
     permissions:
@@ -323,6 +332,16 @@ jobs:
             echo "PLAYWRIGHT_BROWSERS_PATH=$GITHUB_WORKSPACE/packages/quality/testing/playwright/.playwright-browsers" >> "$GITHUB_ENV"
             pnpm turbo run install-browsers --filter=n8n-playwright
           fi
+
+      - name: Download rehearsal images
+        if: inputs.rehearsal
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rehearsal-amd64
+          path: ${{ runner.temp }}/oci/rehearsal-amd64
+      - name: Pin the rehearsal images in a local registry
+        if: inputs.rehearsal
+        run: node .github/scripts/docker/rehearse.mjs smoke "$RUNNER_TEMP/oci"
 
       - name: Authenticate with Currents
         if: vars.CURRENTS_OIDC_POLICY_ID != ''
@@ -578,6 +597,7 @@ jobs:
           fi
           rm -rf "$COMPOSE_DIR" "$RUNNER_TEMP/compose-diagnostics" "$RUNNER_TEMP/playwright-artifacts"
           rm -f "$SMOKE_STATE_FILE"
+          if [[ -n "${SMOKE_REGISTRY:-}" ]]; then docker stop "$SMOKE_REGISTRY"; fi
 
       - name: Cancel Currents run if workflow is cancelled
         if: ${{ cancelled() && env.CURRENTS_RECORD_KEY != '' }}
@@ -590,7 +610,7 @@ jobs:
   cloud-runtime:
     name: smoke · ${{ needs.resolve.outputs.channel }} · cloud-runtime
     needs: resolve
-    if: needs.resolve.outputs.n8n_pc != '' && needs.resolve.outputs.runners_distroless != ''
+    if: inputs.rehearsal || (needs.resolve.outputs.n8n_pc != '' && needs.resolve.outputs.runners_distroless != '')
     runs-on: blacksmith-4vcpu-bmi-n8n
     timeout-minutes: 25
     permissions:
@@ -634,6 +654,16 @@ jobs:
             echo "PLAYWRIGHT_BROWSERS_PATH=$GITHUB_WORKSPACE/packages/quality/testing/playwright/.playwright-browsers" >> "$GITHUB_ENV"
             pnpm turbo run install-browsers --filter=n8n-playwright
           fi
+
+      - name: Download rehearsal images
+        if: inputs.rehearsal
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rehearsal-amd64
+          path: ${{ runner.temp }}/oci/rehearsal-amd64
+      - name: Pin the rehearsal images in a local registry
+        if: inputs.rehearsal
+        run: node .github/scripts/docker/rehearse.mjs smoke "$RUNNER_TEMP/oci"
 
       - name: Authenticate with Currents
         if: vars.CURRENTS_OIDC_POLICY_ID != ''
@@ -1158,6 +1188,7 @@ jobs:
           fi
           rm -rf "$COMPOSE_DIR" "$RUNNER_TEMP/cloud-runtime-diagnostics" "$RUNNER_TEMP/playwright-artifacts"
           rm -f "$SMOKE_STATE_FILE"
+          if [[ -n "${SMOKE_REGISTRY:-}" ]]; then docker stop "$SMOKE_REGISTRY"; fi
 
       - name: Cancel Currents run if workflow is cancelled
         if: ${{ cancelled() && env.CURRENTS_RECORD_KEY != '' }}

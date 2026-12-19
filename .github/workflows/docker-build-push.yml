@@ -48,6 +48,9 @@ on:
         required: false
         type: string
         default: ''
+      smoke_channel:
+        type: string
+        default: stable
       create_attestations:
         description: 'Create release provenance, VEX, and SBOM attestations'
         required: false
@@ -261,6 +264,8 @@ jobs:
     needs: [determine-build-context, build-app]
     permissions:
       contents: read
+      packages: read
+      id-token: write # Currents authentication in smoke jobs only
     uses: ./.github/workflows/docker-rehearse.yml
     with:
       started: ${{ needs.determine-build-context.outputs.started }}
@@ -459,6 +464,22 @@ jobs:
           echo "Calling success URL: ${{ env.SUCCESS_URL }}"
           curl -v "${{ env.SUCCESS_URL }}" || echo "Failed to call success URL"
         shell: bash
+
+  test-release-smoke:
+    name: Run release smoke tests
+    needs: create_multi_arch_manifest
+    if: inputs.create_attestations
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    uses: ./.github/workflows/test-release-smoke.yml
+    with:
+      channel: ${{ inputs.smoke_channel }}
+      n8n_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.n8n_image, needs.create_multi_arch_manifest.outputs.n8n_digest) }}
+      n8n_pc_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.n8n_pc_image, needs.create_multi_arch_manifest.outputs.n8n_pc_digest) }}
+      runners_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.runners_image, needs.create_multi_arch_manifest.outputs.runners_digest) }}
+      runners_distroless_image: ${{ format('{0}@{1}', needs.create_multi_arch_manifest.outputs.runners_distroless_image, needs.create_multi_arch_manifest.outputs.runners_distroless_digest) }}
 
   provenance:
     name: Sign index (${{ matrix.target.label }})
