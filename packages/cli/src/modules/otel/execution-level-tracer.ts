@@ -156,8 +156,7 @@ export class ExecutionLevelTracer {
 				}
 			}
 
-			//	We don't expect any to be open but we should close any children still running
-			this.endDanglingNodeSpans(params.executionId);
+			this.endDanglingNodeSpans(params.executionId, params.status);
 			span.end();
 		} catch (error) {
 			this.logger.warn('Failed to end workflow span', {
@@ -185,7 +184,7 @@ export class ExecutionLevelTracer {
 			});
 			span.setStatus({ code: SpanStatusCode.ERROR });
 			span.recordException(new WorkflowCrashedError());
-			this.endDanglingNodeSpans(params.executionId, NODE_TERMINATION_REASON.workflowCrashed);
+			this.endDanglingNodeSpans(params.executionId, 'crashed');
 			span.end(params.stoppedAt);
 		} catch (error) {
 			this.logger.warn('Failed to end crashed workflow span', {
@@ -402,15 +401,19 @@ export class ExecutionLevelTracer {
 		);
 	}
 
-	private endDanglingNodeSpans(
-		executionId: string,
-		reason: NodeTerminationReason = NODE_TERMINATION_REASON.workflowCancelled,
-	): void {
+	private endDanglingNodeSpans(executionId: string, status: ExecutionStatus): void {
 		const executionNodes = this.activeNodeSpansByExecutionId.get(executionId);
 		if (!executionNodes) return;
 
-		for (const tracked of executionNodes.values()) {
-			terminateSpan(tracked.span, reason);
+		for (const { span } of executionNodes.values()) {
+			if (status === 'canceled') {
+				terminateSpan(span, NODE_TERMINATION_REASON.workflowCancelled);
+			} else if (status === 'crashed') {
+				terminateSpan(span, NODE_TERMINATION_REASON.workflowCrashed);
+			} else {
+				// Without a node result, the workflow outcome does not tell us how the node ended.
+				span.end();
+			}
 		}
 
 		this.activeNodeSpansByExecutionId.delete(executionId);
