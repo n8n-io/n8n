@@ -43,12 +43,13 @@ function mountSetup(workspaceCount: number, managerCredentialCount = 1, installE
 					template:
 						'<div><slot :step="{ id: \'connect\' }" /><slot :step="{ id: \'install\' }" /></div>',
 				},
-				N8nSelect: {
-					props: ['modelValue'],
+				// The select file name is Select, which is the name Vue Test Utils stubs.
+				Select: {
+					props: ['modelValue', 'items'],
 					emits: ['update:modelValue'],
-					template: '<select><slot /></select>',
+					template:
+						'<select v-bind="$attrs" :value="modelValue" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in items" :key="item.value" :value="item.value">{{ item.label }}</option></select>',
 				},
-				N8nOption: { template: '<option />' },
 				CredentialsDropdown: {
 					emits: ['credentialSelected', 'newCredential'],
 					template:
@@ -81,10 +82,21 @@ describe('AgentChannelSlackManagedSetup', () => {
 		expect(installApp).toHaveBeenCalledWith('manager', 'T1');
 	});
 
-	it('shows the workspace selector when multiple workspaces are available', () => {
+	it('names the workspace selector for assistive technology', () => {
 		const { wrapper } = mountSetup(2);
 
-		expect(wrapper.find('[data-testid="slack-managed-workspace-select"]').exists()).toBe(true);
+		expect(
+			wrapper.get('[data-testid="slack-managed-workspace-select"]').attributes('aria-label'),
+		).toBe('agents.channels.slack.managed.workspace.placeholder');
+	});
+
+	it('installs the workspace the user selects', async () => {
+		const { wrapper, installApp } = mountSetup(2);
+
+		await wrapper.get('[data-testid="slack-managed-workspace-select"]').setValue('T2');
+		await wrapper.get('[data-testid="slack-managed-install"]').trigger('click');
+
+		expect(installApp).toHaveBeenCalledWith('manager', 'T2');
 	});
 
 	it('shows the Slack app limit message when installation exceeds service limits', async () => {

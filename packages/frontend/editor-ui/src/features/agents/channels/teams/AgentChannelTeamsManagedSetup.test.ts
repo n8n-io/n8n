@@ -899,7 +899,10 @@ describe('AgentChannelTeamsManagedSetup', () => {
 			);
 
 			await waitFor(() => expect(getByTestId('teams-bot-no-subscription')).toBeVisible());
-			expect(getByTestId('teams-bot-no-subscriptions-select')).toBeVisible();
+			expect(getByTestId('teams-bot-no-subscriptions-select')).toHaveAttribute(
+				'aria-label',
+				'agents.channels.teams.managed.createBot.subscription',
+			);
 			expect(getByTestId('teams-use-own-app-from-bot-step')).toBeVisible();
 			expect(queryByTestId('teams-create-bot')).not.toBeInTheDocument();
 			// Microsoft stopped allowing new Bot Channels Registrations, so the
@@ -1026,6 +1029,51 @@ describe('AgentChannelTeamsManagedSetup', () => {
 			await fireEvent.click(getByTestId('teams-install-download-package'));
 
 			await waitFor(() => expect(getByTestId('teams-finish-upload-hint')).toBeVisible());
+		});
+
+		it('provisions the bot with the subscription the picker selects', async () => {
+			const provisionBot = vi.fn().mockResolvedValue(true);
+			const { getByTestId } = renderComponent({
+				props: props(
+					signedIn({
+						provisionedApp: ref({
+							credentialId: 'bot-cred-1',
+							appId: 'app-1',
+							appName: 'Support Bot (n8n)',
+							organizationName: 'Acme Corp',
+							entraAppUrl: 'https://entra.microsoft.com/app-1',
+							fileAccessConsentUrl: null,
+							secretExpiresAt: '2028-09-17T00:00:00Z',
+						}),
+						subscriptions: ref([
+							{ id: 'sub-1', name: 'Production' },
+							{ id: 'sub-2', name: 'Sandbox' },
+						]),
+						provisionBot,
+					}),
+				),
+				pinia: createTestingPinia(),
+				global: {
+					stubs: {
+						...stubs,
+						// The select file name is Select, which is the name Vue Test Utils stubs.
+						Select: {
+							props: ['modelValue', 'items', 'disabled'],
+							emits: ['update:modelValue'],
+							template:
+								'<select v-bind="$attrs" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in items" :key="item.value" :value="item.value">{{ item.label }}</option></select>',
+						},
+					},
+				},
+			});
+
+			await waitFor(() => expect(getByTestId('teams-bot-subscription')).toBeVisible());
+			await fireEvent.change(getByTestId('teams-bot-subscription'), {
+				target: { value: 'sub-2' },
+			});
+			await fireEvent.click(getByTestId('teams-create-bot'));
+
+			await waitFor(() => expect(provisionBot).toHaveBeenCalledWith('sub-2'));
 		});
 
 		/** Nothing else asserts the button actually provisions what was chosen. */
