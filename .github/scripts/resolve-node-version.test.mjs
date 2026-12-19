@@ -29,6 +29,13 @@ describe('readNodeVersion', () => {
 		assert.match(readNodeVersion(readFileSync(BAKE_FILE, 'utf8')), /^\d+\.\d+\.\d+$/);
 	});
 
+	it('matches the node pin in mise.toml', () => {
+		const bakeVersion = readNodeVersion(readFileSync(BAKE_FILE, 'utf8'));
+		const miseToml = readFileSync(new URL('../../mise.toml', import.meta.url), 'utf8');
+		const miseVersion = /^node\s*=\s*"([^"]+)"$/m.exec(miseToml)?.[1];
+		assert.equal(miseVersion, bakeVersion);
+	});
+
 	for (const version of ['26.13', '26', 'latest', '']) {
 		it(`rejects '${version}', which is no exact version`, () => {
 			assert.throws(() => readNodeVersion(hcl(version)), /pins no exact NODE_VERSION/);
