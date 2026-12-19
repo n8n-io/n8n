@@ -4,7 +4,8 @@
 		"@n8n/typescript-config/tsconfig.backend.go.json"
 	],
 	"compilerOptions": {
-		"types": ["node", "vitest/globals"]
+		"types": ["node", "vitest/globals"],
+		"removeComments": false
 	},
 	"include": ["src/**/*.ts"]
 }
