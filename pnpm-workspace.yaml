@@ -319,7 +319,6 @@ catalog:
   tsdown: ^0.16.5
   tsx: ^4.23.15
   turndown: ^7.2.4
-  typescript: 6.0.2
   typescript-eslint: 8.70.0
   uuid: 11.1.1
   validator: 13.15.26
@@ -328,7 +327,7 @@ catalog:
   vite-plugin-singlefile: 2.3.3
   vitest: 5.0.1
   vitest-mock-extended: ^3.1.0
-  vize: 0.715.0
+  vize: 0.915.0
   vm2: 3.12.2
   xml2js: 0.6.2
   xss: 1.0.15
@@ -546,7 +545,6 @@ overrides:
   socks@2: 2.8.9
   brace-expansion@5: 5.0.13
   domutils@4: 4.1.0
-  '@tootallnate/once@2': 2.0.1
   '@opentelemetry/exporter-prometheus@<=0.217.0': 0.217.0
   '@opentelemetry/sdk-node@<=0.217.0': 0.217.0
   '@daytona/sdk@0.205.1>@aws-sdk/client-s3': 3.808.0

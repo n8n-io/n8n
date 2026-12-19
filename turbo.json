@@ -96,30 +96,16 @@
 		},
 		// A build can clean dist or restore it from cache. Run the package's check after
 		// its build so that neither task overwrites the other's incremental state.
-		// Packages that run `vize check` load their config from `@n8n/oxlint-config/vize-check`.
 		"typecheck": {
-			"dependsOn": [
-				"build",
-				"^build",
-				"@n8n/vitest-config#build:test-tooling",
-				"@n8n/oxlint-config#build:lint-config"
-			]
+			"dependsOn": ["build", "^build", "@n8n/vitest-config#build:test-tooling"]
 		},
-		// Vize checks the editor source without the Vite build output.
+		// The type check reads the editor source without the Vite build output.
 		"n8n-editor-ui#typecheck": {
-			"dependsOn": [
-				"^build",
-				"@n8n/vitest-config#build:test-tooling",
-				"@n8n/oxlint-config#build:lint-config"
-			]
+			"dependsOn": ["^build", "@n8n/vitest-config#build:test-tooling"]
 		},
 		// Storybook opts out of the workspace build.
 		"@n8n/storybook#typecheck": {
-			"dependsOn": [
-				"^build",
-				"@n8n/vitest-config#build:test-tooling",
-				"@n8n/oxlint-config#build:lint-config"
-			]
+			"dependsOn": ["^build", "@n8n/vitest-config#build:test-tooling"]
 		},
 		"n8n-playwright#typecheck": {
 			"dependsOn": [

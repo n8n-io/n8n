@@ -45,7 +45,6 @@ export const frontendFiles = (name) => [
 	['vite.config.ts.template', 'vite.config.ts'],
 	['oxlint.config.mts.template', 'oxlint.config.mts'],
 	['vize-lint.config.mjs.template', 'vize-lint.config.mjs'],
-	['vize-check.config.mjs.template', 'vize-check.config.mjs'],
 	['stylelint.config.mjs.template', 'stylelint.config.mjs'],
 	['biome.jsonc.template', 'biome.jsonc'],
 	['README.md.template', 'README.md'],
@@ -64,9 +63,9 @@ export const frontendFiles = (name) => [
  *   1. `@n8n/frontend-vite-config/index.ts` gets an entry in `modulePackages`. The shell then
  *      resolves the module to its `src`. The table is a hand-made list.
  *   2. `editor-ui/package.json` gets the devDependency. pnpm then links the package, and a bare
- *      import of it also resolves outside Vite, for `vize check` and for Node. editor-ui bundles
+ *      import of it also resolves outside Vite, for the type check and for Node. editor-ui bundles
  *      everything it imports, so all of its dependencies are devDependencies.
- *   3. `editor-ui/tsconfig.json` gets the two `paths` entries. `vize check` then reads the same
+ *   3. `editor-ui/tsconfig.json` gets the two `paths` entries. The type check then reads the same
  *      source that Vite reads. `editor-ui/vite/aliases.test.ts` fails when 1 and 3 disagree.
  *   4. `editor-ui/src/app/modules.manifest.ts` gets the descriptor, imported from the
  *      `<package>/<name>.module` subpath. The barrel would pull the whole module into the boot

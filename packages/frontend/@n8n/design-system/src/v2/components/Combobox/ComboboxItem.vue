@@ -43,7 +43,6 @@ const leadingUi = computed(() => ({
 </script>
 
 <template>
-	<!-- @vue-expect-error Vize 0.715.0 checks this fallthrough attribute as a prop. Remove this line when the Vize pin goes up. -->
 	<ComboboxItem
 		v-if="props.value !== ''"
 		:class="$style.root"

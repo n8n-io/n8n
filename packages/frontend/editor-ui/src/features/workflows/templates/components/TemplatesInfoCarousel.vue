@@ -118,7 +118,7 @@ onBeforeMount(() => {
 				:collection="collection"
 				:show-item-count="showItemCount"
 				:width="cardsWidth"
-				@click="(e) => onCardClick(e, collection.id)"
+				@click="(e: MouseEvent) => onCardClick(e, collection.id)"
 			/>
 		</VueAgile>
 		<button
