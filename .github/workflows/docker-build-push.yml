@@ -228,7 +228,6 @@ jobs:
         with:
           node-version: ${{ steps.node.outputs.version }}
           build-command: pnpm build:n8n
-          skip-cache: ${{ (inputs.create_attestations || inputs.rehearsal) && 'true' || 'false' }}
         env:
           TURBO_CACHE: ${{ (inputs.create_attestations || inputs.rehearsal) && 'local:rw' || 'local:rw,remote:rw' }}
           RELEASE: ${{ needs.determine-build-context.outputs.n8n_version }}
@@ -283,13 +282,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Use a fresh BuildKit instance for releases
-        if: inputs.create_attestations
-        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        with:
-          cache-binary: false
       - name: Set up Docker Buildx
-        if: ${{ !inputs.create_attestations }}
         uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2.4.0
         with:
           # Blacksmith stores a separate Sticky Disk variant per architecture.
@@ -412,6 +405,12 @@ jobs:
           sparse-checkout: .github
           persist-credentials: false
 
+      # The runner's Buildx does not support imagetools create --metadata-file.
+      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+        with:
+          version: v0.39.1
+          driver: docker
+          cache-binary: false
       - name: Login to Docker registries
         uses: ./.github/actions/docker-registry-login
         with:
