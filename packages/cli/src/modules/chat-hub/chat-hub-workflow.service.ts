@@ -5,7 +5,10 @@ import {
 	type ChatHubBaseLLMModel,
 	type ChatProviderSettingsDto,
 	type ChatHubAgentKnowledgeItem,
+	type ChatHubDroppedTools,
+	type PolicyViolation,
 	isChatHubToolTypeAllowed,
+	POLICY_VIOLATION_KIND,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { WorkflowVersionedSettingsService } from '@n8n/backend-services';
@@ -52,7 +55,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { BadRequestError, OperationalError } from '@n8n/errors';
 import type { UserLike } from '@/types/user-like.types';
-import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
+import { hasCheckErrors, PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
@@ -1354,7 +1357,12 @@ Respond the title only:`,
 				trx,
 			);
 
-			return await this.createChatWorkflow(
+			const { tools: allowedTools, droppedTools } = await this.dropPolicyBlockedTools(
+				this.filterAllowedTools(user, tools),
+				projectId,
+			);
+
+			const prepared = await this.createChatWorkflow(
 				user.id,
 				sessionId,
 				projectId,
@@ -1364,13 +1372,15 @@ Respond the title only:`,
 				credentials,
 				model,
 				systemMessage,
-				this.filterAllowedTools(user, tools),
+				allowedTools,
 				timeZone,
 				vectorStoreSearch,
 				executionMetadata,
 				txCtx,
 				providerSettings,
 			);
+
+			return { ...prepared, droppedTools };
 		});
 	}
 
@@ -1388,6 +1398,65 @@ Respond the title only:`,
 			});
 			return false;
 		});
+	}
+
+	/**
+	 * One blocked tool would make the policy refuse the whole chat workflow, so leave it out and
+	 * report it. Each tool is evaluated alone, so its violations are its own; `evaluate` is silent,
+	 * and the final workflow still goes through the enforced save.
+	 */
+	private async dropPolicyBlockedTools(
+		tools: INode[],
+		projectId: string,
+	): Promise<{ tools: INode[]; droppedTools?: ChatHubDroppedTools }> {
+		if (tools.length === 0 || !this.policyEnforcementService.hasChecksFor('workflowSave')) {
+			return { tools };
+		}
+
+		const decisions = await Promise.all(
+			tools.map(
+				async (tool) =>
+					await this.policyEnforcementService.evaluateWorkflowSave({
+						workflow: { id: null, name: 'Chat Hub tool', nodes: [tool] },
+						storedWorkflow: null,
+						projectId,
+					}),
+			),
+		);
+
+		const { nodeTypeUnavailable, credentialTypeUnavailable } = POLICY_VIOLATION_KIND;
+		const kept: INode[] = [];
+		const dropped: INode[] = [];
+		const violations = new Map<string, PolicyViolation>();
+
+		tools.forEach((tool, index) => {
+			const decision = decisions[index];
+			const blocked = hasCheckErrors(decision)
+				? []
+				: decision.violations.filter(
+						({ kind }) => kind === nodeTypeUnavailable || kind === credentialTypeUnavailable,
+					);
+			if (blocked.length === 0) {
+				kept.push(tool);
+				return;
+			}
+
+			dropped.push(tool);
+			for (const violation of blocked) {
+				violations.set(`${violation.kind}:${violation.subject}`, violation);
+			}
+			this.logger.warn('Skipped a Chat Hub tool that a policy blocks', { toolType: tool.type });
+		});
+
+		if (dropped.length === 0) return { tools };
+
+		return {
+			tools: kept,
+			droppedTools: {
+				toolNames: dropped.map((tool) => tool.name),
+				violations: [...violations.values()],
+			},
+		};
 	}
 
 	private async prepareChatAgentWorkflow(
