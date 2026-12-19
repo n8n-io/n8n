@@ -15,17 +15,40 @@ inputs:
     description: 'standard, coverage, or pc. Coverage uses build:docker:coverage. pc builds n8n on the pointer-compressed Node base images.'
     required: false
     default: 'standard'
+  fallback-sha:
+    description: 'After a restore miss, build for this SHA and load both images for the current job.'
+    required: false
+    default: ''
 
 runs:
   using: 'composite'
   steps:
+    # A restore miss already checked the key. A second lookup cannot supply the local images.
+    - name: Start lookup timer
+      id: cache-check-start
+      if: inputs.fallback-sha == ''
+      shell: bash
+      run: echo "ms=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
+
     - name: Check cache for existing image
+      if: inputs.fallback-sha == ''
       id: cache-check
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: n8n-docker-image-v2-${{ inputs.build-variant }}-${{ github.sha }}
         path: /tmp/n8n-images
         lookup-only: true
+
+    - name: Report lookup time
+      if: ${{ !cancelled() && steps.cache-check-start.outputs.ms != '' && steps.cache-check.outcome != 'skipped' }}
+      shell: bash
+      env:
+        BUILD_VARIANT: ${{ inputs.build-variant }}
+        START: ${{ steps.cache-check-start.outputs.ms }}
+        RESULT: ${{ steps.cache-check.outcome != 'success' && steps.cache-check.outcome || steps.cache-check.outputs.cache-hit == 'true' && 'hit' || 'miss' }}
+      run: |
+        source .github/actions/build-n8n-docker/phases.sh
+        report_phase lookup "$START" "$RESULT"
 
     - name: Build Docker image
       if: steps.cache-check.outputs.cache-hit != 'true'
@@ -39,6 +62,16 @@ runs:
         DOCKER_BUILD_TARBALL_DIR: /tmp/n8n-images
         DOCKER_BUILD_PC: ${{ inputs.build-variant == 'pc' }}
 
+    - name: Check archives and load images for templates or fallback
+      if: steps.cache-check.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        BUILD_VARIANT: ${{ inputs.build-variant }}
+        MODE: ${{ inputs.fallback-sha != '' && 'fallback' || 'prepare' }}
+      run: |
+        source .github/actions/build-n8n-docker/phases.sh
+        load_images /tmp/n8n-images "$MODE"
+
     # Migrate once per image, not once per stack on each shard. Keep the
     # coverage variant on the regular path so it still exercises migrations.
     - name: Prepare stack database templates
@@ -46,10 +79,10 @@ runs:
       shell: bash
       env:
         N8N_STACK_TEMPLATE_DIR: /tmp/n8n-images/stack-templates
-        N8N_ARCHIVE: ${{ inputs.build-variant == 'pc' && 'n8n-pc' || 'n8n' }}
+        BUILD_VARIANT: ${{ inputs.build-variant }}
       run: |
-        docker load -i "/tmp/n8n-images/$N8N_ARCHIVE.tar"
-        pnpm --filter n8n-containers stack:prepare
+        source .github/actions/build-n8n-docker/phases.sh
+        time_phase template-preparation pnpm --filter n8n-containers stack:prepare
 
     - name: Assert pointer compression
       if: steps.cache-check.outputs.cache-hit != 'true' && inputs.build-variant == 'pc'
@@ -74,13 +107,28 @@ runs:
           n8nio/n8n:local /tmp/edit-image-check.mjs
 
     - name: Report tarball sizes
+      id: publish-start
       if: steps.cache-check.outputs.cache-hit != 'true'
       shell: bash
-      run: ls -lh /tmp/n8n-images
+      run: |
+        ls -lh /tmp/n8n-images
+        echo "ms=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
 
     - name: Publish image tarball to cache
+      id: publish
       if: steps.cache-check.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        key: n8n-docker-image-v2-${{ inputs.build-variant }}-${{ github.sha }}
+        key: n8n-docker-image-v2-${{ inputs.build-variant }}-${{ inputs.fallback-sha || github.sha }}
         path: /tmp/n8n-images
+
+    - name: Report publication time
+      if: ${{ !cancelled() && steps.publish-start.outputs.ms != '' && steps.publish.outcome != 'skipped' }}
+      shell: bash
+      env:
+        BUILD_VARIANT: ${{ inputs.build-variant }}
+        START: ${{ steps.publish-start.outputs.ms }}
+        RESULT: ${{ steps.publish.outcome }}
+      run: |
+        source .github/actions/build-n8n-docker/phases.sh
+        report_phase publication "$START" "$RESULT"
