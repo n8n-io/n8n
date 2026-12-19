@@ -12,6 +12,7 @@ import {
 	getCollectionTransferPreview,
 	listCollectionAgents,
 	listCollectionFiles,
+	replaceCollectionFile,
 	transferCollection,
 	updateCollection,
 	uploadCollectionFiles,
@@ -105,6 +106,22 @@ describe('collections.api', () => {
 		);
 		const formData = vi.mocked(makeRestApiRequest).mock.calls[0][3] as FormData;
 		expect(formData.getAll('files')).toEqual(files);
+	});
+
+	it('replaces one file with a "files" part sent to the route of the file', async () => {
+		vi.mocked(makeRestApiRequest).mockResolvedValue({ id: 'f2' });
+		const file = new File(['a'], 'a.txt');
+
+		await replaceCollectionFile(context, 'proj-1', 'c1', 'f1', file);
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'PUT',
+			'/projects/proj-1/knowledge/collections/c1/files/f1',
+			expect.any(FormData),
+		);
+		const formData = vi.mocked(makeRestApiRequest).mock.calls[0][3] as FormData;
+		expect(formData.getAll('files')).toEqual([file]);
 	});
 
 	it('reads the text of one file of a collection', async () => {

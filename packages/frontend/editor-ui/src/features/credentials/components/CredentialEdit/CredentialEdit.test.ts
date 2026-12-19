@@ -6,7 +6,14 @@ import { getActivePinia, setActivePinia } from 'pinia';
 import { CREDENTIAL_EDIT_MODAL_KEY } from '../../credentials.constants';
 import { STORES } from '@n8n/stores';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { retry, mockedStore } from '@/__tests__/utils';
+import {
+	retry,
+	mockedStore,
+	hoverTooltipTrigger,
+	getTooltip,
+	waitAllPromises,
+} from '@/__tests__/utils';
+import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { mockRestrictedCredentialTypes } from '@n8n/frontend-module-type-availability-policies/__tests__/mocks';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import { useCredentialsStore } from '../../credentials.store';
@@ -30,7 +37,7 @@ import type { ICredentialType, INode, INodeTypeDescription } from 'n8n-workflow'
 import type { Scope } from '@n8n/permissions';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { useAiGatewayStore } from '@/app/stores/aiGateway.store';
-import { reactive } from 'vue';
+import { reactive, ref } from 'vue';
 import { CREDENTIAL_DESCRIPTION_MAX_LENGTH } from '@n8n/api-types';
 import { TEMPLATED_CUSTOM_AUTH_CREDENTIAL_TYPE } from '../../templatedAuth.utils';
 import { getCredentialOptions } from '../../credentials.api';
@@ -1600,6 +1607,40 @@ describe('CredentialEdit', () => {
 			await retry(() => expect(queryByTestId('oauth-connect-success-banner')).not.toBeVisible());
 		});
 
+		test('keeps the suggested name of a new credential after switching auth method', async () => {
+			const { credentialsStore, pinia } = setupStores();
+			credentialsStore.getDedupedCredentialName.mockResolvedValue('Suggested name');
+			mockedStore(useUIStore).modalsById = {
+				[CREDENTIAL_EDIT_MODAL_KEY]: {
+					open: true,
+					showAuthSelector: true,
+					suggestedName: 'Suggested name',
+				},
+			} as never;
+			mockedStore(useProjectsStore).personalProject = {
+				id: 'personal-project',
+				type: 'personal',
+				scopes: ['credential:create', 'credential:read'],
+			} as Project;
+
+			const { getByTestId } = renderComponent({
+				props: {
+					activeId: 'serviceAccountApi',
+					modalName: CREDENTIAL_EDIT_MODAL_KEY,
+					mode: 'new',
+				},
+				pinia,
+			});
+
+			await retry(() => expect(getByTestId('credential-name')).toHaveTextContent('Suggested name'));
+
+			await userEvent.click(getByTestId('select-managed-oauth-auth'));
+
+			await retry(() => expect(getByTestId('credential-mode-selector-stub')).toBeInTheDocument());
+			expect(credentialsStore.getNewCredentialName).not.toHaveBeenCalled();
+			expect(getByTestId('credential-name')).toHaveTextContent('Suggested name');
+		});
+
 		describe('from a custom OAuth app to the managed app', () => {
 			// The NDV opens the modal with a node; the Credentials list opens it without one.
 			const setupCustomOAuthCredential = ({ withNode }: { withNode: boolean }) => {
@@ -1912,6 +1953,100 @@ describe('CredentialEdit', () => {
 			return { credentialsStore, pinia, uiStore };
 		};
 
+		test('keeps Save disabled until the default name loads, then saves with that name', async () => {
+			const { credentialsStore, pinia } = setupNewCredential({
+				name: 'testApi',
+				displayName: 'Test API',
+				properties: [
+					{
+						name: 'apiKey',
+						displayName: 'API Key',
+						type: 'string',
+						placeholder: 'Enter key',
+						default: '',
+						required: true,
+					},
+				],
+			});
+			let resolveName: (name: string) => void = () => {};
+			credentialsStore.getNewCredentialName.mockReturnValue(
+				new Promise<string>((resolve) => {
+					resolveName = resolve;
+				}),
+			);
+			const view = renderComponent({
+				props: { activeId: 'testApi', modalName: CREDENTIAL_EDIT_MODAL_KEY, mode: 'new' },
+				pinia,
+			});
+			await userEvent.type(await view.findByPlaceholderText('Enter key'), 'key');
+			const save = within(view.getByTestId('credential-save-button')).getByRole('button');
+
+			expect(save).toBeDisabled();
+
+			resolveName('Test API account');
+			await waitFor(() => expect(save).toBeEnabled());
+			await userEvent.click(save);
+			await waitFor(() =>
+				expect(credentialsStore.createNewCredential).toHaveBeenCalledWith(
+					expect.objectContaining({ name: 'Test API account' }),
+					'personal-project',
+					undefined,
+				),
+			);
+		});
+
+		// A user can click outside the dialog to dismiss a password manager popup.
+		test('does not discard an unsaved token when the user clicks the dialog overlay', async () => {
+			const { pinia, uiStore } = setupNewCredential({
+				name: 'testApi',
+				displayName: 'Test API',
+				properties: [
+					{
+						name: 'accessToken',
+						displayName: 'Access Token',
+						type: 'string',
+						typeOptions: { password: true },
+						placeholder: 'Enter token',
+						default: '',
+						required: true,
+					},
+				],
+			});
+			const view = renderComponent({
+				props: { activeId: 'testApi', modalName: CREDENTIAL_EDIT_MODAL_KEY, mode: 'new' },
+				pinia,
+			});
+			const save = await view.findByRole('button', { name: 'Save' });
+			expect(save).toBeDisabled();
+			await userEvent.type(await view.findByPlaceholderText('Enter token'), 'draft-token');
+			await waitFor(() => expect(save).toBeEnabled());
+
+			const overlay = document.querySelector('[data-dialog-overlay]');
+			if (!overlay) throw new Error('Dialog overlay was not rendered');
+			await userEvent.click(overlay);
+			expect(uiStore.closeModal).not.toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+			expect(confirmMock).not.toHaveBeenCalled();
+
+			const close = view.getByTestId('dialog-close-button');
+			confirmMock.mockResolvedValueOnce('confirm'); // Keep Editing
+			await userEvent.click(close);
+			expect(confirmMock).toHaveBeenCalledWith(
+				expect.any(String),
+				'Close without saving?',
+				expect.objectContaining({ confirmButtonText: 'Keep Editing', cancelButtonText: 'Close' }),
+			);
+			expect(uiStore.closeModal).not.toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+			expect(view.getByPlaceholderText('Enter token')).toHaveValue('draft-token');
+
+			confirmMock.mockResolvedValueOnce('close'); // Dismiss the prompt with Escape
+			await userEvent.click(close);
+			expect(uiStore.closeModal).not.toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+
+			confirmMock.mockResolvedValueOnce('cancel'); // Close
+			await userEvent.click(close);
+			expect(uiStore.closeModal).toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+		});
+
 		it.each([
 			{ agentUi: true, accepted: true },
 			{ agentUi: true, accepted: false },
@@ -2116,6 +2251,25 @@ describe('CredentialEdit', () => {
 
 			return { credentialsStore, uiStore, ...renderResult };
 		};
+
+		test('keeps the OAuth editor open when the user dismisses the connection prompt', async () => {
+			const { findByTestId, uiStore } = setupExistingOAuthCredential();
+			await findByTestId('quick-connect-button');
+			const close = await findByTestId('dialog-close-button');
+
+			confirmMock.mockResolvedValueOnce('close'); // Escape
+			await userEvent.click(close);
+			expect(confirmMock).toHaveBeenCalledWith(
+				expect.any(String),
+				'Close without connecting?',
+				expect.objectContaining({ cancelButtonText: 'Close' }),
+			);
+			expect(uiStore.closeModal).not.toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+
+			confirmMock.mockResolvedValueOnce('cancel'); // Close
+			await userEvent.click(close);
+			expect(uiStore.closeModal).toHaveBeenCalledWith(CREDENTIAL_EDIT_MODAL_KEY);
+		});
 
 		test('retries loading a saved credential without creating it again', async () => {
 			const credentialType: ICredentialType = {
@@ -3416,6 +3570,13 @@ describe('CredentialEdit - restricted credential types', () => {
 		properties: [{ displayName: 'API Key', name: 'apiKey', type: 'string', default: '' }],
 	};
 
+	const SLACK_TYPE: ICredentialType = {
+		name: 'slackApi',
+		displayName: 'Slack API',
+		properties: [{ displayName: 'Access Token', name: 'accessToken', type: 'string', default: '' }],
+		test: { request: {} },
+	};
+
 	const setup = () => {
 		const pinia = createTestingPinia({
 			initialState: {
@@ -3440,9 +3601,72 @@ describe('CredentialEdit - restricted credential types', () => {
 			},
 		});
 		const credentialsStore = mockedStore(useCredentialsStore);
-		credentialsStore.state.credentialTypes = { [OPEN_AI_TYPE.name]: OPEN_AI_TYPE };
+		credentialsStore.state.credentialTypes = {
+			[OPEN_AI_TYPE.name]: OPEN_AI_TYPE,
+			[SLACK_TYPE.name]: SLACK_TYPE,
+		};
 		credentialsStore.getNewCredentialName.mockResolvedValue('OpenAI account');
 		return { pinia, credentialsStore };
+	};
+
+	const setupSlackCredential = () => {
+		const { pinia, credentialsStore } = setup();
+		const slackCredential = createCredentialResponse({
+			name: 'Slack account',
+			type: SLACK_TYPE.name,
+			homeProject: {
+				id: 'team-project',
+				name: 'Acme',
+				type: 'team',
+				icon: null,
+				createdAt: '',
+				updatedAt: '',
+			},
+			scopes: ['credential:read', 'credential:update'],
+			createdAt: '',
+			updatedAt: '',
+		});
+		credentialsStore.getCredentialData.mockResolvedValue({
+			...slackCredential,
+			data: { accessToken: 'xoxb-1' },
+		});
+		credentialsStore.updateCredential.mockResolvedValue(slackCredential);
+		credentialsStore.testCredential.mockResolvedValue({ status: 'OK', message: '' });
+		const render = () =>
+			renderComponent({
+				props: { activeId: 'cred-1', modalName: CREDENTIAL_EDIT_MODAL_KEY, mode: 'edit' },
+				pinia,
+			});
+		return { credentialsStore, render };
+	};
+
+	const deferPolicyLoad = () => {
+		const restricted = ref(false);
+		vi.spyOn(
+			useTypeAvailabilityPoliciesStore(),
+			'getCredentialTypeAvailability',
+		).mockImplementation((name) =>
+			restricted.value && name === SLACK_TYPE.name
+				? { name, available: false, scope: 'instance' }
+				: { name, available: true },
+		);
+		// One promise for every call: the policy watch and the open test both fetch.
+		const load = createDeferredPromise();
+		const fetchForProject = vi
+			.spyOn(useTypeAvailabilityPoliciesStore(), 'fetchForProject')
+			.mockReturnValue(load.promise);
+		return { restricted, fetchForProject, resolveLoad: () => load.resolve() };
+	};
+
+	/** Opens the Slack credential and waits until the open test is waiting for the policy load. */
+	const renderWithPendingPolicy = async () => {
+		const { credentialsStore, render } = setupSlackCredential();
+		const { restricted, fetchForProject, resolveLoad } = deferPolicyLoad();
+		const view = render();
+		await waitFor(() => expect(fetchForProject).toHaveBeenCalledWith('team-project'));
+		await waitAllPromises();
+		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
+		return { credentialsStore, view, restricted, resolveLoad };
 	};
 
 	it('explains the restriction when an existing credential is opened', async () => {
@@ -3529,11 +3753,12 @@ describe('CredentialEdit - restricted credential types', () => {
 		await waitFor(() => expect(fetchForProject).toHaveBeenCalledWith('personal-project'));
 	});
 
-	it('puts the policy back to the open project when the modal closes', async () => {
+	it('puts the policy back to the open workflow when the modal closes', async () => {
 		const { pinia, credentialsStore } = setup();
 		const policiesStore = useTypeAvailabilityPoliciesStore();
-		policiesStore.requestedProjectId = 'canvas-project';
+		policiesStore.requestedSource = { projectId: 'canvas-project', workflowId: 'workflow-1' };
 		const fetchForProject = vi.spyOn(policiesStore, 'fetchForProject').mockResolvedValue();
+		const fetchForSource = vi.spyOn(policiesStore, 'fetchForSource').mockResolvedValue();
 		credentialsStore.getCredentialData.mockResolvedValue({
 			id: 'cred-1',
 			name: 'OpenAI account',
@@ -3561,7 +3786,75 @@ describe('CredentialEdit - restricted credential types', () => {
 		await waitFor(() => expect(fetchForProject).toHaveBeenCalledWith('team-project'));
 		unmount();
 
-		expect(fetchForProject).toHaveBeenLastCalledWith('canvas-project');
+		expect(fetchForSource).toHaveBeenCalledWith({
+			projectId: 'canvas-project',
+			workflowId: 'workflow-1',
+		});
+	});
+
+	it('disables Test connection for a restricted credential and does not test it', async () => {
+		const { credentialsStore, render } = setupSlackCredential();
+		mockRestrictedCredentialTypes({ slackApi: 'instance' });
+
+		const view = render();
+
+		const button = await view.findByTestId('credential-test-connection-button');
+		expect(button).toHaveAttribute('aria-disabled', 'true');
+		await hoverTooltipTrigger(button);
+		await waitFor(() =>
+			expect(getTooltip()).toHaveTextContent("Can't test a restricted credential type"),
+		);
+		await waitAllPromises();
+		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
+	});
+
+	it('saves a restricted credential without a test', async () => {
+		const { credentialsStore, render } = setupSlackCredential();
+		mockRestrictedCredentialTypes({ slackApi: 'instance' });
+		const view = render();
+
+		const input = await view.findByDisplayValue('xoxb-1');
+		await userEvent.clear(input);
+		await userEvent.type(input, 'xoxb-2');
+		await userEvent.click(within(view.getByTestId('credential-save-button')).getByRole('button'));
+
+		await waitFor(() => expect(credentialsStore.updateCredential).toHaveBeenCalled());
+		await waitAllPromises();
+		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
+		const saveEvent = telemetryTrackMock.mock.calls.findLast(
+			([event]) => event === 'User saved credentials',
+		);
+		expect(saveEvent?.[1]).toEqual(expect.objectContaining({ credential_type: 'slackApi' }));
+		expect(saveEvent?.[1]).not.toHaveProperty('is_valid');
+	});
+
+	it("waits for the credential project's policy before the open test", async () => {
+		const { credentialsStore, view, restricted, resolveLoad } = await renderWithPendingPolicy();
+
+		restricted.value = true;
+		resolveLoad();
+		await waitAllPromises();
+		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
+		expect(view.getByTestId('credential-test-connection-button')).toBeInTheDocument();
+	});
+
+	it('tests an allowed credential once its policy loads and shows no Test connection button', async () => {
+		const { credentialsStore, view, resolveLoad } = await renderWithPendingPolicy();
+
+		resolveLoad();
+
+		await waitFor(() => expect(credentialsStore.testCredential).toHaveBeenCalledTimes(1));
+		expect(view.queryByTestId('credential-test-connection-button')).not.toBeInTheDocument();
+	});
+
+	it('does not test after the modal closes during the policy load', async () => {
+		const { credentialsStore, view, resolveLoad } = await renderWithPendingPolicy();
+
+		view.unmount();
+		resolveLoad();
+		await waitAllPromises();
+
+		expect(credentialsStore.testCredential).not.toHaveBeenCalled();
 	});
 
 	it('shows no callout for an unrestricted type', async () => {

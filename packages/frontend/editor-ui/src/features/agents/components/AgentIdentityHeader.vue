@@ -63,7 +63,7 @@ function personalisationStyle(value: AgentPersonalisation): Record<string, strin
 		<N8nIconPicker
 			v-model="iconPickerModel"
 			:button-tooltip="i18n.baseText('agents.builder.agent.personalisation.change')"
-			button-size="xlarge"
+			button-size="large"
 			:is-read-only="props.disabled"
 			icons-only
 			:fallback-icon="DEFAULT_AGENT_PERSONALISATION.icon"
@@ -96,13 +96,13 @@ function personalisationStyle(value: AgentPersonalisation): Record<string, strin
 }
 
 .personalisationPicker {
-	width: var(--height--3xl);
-	height: var(--height--3xl);
+	width: var(--height--2xl);
+	height: var(--height--2xl);
 	overflow: visible;
 }
 
 .personalisationIcon.personalisationIcon {
-	--button--height: var(--height--3xl);
+	--button--height: var(--height--2xl);
 	--button--padding: 0;
 	--button--radius: 16px;
 	--button--color--background: transparent;
@@ -118,8 +118,8 @@ function personalisationStyle(value: AgentPersonalisation): Record<string, strin
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	width: var(--height--3xl);
-	height: var(--height--3xl);
+	width: var(--height--2xl);
+	height: var(--height--2xl);
 	padding: 0;
 	border: 0;
 	border-radius: 16px;
@@ -192,14 +192,15 @@ function personalisationStyle(value: AgentPersonalisation): Record<string, strin
 }
 
 .personalisationIcon.personalisationIcon :global(svg) {
-	width: var(--height--md);
-	height: var(--height--md);
+	width: var(--height--sm);
+	height: var(--height--sm);
 	color: var(--color--white-alpha-950);
 	stroke-width: 2;
 }
 
 .title {
-	font-size: var(--font-size--2xl);
+	min-width: 0;
+	font-size: var(--font-size--xl);
 	font-weight: var(--font-weight--medium);
 	line-height: var(--line-height--lg);
 	text-align: left;

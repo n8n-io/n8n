@@ -20,7 +20,7 @@ const InstanceRegistrationSchemaV1 = z
 		/** CPU limit in CPUs. `null` means no limit. Absent on registrations from older versions. */
 		cpuLimit: z.number().nullable().optional(),
 	})
-	.passthrough();
+	.loose();
 
 // Discriminated union for future schema versions
 export const instanceRegistrationSchema = z.discriminatedUnion('schemaVersion', [

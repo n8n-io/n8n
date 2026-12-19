@@ -45,19 +45,20 @@ import {
 	N8nButton,
 	N8nCallout,
 	N8nCheckbox,
+	N8nCombobox,
 	N8nEnterpriseReadinessBadge,
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
 	N8nPopover,
 	N8nSettingsLayout,
+	N8nSelect2,
 	N8nSettingsPageHeader,
 	N8nSwitch,
 	N8nText,
 	N8nTabs,
 	N8nTooltip,
 } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
 import type { ActionDropdownItem } from '@n8n/design-system';
 import type { TableOptions } from '@n8n/design-system/legacy';
 
@@ -80,17 +81,20 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import {
 	AgentSkillImportError,
+	type ImportedSkill,
 	useAgentSkillImport,
 } from '@/features/agents/composables/useAgentSkillImport';
 import { AGENT_SKILL_MODAL_KEY } from '@/features/agents/constants';
 import { isSkillNameTakenError } from '@/features/agents/utils/agentSkill';
 import { exportAgentSkill } from '@/features/agents/utils/agentSkillExport';
+import { useSkillWorkflowScopeRule } from '@/features/agents/composables/useSkillWorkflowScopeRule';
 import type {
 	AgentSkillConfirmFailure,
 	AgentSkillModalData,
 	AgentSkillModalScopeOption,
 } from '@/features/agents/components/AgentSkillModal.vue';
 
+import SkillMoveDialog from '../components/SkillMoveDialog.vue';
 import SkillSourceMoveDialog from '../components/SkillSourceMoveDialog.vue';
 import SkillSourceUpdatesDialog from '../components/SkillSourceUpdatesDialog.vue';
 import SkillSourceConnectDialog, {
@@ -100,7 +104,8 @@ import SkillSourceConnectDialog, {
 import SkillsTable from '../components/SkillsTable.vue';
 import SkillSourceDeleteDialog from '../components/SkillSourceDeleteDialog.vue';
 import SkillSourceCredentialDialog from '../components/SkillSourceCredentialDialog.vue';
-import { useSkillSyncEnabled, useSkillSyncFlag } from '../composables/useSkillSyncFlag';
+import SkillZipImportDialog from '@/features/settings/context/components/SkillZipImportDialog.vue';
+import { useSkillSyncEnabled } from '@/features/settings/context/composables/useSkillSyncEnabled';
 import {
 	CONTEXT_DEFAULT_SORT_BY,
 	PREFERENCES_PAGE_SIZES,
@@ -166,12 +171,9 @@ const skillTelemetry = useSkillTelemetry(route.query.skillsFrom);
 const { showError, showMessage } = useToast();
 const { scopeDisplay } = useSkillScopeDisplay();
 const { failedSkillReason, reasonText } = useSkillSourceReasons();
-const skillSyncFlagEnabled = useSkillSyncFlag();
 const skillSyncEnabled = useSkillSyncEnabled();
 const rbacStore = useRBACStore();
-const canManageSkillSync = computed(
-	() => skillSyncFlagEnabled.value && rbacStore.hasScope('skill:manage'),
-);
+const canManageSkillSync = computed(() => rbacStore.hasScope('skill:manage'));
 const skillSyncManagedByEnv = computed(
 	() => settingsStore.moduleSettings.skills?.skillSyncManagedByEnv === true,
 );
@@ -243,6 +245,15 @@ function onCatalogSelect(entry: SkillCatalogEntry) {
 }
 
 const movingSource = ref<SkillSourceListItem | null>(null);
+/** The skill that the row Move action opened, with what its move dialog needs. */
+const movingSkill = ref<{
+	detail: SkillDetail;
+	currentScope: string;
+	destinations: AgentSkillModalScopeOption[];
+	blockedReasons: Map<string, string>;
+} | null>(null);
+const skillMoveBusy = ref(false);
+const { workflowScopeBlockedReasons } = useSkillWorkflowScopeRule();
 const focusedSourceId = ref<string | null>(null);
 const recommendedOpen = ref(false);
 const sourceToDelete = ref<SkillSourceListItem>();
@@ -292,9 +303,19 @@ const agentFilterOptions = computed(() =>
 		? [selectedAgent.value, ...agentOptions.value]
 		: agentOptions.value,
 );
+const agentItems = computed(() =>
+	agentFilterOptions.value.map((agent) => ({ value: agent.id, label: agent.name })),
+);
 const creators = ref<SkillUserDto[]>([]);
 const loadFailed = ref(false);
-const mcpSkillsEnabled = computed(() => posthogStore.isFeatureEnabled(MCP_SKILLS_EXTENSION_FLAG));
+const mcpSkillsEnabled = computed(() => {
+	const { mcp } = settingsStore.moduleSettings;
+	return (
+		mcp?.mcpAccessEnabled === true &&
+		mcp.skillsEnabled &&
+		posthogStore.isFeatureEnabled(MCP_SKILLS_EXTENSION_FLAG)
+	);
+});
 
 // The empty states describe the rows on screen, so they follow the query that loaded
 // them, not the live search input.
@@ -322,6 +343,13 @@ const scopeFilterOptions = computed(() =>
 function creatorLabel(creator: SkillUserDto): string {
 	return preferenceUserName(creator) || creator.id;
 }
+
+const creatorItems = computed(() =>
+	creators.value.map((creator) => ({
+		value: creator.id,
+		label: creatorLabel(creator),
+	})),
+);
 
 const sourceFilterOptions = computed(() =>
 	skillsStore.sources
@@ -491,6 +519,12 @@ async function setFilter(key: Exclude<keyof SkillFilters, 'sourceIds'>, value: u
 	await resetPage();
 }
 
+function onSourceFilter(value: string | string[] | undefined) {
+	const sourceIds = Array.isArray(value) ? value : value ? [value] : [];
+	filters.value = { ...filters.value, sourceIds };
+	void resetPage();
+}
+
 /** Keeps the picked agent, so its name still shows when a later search leaves it out. */
 async function onAgentFilter(value: unknown) {
 	selectedAgent.value = agentFilterOptions.value.find((agent) => agent.id === value) ?? null;
@@ -514,7 +548,22 @@ async function searchAgents(term = '') {
 	}
 }
 
-const onAgentSearch = useDebounceFn(searchAgents, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+const searchAgentsDebounced = useDebounceFn(
+	searchAgents,
+	getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH),
+);
+
+// The combobox writes the selected label, or the raw id, into the input and emits it
+// as a search, including when the menu closes. That text is not a query.
+let requestedAgentQuery = '';
+
+function onAgentSearch(term: string) {
+	const selected = selectedAgent.value;
+	const query = term === selected?.id || term === selected?.name ? '' : term;
+	if (query === requestedAgentQuery) return;
+	requestedAgentQuery = query;
+	void searchAgentsDebounced(query);
+}
 
 // Only the newest read fills the creators, so a slow earlier one cannot win.
 const { next: nextCreatorsLoad } = useLatestFetch();
@@ -602,7 +651,13 @@ function createEntryPoint() {
 	return emptyState.value === 'noSkills' ? 'skills_empty_state' : 'skills_create_menu';
 }
 
-type CreateAction = 'recommended' | 'github' | 'uploadFolder' | 'uploadFile' | 'manual';
+type CreateAction =
+	| 'recommended'
+	| 'github'
+	| 'uploadFolder'
+	| 'uploadFile'
+	| 'uploadZip'
+	| 'manual';
 
 // One upload at a time. An upload is dropped when another skill action starts or the
 // user leaves the page, so its late result opens no modal and shows no toast.
@@ -640,6 +695,13 @@ const createMenuItems = computed<Array<ActionDropdownItem<CreateAction>>>(() => 
 		label: i18n.baseText('settings.context.skills.actions.uploadSkillFile'),
 		icon: 'file-text',
 		testId: 'skills-create-upload-file',
+		disabled: uploadBusy.value,
+	},
+	{
+		id: 'uploadZip',
+		label: i18n.baseText('settings.context.skills.actions.uploadZip'),
+		icon: 'file-archive',
+		testId: 'skills-create-upload-zip',
 		disabled: uploadBusy.value,
 	},
 	{
@@ -685,11 +747,15 @@ const emptyStateCreateMenuItems = computed(() =>
 
 const skillFolderInput = useTemplateRef<HTMLInputElement>('skillFolderInput');
 const skillFileInput = useTemplateRef<HTMLInputElement>('skillFileInput');
-const { importSkillFiles } = useAgentSkillImport();
+const skillZipInput = useTemplateRef<HTMLInputElement>('skillZipInput');
+const { importSkillFiles, importSkillZip } = useAgentSkillImport();
+/** A ZIP with more than one skill: the import dialog lists them. */
+const zipImport = ref<{ skills: ImportedSkill[]; telemetry?: SkillTelemetryContext }>();
 
 function onCreateMenuSelect(action: CreateAction) {
 	if (action === 'uploadFolder') skillFolderInput.value?.click();
 	else if (action === 'uploadFile') skillFileInput.value?.click();
+	else if (action === 'uploadZip') skillZipInput.value?.click();
 	else if (action === 'manual') openCreateModal({ initialStep: 'manual' });
 	else {
 		dropPendingUpload();
@@ -702,8 +768,11 @@ function onCreateMenuSelect(action: CreateAction) {
 	}
 }
 
-/** Reads the picked folder or SKILL.md, then opens the form with the skill for review. */
-async function onSkillFilesPicked(event: Event) {
+/**
+ * Reads the picked files. One skill opens the form for review. More skills, which only a ZIP
+ * can hold, open the import dialog.
+ */
+async function readUpload(event: Event, read: (files: File[]) => Promise<ImportedSkill[]>) {
 	const input = event.target;
 	if (!(input instanceof HTMLInputElement)) return;
 	const files = Array.from(input.files ?? []);
@@ -715,20 +784,56 @@ async function onSkillFilesPicked(event: Event) {
 	pendingUpload = request;
 	uploadBusy.value = true;
 	try {
-		const skill = await importSkillFiles(files);
+		const skills = await read(files);
 		if (pendingUpload !== request) return;
-		openCreateModal({ skill, initialMethod: 'upload' }, undefined, attribution);
+		if (skills.length === 1) {
+			openCreateModal({ skill: skills[0].skill, initialMethod: 'upload' }, undefined, attribution);
+		} else {
+			zipImport.value = { skills, telemetry: attribution };
+		}
 	} catch (error) {
 		if (pendingUpload !== request) return;
-		// The same texts as the upload step in the modal, so both paths read alike.
-		const message =
-			error instanceof AgentSkillImportError
-				? i18n.baseText(error.i18nKey, { interpolate: error.interpolate })
-				: i18n.baseText('agents.builder.skills.import.invalidFolder');
-		showError(new Error(message), i18n.baseText('settings.context.skills.upload.error'));
+		showError(
+			new Error(importErrorMessage(error)),
+			i18n.baseText('settings.context.skills.upload.error'),
+		);
 	} finally {
 		if (pendingUpload === request) dropPendingUpload();
 	}
+}
+
+/** The same texts as the upload step in the modal, so both paths read alike. */
+function importErrorMessage(error: unknown): string {
+	if (!(error instanceof AgentSkillImportError)) {
+		return i18n.baseText('agents.builder.skills.import.invalidFolder');
+	}
+	const reason = i18n.baseText(error.i18nKey, { interpolate: error.interpolate });
+	if (!error.skillPath) return reason;
+	return i18n.baseText('settings.context.skills.upload.zipSkillError', {
+		interpolate: { path: error.skillPath, reason },
+	});
+}
+
+async function onSkillFilesPicked(event: Event) {
+	await readUpload(event, async (files) => [
+		{ location: '/', skill: await importSkillFiles(files) },
+	]);
+}
+
+async function onSkillZipPicked(event: Event) {
+	await readUpload(event, async (files) => await importSkillZip(files[0]));
+}
+
+async function onZipSkillsImported(count: number) {
+	showMessage({
+		title: i18n.baseText('settings.context.skills.zipImport.success', {
+			interpolate: { count },
+			adjustToNumber: count,
+		}),
+		type: 'success',
+	});
+	void loadCreators();
+	await load();
 }
 
 type FailedSkill = SkillSourceConnected['response']['failed'][number];
@@ -856,10 +961,16 @@ function scopeLock(
 ): Pick<AgentSkillModalData, 'scopeLockedReason'> {
 	// A synced skill moves only with its source, until the user stops syncing it.
 	if (detail.syncedFrom) {
+		const offKey = detail.syncedFrom.canStopSyncing
+			? 'settings.context.skills.synced.scopeLockedSyncOffCanStop'
+			: 'settings.context.skills.synced.scopeLockedSyncOff';
 		return {
-			scopeLockedReason: i18n.baseText('settings.context.skills.synced.scopeLocked', {
-				interpolate: { repo: detail.syncedFrom.label },
-			}),
+			scopeLockedReason: i18n.baseText(
+				skillSyncEnabled.value ? 'settings.context.skills.synced.scopeLocked' : offKey,
+				{
+					interpolate: { repo: detail.syncedFrom.label },
+				},
+			),
 		};
 	}
 	if (!detail.canDelete) {
@@ -878,7 +989,8 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 			...(detail.projectId ? { project_id: detail.projectId } : {}),
 			read_only: !detail.canEdit,
 		});
-		const currentValue = scopeValueOf(detail);
+		// A move from the editor changes the saved scope while the editor stays open.
+		let currentValue = scopeValueOf(detail);
 		// The current scope is listed even when the user could not create a skill there.
 		const options = scopeOptions.value.some((option) => option.value === currentValue)
 			? scopeOptions.value
@@ -925,6 +1037,25 @@ async function openEditModal(item: Pick<SkillListItem, 'id'>, show?: 'versions')
 					availableToMCP,
 					(skillHash) => (baseSkillHash = skillHash),
 				),
+			// A move saves only the scope, so the editor's unsaved edits stay out of it.
+			onMove: async (destination) => {
+				const failure = await onSave(
+					detail.id,
+					undefined,
+					baseSkillHash,
+					destination,
+					undefined,
+					undefined,
+					(skillHash) => (baseSkillHash = skillHash),
+				);
+				if (failure) {
+					return failure.nameError
+						? { moved: false, reason: nameTakenReason(options, destination) }
+						: { moved: false };
+				}
+				currentValue = destination;
+				return { moved: true };
+			},
 		});
 	} catch (error) {
 		showError(error, i18n.baseText('settings.context.skills.error.loadOne'));
@@ -978,6 +1109,66 @@ async function onSave(
 		showMessage({ title: i18n.baseText('settings.context.skills.save.noChanges'), type: 'info' });
 	}
 	return undefined;
+}
+
+/** The row has no content or agent list, so the move reads the skill first. */
+async function openMoveDialog(item: Pick<SkillListItem, 'id'>) {
+	try {
+		const detail = await skillsStore.fetchSkill(item.id);
+		const currentValue = scopeValueOf(detail);
+		movingSkill.value = {
+			detail,
+			currentScope: scopeDisplay(detail).label,
+			destinations: scopeOptions.value.filter(({ value }) => value !== currentValue),
+			blockedReasons: workflowScopeBlockedReasons(
+				detail.skill,
+				currentValue,
+				scopeOptions.value.map(({ value }) => value),
+			),
+		};
+	} catch (error) {
+		showError(error, i18n.baseText('settings.context.skills.error.loadOne'));
+	}
+}
+
+/** Why a move failed when the destination already has a skill with the name. */
+function nameTakenReason(destinations: AgentSkillModalScopeOption[], scope: string): string {
+	const destination = destinations.find(({ value }) => value === scope)?.label ?? '';
+	return i18n.baseText('settings.context.skills.moveSkill.nameTaken', {
+		interpolate: { destination },
+	});
+}
+
+/** Blocks a destination that already has a skill with this name, and says why. */
+function blockTakenName(moving: NonNullable<typeof movingSkill.value>, scope: string) {
+	const reasons = new Map(moving.blockedReasons);
+	reasons.set(scope, nameTakenReason(moving.destinations, scope));
+	movingSkill.value = { ...moving, blockedReasons: reasons };
+}
+
+/** A move is a save in the new scope that keeps the content. */
+async function onSkillMoveConfirm(scope: string) {
+	const moving = movingSkill.value;
+	if (!moving) return;
+	skillMoveBusy.value = true;
+	try {
+		const failure = await onSave(moving.detail.id, undefined, moving.detail.skillHash, scope);
+		if (failure) {
+			// The dialog has no name field, so a taken name blocks this destination instead.
+			if (failure.nameError) blockTakenName(moving, scope);
+			return;
+		}
+		movingSkill.value = null;
+		// A skill that the filters now hide already got its own message.
+		if (skillsStore.skills.some(({ id }) => id === moving.detail.id)) {
+			showMessage({
+				title: i18n.baseText('settings.context.skills.moveSkill.success'),
+				type: 'success',
+			});
+		}
+	} finally {
+		skillMoveBusy.value = false;
+	}
 }
 
 /** The list row has no content, so the download reads the latest version first. */
@@ -1376,6 +1567,7 @@ onMounted(async () => {
 				v-if="!showRecommendedEmptyState"
 				v-model="search"
 				:class="$style.search"
+				size="medium"
 				:placeholder="
 					i18n.baseText(
 						skillSyncEnabled
@@ -1406,22 +1598,15 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect
-						:model-value="filters.scope"
+					<N8nSelect2
+						:model-value="filters.scope || undefined"
 						size="medium"
-						filterable
 						clearable
 						:placeholder="i18n.baseText('settings.context.skills.filter.all')"
+						:items="scopeFilterOptions"
 						data-test-id="skills-filter-scope"
 						@update:model-value="setFilter('scope', $event)"
-					>
-						<N8nOption
-							v-for="option in scopeFilterOptions"
-							:key="option.value"
-							:value="option.value"
-							:label="option.label"
-						/>
-					</N8nSelect>
+					/>
 				</div>
 				<div :class="$style.filter">
 					<N8nInputLabel
@@ -1430,25 +1615,18 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect
-						:model-value="filters.agentId"
+					<N8nCombobox
+						:model-value="filters.agentId || undefined"
 						size="medium"
-						filterable
-						remote
-						:remote-method="onAgentSearch"
-						:loading="agentsLoading"
 						clearable
+						ignore-filter
+						:loading="agentsLoading"
 						:placeholder="i18n.baseText('settings.context.skills.filter.anyAgent')"
+						:items="agentItems"
 						data-test-id="skills-filter-agent"
 						@update:model-value="onAgentFilter"
-					>
-						<N8nOption
-							v-for="agent in agentFilterOptions"
-							:key="agent.id"
-							:value="agent.id"
-							:label="agent.name"
-						/>
-					</N8nSelect>
+						@update:search-term="onAgentSearch"
+					/>
 				</div>
 				<div :class="$style.filter">
 					<N8nInputLabel
@@ -1457,22 +1635,15 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect
-						:model-value="filters.createdById"
+					<N8nCombobox
+						:model-value="filters.createdById || undefined"
 						size="medium"
-						filterable
 						clearable
 						:placeholder="i18n.baseText('settings.context.skills.filter.anyone')"
+						:items="creatorItems"
 						data-test-id="skills-filter-created-by"
 						@update:model-value="setFilter('createdById', $event)"
-					>
-						<N8nOption
-							v-for="creator in creators"
-							:key="creator.id"
-							:value="creator.id"
-							:label="creatorLabel(creator)"
-						/>
-					</N8nSelect>
+					/>
 				</div>
 				<div v-if="skillSyncEnabled" :class="$style.filter">
 					<N8nInputLabel
@@ -1481,24 +1652,16 @@ onMounted(async () => {
 						size="small"
 						color="text-base"
 					/>
-					<N8nSelect
-						v-model="filters.sourceIds"
+					<N8nCombobox
+						:model-value="filters.sourceIds"
 						size="medium"
 						multiple
-						filterable
 						clearable
-						collapse-tags
 						:placeholder="i18n.baseText('settings.context.skills.filter.allSources')"
+						:items="sourceFilterOptions"
 						data-test-id="skills-filter-source"
-						@update:model-value="resetPage"
-					>
-						<N8nOption
-							v-for="source in sourceFilterOptions"
-							:key="source.value"
-							:value="source.value"
-							:label="source.label"
-						/>
-					</N8nSelect>
+						@update:model-value="onSourceFilter"
+					/>
 				</div>
 			</ResourceFiltersDropdown>
 			<span :class="$style.spacer" />
@@ -1614,6 +1777,7 @@ onMounted(async () => {
 			@open="openEditModal($event)"
 			@timeline="openEditModal($event, 'versions')"
 			@download="onDownload"
+			@move="openMoveDialog"
 			@toggle-source="onToggleSource"
 			@check-source="onCheckSource"
 			@move-source="movingSource = $event"
@@ -1679,6 +1843,18 @@ onMounted(async () => {
 			@open-installed="openEditModal({ id: $event })"
 		/>
 
+		<SkillMoveDialog
+			v-if="movingSkill"
+			:open="true"
+			:name="movingSkill.detail.name"
+			:current-scope="movingSkill.currentScope"
+			:scope-options="movingSkill.destinations"
+			:used-by="movingSkill.detail.usedBy"
+			:blocked-reasons="movingSkill.blockedReasons"
+			:moving="skillMoveBusy"
+			@update:open="!$event && !skillMoveBusy && (movingSkill = null)"
+			@confirm="onSkillMoveConfirm"
+		/>
 		<SkillSourceMoveDialog
 			v-if="skillSyncEnabled && movingSource"
 			:open="true"
@@ -1746,6 +1922,23 @@ onMounted(async () => {
 			tabindex="-1"
 			data-test-id="skills-upload-file-input"
 			@change="onSkillFilesPicked"
+		/>
+		<input
+			ref="skillZipInput"
+			type="file"
+			accept=".zip,application/zip"
+			hidden
+			tabindex="-1"
+			data-test-id="skills-upload-zip-input"
+			@change="onSkillZipPicked"
+		/>
+		<SkillZipImportDialog
+			v-if="zipImport"
+			:skills="zipImport.skills"
+			:scope-options="scopeOptions"
+			:telemetry="zipImport.telemetry"
+			@close="zipImport = undefined"
+			@imported="onZipSkillsImported"
 		/>
 	</N8nSettingsLayout>
 </template>

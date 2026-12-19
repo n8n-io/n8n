@@ -14,11 +14,13 @@ import {
 	SkillService,
 	SkillsGate,
 	type LatestSkill,
+	type SkillAvailability,
 	type SkillRef,
 	type SkillSnapshotImportInput,
 	type SkillTarget,
 } from '@/modules/skills';
 
+import { isAgentSkillPromotionsEnabled } from '../../agent-skill-promotions-flag';
 import type { ImportConflictPolicy } from '../../n8n-packages.types';
 import type { SerializedVersionedSkill } from '../../spec/serialized/skill-snapshot.schema';
 import { decideImportConflictAction } from '../import-conflict-policy';
@@ -43,9 +45,42 @@ export type SnapshotPlanRequest = {
 
 type SnapshotPlanItem = {
 	sourceSkillId: string;
+	status: 'created' | 'updated' | 'unchanged' | 'skipped';
 	input: SkillSnapshotImportInput;
 	preview: Awaited<ReturnType<SkillService['previewSnapshotImport']>>;
+	/** Only the switches that the import changes. */
+	availability?: Partial<SkillAvailability>;
 };
+
+const AVAILABILITY_KEYS = ['availableToAssistant', 'availableToMCP'] as const;
+
+/**
+ * The switches follow the current content. A kept destination keeps its switches. Like a
+ * content change, a switch change of an existing Skill needs a choice under the `fail` policy.
+ */
+function availabilityChanges(
+	selection: SnapshotSkillSelection,
+	input: SkillSnapshotImportInput,
+	destination: SkillAvailability | undefined,
+	conflictPolicy: ImportConflictPolicy,
+): Partial<SkillAvailability> | undefined {
+	if (input.current === 'keep') return undefined;
+	const changes: Partial<SkillAvailability> = {};
+	for (const key of AVAILABILITY_KEYS) {
+		const value = selection.skill[key];
+		// A new Skill starts with both switches off.
+		if (value !== undefined && value !== (destination?.[key] ?? false)) changes[key] = value;
+	}
+	if (Object.keys(changes).length === 0) return undefined;
+	if (
+		destination &&
+		!selection.current &&
+		decideImportConflictAction(conflictPolicy, true).blocked
+	) {
+		throw new ConflictError('Choose which Skill availability to keep.');
+	}
+	return changes;
+}
 
 type PlannedBinding = {
 	id: string;
@@ -63,6 +98,31 @@ export type SkillSnapshotPlan = {
 	/** Source connections and their future updates never transfer with snapshots. */
 	copyPolicy: 'independent-unsynced';
 };
+
+/** Keep preview and apply statuses consistent with the chosen content and writes. */
+function snapshotImportStatus(
+	skill: SerializedVersionedSkill,
+	latest: LatestSkill | undefined,
+	input: SkillSnapshotImportInput,
+	preview: SnapshotPlanItem['preview'],
+	availability: SnapshotPlanItem['availability'],
+): SnapshotPlanItem['status'] {
+	if (preview.addedSnapshots.length || preview.preservationCopy) {
+		return latest ? 'updated' : 'created';
+	}
+	if (latest && availability) return 'updated';
+	const sourceCurrent = skill.snapshots.find(
+		({ versionId }) => versionId === skill.currentVersionId,
+	);
+	if (
+		input.current === 'keep' &&
+		sourceCurrent &&
+		latest?.contentHash !== skillContentHashOf(sourceCurrent.skill, sourceCurrent.frontmatter)
+	) {
+		return 'skipped';
+	}
+	return 'unchanged';
+}
 
 /** Plans snapshot writes and Agent bindings without writing content. */
 @Service()
@@ -103,6 +163,14 @@ export class SkillSnapshotPlanner {
 			plan.request.skills.map(({ localId }) => localId),
 			ctx,
 		);
+		const availabilityEnabled = isAgentSkillPromotionsEnabled();
+		const carriesAvailability = plan.request.skills.some(({ skill }) =>
+			AVAILABILITY_KEYS.some((key) => skill[key] !== undefined),
+		);
+		const destinationAvailability =
+			carriesAvailability && availabilityEnabled
+				? await this.skills.findAvailability([...existing.keys()], ctx)
+				: new Map<string, SkillAvailability>();
 		const canRead = await this.access.accessCheck(user, 'read', ctx);
 		const canCreate = await this.access.accessCheck(user, 'create', ctx);
 		const canUpdate = await this.access.accessCheck(user, 'update', ctx);
@@ -118,6 +186,9 @@ export class SkillSnapshotPlanner {
 				throw new UserError('A source Skill has multiple mappings in one scope.');
 			sources.add(sourceKey);
 			try {
+				if (!availabilityEnabled && AVAILABILITY_KEYS.some((key) => skill[key] !== undefined)) {
+					throw new UserError('This instance cannot import Skill availability.');
+				}
 				const latest = existing.get(localId);
 				const pendingProject =
 					// Stryker disable next-line ConditionalExpression: The null check narrows a Set<string> lookup.
@@ -137,13 +208,25 @@ export class SkillSnapshotPlanner {
 				}
 				const input = this.inputFor(selection, latest, plan.request);
 				const preview = await this.skills.previewSnapshotImport(input, ctx);
-				if (preview.addedSnapshots.length || preview.preservationCopy) {
+				const availability = availabilityChanges(
+					selection,
+					input,
+					latest && destinationAvailability.get(localId),
+					plan.request.conflictPolicy,
+				);
+				if (preview.addedSnapshots.length || preview.preservationCopy || availability) {
 					if (latest && !canUpdate(target)) {
 						throw new ForbiddenError(SKILL_IMPORT_PERMISSION_MESSAGE);
 					}
 					this.skills.assertWritable();
 				}
-				plan.items.push({ sourceSkillId: skill.id, input, preview });
+				plan.items.push({
+					sourceSkillId: skill.id,
+					input,
+					preview,
+					...(availability ? { availability } : {}),
+					status: snapshotImportStatus(skill, latest, input, preview, availability),
+				});
 			} catch (error) {
 				this.addIssue(plan, skill.id, error);
 			}
@@ -173,6 +256,13 @@ export class SkillSnapshotPlanner {
 		request: SnapshotPlanRequest,
 	): SkillSnapshotImportInput {
 		const { skill, localId, target } = selection;
+		const required = new Set(
+			request.agents
+				.filter((agent) => target.projectId === null || target.projectId === agent.projectId)
+				.flatMap(({ refs }) => refs)
+				.filter((ref) => ref.id === skill.id)
+				.map(({ versionId }) => versionId),
+		);
 		const sourceCurrent = skill.snapshots.find(
 			({ versionId }) => versionId === skill.currentVersionId,
 		);
@@ -194,14 +284,11 @@ export class SkillSnapshotPlanner {
 					? 'keep'
 					: sourceCurrent && { originVersionId: sourceCurrent.versionId };
 		}
+		if (!current && !latest) {
+			const lastRequired = skill.snapshots.findLast(({ versionId }) => required.has(versionId));
+			if (lastRequired) current = { originVersionId: lastRequired.versionId };
+		}
 		if (!current) throw new UserError('Choose a current snapshot for this new Skill.');
-		const required = new Set(
-			request.agents
-				.filter((agent) => target.projectId === null || target.projectId === agent.projectId)
-				.flatMap(({ refs }) => refs)
-				.filter((ref) => ref.id === skill.id)
-				.map(({ versionId }) => versionId),
-		);
 		// Stryker disable next-line ConditionalExpression,StringLiteral: An undefined ID cannot select a snapshot.
 		if (current !== 'keep') required.add(current.originVersionId);
 		const base = {

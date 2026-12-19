@@ -66,7 +66,8 @@ export const filterValidator = z
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 // Skip parameter validation
 export const skipValidator = z
@@ -117,7 +118,8 @@ export const selectValidator = z
 			});
 			return z.NEVER;
 		}
-	});
+	})
+	.optional();
 
 // SortBy parameter validation
 const sortByValidator = z
@@ -125,7 +127,7 @@ const sortByValidator = z
 	.optional();
 
 export class ListFolderQueryDto extends Z.class({
-	resourceType: folderResourceTypeSchema.default('workflow'),
+	resourceType: folderResourceTypeSchema.prefault('workflow'),
 	filter: filterValidator,
 	skip: skipValidator,
 	take: takeValidator,

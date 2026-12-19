@@ -1,5 +1,6 @@
 import type { BuiltTool } from '@n8n/agents';
 import { Logger } from '@n8n/backend-common';
+import type { TelemetryProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { CredentialAccessRepository, CredentialsRepository, type CredentialsEntity } from '@n8n/db';
 import nock from 'nock';
@@ -11,11 +12,13 @@ import type {
 } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
 
+import { CredentialsService } from '@/credentials/credentials.service';
 import { NodeTypes } from '@/node-types';
 import { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
 
+import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import { SimulationSession } from '../simulation-session';
 import {
 	AgentSimulationGymProvider,
@@ -45,6 +48,7 @@ describe('a Slack tool in a test chat on the Gym backend', () => {
 		mockInstance(PolicyEnforcementService),
 		mockInstance(CredentialAccessRepository),
 		mockInstance(DeprecatedNodesValidationService),
+		mockInstance(CredentialsService),
 	);
 	const slackVersion = 2.3;
 	const slackNodeType = new Slack().getNodeType(slackVersion);
@@ -118,12 +122,24 @@ describe('a Slack tool in a test chat on the Gym backend', () => {
 		const provider = new AgentSimulationGymProvider();
 		const handle = vi.fn(answer);
 		provider.bind({
+			ready: async () => {},
 			vendorForNodeType: async (nodeType) =>
 				nodeType.startsWith('n8n-nodes-base.slack') ? 'slack' : undefined,
 			vendorForHost: async (host) => (host === 'slack.com' ? 'slack' : undefined),
-			openTenant: async (id) => ({ id, handle, close: async () => {} }),
+			credentialFields: async () => undefined,
+			openTenant: async (id) => ({
+				id,
+				handle,
+				signingSecret: async () => undefined,
+				close: async () => {},
+			}),
 		});
-		const backend = new GymSimulationBackend(provider, logger);
+		const backend = new GymSimulationBackend(
+			provider,
+			logger,
+			new SimulationBackendRegistry(),
+			mock<TelemetryProxy>(),
+		);
 		const agent = {
 			agentId: 'agent-1',
 			projectId: 'project-1',

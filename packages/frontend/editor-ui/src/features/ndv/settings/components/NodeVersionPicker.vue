@@ -1,7 +1,19 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
-import { N8nAlertDialog, N8nBadge, N8nInputLabel, N8nSelect2, N8nText } from '@n8n/design-system';
+import {
+	N8nBadge,
+	N8nButton,
+	N8nDialog,
+	N8nDialogBody,
+	N8nDialogDescription,
+	N8nDialogFooter,
+	N8nDialogHeader,
+	N8nDialogTitle,
+	N8nInputLabel,
+	N8nSelect2,
+	N8nText,
+} from '@n8n/design-system';
 import type { SelectGroupItem, SelectValue } from '@n8n/design-system';
 
 const props = defineProps<{
@@ -88,9 +100,13 @@ function onOpenChange(open: boolean) {
 				<template #item-label="{ item }">
 					<span :class="$style.item">
 						{{ item.label }}
-						<N8nBadge v-if="item.value === latest">{{
-							i18n.baseText('nodeSettings.latest')
-						}}</N8nBadge>
+						<N8nBadge
+							v-if="item.value === latest"
+							variant="subtle"
+							size="xxsmall"
+							:class="$style.latestTag"
+							>{{ i18n.baseText('nodeSettings.latest') }}</N8nBadge
+						>
 						<N8nText
 							v-if="item.value === currentVersion"
 							tag="span"
@@ -108,27 +124,84 @@ function onOpenChange(open: boolean) {
 				</template>
 			</N8nSelect2>
 		</N8nInputLabel>
-		<N8nAlertDialog
+		<N8nDialog
 			:open="isConfirmOpen"
-			:title="
-				i18n.baseText('nodeSettings.versionPicker.confirm.title', {
-					interpolate: { node: nodeName, version: String(pendingVersion) },
-				})
-			"
-			:description="i18n.baseText('nodeSettings.versionPicker.confirm.carryOver')"
-			:action-label="i18n.baseText('generic.update')"
-			:cancel-label="i18n.baseText('generic.cancel')"
-			@action="onConfirm"
+			size="large"
+			:container-class="$style.dialog"
 			@update:open="onOpenChange"
 		>
-			<N8nText tag="p" size="small">
-				{{ i18n.baseText('nodeSettings.versionPicker.confirm.undo') }}
-			</N8nText>
-		</N8nAlertDialog>
+			<N8nDialogHeader :class="$style.dialogHeader">
+				<N8nDialogTitle>
+					{{
+						i18n.baseText('nodeSettings.versionPicker.confirm.title', {
+							interpolate: { node: nodeName, version: String(pendingVersion) },
+						})
+					}}
+				</N8nDialogTitle>
+			</N8nDialogHeader>
+			<N8nDialogBody :class="$style.dialogBody">
+				<N8nDialogDescription as-child>
+					<div :class="$style.dialogText">
+						<p>{{ i18n.baseText('nodeSettings.versionPicker.confirm.carryOver') }}</p>
+						<p>{{ i18n.baseText('nodeSettings.versionPicker.confirm.undo') }}</p>
+					</div>
+				</N8nDialogDescription>
+			</N8nDialogBody>
+			<N8nDialogFooter :class="$style.dialogFooter">
+				<N8nButton variant="outline" size="medium" @click="onOpenChange(false)">
+					{{ i18n.baseText('generic.cancel') }}
+				</N8nButton>
+				<N8nButton size="medium" data-test-id="node-version-confirm-update" @click="onConfirm">
+					{{ i18n.baseText('generic.update') }}
+				</N8nButton>
+			</N8nDialogFooter>
+		</N8nDialog>
 	</div>
 </template>
 
 <style lang="scss" module>
+// Same compact tag as the "New" tag on parameters.
+// The doubled class wins over the badge size class, which sets the same variables.
+.latestTag.latestTag {
+	--n8n-badge--height: var(--height--3xs);
+	--n8n-badge--padding-inline-start: var(--spacing--4xs);
+	--n8n-badge--padding-inline-end: var(--spacing--4xs);
+}
+
+// Same layout as the Agents removal confirmation: wide padding and a line above the actions.
+.dialog {
+	--n8n-dialog-close--size: var(--spacing--lg);
+}
+
+.dialogHeader {
+	padding: var(--spacing--md) var(--spacing--lg);
+	padding-inline-end: calc(var(--spacing--lg) + var(--n8n-dialog-close--size) + var(--spacing--xs));
+}
+
+.dialogBody {
+	--n8n-dialog-body--padding-block-end: var(--spacing--md);
+	padding-inline: var(--spacing--lg);
+}
+
+// Both sentences use the dialog description style; the gap replaces paragraph margins.
+.dialogBody .dialogText {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--sm);
+	margin: 0;
+
+	// The global reset gives paragraphs a 1.8 line height.
+	p {
+		margin: 0;
+		line-height: inherit;
+	}
+}
+
+.dialogFooter {
+	padding: var(--spacing--md) var(--spacing--lg);
+	border-top: var(--border);
+}
+
 .picker {
 	border-top: var(--border);
 	padding: var(--spacing--xs) 0 var(--spacing--2xs) 0;

@@ -1,6 +1,6 @@
 import { UUID_V7_PATTERN } from '@n8n/constants';
 import { Router, type Router as RouterType } from 'express';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
 	createCancelExecutionHandler,
@@ -53,6 +53,8 @@ const StartExecutionBody = z.object({
 	executionId: z.string().regex(UUID_V7_PATTERN),
 	/** Whether a failure resolves an error workflow. The host decides. */
 	resolveErrorWorkflowOnFailure: z.boolean().optional(),
+	/** When the engine cancels the execution if it has not ended. The host decides. */
+	deadline: z.string().datetime({ offset: true }).optional(),
 });
 
 export function createWorkflowExecutionsRouter(deps: EngineServerDeps): RouterType {

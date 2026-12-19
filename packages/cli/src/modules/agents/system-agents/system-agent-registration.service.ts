@@ -4,7 +4,11 @@ import { Service } from '@n8n/di';
 
 import { ServiceAccountService } from '@/services/service-account.service';
 
-import { AgentServiceAccountService } from '../agent-service-account.service';
+import {
+	AgentServiceAccountService,
+	type InstanceAgentCreationReason,
+} from '../agent-service-account.service';
+import { CloudBrowserAvailabilityService } from '../cloud-browser/cloud-browser-availability.service';
 import { AgentRepository } from '../repositories/agent.repository';
 import { SystemAgentRegistry } from './system-agent-registry';
 import type { SystemAgentProvider } from './system-agent.types';
@@ -25,14 +29,21 @@ export class SystemAgentRegistrationService {
 		private readonly serviceAccountService: ServiceAccountService,
 		private readonly transactionRunner: TransactionRunner,
 		private readonly agentServiceAccount: AgentServiceAccountService,
+		private readonly cloudBrowserAvailability: CloudBrowserAvailabilityService,
 	) {}
 
-	/** Register a provider and make sure the instance agent rows of it and its sub-agents exist. */
+	isRegistered(agentId: string): boolean {
+		return this.registry.has(agentId);
+	}
+
+	/** Whether this instance can run a cloud browser, for a module that needs it outside a turn. */
+	isCloudBrowserSupported(): boolean {
+		return this.cloudBrowserAvailability.isSupportedOnInstance();
+	}
+
+	/** Register a provider and make sure its instance agent row exists. */
 	async register<TLease>(provider: SystemAgentProvider<TLease>): Promise<void> {
 		await this.ensureInstanceAgent(provider.agentId, provider.name);
-		for (const { id, name, config } of provider.subAgents ?? []) {
-			await this.ensureInstanceAgent(id, name, config);
-		}
 		this.registry.register(provider);
 	}
 
@@ -43,7 +54,12 @@ export class SystemAgentRegistrationService {
 	 * builds from its row. When two mains start together, only one inserts the
 	 * row and the other rolls back its account.
 	 */
-	async ensureInstanceAgent(id: string, name: string, config?: StoredAgentConfig): Promise<void> {
+	async ensureInstanceAgent(
+		id: string,
+		name: string,
+		config?: StoredAgentConfig,
+		reason: InstanceAgentCreationReason = 'startup',
+	): Promise<void> {
 		if (await this.agentRepository.updateInstanceAgentIfExists(id, name, config)) return;
 
 		let identityId: string;
@@ -68,7 +84,7 @@ export class SystemAgentRegistrationService {
 		// After the commit: the main that lost the race rolled back and sends nothing.
 		this.agentServiceAccount.reportCreated(
 			{ id, identityId, projectId: null },
-			{ kind: 'system', reason: 'startup' },
+			{ kind: 'system', reason },
 		);
 	}
 }

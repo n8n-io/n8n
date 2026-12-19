@@ -30,6 +30,27 @@ function makeTextTurn(text: string): MockStreamResult {
 }
 
 describe('StreamSink', () => {
+	it('emits model input and output check lifecycle chunks', async () => {
+		const write = vi.fn<StreamWriterGuard['write']>().mockResolvedValue(undefined);
+		const sink = new StreamSink(
+			{ write } as unknown as StreamWriterGuard,
+			{ modelId: 'mock/scripted' } as RunServices,
+			undefined,
+		);
+
+		await sink.emitModelCheck('input', 'start');
+		await sink.emitModelCheck('input', 'end');
+		await sink.emitModelCheck('output', 'start');
+		await sink.emitModelCheck('output', 'end');
+
+		expect(write.mock.calls.map(([chunk]) => chunk)).toEqual([
+			{ type: 'model-input-check-start' },
+			{ type: 'model-input-check-end' },
+			{ type: 'model-output-check-start' },
+			{ type: 'model-output-check-end' },
+		]);
+	});
+
 	it('retries an empty model stream without forwarding its error', async () => {
 		const model = new MockLanguageModelV3({
 			provider: 'mock',

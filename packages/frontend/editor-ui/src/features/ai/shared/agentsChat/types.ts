@@ -2,6 +2,8 @@ import {
 	type AgentMessageAuthor,
 	type APPROVAL_TOOL_NAME,
 	type AgentBackgroundJobSignal,
+	type CloudBrowserApproval,
+	type CloudBrowserSavedLoginResume,
 	type GuardrailRouteFailureReason,
 	type InstanceAiApprovalAskReason,
 	type N8N_CHAT_ACTION_TOOL_NAME,
@@ -91,12 +93,17 @@ export interface ApprovalInput {
 	args: unknown;
 	/** Why the "Approve for me" mode of the n8n Assistant showed the card. */
 	askReason?: InstanceAiApprovalAskReason;
+	/** Set on a card of a cloud browser tool. The card words its text from it. */
+	cloudBrowser?: CloudBrowserApproval;
 }
 
 export interface ApprovalResume {
 	approved: boolean;
 	scope?: 'once' | 'session';
 }
+
+/** What an approval card sends. The saved-login card sends a decision, not `approved`. */
+export type ApprovalCardResume = ApprovalResume | CloudBrowserSavedLoginResume;
 
 /**
  * Discriminated union describing the interactive card that a suspended tool call

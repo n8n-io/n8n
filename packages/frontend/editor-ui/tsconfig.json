@@ -20,6 +20,8 @@
 			"@n8n/composables*": ["../@n8n/composables/src*"],
 			"@n8n/constants*": ["../../@n8n/constants/src*"],
 			"@n8n/frontend-module-sdk": ["../@n8n/frontend-module-sdk/src/index.ts"],
+			"@n8n/frontend-module-model-usage": ["../../modules/model-usage/frontend/src/index.ts"],
+			"@n8n/frontend-module-model-usage/*": ["../../modules/model-usage/frontend/src/*"],
 			"@n8n/frontend-module-log-streaming": [
 				"../../modules/log-streaming.ee/frontend/src/index.ts"
 			],
@@ -38,6 +40,10 @@
 			"@n8n/frontend-module-mcp-servers/*": ["../../modules/mcp-servers/frontend/src/*"],
 			"@n8n/frontend-module-engine-v2": ["../../modules/engine-v2/frontend/src/index.ts"],
 			"@n8n/frontend-module-engine-v2/*": ["../../modules/engine-v2/frontend/src/*"],
+			"@n8n/frontend-module-execution-limits": [
+				"../../modules/execution-limits/frontend/src/index.ts"
+			],
+			"@n8n/frontend-module-execution-limits/*": ["../../modules/execution-limits/frontend/src/*"],
 			"@n8n/frontend-module-promotions": ["../../modules/promotions/frontend/src/index.ts"],
 			"@n8n/frontend-module-promotions/*": ["../../modules/promotions/frontend/src/*"],
 			"@n8n/frontend-module-apps": ["../../modules/apps/frontend/src/index.ts"],
@@ -91,7 +97,15 @@
 			"element-plus/lib/*": [
 				"./node_modules/element-plus/lib/*.d.ts",
 				"./node_modules/element-plus/lib/*/index.d.ts"
-			]
+			],
+			// `vize check` reads `@n8n/tournament` from its source files and not from its declaration
+			// files, and then reports a directive in that source as unused (TS2578). These entries
+			// point it at the declaration files that the `types` conditions of the package name. The
+			// subpath entry is necessary too: `n8n-workflow` imports `@n8n/tournament/transform`. The
+			// entries use the real path of the package and not the `node_modules` link, because
+			// `n8n-workflow` reads it through the real path. Two paths give two copies of `Tournament`.
+			"@n8n/tournament": ["../../@n8n/tournament/dist/index.d.ts"],
+			"@n8n/tournament/*": ["../../@n8n/tournament/dist/*.d.ts"]
 		},
 		// TODO: remove all options below this line
 		"useUnknownInCatchVariables": false

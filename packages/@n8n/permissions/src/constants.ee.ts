@@ -74,6 +74,7 @@ export const RESOURCES = {
 	user: [
 		'resetPassword',
 		'changeRole',
+		'changeLocale',
 		'enforceMfa',
 		'generateInviteLink',
 		...DEFAULT_OPERATIONS,
@@ -113,6 +114,7 @@ export const RESOURCES = {
 	execution: ['delete', 'read', 'retry', 'list', 'get', 'reveal'] as const,
 	executionLimit: ['read', 'update'] as const,
 	projectExecutionLimit: ['read', 'update'] as const,
+	modelUsage: ['read'] as const,
 	testRun: ['read', 'list'] as const,
 	workflowTags: ['update', 'list'] as const,
 	role: ['manage', 'read', 'manageProject', 'list'] as const,
@@ -120,7 +122,7 @@ export const RESOURCES = {
 	mcpApiKey: ['create', 'rotate'] as const,
 	// Custom MCP servers of a project. `mcp` is the instance MCP. `connect` lets a person
 	// connect an AI client to a server. `manage` lets an instance admin enable or disable the feature.
-	mcpServer: [...DEFAULT_OPERATIONS, 'connect', 'manage'] as const,
+	mcpServer: [...DEFAULT_OPERATIONS, 'connect', 'manage', 'publish'] as const,
 	chatHub: ['manage', 'message'] as const,
 	chatHubAgent: [...DEFAULT_OPERATIONS] as const,
 	breakingChanges: ['list', 'migrate'] as const,
@@ -132,7 +134,7 @@ export const RESOURCES = {
 	otel: ['manage'] as const,
 	workflowSettings: ['manage'] as const,
 	trustedSource: [...DEFAULT_OPERATIONS] as const,
-	serviceAccount: ['create', 'read', 'list'] as const,
+	serviceAccount: ['create', 'read', 'update', 'delete', 'list'] as const,
 } as const;
 
 export const API_KEY_RESOURCES = {
@@ -168,7 +170,7 @@ export const API_KEY_RESOURCES = {
 	otel: ['manage'] as const,
 	ldap: ['manage', 'sync'] as const,
 	project: ['create', 'update', 'delete', 'list', 'export', 'manageMembers'] as const,
-	user: ['read', 'list', 'create', 'changeRole', 'delete'] as const,
+	user: ['read', 'list', 'create', 'changeRole', 'changeLocale', 'delete'] as const,
 	execution: ['delete', 'read', 'retry', 'list', 'stop'] as const,
 	executionLimit: ['read', 'update'] as const,
 	testRun: ['read', 'list', 'create', 'cancel'] as const,
@@ -241,6 +243,7 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES = [
 	'mcpServer:delete',
 	'mcpServer:list',
 	'mcpServer:manage',
+	'mcpServer:publish',
 	'mcpServer:read',
 	'mcpServer:update',
 	'skill:create',
@@ -289,10 +292,18 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES = [
 	'eventBusDestination:read',
 	'eventBusDestination:test',
 	'eventBusDestination:update',
+	'executionLimit:read',
+	'executionLimit:update',
 	'logStreaming:manage',
 	'otel:manage',
+	'projectExecutionLimit:read',
+	'projectExecutionLimit:update',
 	'securitySettings:manage',
 	'sourceControl:manage',
+	'promotions:readProviders',
+	'promotions:readEnvironments',
+	'promotions:manageProviders',
+	'promotions:manageEnvironments',
 	'workflowSettings:manage',
 	// Looking up people and roles, never managing them
 	'role:read',
@@ -311,7 +322,7 @@ export const IMPLICIT_TEAM_PROJECT_MEMBER_ROLE_SLUGS = [
 ];
 export const PERSONAL_SPACE_PUBLISHING_SETTING = {
 	key: 'security.personalSpacePublishing',
-	scopes: ['workflow:publish', 'agent:publish'],
+	scopes: ['workflow:publish', 'agent:publish', 'mcpServer:publish'],
 };
 export const PERSONAL_SPACE_SHARING_SETTING = {
 	key: 'security.personalSpaceSharing',

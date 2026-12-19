@@ -4,7 +4,7 @@ import type { IterableReadableStream } from '@langchain/core/utils/stream';
 import type { IExecuteFunctions } from 'n8n-workflow';
 
 import { consumeAgentStream, sendAgentChunk } from './consumeAgentStream';
-import type { AgentResult, ToolCallRequest } from './types';
+import { UNKNOWN_TOOL_CALL_ID, type AgentResult, type ToolCallRequest } from './types';
 
 /**
  * Processes the event stream from a streaming agent execution.
@@ -58,7 +58,7 @@ export async function processEventStream(
 							toolCalls.push({
 								tool: toolCall.name,
 								toolInput: toolCall.args,
-								toolCallId: toolCall.id || 'unknown',
+								toolCallId: toolCall.id || UNKNOWN_TOOL_CALL_ID,
 								type: toolCall.type || 'tool_call',
 								log:
 									output.text ||

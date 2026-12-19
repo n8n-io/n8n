@@ -1,6 +1,8 @@
+import { TOOL_CATALOG_CALL_TOOL_NAME } from '@n8n/api-types';
 import type { EmbeddingModel } from 'ai';
 import { MockEmbeddingModelV3 } from 'ai/test';
 
+import { CALL_TOOL_TOOL_NAME } from '../../runtime/tools/tool-catalog';
 import type { ContextCueRequest } from '../../types/runtime/agent-runtime';
 import type { AgentMessage } from '../../types/sdk/message';
 import {
@@ -107,6 +109,61 @@ describe('buildContextCueQuery', () => {
 			user('Insert rows <script>x</script> using {{ $json.id }}\n```sql\nSELECT 1;\n```'),
 		]);
 		expect(withCode.intent).toBe('Insert rows x using');
+	});
+
+	it('uses the same call_tool name as @n8n/api-types', () => {
+		expect(CALL_TOOL_TOOL_NAME).toBe(TOOL_CATALOG_CALL_TOOL_NAME);
+	});
+
+	it.each([
+		[
+			'the tool it runs, with its argument keys',
+			{ tool: 'search_nodes', arguments: { query: 'slack' } },
+			'Called search_nodes with query',
+		],
+		['the tool it runs, when it has no arguments', { tool: 'run' }, 'Called run'],
+		[
+			'the tool it runs, and ignores arguments in an array',
+			{ tool: 'run', arguments: [1] },
+			'Called run',
+		],
+		[
+			'the tool it runs, without markup or line breaks',
+			{ tool: '<b>run</b>\nnow', arguments: { query: 'slack' } },
+			'Called run now with query',
+		],
+		[
+			'call_tool itself, when the tool name is empty',
+			{ tool: '', arguments: { query: 'slack' } },
+			'Called call_tool with tool, arguments',
+		],
+		[
+			'only the outer tool of a nested call_tool',
+			{
+				tool: CALL_TOOL_TOOL_NAME,
+				arguments: { tool: 'search_nodes', arguments: { query: 'slack' } },
+			},
+			'Called call_tool with tool, arguments',
+		],
+	])('names %s', (_, input, step) => {
+		const query = buildContextCueQuery([
+			user('Build it'),
+			{
+				role: 'assistant',
+				content: [
+					{
+						type: 'tool-call',
+						toolCallId: 'c1',
+						toolName: CALL_TOOL_TOOL_NAME,
+						input,
+						state: 'resolved',
+						output: 'RESULT',
+					},
+				],
+			},
+		]);
+
+		expect(query.step).toBe(step);
 	});
 });
 

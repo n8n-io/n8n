@@ -10,6 +10,7 @@ import { useUsersStore } from '@n8n/stores/users.store';
 import { ref } from 'vue';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG } from './rateLimits/rateLimits';
+import { getPublicApiRateLimitSettings } from '@n8n/rest-api-client/api/public-api-rate-limit-settings';
 
 const getSecuritySettings = vi.fn();
 const updateSecuritySettings = vi.fn();
@@ -45,6 +46,14 @@ vi.mock('@n8n/frontend-module-type-availability-policies', async (importOriginal
 	usePolicyAdminAccess: () => ({
 		canManagePolicies: ref(policyAccess.canManage),
 		entryRouteName: ref('PolicyEntryView'),
+	}),
+}));
+
+const executionLimitsAccess = vi.hoisted(() => ({ canRead: false }));
+vi.mock('@n8n/frontend-module-execution-limits', () => ({
+	useExecutionLimitsAccess: () => ({
+		canReadExecutionLimits: ref(executionLimitsAccess.canRead),
+		entryRouteName: 'ExecutionLimitsView',
 	}),
 }));
 
@@ -107,6 +116,46 @@ describe('SecuritySettings', () => {
 		checkEnvFeatureFlag.mockReturnValue(false);
 		usersStore.updateEnforceMfa = vi.fn().mockResolvedValue(undefined);
 		policyAccess.canManage = false;
+		executionLimitsAccess.canRead = false;
+	});
+
+	describe('workflow limits', () => {
+		it('shows a Preview badge and opens the page when the user can read execution limits', async () => {
+			executionLimitsAccess.canRead = true;
+			const { getByRole, getByTestId } = renderView();
+
+			const row = getByRole('button', { name: 'Workflow limits' });
+			expect(row).toHaveTextContent('Configure');
+			expect(getByTestId('security-limits-section')).toHaveTextContent('Limits');
+			expect(within(row).getByTestId('security-execution-limits-preview-badge')).toHaveTextContent(
+				'Preview',
+			);
+			await userEvent.click(row);
+
+			expect(routerPush).toHaveBeenCalledWith({ name: 'ExecutionLimitsView' });
+		});
+
+		it('hides the Limits section when no limits row applies to the user', () => {
+			const { queryByTestId } = renderView();
+
+			expect(queryByTestId('security-limits-section')).not.toBeInTheDocument();
+		});
+
+		it('renders the Limits section after the review sections', async () => {
+			executionLimitsAccess.canRead = true;
+			getSecuritySettings.mockResolvedValue({
+				...defaultSettings,
+				workflowReviews: { enabled: false },
+			});
+			const { findByTestId, getByTestId } = renderView();
+
+			const reviewsSection = await findByTestId('security-workflow-reviews-section');
+			const limitsSection = getByTestId('security-limits-section');
+
+			expect(reviewsSection.compareDocumentPosition(limitsSection)).toBe(
+				Node.DOCUMENT_POSITION_FOLLOWING,
+			);
+		});
 	});
 
 	describe('node and credential policies', () => {
@@ -140,24 +189,54 @@ describe('SecuritySettings', () => {
 		});
 	});
 
-	describe('API key rate limits', () => {
-		it('does not show the section while its feature flag is off', async () => {
+	describe('API limits', () => {
+		it('does not show the row while its feature flag is off', async () => {
 			mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(false);
 			const { queryByTestId } = renderView();
 
 			await waitFor(() => expect(getSecuritySettings).toHaveBeenCalled());
 
-			expect(queryByTestId('rate-limits-section')).not.toBeInTheDocument();
+			expect(queryByTestId('rate-limits-row')).not.toBeInTheDocument();
 		});
 
-		it('shows the section while its feature flag is on', async () => {
-			const posthogStore = mockedStore(usePostHog);
-			posthogStore.isFeatureEnabled.mockImplementation(
+		it('shows the row after the workflow limits row in the Limits section', async () => {
+			executionLimitsAccess.canRead = true;
+			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
 				(flag) => flag === PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG,
 			);
-			const { findByTestId } = renderView();
+			const { findByTestId, getByTestId } = renderView();
 
-			expect(await findByTestId('rate-limits-section')).toBeInTheDocument();
+			const apiRow = await findByTestId('rate-limits-row');
+
+			expect(within(getByTestId('security-limits-section')).getByTestId('rate-limits-row')).toBe(
+				apiRow,
+			);
+			expect(getByTestId('security-execution-limits-row').compareDocumentPosition(apiRow)).toBe(
+				Node.DOCUMENT_POSITION_FOLLOWING,
+			);
+		});
+
+		it('shows the Limits section with only the API limits row to a user who cannot read workflow limits', async () => {
+			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
+				(flag) => flag === PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG,
+			);
+			const { findByTestId, queryByTestId } = renderView();
+
+			expect(await findByTestId('rate-limits-row')).toBeInTheDocument();
+			expect(queryByTestId('security-execution-limits-row')).not.toBeInTheDocument();
+			expect(queryByTestId('security-limits-section')).toBeVisible();
+		});
+
+		it('hides the Limits section when the API limits cannot be loaded for a user who cannot read workflow limits', async () => {
+			vi.mocked(getPublicApiRateLimitSettings).mockRejectedValueOnce(new Error('boom'));
+			mockedStore(usePostHog).isFeatureEnabled.mockImplementation(
+				(flag) => flag === PUBLIC_API_RATE_LIMIT_SETTINGS_FLAG,
+			);
+			const { queryByTestId } = renderView();
+
+			await waitFor(() => expect(showError).toHaveBeenCalled());
+
+			expect(queryByTestId('security-limits-section')).not.toBeVisible();
 		});
 	});
 
