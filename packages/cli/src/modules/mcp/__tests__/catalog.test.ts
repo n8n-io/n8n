@@ -93,6 +93,24 @@ describe('Catalog', () => {
 		}
 	});
 
+	it('requires the exact editor grant to discover and run an editor operation', async () => {
+		const catalog = new Catalog([
+			{ ...list, name: 'list_apps', scope: { editor: 'app:list' } },
+			{ ...list, name: 'read_app', scope: { editor: 'app:read' } },
+			list,
+		]);
+		const caller: Call = { ...call, scopes: [], editorScopes: ['app:list'] };
+		const request = { name: 'list_apps', input: {} };
+
+		await expect(catalog.execute(caller, 'discover_operations', {})).resolves.toEqual({
+			domains: { app: 1 },
+		});
+		await expect(catalog.execute(caller, 'read_operation', request)).resolves.toBe(20);
+		await expect(catalog.execute(call, 'read_operation', request)).rejects.toThrow(
+			'Operation not available.',
+		);
+	});
+
 	it('pages matching summaries and returns the schema for an exact name', async () => {
 		const catalog = new Catalog([
 			list,

@@ -35,6 +35,9 @@ const fields = {
 const example = `const start = trigger({ type: 'n8n-nodes-base.manualTrigger', version: 1, config: { name: 'Start' } });
 const step = node({ type: 'n8n-nodes-base.noOp', version: 1, config: { name: 'Pass Through' } });
 export default workflow('example', 'Manual Test').add(start).to(step);`;
+const setup = `## Leave a field for setup
+
+Use a known resource or an expression when available. Never invent an ID or URL. If a resource locator supports list mode, use \`{ __rl: true, mode: 'list', value: placeholder('Select a document') }\` to leave it empty. Ask the user to select the resource in the indicated node and field before running the workflow.`;
 const sections = Object.keys(WORKFLOW_SDK_GUIDE_SECTIONS) as WorkflowSdkGuideSection[];
 const techniques = Object.values(WorkflowTechnique).filter((key) => bestPracticesRegistry[key]);
 const read = {
@@ -82,10 +85,12 @@ export function workflowAuthoring(): Operation[] {
 			description:
 				'Read the n8n workflow SDK guide before writing code. Omit section for the complete guide and a working example.',
 			input: z.strictObject({ section: z.enum(sections).optional() }),
-			run: async (_, { section }) =>
-				section
-					? { reference: WORKFLOW_SDK_GUIDE_SECTIONS[section] }
-					: { reference: WORKFLOW_SDK_GUIDE, example },
+			run: async (_, { section }) => {
+				if (!section) return { reference: `${WORKFLOW_SDK_GUIDE}\n\n${setup}`, example };
+				const guide = WORKFLOW_SDK_GUIDE_SECTIONS[section];
+				const showSetup = section === 'nodes' || section === 'parameters';
+				return { reference: showSetup ? `${guide}\n\n${setup}` : guide };
+			},
 		}),
 		operation({
 			...read,

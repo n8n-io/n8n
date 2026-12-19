@@ -14,8 +14,9 @@ import type { Request, Response } from 'express';
 
 import { McpServerApiKeyService } from './mcp-api-key.service';
 import { McpProtectedResource } from './mcp-protected-resource';
+import type { EditorScope } from './operation';
 
-type Caller = { user: User; scopes: ApiKeyScope[] };
+type Caller = { user: User; scopes: ApiKeyScope[]; editorScopes?: readonly EditorScope[] };
 
 @Service()
 export class InstanceAuthentication {
@@ -67,7 +68,7 @@ export class InstanceAuthentication {
 					apiKeyScopes: scopes,
 				},
 			};
-			return { user: key.user, scopes };
+			return { user: key.user, scopes, editorScopes: key.editorScopes };
 		}
 
 		if (!admission) return await this.deny(res);
@@ -82,11 +83,11 @@ export class InstanceAuthentication {
 				admission.refuse(inbound, user ? 'user-disabled' : 'unknown-subject', context),
 			);
 		}
-		const scopes = this.resource.grantedScopes(user, context.tokenScopes);
-		if (!scopes.length) {
+		const { scopes, editorScopes } = this.resource.grantedScopes(user, context.tokenScopes);
+		if (!scopes.length && !editorScopes.length) {
 			return await this.deny(res, admission.refuse(inbound, 'insufficient_scope', context));
 		}
 		req.ctx = { security: { ...context, apiKeyScopes: scopes } };
-		return { user, scopes };
+		return { user, scopes, editorScopes };
 	}
 }

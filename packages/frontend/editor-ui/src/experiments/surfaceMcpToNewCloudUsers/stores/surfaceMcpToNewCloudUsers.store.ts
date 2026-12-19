@@ -8,7 +8,7 @@ import { defineStore } from 'pinia';
 import { computed } from 'vue';
 import type { MCPOnboardingClient as SurfaceMcpOnboardingClient } from '../components/onboarding/types';
 
-type SurfaceMcpOnboardingSurface = 'tile' | 'workflow_card';
+type SurfaceMcpOnboardingSurface = 'tile';
 type SurfaceMcpOnboardingEntryPoint = 'empty_state_tile';
 type SurfaceMcpOnboardingParameter = 'agent-prompt' | 'server-url' | 'chatgpt-app-name';
 type SurfaceMcpOnboardingSetupType = 'prompt' | 'chatgpt_custom_app';

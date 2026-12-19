@@ -31,7 +31,7 @@ import type { MCPOnboardingClient, MCPOnboardingClientOption } from './types';
 
 defineOptions({ inheritAttrs: false });
 
-type MCPOnboardingSurface = 'tile' | 'workflow_card';
+type MCPOnboardingSurface = 'tile';
 type MCPOnboardingPromptClient = Exclude<MCPOnboardingClient, 'chatgpt'>;
 type MCPOnboardingCopiedParameter = 'agent-prompt' | 'server-url' | 'chatgpt-app-name';
 type MCPOnboardingSetupType = 'prompt' | 'chatgpt_custom_app';

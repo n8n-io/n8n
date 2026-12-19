@@ -11,7 +11,6 @@ import { McpSettingsService } from './mcp.settings.service';
 const settingsPatch = z
 	.object({
 		mcpAccessEnabled: z.boolean(),
-		autoExposeNewWorkflows: z.boolean(),
 		preferencesEnabled: z.boolean(),
 		skillsEnabled: z.boolean(),
 	})
@@ -26,6 +25,7 @@ const redirectUri = SafeUrlSchema.max(2048).refine((uri) => {
 });
 
 const redirectUrisPatch = z.strictObject({ uris: z.array(redirectUri) });
+const keyOptions = z.strictObject({ preset: z.enum(['read-only', 'build', 'full']).optional() });
 
 @RestController('/mcp')
 export class McpManagementController {
@@ -66,7 +66,9 @@ export class McpManagementController {
 	@Post('/api-key/rotate')
 	@GlobalScope('mcpApiKey:rotate')
 	async rotateApiKey(req: AuthenticatedRequest, res: Response) {
+		const options = keyOptions.safeParse(req.body === undefined ? {} : req.body);
+		if (!options.success) throw new BadRequestError('Invalid MCP key options');
 		res.setHeader('Cache-Control', 'no-store');
-		return await this.keys.rotateApiKey(req.user);
+		return await this.keys.rotateApiKey(req.user, options.data.preset);
 	}
 }

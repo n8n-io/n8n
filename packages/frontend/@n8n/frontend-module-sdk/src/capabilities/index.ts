@@ -8,7 +8,6 @@ export { customMcpServersEnabled } from './customMcpServersEnabled';
 export { dataWorker } from './dataWorker';
 export { environmentsSettings } from './environmentsSettings';
 export { knowledgeFileViewer } from './knowledgeFileViewer';
-export { mcpExposeAllOffer } from './mcpExposeAllOffer';
 // Experiment cleanup (123_surface_mcp_to_claude_trial_users)
 export { mcpDiscoverySettings } from './mcpDiscoverySettings';
 // EOF Experiment cleanup
@@ -24,4 +23,3 @@ export { skillViewer } from './skillViewer';
 export { tagNames } from './tagNames';
 export { typeDescriptions } from './typeDescriptions';
 export { workflowDocument } from './workflowDocument';
-export { workflowMcpAccessSync } from './workflowMcpAccessSync';

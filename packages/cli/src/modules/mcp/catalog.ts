@@ -1,8 +1,14 @@
 import { z } from 'zod';
 
-import { type Call, type Operation, OperationError, parseInput, type Risk } from './operation';
-
-import { apiKeyScopesSatisfy, scopesInRequirement } from '@/public-api/public-api-route-resolver';
+import {
+	type Call,
+	type Operation,
+	OperationError,
+	parseInput,
+	permits,
+	type Risk,
+	scopeAtoms,
+} from './operation';
 
 const discovery = 'discover_operations';
 const risks: Risk[] = ['read', 'write', 'destructive', 'admin'];
@@ -35,15 +41,11 @@ const discoverTool: Tool = {
 };
 
 function domainOf(op: Operation) {
-	return scopesInRequirement(op.scope)[0].split(':')[0];
+	return scopeAtoms(op.scope)[0].split(':')[0];
 }
 
 function available(call: Call, op: Operation) {
-	return (
-		scopesInRequirement(op.scope).length > 0 &&
-		apiKeyScopesSatisfy(call.scopes, op.scope) &&
-		(op.enabled === undefined || op.enabled())
-	);
+	return permits(call, op.scope) && (op.enabled === undefined || op.enabled());
 }
 
 function describeTool({ name, description, risk, schema }: Operation): Tool {

@@ -43,6 +43,7 @@ describe('McpAccessTokenTab', () => {
 		expect(view.queryByTestId('mcp-access-token-json')).not.toBeInTheDocument();
 		await userEvent.click(view.getByRole('button', { name: 'Confirm' }));
 		expect(await view.findByDisplayValue('new-key')).toBeVisible();
+		expect(api.rotateApiKey).toHaveBeenCalledWith(expect.anything(), 'read-only');
 		await userEvent.click(view.getByTestId('mcp-config-snippet-copy'));
 		expect(copy).toHaveBeenCalledWith(expect.stringContaining('Bearer new-key'));
 		view.unmount();
@@ -64,6 +65,19 @@ describe('McpAccessTokenTab', () => {
 		await userEvent.click(view.getByRole('button', { name: 'Rotate API key' }));
 		await userEvent.click(view.getByRole('button', { name: 'Confirm' }));
 		expect(await view.findByDisplayValue('new-key')).toBeVisible();
+	});
+
+	it.each([
+		['Build', 'build'],
+		['Full access', 'full'],
+	])('confirms the selected %s preset before issuance', async (label, preset) => {
+		const view = renderTab();
+		await userEvent.click(await view.findByRole('radio', { name: label }));
+		await userEvent.click(view.getByRole('button', { name: 'Create API key' }));
+		expect(api.rotateApiKey).not.toHaveBeenCalled();
+		expect(view.getByRole('radio', { name: label })).toBeChecked();
+		await userEvent.click(view.getByRole('button', { name: 'Confirm' }));
+		expect(api.rotateApiKey).toHaveBeenCalledWith(expect.anything(), preset);
 	});
 
 	it('does not offer issuance when the key status is unknown', async () => {

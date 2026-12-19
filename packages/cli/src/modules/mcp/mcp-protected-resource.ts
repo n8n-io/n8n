@@ -7,14 +7,21 @@ import { getApiKeyScopesForRole, hasGlobalScope, type ApiKeyScope } from '@n8n/p
 
 import { McpConfig } from './mcp.config';
 import { McpSettingsService } from './mcp.settings.service';
-import type { Operation } from './operation';
+import {
+	allowsEditorScope,
+	isEditorScope,
+	scopeAtoms,
+	type EditorScope,
+	type Operation,
+} from './operation';
 
-import { scopesInRequirement } from '@/public-api/public-api-route-resolver';
+type ScopeOperation = Pick<Operation, 'name' | 'scope' | 'enabled'> &
+	Partial<Pick<Operation, 'risk'>>;
 
-type ScopeOperation = Pick<Operation, 'name' | 'scope' | 'enabled'>;
+type InstanceScope = ApiKeyScope | EditorScope;
 
-// An instance grant covers one API key scope. Do not interpret older grants as API key scopes.
-const oauthScope = (scope: ApiKeyScope) => `instance:${scope}`;
+// An instance grant covers one scope. Do not interpret older grants as instance grants.
+const oauthScope = (scope: InstanceScope) => `instance:${scope}`;
 
 @Service()
 export class McpProtectedResource implements ProtectedResource {
@@ -71,11 +78,17 @@ export class McpProtectedResource implements ProtectedResource {
 		this.operations = operations;
 	}
 
+	getKeyOperations() {
+		return this.operations
+			.filter(({ enabled }) => !enabled || enabled())
+			.map(({ scope, risk }) => ({ scope, risk }));
+	}
+
 	private scopeTools() {
-		const tools = new Map<ApiKeyScope, string[]>();
+		const tools = new Map<InstanceScope, string[]>();
 		for (const { name, scope, enabled } of this.operations) {
 			if (enabled && !enabled()) continue;
-			for (const atom of scopesInRequirement(scope)) {
+			for (const atom of scopeAtoms(scope)) {
 				const names = tools.get(atom) ?? [];
 				names.push(name);
 				tools.set(atom, names);
@@ -98,15 +111,31 @@ export class McpProtectedResource implements ProtectedResource {
 		return this.scopes;
 	}
 
-	private allowedScopes(user: ResourcePrincipal): ApiKeyScope[] {
+	private allowedScopes(
+		user: ResourcePrincipal,
+		access: 'mcp:oauth' | 'mcpApiKey:create' = 'mcp:oauth',
+	): InstanceScope[] {
 		if ('disabled' in user && user.disabled) return [];
-		if (!user.role?.scopes || !hasGlobalScope(user, 'mcp:oauth')) return [];
+		if (!user.role?.scopes || !hasGlobalScope(user, access)) return [];
 		const allowed = getApiKeyScopesForRole(user);
-		return [...this.scopeTools().keys()].filter((scope) => allowed.includes(scope));
+		if (!allowed.length) return [];
+		return [...this.scopeTools().keys()].filter((scope) =>
+			isEditorScope(scope) ? allowsEditorScope(user, scope) : allowed.includes(scope),
+		);
 	}
 
-	grantedScopes(user: ResourcePrincipal, tokenScopes: readonly string[] = []): ApiKeyScope[] {
-		return this.allowedScopes(user).filter((scope) => tokenScopes.includes(oauthScope(scope)));
+	editorScopesForKey(user: ResourcePrincipal): EditorScope[] {
+		return this.allowedScopes(user, 'mcpApiKey:create').filter(isEditorScope);
+	}
+
+	grantedScopes(user: ResourcePrincipal, tokenScopes: readonly string[] = []) {
+		const granted = this.allowedScopes(user).filter((scope) =>
+			tokenScopes.includes(oauthScope(scope)),
+		);
+		return {
+			scopes: granted.filter((scope) => !isEditorScope(scope)),
+			editorScopes: granted.filter(isEditorScope),
+		};
 	}
 
 	async getGrantableScopes(user: ResourceUser): Promise<string[]> {

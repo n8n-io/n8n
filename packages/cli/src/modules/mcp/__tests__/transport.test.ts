@@ -1,15 +1,22 @@
 import type { Logger } from '@n8n/backend-common';
+import type { EventService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
+import { ControllerRegistryMetadata } from '@n8n/decorators';
+import { Container } from '@n8n/di';
 import type { Request, Response } from 'express';
 import { jsonParse } from 'n8n-workflow';
 import { EventEmitter } from 'node:events';
 import { mock } from 'vitest-mock-extended';
 
+import { McpAudit } from '../audit';
 import type { InstanceAuthentication } from '../authentication';
 import type { Catalog } from '../catalog';
 import type { McpProtectedResource } from '../mcp-protected-resource';
+import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { OperationError } from '../operation';
 import { McpTransport } from '../transport';
+
+import type { Telemetry } from '@/telemetry';
 
 describe('McpTransport', () => {
 	const user = mock<User>({ id: 'user-1', kind: 'person' });
@@ -17,14 +24,23 @@ describe('McpTransport', () => {
 	const resource = mock<McpProtectedResource>();
 	const logger = mock<Logger>();
 	const catalog = mock<Catalog>();
-	const createCatalog = vi.fn(() => catalog);
+	const events = mock<EventService>();
+	const telemetry = mock<Telemetry>();
 	let transport: McpTransport;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		catalog.execute.mockReset();
+		catalog.tools.mockReturnValue([
+			{ name: 'read_operation', risk: 'read', inputSchema: {}, description: 'Read' },
+			{ name: 'write_operation', risk: 'write', inputSchema: {}, description: 'Write' },
+			{ name: 'save_item', risk: 'write', inputSchema: {}, description: 'Save an item' },
+		]);
 		authentication.authenticate.mockResolvedValue({ user, scopes: ['workflow:read'] });
 		resource.getResourceUrls.mockReturnValue(['https://n8n.example.com/mcp-server/http']);
-		transport = new McpTransport(authentication, resource, logger, createCatalog);
+		resource.getScopeTools.mockReturnValue({ 'instance:workflow:read': ['count_items'] });
+		const audit = new McpAudit(events, telemetry, logger);
+		transport = new McpTransport(authentication, resource, logger, catalog, audit);
 	});
 
 	async function post(method: string, params: object = {}, headers: Record<string, string> = {}) {
@@ -44,6 +60,18 @@ describe('McpTransport', () => {
 		const [status, responseHeaders] = res.writeHead.mock.calls[0] ?? [];
 		return { status, responseHeaders, body: data ? jsonParse<unknown>(data) : undefined };
 	}
+
+	it('requires an IP limit before authentication on all HTTP methods', () => {
+		const registry = Container.get(ControllerRegistryMetadata);
+		const routes = [...registry.controllerClasses]
+			.map((controller) => registry.getControllerMetadata(controller))
+			.filter(({ basePath }) => basePath === '/mcp-server')
+			.flatMap(({ routes }) => [...routes.values()]);
+		expect(routes).toHaveLength(3);
+		for (const route of routes) {
+			expect(route.ipRateLimit).toEqual({ limit: 300, windowMs: 60_000 });
+		}
+	});
 
 	it('negotiates the requested protocol without creating a session', async () => {
 		const reply = await post('initialize', {
@@ -100,7 +128,6 @@ describe('McpTransport', () => {
 			result: { tools: [{ name: 'get_item', annotations: { readOnlyHint: true } }] },
 		});
 		expect(second.body).toMatchObject({ result: { tools: [] } });
-		expect(createCatalog).toHaveBeenCalledTimes(1);
 	});
 
 	it('passes the authenticated scopes and returns text and structured data', async () => {
@@ -109,9 +136,10 @@ describe('McpTransport', () => {
 				security: {
 					subject: { id: user.id, type: user.kind, role: user.role },
 					authMethod: 'oauth-access-token',
+					clientId: 'registered-client',
 				},
 			};
-			return { user, scopes: ['workflow:read'] };
+			return { user, scopes: ['workflow:read'], editorScopes: ['knowledge:read'] };
 		});
 		catalog.execute.mockResolvedValueOnce({ count: 3 });
 
@@ -124,10 +152,12 @@ describe('McpTransport', () => {
 			expect.objectContaining({
 				user,
 				scopes: ['workflow:read'],
+				editorScopes: ['knowledge:read'],
 				ctx: {
 					security: {
 						subject: expect.objectContaining({ id: 'user-1' }),
 						authMethod: 'oauth-access-token',
+						clientId: 'registered-client',
 					},
 				},
 				signal: expect.any(AbortSignal),
@@ -135,12 +165,101 @@ describe('McpTransport', () => {
 			'read_operation',
 			{ name: 'count_items' },
 		);
+		expect(events.emit).toHaveBeenCalledExactlyOnceWith('mcp-tool-called', {
+			user: { id: 'user-1' },
+			toolName: 'count_items',
+			status: 'success',
+			authType: 'oauth',
+			clientId: 'registered-client',
+		});
+		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+			USER_CALLED_MCP_TOOL_EVENT,
+			expect.objectContaining({
+				user_id: 'user-1',
+				tool_name: 'count_items',
+				auth_type: 'oauth',
+				risk: 'read',
+				outcome: 'success',
+				results: { success: true },
+				duration_ms: expect.any(Number),
+			}),
+		);
 		expect(reply.body).toMatchObject({
 			result: {
 				structuredContent: { count: 3 },
 				content: [{ type: 'text', text: '{"count":3}' }],
 			},
 		});
+	});
+
+	it.each([
+		['private_tool', 'unknown'],
+		['write_operation', 'write_operation'],
+	])('does not audit request or error data from %s', async (name, toolName) => {
+		authentication.authenticate.mockImplementationOnce(async (req) => {
+			req.ctx = {
+				security: {
+					subject: { id: user.id, type: user.kind, role: user.role },
+					authMethod: 'api-key',
+				},
+			};
+			return { user, scopes: ['workflow:read'] };
+		});
+		catalog.execute.mockRejectedValueOnce(new Error('private failure'));
+
+		const reply = await post('tools/call', {
+			name,
+			arguments: { name: 'private_operation', input: { text: 'private text' } },
+		});
+
+		expect(reply.body).toMatchObject({ result: { isError: true } });
+		expect(events.emit).toHaveBeenCalledWith(
+			'mcp-tool-called',
+			expect.objectContaining({ toolName, status: 'error', authType: 'api_key' }),
+		);
+		expect(telemetry.track).toHaveBeenCalledWith(
+			USER_CALLED_MCP_TOOL_EVENT,
+			expect.objectContaining({ tool_name: toolName, outcome: 'error', auth_type: 'api_key' }),
+		);
+		expect(JSON.stringify([events.emit.mock.calls, telemetry.track.mock.calls])).not.toContain(
+			'private',
+		);
+	});
+
+	it('still returns the successful write when audit and telemetry fail', async () => {
+		events.emit.mockImplementationOnce(() => {
+			throw new Error('private event error');
+		});
+		telemetry.track.mockImplementationOnce(() => {
+			throw new Error('private tracking error');
+		});
+		catalog.execute.mockResolvedValueOnce({ id: 'item-1' });
+		const reply = await post('tools/call', { name: 'save_item' });
+
+		expect(reply.body).toMatchObject({ result: { structuredContent: { id: 'item-1' } } });
+		expect(telemetry.track).toHaveBeenCalledWith(
+			USER_CALLED_MCP_TOOL_EVENT,
+			expect.objectContaining({ outcome: 'success', tool_name: 'save_item' }),
+		);
+		expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('private');
+	});
+
+	it('does not block writes when the scope metadata for auditing is unavailable', async () => {
+		resource.getScopeTools.mockImplementationOnce(() => {
+			throw new Error('private scope error');
+		});
+		catalog.execute.mockResolvedValueOnce({ id: 'item-1' });
+
+		const reply = await post('tools/call', {
+			name: 'write_operation',
+			arguments: { name: 'update_item', input: {} },
+		});
+
+		expect(reply.body).toMatchObject({ result: { structuredContent: { id: 'item-1' } } });
+		expect(events.emit).toHaveBeenCalledWith(
+			'mcp-tool-called',
+			expect.objectContaining({ status: 'success', toolName: 'write_operation' }),
+		);
 	});
 
 	it.each([
@@ -161,7 +280,43 @@ describe('McpTransport', () => {
 		expect(JSON.stringify(logger.error.mock.calls)).not.toContain('private details');
 	});
 
-	it('returns an error instead of an oversized result', async () => {
+	it.each([
+		{ name: 'save_item' },
+		{ name: 'write_operation', arguments: { name: 'update_item', input: {} } },
+	])('returns a bounded success receipt after an oversized $name', async (params) => {
+		catalog.execute.mockResolvedValueOnce({
+			workflowId: 'wf-123',
+			executionId: 42,
+			credentialId: 'x'.repeat(1024 * 1024),
+			name: 'private label',
+			customId: 'private data',
+		});
+
+		const reply = await post('tools/call', params);
+
+		expect(reply.body).toMatchObject({
+			result: {
+				structuredContent: {
+					success: true,
+					workflowId: 'wf-123',
+					executionId: 42,
+					warning: expect.stringContaining('Do not repeat'),
+				},
+			},
+		});
+		expect(JSON.stringify(reply.body)).not.toContain('private');
+		expect(JSON.stringify(reply.body).length).toBeLessThan(1000);
+		expect(reply.body).not.toHaveProperty('result.isError', true);
+		expect(telemetry.track).toHaveBeenCalledWith(
+			USER_CALLED_MCP_TOOL_EVENT,
+			expect.objectContaining({ outcome: 'success', risk: 'write' }),
+		);
+		expect(JSON.stringify([events.emit.mock.calls, telemetry.track.mock.calls])).not.toContain(
+			'private',
+		);
+	});
+
+	it('returns an error instead of an oversized read result', async () => {
 		catalog.execute.mockResolvedValueOnce({ rows: 'x'.repeat(1024 * 1024) });
 		const reply = await post('tools/call', { name: 'read_operation' });
 		expect(JSON.stringify(reply.body).length).toBeLessThan(1000);
@@ -186,6 +341,10 @@ describe('McpTransport', () => {
 		await transport.handle(req, res);
 
 		expect(cancelled).toBe(true);
+		expect(telemetry.track).toHaveBeenCalledWith(
+			USER_CALLED_MCP_TOOL_EVENT,
+			expect.objectContaining({ outcome: 'cancelled' }),
+		);
 		expect(logger.error).not.toHaveBeenCalled();
 	});
 
@@ -217,10 +376,10 @@ describe('McpTransport', () => {
 		authentication.authenticate.mockRejectedValueOnce(new Error('private details'));
 		const reply = await post('tools/list');
 		expect(reply.status).toBe(500);
-		expect(createCatalog).not.toHaveBeenCalled();
+		expect(catalog.tools).not.toHaveBeenCalled();
 	});
 
-	it('keeps the authentication challenge and does not create the catalog on rejection', async () => {
+	it('keeps the authentication challenge without consulting the catalog on rejection', async () => {
 		const res = mock<Response>();
 		authentication.authenticate.mockImplementationOnce(async (_, response) => {
 			response.writeHead(401, { 'WWW-Authenticate': 'Bearer' });
@@ -234,6 +393,6 @@ describe('McpTransport', () => {
 
 		expect(res.writeHead).toHaveBeenCalledExactlyOnceWith(401, { 'WWW-Authenticate': 'Bearer' });
 		expect(res.end).toHaveBeenCalledTimes(1);
-		expect(createCatalog).not.toHaveBeenCalled();
+		expect(catalog.tools).not.toHaveBeenCalled();
 	});
 });

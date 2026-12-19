@@ -1,4 +1,5 @@
 import { Logger } from '@n8n/backend-common';
+import { EventService } from '@n8n/backend-services';
 import { ProtectedResourceRegistry } from '@n8n/backend-services/auth';
 import { BackendModule, type ModuleInterface } from '@n8n/decorators';
 import { Container } from '@n8n/di';
@@ -14,13 +15,17 @@ export class McpModule implements ModuleInterface {
 		const catalog = createCatalog(resource);
 		Container.get(ProtectedResourceRegistry).register(resource);
 		const { McpTransport } = await import('./transport.js');
+		const { McpAudit } = await import('./audit.js');
+		const { Telemetry } = await import('../../telemetry/index.js');
+		const logger = Container.get(Logger);
 		Container.set(
 			McpTransport,
 			new McpTransport(
 				Container.get(InstanceAuthentication),
 				resource,
-				Container.get(Logger),
-				() => catalog,
+				logger,
+				catalog,
+				new McpAudit(Container.get(EventService), Container.get(Telemetry), logger),
 			),
 		);
 	}

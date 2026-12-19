@@ -1,7 +1,7 @@
 import type { LicenseState, ModuleRegistry } from '@n8n/backend-common';
 import { JwtService, type UrlService } from '@n8n/backend-services';
 import { GlobalConfig } from '@n8n/config';
-import { GLOBAL_MEMBER_ROLE, type User, type UserRepository } from '@n8n/db';
+import { GLOBAL_MEMBER_ROLE, type OperationContext, type User, type UserRepository } from '@n8n/db';
 import type { ResourceAdmission } from '@n8n/inbound-auth';
 import type { SecurityContext } from '@n8n/permissions';
 import type { Request, Response } from 'express';
@@ -36,6 +36,9 @@ function setup(tokenScopes?: string[]) {
 	resource.registerOperations([
 		{ name: 'read', scope: 'workflow:read' },
 		{ name: 'delete', scope: 'user:delete' },
+		{ name: 'list_apps', scope: { editor: 'app:list' } },
+		{ name: 'read_usage', scope: { editor: 'modelUsage:read' } },
+		{ name: 'share_workflow', scope: { editor: 'workflow:share' } },
 	]);
 	const users = mock<UserRepository>();
 	const user = mock<User>({ id: 'member', role: GLOBAL_MEMBER_ROLE, disabled: false });
@@ -58,7 +61,9 @@ function setup(tokenScopes?: string[]) {
 		admission,
 	);
 	const token = sign({ iss: 'https://n8n.test' }, 'test', { noTimestamp: true });
-	const req = mock<Request>({ headers: { authorization: `Bearer ${token}` } });
+	const req = mock<Request & { ctx?: OperationContext }>({
+		headers: { authorization: `Bearer ${token}` },
+	});
 	const res = mock<Response>();
 	res.status.mockReturnThis();
 	return { auth, req, res, settings, modules, admission, user, keys };
@@ -93,16 +98,25 @@ describe('InstanceAuthentication', () => {
 		const { auth, req, res, modules, keys, user } = setup();
 		modules.isActive.mockImplementation((name) => name === 'mcp');
 		req.headers = { authorization: 'Bearer key' };
-		keys.authenticate.mockResolvedValue({ user, scopes: ['workflow:read', 'user:delete'] });
+		keys.authenticate.mockResolvedValue({
+			user,
+			scopes: ['workflow:read', 'user:delete'],
+			editorScopes: ['app:list'],
+		});
 
-		expect(await auth.authenticate(req, res)).toEqual({ user, scopes: ['workflow:read'] });
+		expect(await auth.authenticate(req, res)).toEqual({
+			user,
+			scopes: ['workflow:read'],
+			editorScopes: ['app:list'],
+		});
+		expect(req.ctx?.security?.apiKeyScopes).toEqual(['workflow:read']);
 	});
 
 	it.each(['revoked', 'source-not-accepted', 'audience-mismatch'] as const)(
 		'keeps the refusal when the OAuth provider returns %s',
 		async (reason) => {
 			const { auth, req, res, admission, keys, user } = setup();
-			keys.authenticate.mockResolvedValue({ user, scopes: ['workflow:read'] });
+			keys.authenticate.mockResolvedValue({ user, scopes: ['workflow:read'], editorScopes: [] });
 			admission.admit.mockResolvedValue({ ok: false, reason, advertised: mock() });
 
 			expect(await auth.authenticate(req, res)).toBeUndefined();
@@ -136,6 +150,22 @@ describe('InstanceAuthentication', () => {
 		expect(res.status).toHaveBeenCalledWith(404);
 	});
 
+	it('accepts explicit editor-only OAuth grants without adding public permissions', async () => {
+		const { auth, req, res, user } = setup([
+			'instance:app:list',
+			'workflow:share',
+			'instance:app:create',
+			'instance:modelUsage:read',
+		]);
+
+		expect(await auth.authenticate(req, res)).toEqual({
+			user,
+			scopes: [],
+			editorScopes: ['app:list'],
+		});
+		expect(req.ctx?.security?.apiKeyScopes).toEqual([]);
+	});
+
 	it('keeps only explicit instance grants for registered operations that the role permits', async () => {
 		const { auth, req, res, user } = setup([
 			'instance:workflow:read',
@@ -144,6 +174,10 @@ describe('InstanceAuthentication', () => {
 			'instance:user:delete',
 		]);
 
-		expect(await auth.authenticate(req, res)).toEqual({ user, scopes: ['workflow:read'] });
+		expect(await auth.authenticate(req, res)).toEqual({
+			user,
+			scopes: ['workflow:read'],
+			editorScopes: [],
+		});
 	});
 });

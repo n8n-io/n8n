@@ -27,8 +27,11 @@ function setup() {
 }
 
 describe('McpSettingsService', () => {
-	it('starts with access and workflow exposure off', async () => {
-		const { service } = setup();
+	it('starts with access off and ignores a stored workflow exposure setting', async () => {
+		const { service, repository } = setup();
+		repository.findByKeys.mockResolvedValue([
+			{ key: 'mcp.autoExposeNewWorkflows', value: 'true', loadOnStartup: false },
+		]);
 		expect(await service.isEnabled()).toBe(false);
 		expect(await service.getFrontendSettings()).toEqual({
 			mcpManagedByEnv: false,

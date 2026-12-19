@@ -7,9 +7,8 @@ import { z } from 'zod';
 import { preferenceActions } from './preferences';
 import { listSkills, skillActions } from './skills';
 import { McpSettingsService } from '../../mcp.settings.service';
-import { operation, OperationError, type Call, type Operation } from '../../operation';
+import { operation, OperationError, permits, type Call, type Operation } from '../../operation';
 import { SkillsGate } from '@/modules/skills';
-import { apiKeyScopesSatisfy } from '@/public-api/public-api-route-resolver';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 import { ProjectService } from '@/services/project.service.ee';
 
@@ -40,7 +39,7 @@ function guard(extension: Extension, actions: Operation[]) {
 				return settings?.[extension] === true && enabled(extension);
 			},
 			invoke: async (call, input) => {
-				if (!apiKeyScopesSatisfy(call.scopes, action.scope)) {
+				if (!permits(call, action.scope)) {
 					throw new OperationError('Permission denied.');
 				}
 				const settings = await Container.get(McpSettingsService).getSettings();

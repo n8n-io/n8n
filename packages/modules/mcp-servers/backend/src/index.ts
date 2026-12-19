@@ -2,6 +2,7 @@
 export { McpServersConfig } from './mcp-servers.config';
 export { CustomMcpServersGate } from './services/custom-mcp-servers-gate';
 export { McpServersService } from './services/mcp-servers.service';
+export { McpServerHistoryService } from './services/mcp-server-history.service';
 export {
 	McpServerToolsService,
 	type McpServerToolCandidatePage,

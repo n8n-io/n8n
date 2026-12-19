@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 
 import { i18n } from '@n8n/i18n';
 
-import { getAccessSummary, getClientBrand, isFullAccessGrant } from './clients.utils';
+import { getAccessSummary, getClientBrand, isFullAccessGrant, scopeLabel } from './clients.utils';
+import { MCP_SCOPE_GROUPS } from './mcp.constants';
 
 describe('getClientBrand', () => {
 	it.each([
@@ -53,6 +54,25 @@ describe('isFullAccessGrant', () => {
 
 	it('still reports missing scopes that the instance does offer', () => {
 		expect(isFullAccessGrant(['instance:workflow:list'], offeredScopes)).toBe(false);
+	});
+});
+
+describe('instance consent scopes', () => {
+	it.each([
+		['app', 'apps', 'create read update delete list'],
+		['knowledge', 'knowledge', 'create read update delete list'],
+		['mcpServer', 'mcpServers', 'create read update delete list publish'],
+		['workflow', 'workflows', 'share unshare'],
+		['credential', 'credentials', 'read share unshare connect'],
+		['modelUsage', 'administration', 'read'],
+		['workersView', 'administration', 'manage'],
+		['breakingChanges', 'migrationReport', 'list migrate'],
+	])('shows labels and a consent group for %s', (resource, group, actions) => {
+		expect(MCP_SCOPE_GROUPS.find(({ resources }) => resources.includes(resource))?.key).toBe(group);
+		for (const action of actions.split(' ')) {
+			const scope = `instance:${resource}:${action}`;
+			expect(scopeLabel(i18n, scope)).not.toBe(scope);
+		}
 	});
 });
 

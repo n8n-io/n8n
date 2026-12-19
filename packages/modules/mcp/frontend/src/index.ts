@@ -2,8 +2,6 @@
 // `./mcp.module` instead, so the boot chunk does not pull in the store and the
 // components below.
 export { useMCPStore } from './mcp.store';
-export { useMcp } from './composables/useMcp';
-export type { ToggleWorkflowsMcpAccessResponse } from './mcp.api';
 export { MCP_DOCS_PAGE_URL, MCP_SCOPE_GROUPS, MCP_SETTINGS_VIEW } from './mcp.constants';
 export { getClientBrand, scopeLabel } from './clients.utils';
 export { default as McpAccessToggle } from './components/McpAccessToggle.vue';

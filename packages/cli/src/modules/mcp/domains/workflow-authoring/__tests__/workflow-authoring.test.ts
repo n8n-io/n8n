@@ -1,6 +1,8 @@
 import { mockInstance } from '@n8n/backend-test-utils';
 import { User, WorkflowEntity } from '@n8n/db';
 import { BadRequestError, ConflictError } from '@n8n/errors';
+import type { INodeType } from 'n8n-workflow';
+import { mock } from 'vitest-mock-extended';
 
 import { workflowAuthoring } from '..';
 import type { Call } from '../../../operation';
@@ -86,6 +88,116 @@ describe('workflow authoring', () => {
 		await expect(result).rejects.not.toThrow('private detail');
 	});
 
+	it('saves a pending list selection and reports the field to set up', async () => {
+		const source = `const start = trigger({ type: 'n8n-nodes-base.manualTrigger', version: 1, config: { name: 'Start' } });
+const read = node({ type: 'n8n-nodes-base.googleSheets', version: 4.7, config: { name: 'Read Orders', parameters: {
+  resource: 'sheet', operation: 'read',
+  documentId: { __rl: true, mode: 'url', value: placeholder('Spreadsheet URL') },
+  sheetName: { __rl: true, mode: 'name', value: 'Orders' }
+} } });
+export default workflow('orders', 'Orders').add(start).to(read);`;
+		const sheets = mock<INodeType>({ description: {} });
+		sheets.description.properties = [
+			{
+				displayName: 'Document',
+				name: 'documentId',
+				type: 'resourceLocator',
+				default: { mode: 'list', value: '' },
+				displayOptions: { show: { resource: ['sheet'] } },
+				modes: [
+					{ displayName: 'List', name: 'list', type: 'list' },
+					{ displayName: 'URL', name: 'url', type: 'string' },
+				],
+			},
+		];
+		types.getByNameAndVersion
+			.calledWith('n8n-nodes-base.googleSheets', 4.7)
+			.mockReturnValue(sheets);
+		creation.createWorkflow.mockImplementation(async (_, workflow) => workflow);
+
+		const result = await invoke('create_workflow_from_code', { code: source });
+		expect(creation.createWorkflow.mock.lastCall?.[1].nodes[1].parameters).toEqual({
+			resource: 'sheet',
+			operation: 'read',
+			documentId: { __rl: true, mode: 'list', value: '' },
+			sheetName: { __rl: true, mode: 'name', value: 'Orders' },
+		});
+		expect(result).toMatchObject({ warnings: [expect.stringMatching(/Read Orders.*documentId/)] });
+	});
+
+	it('resolves the active field using defaults without changing other values or adding defaults', async () => {
+		const source = `const start = trigger({ type: 'n8n-nodes-base.manualTrigger', version: 1, config: { name: 'Start' } });
+const step = node({ type: 'example.lookup', version: 2, config: { name: 'Lookup', parameters: {
+  project: { __rl: true, mode: 'id', value: placeholder('Pick a project') },
+  folder: { __rl: true, mode: 'id', value: expr('{{ $json.folder }}') },
+  record: { __rl: true, mode: 'list', value: 'row-1', cachedResultName: 'First' },
+  file: { __rl: true, mode: 'id', value: placeholder('File ID') }
+} } });
+export default workflow('lookup', 'Lookup').add(start).to(step);`;
+		const lookup = mock<INodeType>({ description: {} });
+		const id = { displayName: 'ID', name: 'id', type: 'string' } as const;
+		const list = { displayName: 'List', name: 'list', type: 'list' } as const;
+		const locator = { type: 'resourceLocator', default: '', displayName: 'Item' } as const;
+		lookup.description.properties = [
+			{ displayName: 'Operation', name: 'operation', type: 'options', default: 'get' },
+			...['project', 'folder', 'record'].map((name) => ({
+				...locator,
+				name,
+				modes: [id, list],
+				displayOptions: { show: { operation: ['get'] } },
+			})),
+			{
+				...locator,
+				name: 'file',
+				modes: [id, list],
+				displayOptions: { show: { operation: ['create'] } },
+			},
+			{ ...locator, name: 'file', modes: [id] },
+		];
+		types.getByNameAndVersion.calledWith('example.lookup', 2).mockReturnValue(lookup);
+		finder.findWorkflowForUser.mockResolvedValue(current);
+		workflows.update.mockImplementation(async (_, workflow) => workflow);
+
+		const result = await invoke('update_workflow_from_code', { ...update, code: source });
+		expect(workflows.update.mock.lastCall?.[1].nodes[1].parameters).toEqual({
+			project: { __rl: true, mode: 'list', value: '' },
+			folder: { __rl: true, mode: 'id', value: '={{ $json.folder }}' },
+			record: { __rl: true, mode: 'list', value: 'row-1', cachedResultName: 'First' },
+			file: { __rl: true, mode: 'id', value: '<__PLACEHOLDER_VALUE__File ID__>' },
+		});
+		expect(result).toMatchObject({ warnings: [expect.stringMatching(/Lookup.*project/)] });
+	});
+
+	it('reports a pending selection in a collection, including SDK-cleared list placeholders', async () => {
+		const source = `const start = trigger({ type: 'example.trigger', version: 1, config: { name: 'Watch', parameters: {
+  options: { source: { __rl: true, mode: 'list', value: placeholder('Source') } }
+} } });
+export default workflow('watch', 'Watch').add(start);`;
+		const trigger = mock<INodeType>({ description: {} });
+		trigger.description.properties = [
+			{
+				displayName: 'Options',
+				name: 'options',
+				type: 'collection',
+				default: {},
+				options: [
+					{
+						displayName: 'Source',
+						name: 'source',
+						type: 'resourceLocator',
+						default: '',
+						modes: [{ displayName: 'List', name: 'list', type: 'list' }],
+					},
+				],
+			},
+		];
+		types.getByNameAndVersion.calledWith('example.trigger', 1).mockReturnValue(trigger);
+		await expect(invoke('validate_workflow', { code: source })).resolves.toMatchObject({
+			valid: true,
+			warnings: expect.arrayContaining([expect.stringMatching(/Watch.*options\.source/)]),
+		});
+	});
+
 	it('reports a graph error and blocks the same draft on save', async () => {
 		const input = { code: "export default workflow('id', 'Empty');" };
 		await expect(invoke('validate_workflow', input)).resolves.toMatchObject({
@@ -140,6 +252,15 @@ export default workflow('id', 'Orders').add(start).to(fetchRows);`;
 			errors: [expect.stringContaining('httpTemplatedCustomAuth')],
 		});
 	});
+
+	it.each([{}, { section: 'parameters' }, { section: 'nodes' }])(
+		'explains how to defer resource selection in the SDK guide: %o',
+		async (input) => {
+			await expect(invoke('get_workflow_sdk_reference', input)).resolves.toMatchObject({
+				reference: expect.stringMatching(/mode: 'list', value: placeholder\(.*before running/),
+			});
+		},
+	);
 
 	it('provides SDK wiring examples for a scheduling task and its technique guide', async () => {
 		await expect(

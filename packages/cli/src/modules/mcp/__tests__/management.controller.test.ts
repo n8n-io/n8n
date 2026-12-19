@@ -2,10 +2,12 @@ import type { AuthenticatedRequest } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
+import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
 import { McpManagementController } from '../management.controller';
 import type { McpSettingsService } from '../mcp.settings.service';
+import type { McpServerApiKeyService } from '../mcp-api-key.service';
 
 vi.mock('../mcp-api-key.service', () => ({ McpServerApiKeyService: class {} }));
 
@@ -62,12 +64,54 @@ describe('McpManagementController', () => {
 		expect(settings.setAllowedRedirectUris).not.toHaveBeenCalled();
 	});
 
-	it.each([{}, { mcpAccessEnabled: 'true' }, { skillsEnabled: true, extra: true }])(
-		'rejects invalid settings: %o',
+	it.each([
+		{ body: undefined, preset: undefined },
+		{ body: {}, preset: undefined },
+		{ body: { preset: 'read-only' }, preset: 'read-only' },
+	])('issues the requested preset for the caller: $body', async ({ body, preset }) => {
+		const keys = mock<McpServerApiKeyService>();
+		const controller = new McpManagementController(mock(), keys);
+		const request = Object.assign(mock<AuthenticatedRequest>(), { body });
+		const response = mock<Response>();
+		await controller.rotateApiKey(request, response);
+		expect(keys.rotateApiKey).toHaveBeenCalledWith(request.user, preset);
+		expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+	});
+
+	it.each([{ preset: 'other' }, { preset: 'build', scopes: ['user:delete'] }, null])(
+		'rejects invalid key options: %o',
 		async (body) => {
-			const controller = new McpManagementController(mock(), mock());
-			const request = mock<AuthenticatedRequest>({ body });
-			await expect(controller.updateSettings(request)).rejects.toThrow(BadRequestError);
+			const keys = mock<McpServerApiKeyService>();
+			const controller = new McpManagementController(mock(), keys);
+			const request = Object.assign(mock<AuthenticatedRequest>(), { body });
+			await expect(controller.rotateApiKey(request, mock())).rejects.toThrow(BadRequestError);
+			expect(keys.rotateApiKey).not.toHaveBeenCalled();
 		},
 	);
+
+	it('accepts a change to MCP access without other settings', async () => {
+		const settings = mock<McpSettingsService>();
+		const controller = new McpManagementController(settings, mock());
+		const request = mock<AuthenticatedRequest>();
+		request.body = { mcpAccessEnabled: true };
+
+		await controller.updateSettings(request);
+
+		expect(settings.updateSettings).toHaveBeenCalledWith({ mcpAccessEnabled: true });
+	});
+
+	it.each([
+		{},
+		{ mcpAccessEnabled: 'true' },
+		{ skillsEnabled: true, extra: true },
+		{ mcpAccessEnabled: true, autoExposeNewWorkflows: true },
+	])('rejects invalid settings: %o', async (body) => {
+		const settings = mock<McpSettingsService>();
+		const controller = new McpManagementController(settings, mock());
+		const request = mock<AuthenticatedRequest>();
+		request.body = body;
+
+		await expect(controller.updateSettings(request)).rejects.toThrow(BadRequestError);
+		expect(settings.updateSettings).not.toHaveBeenCalled();
+	});
 });

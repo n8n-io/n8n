@@ -22,7 +22,6 @@ import type { CredentialsFinderService, EventService } from '@n8n/backend-servic
 import { BadRequestError, ForbiddenError, NotFoundError } from '@n8n/errors';
 import { UninspectableSubworkflowSourceError } from '@/errors/uninspectable-subworkflow-source.error';
 import type { ExternalHooks, WorkflowLifecycleHookActor } from '@/external-hooks';
-import type { McpSettingsService } from '@/modules/mcp/mcp.settings.service';
 import type { InstanceRedactionEnforcementService } from '@/modules/redaction/instance-redaction-enforcement.service';
 import type { NodeTypes } from '@/node-types';
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -61,11 +60,9 @@ describe('WorkflowCreationService', () => {
 	let eventServiceMock: MockProxy<EventService>;
 	let workflowFinderServiceMock: MockProxy<WorkflowFinderService>;
 	let workflowHookContextServiceMock: MockProxy<WorkflowHookContextService>;
-	let mcpSettingsService: MockProxy<McpSettingsService>;
 	let policyEnforcementServiceMock: MockProxy<PolicyEnforcementService>;
 	let workflowRepositoryMock: MockProxy<WorkflowRepository>;
 	let nodeGroupRulesFlagGateMock: MockProxy<NodeGroupRulesFlagGate>;
-	let loggerMock: MockProxy<Logger>;
 	let engineConfig: EngineConfig;
 	let workflowsConfig: WorkflowsConfig;
 	let moduleRegistry: ModuleRegistry;
@@ -73,7 +70,6 @@ describe('WorkflowCreationService', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 
-		loggerMock = mock<Logger>();
 		credentialsFinderServiceMock = mock<CredentialsFinderService>();
 		enterpriseWorkflowServiceMock = mock<EnterpriseWorkflowService>();
 		licenseStateMock = mock<LicenseState>();
@@ -99,8 +95,6 @@ describe('WorkflowCreationService', () => {
 		// Default: no active floor. Tests opt into a floor explicitly.
 		instanceRedactionEnforcementServiceMock.get.mockResolvedValue('off');
 
-		mcpSettingsService = mock<McpSettingsService>();
-
 		// Stands in for the dummy always-allow check: with no policy backend registered the
 		// real service clears every save, so this is what production does by default.
 		policyEnforcementServiceMock = mock<PolicyEnforcementService>();
@@ -118,7 +112,7 @@ describe('WorkflowCreationService', () => {
 		moduleRegistry = new ModuleRegistry(mock(), mock(), mock(), mock(), mock());
 
 		workflowCreationService = new WorkflowCreationService(
-			loggerMock,
+			mock<Logger>(),
 			mock(), // sharedWorkflowRepository
 			mock(), // tagService
 			workflowHistoryServiceMock,
@@ -136,7 +130,6 @@ describe('WorkflowCreationService', () => {
 			workflowValidationServiceMock,
 			instanceRedactionEnforcementServiceMock,
 			workflowHookContextServiceMock,
-			mcpSettingsService,
 			policyEnforcementServiceMock,
 			workflowRepositoryMock,
 			nodeGroupRulesFlagGateMock,
@@ -154,7 +147,6 @@ describe('WorkflowCreationService', () => {
 			projectServiceMock.getProjectWithScope.mockResolvedValue(project);
 			folderServiceMock.getFoldersByIds.mockResolvedValue([folder]);
 			credentialsFinderServiceMock.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
-			mcpSettingsService.getAutoExposeNewWorkflows.mockResolvedValue(false);
 			enterpriseWorkflowServiceMock.collectCredentialReferences.mockReturnValue({
 				ids: new Set(['source-credential']),
 				hasUnresolved: false,
@@ -171,7 +163,6 @@ describe('WorkflowCreationService', () => {
 
 			expect(projectServiceMock.getProjectWithScope).toHaveBeenCalledTimes(1);
 			expect(folderServiceMock.getFoldersByIds).toHaveBeenCalledWith(['folder-1']);
-			expect(mcpSettingsService.getAutoExposeNewWorkflows).toHaveBeenCalledTimes(1);
 			expect(credentialsFinderServiceMock.findCredentialIdsWithScopeForUser).toHaveBeenCalledTimes(
 				1,
 			);
@@ -193,7 +184,6 @@ describe('WorkflowCreationService', () => {
 			credentialsFinderServiceMock.findCredentialIdsWithScopeForUser.mockResolvedValue(
 				new Set(['usable']),
 			);
-			mcpSettingsService.getAutoExposeNewWorkflows.mockResolvedValue(false);
 			enterpriseWorkflowServiceMock.collectCredentialReferences.mockReturnValue({
 				ids: new Set(['usable', 'missing', 'exists-without-access', 'not-allowed']),
 				hasUnresolved: false,
@@ -224,7 +214,6 @@ describe('WorkflowCreationService', () => {
 			projectServiceMock.getProjectWithScope.mockResolvedValue(project);
 			folderServiceMock.getFoldersByIds.mockResolvedValue([]);
 			credentialsFinderServiceMock.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
-			mcpSettingsService.getAutoExposeNewWorkflows.mockResolvedValue(false);
 			enterpriseWorkflowServiceMock.collectCredentialReferences.mockReturnValue({
 				ids: new Set(['credential-1']),
 				hasUnresolved: false,
@@ -246,31 +235,6 @@ describe('WorkflowCreationService', () => {
 				{ ignoreGlobalOverride: true, excludeSeeOnlyRoles: true },
 			);
 		});
-
-		it.each([new Error('cache down'), 'cache down'])(
-			'disables auto-exposure and logs the cause when the setting lookup rejects with %s',
-			async (error) => {
-				const project = mock<Project>({ id: 'project-1' });
-				projectServiceMock.getProjectWithScope.mockResolvedValue(project);
-				folderServiceMock.getFoldersByIds.mockResolvedValue([]);
-				credentialsFinderServiceMock.findCredentialIdsWithScopeForUser.mockResolvedValue(new Set());
-				mcpSettingsService.getAutoExposeNewWorkflows.mockRejectedValue(error);
-
-				const context = await workflowCreationService.prepareBatchContext(
-					mock<User>(),
-					project.id,
-					[],
-					[],
-					new Map(),
-				);
-
-				expect(context.autoExposeNewWorkflows).toBe(false);
-				expect(loggerMock.warn).toHaveBeenCalledExactlyOnceWith(
-					'Failed to resolve auto-expose setting for new workflow',
-					{ cause: 'cache down' },
-				);
-			},
-		);
 	});
 
 	function makeWorkflow(overrides: Partial<WorkflowEntity> = {}): WorkflowEntity {
@@ -715,7 +679,6 @@ describe('WorkflowCreationService', () => {
 			async function prepareBatchWithAbsentCredential() {
 				projectServiceMock.getProjectWithScope.mockResolvedValue(project);
 				folderServiceMock.getFoldersByIds.mockResolvedValue([]);
-				mcpSettingsService.getAutoExposeNewWorkflows.mockResolvedValue(false);
 				licenseStateMock.isSharingLicensed.mockReturnValue(true);
 				enterpriseWorkflowServiceMock.collectCredentialReferences.mockReturnValue({
 					ids: new Set(['absent-credential']),
@@ -1555,96 +1518,7 @@ describe('WorkflowCreationService', () => {
 		});
 	});
 
-	describe('auto-expose new workflows in MCP', () => {
-		const user = mock<User>();
-
-		beforeEach(() => {
-			projectServiceMock.getProjectWithScope.mockResolvedValue({ id: 'project-1' } as never);
-			licenseStateMock.isSharingLicensed.mockReturnValue(false);
-			licenseStateMock.isDataRedactionLicensed.mockReturnValue(false);
-			const { transactionManager } = setupTransactionMocks();
-			transactionManager.save.mockImplementation(async (entity: unknown) => entity);
-			workflowRepositoryMock.createContent.mockImplementation(async (workflow) => workflow);
-			workflowHistoryServiceMock.saveVersion.mockResolvedValue(undefined as never);
-			workflowFinderServiceMock.findWorkflowForUser.mockImplementation(
-				async () => new WorkflowEntity(),
-			);
-		});
-
-		it('seeds availableInMCP when unset and the setting is on', async () => {
-			mcpSettingsService.getAutoExposeNewWorkflows.mockResolvedValue(true);
-			const workflow = makeWorkflow({ settings: {} });
-
-			await workflowCreationService.createWorkflow(user, workflow, { projectId: 'project-1' });
-
-			expect(workflow.settings?.availableInMCP).toBe(true);
-		});
-
-		it('seeds availableInMCP when settings is entirely absent', async () => {
-			mcpSettingsService.getAutoExposeNewWorkflows.mockResolvedValue(true);
-			const workflow = makeWorkflow({ settings: undefined });
-
-			await workflowCreationService.createWorkflow(user, workflow, { projectId: 'project-1' });
-
-			expect(workflow.settings?.availableInMCP).toBe(true);
-		});
-
-		it.each([
-			{ explicitValue: false, settingValue: true },
-			{ explicitValue: true, settingValue: false },
-		])(
-			'respects an explicit $explicitValue from the caller over a setting of $settingValue',
-			async ({ explicitValue, settingValue }) => {
-				mcpSettingsService.getAutoExposeNewWorkflows.mockResolvedValue(settingValue);
-				const workflow = makeWorkflow({ settings: { availableInMCP: explicitValue } });
-
-				await workflowCreationService.createWorkflow(user, workflow, { projectId: 'project-1' });
-
-				expect(workflow.settings?.availableInMCP).toBe(explicitValue);
-			},
-		);
-
-		it('does not seed when the setting is off', async () => {
-			mcpSettingsService.getAutoExposeNewWorkflows.mockResolvedValue(false);
-			const workflow = makeWorkflow({ settings: {} });
-
-			await workflowCreationService.createWorkflow(user, workflow, { projectId: 'project-1' });
-
-			expect(workflow.settings?.availableInMCP).toBeUndefined();
-		});
-
-		it('still creates the workflow when reading the auto-expose setting throws', async () => {
-			mcpSettingsService.getAutoExposeNewWorkflows.mockRejectedValue(new Error('cache down'));
-			const workflow = makeWorkflow({ settings: {} });
-
-			await expect(
-				workflowCreationService.createWorkflow(user, workflow, { projectId: 'project-1' }),
-			).resolves.not.toThrow();
-
-			expect(workflow.settings?.availableInMCP).toBeUndefined();
-			expect(loggerMock.warn).toHaveBeenCalledWith(
-				'Failed to resolve auto-expose setting for new workflow',
-				{ cause: 'cache down' },
-			);
-		});
-
-		it('still creates the workflow when the auto-expose setting lookup rejects with a non-Error', async () => {
-			mcpSettingsService.getAutoExposeNewWorkflows.mockRejectedValue('cache down');
-			const workflow = makeWorkflow({ settings: {} });
-
-			await expect(
-				workflowCreationService.createWorkflow(user, workflow, { projectId: 'project-1' }),
-			).resolves.not.toThrow();
-
-			expect(workflow.settings?.availableInMCP).toBeUndefined();
-			expect(loggerMock.warn).toHaveBeenCalledWith(
-				'Failed to resolve auto-expose setting for new workflow',
-				{ cause: 'cache down' },
-			);
-		});
-	});
-
-	describe('default engine', () => {
+	describe('workflow settings on create', () => {
 		const user = mock<User>();
 
 		const activateEngineV2Module = () =>
@@ -1673,6 +1547,22 @@ describe('WorkflowCreationService', () => {
 			workflowFinderServiceMock.findWorkflowForUser.mockImplementation(
 				async () => new WorkflowEntity(),
 			);
+		});
+
+		it('does not add availableInMCP to new workflows', async () => {
+			const workflow = makeWorkflow({ settings: {} });
+
+			await workflowCreationService.createWorkflow(user, workflow, { projectId: 'project-1' });
+
+			expectSavedSettings({});
+		});
+
+		it.each([false, true])('preserves an explicit availableInMCP value of %s', async (value) => {
+			const workflow = makeWorkflow({ settings: { availableInMCP: value } });
+
+			await workflowCreationService.createWorkflow(user, workflow, { projectId: 'project-1' });
+
+			expectSavedSettings({ availableInMCP: value });
 		});
 
 		it('saves a workflow without an engine on v2 when the default is v2 and the module is active', async () => {

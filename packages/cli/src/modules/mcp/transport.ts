@@ -7,15 +7,17 @@ import {
 	ProtocolErrorCode,
 } from '@modelcontextprotocol/server';
 import type { Logger } from '@n8n/backend-common';
+import { Time } from '@n8n/constants';
 import type { OperationContext } from '@n8n/db';
 import { Delete, Get, Post, RootLevelController } from '@n8n/decorators';
 import { isRecord } from '@n8n/utils/is-record';
 import type { Request, Response } from 'express';
 
+import type { McpAudit, Outcome } from './audit';
 import type { InstanceAuthentication } from './authentication';
 import type { Catalog } from './catalog';
 import type { McpProtectedResource } from './mcp-protected-resource';
-import { type Call, OperationError } from './operation';
+import { type Call, OperationError, type Risk } from './operation';
 
 import { N8N_VERSION } from '@/constants';
 
@@ -29,17 +31,65 @@ const instructions = [
 ].join(' ');
 
 // The SDK writes the response. Only InstanceAuthentication can authenticate this route.
-const route = { skipAuth: true, usesTemplates: true, allowBots: true };
+const route = {
+	skipAuth: true,
+	usesTemplates: true,
+	allowBots: true,
+	// Public API key quotas do not cover OAuth. Apply the IP limit before either verifier.
+	ipRateLimit: { limit: 300, windowMs: Time.minutes.toMilliseconds },
+};
 const maxResultBytes = 1024 * 1024;
 
 function toolError(text: string): CallToolResult {
 	return { isError: true, content: [{ type: 'text', text }] };
 }
 
-function toolResult(value: unknown): CallToolResult {
-	const text = JSON.stringify(isRecord(value) ? value : { result: value ?? null });
+const receiptIds = [
+	'id',
+	'workflowId',
+	'executionId',
+	'versionId',
+	'projectId',
+	'credentialId',
+	'agentId',
+	'tableId',
+	'dataTableId',
+];
+
+function receipt(value: unknown): CallToolResult {
+	const structuredContent: Record<string, unknown> = {
+		success: true,
+		warning:
+			'The operation succeeded, but the full result is unavailable. Do not repeat the operation.',
+	};
+	if (isRecord(value)) {
+		for (const key of receiptIds) {
+			const id = value[key];
+			if (
+				(typeof id === 'string' && /^[\w-]{1,128}$/.test(id)) ||
+				(typeof id === 'number' && Number.isSafeInteger(id))
+			) {
+				structuredContent[key] = id;
+			}
+		}
+	}
+	return {
+		structuredContent,
+		content: [{ type: 'text', text: JSON.stringify(structuredContent) }],
+	};
+}
+
+function toolResult(value: unknown, risk: Risk): CallToolResult {
+	let text: string;
+	try {
+		text = JSON.stringify(isRecord(value) ? value : { result: value ?? null });
+	} catch {
+		return risk === 'read' ? toolError('Could not format the result.') : receipt(undefined);
+	}
 	if (Buffer.byteLength(text) > maxResultBytes) {
-		return toolError('The result is too large. Request fewer items or fields.');
+		return risk === 'read'
+			? toolError('The result is too large. Request fewer items or fields.')
+			: receipt(value);
 	}
 	// Send the same JSON in both representations, even for objects with a custom toJSON.
 	const data: unknown = JSON.parse(text);
@@ -49,19 +99,13 @@ function toolResult(value: unknown): CallToolResult {
 
 @RootLevelController('/mcp-server')
 export class McpTransport {
-	private catalog?: Catalog;
-
 	constructor(
 		private readonly authentication: InstanceAuthentication,
 		private readonly resource: McpProtectedResource,
 		private readonly logger: Logger,
-		private readonly createCatalog: () => Catalog,
+		private readonly catalog: Catalog,
+		private readonly audit: McpAudit,
 	) {}
-
-	private getCatalog() {
-		this.catalog ??= this.createCatalog();
-		return this.catalog;
-	}
 
 	@Get('/http', route)
 	async get(req: Request, res: Response) {
@@ -107,6 +151,17 @@ export class McpTransport {
 		}
 	}
 
+	private auditName(toolName: string, risk: Risk, candidate: unknown) {
+		if (toolName !== `${risk}_operation` || typeof candidate !== 'string') return toolName;
+		try {
+			const names = Object.values(this.resource.getScopeTools()).flat();
+			return names.find((name) => name === candidate) ?? toolName;
+		} catch {
+			this.logger.warn('Could not resolve the MCP operation for audit');
+			return toolName;
+		}
+	}
+
 	private server(principal: Omit<Call, 'signal'>) {
 		const server = new McpServer(
 			{ name: 'n8n', version: N8N_VERSION },
@@ -115,7 +170,7 @@ export class McpTransport {
 
 		server.server.setRequestHandler('tools/list', (_, { mcpReq }) => {
 			try {
-				const tools = this.getCatalog()
+				const tools = this.catalog
 					.tools({ ...principal, signal: mcpReq.signal })
 					.map(({ risk, inputSchema, ...tool }) => ({
 						...tool,
@@ -133,18 +188,33 @@ export class McpTransport {
 		});
 		server.server.setRequestHandler('tools/call', async ({ params }, { mcpReq }) => {
 			const context = { ...principal, signal: mcpReq.signal };
+			const started = performance.now();
+			let outcome: Outcome = 'error';
+			let toolName = 'unknown';
+			let risk: Risk | undefined;
 			try {
 				context.signal.throwIfAborted();
-				const value = await this.getCatalog().execute(context, params.name, params.arguments ?? {});
-				context.signal.throwIfAborted();
-				return toolResult(value);
+				const tool = this.catalog.tools(context).find(({ name }) => name === params.name);
+				if (!tool) throw new OperationError('Operation not available.');
+				risk = tool.risk;
+				toolName = this.auditName(tool.name, risk, params.arguments?.name);
+				const value = await this.catalog.execute(context, tool.name, params.arguments ?? {});
+				if (tool.risk === 'read') context.signal.throwIfAborted();
+				const result = toolResult(value, tool.risk);
+				outcome = result.isError ? 'error' : 'success';
+				return result;
 			} catch (error) {
-				if (context.signal.aborted) return toolError('The request was cancelled.');
+				if (context.signal.aborted) {
+					outcome = 'cancelled';
+					return toolError('The request was cancelled.');
+				}
 				if (error instanceof OperationError && Buffer.byteLength(error.message) <= maxResultBytes) {
 					return toolError(error.message);
 				}
 				this.logger.error('MCP tool execution failed');
 				return toolError('The operation failed.');
+			} finally {
+				this.audit.record(context, toolName, risk, outcome, started);
 			}
 		});
 		return server;

@@ -147,12 +147,6 @@ describe('registerShellCapabilities', () => {
 		expect(warn).not.toHaveBeenCalled();
 	});
 
-	it('does not register per-workflow MCP access or exposure offers', () => {
-		registerShellCapabilities();
-		expect(capabilityRegistry.has(capabilities.workflowMcpAccessSync)).toBe(false);
-		expect(capabilityRegistry.has(capabilities.mcpExposeAllOffer)).toBe(false);
-	});
-
 	describe('project permissions', () => {
 		beforeEach(() => {
 			registerShellCapabilities();

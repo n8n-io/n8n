@@ -48,6 +48,45 @@ describe('McpProtectedResource', () => {
 		},
 	);
 
+	it('offers enabled project operations but checks the current role for global grants', async () => {
+		const { resource, member } = setup();
+		resource.registerOperations([
+			{ name: 'list_apps', scope: { editor: 'app:list' } },
+			{ name: 'read_document', scope: { editor: 'knowledge:read' } },
+			{ name: 'delete_document', scope: { editor: 'knowledge:delete' }, enabled: () => false },
+			{ name: 'read_usage', scope: { editor: 'modelUsage:read' } },
+			{ name: 'list_workers', scope: { editor: 'workersView:manage' } },
+		]);
+		member.role.scopes.push({ slug: 'workersView:manage' });
+
+		expect(resource.getScopeTools()).toEqual({
+			'instance:app:list': ['list_apps'],
+			'instance:knowledge:read': ['read_document'],
+			'instance:modelUsage:read': ['read_usage'],
+			'instance:workersView:manage': ['list_workers'],
+		});
+		expect(await resource.getGrantableScopes(member)).toEqual([
+			'instance:app:list',
+			'instance:knowledge:read',
+			'instance:workersView:manage',
+		]);
+		member.role.slug = 'global:chatUser';
+		expect(await resource.getGrantableScopes(member)).toEqual([]);
+	});
+
+	it('reports the scope requirements and risk of enabled key operations only', () => {
+		const { resource } = setup();
+		resource.registerOperations([
+			{ name: 'read', scope: 'workflow:read', risk: 'read' },
+			{ name: 'edit', scope: { allOf: ['workflow:read', 'workflow:update'] }, risk: 'write' },
+			{ name: 'remove', scope: 'workflow:delete', risk: 'destructive', enabled: () => false },
+		]);
+		expect(resource.getKeyOperations()).toEqual([
+			{ scope: 'workflow:read', risk: 'read' },
+			{ scope: { allOf: ['workflow:read', 'workflow:update'] }, risk: 'write' },
+		]);
+	});
+
 	it('restricts consent to enabled operations and the current role', async () => {
 		const { resource, member } = setup();
 		resource.registerOperations([

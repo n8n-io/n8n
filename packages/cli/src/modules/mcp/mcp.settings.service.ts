@@ -5,14 +5,12 @@ import { SettingsRepository } from '@n8n/db';
 import { OnPubSubEvent } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { ForbiddenError } from '@n8n/errors';
-import type { EntityManager } from '@n8n/typeorm';
 import { z } from 'zod';
 
 const ALLOWED_REDIRECT_URIS = 'mcp.allowedRedirectUris';
 
 const keys = {
 	mcpAccessEnabled: 'mcp.enabled',
-	autoExposeNewWorkflows: 'mcp.autoExposeNewWorkflows',
 	preferencesEnabled: 'mcp.preferencesEnabled',
 	skillsEnabled: 'mcp.skillsEnabled',
 };
@@ -35,7 +33,7 @@ export class McpSettingsService {
 		return (await this.repository.findByKey(keys.mcpAccessEnabled))?.value === 'true';
 	}
 
-	async getSettings(): Promise<McpSettings> {
+	async getSettings() {
 		const rows = await this.repository.findByKeys(Object.values(keys));
 		const values = new Map(rows.map(({ key, value }) => [key, value]));
 		const env = this.config.mcpManagedByEnv ? this.config : undefined;
@@ -43,7 +41,8 @@ export class McpSettingsService {
 			values.has(key) ? values.get(key) === 'true' : !this.license.isEnterprisePlan();
 		return {
 			mcpAccessEnabled: env?.mcpAccessEnabled ?? values.get(keys.mcpAccessEnabled) === 'true',
-			autoExposeNewWorkflows: values.get(keys.autoExposeNewWorkflows) === 'true',
+			// The editor still expects this field in the settings response.
+			autoExposeNewWorkflows: false,
 			preferencesEnabled: env?.mcpPreferencesEnabled ?? extensionEnabled(keys.preferencesEnabled),
 			skillsEnabled: env?.mcpSkillsEnabled ?? extensionEnabled(keys.skillsEnabled),
 		};
@@ -55,11 +54,6 @@ export class McpSettingsService {
 		}
 		await this.save(patch);
 		return await this.getSettings();
-	}
-
-	async getAutoExposeNewWorkflows(manager?: EntityManager): Promise<boolean> {
-		const row = await this.repository.findByKey(keys.autoExposeNewWorkflows, manager);
-		return row?.value === 'true';
 	}
 
 	// The instance settings loader persists the environment values on startup.

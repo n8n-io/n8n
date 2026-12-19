@@ -2,12 +2,12 @@
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton, N8nNotice } from '@n8n/design-system';
+import { N8nButton, N8nNotice, N8nRadioGroup, N8nRadioGroupItem } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRBACStore } from '@n8n/stores/rbac.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { fetchApiKey, rotateApiKey } from '../mcp.api';
+import { fetchApiKey, rotateApiKey, type McpKeyPreset } from '../mcp.api';
 import ConnectionParameter from './ConnectionParameter.vue';
 import McpConfigSnippet from './McpConfigSnippet.vue';
 
@@ -25,6 +25,7 @@ const canIssue = computed(
 );
 const loading = ref(true);
 const hasKey = ref<boolean>();
+const preset = ref<McpKeyPreset>('read-only');
 const confirming = ref(false);
 const issuing = ref(false);
 // Keep the secret in this tab only. Do not put it in the shared store.
@@ -64,7 +65,7 @@ async function issueKey() {
 	if (!confirming.value || !canIssue.value || issuing.value) return;
 	issuing.value = true;
 	try {
-		const { apiKey } = await rotateApiKey(rootStore.restApiContext);
+		const { apiKey } = await rotateApiKey(rootStore.restApiContext, preset.value);
 		secret.value = apiKey;
 		hasKey.value = true;
 	} catch (error) {
@@ -103,6 +104,21 @@ async function issueKey() {
 			</div>
 		</template>
 		<template v-else-if="hasKey !== undefined">
+			<N8nRadioGroup
+				v-model="preset"
+				orientation="vertical"
+				:aria-label="i18n.baseText('settings.mcp.access.token.preset.label')"
+				:disabled="confirming"
+			>
+				<N8nRadioGroupItem
+					v-for="option in ['read-only', 'build', 'full'] as const"
+					:key="option"
+					:value="option"
+					:label="i18n.baseText(`settings.mcp.access.token.preset.${option}.label`)"
+					:aria-label="i18n.baseText(`settings.mcp.access.token.preset.${option}.label`)"
+					:description="i18n.baseText(`settings.mcp.access.token.preset.${option}.description`)"
+				/>
+			</N8nRadioGroup>
 			<N8nNotice theme="warning">
 				{{ i18n.baseText('settings.mcp.access.token.warning') }}
 				<span v-if="hasKey">{{ i18n.baseText('settings.mcp.access.token.replace') }}</span>

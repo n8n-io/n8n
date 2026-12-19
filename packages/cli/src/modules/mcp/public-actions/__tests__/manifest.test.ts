@@ -1,10 +1,8 @@
 import { publicActions } from '..';
 import { manifest } from '../manifest';
 
-import {
-	resolvePublicApiRoutes,
-	scopesInRequirement,
-} from '@/public-api/public-api-route-resolver';
+import { scopeAtoms } from '../../operation';
+import { resolvePublicApiRoutes } from '@/public-api/public-api-route-resolver';
 
 // A new controller method needs a decision here or in the manifest. This list is not a
 // runtime filter: an unreviewed handler must never become an operation by default.
@@ -91,7 +89,8 @@ describe('MCP public action manifest', () => {
 		expect(names.size).toBe(actions.length);
 		expect(actions).toHaveLength(Object.keys(manifest).length);
 		for (const { name, scope } of actions) {
-			expect(scopesInRequirement(scope).length, name).toBeGreaterThan(0);
+			expect(scope, name).not.toHaveProperty('editor');
+			expect(scopeAtoms(scope).length, name).toBeGreaterThan(0);
 		}
 	});
 

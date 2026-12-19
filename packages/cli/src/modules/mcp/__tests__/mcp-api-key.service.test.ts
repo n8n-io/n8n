@@ -8,6 +8,7 @@ import { ApiKeyAuthStrategy } from '@/services/api-key-auth.strategy';
 import { PublicApiKeyService } from '@/services/public-api-key.service';
 
 import { McpServerApiKeyService } from '../mcp-api-key.service';
+import { McpProtectedResource } from '../mcp-protected-resource';
 import type { McpSettingsService } from '../mcp.settings.service';
 
 function setup() {
@@ -27,12 +28,18 @@ function setup() {
 	repository.findOne.mockResolvedValue(record);
 	const settings = mock<McpSettingsService>();
 	settings.isEnabled.mockResolvedValue(true);
+	const resource = new McpProtectedResource(mock(), settings, mock(), mock(), mock(), mock());
+	resource.registerOperations([
+		{ name: 'list_apps', scope: { editor: 'app:list' } },
+		{ name: 'usage', scope: { editor: 'modelUsage:read' } },
+	]);
 	const service = new McpServerApiKeyService(
 		repository,
 		jwt,
 		new ApiKeyAuthStrategy(repository, jwt, logger),
 		new PublicApiKeyService(repository, jwt, mock(), logger),
 		settings,
+		resource,
 	);
 	return { jwt, service, repository, record, settings, user };
 }
@@ -56,6 +63,25 @@ describe('McpServerApiKeyService', () => {
 			Object.assign(record, { scopes: stored });
 			const result = await service.authenticate(key);
 			expect(result?.scopes).toEqual(expected);
+		},
+	);
+
+	it.each([
+		{ claim: undefined, expected: [] },
+		{ claim: 'app:list', expected: [] },
+		{ claim: ['app:list', 'modelUsage:read', 'app:read'], expected: ['app:list'] },
+	])(
+		'limits editor access to the signed grant and current role: $claim',
+		async ({ claim, expected }) => {
+			const { service, jwt } = setup();
+			const key = jwt.sign('mcpApiKey', {
+				iss: 'n8n:instance-mcp:v1',
+				sub: 'user',
+				editorScopes: claim,
+			});
+			const result = await service.authenticate(key);
+			expect(result?.scopes).toEqual(['workflow:read']);
+			expect(result?.editorScopes).toEqual(expected);
 		},
 	);
 

@@ -1,26 +1,15 @@
 import { defineStore } from 'pinia';
-import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { MCP_CLIENTS_PREVIEW_LIMIT, MCP_ENDPOINT, MCP_STORE } from './mcp.constants';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import {
 	updateMcpSettings,
-	toggleWorkflowsMcpAccessApi,
-	toggleAgentsMcpAccessApi,
 	fetchOAuthClients,
 	fetchInstanceMcpClientStats,
 	deleteOAuthClient,
-	fetchMcpEligibleWorkflows,
-	fetchMcpExposedWorkflows,
-	fetchMcpAgents,
 	getAllowedRedirectUris,
 	updateAllowedRedirectUris,
 	type McpSettingsResponse,
-	type ToggleWorkflowsMcpAccessResponse,
-	type ToggleWorkflowsMcpAccessTarget,
-	type ToggleAgentsMcpAccessResponse,
-	type ToggleAgentsMcpAccessTarget,
 } from './mcp.api';
-import type { McpAgent, McpWorkflow } from './mcp.types';
 import { computed, ref } from 'vue';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { EMPTY_OAUTH_CLIENT_FILTERS, type OAuthClientFilters } from './clients.utils';
@@ -30,7 +19,6 @@ import type {
 	OAuthClientResponseDto,
 	DeleteOAuthClientResponseDto,
 } from '@n8n/api-types';
-import { i18n } from '@n8n/i18n';
 
 export const useMCPStore = defineStore(MCP_STORE, () => {
 	const rootStore = useRootStore();
@@ -65,9 +53,6 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 
 	const mcpAccessEnabled = computed(() => !!settingsStore.moduleSettings.mcp?.mcpAccessEnabled);
 	const mcpManagedByEnv = computed(() => !!settingsStore.moduleSettings.mcp?.mcpManagedByEnv);
-	const autoExposeNewWorkflows = computed(
-		() => !!settingsStore.moduleSettings.mcp?.autoExposeNewWorkflows,
-	);
 	const preferencesEnabled = computed(() => !!settingsStore.moduleSettings.mcp?.preferencesEnabled);
 	const skillsEnabled = computed(() => !!settingsStore.moduleSettings.mcp?.skillsEnabled);
 
@@ -78,72 +63,13 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 			settingsStore.moduleSettings.mcp?.serverUrl ?? `${rootStore.urlBaseEditor}${MCP_ENDPOINT}`,
 	);
 
-	async function fetchWorkflowsAvailableForMCP(
-		page = 1,
-		pageSize = 50,
-	): Promise<{ data: McpWorkflow[]; count: number }> {
-		const { data, count } = await fetchMcpExposedWorkflows(rootStore.restApiContext, {
-			skip: (page - 1) * pageSize,
-			take: pageSize,
-		});
-		return { data, count };
-	}
-
-	/**
-	 * Runs a page fetch, clamping to the last non-empty page when the requested
-	 * one shrank away (e.g. after removing access). Returns the effective 1-based
-	 * page so callers can sync their table state.
-	 */
-	async function clampToLastPage<T>(
-		fetchPage: (page: number, pageSize: number) => Promise<{ data: T[]; count: number }>,
-		page: number,
-		pageSize: number,
-	): Promise<{ data: T[]; count: number; page: number }> {
-		const response = await fetchPage(page, pageSize);
-		if (response.data.length === 0 && response.count > 0 && page > 1) {
-			const maxPage = Math.max(1, Math.ceil(response.count / pageSize));
-			const clamped = await fetchPage(maxPage, pageSize);
-			return { ...clamped, page: maxPage };
-		}
-		return { ...response, page };
-	}
-
-	async function fetchWorkflowsAvailableForMCPPage(
-		page: number,
-		pageSize: number,
-	): Promise<{ data: McpWorkflow[]; count: number; page: number }> {
-		return await clampToLastPage(fetchWorkflowsAvailableForMCP, page, pageSize);
-	}
-
-	async function fetchAgentsAvailableForMCP(
-		page = 1,
-		pageSize = 50,
-	): Promise<{ data: McpAgent[]; count: number }> {
-		const { data, count } = await fetchMcpAgents(rootStore.restApiContext, {
-			offset: (page - 1) * pageSize,
-			limit: pageSize,
-			availableInMCP: true,
-		});
-		return { data, count };
-	}
-
-	async function fetchAgentsAvailableForMCPPage(
-		page: number,
-		pageSize: number,
-	): Promise<{ data: McpAgent[]; count: number; page: number }> {
-		return await clampToLastPage(fetchAgentsAvailableForMCP, page, pageSize);
-	}
-
 	// The PATCH endpoint always returns every current value, so local state can
 	// be synced from the response without a follow-up module-settings fetch.
 	function applyMcpSettingsResponse(response: McpSettingsResponse) {
 		settingsStore.moduleSettings.mcp = {
 			mcpManagedByEnv: false,
 			...(settingsStore.moduleSettings.mcp ?? {}),
-			mcpAccessEnabled: response.mcpAccessEnabled,
-			autoExposeNewWorkflows: response.autoExposeNewWorkflows,
-			preferencesEnabled: response.preferencesEnabled,
-			skillsEnabled: response.skillsEnabled,
+			...response,
 		};
 	}
 
@@ -153,14 +79,6 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 		});
 		applyMcpSettingsResponse(response);
 		return response.mcpAccessEnabled;
-	}
-
-	async function setAutoExposeNewWorkflows(enabled: boolean): Promise<boolean> {
-		const response = await updateMcpSettings(rootStore.restApiContext, {
-			autoExposeNewWorkflows: enabled,
-		});
-		applyMcpSettingsResponse(response);
-		return response.autoExposeNewWorkflows;
 	}
 
 	async function setSkillsEnabled(enabled: boolean): Promise<void> {
@@ -173,97 +91,6 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 			preferencesEnabled: enabled,
 		});
 		applyMcpSettingsResponse(response);
-	}
-
-	// Toggle MCP access for a single workflow
-	async function toggleWorkflowMcpAccess(
-		workflowId: string,
-		availableInMCP: boolean,
-	): Promise<ToggleWorkflowsMcpAccessResponse> {
-		const response = await toggleWorkflowsMcpAccessApi(
-			rootStore.restApiContext,
-			{ workflowIds: [workflowId] },
-			availableInMCP,
-		);
-
-		const confirmedIds = new Set([
-			...(response.updatedIds ?? []),
-			...(response.unchangedIds ?? []),
-		]);
-
-		if (!confirmedIds.has(workflowId)) {
-			throw new Error(
-				i18n.baseText('workflowSettings.toggleMCP.updateSkippedError', {
-					interpolate: { workflowId },
-				}),
-			);
-		}
-
-		capabilityRegistry.use(capabilities.workflowMcpAccessSync)([workflowId], availableInMCP);
-
-		return response;
-	}
-
-	/**
-	 * Bulk-toggle MCP availability, scoped by an id list, a project,
-	 * or a folder (+ descendants)
-	 */
-	async function toggleWorkflowsMcpAccess(
-		target: ToggleWorkflowsMcpAccessTarget,
-		availableInMCP: boolean,
-	): Promise<ToggleWorkflowsMcpAccessResponse> {
-		const response = await toggleWorkflowsMcpAccessApi(
-			rootStore.restApiContext,
-			target,
-			availableInMCP,
-		);
-
-		const confirmedIds = new Set([
-			...(response.updatedIds ?? []),
-			...(response.unchangedIds ?? []),
-		]);
-
-		// Scope-mode responses carry no ids, so there is nothing to sync back.
-		if (confirmedIds.size > 0) {
-			capabilityRegistry.use(capabilities.workflowMcpAccessSync)([...confirmedIds], availableInMCP);
-		}
-
-		return response;
-	}
-
-	// Toggle MCP access for a single agent
-	async function toggleAgentMcpAccess(
-		agentId: string,
-		availableInMCP: boolean,
-	): Promise<ToggleAgentsMcpAccessResponse> {
-		const response = await toggleAgentsMcpAccessApi(
-			rootStore.restApiContext,
-			{ agentIds: [agentId] },
-			availableInMCP,
-		);
-
-		const confirmedIds = new Set([
-			...(response.updatedIds ?? []),
-			...(response.unchangedIds ?? []),
-		]);
-
-		if (!confirmedIds.has(agentId)) {
-			throw new Error(
-				i18n.baseText('agents.toggleMCP.updateSkippedError', {
-					interpolate: { agentId },
-				}),
-			);
-		}
-
-		return response;
-	}
-
-	/** Bulk-toggle MCP availability for agents, scoped by an id list, a project, or all agents. */
-	async function toggleAgentsMcpAccess(
-		target: ToggleAgentsMcpAccessTarget,
-		availableInMCP: boolean,
-	): Promise<ToggleAgentsMcpAccessResponse> {
-		return await toggleAgentsMcpAccessApi(rootStore.restApiContext, target, availableInMCP);
 	}
 
 	function applyOAuthClientMetadata(seq: number, response: ListOAuthClientsResponseDto) {
@@ -401,22 +228,6 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 		return response;
 	}
 
-	async function getMcpEligibleWorkflows(options?: {
-		take?: number;
-		skip?: number;
-		query?: string;
-	}): Promise<{ count: number; data: McpWorkflow[] }> {
-		return await fetchMcpEligibleWorkflows(rootStore.restApiContext, options);
-	}
-
-	async function getMcpEligibleAgents(options?: {
-		limit?: number;
-		offset?: number;
-		query?: string;
-	}): Promise<{ count: number; data: McpAgent[] }> {
-		return await fetchMcpAgents(rootStore.restApiContext, options);
-	}
-
 	function openConnectPopover(): void {
 		connectPopoverOpen.value = true;
 	}
@@ -439,22 +250,12 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 	return {
 		mcpAccessEnabled,
 		mcpManagedByEnv,
-		autoExposeNewWorkflows,
 		preferencesEnabled,
 		skillsEnabled,
 		serverUrl,
-		fetchWorkflowsAvailableForMCP,
-		fetchWorkflowsAvailableForMCPPage,
-		fetchAgentsAvailableForMCP,
-		fetchAgentsAvailableForMCPPage,
 		setMcpAccessEnabled,
-		setAutoExposeNewWorkflows,
 		setPreferencesEnabled,
 		setSkillsEnabled,
-		toggleWorkflowMcpAccess,
-		toggleWorkflowsMcpAccess,
-		toggleAgentMcpAccess,
-		toggleAgentsMcpAccess,
 		oauthClients,
 		oauthClientsPreview,
 		fetchOAuthClientsPreview,
@@ -474,8 +275,6 @@ export const useMCPStore = defineStore(MCP_STORE, () => {
 		oauthClientScopeTools,
 		getInstanceClientStats,
 		removeOAuthClient,
-		getMcpEligibleWorkflows,
-		getMcpEligibleAgents,
 		allowedRedirectUris,
 		fetchAllowedRedirectUris,
 		setAllowedRedirectUris,

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { type Operation, operation, OperationError } from '../../operation';
 
 import { credentialRestrictions, projectFor, restrictedNodes } from './access';
+import { exploreExternal } from './external';
 import { getTypes, projectId, resolveNode, search, validate } from './nodes';
 
 const listCredentials = operation({
@@ -114,5 +115,5 @@ const explore = operation({
 });
 
 export function nodeDiscovery(): Operation[] {
-	return [search, getTypes, listCredentials, validate, explore];
+	return [search, getTypes, listCredentials, validate, explore, exploreExternal];
 }
