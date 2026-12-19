@@ -1,5 +1,3 @@
-import '../../openapi-extend';
-
 import {
 	executionLimitMaxExecutionsSchema,
 	executionLimitPeriodUnitSchema,
@@ -7,11 +5,11 @@ import {
 import { Z } from '../../zod-class';
 
 const instanceExecutionLimitShape = {
-	periodUnit: executionLimitPeriodUnitSchema.openapi({
+	periodUnit: executionLimitPeriodUnitSchema.meta({
 		description: 'The period over which executions are counted.',
 		example: 'month',
 	}),
-	maxExecutions: executionLimitMaxExecutionsSchema.nullable().openapi({
+	maxExecutions: executionLimitMaxExecutionsSchema.nullable().meta({
 		description: 'Maximum executions allowed across the instance per period, or null for no limit.',
 		example: 100_000,
 	}),

@@ -519,7 +519,7 @@ describe('useInstallNode', () => {
 	describe('policy note', () => {
 		it('shows one success toast when no policy blocks a node', async () => {
 			vi.mocked(communityNodesStore.installPackage).mockResolvedValue(
-				installedPackage({ nodeTypes: [] }),
+				installedPackage({ nodeTypes: [], credentialTypes: [] }),
 			);
 			const { installNode } = useInstallNode();
 
@@ -536,6 +536,7 @@ describe('useInstallNode', () => {
 		it('shows one warning toast with the note when a policy blocks a node', async () => {
 			const policyRestrictions: PackagePolicyRestrictions = {
 				nodeTypes: [{ type: 'test-package.node0', blockedOn: 'instance', optInAvailable: false }],
+				credentialTypes: [],
 			};
 			vi.mocked(communityNodesStore.installPackage).mockResolvedValue(
 				installedPackage(policyRestrictions, 5),
@@ -554,7 +555,7 @@ describe('useInstallNode', () => {
 			});
 		});
 
-		it('names the selected node instead of the package counts when a policy restricts it', async () => {
+		it('names only the selected node, without the package note, when a policy restricts it', async () => {
 			vi.mocked(getNodeItemRestriction).mockImplementation((name) =>
 				name === 'test-package.nodeTool'
 					? ({ name, available: false, scope: 'instance' } as never)
@@ -563,6 +564,7 @@ describe('useInstallNode', () => {
 			vi.mocked(communityNodesStore.installPackage).mockResolvedValue(
 				installedPackage({
 					nodeTypes: [{ type: 'test-package.node', blockedOn: 'instance', optInAvailable: false }],
+					credentialTypes: [{ type: 'exampleApi', blockedOn: 'instance', optInAvailable: false }],
 				}),
 			);
 			const { installNode } = useInstallNode();
@@ -588,6 +590,7 @@ describe('useInstallNode', () => {
 		it('keeps the package note when the selected node is not restricted', async () => {
 			const policyRestrictions: PackagePolicyRestrictions = {
 				nodeTypes: [{ type: 'test-package.node1', blockedOn: 'instance', optInAvailable: false }],
+				credentialTypes: [],
 			};
 			vi.mocked(communityNodesStore.installPackage).mockResolvedValue(
 				installedPackage(policyRestrictions),

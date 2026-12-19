@@ -189,9 +189,20 @@ function setPermissions({
 	projectsStore.getMyProjects.mockResolvedValue(undefined);
 }
 
+function setMcpSettings(mcpAccessEnabled: boolean, skillsEnabled: boolean) {
+	mockedStore(useSettingsStore).moduleSettings.mcp = {
+		mcpAccessEnabled,
+		skillsEnabled,
+		mcpManagedByEnv: false,
+		autoExposeNewWorkflows: false,
+		preferencesEnabled: false,
+	};
+}
+
 describe('SettingsSkillsView', () => {
 	beforeEach(() => {
 		createTestingPinia();
+		setMcpSettings(true, true);
 		localStorage.clear();
 		skillsStore = mockedStore(useSkillsStore);
 		skillsStore.loading = false;
@@ -230,8 +241,19 @@ describe('SettingsSkillsView', () => {
 			await userEvent.click(view.getByTestId('resources-list-filters-trigger'));
 		}
 		const select = await view.findByTestId(testId);
-		await userEvent.click(within(select).getAllByRole('combobox')[0]);
+		const popup = within(select).queryByRole('button', { name: 'Show popup' });
+		if (popup) {
+			await userEvent.click(popup);
+		} else {
+			const combobox =
+				select.getAttribute('role') === 'combobox'
+					? select
+					: within(select).getAllByRole('combobox')[0];
+			await userEvent.click(combobox);
+		}
 		await userEvent.click(await screen.findByRole('option', { name: optionText }));
+		// A multiple select stays open. Close it so the next control can be clicked.
+		await userEvent.keyboard('{Escape}');
 	}
 
 	it.each([true, false])(
@@ -624,6 +646,43 @@ describe('SettingsSkillsView', () => {
 		},
 	);
 
+	it.each(['Support bot', 'agent-1'])(
+		'keeps the other agents when the field searches for the selected %s',
+		async (term) => {
+			skillsStore.fetchAgents.mockImplementation(async (query?: { search?: string }) =>
+				query?.search === 'Support bot' || query?.search === 'agent-1'
+					? [{ id: 'agent-1', name: 'Support bot' }]
+					: [
+							{ id: 'agent-1', name: 'Support bot' },
+							{ id: 'agent-2', name: 'Sales bot' },
+						],
+			);
+			const view = renderView();
+			await new Promise(process.nextTick);
+			await pickFilter(view, 'skills-filter-agent', 'Support bot');
+
+			// The combobox writes the selected label, or the raw id, into the input and emits it.
+			vi.useFakeTimers({ shouldAdvanceTime: true });
+			const input = within(view.getByTestId('skills-filter-agent')).getByRole('combobox');
+			await userEvent.clear(input);
+			await userEvent.type(input, term);
+			await vi.runAllTimersAsync();
+			vi.useRealTimers();
+
+			expect(skillsStore.fetchAgents).not.toHaveBeenCalledWith({ search: term });
+			const select = view.getByTestId('skills-filter-agent');
+			if (screen.queryAllByRole('option').length === 0) {
+				await userEvent.click(within(select).getByRole('button', { name: 'Show popup' }));
+			}
+			await waitFor(() =>
+				expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual([
+					'Support bot',
+					'Sales bot',
+				]),
+			);
+		},
+	);
+
 	it('searches agents on the server for the agent filter', async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		const view = renderView();
@@ -652,17 +711,11 @@ describe('SettingsSkillsView', () => {
 		await vi.runAllTimersAsync();
 		vi.useRealTimers();
 
-		// The dropdown is still open from the search, so read its options directly.
-		const trigger = view
-			.getByTestId('skills-filter-agent')
-			.querySelector('.select-trigger[aria-describedby]');
-		const dropdown = document.getElementById(trigger?.getAttribute('aria-describedby') ?? '');
 		await waitFor(() =>
-			expect(
-				[...(dropdown?.querySelectorAll('.el-select-dropdown__item') ?? [])].map((item) =>
-					item.textContent?.trim(),
-				),
-			).toEqual(['Support bot', 'Sales bot']),
+			expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual([
+				'Support bot',
+				'Sales bot',
+			]),
 		);
 		expect(skillsStore.fetchSkills).toHaveBeenLastCalledWith(
 			expect.objectContaining({ agentId: 'agent-1' }),
@@ -692,16 +745,10 @@ describe('SettingsSkillsView', () => {
 		await vi.runAllTimersAsync();
 		vi.useRealTimers();
 
-		const trigger = view
-			.getByTestId('skills-filter-agent')
-			.querySelector('.select-trigger[aria-describedby]');
-		const dropdown = document.getElementById(trigger?.getAttribute('aria-describedby') ?? '');
 		await waitFor(() =>
-			expect(
-				[...(dropdown?.querySelectorAll('.el-select-dropdown__item') ?? [])].map((item) =>
-					item.textContent?.trim(),
-				),
-			).toEqual(['Sales bot']),
+			expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual([
+				'Sales bot',
+			]),
 		);
 	});
 
@@ -1247,8 +1294,11 @@ describe('SettingsSkillsView', () => {
 			await new Promise(process.nextTick);
 
 			await userEvent.click(view.getByTestId('resources-list-filters-trigger'));
-			const items = await getDropdownItems(await view.findByTestId('skills-filter-created-by'));
-			expect([...items].map((item) => item.textContent?.trim())).toEqual(['Ada Lovelace']);
+			const select = await view.findByTestId('skills-filter-created-by');
+			await userEvent.click(within(select).getByRole('button', { name: 'Show popup' }));
+			expect(screen.getAllByRole('option').map((item) => item.textContent?.trim())).toEqual([
+				'Ada Lovelace',
+			]);
 		});
 
 		it('reloads the creator filter after a create, so a first-time creator is listed', async () => {
@@ -1921,6 +1971,20 @@ describe('SettingsSkillsView', () => {
 			await userEvent.click(getByText('research-search'));
 			await new Promise(process.nextTick);
 		}
+
+		it.each([
+			{ access: true, skills: false },
+			{ access: false, skills: true },
+		])(
+			'hides the MCP toggle with access=$access and skills=$skills',
+			async ({ access, skills }) => {
+				setMcpSettings(access, skills);
+				mockedStore(usePostHog).isFeatureEnabled.mockReturnValue(true);
+				await openSkill(detail({ availableToMCP: true }));
+
+				expect(lastModalData().availableToMCP).toBeUndefined();
+			},
+		);
 
 		it('hides the toggle while the MCP skills extension is off', async () => {
 			await openSkill(detail({ availableToMCP: true }));
@@ -2811,8 +2875,7 @@ describe('SettingsSkillsView', () => {
 				);
 				await userEvent.click(view.getByTestId('resources-list-filters-trigger'));
 				const select = await view.findByTestId('skills-filter-source');
-				const input = within(select).getAllByRole('combobox')[0];
-				await userEvent.click(input);
+				await userEvent.click(within(select).getByRole('button', { name: 'Show popup' }));
 				const items = screen.getAllByRole('option');
 				expect(items.map((item) => item.textContent?.trim())).toEqual([
 					'acme/skills · main · Global',
@@ -2826,7 +2889,7 @@ describe('SettingsSkillsView', () => {
 					),
 				);
 				expect(view.getByTestId('resources-list-filters-count')).toHaveTextContent('1');
-				await userEvent.click(input);
+				await userEvent.keyboard('{Escape}');
 				await pickFilter(view, 'skills-filter-scope', 'Projects');
 				await pickFilter(view, 'skills-filter-agent', 'Support bot');
 				await pickFilter(view, 'skills-filter-created-by', 'Ada Lovelace');
@@ -3454,18 +3517,34 @@ describe('SettingsSkillsView', () => {
 					expect.anything(),
 				);
 				expect(skillsStore.stopSyncingSkill).toHaveBeenCalledWith('s1');
+				expect(skillsStore.fetchSources).not.toHaveBeenCalled();
 				expect(showMessageMock).toHaveBeenCalledWith({
 					title: 'research-search stopped syncing',
 					type: 'success',
 				});
 			});
 
-			it('locks the scope of a synced skill to its source', async () => {
+			it('locks the scope of a synced skill to its source while Skill Sync is on', async () => {
+				enableSkillSync();
 				await openSynced();
 
 				expect(lastModalData().scopeLockedReason).toBe(
 					'Set by the source acme/skills. To move all its skills, select Move in the source menu. To move only this skill, stop syncing it first.',
 				);
+			});
+
+			it('does not mention the source menu in the scope lock tooltip while Skill Sync is off', async () => {
+				await openSynced();
+
+				expect(lastModalData().scopeLockedReason).toBe(
+					'Set by the source acme/skills. To move this skill, stop syncing it first.',
+				);
+			});
+
+			it('does not mention stopping sync in the scope lock tooltip when the user cannot stop syncing while Skill Sync is off', async () => {
+				await openSynced({ syncedFrom: { ...syncedFrom, canStopSyncing: false } });
+
+				expect(lastModalData().scopeLockedReason).toBe('Set by the source acme/skills');
 			});
 
 			it('saves only the availability of a synced skill and reloads the list', async () => {

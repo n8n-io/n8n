@@ -5,7 +5,7 @@ summary: 'Preview: Retrieve an execution limit policy'
 description: |-
   **Preview** — breaking changes may still occur without major version bump.
 
-  Returns one named policy and the number of projects that have it.
+  Returns one named policy, with `projectCount`, the number of team projects that have it, and `scopes`, the scopes that use it. When `scopes` has `personalProjects`, the policy applies to all personal projects.
 
   Requires the `executionLimit:read` API key scope.
 x-required-scope: executionLimit:read

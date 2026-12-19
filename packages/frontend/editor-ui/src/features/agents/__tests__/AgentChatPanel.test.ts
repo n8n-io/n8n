@@ -47,7 +47,7 @@ type PanelVm = { sendMessageFromOutside: (message: string, files?: File[]) => vo
 type FocusVm = { focusOpenInteraction: () => void; isAwaitingUserApproval: boolean };
 const isMacOsMock = ref(false);
 vi.mock('@/app/stores/posthog.store', () => ({
-	usePostHog: () => ({ isFeatureEnabled: () => false }),
+	usePostHog: () => ({ isFeatureEnabled: () => false, isVariantEnabled: () => false }),
 }));
 
 vi.mock('@n8n/composables/useDeviceSupport', () => ({
@@ -198,6 +198,7 @@ vi.mock('@n8n/i18n', async (importOriginal) => {
 			'agents.chat.backgroundTasks.stopAll': 'Stop all tasks',
 			'agents.chat.backgroundTasks.status.waiting': 'Waiting',
 			'agents.chat.backgroundTasks.status.suspended': 'Waiting for approval',
+			'agents.chat.backgroundTasks.status.waitingForYou': 'Waiting for you',
 			'agents.chat.backgroundTasks.approvalFor': `Approval for ${options?.interpolate?.title}`,
 			'agents.chat.backgroundTasks.status.running': 'Running',
 			'agents.chat.backgroundTasks.status.stopping': 'Stopping…',
@@ -442,6 +443,7 @@ vi.mock('../composables/useAgentTelemetry', () => ({
 		trackSubmittedMessage: trackSubmittedMessageMock,
 		trackSentMessageToN8nChatAgent: trackSentMessageToN8nChatAgentMock,
 		trackClickedNewTestChat: vi.fn(),
+		trackStartedNewTestRun: vi.fn(),
 	}),
 }));
 
@@ -2565,6 +2567,61 @@ describe('AgentChatPanel', () => {
 				args: { to: 'team@example.com' },
 			},
 		};
+
+		it('says a job waits for the user, not for an approval, when it waits for a user action', async () => {
+			const waitsForUser: AgentBackgroundJobDto = {
+				...job,
+				status: 'suspended',
+				userAction: {
+					runId: 'background-job-job-1',
+					toolCallId: 'token-1',
+					suspendPayload: { type: 'userAction', reason: 'Sign in.' },
+				},
+			};
+			const waitsForApproval = { ...job, id: 'job-2', status: 'suspended' as const, approval };
+			backgroundJobsMock.value = [waitsForUser, waitsForApproval];
+			const wrapper = mountPanel(
+				{ backgroundJobsActive: true, continueSessionId: 't1' },
+				document.body,
+			);
+			try {
+				expect(wrapper.get('[data-testid="agent-background-jobs"]').text()).toContain(
+					'Waiting for you',
+				);
+				await wrapper.get('[data-testid="agent-background-jobs"] button').trigger('click');
+				expect(wrapper.findAll('[aria-label="Waiting for you"]')).toHaveLength(1);
+				expect(wrapper.findAll('[aria-label="Waiting for approval"]')).toHaveLength(1);
+			} finally {
+				wrapper.unmount();
+			}
+		});
+
+		it('shows a job as running, not as waiting for the user, after the user took control', async () => {
+			backgroundJobsMock.value = [
+				{
+					...job,
+					status: 'suspended',
+					userAction: {
+						runId: 'background-job-job-1',
+						toolCallId: 'token-1',
+						suspendPayload: { type: 'userAction', reason: 'Sign in.', requestedBy: 'user' },
+					},
+				},
+			];
+			const wrapper = mountPanel(
+				{ backgroundJobsActive: true, continueSessionId: 't1' },
+				document.body,
+			);
+			try {
+				const panel = wrapper.get('[data-testid="agent-background-jobs"]');
+				expect(panel.text()).not.toContain('Waiting for');
+				await panel.get('button').trigger('click');
+				expect(wrapper.findAll('[aria-label="Waiting for you"]')).toHaveLength(0);
+				expect(wrapper.findAll('[aria-label="Running"]')).toHaveLength(1);
+			} finally {
+				wrapper.unmount();
+			}
+		});
 
 		it('restores composer focus when the pending stop disables the focused button', async () => {
 			backgroundJobsMock.value = [job];
@@ -6020,6 +6077,22 @@ describe('AgentTestDock stream lifecycle', () => {
 		} finally {
 			wrapper.unmount();
 		}
+	});
+
+	it('keeps draft text but removes references to discarded images on a session switch', async () => {
+		const wrapper = mountPreviewDock();
+		const composer = wrapper.getComponent({ name: 'ChatInputBase' });
+		composer.vm.$emit('files-selected', [new File(['shot'], 'shot.png', { type: 'image/png' })]);
+		composer.vm.$emit('update:modelValue', 'Check [Image 1] and explain [Image 2]');
+		await nextTick();
+		expect(wrapper.find('.n8n-attachment').exists()).toBe(true);
+
+		await wrapper.get('[data-testid="agent-preview-new-chat-btn"]').trigger('click');
+		await flushPromises();
+
+		expect(wrapper.find('.n8n-attachment').exists()).toBe(false);
+		expect(wrapper.get('textarea').element.value).toBe('Check and explain [Image 2]');
+		wrapper.unmount();
 	});
 
 	it('detaches an in-flight stream when the preview starts a new session', async () => {

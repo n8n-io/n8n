@@ -10,7 +10,7 @@ ARG DISTROLESS_BASE_IMAGE
 FROM ${NODE_IMAGE} AS node-source
 FROM node-source AS pnpm-builder
 # pnpm deploy drops the packageManager field. Match the root package.json.
-ARG PNPM_VERSION=12.4.2
+ARG PNPM_VERSION=12.29.0
 RUN npm i -g "pnpm@${PNPM_VERSION}"
 
 FROM pnpm-builder AS javascript-runner-builder
@@ -25,9 +25,11 @@ RUN node -e "const pkg = require('./package.json'); \
     delete pkg.devDependencies; \
     require('fs').writeFileSync('./package.json', JSON.stringify(pkg, null, 2));"
 
+# Keep additions in a separate virtual store. Otherwise pnpm add prunes the
+# deployed packages that are no longer in package.json, including n8n-workflow.
 # Keep moment for existing workflows. The host install checks the release age
 # of the deployed dependencies before pnpm resolves them again here.
-RUN rm -f node_modules/.modules.yaml && \
+RUN echo 'virtualStoreDir: node_modules/.pnpm-extensions' > pnpm-workspace.yaml && \
     pnpm add moment@2.31.0 --save-prod --no-lockfile --config.minimum-release-age=0
 
 # Use the native binary that the expression runtime loads on this platform.
@@ -122,9 +124,7 @@ FROM ${RUNTIME_IMAGE:-scratch} AS debian
 ARG PYTHON_VERSION
 COPY --from=debian-node /usr/local/bin/node /usr/bin/node
 COPY --from=npm-runtime /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
-# Remove the old npm paths until the runtime pin no longer includes npm.
-RUN rm -f /usr/bin/npm /usr/bin/npx && rm -rf /usr/lib/nodejs/npm && \
-    mkdir -p /usr/local/bin && \
+RUN mkdir -p /usr/local/bin && \
     ln -sf /usr/bin/node /usr/local/bin/node && \
     ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx

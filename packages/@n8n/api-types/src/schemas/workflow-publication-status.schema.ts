@@ -1,5 +1,3 @@
-import '../openapi-extend';
-
 import { z } from 'zod';
 
 // in_progress: currently being published

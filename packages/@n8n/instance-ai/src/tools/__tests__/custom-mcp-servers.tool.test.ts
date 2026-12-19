@@ -1,6 +1,6 @@
 import type {
 	InstanceAiPermissions,
-	McpServerDetailResponse,
+	McpServerChangeset,
 	McpServerResponse,
 	McpServerToolResponse,
 } from '@n8n/api-types';
@@ -10,7 +10,9 @@ import { executeTool, parseToolInput } from '../../__tests__/tool-test-utils';
 import type { InstanceAiContext, InstanceAiCustomMcpServerService } from '../../types';
 import { createCustomMcpServersTool } from '../custom-mcp-servers.tool';
 
+const DRAFT_NOTE = 'The change goes to the draft. Publish the server to make it live.';
 const SERVER_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a01';
+const DRAFT_VERSION_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a06';
 const TOOL_ID = '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a02';
 
 const server: McpServerResponse = {
@@ -19,8 +21,15 @@ const server: McpServerResponse = {
 	project: { name: 'Marketing', type: 'team' },
 	name: 'Marketing Tools',
 	slug: 'marketing-tools',
+	publishedSlug: 'marketing-tools',
 	description: 'Tools for the campaign team',
-	draftVersionId: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a06',
+	draftVersionId: DRAFT_VERSION_ID,
+	publishState: {
+		status: 'published',
+		hasPendingChanges: false,
+		publishedVersionNumber: 1,
+		draftVersionId: DRAFT_VERSION_ID,
+	},
 	createdAt: '2026-11-20T00:00:00.000Z',
 	updatedAt: '2026-11-21T00:00:00.000Z',
 };
@@ -35,6 +44,7 @@ const tool: McpServerToolResponse = {
 	draftSource: 'defaults',
 	position: 0,
 	brokenReason: null,
+	unpublishedChange: null,
 	createdAt: '2026-11-20T00:00:00.000Z',
 	updatedAt: '2026-11-20T00:00:00.000Z',
 };
@@ -80,7 +90,33 @@ const skill: McpServerToolResponse = {
 	description: 'Write in our voice',
 };
 
-const detail: McpServerDetailResponse = { ...server, tools: [tool], toolDraftsAvailable: true };
+const changeset: McpServerChangeset = {
+	draftVersionId: DRAFT_VERSION_ID,
+	publishedVersionNumber: 1,
+	name: { published: server.name, draft: server.name },
+	slug: { published: 'old-tools', draft: server.slug },
+	description: { published: '', draft: server.description },
+	capabilities: [
+		{
+			key: TOOL_ID,
+			kind: 'workflow',
+			name: 'get_campaign_stats',
+			previousName: null,
+			change: 'added',
+		},
+	],
+	blockers: [],
+};
+const detail = {
+	...server,
+	publishedSlug: 'old-tools',
+	publishState: { ...server.publishState, hasPendingChanges: true },
+	serverUrl: 'https://n8n.test/mcp-servers/old-tools',
+	previewUrl: 'https://n8n.test/mcp-servers/marketing-tools/preview',
+	changeset,
+	tools: [tool],
+	toolDraftsAvailable: true,
+};
 
 type ServiceMock = { [K in keyof InstanceAiCustomMcpServerService]: Mock };
 
@@ -92,6 +128,9 @@ function createService(): ServiceMock {
 		getTool: vi.fn().mockResolvedValue({ server, tool, toolDraftsAvailable: true }),
 		workflowNames: vi.fn().mockResolvedValue([]),
 		assertCanWrite: vi.fn().mockResolvedValue(undefined),
+		publish: vi.fn().mockResolvedValue(server),
+		unpublish: vi.fn().mockResolvedValue(server),
+		revert: vi.fn().mockResolvedValue(server),
 		create: vi.fn().mockResolvedValue(server),
 		update: vi.fn().mockResolvedValue(server),
 		delete: vi.fn().mockResolvedValue(undefined),
@@ -189,6 +228,10 @@ describe('custom-mcp-servers tool', () => {
 				name: 'Marketing Tools',
 				slug: 'marketing-tools',
 				description: 'Tools for the campaign team',
+				publishState: detail.publishState,
+				serverUrl: 'https://n8n.test/mcp-servers/old-tools',
+				previewUrl: 'https://n8n.test/mcp-servers/marketing-tools/preview',
+				changeset,
 			},
 			tools: [
 				{
@@ -202,6 +245,97 @@ describe('custom-mcp-servers tool', () => {
 			],
 			generateAvailable: true,
 		});
+	});
+
+	it.each(['publish', 'unpublish', 'revert'] as const)(
+		'requires separate approval for %s even with a session grant',
+		async (action) => {
+			const context = createContext(service, {
+				sessionApprovedToolKeys: new Set([`custom-mcp-servers:${action}`]),
+			});
+			const input = { action, serverId: SERVER_ID, versionName: 'Add stats' };
+			const suspend = vi.fn();
+			const mcp = createCustomMcpServersTool(context);
+			await executeTool(mcp, input, suspendCtx(suspend));
+			const [card, options] = suspend.mock.calls[0];
+			expect(card.message).toContain('Added: get_campaign_stats');
+			expect(card.message).toContain('old-tools');
+			if (action === 'unpublish') expect(card.severity).toBe('destructive');
+			if (action === 'publish') expect(card.message).toContain(detail.previewUrl);
+			const denied = await executeTool(mcp, input, resumeCtx(false));
+			expect(denied).toMatchObject({ denied: true });
+			expect(service[action]).not.toHaveBeenCalled();
+
+			const result = await executeTool(mcp, input, { ...options, resumeData: { approved: true } });
+			expect(result).toMatchObject({
+				success: true,
+				serverMutated: true,
+				server: { id: SERVER_ID },
+			});
+			const ref = { serverId: SERVER_ID, projectId: undefined };
+			if (action === 'publish') {
+				expect(service.publish).toHaveBeenCalledWith(ref, {
+					draftVersionId: DRAFT_VERSION_ID,
+					versionName: 'Add stats',
+				});
+			} else if (action === 'revert') {
+				expect(service.revert).toHaveBeenCalledWith(ref, DRAFT_VERSION_ID);
+			} else {
+				expect(service.unpublish).toHaveBeenCalledWith(ref);
+			}
+		},
+	);
+
+	it('returns the names of blocking dependencies instead of asking to publish', async () => {
+		const blockers = [
+			{ kind: 'workflow', targetName: 'Campaign stats', reason: 'not_published' },
+			{ kind: 'agent', targetName: 'Campaign assistant', reason: 'not_published' },
+		];
+		service.get.mockResolvedValue({ ...detail, changeset: { ...changeset, blockers } });
+		const suspend = vi.fn();
+		const result = await executeTool(
+			createCustomMcpServersTool(createContext(service)),
+			{ action: 'publish', serverId: SERVER_ID, versionName: 'Update tools' },
+			suspendCtx(suspend),
+		);
+		expect(result).toMatchObject({
+			success: false,
+			refused: true,
+			blockers,
+			previewUrl: detail.previewUrl,
+		});
+		expect(suspend).not.toHaveBeenCalled();
+		expect(service.publish).not.toHaveBeenCalled();
+	});
+
+	it.each(['publish', 'revert'])(
+		'does not offer to %s when the draft is already live',
+		async (action) => {
+			service.get.mockResolvedValue({ ...detail, publishState: server.publishState });
+			const suspend = vi.fn();
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ action, serverId: SERVER_ID, versionName: 'Update tools' },
+				suspendCtx(suspend),
+			);
+			expect(result).toMatchObject({ success: false, refused: true });
+			expect(suspend).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(['revert', 'unpublish'])('does not offer to %s an unpublished server', async (action) => {
+		service.get.mockResolvedValue({
+			...detail,
+			publishState: { status: 'unpublished', publishedVersionNumber: null },
+		});
+		const suspend = vi.fn();
+		const result = await executeTool(
+			createCustomMcpServersTool(createContext(service)),
+			{ action, serverId: SERVER_ID },
+			suspendCtx(suspend),
+		);
+		expect(result).toMatchObject({ success: false, refused: true });
+		expect(suspend).not.toHaveBeenCalled();
 	});
 
 	describe('create', () => {
@@ -225,8 +359,7 @@ describe('custom-mcp-servers tool', () => {
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
 					resourceName: 'Marketing Tools',
-					message:
-						'Create a custom MCP server at the URL /mcp-servers/marketing-tools. AI clients can connect to it after you add tools.',
+					message: `Create a custom MCP server at the URL /mcp-servers/marketing-tools. ${DRAFT_NOTE}`,
 					severity: 'info',
 				}),
 			);
@@ -440,7 +573,7 @@ describe('custom-mcp-servers tool', () => {
 		expect(suspend).toHaveBeenCalledWith(
 			expect.objectContaining({
 				resourceName: 'Marketing Tools',
-				message: 'Rename the server to "Campaign Tools".',
+				message: `Rename the server to "Campaign Tools". ${DRAFT_NOTE}`,
 				severity: 'info',
 			}),
 		);
@@ -505,7 +638,7 @@ describe('custom-mcp-servers tool', () => {
 				unusableLeftOut: 3,
 				note:
 					'More workflows fit. Pass a query, or a higher limit, to see them. ' +
-					'3 workflows that cannot be a tool are left out. Pass includeUnusable to see why.',
+					'3 workflows are left out. Pass includeUnusable to see drafts and other excluded workflows.',
 			});
 		});
 	});
@@ -530,7 +663,7 @@ describe('custom-mcp-servers tool', () => {
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
 					resourceName: 'Marketing Tools',
-					message: 'Add 2 workflows as tools: Lead score, workflow-4.',
+					message: `Add 2 workflows as tools: Lead score, workflow-4. ${DRAFT_NOTE}`,
 					severity: 'info',
 				}),
 			);
@@ -628,8 +761,7 @@ describe('custom-mcp-servers tool', () => {
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
 					resourceName: 'Marketing Tools',
-					message:
-						'Add 2 skills: Brand voice, skill-2. People who connect get them, also when they cannot open the skill in n8n.',
+					message: `Add 2 skills: Brand voice, skill-2. People who connect get them, also when they cannot open the skill in n8n. ${DRAFT_NOTE}`,
 					severity: 'info',
 				}),
 			);
@@ -667,7 +799,7 @@ describe('custom-mcp-servers tool', () => {
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
 					resourceName: 'Brand voice',
-					message: 'Remove the skill from Marketing Tools. AI clients do not get it after this.',
+					message: `Remove the skill from Marketing Tools. ${DRAFT_NOTE}`,
 				}),
 			);
 		});
@@ -710,7 +842,7 @@ describe('custom-mcp-servers tool', () => {
 		expect(suspend).toHaveBeenCalledWith(
 			expect.objectContaining({
 				resourceName: 'get_campaign_stats',
-				message: 'Change the tool name to "campaign_stats". AI clients see the change at once.',
+				message: `Change the tool name to "campaign_stats". ${DRAFT_NOTE}`,
 			}),
 		);
 
@@ -737,7 +869,7 @@ describe('custom-mcp-servers tool', () => {
 		expect(suspend).toHaveBeenCalledWith(
 			expect.objectContaining({
 				resourceName: 'get_campaign_stats',
-				message: 'Remove the tool from Marketing Tools. AI clients cannot call it after this.',
+				message: `Remove the tool from Marketing Tools. ${DRAFT_NOTE}`,
 				severity: 'warning',
 			}),
 		);
@@ -819,7 +951,7 @@ describe('custom-mcp-servers tool', () => {
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
 					resourceName: 'get_campaign_stats',
-					message: 'Write the tool description again with AI.',
+					message: `Write the tool description again with AI. ${DRAFT_NOTE}`,
 					severity: 'info',
 				}),
 			);
@@ -837,7 +969,7 @@ describe('custom-mcp-servers tool', () => {
 
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
-					message: 'Write the tool name and the tool description again with AI.',
+					message: `Write the tool name and the tool description again with AI. ${DRAFT_NOTE}`,
 				}),
 			);
 		});
@@ -1150,7 +1282,7 @@ describe('custom-mcp-servers tool', () => {
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
 					resourceName: 'Marketing Tools',
-					message: 'Add the agent "Support" as a tool.',
+					message: `Add the agent "Support" as a tool. ${DRAFT_NOTE}`,
 					severity: 'info',
 				}),
 			);
@@ -1206,8 +1338,7 @@ describe('custom-mcp-servers tool', () => {
 
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
-					message:
-						'Add the agent "Support" as a tool. The agent is not published, so calls fail until you publish it.',
+					message: `Add the agent "Support" as a tool. You can test this agent at the Test URL. Publish the agent before you publish the server. ${DRAFT_NOTE}`,
 				}),
 			);
 			expect(result).toMatchObject({ success: true, tool: { brokenReason: 'not_published' } });
@@ -1289,8 +1420,7 @@ describe('custom-mcp-servers tool', () => {
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
 					resourceName: 'Marketing Tools',
-					message:
-						'Add the node "Send Slack message" (n8n-nodes-base.slackTool) as a tool. AI clients of the server can use it with: Stored name of cred-1.',
+					message: `Add the node "Send Slack message" (n8n-nodes-base.slackTool) as a tool. AI clients of the server can use it with: Stored name of cred-1. ${DRAFT_NOTE}`,
 					severity: 'info',
 				}),
 			);
@@ -1338,8 +1468,7 @@ describe('custom-mcp-servers tool', () => {
 			expect(getDescription).toHaveBeenCalledWith('n8n-nodes-base.slackTool', 2.3);
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
-					message:
-						'Add the node "Read messages" (n8n-nodes-base.slackTool) as a tool. Operation: Message > Delete. AI clients of the server can use it with: Stored name of cred-1.',
+					message: `Add the node "Read messages" (n8n-nodes-base.slackTool) as a tool. Operation: Message > Delete. AI clients of the server can use it with: Stored name of cred-1. ${DRAFT_NOTE}`,
 				}),
 			);
 		});
@@ -1388,8 +1517,7 @@ describe('custom-mcp-servers tool', () => {
 
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
-					message:
-						'Add the node "Get weather" (n8n-nodes-base.httpRequestTool) as a tool. It sends requests to https://api.example.com/weather.',
+					message: `Add the node "Get weather" (n8n-nodes-base.httpRequestTool) as a tool. It sends requests to https://api.example.com/weather. ${DRAFT_NOTE}`,
 				}),
 			);
 		});
@@ -1646,8 +1774,7 @@ describe('custom-mcp-servers tool', () => {
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
 					resourceName: 'send_slack_message',
-					message:
-						'Change the tool to the node "Send Slack message" (n8n-nodes-base.slackTool). AI clients of the server can use it with: Stored name of cred-1. AI clients see the change at once.',
+					message: `Change the tool to the node "Send Slack message" (n8n-nodes-base.slackTool). AI clients of the server can use it with: Stored name of cred-1. ${DRAFT_NOTE}`,
 					severity: 'info',
 				}),
 			);
@@ -1666,7 +1793,7 @@ describe('custom-mcp-servers tool', () => {
 			expect(suspend).toHaveBeenCalledWith(
 				expect.objectContaining({
 					message: expect.stringContaining(
-						'The tool gets a new name from the node name, so AI clients cannot call "send_slack_message" anymore.',
+						'After publication, AI clients must use the new name instead of "send_slack_message".',
 					),
 				}),
 			);

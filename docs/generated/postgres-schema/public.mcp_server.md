@@ -9,7 +9,7 @@
 | deletedAt | timestamp(3) with time zone |  | true |  |  | Soft delete. NULL for a server that is not deleted |
 | description | text | ''::text | false |  |  | Clients get it as the MCP instructions |
 | draftVersionId | uuid |  | true |  |  | The version that the editor and the preview show. Set for every server after the insert |
-| id | uuid |  | false | [public.mcp_server_block](public.mcp_server_block.md) [public.mcp_server_connection](public.mcp_server_connection.md) [public.mcp_server_publish_event](public.mcp_server_publish_event.md) [public.mcp_server_reserved_slug](public.mcp_server_reserved_slug.md) [public.mcp_server_tool](public.mcp_server_tool.md) [public.mcp_server_tool_call](public.mcp_server_tool_call.md) [public.mcp_server_version](public.mcp_server_version.md) |  | UUIDv7, made by the application |
+| id | uuid |  | false | [public.knowledge_mcp_server_file](public.knowledge_mcp_server_file.md) [public.mcp_server_block](public.mcp_server_block.md) [public.mcp_server_connection](public.mcp_server_connection.md) [public.mcp_server_publish_event](public.mcp_server_publish_event.md) [public.mcp_server_reserved_slug](public.mcp_server_reserved_slug.md) [public.mcp_server_tool](public.mcp_server_tool.md) [public.mcp_server_tool_call](public.mcp_server_tool_call.md) [public.mcp_server_version](public.mcp_server_version.md) |  | UUIDv7, made by the application |
 | name | varchar(128) |  | false |  |  |  |
 | previewAccess | varchar(16) | 'editors'::character varying | false |  |  | Who can use the preview URL: the editors of the server, or all project members |
 | projectId | varchar(36) |  | false |  | [public.project](public.project.md) |  |
@@ -50,6 +50,7 @@
 erDiagram
 
 "public.mcp_server" }o--o| "public.user" : "FOREIGN KEY (#quot;createdById#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.knowledge_mcp_server_file" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;mcpServerId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.mcp_server_block" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.mcp_server_connection" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
 "public.mcp_server_publish_event" }o--|| "public.mcp_server" : "FOREIGN KEY (#quot;serverId#quot;) REFERENCES mcp_server(id) ON DELETE CASCADE"
@@ -90,6 +91,19 @@ erDiagram
   varchar_128_ roleSlug FK
   integer sessionGeneration
   json settings
+  timestamp_3__with_time_zone updatedAt
+}
+"public.knowledge_mcp_server_file" {
+  timestamp_3__with_time_zone createdAt
+  uuid createdById FK
+  integer fileSizeBytes
+  varchar_16_ id
+  uuid mcpServerId FK
+  varchar_255_ mimeType
+  varchar_255_ name
+  varchar_36_ projectId FK
+  text storageKey
+  varchar_2_ storedAt
   timestamp_3__with_time_zone updatedAt
 }
 "public.mcp_server_block" {

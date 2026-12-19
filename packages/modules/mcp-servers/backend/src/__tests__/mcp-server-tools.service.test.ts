@@ -1,6 +1,6 @@
 import type { Logger } from '@n8n/backend-common';
 import type { EventService } from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import type { Transaction, User } from '@n8n/db';
 import { BadRequestError, ConflictError, ForbiddenError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 
@@ -1932,5 +1932,37 @@ describe('McpServerToolsService builder action failure events', () => {
 			serverId: SERVER_ID,
 			toolKind: 'skill',
 		});
+	});
+});
+
+describe('McpServerToolsService.liveDependencies', () => {
+	it('records the latest version of each skill, and null for a deleted skill', async () => {
+		const tools = mock<McpServerToolRepository>();
+		const skills = mock<SkillPort>();
+		const { workflows: ports, textDrafts } = mockMcpServerPorts();
+		tools.listByVersion.mockResolvedValue([
+			mock<McpServerTool>({ kind: 'skill', targetId: 'skill-1' }),
+			mock<McpServerTool>({ kind: 'skill', targetId: 'skill-gone' }),
+		]);
+		skills.liveVersionIds.mockResolvedValue(new Map([['skill-1', 'skill-version-3']]));
+		const service = new McpServerToolsService(
+			mock<McpServerRepository>(),
+			tools,
+			ports,
+			textDrafts,
+			mock<EventService>(),
+			mock<Logger>(),
+			mock<AgentToolPort>(),
+			mock<NodeToolPort>(),
+			skills,
+			fakeMcpServerDrafts(),
+		);
+
+		const ctx = { trx: mock<Transaction>() };
+		await expect(service.liveDependencies(PROJECT_ID, 'version-1', ctx)).resolves.toEqual([
+			{ kind: 'skill', id: 'skill-1', versionId: 'skill-version-3' },
+			{ kind: 'skill', id: 'skill-gone', versionId: null },
+		]);
+		expect(skills.liveVersionIds).toHaveBeenCalledWith(['skill-1', 'skill-gone'], ctx);
 	});
 });
