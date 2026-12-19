@@ -10,40 +10,42 @@
 	<meta charset='UTF-8' />
 	<meta name='viewport' content='width=device-width, initial-scale=1.0' />
 	<link rel='icon' type='image/png' href='https://n8n.io/favicon.ico' />
-	<link href="https://fonts.googleapis.com/css2?family=Open+Sans:ital,wght@0,300..800;1,300..800&display=swap" rel="stylesheet">
 	<title>{{formTitle}}</title>
 	<style>
+		{{> formDesignTokens}}
+
 		:root {
-			--font-family: 'Open Sans', sans-serif;
-			--color-background: #fbfcfe;
-			--color-card-bg: #ffffff;
-			--color-card-border: #dbdfe7;
-			--color-card-shadow: rgba(99, 77, 255, 0.06);
-			--color-header: #525356;
-			--color-label: #555555;
-			--color-muted: #7e8186;
-			--color-primary: #ff6d5a;
-			--color-primary-text: #ffffff;
-			--color-ok: #2e9e5b;
-			--color-icon-bg: #f2f0ff;
-			--color-icon-text: #6a5bdd;
-			--border-radius-card: 8px;
-			--border-radius-input: 6px;
+			--font-family: var(--font-family--sans);
+			--color-background: var(--color--neutral-50);
+			--color-card-bg: var(--background--surface);
+			--color-card-border: var(--border-color--subtle);
+			--color-card-shadow: var(--shadow-color);
+			--color-header: var(--text-color);
+			--color-label: var(--text-color--subtle);
+			--color-muted: var(--text-color--subtler);
+			--color-primary: var(--button--color--background--primary);
+			--color-primary-text: var(--button--color--text--brand);
+			--color-ok: var(--text-color--success);
+			--color-icon-bg: var(--background--subtle);
+			--color-icon-text: var(--text-color--subtle);
+			--border-radius-card: var(--radius--lg);
+			--border-radius-input: var(--radius--xs);
 			/* Matches the form card's own --container-width so the panel and the card
 			   line up edge to edge; the narrow-viewport rule below mirrors the form's. */
-			--container-width: 448px;
-			--box-shadow-card: 0px 4px 16px 0px var(--color-card-shadow);
+			--container-width: 33.5rem;
+			--box-shadow-card: 0 1px 2px -1px var(--color-card-shadow);
 			--box-shadow-dialog: 0px 12px 48px rgba(0, 0, 0, 0.18);
 		}
+
 		*, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; }
-		body { font-family: var(--font-family); background: var(--color-background); min-height: 100vh; }
+		body { font-family: var(--font-family); line-height: var(--line-height--lg); background: var(--color-background); min-height: 100vh; }
 		.shell { width: 100%; padding-top: 24px; }
 		.req-card, .req-summary { width: var(--container-width); margin: 0 auto 16px; }
 
 		/* --- Single-account panel: the credential row connects directly --- */
 		.req-card {
 			background: var(--color-card-bg);
-			border: 1px solid var(--color-card-border);
+			border: 0.5px solid var(--color-card-border);
 			border-radius: var(--border-radius-card);
 			box-shadow: var(--box-shadow-card);
 			padding: 8px 20px;
@@ -55,7 +57,7 @@
 			align-items: center;
 			gap: 12px;
 			background: var(--color-card-bg);
-			border: 1px solid var(--color-card-border);
+			border: 0.5px solid var(--color-card-border);
 			border-radius: var(--border-radius-card);
 			box-shadow: var(--box-shadow-card);
 			padding: 14px 18px;
@@ -71,7 +73,7 @@
 		.summary-tooltip { display: none; position: absolute; top: 100%; left: -12px; padding-top: 8px; width: min(300px, calc(100vw - 32px)); z-index: 20; }
 		.summary-info:hover .summary-tooltip, .summary-info:focus-within .summary-tooltip, .summary-info.open .summary-tooltip { display: block; }
 		.summary-tooltip-body { display: block; background: var(--color-card-bg); border: 1px solid var(--color-card-border); border-radius: var(--border-radius-card); box-shadow: var(--box-shadow-dialog); padding: 10px 12px; font-size: 12px; line-height: 1.5; color: var(--color-label); }
-		.summary-tooltip-body a { color: var(--color-primary); font-weight: 600; text-decoration: none; white-space: nowrap; }
+		.summary-tooltip-body a { color: var(--color-primary); font-weight: var(--font-weight--bold); text-decoration: none; white-space: nowrap; }
 		.summary-tooltip-body a:hover { text-decoration: underline; }
 		.summary-text { flex: 1; min-width: 0; font-size: 13px; color: var(--color-header); }
 
@@ -80,23 +82,23 @@
 		.cred-icon {
 			width: 28px; height: 28px; border-radius: 6px; flex-shrink: 0;
 			background: var(--color-icon-bg); color: var(--color-icon-text);
-			font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center;
+			font-size: 13px; font-weight: var(--font-weight--bold); display: flex; align-items: center; justify-content: center;
 		}
 		/* Provider icon, served unauthenticated from /icons/** on this same origin. */
 		img.cred-icon { background: none; object-fit: contain; }
 		.cred-meta { flex: 1; min-width: 0; }
-		.cred-name { display: block; font-size: 14px; font-weight: 600; color: var(--color-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+		.cred-name { display: block; font-size: 14px; font-weight: var(--font-weight--bold); color: var(--color-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 		/* Stays muted when connected — the green lives on the row's control, not the copy. */
 		.cred-sub { display: block; font-size: 12px; color: var(--color-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 		/* --- Buttons --- */
 		.btn {
-			font-family: var(--font-family); font-size: 13px; font-weight: 600;
-			padding: 8px 16px; border-radius: var(--border-radius-input); border: 1px solid transparent; cursor: pointer;
+			font-family: var(--font-family); font-size: var(--font-size--xs); font-weight: var(--font-weight--medium); line-height: var(--line-height--lg);
+			padding: var(--spacing--2xs) var(--spacing--sm); border-radius: var(--radius--full); border: 1px solid transparent; cursor: pointer;
 			flex-shrink: 0;
 		}
 		.btn-primary { background: var(--color-primary); color: var(--color-primary-text); }
-		.btn-primary:hover { opacity: 0.88; }
+		.btn-primary:hover { background: var(--button--color--background--primary--hover); }
 		.btn-secondary { background: var(--color-card-bg); color: var(--color-label); border-color: var(--color-card-border); }
 		.btn-secondary:hover { border-color: var(--color-muted); }
 		/* Connect (primary) while accounts are outstanding; Manage (quiet) once they're all in. */
@@ -110,7 +112,7 @@
 		.btn-connected {
 			display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
 			background: var(--color-card-bg); border: 1px solid var(--color-card-border); border-radius: var(--border-radius-input);
-			color: var(--color-label); font-family: var(--font-family); font-size: 13px; font-weight: 600; padding: 8px 12px;
+			color: var(--color-label); font-family: var(--font-family); font-size: 13px; font-weight: var(--font-weight--bold); padding: 8px 12px;
 		}
 		.btn-connected:hover { border-color: var(--color-muted); }
 		.btn-connected .caret { color: var(--color-muted); }
@@ -118,8 +120,8 @@
 		/* Fixed so the menu escapes the dialog's overflow clipping; positioned by JS. */
 		.cred-menu { display: none; position: fixed; min-width: 150px; background: var(--color-card-bg); border: 1px solid var(--color-card-border); border-radius: 6px; box-shadow: var(--box-shadow-dialog); z-index: 30; }
 		.cred-menu.open { display: block; }
-		.btn-disconnect { display: block; width: 100%; text-align: left; white-space: nowrap; background: none; border: 0; padding: 8px 14px; font-family: var(--font-family); font-size: 13px; color: #a02f28; cursor: pointer; }
-		.btn-disconnect:hover { background: #fdeceb; }
+		.btn-disconnect { display: block; width: 100%; text-align: left; white-space: nowrap; background: none; border: 0; padding: 8px 14px; font-family: var(--font-family); font-size: 13px; color: var(--text-color--danger); cursor: pointer; }
+		.btn-disconnect:hover { background: var(--background--danger); }
 		.cred-blocked { font-size: 13px; color: var(--color-muted); }
 		/* Under the status line, which keeps saying what the account really is. */
 		.cred-error { display: block; font-size: 12px; color: #a02f28; }
@@ -130,18 +132,18 @@
 		.overlay.open { display: flex; }
 		.dialog { width: 448px; max-width: 100%; max-height: calc(100vh - 48px); display: flex; flex-direction: column; background: var(--color-card-bg); border-radius: 12px; box-shadow: var(--box-shadow-dialog); overflow: hidden; }
 		.dialog-head { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px 8px; }
-		.dialog-title { font-size: 16px; font-weight: 600; color: var(--color-header); }
+		.dialog-title { font-size: 16px; font-weight: var(--font-weight--bold); color: var(--color-header); }
 		.dialog-close { background: none; border: 0; font-size: 20px; line-height: 1; color: var(--color-muted); cursor: pointer; }
 		.dialog-sub { padding: 0 20px 16px; font-size: 13px; color: var(--color-muted); }
 		.dialog-list { padding: 0 20px; overflow-y: auto; }
-		.dialog-foot { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-top: 1px solid #f0f1f4; }
+		.dialog-foot { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-top: 1px solid var(--border-color--subtle); }
 		.dialog-count { font-size: 13px; color: var(--color-muted); }
 
 		/* --- The form itself, unchanged, in a null-origin sandboxed iframe --- */
 		#form-frame { display: block; width: 100%; height: calc(100vh - 40px); border: 0; background: transparent; }
 
 		/* Mirrors the form card's own narrow-viewport width so the edges stay aligned. */
-		@media only screen and (max-width: 500px) {
+		@media only screen and (max-width: 600px) {
 			.req-card, .req-summary { width: 95%; }
 		}
 	</style>
