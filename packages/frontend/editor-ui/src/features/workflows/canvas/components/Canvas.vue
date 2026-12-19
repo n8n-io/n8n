@@ -79,6 +79,7 @@ import {
 	MarkerType,
 	MiniMap,
 	storeToRefs,
+	useNodesInitialized,
 	useVueFlow,
 	useVueFlowStore,
 	VueFlow,
@@ -2105,6 +2106,7 @@ function onWindowBlur() {
  */
 
 const initialized = ref(false);
+const visibleNodesInitialized = useNodesInitialized();
 
 let pendingFitViewOnInit = false;
 let pendingConnections: IConnections | null = null;
@@ -2123,7 +2125,8 @@ function onVisibilityChange() {
 }
 
 function onRequestFitViewOnInit() {
-	if (initialized.value) {
+	if (initialized.value && visibleNodesInitialized.value) {
+		pendingFitViewOnInit = false;
 		void onFitView();
 		return;
 	}

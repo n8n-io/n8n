@@ -40,6 +40,7 @@ import { sanitizeFilename } from '@n8n/utils/files/sanitize-filename';
 import saveAs from 'file-saver';
 import { nodeViewEventBus } from '@/app/event-bus';
 import type { FolderShortInfo, WorkflowListEventMap } from '@/features/core/folders/folders.types';
+import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useTagsStore } from '@/features/shared/tags/tags.store';
@@ -86,6 +87,7 @@ const sourceControlStore = useSourceControlStore();
 const { isEnabled: isPromotionsEnabled } = usePromotionsEnabled();
 const collaborationStore = useCollaborationStore();
 const workflowsListStore = useWorkflowsListStore();
+const executionsStore = useExecutionsStore();
 const uiStore = useUIStore();
 const $style = useCssModule();
 const rootStore = useRootStore();
@@ -335,6 +337,17 @@ const workflowMenuItems = computed<WorkflowMenuItem[]>(() => {
 		},
 	];
 
+	if (onExecutionsTab.value) {
+		workflowTools.unshift({
+			id: WORKFLOW_MENU_ACTIONS.AUTO_EXPAND_GROUPS,
+			label: locale.baseText('menuActions.autoExpandGroups'),
+			icon: { type: 'icon', value: 'group' },
+			checkbox: true,
+			checked: executionsStore.expandGroupsByDefault,
+			keepOpen: true,
+		});
+	}
+
 	if (showReviewWithAssistant.value) {
 		workflowTools.unshift({
 			id: WORKFLOW_MENU_ACTIONS.REVIEW_WITH_ASSISTANT,
@@ -463,6 +476,10 @@ async function onWorkflowMenuSelect(action: WORKFLOW_MENU_ACTIONS | string): Pro
 	}
 
 	switch (action) {
+		case WORKFLOW_MENU_ACTIONS.AUTO_EXPAND_GROUPS: {
+			executionsStore.expandGroupsByDefault = !executionsStore.expandGroupsByDefault;
+			break;
+		}
 		case WORKFLOW_MENU_ACTIONS.EDIT_DESCRIPTION: {
 			openDescriptionAndTagsModal();
 			break;

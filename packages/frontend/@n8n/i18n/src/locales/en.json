@@ -3197,6 +3197,7 @@
 	"mcp.productionChecklist.workflow.description": "Allow MCP clients to access this workflow",
 	"mcp.productionChecklist.instance.description": "Enable instance-level MCP access to allow MCP clients to access workflows.",
 	"mcp.workflowDeactivated.message": "MCP access has been disabled for this workflow because it is deactivated",
+	"menuActions.autoExpandGroups": "Auto-expand groups",
 	"menuActions.dependencies": "Dependencies",
 	"menuActions.duplicate": "Duplicate",
 	"menuActions.exportJson": "Export JSON",

@@ -718,26 +718,26 @@ describe('Canvas', () => {
 		});
 	});
 
-	it('should include group title bars in select all', async () => {
+	it('includes the title bar and hidden members of a collapsed group in select all', async () => {
+		workflowDocumentStore.setNodeGroups([{ id: 'g1', name: 'Group 1', nodeIds: ['node-1'] }]);
 		const node = createCanvasNodeElement({ id: 'node-1' });
-		const groupNode = createCanvasGroupNode();
+		const groupNode = createCanvasGroupNode({ isCollapsed: true });
 		const eventBus = createEventBus<CanvasEventBusEvents>();
 
 		const { container } = renderComponent({
-			props: {
-				nodes: [node, groupNode],
-				eventBus,
-			},
+			props: { nodes: [{ ...node, hidden: true }, groupNode], eventBus },
+			global: { provide: { [NodeGroupViewKey as symbol]: createNodeGroupViewMock(true) } },
 		});
 
-		await waitFor(() => expect(container.querySelectorAll('.vue-flow__node')).toHaveLength(2));
+		await waitFor(() =>
+			expect(container.querySelector('[data-id="group:g1"]')).toBeInTheDocument(),
+		);
 
 		const { getSelectedNodes } = getTestVueFlow();
 		eventBus.emit('nodes:selectAll');
+		await nextTick();
 
-		await waitFor(() =>
-			expect(getSelectedNodes.value.map(({ id }) => id).sort()).toEqual([groupNode.id, node.id]),
-		);
+		expect(getSelectedNodes.value.map(({ id }) => id).sort()).toEqual([groupNode.id, node.id]);
 	});
 
 	it('should clear selected members but keep the title bar selected when their group is collapsed', async () => {
@@ -2677,6 +2677,38 @@ describe('Canvas', () => {
 				expect.objectContaining({ node_count: 2 }),
 			);
 		});
+	});
+
+	it('waits for newly visible nodes to be measured before fitting the view', async () => {
+		const eventBus = createEventBus<CanvasEventBusEvents>();
+		const visibleNode = createCanvasNodeElement({ id: 'node-1' });
+		const member = createCanvasNodeElement({ id: 'node-2' });
+		let fitView: MockInstance<CanvasVueFlowInstance['fitView']> | undefined;
+		onCanvasStoreSetup = (instance) => {
+			fitView = vi.spyOn(instance, 'fitView').mockResolvedValue(true);
+		};
+		const { container, rerender } = renderComponent({
+			props: { nodes: [visibleNode, { ...member, hidden: true }], eventBus },
+		});
+		const vueFlow = getTestVueFlow();
+		await waitFor(() => expect(container.querySelector('[data-id="node-1"]')).toBeInTheDocument());
+		vueFlow.updateNodeInternals(['node-1']);
+		await nextTick();
+		fitView?.mockClear();
+
+		eventBus.emit('fitView:onNodesInit');
+		expect(fitView).toHaveBeenCalledTimes(1);
+		fitView?.mockClear();
+
+		// Delay the measurement that the canvas requests when it shows a hidden member.
+		vi.spyOn(vueFlowInstance!, 'updateNodeInternals').mockImplementationOnce(() => {});
+		await rerender({ nodes: [visibleNode, member] });
+		await waitFor(() => expect(container.querySelector('[data-id="node-2"]')).toBeInTheDocument());
+		eventBus.emit('fitView:onNodesInit');
+		expect(fitView).not.toHaveBeenCalled();
+
+		vueFlow.updateNodeInternals(['node-2']);
+		await waitFor(() => expect(fitView).toHaveBeenCalledTimes(1));
 	});
 
 	// Regression tests for CAP-231: Touchscreen on canvas stops working after sending any keystroke

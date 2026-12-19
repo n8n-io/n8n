@@ -1,6 +1,6 @@
 import { describe, expect } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { within } from '@testing-library/vue';
+import { waitFor, within } from '@testing-library/vue';
 import { faker } from '@faker-js/faker';
 import { createRouter, createWebHistory, RouterLink } from 'vue-router';
 import {
@@ -18,6 +18,8 @@ import { VIEWS } from '@n8n/frontend-constants/views';
 import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import { DEFAULT_AGENT_PERSONALISATION } from '@n8n/api-types';
 import { WorkflowIdKey } from '@/app/constants/injectionKeys';
+import { LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS } from '@/app/constants/localStorage';
+import { useExecutionsStore } from '@/features/execution/executions/executions.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useSourceControlStore } from '@/features/integrations/sourceControl.ee/sourceControl.store';
 import { useCollaborationStore } from '@/features/collaboration/collaboration/collaboration.store';
@@ -33,7 +35,6 @@ import { STORES } from '@n8n/stores';
 import { nextTick, computed, ref } from 'vue';
 import type { WorkflowVersion } from '@n8n/rest-api-client/api/workflowHistory';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { waitFor } from '@testing-library/vue';
 import { setSelfHealingAvailability } from '@/features/shared/selfHealing/selfHealing.test.utils';
 import {
 	clearSelfHealingStatusCache,
@@ -160,7 +161,11 @@ const renderComponent = createComponentRenderer(WorkflowExecutionsPreview, {
 			RouterLink,
 			// The preview canvas loads and evicts per-execution data stores on mount,
 			// which would clobber the state these tests seed.
-			ExecutionPreviewHost: true,
+			ExecutionPreviewHost: {
+				props: ['expandGroupsByDefault'],
+				template:
+					'<div data-test-id="execution-preview-host" :data-expand-groups="expandGroupsByDefault" />',
+			},
 			// Reka UI tooltips don't open in jsdom, so expose the props the component
 			// passes and assert the wiring instead of driving the popup.
 			N8nTooltip: {
@@ -313,6 +318,21 @@ describe('WorkflowExecutionsPreview.vue', () => {
 		});
 
 		expect(getByTestId('stop-execution')).toBeDisabled();
+	});
+
+	it('restores the saved group preference and updates the open preview when it changes', async () => {
+		localStorage.setItem(LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS, 'true');
+		try {
+			const { getByTestId } = renderComponent({ props: { execution: executionData } });
+			const host = getByTestId('execution-preview-host');
+			expect(host).toHaveAttribute('data-expand-groups', 'true');
+
+			useExecutionsStore().expandGroupsByDefault = false;
+			await nextTick();
+			expect(host).toHaveAttribute('data-expand-groups', 'false');
+		} finally {
+			localStorage.removeItem(LOCAL_STORAGE_EXECUTIONS_EXPAND_GROUPS);
+		}
 	});
 
 	it('shows the add-to-dataset button for a successful non-evaluation execution', () => {
@@ -495,6 +515,8 @@ describe('WorkflowExecutionsPreview.vue', () => {
 
 		const ellipsisButton = getByTestId('execution-preview-ellipsis-button');
 		expect(ellipsisButton).toBeInTheDocument();
+		expect(getByTestId('annotation-tags-container')).toBeInTheDocument();
+		expect(getByTestId('execution-preview-vote-buttons')).toBeInTheDocument();
 
 		// Should show badge with custom data count
 		const badge = ellipsisButton.querySelector('.badge');

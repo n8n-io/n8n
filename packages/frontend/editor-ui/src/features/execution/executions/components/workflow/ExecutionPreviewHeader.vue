@@ -449,6 +449,7 @@ function onVoteClick(voteValue: AnnotationVote) {
 	padding: var(--spacing--md);
 	width: 100%;
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: space-between;
 	align-items: flex-start;
 	gap: var(--spacing--md);
@@ -456,6 +457,7 @@ function onVoteClick(voteValue: AnnotationVote) {
 }
 
 .executionDetailsLeft {
+	flex: 1 1 16rem;
 	display: flex;
 	flex-direction: column;
 	gap: var(--spacing--xs);
@@ -549,9 +551,12 @@ function onVoteClick(voteValue: AnnotationVote) {
 
 .actions {
 	display: flex;
+	flex-wrap: wrap;
 	flex-shrink: 0;
+	max-width: 100%;
 	align-items: center;
 	gap: var(--spacing--2xs);
+	margin-inline-start: auto;
 }
 
 .versionLink {
