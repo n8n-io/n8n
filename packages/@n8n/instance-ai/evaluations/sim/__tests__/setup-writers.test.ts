@@ -98,6 +98,7 @@ describe('writeTriggerInput', () => {
 		scenario,
 		refs: { 'channel:general': 'channel:C123' },
 		state: { slack: { channels: [{ id: 'C123', name: 'general' }] } },
+		timeZone: 'America/New_York',
 	};
 
 	it('shows the writer the bare ids the vendor uses', async () => {
@@ -107,6 +108,16 @@ describe('writeTriggerInput', () => {
 
 		const prompt = String(generate.mock.calls[0][0]);
 		expect(prompt).toContain('"channel:general":"C123"');
+	});
+
+	it('tells the writer the time of the run where the workflow runs', async () => {
+		generate.mockResolvedValue({ structuredOutput: { startNode: 'Schedule', items: ['{}'] } });
+
+		await writeTriggerInput(triggerInput);
+
+		expect(String(generate.mock.calls.at(-1)?.[0])).toMatch(
+			/## Time of the run\n\n\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d-0[45]:00 \(\w+day, America\/New_York\)/,
+		);
 	});
 
 	it('takes the fields of an item that the writer gives as a whole n8n item', async () => {
