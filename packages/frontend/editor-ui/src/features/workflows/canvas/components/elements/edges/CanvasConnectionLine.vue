@@ -1,12 +1,15 @@
 <script lang="ts" setup>
 /* eslint-disable vue/no-multiple-template-root */
-import type { ConnectionLineProps } from '@vue-flow/core';
-import { BaseEdge } from '@vue-flow/core';
+import type { ConnectionLineProps } from '@xyflow/vue';
+import { BaseEdge } from '@xyflow/vue';
 import { computed, onMounted, ref, useCssModule } from 'vue';
 import { getEdgeRenderData } from './utils';
 import { useCanvas } from '../../../composables/useCanvas';
 import { NodeConnectionTypes } from 'n8n-workflow';
-import { parseCanvasConnectionHandleString } from '../../../canvas.utils';
+import {
+	getHandleEdgePosition,
+	parseCanvasConnectionHandleString,
+} from '@/features/workflows/canvas/canvas.utils';
 
 const props = defineProps<ConnectionLineProps>();
 
@@ -37,11 +40,29 @@ const edgeStyle = computed(() => ({
 	strokeLinejoin: 'round',
 }));
 
+// Vue Flow 1 started the line at the side of the handle, and ended it on a handle only when that
+// handle can take the connection. Vue Flow 2 gives the centre of the handle, and each handle
+// that is near the pointer.
+const source = computed(() => getHandleEdgePosition(props.fromNode, props.fromHandle?.id));
+const target = computed(() =>
+	props.connectionStatus === 'valid' ? { x: props.toX, y: props.toY } : props.pointer,
+);
+
 const renderData = computed(() =>
-	getEdgeRenderData(props, {
-		connectionType: connectionType.value,
-		useBezierPath: isEmptyGroupInputDrag.value,
-	}),
+	getEdgeRenderData(
+		{
+			sourceX: source.value?.x ?? props.fromX,
+			sourceY: source.value?.y ?? props.fromY,
+			sourcePosition: props.fromPosition,
+			targetX: target.value.x,
+			targetY: target.value.y,
+			targetPosition: props.toPosition,
+		},
+		{
+			connectionType: connectionType.value,
+			useBezierPath: isEmptyGroupInputDrag.value,
+		},
+	),
 );
 
 const segments = computed(() => renderData.value.segments);

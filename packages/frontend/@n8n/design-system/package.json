@@ -1,7 +1,7 @@
 {
   "type": "module",
   "name": "@n8n/design-system",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -45,8 +45,7 @@
     "clean": "rimraf dist .turbo",
     "build": "vite build",
     "build:unchecked": "pnpm run build",
-    "typecheck": "vue-tsc --noEmit",
-    "typecheck:watch": "vue-tsc --watch --noEmit",
+    "typecheck": "vize check -c vize-check.config.mjs",
     "test": "vitest run",
     "test:changed": "janitor test-scoped",
     "test:dev": "vitest",
@@ -72,7 +71,7 @@
     "@types/dateformat": "catalog:frontend",
     "@types/lodash": "catalog:",
     "@types/markdown-it": "catalog:",
-    "@types/markdown-it-emoji": "^2.0.2",
+    "@types/markdown-it-emoji": "catalog:",
     "@types/markdown-it-link-attributes": "catalog:",
     "@types/sanitize-html": "catalog:",
     "@vitejs/plugin-vue": "catalog:frontend",
@@ -97,8 +96,7 @@
     "vitest": "catalog:",
     "vize": "catalog:",
     "vue": "catalog:frontend",
-    "vue-router": "catalog:frontend",
-    "vue-tsc": "catalog:frontend"
+    "vue-router": "catalog:frontend"
   },
   "dependencies": {
     "@internationalized/date": "catalog:frontend",
@@ -129,7 +127,7 @@
     "is-emoji-supported": "^0.0.5",
     "lodash": "catalog:",
     "markdown-it": "catalog:",
-    "markdown-it-emoji": "^2.0.2",
+    "markdown-it-emoji": "catalog:",
     "markdown-it-link-attributes": "catalog:",
     "markdown-it-task-lists": "^2.1.1",
     "parse-diff": "^0.11.1",

@@ -10,10 +10,7 @@ import {
 	AGENT_SKILL_INSTRUCTIONS_MAX_LENGTH,
 	AGENT_SKILL_REFERENCE_CONTENT_MAX_LENGTH,
 	AGENT_SKILL_BINARY_CONTENT_MAX_LENGTH,
-	AGENT_SKILL_REFERENCE_MAX_COUNT,
-	formatSkillWorkflowMention,
 	MCP_SKILLS_EXTENSION_FLAG,
-	parseAgentSkillWorkflowMentions,
 	skillNameKey,
 	type AgentSkillAvailability,
 	type ProjectIcon,
@@ -24,14 +21,11 @@ import {
 	type SkillSyncedFrom,
 	type SkillUsedBy,
 	type SkillVersionDetail,
-	type SkillWorkflowMention,
 } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import {
 	N8nButton,
-	N8nCallout,
 	N8nDropdownMenu,
-	N8nFormInput,
 	N8nIcon,
 	N8nIconButton,
 	N8nSwitch,
@@ -39,7 +33,12 @@ import {
 	N8nTooltip,
 } from '@n8n/design-system';
 import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
-import type { DropdownMenuItemProps, IconName, IconOrEmoji } from '@n8n/design-system';
+import type {
+	CalloutTheme,
+	DropdownMenuItemProps,
+	IconName,
+	IconOrEmoji,
+} from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useRootStore } from '@n8n/stores/useRootStore';
 
@@ -49,7 +48,8 @@ import {
 	preferenceUserName,
 } from '@/features/settings/context/context.utils';
 import SkillScopeBadge from '@/features/settings/context/components/SkillScopeBadge.vue';
-import { useSkillSyncEnabled } from '@/features/settings/context/composables/useSkillSyncFlag';
+import SkillMoveDialog from '@/features/settings/context/components/SkillMoveDialog.vue';
+import { useSkillSyncEnabled } from '@/features/settings/context/composables/useSkillSyncEnabled';
 import { parseScope } from '@/features/settings/context/skills.utils';
 import {
 	skillNavigationQuery,
@@ -61,6 +61,7 @@ import { MODAL_CONFIRM } from '@/app/constants';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { WORKFLOWS_IN_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
 import { usePostHog } from '@/app/stores/posthog.store';
+import { useSkillWorkflowScopeRule } from '../composables/useSkillWorkflowScopeRule';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
 import ToolsConnectionModal from '@/features/shared/toolsConnection/ToolsConnectionModal.vue';
@@ -86,16 +87,15 @@ import { useSkillWorkflowMentionNames } from '@/features/agents/composables/useS
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import type { AgentSkill } from '../types';
 import {
-	agentsLosingSkill,
+	moveBlockedMessage,
 	normalizeAgentSkillForSave,
 	type SkillMoveTarget,
 } from '../utils/agentSkill';
-import AgentSkillFileNav from './AgentSkillFileNav.vue';
 import AgentSkillInlineShell from './AgentSkillInlineShell.vue';
 import AgentSkillUpload from './AgentSkillUpload.vue';
-import AgentSkillViewer from './AgentSkillViewer.vue';
+import SkillEditor from '@/features/shared/skills/SkillEditor.vue';
+import SkillNoticeBar from '@/features/shared/skills/SkillNoticeBar.vue';
 import AgentModalMultiStep from './modals/AgentModalMultiStep.vue';
-import SkillVersionDiff from './skillVersions/SkillVersionDiff.vue';
 import SkillVersionTimeline from './skillVersions/SkillVersionTimeline.vue';
 
 const SKILL_FILE = 'SKILL.md';
@@ -121,6 +121,12 @@ export type AgentSkillConfirmResult =
 	| AgentSkillConfirmFailure
 	| AgentSkillConfirmSuccess
 	| undefined;
+
+/**
+ * What `onMove` returns. A failed move keeps the move dialog open. `reason` blocks that
+ * destination in the dialog, for example when it already has a skill with the name.
+ */
+export type AgentSkillMoveResult = { moved: true } | { moved: false; reason?: string };
 
 /** A skill as the picker lists it. */
 export type AttachableSkill = Pick<SkillListItem, 'id' | 'name' | 'description' | 'scope'>;
@@ -212,10 +218,23 @@ export type AgentSkillModalData = {
 		/** Set when the save restores this older version. */
 		restoredFrom?: number;
 	}) => AgentSkillConfirmResult | Promise<AgentSkillConfirmResult>;
+	/**
+	 * Moves a saved skill without a save of its content: the Settings scope value, or the
+	 * agent builder's "available to" target. The editor stays open with the user's edits.
+	 * Without it, a saved skill cannot move from the editor.
+	 */
+	onMove?: (destination: string) => Promise<AgentSkillMoveResult>;
 	outdated?: boolean;
 	onUseLatestVersion?: (id: string) => void;
 	onAttach?: (skill: AttachableSkill) => Promise<void>;
 	onRemove?: (id: string) => void;
+	/** The label of the remove action in the footer. Absent gives "Detach" or "Remove". */
+	removeLabel?: string;
+	/**
+	 * Adds "Open in Skills hub" to the header menu, for a place outside the hub. The hub has
+	 * the actions that this place does not show, such as a scope change.
+	 */
+	showOpenInHub?: boolean;
 	/**
 	 * Set when the picker adds skills to a custom MCP server and not to an agent. It sets the
 	 * text of the picker and the source in telemetry.
@@ -242,7 +261,7 @@ const uiStore = useUIStore();
 const router = useRouter();
 const rootStore = useRootStore();
 const projectsStore = useProjectsStore();
-const { showError } = useToast();
+const { showError, showMessage } = useToast();
 const agentTelemetry = useAgentTelemetry();
 const modalOpen = computed(
 	() => props.inline || uiStore.modalsById[props.modalName]?.open === true,
@@ -316,11 +335,15 @@ const step = ref<'select' | 'preview' | 'upload' | 'manual' | 'edit'>(
 );
 /** The form steps show the scope badge, the header menu and "Close" instead of "Cancel". */
 const isFormStep = computed(() => step.value === 'manual' || step.value === 'edit');
+/** The steps that show the files of a skill. They share one layout, so a skill looks the same in each. */
+const usesFileLayout = computed(() => isFormStep.value || step.value === 'preview');
 const isImporting = ref(false);
 const isSaving = ref(false);
 /** A name error from the server, such as a taken name. Typing a new name clears it. */
 const serverNameError = ref('');
 const scope = ref(props.data.initialScope ?? props.data.scopeOptions?.[0]?.value ?? '');
+/** The Settings scope the skill is saved in. A move from the editor changes it. */
+const savedScope = ref(props.data.initialScope);
 const availableToAssistant = ref(props.data.availableToAssistant ?? false);
 const showAssistantAvailability = computed(
 	() =>
@@ -509,6 +532,12 @@ const syncedFrom = computed(() => props.data.syncedFrom ?? skillAccess.value?.sy
 const canStopSyncing = computed(
 	() => !!syncedFrom.value?.canStopSyncing && !!props.data.onStopSyncing && !!props.data.skillId,
 );
+const syncedBannerKey = computed(() => {
+	if (skillSyncEnabled.value) return 'settings.context.skills.synced.banner';
+	return canStopSyncing.value
+		? 'settings.context.skills.synced.bannerSyncOffCanStop'
+		: 'settings.context.skills.synced.bannerSyncOff';
+});
 
 /** True while a stop runs, so a second click cannot send it again. */
 const isStoppingSync = ref(false);
@@ -670,38 +699,45 @@ const scopeEditable = computed(
 		(showScope.value ? canChangeScope.value && !isSaving.value : showAvailabilitySelect.value),
 );
 
+/** A saved skill moves in a modal, as a workflow does. */
+const moveOpen = ref(false);
+/** Settings moves a saved skill between scopes, the agent builder between its targets. */
+const movesInDialog = computed(
+	() => isEditing.value && !!props.data.onMove && (showScope.value || showAvailabilitySelect.value),
+);
+const isMoving = ref(false);
+/** Destinations a move from the editor failed for, with the reason, by scope value. */
+const moveFailures = ref(new Map<string, string>());
+watch(moveOpen, (open) => {
+	if (open) moveFailures.value = new Map();
+});
+
 const savedScopeValue = computed(() => {
 	if (!isEditing.value) return selectedScopeValue.value;
-	return showScope.value ? props.data.initialScope : savedTarget.value;
+	return showScope.value ? savedScope.value : savedTarget.value;
 });
 
-const scopeLockedByWorkflows = computed(
-	() =>
-		savedScopeValue.value !== undefined &&
-		savedScopeValue.value !== 'instance' &&
-		posthog.isVariantEnabled(
-			WORKFLOWS_IN_SKILLS_EXPERIMENT.name,
-			WORKFLOWS_IN_SKILLS_EXPERIMENT.variant,
-		) &&
-		parseAgentSkillWorkflowMentions(skill.value).length > 0,
+const { workflowScopeBlockedReasons } = useSkillWorkflowScopeRule();
+
+/** Why a scope is blocked, by scope value. */
+const workflowBlockedScopes = computed(() =>
+	workflowScopeBlockedReasons(
+		skill.value,
+		savedScopeValue.value,
+		scopeChoices.value.map(({ value }) => value),
+	),
 );
 
-const scopeBlockedReasons = computed(() => {
-	const reasons = new Map<string, string>();
-	if (!scopeLockedByWorkflows.value) return reasons;
-	for (const { value } of scopeChoices.value) {
-		if (value === savedScopeValue.value) continue;
-		reasons.set(
-			`scope:${value}`,
-			i18n.baseText(
-				value === 'instance'
-					? 'agents.builder.skills.workflowMentions.scope.instanceBlocked'
-					: 'agents.builder.skills.workflowMentions.scope.projectBlocked',
-			),
-		);
-	}
-	return reasons;
-});
+/** The reasons the move dialog shows: the workflow rule, then failed moves. */
+const moveBlockedReasons = computed(
+	() => new Map([...workflowBlockedScopes.value, ...moveFailures.value]),
+);
+
+/** The same reasons, keyed by scope menu item id. */
+const scopeBlockedReasons = computed(
+	() =>
+		new Map([...workflowBlockedScopes.value].map(([value, reason]) => [`scope:${value}`, reason])),
+);
 
 function onScopeChoice(value: string) {
 	if (!scopeEditable.value) return;
@@ -711,6 +747,27 @@ function onScopeChoice(value: string) {
 	}
 	if (value === 'project' || value === 'instance') availableTo.value = value;
 }
+
+/** Where a saved skill can move. The current scope is not a destination. */
+const moveDestinations = computed<AgentSkillModalScopeOption[]>(() => {
+	if (!movesInDialog.value) return [];
+	const others = scopeChoices.value.filter(({ value }) => value !== savedScopeValue.value);
+	if (showScope.value) return others;
+	// The builder targets carry no move target, so the dialog cannot warn without one.
+	return others.map((choice) => ({
+		...choice,
+		target: { projectId: choice.value === 'project' ? (props.data.projectId ?? null) : null },
+	}));
+});
+/** The agents that use the skill, for the warning in the move dialog. */
+const moveUsedBy = computed(() =>
+	showScope.value ? props.data.usedBy : skillAccess.value?.usedBy,
+);
+
+/** The label of the scope the skill is in now, for the move message. */
+const currentScopeLabel = computed(
+	() => scopeChoices.value.find(({ value }) => value === savedScopeValue.value)?.label ?? '',
+);
 
 /** A project row shows the project's own icon or emoji, as the scope badge does. */
 function scopeItemIcon(choice: ScopeChoice): IconOrEmoji {
@@ -789,18 +846,31 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 	}
 	// A synced skill changes scope through its source, so its menu has no scope item.
 	if (showScopeBadge.value && !syncedFrom.value) {
-		items.push({
-			id: 'change-scope',
-			label: i18n.baseText('agents.builder.skills.menu.changeScope'),
-			icon: { type: 'icon', value: 'globe' },
-			disabled: !scopeEditable.value,
-			class: $style.menuItem,
-			testId: 'agent-skill-menu-change-scope',
-			children: scopeItems('agent-skill-menu-scope-option-').map((item) => ({
-				...item,
+		// A saved skill moves in a modal, as a workflow does. A new skill still picks its
+		// scope or its availability target here.
+		if (movesInDialog.value) {
+			items.push({
+				id: 'move',
+				label: i18n.baseText('agents.builder.skills.menu.move'),
+				icon: { type: 'icon', value: 'folder' },
+				disabled: !scopeEditable.value || isSaving.value,
 				class: $style.menuItem,
-			})),
-		});
+				testId: 'agent-skill-menu-move',
+			});
+		} else {
+			items.push({
+				id: 'change-scope',
+				label: i18n.baseText('agents.builder.skills.menu.changeScope'),
+				icon: { type: 'icon', value: 'globe' },
+				disabled: !scopeEditable.value,
+				class: $style.menuItem,
+				testId: 'agent-skill-menu-change-scope',
+				children: scopeItems('agent-skill-menu-scope-option-').map((item) => ({
+					...item,
+					class: $style.menuItem,
+				})),
+			});
+		}
 	}
 	if (syncedFrom.value) {
 		items.push({
@@ -820,6 +890,15 @@ const headerMenuItems = computed<Array<DropdownMenuItemProps<string>>>(() => {
 				testId: 'agent-skill-stop-syncing',
 			});
 		}
+	}
+	if (props.data.showOpenInHub && props.data.skillId) {
+		items.push({
+			id: 'openInHub',
+			label: i18n.baseText('agents.builder.skills.menu.openInHub'),
+			icon: { type: 'icon', value: 'external-link' },
+			class: $style.menuItem,
+			testId: 'agent-skill-open-in-hub',
+		});
 	}
 	if (isEditing.value && (props.data.onDelete || showAttachToggle.value)) {
 		items.push({
@@ -847,6 +926,17 @@ function onHeaderMenuSelect(action: string) {
 		window.open(syncedFrom.value.webUrl, '_blank', 'noopener,noreferrer');
 		return;
 	}
+	if (action === 'openInHub' && props.data.skillId) {
+		window.open(
+			router.resolve({
+				name: VIEWS.SETTINGS_CONTEXT_SKILLS,
+				query: { skillId: props.data.skillId },
+			}).href,
+			'_blank',
+			'noopener',
+		);
+		return;
+	}
 	if (action === 'stopSyncing') {
 		void onStopSyncing();
 		return;
@@ -857,6 +947,10 @@ function onHeaderMenuSelect(action: string) {
 	}
 	if (action === 'mcp' && showMcpToggle.value && !availabilityLocked.value) {
 		availableToMCP.value = !availableToMCP.value;
+		return;
+	}
+	if (action === 'move') {
+		if (scopeEditable.value && !isSaving.value) moveOpen.value = true;
 		return;
 	}
 	if (action.startsWith('scope:')) {
@@ -877,7 +971,7 @@ const pendingMove = computed<
 	{ target: SkillMoveTarget; destination: string; usage: SkillUsedBy } | undefined
 >(() => {
 	if (showScope.value) {
-		if (!canChangeScope.value || scope.value === props.data.initialScope) return undefined;
+		if (!canChangeScope.value || scope.value === savedScope.value) return undefined;
 		const option = props.data.scopeOptions?.find(({ value }) => value === scope.value);
 		const usage = props.data.usedBy;
 		return option?.target && usage
@@ -896,36 +990,20 @@ const pendingMove = computed<
 	return { target, destination: option?.label ?? '', usage };
 });
 /**
- * The warning for a move that takes the skill from agents that use it, or an empty string.
- * The backend refuses such a move, so Save stays off while the warning shows.
+ * Why the move would take the skill from agents that use it, or an empty string.
+ * The backend refuses such a move, so Save stays off while the message shows.
  */
 const accessWarning = computed(() => {
 	if (!pendingMove.value) return '';
 	const { target, destination, usage } = pendingMove.value;
-	const { names, hidden } = agentsLosingSkill(usage, target, props.data.agentId);
-	const parts: string[] = [];
-	if (names.length > 0) {
-		parts.push(
-			i18n.baseText('agents.builder.skills.loseAccess', {
-				interpolate: { agents: names.join(', '), destination },
-				adjustToNumber: names.length,
-			}),
-		);
-	}
-	if (hidden > 0) {
-		parts.push(
-			i18n.baseText('agents.builder.skills.loseAccess.hidden', {
-				interpolate: { count: hidden },
-				adjustToNumber: hidden,
-			}),
-		);
-	}
-	return parts.join(' ');
+	return moveBlockedMessage(i18n, usage, target, destination, props.data.agentId);
 });
-const removeLabel = computed(() =>
-	props.data.skillRefsEnabled
-		? i18n.baseText('agents.builder.skills.detach')
-		: i18n.baseText('agents.builder.skills.remove'),
+const removeLabel = computed(
+	() =>
+		props.data.removeLabel ??
+		(props.data.skillRefsEnabled
+			? i18n.baseText('agents.builder.skills.detach')
+			: i18n.baseText('agents.builder.skills.remove')),
 );
 const footerHint = computed(() => {
 	const shownSkill = step.value === 'preview' ? previewSkill.value : skillAccess.value;
@@ -943,9 +1021,6 @@ const footerHint = computed(() => {
 	return i18n.baseText('agents.builder.skills.hint.addToEdit');
 });
 
-const canAddReference = computed(
-	() => (skill.value.references ?? []).length < AGENT_SKILL_REFERENCE_MAX_COUNT,
-);
 // A skill saved through this modal always has instructions (required below), so
 // empty instructions on an existing ref mean its stored content is gone — the
 // backend validation issue this modal opened from. Detected from the opening
@@ -1036,7 +1111,7 @@ const hasChanges = computed(
 		assistantAvailabilityChanged.value ||
 		availableToMCPChanged.value ||
 		(showAvailabilitySelect.value && availableTo.value !== savedTarget.value) ||
-		(canChangeScope.value && scope.value !== props.data.initialScope),
+		(canChangeScope.value && scope.value !== savedScope.value),
 );
 
 function getSimilarNameReason(name: string): string | undefined {
@@ -1283,6 +1358,17 @@ const baseVersion = computed(() =>
 
 /** The warning strip of a pinned skill. Compare mode and an opened version have their own bars. */
 const showPinnedBar = computed(() => isPinned.value && !viewedVersion.value && !comparison.value);
+/**
+ * The theme of the first notice under the header. The header divider takes its color, so the
+ * two lines read as one.
+ */
+const topBarTheme = computed<CalloutTheme>(() => {
+	if ((syncedFrom.value && step.value === 'edit') || props.data.readOnly) return 'info';
+	if (openedWithMissingContent.value && !isReadOnly.value) return 'warning';
+	if (accessWarning.value) return 'danger';
+	if (comparison.value) return 'info';
+	return showPinnedBar.value && props.data.agentVersions ? 'warning' : 'info';
+});
 /** The Versions panel shows beside the editor once its list has loaded. Compare mode hides it. */
 const showVersionsPanel = computed(
 	() => isFormStep.value && versionsOpen.value && !!versions.value && !comparison.value,
@@ -1442,74 +1528,15 @@ function onBack() {
 	step.value = 'upload';
 }
 
-function onSkillUpdate(updates: Partial<AgentSkill>) {
+/** The editor sends the whole skill after each change. */
+function onSkillChange(next: AgentSkill) {
 	if (isReadOnly.value) return;
-	if (updates.name !== undefined && updates.name !== skill.value.name) serverNameError.value = '';
-	skill.value = normalizeSkill({ ...skill.value, ...updates });
-	if (
-		selectedPath.value !== SKILL_FILE &&
-		!skill.value.references?.some((reference) => reference.path === selectedPath.value)
-	) {
-		selectedPath.value = SKILL_FILE;
-	}
-}
-
-function appendOnNewLine(text: string, mention: SkillWorkflowMention) {
-	const trimmed = text.trimEnd();
-	return `${trimmed}${trimmed ? '\n\n' : ''}${formatSkillWorkflowMention(mention)}`;
-}
-
-function onAddWorkflow(mention: SkillWorkflowMention) {
-	const references = skill.value.references ?? [];
-	const openReference = references.find(({ path }) => path === selectedPath.value);
-	if (openReference && !openReference.isBinary && /\.(md|markdown)$/i.test(openReference.path)) {
-		onSkillUpdate({
-			references: references.map((reference) =>
-				reference === openReference
-					? { ...reference, content: appendOnNewLine(reference.content, mention) }
-					: reference,
-			),
-		});
-		return;
-	}
-	onSkillUpdate({ instructions: appendOnNewLine(skill.value.instructions, mention) });
-	selectedPath.value = SKILL_FILE;
+	if (next.name !== skill.value.name) serverNameError.value = '';
+	skill.value = next;
 }
 
 function normalizeSkill(skill: AgentSkill): AgentSkill {
 	return normalizeAgentSkillForSave(skill);
-}
-
-function onAddReference() {
-	if (!canAddReference.value) return;
-
-	const path = nextReferencePath(skill.value.references ?? []);
-	skill.value = {
-		...skill.value,
-		references: [...(skill.value.references ?? []), { path, content: '' }],
-	};
-	selectedPath.value = path;
-}
-
-function onRemoveReference(path: string) {
-	skill.value = {
-		...skill.value,
-		references: (skill.value.references ?? []).filter((reference) => reference.path !== path),
-	};
-	if (selectedPath.value === path) {
-		selectedPath.value = SKILL_FILE;
-	}
-}
-
-function nextReferencePath(references: NonNullable<AgentSkill['references']>): string {
-	const existingPaths = new Set(references.map((reference) => reference.path));
-	let index = 1;
-	let path = 'references/reference.md';
-	while (existingPaths.has(path)) {
-		index += 1;
-		path = `references/reference-${index}.md`;
-	}
-	return path;
 }
 
 function onValidUpdate(valid: boolean) {
@@ -1570,6 +1597,46 @@ async function onSave() {
 }
 
 /**
+ * A move from the header menu saves the skill in its destination scope, as a workflow move
+ * does. The move dialog closed, so a refused save reports on the skill modal.
+ */
+/**
+ * Moves the saved skill without a save of its content, so empty or invalid fields do not
+ * block it. The editor stays open with the user's unsaved edits.
+ */
+async function onMoveConfirm(destination: string) {
+	if (!props.data.onMove || isMoving.value) return;
+	isMoving.value = true;
+	let result: AgentSkillMoveResult;
+	try {
+		result = await props.data.onMove(destination);
+	} catch {
+		// The caller reports its own errors.
+		result = { moved: false };
+	} finally {
+		isMoving.value = false;
+	}
+	if (!result.moved) {
+		if (result.reason) {
+			moveFailures.value = new Map(moveFailures.value).set(destination, result.reason);
+		}
+		return;
+	}
+	moveOpen.value = false;
+	if (showScope.value) {
+		savedScope.value = destination;
+		scope.value = destination;
+	} else if (props.data.skillId) {
+		// The detail gives the new target, its project icon and the agents that use the skill.
+		await loadSkillAccess(props.data.skillId);
+	}
+	showMessage({
+		title: i18n.baseText('settings.context.skills.moveSkill.success'),
+		type: 'success',
+	});
+}
+
+/**
  * Hands the skill to the caller. A refused save keeps the modal open with the user's edits.
  * A save gives the created skill ID when the caller returns it.
  */
@@ -1597,11 +1664,11 @@ async function submit(
 	return result?.saved ? { skillId: result.skillId } : {};
 }
 
-const nameField = useTemplateRef<HTMLElement>('nameField');
+const skillEditor = useTemplateRef<InstanceType<typeof SkillEditor>>('skillEditor');
 
 async function focusName() {
 	await nextTick();
-	nameField.value?.querySelector('input')?.focus();
+	skillEditor.value?.focusName();
 }
 
 // A new skill gets its name first, so the name takes the focus when it can be edited.
@@ -1666,10 +1733,10 @@ function onRemove() {
 		"
 		:show-cancel="step !== 'select' && !viewedVersion"
 		:cancel-label="isFormStep ? i18n.baseText('generic.close') : undefined"
-		:header-divider="isFormStep"
-		:header-divider-tone="showPinnedBar ? 'warning' : 'default'"
-		:body-flush="isFormStep"
-		:fixed-size="isFormStep"
+		:header-divider="usesFileLayout"
+		:header-divider-tone="topBarTheme === 'warning' ? 'warning' : 'default'"
+		:body-flush="usesFileLayout"
+		:fixed-size="usesFileLayout"
 		:busy="isImporting || previewLoading || isSaving"
 		size="fit"
 		data-testid="agent-skill-modal"
@@ -1832,75 +1899,50 @@ function onRemove() {
 		</div>
 		<div
 			v-if="step === 'preview' && previewSkill"
-			:class="$style.content"
+			:class="[$style.content, $style.contentFlush]"
 			data-testid="agent-skill-preview"
 		>
-			<AgentSkillFileNav
+			<SkillEditor
+				v-model:selected-path="previewPath"
+				mode="view"
 				:skill="previewSkill.skill"
-				:selected-path="previewPath"
 				:outside-project-workflow-ids="previewOutsideProjectWorkflowIds"
 				:agent-context="!!props.data.agentId"
-				read-only
-				@select="previewPath = $event"
-			/>
-			<AgentSkillViewer
-				:skill="previewSkill.skill"
-				:selected-path="previewPath"
-				read-only
-				@select:path="previewPath = $event"
 			/>
 		</div>
 		<template v-else-if="step !== 'select'">
-			<div
+			<SkillNoticeBar
 				v-if="syncedFrom && step === 'edit'"
-				:class="$style.syncedBar"
+				icon="git-branch"
 				data-testid="agent-skill-synced-banner"
 			>
-				<N8nText size="small" :class="$style.syncedInfo">
-					<N8nIcon icon="git-branch" :size="14" />
-					<I18nT keypath="settings.context.skills.synced.banner" scope="global" tag="span">
-						<template #repo>
-							<a
-								:href="syncedFrom.webUrl"
-								target="_blank"
-								rel="noopener noreferrer"
-								:class="$style.sourceLink"
-								data-testid="agent-skill-source-link"
-								>{{ sourceLineOf(syncedFrom) }}</a
-							>
-						</template>
-					</I18nT>
-				</N8nText>
-			</div>
-			<N8nCallout
-				v-else-if="data.readOnly"
-				theme="info"
-				:class="[$style.callout, isFormStep && $style.calloutInset]"
-				data-testid="agent-skill-read-only-callout"
-			>
+				<I18nT :keypath="syncedBannerKey" scope="global" tag="span">
+					<template #repo>
+						<a
+							:href="syncedFrom.webUrl"
+							target="_blank"
+							rel="noopener noreferrer"
+							data-testid="agent-skill-source-link"
+							>{{ sourceLineOf(syncedFrom) }}</a
+						>
+					</template>
+				</I18nT>
+			</SkillNoticeBar>
+			<SkillNoticeBar v-else-if="data.readOnly" data-testid="agent-skill-read-only-callout">
 				{{ i18n.baseText('settings.context.skills.readOnly') }}
-			</N8nCallout>
-			<N8nCallout
+			</SkillNoticeBar>
+			<SkillNoticeBar
 				v-if="openedWithMissingContent && !isReadOnly"
 				theme="warning"
-				:class="[$style.callout, isFormStep && $style.calloutInset]"
 				data-testid="agent-skill-missing-content-callout"
 			>
 				{{ i18n.baseText('agents.builder.skills.missingContent.callout' as BaseTextKey) }}
-			</N8nCallout>
-			<N8nCallout
-				v-if="accessWarning"
-				theme="warning"
-				:class="[$style.callout, isFormStep && $style.calloutInset]"
-				data-testid="agent-skill-access-warning"
-			>
+			</SkillNoticeBar>
+			<SkillNoticeBar v-if="accessWarning" theme="danger" data-testid="agent-skill-access-warning">
 				{{ accessWarning }}
-			</N8nCallout>
-			<div v-if="comparison" :class="$style.compareBar" data-testid="agent-skill-compare-bar">
-				<N8nIcon icon="file-diff" :size="14" />
-				<N8nText size="small">
-					{{ i18n.baseText('agents.builder.skills.versions.compare.from') }}
-				</N8nText>
+			</SkillNoticeBar>
+			<SkillNoticeBar v-if="comparison" icon="file-diff" data-testid="agent-skill-compare-bar">
+				{{ i18n.baseText('agents.builder.skills.versions.compare.from') }}
 				<N8nSelect
 					:model-value="comparison.from"
 					size="small"
@@ -1916,9 +1958,7 @@ function onRemove() {
 						:label="option.label"
 					/>
 				</N8nSelect>
-				<N8nText size="small">
-					{{ i18n.baseText('agents.builder.skills.versions.compare.to') }}
-				</N8nText>
+				{{ i18n.baseText('agents.builder.skills.versions.compare.to') }}
 				<N8nSelect
 					:model-value="comparison.to"
 					size="small"
@@ -1934,51 +1974,53 @@ function onRemove() {
 						:label="option.label"
 					/>
 				</N8nSelect>
-				<N8nButton
-					variant="outline"
-					size="small"
-					:class="$style.compareDone"
-					data-testid="agent-skill-compare-done"
-					@click="leaveCompare"
-				>
-					{{ i18n.baseText('agents.builder.skills.versions.done') }}
-				</N8nButton>
-			</div>
-			<div
+				<template #actions>
+					<N8nButton
+						variant="outline"
+						size="small"
+						data-testid="agent-skill-compare-done"
+						@click="leaveCompare"
+					>
+						{{ i18n.baseText('agents.builder.skills.versions.done') }}
+					</N8nButton>
+				</template>
+			</SkillNoticeBar>
+			<SkillNoticeBar
 				v-else-if="showPinnedBar && data.agentVersions"
-				:class="$style.pinnedBar"
+				theme="warning"
+				icon="pin"
 				data-testid="agent-skill-pinned-bar"
 			>
-				<N8nIcon icon="pin" :size="14" :class="$style.pinnedIcon" />
-				<N8nText size="small" :class="$style.pinnedText">
-					{{
-						i18n.baseText('agents.builder.skills.versions.pinned', {
-							interpolate: { agent: data.agentName ?? '', version: data.agentVersions.draft },
-						})
-					}}
-				</N8nText>
+				{{
+					i18n.baseText('agents.builder.skills.versions.pinned', {
+						interpolate: { agent: data.agentName ?? '', version: data.agentVersions.draft },
+					})
+				}}
 				<!-- With the panel open, its Use latest switch does the same. -->
-				<N8nButton
-					v-if="data.onUseLatestVersion && !versionsOpen"
-					variant="outline"
-					size="small"
-					:class="$style.barAction"
-					data-testid="agent-skill-pinned-use-latest"
-					@click="onUseLatestVersion"
-				>
-					{{ i18n.baseText('agents.builder.skills.versions.useLatest') }}
-				</N8nButton>
-			</div>
-			<div
+				<template v-if="data.onUseLatestVersion && !versionsOpen" #actions>
+					<N8nButton
+						variant="outline"
+						size="small"
+						data-testid="agent-skill-pinned-use-latest"
+						@click="onUseLatestVersion"
+					>
+						{{ i18n.baseText('agents.builder.skills.versions.useLatest') }}
+					</N8nButton>
+				</template>
+			</SkillNoticeBar>
+			<SkillNoticeBar
 				v-else-if="viewedVersion"
-				:class="$style.viewingBar"
+				icon="history"
 				data-testid="agent-skill-viewing-version"
 			>
-				<N8nIcon icon="history" :size="14" />
-				<N8nText size="small">{{ viewingText }}</N8nText>
-			</div>
+				{{ viewingText }}
+			</SkillNoticeBar>
 			<div
-				:class="[$style.content, isFormStep && $style.contentFlush, inline && $style.inlineContent]"
+				:class="[
+					$style.content,
+					isFormStep && $style.contentFlush,
+					comparison && $style.contentAtFrameEnd,
+				]"
 			>
 				<AgentSkillUpload
 					v-if="step === 'upload'"
@@ -1987,82 +2029,36 @@ function onRemove() {
 					@add-manually="onAddManually"
 					@import:skill="onImportSkill"
 				/>
-				<template v-else-if="comparison && comparedSkill">
-					<AgentSkillFileNav
-						:class="$style.fileColumn"
-						:skill="comparedSkill"
-						:selected-path="selectedPath"
-						:change-counts="diffCounts"
-						:available-to-mcp="mentionsAvailableToMcp"
-						:agent-context="!!props.data.agentId"
-						read-only
-						@select="selectedPath = $event"
-					/>
-					<SkillVersionDiff
-						:class="$style.formColumn"
-						:sections="diffSections"
-						:selected-path="selectedPath"
-					/>
-				</template>
-				<template v-else>
-					<AgentSkillFileNav
-						:class="isFormStep && $style.fileColumn"
-						:skill="displayedSkill"
-						:selected-path="selectedPath"
-						:add-reference-disabled="!canAddReference"
-						:read-only="editorLocked || !!viewedVersion"
-						:invalid-paths="visibleInvalidReferencePaths"
-						:mention-project-id="mentionProjectId"
-						:mention-project-name="mentionProjectName"
-						:available-to-mcp="mentionsAvailableToMcp"
-						:agent-context="!!props.data.agentId"
-						:outside-project-workflow-ids="displayedOutsideProjectWorkflowIds"
-						@add-workflow="onAddWorkflow"
-						@add-reference="onAddReference"
-						@remove-reference="onRemoveReference"
-						@select="selectedPath = $event"
-					/>
-					<AgentSkillViewer
-						:key="viewedVersion?.version ?? 'latest'"
-						:class="isFormStep && $style.formColumn"
-						:skill="displayedSkill"
-						:selected-path="selectedPath"
-						:disabled="editorLocked"
-						:read-only="cannotEdit || skillAccessFailed || !!viewedVersion"
-						:errors="visibleErrors"
-						:show-validation-warnings="submitted || openedWithMissingContent"
-						:mention-project-id="mentionProjectId"
-						:mention-project-name="mentionProjectName"
-						@select:path="selectedPath = $event"
-						@update:skill="onSkillUpdate"
-						@update:valid="onValidUpdate"
-					>
-						<template #fields-start>
-							<div ref="nameField">
-								<N8nFormInput
-									:model-value="skill.name"
-									:label="i18n.baseText('agents.builder.skills.name.label')"
-									name="skill-name"
-									required
-									label-size="small"
-									:maxlength="128"
-									:placeholder="i18n.baseText('agents.builder.skills.name.placeholder')"
-									:disabled="editorLocked"
-									data-testid="agent-skill-name-input"
-									@update:model-value="onSkillUpdate({ name: String($event ?? '') })"
-								/>
-								<N8nText
-									v-if="visibleNameError"
-									size="small"
-									color="danger"
-									data-testid="agent-skill-name-error"
-								>
-									{{ visibleNameError }}
-								</N8nText>
-							</div>
-						</template>
-					</AgentSkillViewer>
-				</template>
+				<SkillEditor
+					v-else-if="comparison && comparedSkill"
+					v-model:selected-path="selectedPath"
+					mode="view"
+					:skill="comparedSkill"
+					:diff="{ sections: diffSections, counts: diffCounts }"
+					:available-to-mcp="mentionsAvailableToMcp"
+					:agent-context="!!props.data.agentId"
+				/>
+				<SkillEditor
+					v-else
+					ref="skillEditor"
+					v-model:selected-path="selectedPath"
+					:key="viewedVersion?.version ?? 'latest'"
+					mode="edit"
+					:skill="displayedSkill"
+					:disabled="editorLocked"
+					:read-only="cannotEdit || skillAccessFailed || !!viewedVersion"
+					:errors="visibleErrors"
+					:name-error="visibleNameError"
+					:show-validation-warnings="submitted || openedWithMissingContent"
+					:invalid-paths="visibleInvalidReferencePaths"
+					:mention-project-id="mentionProjectId"
+					:mention-project-name="mentionProjectName"
+					:available-to-mcp="mentionsAvailableToMcp"
+					:agent-context="!!props.data.agentId"
+					:outside-project-workflow-ids="displayedOutsideProjectWorkflowIds"
+					@update:skill="onSkillChange"
+					@update:valid="onValidUpdate"
+				/>
 			</div>
 		</template>
 
@@ -2169,6 +2165,19 @@ function onRemove() {
 				{{ i18n.baseText('agents.builder.skills.save') }}
 			</N8nButton>
 		</template>
+		<SkillMoveDialog
+			v-if="movesInDialog"
+			v-model:open="moveOpen"
+			:stacked="!inline"
+			:name="skill.name"
+			:current-scope="currentScopeLabel"
+			:scope-options="moveDestinations"
+			:used-by="moveUsedBy"
+			:keep-agent-id="data.agentId"
+			:blocked-reasons="moveBlockedReasons"
+			:moving="isMoving"
+			@confirm="onMoveConfirm"
+		/>
 	</component>
 </template>
 
@@ -2183,10 +2192,6 @@ function onRemove() {
 .picker {
 	width: min(calc(52rem - var(--spacing--lg) * 2), calc(100dvw - var(--spacing--lg) * 5));
 	height: 100%;
-}
-
-.callout {
-	margin-bottom: var(--spacing--md);
 }
 
 /* Keep normal menu icons neutral. Mark the modal's Delete label and icon in red. */
@@ -2216,84 +2221,12 @@ function onRemove() {
 	margin-left: auto;
 }
 
-/* A pinned skill: a warning strip over the file list and the form, as the design does. */
-.pinnedBar {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	padding: var(--spacing--2xs) var(--spacing--lg);
-	min-height: var(--spacing--xl);
-	border-bottom: var(--border-width) var(--border-style) var(--callout--border-color--warning);
-	background-color: var(--callout--color--background--warning);
-}
-
-.pinnedIcon {
-	flex-shrink: 0;
-	color: var(--callout--icon-color--warning);
-}
-
-.pinnedText {
-	color: var(--callout--color--text--warning);
-}
-
-.barAction {
-	margin-left: auto;
-}
-
-/* A full-width strip under the header, as the body of the form steps is flush. */
-.viewingBar {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	padding: var(--spacing--xs) var(--spacing--lg);
-	border-bottom: var(--border);
-	background-color: var(--color--background--light-2);
-	color: var(--color--text--shade-1);
-}
-
-.compareBar,
-.syncedBar {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	padding: var(--spacing--2xs) var(--spacing--lg);
-	border-bottom: var(--border);
-	background-color: var(--color--background--light-2);
-}
-
-.syncedBar {
-	flex-wrap: wrap;
-}
-
-.syncedInfo {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	flex: 1;
-	min-width: 0;
-}
-
-.sourceLink {
-	color: var(--color--text--shade-1);
-	text-decoration: underline;
-	overflow-wrap: anywhere;
-}
-
 .compareSelect {
 	width: calc(var(--spacing--3xl) + var(--spacing--xs));
 }
 
-.compareDone {
-	margin-left: auto;
-}
-
 .versionsButtonActive {
 	background-color: var(--background--active);
-}
-
-/* The form steps have a flush body, so their callouts keep the body inset themselves. */
-.calloutInset {
-	margin: var(--spacing--md) var(--spacing--lg) 0;
 }
 
 /* The file list runs to the edges of the modal and each column keeps its own inset. The modal has
@@ -2302,33 +2235,19 @@ function onRemove() {
 	gap: 0;
 	align-items: stretch;
 	width: auto;
-	flex: 1;
+	/* Let the body scroll past notices before they squeeze the file panes out of view. */
+	flex: 1 1 0px;
+	min-height: min(16rem, 50dvh);
 }
 
-/* Nested, so it wins over the file list's own background. */
-.contentFlush .fileColumn {
-	background-color: var(--background--subtle);
-}
-
-.formColumn {
-	flex: 1;
-	padding: var(--spacing--md) var(--spacing--lg);
+/* Compare mode has no footer, so the file list sits on the bottom edge of the dialog. The dialog
+   does not clip its content, so the sidebar rounds the corner that sits on the frame. */
+.contentAtFrameEnd :global([data-test-id='sidebar']) {
+	border-end-start-radius: var(--radius--lg);
 }
 
 .footerHint {
 	text-align: right;
-}
-
-@container skill-editor (max-width: 480px) {
-	.inlineContent {
-		flex-direction: column;
-	}
-
-	.inlineContent .fileColumn {
-		width: 100%;
-		border-right: none;
-		border-bottom: var(--border);
-	}
 }
 
 .recommendedSkillSource {
@@ -2338,10 +2257,6 @@ function onRemove() {
 @media (max-width: 480px) {
 	.content {
 		flex-direction: column;
-	}
-
-	.syncedInfo {
-		flex-basis: 100%;
 	}
 }
 </style>

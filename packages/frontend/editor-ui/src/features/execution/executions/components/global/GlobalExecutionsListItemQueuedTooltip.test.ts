@@ -1,4 +1,3 @@
-import { waitFor } from '@testing-library/vue';
 import { createComponentRenderer } from '@/__tests__/render';
 import { getTooltip, hoverTooltipTrigger } from '@/__tests__/utils';
 import GlobalExecutionsListItemQueuedTooltip from './GlobalExecutionsListItemQueuedTooltip.vue';
@@ -6,6 +5,18 @@ import GlobalExecutionsListItemQueuedTooltip from './GlobalExecutionsListItemQue
 const renderComponent = createComponentRenderer(GlobalExecutionsListItemQueuedTooltip);
 
 describe('GlobalExecutionsListItemQueuedTooltip', () => {
+	async function openTooltip(trigger: HTMLElement) {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const hover = hoverTooltipTrigger(trigger);
+		await vi.runOnlyPendingTimersAsync();
+		await hover;
+		return getTooltip();
+	}
+
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
 	it('should not throw error when rendered', async () => {
 		expect(() =>
 			renderComponent({
@@ -36,10 +47,8 @@ describe('GlobalExecutionsListItemQueuedTooltip', () => {
 		expect(slotContent).toBeInTheDocument();
 
 		// Hover and verify tooltip content
-		await hoverTooltipTrigger(slotContent);
-		await waitFor(() =>
-			expect(getTooltip()).toHaveTextContent('waiting indefinitely for an incoming webhook'),
-		);
+		const tooltip = await openTooltip(slotContent);
+		expect(tooltip).toHaveTextContent('waiting indefinitely for an incoming webhook');
 	});
 
 	it('should show queued tooltip for self-hosted', async () => {
@@ -58,12 +67,9 @@ describe('GlobalExecutionsListItemQueuedTooltip', () => {
 		expect(slotContent).toBeInTheDocument();
 
 		// Hover and verify tooltip content
-		await hoverTooltipTrigger(slotContent);
-		await waitFor(() => {
-			const tooltip = getTooltip();
-			expect(tooltip).toHaveTextContent('concurrency capacity is available');
-			expect(tooltip).toHaveTextContent('View docs');
-		});
+		const tooltip = await openTooltip(slotContent);
+		expect(tooltip).toHaveTextContent('concurrency capacity is available');
+		expect(tooltip).toHaveTextContent('View docs');
 	});
 
 	it('should show queued tooltip for cloud', async () => {
@@ -83,11 +89,8 @@ describe('GlobalExecutionsListItemQueuedTooltip', () => {
 		expect(slotContent).toBeInTheDocument();
 
 		// Hover and verify tooltip content
-		await hoverTooltipTrigger(slotContent);
-		await waitFor(() => {
-			const tooltip = getTooltip();
-			expect(tooltip).toHaveTextContent('concurrency capacity is available');
-			expect(tooltip).toHaveTextContent('Upgrade now');
-		});
+		const tooltip = await openTooltip(slotContent);
+		expect(tooltip).toHaveTextContent('concurrency capacity is available');
+		expect(tooltip).toHaveTextContent('Upgrade now');
 	});
 });

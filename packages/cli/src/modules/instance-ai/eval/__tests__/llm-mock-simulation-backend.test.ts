@@ -127,6 +127,49 @@ describe('LlmMockSimulationBackend', () => {
 		});
 	});
 
+	it('restores a saved world on another main with its scenario, without a new seed', async () => {
+		const onA = setup().backend;
+		const world = await onA.openWorld({
+			ownerId: 'user-1',
+			testChatId: 'chat-1',
+			agent,
+			firstMessage: 'Post the release note',
+		});
+		const saved: unknown = JSON.parse((await onA.saveWorld(world.worldId))!);
+		const { backend: onB } = setup();
+		vi.clearAllMocks();
+
+		const restored = await onB.restoreWorld(world.worldId, saved, {
+			ownerId: 'user-1',
+			testChatId: 'chat-1',
+			agent,
+			firstMessage: 'List the channels',
+		});
+
+		expect(restored.worldId).toBe(world.worldId);
+		expect(generateAgentScenarioSeed).not.toHaveBeenCalled();
+		expect(createLlmMockHandler).toHaveBeenCalledWith({
+			scenarioHints: 'Post the release note',
+			globalContext: seed.globalContext,
+			nodeHints: seed.toolHints,
+		});
+		await expect(onB.saveWorld(world.worldId)).resolves.toBe(JSON.stringify(saved));
+		await onB.closeWorld(world.worldId);
+		await expect(onB.saveWorld(world.worldId)).resolves.toBeUndefined();
+		await expect(
+			onB.restoreWorld(
+				'llm-mock-2',
+				{ seed: {} },
+				{
+					ownerId: 'user-1',
+					testChatId: 'chat-1',
+					agent,
+					firstMessage: '',
+				},
+			),
+		).rejects.toThrow('format');
+	});
+
 	it('says unavailable when the mock failed to generate a reply, so the call is blocked', async () => {
 		const { backend, httpMock } = setup();
 		httpMock.mockResolvedValue({

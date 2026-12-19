@@ -1,6 +1,6 @@
 {
   "name": "@n8n/n8n-nodes-langchain",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "description": "",
   "main": "index.js",
   "exports": {
@@ -38,8 +38,8 @@
     "dev": "pnpm run watch",
     "typecheck": "tsc --noEmit",
     "copy-nodes-json": "node ../../nodes-base/scripts/copy-nodes-json.js .",
-    "build": "tsc --build tsconfig.build.json && pnpm copy-nodes-json && tsc-alias -p tsconfig.build.json && pnpm n8n-copy-static-files && pnpm n8n-generate-metadata && pnpm n8n-generate-node-defs",
-    "build:unchecked": "tsc --build tsconfig.build.json --noCheck && pnpm copy-nodes-json && tsc-alias -p tsconfig.build.json && pnpm n8n-copy-static-files && pnpm n8n-generate-metadata && pnpm n8n-generate-node-defs",
+    "build": "tsc --build tsconfig.build.json && pnpm copy-nodes-json && tsc-alias -p tsconfig.build.json && n8n-copy-static-files && n8n-generate-metadata && n8n-generate-node-defs",
+    "build:unchecked": "tsc --build tsconfig.build.json --noCheck && pnpm copy-nodes-json && tsc-alias -p tsconfig.build.json && n8n-copy-static-files && n8n-generate-metadata && n8n-generate-node-defs",
     "format": "biome format --write .",
     "format:check": "biome ci .",
     "lint": "eslint nodes credentials utils --quiet",
@@ -207,6 +207,7 @@
   "devDependencies": {
     "@n8n/eslint-config": "workspace:*",
     "@n8n/eslint-plugin-community-nodes": "workspace:*",
+    "@n8n/tournament": "workspace:*",
     "@n8n/vitest-config": "workspace:*",
     "@types/basic-auth": "catalog:",
     "@types/express": "catalog:",

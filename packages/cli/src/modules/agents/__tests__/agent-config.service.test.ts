@@ -13,6 +13,7 @@ import {
 import { mockLogger } from '@n8n/backend-test-utils';
 import {
 	GLOBAL_MEMBER_ROLE,
+	type CredentialsRepository,
 	type User,
 	type WorkflowRepository,
 	type TransactionRunner,
@@ -70,6 +71,16 @@ const baseConfig: AgentJsonConfig = {
 	model: 'anthropic/claude-sonnet-5-5',
 	instructions: 'Help users',
 };
+
+/** Its `search_text` tool is a built-in tool name. */
+const textVectorStore = {
+	provider: 'qdrant',
+	name: 'text',
+	credential: '',
+	useWhen: 'Search text',
+	embedding: { model: 'openai/text-embedding-3-small', credential: '' },
+	collectionName: 'text',
+} as const;
 
 const storedCustomTool = {
 	tool_1: { code: 'a', descriptor: { name: 'tool_1', description: 'a', inputSchema: {} } },
@@ -168,6 +179,7 @@ function makeService() {
 				telemetry,
 				mock<InstanceSettings>(),
 				mock<EventService>(),
+				mock<CredentialsRepository>(),
 			),
 			skillVersionTelemetry,
 		),
@@ -270,6 +282,42 @@ describe('AgentConfigService', () => {
 			);
 		});
 
+		it('rejects a legacy workflow ref that resolves to a reserved tool name', async () => {
+			const { configPreparation, credentialsService, workflowRepository } = makeService();
+			const definition: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: { ...baseConfig, tools: [{ type: 'workflow', workflow: 'wf-1' }] },
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(configPreparation, 'validateDefinition').mockResolvedValue(definition);
+			mockAccessibleCredentials(credentialsService, ['model-credential']);
+			workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+				{ id: 'wf-1', name: 'read_file' },
+			] as never);
+
+			await expect(
+				configPreparation.prepareDefinition(agentId, definition, projectId, user),
+			).rejects.toThrow('Tool name is reserved for a built-in tool: read_file');
+		});
+
+		it('keeps saving a definition whose stored config already uses a built-in tool name', async () => {
+			const { configPreparation, credentialsService } = makeService();
+			const config = { ...baseConfig, vectorStores: [textVectorStore] };
+			const definition: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: { ...config, instructions: 'Help users quickly' },
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(configPreparation, 'validateDefinition').mockResolvedValue(definition);
+			mockAccessibleCredentials(credentialsService, ['model-credential']);
+
+			await expect(
+				configPreparation.prepareDefinition(agentId, definition, projectId, user, {}, config),
+			).resolves.toBeDefined();
+		});
+
 		it('rejects an inaccessible explicit node credential before gateway reconciliation', async () => {
 			const { configPreparation, nodeToolAiGatewayService } = makeService();
 			const inaccessibleCredential = {
@@ -358,6 +406,18 @@ describe('AgentConfigService', () => {
 				valid: false,
 				error: 'Node tool configs must not include inputSchema.',
 			});
+		});
+
+		it('accepts built-in tool names, which only a save checks against the stored config', async () => {
+			const { service } = makeService();
+
+			const result = await service.validateConfig({
+				...baseConfig,
+				tools: [{ type: 'custom', id: 'read_file' }],
+				vectorStores: [textVectorStore],
+			});
+
+			expect(result.valid).toBe(true);
 		});
 
 		it('rejects a vector store whose derived tool name collides with a configured tool', async () => {
@@ -1152,7 +1212,7 @@ describe('AgentConfigService', () => {
 				fencedOn(agent),
 			);
 			expect(agent.integrations).toEqual([
-				{ type: 'slack', credentialId: '' },
+				{ type: 'slack', credentialId: 'slack-cred' },
 				{ type: 'n8n_chat', credentialId: '' },
 			]);
 			const saved = agentRepository.saveDraftFenced.mock.calls.at(-1)?.[0];
@@ -1303,12 +1363,74 @@ describe('AgentConfigService', () => {
 
 			expect(credentialsService.getCredentialsAUserCanUseInAWorkflow).toHaveBeenCalledWith(user, {
 				projectId,
-				excludePersonalRoute: true,
 				excludeResolvable: true,
 			});
 			expect(credentialsService.findAllCredentialIdsForProject).not.toHaveBeenCalled();
 			const saved = agentRepository.saveDraftFenced.mock.calls.at(-1)?.[0] as ProjectAgent;
 			expect((saved.schema as AgentJsonConfig).credential).toBe('user-cred');
+		});
+
+		it('rejects a legacy workflow ref that resolves to a reserved tool name', async () => {
+			const { service, agentRepository, workflowRepository } = makeService();
+			agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+			workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+				{ id: 'wf-1', name: 'read_file' },
+			] as never);
+
+			await expect(
+				service.updateConfig(
+					agentId,
+					projectId,
+					{ ...baseConfig, tools: [{ type: 'workflow', workflow: 'wf-1' }] },
+					user,
+					byUser,
+				),
+			).rejects.toThrow(
+				'Invalid agent config: Tool name is reserved for a built-in tool: read_file',
+			);
+			expect(agentRepository.saveDraftFenced).not.toHaveBeenCalled();
+		});
+
+		it('keeps saving an agent that already uses a built-in tool name', async () => {
+			const { service, agentRepository } = makeService();
+			const agent = makeAgent({ schema: { ...baseConfig, vectorStores: [textVectorStore] } });
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+
+			await service.updateConfig(
+				agentId,
+				projectId,
+				{ ...baseConfig, instructions: 'Help users quickly', vectorStores: [textVectorStore] },
+				user,
+				fencedOn(agent),
+			);
+
+			expect(agentRepository.saveDraftFenced).toHaveBeenCalled();
+		});
+
+		it('rejects a new built-in tool name next to one the agent already uses', async () => {
+			const { service, agentRepository, workflowRepository } = makeService();
+			const agent = makeAgent({ schema: { ...baseConfig, vectorStores: [textVectorStore] } });
+			agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			workflowRepository.findManyByAgentToolReferences.mockResolvedValue([
+				{ id: 'wf-1', name: 'Ticket lookup' },
+			] as never);
+
+			await expect(
+				service.updateConfig(
+					agentId,
+					projectId,
+					{
+						...baseConfig,
+						tools: [{ type: 'workflow', workflow: 'wf-1', name: 'read_file' }],
+						vectorStores: [textVectorStore],
+					},
+					user,
+					fencedOn(agent),
+				),
+			).rejects.toThrow(
+				'Invalid agent config: Tool name is reserved for a built-in tool: read_file',
+			);
+			expect(agentRepository.saveDraftFenced).not.toHaveBeenCalled();
 		});
 
 		it('normalizes active legacy workflow refs and handles reactivation', async () => {
@@ -2003,7 +2125,7 @@ describe('AgentConfigService', () => {
 
 				expect(modifiedEvent(telemetry, TELEMETRY_EVENT.AGENTS.USER_MODIFIED_AGENT)).toMatchObject({
 					changed_settings: allChangedSettings,
-					event_version: '2',
+					event_version: '3',
 				});
 			},
 		);
@@ -2079,7 +2201,7 @@ describe('AgentConfigService', () => {
 				agent_id: agentId,
 				project_id: projectId,
 				user_id: user.id,
-				event_version: '2',
+				event_version: '3',
 				model: baseConfig.model,
 			});
 			expect(telemetry.track).not.toHaveBeenCalledWith(
@@ -2196,7 +2318,7 @@ describe('AgentConfigService', () => {
 					agent_id: agentId,
 					project_id: projectId,
 					user_id: user.id,
-					event_version: '2',
+					event_version: '3',
 					changed_parts: ['instructions'],
 					changed_settings: [],
 					has_published_version: false,
@@ -2586,6 +2708,107 @@ describe('AgentConfigService', () => {
 			await expect(
 				configPreparation.prepareDefinition(agentId, definition, projectId, member),
 			).rejects.toThrow('Credential "credential-1" is missing or inaccessible.');
+		});
+
+		it('preserves another editor personal credentials when a co-editor saves unrelated edits', async () => {
+			const stored: AgentJsonConfig = {
+				...baseConfig,
+				credential: 'alice-personal-model',
+				mcpServers: [{ ...server, credential: 'alice-personal-mcp' }],
+				integrations: [{ type: 'slack', credentialId: 'alice-personal-slack' }],
+			};
+			const context = makeService();
+			const { integrations, ...storedSchema } = stored;
+			const agent = makeAgent({ schema: storedSchema, integrations });
+			context.agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			// Co-editor cannot list Alice's personal credentials.
+			context.credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+			context.credentialsFinderService.findCredentialForUser.mockResolvedValue(null);
+
+			const result = await context.service.updateConfig(
+				agentId,
+				projectId,
+				{ ...stored, instructions: 'Edited by co-editor' },
+				member,
+				fencedOn(agent),
+			);
+
+			expect(result.config.credential).toBe('alice-personal-model');
+			expect(result.config.mcpServers?.[0]?.credential).toBe('alice-personal-mcp');
+			expect(result.config.integrations?.[0]?.credentialId).toBe('alice-personal-slack');
+		});
+
+		it('clears another editor personal credential when a co-editor modifies its entry', async () => {
+			const stored = withServer({ ...server, credential: 'alice-personal-mcp' });
+			const context = makeService();
+			const agent = makeAgent({ schema: stored });
+			context.agentRepository.findByIdAndProjectId.mockResolvedValue(agent);
+			context.credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+			context.credentialsFinderService.findCredentialForUser.mockResolvedValue(null);
+
+			const result = await context.service.updateConfig(
+				agentId,
+				projectId,
+				withServer({
+					...server,
+					url: 'https://other.example.test/mcp',
+					credential: 'alice-personal-mcp',
+				}),
+				member,
+				fencedOn(agent),
+			);
+
+			expect(result.config.mcpServers?.[0]?.credential).toBe('');
+		});
+
+		it('preserves unchanged inaccessible personal credentials in prepareDefinition and rejects modified ones', async () => {
+			const stored = withServer({ ...server, credential: 'alice-personal-mcp' });
+			const context = makeService();
+			context.credentialsService.getCredentialsAUserCanUseInAWorkflow.mockResolvedValue([]);
+			context.credentialsFinderService.findCredentialForUser.mockResolvedValue(null);
+
+			const unchangedDef: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: { ...stored, instructions: 'Co-editor change' },
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(context.configPreparation, 'validateDefinition').mockResolvedValueOnce(unchangedDef);
+
+			const prepared = await context.configPreparation.prepareDefinition(
+				agentId,
+				unchangedDef,
+				projectId,
+				member,
+				{},
+				stored,
+			);
+			expect(prepared.definition.config?.mcpServers?.[0]?.credential).toBe('alice-personal-mcp');
+
+			const modifiedDef: CompleteAgentDefinition = {
+				name: baseConfig.name,
+				config: withServer({
+					...server,
+					url: 'https://other.example.test/mcp',
+					credential: 'alice-personal-mcp',
+				}),
+				tools: {},
+				tasks: new Map(),
+			};
+			vi.spyOn(context.configPreparation, 'validateDefinition').mockResolvedValueOnce(modifiedDef);
+
+			await expect(
+				context.configPreparation.prepareDefinition(
+					agentId,
+					modifiedDef,
+					projectId,
+					member,
+					{},
+					stored,
+				),
+			).rejects.toThrow(
+				'Credential "alice-personal-mcp" at mcpServers.0.credential is missing or inaccessible.',
+			);
 		});
 	});
 

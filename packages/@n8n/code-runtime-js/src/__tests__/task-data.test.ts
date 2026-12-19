@@ -35,6 +35,20 @@ describe('createTaskData', () => {
 		});
 	});
 
+	it('evaluates a node parameter that holds an expression', async () => {
+		const data = newTaskData([{ json: { a: 1 } }]);
+		const code = { ...data.node, parameters: { sum: '={{ (() => 1 + 1)() }}' } };
+		const [trigger] = data.workflow.nodes;
+
+		const result = await run('return $parameter.sum', {
+			...data,
+			node: code,
+			workflow: { ...data.workflow, nodes: [trigger, code] },
+		});
+
+		expect(result).toBe(2);
+	});
+
 	it('keeps the index of the items in a chunk', async () => {
 		const data = newTaskData([{ json: { a: 3 } }]);
 

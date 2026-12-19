@@ -3,7 +3,7 @@ import type { ModuleRegistry } from '@n8n/backend-common';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
-import { BadRequestError, ForbiddenError } from '@n8n/errors';
+import { ForbiddenError } from '@n8n/errors';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
@@ -81,37 +81,20 @@ describe('AssistantController', () => {
 			},
 		);
 
-		it('should return the approval mode of the user', async () => {
-			approvalModeService.getPreferences.mockResolvedValue({
-				approvalMode: 'auto',
-				approvalModesAvailable: true,
-			});
+		it('should return the approval mode of the user', () => {
+			approvalModeService.getPreferences.mockReturnValue({ approvalMode: 'auto' });
 
-			await expect(controller.getUserPreferences(req)).resolves.toEqual({
-				approvalMode: 'auto',
-				approvalModesAvailable: true,
-			});
+			expect(controller.getUserPreferences(req)).toEqual({ approvalMode: 'auto' });
 			expect(approvalModeService.getPreferences).toHaveBeenCalledWith(req.user);
 		});
 
 		it('should save the approval mode and return it', async () => {
-			approvalModeService.saveMode.mockResolvedValue({
-				approvalMode: 'manual',
-				approvalModesAvailable: true,
-			});
+			approvalModeService.saveMode.mockResolvedValue({ approvalMode: 'manual' });
 
 			await expect(
 				controller.updateUserPreferences(req, res, { approvalMode: 'manual' }),
-			).resolves.toEqual({ approvalMode: 'manual', approvalModesAvailable: true });
+			).resolves.toEqual({ approvalMode: 'manual' });
 			expect(approvalModeService.saveMode).toHaveBeenCalledWith(req.user, 'manual');
-		});
-
-		it('should reject a save when approval modes are not available', async () => {
-			approvalModeService.saveMode.mockRejectedValue(new BadRequestError('not available'));
-
-			await expect(
-				controller.updateUserPreferences(req, res, { approvalMode: 'auto' }),
-			).rejects.toThrow(BadRequestError);
 		});
 	});
 

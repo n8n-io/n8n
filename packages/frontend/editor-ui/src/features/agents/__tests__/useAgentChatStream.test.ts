@@ -279,6 +279,30 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		vi.restoreAllMocks();
 	});
 
+	it('tracks model input and output check lifecycle events', async () => {
+		let stream: ReturnType<typeof makeControllableSseResponse>;
+		globalThis.fetch = vi.fn(async (_url, init) => {
+			stream = makeControllableSseResponse(
+				[{ type: 'execution-started', executionId: 'execution-1', sessionId: 'thread-1' }],
+				init?.signal ?? null,
+			);
+			return stream.response;
+		}) as typeof fetch;
+		const hook = buildHook();
+
+		const sending = hook.sendMessage('hello');
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('waitingFirstChunk'));
+
+		stream!.emit([{ type: 'model-input-check-start' }]);
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('checkingInput'));
+		stream!.emit([{ type: 'model-input-check-end' }, { type: 'model-output-check-start' }]);
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('checkingOutput'));
+		stream!.emit([{ type: 'model-output-check-end' }]);
+		await vi.waitFor(() => expect(hook.messagingState.value).toBe('waitingFirstChunk'));
+		stream!.close([{ type: 'done', executionId: 'execution-1' }]);
+		await sending;
+	});
+
 	it.each(['chat', 'n8n-chat'] as const)(
 		'shows a stop notice in %s when another surface stops the execution',
 		async (channel) => {
@@ -511,72 +535,76 @@ describe('useAgentChatStream — SDK-aligned event handling', () => {
 		expect(assistantMessages[0].toolCalls?.[0].state).toBe('suspended');
 	});
 
-	it('posts approval resumes to the chat resume endpoint in preview chat mode', async () => {
-		const fetchMock = vi
-			.fn()
-			.mockResolvedValueOnce(
-				makeSseResponse([
-					{
-						type: 'tool-call',
-						toolCallId: 'tc-approval',
-						toolName: 'calculator',
-						input: { input: '2 + 2' },
-					},
-					{
-						type: 'tool-call-suspended',
-						payload: {
+	it.each([
+		['an approval', { approved: true }, { approved: true }],
+		['a saved-login card opened with the login', { decision: 'useSavedLogin' }, { approved: true }],
+		[
+			'a saved-login card opened without the login',
+			{ decision: 'withoutSavedLogin' },
+			{ approved: true },
+		],
+		['a denied saved-login card', { decision: 'deny' }, { approved: false }],
+	])(
+		'posts %s to the chat resume endpoint in preview chat mode',
+		async (_, resumeData, resolved) => {
+			const fetchMock = vi
+				.fn()
+				.mockResolvedValueOnce(
+					makeSseResponse([
+						{
+							type: 'tool-call',
 							toolCallId: 'tc-approval',
-							runId: 'run-approval',
 							toolName: 'calculator',
-							input: {
-								type: 'approval',
+							input: { input: '2 + 2' },
+						},
+						{
+							type: 'tool-call-suspended',
+							payload: {
+								toolCallId: 'tc-approval',
+								runId: 'run-approval',
 								toolName: 'calculator',
-								args: { input: '2 + 2' },
+								input: {
+									type: 'approval',
+									toolName: 'calculator',
+									args: { input: '2 + 2' },
+								},
 							},
 						},
-					},
-					{ type: 'done' },
-				]),
-			)
-			.mockResolvedValueOnce(
-				makeSseResponse([
-					{
-						type: 'tool-result',
-						toolCallId: 'tc-approval',
-						toolName: 'calculator',
-						output: { result: 4 },
-					},
-					{ type: 'done' },
-				]),
-			);
-		globalThis.fetch = fetchMock as unknown as typeof fetch;
+						{ type: 'done' },
+					]),
+				)
+				.mockResolvedValueOnce(
+					makeSseResponse([
+						{
+							type: 'tool-result',
+							toolCallId: 'tc-approval',
+							toolName: 'calculator',
+							output: { result: 4 },
+						},
+						{ type: 'done' },
+					]),
+				);
+			globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-		const hook = buildHook();
-		await hook.sendMessage('calculate 2 + 2');
-		await flushPromises();
-		await nextTick();
+			const hook = buildHook();
+			await hook.sendMessage('calculate 2 + 2');
+			await flushPromises();
+			await nextTick();
 
-		await hook.resume({
-			runId: 'run-approval',
-			toolCallId: 'tc-approval',
-			resumeData: { approved: true },
-		});
+			await hook.resume({ runId: 'run-approval', toolCallId: 'tc-approval', resumeData });
 
-		expect(fetchMock).toHaveBeenNthCalledWith(
-			2,
-			'http://localhost:5678/projects/p1/agents/v2/a1/chat/resume',
-			expect.objectContaining({
-				body: JSON.stringify({
-					runId: 'run-approval',
-					toolCallId: 'tc-approval',
-					resumeData: { approved: true },
+			expect(fetchMock).toHaveBeenNthCalledWith(
+				2,
+				'http://localhost:5678/projects/p1/agents/v2/a1/chat/resume',
+				expect.objectContaining({
+					body: JSON.stringify({ runId: 'run-approval', toolCallId: 'tc-approval', resumeData }),
 				}),
-			}),
-		);
-		const assistant = hook.messages.value[1];
-		expect(assistant.interactive?.resolvedValue).toEqual({ approved: true });
-		expect(assistant.status).toBe('success');
-	});
+			);
+			const assistant = hook.messages.value[1];
+			expect(assistant.interactive?.resolvedValue).toEqual(resolved);
+			expect(assistant.status).toBe('success');
+		},
+	);
 
 	it('cancels an open chat interaction before steering with a new message', async () => {
 		const fetchMock = vi

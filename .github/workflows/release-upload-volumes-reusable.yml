@@ -1,0 +1,45 @@
+name: 'Release: Upload volumes'
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      volume:
+        description: 'Name of the volume without the architecture. It must be unique among the volumes of one release (e.g. assistant).'
+        required: true
+        type: string
+      amd64-artifact:
+        required: true
+        type: string
+      arm64-artifact:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  upload-amd64:
+    name: Attach to release (AMD64)
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/release-upload-volume-reusable.yml
+    with:
+      tag: ${{ inputs.tag }}
+      artifact: ${{ inputs.amd64-artifact }}
+      volume: ${{ inputs.volume }}-amd64
+
+  upload-arm64:
+    name: Attach to release (ARM64)
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/release-upload-volume-reusable.yml
+    with:
+      tag: ${{ inputs.tag }}
+      artifact: ${{ inputs.arm64-artifact }}
+      volume: ${{ inputs.volume }}-arm64

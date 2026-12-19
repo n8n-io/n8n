@@ -14,7 +14,7 @@ describe('HeldLease', () => {
 
 	const fence = {
 		leaseKind: 'test-kind',
-		key: 'a',
+		id: 7,
 		leaseSessionId: 'session-1',
 		fencingToken: 11,
 	};
@@ -22,7 +22,8 @@ describe('HeldLease', () => {
 	const build = (fenceBound: FenceBound, remainingMs: () => number | undefined = () => 10_000) =>
 		new HeldLease({
 			kind: 'test-kind',
-			key: 'a',
+			id: 7,
+			key: { workflowId: 'a' },
 			data: { name: 'x' },
 			fencingToken: 11,
 			leaseSessionId: 'session-1',
@@ -47,7 +48,7 @@ describe('HeldLease', () => {
 	it('exposes the claimed row and no group', () => {
 		expect(lease).toMatchObject({
 			kind: 'test-kind',
-			key: 'a',
+			key: { workflowId: 'a' },
 			data: { name: 'x' },
 			fencingToken: 11,
 			group: undefined,
@@ -93,22 +94,26 @@ describe('HeldLease', () => {
 		expect(leases.markReadyIfStillHeld).not.toHaveBeenCalled();
 	});
 
-	it('rejects ready with the end reason when the lease is aborted while markReadyIfStillHeld is pending', async () => {
-		let resolveMarkReady: (marked: boolean) => void = () => {};
-		leases.markReadyIfStillHeld.mockReturnValue(
-			new Promise<boolean>((resolve) => {
-				resolveMarkReady = resolve;
-			}),
-		);
+	it.each(['shutdown', 'start-timeout'] as const)(
+		'records a committed ready mark without reporting a live lease after %s',
+		async (reason) => {
+			let resolveMarkReady: (marked: boolean) => void = () => {};
+			leases.markReadyIfStillHeld.mockReturnValue(
+				new Promise<boolean>((resolve) => {
+					resolveMarkReady = resolve;
+				}),
+			);
 
-		const result = lease.ready();
-		lease.abort('shutdown');
-		resolveMarkReady(true);
+			const result = lease.ready();
+			lease.abort(reason);
+			resolveMarkReady(true);
 
-		await expect(result).rejects.toMatchObject({ name: 'LeaseEndedError', reason: 'shutdown' });
-		expect(lease.isReady).toBe(false);
-		expect(onReady).not.toHaveBeenCalled();
-	});
+			await expect(result).rejects.toMatchObject({ name: 'LeaseEndedError', reason });
+			expect(lease.getEndReason()).toBe(reason);
+			expect(lease.isReady).toBe(true);
+			expect(onReady).not.toHaveBeenCalled();
+		},
+	);
 
 	it('reports ready once when ready is called twice at the same time', async () => {
 		leases.markReadyIfStillHeld.mockResolvedValue(true);
@@ -159,7 +164,7 @@ describe('HeldLease', () => {
 			const result = lease.isHeld({});
 
 			await expect(result).rejects.toThrow(UnexpectedError);
-			await expect(result).rejects.toThrow(/test-kind.*\ba\b/);
+			await expect(result).rejects.toThrow(/test-kind.*"workflowId":"a"/);
 			expect(leases.limitFencedTransaction).not.toHaveBeenCalled();
 			expect(leases.lockAndCheckStillHeld).not.toHaveBeenCalled();
 		});

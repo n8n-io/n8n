@@ -55,6 +55,7 @@ export const useRBACStore = defineStore(STORES.RBAC, () => {
 		execution: {},
 		executionLimit: {},
 		projectExecutionLimit: {},
+		modelUsage: {},
 		testRun: {},
 		workflowTags: {},
 		role: {},

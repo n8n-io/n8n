@@ -162,6 +162,15 @@ describe('routeApproval', () => {
 		);
 	});
 
+	it.each(['publish', 'unpublish', 'revert'])(
+		'always asks a person to %s a custom MCP server',
+		(action) => {
+			expect(routeApproval({ toolName: 'custom-mcp-servers', args: { action } })).toBe(
+				'always-ask',
+			);
+		},
+	);
+
 	it('always asks before a custom MCP server or one of its tools is removed, and lets the judge decide other changes', () => {
 		expect(
 			routeApproval({ toolName: 'custom-mcp-servers', args: { action: 'delete', serverId: 's1' } }),

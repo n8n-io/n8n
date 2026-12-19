@@ -107,7 +107,7 @@ describe('list-credentials MCP tool', () => {
 			expect(result.structuredContent).toMatchObject({
 				data: [{ id: 'cred-1', description: 'Read-only reporting account' }],
 			});
-			const dataSchema = tool.config.outputSchema!.data as z.ZodArray<z.ZodObject<z.ZodRawShape>>;
+			const dataSchema = tool.config.outputSchema!.data as z.ZodArray<z.ZodObject>;
 			expect(dataSchema.element.shape).toHaveProperty('description');
 			expect(tool.config.description).toContain('read their descriptions');
 			expect(result.content).toEqual([
@@ -210,7 +210,7 @@ describe('list-credentials MCP tool', () => {
 				);
 
 				const parsed = z.object(tool.config.outputSchema!).parse(result.structuredContent);
-				expect(parsed.data[0].description).toBe(expected);
+				expect((parsed.data as Array<{ description?: string }>)[0].description).toBe(expected);
 				expect(result.content).toEqual([
 					{ type: 'text', text: JSON.stringify(result.structuredContent) },
 				]);

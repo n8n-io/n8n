@@ -21,10 +21,7 @@ const approval = AgentApprovalSchema.optional().describe(
 	'Channel actions that need approval before they run. Absent = no approval required',
 );
 
-const createCredIntegrationSchema = <
-	Value extends string,
-	Settings extends z.ZodTypeAny | z.ZodEffects<z.ZodTypeAny>,
->(
+const createCredIntegrationSchema = <Value extends string, Settings extends z.ZodType>(
 	typeName: Value,
 	settingsSchema: Settings,
 ) =>
@@ -35,10 +32,7 @@ const createCredIntegrationSchema = <
 		approval,
 	});
 
-const createDraftCredIntegrationSchema = <
-	Value extends string,
-	Settings extends z.ZodTypeAny | z.ZodEffects<z.ZodTypeAny>,
->(
+const createDraftCredIntegrationSchema = <Value extends string, Settings extends z.ZodType>(
 	typeName: Value,
 	settingsSchema: Settings,
 ) =>
@@ -85,7 +79,7 @@ export const AgentTelegramSettingsSchema = z
 						'Enter a valid Telegram user ID (numbers only) or username (letters, numbers, underscores)',
 					),
 			)
-			.default([])
+			.prefault([])
 			.transform((items) => [...new Set(items)]),
 		sessionIdleTimeoutMinutes,
 	})
@@ -313,7 +307,7 @@ const draftCredentialIntegrations = [
 const n8nChatIntegration = z
 	.object({
 		type: z.literal('n8n_chat'),
-		credentialId: z.literal('').default(''),
+		credentialId: z.literal('').prefault(''),
 	})
 	.strict();
 

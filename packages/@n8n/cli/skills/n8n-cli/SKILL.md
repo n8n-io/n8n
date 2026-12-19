@@ -224,6 +224,8 @@ n8n-cli promotion-environment apply <applyId>
 # apply to it from its project. Create it empty, with the same ID:
 n8n-cli promotion-environment list-missing-projects <applyId>
 n8n-cli promotion-environment create-missing-projects <applyId>   # exits 1 if one fails
+# For a project Apply environment, link the new project before apply-selection:
+n8n-cli promotion-environment add-project <applyId> <projectId>
 ```
 
 GitLab setup. A GitLab provider lists its repositories and branches, so read the
@@ -362,13 +364,25 @@ Key points:
   only.
 - `connect` is optional. The other commands prepare the environment when they
   need it. Do not run `connect` before each command.
-- A project can have one environment for each direction. A direction without a
-  project environment uses the instance environment.
+- A project can have one environment for each direction. A new link needs an
+  environment without a linked project. A direction without a project
+  environment uses the default environment.
+- `add-project` with an Apply environment links the project only when the
+  repository of the environment holds this project and no other project.
 - `add-project` with a Promote environment commits the removal of the project
-  to the base branch of the instance Promote environment, when that repository
+  to the base branch of the default Promote environment, when that repository
   holds the project. The provider credentials need push access to that base
   branch. When the Git host rejects the push, for example on a protected branch,
   the link fails and nothing is saved. Other Git errors are those of a `promote`.
+  Open reviews of the default Promote environment that hold the project stop
+  the link. Another operation on the project environment also stops it.
+- `remove-project` changes nothing in Git. The repository of the project
+  environment keeps its last content. n8n refuses the unlink while project
+  environments are off, and when you cannot update the project. A project that
+  is linked to another environment of that direction stops the unlink. Open
+  reviews of a Promote environment that hold the project stop the unlink and the
+  delete of the environment. Another operation on a Promote environment also
+  stops its unlink (try again later).
 - `apply` and `apply-continue` import nothing on exit code `3` (`source-changed`
   or `preview-changed`) or `4` (`blocked`). Check `$?`, or the `status` field in JSON output, before you
   read `counts`. With `--json`, a `blocked` result lists what is missing under

@@ -1,4 +1,4 @@
-import type { McpServerRequestOutcome } from '@n8n/api-types';
+import type { McpServerRequestOutcome, McpServerUrlTarget } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import {
@@ -14,12 +14,14 @@ import type { RefusalReason } from '@n8n/inbound-auth';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import type { Request, Response } from 'express';
 
-import type { McpServer } from '../database/entities/mcp-server.entity';
+import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import { McpServersConfig } from '../mcp-servers.config';
 import { McpServerConnectionRecorder } from '../services/mcp-server-connection-recorder.service';
 import {
+	MCP_SERVER_PREVIEW_SEGMENT,
 	MCP_SERVERS_PATH,
 	McpServerProtectedResource,
+	type McpServerServed,
 } from '../services/mcp-server-protected-resource.service';
 import {
 	McpServerRequestMetricsService,
@@ -75,10 +77,13 @@ const routeOptions = {
 	ipRateLimit: createIpRateLimit(Container.get(McpServersConfig).rateLimit),
 } as const;
 
+const PREVIEW_PATH = `/:slug/${MCP_SERVER_PREVIEW_SEGMENT}`;
+
 /**
  * The MCP endpoint of each custom server: MCP over streamable HTTP, with no session and no SSE.
  * Each POST carries the token, and n8n builds a new MCP server object for the request, so any
- * main instance can answer.
+ * main instance can answer. `/:slug` serves the published version, and `/:slug/preview` (the
+ * "Test URL" in the UI) serves the draft.
  */
 @RootLevelController(MCP_SERVERS_PATH)
 export class McpServerRuntimeController {
@@ -92,6 +97,15 @@ export class McpServerRuntimeController {
 
 	@Post('/:slug', routeOptions)
 	async handle(req: RuntimeRequest, res: Response) {
+		await this.serve(req, res, 'published');
+	}
+
+	@Post(PREVIEW_PATH, routeOptions)
+	async handlePreview(req: RuntimeRequest, res: Response) {
+		await this.serve(req, res, 'preview');
+	}
+
+	private async serve(req: RuntimeRequest, res: Response, target: McpServerUrlTarget) {
 		const startedAt = Date.now();
 		const method = normalizeMcpMethod(req.body);
 		const recordMetric = (
@@ -109,15 +123,16 @@ export class McpServerRuntimeController {
 		};
 
 		this.setCorsHeaders(res);
-		const lookup = await this.resources.lookupServer(req.params.slug);
+		const lookup = await this.resources.lookupServer(req.params.slug, target);
 		if (lookup.status !== 'found') {
 			recordMetric(lookup.status === 'disabled' ? 'disabled' : 'not_found');
 			res.status(404).end();
 			return;
 		}
 		const { server } = lookup;
+		const served: McpServerServed = { server, target };
 
-		const admitted = await this.runtime.admit(server, req);
+		const admitted = await this.runtime.admit(served, req);
 		if (!admitted.ok) {
 			const status = admitted.reason === 'insufficient_scope' ? 403 : 401;
 			recordMetric(refusalOutcome(admitted.reason), server.id);
@@ -127,7 +142,7 @@ export class McpServerRuntimeController {
 		}
 
 		const caller = this.runtime.callerOf(admitted.context);
-		await this.recordUse(server, caller);
+		await this.recordUse(served, caller);
 
 		try {
 			const { createMcpHandler } = await lazyImport<typeof import('@modelcontextprotocol/server')>(
@@ -140,7 +155,7 @@ export class McpServerRuntimeController {
 			const rpc: RpcSignals = { unknownTool: false };
 			const handler = createMcpHandler(
 				async () =>
-					await this.runtime.createServer(server, caller, {
+					await this.runtime.createServer(served, caller, {
 						onUnknownTool: () => {
 							rpc.unknownTool = true;
 						},
@@ -152,7 +167,7 @@ export class McpServerRuntimeController {
 			);
 			await toNodeHandler(handler)(req, res, req.body);
 			// The same rule as the instance MCP: a request that the server served is a use.
-			if (res.statusCode < 400) this.runtime.recordClientUse(server, req, admitted.context);
+			if (res.statusCode < 400) this.runtime.recordClientUse(served, req, admitted.context);
 			const outcome = responseOutcome(res.statusCode, rpc);
 			recordMetric(outcome, server.id, rpcCodeOf(rpc.errorCode));
 			if (outcome === 'ok') {
@@ -174,6 +189,15 @@ export class McpServerRuntimeController {
 	/** The CORS preflight of a browser-based MCP client. */
 	@Options('/:slug', routeOptions)
 	preflight(_req: RuntimeRequest, res: Response) {
+		this.answerPreflight(res);
+	}
+
+	@Options(PREVIEW_PATH, routeOptions)
+	preflightPreview(_req: RuntimeRequest, res: Response) {
+		this.answerPreflight(res);
+	}
+
+	private answerPreflight(res: Response) {
 		this.setCorsHeaders(res);
 		res.header('Access-Control-Max-Age', '86400');
 		res.status(204).end();
@@ -182,19 +206,29 @@ export class McpServerRuntimeController {
 	/** The endpoint keeps no session, so it has no stream to offer and nothing to end. */
 	@Get('/:slug', routeOptions)
 	async get(req: RuntimeRequest, res: Response) {
-		await this.methodNotAllowed(req, res);
+		await this.methodNotAllowed(req, res, 'published');
+	}
+
+	@Get(PREVIEW_PATH, routeOptions)
+	async getPreview(req: RuntimeRequest, res: Response) {
+		await this.methodNotAllowed(req, res, 'preview');
 	}
 
 	@Delete('/:slug', routeOptions)
 	async delete(req: RuntimeRequest, res: Response) {
-		await this.methodNotAllowed(req, res);
+		await this.methodNotAllowed(req, res, 'published');
+	}
+
+	@Delete(PREVIEW_PATH, routeOptions)
+	async deletePreview(req: RuntimeRequest, res: Response) {
+		await this.methodNotAllowed(req, res, 'preview');
 	}
 
 	/** The connection row only informs the builder. A failed write must not fail the request. */
-	private async recordUse(server: McpServer, caller: McpServerCaller) {
+	private async recordUse({ server, target }: McpServerServed, caller: McpServerCaller) {
 		if (!caller.clientId) return;
 		try {
-			await this.connections.recordUse(server, caller.userId, caller.clientId);
+			await this.connections.recordUse(server, caller.userId, caller.clientId, target);
 		} catch (error) {
 			this.logger.warn('Could not record the use of a custom MCP server', {
 				error: ensureError(error).message,
@@ -202,7 +236,7 @@ export class McpServerRuntimeController {
 		}
 	}
 
-	private async trackInitialize(server: McpServer, caller: McpServerCaller, body: unknown) {
+	private async trackInitialize(server: McpServerRecord, caller: McpServerCaller, body: unknown) {
 		try {
 			await this.runtime.trackInitialize(server, caller, body);
 		} catch (error) {
@@ -217,9 +251,9 @@ export class McpServerRuntimeController {
 	}
 
 	/** An unknown server, or one behind a flag that is off, answers 404 for every method. */
-	private async methodNotAllowed(req: RuntimeRequest, res: Response) {
+	private async methodNotAllowed(req: RuntimeRequest, res: Response, target: McpServerUrlTarget) {
 		this.setCorsHeaders(res);
-		if (!(await this.resources.findServer(req.params.slug))) {
+		if (!(await this.resources.findServer(req.params.slug, target))) {
 			res.status(404).end();
 			return;
 		}

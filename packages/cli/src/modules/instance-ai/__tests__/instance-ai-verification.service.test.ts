@@ -105,6 +105,7 @@ describe('InstanceAiVerificationService', () => {
 
 			expect(settingsService.resolveModelConnectionForVerification).toHaveBeenCalledWith(
 				connection,
+				user,
 			);
 			expect(settingsService.buildModelConfigForConnection).toHaveBeenCalledWith(
 				restored,
@@ -342,6 +343,108 @@ describe('InstanceAiVerificationService', () => {
 				apiKey: 'saved-key',
 				timeout: 60,
 				ephemeral: true,
+			});
+		});
+
+		describe('credentials of a draft check', () => {
+			const draftConnection = { type: 'httpHeaderAuth', data: { value: '__redacted__' } };
+
+			beforeEach(() => {
+				settingsService.resolveN8nSandboxConfig.mockResolvedValue({
+					serviceUrl: 'https://saved.sandbox',
+					apiKey: 'saved-key',
+				});
+				settingsService.resolveDaytonaConfig.mockResolvedValue({
+					apiUrl: 'https://saved.daytona',
+					apiKey: 'saved-daytona-key',
+				});
+				createSandboxMock.mockRejectedValue(new Error('stop'));
+			});
+
+			it('uses no key for an n8n Sandbox draft URL without a connection', async () => {
+				await service.verifySandbox(user, { serviceUrl: 'https://draft.sandbox' });
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({ serviceUrl: 'https://draft.sandbox', apiKey: undefined }),
+				);
+			});
+
+			it('uses the key of the draft connection with a draft URL', async () => {
+				settingsService.resolveSandboxConnectionForVerification.mockResolvedValue({
+					type: 'httpHeaderAuth',
+					data: { value: 'draft-key' },
+				});
+
+				await service.verifySandbox(user, {
+					serviceUrl: 'https://draft.sandbox',
+					connection: draftConnection,
+				});
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({ serviceUrl: 'https://draft.sandbox', apiKey: 'draft-key' }),
+				);
+			});
+
+			it('uses no key for an n8n Sandbox draft connection without a key', async () => {
+				settingsService.resolveSandboxConnectionForVerification.mockResolvedValue({
+					type: 'httpHeaderAuth',
+					data: {},
+				});
+
+				await service.verifySandbox(user, {
+					serviceUrl: 'https://draft.sandbox',
+					connection: draftConnection,
+				});
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({ serviceUrl: 'https://draft.sandbox', apiKey: undefined }),
+				);
+			});
+
+			it('uses no key for a Daytona draft connection without a key', async () => {
+				settingsService.resolveSandboxConnectionForVerification.mockResolvedValue({
+					type: 'daytonaApi',
+					data: { apiUrl: 'https://draft.daytona' },
+				});
+
+				await service.verifySandbox(user, {
+					provider: 'daytona',
+					connection: { type: 'daytonaApi', data: {} },
+				});
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({
+						daytonaApiUrl: 'https://draft.daytona',
+						daytonaApiKey: undefined,
+					}),
+				);
+			});
+
+			it('uses the saved URL and key when the check has no draft', async () => {
+				await service.verifySandbox(user, { provider: 'n8n-sandbox' });
+				await service.verifySandbox(user, { provider: 'daytona' });
+
+				expect(createSandboxMock).toHaveBeenNthCalledWith(
+					1,
+					expect.objectContaining({ serviceUrl: 'https://saved.sandbox', apiKey: 'saved-key' }),
+				);
+				expect(createSandboxMock).toHaveBeenNthCalledWith(
+					2,
+					expect.objectContaining({
+						daytonaApiUrl: 'https://saved.daytona',
+						daytonaApiKey: 'saved-daytona-key',
+					}),
+				);
+			});
+
+			it('uses the environment URL and key when nothing is saved and the check has no draft', async () => {
+				settingsService.resolveN8nSandboxConfig.mockResolvedValue(undefined as never);
+
+				await service.verifySandbox(user, {});
+
+				expect(createSandboxMock).toHaveBeenCalledWith(
+					expect.objectContaining({ serviceUrl: 'https://env.sandbox', apiKey: 'env-sandbox-key' }),
+				);
 			});
 		});
 

@@ -26,7 +26,7 @@ import { agent as testAgent } from 'supertest';
 import { SYSTEM_RESOLVER_ID } from '@/modules/dynamic-credentials.ee/constants';
 import { DynamicCredentialUserEntryStorage } from '@/modules/dynamic-credentials.ee/credential-resolvers/storage/dynamic-credential-user-entry-storage';
 import { N8nResolverSeeder } from '@/modules/dynamic-credentials.ee/services/n8n-resolver-seeder.service';
-import { AccessTokenRepository } from '@/modules/oauth-server/database/repositories/oauth-access-token.repository';
+import { AccessToken } from '@/modules/oauth-server/database/entities/oauth-access-token.entity';
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { SYSTEM_TRUSTED_SOURCE_ID } from '@/modules/inbound-auth-core/constants';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
@@ -273,7 +273,7 @@ describe('form trigger submit-time credential gate', () => {
 
 	test('rejects a submission that presents a revoked access token', async () => {
 		await connectCredential(credentialId, submitter.id);
-		await Container.get(AccessTokenRepository).delete({ token });
+		await Container.get(DataSource).getRepository(AccessToken).delete({ token });
 
 		const response = await submitForm(webhookPath, token);
 
