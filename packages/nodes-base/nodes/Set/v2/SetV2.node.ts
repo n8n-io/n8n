@@ -1,3 +1,4 @@
+import { createEventLoopYielder } from '@n8n/utils/promise/create-event-loop-yielder';
 import type {
 	IDataObject,
 	IExecuteFunctions,
@@ -338,7 +339,10 @@ export class SetV2 implements INodeType {
 			}
 		}
 
+		const yieldToEventLoop = createEventLoopYielder();
 		for (let i = 0; i < items.length; i++) {
+			await yieldToEventLoop();
+
 			const includeOtherFields = this.getNodeParameter('includeOtherFields', i, false) as boolean;
 			const include = this.getNodeParameter('include', i, 'all') as IncludeMods;
 			const options = this.getNodeParameter('options', i, {});
