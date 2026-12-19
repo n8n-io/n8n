@@ -430,10 +430,11 @@ export function convertDataTypes(data: unknown): unknown {
 	return convertValue(data);
 }
 
-const ISO_DATETIME_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+/** An ISO datetime, or a date alone (UTC midnight) as typed for a date-only field */
+const ISO_DATETIME_REGEX = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}|$)/;
 const TIME_REGEX = /^(\d{2}):(\d{2}):(\d{2})$/;
 
-/** ISO datetime → /Date(ms)/; undefined when the value is no ISO datetime */
+/** ISO datetime or date → /Date(ms)/; undefined when the value is neither */
 function isoToSapDate(value: string): string | undefined {
 	if (!ISO_DATETIME_REGEX.test(value)) return undefined;
 	// A datetime string without a timezone designator is parsed by
@@ -456,6 +457,13 @@ export function timeToSapDuration(value: string): string | undefined {
 	const valid =
 		parseInt(match[1], 10) < 24 && parseInt(match[2], 10) < 60 && parseInt(match[3], 10) < 60;
 	return valid ? `PT${match[1]}H${match[2]}M${match[3]}S` : undefined;
+}
+
+/** An Edm.Int64 write value that arrived as a number beyond Number.MAX_SAFE_INTEGER */
+export class UnsafeInt64Error extends Error {
+	constructor(readonly value: number) {
+		super(`Edm.Int64 value ${value} cannot be sent as a number`);
+	}
 }
 
 /** V2 JSON carries these types as strings; SAP Gateway rejects a JSON number for them */
@@ -509,6 +517,11 @@ export function convertToSapV2Typed(
 	}
 	if (typeRef.startsWith('Edm.')) {
 		if (typeof value === 'number') {
+			// JSON.parse already rounded an integer beyond 2^53: sending it would
+			// store another value without any error
+			if (typeRef === 'Edm.Int64' && Number.isInteger(value) && !Number.isSafeInteger(value)) {
+				throw new UnsafeInt64Error(value);
+			}
 			return STRING_NUMBER_EDM_TYPES.has(typeRef) ? (numberToDecimalString(value) ?? value) : value;
 		}
 		if (typeof value !== 'string') return value;

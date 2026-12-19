@@ -22,6 +22,7 @@ import {
 	hasNumericStrings,
 	hasSapDateOrTimeStrings,
 	removeMetadata,
+	UnsafeInt64Error,
 	unwrapNavigationProperties,
 } from './TypeConverter';
 import type { IODataSchema } from './MetadataSchema';
@@ -553,13 +554,9 @@ async function resolveTypeRef(
 	return typeRef ? { schema, typeRef } : null;
 }
 
-function convertWithType(
-	result: unknown,
-	typeRef: string,
-	schema: IODataSchema,
-	target: ITypeTarget,
-): unknown {
-	// Scalar operation results arrive wrapped: V4 { value }, V2 { <Name> }
+function convertWithType(result: unknown, typeRef: string, schema: IODataSchema): unknown {
+	// A scalar operation result still wrapped in V4 { value } beside other
+	// properties; callResultItems unwraps the V2 { <Name> } wrapper before this
 	if (
 		typeRef.startsWith('Edm.') &&
 		result &&
@@ -567,9 +564,7 @@ function convertWithType(
 		!Array.isArray(result)
 	) {
 		const wrapped = { ...(result as Record<string, unknown>) };
-		for (const key of ['value', target.functionName ?? '']) {
-			if (key && key in wrapped) wrapped[key] = convertTyped(wrapped[key], typeRef, schema);
-		}
+		if ('value' in wrapped) wrapped.value = convertTyped(wrapped.value, typeRef, schema);
 		return wrapped;
 	}
 	return convertTyped(result, typeRef, schema);
@@ -604,7 +599,7 @@ export async function applyTypeConversion(
 			}
 		}
 		result = typed
-			? convertWithType(result, typed.typeRef, typed.schema, target as ITypeTarget)
+			? convertWithType(result, typed.typeRef, typed.schema)
 			: convertDataTypes(result);
 	}
 	if (opts.removeMetadata !== false) {
@@ -632,7 +627,16 @@ export async function prepareV2WriteData(
 	const schema = await resolveSchema(context, itemIndex);
 	const typeRef = schema?.entitySets[entitySet];
 	if (schema && typeRef && resolveStructuredType(schema, typeRef)) {
-		return convertToSapV2Typed(data, typeRef, schema) as IDataObject;
+		try {
+			return convertToSapV2Typed(data, typeRef, schema) as IDataObject;
+		} catch (error) {
+			if (!(error instanceof UnsafeInt64Error)) throw error;
+			throw new NodeOperationError(context.getNode(), error.message, {
+				itemIndex,
+				description:
+					'Integers above 9007199254740991 lose digits in JavaScript before they are sent. Pass the value as a string.',
+			});
+		}
 	}
 	context.logger?.debug(`SAP OData: no $metadata type for ${entitySet}, the body is sent as given`);
 	return data;

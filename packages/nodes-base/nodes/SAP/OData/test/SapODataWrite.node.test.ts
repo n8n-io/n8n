@@ -25,7 +25,10 @@ const tokenFetch = () =>
 	replay(recorded('fixtures/s4hana-v4-cost-center-csrf.json'), { 'x-csrf-token': 'Fetch' });
 
 describe('SAP OData node, write operations against recorded S/4HANA answers', () => {
-	afterEach(() => nock.cleanAll());
+	afterEach(() => {
+		expect(nock.pendingMocks()).toEqual([]);
+		nock.cleanAll();
+	});
 
 	describe('Entity -> Create with deep insert (V4)', () => {
 		beforeAll(() => {
@@ -80,11 +83,14 @@ describe('SAP OData node, write operations against recorded S/4HANA answers', ()
 // Function Import operation, the picker values and the ETag option through
 // the engine, which the unit tests set by hand.
 describe('SAP OData node, calls against recorded CAP mock answers', () => {
-	afterEach(() => nock.cleanAll());
+	afterEach(() => {
+		expect(nock.pendingMocks()).toEqual([]);
+		nock.cleanAll();
+	});
 
 	describe('Function Import with a picker value (V4, CAP mock)', () => {
 		beforeAll(() => {
-			replay(recorded('fixtures/cap-v4-zmock-metadata.json'));
+			replay(recorded('fixtures/cap-v4-zmock-metadata.json'), {}, true);
 			replay(recorded('fixtures/cap-v4-zmock-function-import.json'));
 		});
 
@@ -96,7 +102,7 @@ describe('SAP OData node, calls against recorded CAP mock answers', () => {
 
 	describe('Call on Entity with an action and the ETag option (V4, CAP mock)', () => {
 		beforeAll(() => {
-			replay(recorded('fixtures/cap-v4-zmock-metadata.json'));
+			replay(recorded('fixtures/cap-v4-zmock-metadata.json'), {}, true);
 			replay(recorded('fixtures/cap-v4-zmock-csrf.json'), { 'x-csrf-token': 'Fetch' });
 			replay(recorded('fixtures/cap-v4-zmock-bound-action.json'), {
 				'x-csrf-token': 'recorded-csrf-token',

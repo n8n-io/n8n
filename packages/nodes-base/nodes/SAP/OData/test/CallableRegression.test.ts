@@ -408,6 +408,27 @@ describe('callable execution through the node', () => {
 		expect(items).toHaveLength(3);
 		expect(request.mock.calls.filter((c) => c[1] === '/$metadata')).toHaveLength(1);
 	});
+	it.each([
+		['a scalar as { value }, like V4', 3, { value: 3 }],
+		['a complex result as the object itself, like V4', { Total: 3 }, { Total: 3 }],
+	])('unwraps the V2 function name wrapper: %s', async (_case, result, expected) => {
+		request.mockImplementation(async (_method: string, resource: string) =>
+			resource === '/$metadata' ? v2 : { d: { GetCustomerCount: result } },
+		);
+		const [items] = await new SapOData().execute.call(
+			execution('v2', { functionName: 'FunctionImport::GetCustomerCount' }),
+		);
+		expect(items.map((i) => i.json)).toEqual([expected]);
+	});
+	it('keeps a V2 result with more properties than the function name as it is', async () => {
+		request.mockImplementation(async (_method: string, resource: string) =>
+			resource === '/$metadata' ? v2 : { d: { GetCustomerCount: 3, Other: 1 } },
+		);
+		const [items] = await new SapOData().execute.call(
+			execution('v2', { functionName: 'FunctionImport::GetCustomerCount' }),
+		);
+		expect(items.map((i) => i.json)).toEqual([{ GetCustomerCount: 3, Other: 1 }]);
+	});
 	it('uses POST when a V2 import declares no method', async () => {
 		request.mockImplementation(async (_method, resource) =>
 			resource === '/$metadata'

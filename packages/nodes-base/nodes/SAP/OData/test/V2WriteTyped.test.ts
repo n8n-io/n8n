@@ -218,7 +218,7 @@ describe('V2 write conversion by declared type', () => {
 				OpenTime: 'PT09H15M00S',
 				RegisteredAt: `/Date(${MS})/`,
 				ChangedAt: `/Date(${MS})/`,
-				FoundedOn: '2020-02-02',
+				FoundedOn: '/Date(1580601600000)/',
 				CreditLimit: '100.00',
 				Undeclared: '09:15:00',
 				'Notes@odata.type': '09:15:00',
@@ -573,5 +573,26 @@ describe('write conversion helpers', () => {
 		expect(convertToSapV2Typed('09:15:00', 'Edm.String', schema)).toBe('09:15:00');
 		expect(convertToSapV2Typed('09:15:00', 'Edm.Time', schema)).toBe('PT09H15M00S');
 		expect(convertToSapV2Typed('25:00:00', 'Edm.Time', schema)).toBe('25:00:00');
+	});
+});
+
+describe('Edm.Int64 numbers beyond Number.MAX_SAFE_INTEGER', () => {
+	it('stops the item instead of sending a rounded number', async () => {
+		const sap = gateway();
+		await expect(
+			run(context(sap, [{ data: { ID: 'ZZ020', Visits: 2 ** 53 + 2 } }])),
+		).rejects.toThrow('Edm.Int64 value 9007199254740994 cannot be sent as a number');
+		expect(sap.writes()).toEqual([]);
+	});
+
+	it('sends a safe integer as text and a string as given', async () => {
+		const sap = gateway();
+		await run(
+			context(sap, [
+				{ data: { ID: 'ZZ021', Visits: 42 } },
+				{ data: { ID: 'ZZ022', Visits: '9007199254740993' } },
+			]),
+		);
+		expect(sap.writes().map((w) => w.Visits)).toEqual(['42', '9007199254740993']);
 	});
 });

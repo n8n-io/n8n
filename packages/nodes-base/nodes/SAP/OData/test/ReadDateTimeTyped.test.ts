@@ -229,7 +229,7 @@ describe('responses with SAP date or time strings are read by declared type', ()
 				functionName: 'FunctionImport::GetCode',
 			}),
 		);
-		expect(scalar[0]).toEqual({ GetCode: 'PT1H' });
+		expect(scalar[0]).toEqual({ value: 'PT1H' });
 	});
 
 	it('leaves V4 Edm.Duration and Edm.String as delivered', async () => {

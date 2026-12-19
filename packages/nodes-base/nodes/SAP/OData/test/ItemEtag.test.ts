@@ -83,7 +83,7 @@ describe('If-Match on Update and Delete', () => {
 					/does not have the form of an ETag/,
 				);
 			}
-			expect(request).not.toHaveBeenCalledWith('PATCH', expect.anything());
+			expect(request.mock.calls.filter((c) => c[0] === 'PATCH')).toEqual([]);
 		},
 	);
 

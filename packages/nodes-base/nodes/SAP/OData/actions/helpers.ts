@@ -1,3 +1,4 @@
+import { isRecord } from '@n8n/utils/is-record';
 import type { IExecuteFunctions, INodeExecutionData, IDataObject, INode } from 'n8n-workflow';
 import type { ODataValue } from '../helpers/ODataValueFormatter';
 import { formatODataValue } from '../helpers/ODataValueFormatter';
@@ -231,6 +232,19 @@ export async function sapWrite(
 }
 
 /**
+ * A V2 function import answers a scalar or complex result inside its name,
+ * { d: { <Name>: result } }, where V4 gives the result itself. Unwrapped, a
+ * scalar comes out as { value } on both versions.
+ */
+function unwrapV2CallResult(response: unknown, result: unknown, functionName?: string): unknown {
+	if (!functionName || !isRecord(response) || !isRecord(response.d) || !isRecord(result)) {
+		return result;
+	}
+	const keys = Object.keys(result);
+	return keys.length === 1 && keys[0] === functionName ? result[functionName] : result;
+}
+
+/**
  * Output items of a function import, function or action call. An empty
  * answer of a call without result is a success item. A collection gives
  * one item per entry, like Get Many. The messages of the request go on
@@ -250,7 +264,12 @@ export async function callResultItems(
 			itemIndex,
 		);
 	}
-	const converted = await applyTypeConversion(extractResult(response), context, itemIndex, target);
+	const converted = await applyTypeConversion(
+		unwrapV2CallResult(response, extractResult(response), target.functionName),
+		context,
+		itemIndex,
+		target,
+	);
 	const entries = Array.isArray(converted) ? converted : [converted];
 	return withSapMessages(
 		entries.map((entry) => toJsonResult(entry, itemIndex)[0]),
