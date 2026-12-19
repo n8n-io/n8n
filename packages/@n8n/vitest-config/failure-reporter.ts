@@ -2,25 +2,7 @@ import { relative } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import type { Reporter, TestCase } from 'vitest/node';
 
-const repo = 'https://api.github.com/repos/n8n-io/n8n';
 const intake = 'https://devhub.services.n8n.cloud/api/v1/ci/test-failures';
-
-type Job = { id: number; check_run_url: string; head_sha: string };
-
-// Each matrix leg has its own check run. Neither its ID nor GITHUB_JOB is the job ID.
-async function resolveJob(env: NodeJS.ProcessEnv, signal: AbortSignal) {
-	const url = `${repo}/actions/runs/${env.GITHUB_RUN_ID}/attempts/${env.GITHUB_RUN_ATTEMPT}`;
-	const response = await fetch(`${url}/jobs?per_page=100`, { signal, redirect: 'error' });
-	if (!response.ok) return;
-	const { total_count, jobs }: { total_count: number; jobs: Job[] } = await response.json();
-	if (total_count !== jobs.length) return;
-	const matches = jobs.filter(
-		(job) => job.check_run_url === `${repo}/check-runs/${env.VITEST_CHECK_RUN_ID}`,
-	);
-	if (matches.length !== 1 || matches[0].head_sha !== env.GITHUB_SHA) return;
-	const { id } = matches[0];
-	return Number.isSafeInteger(id) && id > 0 ? id : undefined;
-}
 
 async function getToken(url: string, token: string, signal: AbortSignal) {
 	const issuer = new URL(url);
@@ -56,17 +38,12 @@ export function failureReporter(env = process.env): Reporter | undefined {
 		env.GITHUB_REPOSITORY !== 'n8n-io/n8n' ||
 		env.GITHUB_EVENT_NAME !== 'push' ||
 		env.GITHUB_REF !== 'refs/heads/master' ||
-		!env.GITHUB_RUN_ID ||
-		!env.GITHUB_RUN_ATTEMPT ||
-		!env.GITHUB_SHA ||
-		!env.VITEST_CHECK_RUN_ID ||
 		!root ||
 		!url ||
 		!token
 	)
 		return;
 
-	let job: Promise<number | undefined> | undefined;
 	const pending: Array<Promise<void>> = [];
 
 	const send = async (test: TestCase) => {
@@ -89,12 +66,7 @@ export function failureReporter(env = process.env): Reporter | undefined {
 			redact(test.fullName, token) === '[redacted]'
 		)
 			return;
-		const signal = AbortSignal.timeout(4000);
-		job ??= resolveJob(env, signal);
-		const jobId = await job;
-		if (!jobId) return;
 		const body = JSON.stringify({
-			jobId,
 			failedAt,
 			framework: 'vitest',
 			package: env.npm_package_name,
@@ -109,6 +81,7 @@ export function failureReporter(env = process.env): Reporter | undefined {
 			retries: diagnostic?.retryCount ?? 0,
 		});
 		if (Buffer.byteLength(body) > 32 * 1024) return;
+		const signal = AbortSignal.timeout(4000);
 		const bearer = await getToken(url, token, signal);
 		if (!bearer) return;
 		const response = await fetch(intake, {

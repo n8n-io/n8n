@@ -3,8 +3,6 @@ import type { TestCase } from 'vitest/node';
 
 import { failureReporter } from './failure-reporter.js';
 
-const repo = 'https://api.github.com/repos/n8n-io/n8n';
-const job = { id: 42, head_sha: 'commit', check_run_url: `${repo}/check-runs/123` };
 const env = {
 	CI: 'true',
 	GITHUB_ACTIONS: 'true',
@@ -12,10 +10,6 @@ const env = {
 	GITHUB_REPOSITORY: 'n8n-io/n8n',
 	GITHUB_REF: 'refs/heads/master',
 	GITHUB_WORKSPACE: '/repo',
-	GITHUB_SHA: 'commit',
-	GITHUB_RUN_ID: '81',
-	GITHUB_RUN_ATTEMPT: '2',
-	VITEST_CHECK_RUN_ID: '123',
 	ACTIONS_ID_TOKEN_REQUEST_URL: 'https://issuer.test/token?api-version=2',
 	ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'request-token',
 	npm_package_name: 'core',
@@ -47,26 +41,18 @@ async function run(test = failure()) {
 describe('CI failure reports', () => {
 	const request = vi.fn<typeof fetch>();
 	beforeEach(() => {
-		vi.stubGlobal('fetch', request.mockReset());
+		request.mockReset().mockResolvedValueOnce(Response.json({ value: 'id-token' }));
+		vi.stubGlobal('fetch', request);
 	});
 	afterEach(() => {
 		vi.unstubAllGlobals();
 	});
 
-	it('sends only the last error with the job ID for this matrix check and attempt', async () => {
-		request
-			.mockResolvedValueOnce(
-				Response.json({
-					total_count: 2,
-					jobs: [{ ...job, id: 41, check_run_url: `${repo}/check-runs/122` }, job],
-				}),
-			)
-			.mockResolvedValueOnce(Response.json({ value: 'id-token' }))
-			.mockResolvedValueOnce(Response.json({ status: 'queued' }));
+	it('sends the final failure directly to DevHub without job metadata', async () => {
+		request.mockResolvedValueOnce(Response.json({ status: 'queued' }));
 		await run();
-		expect(request).toHaveBeenCalledTimes(3);
-		const [lookup, oidc, report] = request.mock.calls;
-		expect(String(lookup[0])).toBe(`${repo}/actions/runs/81/attempts/2/jobs?per_page=100`);
+		expect(request).toHaveBeenCalledTimes(2);
+		const [oidc, report] = request.mock.calls;
 		expect(String(oidc[0])).toBe(
 			'https://issuer.test/token?api-version=2&audience=devhub-ci-failures',
 		);
@@ -75,7 +61,6 @@ describe('CI failure reports', () => {
 		expect(report[1]?.method).toBe('POST');
 		expect(new Headers(report[1]?.headers).get('authorization')).toBe('Bearer id-token');
 		expect(JSON.parse(String(report[1]?.body))).toEqual({
-			jobId: 42,
 			failedAt: '2026-10-14T10:00:30.013Z',
 			framework: 'vitest',
 			package: 'core',
@@ -89,22 +74,17 @@ describe('CI failure reports', () => {
 	});
 
 	it('removes credentials before sending diagnostic text or frames', async () => {
-		request
-			.mockResolvedValueOnce(Response.json({ total_count: 1, jobs: [job] }))
-			.mockResolvedValueOnce(Response.json({ value: 'id-token' }));
+		request.mockResolvedValueOnce(Response.json({ status: 'queued' }));
 		await run(failure('Authorization: Bearer private', '/repo/token=private'));
-		const payload = JSON.parse(String(request.mock.calls[2][1]?.body));
+		const payload = JSON.parse(String(request.mock.calls[1][1]?.body));
 		expect(payload.error).toBe('[redacted]');
 		expect(payload.frames).toEqual(['[redacted]']);
 	});
 
 	it('keeps the original result on a rejected upload', async () => {
-		request
-			.mockResolvedValueOnce(Response.json({ total_count: 1, jobs: [job] }))
-			.mockResolvedValueOnce(Response.json({ value: 'id-token' }))
-			.mockRejectedValueOnce(new Error('offline'));
+		request.mockRejectedValueOnce(new Error('offline'));
 		await expect(run()).resolves.toBeUndefined();
-		expect(request).toHaveBeenCalledTimes(3);
+		expect(request).toHaveBeenCalledTimes(2);
 	});
 
 	it.each([
@@ -112,20 +92,9 @@ describe('CI failure reports', () => {
 		{ GITHUB_REPOSITORY: 'fork/n8n' },
 		{ GITHUB_REF: 'refs/heads/dev' },
 		{ ACTIONS_ID_TOKEN_REQUEST_TOKEN: '' },
-		{ VITEST_CHECK_RUN_ID: '' },
 		{ CI: '' },
 	])('disables the reporter outside a trusted job: %j', (change) => {
 		expect(failureReporter({ ...env, ...change })).toBeUndefined();
-	});
-
-	it.each([
-		{ total_count: 2, jobs: [job, { ...job, id: 43 }] },
-		{ total_count: 2, jobs: [job] },
-		{ total_count: 1, jobs: [{ ...job, head_sha: 'other' }] },
-	])('does not request credentials for uncertain job identity: %j', async (attempt) => {
-		request.mockResolvedValueOnce(Response.json(attempt));
-		await run();
-		expect(request).toHaveBeenCalledTimes(1);
 	});
 
 	it('makes no requests for a test that passed after a retry', async () => {
