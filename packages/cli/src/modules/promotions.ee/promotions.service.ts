@@ -791,6 +791,7 @@ export class PromotionsService {
 				},
 				{ targetDir: stagingFolder },
 			);
+			await this.credentialSelection.assertUpdatable(actor, exported.credentials ?? []);
 
 			// The export holds only the selection, so the lists are the lists of the selection. The
 			// check reads the commit that the push builds on. Without a remote branch, that is the

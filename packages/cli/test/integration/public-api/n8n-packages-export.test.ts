@@ -10,12 +10,14 @@ import type { User } from '@n8n/db';
 import { ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
+import { jsonParse } from 'n8n-workflow';
 
 import { TarPackageReader } from '@/modules/n8n-packages/io/tar/tar-package-reader';
 import { PackageImportConfig } from '@/modules/n8n-packages/n8n-packages.config';
 import { packageManifestSchema } from '@/modules/n8n-packages/spec/manifest.schema';
 import { createFolder } from '@test-integration/db/folders';
 
+import { saveCredential } from '../shared/db/credentials';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
 import type { SuperAgentTest } from '../shared/types';
 import * as utils from '../shared/utils/';
@@ -36,6 +38,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
 	await testDb.truncate([
+		'SharedCredentials',
+		'CredentialsEntity',
 		'Folder',
 		'WorkflowEntity',
 		'SharedWorkflow',
@@ -271,6 +275,63 @@ describe('POST /n8n-packages/export', () => {
 			]),
 		);
 	});
+
+	test.each([
+		{ role: 'project:viewer' as const, data: undefined },
+		{ role: 'project:editor' as const, data: { value: '={{ "expression value" }}' } },
+	])(
+		'exports credential values to a $role only when it can update the credential',
+		async ({ role, data }) => {
+			const project = await createTeamProject('Export project', owner);
+			const credential = await saveCredential(
+				{
+					name: 'Header key',
+					type: 'httpHeaderAuth',
+					data: { name: 'X-Plain-Header', value: '={{ "expression value" }}' },
+				},
+				{ project, role: 'credential:owner' },
+			);
+			const workflow = await createWorkflow(
+				{
+					name: 'Uses the credential',
+					nodes: [
+						{
+							id: 'node-1',
+							name: 'HTTP Request',
+							type: 'n8n-nodes-base.httpRequest',
+							typeVersion: 4,
+							position: [0, 0],
+							parameters: {},
+							credentials: { httpHeaderAuth: { id: credential.id, name: credential.name } },
+						},
+					],
+				},
+				project,
+			);
+			const member = await createMemberWithApiKey({ scopes: ['workflow:export'] });
+			await linkUserToProject(member, project, role);
+
+			const response = await testServer
+				.publicApiAgentFor(member)
+				.post('/n8n-packages/export')
+				.buffer(true)
+				.parse((res, callback) => {
+					const chunks: Buffer[] = [];
+					res.on('data', (chunk: Buffer) => chunks.push(chunk));
+					res.on('end', () => callback(null, Buffer.concat(chunks)));
+				})
+				.send({ workflowIds: [workflow.id] });
+
+			expect(response.statusCode).toBe(200);
+			const reader = new TarPackageReader(response.body, new PackageImportConfig());
+			const manifest = packageManifestSchema.parse(await reader.readManifest());
+			const [entry] = manifest.credentials ?? [];
+			const file = jsonParse<Record<string, unknown>>(
+				(await reader.readFile(`${entry.target}/credential.json`)).toString(),
+			);
+			expect(file.data).toEqual(data);
+		},
+	);
 
 	// The request DTO is strict, so acceptance proves `includeTags` is a declared field.
 	test('accepts includeTags=false through the request DTO', async () => {

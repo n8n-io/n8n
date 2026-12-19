@@ -5707,6 +5707,39 @@ describe('Promote a project selection — branch effects', () => {
 		expect(after.resources.find(({ type }) => type === 'credential')).toBeUndefined();
 	});
 
+	it('keeps the branch unchanged when Promote cannot update a required credential', async () => {
+		const remote = await createRemote();
+		const environments = await createInstanceEnvironments(remote.bareDir);
+		await service.clone(environments.promote.id, owner);
+		const project = await createTeamProject('Platform', owner);
+		const credential = await saveCredential(
+			{ name: 'Request header', type: 'httpHeaderAuth', data: { name: '={{ "X-Test" }}' } },
+			{ project, role: 'credential:owner' },
+		);
+		const workflow = await createWorkflow(
+			{ name: 'Send request', nodes: [headerAuthNode(credential)], connections: {} },
+			project,
+		);
+		await exportPackageToRemote(remote);
+		const remoteGit = createFixtureGit(remote.bareDir);
+		const headBefore = (await remoteGit.revparse(['main'])).trim();
+
+		const member = await createMember();
+		const role = await createCustomRoleWithScopeSlugs(
+			['promotions:promote', 'project:export', 'workflow:export', 'credential:read'],
+			{ roleType: 'project' },
+		);
+		await linkUserToProject(member, project, role.slug);
+
+		await expect(
+			service.promoteProjectSelection(project.id, member, { workflowIds: [workflow.id] }),
+		).rejects.toMatchObject({
+			httpStatusCode: 403,
+			message: expect.stringContaining('You need permission to update these credentials'),
+		});
+		expect((await remoteGit.revparse(['main'])).trim()).toBe(headBefore);
+	});
+
 	it('promotes a project credential that no workflow uses with the whole instance', async () => {
 		const remote = await createRemote();
 		const environments = await createInstanceEnvironments(remote.bareDir);

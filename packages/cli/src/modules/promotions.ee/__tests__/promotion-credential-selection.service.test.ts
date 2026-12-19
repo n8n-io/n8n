@@ -1,6 +1,7 @@
 import type { CredentialsFinderService } from '@n8n/backend-services';
 import type { CredentialsEntity, SharedCredentialsRepository, User } from '@n8n/db';
 import { BadRequestError, ForbiddenError } from '@n8n/errors';
+import isEqual from 'lodash/isEqual';
 import { mock } from 'vitest-mock-extended';
 
 import { PromotionCredentialSelectionService } from '../promotion-credential-selection.service';
@@ -90,6 +91,29 @@ describe('PromotionCredentialSelectionService', () => {
 			const { service } = setup([credential({ id: 'b' }), credential({ id: 'a' })]);
 
 			await expect(service.findSelectableIds(user, 'project-1')).resolves.toEqual(['a', 'b']);
+		});
+	});
+
+	describe('assertUpdatable', () => {
+		it('names each credential that the user cannot update', async () => {
+			const { service, finder } = setup([]);
+			finder.findCredentialIdsWithScopeForUser.mockImplementation(
+				async (ids, _user, scopes) =>
+					new Set(
+						isEqual(scopes, ['credential:read', 'credential:update'])
+							? ids.filter((id) => id === 'editable')
+							: ids,
+					),
+			);
+
+			await expect(
+				service.assertUpdatable(user, [
+					{ id: 'editable', name: 'Editable key' },
+					{ id: 'read-only', name: 'CRM key' },
+				]),
+			).rejects.toThrow(
+				/^You need permission to update these credentials to promote them: CRM key$/,
+			);
 		});
 	});
 
