@@ -1,7 +1,12 @@
 import { AGENT_CHAT_ERROR_CODES, type AgentSseEvent } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { UserRepository, type OperationContext, type User } from '@n8n/db';
-import { OnShutdown } from '@n8n/decorators';
+import {
+	HIGHEST_SHUTDOWN_PRIORITY,
+	OnPubSubEvent,
+	OnShutdown,
+	type PubSubCommandMap,
+} from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { OperationalError, UnexpectedError, UserError } from '@n8n/errors';
 
@@ -10,6 +15,7 @@ import { userHasScopes } from '@/permissions.ee/check-access';
 
 import { AgentsCredentialProvider } from './adapters/agents-credential-provider';
 import { AgentChatExecutionService } from './agent-chat-execution.service';
+import { isAgentExecutionInterrupted } from './agent-execution-interrupted.error';
 import { AgentExecutionOrchestratorService } from './agent-execution-orchestrator.service';
 import { AgentExecutionService } from './agent-execution.service';
 import { AgentMessageQueueService, type ClaimedAgentMessage } from './agent-message-queue.service';
@@ -59,11 +65,18 @@ export class AgentMessageQueueConsumer {
 		void this.scan();
 	}
 
-	@OnShutdown()
+	/** Stop claiming at once, while running turns drain. See `AgentShutdownDrain`. */
+	@OnShutdown(HIGHEST_SHUTDOWN_PRIORITY)
 	stop(): void {
 		this.stopped = true;
 		clearInterval(this.timer);
 		this.queue.onAvailable = undefined;
+	}
+
+	/** Another process accepted work. Try to claim it here at once, not on the next scan. */
+	@OnPubSubEvent('agent-queue-available', { instanceType: 'main' })
+	handleQueueAvailable({ threadId }: PubSubCommandMap['agent-queue-available']): void {
+		this.kick(threadId);
 	}
 
 	/** Find queued sessions after a missed notification, a restart, or acceptance on another main. */
@@ -220,7 +233,9 @@ export class AgentMessageQueueConsumer {
 				return;
 			}
 
-			sender?.send(toChatErrorEvent(error, 'Chat failed'));
+			// The runtime may throw a plain abort error. The signal holds why this process stopped the turn.
+			const reported = isAgentExecutionInterrupted(signal.reason) ? signal.reason : error;
+			sender?.send(toChatErrorEvent(reported, 'Chat failed'));
 			this.logger.warn('Queued agent message failed', {
 				queueId: item.id,
 				executionId: admission.executionId,

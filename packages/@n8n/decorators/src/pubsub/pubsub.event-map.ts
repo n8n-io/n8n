@@ -222,6 +222,14 @@ export type PubSubCommandMap = {
 		threadId: string;
 	};
 
+	/**
+	 * Tell processes that consume the agent message queue that a thread has new
+	 * work. The periodic scan stays the fallback when this message is lost.
+	 */
+	'agent-queue-available': {
+		threadId: string;
+	};
+
 	/** Ask other mains to drop their simulated world of a test chat that the user reset. */
 	'reset-agent-test-run': {
 		userId: string;

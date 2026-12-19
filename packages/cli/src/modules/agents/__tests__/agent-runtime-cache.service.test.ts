@@ -4,7 +4,6 @@ import type { AgentModelGuardrailConfig, AgentToolGuardrailConfig } from '@n8n/a
 import type { LanguageModel } from 'ai';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
-import type { GlobalConfig } from '@n8n/config';
 import type { ServiceAccount, ServiceAccountRepository, User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 import { OperationalError } from '@n8n/errors';
@@ -44,6 +43,7 @@ function makeAgent(overrides: Partial<ProjectAgent> = {}): ProjectAgent {
 		projectId,
 		identityId: 'agent-account-1',
 		versionId: 'draft-version',
+		runtimeRevision: 0,
 		activeVersionId: null,
 		activeVersion: null,
 		schema: { name: 'Draft', model: 'openai:gpt-4o', instructions: 'Help', tools: [], skills: [] },
@@ -63,10 +63,7 @@ function makeRuntime() {
 	};
 }
 
-function makeService({
-	multiMain = false,
-	sandboxEnabled = false,
-}: { multiMain?: boolean; sandboxEnabled?: boolean } = {}) {
+function makeService({ sandboxEnabled = false }: { sandboxEnabled?: boolean } = {}) {
 	const agentRepository = mock<AgentRepository>();
 	const publisher = mock<Publisher>();
 	const reconstructionService = mock<AgentRuntimeReconstructionService>();
@@ -79,11 +76,12 @@ function makeService({
 		planToolsEnabled: false,
 		backgroundTasksEnabled: false,
 	});
-	const globalConfig = { multiMainSetup: { enabled: multiMain } } as GlobalConfig;
 	const serviceAccountRepository = mock<ServiceAccountRepository>();
 	serviceAccountRepository.findWithRoleById.mockResolvedValue(agentAccount);
 
 	publisher.publishCommand.mockResolvedValue();
+	agentRepository.findRuntimeRevision.mockResolvedValue(0);
+	agentRepository.bumpRuntimeRevision.mockResolvedValue();
 	const collectionTelemetry = mock<AgentCollectionTelemetryService>();
 	collectionTelemetry.countCollections.mockResolvedValue(undefined);
 	const safeTestingFlagGate = mock<SafeTestingFlagGate>();
@@ -92,7 +90,7 @@ function makeService({
 	const service = new AgentRuntimeCacheService(
 		mockLogger(),
 		agentRepository,
-		new AgentChangePublisher(publisher, globalConfig, mockLogger()),
+		new AgentChangePublisher(publisher, mockLogger()),
 		reconstructionService,
 		credentialsService,
 		sandboxRuntimeService,
@@ -1042,9 +1040,7 @@ describe('AgentRuntimeCacheService', () => {
 
 	it('uses publishedById as the personal-route fallback on published runs, including n8n Chat and Public API', async () => {
 		const { service, agentRepository, reconstructionService, credentialsService } = makeService();
-		credentialsService.findAllCredentialIdsForProject.mockResolvedValue([]);
-		credentialsService.findAllGlobalCredentialIds.mockResolvedValue([]);
-		credentialsService.findPersonalRouteCredentials.mockResolvedValue([]);
+		credentialsService.findCredentialAnAgentCanUse.mockResolvedValue(null);
 		agentRepository.findByIdAndProjectId.mockResolvedValue(
 			makeAgent({
 				activeVersion: {
@@ -1061,7 +1057,7 @@ describe('AgentRuntimeCacheService', () => {
 			{ integrationType: 'public_api', attributionUserId: 'caller-2' },
 			{ integrationType: 'slack' },
 		]) {
-			credentialsService.findPersonalRouteCredentials.mockClear();
+			credentialsService.findCredentialAnAgentCanUse.mockClear();
 			await service.getRuntime({
 				agentId,
 				projectId,
@@ -1075,10 +1071,12 @@ describe('AgentRuntimeCacheService', () => {
 			await expect(provider.resolve('cred-personal')).rejects.toThrow(
 				'not found or not accessible',
 			);
-			expect(credentialsService.findPersonalRouteCredentials).toHaveBeenCalledWith(
-				'publisher-1',
+			// No request user: the lookup falls back to the publisher's personal route.
+			expect(credentialsService.findCredentialAnAgentCanUse).toHaveBeenCalledWith(
+				'cred-personal',
 				projectId,
-				['cred-personal'],
+				undefined,
+				'publisher-1',
 			);
 		}
 	});
@@ -1097,10 +1095,8 @@ describe('AgentRuntimeCacheService', () => {
 		).rejects.toThrow(OperationalError);
 	});
 
-	it('clears matching runtimes, closes them, and broadcasts only when multi-main is enabled', async () => {
-		const { service, agentRepository, publisher, reconstructionService } = makeService({
-			multiMain: true,
-		});
+	it('clears matching runtimes, closes them, and broadcasts the change to other processes', async () => {
+		const { service, agentRepository, publisher, reconstructionService } = makeService();
 		const runtime = makeRuntime();
 
 		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
@@ -1111,14 +1107,64 @@ describe('AgentRuntimeCacheService', () => {
 		service.clearRuntimes(agentId);
 
 		expect(runtime.agent.close).toHaveBeenCalled();
-		expect(publisher.publishCommand).toHaveBeenCalledWith({
-			command: 'agent-config-changed',
-			payload: { agentId },
-		});
+		await vi.waitFor(() =>
+			expect(publisher.publishCommand).toHaveBeenCalledWith({
+				command: 'agent-config-changed',
+				payload: { agentId },
+			}),
+		);
+		expect(agentRepository.bumpRuntimeRevision).toHaveBeenCalledWith(agentId);
+	});
+
+	it('still broadcasts when the revision bump fails', async () => {
+		const { service, agentRepository, publisher } = makeService();
+		agentRepository.bumpRuntimeRevision.mockRejectedValue(new Error('db down'));
+
+		service.clearRuntimes(agentId);
+
+		await vi.waitFor(() => expect(publisher.publishCommand).toHaveBeenCalled());
+	});
+
+	it('rebuilds when another process advanced the revision and its message was lost', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		const stale = makeRuntime();
+		const fresh = makeRuntime();
+		agentRepository.findByIdAndProjectId
+			.mockResolvedValueOnce(makeAgent())
+			.mockResolvedValueOnce(makeAgent({ runtimeRevision: 1 }));
+		reconstructionService.reconstructFromAgentEntity
+			.mockResolvedValueOnce(stale)
+			.mockResolvedValueOnce(fresh);
+
+		const first = await service.getRuntime({ agentId, projectId });
+		service.releaseRuntimeLease(first.agent);
+		// No `agent-config-changed` reaches this process. Only the row changed.
+		agentRepository.findRuntimeRevision.mockResolvedValue(1);
+
+		const second = await service.getRuntime({ agentId, projectId });
+		expect(second.agent).toBe(fresh.agent);
+		expect(stale.agent.close).toHaveBeenCalled();
+
+		const third = await service.getRuntime({ agentId, projectId });
+		expect(third).toBe(second);
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(2);
+	});
+
+	it('serves the cached runtime when the revision read fails', async () => {
+		const { service, agentRepository, reconstructionService } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(makeRuntime());
+
+		const first = await service.getRuntime({ agentId, projectId });
+		agentRepository.findRuntimeRevision.mockRejectedValue(new Error('db down'));
+		const second = await service.getRuntime({ agentId, projectId });
+
+		expect(second).toBe(first);
+		expect(reconstructionService.reconstructFromAgentEntity).toHaveBeenCalledTimes(1);
 	});
 
 	it('handles peer cache invalidation without rebroadcasting', () => {
-		const { service, publisher } = makeService({ multiMain: true });
+		const { service, publisher } = makeService();
 
 		service.handleAgentConfigChanged({ agentId });
 

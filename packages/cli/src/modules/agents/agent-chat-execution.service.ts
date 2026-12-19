@@ -2,11 +2,11 @@ import { LockNamespace, LockService } from '@n8n/backend-common';
 import type { SerializableAgentState } from '@n8n/agents';
 import { OnPubSubEvent, type PubSubCommandMap } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import { InstanceSettings } from 'n8n-core';
 
 import { NotFoundError } from '@n8n/errors';
 import { Publisher } from '@n8n/backend-services';
 
+import { AgentClusterService } from './agent-cluster.service';
 import { AgentExecutionLiveness } from './agent-execution-liveness';
 import { AgentExecutionService } from './agent-execution.service';
 import { SESSION_STOPPED_REASON } from './agent-session-stop-reason';
@@ -68,7 +68,7 @@ export class AgentChatExecutionService {
 		private readonly executionService: AgentExecutionService,
 		private readonly checkpointStorage: N8NCheckpointStorage,
 		private readonly publisher: Publisher,
-		private readonly instanceSettings: InstanceSettings,
+		private readonly cluster: AgentClusterService,
 		private readonly executionUpdates: AgentExecutionUpdateBroadcaster,
 		private readonly steering: AgentMessageSteeringService,
 		private readonly backgroundJobService: AgentBackgroundJobService,
@@ -136,10 +136,17 @@ export class AgentChatExecutionService {
 				if (this.cancelLocal(context)) return true;
 
 				const running = execution.status === 'running';
+				// The owner's heartbeat applies the stop if the pub/sub message is lost.
+				if (running && this.cluster.shouldRelayAcrossProcesses()) {
+					await this.executionRepository.requestStop(
+						[context.executionId],
+						context.scope === 'foreground' ? 'foreground' : 'all',
+					);
+				}
 				// Relay full cancellation even after the response ends.
 				// Another main can still be saving a new background job.
 				const relayed =
-					this.instanceSettings.isMultiMain && (running || context.scope !== 'foreground');
+					this.cluster.shouldRelayAcrossProcesses() && (running || context.scope !== 'foreground');
 				if (relayed) await this.relayCancel(context);
 
 				if (!running) return await this.cancelRecordedSuspension(context);
@@ -236,6 +243,22 @@ export class AgentChatExecutionService {
 			chatSurfaceMemoryResourceId(context.surface, context.userId),
 		);
 
+		return true;
+	}
+
+	/**
+	 * Abort a local turn by id, for a durable stop request found by the
+	 * heartbeat. The requester already checked access and cancelled the
+	 * background jobs of an `all` stop.
+	 */
+	abortLocalExecution(executionId: string, scope: 'foreground' | 'all'): boolean {
+		const execution = this.executions.get(executionId);
+		if (!execution) return false;
+		execution.controller.abort(
+			scope === 'foreground'
+				? new DOMException('Response stopped', 'AbortError')
+				: PARENT_TASK_CANCELLED_REASON,
+		);
 		return true;
 	}
 

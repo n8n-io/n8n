@@ -43,6 +43,7 @@ import type { AgentUsageTelemetryService } from '@/modules/agents/agent-usage-te
 import type { AgentExecutionMetrics } from '@/modules/agents/agent-execution-metrics';
 import type { AgentGoalBasedTelemetryService } from '@/modules/agents/agent-goal-based-telemetry.service';
 import type { Publisher } from '@n8n/backend-services';
+import { testCluster } from '@/modules/agents/__tests__/test-utils/cluster';
 import type { ExternalHooks } from '@/external-hooks';
 import { AgentAttentionFlagRepository } from '@/modules/agents/repositories/agent-attention-flag.repository';
 import { AgentBackgroundJob } from '@/modules/agents/entities/agent-background-job.entity';
@@ -261,6 +262,7 @@ describe('AgentExecutionRepository', () => {
 			mock<AgentGoalBasedTelemetryService>(),
 			mock<AgentTraceCollectionService>(),
 			mock<EventService>(),
+			testCluster(),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(
@@ -306,6 +308,9 @@ describe('AgentExecutionRepository', () => {
 			settingsService,
 			systemAgents,
 			mock<AgentGoalBasedTelemetryService>(),
+			testCluster(),
+			mock<Publisher>(),
+			mockLogger(),
 		);
 		const chatExecutionService = mock<AgentChatExecutionService>();
 		chatExecutionService.withTurnLock.mockImplementation(
@@ -1568,6 +1573,7 @@ describe('AgentExecutionRepository', () => {
 				projectId,
 				agentId,
 				toolAccessCheckedAt: Date.now(),
+				runtimeRevision: 0,
 				telemetryConfiguration: {
 					model: 'mock',
 					channels: [],
@@ -1697,7 +1703,8 @@ describe('AgentExecutionRepository', () => {
 			executionService,
 			mock<AgentBackgroundJobService>(),
 			mock<AgentWakeService>(),
-			Container.get(AgentExecutionLiveness),
+			new AgentExecutionLiveness(testCluster()),
+			testCluster(),
 		);
 		await sweeper.sweep();
 		const recovered = await repository.findOneByOrFail({ id: executionId });
@@ -2408,9 +2415,11 @@ describe('AgentExecutionRepository', () => {
 			const cutoff = new Date(Date.now() - 120_000);
 			await repository.update(executionId, { updatedAt: new Date(cutoff.getTime() - 1) });
 			const abandoned = await repository.findOneByOrFail({ id: executionId });
-			expect(await remote.executionService.finalizeInterruptedExecution(abandoned, cutoff)).toBe(
-				true,
-			);
+			expect(
+				await remote.executionService.finalizeInterruptedExecution(abandoned, {
+					staleBefore: cutoff,
+				}),
+			).toBe(true);
 			const next = await claim(remote, threadId);
 			expect(next.item.id).toBe(b.id);
 			expect(
@@ -2538,7 +2547,7 @@ describe('AgentExecutionRepository', () => {
 					await repository.update(executionId, { updatedAt: new Date(cutoff.getTime() - 1) });
 					await remote.executionService.finalizeInterruptedExecution(
 						await repository.findOneByOrFail({ id: executionId }),
-						cutoff,
+						{ staleBefore: cutoff },
 					);
 				} else if (reason === 'stop') {
 					await finish(local, active, 'cancelled');
@@ -3471,10 +3480,14 @@ describe('AgentExecutionRepository', () => {
 				updatedAt: new Date(cutoff.getTime() - 1),
 			});
 			const stale = await repository.findOneByOrFail({ id: active.admission.executionId });
-			await repository.touchRunning(stale.id);
-			expect(await local.executionService.finalizeInterruptedExecution(stale, cutoff)).toBe(false);
+			await repository.touchRunning(stale.id, null);
+			expect(
+				await local.executionService.finalizeInterruptedExecution(stale, { staleBefore: cutoff }),
+			).toBe(false);
 			await repository.update(stale.id, { updatedAt: new Date(cutoff.getTime() - 1) });
-			expect(await local.executionService.finalizeInterruptedExecution(stale, cutoff)).toBe(true);
+			expect(
+				await local.executionService.finalizeInterruptedExecution(stale, { staleBefore: cutoff }),
+			).toBe(true);
 			const next = await claim(local, threadId);
 			expect(next.payload.message).toBe('next');
 			await expect(finish(remote, active)).rejects.toThrow('no longer running');
@@ -3538,9 +3551,11 @@ describe('AgentExecutionRepository', () => {
 						updatedAt: new Date(cutoff.getTime() - 1),
 					});
 					const stale = await repository.findOneByOrFail({ id: active.admission.executionId });
-					expect(await remote.executionService.finalizeInterruptedExecution(stale, cutoff)).toBe(
-						true,
-					);
+					expect(
+						await remote.executionService.finalizeInterruptedExecution(stale, {
+							staleBefore: cutoff,
+						}),
+					).toBe(true);
 				}
 				expect(await remote.queue.claimNext(threadId, async () => true)).toBeNull();
 				expect(await remote.queueRepository.findDeliveryState(active.item.id)).not.toBeNull();
@@ -4935,6 +4950,78 @@ describe('AgentExecutionRepository', () => {
 			expect(firstPage.threads.map(({ id }) => id)).toEqual([newest.id]);
 			expect(secondPage.threads.map(({ id }) => id)).toEqual([oldest.id]);
 			expect(secondPage.nextCursor).toBeNull();
+		});
+	});
+
+	describe('execution owner and durable stop', () => {
+		const staleAt = new Date('2026-01-01T00:00:00.000Z');
+		const runningRow = async (ownerKey: string | null) => {
+			const thread = await createThread();
+			const execution = await createExecution({ threadId: thread.id, status: 'running', ownerKey });
+			await repository.update(execution.id, { updatedAt: staleAt });
+			return execution.id;
+		};
+
+		it('lets only the owner, or any process for a legacy row, heartbeat a turn', async () => {
+			const owned = await runningRow('instance-a');
+			expect(await repository.touchRunning(owned, 'instance-b')).toEqual({ owned: false });
+			expect(await repository.touchRunning(owned, 'instance-a')).toEqual({
+				owned: true,
+				stopRequest: null,
+			});
+			const legacy = await runningRow(null);
+			expect(await repository.touchRunning(legacy, 'instance-b')).toMatchObject({ owned: true });
+		});
+
+		it('records a stop without refreshing liveness and keeps a wider request', async () => {
+			const executionId = await runningRow('instance-a');
+			await repository.requestStop([executionId], 'all');
+			await repository.requestStop([executionId], 'foreground');
+			const row = await repository.findOneByOrFail({ id: executionId });
+			expect(row.stopRequest).toBe('all');
+			expect(row.updatedAt.getTime()).toBe(staleAt.getTime());
+			expect(await repository.touchRunning(executionId, 'instance-a')).toEqual({
+				owned: true,
+				stopRequest: 'all',
+			});
+		});
+
+		it('lets only the owner, or any process for a legacy row, write the outcome', async () => {
+			const outcome = {
+				status: 'interrupted' as const,
+				stoppedAt: new Date(),
+				duration: 0,
+				timeline: null,
+				storedAt: 'db' as const,
+				error: null,
+				failureSummary: null,
+			};
+			const owned = await runningRow('instance-a');
+			expect(await repository.updateIfRunning(owned, outcome, { ownerKey: 'instance-b' })).toBe(
+				false,
+			);
+			expect(await repository.updateIfRunning(owned, outcome, { ownerKey: 'instance-a' })).toBe(
+				true,
+			);
+			const legacy = await runningRow(null);
+			expect(await repository.updateIfRunning(legacy, outcome, { ownerKey: 'instance-b' })).toBe(
+				true,
+			);
+		});
+
+		it('finds only the running rows among the given ids', async () => {
+			const running = await runningRow('instance-a');
+			const thread = await createThread();
+			const done = await createExecution({ threadId: thread.id, status: 'success' });
+			const rows = await repository.findRunningByIds([running, done.id]);
+			expect(rows.map(({ id }) => id)).toEqual([running]);
+		});
+
+		it('ignores a stop for a turn that already ended', async () => {
+			const thread = await createThread();
+			const done = await createExecution({ threadId: thread.id, status: 'success' });
+			await repository.requestStop([done.id], 'session');
+			expect((await repository.findOneByOrFail({ id: done.id })).stopRequest).toBeNull();
 		});
 	});
 

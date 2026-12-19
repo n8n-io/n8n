@@ -255,29 +255,23 @@ export class AgentsCredentialProvider
 		}));
 	}
 
+	/**
+	 * With a request user, the same set as list(): a personal-route credential is
+	 * in it, a project credential this user cannot read is not. Without one, the
+	 * project and global credentials, then the acting user's personal route. A
+	 * project or global credential stays usable after the publisher loses their
+	 * own access to it. Checks only this ID, because every agent turn resolves its
+	 * model credential and the full lists grow with the instance.
+	 */
 	private async findCredentialEntity(
 		credentialId: string,
 	): Promise<Pick<CredentialsEntity, 'id' | 'name' | 'type'> | null> {
-		if (this.user) {
-			// Same set as list(). A personal-route credential is in this set.
-			// A project credential this user cannot read is not.
-			const match = (await this.getUserAccessibleCredentials()).find((c) => c.id === credentialId);
-			return match ? { id: match.id, name: match.name, type: match.type } : null;
-		}
-
-		const projectMatch = (await this.getAllProjectAndGlobalCredentials()).find(
-			(c) => c.id === credentialId,
-		);
-		// A project or global credential stays usable after the publisher loses
-		// their own access to it. Do not replace this set with the user's set.
-		if (projectMatch) return projectMatch;
-		if (!this.actingUserId) return null;
-		const [personal] = await this.credentialsService.findPersonalRouteCredentials(
-			this.actingUserId,
+		return await this.credentialsService.findCredentialAnAgentCanUse(
+			credentialId,
 			this.projectId,
-			[credentialId],
+			this.user,
+			this.actingUserId,
 		);
-		return personal ?? null;
 	}
 
 	private async getUserAccessibleCredentials() {
