@@ -143,4 +143,24 @@ it('runs published and draft versions separately and reads the recorded session 
 	await expect(
 		catalog.execute(member, 'call_agent', { ...params, mode: 'draft_live', message: 'Preview' }),
 	).resolves.toMatchObject({ status: 'completed', response: 'Draft answer' });
+	const published = { name: 'list_agent_sessions', input: params };
+	await expect(catalog.execute(member, 'read_operation', published)).resolves.toMatchObject({
+		sessions: [{ sessionId, mode: 'published', status: 'succeeded' }],
+	});
+	await expect(
+		catalog.execute(member, 'destructive_operation', {
+			name: 'delete_agent_session',
+			input: { ...params, sessionId },
+		}),
+	).resolves.toEqual({ deleted: true, sessionId });
+	await expect(catalog.execute(member, 'read_operation', published)).resolves.toEqual({
+		sessions: [],
+		nextCursor: null,
+	});
+	await expect(
+		catalog.execute(member, 'read_operation', {
+			name: 'list_agent_sessions',
+			input: { ...params, version: 'draft' },
+		}),
+	).resolves.toMatchObject({ sessions: [{ mode: 'draft_live' }] });
 });

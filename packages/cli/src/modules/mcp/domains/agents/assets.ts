@@ -8,7 +8,7 @@ import { Container } from '@n8n/di';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { z } from 'zod';
 
-import { agentsModule, enabled, requireAgent } from './access';
+import { agentsModule, enabled, removal, requireAgent } from './access';
 import { operation, OperationError, type Operation } from '../../operation';
 
 import { userHasScopes } from '@/permissions.ee/check-access';
@@ -169,13 +169,12 @@ export function assetActions(): Operation[] {
 			},
 		}),
 		operation({
-			...write,
+			...removal,
 			name: 'delete_agent_task',
 			description: 'Delete a task and remove its reference from the draft.',
-			risk: 'destructive',
 			input: z.strictObject({ agentId: id, taskId: id }),
 			run: async (call, { agentId, taskId }) => {
-				const { services, agent } = await requireAgent(call, agentId, 'agent:update');
+				const { services, agent } = await requireAgent(call, agentId, ...removal.scope.allOf);
 				await Container.get(services.AgentTaskService).delete(agentId, agent.projectId, taskId, {
 					user: call.user,
 					modifiedBy: 'user',
@@ -205,13 +204,12 @@ export function assetActions(): Operation[] {
 			},
 		}),
 		operation({
-			...write,
+			...removal,
 			name: 'detach_agent_skill',
 			description: 'Remove a draft skill reference. Keep the shared skill.',
-			risk: 'destructive',
 			input: z.strictObject({ agentId: id, skillId: id }),
 			run: async (call, { agentId, skillId }) => {
-				const { services, agent } = await requireAgent(call, agentId, 'agent:update');
+				const { services, agent } = await requireAgent(call, agentId, ...removal.scope.allOf);
 				await Container.get(services.AgentSkillsService).deleteSkill(
 					agentId,
 					agent.projectId,

@@ -43,6 +43,7 @@ vi.mock('@/modules/agents', () => ({
 
 type Agent = NonNullable<Awaited<ReturnType<AgentsService['findById']>>>;
 type Thread = NonNullable<Awaited<ReturnType<AgentExecutionService['findAccessibleThreadById']>>>;
+type Session = Awaited<ReturnType<AgentExecutionService['getThreads']>>['threads'][number];
 type Execution = NonNullable<Awaited<ReturnType<AgentExecutionRepository['findExecution']>>>;
 
 describe('Agent actions', () => {
@@ -277,6 +278,102 @@ describe('Agent actions', () => {
 			'caller',
 		);
 		expect(executions.getThreadDetailPage).not.toHaveBeenCalled();
+	});
+
+	it('lists only private draft sessions, without conversation text or tool details', async () => {
+		const updatedAt = new Date('2026-01-02T00:00:00Z');
+		const nextCursor = '2026-01-02T00:00:00.000Z|test';
+		executions.getThreads.mockResolvedValue({
+			threads: ['shared', 'test'].map((id) => ({
+				...mock<Session>({ id, source: 'mcp', status: 'awaiting', firstMessage: 'private' }),
+				updatedAt,
+			})),
+			nextCursor,
+		});
+		executions.findAccessibleThreadById.mockImplementation(async (id) =>
+			mock<Thread>({
+				id,
+				accessScope: id === 'shared' ? 'project' : 'user',
+				ownerId: 'caller',
+				parentThreadId: null,
+				taskId: null,
+				testChat: true,
+			}),
+		);
+		const cursor = '2026-01-03T00:00:00.000Z|newer';
+		await expect(
+			catalog.execute(call, 'read_operation', {
+				name: 'list_agent_sessions',
+				input: { agentId: 'bot', version: 'draft', status: 'awaiting', limit: 2, cursor },
+			}),
+		).resolves.toEqual({
+			sessions: [{ sessionId: 'test', mode: 'draft', status: 'awaiting', updatedAt }],
+			nextCursor,
+		});
+		expect(executions.getThreads).toHaveBeenCalledWith('team', 'bot', 'caller', 2, cursor, {
+			scope: 'mine',
+			origin: 'mcp',
+			status: 'awaiting',
+		});
+	});
+
+	it('omits a session and its cursor when it is no longer accessible', async () => {
+		executions.getThreads.mockResolvedValue({
+			threads: [mock<Session>({ id: 'missing', source: 'public_api' })],
+			nextCursor: '2026-01-02T00:00:00.000Z|missing',
+		});
+		executions.findAccessibleThreadById.mockResolvedValue(null);
+		await expect(
+			catalog.execute(call, 'read_operation', {
+				name: 'list_agent_sessions',
+				input: { agentId: 'bot' },
+			}),
+		).resolves.toEqual({ sessions: [], nextCursor: null });
+	});
+
+	async function deleteSession(source: string) {
+		executions.findAccessibleThreadById.mockResolvedValue(
+			mock<Thread>({
+				id: 'thread',
+				accessScope: 'user',
+				ownerId: 'caller',
+				parentThreadId: null,
+				taskId: null,
+				testChat: false,
+			}),
+		);
+		records.findFirstSourceByThreadIds.mockResolvedValue(new Map([['thread', source]]));
+		const owner: Call = { ...call, scopes: ['agent:update', 'agent:delete'] };
+		return await catalog.execute(owner, 'destructive_operation', {
+			name: 'delete_agent_session',
+			input: { agentId: 'bot', sessionId: 'thread' },
+		});
+	}
+
+	it('offers draft edits but no destructive actions with only the agent update grant', () => {
+		const tools = catalog.tools({ ...call, scopes: ['agent:update'] }).map(({ name }) => name);
+		expect(tools).toContain('write_operation');
+		expect(tools).not.toContain('destructive_operation');
+	});
+
+	it('deletes only the selected session as the caller with agent update and delete access', async () => {
+		executions.deleteThread.mockResolvedValue(true);
+		await expect(deleteSession('public_api')).resolves.toEqual({
+			sessionId: 'thread',
+			deleted: true,
+		});
+		expect(locks.ensureAgentEditable).toHaveBeenCalledWith('bot');
+		expect(executions.deleteThread).toHaveBeenCalledWith('team', 'bot', 'thread', 'caller');
+	});
+
+	it('reports that a session is unavailable if it disappears before deletion', async () => {
+		executions.deleteThread.mockResolvedValue(false);
+		await expect(deleteSession('mcp')).rejects.toThrow('Session not available');
+	});
+
+	it('does not delete a private session from another channel', async () => {
+		await expect(deleteSession('chat')).rejects.toThrow('Session not available');
+		expect(executions.deleteThread).not.toHaveBeenCalled();
 	});
 
 	it('shows only conversation text and review status in session history', async () => {

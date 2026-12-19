@@ -1,8 +1,9 @@
+import { AGENT_SESSION_STATUSES } from '@n8n/api-types';
 import { Container } from '@n8n/di';
 import { scrubSecretsInText } from '@n8n/utils/scrub-secrets';
 import { z } from 'zod';
 
-import { enabled, requireAgent } from './access';
+import { enabled, removal, requireAgent } from './access';
 import { assetActions } from './assets';
 import { operation, OperationError, type Call, type Operation } from '../../operation';
 
@@ -27,7 +28,12 @@ async function credentials(call: Call, { agent, services }: Target) {
 
 // The draft service also accepts private Preview and task threads. Only continue
 // a session from this channel. The run service checks ownership again on admission.
-async function sessionMode(call: Call, { agent, services }: Target, sessionId: string) {
+async function sessionMode(
+	call: Call,
+	{ agent, services }: Target,
+	sessionId: string,
+	source?: string,
+) {
 	const thread = await Container.get(services.AgentExecutionService).findAccessibleThreadById(
 		sessionId,
 		agent.projectId,
@@ -43,10 +49,12 @@ async function sessionMode(call: Call, { agent, services }: Target, sessionId: s
 	) {
 		return;
 	}
-	const sources = await Container.get(services.AgentExecutionRepository).findFirstSourceByThreadIds(
-		[sessionId],
-	);
-	const source = sources.get(sessionId);
+	if (source === undefined) {
+		const sources = await Container.get(
+			services.AgentExecutionRepository,
+		).findFirstSourceByThreadIds([sessionId]);
+		source = sources.get(sessionId);
+	}
 	if (source === services.PUBLIC_API_SOURCE && !thread.testChat) return 'published';
 	if (source === draftSource) return thread.testChat ? 'draft' : 'draft_live';
 	return;
@@ -144,6 +152,47 @@ export function agentActions(): Operation[] {
 			run: callAgent,
 		}),
 		operation({
+			name: 'list_agent_sessions',
+			description:
+				'List your private published sessions by default. Use version draft for both draft and draft_live. Pass nextCursor as cursor for older sessions.',
+			enabled,
+			scope: 'agent:read',
+			risk: 'read',
+			input: z.strictObject({
+				agentId: id,
+				version: z.enum(['published', 'draft']).default('published'),
+				status: z.enum(AGENT_SESSION_STATUSES).optional(),
+				limit: z.int().min(1).max(20).default(10),
+				cursor: z.string().min(1).max(512).optional(),
+			}),
+			run: async (call, { agentId, version, status, limit, cursor }) => {
+				const target = await requireAgent(call, agentId, 'agent:read');
+				const { services, agent } = target;
+				const origin = version === 'published' ? services.PUBLIC_API_SOURCE : draftSource;
+				const { threads, nextCursor } = await Container.get(
+					services.AgentExecutionService,
+				).getThreads(agent.projectId, agentId, call.user.id, limit, cursor, {
+					scope: 'mine',
+					origin,
+					status,
+				});
+				// The list omits accessScope. Check each session before returning its ID.
+				const page = await Promise.all(
+					threads.map(async ({ id: sessionId, source, status, updatedAt }) => {
+						if (source !== origin) return;
+						const mode = await sessionMode(call, target, sessionId, source);
+						if (mode) return { sessionId, mode, status, updatedAt };
+						return;
+					}),
+				);
+				return {
+					sessions: page.filter((item) => item !== undefined),
+					// The cursor contains the last session ID.
+					nextCursor: page.at(-1) ? nextCursor : null,
+				};
+			},
+		}),
+		operation({
 			name: 'get_agent_session',
 			description:
 				'Read your own agent conversation and pending tool reviews. Pass nextCursor as cursor for older turns.',
@@ -200,6 +249,28 @@ export function agentActions(): Operation[] {
 						},
 					),
 				};
+			},
+		}),
+		operation({
+			name: 'delete_agent_session',
+			description:
+				'Delete one of your private sessions and its run history. This cannot be undone. Stop active work first.',
+			...removal,
+			input: z.strictObject({ agentId: id, sessionId: id }),
+			run: async (call, { agentId, sessionId }) => {
+				const target = await requireAgent(call, agentId, ...removal.scope.allOf);
+				const { services, agent } = target;
+				if (!(await sessionMode(call, target, sessionId))) {
+					throw new OperationError('Session not available.');
+				}
+				const deleted = await Container.get(services.AgentExecutionService).deleteThread(
+					agent.projectId,
+					agentId,
+					sessionId,
+					call.user.id,
+				);
+				if (!deleted) throw new OperationError('Session not available.');
+				return { deleted, sessionId };
 			},
 		}),
 		operation({

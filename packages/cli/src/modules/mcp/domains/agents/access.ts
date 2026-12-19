@@ -16,7 +16,14 @@ export async function agentsModule({ ctx }: Call) {
 	return agents;
 }
 
-type Grant = 'agent:execute' | 'agent:read' | 'agent:update';
+type Grant = 'agent:execute' | 'agent:read' | 'agent:update' | 'agent:delete';
+
+// Keep draft editing available to Build keys without granting destructive actions.
+export const removal = {
+	enabled,
+	scope: { allOf: ['agent:update', 'agent:delete'] },
+	risk: 'destructive',
+} as const;
 
 export async function requireAgent(call: Call, agentId: string, ...grants: [Grant, ...Grant[]]) {
 	const services = await agentsModule(call);
