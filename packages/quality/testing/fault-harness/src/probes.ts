@@ -3,6 +3,7 @@ import { poll } from './poll';
 /** Runs one command in a container and returns its trimmed output. */
 type Exec = (command: string[]) => Promise<string>;
 
+export const FINAL_STATUSES: readonly string[] = ['success', 'error', 'crashed', 'canceled'];
 const PENDING_STATUSES = ['', 'new', 'running', 'waiting'];
 
 export interface ExecutionState {
