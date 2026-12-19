@@ -100,7 +100,7 @@ on:
   workflow_dispatch:
     inputs:
       benchmark_arm:
-        description: 'Benchmark cold and warm ARM exports on 8 and 16 vCPUs. Requires rehearsal.'
+        description: 'Benchmark restored and warm ARM exports on 16 then 8 vCPUs. Requires rehearsal.'
         type: boolean
         default: false
       rehearsal:

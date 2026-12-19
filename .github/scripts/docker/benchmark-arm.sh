@@ -15,7 +15,8 @@ snapshot() {
   grep -H '^some' /proc/pressure/{cpu,io,memory} || true
 }
 
-for phase in cold warm; do
+targets=$(docker buildx bake -f docker/docker-bake.hcl release --print | jq -ce '.group.release.targets')
+for phase in restored warm; do
   dest="$RUNNER_TEMP/$phase"
   log="$RUNNER_TEMP/$phase.log"
   snapshot "$phase"
@@ -28,7 +29,7 @@ for phase in cold warm; do
   kill "$monitor" || true
   trap - EXIT
   snapshot "$phase"
-  jq -e 'length == 6 and all(.[]; .["containerimage.digest"] | test("^sha256:[0-9a-f]{64}$"))' "$dest/metadata.json"
+  jq -e --argjson targets "$targets" '. as $meta | ($targets | length == 6) and all($targets[]; ($meta[.]["containerimage.digest"] // "") | test("^sha256:[0-9a-f]{64}$"))' "$dest/metadata.json"
   hits=$(grep -cE '^#[0-9]+ CACHED' "$log" || true)
   echo "ARM $CPUS vCPU $phase: $elapsed ms, $hits cached steps" | tee -a "$GITHUB_STEP_SUMMARY"
 done
