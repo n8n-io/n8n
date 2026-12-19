@@ -73,8 +73,6 @@ function makeClients() {
 	const owner = {
 		ensureThread: vi.fn(async () => {}),
 		restoreThread,
-		setWorkflowsAvailableInMcp: vi.fn(async () => {}),
-		setAgentsAvailableInMcp: vi.fn(async () => {}),
 		createTeamProject: vi.fn(async (name: string) => ({ id: `project-${name}`, name })),
 		addProjectViewer: vi.fn(async () => {}),
 	};
@@ -115,7 +113,7 @@ describe('prepareMcpBuildSeed', () => {
 		expect(clients.owner.ensureThread).not.toHaveBeenCalled();
 	});
 
-	it('restores the seed into the build user project and opens it to MCP', async () => {
+	it('restores the seed into the build user project without a separate MCP grant', async () => {
 		const clients = makeClients();
 		const seed = inlineSeed({
 			workflows: [seedWorkflow('wf-seed-0001', 'Order sync')],
@@ -131,8 +129,6 @@ describe('prepareMcpBuildSeed', () => {
 		expect(workflows).toHaveLength(1);
 		expect(dataTables).toHaveLength(1);
 		expect(prepared?.workflowIds).toEqual([workflows[0].id]);
-		// MCP tools ignore a workflow that is not exposed to MCP.
-		expect(clients.owner.setWorkflowsAvailableInMcp).toHaveBeenCalledWith([workflows[0].id]);
 	});
 
 	it('names the attached workflow in the opening message and puts it first', async () => {
@@ -171,7 +167,7 @@ describe('prepareMcpBuildSeed', () => {
 		).rejects.toThrow(/wf-missing-0001/);
 	});
 
-	it('opens a seeded Agent to MCP and lists it as an artifact of the build', async () => {
+	it('lists the seeded Agent as a build artifact in the member project', async () => {
 		const clients = makeClients();
 		const seed = inlineSeed({
 			agents: [
@@ -192,7 +188,6 @@ describe('prepareMcpBuildSeed', () => {
 		});
 
 		const [restoredAgent] = clients.owner.restoreThread.mock.calls[0][4] as Array<{ id: string }>;
-		expect(clients.owner.setAgentsAvailableInMcp).toHaveBeenCalledWith([restoredAgent.id]);
 		expect(prepared?.agentRefs).toEqual([
 			{ type: 'agent', id: restoredAgent.id, projectId: 'member-project' },
 		]);
