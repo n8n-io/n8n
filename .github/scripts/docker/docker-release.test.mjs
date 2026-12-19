@@ -157,6 +157,13 @@ describe('Protected Docker release', () => {
 	const { jobs } = parse(
 		readFileSync(join(import.meta.dirname, '../../workflows/docker-build-push.yml'), 'utf8'),
 	);
+	it('checks the release attachment on the same commit without publishing it during rehearsal', () => {
+		const job = jobs['rehearse-source-sbom'];
+		assert.equal(job?.uses, './.github/workflows/sbom-validation-callable.yml');
+		assert.equal(job.if, jobs.rehearse.if);
+		assert.equal(job.with.sha, '${{ needs.determine-build-context.outputs.source_sha }}');
+		assert.deepEqual(job.permissions, { contents: 'read' });
+	});
 	it('keeps rehearsal on read-only jobs even when manual push defaults to true', () => {
 		assert.equal(jobs['build-and-push-docker'].if, '${{ !inputs.rehearsal }}');
 		assert.deepEqual(jobs.rehearse.permissions, { contents: 'read' });
