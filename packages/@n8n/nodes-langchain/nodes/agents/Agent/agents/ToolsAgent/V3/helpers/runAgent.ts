@@ -18,6 +18,7 @@ import type {
 	ISupplyDataFunctions,
 } from 'n8n-workflow';
 
+import { getAllTools } from './createAgentSequence';
 import type { ItemContext } from './prepareItemContext';
 import { SYSTEM_MESSAGE } from '../../prompt';
 import type { AgentResult } from '../types';
@@ -67,6 +68,8 @@ export function appendToolAttributions(
  * @param model - The chat model for token counting
  * @param memory - Optional memory for conversation context
  * @param response - Optional engine response with previous tool calls
+ * @param memoryHits - Optional counters for memory reads and writes
+ * @param fallbackModel - Optional fallback chat model
  * @returns AgentResult or engine request with tool calls
  */
 export async function runAgent(
@@ -77,6 +80,7 @@ export async function runAgent(
 	memory: BaseChatMemory | undefined,
 	response?: EngineResponse<RequestResponseMetadata>,
 	memoryHits?: { loads: number; saves: number },
+	fallbackModel?: BaseChatModel | null,
 ): Promise<RunAgentResult> {
 	const { itemIndex, input, steps, tools, options, outputParser } = itemContext;
 	// A structured output must stay parseable, so the attribution is skipped there.
@@ -104,6 +108,10 @@ export async function runAgent(
 
 	// Check if streaming is actually available
 	const isStreamingAvailable = 'isStreaming' in ctx ? ctx.isStreaming?.() : undefined;
+	// Providers like Anthropic and Bedrock reject tool-call history when a model has no bound tools.
+	const hasPrimaryTools = getAllTools(model, tools).length > 0;
+	const hasFallbackTools = fallbackModel ? getAllTools(fallbackModel, tools).length > 0 : true;
+	const memoryOptions = { convertToolCallsToText: !hasPrimaryTools || !hasFallbackTools };
 
 	if (
 		'isStreaming' in ctx &&
@@ -111,7 +119,7 @@ export async function runAgent(
 		isStreamingAvailable &&
 		ctx.getNode().typeVersion >= 2.1
 	) {
-		const chatHistory = await loadMemory(memory, model, options.maxTokensFromMemory);
+		const chatHistory = await loadMemory(memory, model, options.maxTokensFromMemory, memoryOptions);
 		if (memory && memoryHits) {
 			memoryHits.loads++;
 		}
@@ -152,7 +160,7 @@ export async function runAgent(
 		return result;
 	} else {
 		// Handle regular execution
-		const chatHistory = await loadMemory(memory, model, options.maxTokensFromMemory);
+		const chatHistory = await loadMemory(memory, model, options.maxTokensFromMemory, memoryOptions);
 		if (memory && memoryHits) {
 			memoryHits.loads++;
 		}

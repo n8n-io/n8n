@@ -35,7 +35,9 @@ export function createAgentSequence(
 	const allTools = getAllTools(model, tools);
 	const agent = createToolCallingAgent({
 		llm:
-			forceToolCall && model.bindTools ? model.bindTools(allTools, { tool_choice: 'any' }) : model,
+			forceToolCall && allTools.length > 0 && model.bindTools
+				? model.bindTools(allTools, { tool_choice: 'any' })
+				: model,
 		tools: allTools,
 		prompt,
 		streamRunnable: false,
@@ -46,7 +48,7 @@ export function createAgentSequence(
 		const fallbackTools = getAllTools(fallbackModel, tools);
 		fallbackAgent = createToolCallingAgent({
 			llm:
-				forceToolCall && fallbackModel.bindTools
+				forceToolCall && fallbackTools.length > 0 && fallbackModel.bindTools
 					? fallbackModel.bindTools(fallbackTools, { tool_choice: 'any' })
 					: fallbackModel,
 			tools: fallbackTools,
@@ -67,11 +69,9 @@ export function createAgentSequence(
 }
 
 /**
- * Uses provided tools and tried to get tools from model metadata
- * Some chat model nodes can define built-in tools in their metadata
+ * Combines connected tools with any model-native tools declared in model metadata.
  */
-function getAllTools(model: BaseChatModel, tools: Array<DynamicStructuredTool | Tool>) {
-	const modelTools = (model.metadata?.tools as Tool[]) ?? [];
-	const allTools = [...tools, ...modelTools];
-	return allTools;
+export function getAllTools(model: BaseChatModel, tools: Array<DynamicStructuredTool | Tool>) {
+	const modelTools = Array.isArray(model.metadata?.tools) ? (model.metadata.tools as Tool[]) : [];
+	return [...tools, ...modelTools];
 }

@@ -121,7 +121,12 @@ describe('runAgent - chat memory across tool-calling rounds', () => {
 		onRequest: (
 			request: EngineRequest<RequestResponseMetadata>,
 		) => EngineResponse<RequestResponseMetadata> = (request) => engineResponse(request),
-		{ streaming = false } = {},
+		{
+			streaming = false,
+			turnTools = tools,
+			model = mock<BaseChatModel>(),
+			fallbackModel = undefined as BaseChatModel | null | undefined,
+		} = {},
 	) => {
 		const invoke = vi.fn();
 		const stream = vi.fn();
@@ -145,7 +150,7 @@ describe('runAgent - chat memory across tool-calling rounds', () => {
 				itemIndex: 0,
 				input,
 				steps: buildSteps(hitl.processedResponse, 0),
-				tools,
+				tools: turnTools,
 				prompt: mock(),
 				options: { maxIterations: 10, returnIntermediateSteps: false, enableStreaming: streaming },
 				outputParser: undefined,
@@ -154,11 +159,13 @@ describe('runAgent - chat memory across tool-calling rounds', () => {
 				ctx,
 				executor,
 				itemContext,
-				mock<BaseChatModel>(),
+				model,
 				memory,
 				hitl.processedResponse,
+				undefined,
+				fallbackModel,
 			);
-			if (!('actions' in result)) return { result, invoke };
+			if (!('actions' in result)) return { result, invoke, stream };
 			response = onRequest(result);
 		}
 		throw new Error('The agent did not finish the turn');
@@ -268,4 +275,112 @@ describe('runAgent - chat memory across tool-calling rounds', () => {
 			'ai:Deleted',
 		]);
 	});
+
+	it.each([false, true])(
+		'converts earlier tool-call history to plain text when no tools are available (streaming=%s)',
+		async (streaming) => {
+			await runTurn('First', [toolRound(['tool_a', 'call_a']), finalAnswer('First done')]);
+
+			const { invoke, stream } = await runTurn('Second', [finalAnswer('Second done')], undefined, {
+				streaming,
+				turnTools: [],
+			});
+
+			const sentHistory: BaseMessage[] = streaming
+				? stream.mock.calls[0][0].chat_history
+				: invoke.mock.calls[0][0].chat_history;
+			expect(sentHistory.map((m) => m.getType())).toEqual(['human', 'ai']);
+			expect((sentHistory[1] as AIMessage).tool_calls ?? []).toEqual([]);
+			expect(sentHistory[1].content).toBe(
+				'[Tool call: tool_a({})]\n[Tool result (tool_a): [{"result":"Tool A result"}]]\nFirst done',
+			);
+
+			// Memory keeps the structured history so a later turn with tools still gets tool calls.
+			const { invoke: thirdInvoke } = await runTurn('Third', [finalAnswer('Third done')]);
+			expect(describeMessages(thirdInvoke.mock.calls[0][0].chat_history)).toEqual([
+				'human:First',
+				'ai:call_a',
+				'tool:call_a',
+				'ai:First done',
+				'human:Second',
+				'ai:Second done',
+			]);
+		},
+	);
+
+	it.each([
+		{
+			label: 'primary model has native tools and no fallback',
+			streaming: false,
+			primaryNativeTools: [{ type: 'web_search' }],
+			fallbackNativeTools: undefined as unknown[] | undefined,
+			expectConverted: false,
+		},
+		{
+			label: 'primary model has native tools (streaming)',
+			streaming: true,
+			primaryNativeTools: [{ type: 'web_search' }],
+			fallbackNativeTools: undefined as unknown[] | undefined,
+			expectConverted: false,
+		},
+		{
+			label: 'both primary and fallback models have native tools',
+			streaming: false,
+			primaryNativeTools: [{ type: 'web_search' }],
+			fallbackNativeTools: [{ type: 'web_search' }],
+			expectConverted: false,
+		},
+		{
+			label: 'primary has native tools but fallback has none',
+			streaming: false,
+			primaryNativeTools: [{ type: 'web_search' }],
+			fallbackNativeTools: [],
+			expectConverted: true,
+		},
+		{
+			label: 'primary has no native tools but fallback has native tools',
+			streaming: false,
+			primaryNativeTools: [],
+			fallbackNativeTools: [{ type: 'web_search' }],
+			expectConverted: true,
+		},
+	])(
+		'handles earlier tool-call history based on effective bound tools when $label',
+		async ({ streaming, primaryNativeTools, fallbackNativeTools, expectConverted }) => {
+			await runTurn('First', [toolRound(['tool_a', 'call_a']), finalAnswer('First done')]);
+
+			const primaryModel = mock<BaseChatModel>({
+				metadata: { tools: primaryNativeTools },
+			});
+			const fallbackModel =
+				fallbackNativeTools !== undefined
+					? mock<BaseChatModel>({ metadata: { tools: fallbackNativeTools } })
+					: undefined;
+
+			const { invoke, stream } = await runTurn('Second', [finalAnswer('Second done')], undefined, {
+				streaming,
+				turnTools: [],
+				model: primaryModel,
+				fallbackModel,
+			});
+
+			const sentHistory: BaseMessage[] = streaming
+				? stream.mock.calls[0][0].chat_history
+				: invoke.mock.calls[0][0].chat_history;
+			if (expectConverted) {
+				expect(sentHistory.map((m) => m.getType())).toEqual(['human', 'ai']);
+				expect((sentHistory[1] as AIMessage).tool_calls ?? []).toEqual([]);
+				expect(sentHistory[1].content).toBe(
+					'[Tool call: tool_a({})]\n[Tool result (tool_a): [{"result":"Tool A result"}]]\nFirst done',
+				);
+			} else {
+				expect(describeMessages(sentHistory)).toEqual([
+					'human:First',
+					'ai:call_a',
+					'tool:call_a',
+					'ai:First done',
+				]);
+			}
+		},
+	);
 });
