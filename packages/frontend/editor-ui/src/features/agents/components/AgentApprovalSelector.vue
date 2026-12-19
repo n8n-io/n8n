@@ -8,8 +8,7 @@
  * server, a channel takes them from the integration catalog.
  */
 import { computed, ref, watch } from 'vue';
-import { N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nCombobox, N8nSelect2, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import type { AgentApproval } from '@n8n/api-types';
 
@@ -111,6 +110,10 @@ function toApprovalMode(value: unknown): ApprovalMode {
 	return value === 'global' || value === 'selected' ? value : 'disabled';
 }
 
+function hasSameEntries(left: readonly string[], right: readonly string[]): boolean {
+	return left.length === right.length && left.every((entry, index) => entry === right[index]);
+}
+
 function emitApproval() {
 	if (approvalMode.value === 'global') {
 		emit('update:modelValue', { mode: 'global' });
@@ -125,14 +128,23 @@ function emitApproval() {
 	emit('update:modelValue', undefined);
 }
 
-function handleModeUpdate(value: unknown) {
+function handleModeUpdate(value: string | number | undefined) {
 	approvalMode.value = toApprovalMode(value);
 	emitApproval();
 	emit('update:mode', approvalMode.value);
 }
 
-function handleSelectedUpdate(value: unknown) {
-	selectedEntries.value = toStringArray(value);
+function handleSelectedUpdate(value: string | string[] | undefined) {
+	// A typed tag is not a tool. Keep a name the caller offers, or one that is
+	// already selected while the option list is still empty. A typed comma can
+	// repeat the displayed list plus that tag. When the list does not change,
+	// keep the mode and do not emit.
+	const offered = new Set(props.options.map((option) => option.value));
+	const kept = new Set(selectedEntries.value);
+	const nextEntries = toStringArray(value).filter((entry) => offered.has(entry) || kept.has(entry));
+	if (hasSameEntries(nextEntries, displayedEntries.value)) return;
+
+	selectedEntries.value = nextEntries;
 	if (props.selectionOnly) approvalMode.value = 'selected';
 	emitApproval();
 }
@@ -148,30 +160,25 @@ function handleSelectedUpdate(value: unknown) {
 		</div>
 
 		<div v-if="!props.selectionOnly" :class="$style.controls">
-			<N8nSelect
-				:model-value="approvalMode"
-				:disabled="props.disabled"
-				size="small"
-				:data-test-id="`${props.testIdPrefix}-mode`"
-				:class="$style.modeSelect"
-				@update:model-value="handleModeUpdate"
-			>
-				<N8nOption
-					v-for="option in modeOptions"
-					:key="option.value"
-					:value="option.value"
-					:label="option.label"
+			<div :class="$style.modeSelect">
+				<N8nSelect2
+					:model-value="approvalMode"
+					:items="modeOptions"
+					:disabled="props.disabled"
+					size="small"
+					:data-test-id="`${props.testIdPrefix}-mode`"
+					@update:model-value="handleModeUpdate"
 				/>
-			</N8nSelect>
+			</div>
 			<slot name="controls" :mode="approvalMode" />
 		</div>
 
-		<N8nSelect
+		<N8nCombobox
 			v-if="props.selectionOnly || approvalMode === 'selected'"
 			:id="`${props.testIdPrefix}-tools`"
 			:model-value="displayedEntries"
+			:items="props.options"
 			multiple
-			filterable
 			:disabled="props.disabled"
 			:size="props.selectionOnly ? 'medium' : 'small'"
 			:teleported="!props.selectionOnly"
@@ -180,14 +187,7 @@ function handleSelectedUpdate(value: unknown) {
 			:placeholder="props.placeholder"
 			:data-test-id="`${props.testIdPrefix}-tools`"
 			@update:model-value="handleSelectedUpdate"
-		>
-			<N8nOption
-				v-for="option in props.options"
-				:key="option.value"
-				:value="option.value"
-				:label="option.label"
-			/>
-		</N8nSelect>
+		/>
 
 		<N8nText v-if="props.error && approvalMode === 'selected'" size="xsmall" color="danger">
 			{{ props.error }}
