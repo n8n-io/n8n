@@ -2353,6 +2353,52 @@ describe('WorkflowSettingsVue', () => {
 
 				expect(getByTestId('workflow-settings-redact-caller-executions')).toBeDisabled();
 			});
+
+			it.each([
+				{
+					label: 'turn-off with only disableRedaction',
+					initial: true,
+					scopes: ['workflow:disableRedaction'] as Scope[],
+				},
+				{
+					label: 'turn-on with only enableRedaction',
+					initial: false,
+					scopes: ['workflow:enableRedaction'] as Scope[],
+				},
+			])(
+				'keeps the switch enabled after an unsaved $label so the user can revert before saving',
+				async ({ initial, scopes }) => {
+					setUp({
+						redactionPolicy: 'all',
+						redactCallerExecutions: initial,
+						scopes,
+					});
+
+					const { getByTestId, getByRole } = createComponent({ pinia });
+					await flushPromises();
+
+					const toggle = getByTestId('workflow-settings-redact-caller-executions');
+					expect(toggle).toHaveAttribute('aria-checked', String(initial));
+					expect(toggle).toBeEnabled();
+
+					await userEvent.click(toggle);
+					expect(toggle).toHaveAttribute('aria-checked', String(!initial));
+					expect(toggle).toBeEnabled();
+
+					await userEvent.click(toggle);
+					expect(toggle).toHaveAttribute('aria-checked', String(initial));
+
+					await userEvent.click(getByRole('button', { name: 'Save' }));
+					expect(workflowsStore.updateWorkflow).toHaveBeenCalledWith(
+						expect.any(String),
+						expect.objectContaining({
+							settings: expect.objectContaining({
+								redactCallerExecutions: initial,
+							}),
+						}),
+					);
+				},
+			);
 		});
 
 		describe('instance floor', () => {

@@ -111,6 +111,7 @@ const { isEnabled: isCredentialResolverEnabled } = useDynamicCredentials();
 const instanceRedactionFloor = ref<RedactionFloor>('off');
 // Stored redaction policy captured on open, before the floor-coercion watch can mutate it. (ENT-35)
 const originalRedactionPolicy = ref<WorkflowSettings.RedactionPolicy | undefined>(undefined);
+const originalRedactCallerExecutions = ref<boolean | undefined>(undefined);
 const canListCredentialResolvers = hasPermission(['rbac'], {
 	rbac: { scope: 'credentialResolver:list' },
 });
@@ -546,9 +547,10 @@ const isProductionRedactionLocked = computed(() => productionRedactionLockReason
 const isManualRedactionLocked = computed(() => manualRedactionLockReason.value !== null);
 
 // Turning the setting off lowers redaction, and turning it on raises it.
+// Evaluate the saved value so an unsaved toggle does not lock the switch before saving.
 const isCallerRedactionLocked = computed(() => {
 	if (!isDataRedactionLicensed.value) return false;
-	return workflowSettings.value.redactCallerExecutions !== false
+	return originalRedactCallerExecutions.value !== false
 		? !projectPermissions.value.workflow.disableRedaction
 		: !projectPermissions.value.workflow.enableRedaction;
 });
@@ -1169,6 +1171,7 @@ const saveSettings = async (): Promise<boolean> => {
 	const oldSettings = workflowDocumentStore.value.getSettingsSnapshot() as IWorkflowSettings;
 
 	workflowDocumentStore.value.setSettings(localWorkflowSettings);
+	originalRedactCallerExecutions.value = data.settings.redactCallerExecutions;
 
 	isLoading.value = false;
 
@@ -1363,6 +1366,7 @@ onMounted(async () => {
 	// Capture the stored redaction policy before the floor-coercion watch can mutate it,
 	// so save can preserve the user's own value for floor-locked channels. (ENT-35)
 	originalRedactionPolicy.value = workflowSettingsData.redactionPolicy;
+	originalRedactCallerExecutions.value = workflowSettingsData.redactCallerExecutions;
 
 	// Fetch the instance redaction floor AFTER workflowSettings has been assigned, so
 	// the floor-coercion watch sees the loaded settings (not the initial empty object).
