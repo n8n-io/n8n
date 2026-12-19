@@ -1,5 +1,5 @@
 import { generateText } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { Agent } from '../../sdk/agent';
 import { Tool } from '../../sdk/tool';

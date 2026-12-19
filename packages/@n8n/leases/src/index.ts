@@ -6,14 +6,18 @@ export {
 	UnknownLeaseKindError,
 } from './errors';
 export { LeaseService } from './lease-service';
-export type { LeaseMetrics } from './metrics';
+export type { LeaseErrorOp, LeaseMetrics } from './metrics';
 export type { LeaseProvider } from './provider';
 export type {
 	Lease,
 	LeaseEndReason,
 	LeaseFence,
 	LeaseHandler,
+	LeaseKey,
+	LeaseKeyFields,
+	LeaseKeys,
 	LeaseKind,
+	LeaseKindName,
 	LeaseKindOptions,
 	LeaseSource,
 	LeaseSpec,

@@ -74,6 +74,7 @@ import {
 	settleRejectedToolInputs,
 } from '@/features/ai/shared/agentsChat/toolInputValidation';
 import { isPolicyRefusedToolOutput } from '@/features/ai/shared/agentsChat/toolPolicyRefusal';
+import { approvalDecisionOf } from '@/features/ai/shared/agentsChat/approvalDecision';
 import {
 	readStreamedToolCatalogTarget,
 	resolveToolCatalogCall,
@@ -158,11 +159,6 @@ const STOP_ACCEPTANCE_TIMEOUT_MS = 30 * TIME.SECOND;
 const HISTORY_PAGE_SIZE = 20;
 const MAX_WAITING_STREAMS = 2;
 const MAX_START_VALIDATION_ATTEMPTS = 3;
-
-function getApprovalDecision(value: unknown): boolean | undefined {
-	if (!isRecord(value) || typeof value.approved !== 'boolean') return undefined;
-	return value.approved;
-}
 
 function warningKey(warning: AgentChatWarning): string {
 	return JSON.stringify([warning.code ?? '', warning.server ?? '', warning.message]);
@@ -300,8 +296,13 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	 */
 	const warnings = ref<AgentChatWarning[]>([]);
 	const dismissedWarningKeys = new Set<string>();
+	const modelCheckStage = ref<'input' | 'output' | null>(null);
 
-	const messagingState = computed<'idle' | 'waitingFirstChunk' | 'receiving'>(() => {
+	const messagingState = computed<
+		'idle' | 'waitingFirstChunk' | 'receiving' | 'checkingInput' | 'checkingOutput'
+	>(() => {
+		if (modelCheckStage.value === 'input') return 'checkingInput';
+		if (modelCheckStage.value === 'output') return 'checkingOutput';
 		if (!isStreaming.value && !earlySend.value) return 'idle';
 		const lastMsg = messages.value[messages.value.length - 1];
 		if (!lastMsg || lastMsg.role === CHAT_MESSAGE_ROLE.USER) return 'waitingFirstChunk';
@@ -795,7 +796,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		clearTimeout(retryTimer);
 	});
 
-	async function clearHistory(): Promise<void> {
+	/** Returns false when the request failed, so the chat did not change. */
+	async function clearHistory(): Promise<boolean> {
 		try {
 			await clearTestChatMessages(
 				rootStore.restApiContext,
@@ -804,8 +806,10 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			);
 			messages.value = [];
 			resetOlderMessages();
+			return true;
 		} catch (error) {
 			showError(error, locale.baseText('agents.chat.clearHistory.error'));
+			return false;
 		}
 	}
 
@@ -1416,6 +1420,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				streamVersion++;
 				fatalError.value = null;
 				warnings.value = [];
+				modelCheckStage.value = null;
 				if (session.userMessage) {
 					const started = messages.value.some(
 						(message) =>
@@ -1460,6 +1465,18 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				if (!session.stopReport && !(session.current && holdsOnlyHostEvents(session.current))) {
 					session.current = undefined;
 				}
+				break;
+			case 'model-input-check-start':
+				modelCheckStage.value = 'input';
+				break;
+			case 'model-input-check-end':
+				if (modelCheckStage.value === 'input') modelCheckStage.value = null;
+				break;
+			case 'model-output-check-start':
+				modelCheckStage.value = 'output';
+				break;
+			case 'model-output-check-end':
+				if (modelCheckStage.value === 'output') modelCheckStage.value = null;
 				break;
 			case 'text-start':
 			case 'text-end':
@@ -1910,6 +1927,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	}
 
 	function finalizeStream(session: StreamSession): void {
+		if (abortController.value === session.controller) modelCheckStage.value = null;
 		settleOpenReasoning(session);
 		for (const msg of session.minted) {
 			if (msg.status === CHAT_MESSAGE_STATUS.STREAMING) msg.status = CHAT_MESSAGE_STATUS.SUCCESS;
@@ -2183,7 +2201,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				);
 				const updated = rebuildInteractiveFromHistory(found.tc, extensions);
 				if (updated?.toolName === APPROVAL_TOOL_NAME) {
-					const approved = getApprovalDecision(payload.resumeData);
+					const approved = approvalDecisionOf(payload.resumeData);
 					if (approved !== undefined) updated.resolvedValue = { approved };
 				}
 				if (updated) upsertMessageInteractive(found.msg, updated);

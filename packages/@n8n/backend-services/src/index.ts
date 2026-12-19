@@ -1,5 +1,5 @@
 export { EventService, type EventMap } from './events/event.service';
-export { loginIdOf } from './events/login-id';
+export { loginOf, type LoginRef } from './events/login-id';
 export type { PublicApiCaller, PublicApiClient } from './events/public-api-caller';
 export { EventRelay } from './events/relays/event-relay';
 export {
@@ -33,6 +33,7 @@ export {
 export {
 	CredentialsFinderService,
 	CREDENTIAL_USABILITY_SCOPES,
+	type CredentialUsabilityOptions,
 	type UnusableCredential,
 } from './credentials/credentials-finder.service';
 export {
@@ -78,6 +79,10 @@ export {
 	AgentProjectLookupProxy,
 	type AgentProjectLookup,
 } from './collaboration/agent-project-lookup-proxy.service';
+export {
+	AgentNameLookupProxy,
+	type AgentNameLookup,
+} from './services/agent-name-lookup-proxy.service';
 export { WorkflowProjectService } from './services/workflow-project.service';
 export {
 	OwnershipTransferHandlerRegistry,
@@ -189,6 +194,11 @@ export {
 	type CredentialRestrictionsProvider,
 	type CredentialToJudge,
 } from './credentials/credential-restrictions-provider-proxy.service';
+export {
+	ExecutionBlockedWorkflowsProviderProxy,
+	type ExecutionBlockedWorkflowsProvider,
+	type ExecutionBlockedWorkflowIds,
+} from './workflows/execution-blocked-workflows-provider-proxy.service';
 export {
 	RestrictedNodeTypesProviderProxy,
 	type RestrictedNodeTypesProvider,

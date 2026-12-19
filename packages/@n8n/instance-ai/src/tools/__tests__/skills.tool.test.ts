@@ -1,6 +1,6 @@
 import type { InstanceAiPermissions, SkillDetail, SkillListItem } from '@n8n/api-types';
 import type { Mock } from 'vitest';
-import type { z } from 'zod';
+import type { z } from 'zod/v3';
 
 import { executeTool, parseToolInput } from '../../__tests__/tool-test-utils';
 import type { InstanceAiContext, InstanceAiSkillService } from '../../types';

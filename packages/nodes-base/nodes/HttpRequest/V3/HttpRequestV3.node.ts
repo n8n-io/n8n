@@ -56,6 +56,7 @@ import { configureResponseOptimizer } from '../shared/optimizeResponse';
 
 import { binaryToStringWithEncodingDetection } from './utils/buffer-decoding';
 import { createErrorDetails } from './utils/error-details';
+import { combineBaseUrlAndPath } from './utils/url';
 
 function toText<T>(data: T) {
 	if (typeof data === 'object' && data !== null) {
@@ -80,8 +81,9 @@ export class HttpRequestV3 implements INodeType {
 	constructor(baseDescription: INodeTypeBaseDescription) {
 		this.description = {
 			...baseDescription,
-			subtitle: '={{$parameter["method"] + ": " + $parameter["url"]}}',
-			version: [3, 4, 4.1, 4.2, 4.3, 4.4, 4.5],
+			subtitle:
+				'={{$parameter["method"] + ": " + ($parameter["url"] || ($parameter["baseUrl"] || "") + ($parameter["path"] || ""))}}',
+			version: [3, 4, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6],
 			iconColor: 'blue',
 			defaults: {
 				name: 'HTTP Request',
@@ -242,27 +244,36 @@ export class HttpRequestV3 implements INodeType {
 					}
 				}
 
-				let url = this.getNodeParameter('url', itemIndex);
+				const isToolWithSplitUrl = nodeVersion >= 4.6 && this.getNode().type.endsWith('Tool');
+				let url: string;
 
-				if (typeof url !== 'string') {
-					const actualType = url === null ? 'null' : typeof url;
-					throw new NodeOperationError(
-						this.getNode(),
-						`URL parameter must be a string, got ${actualType}`,
-					);
-				}
+				if (isToolWithSplitUrl) {
+					const baseUrl = this.getNodeParameter('baseUrl', itemIndex);
+					const path = this.getNodeParameter('path', itemIndex, '');
+					url = combineBaseUrlAndPath(this.getNode(), baseUrl, path);
+				} else {
+					const rawUrl = this.getNodeParameter('url', itemIndex);
 
-				url = url.trim();
+					if (typeof rawUrl !== 'string') {
+						const actualType = rawUrl === null ? 'null' : typeof rawUrl;
+						throw new NodeOperationError(
+							this.getNode(),
+							`URL parameter must be a string, got ${actualType}`,
+						);
+					}
 
-				if (!url) {
-					throw new NodeOperationError(this.getNode(), 'URL parameter cannot be empty');
-				}
+					url = rawUrl.trim();
 
-				if (!url.startsWith('http://') && !url.startsWith('https://')) {
-					throw new NodeOperationError(
-						this.getNode(),
-						`Invalid URL: ${url}. URL must start with "http" or "https".`,
-					);
+					if (!url) {
+						throw new NodeOperationError(this.getNode(), 'URL parameter cannot be empty');
+					}
+
+					if (!url.startsWith('http://') && !url.startsWith('https://')) {
+						throw new NodeOperationError(
+							this.getNode(),
+							`Invalid URL: ${url}. URL must start with "http" or "https".`,
+						);
+					}
 				}
 
 				const provideSslCertificates = this.getNodeParameter(
@@ -763,6 +774,10 @@ export class HttpRequestV3 implements INodeType {
 					}
 
 					const sanitizedRequest = sanitizeUiMessage(requestOptions, authDataKeys);
+					const credentialType = nodeCredentialType ?? genericCredentialType;
+					const additionalOAuth2Options = credentialType
+						? getOAuth2AdditionalParameters(credentialType)
+						: undefined;
 
 					const requestPromise = this.helpers.requestWithAuthenticationPaginated
 						.call(
@@ -770,8 +785,8 @@ export class HttpRequestV3 implements INodeType {
 							requestOptions,
 							itemIndex,
 							paginationData,
-							nodeCredentialType ?? genericCredentialType,
-							undefined,
+							credentialType,
+							additionalOAuth2Options && { oauth2: additionalOAuth2Options },
 							sanitizedRequest,
 						)
 						.catch((error) => {

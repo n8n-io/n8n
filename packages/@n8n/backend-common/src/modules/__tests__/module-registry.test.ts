@@ -36,18 +36,27 @@ describe('eligibleModules', () => {
 	it('should not include opt-in modules by default', () => {
 		const eligible = Container.get(ModuleRegistry).eligibleModules;
 		expect(eligible).not.toContain('engine-v2');
-		expect(eligible).not.toContain('execution-ledger');
 		expect(eligible).not.toContain('durable-leases');
 	});
 
-	it('should include execution-ledger when N8N_ENABLED_MODULES names it', () => {
-		process.env.N8N_ENABLED_MODULES = 'execution-ledger';
-		expect(Container.get(ModuleRegistry).eligibleModules).toContain('execution-ledger');
+	it('should initialize execution-ledger before execution-limits by default', () => {
+		const eligible = Container.get(ModuleRegistry).eligibleModules;
+		expect(eligible.indexOf('execution-ledger')).toBeGreaterThanOrEqual(0);
+		expect(eligible.indexOf('execution-ledger')).toBeLessThan(eligible.indexOf('execution-limits'));
 	});
 
 	it('should include durable-leases when N8N_ENABLED_MODULES names it', () => {
 		process.env.N8N_ENABLED_MODULES = 'durable-leases';
 		expect(Container.get(ModuleRegistry).eligibleModules).toContain('durable-leases');
+	});
+
+	it('should not include model-catalog by default', () => {
+		expect(Container.get(ModuleRegistry).eligibleModules).not.toContain('model-catalog');
+	});
+
+	it('should include model-catalog when N8N_ENABLED_MODULES names it', () => {
+		process.env.N8N_ENABLED_MODULES = 'model-catalog';
+		expect(Container.get(ModuleRegistry).eligibleModules).toContain('model-catalog');
 	});
 
 	it('should include policy-infrastructure by default', () => {
@@ -88,6 +97,8 @@ describe('eligibleModules', () => {
 		'inbox',
 		'promotions',
 		'type-availability-policies',
+		'execution-ledger',
+		'execution-limits',
 	])('should include %s by default', (moduleName) => {
 		expect(Container.get(ModuleRegistry).eligibleModules).toContain(moduleName);
 	});
@@ -100,6 +111,8 @@ describe('eligibleModules', () => {
 		'inbox',
 		'promotions',
 		'type-availability-policies',
+		'execution-ledger',
+		'execution-limits',
 	])('should allow opting out of the default %s module via env var', (moduleName) => {
 		process.env.N8N_DISABLED_MODULES = moduleName;
 		expect(Container.get(ModuleRegistry).eligibleModules).not.toContain(moduleName);
@@ -204,9 +217,12 @@ describe('eligibleModules', () => {
 			'instance-ai',
 			'knowledge',
 			'agents',
+			'hardening-rules',
 			'agent-evals',
 			'scim',
 			'type-availability-policies',
+			'execution-ledger',
+			'execution-limits',
 		]);
 	});
 
@@ -255,9 +271,12 @@ describe('eligibleModules', () => {
 			'instance-ai',
 			'knowledge',
 			'agents',
+			'hardening-rules',
 			'agent-evals',
 			'scim',
 			'type-availability-policies',
+			'execution-ledger',
+			'execution-limits',
 			'engine-v2',
 		]);
 	});

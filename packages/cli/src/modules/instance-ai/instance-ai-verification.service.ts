@@ -129,7 +129,7 @@ export class InstanceAiVerificationService {
 		let provider: string | null = null;
 		try {
 			const connection = request.connection
-				? await this.settingsService.resolveModelConnectionForVerification(request.connection)
+				? await this.settingsService.resolveModelConnectionForVerification(request.connection, user)
 				: undefined;
 			const modelConfig = connection
 				? this.settingsService.buildModelConfigForConnection(
@@ -305,8 +305,9 @@ export class InstanceAiVerificationService {
 				provider: 'daytona',
 				daytonaApiUrl:
 					connectionString(connection, 'apiUrl') ?? saved?.apiUrl ?? instanceAi.daytonaApiUrl,
-				daytonaApiKey:
-					connectionString(connection, 'apiKey') ?? saved?.apiKey ?? instanceAi.daytonaApiKey,
+				daytonaApiKey: connection
+					? connectionString(connection, 'apiKey')
+					: (saved?.apiKey ?? instanceAi.daytonaApiKey),
 				image: instanceAi.sandboxImage,
 				timeout: instanceAi.sandboxTimeout,
 				ephemeral: true,
@@ -319,9 +320,9 @@ export class InstanceAiVerificationService {
 			provider: 'n8n-sandbox',
 			serviceUrl: request.serviceUrl ?? saved?.serviceUrl ?? instanceAi.n8nSandboxServiceUrl,
 			apiKey:
-				connectionString(connection, 'value') ??
-				saved?.apiKey ??
-				instanceAi.n8nSandboxServiceApiKey,
+				connection || request.serviceUrl
+					? connectionString(connection, 'value')
+					: (saved?.apiKey ?? instanceAi.n8nSandboxServiceApiKey),
 			timeout: instanceAi.sandboxTimeout,
 			ephemeral: true,
 		};

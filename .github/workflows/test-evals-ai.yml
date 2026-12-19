@@ -34,6 +34,9 @@ on:
         required: false
         default: '1'
 
+permissions:
+  contents: read
+
 jobs:
   check-skip:
     name: Check Skip Label

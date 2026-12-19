@@ -127,6 +127,7 @@ export type {
 	RetrievedEpisodicMemoryEntry,
 	ObservationCapableMemory,
 	MemoryDescriptor,
+	MemoryClock,
 	MemoryConfig,
 	NewEpisodicMemoryCaptureCandidate,
 	ObservationLogMemoryConfig,

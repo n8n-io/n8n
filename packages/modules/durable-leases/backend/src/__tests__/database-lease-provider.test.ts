@@ -9,7 +9,7 @@ import type {
 } from '@n8n/db';
 import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { InvalidLeaseKindOptionsError } from '@n8n/leases';
-import type { LeaseKindOptions, LeaseMetrics, LeaseSource } from '@n8n/leases';
+import type { LeaseKindName, LeaseKindOptions, LeaseMetrics, LeaseSource } from '@n8n/leases';
 import { mock } from 'vitest-mock-extended';
 
 import { DatabaseLeaseProvider } from '../database-lease-provider';
@@ -34,6 +34,7 @@ describe('DatabaseLeaseProvider', () => {
 		syncLockSeconds: 30,
 		fullPassSeconds: 300,
 		handoverSeconds: 30,
+		disarmGraceSeconds: 10,
 	});
 	const options: LeaseKindOptions = { startTimeoutSeconds: 60, maxFailedStarts: 5 };
 	const hold = async () => {};
@@ -55,7 +56,7 @@ describe('DatabaseLeaseProvider', () => {
 		kinds.releaseSyncLock.mockResolvedValue();
 		leases.fetchStoredDigests.mockResolvedValue([]);
 		leases.insertMissing.mockResolvedValue();
-		leases.fetchKeysAfter.mockResolvedValue([]);
+		leases.fetchRefsAfterId.mockResolvedValue([]);
 		txRunner.run.mockImplementation(async (ctx, work) => await work(ctx));
 		return source;
 	};
@@ -74,7 +75,7 @@ describe('DatabaseLeaseProvider', () => {
 		sessions.deleteSession.mockResolvedValue();
 		leases = mock<LeaseRepository>();
 		leases.hasClaimableWithoutLocking.mockResolvedValue(false);
-		leases.fetchHeldKeysAndTokens.mockResolvedValue([]);
+		leases.fetchHeldIdsAndTokens.mockResolvedValue([]);
 		txRunner = mock<TransactionRunner>();
 		logger = mock<Logger>();
 		metrics = mock<LeaseMetrics>({ recording: false });
@@ -111,6 +112,16 @@ describe('DatabaseLeaseProvider', () => {
 			expect(vi.getTimerCount()).toBe(0);
 		},
 	);
+
+	it('rejects a kind whose start timeout is above the timer limit, and starts no session', async () => {
+		await expect(
+			provider.registerHolder('test-kind', { ...options, startTimeoutSeconds: 2_147_484 }, hold),
+		).rejects.toThrow(InvalidLeaseKindOptionsError);
+		await vi.advanceTimersByTimeAsync(10_000);
+
+		expect(sessions.insertSession).not.toHaveBeenCalled();
+		expect(vi.getTimerCount()).toBe(0);
+	});
 
 	it('gives the timing rule a rejected lease length breaks as the cause', async () => {
 		await expect(
@@ -205,12 +216,14 @@ describe('DatabaseLeaseProvider', () => {
 		provider.registerSource('test-kind', mock<LeaseSource>());
 		await provider.registerHolder('test-kind', options, hold);
 
-		await expect(provider.sync('test-kind', ['a'])).rejects.toThrow(OperationalError);
+		await expect(provider.sync('test-kind', [{ workflowId: 'a' }])).rejects.toThrow(
+			OperationalError,
+		);
 	});
 
 	it('syncs the keys of a registered kind with the source registered for it', async () => {
 		const source = mock<LeaseSource>();
-		source.listDesired.mockResolvedValue([{ key: 'a', data: { name: 'a' } }]);
+		source.listDesired.mockResolvedValue([{ key: { workflowId: 'a' }, data: { name: 'a' } }]);
 		kinds.takeSyncLock.mockResolvedValue(true);
 		kinds.confirmAndExtendSyncLock.mockResolvedValue(true);
 		kinds.releaseSyncLock.mockResolvedValue();
@@ -223,19 +236,21 @@ describe('DatabaseLeaseProvider', () => {
 		await provider.registerHolder('test-kind', options, hold);
 		await provider.registerHolder('other-kind', options, hold);
 
-		await provider.sync('test-kind', ['a']);
+		await provider.sync('test-kind', [{ workflowId: 'a' }]);
 
-		expect(source.listDesired).toHaveBeenCalledWith(['a']);
+		expect(source.listDesired).toHaveBeenCalledWith([{ workflowId: 'a' }]);
 		expect(otherSource.listDesired).not.toHaveBeenCalled();
 		expect(leases.insertMissing).toHaveBeenCalledWith(
 			'test-kind',
-			[expect.objectContaining({ key: 'a', data: { name: 'a' } })],
+			[expect.objectContaining({ key: { workflowId: 'a' }, data: { name: 'a' } })],
 			expect.anything(),
 		);
 	});
 
 	it('rejects a sync of an unknown kind with an unexpected error', async () => {
-		await expect(provider.sync('unknown-kind', ['a'])).rejects.toThrow(UnexpectedError);
+		await expect(
+			provider.sync('unknown-kind' as LeaseKindName, [{ workflowId: 'a' }]),
+		).rejects.toThrow(UnexpectedError);
 	});
 
 	it('pages the source on a sync of a registered kind without keys', async () => {
@@ -265,7 +280,9 @@ describe('DatabaseLeaseProvider', () => {
 	});
 
 	it('rejects status with an unexpected error', async () => {
-		await expect(provider.status('test-kind', ['a'])).rejects.toThrow(UnexpectedError);
+		await expect(provider.status('test-kind', [{ workflowId: 'a' }])).rejects.toThrow(
+			UnexpectedError,
+		);
 	});
 
 	it('inserts each session with a new id, the kind, the host, the boot and the lease length', async () => {
@@ -348,7 +365,7 @@ describe('DatabaseLeaseProvider', () => {
 		leases.readPostgresServerVersion.mockReturnValue(new Promise<number>(() => {}));
 
 		const outcomes: unknown[] = [];
-		for (const kind of ['kind-a', 'kind-b']) {
+		for (const kind of ['kind-a', 'kind-b'] as const) {
 			let outcome: unknown = 'pending';
 			const registering = provider.registerHolder(kind, options, hold).then(
 				() => (outcome = 'resolved'),
@@ -565,7 +582,7 @@ describe('DatabaseLeaseProvider', () => {
 		const TICK_MAX_MS = 66_000;
 		const WRITTEN_AT = new Date('2026-01-01T00:00:00.000Z');
 
-		const registerSynced = async (kind = 'test-kind') => {
+		const registerSynced = async (kind: LeaseKindName = 'test-kind') => {
 			const source = sourceWithWorkingSync();
 			provider.registerSource(kind, source);
 			await provider.registerHolder(kind, options, hold);
@@ -588,7 +605,7 @@ describe('DatabaseLeaseProvider', () => {
 			kinds.setAndFetchLastFullSyncAtIfDue.mockResolvedValue(WRITTEN_AT);
 			const sourceA = await registerSynced('kind-a');
 			const sourceB = await registerSynced('kind-b');
-			await provider.registerHolder('kind-without-source', options, hold);
+			await provider.registerHolder('kind-without-source' as LeaseKindName, options, hold);
 
 			await vi.advanceTimersByTimeAsync(TICK_MAX_MS);
 

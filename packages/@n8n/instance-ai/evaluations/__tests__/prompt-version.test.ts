@@ -27,9 +27,9 @@ describe('eval prompt version', () => {
 	});
 
 	it('pins a case version before the suite version', () => {
-		vi.stubEnv('N8N_EVAL_PROMPT_VERSION', 'default@1');
-		expect(resolveEvalPromptVersion({ promptVersion: 'concise@1' })).toBe('concise@1');
-		expect(resolveEvalPromptVersion({})).toBe('default@1');
+		vi.stubEnv('N8N_EVAL_PROMPT_VERSION', 'missing@1');
+		expect(resolveEvalPromptVersion({ promptVersion: 'default@1' })).toBe('default@1');
+		expect(() => resolveEvalPromptVersion({})).toThrow('Unknown Instance AI prompt version');
 	});
 
 	it('skips prompt validation for MCP builds', () => {

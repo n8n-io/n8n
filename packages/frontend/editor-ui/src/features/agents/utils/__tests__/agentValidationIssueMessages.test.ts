@@ -81,4 +81,15 @@ describe('resolveAgentValidationIssueMessageKey', () => {
 			}),
 		).toBe(`agents.builder.validation.issue.${key}`);
 	});
+
+	it('says that the node of a community model is not installed, not that the credential type is wrong', () => {
+		expect(
+			resolveAgentValidationIssueMessageKey({
+				code: 'incompatible_credential',
+				path: 'credential',
+				capability: { kind: 'agent' },
+				reason: 'chat_model_node_not_installed',
+			}),
+		).toBe('agents.builder.validation.issue.chatModelNodeNotInstalled');
+	});
 });

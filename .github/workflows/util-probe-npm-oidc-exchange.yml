@@ -75,8 +75,8 @@ jobs:
       - name: Verify pnpm version for publishing
         shell: bash
         run: |
-          if [ "$(pnpm --version)" != '12.4.2' ]; then
-            echo '::error::Expected pnpm 12.4.2 for publishing.'
+          if [ "$(pnpm --version)" != '12.29.0' ]; then
+            echo '::error::Expected pnpm 12.29.0 for publishing.'
             exit 1
           fi
 

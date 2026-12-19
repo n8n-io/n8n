@@ -69,7 +69,7 @@ describe('AppProtectedResource', () => {
 		const descriptor = await registry.getByResourceUrl(url);
 		expect(descriptor?.getResourceUrl()).toBe(url);
 		expect(descriptor?.skipConsent).toBe(false);
-		expect(apps.findById).toHaveBeenCalledExactlyOnceWith(id);
+		expect(apps.findById).toHaveBeenCalledExactlyOnceWith(id, {});
 	});
 
 	it('matches only canonical configured callback URLs', async () => {
@@ -107,7 +107,7 @@ describe('AppProtectedResource', () => {
 		expect(descriptor?.getResourceUrl()).toBe(cloudUrl);
 		expect(descriptor?.getAudiences()).toEqual([cloudUrl]);
 		expect(await descriptor?.getAllowedRedirectUris?.()).toEqual([cloudUrl]);
-		expect(apps.findById).toHaveBeenCalledExactlyOnceWith(id);
+		expect(apps.findById).toHaveBeenCalledExactlyOnceWith(id, {});
 
 		await expect(
 			resource.resolveByUrl(cloudUrl.replace('sales', 'other')),
