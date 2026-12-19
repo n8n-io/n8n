@@ -8,8 +8,7 @@ import type { McpSkillContent, McpSkillFile, McpSkillListItem } from '@/modules/
 
 /**
  * The MCP skills extension (`io.modelcontextprotocol/skills`): the `SKILL.md` text, the
- * `skill://` URIs, and the digests. The instance MCP and each custom MCP server serve skills
- * with this codec. Each gives its own `McpSkillSource`, which decides which skills it serves.
+ * `skill://` URIs, and the digests. The `McpSkillSource` determines which skills to serve.
  */
 export const SKILLS_EXTENSION_ID = 'io.modelcontextprotocol/skills';
 

@@ -16,11 +16,12 @@ import {
 	parseSkillFileUri,
 	SKILL_MD_PATH,
 	toFileContents,
-} from '@/modules/mcp/tools/skills/skill-codec';
+} from './skill-codec';
+
 import { SkillService, SkillsGate } from '@/modules/skills';
 
 /**
- * The skills of custom MCP servers, through the codec of the instance MCP. A server serves the
+ * The skills of custom MCP servers. A server serves the
  * skills of its project and the instance skills. Every person who connects gets them, because
  * the tools of the server run as the project. The skill setting "available to MCP" is for the
  * instance MCP only.
