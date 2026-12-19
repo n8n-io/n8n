@@ -1138,9 +1138,9 @@ export class SystemAgentExecutionService {
 			memory: this.n8nMemory.getImplementation(thread.agentId),
 			checkpointStore: this.checkpointStorage.getStorage(thread.agentId),
 			sessionGrants: {
-				load: async () => await this.threadGrants.findKeys(thread.id),
-				grant: async (key) => await this.threadGrants.grant(thread.id, key),
-				revoke: async (key) => await this.threadGrants.revoke(thread.id, key),
+				load: async () => await this.threadGrants.findKeys(thread.id, {}),
+				grant: async (key) => await this.threadGrants.grant(thread.id, key, {}),
+				revoke: async (key) => await this.threadGrants.revoke(thread.id, key, {}),
 			},
 		};
 	}
