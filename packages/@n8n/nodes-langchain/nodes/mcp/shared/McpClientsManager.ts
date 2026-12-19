@@ -15,6 +15,7 @@ interface CachedClient {
 	client: Client;
 	mcpTools: McpTool[];
 	lastUsedAt: number;
+	inFlightCalls: number;
 	/** Guards late-firing handlers against acting on a replacement under the same key. */
 	epoch: number;
 	detachLifecycle: () => void;
@@ -99,6 +100,7 @@ export class McpClientsManager {
 				client: result.client,
 				mcpTools: result.mcpTools,
 				lastUsedAt: Date.now(),
+				inFlightCalls: 0,
 				epoch,
 				detachLifecycle: this.attachTransportLifecycle(result.client, key, epoch, opts.logger),
 			});
@@ -110,10 +112,25 @@ export class McpClientsManager {
 		}
 	}
 
-	/** Refresh idle timer for an entry — call after long-running tool calls. */
+	/** Refresh the idle timer for an entry. */
 	refresh(key: string): void {
 		const entry = this.activeClients.get(key);
 		if (entry) entry.lastUsedAt = Date.now();
+	}
+
+	/** Pin an entry while a tool call is running and refresh its idle timer on completion. */
+	beginCall(key: string): () => void {
+		const entry = this.activeClients.get(key);
+		if (!entry) return () => {};
+
+		entry.inFlightCalls++;
+		let released = false;
+		return () => {
+			if (released) return;
+			released = true;
+			entry.inFlightCalls--;
+			if (entry.inFlightCalls === 0) entry.lastUsedAt = Date.now();
+		};
 	}
 
 	/** Close + remove cache entry. Safe to call multiple times. */
@@ -155,7 +172,7 @@ export class McpClientsManager {
 		const now = Date.now();
 
 		for (const [key, entry] of this.activeClients) {
-			if (now - entry.lastUsedAt > this.config.cacheTtl) {
+			if (entry.inFlightCalls === 0 && now - entry.lastUsedAt > this.config.cacheTtl) {
 				this.remove(key);
 			}
 		}

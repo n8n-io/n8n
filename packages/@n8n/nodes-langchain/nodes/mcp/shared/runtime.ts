@@ -352,25 +352,27 @@ export async function executeMcpTool(
 			},
 		);
 
-		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
-			assertNotCancelled(itemIndex);
-			const config = await resolveConfig(itemIndex);
-			await runToolCall({
-				ctx,
-				node,
-				item: items[itemIndex],
-				mcpTools,
-				client,
-				timeout: config.timeout,
-				itemIndex,
-				returnData,
-			});
-		}
+		const releaseCall = manager.beginCall(cacheKey);
+		try {
+			for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
+				assertNotCancelled(itemIndex);
+				const config = await resolveConfig(itemIndex);
+				await runToolCall({
+					ctx,
+					node,
+					item: items[itemIndex],
+					mcpTools,
+					client,
+					timeout: config.timeout,
+					itemIndex,
+					returnData,
+				});
+			}
 
-		// Bump the entry's idle timer at the end so the session survives the gap
-		// until the next tool call (e.g. agent/LLM latency) without being evicted.
-		manager.refresh(cacheKey);
-		return [returnData];
+			return [returnData];
+		} finally {
+			releaseCall();
+		}
 	}
 
 	for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {

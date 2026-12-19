@@ -216,6 +216,26 @@ describe('McpClientsManager', () => {
 		expect(client.close).toHaveBeenCalled();
 	});
 
+	it('keeps in-flight calls cached and refreshes the idle timer when they finish', async () => {
+		manager = makeManager({ cacheTtl: 50 });
+		const client = fakeClient();
+		await manager.getOrConnect('k', async () => ({ client, mcpTools: [] }));
+
+		const entry = manager.getEntry('k')!;
+		const releaseCall = manager.beginCall('k');
+		const staleTimestamp = Date.now() - 10_000;
+		entry.lastUsedAt = staleTimestamp;
+
+		manager.evictStale();
+		expect(manager.size).toBe(1);
+		expect(client.close).not.toHaveBeenCalled();
+
+		releaseCall();
+		expect(entry.lastUsedAt).toBeGreaterThan(staleTimestamp);
+		manager.evictStale();
+		expect(manager.size).toBe(1);
+	});
+
 	it('keeps recently-used entries during eviction', async () => {
 		manager = makeManager({ cacheTtl: 10_000 });
 		const client = fakeClient();
