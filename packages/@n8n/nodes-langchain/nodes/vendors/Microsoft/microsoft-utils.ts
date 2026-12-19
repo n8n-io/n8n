@@ -468,7 +468,9 @@ export async function getMicrosoftMcpTools(
 				return result;
 			};
 
-			return mcpToolToDynamicTool({ ...tool, name: prefixedName }, callToolWithLogging);
+			const modelTool = mcpToolToDynamicTool({ ...tool, name: prefixedName }, callToolWithLogging);
+			modelTool.metadata = { ...modelTool.metadata, sourceNodeName: serverName };
+			return modelTool;
 		});
 
 		if (serverTools.length > 0) {
