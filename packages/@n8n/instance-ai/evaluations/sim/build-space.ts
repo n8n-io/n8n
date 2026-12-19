@@ -188,7 +188,8 @@ export async function openBuildSpace(
 		refs: seeded.refsByService,
 		accountNotes: accountNotes(data.worlds, seeded.refsByService),
 		async credentialData(type) {
-			const source = context.catalog.credentialSource(type);
+			// A build knows only the type: the service that the user has an account on issues it.
+			const source = context.catalog.credentialSource(type, { services: accounts });
 			if (!source || !accounts.includes(source.service.slug)) return undefined;
 			let credential = issued.get(type);
 			if (!credential) {
