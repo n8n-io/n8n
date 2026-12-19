@@ -3,6 +3,9 @@ name: 'Docker: Release rehearsal'
 on:
   workflow_call:
     inputs:
+      benchmark_arm:
+        type: boolean
+        default: false
       started:
         type: string
         required: true
@@ -59,6 +62,43 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+
+  benchmark-arm:
+    if: inputs.benchmark_arm
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        cpus: [8, 16]
+    runs-on: blacksmith-${{ matrix.cpus }}vcpu-ubuntu-2204-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Docker Buildx
+        uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2.4.0
+        with:
+          cache-key: arm-bench-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.cpus }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docker-context-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
+      - name: Restore the checked build context
+        env:
+          EXPECTED: ${{ inputs.context_sha }}
+        run: |
+          test "$(sha256sum "$RUNNER_TEMP/context.tar.zst" | cut -d ' ' -f1)" = "$EXPECTED"
+          tar --zstd -xf "$RUNNER_TEMP/context.tar.zst"
+      - name: Compare cold and warm ARM exports
+        env:
+          N8N_VERSION: ${{ inputs.version }}
+          N8N_RELEASE_TYPE: stable
+          PLATFORMS: linux/arm64
+          BUILDKIT_PROGRESS: plain
+          CPUS: ${{ matrix.cpus }}
+        run: bash .github/scripts/docker/benchmark-arm.sh
 
   smoke:
     needs: export

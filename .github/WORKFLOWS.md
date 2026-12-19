@@ -1058,6 +1058,11 @@ In **Actions → Docker: Build and Push → Run workflow**, select the branch an
 This option overrides the push and architecture inputs. It builds all six images on amd64 and arm64.
 It does not publish to an external registry, sign images, or create a release.
 
+For an ARM comparison, also select **benchmark_arm**. Two extra jobs use 8 and 16 vCPUs.
+Each job uses a new cache key and exports all six images twice. Compare the cold and warm times
+in the job summaries. The logs include CPU, memory, disk, network and pressure samples.
+These jobs do not supply images to smoke tests or validation.
+
 In parallel, the release SBOM job generates the source SBOM and third-party license list from the same commit.
 It checks all source components for valid SPDX licenses or permitted license references. It does not upload release assets.
 
