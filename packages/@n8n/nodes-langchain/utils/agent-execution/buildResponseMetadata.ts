@@ -1,7 +1,7 @@
 import type { EngineResponse } from 'n8n-workflow';
 
 import { buildSteps } from './buildSteps';
-import type { RequestResponseMetadata } from './types';
+import type { RequestResponseMetadata, ToolCallData } from './types';
 
 /**
  * Builds metadata for an engine request, tracking iteration count and previous requests.
@@ -17,11 +17,12 @@ import type { RequestResponseMetadata } from './types';
 export function buildResponseMetadata(
 	response: EngineResponse<RequestResponseMetadata> | undefined,
 	itemIndex: number,
+	steps: ToolCallData[] = buildSteps(response, itemIndex),
 ): RequestResponseMetadata {
 	const currentIterationCount = response?.metadata?.iterationCount ?? 0;
 
 	return {
-		previousRequests: buildSteps(response, itemIndex),
+		previousRequests: steps,
 		itemIndex,
 		iterationCount: currentIterationCount + 1,
 	};
