@@ -47,8 +47,21 @@ describe('InsightsSummary', () => {
 		).not.toThrow();
 	});
 
+	it('should render nothing without data while no data loads', () => {
+		const { container } = renderComponent({ props: { summary: [], startDate, endDate } });
+
+		expect(container.querySelector('[data-test-id="insights-summary-tabs"]')).toBeNull();
+	});
+
+	it('should keep its frame while the data loads', () => {
+		const { getByTestId } = renderComponent({
+			props: { summary: [], startDate, endDate, loading: true },
+		});
+
+		expect(getByTestId('insights-summary-tabs')).toBeInTheDocument();
+	});
+
 	test.each<InsightsSummaryDisplay[]>([
-		[[]],
 		[
 			[
 				{ id: 'total', value: 525, deviation: 85, unit: '', deviationUnit: '%' },

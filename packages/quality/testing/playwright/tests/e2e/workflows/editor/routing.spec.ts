@@ -26,7 +26,7 @@ test.describe(
 
 		test('should correct route after cancelling saveChangesModal', async ({ n8n }) => {
 			await n8n.goHome();
-			await n8n.sideBar.addWorkflowFromUniversalAdd('Personal');
+			await n8n.workflows.clickNewWorkflowButtonFromProject();
 
 			await n8n.canvas.importWorkflow('manual-trigger-with-code.json', 'Test Workflow');
 

@@ -1336,7 +1336,7 @@ async function handleWorkflowPreviewExampleUse(
 
 <template>
 	<div :class="$style.chatArea">
-		<InstanceAiViewHeader />
+		<InstanceAiViewHeader :show-history="false" />
 
 		<!-- Experiment cleanup (162_onboarding_builds_prompt) -->
 		<DefinePromptNotice>
@@ -1568,7 +1568,6 @@ async function handleWorkflowPreviewExampleUse(
 	min-width: 0;
 	overflow: hidden;
 	position: relative;
-	background-color: var(--color--background--light-2);
 }
 
 // Experiment cleanup (162_onboarding_builds_prompt)
