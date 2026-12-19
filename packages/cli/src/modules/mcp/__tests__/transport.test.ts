@@ -300,12 +300,11 @@ describe('McpTransport', () => {
 		catalog.tools.mockReturnValue([
 			{ name: 'discover_operations', risk: 'read', inputSchema: {}, description: 'Discover' },
 		]);
-		catalog.execute
-			.mockResolvedValueOnce({ operations: [], total: 0 })
-			.mockResolvedValueOnce({
-				operations: [{ name: 'count_items', description: 'private' }],
-				total: 20,
-			});
+		catalog.execute.mockResolvedValueOnce({ operations: [], total: 0 });
+		catalog.execute.mockResolvedValueOnce({
+			operations: [{ name: 'count_items', description: 'private' }],
+			total: 20,
+		});
 		for (const total of [0, 20]) {
 			await post('tools/call', {
 				name: 'discover_operations',
