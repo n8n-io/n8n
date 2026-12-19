@@ -240,7 +240,9 @@ gaps with the starting data, so it does not blame the workflow for them.
 A date that the case gives relative to now is stored as a token and filled in
 when the data is loaded: `{{date:+2d}}` (`YYYY-MM-DD`), `{{datetime:-3h}}` (ISO)
 or with a format from `YYYY`, `MM`, `DD`, `HH` and `mm`: `{{date:+2d|DD/MM}}`.
-Times are UTC.
+`week` counts from the Monday of this week: `{{date:week-6d}}` is the Tuesday of
+last week. A date is the date where the workflow runs: in the time zone that the
+workflow sets, else in the time zone of the instance.
 
 Every build of the case, every iteration and every model gets the same data.
 The setup holds a digest of the request and the seeded history, and one of

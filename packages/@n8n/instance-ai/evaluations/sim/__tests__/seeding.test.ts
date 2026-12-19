@@ -150,6 +150,13 @@ describe('fillDates', () => {
 		expect(fillDates('{{datetime:-3h}}', 'UTC', now)).toBe('2026-12-02T07:00:00.000Z');
 		expect(fillDates('2026-07-10 {{D2}}', 'UTC', now)).toBe('2026-07-10 {{D2}}');
 		expect(fillDates('{{date:+2d|DD/MM}} {{datetime:+1h|HH:mm}}', 'UTC', now)).toBe('04/12 11:00');
+		// 2026-12-02 is a Wednesday: the week starts on Monday 2026-11-30.
+		expect(fillDates('{{date:week-6d}} {{date:week+4d}}', 'UTC', now)).toBe(
+			'2026-11-24 2026-12-04',
+		);
+		expect(fillDates('{{datetime:week-6d}}', 'America/New_York', now)).toBe(
+			'2026-11-24T05:00:00.000Z',
+		);
 	});
 
 	it('gives the date in the time zone of the world', () => {
