@@ -138,6 +138,36 @@ export class ScheduledJobRepository extends Repository<ScheduledJob> {
 		return await manager.findBy(ScheduledJob, ownerCriteria(owner));
 	}
 
+	/**
+	 * Find one job by its owner member and unique name within a transaction.
+	 * Locks the row on Postgres so concurrent writers for the same job serialize.
+	 */
+	async findByOwnerAndNameForUpdate(
+		manager: EntityManager,
+		owner: ScheduledJobOwner,
+		name: string,
+	): Promise<ScheduledJob | null> {
+		if (manager.queryRunner === undefined) {
+			throw new UnexpectedError('findByOwnerAndNameForUpdate must run within a transaction');
+		}
+		const query = manager
+			.createQueryBuilder(ScheduledJob, 'job')
+			.where('job.name = :name', { name })
+			.andWhere('job.ownerType = :ownerType', { ownerType: owner.ownerType })
+			.andWhere('job.ownerId = :ownerId', { ownerId: owner.ownerId });
+		if (owner.ownerMemberId === null) {
+			query.andWhere('job.ownerMemberId IS NULL');
+		} else {
+			query.andWhere('job.ownerMemberId = :ownerMemberId', {
+				ownerMemberId: owner.ownerMemberId,
+			});
+		}
+		if (this.isPostgres) {
+			query.setLock('pessimistic_write');
+		}
+		return await query.getOne();
+	}
+
 	/** The jobs with the given ids, read back within a transaction. */
 	async findManyByIds(manager: EntityManager, ids: number[]): Promise<ScheduledJob[]> {
 		if (ids.length === 0) return [];

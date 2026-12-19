@@ -297,4 +297,155 @@ describe('system task runner across mains over one database', () => {
 			attempts: 1,
 		});
 	}, 30_000);
+
+	it('enqueues a one-off run from a follower without changing the recurring schedule and runs it once across the cluster', async () => {
+		const leader = await boot({ hostId: 'main-a', durable: true, leader: true });
+		const follower = await boot({ hostId: 'main-b', durable: true, leader: false });
+		leader.scheduler.start();
+		follower.scheduler.start();
+
+		// Wait for the initial seeded occurrence to complete.
+		await retryUntil(
+			async () => expect(await occurrence()).toMatchObject({ status: 'succeeded' }),
+			LOOPS,
+		);
+		expect(runs).toEqual([DURABLE_RUN]);
+
+		const jobBefore = await jobRepo.findOneByOrFail({ name: TASK_TYPE });
+		expect(jobBefore.nextRunAt).not.toBeNull();
+
+		// Any main (here the follower) can enqueue an on-demand one-off run.
+		expect(await follower.runner.enqueueOneOff(TASK_NAME)).toBe('enqueued');
+
+		await retryUntil(async () => {
+			const tasks = await taskRepo.findBy({ taskType: TASK_TYPE });
+			expect(tasks).toHaveLength(2);
+			expect(tasks.every((t) => t.status === 'succeeded')).toBe(true);
+		}, LOOPS);
+		expect(runs).toEqual([DURABLE_RUN, DURABLE_RUN]);
+
+		// The recurring schedule's nextRunAt was not changed.
+		const jobAfter = await jobRepo.findOneByOrFail({ name: TASK_TYPE });
+		expect(jobAfter.nextRunAt?.getTime()).toBe(jobBefore.nextRunAt?.getTime());
+	}, 30_000);
+
+	it('coalesces duplicate one-off requests while pending, and queues a follow-up while a run is in flight', async () => {
+		firstRunGate = new Promise((resolve) => {
+			releaseFirstRun = resolve;
+		});
+		const main = await boot({ hostId: 'main-a', durable: true });
+
+		// Start the scheduler so the initial seeded occurrence begins running and blocks on the gate.
+		main.scheduler.start();
+		await retryUntil(
+			async () => expect(await occurrence()).toMatchObject({ status: 'running' }),
+			LOOPS,
+		);
+
+		// While the first run is in flight, a one-off request queues one follow-up, and a second coalesces.
+		expect(await main.runner.enqueueOneOff(TASK_NAME)).toBe('enqueued');
+		expect(await main.runner.enqueueOneOff(TASK_NAME)).toBe('already_queued');
+		expect(await storedOccurrences()).toBe(2);
+
+		// Release the first run; the queued follow-up runs next without overlapping.
+		releaseFirstRun();
+		await retryUntil(async () => {
+			const tasks = await taskRepo.findBy({ taskType: TASK_TYPE });
+			expect(tasks).toHaveLength(2);
+			expect(tasks.every((t) => t.status === 'succeeded')).toBe(true);
+		}, LOOPS);
+		expect(runs).toEqual([DURABLE_RUN, DURABLE_RUN]);
+	}, 30_000);
+
+	it('does not coalesce against a recurring occurrence with a deadline, a future occurrence, or an expired occurrence', async () => {
+		const main = await boot({ hostId: 'main-a', durable: true });
+		const job = await jobRepo.findOneByOrFail({ name: TASK_TYPE });
+		// Replace the initial occurrence with:
+		// 1. a due recurring occurrence that has a missedAfter deadline (can expire while waiting),
+		// 2. a future occurrence,
+		// 3. an expired occurrence.
+		await taskRepo.delete({ jobId: job.id });
+		const now = await taskRepo.readDbTime();
+		await taskRepo.save([
+			taskRepo.create({
+				jobId: job.id,
+				taskType: TASK_TYPE,
+				payload: job.payload,
+				scheduledFor: now,
+				runAt: now,
+				maxAttempts: job.maxAttempts,
+				timeoutSeconds: job.timeoutSeconds,
+				missedAfter: new Date(now.getTime() + 60_000),
+			}),
+			taskRepo.create({
+				jobId: job.id,
+				taskType: TASK_TYPE,
+				payload: job.payload,
+				scheduledFor: new Date(now.getTime() + 60_000),
+				runAt: new Date(now.getTime() + 60_000),
+				maxAttempts: job.maxAttempts,
+				timeoutSeconds: job.timeoutSeconds,
+				missedAfter: new Date(now.getTime() + 120_000),
+			}),
+			taskRepo.create({
+				jobId: job.id,
+				taskType: TASK_TYPE,
+				payload: job.payload,
+				scheduledFor: new Date(now.getTime() - 120_000),
+				runAt: new Date(now.getTime() - 120_000),
+				maxAttempts: job.maxAttempts,
+				timeoutSeconds: job.timeoutSeconds,
+				missedAfter: new Date(now.getTime() - 60_000),
+			}),
+		]);
+
+		expect(await main.runner.enqueueOneOff(TASK_NAME)).toBe('enqueued');
+		expect(await main.runner.enqueueOneOff(TASK_NAME)).toBe('already_queued');
+		expect(await storedOccurrences()).toBe(4);
+	}, 30_000);
+
+	it('enqueues cleanly even when another row already occupies the same scheduledFor millisecond', async () => {
+		const main = await boot({ hostId: 'main-a', durable: true });
+		const job = await jobRepo.findOneByOrFail({ name: TASK_TYPE });
+		await taskRepo.delete({ jobId: job.id });
+		const fixedNow = await taskRepo.readDbTime();
+		// Seed a recurring row at `fixedNow` and pin the DB clock read to that exact millisecond.
+		await taskRepo.save(
+			taskRepo.create({
+				jobId: job.id,
+				taskType: TASK_TYPE,
+				payload: job.payload,
+				scheduledFor: fixedNow,
+				runAt: fixedNow,
+				maxAttempts: job.maxAttempts,
+				timeoutSeconds: job.timeoutSeconds,
+				missedAfter: new Date(fixedNow.getTime() + 60_000),
+			}),
+		);
+		const dataSource = Container.get(DataSource);
+		vi.spyOn(dataSource, 'transaction').mockImplementationOnce((async (
+			runInTransaction: (manager: typeof dataSource.manager) => Promise<unknown>,
+		) => {
+			return await dataSource.manager.transaction(async (manager) => {
+				const managerQuery = manager.query.bind(manager);
+				vi.spyOn(manager, 'query').mockImplementation(
+					async (sql: string, params?: unknown[]): Promise<unknown> => {
+						if (sql.includes('AS "dbNow"')) {
+							return [{ dbNow: fixedNow }];
+						}
+						return (await managerQuery(sql, params)) as unknown;
+					},
+				);
+				return await runInTransaction(manager);
+			});
+		}) as typeof dataSource.transaction);
+
+		expect(await main.runner.enqueueOneOff(TASK_NAME)).toBe('enqueued');
+		const tasks = await taskRepo.findBy({ taskType: TASK_TYPE });
+		expect(tasks).toHaveLength(2);
+		const oneOff = tasks.find((t) => t.missedAfter === null);
+		expect(oneOff).toBeDefined();
+		expect(oneOff?.runAt.getTime()).toBe(fixedNow.getTime());
+		expect(oneOff?.scheduledFor.getTime()).toBe(fixedNow.getTime() + 1);
+	}, 30_000);
 });

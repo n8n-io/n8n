@@ -1181,4 +1181,67 @@ describe('DurableJobProvisioner', () => {
 			expect(jobs.insertMany).not.toHaveBeenCalled();
 		});
 	});
+
+	describe('enqueueOneOff', () => {
+		const TASK_OWNER = {
+			ownerType: 'system-task',
+			ownerId: 'mcp-registry-refresh',
+			ownerMemberId: null,
+		};
+		const JOB_NAME = 'system:mcp-registry-refresh';
+		const runnableJob = (over: Partial<ScheduledJob> = {}) =>
+			jobRow({
+				id: 42,
+				name: JOB_NAME,
+				taskType: JOB_NAME,
+				payload: { n8nVersion: '1.0.0' },
+				enabled: true,
+				orphanedAt: null,
+				maxAttempts: 3,
+				timeoutSeconds: 300,
+				...over,
+			});
+
+		it('inserts one immediate one-off occurrence without modifying the recurring job', async () => {
+			jobs.findByOwnerAndNameForUpdate.mockResolvedValue(runnableJob());
+			tasks.hasDuePendingOneOffForJob.mockResolvedValue(false);
+
+			const result = await provisioner.enqueueOneOff(TASK_OWNER, JOB_NAME);
+
+			expect(result).toBe('enqueued');
+			expect(tasks.insertOneOff).toHaveBeenCalledExactlyOnceWith(manager, {
+				jobId: 42,
+				taskType: JOB_NAME,
+				payload: { n8nVersion: '1.0.0' },
+				maxAttempts: 3,
+				timeoutSeconds: 300,
+			});
+			expect(jobs.advanceMany).not.toHaveBeenCalled();
+			expect(jobs.updateDefinition).not.toHaveBeenCalled();
+		});
+
+		it('coalesces when a due pending one-off occurrence is already waiting', async () => {
+			jobs.findByOwnerAndNameForUpdate.mockResolvedValue(runnableJob());
+			tasks.hasDuePendingOneOffForJob.mockResolvedValue(true);
+
+			const result = await provisioner.enqueueOneOff(TASK_OWNER, JOB_NAME);
+
+			expect(result).toBe('already_queued');
+			expect(tasks.insertOneOff).not.toHaveBeenCalled();
+		});
+
+		it.each([
+			['missing', null],
+			['disabled', runnableJob({ enabled: false })],
+			['quarantined', runnableJob({ orphanedAt: CLOCK })],
+		])('returns not_found when the job is %s', async (_label, storedJob) => {
+			jobs.findByOwnerAndNameForUpdate.mockResolvedValue(storedJob);
+
+			const result = await provisioner.enqueueOneOff(TASK_OWNER, JOB_NAME);
+
+			expect(result).toBe('not_found');
+			expect(tasks.hasDuePendingOneOffForJob).not.toHaveBeenCalled();
+			expect(tasks.insertOneOff).not.toHaveBeenCalled();
+		});
+	});
 });

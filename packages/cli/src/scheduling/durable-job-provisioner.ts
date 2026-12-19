@@ -68,6 +68,9 @@ export interface ProvisionRequest {
 /** What provisioning stamps on the rows it writes, plus the owner it diffs against. */
 type ProvisionScope = Omit<ProvisionRequest, 'desired'>;
 
+/** Outcome of {@link DurableJobProvisioner.enqueueOneOff}. */
+export type EnqueueOneOffResult = 'enqueued' | 'already_queued' | 'not_found';
+
 /** One job as a caller read it, identified by id and pinned to the payload it saw. */
 export interface ObservedJob {
 	id: number;
@@ -227,6 +230,38 @@ export class DurableJobProvisioner {
 		owner: ScheduledJobOwnerRef,
 	): Promise<void> {
 		await this.jobs.deleteByOwnerRef(manager, owner);
+	}
+
+	/**
+	 * Enqueue one immediate occurrence of an existing durable job without changing
+	 * its recurring schedule. Coalesces when a due pending one-off occurrence (no
+	 * `missedAfter` deadline) is already waiting for the job, so repeated calls
+	 * before the executor claims it do not pile up duplicate runs while a recurring
+	 * occurrence with a deadline cannot hide an on-demand request.
+	 *
+	 * Returns `'not_found'` when no runnable (enabled, non-quarantined) job exists
+	 * for `owner` and `jobName`.
+	 */
+	async enqueueOneOff(owner: ScheduledJobOwner, jobName: string): Promise<EnqueueOneOffResult> {
+		return await this.dataSource.transaction(async (manager) => {
+			const job = await this.jobs.findByOwnerAndNameForUpdate(manager, owner, jobName);
+			if (job === null || !job.enabled || job.orphanedAt !== null) {
+				return 'not_found';
+			}
+
+			if (await this.tasks.hasDuePendingOneOffForJob(manager, job.id)) {
+				return 'already_queued';
+			}
+
+			await this.tasks.insertOneOff(manager, {
+				jobId: job.id,
+				taskType: job.taskType,
+				payload: job.payload,
+				maxAttempts: job.maxAttempts,
+				timeoutSeconds: job.timeoutSeconds,
+			});
+			return 'enqueued';
+		});
 	}
 
 	private provisionTransaction({
