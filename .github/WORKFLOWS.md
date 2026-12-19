@@ -925,6 +925,19 @@ Composite actions in `.github/actions/`:
 | `run-workflow-script`    | Run a `.github/scripts` module with no setup or install | Owners and PR quality checks |
 | `docker-registry-login`  | GHCR + DockerHub authentication              | Docker workflows   |
 
+### Docker image cache timings
+
+`build-n8n-docker` and `load-n8n-docker` write elapsed milliseconds to the job
+summary for each phase that runs. Compare the same variant, runner and cache
+result. A lookup checks the key only. A restore downloads the archives on a hit.
+An archive load imports only n8n for template preparation, or both images for a
+consumer. Coverage skips templates.
+
+After a restore miss, `fallback-total` measures the entire rebuild, including
+Bake, archive load, template preparation (if applicable) and publication. Do not
+add those times to the total. Compare Required Checks elapsed time separately
+from the sum of runner minutes.
+
 ### setup-nodejs
 
 ```yaml

@@ -26,6 +26,11 @@ inputs:
 runs:
   using: 'composite'
   steps:
+    - name: Start restore timer
+      id: restore-start
+      shell: bash
+      run: echo "ms=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
+
     - name: Restore image tarball from cache
       id: restore
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -33,52 +38,58 @@ runs:
         key: n8n-docker-image-v2-${{ inputs.build-variant }}-${{ inputs.cache-sha || github.sha }}
         path: /tmp/n8n-images
 
+    - name: Report restore time
+      if: ${{ !cancelled() && steps.restore-start.outputs.ms != '' && steps.restore.outcome != 'skipped' }}
+      shell: bash
+      env:
+        BUILD_VARIANT: ${{ inputs.build-variant }}
+        START: ${{ steps.restore-start.outputs.ms }}
+        RESULT: ${{ steps.restore.outcome != 'success' && steps.restore.outcome || steps.restore.outputs.cache-hit == 'true' && 'hit' || 'miss' }}
+      run: |
+        source .github/actions/build-n8n-docker/phases.sh
+        report_phase restore "$START" "$RESULT"
+
     - name: Load n8n and runners images into docker
       if: steps.restore.outputs.cache-hit == 'true'
       shell: bash
-      # A restore reports a hit whatever it wrote, and writes to the paths
-      # recorded at save time. Fail loudly rather than letting an unexpanded
-      # glob reach `docker load`.
+      env:
+        BUILD_VARIANT: ${{ inputs.build-variant }}
       run: |
-        set -euo pipefail
-        shopt -s nullglob
-        files=(/tmp/n8n-images/*.tar)
-        if [ ${#files[@]} -eq 0 ]; then
-          echo "::error::cache hit but /tmp/n8n-images holds no archives"
-          exit 1
-        fi
-        for f in "${files[@]}"; do docker load -i "$f"; done
+        source .github/actions/build-n8n-docker/phases.sh
+        load_images /tmp/n8n-images restore
 
     - name: Warn on cache miss
+      id: fallback-start
       if: steps.restore.outputs.cache-hit != 'true'
       shell: bash
       env:
         BUILD_VARIANT: ${{ inputs.build-variant }}
-        GITHUB_SHA: ${{ inputs.cache-sha || github.sha }}
+        CACHE_SHA: ${{ inputs.cache-sha || github.sha }}
       run: |
-        echo "::warning::Cache miss for n8n-docker-image-v2-$BUILD_VARIANT-$GITHUB_SHA (SHA $GITHUB_SHA); falling back to rebuild via build-n8n-docker."
+        echo "::warning::Cache miss for n8n-docker-image-v2-$BUILD_VARIANT-$CACHE_SHA (SHA $CACHE_SHA); falling back to rebuild via build-n8n-docker."
+        echo "ms=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
 
     - name: Rebuild image on cache miss
+      id: fallback
       if: steps.restore.outputs.cache-hit != 'true'
       uses: ./.github/actions/build-n8n-docker
       with:
         build-variant: ${{ inputs.build-variant }}
+        fallback-sha: ${{ inputs.cache-sha || github.sha }}
 
-    # build-n8n-docker writes archives rather than loading them, so the fallback
-    # has to load them here or downstream steps find no images.
-    - name: Load rebuilt images into docker
-      if: steps.restore.outputs.cache-hit != 'true'
+    # This total includes the nested build phases. Do not add it to their durations.
+    - name: Report total fallback time
+      if: ${{ !cancelled() && steps.fallback-start.outputs.ms != '' && steps.fallback.outcome != 'skipped' }}
       shell: bash
+      env:
+        BUILD_VARIANT: ${{ inputs.build-variant }}
+        START: ${{ steps.fallback-start.outputs.ms }}
+        RESULT: ${{ steps.fallback.outcome }}
       run: |
-        set -euo pipefail
-        shopt -s nullglob
-        files=(/tmp/n8n-images/*.tar)
-        if [ ${#files[@]} -eq 0 ]; then
-          echo "::error::rebuild produced no archives in /tmp/n8n-images"
-          exit 1
-        fi
-        for f in "${files[@]}"; do docker load -i "$f"; done
+        source .github/actions/build-n8n-docker/phases.sh
+        report_phase fallback-total "$START" "$RESULT"
 
     - name: Use stack templates from the image cache
+      if: inputs.build-variant != 'coverage'
       shell: bash
       run: echo 'N8N_STACK_TEMPLATE_DIR=/tmp/n8n-images/stack-templates' >> "$GITHUB_ENV"
