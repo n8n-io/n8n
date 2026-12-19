@@ -644,6 +644,20 @@ describe('OutboundHttp.requests requestLegacy', () => {
 			Container.set(HttpRequestConfig, new HttpRequestConfig());
 		});
 
+		it('cancels an in-flight request when its signal aborts', async () => {
+			const controller = new AbortController();
+			const client = makeFacade().requests({ useDefaultSsrfPolicy: 'unsafe' });
+			server.once('request', () => controller.abort());
+
+			await expect(
+				client.requestLegacy({
+					url: `http://127.0.0.1:${port}/stall-200`,
+					abortSignal: controller.signal,
+					timeout: 2000,
+				}),
+			).rejects.toMatchObject({ code: 'ERR_CANCELED' });
+		});
+
 		it(
 			'rejects with the HTTP status instead of hanging when the error-response body never terminates',
 			{ timeout: 5000 },

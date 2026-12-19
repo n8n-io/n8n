@@ -276,6 +276,10 @@ export async function buildAxiosConfigFromLegacyRequest(
 
 	const agentOptions: AgentOptions = buildLegacyAgentOptions(requestObject);
 
+	if (requestObject.abortSignal) {
+		axiosConfig.signal = requestObject.abortSignal;
+	}
+
 	if (requestObject.timeout !== undefined) {
 		axiosConfig.timeout = requestObject.timeout;
 	}

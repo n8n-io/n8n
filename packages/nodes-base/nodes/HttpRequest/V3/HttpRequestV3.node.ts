@@ -376,6 +376,7 @@ export class HttpRequestV3 implements INodeType {
 
 				const defaultSendCredentialsOnCrossOriginRedirect = nodeVersion < 4.4;
 				requestOptions = {
+					abortSignal: this.getExecutionCancelSignal(),
 					headers: {},
 					method: requestMethod,
 					uri: url,
@@ -800,6 +801,8 @@ export class HttpRequestV3 implements INodeType {
 
 							throw error;
 						});
+					// The next batch can be canceled before Promise.allSettled attaches its handlers.
+					requestPromise.catch(() => {});
 					requestPromises.push(requestPromise);
 				} else if (authentication === 'genericCredentialType' || authentication === 'none') {
 					if (oAuth1Api) {
@@ -890,6 +893,8 @@ export class HttpRequestV3 implements INodeType {
 						}),
 			),
 		);
+
+		throwIfExecutionCancelled(this);
 
 		let responseData: any;
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
@@ -1207,6 +1212,7 @@ export class HttpRequestV3 implements INodeType {
 					}
 				}
 			} catch (error) {
+				throwIfExecutionCancelled(this);
 				if (!this.continueOnFail()) throw error;
 
 				returnItems.push({

@@ -704,6 +704,7 @@ export interface IRequestOptions {
 	useStream?: boolean;
 	encoding?: string | null;
 	timeout?: number;
+	abortSignal?: GenericAbortSignal;
 	rejectUnauthorized?: boolean;
 	proxy?: string | AxiosProxyConfig;
 	simple?: boolean;

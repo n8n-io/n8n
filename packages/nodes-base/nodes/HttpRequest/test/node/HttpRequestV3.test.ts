@@ -330,6 +330,28 @@ describe('HttpRequestV3', () => {
 			});
 		};
 
+		it('cancels the active request even when the node continues on failure', async () => {
+			mockThreeItems(0);
+			const controller = new AbortController();
+			vi.mocked(executeFunctions.getInputData).mockReturnValue([{ json: {} }]);
+			vi.mocked(executeFunctions.getExecutionCancelSignal).mockReturnValue(controller.signal);
+			vi.mocked(executeFunctions.continueOnFail).mockReturnValue(true);
+			const request = vi.mocked(executeFunctions.helpers.request);
+			request.mockImplementationOnce(() => {
+				controller.abort();
+				return Promise.reject(new Error('Request canceled'));
+			});
+
+			await expect(node.execute.call(executeFunctions)).rejects.toThrow(
+				'The execution was canceled',
+			);
+			const [sent] = request.mock.calls[0];
+			expect(typeof sent !== 'string' && sent.abortSignal).toBe(controller.signal);
+			expect(vi.mocked(executeFunctions.sendMessageToUI).mock.calls[0][0]).not.toHaveProperty(
+				'abortSignal',
+			);
+		});
+
 		it('should stop sending requests when the execution is cancelled during the batch interval', async () => {
 			mockThreeItems(60_000);
 			const controller = new AbortController();
@@ -2117,6 +2139,22 @@ describe('HttpRequestV3', () => {
 				body,
 			});
 		};
+
+		it('stops when the execution is canceled while reading the response stream', async () => {
+			setupRawBody('json');
+			mockResponse(createStream('{"a":1}'));
+			const controller = new AbortController();
+			vi.mocked(executeFunctions.getExecutionCancelSignal).mockReturnValue(controller.signal);
+			vi.mocked(executeFunctions.continueOnFail).mockReturnValue(true);
+			vi.mocked(executeFunctions.helpers.binaryToBuffer).mockImplementationOnce(() => {
+				controller.abort();
+				return Promise.reject(new Error('Stream closed'));
+			});
+
+			await expect(node.execute.call(executeFunctions)).rejects.toThrow(
+				'The execution was canceled',
+			);
+		});
 
 		it.each(['json', 'text', undefined, 'file'])(
 			'should request a stream for the %s response format',
