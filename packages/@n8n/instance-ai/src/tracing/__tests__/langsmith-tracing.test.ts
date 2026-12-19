@@ -21,12 +21,14 @@ import {
 	buildAgentTraceInputs,
 	canEmitTraceOnlyChildRun,
 	createInstanceAiTraceContext,
+	emitTraceOnlyChildRun,
 	createInternalOperationTraceContext,
 	createTraceReplayOnlyContext,
 	continueInstanceAiTraceContext,
 	mergeTraceRunInputs,
 	redactLangSmithTelemetrySpan,
 	releaseTraceClient,
+	runDetachedInTrace,
 	shutdownProductTelemetryProviders,
 	setTraceApprovalMode,
 	setTraceModelId,
@@ -1579,6 +1581,98 @@ describe('createInstanceAiTraceContext', () => {
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it('falls back to a live fallback trace in runDetachedInTrace when the ambient trace is shut down', async () => {
+		const ambientTracing = await createInstanceAiTraceContext({
+			threadId: 'thread-ambient-shutdown',
+			messageId: 'message-ambient-shutdown',
+			runId: 'run-ambient-shutdown',
+			userId: 'user-ambient-shutdown',
+			input: { message: 'ambient' },
+		});
+		const fallbackTracing = await createInstanceAiTraceContext({
+			threadId: 'thread-fallback-live',
+			messageId: 'message-fallback-live',
+			runId: 'run-fallback-live',
+			userId: 'user-fallback-live',
+			input: { message: 'fallback' },
+		});
+		await startForegroundActor(ambientTracing!);
+		await startForegroundActor(fallbackTracing!);
+		const provider = agentsMock.getProvider();
+		const gate = createDeferredPromise<undefined>();
+
+		await ambientTracing!.withActiveSpan(ambientTracing!.actorRun, async () => {
+			await ambientTracing!.finishRun(ambientTracing!.rootRun, { outputs: { status: 'done' } });
+			expect(ambientTracing!.isLive?.()).toBe(false);
+			expect(canEmitTraceOnlyChildRun(fallbackTracing)).toBe(true);
+
+			runDetachedInTrace(fallbackTracing, async () => {
+				await gate.promise;
+				await emitTraceOnlyChildRun(
+					fallbackTracing,
+					{ name: 'detached: fallback' },
+					{ outputs: { ok: true } },
+				);
+			});
+		});
+
+		await fallbackTracing!.finishRun(fallbackTracing!.rootRun, { outputs: { status: 'done' } });
+		expect(fallbackTracing!.isLive?.()).toBe(true);
+		expect(provider.shutdown).toHaveBeenCalledTimes(1);
+
+		gate.resolve(undefined);
+		await vi.waitFor(() => expect(provider.shutdown).toHaveBeenCalledTimes(2));
+		expect(fallbackTracing!.isLive?.()).toBe(false);
+
+		const detachedSpan = agentsMock.getSpans().find((span) => span.name === 'detached: fallback');
+		expect(detachedSpan?.traceId).toBe(fallbackTracing!.rootRun.otelTraceId);
+		expect(detachedSpan?.ended).toBe(true);
+	});
+
+	it('falls back to a live fallback trace in emitTraceOnlyChildRun when the ambient trace is shut down', async () => {
+		const ambientTracing = await createInstanceAiTraceContext({
+			threadId: 'thread-ambient-emit-shutdown',
+			messageId: 'message-ambient-emit-shutdown',
+			runId: 'run-ambient-emit-shutdown',
+			userId: 'user-ambient-emit-shutdown',
+			input: { message: 'ambient' },
+		});
+		const fallbackTracing = await createInstanceAiTraceContext({
+			threadId: 'thread-fallback-emit-live',
+			messageId: 'message-fallback-emit-live',
+			runId: 'run-fallback-emit-live',
+			userId: 'user-fallback-emit-live',
+			input: { message: 'fallback' },
+		});
+		await startForegroundActor(ambientTracing!);
+		await startForegroundActor(fallbackTracing!);
+
+		await ambientTracing!.withActiveSpan(ambientTracing!.actorRun, async () => {
+			await ambientTracing!.finishRun(ambientTracing!.rootRun, { outputs: { status: 'done' } });
+
+			const pathWithFallback = await emitTraceOnlyChildRun(
+				fallbackTracing,
+				{ name: 'fallback: child' },
+				{ outputs: { ok: true } },
+			);
+			expect(pathWithFallback).toBe('handle');
+
+			const pathWithoutFallback = await emitTraceOnlyChildRun(
+				undefined,
+				{ name: 'skipped: child' },
+				{ outputs: { ok: true } },
+			);
+			expect(pathWithoutFallback).toBe('skipped');
+		});
+
+		await fallbackTracing!.finishRun(fallbackTracing!.rootRun, { outputs: { status: 'done' } });
+
+		const fallbackSpan = agentsMock.getSpans().find((span) => span.name === 'fallback: child');
+		expect(fallbackSpan?.traceId).toBe(fallbackTracing!.rootRun.otelTraceId);
+		expect(fallbackSpan?.ended).toBe(true);
+		expect(agentsMock.getSpans().find((span) => span.name === 'skipped: child')).toBeUndefined();
 	});
 
 	it('keeps the provider alive for a queued memory task until it releases, then exports its span and shuts down', async () => {
