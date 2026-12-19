@@ -8,7 +8,7 @@ import type { PrometheusMetricsCollector } from './base';
 
 /**
  * Agent turn metrics: where turns run, turns that wait or get rejected,
- * dropped cross-process relays, and the agent turn queue depth.
+ * dropped cross-process relays, timed-out turns, and the agent turn queue depth.
  */
 @Service()
 export class PrometheusAgentQueueMetricsService implements PrometheusMetricsCollector {
@@ -61,6 +61,12 @@ export class PrometheusAgentQueueMetricsService implements PrometheusMetricsColl
 			labelNames: ['channel'],
 		});
 
+		const turnsTimedOut = new promClient.Counter({
+			name: `${prefix}agent_turns_timed_out_total`,
+			help: 'Agent turns stopped because they ran longer than N8N_AGENTS_TURN_TIMEOUT.',
+		});
+		turnsTimedOut.inc(0);
+
 		this.agentMetrics.onEvent((event) => {
 			switch (event.type) {
 				case 'turn-started':
@@ -80,6 +86,9 @@ export class PrometheusAgentQueueMetricsService implements PrometheusMetricsColl
 					break;
 				case 'relay-dropped':
 					relaysDropped.inc({ channel: event.channel });
+					break;
+				case 'turn-timed-out':
+					turnsTimedOut.inc();
 					break;
 			}
 		});

@@ -10,7 +10,7 @@ import type { ApiHelpers } from '../../../services/api-helper';
 
 // One main and one agent worker. These tests cover the agent paths that are
 // not plain chat turns: tool approvals, workflow tools, the Responses API,
-// agents in workflows, scheduled tasks, load and a crash.
+// agents in workflows, scheduled tasks, the turn time limit, load and a crash.
 test.use({
 	capability: {
 		workers: 1,
@@ -21,6 +21,7 @@ test.use({
 			N8N_COMMUNITY_PACKAGES_ENABLED: 'false',
 			N8N_AGENTS_RUN_ON_WORKERS: 'true',
 			N8N_AGENTS_WORKER_CONCURRENCY: '5',
+			N8N_AGENTS_TURN_TIMEOUT: '20',
 			N8N_GRACEFUL_SHUTDOWN_TIMEOUT: '10',
 		},
 	},
@@ -122,7 +123,7 @@ async function mockModel(stack: N8NStack) {
 		},
 		times: { unlimited: true },
 	});
-	// Turns that contain "slow-turn" hang for five minutes.
+	// Turns that contain "slow-turn" hang far longer than the turn time limit.
 	await proxy.createExpectation({
 		httpRequest: streamed('slow-turn'),
 		httpResponse: {
@@ -416,6 +417,21 @@ test.describe(
 							{ timeout: 150_000, intervals: [5_000] },
 						)
 						.toMatchObject({ ownerKey: worker });
+				});
+
+				await test.step('the turn time limit stops a turn on the worker', async () => {
+					const slow = await open(randomUUID(), 'slow-turn over the limit');
+					await expect.poll(() => executionId(slow.events), { timeout: 30_000 }).toBeTruthy();
+					const slowId = executionId(slow.events)!;
+					expect((await turn(slowId))?.ownerKey).toBe(worker);
+					await expect
+						.poll(async () => (await turn(slowId))?.status, { timeout: 60_000, intervals: [1_000] })
+						.toBe('error');
+					const streamEnd = await Promise.race([
+						slow.done.then(() => 'ended'),
+						new Promise((resolve) => setTimeout(() => resolve('open'), 30_000)),
+					]);
+					expect(streamEnd).toBe('ended');
 				});
 
 				await test.step('the worker takes more turns than its concurrency at once', async () => {

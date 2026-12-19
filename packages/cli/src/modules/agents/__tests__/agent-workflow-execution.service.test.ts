@@ -73,6 +73,7 @@ import type { WorkflowAgentStreamObserver } from '../workflow-agent-stream';
 import { createAgentSkillRefsService } from './test-utils/stored-agent-config';
 import type { AgentSandboxFilesService } from '../agent-sandbox-files.service';
 import type { AgentClusterService } from '../agent-cluster.service';
+import { AgentTurnTimeoutError } from '../agent-turn-timeout.error';
 import type { AgentMainMemory } from '../queue/agent-main-memory.service';
 import { AgentQueueMetrics } from '../queue/agent-queue-metrics';
 import { AgentTurnGate } from '../queue/agent-turn-gate.service';
@@ -611,6 +612,80 @@ describe('AgentWorkflowExecutionService', () => {
 			expect(executionService.startExecutionRecording).not.toHaveBeenCalled();
 		},
 	);
+
+	it('stops a workflow run at the turn time limit and fails the node', async () => {
+		const { service, agentRepository, reconstructionService, executionService } = makeService();
+		const execution = new AbortController();
+		executionService.getAbortSignal.mockReturnValue(execution.signal);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		const runtime = makeRuntime([{ type: 'finish', finishReason: 'cancelled' }]);
+		let runSignal: AbortSignal | undefined;
+		runtime.agent.stream.mockImplementation(
+			async (_input, options: { abortSignal?: AbortSignal }) => {
+				runSignal = options.abortSignal;
+				execution.abort(new AgentTurnTimeoutError(5));
+				return {
+					runId: 'runtime-run-1',
+					stream: makeReadableStream([{ type: 'finish', finishReason: 'cancelled' }]),
+				};
+			},
+		);
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(runtime);
+
+		await expect(
+			service.executeForWorkflow(agentId, 'hello', 'execution-1', 'thread-1', projectId),
+		).rejects.toThrow('limit of 5 seconds');
+
+		expect(runSignal).toBe(execution.signal);
+		expect(executionService.finalizeExecution).toHaveBeenCalledWith(
+			'execution-1',
+			expect.objectContaining({
+				record: expect.objectContaining({ finishReason: 'cancelled', error: null }),
+			}),
+		);
+	});
+
+	it('keeps the result of a workflow run that finished before the time limit fired', async () => {
+		const { service, agentRepository, reconstructionService, executionService } = makeService();
+		const execution = new AbortController();
+		executionService.getAbortSignal.mockReturnValue(execution.signal);
+		agentRepository.findByIdAndProjectId.mockResolvedValue(makeAgent());
+		const runtime = makeRuntime();
+		const chunks: StreamChunk[] = [
+			{ type: 'text-delta', id: 'text-1', delta: 'Done' },
+			{ type: 'finish', finishReason: 'stop' },
+		];
+		runtime.agent.stream.mockResolvedValue({
+			runId: 'runtime-run-1',
+			// The limit fires after the finish chunk, while the stream closes.
+			stream: new ReadableStream<StreamChunk>({
+				start(controller) {
+					for (const chunk of chunks) controller.enqueue(chunk);
+				},
+				pull(controller) {
+					execution.abort(new AgentTurnTimeoutError(5));
+					controller.close();
+				},
+			}),
+		});
+		reconstructionService.reconstructFromAgentEntity.mockResolvedValue(runtime);
+
+		const result = await service.executeForWorkflow(
+			agentId,
+			'hello',
+			'execution-1',
+			'thread-1',
+			projectId,
+		);
+
+		expect(execution.signal.aborted).toBe(true);
+		expect(result.response).toBe('Done');
+		expect(result.finishReason).toBe('stop');
+		expect(executionService.finalizeExecution).toHaveBeenCalledWith(
+			'execution-1',
+			expect.objectContaining({ record: expect.objectContaining({ finishReason: 'stop' }) }),
+		);
+	});
 
 	it('records the collection count in the run telemetry of a stored agent', async () => {
 		const {
