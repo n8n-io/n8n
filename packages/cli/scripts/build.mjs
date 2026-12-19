@@ -211,7 +211,7 @@ function copyAgentIntegrationAssets() {
 }
 
 function generateTimezoneData() {
-	const timezones = ['Etc/UTC', 'Etc/GMT', ...rawTimeZones.map((tz) => tz.name)];
+	const timezones = ['Etc/UTC', 'Etc/GMT', ...rawTimeZones.flatMap((tz) => tz.group)];
 	const data = timezones.sort().reduce((acc, name) => {
 		acc[name] = name.replaceAll('_', ' ');
 		return acc;
