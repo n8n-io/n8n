@@ -16,8 +16,8 @@ import type {
 export interface CredentialReference {
 	sourceId: string | null;
 	/**
-	 * The name of the credential file. Without a file, the name in the node, which a workflow file
-	 * of an export does not hold.
+	 * The name of the credential file. Without a file, the first name in a node. A workflow file of
+	 * an older branch holds no name.
 	 */
 	name: string | undefined;
 	expectedTypes: string[];
@@ -58,11 +58,12 @@ export function collectCredentialReferences(
 			const file = sourceId === null ? undefined : files.get(sourceId);
 			const group = groups.get(key) ?? {
 				sourceId,
-				name: file?.credential.name ?? details.name,
+				name: file?.credential.name,
 				expectedTypes: file ? [file.credential.type] : [],
 				file,
 				workflows: [],
 			};
+			group.name ??= details.name || undefined;
 			group.expectedTypes.push(type);
 			group.workflows.push(workflow);
 			groups.set(key, group);

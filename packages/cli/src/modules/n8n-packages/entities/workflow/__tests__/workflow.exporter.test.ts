@@ -229,12 +229,12 @@ describe('WorkflowExporter', () => {
 			(f) => f.path === 'workflows/my-workflow-wf_abc1234567/workflow.json',
 		);
 		expect(workflowFile).toBeDefined();
-		// Exact match proves the display name is absent; id and managed flag remain.
 		const parsed = jsonParse<{ nodes: Array<{ credentials: Record<string, unknown> }> }>(
 			workflowFile!.content,
 		);
 		expect(parsed.nodes[0].credentials.googlePalmApi).toEqual({
 			id: null,
+			name: '',
 			__aiGatewayManaged: true,
 		});
 	});
