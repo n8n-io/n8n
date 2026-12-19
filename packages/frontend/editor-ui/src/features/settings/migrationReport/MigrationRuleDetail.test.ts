@@ -2155,6 +2155,39 @@ describe('MigrationRuleDetail', () => {
 				expect(breakingChangesApi.updateFindingStatuses).not.toHaveBeenCalled();
 			});
 
+			it('should not count wont_fix rows in the without-owner warning', async () => {
+				vi.mocked(breakingChangesApi.getReportForRule).mockResolvedValue(
+					createMockRuleResult({
+						affectedWorkflows: [
+							mockWorkflowWithIssue,
+							mockWorkflowWithMultipleNodes,
+							{
+								...mockWorkflowWithMultipleNodes,
+								id: 'workflow-wont-fix',
+								name: 'Wont Fix Workflow',
+								status: 'wont_fix',
+							},
+						],
+					}),
+				);
+				renderComponent({ props: { migrationRuleId: 'rule-1' } });
+				await screen.findByText('2 affected');
+
+				await selectRow('Test Workflow 1');
+				await selectRow('Wont Fix Workflow');
+
+				expect(screen.queryByTestId('migration-bulk-notify-no-owner')).not.toBeInTheDocument();
+				expect(screen.getByTestId('migration-bulk-notify-button')).toHaveTextContent(
+					'Notify 1 owner',
+				);
+
+				await selectRow('Test Workflow 2');
+
+				expect(screen.getByTestId('migration-bulk-notify-no-owner')).toHaveTextContent(
+					'1 without an owner',
+				);
+			});
+
 			it('should disable the action when no selected row has an owner', async () => {
 				renderComponent({ props: { migrationRuleId: 'rule-1' } });
 				await screen.findByText('2 affected');
