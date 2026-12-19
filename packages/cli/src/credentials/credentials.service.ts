@@ -230,6 +230,10 @@ type GetManyCredentialsOptions = {
 	};
 };
 
+export type DecryptedCredentialListItem = ICredentialsDecrypted<ICredentialDataDecryptedObject> & {
+	needsSetup?: boolean;
+};
+
 type CredentialsWithCount<T = CredentialsEntity> = {
 	credentials: T[];
 	count: number;
@@ -338,12 +342,12 @@ export class CredentialsService {
 	async getMany(
 		user: User,
 		options: GetManyOptions & { includeData: true },
-	): Promise<Array<ICredentialsDecrypted<ICredentialDataDecryptedObject>>>;
+	): Promise<DecryptedCredentialListItem[]>;
 	async getMany(user: User, options?: GetManyOptions): Promise<CredentialsEntity[]>;
 	async getMany(
 		user: User,
 		options: GetManyOptions = {},
-	): Promise<Array<ICredentialsDecrypted<ICredentialDataDecryptedObject>> | CredentialsEntity[]> {
+	): Promise<DecryptedCredentialListItem[] | CredentialsEntity[]> {
 		const { credentials } = await this.getManyAndCount(user, options);
 		return credentials;
 	}
@@ -351,7 +355,7 @@ export class CredentialsService {
 	async getManyAndCount(
 		user: User,
 		options: GetManyOptions & { includeData: true },
-	): Promise<CredentialsWithCount<ICredentialsDecrypted<ICredentialDataDecryptedObject>>>;
+	): Promise<CredentialsWithCount<DecryptedCredentialListItem>>;
 	async getManyAndCount(user: User, options?: GetManyOptions): Promise<CredentialsWithCount>;
 	async getManyAndCount(
 		user: User,
@@ -364,9 +368,7 @@ export class CredentialsService {
 			includeRestrictions = false,
 			filters = {},
 		}: GetManyOptions = {},
-	): Promise<
-		CredentialsWithCount<ICredentialsDecrypted<ICredentialDataDecryptedObject> | CredentialsEntity>
-	> {
+	): Promise<CredentialsWithCount<DecryptedCredentialListItem | CredentialsEntity>> {
 		const { externalSecretsStore } = filters;
 		const returnAll = hasGlobalScope(user, 'credential:list');
 		const isDefaultSelect = !listQueryOptions.select;
@@ -585,7 +587,7 @@ export class CredentialsService {
 		includeData: boolean,
 		listQueryOptions: ListQuery.Options,
 		onlySharedWithMe: boolean,
-	): Promise<Array<ICredentialsDecrypted<ICredentialDataDecryptedObject>> | CredentialsEntity[]> {
+	): Promise<DecryptedCredentialListItem[] | CredentialsEntity[]> {
 		if (isDefaultSelect) {
 			// Since we're filtering using project ID as part of the relation,
 			// we end up filtering out all the other relations, meaning that if
@@ -647,23 +649,59 @@ export class CredentialsService {
 
 	private async addDecryptedDataToCredentials(
 		credentials: CredentialsEntity[],
-	): Promise<Array<ICredentialsDecrypted<ICredentialDataDecryptedObject>>> {
+	): Promise<DecryptedCredentialListItem[]> {
 		return await Promise.all(
 			credentials.map(async (c: CredentialsEntity & ScopesField) => {
-				const data = c.scopes.includes('credential:update') ? await this.decrypt(c) : undefined;
+				if (!c.scopes.includes('credential:update')) {
+					return { ...c, data: undefined } satisfies DecryptedCredentialListItem;
+				}
+
+				const { data, needsSetup } = await this.readListData(c);
 
 				// We never want to expose the oauthTokenData to the frontend, but it
 				// expects it to check if the credential is already connected.
-				if (data?.oauthTokenData) {
+				if (data.oauthTokenData) {
 					data.oauthTokenData = true;
 				}
 
-				return {
-					...c,
-					data,
-				} satisfies ICredentialsDecrypted<ICredentialDataDecryptedObject>;
+				return { ...c, data, needsSetup } satisfies DecryptedCredentialListItem;
 			}),
 		);
+	}
+
+	/** Judges "needs setup" on the raw data, because the redacted data shows an empty password as set. */
+	private async readListData(
+		credential: CredentialsEntity,
+	): Promise<{ data: ICredentialDataDecryptedObject; needsSetup: boolean }> {
+		let raw: ICredentialDataDecryptedObject;
+		try {
+			raw = await this.decryptOrFail(credential);
+		} catch (error) {
+			if (error instanceof CredentialDataError) {
+				this.reportUnreadableData(error, credential);
+				return { data: {}, needsSetup: !credential.isResolvable };
+			}
+			throw error;
+		}
+
+		// Stored JSON can decrypt to a value that is not an object, which `redact` cannot read.
+		if (!isRecord(raw)) return { data: {}, needsSetup: !credential.isResolvable };
+
+		let needsSetup = false;
+		if (!credential.isResolvable) {
+			try {
+				needsSetup = this.hasNoDecryptedData(credential.type, raw);
+			} catch (error) {
+				// One credential with a broken type must not stop the whole list from loading.
+				this.errorReporter.error(error, {
+					extra: { credentialId: credential.id },
+					tags: { credentialType: credential.type },
+				});
+				needsSetup = isCredentialDataEmpty(raw);
+			}
+		}
+
+		return { data: this.redact(raw, credential), needsSetup };
 	}
 
 	/** The usage scope of each credential in `ids` that exists. Does not check access. */
@@ -1192,15 +1230,19 @@ export class CredentialsService {
 			return this.redact(data, credential);
 		} catch (error) {
 			if (error instanceof CredentialDataError) {
-				this.errorReporter.error(error, {
-					level: 'error',
-					extra: { credentialId: credential.id },
-					tags: { credentialType: credential.type },
-				});
+				this.reportUnreadableData(error, credential);
 				return {};
 			}
 			throw error;
 		}
+	}
+
+	private reportUnreadableData(error: CredentialDataError, credential: CredentialsEntity): void {
+		this.errorReporter.error(error, {
+			level: 'error',
+			extra: { credentialId: credential.id },
+			tags: { credentialType: credential.type },
+		});
 	}
 
 	/**
@@ -1217,19 +1259,32 @@ export class CredentialsService {
 	 * empty; the error is not reported here, because a caller such as the "Won't execute" filter
 	 * would report it again on every request.
 	 */
-	async hasNoData(credential: CredentialsEntity): Promise<boolean> {
+	async hasNoData(
+		credential: CredentialsEntity,
+		onUnreadable?: (error: CredentialDataError) => void,
+	): Promise<boolean> {
 		let data: ICredentialDataDecryptedObject;
 		try {
 			data = await this.decryptOrFail(credential);
 		} catch (error) {
-			if (error instanceof CredentialDataError) return true;
+			if (error instanceof CredentialDataError) {
+				onUnreadable?.(error);
+				return true;
+			}
 			throw error;
 		}
+		return this.hasNoDecryptedData(credential.type, data);
+	}
+
+	private hasNoDecryptedData(
+		credentialType: string,
+		data: ICredentialDataDecryptedObject,
+	): boolean {
 		if (!isRecord(data)) return true;
 
 		let properties: INodeProperties[];
 		try {
-			properties = this.credentialsHelper.getCredentialsProperties(credential.type);
+			properties = this.credentialsHelper.getCredentialsProperties(credentialType);
 		} catch (error) {
 			// An uninstalled package can leave its credentials behind. Their properties, and so
 			// their defaults, are not available; judge the stored data alone, rather than failing
@@ -1242,7 +1297,8 @@ export class CredentialsService {
 		// fills them in, the same way `CredentialsHelper.applyDefaultsAndOverwrites` does.
 		let filled: ICredentialDataDecryptedObject;
 		try {
-			filled = this.credentialsOverwrites.applyOverwrite(credential.type, data);
+			// A copy, so the defaults filled in below never change the caller's data.
+			filled = { ...this.credentialsOverwrites.applyOverwrite(credentialType, data) };
 		} catch (error) {
 			// Bound to a managed app the overwrites no longer hold: a run fails too, until the
 			// credential is reconnected.

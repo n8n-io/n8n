@@ -1606,6 +1606,34 @@ describe('CredentialsService', () => {
 			await expect(service.hasNoData(credential)).resolves.toBe(true);
 		});
 
+		it('tells the caller about unreadable data, so it can report the failure', async () => {
+			const decryptionError = new CredentialDataError(
+				credentials,
+				CREDENTIAL_ERRORS.DECRYPTION_FAILED,
+			);
+			vi.spyOn(Credentials.prototype, 'getData').mockRejectedValueOnce(decryptionError);
+			const onUnreadable = vi.fn();
+
+			await expect(service.hasNoData(credential, onUnreadable)).resolves.toBe(true);
+			expect(onUnreadable).toHaveBeenCalledTimes(1);
+			expect(onUnreadable).toHaveBeenCalledWith(decryptionError);
+		});
+
+		it('does not call the unreadable-data callback for data that decrypts, empty or not', async () => {
+			credentialsHelper.getCredentialsProperties.mockReturnValue(ollamaProperties);
+			const onUnreadable = vi.fn();
+
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce({});
+			await expect(service.hasNoData(credential, onUnreadable)).resolves.toBe(false);
+
+			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce(
+				null as unknown as ICredentialDataDecryptedObject,
+			);
+			await expect(service.hasNoData(credential, onUnreadable)).resolves.toBe(true);
+
+			expect(onUnreadable).not.toHaveBeenCalled();
+		});
+
 		it('counts data that is not an object as empty, instead of failing the caller', async () => {
 			// Stored JSON can decrypt to a value that is not an object.
 			vi.spyOn(Credentials.prototype, 'getData').mockResolvedValueOnce(
@@ -3358,6 +3386,7 @@ describe('CredentialsService', () => {
 						oauthTokenData: { token: 'secret-token' },
 					});
 					credentialTypes.getByName.mockReturnValue(credType);
+					credentialsHelper.getCredentialsProperties.mockReturnValue([]);
 				});
 
 				it('should automatically set includeScopes to true when includeData is true', async () => {
@@ -3448,6 +3477,241 @@ describe('CredentialsService', () => {
 						expect.objectContaining({
 							includeData: true,
 						}),
+					);
+				});
+
+				describe('needsSetup', () => {
+					const listWithUpdateScope = async (credential: CredentialsEntity = regularCredential) => {
+						credentialsRepository.findManyAndCount.mockResolvedValue([[credential], 1]);
+						roleService.addScopes.mockImplementation(
+							(c) => ({ ...c, scopes: ['credential:update'] }) as any,
+						);
+
+						return await service.getMany(ownerUser, { includeData: true });
+					};
+
+					it('is false for a credential left at the defaults of its required fields, and keeps the stored data as it is', async () => {
+						vi.spyOn(Credentials.prototype, 'getData').mockResolvedValue({});
+						credentialsHelper.getCredentialsProperties.mockReturnValue([
+							{
+								displayName: 'Base URL',
+								name: 'baseUrl',
+								type: 'string',
+								required: true,
+								default: 'http://localhost:11434',
+							},
+						]);
+
+						const result = await listWithUpdateScope();
+
+						expect(result[0].needsSetup).toBe(false);
+						expect(result[0].data).toEqual({});
+					});
+
+					it('is false for a credential whose required fields an admin overwrite fills in', async () => {
+						vi.spyOn(Credentials.prototype, 'getData').mockResolvedValue({});
+						credentialsHelper.getCredentialsProperties.mockReturnValue([
+							{
+								displayName: 'Consumer Key',
+								name: 'consumerKey',
+								type: 'string',
+								required: true,
+								default: '',
+							},
+						]);
+						credentialsOverwrites.applyOverwrite.mockReturnValue({ consumerKey: 'key' });
+
+						const result = await listWithUpdateScope();
+
+						expect(result[0].needsSetup).toBe(false);
+					});
+
+					it('is true for a credential with some data and a required field that has no value', async () => {
+						vi.spyOn(Credentials.prototype, 'getData').mockResolvedValue({ user: 'a', host: '' });
+						credentialsHelper.getCredentialsProperties.mockReturnValue([
+							{ displayName: 'User', name: 'user', type: 'string', default: '' },
+							{ displayName: 'Host', name: 'host', type: 'string', required: true, default: '' },
+						]);
+
+						const result = await listWithUpdateScope();
+
+						expect(result[0].needsSetup).toBe(true);
+					});
+
+					it('is true for an empty required password, which the list data shows as an empty value', async () => {
+						vi.spyOn(Credentials.prototype, 'getData').mockResolvedValue({
+							user: 'a',
+							password: '',
+						});
+						const properties: INodeProperties[] = [
+							{ displayName: 'User', name: 'user', type: 'string', default: '' },
+							{
+								displayName: 'Password',
+								name: 'password',
+								type: 'string',
+								typeOptions: { password: true },
+								required: true,
+								default: '',
+							},
+						];
+						credentialsHelper.getCredentialsProperties.mockReturnValue(properties);
+						const credentialType: ICredentialType = {
+							name: regularCredential.type,
+							displayName: 'Test',
+							properties,
+						};
+						credentialTypes.getByName.mockReturnValue(credentialType);
+
+						const result = await listWithUpdateScope();
+
+						expect(result[0].needsSetup).toBe(true);
+						expect(result[0].data?.password).toBe(CREDENTIAL_EMPTY_VALUE);
+					});
+
+					it('is false for a private credential, which has no stored data', async () => {
+						vi.spyOn(Credentials.prototype, 'getData').mockResolvedValue({});
+						credentialsHelper.getCredentialsProperties.mockReturnValue([
+							{ displayName: 'Host', name: 'host', type: 'string', required: true, default: '' },
+						]);
+						connectionStatusProxy.findMyConnections.mockResolvedValue(new Map());
+
+						const result = await listWithUpdateScope({
+							...regularCredential,
+							isResolvable: true,
+						} as CredentialsEntity);
+
+						expect(result[0].needsSetup).toBe(false);
+					});
+
+					it('is true when a required field is shown by an optional default', async () => {
+						// Azure OpenAI: `endpointType` is optional and not stored at its default `classic`,
+						// which shows the required `resourceName`.
+						vi.spyOn(Credentials.prototype, 'getData').mockResolvedValue({ apiKey: 'key' });
+						credentialsHelper.getCredentialsProperties.mockReturnValue([
+							{
+								displayName: 'Endpoint Type',
+								name: 'endpointType',
+								type: 'options',
+								options: [
+									{ name: 'Classic', value: 'classic' },
+									{ name: 'Microsoft Foundry', value: 'foundry' },
+								],
+								default: 'classic',
+							},
+							{
+								displayName: 'API Key',
+								name: 'apiKey',
+								type: 'string',
+								required: true,
+								default: '',
+							},
+							{
+								displayName: 'Resource Name',
+								name: 'resourceName',
+								type: 'string',
+								required: true,
+								default: '',
+								displayOptions: { show: { endpointType: ['classic'] } },
+							},
+						]);
+
+						const result = await listWithUpdateScope();
+
+						expect(result[0].needsSetup).toBe(true);
+					});
+
+					it('is true, with empty data, for unreadable data, and reports the failure once', async () => {
+						const decryptionError = new CredentialDataError(
+							mock<Credentials>({ id: regularCredential.id }),
+							CREDENTIAL_ERRORS.DECRYPTION_FAILED,
+						);
+						vi.spyOn(Credentials.prototype, 'getData').mockRejectedValue(decryptionError);
+
+						const result = await listWithUpdateScope();
+
+						expect(result[0].data).toEqual({});
+						expect(result[0].needsSetup).toBe(true);
+						expect(errorReporter.error).toHaveBeenCalledTimes(1);
+						expect(errorReporter.error).toHaveBeenCalledWith(decryptionError, {
+							extra: { credentialId: regularCredential.id },
+							level: 'error',
+							tags: { credentialType: regularCredential.type },
+						});
+					});
+
+					it.each([
+						{ isResolvable: false, needsSetup: true },
+						{ isResolvable: true, needsSetup: false },
+					])(
+						'keeps the list item, with empty data, when the stored data is not an object (isResolvable: $isResolvable)',
+						async ({ isResolvable, needsSetup }) => {
+							vi.spyOn(Credentials.prototype, 'getData').mockResolvedValue(
+								null as unknown as ICredentialDataDecryptedObject,
+							);
+							connectionStatusProxy.findMyConnections.mockResolvedValue(new Map());
+
+							const result = await listWithUpdateScope({
+								...regularCredential,
+								isResolvable,
+							} as CredentialsEntity);
+
+							expect(result).toHaveLength(1);
+							expect(result[0].data).toEqual({});
+							expect(result[0].needsSetup).toBe(needsSetup);
+						},
+					);
+
+					it('is false, with empty data, for a private credential whose data cannot be read', async () => {
+						vi.spyOn(Credentials.prototype, 'getData').mockRejectedValue(
+							new CredentialDataError(
+								mock<Credentials>({ id: regularCredential.id }),
+								CREDENTIAL_ERRORS.DECRYPTION_FAILED,
+							),
+						);
+						connectionStatusProxy.findMyConnections.mockResolvedValue(new Map());
+
+						const result = await listWithUpdateScope({
+							...regularCredential,
+							isResolvable: true,
+						} as CredentialsEntity);
+
+						expect(result[0].data).toEqual({});
+						expect(result[0].needsSetup).toBe(false);
+					});
+
+					it('is not sent without the credential:update scope', async () => {
+						credentialsRepository.findManyAndCount.mockResolvedValue([[regularCredential], 1]);
+						roleService.addScopes.mockImplementation(
+							(c) => ({ ...c, scopes: ['credential:read'] }) as any,
+						);
+
+						const result = await service.getMany(ownerUser, { includeData: true });
+
+						expect(result[0]).not.toHaveProperty('needsSetup');
+					});
+
+					it.each([
+						{ stored: { apiKey: '' }, needsSetup: true },
+						{ stored: { apiKey: 'key' }, needsSetup: false },
+					])(
+						'falls back to the stored data $stored when the rule fails, and reports the failure once',
+						async ({ stored, needsSetup }) => {
+							vi.spyOn(Credentials.prototype, 'getData').mockResolvedValue(stored);
+							const typeError = new Error('broken type');
+							credentialsHelper.getCredentialsProperties.mockImplementation(() => {
+								throw typeError;
+							});
+
+							const result = await listWithUpdateScope();
+
+							expect(result).toHaveLength(1);
+							expect(result[0].needsSetup).toBe(needsSetup);
+							expect(errorReporter.error).toHaveBeenCalledTimes(1);
+							expect(errorReporter.error).toHaveBeenCalledWith(typeError, {
+								extra: { credentialId: regularCredential.id },
+								tags: { credentialType: regularCredential.type },
+							});
+						},
 					);
 				});
 			});
@@ -3617,6 +3881,7 @@ describe('CredentialsService', () => {
 						apiKey: 'secret-key',
 					});
 					credentialTypes.getByName.mockReturnValue(credType);
+					credentialsHelper.getCredentialsProperties.mockReturnValue([]);
 				});
 
 				it('should include decrypted data when user has credential:update scope', async () => {

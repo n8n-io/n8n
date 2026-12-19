@@ -19,7 +19,6 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import { ProjectTypes } from '@/features/collaboration/projects/projects.types';
 import { createRouter, createWebHistory } from 'vue-router';
 import { flushPromises } from '@vue/test-utils';
-import { CREDENTIAL_EMPTY_VALUE } from 'n8n-workflow';
 import * as projectsApi from '@/features/collaboration/projects/projects.api';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 
@@ -363,7 +362,7 @@ describe('CredentialsView', () => {
 					updatedAt: '2021-05-05T00:00:00Z',
 					scopes: ['credential:update'],
 					isManaged: false,
-					data: {} as unknown as string,
+					needsSetup: true,
 				},
 				{
 					id: '1',
@@ -373,7 +372,7 @@ describe('CredentialsView', () => {
 					updatedAt: '2021-05-05T00:00:00Z',
 					scopes: ['credential:update'],
 					isManaged: false,
-					data: { anyKey: 'any' } as unknown as string,
+					needsSetup: false,
 				},
 			];
 			const { getAllByTestId, getByTestId } = renderComponent();
@@ -386,65 +385,29 @@ describe('CredentialsView', () => {
 			await waitFor(() => expect(getAllByTestId('resources-list-item').length).toBe(2));
 		});
 
-		it('should filter by setupNeeded when object keys are empty', async () => {
+		it('should filter by setupNeeded with the answer of the server, not with the stored data', async () => {
 			await router.push({ name: VIEWS.CREDENTIALS, query: { setupNeeded: 'true' } });
 			const credentialsStore = mockedStore(useCredentialsStore);
 			credentialsStore.allCredentials = [
 				{
 					id: '1',
 					name: 'credential needs setup',
+					type: 'test',
+					createdAt: '2021-05-05T00:00:00Z',
+					updatedAt: '2021-05-05T00:00:00Z',
+					scopes: ['credential:update'],
+					isManaged: false,
+					needsSetup: true,
+				},
+				{
+					id: '2',
+					name: 'random',
 					type: 'test',
 					createdAt: '2021-05-05T00:00:00Z',
 					updatedAt: '2021-05-05T00:00:00Z',
 					scopes: ['credential:update'],
 					isManaged: false,
 					data: { anyKey: '' } as unknown as string,
-				},
-				{
-					id: '2',
-					name: 'random',
-					type: 'test',
-					createdAt: '2021-05-05T00:00:00Z',
-					updatedAt: '2021-05-05T00:00:00Z',
-					scopes: ['credential:update'],
-					isManaged: false,
-					data: { anyKey: 'any value' } as unknown as string,
-				},
-			];
-			const { getAllByTestId, getByTestId } = renderComponent();
-			await flushPromises();
-			expect(getAllByTestId('resources-list-item').length).toBe(1);
-			expect(getByTestId('resources-list-item').textContent).toContain('credential needs setup');
-
-			// Open filter popover first
-			await fireEvent.click(getByTestId('resources-list-filters-trigger'));
-			await fireEvent.click(getByTestId('credential-filter-setup-needed'));
-			await waitFor(() => expect(getAllByTestId('resources-list-item').length).toBe(2));
-		});
-
-		it('should filter by setupNeeded when object keys are "CREDENTIAL_EMPTY_VALUE"', async () => {
-			await router.push({ name: VIEWS.CREDENTIALS, query: { setupNeeded: 'true' } });
-			const credentialsStore = mockedStore(useCredentialsStore);
-			credentialsStore.allCredentials = [
-				{
-					id: '1',
-					name: 'credential needs setup',
-					type: 'test',
-					createdAt: '2021-05-05T00:00:00Z',
-					updatedAt: '2021-05-05T00:00:00Z',
-					scopes: ['credential:update'],
-					isManaged: false,
-					data: { anyKey: CREDENTIAL_EMPTY_VALUE } as unknown as string,
-				},
-				{
-					id: '2',
-					name: 'random',
-					type: 'test',
-					createdAt: '2021-05-05T00:00:00Z',
-					updatedAt: '2021-05-05T00:00:00Z',
-					scopes: ['credential:update'],
-					isManaged: false,
-					data: { anyKey: 'any value' } as unknown as string,
 				},
 			];
 			const { getAllByTestId, getByTestId } = renderComponent();
@@ -814,21 +777,6 @@ describe('CredentialsView', () => {
 			expect(queryByTestId('credential-card-connect')).not.toBeInTheDocument();
 			expect(queryByTestId('credential-card-connected')).not.toBeInTheDocument();
 			expect(getByTestId('card-badge')).toBeInTheDocument();
-		});
-
-		it('does not show the "Needs first setup" badge for private credentials with empty data', () => {
-			enableDynamicCredentials();
-			const credentialsStore = mockedStore(useCredentialsStore);
-			credentialsStore.allCredentials = [
-				buildPrivateUnconnectedCredential({
-					connectedByMe: true,
-					data: {} as unknown as string,
-				}),
-			];
-
-			const { getByTestId } = renderComponent();
-
-			expect(getByTestId('resources-list-item').textContent).not.toContain('Needs first setup');
 		});
 
 		it('refetches credentials when the Connect button completes successfully', async () => {
