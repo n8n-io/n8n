@@ -44,6 +44,7 @@ import type { AgentExecutionMetrics } from '@/modules/agents/agent-execution-met
 import type { AgentGoalBasedTelemetryService } from '@/modules/agents/agent-goal-based-telemetry.service';
 import type { Publisher } from '@n8n/backend-services';
 import { testCluster } from '@/modules/agents/__tests__/test-utils/cluster';
+import { AgentQueueMetrics } from '@/modules/agents/queue/agent-queue-metrics';
 import type { ExternalHooks } from '@/external-hooks';
 import { AgentAttentionFlagRepository } from '@/modules/agents/repositories/agent-attention-flag.repository';
 import { AgentBackgroundJob } from '@/modules/agents/entities/agent-background-job.entity';
@@ -263,6 +264,7 @@ describe('AgentExecutionRepository', () => {
 			mock<AgentTraceCollectionService>(),
 			mock<EventService>(),
 			testCluster(),
+			new AgentQueueMetrics(),
 		);
 		const queueUpdates = mock<AgentExecutionUpdateBroadcaster>();
 		const settingsService = new AgentsSettingsService(

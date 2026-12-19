@@ -97,6 +97,26 @@ interface AgentChatWarning {
 	code?: string;
 }
 
+const SERVER_BUSY_CODES = [
+	AGENT_CHAT_ERROR_CODES.mainBusy,
+	AGENT_CHAT_ERROR_CODES.queueFull,
+	AGENT_CHAT_ERROR_CODES.lowMemory,
+] as const;
+
+export type AgentServerBusyCode = (typeof SERVER_BUSY_CODES)[number];
+
+const isServerBusyCode = (code: string | undefined): code is AgentServerBusyCode =>
+	SERVER_BUSY_CODES.some((busyCode) => busyCode === code);
+
+/** n8n had no room for the turn. */
+export interface AgentServerBusyNotice {
+	code: AgentServerBusyCode;
+	/** True when n8n rejected the message before it accepted it, so the draft stays in the composer. */
+	draftKept: boolean;
+	/** Epoch milliseconds after which a new try can work. */
+	retryAt: number;
+}
+
 export interface UseAgentChatStreamParams {
 	projectId: Ref<string>;
 	agentId: Ref<string>;
@@ -297,6 +317,13 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 	const warnings = ref<AgentChatWarning[]>([]);
 	const dismissedWarningKeys = new Set<string>();
 	const modelCheckStage = ref<'input' | 'output' | null>(null);
+	/**
+	 * Set when n8n rejects a turn because it has no room now. Cleared when n8n
+	 * accepts the next message, and when the chat changes.
+	 */
+	const serverBusy = ref<AgentServerBusyNotice | null>(null);
+	/** Messages that a host sent: their text is not in the composer. */
+	const sentOutsideComposer = new WeakSet<ChatMessage>();
 
 	const messagingState = computed<
 		'idle' | 'waitingFirstChunk' | 'receiving' | 'checkingInput' | 'checkingOutput'
@@ -776,6 +803,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		steeringQueueIds.value.clear();
 		isReorderingQueue.value = false;
 		consumedQueueIds.clear();
+		// A busy rejection belongs to the chat that got it.
+		serverBusy.value = null;
 		steerableExecutionId.value = null;
 		queueVersion++;
 		activeExecutionId.value = null;
@@ -1387,6 +1416,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				if (session.userMessage && earlySend.value?.message === session.userMessage)
 					earlySend.value.queueId = event.queueId;
 				acceptedSessionId.value = event.sessionId;
+				// n8n accepted a message, also when it opens no live stream for it.
+				serverBusy.value = null;
 				detachExcessWaitingStreams();
 				session.onAccepted?.(event.queueId);
 				session.onAccepted = undefined;
@@ -1421,6 +1452,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 				fatalError.value = null;
 				warnings.value = [];
 				modelCheckStage.value = null;
+				serverBusy.value = null;
 				if (session.userMessage) {
 					const started = messages.value.some(
 						(message) =>
@@ -1774,6 +1806,20 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 					fatalError.value = { message: event.message, missing: event.missing ?? [] };
 				} else if (event.errorCode === AGENT_CHAT_ERROR_CODES.agentUnavailable) {
 					params.onAgentUnavailable?.();
+				} else if (isServerBusyCode(event.errorCode)) {
+					const rejectedMessage =
+						session.userMessage && !session.queueId && !session.executionId
+							? session.userMessage
+							: undefined;
+					// The send of a message that n8n never accepted ends as busy, so that
+					// its caller keeps the text for a new try.
+					if (rejectedMessage) session.busy = true;
+					serverBusy.value = {
+						code: event.errorCode,
+						// Only a message that the user typed is still in the composer.
+						draftKept: rejectedMessage !== undefined && !sentOutsideComposer.has(rejectedMessage),
+						retryAt: Date.now() + (event.retryAfterSeconds ?? 0) * TIME.SECOND,
+					};
 				} else if (session.userMessage && !session.executionId) {
 					showError(new Error(event.message), locale.baseText('agents.chat.queue.sendError'));
 				} else {
@@ -2310,6 +2356,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		onAccepted?: (queueId?: string) => void,
 		clientContext?: Record<string, unknown>,
 		scheduleTest?: AgentScheduleTest,
+		/** False when a host sends the text, so that it is not in the composer. */
+		fromComposer = true,
 	): Promise<'sent' | 'busy'> {
 		const trimmed = text.trim();
 		if ((!trimmed && !files?.length) || isSubmitting.value || isLoadingHistory.value) return 'busy';
@@ -2331,6 +2379,7 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 			})),
 			...(references?.length ? { references } : {}),
 		};
+		if (!fromComposer) sentOutsideComposer.add(userMessage);
 		// Nothing waits ahead of the first message of a new session, so its run starts
 		// right away. The message shows now, not when the run starts.
 		if (params.newSession?.value === true && messages.value.length === 0) {
@@ -2384,6 +2433,10 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 
 	function dismissFatalError(): void {
 		fatalError.value = null;
+	}
+
+	function dismissServerBusy(): void {
+		serverBusy.value = null;
 	}
 
 	function dismissWarning(index: number): void {
@@ -2519,6 +2572,8 @@ export function useAgentChatStream(params: UseAgentChatStreamParams) {
 		messagingState,
 		fatalError,
 		warnings,
+		serverBusy,
+		dismissServerBusy,
 		loadHistory,
 		refresh,
 		clearHistory,

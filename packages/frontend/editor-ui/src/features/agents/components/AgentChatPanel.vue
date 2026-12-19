@@ -77,6 +77,7 @@ import {
 	AGENTS_CHAT_INTERACTION_EXTENSIONS,
 	type AgentsChatInteractionExtension,
 } from '@/features/ai/shared/agentsChat/interactionRegistry';
+import AgentChatBusyNotice from './AgentChatBusyNotice.vue';
 import AgentChatEmptyState from './AgentChatEmptyState.vue';
 import AgentNewTestRunButton from './AgentNewTestRunButton.vue';
 import AgentTestRunToolsNotice from './AgentTestRunToolsNotice.vue';
@@ -400,6 +401,8 @@ const {
 	resume,
 	cancelAndSteer,
 	dismissFatalError,
+	serverBusy,
+	dismissServerBusy,
 	dismissWarning,
 	clearBudgetNotices,
 	sessionTestTaskId,
@@ -1757,7 +1760,10 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 			consumeQueuedExternalMessage(text);
 		};
 		emitMessageSending({ text, files, clientContext });
-		const sending = sendMessage(text, sentFiles, onAccepted, clientContext, scheduleTest);
+		// A host send tells the stream that its text is not in the composer.
+		const sending = fromComposer
+			? sendMessage(text, sentFiles, onAccepted, clientContext, scheduleTest)
+			: sendMessage(text, sentFiles, onAccepted, clientContext, scheduleTest, false);
 		isPreparingToSend.value = false;
 		const result = await sending;
 		// A send the server never accepted (busy, failed, lost) won't bring the real
@@ -2473,6 +2479,10 @@ onBeforeUnmount(() => {
 					</N8nTooltip>
 				</template>
 			</N8nCallout>
+		</div>
+
+		<div v-if="serverBusy" :class="$style.warningBanner">
+			<AgentChatBusyNotice :notice="serverBusy" @dismiss="dismissServerBusy" />
 		</div>
 
 		<template v-if="isCenteredEmpty">
