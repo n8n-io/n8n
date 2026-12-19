@@ -1059,6 +1059,9 @@ In **Actions → Docker: Build and Push → Run workflow**, select the branch an
 This option overrides the push and architecture inputs. It builds all six images on amd64 and arm64.
 It does not publish to an external registry, sign images, or create a release.
 
+In parallel, the release SBOM job generates the source SBOM and third-party license list from the same commit.
+It checks all source components for valid SPDX licenses or permitted license references. It does not upload release assets.
+
 The two builders upload OCI archives for one day. One validation runner imports them into a temporary
 loopback registry, verifies each index, and runs six SBOM and license checks in parallel on the host architecture.
 The summary shows build times, local index digests, and scan results. The policy tests simulate verification failures.
