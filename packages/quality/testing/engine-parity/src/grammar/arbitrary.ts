@@ -3,9 +3,10 @@ import fc from 'fast-check';
 import { compile } from '../compile/to-sdk';
 import { allowedEntries } from './catalog';
 import type { CatalogEntry, GenContext } from './catalog';
-import { blockSize, lowerBlock, newLowerState } from './combinators';
+import { blockSize, connect, lowerBlock, newLowerState } from './combinators';
 import type { Block, LowerState, NodeDraft, PlacedNode } from './combinators';
 import { triggerItemsArb } from './data';
+import { pick } from './expressions';
 import type { IrEdge, IrItem, IrNode, IrWorkflow, ParityCase } from './ir';
 import { resolveDraft } from './resolve';
 import type { ParityRules } from './rules';
@@ -14,6 +15,10 @@ import type { ParityRules } from './rules';
 export interface GeneratedCase {
 	main: Block;
 	items: IrItem[];
+	/** More triggers. Each one has its own branch, or connects into a node of the main flow. */
+	extraTriggers: Array<{ block: Block } | { attach: number }>;
+	/** Index of the trigger that fires. 0 is the main trigger. */
+	fired: number;
 }
 
 const MAIN_TRIGGER = 'Trigger';
@@ -133,20 +138,56 @@ export function blockArb(rules: ParityRules): fc.Arbitrary<Block> {
 
 export function generatedCaseArb(rules: ParityRules): fc.Arbitrary<GeneratedCase> {
 	const block = blockArb(rules);
-	return fc.record({
-		// The main trigger counts as one node.
-		main: block.filter((main) => blockSize(main) <= rules.limits.nodes - 1),
+	const nodeChain = fc
+		.array(
+			draftArb(allowedEntries(rules.nodes, 'plain'), { rules }).map(
+				(node): Block => ({ kind: 'node', node }),
+			),
+			{ minLength: 1, maxLength: 2 },
+		)
+		.map((blocks): Block => ({ kind: 'chain', blocks }));
+
+	const { multiTrigger } = rules.features;
+	const budget = rules.limits.nodes - 1; // Reserve the main trigger.
+	if (multiTrigger && budget < 2) {
+		throw new Error('A multi-trigger workflow needs two triggers and a main node');
+	}
+	const cases = fc.record({
+		main: block.filter((main) => blockSize(main) <= budget),
 		items: triggerItemsArb(rules.limits.items),
+		extraTriggers: multiTrigger
+			? fc.array(fc.oneof(fc.record({ block: nodeChain }), fc.record({ attach: pick })), {
+					minLength: 1,
+					maxLength: 2,
+				})
+			: fc.constant([]),
 	});
+	if (!multiTrigger) return cases.map((generated) => ({ ...generated, fired: 0 }));
+	const withinBudget = cases.filter(({ main, extraTriggers }) => {
+		let size = blockSize(main) + extraTriggers.length;
+		for (const extra of extraTriggers) {
+			if ('block' in extra) size += blockSize(extra.block);
+		}
+		return size <= budget;
+	});
+	return withinBudget.chain((generated) =>
+		fc
+			.noBias(fc.nat({ max: generated.extraTriggers.length }))
+			.map((fired) => ({ ...generated, fired })),
+	);
 }
 
-function descendants(key: string, edges: IrEdge[]): Set<string> {
+function pickFrom<T>(list: T[], fraction: number): T {
+	return list[Math.floor(fraction * list.length)];
+}
+
+function descendants(key: string, edges: IrEdge[], skip?: string): Set<string> {
 	const found = new Set<string>();
 	const queue = [key];
 	while (queue.length > 0) {
 		const current = queue.shift()!;
 		for (const edge of edges) {
-			if (edge.from === current && !found.has(edge.to)) {
+			if (edge.from === current && edge.to !== skip && !found.has(edge.to)) {
 				found.add(edge.to);
 				queue.push(edge.to);
 			}
@@ -162,14 +203,23 @@ function descendants(key: string, edges: IrEdge[]): Set<string> {
  * that does not exist. Not a node on a parallel branch: engine v1 runs
  * branches one after another, so whether that node ran depends on run order.
  */
-function toIrNodes(placed: PlacedNode[], edges: IrEdge[]): IrNode[] {
+function toIrNodes(placed: PlacedNode[], edges: IrEdge[], fired?: string): IrNode[] {
+	const reached = fired && descendants(fired, edges);
 	return placed.map((node) => {
+		// A shared path can skip the main trigger and part of its branch.
 		const upstream = new Set(node.upstream);
+		if (fired && reached && reached.has(node.key)) {
+			upstream.clear();
+			upstream.add(fired);
+			for (const key of node.upstream) {
+				if (reached.has(key) && !descendants(fired, edges, key).has(node.key)) upstream.add(key);
+			}
+		}
 		const downstream = [...descendants(node.key, edges)].filter(
 			(key) => key !== node.key && !upstream.has(key),
 		);
 		const params = resolveDraft(node.draft, {
-			scope: { upstream: node.upstream, elsewhere: [...downstream, 'Ghost'] },
+			scope: { upstream: [...upstream], elsewhere: [...downstream, 'Ghost'] },
 			subWorkflowId: node.subWorkflowId,
 		});
 		return {
@@ -211,19 +261,34 @@ export function toIr(generated: GeneratedCase): IrWorkflow {
 		{ ends: [{ from: MAIN_TRIGGER, out: 0 }], upstream: [MAIN_TRIGGER] },
 		state,
 	);
+	const mainNodes = state.nodes.map((node) => node.key);
+
 	const triggers: IrNode[] = [
 		{ key: MAIN_TRIGGER, catalogId: 'trigger.manual', params: {}, via: 'trigger' },
 	];
+	generated.extraTriggers.forEach((extra, i) => {
+		const key = `${MAIN_TRIGGER} ${i + 2}`;
+		triggers.push({ key, catalogId: 'trigger.manual', params: {}, via: 'trigger' });
+		if ('block' in extra) {
+			lowerBlock(extra.block, { ends: [{ from: key, out: 0 }], upstream: [key] }, state);
+		} else {
+			// Only one trigger fires, so only one path reaches this input.
+			const target = pickFrom(mainNodes, extra.attach);
+			connect(state, [{ from: key, out: 0 }], target, 0);
+		}
+	});
+
 	const subWorkflows = lowerSubWorkflows(state);
 	const { edges } = state;
-	const nodes = toIrNodes(state.nodes, edges);
+	const firedTrigger = triggers[generated.fired].key;
+	const nodes = toIrNodes(state.nodes, edges, generated.fired === 0 ? undefined : firedTrigger);
 
 	return {
 		triggers,
 		nodes,
 		edges,
 		triggerItems: generated.items,
-		firedTrigger: MAIN_TRIGGER,
+		firedTrigger,
 		...(Object.keys(subWorkflows).length > 0 ? { subWorkflows } : {}),
 	};
 }
