@@ -43,12 +43,6 @@ export class WorkflowToolService {
 	// Determines if we should use input schema when creating the tool
 	private useSchema: boolean;
 
-	// Sub-workflow id, pulled from referenced sub-workflow
-	private subWorkflowId: string | undefined;
-
-	// Sub-workflow execution id, will be set after the sub-workflow is executed
-	private subExecutionId: string | undefined;
-
 	private returnAllItems: boolean = false;
 
 	constructor(
@@ -150,7 +144,12 @@ export class WorkflowToolService {
 				}
 
 				try {
-					const response = await this.runFunction(context, query, itemIndex, runManager);
+					const { response, subExecutionId, subWorkflowId } = await this.runFunction(
+						context,
+						query,
+						itemIndex,
+						runManager,
+					);
 
 					const processedResponse = this.handleToolResponse(response);
 
@@ -168,11 +167,11 @@ export class WorkflowToolService {
 					// Once the sub-workflow is executed, add the output data to the context
 					// This will be used to link the sub-workflow execution in the parent workflow
 					let metadata: ITaskMetadata | undefined;
-					if (this.subExecutionId && this.subWorkflowId) {
+					if (subExecutionId && subWorkflowId) {
 						metadata = {
 							subExecution: {
-								executionId: this.subExecutionId,
-								workflowId: this.subWorkflowId,
+								executionId: subExecutionId,
+								workflowId: subWorkflowId,
 							},
 						};
 					}
@@ -291,8 +290,6 @@ export class WorkflowToolService {
 				},
 				returnLastRunOnly: true, // The tool's answer is the sub-workflow's final-run output, not its internal multi-run computation.
 			});
-			// Set sub-workflow execution id so it can be used in other places
-			this.subExecutionId = receivedData.executionId;
 		} catch (error) {
 			throw new NodeOperationError(context.getNode(), error as Error);
 		}
@@ -331,11 +328,15 @@ export class WorkflowToolService {
 		query: string | IDataObject,
 		itemIndex: number,
 		runManager?: CallbackManagerForToolRun,
-	): Promise<IDataObject | INodeExecutionData[]> {
+	): Promise<{
+		response: IDataObject | INodeExecutionData[];
+		subExecutionId: string;
+		subWorkflowId: string;
+	}> {
 		const source = context.getNodeParameter('source', itemIndex) as string;
 		const workflowProxy = context.getWorkflowDataProxy(0);
 
-		const { workflowInfo } = await this.getSubWorkflowInfo(
+		const { workflowInfo, subWorkflowId } = await this.getSubWorkflowInfo(
 			context,
 			source,
 			itemIndex,
@@ -344,16 +345,14 @@ export class WorkflowToolService {
 		const rawData = this.prepareRawData(context, query, itemIndex);
 		const items = await this.prepareWorkflowItems(context, query, itemIndex, rawData);
 
-		this.subWorkflowId = workflowInfo.id;
-
-		const { response } = await this.executeSubWorkflow(
+		const result = await this.executeSubWorkflow(
 			context,
 			workflowInfo,
 			items,
 			workflowProxy,
 			runManager,
 		);
-		return response;
+		return { ...result, subWorkflowId };
 	}
 
 	/**
