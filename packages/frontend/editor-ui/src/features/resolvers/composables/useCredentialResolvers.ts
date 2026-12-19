@@ -1,4 +1,6 @@
 import { h, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { VIEWS } from '@n8n/frontend-constants/views';
 import type {
 	CredentialResolver,
 	CredentialResolverAffectedWorkflow,
@@ -24,6 +26,7 @@ export interface ModalCallbacks {
 }
 
 export function useCredentialResolvers() {
+	const router = useRouter();
 	const rootStore = useRootStore();
 	const uiStore = useUIStore();
 	const message = useMessage();
@@ -70,6 +73,8 @@ export function useCredentialResolvers() {
 		const confirmMessage = h(ResolverDeleteConfirmMessage, {
 			resolverName: resolver.name,
 			affectedWorkflows,
+			workflowHref: (workflowId: string) =>
+				router.resolve({ name: VIEWS.WORKFLOW, params: { workflowId } }).href,
 		});
 
 		const deleteConfirmed = await message.confirm(
