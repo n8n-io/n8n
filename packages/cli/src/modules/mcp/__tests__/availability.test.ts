@@ -1,7 +1,7 @@
 import { MCP_SKILLS_EXTENSION_FLAG } from '@n8n/api-types';
 import type { ModuleRegistry } from '@n8n/backend-common';
 import { CustomMcpServersGate } from '@n8n/backend-module-mcp-servers';
-import type { PostHogClient } from '@n8n/backend-services';
+import { InstanceWriteAccessService, type PostHogClient } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
@@ -21,6 +21,7 @@ vi.mock('@/modules/knowledge', () => ({ KnowledgeAvailabilityService: class {} }
 vi.mock('@/modules/skills', () => ({ SkillsGate: class {} }));
 vi.mock('@n8n/backend-module-mcp-servers', () => ({ CustomMcpServersGate: class {} }));
 
+const writes = mockInstance(InstanceWriteAccessService);
 const agents = mockInstance(AgentsSettingsService);
 const knowledge = mockInstance(KnowledgeAvailabilityService);
 const servers = mockInstance(CustomMcpServersGate);
@@ -81,10 +82,29 @@ function setup() {
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	writes.isReadOnly.mockReturnValue(false);
 	agents.getEnabled.mockResolvedValue(true);
 	servers.isEnabled.mockResolvedValue(true);
 	knowledge.isCollectionsEnabled.mockResolvedValue(true);
 	Object.assign(skills, { isEnabled: true });
+});
+
+it('keeps reads but stops direct and routed edits when an instance becomes read-only', async () => {
+	const { request } = setup();
+	const call = await request({ method: 'tools/list' });
+	const edits = new Catalog([
+		action('list', 'workflow:list', true),
+		{ ...action('save', 'workflow:list', true), risk: 'write' },
+		{ ...action('remove', 'workflow:list'), risk: 'destructive' },
+	]);
+	expect(edits.tools(call).map((tool) => tool.name)).toContain('save');
+	writes.isReadOnly.mockReturnValue(true);
+	expect(edits.tools(call).map((tool) => tool.name)).toEqual(['list', 'discover_operations']);
+	await expect(edits.execute(call, 'save', {})).rejects.toThrow('not available');
+	await expect(
+		edits.execute(call, 'destructive_operation', { name: 'remove', input: {} }),
+	).rejects.toThrow('not available');
+	await expect(edits.execute(call, 'list', {})).resolves.toBe('list');
 });
 
 it('checks the current user before including skills in a direct tool with mixed grants', async () => {

@@ -1,6 +1,6 @@
 import { MCP_SKILLS_EXTENSION_FLAG } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
-import { PostHogClient } from '@n8n/backend-services';
+import { InstanceWriteAccessService, PostHogClient } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
 import type { ApiKeyScope } from '@n8n/permissions';
@@ -122,11 +122,15 @@ export class McpAvailability {
 			}
 			return true;
 		});
+		const writes = Container.get(InstanceWriteAccessService);
 		return {
 			...caller,
 			scopes,
 			editorScopes,
-			...(knowledge === 'state' && { isOperationAvailable: knowledgeStateOnly }),
+			// The branch can become read-only between discovery and execution.
+			isOperationAvailable: (op) =>
+				(op.risk === 'read' || !writes.isReadOnly()) &&
+				(knowledge !== 'state' || knowledgeStateOnly(op)),
 		};
 	}
 }

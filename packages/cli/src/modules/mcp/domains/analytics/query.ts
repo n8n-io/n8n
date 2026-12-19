@@ -6,6 +6,7 @@ import { DateTime } from 'luxon';
 
 import type { Query } from './index';
 import { exampleLimit } from './metrics';
+import { overviewGuide } from './overview';
 import { defaultBucket, intervals, windows } from './trend-math';
 import { trends } from './trends';
 import { type Call, OperationError } from '../../operation';
@@ -63,7 +64,9 @@ export async function queryTrends({ user, signal }: Call, query: Query) {
 	);
 	const workflowIds = query.workflowId ? allowed.filter((id) => id === query.workflowId) : allowed;
 	if (workflowIds.length > limits.workflows) {
-		throw new OperationError('More than 900 workflows. Specify a projectId or workflowId.');
+		throw new OperationError(
+			`More than 900 workflows. Specify a projectId or workflowId. ${overviewGuide}`,
+		);
 	}
 	if (!workflowIds.length) return trends([], query, period);
 	signal.throwIfAborted();
@@ -83,7 +86,7 @@ export async function queryTrends({ user, signal }: Call, query: Query) {
 	signal.throwIfAborted();
 	if (runs.length > limits.executions) {
 		throw new OperationError(
-			'More than 10,000 executions. Narrow the time range, filter by workflowId, mode or status, or disable comparison.',
+			`More than 10,000 executions. Narrow the time range, filter by workflowId, mode or status, or disable comparison. ${overviewGuide}`,
 		);
 	}
 	return trends(runs, query, period);

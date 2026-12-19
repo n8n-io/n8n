@@ -30,6 +30,7 @@ Search `discover_operations` for `execution analytics metric dictionary`. The di
 
 | Operation | Data and limits |
 | --- | --- |
+| `get_instance_overview` | Start here for production counts, failures, runtime, a time series and the workflows with the most failures. Requires `insights:read` and licensed Insights. Use `today`, `7d` or `30d` in UTC. Insights can lag and omit empty intervals. Unlike retained execution queries, this includes production runs that have no saved execution. |
 | `get_insights_summary` | Requires `insights:read`. Use an optional project and a licensed date range. This is not a query of individual execution records. |
 | `query_execution_trends` | Requires licensed Insights, `execution:list` and user access to read executions for the workflows. Compare counts, failure rates and p50/p95 latency by start time. Only retained records count. Limit: 31 days per period, 96 buckets, 900 workflows and 10,000 runs across both periods. Hourly data and both periods must fit the license. |
 | `query_agent_execution_trends` | Requires `agent:read` for one agent. Compare errors, latency and tokens by creation time. Only the newest 250 matching top-level runs count. Check `partial` for each period and bucket. |

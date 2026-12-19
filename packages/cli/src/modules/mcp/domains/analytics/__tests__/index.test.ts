@@ -40,6 +40,34 @@ describe('execution analytics', () => {
 		vi.useRealTimers();
 	});
 
+	it('only offers the overview with insights:read and an active, licensed dashboard', async () => {
+		const reader: Call = { ...call, scopes: ['insights:read'] };
+		const name = 'get_instance_overview';
+		const overview = async () =>
+			await catalog.execute(reader, 'read_operation', { name, input: {} });
+		await expect(
+			catalog.execute(reader, 'discover_operations', { query: 'production' }),
+		).resolves.toMatchObject({ operations: [{ name, risk: 'read', tool: 'read_operation' }] });
+		await expect(catalog.execute(call, 'read_operation', { name, input: {} })).rejects.toThrow(
+			'Operation not available',
+		);
+		modules.isActive.mockReturnValue(false);
+		await expect(overview()).rejects.toThrow('Operation not available');
+		modules.isActive.mockReturnValue(true);
+		license.isInsightsDashboardLicensed.mockReturnValue(false);
+		await expect(overview()).rejects.toThrow('Operation not available');
+	});
+
+	it.each([{ window: '90d' }, { limit: 11 }, { limit: 0 }, { status: 'error' }])(
+		'rejects unsupported overview input %j',
+		async (input) => {
+			const reader: Call = { ...call, scopes: ['insights:read'] };
+			await expect(
+				catalog.execute(reader, 'read_operation', { name: 'get_instance_overview', input }),
+			).rejects.toThrow('Invalid input');
+		},
+	);
+
 	it('checks dashboard availability on every call', async () => {
 		modules.isActive.mockReturnValue(false);
 		await expect(catalog.execute(call, query, range)).rejects.toThrow('Operation not available');
@@ -76,11 +104,15 @@ describe('execution analytics', () => {
 		sharing.getSharedWorkflowIdsForScopes.mockResolvedValueOnce(
 			Array.from({ length: 901 }, (_, i) => String(i)),
 		);
-		await expect(catalog.execute(call, query, range)).rejects.toThrow('projectId or workflowId');
+		await expect(catalog.execute(call, query, range)).rejects.toThrow(
+			/projectId or workflowId.*get_instance_overview/,
+		);
 		repository.find.mockResolvedValueOnce(
 			Array<ExecutionEntity>(10_001).fill(new ExecutionEntity()),
 		);
-		await expect(catalog.execute(call, query, range)).rejects.toThrow('Narrow the time range');
+		await expect(catalog.execute(call, query, range)).rejects.toThrow(
+			/Narrow the time range.*get_instance_overview/,
+		);
 	});
 
 	it('counts completed runs separately and ranks increases and decreases by magnitude', async () => {

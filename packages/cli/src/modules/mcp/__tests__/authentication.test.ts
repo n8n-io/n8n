@@ -92,7 +92,7 @@ describe('InstanceAuthentication', () => {
 		req.body = { method: 'tools/list' };
 		keys.authenticate.mockResolvedValue({ user, scopes: ['skill:list'], editorScopes: [] });
 
-		expect(await auth.authenticate(req, res)).toEqual({ user, scopes: [], editorScopes: [] });
+		expect(await auth.authenticate(req, res)).toMatchObject({ user, scopes: [], editorScopes: [] });
 		expect(req.ctx?.security?.apiKeyScopes).toEqual([]);
 	});
 
@@ -174,7 +174,7 @@ describe('InstanceAuthentication', () => {
 		modules.isActive.mockImplementation((name) => name !== 'agents' && name !== 'mcp-servers');
 		req.body = { method: 'tools/call', params: { name: 'discover_operations' } };
 
-		expect(await auth.authenticate(req, res)).toEqual({
+		expect(await auth.authenticate(req, res)).toMatchObject({
 			user,
 			scopes: ['workflow:read'],
 			editorScopes: [],

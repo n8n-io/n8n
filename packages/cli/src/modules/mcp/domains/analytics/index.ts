@@ -10,6 +10,7 @@ import {
 	latencyMetrics,
 	rollingWindow,
 } from './metrics';
+import { getOverview, overviewGuide, overviewInput } from './overview';
 import { limits, queryTrends } from './query';
 import { operation, type Operation } from '../../operation';
 
@@ -90,10 +91,20 @@ function enabled() {
 export function analyticsActions(): Operation[] {
 	return [
 		operation({
+			name: 'get_instance_overview',
+			description:
+				'Production workflow execution analytics for the instance or a project. Use Insights aggregates for totals, changes, trends and top failing workflows, even on busy instances.',
+			risk: 'read',
+			scope: 'insights:read',
+			enabled,
+			input: overviewInput,
+			run: getOverview,
+		}),
+		operation({
 			name: queryName,
 			description:
-				'Analyze workflow execution counts, failures, rates and p50/p95 duration. Compare periods and identify top changes. ' +
-				'Up to 10,000 retained executions across both periods. See describe_execution_metrics.',
+				'Compare up to 10,000 retained workflow executions across both periods. Get execution IDs, failures, rates and p50/p95 duration. ' +
+				`Filter by status or mode, including manual. See describe_execution_metrics. ${overviewGuide}`,
 			direct: true,
 			risk: 'read',
 			scope: 'execution:list',
@@ -123,6 +134,7 @@ export function analyticsActions(): Operation[] {
 				breakdowns: input.shape.breakdown.unwrap().options,
 				queryExamples: queryExamples.map((args) => ({ tool: queryName, arguments: args })),
 				coverage,
+				production: overviewGuide,
 				periods:
 					'Group by start time in UTC, from inclusive to exclusive. The last bucket can be shorter. ' +
 					'Filters, historyDays (-1 means unlimited) and the execution limit apply to both periods together. ' +

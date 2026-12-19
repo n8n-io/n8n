@@ -84,6 +84,26 @@ describe('Instance MCP key rotation', () => {
 		expect((await service.authenticate(full.apiKey))?.editorScopes).toContain('workflow:share');
 	});
 
+	it('lets a read-only owner view reports without granting administration', async () => {
+		const owner = await createOwnerWithApiKey({ scopes: ['workflow:read'] });
+		const service = Container.get(McpServerApiKeyService);
+		Container.get(McpProtectedResource).registerOperations([
+			{ name: 'list', scope: 'workflow:list', risk: 'read' },
+			{ name: 'overview', scope: 'insights:read', risk: 'read' },
+			{ name: 'limits', scope: 'executionLimit:read', risk: 'read' },
+			{ name: 'usage', scope: { editor: 'modelUsage:read' }, risk: 'read' },
+			{ name: 'delete', scope: 'workflow:delete', risk: 'destructive' },
+		]);
+		const { apiKey } = await service.rotateApiKey(owner, 'read-only');
+		const grant = await service.authenticate(apiKey);
+		expect(grant?.scopes.slice().sort()).toEqual([
+			'executionLimit:read',
+			'insights:read',
+			'workflow:list',
+		]);
+		expect(grant?.editorScopes).toEqual(['modelUsage:read']);
+	});
+
 	it('issues once per rotation, redacts reads and leaves the public key intact', async () => {
 		const owner = await createOwnerWithApiKey({ scopes: ['workflow:read'] });
 		const service = Container.get(McpServerApiKeyService);
