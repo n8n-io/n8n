@@ -829,7 +829,55 @@ describe('research tool', () => {
 				const second = await fetchPageSlice({ offset: first.nextOffset }, content);
 
 				expect(unwrap(first.content)).toBe('abc');
+				expect(first.truncated).toBe(true);
+				expect(first.nextOffset).toBe(3);
 				expect(unwrap(second.content)).toBe('😀def');
+				expect(second.truncated).toBe(false);
+				expect(second.nextOffset).toBeUndefined();
+			});
+
+			it.each([
+				{
+					name: 'when end equals content length',
+					content: 'abc\uD83D',
+					input: { maxContentLength: 4 },
+					expected: 'abc\uD83D',
+				},
+				{
+					name: 'when end exceeds content length',
+					content: 'abc\uD83D',
+					input: { maxContentLength: 10 },
+					expected: 'abc\uD83D',
+				},
+				{
+					name: 'when a non-zero offset slice ends at content length',
+					content: 'xxabc\uD83D',
+					input: { offset: 2, maxContentLength: 4 },
+					expected: 'abc\uD83D',
+				},
+			])(
+				'should keep a trailing lone high surrogate without reporting truncation $name',
+				async ({ content, input, expected }) => {
+					const result = await fetchPageSlice(input, content);
+
+					expect(unwrap(result.content)).toBe(expected);
+					expect(result.truncated).toBe(false);
+					expect(result.nextOffset).toBeUndefined();
+				},
+			);
+
+			it('should not back up on a mid-string lone high surrogate not followed by a low surrogate', async () => {
+				const content = 'abc\uD83Ddef';
+
+				const first = await fetchPageSlice({ maxContentLength: 4 }, content);
+				const second = await fetchPageSlice({ offset: first.nextOffset }, content);
+
+				expect(unwrap(first.content)).toBe('abc\uD83D');
+				expect(first.truncated).toBe(true);
+				expect(first.nextOffset).toBe(4);
+				expect(unwrap(second.content)).toBe('def');
+				expect(second.truncated).toBe(false);
+				expect(second.nextOffset).toBeUndefined();
 			});
 
 			it('should keep truncated when the page was cut before it reached the tool', async () => {

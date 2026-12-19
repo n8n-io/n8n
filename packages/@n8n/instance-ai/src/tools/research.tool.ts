@@ -324,9 +324,12 @@ function slicePage(page: FetchedPage, content: string, offset: number, maxConten
 /** Move the end back by one when it would split a surrogate pair, so the next part starts on a whole character. */
 function sliceEnd(content: string, offset: number, maxContentLength: number) {
 	const end = offset + maxContentLength;
+	if (end >= content.length) return end;
 	const code = content.charCodeAt(end - 1);
-	const endsOnHighSurrogate = code >= 0xd800 && code <= 0xdbff;
-	return endsOnHighSurrogate && end - 1 > offset ? end - 1 : end;
+	const nextCode = content.charCodeAt(end);
+	const splitsSurrogatePair =
+		code >= 0xd800 && code <= 0xdbff && nextCode >= 0xdc00 && nextCode <= 0xdfff;
+	return splitsSurrogatePair && end - 1 > offset ? end - 1 : end;
 }
 
 // ── Tool factory ────────────────────────────────────────────────────────────
