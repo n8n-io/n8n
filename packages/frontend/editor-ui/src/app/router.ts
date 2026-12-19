@@ -32,6 +32,14 @@ import { INSTANCE_AI_VIEW } from '@/features/ai/instanceAi/constants';
 // Experiment cleanup (158_build_manually_by_default)
 import { resolveFirstLanding } from '@/experiments/buildManuallyByDefault/landing';
 // EOF Experiment cleanup
+// Experiment cleanup (151_force_first_workflow)
+import {
+	FORCE_FIRST_WORKFLOW_QUERY,
+	FORCE_FIRST_WORKFLOW_ROUTE,
+	FORCE_FIRST_WORKFLOW_ROUTE_NAME,
+} from '@/experiments/forceFirstWorkflow/constants';
+import { useForceFirstWorkflowStore } from '@/experiments/forceFirstWorkflow/stores/forceFirstWorkflow.store';
+// EOF Experiment cleanup
 import { PROMOTIONS_SETTINGS_VIEW } from '@n8n/frontend-module-promotions';
 import { usePromotionsEnabled } from '@/features/shared/promotions/usePromotionsEnabled';
 import { useWorkflowReviewsFeature } from '@/features/workflow-reviews/composables/useWorkflowReviewsFeature';
@@ -185,6 +193,14 @@ export const routes: RouteRecordRaw[] = [
 			) {
 				// Experiment cleanup (158_build_manually_by_default): restore the sync guard without this check.
 				if (await resolveFirstLanding('root')) return next({ name: VIEWS.NEW_WORKFLOW });
+				// EOF Experiment cleanup
+				// Experiment cleanup (151_force_first_workflow)
+				// An eligible treatment user builds one first workflow before the assistant. Every visit to
+				// `/` leads there until they skip or finish, and the flow ends in the assistant.
+				const forceFirstWorkflowStore = useForceFirstWorkflowStore();
+				forceFirstWorkflowStore.trackExposure();
+				if (forceFirstWorkflowStore.shouldForceFlow)
+					return next({ path: FORCE_FIRST_WORKFLOW_ROUTE });
 				// EOF Experiment cleanup
 				return next({ name: INSTANCE_AI_VIEW });
 			}
@@ -1063,6 +1079,26 @@ export const routes: RouteRecordRaw[] = [
 			},
 		],
 	},
+	// Experiment cleanup (151_force_first_workflow)
+	{
+		path: FORCE_FIRST_WORKFLOW_ROUTE,
+		name: FORCE_FIRST_WORKFLOW_ROUTE_NAME,
+		component: async () =>
+			await import('@/experiments/forceFirstWorkflow/components/FirstWorkflowView.vue'),
+		beforeEnter: (to) => {
+			// Only an eligible treatment user stays. Everyone else gets the usual landing.
+			if (!useForceFirstWorkflowStore().shouldForceFlow) return { path: '/' };
+
+			const hasQuery = Object.entries(FORCE_FIRST_WORKFLOW_QUERY).every(
+				([key, value]) => to.query[key] === value,
+			);
+			return hasQuery
+				? true
+				: { path: to.path, query: { ...to.query, ...FORCE_FIRST_WORKFLOW_QUERY } };
+		},
+		meta: { layout: 'auth', middleware: ['authenticated'] },
+	},
+	// EOF Experiment cleanup
 	{
 		path: '/saml/onboarding',
 		name: VIEWS.SAML_ONBOARDING,
