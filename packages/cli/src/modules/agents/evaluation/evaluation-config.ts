@@ -1,6 +1,6 @@
 import {
-	hasNativeWebSearchProvider,
 	isNativeWebSearchRequested,
+	supportsNativeWebSearch,
 } from '@n8n/ai-utilities/agent-config';
 import type { AgentJsonConfig } from '@n8n/api-types';
 import { nodeNameToToolName } from 'n8n-workflow';
@@ -110,7 +110,7 @@ export function summarizeTools(
 	// runs inside the real model call and needs no hint.
 	if (
 		config.config?.webSearch?.enabled &&
-		!(isNativeWebSearchRequested(config) && hasNativeWebSearchProvider(config.model))
+		!(isNativeWebSearchRequested(config) && supportsNativeWebSearch(config))
 	) {
 		summaries.push({
 			name: 'web_search',

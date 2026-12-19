@@ -12495,6 +12495,7 @@
 	"agents.builder.advanced.reasoningEffort.label": "Reasoning effort",
 	"agents.builder.advanced.responsesApi.label": "Use Responses API",
 	"agents.builder.advanced.responsesApi.hint": "Turn this on when the deployment only serves the Responses API. Leave it off for Chat Completions.",
+	"agents.builder.advanced.responsesApi.openAiHint": "Use the Responses API instead of Chat Completions. Turn this off if your endpoint only supports Chat Completions.",
 	"agents.builder.advanced.promptCaching.label": "Prompt caching",
 	"agents.builder.advanced.promptCaching.hint": "Cache repeated parts of the prompt to reduce latency and cost",
 	"agents.builder.advanced.promptCachingTtl.label": "Cache duration",
