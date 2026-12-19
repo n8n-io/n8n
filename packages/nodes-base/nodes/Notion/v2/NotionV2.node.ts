@@ -441,13 +441,13 @@ export class NotionV2 implements INodeType {
 			if (operation === 'getAll') {
 				for (let i = 0; i < itemsLength; i++) {
 					try {
-						download = this.getNodeParameter('options.downloadFiles', 0, false) as boolean;
-						const simple = this.getNodeParameter('simple', 0) as boolean;
+						download = this.getNodeParameter('options.downloadFiles', i, false) as boolean;
+						const simple = this.getNodeParameter('simple', i) as boolean;
 						const databaseId = this.getNodeParameter('databaseId', i, '', {
 							extractValue: true,
 						}) as string;
 						const returnAll = this.getNodeParameter('returnAll', i);
-						const filterType = this.getNodeParameter('filterType', 0) as string;
+						const filterType = this.getNodeParameter('filterType', i) as string;
 						const conditions = this.getNodeParameter('filters.conditions', i, []) as IDataObject[];
 						const sort = this.getNodeParameter('options.sort.sortValue', i, []) as IDataObject[];
 						const body: IDataObject = {
@@ -455,7 +455,7 @@ export class NotionV2 implements INodeType {
 						};
 
 						if (filterType === 'manual') {
-							const matchType = this.getNodeParameter('matchType', 0) as string;
+							const matchType = this.getNodeParameter('matchType', i) as string;
 							if (matchType === 'anyFilter') {
 								Object.assign(body.filter!, {
 									or: conditions.map((data) => mapFilters([data], timezone)),
