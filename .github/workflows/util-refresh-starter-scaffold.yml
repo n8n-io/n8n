@@ -62,7 +62,11 @@ jobs:
       - name: Checkout n8n
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Only the refresh script is needed from this repo.
+          # The scripts and the history of the CLI are needed from this repo.
+          # The full history and the tags map each CLI version to its release
+          # commit. `blob:none` fetches file contents only when git reads them.
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
       # No install and no build: the script uses Node built-ins only, and the
@@ -91,6 +95,7 @@ jobs:
           LATEST="$(npm view @n8n/node-cli@latest version)"
           LOCKED="$(node -p "require('./package-lock.json').packages['node_modules/@n8n/node-cli']?.version ?? ''")"
           echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          echo "locked=$LOCKED" >> "$GITHUB_OUTPUT"
           if [ "$LATEST" = "$LOCKED" ] && [ "$FORCE" != "true" ]; then
             echo "::notice::@n8n/node-cli@$LATEST is already in the starter lockfile; nothing to refresh"
             echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -141,6 +146,16 @@ jobs:
           node -p "require('./.github/scaffold-manifest.json').files.join('\n')" \
             | xargs npx prettier --write --ignore-unknown package.json
 
+      # Lists the n8n PRs between the version in the starter lockfile and the
+      # new version. The script never fails the job: it falls back to a note.
+      - name: List the n8n PRs that changed @n8n/node-cli
+        id: changes
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          FROM: ${{ steps.gate.outputs.locked }}
+          TO: ${{ steps.gate.outputs.latest }}
+        run: node .github/scripts/node-cli/list-node-cli-prs.mjs --from "$FROM" --to "$TO"
+
       - name: Create Pull Request
         if: steps.gate.outputs.skip != 'true'
         uses: peter-evans/create-pull-request@c0f553fe549906ede9cf27b5156039d195d2ece0 # v8.1.0
@@ -154,6 +169,8 @@ jobs:
           body: |
             Regenerates the scaffold from `@n8n/node-cli@${{ steps.gate.outputs.latest }}`
             and moves the lockfile to that version.
+
+            ${{ steps.changes.outputs.prs }}
 
             Files the templates own are listed in `.github/scaffold-manifest.json`.
             Files the templates do not own are untouched: `README.md`,
