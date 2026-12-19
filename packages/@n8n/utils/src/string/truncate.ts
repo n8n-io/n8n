@@ -1,5 +1,10 @@
-export const truncate = (text: string, length = 30): string =>
-	text.length > length ? text.slice(0, length) + '...' : text;
+const graphemeSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** Truncates text to `length` grapheme clusters without splitting surrogate pairs. */
+export const truncate = (text: string, length = 30): string => {
+	const chars = Array.from(graphemeSegmenter.segment(text), ({ segment }) => segment);
+	return chars.length > length ? chars.slice(0, length).join('') + '...' : text;
+};
 
 /**
  * Replace part of given text with ellipsis following the rules below:
