@@ -6,6 +6,10 @@ name: 'Node.js Build Setup'
 description: 'Configures Node.js with pnpm, installs Aikido SafeChain for supply chain protection, installs dependencies, enables Turborepo caching, (optional) sets up Docker layer caching, and builds the project or an optional command.'
 
 inputs:
+  skip-cache:
+    description: 'Do not restore or save shared tool and dependency caches.'
+    required: false
+    default: 'false'
   node-version:
     description: 'Node.js version to use. Empty uses NODE_VERSION of docker/docker-bake.hcl, the Node of the images.'
     required: false
@@ -76,7 +80,7 @@ runs:
 
     # Windows cannot activate a POSIX home path from the restored cache.
     - name: Restore pnpm executable
-      if: runner.os != 'Windows' && steps.preinstalled.outputs.pnpm != 'true'
+      if: inputs.skip-cache != 'true' && runner.os != 'Windows' && steps.preinstalled.outputs.pnpm != 'true'
       id: cache-pnpm-exe
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -123,7 +127,7 @@ runs:
 
     # Save before later job failures can prevent cache creation.
     - name: Save pnpm executable
-      if: runner.os != 'Windows' && steps.preinstalled.outputs.pnpm != 'true' && steps.cache-pnpm-exe.outputs.cache-hit != 'true'
+      if: inputs.skip-cache != 'true' && runner.os != 'Windows' && steps.preinstalled.outputs.pnpm != 'true' && steps.cache-pnpm-exe.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/setup-pnpm
@@ -142,7 +146,7 @@ runs:
     # quietly takes over. Caching the parent version dir captures the marker
     # alongside the toolchain. Key bumped to v2 to invalidate stale entries.
     - name: Restore Node.js Toolcache
-      if: runner.os == 'Linux' && runner.arch == 'X64' && steps.preinstalled.outputs.node != 'true'
+      if: inputs.skip-cache != 'true' && runner.os == 'Linux' && runner.arch == 'X64' && steps.preinstalled.outputs.node != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: /opt/hostedtoolcache/node/${{ steps.node-version.outputs.version }}
@@ -156,7 +160,8 @@ runs:
         # cache. Its post step would save an empty store, and cache keys are
         # write-once — so if it lost the race to a real installer, every other
         # job on that key would restore nothing and silently re-download.
-        cache: ${{ inputs.install-command != '' && 'pnpm' || '' }}
+        cache: ${{ inputs.skip-cache != 'true' && inputs.install-command != '' && 'pnpm' || '' }}
+        package-manager-cache: ${{ inputs.skip-cache != 'true' }}
         cache-dependency-path: ${{ inputs.cache-dependency-path }}
 
     # Fail fast if setup-node silently fell through to the runner's baked-in
@@ -185,7 +190,7 @@ runs:
 
     # pnpm keeps registry metadata and its lockfile verification log outside the package store.
     - name: Resolve pnpm metadata cache directory
-      if: ${{ inputs.install-command != '' }}
+      if: ${{ inputs.skip-cache != 'true' && inputs.install-command != '' }}
       id: pnpm-metadata-cache
       shell: bash
       run: |
@@ -195,7 +200,7 @@ runs:
         echo "version=$(pnpm --version)" >> "$GITHUB_OUTPUT"
 
     - name: Restore pnpm metadata cache
-      if: ${{ inputs.install-command != '' }}
+      if: ${{ inputs.skip-cache != 'true' && inputs.install-command != '' }}
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.pnpm-metadata-cache.outputs.path }}
@@ -215,7 +220,7 @@ runs:
     # radius across jobs, retry covers the first-job-per-key case where the
     # CDN must be hit. Keep the version in sync with the download step below.
     - name: Restore Aikido SafeChain Binary
-      if: steps.preinstalled.outputs.safe-chain != 'true'
+      if: inputs.skip-cache != 'true' && steps.preinstalled.outputs.safe-chain != 'true'
       id: cache-safe-chain
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -375,14 +380,14 @@ runs:
     # TURBOGHA_PORT and breaks the post-run shutdown.
     - name: Check for running Turborepo cache server
       id: turbo-server
-      if: runner.os != 'Windows' && !contains(runner.name, 'blacksmith')
+      if: inputs.skip-cache != 'true' && runner.os != 'Windows' && !contains(runner.name, 'blacksmith')
       shell: bash
       run: echo "running=${TURBOGHA_PORT:+true}" >> "$GITHUB_OUTPUT"
 
     # Skipped on Windows (IPv4/IPv6 localhost mismatch) and on Blacksmith
     # runners (which provide a native repo-wide Turborepo remote cache).
     - name: Configure Turborepo Cache
-      if: steps.turbo-server.outputs.running != 'true' && runner.os != 'Windows' && !contains(runner.name, 'blacksmith')
+      if: inputs.skip-cache != 'true' && steps.turbo-server.outputs.running != 'true' && runner.os != 'Windows' && !contains(runner.name, 'blacksmith')
       uses: rharkor/caching-for-turbo@2238fae6eb9a9936f92356f54cb3660200d105e7 # v2.5.1
       with:
         server-port: 0

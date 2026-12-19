@@ -1053,6 +1053,17 @@ Scripts in `.github/scripts/`:
 | `publish-existing-npm-packages.mjs` | Publish only packages that already exist on npm and reject unpublished runtime dependencies | `ci-pr-quality.yml`, `util-check-static-analysis.yml`, `release-publish.yml`, `set-latest-for-monorepo-packages.mjs` |
 | `onboard-npm-package.mjs` | Interactive CLI to bootstrap a new npm package and configure GitHub Actions Trusted Publishing | Manual (local admin) |
 
+### Rehearse a Docker release
+
+In **Actions → Docker: Build and Push → Run workflow**, select the branch and enable **rehearsal**.
+This option overrides the push and architecture inputs. It builds all six images on amd64 and arm64.
+It does not publish to an external registry, sign images, or create a release.
+
+The two builders upload OCI archives for one day. One validation runner imports them into a temporary
+loopback registry, verifies each index, and runs six SBOM and license checks in parallel on the host architecture.
+The summary shows build times, local index digests, and scan results. The policy tests simulate verification failures.
+This run does not test GitHub OIDC or registry permissions. To retry a failed export, rerun all jobs so that the build context uses the same run attempt.
+
 ### Docker Scripts
 
 | Script                  | Purpose           | Called By              |

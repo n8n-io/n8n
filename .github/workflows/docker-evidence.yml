@@ -1,0 +1,69 @@
+name: 'Docker: VEX and SBOM'
+
+on:
+  workflow_call:
+    inputs:
+      targets:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  # Parallel across images. Serialize writes to the same digest so that Cosign
+  # does not replace a concurrent update to the attestation index.
+  sbom-attestation:
+    name: VEX and SBOM (${{ matrix.target.label }})
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        target: ${{ fromJSON(inputs.targets) }}
+    runs-on: blacksmith-4vcpu-ubuntu-2204
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    steps:
+      - name: Checkout
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom-${{ matrix.target.label }}
+          path: ${{ runner.temp }}/evidence
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+
+      - name: Login to GHCR
+        uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # An empty document still gets signed and attached, and trivy still loads
+      # it — so a statement lost to a typo'd purl or a stale pin degrades to a
+      # silent no-op. Warn rather than fail: empty is a legitimate state when
+      # nothing is currently suppressed.
+      - name: Report VEX statement count
+        run: |
+          COUNT=$(jq '.statements | length' security/vex.openvex.json)
+          echo "VEX statements: $COUNT"
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::warning::VEX document has no statements - every published image will carry an attestation that suppresses nothing."
+          fi
+
+      - name: Publish VEX and the validated SBOM
+        env:
+          IMAGE: ${{ matrix.target.image }}
+          DIGEST: ${{ matrix.target.digest }}
+        run: |
+          sbom="$RUNNER_TEMP/evidence/${DIGEST#sha256:}.cdx.json"
+          jq -e 'any(.components[]; (.purl // "") | startswith("pkg:npm/"))' "$sbom" > /dev/null
+          cosign attest --yes --type openvex --predicate security/vex.openvex.json "$IMAGE@$DIGEST"
+          cosign attest --yes --replace --type cyclonedx --predicate "$sbom" "$IMAGE@$DIGEST"

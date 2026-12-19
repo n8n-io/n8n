@@ -1,0 +1,93 @@
+name: 'Docker: Release rehearsal'
+
+on:
+  workflow_call:
+    inputs:
+      started:
+        type: string
+        required: true
+      context_sha:
+        type: string
+        required: true
+      matrix:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    strategy:
+      matrix: ${{ fromJSON(inputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+        with:
+          cache-binary: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docker-context-${{ github.run_attempt }}
+          path: ${{ runner.temp }}
+      - name: Restore the checked build context and export OCI archives
+        shell: bash
+        env:
+          EXPECTED: ${{ inputs.context_sha }}
+          N8N_VERSION: ${{ inputs.version }}
+          N8N_RELEASE_TYPE: stable
+          PLATFORMS: ${{ matrix.docker_platform }}
+          ARCH: ${{ matrix.platform }}
+        run: |
+          test "$(sha256sum "$RUNNER_TEMP/context.tar.zst" | cut -d ' ' -f1)" = "$EXPECTED"
+          tar --zstd -xf "$RUNNER_TEMP/context.tar.zst"
+          node .github/scripts/docker/rehearse.mjs export "$RUNNER_TEMP/oci"
+          echo "Bake $ARCH: ${SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rehearsal-${{ matrix.platform }}
+          path: ${{ runner.temp }}/oci/
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  validate:
+    needs: export
+    runs-on: blacksmith-8vcpu-ubuntu-2204
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-nodejs
+        with:
+          skip-cache: 'true'
+          install-command: pnpm install --frozen-lockfile --dir ./.github/scripts --lockfile-dir ${{ github.workspace }}/.github/scripts --ignore-workspace
+          build-command: ''
+      - uses: anchore/sbom-action/download-syft@43a17d6e7add2b5535efe4dcae9952337c479a93 # v0.20.11
+        with:
+          syft-version: v1.38.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: rehearsal-*
+          path: ${{ runner.temp }}/oci
+      - name: Test release authorization and verification failures without signing
+        run: pnpm --dir .github/scripts test:docker-release
+      - name: Check indexes, OpenVEX and image inventories
+        env:
+          GOMAXPROCS: '4'
+          SYFT_CHECK_FOR_APP_UPDATE: 'false'
+        run: node .github/scripts/docker/rehearse.mjs validate "$RUNNER_TEMP/oci"
+      - name: Report elapsed time since checkout
+        if: always()
+        env:
+          STARTED: ${{ inputs.started }}
+        run: |
+          echo "Elapsed since checkout: $(( $(date +%s) - STARTED ))s" >> "$GITHUB_STEP_SUMMARY"
