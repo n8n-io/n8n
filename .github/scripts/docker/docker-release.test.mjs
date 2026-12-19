@@ -233,11 +233,35 @@ describe('Protected Docker release', () => {
 		])
 			assert.throws(() => run(change), JSON.stringify(change));
 	});
-	it('keeps dependency installation enabled for cold builds', () => {
-		const setup = parse(
-			readFileSync(join(import.meta.dirname, '../../actions/setup-nodejs/action.yml'), 'utf8'),
+	const rehearsal = parse(
+		readFileSync(join(import.meta.dirname, '../../workflows/docker-rehearse.yml'), 'utf8'),
+	).jobs;
+	for (const job of [jobs.create_multi_arch_manifest, rehearsal.validate]) {
+		it(`installs Buildx with imagetools metadata support before ${job.name ?? 'validation'}`, () => {
+			const merge = job.steps.findIndex((s) =>
+				/merge-manifests.mjs|rehearse.mjs validate/.test(s.run),
+			);
+			assert.ok(merge > 0);
+			const setup = job.steps
+				.slice(0, merge)
+				.find((s) => s.uses?.startsWith('docker/setup-buildx-action@'));
+			assert.equal(setup?.with.version, 'v0.39.1');
+		});
+	}
+	it('uses protected caches but excludes remote Turbo outputs for releases and rehearsals', () => {
+		const build = jobs['build-app'].steps.find((s) => s.uses === './.github/actions/setup-nodejs');
+		assert.match(
+			build.env.TURBO_CACHE,
+			/inputs.create_attestations \|\| inputs.rehearsal\) && 'local:rw'/,
 		);
-		assert.doesNotMatch(setup.runs.steps.find((s) => s.id === 'install-deps').if, /skip-cache/);
+		assert.equal(build.with['skip-cache'], undefined);
+		for (const job of [jobs['build-and-push-docker'], rehearsal.export]) {
+			const builder = job.steps.find((s) =>
+				s.uses?.startsWith('useblacksmith/setup-docker-builder@'),
+			);
+			assert.equal(builder?.with['cache-key'], 'n8n-io/n8n');
+			assert.equal(builder.if, undefined);
+		}
 	});
 	it('requires both verification sources for every index and propagates one failed check', () => {
 		const script = jobs['verify-provenance'].steps.at(-1).run;
