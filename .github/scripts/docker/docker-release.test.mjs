@@ -164,6 +164,23 @@ describe('Protected Docker release', () => {
 		assert.equal(job.with.sha, '${{ needs.determine-build-context.outputs.source_sha }}');
 		assert.deepEqual(job.permissions, { contents: 'read' });
 	});
+	it('rejects an ARM benchmark without rehearsal before it can push images', () => {
+		const context = jobs['determine-build-context'].steps.find((step) => step.id === 'context');
+		assert.equal(context.env.BENCHMARK_ARM, '${{ inputs.benchmark_arm }}');
+		assert.throws(
+			() =>
+				execFileSync('bash', ['-ec', context.run.replaceAll(/\$\{\{[^}]+\}\}/g, '')], {
+					env: {
+						BENCHMARK_ARM: 'true',
+						REHEARSAL: 'false',
+						PUSH_ENABLED: 'true',
+						PATH: process.env.PATH,
+					},
+					stdio: 'pipe',
+				}),
+			/requires rehearsal/,
+		);
+	});
 	it('keeps rehearsal registry access read-only even when manual push defaults to true', () => {
 		assert.equal(jobs['build-and-push-docker'].if, '${{ !inputs.rehearsal }}');
 		assert.deepEqual(jobs.rehearse.permissions, {

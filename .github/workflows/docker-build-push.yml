@@ -99,6 +99,10 @@ on:
 
   workflow_dispatch:
     inputs:
+      benchmark_arm:
+        description: 'Benchmark cold and warm ARM exports on 8 and 16 vCPUs. Requires rehearsal.'
+        type: boolean
+        default: false
       rehearsal:
         description: 'Rehearse all release images locally on CI. Overrides push and architecture options.'
         type: boolean
@@ -177,10 +181,15 @@ jobs:
           N8N_VERSION: ${{ inputs.n8n_version }}
           RELEASE_TYPE: ${{ inputs.release_type }}
           PUSH_ENABLED: ${{ inputs.push_enabled }}
+          BENCHMARK_ARM: ${{ inputs.benchmark_arm }}
           REHEARSAL: ${{ inputs.rehearsal }}
           INCLUDE_ARM64: ${{ inputs.include_arm64 }}
           GITHUB_REF: ${{ github.ref_name }}
         run: |
+          if [[ "${BENCHMARK_ARM:-false}" == true && "$REHEARSAL" != true ]]; then
+            echo 'ARM benchmark requires rehearsal' >&2
+            exit 1
+          fi
           if [ "$REHEARSAL" = true ]; then
             PUSH_ENABLED=false
             INCLUDE_ARM64=true
@@ -268,6 +277,7 @@ jobs:
       id-token: write # Currents authentication in smoke jobs only
     uses: ./.github/workflows/docker-rehearse.yml
     with:
+      benchmark_arm: ${{ inputs.benchmark_arm }}
       started: ${{ needs.determine-build-context.outputs.started }}
       context_sha: ${{ needs.build-app.outputs.context_sha }}
       matrix: ${{ needs.determine-build-context.outputs.build_matrix }}
