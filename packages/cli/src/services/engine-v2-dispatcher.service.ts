@@ -12,7 +12,6 @@ import { stringify } from 'flatted';
 import type {
 	INode,
 	INodeExecutionData,
-	IPinData,
 	IWorkflowBase,
 	IWorkflowExecutionDataProcess,
 	WorkflowExecuteMode,
@@ -40,6 +39,7 @@ import {
 import {
 	EngineV2ManualRunPlanner,
 	type ManualRunPlan,
+	resolvePinData,
 } from '@/services/engine-v2-manual-run-planner';
 import { EngineV2PayloadFiles } from '@/services/engine-v2-payload-files.service';
 import { EngineV2PushRegistry } from '@/services/engine-v2-push-registry.service';
@@ -260,6 +260,7 @@ export class EngineV2Dispatcher {
 
 		await this.credentialsPermissionChecker.check(workflowData.id, workflowData.nodes, data.userId);
 
+		const pinData = resolvePinData(data);
 		// A planned run may root at a non-trigger: v1 starts from the nearest node
 		// with run data when no trigger has any, and the plan supplies its outputs.
 		const payload = await toEngineWorkflowPayload({
@@ -268,7 +269,7 @@ export class EngineV2Dispatcher {
 			triggerName: trigger.name,
 			triggerOutputs: trigger.outputs,
 			allowNonTriggerRoot: plan !== undefined,
-			pinData: this.resolvePinData(data),
+			pinData,
 			nodeTypes: this.nodeTypes,
 		});
 		const seededSteps = await this.toSeededSteps(plan);
@@ -382,12 +383,6 @@ export class EngineV2Dispatcher {
 		}
 
 		return undefined;
-	}
-
-	/** v1's `resolvePinData`: a production run ignores pinned data. */
-	private resolvePinData(data: IWorkflowExecutionDataProcess): IPinData | undefined {
-		if (!['manual', 'evaluation'].includes(data.executionMode)) return undefined;
-		return data.pinData ?? data.workflowData.pinData;
 	}
 
 	/**

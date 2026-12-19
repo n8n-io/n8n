@@ -427,9 +427,11 @@ export class TypeOrmStepStore implements StepStore {
 		declaringStepId,
 		iteration,
 		round,
-		nodeIds,
+		steps,
 	}: NewSpawnedSteps): Promise<Array<{ id: string; position: number }>> {
-		if (nodeIds.length === 0) return [];
+		if (steps.length === 0) return [];
+
+		for (const step of steps) assertCreatableRecord({ ...step, iteration });
 
 		// The execution-row lock orders the insert with the write that ends the
 		// execution, as in `createGraphSteps`. Rows that land first are cancelled by
@@ -441,18 +443,16 @@ export class TypeOrmStepStore implements StepStore {
 			);
 			if (!execution || !isLiveExecutionStatus(execution.status)) return [];
 
-			const staleAfter = this.staleAfterFor('queued');
-			const rows = nodeIds.map((nodeId, position) => ({
+			const rows = steps.map((step, position) => ({
+				...step,
 				id: generateId(),
 				executionId,
-				nodeId,
 				iteration,
 				kind: 'spawned' as const,
 				declaringStepId,
 				round,
 				position,
-				status: 'queued' as const,
-				staleAfter,
+				staleAfter: this.staleAfterFor(step.status),
 			}));
 
 			// `orIgnore` skips a step that an earlier call already created.

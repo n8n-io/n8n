@@ -279,8 +279,11 @@ function toStoredGraph(graph: WorkflowGraph, seededSteps: SeededSteps): StoredWo
  * for that pass, so this check makes sure that cannot happen:
  *
  * - The trigger cannot be seeded. Its outputs arrive as `triggerOutputs`.
- * - Every seeded node must be downstream of the trigger. The run never
- *   reaches any other node, so its seeded outputs would never be used.
+ * - A seeded node must be in the graph.
+ * - A seeded node with edges must be downstream of the trigger. The run never
+ *   reaches any other such node, so its seeded outputs would never be used.
+ * - A seeded node without edges need not be reachable: it runs only as a
+ *   spawned step, and every such step completes with its single pass.
  * - A node outside any loop runs once, so it must have exactly one pass.
  * - A loop is seeded whole or not at all. The caller must seed the batch node
  *   with t + 1 passes, where every pass but the last fills the loop slot and
@@ -297,6 +300,8 @@ function validateSeededSteps(graph: WorkflowGraph, seededSteps: SeededSteps): vo
 	const loops = deriveLoops(graph);
 	const loopMemberIds = union(loops.map((loop) => loop.memberIds));
 	const name = createNodeLabeler(graph);
+	const nodeIds = new Set(graph.nodes.map((node) => node.id));
+	const connected = new Set(graph.edges.flatMap((edge) => [edge.from, edge.to]));
 
 	for (const [nodeId, passes] of Object.entries(seededSteps)) {
 		if (nodeId === trigger?.id) {
@@ -304,7 +309,12 @@ function validateSeededSteps(graph: WorkflowGraph, seededSteps: SeededSteps): vo
 				'The trigger cannot be seeded; send its payload as triggerOutputs',
 			);
 		}
-		if (!reachable.has(nodeId)) {
+		if (!nodeIds.has(nodeId)) {
+			throw new GraphValidationError(
+				`Seeded step names node ${name(nodeId)}, which is not in the graph`,
+			);
+		}
+		if (connected.has(nodeId) && !reachable.has(nodeId)) {
 			throw new GraphValidationError(
 				`Seeded step names node ${name(nodeId)}, which the trigger does not reach`,
 			);

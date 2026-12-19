@@ -208,6 +208,8 @@ export const DEFAULT_TRIGGER_OUTPUTS: TriggerOutputs = [];
  *
  * Each node maps to the outputs of each of its passes, iteration 0 first. A
  * node outside a loop has one pass. A node inside a loop has one per pass.
+ * A node without edges runs only as a spawned step, so it has one pass, and
+ * every spawned step of it completes with that pass.
  */
 export type SeededSteps = Record<string, StepSlots[]>;
 

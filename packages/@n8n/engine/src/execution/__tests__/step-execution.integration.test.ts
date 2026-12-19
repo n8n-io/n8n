@@ -10,16 +10,14 @@ import {
 	createDataSource,
 	createStores,
 	WorkflowExecution,
+	WorkflowSeededStep,
 	WorkflowStepExecution,
 	WorkflowStepRound,
 } from '../../database';
 import { generateId } from '../../database/generate-id';
 import type { IStepExecutor, StepExecutionRequest, StepExecutionResult } from '../../dependencies';
 import type { WorkflowGraph } from '../../graph';
-import {
-	LifecycleEventPublisherFactory,
-	noopLifecycleEventPublisher,
-} from '../../lifecycle-events';
+import { LifecycleEventPublisherFactory } from '../../lifecycle-events';
 import type {
 	LifecycleEventCallback,
 	LifecycleEvent,
@@ -1302,6 +1300,94 @@ describe('step execution (integration)', () => {
 		},
 	);
 
+	it.each(concurrencies)(
+		'completes every spawned step of a seeded node without edges with its seeded outputs, over two rounds, runs the unseeded node of the same round, and runs the graph successor once (concurrency $step/$orchestration)',
+		async (concurrency) => {
+			const spawningGraph: WorkflowGraph = {
+				nodes: [
+					...graph.nodes,
+					{ id: 'seeded-node', name: 'Seeded Node', type: 'v1-node' },
+					{ id: 'live-node', name: 'Live Node', type: 'v1-node' },
+					{ id: 'after-a', name: 'After A', type: 'v1-node' },
+				],
+				edges: [...graph.edges, { from: 'node-a', to: 'after-a', outputIndex: 0, inputIndex: 0 }],
+			};
+			const seeded = [[{ json: { seeded: 1 } }, { json: { seeded: 2 } }]];
+			const triggerItems = [0, 1, 2, 3, 4].map((q) => ({ json: { q } }));
+			const action = (nodeId: string, q: number) => ({
+				nodeId,
+				inputs: { kind: 'inputItem' as const, itemIndex: q },
+				context: { call: q },
+			});
+			const rounds: ActionsDeclaration[] = [
+				{
+					actions: [action('seeded-node', 1), action('seeded-node', 2), action('live-node', 3)],
+					payload: 'first',
+				},
+				{ actions: [action('seeded-node', 4)], payload: 'second' },
+			];
+			const requests: StepExecutionRequest[] = [];
+			const executor: IStepExecutor = {
+				execute: async (request) => {
+					requests.push(request);
+					await Promise.resolve();
+					const { node, inputs } = request;
+					if (node.id === 'node-a') {
+						const round = rounds[request.continuation?.length ?? 0];
+						return round ? { actions: round } : { outputs: [[{ json: { done: true } }]] };
+					}
+					return { outputs: [[{ json: { ran: node.id, inputs } }]] };
+				},
+			};
+
+			const { execution, steps } = await runWorkflow(executor, [triggerItems], {
+				graph: spawningGraph,
+				seededSteps: { 'seeded-node': [seeded] },
+				concurrency,
+			});
+
+			expect(execution.status).toBe('completed');
+			expect(requests.filter(({ node }) => node.id === 'seeded-node')).toEqual([]);
+			expect(requests.map(({ node }) => node.id)).toEqual([
+				'node-a',
+				'live-node',
+				'node-a',
+				'node-a',
+				'after-a',
+			]);
+
+			const spawned = steps
+				.filter(({ kind }) => kind === 'spawned')
+				.sort((x, y) => (x.round ?? 0) - (y.round ?? 0) || (x.position ?? 0) - (y.position ?? 0));
+			const liveOutputs = [[{ json: { ran: 'live-node', inputs: [[{ json: { q: 3 } }]] } }]];
+			expect(spawned.map((s) => [s.nodeId, s.round, s.position, s.status, s.outputs])).toEqual([
+				['seeded-node', 0, 0, 'completed', seeded],
+				['seeded-node', 0, 1, 'completed', seeded],
+				['live-node', 0, 2, 'completed', liveOutputs],
+				['seeded-node', 1, 0, 'completed', seeded],
+			]);
+
+			const answer = (nodeId: string, q: number, outputs: unknown) => ({
+				...action(nodeId, q),
+				outcome: { status: 'completed', outputs },
+			});
+			const lastContinuation = requests
+				.filter(({ node }) => node.id === 'node-a')
+				.at(-1)?.continuation;
+			expect(lastContinuation).toEqual([
+				{
+					payload: 'first',
+					actions: [
+						answer('seeded-node', 1, seeded),
+						answer('seeded-node', 2, seeded),
+						answer('live-node', 3, liveOutputs),
+					],
+				},
+				{ payload: 'second', actions: [answer('seeded-node', 4, seeded)] },
+			]);
+		},
+	);
+
 	it('continues a declaring step whose round has no actions', async () => {
 		const continuations: Array<StepExecutionRequest['continuation']> = [];
 		const executor: IStepExecutor = {
@@ -1611,13 +1697,25 @@ describe('step execution (integration)', () => {
 				},
 				size: async () => 0,
 			};
-			const lifecycleEventPublisherFactory = new LifecycleEventPublisherFactory(
-				noopLifecycleEventPublisher,
-			);
+			const settled: OrchestrationMessage[] = [];
+			const orchestrationQueue = {
+				publish: async (message: OrchestrationMessage) => {
+					settled.push(message);
+				},
+				size: async () => 0,
+			};
+			const lifecycleEvents: LifecycleEvent[] = [];
+			const lifecycleEventPublisherFactory = new LifecycleEventPublisherFactory({
+				publish: (event) => {
+					lifecycleEvents.push(event);
+				},
+				stop: async () => {},
+			});
 			const handler = new RoundRecordedHandler(
 				executionStore,
 				stepStore,
 				stepQueue,
+				orchestrationQueue,
 				lifecycleEventPublisherFactory,
 			);
 			const settledHandler = new StepSettledHandler(
@@ -1631,7 +1729,7 @@ describe('step execution (integration)', () => {
 				{ error: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn() },
 				{ startAfterFailure: vi.fn() } as unknown as ErrorWorkflowStarter,
 			);
-			return { handler, settledHandler, ready };
+			return { handler, settledHandler, ready, settled, lifecycleEvents };
 		}
 
 		const loadSpawned = async (executionId: string) =>
@@ -1687,6 +1785,42 @@ describe('step execution (integration)', () => {
 			expect(await loadSpawned(executionId)).toHaveLength(2);
 			expect(ready).toHaveLength(2);
 			expect(roundRecorded).toEqual({ type: 'round:recorded', executionId, stepId: step.id });
+		});
+
+		it('creates the spawned step of a seeded node completed with its seeded outputs and announces it with step:settled once when two runs race, with no lifecycle event, and queues the other step', async () => {
+			const { executionId, step } = await deliverStepReadyTwice({ actions: twoActions });
+			const seeded = [[{ json: { seeded: 1 } }]];
+			await dataSource.query('UPDATE workflow_execution SET graph = $2 WHERE id = $1', [
+				executionId,
+				{
+					...graph,
+					nodes: [
+						...graph.nodes,
+						{ id: 'tool-a', name: 'Tool A', type: 'v1-node' },
+						{ id: 'tool-b', name: 'Tool B', type: 'v1-node' },
+					],
+					seeded: ['tool-a'],
+				},
+			]);
+			await dataSource
+				.getRepository(WorkflowSeededStep)
+				.insert({ executionId, nodeId: 'tool-a', iteration: 0, outputs: seeded });
+			const { handler, ready, settled, lifecycleEvents } = roundHandler();
+			const event = { type: 'round:recorded', executionId, stepId: step.id } as const;
+
+			await Promise.all([handler.handle(event), handler.handle(event)]);
+
+			const [seededStep, queuedStep] = await loadSpawned(executionId);
+			expect(seededStep).toMatchObject({
+				nodeId: 'tool-a',
+				position: 0,
+				status: 'completed',
+				outputs: seeded,
+			});
+			expect(queuedStep).toMatchObject({ nodeId: 'tool-b', position: 1, status: 'queued' });
+			expect(settled).toEqual([{ type: 'step:settled', executionId, stepId: seededStep.id }]);
+			expect(ready).toEqual([{ type: 'step:ready', executionId, stepId: queuedStep.id }]);
+			expect(lifecycleEvents.filter(({ type }) => type.startsWith('step:'))).toEqual([]);
 		});
 
 		it('wakes the declaring step only after both actions settled, once when both settlements run at the same time, and leaves the execution running', async () => {
