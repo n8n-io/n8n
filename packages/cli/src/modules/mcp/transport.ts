@@ -13,7 +13,7 @@ import { Delete, Get, Post, RootLevelController } from '@n8n/decorators';
 import { isRecord } from '@n8n/utils/is-record';
 import type { Request, Response } from 'express';
 
-import type { McpAudit, Outcome } from './audit';
+import type { McpAudit, ToolAttempt } from './audit';
 import type { InstanceAuthentication } from './authentication';
 import type { Catalog } from './catalog';
 import type { McpProtectedResource } from './mcp-protected-resource';
@@ -138,12 +138,17 @@ export class McpTransport {
 			}
 
 			const principal = { ctx: req.ctx ?? {}, ...caller };
-			const onerror = () => this.logger.warn('MCP transport error');
+			let failed = false;
+			const onerror = () => {
+				failed = true;
+				this.logger.warn('MCP transport error');
+			};
 			const handler = createMcpHandler(() => this.server(principal), {
 				legacy: 'stateless',
 				onerror,
 			});
 			await toNodeHandler(handler, { onerror })(req, res, req.body);
+			this.audit.handshake(principal, req.body, res.statusCode, failed);
 		} catch {
 			this.logger.error('MCP request failed');
 			if (!res.headersSent) res.writeHead(500);
@@ -168,7 +173,7 @@ export class McpTransport {
 			{ capabilities: { tools: { listChanged: false } }, instructions },
 		);
 
-		server.server.setRequestHandler('tools/list', (_, { mcpReq }) => {
+		server.server.setRequestHandler('tools/list', ({ params }, { mcpReq }) => {
 			try {
 				const tools = this.catalog
 					.tools({ ...principal, signal: mcpReq.signal })
@@ -180,6 +185,11 @@ export class McpTransport {
 							destructiveHint: risk === 'destructive' || risk === 'admin',
 						},
 					}));
+				this.audit.listed(
+					principal,
+					{ _meta: { ...params?._meta, ...mcpReq.envelope } },
+					tools.map(({ name }) => name),
+				);
 				return { tools };
 			} catch {
 				this.logger.error('MCP tool discovery failed');
@@ -189,23 +199,23 @@ export class McpTransport {
 		server.server.setRequestHandler('tools/call', async ({ params }, { mcpReq }) => {
 			const context = { ...principal, signal: mcpReq.signal };
 			const started = performance.now();
-			let outcome: Outcome = 'error';
-			let toolName = 'unknown';
-			let risk: Risk | undefined;
+			const attempt: ToolAttempt = { wireName: 'unknown', toolName: 'unknown', outcome: 'error' };
 			try {
 				context.signal.throwIfAborted();
 				const tool = this.catalog.tools(context).find(({ name }) => name === params.name);
 				if (!tool) throw new OperationError('Operation not available.');
-				risk = tool.risk;
-				toolName = this.auditName(tool.name, risk, params.arguments?.name);
+				attempt.wireName = tool.name;
+				attempt.risk = tool.risk;
+				attempt.toolName = this.auditName(tool.name, tool.risk, params.arguments?.name);
 				const value = await this.catalog.execute(context, tool.name, params.arguments ?? {});
 				if (tool.risk === 'read') context.signal.throwIfAborted();
 				const result = toolResult(value, tool.risk);
-				outcome = result.isError ? 'error' : 'success';
+				attempt.outcome = result.isError ? 'error' : 'success';
+				if (tool.name === 'discover_operations' && !result.isError) attempt.discovery = value;
 				return result;
 			} catch (error) {
 				if (context.signal.aborted) {
-					outcome = 'cancelled';
+					attempt.outcome = 'cancelled';
 					return toolError('The request was cancelled.');
 				}
 				if (error instanceof OperationError && Buffer.byteLength(error.message) <= maxResultBytes) {
@@ -214,7 +224,10 @@ export class McpTransport {
 				this.logger.error('MCP tool execution failed');
 				return toolError('The operation failed.');
 			} finally {
-				this.audit.record(context, toolName, risk, outcome, started);
+				this.audit.record(context, attempt, started, {
+					_meta: { ...params._meta, ...mcpReq.envelope },
+					inputResponses: mcpReq.inputResponses,
+				});
 			}
 		});
 		return server;

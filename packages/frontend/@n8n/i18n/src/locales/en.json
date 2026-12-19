@@ -6087,7 +6087,6 @@
 	"settings.mcp.oAuthClients.scope.instance.dataTableColumn.read": "Read data table columns",
 	"settings.mcp.oAuthClients.scope.instance.dataTableColumn.update": "Update data table columns",
 	"settings.mcp.oAuthClients.scope.instance.dataTableColumn.delete": "Delete data table columns",
-	"settings.mcp.oAuthClients.scope.instance.insights.read": "Read insights",
 	"settings.mcp.oAuthClients.scope.instance.role.manage": "Manage roles",
 	"settings.mcp.oAuthClients.scope.instance.role.list": "List roles",
 	"settings.mcp.oAuthClients.scope.instance.role.read": "Read role permissions",

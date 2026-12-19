@@ -7,7 +7,6 @@ import { CredentialTypePoliciesPublicController } from '@/public-api/v1/controll
 import { DataTablesPublicController } from '@/public-api/v1/controllers/data-tables.public.controller';
 import { ExecutionLimitPoliciesPublicController } from '@/public-api/v1/controllers/execution-limit-policies.public.controller';
 import { ExecutionLimitsPublicController } from '@/public-api/v1/controllers/execution-limits.public.controller';
-import { InsightsPublicController } from '@/public-api/v1/controllers/insights.public.controller';
 import { LdapPublicController } from '@/public-api/v1/controllers/ldap.public.controller';
 import { LogStreamingPublicController } from '@/public-api/v1/controllers/log-streaming.public.controller';
 import { NodeTypePoliciesPublicController } from '@/public-api/v1/controllers/node-type-policies.public.controller';
@@ -29,7 +28,6 @@ export const controllerModules: ReadonlyMap<Constructable, ModuleName> = new Map
 	[DataTablesPublicController, 'data-table'],
 	[ExecutionLimitPoliciesPublicController, 'execution-limits'],
 	[ExecutionLimitsPublicController, 'execution-limits'],
-	[InsightsPublicController, 'insights'],
 	[LdapPublicController, 'ldap'],
 	[LogStreamingPublicController, 'log-streaming'],
 	[NodeTypePoliciesPublicController, 'type-availability-policies'],

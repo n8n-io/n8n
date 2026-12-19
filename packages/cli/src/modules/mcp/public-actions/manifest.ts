@@ -51,7 +51,6 @@ export const manifest: Record<string, { risk: Risk; direct?: boolean; name?: str
 	getTestRun: { risk: 'read' },
 	getTestCases: { risk: 'read' },
 	cancelTestRun: { risk: 'destructive' },
-	getInsightsSummary: { risk: 'read' },
 
 	// Data tables
 	listDataTables: { risk: 'read', direct: true },

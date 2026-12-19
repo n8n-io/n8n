@@ -9,6 +9,8 @@ import { resolvePublicApiRoutes } from '@/public-api/public-api-route-resolver';
 const excluded = [
 	// Both JSON and SDK edits use the same draft revision checks.
 	'updateWorkflow',
+	// Workflow performance reports are not available through MCP.
+	'getInsightsSummary',
 	// Separate execution tools, hidden routes and deprecated aliases.
 	'runAgent',
 	'runWorkflow',

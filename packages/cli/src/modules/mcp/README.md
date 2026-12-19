@@ -58,6 +58,14 @@ No caller identity or grant is cached between requests. For long workflow runs, 
 and poll `get_execution`. If the server returns a short success receipt, read the resource before
 trying another write.
 
+## Measure MCP usage
+
+A protocol tool is what the client calls. An operation is the job that n8n does.
+For example, both `export_data_table_csv` and `list_data_table_columns` use `read_operation`.
+The [usage queries](TELEMETRY.md) distinguish both jobs and count each call once.
+They also compare the tools the server offered with the tools clients used.
+The MCP server does not give clients access to product telemetry.
+
 ## Extend the catalog
 
 - For a JSON public action, review the controller's dependencies, access checks, side effects and response DTO. Add a decision to the [manifest](public-actions/manifest.ts) or its [exclusion list](public-actions/__tests__/manifest.test.ts). Check the [module mapping](public-actions/controller-modules.ts). The adapter invokes the handler in process. It does not run the Express middleware chain. Do not opt in a route that depends on cookies, custom middleware or the HTTP response.

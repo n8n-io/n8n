@@ -35,7 +35,6 @@ const readScopes = new Set<KeyScope>([
 	'execution:read',
 	'executionTags:list',
 	'executionLimit:read',
-	'insights:read',
 	'modelUsage:read',
 	'folder:list',
 	'folder:read',

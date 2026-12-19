@@ -29,7 +29,6 @@ export const MCP_SCOPE_GROUPS: Array<{ key: string; resources: readonly string[]
 			'otel',
 			'ldap',
 			'eventBusDestination',
-			'insights',
 			'modelUsage',
 			'workersView',
 			'nodeTypePolicy',

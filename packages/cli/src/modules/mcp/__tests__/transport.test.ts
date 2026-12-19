@@ -3,6 +3,7 @@ import type { EventService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { Request, Response } from 'express';
 import { jsonParse } from 'n8n-workflow';
 import { EventEmitter } from 'node:events';
@@ -12,7 +13,6 @@ import { McpAudit } from '../audit';
 import type { InstanceAuthentication } from '../authentication';
 import type { Catalog } from '../catalog';
 import type { McpProtectedResource } from '../mcp-protected-resource';
-import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';
 import { OperationError } from '../operation';
 import { McpTransport } from '../transport';
 
@@ -81,6 +81,14 @@ describe('McpTransport', () => {
 		});
 
 		expect(reply.responseHeaders).not.toHaveProperty('mcp-session-id');
+		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER,
+			expect.objectContaining({
+				protocol_version: '2025-06-18',
+				client_capabilities: '[]',
+				mcp_connection_status: 'success',
+			}),
+		);
 		expect(reply).toMatchObject({
 			status: 200,
 			body: { id: 42, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} } } },
@@ -128,6 +136,65 @@ describe('McpTransport', () => {
 			result: { tools: [{ name: 'get_item', annotations: { readOnlyHint: true } }] },
 		});
 		expect(second.body).toMatchObject({ result: { tools: [] } });
+		expect(telemetry.track.mock.calls).toEqual([
+			[
+				TELEMETRY_EVENT.MCP.TOOLS_LISTED,
+				expect.objectContaining({
+					user_id: 'user-1',
+					tool_count: 1,
+					listed_tool_names: '["get_item"]',
+				}),
+			],
+			[
+				TELEMETRY_EVENT.MCP.TOOLS_LISTED,
+				expect.objectContaining({ user_id: 'user-2', tool_count: 0, listed_tool_names: '[]' }),
+			],
+		]);
+	});
+
+	it('reports declared capabilities and categorized feedback, not request content', async () => {
+		const params = {
+			name: 'save_item',
+			_meta: {
+				'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+				'io.modelcontextprotocol/clientInfo': { name: 'Claude Code', version: 'private' },
+				'io.modelcontextprotocol/clientCapabilities': { elicitation: { form: {} } },
+				'n8n.io/intent': 'build',
+				'n8n.io/missingCapability': 'file_upload',
+				'n8n.io/conversationId': '4858bc5b-e06a-48a9-89d7-9487c86c28ae',
+			},
+			arguments: { name: 'private' },
+		};
+		const headers = {
+			'mcp-protocol-version': '2026-07-28',
+			'mcp-method': 'tools/call',
+			'mcp-name': 'save_item',
+		};
+		catalog.execute.mockResolvedValue({ id: 'private' });
+		const reply = await post('tools/call', params, headers);
+		expect(reply.body).toMatchObject({ result: { structuredContent: { id: 'private' } } });
+		await post('tools/call', params, headers);
+		authentication.authenticate.mockResolvedValueOnce({
+			user: mock<User>({ id: 'user-2' }),
+			scopes: [],
+		});
+		await post('tools/call', params, headers);
+		const [first, second, other] = telemetry.track.mock.calls.map(([, data]) => data);
+		expect(first).toMatchObject({
+			wire_tool_name: 'save_item',
+			tool_name: 'save_item',
+			client_brand: 'claude',
+			client_type: 'cli',
+			protocol_version: '2026-07-28',
+			client_capabilities: '["elicitation","elicitation.form"]',
+			intent: 'build',
+			intent_source: 'client',
+			missing_capability: 'file_upload',
+			conversation_key: expect.any(String),
+		});
+		expect(first?.conversation_key).toBe(second?.conversation_key);
+		expect(first?.conversation_key).not.toBe(other?.conversation_key);
+		expect(JSON.stringify(telemetry.track.mock.calls)).not.toMatch(/private|4858bc5b/);
 	});
 
 	it('passes the authenticated scopes and returns text and structured data', async () => {
@@ -173,10 +240,13 @@ describe('McpTransport', () => {
 			clientId: 'registered-client',
 		});
 		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
-			USER_CALLED_MCP_TOOL_EVENT,
+			TELEMETRY_EVENT.MCP.USER_CALLED_MCP_TOOL,
 			expect.objectContaining({
 				user_id: 'user-1',
 				tool_name: 'count_items',
+				wire_tool_name: 'read_operation',
+				intent: 'count_items',
+				intent_source: 'operation',
 				auth_type: 'oauth',
 				risk: 'read',
 				outcome: 'success',
@@ -218,12 +288,39 @@ describe('McpTransport', () => {
 			expect.objectContaining({ toolName, status: 'error', authType: 'api_key' }),
 		);
 		expect(telemetry.track).toHaveBeenCalledWith(
-			USER_CALLED_MCP_TOOL_EVENT,
+			TELEMETRY_EVENT.MCP.USER_CALLED_MCP_TOOL,
 			expect.objectContaining({ tool_name: toolName, outcome: 'error', auth_type: 'api_key' }),
 		);
 		expect(JSON.stringify([events.emit.mock.calls, telemetry.track.mock.calls])).not.toContain(
 			'private',
 		);
+	});
+
+	it('counts empty searches separately from returned pages, without search terms', async () => {
+		catalog.tools.mockReturnValue([
+			{ name: 'discover_operations', risk: 'read', inputSchema: {}, description: 'Discover' },
+		]);
+		catalog.execute
+			.mockResolvedValueOnce({ operations: [], total: 0 })
+			.mockResolvedValueOnce({
+				operations: [{ name: 'count_items', description: 'private' }],
+				total: 20,
+			});
+		for (const total of [0, 20]) {
+			await post('tools/call', {
+				name: 'discover_operations',
+				arguments: { query: 'private' },
+				_meta: { 'n8n.io/intent': 'private', 'n8n.io/missingCapability': 'private' },
+			});
+			expect(telemetry.track).toHaveBeenLastCalledWith(
+				TELEMETRY_EVENT.MCP.USER_CALLED_MCP_TOOL,
+				expect.objectContaining({
+					discovery_total: total,
+					discovered_names: total ? '["count_items"]' : '[]',
+				}),
+			);
+		}
+		expect(JSON.stringify(telemetry.track.mock.calls)).not.toContain('private');
 	});
 
 	it('still returns the successful write when audit and telemetry fail', async () => {
@@ -238,7 +335,7 @@ describe('McpTransport', () => {
 
 		expect(reply.body).toMatchObject({ result: { structuredContent: { id: 'item-1' } } });
 		expect(telemetry.track).toHaveBeenCalledWith(
-			USER_CALLED_MCP_TOOL_EVENT,
+			TELEMETRY_EVENT.MCP.USER_CALLED_MCP_TOOL,
 			expect.objectContaining({ outcome: 'success', tool_name: 'save_item' }),
 		);
 		expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('private');
@@ -308,7 +405,7 @@ describe('McpTransport', () => {
 		expect(JSON.stringify(reply.body).length).toBeLessThan(1000);
 		expect(reply.body).not.toHaveProperty('result.isError', true);
 		expect(telemetry.track).toHaveBeenCalledWith(
-			USER_CALLED_MCP_TOOL_EVENT,
+			TELEMETRY_EVENT.MCP.USER_CALLED_MCP_TOOL,
 			expect.objectContaining({ outcome: 'success', risk: 'write' }),
 		);
 		expect(JSON.stringify([events.emit.mock.calls, telemetry.track.mock.calls])).not.toContain(
@@ -342,7 +439,7 @@ describe('McpTransport', () => {
 
 		expect(cancelled).toBe(true);
 		expect(telemetry.track).toHaveBeenCalledWith(
-			USER_CALLED_MCP_TOOL_EVENT,
+			TELEMETRY_EVENT.MCP.USER_CALLED_MCP_TOOL,
 			expect.objectContaining({ outcome: 'cancelled' }),
 		);
 		expect(logger.error).not.toHaveBeenCalled();

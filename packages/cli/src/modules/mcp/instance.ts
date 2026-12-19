@@ -1,7 +1,5 @@
 import { Catalog } from './catalog';
-import { agentAnalytics } from './domains/agent-analytics';
 import { agentActions } from './domains/agents';
-import { analyticsActions } from './domains/analytics';
 import { appActions } from './domains/apps';
 import { collaborationActions } from './domains/collaboration';
 import { contextActions } from './domains/context';
@@ -31,8 +29,6 @@ export function createCatalog(resource: McpProtectedResource) {
 		...knowledgeActions(),
 		...serverActions(),
 		...operationalActions(),
-		...analyticsActions(),
-		...agentAnalytics(),
 		...publicActions(),
 	];
 	const catalog = new Catalog(operations);

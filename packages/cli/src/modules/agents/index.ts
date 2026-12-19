@@ -4,7 +4,6 @@ export { AgentTestRunService, type AgentTestRunResult } from './agent-test-run.s
 export { AgentWriteLockService } from './agent-write-lock.service';
 export { createRunOperationContext } from './utils/run-operation-context';
 export { AgentExecutionService } from './agent-execution.service';
-export { AgentPublicRunService } from './agent-public-run.service';
 export { AgentExecutionRepository } from './repositories/agent-execution.repository';
 export { PUBLIC_API_SOURCE } from './utils/agent-thread-access';
 export { SafeTestingFlagGate } from './simulation/safe-testing-flag-gate';
