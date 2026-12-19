@@ -131,6 +131,7 @@
     "zod-to-json-schema": "catalog:"
   },
   "peerDependencies": {
+    "@microsoft/mxc-sdk": "catalog:",
     "@opentelemetry/api": "catalog:",
     "@pinecone-database/pinecone": "catalog:",
     "@qdrant/js-client-rest": "catalog:",
@@ -139,6 +140,9 @@
     "zod": "catalog:"
   },
   "peerDependenciesMeta": {
+    "@microsoft/mxc-sdk": {
+      "optional": true
+    },
     "@opentelemetry/api": {
       "optional": true
     },
@@ -168,6 +172,7 @@
     }
   },
   "devDependencies": {
+    "@microsoft/mxc-sdk": "catalog:",
     "@n8n/eslint-config": "workspace:*",
     "@n8n/oxlint-config": "workspace:*",
     "@n8n/typescript-config": "workspace:*",
