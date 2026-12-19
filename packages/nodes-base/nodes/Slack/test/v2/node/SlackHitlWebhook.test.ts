@@ -204,7 +204,11 @@ describe('slackSendAndWaitWebhook', () => {
 		slackApiRequest.mockResolvedValue({ user: { profile: { email: 'alice@example.com' } } });
 		httpRequest.mockResolvedValue({});
 
-		const result = (await slackSendAndWaitWebhook.call(ctx)) as {
+		const response = await slackSendAndWaitWebhook.call(ctx);
+		expect(httpRequest).not.toHaveBeenCalled();
+		expect(ctx.logHitlResponse).not.toHaveBeenCalled();
+		await response.afterResume?.();
+		const result = response as {
 			workflowData: Array<Array<{ json: { data: Record<string, unknown> } }>>;
 		};
 
@@ -375,7 +379,8 @@ describe('slackSendAndWaitWebhook', () => {
 		slackApiRequest.mockResolvedValue({ user: { profile: {} } });
 		httpRequest.mockResolvedValue({});
 
-		await slackSendAndWaitWebhook.call(ctx);
+		const result = await slackSendAndWaitWebhook.call(ctx);
+		await result.afterResume?.();
 
 		const lockBody = httpRequest.mock.calls[0][0].body as string;
 		// The original message survives and the buttons are stripped, but no "Approved by @user" line is added.
@@ -403,7 +408,9 @@ describe('slackSendAndWaitWebhook', () => {
 		slackApiRequest.mockResolvedValue({ user: { profile: {} } });
 		httpRequest.mockResolvedValue({});
 
-		const result = (await slackSendAndWaitWebhook.call(ctx)) as {
+		const response = await slackSendAndWaitWebhook.call(ctx);
+		await response.afterResume?.();
+		const result = response as {
 			workflowData: Array<Array<{ json: { data: { approved: boolean } } }>>;
 		};
 
@@ -464,7 +471,8 @@ describe('slackSendAndWaitWebhook', () => {
 		});
 		httpRequest.mockRejectedValue(new Error('response_url expired'));
 
-		await slackSendAndWaitWebhook.call(ctx);
+		const result = await slackSendAndWaitWebhook.call(ctx);
+		await result.afterResume?.();
 
 		expect(slackApiRequest).toHaveBeenCalledWith(
 			'POST',
@@ -592,7 +600,9 @@ describe('slackSendAndWaitWebhook', () => {
 			throw new Error('missing chat:write scope');
 		});
 
-		const result = (await slackSendAndWaitWebhook.call(ctx)) as {
+		const response = await slackSendAndWaitWebhook.call(ctx);
+		await response.afterResume?.();
+		const result = response as {
 			workflowData: Array<Array<{ json: { data: { approved: boolean } } }>>;
 		};
 
@@ -613,7 +623,9 @@ describe('slackSendAndWaitWebhook', () => {
 		verifySignature.mockResolvedValue(true);
 		slackApiRequest.mockResolvedValue({ user: { profile: {} } });
 
-		const result = (await slackSendAndWaitWebhook.call(ctx)) as {
+		const response = await slackSendAndWaitWebhook.call(ctx);
+		await response.afterResume?.();
+		const result = response as {
 			workflowData: Array<Array<{ json: { data: { approved: boolean } } }>>;
 		};
 
@@ -721,7 +733,8 @@ describe('slackSendAndWaitWebhook', () => {
 		slackApiRequest.mockResolvedValue({ user: { profile: {} } });
 		httpRequest.mockResolvedValue({});
 
-		await slackSendAndWaitWebhook.call(ctx);
+		const result = await slackSendAndWaitWebhook.call(ctx);
+		await result.afterResume?.();
 
 		expect(ctx.logHitlResponse).toHaveBeenCalledWith({ approved: true, authorized: true });
 	});
@@ -744,7 +757,8 @@ describe('slackSendAndWaitWebhook', () => {
 		slackApiRequest.mockResolvedValue({ user: { profile: {} } });
 		httpRequest.mockResolvedValue({});
 
-		await slackSendAndWaitWebhook.call(ctx);
+		const result = await slackSendAndWaitWebhook.call(ctx);
+		await result.afterResume?.();
 
 		expect(ctx.logHitlResponse).toHaveBeenCalledWith({ approved: false, authorized: true });
 	});

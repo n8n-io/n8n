@@ -160,38 +160,40 @@ export async function telegramSendAndWaitWebhook(
 		return { noWebhookResponse: true };
 	}
 
-	// --- side effects: acknowledge the tap and reflect the decision in the chat ---
-	try {
-		// Kill the chat's loading spinner. Failure here must not block the resume.
-		await apiRequest.call(this, 'POST', 'answerCallbackQuery', {
-			callback_query_id: callbackQueryId,
-		});
-	} catch {
-		// intentional: acknowledgement is best-effort
-	}
-
 	const chatId = callbackQuery.message?.chat?.id;
 	const messageId = callbackQuery.message?.message_id;
 	const approved = parsed.decision === 'a';
-	this.logHitlResponse({ approved, authorized: true });
 	const postDecisionBehavior = this.getNodeParameter(
 		'postDecisionBehavior',
 		'showOutcome',
 	) as TelegramChatApprovalOptions['postDecisionBehavior'];
 
-	if (chatId !== undefined && messageId !== undefined) {
-		await applyPostDecisionEdit(this, {
-			chatId,
-			messageId,
-			approved,
-			from,
-			originalText: callbackQuery.message?.text ?? '',
-			postDecisionBehavior,
-		});
-	}
+	const afterResume = async () => {
+		this.logHitlResponse({ approved, authorized: true });
+		try {
+			// Stop the loading indicator in the chat.
+			await apiRequest.call(this, 'POST', 'answerCallbackQuery', {
+				callback_query_id: callbackQueryId,
+			});
+		} catch {
+			// intentional: acknowledgement is best-effort
+		}
+
+		if (chatId !== undefined && messageId !== undefined) {
+			await applyPostDecisionEdit(this, {
+				chatId,
+				messageId,
+				approved,
+				from,
+				originalText: callbackQuery.message?.text ?? '',
+				postDecisionBehavior,
+			});
+		}
+	};
 
 	// --- response: resume the execution with the decision and responder identity ---
 	return {
+		afterResume,
 		webhookResponse: '',
 		workflowData: [
 			[
