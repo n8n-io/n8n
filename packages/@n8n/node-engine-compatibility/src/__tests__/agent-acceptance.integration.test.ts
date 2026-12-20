@@ -405,9 +405,7 @@ describe('AI Agent (integration)', () => {
 		credentialsHelper: {
 			getDecrypted: async (_additionalData: unknown, _nodeCredentials: unknown, type: string) =>
 				await Promise.resolve(
-					type === 'postgres'
-						? postgresCredential()
-						: { apiKey: 'test-key', url: `${baseUrl}/v1` },
+					type === 'postgres' ? postgresCredential() : { apiKey: 'test-key', url: `${baseUrl}/v1` },
 				),
 			isCredentialUsableByNode: () => true,
 		} as unknown as IWorkflowExecuteAdditionalData['credentialsHelper'],
