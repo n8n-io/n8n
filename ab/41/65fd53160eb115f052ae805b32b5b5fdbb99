@@ -1,0 +1,385 @@
+OWNERS
+  s_03eeb7b565821c::t_835dea62554c29 280
+packages/@n8n/api-types/src/agents/background-job.ts
+  s_03eeb7b565821c::t_372d0856e8aaf7 71-72
+packages/@n8n/api-types/src/agents/cloud-browser.ts
+  s_03eeb7b565821c::t_649dea3e7250ec 24-32,39-53
+packages/@n8n/api-types/src/agents/dto.ts
+  s_03eeb7b565821c::t_fa25648e8db133 1182-1183
+packages/@n8n/api-types/src/dto/execution-limits/__tests__/execution-limit-policy.dto.test.ts
+  s_03eeb7b565821c::t_5d337da81dcddf 223,233,236-248,283-295
+packages/@n8n/api-types/src/dto/execution-limits/execution-limit-policy.dto.ts
+  s_03eeb7b565821c::t_fc9a50e9ca8e48 10,44-45,48-52,55,101
+packages/@n8n/api-types/src/dto/packages/project.schema.ts
+  s_03eeb7b565821c::t_5042bf08e8ed74 3,14-15
+packages/@n8n/api-types/src/dto/promotions/__tests__/promotion-apply-check.dto.test.ts
+  s_03eeb7b565821c::t_0ca022cb5b60a1 1,202-214
+packages/@n8n/api-types/src/dto/promotions/promotion-apply-check.dto.ts
+  s_03eeb7b565821c::t_23fe0dd947272a 10,26
+packages/@n8n/backend-common/src/modules/__tests__/module-registry.test.ts
+  s_03eeb7b565821c::t_a878572b5fd2f8 53-61
+packages/@n8n/backend-common/src/modules/modules.config.ts
+  s_03eeb7b565821c::t_61f893b5de0014 60
+packages/@n8n/config/src/configs/logging.config.ts
+  s_03eeb7b565821c::t_4767daebacdb9d 68
+packages/cli/package.json
+  s_03eeb7b565821c::t_17553d3c209a60 178
+packages/cli/src/modules/agents/__tests__/agent-runtime-reconstruction-cloud-browser.test.ts
+  s_03eeb7b565821c::t_72627d477e06ad 186-202,288,366-449
+packages/cli/src/modules/agents/agent-runtime-reconstruction.service.ts
+  s_03eeb7b565821c::t_60f9ef7c7cd186 198-202,206,1646,1689-1701,1727-1728
+packages/cli/src/modules/agents/background/__tests__/agent-wake.service.test.ts
+  s_03eeb7b565821c::t_dd6e4b73683b26 1402-1453
+packages/cli/src/modules/agents/background/agent-wake.service.ts
+  s_03eeb7b565821c::t_0a7c6a083fb6a4 371-375
+packages/cli/src/modules/agents/cloud-browser/__tests__/ai-gateway-cloud-browser-session-provider.test.ts
+  s_03eeb7b565821c::t_6e390f0d00309e 53-97,157-233
+packages/cli/src/modules/agents/cloud-browser/__tests__/cloud-browser-session-manager.test.ts
+  s_03eeb7b565821c::t_11749b28872d7e 9,26-34,56,73-86,433-966
+packages/cli/src/modules/agents/cloud-browser/__tests__/cloud-browser-tools.test.ts
+  s_03eeb7b565821c::t_47f6d5b838ec25 37-38,176-177,881-882,1016-1017,1046-1047,1135,1149-1172,1179-1181,1206-1208,1216,1239,1255
+packages/cli/src/modules/agents/cloud-browser/__tests__/registrable-domain.test.ts
+  s_03eeb7b565821c::t_663961fafa1652 1-15
+packages/cli/src/modules/agents/cloud-browser/ai-gateway-cloud-browser-session-provider.ts
+  s_03eeb7b565821c::t_661b809530f1b9 6,8,12,15-18,31-33,38-40,47,69-109
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-session-manager.ts
+  s_03eeb7b565821c::t_13f78c0b72778a 7,9,12,15,21,38-85,92-94,96-104,143-144,168-177,214-215,219,253-256,258-361,377,382,400,563,570-576,614-616,619-636,656-657,659-661,707,763-764,776-956
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-session-provider.ts
+  s_03eeb7b565821c::t_99533ae46094e3 44-50,53-75,89-90,122-142
+packages/cli/src/modules/agents/cloud-browser/cloud-browser-tools.ts
+  s_03eeb7b565821c::t_6eda01555f3a5c 41-42,62,139-143,250-251,265-268,609,613-617,689,716,728
+packages/cli/src/modules/agents/cloud-browser/cloud-browser.constants.ts
+  s_03eeb7b565821c::t_5c67d7e9952292 9-14
+packages/cli/src/modules/agents/cloud-browser/registrable-domain.ts
+  s_03eeb7b565821c::t_7655dcc41748a7 1-12
+packages/cli/src/modules/agents/sub-agents/__tests__/sub-agent-runner.test.ts
+  s_03eeb7b565821c::t_04152c4430c6dc 611-696
+packages/cli/src/modules/agents/sub-agents/sub-agent-runner.ts
+  s_03eeb7b565821c::t_4762c5ff907340 468,540,759-767
+packages/cli/src/modules/agents/system-agents/__tests__/system-agent-chat.controller.test.ts
+  s_03eeb7b565821c::t_8779549eb48996 862,874-918,939,956,964-965,980,987-1049
+packages/cli/src/modules/agents/system-agents/system-agent-chat.controller.ts
+  s_03eeb7b565821c::t_873ce24df7f65d 5-6,514-540,551,567-571,586
+packages/cli/src/modules/agents/system-agents/system-agent.types.ts
+  s_03eeb7b565821c::t_127e0883d38171 29,574-590,629-634,674-676,684
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-agent.provider.test.ts
+  s_03eeb7b565821c::t_0a638af5f0e791 322-357,468-549
+packages/cli/src/modules/instance-ai/assistant-agent/__tests__/assistant-background-job-results.test.ts
+  s_03eeb7b565821c::t_87799686086135 77-136
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-agent.provider.ts
+  s_03eeb7b565821c::t_cd777a8129f5e4 57,83,241-249,312-329,367-381
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-background-job-results.ts
+  s_03eeb7b565821c::t_b7e1530a4104dd 5-8,25-31,45-51,55-57,93-96,104-109,125-130,137,142-154
+packages/cli/src/modules/instance-ai/assistant-agent/assistant-browser-agent.ts
+  s_03eeb7b565821c::t_f8fd9f362ae95f 28
+packages/cli/src/modules/modules.manifest.ts
+  s_03eeb7b565821c::t_95fa96373210de 70
+packages/cli/src/permissions.ee/__tests__/check-access.test.ts
+  s_03eeb7b565821c::t_e1190a18d728c1 3,13-17,24,182-200,262-518
+packages/cli/src/permissions.ee/check-access.ts
+  s_03eeb7b565821c::t_13724356cc07d6 97-108,113,115-117,120-124,133,135-136,138,143,145,148-149,160-161,163,168,171,174-175,180,182,185,190,195,199,201,203,206,212,215,219,221-296,299-341,343
+packages/cli/src/public-api/v1/controllers/execution-limit-policies.public.controller.ts
+  s_03eeb7b565821c::t_086af718b4120b 85,110,129-131,150,193
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/createExecutionLimitPolicy.generated.yml
+  s_03eeb7b565821c::t_6e82962fae75eb 8
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/duplicateExecutionLimitPolicy.generated.yml
+  s_03eeb7b565821c::t_161ce6e5bea175 8
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/getExecutionLimitPolicy.generated.yml
+  s_03eeb7b565821c::t_13c4e8265a28e4 8
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/listExecutionLimitPolicies.generated.yml
+  s_03eeb7b565821c::t_a30e50ffc485ed 8,56,58-67,74
+packages/cli/src/public-api/v1/handlers/execution-limits/spec/paths/updateExecutionLimitPolicy.generated.yml
+  s_03eeb7b565821c::t_ee45af4205bdd6 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionEnvironmentApplyPackageProjects.generated.yml
+  s_03eeb7b565821c::t_5f542141b6ec71 63-64
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionEnvironmentMissingProjects.generated.yml
+  s_03eeb7b565821c::t_5503171f49d583 63-64
+packages/cli/src/public-api/v1/shared/spec/schemas/executionLimitPolicyDto.generated.yml
+  s_03eeb7b565821c::t_3e07fcd3e0ff33 31,33-42,49
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionApplyCheck.generated.yml
+  s_03eeb7b565821c::t_d6cf70fc1a7eb2 23-24
+packages/cli/src/public-api/v1/shared/spec/schemas/promotionProjectResourceDetail.generated.yml
+  s_03eeb7b565821c::t_571b3eb39fe16a 31-32,73-74
+packages/cli/src/workflows/triggers/trigger-workflow.ts
+  s_03eeb7b565821c::t_3cc1ac0e579864 1-27
+packages/cli/src/workflows/triggers/workflow-trigger-activator.ts
+  s_03eeb7b565821c::t_19cb6c3233fd72 53,297,433,598,641
+packages/cli/test/integration/public-api/execution-limit-policies.test.ts
+  s_03eeb7b565821c::t_e536fcdde20486 22,94,202,206-275,280-285,296
+packages/cli/tsconfig.json
+  s_03eeb7b565821c::t_bd366751b2941c 50
+packages/core/src/execution-engine/__tests__/workflow-execute-node-error-reporting.test.ts
+  s_03eeb7b565821c::t_7d43afb33457a3 169,181,413-439
+packages/core/src/execution-engine/workflow-execute.ts
+  s_03eeb7b565821c::t_185a4db794fb59 108-116,2279-2282
+packages/frontend/editor-ui/package.json
+  s_03eeb7b565821c::t_14a55d170e2814 118
+packages/frontend/editor-ui/src/__tests__/setup.ts
+  s_03eeb7b565821c::t_81207789f44598 108-126
+packages/frontend/editor-ui/src/app/composables/canvasConnectionReplacement.utils.test.ts
+  s_03eeb7b565821c::t_08e3d1979a66c6 2
+packages/frontend/editor-ui/src/app/composables/useCanvasOperations.test.ts
+  s_03eeb7b565821c::t_51769e812056a4 110-111,3588,3601,3637,3782,4850,4864,4890,4985
+packages/frontend/editor-ui/src/app/composables/useCanvasOperations.ts
+  s_03eeb7b565821c::t_43fc0edc847f7f 123
+packages/frontend/editor-ui/src/app/composables/useNodeConnections.ts
+  s_03eeb7b565821c::t_6e094653423f50 9,61-62
+packages/frontend/editor-ui/src/app/css/plugins/_vueflow.scss
+  s_03eeb7b565821c::t_295056299e4129 41-50,58-59,69-78,122-128,139-148,154-158,165-166,175-180,184-188
+packages/frontend/editor-ui/src/app/plugins/sentry.test.ts
+  s_03eeb7b565821c::t_2d6b6e27b705a4 2,158-213
+packages/frontend/editor-ui/src/app/plugins/sentry.ts
+  s_03eeb7b565821c::t_7dcc5b634b992f 2,304-321,356-363
+packages/frontend/editor-ui/src/app/stores/workflowDocument/useWorkflowDocumentViewport.ts
+  s_03eeb7b565821c::t_761819dd1dbb02 3,8,14,19,26
+packages/frontend/editor-ui/src/app/utils/nodeViewUtils.test.ts
+  s_03eeb7b565821c::t_9714f1a16b15f6 35,574,586,602
+packages/frontend/editor-ui/src/app/utils/nodeViewUtils.ts
+  s_03eeb7b565821c::t_97cd313d3fc698 26,28,30-31,590,611,613,615,640
+packages/frontend/editor-ui/src/app/utils/typeGuards.ts
+  s_03eeb7b565821c::t_d8faa2316d3454 20
+packages/frontend/editor-ui/src/app/views/NodeView.vue
+  s_03eeb7b565821c::t_ef31f5b32d00f3 43,45,943,1763,1770
+packages/frontend/editor-ui/src/features/agents/composables/useAgentApi.test.ts
+  s_03eeb7b565821c::t_989f13b593f78b 7,73-81,83-91,99-111
+packages/frontend/editor-ui/src/features/agents/composables/useAgentApi.ts
+  s_03eeb7b565821c::t_0f3f17a92873ff 17-18,1111-1115,1121-1123,1127-1144
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/AssistantAgentThreadView.vue
+  s_03eeb7b565821c::t_25b3adcc5e7da4 691,731-732,734,736
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/useAssistantBrowserLiveViews.test.ts
+  s_03eeb7b565821c::t_b83ab3838234bb 133-146
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/__tests__/useAssistantBrowserTasks.test.ts
+  s_03eeb7b565821c::t_e33bbd87336338 8,13,19,57,91-94,97-99,105-118,136-146,168-174,199-206
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/useAssistantBrowserLiveViews.ts
+  s_03eeb7b565821c::t_7439f16405c69e 33
+packages/frontend/editor-ui/src/features/ai/instanceAi/assistantAgent/useAssistantBrowserTasks.ts
+  s_03eeb7b565821c::t_951595c1c00bb9 9,77-81,86,90-100,113-119
+packages/frontend/editor-ui/src/features/shared/nodeCreator/nodeCreator.store.ts
+  s_03eeb7b565821c::t_75e4edc2d02256 38
+packages/frontend/editor-ui/src/features/workflows/canvas/__tests__/utils.ts
+  s_03eeb7b565821c::t_0d5264446492ec 2,28-29,111,116,118,120-128,158-164,174-184,217,321-322,329,341-384
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.types.ts
+  s_03eeb7b565821c::t_729b6a155cb9be 13,18-19,173-174,180-183,239,248-261,297
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.utils.test.ts
+  s_03eeb7b565821c::t_57701eae697282 4,28,1327-1372
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.utils.ts
+  s_03eeb7b565821c::t_5afcf91b27bcf1 19,472-500
+packages/frontend/editor-ui/src/features/workflows/canvas/canvasElements.reconcile.test.ts
+  s_03eeb7b565821c::t_9f1f01e14a455e 1-115
+packages/frontend/editor-ui/src/features/workflows/canvas/canvasElements.reconcile.ts
+  s_03eeb7b565821c::t_18549cee2f50fc 1-45
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.test.ts
+  s_03eeb7b565821c::t_3f66e93552c3ce 3-14,26,33,35,42-49,72,127,131,147-192,249,255,266,295-313,319,324-326,337,339,371,404-405,488,622-623,706,735,759,785,809,933-934,982-983,985,1056-1058,1253,1255-1256,1263,1267,1272,1274-1276,1332,1335,1340,1350,1358,1361,1369,1372,1380,1403-1404,1414,1425,1437,1471,1478,1493,1501,1531,1604-1609,1615,1655-1660,1677,1689-1691,1702,1723,1891,1933-1934,1983,1985-1987,2023-2025,2065-2066,2165,2178-2179,2198-2200,2213-2215,2241-2243,2343-2345,2400-2402,2419-2421,2436-2438,2608,2637,2663,2665,2671-2672,2790,2821,2852,2883,2922,2974,3032,3108,3155,3161,3169,3174-3176,3181,3193-3196,3199,3240,3257,3277,3319,3329,3343,3352,3366-3777
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.vue
+  s_03eeb7b565821c::t_0c8082e8d15be9 34,47,65,68-73,75-85,95,100-103,125-129,155-164,203,207,223,249,255,294-319,322-332,343-344,347-348,358-366,382,387-393,534,611-613,809,821,898,983-987,989-993,1030,1038,1040,1310-1311,1375,1418,1421,1441,1483-1484,1486,1488,1522,1525,1584,1618-1619,1624-1629,1631,1719,1721,1728-1732,1740,1759-1769,1771-1772,1781-1783,1787,1809-1817,1882,2058-2061,2163,2202-2205,2207,2242-2244,2247,2263-2264,2301-2307,2310,2322-2398,2400-2431,2433-2438
+packages/frontend/editor-ui/src/features/workflows/canvas/components/WorkflowCanvas.test.ts
+  s_03eeb7b565821c::t_c2a43398281d05 2,22-23,43-48,129,134-136,143
+packages/frontend/editor-ui/src/features/workflows/canvas/components/WorkflowCanvas.vue
+  s_03eeb7b565821c::t_d4deee58ef698c 6-7,9,22-27,68,82,108-115,258,280-282,318,330
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/background/CanvasBackground.test.ts
+  s_03eeb7b565821c::t_930b2e6e8860c3 3,5,18-42
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/background/CanvasBackground.vue
+  s_03eeb7b565821c::t_6cd7fcc8e143a1 4-6,8,10,12-14,19,21
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/background/__snapshots__/CanvasBackground.test.ts.snap
+  s_03eeb7b565821c::t_a8911bda18931b 4-6,8
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/buttons/CanvasControlButtons.test.ts
+  s_03eeb7b565821c::t_ef94e821d395db 3,7
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/buttons/CanvasControlButtons.vue
+  s_03eeb7b565821c::t_fa882d096f281e 4
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/buttons/__snapshots__/CanvasControlButtons.test.ts.snap
+  s_03eeb7b565821c::t_29535c8017f3ca 4-7,9
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/canvasElementTypes.ts
+  s_03eeb7b565821c::t_a03ff17ff1c4f2 1-77
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/CanvasConnectionLine.test.ts
+  s_03eeb7b565821c::t_0e00543d9f1ffa 5-10,15-22,73-79,85-86,89,97-103,112-153
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/CanvasConnectionLine.vue
+  s_03eeb7b565821c::t_6bfc8d64e1df32 3-4,9-12,43-50,52-65
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/CanvasEdge.test.ts
+  s_03eeb7b565821c::t_275454ba874dcd 4,9-14,17-18,31-38,193-194,197
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/CanvasEdge.vue
+  s_03eeb7b565821c::t_9b7817a5ad4974 3-7,10-11,26-28,40-44,115-116,198
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/CanvasEdgeToolbar.vue
+  s_03eeb7b565821c::t_9c0d2b2dee5bb9 10-13,22-23,34-38,41,44-45
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/edges/utils/getEdgeRenderData.ts
+  s_03eeb7b565821c::t_4dfb375a5d4926 1-2
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/groups/CanvasNodeGroupTitleBar.test.ts
+  s_03eeb7b565821c::t_8fc80b020c546f 28,31,35-37,42-44
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/groups/CanvasNodeGroupTitleBar.vue
+  s_03eeb7b565821c::t_dbea912e6430eb 4,20,225,236,413,444-446,449,456-458,461
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/CanvasHandleRenderer.test.ts
+  s_03eeb7b565821c::t_3b0938cec0b5c5 7,13,46,48,145-165
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/CanvasHandleRenderer.vue
+  s_03eeb7b565821c::t_ee7b9cc8c53bd7 5-6,30,163-164
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/CanvasHandleMainInput.vue
+  s_03eeb7b565821c::t_b5c62c97d98a89 7,28
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/CanvasHandleMainOutput.vue
+  s_03eeb7b565821c::t_0fbd9f42972319 12,28
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/CanvasHandleNonMainInput.vue
+  s_03eeb7b565821c::t_77da0459dacfe7 8,20
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/CanvasHandleNonMainOutput.vue
+  s_03eeb7b565821c::t_3d31b9d3fc5e55 7,14
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/parts/CanvasHandleDot.vue
+  s_03eeb7b565821c::t_12d60723e2d251 3,14
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/parts/CanvasHandlePlus.vue
+  s_03eeb7b565821c::t_11b4c0163a20ef 139,141
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/handles/render-types/parts/__snapshots__/CanvasHandlePlus.test.ts.snap
+  s_03eeb7b565821c::t_56f9ad06e5b8be 7-8
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/CanvasNode.test.ts
+  s_03eeb7b565821c::t_a1251da19a352d 5,12-16,169-226
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/CanvasNode.vue
+  s_03eeb7b565821c::t_0fb7c447ce5ee0 15,28-29,41-42,44,254-280,446-453,526-538
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeAgent.test.ts
+  s_03eeb7b565821c::t_dfd9f4f55f6f01 7-10,76
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeAgent.vue
+  s_03eeb7b565821c::t_346720ec5c139c 3
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeStickyNote.test.ts
+  s_03eeb7b565821c::t_ee393ef82fd747 3-6,19
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/nodes/render-types/CanvasNodeStickyNote.vue
+  s_03eeb7b565821c::t_32d33f16cf4b27 6-7,99
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/selection/CanvasSelectionToolbar.test.ts
+  s_03eeb7b565821c::t_386ce03234ea0a 6,46-62,64-65,98
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/selection/CanvasSelectionToolbar.vue
+  s_03eeb7b565821c::t_83a76b0bfe80ed 6,13-17,25,100
+packages/frontend/editor-ui/src/features/workflows/canvas/components/elements/selection/__tests__/CanvasSelectionToolbar.nodeContext.test.ts
+  s_03eeb7b565821c::t_900fab5e158919 6-12,19-21,32,39,49-50,58,60,68
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasAgentNodeGeometry.test.ts
+  s_03eeb7b565821c::t_88fea5300e67a9 1,24,44-48
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasAgentNodeGeometry.ts
+  s_03eeb7b565821c::t_3a36e9485e1aa8 1,13,19-21
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasLayout.guards.ts
+  s_03eeb7b565821c::t_0fecc8d4252139 1,8,10,19
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasLayout.test.ts
+  s_03eeb7b565821c::t_390cb6dcbc6d45 1,3,19-20,43,62-63,71,82-84,86-92,103,272-302
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasLayout.ts
+  s_03eeb7b565821c::t_8fc027564d78f7 3,8-9,11-12,14,16,33,36,79,103,170,175-196,217,223,232,257,316,324,384,387,444,517-518,547,559-562,569,867,1131,1142,1158,1175,1214,1226
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasMapping.test.ts
+  s_03eeb7b565821c::t_7b02a22a61b964 25
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasMapping.ts
+  s_03eeb7b565821c::t_4247c26b6d5b3e 18-23,45,214,234
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNodeGroupActions.ts
+  s_03eeb7b565821c::t_8f411394814a35 14,22
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNodeGroupDrag.test.ts
+  s_03eeb7b565821c::t_5027d7f738e5a7 2,5,18-20,23,27,32,35,40,55-56,59-60,70,135,168,335,360,383,411
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNodeGroupDrag.ts
+  s_03eeb7b565821c::t_d8d434e0601246 1,3-8,37-38,44,57,76,113,123-126,176,231,254
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNodeGroupSelection.ts
+  s_03eeb7b565821c::t_427a0fc8888f7e 2,10,12,39-43,51-53,55,59-63,136,138,146,182,190-196,243-247
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNodeHover.test.ts
+  s_03eeb7b565821c::t_a70d4d9db54ead 3,5,9,34-41,48-53,62,86-91,100
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasNodeHover.ts
+  s_03eeb7b565821c::t_b7701c10365ec9 1-6,16-17,24-26,35,41-43,75,79
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasTraversal.test.ts
+  s_03eeb7b565821c::t_524cac006eee58 2-3,6-17,19-22,36-37,40,191-215
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useCanvasTraversal.ts
+  s_03eeb7b565821c::t_bd2799594f6a22 1-6,8-20,47,61
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useViewportAutoAdjust.ts
+  s_03eeb7b565821c::t_0fddb03114fd57 1,9
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useVueFlowTransformPaneTeleport.ts
+  s_03eeb7b565821c::t_556d5d067b9ab1 2,7,10
+packages/frontend/editor-ui/src/features/workflows/canvas/composables/useZoomAdjustedValues.ts
+  s_03eeb7b565821c::t_6cff102fa42fb1 2,8
+packages/frontend/editor-ui/src/features/workflows/canvas/experimental/components/ExperimentalEmbeddedNodeDetails.vue
+  s_03eeb7b565821c::t_1978a2321f0a04 5,42,50-51,63
+packages/frontend/editor-ui/src/features/workflows/canvas/experimental/experimentalNdv.store.ts
+  s_03eeb7b565821c::t_535efc9ca24cb6 6,9,11-16,35,71,77,83,102,104,106,114-115
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/HighlightedEdge.test.ts
+  s_03eeb7b565821c::t_15bffc858e499f 5,23
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/HighlightedEdge.vue
+  s_03eeb7b565821c::t_bd34f3cb6b952c 4
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/SyncedWorkflowCanvas.test.ts
+  s_03eeb7b565821c::t_b07ed7809b24d8 2,9,12-17,19-20,24-26,38-47,113-162,261-283
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/SyncedWorkflowCanvas.vue
+  s_03eeb7b565821c::t_41ed38df51075e 8,12,25-27,35-36,41,82,115,125-127,132-134,136-140
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/WorkflowDiffContent.test.ts
+  s_03eeb7b565821c::t_26c4bcdd9df11a 208,222
+packages/frontend/editor-ui/src/features/workflows/workflowDiff/workflowDiff.module.scss
+  s_03eeb7b565821c::t_dc0dc6ec7deb54 26,30-32,36,41,45-46
+packages/frontend/editor-ui/src/main.ts
+  s_03eeb7b565821c::t_754a2730e9ef7e 3,47
+packages/modules/execution-limits/backend/src/__tests__/execution-limit-policy.repository.integration.test.ts
+  s_03eeb7b565821c::t_8333008da7b4b6 184-221,274,278-288
+packages/modules/execution-limits/backend/src/__tests__/execution-limit-policy.service.integration.test.ts
+  s_03eeb7b565821c::t_f3c929ab0a2d10 48,56,195,203,207-215,347,357,468
+packages/modules/execution-limits/backend/src/execution-limit-policy.repository.ts
+  s_03eeb7b565821c::t_b465645c3e0c01 6-9,12,23-29,32,106-117,128-146
+packages/modules/execution-limits/backend/src/execution-limit-policy.service.ts
+  s_03eeb7b565821c::t_aecc26e57f42a8 79-84,139
+packages/modules/execution-limits/backend/src/execution-limits.types.ts
+  s_03eeb7b565821c::t_9a6d4818f52ad0 19-22
+packages/modules/model-catalog/backend/README.md
+  s_03eeb7b565821c::t_38b582728d3ead 1-55
+packages/modules/model-catalog/backend/oxlint.config.mts
+  s_03eeb7b565821c::t_ae9d21f0483a7b 1-8
+packages/modules/model-catalog/backend/package.json
+  s_03eeb7b565821c::t_c536bc47f57d64 1-58
+packages/modules/model-catalog/backend/src/__tests__/catalog-v1.schema.test.ts
+  s_03eeb7b565821c::t_1a2f0c1cc3bc65 1-113
+packages/modules/model-catalog/backend/src/__tests__/catalog-validation.test.ts
+  s_03eeb7b565821c::t_ae7d90e2cc50d0 1-102
+packages/modules/model-catalog/backend/src/__tests__/model-catalog-fetcher.test.ts
+  s_03eeb7b565821c::t_e9f348ec5b431d 1-136
+packages/modules/model-catalog/backend/src/__tests__/model-catalog.module.test.ts
+  s_03eeb7b565821c::t_9d1fa022e37c6a 1-31
+packages/modules/model-catalog/backend/src/__tests__/model-catalog.service.test.ts
+  s_03eeb7b565821c::t_f2f4d23fccd207 1-340
+packages/modules/model-catalog/backend/src/__tests__/refresh-schedule.test.ts
+  s_03eeb7b565821c::t_518a609a215092 1-38
+packages/modules/model-catalog/backend/src/catalog-v1.schema.ts
+  s_03eeb7b565821c::t_4f011090415ba2 1-209
+packages/modules/model-catalog/backend/src/catalog-validation.ts
+  s_03eeb7b565821c::t_c277b97feec0d5 1-61
+packages/modules/model-catalog/backend/src/host-aliases.ts
+  s_03eeb7b565821c::t_8f466f5c2dd425 1-10
+packages/modules/model-catalog/backend/src/index.ts
+  s_03eeb7b565821c::t_a6a106e87fada3 1-3
+packages/modules/model-catalog/backend/src/model-catalog-fetcher.ts
+  s_03eeb7b565821c::t_4120b2981f6c88 1-74
+packages/modules/model-catalog/backend/src/model-catalog.module.ts
+  s_03eeb7b565821c::t_7d6c815809f660 1-13
+packages/modules/model-catalog/backend/src/model-catalog.service.ts
+  s_03eeb7b565821c::t_0e8d6929faff8e 1-145
+packages/modules/model-catalog/backend/src/refresh-schedule.ts
+  s_03eeb7b565821c::t_7985f34cd6160c 1-30
+packages/modules/model-catalog/backend/src/result.ts
+  s_03eeb7b565821c::t_07e755fda56a4e 1-2
+packages/modules/model-catalog/backend/tsconfig.build.json
+  s_03eeb7b565821c::t_d9721cfe60f522 1-10
+packages/modules/model-catalog/backend/tsconfig.json
+  s_03eeb7b565821c::t_f86f44265ad31c 1-17
+packages/modules/model-catalog/backend/vitest.config.ts
+  s_03eeb7b565821c::t_fdc9b35f08db7a 1-3
+packages/modules/promotions/frontend/src/components/PromotionMissingProjectsDialog.vue
+  s_03eeb7b565821c::t_f8417fbed215f2 15,343-351
+packages/quality/testing/playwright/pages/CanvasPage.ts
+  s_03eeb7b565821c::t_8d01d5661c8e77 53-59,913-918,921-922,998,1025
+packages/quality/testing/playwright/tests/e2e/workflows/editor/canvas/canvas-pointer-interactions.spec.ts
+  s_03eeb7b565821c::t_5a3e748a770986 7-11,16-29,41-53,111-174,238-282,312-356
+packages/quality/testing/playwright/workflows/Canvas-agent-unconnected-model-fixture.json
+  s_03eeb7b565821c::t_55ac22aa13414d 1-44
+packages/quality/testing/playwright/workflows/Canvas-missing-input-port-fixture.json
+  s_03eeb7b565821c::t_4a787ec2408a8a 1-41
+packages/quality/testing/playwright/workflows/Canvas-unknown-node-type-fixture.json
+  s_03eeb7b565821c::t_aa778fd8e19985 1-42
+packages/workflow/src/errors/node-ssl.error.ts
+  s_03eeb7b565821c::t_8807eb98002ca2 5
+pnpm-lock.yaml
+  s_03eeb7b565821c::t_308a659b36880d 855,960-962,1071,1500,1506,1509,1685,1691,1694,1824,1830,1833,2447,3473,3479,3719,3728,3731,3953,3959,4076,4082,4085,5154,5413-5415,7594-7596,9726-9768,11236,11242,11266,11300,11392,11398,11588,11594,11818,11846,19626-19635,27595-27599,32691,37571,37573-37574,37577,37597-37610,37643-37661,37745-37753,38060-38078,45329,45358,46424,46432,48073,48083,48112-48117,48123,48687-48704,48737,48819-48845
+pnpm-workspace.yaml
+  s_03eeb7b565821c::t_0d6ec3196ae8ff 382,440-441
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ab4165fd53160eb115f052ae805b32b5b5fdbb99",
+  "prompts": {},
+  "sessions": {
+    "s_03eeb7b565821c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0b6460b5-f0e6-49aa-b5a4-e59c22e52a85",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}
