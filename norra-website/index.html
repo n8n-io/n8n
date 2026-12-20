@@ -1691,6 +1691,12 @@
   .nst-dot.on i { width: 24px; background: hsl(var(--foreground) / .55); }
   .nst--night .nst-dot i { background: hsl(0 0% 100% / .25); }
   .nst--night .nst-dot.on i { background: hsl(0 0% 100% / .7); }
+  /* touch: each dot is a 24 x 44px target; the dots look the same, a little further apart */
+  @media (pointer: coarse) {
+    .nst-dots { margin-top: 6px; gap: 0; }
+    .ws-build .nst-dots { margin-top: 0; }
+    .nst-dot { padding: 20px 9px; }
+  }
   .nst-pause { position: absolute; right: 14px; bottom: 14px; z-index: 2; width: 32px; height: 32px; border-radius: 999px; border: 1px solid hsl(0 0% 100% / .35);
     display: grid; place-items: center; cursor: pointer; background: hsl(var(--nst-tile)); color: hsl(var(--nst-tile-fg) / .75);
     opacity: .7; transition: opacity .2s; }
