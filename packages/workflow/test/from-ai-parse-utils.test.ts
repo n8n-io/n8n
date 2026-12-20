@@ -81,6 +81,32 @@ describe('extractFromAICalls', () => {
 		]);
 	});
 
+	test.each([
+		["$fromAI('key', 'use $fromAI(other) here')", 'use $fromAI(other) here'],
+		["$fromAI('key', 'mention $fromAI( here')", 'mention $fromAI( here'],
+	])('ignores $fromAI text inside a quoted argument for %s', (code, description) => {
+		expect(extractFromAICalls(code)).toEqual([
+			{
+				key: 'key',
+				description,
+				type: 'string',
+				defaultValue: undefined,
+			},
+		]);
+	});
+
+	it('still finds a call used as an argument of another call', () => {
+		const calls = extractFromAICalls("$fromAI('a', $fromAI('b'))");
+
+		expect(calls.map((call) => call.key)).toEqual(['a', 'b']);
+	});
+
+	it('still finds a call inside a template literal argument', () => {
+		const calls = extractFromAICalls("$fromAI('a', `see ${$fromAI('b')}`)");
+
+		expect(calls.map((call) => call.key)).toEqual(['a', 'b']);
+	});
+
 	it('supports no calls', () => {
 		const code = 'fromAI("a", "b", "number")';
 

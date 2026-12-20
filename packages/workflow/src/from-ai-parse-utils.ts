@@ -266,12 +266,18 @@ export function extractFromAICalls(str: string): FromAIArgument[] {
 	// Regular expression to match the start of a $fromAI function call
 	const pattern = /\$fromAI\s*\(\s*/gi;
 	let match: RegExpExecArray | null;
+	// Text in single or double quotes inside an already parsed call
+	const quotedRanges: Array<[number, number]> = [];
 
 	while ((match = pattern.exec(str)) !== null) {
+		const matchIndex = match.index;
+		if (quotedRanges.some(([start, end]) => matchIndex > start && matchIndex < end)) continue;
+
 		const startIndex = match.index + match[0].length;
 		let current = startIndex;
 		let inQuotes = false;
 		let quoteChar = '';
+		let quoteStart = 0;
 		let parenthesesCount = 1;
 		let argsString = '';
 
@@ -288,6 +294,7 @@ export function extractFromAICalls(str: string): FromAIArgument[] {
 				}
 
 				if (char === quoteChar) {
+					if (quoteChar !== '`') quotedRanges.push([quoteStart, current]);
 					inQuotes = false;
 					quoteChar = '';
 				}
@@ -297,6 +304,7 @@ export function extractFromAICalls(str: string): FromAIArgument[] {
 				if (['"', "'", '`'].includes(char)) {
 					inQuotes = true;
 					quoteChar = char;
+					quoteStart = current;
 				} else if (char === '(') {
 					parenthesesCount++;
 				} else if (char === ')') {
