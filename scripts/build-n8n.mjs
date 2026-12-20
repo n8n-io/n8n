@@ -10,6 +10,7 @@
 import { $, echo, fs, chalk } from 'zx';
 import { parseAllDocuments } from 'yaml';
 import { useGitBashPaths } from './zx-git-bash-paths.mjs';
+import { packAndExtractLinuxBindings, reportBuildFailure } from './build-n8n-helpers.mjs';
 import {
 	linuxBindingTargets,
 	stripProductionFiles,
@@ -18,7 +19,6 @@ import {
 import { createRequire } from 'node:module';
 import path from 'path';
 import { fileURLToPath } from 'node:url';
-import os from 'os';
 
 // Check if running in a CI environment
 const isCI = process.env.CI === 'true';
@@ -112,10 +112,12 @@ try {
 	await buildProcess;
 
 	echo(chalk.green('✅ pnpm install and build completed'));
-} catch {
-	console.error(chalk.red('\n🛑 BUILD PROCESS FAILED!'));
-	console.error(chalk.red('An error occurred during the build process:'));
-	process.exit(1);
+} catch (error) {
+	const exitCode = reportBuildFailure(error, {
+		writeError: (message) => console.error(message),
+		chalk,
+	});
+	process.exit(exitCode);
 }
 
 const packageBuildTime = getElapsedTime('package_build');
@@ -282,25 +284,19 @@ async function prepareNativePackages() {
 			return { binding, spec, expected };
 		});
 
-		// Run npm only once per wrapper. Check every tarball before extraction.
-		const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'n8n-napi-bindings-'));
-		try {
-			const specs = bindings.map(({ spec }) => spec);
-			const { stdout } =
-				await $`npm pack ${specs} --ignore-scripts --pack-destination ${dir} --json`;
-			const tarballs = Object.values(JSON.parse(stdout));
-			for (const { binding, spec, expected } of bindings) {
-				const tarball = tarballs.find(({ id }) => id === spec);
-				if (tarball?.integrity !== expected) {
-					throw new Error(`${spec} does not match the pnpm-lock.yaml integrity`);
-				}
+		// Run npm once per wrapper and remove its tarballs after extraction or failure.
+		await packAndExtractLinuxBindings(bindings, {
+			pack: async (specs, dir) => {
+				const { stdout } =
+					await $`npm pack ${specs} --ignore-scripts --pack-destination ${dir} --json`;
+				return Object.values(JSON.parse(stdout));
+			},
+			extract: async (binding, tarball, dir) => {
 				const bindingDir = path.join(config.compiledAppDir, 'node_modules', binding);
 				await fs.ensureDir(bindingDir);
 				await $`tar -xzf ${path.join(dir, tarball.filename)} -C ${bindingDir} --strip-components=1`;
-			}
-		} finally {
-			await fs.remove(dir);
-		}
+			},
+		});
 	}
 	await Promise.all([addLinuxBindings('@napi-rs/canvas'), addLinuxBindings('@napi-rs/image')]);
 	echo(chalk.green('✅ Linux bindings added'));
