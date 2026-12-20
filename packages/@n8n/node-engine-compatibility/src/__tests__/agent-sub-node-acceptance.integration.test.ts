@@ -68,6 +68,8 @@ const CODE_TOOL_TYPE = `${LANGCHAIN}.toolCode`;
 const THINK_TOOL_TYPE = `${LANGCHAIN}.toolThink`;
 const MCP_CLIENT_TOOL_TYPE = `${LANGCHAIN}.mcpClientTool`;
 const DATE_TIME_TOOL_TYPE = 'n8n-nodes-base.dateTimeTool';
+const ANTHROPIC_TYPE = `${LANGCHAIN}.anthropic`;
+const ANTHROPIC_TOOL_TYPE = `${LANGCHAIN}.anthropicTool`;
 
 /**
  * Makes an AI tool type from a node type that is `usableAsTool`, as the CLI does at
@@ -148,6 +150,11 @@ const THINK_ANSWER = 'I thought about it.';
 const MCP_PROMPT = 'What is 2 plus 3?';
 const MCP_ANSWER = '2 plus 3 is 5.';
 
+const VENDOR_PROMPT = 'Ask Claude for the capital of France.';
+const VENDOR_QUESTION = 'What is the capital of France?';
+const VENDOR_TOOL_ANSWER = 'The capital of France is Paris.';
+const VENDOR_ANSWER = 'Claude says the capital of France is Paris.';
+
 const NO_TOOL_RESULT_ANSWER = 'The tool did not return the expected result.';
 
 const answer = (content: string) => ({ role: 'assistant', content });
@@ -216,7 +223,31 @@ const SCRIPTS: Record<string, (request: ChatRequest) => object> = {
 	[DATE_PROMPT]: toolScript('Format_Date', { date: '2024-03-05' }, '2024', DATE_ANSWER),
 	[THINK_PROMPT]: toolScript('think', { input: 'a thought' }, 'a thought', THINK_ANSWER),
 	[MCP_PROMPT]: toolScript('add', { a: 2, b: 3 }, '5', MCP_ANSWER),
+	[VENDOR_PROMPT]: toolScript('Ask_Claude', { question: VENDOR_QUESTION }, 'Paris', VENDOR_ANSWER),
 };
+
+/** The requests that the mock Anthropic messages API got. */
+const anthropicRequests: Array<{ model: string; messages: Array<{ content: unknown }> }> = [];
+
+/**
+ * The mock Anthropic messages API. It answers only the question that the AI Agent
+ * gives to the Anthropic tool.
+ */
+function anthropicMessage(request: (typeof anthropicRequests)[number]) {
+	anthropicRequests.push(request);
+	const question = request.messages.at(-1)?.content;
+	return {
+		id: 'msg_test',
+		type: 'message',
+		role: 'assistant',
+		model: request.model,
+		content: [
+			{ type: 'text', text: question === VENDOR_QUESTION ? VENDOR_TOOL_ANSWER : 'I do not know.' },
+		],
+		stop_reason: 'end_turn',
+		usage: { input_tokens: 1, output_tokens: 1 },
+	};
+}
 
 /**
  * The model of the output parser fixes the answer only when the fixing prompt contains
@@ -327,6 +358,11 @@ async function additionalDataFactory(
 					credentialsByType[nodeCredentials.id === 'pgvector' ? 'pgvector' : type],
 				),
 			isCredentialUsableByNode: () => true,
+			// The mock APIs do not check the credentials.
+			getParentTypes: () => [],
+			preAuthentication: async () => await Promise.resolve(undefined),
+			authenticate: async (_credentials: unknown, _type: string, requestOptions: unknown) =>
+				await Promise.resolve(requestOptions),
 		} as unknown as IWorkflowExecuteAdditionalData['credentialsHelper'],
 	} as IWorkflowExecuteAdditionalData;
 }
@@ -652,6 +688,34 @@ const codeToolV1Workflow = () =>
 		},
 	]);
 
+/** The Anthropic node as a tool. It stands for all the AI vendor nodes as tools. */
+const anthropicToolV1Workflow = () =>
+	agentV1Workflow(VENDOR_PROMPT, [
+		{
+			id: 'anthropic-tool',
+			name: 'Ask Claude',
+			type: ANTHROPIC_TOOL_TYPE,
+			typeVersion: 1,
+			parameters: {
+				toolDescription: 'Asks Claude a question',
+				resource: 'text',
+				operation: 'message',
+				modelId: { __rl: true, mode: 'list', value: 'claude-sonnet-4-5' },
+				messages: {
+					values: [
+						{
+							content: "={{ $fromAI('question', 'The question for Claude', 'string') }}",
+							role: 'user',
+						},
+					],
+				},
+				options: {},
+			},
+			credentials: { anthropicApi: { id: 'anthropic', name: 'Anthropic' } },
+			connectionType: 'ai_tool',
+		},
+	]);
+
 const dateTimeToolV1Workflow = () =>
 	agentV1Workflow(DATE_PROMPT, [
 		{
@@ -742,6 +806,7 @@ const LANGCHAIN_NODE_TYPES = [
 	CODE_TOOL_TYPE,
 	THINK_TOOL_TYPE,
 	MCP_CLIENT_TOOL_TYPE,
+	ANTHROPIC_TYPE,
 ];
 
 describe('AI Agent sub-nodes (integration)', () => {
@@ -764,12 +829,20 @@ describe('AI Agent sub-nodes (integration)', () => {
 		for (const type of LANGCHAIN_NODE_TYPES) {
 			registry.set(type, loader.getNode(type.slice(LANGCHAIN.length + 1)).type);
 		}
+		registry.set(ANTHROPIC_TOOL_TYPE, asAiTool(registry.get(ANTHROPIC_TYPE) as INodeType));
 
 		server = createServer((request, response) => {
 			if (request.url === '/v1/embeddings') {
 				void readBody(request).then((body) => {
 					response.setHeader('content-type', 'application/json');
 					response.end(JSON.stringify(embeddings(JSON.parse(body) as never)));
+				});
+				return;
+			}
+			if (request.url === '/v1/messages') {
+				void readBody(request).then((body) => {
+					response.setHeader('content-type', 'application/json');
+					response.end(JSON.stringify(anthropicMessage(JSON.parse(body) as never)));
 				});
 				return;
 			}
@@ -793,6 +866,7 @@ describe('AI Agent sub-nodes (integration)', () => {
 		const mockServerUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 		credentialsByType.openAiApi = { apiKey: 'test-key', url: `${mockServerUrl}/v1` };
 		credentialsByType.cohereApi = { apiKey: 'test-key' };
+		credentialsByType.anthropicApi = { apiKey: 'test-key', url: mockServerUrl };
 
 		mcpServer = await startMcpServer();
 		mcpEndpointUrl = `http://127.0.0.1:${(mcpServer.address() as AddressInfo).port}/mcp`;
@@ -985,6 +1059,16 @@ describe('AI Agent sub-nodes (integration)', () => {
 		expect(v1Items).toEqual(output({ output: DATE_ANSWER }));
 
 		expect(await agentOutputOnEngineV2(dateTimeToolV1Workflow())).toEqual(v1Items);
+	});
+
+	it('runs one call of the Anthropic node as a tool, with a $fromAI parameter, on engine v2, with the same AI Agent output as engine v1', async () => {
+		anthropicRequests.length = 0;
+		const v1Items = await agentOutputOnEngineV1(anthropicToolV1Workflow());
+
+		expect(v1Items).toEqual(output({ output: VENDOR_ANSWER }));
+		expect(await agentOutputOnEngineV2(anthropicToolV1Workflow())).toEqual(v1Items);
+		// One request of the tool on each engine.
+		expect(anthropicRequests).toHaveLength(2);
 	});
 
 	it('runs one Think tool call on engine v2, with the same AI Agent output as engine v1', async () => {

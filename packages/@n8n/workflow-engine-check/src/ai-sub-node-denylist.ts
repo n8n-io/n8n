@@ -53,15 +53,6 @@ export const AI_SUB_NODE_DENYLIST: readonly AiSubNodeDenylistEntry[] = [
 		cause: 'it is the Chat node as a tool, which sends a chat message',
 		ticket: 'CET-1187',
 	},
-	// The AI vendor nodes as tools.
-	...['alibabaCloud', 'anthropic', 'googleGemini', 'minimax', 'moonshot', 'ollama'].map(
-		(name): AiSubNodeDenylistEntry => ({
-			type: `${AI}${name}Tool`,
-			code: 'AI_TOOL_NOT_SUPPORTED',
-			cause: 'it is an AI vendor node as a tool, and no test covers it on engine v2 yet',
-			ticket: 'CET-1305',
-		}),
-	),
 	{
 		type: `${AI}toolHttpRequest`,
 		code: 'AI_TOOL_NOT_SUPPORTED',
