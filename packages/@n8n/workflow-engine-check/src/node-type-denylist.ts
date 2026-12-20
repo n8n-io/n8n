@@ -20,7 +20,7 @@ export const CORE_NODE_PACKAGES = ['n8n-nodes-base.', '@n8n/n8n-nodes-langchain.
 export const NODE_TYPE_DENYLIST: readonly NodeTypeDenylistEntry[] = [
 	{ type: 'n8n-nodes-base.form', code: 'FORM_NODE', ticket: 'CET-331' },
 	{ type: 'n8n-nodes-base.formTrigger', code: 'FORM_NODE', ticket: 'CET-331' },
-	{ type: '@n8n/n8n-nodes-langchain.chat', code: 'CHAT_NODE', ticket: 'CET-522' },
+	{ type: '@n8n/n8n-nodes-langchain.chat', code: 'CHAT_NODE', ticket: 'CET-1187' },
 	{ type: '@n8n/n8n-nodes-langchain.chatTrigger', code: 'CHAT_NODE', ticket: 'CET-291' },
 	{ type: '@n8n/n8n-nodes-langchain.mcpTrigger', code: 'MCP_SERVER_TRIGGER', ticket: 'CET-781' },
 	{

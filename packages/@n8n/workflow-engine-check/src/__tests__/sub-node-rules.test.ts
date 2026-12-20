@@ -144,6 +144,18 @@ describe('sub-node rules', () => {
 			'AI_TOOL_NOT_SUPPORTED',
 		],
 		[
+			'the Chat node as a tool',
+			node('Chat', '@n8n/n8n-nodes-langchain.chatTool'),
+			'ai_tool',
+			'AI_TOOL_NOT_SUPPORTED',
+		],
+		[
+			'an AI vendor node as a tool',
+			node('Anthropic', '@n8n/n8n-nodes-langchain.anthropicTool'),
+			'ai_tool',
+			'AI_TOOL_NOT_SUPPORTED',
+		],
+		[
 			'a vector store as a tool',
 			node('Vector Store', '@n8n/n8n-nodes-langchain.vectorStorePGVector'),
 			'ai_tool',

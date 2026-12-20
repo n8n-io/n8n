@@ -161,7 +161,7 @@ describe('node type rule', () => {
 			[
 			  "n8n-nodes-base.form: FORM_NODE CET-331",
 			  "n8n-nodes-base.formTrigger: FORM_NODE CET-331",
-			  "@n8n/n8n-nodes-langchain.chat: CHAT_NODE CET-522",
+			  "@n8n/n8n-nodes-langchain.chat: CHAT_NODE CET-1187",
 			  "@n8n/n8n-nodes-langchain.chatTrigger: CHAT_NODE CET-291",
 			  "@n8n/n8n-nodes-langchain.mcpTrigger: MCP_SERVER_TRIGGER CET-781",
 			  "@n8n/n8n-nodes-langchain.microsoftAgent365Trigger: MICROSOFT_AGENT365_TRIGGER CET-787",

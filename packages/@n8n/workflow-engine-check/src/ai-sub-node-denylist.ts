@@ -38,8 +38,8 @@ const VECTOR_STORE_CONNECTION_TYPES = [
  * Remove an entry in the PR that makes engine v2 run the sub-node, with a test that
  * compares the run on engine v1 and engine v2.
  *
- * Also refused, without an entry: a sub-node from a community package, and a tool of a
- * node in `NODE_TYPE_DENYLIST`.
+ * Also refused, without an entry: a sub-node from a community package, and a tool of an
+ * `n8n-nodes-base` node in `NODE_TYPE_DENYLIST`.
  */
 export const AI_SUB_NODE_DENYLIST: readonly AiSubNodeDenylistEntry[] = [
 	{
@@ -66,6 +66,21 @@ export const AI_SUB_NODE_DENYLIST: readonly AiSubNodeDenylistEntry[] = [
 		cause: 'it is the Chat approval tool, which sends a chat reply',
 		ticket: 'CET-1187',
 	},
+	{
+		type: `${AI}chatTool`,
+		code: 'AI_TOOL_NOT_SUPPORTED',
+		cause: 'it is the Chat node as a tool, which sends a chat message',
+		ticket: 'CET-1187',
+	},
+	// The AI vendor nodes as tools.
+	...['alibabaCloud', 'anthropic', 'googleGemini', 'minimax', 'moonshot', 'ollama'].map(
+		(name): AiSubNodeDenylistEntry => ({
+			type: `${AI}${name}Tool`,
+			code: 'AI_TOOL_NOT_SUPPORTED',
+			cause: 'it is an AI vendor node as a tool, and no test covers it on engine v2 yet',
+			ticket: 'CET-1305',
+		}),
+	),
 	{
 		type: `${AI}toolHttpRequest`,
 		code: 'AI_TOOL_NOT_SUPPORTED',
