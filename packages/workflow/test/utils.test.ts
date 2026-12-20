@@ -71,6 +71,15 @@ describe('isObjectEmpty', () => {
 		).toEqual(false);
 	});
 
+	it('should handle objects without a prototype', () => {
+		expect(isObjectEmpty(Object.create(null))).toEqual(true);
+		expect(isObjectEmpty(Object.assign(Object.create(null), { a: 1 }))).toEqual(false);
+	});
+
+	it('should handle objects with a non-function constructor key', () => {
+		expect(isObjectEmpty({ constructor: null })).toEqual(false);
+	});
+
 	it('should not call Object.keys unless a plain object', () => {
 		const keySpy = vi.spyOn(Object, 'keys');
 		const { calls } = keySpy.mock;

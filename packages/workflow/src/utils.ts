@@ -40,7 +40,7 @@ export const isObjectEmpty = (obj: object | null | undefined): boolean => {
 		if (Array.isArray(obj)) return obj.length === 0;
 		if (obj instanceof Set || obj instanceof Map) return obj.size === 0;
 		if (ArrayBuffer.isView(obj) || obj instanceof ArrayBuffer) return obj.byteLength === 0;
-		if (Symbol.iterator in obj || readStreamClasses.has(obj.constructor.name)) return false;
+		if (Symbol.iterator in obj || readStreamClasses.has(obj.constructor?.name)) return false;
 		return Object.keys(obj).length === 0;
 	}
 	return true;
