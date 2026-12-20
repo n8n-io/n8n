@@ -262,7 +262,8 @@ triage.
 ## Phase 5 — Fix ↔ re-review loop (until clean)
 
 Apply fixes for the real findings (loop back into Phase 3-style implementation as needed; write the
-missing high-value tests the testing lens identified). For anything you judge a false positive,
+missing high-value tests the testing lens identified, and a failing regression test first for every
+finding that shows a bug, whichever lens raised it). For anything you judge a false positive,
 record a one-line reason rather than changing code. Keep the fix **minimal** while you're at it: the
 smallest change that resolves the finding — never gold-plate or add scope in response to a review note.
 When a finding shows two places that apply the same rule differently, make them share one helper

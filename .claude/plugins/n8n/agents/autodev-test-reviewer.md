@@ -32,6 +32,20 @@ Check that new tests assert meaningful behaviour of the real code under test, fo
 
 For each, explain why it doesn't validate real behaviour and what a meaningful test would assert.
 
+**Expected values from the ticket, not the code** (`[MAJOR]`). When the same agent wrote the code and the test, both can share one misreading ("over $100" coded and tested as `>= 100`). Check each boundary test's expected value against the ticket and the plan's input → output pairs, not against what the code returns.
+
+**Flaky by construction** (`[MAJOR]`): a flaky test teaches people and agents to ignore failures. Catch:
+- fixed sleeps or timeouts where the test should wait for a condition (the message appears, the request settles)
+- tests that depend on data another test created or on run order; each test seeds its own
+- UI selectors (Vitest component tests or Playwright under `packages/quality/testing/playwright`) tied to CSS classes or DOM structure instead of `getByTestId` or role and label
+- assertions on unordered results, current time, random values or locale without pinning them
+
+**Mocks at the wrong layer** (`[MAJOR]` when the mock hides the behaviour the change touches): a backend integration test that mocks repositories or the database where the repo's `testDb` setup (or testcontainers, as in `@n8n/db`) would run the real queries proves nothing about queries, constraints or migrations. Mock only what n8n cannot control (third-party APIs, with `nock`), and prefer the vendor's test mode when it has one.
+
+**Failure messages** (`[MINOR]`): an assertion should show expected against actual when it fails. Flag `expect(a === b).toBe(true)` style checks where `toEqual(b)` would print the difference.
+
+**Property-based tests** (`[MINOR]`, only when the package already depends on `fast-check`, as `@n8n/ai-utilities` does): for pricing, permissions, parsing and dates, suggest a property in place of a list of hand-picked cases: a round trip (save then load gives the same value), a bound (a total never goes below zero), idempotence (processing a webhook twice equals once), or consistency with a simpler known-good version. Pair each property with one that rules out a trivial pass (a total that is always zero never goes negative either).
+
 **Mutation check** for the two or three most load-bearing tests:
 - Name the one-line production change that would make each fail. If you cannot, the test is decorative; flag it.
 - When mutation checks are allowed, start with the repo's runner: `pnpm mutate --diff 2>&1 | tail -40` from the repo root (`--base <ref>` when the base is not `origin/master`). It mutates every changed line, committed or not, and ends with a `Gate:` line.

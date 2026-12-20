@@ -14,6 +14,7 @@ Check:
 - Are the affected files/modules identified correctly? Verify against the code — don't assume the plan's claims about how things work are right.
 - Are edge cases, failure modes, backward compatibility, and migrations covered?
 - Is anything missing, ambiguous, or built on a wrong assumption about how the code behaves?
+- Does every rule with a boundary or a calculation come with input → expected output pairs at and on each side of the boundary, and do those pairs match the ticket? A boundary rule with no pairs, or a pair that contradicts the ticket, is a `[MAJOR]`: the implementer would write the code and its test from the same guess.
 - Is it over-engineered, or is there a materially simpler approach that meets the requirement?
 - Does a planned or open ticket replace this work? Then the plan must say why it goes in now and when it is removed. A missing answer is a `[MAJOR]`: a human reviewer will ask it.
 
