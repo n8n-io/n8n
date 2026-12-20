@@ -96,6 +96,7 @@ describe('HTTP Request pagination expressions', () => {
 				...variables,
 			},
 		});
+		const { signal } = new AbortController();
 		const context = new ExecuteContext(
 			workflow,
 			node,
@@ -107,14 +108,40 @@ describe('HTTP Request pagination expressions', () => {
 			{ main: [[{ json: {} }]] },
 			{ node, data: {}, source: null },
 			[],
+			signal,
 		);
 		const request = vi
 			.spyOn(context.helpers, 'request')
 			.mockResolvedValueOnce(firstPage)
 			.mockResolvedValueOnce(secondPage);
 
-		return { request, execute: async () => await nodeType.execute.call(context) };
+		return { request, signal, execute: async () => await nodeType.execute.call(context) };
 	};
+
+	test('passes the execution signal to every page request', async () => {
+		const { request, signal, execute } = setup({ limitPagesFetched: false });
+
+		await execute();
+
+		expect(request).toHaveBeenCalledTimes(2);
+		for (const [options] of request.mock.calls) {
+			expect(typeof options !== 'string' && options.abortSignal).toBe(signal);
+		}
+	});
+
+	test('does not expose the execution signal to pagination expressions', async () => {
+		const { request, signal, execute } = setup({
+			limitPagesFetched: false,
+			completeExpression: '={{ $request.abortSignal === undefined }}',
+		});
+
+		await execute();
+
+		expect(request).toHaveBeenCalledOnce();
+		expect(
+			typeof request.mock.calls[0][0] !== 'string' && request.mock.calls[0][0].abortSignal,
+		).toBe(signal);
+	});
 
 	test.each([
 		{ description: 'a fixed number', maxRequests: 1 },

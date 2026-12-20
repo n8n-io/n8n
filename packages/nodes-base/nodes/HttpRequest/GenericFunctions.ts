@@ -140,6 +140,7 @@ export function sanitizeUiMessage(
 	// `body` is not copied: `deepCopy` turns a Buffer into `{ type, data }`.
 	const sendRequest: IDataObject = { body: replaceUploads(body) };
 	for (const [key, value] of Object.entries(rest)) {
+		if (key === 'abortSignal') continue;
 		sendRequest[key] = deepCopy(replaceUploads(value));
 	}
 
