@@ -7802,6 +7802,123 @@ describe('NodeHelpers', () => {
 			);
 		});
 
+		it('picks the displayed variant in a collection by a sibling value', () => {
+			const properties = [
+				{
+					displayName: 'Options',
+					name: 'options',
+					type: 'collection',
+					default: {},
+					options: [
+						{
+							displayName: 'Model',
+							name: 'model',
+							type: 'options',
+							default: '',
+							displayOptions: { show: { modelSource: ['a'] } },
+							...routingFor('/a'),
+						},
+						{
+							displayName: 'Model',
+							name: 'model',
+							type: 'options',
+							default: '',
+							displayOptions: { show: { modelSource: ['b'] } },
+							...routingFor('/b'),
+						},
+					],
+				},
+			] as INodeProperties[];
+
+			expect(
+				routingUrl(
+					resolve('parameters.options.model', properties, { options: { modelSource: 'a' } }),
+				),
+			).toBe('/a');
+			expect(
+				routingUrl(
+					resolve('parameters.options.model', properties, { options: { modelSource: 'b' } }),
+				),
+			).toBe('/b');
+		});
+
+		it('picks the displayed variant in a fixedCollection row by a sibling value', () => {
+			const properties = [
+				{
+					displayName: 'Create',
+					name: 'createContactAttributes',
+					type: 'fixedCollection',
+					default: {},
+					options: [
+						{
+							displayName: 'Attr',
+							name: 'attributesValues',
+							values: [
+								{
+									displayName: 'Source',
+									name: 'source',
+									type: 'string',
+									default: '',
+								},
+								{
+									displayName: 'Field',
+									name: 'fieldName',
+									type: 'options',
+									default: '',
+									displayOptions: { show: { source: ['a'] } },
+									...routingFor('/a'),
+								},
+								{
+									displayName: 'Field',
+									name: 'fieldName',
+									type: 'options',
+									default: '',
+									displayOptions: { show: { source: ['b'] } },
+									...routingFor('/b'),
+								},
+							],
+						},
+					],
+				},
+			] as INodeProperties[];
+			const nodeValues = {
+				createContactAttributes: { attributesValues: [{ source: 'a' }, { source: 'b' }] },
+			};
+			const path = (index: number) =>
+				`parameters.createContactAttributes.attributesValues[${index}].fieldName`;
+
+			expect(routingUrl(resolve(path(0), properties, nodeValues))).toBe('/a');
+			expect(routingUrl(resolve(path(1), properties, nodeValues))).toBe('/b');
+		});
+
+		it('checks a nested property against root values when the key starts with a slash', () => {
+			const properties = [
+				{
+					displayName: 'Options',
+					name: 'options',
+					type: 'collection',
+					default: {},
+					options: [
+						{
+							displayName: 'Model',
+							name: 'model',
+							type: 'options',
+							default: '',
+							displayOptions: { show: { '/resource': ['chat'] } },
+							...routingFor('/chat'),
+						},
+					],
+				},
+			] as INodeProperties[];
+
+			expect(
+				routingUrl(resolve('parameters.options.model', properties, { resource: 'chat' })),
+			).toBe('/chat');
+			expect(
+				resolve('parameters.options.model', properties, { resource: 'other' }),
+			).toBeUndefined();
+		});
+
 		it('returns undefined for an unknown path', () => {
 			const properties = [
 				{

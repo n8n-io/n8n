@@ -2248,15 +2248,16 @@ export function findDisplayedProperty(
 			property = findProp(name, properties);
 		} else if ('options' in property && property.options) {
 			property = findProp(name, property.options);
-			currentPath += `.${name}`;
 		} else if ('values' in property) {
 			property = findProp(name, property.values);
-			currentPath += `.${name}`;
 		} else {
 			return undefined;
 		}
 
 		if (!property) return undefined;
+
+		// Children are checked against the values of the property they sit in
+		currentPath = currentPath ? `${currentPath}.${part}` : part;
 	}
 
 	return property;
