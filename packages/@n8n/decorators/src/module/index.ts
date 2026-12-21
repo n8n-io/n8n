@@ -5,6 +5,7 @@ export type {
 	ModuleContext,
 } from './module';
 export type {
+	PrometheusClient,
 	PrometheusMetricsCollector,
 	PrometheusMetricsCollectorClass,
 } from './prometheus-metrics';

@@ -1,12 +1,13 @@
 import type { Constructable } from '@n8n/di';
 import type express from 'express';
-import type { Registry } from 'prom-client';
+
+export type PrometheusClient = typeof import('prom-client');
 
 /** Contract for a Prometheus metrics collector that can be conditionally initialized. */
 export interface PrometheusMetricsCollector {
 	get enabled(): boolean;
-	/** Register module metrics with this registry, not the module’s default registry. */
-	init(app: express.Application, registry: Registry): void;
+	/** Use this client to create metrics in the registry that the CLI exposes. */
+	init(app: express.Application, client: PrometheusClient): void;
 }
 
 export type PrometheusMetricsCollectorClass = Constructable<PrometheusMetricsCollector>;
