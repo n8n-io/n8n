@@ -1795,6 +1795,130 @@ describe('LeaseRepository', () => {
 		});
 	});
 
+	describe('fetchStatusRows', () => {
+		const DB_PAST = () => new Date(Date.now() - 1000);
+		const LIVE_HOLDER = 'host-1';
+		const statusRow = (key: string, overrides: Record<string, unknown> = {}) => ({
+			key: { workflowId: key },
+			fencingToken: 0,
+			failedStartAttempts: 0,
+			lastError: null,
+			ready: false,
+			revoked: false,
+			liveHolderHostId: null,
+			...overrides,
+		});
+
+		it('returns the session host of a row whose session is live', async () => {
+			await insertLease('a', { leaseSessionId: ownSessionId });
+
+			const rows = await repository.fetchStatusRows(kind, k('a'), {});
+
+			expect(rows).toEqual([statusRow('a', { liveHolderHostId: LIVE_HOLDER })]);
+		});
+
+		it('returns no host for a row whose session expired', async () => {
+			await insertLease('a', { leaseSessionId: ownSessionId });
+			await expireSession(ownSessionId);
+
+			const rows = await repository.fetchStatusRows(kind, k('a'), {});
+
+			expect(rows).toEqual([statusRow('a', { liveHolderHostId: null })]);
+		});
+
+		it('returns no host for a row without a session', async () => {
+			await insertLease('a');
+
+			const rows = await repository.fetchStatusRows(kind, k('a'), {});
+
+			expect(rows).toEqual([statusRow('a', { liveHolderHostId: null })]);
+		});
+
+		it('reports ready and revoked rows', async () => {
+			await insertLease('ready', { leaseSessionId: ownSessionId, readyAt: DB_PAST() });
+			await insertLease('revoked', {
+				leaseSessionId: ownSessionId,
+				readyAt: DB_PAST(),
+				revokedAt: DB_PAST(),
+			});
+			await insertLease('neither', { leaseSessionId: ownSessionId });
+
+			const rows = await repository.fetchStatusRows(kind, k('ready', 'revoked', 'neither'), {});
+
+			expect(
+				Object.fromEntries(
+					rows.map(({ key, ready, revoked }) => [nameOf(key), { ready, revoked }]),
+				),
+			).toEqual({
+				ready: { ready: true, revoked: false },
+				revoked: { ready: true, revoked: true },
+				neither: { ready: false, revoked: false },
+			});
+		});
+
+		it('returns the attempts, the last error and the fencing token', async () => {
+			await insertLease('a', { failedStartAttempts: 3, lastError: 'boom', fencingToken: 7 });
+
+			const rows = await repository.fetchStatusRows(kind, k('a'), {});
+
+			expect(rows).toEqual([
+				statusRow('a', { failedStartAttempts: 3, lastError: 'boom', fencingToken: 7 }),
+			]);
+		});
+
+		it('leaves out removed rows, missing keys and rows of another kind', async () => {
+			await insertLease('a');
+			await insertLease('removed', { removedAt: DB_PAST() });
+			await insertOtherKindLease();
+
+			const rows = await repository.fetchStatusRows(kind, k('a', 'removed', 'missing'), {});
+
+			expect(rowNames(rows)).toEqual(['a']);
+		});
+
+		it('returns the rows among 600 requested keys', async () => {
+			const keys = Array.from({ length: 600 }, (_, index) => `key-${index}`);
+			for (let start = 0; start < keys.length; start += 100) {
+				await leases().insert(
+					keys.slice(start, start + 100).map((key) => ({
+						leaseKind: kind,
+						workflowId: key,
+						data: {},
+						dataHash: `hash-${key}`,
+					})),
+				);
+			}
+
+			const rows = await repository.fetchStatusRows(kind, k(...keys, 'missing'), {});
+
+			expect(rows).toHaveLength(600);
+			expect(new Set(rowNames(rows))).toEqual(new Set(keys));
+		});
+
+		it('matches a field that the key does not use only to a null column', async () => {
+			await insertWorkflowAndNodeLeases();
+			await insertLease('n-only', { workflowId: null, nodeId: 'w' });
+
+			const rows = await repository.fetchStatusRows(kind, k('w'), {});
+
+			expect(rows).toEqual([statusRow('w')]);
+		});
+
+		it('writes no lease or session row', async () => {
+			await insertLease('a', { leaseSessionId: ownSessionId });
+			const snapshot = async () => ({
+				lease: await leases().find(),
+				sessions: await Container.get(DataSource).getRepository(LeaseSession).find(),
+			});
+			const before = await snapshot();
+
+			await repository.fetchStatusRows(kind, k('a'), {});
+			const after = await snapshot();
+
+			expect(after).toEqual(before);
+		});
+	});
+
 	describe('fetchRefsAfterId', () => {
 		it('returns the ID and key of every stored lease of the kind in ID order when no ID is given', async () => {
 			for (const key of ['c', 'a']) await insertLease(key);

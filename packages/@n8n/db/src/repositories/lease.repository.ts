@@ -102,6 +102,17 @@ export interface StoredLeaseDigest {
 	revoked: boolean;
 }
 
+export interface LeaseStatusRow {
+	key: StoredLeaseKey;
+	fencingToken: number;
+	failedStartAttempts: number;
+	lastError: string | null;
+	ready: boolean;
+	revoked: boolean;
+	/** The `hostId` of the row's session while it is live, otherwise null. */
+	liveHolderHostId: string | null;
+}
+
 export interface LeaseRemovalResult {
 	deleted: StoredLeaseKey[];
 	marked: StoredLeaseKey[];
@@ -552,6 +563,52 @@ export class LeaseRepository {
 			}
 		}
 		return digests;
+	}
+
+	/** Returns the status facts of each key that has a lease row that is not removed. */
+	async fetchStatusRows(
+		leaseKind: string,
+		keys: readonly StoredLeaseKey[],
+		ctx: OperationContext,
+	): Promise<LeaseStatusRow[]> {
+		const manager = this.table.managerFor(ctx);
+		const statusRows: LeaseStatusRow[] = [];
+		for (const batch of chunk(keys, KEY_QUERY_CHUNK_SIZE)) {
+			const { condition, parameters } = keysMatch(batch, aliasedKeyColumn);
+			const { entities, raw } = await manager
+				.createQueryBuilder(Lease, 'l')
+				.select([
+					...LEASE_KEY_COLUMNS.map(aliasedKeyColumn),
+					'l.fencingToken',
+					'l.failedStartAttempts',
+					'l.lastError',
+					'l.readyAt',
+					'l.revokedAt',
+				])
+				.addSelect('s.hostId', 'liveHolderHostId')
+				.leftJoin(
+					LeaseSession,
+					's',
+					`s.id = l.leaseSessionId AND s.expiresAt > ${dbClockNowLiteral(this.isPostgres)}`,
+				)
+				.where('l.leaseKind = :leaseKind', { leaseKind })
+				.andWhere('l.removedAt IS NULL')
+				.andWhere(condition, parameters)
+				.getRawAndEntities<Pick<LeaseStatusRow, 'liveHolderHostId'>>();
+			// The join adds no rows, so `raw` and `entities` have the same order.
+			entities.forEach((row, index) => {
+				statusRows.push({
+					key: keyOf(row),
+					fencingToken: row.fencingToken,
+					failedStartAttempts: row.failedStartAttempts,
+					lastError: row.lastError,
+					ready: row.readyAt !== null,
+					revoked: row.revokedAt !== null,
+					liveHolderHostId: raw[index].liveHolderHostId,
+				});
+			});
+		}
+		return statusRows;
 	}
 
 	/** Inserts the leases and skips keys that already have a row. */
