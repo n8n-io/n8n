@@ -6,6 +6,7 @@ import {
 	formatChatCost,
 	formatChatTime,
 	improveSlotState,
+	parseImproveDemo,
 	metricWinners,
 	modelCells,
 	type ModelNumbers,
@@ -106,18 +107,25 @@ describe('metricWinners', () => {
 });
 
 describe('improveSlotState', () => {
-	it('shows the suggestion when there is one, else the note that all is good', () => {
-		expect(improveSlotState(undefined, true)).toBe('suggestion');
-		expect(improveSlotState(undefined, false)).toBe('none');
+	it('shows the state of each demo', () => {
+		expect(improveSlotState('suggestion')).toBe('suggestion');
+		expect(improveSlotState('good')).toBe('none');
+		expect(improveSlotState('few-examples')).toBe('few');
 	});
 
-	it('shows the note for too few gold cases with the fixture', () => {
-		expect(improveSlotState('few-examples', true)).toBe('few');
+	it('shows no note and no suggestion with real data', () => {
+		expect(improveSlotState(null)).toBe('neutral');
 	});
+});
 
-	it('shows no note and no fixture with real comparisons', () => {
-		expect(improveSlotState(undefined, false, true)).toBe('neutral');
-		expect(improveSlotState('few-examples', false, true)).toBe('neutral');
+describe('parseImproveDemo', () => {
+	it('reads only the known demos', () => {
+		expect(parseImproveDemo('suggestion')).toBe('suggestion');
+		expect(parseImproveDemo('good')).toBe('good');
+		expect(parseImproveDemo('few-examples')).toBe('few-examples');
+		expect(parseImproveDemo(undefined)).toBeNull();
+		expect(parseImproveDemo('other')).toBeNull();
+		expect(parseImproveDemo(['good'])).toBeNull();
 	});
 });
 

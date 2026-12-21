@@ -4,26 +4,28 @@
  * launch and now; our suggestion under it (or a note); then the models you test. The selected row
  * grows a second line that sums up the switch, with View details and Apply to draft.
  *
+ * The tab shows real data, or a design demo. It never shows the two together, and it never
+ * changes from one to the other by itself.
+ *
  * Real data: the model comparisons of the agent. The newest completed comparison gives "Now" (its
  * baseline) and the finished rows of "Testing other models" (its candidates). A comparison that
  * runs adds its candidates as rows that still run. A comparison that failed or was cancelled after
  * it keeps its rows, with access to its report. "Try another model" starts a comparison. While the
- * report of the newest completed comparison loads, the tab shows a loading state. When it fails to
- * load, the tab shows an error with Retry.
+ * list or a report loads, the tab shows a loading state. When one fails to load, the tab shows an
+ * error with Retry. Without comparisons, the tab shows an empty state with "Try another model".
  * View details opens the report of the comparison in the tab, from `?comparison=<id>`. An
  * embedded builder keeps the open report in local state, because it must not change the URL of
  * its host.
  *
- * Fixture data, from `utils/improveFixtures.ts`: "At launch", our suggestion, "Now" and the note
- * under it, only while the agent has no comparison at all. Real data and fixture data never show
- * together. `?quality=good` hides the suggestion and `?quality=few-examples` shows the note for too
- * few examples, for reviews and screenshots.
+ * Design demo: `?improveDemo=suggestion|good|few-examples`, read once when the tab opens. It shows
+ * only the fixture data from `utils/improveFixtures.ts`, and it loads no comparisons. A comparison
+ * that starts from the demo ends the demo, and the tab shows real data.
  */
 import type { ModelAggregate, ModelComparisonSummary } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
 import { N8nButton, N8nEmptyState, N8nLoading2 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { useUIStore } from '@/app/stores/ui.store';
@@ -46,9 +48,11 @@ import {
 } from '@/features/agents/utils/improveFixtures';
 import {
 	aggregateNumbers,
+	IMPROVE_DEMO_QUERY_PARAM,
 	improveSlotState,
 	metricWinners,
 	modelCells,
+	parseImproveDemo,
 	type LandingDelta,
 	type ModelCell,
 	type ModelNumbers,
@@ -82,6 +86,15 @@ const queryString = (key: string) => {
 	const value = route.query[key];
 	return typeof value === 'string' && value ? value : undefined;
 };
+
+/** The design demo, read once. `null` shows real data. */
+const demo = ref(props.embedded ? null : parseImproveDemo(route.query[IMPROVE_DEMO_QUERY_PARAM]));
+
+/** The section is gone. A late callback must not start work for it. */
+let disposed = false;
+onBeforeUnmount(() => {
+	disposed = true;
+});
 
 // ---------------------------------------------------------------------------
 // The open report
@@ -121,7 +134,8 @@ const loadedAgentId = ref<string | null>(null);
 const failedAgentId = ref<string | null>(null);
 const retrying = ref(false);
 
-const summaries = computed(() => comparisonsStore.summariesFor(props.agentId));
+/** The comparisons of the agent. A demo has none. */
+const summaries = computed(() => (demo.value ? [] : comparisonsStore.summariesFor(props.agentId)));
 const isActive = (summary: ModelComparisonSummary) =>
 	summary.status === 'queued' || summary.status === 'running';
 /** The comparisons that still run. The list is newest first. */
@@ -129,29 +143,18 @@ const activeSummaries = computed(() => summaries.value.filter(isActive));
 const latestCompleted = computed(() =>
 	summaries.value.find((summary) => summary.status === 'completed'),
 );
-/** The comparison that this page started for the agent. The list can still miss it. */
-const startedId = ref<string | null>(null);
-/** The last load of the list for this agent failed. */
-const listFailed = ref(false);
 /**
- * How many loads of the list came back without the comparison that this page started. The list
- * can lag behind the start, so polling goes on for a while before the tab gives up.
+ * The comparison that this page started, until the list shows it. The list can lag behind the
+ * start, so the tab shows it as a pending row for a bounded number of list loads.
  */
+const startedId = ref<string | null>(null);
+/** The list loads, also the failed ones, that came back without the started comparison. */
 const startMisses = ref(0);
 const MAX_START_MISSES = 6;
-/**
- * The agent has a comparison of its own, also one that this page just started. Then the tab shows
- * no fixture data.
- */
-const hasRealComparison = computed(() => summaries.value.length > 0 || startedId.value !== null);
-/**
- * The comparison that this page started, while the list does not show it yet: pending until the
- * list loads, or an error with Retry when the list fails to load.
- */
+/** Pending while the list can still show the started comparison, then an error with Retry. */
 const startState = computed<'pending' | 'error' | null>(() => {
-	const id = startedId.value;
-	if (id === null || summaries.value.some((summary) => summary.id === id)) return null;
-	return listFailed.value || startMisses.value >= MAX_START_MISSES ? 'error' : 'pending';
+	if (startedId.value === null) return null;
+	return startMisses.value >= MAX_START_MISSES ? 'error' : 'pending';
 });
 /**
  * The comparisons that failed or were cancelled after the newest completed one. Their rows stay,
@@ -173,33 +176,49 @@ const latestReport = computed(() => {
 /** The newest load of the list. An older load that ends later changes nothing. */
 let listGeneration = 0;
 
-async function loadList() {
+async function loadList(): Promise<{ status: string }> {
 	const agentId = props.agentId;
 	const generation = ++listGeneration;
+	let failure: { error: unknown } | null = null;
 	try {
 		await comparisonsStore.list(props.projectId, agentId);
-		if (generation !== listGeneration || agentId !== props.agentId) return { status: 'running' };
-		loadedAgentId.value = agentId;
-		failedAgentId.value = null;
-		listFailed.value = false;
 	} catch (error) {
-		if (generation !== listGeneration || agentId !== props.agentId) throw error;
-		listFailed.value = true;
+		failure = { error };
+	}
+	if (generation !== listGeneration || agentId !== props.agentId) {
+		if (failure) throw failure.error;
+		return { status: 'running' };
+	}
+
+	if (failure) {
 		if (loadedAgentId.value !== agentId) {
-			// A list that loaded before stays on the page. Without one, the tab shows the error,
-			// and Retry loads it again. Polling stops, so the toast shows once.
-			toast.showError(error, i18n.baseText('agentComparison.list.loadError'));
+			// Without a list that loaded before, the tab shows the error, and Retry loads it again.
+			// Polling stops, so the toast shows once.
+			toast.showError(failure.error, i18n.baseText('agentComparison.list.loadError'));
 			failedAgentId.value = agentId;
 			polling.stop();
+			throw failure.error;
 		}
-		throw error;
+	} else {
+		loadedAgentId.value = agentId;
+		failedAgentId.value = null;
 	}
-	// The comparison that this page started is not in the list yet. Poll again, a bounded number
-	// of times, then the tab shows an error with Retry.
-	if (startState.value === 'pending') {
-		startMisses.value += 1;
-		if (startMisses.value < MAX_START_MISSES) return { status: 'running' };
+
+	// The comparison that this page started. Every load without it, also a failed load, counts
+	// toward the limit. At the limit, polling stops and the tab shows an error with Retry.
+	if (startedId.value !== null) {
+		if (summaries.value.some((summary) => summary.id === startedId.value)) {
+			startedId.value = null;
+			startMisses.value = 0;
+		} else {
+			startMisses.value += 1;
+			if (startMisses.value >= MAX_START_MISSES) polling.stop();
+			if (failure) throw failure.error;
+			return { status: 'running' };
+		}
 	}
+
+	if (failure) throw failure.error;
 	// Polling goes on while a comparison runs, so its rows fill in when it ends.
 	return { status: activeSummaries.value.length ? 'running' : 'completed' };
 }
@@ -224,20 +243,42 @@ async function retry() {
 	}
 }
 
+/** The row applied to the draft from this page, until you undo it or leave. */
+const appliedId = ref<string | null>(null);
+const undoChange = ref<Partial<AgentJsonConfig> | null>(null);
+/** The row you picked. Until then, our suggestion, or now. */
+const selectedId = ref<string | null>(null);
+/** The comparison whose report failed to load. The tab shows an error with Retry for it. */
+const reportFailedId = ref<string | null>(null);
+const retryingReport = ref(false);
+
+// Another agent has its own rows. Forget what this page picked, applied and started.
+watch(
+	() => props.agentId,
+	() => {
+		selectedId.value = null;
+		appliedId.value = null;
+		undoChange.value = null;
+		localComparisonId.value = null;
+		reportFailedId.value = null;
+		startedId.value = null;
+		startMisses.value = 0;
+		// The list of the other agent must load again before the tab shows it.
+		loadedAgentId.value = null;
+		failedAgentId.value = null;
+	},
+);
+
 // Load the list again when the user comes back from a report, because a comparison that ran can
-// have finished since.
+// have finished since. A demo loads nothing.
 watch(
 	() => [props.projectId, props.agentId, openComparisonId.value] as const,
 	([, , comparisonId]) => {
-		if (comparisonId === null) refresh();
+		if (comparisonId === null && !demo.value) refresh();
 		else polling.stop();
 	},
 	{ immediate: true },
 );
-
-/** The comparison whose report failed to load. The tab shows an error with Retry for it. */
-const reportFailedId = ref<string | null>(null);
-const retryingReport = ref(false);
 
 async function loadReport(summary: ModelComparisonSummary) {
 	const agentId = props.agentId;
@@ -268,23 +309,34 @@ async function retryReport() {
 	}
 }
 
-/**
- * The state of the report of the newest completed comparison. The tab does not show the rows
- * until the report is there, so it never fills the gap with fixture data.
- */
+/** The state of the report of the newest completed comparison. The rows wait for it. */
 const reportState = computed<'ready' | 'loading' | 'error'>(() => {
 	if (!latestCompleted.value || latestReport.value) return 'ready';
 	return reportFailedId.value === latestCompleted.value.id ? 'error' : 'loading';
 });
 
 function openCompareModal() {
+	// The modal can finish after the user went to another agent, or left the page. Then the
+	// started comparison belongs to the agent of the modal, and this page does nothing with it.
+	const projectId = props.projectId;
+	const agentId = props.agentId;
 	uiStore.openModalWithData({
 		name: AGENT_MODEL_COMPARISON_MODAL_KEY,
 		data: {
-			projectId: props.projectId,
-			agentId: props.agentId,
-			// The new comparison shows as rows that run. Its report opens from View details.
+			projectId,
+			agentId,
+			// The new comparison shows as a pending row, then as rows that run.
 			onStarted: (comparisonId: string) => {
+				if (disposed || agentId !== props.agentId || projectId !== props.projectId) return;
+				if (demo.value) {
+					// A real comparison ends the demo.
+					demo.value = null;
+					if (!props.embedded) {
+						void router.replace({
+							query: { ...route.query, [IMPROVE_DEMO_QUERY_PARAM]: undefined },
+						});
+					}
+				}
 				startedId.value = comparisonId;
 				startMisses.value = 0;
 				refresh();
@@ -300,8 +352,7 @@ function openCompareModal() {
 const NOW_ID = 'now';
 const LAUNCH_ID = 'launch';
 const SUGGESTION_ID = 'suggestion';
-
-const fixture = computed(() => queryString('quality'));
+const PENDING_SUFFIX = ':pending';
 
 /** `provider/model@credential` without the credential. */
 const modelOfKey = (modelKey: string) => {
@@ -326,10 +377,11 @@ interface NowModel {
 }
 
 /**
- * Now: the baseline of the newest completed comparison. With comparisons but none completed, the
- * baseline model of the newest one, without numbers. Without any comparison, the fixture.
+ * Now. In a demo, the fixture. With real data, the baseline of the newest completed comparison,
+ * else the baseline model of the newest comparison, without numbers. `null` without comparisons.
  */
-const now = computed<NowModel>(() => {
+const now = computed<NowModel | null>(() => {
+	if (demo.value) return FIXTURE_NOW;
 	if (baseline.value) {
 		return {
 			name: shortName(baseline.value.modelKey),
@@ -338,30 +390,19 @@ const now = computed<NowModel>(() => {
 		};
 	}
 	const newest = summaries.value[0];
-	if (newest) {
-		return {
-			name: shortName(newest.baselineModelKey),
-			modelKey: modelOfKey(newest.baselineModelKey),
-		};
-	}
-	return FIXTURE_NOW;
+	if (!newest) return null;
+	return {
+		name: shortName(newest.baselineModelKey),
+		modelKey: modelOfKey(newest.baselineModelKey),
+	};
 });
 
-/**
- * Our suggestion (fixture). `?quality=good` and `?quality=few-examples` hide it. It shows only
- * while the agent has no comparison, because fixture numbers do not compare with real ones. The
- * backend does not recommend a model yet.
- */
-const suggestion = computed(() => {
-	if (fixture.value === 'good' || fixture.value === 'few-examples') return null;
-	if (hasRealComparison.value) return null;
-	if (!FIXTURE_SUGGESTION || FIXTURE_SUGGESTION.modelKey === now.value.modelKey) return null;
-	return FIXTURE_SUGGESTION;
-});
-
-const slotState = computed(() =>
-	improveSlotState(fixture.value, Boolean(suggestion.value), hasRealComparison.value),
+/** Our suggestion: only in the suggestion demo. The backend does not recommend a model yet. */
+const suggestion = computed(() =>
+	demo.value === 'suggestion' && FIXTURE_SUGGESTION ? FIXTURE_SUGGESTION : null,
 );
+
+const slotState = computed(() => improveSlotState(demo.value));
 
 interface TriedModel {
 	id: string;
@@ -371,16 +412,27 @@ interface TriedModel {
 	running?: string;
 	/** The comparison failed or was cancelled: its status. */
 	ended?: string;
+	/** The comparison that this page started, before the list shows it. */
+	pending?: boolean;
 }
 
 /**
- * The models you test: the candidates of the comparisons that run, then of the comparisons that
- * failed or were cancelled after the newest completed one, then of the newest completed one. A
- * model shows once, with its newest result.
+ * The models you test: the comparison that this page started, then the candidates of the
+ * comparisons that run, then of the comparisons that failed or were cancelled after the newest
+ * completed one, then of the newest completed one. A model shows once, with its newest result.
  */
 const triedModels = computed<TriedModel[]>(() => {
 	const seen = new Set<string>();
 	const rows: TriedModel[] = [];
+	if (startState.value === 'pending' && startedId.value !== null) {
+		rows.push({
+			id: `${startedId.value}${PENDING_SUFFIX}`,
+			comparisonId: startedId.value,
+			modelKey: '',
+			pending: true,
+			running: i18n.baseText('agentComparison.status.queued'),
+		});
+	}
 	for (const summary of activeSummaries.value) {
 		for (const modelKey of summary.modelKeys) {
 			if (seen.has(modelKey)) continue;
@@ -431,7 +483,7 @@ const triedModels = computed<TriedModel[]>(() => {
 /** The best value of each metric, among now, the suggestion and the models that finished. */
 const winners = computed(() =>
 	metricWinners([
-		...(now.value.numbers ? [{ id: NOW_ID, numbers: now.value.numbers }] : []),
+		...(now.value?.numbers ? [{ id: NOW_ID, numbers: now.value.numbers }] : []),
 		...(suggestion.value ? [{ id: SUGGESTION_ID, numbers: suggestion.value.numbers }] : []),
 		...triedModels.value.flatMap((tried) =>
 			tried.numbers ? [{ id: tried.id, numbers: tried.numbers }] : [],
@@ -507,38 +559,33 @@ function capitalize(sentence: string): string {
 	return sentence.charAt(0).toLocaleUpperCase() + sentence.slice(1);
 }
 
-/** The row applied to the draft from this page, until you undo it or leave. */
-const appliedId = ref<string | null>(null);
-const undoChange = ref<Partial<AgentJsonConfig> | null>(null);
-
-/**
- * At launch and now. At launch is fixture data, so it shows only while the agent has no
- * comparison. It also hides when the agent still runs the model it launched with.
- */
-const baselineRows = computed<ModelTableRow[]>(() => [
-	...(hasRealComparison.value || FIXTURE_LAUNCH.modelKey === now.value.modelKey
-		? []
-		: [
-				{
-					id: LAUNCH_ID,
-					kind: 'launch' as const,
-					label: i18n.baseText('agentImprove.atLaunch'),
-					model: FIXTURE_LAUNCH.name,
-					cells: modelCells(FIXTURE_LAUNCH.numbers),
-				},
-			]),
-	{
-		id: NOW_ID,
-		kind: 'now',
-		label: i18n.baseText('agentImprove.now'),
-		model: now.value.name,
-		cells: now.value.numbers ? modelCells(now.value.numbers) : [],
-	},
-]);
+/** At launch and now. At launch is fixture data, so it shows only in a demo. */
+const baselineRows = computed<ModelTableRow[]>(() => {
+	const rows: ModelTableRow[] = [];
+	if (demo.value && FIXTURE_LAUNCH.modelKey !== now.value?.modelKey) {
+		rows.push({
+			id: LAUNCH_ID,
+			kind: 'launch',
+			label: i18n.baseText('agentImprove.atLaunch'),
+			model: FIXTURE_LAUNCH.name,
+			cells: modelCells(FIXTURE_LAUNCH.numbers),
+		});
+	}
+	if (now.value) {
+		rows.push({
+			id: NOW_ID,
+			kind: 'now',
+			label: i18n.baseText('agentImprove.now'),
+			model: now.value.name,
+			cells: now.value.numbers ? modelCells(now.value.numbers) : [],
+		});
+	}
+	return rows;
+});
 
 const suggestionRows = computed<ModelTableRow[]>(() => {
 	if (!suggestion.value) return [];
-	const cells = modelCells(suggestion.value.numbers, now.value.numbers);
+	const cells = modelCells(suggestion.value.numbers, now.value?.numbers);
 	return [
 		{
 			id: SUGGESTION_ID,
@@ -555,11 +602,13 @@ const suggestionRows = computed<ModelTableRow[]>(() => {
 
 const triedRows = computed<ModelTableRow[]>(() =>
 	triedModels.value.map((tried) => {
-		const cells = tried.numbers ? modelCells(tried.numbers, now.value.numbers) : [];
+		const cells = tried.numbers ? modelCells(tried.numbers, now.value?.numbers) : [];
 		return {
 			id: tried.id,
 			kind: 'model',
-			label: shortName(tried.modelKey),
+			label: tried.pending
+				? i18n.baseText('agentImprove.models.pending')
+				: shortName(tried.modelKey),
 			cells,
 			wins: tried.numbers ? winners.value[tried.id] : undefined,
 			summary: tried.ended
@@ -567,7 +616,7 @@ const triedRows = computed<ModelTableRow[]>(() =>
 				: tried.numbers
 					? summaryOf(cells)
 					: undefined,
-			openable: true,
+			openable: !tried.pending,
 			running: tried.running,
 			ended: tried.ended,
 			applied: appliedId.value === tried.id,
@@ -575,40 +624,18 @@ const triedRows = computed<ModelTableRow[]>(() =>
 	}),
 );
 
-/** The row you picked. Until then, our suggestion. */
-const selectedId = ref<string | null>(null);
 const shownSelectedId = computed(() => {
 	const rows = [...suggestionRows.value, ...triedRows.value];
 	const picked = rows.find((row) => row.id === selectedId.value && !row.running);
 	return picked?.id ?? (suggestion.value ? SUGGESTION_ID : NOW_ID);
 });
 
-// Another agent has its own rows. Forget what this page picked and applied.
-watch(
-	() => props.agentId,
-	() => {
-		selectedId.value = null;
-		appliedId.value = null;
-		undoChange.value = null;
-		localComparisonId.value = null;
-		reportFailedId.value = null;
-		startedId.value = null;
-		listFailed.value = false;
-		startMisses.value = 0;
-		// The list of the other agent must load again before the tab shows it. A marker from an
-		// earlier visit must not let fixture data show for an agent with real comparisons.
-		loadedAgentId.value = null;
-		failedAgentId.value = null;
-	},
-);
-
 function onOpen(rowId: string) {
 	const tried = triedModels.value.find((model) => model.id === rowId);
-	if (tried) openReport(tried.comparisonId);
+	if (tried && !tried.pending) openReport(tried.comparisonId);
 }
 
 function modelKeyOfRow(rowId: string): string | undefined {
-	if (rowId === SUGGESTION_ID) return suggestion.value?.modelKey;
 	const tried = triedModels.value.find((model) => model.id === rowId);
 	// A model without results cannot go to the draft.
 	return tried?.numbers ? tried.modelKey : undefined;
@@ -647,6 +674,21 @@ function onUndo() {
 		@back="closeReport"
 	/>
 
+	<!-- A design demo: fixture data only. Apply to draft does not take a fixture model. -->
+	<AgentImproveLanding
+		v-else-if="demo"
+		:baseline-rows="baselineRows"
+		:suggestion-rows="suggestionRows"
+		:tried-rows="[]"
+		:state="slotState"
+		:selected-id="shownSelectedId"
+		:can-try="canRun"
+		:can-apply="false"
+		data-demo="true"
+		@select="selectedId = $event"
+		@try-model="openCompareModal"
+	/>
+
 	<N8nEmptyState
 		v-else-if="failedAgentId === agentId && loadedAgentId !== agentId"
 		:icon="{ type: 'icon', value: 'circle-alert' }"
@@ -667,8 +709,14 @@ function onUndo() {
 		</template>
 	</N8nEmptyState>
 
+	<N8nLoading2
+		v-else-if="loadedAgentId !== agentId"
+		:rows="4"
+		data-test-id="agent-improve-list-loading"
+	/>
+
 	<N8nEmptyState
-		v-else-if="loadedAgentId === agentId && startState === 'error'"
+		v-else-if="startState === 'error'"
 		:icon="{ type: 'icon', value: 'circle-alert' }"
 		:heading="i18n.baseText('agentComparison.list.loadError')"
 		:description="i18n.baseText('agentImprove.loadError.description')"
@@ -687,14 +735,34 @@ function onUndo() {
 		</template>
 	</N8nEmptyState>
 
+	<!-- The first comparison started, and the list does not show it yet. -->
 	<N8nLoading2
-		v-else-if="loadedAgentId === agentId && startState === 'pending'"
+		v-else-if="!summaries.length && startState === 'pending'"
 		:rows="4"
 		data-test-id="agent-improve-pending"
 	/>
 
 	<N8nEmptyState
-		v-else-if="loadedAgentId === agentId && reportState === 'error'"
+		v-else-if="!summaries.length"
+		:icon="{ type: 'icon', value: 'scale' }"
+		:heading="i18n.baseText('agentComparison.list.empty')"
+		:description="i18n.baseText('agentComparison.list.emptyDescription')"
+		data-test-id="agent-improve-empty"
+	>
+		<template v-if="canRun" #additionalContent>
+			<N8nButton
+				variant="outline"
+				icon="plus"
+				data-test-id="agent-improve-try-another"
+				@click="openCompareModal"
+			>
+				{{ i18n.baseText('agentImprove.tryAnother') }}
+			</N8nButton>
+		</template>
+	</N8nEmptyState>
+
+	<N8nEmptyState
+		v-else-if="reportState === 'error'"
 		:icon="{ type: 'icon', value: 'circle-alert' }"
 		:heading="i18n.baseText('agentComparison.report.loadError')"
 		:description="i18n.baseText('agentImprove.loadError.description')"
@@ -714,15 +782,15 @@ function onUndo() {
 	</N8nEmptyState>
 
 	<N8nLoading2
-		v-else-if="loadedAgentId === agentId && reportState === 'loading'"
+		v-else-if="reportState === 'loading'"
 		:rows="4"
 		data-test-id="agent-improve-loading"
 	/>
 
 	<AgentImproveLanding
-		v-else-if="loadedAgentId === agentId"
+		v-else
 		:baseline-rows="baselineRows"
-		:suggestion-rows="suggestionRows"
+		:suggestion-rows="[]"
 		:tried-rows="triedRows"
 		:state="slotState"
 		:selected-id="shownSelectedId"

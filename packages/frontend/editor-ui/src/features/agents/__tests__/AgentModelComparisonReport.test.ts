@@ -271,4 +271,38 @@ describe('AgentModelComparisonReport', () => {
 		expect(state.pollingStart).toHaveBeenCalledTimes(1);
 		expect(wrapper.find('[data-test-id="comparison-load-error"]').exists()).toBe(false);
 	});
+	it('stops polling on a missing report also when a running report is cached, and shows one error with Retry', async () => {
+		state.load.mockRejectedValue(Object.assign(new Error('not found'), { httpStatusCode: 404 }));
+		const wrapper = await mountReport(report({ status: 'running', finishedRuns: 1 }));
+
+		for (let i = 0; i < 3; i++) await state.pollingFetch?.().catch(() => {});
+		await flushPromises();
+
+		expect(state.pollingStop).toHaveBeenCalled();
+		expect(state.showError).toHaveBeenCalledTimes(1);
+		expect(wrapper.find('[data-test-id="comparison-load-error"]').exists()).toBe(true);
+		// The cached report does not show next to the error.
+		expect(wrapper.find('[data-test-id="comparison-status"]').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="comparison-cancel"]').exists()).toBe(false);
+
+		state.pollingStart.mockClear();
+		await wrapper.get('[data-test-id="comparison-load-retry"]').trigger('click');
+
+		expect(state.pollingStart).toHaveBeenCalledTimes(1);
+		expect(wrapper.find('[data-test-id="comparison-load-error"]').exists()).toBe(false);
+	});
+
+	it('keeps polling with a cached report on a passing error or a rate limit', async () => {
+		const wrapper = await mountReport(report({ status: 'running', finishedRuns: 1 }));
+
+		for (const httpStatusCode of [503, 408, 429]) {
+			state.load.mockRejectedValueOnce(Object.assign(new Error('busy'), { httpStatusCode }));
+			await state.pollingFetch?.().catch(() => {});
+		}
+		await flushPromises();
+
+		expect(state.pollingStop).not.toHaveBeenCalled();
+		expect(state.showError).not.toHaveBeenCalled();
+		expect(wrapper.find('[data-test-id="comparison-load-error"]').exists()).toBe(false);
+	});
 });

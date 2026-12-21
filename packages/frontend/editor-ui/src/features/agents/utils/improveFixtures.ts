@@ -1,7 +1,8 @@
 /**
  * FIXTURE DATA for the Improve tab. The backend does not have these values yet. Each block is a
  * backend ask. Replace a block with real data, then delete it from this file. Nothing else in the
- * Improve tab reads fixture data.
+ * Improve tab reads fixture data. The tab shows the model fixtures only in a design demo
+ * (`?improveDemo=suggestion|good|few-examples`), never with real data.
  *
  * Real data that the tab already reads (not from this file):
  * - "Now", when the agent has a completed model comparison: the baseline of the newest one.
@@ -27,10 +28,7 @@ export const FIXTURE_LAUNCH: FixtureModel = {
 	numbers: { reached: 3, total: 5, costUsd: 0.12, durationMs: 540_000 },
 };
 
-/**
- * Backend ask: the numbers of the newest check of the model the agent uses now. Used only while
- * the agent has no completed model comparison.
- */
+/** Backend ask: the numbers of the newest check of the model the agent uses now. */
 export const FIXTURE_NOW: FixtureModel = {
 	name: 'gpt-5.4',
 	modelKey: 'openai/gpt-5.4',

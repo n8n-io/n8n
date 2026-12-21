@@ -59,18 +59,28 @@ export function formatChatCost(usd: number): string {
 }
 
 /**
- * What the Improve tab shows under now. With real comparisons, nothing: no fixture, and no claim
- * that all is good. Otherwise a fixture (`?quality=few-examples`) wins, for screenshots and
- * reviews. Without one: the suggestion when there is one, else the note that all is good.
+ * The design demos of the Improve tab, from `?improveDemo=`. A demo shows only fixture data. It
+ * never shows together with real data.
  */
-export function improveSlotState(
-	fixture: string | undefined,
-	hasSuggestion: boolean,
-	hasRealComparison = false,
-): ImproveSlotState {
-	if (hasRealComparison) return 'neutral';
-	if (fixture === 'few-examples') return 'few';
-	return hasSuggestion ? 'suggestion' : 'none';
+export const IMPROVE_DEMO_QUERY_PARAM = 'improveDemo';
+export type ImproveDemo = 'suggestion' | 'good' | 'few-examples';
+const IMPROVE_DEMOS: readonly ImproveDemo[] = ['suggestion', 'good', 'few-examples'];
+
+/** The demo that the URL asks for, or `null` for real data. */
+export function parseImproveDemo(value: unknown): ImproveDemo | null {
+	return IMPROVE_DEMOS.find((demo) => demo === value) ?? null;
+}
+
+/**
+ * What the Improve tab shows under now. With real data (no demo), nothing: the tab makes no claim
+ * until the backend recommends a model. A demo shows the suggestion, the note that all is good, or
+ * the note for too few examples.
+ */
+export function improveSlotState(demo: ImproveDemo | null): ImproveSlotState {
+	if (demo === 'suggestion') return 'suggestion';
+	if (demo === 'good') return 'none';
+	if (demo === 'few-examples') return 'few';
+	return 'neutral';
 }
 
 /** The numbers of one model in a comparison report. Only graded runs count for the goals. */

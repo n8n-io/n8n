@@ -66,18 +66,26 @@ async function fetchReport() {
 		errorShown = false;
 		return loaded;
 	} catch (error) {
-		// Only a failure with no report on the page needs a message, and only once. Polling retries
-		// a passing error, and stops on a permanent one.
-		if (!report.value) {
-			if (!errorShown) toast.showError(error, i18n.baseText('agentComparison.report.loadError'));
-			errorShown = true;
-			if (isPermanent(error)) {
-				polling.stop();
-				loadFailed.value = true;
-			}
+		// A permanent error ends the polling, also when a report from an earlier load is on the
+		// page: the comparison is gone, or the user has no access to it. The page shows an error
+		// with Retry, and the toast shows once.
+		if (isPermanent(error)) {
+			polling.stop();
+			loadFailed.value = true;
+			showErrorOnce(error);
+		} else if (!report.value) {
+			// Polling retries a passing error. Only a failure with no report on the page needs a
+			// message, and only once.
+			showErrorOnce(error);
 		}
 		throw error;
 	}
+}
+
+function showErrorOnce(error: unknown) {
+	if (errorShown) return;
+	errorShown = true;
+	toast.showError(error, i18n.baseText('agentComparison.report.loadError'));
 }
 
 const polling = useComparisonPolling(fetchReport);
@@ -95,7 +103,10 @@ async function onCancel() {
 		await comparisonsStore.cancel(projectId.value, agentId.value, comparisonId.value);
 		await fetchReport();
 	} catch (error) {
-		toast.showError(error, i18n.baseText('agentComparison.report.cancelError'));
+		// A permanent load error already shows its own toast and the error state.
+		if (!loadFailed.value) {
+			toast.showError(error, i18n.baseText('agentComparison.report.cancelError'));
+		}
 	} finally {
 		cancelling.value = false;
 	}
@@ -119,7 +130,7 @@ function openSession(threadId: string) {
 			<N8nText tag="h3" size="medium" bold>{{
 				i18n.baseText('agentComparison.report.title')
 			}}</N8nText>
-			<template v-if="report">
+			<template v-if="report && !loadFailed">
 				<span data-test-id="comparison-status">
 					<N8nBadge>{{ i18n.baseText(STATUS_KEYS[report.status]) }}</N8nBadge>
 				</span>
@@ -144,7 +155,7 @@ function openSession(threadId: string) {
 		</div>
 
 		<N8nEmptyState
-			v-if="!report && loadFailed"
+			v-if="loadFailed"
 			:icon="{ type: 'icon', value: 'circle-alert' }"
 			:heading="i18n.baseText('agentComparison.report.loadError')"
 			:description="i18n.baseText('agentImprove.loadError.description')"
@@ -162,7 +173,7 @@ function openSession(threadId: string) {
 			</template>
 		</N8nEmptyState>
 
-		<div v-if="report" :class="$style.body">
+		<div v-else-if="report" :class="$style.body">
 			<N8nCallout v-if="report.error" theme="danger" data-test-id="comparison-error">
 				{{
 					i18n.baseText('agentComparison.report.error', {

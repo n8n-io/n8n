@@ -276,4 +276,15 @@ describe('Improve tab with the real router', () => {
 		expect(wrapper.find('[data-test-id="agent-improve-error"]').exists()).toBe(false);
 		expect(wrapper.find(TRIED_ROW).exists()).toBe(true);
 	});
+
+	it('shows a design demo from the URL without loading the comparisons', async () => {
+		api.listComparisons.mockClear();
+		const wrapper = await mountTab('/projects/p-1/agents/a-1?section=improve&improveDemo=good');
+
+		expect(api.listComparisons).not.toHaveBeenCalled();
+		expect(wrapper.get('[data-test-id="agent-improve-note"]').attributes('data-state')).toBe(
+			'none',
+		);
+		expect(wrapper.find(TRIED_ROW).exists()).toBe(false);
+	});
 });

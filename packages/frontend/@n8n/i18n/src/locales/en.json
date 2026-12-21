@@ -13016,6 +13016,7 @@
 	"agentImprove.models.detailsLabel": "View the details of {model}",
 	"agentImprove.models.apply": "Apply to draft",
 	"agentImprove.models.applyLabel": "Apply {model} to the draft",
+	"agentImprove.models.pending": "New comparison",
 	"agentImprove.models.ended": "This comparison did not finish. Open the report to see why.",
 	"agentImprove.models.applied": "Applied to the draft. It goes live when you publish.",
 	"agentImprove.models.undo": "Undo",

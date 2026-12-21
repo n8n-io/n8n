@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
 	list: vi.fn(),
 	load: vi.fn(),
 	routerPush: vi.fn(),
+	routerReplace: vi.fn(),
 	showError: vi.fn(),
 	openModalWithData: vi.fn(),
 	query: {} as Record<string, string>,
@@ -31,7 +32,7 @@ vi.mock('@n8n/i18n', () => ({
 }));
 vi.mock('vue-router', () => ({
 	useRoute: () => reactive({ query: state.query }),
-	useRouter: () => ({ push: state.routerPush }),
+	useRouter: () => ({ push: state.routerPush, replace: state.routerReplace }),
 }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError: state.showError }) }));
 vi.mock('@/app/stores/ui.store', () => ({
@@ -152,6 +153,7 @@ describe('AgentImproveSection', () => {
 		state.list.mockReset().mockResolvedValue(undefined);
 		state.load.mockReset().mockResolvedValue(undefined);
 		state.routerPush.mockReset();
+		state.routerReplace.mockReset();
 		state.showError.mockReset();
 		state.openModalWithData.mockReset();
 	});
@@ -161,10 +163,16 @@ describe('AgentImproveSection', () => {
 		vi.useRealTimers();
 	});
 
-	it('shows At launch, Now and the suggestion, joined by the dashed line', async () => {
-		const wrapper = await mountSection();
+	it('shows At launch, Now and the suggestion in the suggestion demo, and loads no comparisons', async () => {
+		const wrapper = await mountSection({
+			query: { improveDemo: 'suggestion' },
+			// Real data in the store never shows in a demo.
+			summaries: [summary('cmp-1')],
+			reports: { 'cmp-1': report('cmp-1') },
+		});
 
-		expect(state.list).toHaveBeenCalledWith('p-1', 'a-1');
+		expect(state.list).not.toHaveBeenCalled();
+		expect(state.load).not.toHaveBeenCalled();
 		expect(wrapper.find(testId('agent-improve-model-launch')).exists()).toBe(true);
 		expect(wrapper.get(testId('agent-improve-model-now')).text()).toContain(FIXTURE_NOW.name);
 		const suggestion = wrapper.get(testId('agent-improve-suggestion'));
@@ -173,12 +181,15 @@ describe('AgentImproveSection', () => {
 		expect(suggestion.get(testId('agent-improve-model-detail')).attributes('data-open')).toBe(
 			'true',
 		);
+		// A fixture model does not go to the draft.
+		expect(wrapper.find(testId('agent-improve-apply')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-note')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-tried')).exists()).toBe(false);
+		expect(wrapper.text()).not.toContain('gpt-4o-mini');
 	});
 
-	it('shows the note that all is good when there is no suggestion', async () => {
-		const wrapper = await mountSection({ query: { quality: 'good' } });
+	it('shows the note that all is good in the good demo', async () => {
+		const wrapper = await mountSection({ query: { improveDemo: 'good' } });
 
 		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
 		const note = wrapper.get(testId('agent-improve-note'));
@@ -186,8 +197,8 @@ describe('AgentImproveSection', () => {
 		expect(note.text()).toContain('agentImprove.note.none');
 	});
 
-	it('shows the note for too few gold cases, and disables Try another model', async () => {
-		const wrapper = await mountSection({ query: { quality: 'few-examples' } });
+	it('shows the note for too few gold cases in its demo, and disables Try another model', async () => {
+		const wrapper = await mountSection({ query: { improveDemo: 'few-examples' } });
 
 		expect(wrapper.get(testId('agent-improve-note')).attributes('data-state')).toBe('few');
 		expect(
@@ -263,10 +274,69 @@ describe('AgentImproveSection', () => {
 	});
 
 	it('hides Apply to draft without edit access, and Try another model without run access', async () => {
-		const wrapper = await mountSection({ canEdit: false, canRun: false });
+		const wrapper = await mountSection({
+			summaries: [summary('cmp-1')],
+			reports: { 'cmp-1': report('cmp-1') },
+			canEdit: false,
+			canRun: false,
+		});
+		const row = wrapper.get(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1'));
+		await row.get(testId('agent-improve-model-row')).trigger('click');
 
 		expect(wrapper.find(testId('agent-improve-apply')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-try-another')).exists()).toBe(false);
+	});
+
+	it('shows an empty state with Try another model, and no fixture data, without comparisons', async () => {
+		const wrapper = await mountSection();
+
+		expect(wrapper.find(testId('agent-improve-empty')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-landing')).exists()).toBe(false);
+		expect(wrapper.text()).not.toContain(FIXTURE_NOW.name);
+		expect(wrapper.text()).not.toContain(FIXTURE_SUGGESTION?.name ?? 'none');
+		expect(wrapper.find(testId('agent-improve-try-another')).exists()).toBe(true);
+	});
+
+	it('shows a loading state, not fixture data, while the list loads', async () => {
+		state.list.mockImplementation(async () => await new Promise<void>(() => {}));
+		const wrapper = await mountSection();
+
+		expect(wrapper.find(testId('agent-improve-list-loading')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-landing')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-empty')).exists()).toBe(false);
+	});
+
+	it('ignores the quality param of earlier builds, and reads the demo only once', async () => {
+		const wrapper = await mountSection({ query: { quality: 'few-examples' } });
+		expect(wrapper.find(testId('agent-improve-empty')).exists()).toBe(true);
+
+		// A later change of the URL does not turn real data into a demo.
+		state.query.improveDemo = 'suggestion';
+		await wrapper.setProps({ canRun: false });
+		await flushPromises();
+		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-empty')).exists()).toBe(true);
+	});
+
+	it('ends the demo and shows real data when a comparison starts from it', async () => {
+		const wrapper = await mountSection({ query: { improveDemo: 'suggestion' } });
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		const { data } = state.openModalWithData.mock.calls[0][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [summary('cmp-new', { status: 'running', finishedRuns: 0 })];
+		});
+
+		data.onStarted('cmp-new');
+		await flushPromises();
+
+		// The URL drops the demo, so a reload shows real data too.
+		expect(state.routerReplace).toHaveBeenCalledWith({ query: { improveDemo: undefined } });
+		expect(state.list).toHaveBeenCalledWith('p-1', 'a-1');
+		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-launch')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-running')).exists()).toBe(true);
 	});
 
 	it('opens the comparison modal from Try another model', async () => {
@@ -281,35 +351,105 @@ describe('AgentImproveSection', () => {
 		);
 	});
 
-	it('shows no fixture data after the first comparison starts, also when the list fails to load', async () => {
+	it('does nothing when the comparison starts after the user went to another agent', async () => {
 		const wrapper = await mountSection();
-		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(true);
-
 		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
 		const { data } = state.openModalWithData.mock.calls[0][0] as {
 			data: { onStarted: (id: string) => void };
 		};
-		let failList: (error: Error) => void = () => {};
-		state.list.mockImplementationOnce(
-			async () =>
-				await new Promise<void>((_, reject) => {
-					failList = reject;
-				}),
-		);
+
+		await wrapper.setProps({ agentId: 'a-2' });
+		await flushPromises();
+		state.list.mockClear();
+
+		data.onStarted('cmp-of-a-1');
+		await flushPromises();
+
+		expect(state.list).not.toHaveBeenCalled();
+		expect(wrapper.find(testId('agent-improve-pending')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-empty')).exists()).toBe(true);
+	});
+
+	it('does nothing when the comparison starts after the page closed', async () => {
+		vi.useFakeTimers();
+		const wrapper = await mountSection();
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		const { data } = state.openModalWithData.mock.calls[0][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+		wrapper.unmount();
+		state.list.mockClear();
+
+		data.onStarted('cmp-new');
+		await vi.advanceTimersByTimeAsync(5000 * 3);
+
+		expect(state.list).not.toHaveBeenCalled();
+	});
+
+	it('shows a pending row for a started comparison until the list shows it', async () => {
+		vi.useFakeTimers();
+		const wrapper = await mountSection({
+			summaries: [summary('cmp-1')],
+			reports: { 'cmp-1': report('cmp-1') },
+		});
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		const { data } = state.openModalWithData.mock.calls[0][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+
 		data.onStarted('cmp-new');
 		await flushPromises();
 
-		// Pending until the list shows the new comparison. No actionable fixture suggestion.
-		expect(wrapper.find(testId('agent-improve-pending')).exists()).toBe(true);
-		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+		const pending = wrapper.get(testId('agent-improve-model-cmp-new:pending'));
+		expect(pending.text()).toContain('agentImprove.models.pending');
+		expect(pending.find(testId('agent-improve-model-radio')).exists()).toBe(false);
+		// The real rows stay next to it.
+		expect(wrapper.find(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1')).exists()).toBe(true);
 
-		failList(new Error('offline'));
+		// The next poll shows the comparison: its rows replace the pending row.
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [
+				summary('cmp-new', { status: 'running', finishedRuns: 0, modelKeys: ['openai/o3@c1'] }),
+				summary('cmp-1'),
+			];
+		});
+		await vi.advanceTimersByTimeAsync(5000);
 		await flushPromises();
 
-		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(true);
-		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-cmp-new:pending')).exists()).toBe(false);
+		expect(
+			wrapper
+				.get(testId('agent-improve-model-cmp-new:openai/o3@c1'))
+				.find(testId('agent-improve-model-running'))
+				.exists(),
+		).toBe(true);
+	});
 
-		state.list.mockImplementationOnce(async () => {
+	it('counts failed list loads toward the limit for a started comparison, then shows an error with Retry', async () => {
+		vi.useFakeTimers();
+		const wrapper = await mountSection();
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		const { data } = state.openModalWithData.mock.calls[0][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+		state.list.mockClear();
+		state.list.mockRejectedValue(new Error('offline'));
+
+		data.onStarted('cmp-new');
+		await flushPromises();
+		expect(wrapper.find(testId('agent-improve-pending')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(false);
+
+		await vi.advanceTimersByTimeAsync(5000 * 10);
+		await flushPromises();
+
+		// Every rejected load counts. Polling stops at the limit.
+		expect(state.list).toHaveBeenCalledTimes(6);
+		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(true);
+		// A list that loaded before keeps its own error toast away.
+		expect(state.showError).not.toHaveBeenCalled();
+
+		state.list.mockReset().mockImplementation(async () => {
 			live.summaries = [summary('cmp-new', { status: 'running', finishedRuns: 0 })];
 		});
 		await wrapper.get(testId('agent-improve-start-retry')).trigger('click');
@@ -318,7 +458,6 @@ describe('AgentImproveSection', () => {
 		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-model-running')).exists()).toBe(true);
 		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
-		expect(wrapper.find(testId('agent-improve-model-launch')).exists()).toBe(false);
 	});
 
 	it('polls a bounded number of times for a started comparison, then shows an error with Retry', async () => {
@@ -341,7 +480,6 @@ describe('AgentImproveSection', () => {
 		expect(state.list).toHaveBeenCalledTimes(6);
 		expect(wrapper.find(testId('agent-improve-pending')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(true);
-		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
 
 		state.list.mockImplementationOnce(async () => {
 			live.summaries = [summary('cmp-new', { status: 'running', finishedRuns: 0 })];
@@ -353,7 +491,7 @@ describe('AgentImproveSection', () => {
 		expect(wrapper.find(testId('agent-improve-model-running')).exists()).toBe(true);
 	});
 
-	it('loads the list again after A, B and back to A, and shows no fixture data when it fails', async () => {
+	it('loads the list again after A, B and back to A, and shows the error when it fails', async () => {
 		const wrapper = await mountSection({
 			summaries: [summary('cmp-1')],
 			reports: { 'cmp-1': report('cmp-1') },
@@ -493,12 +631,13 @@ describe('AgentImproveSection', () => {
 		const wrapper = await mountSection({ summaries: [summary('cmp-1')] });
 		expect(wrapper.find(testId('agent-improve-report-error')).exists()).toBe(true);
 
-		// The other agent has no comparison, so it shows the fixture data.
+		// The other agent has no comparison, so it shows the empty state, not fixture data.
 		await wrapper.setProps({ agentId: 'a-2' });
 		await flushPromises();
 
 		expect(wrapper.find(testId('agent-improve-report-error')).exists()).toBe(false);
-		expect(wrapper.get(testId('agent-improve-model-now')).text()).toContain(FIXTURE_NOW.name);
+		expect(wrapper.find(testId('agent-improve-empty')).exists()).toBe(true);
+		expect(wrapper.text()).not.toContain(FIXTURE_NOW.name);
 		expect(state.list).toHaveBeenLastCalledWith('p-1', 'a-2');
 	});
 
@@ -514,6 +653,6 @@ describe('AgentImproveSection', () => {
 		await flushPromises();
 
 		expect(wrapper.find(testId('agent-improve-error')).exists()).toBe(false);
-		expect(wrapper.find(testId('agent-improve-landing')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-empty')).exists()).toBe(true);
 	});
 });
