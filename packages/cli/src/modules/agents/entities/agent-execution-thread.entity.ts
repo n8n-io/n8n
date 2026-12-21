@@ -34,6 +34,14 @@ export class AgentExecutionThread extends WithTimestampsAndStringId {
 	})
 	testChat: boolean;
 
+	/** A session that a model comparison replayed. The Sessions list can leave it out. */
+	@Column({
+		type: 'boolean',
+		default: false,
+		comment: 'True for a session that a model comparison replayed.',
+	})
+	isReplay: boolean;
+
 	/** Saved when a test chat starts. Later turns use it, also when the flag changes. */
 	@JsonColumn({
 		nullable: true,

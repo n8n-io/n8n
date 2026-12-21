@@ -1135,6 +1135,7 @@ export {
 	MODEL_COMPARISON_MAX_RUNS,
 	MODEL_COMPARISON_MIN_REPEATS,
 	StartModelComparisonDto,
+	ReplayModelComparisonDto,
 	modelComparisonStatusSchema,
 	modelComparisonRunStatusSchema,
 	modelComparisonRunVerdictSchema,
