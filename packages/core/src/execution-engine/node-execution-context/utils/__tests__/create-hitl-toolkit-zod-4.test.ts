@@ -1,4 +1,5 @@
 import { DynamicStructuredTool } from '@langchain/core/tools';
+import { toJsonSchema } from '@langchain/core/utils/json_schema';
 import type { INode } from 'n8n-workflow';
 import { z as z4 } from 'zod';
 import { z } from 'zod/v3';
@@ -51,6 +52,29 @@ describe('createHitlToolkit with a zod 4 tool keeps the zod 3 HITL validation', 
 
 	it('rejects an empty json parameter, like a zod 3 tool', () => {
 		const input = { toolParameters, hitlParameters: { message: 'ok', payload: {} } };
+
+		expect(zod3Wrapped.safeParse(input).success).toBe(false);
+		expect(zod4Wrapped.safeParse(input).success).toBe(false);
+	});
+
+	it('shows the HITL parameters to the model, like a zod 3 tool', () => {
+		const zod3JsonSchema = toJsonSchema(zod3Wrapped as z.ZodTypeAny) as {
+			properties?: Record<string, unknown>;
+			required?: string[];
+		};
+		const zod4JsonSchema = toJsonSchema(zod4Wrapped as z4.ZodType) as {
+			properties?: Record<string, unknown>;
+			required?: string[];
+		};
+
+		expect(zod4JsonSchema.properties?.hitlParameters).toEqual(
+			zod3JsonSchema.properties?.hitlParameters,
+		);
+		expect(zod4JsonSchema.required).toEqual(zod3JsonSchema.required);
+	});
+
+	it('rejects a call without hitlParameters, like a zod 3 tool', () => {
+		const input = { toolParameters };
 
 		expect(zod3Wrapped.safeParse(input).success).toBe(false);
 		expect(zod4Wrapped.safeParse(input).success).toBe(false);
