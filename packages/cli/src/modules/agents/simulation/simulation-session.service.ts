@@ -1379,6 +1379,8 @@ function bindingDigest(
 			JSON.stringify([
 				server.name,
 				server.url,
+				// n8n blocks an SSE server, so the world of an SSE server does not have it.
+				server.transport ?? 'streamableHttp',
 				server.authentication ?? 'none',
 				server.credential ?? null,
 				credentialState(server.credential),
