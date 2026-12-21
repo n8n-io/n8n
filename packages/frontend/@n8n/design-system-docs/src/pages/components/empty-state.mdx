@@ -1,0 +1,140 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Empty state
+description: A message that shows when there is no content.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nEmptyState
+---
+
+import EmptyStateDemo from "../../components/demos/EmptyState/EmptyStateDemo.vue";
+import EmptyStateDemoAdditionalContent from "../../components/demos/EmptyState/EmptyStateDemoAdditionalContent.vue";
+import EmptyStateDemoCards from "../../components/demos/EmptyState/EmptyStateDemoCards.vue";
+import EmptyStateDemoIcon from "../../components/demos/EmptyState/EmptyStateDemoIcon.vue";
+import EmptyStateDemoSmall from "../../components/demos/EmptyState/EmptyStateDemoSmall.vue";
+import EmptyStateExampleCommunityNodes from "../../components/demos/EmptyState/EmptyStateExampleCommunityNodes.vue";
+import EmptyStateExampleSecretsVault from "../../components/demos/EmptyState/EmptyStateExampleSecretsVault.vue";
+import EmptyStateExampleUpgrade from "../../components/demos/EmptyState/EmptyStateExampleUpgrade.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import MarkdownOnly from "../../components/docs/MarkdownOnly.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+
+<CodeExample code="EmptyStateDemo">
+  <EmptyStateDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nEmptyState } from "@n8n/design-system";
+```
+
+## Usage
+
+An empty state shows in place of content that does not exist yet, such as a
+list with no items. It tells the user why the area is empty and what to do
+next. Set a `heading` and a `description`. Add a `buttonText` for the
+next action, and listen to the `click:button` event.
+
+### Icon
+
+Use the `icon` prop to show an icon or an emoji above the heading. Give an
+object with `type: 'icon'` and an icon name, or `type: 'emoji'` and an
+emoji. Use an icon that shows the type of content that is missing.
+
+<CodeExample code="EmptyStateDemoIcon">
+  <EmptyStateDemoIcon client:only="vue" />
+</CodeExample>
+
+### Icon cards
+
+Use `type: 'cards'` to show three small cards. The `center` card shows the
+icon of the feature. The two side cards cycle through the `sides` icons.
+The cards do not cycle when there are fewer than three side icons, when
+`animated` is `false`, or when the user prefers reduced motion. A side icon
+can be an icon name or a Vue component, such as a brand logo.
+
+<CodeExample code="EmptyStateDemoCards">
+  <EmptyStateDemoCards client:only="vue" />
+</CodeExample>
+
+### Small size
+
+Use `size="small"` in a table or a list, for example in the `#cover` slot
+of `N8nDataTableServer` when a search removes all rows. The small size has no
+border and a small outline button. Put the message in `description`.
+
+<CodeExample code="EmptyStateDemoSmall">
+  <EmptyStateDemoSmall client:only="vue" />
+</CodeExample>
+
+### Additional content
+
+Use the `additionalContent` slot for more than one action, such as a link to
+the docs and a primary button. Do not set `buttonText` when you use the slot
+for actions.
+
+<CodeExample code="EmptyStateDemoAdditionalContent">
+  <EmptyStateDemoAdditionalContent client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Upgrade to add users
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/settings/users/views/SettingsUsersView.vue">SettingsUsersView</CodeLink> shows an empty state when the plan
+does not allow more users. The button opens the upgrade page.
+
+<CodeExample showCode={false}>
+  <EmptyStateExampleUpgrade client:only="vue" />
+</CodeExample>
+
+### Community nodes
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/settings/communityNodes/views/SettingsCommunityNodesView.vue">SettingsCommunityNodesView</CodeLink> shows an empty state when no
+community packages are installed. It uses `calloutText` and
+`calloutTheme` to show a note below the button.
+
+<CodeExample showCode={false}>
+  <EmptyStateExampleCommunityNodes client:only="vue" />
+</CodeExample>
+
+### External secrets vault
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/integrations/secretsProviders.ee/components/SecretsProvidersEmptyState.ee.vue">SecretsProvidersEmptyState</CodeLink> uses icon cards. The
+center card shows the vault icon. The side cards cycle through the logos of
+the supported providers. Two buttons in the `additionalContent` slot link to
+the docs and add a store.
+
+<CodeExample showCode={false}>
+  <EmptyStateExampleSecretsVault client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** tell the user why the area is empty and what to do next.
+- **Use** one primary action. Use `buttonText` for one action, or the
+  `additionalContent` slot for more actions.
+- **Use** `size="small"` in a table or a list. Use the default size for a
+  page or a page section.
+- **Use** icon cards only for the empty state of a feature page or a
+  settings page.
+- **Consider** `buttonDisabled` with the `disabledButtonTooltip` slot to
+  tell the user why they cannot do the action.
+
+## API reference
+
+<RefTable component="N8nEmptyState" />
+
+<MarkdownOnly>
+
+## Guidance for agents
+
+- `n8n-io/n8n`: `packages/frontend/editor-ui/src/features/settings/users/views/SettingsUsersView.vue`
+  shows a heading, a description, and an upgrade button.
+- `n8n-io/n8n`: `packages/frontend/editor-ui/src/features/settings/communityNodes/views/SettingsCommunityNodesView.vue`
+  shows `buttonDisabled` and the callout props.
+- `n8n-io/n8n`: `packages/frontend/editor-ui/src/features/integrations/secretsProviders.ee/components/SecretsProvidersEmptyState.ee.vue`
+  shows the `cards` icon with Vue components as side icons, and actions in
+  the `additionalContent` slot.
+
+</MarkdownOnly>
