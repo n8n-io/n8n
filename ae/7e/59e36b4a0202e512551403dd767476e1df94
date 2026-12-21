@@ -1,0 +1,35 @@
+packages/cli/test/integration/database/repositories/lease.repository.test.ts
+  s_68ae85567241e4::t_834f26e9dca246 206-217
+packages/cli/test/integration/database/repositories/lease-kind.repository.test.ts
+  s_68ae85567241e4::t_834f26e9dca246 49-57
+packages/cli/test/integration/database/repositories/lease-session.repository.test.ts
+  s_68ae85567241e4::t_25f5e6b2cef0bd 213-214
+  s_68ae85567241e4::t_b81ff2b3446759 5,271-305
+  s_68ae85567241e4::t_834f26e9dca246 7,187-212,215-270
+  s_68ae85567241e4::t_dd87da0504e487 306
+packages/@n8n/db/src/repositories/lease-session.repository.ts
+  s_68ae85567241e4::t_bf5827ceea8a11 111
+  s_68ae85567241e4::t_b9e1be1ad4fd41 116
+  s_68ae85567241e4::t_9a6ab4f1c925ce 10-11,98,100-102,104,113-115,117-118
+  s_68ae85567241e4::t_15bdd603e44c78 105-110,112
+  s_68ae85567241e4::t_f347d7f3185953 97,99,103,119
+packages/@n8n/db/src/repositories/lease-kind.repository.ts
+  s_68ae85567241e4::t_9a6ab4f1c925ce 36-38
+  s_68ae85567241e4::t_f347d7f3185953 39-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ae7e59e36b4a0202e512551403dd767476e1df94",
+  "prompts": {},
+  "sessions": {
+    "s_68ae85567241e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0cf03915-2ad4-4205-a8c1-7659d953da25",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Veljko Terzic <veljko.terzic@n8n.io>"
+    }
+  }
+}
