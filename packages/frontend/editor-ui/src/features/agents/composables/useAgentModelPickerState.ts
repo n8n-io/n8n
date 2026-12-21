@@ -236,7 +236,7 @@ export function useAgentModelPickerState(options: {
 			modelCredentials.isLoading.value ||
 			(settingsStore.isAiGatewayEnabled &&
 				aiGatewayStore.config === null &&
-				aiGatewayStore.fetchError === null),
+				aiGatewayStore.configError === null),
 	);
 
 	const canCreateCredential = computed(() => {

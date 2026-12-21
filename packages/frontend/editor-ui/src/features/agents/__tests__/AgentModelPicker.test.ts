@@ -568,6 +568,41 @@ describe('AgentModelPicker', () => {
 		expect(await within(dialog).findByTestId('agent-model-picker-provider-search')).toBeVisible();
 	});
 
+	it('should show the models of a provider that the user connects while a provider filter is on', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: {
+				models: [...models, model({ id: 'sonnet', name: 'Sonnet', provider: 'anthropic' })],
+				selected: null,
+				providers,
+				canCreateCredential: true,
+				onCredentialCreated: vi.fn(),
+			},
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-providers'));
+		const openai = await screen.findByRole('menuitem', { name: /^OpenAI/ });
+		await user.click(within(openai).getByTestId('agent-model-picker-provider-checkbox'));
+		await user.keyboard('{Escape}');
+		await user.type(within(dialog).getByTestId('agent-model-picker-search'), 'Sonnet');
+
+		const noMatch = within(dialog).getByTestId('agent-model-picker-no-match');
+		await user.click(within(noMatch).getByRole('button', { name: 'Connect provider' }));
+		await user.type(within(dialog).getByTestId('agent-model-picker-provider-search'), 'anthr');
+		await user.keyboard('{Enter}');
+		await within(dialog).findByTestId('credential-form');
+		await user.click(within(dialog).getByTestId('agent-model-picker-credential-save'));
+
+		await waitFor(() =>
+			expect(within(dialog).getByTestId('agent-model-picker-row')).toHaveTextContent('Sonnet'),
+		);
+		expect(within(dialog).getByTestId('agent-model-picker-providers')).toHaveTextContent(
+			'Providers · 2',
+		);
+	});
+
 	it('should filter by the highest input price, and turn it off at the last stop', async () => {
 		const user = userEvent.setup();
 		renderComponent({ props: { models, selected: null, providers } });
@@ -917,6 +952,30 @@ describe('AgentModelPicker', () => {
 		await user.click(within(dialog).getByTestId('agent-model-picker-use-existing'));
 		expect(await screen.findByRole('menuitem', { name: /^Anthropic/ })).toBeInTheDocument();
 		expect(within(dialog).getByTestId('agent-model-picker-search')).toBeVisible();
+	});
+
+	it('should not offer an existing credential while a new credential saves', async () => {
+		const user = userEvent.setup();
+		renderComponent({
+			props: {
+				models,
+				selected: null,
+				providers,
+				canCreateCredential: true,
+				onCredentialCreated: vi.fn(async () => await new Promise<void>(() => {})),
+			},
+		});
+
+		await user.click(screen.getByTestId('agent-model-picker-trigger'));
+		const dialog = await screen.findByRole('dialog');
+		await user.click(within(dialog).getByTestId('agent-model-picker-add-provider'));
+		await user.click(
+			within(dialog).getByTestId('agent-model-picker-credential-provider-anthropic'),
+		);
+		await within(dialog).findByTestId('credential-form');
+		await user.click(within(dialog).getByTestId('agent-model-picker-credential-save'));
+
+		expect(within(dialog).getByTestId('agent-model-picker-use-existing')).toBeDisabled();
 	});
 
 	it('should keep a provider that the user chose while a new credential loads', async () => {
