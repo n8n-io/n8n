@@ -21,6 +21,24 @@ test.describe(
 		});
 
 		test.describe('Basic UI functionality', () => {
+			test('should keep expression text clear of the expand button', async ({ n8n }) => {
+				await n8n.canvas.addNode(SCHEDULE_TRIGGER_NODE_NAME);
+				await n8n.ndv.activateParameterExpressionEditor(SCHEDULE_PARAMETER_NAME);
+
+				const editor = n8n.ndv.inlineExpressionEditor;
+				await editor.clear(SCHEDULE_PARAMETER_NAME);
+				await editor.type('{{ $json.people_role_id.people_id.id', SCHEDULE_PARAMETER_NAME);
+
+				const button = editor.getExpandButton(SCHEDULE_PARAMETER_NAME);
+				const line = editor.getLine(0);
+				await expect(button).toBeVisible();
+				await expect(line).toBeVisible();
+
+				const lineBox = (await line.boundingBox())!;
+				const buttonBox = (await button.boundingBox())!;
+				expect(lineBox.x + lineBox.width).toBeLessThanOrEqual(buttonBox.x);
+			});
+
 			test('should open and close inline expression preview', async ({ n8n }) => {
 				await n8n.canvas.addNode(SCHEDULE_TRIGGER_NODE_NAME);
 				await n8n.ndv.activateParameterExpressionEditor(SCHEDULE_PARAMETER_NAME);
