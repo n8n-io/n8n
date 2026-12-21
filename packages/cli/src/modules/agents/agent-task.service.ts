@@ -506,10 +506,15 @@ export class AgentTaskService {
 		}
 
 		const holderId = randomUUID();
-		const lock = await this.taskRunLockRepository.acquire(agentId, taskId, {
-			holderId,
-			ttlMs: TASK_RUN_LOCK_TTL_MS,
-		});
+		const lock = await this.taskRunLockRepository.acquire(
+			agentId,
+			taskId,
+			{
+				holderId,
+				ttlMs: TASK_RUN_LOCK_TTL_MS,
+			},
+			{},
+		);
 		if (!lock) {
 			this.logger.info('[AgentTaskService] Skipping task because previous run is still active', {
 				taskId,
@@ -525,7 +530,7 @@ export class AgentTaskService {
 	private startTaskRunLockRenewal(lock: AgentTaskRunLockHandle): ReturnType<typeof setInterval> {
 		return setInterval(() => {
 			void this.taskRunLockRepository
-				.renew(lock, TASK_RUN_LOCK_TTL_MS)
+				.renew(lock, TASK_RUN_LOCK_TTL_MS, {})
 				.then((renewed) => {
 					if (!renewed) {
 						this.logger.warn('[AgentTaskService] Failed to renew task run lock', {
@@ -790,7 +795,7 @@ export class AgentTaskService {
 			});
 		} finally {
 			clearInterval(renewInterval);
-			await this.taskRunLockRepository.release(lock).catch((error) => {
+			await this.taskRunLockRepository.release(lock, {}).catch((error) => {
 				this.logger.warn('[AgentTaskService] Failed to release task run lock', {
 					taskId,
 					agentId,

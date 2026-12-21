@@ -22,15 +22,15 @@ function shell(script, env) {
 	});
 }
 
-it('puts the date before the variant and architecture on nightly images', () => {
+it('puts the SHA before the variant and architecture on nightly images', () => {
 	const tags = generate('runners-debian', {
 		version: 'nightly',
 		platform: 'linux/arm64',
-		date: '20261219',
+		sha: 'abc1234',
 	});
 	assert.deepEqual(tags.all, [
 		'ghcr.io/n8n-io/runners:nightly-debian-arm64',
-		'ghcr.io/n8n-io/runners:nightly-20261219-debian-arm64',
+		'ghcr.io/n8n-io/runners:nightly-abc1234-debian-arm64',
 	]);
 });
 

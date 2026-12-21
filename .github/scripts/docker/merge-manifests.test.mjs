@@ -8,7 +8,7 @@ const arm = `sha256:${'b'.repeat(64)}`;
 const images = ['n8n', 'n8n-pc', 'n8n-debian', 'runners', 'runners-distroless', 'runners-debian'];
 const digests = (value) => Object.fromEntries(images.map((name) => [name, value]));
 const builds = { amd64: digests(amd), arm64: digests(arm) };
-const options = { version: '2.48.0', sha: 'abc1234', date: '20261219', 'include-docker': true };
+const options = { version: '2.48.0', sha: 'abc1234', 'include-docker': true };
 
 it('merges the same platform digests in both registries and preserves variant aliases', () => {
 	const jobs = planMerges(builds, options);
@@ -17,12 +17,8 @@ it('merges the same platform digests in both registries and preserves variant al
 	assert.deepEqual(
 		pc.map((j) => j.tags),
 		[
-			[
-				'ghcr.io/n8n-io/n8n:2.48.0-pc',
-				'ghcr.io/n8n-io/n8n:2.48.0-abc1234-pc',
-				'ghcr.io/n8n-io/n8n:2.48.0-20261219-pc',
-			],
-			['n8nio/n8n:2.48.0-pc', 'n8nio/n8n:2.48.0-abc1234-pc', 'n8nio/n8n:2.48.0-20261219-pc'],
+			['ghcr.io/n8n-io/n8n:2.48.0-pc', 'ghcr.io/n8n-io/n8n:2.48.0-abc1234-pc'],
+			['n8nio/n8n:2.48.0-pc', 'n8nio/n8n:2.48.0-abc1234-pc'],
 		],
 	);
 	assert.deepEqual(pc[1].sources, [`n8nio/n8n@${amd}`, `n8nio/n8n@${arm}`]);

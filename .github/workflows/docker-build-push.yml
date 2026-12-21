@@ -38,11 +38,6 @@ on:
         required: false
         type: string
         default: ''
-      date_tag:
-        description: 'Optional date suffix for an extra <version>-<date> tag (e.g. 20260625)'
-        required: false
-        type: string
-        default: ''
       smoke_channel:
         type: string
         default: stable
@@ -284,7 +279,6 @@ jobs:
           N8N_VERSION: ${{ needs.determine-build-context.outputs.n8n_version }}
           N8N_RELEASE_TYPE: ${{ needs.determine-build-context.outputs.release_type }}
           PLATFORMS: ${{ matrix.docker_platform }}
-          DATE_TAG: ${{ inputs.date_tag }}
           SHORT_SHA: ${{ needs.determine-build-context.outputs.short_sha }}
           PUSH_TO_DOCKER: ${{ needs.determine-build-context.outputs.push_to_docker }}
         run: |
@@ -360,7 +354,6 @@ jobs:
           BUILD_MATRIX: ${{ needs.determine-build-context.outputs.build_matrix }}
           N8N_VERSION: ${{ needs.determine-build-context.outputs.n8n_version }}
           SHORT_SHA: ${{ needs.determine-build-context.outputs.short_sha }}
-          DATE_TAG: ${{ inputs.date_tag }}
           PUSH_TO_DOCKER: ${{ needs.determine-build-context.outputs.push_to_docker }}
         run: node .github/scripts/docker/merge-manifests.mjs
 

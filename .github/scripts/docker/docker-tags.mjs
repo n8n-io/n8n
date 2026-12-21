@@ -12,7 +12,7 @@ export const variants = {
 	'runners-debian': ['runners', '-debian'],
 };
 
-export function generate(image, { version, platform, sha, date, 'include-docker': includeDocker }) {
+export function generate(image, { version, platform, sha, 'include-docker': includeDocker }) {
 	const [repo, suffix] = Object.hasOwn(variants, image) ? variants[image] : [image, ''];
 	const arch = platform ? `-${platform.split('/').pop()}` : '';
 	const owner = process.env.GITHUB_REPOSITORY_OWNER || 'n8n-io';
@@ -21,7 +21,6 @@ export function generate(image, { version, platform, sha, date, 'include-docker'
 	for (const [kind, alias] of [
 		['', version],
 		['sha', sha && `${version}-${sha}`],
-		['date', date && `${version}-${date}`],
 	]) {
 		if (!alias) continue;
 		const name = `${repo}:${alias}${suffix}`;
@@ -42,7 +41,6 @@ export function releaseTags(env) {
 	return {
 		version: env.N8N_VERSION,
 		sha: env.SHORT_SHA,
-		date: env.DATE_TAG,
 		'include-docker': env.PUSH_TO_DOCKER === 'true',
 	};
 }
@@ -55,7 +53,6 @@ function main() {
 			platform: string,
 			image: string,
 			sha: string,
-			date: string,
 			bake: { type: 'boolean' },
 			all: { type: 'boolean' },
 			'include-docker': { type: 'boolean' },
