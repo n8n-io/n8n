@@ -4,7 +4,7 @@
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
-| agentId | varchar(36) |  | false |  |  | Agent that scheduled this timer |
+| agentId | varchar(36) |  | false |  | [public.agents](public.agents.md) | Agent that scheduled this timer |
 | cancelledAt | timestamp(3) with time zone |  | true |  |  | Time when the timer was cancelled |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | executionId | varchar(36) |  | true |  |  | Execution that created this timer |
@@ -13,7 +13,7 @@
 | metadata | json |  | true |  |  | Optional caller-supplied JSON metadata (e.g. source_app, hidden) |
 | mode | varchar(16) | 'same_session'::character varying | false |  |  | same_session or new_session |
 | principalHash | varchar(128) |  | true |  |  | Sandbox principal hash for wake identity verification |
-| projectId | varchar(255) |  | false |  |  | Project that owns the agent |
+| projectId | varchar(36) |  | false |  | [public.project](public.project.md) | Project that owns the agent |
 | reason | text |  | false |  |  | Note describing what the agent should check on wake |
 | resourceId | varchar(255) |  | false |  |  | Memory resource identifying the surface and caller |
 | status | varchar(16) | 'pending'::character varying | false |  |  | pending, fired, or cancelled |
@@ -27,6 +27,8 @@
 | ---- | ---- | ---------- |
 | CHK_agent_wakeup_timer_mode | CHECK | CHECK (((mode)::text = ANY ((ARRAY['same_session'::character varying, 'new_session'::character varying])::text[]))) |
 | CHK_agent_wakeup_timer_status | CHECK | CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'fired'::character varying, 'cancelled'::character varying])::text[]))) |
+| FK_4667f23e4d7a5dc69c3227fe160 | FOREIGN KEY | FOREIGN KEY ("projectId") REFERENCES project(id) ON DELETE CASCADE |
+| FK_dceee6956ecdbf2e03b1ca80c55 | FOREIGN KEY | FOREIGN KEY ("agentId") REFERENCES agents(id) ON DELETE CASCADE |
 | FK_f629023183bf6c635cb4536db57 | FOREIGN KEY | FOREIGN KEY ("threadId") REFERENCES agent_execution_threads(id) ON DELETE CASCADE |
 | PK_d366638bba7b6695e9b87e2650b | PRIMARY KEY | PRIMARY KEY (id) |
 | agent_wakeup_timer_agentId_not_null | n | NOT NULL "agentId" |
@@ -53,10 +55,12 @@
 ```mermaid
 erDiagram
 
+"public.agent_wakeup_timer" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
+"public.agent_wakeup_timer" }o--|| "public.project" : "FOREIGN KEY (#quot;projectId#quot;) REFERENCES project(id) ON DELETE CASCADE"
 "public.agent_wakeup_timer" }o--o| "public.agent_execution_threads" : "FOREIGN KEY (#quot;threadId#quot;) REFERENCES agent_execution_threads(id) ON DELETE CASCADE"
 
 "public.agent_wakeup_timer" {
-  varchar_36_ agentId
+  varchar_36_ agentId FK
   timestamp_3__with_time_zone cancelledAt
   timestamp_3__with_time_zone createdAt
   varchar_36_ executionId
@@ -65,13 +69,47 @@ erDiagram
   json metadata
   varchar_16_ mode
   varchar_128_ principalHash
-  varchar_255_ projectId
+  varchar_36_ projectId FK
   text reason
   varchar_255_ resourceId
   varchar_16_ status
   varchar_128_ threadId FK
   timestamp_3__with_time_zone updatedAt
   timestamp_3__with_time_zone wakeAt
+}
+"public.agents" {
+  varchar_36_ activeVersionId FK
+  varchar_36_ approvalWorkflowId FK
+  boolean availableInMCP
+  boolean collectTraces
+  timestamp_3__with_time_zone createdAt
+  varchar_36_ id
+  uuid identityId FK
+  json integrations
+  boolean isArchived
+  varchar_128_ name
+  varchar_36_ parentFolderId FK
+  varchar_255_ projectId FK
+  integer publicationRevision
+  integer revision
+  json schema
+  varchar_16_ scope
+  timestamp_3__with_time_zone setupCompletedAt
+  json skills
+  json tools
+  timestamp_3__with_time_zone updatedAt
+  varchar_36_ versionId
+}
+"public.project" {
+  timestamp_3__with_time_zone createdAt
+  uuid creatorId FK
+  json customTelemetryTags
+  varchar_512_ description
+  json icon
+  varchar_36_ id
+  varchar_255_ name
+  varchar_36_ type
+  timestamp_3__with_time_zone updatedAt
 }
 "public.agent_execution_threads" {
   varchar_16_ accessScope

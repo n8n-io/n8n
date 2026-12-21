@@ -19,7 +19,7 @@ export class CreateAgentWakeupTimerTable1797594907399 implements ReversibleMigra
 					.varchar(128)
 					.comment('Session thread that owns this timer; null for standalone new_session wakeups'),
 				column('agentId').varchar(36).notNull.comment('Agent that scheduled this timer'),
-				column('projectId').varchar(255).notNull.comment('Project that owns the agent'),
+				column('projectId').varchar(36).notNull.comment('Project that owns the agent'),
 				column('resourceId')
 					.varchar(255)
 					.notNull.comment('Memory resource identifying the surface and caller'),
@@ -51,6 +51,16 @@ export class CreateAgentWakeupTimerTable1797594907399 implements ReversibleMigra
 			.withIndexOn(['projectId', 'status', 'wakeAt'])
 			.withForeignKey('threadId', {
 				tableName: THREADS_TABLE,
+				columnName: 'id',
+				onDelete: 'CASCADE',
+			})
+			.withForeignKey('agentId', {
+				tableName: 'agents',
+				columnName: 'id',
+				onDelete: 'CASCADE',
+			})
+			.withForeignKey('projectId', {
+				tableName: 'project',
 				columnName: 'id',
 				onDelete: 'CASCADE',
 			}).withTimestamps;

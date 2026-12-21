@@ -192,7 +192,7 @@ erDiagram
   timestamp_3__with_time_zone updatedAt
 }
 "public.agent_wakeup_timer" {
-  varchar_36_ agentId
+  varchar_36_ agentId FK
   timestamp_3__with_time_zone cancelledAt
   timestamp_3__with_time_zone createdAt
   varchar_36_ executionId
@@ -201,7 +201,7 @@ erDiagram
   json metadata
   varchar_16_ mode
   varchar_128_ principalHash
-  varchar_255_ projectId
+  varchar_36_ projectId FK
   text reason
   varchar_255_ resourceId
   varchar_16_ status

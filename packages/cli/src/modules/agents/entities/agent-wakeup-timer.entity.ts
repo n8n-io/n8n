@@ -1,4 +1,4 @@
-import { DateTimeColumn, JsonColumn, WithTimestamps } from '@n8n/db';
+import { DateTimeColumn, JsonColumn, Project, WithTimestamps } from '@n8n/db';
 import {
 	Column,
 	Entity,
@@ -9,6 +9,7 @@ import {
 	type Relation,
 } from '@n8n/typeorm';
 
+import { Agent } from './agent.entity';
 import type { AgentExecutionThread } from './agent-execution-thread.entity';
 
 export type AgentWakeupTimerStatus = 'pending' | 'fired' | 'cancelled';
@@ -37,10 +38,18 @@ export class AgentWakeupTimer extends WithTimestamps {
 	@JoinColumn({ name: 'threadId' })
 	thread: Relation<AgentExecutionThread> | null;
 
+	@ManyToOne(() => Agent, { onDelete: 'CASCADE' })
+	@JoinColumn({ name: 'agentId' })
+	agent: Relation<Agent>;
+
 	@Column({ type: 'varchar', length: 36, comment: 'Agent that scheduled this timer' })
 	agentId: string;
 
-	@Column({ type: 'varchar', length: 255, comment: 'Project that owns the agent' })
+	@ManyToOne(() => Project, { onDelete: 'CASCADE' })
+	@JoinColumn({ name: 'projectId' })
+	project: Relation<Project>;
+
+	@Column({ type: 'varchar', length: 36, comment: 'Project that owns the agent' })
 	projectId: string;
 
 	@Column({

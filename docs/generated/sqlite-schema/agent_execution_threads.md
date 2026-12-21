@@ -191,7 +191,7 @@ erDiagram
   datetime_3_ updatedAt
 }
 "agent_wakeup_timer" {
-  varchar_36_ agentId
+  varchar_36_ agentId FK
   datetime_3_ cancelledAt
   datetime_3_ createdAt
   varchar_36_ executionId
@@ -200,7 +200,7 @@ erDiagram
   TEXT metadata
   varchar_16_ mode
   varchar_128_ principalHash
-  varchar_255_ projectId
+  varchar_36_ projectId FK
   TEXT reason
   varchar_255_ resourceId
   varchar_16_ status

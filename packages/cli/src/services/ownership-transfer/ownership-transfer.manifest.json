@@ -87,7 +87,7 @@
 		{
 			"name": "AgentWakeupTimer",
 			"path": "packages/cli/src/modules/agents/entities/agent-wakeup-timer.entity.ts",
-			"reason": "Dropped via FK cascade together with its session thread."
+			"reason": "Dropped via FK cascade together with its Agent/project (and session thread when bound)."
 		},
 		{
 			"name": "AgentChatAttachment",
