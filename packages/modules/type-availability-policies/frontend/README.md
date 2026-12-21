@@ -19,8 +19,10 @@ For a saved workflow, the editor loads its home project through
 because a user the workflow is shared with can have no role in that project.
 The shell calls `reload()` after a community node install, because the server answers only for
 the node types it has loaded. When the module is off, either request fails, a request is in
-flight for a different project, or nothing has loaded yet, every lookup reports "available". The
-backend checks are the real gate, so the frontend never blocks on a missing answer.
+flight for a different project, or nothing has loaded yet, every lookup reports "available". A
+failed reload of the project that is already loaded keeps the last answer and the last project, so
+a network error does not unlock known restrictions or change the contact. The backend checks are the real gate, so the frontend never blocks
+on a missing answer.
 
 A surface that lists, adds or configures node or credential types starts with
 `useTypeAvailability(projectId, workflowId?)`. It loads the project and returns
@@ -95,14 +97,17 @@ offers to select the rows of every page that the search and the filter show.
 already have the access. A bulk restriction asks once, through the review store, for all the types
 that workflows use.
 
-The project policy page reads the version and the rules of each kind when it opens. "Delete
-policy" in the page menu says how many rules the delete removes, and sends the versions to
-`DELETE /project-policies/:projectId`. A 409 means another admin changed the policy: nothing is
-deleted, and the page reads the policy, the versions and the rules again. A 404 means another
-admin deleted it first: the page opens the landing page. If the admin left the page while the
-delete ran, the page still shows the result, but it does not navigate or read again. The action
-is off while the versions are not read, while a delete runs, and when the project has no policy.
-A policy without rules can still be deleted, so an admin can remove a policy added by mistake.
+The project policy page takes the version and the rules of each kind from the project policy
+store, which the page load and each save update. "Delete policy" in the page menu says how many
+rules the delete removes, and sends the versions to `DELETE /project-policies/:projectId`. A 409
+means another admin changed the policy: nothing is deleted, and the page reads the policy, the
+versions and the rules again. A 404 means another admin deleted it first: the page opens the
+landing page. If the admin left the page while the delete ran, the page still shows the result,
+but it does not navigate or read again. The action is off while the policy of either kind is not
+loaded or a save runs, while a delete runs, and when the project has no policy. After the admin
+confirms, the page waits for a save that still runs. If the save changed the versions, the page
+asks again with the saved rule count before it sends the delete. A policy without rules can still be deleted, so an admin can remove a policy added by
+mistake.
 
 ```bash
 pnpm turbo typecheck lint test --filter=@n8n/frontend-module-type-availability-policies
@@ -114,7 +119,9 @@ and on a cold tree turbo builds them first.
 `useNodeTypeRestriction(type)` turns the store answer into `isRestricted` and `restrictionScope`
 for one node type. `isNodeTypeRestricted(type)` is the plain predicate for a list of nodes. Both
 answer for the project the store holds. The shell reads restriction through these or through
-`useTypeAvailability`, and never through the store directly.
+`useTypeAvailability`, and never through the store directly. The NDV calls `reload()` each time it
+opens a node or switches to a node of another type, unless a load is already in flight. The panel
+and the contact dialog then show the current answer after a policy change elsewhere.
 
 Pick the UX by what the surface does with the type:
 

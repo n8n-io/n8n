@@ -1,8 +1,9 @@
-import type { DataSource, QueryRunner } from '@n8n/typeorm';
+import type { DataSource } from '@n8n/typeorm';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import postgresVersions from 'n8n-containers/postgres-versions.json';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import type { JsonValue } from '../../common';
 import type { StepSlots, StepStatus } from '../../execution/execution.types';
 import { createDataSource } from '../data-source';
 import { WorkflowExecution } from '../entities/workflow-execution.entity';
@@ -12,6 +13,7 @@ import { generateId } from '../generate-id';
 import { AddStepKindsAndWorkflowStepRound1796083200000 } from '../migrations/1796083200000-AddStepKindsAndWorkflowStepRound';
 import { TypeOrmExecutionViewStore } from '../typeorm-execution-view-store';
 import { TypeOrmStepStore } from '../typeorm-step-store';
+import { migrate, waitUntilBlockedOnLock } from './migration-helpers';
 
 describe('step kinds and workflow_step_round (integration)', () => {
 	let container: StartedPostgreSqlContainer;
@@ -122,22 +124,10 @@ describe('step kinds and workflow_step_round (integration)', () => {
 		stepId: string;
 		executionId: string;
 		round: number;
+		actions?: JsonValue[];
 	}): Promise<void> {
 		const repo = dataSource.getRepository(WorkflowStepRound);
-		await repo.save(repo.create({ ...record, actions: [], payload: {} }));
-	}
-
-	/** Runs the migration of the step kinds in a transaction, as `runMigrations` does. */
-	async function migrate(queryRunner: QueryRunner, direction: 'up' | 'down'): Promise<void> {
-		const migration = new AddStepKindsAndWorkflowStepRound1796083200000();
-		await queryRunner.startTransaction();
-		try {
-			await migration[direction](queryRunner);
-			await queryRunner.commitTransaction();
-		} catch (error) {
-			await queryRunner.rollbackTransaction();
-			throw error;
-		}
+		await repo.save(repo.create({ actions: [], ...record, payload: {} }));
 	}
 
 	/**
@@ -149,23 +139,11 @@ describe('step kinds and workflow_step_round (integration)', () => {
 		const queryRunner = dataSource.createQueryRunner();
 		await queryRunner.connect();
 		try {
-			if (!(await queryRunner.hasTable('workflow_step_round'))) await migrate(queryRunner, 'up');
+			if (!(await queryRunner.hasTable('workflow_step_round')))
+				await migrate(queryRunner, new AddStepKindsAndWorkflowStepRound1796083200000(), 'up');
 		} finally {
 			await queryRunner.release();
 		}
-	}
-
-	async function waitUntilBlockedOnLock(pid: number): Promise<void> {
-		for (let attempt = 0; attempt < 500; attempt++) {
-			const [{ blocked }] = await dataSource.query<Array<{ blocked: number }>>(
-				`SELECT count(*)::int AS blocked FROM pg_stat_activity
-				 WHERE pid = $1 AND wait_event_type = 'Lock'`,
-				[pid],
-			);
-			if (blocked > 0) return;
-			await new Promise((resolve) => setTimeout(resolve, 10));
-		}
-		throw new Error(`The backend ${pid} did not block on a lock`);
 	}
 
 	async function indexDefinition(name: string): Promise<string | undefined> {
@@ -470,7 +448,7 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				});
 			}
 
-			expect(await stepStore().countSettledGraphSteps(executionId)).toBe(1);
+			expect(await stepStore().countFinishedGraphSteps(executionId)).toBe(1);
 		});
 
 		it('does not fail the execution when it failed', async () => {
@@ -482,7 +460,6 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				status: 'failed',
 			});
 
-			expect(await stepStore().hasFailedGraphSteps(executionId)).toBe(false);
 			expect(await stepStore().loadFailedGraphSteps(executionId)).toEqual([]);
 		});
 
@@ -590,18 +567,85 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			expect(byNode.map(({ id }) => id)).toEqual([graph.id]);
 		});
 
-		it('is not in the steps of the execution view', async () => {
+		it('is in the steps of the execution view, with the context of its action', async () => {
 			const { executionId, declaringStepId } = await setup();
+			await saveRound({
+				stepId: declaringStepId,
+				executionId,
+				round: 0,
+				actions: [
+					{ nodeId: 'tool', inputs: { kind: 'inputItem', itemIndex: 0 }, context: { call: 1 } },
+					{ nodeId: 'tool', inputs: { kind: 'inputItem', itemIndex: 0 }, context: { call: 2 } },
+				],
+			});
 			await seedSpawnedStep({
 				executionId,
 				declaringStepId,
 				nodeId: 'tool',
+				position: 1,
 				status: 'failed',
 			});
 
 			const { steps } = await viewStore().loadExecutionWithStepsView(executionId);
 
-			expect(steps.map(({ nodeId }) => nodeId)).toEqual(['agent']);
+			expect(steps).toEqual([
+				expect.objectContaining({
+					nodeId: 'agent',
+					kind: 'graph',
+					declaringStepId: null,
+					round: null,
+					position: null,
+					actionContext: null,
+				}),
+				expect.objectContaining({
+					nodeId: 'tool',
+					kind: 'spawned',
+					declaringStepId,
+					round: 0,
+					position: 1,
+					actionContext: { call: 2 },
+					status: 'failed',
+				}),
+			]);
+		});
+
+		it('is in the execution view in the order of its round and position, also when parallel calls start at the same time', async () => {
+			const { executionId, declaringStepId } = await setup();
+			const second = await seedSpawnedStep({
+				executionId,
+				declaringStepId,
+				nodeId: 'a-tool',
+				position: 1,
+				status: 'completed',
+			});
+			const first = await seedSpawnedStep({
+				executionId,
+				declaringStepId,
+				nodeId: 'z-tool',
+				position: 0,
+				status: 'completed',
+			});
+			// One INSERT creates the parallel calls of a round, so they get the same time.
+			await dataSource.query(
+				"UPDATE workflow_step_execution SET created_at = '2026-08-25T10:00:00Z' WHERE id IN ($1, $2)",
+				[first.id, second.id],
+			);
+
+			const { steps } = await viewStore().loadExecutionWithStepsView(executionId);
+
+			expect(steps.filter((s) => s.kind === 'spawned').map(({ id }) => id)).toEqual([
+				first.id,
+				second.id,
+			]);
+		});
+
+		it('is not in the steps of the progress view', async () => {
+			const { executionId, declaringStepId } = await setup();
+			await seedSpawnedStep({ executionId, declaringStepId, nodeId: 'tool', status: 'failed' });
+
+			const progress = await viewStore().loadExecutionProgressView(executionId);
+
+			expect(progress.steps.map(({ nodeId }) => nodeId)).toEqual(['agent']);
 		});
 
 		it('is loaded with its kind, declaring step, round and position', async () => {
@@ -678,7 +722,7 @@ describe('step kinds and workflow_step_round (integration)', () => {
 		const queryRunner = dataSource.createQueryRunner();
 		await queryRunner.connect();
 		try {
-			await migrate(queryRunner, 'down');
+			await migrate(queryRunner, new AddStepKindsAndWorkflowStepRound1796083200000(), 'down');
 
 			expect(await stepColumns()).toEqual([]);
 			expect(await roundTable()).toEqual([]);
@@ -741,7 +785,12 @@ describe('step kinds and workflow_step_round (integration)', () => {
 			await deletion.connect();
 			let migrating: Promise<void> | undefined;
 			try {
-				if (direction === 'up') await migrate(migrationRunner, 'down');
+				if (direction === 'up')
+					await migrate(
+						migrationRunner,
+						new AddStepKindsAndWorkflowStepRound1796083200000(),
+						'down',
+					);
 				const [{ pid }] = (await migrationRunner.query('SELECT pg_backend_pid() AS pid')) as Array<{
 					pid: number;
 				}>;
@@ -751,10 +800,14 @@ describe('step kinds and workflow_step_round (integration)', () => {
 				await deletion.startTransaction();
 				await deletion.query('LOCK TABLE workflow_execution IN ROW EXCLUSIVE MODE');
 
-				migrating = migrate(migrationRunner, direction);
+				migrating = migrate(
+					migrationRunner,
+					new AddStepKindsAndWorkflowStepRound1796083200000(),
+					direction,
+				);
 				// The test awaits it below. A deadlock can end it before that.
 				migrating.catch(() => {});
-				await waitUntilBlockedOnLock(pid);
+				await waitUntilBlockedOnLock(dataSource, pid);
 
 				await deletion.query('DELETE FROM workflow_execution WHERE id = $1', [executionId]);
 				await deletion.commitTransaction();

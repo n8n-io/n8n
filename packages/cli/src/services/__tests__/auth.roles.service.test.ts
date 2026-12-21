@@ -13,6 +13,9 @@ import {
 	PERSONAL_SPACE_PUBLISHING_SETTING,
 	PERSONAL_SPACE_SHARING_SETTING,
 	PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
+	GLOBAL_OWNER_ROLE_SLUG,
+	GLOBAL_ADMIN_ROLE_SLUG,
+	GLOBAL_MEMBER_ROLE_SLUG,
 } from '@n8n/permissions';
 import type { EntityManager, FindManyOptions, Repository } from '@n8n/typeorm';
 import { mock } from 'vitest-mock-extended';
@@ -439,6 +442,7 @@ describe('AuthRolesService', () => {
 					if (roleDef.slug === PROJECT_OWNER_ROLE_SLUG) {
 						scopes.push(createMinimalScope('workflow:publish'));
 						scopes.push(createMinimalScope('agent:publish'));
+						scopes.push(createMinimalScope('mcpServer:publish'));
 						scopes.push(createMinimalScope('workflow:share'));
 						scopes.push(createMinimalScope('credential:share'));
 						scopes.push(createMinimalScope('credential:move'));
@@ -477,6 +481,42 @@ describe('AuthRolesService', () => {
 			Object.keys(ALL_ROLES).forEach((roleNamespace) => {
 				expect(logger.debug).toHaveBeenCalledWith(
 					expect.stringContaining(`${roleNamespace} roles`),
+				);
+			});
+		});
+
+		describe('canvas-only user languages', () => {
+			/** The scope slugs the sync gives a global role on a fresh instance. */
+			async function syncedGlobalRoleScopes(slug: string): Promise<string[]> {
+				setupDefaultMocks(createAllScopes());
+				await authRolesService.init();
+
+				const call = roleRepository.create.mock.calls.find((c) => (c[0] as Role).slug === slug);
+				expect(call).toBeDefined();
+				return (call?.[0] as Role).scopes.map((s: Scope) => s.slug);
+			}
+
+			test.each([GLOBAL_OWNER_ROLE_SLUG, GLOBAL_ADMIN_ROLE_SLUG])(
+				'should give %s the user:changeLocale scope when canvas-only mode is on',
+				async (slug) => {
+					globalConfig.canvasOnly.enabled = true;
+
+					expect(await syncedGlobalRoleScopes(slug)).toContain('user:changeLocale');
+				},
+			);
+
+			test.each([GLOBAL_OWNER_ROLE_SLUG, GLOBAL_ADMIN_ROLE_SLUG])(
+				'should not give %s the user:changeLocale scope when canvas-only mode is off',
+				async (slug) => {
+					expect(await syncedGlobalRoleScopes(slug)).not.toContain('user:changeLocale');
+				},
+			);
+
+			test('should not give the member role the user:changeLocale scope', async () => {
+				globalConfig.canvasOnly.enabled = true;
+
+				expect(await syncedGlobalRoleScopes(GLOBAL_MEMBER_ROLE_SLUG)).not.toContain(
+					'user:changeLocale',
 				);
 			});
 		});

@@ -63,13 +63,7 @@ const assignPolicy = async (policyId: string, projectId: string) => {
 	expect(response.statusCode).toBe(204);
 };
 
-const none = {
-	source: 'none',
-	policyId: null,
-	policyName: null,
-	periodUnit: null,
-	maxExecutions: null,
-};
+const none = { source: 'none', policy: null };
 
 beforeAll(async () => {
 	owner = await createOwnerWithApiKey();
@@ -107,10 +101,7 @@ describe('Public API /api/v1/execution-limits/projects/:projectId', () => {
 
 		const expected = {
 			source: 'project',
-			policyId: null,
-			policyName: null,
-			periodUnit: 'week',
-			maxExecutions: 500,
+			policy: { id: null, name: null, periodUnit: 'week', maxExecutions: 500 },
 		};
 		expect(put.statusCode).toBe(200);
 		expect(put.body).toEqual(expected);
@@ -131,7 +122,10 @@ describe('Public API /api/v1/execution-limits/projects/:projectId', () => {
 
 		expect(second.statusCode).toBe(200);
 		const read = await agent().get(projectPath(project.id));
-		expect(read.body).toMatchObject({ source: 'project', periodUnit: 'day', maxExecutions: 7 });
+		expect(read.body).toMatchObject({
+			source: 'project',
+			policy: { periodUnit: 'day', maxExecutions: 7 },
+		});
 		expect(await policyIdsOf(project.id)).toHaveLength(1);
 	});
 
@@ -145,9 +139,12 @@ describe('Public API /api/v1/execution-limits/projects/:projectId', () => {
 		});
 
 		expect(put.statusCode).toBe(200);
-		expect(put.body).toMatchObject({ source: 'project', periodUnit: 'month', maxExecutions: null });
+		expect(put.body).toMatchObject({
+			source: 'project',
+			policy: { periodUnit: 'month', maxExecutions: null },
+		});
 		const read = await agent().get(projectPath(project.id));
-		expect(read.body).toMatchObject({ source: 'project', maxExecutions: null });
+		expect(read.body).toMatchObject({ source: 'project', policy: { maxExecutions: null } });
 	});
 
 	test('reads source policy with the id and name of a named policy', async () => {
@@ -160,10 +157,7 @@ describe('Public API /api/v1/execution-limits/projects/:projectId', () => {
 		expect(response.statusCode).toBe(200);
 		expect(response.body).toEqual({
 			source: 'policy',
-			policyId: id,
-			policyName: 'Standard',
-			periodUnit: 'day',
-			maxExecutions: 9,
+			policy: { id, name: 'Standard', periodUnit: 'day', maxExecutions: 9 },
 		});
 	});
 
@@ -182,8 +176,7 @@ describe('Public API /api/v1/execution-limits/projects/:projectId', () => {
 		expect(put.body.source).toBe('project');
 		expect((await agent().get(projectPath(project.id))).body).toMatchObject({
 			source: 'project',
-			periodUnit: 'week',
-			maxExecutions: 5,
+			policy: { periodUnit: 'week', maxExecutions: 5 },
 		});
 		const policy = await agent().get(`${POLICIES}/${id}`);
 		expect(policy.statusCode).toBe(200);
@@ -286,10 +279,7 @@ describe('Public API /api/v1/execution-limits/projects/:projectId', () => {
 		expect(response.statusCode).toBe(200);
 		expect(response.body).toEqual({
 			source: 'policy',
-			policyId,
-			policyName: 'Personal cap',
-			periodUnit: 'month',
-			maxExecutions: 25,
+			policy: { id: policyId, name: 'Personal cap', periodUnit: 'month', maxExecutions: 25 },
 		});
 	});
 
@@ -321,8 +311,7 @@ describe('Public API /api/v1/execution-limits/projects/:projectId', () => {
 		expect(response.statusCode).toBe(400);
 		expect((await agent().get(projectPath(project.id))).body).toMatchObject({
 			source: 'project',
-			periodUnit: 'month',
-			maxExecutions: 50,
+			policy: { periodUnit: 'month', maxExecutions: 50 },
 		});
 	});
 
@@ -366,10 +355,7 @@ describe('Public API PUT /api/v1/execution-limits/projects/:projectId with sourc
 
 		const expected = {
 			source: 'policy',
-			policyId: id,
-			policyName: 'Standard',
-			periodUnit: 'day',
-			maxExecutions: 9,
+			policy: { id, name: 'Standard', periodUnit: 'day', maxExecutions: 9 },
 		};
 		expect(put.statusCode).toBe(200);
 		expect(put.body).toEqual(expected);
@@ -385,7 +371,7 @@ describe('Public API PUT /api/v1/execution-limits/projects/:projectId with sourc
 		const put = await putLimit(project.id, { source: 'policy', policyId: id });
 
 		expect(put.statusCode).toBe(200);
-		expect(put.body).toMatchObject({ source: 'policy', policyId: id });
+		expect(put.body).toMatchObject({ source: 'policy', policy: { id } });
 		expect(await policyIdsOf(project.id)).toEqual([id]);
 		expect(await policyTable().countBy({ maxExecutions: 5 })).toBe(0);
 	});
@@ -399,7 +385,7 @@ describe('Public API PUT /api/v1/execution-limits/projects/:projectId with sourc
 		const put = await putLimit(project.id, { source: 'policy', policyId: newId });
 
 		expect(put.statusCode).toBe(200);
-		expect(put.body).toMatchObject({ policyId: newId, policyName: 'New' });
+		expect(put.body).toMatchObject({ policy: { id: newId, name: 'New' } });
 		expect(await policyIdsOf(project.id)).toEqual([newId]);
 		expect((await agent().get(`${POLICIES}/${oldId}`)).body.projectCount).toBe(0);
 	});
@@ -417,7 +403,7 @@ describe('Public API PUT /api/v1/execution-limits/projects/:projectId with sourc
 		const back = await putLimit(project.id, { source: 'policy', policyId: id });
 
 		expect(own.body.source).toBe('project');
-		expect(back.body).toMatchObject({ source: 'policy', policyId: id });
+		expect(back.body).toMatchObject({ source: 'policy', policy: { id } });
 		expect(await policyIdsOf(project.id)).toEqual([id]);
 	});
 
@@ -428,7 +414,7 @@ describe('Public API PUT /api/v1/execution-limits/projects/:projectId with sourc
 		const put = await putLimit(project.id, { source: 'policy', policyId: id.toUpperCase() });
 
 		expect(put.statusCode).toBe(200);
-		expect(put.body).toMatchObject({ source: 'policy', policyId: id, policyName: 'Standard' });
+		expect(put.body).toMatchObject({ source: 'policy', policy: { id, name: 'Standard' } });
 	});
 
 	test('returns 400 for a policy id that is not a uuid', async () => {
@@ -448,7 +434,7 @@ describe('Public API PUT /api/v1/execution-limits/projects/:projectId with sourc
 		expect(put.statusCode).toBe(404);
 		expect((await agent().get(projectPath(project.id))).body).toMatchObject({
 			source: 'project',
-			maxExecutions: 5,
+			policy: { maxExecutions: 5 },
 		});
 	});
 

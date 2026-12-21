@@ -97,7 +97,20 @@ jobs:
       - name: Setup Environment
         uses: ./.github/actions/setup-nodejs
         with:
-          # Container runs test the prebuilt Docker image and only need host Playwright deps.
+          # Match build:host-deps. A recursive Playwright filter also installs the n8n application.
+          # The memory tests run from @n8n/efficiency.
+          install-command: >-
+            ${{ inputs.test-mode == 'docker-artifact' &&
+            'pnpm install --frozen-lockfile
+            --filter n8n-containers... --filter @n8n/playwright-janitor...
+            --filter @n8n/workflow-sdk... --filter @n8n/api-types...
+            --filter n8n-playwright --filter @n8n/efficiency
+            --filter .>turbo --filter .>@types/node'
+            || 'pnpm install --frozen-lockfile' }}
+          # Keep the partial pnpm store separate from the full install cache.
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            ${{ inputs.test-mode == 'docker-artifact' && 'packages/quality/testing/playwright/package.json' || '' }}
           build-command: ${{ inputs.test-mode == 'docker-artifact' && 'pnpm --filter=n8n-playwright build:host-deps' || 'pnpm build' }}
         env:
           QA_METRICS_WEBHOOK_URL: ${{ secrets.QA_METRICS_WEBHOOK_URL }}

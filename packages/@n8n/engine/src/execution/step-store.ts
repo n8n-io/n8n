@@ -198,8 +198,8 @@ export interface StepStore {
 	 * the same node is a new row, not a duplicate. We return the actually created rows
 	 * so the caller knows which step creations it needs to publish.
 	 *
-	 * Creates nothing once any graph step in the execution has failed (serialized
-	 * with `failStep`), so a planning insert cannot land after the failure's
+	 * Creates nothing once the execution has ended (serialized with the write
+	 * that ends it), so a planning insert cannot land after the end's
 	 * cancellation sweep and strand rows `queued` forever.
 	 */
 	createGraphSteps(
@@ -215,9 +215,9 @@ export interface StepStore {
 	 * so it returns the claimed step for at most one caller — `null` means the
 	 * claim was lost and duplicate/redelivered events are handled idempotently.
 	 *
-	 * The claim also refuses once any graph step in the execution has failed
-	 * (serialized with `failStep`), so fail-fast holds even for a `step:ready`
-	 * published before the failure landed. The claimed step can be of any kind.
+	 * The claim also refuses once the execution has ended (serialized with the
+	 * write that ends it), so fail-fast holds even for a `step:ready` published
+	 * before the end. The claimed step can be of any kind.
 	 *
 	 * Transitions are exposed one named method at a time rather than as a generic
 	 * `(from, to)` pair, so the interface can't express a transition the
@@ -419,7 +419,8 @@ export interface StepStore {
 	/**
 	 * Fail a step that waits on a sub-execution the engine could not start. As
 	 * `failStep`, but a compare-and-set on `waiting`: the step suspended before
-	 * the start was attempted, so no worker owns it.
+	 * the start was attempted, so no worker owns it. In an ended execution it
+	 * cancels the step instead and returns `false`.
 	 */
 	failWaitingStep(id: string, error: StepError): Promise<boolean>;
 
@@ -505,18 +506,14 @@ export interface StepStore {
 	loadWaitingSteps(executionId: string): Promise<StepRecord[]>;
 
 	/**
-	 * How many of the execution's graph steps have settled (completed, failed,
-	 * skipped, or cancelled). Graph rows are unique per `(node, iteration)`, only
-	 * exist for reachable nodes, and never unsettle, so comparing this against
-	 * the number of rows the execution owes answers "has everything settled?"
-	 * exactly. A loop makes that number more than the node count, so the
-	 * comparison runs against `expectedSettledRows` rather than against the
-	 * graph.
+	 * How many of the execution's graph steps are completed or skipped. Graph
+	 * rows are unique per `(node, iteration)`, only exist for reachable nodes,
+	 * and never leave these statuses, so comparing this against the number of
+	 * rows the execution owes answers "has everything finished?" exactly. A loop
+	 * makes that number more than the node count, so the comparison runs
+	 * against `countExpectedSettledSteps` rather than against the graph.
 	 */
-	countSettledGraphSteps(executionId: string): Promise<number>;
-
-	/** Whether any of the execution's graph steps failed. */
-	hasFailedGraphSteps(executionId: string): Promise<boolean>;
+	countFinishedGraphSteps(executionId: string): Promise<number>;
 
 	/**
 	 * The execution's failed graph steps by settle time, the first to settle

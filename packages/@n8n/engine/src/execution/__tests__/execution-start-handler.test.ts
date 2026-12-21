@@ -40,6 +40,9 @@ function makeExecutionStore(overrides: Partial<ExecutionStore> = {}): ExecutionS
 		finishExecution: vi.fn().mockResolvedValue(null),
 		cancelExecution: vi.fn().mockResolvedValue(null),
 		loadSeededOutputs: vi.fn().mockResolvedValue(new Map()),
+		loadDeadline: vi.fn().mockResolvedValue(null),
+		findExecutionsPastDeadline: vi.fn().mockResolvedValue([]),
+		nextDeadline: vi.fn().mockResolvedValue(null),
 		findStaleQueuedExecutions: vi.fn(),
 		renewQueuedExecution: vi.fn(),
 		refreshLiveStatus: vi.fn(),
@@ -99,8 +102,7 @@ function makeStepStore(createGraphSteps = vi.fn()): StepStore {
 		loadAllGraphSteps: vi.fn().mockResolvedValue([]),
 		loadGraphStepsByNodeIds: vi.fn().mockResolvedValue([]),
 		loadWaitingSteps: vi.fn().mockResolvedValue([]),
-		countSettledGraphSteps: vi.fn(),
-		hasFailedGraphSteps: vi.fn(),
+		countFinishedGraphSteps: vi.fn(),
 		loadFailedGraphSteps: vi.fn().mockResolvedValue([]),
 	};
 }
@@ -118,6 +120,7 @@ function record(graph: WorkflowGraph, overrides: Partial<ExecutionRecord> = {}):
 		responseExpectation: { kind: 'none' },
 		parent: null,
 		finishedAt: null,
+		deadline: null,
 		...overrides,
 	};
 }

@@ -10,6 +10,8 @@ import { AgentExecutionUpdateBroadcaster } from '../agent-execution-update-broad
 import type { AgentExecutionThreadRepository } from '../repositories/agent-execution-thread.repository';
 import type { AgentExecutionThread } from '../entities/agent-execution-thread.entity';
 
+import { SystemAgentRegistry } from '../system-agents/system-agent-registry';
+
 const update = {
 	projectId: 'project-1',
 	agentId: 'agent-1',
@@ -32,6 +34,7 @@ describe('AgentExecutionUpdateBroadcaster', () => {
 		ownerId: null,
 	});
 	let broadcaster: AgentExecutionUpdateBroadcaster;
+	let systemAgents: SystemAgentRegistry;
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -43,6 +46,7 @@ describe('AgentExecutionUpdateBroadcaster', () => {
 			isWorker: { value: false, configurable: true },
 			isMultiMain: { value: false, configurable: true },
 		});
+		systemAgents = new SystemAgentRegistry();
 		broadcaster = new AgentExecutionUpdateBroadcaster(
 			logger,
 			new AgentPushRecipientsService(userRepository, roleService),
@@ -50,7 +54,25 @@ describe('AgentExecutionUpdateBroadcaster', () => {
 			publisher,
 			instanceSettings,
 			threadRepository,
+			systemAgents,
 		);
+	});
+
+	it('keeps internal thread updates out of push and the relay', async () => {
+		systemAgents.register({
+			agentId: update.agentId,
+			name: 'Internal',
+			visibility: 'internal',
+			authorizeUser: async () => true,
+			authorize: async () => true,
+			prepareTurn: vi.fn(),
+		});
+		Object.defineProperty(instanceSettings, 'isMultiMain', { value: true, configurable: true });
+		broadcaster.notify(update);
+		broadcaster.handleRelay({ data: update, userIds: ['user-1'] });
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(push.sendToUsers).not.toHaveBeenCalled();
+		expect(publisher.publishCommand).not.toHaveBeenCalled();
 	});
 
 	it('sends project-scoped invalidations locally and relays them from workers', async () => {

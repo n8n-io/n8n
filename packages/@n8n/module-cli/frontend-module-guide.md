@@ -102,17 +102,18 @@ Read `docs/backend/how-to/build-a-backend-module.md` before you add backend beha
 
 ```sh
 packages/modules/my-feature/frontend/
-├── package.json               # source-only; deps are L0-L2 only
+├── package.json               # source-only; deps are L0-L2 only; exports `.` and the descriptor
 ├── tsconfig.json              # extends the shared module base
 ├── tsconfig.vite.json         # type-checks vite.config.ts in a program of its own
 ├── vite.config.ts             # vitest config + the shared source aliases
 ├── oxlint.config.mts          # lints the TypeScript and the SFC scripts
 ├── vize-lint.config.mjs       # lints the Vue templates
+├── vize-check.config.mjs      # type-checks src with `vize check`
 ├── biome.jsonc
 ├── README.md
 └── src/
-    ├── index.ts               # the ONLY public entry
-    ├── my-feature.module.ts   # the descriptor (entrypoint)
+    ├── index.ts               # the public entry for consumers
+    ├── my-feature.module.ts   # the descriptor (entrypoint); the manifest imports it by subpath
     ├── my-feature.store.ts    # Pinia store(s)
     ├── my-feature.store.test.ts
     └── __tests__/
@@ -121,6 +122,10 @@ packages/modules/my-feature/frontend/
 
 Add the directories and files that you need: `views/`, `components/`, `composables/`,
 `my-feature.api.ts` and `my-feature.constants.ts`.
+
+Do not change the config files and the `package.json` `scripts` that the scaffolder writes.
+`packages/@n8n/module-cli/src/conformance.test.mjs` compares them with the templates for each
+module. If your module must differ, add an entry with a reason to `EXCEPTIONS` in that test.
 
 Only `.module.ts` must have an infix, the same as on the backend. Use an infix on the other files
 also. A module with many files is then easy to search.
@@ -134,13 +139,28 @@ The entrypoint has two files. `src/index.ts` holds what the shell can import.
 `src/<name>.module.ts` holds the descriptor.
 
 ```ts
-// src/index.ts — the module's only public entry.
+// src/index.ts — the module's public entry for consumers.
 export { MyFeatureModule } from './my-feature.module';
 export { useMyFeatureStore } from './my-feature.store';
 ```
 
-A deep path into `src/` is not part of the contract. If the shell or another package needs a
-value, export that value here.
+`package.json` exports the two files:
+
+```json
+"exports": {
+  ".": "./src/index.ts",
+  "./my-feature.module": "./src/my-feature.module.ts"
+}
+```
+
+`modules.manifest.ts` imports the descriptor from the `./<name>.module` subpath, not from
+`src/index.ts`. The manifest is in the static import graph of `main.ts`, so all that it imports
+goes into the boot chunk. The subpath keeps the barrel and all that the barrel exports out of
+that chunk. `editor-ui/src/app/modules.manifest.test.ts` fails when a manifest import uses the
+barrel.
+
+Any other deep path into `src/` is not part of the contract. If the shell or another package needs
+a value, export that value from `src/index.ts`.
 
 ```ts
 // src/my-feature.module.ts
@@ -340,8 +360,10 @@ frontend can't tell it apart from a module that is only unlicensed.
 
 ## Import-light descriptors
 
-The descriptor file can import **types and the SDK only**. Load views lazily. Read a store inside
-a guard, a handler or `setup`. Never read a store at module scope.
+The descriptor file must not load a component, a store or an API client of its own module with a
+static import, directly or through another file. It must not call a store or `i18n` at module
+scope: put the call in a getter, a guard or a handler. It can import the SDK, types, its own
+constants and permission checks, and packages that the shell loads at boot.
 
 ```ts
 const MyFeatureView = async () => await import('./views/MyFeatureView.vue');
@@ -356,12 +378,12 @@ There are two reasons. The first reason applies today.
    module. A descriptor that imports its own views puts the full module in the entry bundle, even
    when the module is inactive.
 
-**The shell descriptors are not all correct yet.** All eight descriptors in the shell load their
-view components lazily. That part is the agreed convention, and this guide records it.
-
-But six of the eight still import more than types and the SDK at module scope. `settings/otel`
-imports `useRBACStore`. `core/dataTable` calls `useI18n()` at module scope. Correct the descriptor
-that you extract. Do not copy the descriptors that are in the shell today.
+**The shell descriptors are not all correct yet.** Five descriptors are still in the shell, and
+all of them load their view components lazily. But four of them call `i18n` at module scope:
+`core/dataTable` calls `useI18n()`, and `agents`, `ai/chatHub` and `ai/instanceAi` call
+`i18n.baseText()` in a `settingsPages` literal. Correct the descriptor that you extract: put each
+call in a getter, as `otel.module.ts` does. Copy a descriptor from a module package, not from the
+shell.
 
 ## Imports and boundaries
 
@@ -554,7 +576,7 @@ hand, or when you debug a CI failure.
 | 1 | `@n8n/frontend-vite-config/index.ts`           | an entry in the `modulePackages` array     | ✅          |
 | 2 | `editor-ui/package.json`                       | `"@n8n/frontend-module-x": "workspace:*"`  | ✅          |
 | 3 | `editor-ui/tsconfig.json`                      | two `paths` entries (bare + `/*`)          | ✅          |
-| 4 | `editor-ui/src/app/modules.manifest.ts`        | import + array entry                       | ✅          |
+| 4 | `editor-ui/src/app/modules.manifest.ts`        | import (from the `/<name>.module` subpath) + array entry | ✅ |
 | 5 | `OWNERS`                                       | one line for the new package               | ❌ do this  |
 
 Add the ownership line when you create the module. A package with no owner is the start of an
@@ -565,8 +587,8 @@ resolver:
 
 - **#1** is the Vite alias. It makes the dev server and the production bundle read your module
   from `src`. A person maintains this table by hand. It does not appear without that edit.
-- **#2** makes a bare import resolve outside Vite, for `vue-tsc` and for node.
-- **#3** makes `vue-tsc` resolve the same `src` that Vite resolves.
+- **#2** makes a bare import resolve outside Vite, for `vize check` and for node.
+- **#3** makes `vize check` resolve the same `src` that Vite resolves.
 
 **Note:** the list came from the file system in the past. It does not now. Commit `fae4c98` made
 that change on purpose, and gave a table that you read and edit. If you read an older description
@@ -614,10 +636,17 @@ disagree.
 
 The `typecheck` script of each module runs two programs:
 
-1. `vue-tsc --noEmit` checks `src` with `tsconfig.json`, which extends
-   `@n8n/typescript-config/tsconfig.frontend-module.json`.
+1. `vize check -c vize-check.config.mjs` checks `src` with `tsconfig.json`, which extends
+   `@n8n/typescript-config/tsconfig.frontend-module.json`. `vize-check.config.mjs` exports
+   `vizeCheckConfig()` from `@n8n/oxlint-config/vize-check`, which gives Vize the path of the
+   TypeScript 7 checker.
 2. `tsc --noEmit -p tsconfig.vite.json` checks `vite.config.ts`. `tsconfig.vite.json` extends
    `@n8n/typescript-config/tsconfig.frontend-module-vite.json`, which extends the first base.
+
+`vize check` reads some workspace packages, such as `n8n-workflow`, from their `dist`. If a
+dependency is not built, it reports `TS2307: Cannot find module '<package>'` in many files. If
+`@n8n/oxlint-config` is not built, it stops with `failed to parse vize-check.config.mjs`. Run
+`pnpm turbo typecheck --filter=@n8n/frontend-module-<name>`. Turbo builds the dependencies first.
 
 Learn these facts about the two base files first.
 
@@ -677,7 +706,7 @@ not add to it.
 
 The types of `vite.config.ts` load `@vitest/browser`. Its `toHaveTextContent` conflicts with the
 one from `@testing-library/jest-dom` that your tests use. The type checker keeps the declaration
-that it reads first, and `vize check` and `vue-tsc` read them in a different order. So
+that it reads first, so the result depends on the order in which it reads the files. So
 `tsconfig.json` does not include `vite.config.ts`. `tsconfig.vite.json` checks it instead, and the
 `typecheck` script runs both. Do not add `vite.config.ts` to the `include` of `tsconfig.json`.
 
@@ -723,6 +752,35 @@ Correct the Vue template findings by hand.
 
 The `eslint-disable` comments for `vue/*` rules work unchanged: Vize reads them.
 
+## Adding UI
+
+`vite.config.ts` calls the shared preset, `frontendModuleViteConfig()` from
+`@n8n/frontend-vite-config/module`. Only vitest reads this file, because the shell bundles a module
+from source. The preset holds three plugins. Thus a `.vue` file that renders a design-system
+component compiles in a test with no more setup:
+
+- `@vitejs/plugin-vue` compiles single-file components.
+- `unplugin-icons` gives the `~icons/lucide/*` virtual modules that `N8nIcon` uses.
+- `vite-svg-loader` gives the `custom/*.svg` icon components of design-system. Without this plugin,
+  an `.svg` import is a data-URI string. Vue then renders that string as a tag name, and jsdom
+  rejects it.
+
+Change these plugins in the preset, not in the `vite.config.ts` of one module.
+
+The CLI writes `src/__tests__/design-system-icons.test.ts`. This test renders one icon of each kind.
+If the preset loses a plugin, the test suite of the module fails. Keep this test while the module
+renders a design-system component.
+
+Put styles in a scoped `<style lang="scss">` block, and use the tokens of design-system.
+`stylelint.config.mjs` exports `frontendConfig` from `@n8n/stylelint-config/frontend`. editor-ui
+uses the same config.
+
+```sh
+pnpm turbo lint:styles --filter=@n8n/frontend-module-my-feature   # .scss, .sass and .vue files
+```
+
+Load each route component lazily. "Import-light descriptors" gives the reasons.
+
 ## Tests
 
 ```sh
@@ -732,8 +790,8 @@ pnpm --filter @n8n/frontend-module-my-feature test:dev     # watch
 
 Put each test next to its code (`my-feature.store.test.ts`). editor-ui uses the same convention.
 
-`vite.config.ts` already holds `@vitejs/plugin-vue` and the shared source aliases. A `.vue` file
-then compiles in a test with no more setup.
+The preset in `vite.config.ts` holds the Vue and icon plugins and the shared source aliases. A
+`.vue` file then compiles in a test with no more setup. "Adding UI" tells you more.
 
 `src/__tests__/setup.ts` imports the shared jsdom harness, `@n8n/vitest-config/setup/frontend`.
 That harness gives the observers, `matchMedia`, canvas, timers and the teardown guards. The file
