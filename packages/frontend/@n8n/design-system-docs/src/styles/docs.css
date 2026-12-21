@@ -166,37 +166,37 @@ main {
 		}
 
 		&:where(h1) {
-			font-size: 2em;
+			font-size: var(--font-size--2xl);
 			line-height: 1.3;
 		}
 
 		&:where(h2) {
 			margin-block-start: calc(var(--docs-flow) * 1.5);
-			font-size: 1.5em;
+			font-size: var(--font-size--xl);
 			line-height: 1.4;
 		}
 
 		&:where(h3) {
 			margin-block-start: calc(var(--docs-flow) * 1.25);
-			font-size: 1.25em;
+			font-size: var(--font-size--lg);
 			line-height: 1.45;
 		}
 
 		&:where(h4) {
 			margin-block-start: calc(var(--docs-flow) * 1);
-			font-size: 1em;
+			font-size: var(--font-size--md);
 			line-height: 1.5;
 		}
 
 		&:where(h5) {
 			margin-block-start: calc(var(--docs-flow) / 0.875);
-			font-size: 0.875em;
+			font-size: var(--font-size--sm);
 			line-height: 1.5;
 		}
 
 		&:where(h6) {
 			margin-block-start: calc(var(--docs-flow) / 0.8125);
-			font-size: 0.8125em;
+			font-size: var(--font-size--xs);
 			line-height: 1.5;
 		}
 
@@ -256,7 +256,7 @@ main {
 
 		&:where(:not(pre) > code) {
 			white-space: nowrap;
-			font-size: 0.85em;
+			font-size: var(--font-size--sm);
 			background-color: var(--background--hover);
 			padding: var(--spacing--4xs) var(--spacing--3xs);
 			border-radius: var(--radius--2xs);
@@ -264,7 +264,7 @@ main {
 		}
 
 		&:where(pre) {
-			font-size: 0.875em;
+			font-size: var(--font-size--sm);
 			line-height: 1.5;
 		}
 
