@@ -1292,15 +1292,17 @@ defineExpose({ open: openPicker });
 /*
  * Connecting a provider keeps the dialog at the height of its other steps: the step frame,
  * less the footer that only this step has (its padding, its buttons and its line). A form
- * too long for it scrolls here. The space around the form keeps the focus ring of a field
- * inside the frame.
+ * too long for it scrolls here. It goes down over the bottom padding of the body, so its
+ * scrollbar ends at the line of the footer. The space around the form keeps the focus ring
+ * of a field inside the frame.
  */
 .connectStep {
 	height: calc(
 		min(60dvh, calc(var(--height--5xl) * 5)) - var(--spacing--md) *
-			2 - var(--height--md) - var(--border-width)
+			2 - var(--height--md) - var(--border-width) + var(--agent-modal-body--padding-block-end)
 	);
 	margin-inline: calc(-1 * var(--spacing--4xs));
+	margin-block-end: calc(-1 * var(--agent-modal-body--padding-block-end));
 }
 
 .connectScroll {
