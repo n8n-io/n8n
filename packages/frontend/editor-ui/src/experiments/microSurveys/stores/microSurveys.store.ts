@@ -70,11 +70,15 @@ function isErrorMessageVisible(): boolean {
 
 type MicroSurveyHistory = MicroSurveysState & { shown: Record<string, number> };
 
+type SignedInUser = NonNullable<ReturnType<typeof useUsersStore>['currentUser']>;
+
 /** Keeps the most recent entries, so the list stays inside the server limit. */
 function keepNewest(entries: Record<string, number>, max: number): Record<string, number> {
-	const all = Object.entries(entries);
-	if (all.length <= max) return entries;
-	return Object.fromEntries(all.sort(([, a], [, b]) => b - a).slice(0, max));
+	return Object.fromEntries(
+		Object.entries(entries)
+			.sort(([, a], [, b]) => b - a)
+			.slice(0, max),
+	);
 }
 
 /**
@@ -91,12 +95,9 @@ function fitServerLimits(history: MicroSurveyHistory): MicroSurveyHistory {
 		...(history.lastShownBy && {
 			lastShownBy: keepNewest(history.lastShownBy, MICRO_SURVEY_MAX_SENDERS),
 		}),
-		...(optedOutBy &&
-			Object.keys(optedOutBy).length > MICRO_SURVEY_MAX_SENDERS && {
-				optedOutBy: Object.fromEntries(
-					Object.entries(optedOutBy).slice(0, MICRO_SURVEY_MAX_SENDERS),
-				),
-			}),
+		...(optedOutBy && {
+			optedOutBy: Object.fromEntries(Object.entries(optedOutBy).slice(0, MICRO_SURVEY_MAX_SENDERS)),
+		}),
 	};
 }
 
@@ -108,7 +109,7 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 	const uiStore = useUIStore();
 
 	const activeSurvey = ref<MicroSurvey | null>(null);
-	const activeTrigger = ref<MicroSurveyTrigger | null>(null);
+	// Stryker disable next-line StringLiteral: show() sets the stage before anything reads it.
 	const stage = ref<MicroSurveyStage>('step');
 	/** Index of the current step in `activeSurvey.steps`. */
 	const stepIndex = ref(0);
@@ -141,11 +142,9 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 	});
 
 	function context() {
+		// pickSurvey only picks surveys whose trigger is the one that happened.
 		const survey = activeSurvey.value;
-		const surveyTrigger = activeTrigger.value;
-		return survey && surveyTrigger
-			? { surveyId: survey.id, trigger: surveyTrigger, sender: survey.sender }
-			: null;
+		return survey ? { surveyId: survey.id, trigger: survey.trigger, sender: survey.sender } : null;
 	}
 
 	function telemetryStage(): MicroSurveyTelemetryStage | null {
@@ -155,10 +154,7 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 	/** Most recent score before the current step, for the answer events. */
 	function lastScore(): number | undefined {
 		const scored = Object.entries(answers.value)
-			.filter(
-				(entry): entry is [string, number] =>
-					typeof entry[1] === 'number' && Number(entry[0]) <= stepIndex.value,
-			)
+			.filter((entry): entry is [string, number] => typeof entry[1] === 'number')
 			.sort(([a], [b]) => Number(b) - Number(a));
 		return scored[0]?.[1];
 	}
@@ -192,9 +188,7 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 				if (usersStore.currentUserId !== user.id) return;
 				await usersStore.updateUserSettings({ microSurveys: history });
 			})
-			.catch((error: unknown) => {
-				if (import.meta.env.DEV) console.warn('[micro surveys] Could not save history', error);
-			});
+			.catch(warnSaveFailed);
 	}
 
 	/**
@@ -207,23 +201,20 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 	}
 
 	/** Account at least 30 days old, and at least one successful workflow (activated). */
-	function isExperiencedUser(): boolean {
-		const user = usersStore.currentUser;
-		if (!user?.createdAt || user.settings?.userActivated !== true) return false;
+	function isExperiencedUser(user: SignedInUser): boolean {
+		if (!user.createdAt || user.settings?.userActivated !== true) return false;
 		return Date.now() - Date.parse(user.createdAt) >= MICRO_SURVEY_EXPERIENCED_ACCOUNT_AGE_MS;
 	}
 
 	/** Days since the account was created, or null when it is unknown. */
-	function accountAgeDays(): number | null {
-		const createdAt = usersStore.currentUser?.createdAt;
-		if (!createdAt) return null;
-		return (Date.now() - Date.parse(createdAt)) / TIME.DAY;
+	function accountAgeDays(user: SignedInUser): number | null {
+		if (!user.createdAt) return null;
+		return (Date.now() - Date.parse(user.createdAt)) / TIME.DAY;
 	}
 
 	/** The audience filters a survey sets: role, hosting, plan, account and version. */
-	function matchesAudience(survey: MicroSurvey): boolean {
-		const user = usersStore.currentUser;
-		if (survey.roles && !survey.roles.some((role) => user?.role === `global:${role}`)) {
+	function matchesAudience(survey: MicroSurvey, user: SignedInUser): boolean {
+		if (survey.roles && !survey.roles.some((role) => user.role === `global:${role}`)) {
 			return false;
 		}
 		if (survey.hosting) {
@@ -235,29 +226,31 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 			if (!survey.plans.some((name) => name.toLowerCase() === plan)) return false;
 		}
 		if (survey.minAccountAgeDays !== undefined || survey.maxAccountAgeDays !== undefined) {
-			const age = accountAgeDays();
+			const age = accountAgeDays(user);
 			if (age === null) return false;
-			if (survey.minAccountAgeDays !== undefined && age < survey.minAccountAgeDays) return false;
-			if (survey.maxAccountAgeDays !== undefined && age > survey.maxAccountAgeDays) return false;
+			if (age < (survey.minAccountAgeDays ?? 0) || age > (survey.maxAccountAgeDays ?? Infinity)) {
+				return false;
+			}
 		}
 		if (survey.activated !== undefined) {
-			const activated = user?.settings?.userActivated === true;
+			const activated = user.settings?.userActivated === true;
 			if (activated !== survey.activated) return false;
 		}
 		if (survey.minVersion && !isVersionAtLeast(rootStore.versionCli, survey.minVersion)) {
 			return false;
 		}
-		if (survey.samplePercent !== undefined && survey.samplePercent < 100) {
-			const userKey = `${rootStore.instanceId}#${usersStore.currentUserId ?? ''}`;
-			if (sampleBucket(userKey, survey.id) >= survey.samplePercent) return false;
-		}
+		// The bucket is from 0 to 99, so a survey without a share reaches everyone.
+		const userKey = `${rootStore.instanceId}#${user.id}`;
+		if (sampleBucket(userKey, survey.id) >= (survey.samplePercent ?? 100)) return false;
 		return true;
 	}
 
 	function isNpsSurveyOpen(): boolean {
+		// Stryker disable next-line OptionalChaining: guards a modal that is not registered yet.
 		return uiStore.modalsById[NPS_SURVEY_MODAL_KEY]?.open === true;
 	}
 
+	// Stryker disable StringLiteral: the reason text only feeds the development log.
 	/** Returns the survey to show, or the reason why no survey applies. */
 	function pickSurvey(
 		trigger: MicroSurveyTrigger,
@@ -266,7 +259,9 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		if (!posthog.isFeatureEnabled(MICRO_SURVEYS_FLAG)) return `flag "${MICRO_SURVEYS_FLAG}" is off`;
 		if (!settingsStore.isTelemetryEnabled) return 'telemetry is disabled';
 		if (settingsStore.isCanvasOnly) return 'canvas-only mode';
-		if (!usersStore.currentUserId) return 'no signed-in user';
+		const user = usersStore.currentUser;
+		if (!user) return 'no signed-in user';
+		// Stryker disable next-line ConditionalExpression: show() checks again before it shows.
 		if (isErrorMessageVisible()) return 'an error message is on screen';
 
 		const config = parseMicroSurveysConfig(posthog.getFeatureFlagPayload(MICRO_SURVEYS_FLAG));
@@ -279,14 +274,14 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		const forTrigger = config.surveys.filter(
 			(survey) => survey.trigger === trigger && matchesTriggerProperties(survey, properties),
 		);
+		// Stryker disable next-line ConditionalExpression: only the log reason differs; nothing is eligible.
 		if (forTrigger.length === 0) return `the flag payload has no valid survey for "${trigger}"`;
 
 		// Each sender has its own cooldown: a research survey never delays a CS message,
 		// and a CS message never delays a research survey.
 		const cooldownMs = config.cooldownDays * TIME.DAY;
 		const isCoolingDown = (sender: string) => {
-			const lastShownAt = history.lastShownBy?.[sender];
-			return lastShownAt !== undefined && Date.now() - lastShownAt < cooldownMs;
+			return Date.now() - (history.lastShownBy?.[sender] ?? 0) < cooldownMs;
 		};
 
 		const eligible = forTrigger.filter((survey) => {
@@ -304,14 +299,15 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 				// see, so a survey reaches them only when it says so.
 				(!isSalesLedPlan(settingsStore.planName) || survey.includeEnterprise) &&
 				// Test mode skips this rule, so a new local account can still demo a survey.
-				(!survey.experiencedUsersOnly || testMode || isExperiencedUser()) &&
-				(testMode || matchesAudience(survey)) &&
+				(!survey.experiencedUsersOnly || testMode || isExperiencedUser(user)) &&
+				(testMode || matchesAudience(survey, user)) &&
 				history.optedOutBy?.[survey.sender] === undefined &&
 				!isCoolingDown(survey.sender) &&
 				isWithinDates(survey) &&
 				(!survey.audienceFlag || posthog.isFeatureEnabled(survey.audienceFlag))
 			);
 		});
+		// Stryker disable next-line ConditionalExpression,BlockStatement: only the log reason differs; find() returns nothing.
 		if (eligible.length === 0) {
 			return `no survey for "${trigger}" fits this user (test instances, Enterprise, experienced users, role, hosting, plan, account age, activation, version, sample, sender opt-out, sender cooldown of ${config.cooldownDays} days, dates or audience flag)`;
 		}
@@ -321,27 +317,36 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 			`every survey for "${trigger}" was already shown to this user`
 		);
 	}
+	// Stryker restore StringLiteral
 
 	// Local development only: say why a survey did not show, so testing is not guesswork.
+	// Stryker disable all: development log only.
 	function logSkip(reason: string) {
 		if (import.meta.env.DEV) console.info(`[micro surveys] Not shown: ${reason}`);
 	}
 
+	function warnSaveFailed(error: unknown) {
+		if (import.meta.env.DEV) console.warn('[micro surveys] Could not save history', error);
+	}
+	// Stryker restore all
+
 	function clearPending() {
-		if (pendingTimer) clearTimeout(pendingTimer);
+		clearTimeout(pendingTimer);
 		pendingTimer = undefined;
 		stopModalWatch?.();
 		stopModalWatch = undefined;
 	}
 
-	function show(survey: MicroSurvey, trigger: MicroSurveyTrigger) {
+	function show(survey: MicroSurvey) {
 		// Never stack a micro survey on top of the NPS survey.
 		if (isNpsSurveyOpen()) {
+			// Stryker disable next-line StringLiteral,CallExpression: development log only.
 			logSkip('the NPS survey is open');
 			return;
 		}
 		// An error can appear during the delay, so check again right before showing.
 		if (isErrorMessageVisible()) {
+			// Stryker disable next-line StringLiteral,CallExpression: development log only.
 			logSkip('an error message is on screen');
 			return;
 		}
@@ -361,16 +366,16 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 
 		// The first question shows straight away: a closed prompt gets far fewer answers.
 		activeSurvey.value = survey;
-		activeTrigger.value = trigger;
 		stage.value = 'step';
 		stepIndex.value = 0;
 		stepsSeen = 1;
 		answers.value = {};
-		trackMicroSurveyShown({ surveyId: survey.id, trigger, sender: survey.sender });
+		trackMicroSurveyShown({ surveyId: survey.id, trigger: survey.trigger, sender: survey.sender });
 
 		closeTimer = setTimeout(() => {
 			const ctx = context();
 			const ignoredStage = telemetryStage();
+			// Stryker disable next-line ConditionalExpression,LogicalOperator: the timer only runs while a step is open.
 			if (ctx && ignoredStage) {
 				trackMicroSurveyDismissed(ctx, ignoredStage, stepIndex.value + 1, 'timed_out');
 			}
@@ -378,9 +383,9 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		}, MICRO_SURVEY_IGNORED_MS);
 	}
 
-	function showWhenModalsClose(survey: MicroSurvey, trigger: MicroSurveyTrigger) {
+	function showWhenModalsClose(survey: MicroSurvey) {
 		if (!uiStore.isAnyModalOpen) {
-			show(survey, trigger);
+			show(survey);
 			return;
 		}
 
@@ -388,10 +393,15 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		stopModalWatch = watch(
 			() => uiStore.isAnyModalOpen,
 			(open) => {
+				// Stryker disable next-line ConditionalExpression: the watch starts with a dialog open, so it only fires on close.
 				if (open) return;
 				clearPending();
-				if (Date.now() <= giveUpAt) show(survey, trigger);
-				else logSkip('a dialog stayed open for more than 60 seconds');
+				if (Date.now() > giveUpAt) {
+					// Stryker disable next-line StringLiteral,CallExpression: development log only.
+					logSkip('a dialog stayed open for more than 60 seconds');
+					return;
+				}
+				show(survey);
 			},
 		);
 	}
@@ -402,41 +412,43 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 	 */
 	function trigger(name: MicroSurveyTrigger, properties?: Record<string, unknown>) {
 		if (activeSurvey.value || pendingTimer || stopModalWatch) {
+			// Stryker disable next-line StringLiteral,CallExpression: development log only.
 			logSkip('another micro survey is open or waiting');
 			return;
 		}
 
 		const survey = pickSurvey(name, properties);
 		if (typeof survey === 'string') {
+			// Stryker disable next-line CallExpression: development log only.
 			logSkip(survey);
 			return;
 		}
 
 		pendingTimer = setTimeout(() => {
 			pendingTimer = undefined;
-			showWhenModalsClose(survey, name);
+			showWhenModalsClose(survey);
 		}, survey.delayMs);
 	}
 
 	function close() {
-		if (closeTimer) clearTimeout(closeTimer);
+		clearTimeout(closeTimer);
 		closeTimer = undefined;
 		activeSurvey.value = null;
-		activeTrigger.value = null;
+		// Stryker disable next-line StringLiteral: show() sets the stage again.
 		stage.value = 'step';
 		stepIndex.value = 0;
 		answers.value = {};
 	}
 
 	function finish(nextStage: 'thanks' | 'opted_out') {
-		if (closeTimer) clearTimeout(closeTimer);
+		clearTimeout(closeTimer);
 		stage.value = nextStage;
 		closeTimer = setTimeout(close, MICRO_SURVEY_THANKS_MS);
 	}
 
 	/** The user touched the card, so it no longer closes by itself. */
 	function interact() {
-		if (stage.value !== 'step' || !closeTimer) return;
+		if (stage.value !== 'step') return;
 		clearTimeout(closeTimer);
 		closeTimer = undefined;
 	}
@@ -444,12 +456,14 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 	/** Moves to the next step this user should see, or ends the survey. */
 	function advance() {
 		const survey = activeSurvey.value;
+		// Stryker disable next-line ConditionalExpression: every caller checks for an open survey first.
 		if (!survey) return;
 		interact();
 		const next = nextVisibleIndex(survey, stepIndex.value);
 		if (next === null) {
 			// The user went through every step that applied to them.
 			const ctx = context();
+			// Stryker disable next-line ConditionalExpression: a survey is open here, so ctx is set.
 			if (ctx) trackMicroSurveyCompleted(ctx, stepsSeen);
 			finish('thanks');
 			return;
@@ -479,6 +493,7 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 		const step = currentStep.value;
 		if (!ctx || step?.type !== 'choice') return;
 
+		// Stryker disable next-line ArrayDeclaration: a made-up extra option is never a real pick.
 		const allowed = [...step.options, ...(step.other ? [MICRO_SURVEY_OTHER_CHOICE] : [])];
 		const choices = [...new Set(picked)];
 		if (choices.length === 0 || choices.some((choice) => !allowed.includes(choice))) return;
@@ -566,9 +581,12 @@ export const useMicroSurveysStore = defineStore(STORES.EXPERIMENT_MICRO_SURVEYS,
 	// after that event. Only checks events that some survey in the payload uses.
 	onTelemetryTrack((eventName, properties) => {
 		if (eventName.includes('micro survey')) return;
+		// These two checks only skip work: trigger() finds no survey for these events either.
+		// Stryker disable next-line ConditionalExpression: a shortcut, see above.
 		if (!posthog.isFeatureEnabled(MICRO_SURVEYS_FLAG)) return;
 
 		const config = parseMicroSurveysConfig(posthog.getFeatureFlagPayload(MICRO_SURVEYS_FLAG));
+		// Stryker disable next-line ConditionalExpression,MethodExpression: a shortcut, see above.
 		if (!config.surveys.some((survey) => survey.trigger === eventName)) return;
 
 		trigger(eventName, properties);

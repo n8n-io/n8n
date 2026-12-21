@@ -7,7 +7,9 @@ import { useSettingsStore } from '@n8n/stores/settings.store';
 import { sampleBucket } from '@/experiments/microSurveys/microSurveys.config';
 import {
 	MICRO_SURVEY_IGNORED_MS,
+	MICRO_SURVEY_MODAL_WAIT_MS,
 	MICRO_SURVEY_THANKS_MS,
+	triggerMicroSurvey,
 	useMicroSurveysStore,
 } from '@/experiments/microSurveys/stores/microSurveys.store';
 
@@ -71,7 +73,7 @@ vi.mock('@/app/stores/ui.store', () => ({
 vi.mock('@n8n/stores/users.store', () => ({
 	useUsersStore: vi.fn(() => ({
 		get currentUserId() {
-			return usersState.currentUser.id;
+			return usersState.currentUser?.id;
 		},
 		get currentUser() {
 			return usersState.currentUser;
@@ -152,13 +154,21 @@ describe('useMicroSurveysStore', () => {
 	});
 
 	it('shows the first question straight away, after the delay', () => {
+		expect(store.currentStep).toBeNull();
 		store.trigger('workflow_published');
 		expect(store.activeSurvey).toBeNull();
+		expect(store.isVisible).toBe(false);
 
 		vi.advanceTimersByTime(1000);
+		expect(store.isVisible).toBe(true);
 		expect(store.stage).toBe('step');
 		expect(store.currentStep?.type).toBe('scale');
 		expect(trackedEventNames()).toEqual([EVENTS.USER_SHOWN_MICRO_SURVEY.name]);
+		expect(lastTrackedOf(EVENTS.USER_SHOWN_MICRO_SURVEY)).toEqual({
+			survey_id: 'publish-ease-1',
+			trigger: 'workflow_published',
+			sender: 'research',
+		});
 	});
 
 	it('closes a card the user ignores for 60 seconds', () => {
@@ -665,6 +675,55 @@ describe('useMicroSurveysStore', () => {
 			usersState.currentUser.role = 'global:member';
 			expect(shows({ roles: ['owner'], testInstances: ['instance-1'] })).toBe(true);
 		});
+
+		it('treats any deployment other than cloud as self-hosted', () => {
+			useSettingsStore().settings.deployment = { type: 'default' } as never;
+			expect(shows({ hosting: 'cloud' })).toBe(false);
+			expect(shows({ hosting: 'self-hosted' })).toBe(true);
+		});
+
+		it('includes both ends of an account age range', () => {
+			// Each check moves the clock, so set the age right before it.
+			const ageIs = (ms: number) => {
+				usersState.currentUser.createdAt = new Date(Date.now() - ms).toISOString();
+			};
+			ageIs(7 * TIME.DAY);
+			expect(shows({ minAccountAgeDays: 7 })).toBe(true);
+			ageIs(7 * TIME.DAY);
+			expect(shows({ maxAccountAgeDays: 7 })).toBe(true);
+			ageIs(7 * TIME.DAY + 1);
+			expect(shows({ maxAccountAgeDays: 7 })).toBe(false);
+		});
+
+		it('treats a user without settings as not activated', () => {
+			usersState.currentUser.settings = null;
+			expect(shows({ activated: true })).toBe(false);
+			expect(shows({ activated: false })).toBe(true);
+		});
+	});
+
+	describe('experienced users', () => {
+		const old = () => new Date(Date.now() - 30 * TIME.DAY).toISOString();
+
+		beforeEach(() => {
+			posthogState.payload = { surveys: [{ ...survey, experiencedUsersOnly: true }] };
+		});
+
+		it('counts an activated account from exactly 30 days old', () => {
+			usersState.currentUser = {
+				id: 'user-1',
+				createdAt: old(),
+				settings: { userActivated: true },
+			};
+			openSurvey();
+			expect(store.activeSurvey?.id).toBe('publish-ease-1');
+		});
+
+		it('skips an old account that has no settings yet', () => {
+			usersState.currentUser = { id: 'user-1', createdAt: old(), settings: null };
+			openSurvey();
+			expect(store.activeSurvey).toBeNull();
+		});
 	});
 
 	describe('choice questions', () => {
@@ -753,6 +812,13 @@ describe('useMicroSurveysStore', () => {
 		it('says Next, not Send, while a later step can depend on the answer', () => {
 			openSurvey();
 			expect(store.isLastStep).toBe(false);
+		});
+
+		it('ignores a mix of real and made-up picks', () => {
+			openSurvey();
+			store.respondChoice(['An AI agent', 'Not an option']);
+			expect(lastTrackedOf(EVENTS.USER_ANSWERED_MICRO_SURVEY_CHOICE)).toBeUndefined();
+			expect(store.stepIndex).toBe(0);
 		});
 
 		it('lets the user skip a choice question that is not required', () => {
@@ -1037,6 +1103,7 @@ describe('useMicroSurveysStore', () => {
 			expect(store.activeSurvey?.id).toBe('publish-ease-1');
 			store.dismiss();
 		}
+		expect(usersState.currentUser.settings).toEqual({ microSurveys: { optedOutAt: 1 } });
 		expect(updateUserSettings).not.toHaveBeenCalled();
 	});
 
@@ -1064,5 +1131,278 @@ describe('useMicroSurveysStore', () => {
 		vi.advanceTimersByTime(1000);
 
 		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('does nothing in canvas-only mode', () => {
+		useSettingsStore().settings.canvasOnly = true;
+		openSurvey();
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('does nothing without a signed-in user', () => {
+		usersState.currentUser = null as never;
+		expect(() => openSurvey()).not.toThrow();
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('saves nothing when the user signed out while the survey was open', () => {
+		openSurvey();
+		usersState.currentUser = null as never;
+		expect(() => store.optOut()).not.toThrow();
+		expect(lastTrackedOf(EVENTS.USER_OPTED_OUT_OF_MICRO_SURVEYS)).toBeDefined();
+	});
+
+	it('does not show a test send to a user who opted out of its sender', () => {
+		usersState.currentUser.settings = { microSurveys: { optedOutBy: { research: 1 } } };
+		posthogState.payload = { surveys: [{ ...survey, testInstances: ['instance-1'] }] };
+		openSurvey();
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('keeps the newest 20 cooldowns and the first 20 opt-outs', async () => {
+		const senders = (prefix: string, count: number) =>
+			Object.fromEntries(
+				Array.from({ length: count }, (_, index) => [`${prefix}-${index}`, index + 1]),
+			);
+		usersState.currentUser.settings = {
+			microSurveys: { shown: {}, lastShownBy: senders('cool', 20), optedOutBy: senders('out', 21) },
+		};
+		openSurvey();
+
+		const saved = usersState.currentUser.settings?.microSurveys as Record<
+			string,
+			Record<string, number>
+		>;
+		expect(Object.keys(saved.lastShownBy)).toHaveLength(20);
+		expect(saved.lastShownBy.research).toBe(1_800_000_001_000);
+		expect(saved.lastShownBy).not.toHaveProperty('cool-0');
+		expect(Object.keys(saved.optedOutBy)).toHaveLength(20);
+		expect(saved.optedOutBy).toHaveProperty('out-0');
+		expect(saved.optedOutBy).not.toHaveProperty('out-20');
+	});
+
+	describe('actions that do not fit the moment', () => {
+		function tryEveryAnswer() {
+			store.respond(3);
+			store.respondChoice(['A report']);
+			store.submitText('Hi');
+			store.skipStep();
+			store.openBooking();
+		}
+
+		it('do nothing when no survey is open', () => {
+			expect(() => {
+				tryEveryAnswer();
+				store.optOut();
+				store.dismiss();
+				store.interact();
+			}).not.toThrow();
+			expect(track).not.toHaveBeenCalled();
+			expect(windowOpen).not.toHaveBeenCalled();
+			expect(usersState.currentUser.settings).toBeNull();
+			expect(store.isLastStep).toBe(false);
+		});
+
+		it('ignore answers for another type of step', () => {
+			openSurvey();
+			track.mockClear();
+			store.respondChoice(['A report']);
+			store.submitText('Hi');
+			store.skipStep();
+			store.openBooking();
+			expect(track).not.toHaveBeenCalled();
+			expect(windowOpen).not.toHaveBeenCalled();
+			expect(store.stepIndex).toBe(0);
+
+			store.respond(1);
+			expect(store.currentStep?.type).toBe('text');
+			track.mockClear();
+			store.respond(2);
+			store.respondChoice(['A report']);
+			store.openBooking();
+			expect(track).not.toHaveBeenCalled();
+			expect(store.currentStep?.type).toBe('text');
+		});
+
+		it('ignore answers once the thanks message shows, which closes by itself', () => {
+			openSurvey();
+			store.respond(5);
+			expect(store.stage).toBe('thanks');
+			track.mockClear();
+
+			tryEveryAnswer();
+			store.optOut();
+			store.interact();
+			expect(track).not.toHaveBeenCalled();
+			expect(store.currentStep).toBeNull();
+			expect(store.isLastStep).toBe(false);
+
+			vi.advanceTimersByTime(MICRO_SURVEY_THANKS_MS);
+			expect(store.activeSurvey).toBeNull();
+		});
+
+		it('no longer counts a finished survey as being on its last step', () => {
+			posthogState.payload = {
+				surveys: [{ ...survey, steps: [{ type: 'scale', question: 'Q?' }] }],
+			};
+			openSurvey();
+			expect(store.isLastStep).toBe(true);
+			store.respond(3);
+			expect(store.isLastStep).toBe(false);
+		});
+
+		it('closing the thanks message sends no dismiss event', () => {
+			openSurvey();
+			store.respond(5);
+			store.dismiss();
+			expect(store.activeSurvey).toBeNull();
+			expect(lastTrackedOf(EVENTS.USER_DISMISSED_MICRO_SURVEY)).toBeUndefined();
+		});
+	});
+
+	it.each([0, 6, 2.5])('ignores the score %s on a scale from 1 to 5', (score) => {
+		openSurvey();
+		track.mockClear();
+		store.respond(score);
+		expect(track).not.toHaveBeenCalled();
+		expect(store.stepIndex).toBe(0);
+	});
+
+	it.each([1, 5])('takes the end score %s on a scale from 1 to 5', (score) => {
+		openSurvey();
+		store.respond(score);
+		expect(lastTrackedOf(EVENTS.USER_RESPONDED_MICRO_SURVEY)).toMatchObject({ score });
+	});
+
+	it('sends the latest score, never a choice, with later answers', () => {
+		posthogState.payload = {
+			surveys: [
+				{
+					...survey,
+					steps: [
+						{ type: 'scale', question: 'First?' },
+						{ type: 'scale', question: 'Second?' },
+						{ type: 'choice', question: 'Which?', options: ['A', 'B'] },
+						{ type: 'text', question: 'Why?' },
+					],
+				},
+			],
+		};
+		openSurvey();
+		store.respond(2);
+		store.respond(4);
+		store.respondChoice(['A']);
+		expect(lastTrackedOf(EVENTS.USER_ANSWERED_MICRO_SURVEY_CHOICE)).toMatchObject({ score: 4 });
+		store.submitText('Because');
+		expect(lastTrackedOf(EVENTS.USER_SENT_MICRO_SURVEY_FEEDBACK)).toMatchObject({ score: 4 });
+	});
+
+	it('stays open after an answer, until the user stops for 60 seconds', () => {
+		openSurvey();
+		store.respond(1);
+		vi.advanceTimersByTime(MICRO_SURVEY_IGNORED_MS);
+		expect(store.currentStep?.type).toBe('text');
+	});
+
+	describe('one survey at a time', () => {
+		const other = { ...survey, id: 'other-1', trigger: 'User opened nodes panel', sender: 'cs' };
+
+		beforeEach(() => {
+			posthogState.payload = { cooldownDays: 0, surveys: [survey, other] };
+		});
+
+		it('does not start a second survey while one waits or shows', () => {
+			store.trigger('workflow_published');
+			store.trigger('User opened nodes panel');
+			vi.advanceTimersByTime(1000);
+			expect(store.activeSurvey?.id).toBe('publish-ease-1');
+
+			store.trigger('User opened nodes panel');
+			vi.advanceTimersByTime(1000);
+			expect(store.activeSurvey?.id).toBe('publish-ease-1');
+		});
+
+		it.each(['optOut', 'dismiss'] as const)(
+			'never lets the timer of a closed survey close the next one (%s)',
+			(action) => {
+				openSurvey();
+				store[action]();
+				vi.advanceTimersByTime(MICRO_SURVEY_THANKS_MS);
+				store.trigger('User opened nodes panel');
+				vi.advanceTimersByTime(1000);
+				expect(store.activeSurvey?.id).toBe('other-1');
+
+				// Past the moment the first survey would have closed by itself.
+				vi.advanceTimersByTime(MICRO_SURVEY_IGNORED_MS - MICRO_SURVEY_THANKS_MS - 1000 + 1);
+				expect(store.activeSurvey?.id).toBe('other-1');
+			},
+		);
+
+		it('cancels a waiting survey on reset, and can show one again after', () => {
+			store.trigger('workflow_published');
+			store.reset();
+			vi.advanceTimersByTime(1000);
+			expect(store.activeSurvey).toBeNull();
+			expect(track).not.toHaveBeenCalled();
+
+			openSurvey();
+			expect(store.activeSurvey?.id).toBe('publish-ease-1');
+		});
+
+		it('shows when a dialog closes at the 60-second limit, then lets the next survey show', async () => {
+			reactiveUi.isAnyModalOpen = true;
+			store.trigger('workflow_published');
+			vi.advanceTimersByTime(1000 + MICRO_SURVEY_MODAL_WAIT_MS);
+			reactiveUi.isAnyModalOpen = false;
+			await nextTick();
+			expect(store.activeSurvey?.id).toBe('publish-ease-1');
+
+			store.dismiss();
+			store.trigger('User opened nodes panel');
+			vi.advanceTimersByTime(1000);
+			expect(store.activeSurvey?.id).toBe('other-1');
+		});
+
+		it('gives up when a dialog stays open past the 60-second limit', async () => {
+			reactiveUi.isAnyModalOpen = true;
+			store.trigger('workflow_published');
+			vi.advanceTimersByTime(1000 + MICRO_SURVEY_MODAL_WAIT_MS + 1);
+			reactiveUi.isAnyModalOpen = false;
+			await nextTick();
+			expect(store.activeSurvey).toBeNull();
+		});
+	});
+
+	it('shows an "n8n opened" survey only once per page load', async () => {
+		posthogState.payload = {
+			cooldownDays: 0,
+			surveys: [
+				{ ...survey, trigger: 'n8n_opened' },
+				{ ...survey, id: 'opened-2', trigger: 'n8n_opened' },
+			],
+		};
+		setActivePinia(createPinia());
+		useSettingsStore().settings.telemetry = { enabled: true };
+		useRootStore().setInstanceId('instance-1');
+		store = useMicroSurveysStore();
+		await vi.waitFor(() => {
+			vi.advanceTimersByTime(1000);
+			expect(store.activeSurvey?.id).toBe('publish-ease-1');
+		});
+		store.dismiss();
+
+		// The flag reloads, for example after the user signs in again.
+		reactivePosthog.variant = false;
+		await nextTick();
+		reactivePosthog.variant = true;
+		await nextTick();
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey).toBeNull();
+	});
+
+	it('shows a survey through the entry point for product code', () => {
+		triggerMicroSurvey('workflow_published');
+		vi.advanceTimersByTime(1000);
+		expect(store.activeSurvey?.id).toBe('publish-ease-1');
 	});
 });
