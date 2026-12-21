@@ -1,18 +1,11 @@
 import type { Schema } from 'jsonschema';
 
-type PaginationBase = { limit: number };
-
-export type PaginationOffsetDecoded = PaginationBase & { offset: number };
-
-export type PaginationCursorDecoded = PaginationBase & { lastId: string };
-
-export type OffsetPagination = PaginationBase & {
-	offset: number;
-	numberOfTotalRecords: number;
-	cursorState?: Record<string, string>;
-};
-
-export type CursorPagination = PaginationBase & { lastId: string; numberOfNextRecords: number };
+export type {
+	CursorPagination,
+	OffsetPagination,
+	PaginationCursorDecoded,
+	PaginationOffsetDecoded,
+} from '@n8n/backend-services';
 
 interface IRequired {
 	required?: string[];
