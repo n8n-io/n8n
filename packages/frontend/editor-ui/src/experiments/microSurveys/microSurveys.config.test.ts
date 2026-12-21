@@ -141,6 +141,7 @@ describe('parseMicroSurveysConfig', () => {
 					activated: true,
 					minVersion: '2.4.0',
 					samplePercent: 25,
+					maxShown: 500,
 				},
 			],
 		}).surveys;
@@ -149,6 +150,7 @@ describe('parseMicroSurveysConfig', () => {
 			roles: ['owner', 'admin'],
 			hosting: 'cloud',
 			samplePercent: 25,
+			maxShown: 500,
 		});
 	});
 
@@ -163,6 +165,7 @@ describe('parseMicroSurveysConfig', () => {
 				{ ...validSurvey, id: 'age', minAccountAgeDays: 30, maxAccountAgeDays: 7 },
 				{ ...validSurvey, id: 'version', minVersion: 'latest' },
 				{ ...validSurvey, id: 'sample', samplePercent: 0 },
+				{ ...validSurvey, id: 'cap', maxShown: 0 },
 			]),
 		).toEqual([]);
 	});

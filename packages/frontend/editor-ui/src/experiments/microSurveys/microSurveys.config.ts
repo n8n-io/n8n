@@ -241,6 +241,11 @@ const surveySchema = z
 		 * always gets the same answer for a survey, so nobody moves in and out.
 		 */
 		samplePercent: z.number().int().min(1).max(100).optional(),
+		/**
+		 * The survey builder takes the survey down after this many people saw it.
+		 * n8n does not count. It only accepts the setting.
+		 */
+		maxShown: z.number().int().min(1).max(1_000_000).optional(),
 		/** Enterprise, Embed and OEM customers are skipped unless the survey includes them. */
 		includeEnterprise: z.boolean().default(false),
 		/**
