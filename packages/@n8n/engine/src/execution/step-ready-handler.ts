@@ -27,6 +27,7 @@ import {
 	isLiveExecutionStatus,
 	isSettledStatus,
 	hasResumeCondition,
+	isRetryWaitDeclaration,
 	type ActionOutcome,
 	type ActionsDeclaration,
 	type Continuation,
@@ -420,7 +421,9 @@ export class StepReadyHandler {
 		execution: ExecutionRecord,
 	): Promise<Dispatch> {
 		const { resumeCause } = step;
-		if (resumeCause?.kind === 'deadline' || resumeCause?.kind === 'request') {
+		// The deadline of a retry wait is the next run, so the node runs again.
+		const isRetry = isRetryWaitDeclaration(step.waitDeclaration);
+		if (!isRetry && (resumeCause?.kind === 'deadline' || resumeCause?.kind === 'request')) {
 			return { kind: 'replay', cause: resumeCause };
 		}
 		if (node.type === 'batch') {
@@ -830,6 +833,14 @@ class InvalidWaitDeclarationError extends UnexpectedError {}
  * step as failed, which a wait nothing can end would never do on its own.
  */
 function validateWaitDeclaration(stepId: string, wait: ExecutorWaitDeclaration): void {
+	// The retry wait is the engine's own. An executor that declares one would
+	// have its node run again at the deadline instead of emitting its outputs.
+	if ('retry' in wait && wait.retry !== undefined) {
+		throw new InvalidWaitDeclarationError(
+			`step ${stepId} declares a retry wait, which only the engine may declare`,
+		);
+	}
+
 	if (!hasResumeCondition(wait)) {
 		throw new InvalidWaitDeclarationError(
 			`step ${stepId} declares a wait that can never resume: it names neither a deadline nor a resume binding`,

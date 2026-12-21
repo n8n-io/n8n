@@ -16,6 +16,7 @@ import {
 import { generateId } from '../../database/generate-id';
 import type { IStepExecutor, StepExecutionRequest, StepExecutionResult } from '../../dependencies';
 import type { WorkflowGraph } from '../../graph';
+import type { RetryDecision } from '../retry-decision';
 import {
 	LifecycleEventPublisherFactory,
 	noopLifecycleEventPublisher,
@@ -108,6 +109,7 @@ describe('step execution (integration)', () => {
 			resolveOn = 'finish',
 			finishCount = 1,
 			lifecycleEventSubscription = { kind: 'all' },
+			decideRetry,
 		}: {
 			/** `null` leaves the subscription out of the start request. */
 			lifecycleEventSubscription?: LifecycleEventSubscription | null;
@@ -126,6 +128,7 @@ describe('step execution (integration)', () => {
 			resolveOn?: 'finish' | 'suspend';
 			/** How many executions must finish first: a sub-execution finishes before its parent. */
 			finishCount?: number;
+			decideRetry?: RetryDecision;
 		} = {},
 	) {
 		let done!: () => void;
@@ -139,6 +142,7 @@ describe('step execution (integration)', () => {
 			identityVerifier: new SharedSecretIdentityVerifier(secret),
 			responseSender: noopExecutionResponseSender,
 			waitSweepIntervalMs,
+			decideRetry,
 			workQueueFactory: createInMemoryWorkQueueFactory(),
 			concurrency,
 			// The spies below sit on the wrappers, so a handler that bypasses them never resolves the run.
@@ -1770,5 +1774,60 @@ describe('step execution (integration)', () => {
 		expect(step.status).toBe('waiting');
 		const rounds = dataSource.getRepository(WorkflowStepRound);
 		expect(await rounds.count({ where: { stepId: step.id } })).toBe(1);
+	});
+
+	describe('retries', () => {
+		/** Runs again after 50 ms, up to `attempts` runs in total. */
+		const retryUpTo =
+			(attempts: number): RetryDecision =>
+			(_node, step) =>
+				step.attempt < attempts ? new Date(Date.now() + 50).toISOString() : undefined;
+
+		it('runs a failed step again, and completes the execution', async () => {
+			let runs = 0;
+			const executor: IStepExecutor = {
+				execute: async () => {
+					await Promise.resolve();
+					if (++runs === 1) throw new Error('service unavailable');
+					return { outputs: [[{ json: { ok: true } }]] };
+				},
+			};
+
+			const { execution, steps, events } = await runWorkflow(executor, [{}], {
+				decideRetry: retryUpTo(3),
+				waitSweepIntervalMs: 10,
+			});
+			const step = steps.find(({ nodeId }) => nodeId === 'node-a');
+
+			expect(runs).toBe(2);
+			// No failure is announced for the run that runs again.
+			expect(events.map(({ type }) => type)).not.toContain('step:failed');
+			expect(events.map(({ type }) => type)).toContain('execution:completed');
+			expect(execution.status).toBe('completed');
+			expect(step).toMatchObject({ status: 'completed', attempt: 2, error: null });
+			expect(step?.outputs).toEqual([[{ json: { ok: true } }]]);
+		});
+
+		it('fails the execution with the error of the last run', async () => {
+			let runs = 0;
+			const executor: IStepExecutor = {
+				execute: async () => {
+					await Promise.resolve();
+					throw new Error(`run ${++runs} failed`);
+				},
+			};
+
+			const { execution, steps, events } = await runWorkflow(executor, [{}], {
+				decideRetry: retryUpTo(2),
+				waitSweepIntervalMs: 10,
+			});
+			const step = steps.find(({ nodeId }) => nodeId === 'node-a');
+
+			expect(runs).toBe(2);
+			expect(events.filter(({ type }) => type === 'step:failed')).toHaveLength(1);
+			expect(execution.status).toBe('failed');
+			expect(step).toMatchObject({ status: 'failed', attempt: 2 });
+			expect(step?.error).toMatchObject({ message: 'run 2 failed' });
+		});
 	});
 });

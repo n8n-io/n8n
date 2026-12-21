@@ -3023,3 +3023,64 @@ describe('StepReadyHandler over loop iterations', () => {
 		expect(executor.execute).not.toHaveBeenCalled();
 	});
 });
+
+describe('StepReadyHandler retries', () => {
+	it('runs the node again, on fresh inputs, when the deadline of a retry wait dispatches the step', async () => {
+		const stepStore = makeStepStore(
+			{
+				waitDeclaration: { resumeAt: '2020-01-01T00:00:00.000Z', retry: true },
+				resumeCause: { kind: 'deadline' },
+				attempt: 2,
+			},
+			{
+				loadGraphStepsByKeys: vi.fn().mockResolvedValue({
+					[at('trigger')]: stepRow('trigger', 'completed', [{ fresh: true }]),
+				}),
+			},
+		);
+		const queue = makeQueue();
+		const executor = makeExecutor();
+		const handler = makeHandler(makeExecutionStore(), stepStore, queue, {
+			v1StepExecutor: executor,
+		});
+
+		await handler.handle(event);
+
+		expect(executor.execute).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ inputs: [{ fresh: true }] }),
+		);
+		expect(stepStore.completeStep).toHaveBeenCalledWith(
+			'step-a',
+			2,
+			[[{ json: { ok: true } }]],
+			null,
+		);
+		expect(queue.publish).toHaveBeenCalledWith({
+			type: 'step:settled',
+			executionId: 'exec-1',
+			stepId: 'step-a',
+		});
+	});
+
+	it('fails the step when the executor itself declares a retry wait', async () => {
+		const stepStore = makeStepStore();
+		const handler = makeHandler(makeExecutionStore(), stepStore, makeQueue(), {
+			v1StepExecutor: makeExecutor({
+				wait: { resumeAt: '2099-01-01T00:00:00.000Z', retry: true },
+			}),
+		});
+
+		await handler.handle(event);
+
+		expect(stepStore.suspendStep).not.toHaveBeenCalled();
+		// The engine's own error, so the step never runs again.
+		expect(stepStore.failStep).toHaveBeenCalledWith(
+			'step-a',
+			1,
+			expect.objectContaining({
+				message: expect.stringContaining('retry wait') as string,
+				origin: 'engine',
+			}),
+		);
+	});
+});

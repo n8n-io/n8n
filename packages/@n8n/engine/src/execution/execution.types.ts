@@ -374,12 +374,13 @@ export type SubExecutionOutcome =
 
 /**
  * What ended a step's wait, recorded on the row when it resumed. A deadline
- * carries nothing: the declaration already holds the outputs to emit. A request
- * carries the outputs the node's resume path produced where the request
- * arrived, and the engine emits them unread. Neither runs node code. A
- * sub-execution resume does, see `SubExecutionResumeCause`. A round resume does
- * too: every action of `round` settled, and the node runs again with the
- * continuation.
+ * carries nothing: the declaration already holds the outputs to emit, or, for
+ * a retry wait, says to run the node again. A request carries the outputs the
+ * node's resume path produced where the request arrived, and the engine emits
+ * them unread. A request and the deadline of an executor's wait run no node
+ * code. The deadline of a retry wait does. A sub-execution resume does too,
+ * see `SubExecutionResumeCause`, and so does a round resume: every action of
+ * `round` settled, and the node runs again with the continuation.
  */
 export type ResumeCause =
 	| { kind: 'deadline' }
