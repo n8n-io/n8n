@@ -697,6 +697,18 @@ describe('execute-workflow MCP tool', () => {
 				return (workflowRunner.run as Mock).mock.calls[0][0] as IWorkflowExecutionDataProcess;
 			};
 
+			/** The real dispatcher, to ask engine v2 what it refuses. Only its dependencies are mocks. */
+			const realDispatcher = () =>
+				new EngineV2Dispatcher(
+					mock<EngineDataPlaneProxyService>({ isAvailable: () => true }),
+					mock(),
+					mock(),
+					mock(),
+					mock<EngineV2ManualRunPlanner>({ applies: () => false }),
+					mock(),
+					mock(),
+				);
+
 			test('names the trigger of a manual run and sets no start node', async () => {
 				const runCall = await startRun(node('Webhook', WEBHOOK_NODE_TYPE), 'manual', {
 					webhookData: { method: 'POST', body: { a: 1 } },
@@ -735,7 +747,10 @@ describe('execute-workflow MCP tool', () => {
 				});
 			});
 
-			test('starts at the "When Executed by Another Workflow" trigger', async () => {
+			// Engine v2 refuses a trigger that takes credentials from the request, and it counts
+			// the "When Executed by Another Workflow" trigger as one. When this test fails,
+			// `execute_workflow` can run that trigger on engine v2: remove this test.
+			test('engine v2 still refuses the "When Executed by Another Workflow" trigger', async () => {
 				const trigger = {
 					...node('Sub', EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE),
 					typeVersion: 1.1,
@@ -750,7 +765,9 @@ describe('execute-workflow MCP tool', () => {
 
 				expect(runCall.executionMode).toBe('trigger');
 				expect(runCall.startNodes).toBeUndefined();
-				expect(runCall.executionData?.executionData?.nodeExecutionStack[0].node.name).toBe('Sub');
+				await expect(realDispatcher().start(runCall)).rejects.toThrow(
+					'Engine v2 cannot run the "Sub" trigger yet, because it takes credentials from the request',
+				);
 			});
 
 			test('keeps the start node for a mode that engine v2 does not run', async () => {
@@ -773,17 +790,7 @@ describe('execute-workflow MCP tool', () => {
 				});
 				expect(v1Run.startNodes).toEqual([{ name: 'Webhook', sourceData: null }]);
 
-				const dispatcher = new EngineV2Dispatcher(
-					mock<EngineDataPlaneProxyService>({ isAvailable: () => true }),
-					mock(),
-					mock(),
-					mock(),
-					mock<EngineV2ManualRunPlanner>({ applies: () => false }),
-					mock(),
-					mock(),
-				);
-
-				await expect(dispatcher.start(v1Run)).rejects.toThrow(
+				await expect(realDispatcher().start(v1Run)).rejects.toThrow(
 					'Engine v2 cannot start a run at a pinned node yet',
 				);
 			});
