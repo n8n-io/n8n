@@ -95,6 +95,12 @@ const mcpExposeAllOffer = {
 	},
 };
 
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
+const mcpTrial = {
+	isActive: () => useMcpTrialStore().shouldShowEntryPoints,
+};
+// EOF Experiment cleanup
+
 // The flag payload holds the form address, so the form can change without a release.
 const APPS_FEEDBACK_FORM_URL_REMOTE_CONFIG_KEY = 'config_apps_feedback_form_url';
 
@@ -296,9 +302,7 @@ export const registerShellCapabilities = () => {
 	capabilityRegistry.provide(capabilities.mcpDiscoverySettings, mcpDiscoverySettings);
 	// EOF Experiment cleanup
 	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
-	capabilityRegistry.provide(capabilities.mcpTrial, {
-		isActive: () => useMcpTrialStore().shouldShowEntryPoints,
-	});
+	capabilityRegistry.provide(capabilities.mcpTrial, mcpTrial);
 	// EOF Experiment cleanup
 	capabilityRegistry.provide(capabilities.mcpPreferencesEntryPoints, mcpPreferencesEntryPoints);
 };
