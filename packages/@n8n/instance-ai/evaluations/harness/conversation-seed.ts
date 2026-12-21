@@ -207,7 +207,7 @@ export const ConversationSeedSchema = z.object({
 	knowledgeCollections: z
 		.array(instanceAiEvalSeedKnowledgeCollectionSchema)
 		.max(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT)
-		.prefault([]),
+		.optional(),
 	/** Team projects created before the live turn, so a project-scope case has a
 	 *  second project the user can SEE but must not be able to write to. Unlike
 	 *  every other artifact here these are instance-level, not thread-scoped, so
