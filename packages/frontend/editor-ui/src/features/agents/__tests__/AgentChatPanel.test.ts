@@ -47,7 +47,7 @@ type PanelVm = { sendMessageFromOutside: (message: string, files?: File[]) => vo
 type FocusVm = { focusOpenInteraction: () => void; isAwaitingUserApproval: boolean };
 const isMacOsMock = ref(false);
 vi.mock('@/app/stores/posthog.store', () => ({
-	usePostHog: () => ({ isFeatureEnabled: () => false }),
+	usePostHog: () => ({ isFeatureEnabled: () => false, isVariantEnabled: () => false }),
 }));
 
 vi.mock('@n8n/composables/useDeviceSupport', () => ({
@@ -355,9 +355,9 @@ vi.mock('../components/AgentChatMessageList.vue', async () => {
 	return {
 		default: {
 			name: 'AgentChatMessageList',
-			// Renders the message-actions slot once, as the real list does for a finished reply.
+			// Renders the message-actions and after-reply slots once, as the real list does for a finished reply.
 			template:
-				'<div data-testid="message-list-stub" :data-extension-keys="extensionKeys"><slot name="message-actions" :message="{ id: \'reply-1\' }" execution-id="exec-1" /><slot name="reply-end" /><slot name="status" /></div>',
+				'<div data-testid="message-list-stub" :data-extension-keys="extensionKeys"><slot name="message-actions" :message="{ id: \'reply-1\' }" execution-id="exec-1" /><slot name="after-reply" group-id="reply-1" :tool-calls="[]" :complete="true" /><slot name="reply-end" /><slot name="status" /></div>',
 			props: [
 				'messages',
 				'messagingState',
@@ -443,6 +443,7 @@ vi.mock('../composables/useAgentTelemetry', () => ({
 		trackSubmittedMessage: trackSubmittedMessageMock,
 		trackSentMessageToN8nChatAgent: trackSentMessageToN8nChatAgentMock,
 		trackClickedNewTestChat: vi.fn(),
+		trackStartedNewTestRun: vi.fn(),
 	}),
 }));
 
@@ -634,6 +635,105 @@ describe('AgentChatPanel', () => {
 			vi.unstubAllGlobals();
 		}
 	});
+
+	it('tells the after-reply slot of a complete reply that a later reply streams', async () => {
+		messagesMock.value = [
+			{ id: 'user-1', role: 'user', content: 'Post the update', status: 'success' },
+			{ id: 'reply-1', role: 'assistant', content: 'Posted', status: 'success' },
+		];
+		const wrapper = mountPanel({}, undefined, {
+			'after-reply': (slotProps) =>
+				h('div', {
+					'data-testid': 'after-reply',
+					'data-group-id': String(slotProps.groupId),
+					'data-streaming': String(slotProps.streaming),
+				}),
+		});
+		await flushPromises();
+		const slot = () => wrapper.get('[data-testid="after-reply"]');
+		expect(slot().attributes('data-group-id')).toBe('reply-1');
+		expect(slot().attributes('data-streaming')).toBe('false');
+
+		isStreamingMock.value = true;
+		await nextTick();
+		expect(slot().attributes('data-streaming')).toBe('true');
+
+		isStreamingMock.value = false;
+		await nextTick();
+		expect(slot().attributes('data-streaming')).toBe('false');
+	});
+
+	it.each(['dock', 'standalone test chat page'] as const)(
+		'tells the after-reply slot of a complete reply that a send waits to start, in the %s',
+		async (host) => {
+			messagesMock.value = [
+				{ id: 'user-1', role: 'user', content: 'Post the update', status: 'success' },
+				{ id: 'reply-1', role: 'assistant', content: 'Posted', status: 'success' },
+			];
+			// The host holds the send while it saves the agent. Then the request goes to the server.
+			const save = createDeferredPromise<void>();
+			sendMessageMock.mockImplementation(async () => {
+				isSubmittingMock.value = true;
+				return await new Promise(() => {});
+			});
+			const props = {
+				initialized: true,
+				projectId: 'p1',
+				agentId: 'a1',
+				agent: null,
+				localConfig: defaultAgentConfig,
+				connectedTriggers: [],
+				effectiveSessionId: 'session-1',
+				beforeSend: async () => await save.promise,
+			};
+			const slots = {
+				'after-reply': (slotProps: Record<string, unknown>) =>
+					h('div', {
+						'data-testid': 'after-reply',
+						'data-streaming': String(slotProps.streaming),
+					}),
+			};
+			const router = createRouter({
+				history: createMemoryHistory(),
+				routes: [{ path: '/', component: { template: '<div />' } }],
+			});
+			const wrapper =
+				host === 'dock'
+					? mount(AgentTestDock, {
+							global: { plugins: [i18nInstance] },
+							props: {
+								...props,
+								isOpen: true,
+								sessionTitle: 'Session',
+								sessionOptions: [],
+								hasSession: true,
+							},
+							slots,
+						})
+					: mount(AgentTestChatPage, { global: { plugins: [router, i18nInstance] }, props, slots });
+			await flushPromises();
+			const slot = () => wrapper.get('[data-testid="after-reply"]');
+			expect(slot().attributes('data-streaming')).toBe('false');
+
+			const composer = wrapper.getComponent({ name: 'ChatInputBase' });
+			composer.vm.$emit('update:modelValue', 'Post it again');
+			await nextTick();
+			composer.vm.$emit('submit');
+			await flushPromises();
+			expect(sendMessageMock).not.toHaveBeenCalled();
+			expect(slot().attributes('data-streaming')).toBe('true');
+
+			save.resolve();
+			await flushPromises();
+			expect(sendMessageMock).toHaveBeenCalledOnce();
+			expect(slot().attributes('data-streaming')).toBe('true');
+
+			isSubmittingMock.value = false;
+			await nextTick();
+			expect(slot().attributes('data-streaming')).toBe('false');
+			wrapper.unmount();
+		},
+	);
 
 	describe('resend after an error', () => {
 		const failedMessages = (attachments?: ChatMessage['attachments']): ChatMessage[] => [
@@ -6076,6 +6176,22 @@ describe('AgentTestDock stream lifecycle', () => {
 		} finally {
 			wrapper.unmount();
 		}
+	});
+
+	it('keeps draft text but removes references to discarded images on a session switch', async () => {
+		const wrapper = mountPreviewDock();
+		const composer = wrapper.getComponent({ name: 'ChatInputBase' });
+		composer.vm.$emit('files-selected', [new File(['shot'], 'shot.png', { type: 'image/png' })]);
+		composer.vm.$emit('update:modelValue', 'Check [Image 1] and explain [Image 2]');
+		await nextTick();
+		expect(wrapper.find('.n8n-attachment').exists()).toBe(true);
+
+		await wrapper.get('[data-testid="agent-preview-new-chat-btn"]').trigger('click');
+		await flushPromises();
+
+		expect(wrapper.find('.n8n-attachment').exists()).toBe(false);
+		expect(wrapper.get('textarea').element.value).toBe('Check and explain [Image 2]');
+		wrapper.unmount();
 	});
 
 	it('detaches an in-flight stream when the preview starts a new session', async () => {

@@ -133,6 +133,7 @@ describe('AgentModelComparisonController', () => {
 				skipped: [{ goldCaseId: 'g3', threadId: 't3', caseTitle: 'Case 3', reason: 'No goal.' }],
 				totalRuns: 12,
 				estimatedCostUsd: 1.5,
+				safeTestingEnabled: true,
 			});
 
 			const result = await controller.estimateModelComparison(

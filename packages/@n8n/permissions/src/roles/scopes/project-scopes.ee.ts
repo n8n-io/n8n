@@ -104,6 +104,9 @@ export const REGULAR_PROJECT_ADMIN_SCOPES: Scope[] = [
 	'projectSkill:create',
 	'projectSkill:update',
 	'projectSkill:delete',
+	'promotions:promote',
+	'promotions:apply',
+	'promotions:readReviews',
 ];
 
 export const PERSONAL_PROJECT_OWNER_SCOPES: Scope[] = [
@@ -172,6 +175,11 @@ export const PERSONAL_PROJECT_OWNER_SCOPES: Scope[] = [
 	'dataTable:writeRow',
 	'dataTable:readColumn',
 	'dataTable:writeColumn',
+	'projectVariable:list',
+	'projectVariable:read',
+	'projectVariable:create',
+	'projectVariable:update',
+	'projectVariable:delete',
 	'projectAiPreference:list',
 	'projectAiPreference:read',
 	'projectAiPreference:create',
@@ -262,6 +270,9 @@ export const PROJECT_EDITOR_SCOPES: Scope[] = [
 	'projectSkill:create',
 	'projectSkill:update',
 	'projectSkill:delete',
+	'promotions:promote',
+	'promotions:apply',
+	'promotions:readReviews',
 ];
 
 export const PROJECT_VIEWER_SCOPES: Scope[] = [

@@ -1,6 +1,5 @@
 import { EventService, EventRelay } from '@n8n/backend-services';
 import { UserRepository } from '@n8n/db';
-import { Redactable } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { InstanceSettings } from 'n8n-core';
 import type { JsonValue, RelatedAgentRun, WorkflowExecuteMode } from 'n8n-workflow';
@@ -14,6 +13,7 @@ import type { EventNamesAuditType } from '@/eventbus/event-message-classes';
 import { EventMessageGeneric } from '@/eventbus/event-message-classes/event-message-generic';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import type { RelayEventMap, UserLike, WorkflowActionSource } from '@/events/maps/relay.event-map';
+import { Redactable } from '@/events/relays/redactable';
 import type {
 	PolicyAttachment,
 	PolicyRule,
@@ -137,6 +137,7 @@ export class LogStreamingEventRelay extends EventRelay {
 			'workflow-unarchived': (event) => this.workflowUnarchived(event),
 			'agent-archived': (event) => this.agentArchived(event),
 			'mcp-server-published': (event) => this.mcpServerPublished(event),
+			'mcp-server-unpublished': (event) => this.mcpServerUnpublished(event),
 			'agent-unarchived': (event) => this.agentUnarchived(event),
 			'agent-service-account-created': (event) => this.agentServiceAccountCreated(event),
 			'agent-service-account-deleted': (event) => this.agentServiceAccountDeleted(event),
@@ -280,6 +281,8 @@ export class LogStreamingEventRelay extends EventRelay {
 			'trusted-source-created': (event) => this.trustedSourceCreated(event),
 			'trusted-source-updated': (event) => this.trustedSourceUpdated(event),
 			'trusted-source-deleted': (event) => this.trustedSourceDeleted(event),
+			'trusted-source-service-account-provisioned': (event) =>
+				this.trustedSourceServiceAccountProvisioned(event),
 			'sso-trusted-source-changed': (event) => this.ssoTrustedSourceChanged(event),
 			'scim-settings-updated': (event) => this.scimSettingsUpdated(event),
 			'scim-deprovisioning-policy-updated': (event) => this.scimDeprovisioningPolicyUpdated(event),
@@ -467,6 +470,19 @@ export class LogStreamingEventRelay extends EventRelay {
 		});
 	}
 
+	private mcpServerUnpublished({
+		userId,
+		serverId,
+		projectId,
+		versionNumber,
+		source,
+	}: RelayEventMap['mcp-server-unpublished']) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.mcp-server.unpublished',
+			payload: { userId, serverId, projectId, versionNumber, source },
+		});
+	}
+
 	@Redactable()
 	private agentArchived({
 		user,
@@ -629,6 +645,8 @@ export class LogStreamingEventRelay extends EventRelay {
 		deactivatedVersionId,
 		source,
 		loginId,
+		reason,
+		projectId,
 		loginSourceId,
 	}: RelayEventMap['workflow-deactivated']) {
 		void this.eventBus.sendAuditEvent({
@@ -640,6 +658,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				deactivatedVersionId,
 				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
+				...(reason !== undefined && { reason, projectId }),
 				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
@@ -1962,9 +1981,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				// Telemetry-only signal. The audit trail for redaction enforcement
 				// is emitted separately via 'redaction-enforcement-updated'.
 				break;
-			case 'promotions_who_can_promote':
 			case 'promotions_who_can_approve':
-			case 'promotions_who_can_apply':
 			case 'promotions_reviews_enabled':
 			case 'promotions_require_approval':
 			case 'promotions_project_environments':
@@ -2361,6 +2378,16 @@ export class LogStreamingEventRelay extends EventRelay {
 	// #endregion
 
 	// #region Trusted sources
+
+	private trustedSourceServiceAccountProvisioned(
+		event: RelayEventMap['trusted-source-service-account-provisioned'],
+	) {
+		void this.eventBus.sendAuditEvent({
+			eventName: 'n8n.audit.service-account.provisioned',
+			// No person created the account, so name the system as the actor.
+			payload: { userId: null, ...event },
+		});
+	}
 
 	@Redactable()
 	private trustedSourceCreated({

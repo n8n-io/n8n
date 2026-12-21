@@ -1,4 +1,5 @@
-import type { PolicyViolation } from '@n8n/api-types';
+import type { FolderTransferPreview, PolicyViolation } from '@n8n/api-types';
+import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue';
 
@@ -19,7 +20,8 @@ export type TransferPreviewTarget =
 export type TransferPreview = {
 	restricted: PolicyViolation[];
 	unpublishReasons: PolicyViolation[];
-	workflowsToUnpublish: Array<{ id: string; name: string }>;
+	reviewRequired?: true;
+	workflowsToUnpublish: FolderTransferPreview['workflowsToUnpublish'];
 	checkFailed: boolean;
 };
 
@@ -56,13 +58,17 @@ export function useTransferPreview(
 	destinationProjectId: MaybeRefOrGetter<string | null | undefined>,
 ) {
 	const policiesStore = useTypeAvailabilityPoliciesStore();
+	const settingsStore = useSettingsStore();
 	const preview = shallowRef<TransferPreview | null>(null);
 	let latestRequest = 0;
 
 	const request = computed(() => {
 		const currentTarget = toValue(target);
 		const destination = toValue(destinationProjectId);
-		if (!policiesStore.isEnabled || !currentTarget || !destination) return null;
+		if (!currentTarget || !destination) return null;
+		const reviewsApply =
+			currentTarget.resourceType !== 'credential' && settingsStore.isWorkflowReviewsEnabled;
+		if (!policiesStore.isEnabled && !reviewsApply) return null;
 
 		return {
 			target: currentTarget,

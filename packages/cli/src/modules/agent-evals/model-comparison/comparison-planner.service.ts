@@ -11,8 +11,8 @@ import { AgentConfigService } from '@/modules/agents/agent-config.service';
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
 import { toAgentSessionDetail } from '@/modules/agents/agent-session-read';
 import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
+import { SafeTestingFlagGate } from '@/modules/agents/simulation/safe-testing-flag-gate';
 import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
-import { guardMode } from '@/modules/mcp-guard/services';
 
 import {
 	MAX_MODELS,
@@ -53,6 +53,11 @@ export interface ComparisonPlan {
 	skipped: SkippedCase[];
 	totalRuns: number;
 	estimatedCostUsd: number | null;
+	/**
+	 * The safe testing flag of the user, read one time when the plan is made. Every replay runs with
+	 * this value, so a later change of the flag cannot turn the MCP guard off.
+	 */
+	safeTestingEnabled: boolean;
 }
 
 type GoalOutcome = { goal: string } | { reason: string };
@@ -83,6 +88,7 @@ export class ModelComparisonPlanner {
 		private readonly globalConfig: GlobalConfig,
 		private readonly readableSessions: ReadableSessions,
 		private readonly budget: ComparisonBudget,
+		private readonly safeTestingFlagGate: SafeTestingFlagGate,
 	) {}
 
 	async plan(
@@ -92,10 +98,12 @@ export class ModelComparisonPlanner {
 		input: StartModelComparisonDto,
 		options: { resolveGoals: boolean; onlyCandidates?: boolean },
 	): Promise<ComparisonPlan> {
-		// A replay must never write to a real service, and the guard is what stops it.
-		if (guardMode() !== 'plan') {
+		// A replay must never write to a real service. The MCP guard stops it, and the safe testing
+		// flag of the user turns the guard on in the replays.
+		const safeTestingEnabled = await this.safeTestingFlagGate.isEnabled(user);
+		if (!safeTestingEnabled) {
 			throw new BadRequestError(
-				'Model comparisons need the MCP guard. Turn it on (MCP_GUARD_HYDRATION=plan) and restart the instance.',
+				'Model comparisons need safe testing, which keeps replays away from real services. Safe testing is not on for you.',
 			);
 		}
 		if (this.globalConfig.executions.mode === 'queue') {
@@ -184,6 +192,7 @@ export class ModelComparisonPlanner {
 			skipped,
 			totalRuns: cases.length * runsPerCase,
 			estimatedCostUsd,
+			safeTestingEnabled,
 		};
 	}
 

@@ -81,6 +81,7 @@ import AgentChatEmptyState from './AgentChatEmptyState.vue';
 import AgentNewTestRunButton from './AgentNewTestRunButton.vue';
 import AgentTestRunToolsNotice from './AgentTestRunToolsNotice.vue';
 import type {
+	ApprovalCardResume,
 	ChatMessage,
 	ChatMessageAttachment,
 	ToolCall,
@@ -182,7 +183,7 @@ const props = withDefaults(
 		 */
 		clientContext?: (message: { text: string }) => Record<string, unknown> | undefined;
 		/**
-		 * Turns on inline tokens in the composer, such as @-mentions. A token stays
+		 * Enables @-mentions in addition to inline images. A token stays
 		 * in the message text as `[@label](n8n-resource://…)`, and the sent message
 		 * shows it in place.
 		 */
@@ -349,8 +350,17 @@ defineSlots<{
 	 * `executionId` is the agent execution of the turn, when it is known.
 	 */
 	'message-actions'?: (props: { message: ChatMessage; executionId?: string }) => unknown;
-	/** Content rendered directly below an assistant reply that executed tool calls. */
-	'after-reply'?: (props: { groupId: string; toolCalls: ToolCall[]; complete: boolean }) => unknown;
+	/**
+	 * Content rendered directly below an assistant reply that executed tool calls.
+	 * `streaming` is true while a reply of this chat streams or a send waits to start,
+	 * also below a complete reply.
+	 */
+	'after-reply'?: (props: {
+		groupId: string;
+		toolCalls: ToolCall[];
+		complete: boolean;
+		streaming: boolean;
+	}) => unknown;
 	/** Content below the composer. */
 	'input-footer'?: () => unknown;
 	/** The `references` of a user message, for example mentioned workflows. */
@@ -806,7 +816,7 @@ const pendingBackgroundResponses = ref(new Set<string>());
 
 async function respondToBackgroundApproval(
 	approval: AgentBuilderOpenSuspension,
-	resumeData: { approved: boolean },
+	resumeData: ApprovalCardResume,
 ) {
 	if (pendingBackgroundResponses.value.has(approval.toolCallId)) return;
 	pendingBackgroundResponses.value.add(approval.toolCallId);
@@ -896,7 +906,12 @@ const attachedFiles = ref<File[]>([]);
 /** Files and chip ids whose card plays its removal. */
 const removingAttachments = ref(new Set<File | string>());
 
-const { previewUrl } = useAttachmentPreviews(() => attachedFiles.value);
+const { previewUrl, inlineImages } = useAttachmentPreviews(() => attachedFiles.value);
+const composerTokens = computed(() => ({
+	imagesOnly: !props.inlineTokens,
+	...props.inlineTokens,
+	images: inlineImages,
+}));
 const draftFileKeys = new WeakMap<File, number>();
 let nextDraftFileKey = 0;
 
@@ -1051,6 +1066,12 @@ const acceptedMimeTypes = computed(() => {
 });
 
 function handleFilesSelected(files: File[]) {
+	const previousCount = inlineImages().length;
+	stageFiles(files);
+	getTokenEditor()?.insertImages(inlineImages().length - previousCount);
+}
+
+function stageFiles(files: File[]) {
 	for (const file of files) {
 		if (attachedFiles.value.length >= MAX_AGENT_CHAT_ATTACHMENTS_PER_MESSAGE) {
 			toast.showMessage({
@@ -1223,6 +1244,8 @@ const hasBudgetStop = computed(() =>
 const canIncreaseBudget = computed(() => props.increaseBudget !== undefined);
 const budgetIncreasePending = ref(false);
 const isRetrying = ref(false);
+// A send starts a turn before the stream opens: while the host saves, and while the request is in flight.
+const isReplyStarting = computed(() => isPreparingToSend.value || isSubmitting.value);
 const isSubmissionBlocked = computed(
 	() =>
 		removingAttachments.value.size > 0 ||
@@ -1730,6 +1753,7 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 					agentId: props.agentId,
 					status: props.agentStatus,
 					agentConfig: fingerprint,
+					chatMode: props.chatMode,
 				});
 			}
 			queueExpanded.value = false;
@@ -1821,7 +1845,7 @@ function sendMessageFromOutside(
 	// Staged as the composer's own attachments, with the same count and size checks
 	// as a picked file: `onSubmit` reads `attachedFiles`, so they ride along with
 	// every retry `submitQueuedExternalMessage` makes while blocked.
-	if (files?.length) handleFilesSelected(files);
+	if (files?.length) stageFiles(files);
 	handoffPreview = previewFirstMessage(message, attachedFiles.value);
 	// A previewed message already shows as a bubble; `submitQueuedExternalMessage` fills
 	// the composer itself right before it submits.
@@ -1911,15 +1935,12 @@ function openFilePicker() {
 	chatInput.value?.openFilePicker();
 }
 
-/**
- * Returns the element of the composer that takes the text while it is mounted:
- * the textarea, or the rich editor with `inlineTokens`. For example to anchor a picker.
- */
+/** Returns the mounted editor element, for example to anchor a picker. */
 function getInputElement(): HTMLElement | undefined {
 	return chatInput.value?.getEditorElement();
 }
 
-/** The token commands of the composer, while `inlineTokens` is set. */
+/** The token commands of the mounted composer. */
 function getTokenEditor() {
 	return chatInput.value?.getTokenEditor();
 }
@@ -2023,6 +2044,7 @@ async function onNewTestRun() {
 		props.projectId === target.projectId &&
 		props.agentId === target.agentId &&
 		props.continueSessionId === target.sessionId;
+	const hadMessages = messages.value.length > 0;
 	try {
 		// A simulated world belongs to a chat session, so a chat without one has no world.
 		if (target.sessionId) {
@@ -2035,9 +2057,10 @@ async function onNewTestRun() {
 			if (!isCurrentTarget()) return;
 			emit('new-test-run');
 		} else {
-			await clearHistory();
-			if (!isCurrentTarget()) return;
+			// A failed clear shows its own error and starts no new test run.
+			if (!(await clearHistory()) || !isCurrentTarget()) return;
 		}
+		agentTelemetry.trackStartedNewTestRun({ agentId: target.agentId, hadMessages });
 		void refreshTestRunTools();
 	} catch (error) {
 		if (isCurrentTarget()) toast.showError(error, locale.baseText('agents.testRun.reset.error'));
@@ -2064,6 +2087,7 @@ defineExpose({
 	messages: readonly(messages),
 	/** The chips staged with `addComposerAttachment`, until the message that sends them is accepted. */
 	composerAttachments: readonly(composerAttachments),
+	draftImageCount: computed(() => inlineImages().length),
 	isStreaming: computed(() => isStreaming.value),
 	/**
 	 * A live stream delivers the events of the run. `isStreaming` is also true for a run
@@ -2284,7 +2308,7 @@ onBeforeUnmount(() => {
 						"
 						:composer-height="composerHeight"
 						:max-length="maxLength"
-						:tokens="inlineTokens"
+						:tokens="composerTokens"
 						:is-streaming="false"
 						:show-stop-button="showStop"
 						show-voice
@@ -2504,6 +2528,7 @@ onBeforeUnmount(() => {
 			<AgentChatMessageList
 				v-else
 				:messages="displayedMessages"
+				:images-only="composerTokens.imagesOnly"
 				:preparing-summary="preparingSummary"
 				:summary-missing="summaryMissing"
 				:messaging-state="displayedMessagingState"
@@ -2537,7 +2562,11 @@ onBeforeUnmount(() => {
 					<slot name="message-actions" v-bind="actionProps" />
 				</template>
 				<template v-if="$slots['after-reply']" #after-reply="replyProps">
-					<slot name="after-reply" v-bind="replyProps" />
+					<slot
+						name="after-reply"
+						v-bind="replyProps"
+						:streaming="isReplyStarting || isStreaming"
+					/>
 				</template>
 				<template
 					v-if="$slots['user-message-references']"

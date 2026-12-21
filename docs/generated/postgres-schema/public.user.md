@@ -4,6 +4,7 @@
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
+| analyticsUserId | uuid |  | true |  |  | Analytics user id (lowercase UUIDv7) that PostHog and the cloud dashboard share. NULL until the application writes it on first use. |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 | disabled | boolean | false | false |  |  |  |
 | email | varchar(255) |  | true |  |  |  |
@@ -43,6 +44,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_user_analytics_user_id | CREATE UNIQUE INDEX "IDX_user_analytics_user_id" ON public."user" USING btree ("analyticsUserId") WHERE ("analyticsUserId" IS NOT NULL) |
 | PK_ea8f538c94b6e352418254ed6474a81f | CREATE UNIQUE INDEX "PK_ea8f538c94b6e352418254ed6474a81f" ON public."user" USING btree (id) |
 | UQ_e12875dfb3b1d92d7d7c5377e2 | CREATE UNIQUE INDEX "UQ_e12875dfb3b1d92d7d7c5377e2" ON public."user" USING btree (email) |
 | user_role_idx | CREATE INDEX user_role_idx ON public."user" USING btree ("roleSlug") |
@@ -127,6 +129,7 @@ erDiagram
 "public.user" }o--|| "public.role" : "FOREIGN KEY (#quot;roleSlug#quot;) REFERENCES role(slug)"
 
 "public.user" {
+  uuid analyticsUserId
   timestamp_3__with_time_zone createdAt
   boolean disabled
   varchar_255_ email

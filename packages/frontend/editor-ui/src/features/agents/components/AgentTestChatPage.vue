@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AgentChatMode, AgentConfigValidationIssue } from '@n8n/api-types';
+import { withoutImageMarkers } from '@n8n/utils/chat-tokens';
 import { computed, inject, ref, useTemplateRef, watch } from 'vue';
 
 import { deriveAgentStatus } from '@/features/agents/composables/agentTelemetry.utils';
@@ -78,6 +79,15 @@ const emit = defineEmits<{
 
 const inputDraft = ref('');
 const chatPanel = useTemplateRef<InstanceType<typeof AgentChatPanel>>('chatPanel');
+
+// The text survives a panel remount, but the files belong to the old panel.
+watch(
+	() => props.initialized && props.effectiveSessionId,
+	() => {
+		const count = chatPanel.value?.draftImageCount;
+		if (count) inputDraft.value = withoutImageMarkers(inputDraft.value, count);
+	},
+);
 
 const canShowTestScenarios = computed(
 	() => props.showTestScenarios && canGenerateTestScenarios(props.localConfig),

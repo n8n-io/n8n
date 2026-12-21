@@ -4,7 +4,12 @@ import { LOWEST_SHUTDOWN_PRIORITY, OnShutdown } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import { OperationalError } from '@n8n/errors';
 
-import type { AgentSimulationGym, AgentSimulationGymTenant } from './agent-simulation-gym';
+import type {
+	AgentSimulationGym,
+	AgentSimulationGymTenant,
+	GymCredentialFields,
+	GymMcpServer,
+} from './agent-simulation-gym';
 import { InProcessGymTenantAdapter } from './in-process-gym-tenant';
 
 /**
@@ -13,6 +18,7 @@ import { InProcessGymTenantAdapter } from './in-process-gym-tenant';
  */
 interface ProviderIndex {
 	byNodeType: Map<string, string>;
+	byCredentialType: Map<string, GymCredentialFields>;
 	byHost: Map<string, string[]>;
 	byHostSuffix: Array<{ suffix: string; vendor: string }>;
 	/**
@@ -21,6 +27,8 @@ interface ProviderIndex {
 	 */
 	sharedHostDefaults: Set<string>;
 	providerOf: Map<string, string>;
+	/** The MCP servers on each host, in the order of the providers. */
+	mcpServersByHost: Map<string, GymMcpServer[]>;
 	/** The IDs of all built-in providers. */
 	providerIds: Set<string>;
 }
@@ -43,6 +51,10 @@ export class TsAiGym implements AgentSimulationGym {
 
 	constructor(private readonly logger: Logger) {
 		this.logger = this.logger.scoped('agents');
+	}
+
+	async ready(): Promise<void> {
+		await this.load();
 	}
 
 	async vendorForNodeType(nodeType: string, providers?: string[]): Promise<string | undefined> {
@@ -73,10 +85,40 @@ export class TsAiGym implements AgentSimulationGym {
 		return candidates.find((vendor) => index.sharedHostDefaults.has(vendor));
 	}
 
+	async credentialFields(
+		credentialType: string,
+		providers?: string[],
+	): Promise<GymCredentialFields | undefined> {
+		const { index } = await this.load();
+		const fields = index.byCredentialType.get(credentialType);
+		return fields && inScope(index, fields.vendor, this.scopeOf(index, providers))
+			? fields
+			: undefined;
+	}
+
+	async mcpServerForHost(host: string, providers?: string[]): Promise<GymMcpServer | undefined> {
+		const { index } = await this.load();
+		const scope = this.scopeOf(index, providers);
+		const servers = (index.mcpServersByHost.get(normalizeHost(host)) ?? []).filter((server) =>
+			inScope(index, server.vendor, scope),
+		);
+		// The request names no server URL, so the Gym cannot choose between two servers on a host.
+		return servers.length === 1 ? servers[0] : undefined;
+	}
+
 	async openTenant(id: string): Promise<AgentSimulationGymTenant> {
 		const { gym } = await this.load();
 		// This Gym has no management routes on the vendor hosts: a tenant answers them with 404.
-		return new InProcessGymTenantAdapter(await gym.createTenant({ id }), () => false);
+		return new InProcessGymTenantAdapter(await gym.createTenant({ id }), () => false, this.logger);
+	}
+
+	async importTenant(id: string, exported: unknown): Promise<AgentSimulationGymTenant> {
+		const { gym } = await this.load();
+		return new InProcessGymTenantAdapter(
+			await gym.importTenant(exported, { id }),
+			() => false,
+			this.logger,
+		);
 	}
 
 	/** Runs after the test chats closed their tenants. */
@@ -161,16 +203,31 @@ function candidatesFor(index: ProviderIndex, name: string): string[] {
 function indexProviders(manifest: GymManifest): ProviderIndex {
 	const index: ProviderIndex = {
 		byNodeType: new Map(),
+		byCredentialType: new Map(),
 		byHost: new Map(),
 		byHostSuffix: [],
 		sharedHostDefaults: new Set(),
 		providerOf: new Map(),
+		mcpServersByHost: new Map(),
 		providerIds: new Set(),
 	};
 	for (const provider of manifest.providers) {
 		index.providerIds.add(provider.id);
 		for (const [nodeType, service] of Object.entries(provider.n8n.nodeTypes)) {
 			index.byNodeType.set(nodeType, service);
+		}
+		for (const [credentialType, declared] of Object.entries(provider.n8n.credentialTypes)) {
+			index.byCredentialType.set(credentialType, {
+				vendor: declared.service,
+				...(declared.signingSecretField ? { signingSecretField: declared.signingSecretField } : {}),
+				...(declared.urlFields ? { urlFields: { ...declared.urlFields } } : {}),
+			});
+		}
+		// The Gym checks that each URL is on a host of its service.
+		for (const [url, vendor] of Object.entries(provider.n8n.mcpServers ?? {})) {
+			const host = normalizeHost(new URL(url).host);
+			const servers = index.mcpServersByHost.get(host) ?? [];
+			index.mcpServersByHost.set(host, [...servers, { vendor, url }]);
 		}
 		for (const service of provider.services) {
 			index.providerOf.set(service.slug, provider.id);

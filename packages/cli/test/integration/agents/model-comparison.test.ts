@@ -1,4 +1,9 @@
-import type { AgentJsonConfig } from '@n8n/api-types';
+import {
+	AGENT_SAFE_TESTING_FLAG,
+	AGENT_SAFE_TESTING_TEST_VARIANT,
+	type AgentJsonConfig,
+} from '@n8n/api-types';
+import { PostHogClient } from '@n8n/backend-services';
 import { createTeamProject, testModules } from '@n8n/backend-test-utils';
 import { ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
@@ -21,6 +26,7 @@ import { ModelComparisonRunRepository } from '@/modules/agent-evals/repositories
 import { ModelComparisonRepository } from '@/modules/agent-evals/repositories/model-comparison.repository';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 import { AgentExecutionService } from '@/modules/agents/agent-execution.service';
+import { AgentRuntimeReconstructionService } from '@/modules/agents/agent-runtime-reconstruction.service';
 import { AgentExecutionRepository } from '@/modules/agents/repositories/agent-execution.repository';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
@@ -107,12 +113,16 @@ describe('model comparison on the real agent runtime', () => {
 		modelRequests.length = 0;
 		streamedCalls = 0;
 		streamedGate = undefined;
-		process.env.MCP_GUARD_HYDRATION = 'plan';
+		// The safe testing flag turns the MCP guard on, and a comparison needs the guard.
+		// The test server mocks the PostHog client, so the flag is set on the mock.
+		setSafeTesting(true);
 	});
 
-	afterEach(() => {
-		delete process.env.MCP_GUARD_HYDRATION;
-	});
+	const setSafeTesting = (enabled: boolean) => {
+		vi.mocked(Container.get(PostHogClient).getFeatureFlags).mockResolvedValue(
+			enabled ? { [AGENT_SAFE_TESTING_FLAG]: AGENT_SAFE_TESTING_TEST_VARIANT } : {},
+		);
+	};
 
 	async function createAgentWithGoldCase() {
 		const owner = await createOwner();
@@ -234,17 +244,46 @@ describe('model comparison on the real agent runtime', () => {
 		).toBeUndefined();
 	}, 180_000);
 
-	it('does not start when the MCP guard is off, and writes nothing', async () => {
+	it('does not start when safe testing is off, and writes nothing', async () => {
 		const { owner, project, agent, credential } = await createAgentWithGoldCase();
-		delete process.env.MCP_GUARD_HYDRATION;
+		setSafeTesting(false);
 
 		await expect(
 			Container.get(ModelComparisonRunner).start(owner, project.id, agent.id, {
 				models: [{ model: 'openai/gpt-4o', credential: credential.id }],
 			}),
-		).rejects.toThrow(/MCP guard/);
+		).rejects.toThrow(/safe testing/);
 
 		expect(await Container.get(ModelComparisonRepository).listByAgent(agent.id)).toEqual([]);
+	}, 180_000);
+
+	it('keeps the MCP guard on for every replay when the flag lookup fails after the plan', async () => {
+		const { owner, project, agent, credential } = await createAgentWithGoldCase();
+		// The plan gets the test variant. Each later lookup gets no flags, as when a PostHog request fails.
+		setSafeTesting(false);
+		vi.mocked(Container.get(PostHogClient).getFeatureFlags).mockResolvedValueOnce({
+			[AGENT_SAFE_TESTING_FLAG]: AGENT_SAFE_TESTING_TEST_VARIANT,
+		});
+		const reconstruct = vi.spyOn(
+			Container.get(AgentRuntimeReconstructionService),
+			'reconstructFromAgentEntity',
+		);
+
+		const { id } = await Container.get(ModelComparisonRunner).start(owner, project.id, agent.id, {
+			models: [{ model: 'openai/gpt-4o', credential: credential.id }],
+			repeats: 1,
+		});
+		await waitForEnd(agent.id, id);
+
+		expect((await Container.get(ModelComparisonRepository).find(agent.id, id))?.status).toBe(
+			'completed',
+		);
+		// Each runtime that a replay built has the guard on.
+		const guardOfEachRuntime = reconstruct.mock.calls.map(
+			([, , , , , , , , options]) => options?.safeTestingEnabled,
+		);
+		reconstruct.mockRestore();
+		expect(new Set(guardOfEachRuntime)).toEqual(new Set([true]));
 	}, 180_000);
 
 	it('cancels a comparison: the runs end cancelled and none completes after the cancel', async () => {
