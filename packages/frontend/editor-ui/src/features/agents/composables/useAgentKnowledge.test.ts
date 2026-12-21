@@ -299,6 +299,38 @@ describe('useAgentKnowledge', () => {
 			expect(showErrorSpy).not.toHaveBeenCalled();
 		});
 
+		it('does not read the list again after the user leaves the builder', async () => {
+			const add = createDeferredPromise<{ success: boolean }>();
+			addCollectionMock.mockReturnValueOnce(add.promise);
+			const { knowledge, deps } = setup();
+			await knowledge.fetchAgentCollections();
+			const adding = knowledge.setCollectionMembership('b', true);
+
+			vi.mocked(deps.isStaleAgentTarget).mockReturnValue(true);
+			add.resolve({ success: true });
+			await adding;
+			await flushPromises();
+
+			expect(listCollectionsMock).toHaveBeenCalledTimes(1);
+			expect(showErrorSpy).not.toHaveBeenCalled();
+		});
+
+		it('reads neither agent again when a request ends during a switch to a new draft', async () => {
+			const add = createDeferredPromise<{ success: boolean }>();
+			addCollectionMock.mockReturnValueOnce(add.promise);
+			const { knowledge, agentId } = setup();
+			await knowledge.fetchAgentCollections();
+			const adding = knowledge.setCollectionMembership('b', true);
+
+			// The host is on the draft, but it did not reset or mark the draft as not saved yet.
+			agentId.value = 'draft';
+			add.resolve({ success: true });
+			await adding;
+			await flushPromises();
+
+			expect(listCollectionsMock).toHaveBeenCalledTimes(1);
+		});
+
 		it('ignores a request from before a reset', async () => {
 			const oldRemove = createDeferredPromise<{ success: boolean }>();
 			removeCollectionMock.mockReturnValueOnce(oldRemove.promise);

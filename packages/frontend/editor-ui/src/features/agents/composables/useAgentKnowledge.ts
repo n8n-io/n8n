@@ -90,10 +90,13 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 	const agentCollections = ref<AgentKnowledgeCollectionDto[]>([]);
 	const agentCollectionsLoading = ref(false);
 	/**
-	 * Collections of the current agent with an add or remove request that is still running. An agent
-	 * switch makes a new set, so a request from an earlier visit cannot change the current one.
+	 * The add and remove requests that still run, keyed by agent and collection. An agent switch
+	 * makes a new set, so a request from an earlier visit cannot change the current one.
 	 */
 	let busyCollectionIds = new Set<string>();
+	const agentKey = (projectId: string, agentId: string) => `${projectId}/${agentId}/`;
+	const isAgentBusy = (projectId: string, agentId: string) =>
+		[...busyCollectionIds].some((key) => key.startsWith(agentKey(projectId, agentId)));
 	const { next: nextCollectionsRead, invalidate: invalidateCollectionsRead } = useLatestFetch();
 
 	async function fetchAgentFiles(
@@ -135,7 +138,7 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 						targetProjectId,
 						targetAgentId,
 					);
-			if (isLatest() && busyCollectionIds.size === 0) {
+			if (isLatest() && !isAgentBusy(targetProjectId, targetAgentId)) {
 				agentCollections.value = list;
 			}
 		} catch (error) {
@@ -161,14 +164,15 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 	 * first file upload does.
 	 */
 	async function setCollectionMembership(collectionId: string, added: boolean) {
-		if (busyCollectionIds.has(collectionId)) return;
 		const targetProjectId = deps.projectId.value;
 		const targetAgentId = deps.agentId.value;
+		const busyKey = agentKey(targetProjectId, targetAgentId) + collectionId;
+		if (busyCollectionIds.has(busyKey)) return;
 		const busy = busyCollectionIds;
 		// A switch that a later load supersedes skips the reset, so the target is checked too.
 		const isStale = () =>
 			busy !== busyCollectionIds || deps.isStaleAgentTarget(targetProjectId, targetAgentId);
-		busy.add(collectionId);
+		busy.add(busyKey);
 		setCollectionUsedByAgent(collectionId, added);
 		try {
 			if (deps.isUnsaved.value) {
@@ -187,11 +191,12 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 				{ subject: 'collection' },
 			);
 		} finally {
-			// After a reset, the host already read the new agent's list. Without a reset, the
-			// busy set dropped that read, so the current agent's list is read again here.
+			// Reads of this agent were dropped while it was busy, so its list is read again while it is open.
 			if (busy === busyCollectionIds) {
-				busy.delete(collectionId);
-				if (busy.size === 0) void fetchAgentCollections();
+				busy.delete(busyKey);
+				if (!isStale() && !isAgentBusy(targetProjectId, targetAgentId)) {
+					void fetchAgentCollections(targetProjectId, targetAgentId);
+				}
 			}
 		}
 	}
