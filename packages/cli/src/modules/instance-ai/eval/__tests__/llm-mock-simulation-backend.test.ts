@@ -447,6 +447,36 @@ describe('LlmMockSimulationBackend', () => {
 			expect(read).toEqual(expect.objectContaining({ outcome: 'served' }));
 			expect(generate.mock.calls[1][0]).not.toContain('LATE-WRITE');
 		});
+
+		it('keeps a cached read when the run stops during a cache hit', async () => {
+			const { world, handler, generate, submit } = await openRealHandlerWorld();
+			generate.mockImplementationOnce(async () => await submit({ messages: [{ ts: 'FIRST' }] }));
+			generate.mockImplementationOnce(async () => await submit({ messages: [{ ts: 'OTHER' }] }));
+			const history = {
+				protocol: 'http' as const,
+				method: 'GET',
+				url: 'https://slack.com/api/conversations.history',
+				headers: {},
+			};
+			const first = await world.handleRequest(history, slackCall);
+			const controller = new AbortController();
+			const realHandler = handler.getMockImplementation()!;
+			handler.mockImplementationOnce(async (...args) => {
+				const reply = realHandler(...args);
+				// The run stops while the handler waits before it serves the cached reply.
+				queueMicrotask(() => controller.abort());
+				return await reply;
+			});
+
+			await expect(
+				world.handleRequest(history, { ...slackCall, signal: controller.signal }),
+			).rejects.toThrow('The test run was stopped.');
+			await handler.mock.results[1].value;
+			const again = await world.handleRequest(history, slackCall);
+
+			expect(again).toEqual(first);
+			expect(generate).toHaveBeenCalledTimes(1);
+		});
 	});
 
 	it('gives the stop signal to the web search mock', async () => {
