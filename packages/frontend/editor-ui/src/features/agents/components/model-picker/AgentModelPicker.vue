@@ -8,11 +8,14 @@
 import {
 	N8nBadge,
 	N8nButton,
+	N8nCallout,
 	N8nCheckbox,
 	N8nDropdownMenu,
 	N8nEmptyState,
 	N8nIcon,
+	N8nInfoTip,
 	N8nInput,
+	N8nLink,
 	N8nListbox,
 	N8nListboxItem,
 	N8nLoading2,
@@ -36,7 +39,6 @@ import {
 	watch,
 } from 'vue';
 import { createReusableTemplate } from '@vueuse/core';
-import { I18nT } from 'vue-i18n';
 
 import type { AiGatewayBalancePillValue } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import type { ICredentialsResponse } from '@/features/credentials/credentials.types';
@@ -58,7 +60,6 @@ import {
 	filterModels,
 	getPresets,
 	MODEL_PICKER_FEATURES,
-	type ModelPickerCostFilter,
 	type ModelPickerFeature,
 	type ModelPickerFilters,
 	type ModelPickerModel,
@@ -67,6 +68,7 @@ import {
 	type ModelPickerProviderId,
 	type ModelPickerSelection,
 } from './modelPicker.utils';
+import ModelPickerCostFilter from './ModelPickerCostFilter.vue';
 import ModelPickerList from './ModelPickerList.vue';
 import { getProviderPreview, providerPreviewLine } from './modelPickerPreview';
 import ModelPickerProviderLine from './ModelPickerProviderLine.vue';
@@ -85,12 +87,6 @@ const PRESET_LABELS: Record<ModelPickerPresetId, BaseTextKey> = {
 	recommended: 'agents.modelPicker.preset.recommended',
 	cheaper: 'agents.modelPicker.preset.cheaper',
 	largestContext: 'agents.modelPicker.preset.largestContext',
-};
-const COST_LABELS: Record<ModelPickerCostFilter, BaseTextKey> = {
-	any: 'agents.modelPicker.cost.any',
-	free: 'agents.modelPicker.cost.free',
-	upTo1: 'agents.modelPicker.cost.upTo1',
-	upTo5: 'agents.modelPicker.cost.upTo5',
 };
 
 const props = withDefaults(
@@ -156,20 +152,32 @@ const emit = defineEmits<{
 
 const i18n = useI18n();
 const searchInput = useTemplateRef('searchInput');
+const providersMenu = useTemplateRef('providersMenu');
+const credentialMenu = useTemplateRef('credentialMenu');
 // Typed by hand: inferring it from the template is circular, because the template reads credentialBusy.
 const credentialForm =
 	useTemplateRef<InstanceType<typeof ModelPickerCredentialFormInstance>>('credentialForm');
 
 const open = ref(false);
 const step = ref<'list' | 'credential'>('list');
-const filters = reactive<ModelPickerFilters>({ search: '', features: [], cost: 'any' });
-// ponytail: the hidden providers live in the picker, so a reload shows them all again.
+const filters = reactive<ModelPickerFilters>({ search: '', features: [], maxInputCost: Infinity });
+// ponytail: the filters live in the picker, so a reload clears them.
 // Persist them per user if people ask for it.
-const hiddenProviders = ref<ModelPickerProviderId[]>([]);
+const shownProviders = ref<ModelPickerProviderId[]>([]);
 
-/** The models of the providers that the user did not hide. */
+/** The search is not a filter: its field has a clear button of its own. */
+const hasFilters = computed(
+	() =>
+		filters.features.length > 0 ||
+		filters.maxInputCost !== Infinity ||
+		shownProviders.value.length > 0,
+);
+
+/** The models of the providers that the list is narrowed to. No provider means all of them. */
 const visibleModels = computed(() =>
-	props.models.filter((model) => !hiddenProviders.value.includes(model.provider)),
+	shownProviders.value.length > 0
+		? props.models.filter((model) => shownProviders.value.includes(model.provider))
+		: props.models,
 );
 
 const selectedKey = computed(() =>
@@ -343,8 +351,8 @@ const listResetKey = computed(() =>
 	JSON.stringify([
 		filters.search,
 		filters.features,
-		filters.cost,
-		hiddenProviders.value,
+		filters.maxInputCost,
+		shownProviders.value,
 		props.providers.map(({ provider }) => provider),
 	]),
 );
@@ -358,15 +366,6 @@ const featureItems = computed<DropdownMenuItemProps[]>(() =>
 		keepOpen: true,
 	})),
 );
-
-const costItems = computed<Array<DropdownMenuItemProps<ModelPickerCostFilter>>>(() =>
-	(['any', 'free', 'upTo1', 'upTo5'] as const).map((cost) => ({
-		id: cost,
-		label: i18n.baseText(COST_LABELS[cost]),
-		checked: filters.cost === cost,
-	})),
-);
-
 function openPicker() {
 	if (props.disabled) return;
 	// With nothing connected, the provider list is the first page. It shows what each
@@ -394,11 +393,11 @@ function selectModel(key: string) {
 	if (key !== selectedKey.value) emit('change', { provider: model.provider, model: model.id });
 }
 
-/** Shows the whole list again. */
-function clearFilters() {
-	filters.search = '';
+/** Resets every filter. The search stays, so the user sees what it finds without them. */
+function resetFilters() {
 	filters.features = [];
-	filters.cost = 'any';
+	filters.maxInputCost = Infinity;
+	shownProviders.value = [];
 	searchInput.value?.focus();
 }
 
@@ -426,6 +425,30 @@ const credentialFlow = ref<{
 	chosenHere?: boolean;
 } | null>(null);
 const credentialProvider = computed(() => credentialFlow.value?.provider);
+
+/**
+ * The credentials that the provider being connected already has. The step says so and
+ * offers them, for a user who came to connect a provider that is already connected.
+ */
+const existingCredentials = computed(
+	() =>
+		props.providers.find(({ provider }) => provider === credentialProvider.value)?.credentials ??
+		[],
+);
+
+/**
+ * Leaves the credential step for the menu that chooses the provider's credential, and
+ * opens it. A flow from the Credential field goes back to that field. Any other flow
+ * goes back to the model list and its Providers menu.
+ */
+async function chooseExistingCredential() {
+	const fromField = credentialFlow.value?.returnStep === null;
+	credentialFlow.value = null;
+	step.value = 'list';
+	if (fromField) open.value = false;
+	await nextTick();
+	(fromField ? credentialMenu : providersMenu).value?.open();
+}
 
 const providerSearch = ref('');
 const providerSearchInput = useTemplateRef('providerSearchInput');
@@ -644,6 +667,7 @@ defineExpose({ open: openPicker });
 			</template>
 			<N8nDropdownMenu
 				v-else
+				ref="credentialMenu"
 				:items="credentialItems"
 				:disabled="credentialDisabled"
 				placement="bottom-start"
@@ -726,6 +750,35 @@ defineExpose({ open: openPicker });
 				v-if="step === 'credential' && credentialFlow"
 				:class="[$style.credentialStep, { [$style.connectStep]: credentialProvider }]"
 			>
+				<!--
+					The provider already has credentials: the step says so first, so a new one is
+					not created by mistake. Its button leads to the menu where they are chosen.
+				-->
+				<N8nCallout
+					v-if="credentialProvider && existingCredentials.length > 0"
+					theme="info"
+					data-testid="agent-model-picker-existing-credentials"
+				>
+					{{
+						i18n.baseText('agents.modelPicker.credential.existing', {
+							adjustToNumber: existingCredentials.length,
+							interpolate: {
+								count: String(existingCredentials.length),
+								provider: AGENT_MODEL_PROVIDER_DEFINITIONS[credentialProvider].displayName,
+							},
+						})
+					}}
+					<template #trailingContent>
+						<N8nButton
+							variant="outline"
+							size="small"
+							data-testid="agent-model-picker-use-existing"
+							@click="chooseExistingCredential"
+						>
+							{{ i18n.baseText('agents.modelPicker.credential.useExisting') }}
+						</N8nButton>
+					</template>
+				</N8nCallout>
 				<!-- What the provider offers, above its credential form. Below the long form it would be off screen. -->
 				<ModelPickerProviderPreview
 					v-if="credentialProvider"
@@ -793,7 +846,6 @@ defineExpose({ open: openPicker });
 					</N8nScrollArea>
 					<N8nEmptyState
 						v-else
-						:icon="{ type: 'icon', value: 'search' }"
 						:heading="i18n.baseText('agents.modelPicker.credential.noProviders')"
 						:description="i18n.baseText('agents.modelPicker.credential.noProvidersHint')"
 						:class="$style.emptyState"
@@ -802,7 +854,7 @@ defineExpose({ open: openPicker });
 			</div>
 
 			<!--
-				The model list shares the dialog's step frame with the hint below it. Hidden, not
+				The model list shares the dialog's step frame with the create row below it. Hidden, not
 				removed, on the credential step, so Back finds it as it was. The dialog's focus trap
 				also remembers the Providers button while its menu is open. If the button left the
 				page, the trap would pull focus out of the provider search.
@@ -849,42 +901,37 @@ defineExpose({ open: openPicker });
 						<template #item-trailing><span aria-hidden="true" /></template>
 					</N8nDropdownMenu>
 
-					<N8nDropdownMenu
-						:items="costItems"
-						placement="bottom-end"
-						@select="filters.cost = $event"
-					>
-						<template #trigger>
-							<N8nButton variant="outline" data-testid="agent-model-picker-cost">
-								{{
-									i18n.baseText(
-										filters.cost === 'any'
-											? 'agents.modelPicker.filter.cost'
-											: COST_LABELS[filters.cost],
-									)
-								}}
-								<N8nIcon icon="chevron-down" size="small" />
-							</N8nButton>
-						</template>
-						<!-- Room for the tick on unticked rows, so the menu keeps its width when the tick moves. -->
-						<template #item-trailing="{ item, ui }">
-							<N8nIcon
-								v-if="!item.checked"
-								icon="check"
-								size="large"
-								:class="[ui.class, $style.tickSpace]"
-								aria-hidden="true"
-							/>
-						</template>
-					</N8nDropdownMenu>
+					<ModelPickerCostFilter v-model="filters.maxInputCost" />
 					<ModelPickerProviders
-						v-model="hiddenProviders"
+						ref="providersMenu"
+						v-model="shownProviders"
 						:providers="props.providers"
 						:gateway-balance="props.gatewayBalance"
 						:can-create-credential="props.canCreateCredential"
 						@select-credential="(provider, id) => emit('selectCredential', provider, id)"
 						@create-credential="(provider) => startCredential(provider, 'list')"
 					/>
+				</div>
+
+				<!--
+					The notice of the resource lists (workflows, credentials, agents) while a filter is
+					set. It removes every filter. Here it is at the right, under the filters it is about.
+				-->
+				<div
+					v-if="hasFilters"
+					:class="$style.filtersApplied"
+					data-testid="agent-model-picker-filters-applied"
+				>
+					<N8nInfoTip :bold="false">
+						{{ i18n.baseText('agents.filters.active.shortText') }}
+						<N8nLink
+							size="small"
+							data-testid="agent-model-picker-reset-filters"
+							@click="resetFilters"
+						>
+							{{ i18n.baseText('agents.filters.active.reset') }}
+						</N8nLink>
+					</N8nInfoTip>
 				</div>
 
 				<div :class="[$style.step, $style.listStep]">
@@ -899,25 +946,34 @@ defineExpose({ open: openPicker });
 							@select="selectModel"
 						/>
 					</N8nScrollArea>
+					<!--
+						Nothing matches: another provider or another credential can have the model.
+						The filters are removed from the notice above the list.
+					-->
 					<N8nEmptyState
-						v-else-if="visibleModels.length > 0"
-						:icon="{ type: 'icon', value: 'search' }"
+						v-else-if="props.models.length > 0"
 						:heading="i18n.baseText('agents.modelPicker.noMatch.heading')"
 						:description="i18n.baseText('agents.modelPicker.noMatch.description')"
-						:button-text="i18n.baseText('agents.modelPicker.noMatch.clear')"
+						:button-text="
+							props.canCreateCredential
+								? i18n.baseText('agents.modelPicker.addProvider')
+								: undefined
+						"
 						button-variant="outline"
 						:class="$style.emptyState"
 						data-testid="agent-model-picker-no-match"
-						@click:button="clearFilters"
-					/>
-					<N8nEmptyState
-						v-else-if="props.models.length > 0"
-						:icon="{ type: 'icon', value: 'funnel' }"
-						:heading="i18n.baseText('agents.modelPicker.hidden.heading')"
-						:description="i18n.baseText('agents.modelPicker.hidden.description')"
-						:class="$style.emptyState"
-						data-testid="agent-model-picker-all-hidden"
-					/>
+						@click:button="startCredential(undefined, 'list')"
+					>
+						<template #additionalContent>
+							<N8nButton
+								variant="ghost"
+								data-testid="agent-model-picker-change-credential"
+								@click="providersMenu?.open()"
+							>
+								{{ i18n.baseText('agents.modelPicker.noMatch.changeCredential') }}
+							</N8nButton>
+						</template>
+					</N8nEmptyState>
 					<N8nEmptyState
 						v-else-if="!props.isLoading"
 						:icon="{ type: 'icon', value: 'key-round' }"
@@ -935,27 +991,30 @@ defineExpose({ open: openPicker });
 					/>
 				</div>
 
-				<!-- Always in view under the list: more models come from connecting another provider. -->
-				<N8nText
+				<!--
+					The create row of the Agent pickers, always in view under the list: more models
+					come from another provider. Its markup and styles are those of the row in
+					`ToolsConnectionModal.vue`.
+				-->
+				<button
 					v-if="props.providers.length > 0 && props.canCreateCredential"
-					tag="p"
-					size="small"
-					color="text-light"
-					:class="$style.moreHint"
-					data-testid="agent-model-picker-more-hint"
+					type="button"
+					:class="$style.createRow"
+					data-testid="agent-model-picker-add-provider"
+					@click="startCredential(undefined, 'list')"
 				>
-					<I18nT keypath="agents.modelPicker.moreHint.text" scope="global">
-						<template #action>
-							<button
-								type="button"
-								:class="$style.moreHintAction"
-								@click="startCredential(undefined, 'list')"
-							>
-								{{ i18n.baseText('agents.modelPicker.moreHint.action') }}
-							</button>
-						</template>
-					</I18nT>
-				</N8nText>
+					<span :class="$style.createIcon" aria-hidden="true">
+						<N8nIcon icon="plus" :size="20" />
+					</span>
+					<span :class="$style.createText">
+						<N8nText tag="span" bold>
+							{{ i18n.baseText('agents.modelPicker.addProvider') }}
+						</N8nText>
+						<N8nText tag="span" size="small" color="text-light">
+							{{ i18n.baseText('agents.modelPicker.addProvider.description') }}
+						</N8nText>
+					</span>
+				</button>
 			</div>
 
 			<template v-if="step === 'credential' && credentialProvider" #footerActions>
@@ -1132,7 +1191,7 @@ $form-fade-clearance: var(--spacing--xl);
 	gap: var(--spacing--2xs);
 }
 
-/* The same height as the step frame of the dialog, so the list scrolls inside it and the hint stays below. */
+/* The same height as the step frame of the dialog, so the list scrolls inside it and the create row stays below. */
 .modelSteps {
 	display: flex;
 	flex-direction: column;
@@ -1140,32 +1199,61 @@ $form-fade-clearance: var(--spacing--xl);
 	height: min(60dvh, calc(var(--height--5xl) * 5));
 }
 
-/* The model list takes the room above the hint. */
+/* The model list takes the room above the create row. */
 .listStep {
 	flex: 1;
 	min-height: 0;
 }
 
-/* In line with the text of the rows above it. */
-.moreHint {
-	flex: none;
-	margin: 0;
-	padding: var(--spacing--2xs) var(--spacing--xs) 0;
+/* At the right edge, under the filter buttons. */
+.filtersApplied {
+	display: flex;
+	justify-content: flex-end;
 }
 
-/* An action inside the sentence. It reads as a link and works as a button. */
-.moreHintAction {
-	padding: 0;
-	border: none;
+/*
+ * The values of `.createRow`, `.createIcon` and `.createText` in `ToolsConnectionModal.vue`,
+ * so the row is the same in every Agent picker. The steps set the gap above it.
+ */
+.createRow {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: var(--spacing--xs);
+	width: 100%;
+	min-height: 58px;
+	padding: var(--spacing--2xs);
+	border: 0;
+	border-radius: var(--radius--2xs);
 	background: none;
-	color: var(--text-color);
-	font: inherit;
-	text-decoration: underline;
+	color: inherit;
+	text-align: left;
 	cursor: pointer;
+
+	&:hover {
+		background: var(--color--background--light-1);
+	}
 
 	&:focus-visible {
 		@include focus.focus-ring;
 	}
+}
+
+.createIcon {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	color: var(--color--primary);
+}
+
+.createText {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--5xs);
+	min-width: 0;
 }
 
 .credentialStep {

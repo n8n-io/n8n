@@ -131,21 +131,19 @@ export const MODEL_PICKER_FEATURES: Record<
 	},
 };
 
-export type ModelPickerCostFilter = 'any' | 'free' | 'upTo1' | 'upTo5';
+/**
+ * The stops of the Cost slider: the highest input price in USD for each million
+ * tokens. Most models cost under $1, so the stops are closer together at the low
+ * end. The last stop lists every price.
+ */
+export const MODEL_PICKER_COST_STOPS = [0, 0.1, 0.25, 0.5, 1, 2, 3, 5, 10, 15, Infinity];
 
 export interface ModelPickerFilters {
 	search: string;
 	features: ModelPickerFeature[];
-	cost: ModelPickerCostFilter;
+	/** Highest input price in USD for each million tokens. `Infinity` lists every price. */
+	maxInputCost: number;
 }
-
-/** Highest input price in USD for each million tokens that a cost filter lets through. */
-const MAX_INPUT_COST: Record<ModelPickerCostFilter, number> = {
-	any: Infinity,
-	free: 0,
-	upTo1: 1,
-	upTo5: 5,
-};
 
 // ponytail: the catalog has no model kind yet, so an ID rule finds embedding and
 // rerank models. Replace it when the catalog reports the kind.
@@ -269,7 +267,7 @@ export function getPresets(
 
 export function filterModels(
 	models: ModelPickerModel[],
-	{ search, features, cost }: ModelPickerFilters,
+	{ search, features, maxInputCost }: ModelPickerFilters,
 ): ModelPickerModel[] {
 	const query = search.trim().toLowerCase();
 	return models.filter(
@@ -279,8 +277,8 @@ export function filterModels(
 					.toLowerCase()
 					.includes(query)) &&
 			features.every((feature) => MODEL_PICKER_FEATURES[feature].has(model)) &&
-			(model.cost?.input ?? Infinity) <= MAX_INPUT_COST[cost] &&
-			(cost !== 'free' || (model.cost?.output ?? Infinity) === 0),
+			(model.cost?.input ?? Infinity) <= maxInputCost &&
+			(maxInputCost !== 0 || (model.cost?.output ?? Infinity) === 0),
 	);
 }
 

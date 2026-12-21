@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * The Providers menu of the model picker. Each provider has a checkbox that
- * shows or hides its models, and a sub-menu that selects the credential which
+ * narrows the list to its models, and a sub-menu that selects the credential which
  * pays for its calls, or creates one for that provider. The last row connects
  * another provider.
  */
@@ -20,7 +20,7 @@ import {
 	type ContactAudience,
 } from '@n8n/frontend-module-type-availability-policies';
 import { useI18n } from '@n8n/i18n';
-import { computed, ref, useTemplateRef } from 'vue';
+import { computed, ref, useCssModule, useTemplateRef } from 'vue';
 
 import type { AiGatewayBalancePillValue } from '@/app/utils/formatters/aiGatewayBalanceFormatter';
 import ModelSelectorTriggerIcon from '@/features/agents/components/model-selector/ModelSelectorTriggerIcon.vue';
@@ -50,8 +50,8 @@ const props = defineProps<{
 	canCreateCredential?: boolean;
 }>();
 
-/** The providers whose models the picker hides. */
-const hiddenProviders = defineModel<ModelPickerProviderId[]>({ required: true });
+/** The providers that the list is narrowed to. Empty lists every provider. */
+const shownProviders = defineModel<ModelPickerProviderId[]>({ required: true });
 
 const emit = defineEmits<{
 	selectCredential: [provider: ModelPickerProviderId, credentialId: string];
@@ -60,24 +60,19 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+const $style = useCssModule();
 
 const PROVIDER_PREFIX = 'provider:';
 const SEPARATOR = '::';
 const CREATE_ID = 'create';
 
 function toggleProvider(provider: ModelPickerProviderId) {
-	hiddenProviders.value = hiddenProviders.value.includes(provider)
-		? hiddenProviders.value.filter((candidate) => candidate !== provider)
-		: [...hiddenProviders.value, provider];
+	shownProviders.value = shownProviders.value.includes(provider)
+		? shownProviders.value.filter((candidate) => candidate !== provider)
+		: [...shownProviders.value, provider];
 }
 
 const usableProviders = computed(() => props.providers.filter(({ restriction }) => !restriction));
-
-const visibleCount = computed(
-	() =>
-		usableProviders.value.filter(({ provider }) => !hiddenProviders.value.includes(provider))
-			.length,
-);
 
 /** A restricted provider goes last. Its row explains the restriction and selects nothing. */
 const restrictedItems = computed<Item[]>(() =>
@@ -110,10 +105,11 @@ const providerItems = computed<Item[]>(() =>
 			id: `${PROVIDER_PREFIX}${provider}`,
 			label: name,
 			checkbox: true,
-			checked: !hiddenProviders.value.includes(provider),
-			// A click on the label shows or hides the provider. Hover opens its credentials.
+			checked: shownProviders.value.includes(provider),
+			// A click on the label adds the provider to the filter. Hover opens its credentials.
 			selectable: true,
 			keepOpen: true,
+			class: $style.filterRow,
 			data: {
 				icon,
 				description: credentials.find((credential) => credential.id === selectedId)?.name,
@@ -188,11 +184,18 @@ function isCreateItem(id: string) {
 	return id === CREATE_ID || id.endsWith(`${SEPARATOR}${CREATE_ID}`);
 }
 
-/** The row opens its credentials, so its checkbox takes the click that shows or hides the provider. */
-function onCheckboxClick(event: MouseEvent, item: Item) {
+/**
+ * A click elsewhere on a provider row opens its credentials. The checkbox and the icon
+ * before the label take the click that filters, like the label. See `.filterRow`.
+ */
+function onLeadingClick(event: MouseEvent, item: Item) {
+	if (!item.checkbox) return;
 	event.stopPropagation();
 	onSelect(item.id);
 }
+
+/** Opens the menu from outside, for an action that sends the user to their credentials. */
+defineExpose({ open: () => menu.value?.open() });
 </script>
 
 <template>
@@ -208,25 +211,26 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 		<template #trigger>
 			<N8nButton variant="outline" data-testid="agent-model-picker-providers">
 				{{
-					i18n.baseText('agents.modelPicker.providers', {
-						interpolate: { count: String(visibleCount) },
-					})
+					shownProviders.length > 0
+						? i18n.baseText('agents.modelPicker.filter.providersCount', {
+								interpolate: { count: String(shownProviders.length) },
+							})
+						: i18n.baseText('agents.modelPicker.filter.providers')
 				}}
 				<N8nIcon icon="chevron-down" size="small" />
 			</N8nButton>
 		</template>
 
 		<template #item-leading="{ item, ui }">
-			<span :class="[ui.class, $style.leading]">
+			<span :class="[ui.class, $style.leading]" @click="onLeadingClick($event, item)">
 				<!--
 					A row with a sub-menu has no checked state for assistive tech, so the label
-					says it. This box shows the state and takes the click.
+					says it. This box shows the state.
 				-->
 				<span
 					v-if="item.checkbox"
 					:class="$style.checkbox"
 					data-testid="agent-model-picker-provider-checkbox"
-					@click="onCheckboxClick($event, item)"
 				>
 					<N8nCheckbox
 						:model-value="item.checked"
@@ -257,8 +261,8 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 						{{
 							i18n.baseText(
 								item.checked
-									? 'agents.modelPicker.provider.shown'
-									: 'agents.modelPicker.provider.hidden',
+									? 'agents.modelPicker.provider.selected'
+									: 'agents.modelPicker.provider.notSelected',
 							)
 						}}
 					</span>
@@ -348,6 +352,22 @@ function onCheckboxClick(event: MouseEvent, item: Item) {
 
 	> * {
 		@include utils.utils-ellipsis;
+	}
+}
+
+/*
+ * A provider row of the filter. Its label covers the row up to the arrow, so a click
+ * anywhere there filters, with no dead strips in the padding and the gaps of the row.
+ * Only the arrow opens the credentials. The space kept free on the right is the arrow
+ * (12px, the size of `--spacing--xs`) with the gap before it and the padding after.
+ */
+.filterRow {
+	position: relative;
+
+	.label::after {
+		content: '';
+		position: absolute;
+		inset: 0 calc(var(--spacing--xs) + var(--spacing--2xs) * 2) 0 0;
 	}
 }
 </style>
