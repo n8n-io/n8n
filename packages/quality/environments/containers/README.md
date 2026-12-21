@@ -473,6 +473,7 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 | `redisCluster` | ✓ | 3-node Redis Cluster for queue mode (`QUEUE_BULL_REDIS_CLUSTER_NODES`) |
 | `mailpit` | ✓ | Email testing (SMTP + UI) |
 | `gitea` | ✓ | Git server for source control |
+| `gym` | ✓ | [AI Gym](#ai-gym) for Slack API tests |
 | `keycloak` | ✓ | OIDC/SSO provider |
 | `victoriaLogs` | - | VictoriaLogs for log storage |
 | `victoriaMetrics` | - | VictoriaMetrics for metrics |
@@ -490,6 +491,35 @@ Now usable as `test.use({ capability: 'my-capability' })`.
 
 **Note:** For observability (logs + metrics), enable all three: `['victoriaLogs', 'victoriaMetrics', 'vector']`.
 The `observability` capability shortcut handles this automatically: `test.use({ capability: 'observability' })`.
+
+## AI Gym
+
+Use an image that has the standalone `ai-gym` executable as its entry point.
+The default is `n8n-gym:local`. Set `TEST_IMAGE_GYM` to use another image.
+The npm package contains a native Node.js addon, not this executable.
+
+For a local build, run these commands in the AI Gym source tree with Zig 0.17.0
+(tested at `5383d9dfd8b51480adce8d49db8115faae0e797b`). Use `x86_64-linux-musl`
+instead for an AMD64 Docker host.
+
+```bash
+zig build -Doptimize=ReleaseSafe -Dtarget=aarch64-linux-musl -Dstrip=true
+docker build -t n8n-gym:local -f - zig-out/bin <<'EOF'
+FROM scratch
+COPY ai-gym /ai-gym
+ENTRYPOINT ["/ai-gym"]
+EOF
+```
+
+From `packages/quality/environments/containers`, run `pnpm stack --services gym`.
+For Playwright, set `test.use({ capability: 'gym' })`. The stack pins `slack.com`
+to the Gym container address and installs the Gym CA in the n8n containers.
+The reference server works with the default Docker security profile.
+Do not use external mode, MockServer, Keycloak or Redis TLS with Gym.
+
+Use `services.gym.withSlackTenant(channelId, use)` for each test. The callback
+receives a bot token and `deliveredBlocks()`. Read the blocks after the workflow
+enters the waiting state. The helper removes the tenant when the callback ends.
 
 ## AI Gateway (LiteLLM)
 

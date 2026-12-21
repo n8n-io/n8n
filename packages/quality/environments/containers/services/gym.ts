@@ -1,0 +1,128 @@
+import { randomUUID } from 'node:crypto';
+import { GenericContainer, Wait } from 'testcontainers';
+
+import { TEST_CONTAINER_IMAGES } from '../test-containers';
+import type { HelperContext, Service, ServiceMeta, ServiceResult } from './types';
+
+const PORT = 8080;
+const CA_PATH = '/tmp/gym-ca.pem';
+
+type GymResult = ServiceResult<ServiceMeta & { apiUrl: string }>;
+
+export const gym: Service<GymResult> = {
+	description: 'AI Gym',
+	async start(network, projectName, _options, ctx) {
+		const container = await new GenericContainer(TEST_CONTAINER_IMAGES.gym)
+			.withCommand([
+				'--mode',
+				'gym',
+				'--shell',
+				'reference',
+				'--bind',
+				'0.0.0.0',
+				'--https-port',
+				'443',
+				'--dns-port',
+				'0',
+				'--max-tenants',
+				'32',
+			])
+			.withNetwork(network)
+			.withNetworkAliases('gym')
+			.withExposedPorts(PORT)
+			.withWaitStrategy(Wait.forHttp('/_sim/v1/ca.pem', PORT).forStatusCode(200))
+			.withLabels({
+				'com.docker.compose.project': projectName,
+				'com.docker.compose.service': 'gym',
+			})
+			.withName(`${projectName}-gym`)
+			.start();
+		ctx?.registerContainer?.(container);
+		const apiUrl = `http://${container.getHost()}:${container.getMappedPort(PORT)}/_sim/v1`;
+		const response = await fetch(`${apiUrl}/ca.pem`);
+		if (!response.ok) throw new Error('Cannot read the Gym CA');
+		return {
+			container,
+			meta: { apiUrl, n8nFilesToMount: [{ content: await response.text(), target: CA_PATH }] },
+		};
+	},
+	env: () => ({ NODE_EXTRA_CA_CERTS: CA_PATH }),
+};
+
+export interface SlackBlock {
+	type: string;
+	elements?: Array<{ type: string; url?: string }>;
+}
+
+type SlackState = { channels: Array<{ id: string; messages: Array<{ blocks?: SlackBlock[] }> }> };
+type Monitor = Array<{
+	service: string;
+	request?: { method: string; path: string; status: number };
+}>;
+
+export class GymHelper {
+	constructor(private readonly apiUrl: string) {}
+
+	private async admin<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+		const response = await fetch(`${this.apiUrl}/tenants${path}`, {
+			method,
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify(body),
+		});
+		if (!response.ok) throw new Error(`Gym admin ${method} failed (${response.status})`);
+		return (await response.json()) as T;
+	}
+
+	async withSlackTenant(channel: string, use: (tenant: SlackTenant) => Promise<void>) {
+		const id = randomUUID();
+		const path = '/' + id;
+		await this.admin('', 'POST', { id, services: ['slack'] });
+		try {
+			await this.admin(path + '/seed/slack', 'POST', {
+				channel: { id: channel, name: 'approvals', members: 'U01GYMBOT01' },
+			});
+			const { token } = await this.admin<{ token: string }>(path + '/credentials', 'POST', {
+				service: 'slack',
+			});
+			await use({
+				token,
+				deliveredBlocks: async () => {
+					const events = await this.admin<Monitor>(path + '/monitor');
+					if (
+						!events.some(
+							({ service, request }) =>
+								service === 'slack' &&
+								request?.method === 'POST' &&
+								request.path === '/api/chat.postMessage' &&
+								request.status === 200,
+						)
+					)
+						throw new Error('Missing Slack POST /api/chat.postMessage');
+					const { channels } = await this.admin<SlackState>(path + '/state/slack');
+					const blocks = channels.find(({ id }) => id === channel)?.messages[0]?.blocks;
+					if (!blocks?.length) throw new Error('No Slack blocks delivered to the expected channel');
+					return blocks;
+				},
+			});
+		} finally {
+			await this.admin(path, 'DELETE');
+		}
+	}
+}
+
+export interface SlackTenant {
+	token: string;
+	deliveredBlocks: () => Promise<SlackBlock[]>;
+}
+
+export function createGymHelper(ctx: HelperContext) {
+	const result = ctx.serviceResults.gym as GymResult | undefined;
+	if (!result) throw new Error('Gym service not found');
+	return new GymHelper(result.meta.apiUrl);
+}
+
+declare module './types' {
+	interface ServiceHelpers {
+		gym: GymHelper;
+	}
+}

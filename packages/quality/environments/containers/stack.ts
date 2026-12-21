@@ -312,6 +312,17 @@ export function assertCompatibleStackTlsOptions(
 		);
 	}
 
+	if (
+		enabledServices.includes('gym') &&
+		(config.external ||
+			redisTls ||
+			enabledServices.some((name) => ['proxy', 'keycloak'].includes(name)))
+	) {
+		throw new Error(
+			'Gym requires container routing and its own CA. Do not combine it with external mode, proxy, keycloak or redisTls.',
+		);
+	}
+
 	if (redisTls && enabledServices.includes('keycloak')) {
 		throw new Error(
 			'Cannot enable redisTls together with "keycloak" (both services configure NODE_EXTRA_CA_CERTS)',
@@ -400,7 +411,7 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 		image,
 		userHomeHostDir,
 		user,
-		n8nContainer,
+		n8nContainer: containerOptions,
 		startupTimeoutMs,
 		abortOnContainerExit,
 	} = config;
@@ -652,6 +663,20 @@ export async function createN8NStack(config: N8NConfig = {}): Promise<N8NStack> 
 			// Keep the prefix if a tunnel supplies the public webhook URL.
 			environment.WEBHOOK_URL = new URL(pathPrefix, environment.WEBHOOK_URL ?? baseUrl).href;
 		}
+
+		// Pin the address so a stopped Gym cannot fall back to public DNS.
+		const n8nContainer = serviceResults.gym
+			? {
+					...containerOptions,
+					extraHosts: [
+						...(containerOptions?.extraHosts ?? []),
+						{
+							host: 'slack.com',
+							ipAddress: serviceResults.gym.container.getIpAddress(network.getName()),
+						},
+					],
+				}
+			: containerOptions;
 
 		const filesToMount: FileToMount[] = Object.values(serviceResults).flatMap((result) => {
 			const meta = result.meta as { n8nFilesToMount?: FileToMount[] } | undefined;
