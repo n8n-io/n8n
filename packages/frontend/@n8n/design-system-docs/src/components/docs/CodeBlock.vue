@@ -110,27 +110,17 @@ onBeforeUnmount(() => {
 </template>
 
 <style module lang="scss">
-/** Darker palette steps keep syntax readable on the light surface. */
+/** Darker palette steps on the light surface and lighter steps on the dark surface keep syntax readable. */
 .codeBlock {
-	--code-comment: var(--color--neutral-600);
-	--code-keyword: var(--color--pink-800);
-	--code-string: var(--color--mint-800);
-	--code-constant: var(--color--orange-800);
-	--code-function: var(--color--purple-700);
-	--code-property: var(--color--blue-700);
+	--code-comment: light-dark(var(--color--neutral-600), var(--color--neutral-400));
+	--code-keyword: light-dark(var(--color--pink-800), var(--color--pink-400));
+	--code-string: light-dark(var(--color--mint-800), var(--color--mint-300));
+	--code-constant: light-dark(var(--color--orange-800), var(--color--orange-300));
+	--code-function: light-dark(var(--color--purple-700), var(--color--purple-300));
+	--code-property: light-dark(var(--color--blue-700), var(--color--blue-300));
 
 	display: block;
 	position: relative;
-}
-
-/** Lighter palette steps keep the same syntax roles on the dark surface. */
-:global(html[data-theme='dark']) .codeBlock {
-	--code-comment: var(--color--neutral-400);
-	--code-keyword: var(--color--pink-400);
-	--code-string: var(--color--mint-300);
-	--code-constant: var(--color--orange-300);
-	--code-function: var(--color--purple-300);
-	--code-property: var(--color--blue-300);
 }
 .codeBlock[data-collapsible]:not([data-expanded]) .codeBlockContent {
 	max-height: 8rem;
