@@ -1,5 +1,6 @@
 import { OutputLimitReachedError, settleAbandonedToolCallsInMemory } from '@n8n/agents';
 import type { Message, ScopedMemoryTaskEvent } from '@n8n/agents';
+import { enrichModelCallContext, runWithModelCallContext } from '@n8n/ai-utilities/model-usage';
 import {
 	type InstanceAiApprovalMode,
 	type InstanceAiAttachment,
@@ -7,6 +8,7 @@ import {
 	type InstanceAiAgentAttachment,
 	type InstanceAiFileAttachment,
 	type InstanceAiElementAttachment,
+	type InstanceAiGatewayActionAttachment,
 	type InstanceAiNodesAttachment,
 	type InstanceAiResourceAttachment,
 	type InstanceAiWorkflowAttachment,
@@ -1803,16 +1805,43 @@ export class InstanceAiService {
 	 * wrapper rather than invoking `executeRun` directly.
 	 */
 	private startExecuteRun(...args: Parameters<InstanceAiService['executeRun']>): void {
-		const [, threadId, runId] = args;
-		this.trackInFlightExecution(this.executeRun(...args), { threadId, runId });
+		const [user, threadId, runId] = args;
+		const run = this.runInModelCallScope(
+			user,
+			threadId,
+			async () => await this.executeRun(...args),
+		);
+		this.trackInFlightExecution(run, { threadId, runId });
 	}
 
 	/** Same shutdown-drain contract as `startExecuteRun`, for the resume path. */
 	private startProcessResumedStream(
 		...args: Parameters<InstanceAiService['processResumedStream']>
 	): void {
-		const { threadId, runId } = args[2];
-		this.trackInFlightExecution(this.processResumedStream(...args), { threadId, runId });
+		const { threadId, runId, user, orchestrationContext } = args[2];
+		const run = this.runInModelCallScope(user, threadId, async () => {
+			// A resume skips the environment setup, where a new run adds its project.
+			// The context of the suspended run comes from that setup, so it has the project.
+			enrichModelCallContext({ projectId: orchestrationContext?.projectId });
+			return await this.processResumedStream(...args);
+		});
+		this.trackInFlightExecution(run, { threadId, runId });
+	}
+
+	/**
+	 * Records the model calls of a run for its thread and user. The project follows when it loads.
+	 * All calls of the Assistant carry `managedBy: 'assistant'`, however its model is set up.
+	 */
+	private runInModelCallScope<T>(user: User, threadId: string, run: () => T): T {
+		return runWithModelCallContext(
+			{
+				callerType: 'instance-ai',
+				credential: { managedBy: 'assistant' },
+				threadId,
+				userId: user.id,
+			},
+			run,
+		);
 	}
 
 	/**
@@ -2526,6 +2555,7 @@ export class InstanceAiService {
 	 */
 	private resolveContextAttachments(
 		attachments: InstanceAiAttachment[] | undefined,
+		gatewayActionsEnabled = false,
 	): InstanceAiResourceAttachment[] {
 		const attachmentsOrEmpty = attachments ?? [];
 
@@ -2545,7 +2575,18 @@ export class InstanceAiService {
 			(attachment): attachment is InstanceAiElementAttachment => attachment.type === 'element',
 		);
 
-		return [...workflowAttachments, ...agentAttachments, ...nodeAttachments, ...elementAttachments];
+		const gatewayActionAttachments = attachmentsOrEmpty.filter(
+			(attachment): attachment is InstanceAiGatewayActionAttachment =>
+				gatewayActionsEnabled && attachment.type === 'gateway-action',
+		);
+
+		return [
+			...workflowAttachments,
+			...agentAttachments,
+			...nodeAttachments,
+			...elementAttachments,
+			...gatewayActionAttachments,
+		];
 	}
 
 	/**
@@ -2597,7 +2638,10 @@ export class InstanceAiService {
 		// The post-run checks in `finally` read this flag, also when the run fails
 		// before the turn environment writes it.
 		this.runState.setSetupPanelEnabled(threadId, experimentGates.setupPanelEnabled);
-		const contextAttachments = this.resolveContextAttachments(attachments);
+		const contextAttachments = this.resolveContextAttachments(
+			attachments,
+			experimentGates.gatewayActionsEnabled,
+		);
 
 		const signal = abortController.signal;
 		let tracing: InstanceAiTraceContext | undefined;

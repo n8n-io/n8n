@@ -11,6 +11,7 @@ import {
 	N8nActionDropdown,
 	N8nBadge,
 	N8nButton,
+	N8nEmptyState,
 	N8nIcon,
 	N8nInput,
 	N8nInputLabel,
@@ -50,6 +51,7 @@ import {
 	linkProjectToPromotionEnvironment,
 	type PromotionEnvironmentSummary,
 } from '../promotionsSettings.api';
+import { promotionEnvironmentBranch, promotionRepositoryLabel } from '../promotionsSettings.utils';
 
 const i18n = useI18n();
 const toast = useToast();
@@ -59,6 +61,7 @@ const documentTitle = useDocumentTitle({
 	releaseChannel: useSettingsStore().settings.releaseChannel,
 });
 const addButton = useTemplateRef<{ $el?: HTMLElement }>('addButton');
+const emptyAddButton = useTemplateRef<{ $el?: HTMLElement }>('emptyAddButton');
 const table = useTemplateRef<InstanceType<typeof PromotionProjectEnvironmentsTable>>('table');
 
 const environments = ref<PromotionEnvironmentSummary[]>([]);
@@ -85,6 +88,7 @@ const pendingLink = shallowRef<{
 }>();
 const search = ref('');
 const direction = ref<PromotionDirection>();
+const projectIds = ref<string[]>([]);
 
 const directionItems = computed(() =>
 	promotionDirectionSchema.options.map((value) => ({
@@ -96,19 +100,46 @@ const addItems = computed(() =>
 	directionItems.value.map(({ value, label }) => ({ id: value, label })),
 );
 
+/** Only the projects that use an environment, because a filter on any other project shows nothing. */
+const projectItems = computed(() => {
+	const projects = new Map<string, string>();
+	for (const environment of environments.value) {
+		for (const { id, name } of environment.projects) projects.set(id, name);
+	}
+	return [...projects]
+		.map(([value, label]) => ({ value, label }))
+		.sort((a, b) => a.label.localeCompare(b.label));
+});
+// A project that no environment uses anymore leaves the list, so it must not keep filtering the table.
+const selectedProjectIds = computed(() =>
+	projectIds.value.filter((id) => projectItems.value.some(({ value }) => value === id)),
+);
+const activeFilterCount = computed(
+	() => (direction.value ? 1 : 0) + (selectedProjectIds.value.length > 0 ? 1 : 0),
+);
+
 const rows = computed(() => {
 	const term = search.value.trim().toLowerCase();
 	return environments.value.filter(
 		(environment) =>
 			(!direction.value || environment.direction === direction.value) &&
-			[environment.name, ...environment.projects.map((project) => project.name)].some((text) =>
-				text.toLowerCase().includes(term),
-			),
+			(selectedProjectIds.value.length === 0 ||
+				environment.projects.some(({ id }) => selectedProjectIds.value.includes(id))) &&
+			// Match the texts that the table shows, so a search finds what the user sees.
+			[
+				environment.name,
+				promotionRepositoryLabel(environment.remote),
+				promotionEnvironmentBranch(environment),
+				...environment.projects.map((project) => project.name),
+			].some((text) => text.toLowerCase().includes(term)),
 	);
 });
 
 const busy = computed(
 	() => removing.value || reloading.value || applyLinkingId.value !== undefined,
+);
+const isEmpty = computed(
+	() => !isLoading.value && !loadError.value && environments.value.length === 0,
 );
 
 async function load() {
@@ -139,6 +170,17 @@ function onDirection(value: SelectValue | undefined) {
 	direction.value = promotionDirectionSchema.safeParse(value).data;
 }
 
+function onProjects(value: SelectValue | SelectValue[] | undefined) {
+	projectIds.value = (Array.isArray(value) ? value : []).filter(
+		(id): id is string => typeof id === 'string',
+	);
+}
+
+function resetFilters() {
+	direction.value = undefined;
+	projectIds.value = [];
+}
+
 function add(value: PromotionDirection) {
 	void router.push({ name: PROMOTIONS_PROJECT_ENVIRONMENT_ADD_VIEW, params: { direction: value } });
 }
@@ -158,7 +200,7 @@ async function reloadEnvironments() {
 
 async function focusAddButton() {
 	await nextTick();
-	addButton.value?.$el?.focus();
+	(addButton.value ?? emptyAddButton.value)?.$el?.focus();
 }
 
 async function focusRowMenu() {
@@ -387,15 +429,6 @@ async function linkPending() {
 	await linkApply(pending.environment, pending.project);
 }
 
-function usesDefaultMessage(environment: PromotionEnvironmentSummary, project: string) {
-	return i18n.baseText(
-		environment.direction === 'promote'
-			? 'settings.promotions.projectEnvironments.toast.usesDefault.promote'
-			: 'settings.promotions.projectEnvironments.toast.usesDefault.apply',
-		{ interpolate: { project } },
-	);
-}
-
 function openRemoveDialog(environment: PromotionEnvironmentSummary) {
 	dialogTriggerEnvironmentId = environment.id;
 	removal.value = environment;
@@ -420,10 +453,10 @@ async function onRemoved() {
 	await load();
 	removing.value = false;
 	toast.showMessage({
-		title: i18n.baseText('settings.promotions.environment.toast.removed'),
-		message: environment.projects.length
-			? usesDefaultMessage(environment, environment.projects.map(({ name }) => name).join(', '))
-			: undefined,
+		title: i18n.baseText('settings.promotions.projectEnvironments.toast.removed', {
+			interpolate: { name: environment.name },
+		}),
+		message: i18n.baseText('settings.promotions.projectEnvironments.toast.linkedInstances'),
 		type: 'success',
 	});
 	await focusAddButton();
@@ -445,7 +478,7 @@ async function onRemoved() {
 			:show-docs-link="false"
 		/>
 
-		<div :class="$style.toolbar">
+		<div v-if="!isEmpty" :class="$style.toolbar">
 			<N8nInput
 				v-model="search"
 				:class="$style.search"
@@ -465,16 +498,16 @@ async function onRemoved() {
 							:class="$style.trigger"
 							variant="outline"
 							icon="funnel"
-							:icon-only="!direction"
+							:icon-only="activeFilterCount === 0"
 							:aria-label="i18n.baseText('forms.resourceFiltersDropdown.filters')"
 							data-test-id="promotion-project-environments-filters-trigger"
 						>
-							<template v-if="direction">
+							<template v-if="activeFilterCount > 0">
 								<N8nBadge
 									variant="primary"
 									data-test-id="promotion-project-environments-filters-count"
 								>
-									1
+									{{ activeFilterCount }}
 								</N8nBadge>
 								<span>{{ i18n.baseText('forms.resourceFiltersDropdown.filters') }}</span>
 							</template>
@@ -500,10 +533,34 @@ async function onRemoved() {
 							data-test-id="promotion-project-environments-direction-filter"
 							@update:model-value="onDirection"
 						/>
-						<div v-if="direction" class="mt-s">
+						<template v-if="projectItems.length > 0">
+							<N8nInputLabel
+								:label="i18n.baseText('settings.promotions.projectEnvironments.filter.projects')"
+								:bold="false"
+								size="small"
+								color="text-base"
+								class="mt-s mb-3xs"
+							/>
+							<N8nSelect2
+								:model-value="selectedProjectIds"
+								:items="projectItems"
+								multiple
+								size="large"
+								clearable
+								:placeholder="
+									i18n.baseText('settings.promotions.projectEnvironments.filter.allProjects')
+								"
+								:aria-label="
+									i18n.baseText('settings.promotions.projectEnvironments.filter.projects')
+								"
+								data-test-id="promotion-project-environments-project-filter"
+								@update:model-value="onProjects"
+							/>
+						</template>
+						<div v-if="activeFilterCount > 0" class="mt-s">
 							<N8nLink
 								data-test-id="promotion-project-environments-filters-reset"
-								@click="direction = undefined"
+								@click="resetFilters"
 							>
 								{{ i18n.baseText('forms.resourceFiltersDropdown.reset') }}
 							</N8nLink>
@@ -534,6 +591,32 @@ async function onRemoved() {
 		>
 			{{ i18n.baseText('settings.promotions.environments.error.title') }}
 		</N8nText>
+		<N8nEmptyState
+			v-else-if="isEmpty"
+			:heading="i18n.baseText('settings.promotions.projectEnvironments.empty')"
+			:description="i18n.baseText('settings.promotions.projectEnvironments.empty.description')"
+			data-test-id="promotion-project-environments-empty"
+		>
+			<template #additionalContent>
+				<N8nActionDropdown
+					:items="addItems"
+					placement="bottom"
+					data-test-id="promotion-project-environments-empty-add"
+					@select="add"
+				>
+					<template #activator>
+						<N8nButton
+							ref="emptyAddButton"
+							size="large"
+							data-test-id="promotion-project-environments-empty-add-button"
+						>
+							{{ i18n.baseText('settings.promotions.projectEnvironments.page.add') }}
+							<N8nIcon icon="chevron-down" size="small" />
+						</N8nButton>
+					</template>
+				</N8nActionDropdown>
+			</template>
+		</N8nEmptyState>
 		<PromotionProjectEnvironmentsTable
 			v-else
 			ref="table"
@@ -546,32 +629,7 @@ async function onRemoved() {
 			@change="onProjectChange"
 		>
 			<template v-if="!isLoading && rows.length === 0" #empty>
-				<div
-					v-if="environments.length === 0"
-					:class="$style.empty"
-					data-test-id="promotion-project-environments-empty"
-				>
-					<N8nText tag="h2" step="md" bold>
-						{{ i18n.baseText('settings.promotions.projectEnvironments.empty') }}
-					</N8nText>
-					<N8nText color="text-light">
-						{{ i18n.baseText('settings.promotions.projectEnvironments.empty.description') }}
-					</N8nText>
-					<N8nActionDropdown
-						:items="addItems"
-						placement="bottom"
-						data-test-id="promotion-project-environments-empty-add"
-						@select="add"
-					>
-						<template #activator>
-							<N8nButton data-test-id="promotion-project-environments-empty-add-button">
-								{{ i18n.baseText('settings.promotions.projectEnvironments.page.add') }}
-								<N8nIcon icon="chevron-down" size="small" />
-							</N8nButton>
-						</template>
-					</N8nActionDropdown>
-				</div>
-				<N8nText v-else color="text-light" data-test-id="promotion-project-environments-no-match">
+				<N8nText color="text-light" data-test-id="promotion-project-environments-no-match">
 					{{ i18n.baseText('settings.promotions.projectEnvironments.noMatch') }}
 				</N8nText>
 			</template>
@@ -642,16 +700,5 @@ async function onRemoved() {
 
 .trigger[data-state='open'] {
 	background-color: var(--button--color--background-active);
-}
-
-/* flex: 1 fills the table's cover row, so the block centers. */
-.empty {
-	display: flex;
-	flex: 1;
-	flex-direction: column;
-	align-items: center;
-	gap: var(--spacing--xs);
-	padding: var(--spacing--2xl) var(--spacing--md);
-	text-align: center;
 }
 </style>

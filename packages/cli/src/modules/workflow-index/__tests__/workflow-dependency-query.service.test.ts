@@ -45,6 +45,37 @@ describe('WorkflowDependencyQueryService', () => {
 		agentUsageProvider.findAgentUsages.mockResolvedValue([]);
 	});
 
+	describe('getWorkflowsCallingAgent', () => {
+		it('returns only the caller workflows the user can read', async () => {
+			dependencyRepository.findWorkflowsCallingAgent.mockResolvedValue([
+				{ workflowId: 'wf-1', workflowName: 'Lead enrichment', published: true },
+				{ workflowId: 'wf-2', workflowName: 'Weekly digest', published: false },
+			]);
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set(['wf-2']));
+
+			const result = await service.getWorkflowsCallingAgent(user, 'agent-1', 'project-1');
+
+			expect(result).toEqual({
+				workflows: [{ workflowId: 'wf-2', workflowName: 'Weekly digest', published: false }],
+				inaccessibleCount: 1,
+			});
+		});
+
+		it('counts the callers the user cannot read without returning them', async () => {
+			dependencyRepository.findWorkflowsCallingAgent.mockResolvedValue([
+				{ workflowId: 'wf-1', workflowName: 'Secret 1', published: true },
+				{ workflowId: 'wf-2', workflowName: 'Secret 2', published: true },
+				{ workflowId: 'wf-3', workflowName: 'Secret 3', published: false },
+				{ workflowId: 'wf-4', workflowName: 'Secret 4', published: true },
+			]);
+			workflowFinderService.findWorkflowIdsWithScopeForUser.mockResolvedValue(new Set());
+
+			const result = await service.getWorkflowsCallingAgent(user, 'agent-1', 'project-1');
+
+			expect(result).toEqual({ workflows: [], inaccessibleCount: 4 });
+		});
+	});
+
 	describe('getResourceDependencies', () => {
 		const mockCredentialDep = () => {
 			credentialsFinderService.findCredentialIdsWithScopeForUser.mockResolvedValue(

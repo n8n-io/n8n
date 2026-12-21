@@ -169,6 +169,10 @@ export const ScheduledJobOwnerType = {
 	SystemTask: 'system-task',
 	/** A published agent. `ownerId` is the agent id, `ownerMemberId` is the scheduled task id. */
 	Agent: 'agent',
+	/** An agent session thread. `ownerId` is the thread id, `ownerMemberId` is the wakeup timer id. */
+	AgentSession: 'agent-session',
+	/** Standalone agent wakeups not bound to a thread. `ownerId` is the agent id, `ownerMemberId` is the wakeup timer id. */
+	AgentWakeup: 'agent-wakeup',
 } as const;
 
 /** Longest accepted job `name`. */

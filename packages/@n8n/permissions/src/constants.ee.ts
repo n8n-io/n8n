@@ -114,6 +114,7 @@ export const RESOURCES = {
 	execution: ['delete', 'read', 'retry', 'list', 'get', 'reveal'] as const,
 	executionLimit: ['read', 'update'] as const,
 	projectExecutionLimit: ['read', 'update'] as const,
+	modelUsage: ['read'] as const,
 	testRun: ['read', 'list'] as const,
 	workflowTags: ['update', 'list'] as const,
 	role: ['manage', 'read', 'manageProject', 'list'] as const,
@@ -299,6 +300,10 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES = [
 	'projectExecutionLimit:update',
 	'securitySettings:manage',
 	'sourceControl:manage',
+	'promotions:readProviders',
+	'promotions:readEnvironments',
+	'promotions:manageProviders',
+	'promotions:manageEnvironments',
 	'workflowSettings:manage',
 	// Looking up people and roles, never managing them
 	'role:read',

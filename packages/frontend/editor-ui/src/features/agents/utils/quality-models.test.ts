@@ -1,0 +1,235 @@
+import type { ModelComparisonSummary } from '@n8n/api-types';
+import { describe, expect, it } from 'vitest';
+
+import type { AgentModelOption } from '@/features/agents/model-providers';
+
+import {
+	combinePhases,
+	numbersOf,
+	parseModelKey,
+	pickTriedComparisons,
+	rowTile,
+	tryKeyFor,
+	tryModelsByProvider,
+} from './quality-models';
+
+const NOW_KEY = 'openai/gpt-4o@c1';
+
+const summary = (
+	id: string,
+	createdAt: string,
+	modelKeys: string[],
+	baselineModelKey = NOW_KEY,
+): ModelComparisonSummary => ({
+	id,
+	status: 'completed',
+	createdAt,
+	baselineModelKey,
+	modelKeys,
+	repeats: 1,
+	totalRuns: 4,
+	finishedRuns: 4,
+});
+
+const option = (model: string, overrides: Partial<AgentModelOption['metadata']> = {}) =>
+	({
+		provider: 'openai',
+		model,
+		name: model,
+		metadata: { functionCalling: true, available: true, ...overrides },
+	}) as AgentModelOption;
+
+describe('parseModelKey', () => {
+	it('splits the model from the credential at the last @', () => {
+		expect(parseModelKey('openai/gpt-4o@c1')).toEqual({ model: 'openai/gpt-4o', credential: 'c1' });
+	});
+
+	it.each(['openai/gpt-4o', 'openai/gpt-4o@', '@c1'])('gives null for %s', (key) => {
+		expect(parseModelKey(key)).toBeNull();
+	});
+});
+
+describe('numbersOf', () => {
+	const base = { achieved: 3, runs: 4, meanCostUsd: 0.12, meanLatencyMs: 5000 };
+
+	it('maps the achieved and finished runs and the means', () => {
+		expect(numbersOf(base)).toEqual({ reached: 3, total: 4, costUsd: 0.12, durationMs: 5000 });
+	});
+
+	it('gives null when no run finished', () => {
+		expect(numbersOf({ ...base, runs: 0 })).toBeNull();
+	});
+
+	it.each([
+		['an unknown cost', { meanCostUsd: null }, { costUsd: null }],
+		['an unknown time', { meanLatencyMs: null }, { durationMs: null }],
+	])('keeps the goals and says %s, never a made-up zero', (_name, patch, expected) => {
+		expect(numbersOf({ ...base, ...patch })).toEqual({
+			reached: 3,
+			total: 4,
+			costUsd: 0.12,
+			durationMs: 5000,
+			...expected,
+		});
+	});
+});
+
+describe('pickTriedComparisons', () => {
+	it('keeps the newest comparison of each model, newest first', () => {
+		const picked = pickTriedComparisons(
+			[
+				summary('old-a', '2026-12-01T10:00:00Z', ['anthropic/a@c2']),
+				summary('b', '2026-12-03T10:00:00Z', ['google/b@c3']),
+				summary('new-a', '2026-12-02T10:00:00Z', ['anthropic/a@c2']),
+			],
+			NOW_KEY,
+		);
+
+		expect(picked.map(({ id }) => id)).toEqual(['b', 'new-a']);
+	});
+
+	it('leaves out comparisons of another baseline and comparisons of several candidates', () => {
+		const picked = pickTriedComparisons(
+			[
+				summary('other-baseline', '2026-12-02T10:00:00Z', ['anthropic/a@c2'], 'openai/gpt-4@c1'),
+				summary('many', '2026-12-02T11:00:00Z', ['anthropic/a@c2', 'google/b@c3']),
+				summary('none', '2026-12-02T12:00:00Z', []),
+				summary('single', '2026-12-02T13:00:00Z', ['anthropic/a@c2']),
+			],
+			NOW_KEY,
+		);
+
+		expect(picked.map(({ id }) => id)).toEqual(['single']);
+	});
+
+	it('gives no row while the agent has no model', () => {
+		expect(
+			pickTriedComparisons([summary('a', '2026-12-02T10:00:00Z', ['anthropic/a@c2'])], undefined),
+		).toEqual([]);
+	});
+});
+
+describe('tryModelsByProvider', () => {
+	const offers = { openai: { models: [option('gpt-4o'), option('gpt-5-mini')] } };
+	const names = (result: ReturnType<typeof tryModelsByProvider>) =>
+		(result.openai?.models ?? []).map(({ model }) => model);
+
+	it('keeps the models of the providers that have a credential', () => {
+		expect(names(tryModelsByProvider(offers, { openai: 'c1' }, new Set()))).toEqual([
+			'gpt-4o',
+			'gpt-5-mini',
+		]);
+	});
+
+	it('leaves out a provider without a credential', () => {
+		expect(tryModelsByProvider(offers, { anthropic: 'c2' }, new Set())).toEqual({});
+		expect(tryModelsByProvider(offers, null, new Set())).toEqual({});
+	});
+
+	it('leaves out a model that is not available, that cannot call tools, or that has a row', () => {
+		const result = tryModelsByProvider(
+			{
+				openai: {
+					models: [
+						option('gpt-4o'),
+						option('gone', { available: false }),
+						option('no-tools', { functionCalling: false }),
+						option('gpt-5-mini'),
+					],
+				},
+			},
+			{ openai: 'c1' },
+			new Set(['openai/gpt-4o@c1']),
+		);
+
+		expect(names(result)).toEqual(['gpt-5-mini']);
+	});
+
+	it('leaves out a provider that has no model left to try', () => {
+		const result = tryModelsByProvider(
+			{ openai: { models: [option('gpt-4o')] } },
+			{ openai: 'c1' },
+			new Set(['openai/gpt-4o@c1']),
+		);
+
+		expect(result).toEqual({});
+	});
+});
+
+describe('tryKeyFor', () => {
+	it('names the model with the credential of its provider', () => {
+		expect(tryKeyFor('openai', 'gpt-4o', { openai: 'c1' })).toBe('openai/gpt-4o@c1');
+	});
+
+	it('gives no key without a credential', () => {
+		expect(tryKeyFor('openai', 'gpt-4o', { anthropic: 'c2' })).toBeNull();
+		expect(tryKeyFor('openai', 'gpt-4o', null)).toBeNull();
+	});
+});
+
+describe('combinePhases', () => {
+	it.each([
+		[[], 'queued'],
+		[['queued', 'queued'], 'queued'],
+		[['queued', 'ended'], 'running'],
+		[['running', 'done'], 'running'],
+		[['done', 'checking'], 'checking'],
+		[['done', 'ended'], 'done'],
+		[['ended', 'ended'], 'ended'],
+	] as const)('combines %j into %s', (phases, expected) => {
+		expect(combinePhases([...phases])).toBe(expected);
+	});
+});
+
+describe('rowTile', () => {
+	const line = (role: 'user' | 'agent', id: string, text: string) =>
+		({ id, role, kind: role === 'user' ? 'user' : 'agent', text }) as const;
+
+	it('makes one lane for each example from the agent line, with the id and title of the example', () => {
+		const tile = rowTile([
+			{
+				id: 'thread-a',
+				title: 'Where is my order?',
+				phase: 'running',
+				lines: [
+					line('user', 'user', 'Where is my order?'),
+					line('agent', 'openai/a@c1', 'Looking'),
+				],
+				focusLineId: 'openai/a@c1',
+				startedAt: 2000,
+			},
+			{
+				id: 'thread-b',
+				title: 'Cancel it',
+				phase: 'queued',
+				lines: [line('agent', 'openai/a@c1', 'Waiting')],
+				focusLineId: undefined,
+				startedAt: 1000,
+			},
+		]);
+
+		expect(tile.lines).toEqual([
+			{ ...line('agent', 'thread-a', 'Looking'), label: 'Where is my order?' },
+			{ ...line('agent', 'thread-b', 'Waiting'), label: 'Cancel it' },
+		]);
+		expect(tile.phase).toBe('running');
+		expect(tile.focusLineId).toBe('thread-a');
+		expect(tile.startedAt).toBe(1000);
+	});
+
+	it('has no focus and no start time before any example started', () => {
+		const tile = rowTile([
+			{
+				id: 'thread-a',
+				title: 'A',
+				phase: 'queued',
+				lines: [line('agent', 'k', 'Waiting')],
+				focusLineId: undefined,
+				startedAt: undefined,
+			},
+		]);
+
+		expect(tile.focusLineId).toBeUndefined();
+		expect(tile.startedAt).toBeUndefined();
+	});
+});

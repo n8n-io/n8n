@@ -71,6 +71,7 @@ describe('AgentModelComparisonController', () => {
 			listGoldCases: 'agent:read',
 			estimateModelComparison: 'agent:read',
 			startModelComparison: 'agent:execute',
+			replayModelComparison: 'agent:execute',
 			listModelComparisons: 'agent:read',
 			getModelComparison: 'agent:read',
 			cancelModelComparison: 'agent:update',
@@ -121,6 +122,7 @@ describe('AgentModelComparisonController', () => {
 				skipped: [{ goldCaseId: 'g3', threadId: 't3', caseTitle: 'Case 3', reason: 'No goal.' }],
 				totalRuns: 12,
 				estimatedCostUsd: 1.5,
+				safeTestingEnabled: true,
 			});
 
 			const result = await controller.estimateModelComparison(
@@ -153,6 +155,21 @@ describe('AgentModelComparisonController', () => {
 			expect(res.status).toHaveBeenCalledWith(202);
 			expect(result).toEqual({ id: 'cmp-1' });
 			expect(runner.start).toHaveBeenCalledWith(user, 'p-1', 'a-1', payload);
+		});
+
+		it('replays a comparison with a 202 and hands the examples to the runner', async () => {
+			runner.replay.mockResolvedValue({ id: 'cmp-1' });
+			const res = mock<Response>();
+
+			const result = await controller.replayModelComparison(comparisonReq(), res, {
+				goldCaseIds: ['g1'],
+			});
+
+			expect(res.status).toHaveBeenCalledWith(202);
+			expect(result).toEqual({ id: 'cmp-1' });
+			expect(runner.replay).toHaveBeenCalledWith(user, 'p-1', 'a-1', 'cmp-1', {
+				goldCaseIds: ['g1'],
+			});
 		});
 
 		it('lists the comparisons of the agent', async () => {
@@ -221,6 +238,13 @@ describe('AgentModelComparisonController', () => {
 						payload as StartModelComparisonDto,
 					),
 			],
+			[
+				'replayModelComparison',
+				async () =>
+					await controller.replayModelComparison(comparisonReq(), mock<Response>(), {
+						goldCaseIds: [],
+					}),
+			],
 			['listModelComparisons', async () => await controller.listModelComparisons(agentReq())],
 			['getModelComparison', async () => await controller.getModelComparison(comparisonReq())],
 			[
@@ -241,6 +265,7 @@ describe('AgentModelComparisonController', () => {
 			expect(goldCases.list).not.toHaveBeenCalled();
 			expect(planner.plan).not.toHaveBeenCalled();
 			expect(runner.start).not.toHaveBeenCalled();
+			expect(runner.replay).not.toHaveBeenCalled();
 			expect(comparisons.cancel).not.toHaveBeenCalled();
 			expect(comparisons.list).not.toHaveBeenCalled();
 			expect(comparisons.get).not.toHaveBeenCalled();

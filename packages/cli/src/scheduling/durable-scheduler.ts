@@ -16,6 +16,7 @@ import { InstanceSettings } from 'n8n-core';
 import { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/scheduler-metrics.service';
 
 import { AgentScheduledJobOwner } from './agent-scheduled-job-owner';
+import { AgentSessionScheduledJobOwner } from './agent-session-scheduled-job-owner';
 import { PollTriggerTaskHandler } from './poll-trigger-node/poll-trigger-task-handler';
 import { ScheduleTriggerTaskHandler } from './schedule-trigger-node/schedule-trigger-task-handler';
 import { createScheduledJobOwnerRegistry } from './scheduled-job-owner-registry';
@@ -46,6 +47,7 @@ export class DurableScheduler implements Scheduler {
 		workflowOwner: WorkflowScheduledJobOwner,
 		agentOwner: AgentScheduledJobOwner,
 		systemTaskOwner: SystemTaskScheduledJobOwner,
+		agentSessionOwner: AgentSessionScheduledJobOwner,
 		eventService: EventService,
 	) {
 		const config = globalConfig.scheduler;
@@ -81,7 +83,12 @@ export class DurableScheduler implements Scheduler {
 					reconciliation: config.ownerReconciliationEnabled
 						? {
 								jobStore: jobs,
-								owners: createScheduledJobOwnerRegistry(workflowOwner, agentOwner, systemTaskOwner),
+								owners: createScheduledJobOwnerRegistry(
+									workflowOwner,
+									agentOwner,
+									systemTaskOwner,
+									agentSessionOwner,
+								),
 								options: {
 									settleSeconds: config.ownerSettleSeconds,
 									quarantineGraceSeconds: config.ownerQuarantineGraceSeconds,

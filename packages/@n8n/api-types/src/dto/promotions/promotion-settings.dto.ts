@@ -1,4 +1,3 @@
-import '../../openapi-extend';
 import {
 	promotionProjectAccessSchema,
 	type PromotionProjectAccessSettings,
@@ -10,41 +9,31 @@ import { Z } from '../../zod-class';
 const ACCESS_OPTIONS =
 	'`instanceAdmins`: only instance owners and admins. `projectAdmins`: also project admins, in their projects. `projectAdminsAndEditors`: also project admins and editors, in their projects.';
 
-// Rebuilt from the options with this package's zod, which `openapi-extend` extends. The schema
-// from `@n8n/permissions` can resolve to another zod copy that has no `.openapi()`.
-const accessSchema = z.enum(promotionProjectAccessSchema.options);
+const accessSchema = promotionProjectAccessSchema;
 
-const whoCanPromote = accessSchema.openapi({
-	description: `Who can promote a project and see its promotion reviews. ${ACCESS_OPTIONS}`,
-});
-const whoCanApprove = accessSchema.openapi({
-	description: `Who can see and approve the promotion reviews of a project. ${ACCESS_OPTIONS}`,
-});
-const whoCanApply = accessSchema.openapi({
-	description: `Who can apply changes into a project. ${ACCESS_OPTIONS}`,
+const whoCanApprove = accessSchema.meta({
+	description: `Who can approve the promotion reviews of a project. Project admins and editors can always see the reviews of their project. ${ACCESS_OPTIONS}`,
 });
 
 export const promotionRequireApprovalSchema = z.enum(['whenConfigured', 'alwaysRequired']);
 export type PromotionRequireApproval = z.infer<typeof promotionRequireApprovalSchema>;
 
-const requireApproval = promotionRequireApprovalSchema.openapi({
+const requireApproval = promotionRequireApprovalSchema.meta({
 	description:
 		'Whether a promote needs a review. `whenConfigured`: each Promote environment uses its own review setting. `alwaysRequired`: every promote with a `gitlab` provider pushes a new branch and opens a merge request. A `git` provider has no reviews, so each Promote environment keeps its own setting.',
 });
 
-const reviewsEnabled = z.boolean().openapi({
+const reviewsEnabled = z.boolean().meta({
 	description:
 		'Whether promotion reviews are on. `false`: every promote pushes to the base branch, whatever the Promote environment and `requireApproval` say. The default is `true`.',
 });
 
-const projectEnvironments = z.boolean().openapi({
+const projectEnvironments = z.boolean().meta({
 	description: 'Whether project environments are on for this instance.',
 });
 
 export class PromotionSettingsPublicDto extends Z.class({
-	whoCanPromote,
 	whoCanApprove,
-	whoCanApply,
 	reviewsEnabled,
 	requireApproval,
 	projectEnvironments,
@@ -53,9 +42,7 @@ export class PromotionSettingsPublicDto extends Z.class({
 /** Only the settings to change, so a change never overwrites a newer value of another setting. */
 export class UpdatePromotionSettingsDto extends Z.class(
 	{
-		whoCanPromote: whoCanPromote.optional(),
 		whoCanApprove: whoCanApprove.optional(),
-		whoCanApply: whoCanApply.optional(),
 		reviewsEnabled: reviewsEnabled.optional(),
 		requireApproval: requireApproval.optional(),
 		projectEnvironments: projectEnvironments.optional(),

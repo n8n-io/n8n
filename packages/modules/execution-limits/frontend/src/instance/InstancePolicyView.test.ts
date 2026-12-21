@@ -61,13 +61,14 @@ describe('InstancePolicyView', () => {
 	});
 
 	it('shows the period and the hard limit from the server', async () => {
-		const { getByRole, getByText, getByTestId } = await render({
+		const { getByRole, getByText, getByTestId, queryByTestId } = await render({
 			periodUnit: 'month',
 			maxExecutions: 1000,
 		});
 
 		expect(getByRole('heading', { name: 'Instance policy' })).toBeInTheDocument();
 		expect(getByTestId('instance-policy-badge')).toHaveTextContent('Applies to all');
+		expect(queryByTestId('instance-policy-preview-badge')).not.toBeInTheDocument();
 		expect(
 			getByText('One limit on total executions across the whole instance.'),
 		).toBeInTheDocument();

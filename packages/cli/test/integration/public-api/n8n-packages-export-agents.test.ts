@@ -41,6 +41,7 @@ import { createProjectVariable } from '@test-integration/db/variables';
 import { setupTestServer } from '@test-integration/utils';
 import { storedAgentConfig } from '@/modules/agents/__tests__/test-utils/stored-agent-config';
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
+import { SkillService } from '@/modules/skills';
 import { createSkill, deleteAllSkills, toSkillContent } from '@/modules/skills/testing';
 
 beforeAll(async () => await testModules.loadModules(['n8n-packages', 'skills', 'agents']));
@@ -415,3 +416,41 @@ it.each(['selected', 'Agent dependency', 'workflow dependency'] as const)(
 		}
 	},
 );
+
+describe('Skill availability', () => {
+	afterEach(() => {
+		delete process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS;
+	});
+
+	it('rejects the option while the preview flag is off', async () => {
+		const { id } = await createSkill({ projectId: project.id });
+		const caller = await createOwnerWithApiKey({ scopes: ['skill:export'] });
+
+		const response = await server
+			.publicApiAgentFor(caller)
+			.post('/n8n-packages/export')
+			.send({ skillIds: [id], includeSkillAvailability: true });
+
+		expect(response.statusCode).toBe(400);
+		expect(response.body).toMatchObject({
+			message: 'includeSkillAvailability is not available on this instance.',
+		});
+	});
+
+	it('writes Skill availability when the request asks for it', async () => {
+		process.env.N8N_ENV_FEAT_AGENT_SKILL_PROMOTIONS = 'true';
+		const { id } = await createSkill({ projectId: project.id });
+		await Container.get(SkillService).setAssistantAvailability(id, true, { projectId: project.id });
+		const caller = await createOwnerWithApiKey({ scopes: ['skill:export'] });
+
+		const { reader, manifest } = await download(
+			{ skillIds: [id], includeSkillAvailability: true },
+			caller,
+		);
+
+		expect(manifest.packageFormatVersion).toBe('3');
+		expect(await Container.get(N8nPackageParser).getSkills(reader, manifest)).toEqual([
+			expect.objectContaining({ id, availableToAssistant: true, availableToMCP: false }),
+		]);
+	});
+});

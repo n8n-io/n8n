@@ -139,6 +139,7 @@ export function toExecutionSnapshot(
 		createdAt: record.createdAt.toISOString(),
 		updatedAt: record.updatedAt.toISOString(),
 		finishedAt: record.finishedAt?.toISOString() ?? null,
+		deadline: record.deadline?.toISOString() ?? null,
 		// Absent unless the request asked for steps, which a caller cannot tell
 		// from an execution that ran none.
 		...('steps' in record
@@ -146,6 +147,7 @@ export function toExecutionSnapshot(
 					steps: record.steps.map(toStepDetail),
 					parentWorkflowId: record.parentWorkflowId,
 					subExecutions: record.subExecutions,
+					journal: record.journal,
 				}
 			: {}),
 	};
@@ -156,6 +158,11 @@ function toStepDetail(record: StepView): StepDetail {
 		id: record.id,
 		nodeId: record.nodeId,
 		iteration: record.iteration,
+		kind: record.kind,
+		declaringStepId: record.declaringStepId,
+		round: record.round,
+		position: record.position,
+		actionContext: record.actionContext,
 		status: record.status,
 		outputs: record.outputs,
 		outputSources: record.outputSources,
