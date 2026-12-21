@@ -24,6 +24,7 @@ describe('getTokenSections', () => {
 			'## Colours',
 			'## Type',
 			'## Spacing',
+			'## Height',
 			'## Radius',
 			'## Shadow',
 			'## Motion',
@@ -64,9 +65,11 @@ describe('getTokenSections', () => {
 		expect(type).toMatch(/\| `--font-size--[\w-]+` \|/);
 		expect(type).toMatch(/\| `--font-weight--[\w-]+` \|/);
 		expect(type).toMatch(/\| `--line-height--[\w-]+` \|/);
+		expect(type).toMatch(/\| `--letter-spacing--[\w-]+` \|/);
 	});
 
 	it('lists radius, shadow, and motion tokens', () => {
+		expect(section('## Height')).toMatch(/\| `--height--[\w-]+` \|/);
 		expect(section('## Radius')).toMatch(/\| `--radius[\w-]*` \|/);
 		expect(section('## Shadow')).toContain('| Token | Light | Dark |');
 		expect(section('## Motion')).toMatch(/\| `--duration--[\w-]+` \|/);

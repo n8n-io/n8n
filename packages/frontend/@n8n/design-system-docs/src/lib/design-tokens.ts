@@ -287,6 +287,8 @@ export function getTokenSections(): string[] {
 		tokenTable(withPrefix(primitives, '--font-weight')),
 		'### Line height',
 		tokenTable(withPrefix(primitives, '--line-height')),
+		'### Letter spacing',
+		tokenTable(withPrefix(primitives, '--letter-spacing')),
 	];
 
 	const shadows = withPrefix(primitives, '--shadow', '--shadow-color');
@@ -295,6 +297,7 @@ export function getTokenSections(): string[] {
 		colourSection,
 		typeSection,
 		['## Spacing', tokenTable(withPrefix(primitives, '--spacing'))],
+		['## Height', tokenTable(withPrefix(primitives, '--height'))],
 		['## Radius', tokenTable(withPrefix(primitives, '--radius'))],
 		[
 			'## Shadow',
