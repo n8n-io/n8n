@@ -94,8 +94,8 @@ const getRootAttrs = () => {
 		border-color 0.15s ease;
 
 	&[data-state='checked'] {
-		background-color: var(--switch--color--background--active);
-		border-color: var(--switch--color--background--active);
+		background-color: var(--background--brand);
+		border-color: var(--background--brand);
 	}
 
 	&:focus-visible {
