@@ -149,6 +149,35 @@ describe('workflow list custom field filter', () => {
 		expect(result).toEqual({ count: 0, data: [] });
 	});
 
+	test('a value of a field that no longer applies to workflows does not match', async () => {
+		const team = await defineField({
+			key: 'team',
+			label: 'Team',
+			type: 'single-select',
+			options: ['Core'],
+		});
+		await workflowWith('core', { team: { label: 'Core' } });
+		expect(await workflowNames({ team: 'Core' })).toEqual(['core']);
+
+		await testServer
+			.authAgentFor(owner)
+			.patch(`/custom-fields/${team.id}`)
+			.send({ appliesTo: ['agent'] })
+			.expect(200);
+		expect(await workflowNames({ team: 'Core' })).toEqual([]);
+	});
+
+	test('a key named constructor filters the list', async () => {
+		await defineField({
+			key: 'constructor',
+			label: 'Builder',
+			type: 'single-select',
+			options: ['Finance'],
+		});
+		await workflowWith('built', { constructor: { label: 'Finance' } });
+		expect(await workflowNames({ constructor: 'Finance' })).toEqual(['built']);
+	});
+
 	test('the count matches the filter', async () => {
 		const result = await listWorkflows({ customFields: { region: 'EU' } });
 		expect(result.count).toBe(2);
