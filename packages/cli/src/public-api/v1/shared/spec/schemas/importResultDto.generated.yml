@@ -577,6 +577,7 @@ properties:
                 - not-applicable
                 - unknown-user
                 - definition-limit
+                - invalid-label
           required:
             - kind
             - sourceId

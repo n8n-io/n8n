@@ -15,9 +15,15 @@ export interface CustomFieldValuesExport {
 	usages: CustomFieldUsage[];
 }
 
+const byLabelKey = (a: string, b: string) => {
+	const [keyA, keyB] = [a.toLowerCase(), b.toLowerCase()];
+	return keyA < keyB ? -1 : keyA > keyB ? 1 : 0;
+};
+
+/** Multi-select labels are sorted, so that the same value gives the same file on each instance. */
 const toPackageValues = (value: CustomFieldValueResponse | undefined): string[] => {
 	if (!value) return [];
-	if (value.type === 'multi-select') return value.value.map(({ label }) => label);
+	if (value.type === 'multi-select') return value.value.map(({ label }) => label).sort(byLabelKey);
 	if (value.type === 'single-select') return [value.value.label];
 	return value.value.email ? [value.value.email] : [];
 };
