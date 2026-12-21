@@ -797,6 +797,14 @@ export const Multiple = {
 		items: fruitItems,
 		modelValue: ['apple', 'banana'],
 	},
+	parameters: {
+		docs: {
+			description: {
+				story:
+					'Multiple selection adds values from the list only. Typed text filters the list. A comma, paste, blur, or tab does not create a tag.',
+			},
+		},
+	},
 } satisfies Story;
 
 export const ControlledUncontrolled = {

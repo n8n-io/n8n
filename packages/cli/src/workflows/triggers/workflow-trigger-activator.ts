@@ -546,7 +546,9 @@ export class WorkflowTriggerActivator {
 	 * `Workflow` can be built around these nodes. External webhook
 	 * deregistration needs the node type and is left behind, as an abandoned
 	 * teardown would be. Nodes that the `AsyncTriggerRegistrar` handles, matched
-	 * by type and version alone, are deregistered there instead.
+	 * by type and version alone, are also deregistered there. Both teardowns are
+	 * needed: a listed poll type is armed on the leader, and counts as leased only
+	 * once its type fails to load.
 	 */
 	async deregisterUnresolvableNodes(
 		workflowId: WorkflowId,
@@ -565,15 +567,13 @@ export class WorkflowTriggerActivator {
 		// Settle every node before rethrowing: the caller releases the workflow
 		// lock on a throw, and a sibling still tearing down must not outlive it.
 		const results = await Promise.allSettled([
-			...nodes
-				.filter((node) => !asyncNodeIds.has(node.id))
-				.map(
-					async (node) =>
-						await raceAbort(
-							this.nonWebhookTriggerRegistrar.deregister(workflowId, node.id, abort.onDetached),
-							abort,
-						),
-				),
+			...nodes.map(
+				async (node) =>
+					await raceAbort(
+						this.nonWebhookTriggerRegistrar.deregister(workflowId, node.id, abort.onDetached),
+						abort,
+					),
+			),
 			this.deregisterAsyncTriggers(workflowId, [...asyncNodeIds], abort),
 		]);
 		this.throwRejectedPhaseError(results);

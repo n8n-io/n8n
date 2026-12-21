@@ -249,6 +249,8 @@ jobs:
 
       - name: Run code-health
         env:
+          # Cap V8 heap so rules that load whole packages into ts-morph fail in CI.
+          NODE_OPTIONS: --max-old-space-size=768
           CODE_HEALTH_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           CODE_HEALTH_CHANGED_FILES: ${{ needs.changes.outputs.changed-files }}
           CODE_HEALTH_ADDED_FILES: ${{ needs.changes.outputs.added-files }}
