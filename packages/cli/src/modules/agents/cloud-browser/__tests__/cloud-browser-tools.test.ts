@@ -1786,11 +1786,22 @@ describe('createCloudBrowserTools', () => {
 			expect(execute).toHaveBeenCalled();
 		});
 
-		it('opens a new session on a different site without asking when the admin allows every site, also from a session that uses a saved login', async () => {
+		it('asks before a session that uses a saved login opens a new session on a different site, also when the admin allows every site', async () => {
 			policy = 'always_allow';
 			sessions.savedLoginDomain.mockReturnValue('github.com');
 
-			await callTool('browser_start_session', { url: 'https://gitlab.com' });
+			expect(await callTool('browser_start_session', { url: 'https://gitlab.com' })).toBe(
+				suspended,
+			);
+			expect(suspend).toHaveBeenCalledWith(...approvalCard('browser_start_session', 'gitlab.com'));
+			expect(sessions.start).not.toHaveBeenCalled();
+		});
+
+		it('opens a new session on the saved login site without asking when the admin allows every site', async () => {
+			policy = 'always_allow';
+			sessions.savedLoginDomain.mockReturnValue('github.com');
+
+			await callTool('browser_start_session', { url: 'https://gist.github.com' });
 
 			expect(suspend).not.toHaveBeenCalled();
 			expect(sessions.start).toHaveBeenCalled();

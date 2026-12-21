@@ -306,15 +306,6 @@ export async function createCloudBrowserTools({
 	});
 
 	/**
-	 * The site of the saved login that the call acts with. Absent when the session uses no saved
-	 * login, and for a call that opens a new session: the new session replaces that session.
-	 */
-	const savedLoginSiteOf = (threadId: string, toolName: string) =>
-		toolName === CLOUD_BROWSER_START_SESSION_TOOL_NAME
-			? undefined
-			: sessions.savedLoginDomain(threadId);
-
-	/**
 	 * Lets a call use the hostnames it touches. Returns what stops the call: a refusal, or the
 	 * card that asks the user about the first hostname without a grant. Returns nothing when
 	 * the call can run.
@@ -326,7 +317,7 @@ export async function createCloudBrowserTools({
 		resources: AffectedResource[],
 	) => {
 		const policy = await siteApprovalPolicy();
-		const loginSite = savedLoginSiteOf(threadId, toolName);
+		const loginSite = sessions.savedLoginDomain(threadId);
 		for (const { kind, resource: hostname, description } of resources) {
 			// Only hostnames are checked here, so a call that touches anything else does not run.
 			if (kind !== 'host') return errorResult(UNSUPPORTED_RESOURCE_MESSAGE);
