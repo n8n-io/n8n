@@ -233,6 +233,7 @@ export class GymSimulationBackend implements SimulationBackend {
 			? await this.saveFallbackWorld(
 					worldId,
 					world.fallbackWorld.then(({ worldId: id }) => id),
+					world.savedFallback,
 				)
 			: world.savedFallback === undefined
 				? undefined
@@ -244,11 +245,13 @@ export class GymSimulationBackend implements SimulationBackend {
 	/**
 	 * Best effort: without the saved LLM mock world, a restore makes a new scenario. The save
 	 * waits for the LLM mock world for the time of one LLM mock call at most, so an LLM mock that
-	 * does not open its world cannot hold the end of a turn.
+	 * does not open its world cannot hold the end of a turn. That world gave no reply yet, so the
+	 * save keeps the LLM mock world that it restores (`restoring`), when it has one.
 	 */
 	private async saveFallbackWorld(
 		worldId: string,
 		mockWorldId: Promise<string>,
+		restoring?: unknown,
 	): Promise<string | undefined> {
 		const deadline = new AbortController();
 		const timer = setTimeout(() => deadline.abort(), LLM_MOCK_CALL_TIMEOUT_MS);
@@ -264,7 +267,7 @@ export class GymSimulationBackend implements SimulationBackend {
 						timeoutMs: LLM_MOCK_CALL_TIMEOUT_MS,
 					},
 				);
-				return undefined;
+				return restoring === undefined ? undefined : JSON.stringify(restoring);
 			}
 			this.logger.warn('Failed to save the LLM mock world of a test chat', {
 				error: error instanceof Error ? error.message : String(error),
