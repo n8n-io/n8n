@@ -1,0 +1,19 @@
+packages/frontend/@n8n/design-system-docs/src/lib/design-tokens.test.ts
+  s_552d4e40739e46::t_9b39ec9bc54ed6 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b448c513ed769137f349fc2034886c3af49fe0d6",
+  "prompts": {},
+  "sessions": {
+    "s_552d4e40739e46": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a299e1-6851-71c7-b5eb-b31cd8b6a9cf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
