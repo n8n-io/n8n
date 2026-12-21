@@ -296,6 +296,30 @@ describe('createWakeupTimersTool', () => {
 		expect(wakeupTimerService.scheduleWakeup).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		['offset-less timestamp', '2026-12-14T15:30:00'],
+		['impossible calendar date', '2027-02-30T09:00:00Z'],
+		['impossible timezone offset', '2026-12-14T15:30:00+25:00'],
+	])('rejects wakeAt with %s (%s)', async (_label, wakeAt) => {
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+		});
+
+		const result = await invoke(
+			tool,
+			{ action: 'schedule', wakeAt, reason: 'Check back' },
+			makeCtx({ threadId: 'thread-1', resourceId: 'draft-chat:user-1' }),
+		);
+
+		expect(result).toEqual({
+			status: 'rejected',
+			note: 'wakeAt must be a valid ISO-8601 timestamp with an explicit timezone offset (for example, "2026-12-14T15:30:00Z").',
+		});
+		expect(wakeupTimerService.scheduleWakeup).not.toHaveBeenCalled();
+	});
+
 	it('returns rejected when cancelling a timer that is currently firing', async () => {
 		const tool = createWakeupTimersTool({
 			agentId: 'agent-1',

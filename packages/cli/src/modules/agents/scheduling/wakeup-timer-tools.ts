@@ -1,5 +1,6 @@
 import type { BuiltTool } from '@n8n/agents';
 import { Tool } from '@n8n/agents/tool';
+import { isoDateTime } from '@n8n/api-types';
 import { ConflictError, UserError } from '@n8n/errors';
 import { z } from 'zod';
 
@@ -31,6 +32,11 @@ export interface WakeupTimerToolsOptions {
 	projectId: string;
 	wakeupTimerService: AgentWakeupTimerService;
 }
+
+const wakeupDatetimeSchema = isoDateTime({ offset: true }).refine(
+	(value) => !Number.isNaN(Date.parse(value)),
+	'Invalid ISO-8601 datetime',
+);
 
 const wakeupTimersInputSchema = z.object({
 	action: z
@@ -184,6 +190,13 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 			if (input.delaySeconds !== undefined) {
 				wakeAt = new Date(Date.now() + input.delaySeconds * 1000);
 			} else if (input.wakeAt !== undefined) {
+				if (!wakeupDatetimeSchema.safeParse(input.wakeAt).success) {
+					return {
+						status: 'rejected',
+						note: 'wakeAt must be a valid ISO-8601 timestamp with an explicit timezone offset (for example, "2026-12-14T15:30:00Z").',
+					};
+				}
+
 				wakeAt = new Date(input.wakeAt);
 			} else {
 				return {
