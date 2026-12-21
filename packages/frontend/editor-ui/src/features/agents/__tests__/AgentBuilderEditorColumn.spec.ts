@@ -203,8 +203,7 @@ vi.mock('../components/AgentKnowledgeStorageNotice.vue', () => ({
 	default: {
 		name: 'AgentKnowledgeStorageNotice',
 		props: ['state', 'ownBytes', 'collectionsBytes', 'usedBytes', 'limitBytes', 'filesOnly'],
-		template:
-			'<div :data-test-id="`agent-storage-${state}`" />',
+		template: '<div :data-test-id="`agent-storage-${state}`" />',
 	},
 }));
 
