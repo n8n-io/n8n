@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
 describe('generated timezone data', () => {
-	const filePath = fileURLToPath(new URL('../../dist/timezones.json', import.meta.url));
+	const filePath = join(__dirname, '../../dist/timezones.json');
 	const { data } = JSON.parse(readFileSync(filePath, 'utf8')) as {
 		data: Record<string, string>;
 	};
