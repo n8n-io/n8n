@@ -55,6 +55,10 @@ function evalRunOptions(runtime: ReconstructedAgentRuntime): AgentEvaluationRunt
 			sessionId: scope.sessionId,
 			agentId: scope.agentId,
 			...(runtime.modelCredentialGatewayManaged ? { modelCredentialGatewayManaged: true } : {}),
+			...(runtime.budget?.alertConfigurationId
+				? { alertConfigurationId: runtime.budget.alertConfigurationId }
+				: {}),
+			...(runtime.guardrailApproval ? { approvalContext: runtime.guardrailApproval } : {}),
 		};
 		return withToolGuardrails(withBudgetGuardrail(options, budgetInput), {
 			toolGuardrails: runtime.toolGuardrails,
