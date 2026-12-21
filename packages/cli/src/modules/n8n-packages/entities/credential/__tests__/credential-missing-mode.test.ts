@@ -40,6 +40,32 @@ describe('credentialBlockingFailures', () => {
 			).toEqual([]);
 		});
 
+		it.each([
+			['the credential exists on the instance', { existsOnInstance: true }],
+			['the reason says the project cannot use it', { reason: 'access-required' as const }],
+			[
+				'the reason says it is not a project credential',
+				{ reason: 'incompatible-usage-scope' as const },
+			],
+		])('still blocks not_found when %s', (_, extra) => {
+			const failure = {
+				...createFailure(
+					{
+						id: 'cred-1',
+						name: 'X',
+						type: 'githubApi',
+						usedBy: [{ kind: 'workflow', id: 'wf-1' }],
+					},
+					'not_found',
+				),
+				...extra,
+			};
+			const resolution = { successes: new Map(), failures: [failure] };
+
+			expect(credentialBlockingFailures('create-stub', resolution)).toEqual([failure]);
+			expect(credentialsToStub('create-stub', resolution)).toEqual([]);
+		});
+
 		it('still blocks not_found when an explicit binding target is missing', () => {
 			const failure = {
 				...createFailure(
