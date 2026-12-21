@@ -22,8 +22,7 @@ const config = createVitestConfig({
 				name: 'node',
 				environment: 'node',
 				include: nodeTests,
-				env: { TZ: 'UTC' },
-				setupFiles: ['@n8n/vitest-config/setup/unit-network'],
+				setupFiles: ['@n8n/vitest-config/setup/frontend-unit'],
 			},
 		},
 		{
@@ -37,6 +36,9 @@ const config = createVitestConfig({
 						// a second instance of Pinia or CodeMirror without the query.
 						inline: [
 							'@pinia/testing',
+							'fake-indexeddb',
+							'ag-grid-community',
+							'ag-grid-vue3',
 							'@codemirror/',
 							'@lezer/',
 							'@replit/codemirror-indentation-markers',

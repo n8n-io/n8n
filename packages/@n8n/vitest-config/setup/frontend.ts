@@ -20,9 +20,7 @@ import '@testing-library/jest-dom/vitest';
 import { configure } from '@testing-library/vue';
 import { afterEach, beforeAll, vi } from 'vitest';
 
-import './unit-network.js';
-
-process.env.TZ = 'UTC';
+import './frontend-unit.js';
 
 configure({ testIdAttribute: 'data-test-id' });
 

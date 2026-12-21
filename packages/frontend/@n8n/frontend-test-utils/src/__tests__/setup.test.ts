@@ -7,6 +7,8 @@ describe('unit test network', () => {
 		} finally {
 			vi.unstubAllGlobals();
 		}
-		await expect(fetch('https://unmocked.invalid/test')).rejects.toThrow(/Disallowed net connect/);
+		await expect(fetch('https://unmocked.invalid/test')).rejects.toMatchObject({
+			cause: { code: 'UND_MOCK_ERR_MOCK_NOT_MATCHED' },
+		});
 	});
 });

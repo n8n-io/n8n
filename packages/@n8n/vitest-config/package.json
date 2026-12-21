@@ -17,8 +17,8 @@
     }
   },
   "dependencies": {
-    "nock": "catalog:",
-    "typescript": "catalog:typescript-tooling"
+    "typescript": "catalog:typescript-tooling",
+    "undici": "catalog:undici-v7"
   },
   "devDependencies": {
     "@n8n/typescript-config": "workspace:*",
@@ -37,7 +37,7 @@
       "require": "./dist/frontend.js",
       "types": "./dist/frontend.d.ts"
     },
-    "./setup/unit-network": "./dist/setup/unit-network.js",
+    "./setup/frontend-unit": "./dist/setup/frontend-unit.js",
     "./setup/frontend": {
       "import": "./dist/setup/frontend.js",
       "require": "./dist/setup/frontend.js",

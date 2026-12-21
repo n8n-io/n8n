@@ -5157,12 +5157,12 @@ importers:
 
   packages/@n8n/vitest-config:
     dependencies:
-      nock:
-        specifier: 'catalog:'
-        version: 14.0.14
       typescript:
         specifier: catalog:typescript-tooling
         version: '@typescript/typescript6@6.0.2'
+      undici:
+        specifier: ^7.30.5
+        version: 7.30.5
     devDependencies:
       '@n8n/typescript-config':
         specifier: workspace:*
