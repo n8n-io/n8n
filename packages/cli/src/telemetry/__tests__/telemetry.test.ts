@@ -1383,10 +1383,10 @@ describe('Telemetry', () => {
 		});
 		const workflowRepository = mock<WorkflowRepository>({
 			getActiveTriggerCount: async () => 7,
-			getCountByEngine: async () => ({
+			getCountByEngine: vi.fn(async () => ({
 				total: { v1: 10, v2: 3 },
 				active: { v1: 4, v2: 2 },
-			}),
+			})),
 		});
 
 		let pulseTelemetry: Telemetry;
@@ -1436,6 +1436,7 @@ describe('Telemetry', () => {
 					{ type: 'main', cpu: 2, memory_kib: 2048, version: '1.0.0', count: 1 },
 					{ type: 'worker', cpu: null, memory_kib: null, version: '1.0.0', count: 1 },
 				],
+				workflows_by_engine: { total: { v1: 10, v2: 3 }, active: { v1: 4, v2: 2 } },
 			});
 		});
 
@@ -1456,13 +1457,14 @@ describe('Telemetry', () => {
 			);
 		});
 
-		test('should count workflows by engine when the engine-v2 module is active', async () => {
-			mockInstance(ModuleRegistry, { isActive: (name: string) => name === 'engine-v2' });
+		test('should count workflows by engine without archived ones, also when the engine-v2 module is off', async () => {
+			mockInstance(ModuleRegistry, { isActive: () => false });
 			// @ts-expect-error Assigning to private property
 			pulseTelemetry.rudderStack = mockRudderStack;
 
 			await pulseTelemetry.sendPulsePacket();
 
+			expect(workflowRepository.getCountByEngine).toHaveBeenCalledWith({ excludeArchived: true });
 			expect(spyTrack).toHaveBeenCalledWith(
 				'pulse',
 				expect.objectContaining({

@@ -1,4 +1,4 @@
-import { Logger, ModuleRegistry } from '@n8n/backend-common';
+import { Logger } from '@n8n/backend-common';
 import { OutboundHttp } from '@n8n/backend-network';
 import {
 	InstanceRegistryProxyService,
@@ -310,13 +310,16 @@ export class Telemetry implements TelemetryTracker {
 	}
 
 	/**
-	 * Workflow counts by engine, only while the `engine-v2` module is active.
-	 * Without it every workflow runs on v1, so the query would add nothing.
+	 * Workflow counts by engine, without archived workflows. Sent also when the
+	 * `engine-v2` module is off, because v2 workflows then fail and do not run on v1.
+	 * The query reads the engine from the workflow settings, so it does not need the module.
 	 */
 	private async countWorkflowsByEngine() {
-		if (!Container.get(ModuleRegistry).isActive('engine-v2')) return {};
-
-		return { workflows_by_engine: await this.workflowRepository.getCountByEngine() };
+		return {
+			workflows_by_engine: await this.workflowRepository.getCountByEngine({
+				excludeArchived: true,
+			}),
+		};
 	}
 
 	private flushPublicApiInvocations() {
