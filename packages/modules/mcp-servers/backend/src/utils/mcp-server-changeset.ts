@@ -1,5 +1,56 @@
-import type { McpServerChangesetCapability, McpServerToolKind } from '@n8n/api-types';
+import type {
+	McpServerApp,
+	McpServerAppChange,
+	McpServerChangesetCapability,
+	McpServerToolKind,
+} from '@n8n/api-types';
 import { isDeepStrictEqual } from 'node:util';
+
+type NamedTool = { key: string; toolName: string };
+
+function appAccess(app: McpServerApp, tools: NamedTool[]) {
+	const names = new Map(tools.map((tool) => [tool.key, tool.toolName]));
+	const name = (id: string) => names.get(id) ?? id;
+	return {
+		entry: app.entryToolIds.map(name),
+		shared: app.sharedToolIds.map(name),
+		appOnly: app.appOnlyToolIds.map(name),
+	};
+}
+
+/** Compare the source too, but send only the tools and their names to the publish dialog. */
+export function diffApps(
+	draft: McpServerApp[],
+	tools: NamedTool[],
+	published: McpServerApp[],
+	previousTools: NamedTool[],
+): McpServerAppChange[] {
+	const changes: McpServerAppChange[] = [];
+	const previous = new Map(published.map((app) => [app.id, app]));
+	for (const app of draft) {
+		const { id, name } = app;
+		const old = previous.get(id);
+		previous.delete(id);
+		const after = appAccess(app, tools);
+		if (!old) {
+			changes.push({ id, name, change: 'added', after });
+			continue;
+		}
+		const before = appAccess(old, previousTools);
+		if (!isDeepStrictEqual(old, app) || !isDeepStrictEqual(before, after)) {
+			changes.push({ id, name, change: 'changed', before, after });
+		}
+	}
+	for (const app of previous.values()) {
+		changes.push({
+			id: app.id,
+			name: app.name,
+			change: 'removed',
+			before: appAccess(app, previousTools),
+		});
+	}
+	return changes;
+}
 
 /** The fields of a tool that a publish compares. */
 export type McpServerChangesetTool = {

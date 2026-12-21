@@ -543,6 +543,7 @@ erDiagram
   uuid versionId FK
 }
 "public.mcp_server_version" {
+  json apps
   timestamp_3__with_time_zone createdAt
   uuid createdById FK
   text description

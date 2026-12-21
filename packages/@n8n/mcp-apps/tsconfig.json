@@ -31,6 +31,7 @@
 	// design-system's ambient shims are in `include` and not in `types`: `vize check` cannot
 	// resolve a relative `types` entry (TS2688).
 	"include": [
+		"bridge-plugin.mts",
 		"src/**/*.ts",
 		"src/**/*.vue",
 		"../../frontend/@n8n/design-system/src/shims-modules.d.ts"

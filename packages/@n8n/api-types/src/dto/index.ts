@@ -8,7 +8,11 @@ export { RestoreAppVersionDto } from './app/restore-app-version.dto';
 export { SetAppBindingsDto } from './app/set-app-bindings.dto';
 
 export { CreateMcpServerDto } from './mcp-server/create-mcp-server.dto';
-export { UpdateMcpServerDto, UpdateMcpServerSettingsDto } from './mcp-server/update-mcp-server.dto';
+export {
+	PreviewMcpServerAppDto,
+	UpdateMcpServerDto,
+	UpdateMcpServerSettingsDto,
+} from './mcp-server/update-mcp-server.dto';
 export { McpServerSlugQueryDto } from './mcp-server/mcp-server-slug-query.dto';
 export { McpServerDraftVersionQueryDto } from './mcp-server/mcp-server-draft-version-query.dto';
 export { AddMcpServerToolsDto } from './mcp-server/add-mcp-server-tools.dto';

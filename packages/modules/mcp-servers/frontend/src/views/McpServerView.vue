@@ -294,12 +294,14 @@ async function openAssistant(prefill?: InstanceAiPrefillPayload) {
 	});
 }
 
-async function onBuildWithAssistant() {
+async function onBuildWithAssistant(prompt?: string) {
 	if (!server.value) return;
 	await openAssistant({
-		text: i18n.baseText('mcpServers.assistant.build.prompt', {
-			interpolate: { name: server.value.name },
-		}),
+		text:
+			prompt ??
+			i18n.baseText('mcpServers.assistant.build.prompt', {
+				interpolate: { name: server.value.name },
+			}),
 		prefillType: 'mcp_server_build_prompt',
 	});
 }
@@ -378,8 +380,8 @@ async function onRename(changes: { name?: string; slug?: string; expectedSlug?: 
 			changes,
 		);
 		applyResponse(updated);
-		// The Build tab holds its own copy of the server, and its "Server URL" panel shows the slug.
-		if (changes.slug) contentsRefreshKey.value++;
+		// Contents needs the new draft version for app edits, even if the URL did not change.
+		contentsRefreshKey.value++;
 		renameOpen.value = false;
 		toast.showMessage({
 			type: 'success',

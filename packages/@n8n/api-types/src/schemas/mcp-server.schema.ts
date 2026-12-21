@@ -330,6 +330,53 @@ export type McpServerUrlTarget = z.infer<typeof mcpServerUrlTargetSchema>;
  */
 export const mcpServerDraftVersionIdSchema = z.guid();
 
+const appToolIds = z.array(z.guid()).max(100);
+export const mcpServerAppSchema = z.strictObject({
+	id: mcpServerSlugSchema,
+	name: mcpServerNameSchema,
+	html: z.string().trim().min(1).max(100_000),
+	entryToolIds: appToolIds.min(1),
+	appOnlyToolIds: appToolIds,
+	sharedToolIds: appToolIds,
+	samples: z.record(mcpServerToolNameSchema, z.record(z.string(), z.unknown())),
+});
+export type McpServerApp = z.infer<typeof mcpServerAppSchema>;
+
+// A tool can open only one view. Its visibility is the same for all apps on the server.
+export const mcpServerAppsSchema = z
+	.array(mcpServerAppSchema)
+	.max(20)
+	.refine((apps) => {
+		const entries = apps.flatMap((app) => app.entryToolIds);
+		const model = new Set([...entries, ...apps.flatMap((app) => app.sharedToolIds)]);
+		return (
+			new Set(apps.map((app) => app.id)).size === apps.length &&
+			new Set(entries).size === entries.length &&
+			apps.every((app) => {
+				const ids = [...app.entryToolIds, ...app.appOnlyToolIds, ...app.sharedToolIds];
+				return new Set(ids).size === ids.length && !app.appOnlyToolIds.some((id) => model.has(id));
+			})
+		);
+	}, 'Use unique app IDs, one app per entry tool, and consistent tool visibility.')
+	.refine(
+		(apps) => !jsonSizeExceeds(apps, 512_000),
+		'The apps of one server can use at most 512,000 bytes.',
+	);
+
+const appAccess = z.object({
+	entry: z.array(z.string()),
+	appOnly: z.array(z.string()),
+	shared: z.array(z.string()),
+});
+const mcpServerAppChangeSchema = z.object({
+	id: z.string(),
+	name: z.string(),
+	change: z.enum(['added', 'changed', 'removed']),
+	before: appAccess.optional(),
+	after: appAccess.optional(),
+});
+export type McpServerAppChange = z.infer<typeof mcpServerAppChangeSchema>;
+
 export const MCP_SERVER_VERSION_NAME_MAX_LENGTH = 128;
 export const MCP_SERVER_VERSION_DESCRIPTION_MAX_LENGTH = 2000;
 
@@ -499,6 +546,7 @@ export type McpServerPublishBlocker = z.infer<typeof mcpServerPublishBlockerSche
  * the list. Before the first publish, every capability of the draft is `added`.
  */
 export const mcpServerChangesetSchema = z.object({
+	appChanges: z.array(mcpServerAppChangeSchema).optional(),
 	draftVersionId: mcpServerDraftVersionIdSchema,
 	publishedVersionNumber: z.number().int().positive().nullable(),
 	name: mcpServerChangesetFieldSchema,
@@ -636,6 +684,7 @@ export const mcpServerToolDetailSchema = mcpServerToolSchema.extend({
 export type McpServerToolDetailResponse = z.infer<typeof mcpServerToolDetailSchema>;
 
 export const mcpServerDetailSchema = mcpServerSchema.extend({
+	apps: mcpServerAppsSchema.optional(),
 	tools: z.array(mcpServerToolSchema),
 	/**
 	 * Whether the n8n Assistant can write tool drafts for the user. Without it, the tool keeps the

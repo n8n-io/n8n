@@ -6,12 +6,20 @@
   "types": "dist/server/index.d.ts",
   "typesVersions": {
     "*": {
+      "builder": [
+        "dist/builder/index.d.ts"
+      ],
       "server": [
         "dist/server/index.d.ts"
       ]
     }
   },
   "exports": {
+    "./builder": {
+      "types": "./dist/builder/index.d.ts",
+      "import": "./dist/builder/index.mjs",
+      "require": "./dist/builder/index.cjs"
+    },
     "./server": {
       "types": "./dist/server/index.d.ts",
       "default": "./dist/server/index.js"
@@ -24,9 +32,9 @@
   "scripts": {
     "clean": "rimraf dist .turbo",
     "build": "pnpm build:ui && pnpm build:server",
-    "build:unchecked": "pnpm build:ui && tsc -p tsconfig.build.json --noCheck",
-    "build:ui": "rimraf dist/apps && vite build --mode workflow-preview && vite build --mode workflow-form",
-    "build:server": "tsc -p tsconfig.build.json",
+    "build:unchecked": "pnpm build:ui && tsc -p tsconfig.builder.json --noCheck && tsc -p tsconfig.build.json --noCheck",
+    "build:ui": "rimraf dist/apps && vite build --mode builder && vite build --mode workflow-preview && vite build --mode workflow-form",
+    "build:server": "tsc -p tsconfig.builder.json && tsc -p tsconfig.build.json",
     "typecheck": "vize check -c vize-check.config.mjs && tsc --noEmit -p tsconfig.build.json",
     "lint": "eslint . --quiet",
     "lint:fix": "eslint . --fix",

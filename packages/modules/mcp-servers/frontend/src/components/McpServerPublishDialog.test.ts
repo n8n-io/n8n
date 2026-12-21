@@ -14,6 +14,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import McpServerPublishDialog from './McpServerPublishDialog.vue';
 
 const api = vi.hoisted(() => ({
+	getMcpServer: vi.fn(),
 	getMcpServerChangeset: vi.fn(),
 	publishMcpServer: vi.fn(),
 }));
@@ -130,6 +131,7 @@ async function waitForFields(name: string) {
 
 describe('McpServerPublishDialog', () => {
 	beforeEach(() => {
+		api.getMcpServer.mockResolvedValue({ ...published, draftVersionId: NEW_DRAFT_VERSION_ID });
 		api.getMcpServerChangeset.mockResolvedValue(changeset());
 		api.publishMcpServer.mockResolvedValue(published);
 	});
@@ -148,6 +150,78 @@ describe('McpServerPublishDialog', () => {
 			SERVER_ID,
 		);
 		expect(descriptionInput()).toHaveValue('Added: post_to_slack, brand_voice');
+	});
+
+	it('summarizes and publishes a draft with only app changes', async () => {
+		api.getMcpServerChangeset.mockResolvedValue(
+			changeset({
+				capabilities: [],
+				appChanges: [{ id: 'leads', name: 'Lead board', change: 'changed' }],
+			}),
+		);
+		const { emitted } = await render();
+
+		await waitForFields('Change Lead board (app)');
+		expect(descriptionInput()).toHaveValue('Changed: Lead board (app)');
+		await userEvent.click(submitButton());
+		expect(emitted('published')).toEqual([[published]]);
+	});
+
+	it('keeps app and tool access changes visible when the version description is cleared', async () => {
+		api.getMcpServerChangeset.mockResolvedValue(
+			changeset({
+				appChanges: [
+					{
+						id: 'leads',
+						name: 'Lead board',
+						change: 'changed',
+						before: { entry: ['show_leads'], appOnly: ['edit_lead'], shared: [] },
+						after: { entry: ['show_leads'], appOnly: [], shared: ['edit_lead'] },
+					},
+					{
+						id: 'sales',
+						name: 'Sales',
+						change: 'removed',
+						before: { entry: ['show_sales'], appOnly: [], shared: [] },
+					},
+				],
+			}),
+		);
+		await render();
+		await waitForFields('Add post_to_slack and brand_voice');
+		await userEvent.clear(descriptionInput());
+		const dialog = screen.getByRole('dialog');
+		expect(dialog).toHaveTextContent('Changed: Lead board');
+		expect(dialog).toHaveTextContent('show_leads: Opens app (model and apps)');
+		expect(dialog).toHaveTextContent('edit_lead: Apps only → Model and apps');
+		expect(dialog).toHaveTextContent('Removed: Sales');
+		expect(dialog).toHaveTextContent('show_sales: Opens app (model and apps) → Not linked');
+	});
+
+	it('shows who can still call each tool when another app keeps a link', async () => {
+		api.getMcpServerChangeset.mockResolvedValue(
+			changeset({
+				capabilities: [],
+				appChanges: [
+					{
+						id: 'sales',
+						name: 'Sales',
+						change: 'removed',
+						before: { entry: ['show_sales'], appOnly: ['edit_lead', 'lookup'], shared: [] },
+					},
+				],
+			}),
+		);
+		api.getMcpServer.mockResolvedValueOnce({
+			draftVersionId: DRAFT_VERSION_ID,
+			tools: [{ id: 'lookup-id', toolName: 'lookup' }],
+			apps: [{ id: 'leads', entryToolIds: [], sharedToolIds: ['lookup-id'], appOnlyToolIds: [] }],
+		});
+		await render();
+		await waitForFields('Remove Sales (app)');
+		const dialog = screen.getByRole('dialog');
+		expect(dialog).toHaveTextContent('edit_lead: Apps only → Model only');
+		expect(dialog).toHaveTextContent('lookup: Model and apps → Not linked (model and apps)');
 	});
 
 	it('moves the focus to the version name when the changes load', async () => {

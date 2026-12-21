@@ -14,7 +14,7 @@ import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { McpServerPublishBlockedError } from '../errors/mcp-server-publish-blocked.error';
 import { McpServerPublishStaleError } from '../errors/mcp-server-publish-stale.error';
 import { RefreshTokenPort } from '../ports/refresh-token.port';
-import { diffCapabilities } from '../utils/mcp-server-changeset';
+import { diffApps, diffCapabilities } from '../utils/mcp-server-changeset';
 import type { McpServerActor } from '../utils/mcp-server-events';
 import { McpServerDraftsService } from './mcp-server-drafts.service';
 import { McpServerProtectedResource } from './mcp-server-protected-resource.service';
@@ -44,7 +44,14 @@ export class McpServerPublishService {
 			published ? this.tools.listByVersion(published.versionId) : null,
 			this.toolsService.publishBlockers(projectId, draft.draftVersionId),
 		]);
+		const appChanges = diffApps(
+			draft.apps ?? [],
+			draftTools,
+			published?.apps ?? [],
+			publishedTools ?? [],
+		);
 		return {
+			...(appChanges.length > 0 && { appChanges }),
 			draftVersionId: draft.draftVersionId,
 			publishedVersionNumber: published?.versionNumber ?? null,
 			name: { published: published?.name ?? null, draft: draft.name },

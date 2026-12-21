@@ -31,7 +31,8 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
-import { getMcpServerChangeset, publishMcpServer } from '../mcp-servers.api';
+import { getMcpServer, getMcpServerChangeset, publishMcpServer } from '../mcp-servers.api';
+import { reviewAppChanges } from '../utils/app-tool-roles';
 import { suggestVersionDescription, suggestVersionName } from '../utils/publish-summary';
 
 // The look of the version form in the workflow publish dialog. A module cannot import the
@@ -72,6 +73,20 @@ const canSubmit = computed(
 		!publishing.value,
 );
 
+const appChanges = ref<ReturnType<typeof reviewAppChanges>>([]);
+
+function describeAccess({
+	name,
+	before,
+	after,
+}: ReturnType<typeof reviewAppChanges>[number]['tools'][number]) {
+	const from = i18n.baseText(`mcpServers.apps.role.${before}`);
+	const to = i18n.baseText(`mcpServers.apps.role.${after}`);
+	return i18n.baseText('mcpServers.apps.toolAccess', {
+		interpolate: { name, access: from === to ? to : `${from} → ${to}` },
+	});
+}
+
 /** Fills in both fields from the changes, with no AI call. */
 function fillIn() {
 	if (!changeset.value) return;
@@ -79,7 +94,18 @@ function fillIn() {
 	description.value = suggestVersionDescription(changeset.value);
 }
 
-function showChangeset(next: McpServerChangeset) {
+async function showChangeset(next: McpServerChangeset, isLatest: () => boolean) {
+	// Only the detail response includes unchanged apps. Never mix two draft versions.
+	const draft = next.appChanges?.length
+		? await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId).catch(
+				() => undefined,
+			)
+		: undefined;
+	if (!isLatest()) return;
+	appChanges.value = reviewAppChanges(
+		next,
+		draft?.draftVersionId === next.draftVersionId ? draft : undefined,
+	);
 	changeset.value = next;
 	fillIn();
 }
@@ -88,6 +114,7 @@ async function load() {
 	const isLatest = latestFetch.next();
 	loading.value = true;
 	changeset.value = null;
+	appChanges.value = [];
 	try {
 		const next = await getMcpServerChangeset(
 			rootStore.restApiContext,
@@ -95,7 +122,8 @@ async function load() {
 			props.serverId,
 		);
 		if (!isLatest()) return;
-		showChangeset(next);
+		await showChangeset(next, isLatest);
+		if (!isLatest()) return;
 		loading.value = false;
 		// The input is in the DOM only after the load, so the focus at open cannot reach it.
 		await nextTick();
@@ -183,7 +211,7 @@ async function onSubmit() {
 			const next = changesetOfConflict(error);
 			draftMoved.value = true;
 			if (next) {
-				showChangeset(next);
+				await showChangeset(next, latestFetch.next());
 			} else {
 				await load();
 			}
@@ -259,6 +287,25 @@ function onOpenAutoFocus(event: Event) {
 						</li>
 					</ul>
 				</N8nCallout>
+
+				<div v-if="appChanges.length" :class="$style.appChanges">
+					<N8nText bold>{{ i18n.baseText('mcpServers.apps.title') }}</N8nText>
+					<N8nText size="small" color="text-light">
+						{{ i18n.baseText('mcpServers.apps.visibility') }}
+					</N8nText>
+					<div v-for="app in appChanges" :key="app.id">
+						<N8nText size="small" bold>
+							{{
+								i18n.baseText(`mcpServers.publish.description.${app.change}`, {
+									interpolate: { items: app.name },
+								})
+							}}
+						</N8nText>
+						<N8nText v-for="tool in app.tools" :key="tool.name" tag="p" size="small">
+							{{ describeAccess(tool) }}
+						</N8nText>
+					</div>
+				</div>
 
 				<div :class="$style.field">
 					<N8nInputLabel
@@ -355,6 +402,13 @@ function onOpenAutoFocus(event: Event) {
 	gap: var(--spacing--md);
 	// With a footer, the dialog sets the body's bottom padding to the focus width. This token adds space.
 	--n8n-dialog-body--padding-block-end: var(--spacing--md);
+}
+
+.appChanges {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--2xs);
+	overflow-wrap: anywhere;
 }
 
 .field {

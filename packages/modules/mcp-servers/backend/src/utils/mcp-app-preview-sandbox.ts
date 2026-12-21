@@ -1,0 +1,52 @@
+// The editor's nonce policy does not apply to this document. Its child inherits this policy.
+export const previewPolicy =
+	"sandbox allow-scripts; frame-ancestors 'self'; default-src 'none'; frame-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:";
+export const previewSandbox = `<!doctype html>
+<html>
+<head>
+	<meta http-equiv="x-dns-prefetch-control" content="off">
+	<meta name="referrer" content="no-referrer">
+	<style>body { margin: 0 } iframe { display: block; border: 0; width: 100%; height: 100vh }</style>
+</head>
+<body>
+<script>
+	let app;
+	const fromHost = new Set([
+		'ui/notifications/tool-input',
+		'ui/notifications/tool-result',
+		'ui/notifications/host-context-changed',
+	]);
+	const fromApp = new Set([
+		'ui/initialize',
+		'ui/notifications/initialized',
+		'ui/notifications/size-changed',
+		'tools/call',
+	]);
+	addEventListener('message', ({ source, origin, data }) => {
+		if (data?.jsonrpc !== '2.0') return;
+		if (source === parent && parent !== window) {
+			if (!app && data.method === 'ui/notifications/sandbox-resource-ready') {
+				app = document.createElement('iframe');
+				app.sandbox = 'allow-scripts';
+				app.referrerPolicy = 'no-referrer';
+				app.srcdoc = data.params.html;
+				document.body.append(app);
+			} else if (app && (fromHost.has(data.method) || (!data.method && data.id != null))) {
+				app.contentWindow.postMessage(data, '*');
+			}
+			return;
+		}
+		if (!app || source !== app.contentWindow || origin !== 'null' || !fromApp.has(data.method)) return;
+		// Pass only JSON, without transferables or app-specific message fields.
+		const { id, method, params } = data;
+		try {
+			const json = JSON.stringify({ jsonrpc: '2.0', id, method, params });
+			if (json.length <= 262144) parent.postMessage(JSON.parse(json), '*');
+		} catch {
+			// Ignore values that the JSON-RPC protocol cannot represent.
+		}
+	});
+	parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/sandbox-proxy-ready', params: {} }, '*');
+</script>
+</body>
+</html>`;

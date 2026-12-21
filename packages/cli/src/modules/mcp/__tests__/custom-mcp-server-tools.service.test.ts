@@ -79,6 +79,16 @@ const workflowTool: McpServerToolResponse = {
 	updatedAt: '2026-11-24T10:05:00.000Z',
 };
 
+const app = {
+	id: 'pipeline',
+	name: 'Pipeline',
+	html: '<output>Deals</output>',
+	entryToolIds: [TOOL_ID],
+	appOnlyToolIds: [],
+	sharedToolIds: [],
+	samples: { get_pipeline: { data: [{ deals: 3 }] } },
+};
+
 const workflowToolDetail: McpServerToolDetailResponse = {
 	...workflowTool,
 	sourceName: 'Pipeline summary',
@@ -262,6 +272,7 @@ describe('McpCustomServerToolsService', () => {
 
 	describe('get_custom_mcp_server', () => {
 		const lifecycle = {
+			apps: [app],
 			publishState: { ...serverResponse.publishState, hasPendingChanges: true },
 			serverUrl: 'https://n8n.example.com/mcp-servers/sales-tools',
 			previewUrl: 'https://n8n.example.com/mcp-servers/revops/preview',
@@ -280,6 +291,14 @@ describe('McpCustomServerToolsService', () => {
 						change: 'added',
 					},
 				],
+				appChanges: [
+					{
+						id: 'pipeline',
+						name: 'Pipeline',
+						change: 'added',
+						after: { entry: ['get_pipeline'], appOnly: [], shared: [] },
+					},
+				],
 				blockers: [
 					{
 						toolKey: TOOL_ID,
@@ -295,7 +314,7 @@ describe('McpCustomServerToolsService', () => {
 		};
 		const details = { ...serverResponse, slug: 'revops', ...lifecycle };
 
-		it('returns the pending changes, blockers and both URLs in the personal project', async () => {
+		it('returns the draft apps, tools, pending changes, blockers and both URLs in the personal project', async () => {
 			servers.getWithChangeset.mockResolvedValue({ ...details, projectId: PERSONAL_PROJECT_ID });
 			serverTools.listTools.mockResolvedValue([workflowTool]);
 
@@ -404,6 +423,30 @@ describe('McpCustomServerToolsService', () => {
 	});
 
 	describe('update_custom_mcp_server', () => {
+		it('replaces apps only on the specified draft, without publishing it', async () => {
+			servers.update.mockResolvedValue(serverResponse);
+			const name = 'update_custom_mcp_server';
+			const shape = registered.get(name)?.definition.config.inputSchema;
+			if (!shape) throw new Error('Missing update tool schema');
+			const input = await shapeToStandardSchema(shape)['~standard'].validate({
+				projectId: TEAM_PROJECT_ID,
+				serverId: SERVER_ID,
+				apps: [app],
+				draftVersionId: serverResponse.draftVersionId,
+			});
+			if (input.issues) throw new Error(input.issues[0].message);
+			const result = await callTool(name, input.value);
+
+			expect(result.structuredContent).toMatchObject({ ok: true, server: { id: SERVER_ID } });
+			expect(servers.update).toHaveBeenCalledWith(
+				TEAM_PROJECT_ID,
+				SERVER_ID,
+				{ apps: [app], draftVersionId: serverResponse.draftVersionId },
+				actor,
+			);
+			expect(servers.publish).not.toHaveBeenCalled();
+		});
+
 		it('checks mcpServer:update and updates name, description, and slug', async () => {
 			servers.update.mockResolvedValue({ ...serverResponse, slug: 'revops' });
 

@@ -14,7 +14,6 @@ import type { RefusalReason } from '@n8n/inbound-auth';
 import { lazyImport } from '@n8n/utils/lazy-import';
 import type { Request, Response } from 'express';
 
-import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import { McpServersConfig } from '../mcp-servers.config';
 import { McpServerConnectionRecorder } from '../services/mcp-server-connection-recorder.service';
 import {
@@ -170,8 +169,8 @@ export class McpServerRuntimeController {
 			if (res.statusCode < 400) this.runtime.recordClientUse(served, req, admitted.context);
 			const outcome = responseOutcome(res.statusCode, rpc);
 			recordMetric(outcome, server.id, rpcCodeOf(rpc.errorCode));
-			if (outcome === 'ok') {
-				await this.trackInitialize(server, caller, req.body);
+			if (outcome === 'ok' && method === 'initialize') {
+				await this.trackInitialize(served, caller, req.body);
 			}
 		} catch (error) {
 			this.logError(error);
@@ -236,11 +235,14 @@ export class McpServerRuntimeController {
 		}
 	}
 
-	private async trackInitialize(server: McpServerRecord, caller: McpServerCaller, body: unknown) {
+	private async trackInitialize(served: McpServerServed, caller: McpServerCaller, body: unknown) {
 		try {
-			await this.runtime.trackInitialize(server, caller, body);
+			await Promise.all([
+				this.runtime.rememberAppSupport(served, caller, body),
+				this.runtime.trackInitialize(served.server, caller, body),
+			]);
 		} catch (error) {
-			this.logger.warn('Could not record initialize telemetry for a custom MCP server', {
+			this.logger.warn('Could not record initialize for a custom MCP server', {
 				error: ensureError(error).message,
 			});
 		}

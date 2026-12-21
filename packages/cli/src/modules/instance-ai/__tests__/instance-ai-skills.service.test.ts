@@ -18,9 +18,10 @@ const openScope: InstanceAiSkillScope = {
 	flags: { configEvalsEnabled: true, instanceContextEnabled: true },
 	agentBuildingEnabled: true,
 	appBuildingEnabled: true,
+	customMcpServersEnabled: true,
 };
 
-const gatedSkills: Array<[string, InstanceAiSkillScope, SkillId[]]> = [
+const gatedSkills: [string, InstanceAiSkillScope, SkillId[]][] = [
 	[
 		'configEvalsEnabled',
 		{ ...openScope, flags: { ...openScope.flags, configEvalsEnabled: false } },
@@ -37,6 +38,11 @@ const gatedSkills: Array<[string, InstanceAiSkillScope, SkillId[]]> = [
 		[SKILLS.agentBuilder, SKILLS.intentRecognition],
 	],
 	['appBuildingEnabled', { ...openScope, appBuildingEnabled: false }, [SKILLS.appBuilder]],
+	[
+		'customMcpServersEnabled',
+		{ ...openScope, customMcpServersEnabled: false },
+		[SKILLS.mcpAppBuilder],
+	],
 ];
 
 describe('InstanceAiSkillsService', () => {

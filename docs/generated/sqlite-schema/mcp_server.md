@@ -173,6 +173,7 @@ erDiagram
   varchar versionId FK
 }
 "mcp_server_version" {
+  TEXT apps
   datetime_3_ createdAt
   varchar createdById FK
   TEXT description

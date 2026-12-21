@@ -140,7 +140,7 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.mcp_server_reserved_slug](public.mcp_server_reserved_slug.md) | 3 |  | BASE TABLE |
 | [public.mcp_server_tool](public.mcp_server_tool.md) | 13 |  | BASE TABLE |
 | [public.mcp_server_tool_call](public.mcp_server_tool_call.md) | 16 |  | BASE TABLE |
-| [public.mcp_server_version](public.mcp_server_version.md) | 10 |  | BASE TABLE |
+| [public.mcp_server_version](public.mcp_server_version.md) | 11 |  | BASE TABLE |
 | [public.migration_finding](public.migration_finding.md) | 10 |  | BASE TABLE |
 | [public.migration_finding_sync](public.migration_finding_sync.md) | 3 |  | BASE TABLE |
 | [public.migration_workflow_owner](public.migration_workflow_owner.md) | 7 |  | BASE TABLE |
@@ -2007,6 +2007,7 @@ erDiagram
   uuid versionId FK
 }
 "public.mcp_server_version" {
+  json apps
   timestamp_3__with_time_zone createdAt
   uuid createdById FK
   text description

@@ -52,6 +52,7 @@ import {
 	type WorkflowToolListItem,
 	type WorkflowToolRefusal,
 } from '../ports/workflow-tool.port';
+import { appDeclaresTool } from '../utils/mcp-server-app-runtime';
 import { classifyMcpServerBuilderError } from '../utils/mcp-server-builder-error';
 import { diffCapabilities } from '../utils/mcp-server-changeset';
 import type {
@@ -1595,8 +1596,13 @@ export class McpServerToolsService {
 				tool.serverId,
 				actor,
 				draftVersionId,
-				async (draft) =>
-					(await this.tools.deleteInVersion(draft.versionId, tool.key, draft.ctx)) || null,
+				async (draft) => {
+					const linked = draft.previous.apps?.find((app) => appDeclaresTool(app, tool.key));
+					if (linked) {
+						throw new BadRequestError(`Unlink this tool from ${linked.name} before removing it.`);
+					}
+					return (await this.tools.deleteInVersion(draft.versionId, tool.key, draft.ctx)) || null;
+				},
 			);
 			if (deleted) {
 				const toolAgeSeconds =

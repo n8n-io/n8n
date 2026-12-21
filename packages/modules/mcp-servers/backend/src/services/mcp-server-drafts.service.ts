@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import type { McpServerApp } from '@n8n/api-types';
 import { TransactionRunner, type OperationContext } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError } from '@n8n/errors';
@@ -26,6 +27,8 @@ export type McpServerDraft = {
 	ctx: OperationContext;
 };
 
+type DraftSource = Pick<McpServerRecord, 'name' | 'slug' | 'description' | 'apps' | 'versionId'>;
+
 export type McpServerDraftSave = {
 	/** The draft version id that the client last saw. A save refuses a draft that moved since. */
 	seenDraftVersionId?: string;
@@ -37,7 +40,9 @@ export type McpServerDraftSave = {
 	/** Restore the fields and tools of this version instead of copying the current draft. */
 	restoreVersionId?: string;
 	/** Changes of the server fields. Fields that are left out keep the value of the old draft. */
-	changes?: Partial<Pick<McpServerVersion, 'name' | 'slug' | 'description'>>;
+	changes?: Partial<Pick<McpServerVersion, 'name' | 'slug' | 'description'>> & {
+		apps?: McpServerApp[];
+	};
 };
 
 export type McpServerDraftSaveResult<T> = {
@@ -153,17 +158,7 @@ export class McpServerDraftsService {
 			});
 			const slug = changes.slug ?? source.slug;
 			if (slug !== previous.slug) await this.servers.reserveSlug(serverId, slug, ctx);
-			const version = await this.versions.insert(
-				{
-					serverId,
-					name: changes.name ?? source.name,
-					slug,
-					description: changes.description ?? source.description,
-					createdById: userId,
-				},
-				ctx,
-			);
-			await this.tools.copyVersion(serverId, source.versionId, version.id, ctx);
+			const version = await this.copyVersion(serverId, source, userId, ctx, changes);
 			const result = apply
 				? await apply({ serverId, versionId: version.id, slug, previous, ctx })
 				: (undefined as T);
@@ -186,7 +181,7 @@ export class McpServerDraftsService {
 		previous: McpServerRecord,
 		ctx: OperationContext,
 		{ revert, restoreVersionId }: Pick<McpServerDraftSave, 'revert' | 'restoreVersionId'>,
-	): Promise<Pick<McpServerRecord, 'name' | 'slug' | 'description' | 'versionId'>> {
+	): Promise<DraftSource> {
 		if (revert) {
 			const published = await this.servers.findPublishedInProject(projectId, serverId, ctx);
 			if (!published) throw new BadRequestError('This server is not published yet.');
@@ -204,22 +199,24 @@ export class McpServerDraftsService {
 	}
 
 	private async copyVersion(
-		source: McpServerRecord,
+		serverId: string,
+		source: DraftSource,
 		userId: string | null,
 		ctx: OperationContext,
 		changes: McpServerDraftSave['changes'] = {},
 	) {
 		const version = await this.versions.insert(
 			{
-				serverId: source.id,
+				serverId,
 				name: changes.name ?? source.name,
 				slug: changes.slug ?? source.slug,
 				description: changes.description ?? source.description,
+				apps: changes.apps ?? source.apps ?? null,
 				createdById: userId,
 			},
 			ctx,
 		);
-		await this.tools.copyVersion(source.id, source.versionId, version.id, ctx);
+		await this.tools.copyVersion(serverId, source.versionId, version.id, ctx);
 		return version;
 	}
 
@@ -273,7 +270,7 @@ export class McpServerDraftsService {
 			const version =
 				draft.versionNumber === null
 					? { ...draft, id: draft.versionId }
-					: await this.copyVersion(draft, userId, ctx);
+					: await this.copyVersion(serverId, draft, userId, ctx);
 			if (
 				version.id !== seenDraftVersionId &&
 				!(await this.servers.moveDraft(serverId, seenDraftVersionId, version.id, ctx))

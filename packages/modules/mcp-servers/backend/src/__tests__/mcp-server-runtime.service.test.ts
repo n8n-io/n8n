@@ -1,5 +1,11 @@
 import type { Logger } from '@n8n/backend-common';
-import type { EventService, InstanceWriteAccessService } from '@n8n/backend-services';
+import type {
+	CacheService,
+	EventService,
+	InstanceWriteAccessService,
+	ProjectScopeService,
+} from '@n8n/backend-services';
+import type { User } from '@n8n/db';
 import {
 	SYSTEM_TRUSTED_SOURCE_ID,
 	type ProtectedResource,
@@ -9,7 +15,10 @@ import type { Principal, SecurityContext } from '@n8n/permissions';
 import { mock } from 'vitest-mock-extended';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
-import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
+import type {
+	McpServerRecord,
+	McpServerRepository,
+} from '../database/repositories/mcp-server.repository';
 import type { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
@@ -34,6 +43,7 @@ function makeServer(overrides: Partial<McpServerRecord> = {}): McpServerRecord {
 		versionNumber: 3,
 		projectId: 'project-1',
 		name: 'Sales tools',
+		apps: null,
 		slug: 'sales-tools',
 		description: '',
 		createdById: 'creator-1',
@@ -65,6 +75,8 @@ function setup() {
 	const logger = mock<Logger>();
 	const instanceWriteAccess = mock<InstanceWriteAccessService>();
 	const ports = mockMcpServerPorts();
+	const servers = mock<McpServerRepository>();
+	const projectScope = mock<ProjectScopeService>();
 
 	instanceWriteAccess.isReadOnly.mockReturnValue(false);
 	runCap.tryAcquire.mockReturnValue(vi.fn());
@@ -72,6 +84,7 @@ function setup() {
 	ports.clients.getName.mockResolvedValue('Claude Code');
 	tools.listByVersionAndKind.mockResolvedValue([]);
 
+	const cache = mock<CacheService>();
 	const service = new McpServerRuntimeService(
 		resources,
 		admission,
@@ -88,8 +101,23 @@ function setup() {
 		ports.clientUsage,
 		ports.files,
 		instanceWriteAccess,
+		servers,
+		projectScope,
+		cache,
 	);
-	return { service, tools, toolCalls, runCap, events, ports, instanceWriteAccess };
+	return {
+		cache,
+		service,
+		tools,
+		toolCalls,
+		runCap,
+		events,
+		ports,
+		instanceWriteAccess,
+		servers,
+		projectScope,
+		resources,
+	};
 }
 
 async function callViaServer(
@@ -101,15 +129,23 @@ async function callViaServer(
 	target: 'published' | 'preview' = 'published',
 ) {
 	const mcp = await service.createServer({ server, target }, caller);
+	return await requestViaServer(mcp, 'tools/call', { name: toolName, arguments: args });
+}
+
+async function requestViaServer(
+	mcp: Awaited<ReturnType<McpServerRuntimeService['createServer']>>,
+	method: string,
+	params: Record<string, unknown>,
+	envelope?: Record<string, unknown>,
+) {
 	const handlers = (
 		mcp as unknown as {
 			_requestHandlers: Map<string, (req: unknown, extra: unknown) => Promise<unknown>>;
 		}
 	)._requestHandlers;
-	const callHandler = handlers.get('tools/call')!;
-	return await callHandler(
-		{ method: 'tools/call', params: { name: toolName, arguments: args } },
-		{ mcpReq: { envelope: {}, requestState: () => undefined } },
+	return await handlers.get(method)!(
+		{ method, params },
+		{ mcpReq: { envelope, requestState: () => undefined } },
 	);
 }
 
@@ -144,6 +180,188 @@ describe('parseInitializeParams', () => {
 
 	it('returns null for non-initialize requests', () => {
 		expect(parseInitializeParams({ jsonrpc: '2.0', id: 1, method: 'tools/list' })).toBeNull();
+	});
+});
+
+const app = {
+	id: 'sales',
+	name: 'Sales',
+	html: '<h1>Sales</h1>',
+	entryToolIds: [TOOL_ID],
+	sharedToolIds: [],
+	appOnlyToolIds: ['refresh'],
+	samples: {},
+};
+
+describe('McpServerRuntimeService apps', () => {
+	const capabilities = {
+		extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } },
+	};
+
+	it('serves only the app of the requested version, without external domains', async () => {
+		const { service } = setup();
+		const mcp = await service.createServer(
+			{ server: makeServer({ apps: [app] }), target: 'published' },
+			{ userId: 'creator-1' },
+		);
+		const uri = `ui://n8n-mcp/${PUBLISHED_VERSION_ID}/sales.html`;
+		const resource = {
+			uri,
+			mimeType: 'text/html;profile=mcp-app',
+			_meta: {
+				ui: {
+					csp: { connectDomains: [], resourceDomains: [], frameDomains: [], baseUriDomains: [] },
+				},
+			},
+		};
+		expect(await requestViaServer(mcp, 'resources/list', {})).toEqual({
+			resources: [{ ...resource, name: 'Sales' }],
+		});
+		await expect(
+			requestViaServer(mcp, 'resources/read', { uri: 'ui://n8n-mcp/other/sales.html' }),
+		).rejects.toThrow('Resource not found');
+		expect(await requestViaServer(mcp, 'resources/read', { uri })).toEqual({
+			contents: [{ ...resource, text: expect.stringContaining('<h1>Sales</h1>') }],
+		});
+	});
+
+	it('lists app-only tools only for supported hosts and marks file tools as model-only', async () => {
+		const { service, tools, ports } = setup();
+		tools.listByVersion.mockResolvedValue([
+			makeTool({ kind: 'agent' }),
+			makeTool({ key: 'refresh', toolName: 'refresh', kind: 'agent' }),
+		]);
+		ports.files.isAvailable.mockReturnValue(true);
+		ports.files.list.mockResolvedValue([mock()]);
+		const mcp = await service.createServer(
+			{ server: makeServer({ apps: [app] }), target: 'published' },
+			{ userId: 'creator-1' },
+		);
+		const entry = {
+			name: 'run_report',
+			_meta: { ui: { resourceUri: expect.stringMatching(/^ui:\/\//) } },
+		};
+		const files = [
+			{ name: 'list_resources', _meta: { ui: { visibility: ['model'] } } },
+			{ name: 'read_resource', _meta: { ui: { visibility: ['model'] } } },
+		];
+		expect(await requestViaServer(mcp, 'tools/list', {})).toMatchObject({
+			tools: [entry, ...files],
+		});
+		const envelope = { 'io.modelcontextprotocol/clientCapabilities': capabilities };
+		expect(await requestViaServer(mcp, 'tools/list', {}, envelope)).toMatchObject({
+			tools: [entry, { name: 'refresh', _meta: { ui: { visibility: ['app'] } } }, ...files],
+		});
+	});
+
+	it('uses legacy initialize only for that client and never instead of current capabilities', async () => {
+		const { service, cache, tools } = setup();
+		const values = new Map<string, unknown>();
+		cache.set.mockImplementation(async (key, value) => {
+			values.set(key, value);
+		});
+		cache.get.mockImplementation(async (key) => values.get(key));
+		tools.listByVersion.mockResolvedValue([
+			makeTool({ kind: 'agent', key: 'refresh', toolName: 'refresh' }),
+		]);
+		const served = { server: makeServer({ apps: [app] }), target: 'preview' as const };
+		const caller = { userId: 'editor-1', clientId: 'client-1' };
+		await service.rememberAppSupport(served, caller, {
+			method: 'initialize',
+			params: { capabilities },
+		});
+		const mcp = await service.createServer(served, caller);
+		expect(await requestViaServer(mcp, 'tools/list', {})).toMatchObject({
+			tools: [{ name: 'refresh' }],
+		});
+		const other = await service.createServer(served, { ...caller, clientId: 'client-2' });
+		expect(await requestViaServer(other, 'tools/list', {})).toEqual({ tools: [] });
+		const envelope = { 'io.modelcontextprotocol/clientCapabilities': {} };
+		expect(await requestViaServer(mcp, 'tools/list', {}, envelope)).toEqual({ tools: [] });
+	});
+
+	it('refuses an app-only call from a client without the extension', async () => {
+		const { service, tools, ports } = setup();
+		tools.findByName.mockResolvedValue(makeTool({ key: 'refresh', toolName: 'refresh' }));
+		ports.workflows.run.mockResolvedValue({ status: 'refused', reason: 'not_published' });
+		await expect(
+			callViaServer(service, makeServer({ apps: [app] }), { userId: 'creator-1' }, 'refresh'),
+		).rejects.toThrow('Unknown tool: refresh');
+	});
+
+	it('returns the output as data and keeps the same text for other clients', async () => {
+		const { service, tools, ports } = setup();
+		tools.findByName.mockResolvedValue(makeTool({ id: 'row-1' }));
+		ports.workflows.run.mockResolvedValue({
+			status: 'success',
+			executionId: 'exec-1',
+			output: [{ count: 42 }],
+			finished: Promise.resolve(),
+		});
+
+		const result = await callViaServer(
+			service,
+			makeServer({ apps: [app] }),
+			{ userId: 'creator-1' },
+			'run_report',
+		);
+
+		expect(result).toEqual({
+			content: [{ type: 'text', text: '[{"count":42}]' }],
+			structuredContent: { data: [{ count: 42 }] },
+		});
+	});
+});
+
+describe('MCP app preview', () => {
+	const user = mock<User>({ id: 'editor-1' });
+	const dto = {
+		draftVersionId: PUBLISHED_VERSION_ID,
+		appId: 'sales',
+		toolId: TOOL_ID,
+		arguments: {},
+	};
+
+	it.each([
+		[false, true],
+		[true, false],
+	])('refuses a preview with connect %s and execute %s', async (connect, execute) => {
+		const { service, resources, servers, projectScope } = setup();
+		servers.findInProject.mockResolvedValue(makeServer({ apps: [app] }));
+		resources.canConnect.mockResolvedValue(connect);
+		projectScope.hasScopes.mockResolvedValue(execute);
+		await expect(service.previewAppCall(user, 'project-1', SERVER_ID, dto)).rejects.toThrow(
+			'Cannot preview',
+		);
+	});
+
+	it('does not grant a preview the tools of another app on the server', async () => {
+		const { service, resources, servers, projectScope, tools, ports } = setup();
+		const other = { ...app, id: 'other', entryToolIds: ['other'], appOnlyToolIds: [] };
+		servers.findInProject.mockResolvedValue(makeServer({ apps: [app, other] }));
+		resources.canConnect.mockResolvedValue(true);
+		projectScope.hasScopes.mockResolvedValue(true);
+		tools.findInVersion.mockResolvedValue(makeTool());
+		ports.workflows.run.mockResolvedValue({ status: 'busy' });
+
+		await expect(
+			service.previewAppCall(user, 'project-1', SERVER_ID, { ...dto, appId: 'other' }),
+		).rejects.toThrow('Tool not found');
+		expect(ports.workflows.run).not.toHaveBeenCalled();
+	});
+
+	it('does not send unexpected run errors to the preview', async () => {
+		const { service, resources, servers, projectScope, tools, ports } = setup();
+		servers.findInProject.mockResolvedValue(makeServer({ apps: [app] }));
+		resources.canConnect.mockResolvedValue(true);
+		projectScope.hasScopes.mockResolvedValue(true);
+		tools.findInVersion.mockResolvedValue(makeTool());
+		ports.workflows.run.mockRejectedValue(new Error('Internal details'));
+
+		expect(await service.previewAppCall(user, 'project-1', SERVER_ID, dto)).toEqual({
+			isError: true,
+			content: [{ type: 'text', text: 'The tool call failed. Check the server logs for details.' }],
+		});
 	});
 });
 

@@ -1,0 +1,13 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"declaration": true,
+		"emitDeclarationOnly": true,
+		"noEmit": false,
+		"outDir": "dist/builder",
+		"rootDir": "src/builder",
+		"tsBuildInfoFile": "dist/builder/build.tsbuildinfo"
+	},
+	"include": ["src/builder/**/*.ts"],
+	"exclude": ["src/**/*.test.ts"]
+}

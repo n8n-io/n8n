@@ -85,7 +85,7 @@ function isSkillActionRequiringReview(
 	);
 }
 
-/** Only a person can approve a removal, a change to production, or a draft reset. */
+/** Only a person can approve a removal, app replacement, change to production, or draft reset. */
 function isCustomMcpServerActionRequiringReview(
 	approval: Pick<PendingApproval, 'toolName' | 'args'>,
 ): boolean {
@@ -93,7 +93,8 @@ function isCustomMcpServerActionRequiringReview(
 		approval.toolName === DOMAIN_TOOL_IDS.CUSTOM_MCP_SERVERS &&
 		isRecord(approval.args) &&
 		typeof approval.args.action === 'string' &&
-		['delete', 'remove-tool', 'publish', 'unpublish', 'revert'].includes(approval.args.action)
+		((approval.args.action === 'update' && approval.args.apps !== undefined) ||
+			['delete', 'remove-tool', 'publish', 'unpublish', 'revert'].includes(approval.args.action))
 	);
 }
 

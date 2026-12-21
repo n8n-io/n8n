@@ -49,6 +49,16 @@ const tool: McpServerToolResponse = {
 	updatedAt: '2026-11-20T00:00:00.000Z',
 };
 
+const app = {
+	id: 'stats',
+	name: 'Stats',
+	html: '<output>Campaign</output>',
+	entryToolIds: [TOOL_ID],
+	appOnlyToolIds: [],
+	sharedToolIds: [],
+	samples: { get_campaign_stats: { data: [{ impressions: 7 }] } },
+};
+
 const agentTool: McpServerToolResponse = {
 	...tool,
 	id: '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a03',
@@ -210,7 +220,8 @@ describe('custom-mcp-servers tool', () => {
 		});
 	});
 
-	it('reads one server with its tools, and says whether "Generate" works', async () => {
+	it('reads the draft apps and tools, and says whether "Generate" works', async () => {
+		service.get.mockResolvedValue({ ...detail, apps: [app] });
 		const tool = createCustomMcpServersTool(createContext(service));
 
 		const result = await executeTool(tool, {
@@ -232,6 +243,7 @@ describe('custom-mcp-servers tool', () => {
 				serverUrl: 'https://n8n.test/mcp-servers/old-tools',
 				previewUrl: 'https://n8n.test/mcp-servers/marketing-tools/preview',
 				changeset,
+				apps: [app],
 			},
 			tools: [
 				{
@@ -285,6 +297,33 @@ describe('custom-mcp-servers tool', () => {
 			}
 		},
 	);
+
+	it('shows app visibility changes by tool name before publishing', async () => {
+		const appChanges = [
+			{
+				id: 'stats',
+				name: 'Stats',
+				change: 'changed',
+				before: { entry: ['get_campaign_stats'], appOnly: [], shared: ['send_slack_message'] },
+				after: { entry: ['get_campaign_stats'], appOnly: ['send_slack_message'], shared: [] },
+			},
+		];
+		service.get.mockResolvedValue({ ...detail, changeset: { ...changeset, appChanges } });
+		const suspend = vi.fn();
+		await executeTool(
+			createCustomMcpServersTool(createContext(service)),
+			{ action: 'publish', serverId: SERVER_ID, versionName: 'Adjust visibility' },
+			suspendCtx(suspend),
+		);
+		const [{ message }] = suspend.mock.calls[0];
+		expect(message).toContain('Changed app "Stats"');
+		expect(message).toContain(
+			'Before: Entry: get_campaign_stats; App only: none; Shared: send_slack_message',
+		);
+		expect(message).toContain(
+			'After: Entry: get_campaign_stats; App only: send_slack_message; Shared: none',
+		);
+	});
 
 	it('returns the names of blocking dependencies instead of asking to publish', async () => {
 		const blockers = [
@@ -584,6 +623,60 @@ describe('custom-mcp-servers tool', () => {
 			{ serverId: SERVER_ID, projectId: undefined },
 			{ name: 'Campaign Tools' },
 		);
+	});
+
+	it.each([undefined, '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a07'])(
+		'refuses app removal before approval when the draft ID is missing or stale: %s',
+		async (draftVersionId) => {
+			const suspend = vi.fn();
+			const result = await executeTool(
+				createCustomMcpServersTool(createContext(service)),
+				{ action: 'update', serverId: SERVER_ID, name: 'New', apps: [], draftVersionId },
+				suspendCtx(suspend),
+			);
+			expect(result).toMatchObject({
+				refused: true,
+				reason: expect.stringContaining('draftVersionId'),
+			});
+			expect(suspend).not.toHaveBeenCalled();
+			expect(service.update).not.toHaveBeenCalled();
+		},
+	);
+
+	it('requires separate approval to replace draft apps and shows tool visibility by name', async () => {
+		service.get.mockResolvedValue({ ...detail, tools: [tool, nodeTool, agentTool], apps: [app] });
+		const grantSessionToolApproval = vi.fn();
+		const mcp = createCustomMcpServersTool(
+			createContext(service, {
+				sessionApprovedToolKeys: new Set(['custom-mcp-servers:update']),
+				grantSessionToolApproval,
+			}),
+		);
+		const apps = [{ ...app, appOnlyToolIds: [nodeTool.id], sharedToolIds: [agentTool.id] }];
+		const input = { action: 'update', serverId: SERVER_ID, apps, draftVersionId: DRAFT_VERSION_ID };
+		const suspend = vi.fn();
+
+		await executeTool(mcp, input, suspendCtx(suspend));
+		expect(suspend).toHaveBeenCalledWith(
+			expect.objectContaining({
+				message: expect.stringContaining(
+					'Entry: get_campaign_stats; App only: send_slack_message; Shared: support_agent',
+				),
+				severity: 'warning',
+			}),
+		);
+		expect(service.update).not.toHaveBeenCalled();
+
+		const parsed = parseToolInput(mcp, input);
+		if (!parsed.success) throw parsed.error;
+		const result = await executeTool(mcp, parsed.data, resumeCtx(true, 'session'));
+		expect(service.update).toHaveBeenCalledWith(
+			{ serverId: SERVER_ID },
+			{ apps, draftVersionId: DRAFT_VERSION_ID },
+		);
+		expect(result).toMatchObject({ success: true, serverMutated: true });
+		expect(grantSessionToolApproval).not.toHaveBeenCalled();
+		expect(service.publish).not.toHaveBeenCalled();
 	});
 
 	it('marks its output as untrusted data', () => {

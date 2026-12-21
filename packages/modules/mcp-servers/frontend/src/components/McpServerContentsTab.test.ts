@@ -18,6 +18,7 @@ import {
 	type TypeDescriptions,
 } from '@n8n/frontend-module-sdk';
 import { createComponentRenderer } from '@n8n/frontend-test-utils';
+import { ResponseError } from '@n8n/rest-api-client';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
@@ -450,6 +451,149 @@ describe('McpServerContentsTab', () => {
 			expect(rows[3]).toHaveTextContent('Agents that AI clients can call as tools.');
 			expect(within(rows[3] as HTMLElement).getByTestId('mcp-server-add-agent')).toHaveTextContent(
 				/^Add$/,
+			);
+		});
+	});
+
+	describe('apps', () => {
+		const app = {
+			id: 'campaign',
+			name: 'Campaign dashboard',
+			html: '<p>Campaign</p>',
+			entryToolIds: [tool().id],
+			appOnlyToolIds: ['edit', 'list'],
+			sharedToolIds: [],
+			samples: { get_campaign_numbers: { clicks: 5 } },
+		};
+		const other = {
+			...app,
+			id: 'analysis',
+			name: 'Analysis',
+			entryToolIds: ['report'],
+			appOnlyToolIds: [],
+			sharedToolIds: ['list'],
+			samples: {},
+		};
+		const detail = {
+			...server([
+				tool(),
+				tool({ id: 'edit', kind: 'node', toolName: 'edit', description: 'Update a row.' }),
+				tool({ id: 'report', toolName: 'show_report' }),
+				tool({ id: 'list', toolName: 'list_rows' }),
+				tool({ id: 'sum', toolName: 'sum_rows' }),
+			]),
+			apps: [app, other],
+		};
+
+		beforeEach(() => {
+			api.getMcpServer.mockResolvedValue(detail);
+		});
+
+		it('offers to build the first app with the Assistant when the server has tools', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			const { emitted } = await render({ props: { assistantAvailable: true } });
+			await userEvent.click(
+				await screen.findByRole('button', { name: 'Build app with Assistant' }),
+			);
+			expect(emitted('build-with-assistant')).toEqual([
+				[
+					'Build an MCP app for this server to [describe the task]. Use the existing tools and include sample data for the preview.',
+				],
+			]);
+		});
+
+		it('saves source against the open draft, keeps other apps, and updates the publish state', async () => {
+			const next = {
+				...detail,
+				draftVersionId: 'next',
+				publishState: { ...detail.publishState, draftVersionId: 'next', hasPendingChanges: true },
+			};
+			api.updateMcpServer.mockResolvedValueOnce(next);
+			const { emitted } = await render();
+			await userEvent.click(await screen.findByRole('button', { name: app.name }));
+			const dialog = within(await screen.findByRole('dialog', { name: app.name }));
+			await userEvent.click(dialog.getByRole('tab', { name: 'Source' }));
+			const save = dialog.getByRole('button', { name: 'Save' });
+			expect(save).toBeDisabled();
+			const source = dialog.getByDisplayValue(app.html);
+			await userEvent.clear(source);
+			expect(save).toBeDisabled();
+			await userEvent.type(source, '<p>Totals</p>');
+			expect(dialog.getByRole('tab', { name: 'Preview' })).toBeDisabled();
+			await userEvent.type(dialog.getByDisplayValue(app.name), ' v2');
+			await userEvent.click(save);
+			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, {
+				draftVersionId: detail.draftVersionId,
+				apps: [{ ...app, name: 'Campaign dashboard v2', html: '<p>Totals</p>' }, other],
+			});
+			expect(emitted('server-updated')).toEqual([[next]]);
+			expect(await screen.findByRole('button', { name: 'Campaign dashboard v2' })).toBeVisible();
+		});
+
+		it('keeps unsaved source available after a draft conflict without retrying', async () => {
+			api.updateMcpServer.mockRejectedValueOnce(
+				new ResponseError('Conflict', { httpStatusCode: 409 }),
+			);
+			await render();
+			await userEvent.click(await screen.findByRole('button', { name: app.name }));
+			const dialog = within(await screen.findByRole('dialog', { name: app.name }));
+			await userEvent.click(dialog.getByRole('tab', { name: 'Source' }));
+			await userEvent.type(dialog.getByDisplayValue(app.html), 'new');
+			await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+			expect(dialog.getByDisplayValue('<p>Campaign</p>new')).toBeVisible();
+			expect(api.updateMcpServer).toHaveBeenCalledTimes(1);
+			expect(toast.showError).toHaveBeenCalledWith(
+				expect.any(Error),
+				'The draft changed. Copy any edits and reload the page before you try again.',
+			);
+		});
+
+		it('removes only the selected app after confirmation and keeps its tools', async () => {
+			api.updateMcpServer.mockResolvedValueOnce({ ...detail, apps: [other] });
+			await render();
+			await userEvent.click(await screen.findByRole('button', { name: app.name }));
+			await userEvent.click(screen.getByRole('button', { name: 'Remove app' }));
+			const confirm = await screen.findByRole('dialog', { name: 'Remove Campaign dashboard?' });
+			expect(confirm).toHaveTextContent('The model gains access to: edit');
+			expect(confirm).not.toHaveTextContent('list_rows');
+			expect(api.updateMcpServer).not.toHaveBeenCalled();
+			await userEvent.click(within(confirm).getByRole('button', { name: 'Remove app' }));
+			expect(api.updateMcpServer).toHaveBeenCalledWith(expect.anything(), PROJECT_ID, SERVER_ID, {
+				draftVersionId: detail.draftVersionId,
+				apps: [other],
+			});
+			expect(await screen.findByRole('button', { name: other.name })).toBeVisible();
+			expect(screen.queryByRole('button', { name: app.name })).not.toBeInTheDocument();
+			expect(screen.getByRole('button', { name: 'edit' })).toBeVisible();
+		});
+
+		it('shows a viewer the tools for this app and the server, and opens the workflow', async () => {
+			permissions.canUpdate = false;
+			await render();
+			await userEvent.click(await screen.findByRole('button', { name: app.name }));
+			const dialog = await screen.findByRole('dialog', { name: app.name });
+			expect(dialog).toHaveTextContent('External network access is off');
+			expect(dialog).toHaveTextContent('Update a row.');
+			expect(within(dialog).queryByRole('button', { name: 'Remove app' })).not.toBeInTheDocument();
+			const rows = within(dialog).getAllByRole('listitem');
+			for (const [name, role] of [
+				['get_campaign_numbers', 'Opens app (model and apps)'],
+				['edit', 'Apps only'],
+				['show_report', 'Model and apps'],
+				['list_rows', 'Model and apps'],
+				['sum_rows', 'Model only'],
+			]) {
+				expect(rows.find((row) => within(row).queryByText(name))).toHaveTextContent(role);
+			}
+			expect(within(dialog).getByRole('tab', { name: 'Preview' })).toBeEnabled();
+			await userEvent.click(within(dialog).getByRole('tab', { name: 'Source' }));
+			expect(within(dialog).getByDisplayValue(app.html)).toHaveAttribute('readonly');
+			expect(within(dialog).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+			await userEvent.click(within(dialog).getByRole('tab', { name: 'Tools' }));
+			await userEvent.click(within(dialog).getByRole('button', { name: 'get_campaign_numbers' }));
+			expect(await screen.findByTestId('mcp-tool-dialog-source-link')).toHaveAttribute(
+				'href',
+				'/workflow/wf-5',
 			);
 		});
 	});

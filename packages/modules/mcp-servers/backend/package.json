@@ -52,6 +52,7 @@
     "@n8n/di": "workspace:*",
     "@n8n/errors": "workspace:*",
     "@n8n/inbound-auth": "workspace:*",
+    "@n8n/mcp-apps": "workspace:*",
     "@n8n/permissions": "workspace:*",
     "@n8n/typeorm": "workspace:*",
     "@n8n/utils": "workspace:*",

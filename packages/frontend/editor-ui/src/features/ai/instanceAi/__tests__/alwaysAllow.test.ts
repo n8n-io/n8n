@@ -190,6 +190,7 @@ describe('buildAlwaysAllowKeys', () => {
 		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'add-tools' })).toEqual([
 			'custom-mcp-servers:add-tools',
 		]);
+		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'update', apps: [] })).toEqual([]);
 		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'remove-tool' })).toEqual([]);
 		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'add-node-tool' })).toEqual([]);
 		expect(buildAlwaysAllowKeys('custom-mcp-servers', { action: 'update-node-tool' })).toEqual([]);

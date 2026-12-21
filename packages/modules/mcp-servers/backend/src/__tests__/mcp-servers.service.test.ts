@@ -144,6 +144,35 @@ it('refuses to show a review for a different draft', async () => {
 	);
 });
 
+it('saves apps against the reviewed draft and only accepts its callable tools', async () => {
+	const { service, drafts, tools } = setup();
+	const apps = [
+		{
+			id: 'tasks',
+			name: 'Tasks',
+			html: '<output></output>',
+			entryToolIds: [SERVER_ID],
+			sharedToolIds: [],
+			appOnlyToolIds: [],
+			samples: {},
+		},
+	];
+	const update = { apps, draftVersionId: VERSION_ID };
+	tools.listByVersion.mockResolvedValue([mock({ key: SERVER_ID, kind: 'workflow' })]);
+	await service.update(PROJECT_ID, SERVER_ID, update, ACTOR);
+	expect(drafts.save).toHaveBeenCalledWith(
+		PROJECT_ID,
+		SERVER_ID,
+		expect.objectContaining({ seenDraftVersionId: VERSION_ID, changes: { apps } }),
+		expect.any(Function),
+	);
+	await expect(service.update(PROJECT_ID, SERVER_ID, { apps: [] }, ACTOR)).rejects.toThrow(
+		'draftVersionId',
+	);
+	tools.listByVersion.mockResolvedValue([]);
+	await expect(service.update(PROJECT_ID, SERVER_ID, update, ACTOR)).rejects.toThrow('tool');
+});
+
 describe('McpServersService telemetry', () => {
 	beforeEach(() => {
 		vi.useFakeTimers({ now: NOW });

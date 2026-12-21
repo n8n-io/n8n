@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type {
 	McpServerAgentToolCandidate,
+	McpServerApp,
 	McpServerDetailResponse,
 	McpServerResponse,
 	McpServerToolCandidate,
@@ -18,6 +19,7 @@ import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { AGENT_BUILDER_VIEW } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
+import { ResponseError } from '@n8n/rest-api-client';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
@@ -41,6 +43,7 @@ import { urlTargetFor } from '../utils/server-url-target';
 import { brokenReasonText } from '../utils/tool-broken-reason';
 import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
+import McpServerAppDialog from './McpServerAppDialog.vue';
 import McpServerCapabilitySubSection from './McpServerCapabilitySubSection.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
 import McpServerFilesSection from './McpServerFilesSection.vue';
@@ -64,7 +67,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-	'build-with-assistant': [];
+	'build-with-assistant': [prompt?: string];
 	'server-updated': [server: McpServerResponse];
 	/** The number of shareable (non-broken) tools, after each load, add, edit, and remove. */
 	'tools-changed': [count: number];
@@ -115,6 +118,11 @@ const agentPickerOpen = ref(false);
 const agentCandidates = ref<McpServerAgentToolCandidate[]>([]);
 const agentCandidatesLoading = ref(false);
 const latestAgentCandidatesFetch = useLatestFetch();
+const savingApps = ref(false);
+const selectedAppId = ref<string | null>(null);
+const selectedApp = computed(() =>
+	server.value?.apps?.find(({ id }) => id === selectedAppId.value),
+);
 const selectedToolId = ref<string | null>(null);
 const pickerToReturnTo = ref<McpServerToolResponse['kind'] | null>(null);
 /** Tracks the last `?expand=` value already opened so closing the modal does not reopen it. */
@@ -479,6 +487,8 @@ async function refreshUnpublishedChanges() {
 		if (!isLatest() || !server.value) return;
 		// The publish state decides the default URL: a draft with changes shows the Test URL.
 		server.value.publishState = next.publishState;
+		server.value.draftVersionId = next.draftVersionId;
+		server.value.apps = next.apps;
 		const changes = new Map(next.tools.map((tool) => [tool.id, tool.unpublishedChange]));
 		server.value.tools = server.value.tools.map((tool) => {
 			const change = changes.get(tool.id);
@@ -534,6 +544,7 @@ async function reload() {
 				: tool;
 		});
 		server.value = next;
+		if (selectedAppId.value && !selectedApp.value) selectedAppId.value = null;
 		if (selectedSkillId.value && !selectedSkill.value) selectedSkillId.value = null;
 		if (selectedToolId.value) {
 			if (selectedTool.value) {
@@ -593,6 +604,8 @@ async function onDescription(description: string) {
 			};
 		}
 		emit('server-updated', updated);
+		// A description save moves the draft but does not return its apps.
+		if (server.value?.apps?.length) await reload();
 	} catch (error) {
 		if (seq !== descriptionSaveSeq) return;
 		descriptionRevision.value++;
@@ -758,6 +771,38 @@ async function onGenerateInput(tool: McpServerToolResponse, inputName: string) {
 	}
 }
 
+async function saveApp(app: McpServerApp | null) {
+	const current = server.value;
+	if (!canUpdate.value || savingApps.value || !current?.apps || !selectedApp.value) return;
+	const apps = app
+		? current.apps.map((item) => (item.id === app.id ? app : item))
+		: current.apps.filter(({ id }) => id !== selectedAppId.value);
+	savingApps.value = true;
+	try {
+		const updated = await updateMcpServer(
+			rootStore.restApiContext,
+			props.projectId,
+			props.serverId,
+			{ apps, draftVersionId: current.draftVersionId },
+		);
+		latestChangesFetch.invalidate();
+		server.value = { ...current, ...updated, apps };
+		selectedAppId.value = null;
+		emit('server-updated', updated);
+	} catch (error) {
+		if (error instanceof ResponseError && error.httpStatusCode === 409) {
+			toast.showError(error, i18n.baseText('mcpServers.apps.conflict'));
+		} else {
+			toast.showError(
+				error,
+				i18n.baseText(app ? 'mcpServers.apps.saveError' : 'mcpServers.apps.removeError'),
+			);
+		}
+	} finally {
+		savingApps.value = false;
+	}
+}
+
 async function onSave(tool: McpServerToolResponse, changes: UpdateMcpServerToolDto) {
 	if (savingToolId.value === tool.id) return;
 	savingToolId.value = tool.id;
@@ -854,6 +899,45 @@ onBeforeUnmount(() => {
 				:revision="descriptionRevision"
 				:saving="savingDescription"
 				@update:model-value="onDescription"
+			/>
+
+			<McpServerPanel
+				v-if="server.apps?.length || (canBuildWithAssistant && visibleTools.length)"
+				:header="i18n.baseText('mcpServers.apps.title')"
+				:description="i18n.baseText('mcpServers.apps.description')"
+			>
+				<template v-if="canBuildWithAssistant" #header-actions>
+					<N8nButton
+						variant="outline"
+						size="small"
+						icon="n8n-assistant"
+						:label="i18n.baseText('mcpServers.apps.build')"
+						@click="emit('build-with-assistant', i18n.baseText('mcpServers.apps.prompt'))"
+					/>
+				</template>
+				<div v-if="server.apps?.length" :class="$style.apps">
+					<N8nButton
+						v-for="app in server.apps"
+						:key="app.id"
+						icon="app-window"
+						variant="outline"
+						:label="app.name"
+						:title="app.name"
+						@click="selectedAppId = app.id"
+					/>
+				</div>
+			</McpServerPanel>
+
+			<McpServerAppDialog
+				v-if="selectedApp"
+				:key="server.draftVersionId"
+				:app="selectedApp"
+				:server="server"
+				:can-update="canUpdate"
+				:saving="savingApps"
+				@save="saveApp"
+				@close="selectedAppId = null"
+				@inspect="selectedToolId = $event"
 			/>
 
 			<McpServerPanel
@@ -1070,6 +1154,12 @@ onBeforeUnmount(() => {
 	gap: var(--spacing--lg);
 	width: 100%;
 	padding-bottom: var(--spacing--2xl);
+}
+
+.apps {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--spacing--2xs);
 }
 
 .toastToolName {

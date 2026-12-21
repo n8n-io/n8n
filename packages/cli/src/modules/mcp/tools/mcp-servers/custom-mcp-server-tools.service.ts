@@ -5,7 +5,9 @@ import {
 	CreateMcpServerDto,
 	MCP_SERVER_ACTION_SCOPES,
 	MCP_SERVER_TOOL_INPUTS_MAX_COUNT,
+	mcpServerAppsSchema,
 	mcpServerDescriptionSchema,
+	mcpServerDraftVersionIdSchema,
 	mcpServerNameSchema,
 	mcpServerNodeToolSchema,
 	mcpServerSlugFromName,
@@ -108,6 +110,21 @@ const updateServerInput = {
 	serverId: serverIdField,
 	projectId: projectIdField,
 	name: mcpServerNameSchema.optional().describe('New display name for the server'),
+	draftVersionId: mcpServerDraftVersionIdSchema
+		.optional()
+		.describe(
+			'Required with apps. Use server.changeset.draftVersionId from get_custom_mcp_server.',
+		),
+	apps: mcpServerAppsSchema
+		.optional()
+		.describe(
+			'Replace all draft MCP Apps. Preserve other server.apps; [] removes all apps, not their tools. ' +
+				'First add ordinary server tools. Use tools[].id, not targetId. entryToolIds open this UI for the model and apps; sharedToolIds are visible to both, appOnlyToolIds only to apps. Other tools are model-only. Visibility applies server-wide, not as authorization. ' +
+				'Use a stable lowercase slug for id. Write html as a body fragment with inline styles and scripts only. No network or imports. n8n supplies window.mcpApp. ' +
+				'Example: configure a Data Table Get rows node or workflow as list_tasks. Use samples: {"list_tasks":{"data":[{"title":"Plan"}]}}. ' +
+				'Initial result: <pre id="rows"></pre><script>window.mcpApp.onResult(r => document.querySelector("#rows").textContent = JSON.stringify(r.structuredContent?.data))</script>. ' +
+				'On user action, await window.mcpApp.callTool(toolName, args). Both give the full CallToolResult. Check isError. Use toolName for calls and samples.',
+		),
 	description: mcpServerDescriptionSchema
 		.optional()
 		.describe('New server description (sent to connected AI clients as MCP instructions)'),
@@ -370,7 +387,7 @@ export class McpCustomServerToolsService {
 			name: MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME,
 			config: {
 				description:
-					'Read the draft, tools, broken tool reasons, publishState, production URL (serverUrl), Test URL (previewUrl) and pending changes (changeset) of a custom MCP server. Pass toolId to inspect one tool in detail. Before publishing, suggest testing at previewUrl. Sign in as an editor to run workflow and agent drafts. Name the workflows or agents in changeset.blockers that need publication first. Use the n8n UI to revert or view version history.',
+					'Read the draft, all tools, MCP Apps (server.apps), broken tool reasons, publishState, production URL (serverUrl), Test URL (previewUrl) and pending changes (changeset) of a custom MCP server. Pass toolId to inspect one tool in detail. Before publishing, suggest testing at previewUrl. Sign in as an editor to run workflow and agent drafts. Name the workflows or agents in changeset.blockers that need publication first. Use the n8n UI to revert or view version history.',
 				inputSchema: getServerInput,
 				annotations: {
 					title: 'Get Custom MCP Server',
@@ -398,13 +415,14 @@ export class McpCustomServerToolsService {
 							serverUrl: details.serverUrl,
 							previewUrl: details.previewUrl,
 							changeset: details.changeset,
+							apps: details.apps ?? [],
 						};
 						if (input.toolId) {
 							const tool = await tools.getToolDetail(user, projectId, server.id, input.toolId);
 							return { ok: true, server, tool: formatToolDetail(tool) };
 						}
 						const serverTools = await tools.listTools(projectId, server.id);
-						return { ok: true, server, tools: serverTools.map(formatTool) };
+						return { ok: true, tools: serverTools.map(formatTool), server };
 					},
 				),
 		});
@@ -457,7 +475,7 @@ export class McpCustomServerToolsService {
 		registerTool({
 			name: MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
 			config: {
-				description: `Update a custom MCP server name, description, or URL slug. A slug change affects the Test URL now and the production URL only after publication. ${DRAFT_NOTE}`,
+				description: `Update a custom MCP server name, description, URL slug, or MCP Apps. For apps, read the current draft first. Show all new tools and visibility changes to the user. Read the draft again to review changeset.appChanges. A slug change affects the Test URL now and the production URL only after publication. ${DRAFT_NOTE}`,
 				inputSchema: updateServerInput,
 				annotations: {
 					title: 'Update Custom MCP Server',
@@ -482,6 +500,10 @@ export class McpCustomServerToolsService {
 							...(input.description !== undefined ? { description: input.description } : {}),
 							...(input.slug !== undefined ? { slug: input.slug } : {}),
 							...(input.expectedSlug !== undefined ? { expectedSlug: input.expectedSlug } : {}),
+							...(input.apps !== undefined ? { apps: input.apps } : {}),
+							...(input.draftVersionId !== undefined
+								? { draftVersionId: input.draftVersionId }
+								: {}),
 						});
 						const { servers } = await this.loadServices();
 						const projectId = await this.resolveProjectId(
@@ -502,7 +524,7 @@ export class McpCustomServerToolsService {
 			name: MCP_PUBLISH_CUSTOM_MCP_SERVER_TOOL_NAME,
 			config: {
 				description:
-					'Publish a custom MCP server draft to production. First call get_custom_mcp_server. Suggest testing at the Test URL (previewUrl): sign in as an editor to run workflow and agent drafts. If blocked, name the workflows or agents in changeset.blockers to publish first or explain why they cannot run. Show the changeset and get explicit approval from the user before publishing. If the draft changes, repeat the review and approval.',
+					'Publish a custom MCP server draft to production. First call get_custom_mcp_server. Suggest testing at the Test URL (previewUrl): sign in as an editor to run workflow and agent drafts. If blocked, name the workflows or agents in changeset.blockers to publish first or explain why they cannot run. Show the changeset, including appChanges, and every tool with its visibility. Get explicit approval from the user before publishing. If the draft changes, repeat the review and approval.',
 				inputSchema: publishServerInput,
 				annotations: {
 					title: 'Publish Custom MCP Server',

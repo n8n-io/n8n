@@ -12,9 +12,15 @@ export default defineConfig(
 		},
 	},
 	{
-		files: ['src/apps/**/*', 'src/components/**/*', 'src/composables/**/*', 'src/i18n/**/*'],
+		files: [
+			'bridge-plugin.mts',
+			'src/apps/**/*',
+			'src/components/**/*',
+			'src/composables/**/*',
+			'src/i18n/**/*',
+		],
 		rules: {
-			// Browser UI modules are bundled into static HTML at build time via vite-plugin-singlefile.
+			// Vite and the UI modules only run at build time or inside the app document.
 			'import-x/no-extraneous-dependencies': ['error', { devDependencies: true }],
 		},
 	},

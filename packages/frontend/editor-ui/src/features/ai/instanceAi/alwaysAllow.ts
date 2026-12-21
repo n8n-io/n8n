@@ -123,9 +123,15 @@ function buildSingleAlwaysAllowKey(
 	// The backend asks for approval each time, so the UI must not reuse a grant.
 	if (
 		toolName === 'custom-mcp-servers' &&
-		['publish', 'unpublish', 'revert', 'remove-tool', 'add-node-tool', 'update-node-tool'].includes(
-			action,
-		)
+		((action === 'update' && args.apps !== undefined) ||
+			[
+				'publish',
+				'unpublish',
+				'revert',
+				'remove-tool',
+				'add-node-tool',
+				'update-node-tool',
+			].includes(action))
 	)
 		return null;
 	const workflowId = resolveAlwaysAllowWorkflowId(args, confirmationWorkflowId);

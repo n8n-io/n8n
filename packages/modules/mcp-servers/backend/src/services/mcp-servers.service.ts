@@ -1,6 +1,7 @@
 import {
 	mcpServerSchema,
 	type CreateMcpServerDto,
+	type McpServerApp,
 	type McpServerListItem,
 	type McpServerResponse,
 	type McpServerSlugAvailability,
@@ -11,6 +12,7 @@ import { EventService, ProjectScopeService } from '@n8n/backend-services';
 import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { BadRequestError, NotFoundError, UnexpectedError } from '@n8n/errors';
+import { isDeepStrictEqual } from 'node:util';
 
 import { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
@@ -126,8 +128,15 @@ export class McpServersService {
 		);
 	}
 
-	async get(projectId: string, serverId: string): Promise<McpServerResponse> {
-		return await this.withProject(await this.find(projectId, serverId));
+	async get(
+		projectId: string,
+		serverId: string,
+	): Promise<McpServerResponse & { apps?: McpServerApp[] }> {
+		const server = await this.find(projectId, serverId);
+		return {
+			...(await this.withProject(server)),
+			...(server.apps?.length && { apps: server.apps }),
+		};
 	}
 
 	/** The Assistant and n8n MCP need the same draft review and connection URLs. */
@@ -238,15 +247,22 @@ export class McpServersService {
 	): Promise<McpServerResponse> {
 		const action: McpServerBuilderAction = dto.slug !== undefined ? 'change_url' : 'update_server';
 		const updated = await this.withFailureEvent(action, actor, { serverId }, async () => {
-			if (dto.name === undefined && dto.description === undefined && dto.slug === undefined) {
-				throw new BadRequestError('Give a name, a description, or a URL to change.');
+			if (
+				dto.name === undefined &&
+				dto.description === undefined &&
+				dto.slug === undefined &&
+				dto.apps === undefined
+			) {
+				throw new BadRequestError('Give a name, a description, a URL, or apps to change.');
 			}
 			if (dto.expectedSlug !== undefined && dto.slug === undefined) {
 				throw new BadRequestError('Send expectedSlug only when changing the URL.');
 			}
 			if (!this.isServerId(serverId)) throw new McpServerNotFoundError();
 
-			const { slug, expectedSlug, draftVersionId, name, description } = dto;
+			const { slug, expectedSlug, draftVersionId, name, description, apps } = dto;
+			if (apps && !draftVersionId)
+				throw new BadRequestError('Send draftVersionId when changing apps.');
 			const current = await this.find(projectId, serverId);
 			// The save checks both again under the lock. These checks only stop a stale no-op.
 			if (expectedSlug !== undefined && expectedSlug !== current.slug) {
@@ -263,7 +279,20 @@ export class McpServersService {
 				...(nameChanged ? (['name'] as const) : []),
 				...(descriptionChanged ? (['description'] as const) : []),
 			];
-			if (!slugChanged && updatedFields.length === 0) return current;
+			const appsChanged = apps !== undefined && !isDeepStrictEqual(apps, current.apps ?? []);
+			if (!slugChanged && !appsChanged && updatedFields.length === 0) return current;
+			if (appsChanged && apps.length) {
+				const tools = await this.tools.listByVersion(current.versionId);
+				const callable = new Set(
+					tools.filter((tool) => tool.kind !== 'skill').map((tool) => tool.key),
+				);
+				for (const app of apps) {
+					const ids = [...app.entryToolIds, ...app.appOnlyToolIds, ...app.sharedToolIds];
+					if (ids.some((id) => !callable.has(id))) {
+						throw new BadRequestError(`Use only tools on this server for the app ${app.name}.`);
+					}
+				}
+			}
 
 			// A URL change goes to the draft. The publish moves the server URL and ends the connections.
 			const { server } = await this.drafts.save(
@@ -274,6 +303,7 @@ export class McpServersService {
 					expectedSlug,
 					userId: actor.userId,
 					changes: {
+						...(appsChanged && { apps }),
 						...(nameChanged && { name }),
 						...(descriptionChanged && { description }),
 						...(slugChanged && { slug }),
