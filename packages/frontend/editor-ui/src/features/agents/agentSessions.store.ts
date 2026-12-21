@@ -35,6 +35,11 @@ export const useAgentSessionsStore = defineStore('agentSessions', () => {
 	const loading = ref(false);
 	const autoRefresh = ref(true);
 	const filters = ref<AgentSessionFilters>(defaultAgentSessionFilters());
+	/**
+	 * A set of session IDs that every request of the history list keeps to, in addition to the
+	 * filters of the user. The gold case filter sets it. It applies only to the agent it was set for.
+	 */
+	const scope = ref<{ target: string; sessionIds: string[] } | null>(null);
 
 	let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 	let currentProjectId: string | null = null;
@@ -52,6 +57,25 @@ export const useAgentSessionsStore = defineStore('agentSessions', () => {
 		return `${projectId}:${agentId}:${JSON.stringify(value)}`;
 	}
 	let latestKey: string | null = null;
+
+	/**
+	 * The filters that a request sends: the filters of the user, intersected with the scope of the
+	 * agent. The server applies them, so the cursor and the end of the list are those of the
+	 * filtered list.
+	 */
+	function requestFilters(
+		projectId: string,
+		agentId: string,
+		value: AgentSessionFilters,
+	): AgentSessionFilters {
+		const active = scope.value;
+		if (!active || active.target !== `${projectId}:${agentId}`) return value;
+		const allowed = new Set(active.sessionIds);
+		const sessionIds = value.sessionIds
+			? value.sessionIds.filter((id) => allowed.has(id))
+			: active.sessionIds;
+		return { ...value, sessionIds };
+	}
 
 	async function fetchThreads(
 		projectId: string,
@@ -130,7 +154,7 @@ export const useAgentSessionsStore = defineStore('agentSessions', () => {
 	) {
 		currentProjectId = projectId;
 		currentAgentId = agentId;
-		const requestedFilters = options.filters ?? filters.value;
+		const requestedFilters = requestFilters(projectId, agentId, options.filters ?? filters.value);
 		const key = keyFor(projectId, agentId, requestedFilters);
 		latestKey = key;
 		loading.value = true;
@@ -168,7 +192,7 @@ export const useAgentSessionsStore = defineStore('agentSessions', () => {
 	}
 
 	async function refreshHistoryThreads(projectId: string, agentId: string) {
-		const requestedFilters = filters.value;
+		const requestedFilters = requestFilters(projectId, agentId, filters.value);
 		const key = keyFor(projectId, agentId, requestedFilters);
 		if (latestKey !== null && latestKey !== key) return;
 		const refreshId = ++latestRefreshId;
@@ -205,7 +229,8 @@ export const useAgentSessionsStore = defineStore('agentSessions', () => {
 
 	async function loadMore(projectId: string, agentId: string) {
 		if (!nextCursor.value || loading.value) return;
-		const key = keyFor(projectId, agentId, filters.value);
+		const requestedFilters = requestFilters(projectId, agentId, filters.value);
+		const key = keyFor(projectId, agentId, requestedFilters);
 		// Don't paginate against a stale agent — the cursor belongs to the
 		// previous list.
 		if (latestKey !== null && latestKey !== key) return;
@@ -215,7 +240,7 @@ export const useAgentSessionsStore = defineStore('agentSessions', () => {
 			const page = await listThreads(rootStore.restApiContext, projectId, agentId, {
 				limit: ITEMS_PER_PAGE,
 				cursor: nextCursor.value,
-				filters: filters.value,
+				filters: requestedFilters,
 			});
 			if (latestKey !== key) return;
 			// Dedupe by id when appending: the server's cursor can be
@@ -321,6 +346,19 @@ export const useAgentSessionsStore = defineStore('agentSessions', () => {
 		await fetchThreads(projectId, agentId);
 	}
 
+	/**
+	 * Keeps the history list to these session IDs, or ends the scope with `null`. The list loads
+	 * again from the first page.
+	 */
+	async function setScope(projectId: string, agentId: string, sessionIds: string[] | null) {
+		const next = sessionIds ? { target: `${projectId}:${agentId}`, sessionIds } : null;
+		if (JSON.stringify(scope.value) === JSON.stringify(next)) return;
+		scope.value = next;
+		threads.value = [];
+		nextCursor.value = null;
+		await fetchHistoryThreads(projectId, agentId, {});
+	}
+
 	function scheduleAutoRefresh() {
 		if (!autoRefreshActive || !autoRefresh.value || !currentProjectId || !currentAgentId) return;
 		refreshTimer = setTimeout(async () => {
@@ -363,6 +401,7 @@ export const useAgentSessionsStore = defineStore('agentSessions', () => {
 		currentAgentId = null;
 		latestKey = null;
 		filters.value = defaultAgentSessionFilters();
+		scope.value = null;
 	}
 
 	return {
@@ -385,6 +424,7 @@ export const useAgentSessionsStore = defineStore('agentSessions', () => {
 		deleteThread,
 		exportThreadToLangSmith,
 		setFilters,
+		setScope,
 		startAutoRefresh,
 		stopAutoRefresh,
 		reset,

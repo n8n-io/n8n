@@ -39,6 +39,22 @@ describe('useAgentGoldCasesStore', () => {
 		expect(store.stateFor('unknown')).toBe('empty');
 	});
 
+	it('says when the records of an agent have loaded, and not for an agent whose load failed', async () => {
+		let resolve: (records: GoldCaseRecord[]) => void = () => {};
+		listGoldCases.mockReturnValueOnce(new Promise((done) => (resolve = done)));
+		const store = useAgentGoldCasesStore();
+
+		const loading = store.load('project-1', 'agent-1');
+		expect(store.isLoadedFor('project-1', 'agent-1')).toBe(false);
+		resolve([record('t1', 'gold')]);
+		await loading;
+		expect(store.isLoadedFor('project-1', 'agent-1')).toBe(true);
+
+		listGoldCases.mockRejectedValueOnce(new Error('offline'));
+		await expect(store.load('project-1', 'agent-2')).rejects.toThrow('offline');
+		expect(store.isLoadedFor('project-1', 'agent-2')).toBe(false);
+	});
+
 	it('lists only the gold cases for the compare modal', async () => {
 		listGoldCases.mockResolvedValue([record('t1', 'gold'), record('t2', 'rejected')]);
 		const store = useAgentGoldCasesStore();
