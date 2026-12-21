@@ -10,7 +10,10 @@ import {
 	KnowledgeFile,
 	SharedKnowledgeCollection,
 } from '@/modules/knowledge/entities';
+import type { KnowledgeConsumerScope } from '@/modules/knowledge/knowledge-consumer-scope';
+import { KnowledgeSandboxProviderProxy } from '@/modules/knowledge/knowledge-sandbox-provider-proxy';
 import { KnowledgeConfig } from '@/modules/knowledge/knowledge.config';
+import { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import { KnowledgeMirrorService } from '@/modules/knowledge/retrieval/mirror.service';
 import { SandboxSettingsService } from '@/services/sandbox-settings.service';
 
@@ -261,5 +264,33 @@ describe('agent own file routes', () => {
 		expect((await server.authAgentFor(editor).get(filesPath()).expect(200)).body.data).toEqual([
 			file,
 		]);
+	});
+
+	it('retrieves the agent files with collections on and off, and the private collection only with collections on', async () => {
+		// The file list needs no sandbox, so the test skips the sandbox configuration check.
+		vi.spyOn(Container.get(KnowledgeSandboxProviderProxy), 'assertConfiguration').mockReturnValue();
+		const retrieval = Container.get(KnowledgeRetrievalService);
+		const scope: KnowledgeConsumerScope = {
+			kind: 'agent',
+			projectId: project.id,
+			agentId: agent.id,
+		};
+		const mirroredFiles = async () =>
+			(await retrieval.findFiles(scope, { pattern: '*' })).files.map(({ file }) => file);
+
+		Container.get(KnowledgeConfig).collectionsEnabled = false;
+		await expect(retrieval.hasFiles(scope)).resolves.toBe(false);
+		expect((await upload('own.txt')).status).toBe(200);
+
+		// An agent with files only in `agent_files` keeps them with collections on.
+		Container.get(KnowledgeConfig).collectionsEnabled = true;
+		await expect(retrieval.hasFiles(scope)).resolves.toBe(true);
+		expect(await mirroredFiles()).toEqual(['own.txt']);
+
+		expect((await upload('private.txt')).status).toBe(200);
+		expect(await mirroredFiles()).toEqual(['own.txt', 'private.txt']);
+
+		Container.get(KnowledgeConfig).collectionsEnabled = false;
+		expect(await mirroredFiles()).toEqual(['own.txt']);
 	});
 });

@@ -12,6 +12,7 @@ import type { KnowledgeConsumerScope } from '../../knowledge-consumer-scope';
 import type { KnowledgeCollectionFileRepository } from '../../repositories/knowledge-collection-file.repository';
 import type { KnowledgeCollectionRepository } from '../../repositories/knowledge-collection.repository';
 import type { KnowledgeFileService, KnowledgeWriteRunner } from '../knowledge-file.service';
+import type { KnowledgeOwnFileReaderService } from '../knowledge-own-file-reader.service';
 import { KnowledgeOwnFilesService } from '../knowledge-own-files.service';
 import { agentStorageLimitError } from '../knowledge-storage-limit.error';
 import type { KnowledgeStorageUsageService } from '../knowledge-storage-usage.service';
@@ -31,6 +32,7 @@ function makeService({ collectionsEnabled = true }: { collectionsEnabled?: boole
 	const collectionRepository = mock<KnowledgeCollectionRepository>();
 	const collectionFileRepository = mock<KnowledgeCollectionFileRepository>();
 	const storageUsage = mock<KnowledgeStorageUsageService>();
+	const ownFileReader = mock<KnowledgeOwnFileReaderService>();
 	collectionRepository.findPrivateByAgentId.mockResolvedValue(null);
 	collectionFileRepository.findByCollectionId.mockResolvedValue([]);
 	knowledgeFileService.listFiles.mockResolvedValue([]);
@@ -46,6 +48,7 @@ function makeService({ collectionsEnabled = true }: { collectionsEnabled?: boole
 			collectionRepository,
 			collectionFileRepository,
 			storageUsage,
+			ownFileReader,
 		),
 		knowledgeFileService,
 		catalogService,
@@ -53,12 +56,13 @@ function makeService({ collectionsEnabled = true }: { collectionsEnabled?: boole
 		collectionRepository,
 		collectionFileRepository,
 		storageUsage,
+		ownFileReader,
 	};
 }
 
 describe('KnowledgeOwnFilesService with collections on', () => {
 	it('shows no files for an agent without a private collection, and creates none', async () => {
-		const { service, collectionFileService, catalogService } = makeService();
+		const { service, collectionFileService, catalogService, knowledgeFileService } = makeService();
 		const ownFiles = await service.ownFiles(scope);
 
 		await expect(ownFiles.list()).resolves.toEqual([]);
@@ -66,6 +70,48 @@ describe('KnowledgeOwnFilesService with collections on', () => {
 		await expect(ownFiles.delete('file-1', writeFence)).resolves.toBe(false);
 		expect(catalogService.getOrCreatePrivateAgentCollection).not.toHaveBeenCalled();
 		expect(collectionFileService.deletePrivateFile).not.toHaveBeenCalled();
+		expect(knowledgeFileService.refreshMirrorAfterDelete).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ filesLeft: true, description: 'refreshes the mirror' },
+		{ filesLeft: false, description: 'lets the mirror refresh remove the sandbox' },
+	])('deletes a file of the private collection and $description', async ({ filesLeft }) => {
+		const {
+			service,
+			collectionRepository,
+			collectionFileService,
+			knowledgeFileService,
+			ownFileReader,
+		} = makeService();
+		collectionRepository.findPrivateByAgentId.mockResolvedValue(privateCollection);
+		collectionFileService.deletePrivateFile.mockResolvedValue(true);
+		ownFileReader.has.mockResolvedValue(filesLeft);
+
+		await expect((await service.ownFiles(scope)).delete('file-1', writeFence)).resolves.toBe(true);
+
+		expect(collectionFileService.deletePrivateFile).toHaveBeenCalledWith(
+			privateCollection,
+			'file-1',
+		);
+		expect(knowledgeFileService.refreshMirrorAfterDelete).toHaveBeenCalledExactlyOnceWith(
+			scope,
+			filesLeft,
+			writeFence,
+		);
+	});
+
+	it('does not refresh the mirror when the private collection has no file with the id', async () => {
+		const { service, collectionRepository, collectionFileService, knowledgeFileService } =
+			makeService();
+		collectionRepository.findPrivateByAgentId.mockResolvedValue(privateCollection);
+		collectionFileService.deletePrivateFile.mockResolvedValue(false);
+
+		await expect((await service.ownFiles(scope)).delete('missing', writeFence)).resolves.toBe(
+			false,
+		);
+
+		expect(knowledgeFileService.refreshMirrorAfterDelete).not.toHaveBeenCalled();
 	});
 
 	it('lists the files of the private collection as files of the agent', async () => {
@@ -94,8 +140,8 @@ describe('KnowledgeOwnFilesService with collections on', () => {
 		]);
 	});
 
-	it('creates the private collection on upload and stores the files in it, inside the fence of the agent', async () => {
-		const { service, catalogService, collectionFileService } = makeService();
+	it('creates the private collection on upload, stores the files in it inside the fence of the agent, and refreshes the mirror', async () => {
+		const { service, catalogService, collectionFileService, knowledgeFileService } = makeService();
 		catalogService.getOrCreatePrivateAgentCollection.mockResolvedValue(privateCollection);
 		collectionFileService.uploadPrivateFiles.mockResolvedValue([
 			{
@@ -141,6 +187,10 @@ describe('KnowledgeOwnFilesService with collections on', () => {
 			privateCollection,
 			files,
 			{ createdById: 'user-1', writeFence, agentFiles: [] },
+		);
+		expect(knowledgeFileService.scheduleMirrorSync).toHaveBeenCalledExactlyOnceWith(
+			scope,
+			writeFence,
 		);
 	});
 
@@ -284,7 +334,7 @@ describe('KnowledgeOwnFilesService with collections on', () => {
 	});
 
 	it('removes the temp files when the private collection cannot be created', async () => {
-		const { service, catalogService, collectionFileService } = makeService();
+		const { service, catalogService, collectionFileService, knowledgeFileService } = makeService();
 		catalogService.getOrCreatePrivateAgentCollection.mockRejectedValue(
 			new Error('No personal project'),
 		);
@@ -304,6 +354,7 @@ describe('KnowledgeOwnFilesService with collections on', () => {
 
 			await expect(access(tempFilePath)).rejects.toThrow();
 			expect(collectionFileService.uploadPrivateFiles).not.toHaveBeenCalled();
+			expect(knowledgeFileService.scheduleMirrorSync).not.toHaveBeenCalled();
 		} finally {
 			await rm(tempDir, { recursive: true, force: true });
 		}
