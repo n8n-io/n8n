@@ -596,7 +596,7 @@ export class LeaseRepository {
 				.where('l.leaseKind = :leaseKind', { leaseKind })
 				.andWhere('l.removedAt IS NULL')
 				.andWhere(condition, parameters)
-				.getRawAndEntities<{ holderHostId: string | null; holderLive: number | string }>();
+				.getRawAndEntities<{ holderHostId: string | null; holderLive: number }>();
 			// The join adds no rows, so `raw` and `entities` have the same order.
 			entities.forEach((row, index) => {
 				statusRows.push({
@@ -607,7 +607,7 @@ export class LeaseRepository {
 					ready: row.readyAt !== null,
 					revoked: row.revokedAt !== null,
 					holderHostId: raw[index].holderHostId,
-					holderLive: Number(raw[index].holderLive) === 1,
+					holderLive: raw[index].holderLive === 1,
 				});
 			});
 		}
