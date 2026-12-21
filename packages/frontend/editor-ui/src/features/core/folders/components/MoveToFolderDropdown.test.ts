@@ -155,6 +155,40 @@ describe('MoveToFolderDropdown', () => {
 		}
 	});
 
+	it('keeps the full folder list when a search debounce finishes after the menu closes', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			const selected = folder('archive', 'Archive');
+			const billing = folder('billing', 'Billing');
+			fetchFolders.mockImplementation(
+				(_project: string, _current: string | undefined, filter?: { name?: string }) =>
+					Promise.resolve(filter?.name ? [] : [billing, selected]),
+			);
+			const wrapper = mount(MoveToFolderDropdown, {
+				props: { selectedProjectId: 'project', selectedLocation: selected },
+			});
+			await flushPromises();
+			const select = wrapper.findComponent({ name: 'N8nCombobox' });
+
+			await select.vm.$emit('update:open', true);
+			await select.vm.$emit('update:searchTerm', 'missing');
+			await select.vm.$emit('update:open', false);
+			await flushPromises();
+			await vi.advanceTimersByTimeAsync(getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
+			await flushPromises();
+
+			expect(select.props('items')).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ value: 'project', label: 'No folder (project root)' }),
+					expect.objectContaining({ value: 'billing', label: 'Billing' }),
+					expect.objectContaining({ value: 'archive', label: 'Archive' }),
+				]),
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('keeps the selected folder label when a search with no match closes', async () => {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		try {

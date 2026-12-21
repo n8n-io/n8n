@@ -175,10 +175,10 @@ function onOpenChange(open: boolean) {
 	menuOpen.value = open;
 	if (open || activeQuery.value === '') return;
 
-	// Closing the menu ends the search. Reload the full list so the next open
-	// does not keep the previous empty result.
+	// Closing the menu ends the search. Replace any pending search so a late
+	// result does not replace the full list after the menu closes.
 	activeQuery.value = '';
-	void fetchAvailableLocations();
+	void debouncedFetch(undefined);
 }
 
 function onSearchTerm(query: string) {
