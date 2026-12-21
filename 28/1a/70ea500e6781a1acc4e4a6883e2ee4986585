@@ -1,0 +1,14 @@
+packages/frontend/@n8n/design-system/src/components/N8nAlert/Alert.vue
+  h_f8b427917eda26 160-163,178,182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "281a70ea500e6781a1acc4e4a6883e2ee4986585",
+  "prompts": {},
+  "humans": {
+    "h_f8b427917eda26": {
+      "author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}
