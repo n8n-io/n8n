@@ -165,7 +165,9 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 		const targetProjectId = deps.projectId.value;
 		const targetAgentId = deps.agentId.value;
 		const busy = busyCollectionIds;
-		const isStale = () => busy !== busyCollectionIds;
+		// A switch that a later load supersedes skips the reset, so the target is checked too.
+		const isStale = () =>
+			busy !== busyCollectionIds || deps.isStaleAgentTarget(targetProjectId, targetAgentId);
 		busy.add(collectionId);
 		setCollectionUsedByAgent(collectionId, added);
 		try {
@@ -185,12 +187,11 @@ export function useAgentKnowledge(deps: UseAgentKnowledgeDeps) {
 				{ subject: 'collection' },
 			);
 		} finally {
-			// After an agent switch, the host already read the new agent's list.
-			if (!isStale()) {
+			// After a reset, the host already read the new agent's list. Without a reset, the
+			// busy set dropped that read, so the current agent's list is read again here.
+			if (busy === busyCollectionIds) {
 				busy.delete(collectionId);
-				if (busy.size === 0) {
-					void fetchAgentCollections(targetProjectId, targetAgentId);
-				}
+				if (busy.size === 0) void fetchAgentCollections();
 			}
 		}
 	}

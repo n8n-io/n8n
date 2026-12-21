@@ -278,6 +278,27 @@ describe('useAgentKnowledge', () => {
 			expect(usedIds(knowledge)).toEqual(['a']);
 		});
 
+		it('shows the collections of the new agent after a switch without a reset', async () => {
+			const add = createDeferredPromise<{ success: boolean }>();
+			addCollectionMock.mockReturnValueOnce(add.promise);
+			listCollectionsMock.mockImplementation(async (_context, _projectId, agentId: string) =>
+				agentId === 'a2' ? [makeCollection('z', true)] : [makeCollection('a', true)],
+			);
+			const { knowledge, agentId } = setup();
+			await knowledge.fetchAgentCollections();
+			const adding = knowledge.setCollectionMembership('b', true);
+
+			agentId.value = 'a2';
+			await knowledge.fetchAgentCollections();
+			add.reject(new Error('nope'));
+			await adding;
+			await flushPromises();
+
+			expect(listCollectionsMock).toHaveBeenLastCalledWith(expect.anything(), 'p1', 'a2');
+			expect(usedIds(knowledge)).toEqual(['z']);
+			expect(showErrorSpy).not.toHaveBeenCalled();
+		});
+
 		it('ignores a request from before a reset', async () => {
 			const oldRemove = createDeferredPromise<{ success: boolean }>();
 			removeCollectionMock.mockReturnValueOnce(oldRemove.promise);
