@@ -59,6 +59,20 @@ export function agentStorageLimitError({
 	);
 }
 
+/** A publish that an agent over its limit cannot do. */
+export function agentOverStorageLimitError({
+	limitBytes,
+	usedBytes,
+}: {
+	limitBytes: number;
+	usedBytes: number;
+}): KnowledgeStorageLimitError {
+	return new KnowledgeStorageLimitError(
+		`This agent is over its ${formatMbOrGb(limitBytes)} storage limit. Remove files or collections to publish.`,
+		{ limit: 'storage', scope: 'agentOverLimit', limitBytes, usedBytes },
+	);
+}
+
 /** An upload to a collection that puts agents over their limit. `usedBytes` is before the upload. */
 export function agentsStorageLimitError(
 	limitBytes: number,
@@ -73,4 +87,9 @@ export function agentsStorageLimitError(
 		`This upload puts ${count} ${formatMbOrGb(limitBytes)} storage limit.${names}`,
 		{ limit: 'storage', scope: 'agents', limitBytes, agents },
 	);
+}
+
+/** The text of the error result that a knowledge tool returns to the model. It is not thrown. */
+export function knowledgeOffOverLimitMessage(limitBytes: number): string {
+	return `Knowledge is off: this agent is over its ${formatMbOrGb(limitBytes)} storage limit. Remove files or collections to use it.`;
 }

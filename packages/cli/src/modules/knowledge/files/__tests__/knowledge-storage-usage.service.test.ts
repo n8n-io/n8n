@@ -176,6 +176,64 @@ describe('KnowledgeStorageUsageService', () => {
 		});
 	});
 
+	describe('isOverLimit', () => {
+		it('is false exactly at the limit', async () => {
+			const { service, fileRepository } = makeService();
+			fileRepository.getKnowledgeTotalsByAgentIds.mockResolvedValue(
+				ownTotals(['agent-1', LIMIT_BYTES]),
+			);
+
+			await expect(service.isOverLimit('agent-1', ctx)).resolves.toBe(false);
+		});
+
+		it('is true one byte over the limit', async () => {
+			const { service, fileRepository } = makeService();
+			fileRepository.getKnowledgeTotalsByAgentIds.mockResolvedValue(
+				ownTotals(['agent-1', LIMIT_BYTES + 1]),
+			);
+
+			await expect(service.isOverLimit('agent-1', ctx)).resolves.toBe(true);
+		});
+
+		it('counts collections only while they are on', async () => {
+			const { service, fileRepository, collectionRepository, availabilityService } = makeService();
+			fileRepository.getKnowledgeTotalsByAgentIds.mockResolvedValue(ownTotals(['agent-1', 600]));
+			collectionRepository.findCollectionIdsByAgentIds.mockResolvedValue(
+				new Map([['agent-1', ['collection-1']]]),
+			);
+			collectionRepository.findFileTotals.mockResolvedValue(
+				collectionTotals(['collection-1', 600]),
+			);
+
+			await expect(service.isOverLimit('agent-1', ctx)).resolves.toBe(true);
+
+			availabilityService.isCollectionsEnabled.mockResolvedValue(false);
+
+			await expect(service.isOverLimit('agent-1', ctx)).resolves.toBe(false);
+		});
+	});
+
+	describe('getOverLimitMessage', () => {
+		it('gives the message for the model while the agent is over its limit', async () => {
+			const { service, fileRepository } = makeService();
+			fileRepository.getKnowledgeTotalsByAgentIds.mockResolvedValue(
+				ownTotals(['agent-1', LIMIT_BYTES + 1]),
+			);
+
+			await expect(service.getOverLimitMessage('agent-1', ctx)).resolves.toMatch(
+				/^Knowledge is off: this agent is over its .* storage limit\./,
+			);
+		});
+
+		it('gives no message exactly at the limit', async () => {
+			const { service, fileRepository } = makeService();
+			fileRepository.getKnowledgeTotalsByAgentIds.mockResolvedValue(
+				ownTotals(['agent-1', LIMIT_BYTES]),
+			);
+
+			await expect(service.getOverLimitMessage('agent-1', ctx)).resolves.toBeUndefined();
+		});
+	});
 	describe('assertAgentHasRoomForFiles', () => {
 		it('accepts an addition that reaches the limit exactly', async () => {
 			const { service, fileRepository } = makeService();
@@ -275,6 +333,33 @@ describe('KnowledgeStorageUsageService', () => {
 				service.assertAgentHasRoomForCollection('agent-1', 'c-new', ctx),
 			).resolves.toBeUndefined();
 			expect(collectionRepository.findFileTotals).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('assertAgentNotOverLimit', () => {
+		it('accepts an agent exactly at the limit', async () => {
+			const { service, fileRepository } = makeService();
+			fileRepository.getKnowledgeTotalsByAgentIds.mockResolvedValue(
+				ownTotals(['agent-1', LIMIT_BYTES]),
+			);
+
+			await expect(service.assertAgentNotOverLimit('agent-1', ctx)).resolves.toBeUndefined();
+		});
+
+		it('refuses an agent over the limit, with the publish scope in meta', async () => {
+			const { service, fileRepository } = makeService();
+			fileRepository.getKnowledgeTotalsByAgentIds.mockResolvedValue(
+				ownTotals(['agent-1', LIMIT_BYTES + 1]),
+			);
+
+			await expect(service.assertAgentNotOverLimit('agent-1', ctx)).rejects.toMatchObject({
+				meta: {
+					limit: 'storage',
+					scope: 'agentOverLimit',
+					limitBytes: LIMIT_BYTES,
+					usedBytes: LIMIT_BYTES + 1,
+				},
+			});
 		});
 	});
 

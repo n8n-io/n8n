@@ -25,6 +25,11 @@ export const knowledgeStorageLimitMetaSchema = z.discriminatedUnion('scope', [
 	}),
 	z.object({
 		...storageLimit,
+		scope: z.literal('agentOverLimit'),
+		usedBytes: z.number(),
+	}),
+	z.object({
+		...storageLimit,
 		scope: z.literal('agents'),
 		agents: z.array(knowledgeStorageLimitAgentSchema),
 	}),

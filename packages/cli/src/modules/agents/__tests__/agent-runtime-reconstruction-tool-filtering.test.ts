@@ -39,6 +39,7 @@ import { makeKnowledgeAvailabilityService } from '@/modules/knowledge/__tests__/
 
 import { AgentsCredentialProvider } from '../adapters/agents-credential-provider';
 import type { AgentChatAttachmentService } from '../agent-chat-attachment.service';
+import type { KnowledgeStorageUsageService } from '@/modules/knowledge/files/knowledge-storage-usage.service';
 import type { KnowledgeRetrievalService } from '@/modules/knowledge/retrieval/knowledge-retrieval.service';
 import { AgentRuntimeReconstructionService } from '../agent-runtime-reconstruction.service';
 import { AgentSkillWorkflowTelemetry } from '../agent-skill-workflow-telemetry.service';
@@ -202,6 +203,7 @@ function makeService(overrides: {
 		makeKnowledgeAvailabilityService(),
 		mock<AgentSandboxFilesService>(),
 		workflowsInSkillsFlagGate,
+		mock<KnowledgeStorageUsageService>(),
 	);
 
 	return {

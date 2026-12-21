@@ -872,6 +872,7 @@ describe('KnowledgeFileService', () => {
 		expect(mirrorService.syncMirrorInBackground).toHaveBeenCalledExactlyOnceWith(
 			scope,
 			expect.any(Function),
+			expect.any(Function),
 		);
 		const assertWritable = mirrorService.syncMirrorInBackground.mock.calls[0][1];
 		fenceCalls = 0;
@@ -898,9 +899,29 @@ describe('KnowledgeFileService', () => {
 		expect(mirrorService.syncMirrorInBackground).toHaveBeenCalledExactlyOnceWith(
 			scope,
 			expect.any(Function),
+			expect.any(Function),
 		);
 		expect(sandboxProviderProxy.destroy).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		['at the limit', 1024 * 1024, true],
+		['over the limit', 1024 * 1024 + 1, false],
+	])(
+		'pre-warms the mirror of an agent %s only when it is not over',
+		async (_, sizeBytes, warms) => {
+			service = makeService(true, { maxTotalSizeMb: 1 });
+			await fileRepository.save(makeAgentFile({ id: 'file-1' }));
+			await fileRepository.save(
+				makeAgentFile({ id: 'file-2', fileName: 'second.txt', fileSizeBytes: sizeBytes }),
+			);
+
+			await service.deleteFile(scope, 'file-1', writeFence);
+
+			const shouldSync = mirrorService.syncMirrorInBackground.mock.calls[0][2];
+			await expect(shouldSync?.()).resolves.toBe(warms);
+		},
+	);
 
 	it('destroys the sandbox after the final file is deleted', async () => {
 		await fileRepository.save(makeAgentFile({ id: 'file-1' }));
@@ -921,6 +942,7 @@ describe('KnowledgeFileService', () => {
 		expect(sandboxProviderProxy.destroy).not.toHaveBeenCalled();
 		expect(mirrorService.syncMirrorInBackground).toHaveBeenCalledExactlyOnceWith(
 			scope,
+			expect.any(Function),
 			expect.any(Function),
 		);
 	});
@@ -1078,6 +1100,7 @@ describe('KnowledgeFileService', () => {
 			expect(fileRepository.all()).toHaveLength(3);
 			expect(mirrorService.syncMirrorInBackground).toHaveBeenCalledExactlyOnceWith(
 				scope,
+				expect.any(Function),
 				expect.any(Function),
 			);
 		});

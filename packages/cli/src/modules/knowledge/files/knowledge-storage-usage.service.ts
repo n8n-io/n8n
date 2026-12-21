@@ -8,7 +8,12 @@ import type { KnowledgeCollectionAgent } from '../knowledge-collection-usage';
 import { KnowledgeCollectionUsageProxy } from '../knowledge-collection-usage-proxy';
 import { KnowledgeCollectionRepository } from '../repositories/knowledge-collection.repository';
 import { KnowledgeFileRepository } from '../repositories/knowledge-file.repository';
-import { agentsStorageLimitError, agentStorageLimitError } from './knowledge-storage-limit.error';
+import {
+	agentOverStorageLimitError,
+	agentsStorageLimitError,
+	agentStorageLimitError,
+	knowledgeOffOverLimitMessage,
+} from './knowledge-storage-limit.error';
 
 /**
  * The storage of an agent is its own files plus the files of each collection that it
@@ -33,6 +38,18 @@ export class KnowledgeStorageUsageService {
 		const collectionsEnabled = await this.availabilityService.isCollectionsEnabled();
 		const usedBytes = await this.getUsedBytesByAgentId([agentId], collectionsEnabled, ctx);
 		return usedBytes.get(agentId) ?? 0;
+	}
+
+	/** Exactly at the limit is not over it. */
+	async isOverLimit(agentId: string, ctx: OperationContext): Promise<boolean> {
+		return (await this.getAgentUsedBytes(agentId, ctx)) > this.config.maxTotalSizeBytes;
+	}
+
+	/** The error text that knowledge tools give the model while the agent is over its limit. */
+	async getOverLimitMessage(agentId: string, ctx: OperationContext): Promise<string | undefined> {
+		return (await this.isOverLimit(agentId, ctx))
+			? knowledgeOffOverLimitMessage(this.config.maxTotalSizeBytes)
+			: undefined;
 	}
 
 	/** The agents that use the collection and are not archived. */
@@ -111,6 +128,15 @@ export class KnowledgeStorageUsageService {
 		const agentsOverLimit = usage.filter(({ usedBytes }) => usedBytes + addedBytes > limitBytes);
 		if (agentsOverLimit.length > 0) {
 			throw agentsStorageLimitError(limitBytes, agentsOverLimit);
+		}
+	}
+
+	/** Throws while the agent is over its limit, which blocks a publish. Exactly at the limit is not over it. */
+	async assertAgentNotOverLimit(agentId: string, ctx: OperationContext): Promise<void> {
+		const limitBytes = this.config.maxTotalSizeBytes;
+		const usedBytes = await this.getAgentUsedBytes(agentId, ctx);
+		if (usedBytes > limitBytes) {
+			throw agentOverStorageLimitError({ limitBytes, usedBytes });
 		}
 	}
 
