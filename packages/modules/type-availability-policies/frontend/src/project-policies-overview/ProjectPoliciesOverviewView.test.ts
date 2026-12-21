@@ -51,71 +51,6 @@ vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showMessage }) 
 vi.mock('../type-availability-policies.api', () => api);
 vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track }) }));
 
-// The add-project menu does not open in jsdom, so a native select stands in for that one.
-// The table filter keeps the real select: this view opens it and reads its menu.
-vi.mock('@n8n/design-system', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('@n8n/design-system')>();
-	const { defineComponent, h } = await import('vue');
-	return {
-		...actual,
-		N8nSelect2: defineComponent({
-			name: 'N8nSelect2',
-			inheritAttrs: false,
-			props: {
-				modelValue: { type: [String, Number], default: undefined },
-				items: { type: Array, default: () => [] },
-				disabled: { type: Boolean, default: false },
-			},
-			emits: ['update:modelValue'],
-			setup(props, { attrs, slots, emit }) {
-				return () => {
-					if (attrs['data-test-id'] === 'add-project-policy-select') {
-						const items = props.items ?? [];
-						return h(
-							'select',
-							{
-								...attrs,
-								value: props.modelValue ?? '',
-								disabled: props.disabled || undefined,
-								onChange: (event: Event) => {
-									const target = event.target;
-									if (!(target instanceof HTMLSelectElement)) return;
-									emit('update:modelValue', target.value);
-								},
-							},
-							items.map((item) => {
-								const option = item as { value?: string | number; label?: string };
-								return h(
-									'option',
-									{ value: option.value, key: String(option.value) },
-									option.label,
-								);
-							}),
-						);
-					}
-
-					return h(
-						actual.N8nSelect2,
-						{
-							...attrs,
-							modelValue: props.modelValue,
-							// The mock declares items as a plain array. N8nSelect2 expects its item type.
-							items: props.items as never,
-							disabled: props.disabled,
-							'onUpdate:modelValue': (
-								value: string | number | Array<string | number> | undefined,
-							) => {
-								emit('update:modelValue', value);
-							},
-						},
-						slots,
-					);
-				};
-			},
-		}),
-	};
-});
-
 const INSTANCE = {
 	node: { allowed: 40, restricted: 46 },
 	credential: { allowed: 20, restricted: 3 },
@@ -714,7 +649,7 @@ describe('ProjectPoliciesOverviewView', () => {
 		expect(await findByTestId('add-project-policy-dialog')).toBeInTheDocument();
 		expect(push).not.toHaveBeenCalled();
 		expect(track).not.toHaveBeenCalled();
-		expect(await findByTestId('add-project-policy-select')).toHaveValue('people-ops');
+		expect(await findByTestId('add-project-policy-select')).toHaveTextContent('People Ops');
 	});
 
 	it('disables Add project policy when every project has a policy', async () => {
