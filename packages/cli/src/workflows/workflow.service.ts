@@ -405,11 +405,14 @@ export class WorkflowService {
 		}
 
 		const executionBlocked = await this.resolveExecutionBlockedWorkflowIds(options);
-		const filter = await this.customFieldValues.listFilter(options?.filter);
+		const filteredOptions = options && {
+			...options,
+			filter: await this.customFieldValues.listFilter(options.filter),
+		};
 		const listOptions =
 			executionBlocked === undefined
-				? { ...options, filter }
-				: { ...options, filter, workflowIdsIn: executionBlocked.queries.anyCause };
+				? filteredOptions
+				: { ...filteredOptions, workflowIdsIn: executionBlocked.queries.anyCause };
 		let executionBlockedCounts: WorkflowExecutionBlockCounts | undefined;
 
 		// Use the new subquery-based repository methods
