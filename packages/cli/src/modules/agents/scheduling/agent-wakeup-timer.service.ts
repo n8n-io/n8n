@@ -453,7 +453,7 @@ export class AgentWakeupTimerService {
 		return { cancelledCount, hadConflict };
 	}
 
-	async cleanupDeletedThread(threadId: string, _knownTimerIds?: string[]): Promise<void> {
+	async cleanupDeletedThread(threadId: string): Promise<void> {
 		await this.clearOwnerGroup(`thread:${threadId}`, this.owner.ref(threadId));
 	}
 

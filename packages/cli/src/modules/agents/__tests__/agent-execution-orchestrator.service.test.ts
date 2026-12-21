@@ -4649,6 +4649,9 @@ describe('AgentExecutionOrchestratorService', () => {
 		expect(integrationMessageContextService.setEpisodicScope).not.toHaveBeenCalled();
 		expect(bridge.deliverWakeResponse).not.toHaveBeenCalled();
 		expect(onAdmitted).toHaveBeenCalledOnce();
+		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+			expect.objectContaining({ allowBackgroundTasks: false }),
+		);
 		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
 			expect.objectContaining({
 				threadId: 'thread-new',
