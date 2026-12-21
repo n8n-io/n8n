@@ -181,8 +181,6 @@ describe('AgentImproveSection', () => {
 		expect(suggestion.get(testId('agent-improve-model-detail')).attributes('data-open')).toBe(
 			'true',
 		);
-		// A fixture model does not go to the draft.
-		expect(wrapper.find(testId('agent-improve-apply')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-note')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-tried')).exists()).toBe(false);
 		expect(wrapper.text()).not.toContain('gpt-4o-mini');
@@ -654,5 +652,83 @@ describe('AgentImproveSection', () => {
 
 		expect(wrapper.find(testId('agent-improve-error')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-empty')).exists()).toBe(true);
+	});
+
+	it('applies the suggestion of the demo on this page only, and undoes it', async () => {
+		const wrapper = await mountSection({ query: { improveDemo: 'suggestion' } });
+		const suggestion = wrapper.get(testId('agent-improve-suggestion'));
+
+		await suggestion.get(testId('agent-improve-apply')).trigger('click');
+		expect(suggestion.get(testId('agent-improve-model-summary')).text()).toBe(
+			'agentImprove.models.applied',
+		);
+
+		await suggestion.get(testId('agent-improve-undo')).trigger('click');
+		expect(suggestion.find(testId('agent-improve-apply')).exists()).toBe(true);
+		// The fixture model never goes to the draft.
+		expect(wrapper.emitted('update:config')).toBeUndefined();
+	});
+
+	it('hides Apply to draft in the demo without edit access', async () => {
+		const wrapper = await mountSection({ query: { improveDemo: 'suggestion' }, canEdit: false });
+
+		expect(wrapper.find(testId('agent-improve-apply')).exists()).toBe(false);
+	});
+
+	it('shows the start error again when Retry fails, and keeps it until a Retry works', async () => {
+		vi.useFakeTimers();
+		const wrapper = await mountSection();
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		const { data } = state.openModalWithData.mock.calls[0][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+		data.onStarted('cmp-new');
+		await vi.advanceTimersByTimeAsync(5000 * 10);
+		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(true);
+
+		state.list.mockRejectedValueOnce(new Error('offline'));
+		await wrapper.get(testId('agent-improve-start-retry')).trigger('click');
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-pending')).exists()).toBe(false);
+		// Nothing polls behind the error.
+		state.list.mockClear();
+		await vi.advanceTimersByTimeAsync(5000 * 3);
+		expect(state.list).not.toHaveBeenCalled();
+
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [summary('cmp-new', { status: 'running', finishedRuns: 0 })];
+		});
+		await wrapper.get(testId('agent-improve-start-retry')).trigger('click');
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-running')).exists()).toBe(true);
+	});
+
+	it('loads a report that is still running for a completed comparison again, a bounded number of times, then shows an error with Retry', async () => {
+		vi.useFakeTimers();
+		state.load.mockImplementation(async () => {
+			live.reports['cmp-1'] = { ...report('cmp-1'), status: 'running' };
+		});
+		const wrapper = await mountSection({ summaries: [summary('cmp-1')] });
+		expect(wrapper.find(testId('agent-improve-loading')).exists()).toBe(true);
+
+		await vi.advanceTimersByTimeAsync(3000 * 10);
+		await flushPromises();
+
+		expect(state.load).toHaveBeenCalledTimes(5);
+		expect(wrapper.find(testId('agent-improve-loading')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-report-error')).exists()).toBe(true);
+
+		state.load.mockImplementation(async () => {
+			live.reports['cmp-1'] = report('cmp-1');
+		});
+		await wrapper.get(testId('agent-improve-report-retry')).trigger('click');
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-report-error')).exists()).toBe(false);
+		expect(wrapper.get(testId('agent-improve-model-now')).text()).toContain('gpt-4o-mini');
 	});
 });

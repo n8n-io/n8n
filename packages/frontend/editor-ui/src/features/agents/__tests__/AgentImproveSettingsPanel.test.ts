@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createComponentRenderer } from '@/__tests__/render';
 import AgentImproveSettingsPanel from '@/features/agents/components/improve/AgentImproveSettingsPanel.vue';
+import { FIXTURE_PROJECT_REVIEWER } from '@/features/agents/utils/improveFixtures';
 
 const renderComponent = createComponentRenderer(AgentImproveSettingsPanel, {
 	props: { projectId: 'p-1', agentId: 'a-1' },
@@ -99,5 +100,35 @@ describe('AgentImproveSettingsPanel', () => {
 		expect(storedEmails('N8N_AGENT_IMPROVE_SETTINGS:u-1:p-1:a-1')).toEqual(['sam@example.com']);
 		expect(storedEmails('N8N_AGENT_IMPROVE_SETTINGS:u-1:p-1:a-2')).toEqual(['other@example.com']);
 		expect(localStorage.getItem('N8N_AGENT_IMPROVE_SETTINGS')).toBeNull();
+	});
+
+	it('says that the settings stay in this browser, and names no reviewer, for a real agent', async () => {
+		localStorage.setItem(
+			'N8N_AGENT_IMPROVE_SETTINGS:u-1:p-1:a-1',
+			JSON.stringify({ mode: 'apply' }),
+		);
+		const { getByTestId, queryByText } = renderComponent({ pinia: pinia() });
+
+		expect(getByTestId('agent-improve-settings-local')).toHaveTextContent(
+			'Automatic checks are coming soon. These settings are saved in this browser only.',
+		);
+		expect(queryByText(new RegExp(FIXTURE_PROJECT_REVIEWER))).not.toBeInTheDocument();
+		expect(
+			queryByText('Suggest a better model, or apply it within project rules'),
+		).toBeInTheDocument();
+	});
+
+	it('shows the fixture copy with the reviewer only in the demo', async () => {
+		localStorage.setItem(
+			'N8N_AGENT_IMPROVE_SETTINGS:u-1:p-1:a-1',
+			JSON.stringify({ mode: 'apply' }),
+		);
+		const { queryByTestId, getByText } = renderComponent({
+			pinia: pinia(),
+			props: { projectId: 'p-1', agentId: 'a-1', demo: true },
+		});
+
+		expect(queryByTestId('agent-improve-settings-local')).not.toBeInTheDocument();
+		expect(getByText(new RegExp(FIXTURE_PROJECT_REVIEWER))).toBeInTheDocument();
 	});
 });

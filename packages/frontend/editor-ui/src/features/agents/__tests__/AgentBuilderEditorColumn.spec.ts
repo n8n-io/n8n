@@ -53,7 +53,7 @@ vi.mock('@n8n/i18n', () => ({
 
 vi.mock('vue-router', async (importOriginal) => {
 	const actual = (await importOriginal()) as Record<string, unknown>;
-	return { ...actual, useRoute: () => ({ params: {} }) };
+	return { ...actual, useRoute: () => ({ params: {}, query: {} }) };
 });
 
 vi.mock('@n8n/design-system', async (importOriginal) => ({

@@ -4,8 +4,10 @@
  * the other Settings panels: a label and a hint on the left, the control on the right. A change
  * applies at once.
  *
- * Fixture data: the backend does not keep these settings yet. They stay in this browser, for each
- * user, project and agent, with the defaults and the reviewer from `utils/improveFixtures.ts`.
+ * The backend does not keep these settings yet, and nothing runs on them. They stay in this
+ * browser, for each user, project and agent, with the defaults from `utils/improveFixtures.ts`. A
+ * quiet line says so. The design demo (`demo`) shows the fixture copy instead, with the reviewer
+ * from the project rules.
  */
 import {
 	N8nSelect2,
@@ -29,7 +31,13 @@ import {
 } from '@/features/agents/utils/improveFixtures';
 import shared from '@/features/agents/styles/agent-panel.module.scss';
 
-const props = defineProps<{ projectId: string; agentId: string; disabled?: boolean }>();
+const props = defineProps<{
+	projectId: string;
+	agentId: string;
+	disabled?: boolean;
+	/** The Improve design demo is on: show the fixture copy. */
+	demo?: boolean;
+}>();
 
 const i18n = useI18n();
 const emailsLabelId = useId();
@@ -78,7 +86,7 @@ function setWhen(value: unknown) {
 const off = computed(() => settings.value.mode === 'off');
 
 const modeHint = computed(() =>
-	settings.value.mode === 'apply'
+	props.demo && settings.value.mode === 'apply'
 		? i18n.baseText('agentImprove.settings.mode.apply.description', {
 				interpolate: { name: FIXTURE_PROJECT_REVIEWER },
 			})
@@ -104,6 +112,15 @@ function setEmails(values: TagsInputValue[]) {
 		data-test-id="agent-improve-settings"
 	>
 		<div :class="$style.content">
+			<N8nText
+				v-if="!demo"
+				tag="p"
+				size="small"
+				color="text-light"
+				:class="$style.local"
+				data-test-id="agent-improve-settings-local"
+				>{{ i18n.baseText('agentImprove.settings.local') }}</N8nText
+			>
 			<div :class="shared.settingRow">
 				<div :class="shared.settingLabel">
 					<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
@@ -202,6 +219,10 @@ function setEmails(values: TagsInputValue[]) {
 	flex-direction: column;
 	gap: var(--spacing--sm);
 	width: 100%;
+}
+
+.local {
+	margin: 0;
 }
 
 // The width of a wide control. The shared wide control class stretches every button inside it,

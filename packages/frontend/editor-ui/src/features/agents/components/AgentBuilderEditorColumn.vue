@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { useAgentsN8nChatVariantC } from '../composables/useAgentsN8nChatVariantC';
 import { missingRequiredFieldIssues } from '../utils/validationIssues';
 import { N8nCard, N8nIcon, N8nTabs, N8nText } from '@n8n/design-system';
@@ -32,6 +33,10 @@ import { useRootStore } from '@n8n/stores/useRootStore';
 import { useIsCollectionsEnabled } from '@/features/shared/knowledge/useCollectionsAvailability';
 import { useAgentApprovalDestinationsEnabled } from '@/features/agents/composables/useAgentApprovalDestinationsEnabled';
 import { hitlConfigurationUpdates } from '../utils/hitlConfiguration';
+import {
+	IMPROVE_DEMO_QUERY_PARAM,
+	parseImproveDemo,
+} from '@/features/agents/utils/improve-landing';
 import type { AgentHitlContext } from './agent-hitl.types';
 import { useTypeAvailability } from '@n8n/frontend-module-type-availability-policies';
 import AgentSessionsListView from '../views/AgentSessionsListView.vue';
@@ -206,6 +211,11 @@ const guardrailApprovalContext: AgentHitlContext = {
 
 const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
 const isImproveEnabled = useAgentsModelComparisonFlag();
+const route = useRoute();
+/** The Improve design demo, from the URL. An embedded builder does not read the URL. */
+const isImproveDemo = computed(
+	() => !props.artifactMode && parseImproveDemo(route.query[IMPROVE_DEMO_QUERY_PARAM]) !== null,
+);
 const isCapabilitiesSubSectionsEnabled = useAgentCapabilitiesSubSectionsFlag();
 
 // The saved schedules the Test agent button lists in its menu. The column loads them itself, so the
@@ -714,6 +724,7 @@ defineExpose({ onSetupTaskAction });
 							:project-id="projectId"
 							:agent-id="agentId"
 							:disabled="childrenDisabled"
+							:demo="isImproveDemo"
 						/>
 						<AgentAdvancedPanel
 							:config="localConfig"

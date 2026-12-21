@@ -237,7 +237,9 @@ async function retry() {
 		await loadList();
 		if (activeSummaries.value.length || startState.value === 'pending') refresh();
 	} catch {
-		// The error state stays.
+		// The error state comes back. A started comparison that the list still does not show
+		// must not stay pending while nothing polls.
+		if (startState.value === 'pending') startMisses.value = MAX_START_MISSES;
 	} finally {
 		retrying.value = false;
 	}
@@ -261,6 +263,7 @@ watch(
 		undoChange.value = null;
 		localComparisonId.value = null;
 		reportFailedId.value = null;
+		stopReportRetries();
 		startedId.value = null;
 		startMisses.value = 0;
 		// The list of the other agent must load again before the tab shows it.
@@ -280,13 +283,47 @@ watch(
 	{ immediate: true },
 );
 
+/**
+ * A completed comparison can return its report from while it ran, until the backend writes the
+ * final report. The tab loads it again a bounded number of times, then shows an error with Retry.
+ */
+const REPORT_ATTEMPTS = 5;
+const REPORT_RETRY_MS = 3000;
+/** The newest chain of report loads. A load from an older chain changes nothing. */
+let reportChain = 0;
+let reportTimer: ReturnType<typeof setTimeout> | undefined;
+
+function stopReportRetries() {
+	reportChain += 1;
+	if (reportTimer !== undefined) clearTimeout(reportTimer);
+	reportTimer = undefined;
+}
+onBeforeUnmount(stopReportRetries);
+
 async function loadReport(summary: ModelComparisonSummary) {
+	stopReportRetries();
+	const chain = reportChain;
 	const agentId = props.agentId;
-	try {
-		await comparisonsStore.load(props.projectId, agentId, summary.id);
-		if (reportFailedId.value === summary.id) reportFailedId.value = null;
-	} catch {
-		if (agentId === props.agentId) reportFailedId.value = summary.id;
+	for (let attempt = 1; ; attempt++) {
+		try {
+			await comparisonsStore.load(props.projectId, agentId, summary.id);
+		} catch {
+			if (chain === reportChain) reportFailedId.value = summary.id;
+			return;
+		}
+		if (chain !== reportChain) return;
+		if (comparisonsStore.reportFor(agentId, summary.id)?.status === 'completed') {
+			if (reportFailedId.value === summary.id) reportFailedId.value = null;
+			return;
+		}
+		if (attempt >= REPORT_ATTEMPTS) {
+			reportFailedId.value = summary.id;
+			return;
+		}
+		await new Promise<void>((resolve) => {
+			reportTimer = setTimeout(resolve, REPORT_RETRY_MS);
+		});
+		if (chain !== reportChain) return;
 	}
 }
 
@@ -302,6 +339,8 @@ watch(
 async function retryReport() {
 	if (!latestCompleted.value) return;
 	retryingReport.value = true;
+	// The tab shows the loading state again until the report is there or the attempts end.
+	reportFailedId.value = null;
 	try {
 		await loadReport(latestCompleted.value);
 	} finally {
@@ -642,6 +681,11 @@ function modelKeyOfRow(rowId: string): string | undefined {
 }
 
 function onApply(rowId: string) {
+	// In a demo, Apply and Undo change only this page. The draft keeps its model.
+	if (demo.value) {
+		if (rowId === SUGGESTION_ID) appliedId.value = rowId;
+		return;
+	}
 	const modelKey = modelKeyOfRow(rowId);
 	if (!modelKey) return;
 	const before = undoChangeFor(props.config ?? null);
@@ -674,7 +718,7 @@ function onUndo() {
 		@back="closeReport"
 	/>
 
-	<!-- A design demo: fixture data only. Apply to draft does not take a fixture model. -->
+	<!-- A design demo: fixture data only. Apply to draft changes only this page, not the draft. -->
 	<AgentImproveLanding
 		v-else-if="demo"
 		:baseline-rows="baselineRows"
@@ -683,9 +727,11 @@ function onUndo() {
 		:state="slotState"
 		:selected-id="shownSelectedId"
 		:can-try="canRun"
-		:can-apply="false"
+		:can-apply="canEdit"
 		data-demo="true"
 		@select="selectedId = $event"
+		@apply="onApply"
+		@undo="onUndo"
 		@try-model="openCompareModal"
 	/>
 

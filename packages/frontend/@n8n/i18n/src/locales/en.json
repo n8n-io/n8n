@@ -13035,6 +13035,7 @@
 	"agentImprove.summary.only": "{first} on your examples",
 	"agentImprove.settings.section": "Improve",
 	"agentImprove.settings.description": "Try other models on your examples and say when one does better",
+	"agentImprove.settings.local": "Automatic checks are coming soon. These settings are saved in this browser only.",
 	"agentImprove.settings.mode": "When Improve finds a change",
 	"agentImprove.settings.mode.hint": "Suggest a better model, or apply it within project rules",
 	"agentImprove.settings.mode.off": "Off",
