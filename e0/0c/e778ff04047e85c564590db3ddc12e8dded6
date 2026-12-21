@@ -1,0 +1,20 @@
+packages/cli/test/integration/project.api.test.ts
+  s_b1b68f567cdd30::t_7713ba15eee7bd 323,344,348,361,366,383,388,438
+  s_b1b68f567cdd30::t_3fb2bc4adaeeb3 434
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e00ce778ff04047e85c564590db3ddc12e8dded6",
+  "prompts": {},
+  "sessions": {
+    "s_b1b68f567cdd30": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ecb46856-6642-442b-ade8-4197acf1d291",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

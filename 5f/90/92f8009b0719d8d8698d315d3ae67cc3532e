@@ -1,0 +1,32 @@
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectMoveResourceModal.test.ts
+  s_b8b70532fa106e::t_68bdabc07fdd33 214,284,498-499,502
+packages/frontend/@n8n/i18n/src/locales/en.json
+  s_b8b70532fa106e::t_3238771337bb3c 4023-4025,4049,9118
+packages/frontend/editor-ui/src/features/core/folders/components/MoveToFolderModal.vue
+  s_b8b70532fa106e::t_bc186de760478d 555-572
+packages/modules/type-availability-policies/frontend/src/transfer-preview/TransferPolicyWarning.vue
+  s_b8b70532fa106e::t_2d200df3c470d7 3,10-18,23,32-34,36-37,40-44,48-49,79,82,86,93,100,121-123,128,136-144,149-171,175,188-194,196-198
+  s_b8b70532fa106e::t_388d67d1331963 110-113
+packages/frontend/editor-ui/src/features/collaboration/projects/components/ProjectMoveResourceModal.vue
+  s_b8b70532fa106e::t_57d6b7040d83de 295,298
+packages/modules/type-availability-policies/frontend/src/transfer-preview/TransferPolicyWarning.test.ts
+  s_b8b70532fa106e::t_b7e4ba9d3f9c17 61-62,67,71,73-74,79,135-140,143-148,151-153,156-159,162-172,176-180,211,218-222
+packages/frontend/editor-ui/src/features/core/folders/components/MoveToFolderModal.test.ts
+  s_b8b70532fa106e::t_c5901b7e19cb1d 1258-1269
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "5f9092f8009b0719d8d8698d315d3ae67cc3532e",
+  "prompts": {},
+  "sessions": {
+    "s_b8b70532fa106e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73d536cb-9801-442e-94e5-ecba4fe7dff6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+packages/frontend/editor-ui/docs/adr/ADR-20261208-load-operator-translations-from-a-locales-folder-in-canvas-only-mode.md
+  s_30dffc88aa9561::t_68ac58c65c49b5 249-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d99c849b228778a57b5262c2786c018c20fbeebf",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_30dffc88aa9561": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b2ede015-af53-4fa0-9c00-f07dc93ea5c1",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

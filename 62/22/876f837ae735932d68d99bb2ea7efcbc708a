@@ -1,0 +1,21 @@
+packages/workflow/test/special-node-parameters.test.ts
+  s_5b0a554ec38dee::t_8ff800824123a7 1-3,6-7,13-110,112-256
+packages/workflow/src/special-node-parameters.ts
+  s_5b0a554ec38dee::t_681adf61b199db 1-4,7-259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "6222876f837ae735932d68d99bb2ea7efcbc708a",
+  "prompts": {},
+  "sessions": {
+    "s_5b0a554ec38dee": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4bed8b45-2b06-41c3-959d-743acce68e83",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Uddish Verma <uddish.verma@n8n.io>"
+    }
+  }
+}

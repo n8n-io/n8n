@@ -1,0 +1,21 @@
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  s_fcc2f1042c31f2::t_97db84f07b8b47 21-25,627-646
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  s_fcc2f1042c31f2::t_8af84622f1ca26 142-156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "133d983881a5432ffb72d3e702027b4b0c4783d4",
+  "prompts": {},
+  "sessions": {
+    "s_fcc2f1042c31f2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "65c37069-4b88-4ccf-9a7c-a37c2380d8be",
+        "model": "unknown"
+      },
+      "human_author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
