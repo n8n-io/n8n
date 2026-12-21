@@ -16,13 +16,25 @@ vi.mock(
 	'@n8n/workflow-sdk',
 	async () => await vi.importActual<typeof import('@n8n/workflow-sdk')>('@n8n/workflow-sdk'),
 );
-vi.mock('@/executions/execution-viewer-reader', () => ({ loadExecutionForViewer: vi.fn() }));
+vi.mock('@/executions/execution-viewer-reader', () => ({
+	loadExecutionForViewer: vi.fn(),
+	loadEngineV2ExecutionMetadataForViewer: vi.fn(),
+}));
 
 import { ActiveExecutions } from '@/active-executions';
 import { ExecutionNotFoundError } from '@/errors/execution-not-found-error';
 import { CredentialsPermissionChecker } from '@/executions/pre-execution-checks/credentials-permission-checker';
-import { loadExecutionForViewer } from '@/executions/execution-viewer-reader';
+import {
+	loadEngineV2ExecutionMetadataForViewer,
+	loadExecutionForViewer,
+} from '@/executions/execution-viewer-reader';
+import {
+	EngineV2RunAwaiter,
+	type EngineV2RunOutcome,
+} from '@/modules/engine-v2/engine-v2-run-awaiter.service';
 import { McpService } from '@/modules/mcp/mcp.service';
+import { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
+import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
 import { WorkflowRunner } from '@/workflow-runner';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
@@ -89,6 +101,15 @@ describe('test-workflow MCP tool', () => {
 		// The user can use every credential unless a test says otherwise.
 		mockInstance(CredentialsPermissionChecker);
 		logger = mockLogger();
+		// The real routing rule, without the dependencies of the dispatcher.
+		const routing = {
+			proxy: { isAvailable: () => true },
+			handlesWorkflow: EngineV2Dispatcher.prototype.handlesWorkflow,
+		};
+		mockInstance(EngineV2Dispatcher, {
+			routesToEngineV2: (data, existingExecution) =>
+				EngineV2Dispatcher.prototype.routesToEngineV2.call(routing, data, existingExecution),
+		});
 	});
 
 	describe('smoke tests', () => {
@@ -763,6 +784,165 @@ describe('test-workflow MCP tool', () => {
 					{ Trigger: [{ json: {} }] },
 				),
 			).rejects.toThrow(UnexpectedError);
+		});
+	});
+
+	describe('engine v2 run', () => {
+		const EXECUTION_ID = '01a038ae-c4a8-7799-8a3e-e3c2ca055cfa';
+		let awaiter: ReturnType<typeof mockInstance<EngineV2RunAwaiter>>;
+		let dataPlane: ReturnType<typeof mockInstance<EngineDataPlaneProxyService>>;
+
+		const runTest = async (outcome: EngineV2RunOutcome, executionReadGranted = false) => {
+			const workflow = createWorkflow({
+				settings: { availableInMCP: true, engineType: 'v2' },
+				nodes: [
+					{
+						id: 'node-1',
+						name: 'Trigger',
+						type: WEBHOOK_NODE_TYPE,
+						typeVersion: 1,
+						position: [0, 0],
+						disabled: false,
+						parameters: {},
+					} as INode,
+				],
+			});
+			(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+			(workflowFinderService.findWorkflowHeadForUser as Mock).mockResolvedValue(workflow);
+			awaiter.runAndWait.mockResolvedValue({ executionId: EXECUTION_ID as never, outcome });
+
+			return await testWorkflow(
+				user,
+				workflowFinderService,
+				activeExecutions,
+				workflowRunner,
+				nodeTypes,
+				mcpService,
+				logger,
+				'wf-1',
+				{ Trigger: [{ json: { body: { a: 1 } } }] },
+				undefined,
+				30,
+				executionReadGranted,
+			);
+		};
+
+		beforeEach(() => {
+			awaiter = mockInstance(EngineV2RunAwaiter);
+			dataPlane = mockInstance(EngineDataPlaneProxyService);
+			vi.mocked(loadEngineV2ExecutionMetadataForViewer).mockReset().mockResolvedValue(undefined);
+		});
+
+		test('names the trigger, sets no start node, and waits with the engine v2 awaiter', async () => {
+			const result = await runTest({ kind: 'finished', status: 'success' });
+
+			expect(result).toEqual({ executionId: EXECUTION_ID, status: 'success' });
+			expect(workflowRunner.run).not.toHaveBeenCalled();
+			expect(activeExecutions.getPostExecutePromise).not.toHaveBeenCalled();
+			const [runData, options] = awaiter.runAndWait.mock.calls[0];
+			expect(runData).toMatchObject({
+				executionMode: 'manual',
+				triggerToStartFrom: { name: 'Trigger' },
+				pinData: { Trigger: [{ json: { body: { a: 1 } } }] },
+			});
+			expect(runData.startNodes).toBeUndefined();
+			expect(runData.executionData).toBeUndefined();
+			expect(options).toEqual({ timeoutMs: 30_000 });
+		});
+
+		test('returns the error of a failed run as the user may see it', async () => {
+			mockViewedExecution({ error: { message: 'The node failed' } });
+
+			const result = await runTest({ kind: 'finished', status: 'error' });
+
+			expect(loadExecutionForViewer).toHaveBeenCalledWith(EXECUTION_ID, user);
+			expect(result).toEqual({
+				executionId: EXECUTION_ID,
+				status: 'error',
+				error: 'The node failed',
+			});
+		});
+
+		test('lists the nodes that ran when the token grants execution read', async () => {
+			mockViewedExecution({
+				runData: { Trigger: [{ executionIndex: 0, data: { main: [items(2)] } }] },
+			});
+
+			const result = await runTest({ kind: 'finished', status: 'success' }, true);
+
+			expect(result.nodeResults).toEqual([
+				{ nodeName: 'Trigger', status: 'success', itemCounts: [2] },
+			]);
+		});
+
+		test('reports a run that waits, as engine v1 does', async () => {
+			const result = await runTest({ kind: 'paused' });
+
+			expect(result).toEqual({ executionId: EXECUTION_ID, status: 'waiting' });
+			expect(dataPlane.cancelExecution).not.toHaveBeenCalled();
+		});
+
+		test('stops the run on a timeout and reports the timeout', async () => {
+			vi.mocked(loadEngineV2ExecutionMetadataForViewer).mockResolvedValue({
+				status: 'running',
+			} as never);
+
+			const attempt = runTest({ kind: 'timeout' });
+
+			await expect(attempt).rejects.toThrow(McpExecutionTimeoutError);
+			await expect(attempt).rejects.toMatchObject({ executionId: EXECUTION_ID, timeoutMs: 30_000 });
+			expect(dataPlane.cancelExecution).toHaveBeenCalledWith(EXECUTION_ID);
+		});
+
+		test('reports the timeout when the run cannot be stopped', async () => {
+			dataPlane.cancelExecution.mockRejectedValue(new Error('data plane is down'));
+
+			await expect(runTest({ kind: 'timeout' })).rejects.toThrow(McpExecutionTimeoutError);
+		});
+
+		// The end event of a run can be lost.
+		test('takes the status from the data plane when the run ended before the timeout', async () => {
+			vi.mocked(loadEngineV2ExecutionMetadataForViewer).mockResolvedValue({
+				status: 'success',
+			} as never);
+
+			const result = await runTest({ kind: 'timeout' });
+
+			expect(result).toEqual({ executionId: EXECUTION_ID, status: 'success' });
+			expect(dataPlane.cancelExecution).not.toHaveBeenCalled();
+		});
+
+		test('lets a start error of engine v2 reach the caller', async () => {
+			awaiter.runAndWait.mockRejectedValue(new UserError('Engine v2 cannot run this yet'));
+			const workflow = createWorkflow({
+				settings: { availableInMCP: true, engineType: 'v2' },
+				nodes: [
+					{
+						id: 'node-1',
+						name: 'Trigger',
+						type: WEBHOOK_NODE_TYPE,
+						typeVersion: 1,
+						position: [0, 0],
+						disabled: false,
+						parameters: {},
+					} as INode,
+				],
+			});
+			(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+
+			await expect(
+				testWorkflow(
+					user,
+					workflowFinderService,
+					activeExecutions,
+					workflowRunner,
+					nodeTypes,
+					mcpService,
+					logger,
+					'wf-1',
+					{},
+				),
+			).rejects.toThrow('Engine v2 cannot run this yet');
 		});
 	});
 
