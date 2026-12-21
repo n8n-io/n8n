@@ -38,6 +38,15 @@ export function generate(image, { version, platform, sha, date, 'include-docker'
 	return tags;
 }
 
+export function releaseTags(env) {
+	return {
+		version: env.N8N_VERSION,
+		sha: env.SHORT_SHA,
+		date: env.DATE_TAG,
+		'include-docker': env.PUSH_TO_DOCKER === 'true',
+	};
+}
+
 function main() {
 	const string = { type: 'string' };
 	const { values } = parseArgs({
@@ -47,10 +56,21 @@ function main() {
 			image: string,
 			sha: string,
 			date: string,
+			bake: { type: 'boolean' },
 			all: { type: 'boolean' },
 			'include-docker': { type: 'boolean' },
 		},
 	});
+	if (values.bake) {
+		const options = { ...releaseTags(process.env), platform: process.env.PLATFORMS };
+		if (!options.version || !options.platform)
+			throw new Error('Bake requires N8N_VERSION and PLATFORMS');
+		const target = {};
+		for (const label of Object.keys(variants))
+			target[label] = { tags: generate(label, options).all };
+		console.log(JSON.stringify({ target }));
+		return;
+	}
 	if (!values.version) throw new Error('--version is required');
 	if (!values.all && !values.image) throw new Error('Either --image or --all is required');
 

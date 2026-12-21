@@ -24,7 +24,7 @@ on:
         required: true
         type: string
       release_type:
-        description: 'Release type (stable, nightly, dev)'
+        description: 'Release type (stable or rc)'
         required: false
         type: string
         default: 'stable'
@@ -184,6 +184,7 @@ jobs:
 
   build-app:
     outputs:
+      context_id: ${{ steps.context_upload.outputs.artifact-id }}
       context_sha: ${{ steps.archive.outputs.sha }}
     name: Build application for Docker images
     needs: determine-build-context
@@ -224,7 +225,8 @@ jobs:
         run: |
           tar -cf - compiled dist/task-runner-javascript | zstd -T0 -1 > "$RUNNER_TEMP/context.tar.zst"
           echo "sha=$(sha256sum "$RUNNER_TEMP/context.tar.zst" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: context_upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docker-context-${{ github.run_attempt }}
           path: ${{ runner.temp }}/context.tar.zst
@@ -262,7 +264,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: docker-context-${{ github.run_attempt }}
+          artifact-ids: ${{ needs.build-app.outputs.context_id }}
           path: ${{ runner.temp }}
 
       - name: Login to Docker registries
@@ -288,7 +290,13 @@ jobs:
         run: |
           test "$(sha256sum "$RUNNER_TEMP/context.tar.zst" | cut -d ' ' -f1)" = "$EXPECTED"
           tar --zstd -xf "$RUNNER_TEMP/context.tar.zst"
-          node .github/scripts/docker/bake.mjs
+          plan=(distroless)
+          if [[ "$PUSH_ENABLED" == true ]]; then
+            node .github/scripts/docker/docker-tags.mjs --bake > "$RUNNER_TEMP/tags.json"
+            plan=(-f "$RUNNER_TEMP/tags.json" release --set '*.output=type=image,oci-mediatypes=true,push=true')
+          fi
+          docker buildx bake -f docker/docker-bake.hcl "${plan[@]}" \
+            --provenance=false --sbom=false --metadata-file "$RUNNER_TEMP/bake-metadata.json"
 
       - name: Keep only the digests for this architecture
         id: digests
@@ -350,7 +358,7 @@ jobs:
         env:
           DIGESTS: ${{ toJSON(needs.build-and-push-docker.outputs) }}
           BUILD_MATRIX: ${{ needs.determine-build-context.outputs.build_matrix }}
-          VERSION: ${{ needs.determine-build-context.outputs.n8n_version }}
+          N8N_VERSION: ${{ needs.determine-build-context.outputs.n8n_version }}
           SHORT_SHA: ${{ needs.determine-build-context.outputs.short_sha }}
           DATE_TAG: ${{ inputs.date_tag }}
           PUSH_TO_DOCKER: ${{ needs.determine-build-context.outputs.push_to_docker }}

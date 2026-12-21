@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { checkManifestFormat } from './assert-manifest-format.mjs';
-import { generate, variants } from './docker-tags.mjs';
+import { generate, releaseTags, variants } from './docker-tags.mjs';
+import { getImageName } from './get-manifest-digests.mjs';
 
 const run = promisify(execFile);
 
@@ -23,7 +24,7 @@ export function planMerges(builds, options) {
 		return [ghcr, docker]
 			.filter((tags) => tags.length)
 			.map((tags) => {
-				const image = tags[0].slice(0, tags[0].lastIndexOf(':'));
+				const image = getImageName(tags[0]);
 				return {
 					label,
 					image,
@@ -107,12 +108,7 @@ async function main(env) {
 	const builds = {};
 	for (const arch of JSON.parse(env.BUILD_MATRIX).platform)
 		builds[arch] = JSON.parse(digests[arch]);
-	const jobs = planMerges(builds, {
-		version: env.VERSION,
-		sha: env.SHORT_SHA,
-		date: env.DATE_TAG,
-		'include-docker': env.PUSH_TO_DOCKER === 'true',
-	});
+	const jobs = planMerges(builds, releaseTags(env));
 	const dir = mkdtempSync(join(tmpdir(), 'image-index-'));
 	try {
 		const results = await Promise.allSettled(

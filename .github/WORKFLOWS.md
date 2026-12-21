@@ -1021,7 +1021,7 @@ Workflows with `workflow_call` trigger:
 | `test-linting-reusable.yml`        | `ref`, `nodeVersion`, `affectedBase`          | Lint (affected packages when `affectedBase` is set) |
 | `test-e2e-reusable.yml`            | `branch`, `test-mode`, `shards`, `runner`     | Core E2E executor     |
 | `test-workflows-callable.yml`      | `git_ref`, `compare_schemas`                  | Workflow tests        |
-| `docker-build-push.yml`            | `n8n_version`, `release_type`, `push_enabled`, `ref`, `date_tag`, `create_attestations` | Docker build |
+| `docker-build-push.yml`            | `n8n_version`, `release_type`, `push_enabled`, `ref`, `date_tag`, `smoke_channel`, `create_attestations` | Docker build |
 | `sec-ci-reusable.yml`              | `ref`                                         | Security orchestrator |
 | `sec-poutine-reusable.yml`         | `ref`                                         | Poutine scanner       |
 | `sec-sync-retarget-prs.yml`        | none                                          | Move bundle PRs back onto `bundle/*` |
@@ -1057,13 +1057,13 @@ Scripts in `.github/scripts/`:
 | Script                  | Purpose           | Called By              |
 |-------------------------|-------------------|------------------------|
 | `docker/docker-config.mjs`| Build context   | `docker-build-push.yml`|
-| `docker/docker-tags.mjs`  | Image tags      | `bake.mjs`, `merge-manifests.mjs` |
+| `docker/docker-tags.mjs`  | Image tags      | `docker-build-push.yml`, `merge-manifests.mjs` |
 | `docker/bake.mjs` | Build platform images | `docker-build-push.yml` |
 | `docker/kafka-native-smoke-check.mjs`| Verify librdkafka binary loads in built image | `docker-build-smoke.yml`|
 | `docker/edit-image-native-smoke-check.mjs`| Verify the Edit Image v2 bindings load and draw text with the image's Arial font | `docker-build-smoke.yml`|
 | `docker/native-addons-smoke-check.mjs`| Verify isolated-vm and sqlite3 work in the built image, and that it has no build toolchain | `docker-build-smoke.yml`|
 | `docker/assert-manifest-format.mjs`| Assert a merged manifest is an OCI image index with the expected platforms | `docker-build-push.yml`|
-| `docker/get-manifest-digests.mjs`| Resolve multi-arch manifest digests for attestation and pinned deployment cells | `docker-build-push.yml`, `test-deployment-cells.yml`|
+| `docker/get-manifest-digests.mjs`| Resolve multi-arch manifest digests for attestation and pinned deployment cells | `test-release-smoke.yml`, `test-sbom-nightly.yml`, `test-deployment-cells.yml`|
 | `docker/should-smoke-build.mjs`| Narrow the `pnpm-workspace.yaml` smoke trigger to native dependency pins | `docker-build-smoke.yml`|
 | `docker/base-smoke-check.sh`| Check both OS bases before adding Node (tools, package inventory, fonts and libraries) on amd64 and arm64 | `build-base-image.yml`|
 | `docker/global-npm-smoke-check.mjs`| Check the Node executable and global npm modules in the final images | `docker-build-smoke.yml`|
@@ -1328,7 +1328,7 @@ Supply chain security ensures artifacts haven't been tampered with. We provide t
 **How they relate:**
 - **SBOM** is the ingredients list - input for both license checks AND security scanning
 - **VEX** is the security triage output - "we investigated CVE-X, here's our assessment"
-- **Provenance** proves the SBOM and VEX came from our CI, not an attacker
+- **Provenance** links an image digest to a build. SBOM and VEX attestations have separate signatures.
 
 ---
 
@@ -1341,7 +1341,7 @@ Supply chain security ensures artifacts haven't been tampered with. We provide t
 ### Trivy (Container)
 
 - **Runs on:** stable/nightly/rc Docker builds
-- **Scans:** n8n image, runners image
+- **Scans:** all release variants except `runners-distroless`
 - **Output:** GitHub Actions step summary (`$GITHUB_STEP_SUMMARY`) and run logs
 
 ### SBOM
@@ -1350,7 +1350,7 @@ There are two, with different subjects and different consumers. They are not dup
 
 | | Release SBOM | Image SBOM |
 |---|---|---|
-| **Job** | `generate-and-attach-sbom` (`sbom-generation-callable.yml`) | `sbom-attestation` (`docker-build-push.yml`) |
+| **Job** | `generate-and-attach-sbom` (`sbom-generation-callable.yml`) | `generate-sbom` (`docker-build-push.yml`), then `sbom-attestation` (`docker-evidence.yml`) |
 | **Scans** | the deployed npm closure in `compiled/` (`cdxgen -t pnpm`) | each pushed image, by digest (`syft`) |
 | **Covers** | npm only | OS packages **and** npm, as laid down in the image |
 | **Signing** | GitHub Attestation API, subject `./package.json` | `cosign attest`, subject = image digest |
@@ -1400,32 +1400,38 @@ build and validates each image SBOM. The validation uses the same enrichment and
 as a release. It does not publish, attest, or upload an artifact. A failure reports to the
 Developer Platform Slack channel.
 
-### SLSA L3 Provenance
+### Release provenance
 
-SLSA (Supply-chain Levels for Software Artifacts) Level 3 provides cryptographic proof of build integrity.
+For stable and RC releases, `release-publish.yml` calls `docker-build-push.yml` after a merge to a protected
+`release/*` branch. The checkout must match the merge commit. Ref overrides are not permitted.
+Scheduled and manual Docker builds do not sign release images.
 
-| Artifact | Generator | Level |
-|----------|-----------|-------|
-| Docker images | `slsa-framework/slsa-github-generator` | L3 |
-| npm packages | `NPM_CONFIG_PROVENANCE=true` | L3 |
+Blacksmith builds amd64 and arm64 separately with the protected Docker cache. Release builds use only
+local Turbo outputs. After the index merge, `actions/attest` runs on GitHub-hosted runners in the `release`
+environment. It signs each GHCR index, not the individual platform images.
 
-**Docker provenance** uses the SLSA GitHub Generator as a reusable workflow (not an action). This is required for L3 because provenance must be generated in an isolated environment the build can't tamper with.
+| GHCR repository | Release tags |
+|---|---|
+| `ghcr.io/n8n-io/n8n` | `VERSION`, `VERSION-pc`, `VERSION-debian` |
+| `ghcr.io/n8n-io/runners` | `VERSION`, `VERSION-distroless`, `VERSION-debian` |
 
-```yaml
-# IMPORTANT: Must use semantic version tags (@vX.Y.Z), NOT commit SHAs.
-# The slsa-verifier requires tagged versions to verify authenticity.
-uses: slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@v2.1.0
-```
+To check one index, set `IMAGE` to the GHCR repository above and `DIGEST` to its full `sha256:...` digest.
+Use the expected merge commit for `SHA` and the full release ref for `REF` (for example, `refs/heads/release/3.6`).
 
-**Verify provenance:**
 ```bash
-# Docker
-slsa-verifier verify-image ghcr.io/n8n-io/n8n:VERSION \
-  --source-uri github.com/n8n-io/n8n
-
-# npm
-npm audit signatures n8n@VERSION
+args=("oci://$IMAGE@$DIGEST" --repo n8n-io/n8n --deny-self-hosted-runners
+  --signer-workflow n8n-io/n8n/.github/workflows/docker-build-push.yml
+  --signer-digest "$SHA" --source-digest "$SHA" --source-ref "$REF"
+  --predicate-type https://slsa.dev/provenance/v1)
+gh attestation verify "${args[@]}" && gh attestation verify "${args[@]}" --bundle-from-oci
 ```
+
+Both GitHub and GHCR must return valid provenance for all six digests before the workflow publishes
+image SBOM and VEX attestations. If a check fails, compare the digest, signer and source with the release run.
+The workflow does not verify Docker Hub attestations or roll back published images.
+
+npm publishes separately on GitHub-hosted runners with `NPM_CONFIG_PROVENANCE=true`. Neither path alone
+establishes SLSA Build L3.
 
 ### VEX (Vulnerability Exploitability eXchange)
 
