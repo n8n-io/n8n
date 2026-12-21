@@ -114,7 +114,7 @@ function onItemFocusIn(event: FocusEvent) {
 	}
 
 	&[data-state='checked']:not([data-disabled]) {
-		background-color: light-dark(var(--background--brand), var(--background--brand--active));
+		background-color: var(--background--brand);
 		border-color: var(--input--border-color, var(--background--brand--hover));
 	}
 
