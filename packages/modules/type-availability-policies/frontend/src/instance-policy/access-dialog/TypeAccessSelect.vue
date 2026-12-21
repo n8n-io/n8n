@@ -75,7 +75,6 @@ function onChange(value: string | number | undefined) {
 			align="end"
 			menu-width="content"
 			item-overflow="wrap"
-			:class="[$style.trigger, { [$style.disabled]: disabled }]"
 			data-test-id="type-access-select"
 			@update:model-value="onChange"
 		>
@@ -114,11 +113,6 @@ function onChange(value: string | number | undefined) {
 .select {
 	width: 9.5rem;
 	flex-shrink: 0;
-}
-
-// The select dims a disabled trigger. A row that is still loading keeps the enabled look.
-.trigger:not(.disabled)[data-disabled] {
-	opacity: 1;
 }
 
 .text {
