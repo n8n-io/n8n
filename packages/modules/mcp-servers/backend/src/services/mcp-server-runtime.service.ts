@@ -326,10 +326,7 @@ export class McpServerRuntimeService {
 		private readonly instanceWriteAccess: InstanceWriteAccessService,
 	) {}
 
-	/**
-	 * Checks the token and the scope of the person, for this URL of this server only: the connect
-	 * scope for the server URL, the update scope for the preview URL.
-	 */
+	/** Checks the token and the scopes of the person for this URL of this server. */
 	async admit(served: McpServerServed, req: RuntimeHttpRequest): Promise<AdmissionResult> {
 		const { resource, inbound } = this.inboundOf(served, req);
 		const extracted = extractBearer(inbound);

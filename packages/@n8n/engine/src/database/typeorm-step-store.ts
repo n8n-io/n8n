@@ -682,7 +682,25 @@ export class TypeOrmStepStore implements StepStore {
 	}
 
 	async failWaitingStep(id: string, error: StepError): Promise<boolean> {
-		return await this.failStepFrom('waiting', id, error);
+		// The execution-row lock orders the failure with the write that ends the
+		// execution, as in `suspendStep`. An ended execution cancels its waiting
+		// steps, so the step is cancelled, not failed.
+		return await this.repo.manager.transaction(async (manager) => {
+			const [execution] = await manager.query<Array<{ status: ExecutionStatus }>>(
+				`SELECT status FROM workflow_execution
+				 WHERE id = (SELECT execution_id FROM workflow_step_execution WHERE id = $1)
+				 FOR SHARE`,
+				[id],
+			);
+			if (!execution) return false;
+
+			if (!isLiveExecutionStatus(execution.status)) {
+				await this.transition(id, 'waiting', 'cancelled', {}, { manager });
+				return false;
+			}
+
+			return await this.transition(id, 'waiting', 'failed', { error }, { manager });
+		});
 	}
 
 	/** `observed` adds a test on the values that the caller read or holds. */

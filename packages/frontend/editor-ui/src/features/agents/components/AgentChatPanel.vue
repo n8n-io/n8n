@@ -81,6 +81,7 @@ import AgentChatEmptyState from './AgentChatEmptyState.vue';
 import AgentNewTestRunButton from './AgentNewTestRunButton.vue';
 import AgentTestRunToolsNotice from './AgentTestRunToolsNotice.vue';
 import type {
+	ApprovalCardResume,
 	ChatMessage,
 	ChatMessageAttachment,
 	ToolCall,
@@ -349,8 +350,17 @@ defineSlots<{
 	 * `executionId` is the agent execution of the turn, when it is known.
 	 */
 	'message-actions'?: (props: { message: ChatMessage; executionId?: string }) => unknown;
-	/** Content rendered directly below an assistant reply that executed tool calls. */
-	'after-reply'?: (props: { groupId: string; toolCalls: ToolCall[]; complete: boolean }) => unknown;
+	/**
+	 * Content rendered directly below an assistant reply that executed tool calls.
+	 * `streaming` is true while a reply of this chat streams or a send waits to start,
+	 * also below a complete reply.
+	 */
+	'after-reply'?: (props: {
+		groupId: string;
+		toolCalls: ToolCall[];
+		complete: boolean;
+		streaming: boolean;
+	}) => unknown;
 	/** Content below the composer. */
 	'input-footer'?: () => unknown;
 	/** The `references` of a user message, for example mentioned workflows. */
@@ -806,7 +816,7 @@ const pendingBackgroundResponses = ref(new Set<string>());
 
 async function respondToBackgroundApproval(
 	approval: AgentBuilderOpenSuspension,
-	resumeData: { approved: boolean },
+	resumeData: ApprovalCardResume,
 ) {
 	if (pendingBackgroundResponses.value.has(approval.toolCallId)) return;
 	pendingBackgroundResponses.value.add(approval.toolCallId);
@@ -1234,6 +1244,8 @@ const hasBudgetStop = computed(() =>
 const canIncreaseBudget = computed(() => props.increaseBudget !== undefined);
 const budgetIncreasePending = ref(false);
 const isRetrying = ref(false);
+// A send starts a turn before the stream opens: while the host saves, and while the request is in flight.
+const isReplyStarting = computed(() => isPreparingToSend.value || isSubmitting.value);
 const isSubmissionBlocked = computed(
 	() =>
 		removingAttachments.value.size > 0 ||
@@ -1741,6 +1753,7 @@ async function sendRequest(request: SendRequest): Promise<SubmitResult> {
 					agentId: props.agentId,
 					status: props.agentStatus,
 					agentConfig: fingerprint,
+					chatMode: props.chatMode,
 				});
 			}
 			queueExpanded.value = false;
@@ -2031,6 +2044,7 @@ async function onNewTestRun() {
 		props.projectId === target.projectId &&
 		props.agentId === target.agentId &&
 		props.continueSessionId === target.sessionId;
+	const hadMessages = messages.value.length > 0;
 	try {
 		// A simulated world belongs to a chat session, so a chat without one has no world.
 		if (target.sessionId) {
@@ -2043,9 +2057,10 @@ async function onNewTestRun() {
 			if (!isCurrentTarget()) return;
 			emit('new-test-run');
 		} else {
-			await clearHistory();
-			if (!isCurrentTarget()) return;
+			// A failed clear shows its own error and starts no new test run.
+			if (!(await clearHistory()) || !isCurrentTarget()) return;
 		}
+		agentTelemetry.trackStartedNewTestRun({ agentId: target.agentId, hadMessages });
 		void refreshTestRunTools();
 	} catch (error) {
 		if (isCurrentTarget()) toast.showError(error, locale.baseText('agents.testRun.reset.error'));
@@ -2547,7 +2562,11 @@ onBeforeUnmount(() => {
 					<slot name="message-actions" v-bind="actionProps" />
 				</template>
 				<template v-if="$slots['after-reply']" #after-reply="replyProps">
-					<slot name="after-reply" v-bind="replyProps" />
+					<slot
+						name="after-reply"
+						v-bind="replyProps"
+						:streaming="isReplyStarting || isStreaming"
+					/>
 				</template>
 				<template
 					v-if="$slots['user-message-references']"

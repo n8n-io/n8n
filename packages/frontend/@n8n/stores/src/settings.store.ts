@@ -148,6 +148,12 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		() => isModuleActive('agents') && moduleSettings.value.agents?.enabled !== false,
 	);
 	const isAppsEnabled = computed(() => isModuleActive('apps'));
+	const isWorkflowReviewsEnabled = computed(
+		() =>
+			isModuleActive('workflow-reviews') &&
+			isEnterpriseFeatureEnabled.value.workflowReviews &&
+			settings.value.workflowReviews?.enabled === true,
+	);
 	/**
 	 * Skills are on while agents, n8n Assistant or instance MCP access is on, and the agents
 	 * module is active. The backend `SkillsGate` uses the same rule.
@@ -623,6 +629,7 @@ export const useSettingsStore = defineStore(STORES.SETTINGS, () => {
 		isModuleActive,
 		isAgentsEnabled,
 		isAppsEnabled,
+		isWorkflowReviewsEnabled,
 		isSkillsEnabled,
 		isAgentModuleActive,
 		isDataTableFeatureEnabled,

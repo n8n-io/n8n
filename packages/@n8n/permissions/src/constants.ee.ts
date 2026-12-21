@@ -70,6 +70,7 @@ export const RESOURCES = {
 		'readReviews',
 		'approveReviews',
 	] as const,
+	customField: ['create', 'read', 'update', 'delete'] as const,
 	tag: [...DEFAULT_OPERATIONS] as const,
 	user: [
 		'resetPassword',
@@ -114,6 +115,7 @@ export const RESOURCES = {
 	execution: ['delete', 'read', 'retry', 'list', 'get', 'reveal'] as const,
 	executionLimit: ['read', 'update'] as const,
 	projectExecutionLimit: ['read', 'update'] as const,
+	modelUsage: ['read'] as const,
 	testRun: ['read', 'list'] as const,
 	workflowTags: ['update', 'list'] as const,
 	role: ['manage', 'read', 'manageProject', 'list'] as const,
@@ -270,6 +272,10 @@ export const SERVICE_ACCOUNT_ALLOWED_SCOPES = [
 	'externalSecretsProvider:update',
 	// Work in projects
 	'breakingChanges:list',
+	'customField:create',
+	'customField:delete',
+	'customField:read',
+	'customField:update',
 	'dataTable:list',
 	'insights:list',
 	'insights:read',

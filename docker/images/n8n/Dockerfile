@@ -51,11 +51,12 @@ RUN set -eu; \
     apk add --no-cache patch; \
     patch --batch --forward --fuzz=0 -p1 < /tmp/npm-compat/tar.patch; \
     rm -rf node_modules/tar node_modules/glob node_modules/minimatch node_modules/path-scurry \
-        node_modules/@isaacs/fs-minipass node_modules/chownr node_modules/yallist
+        node_modules/@isaacs/fs-minipass node_modules/chownr node_modules/yallist node_modules/brace-expansion
 # Reuse the locked packages from the deployed app, without a second registry install.
 COPY ./compiled/node_modules/.pnpm/tar@8.1.6/node_modules/tar ./node_modules/tar
 COPY ./compiled/node_modules/.pnpm/glob@14.0.9/node_modules/glob ./node_modules/glob
 COPY ./compiled/node_modules/.pnpm/minimatch@11.0.12/node_modules/minimatch ./node_modules/minimatch
+COPY ./compiled/node_modules/.pnpm/brace-expansion@5.0.13/node_modules/brace-expansion ./node_modules/brace-expansion
 COPY ./compiled/node_modules/.pnpm/path-scurry@3.0.3/node_modules/path-scurry ./node_modules/path-scurry
 COPY ./compiled/node_modules/.pnpm/@isaacs+nonrecursive-glob-match@1.1.0/node_modules/@isaacs/nonrecursive-glob-match ./node_modules/@isaacs/nonrecursive-glob-match
 RUN --network=none node /tmp/npm-compat/sync-deps.mjs && sh /tmp/npm-compat/check.sh
@@ -82,7 +83,8 @@ RUN --mount=type=bind,source=compiled/node_modules/@napi-rs,target=/bindings set
 
 # A linked copy makes BuildKit merge the full tree before the next layer.
 # Copy once, before release metadata and CLI files can invalidate the layer.
-COPY --exclude=@napi-rs/*-linux-* --exclude=**/sqlite3/deps/*.tar.gz --exclude=**/sqlite3/build/Release/node_sqlite3.node \
+COPY --exclude=@napi-rs/*-linux-* --exclude=**/agent-browser/bin/agent-browser-linux-* \
+    --exclude=**/sqlite3/deps/*.tar.gz --exclude=**/sqlite3/build/Release/node_sqlite3.node \
     ./compiled/node_modules /usr/local/lib/node_modules/n8n/node_modules
 
 # Do not use --link here. These destinations are pnpm symlinks. A --link copy
@@ -96,8 +98,13 @@ COPY --from=native-builder /build/isolated-vm/build/Release/isolated_vm.node \
 # a patch hash. The shell must expand this destination.
 COPY --from=native-builder /build/node_modules/@confluentinc/kafka-javascript/build/Release/confluent-kafka-javascript.node /tmp/
 
-RUN set -e; \
+# The launcher can request either Linux name. Keep one binary for this CPU.
+RUN --mount=type=bind,source=compiled/node_modules/.pnpm,target=/store set -e; \
     N8N=/usr/local/lib/node_modules/n8n; \
+    arch="$(node -p process.arch)"; \
+    bin=$(echo "$N8N"/node_modules/.pnpm/agent-browser@*/node_modules/agent-browser/bin); \
+    cp /store/agent-browser@*/node_modules/agent-browser/bin/agent-browser-linux-musl-"$arch" "$bin/"; \
+    ln "$bin/agent-browser-linux-musl-$arch" "$bin/agent-browser-linux-$arch"; \
     kafka=$(echo "$N8N"/node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript); \
     install -D /tmp/confluent-kafka-javascript.node "$kafka/build/Release/confluent-kafka-javascript.node"; \
     mkdir -p /usr/local/bin; \

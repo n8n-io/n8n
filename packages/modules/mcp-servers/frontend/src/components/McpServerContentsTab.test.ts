@@ -365,13 +365,13 @@ async function createTestRouter(initialPath = '/') {
 }
 
 const renderComponent = createComponentRenderer(McpServerContentsTab, {
-	props: { projectId: PROJECT_ID, serverId: SERVER_ID },
+	props: { projectId: PROJECT_ID, serverId: SERVER_ID, canUseTestUrl: true },
 });
 
 async function render(options?: { props?: Record<string, unknown>; path?: string }) {
 	const router = await createTestRouter(options?.path ?? '/');
 	const result = renderComponent({
-		props: { projectId: PROJECT_ID, serverId: SERVER_ID, ...options?.props },
+		props: { projectId: PROJECT_ID, serverId: SERVER_ID, canUseTestUrl: true, ...options?.props },
 		global: { plugins: [router] },
 	});
 	return Object.assign(result, { router });
@@ -527,17 +527,22 @@ describe('McpServerContentsTab', () => {
 			);
 		});
 
-		it('shows only the production URL to a project viewer, without the test URL choice', async () => {
+		it('shows only the production URL to a viewer without test access', async () => {
 			permissions.canUpdate = false;
 			api.getMcpServer.mockResolvedValue(
 				server([], true, '', { ...PUBLISHED_STATE, hasPendingChanges: true }),
 			);
-			const { findByTestId } = await render();
+			const { findByTestId, rerender } = await render({ props: { canUseTestUrl: false } });
 
 			expect(await urlValue(findByTestId)).toHaveValue(
 				'http://localhost:5678/mcp-servers/marketing-tools',
 			);
 			expect(screen.queryByTestId('mcp-server-url-target')).not.toBeInTheDocument();
+
+			await rerender({ canUseTestUrl: true });
+			expect(await urlValue(findByTestId)).toHaveValue(
+				'http://localhost:5678/mcp-servers/marketing-tools/preview',
+			);
 		});
 	});
 
@@ -1654,6 +1659,27 @@ describe('McpServerContentsTab', () => {
 			await userEvent.click(screen.getByTestId('mcp-tool-chip'));
 			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-remove'));
 			await waitFor(() => expect(emitted('draft-changed')).toHaveLength(2));
+		});
+
+		it('ignores a late pencil update from a save before a revert', async () => {
+			const lateChanges = deferred<McpServerDetailResponse>();
+			api.getMcpServer
+				.mockResolvedValueOnce(server([tool()]))
+				.mockReturnValueOnce(lateChanges.promise);
+			api.updateTool.mockResolvedValueOnce(tool({ toolName: 'get_numbers' }));
+			const { rerender } = await render();
+			await userEvent.click(await screen.findByTestId('mcp-tool-chip'));
+			await editModalTitle('get_numbers');
+			await userEvent.click(await screen.findByTestId('mcp-tool-dialog-save'));
+			await screen.findByText('get_numbers');
+
+			api.getMcpServer.mockResolvedValueOnce(server([tool()]));
+			await rerender({ refreshKey: 1 });
+			await screen.findByText('get_campaign_numbers');
+			lateChanges.resolve(server([tool({ unpublishedChange: 'changed' })]));
+			await flushPromisesAndTicks();
+
+			expect(screen.queryByTestId('mcp-tool-chip-unpublished')).not.toBeInTheDocument();
 		});
 
 		it('drops the pencil of a chip after a reload when the tool is published', async () => {

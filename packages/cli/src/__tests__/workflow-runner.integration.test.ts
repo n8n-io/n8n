@@ -13,7 +13,7 @@ import {
 } from '@n8n/db';
 import type { PolicyCleared } from '@n8n/decorators';
 import { Container, Service } from '@n8n/di';
-import { createDeferredPromise } from '@n8n/utils/promise/deferred-promise';
+import { createDeferredPromise, type IDeferredPromise } from '@n8n/utils/promise/deferred-promise';
 import { createExecution } from '@test-integration/db/executions';
 import { createUser } from '@test-integration/db/users';
 import { admissionFor } from '@test/admission';
@@ -2757,24 +2757,27 @@ describe('pre-persist context establishment', () => {
 		it('clears the trigger-item stack so raw headers do not get persisted', async () => {
 			const data = buildRunData(buildExecutionDataWithHeader());
 
-			await runner.run(data, undefined, undefined, undefined, {
-				reject: responseReject,
-				resolve: vi.fn(),
-				promise: Promise.resolve() as never,
-			} as never);
+			await runner.run(
+				data,
+				undefined,
+				undefined,
+				undefined,
+				mock<IDeferredPromise<IExecuteResponsePromiseData>>({ reject: responseReject }),
+			);
 
-			expect(capturedAddData).toBeDefined();
-			expect(capturedAddData!.executionData!.executionData!.nodeExecutionStack).toEqual([]);
+			expect(capturedAddData?.executionData?.executionData?.nodeExecutionStack).toEqual([]);
 		});
 
 		it('creates a failed-execution record and rejects the responsePromise', async () => {
 			const data = buildRunData(buildExecutionDataWithHeader());
 
-			const executionId = await runner.run(data, undefined, undefined, undefined, {
-				reject: responseReject,
-				resolve: vi.fn(),
-				promise: Promise.resolve() as never,
-			} as never);
+			const executionId = await runner.run(
+				data,
+				undefined,
+				undefined,
+				undefined,
+				mock<IDeferredPromise<IExecuteResponsePromiseData>>({ reject: responseReject }),
+			);
 
 			expect(executionId).toBe('exec-1');
 			expect(lifecycleRunHook).toHaveBeenCalledWith('workflowExecuteBefore', [

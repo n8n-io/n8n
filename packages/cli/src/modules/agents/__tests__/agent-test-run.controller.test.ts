@@ -1,7 +1,7 @@
 import type { Agent as RuntimeAgent, BuiltTool } from '@n8n/agents';
 import { AgentTestRunResetDto } from '@n8n/api-types';
 import type { Logger } from '@n8n/backend-common';
-import type { EventService, Publisher } from '@n8n/backend-services';
+import type { EventService, Publisher, TelemetryProxy } from '@n8n/backend-services';
 import type { GlobalConfig } from '@n8n/config';
 import type { AuthenticatedRequest, User } from '@n8n/db';
 import { ControllerRegistryMetadata, type Controller } from '@n8n/decorators';
@@ -224,6 +224,7 @@ describe('AgentTestRunController', () => {
 
 		const sessions = mock<SimulationSessionService>();
 		sessions.getSession.mockResolvedValue(session);
+		sessions.claimHeldAction.mockResolvedValue({});
 
 		const agent = {
 			declaredTools: [{ name: 'send_slack', description: 'Send Slack', handler: realHandler }],
@@ -232,7 +233,12 @@ describe('AgentTestRunController', () => {
 		const runtimeCache = mock<AgentRuntimeCacheService>();
 		runtimeCache.getRuntime.mockResolvedValue(mock<AgentRuntime>({ agent }));
 
-		const commitService = new HeldActionCommitService(mock<Logger>(), sessions, runtimeCache);
+		const commitService = new HeldActionCommitService(
+			mock<Logger>(),
+			sessions,
+			runtimeCache,
+			mock<TelemetryProxy>(),
+		);
 		const controller = new AgentTestRunController(
 			mock<SafeTestingFlagGate>(),
 			sessions,
@@ -297,6 +303,8 @@ describe('AgentTestRunController', () => {
 		await expect(
 			controller.resetTestRun(req, mock<Response>(), 'project-1', 'agent-1', payload),
 		).resolves.toEqual({ reset: true });
+		// The saved world goes once, so no main restores it after the reset.
+		expect(sessions.clearSavedWorld).toHaveBeenCalledWith(chat);
 		expect(sessions.resetForTestChat).toHaveBeenCalledWith(chat);
 		expect(publisher.publishCommand).toHaveBeenCalledWith({
 			command: 'reset-agent-test-run',

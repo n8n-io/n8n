@@ -40,6 +40,7 @@ import { DeprecationService } from '@/deprecation/deprecation.service';
 import { FeatureNotLicensedError } from '@/errors/feature-not-licensed.error';
 import { MessageEventBus } from '@/eventbus/message-event-bus/message-event-bus';
 import { LoadNodesAndCredentials } from '@/load-nodes-and-credentials';
+import { NodeSoftExcludeService } from '@/node-soft-exclude/node-soft-exclude.service';
 import { Push } from '@/push';
 import { MultiMainSetup } from '@/scaling/multi-main-setup.ee';
 import { PubSubRegistry } from '@/scaling/pubsub/pubsub.registry';
@@ -338,6 +339,9 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		}
 
 		await this.executionContextHookRegistry.init();
+		// After the modules registered their sources, and after pub/sub subscribed, so no reload
+		// command published during startup is lost.
+		await Container.get(NodeSoftExcludeService).load();
 		await Container.get(LoadNodesAndCredentials).postProcessLoaders();
 	}
 
@@ -465,6 +469,20 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 		});
 	}
 
+	private async loadLeasedTriggerWiring() {
+		if (!this.globalConfig.workflows.useWorkflowPublicationService) return undefined;
+		if (!this.moduleRegistry.isActive('durable-leases')) {
+			if (this.globalConfig.workflows.leasedTriggerNodeTypes.length > 0) {
+				this.logger.warn(
+					'N8N_WORKFLOW_LEASED_TRIGGER_NODE_TYPES is set but the durable-leases module is inactive. The leader keeps all triggers.',
+				);
+			}
+			return undefined;
+		}
+		const { LeasedTriggerWiring } = await import('@/workflows/triggers/leased-trigger-wiring.js');
+		return Container.get(LeasedTriggerWiring);
+	}
+
 	async run() {
 		const { flags } = this;
 
@@ -483,6 +501,10 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 				await Container.get(ExecutionRepository).query('VACUUM;');
 			}
 		}
+
+		// Before the server starts, because a publish request can drain the outbox at once.
+		const leasedTriggerWiring = await this.loadLeasedTriggerWiring();
+		leasedTriggerWiring?.useLeaseRegistrar();
 
 		await this.server.start();
 
@@ -503,6 +525,9 @@ export class Start extends BaseCommand<z.infer<typeof flagsSchema>> {
 
 		// Start to get active workflows and run their triggers
 		if (this.globalConfig.workflows.useWorkflowPublicationService) {
+			// After crash-loop recovery, because a claimed lease can arm a trigger and start executions.
+			leasedTriggerWiring?.registerLeaseKind();
+
 			const { WorkflowPublicationOutboxConsumer } = await import(
 				'@/workflows/publication/workflow-publication-outbox-consumer.js'
 			);

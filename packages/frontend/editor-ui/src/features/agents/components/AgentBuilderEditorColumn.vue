@@ -53,6 +53,8 @@ import AgentSubAgentsPanel from './AgentSubAgentsPanel.vue';
 import AgentBuilderTabPanel from './AgentBuilderTabPanel.vue';
 import AgentPanel from './AgentPanel.vue';
 import AgentEvalsSection from './AgentEvalsSection.vue';
+import AgentQualitySection from './AgentQualitySection.vue';
+import AgentQualitySettingsPanel from '@/features/agents/components/quality/AgentQualitySettingsPanel.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
 import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
@@ -275,7 +277,8 @@ const agentInfoPanel = ref<InstanceType<typeof AgentInfoPanel>>();
 const agentTriggersSection = ref<InstanceType<typeof AgentTriggersSection>>();
 
 function onMainTabSelect(tab: AgentBuilderMainTab['value']) {
-	if (tab !== 'evals') {
+	// The Evals and Quality tabs have no tab name in the telemetry event.
+	if (tab !== 'evals' && tab !== 'quality') {
 		agentTelemetry.trackClickedAgentsTab({
 			agentId: props.agentId,
 			name: tab === 'agent' ? 'build' : tab,
@@ -689,6 +692,12 @@ defineExpose({ onSetupTaskAction });
 								@update:collect-traces="emit('update:collect-traces', $event)"
 							/>
 						</N8nCard>
+						<AgentQualitySettingsPanel
+							:project-id="projectId"
+							:agent-id="agentId"
+							:is-published="Boolean(agent?.activeVersionId)"
+							:disabled="childrenDisabled"
+						/>
 						<AgentAdvancedPanel
 							:config="localConfig"
 							:disabled="childrenDisabled"
@@ -710,6 +719,19 @@ defineExpose({ onSetupTaskAction });
 						:can-run="canExecuteAgent"
 						:generating="generatingEvalCases"
 						@generate="emit('generate-eval-cases')"
+					/>
+				</AgentBuilderTabPanel>
+
+				<AgentBuilderTabPanel
+					v-else-if="activeMainTab === 'quality'"
+					data-testid="agent-quality-tab-content"
+				>
+					<AgentQualitySection
+						:project-id="projectId"
+						:agent-id="agentId"
+						:agent-name="localConfig?.name ?? agent?.name"
+						:config="localConfig"
+						@update:config="emit('update:config', $event)"
 					/>
 				</AgentBuilderTabPanel>
 			</div>

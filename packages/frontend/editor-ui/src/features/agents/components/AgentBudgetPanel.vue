@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AgentHitlConfiguration } from '@n8n/api-types';
 import { computed, ref, watch } from 'vue';
 import { I18nT } from 'vue-i18n';
 import {
@@ -31,8 +32,14 @@ const props = withDefaults(
 		disabled?: boolean;
 		/** Render the body and modals only, without the panel wrapper. */
 		embedded?: boolean;
+		/** The agent's human-review configurations. Workflow entries fill the monthly alert picker. */
+		approvalConfigurations?: AgentHitlConfiguration[];
 	}>(),
-	{ disabled: false, embedded: false },
+	{
+		disabled: false,
+		embedded: false,
+		approvalConfigurations: () => [],
+	},
 );
 
 const emit = defineEmits<{ 'update:config': [changes: Partial<AgentJsonConfig>] }>();
@@ -295,7 +302,9 @@ const sessionValue = computed(() => {
 		<AgentBudgetMonthlyModal
 			:open="monthlyOpen"
 			:config="config"
+			:project-id="projectId"
 			:disabled="disabled"
+			:approval-configurations="approvalConfigurations"
 			@update:open="monthlyOpen = $event"
 			@save="emit('update:config', $event)"
 		/>

@@ -129,7 +129,10 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 	}
 
 	/**
-	 * Signs an access token. Each grant uses this method, so the claims are the same for all.
+	 * Signs an access token. Each grant uses this method, so the claims are the same for all,
+	 * except `gty`. The subject of a service account is not its client id, so a grant with no
+	 * resource owner names itself there, and a resource server can tell that no person is behind
+	 * the token.
 	 * Returns the `jti` claim with the token, so that a caller can name the token without it.
 	 */
 	mintAccessToken(
@@ -137,6 +140,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 		clientId: string,
 		audience: string,
 		scopes: string[],
+		grantWithoutResourceOwner?: 'client-credentials',
 	): { token: string; jti: string } {
 		const jti = randomUUID();
 		const token = this.signingKeyService.signAccessToken(
@@ -144,6 +148,7 @@ export class OAuthTokenService implements OAuthTokenVerifier {
 				iss: this.urlService.getInstanceBaseUrl(),
 				sub: userId,
 				client_id: clientId,
+				...(grantWithoutResourceOwner !== undefined && { gty: grantWithoutResourceOwner }),
 				jti,
 				iat: Math.floor(Date.now() / 1000),
 				exp: Math.floor(Date.now() / 1000) + this.ACCESS_TOKEN_EXPIRY_SECONDS,
