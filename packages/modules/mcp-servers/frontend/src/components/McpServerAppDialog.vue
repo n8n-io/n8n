@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import type { McpServerApp, McpServerDetailResponse } from '@n8n/api-types';
+import {
+	mcpServerAppSchema,
+	type McpServerApp,
+	type McpServerDetailResponse,
+} from '@n8n/api-types';
 import {
 	N8nAlertDialog,
 	N8nBadge,
@@ -13,7 +17,16 @@ import {
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
-import { computed, defineAsyncComponent, ref, shallowRef, watch } from 'vue';
+import {
+	computed,
+	defineAsyncComponent,
+	nextTick,
+	ref,
+	shallowRef,
+	useId,
+	useTemplateRef,
+	watch,
+} from 'vue';
 
 import { appToolRoles, serverToolRoles } from '../utils/app-tool-roles';
 import { brokenReasonText } from '../utils/tool-broken-reason';
@@ -43,9 +56,14 @@ const conflict = computed(() => draftVersionId.value !== props.server.draftVersi
 const name = ref(app.value.name);
 const html = ref(app.value.html);
 const dirty = computed(() => name.value.trim() !== app.value.name || html.value !== app.value.html);
-const canSave = computed(
-	() => !conflict.value && dirty.value && name.value.trim() !== '' && html.value.trim() !== '',
-);
+const canSave = computed(() => props.canUpdate && !props.saving && !conflict.value && dirty.value);
+const nameInput = useTemplateRef<InstanceType<typeof N8nInput>>('nameInput');
+const htmlInput = useTemplateRef<InstanceType<typeof N8nInput>>('htmlInput');
+const nameErrorId = useId();
+const htmlErrorId = useId();
+const submitted = ref(false);
+const nameError = computed(() => fieldError('name', name.value));
+const htmlError = computed(() => fieldError('html', html.value));
 const confirmRemove = ref(false);
 const tab = ref('tools');
 // Keep the original source and draft together until the user can copy their edits.
@@ -108,6 +126,33 @@ const sections = computed(() => {
 	].filter(({ rows }) => rows.length);
 });
 
+function fieldError(field: 'name' | 'html', value: string) {
+	if (!submitted.value) return;
+	const result = mcpServerAppSchema.shape[field].safeParse(value);
+	if (result.success) return;
+	const issue = result.error.issues[0];
+	if (issue.code === 'too_big') {
+		return i18n.baseText('mcpServers.apps.tooLong', {
+			interpolate: { max: issue.maximum.toLocaleString(i18n.locale) },
+		});
+	}
+	return i18n.baseText(
+		field === 'name' ? 'mcpServers.apps.nameRequired' : 'mcpServers.apps.htmlRequired',
+	);
+}
+
+async function save() {
+	if (!canSave.value) return;
+	submitted.value = true;
+	if (nameError.value || htmlError.value) {
+		await nextTick();
+		const input = nameError.value ? nameInput : htmlInput;
+		input.value?.focus();
+		return;
+	}
+	emit('save', { ...app.value, name: name.value.trim(), html: html.value }, draftVersionId.value);
+}
+
 function inspect(toolId: string) {
 	emit('close');
 	emit('inspect', toolId);
@@ -158,24 +203,41 @@ function inspect(toolId: string) {
 				:key="draftVersionId"
 				:app="app"
 				:server="server"
+				:can-update="canUpdate"
 			/>
 			<template v-else>
 				<N8nText v-if="conflict" role="alert" color="warning">
 					{{ i18n.baseText('mcpServers.apps.draftChanged') }}
 				</N8nText>
 				<N8nInputLabel :label="i18n.baseText('generic.name')" input-name="mcp-app-name">
-					<N8nInput id="mcp-app-name" v-model="name" :readonly="!canUpdate || saving || conflict" />
+					<N8nInput
+						id="mcp-app-name"
+						ref="nameInput"
+						v-model="name"
+						:readonly="!canUpdate || saving || conflict"
+						:aria-invalid="nameError ? 'true' : undefined"
+						:aria-describedby="nameError ? nameErrorId : undefined"
+					/>
+					<N8nText v-if="nameError" :id="nameErrorId" role="alert" size="small" color="danger">
+						{{ nameError }}
+					</N8nText>
 				</N8nInputLabel>
 				<N8nInputLabel :label="i18n.baseText('mcpServers.apps.html')" input-name="mcp-app-html">
 					<N8nInput
 						id="mcp-app-html"
+						ref="htmlInput"
 						v-model="html"
+						:aria-invalid="htmlError ? 'true' : undefined"
+						:aria-describedby="htmlError ? htmlErrorId : undefined"
 						type="textarea"
 						:rows="14"
 						:readonly="!canUpdate || saving || conflict"
 						:spellcheck="false"
 						:class="$style.code"
 					/>
+					<N8nText v-if="htmlError" :id="htmlErrorId" role="alert" size="small" color="danger">
+						{{ htmlError }}
+					</N8nText>
 				</N8nInputLabel>
 				<N8nInputLabel
 					v-if="Object.keys(app.samples).length"
@@ -215,9 +277,9 @@ function inspect(toolId: string) {
 				v-if="canUpdate && tab === 'source'"
 				variant="solid"
 				:label="i18n.baseText('generic.save')"
-				:disabled="!canSave || saving"
+				:disabled="!canSave"
 				:loading="saving"
-				@click="emit('save', { ...app, name: name.trim(), html }, draftVersionId)"
+				@click="save"
 			/>
 		</N8nDialogFooter>
 		<N8nAlertDialog

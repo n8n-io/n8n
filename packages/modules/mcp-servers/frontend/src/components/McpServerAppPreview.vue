@@ -3,6 +3,7 @@ import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/
 import type { McpServerApp, McpServerDetailResponse } from '@n8n/api-types';
 import {
 	N8nButton,
+	N8nCollapsiblePanel,
 	N8nInput,
 	N8nInputLabel,
 	N8nSegmentControl,
@@ -12,11 +13,15 @@ import {
 import { useI18n } from '@n8n/i18n';
 import { buildMcpAppHtml } from '@n8n/mcp-apps/builder';
 import { useRootStore } from '@n8n/stores/useRootStore';
-import { computed, ref, useId, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue';
 
 import { useMcpServerAppPreview } from '../composables/useMcpServerAppPreview';
 
-const props = defineProps<{ app: McpServerApp; server: McpServerDetailResponse }>();
+const props = defineProps<{
+	app: McpServerApp;
+	server: McpServerDetailResponse;
+	canUpdate: boolean;
+}>();
 const i18n = useI18n();
 const rootStore = useRootStore();
 const sandboxUrl = computed(
@@ -31,10 +36,39 @@ const modes = computed(() => [
 ]);
 const selectId = useId();
 const inputId = useId();
+const errorId = useId();
+const approvalId = useId();
+const approval = useTemplateRef<HTMLDivElement>('approval');
+const jsonInput = useTemplateRef<InstanceType<typeof N8nInput>>('jsonInput');
+const invalidInput = ref(false);
 const frame = useTemplateRef<HTMLIFrameElement>('frame');
 const height = ref(320);
 const ready = ref(false);
 const failed = ref(false);
+const expandedCall = ref<number>();
+
+async function run() {
+	if (parsedInput.value) return start();
+	invalidInput.value = true;
+	await nextTick();
+	jsonInput.value?.focus();
+}
+
+watch(calls, ([latest]) => {
+	expandedCall.value = latest?.id;
+});
+watch(approval, (group) => group?.focus());
+watch(
+	() => props.canUpdate,
+	(canUpdate) => {
+		if (!canUpdate) mode.value = 'sample';
+	},
+	{ flush: 'sync' },
+);
+
+watch(input, () => {
+	invalidInput.value = false;
+});
 
 watch(
 	session,
@@ -115,7 +149,8 @@ watch(
 <template>
 	<div :class="$style.preview">
 		<div :class="$style.row">
-			<N8nSegmentControl v-model="mode" :options="modes" size="small" />
+			<N8nSegmentControl v-if="canUpdate" v-model="mode" :options="modes" size="small" />
+			<N8nText v-else size="small">{{ i18n.baseText('mcpServers.apps.preview.sample') }}</N8nText>
 			<N8nButton
 				v-if="session"
 				variant="outline"
@@ -128,8 +163,8 @@ watch(
 				size="small"
 				data-test-id="mcp-app-preview-run"
 				:label="i18n.baseText('mcpServers.apps.preview.run')"
-				:disabled="!entryId || !parsedInput"
-				@click="start"
+				:disabled="!entryId"
+				@click="run"
 			/>
 		</div>
 		<N8nText v-if="mode === 'live'" size="small" color="warning">
@@ -158,18 +193,34 @@ watch(
 				:input-name="inputId"
 				size="small"
 			>
-				<N8nInput :id="inputId" v-model="input" type="textarea" :rows="1" :class="$style.code" />
+				<N8nInput
+					:id="inputId"
+					ref="jsonInput"
+					v-model="input"
+					type="textarea"
+					:rows="1"
+					:class="$style.code"
+					:aria-invalid="invalidInput"
+					:aria-describedby="invalidInput ? errorId : undefined"
+				/>
 			</N8nInputLabel>
 		</div>
-		<N8nText v-if="!parsedInput" role="alert" size="small" color="danger">
+		<N8nText v-if="invalidInput" :id="errorId" role="alert" size="small" color="danger">
 			{{ i18n.baseText('mcpServers.apps.preview.invalidInput') }}
 		</N8nText>
 		<N8nText v-if="failed" role="alert" size="small" color="danger">
 			{{ i18n.baseText('mcpServers.apps.preview.loadError') }}
 		</N8nText>
 		<template v-if="session">
-			<div v-if="pending" :class="$style.approval" role="alert">
-				<N8nText size="small" bold>
+			<div
+				v-if="pending"
+				ref="approval"
+				:class="$style.approval"
+				role="group"
+				:aria-labelledby="approvalId"
+				tabindex="-1"
+			>
+				<N8nText :id="approvalId" size="small" bold>
 					{{
 						i18n.baseText('mcpServers.apps.preview.confirm', {
 							interpolate: { name: pending.name },
@@ -213,21 +264,28 @@ watch(
 				<N8nText size="small" bold>{{
 					i18n.baseText('mcpServers.apps.preview.inspector')
 				}}</N8nText>
-				<details v-for="(call, index) in calls" :key="call.id" :open="index === 0">
-					<summary>{{ call.name }}</summary>
+				<N8nCollapsiblePanel
+					v-for="call in calls"
+					:key="call.id"
+					:title="call.name"
+					:model-value="expandedCall === call.id"
+					@update:model-value="expandedCall = $event ? call.id : undefined"
+				>
 					<N8nText size="small">{{ i18n.baseText('mcpServers.apps.preview.input') }}</N8nText>
 					<pre :class="$style.code">{{ JSON.stringify(call.input, null, 2) }}</pre>
 					<N8nText size="small" :color="call.result.isError ? 'danger' : 'text-base'">{{
 						i18n.baseText('mcpServers.apps.preview.result')
 					}}</N8nText>
 					<pre :class="$style.code">{{ JSON.stringify(call.result, null, 2) }}</pre>
-				</details>
+				</N8nCollapsiblePanel>
 			</section>
 		</template>
 	</div>
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/mixins' as scrollbar-mixins;
+
 .preview,
 .approval,
 .inspector {
@@ -263,17 +321,14 @@ watch(
 	border-color: var(--border-color--warning);
 }
 
-.inspector summary {
-	cursor: pointer;
-	font-size: var(--font-size--sm);
-	padding-block: var(--spacing--2xs);
-}
-
 .code {
 	font-family: var(--font-family--monospace);
 	font-size: var(--font-size--xs);
 	white-space: pre-wrap;
 	max-height: 200px;
 	overflow: auto;
+	scrollbar-gutter: stable;
+
+	@include scrollbar-mixins.scroll-bar;
 }
 </style>

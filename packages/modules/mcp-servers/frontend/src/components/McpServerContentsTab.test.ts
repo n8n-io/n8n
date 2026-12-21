@@ -517,7 +517,6 @@ describe('McpServerContentsTab', () => {
 			expect(save).toBeDisabled();
 			const source = dialog.getByDisplayValue(app.html);
 			await userEvent.clear(source);
-			expect(save).toBeDisabled();
 			await userEvent.type(source, '<p>Totals</p>');
 			expect(dialog.getByRole('tab', { name: 'Preview' })).toBeDisabled();
 			await userEvent.type(dialog.getByDisplayValue(app.name), ' v2');
@@ -528,6 +527,51 @@ describe('McpServerContentsTab', () => {
 			});
 			expect(emitted('server-updated')).toEqual([[next]]);
 			expect(await screen.findByRole('button', { name: 'Campaign dashboard v2' })).toBeVisible();
+		});
+
+		it.each([
+			{
+				issue: 'blank',
+				name: '  ',
+				html: '  ',
+				nameError: 'Enter an app name',
+				htmlError: 'Enter the app HTML',
+			},
+			{
+				issue: 'too long',
+				name: 'a'.repeat(129),
+				html: 'a'.repeat(100_001),
+				nameError: 'Use 128 characters or fewer',
+				htmlError: 'Use 100,000 characters or fewer',
+			},
+		])('shows errors on Save and focuses the first $issue field', async (values) => {
+			const user = userEvent.setup();
+			await render();
+			await user.click(await screen.findByRole('button', { name: app.name }));
+			await user.click(screen.getByRole('tab', { name: 'Source' }));
+			const name = screen.getByRole('textbox', { name: 'Name' });
+			const html = screen.getByRole('textbox', { name: 'App HTML' });
+			const save = screen.getByRole('button', { name: 'Save' });
+			await user.clear(name);
+			await user.paste(values.name);
+			await user.clear(html);
+			await user.paste(values.html);
+			expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+			expect(save).toBeEnabled();
+			await user.click(save);
+
+			expect(name).toHaveFocus();
+			expect(name).toHaveAttribute('aria-invalid', 'true');
+			expect(name).toHaveAccessibleDescription(values.nameError);
+			expect(html).toHaveAttribute('aria-invalid', 'true');
+			expect(html).toHaveAccessibleDescription(values.htmlError);
+			await user.clear(name);
+			await user.type(name, 'Totals');
+			expect(name).not.toHaveAttribute('aria-invalid', 'true');
+			expect(name).not.toHaveAttribute('aria-describedby');
+			await user.click(save);
+			expect(html).toHaveFocus();
+			expect(api.updateMcpServer).not.toHaveBeenCalled();
 		});
 
 		it('refreshes clean source in place and saves against the new draft', async () => {

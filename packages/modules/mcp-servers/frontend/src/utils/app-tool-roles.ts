@@ -2,6 +2,7 @@ import type { McpServerApp, McpServerChangeset, McpServerDetailResponse } from '
 
 type AppChange = NonNullable<McpServerChangeset['appChanges']>[number];
 type Role = 'entry' | 'shared' | 'appOnly';
+type Access = Role | 'otherShared' | 'otherAppOnly' | 'modelOnly' | 'unlinked';
 
 function rolesByTool(links: AppChange['before']) {
 	const roles = new Map<string, Role>();
@@ -59,7 +60,12 @@ export function reviewAppChanges(changeset: McpServerChangeset, draft?: McpServe
 		if (!after.has(toolName) || role === 'shared') after.set(toolName, role);
 	}
 
-	function access(name: string, link: Role | undefined, roles: typeof before, names: Set<string>) {
+	function access(
+		name: string,
+		link: Role | undefined,
+		roles: typeof before,
+		names: Set<string>,
+	): Access {
 		if (link === 'entry') return link;
 		const role = roles.get(name);
 		if (link) return role ?? link;
