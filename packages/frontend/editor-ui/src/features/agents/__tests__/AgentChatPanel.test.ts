@@ -1,4 +1,6 @@
 import { i18nInstance } from '@n8n/i18n';
+import { useUsersStore } from '@n8n/stores/users.store';
+import { createPinia, setActivePinia } from 'pinia';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { enableAutoUnmount, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { computed, defineComponent, h, isReadonly, ref, nextTick, type Ref } from 'vue';
@@ -42,6 +44,10 @@ import {
 
 // A live panel from an earlier test retries its queued message when the shared mocks change.
 enableAutoUnmount(afterEach);
+
+beforeEach(() => {
+	setActivePinia(createPinia());
+});
 
 type PanelVm = { sendMessageFromOutside: (message: string, files?: File[]) => void };
 type FocusVm = { focusOpenInteraction: () => void; isAwaitingUserApproval: boolean };
@@ -489,6 +495,7 @@ describe('AgentChatPanel', () => {
 
 	function mountPanel(
 		overrides: Partial<{
+			agentId: string;
 			visible: boolean;
 			autofocus: boolean;
 			continueSessionId: string;
@@ -3728,6 +3735,8 @@ describe('AgentChatPanel', () => {
 	});
 
 	describe('schedule test sessions', () => {
+		afterEach(() => localStorage.clear());
+
 		it('locks the composer and offers a new test or a new chat', async () => {
 			sessionTestTaskIdMock.value = 'task-1';
 			const wrapper = mountPanel();
@@ -3745,6 +3754,30 @@ describe('AgentChatPanel', () => {
 			expect(wrapper.emitted('schedule-test-run-again')).toEqual([['task-1']]);
 			expect(wrapper.emitted('schedule-test-chat')).toHaveLength(1);
 			wrapper.unmount();
+		});
+
+		it('hides the notice across agents and schedules only for the user who dismissed it', async () => {
+			const usersStore = useUsersStore();
+			usersStore.currentUserId = 'user-1';
+			sessionTestTaskIdMock.value = 'task-1';
+			const wrapper = mountPanel();
+			const notice = '[data-testid="agent-schedule-test-notice"]';
+
+			await wrapper.get('[data-testid="agent-schedule-test-dismiss"]').trigger('click');
+
+			expect(wrapper.find(notice).exists()).toBe(false);
+			const chatInput = wrapper.getComponent({ name: 'ChatInputBase' });
+			expect(chatInput.props('disabled')).toBe(true);
+			expect(chatInput.props('placeholder')).toBe('');
+			wrapper.unmount();
+
+			sessionTestTaskIdMock.value = 'task-2';
+			const otherAgent = mountPanel({ agentId: 'a2' });
+			expect(otherAgent.find(notice).exists()).toBe(false);
+
+			usersStore.currentUserId = 'user-2';
+			await nextTick();
+			expect(otherAgent.find(notice).exists()).toBe(true);
 		});
 
 		it('keeps Stop while the test runs', async () => {
@@ -3823,11 +3856,13 @@ describe('AgentChatPanel', () => {
 				scheduleTestDisabledReason: 'Fix the agent first',
 				scheduleTestValidationIssues: issues,
 			});
-			const runAgain = wrapper.get('[data-testid="agent-schedule-test-run-again"]');
+			const runAgain = wrapper.get<HTMLButtonElement>(
+				'[data-testid="agent-schedule-test-run-again"]',
+			);
 
-			expect(runAgain.attributes('disabled')).toBeDefined();
+			expect(runAgain.element.disabled).toBe(true);
 			// Focusable, so keyboard users reach the tooltip.
-			expect(runAgain.attributes('focusable-when-disabled')).toBeDefined();
+			expect(runAgain.element.hasAttribute('focusable-when-disabled')).toBe(true);
 			const tooltip = wrapper
 				.findComponent({ name: 'AgentScheduleTestNotice' })
 				.findComponent({ name: 'AgentValidationTooltip' });

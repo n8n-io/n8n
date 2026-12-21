@@ -12124,6 +12124,7 @@
 	"agents.chat.scheduleTest.notice": "Schedule test: runs once, like the real schedule.",
 	"agents.chat.scheduleTest.runAgain": "Run again",
 	"agents.chat.scheduleTest.chat": "Chat with the agent",
+	"agents.chat.scheduleTest.dismiss": "Dismiss",
 	"agents.chat.scheduleTest.runAgain.error": "Could not load the schedule",
 	"agents.chat.scheduleTest.runAgain.missing": "This schedule no longer exists",
 	"agents.testRun.mode.confirm.listLabel": "These might get sent for real:",

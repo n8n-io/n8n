@@ -33,7 +33,12 @@ import {
 	type ChatScrollAreaExposed,
 	type N8nChatInputTokenOptions,
 } from '@n8n/design-system';
-import { createReusableTemplate, useDocumentVisibility, useIntervalFn } from '@vueuse/core';
+import {
+	createReusableTemplate,
+	useDocumentVisibility,
+	useIntervalFn,
+	useLocalStorage,
+} from '@vueuse/core';
 import { useI18n } from '@n8n/i18n';
 import {
 	type AgentChatMode,
@@ -57,6 +62,7 @@ import {
 import LowBalanceChatCard from '@/experiments/gatewayCreditsTopUpNudges/components/LowBalanceChatCard.vue';
 import { useLowBalanceChatNudge } from '@/experiments/gatewayCreditsTopUpNudges/composables/useLowBalanceChatNudge';
 import { useRootStore } from '@n8n/stores/useRootStore';
+import { useUsersStore } from '@n8n/stores/users.store';
 import { useToast } from '@n8n/composables/useToast';
 import { useDeviceSupport } from '@n8n/composables/useDeviceSupport';
 import ChatInputBase from '@/features/ai/shared/components/ChatInputBase.vue';
@@ -117,6 +123,7 @@ import {
 	type BudgetAmountField,
 } from '../utils/budget-config';
 import { TIME } from '@/app/constants/durations';
+import { LOCAL_STORAGE_AGENT_SCHEDULE_TEST_NOTICE_DISMISSED } from '@/app/constants/localStorage';
 import { useAgentChatTaskControls } from '../composables/useAgentChatTaskControls';
 import {
 	getChatAttachmentUrl,
@@ -374,6 +381,7 @@ defineSlots<{
 const locale = useI18n();
 const { isMacOs } = useDeviceSupport();
 const rootStore = useRootStore();
+const usersStore = useUsersStore();
 const agentTelemetry = useAgentTelemetry();
 const toast = useToast();
 
@@ -1146,6 +1154,11 @@ const hasDraft = computed(
 	() => inputText.value.trim().length > 0 || attachedFiles.value.length > 0,
 );
 const isPreparingToSend = ref(false);
+const isScheduleTestNoticeDismissed = useLocalStorage(
+	() => LOCAL_STORAGE_AGENT_SCHEDULE_TEST_NOTICE_DISMISSED(usersStore.currentUserId ?? ''),
+	false,
+	{ writeDefaults: false },
+);
 /** A schedule test runs once, like the scheduled run, so its session takes no typed input. */
 const isInputLocked = computed(() => props.disabled || !!sessionTestTaskId.value);
 function runScheduleTestAgain() {
@@ -2288,13 +2301,14 @@ onBeforeUnmount(() => {
 				<slot v-else-if="$slots['composer-replacement']" name="composer-replacement" />
 				<div v-else :class="$style.composer">
 					<AgentScheduleTestNotice
-						v-if="sessionTestTaskId"
+						v-if="sessionTestTaskId && !isScheduleTestNoticeDismissed"
 						:class="$style.scheduleTestNotice"
 						:run-again-disabled-reason="scheduleTestDisabledReason"
 						:run-again-validation-issues="scheduleTestValidationIssues"
 						:run-again-loading="scheduleTestRunning"
 						@run-again="runScheduleTestAgain"
 						@chat="emit('schedule-test-chat')"
+						@dismiss="isScheduleTestNoticeDismissed = true"
 					/>
 					<ChatInputBase
 						ref="chatInput"
