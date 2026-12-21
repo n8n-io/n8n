@@ -1520,14 +1520,14 @@ watch(
 	() => sidePane.openRun.value,
 	(run) => {
 		if (run && previewWasOpenBeforeRun === null) {
-			previewWasOpenBeforeRun = persistedPreviewOpen.value;
-			persistedPreviewOpen.value = true;
+			previewWasOpenBeforeRun = previewOpen.value;
+			previewOpen.value = true;
 		}
 	},
 );
 function closeRunSidePane() {
 	sidePane.close();
-	if (previewWasOpenBeforeRun === false) persistedPreviewOpen.value = false;
+	if (previewWasOpenBeforeRun === false) previewOpen.value = false;
 	previewWasOpenBeforeRun = null;
 }
 onBeforeUnmount(() => sidePane.close());
