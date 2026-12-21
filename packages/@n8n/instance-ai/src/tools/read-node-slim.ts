@@ -18,6 +18,8 @@ const SLIM_ATTACHMENT_TEXT_MAX_CHARS = 2_000;
 
 /** Slack operations whose items are messages. */
 const SLACK_MESSAGE_READS = new Set(['channel:history', 'channel:replies', 'message:search']);
+/** Google Calendar operations whose items are events. */
+const CALENDAR_EVENT_READS = new Set(['event:getAll', 'event:get']);
 
 const isObject = (value: unknown): value is Json =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -116,6 +118,44 @@ export function listSlackMessage(message: Json): Json {
 	});
 }
 
+/** The longest description kept per calendar event: agendas and notes links, not whole docs. */
+const SLIM_EVENT_DESCRIPTION_MAX_CHARS = 1_000;
+
+const timeOf = (value: unknown) =>
+	isObject(value) ? (str(value.dateTime) ?? str(value.date)) : undefined;
+
+/**
+ * A Google Calendar event, slim: what, when, part of which series, who organises it
+ * (as "you" or a display name, never an email), how many attend, and the titles of
+ * attached files such as meeting notes. Attendee lists, conference data and links go.
+ */
+export function slimCalendarEvent(event: Json): Json {
+	const organizer = isObject(event.organizer) ? event.organizer : undefined;
+	const attendees = Array.isArray(event.attendees) ? event.attendees.filter(isObject) : [];
+	const self = attendees.find((attendee) => attendee.self === true);
+	const description = str(event.description);
+
+	return compact({
+		id: event.id,
+		summary: event.summary,
+		start: timeOf(event.start),
+		end: timeOf(event.end),
+		recurringEventId: event.recurringEventId,
+		recurrence: event.recurrence,
+		eventType: event.eventType,
+		status: event.status,
+		organizer: organizer?.self === true ? 'you' : str(organizer?.displayName),
+		attendees_count: attendees.length || undefined,
+		your_response: self?.responseStatus,
+		description: description ? cut(description, SLIM_EVENT_DESCRIPTION_MAX_CHARS) : undefined,
+		attachments: Array.isArray(event.attachments)
+			? event.attachments
+					.filter(isObject)
+					.map((file) => compact({ title: file.title, mimeType: file.mimeType }))
+			: undefined,
+	});
+}
+
 const isSlack = (nodeType: string) => nodeType === 'n8n-nodes-base.slack';
 const readKey = (parameters: Record<string, unknown>) =>
 	`${String(parameters.resource)}:${String(parameters.operation)}`;
@@ -132,14 +172,17 @@ export function checkListOnly(
 
 /**
  * The function that slims each item of this read, or `undefined` when the read keeps
- * its items whole. Only Slack message reads are slimmed; Gmail and Notion have their
- * own simplified output. `listOnly` drops the text as well.
+ * its items whole. Slack message and Google Calendar event reads are slimmed; Gmail and
+ * Notion have their own simplified output. `listOnly` drops the Slack text as well.
  */
 export function slimItemFor(
 	nodeType: string,
 	parameters: Record<string, unknown>,
 	listOnly = false,
 ): ((json: Json) => Json) | undefined {
+	if (nodeType === 'n8n-nodes-base.googleCalendar') {
+		return CALENDAR_EVENT_READS.has(readKey(parameters)) ? slimCalendarEvent : undefined;
+	}
 	if (!isSlack(nodeType) || !SLACK_MESSAGE_READS.has(readKey(parameters))) return undefined;
 	return listOnly ? listSlackMessage : slimSlackMessage;
 }

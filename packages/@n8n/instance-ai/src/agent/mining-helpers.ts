@@ -45,7 +45,7 @@ export function miningHelperBlockedTools(toolNames: Iterable<string>): string[] 
 
 const MINING_HELPER_INSTRUCTION = [
 	'You can hand a reading slice of an automation mining run to an inline helper with `delegate_subagent` (subAgentId "inline").',
-	'Use it only while the automation-mining skill runs, one helper per slice: one Slack channel, one Gmail week, or one Notion page or database.',
+	'Use it only while the automation-mining skill runs, one helper per slice: one Slack channel, one Gmail week, one Notion page or database, or one calendar month.',
 	'A helper can only read, with `read_node`; it cannot ask the user anything. Put the worker brief of the skill, the answer on where to read, the slice, the credential to use and the ledger format in the call.',
 	'The helper returns its ledger as its final answer. Merge the ledgers yourself.',
 ].join(' ');

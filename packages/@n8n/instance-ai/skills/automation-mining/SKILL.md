@@ -1,10 +1,11 @@
 ---
 name: automation-mining
 description: >-
-  Find repeated manual work in the user's own Slack, Gmail, Notion or Google Drive and
-  propose up to five workflows, each backed by records you read. Load when the
-  user asks to find automation ideas in their work, their tools, their inbox,
-  their channels or their Notion, or picks "Find ideas in my work". Do not load
+  Find repeated manual work in the user's own Slack, Gmail, Notion, Google Drive or
+  Google Calendar (following Linear links) and propose up to five workflows,
+  each backed by records you read. Load when the user asks to find automation
+  ideas in their work, their tools, their inbox, their channels, their
+  calendar or their Notion, or picks "Find ideas in my work". Do not load
   when the user already knows what to build, or wants ideas without letting you
   read their tools: use suggest-automations then.
 recommended_tool_groups:
@@ -41,8 +42,9 @@ to something you really read.
 - **This thread already holds a mining report** → read it before anything
   else. If its proposals are still open, offer those; mine again only when
   asked, or when the user connected a new tool.
-- **A Slack, Gmail, Notion or Google Drive credential exists, and the user wants ideas** →
-  run the loop.
+- **A Slack, Gmail, Notion, Google Drive or Google Calendar credential exists, and the
+  user wants ideas** → run the loop. Linear alone is not enough: it is read
+  only through links from the other tools.
 - **Nothing readable, and the user won't connect anything** → you cannot mine.
   Say so and load `suggest-automations` instead. Never present its ideas as
   mining output: an idea without evidence is not a finding.
@@ -111,10 +113,11 @@ Two short messages frame the reading, and they ask nothing:
 
 Check, do not assume:
 
-- `list_credentials`: which of Slack, Gmail, Notion and Google Drive are connected. Note any
-  other connected tool a trail may point to later, such as Linear, but do
-  not read it now. Google Drive gets no access check: its first read is the
-  search after the user answers.
+- `list_credentials`: which of the six mining tools are connected: Slack,
+  Gmail, Notion, Google Drive, Google Calendar and Linear. Note any other
+  connected tool a trail may point to later, but do not read it now. Google
+  Drive, Google Calendar and Linear get no access check: their first read
+  comes after the user answers.
 - `list_workflows`: the user's own workflows on this instance. These are the
   automation estate. A workflow whose name or nodes touch Slack, Gmail or
   Notion may already produce what you are about to read. Read one with
@@ -132,13 +135,27 @@ Check, do not assume:
   needs. Read no message, email or page content before the user answers the
   where-to-read question.
 
-Tell the user in one or two sentences what you can and cannot read. If none
-of them is readable, offer to connect them through the normal credential
-setup and stop until one is.
+Tell the user in one or two sentences what you can and cannot read: which of
+the six are connected and which are not.
+
+**Offer to connect.** When any of the six is not connected, or the user named
+a tool in their request that is not connected, make ONE `ask_user` call
+before the where-to-read question: a `multi` question "Which tools should I
+connect?" with one option per tool not connected (each with what it adds, for
+example `Google Calendar: your recurring meetings`), the option `None, use
+what is connected` when at least one is, and `freeTextLabel` set to `Other
+tools you use`. Then open the setup card for each tool the user picked, with
+its OAuth2 credential (below), and wait until they are connected. For a tool
+written in the text field: when an n8n node can read it (check with
+`search_nodes`), connect it the same way and treat it as a trail, read only
+when a record points to it; when none can, say so in one sentence. Never
+say a tool "isn't one I can read" without offering this. If nothing is
+connected and the user connects nothing, stop.
 
 **Connect with OAuth2.** When you offer to connect a tool, offer its OAuth2
 credential type, never the token one: `slackOAuth2Api`, `gmailOAuth2`,
-`notionOAuth2Api`, `googleDriveOAuth2Api` with `googleDocsOAuth2Api`. The plain Notion credential (`notionApi`) needs an internal
+`notionOAuth2Api`, `googleDriveOAuth2Api` with `googleDocsOAuth2Api`,
+`googleCalendarOAuth2Api`, `linearOAuth2Api`. The plain Notion credential (`notionApi`) needs an internal
 integration secret, which many workspaces do not let users create; OAuth2
 lets the user pick the pages to share in Notion's own screen. When you read
 with an OAuth2 credential, set the node's `authentication` parameter to
@@ -172,6 +189,14 @@ and passed the access check, and none for a tool that is not:
 - **Google Drive**: a `text` question "Which meeting notes or transcripts
   should I read? Name a folder or a meeting series." Search Drive only after
   the answer.
+- **Google Calendar**: a `single` question "Should I read your calendar for
+  the window?" with "Yes: meeting titles, times, recurrence and attendee
+  count" (default) and "No". It shows the rituals (recurring meetings) and
+  when writing around them happens; it never shows what was said.
+- **Linear**: a `single` question "Should I open the Linear issues your
+  messages link to?" with "Yes" (default) and "No". Say in the question that
+  you can read an issue (title, state, who made it), not projects, project
+  updates or comments.
 - **Optional, last**: a `text` question "Anything you already find tedious?
   (optional)". A skipped or empty answer changes nothing; read as chosen
   above.
@@ -269,8 +294,8 @@ An empty result is a result: say the source shows nothing automatable; do not
 pad it.
 
 **In parallel, with helpers.** You never read a source's content in your own
-context: every chosen Slack channel, Gmail week, and Notion page or database
-goes to an inline helper, even a small one. You may not know a source's size
+context: every chosen Slack channel, Gmail week, Notion page or database,
+and calendar month goes to an inline helper, even a small one. You may not know a source's size
 before reading it, so do not wait to find out. First count: one `history`
 read with `listOnly: true` per chosen Slack channel over the window (narrower
 windows if it is cut off). It returns each message without its text: count

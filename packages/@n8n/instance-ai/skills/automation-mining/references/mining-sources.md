@@ -171,9 +171,29 @@ Write the maker on every ledger line: `person`, `bot: <name>`,
   no filter and pages through the whole workspace. The node cannot read
   comments. Credential: `linearOAuth2Api`, with `authentication` set to
   `oAuth2`.
-- **Use:** follow links from what you read, to settle what an issue is and
-  who created it (a person or an integration). Linear is a trail, not a
-  first source.
+- **Use:** when the user said yes to Linear, follow the issue links in what
+  you read, to settle what an issue is and who created it (a person or an
+  integration). Linear is never a first source: the node cannot list a
+  team's or a project's issues, and cannot read projects, project updates or
+  comments. Say so when the user asks for more.
+
+## Google Calendar
+
+- **Read:** `event` → `getAll` on the `primary` calendar, node version 1.3
+  or later, with `timeMin` and `timeMax` as ISO dates over the window. A
+  recurring meeting comes back as one event per occurrence, each with its
+  `recurringEventId`. Credential: `googleCalendarOAuth2Api`.
+- **Slim events:** `read_node` returns each event as `id`, `summary`,
+  `start`, `end`, `recurringEventId`, `recurrence`, `eventType`, `status`,
+  `organizer` (`you` or a display name), `attendees_count`, `your_response`,
+  `description` (up to 1,000 characters) and attachment titles. Emails,
+  attendee lists and meeting links are dropped.
+- **Unit:** the series (`recurringEventId`), or the event when it stands
+  alone. A month of a calendar is one helper.
+- **Use:** rituals on a cadence (a weekly review, a daily, a session series)
+  and the writing that happens around them: compare an event's time with
+  the posts or documents about it (the date check in Who made it). An
+  attachment such as meeting notes is a trail to Drive.
 
 ## Other connected tools
 

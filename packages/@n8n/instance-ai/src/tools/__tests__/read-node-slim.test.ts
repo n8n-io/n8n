@@ -2,6 +2,7 @@ import {
 	SLIM_TEXT_MAX_CHARS,
 	checkListOnly,
 	listSlackMessage,
+	slimCalendarEvent,
 	slimItemFor,
 	slimSlackMessage,
 } from '../read-node-slim';
@@ -152,5 +153,88 @@ describe('listOnly', () => {
 		expect(
 			checkListOnly('n8n-nodes-base.gmail', { resource: 'thread', operation: 'getAll' }),
 		).toEqual(expect.any(String));
+	});
+});
+
+describe('slimCalendarEvent', () => {
+	const rawEvent = {
+		kind: 'calendar#event',
+		etag: '"123"',
+		id: 'evt1_20261210T140000Z',
+		status: 'confirmed',
+		htmlLink: 'https://www.google.com/calendar/event?eid=abc',
+		summary: 'CD session',
+		description: 'Agenda: '.concat('x'.repeat(3_000)),
+		creator: { email: 'someone@example.com' },
+		organizer: { email: 'me@example.com', self: true },
+		start: { dateTime: '2026-12-10T15:00:00+01:00', timeZone: 'Europe/Berlin' },
+		end: { dateTime: '2026-12-10T16:00:00+01:00', timeZone: 'Europe/Berlin' },
+		recurringEventId: 'evt1',
+		eventType: 'default',
+		attendees: [
+			{ email: 'me@example.com', self: true, responseStatus: 'accepted' },
+			{ email: 'a@example.com', responseStatus: 'needsAction' },
+			{ email: 'b@example.com', responseStatus: 'accepted' },
+		],
+		conferenceData: { entryPoints: [{ uri: 'https://meet.google.com/abc' }] },
+		hangoutLink: 'https://meet.google.com/abc',
+		attachments: [
+			{
+				title: 'Notes by Gemini',
+				fileUrl: 'https://docs.google.com/x',
+				mimeType: 'application/vnd.google-apps.document',
+			},
+		],
+		reminders: { useDefault: true },
+	};
+
+	it('keeps what, when, series, organiser and attendee count, never emails or links', () => {
+		const slim = slimCalendarEvent(rawEvent);
+		expect(slim).toMatchObject({
+			id: 'evt1_20261210T140000Z',
+			summary: 'CD session',
+			start: '2026-12-10T15:00:00+01:00',
+			end: '2026-12-10T16:00:00+01:00',
+			recurringEventId: 'evt1',
+			eventType: 'default',
+			status: 'confirmed',
+			organizer: 'you',
+			attendees_count: 3,
+			your_response: 'accepted',
+			attachments: [{ title: 'Notes by Gemini', mimeType: 'application/vnd.google-apps.document' }],
+		});
+		const serialized = JSON.stringify(slim);
+		expect(serialized).not.toContain('@example.com');
+		expect(serialized).not.toContain('https://');
+		expect(String(slim.description)).toContain('[shortened:');
+	});
+
+	it('reads an all-day event and an organiser by name', () => {
+		expect(
+			slimCalendarEvent({
+				id: 'e2',
+				summary: 'Offsite',
+				start: { date: '2026-12-11' },
+				end: { date: '2026-12-12' },
+				organizer: { email: 'x@example.com', displayName: 'Growth team' },
+			}),
+		).toEqual({
+			id: 'e2',
+			summary: 'Offsite',
+			start: '2026-12-11',
+			end: '2026-12-12',
+			organizer: 'Growth team',
+		});
+	});
+
+	it('is chosen for calendar event reads only', () => {
+		const calendar = 'n8n-nodes-base.googleCalendar';
+		expect(slimItemFor(calendar, { resource: 'event', operation: 'getAll' })).toBe(
+			slimCalendarEvent,
+		);
+		expect(slimItemFor(calendar, { resource: 'event', operation: 'get' })).toBe(slimCalendarEvent);
+		expect(
+			slimItemFor(calendar, { resource: 'calendar', operation: 'availability' }),
+		).toBeUndefined();
 	});
 });
