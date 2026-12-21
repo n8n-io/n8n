@@ -34,7 +34,7 @@ async function executeGet(
 	const servicePath = resolveServicePath(context, undefined, itemIndex);
 	const entitySet = await getEntitySet(context, itemIndex);
 	const odataVersion = await ODataVersionHelper.getODataVersion(context, servicePath, itemIndex);
-	const entityKey = await getEntityKey(context, itemIndex);
+	const entityKey = await getEntityKey(context, itemIndex, entitySet);
 	const keyTypes = await declaredKeyTypes(context, itemIndex, entitySet, entityKey);
 	const formattedKey = validateAndFormatKey(entityKey, context.getNode(), odataVersion, keyTypes);
 	const query = getQueryOptions(context, itemIndex);

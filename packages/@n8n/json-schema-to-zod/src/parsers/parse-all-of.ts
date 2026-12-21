@@ -1,8 +1,9 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { parseSchema } from './parse-schema';
 import type { JsonSchemaObject, JsonSchema, Refs } from '../types';
 import { half } from '../utils/half';
+import { intersection } from '../utils/intersection';
 
 const originalIndex = Symbol('Original index');
 
@@ -26,7 +27,7 @@ const ensureOriginalIndex = (arr: JsonSchema[]) => {
 export function parseAllOf(
 	jsonSchema: JsonSchemaObject & { allOf: JsonSchema[] },
 	refs: Refs,
-): z.ZodTypeAny {
+): z.ZodType {
 	if (jsonSchema.allOf.length === 0) {
 		return z.never();
 	}
@@ -42,5 +43,5 @@ export function parseAllOf(
 
 	const [left, right] = half(ensureOriginalIndex(jsonSchema.allOf));
 
-	return z.intersection(parseAllOf({ allOf: left }, refs), parseAllOf({ allOf: right }, refs));
+	return intersection(parseAllOf({ allOf: left }, refs), parseAllOf({ allOf: right }, refs));
 }

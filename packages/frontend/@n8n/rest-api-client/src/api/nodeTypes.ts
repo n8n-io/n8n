@@ -6,7 +6,7 @@ import type {
 	ResourceLocatorRequestDto,
 	ResourceMapperFieldsRequestDto,
 } from '@n8n/api-types';
-import type { INodeTranslationHeaders } from '@n8n/i18n';
+import type { INodeTranslationHeaders } from '@n8n/i18n/types';
 import { sleep } from '@n8n/utils/sleep';
 import axios from 'axios';
 import type {

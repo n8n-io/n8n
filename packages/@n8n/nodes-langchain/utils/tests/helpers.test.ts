@@ -5,6 +5,7 @@ import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
 import { NodeOperationError } from 'n8n-workflow';
 import type { ISupplyDataFunctions, IExecuteFunctions, INode } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
+import { z as z4 } from 'zod';
 import { z } from 'zod/v3';
 
 import {
@@ -244,6 +245,16 @@ describe('getConnectedTools', () => {
 		mockExecuteFunctions.getInputConnectionData = vi.fn().mockResolvedValue(mockTools);
 
 		await expect(getConnectedTools(mockExecuteFunctions, true)).rejects.toThrow(NodeOperationError);
+	});
+
+	it('keeps the schema of a tool with a zod 4 schema', async () => {
+		const schema = z4.object({ foo: z4.string() });
+		const mockTools = [{ name: 'tool1', description: 'desc1', schema }];
+
+		mockExecuteFunctions.getInputConnectionData = vi.fn().mockResolvedValue(mockTools);
+
+		const tools = await getConnectedTools(mockExecuteFunctions, true, false);
+		expect((tools[0] as unknown as { schema: unknown }).schema).toBe(schema);
 	});
 
 	it('should escape curly brackets in tool descriptions when escapeCurlyBrackets is true', async () => {

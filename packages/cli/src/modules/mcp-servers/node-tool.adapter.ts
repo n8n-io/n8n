@@ -160,12 +160,20 @@ async function nodeExecution() {
 }
 
 async function fromAiHelpers() {
-	const [{ createZodSchemaFromArgs, extractFromAIParameters }, { zodToJsonSchema }] =
-		await Promise.all([
-			import('@n8n/ai-utilities/fromai-helpers'),
-			import('@n8n/ai-utilities/json-schema'),
-		]);
-	return { createZodSchemaFromArgs, extractFromAIParameters, zodToJsonSchema };
+	const [
+		{ createZodSchemaFromArgs, extractFromAIParameters },
+		{ isZodSchema, toolSchemaToJsonSchema, zodToJsonSchema },
+	] = await Promise.all([
+		import('@n8n/ai-utilities/fromai-helpers'),
+		import('@n8n/ai-utilities/json-schema'),
+	]);
+	return {
+		createZodSchemaFromArgs,
+		extractFromAIParameters,
+		isZodSchema,
+		toolSchemaToJsonSchema,
+		zodToJsonSchema,
+	};
 }
 
 @Service()
@@ -349,7 +357,7 @@ export class NodeToolAdapter extends NodeToolPort {
 		node: McpServerNodeTool,
 		prepared: ReadyNode,
 	): Promise<WorkflowToolInputSchema> {
-		const { zodToJsonSchema } = await fromAiHelpers();
+		const { isZodSchema, toolSchemaToJsonSchema, zodToJsonSchema } = await fromAiHelpers();
 		const { executor } = await nodeExecution();
 		const introspected = await executor.introspectSupplyDataToolSchema({
 			projectId,
@@ -358,10 +366,10 @@ export class NodeToolAdapter extends NodeToolPort {
 			nodeParameters: prepared.parameters,
 			credentials: toExecutorCredentials(node) ?? null,
 		});
-		return (
-			toInputSchema(zodToJsonSchema(introspected)) ??
-			stringInput(prepared.type.description.description)
-		);
+		const jsonSchema = isZodSchema(introspected)
+			? toolSchemaToJsonSchema(introspected)
+			: zodToJsonSchema(introspected);
+		return toInputSchema(jsonSchema) ?? stringInput(prepared.type.description.description);
 	}
 
 	private async policyViolation(projectId: string, inode: INode): Promise<string | null> {

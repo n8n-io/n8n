@@ -1339,6 +1339,24 @@ describe('GymSimulationBackend', () => {
 			expect(telemetry.track).not.toHaveBeenCalled();
 		});
 
+		it('never asks the LLM mock for a lookup of node settings, and records nothing', async () => {
+			const fallback = llmMock();
+			const { backend, telemetry } = setup({ fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+			const lookup = { ...call, lookup: true };
+
+			await expect(
+				world.handleRequest(get('/v1/items', 'api.example.com'), lookup),
+			).resolves.toEqual({
+				outcome: 'unsupported',
+				detail: 'The test world does not have api.example.com.',
+			});
+			await world.handleRequest(post('hi'), { ...lookup, nodeType: 'n8n-nodes-base.slackTool' });
+
+			expect(fallback.backend.openWorld).not.toHaveBeenCalled();
+			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
 		it('does not record a reply of the LLM mock that the session rejects', async () => {
 			const fallback = llmMock();
 			vi.mocked(fallback.world.handleRequest).mockResolvedValue({
@@ -1407,6 +1425,18 @@ describe('GymSimulationBackend', () => {
 				SIMULATED,
 				expect.objectContaining({ served_by: 'llm-mock', fallback_reason: 'gym_not_loaded' }),
 			);
+		});
+
+		it('answers no lookup of node settings', async () => {
+			const fallback = llmMock();
+			const { backend } = setup({ ...options, fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.handleRequest(post('hi'), { ...call, lookup: true })).resolves.toEqual({
+				outcome: 'unavailable',
+				detail: 'The test world did not load on this instance.',
+			});
+			expect(fallback.world.handleRequest).not.toHaveBeenCalled();
 		});
 
 		it('records an MCP tool call, but not the tool listing that comes before it', async () => {

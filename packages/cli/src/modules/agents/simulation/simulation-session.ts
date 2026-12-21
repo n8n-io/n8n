@@ -20,10 +20,10 @@ import {
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
 import { Container } from '@n8n/di';
-import { UnexpectedError } from '@n8n/errors';
+import { OperationalError, UnexpectedError } from '@n8n/errors';
 import { isRecord } from '@n8n/utils/is-record';
 import type { EvalLlmMockHandler, EvalMockHttpResponse, EvalNodeMockHandler } from 'n8n-core';
-import type { IHttpRequestOptions } from 'n8n-workflow';
+import type { IHttpRequestOptions, IWorkflowExecuteAdditionalData } from 'n8n-workflow';
 
 import type { AgentRuntimeInstrumentation } from '../evaluation/agent-evaluation.contracts';
 import { InstrumentedRunUnsupportedError } from '../tools/instrumented-run-guard';
@@ -77,6 +77,11 @@ const LOCAL_TOOL_NAMES: ReadonlySet<string> = new Set([
 	'workspace_list_processes',
 	'workspace_kill_process',
 ]);
+
+/** The tool name that a backend sees for a lookup of node settings. */
+const LOOKUP_TOOL_NAME = 'node_settings_lookup';
+
+const MADE_UP_LOOKUP = 'The test world does not have this list yet.';
 
 /** Decisions nobody takes (an aborted call, for example) are dropped oldest first past this. */
 const MAX_PENDING_DECISIONS = 500;
@@ -448,6 +453,62 @@ export class SimulationSession {
 		};
 	}
 
+	/**
+	 * Sends the requests of a node settings lookup, for example the items of a dropdown, to the
+	 * world of this chat. Only the state of the world answers. A request that the world cannot
+	 * answer fails, and `failure()` then tells why. Nothing goes to the network.
+	 */
+	routeLookup(additionalData: IWorkflowExecuteAdditionalData): {
+		failure: () => string | undefined;
+	} {
+		let failure: string | undefined;
+		const fail = (detail: string) => {
+			failure ??= detail;
+			return new OperationalError(detail);
+		};
+		const { world } = this;
+		additionalData.credentialsHelper = new TestRunCredentialsHelper(
+			additionalData.credentialsHelper,
+			world?.credentialValues
+				? async (credentialType) => await world.credentialValues?.(credentialType)
+				: undefined,
+		);
+		additionalData.evalLlmMockHandler = async (options, node) => {
+			if (!world) throw fail(this.unavailableDetail);
+			let reply: SimulatedReply;
+			try {
+				reply = validReply(
+					await world.handleRequest(
+						redactOutboundRequest({
+							protocol: 'http',
+							method: options.method ?? 'GET',
+							url: requestUrl(options),
+							headers: stringHeaders(options.headers),
+							body: options.body,
+						}),
+						{ toolName: LOOKUP_TOOL_NAME, nodeType: node.type, lookup: true },
+					),
+				);
+			} catch (error) {
+				reply = { outcome: 'unavailable', detail: errorDetail(error) };
+			}
+			if (reply.outcome !== 'served') {
+				throw fail(reply.detail ?? 'The test world does not support this request yet.');
+			}
+			if (reply.source !== 'world_state') throw fail(MADE_UP_LOOKUP);
+			return {
+				body: NULL_BODY_STATUSES.has(reply.status) ? null : reply.body,
+				headers: reply.headers ?? {},
+				statusCode: reply.status,
+			};
+		};
+		// The last stop before the network: a request that the world did not answer never leaves.
+		additionalData.nodeRequestGuard = async () => {
+			throw fail('The test world does not answer this request.');
+		};
+		return { failure: () => failure };
+	}
+
 	private preflight(
 		classification: Extract<ToolClassification, { type: 'simulated' }>,
 	): ToolCallSimulation | undefined {
@@ -491,10 +552,7 @@ export class SimulationSession {
 					}),
 				);
 			} catch (error) {
-				reply = {
-					outcome: 'unavailable',
-					detail: error instanceof Error ? error.message : String(error),
-				};
+				reply = { outcome: 'unavailable', detail: errorDetail(error) };
 			}
 		}
 		if (reply.outcome === 'served') {
@@ -715,6 +773,10 @@ function responseHeaders(headers: Record<string, string | string[]> = {}): Heade
 		for (const item of Array.isArray(value) ? value : [value]) result.append(name, item);
 	}
 	return result;
+}
+
+function errorDetail(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
 }
 
 function parseJson(text: string): unknown {

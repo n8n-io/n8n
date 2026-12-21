@@ -1,5 +1,6 @@
 import {
 	parseAgentSkillWorkflowMentions,
+	SKILLS_DISCOVER_ENABLED_VARIANT,
 	type SkillScanFinding,
 	type SkillTelemetryContext,
 } from '@n8n/api-types';
@@ -14,7 +15,7 @@ import type { Skill, SkillSource } from '../database/entities/skill.entity';
 import { SkillRepository } from '../database/repositories/skill.repository';
 import { toAgentSkill, type ResolvedSkillRow } from '../utils/skill-content';
 import { WorkflowsInSkillsFlagGate } from './workflows-in-skills-flag-gate';
-import { RecommendedSkillsFlagGate } from './recommended-skills-flag-gate';
+import { SkillsExperimentGate } from './skills-experiment-gate';
 
 /** Package imports report no skill telemetry. */
 export type SkillTelemetrySource = Exclude<SkillSource, 'import'>;
@@ -95,13 +96,21 @@ export class SkillsTelemetry {
 		private readonly skillRepository: SkillRepository,
 		private readonly logger: Logger,
 		private readonly workflowsInSkillsFlagGate: WorkflowsInSkillsFlagGate,
-		private readonly recommendedSkillsGate: RecommendedSkillsFlagGate,
+		private readonly skillsExperimentGate: SkillsExperimentGate,
 	) {}
 
 	async experimentContext(user: User, context?: SkillTelemetryContext) {
 		if (!context) return undefined;
 		try {
-			const variant = await this.recommendedSkillsGate.getTreatment(user);
+			if (context.add_entry_point === 'discover_detail') {
+				if (!(await this.skillsExperimentGate.isDiscoveryEnabled(user))) return undefined;
+				return {
+					...context,
+					variant: SKILLS_DISCOVER_ENABLED_VARIANT,
+					'$feature/178_skills_discover': SKILLS_DISCOVER_ENABLED_VARIANT,
+				} as const;
+			}
+			const variant = await this.skillsExperimentGate.getRecommendationTreatment(user);
 			if (variant) {
 				return {
 					...context,

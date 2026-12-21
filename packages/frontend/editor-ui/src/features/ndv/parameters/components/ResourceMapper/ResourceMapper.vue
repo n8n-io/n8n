@@ -149,6 +149,8 @@ onDocumentVisible(async () => {
 });
 
 async function checkStaleFields(): Promise<void> {
+	// Test world fields are not the real schema: they cannot show that the saved schema is stale.
+	if (nodeTypesStore.isParameterListSourceActive) return;
 	const fetchedFields = await fetchFields();
 	if (!fetchedFields) {
 		return;
@@ -246,6 +248,7 @@ onMounted(async () => {
 		await initFetching();
 	} else if (
 		schemaAutoRefreshEnabled &&
+		!nodeTypesStore.isParameterListSourceActive &&
 		props.parameter.typeOptions?.resourceMapper?.refreshIncompleteSchemaOnOpen &&
 		isResourceMapperSchemaIncomplete(state.paramValue.schema)
 	) {
@@ -432,6 +435,11 @@ async function loadAndSetFieldsToMap(
 	preFetchedFields?: ResourceMapperFields | null,
 ): Promise<void> {
 	if (!props.node) {
+		return;
+	}
+	// Test world fields are not the real schema. Keep the saved schema, so that a refresh or a
+	// mode switch cannot prune the saved values. With no saved schema, there is nothing to keep.
+	if (nodeTypesStore.isParameterListSourceActive && state.paramValue.schema.length > 0) {
 		return;
 	}
 

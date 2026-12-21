@@ -1,14 +1,15 @@
-import { z } from 'zod/v3';
+import { zodKind } from '@utils/schemaParsing';
 
 export const convertValueBySchema = (value: unknown, schema: any): unknown => {
 	if (!schema || !value) return value;
+	const kind = zodKind(schema);
 
 	if (typeof value === 'string') {
-		if (schema instanceof z.ZodNumber) {
+		if (kind === 'number') {
 			return Number(value);
-		} else if (schema instanceof z.ZodBoolean) {
+		} else if (kind === 'boolean') {
 			return value.toLowerCase() === 'true';
-		} else if (schema instanceof z.ZodObject) {
+		} else if (kind === 'object') {
 			try {
 				const parsed = JSON.parse(value);
 				return convertValueBySchema(parsed, schema);
@@ -18,7 +19,7 @@ export const convertValueBySchema = (value: unknown, schema: any): unknown => {
 		}
 	}
 
-	if (schema instanceof z.ZodObject && typeof value === 'object' && value !== null) {
+	if (kind === 'object' && typeof value === 'object' && value !== null) {
 		return Object.fromEntries(
 			Object.entries(value).map(([key, val]) => {
 				const fieldSchema = Object.hasOwn(schema.shape, key) ? schema.shape[key] : undefined;

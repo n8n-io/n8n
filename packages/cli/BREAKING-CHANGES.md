@@ -4,6 +4,12 @@ This list shows all the versions which include breaking changes and how to upgra
 
 # Unreleased
 
+## JSON Schema to Zod package
+
+`jsonSchemaToZod` from `@n8n/json-schema-to-zod` now returns zod 4 schemas instead of `zod/v3` schemas.
+Code that passes these schemas to a library that accepts only zod 3 schemas, such as `zodToJsonSchema` from `zod-to-json-schema`, no longer works.
+To get a JSON Schema from the result, use `z.toJSONSchema` from `zod`.
+
 ## System tasks
 
 n8n no longer reads `N8N_SCHEDULER_SYSTEM_TASKS_ENABLED`.

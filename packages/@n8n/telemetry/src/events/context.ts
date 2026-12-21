@@ -1,5 +1,6 @@
 import {
 	RECOMMENDED_SKILLS_VARIANTS,
+	SKILLS_DISCOVER_ENABLED_VARIANT,
 	SKILL_LINK_REVIEW_REASONS,
 	SKILL_SCAN_RULES,
 	SKILL_SOURCE_REASONS,
@@ -60,14 +61,16 @@ const workflowMentionCount = z
 	);
 
 const recommendedSkillsVariant = z
-	.enum([RECOMMENDED_SKILLS_VARIANTS.variant, RECOMMENDED_SKILLS_VARIANTS.discovery])
-	.describe(
-		'Assigned treatment for recommended skills. Only recommended_skills_and_discovery includes Discover.',
-	);
+	.literal(RECOMMENDED_SKILLS_VARIANTS.variant)
+	.describe('Assigned treatment for recommended skills.');
 
 const skillAttribution = {
-	variant: recommendedSkillsVariant.optional(),
+	variant: z
+		.literal('variant')
+		.optional()
+		.describe('Assigned variant. Read it with the `$feature/*` property, which names its flag.'),
 	'$feature/143_recommended_skills': recommendedSkillsVariant.optional(),
+	'$feature/178_skills_discover': z.literal(SKILLS_DISCOVER_ENABLED_VARIANT).optional(),
 	navigation_source: z
 		.enum(skillNavigationSourceSchema.options)
 		.optional()

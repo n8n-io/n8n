@@ -230,8 +230,8 @@ packages/cli/src/controllers/posthog.controller.ts      						@n8n-io/context
 packages/cli/src/controllers/translation.controller.ts  						@n8n-io/core-application
 packages/cli/src/controllers/project.controller.ts      						@n8n-io/ligo
 packages/cli/src/controllers/workflow-statistics.controller.ts 			@n8n-io/ligo
-packages/cli/src/controllers/node-types.controller.ts   						@n8n-io/nodes
-packages/cli/src/controllers/dynamic-node-parameters.controller.ts 	@n8n-io/nodes
+packages/cli/src/controllers/node-types.controller.ts   						@n8n-io/blocks
+packages/cli/src/controllers/dynamic-node-parameters.controller.ts 	@n8n-io/blocks
 packages/cli/src/controllers/e2e.controller.ts          						@n8n-io/qa-dx
 
 # CLI services
@@ -256,7 +256,7 @@ packages/cli/src/services/workflow-statistics.service.ts @n8n-io/ligo
 packages/cli/src/services/export.service.ts             @n8n-io/ligo
 packages/cli/src/services/import.service.ts             @n8n-io/ligo
 packages/cli/src/services/ownership.service.ts          @n8n-io/ligo
-packages/cli/src/services/dynamic-node-parameters.service.ts @n8n-io/nodes
+packages/cli/src/services/dynamic-node-parameters.service.ts @n8n-io/blocks
 
 packages/frontend/editor-ui/                            @n8n-io/frontend
 packages/frontend/editor-ui/src/features/ai/            @n8n-io/ai
@@ -280,12 +280,12 @@ packages/frontend/editor-ui/src/app/composables/useAiGatewayTopUp.ts @n8n-io/rel
 packages/frontend/editor-ui/src/app/composables/useFreeAiCredits.ts @n8n-io/relay
 packages/modules/model-catalog/                         @n8n-io/relay
 
-packages/frontend/editor-ui/src/features/settings/communityNodes/ @n8n-io/nodes
-packages/frontend/editor-ui/src/features/credentials/quickConnect/ @n8n-io/nodes required
-packages/frontend/editor-ui/src/features/ndv/runData/schemaPreview.api.ts @n8n-io/nodes
-packages/frontend/editor-ui/src/features/ndv/runData/schemaPreview.store.ts @n8n-io/nodes
-packages/frontend/editor-ui/src/features/agents/channels/ @n8n-io/nodes
-packages/modules/apps/                                  @n8n-io/nodes
+packages/frontend/editor-ui/src/features/settings/communityNodes/ @n8n-io/blocks
+packages/frontend/editor-ui/src/features/credentials/quickConnect/ @n8n-io/blocks required
+packages/frontend/editor-ui/src/features/ndv/runData/schemaPreview.api.ts @n8n-io/blocks
+packages/frontend/editor-ui/src/features/ndv/runData/schemaPreview.store.ts @n8n-io/blocks
+packages/frontend/editor-ui/src/features/agents/channels/ @n8n-io/blocks
+packages/modules/apps/                                  @n8n-io/blocks
 
 # AI
 
@@ -326,38 +326,38 @@ packages/@n8n/nodes-langchain/nodes/vector_store/shared/chatHub.ts @n8n-io/ai-as
 packages/@n8n/nodes-langchain/credentials/ChatHubVectorStorePGVectorApi.credentials.ts @n8n-io/ai-assistant
 packages/@n8n/nodes-langchain/credentials/ChatHubVectorStorePineconeApi.credentials.ts @n8n-io/ai-assistant
 packages/@n8n/nodes-langchain/credentials/ChatHubVectorStoreQdrantApi.credentials.ts @n8n-io/ai-assistant
-packages/@n8n/nodes-langchain/nodes/mcp/                @n8n-io/nodes required
+packages/@n8n/nodes-langchain/nodes/mcp/                @n8n-io/blocks required
 packages/frontend/editor-ui/src/features/shared/commandBar/composables/useChatHubCommands.ts @n8n-io/ai-assistant
 packages/cli/src/modules/breaking-changes/rules/v3/chat-hub-deprecated.rule.ts @n8n-io/ai-assistant
 
-# Nodes
+# Blocks
 
-packages/@n8n/codemirror-lang/                          @n8n-io/nodes
-packages/@n8n/codemirror-lang-html/                     @n8n-io/nodes
-packages/@n8n/codemirror-lang-sql/                      @n8n-io/nodes
-packages/nodes-base/                                    @n8n-io/nodes
-packages/nodes-base/nodes/Code/                         @n8n-io/nodes required
-packages/nodes-base/nodes/ExecuteCommand/               @n8n-io/nodes required
-packages/nodes-base/nodes/Ssh/                          @n8n-io/nodes required
-packages/nodes-base/nodes/HttpRequest/                  @n8n-io/nodes required
-packages/nodes-base/nodes/Webhook/                      @n8n-io/nodes required
-packages/nodes-base/nodes/RespondToWebhook/             @n8n-io/nodes required
-packages/nodes-base/nodes/Form/                         @n8n-io/nodes required
-packages/nodes-base/nodes/Wait/                         @n8n-io/nodes required
-packages/nodes-base/utils/sendAndWait/                  @n8n-io/nodes required
-packages/nodes-base/nodes/Git/                          @n8n-io/nodes required
-packages/@n8n/imap/                                     @n8n-io/nodes
-packages/@n8n/mcp-browser/                              @n8n-io/nodes required
-packages/@n8n/mcp-browser-extension/                    @n8n-io/nodes required
-packages/modules/quick-connect/                         @n8n-io/nodes required
-packages/@n8n/api-types/src/dto/quick-connect/          @n8n-io/nodes required
-packages/@n8n/api-types/src/quick-connect.ts            @n8n-io/nodes required
-packages/cli/src/modules/community-packages/            @n8n-io/nodes
-packages/cli/src/modules/mcp-registry/                  @n8n-io/nodes required
-packages/cli/test/integration/mcp-registry/             @n8n-io/nodes
-packages/cli/src/modules/agents/integrations/           @n8n-io/nodes
-packages/@n8n/api-types/src/schemas/mcp-registry.schema.ts @n8n-io/nodes required
-packages/cli/templates/send-and-wait-no-action-required.handlebars @n8n-io/nodes required
+packages/@n8n/codemirror-lang/                          @n8n-io/blocks
+packages/@n8n/codemirror-lang-html/                     @n8n-io/blocks
+packages/@n8n/codemirror-lang-sql/                      @n8n-io/blocks
+packages/nodes-base/                                    @n8n-io/blocks
+packages/nodes-base/nodes/Code/                         @n8n-io/blocks required
+packages/nodes-base/nodes/ExecuteCommand/               @n8n-io/blocks required
+packages/nodes-base/nodes/Ssh/                          @n8n-io/blocks required
+packages/nodes-base/nodes/HttpRequest/                  @n8n-io/blocks required
+packages/nodes-base/nodes/Webhook/                      @n8n-io/blocks required
+packages/nodes-base/nodes/RespondToWebhook/             @n8n-io/blocks required
+packages/nodes-base/nodes/Form/                         @n8n-io/blocks required
+packages/nodes-base/nodes/Wait/                         @n8n-io/blocks required
+packages/nodes-base/utils/sendAndWait/                  @n8n-io/blocks required
+packages/nodes-base/nodes/Git/                          @n8n-io/blocks required
+packages/@n8n/imap/                                     @n8n-io/blocks
+packages/@n8n/mcp-browser/                              @n8n-io/blocks required
+packages/@n8n/mcp-browser-extension/                    @n8n-io/blocks required
+packages/modules/quick-connect/                         @n8n-io/blocks required
+packages/@n8n/api-types/src/dto/quick-connect/          @n8n-io/blocks required
+packages/@n8n/api-types/src/quick-connect.ts            @n8n-io/blocks required
+packages/cli/src/modules/community-packages/            @n8n-io/blocks
+packages/cli/src/modules/mcp-registry/                  @n8n-io/blocks required
+packages/cli/test/integration/mcp-registry/             @n8n-io/blocks
+packages/cli/src/modules/agents/integrations/           @n8n-io/blocks
+packages/@n8n/api-types/src/schemas/mcp-registry.schema.ts @n8n-io/blocks required
+packages/cli/templates/send-and-wait-no-action-required.handlebars @n8n-io/blocks required
 
 # Relay (AI gateway, credits & model usage)
 packages/@n8n/ai-utilities/src/model-usage/             @n8n-io/relay
@@ -492,7 +492,7 @@ packages/frontend/editor-ui/src/app/composables/usePolicyViolationToast.ts @n8n-
 .github/workflows/                                      @n8n-io/qa-dx required
 .github/workflows/community-pr-close-stale.yml          @n8n-io/community-engineering
 .github/scripts/                                        @n8n-io/qa-dx required
-.github/scripts/link-check/                             @n8n-io/nodes
+.github/scripts/link-check/                             @n8n-io/blocks
 .github/actions/                                        @n8n-io/qa-dx required
 .github/poutine-rules/                                  @n8n-io/qa-dx required
 docker/                                                 @n8n-io/qa-dx

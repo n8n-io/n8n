@@ -3,7 +3,7 @@ import { AIMessage } from '@langchain/core/messages';
 import { PromptTemplate } from '@langchain/core/prompts';
 import type { INode, ISupplyDataFunctions } from 'n8n-workflow';
 import { mock } from 'vitest-mock-extended';
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { N8nOutputFixingParser } from './N8nOutputFixingParser';
 import { N8nStructuredOutputParser } from './N8nStructuredOutputParser';

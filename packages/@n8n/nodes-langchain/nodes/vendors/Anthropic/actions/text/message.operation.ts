@@ -11,7 +11,7 @@ import {
 	requestPath,
 	updateDisplayOptions,
 } from 'n8n-workflow';
-import zodToJsonSchema from 'zod-to-json-schema';
+import { toolSchemaToJsonSchema } from '@utils/schemaParsing';
 
 import { getConnectedTools } from '@utils/helpers';
 
@@ -483,7 +483,7 @@ async function getTools(this: IExecuteFunctions, options: MessageOptions) {
 	const tools: AnthropicTool[] = connectedTools.map((t) => ({
 		type: 'custom',
 		name: t.name,
-		input_schema: zodToJsonSchema(t.schema),
+		input_schema: toolSchemaToJsonSchema(t.schema),
 		description: t.description,
 	}));
 

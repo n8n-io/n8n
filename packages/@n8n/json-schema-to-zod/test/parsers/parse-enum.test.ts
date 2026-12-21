@@ -1,4 +1,4 @@
-import { z } from 'zod/v3';
+import { z } from 'zod';
 
 import { parseEnum } from '../../src/parsers/parse-enum';
 
@@ -9,6 +9,10 @@ describe('parseEnum', () => {
 				enum: [],
 			}),
 		).toMatchZod(z.never());
+	});
+
+	test('should create null with an enum of only nulls', () => {
+		expect(parseEnum({ enum: [null, null] })).toMatchZod(z.null());
 	});
 
 	test('should create literal with single item enum', () => {
@@ -31,6 +35,6 @@ describe('parseEnum', () => {
 			parseEnum({
 				enum: ['someValue', 57],
 			}),
-		).toMatchZod(z.union([z.literal('someValue'), z.literal(57)]));
+		).toMatchZod(z.literal(['someValue', 57]));
 	});
 });

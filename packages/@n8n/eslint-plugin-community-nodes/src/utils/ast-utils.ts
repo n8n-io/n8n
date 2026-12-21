@@ -288,6 +288,42 @@ export function findArrayLiteralProperty(
 	return null;
 }
 
+function isNodePropertiesArrayType(type: TSESTree.TypeNode | undefined): boolean {
+	const isNodeProperties = (element: TSESTree.TypeNode | undefined) =>
+		element?.type === AST_NODE_TYPES.TSTypeReference &&
+		element.typeName.type === AST_NODE_TYPES.Identifier &&
+		element.typeName.name === 'INodeProperties';
+
+	if (type?.type === AST_NODE_TYPES.TSArrayType) {
+		return isNodeProperties(type.elementType);
+	}
+	return (
+		type?.type === AST_NODE_TYPES.TSTypeReference &&
+		type.typeName.type === AST_NODE_TYPES.Identifier &&
+		type.typeName.name === 'Array' &&
+		isNodeProperties(type.typeArguments?.params[0])
+	);
+}
+
+/**
+ * Returns the array literal of a variable typed as `INodeProperties[]`, so
+ * that rules also check node properties defined outside a node class
+ */
+export function findNodePropertiesArray(
+	declarator: TSESTree.VariableDeclarator,
+): TSESTree.ArrayExpression | null {
+	let isTyped = isNodePropertiesArrayType(declarator.id.typeAnnotation?.typeAnnotation);
+	let current: TSESTree.Node | null = declarator.init;
+	while (
+		current?.type === AST_NODE_TYPES.TSAsExpression ||
+		current?.type === AST_NODE_TYPES.TSSatisfiesExpression
+	) {
+		isTyped ||= isNodePropertiesArrayType(current.typeAnnotation);
+		current = current.expression;
+	}
+	return isTyped && current?.type === AST_NODE_TYPES.ArrayExpression ? current : null;
+}
+
 export function hasArrayLiteralValue(
 	node: TSESTree.PropertyDefinition,
 	searchValue: string,

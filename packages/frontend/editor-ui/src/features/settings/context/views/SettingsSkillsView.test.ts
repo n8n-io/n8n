@@ -26,7 +26,10 @@ import { mock } from 'vitest-mock-extended';
 import { nextTick, reactive, ref } from 'vue';
 
 import { clickDropdownItem, getDropdownItems } from '@/__tests__/utils';
-import { RECOMMENDED_SKILLS_EXPERIMENT } from '@/app/constants/experiments';
+import {
+	RECOMMENDED_SKILLS_EXPERIMENT,
+	SKILLS_DISCOVER_EXPERIMENT,
+} from '@/app/constants/experiments';
 import { useUIStore } from '@/app/stores/ui.store';
 import type { AgentSkillModalData } from '@/features/agents/components/AgentSkillModal.vue';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
@@ -117,10 +120,12 @@ function detail(overrides: Partial<SkillDetail> = {}): SkillDetail {
 	};
 }
 
-function assignVariant(variant: string | undefined) {
-	mockedStore(usePostHog).getVariant.mockImplementation((flag) =>
-		String(flag) === RECOMMENDED_SKILLS_EXPERIMENT.name ? variant : undefined,
-	);
+function assignVariant(variant: string | undefined, discover?: string) {
+	mockedStore(usePostHog).getVariant.mockImplementation((flag) => {
+		if (flag === RECOMMENDED_SKILLS_EXPERIMENT.name) return variant;
+		if (flag === SKILLS_DISCOVER_EXPERIMENT.name) return discover;
+		return undefined;
+	});
 }
 
 const renderView = createComponentRenderer(SettingsSkillsView);
@@ -1239,7 +1244,7 @@ describe('SettingsSkillsView', () => {
 		});
 
 		it('creates the skill in the chosen scope', async () => {
-			assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+			assignVariant('variant');
 			skillsStore.createSkill.mockResolvedValue(detail({ id: 's-new' }));
 			// The reloaded list holds the new skill.
 			skillsStore.fetchSkills.mockImplementation(async () => {
@@ -1427,11 +1432,12 @@ describe('SettingsSkillsView', () => {
 			{ variant: undefined, recommendations: false, discovery: false },
 			{ variant: 'control', recommendations: false, discovery: false },
 			{ variant: 'variant', recommendations: true, discovery: false },
-			{ variant: RECOMMENDED_SKILLS_EXPERIMENT.discovery, recommendations: true, discovery: true },
+			{ variant: undefined, recommendations: false, discovery: true },
+			{ variant: 'variant', recommendations: true, discovery: true },
 		])(
-			'shows the assigned skills experience with Skill Sync enabled ($variant)',
+			'shows the assigned skills experience with Skill Sync enabled (%o)',
 			async ({ variant, recommendations, discovery }) => {
-				assignVariant(variant);
+				assignVariant(variant, discovery ? 'variant' : undefined);
 				mockedStore(useSettingsStore).moduleSettings.skills = {
 					skillSyncEnabled: true,
 					skillSyncManagedByEnv: false,
@@ -2312,7 +2318,7 @@ describe('SettingsSkillsView', () => {
 		}
 
 		it('opens the detail page before the GitHub import dialog', async () => {
-			assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+			assignVariant(undefined, 'variant');
 			enableSkillSync();
 			mockedStore(useProjectsStore).myProjects = [];
 			routeQuery.skillsFrom = 'assistant_menu';
@@ -2370,7 +2376,7 @@ describe('SettingsSkillsView', () => {
 		])(
 			'requires read and create in the same destination for deep links (%o)',
 			async ({ read, create }) => {
-				assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+				assignVariant(undefined, 'variant');
 				enableSkillSync();
 				mockedStore(useProjectsStore).personalProject = null;
 				mockedStore(useProjectsStore).myProjects = [
@@ -2387,7 +2393,7 @@ describe('SettingsSkillsView', () => {
 		);
 
 		it('opens Discover from the agent picker link on an instance with skills', async () => {
-			assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+			assignVariant(undefined, 'variant');
 			enableSkillSync();
 			skillsStore.count = 1;
 			routeQuery.view = 'discover';
@@ -2398,6 +2404,16 @@ describe('SettingsSkillsView', () => {
 				'true',
 			);
 			expect(routeQuery).toEqual({ view: 'discover' });
+			await waitFor(() =>
+				expect(trackMock).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.CONTEXT.USER_VIEWED_SKILLS,
+					expect.objectContaining({
+						view: 'discover',
+						navigation_source: 'agent_picker_discover',
+						'$feature/178_skills_discover': 'variant',
+					}),
+				),
+			);
 			expect(skillsStore.fetchAgents).not.toHaveBeenCalled();
 			expect(skillsStore.fetchCreators).not.toHaveBeenCalled();
 			routeQuery.view = 'installed';
@@ -2450,7 +2466,7 @@ describe('SettingsSkillsView', () => {
 		);
 
 		it('hides Discover when Skill Sync is disabled', async () => {
-			assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+			assignVariant('variant', 'variant');
 			const view = renderWithDialogStub();
 			await view.findByTestId('skills-recommended-empty-state');
 			expect(view.queryByRole('tab', { name: 'Discover' })).not.toBeInTheDocument();
@@ -2691,7 +2707,7 @@ describe('SettingsSkillsView', () => {
 
 			it('retries saved scopes and offers only destinations where the skill can still be added', async () => {
 				enableSkillSync();
-				assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+				assignVariant(undefined, 'variant');
 				setPermissions({
 					instance: true,
 					projects: [
@@ -2737,7 +2753,7 @@ describe('SettingsSkillsView', () => {
 				'omits Add when the installation in %s covers all eligible destinations',
 				async (projectId) => {
 					enableSkillSync();
-					assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+					assignVariant(undefined, 'variant');
 					routeQuery.catalogSkill = SKILL_CATALOG[0].id;
 					const installed = {
 						...source,
@@ -2754,7 +2770,7 @@ describe('SettingsSkillsView', () => {
 
 			it('opens the connected repository review for a skill from Discover', async () => {
 				enableSkillSync();
-				assignVariant(RECOMMENDED_SKILLS_EXPERIMENT.discovery);
+				assignVariant(undefined, 'variant');
 				const entry = SKILL_CATALOG[0];
 				routeQuery.catalogSkill = entry.id;
 				const existing = { ...source, label: entry.repository };

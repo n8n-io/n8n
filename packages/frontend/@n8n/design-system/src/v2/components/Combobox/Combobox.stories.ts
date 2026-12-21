@@ -1099,6 +1099,7 @@ export const WithHeaderAndFooterActions = {
 				{
 					label: 'Create new fruit',
 					value: CREATE_FRUIT_VALUE,
+					alwaysVisible: true,
 					icon: { type: 'icon' as const, value: 'plus' },
 					onSelect: (event: Event) => {
 						event.preventDefault();

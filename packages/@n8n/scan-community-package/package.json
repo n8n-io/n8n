@@ -33,6 +33,7 @@
     "@types/node": "catalog:",
     "@types/semver": "catalog:",
     "@types/tmp": "0.2.6",
+    "@typescript/native": "catalog:typescript-tooling",
     "vitest": "catalog:"
   }
 }

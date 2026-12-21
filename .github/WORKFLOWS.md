@@ -82,6 +82,8 @@ Complete reference for n8n's `.github/` folder.
 
 ## Quick Reference
 
+On same-repository PR edits and label changes, `Unused Dependencies` checks the last ten PR Quality runs for the same head. `find-knip-result.mjs` reuses a successful Knip step only for the same PR, tested merge commit, workflow revision, and runner image. A miss or lookup failure runs Knip. Fork PRs, manual re-runs, and merge groups run Knip directly. Other PR policy checks evaluate each event as before.
+
 The PR format job runs `pnpm check:dependencies` on every PR and merge group.
 This check rejects the exact package `inflight` in all checked-in pnpm lockfiles.
 It includes development and optional dependencies. It allows `promise-inflight`.

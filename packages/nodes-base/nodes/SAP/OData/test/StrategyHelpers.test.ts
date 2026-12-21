@@ -256,13 +256,23 @@ describe('parseEntityUrl (By URL modes)', () => {
 		[`${base}/Customers('A(1)')`, 'Customers', "'A(1)'"],
 		[`${base}/Customers('O''Brien')`, 'Customers', "'O''Brien'"],
 		[`${base}/Items(OrderID=10248,ProductID=11)`, 'Items', 'OrderID=10248,ProductID=11'],
-		[`${base}/Customers('A')/Orders`, 'Orders', undefined],
 	])('parses %s', (url, entitySet, entityKey) => {
-		expect(parseEntityUrl(url, node)).toEqual({
-			entitySet,
-			entityKey,
-			origin: 'https://sap.example.com',
-		});
+		const parts = parseEntityUrl(url, node);
+		expect(parts.entitySet).toBe(entitySet);
+		expect(parts.entityKey).toBe(entityKey);
+		expect(parts.origin).toBe('https://sap.example.com');
+	});
+
+	it.each([
+		[`${base}/Customers`, '/sap/opu/odata/sap/API_BUSINESS_PARTNER', []],
+		[`${base}/Customers/?sap-client=100`, '/sap/opu/odata/sap/API_BUSINESS_PARTNER', ['100']],
+		[
+			`${base}/Customers?SAP-Client=100&sap-client=200`,
+			'/sap/opu/odata/sap/API_BUSINESS_PARTNER',
+			['100', '200'],
+		],
+	])('reads service path and SAP clients of %s', (url, servicePath, sapClients) => {
+		expect(parseEntityUrl(url, node)).toMatchObject({ servicePath, sapClients });
 	});
 
 	it.each([
@@ -272,6 +282,7 @@ describe('parseEntityUrl (By URL modes)', () => {
 		[`${base}/Customers('ZZ%E0')`, /invalid percent-encoding/],
 		[`${base}/Customers(`, /incomplete key/],
 		[`${base}/Customers()`, /incomplete key/],
+		[`${base}/Customers('A')/Orders`, /navigation path/],
 	])('rejects %s', (url, message) => {
 		expect(() => parseEntityUrl(url, node)).toThrow(message);
 	});

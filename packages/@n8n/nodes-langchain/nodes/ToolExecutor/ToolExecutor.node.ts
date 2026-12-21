@@ -20,9 +20,10 @@ import type {
 } from 'n8n-workflow';
 import { NodeConnectionTypes, NodeOperationError } from 'n8n-workflow';
 
+import { zodKind } from '@utils/schemaParsing';
+
 import { executeTool } from './utils/executeTool';
 import { convertValueBySchema } from './utils/convertToSchema';
-import { ZodObject } from 'zod/v3';
 
 export class ToolExecutor implements INodeType {
 	description: INodeTypeDescription = {
@@ -137,8 +138,7 @@ export class ToolExecutor implements INodeType {
 
 								// handle code tool which uses a string input, but it should be converted to an object
 								const requiresObjectInput =
-									toolkitTool.metadata.originalSchema &&
-									toolkitTool.metadata.originalSchema instanceof ZodObject;
+									zodKind(toolkitTool.metadata.originalSchema) === 'object';
 								if (typeof toolInput.toolParameters === 'string' && requiresObjectInput) {
 									toolInput.toolParameters = convertValueBySchema(
 										toolInput.toolParameters,

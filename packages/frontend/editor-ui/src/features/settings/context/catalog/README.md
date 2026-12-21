@@ -7,15 +7,25 @@ reviewed commit on GitHub's raw file host. These reads do not use the GitHub RES
 Adding a skill reads the current source and runs the content checks in the
 existing GitHub import flow. Catalog changes ship with n8n releases.
 
-The `143_recommended_skills` flag has three treatments:
+## Rollout
 
-- `control` shows the default Skills page.
-- `variant` adds the three recommended skills.
-- `recommended_skills_and_discovery` adds Discover alongside those recommendations.
+Two independent PostHog flags control Skills:
 
-Discover and its installed-skill metadata also require Skill Sync. Both treatments
-with recommendations report their assigned variant on skill views and adds.
-Users see Discover when they can read and create skills in the same project or globally.
+- `143_recommended_skills` shows the three recommendations for `variant`.
+  It does not grant catalog access.
+- `178_skills_discover` enables Discover only for `variant`. The tab, detail links,
+  picker link, catalog files, and installed-skill metadata also require Skill Sync.
+  Users must be able to read and create skills in the same project or globally.
+
+Missing flags and `control` leave the corresponding feature off. Discover views
+and adds report `178_skills_discover`. Recommendation events keep the assigned
+`143_recommended_skills` treatment.
+
+`178_skills_discover` is a user flag in Staging and Production. It is active, with
+a **0%** release condition and all of that release on `variant`. Raise the release
+condition to roll out Discover.
+
+## Installed skills
 
 The “Added to” label shows each visible scope where the skill was saved. Users can
 add the skill to another writable scope. A Global install covers every project.

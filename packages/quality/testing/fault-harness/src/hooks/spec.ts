@@ -29,7 +29,7 @@ const installOptions = {
 export const hookSpecSchema = methodRef
 	.extend({
 		point,
-		kind: z.enum(['pause', 'observe']).optional(),
+		kind: z.enum(['pause', 'observe', 'fault', 'drop']).optional(),
 		arm: z.enum(['file', 'always']).optional(),
 		once: z.boolean().optional(),
 		scope: methodRef.optional(),
@@ -50,9 +50,15 @@ export const hookSpecSchema = methodRef
 			.optional(),
 		detail: z.record(z.string(), z.string()).optional(),
 		phase: z.enum(['before', 'after']).optional(),
+		returns: z.unknown().optional(),
+		preserve: z.array(z.string()).optional(),
 		...installOptions,
 	})
-	.strict();
+	.strict()
+	.refine((spec) => spec.kind !== 'drop' || spec.phase !== 'after', {
+		message: 'a drop hook runs before the call',
+		path: ['phase'],
+	});
 
 const survivesJson = (values: unknown) => {
 	try {

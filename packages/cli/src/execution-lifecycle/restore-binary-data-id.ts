@@ -12,6 +12,8 @@ import type {
 
 import { DatabaseManager } from '@/binary-data/database.manager';
 
+import { retryWhileDatabaseUnreachable } from './shared/shared-hook-functions';
+
 /**
  * Whenever the execution ID is not available to the binary data service at the
  * time of writing a binary data file, its name is missing the execution ID.
@@ -115,12 +117,20 @@ function collectDatabaseFileIds(run: IRun): string[] {
 	return [...new Set(fileIds)];
 }
 
-export async function assignDatabaseFilesToExecution(run: IRun, executionId: string) {
+export async function assignDatabaseFilesToExecution(
+	run: IRun,
+	executionId: string,
+	retryDeadline?: number,
+) {
 	try {
 		const fileIds = collectDatabaseFileIds(run);
 
 		if (fileIds.length > 0) {
-			await Container.get(DatabaseManager).assignToExecution(fileIds, executionId);
+			await retryWhileDatabaseUnreachable(
+				executionId,
+				async () => await Container.get(DatabaseManager).assignToExecution(fileIds, executionId),
+				retryDeadline,
+			);
 		}
 	} catch (error) {
 		Container.get(Logger).error('Failed to assign binary data files to the execution', {

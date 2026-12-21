@@ -55,6 +55,7 @@ describe('AgentExecutionThreadRepository test chat marker', () => {
 		await expect(repository.findTestChatState(thread.id)).resolves.toEqual({
 			testChat: false,
 			simulator: null,
+			hadWorld: false,
 		});
 	});
 
@@ -70,6 +71,7 @@ describe('AgentExecutionThreadRepository test chat marker', () => {
 		await expect(repository.findTestChatState(thread.id)).resolves.toEqual({
 			testChat: true,
 			simulator: gym,
+			hadWorld: false,
 		});
 	});
 
@@ -85,6 +87,20 @@ describe('AgentExecutionThreadRepository test chat marker', () => {
 		await expect(repository.findTestChatState(thread.id)).resolves.toEqual({
 			testChat: true,
 			simulator: { simulator: 'gym' },
+			hadWorld: false,
+		});
+	});
+
+	it('marks that the chat had a world, and a later mark without a world keeps it', async () => {
+		const thread = await createThread();
+
+		await repository.markTestChat(thread.id, llmMock, true);
+		await repository.markTestChat(thread.id, llmMock);
+
+		await expect(repository.findTestChatState(thread.id)).resolves.toEqual({
+			testChat: true,
+			simulator: llmMock,
+			hadWorld: true,
 		});
 	});
 
@@ -97,6 +113,7 @@ describe('AgentExecutionThreadRepository test chat marker', () => {
 		await expect(repository.findTestChatState(other.id)).resolves.toEqual({
 			testChat: false,
 			simulator: null,
+			hadWorld: false,
 		});
 	});
 
