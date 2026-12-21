@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -14,6 +15,14 @@ describe('RepositoryCompositionRule', () => {
 		fs.mkdirSync(path.dirname(fullPath), { recursive: true });
 		fs.writeFileSync(fullPath, content);
 		return rel;
+	}
+
+	function saveBase() {
+		const git = (...args: string[]) =>
+			execFileSync('git', args, { cwd: rootDir, encoding: 'utf8' }).trim();
+		git('init', '-q');
+		git('add', '.');
+		return git('write-tree');
 	}
 
 	beforeEach(() => {
@@ -70,6 +79,51 @@ await new Promise((done) => setTimeout(done, 0));`,
 			expect(violations.map((v) => v.line)).toEqual([2, 3]);
 		},
 	);
+
+	it('ignores fixed delays in modified integration tests', async () => {
+		const changedFiles = [
+			'packages/cli/src/foo.integration.test.ts',
+			'packages/cli/test/integration/foo.test.ts',
+			'packages/core/src/foo.integration.spec.ts',
+			'packages/core/src/__tests__/integration.test.ts',
+			'packages/@n8n/ai-utilities/integration-tests/foo.test.ts',
+		];
+		for (const file of changedFiles) write(file, '');
+		const baseRef = saveBase();
+		for (const file of changedFiles) write(file, 'await new Promise(r => setTimeout(r, 50));');
+
+		expect(await rule.analyze({ rootDir, changedFiles, baseRef })).toEqual([]);
+	});
+
+	it('reports only new fixed delays in a modified unit test', async () => {
+		const file = write(
+			'packages/cli/src/example.test.ts',
+			`import { setTimeout as pause } from 'node:timers/promises';
+await pause(100);
+await pause(
+	0,
+);
+`,
+		);
+		const baseRef = saveBase();
+		write(
+			file,
+			`import { setTimeout as pause } from 'node:timers/promises';
+await pause(100);
+await pause(
+	50,
+);
+await new Promise((done) => setTimeout(done, 10));
+await pause(0);
+await pause(timeout);
+const ctx = {} as never;
+`,
+		);
+
+		const violations = await rule.analyze({ rootDir, changedFiles: [file], baseRef });
+
+		expect(violations.map((v) => v.line)).toEqual([3, 6]);
+	});
 
 	it('rejects named/namespace withTransaction, QueryFailedError string-matching, and inline sleep Promises', async () => {
 		const added = write(
