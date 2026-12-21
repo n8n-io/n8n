@@ -160,6 +160,8 @@ it('updates expiry through N8nSelect2', async () => {
 	const wrapper = render();
 	const trigger = wrapper.get('[data-testid="agent-hitl-expiry"]');
 	expect(trigger.text()).toBe('Never expires');
+	// A fixed-width control keeps the value from truncating.
+	expect(wrapper.get('.expiryControl').element.contains(trigger.element)).toBe(true);
 	await trigger.trigger('keydown', { key: 'Enter' });
 	await flushPromises();
 

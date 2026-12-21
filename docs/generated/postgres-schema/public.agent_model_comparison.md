@@ -13,9 +13,12 @@
 | id | uuid |  | false | [public.agent_model_comparison_recording](public.agent_model_comparison_recording.md) [public.agent_model_comparison_run](public.agent_model_comparison_run.md) |  | UUIDv7, made by the application |
 | models | json |  | false |  |  | The candidate models: a list of model and credential |
 | repeats | integer |  | false |  |  |  |
+| replayedAt | timestamp(3) with time zone |  | true |  |  | When a user last replayed the comparison. NULL when never |
 | skipped | json |  | true |  |  | The gold cases left out, with the reason. NULL when none |
+| spendCapUsd | double precision |  | true |  |  | The cap of a scheduled check. NULL for a manual one |
 | startedAt | timestamp(3) with time zone |  | true |  |  |  |
 | status | varchar(16) |  | false |  |  | queued, running, completed, failed or cancelled |
+| trigger | varchar(16) | 'manual'::character varying | false |  |  | manual, or schedule for a scheduled quality check |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 
 ## Constraints
@@ -33,6 +36,7 @@
 | agent_model_comparison_models_not_null | n | NOT NULL models |
 | agent_model_comparison_repeats_not_null | n | NOT NULL repeats |
 | agent_model_comparison_status_not_null | n | NOT NULL status |
+| agent_model_comparison_trigger_not_null | n | NOT NULL trigger |
 | agent_model_comparison_updatedAt_not_null | n | NOT NULL "updatedAt" |
 
 ## Indexes
@@ -62,9 +66,12 @@ erDiagram
   uuid id
   json models
   integer repeats
+  timestamp_3__with_time_zone replayedAt
   json skipped
+  double_precision spendCapUsd
   timestamp_3__with_time_zone startedAt
   varchar_16_ status
+  varchar_16_ trigger
   timestamp_3__with_time_zone updatedAt
 }
 "public.agents" {

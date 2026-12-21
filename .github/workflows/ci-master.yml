@@ -48,7 +48,6 @@ jobs:
     with:
       ref: ${{ github.sha }}
       collectCoverage: true
-      warmPrCache: true
     secrets: inherit
 
   lint:

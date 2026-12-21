@@ -25,7 +25,6 @@ import { TestWebhookRegistrationsService } from '@/webhooks/test-webhook-registr
 setupTestServer({
 	modules: ['oauth-server', 'mcp'],
 	endpointGroups: ['mcp'],
-	setupTimeout: 30_000,
 });
 
 let owner: User;

@@ -19,7 +19,6 @@ import { useActiveToolLabel } from '../composables/useRunActivity';
 import { HIDDEN_TOOLS, isStreamingTimelineEntry } from '../agentTimeline.utils';
 import { useToolLabel } from '../toolLabels';
 import { AiActivityTrace, type AiActivityItem } from '../../shared/components/AiActivityTrace';
-import { firstSentence } from '../../shared/thinking.utils';
 import ButtonLike from './ButtonLike.vue';
 import InstanceAiMarkdown from './InstanceAiMarkdown.vue';
 
@@ -104,7 +103,6 @@ function toTraceItem(
 			id: `reasoning-${idx}`,
 			segments: [entry],
 			active: isStreamingTimelineEntry(props.agentNode, entry),
-			settledLabel: firstSentence(entry.content) || undefined,
 			testId: 'instance-ai-subagent-thinking',
 		};
 	}

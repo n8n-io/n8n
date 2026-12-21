@@ -4,6 +4,10 @@
  * examples (the gold cases). The composable starts, watches and removes these comparisons.
  *
  * Each row keeps its own scope, because each row has its own run tile and its own polling.
+ *
+ * A scheduled check is one comparison with all the tried models. While it runs, the Quality tab shows
+ * it as the check, and the rows keep the results of before. The list is read again every 30 seconds,
+ * so a check that starts while the tab is open shows up.
  */
 import type { ModelComparisonReport } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
@@ -23,6 +27,7 @@ import { useAgentComparisonsStore } from '@/features/agents/agentComparisons.sto
 import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
 import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
 import { useAgentModelCredentials } from '@/features/agents/composables/useAgentModelCredentials';
+import { useAgentsModelComparisonFlag } from '@/features/agents/composables/useAgentsModelComparisonFlag';
 import { useComparisonPolling } from '@/features/agents/composables/useComparisonPolling';
 import { useComparisonRunTiles } from '@/features/agents/composables/useComparisonRunTiles';
 import { useModelCatalog } from '@/features/agents/composables/useModelCatalog';
@@ -55,6 +60,8 @@ export interface TriedModel {
 	tile: RowTile;
 	/** The comparison is over and its examples ran. */
 	hasResult: boolean;
+	/** A scheduled check backs the rows of all its models, so one row cannot remove it. */
+	removable: boolean;
 }
 
 interface Entry {
@@ -62,7 +69,12 @@ interface Entry {
 	modelKey: string;
 	scope: EffectScope;
 	tile: () => RowTile;
+	/** The report is polled. The poll ends when the report is over. */
+	polling: () => boolean;
 }
+
+/** How often the list of comparisons is read again, so a check that starts shows up. */
+export const LIST_POLL_INTERVAL_MS = 30_000;
 
 const isOver = (status: string | undefined) =>
 	status === 'completed' || status === 'failed' || status === 'cancelled';
@@ -79,6 +91,7 @@ export function useQualityModels(options: {
 	const comparisonsStore = useAgentComparisonsStore();
 	const goldCasesStore = useAgentGoldCasesStore();
 	const sessionsStore = useAgentSessionsStore();
+	const comparisonFlag = useAgentsModelComparisonFlag();
 
 	const { getModelsForPicker, ensureLoaded, isLoading: catalogLoading } = useModelCatalog();
 	const { credentialsByProvider, selectCredential } = useAgentModelCredentials(
@@ -99,7 +112,36 @@ export function useQualityModels(options: {
 		entry.scope.stop();
 	}
 
-	function createEntry(modelKey: string, comparisonId: string): Entry {
+	/** The loads in flight. The rows of one scheduled check share its comparison, so they share one load. */
+	const loading = new Map<string, Promise<ModelComparisonReport>>();
+
+	/**
+	 * Loads a report once. A report that is over does not change, so it is not loaded again, unless the
+	 * list is newer than it (a replay).
+	 */
+	async function loadReport(
+		projectId: string,
+		agentId: string,
+		comparisonId: string,
+	): Promise<{ status: string }> {
+		const known = comparisonsStore.reports[comparisonId];
+		const summary = comparisonsStore.summaries.find(({ id }) => id === comparisonId);
+		// The list is newer: the comparison runs again, or it ended in another state than the report says.
+		const listIsNewer =
+			summary !== undefined && (!isOver(summary.status) || summary.status !== known?.status);
+		if (known && isOver(known.status) && !listIsNewer) return known;
+		let pending = loading.get(comparisonId);
+		if (!pending) {
+			pending = comparisonsStore
+				.load(projectId, agentId, comparisonId)
+				.finally(() => loading.delete(comparisonId));
+			loading.set(comparisonId, pending);
+		}
+		return await pending;
+	}
+
+	/** The run tile of one comparison, for the lines of `modelKeys`, polled until it is over. */
+	function createEntry(modelKey: string, comparisonId: string, modelKeys = [modelKey]): Entry {
 		const projectId = options.projectId();
 		const agentId = options.agentId();
 		const scope = effectScope(true);
@@ -108,26 +150,46 @@ export function useQualityModels(options: {
 			const { tiles } = useComparisonRunTiles(
 				report,
 				async (sessionId) => await sessionsStore.getThreadDetail(projectId, agentId, sessionId),
-				ref([modelKey]),
+				ref(modelKeys),
 			);
 			// The first fetch loads the report. The polling goes on until the comparison is over.
-			useComparisonPolling(
-				async () => await comparisonsStore.load(projectId, agentId, comparisonId),
-			).start();
-			return computed(() => rowTile(tiles.value));
+			const poll = useComparisonPolling(
+				async () => await loadReport(projectId, agentId, comparisonId),
+			);
+			poll.start();
+			return { tile: computed(() => rowTile(tiles.value)), polling: poll.polling };
 		});
 		if (!tile) throw new Error('The scope of a model row did not start.');
-		return { comparisonId, modelKey, scope, tile: () => tile.value };
+		return {
+			comparisonId,
+			modelKey,
+			scope,
+			tile: () => tile.tile.value,
+			polling: () => tile.polling.value,
+		};
+	}
+
+	/**
+	 * A row whose poll ended while its comparison runs again, or whose report is older than the list.
+	 * A replay of a finished check does that: the row polls again to take the replay and its end.
+	 */
+	function isStaleEntry(entry: Entry, summary: { id: string; status: string }): boolean {
+		if (entry.polling()) return false;
+		const report = comparisonsStore.reports[summary.id];
+		return !isOver(summary.status) || report?.status !== summary.status;
 	}
 
 	/** Makes the rows of the comparisons of the agent, and drops the rows that no comparison backs. */
-	async function refresh() {
+	/** A silent refresh (the background poll) shows no toast: a failure would show one on each tick. */
+	async function refresh({ silent = false }: { silent?: boolean } = {}) {
 		const token = ++refreshToken;
 		const isStale = () => disposed || token !== refreshToken;
 		try {
 			await comparisonsStore.list(options.projectId(), options.agentId());
 		} catch (error) {
-			if (!isStale()) toast.showError(error, i18n.baseText('agentQuality.models.loadError'));
+			if (!silent && !isStale()) {
+				toast.showError(error, i18n.baseText('agentQuality.models.loadError'));
+			}
 			return;
 		} finally {
 			if (!isStale()) loaded.value = true;
@@ -135,10 +197,9 @@ export function useQualityModels(options: {
 		if (isStale()) return;
 		const wanted = pickTriedComparisons(comparisonsStore.summaries, options.currentModelKey());
 		const next = new Map<string, Entry>();
-		for (const summary of wanted) {
-			const modelKey = summary.modelKeys[0];
+		for (const { summary, modelKey } of wanted) {
 			const existing = entries.value.get(modelKey);
-			if (existing?.comparisonId === summary.id) {
+			if (existing?.comparisonId === summary.id && !isStaleEntry(existing, summary)) {
 				next.set(modelKey, existing);
 				continue;
 			}
@@ -149,6 +210,53 @@ export function useQualityModels(options: {
 			if (!next.has(modelKey)) disposeEntry(entry);
 		}
 		entries.value = next;
+		refreshCheck();
+	}
+
+	// ---- scheduled checks ----
+
+	const check = shallowRef<Entry | null>(null);
+
+	/**
+	 * The newest comparison, when it is a scheduled check that has not ended. A replay of a scheduled
+	 * check is a request of the user, not a new check: its rows stay.
+	 */
+	const runningCheck = computed(() => {
+		const [newest] = [...comparisonsStore.summaries].sort((a, b) =>
+			b.createdAt.localeCompare(a.createdAt),
+		);
+		return newest?.trigger === 'schedule' && !newest.replaying && !isOver(newest.status)
+			? newest
+			: undefined;
+	});
+
+	const isChecking = computed(() => runningCheck.value !== undefined);
+
+	function refreshCheck() {
+		const running = runningCheck.value;
+		if (check.value?.comparisonId === running?.id) return;
+		if (check.value) disposeEntry(check.value);
+		check.value = running
+			? createEntry(running.modelKeys[0] ?? '', running.id, running.modelKeys)
+			: null;
+	}
+
+	const checkRun = computed<RowTile | undefined>(() => check.value?.tile());
+
+	// The check polls its report. When the report says it is over, the rows take its results now, not
+	// at the next read of the list.
+	watch(
+		() => (check.value ? comparisonsStore.reports[check.value.comparisonId]?.status : undefined),
+		(status) => {
+			if (isOver(status)) void refresh({ silent: true });
+		},
+	);
+
+	let listPoll: ReturnType<typeof setInterval> | undefined;
+	function startListPoll() {
+		listPoll ??= setInterval(() => {
+			void refresh({ silent: true });
+		}, LIST_POLL_INTERVAL_MS);
 	}
 
 	/** The rows in the order that the builder added them: the oldest first. */
@@ -169,6 +277,7 @@ export function useQualityModels(options: {
 				baselineNumbers: baseline ? numbersOf(baseline) : null,
 				tile: entry.tile(),
 				hasResult: status === 'completed' && numbers !== null,
+				removable: !isScheduled(entry.comparisonId),
 			};
 		}),
 	);
@@ -218,9 +327,13 @@ export function useQualityModels(options: {
 		await tryModel(key);
 	}
 
+	function isScheduled(comparisonId: string) {
+		return comparisonsStore.summaries.find(({ id }) => id === comparisonId)?.trigger === 'schedule';
+	}
+
 	async function remove(modelKey: string) {
 		const entry = entries.value.get(modelKey);
-		if (!entry) return;
+		if (!entry || isScheduled(entry.comparisonId)) return;
 		const report = comparisonsStore.reports[entry.comparisonId];
 		try {
 			if (!isOver(report?.status)) {
@@ -244,6 +357,8 @@ export function useQualityModels(options: {
 				toast.showError(error, i18n.baseText('agentSessions.goldCase.loadError.title'));
 			}
 			await refresh();
+			// The tab can close while the loads above run. A poll started then would never stop.
+			if (comparisonFlag.value && !disposed) startListPoll();
 		},
 		{ immediate: true },
 	);
@@ -258,6 +373,10 @@ export function useQualityModels(options: {
 		disposed = true;
 		for (const entry of entries.value.values()) disposeEntry(entry);
 		entries.value = new Map();
+		if (check.value) disposeEntry(check.value);
+		check.value = null;
+		clearInterval(listPoll);
+		listPoll = undefined;
 	});
 
 	return {
@@ -274,5 +393,7 @@ export function useQualityModels(options: {
 		tryModel,
 		retry: tryModel,
 		remove,
+		isChecking,
+		checkRun,
 	};
 }

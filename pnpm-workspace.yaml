@@ -354,6 +354,7 @@ catalog:
   '@sigstore/verify': 4.1.4
   bcryptjs: 2.4.3
   '@types/bcryptjs': ^2.4.2
+  eslint-plugin-testing-library: ^7.16.3
 
 catalogMode: strict
 
