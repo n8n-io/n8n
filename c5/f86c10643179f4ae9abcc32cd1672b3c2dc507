@@ -1,0 +1,72 @@
+.github/WORKFLOWS.md
+  h_8a472ace01776f 228,1003,1100-1101,1105,1460
+.github/scripts/branch-replay.mjs
+  h_8a472ace01776f 11-12
+.github/scripts/determine-version-info.mjs
+  h_8a472ace01776f 13,151
+.github/scripts/docker/docker-tags.mjs
+  h_8a472ace01776f 12,82-90,94
+.github/scripts/sync-bundle-branch.mjs
+  h_8a472ace01776f 26
+.github/scripts/workflow-validation.test.mjs
+  h_8a472ace01776f 482,603-607
+.github/workflows/ci-pr-quality.yml
+  h_8a472ace01776f 246-247
+.github/workflows/clean-stale-branches.yml
+  h_8a472ace01776f 47
+.github/workflows/docker-build-push.yml
+  h_8a472ace01776f 387,389,391,393,395,398
+.github/workflows/test-release-smoke.yml
+  h_8a472ace01776f 610
+.github/workflows/util-check-static-analysis.yml
+  h_8a472ace01776f 24-25
+packages/@n8n/telemetry/src/events/agents.ts
+  h_8a472ace01776f 2167
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 167-193,974-994,999-1008,1012,1212-1226
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 9,697-698,718-722
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/Combobox.stories.ts
+  h_8a472ace01776f 800-807
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/Combobox.test.ts
+  h_8a472ace01776f 1252-1315
+packages/frontend/@n8n/design-system/src/v2/components/Combobox/Combobox.vue
+  h_8a472ace01776f 379-397,399-405,516
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_8a472ace01776f 6414,6447-6450
+packages/modules/promotions/frontend/src/views/PromotionEnvironmentView.test.ts
+  h_8a472ace01776f 443,483,522,639
+packages/packaging/README.md
+  h_8a472ace01776f 80-83
+packages/packaging/recipes/code-runtime/index.mjs
+  h_8a472ace01776f 1-3,5,29,39-42,45-49
+packages/packaging/recipes/code-runtime/recipe.test.mjs
+  h_8a472ace01776f 2-3,11-33,48-49,52,54,70,74-112
+packages/quality/policy/code-health/src/rules/agents-instance-ai-boundary.rule.ts
+  h_8a472ace01776f 3,11-12,15-16,68-69,71-88,93,96,98,100,111
+packages/quality/policy/code-health/src/rules/experimental-isolation.rule.ts
+  h_8a472ace01776f 8,29
+packages/quality/policy/code-health/src/rules/knowledge-module-boundary.rule.ts
+  h_8a472ace01776f 3-4,11-12,15-16,43-44,47-48,52,56,59-60,79-81,84-88,92-103,107-145,147-148,150
+packages/quality/policy/code-health/src/rules/no-bulk-ast-load.test.ts
+  h_8a472ace01776f 1-24
+packages/quality/policy/code-health/src/rules/skills-module-boundary.rule.ts
+  h_8a472ace01776f 3,11-12,15-16,55-56,58,60-61,65,67-71,73,77-78,86-90
+packages/quality/policy/code-health/src/rules/typeorm-persistence-boundary.rule.ts
+  h_8a472ace01776f 3-5,72-77,80-100,111-112,116-126,129-133,136-141,180-183,190-196,204,206-207,209-210,215,226-239,242-260,266-272,274-276
+packages/quality/policy/code-health/src/utils/cli-imports.test.ts
+  h_8a472ace01776f 7-15,97,111-112,114,117-148
+packages/quality/policy/code-health/src/utils/cli-imports.ts
+  h_8a472ace01776f 1-3,15-16,18-58,99-119,121-122,124-129,131-133,135,137-150,152-174,176-185,189-193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c5f86c10643179f4ae9abcc32cd1672b3c2dc507",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
