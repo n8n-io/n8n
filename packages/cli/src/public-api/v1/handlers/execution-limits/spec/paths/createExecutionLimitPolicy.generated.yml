@@ -5,7 +5,7 @@ summary: 'Preview: Create an execution limit policy'
 description: |-
   **Preview** — breaking changes may still occur without major version bump.
 
-  Creates a named policy with no projects. The maximum cannot be above the instance limit when the policy period fits in the instance period. The name must not be used by another policy.
+  Creates a named policy with no projects and no scopes, so `projectCount` is 0 and `scopes` is empty. The maximum cannot be above the instance limit when the policy period fits in the instance period. The name must not be used by another policy.
 
   Requires the `executionLimit:update` API key scope.
 x-required-scope: executionLimit:update

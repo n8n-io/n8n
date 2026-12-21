@@ -79,6 +79,18 @@ describe('instanceRoleScopes config', () => {
 		expect(INSTANCE_SCOPE_GROUP_LIST.map((g) => g.resource)).toEqual(INSTANCE_RESOURCE_ORDER);
 	});
 
+	it('orders settings options with "Limits manage" before "Manage"', () => {
+		const settingsGroup = INSTANCE_SCOPE_GROUP_LIST.find((g) => g.resource === 'settings')!;
+		expect(settingsGroup.options.map((o) => o.key)).toEqual([
+			'Mcp use',
+			'Mcp manage',
+			'AiAssistant use',
+			'AiAssistant manage',
+			'Limits manage',
+			'Manage',
+		]);
+	});
+
 	it('gives every permission option a tooltip description key', () => {
 		for (const group of INSTANCE_SCOPE_GROUP_LIST) {
 			for (const option of group.options) {

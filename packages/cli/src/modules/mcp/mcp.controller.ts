@@ -140,6 +140,7 @@ export class McpController {
 
 		const telemetryPayload: Partial<UserConnectedToMCPEventPayload> = {
 			user_id: req.user.id,
+			user_kind: req.user.kind,
 			client_name: clientInfo?.name,
 			client_version: clientInfo?.version,
 			protocol_version: getProtocolVersion(req),

@@ -12,6 +12,7 @@ import {
 	getToolDetail,
 	listMcpServerToolCalls,
 	publishMcpServer,
+	revertMcpServer,
 	trackMcpServerPublicShareClick,
 	updateMcpServersSettings,
 } from '../mcp-servers.api';
@@ -151,6 +152,7 @@ describe('tool call log request', () => {
 		await listMcpServerToolCalls(context, 'project-1', 'server-1', {
 			toolName: 'get_pipeline',
 			status: 'error',
+			target: 'preview',
 			sortBy: 'durationMs',
 			sortDirection: 'asc',
 			limit: 25,
@@ -164,6 +166,7 @@ describe('tool call log request', () => {
 			{
 				toolName: 'get_pipeline',
 				status: 'error',
+				target: 'preview',
 				sortBy: 'durationMs',
 				sortDirection: 'asc',
 				limit: 25,
@@ -181,6 +184,16 @@ describe('publish requests', () => {
 			context,
 			'GET',
 			'/projects/proj-1/mcp-servers/srv-1/changeset',
+		);
+	});
+
+	it('reverts only the draft version that the builder confirmed', async () => {
+		await revertMcpServer(context, 'proj-1', 'srv-1', 'draft-1');
+
+		expect(makeRestApiRequest).toHaveBeenCalledWith(
+			context,
+			'POST',
+			'/projects/proj-1/mcp-servers/srv-1/revert?draftVersionId=draft-1',
 		);
 	});
 

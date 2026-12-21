@@ -37,6 +37,24 @@ describe('SsoOidcPublicController', () => {
 		vi.clearAllMocks();
 	});
 
+	it('getOidcConfiguration returns the saved settings with the client secret redacted', async () => {
+		// With the trusted source flag on, the saved settings hold the secret in plain text.
+		oidcService.loadSavedConfig.mockResolvedValueOnce({
+			...stored,
+			clientId: 'source-client',
+			clientSecret: 'plain-secret',
+			discoveryEndpoint: new URL(stored.discoveryEndpoint),
+		});
+
+		const result = await controller.getOidcConfiguration();
+
+		expect(result).toEqual({
+			...stored,
+			clientId: 'source-client',
+			clientSecret: OIDC_CLIENT_SECRET_REDACTED_VALUE,
+		});
+	});
+
 	it('setOidcConfiguration emits sso-settings-updated with publicApi true and names the new secret', async () => {
 		const saved = { ...stored, loginEnabled: true };
 		oidcService.getRedactedConfig.mockReturnValueOnce(stored).mockReturnValueOnce(saved);

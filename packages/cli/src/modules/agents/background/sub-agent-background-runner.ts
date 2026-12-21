@@ -40,6 +40,8 @@ export type BackgroundSubAgentRunContext = Pick<
 	| 'runType'
 	| 'workflowToolExecutionMode'
 	| 'user'
+	| 'attributionUserId'
+	| 'publishedById'
 	| 'instrumentation'
 	| 'parentWorkspaceHandle'
 	| 'rootSessionCapUsd'
@@ -174,6 +176,10 @@ export class SubAgentBackgroundRunner {
 					runType: context.runType,
 					workflowToolExecutionMode: context.workflowToolExecutionMode,
 					user: context.user,
+					...(context.attributionUserId !== undefined
+						? { attributionUserId: context.attributionUserId }
+						: {}),
+					...(context.publishedById !== undefined ? { publishedById: context.publishedById } : {}),
 					instrumentation: context.instrumentation,
 					abortSignal: abortController.signal,
 					backgroundJobId: jobId,
@@ -268,6 +274,7 @@ export class SubAgentBackgroundRunner {
 							job.planId && job.planTaskId
 								? { planId: job.planId, planTaskId: job.planTaskId }
 								: undefined,
+						backgroundJobId: job.id,
 						shouldPause: async () => await this.jobService.shouldPause(job.id),
 						abortSignal: controller.signal,
 						selfDelegationDifficulty: metadata.difficulty,
@@ -404,6 +411,7 @@ export class SubAgentBackgroundRunner {
 						parentWorkspaceHandle: workspace?.handle,
 						rootSessionId: job.parentThreadId,
 						budgetForwarded: true,
+						backgroundJobId: job.id,
 						shouldPause: async () => await this.jobService.shouldPause(job.id),
 						beforeResume: async () => {
 							const current = await this.jobRepository.findById(job.id, {});

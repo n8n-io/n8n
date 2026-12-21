@@ -1,10 +1,6 @@
 import { createApp } from 'vue';
 
-import '@vue-flow/core/dist/style.css';
-import '@vue-flow/core/dist/theme-default.css';
-import '@vue-flow/controls/dist/style.css';
-import '@vue-flow/minimap/dist/style.css';
-import '@vue-flow/node-resizer/dist/style.css';
+import '@xyflow/vue/style.css';
 
 import 'vue-json-pretty/lib/styles.css';
 import '@n8n/design-system/css/index.scss';
@@ -48,7 +44,7 @@ const app = createApp(App);
 
 app.provide(IconBodyLoaderKey, loadLucideIconBody);
 
-app.use(SentryPlugin);
+app.use(SentryPlugin, { router });
 
 // Register module routes
 // We do this here so landing straight on a module page works

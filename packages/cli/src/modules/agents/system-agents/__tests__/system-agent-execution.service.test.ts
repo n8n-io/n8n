@@ -973,6 +973,19 @@ describe('SystemAgentExecutionService', () => {
 			});
 		});
 
+		it('passes the model call fields of the handle to the turn', async () => {
+			const { service, handle, turnExecutionService } = setup([textChunk]);
+			handle.modelCallContext = { workflowId: 'workflow-1', executionId: 'workflow-execution-1' };
+
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+			expect(turnExecutionService.execute).toHaveBeenCalledWith(
+				expect.objectContaining({
+					modelCallContext: { workflowId: 'workflow-1', executionId: 'workflow-execution-1' },
+				}),
+			);
+		});
+
 		it('forwards chunks to the handle and the client, and settles as completed', async () => {
 			const { service, onChunk, onSettled } = setup([textChunk]);
 			const send = vi.fn();

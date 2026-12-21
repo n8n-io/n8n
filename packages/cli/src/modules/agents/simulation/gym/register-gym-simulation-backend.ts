@@ -7,9 +7,9 @@ import { GymSimulationBackend } from './gym-simulation-backend';
 import { TsAiGym } from './ts-ai-gym';
 
 /**
- * Serve the agent test chats whose simulator is `gym` from the TypeScript AI Gym. The backend
- * blocks every simulated call when the Gym is not bound or does not load. It never falls back to
- * the LLM mock.
+ * Serve the agent test chats whose simulator is `gym` from the TypeScript AI Gym. The LLM mock
+ * makes up the reply of a call that the Gym cannot serve, and of every call when the Gym is not
+ * bound or does not load. Without the LLM mock such a call is blocked.
  *
  * Only a main binds the Gym: test chats run on the main, and a tenant lives in the memory of the
  * process that opened it. The Gym package loads on the first test chat, not here.

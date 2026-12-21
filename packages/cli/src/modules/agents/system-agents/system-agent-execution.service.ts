@@ -1710,6 +1710,7 @@ export class SystemAgentExecutionService {
 				...(handle.onCompletingBoundary
 					? { onCompletingBoundary: handle.onCompletingBoundary }
 					: {}),
+				...(handle.modelCallContext ? { modelCallContext: handle.modelCallContext } : {}),
 				onExecutionStarted: (id, threadId, inputMessageIds) => {
 					executionId = id;
 					try {
