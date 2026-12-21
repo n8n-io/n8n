@@ -1,10 +1,11 @@
+import { N8nIcon } from '@n8n/design-system';
 import {
 	getMcpClientCatalog as getSharedMcpClientCatalog,
 	type McpClientId,
 	type McpClientSetup as SharedMcpClientSetup,
 	type McpSetupCategory,
 } from '@n8n/frontend-utils/mcpClients';
-import { markRaw, type Component } from 'vue';
+import { h, markRaw, type Component } from 'vue';
 
 import AntigravityIcon from './assets/client-icons/antigravity.svg?component';
 import ClaudeIcon from './assets/client-icons/claude.svg?component';
@@ -42,7 +43,10 @@ export interface McpClientCategoryGroup {
 	clients: McpClientSetup[];
 }
 
+const N8nBrandIcon = () => h(N8nIcon, { icon: 'n8n' });
 const CLIENT_ICONS: Record<McpClientId, Component | null> = {
+	loop: N8nBrandIcon,
+	nod: N8nBrandIcon,
 	'claude-code': ClaudeIcon,
 	codex: CodexIcon,
 	'gemini-cli': GeminiIcon,

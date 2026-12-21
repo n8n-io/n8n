@@ -101,6 +101,17 @@ describe('McpConnectClientDialog', () => {
 		expect(body().queryByText('Authenticate')).not.toBeInTheDocument();
 	});
 
+	it('shows the instance URL and desktop setup steps without a config file', async () => {
+		renderComponent({ pinia });
+		await pickClient('Nod');
+
+		expect(body().getByText(/Connect MCP/)).toBeInTheDocument();
+		expect(
+			body().getByDisplayValue('https://acme.app.n8n.cloud/mcp-server/http'),
+		).toBeInTheDocument();
+		expect(body().queryByTestId('mcp-config-snippet')).not.toBeInTheDocument();
+	});
+
 	it('should switch to IDE setup steps when picking Cursor', async () => {
 		renderComponent({ pinia });
 

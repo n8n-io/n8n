@@ -4,9 +4,11 @@
  * brand icons stay with each caller, because this package builds without a Vue SVG loader.
  */
 
-export type McpSetupCategory = 'cli' | 'web' | 'ide';
+export type McpSetupCategory = 'desktop' | 'cli' | 'web' | 'ide';
 
 export type McpClientId =
+	| 'loop'
+	| 'nod'
 	| 'claude-code'
 	| 'codex'
 	| 'gemini-cli'
@@ -60,9 +62,9 @@ export function claudeAddConnectorUrl(name: string, serverUrl: string): string {
 
 /**
  * The "Connect a client" setup catalogue, in picker order. Each client carries
- * the per-category payload its setup steps render: CLIs an install command +
- * config + auth step, web clients a one-click connector URL (when the client
- * supports one), IDEs a deep link (when the editor supports one) + manual config.
+ * the data for its setup steps. Desktop and web clients use the server URL and an
+ * optional connector link. CLIs use commands and a config file. IDEs use a config
+ * file and an optional deep link.
  */
 export function getMcpClientCatalog(
 	serverUrl: string,
@@ -98,6 +100,13 @@ url = "${serverUrl}"`;
 	)}`;
 
 	return [
+		{
+			id: 'desktop',
+			clients: [
+				{ id: 'loop', name: 'Loop/Werk', category: 'desktop' },
+				{ id: 'nod', name: 'Nod', category: 'desktop' },
+			],
+		},
 		{
 			id: 'cli',
 			clients: [
