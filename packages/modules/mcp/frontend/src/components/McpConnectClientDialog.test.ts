@@ -101,6 +101,32 @@ describe('McpConnectClientDialog', () => {
 		expect(body().queryByText('Authenticate')).not.toBeInTheDocument();
 	});
 
+	it('should show one-click deep link and ~/.n8n-werk/mcp.json config when picking n8n Werk', async () => {
+		renderComponent({ pinia });
+		await pickClient('Werk');
+
+		expect(body().getByTestId('mcp-connect-one-click')).toHaveAttribute(
+			'href',
+			'werk://mcp/install?name=n8n&url=https%3A%2F%2Facme.app.n8n.cloud%2Fmcp-server%2Fhttp',
+		);
+		expect(body().getByText('Server URL')).toBeInTheDocument();
+		expect(body().getByText(/~\/\.n8n-werk\/mcp\.json/)).toBeInTheDocument();
+	});
+
+	it('should show one-click deep link and Nod steps without a config snippet when picking Nod', async () => {
+		renderComponent({ pinia });
+		await pickClient('Nod');
+
+		expect(body().getByTestId('mcp-connect-one-click')).toHaveAttribute(
+			'href',
+			'nod://mcp/install?name=n8n&url=https%3A%2F%2Facme.app.n8n.cloud%2Fmcp-server%2Fhttp',
+		);
+		expect(
+			body().getByText('In Nod, go to Apps, click Connect an MCP server, and paste this URL.'),
+		).toBeInTheDocument();
+		expect(body().queryByText('Configure')).not.toBeInTheDocument();
+	});
+
 	it('should switch to IDE setup steps when picking Cursor', async () => {
 		renderComponent({ pinia });
 

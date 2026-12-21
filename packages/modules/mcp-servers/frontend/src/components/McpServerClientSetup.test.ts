@@ -83,13 +83,16 @@ describe('McpServerClientSetup', () => {
 		expect(screen.getByTestId('mcp-client-setup-steps')).toHaveTextContent('Add custom connector');
 	});
 
-	it('groups all clients by CLI, Web and IDE', async () => {
+	it('groups all clients by n8n, CLI, Web and IDE', async () => {
 		render();
 
 		await userEvent.click(screen.getByTestId('mcp-client-setup-picker-trigger'));
 
 		const menu = await screen.findByRole('menu');
 		for (const label of [
+			'n8n',
+			'Werk',
+			'Nod',
 			'CLI',
 			'Web',
 			'IDE',
@@ -221,6 +224,44 @@ describe('McpServerClientSetup', () => {
 				'Only an administrator can add a custom connector. On Free, Pro, and Student plans, the account owner is the administrator.',
 			),
 		).toBeInTheDocument();
+	});
+
+	it('gives Werk a one-click deep link and ~/.n8n-werk/mcp.json config', async () => {
+		const user = userEvent.setup();
+		render();
+		await selectClient('Werk');
+
+		const link = screen.getByTestId('mcp-client-setup-one-click');
+		expect(link).toHaveAttribute(
+			'href',
+			'werk://mcp/install?name=sales-tools&url=https%3A%2F%2Facme.n8n.cloud%2Fmcp-servers%2Fsales-tools',
+		);
+		expect(link).not.toHaveAttribute('target');
+		expect(screen.getByText(/~\/\.n8n-werk\/mcp\.json/)).toBeInTheDocument();
+		expect(screen.getByTestId('mcp-client-setup-config')).toHaveTextContent(SERVER_URL);
+
+		await user.click(link);
+		expectTracked('n8n-werk', 'deep_link');
+	});
+
+	it('gives Nod a one-click deep link and Apps steps without a config block', async () => {
+		const user = userEvent.setup();
+		render();
+		await selectClient('Nod');
+
+		const link = screen.getByTestId('mcp-client-setup-one-click');
+		expect(link).toHaveAttribute(
+			'href',
+			'nod://mcp/install?name=sales-tools&url=https%3A%2F%2Facme.n8n.cloud%2Fmcp-servers%2Fsales-tools',
+		);
+		expect(link).not.toHaveAttribute('target');
+		expect(screen.getByTestId('mcp-client-setup-steps')).toHaveTextContent(
+			'In Nod, go to Apps, click Connect an MCP server, and paste this URL.',
+		);
+		expect(screen.queryByTestId('mcp-client-setup-config')).not.toBeInTheDocument();
+
+		await user.click(link);
+		expectTracked('nod', 'deep_link');
 	});
 
 	it('tells Antigravity users which config file to change', async () => {
