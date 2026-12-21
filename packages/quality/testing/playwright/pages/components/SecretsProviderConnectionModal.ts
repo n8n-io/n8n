@@ -91,7 +91,7 @@ export class SecretsProviderConnectionModal extends BaseModal {
 	 */
 	async selectScope(optionLabel: string): Promise<void> {
 		await this.getScopeSelect().waitFor({ state: 'visible' });
-		await this.getScopeSelect().click();
+		await this.getScopeSelect().getByRole('combobox').click();
 		const option = this.getVisiblePopoverOption(optionLabel);
 		await option.waitFor({ state: 'visible' });
 		await option.click();

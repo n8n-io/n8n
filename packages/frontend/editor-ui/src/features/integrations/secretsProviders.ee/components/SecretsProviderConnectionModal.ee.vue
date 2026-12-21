@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, provide, ref } from 'vue';
 import { useI18n } from '@n8n/i18n';
 import { useMessage } from '@/app/composables/useMessage';
 import type { IUpdateInformation } from '@/Interface';
@@ -16,6 +16,7 @@ import ParameterInputExpanded from '@/features/ndv/parameters/components/Paramet
 import { useConnectionModal } from '@/features/integrations/secretsProviders.ee/composables/useConnectionModal.ee';
 import {
 	N8nCallout,
+	N8nCombobox2,
 	N8nDialog,
 	N8nDialogBody,
 	N8nDialogHeader,
@@ -26,14 +27,19 @@ import {
 	N8nInputLabel,
 	N8nMenuItem,
 	N8nNotice,
+	N8nSelect2,
 	N8nText,
 	N8nInfoTip,
 	N8nTooltip,
+	type ComboboxItem,
+	type ComboboxSeparatorItem,
 	type IMenuItem,
+	type IconOrEmoji,
+	type SelectValue,
 } from '@n8n/design-system';
-import { N8nLoading, N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nLoading } from '@n8n/design-system/legacy';
+import { ParameterSelectV2Key } from '@/app/constants/injectionKeys';
 import { useProjectsStore } from '@/features/collaboration/projects/projects.store';
-import type { IconOrEmoji } from '@n8n/design-system';
 import { useUIStore } from '@/app/stores/ui.store';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import Banner from '@/app/components/Banner.vue';
@@ -82,6 +88,9 @@ const providerKey = computed(() => props.data.providerKey ?? '');
 const existingProviderNames = computed(() => props.data.existingProviderNames ?? []);
 const projectId = computed(() => props.data.projectId);
 
+// Nested provider fields reuse the node parameter form. This opts those selects into Select2.
+provide(ParameterSelectV2Key, true);
+
 const modal = useConnectionModal({
 	providerTypes,
 	providerKey,
@@ -122,6 +131,9 @@ const sidebarItems = computed(() => {
 	return menuItems;
 });
 
+/** Select2 and Combobox2 cannot store an empty string, so Global uses this value. */
+const GLOBAL_SCOPE_VALUE = 'global';
+
 const scopeOptions = computed<Array<{ value: string; label: string; icon: IconOrEmoji }>>(() => {
 	const options: Array<{ value: string; label: string; icon: IconOrEmoji }> = [
 		{
@@ -152,19 +164,28 @@ const scopeSelectValue = computed(() =>
 	modal.isSharedGlobally.value ? '' : (modal.projectIds.value[0] ?? ''),
 );
 
-const selectedScopeIcon = computed<IconOrEmoji>(() => {
-	const selectedOption = scopeOptions.value.find(
-		(option) => option.value === scopeSelectValue.value,
-	);
-	return selectedOption?.icon ?? { type: 'icon' as const, value: 'globe' };
+const scopeModelValue = computed(() =>
+	scopeSelectValue.value === '' ? GLOBAL_SCOPE_VALUE : scopeSelectValue.value,
+);
+
+const scopeItems = computed((): ComboboxItem[] => {
+	const [global, ...projects] = scopeOptions.value.map((option) => ({
+		value: option.value === '' ? GLOBAL_SCOPE_VALUE : option.value,
+		label: option.label,
+		icon: option.icon,
+	}));
+	if (!global || projects.length === 0) return global ? [global] : [];
+	const separator: ComboboxSeparatorItem = { type: 'separator' };
+	return [global, separator, ...projects];
 });
 
-function handleScopeSelect(value: string) {
-	if (value === '') {
+function handleScopeSelect(value: string | string[] | undefined) {
+	if (value === GLOBAL_SCOPE_VALUE) {
 		modal.setScopeState([], true);
-	} else {
-		modal.setScopeState([value], false);
+		return;
 	}
+	if (typeof value !== 'string') return;
+	modal.setScopeState([value], false);
 }
 
 // Handlers
@@ -177,8 +198,9 @@ function handleConnectionNameBlur() {
 	modal.connectionNameBlurred.value = true;
 }
 
-function handleProviderTypeChange(providerType: string) {
-	modal.selectProviderType(providerType);
+function handleProviderTypeChange(value: SelectValue | undefined) {
+	if (typeof value !== 'string') return;
+	modal.selectProviderType(value);
 }
 
 function handleSettingChange(update: IUpdateInformation) {
@@ -445,19 +467,14 @@ onMounted(async () => {
 												i18n.baseText('settings.secretsProviderConnections.modal.providerType')
 											"
 										/>
-										<N8nSelect
+										<N8nSelect2
 											data-test-id="provider-type-select"
+											:items="modal.providerTypeOptions.value"
 											:model-value="modal.selectedProviderType.value?.type"
 											:disabled="modal.isEditMode.value"
+											size="large"
 											@update:model-value="handleProviderTypeChange"
-										>
-											<N8nOption
-												v-for="option in modal.providerTypeOptions.value"
-												:key="option.value"
-												:label="option.label"
-												:value="option.value"
-											/>
-										</N8nSelect>
+										/>
 									</div>
 
 									<!-- Dynamic Fields -->
@@ -493,46 +510,14 @@ onMounted(async () => {
 								<N8nInputLabel
 									:label="i18n.baseText('settings.secretsProviderConnections.modal.scope.label')"
 								>
-									<N8nSelect
-										:model-value="scopeSelectValue"
+									<N8nCombobox2
+										:model-value="scopeModelValue"
+										:items="scopeItems"
 										size="large"
-										filterable
 										:disabled="!modal.canUpdate.value || modal.isScopedMode.value"
 										data-test-id="secrets-provider-scope-select"
 										@update:model-value="handleScopeSelect"
-									>
-										<template #prefix>
-											<N8nText
-												v-if="selectedScopeIcon?.type === 'emoji'"
-												color="text-light"
-												:class="$style.menuItemEmoji"
-											>
-												{{ selectedScopeIcon.value }}
-											</N8nText>
-											<N8nIcon
-												v-else-if="selectedScopeIcon?.value"
-												color="text-light"
-												:icon="selectedScopeIcon.value"
-											/>
-										</template>
-										<N8nOption
-											v-for="option in scopeOptions"
-											:key="option.value || 'global'"
-											:value="option.value"
-											:label="option.label"
-											:class="{
-												[$style.globalOption]: option.value === '' && scopeOptions.length > 1,
-											}"
-										>
-											<div :class="$style.optionContent">
-												<N8nText v-if="option.icon?.type === 'emoji'" :class="$style.menuItemEmoji">
-													{{ option.icon.value }}
-												</N8nText>
-												<N8nIcon v-else-if="option.icon?.value" :icon="option.icon.value" />
-												<span>{{ option.label }}</span>
-											</div>
-										</N8nOption>
-									</N8nSelect>
+									/>
 								</N8nInputLabel>
 							</div>
 						</div>
@@ -641,32 +626,5 @@ onMounted(async () => {
 .expressionExample {
 	display: block;
 	margin-top: var(--spacing--4xs);
-}
-
-.optionContent {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-}
-
-.menuItemEmoji {
-	font-size: var(--font-size--sm);
-	line-height: 1;
-}
-
-.globalOption {
-	position: relative;
-	margin-bottom: var(--spacing--sm);
-	overflow: visible;
-
-	&::after {
-		content: '';
-		position: absolute;
-		bottom: calc(var(--spacing--2xs) * -1);
-		left: var(--spacing--xs);
-		right: var(--spacing--xs);
-		height: 1px;
-		background-color: var(--color--foreground);
-	}
 }
 </style>
