@@ -30,7 +30,7 @@ import { ActiveWorkflowManager } from '@/active-workflow-manager';
 import { CredentialTypes } from '@/credential-types';
 import { AgentPolicyService } from '@/modules/agents/agent-policy.service';
 import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
-import { SkillsGate } from '@/modules/skills';
+import { SkillsGate } from '@n8n/backend-module-skills';
 import { ChatIntegrationRegistry } from '@/modules/agents/integrations/agent-chat-integration';
 import { TeamsIntegration } from '@/modules/agents/integrations/platforms/teams/teams-integration';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
@@ -38,6 +38,7 @@ import { AgentHistory } from '@/modules/agents/entities/agent-history.entity';
 import { fromAgentDocument } from '@/modules/agents/json-config/agent-document';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentTaskRepository } from '@/modules/agents/repositories/agent-task.repository';
+import { packagedModules } from '@/modules/modules.manifest';
 import { NodeTypes } from '@/node-types';
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
 import {
@@ -47,7 +48,7 @@ import {
 	findLatestSkillVersion,
 	findSkillIds,
 	toSkillContent,
-} from '@/modules/skills/testing';
+} from '@n8n/backend-module-skills/testing';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { createAgent } from '@test-integration/db/agents';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
@@ -79,7 +80,7 @@ let otherProject: Project;
 let agents: AgentRepository;
 
 beforeAll(async () => {
-	await testModules.loadModules(['skills', 'agents', 'n8n-packages']);
+	await testModules.loadModules(['skills', 'agents', 'n8n-packages'], packagedModules);
 	await testDb.init();
 	registerSkillUsage();
 	Container.get(ModuleRegistry).settings.set('agents', { enabled: true });

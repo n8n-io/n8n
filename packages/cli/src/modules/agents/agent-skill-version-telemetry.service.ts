@@ -5,7 +5,7 @@ import { Service } from '@n8n/di';
 import { TELEMETRY_EVENT, type InferTelemetryProps } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 
-import { SkillRuntimeService } from '@/modules/skills';
+import { SkillRuntimeService } from '@n8n/backend-module-skills';
 
 import type { AgentSkillRefs } from './json-config/agent-document';
 

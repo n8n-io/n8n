@@ -256,7 +256,9 @@ export class N8nPackagesService {
 		const exportProjectSkills = request.includeSkills && request.projectIds?.length;
 		const hasSkillSelection = selectedSkillIds.length > 0 || Boolean(exportProjectSkills);
 		if (hasSkillSelection) {
-			const { SkillAccessService, SkillService, SkillsGate } = await import('../skills/index.js');
+			const { SkillAccessService, SkillService, SkillsGate } = await import(
+				'@n8n/backend-module-skills'
+			);
 			if (!Container.get(SkillsGate).isEnabled) {
 				throw new BadRequestError(
 					'Skills are unavailable. The requested export cannot be completed.',

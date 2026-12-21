@@ -21,6 +21,7 @@ import { AgentValidationService } from '@/modules/agents/agent-validation.servic
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
 import { AgentPublishHistoryRepository } from '@/modules/agents/repositories/agent-publish-history.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
+import { packagedModules } from '@/modules/modules.manifest';
 import { Telemetry } from '@/telemetry';
 
 import { createOwner } from '../shared/db/users';
@@ -46,7 +47,7 @@ describe('Agent version history', () => {
 			status: 'valid',
 			issues: [],
 		});
-		await testModules.loadModules(['skills', 'agents']);
+		await testModules.loadModules(['skills', 'agents'], packagedModules);
 		await testDb.init();
 		registerSkillUsage();
 		owner = await createOwner();

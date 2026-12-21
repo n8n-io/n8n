@@ -21,7 +21,7 @@ import type {
 	AssistantSkillContext,
 	AssistantSkillFileContent,
 	AssistantSkillSummary,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 const HUB_SKILL_DIRECTORY = '.n8n/skills/hub';
 const HUB_SKILL_ID_PREFIX = 'hub-';

@@ -10,7 +10,7 @@ import type {
 	SkillRuntimeService,
 	SkillService,
 	SkillTarget,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 import { AgentSkillRefsService } from '../agent-skill-refs.service';
 import type { AgentHistory } from '../entities/agent-history.entity';

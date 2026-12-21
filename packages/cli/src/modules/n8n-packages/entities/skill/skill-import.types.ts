@@ -6,7 +6,7 @@ import {
 } from '@n8n/api-types';
 import type { ApiKeyScope } from '@n8n/permissions';
 
-import { isSameSkillTarget, type LatestSkill, type SkillTarget } from '@/modules/skills';
+import { isSameSkillTarget, type LatestSkill, type SkillTarget } from '@n8n/backend-module-skills';
 
 import type { SkillSnapshotPlan } from './skill-snapshot-plan';
 

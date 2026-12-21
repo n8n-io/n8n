@@ -112,7 +112,7 @@ import {
 import { AgentSecureRuntime } from '../runtime/agent-secure-runtime';
 import { getAgentConfigHash, isSameAgentConfig } from '../utils/agent-config-hash';
 import { describePublishSendTargets } from '../utils/agent-publish-send-targets';
-import { SkillNameTakenError, skillNameTakenToolMessage } from '@/modules/skills';
+import { SkillNameTakenError, skillNameTakenToolMessage } from '@n8n/backend-module-skills';
 
 const STALE_CONFIG_ERROR: ConfigValidationError = {
 	path: '(root)',

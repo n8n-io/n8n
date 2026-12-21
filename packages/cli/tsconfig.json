@@ -49,6 +49,7 @@
 		{ "path": "../modules/mcp-servers/backend/tsconfig.build.json" },
 		{ "path": "../modules/model-catalog/backend/tsconfig.build.json" },
 		{ "path": "../modules/quick-connect/backend/tsconfig.build.json" },
+		{ "path": "../modules/skills/backend/tsconfig.build.json" },
 		{ "path": "../modules/workflow-builder/backend/tsconfig.build.json" },
 		{ "path": "../@n8n/backend-test-utils/tsconfig.build.json" },
 		{ "path": "../@n8n/blob-storage/tsconfig.build.json" },

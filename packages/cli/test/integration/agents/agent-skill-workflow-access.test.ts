@@ -24,8 +24,9 @@ import { AgentRepository } from '@/modules/agents/repositories/agent.repository'
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
 import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
 import { getAgentSkillHash } from '@/modules/agents/utils/agent-config-hash';
-import { SkillService, WorkflowsInSkillsFlagGate } from '@/modules/skills';
-import { deleteAllSkills, findLatestSkillVersion } from '@/modules/skills/testing';
+import { SkillService, WorkflowsInSkillsFlagGate } from '@n8n/backend-module-skills';
+import { deleteAllSkills, findLatestSkillVersion } from '@n8n/backend-module-skills/testing';
+import { packagedModules } from '@/modules/modules.manifest';
 import { Telemetry } from '@/telemetry';
 
 import { createMember, createOwner } from '../shared/db/users';
@@ -47,7 +48,7 @@ describe('AgentSkillWorkflowAccessService', () => {
 		mockInstance(AgentTaskService).requestReconcile.mockResolvedValue(undefined);
 		const validation = mockInstance(AgentValidationService);
 		validation.validateAgentEntityConfiguration.mockResolvedValue({ status: 'valid', issues: [] });
-		await testModules.loadModules(['skills', 'agents']);
+		await testModules.loadModules(['skills', 'agents'], packagedModules);
 		await testDb.init();
 		registerSkillUsage();
 		await Container.get(AgentsSettingsService).setEnabled(true);

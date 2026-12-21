@@ -18,7 +18,11 @@ import type { AgentUpdateBroadcaster } from '../agent-update-broadcaster';
 import type { ProjectAgent } from '../entities/agent.entity';
 import { composeJsonConfig } from '../json-config/agent-config-composition';
 import type { AgentRepository } from '../repositories/agent.repository';
-import { SkillAccessService, type SkillSaveResult, type SkillService } from '@/modules/skills';
+import {
+	SkillAccessService,
+	type SkillSaveResult,
+	type SkillService,
+} from '@n8n/backend-module-skills';
 import { getAgentConfigHash, getAgentSkillHash } from '../utils/agent-config-hash';
 import {
 	type AgentFixtureOverrides,

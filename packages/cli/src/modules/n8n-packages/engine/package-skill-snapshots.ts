@@ -4,7 +4,7 @@ import { Service } from '@n8n/di';
 import { BadRequestError, UnexpectedError } from '@n8n/errors';
 
 import { AgentsService } from '@/modules/agents/agents.service';
-import { SkillService } from '@/modules/skills';
+import { SkillService } from '@n8n/backend-module-skills';
 
 import { throwWithSkillResults } from './import-blocked.error';
 import type { ImportPlan } from './import-orchestrator';

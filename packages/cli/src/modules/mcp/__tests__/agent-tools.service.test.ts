@@ -48,7 +48,7 @@ vi.mock('@/modules/agents/json-config/mcp-client-factory', () => ({
 import { CredentialsService } from '@/credentials/credentials.service';
 import { ConflictError, OperationalError } from '@n8n/errors';
 
-import { SkillNameTakenError } from '@/modules/skills';
+import { SkillNameTakenError } from '@n8n/backend-module-skills';
 import { AgentConfigPreparationService } from '@/modules/agents/agent-config-preparation.service';
 import { AgentConfigService } from '@/modules/agents/agent-config.service';
 import type { AgentSessionDetail } from '@/modules/agents/agent-context.contracts';

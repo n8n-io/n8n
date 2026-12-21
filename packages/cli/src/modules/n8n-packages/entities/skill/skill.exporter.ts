@@ -9,7 +9,7 @@ import {
 	type SkillAvailability,
 	type SkillRef,
 	type SkillTarget,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 import { projectScopedDirectory, writeManifestEntry } from '../../io/manifest-entry';
 import type { PackageWriter } from '../../io/package-writer';

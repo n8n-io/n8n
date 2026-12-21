@@ -26,7 +26,7 @@ import {
 	SkillSourceCredentialsProxy,
 	type ResolvedSkillSourceCredential,
 	type SkillSourceCredentialScope,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 /** The most a GitHub App token mint may take, as the GitHub client limits its own requests. */
 const TOKEN_TIMEOUT_MS = 30_000;

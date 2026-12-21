@@ -24,7 +24,12 @@ import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-hist
 import { AgentPublishHistoryRepository } from '@/modules/agents/repositories/agent-publish-history.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
-import { SkillAccessService, SkillService, SkillSyncGate, getSkillHash } from '@/modules/skills';
+import {
+	SkillAccessService,
+	SkillService,
+	SkillSyncGate,
+	getSkillHash,
+} from '@n8n/backend-module-skills';
 import { ForbiddenError } from '@n8n/errors';
 import {
 	createSkill,
@@ -35,11 +40,12 @@ import {
 	findLatestSkillVersion,
 	linkSkill,
 	readSkillTables,
-} from '@/modules/skills/testing';
+} from '@n8n/backend-module-skills/testing';
 import { createMember, createOwner } from '@test-integration/db/users';
 import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createAgent } from '@test-integration/db/agents';
 import { LicenseMocker } from '@test-integration/license';
+import { packagedModules } from '@/modules/modules.manifest';
 import { ProjectService } from '@/services/project.service.ee';
 import { AiPreferenceSettingsService } from '@/services/ai-preference-settings.service';
 
@@ -78,7 +84,7 @@ const agentSchema = storedAgentConfig({
 });
 
 beforeAll(async () => {
-	await testModules.loadModules(['skills', 'agents', 'n8n-packages']);
+	await testModules.loadModules(['skills', 'agents', 'n8n-packages'], packagedModules);
 	await testDb.init();
 	registerSkillUsage();
 	license.mockLicenseState(Container.get(LicenseState));

@@ -1,7 +1,7 @@
 import type { AgentCollectionTelemetryService } from '../agent-collection-telemetry.service';
 import type { SafeTestingFlagGate } from '../simulation/safe-testing-flag-gate';
 import type { BuiltTool, InterruptibleToolContext, Tool } from '@n8n/agents';
-import type { WorkflowsInSkillsFlagGate } from '@/modules/skills';
+import type { WorkflowsInSkillsFlagGate } from '@n8n/backend-module-skills';
 import type { FolderService } from '@/services/folder.service';
 import type { AgentPublishHistoryRepository } from '../repositories/agent-publish-history.repository';
 import { SlackIntegration } from '../integrations/platforms/slack/slack-integration';

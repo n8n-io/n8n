@@ -11,7 +11,7 @@ import type { User } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 
-import { SkillService } from '@/modules/skills';
+import { SkillService } from '@n8n/backend-module-skills';
 
 import {
 	fromUriPath,

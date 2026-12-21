@@ -8,13 +8,14 @@ import { CredentialTypes } from '@/credential-types';
 import { AgentRuntimeCacheService } from '@/modules/agents/agent-runtime-cache.service';
 import { AgentUpdateBroadcaster } from '@/modules/agents/agent-update-broadcaster';
 import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
-import { SkillService, type SkillAvailability, type SkillTarget } from '@/modules/skills';
+import { packagedModules } from '@/modules/modules.manifest';
+import { SkillService, type SkillAvailability, type SkillTarget } from '@n8n/backend-module-skills';
 import {
 	createSkill,
 	deleteAllSkills,
 	findLatestSkillVersion,
 	findSkillAvailability,
-} from '@/modules/skills/testing';
+} from '@n8n/backend-module-skills/testing';
 import { createOwner } from '@test-integration/db/users';
 import { LicenseMocker } from '@test-integration/license';
 
@@ -43,7 +44,7 @@ const on = { availableToAssistant: true, availableToMCP: true };
 const off = { availableToAssistant: false, availableToMCP: false };
 
 beforeAll(async () => {
-	await testModules.loadModules(['skills', 'agents', 'n8n-packages']);
+	await testModules.loadModules(['skills', 'agents', 'n8n-packages'], packagedModules);
 	await testDb.init();
 	registerSkillUsage();
 	license.mockLicenseState(Container.get(LicenseState));

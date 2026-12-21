@@ -30,7 +30,7 @@ import { ConflictError, ForbiddenError } from '@n8n/errors';
 import type { NextFunction, Request, Response } from 'express';
 import { createHash } from 'node:crypto';
 
-import { SkillService, SkillsGate } from '@/modules/skills';
+import { SkillService, SkillsGate } from '@n8n/backend-module-skills';
 import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 
 @PublicApiController('/skills')

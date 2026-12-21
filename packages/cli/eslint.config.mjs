@@ -70,14 +70,6 @@ const engineV2ModuleOnlyImport = {
 		'Only src/modules/engine-v2/** may import @n8n/engine at runtime. Use a type import, or reach the engine through EngineDataPlaneProxyService.',
 };
 
-// Code outside the skills module imports only its public API, `@/modules/skills`.
-// These patterns match import strings only. The code-health rule `skills-module-boundary`
-// resolves imports to files, so it also catches relative imports.
-const skillsModuleEntry = {
-	group: ['@/modules/skills/**'],
-	message: 'Import the skills module from @/modules/skills, its public API.',
-};
-
 // Only tests import the fixtures of the custom MCP servers module. `clearMcpServerTables`
 // deletes every row of the module tables.
 const mcpServersTestingImport = {
@@ -85,34 +77,10 @@ const mcpServersTestingImport = {
 	message: 'Only test files may import @n8n/backend-module-mcp-servers/testing.',
 };
 
-// Tests outside the skills module may also use its fixtures.
-const skillsModuleEntryForTests = {
-	group: ['@/modules/skills/**', '!@/modules/skills/testing'],
-	message:
-		'Import the skills module from @/modules/skills, or its test fixtures from @/modules/skills/testing.',
-};
-
-// The skills module imports nothing else from cli, so it can move into its own package. The
-// allowlist only shrinks. It does not import the modules that use skills either: the agents
-// module registers what the skills module needs on `SkillUsageProxy`.
-const skillsModuleIsolation = {
-	group: [
-		'@/*',
-		'@/*/**',
-		// Any depth, so files in subfolders of the skills module are covered too.
-		'../**/agents/**',
-		'../**/instance-ai/**',
-		'../**/mcp/**',
-	],
-	message:
-		'The skills module imports nothing from the rest of cli except its allowlist. Ask the agents module through SkillUsageProxy.',
-};
-
-// `no-restricted-imports` does not check `import()` in ESLint (oxlint's rule does), so this
-// selector applies the same boundary to dynamic imports. No dynamic import needs the allowlist.
-const skillsModuleDynamicImportBoundary = {
-	selector: 'ImportExpression[source.value=/^(@\\/|\\.\\.\\/(.*\\/)?(agents|instance-ai|mcp)\\/)/]',
-	message: skillsModuleIsolation.message,
+// Only tests import the fixtures of the skills module. They expose its repositories and entities.
+const skillsTestingImport = {
+	name: '@n8n/backend-module-skills/testing',
+	message: 'Only test files may import @n8n/backend-module-skills/testing.',
 };
 
 const METRICS_DATABASE_IMPORT_MESSAGE =
@@ -210,10 +178,11 @@ export default defineConfig(
 					paths: [
 						POLICY_INTERNAL_RESTRICTION,
 						mcpServersTestingImport,
+						skillsTestingImport,
 						engineV2ModuleOnlyImport,
 						jsonwebtokenSigningRestriction,
 					],
-					patterns: [jsonwebtokenSubpathRestriction, skillsModuleEntry],
+					patterns: [jsonwebtokenSubpathRestriction],
 				},
 			],
 		},
@@ -230,34 +199,14 @@ export default defineConfig(
 					paths: [
 						POLICY_INTERNAL_RESTRICTION,
 						mcpServersTestingImport,
+						skillsTestingImport,
 						...instanceAiLazyRuntimeImports,
 						engineV2ModuleOnlyImport,
 						jsonwebtokenSigningRestriction,
 					],
-					patterns: [jsonwebtokenSubpathRestriction, skillsModuleEntry],
+					patterns: [jsonwebtokenSubpathRestriction],
 				},
 			],
-		},
-	},
-	{
-		files: ['./src/modules/skills/**/*.ts'],
-		ignores: ['./src/modules/skills/**/__tests__/**/*.ts'],
-		rules: {
-			// Repeats the package restrictions: a later block replaces the rule's options
-			// wholesale rather than merging them.
-			'@typescript-eslint/no-restricted-imports': [
-				'error',
-				{
-					paths: [
-						POLICY_INTERNAL_RESTRICTION,
-						mcpServersTestingImport,
-						engineV2ModuleOnlyImport,
-						jsonwebtokenSigningRestriction,
-					],
-					patterns: [jsonwebtokenSubpathRestriction, skillsModuleIsolation],
-				},
-			],
-			'no-restricted-syntax': ['error', skillsModuleDynamicImportBoundary],
 		},
 	},
 	{
@@ -272,9 +221,10 @@ export default defineConfig(
 					paths: [
 						POLICY_INTERNAL_RESTRICTION,
 						mcpServersTestingImport,
+						skillsTestingImport,
 						jsonwebtokenSigningRestriction,
 					],
-					patterns: [jsonwebtokenSubpathRestriction, skillsModuleEntry],
+					patterns: [jsonwebtokenSubpathRestriction],
 				},
 			],
 		},
@@ -292,8 +242,12 @@ export default defineConfig(
 			'@typescript-eslint/no-restricted-imports': [
 				'error',
 				{
-					paths: [POLICY_INTERNAL_RESTRICTION, mcpServersTestingImport, engineV2ModuleOnlyImport],
-					patterns: [skillsModuleEntry],
+					paths: [
+						POLICY_INTERNAL_RESTRICTION,
+						mcpServersTestingImport,
+						skillsTestingImport,
+						engineV2ModuleOnlyImport,
+					],
 				},
 			],
 		},
@@ -314,10 +268,11 @@ export default defineConfig(
 					paths: [
 						POLICY_INTERNAL_RESTRICTION,
 						mcpServersTestingImport,
+						skillsTestingImport,
 						engineV2ModuleOnlyImport,
 						jsonwebtokenVerifyOnlyRestriction,
 					],
-					patterns: [jsonwebtokenSubpathRestriction, skillsModuleEntry],
+					patterns: [jsonwebtokenSubpathRestriction],
 				},
 			],
 		},
@@ -330,7 +285,6 @@ export default defineConfig(
 				'error',
 				{
 					paths: [POLICY_INTERNAL_RESTRICTION, engineV2ModuleOnlyImport],
-					patterns: [skillsModuleEntryForTests],
 				},
 			],
 		},
@@ -342,17 +296,7 @@ export default defineConfig(
 		rules: {
 			'@typescript-eslint/no-restricted-imports': [
 				'error',
-				{ paths: [POLICY_INTERNAL_RESTRICTION], patterns: [skillsModuleEntryForTests] },
-			],
-		},
-	},
-	{
-		// Integration tests reach the skills module like the tests in src do.
-		files: ['./test/**/*.ts'],
-		rules: {
-			'@typescript-eslint/no-restricted-imports': [
-				'error',
-				{ paths: [POLICY_INTERNAL_RESTRICTION], patterns: [skillsModuleEntryForTests] },
+				{ paths: [POLICY_INTERNAL_RESTRICTION] },
 			],
 		},
 	},
@@ -447,6 +391,7 @@ export default defineConfig(
 						// Keep the package restrictions: rule options replace earlier options.
 						POLICY_INTERNAL_RESTRICTION,
 						mcpServersTestingImport,
+						skillsTestingImport,
 						engineV2ModuleOnlyImport,
 						jsonwebtokenSigningRestriction,
 						{

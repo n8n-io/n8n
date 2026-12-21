@@ -2,7 +2,7 @@ import { parseAgentSkillWorkflowMentions } from '@n8n/api-types';
 import { WorkflowRepository, type User } from '@n8n/db';
 import { Service } from '@n8n/di';
 
-import { SkillAccessService, WorkflowsInSkillsFlagGate } from '@/modules/skills';
+import { SkillAccessService, WorkflowsInSkillsFlagGate } from '@n8n/backend-module-skills';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 
 import { AgentSkillRefsService } from './agent-skill-refs.service';

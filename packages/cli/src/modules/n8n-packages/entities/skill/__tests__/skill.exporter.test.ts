@@ -1,7 +1,7 @@
 import type { User } from '@n8n/db';
 import { mock } from 'vitest-mock-extended';
 
-import type { SkillAccessService, SkillService } from '@/modules/skills';
+import type { SkillAccessService, SkillService } from '@n8n/backend-module-skills';
 
 import { CapturingWriter } from '../../../io/__tests__/utils/capturing-writer';
 import { SkillExporter } from '../skill.exporter';

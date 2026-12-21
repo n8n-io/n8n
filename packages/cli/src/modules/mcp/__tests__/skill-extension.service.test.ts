@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { mock } from 'vitest-mock-extended';
 import { parse as parseYaml } from 'yaml';
 
-import type { McpSkillContent, SkillService } from '@/modules/skills';
+import type { McpSkillContent, SkillService } from '@n8n/backend-module-skills';
 
 import {
 	McpSkillExtensionService,

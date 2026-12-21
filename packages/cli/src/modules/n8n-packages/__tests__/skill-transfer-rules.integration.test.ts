@@ -20,7 +20,8 @@ import { registerSkillUsage } from '@/modules/agents/register-skill-usage';
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
-import { SkillService, SkillSyncGate, getSkillHash } from '@/modules/skills';
+import { packagedModules } from '@/modules/modules.manifest';
+import { SkillService, SkillSyncGate, getSkillHash } from '@n8n/backend-module-skills';
 import {
 	createSkill,
 	createSkillVersion,
@@ -28,7 +29,7 @@ import {
 	findLatestSkillVersion,
 	findSkillVersions,
 	linkSkill,
-} from '@/modules/skills/testing';
+} from '@n8n/backend-module-skills/testing';
 import { createAgent } from '@test-integration/db/agents';
 import { createOwner } from '@test-integration/db/users';
 import { LicenseMocker } from '@test-integration/license';
@@ -65,7 +66,7 @@ const agentSchema = (name: string) =>
 	});
 
 beforeAll(async () => {
-	await testModules.loadModules(['skills', 'agents', 'n8n-packages']);
+	await testModules.loadModules(['skills', 'agents', 'n8n-packages'], packagedModules);
 	await testDb.init();
 	registerSkillUsage();
 	license.mockLicenseState(Container.get(LicenseState));

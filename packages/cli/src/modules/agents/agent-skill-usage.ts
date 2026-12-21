@@ -6,7 +6,7 @@ import {
 	SkillAgentNameTakenError,
 	SkillRuntimeService,
 	SkillUsage,
-} from '@/modules/skills';
+} from '@n8n/backend-module-skills';
 
 import { AgentUpdateBroadcaster } from './agent-update-broadcaster';
 import { AgentRepository } from './repositories/agent.repository';

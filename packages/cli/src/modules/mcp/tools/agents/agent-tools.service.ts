@@ -52,7 +52,7 @@ import {
 } from '@/modules/agents/format-agent-session-context';
 import { AgentSkillRefsService } from '@/modules/agents/agent-skill-refs.service';
 import { AgentSkillsService } from '@/modules/agents/agent-skills.service';
-import { SkillNameTakenError, skillNameTakenToolMessage } from '@/modules/skills';
+import { SkillNameTakenError, skillNameTakenToolMessage } from '@n8n/backend-module-skills';
 import { AgentTaskService } from '@/modules/agents/agent-task.service';
 import {
 	AgentTestRunService,

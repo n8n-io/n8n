@@ -34,18 +34,19 @@ import {
 import { AgentHistoryRepository } from '@/modules/agents/repositories/agent-history.repository';
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
-import { SkillService } from '@/modules/skills';
+import { SkillService } from '@n8n/backend-module-skills';
 import {
 	deleteAllSkills,
 	deleteSkill,
 	findLatestSkillVersion,
 	findSkill,
-} from '@/modules/skills/testing';
+} from '@n8n/backend-module-skills/testing';
 import {
 	markAgentDraftDirty,
 	saveAgentDraftFenced,
 } from '@/modules/agents/utils/agent-draft.utils';
 import { getAgentSkillHash } from '@/modules/agents/utils/agent-config-hash';
+import { packagedModules } from '@/modules/modules.manifest';
 import { Telemetry } from '@/telemetry';
 
 import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
@@ -76,7 +77,7 @@ describe('Agent skills in the skills module', () => {
 		const validation = mockInstance(AgentValidationService);
 		validation.validateAgentEntityConfiguration.mockResolvedValue({ status: 'valid', issues: [] });
 		validation.validateAgentHistoryConfiguration.mockResolvedValue({ status: 'valid', issues: [] });
-		await testModules.loadModules(['skills', 'agents']);
+		await testModules.loadModules(['skills', 'agents'], packagedModules);
 		await testDb.init();
 		registerSkillUsage();
 		await Container.get(AgentsSettingsService).setEnabled(true);

@@ -5,7 +5,7 @@ import { ProjectRepository } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { randomUUID } from 'node:crypto';
 
-import { SkillService } from '@/modules/skills';
+import { SkillService } from '@n8n/backend-module-skills';
 
 import {
 	createSkill,
@@ -13,17 +13,18 @@ import {
 	findLatestSkillVersion,
 	findSkill,
 	linkSkill,
-} from '@/modules/skills/testing';
+} from '@n8n/backend-module-skills/testing';
 
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { AgentSkillRepository } from '@/modules/agents/repositories/agent-skill.repository';
+import { packagedModules } from '@/modules/modules.manifest';
 
 import { createAgent } from '../shared/db/agents';
 import { createMemberWithApiKey, createOwnerWithApiKey } from '../shared/db/users';
 import { createCustomRoleWithScopeSlugs } from '../shared/db/roles';
 import { setupTestServer } from '../shared/utils/';
 
-beforeAll(async () => await testModules.loadModules(['skills', 'agents']));
+beforeAll(async () => await testModules.loadModules(['skills', 'agents'], packagedModules));
 
 const testServer = setupTestServer({ endpointGroups: ['publicApi'] });
 

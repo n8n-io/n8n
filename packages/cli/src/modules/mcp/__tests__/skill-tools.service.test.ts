@@ -16,8 +16,8 @@ import {
 	type SkillSourceService,
 	type SkillSyncGate,
 	type WorkflowsInSkillsFlagGate,
-} from '@/modules/skills';
-import { SkillSourceRequestError, SkillSyncedError } from '@/modules/skills/testing';
+} from '@n8n/backend-module-skills';
+import { SkillSourceRequestError, SkillSyncedError } from '@n8n/backend-module-skills/testing';
 
 import { SKILL_SOURCE_TOOLS, SKILL_TOOLS } from '../mcp-scopes';
 import { USER_CALLED_MCP_TOOL_EVENT } from '../mcp.constants';

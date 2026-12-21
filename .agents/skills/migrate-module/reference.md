@@ -26,5 +26,8 @@ Examples come from the backend modularization PRs from September to November
 ## Guard a module before the move
 
 To stop new cli imports while the stack is open, add a code-health rule with
-an allowlist that only shrinks. See
-`packages/quality/policy/code-health/src/rules/skills-module-boundary.rule.ts`.
+an allowlist that only shrinks. For an example, see
+`packages/quality/policy/code-health/src/rules/skills-module-boundary.rule.ts`
+in the git history. The extraction of the skills package removed it, together
+with the related lint config patterns. `knowledge-module-boundary.rule.ts`
+uses the same helpers.

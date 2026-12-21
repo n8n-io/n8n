@@ -1,8 +1,8 @@
 # AGENTS.md
 
 `packages/cli/src/modules/agents` judgment rules. Cross-module boundaries
-(`agents-instance-ai-boundary`, `skills-module-boundary`,
-`knowledge-module-boundary`) are enforced by `@n8n/code-health`.
+(`agents-instance-ai-boundary`, `knowledge-module-boundary`) are enforced by
+`@n8n/code-health`. Skills are in the `@n8n/backend-module-skills` package.
 
 - **Docs:** update `BUILT_IN_TOOLS.md` when changing built-in tools; see
   `TEST_CHAT_RECOVERY.md` for chat recovery semantics.

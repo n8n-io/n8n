@@ -14,6 +14,7 @@ import { Container } from '@n8n/di';
 
 import { AgentRepository } from '@/modules/agents/repositories/agent.repository';
 import { UserFavoriteRepository } from '@/modules/favorites/database/repositories/user-favorite.repository';
+import { packagedModules } from '@/modules/modules.manifest';
 
 import { createAgent, ensureInstanceAgent } from './shared/db/agents';
 import { createDataTable } from './shared/db/data-tables';
@@ -23,7 +24,7 @@ import type { SuperAgentTest } from './shared/types';
 import * as utils from './shared/utils/';
 
 beforeAll(async () => {
-	await testModules.loadModules(['favorites', 'agents', 'skills']);
+	await testModules.loadModules(['favorites', 'agents', 'skills'], packagedModules);
 });
 
 const testServer = utils.setupTestServer({

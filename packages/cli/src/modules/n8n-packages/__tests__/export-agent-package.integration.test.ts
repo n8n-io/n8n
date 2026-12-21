@@ -28,8 +28,9 @@ import {
 	deleteSkill,
 	readSkillTables,
 	toSkillContent,
-} from '@/modules/skills/testing';
+} from '@n8n/backend-module-skills/testing';
 import type { CredentialTypes } from '@/credential-types';
+import { packagedModules } from '@/modules/modules.manifest';
 import type { NodeTypes } from '@/node-types';
 import { createAgent } from '@test-integration/db/agents';
 import { saveCredential } from '@test-integration/db/credentials';
@@ -89,7 +90,7 @@ async function readSourceRecords() {
 }
 
 beforeAll(async () => {
-	await testModules.loadModules(['skills', 'agents', 'n8n-packages']);
+	await testModules.loadModules(['skills', 'agents', 'n8n-packages'], packagedModules);
 	await testDb.init();
 	registerSkillUsage();
 	Container.get(ModuleRegistry).settings.set('agents', { enabled: true });

@@ -57,4 +57,4 @@ export function isSameAgentConfig(a: unknown, b: unknown): boolean {
 }
 
 /** The skills module owns the skill hash, so agents and skills APIs return the same value. */
-export { getSkillHash as getAgentSkillHash } from '@/modules/skills';
+export { getSkillHash as getAgentSkillHash } from '@n8n/backend-module-skills';
