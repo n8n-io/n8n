@@ -645,6 +645,8 @@ export class LogStreamingEventRelay extends EventRelay {
 		deactivatedVersionId,
 		source,
 		loginId,
+		reason,
+		projectId,
 		loginSourceId,
 	}: RelayEventMap['workflow-deactivated']) {
 		void this.eventBus.sendAuditEvent({
@@ -656,6 +658,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				deactivatedVersionId,
 				...auditWorkflowSource(source),
 				...(loginId !== undefined && { loginId }),
+				...(reason !== undefined && { reason, projectId }),
 				...(loginSourceId !== undefined && { loginSourceId }),
 			},
 		});
@@ -1978,9 +1981,7 @@ export class LogStreamingEventRelay extends EventRelay {
 				// Telemetry-only signal. The audit trail for redaction enforcement
 				// is emitted separately via 'redaction-enforcement-updated'.
 				break;
-			case 'promotions_who_can_promote':
 			case 'promotions_who_can_approve':
-			case 'promotions_who_can_apply':
 			case 'promotions_reviews_enabled':
 			case 'promotions_require_approval':
 			case 'promotions_project_environments':

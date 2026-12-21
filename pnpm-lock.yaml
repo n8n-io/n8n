@@ -816,6 +816,9 @@ catalogs:
     prettier:
       specifier: 3.6.2
       version: 3.6.2
+    prom-client:
+      specifier: 15.1.3
+      version: 15.1.3
     proxy-from-env:
       specifier: ^1.1.0
       version: 1.1.0
@@ -2982,6 +2985,9 @@ importers:
       n8n-workflow:
         specifier: workspace:*
         version: link:../../workflow
+      prom-client:
+        specifier: 'catalog:'
+        version: 15.1.3
     devDependencies:
       '@n8n/eslint-config':
         specifier: workspace:*
@@ -5385,6 +5391,9 @@ importers:
       '@n8n/backend-module-code-sandbox':
         specifier: workspace:*
         version: link:../modules/code-sandbox/backend
+      '@n8n/backend-module-custom-fields':
+        specifier: workspace:*
+        version: link:../modules/custom-fields/backend
       '@n8n/backend-module-data-table':
         specifier: workspace:*
         version: link:../modules/data-table/backend
@@ -5755,7 +5764,7 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=651e785d0b7bbf5be9210e1e895c39a16dc3ce8a5a3843b4819565fb6e175b90)
       prom-client:
-        specifier: 15.1.3
+        specifier: 'catalog:'
         version: 15.1.3
       psl:
         specifier: 1.15.0
@@ -8209,6 +8218,40 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
+
+  packages/modules/custom-fields/backend:
+    dependencies:
+      '@n8n/backend-common':
+        specifier: workspace:*
+        version: link:../../../@n8n/backend-common
+      '@n8n/decorators':
+        specifier: workspace:*
+        version: link:../../../@n8n/decorators
+    devDependencies:
+      '@n8n/di':
+        specifier: workspace:*
+        version: link:../../../@n8n/di
+      '@n8n/oxlint-config':
+        specifier: workspace:*
+        version: link:../../../@n8n/oxlint-config
+      '@n8n/typescript-config':
+        specifier: workspace:*
+        version: link:../../../@n8n/typescript-config
+      '@n8n/vitest-config':
+        specifier: workspace:*
+        version: link:../../../@n8n/vitest-config
+      oxlint:
+        specifier: 'catalog:'
+        version: 1.93.0(oxlint-tsgolint@7.0.2007)
+      oxlint-tsgolint:
+        specifier: 'catalog:'
+        version: 7.0.2007
+      typescript:
+        specifier: catalog:typescript
+        version: 7.1.2
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@20.19.41)(@vitest/browser-playwright@5.0.5)(@vitest/browser@5.0.5)(@vitest/coverage-istanbul@5.0.5)(@vitest/coverage-v8@5.0.5)(@vitest/ui@5.0.5)(jsdom@23.0.1(bufferutil@4.0.9)(supports-color@5.5.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@20.19.41)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.98.0)(sass@1.98.0)(tsx@4.23.16)(yaml@2.8.3))
 
   packages/modules/data-table/backend:
     dependencies:

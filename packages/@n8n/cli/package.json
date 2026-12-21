@@ -70,7 +70,7 @@
         "description": "Create and manage promotion environments, and promote or apply packages"
       },
       "promotion-settings": {
-        "description": "Get and update who can promote, approve, and apply in their own projects"
+        "description": "Get and update who can approve promotion reviews in their own projects, and whether every promote needs a review"
       },
       "promotion-review": {
         "description": "List and read promotion reviews"

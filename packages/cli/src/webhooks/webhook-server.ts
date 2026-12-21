@@ -11,7 +11,7 @@ export class WebhookServer extends AbstractServer {
 	async configure(): Promise<void> {
 		if (this.globalConfig.endpoints.metrics.enable) {
 			const { PrometheusMetricsService } = await import('@/metrics/prometheus/index.js');
-			Container.get(PrometheusMetricsService).init(this.app);
+			await Container.get(PrometheusMetricsService).init(this.app);
 		}
 
 		// Webhook procs have no REST controllers, so the test-only diagnostics routes live here.
