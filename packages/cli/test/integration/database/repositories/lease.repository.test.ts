@@ -1041,6 +1041,29 @@ describe('LeaseRepository', () => {
 			});
 		});
 
+		it('writes no start error to a row that sync revoked for new data', async () => {
+			const RESET_ROW_AFTER = {
+				leaseSessionId: null,
+				failedStartAttempts: 0,
+				nextStartAttemptAt: null,
+				lastError: null,
+				lastErrorAt: null,
+			};
+			await insertLease('reset', {
+				...holdFor(ownSessionId, 7),
+				revokedAt: new Date(Date.now() - 1000),
+			});
+
+			await repository.releaseAllOfSession(
+				kind,
+				ownSessionId,
+				[{ id: idOf('reset'), fencingToken: 7, error: 'Holder did not become ready' }],
+				{},
+			);
+
+			expect(await findRow('reset')).toMatchObject(RESET_ROW_AFTER);
+		});
+
 		it('deletes a row of the session marked removed', async () => {
 			await insertLease('removed', {
 				...holdFor(ownSessionId, 7),

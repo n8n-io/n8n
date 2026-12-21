@@ -390,9 +390,10 @@ export class LeaseRepository {
 				startFailed.map((entry) => [`${entry.id}:${entry.fencingToken}`, entry.error]),
 			);
 			const givenBackIds: number[] = [];
-			for (const { id, fencingToken } of remainingRows) {
+			for (const { id, fencingToken, revokedAt } of remainingRows) {
 				const error = failedByRow.get(`${id}:${fencingToken}`);
-				if (error === undefined) {
+				// Sync reset a revoked row for new data, so the old holder's failure does not apply to it.
+				if (error === undefined || revokedAt !== null) {
 					givenBackIds.push(id);
 				} else {
 					await manager
@@ -414,17 +415,17 @@ export class LeaseRepository {
 		});
 	}
 
-	/** Returns the ID and token of the rows of the session, only the removed ones if `onlyRemoved`; on Postgres locks them and skips rows that another transaction locks. */
+	/** Returns the ID, token and revoke time of the rows of the session, only the removed ones if `onlyRemoved`; on Postgres locks them and skips rows that another transaction locks. */
 	private async selectSessionRows(
 		manager: EntityManager,
 		leaseKind: string,
 		leaseSessionId: string,
 		lock: 'pessimistic_write' | 'for_no_key_update',
 		onlyRemoved: boolean,
-	): Promise<Array<{ id: number; fencingToken: number }>> {
+	): Promise<Array<{ id: number; fencingToken: number; revokedAt: Date | null }>> {
 		const query = manager
 			.createQueryBuilder(Lease, 'l')
-			.select(['l.id', 'l.fencingToken'])
+			.select(['l.id', 'l.fencingToken', 'l.revokedAt'])
 			.where('l.leaseKind = :leaseKind AND l.leaseSessionId = :leaseSessionId', {
 				leaseKind,
 				leaseSessionId,
@@ -432,7 +433,7 @@ export class LeaseRepository {
 		if (onlyRemoved) query.andWhere('l.removedAt IS NOT NULL');
 		if (this.isPostgres) query.setLock(lock).setOnLocked('skip_locked');
 		const rows = await query.getMany();
-		return rows.map(({ id, fencingToken }) => ({ id, fencingToken }));
+		return rows.map(({ id, fencingToken, revokedAt }) => ({ id, fencingToken, revokedAt }));
 	}
 
 	private getColumnValuesToReleaseWithEnding(
