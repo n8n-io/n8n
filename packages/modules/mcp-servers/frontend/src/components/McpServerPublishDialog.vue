@@ -97,30 +97,26 @@ function fillIn() {
 async function showChangeset(next: McpServerChangeset, isLatest: () => boolean) {
 	// Only the detail response includes unchanged apps. Never mix two draft versions.
 	const draft = next.appChanges?.length
-		? await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId).catch(
-				() => undefined,
-			)
+		? await getMcpServer(rootStore.restApiContext, props.projectId, props.serverId)
 		: undefined;
 	if (!isLatest()) return;
-	appChanges.value = reviewAppChanges(
-		next,
-		draft?.draftVersionId === next.draftVersionId ? draft : undefined,
-	);
+	if (draft && draft.draftVersionId !== next.draftVersionId) {
+		throw new Error(i18n.baseText('mcpServers.apps.conflict'));
+	}
+	appChanges.value = reviewAppChanges(next, draft);
 	changeset.value = next;
 	fillIn();
 }
 
-async function load() {
+async function load(conflict?: McpServerChangeset | null) {
 	const isLatest = latestFetch.next();
 	loading.value = true;
 	changeset.value = null;
 	appChanges.value = [];
 	try {
-		const next = await getMcpServerChangeset(
-			rootStore.restApiContext,
-			props.projectId,
-			props.serverId,
-		);
+		const next =
+			conflict ??
+			(await getMcpServerChangeset(rootStore.restApiContext, props.projectId, props.serverId));
 		if (!isLatest()) return;
 		await showChangeset(next, isLatest);
 		if (!isLatest()) return;
@@ -210,11 +206,7 @@ async function onSubmit() {
 		if (error instanceof ResponseError && error.httpStatusCode === 409) {
 			const next = changesetOfConflict(error);
 			draftMoved.value = true;
-			if (next) {
-				await showChangeset(next, latestFetch.next());
-			} else {
-				await load();
-			}
+			await load(next);
 			return;
 		}
 		if (error instanceof ResponseError && error.httpStatusCode === 422) {

@@ -131,7 +131,7 @@ async function waitForFields(name: string) {
 
 describe('McpServerPublishDialog', () => {
 	beforeEach(() => {
-		api.getMcpServer.mockResolvedValue({ ...published, draftVersionId: NEW_DRAFT_VERSION_ID });
+		api.getMcpServer.mockResolvedValue({ ...published, tools: [] });
 		api.getMcpServerChangeset.mockResolvedValue(changeset());
 		api.publishMcpServer.mockResolvedValue(published);
 	});
@@ -165,6 +165,16 @@ describe('McpServerPublishDialog', () => {
 		await render();
 		expect(await screen.findByText(expected)).toBeVisible();
 		expect(screen.queryByText(absent)).not.toBeInTheDocument();
+	});
+
+	it('does not publish when tool visibility cannot be verified for the reviewed draft', async () => {
+		api.getMcpServerChangeset.mockResolvedValue(
+			changeset({ appChanges: [{ id: 'leads', name: 'Leads', change: 'removed' }] }),
+		);
+		api.getMcpServer.mockResolvedValue({ ...published, draftVersionId: NEW_DRAFT_VERSION_ID });
+		await render();
+		await waitFor(() => expect(toast.showError).toHaveBeenCalled());
+		expect(submitButton()).toBeDisabled();
 	});
 
 	it('summarizes and publishes a draft with only app changes', async () => {
