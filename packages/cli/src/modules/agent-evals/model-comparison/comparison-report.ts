@@ -151,6 +151,7 @@ export function buildReport(
 		id: comparison.id,
 		agentId: comparison.agentId,
 		status: comparison.status,
+		trigger: comparison.trigger,
 		baselineModelKey: baseline.modelKey,
 		repeats: comparison.repeats,
 		totalRuns: runs.length,

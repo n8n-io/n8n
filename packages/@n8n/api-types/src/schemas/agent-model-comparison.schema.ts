@@ -73,6 +73,10 @@ export const modelComparisonStatusSchema = z.enum([
 ]);
 export type ModelComparisonStatus = z.infer<typeof modelComparisonStatusSchema>;
 
+/** `manual`: a user started the comparison. `schedule`: a scheduled quality check started it. */
+export const modelComparisonTriggerSchema = z.enum(['manual', 'schedule']);
+export type ModelComparisonTrigger = z.infer<typeof modelComparisonTriggerSchema>;
+
 export const modelComparisonRunStatusSchema = z.enum([
 	'queued',
 	'running',
@@ -178,6 +182,7 @@ export interface ModelComparisonReport {
 	id: string;
 	agentId: string;
 	status: ModelComparisonStatus;
+	trigger: ModelComparisonTrigger;
 	baselineModelKey: string;
 	repeats: number;
 	totalRuns: number;
@@ -198,12 +203,58 @@ export interface ModelComparisonReport {
 export interface ModelComparisonSummary {
 	id: string;
 	status: ModelComparisonStatus;
+	trigger: ModelComparisonTrigger;
 	createdAt: string;
 	baselineModelKey: string;
 	/** The candidate models, in the order of the request. */
 	modelKeys: string[];
+	/** The candidate models with at least one completed or failed run, in the order of the request. */
+	modelKeysWithRuns: string[];
+	/** A user replays the comparison now. A replay of a scheduled check is not a new check. */
+	replaying: boolean;
 	repeats: number;
 	totalRuns: number;
 	/** Completed, failed and cancelled runs. */
 	finishedRuns: number;
+}
+
+// ---------------------------------------------------------------------------
+// Scheduled quality checks
+// ---------------------------------------------------------------------------
+
+/** Unattended checks spend credits, so every schedule has a cap. This is the highest cap. */
+export const QUALITY_CHECK_MAX_SPEND_CAP_USD = 100;
+
+/** `disabled` keeps the settings of the schedule and runs no check. */
+export const qualityCheckCadenceSchema = z.enum(['disabled', 'weekly', 'monthly']);
+export type QualityCheckCadence = z.infer<typeof qualityCheckCadenceSchema>;
+
+export class SaveQualityCheckScheduleDto extends Z.class({
+	cadence: qualityCheckCadenceSchema,
+	spendCapUsd: z.number().positive().max(QUALITY_CHECK_MAX_SPEND_CAP_USD),
+}) {}
+
+/** What the last due check did: it started, or why it did not start. */
+export type QualityCheckOutcome =
+	| 'started'
+	| 'skipped-unpublished'
+	| 'skipped-no-user'
+	| 'skipped-flag'
+	| 'skipped-no-models'
+	| 'skipped-over-cap'
+	| 'skipped-busy'
+	| 'skipped-unavailable';
+
+export interface QualityCheckSchedule {
+	agentId: string;
+	cadence: QualityCheckCadence;
+	spendCapUsd: number;
+	/** The user who saved the schedule. The checks run as this user. */
+	runAsUserId: string | null;
+	/** `null` when the schedule is disabled or the scheduler is off. */
+	nextRunAt: string | null;
+	lastRunAt: string | null;
+	lastOutcome: QualityCheckOutcome | null;
+	lastError: string | null;
+	lastComparisonId: string | null;
 }

@@ -34,12 +34,13 @@ Auto-generated from the PostgreSQL migrations in @n8n/db. Do not edit by hand.
 | [public.agent_history](public.agent_history.md) | 11 |  | BASE TABLE |
 | [public.agent_knowledge_dependency](public.agent_knowledge_dependency.md) | 3 |  | BASE TABLE |
 | [public.agent_message_queue](public.agent_message_queue.md) | 10 |  | BASE TABLE |
-| [public.agent_model_comparison](public.agent_model_comparison.md) | 13 |  | BASE TABLE |
+| [public.agent_model_comparison](public.agent_model_comparison.md) | 16 |  | BASE TABLE |
 | [public.agent_model_comparison_recording](public.agent_model_comparison_recording.md) | 5 |  | BASE TABLE |
 | [public.agent_model_comparison_run](public.agent_model_comparison_run.md) | 29 |  | BASE TABLE |
 | [public.agent_plan](public.agent_plan.md) | 8 |  | BASE TABLE |
 | [public.agent_plan_history](public.agent_plan_history.md) | 6 |  | BASE TABLE |
 | [public.agent_publish_history](public.agent_publish_history.md) | 8 |  | BASE TABLE |
+| [public.agent_quality_check_schedule](public.agent_quality_check_schedule.md) | 11 |  | BASE TABLE |
 | [public.agent_skill_dependency](public.agent_skill_dependency.md) | 4 |  | BASE TABLE |
 | [public.agent_task_definition](public.agent_task_definition.md) | 8 |  | BASE TABLE |
 | [public.agent_task_run_lock](public.agent_task_run_lock.md) | 6 |  | BASE TABLE |
@@ -308,6 +309,8 @@ erDiagram
 "public.agent_publish_history" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
 "public.agent_publish_history" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_publish_history" }o--o| "public.agent_history" : "FOREIGN KEY (#quot;versionId#quot;) REFERENCES agent_history(#quot;versionId#quot;) ON DELETE SET NULL"
+"public.agent_quality_check_schedule" }o--o| "public.user" : "FOREIGN KEY (#quot;runAsUserId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE SET NULL"
+"public.agent_quality_check_schedule" |o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_skill_dependency" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
 "public.agent_skill_dependency" }o--|| "public.skill" : "FOREIGN KEY (#quot;skillId#quot;) REFERENCES skill(id) ON DELETE CASCADE"
 "public.agent_skill_dependency" }o--o| "public.skill_version" : "FOREIGN KEY (#quot;skillVersionId#quot;) REFERENCES skill_version(id)"
@@ -929,9 +932,12 @@ erDiagram
   uuid id
   json models
   integer repeats
+  timestamp_3__with_time_zone replayedAt
   json skipped
+  double_precision spendCapUsd
   timestamp_3__with_time_zone startedAt
   varchar_16_ status
+  varchar_16_ trigger
   timestamp_3__with_time_zone updatedAt
 }
 "public.agent_model_comparison_recording" {
@@ -999,6 +1005,19 @@ erDiagram
   boolean isLegacy
   uuid userId FK
   varchar_36_ versionId FK
+}
+"public.agent_quality_check_schedule" {
+  varchar_36_ agentId FK
+  varchar_16_ cadence
+  timestamp_3__with_time_zone createdAt
+  uuid lastComparisonId
+  text lastError
+  varchar_32_ lastOutcome
+  timestamp_3__with_time_zone lastRunAt
+  varchar_36_ projectId
+  uuid runAsUserId FK
+  double_precision spendCapUsd
+  timestamp_3__with_time_zone updatedAt
 }
 "public.agent_skill_dependency" {
   varchar_36_ agentId FK
