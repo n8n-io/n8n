@@ -120,7 +120,7 @@ describe('accounts with no records', () => {
 		admin.seedWorld.mockResolvedValue({});
 		const worlds = { airtable: { timezone: 'UTC', entities: [{ created: '{{date:-1d}}' }] } };
 
-		const seeded = await seed(admin, [service('airtable')], worlds, [], [], 'America/New_York');
+		const seeded = await seed(admin, [service('airtable', [])], worlds, [], [], 'America/New_York');
 		vi.useRealTimers();
 
 		expect(admin.seedWorld.mock.calls[0][2]).toEqual({
