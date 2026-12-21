@@ -1,12 +1,11 @@
+import { DURATION_BUCKETS_SECONDS } from '@n8n/backend-common';
 import { EventService } from '@n8n/backend-services';
 import { PrometheusMetricsConfig } from '@n8n/config';
+import type { PrometheusClient, PrometheusMetricsCollector } from '@n8n/decorators';
 import { Service } from '@n8n/di';
-import promClient from 'prom-client';
+import type { Application } from 'express';
 
-import { InstanceAiRunProbe } from '@/modules/instance-ai/instance-ai-run-probe';
-
-import type { PrometheusMetricsCollector } from './base';
-import { DURATION_BUCKETS_SECONDS } from './constant';
+import { InstanceAiRunProbe } from './instance-ai-run-probe';
 
 /**
  * Tracks Instance AI run counts, durations, and tool-call outcomes, driven off the
@@ -25,33 +24,33 @@ export class PrometheusInstanceAiMetricsService implements PrometheusMetricsColl
 		return true;
 	}
 
-	init() {
-		const runsTotal = new promClient.Counter({
+	init(_app: Application, client: PrometheusClient) {
+		const runsTotal = new client.Counter({
 			name: `${this.config.prefix}instance_ai_runs_total`,
 			help: 'Total number of Instance AI runs.',
 			labelNames: ['status', 'model'],
 		});
 
-		const runDurationHistogram = new promClient.Histogram({
+		const runDurationHistogram = new client.Histogram({
 			name: `${this.config.prefix}instance_ai_run_duration_seconds`,
 			help: 'Instance AI run duration in seconds.',
 			labelNames: ['status'],
 			buckets: DURATION_BUCKETS_SECONDS,
 		});
 
-		const toolCallsTotal = new promClient.Counter({
+		const toolCallsTotal = new client.Counter({
 			name: `${this.config.prefix}instance_ai_tool_calls_total`,
 			help: 'Total number of tool calls made during Instance AI runs.',
 		});
 		toolCallsTotal.inc(0);
 
-		const toolErrorsTotal = new promClient.Counter({
+		const toolErrorsTotal = new client.Counter({
 			name: `${this.config.prefix}instance_ai_tool_errors_total`,
 			help: 'Total number of failed tool calls during Instance AI runs.',
 		});
 		toolErrorsTotal.inc(0);
 
-		const tokensTotal = new promClient.Counter({
+		const tokensTotal = new client.Counter({
 			name: `${this.config.prefix}instance_ai_tokens_total`,
 			help: 'Total number of tokens used by Instance AI runs.',
 			labelNames: ['type'],
@@ -59,13 +58,13 @@ export class PrometheusInstanceAiMetricsService implements PrometheusMetricsColl
 		tokensTotal.inc({ type: 'input' }, 0);
 		tokensTotal.inc({ type: 'output' }, 0);
 
-		const costTotal = new promClient.Counter({
+		const costTotal = new client.Counter({
 			name: `${this.config.prefix}instance_ai_cost_usd_total`,
 			help: 'Total estimated cost in USD of Instance AI runs (models.dev pricing).',
 		});
 		costTotal.inc(0);
 
-		const runsRefusedTotal = new promClient.Counter({
+		const runsRefusedTotal = new client.Counter({
 			name: `${this.config.prefix}instance_ai_runs_refused_total`,
 			help: 'Instance AI runs refused by a concurrency cap, by reason.',
 			labelNames: ['reason'],
@@ -78,7 +77,7 @@ export class PrometheusInstanceAiMetricsService implements PrometheusMetricsColl
 		});
 
 		const runProbe = this.runProbe;
-		new promClient.Gauge({
+		new client.Gauge({
 			name: `${this.config.prefix}instance_ai_active_runs`,
 			help: 'Number of Instance AI runs currently executing.',
 			collect() {
@@ -87,55 +86,55 @@ export class PrometheusInstanceAiMetricsService implements PrometheusMetricsColl
 		});
 
 		// Durable event log (RFC: instance-ai durable event log).
-		const durableLogRowsTotal = new promClient.Counter({
+		const durableLogRowsTotal = new client.Counter({
 			name: `${this.config.prefix}instance_ai_durable_log_rows_total`,
 			help: 'Durable Instance AI event rows appended (structural facts + coalesced blocks).',
 		});
 		durableLogRowsTotal.inc(0);
 
-		const durableLogBytesTotal = new promClient.Counter({
+		const durableLogBytesTotal = new client.Counter({
 			name: `${this.config.prefix}instance_ai_durable_log_bytes_total`,
 			help: 'Serialized payload bytes appended to the durable Instance AI event log.',
 		});
 		durableLogBytesTotal.inc(0);
 
-		const durableLogQueueLatency = new promClient.Histogram({
+		const durableLogQueueLatency = new client.Histogram({
 			name: `${this.config.prefix}instance_ai_durable_log_queue_latency_seconds`,
 			help: 'Time from event publish to durable batch persistence, per event.',
 			buckets: [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5],
 		});
 
-		const durableLogAppendConflictsTotal = new promClient.Counter({
+		const durableLogAppendConflictsTotal = new client.Counter({
 			name: `${this.config.prefix}instance_ai_durable_log_append_conflicts_total`,
 			help: 'Retried (threadId, seq) append collisions between concurrent writers.',
 		});
 		durableLogAppendConflictsTotal.inc(0);
 
-		const durableLogAppendFailuresTotal = new promClient.Counter({
+		const durableLogAppendFailuresTotal = new client.Counter({
 			name: `${this.config.prefix}instance_ai_durable_log_append_failures_total`,
 			help: 'Durable-log batches dropped after exhausting append retries.',
 		});
 		durableLogAppendFailuresTotal.inc(0);
 
-		const durableLogReplaysTotal = new promClient.Counter({
+		const durableLogReplaysTotal = new client.Counter({
 			name: `${this.config.prefix}instance_ai_durable_log_replays_total`,
 			help: 'SSE reconnects that served a replay from the durable event log.',
 		});
 		durableLogReplaysTotal.inc(0);
 
-		const durableLogReplayCursorAge = new promClient.Histogram({
+		const durableLogReplayCursorAge = new client.Histogram({
 			name: `${this.config.prefix}instance_ai_durable_log_replay_cursor_age_events`,
 			help: 'How many events behind the log head a reconnecting cursor was.',
 			buckets: [1, 5, 25, 100, 500],
 		});
 
-		const historyFoldDuration = new promClient.Histogram({
+		const historyFoldDuration = new client.Histogram({
 			name: `${this.config.prefix}instance_ai_history_fold_duration_seconds`,
 			help: 'Latency of deriving history agent trees by folding the durable log.',
 			buckets: [0.001, 0.005, 0.01, 0.05, 0.1, 0.5],
 		});
 
-		const runsSweptTotal = new promClient.Counter({
+		const runsSweptTotal = new client.Counter({
 			name: `${this.config.prefix}instance_ai_runs_swept_total`,
 			help: 'Crashed Instance AI runs resolved by the interrupted-run sweep.',
 			labelNames: ['outcome'],

@@ -505,8 +505,6 @@ export default defineConfig(
 								'!@/modules/',
 								'!@/modules/agents/',
 								'!@/modules/agents/agent-execution-probe',
-								'!@/modules/instance-ai/',
-								'!@/modules/instance-ai/instance-ai-run-probe',
 								'!@/services/',
 								'!@/services/database-independent-routes.service',
 							],

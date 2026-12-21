@@ -18,7 +18,6 @@ import type { PrometheusEncryptionMetricsService } from '../prometheus/encryptio
 import type { PrometheusEventBusMetricsService } from '../prometheus/event-bus-metrics.service';
 import type { PrometheusExecutionDataMetricsService } from '../prometheus/execution-data-metrics.service';
 import type { PrometheusAgentMetricsService } from '../prometheus/agent-metrics.service';
-import type { PrometheusInstanceAiMetricsService } from '../prometheus/instance-ai-metrics.service';
 import type { PrometheusInstanceRoleMetricsService } from '../prometheus/instance-role-metrics.service';
 import type { PrometheusMcpPostSaveMetricsService } from '../prometheus/mcp-post-save-metrics.service';
 import type { PrometheusPollTriggerMetricsService } from '../prometheus/poll-trigger-metrics.service';
@@ -78,7 +77,6 @@ describe('PrometheusMetricsService', () => {
 	let encryption: Mocked<PrometheusEncryptionMetricsService>;
 	let webhook: Mocked<PrometheusWebhookAndFormMetricsService>;
 	let workflowInfo: Mocked<PrometheusWorkflowInfoMetricsService>;
-	let instanceAi: Mocked<PrometheusInstanceAiMetricsService>;
 	let agent: Mocked<PrometheusAgentMetricsService>;
 	let mcpPostSave: Mocked<PrometheusMcpPostSaveMetricsService>;
 	let dbPool: Mocked<PrometheusDbPoolMetricsService>;
@@ -120,7 +118,6 @@ describe('PrometheusMetricsService', () => {
 			dnsCache,
 			webhook,
 			workflowInfo,
-			instanceAi,
 			agent,
 			mcpPostSave,
 			dbPool,
@@ -169,7 +166,6 @@ describe('PrometheusMetricsService', () => {
 		dnsCache = mock<PrometheusDnsCacheMetricsService>({ enabled: true });
 		webhook = mock<PrometheusWebhookAndFormMetricsService>({ enabled: true });
 		workflowInfo = mock<PrometheusWorkflowInfoMetricsService>({ enabled: true });
-		instanceAi = mock<PrometheusInstanceAiMetricsService>({ enabled: true });
 		agent = mock<PrometheusAgentMetricsService>({ enabled: true });
 		mcpPostSave = mock<PrometheusMcpPostSaveMetricsService>({ enabled: true });
 		dbPool = mock<PrometheusDbPoolMetricsService>({ enabled: true });
@@ -218,7 +214,6 @@ describe('PrometheusMetricsService', () => {
 			expect(dnsCache.init).toHaveBeenCalledWith(app, promClient);
 			expect(webhook.init).toHaveBeenCalledWith(app, promClient);
 			expect(workflowInfo.init).toHaveBeenCalledWith(app, promClient);
-			expect(instanceAi.init).toHaveBeenCalledWith(app, promClient);
 			expect(agent.init).toHaveBeenCalledWith(app, promClient);
 			expect(mcpPostSave.init).toHaveBeenCalledWith(app, promClient);
 			expect(dbPool.init).toHaveBeenCalledWith(app, promClient);
