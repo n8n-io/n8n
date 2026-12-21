@@ -307,7 +307,7 @@ export interface QualityDecisions {
 }
 
 export class DismissModelDto extends Z.class({
-	comparisonId: z.string().uuid(),
+	comparisonId: z.uuid(),
 	modelKey: z.string().min(1).max(512),
 }) {}
 

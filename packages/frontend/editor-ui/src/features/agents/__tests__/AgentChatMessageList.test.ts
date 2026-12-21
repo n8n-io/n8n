@@ -185,7 +185,13 @@ vi.mock('@n8n/i18n', () => ({
 describe('AgentChatMessageList', () => {
 	describe('mark as example', () => {
 		const reply: ChatMessage = { id: 'r', role: 'assistant', content: 'Done', status: 'success' };
-		const base = { messages: [reply], projectId: 'p', agentId: 'a', sessionId: 's' };
+		const base = {
+			messages: [reply],
+			messagingState: 'idle' as const,
+			projectId: 'p',
+			agentId: 'a',
+			sessionId: 's',
+		};
 
 		it('shows the button under the final reply of a test run', () => {
 			const wrapper = mount(AgentChatMessageList, { props: { ...base, testRun: true } });
