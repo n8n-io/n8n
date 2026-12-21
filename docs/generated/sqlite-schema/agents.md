@@ -359,7 +359,7 @@ erDiagram
   varchar_36_ agentId FK
   datetime_3_ cancelledAt
   datetime_3_ createdAt
-  varchar_36_ executionId
+  varchar_36_ executionId FK
   datetime_3_ firedAt
   varchar id PK
   TEXT metadata

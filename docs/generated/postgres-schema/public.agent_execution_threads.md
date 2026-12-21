@@ -195,7 +195,7 @@ erDiagram
   varchar_36_ agentId FK
   timestamp_3__with_time_zone cancelledAt
   timestamp_3__with_time_zone createdAt
-  varchar_36_ executionId
+  varchar_36_ executionId FK
   timestamp_3__with_time_zone firedAt
   uuid id
   json metadata
