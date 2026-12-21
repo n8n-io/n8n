@@ -246,13 +246,12 @@ test.describe(
 			await expect
 				.poll(async () => await builder.getConfigurationWidthRatio())
 				.toBeCloseTo(0.35, 3);
-			for (const width of [1280, 1920, 2560]) {
+			for (const width of [1280, 1920, 2560, 1440]) {
 				await n8n.page.setViewportSize({ width, height: 900 });
 				await expect
 					.poll(async () => await builder.getConfigurationWidthRatio())
 					.toBeCloseTo(0.35, 3);
 			}
-			await n8n.page.setViewportSize({ width: 1440, height: 900 });
 			await expect(builder.getBuildAgentAttachment()).toBeVisible();
 			await builder.getComposer('build').fill('Add a project knowledge tool');
 			await builder.resizeConfiguration(600);

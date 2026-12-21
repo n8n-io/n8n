@@ -1,5 +1,3 @@
-import '../openapi-extend';
-
 import { z } from 'zod';
 import { datetimeRegex } from 'zod/v3';
 
@@ -12,5 +10,5 @@ export const isoDateTime = ({ offset = false }: { offset?: boolean } = {}) => {
 	return z
 		.string()
 		.refine((value) => pattern.test(value), { message: 'Invalid datetime' })
-		.openapi({ format: 'date-time' });
+		.meta({ format: 'date-time' });
 };

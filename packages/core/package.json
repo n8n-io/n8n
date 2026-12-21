@@ -44,7 +44,6 @@
     "@types/mime-types": "catalog:",
     "@types/ms": "catalog:",
     "@types/ssh2": "catalog:",
-    "@types/uuid": "catalog:",
     "@n8n/vitest-config": "workspace:*",
     "@vitest/coverage-istanbul": "catalog:",
     "@vitest/coverage-v8": "catalog:",

@@ -11,15 +11,26 @@ describe('getEngineV2BuildRules', () => {
 	const rules = getEngineV2BuildRules();
 
 	it('lists the node types that the engine check blocks', () => {
-		expect(rules).toContain('`n8n-nodes-base.formTrigger`');
-		expect(rules).toContain('every node whose type starts with `@n8n/n8n-nodes-langchain.`');
-		// The package prefix already covers these types.
-		expect(rules).not.toContain('`@n8n/n8n-nodes-langchain.chatTrigger`');
-		expect(rules).not.toContain('`@n8n/n8n-nodes-langchain.mcpTrigger`');
 		for (const entry of NODE_TYPE_DENYLIST) {
-			if (entry.type.startsWith('@n8n/n8n-nodes-langchain.')) continue;
 			expect(rules).toContain(`\`${entry.type}\``);
 		}
+		const line = rules.split('\n').find((text) => text.includes('does not run these nodes'));
+		expect(line).not.toContain('`@n8n/n8n-nodes-langchain.agent`');
+	});
+
+	it('names the AI Agent and the sub-nodes that engine v2 does not run', () => {
+		const line = rules.split('\n').find((text) => text.includes('Engine v2 runs the AI Agent'));
+		expect(line).toContain(
+			'of version 3 or later. It runs every sub-node of the AI Agent except these',
+		);
+		expect(line).toContain('with every SDK helper: `@n8n/n8n-nodes-langchain.toolWorkflow`');
+		expect(line).toContain(
+			'every node whose type matches `n8n-nodes-base.*HitlTool` (`*` is any text)',
+		);
+		expect(line).toContain('`memory()`: every node');
+		expect(line).toContain(
+			'`tool()`: every node whose type starts with `@n8n/n8n-nodes-langchain.vectorStore`',
+		);
 	});
 
 	it('lists the workflow-level limits that the engine check blocks', () => {

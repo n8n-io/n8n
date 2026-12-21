@@ -419,7 +419,7 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(queryByTestId('instance-ai-browser-preview-note-dialog')).not.toBeInTheDocument();
 			expect(postCloudBrowserReturnControl).toHaveBeenCalledWith({}, 'thread-1', 'task-1', {
 				note: undefined,
-				shouldSaveLogin: false,
+				shouldSaveLogin: undefined,
 			});
 			expect(getByTestId('instance-ai-browser-preview-frame')).toHaveClass('viewOnly');
 		});
@@ -499,7 +499,7 @@ describe('InstanceAiBrowserPreview', () => {
 
 			expect(postCloudBrowserReturnControl).toHaveBeenCalledWith({}, 'thread-1', 'task-1', {
 				note: undefined,
-				shouldSaveLogin: false,
+				shouldSaveLogin: undefined,
 			});
 			expect(queryByTestId('instance-ai-browser-preview-note-dialog')).not.toBeInTheDocument();
 			expect(queryByTestId('instance-ai-browser-preview-banner')).not.toBeInTheDocument();
@@ -517,7 +517,7 @@ describe('InstanceAiBrowserPreview', () => {
 
 			expect(postCloudBrowserReturnControl).toHaveBeenCalledWith({}, 'thread-1', 'task-1', {
 				note: 'I accepted the cookies',
-				shouldSaveLogin: false,
+				shouldSaveLogin: undefined,
 			});
 			expect(queryByTestId('instance-ai-browser-preview-note-dialog')).not.toBeInTheDocument();
 		});
@@ -820,7 +820,7 @@ describe('InstanceAiBrowserPreview', () => {
 				{},
 				'thread-1',
 				'task-1',
-				{ note: undefined, shouldSaveLogin: false },
+				{ note: undefined, shouldSaveLogin: undefined },
 			);
 		});
 
@@ -836,7 +836,7 @@ describe('InstanceAiBrowserPreview', () => {
 				{},
 				'thread-1',
 				'task-1',
-				{ note: undefined, shouldSaveLogin: false },
+				{ note: undefined, shouldSaveLogin: undefined },
 			);
 		});
 
@@ -863,7 +863,7 @@ describe('InstanceAiBrowserPreview', () => {
 					{},
 					'thread-1',
 					'task-1',
-					{ note: undefined, shouldSaveLogin: false },
+					{ note: undefined, shouldSaveLogin: undefined },
 				);
 			} finally {
 				vi.useRealTimers();
@@ -920,7 +920,7 @@ describe('InstanceAiBrowserPreview', () => {
 			expect(fetchCloudBrowserLoginToSave).not.toHaveBeenCalled();
 			expect(postCloudBrowserReturnControl).toHaveBeenCalledWith({}, 'thread-1', 'task-1', {
 				note: undefined,
-				shouldSaveLogin: false,
+				shouldSaveLogin: undefined,
 			});
 		});
 

@@ -1,3 +1,4 @@
+import { runWithModelCallContext } from '@n8n/ai-utilities/model-usage';
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
 import { TextDraftPort, type TextDraftResult } from '@n8n/backend-module-mcp-servers';
 import { OutboundHttp } from '@n8n/backend-network';
@@ -55,12 +56,18 @@ export class TextDraftAdapter extends TextDraftPort {
 			const modelConfig = await models.resolveAgentModelConfig(user);
 			const { createModel, getCatalogModelId } = await import('@n8n/agents');
 			const { generateText } = await import('ai');
-			const { text, usage } = await generateText({
-				model: createModel(modelConfig, createAiProxyFetch(this.outboundHttp)),
-				prompt,
-				maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS,
-				abortSignal: AbortSignal.timeout(DRAFT_TIMEOUT_MS),
-			});
+			// Record the draft as an Assistant call of this person. It runs outside a chat, so it
+			// has no thread and no project.
+			const { text, usage } = await runWithModelCallContext(
+				{ callerType: 'instance-ai', credential: { managedBy: 'assistant' }, userId: user.id },
+				async () =>
+					await generateText({
+						model: createModel(modelConfig, createAiProxyFetch(this.outboundHttp)),
+						prompt,
+						maxOutputTokens: DRAFT_MAX_OUTPUT_TOKENS,
+						abortSignal: AbortSignal.timeout(DRAFT_TIMEOUT_MS),
+					}),
+			);
 			await this.claimCredits(user, getCatalogModelId(modelConfig), usage);
 			return { status: 'drafted', text };
 		} catch (error) {

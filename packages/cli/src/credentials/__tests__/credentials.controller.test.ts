@@ -156,7 +156,6 @@ describe('CredentialsController', () => {
 				]);
 				expect(getUsableCredentials).toHaveBeenCalledWith(request.user, {
 					projectId: 'project-1',
-					excludePersonalRoute: forAgent === 'true',
 					excludeResolvable: forAgent === 'true',
 				});
 			},

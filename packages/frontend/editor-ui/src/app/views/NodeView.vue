@@ -13,6 +13,7 @@ import {
 	useTemplateRef,
 	inject,
 } from 'vue';
+import { useEventListener, useTimeoutFn } from '@vueuse/core';
 import { CanvasLayerDepthKey } from '@/app/constants/injectionKeys';
 import { useEditorContext } from '@/app/composables/useEditorContext';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
@@ -40,9 +41,9 @@ import type { WorkflowDataUpdate } from '@n8n/rest-api-client/api/workflows';
 import type {
 	Connection,
 	Dimensions,
-	ViewportTransform,
+	Viewport,
 	XYPosition as VueFlowXYPosition,
-} from '@vue-flow/core';
+} from '@xyflow/vue';
 import type {
 	CanvasNode,
 	CanvasNodeMoveEvent,
@@ -64,6 +65,7 @@ import {
 	NODE_CREATOR_OPEN_SOURCES,
 	NO_OP_NODE_TYPE,
 	STICKY_NODE_TYPE,
+	TIME,
 	WORKFLOW_SETTINGS_MODAL_KEY,
 	WORKFLOW_PUBLISH_MODAL_KEY,
 	WORKFLOW_SHARE_MODAL_KEY,
@@ -381,8 +383,9 @@ const showEmptyCanvasComposer = computed(
 		isInstanceAiReady.value &&
 		buildManuallyByDefaultStore.isComposerVariant,
 );
-const isCanvasEmpty = computed(() => (workflowDocumentStore?.value?.allNodes ?? []).length === 0);
 // EOF Experiment cleanup
+
+const isCanvasEmpty = computed(() => (workflowDocumentStore?.value?.allNodes ?? []).length === 0);
 
 const runWorkflowButtonType = computed(() =>
 	isDemoRoute.value ? 'secondary' : executionButtonType.value,
@@ -782,12 +785,34 @@ function onCanvasMenuAction(action: CanvasMenuAction, nodeIds: string[]) {
 	canvasRef.value?.executeCanvasMenuAction(action, nodeIds);
 }
 
+const surveyTimer = useTimeoutFn(
+	() => {
+		if (document.hidden || !keyBindingsEnabled.value || nodeCreatorStore.isCreateNodeActive) return;
+		void npsSurveyStore.showNpsSurveyIfPossible();
+	},
+	10 * TIME.SECOND,
+	{ immediate: false },
+);
+
+useEventListener(
+	() => (surveyTimer.isPending.value ? window : null),
+	['pointerdown', 'pointermove', 'keydown', 'wheel'],
+	() => surveyTimer.start(),
+	{ capture: true, passive: true },
+);
+watch([workflowId, isCanvasEmpty], surveyTimer.stop);
+
+function onWorkflowSaved({ isFirstSave }: { isFirstSave: boolean }) {
+	if (isFirstSave || isCanvasEmpty.value || !npsSurveyStore.shouldShowNpsSurveyNext) return;
+	surveyTimer.start();
+}
+
 function addWorkflowSavedEventBindings() {
-	canvasEventBus.on('saved:workflow', npsSurveyStore.showNpsSurveyIfPossible);
+	canvasEventBus.on('saved:workflow', onWorkflowSaved);
 }
 
 function removeWorkflowSavedEventBindings() {
-	canvasEventBus.off('saved:workflow', npsSurveyStore.showNpsSurveyIfPossible);
+	canvasEventBus.off('saved:workflow', onWorkflowSaved);
 	canvasEventBus.off('saved:workflow', onSaveFromWithinExecutionDebug);
 }
 
@@ -940,7 +965,7 @@ function onCreateConnectionCancelled(
 		return;
 	}
 
-	uiStore.lastInteractedWithNodeId = event.nodeId;
+	uiStore.lastInteractedWithNodeId = event.nodeId ?? undefined;
 	uiStore.lastInteractedWithNodeHandle = event.handleId;
 	uiStore.lastCancelledConnectionPosition = [position.x, position.y];
 
@@ -1760,14 +1785,14 @@ async function onSaveFromWithinExecutionDebug() {
  * Canvas
  */
 
-const viewportTransform = ref<ViewportTransform>({ x: 0, y: 0, zoom: 1 });
+const viewportTransform = ref<Viewport>({ x: 0, y: 0, zoom: 1 });
 const viewportDimensions = ref<Dimensions>({ width: 0, height: 0 });
 
 const viewportBoundaries = computed<ViewportBoundaries>(() =>
 	getBounds(viewportTransform.value, viewportDimensions.value),
 );
 
-function onViewportChange(viewport: ViewportTransform, dimensions: Dimensions) {
+function onViewportChange(viewport: Viewport, dimensions: Dimensions) {
 	viewportTransform.value = viewport;
 	viewportDimensions.value = dimensions;
 	uiStore.nodeViewOffsetPosition = [viewport.x, viewport.y];
