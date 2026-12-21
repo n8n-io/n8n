@@ -934,6 +934,7 @@ describe('NodeCredentials', () => {
 				},
 				currentNodeName: 'OpenAI no creds',
 				type: 'openAiApi',
+				credentialsForNode: expect.any(Function),
 			});
 		});
 
@@ -2670,19 +2671,50 @@ describe('NodeCredentials', () => {
 				]);
 			});
 
-			it('does not copy the backup to other nodes that get the credential automatically', async () => {
-				setVariant('variant');
+			async function selectAndGetCredentialsForNode() {
 				const assignSpy = vi.spyOn(workflowDocumentStore, 'assignCredentialToMatchingNodes');
 				renderComponent({ props: { node: nodeWithCred, overrideCredType: '' } });
 
 				await userEvent.click(screen.getByTestId('node-credentials-select'));
 				await userEvent.click(screen.getByTestId('node-credentials-select-item-cred-2'));
 
-				expect(assignSpy).toHaveBeenCalledWith(
-					expect.objectContaining({
-						credentials: { id: 'cred-2', name: 'Other Google Key' },
+				const call = assignSpy.mock.calls.at(-1)?.[0];
+				expect(call?.credentials).toEqual({ id: 'cred-2', name: 'Other Google Key' });
+				return call?.credentialsForNode;
+			}
+
+			it('turns the backup on for other Gateway nodes that get the credential automatically', async () => {
+				setVariant('variant');
+				const credentialsForNode = await selectAndGetCredentialsForNode();
+
+				expect(credentialsForNode?.({ ...googleAiNode, name: 'Other Google AI' })).toEqual({
+					id: 'cred-2',
+					name: 'Other Google Key',
+					__aiGatewayFallback: true,
+				});
+			});
+
+			it('does not turn the backup on for other nodes that Gateway credits cannot run', async () => {
+				setVariant('variant');
+				const credentialsForNode = await selectAndGetCredentialsForNode();
+
+				expect(
+					credentialsForNode?.({
+						...googleAiNode,
+						name: 'HTTP Request',
+						type: 'n8n-nodes-base.httpRequest',
 					}),
-				);
+				).toEqual({ id: 'cred-2', name: 'Other Google Key' });
+			});
+
+			it('does not turn the backup on for other nodes in the control', async () => {
+				setVariant('control');
+				const credentialsForNode = await selectAndGetCredentialsForNode();
+
+				expect(credentialsForNode?.({ ...googleAiNode, name: 'Other Google AI' })).toEqual({
+					id: 'cred-2',
+					name: 'Other Google Key',
+				});
 			});
 
 			it('turns the backup on when the user replaces a missing credential', async () => {
