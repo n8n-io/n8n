@@ -170,6 +170,7 @@ function setEmails(values: TagsInputValue[]) {
 				<div :class="$style.emails">
 					<N8nTagsInput
 						:model-value="settings.emails"
+						size="medium"
 						:placeholder="i18n.baseText('agentImprove.settings.hears.placeholder')"
 						:disabled="disabled || off"
 						:aria-labelledby="emailsLabelId"

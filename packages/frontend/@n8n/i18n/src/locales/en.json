@@ -13047,7 +13047,7 @@
 	"agentImprove.settings.when.weekly": "Every week",
 	"agentImprove.settings.when.hint": "How often to compare",
 	"agentImprove.settings.hears": "Who hears about it",
-	"agentImprove.settings.hears.hint": "Changes always show in the agent's Inbox. Also email these addresses",
+	"agentImprove.settings.hears.hint": "Changes always show in the agent's Inbox. You can also get them by email.",
 	"agentImprove.settings.hears.placeholder": "name{'@'}company.com",
 	"agents.builder.header.tab.memory": "Memory",
 	"agents.builder.header.tab.agentEvals": "Evals",

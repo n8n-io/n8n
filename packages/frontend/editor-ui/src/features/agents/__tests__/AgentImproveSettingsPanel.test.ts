@@ -46,7 +46,7 @@ describe('AgentImproveSettingsPanel', () => {
 		const { getByText, getByTestId } = renderComponent({ pinia: createTestingPinia() });
 
 		expect(
-			getByText("Changes always show in the agent's Inbox. Also email these addresses"),
+			getByText("Changes always show in the agent's Inbox. You can also get them by email."),
 		).toBeInTheDocument();
 		expect(getByTestId('agent-improve-emails').querySelectorAll('[data-reka-collection-item]')).toHaveLength(0);
 	});
