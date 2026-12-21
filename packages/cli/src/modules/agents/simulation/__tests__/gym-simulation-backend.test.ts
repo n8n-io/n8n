@@ -11,7 +11,11 @@ import {
 	type GymRequest,
 	type GymResponse,
 } from '../gym/agent-simulation-gym';
-import { GYM_CALL_TIMEOUT_MS, GymSimulationBackend } from '../gym/gym-simulation-backend';
+import {
+	GYM_CALL_TIMEOUT_MS,
+	GymSimulationBackend,
+	LLM_MOCK_CALL_TIMEOUT_MS,
+} from '../gym/gym-simulation-backend';
 import { SimulationBackendRegistry } from '../simulation-backend-registry';
 import {
 	type OutboundRequest,
@@ -959,7 +963,10 @@ describe('GymSimulationBackend', () => {
 
 			expect(reply).toEqual(madeUp(reason));
 			expect(fallback.backend.openWorld).toHaveBeenCalledWith(openInput);
-			expect(fallback.world.handleRequest).toHaveBeenCalledWith(request, toolCall);
+			expect(fallback.world.handleRequest).toHaveBeenCalledWith(request, {
+				...toolCall,
+				signal: expect.any(AbortSignal),
+			});
 			expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
 				agent_id: 'agent-1',
 				user_id: 'user-1',
@@ -1071,6 +1078,25 @@ describe('GymSimulationBackend', () => {
 			expect(tenants[0].closed).toBe(true);
 		});
 
+		it('logs a failed close of the LLM mock world and still closes the Gym world', async () => {
+			const fallback = llmMock();
+			fallback.backend.closeWorld = vi.fn().mockRejectedValue(new Error('close failed'));
+			const { backend, logger, tenants } = setup({ fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+			await world.handleRequest(get('/v1/items', 'api.example.com'), call);
+
+			await expect(backend.closeWorld(world.worldId)).resolves.toBeUndefined();
+			await new Promise(setImmediate);
+
+			expect(tenants[0].closed).toBe(true);
+			expect(logger.warn).toHaveBeenCalledWith(
+				'Failed to close the LLM mock world of a test chat',
+				{
+					error: 'close failed',
+				},
+			);
+		});
+
 		it('reports the call as unavailable when the LLM mock cannot open a world, and tries again', async () => {
 			const fallback = llmMock();
 			fallback.backend.openWorld.mockRejectedValueOnce(new Error('no model'));
@@ -1083,6 +1109,67 @@ describe('GymSimulationBackend', () => {
 				detail: 'The LLM mock could not start.',
 			});
 			await expect(world.handleRequest(request, call)).resolves.toEqual(madeUp('gym_unknown_host'));
+		});
+
+		describe('when the LLM mock does not answer in time', () => {
+			const timedOut = {
+				outcome: 'unavailable',
+				detail: `The LLM mock did not answer within ${LLM_MOCK_CALL_TIMEOUT_MS / 1000} seconds.`,
+			};
+
+			beforeEach(() => {
+				vi.useFakeTimers();
+			});
+
+			afterEach(() => {
+				vi.useRealTimers();
+			});
+
+			it('reports the call as unavailable when the LLM mock world never opens', async () => {
+				const fallback = llmMock();
+				fallback.backend.openWorld.mockReturnValue(new Promise(() => {}));
+				const { backend, logger, telemetry } = setup({ fallback: fallback.backend });
+				const world = await backend.openWorld(openInput);
+
+				const reply = world.handleRequest(get('/v1/items', 'api.example.com'), call);
+				await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
+
+				await expect(reply).resolves.toEqual(timedOut);
+				expect(logger.warn).toHaveBeenCalledWith(
+					'The LLM mock did not answer a test chat call in time',
+					expect.objectContaining({ reason: 'gym_unknown_host' }),
+				);
+				expect(telemetry.track).not.toHaveBeenCalled();
+				expect(vi.getTimerCount()).toBe(0);
+			});
+
+			it('reports the call as unavailable and stops the LLM mock when its reply never comes', async () => {
+				const fallback = llmMock();
+				vi.mocked(fallback.world.handleRequest).mockReturnValue(new Promise(() => {}));
+				const { backend, telemetry } = setup({ fallback: fallback.backend });
+				const world = await backend.openWorld(openInput);
+
+				const reply = world.handleRequest(get('/v1/items', 'api.example.com'), call);
+				await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
+
+				await expect(reply).resolves.toEqual(timedOut);
+				// The LLM mock gets an aborted signal, so it can stop its model call.
+				const mockCall = vi.mocked(fallback.world.handleRequest).mock.calls[0][1];
+				expect(mockCall.signal?.aborted).toBe(true);
+				expect(telemetry.track).not.toHaveBeenCalled();
+			});
+
+			it('serves a reply of the LLM mock that comes before the deadline', async () => {
+				const fallback = llmMock();
+				const { backend } = setup({ fallback: fallback.backend });
+				const world = await backend.openWorld(openInput);
+
+				const reply = world.handleRequest(get('/v1/items', 'api.example.com'), call);
+				await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS - 1);
+
+				await expect(reply).resolves.toEqual(madeUp('gym_unknown_host'));
+				expect(vi.getTimerCount()).toBe(0);
+			});
 		});
 
 		it('adds no listener that stays while many calls wait for the LLM mock world', async () => {
