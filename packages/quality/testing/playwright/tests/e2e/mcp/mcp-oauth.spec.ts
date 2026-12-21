@@ -56,7 +56,11 @@ test.describe(
 				expect(metadata.registration_endpoint).toBe(`${metadata.issuer}/mcp-oauth/register`);
 				expect(metadata.revocation_endpoint).toBe(`${metadata.issuer}/mcp-oauth/revoke`);
 				expect(metadata.response_types_supported).toEqual(['code']);
-				expect(metadata.grant_types_supported).toEqual(['authorization_code', 'refresh_token']);
+				expect(metadata.grant_types_supported).toEqual([
+					'authorization_code',
+					'refresh_token',
+					'client_credentials',
+				]);
 				expect(metadata.code_challenge_methods_supported).toEqual(['S256']);
 			});
 

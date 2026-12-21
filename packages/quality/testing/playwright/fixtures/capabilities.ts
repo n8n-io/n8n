@@ -54,8 +54,6 @@ export const CAPABILITIES = {
 	'service-accounts': {
 		services: [],
 		env: {
-			// Registers the /rest/service-accounts routes at boot. The login reads it for each request.
-			N8N_ENV_FEAT_SERVICE_ACCOUNTS: 'true',
 			// Read once at boot: registers the route that checks the built-in trusted source
 			N8N_ENV_FEAT_TRUSTED_SOURCES_API_ENABLED: 'true',
 		},

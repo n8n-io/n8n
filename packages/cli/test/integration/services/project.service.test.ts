@@ -479,17 +479,14 @@ describe('ProjectService', () => {
 			},
 		);
 
-		// The query tells the kinds apart by the role of the owner, so each switch shows only its kind.
+		// The query tells the kinds apart by the role of the owner, so the agents switch shows only its kind.
 		it.each([
-			{ agents: false, standalone: false, showsAgent: false, showsStandalone: false },
-			{ agents: true, standalone: false, showsAgent: true, showsStandalone: false },
-			{ agents: false, standalone: true, showsAgent: false, showsStandalone: true },
-			{ agents: true, standalone: true, showsAgent: true, showsStandalone: true },
+			{ agents: false, showsAgent: false },
+			{ agents: true, showsAgent: true },
 		])(
-			'with agents $agents and the service accounts flag $standalone, an owner gets the agent project: $showsAgent, the standalone project: $showsStandalone',
-			async ({ agents, standalone, showsAgent, showsStandalone }) => {
+			'with agents $agents, an owner gets the agent project: $showsAgent, and the standalone project',
+			async ({ agents, showsAgent }) => {
 				agentsConfig.serviceAccountsEnabled = agents;
-				vi.stubEnv('N8N_ENV_FEAT_SERVICE_ACCOUNTS', standalone ? 'true' : '');
 				const [owner, agentAccount, standaloneAccount] = await Promise.all([
 					createOwner(),
 					createServiceAccountWithProject(GLOBAL_AGENT_ROLE),
@@ -512,9 +509,8 @@ describe('ProjectService', () => {
 				for (const found of [ids, listed]) {
 					expect(found).toContain(ownerPersonal.id);
 					expect(found.includes(agentPersonal.id)).toBe(showsAgent);
-					expect(found.includes(standalonePersonal.id)).toBe(showsStandalone);
+					expect(found).toContain(standalonePersonal.id);
 				}
-				vi.unstubAllEnvs();
 			},
 		);
 	});

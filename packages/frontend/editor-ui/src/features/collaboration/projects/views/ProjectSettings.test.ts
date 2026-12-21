@@ -1857,9 +1857,9 @@ describe('ProjectSettings', () => {
 			createdBy: null,
 		};
 
-		/** Turns on the flag and gives the current user the scope to list service accounts. */
-		function allowServiceAccounts({ flag = true, scope = true } = {}) {
-			settingsStore.isServiceAccountsEnabled = flag;
+		/** Makes the feature available and gives the current user the scope to list service accounts. */
+		function allowServiceAccounts({ available = true, scope = true } = {}) {
+			settingsStore.isServiceAccountsEnabled = available;
 			const rbacStore = mockedStore(useRBACStore);
 			rbacStore.hasScope.mockImplementation(
 				(checked) => scope && checked === 'serviceAccount:list',
@@ -1871,8 +1871,8 @@ describe('ProjectSettings', () => {
 			restApi.getServiceAccounts.mockResolvedValue({ items: [serviceAccount], count: 1 });
 		});
 
-		it('lists people only, with the flag off', async () => {
-			allowServiceAccounts({ flag: false });
+		it('lists people only, when the feature is not available', async () => {
+			allowServiceAccounts({ available: false });
 			const { getByTestId } = renderComponent();
 			await nextTick();
 
@@ -1995,7 +1995,7 @@ describe('ProjectSettings', () => {
 		});
 
 		it('marks a service account in the member list', async () => {
-			allowServiceAccounts({ flag: false });
+			allowServiceAccounts({ available: false });
 			projectsStore.currentProject = {
 				...(projectsStore.currentProject as Project),
 				relations: [

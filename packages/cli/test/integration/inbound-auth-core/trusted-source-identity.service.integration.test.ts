@@ -1228,7 +1228,6 @@ describe('TrustedSourceIdentityService (integration)', () => {
 	});
 
 	describe('token kind', () => {
-		const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
 		const email = 'alice@example.com';
 		const UNLINKED_SERVICE = {
 			ok: false,
@@ -1263,15 +1262,7 @@ describe('TrustedSourceIdentityService (integration)', () => {
 		};
 		const machineToken = { sub: 'client-a@clients', azp: 'client-a', gty: 'client-credentials' };
 
-		afterEach(() => {
-			vi.unstubAllEnvs();
-		});
-
-		describe('with the service accounts feature on', () => {
-			beforeEach(() => {
-				vi.stubEnv(FLAG, 'true');
-			});
-
+		describe('decides which accounts a token can use', () => {
 			it('refuses a service token that carries the verified email of a member and links nothing', async () => {
 				const source = await seedSource({ linkByEmail: 'verified-only' });
 				await createUser({ email });
@@ -1451,40 +1442,9 @@ describe('TrustedSourceIdentityService (integration)', () => {
 				},
 			);
 		});
-
-		describe('with the service accounts feature off', () => {
-			beforeEach(() => {
-				vi.stubEnv(FLAG, '');
-			});
-
-			it('does not read the kind, so a mapped kind that is not a kind refuses nothing', async () => {
-				const source = await seedSource(notAKind);
-				const member = await createUser({ email });
-
-				const context = expectOk(
-					await service.identify(verified(source, { sub: 'alice', email, email_verified: true })),
-				);
-
-				expect(context.subject.id).toBe(member.id);
-				expect(await readBinding(source, 'alice')).toMatchObject({ provenance: 'claim-match' });
-			});
-
-			it('provisions a person for a new machine client on a source that invents its email', async () => {
-				const source = await seedSource(inventsEmail);
-
-				const context = expectOk(await service.identify(verified(source, machineToken)));
-
-				const person = (await people.findByEmail('client-a@m2m.invalid'))!;
-				expect(person.kind).toBe('person');
-				expect(context.subject).toMatchObject({ id: person.id, type: 'person' });
-				expect(context.clientId).toBe('client-a');
-				expect(await readBinding(source, machineToken.sub)).toMatchObject({ provenance: 'jit' });
-			});
-		});
 	});
 
 	describe('service account provisioning', () => {
-		const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
 		const PROVISIONED = 'trusted-source-service-account-provisioned';
 		const isMachine = '{{ $claims.gty === "client-credentials" }}';
 		const machineToken = {
@@ -1537,14 +1497,6 @@ describe('TrustedSourceIdentityService (integration)', () => {
 		const roleOf = async (userId: string) => (await users.findByIdWithRole(userId))?.role.slug;
 		const provisionedEvents = () =>
 			emit.mock.calls.filter(([name]) => String(name) === PROVISIONED);
-
-		beforeEach(() => {
-			vi.stubEnv(FLAG, 'true');
-		});
-
-		afterEach(() => {
-			vi.unstubAllEnvs();
-		});
 
 		it('creates a service account with a personal project and a jit binding, and runs the request as it', async () => {
 			const team = await createTeamProject();
@@ -1843,37 +1795,30 @@ describe('TrustedSourceIdentityService (integration)', () => {
 				expect(await roleOf(account.id)).toBe(role.slug);
 			});
 
-			// With the kind read, the request is refused for its kind. Without it, the role limit must hold alone.
-			it.each([
-				['read', 'true', 'invalid-kind'],
-				['not read', '', 'no-role'],
-			])(
-				'keeps a person role away from a service account that a concurrent first request bound, with the kind %s',
-				async (_label, flag, reason) => {
-					vi.stubEnv(FLAG, flag);
-					const email = 'alice@example.com';
-					const source = await provisioningSource(
-						{ mode: 'continuous', instanceRoleRules: [instanceRule('global:admin', inGroup)] },
-						{ linkByEmail: 'verified-only' },
-					);
-					await createUser({ email });
-					const account = await createUser({ kind: 'service' });
-					// The row of the other request lands in the same transaction, as in the link-by-email race.
-					const repository = Container.get(TrustedSourceIdentityRepository);
-					const original = repository.insertIfAbsent.bind(repository);
-					vi.spyOn(repository, 'insertIfAbsent').mockImplementationOnce(async (row, ctx) => {
-						await original({ ...row, userId: account.id, provenance: 'jit' }, ctx);
-						await original(row, ctx);
-					});
+			// The request is refused for its kind, before a role is written.
+			it('keeps a person role away from a service account that a concurrent first request bound', async () => {
+				const email = 'alice@example.com';
+				const source = await provisioningSource(
+					{ mode: 'continuous', instanceRoleRules: [instanceRule('global:admin', inGroup)] },
+					{ linkByEmail: 'verified-only' },
+				);
+				await createUser({ email });
+				const account = await createUser({ kind: 'service' });
+				// The row of the other request lands in the same transaction, as in the link-by-email race.
+				const repository = Container.get(TrustedSourceIdentityRepository);
+				const original = repository.insertIfAbsent.bind(repository);
+				vi.spyOn(repository, 'insertIfAbsent').mockImplementationOnce(async (row, ctx) => {
+					await original({ ...row, userId: account.id, provenance: 'jit' }, ctx);
+					await original(row, ctx);
+				});
 
-					const result = await service.identify(
-						verified(source, { sub: 'shared', email, email_verified: true, groups: ['ops'] }),
-					);
+				const result = await service.identify(
+					verified(source, { sub: 'shared', email, email_verified: true, groups: ['ops'] }),
+				);
 
-					expect(rejectReason(result)).toBe(reason);
-					expect(await roleOf(account.id)).toBe('global:member');
-				},
-			);
+				expect(rejectReason(result)).toBe('invalid-kind');
+				expect(await roleOf(account.id)).toBe('global:member');
+			});
 		});
 
 		it('refuses a person token for a subject that is linked to a service account, and logs the source', async () => {
@@ -1973,17 +1918,6 @@ describe('TrustedSourceIdentityService (integration)', () => {
 			const result = await service.identify(
 				verified(source, { sub: 'alice', email: 'alice@example.com', email_verified: true }),
 			);
-
-			expect(rejectReason(result)).toBe('provision-refused');
-			expect(await counts()).toEqual(before);
-		});
-
-		it('provisions nothing when the service accounts feature is off', async () => {
-			vi.stubEnv(FLAG, '');
-			const source = await provisioningSource();
-			const before = await counts();
-
-			const result = await service.identify(verified(source, machineToken));
 
 			expect(rejectReason(result)).toBe('provision-refused');
 			expect(await counts()).toEqual(before);

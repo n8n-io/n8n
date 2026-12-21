@@ -32,7 +32,6 @@ const testServer = setupTestServer({
 	endpointGroups: ['mcp'],
 });
 
-const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
 const SECRET = 'secret-of-a-deploy-bot';
 
 let clients: Repository<OAuthClient>;
@@ -80,7 +79,6 @@ const login = async (clientId: string, secret = SECRET) =>
 		.send({ grant_type: 'client_credentials', resource });
 
 beforeAll(async () => {
-	process.env[FLAG] = 'true';
 	const dataSource = Container.get(DataSource);
 	clients = dataSource.getRepository(OAuthClient);
 	credentials = dataSource.getRepository(OAuthClientCredential);
@@ -88,7 +86,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	delete process.env[FLAG];
 	await testDb.truncate(['AccessToken', 'OAuthClientCredential', 'OAuthClient', 'User']);
 });
 

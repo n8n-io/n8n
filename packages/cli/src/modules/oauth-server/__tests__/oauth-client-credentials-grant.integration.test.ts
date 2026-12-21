@@ -37,8 +37,6 @@ const testServer = setupTestServer({
 	endpointGroups: ['mcp', 'jwks', 'publicApi'],
 });
 
-const FLAG = 'N8N_ENV_FEAT_SERVICE_ACCOUNTS';
-const ORIGINAL_FLAG = process.env[FLAG];
 const SECRET = 'first-secret-of-the-deploy-bot';
 const OTHER_SECRET = 'second-secret-of-the-deploy-bot';
 
@@ -154,16 +152,9 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-	// Each test starts with the flag off, also when the environment of the run has it on.
-	delete process.env[FLAG];
 	account = await createServiceAccountWithProject();
 	client = await createServiceAccountClient(account.id);
 	await createCredential(SECRET);
-});
-
-afterAll(() => {
-	if (ORIGINAL_FLAG === undefined) delete process.env[FLAG];
-	else process.env[FLAG] = ORIGINAL_FLAG;
 });
 
 afterEach(async () => {
@@ -176,59 +167,7 @@ afterEach(async () => {
 	]);
 });
 
-describe('with the feature flag off', () => {
-	test('does not offer the grant to a service account with a valid secret', async () => {
-		// In the body: the SDK handler that answers here does not read the Basic header.
-		const response = await testServer.restlessAgent.post('/oauth/token').type('form').send({
-			grant_type: 'client_credentials',
-			client_id: client.id,
-			client_secret: SECRET,
-			resource: publicApi.getResourceUrl(),
-		});
-
-		// The other grants do not see the client of a service account, so the client is unknown.
-		expect(response.statusCode).toBe(400);
-		expect(response.body.error).toBe('invalid_client');
-		expect(response.body).not.toHaveProperty('access_token');
-		expect(await accessTokens.count()).toBe(0);
-	});
-
-	test('answers a client that is not of a service account as before', async () => {
-		const registered = await clients.save(
-			clients.create({
-				id: uuidv7(),
-				name: 'Registered client',
-				redirectUris: ['https://example.com/callback'],
-				grantTypes: ['authorization_code'],
-				tokenEndpointAuthMethod: 'none',
-				clientSecret: null,
-				clientSecretExpiresAt: null,
-				isFirstParty: false,
-				serviceAccountId: null,
-			}),
-		);
-
-		const response = await testServer.restlessAgent.post('/oauth/token').type('form').send({
-			grant_type: 'client_credentials',
-			client_id: registered.id,
-			resource: publicApi.getResourceUrl(),
-		});
-
-		expect(response.statusCode).toBe(400);
-		expect(response.body.error).toBe('unsupported_grant_type');
-		expect(await accessTokens.count()).toBe(0);
-	});
-
-	test('does not list the grant in the metadata', async () => {
-		expect(await grantTypesInMetadata()).toEqual(['authorization_code', 'refresh_token']);
-	});
-});
-
-describe('with the feature flag on', () => {
-	beforeEach(() => {
-		process.env[FLAG] = 'true';
-	});
-
+describe('the client-credentials grant', () => {
 	test('lists the grant in the metadata', async () => {
 		expect(await grantTypesInMetadata()).toEqual([
 			'authorization_code',
@@ -292,12 +231,11 @@ describe('with the feature flag on', () => {
 		test('gets a token that a trusted source reads as the token of a service', async () => {
 			const response = await login(client.id, SECRET);
 
-			// The default claim mapping, with the kind read, as for a source with the feature on.
+			// The default claim mapping, as for a source that does not map the kind.
 			const identity = await translateClaims(
 				claimsOf(response.body.access_token),
 				ClaimMappingSchema.parse({}),
 				Container.get(Logger),
-				true,
 			);
 
 			expect(identity).toMatchObject({

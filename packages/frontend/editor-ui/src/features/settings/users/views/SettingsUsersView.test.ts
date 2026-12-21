@@ -1344,7 +1344,7 @@ describe('SettingsUsersView', () => {
 
 		beforeEach(() => {
 			router.query = {};
-			settingsStore.settings.serviceAccounts = { enabled: true };
+			settingsStore.settings.activeModules = ['service-accounts', 'oauth-server'];
 		});
 
 		it('shows the tabs to a user who can list service accounts', () => {
@@ -1362,8 +1362,8 @@ describe('SettingsUsersView', () => {
 			expect(screen.queryByTestId('settings-users-tabs')).not.toBeInTheDocument();
 		});
 
-		it('does not show the tabs with the feature flag off', () => {
-			settingsStore.settings.serviceAccounts = { enabled: false };
+		it('does not show the tabs when the service accounts module is not active', () => {
+			settingsStore.settings.activeModules = ['oauth-server'];
 			allow(['serviceAccount:list']);
 			renderComponent();
 
