@@ -1379,7 +1379,6 @@ export class ListAgentWakeupTimersQueryDto extends Z.class({
 	status: z.enum(['pending', 'fired', 'cancelled', 'all']).optional(),
 	from: wakeupDatetimeSchema.optional(),
 	to: wakeupDatetimeSchema.optional(),
-	includeHidden: booleanFromString.optional(),
 	limit: z
 		.string()
 		.regex(/^\d+$/, 'Param `limit` must be a positive integer')

@@ -82,14 +82,12 @@ describe('AgentWakeupsController', () => {
 		const result = await controller.listProjectWakeups(makeReq(), mock<Response>(), {
 			from: '2026-12-15T00:00:00.000Z',
 			to: '2026-12-16T00:00:00.000Z',
-			includeHidden: false,
 		});
 
 		expect(wakeupTimerService.listWakeups).toHaveBeenCalledWith(
 			expect.objectContaining({
 				projectId: 'project-1',
 				status: 'pending',
-				includeHidden: false,
 				callerUserId: 'user-1',
 				callerPrincipalHash: user1Principal,
 			}),
