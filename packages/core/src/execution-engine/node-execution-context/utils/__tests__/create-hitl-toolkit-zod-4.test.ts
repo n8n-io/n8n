@@ -73,6 +73,16 @@ describe('createHitlToolkit with a zod 4 tool keeps the zod 3 HITL validation', 
 		expect(zod4JsonSchema.required).toEqual(zod3JsonSchema.required);
 	});
 
+	it('declares the HITL keys in its shape, like a zod 3 tool', () => {
+		const hitlKeys = (schema: unknown) =>
+			Object.keys(
+				(schema as { shape: { hitlParameters: { shape: Record<string, unknown> } } }).shape
+					.hitlParameters.shape,
+			);
+
+		expect(hitlKeys(zod4Wrapped)).toEqual(hitlKeys(zod3Wrapped));
+	});
+
 	it('rejects a call without hitlParameters, like a zod 3 tool', () => {
 		const input = { toolParameters };
 
