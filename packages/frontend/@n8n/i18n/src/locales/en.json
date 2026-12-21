@@ -11879,7 +11879,7 @@
 	"agentComparison.list.title": "Model comparisons",
 	"agentComparison.list.back": "Sessions",
 	"agentComparison.list.empty": "No comparisons yet",
-	"agentComparison.list.emptyDescription": "Compare models replays your gold cases on other models.",
+	"agentComparison.list.emptyDescription": "Compare models by replaying your gold cases",
 	"agentComparison.list.delete": "Delete",
 	"agentComparison.list.deleteConfirm.title": "Delete this comparison?",
 	"agentComparison.list.deleteConfirm.message": "The report and the recorded reads are deleted. The replayed sessions stay in the Sessions list.",

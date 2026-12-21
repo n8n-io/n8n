@@ -116,7 +116,7 @@ function updateFilter(value: Partial<AgentSessionFilters>) {
 
 function reset() {
 	// One event clears the gold case filter and the other filters, so the list loads once.
-	if (props.showGoldFilter && props.goldOnly) {
+	if (props.goldOnly) {
 		emit('filterChanged', defaultAgentSessionFilters(), { goldOnly: false });
 		return;
 	}

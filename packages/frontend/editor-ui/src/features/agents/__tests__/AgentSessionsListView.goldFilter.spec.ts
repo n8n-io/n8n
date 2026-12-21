@@ -21,6 +21,8 @@ const api = vi.hoisted(() => ({
 	listGoldCases: vi.fn(),
 	setGoldCaseState: vi.fn(),
 	showError: vi.fn(),
+	/** The update permission, shared by both permission mocks. A test can take it away. */
+	canUpdate: null as null | { value: boolean },
 }));
 
 vi.mock('../composables/useAgentThreadsApi', async (importOriginal) => ({
@@ -52,12 +54,20 @@ vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track: 
 vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
 	useAgentsModelComparisonFlag: () => ({ value: true }),
 }));
-vi.mock('../composables/useAgentPermissions', () => ({
-	useAgentPermissions: () => ({ canExecute: { value: true }, canUpdate: { value: true } }),
-}));
-vi.mock('@/features/agents/composables/useAgentPermissions', () => ({
-	useAgentPermissions: () => ({ canExecute: { value: true }, canUpdate: { value: true } }),
-}));
+vi.mock('../composables/useAgentPermissions', async () => {
+	const { ref } = await import('vue');
+	api.canUpdate ??= ref(true);
+	return {
+		useAgentPermissions: () => ({ canExecute: { value: true }, canUpdate: api.canUpdate }),
+	};
+});
+vi.mock('@/features/agents/composables/useAgentPermissions', async () => {
+	const { ref } = await import('vue');
+	api.canUpdate ??= ref(true);
+	return {
+		useAgentPermissions: () => ({ canExecute: { value: true }, canUpdate: api.canUpdate }),
+	};
+});
 vi.mock('@/features/agents/composables/useAgentSessionStop', async () => {
 	const { computed, ref } = await import('vue');
 	return {
@@ -200,6 +210,7 @@ describe('AgentSessionsListView gold case filter with real stores', () => {
 	beforeEach(() => {
 		setActivePinia(createPinia());
 		vi.clearAllMocks();
+		if (api.canUpdate) api.canUpdate.value = true;
 		api.listAttentionFlags.mockResolvedValue([]);
 	});
 
@@ -208,7 +219,7 @@ describe('AgentSessionsListView gold case filter with real stores', () => {
 		mounted.clear();
 	});
 
-	it('loads the next pages until it has found every gold case, then hides Load more', async () => {
+	it('loads the next pages until the cursor runs out, then hides Load more', async () => {
 		serveHistory({
 			first: page(['s-1', 's-2'], 'cursor-2'),
 			'cursor-2': page(['s-3', 's-4'], 'cursor-3'),
@@ -288,6 +299,22 @@ describe('AgentSessionsListView gold case filter with real stores', () => {
 
 		expect(wrapper.find('[data-test-id="agent-sessions-gold-error"]').exists()).toBe(false);
 		expect(filter(wrapper).props('showGoldFilter')).toBe(true);
+	});
+
+	it('turns the filter off when the gold case filter stops being offered', async () => {
+		serveHistory({ first: page(['s-1', 's-2'], null) });
+		api.listGoldCases.mockResolvedValue([gold('s-2')]);
+		const wrapper = await mountView();
+		await setGoldOnly(wrapper, true);
+		expect(rows(wrapper)).toEqual(['s-2']);
+
+		api.canUpdate!.value = false;
+		await flushPromises();
+
+		// The control is hidden, so a filter that stays on could not be turned off.
+		expect(filter(wrapper).props('showGoldFilter')).toBe(false);
+		expect(filter(wrapper).props('goldOnly')).toBe(false);
+		expect(rows(wrapper)).toEqual(['s-1', 's-2']);
 	});
 
 	it('clears the gold filter and the other filters with one history request', async () => {

@@ -111,6 +111,9 @@ async function loadGoldCases(targetProjectId: string, targetAgentId: string) {
 watch(
 	[projectId, agentId, goldCaseEnabled],
 	async ([targetProjectId, targetAgentId, enabled]) => {
+		// Without gold cases the filter control is hidden. A filter that stays on would hide sessions
+		// with no way to turn it off.
+		if (!enabled) goldOnly.value = false;
 		if (!enabled || !targetProjectId || !targetAgentId) return;
 		await loadGoldCases(targetProjectId, targetAgentId);
 	},

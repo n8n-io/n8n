@@ -115,4 +115,20 @@ describe('AgentSessionsFilter', () => {
 			[defaultAgentSessionFilters(), { goldOnly: false }],
 		]);
 	});
+
+	it('clears a gold case filter on reset also when the list no longer offers it', async () => {
+		const wrapper = mount(AgentSessionsFilter, {
+			props: {
+				modelValue: { ...defaultAgentSessionFilters(), status: 'error' },
+				showGoldFilter: false,
+				goldOnly: true,
+			},
+		});
+
+		await wrapper.get('[data-test-id="agent-sessions-filter-reset"]').trigger('click');
+
+		expect(wrapper.emitted('filterChanged')).toEqual([
+			[defaultAgentSessionFilters(), { goldOnly: false }],
+		]);
+	});
 });
