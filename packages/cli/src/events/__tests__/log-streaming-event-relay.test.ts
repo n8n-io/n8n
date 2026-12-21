@@ -628,6 +628,36 @@ describe('LogStreamingEventRelay', () => {
 			});
 		});
 
+		it('should log the reason and the project when a move unpublished the workflow', () => {
+			const event: RelayEventMap['workflow-deactivated'] = {
+				user: {
+					id: '456',
+					email: 'jane@n8n.io',
+					firstName: 'Jane',
+					lastName: 'Smith',
+					role: { slug: 'user' },
+				},
+				workflowId: 'wf789',
+				workflow: mock<IWorkflowDb>({ id: 'wf789', name: 'Moved Workflow', activeVersionId: null }),
+				publicApi: false,
+				deactivatedVersionId: 'version-xyz-789',
+				reason: 'review-required',
+				projectId: 'project-1',
+			};
+
+			eventService.emit('workflow-deactivated', event);
+
+			expect(eventBus.sendAuditEvent).toHaveBeenCalledWith({
+				eventName: 'n8n.audit.workflow.deactivated',
+				payload: expect.objectContaining({
+					workflowId: 'wf789',
+					deactivatedVersionId: 'version-xyz-789',
+					reason: 'review-required',
+					projectId: 'project-1',
+				}),
+			});
+		});
+
 		it('should log on `workflow-deactivated-by-system` event without a user', () => {
 			const event: RelayEventMap['workflow-deactivated-by-system'] = {
 				workflowId: 'wf789',
@@ -4807,8 +4837,8 @@ describe('LogStreamingEventRelay', () => {
 					lastName: 'Admin',
 					role: { slug: 'global:admin' },
 				},
-				before: { whoCanApply: 'instanceAdmins' },
-				after: { whoCanApply: 'projectAdmins' },
+				before: { whoCanApprove: 'instanceAdmins' },
+				after: { whoCanApprove: 'projectAdmins' },
 			};
 
 			eventService.emit('promotion-settings-updated', event);
@@ -4821,8 +4851,8 @@ describe('LogStreamingEventRelay', () => {
 					_firstName: 'Eighth',
 					_lastName: 'Admin',
 					globalRole: 'global:admin',
-					before: { whoCanApply: 'instanceAdmins' },
-					after: { whoCanApply: 'projectAdmins' },
+					before: { whoCanApprove: 'instanceAdmins' },
+					after: { whoCanApprove: 'projectAdmins' },
 				},
 			});
 		});

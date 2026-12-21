@@ -1135,6 +1135,7 @@ export {
 	MODEL_COMPARISON_MAX_RUNS,
 	MODEL_COMPARISON_MIN_REPEATS,
 	StartModelComparisonDto,
+	ReplayModelComparisonDto,
 	modelComparisonStatusSchema,
 	modelComparisonRunStatusSchema,
 	modelComparisonRunVerdictSchema,
@@ -1196,6 +1197,7 @@ export {
 	findCustomModelDefaults,
 	hasCustomModelDefaults,
 	isMoonshotaiKimiK3ModelId,
+	supportsInstanceAiNativeSearch,
 } from './constants/instance-ai-models';
 export {
 	BLOCK_ACCESS_ASSIGNMENT,

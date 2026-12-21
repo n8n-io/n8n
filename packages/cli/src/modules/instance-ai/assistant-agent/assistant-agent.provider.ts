@@ -828,6 +828,7 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 		let usage: { model: string; usage: TokenUsage } | undefined;
 		let inputAccepted: Promise<void> | undefined;
 		let replyText = '';
+		const webSources = new Map<string, { url: string; title?: string }>();
 		// A resume sends the still-open cards again, so only the cards that are new count as asks.
 		const askedRequestIds = openRequestIdsOf(turn);
 		// The model stream reports these errors. Other errors of the turn were thrown.
@@ -862,6 +863,17 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				maxIterations: MAX_STEPS.ORCHESTRATOR,
 				// Recover token usage from raw provider events, so a stopped run is still billed.
 				recoverUsageOnAbort: true,
+				onWebSources: environment.context.nativeWebSearch
+					? (sources) => {
+							// Bound the event across all model calls in this turn.
+							for (const { url, title } of sources) {
+								if (webSources.size >= 16 && !webSources.has(url)) continue;
+								if (title || !webSources.has(url)) {
+									webSources.set(url, { url, ...(title && { title }) });
+								}
+							}
+						}
+					: undefined,
 				...modelStreamStallOptions(this.aiConfig),
 				...runDebugHooks,
 				providerOptions: { anthropic: { cacheControl: { type: 'ephemeral' } } },
@@ -922,6 +934,9 @@ export class AssistantAgentProvider implements SystemAgentProvider<AssistantSand
 				try {
 					// Finish before the host events close and the next queued turn reads the cursor.
 					await inputAccepted;
+					if (webSources.size) {
+						turn.emitHostEvent('web-sources', { sources: Array.from(webSources.values()) });
+					}
 					this.trackSettledTurn(turn, runId, outcome, {
 						modelId: environment.modelId,
 						promptVersion: environment.orchestrationContext.promptConfiguration?.version,

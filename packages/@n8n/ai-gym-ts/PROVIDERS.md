@@ -76,6 +76,10 @@ export const jiraProvider: ProviderDefinition = {
   `signingSecretField` when the trigger node checks a signature (for example `signatureSecret`
   of `slackApi`): the test chat fills that field with the secret of the tenant. Set `urlFields`
   when the node builds its URL from a credential field, for example the Jira site.
+- `n8n.mcpServers` maps the URL of each MCP server of the product to the service that answers
+  it, for example `{ 'https://mcp.linear.app/mcp': 'linear' }`. The host must be an exact host of
+  that service. A test chat sends an agent MCP server on that host to the service, and blocks an
+  MCP server on any other host.
 - `auth` is the sign-in type of the service: a header with a prefix (bearer or header key),
   `basic` with a user name, or `query` with a parameter name. n8n signs each request in this way,
   and `context.ownsRequest(slug, request)` reads the token from the same place. The Gym checks

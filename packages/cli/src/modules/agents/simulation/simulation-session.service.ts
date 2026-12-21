@@ -426,13 +426,15 @@ export class SimulationSessionService {
 	private async lostWorldReason(
 		owner: SessionOwner,
 		choice: TestChatSimulatorChoice,
-		restored: { lost: WorldLostReason } | undefined,
+		restored: Exclude<RestoreOutcome, { session: SimulationSession }>,
 		worldless: CachedSession | undefined,
 		seenReset: number | undefined,
 		{ hadWorld }: { hadWorld: boolean },
 	): Promise<WorldLostReason | undefined> {
 		// A reset that the user asked for starts a new world on purpose.
 		if (this.wasReset(owner, seenReset)) return undefined;
+		// As on the main that ran the earlier turns, new connections start a new world on purpose.
+		if (restored && 'connectionsChanged' in restored) return undefined;
 		// Only a world with state is saved. A saved world that this main could not restore held
 		// state, also when the backend of this main keeps no state now, as a Gym that did not load
 		// and has no LLM mock that saves its worlds.
@@ -726,6 +728,7 @@ export class SimulationSessionService {
 					marked: entry.marked,
 					createdAt: entry.createdAt,
 					firstMessage: entry.firstMessage,
+					...(entry.bindingDigest !== undefined ? { bindingDigest: entry.bindingDigest } : {}),
 				},
 				world,
 			);
@@ -865,7 +868,15 @@ export class SimulationSessionService {
 				let world: SimulationWorld | undefined;
 				try {
 					unrestorable = revision;
-					const described = await this.describeAgent(owner.agentId, owner.projectId);
+					const describedAgent = await this.describeAgent(owner.agentId, owner.projectId);
+					// The saved world holds what came through the connections that it was opened with.
+					const binding = backend.worldDependsOnDraftConnections
+						? await this.bindingFor(describedAgent.config, owner.user)
+						: undefined;
+					if (binding && binding.digest !== saved.bindingDigest) {
+						return { connectionsChanged: true, replaces: revision };
+					}
+					const described = binding ? withBindingGaps(describedAgent, binding) : describedAgent;
 					// The chat input that an open gives, so the restored world is the same world. A world
 					// saved without its first message gets the message of the turn.
 					const firstMessage = saved.firstMessage ?? message;
@@ -882,6 +893,7 @@ export class SimulationSessionService {
 							{
 								marked: saved.marked,
 								choice: saved.choice,
+								...(binding ? { bindingDigest: binding.digest } : {}),
 								createdAt: saved.createdAt,
 								firstMessage,
 								revision,
@@ -1205,6 +1217,8 @@ function withBindingGaps(described: DescribedAgent, binding: ConnectionBinding):
 type RestoreOutcome =
 	| { session: SimulationSession }
 	| { lost: WorldLostReason; replaces?: number }
+	/** The connections of the draft changed since the save, so the saved world does not apply. */
+	| { connectionsChanged: true; replaces: number }
 	| undefined;
 
 interface CachedSession {
@@ -1277,6 +1291,11 @@ interface SavedTestChatMeta {
 	createdAt: number;
 	/** The message that opened the world. A main before this field saved no message. */
 	firstMessage?: string;
+	/**
+	 * The digest of the connections that the world was opened with, so that a restore on another
+	 * main knows the same world. Only for a backend whose world depends on them.
+	 */
+	bindingDigest?: string;
 }
 
 interface SavedTestChat extends SavedTestChatMeta {
@@ -1303,7 +1322,8 @@ function isSavedTestChat(value: unknown): value is SavedTestChat {
 		value.heldActions.every((action) => isRecord(action) && typeof action.actionId === 'string') &&
 		typeof value.marked === 'boolean' &&
 		typeof value.createdAt === 'number' &&
-		(value.firstMessage === undefined || typeof value.firstMessage === 'string')
+		(value.firstMessage === undefined || typeof value.firstMessage === 'string') &&
+		(value.bindingDigest === undefined || typeof value.bindingDigest === 'string')
 	);
 }
 
@@ -1372,6 +1392,8 @@ function bindingDigest(
 			JSON.stringify([
 				server.name,
 				server.url,
+				// n8n blocks an SSE server, so the world of an SSE server does not have it.
+				server.transport ?? 'streamableHttp',
 				server.authentication ?? 'none',
 				server.credential ?? null,
 				credentialState(server.credential),

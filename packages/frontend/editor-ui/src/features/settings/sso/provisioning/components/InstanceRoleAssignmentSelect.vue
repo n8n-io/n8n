@@ -42,7 +42,7 @@ const systemRoles = computed(() =>
 );
 const customRoles = computed(() => rolesStore.customInstanceRoles);
 
-const hiddenResources = useHiddenRoleResources();
+const hiddenResources = useHiddenRoleResources('instance');
 const totalPermissions = computed(() => countInstancePermissions(hiddenResources.value));
 const permissionCountFor = (role: Role) =>
 	countGrantedInstancePermissions(role.scopes ?? [], hiddenResources.value);

@@ -816,6 +816,9 @@ catalogs:
     prettier:
       specifier: 3.6.2
       version: 3.6.2
+    prom-client:
+      specifier: 15.1.3
+      version: 15.1.3
     proxy-from-env:
       specifier: ^1.1.0
       version: 1.1.0
@@ -2982,6 +2985,9 @@ importers:
       n8n-workflow:
         specifier: workspace:*
         version: link:../../workflow
+      prom-client:
+        specifier: 'catalog:'
+        version: 15.1.3
     devDependencies:
       '@n8n/eslint-config':
         specifier: workspace:*
@@ -5755,7 +5761,7 @@ importers:
         specifier: 5.0.0
         version: 5.0.0(patch_hash=651e785d0b7bbf5be9210e1e895c39a16dc3ce8a5a3843b4819565fb6e175b90)
       prom-client:
-        specifier: 15.1.3
+        specifier: 'catalog:'
         version: 15.1.3
       psl:
         specifier: 1.15.0

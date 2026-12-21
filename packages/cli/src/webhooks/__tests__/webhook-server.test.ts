@@ -11,6 +11,7 @@ import { mock } from 'vitest-mock-extended';
 
 import { ChatServer } from '@/chat/chat-server';
 import type { ChatService } from '@/chat/chat-service';
+import { PrometheusMetricsService } from '@/metrics/prometheus';
 import { WebhookServer } from '@/webhooks/webhook-server';
 
 const mockApp = mock<express.Application>();
@@ -44,6 +45,7 @@ describe('WebhookServer', () => {
 				ssl_key: '',
 				ssl_cert: '',
 				endpoints: {
+					metrics: { enable: false },
 					rest: 'rest',
 					form: 'form',
 					formTest: 'form-test',
@@ -121,6 +123,14 @@ describe('WebhookServer', () => {
 		httpServer.close();
 
 		expect(statusLine).toBe('HTTP/1.1 101 Switching Protocols');
+	});
+
+	it('fails startup if Prometheus discovery fails', async () => {
+		Container.get(GlobalConfig).endpoints.metrics.enable = true;
+		const prometheusMetricsService = mockInstance(PrometheusMetricsService);
+		prometheusMetricsService.init.mockRejectedValueOnce(new Error('Discovery failed'));
+
+		await expect(new WebhookServer().configure()).rejects.toThrow('Discovery failed');
 	});
 
 	it('should mount diagnostics only during E2E tests', async () => {

@@ -1,4 +1,3 @@
-import { SWITCH_NODE_TYPE } from './nodeTypes';
 import type { IconName } from '@n8n/design-system';
 
 export const DATA_TYPE_ICON_MAP = {
@@ -37,20 +36,6 @@ export const MAPPING_PARAMS = [
 	'$nodeVersion',
 ];
 
-type ClearOutgoingConnectonsEvents = {
-	[nodeName: string]: {
-		parameterPaths: string[];
-		eventTypes: string[];
-	};
-};
-
-export const SHOULD_CLEAR_NODE_OUTPUTS: ClearOutgoingConnectonsEvents = {
-	[SWITCH_NODE_TYPE]: {
-		parameterPaths: ['parameters.rules.values'],
-		eventTypes: ['optionsOrderChanged'],
-	},
-};
-
 // A path that does not exist so that nothing is selected by default
 export const nonExistingJsonPath = '_!^&*';
 
@@ -60,4 +45,3 @@ export const DRAG_EVENT_DATA_KEY = 'nodesAndConnections';
 
 // Parameter input
 export const CUSTOM_API_CALL_KEY = '__CUSTOM_API_CALL__';
-export const CUSTOM_API_CALL_NAME = 'Custom API Call';
