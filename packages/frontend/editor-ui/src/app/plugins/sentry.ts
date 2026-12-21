@@ -35,10 +35,16 @@ const HOST_REDACTION_OPTIONS: RedactionOptions = {
 	placeholder: 'redacted',
 };
 
+// The server could not connect to a service that the user configured, for example a database
+// that a node reads its options from. The server reports this failure itself.
+const CONNECTION_REFUSED_PATTERN = /ECONNREFUSED/;
+
 const ignoredErrors = [
-	// A 5xx status takes precedence: ECONNREFUSED can mean n8n could not reach another service.
-	// Keep these patterns for errors without a status and events without an original exception.
-	{ instanceof: ResponseError, message: /ECONNREFUSED/ },
+	// A 5xx status takes precedence over the `ResponseError` messages below, but not over a
+	// refused connection. The REST client sets a status or the no-network code on each
+	// `ResponseError`, and the 4xx and offline cases are filtered before this list. Thus the
+	// other `ResponseError` entries apply mostly to events without an original exception.
+	{ instanceof: ResponseError, message: CONNECTION_REFUSED_PATTERN },
 	{ instanceof: ResponseError, message: "Can't connect to n8n." },
 	{ instanceof: ResponseError, message: 'Unauthorized' },
 	{ instanceof: ResponseError, message: 'Session not found' },
@@ -118,7 +124,7 @@ export function shouldReportError(error: unknown): boolean {
 	}
 
 	if (error instanceof ResponseError && isServerErrorStatus(error.httpStatusCode)) {
-		return true;
+		return !CONNECTION_REFUSED_PATTERN.test(error.message);
 	}
 
 	return !isIgnoredError(error);

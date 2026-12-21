@@ -243,6 +243,10 @@ describe('shouldReportError', () => {
 		],
 		['offline AxiosError', new AxiosError('Network Error')],
 		[
+			'500 ResponseError for a refused connection',
+			new ResponseError('connect ECONNREFUSED 127.0.0.1:5432', { httpStatusCode: 500 }),
+		],
+		[
 			'600 AxiosError',
 			Object.assign(new AxiosError('Invalid status'), { response: { status: 600 } }),
 		],

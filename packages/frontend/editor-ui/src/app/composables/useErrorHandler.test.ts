@@ -32,6 +32,10 @@ describe('useErrorHandler', () => {
 		['404 AxiosError', Object.assign(new AxiosError('Not Found'), { response: { status: 404 } })],
 		['offline AxiosError', new AxiosError('Network Error')],
 		[
+			'500 ResponseError for a refused connection',
+			new ResponseError('connect ECONNREFUSED 127.0.0.1:5432', { httpStatusCode: 500 }),
+		],
+		[
 			'offline ResponseError',
 			new ResponseError('Network unavailable', { errorCode: NO_NETWORK_ERROR_CODE }),
 		],
