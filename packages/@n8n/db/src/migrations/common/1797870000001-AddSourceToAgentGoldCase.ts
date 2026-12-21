@@ -5,7 +5,7 @@ import type { MigrationContext, ReversibleMigration } from '../migration-types';
  * Raw `ALTER TABLE` keeps SQLite from rebuilding `agent_gold_case`: a rebuild would cascade into
  * the comparison runs and recordings that reference it.
  */
-export class AddSourceToAgentGoldCase1797596629170 implements ReversibleMigration {
+export class AddSourceToAgentGoldCase1797870000001 implements ReversibleMigration {
 	async up({ escape, runQuery, isPostgres, tablePrefix }: MigrationContext) {
 		const tableName = escape.tableName('agent_gold_case');
 		const columnName = escape.columnName('source');

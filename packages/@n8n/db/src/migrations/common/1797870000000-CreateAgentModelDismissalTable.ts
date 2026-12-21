@@ -8,7 +8,7 @@ const USER_TABLE = 'user';
  * A user can dismiss a model for an agent. The dismissal is for one baseline: it ends when the
  * baseline changes. No release contains this table: the feature is behind a flag.
  */
-export class CreateAgentModelDismissalTable1797596629169 implements ReversibleMigration {
+export class CreateAgentModelDismissalTable1797870000000 implements ReversibleMigration {
 	async up({ schemaBuilder: { createTable, column } }: MigrationContext) {
 		await createTable(TABLE)
 			.withColumns(

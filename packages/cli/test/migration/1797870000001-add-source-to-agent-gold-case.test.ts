@@ -9,7 +9,7 @@ import { DbConnection } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
-const migration = 'AddSourceToAgentGoldCase1797596629170';
+const migration = 'AddSourceToAgentGoldCase1797870000001';
 // These ids are uuid columns on Postgres.
 const IDENTITY_ID = '01890000-0000-7000-8000-000000000001';
 const CASE_ID = '01890000-0000-7000-8000-000000000002';
