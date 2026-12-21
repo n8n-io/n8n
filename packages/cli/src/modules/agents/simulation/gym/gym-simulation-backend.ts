@@ -756,9 +756,16 @@ export class GymSimulationBackend implements SimulationBackend {
 		fallback: SimulationBackend,
 	): Promise<SimulationWorld> {
 		const { savedFallback } = world;
+		// Each restore gets its own LLM mock world ID. An older copy of this world can restore its
+		// LLM mock world after it closed. That late restore and its close must not change the LLM
+		// mock world of this copy.
 		const open = async () =>
 			savedFallback !== undefined && fallback.restoreWorld
-				? await fallback.restoreWorld(world.tenant.id, savedFallback, scope.input)
+				? await fallback.restoreWorld(
+						`${world.tenant.id}-${randomUUID()}`,
+						savedFallback,
+						scope.input,
+					)
 				: await fallback.openWorld(scope.input);
 		world.fallbackWorld ??= open().catch((error: unknown) => {
 			// A later call can try again.
