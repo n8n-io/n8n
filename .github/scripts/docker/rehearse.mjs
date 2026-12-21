@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -126,31 +126,7 @@ async function validate() {
 	report(`\nValidation time: ${Math.round((Date.now() - start) / 1000)}s`);
 }
 
-if (process.argv[2] === 'export') {
-	mkdirSync(root, { recursive: true });
-	const outputs = labels.flatMap((label) => [
-		'--set',
-		`${label}.output=type=oci,dest=${root}/${label}.tar`,
-	]);
-	execFileSync(
-		'docker',
-		[
-			'buildx',
-			'bake',
-			'-f',
-			'docker/docker-bake.hcl',
-			'release',
-			'--allow',
-			`fs.write=${root}`,
-			'--provenance=false',
-			'--sbom=false',
-			'--metadata-file',
-			join(root, 'metadata.json'),
-			...outputs,
-		],
-		{ stdio: 'inherit' },
-	);
-} else if (process.argv[2] === 'validate') await validate();
+if (process.argv[2] === 'validate') await validate();
 else if (process.argv[2] === 'smoke') {
 	const pair = { compose: ['n8n', 'runners'], 'cloud-runtime': ['n8n-pc', 'runners-distroless'] }[
 		process.env.SMOKE_PROFILE
@@ -168,4 +144,4 @@ else if (process.argv[2] === 'smoke') {
 			);
 		}
 	}, true);
-} else throw new Error('Expected export, validate or smoke');
+} else throw new Error('Expected validate or smoke');

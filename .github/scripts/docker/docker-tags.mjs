@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -56,30 +55,10 @@ function main() {
 	if (!values.all && !values.image) throw new Error('Either --image or --all is required');
 
 	const results = {};
-	const lines = [];
 	for (const image of values.all ? Object.keys(variants) : [values.image]) {
-		const key = image.replaceAll('-', '_');
-		const tags = generate(image, values);
-		results[values.all ? key : image] = tags;
-		if (!process.env.GITHUB_OUTPUT) continue;
-		const outputs = {
-			tags: tags.all.join(','),
-			ghcr_tag: tags.ghcr[0],
-			docker_tag: tags.docker[0] ?? '',
-			primary_tag: tags.ghcr[0].replace(/-(amd64|arm64)$/, ''),
-			sha_primary_tag: tags.shaPrimaryTag,
-			date_primary_tag: tags.datePrimaryTag,
-		};
-		const prefix = values.all ? `${key}_` : '';
-		for (const [name, value] of Object.entries(outputs)) {
-			if (value !== undefined) lines.push(`${prefix}${name}=${value}`);
-		}
+		results[image.replaceAll('-', '_')] = generate(image, values);
 	}
-	if (process.env.GITHUB_OUTPUT) {
-		appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join('\n')}\n`);
-	} else {
-		console.log(JSON.stringify(values.all ? results : results[values.image], null, 2));
-	}
+	console.log(JSON.stringify(values.all ? results : Object.values(results)[0], null, 2));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -122,34 +122,27 @@ describe('Docker release plan', () => {
 		assert.equal(tags.datePrimaryTag, 'ghcr.io/n8n-io/runners:nightly-20261219-debian');
 	});
 
-	it('passes platform tags to Bake and index tags to the merge job', (t) => {
-		const dir = mkdtempSync(join(tmpdir(), 'docker-release-'));
-		t.after(() => rmSync(dir, { recursive: true, force: true }));
-		const output = join(dir, 'output');
-		execFileSync(
-			process.execPath,
-			[
-				'docker-tags.mjs',
-				'--all',
-				'--version',
-				'nightly',
-				'--platform',
-				'linux/arm64',
-				'--sha',
-				'abc1234',
-				'--date',
-				'20261219',
-			],
-			{
-				cwd: import.meta.dirname,
-				env: { GITHUB_OUTPUT: output, GITHUB_REPOSITORY_OWNER: 'n8n-io' },
-			},
+	it('exports six local archives even when the dispatch push default is on', async () => {
+		const { bakePlan } = await import('./bake.mjs');
+		const env = {
+			N8N_VERSION: '2.48.0',
+			PLATFORMS: 'linux/arm64',
+			RUNNER_TEMP: '/tmp',
+			PUSH_ENABLED: 'true',
+		};
+		const local = bakePlan('rehearse', env);
+		assert.equal(local.group, 'release');
+		assert.equal(local.output.length, 6);
+		for (const output of local.output)
+			assert.match(output, /^([a-z0-9-]+)\.output=type=oci,dest=\/tmp\/oci\/\1\.tar$/);
+		const publish = bakePlan('publish', { ...env, PUSH_TO_DOCKER: 'true' });
+		assert.equal(
+			publish.tags.RUNNERS_DEBIAN_TAGS.split(',').at(-1),
+			'n8nio/runners:2.48.0-debian-arm64',
 		);
-		const lines = readFileSync(output, 'utf8').split('\n');
-		assert.ok(lines.includes('n8n_pc_primary_tag=ghcr.io/n8n-io/n8n:nightly-pc'));
-		assert.ok(lines.includes('n8n_pc_sha_primary_tag=ghcr.io/n8n-io/n8n:nightly-abc1234-pc'));
-		assert.ok(lines.includes('n8n_pc_date_primary_tag=ghcr.io/n8n-io/n8n:nightly-20261219-pc'));
-		assert.ok(lines.includes('n8n_pc_ghcr_tag=ghcr.io/n8n-io/n8n:nightly-pc-arm64'));
+		assert.deepEqual(publish.output, ['*.output=type=image,oci-mediatypes=true,push=true']);
+		assert.equal(bakePlan('build', env).group, 'distroless');
+		assert.throws(() => bakePlan('unknown', env));
 	});
 });
 
@@ -163,23 +156,6 @@ describe('Protected Docker release', () => {
 		assert.equal(job.if, jobs.rehearse.if);
 		assert.equal(job.with.sha, '${{ needs.determine-build-context.outputs.source_sha }}');
 		assert.deepEqual(job.permissions, { contents: 'read' });
-	});
-	it('rejects an ARM benchmark without rehearsal before it can push images', () => {
-		const context = jobs['determine-build-context'].steps.find((step) => step.id === 'context');
-		assert.equal(context.env.BENCHMARK_ARM, '${{ inputs.benchmark_arm }}');
-		assert.throws(
-			() =>
-				execFileSync('bash', ['-ec', context.run.replaceAll(/\$\{\{[^}]+\}\}/g, '')], {
-					env: {
-						BENCHMARK_ARM: 'true',
-						REHEARSAL: 'false',
-						PUSH_ENABLED: 'true',
-						PATH: process.env.PATH,
-					},
-					stdio: 'pipe',
-				}),
-			/requires rehearsal/,
-		);
 	});
 	it('keeps rehearsal registry access read-only even when manual push defaults to true', () => {
 		assert.equal(jobs['build-and-push-docker'].if, '${{ !inputs.rehearsal }}');
@@ -300,13 +276,18 @@ describe('Protected Docker release', () => {
 			/inputs.create_attestations \|\| inputs.rehearsal\) && 'local:rw'/,
 		);
 		assert.equal(build.with['skip-cache'], undefined);
-		for (const job of [jobs['build-and-push-docker'], rehearsal.export]) {
-			const builder = job.steps.find((s) =>
-				s.uses?.startsWith('useblacksmith/setup-docker-builder@'),
-			);
-			assert.equal(builder?.with['cache-key'], 'n8n-io/n8n');
-			assert.equal(builder.if, undefined);
-		}
+		const action = parse(
+			readFileSync(join(import.meta.dirname, '../../actions/bake-release/action.yml'), 'utf8'),
+		);
+		const builder = action.runs.steps.find((step) =>
+			step.uses?.startsWith('useblacksmith/setup-docker-builder@'),
+		);
+		assert.equal(builder?.with['cache-key'], 'n8n-io/n8n');
+		assert.equal(
+			rehearsal.export.steps.find((step) => step.uses === './.github/actions/bake-release')?.with
+				.mode,
+			'rehearse',
+		);
 	});
 	it('requires both verification sources for every index and propagates one failed check', () => {
 		const script = jobs['verify-provenance'].steps.at(-1).run;
