@@ -22,7 +22,8 @@ export type CustomFieldDropReason =
 	| 'type-mismatch'
 	| 'not-applicable'
 	| 'unknown-user'
-	| 'definition-limit';
+	| 'definition-limit'
+	| 'invalid-label';
 
 export interface DroppedCustomFieldValue {
 	kind: CustomFieldResourceKind;

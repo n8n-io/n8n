@@ -16,6 +16,8 @@ import { createMember, createOwner } from '@test-integration/db/users';
 import { LicenseMocker } from '@test-integration/license';
 import { initNodeTypes } from '@test-integration/utils';
 
+import { CustomFieldImporter } from '../entities/custom-field/custom-field-importer';
+import { CustomFieldExporter } from '../entities/custom-field/custom-field.exporter';
 import { N8nPackagesService } from '../n8n-packages.service';
 import type { ImportPackageRequest } from '../n8n-packages.types';
 import { importPackageRequest } from './fixtures/import-request';
@@ -430,6 +432,60 @@ describe('custom field values in packages', () => {
 			department: 'Finance',
 			region: ['EU', 'US'],
 		});
+	});
+
+	it('exports multi-select labels in the same order on each instance', async () => {
+		const project = await createTeamProject('Source', owner);
+		const workflow = await createWorkflow({ name: 'Regions' }, project);
+		await values.setFor(
+			'workflow',
+			workflow.id,
+			{ region: [{ label: 'US' }, { label: 'APAC' }] },
+			{},
+		);
+
+		const { values: exported } = await Container.get(CustomFieldExporter).collect(
+			'workflow',
+			[workflow.id],
+			false,
+		);
+
+		expect(exported.get(workflow.id)?.region).toEqual(['APAC', 'US']);
+	});
+
+	it('drops and lists option labels that an option cannot hold, and keeps the valid labels', async () => {
+		const plan = await Container.get(CustomFieldImporter).plan(
+			{ user: owner },
+			[],
+			[
+				{
+					kind: 'workflow',
+					sourceId: 'source-1',
+					customFields: { region: ['EU', '   ', 'x'.repeat(129)], department: [' '] },
+				},
+			],
+		);
+
+		expect(plan.dropped).toEqual([
+			{
+				kind: 'workflow',
+				sourceId: 'source-1',
+				key: 'region',
+				values: ['   ', 'x'.repeat(129)],
+				reason: 'invalid-label',
+			},
+			{
+				kind: 'workflow',
+				sourceId: 'source-1',
+				key: 'department',
+				values: [' '],
+				reason: 'invalid-label',
+			},
+		]);
+		expect(plan.options.get('region')).toEqual(['EU']);
+		expect(plan.writes).toEqual([
+			expect.objectContaining({ key: 'region', input: [{ label: 'EU' }] }),
+		]);
 	});
 
 	describe('with the feature flag off', () => {

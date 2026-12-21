@@ -1,4 +1,8 @@
-import { type CustomFieldDefinitionResponse, MAX_CUSTOM_FIELD_DEFINITIONS } from '@n8n/api-types';
+import {
+	CUSTOM_FIELD_LABEL_MAX_LENGTH,
+	type CustomFieldDefinitionResponse,
+	MAX_CUSTOM_FIELD_DEFINITIONS,
+} from '@n8n/api-types';
 import { Service } from '@n8n/di';
 import { hasGlobalScope } from '@n8n/permissions';
 
@@ -19,6 +23,18 @@ import type { PersistedWorkflowOutcome } from '../workflow/workflow-import.types
 type Definition = Pick<CustomFieldDefinitionResponse, 'type' | 'appliesTo'>;
 
 const sourceKey = (kind: string, sourceId: string) => `${kind}:${sourceId}`;
+
+/** Returns the trimmed label, or `undefined` when the option row cannot hold it. */
+const toOptionLabel = (rawLabel: string, labelKey: (label: string) => string) => {
+	const label = rawLabel.trim();
+	if (label.length === 0 || label.length > CUSTOM_FIELD_LABEL_MAX_LENGTH) return undefined;
+	try {
+		labelKey(label);
+		return label;
+	} catch {
+		return undefined;
+	}
+};
 
 export const emptyCustomFieldPlan = (enabled = false): CustomFieldImportPlan => ({
 	enabled,
@@ -133,8 +149,15 @@ export class CustomFieldImporter {
 					if (userId) plan.writes.push({ ...write, input: { id: userId } });
 					else drop('unknown-user');
 				} else {
-					plan.options.set(key, [...(plan.options.get(key) ?? []), ...values]);
-					const refs = values.map((label) => ({ label }));
+					const labels = values.map((label) => toOptionLabel(label, (l) => service.labelKey(l)));
+					const invalid = values.filter((_, index) => labels[index] === undefined);
+					const valid = labels.filter((label): label is string => label !== undefined);
+					if (invalid.length > 0) {
+						plan.dropped.push({ kind, sourceId, key, values: invalid, reason: 'invalid-label' });
+					}
+					if (valid.length === 0) continue;
+					plan.options.set(key, [...(plan.options.get(key) ?? []), ...valid]);
+					const refs = valid.map((label) => ({ label }));
 					plan.writes.push({
 						...write,
 						input: definition.type === 'multi-select' ? refs : refs[0],

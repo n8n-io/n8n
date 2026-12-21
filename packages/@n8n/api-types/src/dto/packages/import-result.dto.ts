@@ -330,6 +330,7 @@ const importCustomFieldSummarySchema = z
 						'not-applicable',
 						'unknown-user',
 						'definition-limit',
+						'invalid-label',
 					]),
 				}),
 			)
