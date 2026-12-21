@@ -1,13 +1,12 @@
 import type { EventService } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { PrometheusMetricsConfig } from '@n8n/config';
-import promClient from 'prom-client';
+import type { PrometheusClient } from '@n8n/decorators';
+import type express from 'express';
 import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { PrometheusMcpPostSaveMetricsService } from '../prometheus-mcp-post-save-metrics.service';
-
-vi.mock('prom-client');
 
 describe('PrometheusMcpPostSaveMetricsService', () => {
 	const config = mockInstance(PrometheusMetricsConfig, {
@@ -15,8 +14,10 @@ describe('PrometheusMcpPostSaveMetricsService', () => {
 		includeMcpPostSaveMetrics: true,
 	});
 	const eventService = mock<EventService>();
+	const app = mock<express.Application>();
 
 	let service: PrometheusMcpPostSaveMetricsService;
+	let client: PrometheusClient;
 	let counterCtor: Mock;
 	let counterInc: Mock;
 
@@ -34,7 +35,7 @@ describe('PrometheusMcpPostSaveMetricsService', () => {
 				counterCtor(opts);
 			}
 		}
-		(promClient as unknown as { Counter: unknown }).Counter = FakeCounter;
+		client = { Counter: FakeCounter } as unknown as PrometheusClient;
 	});
 
 	afterEach(() => {
@@ -61,7 +62,7 @@ describe('PrometheusMcpPostSaveMetricsService', () => {
 
 	describe('init', () => {
 		it('registers the counter', () => {
-			service.init();
+			service.init({ app, promClient: client });
 
 			expect(counterCtor).toHaveBeenCalledWith({
 				name: 'n8n_mcp_post_save_failures_total',
@@ -73,7 +74,7 @@ describe('PrometheusMcpPostSaveMetricsService', () => {
 		it('applies a custom prefix to the metric name', () => {
 			config.prefix = 'custom_';
 
-			service.init();
+			service.init({ app, promClient: client });
 
 			expect(counterCtor).toHaveBeenCalledWith(
 				expect.objectContaining({
@@ -83,14 +84,14 @@ describe('PrometheusMcpPostSaveMetricsService', () => {
 		});
 
 		it('subscribes to the post-save failure event', () => {
-			service.init();
+			service.init({ app, promClient: client });
 
 			expect(eventService.on).toHaveBeenCalledWith('mcp-post-save-failure', expect.any(Function));
 		});
 	});
 
 	it('counts post-save failures by tool and error type', () => {
-		service.init();
+		service.init({ app, promClient: client });
 
 		getPostSaveFailureHandler()({ tool: 'update', errorType: 'UnexpectedError' });
 
