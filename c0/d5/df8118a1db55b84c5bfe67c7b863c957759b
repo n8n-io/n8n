@@ -1,0 +1,23 @@
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue
+  s_b8b70532fa106e::t_cce238d00f63ba 988-989
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.test.ts
+  s_b8b70532fa106e::t_36b516efc8d49c 976-978
+  s_b8b70532fa106e::t_356f8299d5546a 979,990
+  s_b8b70532fa106e::t_a396ce89d86274 971-975,980-989,991-993
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "c0d5df8118a1db55b84c5bfe67c7b863c957759b",
+  "prompts": {},
+  "sessions": {
+    "s_b8b70532fa106e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73d536cb-9801-442e-94e5-ecba4fe7dff6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
