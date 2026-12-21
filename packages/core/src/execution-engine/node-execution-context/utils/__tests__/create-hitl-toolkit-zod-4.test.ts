@@ -1,0 +1,65 @@
+import { DynamicStructuredTool } from '@langchain/core/tools';
+import type { INode } from 'n8n-workflow';
+import { z as z4 } from 'zod';
+import { z } from 'zod/v3';
+
+import { createHitlToolkit } from '../get-input-connection-data';
+
+const hitlNode: INode = {
+	id: 'hitl',
+	name: 'HITL Node',
+	type: 'test.HitlTool',
+	typeVersion: 1,
+	position: [0, 0],
+	parameters: {
+		message: "={{ $fromAI('message', 'Message for the approver', 'string') }}",
+		payload: "={{ $fromAI('payload', 'Extra data for the approver', 'json') }}",
+	},
+};
+
+const wrap = (schema: z.ZodTypeAny | z4.ZodType) =>
+	createHitlToolkit(
+		new DynamicStructuredTool({
+			name: 'gated_tool',
+			description: 'Gated tool',
+			schema: schema as z4.ZodObject,
+			func: async () => 'result',
+		}),
+		hitlNode,
+	).tools[0].schema as { safeParse: (value: unknown) => { success: boolean; data?: unknown } };
+
+const zod3Wrapped = wrap(z.object({ input: z.string() }));
+const zod4Wrapped = wrap(z4.object({ input: z4.string() }));
+
+describe('createHitlToolkit with a zod 4 tool keeps the zod 3 HITL validation', () => {
+	const toolParameters = { input: 'x' };
+
+	it('accepts an extra key in hitlParameters and strips it, like a zod 3 tool', () => {
+		const input = {
+			toolParameters,
+			hitlParameters: { message: 'ok', payload: { a: 1 }, extra: 'from the model' },
+		};
+
+		const expected = {
+			toolParameters,
+			hitlParameters: { message: 'ok', payload: { a: 1 } },
+		};
+
+		expect(zod3Wrapped.safeParse(input).data).toEqual(expected);
+		expect(zod4Wrapped.safeParse(input).data).toEqual(expected);
+	});
+
+	it('rejects an empty json parameter, like a zod 3 tool', () => {
+		const input = { toolParameters, hitlParameters: { message: 'ok', payload: {} } };
+
+		expect(zod3Wrapped.safeParse(input).success).toBe(false);
+		expect(zod4Wrapped.safeParse(input).success).toBe(false);
+	});
+
+	it('rejects a non-object json parameter, like a zod 3 tool', () => {
+		const input = { toolParameters, hitlParameters: { message: 'ok', payload: 'not json' } };
+
+		expect(zod3Wrapped.safeParse(input).success).toBe(false);
+		expect(zod4Wrapped.safeParse(input).success).toBe(false);
+	});
+});
