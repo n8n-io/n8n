@@ -2009,6 +2009,90 @@ describe('McpServerContentsTab', () => {
 			expect(within(tabs).queryByTestId('tab-notification')).not.toBeInTheDocument();
 		});
 
+		it('saves allowed values without changing the input description or required setting', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.updateTool.mockResolvedValue(tool());
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			const rows = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+			await userEvent.type(
+				within(rows[0]).getByRole('textbox', { name: 'Allowed values' }),
+				'spring{Enter}fall{Enter}',
+			);
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-save'));
+
+			await waitFor(() =>
+				expect(api.updateTool).toHaveBeenCalledExactlyOnceWith(
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					tool().id,
+					{
+						inputs: {
+							campaign_id: {
+								mode: 'ai',
+								description: 'The ID of the campaign.',
+								required: true,
+								enum: ['spring', 'fall'],
+							},
+						},
+					},
+				),
+			);
+		});
+
+		it('removes the last allowed value from a saved input', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			api.updateTool.mockResolvedValue(tool());
+			const { findByTestId } = await render();
+			api.getToolDetail.mockResolvedValue(
+				toolDetail({
+					inputs: [
+						{
+							name: 'days',
+							type: 'number',
+							mode: 'ai',
+							description: '',
+							required: false,
+							enum: [7],
+						},
+					],
+				}),
+			);
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			await userEvent.click(await screen.findByRole('button', { name: 'Remove 7' }));
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-save'));
+
+			await waitFor(() =>
+				expect(api.updateTool).toHaveBeenCalledExactlyOnceWith(
+					expect.anything(),
+					PROJECT_ID,
+					SERVER_ID,
+					tool().id,
+					{ inputs: { days: { mode: 'ai', description: '', required: false } } },
+				),
+			);
+		});
+
+		it('keeps invalid number choices in the editor for correction', async () => {
+			api.getMcpServer.mockResolvedValue(server([tool()]));
+			const { findByTestId } = await render();
+
+			await userEvent.click(await findByTestId('mcp-tool-chip'));
+			await openAdvancedTab();
+			const rows = await screen.findAllByTestId('mcp-tool-dialog-input-row');
+			const input = within(rows[1]).getByRole('textbox', { name: 'Allowed values' });
+			await userEvent.type(input, 'seven{Enter}');
+			await userEvent.click(screen.getByTestId('mcp-tool-dialog-save'));
+
+			expect(input).toHaveAttribute('aria-invalid', 'true');
+			expect(api.updateTool).not.toHaveBeenCalled();
+		});
+
 		it('saves only the changed input settings', async () => {
 			api.getMcpServer.mockResolvedValue(server([tool()]));
 			api.updateTool.mockResolvedValue(tool());
@@ -2451,6 +2535,7 @@ describe('McpServerContentsTab', () => {
 							mode: 'ai',
 							description: 'The ID of the campaign.',
 							required: true,
+							enum: ['spring', 'fall'],
 						},
 						{ name: 'days', type: 'number', mode: 'fixed', value: 30 },
 						{ name: 'region', type: 'string', mode: 'fixed', value: '' },
@@ -2463,6 +2548,7 @@ describe('McpServerContentsTab', () => {
 			await openAdvancedTab();
 			const rows = await screen.findAllByTestId('mcp-tool-dialog-input-row');
 
+			expect(rows[0]).toHaveTextContent('Allowed values: spring, fall');
 			expect(within(rows[1]).getByTestId('mcp-tool-dialog-input-mode-readonly')).toHaveTextContent(
 				'Fixed',
 			);

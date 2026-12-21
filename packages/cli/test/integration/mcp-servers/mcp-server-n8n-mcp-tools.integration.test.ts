@@ -250,7 +250,7 @@ describe('n8n MCP tools for custom MCP servers', () => {
 						type: 'string',
 						mode: 'ai',
 						description: 'Sales owner email address',
-						required: false,
+						required: true,
 					},
 				],
 			});

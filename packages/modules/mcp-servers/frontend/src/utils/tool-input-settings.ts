@@ -10,7 +10,7 @@ import {
 export const DEFAULT_AI_INPUT_SETTINGS: McpServerToolAiInputSettings = {
 	mode: 'ai',
 	description: '',
-	required: false,
+	required: true,
 };
 
 export type ParsedFixedInputValue =
@@ -87,11 +87,27 @@ export function parseFixedInputValue(
 	}
 }
 
+/** Keep invalid tags visible so the builder can correct them before saving. */
+export function parseInputChoices(
+	tags: string[],
+	type: McpServerToolFieldType,
+): McpServerToolAiInputSettings['enum'] {
+	if (!tags.length) return undefined;
+	return tags.map((tag) => {
+		if (type === 'string') return tag;
+		const parsed = parseFixedInputValue(tag, type);
+		if (parsed.ok && (typeof parsed.value === 'number' || typeof parsed.value === 'boolean')) {
+			return parsed.value;
+		}
+		return tag;
+	});
+}
+
 export function toInputSettings(field: McpServerToolInputField): McpServerToolInputSettings {
 	if (field.mode === 'fixed') {
 		return { mode: 'fixed', value: field.value };
 	}
-	return { mode: 'ai', description: field.description, required: field.required };
+	return { mode: 'ai', description: field.description, required: field.required, enum: field.enum };
 }
 
 export function areJsonValuesEqual(
@@ -127,7 +143,11 @@ export function areInputSettingsEqual(
 ): boolean {
 	if (a.mode !== b.mode) return false;
 	if (a.mode === 'ai' && b.mode === 'ai') {
-		return a.description === b.description && a.required === b.required;
+		return (
+			a.description === b.description &&
+			a.required === b.required &&
+			areJsonValuesEqual(a.enum ?? [], b.enum ?? [])
+		);
 	}
 	if (a.mode === 'fixed' && b.mode === 'fixed') {
 		return areJsonValuesEqual(a.value, b.value);

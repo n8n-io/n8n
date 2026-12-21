@@ -210,6 +210,17 @@ describe('MCP server DTOs', () => {
 		});
 	});
 
+	it.each([{ values: [] }, { values: [''] }, { values: ['a', 'a'] }, { values: [null] }])(
+		'rejects invalid choices $values',
+		({ values }) => {
+			expect(
+				UpdateMcpServerToolDto.safeParse({
+					inputs: { region: { mode: 'ai', description: '', required: true, enum: values } },
+				}).success,
+			).toBe(false);
+		},
+	);
+
 	it('sets AI and fixed settings of trigger inputs', () => {
 		expect(
 			UpdateMcpServerToolDto.parse({
@@ -223,7 +234,7 @@ describe('MCP server DTOs', () => {
 		expect(
 			UpdateMcpServerToolDto.parse({
 				inputs: {
-					campaign_id: { mode: 'ai', description: 'The ID.', required: false },
+					campaign_id: { mode: 'ai', description: 'The ID.', required: false, enum: ['c1', 'c2'] },
 					days: { mode: 'fixed', value: 30 },
 					active: { mode: 'fixed', value: true },
 					region: { mode: 'fixed', value: 'eu' },
@@ -234,7 +245,7 @@ describe('MCP server DTOs', () => {
 			}),
 		).toEqual({
 			inputs: {
-				campaign_id: { mode: 'ai', description: 'The ID.', required: false },
+				campaign_id: { mode: 'ai', description: 'The ID.', required: false, enum: ['c1', 'c2'] },
 				days: { mode: 'fixed', value: 30 },
 				active: { mode: 'fixed', value: true },
 				region: { mode: 'fixed', value: 'eu' },

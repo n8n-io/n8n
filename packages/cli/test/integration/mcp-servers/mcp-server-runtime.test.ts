@@ -962,7 +962,13 @@ describe('Custom MCP server runtime with input settings', () => {
 			description: 'The pipeline of one deal owner.',
 			draftSource: 'edited',
 			toolData: {
-				inputs: { owner_email: { description: 'The email of the deal owner.', required: true } },
+				inputs: {
+					owner_email: {
+						description: 'The email of the deal owner.',
+						required: true,
+						enum: ['maya@example.com', 'alex@example.com'],
+					},
+				},
 			},
 			position: 0,
 		});
@@ -981,7 +987,12 @@ describe('Custom MCP server runtime with input settings', () => {
 				inputSchema: expect.objectContaining({
 					type: 'object',
 					properties: {
-						owner_email: { description: 'The email of the deal owner.', type: 'string' },
+						owner_email: {
+							description: 'The email of the deal owner.',
+							type: 'string',
+							minLength: 1,
+							enum: ['maya@example.com', 'alex@example.com'],
+						},
 					},
 					required: ['owner_email'],
 				}),
@@ -993,6 +1004,7 @@ describe('Custom MCP server runtime with input settings', () => {
 	it.each([
 		['without the input', {}],
 		['with a null value', { owner_email: null }],
+		['with an empty string', { owner_email: '' }],
 	])(
 		'returns an error result for a call %s, and does not run the workflow',
 		async (_case, args) => {
@@ -1008,7 +1020,7 @@ describe('Custom MCP server runtime with input settings', () => {
 				content: [
 					{
 						type: 'text',
-						text: 'The required input "owner_email" is missing. Send a value for it.',
+						text: 'The required input "owner_email" is missing or empty. Send a non-empty value.',
 					},
 				],
 			});
@@ -1022,7 +1034,8 @@ describe('Custom MCP server runtime with input settings', () => {
 					toolName: 'get_owner_pipeline',
 					status: 'error',
 					executionId: null,
-					errorMessage: 'The required input "owner_email" is missing. Send a value for it.',
+					errorMessage:
+						'The required input "owner_email" is missing or empty. Send a non-empty value.',
 				}),
 			]);
 			await client.close();
@@ -1105,7 +1118,11 @@ describe('Custom MCP server runtime with input settings', () => {
 				inputSchema: expect.objectContaining({
 					type: 'object',
 					properties: {
-						owner_email: { description: 'The email of the deal owner.', type: 'string' },
+						owner_email: {
+							description: 'The email of the deal owner.',
+							type: 'string',
+							minLength: 1,
+						},
 					},
 					required: ['owner_email'],
 				}),

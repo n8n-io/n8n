@@ -63,6 +63,7 @@ import type {
 import {
 	applyInputSettings,
 	invalidFixedInputs,
+	NO_INPUT_SETTINGS,
 	readInputSettings,
 	withInputSettings,
 	writeInputSettings,
@@ -210,24 +211,24 @@ function draftedInputSettings(
 		const setting = settings.get(name);
 		if (setting?.mode === 'fixed') continue;
 		if (setting?.description && !overwrite) continue;
-		settings.set(name, { mode: 'ai', description, required: setting?.required ?? false });
+		settings.set(name, { ...(setting ?? NO_INPUT_SETTINGS), description });
 		changed = true;
 	}
 	return changed ? writeInputSettings(settings) : undefined;
 }
 
-/**
- * The `toolData` of a new tool with the input descriptions of the add step. Inputs that the
- * trigger does not declare, and empty descriptions, are left out.
- */
+/** Set the default on add so that existing servers keep their input settings. */
 function addedInputSettings(
-	inputDescriptions: Record<string, string>,
 	declaredInputs: string[],
+	inputDescriptions?: Record<string, string>,
 ): WorkflowToolData | undefined {
 	const settings: InputSettings = new Map();
 	for (const name of declaredInputs) {
-		const description = inputDescriptions[name]?.trim();
-		if (description) settings.set(name, { mode: 'ai', description, required: false });
+		const description =
+			inputDescriptions && Object.hasOwn(inputDescriptions, name)
+				? inputDescriptions[name].trim()
+				: '';
+		settings.set(name, { mode: 'ai', description, required: true });
 	}
 	return settings.size > 0 ? writeInputSettings(settings) : undefined;
 }
@@ -788,9 +789,10 @@ export class McpServerToolsService {
 					);
 					if (described.trigger) triggerByWorkflowId.set(workflowId, described.trigger);
 					const rawDescription = options?.description ?? described.description ?? '';
-					const toolData = options?.inputDescriptions
-						? addedInputSettings(options.inputDescriptions, inputNamesOf(described.inputSchema))
-						: undefined;
+					const toolData = addedInputSettings(
+						inputNamesOf(described.inputSchema),
+						options?.inputDescriptions,
+					);
 					newTools.push({
 						workflowId,
 						toolName,
@@ -1119,6 +1121,14 @@ export class McpServerToolsService {
 		for (const [name, setting] of Object.entries(inputs)) {
 			const type = declared.get(name);
 			if (!type) continue;
+			if (
+				setting.mode === 'ai' &&
+				setting.enum?.some((value) => !isValidFixedInputValue(value, type))
+			) {
+				throw new BadRequestError(
+					`The allowed values for input "${name}" must match its type "${type}".`,
+				);
+			}
 			if (setting.mode === 'fixed' && !isValidFixedInputValue(setting.value, type)) {
 				throw new BadRequestError(
 					`The fixed value for input "${name}" does not match its type "${type}".`,

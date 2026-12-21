@@ -14,6 +14,7 @@ import {
 	N8nSegmentControl,
 	N8nSpinner,
 	N8nSwitch,
+	N8nTagsInput2,
 	N8nText,
 	type SegmentOption,
 } from '@n8n/design-system';
@@ -25,6 +26,7 @@ import {
 	DEFAULT_AI_INPUT_SETTINGS,
 	formatFixedInputValue,
 	formatReadonlyFixedValue,
+	parseInputChoices,
 } from '../utils/tool-input-settings';
 import McpServerToolGenerateButton from './McpServerToolGenerateButton.vue';
 
@@ -127,6 +129,10 @@ function descriptionId(index: number) {
 	return `${idPrefix}-input-${index}-description`;
 }
 
+function choicesId(index: number) {
+	return `${idPrefix}-input-${index}-choices`;
+}
+
 function requiredId(index: number) {
 	return `${idPrefix}-input-${index}-required`;
 }
@@ -135,8 +141,8 @@ function fixedValueId(index: number) {
 	return `${idPrefix}-input-${index}-fixed`;
 }
 
-function fixedErrorId(index: number) {
-	return `${idPrefix}-input-${index}-fixed-error`;
+function inputErrorId(index: number) {
+	return `${idPrefix}-input-${index}-error`;
 }
 </script>
 
@@ -307,6 +313,48 @@ function fixedErrorId(index: number) {
 							i18n.baseText('mcpServers.tools.row.noDescription')
 						}}
 					</N8nText>
+					<template v-if="!isJsonType(field.type) || aiSetting(field.name).enum">
+						<label v-if="canUpdate" :for="choicesId(index)" :class="$style.subLabel">
+							{{ i18n.baseText('mcpServers.tools.modal.inputs.choices') }}
+						</label>
+						<N8nTagsInput2
+							v-if="canUpdate"
+							:id="choicesId(index)"
+							:model-value="aiSetting(field.name).enum?.map(String) ?? []"
+							:placeholder="i18n.baseText('mcpServers.tools.modal.inputs.choicesPlaceholder')"
+							:disabled="drafting || busy"
+							:aria-invalid="inputErrors[field.name] ? 'true' : undefined"
+							:aria-describedby="inputErrors[field.name] ? inputErrorId(index) : undefined"
+							add-on-blur
+							add-on-paste
+							@update:model-value="
+								emit('update-ai', field.name, {
+									enum: parseInputChoices($event.map(String), field.type),
+								})
+							"
+						/>
+						<N8nText
+							v-else-if="aiSetting(field.name).enum"
+							tag="p"
+							size="small"
+							:class="$style.readonlyValue"
+						>
+							{{
+								i18n.baseText('mcpServers.tools.modal.inputs.choicesReadonly', {
+									interpolate: { values: aiSetting(field.name).enum?.join(', ') ?? '' },
+								})
+							}}
+						</N8nText>
+						<N8nText
+							v-if="inputErrors[field.name]"
+							:id="inputErrorId(index)"
+							tag="p"
+							size="small"
+							color="danger"
+						>
+							{{ inputErrors[field.name] }}
+						</N8nText>
+					</template>
 				</template>
 
 				<template v-else>
@@ -321,7 +369,7 @@ function fixedErrorId(index: number) {
 								size="small"
 								:disabled="drafting || busy"
 								:aria-invalid="inputErrors[field.name] ? 'true' : undefined"
-								:aria-describedby="inputErrors[field.name] ? fixedErrorId(index) : undefined"
+								:aria-describedby="inputErrors[field.name] ? inputErrorId(index) : undefined"
 								:aria-label="
 									i18n.baseText('mcpServers.tools.modal.inputs.fixedValueAriaLabel', {
 										interpolate: { name: field.name },
@@ -343,7 +391,7 @@ function fixedErrorId(index: number) {
 							:placeholder="i18n.baseText(fixedPlaceholderKey(field.type))"
 							:disabled="drafting || busy"
 							:aria-invalid="inputErrors[field.name] ? 'true' : undefined"
-							:aria-describedby="inputErrors[field.name] ? fixedErrorId(index) : undefined"
+							:aria-describedby="inputErrors[field.name] ? inputErrorId(index) : undefined"
 							:class="$style.resizable"
 							data-test-id="mcp-tool-dialog-input-fixed-value"
 							@update:model-value="emit('update-fixed-raw', field, String($event))"
@@ -357,13 +405,13 @@ function fixedErrorId(index: number) {
 							:placeholder="i18n.baseText(fixedPlaceholderKey(field.type))"
 							:disabled="drafting || busy"
 							:aria-invalid="inputErrors[field.name] ? 'true' : undefined"
-							:aria-describedby="inputErrors[field.name] ? fixedErrorId(index) : undefined"
+							:aria-describedby="inputErrors[field.name] ? inputErrorId(index) : undefined"
 							data-test-id="mcp-tool-dialog-input-fixed-value"
 							@update:model-value="emit('update-fixed-raw', field, String($event))"
 						/>
 						<N8nText
 							v-if="inputErrors[field.name]"
-							:id="fixedErrorId(index)"
+							:id="inputErrorId(index)"
 							tag="p"
 							size="small"
 							color="danger"

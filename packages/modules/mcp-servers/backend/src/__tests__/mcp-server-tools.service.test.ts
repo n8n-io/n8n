@@ -614,7 +614,10 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 
 	it('saves the drafted input descriptions, without overwriting a description of the builder', async () => {
 		const { draft, tools, tool, textDrafts, workflows } = setupDraft({
-			inputs: { days: { description: 'Days of the builder.', required: true } },
+			inputs: {
+				days: { description: 'Days of the builder.', required: true },
+				campaign_id: { mode: 'ai', description: '', required: false, enum: ['c1', 'c2'] },
+			},
 		});
 		tools.updateInVersion.mockResolvedValue(tool);
 		workflows.describe.mockResolvedValue({
@@ -649,7 +652,12 @@ describe('McpServerToolsService.draftTool saves a drafted name', () => {
 				toolData: {
 					inputs: {
 						days: { mode: 'ai', description: 'Days of the builder.', required: true },
-						campaign_id: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+						campaign_id: {
+							mode: 'ai',
+							description: 'The ID of the campaign.',
+							required: false,
+							enum: ['c1', 'c2'],
+						},
 					},
 				},
 			},
@@ -1297,6 +1305,33 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 		).rejects.toBeInstanceOf(McpServerToolNameTakenError);
 	});
 
+	it('requires declared inputs when a builder adds a workflow without descriptions', async () => {
+		const { service, tools, workflows } = setupAdd();
+		workflows.describe.mockResolvedValue({
+			callable: true,
+			name: 'Report',
+			description: null,
+			inputSchema: {
+				type: 'object',
+				properties: { count: { type: 'number' } },
+				additionalProperties: false,
+			},
+			nodeNames: [],
+		});
+
+		await service.addWorkflowTools(PROJECT_ID, SERVER_ID, ['wf-1'], ACTOR);
+
+		expect(tools.addWorkflowTools).toHaveBeenCalledWith(
+			fakeDraft(SERVER_ID),
+			[
+				expect.objectContaining({
+					toolData: { inputs: { count: { mode: 'ai', description: '', required: true } } },
+				}),
+			],
+			{},
+		);
+	});
+
 	it('saves the input descriptions of the add step for the declared inputs only', async () => {
 		const { service, tools, workflows } = setupAdd();
 		workflows.describe.mockResolvedValue({
@@ -1329,7 +1364,8 @@ describe('McpServerToolsService.addWorkflowTools with unpublished workflows and 
 					workflowId: 'wf-1',
 					toolData: {
 						inputs: {
-							campaignId: { mode: 'ai', description: 'The ID of the campaign.', required: false },
+							campaignId: { mode: 'ai', description: 'The ID of the campaign.', required: true },
+							region: { mode: 'ai', description: '', required: true },
 						},
 					},
 				}),
@@ -1583,6 +1619,22 @@ describe('McpServerToolsService.updateTool fixed inputs', () => {
 			},
 			{},
 		);
+	});
+
+	it('rejects string choices for a numeric input', async () => {
+		const { service } = setupUpdate();
+
+		await expect(
+			service.updateTool(
+				PROJECT_ID,
+				SERVER_ID,
+				TOOL_ID,
+				{
+					inputs: { days: { mode: 'ai', description: '', required: true, enum: ['30'] } },
+				},
+				ACTOR,
+			),
+		).rejects.toThrow('The allowed values for input "days" must match its type "number".');
 	});
 
 	it.each([

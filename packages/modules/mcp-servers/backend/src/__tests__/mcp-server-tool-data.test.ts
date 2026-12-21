@@ -6,6 +6,7 @@ import {
 	applyInputSettings,
 	declaredInputType,
 	invalidFixedInputs,
+	invalidInputChoice,
 	missingRequiredInputs,
 	readInputSettings,
 	withInputSettings,
@@ -230,7 +231,15 @@ describe('applyInputSettings', () => {
 		const schema = applyInputSettings(
 			SCHEMA,
 			new Map([
-				['campaign_id', { mode: 'ai', description: 'The ID of the campaign.', required: true }],
+				[
+					'campaign_id',
+					{
+						mode: 'ai',
+						description: 'The ID of the campaign.',
+						required: true,
+						enum: ['c1', 'c2'],
+					},
+				],
 				['days', { mode: 'fixed', value: 30 }],
 				['filters', { mode: 'ai', description: 'Extra filters.', required: false }],
 				['removed', { mode: 'ai', description: 'Gone.', required: true }],
@@ -240,7 +249,12 @@ describe('applyInputSettings', () => {
 		expect(schema).toEqual({
 			type: 'object',
 			properties: {
-				campaign_id: { description: 'The ID of the campaign.', type: 'string' },
+				campaign_id: {
+					description: 'The ID of the campaign.',
+					type: 'string',
+					minLength: 1,
+					enum: ['c1', 'c2'],
+				},
 				filters: { description: 'Extra filters.' },
 			},
 			required: ['campaign_id'],
@@ -280,6 +294,20 @@ describe('applyInputSettings', () => {
 	});
 });
 
+describe('invalidInputChoice', () => {
+	const settings = new Map([
+		['days', { mode: 'ai' as const, description: '', required: false, enum: [0, 7] }],
+	]);
+	it.each([{}, { days: 0 }, { days: 7 }])('accepts an omitted or allowed choice %j', (input) => {
+		expect(invalidInputChoice(input, settings, ['days'])).toBeUndefined();
+	});
+
+	it('checks the type of the choice only while the trigger declares the input', () => {
+		expect(invalidInputChoice({ days: '7' }, settings, ['days'])).toContain('0, 7');
+		expect(invalidInputChoice({ days: '7' }, settings, [])).toBeUndefined();
+	});
+});
+
 describe('missingRequiredInputs', () => {
 	const settings = new Map([
 		['campaign_id', { mode: 'ai' as const, description: '', required: true }],
@@ -292,6 +320,7 @@ describe('missingRequiredInputs', () => {
 
 	it.each([
 		['every required AI input', { campaign_id: 'c1', days: 0 }, []],
+		['an empty required string', { campaign_id: '', days: 0 }, ['campaign_id']],
 		['a missing AI input', { campaign_id: 'c1' }, ['days']],
 		['a null AI input', { campaign_id: null, days: false }, ['campaign_id']],
 		['no object', 'text', ['campaign_id', 'days']],

@@ -157,12 +157,23 @@ export const mcpServerToolInputDescriptionSchema = z
 export const mcpServerToolInputModeSchema = z.enum(['ai', 'fixed']);
 export type McpServerToolInputMode = z.infer<typeof mcpServerToolInputModeSchema>;
 
+/** Omit the list to allow any value of the input type. */
+export const mcpServerToolInputEnumSchema = z
+	.array(z.union([z.string().min(1), z.number(), z.boolean()]))
+	.min(1)
+	.refine((values) => new Set(values).size === values.length, 'Each choice must be unique.')
+	.refine(
+		(values) => !jsonSizeExceeds(values, MCP_SERVER_TOOL_FIXED_VALUE_MAX_BYTES),
+		'The list of choices is too large.',
+	);
+
 /** Settings of a trigger input filled by the AI client. `mode` defaults to `'ai'` for older rows. */
 export const mcpServerToolAiInputSettingsSchema = z
 	.object({
 		mode: z.literal('ai').prefault('ai'),
 		description: mcpServerToolInputDescriptionSchema,
 		required: z.boolean(),
+		enum: mcpServerToolInputEnumSchema.optional(),
 	})
 	.strict();
 export type McpServerToolAiInputSettings = z.infer<typeof mcpServerToolAiInputSettingsSchema>;
@@ -567,6 +578,7 @@ export const mcpServerToolInputFieldSchema = z.discriminatedUnion('mode', [
 		mode: z.literal('ai'),
 		description: mcpServerToolInputDescriptionSchema,
 		required: z.boolean(),
+		enum: mcpServerToolInputEnumSchema.optional(),
 	}),
 	mcpServerToolFieldSchema.extend({
 		mode: z.literal('fixed'),
