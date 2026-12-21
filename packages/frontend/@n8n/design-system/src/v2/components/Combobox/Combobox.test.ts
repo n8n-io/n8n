@@ -1203,6 +1203,52 @@ describe('v2/components/Combobox', () => {
 			expect(input).toHaveValue('food,');
 		});
 
+		it('should keep unknown typed text out of the selection when Enter is pressed and multiple is enabled', async () => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Apple', 'Banana'),
+					multiple: true,
+					modelValue: ['Apple'],
+				},
+			});
+
+			const input = getComboboxInput(wrapper);
+			await userEvent.type(input, 'food{Enter}');
+
+			expect(wrapper.getAllByTestId('tags-input-tag')).toHaveLength(1);
+			expect(wrapper.queryByRole('button', { name: 'Remove food' })).not.toBeInTheDocument();
+			expect(wrapper.emitted('update:modelValue')).toBeFalsy();
+			expect(input).toHaveValue('food');
+		});
+
+		it('should keep an already selected value that is missing from the current options when another tag is removed', async () => {
+			const value = ref(['Apple', 'saved-tool']);
+			const items = options('Apple', 'Banana');
+			const wrapper = render({
+				components: { Combobox },
+				setup() {
+					return { value, items };
+				},
+				template: `
+					<Combobox
+						v-model="value"
+						:items="items"
+						multiple
+					/>
+				`,
+			});
+
+			expect(wrapper.getByText('saved-tool')).toBeVisible();
+
+			await userEvent.click(wrapper.getByRole('button', { name: 'Remove Apple' }));
+
+			await waitFor(() => {
+				expect(value.value).toEqual(['saved-tool']);
+				expect(wrapper.getByText('saved-tool')).toBeVisible();
+			});
+			expect(wrapper.queryByRole('button', { name: 'Remove Apple' })).not.toBeInTheDocument();
+		});
+
 		it('should clear the search input after selecting with Enter', async () => {
 			const wrapper = render(Combobox, {
 				props: {
