@@ -39,6 +39,7 @@ describe('getEngineV2BuildRules', () => {
 		// Engine v2 supports these settings on other nodes, but not on Loop Over Items.
 		expect(rules).toContain('Always Output Data (`alwaysOutputData`) on a Loop Over Items node');
 		expect(rules).toContain('Execute Once (`executeOnce`) on a Loop Over Items node');
+		expect(rules).toContain('Retry On Fail (`retryOnFail`) on a Loop Over Items node');
 		// Engine v2 runs error workflows, so the check no longer blocks them.
 		expect(rules).not.toContain('error workflows');
 	});
@@ -49,6 +50,7 @@ describe('getEngineV2BuildRules', () => {
 			'community-nodes',
 			'loop-always-output-data',
 			'loop-execute-once',
+			'loop-retry-on-fail',
 			'merge-choose-branch',
 		]);
 	});

@@ -10,7 +10,7 @@ function reason(
 	nodeId?: string,
 ): EngineCompatibilityReason {
 	return {
-		code: 'RETRY_ON_FAIL',
+		code: 'MERGE_CHOOSE_BRANCH',
 		kind: 'temporary',
 		severity,
 		nodeId,

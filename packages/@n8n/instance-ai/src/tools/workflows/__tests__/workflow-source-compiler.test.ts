@@ -1001,8 +1001,8 @@ describe('compileWorkflowSource > host SDK validators', () => {
 });
 
 describe('compileWorkflowSource > target engine', () => {
-	const retryWorkflow = (settings?: WorkflowJSON['settings']): WorkflowJSON => ({
-		name: 'Retry workflow',
+	const errorOutputWorkflow = (settings?: WorkflowJSON['settings']): WorkflowJSON => ({
+		name: 'Error output workflow',
 		nodes: [
 			{
 				id: 'start',
@@ -1019,7 +1019,7 @@ describe('compileWorkflowSource > target engine', () => {
 				typeVersion: 4.2,
 				position: [200, 0],
 				parameters: { url: 'https://example.test' },
-				retryOnFail: true,
+				onError: 'continueErrorOutput',
 			},
 		],
 		connections: { Start: { main: [[{ node: 'Fetch', type: 'main', index: 0 }]] } },
@@ -1031,7 +1031,7 @@ describe('compileWorkflowSource > target engine', () => {
 		vi.mocked(validateWorkflow).mockImplementationOnce(sdk.validateWorkflow);
 		const result = await compileWorkflowSource(
 			makeContext(),
-			'src/workflows/retry.workflow.json',
+			'src/workflows/error-output.workflow.json',
 			JSON.stringify(workflow),
 			undefined,
 			engine ? { engine } : undefined,
@@ -1045,20 +1045,31 @@ describe('compileWorkflowSource > target engine', () => {
 	});
 
 	it('blocks a v2 build with a feature that engine v2 cannot run', async () => {
-		expect(await compile(retryWorkflow(), 'v2')).toContain('ENGINE_V2_RETRY_ON_FAIL');
+		expect(await compile(errorOutputWorkflow(), 'v2')).toContain('ENGINE_V2_CONTINUE_ERROR_OUTPUT');
 	});
 
 	it('does not check engine v2 support when the engine is v1', async () => {
-		expect(await compile(retryWorkflow(), 'v1')).not.toContain('ENGINE_V2_RETRY_ON_FAIL');
+		expect(await compile(errorOutputWorkflow(), 'v1')).not.toContain(
+			'ENGINE_V2_CONTINUE_ERROR_OUTPUT',
+		);
 	});
 
 	it('does not check engine v2 support when no engine is given', async () => {
-		expect(await compile(retryWorkflow())).not.toContain('ENGINE_V2_RETRY_ON_FAIL');
+		expect(await compile(errorOutputWorkflow())).not.toContain('ENGINE_V2_CONTINUE_ERROR_OUTPUT');
+	});
+
+	it('lets a v2 build use Retry On Fail, which engine v2 runs', async () => {
+		const workflow = errorOutputWorkflow();
+		workflow.nodes = workflow.nodes.map((node) =>
+			node.name === 'Fetch' ? { ...node, onError: undefined, retryOnFail: true } : node,
+		);
+
+		expect(await compile(workflow, 'v2')).toEqual([]);
 	});
 
 	it('lets the engineType of the code win over the given engine', async () => {
-		expect(await compile(retryWorkflow({ engineType: 'v1' }), 'v2')).not.toContain(
-			'ENGINE_V2_RETRY_ON_FAIL',
+		expect(await compile(errorOutputWorkflow({ engineType: 'v1' }), 'v2')).not.toContain(
+			'ENGINE_V2_CONTINUE_ERROR_OUTPUT',
 		);
 	});
 });
