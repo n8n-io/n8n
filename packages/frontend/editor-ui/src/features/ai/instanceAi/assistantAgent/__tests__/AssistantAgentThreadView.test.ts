@@ -632,10 +632,18 @@ vi.mock('@/features/ai/assistant-at-mentions/AssistantAtMentionPicker.vue', () =
 		},
 	}),
 }));
-const mentionGatewayActions = vi.hoisted(() => ({ current: [] as unknown[] }));
+const mentionGatewayActions = vi.hoisted(() => ({
+	current: [] as unknown[],
+	options: undefined as { menuOpen: () => boolean } | undefined,
+}));
 vi.mock('../../composables/useMentionGatewayActions', async () => {
 	const { computed } = await import('vue');
-	return { useMentionGatewayActions: () => computed(() => mentionGatewayActions.current) };
+	return {
+		useMentionGatewayActions: (options: { menuOpen: () => boolean }) => {
+			mentionGatewayActions.options = options;
+			return computed(() => mentionGatewayActions.current);
+		},
+	};
 });
 vi.mock(
 	'@/features/ai/assistant-at-mentions/composables/useAssistantMentionAvailability',
@@ -3816,6 +3824,43 @@ describe('AssistantAgentThreadView', () => {
 			await flushPromises();
 
 			expect(mentionPickerProps.current?.['gateway-actions']).toEqual([readWebPage]);
+		});
+
+		it('loads the actions only while the @ menu is open', async () => {
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+			expect(mentionGatewayActions.options?.menuOpen()).toBe(false);
+
+			const onTokenQuery = panelProps.current.onTokenQuery as (query?: string) => void;
+			onTokenQuery('read');
+			await flushPromises();
+
+			expect(mentionGatewayActions.options?.menuOpen()).toBe(true);
+		});
+
+		// Picking an action the draft already has adds nothing, so it cannot hit the limit.
+		it('accepts a pick of a staged action in a full draft without a limit error', async () => {
+			composerAttachments.value = [
+				...Array.from({ length: 9 }, (_, index) => ({
+					chip: { id: `workflow:w${index}`, label: `W${index}` },
+					clientContextPatch: { attachments: [{ type: 'workflow', id: `w${index}` }] },
+				})),
+				{
+					chip: { id: `gateway-action:${readWebPage.slug}`, label: 'Read web page' },
+					clientContextPatch: { attachments: [readWebPageAttachment] },
+				},
+			];
+			renderView({ props: { threadId: 'thread-1', projectId: 'project-1' } });
+			await flushPromises();
+
+			const onSelect = mentionPickerProps.current?.onSelectGatewayAction as (
+				action: typeof readWebPage,
+			) => void;
+			onSelect(readWebPage);
+			await flushPromises();
+
+			expect(composerAttachments.value).toHaveLength(10);
+			expect(showError).not.toHaveBeenCalled();
 		});
 
 		// The same chip as an offer chip makes, so the message carries the same attachment.

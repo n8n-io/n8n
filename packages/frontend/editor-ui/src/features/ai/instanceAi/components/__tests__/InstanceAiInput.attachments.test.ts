@@ -1106,6 +1106,52 @@ describe('InstanceAiInput — Gateway credits actions in the mention menu', () =
 		);
 	});
 
+	it('keeps one chip when the user picks an action that the draft already has', async () => {
+		const { getByRole, getByTestId, findByTestId, getAllByTestId } = renderMentionsInput();
+		const store = useInstanceAiStore();
+		await userEvent.type(getByRole('textbox'), '@sea');
+		await userEvent.click(getByTestId('mention-picker-select-gateway-action'));
+		await findByTestId('attachment-preview-gateway-action');
+
+		await userEvent.type(getByRole('textbox'), '@sea');
+		await userEvent.click(getByTestId('mention-picker-select-gateway-action'));
+
+		await waitFor(() => expect(getByRole('textbox')).toHaveValue(''));
+		expect(getAllByTestId('attachment-preview-gateway-action')).toHaveLength(1);
+		expect(store.menuGatewayActionSlugs).toEqual([searchTheWeb.slug]);
+	});
+
+	it('adds an action again after its pill is removed, and keeps its slug once', async () => {
+		const { getByRole, getByTestId, findByTestId } = renderMentionsInput();
+		const store = useInstanceAiStore();
+		await userEvent.type(getByRole('textbox'), '@sea');
+		await userEvent.click(getByTestId('mention-picker-select-gateway-action'));
+		const chip = await findByTestId('attachment-preview-gateway-action');
+		await userEvent.click(within(chip).getByTestId('nodes-chip-remove'));
+
+		await userEvent.type(getByRole('textbox'), '@sea');
+		await userEvent.click(getByTestId('mention-picker-select-gateway-action'));
+
+		expect(await findByTestId('attachment-preview-gateway-action')).toBeInTheDocument();
+		expect(store.menuGatewayActionSlugs).toEqual([searchTheWeb.slug]);
+	});
+
+	it('stages no mention when the draft is at the attachment limit', async () => {
+		const { getByRole, getByTestId } = renderMentionsInput({
+			props: { reservedAttachmentCount: 10 },
+		});
+		const store = useInstanceAiStore();
+		await userEvent.type(getByRole('textbox'), '@');
+
+		await userEvent.click(getByTestId('mention-picker-select'));
+
+		expect(store.pendingComposerAttachments).toEqual([]);
+		expect(telemetryTrack).not.toHaveBeenCalledWith(
+			TELEMETRY_EVENT.INSTANCE_AI.USER_SELECTED_AI_ASSISTANT_MENTION,
+			expect.anything(),
+		);
+	});
+
 	// A refused pick adds nothing, so the offer and the typed query stay as they were.
 	it('keeps the action in the offer and the typed query when the draft is at the attachment limit', async () => {
 		const { getByRole, getByTestId, queryByTestId } = renderMentionsInput({

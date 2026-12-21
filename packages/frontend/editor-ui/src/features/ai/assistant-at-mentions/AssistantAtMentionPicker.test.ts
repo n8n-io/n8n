@@ -708,6 +708,28 @@ describe('AssistantAtMentionPicker', () => {
 			expect(recentWorkflowsStore.resolveRecentWorkflows).toHaveBeenCalledTimes(2);
 		});
 
+		it('shows the search error and Retry next to the matching actions', async () => {
+			setActivePinia(createTestingPinia());
+			const { useWorkflowsListStore } = await import('@/app/stores/workflowsList.store');
+			const workflowsListStore = useWorkflowsListStore();
+			vi.mocked(workflowsListStore.searchWorkflows).mockRejectedValue(
+				new Error('Workflow search unavailable'),
+			);
+			const { findByText, findByRole } = renderComponent({
+				props: {
+					modelValue: true,
+					query: 'web',
+					projectId: 'project-1',
+					gatewayActions: [readWebPage],
+				},
+			});
+
+			expect(await findByText('Read web page')).toBeVisible();
+			expect(await findByText("Workflows couldn't load. Try again.")).toBeVisible();
+			await userEvent.click(await findByRole('menuitem', { name: 'Retry' }));
+			expect(workflowsListStore.searchWorkflows).toHaveBeenCalledTimes(2);
+		});
+
 		it('shows the action description on hover', async () => {
 			const { findByText } = renderWithActions('url');
 
