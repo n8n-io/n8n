@@ -40,6 +40,7 @@ These local tools stay eager when they are attached:
 - `update_plan`
 - `close_plan`
 - `background_jobs`
+- `wakeup_timers`
 - `send_feedback`
 - `import_files`
 - `find_file`, `search_text` and `read_file`
@@ -314,6 +315,20 @@ A new user turn admits chat work. It does not resume stopped tasks.
 New plan tasks can run while older tasks remain stopped.
 A completed background job makes its task Done without a separate result approval.
 The parent still needs explicit updates for work it performs itself, including comparisons and recommendations.
+
+## `wakeup_timers`
+
+Attach condition: Top-level agent and background tasks on (same condition as `background_jobs`).
+
+Source: [`scheduling/wakeup-timer-tools.ts`](./scheduling/wakeup-timer-tools.ts).
+
+One tool schedules, lists, and cancels ephemeral future wakeups for a persisted conversation session. The `action` input selects the operation:
+
+| Action | Purpose |
+| --- | --- |
+| `schedule` | Schedules a one-off wakeup after `delaySeconds` or at ISO timestamp `wakeAt` with a `reason`. `mode` is `"same_session"` (default) to resume the current conversation, or `"new_session"` to start an isolated fresh session. |
+| `list` | Lists pending wakeup timers for the current session. |
+| `cancel` | Cancels one pending wakeup timer by `timerId`, or all pending timers for the session with `all: true`. |
 
 ## `mark_session_failed`: session outcomes
 
