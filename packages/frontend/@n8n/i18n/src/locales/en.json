@@ -11852,6 +11852,7 @@
 	"agentComparison.modal.description": "Replay your gold cases on other models. The report shows if a model keeps the quality and what it costs.",
 	"agentComparison.modal.cases": "Gold cases",
 	"agentComparison.modal.casesEmpty": "No gold cases yet. Mark a session as a gold case first.",
+	"agentComparison.modal.casesLoading": "Loading the gold cases",
 	"agentComparison.modal.models": "Models to compare with",
 	"agentComparison.modal.modelsHint": "The model of the agent is the baseline. Pick one or more other models.",
 	"agentComparison.modal.removeModel": "Remove {model}",
