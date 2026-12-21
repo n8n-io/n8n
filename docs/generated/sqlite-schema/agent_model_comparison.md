@@ -136,12 +136,12 @@ erDiagram
   INTEGER latencyMs
   varchar_255_ model
   varchar_512_ modelKey
-  varchar_128_ originalThreadId
+  varchar_1024_ originalThreadId
   INTEGER promptTokens
   INTEGER readsRecorded
   INTEGER readsServed
   INTEGER repeatIndex
-  varchar_128_ sessionId
+  varchar_1024_ sessionId
   datetime_3_ startedAt
   varchar_16_ status
   varchar_32_ stopReason
