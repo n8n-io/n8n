@@ -1,5 +1,5 @@
 import { Logger, ModuleRegistry } from '@n8n/backend-common';
-import { WorkflowMutationHooksProxy } from '@n8n/backend-services';
+import { InsightsSourceRegistry, WorkflowMutationHooksProxy } from '@n8n/backend-services';
 import { mockInstance } from '@n8n/backend-test-utils';
 import { AgentsConfig, GlobalConfig, InstanceAiConfig } from '@n8n/config';
 import { ModuleMetadata } from '@n8n/decorators';
@@ -20,6 +20,7 @@ import { AssistantAgentProvider } from '../assistant-agent/assistant-agent.provi
 import { AssistantCloudBrowserTelemetryService } from '../assistant-agent/assistant-cloud-browser-telemetry.service';
 import { AssistantThreadCreditsService } from '../assistant-agent/assistant-thread-credits.service';
 import { AssistantTurnTracer } from '../assistant-agent/assistant-turn-trace';
+import { AssistantInsightsSource } from '../assistant-usage/assistant-insights.source';
 import { EvalAssistantTurnOverrides } from '../eval/eval-assistant-turn-overrides';
 import { LlmMockSimulationBackend } from '../eval/llm-mock-simulation-backend';
 import { InterruptedRunSweeper } from '../event-bus/interrupted-run-sweeper';
@@ -66,6 +67,9 @@ vi.mock('../instance-ai-setup-telemetry.service', () => ({
 }));
 vi.mock('../assistant-agent/assistant-cloud-browser-telemetry.service', () => ({
 	AssistantCloudBrowserTelemetryService: vi.fn(),
+}));
+vi.mock('../assistant-usage/assistant-insights.source', () => ({
+	AssistantInsightsSource: vi.fn(),
 }));
 vi.mock('../instance-ai-event-relay.service', () => ({
 	InstanceAiEventRelay: vi.fn(),
@@ -148,6 +152,8 @@ describe('InstanceAiModule.init', () => {
 		const settings = mockInstance(InstanceAiSettingsService);
 		mockInstance(InstanceAiSetupTelemetryService);
 		mockInstance(AssistantCloudBrowserTelemetryService);
+		mockInstance(InsightsSourceRegistry);
+		mockInstance(AssistantInsightsSource);
 		mockInstance(InstanceAiEventRelay);
 		mockInstance(LlmMockSimulationBackend);
 		const runtime = mockInstance(InstanceAiService);

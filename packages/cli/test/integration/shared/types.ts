@@ -73,6 +73,7 @@ type EndpointGroup =
 	| 'custom-fields';
 
 type ModuleName =
+	| 'agents'
 	| 'inbox'
 	| 'insights'
 	| 'external-secrets'

@@ -74,6 +74,13 @@ export {
 	type FavoriteResourceResolver,
 	type ResolvedFavoriteResourceType,
 } from './services/favorite-resource-resolver.registry';
+export {
+	InsightsSourceRegistry,
+	type InsightsSource,
+	type InsightsSourceBreakdownQuery,
+	type InsightsSourceQuery,
+	type InsightsSourceReportQuery,
+} from './insights/insights-source.registry';
 export { CollaborationState, type WriteLock } from './collaboration/collaboration.state';
 export {
 	AgentProjectLookupProxy,

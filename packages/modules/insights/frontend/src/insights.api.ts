@@ -1,6 +1,5 @@
 import { getLocalTimeZone } from '@internationalized/date';
 import type {
-	InsightsSummary,
 	InsightsByTime,
 	InsightsByWorkflow,
 	ListInsightsWorkflowQueryDto,
@@ -8,6 +7,8 @@ import type {
 } from '@n8n/api-types';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import type { IRestApiContext } from '@n8n/rest-api-client';
+
+import type { InsightsTotals, InsightsWorkflowPage } from './insights.types';
 
 type SerializedDateFilter<T> = Omit<T, 'startDate' | 'endDate'> & {
 	startDate?: string;
@@ -36,36 +37,72 @@ export function serializeInsightsFilter<
 	return serialized;
 }
 
+/** The workflow executions are a source of Insights, like the usage of the Assistant. */
+const SOURCE_ENDPOINT = '/insights/sources/workflows';
+
+type WorkflowRow = InsightsByWorkflow['data'][number];
+
+type WorkflowBreakdownPage = {
+	count: number;
+	data: Array<{
+		id: WorkflowRow['workflowId'];
+		attributes: Pick<WorkflowRow, 'workflowName' | 'hasReadAccess' | 'projectId' | 'projectName'>;
+		values: InsightsByTime['values'];
+	}>;
+};
+
 export const fetchInsightsSummary = async (
 	context: IRestApiContext,
 	filter?: InsightsDateFilterDto,
-): Promise<InsightsSummary> =>
-	await makeRestApiRequest(context, 'GET', '/insights/summary', serializeInsightsFilter(filter));
+): Promise<InsightsTotals> => {
+	const { totals } = await makeRestApiRequest<{ totals: InsightsTotals }>(
+		context,
+		'GET',
+		SOURCE_ENDPOINT,
+		{ ...serializeInsightsFilter(filter), part: 'totals' },
+	);
+	return totals;
+};
 
 export const fetchInsightsByTime = async (
 	context: IRestApiContext,
 	filter?: InsightsDateFilterDto,
-): Promise<InsightsByTime[]> =>
-	await makeRestApiRequest(context, 'GET', '/insights/by-time', serializeInsightsFilter(filter));
+): Promise<InsightsByTime[]> => {
+	const { series } = await makeRestApiRequest<{ series: InsightsByTime[] }>(
+		context,
+		'GET',
+		SOURCE_ENDPOINT,
+		{ ...serializeInsightsFilter(filter), part: 'series' },
+	);
+	return series;
+};
 
+/** The only series that does not need the dashboard license. */
 export const fetchInsightsTimeSaved = async (
 	context: IRestApiContext,
 	filter?: InsightsDateFilterDto,
-): Promise<InsightsByTime[]> =>
-	await makeRestApiRequest(
+): Promise<InsightsByTime[]> => {
+	const { series } = await makeRestApiRequest<{ series: InsightsByTime[] }>(
 		context,
 		'GET',
-		'/insights/by-time/time-saved',
-		serializeInsightsFilter(filter),
+		SOURCE_ENDPOINT,
+		{ ...serializeInsightsFilter(filter), part: 'series', metrics: 'timeSaved' },
 	);
+	return series;
+};
 
 export const fetchInsightsByWorkflow = async (
 	context: IRestApiContext,
 	filter?: ListInsightsWorkflowQueryDto,
-): Promise<InsightsByWorkflow> =>
-	await makeRestApiRequest(
+): Promise<InsightsWorkflowPage> => {
+	const { count, data } = await makeRestApiRequest<WorkflowBreakdownPage>(
 		context,
 		'GET',
-		'/insights/by-workflow',
+		`${SOURCE_ENDPOINT}/breakdowns/workflow`,
 		serializeInsightsFilter(filter),
 	);
+	return {
+		count,
+		data: data.map(({ id, attributes, values }) => ({ workflowId: id, ...attributes, ...values })),
+	};
+};

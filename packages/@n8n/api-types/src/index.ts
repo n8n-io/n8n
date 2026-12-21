@@ -299,6 +299,16 @@ export {
 	type RestrictedInsightsByTime,
 } from './schemas/insights.schema';
 
+export type {
+	InsightsGranularity,
+	InsightsSourceBreakdown,
+	InsightsSourceBreakdownPage,
+	InsightsSourceDescriptor,
+	InsightsSourceMetric,
+	InsightsSourceReport,
+	InsightsSourceReportPart,
+} from './schemas/insights-source.schema';
+
 export {
 	ROLE,
 	type Role,
@@ -915,14 +925,22 @@ export type {
 	AssistantPreferenceCardEditResponse,
 } from './schemas/assistant-preference-cards.schema';
 
-export type {
-	AssistantUsageSummary,
-	AssistantUsageDay,
-	AssistantUsageResponse,
-	AssistantUsageUser,
-	AssistantUsageUsersResponse,
-	AssistantUsageProject,
-	AssistantUsageProjectsResponse,
+export {
+	ASSISTANT_USAGE_PROJECTS_SORT_OPTIONS,
+	ASSISTANT_USAGE_USERS_SORT_OPTIONS,
+	assistantUsageSummarySchema,
+	assistantUsageDaySchema,
+	assistantUsageUserSchema,
+	assistantUsageProjectSchema,
+	type AssistantUsageProjectsSortBy,
+	type AssistantUsageUsersSortBy,
+	type AssistantUsageSummary,
+	type AssistantUsageDay,
+	type AssistantUsageResponse,
+	type AssistantUsageUser,
+	type AssistantUsageUsersResponse,
+	type AssistantUsageProject,
+	type AssistantUsageProjectsResponse,
 } from './schemas/assistant-usage.schema';
 
 export {

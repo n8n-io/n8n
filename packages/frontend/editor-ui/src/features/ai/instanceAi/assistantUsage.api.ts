@@ -1,12 +1,22 @@
-import type {
-	AssistantUsageProjectsResponse,
-	AssistantUsageProjectsSortBy,
-	AssistantUsageResponse,
-	AssistantUsageUsersResponse,
-	AssistantUsageUsersSortBy,
+import {
+	assistantUsageDaySchema,
+	assistantUsageProjectSchema,
+	assistantUsageSummarySchema,
+	assistantUsageUserSchema,
+	type AssistantUsageProjectsResponse,
+	type AssistantUsageProjectsSortBy,
+	type AssistantUsageResponse,
+	type AssistantUsageUsersResponse,
+	type AssistantUsageUsersSortBy,
+	type InsightsSourceBreakdownPage,
+	type InsightsSourceReport,
 } from '@n8n/api-types';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import type { IRestApiContext } from '@n8n/rest-api-client';
+import { DateTime } from 'luxon';
+
+/** The Assistant is a source of Insights, so Insights serves its usage. */
+const SOURCE_ENDPOINT = '/insights/sources/assistant';
 
 export type AssistantUsageFilter = {
 	startDate: Date;
@@ -40,32 +50,55 @@ export async function fetchAssistantUsage(
 	context: IRestApiContext,
 	filter: AssistantUsageFilter,
 ): Promise<AssistantUsageResponse> {
-	return await makeRestApiRequest(context, 'GET', '/assistant/usage', {
+	const report = await makeRestApiRequest<InsightsSourceReport>(context, 'GET', SOURCE_ENDPOINT, {
 		...toRangeQuery(filter),
 		timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 	});
+	return {
+		summary: assistantUsageSummarySchema.parse(
+			Object.fromEntries(Object.entries(report.totals).map(([id, { value }]) => [id, value])),
+		),
+		byDay: report.series.map(({ date, values }) =>
+			assistantUsageDaySchema.parse({
+				date: DateTime.fromISO(date, { zone: report.timeZone }).toISODate(),
+				...values,
+			}),
+		),
+	};
 }
 
 export async function fetchAssistantUsageUsers(
 	context: IRestApiContext,
 	{ skip, take, sortBy, ...filter }: AssistantUsageUsersQuery,
 ): Promise<AssistantUsageUsersResponse> {
-	return await makeRestApiRequest(context, 'GET', '/assistant/usage/users', {
-		...toRangeQuery(filter),
-		skip,
-		take,
-		...(sortBy ? { sortBy } : {}),
-	});
+	const { count, data } = await makeRestApiRequest<InsightsSourceBreakdownPage>(
+		context,
+		'GET',
+		`${SOURCE_ENDPOINT}/breakdowns/user`,
+		{ ...toRangeQuery(filter), skip, take, ...(sortBy ? { sortBy } : {}) },
+	);
+	return {
+		count,
+		data: data.map(({ id, attributes, values }) =>
+			assistantUsageUserSchema.parse({ userId: id, ...attributes, ...values }),
+		),
+	};
 }
 
 export async function fetchAssistantUsageProjects(
 	context: IRestApiContext,
 	{ skip, take, sortBy, ...filter }: AssistantUsageProjectsQuery,
 ): Promise<AssistantUsageProjectsResponse> {
-	return await makeRestApiRequest(context, 'GET', '/assistant/usage/projects', {
-		...toRangeQuery(filter),
-		skip,
-		take,
-		...(sortBy ? { sortBy } : {}),
-	});
+	const { count, data } = await makeRestApiRequest<InsightsSourceBreakdownPage>(
+		context,
+		'GET',
+		`${SOURCE_ENDPOINT}/breakdowns/project`,
+		{ ...toRangeQuery(filter), skip, take, ...(sortBy ? { sortBy } : {}) },
+	);
+	return {
+		count,
+		data: data.map(({ id, attributes, values }) =>
+			assistantUsageProjectSchema.parse({ projectId: id, ...attributes, ...values }),
+		),
+	};
 }
