@@ -5,6 +5,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue';
 const props = defineProps<{ controls: string }>();
 
 const open = ref(false);
+const toggle = ref<InstanceType<typeof N8nIconButton>>();
 
 function closeOnEscape(event: KeyboardEvent) {
 	if (event.key === 'Escape') open.value = false;
@@ -18,7 +19,13 @@ let desktop: MediaQueryList | undefined;
 
 watch(open, (isOpen) => {
 	document.body.toggleAttribute('data-nav-open', isOpen);
-	if (isOpen) document.getElementById(props.controls)?.querySelector<HTMLElement>('li a')?.focus();
+	document.querySelector('main')?.toggleAttribute('inert', isOpen);
+	if (isOpen) {
+		document.getElementById(props.controls)?.querySelector<HTMLElement>('li a')?.focus();
+		return;
+	}
+	const button: unknown = toggle.value?.$el;
+	if (button instanceof HTMLElement) button.focus();
 });
 
 onMounted(() => {
@@ -31,11 +38,13 @@ onUnmounted(() => {
 	desktop?.removeEventListener('change', closeOnDesktop);
 	document.removeEventListener('keydown', closeOnEscape);
 	document.body.removeAttribute('data-nav-open');
+	document.querySelector('main')?.removeAttribute('inert');
 });
 </script>
 
 <template>
 	<N8nIconButton
+		ref="toggle"
 		:icon="open ? 'x' : 'menu'"
 		variant="ghost"
 		:aria-label="open ? 'Close navigation' : 'Open navigation'"
