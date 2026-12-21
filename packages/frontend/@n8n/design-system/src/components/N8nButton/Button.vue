@@ -369,9 +369,9 @@ const disabledActivationListeners = computed(() =>
 
 	&.success {
 		--button--color--background: var(--color--green-700);
-		--button--color--background-hover: light-dark(var(--color--green-700), var(--color--green-600));
+		--button--color--background-hover: light-dark(var(--color--green-800), var(--color--green-600));
 		--button--color--background-active: light-dark(
-			var(--color--green-700),
+			var(--color--green-800),
 			var(--color--green-500)
 		);
 		--button--color: var(--color--neutral-white);
