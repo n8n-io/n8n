@@ -23,6 +23,7 @@ describe('getTokenSections', () => {
 		expect(sections.map((entry) => entry.split('\n')[0])).toEqual([
 			'## Colours',
 			'## Type',
+			'## Spacing',
 			'## Radius',
 			'## Shadow',
 			'## Motion',
