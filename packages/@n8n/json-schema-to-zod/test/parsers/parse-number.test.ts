@@ -83,7 +83,8 @@ describe('parseNumber', () => {
 				.number()
 				.refine(Number.isInteger, 'ayy')
 				.meta({ type: 'integer' })
-				.multipleOf(2, 'lmao')
+				.refine(() => true, 'lmao')
+				.meta({ multipleOf: 2 })
 				.gt(0, 'deez')
 				.lte(2, 'nuts'),
 		);

@@ -39,13 +39,65 @@ describe('parseString', () => {
 		expect(z.toJSONSchema(schema)).toMatchObject({ minLength: 2, maxLength: 2 });
 	});
 
-	test('email', () => {
-		expect(
-			parseString({
-				type: 'string',
-				format: 'email',
-			}),
-		).toMatchZod(z.email());
+	const toJsonSchema = (schema: object) => {
+		const { $schema, ...jsonSchema } = z.toJSONSchema(parseString({ type: 'string', ...schema }));
+		return jsonSchema;
+	};
+
+	test.each([
+		[{ format: 'email' }, { format: 'email' }],
+		[
+			{ format: 'email', pattern: 'x' },
+			{ format: 'email', pattern: 'x' },
+		],
+		[{ format: 'uuid' }, { format: 'uuid' }],
+		[{ format: 'date' }, { format: 'date' }],
+		[{ format: 'time' }, { format: 'time' }],
+		[{ format: 'ipv4' }, { format: 'ipv4' }],
+		[{ format: 'binary' }, { contentEncoding: 'base64' }],
+		[{ contentEncoding: 'base64' }, { contentEncoding: 'base64' }],
+		[
+			{ format: 'email', contentEncoding: 'base64' },
+			{ format: 'email', contentEncoding: 'base64' },
+		],
+		[{ format: 'binary', contentEncoding: 'base64' }, { contentEncoding: 'base64' }],
+	])('writes %j to JSON Schema like zod 3', (schema, expected) => {
+		expect(toJsonSchema(schema)).toEqual({ type: 'string', ...expected });
+	});
+
+	test.each([
+		['email', 'x', 'Invalid email'],
+		['uuid', 'x', 'Invalid uuid'],
+		['date', 'x', 'Invalid date'],
+		['time', 'x', 'Invalid time'],
+		['ipv4', 'x', 'Invalid ip'],
+		['binary', '!', 'Invalid base64'],
+	])('rejects format %s value %s with the zod 3 message', (format, value, message) => {
+		expect(parseString({ type: 'string', format }).safeParse(value).error?.issues[0].message).toBe(
+			message,
+		);
+	});
+
+	test.each([
+		['email', 'a@b.co'],
+		['uuid', '00000000-0000-0000-0000-000000000000'],
+		['date', '2024-02-29'],
+		['time', '10:20:30'],
+		['ipv4', '192.168.0.1'],
+		['binary', 'aGk='],
+	])('accepts format %s value %s', (format, value) => {
+		expect(parseString({ type: 'string', format }).safeParse(value).success).toBe(true);
+	});
+
+	test('rejects a value that is not base64 with contentEncoding', () => {
+		const schema = parseString({
+			type: 'string',
+			contentEncoding: 'base64',
+			errorMessage: { contentEncoding: 'x' },
+		});
+
+		expect(schema.safeParse('aGk=').success).toBe(true);
+		expect(schema.safeParse('!').error?.issues[0].message).toBe('x');
 	});
 
 	test('ip', () => {
@@ -68,74 +120,11 @@ describe('parseString', () => {
 		expect(z.toJSONSchema(uri)).toMatchObject({ type: 'string', format: 'uri' });
 	});
 
-	test('uuid', () => {
-		expect(
-			parseString({
-				type: 'string',
-				format: 'uuid',
-			}),
-		).toMatchZod(z.guid());
-	});
-
-	test('time', () => {
-		expect(
-			parseString({
-				type: 'string',
-				format: 'time',
-			}),
-		).toMatchZod(z.iso.time());
-	});
-
-	test('date', () => {
-		expect(
-			parseString({
-				type: 'string',
-				format: 'date',
-			}),
-		).toMatchZod(z.iso.date());
-	});
-
 	test('duration', () => {
 		const duration = parseString({ type: 'string', format: 'duration' });
 
 		expect(duration.safeParse('P1DT2H').success).toBe(true);
 		expect(duration.safeParse('1 day').success).toBe(false);
-	});
-
-	test('base64', () => {
-		expect(
-			parseString({
-				type: 'string',
-				contentEncoding: 'base64',
-			}),
-		).toMatchZod(z.base64());
-
-		expect(
-			parseString({
-				type: 'string',
-				contentEncoding: 'base64',
-				errorMessage: {
-					contentEncoding: 'x',
-				},
-			}),
-		).toMatchZod(z.base64('x'));
-
-		expect(
-			parseString({
-				type: 'string',
-				format: 'binary',
-			}),
-		).toMatchZod(z.base64());
-
-		expect(
-			parseString({
-				type: 'string',
-				format: 'binary',
-				errorMessage: {
-					format: 'x',
-				},
-			}),
-		).toMatchZod(z.base64('x'));
 	});
 
 	test('should accept errorMessage', () => {

@@ -1,4 +1,5 @@
 import { toJsonSchema } from '@langchain/core/utils/json_schema';
+import { schemaToGeminiParameters } from '@langchain/google-common';
 import { getParametersJsonSchema } from '@n8n/ai-utilities';
 import type { JSONSchema7 } from 'json-schema';
 import { createMockExecuteFunction } from 'n8n-nodes-base/test/nodes/Helpers';
@@ -468,6 +469,86 @@ describe('toolSchemaToJsonSchema', () => {
 			additionalProperties: false,
 		});
 	});
+
+	it.each<[JSONSchema7, JSONSchema7]>([
+		[{ const: null }, { enum: ['null'], nullable: true } as JSONSchema7],
+		[{ enum: ['x', null] }, { type: 'string', enum: ['x'], nullable: true } as JSONSchema7],
+	])('Gemini (OpenAPI 3) gets %j as a nullable value', (property, expected) => {
+		const schema = convertJsonSchemaToZod({ type: 'object', properties: { p: property } });
+
+		const result = toolSchemaToJsonSchema(schema, { target: 'openApi3' }) as {
+			properties: Record<string, JSONSchema7>;
+		};
+
+		expect(result.properties.p).toEqual(expected);
+	});
+
+	it.each<['openApi3' | 'jsonSchema7', JSONSchema7]>([
+		['openApi3', { type: ['string', 'null'] }],
+		['jsonSchema7', { type: 'object', properties: { a: { type: 'string' } } }],
+	])('%s writes the extra keys of an open object in its own dialect', (target, extraKeys) => {
+		const toProperties = (property: JSONSchema7) =>
+			(
+				toolSchemaToJsonSchema(
+					convertJsonSchemaToZod({ type: 'object', properties: { p: property } }),
+					{ target },
+				) as { properties: Record<string, JSONSchema7> }
+			).properties.p;
+
+		const openObject = toProperties({
+			type: 'object',
+			properties: { k: { type: 'string' } },
+			additionalProperties: extraKeys,
+		});
+
+		expect(openObject.additionalProperties).toEqual(toProperties(extraKeys));
+	});
+
+	it(
+		'converts a chain of 14 nested open objects in time and keeps the innermost extra keys in OpenAPI 3',
+		{
+			timeout: 2000,
+		},
+		() => {
+			const depth = 14;
+			let chain: JSONSchema7 = { type: ['string', 'null'] };
+			for (let level = 0; level < depth; level++) {
+				chain = {
+					type: 'object',
+					properties: { x: { type: 'string' } },
+					additionalProperties: chain,
+				};
+			}
+
+			let node = toolSchemaToJsonSchema(convertJsonSchemaToZod(chain), { target: 'openApi3' });
+			for (let level = 1; level < depth; level++) {
+				node = node.additionalProperties as JSONSchema7;
+			}
+
+			expect(node.additionalProperties).toEqual({
+				anyOf: [{ type: 'string' }, { enum: ['null'], nullable: true }],
+			});
+		},
+	);
+
+	it('converts a recursive catchall', () => {
+		const node: z.ZodType = z.lazy(() => z.object({}).catchall(node));
+		const schema = z.object({ a: z.string() }).catchall(node);
+
+		expect(() => toolSchemaToJsonSchema(schema)).not.toThrow();
+	});
+
+	it.each([[[0, 1, 2]], [[true, false]], [['a', 'b', null]]])(
+		'Vertex converts a tool with the enum %j',
+		(values) => {
+			const schema = convertJsonSchemaToZod({
+				type: 'object',
+				properties: { p: { enum: values } },
+			});
+
+			expect(() => schemaToGeminiParameters(schema)).not.toThrow();
+		},
+	);
 });
 
 describe('the tool schema that each path sends to the model', () => {

@@ -1,3 +1,4 @@
+import { isRecord } from '@n8n/utils/is-record';
 import type { JSONSchema7 } from 'json-schema';
 import { isDeepStrictEqual } from 'node:util';
 import { zodToJsonSchema } from 'zod-to-json-schema';
@@ -13,18 +14,24 @@ const ZOD4_TARGETS = {
 
 type ToolSchemaTarget = keyof typeof ZOD4_TARGETS;
 
-type Zod4OverrideContext = {
-	zodSchema: { _zod: { def: { type: string; catchall?: unknown } } };
-	jsonSchema: JSONSchema7;
-};
-
 type Zod4Schema = { toJSONSchema: (params: object) => JSONSchema7 };
+
+type Zod4Node = { _zod: { def: { type: string; catchall?: Zod4Node & Zod4Schema } } };
+
+/** A catchall that contains itself maps to `{}` while its own render runs. */
+type RenderedCatchalls = Map<Zod4Schema, JSONSchema7>;
+
+type Zod4OverrideContext = {
+	zodSchema: Zod4Node;
+	jsonSchema: JSONSchema7 & { nullable?: boolean };
+};
 
 /**
  * Changes the zod 4 output to what zod-to-json-schema writes for zod 3, where model APIs depend on it:
  * - `additionalProperties` on an object that strips unknown keys. zod 4 leaves it out on the input
  *   side. It is `false`, because OpenAI strict mode rejects a tool schema without it, except in
  *   `draft2020-12` for the MCP Trigger, which allows other keys.
+ * - The `additionalProperties` schema of an open object in this target, not the `meta` of `parseObject`.
  * - `null` in OpenAPI 3.0 as `{ enum: ['null'], nullable: true }`. zod 4 writes
  *   `{ type: 'string', enum: [null] }`, and Gemini accepts only string enum values.
  * - No `items: {}` on an array of any values. zod-to-json-schema leaves it out, and Gemini may reject it.
@@ -32,7 +39,8 @@ type Zod4Schema = { toJSONSchema: (params: object) => JSONSchema7 };
 function matchZodToJsonSchemaOutput(
 	{ zodSchema, jsonSchema }: Zod4OverrideContext,
 	target: ToolSchemaTarget,
-) {
+	renderedCatchalls: RenderedCatchalls,
+): void {
 	const { type, catchall } = zodSchema._zod.def;
 	if (
 		type === 'object' &&
@@ -41,13 +49,45 @@ function matchZodToJsonSchemaOutput(
 	) {
 		jsonSchema.additionalProperties = target === 'draft2020-12';
 	}
+	if (
+		type === 'object' &&
+		catchall !== undefined &&
+		catchall._zod.def.type !== 'never' &&
+		isRecord(jsonSchema.additionalProperties)
+	) {
+		if (!renderedCatchalls.has(catchall)) {
+			renderedCatchalls.set(catchall, {});
+			const { $schema, ...catchallJsonSchema } = toZod4JsonSchema(
+				catchall,
+				target,
+				renderedCatchalls,
+			);
+			renderedCatchalls.set(catchall, catchallJsonSchema);
+		}
+		jsonSchema.additionalProperties = renderedCatchalls.get(catchall);
+	}
 	if (target === 'openApi3' && jsonSchema.enum?.length === 1 && jsonSchema.enum[0] === null) {
 		delete jsonSchema.type;
 		jsonSchema.enum = ['null'];
+		jsonSchema.nullable = true;
 	}
 	if (isDeepStrictEqual(jsonSchema.items, {})) {
 		delete jsonSchema.items;
 	}
+}
+
+function toZod4JsonSchema(
+	schema: Zod4Schema,
+	target: ToolSchemaTarget,
+	renderedCatchalls: RenderedCatchalls,
+): JSONSchema7 {
+	return schema.toJSONSchema({
+		target: ZOD4_TARGETS[target],
+		io: 'input',
+		unrepresentable: 'any',
+		override: (context: Zod4OverrideContext) =>
+			matchZodToJsonSchemaOutput(context, target, renderedCatchalls),
+	});
 }
 
 /**
@@ -77,12 +117,7 @@ export function toolSchemaToJsonSchema(
 	{ target = 'jsonSchema7' }: { target?: ToolSchemaTarget } = {},
 ): JSONSchema7 {
 	if ('toJSONSchema' in schema && typeof schema.toJSONSchema === 'function') {
-		const jsonSchema = (schema as Zod4Schema).toJSONSchema({
-			target: ZOD4_TARGETS[target],
-			io: 'input',
-			unrepresentable: 'any',
-			override: (context: Zod4OverrideContext) => matchZodToJsonSchemaOutput(context, target),
-		});
+		const jsonSchema = toZod4JsonSchema(schema as Zod4Schema, target, new Map());
 		openAllOfMembers(jsonSchema);
 		return jsonSchema;
 	}

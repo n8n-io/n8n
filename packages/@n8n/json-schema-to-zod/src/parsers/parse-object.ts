@@ -5,6 +5,7 @@ import { parseAnyOf } from './parse-any-of';
 import { parseOneOf } from './parse-one-of';
 import { parseSchema } from './parse-schema';
 import type { JsonSchemaObject, Refs } from '../types';
+import { intersection } from '../utils/intersection';
 import { its } from '../utils/its';
 
 function parseObjectProperties(objectSchema: JsonSchemaObject & { type: 'object' }, refs: Refs) {
@@ -45,23 +46,21 @@ function parseObjectProperties(objectSchema: JsonSchemaObject & { type: 'object'
  * An object with `additionalProperties: false`. The object can end up in an intersection, through
  * its own `anyOf`, `oneOf` or `allOf` or a parent `allOf`. A zod 4 intersection drops the
  * unknown-key issue of one side when the other side accepts the key, so this object reports
- * unknown keys as a custom issue. `meta` keeps `additionalProperties: false` in JSON Schema.
+ * unknown keys as a custom issue.
  */
 const closedObject = (shape: Record<string, z.ZodType>) =>
-	z
-		.looseObject(shape)
-		.superRefine((value, ctx) => {
-			const unknownKeys = Object.keys(value).filter(
-				(key) => !Object.prototype.hasOwnProperty.call(shape, key),
-			);
-			if (unknownKeys.length > 0) {
-				ctx.addIssue({
+	z.strictObject(shape).check((payload) => {
+		payload.issues.forEach((issue, index) => {
+			if (issue.code === 'unrecognized_keys' && !issue.path?.length) {
+				payload.issues[index] = {
 					code: 'custom',
-					message: `Unrecognized key(s) in object: ${unknownKeys.join(', ')}`,
-				});
+					message: `Unrecognized key(s) in object: ${issue.keys.join(', ')}`,
+					input: issue.input,
+					path: [],
+				};
 			}
-		})
-		.meta({ additionalProperties: false });
+		});
+	});
 
 export function parseObject(
 	objectSchema: JsonSchemaObject & { type: 'object' },
@@ -197,7 +196,8 @@ export function parseObject(
 	}
 
 	if (its.an.anyOf(objectSchema)) {
-		output = output.and(
+		output = intersection(
+			output,
 			parseAnyOf(
 				{
 					...objectSchema,
@@ -215,7 +215,8 @@ export function parseObject(
 	}
 
 	if (its.a.oneOf(objectSchema)) {
-		output = output.and(
+		output = intersection(
+			output,
 			parseOneOf(
 				{
 					...objectSchema,
@@ -233,7 +234,8 @@ export function parseObject(
 	}
 
 	if (its.an.allOf(objectSchema)) {
-		output = output.and(
+		output = intersection(
+			output,
 			parseAllOf(
 				{
 					...objectSchema,

@@ -4,8 +4,6 @@ import type { JsonSchemaObject } from '../types';
 import { extendSchemaWithMessage } from '../utils/extend-schema';
 import { dateTimeRegex, durationRegex, ipv6Regex } from '../utils/zod3-formats';
 
-type StringSchema = z.ZodString | z.ZodStringFormat;
-
 const isUrl = (value: string) => URL.canParse(value);
 
 const isIp = (value: string) => z.ipv4().safeParse(value).success || ipv6Regex.test(value);
@@ -17,17 +15,25 @@ const zod3Format = (format: string, isValid: (value: string) => boolean, error?:
 		.refine(isValid, error ?? `Invalid ${format}`)
 		.meta({ format });
 
-const isBase64 = (value: string) => z.base64().safeParse(value).success;
+const passes =
+	(schema: z.ZodType) =>
+	(value: string): boolean =>
+		schema.safeParse(value).success;
+
+const isBase64 = passes(z.base64());
+
+const base64 = (zodSchema: z.ZodString, error?: string): z.ZodString =>
+	zodSchema.refine(isBase64, error ?? 'Invalid base64').meta({ contentEncoding: 'base64' });
 
 /** The string schema for a JSON Schema `format`, so that JSON Schema output keeps the format. */
-const formatSchema = (format: string | undefined, error: string | undefined): StringSchema => {
+const formatSchema = (format: string | undefined, error: string | undefined): z.ZodString => {
 	switch (format) {
 		case 'email':
-			return z.email(error);
+			return zod3Format('email', passes(z.email()), error);
 		case 'ip':
 			return z.string().refine(isIp, error ?? 'Invalid ip');
 		case 'ipv4':
-			return z.ipv4(error);
+			return zod3Format('ipv4', passes(z.ipv4()), error ?? 'Invalid ip');
 		case 'ipv6':
 			return zod3Format('ipv6', (value) => ipv6Regex.test(value), error);
 		case 'uri':
@@ -38,15 +44,15 @@ const formatSchema = (format: string | undefined, error: string | undefined): St
 				.meta({ format: 'uri' });
 		case 'uuid':
 			// z.uuid() accepts only RFC 9562 versions and variants. z.guid() accepts any 8-4-4-4-12 hex string.
-			return z.guid(error);
+			return zod3Format('uuid', passes(z.guid()), error);
 		case 'date-time':
 			return zod3Format('date-time', (value) => dateTimeRegex.test(value), error);
 		case 'time':
-			return z.iso.time(error);
+			return zod3Format('time', passes(z.iso.time()), error);
 		case 'date':
-			return z.iso.date(error);
+			return zod3Format('date', passes(z.iso.date()), error);
 		case 'binary':
-			return z.base64(error);
+			return base64(z.string(), error);
 		case 'duration':
 			return zod3Format('duration', (value) => durationRegex.test(value), error);
 		default:
@@ -57,14 +63,8 @@ const formatSchema = (format: string | undefined, error: string | undefined): St
 export const parseString = (jsonSchema: JsonSchemaObject & { type: 'string' }) => {
 	let zodSchema = formatSchema(jsonSchema.format, jsonSchema.errorMessage?.format);
 
-	zodSchema = extendSchemaWithMessage(
-		zodSchema,
-		jsonSchema,
-		'contentEncoding',
-		(zs, _, errorMsg) =>
-			jsonSchema.format === undefined
-				? z.base64(errorMsg)
-				: zs.refine(isBase64, errorMsg ?? 'Invalid base64'),
+	zodSchema = extendSchemaWithMessage(zodSchema, jsonSchema, 'contentEncoding', (zs, _, errorMsg) =>
+		base64(zs, errorMsg),
 	);
 	zodSchema = extendSchemaWithMessage(zodSchema, jsonSchema, 'pattern', (zs, pattern, errorMsg) =>
 		zs.regex(new RegExp(pattern), errorMsg),

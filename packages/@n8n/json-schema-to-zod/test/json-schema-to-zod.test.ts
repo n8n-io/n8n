@@ -166,6 +166,71 @@ describe('jsonSchemaToZod validates like zod 3', () => {
 		expect(parse({ const: ['a', 'b'] }, 'a').success).toBe(false);
 		expect(parse({ enum: [{ a: 1, b: 2 }, 'x'] }, { b: 2, a: 1 }).success).toBe(true);
 	});
+
+	test('rejects a __proto__ key in a closed object', () => {
+		const schema = {
+			type: 'object',
+			properties: { a: { type: 'string' } },
+			additionalProperties: false,
+		};
+
+		expect(parse(schema, JSON.parse('{"a":"x","__proto__":{"b":1}}')).success).toBe(false);
+	});
+
+	test('reports an unknown key of a closed object next to a failed property', () => {
+		const schema = {
+			type: 'object',
+			properties: { a: { type: 'string' } },
+			additionalProperties: false,
+		};
+
+		expect(parse(schema, { a: 5, other: 1 }).error?.issues).toHaveLength(2);
+	});
+
+	const limit = (value: number) => ({
+		type: 'object',
+		properties: { limit: { type: 'number', default: value } },
+	});
+	const otherLimit = { properties: { limit: { type: 'number', default: 50 } } };
+
+	test.each([
+		['allOf', { allOf: [limit(10), limit(50)] }],
+		['nested allOf', { allOf: [limit(10), { allOf: [limit(20), limit(50)] }] }],
+		['properties and allOf', { ...limit(10), allOf: [otherLimit] }],
+		['properties and anyOf', { ...limit(10), anyOf: [otherLimit] }],
+		['properties and oneOf', { ...limit(10), oneOf: [otherLimit] }],
+	])('rejects an %s with two defaults for one key and does not throw', (_, schema) => {
+		expect(parse(schema, {}).error?.issues).toMatchObject([
+			{ message: 'Intersection results could not be merged' },
+		]);
+	});
+
+	test('builds an allOf with two defaults for one key that has a default', () => {
+		const schema = {
+			type: 'object',
+			properties: { p: { allOf: [limit(10), limit(50)], default: {} } },
+		};
+
+		expect(parse(schema, { p: { limit: 1 } }).success).toBe(true);
+	});
+
+	test('rejects a short array when a tuple item has a default', () => {
+		const schema = { type: 'array', items: [{ type: 'number' }, { type: 'string', default: 'x' }] };
+
+		expect(parse(schema, [1]).success).toBe(false);
+		expect(parse(schema, [1, 'y']).success).toBe(true);
+	});
+
+	test.each([
+		[{ type: 'integer', multipleOf: 3 }, 9007199254740992, false],
+		[{ type: 'number', multipleOf: 0.1 }, 0.30000000000000004, false],
+		[{ type: 'number', multipleOf: 3 }, 1e21, false],
+		[{ type: 'number', multipleOf: 3 }, 1e-7, true],
+		[{ type: 'number', multipleOf: 0.1 }, 0.3, true],
+		[{ type: 'number', multipleOf: 0.01 }, 1.23, true],
+	])('checks multipleOf like zod 3: %j with %d', (schema, value, success) => {
+		expect(parse(schema, value).success).toBe(success);
+	});
 });
 
 describe('jsonSchemaToZod JSON Schema output', () => {
@@ -178,6 +243,38 @@ describe('jsonSchemaToZod JSON Schema output', () => {
 
 		expect(z.toJSONSchema(schema)).toMatchObject({ properties: { c: { const: [1, 2] } } });
 		expect(schema.safeParse({}).success).toBe(false);
+	});
+
+	test('lists a field with an invalid default as required', () => {
+		const schema = jsonSchemaToZod({
+			type: 'object',
+			properties: { a: { type: 'string', default: 5 } },
+		});
+
+		expect(z.toJSONSchema(schema, { io: 'input' }).required).toEqual(['a']);
+	});
+
+	test('writes the allOf of an intersection', () => {
+		const schema = jsonSchemaToZod({ allOf: [{ type: 'string' }, { type: 'number' }] });
+
+		expect(z.toJSONSchema(schema)).toMatchObject({
+			allOf: [{ type: 'string' }, { type: 'number' }],
+		});
+	});
+
+	test('writes minItems for a tuple item with a default', () => {
+		const schema = jsonSchemaToZod({
+			type: 'array',
+			items: [{ type: 'number' }, { type: 'string', default: 'x' }],
+		});
+
+		expect(z.toJSONSchema(schema, { io: 'input' })).toMatchObject({ minItems: 2 });
+	});
+
+	test('writes multipleOf', () => {
+		const schema = jsonSchemaToZod({ type: 'number', multipleOf: 3 });
+
+		expect(z.toJSONSchema(schema)).toMatchObject({ type: 'number', multipleOf: 3 });
 	});
 });
 

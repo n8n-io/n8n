@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { parseSchema } from './parse-schema';
 import type { JsonSchemaObject, JsonSchema, Refs } from '../types';
 import { half } from '../utils/half';
+import { intersection } from '../utils/intersection';
 
 const originalIndex = Symbol('Original index');
 
@@ -42,5 +43,5 @@ export function parseAllOf(
 
 	const [left, right] = half(ensureOriginalIndex(jsonSchema.allOf));
 
-	return z.intersection(parseAllOf({ allOf: left }, refs), parseAllOf({ allOf: right }, refs));
+	return intersection(parseAllOf({ allOf: left }, refs), parseAllOf({ allOf: right }, refs));
 }

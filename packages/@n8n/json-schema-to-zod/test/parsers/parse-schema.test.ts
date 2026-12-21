@@ -38,9 +38,7 @@ describe('parseSchema', () => {
 	});
 
 	test('should handle enum', () => {
-		expect(parseSchema({ enum: ['someValue', 57] })).toMatchZod(
-			z.union([z.literal('someValue'), z.literal(57)]),
-		);
+		expect(parseSchema({ enum: ['someValue', 57] })).toMatchZod(z.literal(['someValue', 57]));
 	});
 
 	test('should handle multiple type', () => {
