@@ -1185,7 +1185,7 @@ describe('v2/components/Combobox', () => {
 			expect(within(popover).getByRole('option', { name: 'Banana' })).toBeVisible();
 		});
 
-		it('keeps typed text out of the selection', async () => {
+		it('should keep typed text out of the selection when multiple is enabled', async () => {
 			const wrapper = render(Combobox, {
 				props: {
 					items: options('Apple', 'Banana'),
