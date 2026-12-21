@@ -770,14 +770,44 @@ describe('execute-workflow MCP tool', () => {
 				);
 			});
 
-			test('keeps the start node for a mode that engine v2 does not run', async () => {
-				const runCall = await startRun(node('Chat', CHAT_TRIGGER_NODE_TYPE), 'production', {
-					chatInput: 'hi',
+			describe('a mode that engine v2 does not take', () => {
+				const chatRun = async () =>
+					await startRun(node('Chat', CHAT_TRIGGER_NODE_TYPE), 'production', { chatInput: 'hi' });
+
+				test('refuses a chat run, which would run on engine v1 and not tell the client', async () => {
+					vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockReturnValue(true);
+
+					const attempt = chatRun();
+
+					await expect(attempt).rejects.toThrow(WorkflowAccessError);
+					await expect(attempt).rejects.toThrow(
+						'Workflow \'wf-1\' runs on engine v2, and engine v2 cannot start a run from the trigger "Chat" yet.',
+					);
+					await expect(attempt).rejects.toMatchObject({ reason: 'unsupported_trigger' });
+					expect(workflowRunner.run).not.toHaveBeenCalled();
 				});
 
-				expect(runCall.executionMode).toBe('chat');
-				expect(runCall.triggerToStartFrom).toBeUndefined();
-				expect(runCall.startNodes).toEqual([{ name: 'Chat', sourceData: null }]);
+				test('starts a chat run on engine v1 without the engine-v2 module, as before', async () => {
+					vi.spyOn(Container.get(ModuleRegistry), 'isActive').mockReturnValue(false);
+
+					const runCall = await chatRun();
+
+					expect(runCall.executionMode).toBe('chat');
+					expect(runCall.startNodes).toEqual([{ name: 'Chat', sourceData: null }]);
+				});
+
+				// The tool refuses a chat run only while engine v2 does not take the `chat` mode.
+				// When this test fails, engine v2 takes it and the tool sends the run to engine v2:
+				// make sure that a chat run starts there, and remove this test.
+				test('engine v2 still does not take the chat mode', () => {
+					const takesChat = EngineV2Dispatcher.prototype.handlesWorkflow.call(
+						{ proxy: { isAvailable: () => true } },
+						createWorkflow({ settings: { engineType: 'v2' } }),
+						'chat',
+					);
+
+					expect(takesChat).toBe(false);
+				});
 			});
 
 			// The v2 branch of `buildRunData` exists only because engine v2 refuses the start
