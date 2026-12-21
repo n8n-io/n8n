@@ -4,7 +4,7 @@ import { mockInstance } from '@n8n/backend-test-utils';
 import { WorkflowsConfig } from '@n8n/config';
 import { User } from '@n8n/db';
 import { Container } from '@n8n/di';
-import type { MockProxy } from 'vitest-mock-extended';
+import { mock, type MockProxy } from 'vitest-mock-extended';
 import {
 	CHAT_TRIGGER_NODE_TYPE,
 	EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE,
@@ -22,6 +22,9 @@ import { WorkflowAccessError } from '../mcp.errors';
 import { createExecuteWorkflowTool, executeWorkflow } from '../tools/execute-workflow.tool';
 
 import { McpService } from '@/modules/mcp/mcp.service';
+import type { EngineDataPlaneProxyService } from '@/services/engine-data-plane-proxy.service';
+import { EngineV2Dispatcher } from '@/services/engine-v2-dispatcher.service';
+import type { EngineV2ManualRunPlanner } from '@/services/engine-v2-manual-run-planner';
 import { WorkflowRunner } from '@/workflow-runner';
 import { WorkflowFinderService } from '@/workflows/workflow-finder.service';
 import { WorkflowPublishedDataService, TelemetryProxy } from '@n8n/backend-services';
@@ -47,6 +50,15 @@ describe('execute-workflow MCP tool', () => {
 		workflowPublishedDataService = mockInstance(WorkflowPublishedDataService);
 		workflowsConfig = Container.get(WorkflowsConfig);
 		workflowsConfig.useWorkflowPublicationService = false;
+		// The real routing rule, without the dependencies of the dispatcher.
+		mockInstance(EngineV2Dispatcher, {
+			handlesWorkflow: (workflowData, executionMode) =>
+				EngineV2Dispatcher.prototype.handlesWorkflow.call(
+					{ proxy: { isAvailable: () => true } },
+					workflowData,
+					executionMode,
+				),
+		});
 	});
 
 	describe('smoke tests', () => {
@@ -634,6 +646,159 @@ describe('execute-workflow MCP tool', () => {
 
 			test('runs production on the draft engine without the engine-v2 module, as before', async () => {
 				expect(await runEngine('production')).toBe('v2');
+			});
+		});
+
+		describe('start of an engine v2 run', () => {
+			const node = (name: string, type: string) =>
+				({
+					id: name,
+					name,
+					type,
+					typeVersion: 1,
+					position: [0, 0],
+					disabled: false,
+					parameters: {},
+				}) as INode;
+
+			const startRun = async (
+				trigger: INode,
+				executionMode: 'production' | 'manual',
+				inputs: Parameters<typeof executeWorkflow>[7],
+				engineType: 'v1' | 'v2' = 'v2',
+			) => {
+				const workflow = createWorkflow({
+					activeVersionId: uuid(),
+					nodes: [trigger],
+					settings: { availableInMCP: true, engineType },
+					pinData: { Other: [{ json: { pinned: true } }] },
+					activeVersion: createWorkflowHistoryVersion({
+						workflowId: 'wf-1',
+						versionId: 'published',
+						nodes: [trigger],
+					}),
+				});
+				(workflowFinderService.findWorkflowForUser as Mock).mockResolvedValue(workflow);
+				(workflowRunner.run as Mock).mockResolvedValue('exec-123');
+
+				await executeWorkflow(
+					user,
+					workflowFinderService,
+					workflowRunner,
+					mcpService,
+					workflowsConfig,
+					workflowPublishedDataService,
+					'wf-1',
+					inputs,
+					executionMode,
+					trigger.name,
+				);
+
+				return (workflowRunner.run as Mock).mock.calls[0][0] as IWorkflowExecutionDataProcess;
+			};
+
+			test('names the trigger of a manual run and sets no start node', async () => {
+				const runCall = await startRun(node('Webhook', WEBHOOK_NODE_TYPE), 'manual', {
+					webhookData: { method: 'POST', body: { a: 1 } },
+				});
+
+				expect(runCall.triggerToStartFrom).toEqual({ name: 'Webhook' });
+				expect(runCall.startNodes).toBeUndefined();
+				expect(runCall.executionData).toBeUndefined();
+				expect(runCall.pinData?.Webhook?.[0].json).toMatchObject({ body: { a: 1 } });
+			});
+
+			test('gives the trigger output of a production run in the execution stack, with no start node', async () => {
+				const runCall = await startRun(node('Webhook', WEBHOOK_NODE_TYPE), 'production', {
+					webhookData: { method: 'POST', body: { a: 1 } },
+				});
+
+				expect(runCall.executionMode).toBe('webhook');
+				expect(runCall.startNodes).toBeUndefined();
+				expect(runCall.triggerToStartFrom).toBeUndefined();
+				const [seeded] = runCall.executionData?.executionData?.nodeExecutionStack ?? [];
+				expect(seeded.node.name).toBe('Webhook');
+				expect(seeded.data.main[0]?.[0].json).toMatchObject({ body: { a: 1 } });
+			});
+
+			test('keeps the pin data of the workflow for a manual run', async () => {
+				const runCall = await startRun(
+					node('Manual', MANUAL_TRIGGER_NODE_TYPE),
+					'manual',
+					undefined,
+				);
+
+				expect(runCall.triggerToStartFrom).toEqual({ name: 'Manual' });
+				expect(runCall.pinData).toEqual({
+					Other: [{ json: { pinned: true } }],
+					Manual: [{ json: {} }],
+				});
+			});
+
+			test('starts at the "When Executed by Another Workflow" trigger', async () => {
+				const trigger = {
+					...node('Sub', EXECUTE_WORKFLOW_TRIGGER_NODE_TYPE),
+					typeVersion: 1.1,
+					parameters: {
+						inputSource: 'workflowInputs',
+						workflowInputs: { values: [{ name: 'customerId', type: 'number' }] },
+					},
+				} as INode;
+				const runCall = await startRun(trigger, 'production', {
+					workflowInputs: { customerId: 42 },
+				});
+
+				expect(runCall.executionMode).toBe('trigger');
+				expect(runCall.startNodes).toBeUndefined();
+				expect(runCall.executionData?.executionData?.nodeExecutionStack[0].node.name).toBe('Sub');
+			});
+
+			test('keeps the start node for a mode that engine v2 does not run', async () => {
+				const runCall = await startRun(node('Chat', CHAT_TRIGGER_NODE_TYPE), 'production', {
+					chatInput: 'hi',
+				});
+
+				expect(runCall.executionMode).toBe('chat');
+				expect(runCall.triggerToStartFrom).toBeUndefined();
+				expect(runCall.startNodes).toEqual([{ name: 'Chat', sourceData: null }]);
+			});
+
+			// The v2 branch of `buildRunData` exists only because engine v2 refuses the start
+			// node that a v1 run sets. When this test fails, engine v2 accepts that start node:
+			// remove the v2 branch, and this test.
+			test('engine v2 still refuses the start node of a v1 run', async () => {
+				mockInstance(EngineV2Dispatcher, { handlesWorkflow: () => false });
+				const v1Run = await startRun(node('Webhook', WEBHOOK_NODE_TYPE), 'manual', {
+					webhookData: { method: 'GET' },
+				});
+				expect(v1Run.startNodes).toEqual([{ name: 'Webhook', sourceData: null }]);
+
+				const dispatcher = new EngineV2Dispatcher(
+					mock<EngineDataPlaneProxyService>({ isAvailable: () => true }),
+					mock(),
+					mock(),
+					mock(),
+					mock<EngineV2ManualRunPlanner>({ applies: () => false }),
+					mock(),
+					mock(),
+				);
+
+				await expect(dispatcher.start(v1Run)).rejects.toThrow(
+					'Engine v2 cannot start a run at a pinned node yet',
+				);
+			});
+
+			test('keeps the start node for an engine v1 workflow', async () => {
+				const runCall = await startRun(
+					node('Webhook', WEBHOOK_NODE_TYPE),
+					'manual',
+					{ webhookData: { method: 'GET' } },
+					'v1',
+				);
+
+				expect(runCall.triggerToStartFrom).toBeUndefined();
+				expect(runCall.startNodes).toEqual([{ name: 'Webhook', sourceData: null }]);
+				expect(runCall.executionData).toBeDefined();
 			});
 		});
 
