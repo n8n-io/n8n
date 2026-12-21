@@ -51,6 +51,13 @@ export interface StepExecutionContext {
 	 * decide whether a node may stream. The emitter in `respond` obeys it too.
 	 */
 	responseExpectation: ResponseExpectation;
+	/** Set for a spawned step: the node of the step that declared the action it runs. */
+	declaringNodeId?: string;
+	/**
+	 * Set for a spawned step: the context of the action it runs, as the
+	 * declaring step wrote it. The engine passes it on without reading it.
+	 */
+	actionContext?: JsonValue;
 }
 
 /**
@@ -106,6 +113,11 @@ export type SubExecutionDeclaration = {
 	graph: WorkflowGraph;
 	workflow: WorkflowDocument;
 	triggerOutputs?: TriggerOutputs | null;
+	/**
+	 * The sub-execution's own deadline, ISO-8601, from its workflow's settings.
+	 * The engine caps it at the parent's deadline. Missing or `null` means none.
+	 */
+	deadline?: string | null;
 	/** Whether a failure of the sub-execution resolves an error workflow. See `StartExecutionRequest`. */
 	resolveErrorWorkflowOnFailure?: boolean;
 } & SubExecutionMode;
@@ -227,6 +239,11 @@ export interface ErrorWorkflowStart {
 	callerContext: CallerContext;
 	/** Whether a failure of the error execution resolves an error workflow of its own. */
 	resolveErrorWorkflowOnFailure: boolean;
+	/**
+	 * The error execution's own deadline, ISO-8601, from its workflow's settings.
+	 * Missing or `null` means none.
+	 */
+	deadline?: string | null;
 }
 
 /** No error workflow runs. The decision is final, so the engine does not ask again. */

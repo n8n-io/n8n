@@ -60,7 +60,10 @@ export interface SimulationBackend {
 	/**
 	 * Opens a world from the parsed value of `saveWorld`, under the same world ID. The world then answers
 	 * as the saved world did. An older copy of the world that this main still holds closes first.
-	 * Optional, and only useful together with `saveWorld`.
+	 * `input` is the chat input that `openWorld` gets, so a restored world knows the agent and the
+	 * chat as the opened world did. `firstMessage` is the message that opened the world. A world
+	 * saved without it gets the message of the turn that restores it, or an empty message outside
+	 * a turn. Optional, and only useful together with `saveWorld`.
 	 */
 	restoreWorld?(worldId: string, saved: unknown, input: OpenWorldInput): Promise<SimulationWorld>;
 }
@@ -114,6 +117,24 @@ export interface SimulationWorld {
  * as the detail of each blocked call.
  */
 export class SimulatorUnavailableError extends OperationalError {}
+
+/**
+ * A served reply must be one a real service could send. Anything else is a broken backend, so the
+ * call is blocked as unavailable, not recorded as served.
+ */
+export function validReply(reply: SimulatedReply): SimulatedReply {
+	if (reply.outcome !== 'served') return reply;
+	if (!Number.isInteger(reply.status) || reply.status < 200 || reply.status > 599) {
+		return {
+			outcome: 'unavailable',
+			detail: `The simulator sent an invalid status (${String(reply.status)}).`,
+		};
+	}
+	if (reply.source !== 'world_state' && reply.source !== 'made_up') {
+		return { outcome: 'unavailable', detail: 'The simulator sent a reply with no source.' };
+	}
+	return reply;
+}
 
 /** What a tool would have sent. Auth headers and secret-like values are removed. */
 export type OutboundRequest =

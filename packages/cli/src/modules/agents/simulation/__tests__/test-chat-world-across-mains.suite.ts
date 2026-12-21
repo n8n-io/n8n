@@ -17,14 +17,17 @@ import {
 	type WorkflowRepository,
 } from '@n8n/db';
 import { Container } from '@n8n/di';
+import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import nock from 'nock';
 import type { InstanceSettings } from 'n8n-core';
 import { Slack } from 'n8n-nodes-base/dist/nodes/Slack/Slack.node';
 import type {
 	ICredentialsHelper,
+	IExecuteFunctions,
 	IHttpRequestOptions,
 	INodeExecutionData,
 	INodeProperties,
+	INodeType,
 	IWorkflowExecuteAdditionalData,
 } from 'n8n-workflow';
 import { NodeHelpers } from 'n8n-workflow';
@@ -32,6 +35,7 @@ import type { Mock } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { EphemeralNodeExecutor } from '@/node-execution/ephemeral-node-executor';
+import { CredentialsService } from '@/credentials/credentials.service';
 import { NodeTypes } from '@/node-types';
 import { PolicyEnforcementService } from '@/policy/policy-enforcement.service';
 import { DeprecatedNodesValidationService } from '@/workflows/deprecated-nodes-validation.service';
@@ -60,10 +64,36 @@ import {
 } from '../simulation-session.service';
 import { InMemorySimulationWorldStore, type SimulationWorldStore } from '../simulation-world-store';
 import { TestChatSimulatorFlag } from '../test-chat-simulator-flag';
+import type { SimulationBackend } from '../tool-simulation.contracts';
 
 const GENERAL_CHANNEL = 'C01GENERAL1';
 const SLACK_VERSION = 2.3;
 const MESSAGE = 'The release is out';
+
+/** A node of a service that the TypeScript AI Gym does not have. */
+const UNKNOWN_NODE_TYPE = 'n8n-nodes-base.acmeCrm';
+const unknownNode: INodeType = {
+	description: {
+		displayName: 'Acme CRM',
+		name: 'acmeCrm',
+		group: ['transform'],
+		version: 1,
+		description: '',
+		defaults: { name: 'Acme CRM' },
+		inputs: ['main'],
+		outputs: ['main'],
+		usableAsTool: true,
+		properties: [],
+	},
+	async execute(this: IExecuteFunctions) {
+		const body: unknown = await this.helpers.httpRequest({
+			method: 'GET',
+			url: 'https://api.acme-crm.example/contacts',
+			json: true,
+		});
+		return [[{ json: body as INodeExecutionData['json'] }]];
+	},
+};
 
 const slackChannel = { __rl: true, mode: 'id', value: GENERAL_CHANNEL };
 const slackCredentials = { slackApi: { id: 'cred-1', name: 'Slack' } };
@@ -93,6 +123,11 @@ const nodeTools = {
 			returnAll: true,
 			filters: {},
 		},
+	},
+	Find_Contact: {
+		nodeType: UNKNOWN_NODE_TYPE,
+		nodeTypeVersion: 1,
+		nodeParameters: {},
 	},
 } as const;
 type ToolName = keyof typeof nodeTools;
@@ -133,11 +168,14 @@ const slackCredentialProperties: INodeProperties[] = [
 interface Main {
 	name: string;
 	gym: TsAiGym;
+	backend: GymSimulationBackend;
 	sessions: SimulationSessionService;
 	commit: HeldActionCommitService;
 	/** The real tool that a commit on this main runs. */
 	replay: ReturnType<typeof vi.fn>;
+	/** The telemetry of the Gym backend of this main. */
 	telemetry: ReturnType<typeof mock<TelemetryProxy>>;
+	registry: SimulationBackendRegistry;
 }
 
 export interface WorldStoreUnderTest {
@@ -196,6 +234,7 @@ export function describeTestChatAcrossMains(
 			mockInstance(PolicyEnforcementService),
 			mockInstance(CredentialAccessRepository),
 			mockInstance(DeprecatedNodesValidationService),
+			mockInstance(CredentialsService),
 		);
 		const user = mock<User>({ id: 'user-1', createdAt: new Date('2026-01-01') });
 		/** The threads of the database, shared by the mains. */
@@ -212,20 +251,24 @@ export function describeTestChatAcrossMains(
 
 		/**
 		 * `shared: null` starts a main without a shared store. `wrap` changes the connection of the
-		 * main to the store, for example to hold a load.
+		 * main to the store, for example to hold a load. Without `llmMock`, a call that the Gym
+		 * cannot serve is blocked.
 		 */
 		function startMain(
 			name: string,
 			limits?: WorldStoreLimits,
 			shared: SimulationWorldStore | null = store,
 			wrap?: (connection: SimulationWorldStore) => SimulationWorldStore,
+			llmMock?: SimulationBackend,
 		): Main {
 			const gym = new TsAiGym(logger);
 			const gymProvider = new AgentSimulationGymProvider();
 			gymProvider.bind(gym);
 			const registry = new SimulationBackendRegistry();
+			if (llmMock) registry.register(llmMock);
 			const telemetry = mock<TelemetryProxy>();
-			registry.register(new GymSimulationBackend(gymProvider, logger, registry, telemetry));
+			const backend = new GymSimulationBackend(gymProvider, logger, registry, telemetry);
+			registry.register(backend);
 			const simulatorFlag = new TestChatSimulatorFlag(
 				new PostHogClient(
 					mock<InstanceSettings>({ instanceId: 'instance-1' }),
@@ -269,6 +312,7 @@ export function describeTestChatAcrossMains(
 				workflowRepository,
 				mock<ChatIntegrationRegistry>(),
 				mock<CredentialsFinderService>(),
+				mock<TelemetryProxy>(),
 				simulatorFlag,
 			);
 			const connected = shared && worldStore.connect ? worldStore.connect(shared) : shared;
@@ -289,10 +333,12 @@ export function describeTestChatAcrossMains(
 			const main = {
 				name,
 				gym,
+				backend,
 				sessions,
-				commit: new HeldActionCommitService(logger, sessions, runtimeCache),
+				commit: new HeldActionCommitService(logger, sessions, runtimeCache, mock<TelemetryProxy>()),
 				replay,
 				telemetry,
+				registry,
 			};
 			mains.push(main);
 			return main;
@@ -306,8 +352,8 @@ export function describeTestChatAcrossMains(
 			Container.reset();
 			nock.disableNetConnect();
 			const slack = new Slack();
-			nodeTypes.getByNameAndVersion.mockImplementation((_type, version) =>
-				NodeHelpers.getVersionedNodeType(slack, version),
+			nodeTypes.getByNameAndVersion.mockImplementation((type, version) =>
+				type === UNKNOWN_NODE_TYPE ? unknownNode : NodeHelpers.getVersionedNodeType(slack, version),
 			);
 		});
 
@@ -377,7 +423,7 @@ export function describeTestChatAcrossMains(
 						inputData: [{ json: {} }],
 						projectId: 'project-1',
 						nodeName: name,
-						credentialDetails: slackCredentials,
+						...(node.nodeType === UNKNOWN_NODE_TYPE ? {} : { credentialDetails: slackCredentials }),
 						configureAdditionalData: (additionalData: IWorkflowExecuteAdditionalData) =>
 							session.instrumentation().configureToolAdditionalData?.(additionalData, {
 								toolName: name,
@@ -451,6 +497,84 @@ export function describeTestChatAcrossMains(
 				expect(read.session.listHeldActions().map((action) => action.actionId)).toEqual([
 					post.toolCallId,
 				]);
+			});
+
+			it('gives the restored world the chat input that the world got when it opened', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const opened = vi.spyOn(mainA.backend, 'openWorld');
+				const restored = vi.spyOn(mainB.backend, 'restoreWorld');
+				const testChatId = newTestChat();
+				await turn(mainA, testChatId, 'Send_Slack');
+
+				await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(restored).toHaveBeenCalledTimes(1);
+				const [openInput] = opened.mock.calls[0];
+				expect(openInput).toMatchObject({
+					ownerId: user.id,
+					testChatId,
+					agent: { name: 'Release bot', tools: expect.arrayContaining([expect.anything()]) },
+					firstMessage: 'Post the release note',
+				});
+				expect(restored.mock.calls[0][2]).toEqual(openInput);
+			});
+
+			it('gives a world that a commit restores the first message of the chat', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const restored = vi.spyOn(mainB.backend, 'restoreWorld');
+				const testChatId = newTestChat();
+				const post = await turn(mainA, testChatId, 'Send_Slack');
+
+				// A commit has no turn message. The restored world gets the message the chat started with.
+				await commitOn(mainB, testChatId, [post.toolCallId]);
+
+				expect(restored).toHaveBeenCalledTimes(1);
+				expect(restored.mock.calls[0][2]).toMatchObject({ firstMessage: 'Post the release note' });
+			});
+
+			it('asks the LLM mock for a tool of a restored world that the Gym does not have, and records it once', async () => {
+				const world = {
+					worldId: 'llm-mock-1',
+					backend: 'llm-mock' as const,
+					handleRequest: vi.fn(async () => ({
+						outcome: 'served' as const,
+						source: 'made_up' as const,
+						status: 200,
+						body: { name: 'Ada Lovelace' },
+					})),
+				};
+				const llmMock = mock<SimulationBackend>({ id: 'llm-mock' });
+				llmMock.describeTools.mockImplementation(async (agent) =>
+					agent.tools.map((tool) => ({
+						toolName: tool.toolName,
+						kind: tool.kind,
+						testability: 'simulated' as const,
+					})),
+				);
+				llmMock.openWorld.mockResolvedValue(world);
+				const [mainA, mainB] = [
+					startMain('main-a'),
+					startMain('main-b', undefined, store, undefined, llmMock),
+				];
+				const testChatId = newTestChat();
+				await turn(mainA, testChatId, 'Send_Slack');
+
+				const find = await turn(mainB, testChatId, 'Find_Contact');
+
+				expect(find.output).toEqual([{ json: { name: 'Ada Lovelace' } }]);
+				expect(world.handleRequest).toHaveBeenCalledTimes(1);
+				expect(llmMock.openWorld).toHaveBeenCalledWith(
+					expect.objectContaining({ testChatId, firstMessage: 'Post the release note' }),
+				);
+				expect(mainB.telemetry.track).toHaveBeenCalledTimes(1);
+				expect(mainB.telemetry.track).toHaveBeenCalledWith(
+					TELEMETRY_EVENT.AGENTS.AGENT_TEST_REQUEST_SIMULATED,
+					expect.objectContaining({
+						served_by: 'llm-mock',
+						fallback_reason: 'gym_unsupported_tool',
+						node_type: UNKNOWN_NODE_TYPE,
+					}),
+				);
 			});
 
 			it('shows the writes of earlier turns to turn 3, whichever main runs each turn', async () => {
@@ -609,6 +733,32 @@ export function describeTestChatAcrossMains(
 			expect(JSON.parse(saved!.data)).toMatchObject({ worldId: session.worldId });
 		});
 
+		it('logs a save that cannot find the backend of the world, and does not fail', async () => {
+			const mainA = startMain('main-a');
+			const testChatId = newTestChat();
+			const { session } = await turn(mainA, testChatId, 'Send_Slack');
+			const lookup = vi.spyOn(mainA.registry, 'get').mockImplementation(() => {
+				throw new Error('Backend lookup failed');
+			});
+			// The shutdown of the main looks up the backend too.
+			onTestFinished(() => lookup.mockRestore());
+			logger.warn.mockClear();
+
+			// A save runs in the `finally` of a turn. A throw would replace the error of the turn.
+			await expect(session.saveWorld()).resolves.toBeUndefined();
+
+			expect(logger.warn).toHaveBeenCalledWith('[SafeTesting] Failed to save a simulated world', {
+				worldId: session.worldId,
+				error: 'Backend lookup failed',
+			});
+			// The next save of the session still runs.
+			lookup.mockRestore();
+			await callTool(session, 'Send_Slack');
+			const before = await store.revision(keyOf(testChatId));
+			await session.saveWorld();
+			await expect(store.revision(keyOf(testChatId))).resolves.not.toBe(before);
+		});
+
 		it('does not bring back a world that a reset cleared during its restore', async () => {
 			let gated = false;
 			let releaseLoad!: () => void;
@@ -749,6 +899,52 @@ export function describeTestChatAcrossMains(
 			expect(messageTexts(read.output)).toContain(MESSAGE);
 		});
 
+		it('restores the saved world for a commit on a main that holds a session without a world', async () => {
+			const mainA = startMain('main-a', { maxOpenWorlds: 1 });
+			const mainB = startMain('main-b');
+			const testChatId = newTestChat();
+			// Main A is full, so the turn of the chat on main A caches a session without a world.
+			await turn(mainA, newTestChat(), 'Send_Slack');
+			const worldless = await startTurn(mainA, testChatId);
+			expect(worldless.worldId).toBeUndefined();
+			const post = await turn(mainB, testChatId, 'Send_Slack');
+			mainA.sessions.useWorldStore(store, { maxOpenWorlds: 5 });
+
+			const committed = await commitOn(mainA, testChatId, [post.toolCallId]);
+
+			expect(committed.results).toEqual([
+				{ actionId: post.toolCallId, toolName: 'Send_Slack', status: 'done' },
+			]);
+			expect(mainA.replay).toHaveBeenCalledTimes(1);
+		});
+
+		it('gives a commit the world of a turn that opens it at the same time', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			const owner = { user, projectId: 'project-1', agentId: 'agent-1', testChatId };
+			await turn(mainA, testChatId, 'Send_Slack');
+			// The restore of the turn fails once, so the turn opens a new world.
+			vi.spyOn(mainB.gym, 'importTenant').mockRejectedValueOnce(new Error('import failed'));
+			const openTenant = mainB.gym.openTenant.bind(mainB.gym);
+			let releaseOpen!: () => void;
+			let opening!: () => void;
+			const openStarted = new Promise<void>((resolve) => (opening = resolve));
+			vi.spyOn(mainB.gym, 'openTenant').mockImplementationOnce(async (id) => {
+				opening();
+				await new Promise<void>((resolve) => (releaseOpen = resolve));
+				return await openTenant(id);
+			});
+
+			const turning = startTurn(mainB, testChatId);
+			await openStarted;
+			const getting = mainB.sessions.getSession(owner);
+			releaseOpen();
+			const [session, got] = await Promise.all([turning, getting]);
+
+			expect(got).toBe(session);
+			await expect(mainB.sessions.getSession(owner)).resolves.toBe(session);
+		});
+
 		it('lets a new world replace a saved world that this main failed to restore', async () => {
 			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
 			const testChatId = newTestChat();
@@ -797,6 +993,62 @@ export function describeTestChatAcrossMains(
 			await expect(commitOn(mainB, testChatId, [post.toolCallId])).resolves.toMatchObject({
 				results: [{ actionId: post.toolCallId, status: 'done' }],
 			});
+		});
+
+		it('keeps the held actions of a restored world when its saved copy leaves the store during the turn', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			const first = await turn(mainA, testChatId, 'Send_Slack');
+			logger.warn.mockClear();
+
+			const onB = await startTurn(mainB, testChatId);
+			expect(onB.worldId).toBe(first.session.worldId);
+			const post = await callTool(onB, 'Send_Slack');
+			// The saved copy that main B restored expires, or main A deletes it, during the turn.
+			await store.delete(keyOf(testChatId));
+			await onB.saveWorld();
+
+			expect(logger.warn).not.toHaveBeenCalledWith(
+				expect.stringContaining('Another main saved the test chat world first'),
+				expect.anything(),
+			);
+			const stored = await store.load(keyOf(testChatId));
+			expect(
+				JSON.parse(stored!.data).heldActions.map((action: { actionId: string }) => action.actionId),
+			).toEqual([first.toolCallId, post.toolCallId]);
+			// Main A restores the saved world for the commit, so the held actions of both turns run.
+			await expect(
+				commitOn(mainA, testChatId, [first.toolCallId, post.toolCallId]),
+			).resolves.toMatchObject({
+				results: [
+					{ actionId: first.toolCallId, status: 'done' },
+					{ actionId: post.toolCallId, status: 'done' },
+				],
+			});
+		});
+
+		it('keeps the newer copy of another main over the save of a restored world', async () => {
+			const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+			const testChatId = newTestChat();
+			await turn(mainA, testChatId, 'Send_Slack');
+
+			const onB = await startTurn(mainB, testChatId);
+			const post = await callTool(onB, 'Send_Slack');
+			// Main A saves a newer copy during the turn on main B.
+			const newer = await turn(mainA, testChatId, 'Send_Slack');
+			const revision = await store.revision(keyOf(testChatId));
+			logger.warn.mockClear();
+			await onB.saveWorld();
+
+			expect(logger.warn).toHaveBeenCalledWith(
+				expect.stringContaining('Another main saved the test chat world first'),
+				expect.anything(),
+			);
+			await expect(store.revision(keyOf(testChatId))).resolves.toBe(revision);
+			const stored = JSON.parse((await store.load(keyOf(testChatId)))!.data);
+			const ids = stored.heldActions.map((action: { actionId: string }) => action.actionId);
+			expect(ids).toContain(newer.toolCallId);
+			expect(ids).not.toContain(post.toolCallId);
 		});
 
 		const { createWithClock } = worldStore;
@@ -976,6 +1228,65 @@ export function describeTestChatAcrossMains(
 					LOST_WORLD_DETAILS.world_restore_failed,
 				);
 				expect(lostReasons(mainB)).toEqual(['world_restore_failed']);
+			});
+
+			it('tells the user when this main cannot restore the saved world because its Gym did not load', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				await turn(mainA, testChatId, 'Send_Slack');
+				// Without a loaded Gym, the worlds of main B keep no state and the restore fails.
+				vi.spyOn(mainB.backend, 'worldsKeepState').mockResolvedValue(false);
+				vi.spyOn(mainB.backend, 'restoreWorld').mockRejectedValue(new Error('Gym not loaded'));
+
+				const read = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(read.session, read.toolCallId)).toBe(
+					LOST_WORLD_DETAILS.world_restore_failed,
+				);
+				expect(lostReasons(mainB)).toEqual(['world_restore_failed']);
+			});
+
+			it('tells the user when this main cannot restore the world that another main saved after this main had no world', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				// The first turn opens no world on main A, so main A keeps a session without a world.
+				vi.spyOn(mainA.backend, 'openWorld').mockRejectedValueOnce(new Error('Gym not loaded'));
+				const first = await startTurn(mainA, testChatId);
+				expect(first.worldId).toBeUndefined();
+				await turn(mainB, testChatId, 'Send_Slack');
+				vi.spyOn(mainA.backend, 'restoreWorld').mockRejectedValue(new Error('Gym not loaded'));
+
+				const read = await turn(mainA, testChatId, 'Read_Slack');
+
+				expect(read.session.worldId).toBeDefined();
+				expect(detailOf(read.session, read.toolCallId)).toBe(
+					LOST_WORLD_DETAILS.world_restore_failed,
+				);
+				expect(lostReasons(mainA)).toEqual(['world_restore_failed']);
+			});
+
+			it('tells the user that the store does not answer when it fails on a later restore attempt', async () => {
+				let loads = 0;
+				/** A newer world seems to be saved during each restore, so main B loads again. */
+				const failLaterLoads = (connection: SimulationWorldStore): SimulationWorldStore =>
+					delegateTo(connection, {
+						revision: async () => -1,
+						load: async (key) => {
+							if (++loads > 1) throw new Error('Connection is closed.');
+							return await connection.load(key);
+						},
+					});
+				const mainA = startMain('main-a');
+				const mainB = startMain('main-b', {}, store, failLaterLoads);
+				const testChatId = newTestChat();
+				await turn(mainA, testChatId, 'Send_Slack');
+
+				const read = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(detailOf(read.session, read.toolCallId)).toBe(
+					LOST_WORLD_DETAILS.world_store_unavailable,
+				);
+				expect(lostReasons(mainB)).toEqual(['world_store_unavailable']);
 			});
 
 			it('says nothing after a reset that the user asked for', async () => {

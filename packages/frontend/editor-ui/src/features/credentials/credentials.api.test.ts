@@ -1,6 +1,7 @@
 import { CredentialOptionsRequestDto } from '@n8n/api-types';
 import { makeRestApiRequest } from '@n8n/rest-api-client';
 import type { IRestApiContext } from '@n8n/rest-api-client';
+import axios from 'axios';
 import type { CredentialInformation, ICredentialDataDecryptedObject } from 'n8n-workflow';
 
 import {
@@ -9,6 +10,7 @@ import {
 	searchCredentials,
 	getAllCredentials,
 	getCredentialOptions,
+	getCredentialTypes,
 	type CredentialOptionsDestination,
 } from './credentials.api';
 import type { ICredentialsResponse } from './credentials.types';
@@ -17,9 +19,26 @@ vi.mock('@n8n/rest-api-client', () => ({
 	makeRestApiRequest: vi.fn(),
 }));
 
+vi.mock('axios');
+
 const makeRestApiRequestMock = vi.mocked(makeRestApiRequest);
 
 const context: IRestApiContext = { baseUrl: '/rest', pushRef: 'push-ref' };
+
+describe('credentials.api getCredentialTypes', () => {
+	beforeEach(() => {
+		vi.mocked(axios.get).mockResolvedValue({ data: [] });
+	});
+
+	it.each([
+		['the English file without a locale', undefined, 'http://localhost/types/credentials.json'],
+		['the file of a locale', 'pt-BR', 'http://localhost/types/credentials.pt-BR.json'],
+	])('requests %s', async (_case, locale, url) => {
+		await getCredentialTypes('http://localhost/', locale);
+
+		expect(axios.get).toHaveBeenCalledWith(url, { withCredentials: true });
+	});
+});
 
 describe('credentials.api resource locator', () => {
 	it.each<{

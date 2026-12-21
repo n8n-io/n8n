@@ -124,6 +124,7 @@ function makeExecutionStore(
 		parent: null,
 		lifecycleEventSubscription: { kind: 'all' },
 		finishedAt: null,
+		deadline: null,
 		...overrides,
 		graph: { seeded: [], ...(overrides.graph ?? graph) },
 	};
@@ -135,6 +136,9 @@ function makeExecutionStore(
 		finishExecution: vi.fn().mockResolvedValue(null),
 		cancelExecution: vi.fn().mockResolvedValue(null),
 		loadSeededOutputs: vi.fn().mockResolvedValue(new Map()),
+		loadDeadline: vi.fn().mockResolvedValue(null),
+		findExecutionsPastDeadline: vi.fn().mockResolvedValue([]),
+		nextDeadline: vi.fn().mockResolvedValue(null),
 		findStaleQueuedExecutions: vi.fn(),
 		renewQueuedExecution: vi.fn(),
 		refreshLiveStatus: vi.fn(),
@@ -221,7 +225,7 @@ function makeExecutor(result: unknown = { outputs: [[{ json: { ok: true } }]] })
 const event = { type: 'step:ready', executionId: 'exec-1', stepId: 'step-a' } as const;
 
 describe('StepReadyHandler', () => {
-	it('claims the step, runs it through the executor, records its outputs and reports completion', async () => {
+	it('claims the step, runs it through the executor without an action, records its outputs and reports completion', async () => {
 		const stepStore = makeStepStore(
 			{},
 			{
@@ -265,6 +269,7 @@ describe('StepReadyHandler', () => {
 			respond: { send: expect.any(Function), chunk: expect.any(Function) },
 			appendToJournal: expect.any(Function),
 		});
+		expect(vi.mocked(executor.execute).mock.calls[0][0]).not.toHaveProperty('action');
 		expect(stepStore.completeStep).toHaveBeenCalledWith(
 			'step-a',
 			1,
@@ -1914,8 +1919,8 @@ describe('StepReadyHandler sub-executions', () => {
 describe('StepReadyHandler actions', () => {
 	const actions: ActionsDeclaration = {
 		actions: [
-			{ nodeId: 'b', inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] }, metadata: { id: 1 } },
-			{ nodeId: 'b', inputs: { kind: 'raw', value: [null] }, metadata: null },
+			{ nodeId: 'b', inputs: { kind: 'inputItem', itemIndex: 0 }, context: { id: 1 } },
+			{ nodeId: 'b', inputs: { kind: 'inputItem', itemIndex: 1 }, context: null },
 		],
 		payload: { messages: ['hi'] },
 	};
@@ -2077,13 +2082,13 @@ describe('StepReadyHandler continuations', () => {
 	} as const;
 	const toolA: ActionDeclaration = {
 		nodeId: 'tool-a',
-		inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] },
-		metadata: { id: 1 },
+		inputs: { kind: 'inputItem', itemIndex: 0 },
+		context: { id: 1 },
 	};
 	const toolB: ActionDeclaration = {
 		nodeId: 'tool-b',
-		inputs: { kind: 'raw', value: [null] },
-		metadata: null,
+		inputs: { kind: 'inputItem', itemIndex: 1 },
+		context: null,
 	};
 	const rounds: NumberedRoundRecord[] = [
 		{ round: 0, actions: [toolA, toolB], payload: { messages: ['hi'] } },
@@ -2150,7 +2155,7 @@ describe('StepReadyHandler continuations', () => {
 					.fn()
 					.mockResolvedValue([{ ...rounds[0], actions: [toolA, { nodeId: 'tool-b' }] }, rounds[1]]),
 			},
-			'step step-a of node "A" continues with action 1 of round 0, which is of an unknown kind or shape',
+			'step step-a of node "A" continues with action 1 of round 0, which is of an unknown shape',
 		],
 		[
 			'a completed spawned step has no outputs',
@@ -2207,13 +2212,24 @@ describe('StepReadyHandler spawned steps', () => {
 		round: 0,
 		position: 1,
 	};
+	const declaringStep = { ...stepRow('a', 'running'), iteration: 2 };
+	const triggerItems = [{ json: { n: 0 } }, { json: { n: 1 } }];
+	const triggerRow = { ...stepRow('trigger', 'completed', [triggerItems]), iteration: 2 };
+	const actionContext = { call: { id: 'call-2', args: { q: [2] } }, itemIndex: 1 };
 	const round: RoundRecord = {
 		actions: [
-			{ nodeId: 'b', inputs: { kind: 'raw', value: [[{ json: { q: 1 } }]] }, metadata: null },
-			{ nodeId: 'b', inputs: { kind: 'raw', value: [[{ json: { q: 2 } }], null] }, metadata: 7 },
+			{ nodeId: 'b', inputs: { kind: 'inputItem', itemIndex: 0 }, context: null },
+			{ nodeId: 'b', inputs: { kind: 'inputItem', itemIndex: 1 }, context: actionContext },
 		],
 		payload: { messages: ['hi'] },
 	};
+	const triggerSource = (offset: number) => ({
+		nodeId: 'trigger',
+		outputIndex: 0,
+		iteration: 2,
+		offset,
+		itemCount: 1,
+	});
 
 	function setup(
 		{
@@ -2221,19 +2237,36 @@ describe('StepReadyHandler spawned steps', () => {
 			actions = round.actions,
 			executor = makeExecutor(),
 			executionGraph = graph,
+			steps = [declaringStep],
+			predecessors = [triggerRow],
 		}: {
 			step?: Partial<StepRecord>;
 			/** The actions of the round, or `null` when the round does not exist. */
 			actions?: RoundRecord['actions'] | null;
 			executor?: IStepExecutor | null;
 			executionGraph?: WorkflowGraph;
+			/** The rows `loadStep` finds, besides the spawned step. */
+			steps?: StepRecord[];
+			/** The rows `loadGraphStepsByKeys` finds. */
+			predecessors?: StepRecord[];
 		} = {},
 		storeOverrides: Partial<StepStore> = {},
 	) {
 		const loadAction = vi.fn(
 			async (_stepId: string, _round: number, position: number) => actions?.at(position) ?? null,
 		);
-		const stepStore = makeStepStore(step, { loadAction, ...storeOverrides });
+		const stepStore = makeStepStore(step, {
+			loadAction,
+			loadStep: vi.fn(async (id: string) => {
+				const found = steps.find((row) => row.id === id);
+				if (!found) throw new Error(`no step ${id}`);
+				return found;
+			}),
+			loadGraphStepsByKeys: vi
+				.fn()
+				.mockResolvedValue(Object.fromEntries(predecessors.map((row) => [stepKeyId(row), row]))),
+			...storeOverrides,
+		});
 		const queue = makeQueue();
 		const handler = makeHandler(
 			makeExecutionStore({ graph: executionGraph }),
@@ -2244,20 +2277,27 @@ describe('StepReadyHandler spawned steps', () => {
 		return { handler, stepStore, queue, executor };
 	}
 
-	it('runs the target node with the inputs of its action and reports the outcome', async () => {
+	it('runs the target node with the referenced input item of its declaring step at the loop pass of that step, the source of that item, the declaring node and the context of its action, and reports the outcome', async () => {
 		const { handler, stepStore, queue, executor } = setup();
 
 		await handler.handle(spawnedEvent);
 
 		expect(stepStore.loadAction).toHaveBeenCalledExactlyOnceWith('step-a', 0, 1);
-		expect(stepStore.loadRound).not.toHaveBeenCalled();
-		expect(stepStore.loadGraphStepsByKeys).not.toHaveBeenCalled();
+		expect(stepStore.loadStep).toHaveBeenCalledExactlyOnceWith('step-a');
+		expect(stepStore.loadGraphStepsByKeys).toHaveBeenCalledExactlyOnceWith('exec-1', [
+			{ nodeId: 'trigger', iteration: 2 },
+		]);
 		expect(executor?.execute).toHaveBeenCalledWith(
 			expect.objectContaining({
 				node: { id: 'b', name: 'B', type: 'v1-node' },
-				inputs: [[{ json: { q: 2 } }], null],
-				inputSources: [[], []],
-				context: expect.objectContaining({ stepId: 'step-s', iteration: 2 }) as unknown,
+				inputs: [[{ json: { n: 1 } }]],
+				inputSources: [[triggerSource(1)]],
+				context: expect.objectContaining({
+					stepId: 'step-s',
+					iteration: 2,
+					declaringNodeId: 'a',
+					actionContext,
+				}) as unknown,
 			}),
 		);
 		expect(stepStore.completeStep).toHaveBeenCalledExactlyOnceWith(
@@ -2271,6 +2311,88 @@ describe('StepReadyHandler spawned steps', () => {
 			executionId: 'exec-1',
 			stepId: 'step-s',
 		});
+	});
+
+	it('names the second predecessor as the source when the referenced item came through the second edge into the slot', async () => {
+		const twoEdges: WorkflowGraph = {
+			nodes: [{ id: 'c', name: 'C', type: 'v1-node' }, ...graph.nodes],
+			edges: [{ from: 'c', to: 'a', outputIndex: 0, inputIndex: 0 }, ...graph.edges],
+		};
+		const cRow = { ...stepRow('c', 'completed', [[{ json: { c: 0 } }]]), iteration: 2 };
+		const { handler, executor } = setup({
+			executionGraph: twoEdges,
+			predecessors: [cRow, triggerRow],
+			actions: [
+				round.actions[0],
+				{
+					nodeId: 'b',
+					inputs: { kind: 'inputItem', itemIndex: 2 },
+					context: actionContext,
+				},
+			],
+		});
+
+		await handler.handle(spawnedEvent);
+
+		expect(executor?.execute).toHaveBeenCalledWith(
+			expect.objectContaining({
+				inputs: [[{ json: { n: 1 } }]],
+				inputSources: [[triggerSource(1)]],
+			}),
+		);
+	});
+
+	// TODO: CET-1304. A nested tool gets the outer agent's item, without the arguments of the outer tool call.
+	it('resolves the reference through the action of a declaring step that is a spawned step', async () => {
+		const nested = {
+			...stepRow('b', 'running'),
+			id: 'step-n',
+			iteration: 2,
+			kind: 'spawned',
+			declaringStepId: 'step-a',
+			round: 0,
+			position: 1,
+		} as const;
+		const loadAction = vi.fn(async (stepId: string) =>
+			stepId === 'step-n' ? round.actions[0] : round.actions[1],
+		);
+		const { handler, executor } = setup(
+			{ step: { ...spawnedStep, declaringStepId: 'step-n' }, steps: [nested, declaringStep] },
+			{ loadAction },
+		);
+
+		await handler.handle(spawnedEvent);
+
+		expect(loadAction).toHaveBeenCalledWith('step-n', 0, 1);
+		expect(loadAction).toHaveBeenCalledWith('step-a', 0, 1);
+		expect(executor?.execute).toHaveBeenCalledWith(
+			expect.objectContaining({
+				inputs: [[{ json: { n: 1 } }]],
+				inputSources: [[triggerSource(1)]],
+				context: expect.objectContaining({
+					declaringNodeId: 'b',
+					actionContext: null,
+				}) as unknown,
+			}),
+		);
+	});
+
+	it('runs the target node with a null action context when its action has no context key', async () => {
+		const { handler, executor } = setup({
+			actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'inputItem', itemIndex: 0 } }],
+		});
+
+		await handler.handle(spawnedEvent);
+
+		expect(executor?.execute).toHaveBeenCalledWith(
+			expect.objectContaining({
+				inputs: [[{ json: { n: 0 } }]],
+				context: expect.objectContaining({
+					declaringNodeId: 'a',
+					actionContext: null,
+				}) as unknown,
+			}),
+		);
 	});
 
 	it('records the error and reports the outcome when the node throws', async () => {
@@ -2301,7 +2423,7 @@ describe('StepReadyHandler spawned steps', () => {
 		expect(queue.publish).not.toHaveBeenCalled();
 	});
 
-	it('runs the node again with the inputs of its action and the sub-execution result when a sub-execution resume dispatches the step', async () => {
+	it('runs the node again with the inputs and context of its action and the sub-execution result when a sub-execution resume dispatches the step', async () => {
 		const cause = {
 			kind: 'subExecution' as const,
 			executionId: 'exec-sub',
@@ -2315,7 +2437,11 @@ describe('StepReadyHandler spawned steps', () => {
 		await handler.handle(spawnedEvent);
 
 		expect(executor?.execute).toHaveBeenCalledWith(
-			expect.objectContaining({ inputs: [[{ json: { q: 2 } }], null], resume: cause }),
+			expect.objectContaining({
+				inputs: [[{ json: { n: 1 } }]],
+				context: expect.objectContaining({ declaringNodeId: 'a', actionContext }) as unknown,
+				resume: cause,
+			}),
 		);
 		expect(stepStore.completeStep).toHaveBeenCalledExactlyOnceWith(
 			'step-s',
@@ -2326,35 +2452,40 @@ describe('StepReadyHandler spawned steps', () => {
 	});
 
 	it.each<[string, Parameters<typeof setup>[0], string]>([
-		[
-			'its round does not exist',
-			{ actions: null },
-			'reads action 1 of round 0 of step step-a, which does not exist',
-		],
+		['its round does not exist', { actions: null }, 'reads an action that does not exist'],
 		[
 			'its action does not exist',
 			{ step: { ...spawnedStep, position: 2 } },
-			'reads action 2 of round 0 of step step-a, which does not exist',
+			'reads an action that does not exist',
 		],
 		[
 			'the inputs of its action are of an unknown kind',
-			{ actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'ref', step: 'x' } }] },
-			'whose inputs are of an unknown kind or shape',
-		],
-		[
-			'the inputs of its action carry a slot list under a kind other than raw',
 			{
-				actions: [
-					round.actions[0],
-					{ nodeId: 'b', inputs: { kind: 'ref', value: [[{ json: { q: 2 } }]] } },
-				],
+				actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'unknown', itemIndex: 1 } }],
 			},
-			'whose inputs are of an unknown kind or shape',
+			'reads an action of an unknown shape',
+		],
+		...[-1, 1.5, null].map((itemIndex): [string, Parameters<typeof setup>[0], string] => [
+			`the item index of its input is ${JSON.stringify(itemIndex)}`,
+			{
+				actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'inputItem', itemIndex } }],
+			},
+			'reads an action of an unknown shape',
+		]),
+		[
+			'its action names no node',
+			{ actions: [round.actions[0], { inputs: { kind: 'inputItem', itemIndex: 1 } }] },
+			'reads an action of an unknown shape',
 		],
 		[
-			'the raw inputs of its action are not a slot list',
-			{ actions: [round.actions[0], { nodeId: 'b', inputs: { kind: 'raw', value: 'x' } }] },
-			'whose inputs are of an unknown kind or shape',
+			'the input slot of the declaring step is not a list',
+			{ predecessors: [{ ...triggerRow, outputs: [{ json: { n: 0 } }] }] },
+			'reads input item 1, which the declaring step does not have',
+		],
+		[
+			'the input slot of the declaring step has no such item',
+			{ predecessors: [{ ...triggerRow, outputs: [[{ json: { n: 0 } }]] }] },
+			'reads input item 1, which the declaring step does not have',
 		],
 		[
 			'its target node is not in the graph',
@@ -2496,8 +2627,12 @@ describe('StepReadyHandler lifecycle events', () => {
 			{
 				loadAction: vi.fn().mockResolvedValue({
 					nodeId: 'b',
-					inputs: { kind: 'raw', value: [[{ json: {} }]] },
-					metadata: null,
+					inputs: { kind: 'inputItem', itemIndex: 0 },
+					context: null,
+				}),
+				loadStep: vi.fn().mockResolvedValue(stepRow('a', 'running')),
+				loadGraphStepsByKeys: vi.fn().mockResolvedValue({
+					[at('trigger')]: stepRow('trigger', 'completed', [[{ json: {} }]]),
 				}),
 			},
 		);
@@ -2511,6 +2646,11 @@ describe('StepReadyHandler lifecycle events', () => {
 
 		await handler.handle({ type: 'step:ready', executionId: 'exec-1', stepId: 'step-s' });
 
+		expect(stepStore.failStep).toHaveBeenCalledWith(
+			'step-s',
+			expect.anything(),
+			expect.objectContaining({ message: 'boom' }),
+		);
 		expect(publisher.publish).not.toHaveBeenCalledWith(
 			expect.objectContaining({ type: 'step:failed' }),
 		);

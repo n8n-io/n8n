@@ -7,6 +7,7 @@ import {
 	type AgentSimulationGym,
 	AgentSimulationGymProvider,
 	type AgentSimulationGymTenant,
+	type GymCredentialFields,
 	type GymMcpServer,
 	type GymRequest,
 	type GymResponse,
@@ -27,6 +28,16 @@ const VENDORS_BY_NODE: Record<string, string> = { 'n8n-nodes-base.slackTool': 's
 const VENDORS_BY_HOST: Record<string, string> = { 'slack.com': 'slack' };
 const MCP_SERVERS: Record<string, GymMcpServer> = {
 	'mcp.slack.com': { vendor: 'slack', url: 'https://mcp.slack.com/mcp' },
+};
+const CREDENTIAL_FIELDS: Record<string, GymCredentialFields> = {
+	slackApi: { vendor: 'slack', signingSecretField: 'signatureSecret' },
+	slackOAuth2Api: { vendor: 'slack', signingSecretField: 'signatureSecret' },
+	siteApi: { vendor: 'site', urlFields: { domain: 'https://gym.site.test' } },
+	slackSiteApi: {
+		vendor: 'slack',
+		signingSecretField: 'signatureSecret',
+		urlFields: { domain: 'https://gym.slack.test' },
+	},
 };
 
 /** A tenant that keeps Slack messages, so a later read sees an earlier write. */
@@ -110,6 +121,7 @@ function setup({
 		vendorForNodeType: vi.fn(async (nodeType: string) => VENDORS_BY_NODE[nodeType]),
 		vendorForHost: vi.fn(async (host: string) => VENDORS_BY_HOST[host]),
 		mcpServerForHost: vi.fn(async (host: string) => MCP_SERVERS[host]),
+		credentialFields: vi.fn(async (credentialType: string) => CREDENTIAL_FIELDS[credentialType]),
 		openTenant: vi.fn(async (id: string) => {
 			const tenant = fakeTenant(id);
 			tenants.push(tenant);
@@ -165,6 +177,33 @@ const get = (path: string, host = 'slack.com'): OutboundRequest => ({
 	method: 'GET',
 	url: `https://${host}${path}`,
 });
+
+/** A request to the MCP server `linear`, with its JSON-RPC message as the test chat sends it. */
+const mcp = (method: string, message?: Record<string, unknown>): OutboundRequest => ({
+	protocol: 'mcp',
+	server: 'linear',
+	method,
+	headers: { 'content-type': 'application/json' },
+	...(message ? { body: { jsonrpc: '2.0', ...message } } : {}),
+});
+
+/** What the MCP client sends to list the tools of a server, before the agent calls a tool. */
+const mcpToolListing = [
+	mcp('POST', { id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18' } }),
+	mcp('POST', { method: 'notifications/initialized' }),
+	mcp('GET'),
+	mcp('POST', { id: 1, method: 'tools/list', params: {} }),
+];
+
+const mcpToolCall = mcp('POST', {
+	id: 2,
+	method: 'tools/call',
+	params: { name: 'create_issue', arguments: { title: 'Bug' } },
+});
+
+/** The session sends the tool listing outside of a tool call. */
+const noToolCall = { toolName: 'unknown' };
+const mcpCall = { toolCallId: 'tc-1', toolName: 'linear_create_issue' };
 
 describe('GymSimulationBackend', () => {
 	it('marks a tool simulated only when the Gym serves it', async () => {
@@ -735,10 +774,29 @@ describe('GymSimulationBackend', () => {
 			expect(gym.openTenant).not.toHaveBeenCalled();
 		});
 
-		it('says that its worlds keep no state', async () => {
+		it('says that its worlds keep no state without an LLM mock that saves', async () => {
 			await expect(setup({ loads: false }).backend.worldsKeepState()).resolves.toBe(false);
 			await expect(setup({ bound: false }).backend.worldsKeepState()).resolves.toBe(false);
 			await expect(setup().backend.worldsKeepState()).resolves.toBe(true);
+		});
+
+		it('says that its worlds keep the scenario of an LLM mock that can save its worlds', async () => {
+			const { backend: saves } = llmMock();
+			const cannotSave: SimulationBackend = {
+				id: 'llm-mock',
+				describeTools: vi.fn(async () => []),
+				openWorld: vi.fn(),
+			};
+
+			await expect(
+				setup({ loads: false, fallback: saves }).backend.worldsKeepState(),
+			).resolves.toBe(true);
+			await expect(
+				setup({ bound: false, fallback: saves }).backend.worldsKeepState(),
+			).resolves.toBe(true);
+			await expect(
+				setup({ loads: false, fallback: cannotSave }).backend.worldsKeepState(),
+			).resolves.toBe(false);
 		});
 	});
 
@@ -760,6 +818,26 @@ describe('GymSimulationBackend', () => {
 			const world = await backend.openWorld(openInput);
 
 			await expect(world.credentialValues?.('githubApi')).resolves.toBeUndefined();
+		});
+
+		it('gives the fields that build the URL the values that the provider declares', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			const signingSecret = vi.spyOn(tenants[0], 'signingSecret');
+
+			await expect(world.credentialValues?.('siteApi')).resolves.toEqual({
+				domain: 'https://gym.site.test',
+			});
+			expect(signingSecret).not.toHaveBeenCalled();
+		});
+
+		it('asks the Gym only about the providers of the test chat', async () => {
+			const { backend, gym } = setup();
+			const world = await backend.openWorld({ ...openInput, providers: ['slack'] });
+
+			await world.credentialValues?.('slackApi');
+
+			expect(gym.credentialFields).toHaveBeenCalledWith('slackApi', ['slack']);
 		});
 
 		it('asks the tenant for no secret after the world closes', async () => {
@@ -797,6 +875,26 @@ describe('GymSimulationBackend', () => {
 			await expect(world.credentialValues?.('slackApi')).resolves.toBeUndefined();
 		});
 
+		it('keeps the URL fields when the secret lookup fails', async () => {
+			const { backend, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			vi.spyOn(tenants[0], 'signingSecret').mockRejectedValue(new Error('engine crashed'));
+
+			await expect(world.credentialValues?.('slackSiteApi')).resolves.toEqual({
+				domain: 'https://gym.slack.test',
+			});
+		});
+
+		it('gives the URL fields and the secret of a credential type that declares both', async () => {
+			const { backend } = setup();
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.credentialValues?.('slackSiteApi')).resolves.toEqual({
+				domain: 'https://gym.slack.test',
+				signatureSecret: `signing-secret-of-${world.worldId}`,
+			});
+		});
+
 		it('asks the tenant for no secret when the run already stopped', async () => {
 			const { backend, tenants } = setup();
 			const world = await backend.openWorld(openInput);
@@ -829,6 +927,55 @@ describe('GymSimulationBackend', () => {
 				expect(settled).toBe(true);
 				await expect(values).resolves.toBeUndefined();
 				expect(vi.getTimerCount()).toBe(0);
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it('asks the tenant for no secret when the world closes during the field lookup', async () => {
+			const { backend, gym, tenants } = setup();
+			const world = await backend.openWorld(openInput);
+			const signingSecret = vi.spyOn(tenants[0], 'signingSecret');
+			let answer: (fields: GymCredentialFields) => void = () => {};
+			vi.mocked(gym.credentialFields).mockReturnValue(
+				new Promise((resolve) => {
+					answer = resolve;
+				}),
+			);
+
+			const values = world.credentialValues?.('slackApi');
+			await backend.closeWorld(world.worldId);
+			answer({ vendor: 'slack', signingSecretField: 'signatureSecret' });
+
+			await expect(values).resolves.toBeUndefined();
+			expect(signingSecret).not.toHaveBeenCalled();
+		});
+
+		it('waits one deadline for the whole lookup, not one for each step', async () => {
+			vi.useFakeTimers();
+			try {
+				const { backend, gym, tenants } = setup();
+				const world = await backend.openWorld(openInput);
+				vi.mocked(gym.credentialFields).mockImplementation(
+					async () =>
+						await new Promise((resolve) =>
+							setTimeout(
+								() => resolve({ vendor: 'slack', signingSecretField: 'signatureSecret' }),
+								GYM_CALL_TIMEOUT_MS - 1_000,
+							),
+						),
+				);
+				vi.spyOn(tenants[0], 'signingSecret').mockReturnValue(new Promise(() => {}));
+				let settled = false;
+
+				const values = world.credentialValues?.('slackApi');
+				void values?.finally(() => {
+					settled = true;
+				});
+				await vi.advanceTimersByTimeAsync(GYM_CALL_TIMEOUT_MS);
+
+				expect(settled).toBe(true);
+				await expect(values).resolves.toBeUndefined();
 			} finally {
 				vi.useRealTimers();
 			}
@@ -937,21 +1084,45 @@ describe('GymSimulationBackend', () => {
 			});
 		});
 
-		it.each([
-			{ protocol: 'mcp', server: 'linear', method: 'tools/call' },
-			{ protocol: 'web_search', args: { query: 'n8n' } },
-		] as const)('lets the LLM mock answer a $protocol request', async (request) => {
+		it.each([mcpToolCall, { protocol: 'web_search', args: { query: 'n8n' } }] as const)(
+			'lets the LLM mock answer a $protocol request',
+			async (request) => {
+				const fallback = llmMock();
+				const { backend, telemetry } = setup({ fallback: fallback.backend });
+				const world = await backend.openWorld(openInput);
+
+				await expect(world.handleRequest(request, { toolName: 'tool' })).resolves.toEqual(
+					madeUp('gym_unsupported_tool'),
+				);
+				expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
+					agent_id: 'agent-1',
+					user_id: 'user-1',
+					protocol: request.protocol,
+					served_by: 'llm-mock',
+					fallback_reason: 'gym_unsupported_tool',
+				});
+			},
+		);
+
+		it('records an MCP tool call, but not the tool listing that comes before it', async () => {
 			const fallback = llmMock();
 			const { backend, telemetry } = setup({ fallback: fallback.backend });
 			const world = await backend.openWorld(openInput);
 
-			await expect(world.handleRequest(request, { toolName: 'tool' })).resolves.toEqual(
-				madeUp('gym_unsupported_tool'),
-			);
+			for (const request of mcpToolListing) {
+				await expect(world.handleRequest(request, noToolCall)).resolves.toEqual(
+					madeUp('gym_unsupported_tool'),
+				);
+			}
+			expect(telemetry.track).not.toHaveBeenCalled();
+
+			await world.handleRequest(mcpToolCall, mcpCall);
+
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
 			expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
 				agent_id: 'agent-1',
 				user_id: 'user-1',
-				protocol: request.protocol,
+				protocol: 'mcp',
 				served_by: 'llm-mock',
 				fallback_reason: 'gym_unsupported_tool',
 			});
@@ -1027,6 +1198,48 @@ describe('GymSimulationBackend', () => {
 			await expect(world.handleRequest(request, call)).resolves.toEqual(madeUp('gym_unknown_host'));
 		});
 
+		it('adds no listener that stays while many calls wait for the LLM mock world', async () => {
+			const fallback = llmMock();
+			let open!: (world: SimulationWorld) => void;
+			fallback.backend.openWorld.mockReturnValue(
+				new Promise<SimulationWorld>((resolve) => (open = resolve)),
+			);
+			const { backend } = setup({ fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+			// The listeners that each abort signal holds at this moment.
+			const live = new Map<EventTarget, number>();
+			const { addEventListener, removeEventListener } = EventTarget.prototype;
+			const added = vi
+				.spyOn(EventTarget.prototype, 'addEventListener')
+				.mockImplementation(function (this: EventTarget, ...args) {
+					if (this instanceof AbortSignal) live.set(this, (live.get(this) ?? 0) + 1);
+					addEventListener.apply(this, args);
+				});
+			const removed = vi
+				.spyOn(EventTarget.prototype, 'removeEventListener')
+				.mockImplementation(function (this: EventTarget, ...args) {
+					if (this instanceof AbortSignal) live.set(this, (live.get(this) ?? 0) - 1);
+					removeEventListener.apply(this, args);
+				});
+
+			try {
+				const waits = Array.from(
+					{ length: 20 },
+					async () => await world.handleRequest(get('/v1/items', 'api.example.com'), call),
+				);
+				await vi.waitFor(() => expect(fallback.backend.openWorld).toHaveBeenCalled());
+				await new Promise(setImmediate);
+
+				expect(Math.max(0, ...live.values())).toBeLessThanOrEqual(1);
+				open(fallback.world);
+				const replies = await Promise.all(waits);
+				expect(replies).toEqual(Array(20).fill(madeUp('gym_unknown_host')));
+			} finally {
+				added.mockRestore();
+				removed.mockRestore();
+			}
+		});
+
 		it('blocks the call when the LLM mock does not serve it', async () => {
 			const fallback = llmMock();
 			vi.mocked(fallback.world.handleRequest).mockResolvedValue({ outcome: 'unsupported' });
@@ -1037,6 +1250,27 @@ describe('GymSimulationBackend', () => {
 				{ outcome: 'unsupported' },
 			);
 			expect(telemetry.track).not.toHaveBeenCalled();
+		});
+
+		it('does not record a reply of the LLM mock that the session rejects', async () => {
+			const fallback = llmMock();
+			vi.mocked(fallback.world.handleRequest).mockResolvedValue({
+				outcome: 'served',
+				source: 'made_up',
+				status: 1000,
+				body: {},
+			});
+			const { backend, logger, telemetry } = setup({ fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+
+			await expect(world.handleRequest(get('/v1/items', 'api.example.com'), call)).resolves.toEqual(
+				{ outcome: 'unavailable', detail: 'The simulator sent an invalid status (1000).' },
+			);
+			expect(telemetry.track).not.toHaveBeenCalled();
+			expect(logger.info).not.toHaveBeenCalledWith(
+				'The LLM mock made up the reply of a test chat call',
+				expect.anything(),
+			);
 		});
 
 		it('does not serve a made-up reply when the world closes while the LLM mock answers', async () => {
@@ -1085,6 +1319,21 @@ describe('GymSimulationBackend', () => {
 			expect(telemetry.track).toHaveBeenCalledWith(
 				SIMULATED,
 				expect.objectContaining({ served_by: 'llm-mock', fallback_reason: 'gym_not_loaded' }),
+			);
+		});
+
+		it('records an MCP tool call, but not the tool listing that comes before it', async () => {
+			const fallback = llmMock();
+			const { backend, telemetry } = setup({ ...options, fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+
+			for (const request of mcpToolListing) await world.handleRequest(request, noToolCall);
+			await world.handleRequest(mcpToolCall, mcpCall);
+
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				SIMULATED,
+				expect.objectContaining({ protocol: 'mcp', fallback_reason: 'gym_not_loaded' }),
 			);
 		});
 

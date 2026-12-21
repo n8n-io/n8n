@@ -1,11 +1,32 @@
 import { isLazyService, type LazyServiceDefinition, type ServiceDefinition } from './service';
 
-/** How n8n sends the token that a tenant minted for a service. */
-export interface ProviderAuth {
+/**
+ * How n8n sends the token that a tenant minted for a service: its sign-in type. The Gym reads the
+ * token from the same place. See `SIGN-IN-TYPES.md`.
+ */
+export type ProviderAuth = HeaderAuth | BasicAuth | QueryAuth;
+
+/** The token in a header, for example `Authorization: Bearer <token>` or `X-Api-Key: <token>`. */
+export interface HeaderAuth {
+	type?: 'header';
 	/** The request header that carries the token, in lower case. */
 	header: string;
-	/** The text before the token, for example `Bearer `. */
+	/** The text before the token, for example `Bearer `. Empty for a header key. */
 	prefix: string;
+}
+
+/** HTTP basic auth: `Authorization: Basic <base64 of username:token>`. */
+export interface BasicAuth {
+	type: 'basic';
+	/** The user name that n8n sends with the token, for example an email address. */
+	username: string;
+}
+
+/** The token in a query parameter of the URL, for example `?api_key=<token>`. */
+export interface QueryAuth {
+	type: 'query';
+	/** The name of the query parameter. */
+	param: string;
 }
 
 /** A service of a provider, known without loading its code. */
@@ -32,6 +53,12 @@ export interface ProviderCredentialType {
 	 * example `signatureSecret` of `slackApi`. The test world fills it with the secret of the tenant.
 	 */
 	signingSecretField?: string;
+	/**
+	 * The fields of the credential that the node builds its URL from, with the value that the test
+	 * world gives each. For example `{ domain: 'https://gym.atlassian.net' }`: the node then sends
+	 * its requests to a host of the service.
+	 */
+	urlFields?: Record<string, string>;
 }
 
 /**
@@ -96,6 +123,45 @@ export function providerOfService(
 		n8n: { nodeTypes: {}, credentialTypes: {} },
 		load: async () => ({ [service.slug]: isLazyService(service) ? service.load() : service }),
 	};
+}
+
+/** The header names that n8n signs. Others fall back to `authorization`. */
+const HEADER_NAME = /^[a-z0-9-]+$/i;
+
+const isFilledText = (value: unknown): value is string =>
+	typeof value === 'string' && value.trim() !== '';
+
+/**
+ * What is wrong with the sign-in type that a service declares, or `undefined` when it is valid.
+ * A provider can come from JavaScript or from JSON, so the check does not trust the type.
+ */
+export function authProblem(auth: unknown): string | undefined {
+	if (typeof auth !== 'object' || auth === null) return 'declares no sign-in type';
+	const type: unknown = Reflect.get(auth, 'type');
+	if (type === 'basic') {
+		const username: unknown = Reflect.get(auth, 'username');
+		if (!isFilledText(username)) return 'declares basic auth without a user name';
+		// Basic auth joins the user name and the token with a colon.
+		if (username.includes(':')) return 'declares a basic user name that contains ":"';
+		return undefined;
+	}
+	if (type === 'query') {
+		return isFilledText(Reflect.get(auth, 'param'))
+			? undefined
+			: 'declares query auth without a parameter name';
+	}
+	if (type !== undefined && type !== 'header') {
+		return `declares the unknown sign-in type ${JSON.stringify(type)}`;
+	}
+	const header: unknown = Reflect.get(auth, 'header');
+	if (!isFilledText(header)) return 'declares header auth without a header name';
+	// n8n signs only a header with this name (see `signedRequest` in the cli).
+	if (!HEADER_NAME.test(header))
+		return `declares the header name "${header}", which n8n cannot send`;
+	if (typeof Reflect.get(auth, 'prefix') !== 'string') {
+		return 'declares header auth without a prefix (use "" for no prefix)';
+	}
+	return undefined;
 }
 
 export function manifestOf(provider: ProviderDefinition): ProviderManifest {

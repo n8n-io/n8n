@@ -87,8 +87,8 @@ export class StepSettledHandler {
 	}
 
 	/**
-	 * Announces the failure of a step, and returns whether the orchestration
-	 * goes on to plan the next steps. A failed spawned step goes to its declaring
+	 * Applies the failure of a step, and returns whether the orchestration goes
+	 * on to plan the next steps. A failed spawned step goes to its declaring
 	 * step. A failed graph step ends the whole execution, not just its branch
 	 * (v1 parity).
 	 */
@@ -97,7 +97,6 @@ export class StepSettledHandler {
 		step: StepRecord,
 		node: GraphNode,
 	): Promise<boolean> {
-		this.announceFailure(execution, step, node);
 		// TODO(CET-1298): let a failed spawned step end the execution when it is fatal.
 		if (step.kind === 'spawned') return true;
 		await this.failExecution(execution, step, node);
@@ -110,6 +109,20 @@ export class StepSettledHandler {
 		step: StepRecord,
 		node: GraphNode,
 	): Promise<void> {
+		if (step.status === 'failed') this.announceFailure(execution, step, node);
+
+		// The timeout sweep cancels the execution at its deadline, but a sweep can
+		// be late. So a step that settles after the deadline cancels the execution
+		// here, and no next step is planned. A failed step cancels it too: when the
+		// sweep is on time, its cancel also wins over a failure that comes later,
+		// so the end state does not depend on when the sweep runs. This also covers
+		// a parent step that fails because its sub-execution was cancelled at the
+		// same deadline.
+		if (isLiveExecutionStatus(execution.status) && isPastDeadline(execution)) {
+			await this.cancelExecution.cancel(execution.id);
+			return;
+		}
+
 		if (step.status === 'failed') {
 			const shouldPlanNextSteps = await this.handleFailedStep(execution, step, node);
 			if (!shouldPlanNextSteps) return;
@@ -378,6 +391,15 @@ export class StepSettledHandler {
 		}
 		return reachable;
 	}
+}
+
+/**
+ * Whether the deadline of the execution is now or earlier, as the timeout sweep
+ * tests it. The cancel records a finish time at or after the deadline, which is
+ * what the read tests to report a timeout.
+ */
+function isPastDeadline(execution: ExecutionRecord): boolean {
+	return execution.deadline !== null && execution.deadline.getTime() <= Date.now();
 }
 
 /**

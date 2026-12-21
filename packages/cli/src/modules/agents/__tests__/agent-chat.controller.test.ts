@@ -21,7 +21,7 @@ import { AgentChatController } from '../agent-chat.controller';
 import type { AgentExecutionOrchestratorService } from '../agent-execution-orchestrator.service';
 import { mockLogger } from '@n8n/backend-test-utils';
 import type { InstanceSettings } from 'n8n-core';
-import type { Publisher, Subscriber } from '@n8n/backend-services';
+import type { Publisher, Subscriber, TelemetryProxy } from '@n8n/backend-services';
 import type { AgentMessageQueueService } from '../agent-message-queue.service';
 import { AgentQueuedTestStreamService } from '../agent-queued-test-stream.service';
 import type { AgentMessageQueueRepository } from '../repositories/agent-message-queue.repository';
@@ -96,6 +96,8 @@ function makeController() {
 		agentExecutionOrchestratorService,
 		mock<N8NCheckpointStorage>(),
 		mock<SimulationSessionService>(),
+		mock<TelemetryProxy>(),
+		mockLogger(),
 	);
 
 	const messageQueue = mock<AgentMessageQueueService>();
@@ -256,9 +258,11 @@ describe('AgentChatController route access scopes', () => {
 describe('AgentChatController.generateTestScenarios', () => {
 	it('delegates to AgentTestScenariosService with params, user, and payload', async () => {
 		const { controller, agentTestScenariosService } = makeController();
-		agentTestScenariosService.generateTestScenarios.mockResolvedValue({
-			scenarios: ['Scenario A', 'Scenario B'],
-		});
+		const scenarios = [
+			{ prompt: 'Scenario A', source: { type: 'chat' as const } },
+			{ prompt: 'Scenario B', source: { type: 'chat' as const } },
+		];
+		agentTestScenariosService.generateTestScenarios.mockResolvedValue({ scenarios });
 
 		const result = await controller.generateTestScenarios(
 			{
@@ -269,7 +273,7 @@ describe('AgentChatController.generateTestScenarios', () => {
 			{ previousScenarios: ['Old scenario'] },
 		);
 
-		expect(result).toEqual({ scenarios: ['Scenario A', 'Scenario B'] });
+		expect(result).toEqual({ scenarios });
 		expect(agentTestScenariosService.generateTestScenarios).toHaveBeenCalledWith(
 			{ id: 'user-1' },
 			'project-1',

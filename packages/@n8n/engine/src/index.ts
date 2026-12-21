@@ -34,6 +34,7 @@ export type {
 	ExecutionSnapshot,
 	ExecutionProgressSnapshot,
 	StepDetail,
+	StepJournalEntryDetail,
 	StepProgressDetail,
 	SubExecutionDetail,
 } from './server';
@@ -201,6 +202,7 @@ export type {
 	StepOutputSources,
 	StepStatus,
 	StepStore,
+	StepJournalEntryView,
 	StepView,
 	SeededSteps,
 	TriggerOutputs,
@@ -208,6 +210,7 @@ export type {
 	WaitDeclaration,
 	WorkflowDocument,
 	ActionDeclaration,
+	ActionInput,
 	ActionOutcome,
 	ActionsDeclaration,
 	Continuation,

@@ -1,6 +1,7 @@
 import {
 	INSTANCE_AI_AGENT_FEEDBACK_CATEGORIES,
 	INSTANCE_AI_AGENT_FEEDBACK_SEVERITIES,
+	TOOL_CALL_FALLBACK_REASONS,
 } from '@n8n/api-types';
 import { z } from 'zod/v4';
 
@@ -419,6 +420,20 @@ const goalBasedFlagProperties = {
 		.boolean()
 		.describe('PostHog feature flag state for 161_agents_goal_based_runs'),
 };
+
+const safeTestingBackend = z
+	.enum(['llm-mock', 'shared-simulation-layer', 'none'])
+	.describe('The simulation backend of the test chat; none when no simulated world opened');
+
+const blockedReasonCounts = z.object({
+	unsupported_by_simulator: z.number().int(),
+	simulator_unavailable: z.number().int(),
+	not_simulatable: z.number().int(),
+});
+
+const agentChatMode = z
+	.enum(['test', 'live'])
+	.describe('test runs tools against a simulated world (safe testing); live runs them for real');
 
 const agentPublish = {
 	...agentActorIdentity,
@@ -1356,6 +1371,9 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 		properties: z.object({
 			agent_id: z.string(),
 			mode: z.literal('test').describe('Constant dimension kept for warehouse-schema stability'),
+			chat_mode: agentChatMode
+				.optional()
+				.describe('The chat mode of the test panel; absent when safe testing is off'),
 			status: agentStatus,
 			agent_config: agentConfigFingerprint,
 			push_ref: pushRef,
@@ -1738,6 +1756,15 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			push_ref: pushRef,
 		}),
 	},
+	USER_TOGGLED_KNOWLEDGE_COLLECTIONS: {
+		name: 'User toggled knowledge collections',
+		description:
+			'An admin turned the collections switch on or off in Settings > Context > Collections. Reports the resulting state.',
+		properties: z.object({
+			state: z.boolean().describe('Resulting state of the switch, not the prior one'),
+			push_ref: pushRef,
+		}),
+	},
 	USER_STARTED_CREATING_KNOWLEDGE_COLLECTION: {
 		name: 'User started creating knowledge collection',
 		description: 'The user opened the form to create a knowledge collection.',
@@ -1826,11 +1853,13 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	USER_OPENED_KNOWLEDGE_FILE: {
 		name: 'User opened knowledge file',
 		description:
-			'The text of a knowledge file showed in the file viewer, from the knowledge tab of an agent or from the page of a collection. Sent once each time the viewer opens, when the text first loads. Not sent when the text does not load.',
+			'The text of a knowledge file showed in the file viewer, from the knowledge tab of an agent, from the page of a collection, or from the page of a custom MCP server. Sent once each time the viewer opens, when the text first loads. Not sent when the text does not load.',
 		properties: z.object({
 			source: z
-				.enum(['agent', 'collection'])
-				.describe('agent: a file of one agent. collection: a file of a collection.'),
+				.enum(['agent', 'collection', 'mcp_server'])
+				.describe(
+					'agent: a file of one agent. collection: a file of a collection. mcp_server: a file of a custom MCP server.',
+				),
 			file_type: z.enum(['csv', 'markdown', 'pdf', 'txt', 'other']),
 			truncated: z
 				.boolean()
@@ -2006,6 +2035,121 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 			push_ref: pushRef,
 		}),
 	},
+	AGENT_TEST_RUN_STARTED: {
+		name: 'Agent test run started',
+		description:
+			'A test chat stored its test marker before its first turn ran, so the chat runs against a simulated world (safe testing). Fires once per test chat. The tool counts describe the agent tools at that moment.',
+		properties: z.object({
+			...agentActorIdentity,
+			backend: safeTestingBackend,
+			world_opened: z.boolean().describe('False when the simulator was missing or failed to start'),
+			simulated_tool_count: z.number().int(),
+			blocked_tool_count: z.number().int(),
+			blocked_tools_by_reason: blockedReasonCounts,
+		}),
+	},
+	AGENT_TEST_RUN_TURN_FINISHED: {
+		name: 'Agent test run turn finished',
+		description:
+			'One turn of a test chat (safe testing) ended. Counts the simulated tool calls of the turn by route, reason and evidence. Live turns do not fire it.',
+		properties: z.object({
+			...agentActorIdentity,
+			backend: safeTestingBackend,
+			status: z
+				.enum(['completed', 'suspended', 'failed', 'cancelled'])
+				.describe(
+					'suspended means the turn waits for a tool approval. failed means the turn threw or streamed an error. cancelled means the user stopped the turn',
+				),
+			tool_call_count: z.number().int(),
+			tool_calls_by_route: z.object({
+				simulated: z.number().int(),
+				simulated_made_up: z.number().int(),
+				blocked: z.number().int(),
+			}),
+			tool_calls_by_reason: blockedReasonCounts.extend({
+				served_from_world: z.number().int(),
+				invented_by_llm: z.number().int(),
+			}),
+			tool_calls_by_evidence: z
+				.object({
+					real_read: z.number().int(),
+					world_read: z.number().int(),
+					world_write: z.number().int(),
+				})
+				.describe('A call can report more than one kind of evidence'),
+			held_action_count: z.number().int().describe('Write calls held for the user to run later'),
+		}),
+	},
+	USER_RAN_HELD_AGENT_ACTIONS: {
+		name: 'User ran held agent actions',
+		description:
+			'The backend replayed held write actions of a test chat against the real apps, after the user confirmed "Run N actions". It also fires when the replay could not start, with `error_stage` set. A request that replays no action, for example one in which every action ran or failed before, does not fire it.',
+		properties: z.object({
+			...agentActorIdentity,
+			backend: safeTestingBackend,
+			requested_count: z
+				.number()
+				.int()
+				.describe('All action ids of the request, also ids that the test chat does not have'),
+			done_count: z.number().int().describe('Actions of this request that ran'),
+			failed_count: z
+				.number()
+				.int()
+				.describe('Actions of this request that failed. Earlier failures are not included'),
+			already_committed_count: z
+				.number()
+				.int()
+				.describe('Actions that ran in an earlier request and did not run again'),
+			already_failed_count: z
+				.number()
+				.int()
+				.describe('Actions that failed in an earlier request and did not run again'),
+			error_stage: z
+				.enum(['runtime', 'tools'])
+				.optional()
+				.describe(
+					'Set when the replay did not start because the agent runtime or its tools did not load. Then failed_count counts the actions of this request, which did not run and are held again',
+				),
+		}),
+	},
+	AGENT_HELD_ACTIONS_SHOWN: {
+		name: 'Agent held actions shown',
+		description:
+			'A finished test chat reply showed the "N actions on hold" tray for the first time. Fires once per reply that ran in this browser session, while its actions have not run. A reply loaded from history, for example after a reload, does not fire it.',
+		properties: z.object({
+			agent_id: z.string(),
+			action_count: z.number().int(),
+			push_ref: pushRef,
+		}),
+	},
+	USER_OPENED_HELD_ACTION_PREVIEW: {
+		name: 'User opened held action preview',
+		description: 'The user expanded one held action in the tray of a test chat reply.',
+		properties: z.object({
+			agent_id: z.string(),
+			push_ref: pushRef,
+		}),
+	},
+	USER_CLICKED_RUN_HELD_AGENT_ACTIONS: {
+		name: 'User clicked run held agent actions',
+		description:
+			'The user clicked "Run N actions" in the held actions tray. A confirmation modal opens next. "User ran held agent actions" fires after the user confirms.',
+		properties: z.object({
+			agent_id: z.string(),
+			action_count: z.number().int(),
+			push_ref: pushRef,
+		}),
+	},
+	USER_STARTED_NEW_AGENT_TEST_RUN: {
+		name: 'User started new agent test run',
+		description:
+			'The user reset the test chat to a new test run, which clears the chat and its simulated world. Fires after the reset succeeds.',
+		properties: z.object({
+			agent_id: z.string(),
+			had_messages: z.boolean().describe('The chat had messages before the reset'),
+			push_ref: pushRef,
+		}),
+	},
 	USER_DISMISSED_N8N_CHAT_HINT: {
 		name: 'User dismissed n8n chat hint',
 		description:
@@ -2020,7 +2164,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 	AGENT_TEST_REQUEST_SIMULATED: {
 		name: 'Agent test request simulated',
 		description:
-			'A tool of an agent test chat that uses the AI Gym sent one request, and the Gym answered it, or the LLM mock made up the reply in place of the Gym. Fires once for each answered request, so one tool call can send more than one event. A reply of the LLM mock always carries a fallback_reason. The fallback rate of a vendor or node type is the share of its events with served_by llm-mock. When the Gym did not load, each request of the chat sends an event with served_by llm-mock and fallback_reason gym_not_loaded. The first answered request after the chat lost its world carries a world_lost_reason. Not sent for a test chat whose simulator is the LLM mock. Never carries the request, the reply, the URL or the host.',
+			'A tool of an agent test chat that uses the AI Gym sent one request, and the Gym answered it, or the LLM mock made up the reply in place of the Gym. Fires once for each answered request, so one tool call can send more than one event. An MCP tool sends an event only for its tools/call request, not for the requests that list the tools of the server. A reply of the LLM mock always carries a fallback_reason. The fallback rate of a vendor or node type is the share of its events with served_by llm-mock. When the Gym did not load, each request of the chat sends an event with served_by llm-mock and fallback_reason gym_not_loaded. The first answered request after the chat lost its world carries a world_lost_reason. Not sent for a test chat whose simulator is the LLM mock. Never carries the request, the reply, the URL or the host.',
 		properties: z.discriminatedUnion('served_by', [
 			z
 				.object({
@@ -2032,12 +2176,7 @@ export const AGENTS_TELEMETRY = defineTelemetryEvents({
 				.object({
 					served_by: z.literal('llm-mock').describe('The LLM mock made up the reply'),
 					fallback_reason: z
-						.enum([
-							'gym_unsupported_tool',
-							'gym_unknown_host',
-							'gym_auth_unsupported',
-							'gym_not_loaded',
-						])
+						.enum(TOOL_CALL_FALLBACK_REASONS)
 						.describe(
 							'gym_unsupported_tool: the Gym does not have the node, the tool kind or the route. gym_unknown_host: the Gym does not have the host. gym_auth_unsupported: the Gym did not accept the auth that n8n sent. gym_not_loaded: the Gym did not load on this instance',
 						),

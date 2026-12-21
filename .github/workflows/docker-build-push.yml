@@ -34,11 +34,6 @@ on:
         required: false
         type: string
         default: ''
-      date_tag:
-        description: 'Optional date suffix for an extra <version>-<date> tag (e.g. 20260625)'
-        required: false
-        type: string
-        default: ''
       create_attestations:
         description: 'Create release provenance, VEX, and SBOM attestations'
         required: false
@@ -210,21 +205,15 @@ jobs:
       primary_ghcr_manifest_tag: ${{ steps.determine-tags.outputs.n8n_primary_tag }}
       n8n_pc_primary_ghcr_manifest_tag: ${{ steps.determine-tags.outputs.n8n_pc_primary_tag }}
       n8n_pc_sha_manifest_tag: ${{ steps.determine-tags.outputs.n8n_pc_sha_primary_tag }}
-      n8n_pc_date_manifest_tag: ${{ steps.determine-tags.outputs.n8n_pc_date_primary_tag }}
       n8n_debian_primary_ghcr_manifest_tag: ${{ steps.determine-tags.outputs.n8n_debian_primary_tag }}
       n8n_debian_sha_manifest_tag: ${{ steps.determine-tags.outputs.n8n_debian_sha_primary_tag }}
-      n8n_debian_date_manifest_tag: ${{ steps.determine-tags.outputs.n8n_debian_date_primary_tag }}
       runners_primary_ghcr_manifest_tag: ${{ steps.determine-tags.outputs.runners_primary_tag }}
       runners_distroless_primary_ghcr_manifest_tag: ${{ steps.determine-tags.outputs.runners_distroless_primary_tag }}
       n8n_sha_manifest_tag: ${{ steps.determine-tags.outputs.n8n_sha_primary_tag }}
       runners_sha_manifest_tag: ${{ steps.determine-tags.outputs.runners_sha_primary_tag }}
       runners_distroless_sha_manifest_tag: ${{ steps.determine-tags.outputs.runners_distroless_sha_primary_tag }}
-      n8n_date_manifest_tag: ${{ steps.determine-tags.outputs.n8n_date_primary_tag }}
-      runners_date_manifest_tag: ${{ steps.determine-tags.outputs.runners_date_primary_tag }}
-      runners_distroless_date_manifest_tag: ${{ steps.determine-tags.outputs.runners_distroless_date_primary_tag }}
       runners_debian_primary_ghcr_manifest_tag: ${{ steps.determine-tags.outputs.runners_debian_primary_tag }}
       runners_debian_sha_manifest_tag: ${{ steps.determine-tags.outputs.runners_debian_sha_primary_tag }}
-      runners_debian_date_manifest_tag: ${{ steps.determine-tags.outputs.runners_debian_date_primary_tag }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -234,7 +223,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Docker Buildx
-        uses: useblacksmith/setup-docker-builder@a5256a73e30f09e37e3eceb8ca36043d17621d24 # v2.1.0
+        uses: useblacksmith/setup-docker-builder@9657a6e02ca6445e6d6ce5ffaf370f4828dea50d # v2.4.0
         with:
           # Blacksmith stores a separate Sticky Disk variant per architecture.
           cache-key: n8n-io/n8n
@@ -251,20 +240,13 @@ jobs:
       - name: Determine Docker tags for all images
         id: determine-tags
         env:
-          DATE_TAG: ${{ inputs.date_tag }}
           SHORT_SHA: ${{ needs.determine-build-context.outputs.short_sha }}
         run: |
-          # Build the optional --date flag in shell (not via a template expansion) so
-          # the caller-supplied input never expands directly into the command line.
-          DATE_ARGS=()
-          if [ -n "${DATE_TAG:-}" ]; then DATE_ARGS=(--date "$DATE_TAG"); fi
-
           node .github/scripts/docker/docker-tags.mjs \
             --all \
             --version "${{ needs.determine-build-context.outputs.n8n_version }}" \
             --platform "${{ matrix.docker_platform }}" \
             --sha "$SHORT_SHA" \
-            "${DATE_ARGS[@]}" \
             ${{ needs.determine-build-context.outputs.push_to_docker == 'true' && '--include-docker' || '' }}
 
           echo "=== Generated Docker Tags ==="
@@ -360,22 +342,16 @@ jobs:
           BUILD_MATRIX: ${{ needs.determine-build-context.outputs.build_matrix }}
           N8N_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.primary_ghcr_manifest_tag }}
           N8N_SHA_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_sha_manifest_tag }}
-          N8N_DATE_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_date_manifest_tag }}
           N8N_PC_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_pc_primary_ghcr_manifest_tag }}
           N8N_PC_SHA_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_pc_sha_manifest_tag }}
-          N8N_PC_DATE_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_pc_date_manifest_tag }}
           N8N_DEBIAN_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_debian_primary_ghcr_manifest_tag }}
           N8N_DEBIAN_SHA_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_debian_sha_manifest_tag }}
-          N8N_DEBIAN_DATE_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_debian_date_manifest_tag }}
           RUNNERS_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_primary_ghcr_manifest_tag }}
           RUNNERS_SHA_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_sha_manifest_tag }}
-          RUNNERS_DATE_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_date_manifest_tag }}
           RUNNERS_DISTROLESS_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_distroless_primary_ghcr_manifest_tag }}
           RUNNERS_DISTROLESS_SHA_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_distroless_sha_manifest_tag }}
-          RUNNERS_DISTROLESS_DATE_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_distroless_date_manifest_tag }}
           RUNNERS_DEBIAN_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_debian_primary_ghcr_manifest_tag }}
           RUNNERS_DEBIAN_SHA_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_debian_sha_manifest_tag }}
-          RUNNERS_DEBIAN_DATE_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.runners_debian_date_manifest_tag }}
         run: |
           set -euo pipefail
           HAS_ARM64="$(node -e "const matrix = JSON.parse(process.env.BUILD_MATRIX); process.stdout.write(String(matrix.platform.includes('arm64')))")"
@@ -408,18 +384,18 @@ jobs:
           }
 
           PIDS=()
-          create_manifest "n8n" "$N8N_SHA_MANIFEST_TAG" "$N8N_MANIFEST_TAG" "$N8N_DATE_MANIFEST_TAG" &
+          create_manifest "n8n" "$N8N_SHA_MANIFEST_TAG" "$N8N_MANIFEST_TAG" &
           PIDS+=("$!")
-          create_manifest "n8n-pc" "$N8N_PC_SHA_MANIFEST_TAG" "$N8N_PC_MANIFEST_TAG" "$N8N_PC_DATE_MANIFEST_TAG" &
+          create_manifest "n8n-pc" "$N8N_PC_SHA_MANIFEST_TAG" "$N8N_PC_MANIFEST_TAG" &
           PIDS+=("$!")
-          create_manifest "n8n-debian" "$N8N_DEBIAN_SHA_MANIFEST_TAG" "$N8N_DEBIAN_MANIFEST_TAG" "$N8N_DEBIAN_DATE_MANIFEST_TAG" &
+          create_manifest "n8n-debian" "$N8N_DEBIAN_SHA_MANIFEST_TAG" "$N8N_DEBIAN_MANIFEST_TAG" &
           PIDS+=("$!")
-          create_manifest "runners" "$RUNNERS_SHA_MANIFEST_TAG" "$RUNNERS_MANIFEST_TAG" "$RUNNERS_DATE_MANIFEST_TAG" &
+          create_manifest "runners" "$RUNNERS_SHA_MANIFEST_TAG" "$RUNNERS_MANIFEST_TAG" &
           PIDS+=("$!")
-          create_manifest "runners-distroless" "$RUNNERS_DISTROLESS_SHA_MANIFEST_TAG" "$RUNNERS_DISTROLESS_MANIFEST_TAG" "$RUNNERS_DISTROLESS_DATE_MANIFEST_TAG" &
+          create_manifest "runners-distroless" "$RUNNERS_DISTROLESS_SHA_MANIFEST_TAG" "$RUNNERS_DISTROLESS_MANIFEST_TAG" &
           PIDS+=("$!")
           if [[ -n "$RUNNERS_DEBIAN_MANIFEST_TAG" ]]; then
-            create_manifest "runners-debian" "$RUNNERS_DEBIAN_SHA_MANIFEST_TAG" "$RUNNERS_DEBIAN_MANIFEST_TAG" "$RUNNERS_DEBIAN_DATE_MANIFEST_TAG" &
+            create_manifest "runners-debian" "$RUNNERS_DEBIAN_SHA_MANIFEST_TAG" "$RUNNERS_DEBIAN_MANIFEST_TAG" &
             PIDS+=("$!")
           fi
 
@@ -456,7 +432,6 @@ jobs:
         if: needs.determine-build-context.outputs.push_to_docker == 'true'
         env:
           DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-          DATE_TAG: ${{ inputs.date_tag }}
           SHORT_SHA: ${{ needs.determine-build-context.outputs.short_sha }}
           N8N_PC_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_pc_primary_ghcr_manifest_tag }}
           N8N_DEBIAN_MANIFEST_TAG: ${{ needs.build-and-push-docker.outputs.n8n_debian_primary_ghcr_manifest_tag }}
@@ -503,20 +478,6 @@ jobs:
             local PRIMARY_TAG="${DOCKER_BASE}/${IMAGE_NAME}:${TAG_SUFFIX}"
             local SHA_TAG="${DOCKER_BASE}/${IMAGE_NAME}:${SHA_SUFFIX}"
             local -a TAG_ARGS=(--tag "$PRIMARY_TAG" --tag "$SHA_TAG")
-
-            if [[ -n "$DATE_TAG" ]]; then
-              local DATE_SUFFIX
-              if [[ "$IMAGE" == *"-distroless"* ]]; then
-                DATE_SUFFIX="${VERSION}-${DATE_TAG}-distroless"
-              elif [[ "$IMAGE" == *"-pc"* ]]; then
-                DATE_SUFFIX="${VERSION}-${DATE_TAG}-pc"
-              elif [[ "$IMAGE" == *"-debian"* ]]; then
-                DATE_SUFFIX="${VERSION}-${DATE_TAG}-debian"
-              else
-                DATE_SUFFIX="${TAG_SUFFIX}-${DATE_TAG}"
-              fi
-              TAG_ARGS+=(--tag "${DOCKER_BASE}/${IMAGE_NAME}:${DATE_SUFFIX}")
-            fi
 
             echo "Creating Docker Hub manifests for $IMAGE"
             docker buildx imagetools create \

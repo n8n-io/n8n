@@ -39,6 +39,7 @@ export const packagedModules: PackagedModules = {
 		const { RefreshTokenAdapter } = await import('./mcp-servers/refresh-token.adapter.js');
 		const { SkillAdapter } = await import('./mcp-servers/skill.adapter.js');
 		const { OAuthFlowStepsAdapter } = await import('./mcp-servers/oauth-flow-steps.adapter.js');
+		const { FileAdapter } = await import('./mcp-servers/file.adapter.js');
 		Container.set(McpServerAdapters, {
 			resolve: () => ({
 				workflows: Container.get(WorkflowToolAdapter),
@@ -50,6 +51,7 @@ export const packagedModules: PackagedModules = {
 				refreshTokens: Container.get(RefreshTokenAdapter),
 				skills: Container.get(SkillAdapter),
 				oauthFlowSteps: Container.get(OAuthFlowStepsAdapter),
+				files: Container.get(FileAdapter),
 			}),
 		});
 		return await import('@n8n/backend-module-mcp-servers/module');
@@ -65,4 +67,5 @@ export const packagedModules: PackagedModules = {
 		return await import('@n8n/backend-module-durable-leases/module');
 	},
 	'model-usage': async () => await import('@n8n/backend-module-model-usage/module'),
+	'model-catalog': async () => await import('@n8n/backend-module-model-catalog/module'),
 };
