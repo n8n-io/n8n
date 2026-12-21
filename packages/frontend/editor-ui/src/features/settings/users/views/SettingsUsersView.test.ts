@@ -1,6 +1,6 @@
 import { defineComponent, ref } from 'vue';
 import { createTestingPinia } from '@pinia/testing';
-import { screen, waitFor } from '@testing-library/vue';
+import { screen, waitFor, within } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { flushPromises } from '@vue/test-utils';
 import { vi } from 'vitest';
@@ -1392,9 +1392,19 @@ describe('SettingsUsersView', () => {
 			allow(['serviceAccount:list']);
 			renderComponent();
 
-			await userEvent.click(screen.getByRole('tab', { name: 'Service accounts' }));
+			await userEvent.click(screen.getByRole('tab', { name: /^Service accounts/ }));
 
 			expect(router.replace).toHaveBeenCalledWith({ query: { tab: 'service' } });
+		});
+
+		it('marks only the service accounts tab as a preview', () => {
+			allow(['serviceAccount:list']);
+			renderComponent();
+
+			expect(within(screen.getByTestId('tab-service')).getByText('Preview')).toBeInTheDocument();
+			expect(
+				within(screen.getByTestId('tab-users')).queryByText('Preview'),
+			).not.toBeInTheDocument();
 		});
 	});
 });

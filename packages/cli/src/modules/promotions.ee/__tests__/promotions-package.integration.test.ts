@@ -4987,11 +4987,6 @@ describe('Apply a project selection over the public API', () => {
 				data: { name: 'Authorization', value: 'target-secret' },
 			})
 			.expect(200);
-		const settings = Container.get(PromotionSettingsService);
-		onTestFinished(async () => {
-			await settings.update(owner, { whoCanApply: 'instanceAdmins' });
-		});
-		await settings.update(owner, { whoCanApply: 'projectAdminsAndEditors' });
 		// A pipeline key needs only promotions:apply. The importer checks the role of the key owner.
 		const editor = await createMemberWithApiKey({ scopes: ['promotions:apply'] });
 		await linkUserToProject(editor, project, 'project:editor');

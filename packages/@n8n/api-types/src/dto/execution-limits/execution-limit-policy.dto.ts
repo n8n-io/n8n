@@ -1,4 +1,3 @@
-import '../../openapi-extend';
 import { z } from 'zod';
 
 import {
@@ -14,6 +13,8 @@ import { publicApiPaginationSchema } from '../pagination/pagination.dto';
 const MAX_PROJECTS_PER_REQUEST = 100;
 const MAX_PROJECT_ID_LENGTH = 36;
 
+export const EXECUTION_LIMIT_POLICY_DESCRIPTION_MAX_LENGTH = 255;
+
 const TOO_MANY_PROJECTS = `A request can change at most ${MAX_PROJECTS_PER_REQUEST} projects`;
 
 const projectIdsSchema = z
@@ -21,16 +22,28 @@ const projectIdsSchema = z
 	.min(1)
 	.max(MAX_PROJECTS_PER_REQUEST, TOO_MANY_PROJECTS);
 
+const policyDescriptionSchema = z
+	.string()
+	.trim()
+	.max(EXECUTION_LIMIT_POLICY_DESCRIPTION_MAX_LENGTH)
+	.nullable()
+	.meta({
+		description:
+			'An optional description of the policy, or null when the policy has none. Spaces at the start and the end are removed. A description with no other characters is stored as null.',
+		example: 'Limits for the teams on the standard plan.',
+	});
+
 const policyFieldsShape = {
-	name: z.string().trim().min(1).max(128).openapi({
+	name: z.string().trim().min(1).max(128).meta({
 		description: 'The name of the policy. Each policy has a different name.',
 		example: 'Standard team',
 	}),
-	periodUnit: executionLimitPeriodUnitSchema.openapi({
+	description: policyDescriptionSchema.optional(),
+	periodUnit: executionLimitPeriodUnitSchema.meta({
 		description: 'The period over which each project counts its executions.',
 		example: 'month',
 	}),
-	maxExecutions: executionLimitMaxExecutionsSchema.nullable().openapi({
+	maxExecutions: executionLimitMaxExecutionsSchema.nullable().meta({
 		description:
 			'Maximum executions for each project of the policy per period, or null for no limit. The projects do not share this number.',
 		example: 10_000,
@@ -38,14 +51,15 @@ const policyFieldsShape = {
 };
 
 const executionLimitPolicySchema = z.object({
-	id: z.string().openapi({ format: 'uuid', description: 'The ID of the policy.' }),
+	id: z.string().meta({ format: 'uuid', description: 'The ID of the policy.' }),
 	...policyFieldsShape,
-	projectCount: z.number().int().min(0).openapi({
+	description: policyDescriptionSchema,
+	projectCount: z.number().int().min(0).meta({
 		description:
 			'The number of team projects that have this policy. Personal projects are not counted. See `scopes`.',
 		example: 3,
 	}),
-	scopes: z.array(z.enum(executionLimitPolicyScopeParamSchema.options)).openapi({
+	scopes: z.array(z.enum(executionLimitPolicyScopeParamSchema.options)).meta({
 		description:
 			'The scopes that use this policy, sorted by name. With `newProjects`, each new team project gets this policy. With `personalProjects`, all personal projects use this policy. The list is empty when no scope uses the policy.',
 		example: ['personalProjects'],
@@ -78,8 +92,8 @@ export class ExecutionLimitPolicyPageQueryDto extends Z.class({
 }) {}
 
 const projectOfPolicySchema = z.object({
-	id: z.string().openapi({ description: 'The ID of the project.' }),
-	name: z.string().openapi({ description: 'The name of the project.' }),
+	id: z.string().meta({ description: 'The ID of the project.' }),
+	name: z.string().meta({ description: 'The name of the project.' }),
 });
 
 export class ExecutionLimitPolicyProjectListDto extends Z.class({
@@ -89,7 +103,7 @@ export class ExecutionLimitPolicyProjectListDto extends Z.class({
 
 export class AssignExecutionLimitPolicyProjectsDto extends Z.class(
 	{
-		projectIds: projectIdsSchema.openapi({
+		projectIds: projectIdsSchema.meta({
 			description: `The IDs of the team projects. A request accepts at most ${MAX_PROJECTS_PER_REQUEST} projects.`,
 		}),
 	},
@@ -98,7 +112,7 @@ export class AssignExecutionLimitPolicyProjectsDto extends Z.class(
 
 /** The named policy of a scope. `policy` is `null` when the scope has no policy. */
 export class ExecutionLimitScopePolicyDto extends Z.class({
-	policy: executionLimitPolicySchema.omit({ projectCount: true, scopes: true }).nullable().openapi({
+	policy: executionLimitPolicySchema.omit({ projectCount: true, scopes: true }).nullable().meta({
 		description: 'The named policy of the scope, or null when the scope has no policy.',
 	}),
 }) {}
@@ -107,20 +121,21 @@ export function toExecutionLimitScopePolicy(
 	policy: {
 		id: string;
 		name: string;
+		description: string | null;
 		periodUnit: ExecutionLimitPeriodUnit;
 		maxExecutions: number | null;
 	} | null,
 ): ExecutionLimitScopePolicyDto {
 	if (!policy) return { policy: null };
 
-	const { id, name, periodUnit, maxExecutions } = policy;
+	const { id, name, description, periodUnit, maxExecutions } = policy;
 
-	return { policy: { id, name, periodUnit, maxExecutions } };
+	return { policy: { id, name, description, periodUnit, maxExecutions } };
 }
 
 export class PutExecutionLimitScopePolicyDto extends Z.class(
 	{
-		policyId: executionLimitPolicyIdSchema.openapi({
+		policyId: executionLimitPolicyIdSchema.meta({
 			format: 'uuid',
 			description: 'The ID of a named policy.',
 		}),
@@ -142,7 +157,7 @@ export class UnassignExecutionLimitPolicyProjectsQueryDto extends Z.class({
 				.filter(Boolean),
 		)
 		.pipe(projectIdsSchema)
-		.openapi({
+		.meta({
 			description: `Comma-separated IDs of the team projects. A request accepts at most ${MAX_PROJECTS_PER_REQUEST} projects.`,
 			example: 'a1B2c3D4e5F6g7H8,i9J0k1L2m3N4o5P6',
 		}),

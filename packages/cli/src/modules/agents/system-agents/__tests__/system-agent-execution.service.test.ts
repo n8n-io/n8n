@@ -171,6 +171,7 @@ function setup(
 		normalizeResumeData: vi.fn((data: unknown) => ({ normalized: data })),
 		isCloudBrowserEnabled: vi.fn(async (_agentId: string) => true),
 		usesSandboxFiles: vi.fn(async () => false),
+		onBackgroundJobCardAnswered: vi.fn(),
 		subAgents: [
 			{
 				id: 'sub-agent-1',
@@ -654,6 +655,66 @@ describe('SystemAgentExecutionService', () => {
 			);
 		});
 
+		it('tells the provider the answer and the card after the job runs on with it', async () => {
+			const { service, backgroundRunner, provider } = setup();
+			const card = { toolName: 'browser_start_session', suspendPayload: { type: 'approval' } };
+			backgroundRunner.resume.mockResolvedValue(card);
+
+			await service.resumeBackgroundJob({
+				user,
+				thread,
+				job: job('sub-agent-1'),
+				toolCallId: 'token-1',
+				resumeData: { approved: true },
+			});
+
+			expect(provider.onBackgroundJobCardAnswered).toHaveBeenCalledWith({
+				user,
+				thread,
+				card,
+				resumeData: { normalized: { approved: true } },
+			});
+			expect(backgroundRunner.resume.mock.invocationCallOrder[0]).toBeLessThan(
+				provider.onBackgroundJobCardAnswered.mock.invocationCallOrder[0],
+			);
+		});
+
+		it('does not tell the provider about an answer that the job refused', async () => {
+			const { service, backgroundRunner, provider } = setup();
+			backgroundRunner.resume.mockRejectedValue(
+				new UserError('This approval is no longer available'),
+			);
+
+			await expect(
+				service.resumeBackgroundJob({
+					user,
+					thread,
+					job: job('sub-agent-1'),
+					toolCallId: 'stale',
+					resumeData: { approved: true },
+				}),
+			).rejects.toThrow();
+			expect(provider.onBackgroundJobCardAnswered).not.toHaveBeenCalled();
+		});
+
+		it('resumes the job also when the provider fails to record the answer', async () => {
+			const { service, backgroundRunner, provider } = setup();
+			backgroundRunner.resume.mockResolvedValue({ toolName: 'tool', suspendPayload: {} });
+			provider.onBackgroundJobCardAnswered.mockImplementation(() => {
+				throw new Error('failed');
+			});
+
+			await expect(
+				service.resumeBackgroundJob({
+					user,
+					thread,
+					job: job('sub-agent-1'),
+					toolCallId: 'token-1',
+					resumeData: { approved: true },
+				}),
+			).resolves.toBeUndefined();
+		});
+
 		it('refuses a job without a sub-agent', async () => {
 			const { service, backgroundRunner } = setup();
 
@@ -912,6 +973,19 @@ describe('SystemAgentExecutionService', () => {
 			});
 		});
 
+		it('passes the model call fields of the handle to the turn', async () => {
+			const { service, handle, turnExecutionService } = setup([textChunk]);
+			handle.modelCallContext = { workflowId: 'workflow-1', executionId: 'workflow-execution-1' };
+
+			await service.consume(claimFor(), user, new AbortController().signal, vi.fn());
+
+			expect(turnExecutionService.execute).toHaveBeenCalledWith(
+				expect.objectContaining({
+					modelCallContext: { workflowId: 'workflow-1', executionId: 'workflow-execution-1' },
+				}),
+			);
+		});
+
 		it('forwards chunks to the handle and the client, and settles as completed', async () => {
 			const { service, onChunk, onSettled } = setup([textChunk]);
 			const send = vi.fn();
@@ -1058,9 +1132,9 @@ describe('SystemAgentExecutionService', () => {
 			await expect(turn.sessionGrants.load()).resolves.toEqual(new Set(['tool:run']));
 			await turn.sessionGrants.grant('tool:write');
 			await turn.sessionGrants.revoke('tool:run');
-			expect(threadGrants.findKeys).toHaveBeenCalledWith('thread-1');
-			expect(threadGrants.grant).toHaveBeenCalledWith('thread-1', 'tool:write');
-			expect(threadGrants.revoke).toHaveBeenCalledWith('thread-1', 'tool:run');
+			expect(threadGrants.findKeys).toHaveBeenCalledWith('thread-1', {});
+			expect(threadGrants.grant).toHaveBeenCalledWith('thread-1', 'tool:write', {});
+			expect(threadGrants.revoke).toHaveBeenCalledWith('thread-1', 'tool:run', {});
 		});
 
 		it.each([true, false])(

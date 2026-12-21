@@ -76,6 +76,20 @@ export class ModelComparisonRunRepository {
 		});
 	}
 
+	/** Deletes the runs of the tried models on these cases. The runs of the baseline stay. */
+	async deleteCandidateRuns(
+		comparisonId: string,
+		goldCaseIds: string[],
+		ctx: OperationContext = {},
+	): Promise<void> {
+		if (goldCaseIds.length === 0) return;
+		await this.table.managerFor(ctx).delete(AgentModelComparisonRun, {
+			comparisonId,
+			isBaseline: false,
+			goldCaseId: In(goldCaseIds),
+		});
+	}
+
 	async update(id: string, patch: RunPatch, ctx: OperationContext = {}): Promise<void> {
 		await this.table.managerFor(ctx).update(AgentModelComparisonRun, { id }, patch);
 	}

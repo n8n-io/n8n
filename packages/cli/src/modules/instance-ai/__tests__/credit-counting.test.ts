@@ -121,6 +121,7 @@ async function callClaim(
 		usage?: BuilderUsageItem[];
 		status?: 'completed' | 'cancelled' | 'errored';
 		source?: 'chat' | 'self_healing';
+		taskId?: string;
 	} = {},
 ) {
 	return await service.claimRunUsage(
@@ -130,6 +131,7 @@ async function callClaim(
 		args.usage ?? usage,
 		args.status ?? 'completed',
 		args.source,
+		args.taskId,
 	);
 }
 
@@ -194,6 +196,23 @@ describe('claimRunUsage', () => {
 			['user-1'],
 		);
 		expect(delta).toBe(0.5);
+	});
+
+	it('names the background task that used the credits', async () => {
+		const telemetry = { track: vi.fn() };
+		const service = createService({
+			threadRepo: createMockThreadRepo({ id: 't1', metadata: {} }),
+			aiService: createMockAiService(),
+			push: { sendToUsers: vi.fn() },
+			telemetry,
+		});
+
+		await callClaim(service, { taskId: 'job-1' });
+		await callClaim(service, { dedupeId: 'run-2' });
+
+		const [withTask, withoutTask] = telemetry.track.mock.calls.map(([, properties]) => properties);
+		expect(withTask).toMatchObject({ task_id: 'job-1' });
+		expect(withoutTask).not.toHaveProperty('task_id');
 	});
 
 	it('labels successful self-healing credit claims', async () => {

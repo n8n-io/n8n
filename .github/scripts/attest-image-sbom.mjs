@@ -26,6 +26,17 @@ const ALLOW_REFS = [
 ];
 
 export function parseTargets(env) {
+	if (env.IMAGE_TARGET !== undefined) {
+		const target = JSON.parse(env.IMAGE_TARGET);
+		if (
+			!/^[a-z0-9-]+$/.test(target.label ?? '') ||
+			!target.image ||
+			!/^sha256:[a-f0-9]{64}$/.test(target.digest)
+		)
+			throw new Error('Invalid image target');
+		return [target];
+	}
+
 	return [
 		{ label: 'n8n', image: env.N8N_IMAGE, digest: env.N8N_DIGEST },
 		{ label: 'n8n-pc', image: env.N8N_PC_IMAGE, digest: env.N8N_PC_DIGEST },

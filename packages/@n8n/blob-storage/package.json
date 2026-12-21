@@ -38,7 +38,7 @@
     }
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "3.808.0",
+    "@aws-sdk/client-s3": "catalog:",
     "@azure/identity": "catalog:",
     "@azure/storage-blob": "catalog:",
     "@n8n/backend-common": "workspace:*",

@@ -1933,12 +1933,25 @@ export const instanceAiElementAttachmentSchema = appPreviewElementSchema.extend(
 });
 export type InstanceAiElementAttachment = z.infer<typeof instanceAiElementAttachmentSchema>;
 
+/** A Gateway credits action that the user selected for a workflow or agent. */
+export const instanceAiGatewayActionAttachmentSchema = z.object({
+	type: z.literal('gateway-action'),
+	/** The MCP registry slug, for example `n8n-connect-search-the-web`. */
+	slug: z.string().min(1).max(128),
+	nodeTypeName: z.string().min(1).max(255),
+	title: z.string().min(1).max(255),
+});
+export type InstanceAiGatewayActionAttachment = z.infer<
+	typeof instanceAiGatewayActionAttachmentSchema
+>;
+
 /** A resource reference attachable to a message (as opposed to a binary file). */
 export const instanceAiResourceAttachmentSchema = z.discriminatedUnion('type', [
 	instanceAiWorkflowAttachmentSchema,
 	instanceAiAgentAttachmentSchema,
 	instanceAiNodesAttachmentSchema,
 	instanceAiElementAttachmentSchema,
+	instanceAiGatewayActionAttachmentSchema,
 ]);
 export type InstanceAiResourceAttachment = z.infer<typeof instanceAiResourceAttachmentSchema>;
 
@@ -2368,6 +2381,7 @@ export const INSTANCE_AI_PREFILL_TYPES = [
 	'mcp_server_build_prompt',
 	'mcp_server_suggestion',
 	'post_publish_error_notifications',
+	'gateway_actions_offer', // Experiment cleanup (171_gateway_credits_adoption_nudges)
 ] as const;
 export type InstanceAiPrefillType = (typeof INSTANCE_AI_PREFILL_TYPES)[number];
 
@@ -3052,6 +3066,9 @@ export interface InstanceAiAdminSettingsResponse {
 	sandboxEnvConfigured: boolean;
 	searchEnvConfigured: boolean;
 	searchDisabled: boolean;
+	searchNative?: boolean;
+	/** Whether the current model connection supports native search, independent of permissions. */
+	searchNativeAvailable?: boolean;
 	n8nSandboxServiceUrl: string | null;
 	envManaged: InstanceAiEnvManagedFields;
 	browserUseEnabled: boolean;
@@ -3062,7 +3079,7 @@ export interface InstanceAiAdminSettingsResponse {
 }
 
 export type InstanceAiComponentSource = 'ui' | 'env' | 'none';
-export type InstanceAiWebSearchSource = InstanceAiComponentSource | 'disabled';
+export type InstanceAiWebSearchSource = InstanceAiComponentSource | 'disabled' | 'native';
 
 export type InstanceAiSetupStateInput = Pick<
 	InstanceAiAdminSettingsResponse,
@@ -3077,6 +3094,7 @@ export type InstanceAiSetupStateInput = Pick<
 	| 'searchCredentialId'
 	| 'searchEnvConfigured'
 	| 'searchDisabled'
+	| 'searchNative'
 >;
 
 export interface InstanceAiSetupState {
@@ -3122,7 +3140,9 @@ export function deriveInstanceAiSetupState(
 			? 'env'
 			: settings.searchDisabled
 				? 'disabled'
-				: 'none';
+				: settings.searchNative
+					? 'native'
+					: 'none';
 	return {
 		modelSource,
 		sandboxSource,
@@ -3190,6 +3210,7 @@ export class InstanceAiAdminSettingsUpdateRequest extends Z.class({
 	modelName: z.string().trim().min(1).nullable().optional(),
 	modelApiFormat: instanceAiModelApiFormatSchema.optional(),
 	searchDisabled: z.boolean().optional(),
+	searchNative: z.boolean().optional(),
 	n8nSandboxServiceUrl: z.url().nullable().optional(),
 	browserUseEnabled: z.boolean().optional(),
 	cloudBrowserEnabled: z.boolean().optional(),
@@ -3227,6 +3248,7 @@ export class InstanceAiVerifySandboxRequest extends Z.class({
 }) {}
 
 export class InstanceAiVerifySearchRequest extends Z.class({
+	native: z.literal(true).optional(),
 	connection: instanceAiConnectionSchema.optional(),
 }) {}
 

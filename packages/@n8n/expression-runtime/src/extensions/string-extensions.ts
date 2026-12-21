@@ -516,7 +516,7 @@ toTitleCase.doc = {
 	name: 'toTitleCase',
 	description:
 		"Changes the capitalization of the string to title case. The first letter of each word is capitalized and the others left unchanged. Short prepositions and conjunctions aren't capitalized (e.g. 'a', 'the').",
-	examples: [{ example: '"quick a brown FOX".toTitleCase()', evaluated: '"Quick a Brown Fox"' }],
+	examples: [{ example: '"quick a brown FOX".toTitleCase()', evaluated: '"Quick a Brown FOX"' }],
 	section: 'case',
 	returnType: 'string',
 	docURL:

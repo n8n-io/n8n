@@ -484,6 +484,7 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 			this.applyOriginFilter(query, filters.origin);
 		}
 		if (filters.previewOnly) this.applyPreviewFilter(query);
+		if (filters.excludeReplays) query.andWhere('thread.isReplay = :isReplay', { isReplay: false });
 	}
 
 	async findExistingIds(ids: string[]): Promise<Set<string>> {
@@ -810,6 +811,12 @@ export class AgentExecutionThreadRepository extends BaseRepository<AgentExecutio
 			.execute();
 		if ((result.affected ?? 0) === 0) return undefined;
 		return (await this.findTestChatState(threadId))?.simulator ?? undefined;
+	}
+
+	/** Marks a session of a model comparison. `false` when the session does not exist yet. */
+	async markReplay(threadId: string): Promise<boolean> {
+		const result = await this.update({ id: threadId }, { isReplay: true });
+		return (result.affected ?? 0) > 0;
 	}
 
 	async findProjectId(threadId: string): Promise<string | null> {
