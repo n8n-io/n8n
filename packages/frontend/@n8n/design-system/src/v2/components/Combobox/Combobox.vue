@@ -531,6 +531,7 @@ function onInputBlur() {
 							:placeholder="inputProps.placeholder"
 							:auto-focus="inputProps.autoFocus"
 							:disabled="inputProps.disabled"
+							:maxlength="props.maxlength"
 							@keydown.enter.prevent
 						/>
 					</ComboboxInput>
@@ -555,6 +556,7 @@ function onInputBlur() {
 				:placeholder="placeholder"
 				:auto-focus="props.autoFocus"
 				:display-value="getDisplayValue"
+				:maxlength="props.maxlength"
 				v-bind="inputAttrs"
 				@mousedown="onInputMouseDown"
 				@focus="onInputFocus"

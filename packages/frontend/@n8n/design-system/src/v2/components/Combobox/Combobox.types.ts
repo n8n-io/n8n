@@ -97,6 +97,8 @@ export type ComboboxProps = Omit<
 	placeholder?: string;
 	autoFocus?: boolean;
 	emptyText?: string;
+	/** Maximum number of characters allowed in the search input. */
+	maxlength?: number;
 	items?: ComboboxItem[];
 	contentClass?: string;
 	id?: string;

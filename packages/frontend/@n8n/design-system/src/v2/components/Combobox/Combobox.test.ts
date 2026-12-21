@@ -128,6 +128,31 @@ describe('v2/components/Combobox', () => {
 		});
 	});
 
+	describe('maxlength', () => {
+		it('should apply maxlength to a single combobox input', () => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Apple'),
+					maxlength: 24,
+				},
+			});
+
+			expect(getComboboxInput(wrapper)).toHaveAttribute('maxlength', '24');
+		});
+
+		it('should apply maxlength to a multiple combobox input', () => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Apple'),
+					multiple: true,
+					maxlength: 24,
+				},
+			});
+
+			expect(getComboboxInput(wrapper)).toHaveAttribute('maxlength', '24');
+		});
+	});
+
 	describe('rendering', () => {
 		it('should render with placeholder text', () => {
 			const wrapper = render(Combobox, {
