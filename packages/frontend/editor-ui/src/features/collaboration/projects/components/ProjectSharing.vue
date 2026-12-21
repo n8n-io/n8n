@@ -217,7 +217,6 @@ const shareItems = computed(() => {
 	const items: ShareItem[] = sortedProjects.value.map((project) => ({
 		value: project.id,
 		label: project.name || project.id,
-		icon: projectIcon(project),
 	}));
 
 	if (showSearchHint.value) {
@@ -296,6 +295,12 @@ const onProjectSelected = (projectId: unknown) => {
 
 	if (projectId === GLOBAL_GROUP.id) {
 		emit('update:shareWithAllUsers', true);
+		void nextTick(() => {
+			lookupGeneration.value += 1;
+			void nextTick(() => {
+				projectLookup.value?.focusOnInput();
+			});
+		});
 		return;
 	}
 

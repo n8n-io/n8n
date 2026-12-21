@@ -131,6 +131,20 @@ describe('ProjectSharing', () => {
 		).toBeInTheDocument();
 	});
 
+	it('shows one leading visual on each project option', async () => {
+		const { getByTestId } = renderComponent({
+			props: {
+				searchFn: createTestSearchFn(personalProjects),
+				modelValue: [],
+			},
+		});
+
+		const dropdownItems = await getDropdownItems(getByTestId('project-sharing-select'));
+
+		expect(dropdownItems[0].querySelector('[data-icon="user"]')).toBeNull();
+		expect(dropdownItems[0].querySelector('[data-test-id="project-sharing-info"]')).not.toBeNull();
+	});
+
 	it('keeps the menu inside the field when teleported is false', async () => {
 		const { container, getByTestId } = renderComponent({
 			props: {
@@ -516,6 +530,10 @@ describe('ProjectSharing', () => {
 
 			expect(emitted()['update:shareWithAllUsers']).toBeTruthy();
 			expect(emitted()['update:shareWithAllUsers']).toEqual([[true]]);
+
+			await waitFor(() => {
+				expect(getByTestId('project-sharing-select').querySelector('input')).toHaveValue('');
+			});
 		});
 
 		it('should show "All Users" in selected list when isSharedGlobally is true', async () => {
