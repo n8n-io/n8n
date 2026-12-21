@@ -791,7 +791,7 @@ export class SimulationSessionService {
 
 	/**
 	 * Opens the world that another main saved, with its held actions. Shares a running restore.
-	 * `undefined` when the mains share no store. `message` is the message of the turn that
+	 * `undefined` when the mains share no store.
 	 * `message` is the message of the turn that restores the world. A restore outside a turn has
 	 * no message. The world gets the first message of the chat, when the saved world has it.
 	 */
