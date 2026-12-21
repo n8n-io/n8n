@@ -34,9 +34,12 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 			'deleteProjectExecutionLimit',
 			'getExecutionLimitScopePolicy',
 			'getInstanceExecutionLimit',
+			'getInstanceExecutionLimitStatus',
 			'getInstanceExecutionUsage',
 			'getProjectExecutionLimit',
+			'getProjectExecutionLimitStatus',
 			'getProjectExecutionUsage',
+			'listProjectExecutionLimitStatus',
 			'listProjectExecutionUsage',
 			'putExecutionLimitScopePolicy',
 			'putInstanceExecutionLimit',
@@ -44,20 +47,26 @@ describe('ExecutionLimitsPublicController route metadata', () => {
 		]);
 	});
 
-	it('registers the project usage list before any /projects/:projectId route that would match it', () => {
-		const paths = routeCases.map(({ route }) => route.path);
-		const listIndex = paths.indexOf('/projects/usage');
-		const firstMatchingIndex = paths.findIndex((path) => /^\/projects\/:[^/]+$/.test(path));
+	it.each(['/projects/usage', '/projects/status'])(
+		'registers %s before any /projects/:projectId route that would match it',
+		(listPath) => {
+			const paths = routeCases.map(({ route }) => route.path);
+			const listIndex = paths.indexOf(listPath);
+			const firstMatchingIndex = paths.findIndex((path) => /^\/projects\/:[^/]+$/.test(path));
 
-		expect(listIndex).toBeGreaterThanOrEqual(0);
-		expect(firstMatchingIndex === -1 || listIndex < firstMatchingIndex).toBe(true);
-	});
+			expect(listIndex).toBeGreaterThanOrEqual(0);
+			expect(firstMatchingIndex === -1 || listIndex < firstMatchingIndex).toBe(true);
+		},
+	);
 
-	it('documents 404 for the usage route of one project', () => {
-		const route = metadata.routes.get('getProjectExecutionUsage');
+	it.each(['getProjectExecutionUsage', 'getProjectExecutionLimitStatus'])(
+		'%s documents 404 for one project',
+		(handlerName) => {
+			const route = metadata.routes.get(handlerName);
 
-		expect(route?.errorResponses?.some((response) => response.status === 404)).toBe(true);
-	});
+			expect(route?.errorResponses?.some((response) => response.status === 404)).toBe(true);
+		},
+	);
 
 	it.each(routeCases)(
 		'$handlerName requires the matching API key scope',
@@ -135,6 +144,15 @@ describe('ExecutionLimitsPublicController with the module disabled', () => {
 		await expect(controller.listProjectExecutionUsage(req, res, { limit: 10 })).rejects.toThrow(
 			ServiceUnavailableError,
 		);
+		await expect(controller.getInstanceExecutionLimitStatus()).rejects.toThrow(
+			ServiceUnavailableError,
+		);
+		await expect(controller.getProjectExecutionLimitStatus(req, res, 'p1')).rejects.toThrow(
+			ServiceUnavailableError,
+		);
+		await expect(
+			controller.listProjectExecutionLimitStatus(req, res, { limit: 10 }),
+		).rejects.toThrow(ServiceUnavailableError);
 		await expect(
 			controller.putInstanceExecutionLimit(req, res, {} as PutInstanceExecutionLimitDto),
 		).rejects.toThrow(ServiceUnavailableError);
@@ -254,6 +272,74 @@ describe('ExecutionLimitsPublicController handler bodies', () => {
 
 		expect(service.listProjectUsage).toHaveBeenCalledExactlyOnceWith({ offset: 1, limit: 1 });
 		expect(result.data.map(({ projectId }) => projectId)).toEqual(['p2']);
+		expect(JSON.parse(Buffer.from(result.nextCursor ?? '', 'base64').toString())).toEqual({
+			offset: 2,
+			limit: 1,
+		});
+	});
+
+	it('getInstanceExecutionLimitStatus maps the usage and the limit to the status DTO', async () => {
+		service.getInstanceUsage.mockResolvedValue({
+			usage: {
+				scope: { type: 'instance' },
+				period: {
+					unit: 'month',
+					firstDay: '2026-11-01',
+					lastDay: '2026-11-30',
+					resetsAt: new Date('2026-12-01T00:00:00.000Z'),
+				},
+				executions: 40,
+				lastCountedAt: null,
+			},
+			maxExecutions: 100,
+		});
+
+		expect(await controller.getInstanceExecutionLimitStatus()).toEqual({
+			periodUnit: 'month',
+			maxExecutions: 100,
+			remaining: 60,
+			resetsAt: '2026-12-01T00:00:00.000Z',
+		});
+	});
+
+	it('getProjectExecutionLimitStatus maps the usage and the policy to the status DTO', async () => {
+		service.getProjectUsage.mockResolvedValue(projectUsage('p1'));
+
+		expect(
+			await controller.getProjectExecutionLimitStatus(mock<PublicApiRequest>(), res, 'p1'),
+		).toEqual({
+			projectId: 'p1',
+			policy: {
+				id: 'policy-1',
+				name: 'Team',
+				periodUnit: 'day',
+				maxExecutions: 10,
+				remaining: 7,
+				resetsAt: '2026-12-05T00:00:00.000Z',
+			},
+		});
+	});
+
+	it('getProjectExecutionLimitStatus returns a null policy for a project with no policy', async () => {
+		service.getProjectUsage.mockResolvedValue({ projectId: 'p1', usage: null, limits: null });
+
+		expect(
+			await controller.getProjectExecutionLimitStatus(mock<PublicApiRequest>(), res, 'p1'),
+		).toEqual({ projectId: 'p1', policy: null });
+	});
+
+	it('listProjectExecutionLimitStatus reads the page that the cursor selects and returns the next cursor', async () => {
+		service.listProjectUsage.mockResolvedValue({ items: [projectUsage('p2')], count: 3 });
+		const cursor = Buffer.from(JSON.stringify({ offset: 1, limit: 1 })).toString('base64');
+
+		const result = await controller.listProjectExecutionLimitStatus(mock<PublicApiRequest>(), res, {
+			limit: 100,
+			cursor,
+		});
+
+		expect(service.listProjectUsage).toHaveBeenCalledExactlyOnceWith({ offset: 1, limit: 1 });
+		expect(result.data.map(({ projectId }) => projectId)).toEqual(['p2']);
+		expect(result.data[0].policy).toMatchObject({ name: 'Team', remaining: 7 });
 		expect(JSON.parse(Buffer.from(result.nextCursor ?? '', 'base64').toString())).toEqual({
 			offset: 2,
 			limit: 1,
