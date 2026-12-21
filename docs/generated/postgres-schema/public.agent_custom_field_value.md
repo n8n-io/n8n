@@ -5,25 +5,25 @@
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | agentId | varchar(36) |  | false |  | [public.agents](public.agents.md) |  |
-| definitionId | varchar(36) |  | false |  | [public.custom_field_definition](public.custom_field_definition.md) |  |
-| id | varchar(36) |  | false |  |  |  |
-| optionId | varchar(36) |  | true |  | [public.custom_field_option](public.custom_field_option.md) | The option of a single-select or multi-select value, else NULL |
-| singleValueKey | varchar(36) |  | true |  |  | The definition id for a single-select or user value, NULL for a multi-select value |
+| definitionId | integer |  | false |  | [public.custom_field_definition](public.custom_field_definition.md) [public.custom_field_option](public.custom_field_option.md) |  |
+| definitionType | varchar(32) |  | false |  | [public.custom_field_definition](public.custom_field_definition.md) | Must match the type of the definition |
+| id | integer |  | false |  |  |  |
+| optionId | integer |  | true |  | [public.custom_field_option](public.custom_field_option.md) | The option of a single-select or multi-select value, else NULL |
 | userId | uuid |  | true |  | [public.user](public.user.md) | The user of a user value, else NULL |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
-| CHK_agent_field_value_one_value | CHECK | CHECK (((("optionId" IS NOT NULL) AND ("userId" IS NULL)) OR (("optionId" IS NULL) AND ("userId" IS NOT NULL)))) |
-| CHK_agent_field_value_single_value_key | CHECK | CHECK (((("singleValueKey" IS NULL) OR (("singleValueKey")::text = ("definitionId")::text)) AND (("userId" IS NULL) OR ("singleValueKey" IS NOT NULL)))) |
+| CHK_agent_field_value_one_value | CHECK | CHECK ((((("definitionType")::text = 'user'::text) AND ("optionId" IS NULL) AND ("userId" IS NOT NULL)) OR ((("definitionType")::text <> 'user'::text) AND ("optionId" IS NOT NULL) AND ("userId" IS NULL)))) |
 | FK_agent_field_value_agentId | FOREIGN KEY | FOREIGN KEY ("agentId") REFERENCES agents(id) ON DELETE CASCADE |
-| FK_agent_field_value_definitionId | FOREIGN KEY | FOREIGN KEY ("definitionId") REFERENCES custom_field_definition(id) ON DELETE CASCADE |
-| FK_agent_field_value_optionId | FOREIGN KEY | FOREIGN KEY ("optionId") REFERENCES custom_field_option(id) ON DELETE CASCADE |
+| FK_agent_field_value_definitionId | FOREIGN KEY | FOREIGN KEY ("definitionId", "definitionType") REFERENCES custom_field_definition(id, type) ON DELETE CASCADE |
+| FK_agent_field_value_optionId | FOREIGN KEY | FOREIGN KEY ("optionId", "definitionId") REFERENCES custom_field_option(id, "definitionId") ON DELETE CASCADE |
 | FK_agent_field_value_userId | FOREIGN KEY | FOREIGN KEY ("userId") REFERENCES "user"(id) ON DELETE CASCADE |
 | PK_7158b4052ccd7f08ccfe1131470 | PRIMARY KEY | PRIMARY KEY (id) |
 | agent_custom_field_value_agentId_not_null | n | NOT NULL "agentId" |
 | agent_custom_field_value_definitionId_not_null | n | NOT NULL "definitionId" |
+| agent_custom_field_value_definitionType_not_null | n | NOT NULL "definitionType" |
 | agent_custom_field_value_id_not_null | n | NOT NULL id |
 
 ## Indexes
@@ -31,10 +31,10 @@
 | Name | Definition |
 | ---- | ---------- |
 | IDX_agent_field_value_agentId | CREATE INDEX "IDX_agent_field_value_agentId" ON public.agent_custom_field_value USING btree ("agentId") |
-| IDX_agent_field_value_def_option_resource | CREATE UNIQUE INDEX "IDX_agent_field_value_def_option_resource" ON public.agent_custom_field_value USING btree ("definitionId", "optionId", "agentId") |
-| IDX_agent_field_value_def_user_resource | CREATE UNIQUE INDEX "IDX_agent_field_value_def_user_resource" ON public.agent_custom_field_value USING btree ("definitionId", "userId", "agentId") |
+| IDX_agent_field_value_def_option_resource | CREATE UNIQUE INDEX "IDX_agent_field_value_def_option_resource" ON public.agent_custom_field_value USING btree ("definitionId", "optionId", "agentId") WHERE ("optionId" IS NOT NULL) |
+| IDX_agent_field_value_definitionId | CREATE INDEX "IDX_agent_field_value_definitionId" ON public.agent_custom_field_value USING btree ("definitionId") |
 | IDX_agent_field_value_optionId | CREATE INDEX "IDX_agent_field_value_optionId" ON public.agent_custom_field_value USING btree ("optionId") |
-| IDX_agent_field_value_single_value_resource | CREATE UNIQUE INDEX "IDX_agent_field_value_single_value_resource" ON public.agent_custom_field_value USING btree ("singleValueKey", "agentId") |
+| IDX_agent_field_value_single_value_resource | CREATE UNIQUE INDEX "IDX_agent_field_value_single_value_resource" ON public.agent_custom_field_value USING btree ("definitionId", "agentId") WHERE (("definitionType")::text <> 'multi-select'::text) |
 | IDX_agent_field_value_userId | CREATE INDEX "IDX_agent_field_value_userId" ON public.agent_custom_field_value USING btree ("userId") |
 | PK_7158b4052ccd7f08ccfe1131470 | CREATE UNIQUE INDEX "PK_7158b4052ccd7f08ccfe1131470" ON public.agent_custom_field_value USING btree (id) |
 
@@ -44,16 +44,16 @@
 erDiagram
 
 "public.agent_custom_field_value" }o--|| "public.agents" : "FOREIGN KEY (#quot;agentId#quot;) REFERENCES agents(id) ON DELETE CASCADE"
-"public.agent_custom_field_value" }o--|| "public.custom_field_definition" : "FOREIGN KEY (#quot;definitionId#quot;) REFERENCES custom_field_definition(id) ON DELETE CASCADE"
-"public.agent_custom_field_value" }o--o| "public.custom_field_option" : "FOREIGN KEY (#quot;optionId#quot;) REFERENCES custom_field_option(id) ON DELETE CASCADE"
+"public.agent_custom_field_value" }o--|| "public.custom_field_definition" : "FOREIGN KEY (#quot;definitionId#quot;, #quot;definitionType#quot;) REFERENCES custom_field_definition(id, type) ON DELETE CASCADE"
+"public.agent_custom_field_value" }o--|| "public.custom_field_option" : "FOREIGN KEY (#quot;optionId#quot;, #quot;definitionId#quot;) REFERENCES custom_field_option(id, #quot;definitionId#quot;) ON DELETE CASCADE"
 "public.agent_custom_field_value" }o--o| "public.user" : "FOREIGN KEY (#quot;userId#quot;) REFERENCES #quot;user#quot;(id) ON DELETE CASCADE"
 
 "public.agent_custom_field_value" {
   varchar_36_ agentId FK
-  varchar_36_ definitionId FK
-  varchar_36_ id
-  varchar_36_ optionId FK
-  varchar_36_ singleValueKey
+  integer definitionId FK
+  varchar_32_ definitionType FK
+  integer id
+  integer optionId FK
   uuid userId FK
 }
 "public.agents" {
@@ -82,7 +82,7 @@ erDiagram
 "public.custom_field_definition" {
   json appliesTo
   timestamp_3__with_time_zone createdAt
-  varchar_36_ id
+  integer id
   varchar_64_ key
   varchar_128_ label
   boolean required
@@ -90,8 +90,8 @@ erDiagram
   timestamp_3__with_time_zone updatedAt
 }
 "public.custom_field_option" {
-  varchar_36_ definitionId FK
-  varchar_36_ id
+  integer definitionId FK
+  integer id
   varchar_128_ label
   varchar_128_ labelKey
   integer position

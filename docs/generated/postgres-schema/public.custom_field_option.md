@@ -4,8 +4,8 @@
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
-| definitionId | varchar(36) |  | false |  | [public.custom_field_definition](public.custom_field_definition.md) |  |
-| id | varchar(36) |  | false | [public.agent_custom_field_value](public.agent_custom_field_value.md) [public.workflow_custom_field_value](public.workflow_custom_field_value.md) |  |  |
+| definitionId | integer |  | false | [public.agent_custom_field_value](public.agent_custom_field_value.md) [public.workflow_custom_field_value](public.workflow_custom_field_value.md) | [public.custom_field_definition](public.custom_field_definition.md) |  |
+| id | integer |  | false | [public.agent_custom_field_value](public.agent_custom_field_value.md) [public.workflow_custom_field_value](public.workflow_custom_field_value.md) |  |  |
 | label | varchar(128) |  | false |  |  | Display name of the option |
 | labelKey | varchar(128) |  | false |  |  | Lowercase label, for a case-insensitive unique label in each definition |
 | position | integer |  | false |  |  | Sort order of the option in its definition |
@@ -27,6 +27,7 @@
 | Name | Definition |
 | ---- | ---------- |
 | IDX_custom_field_option_definitionId_labelKey | CREATE UNIQUE INDEX "IDX_custom_field_option_definitionId_labelKey" ON public.custom_field_option USING btree ("definitionId", "labelKey") |
+| IDX_custom_field_option_id_definitionId | CREATE UNIQUE INDEX "IDX_custom_field_option_id_definitionId" ON public.custom_field_option USING btree (id, "definitionId") |
 | PK_ee182b18ccc5d5e1a8d500b9be3 | CREATE UNIQUE INDEX "PK_ee182b18ccc5d5e1a8d500b9be3" ON public.custom_field_option USING btree (id) |
 
 ## Relations
@@ -35,12 +36,12 @@
 erDiagram
 
 "public.custom_field_option" }o--|| "public.custom_field_definition" : "FOREIGN KEY (#quot;definitionId#quot;) REFERENCES custom_field_definition(id) ON DELETE CASCADE"
-"public.agent_custom_field_value" }o--o| "public.custom_field_option" : "FOREIGN KEY (#quot;optionId#quot;) REFERENCES custom_field_option(id) ON DELETE CASCADE"
-"public.workflow_custom_field_value" }o--o| "public.custom_field_option" : "FOREIGN KEY (#quot;optionId#quot;) REFERENCES custom_field_option(id) ON DELETE CASCADE"
+"public.agent_custom_field_value" }o--|| "public.custom_field_option" : "FOREIGN KEY (#quot;optionId#quot;, #quot;definitionId#quot;) REFERENCES custom_field_option(id, #quot;definitionId#quot;) ON DELETE CASCADE"
+"public.workflow_custom_field_value" }o--|| "public.custom_field_option" : "FOREIGN KEY (#quot;optionId#quot;, #quot;definitionId#quot;) REFERENCES custom_field_option(id, #quot;definitionId#quot;) ON DELETE CASCADE"
 
 "public.custom_field_option" {
-  varchar_36_ definitionId FK
-  varchar_36_ id
+  integer definitionId FK
+  integer id
   varchar_128_ label
   varchar_128_ labelKey
   integer position
@@ -48,7 +49,7 @@ erDiagram
 "public.custom_field_definition" {
   json appliesTo
   timestamp_3__with_time_zone createdAt
-  varchar_36_ id
+  integer id
   varchar_64_ key
   varchar_128_ label
   boolean required
@@ -57,17 +58,17 @@ erDiagram
 }
 "public.agent_custom_field_value" {
   varchar_36_ agentId FK
-  varchar_36_ definitionId FK
-  varchar_36_ id
-  varchar_36_ optionId FK
-  varchar_36_ singleValueKey
+  integer definitionId FK
+  varchar_32_ definitionType FK
+  integer id
+  integer optionId FK
   uuid userId FK
 }
 "public.workflow_custom_field_value" {
-  varchar_36_ definitionId FK
-  varchar_36_ id
-  varchar_36_ optionId FK
-  varchar_36_ singleValueKey
+  integer definitionId FK
+  varchar_32_ definitionType FK
+  integer id
+  integer optionId FK
   uuid userId FK
   varchar_36_ workflowId FK
 }

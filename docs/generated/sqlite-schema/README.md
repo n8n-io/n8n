@@ -248,9 +248,9 @@ erDiagram
 "agent_credential_dependency" |o--|| "credentials_entity" : "FOREIGN KEY (credentialId) REFERENCES credentials_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_credential_dependency" |o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_custom_field_value" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"agent_custom_field_value" }o--o| "custom_field_option" : "FOREIGN KEY (optionId) REFERENCES custom_field_option (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_custom_field_value" }o--|| "custom_field_option" : "FOREIGN KEY (optionId, definitionId) REFERENCES custom_field_option (id, definitionId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_custom_field_value" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"agent_custom_field_value" }o--|| "custom_field_definition" : "FOREIGN KEY (definitionId) REFERENCES custom_field_definition (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_custom_field_value" }o--|| "custom_field_definition" : "FOREIGN KEY (definitionId, definitionType) REFERENCES custom_field_definition (id, type) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_eval_dataset" }o--o| "user" : "FOREIGN KEY (createdById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
 "agent_eval_dataset" }o--|| "agents" : "FOREIGN KEY (agentId) REFERENCES agents (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "agent_eval_rating" }o--o| "user" : "FOREIGN KEY (ratedById) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE SET NULL MATCH NONE"
@@ -555,9 +555,9 @@ erDiagram
 "workflow_builder_session" }o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "workflow_builder_session" }o--|| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "workflow_custom_field_value" }o--o| "user" : "FOREIGN KEY (userId) REFERENCES user (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"workflow_custom_field_value" }o--o| "custom_field_option" : "FOREIGN KEY (optionId) REFERENCES custom_field_option (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"workflow_custom_field_value" }o--|| "custom_field_option" : "FOREIGN KEY (optionId, definitionId) REFERENCES custom_field_option (id, definitionId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "workflow_custom_field_value" }o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"workflow_custom_field_value" }o--|| "custom_field_definition" : "FOREIGN KEY (definitionId) REFERENCES custom_field_definition (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"workflow_custom_field_value" }o--|| "custom_field_definition" : "FOREIGN KEY (definitionId, definitionType) REFERENCES custom_field_definition (id, type) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "workflow_dependency" }o--|| "workflow_entity" : "FOREIGN KEY (workflowId) REFERENCES workflow_entity (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "workflow_entity" }o--o| "workflow_history" : "FOREIGN KEY (activeVersionId) REFERENCES workflow_history (versionId) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 "workflow_entity" }o--o| "folder" : "FOREIGN KEY (parentFolderId) REFERENCES folder (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
@@ -712,10 +712,10 @@ erDiagram
 }
 "agent_custom_field_value" {
   varchar_36_ agentId FK
-  varchar_36_ definitionId FK
-  varchar_36_ id PK
-  varchar_36_ optionId FK
-  varchar_36_ singleValueKey
+  INTEGER definitionId FK
+  varchar_32_ definitionType FK
+  INTEGER id
+  INTEGER optionId FK
   varchar userId FK
 }
 "agent_eval_dataset" {
@@ -1391,7 +1391,7 @@ erDiagram
 "custom_field_definition" {
   TEXT appliesTo
   datetime_3_ createdAt
-  varchar_36_ id PK
+  INTEGER id
   varchar_64_ key
   varchar_128_ label
   boolean required
@@ -1399,8 +1399,8 @@ erDiagram
   datetime_3_ updatedAt
 }
 "custom_field_option" {
-  varchar_36_ definitionId FK
-  varchar_36_ id PK
+  INTEGER definitionId FK
+  INTEGER id
   varchar_128_ label
   varchar_128_ labelKey
   INTEGER position
@@ -2726,10 +2726,10 @@ erDiagram
   varchar_36_ workflowId FK
 }
 "workflow_custom_field_value" {
-  varchar_36_ definitionId FK
-  varchar_36_ id PK
-  varchar_36_ optionId FK
-  varchar_36_ singleValueKey
+  INTEGER definitionId FK
+  varchar_32_ definitionType FK
+  INTEGER id
+  INTEGER optionId FK
   varchar userId FK
   varchar_36_ workflowId FK
 }

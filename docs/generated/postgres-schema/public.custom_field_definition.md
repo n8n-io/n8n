@@ -6,11 +6,11 @@
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | appliesTo | json |  | false |  |  | Resource types that the custom field applies to, as a JSON array of "workflow" and "agent" |
 | createdAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
-| id | varchar(36) |  | false | [public.agent_custom_field_value](public.agent_custom_field_value.md) [public.custom_field_option](public.custom_field_option.md) [public.workflow_custom_field_value](public.workflow_custom_field_value.md) |  |  |
+| id | integer |  | false | [public.agent_custom_field_value](public.agent_custom_field_value.md) [public.custom_field_option](public.custom_field_option.md) [public.workflow_custom_field_value](public.workflow_custom_field_value.md) |  |  |
 | key | varchar(64) |  | false |  |  | Stable key of the custom field: lowercase, unique and immutable |
 | label | varchar(128) |  | false |  |  | Display name of the custom field |
 | required | boolean | false | false |  |  | Whether each resource that the custom field applies to must have a value |
-| type | varchar(32) |  | false |  |  | Value type of the custom field. Immutable, because the value rules depend on it |
+| type | varchar(32) |  | false | [public.agent_custom_field_value](public.agent_custom_field_value.md) [public.workflow_custom_field_value](public.workflow_custom_field_value.md) |  | Value type of the custom field. Immutable, because the value rules depend on it |
 | updatedAt | timestamp(3) with time zone | CURRENT_TIMESTAMP(3) | false |  |  |  |
 
 ## Constraints
@@ -33,6 +33,7 @@
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_custom_field_definition_id_type | CREATE UNIQUE INDEX "IDX_custom_field_definition_id_type" ON public.custom_field_definition USING btree (id, type) |
 | IDX_custom_field_definition_key | CREATE UNIQUE INDEX "IDX_custom_field_definition_key" ON public.custom_field_definition USING btree (key) |
 | PK_f75626eda05d6b2c0671422f0c8 | CREATE UNIQUE INDEX "PK_f75626eda05d6b2c0671422f0c8" ON public.custom_field_definition USING btree (id) |
 
@@ -41,14 +42,14 @@
 ```mermaid
 erDiagram
 
-"public.agent_custom_field_value" }o--|| "public.custom_field_definition" : "FOREIGN KEY (#quot;definitionId#quot;) REFERENCES custom_field_definition(id) ON DELETE CASCADE"
+"public.agent_custom_field_value" }o--|| "public.custom_field_definition" : "FOREIGN KEY (#quot;definitionId#quot;, #quot;definitionType#quot;) REFERENCES custom_field_definition(id, type) ON DELETE CASCADE"
 "public.custom_field_option" }o--|| "public.custom_field_definition" : "FOREIGN KEY (#quot;definitionId#quot;) REFERENCES custom_field_definition(id) ON DELETE CASCADE"
-"public.workflow_custom_field_value" }o--|| "public.custom_field_definition" : "FOREIGN KEY (#quot;definitionId#quot;) REFERENCES custom_field_definition(id) ON DELETE CASCADE"
+"public.workflow_custom_field_value" }o--|| "public.custom_field_definition" : "FOREIGN KEY (#quot;definitionId#quot;, #quot;definitionType#quot;) REFERENCES custom_field_definition(id, type) ON DELETE CASCADE"
 
 "public.custom_field_definition" {
   json appliesTo
   timestamp_3__with_time_zone createdAt
-  varchar_36_ id
+  integer id
   varchar_64_ key
   varchar_128_ label
   boolean required
@@ -57,24 +58,24 @@ erDiagram
 }
 "public.agent_custom_field_value" {
   varchar_36_ agentId FK
-  varchar_36_ definitionId FK
-  varchar_36_ id
-  varchar_36_ optionId FK
-  varchar_36_ singleValueKey
+  integer definitionId FK
+  varchar_32_ definitionType FK
+  integer id
+  integer optionId FK
   uuid userId FK
 }
 "public.custom_field_option" {
-  varchar_36_ definitionId FK
-  varchar_36_ id
+  integer definitionId FK
+  integer id
   varchar_128_ label
   varchar_128_ labelKey
   integer position
 }
 "public.workflow_custom_field_value" {
-  varchar_36_ definitionId FK
-  varchar_36_ id
-  varchar_36_ optionId FK
-  varchar_36_ singleValueKey
+  integer definitionId FK
+  varchar_32_ definitionType FK
+  integer id
+  integer optionId FK
   uuid userId FK
   varchar_36_ workflowId FK
 }

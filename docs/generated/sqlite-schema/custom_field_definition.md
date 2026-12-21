@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "custom_field_definition" ("id" varchar(36) PRIMARY KEY NOT NULL, "key" varchar(64) NOT NULL, "label" varchar(128) NOT NULL, "type" varchar(32) NOT NULL, "required" boolean NOT NULL DEFAULT (false), "appliesTo" text NOT NULL, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_custom_field_definition_key" CHECK ("key" = LOWER("key")), CONSTRAINT "CHK_custom_field_definition_type" CHECK ("type" IN ('single-select', 'multi-select', 'user')))
+CREATE TABLE "custom_field_definition" ("id" integer PRIMARY KEY NOT NULL, "key" varchar(64) NOT NULL, "label" varchar(128) NOT NULL, "type" varchar(32) NOT NULL, "required" boolean NOT NULL DEFAULT (false), "appliesTo" text NOT NULL, "createdAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), "updatedAt" datetime(3) NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW')), CONSTRAINT "CHK_custom_field_definition_key" CHECK ("key" = LOWER("key")), CONSTRAINT "CHK_custom_field_definition_type" CHECK ("type" IN ('single-select', 'multi-select', 'user')))
 ```
 
 </details>
@@ -17,11 +17,11 @@ CREATE TABLE "custom_field_definition" ("id" varchar(36) PRIMARY KEY NOT NULL, "
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
 | appliesTo | TEXT |  | false |  |  |  |
 | createdAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
-| id | varchar(36) |  | false | [agent_custom_field_value](agent_custom_field_value.md) [custom_field_option](custom_field_option.md) [workflow_custom_field_value](workflow_custom_field_value.md) |  |  |
+| id | INTEGER |  | false | [agent_custom_field_value](agent_custom_field_value.md) [custom_field_option](custom_field_option.md) [workflow_custom_field_value](workflow_custom_field_value.md) |  |  |
 | key | varchar(64) |  | false |  |  |  |
 | label | varchar(128) |  | false |  |  |  |
 | required | boolean | false | false |  |  |  |
-| type | varchar(32) |  | false |  |  |  |
+| type | varchar(32) |  | false | [agent_custom_field_value](agent_custom_field_value.md) [workflow_custom_field_value](workflow_custom_field_value.md) |  |  |
 | updatedAt | datetime(3) | STRFTIME('%Y-%m-%d %H:%M:%f', 'NOW') | false |  |  |  |
 
 ## Constraints
@@ -31,28 +31,27 @@ CREATE TABLE "custom_field_definition" ("id" varchar(36) PRIMARY KEY NOT NULL, "
 | - | CHECK | CHECK ("key" = LOWER("key")) |
 | - | CHECK | CHECK ("type" IN ('single-select', 'multi-select', 'user')) |
 | id | PRIMARY KEY | PRIMARY KEY (id) |
-| sqlite_autoindex_custom_field_definition_1 | PRIMARY KEY | PRIMARY KEY (id) |
 
 ## Indexes
 
 | Name | Definition |
 | ---- | ---------- |
+| IDX_custom_field_definition_id_type | CREATE UNIQUE INDEX "IDX_custom_field_definition_id_type" ON "custom_field_definition" ("id", "type")  |
 | IDX_custom_field_definition_key | CREATE UNIQUE INDEX "IDX_custom_field_definition_key" ON "custom_field_definition" ("key")  |
-| sqlite_autoindex_custom_field_definition_1 | PRIMARY KEY (id) |
 
 ## Relations
 
 ```mermaid
 erDiagram
 
-"agent_custom_field_value" }o--|| "custom_field_definition" : "FOREIGN KEY (definitionId) REFERENCES custom_field_definition (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_custom_field_value" }o--|| "custom_field_definition" : "FOREIGN KEY (definitionId, definitionType) REFERENCES custom_field_definition (id, type) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 "custom_field_option" }o--|| "custom_field_definition" : "FOREIGN KEY (definitionId) REFERENCES custom_field_definition (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"workflow_custom_field_value" }o--|| "custom_field_definition" : "FOREIGN KEY (definitionId) REFERENCES custom_field_definition (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"workflow_custom_field_value" }o--|| "custom_field_definition" : "FOREIGN KEY (definitionId, definitionType) REFERENCES custom_field_definition (id, type) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "custom_field_definition" {
   TEXT appliesTo
   datetime_3_ createdAt
-  varchar_36_ id PK
+  INTEGER id
   varchar_64_ key
   varchar_128_ label
   boolean required
@@ -61,24 +60,24 @@ erDiagram
 }
 "agent_custom_field_value" {
   varchar_36_ agentId FK
-  varchar_36_ definitionId FK
-  varchar_36_ id PK
-  varchar_36_ optionId FK
-  varchar_36_ singleValueKey
+  INTEGER definitionId FK
+  varchar_32_ definitionType FK
+  INTEGER id
+  INTEGER optionId FK
   varchar userId FK
 }
 "custom_field_option" {
-  varchar_36_ definitionId FK
-  varchar_36_ id PK
+  INTEGER definitionId FK
+  INTEGER id
   varchar_128_ label
   varchar_128_ labelKey
   INTEGER position
 }
 "workflow_custom_field_value" {
-  varchar_36_ definitionId FK
-  varchar_36_ id PK
-  varchar_36_ optionId FK
-  varchar_36_ singleValueKey
+  INTEGER definitionId FK
+  varchar_32_ definitionType FK
+  INTEGER id
+  INTEGER optionId FK
   varchar userId FK
   varchar_36_ workflowId FK
 }

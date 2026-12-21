@@ -21,9 +21,9 @@ const TABLES = [
 type ValueTable = 'workflow_custom_field_value' | 'agent_custom_field_value';
 
 type Value = {
-	optionId?: string | null;
+	optionId?: number | null;
 	userId?: string | null;
-	singleValueKey?: string | null;
+	definitionType?: 'single-select' | 'multi-select' | 'user' | null;
 };
 
 describe('CreateCustomFieldTables migration', () => {
@@ -106,19 +106,28 @@ describe('CreateCustomFieldTables migration', () => {
 		context: TestMigrationContext,
 		{ key = `key_${newId()}`, type = 'single-select' }: { key?: string; type?: string } = {},
 	) {
-		const id = newId();
+		const table = context.escape.tableName('custom_field_definition');
 		await context.runQuery(
-			`INSERT INTO ${context.escape.tableName('custom_field_definition')} ("id", "key", "label", "type", "appliesTo") VALUES (:id, :key, 'Label', :type, '["workflow","agent"]')`,
-			{ id, key, type },
+			`INSERT INTO ${table} ("key", "label", "type", "appliesTo") VALUES (:key, 'Label', :type, '["workflow","agent"]')`,
+			{ key, type },
+		);
+		const [{ id }] = await context.runQuery<{ id: number }[]>(
+			`SELECT "id" FROM ${table} WHERE "key" = :key`,
+			{ key },
 		);
 		return id;
 	}
 
-	async function insertOption(context: TestMigrationContext, definitionId: string, label: string) {
-		const id = newId();
+	async function insertOption(context: TestMigrationContext, definitionId: number, label: string) {
+		const table = context.escape.tableName('custom_field_option');
+		const labelKey = label.toLowerCase();
 		await context.runQuery(
-			`INSERT INTO ${context.escape.tableName('custom_field_option')} ("id", "definitionId", "label", "labelKey", "position") VALUES (:id, :definitionId, :label, :labelKey, 0)`,
-			{ id, definitionId, label, labelKey: label.toLowerCase() },
+			`INSERT INTO ${table} ("definitionId", "label", "labelKey", "position") VALUES (:definitionId, :label, :labelKey, 0)`,
+			{ definitionId, label, labelKey },
+		);
+		const [{ id }] = await context.runQuery<{ id: number }[]>(
+			`SELECT "id" FROM ${table} WHERE "definitionId" = :definitionId AND "labelKey" = :labelKey`,
+			{ definitionId, labelKey },
 		);
 		return id;
 	}
@@ -127,18 +136,18 @@ describe('CreateCustomFieldTables migration', () => {
 		context: TestMigrationContext,
 		table: ValueTable,
 		resourceId: string,
-		definitionId: string,
-		{ optionId = null, userId = null, singleValueKey = null }: Value,
+		definitionId: number,
+		{ optionId = null, userId = null, definitionType = 'multi-select' }: Value,
 	) {
 		const resourceColumn = table === 'workflow_custom_field_value' ? 'workflowId' : 'agentId';
 		await context.runQuery(
-			`INSERT INTO ${context.escape.tableName(table)} ("id", "definitionId", "${resourceColumn}", "optionId", "userId", "singleValueKey") VALUES (:id, :definitionId, :resourceId, :optionId, :userId, :singleValueKey)`,
-			{ id: newId(), definitionId, resourceId, optionId, userId, singleValueKey },
+			`INSERT INTO ${context.escape.tableName(table)} ("definitionId", "${resourceColumn}", "optionId", "userId", "definitionType") VALUES (:definitionId, :resourceId, :optionId, :userId, :definitionType)`,
+			{ definitionId, resourceId, optionId, userId, definitionType },
 		);
 	}
 
 	async function countRows(context: TestMigrationContext, table: string) {
-		const [{ count }] = await context.runQuery<Array<{ count: number | string }>>(
+		const [{ count }] = await context.runQuery<{ count: number | string }[]>(
 			`SELECT COUNT(*) AS "count" FROM ${context.escape.tableName(table)}`,
 		);
 		return Number(count);
@@ -165,7 +174,7 @@ describe('CreateCustomFieldTables migration', () => {
 					[resourceColumn]: false,
 					optionId: true,
 					userId: true,
-					singleValueKey: true,
+					definitionType: false,
 				});
 
 				const foreignKeys = schema!.foreignKeys.map((foreignKey) => ({
@@ -217,7 +226,7 @@ describe('CreateCustomFieldTables migration', () => {
 		async (table) => {
 			await withContext(async (context) => {
 				const resourceId = await insertResource(context, table);
-				const definitionId = await insertDefinition(context);
+				const definitionId = await insertDefinition(context, { type: 'multi-select' });
 				const optionId = await insertOption(context, definitionId, 'One');
 				const userDefinitionId = await insertDefinition(context, { type: 'user' });
 				const userId = await insertUser(context);
@@ -230,15 +239,21 @@ describe('CreateCustomFieldTables migration', () => {
 				await insertValue(context, table, resourceId, definitionId, { optionId });
 				await insertValue(context, table, resourceId, userDefinitionId, {
 					userId,
-					singleValueKey: userDefinitionId,
+					definitionType: 'user',
 				});
+				await expect(
+					insertValue(context, table, resourceId, userDefinitionId, {
+						userId: await insertUser(context),
+						definitionType: 'user',
+					}),
+				).rejects.toThrow();
 				expect(await countRows(context, table)).toBe(2);
 			});
 		},
 	);
 
 	it.each<ValueTable>(['workflow_custom_field_value', 'agent_custom_field_value'])(
-		'%s: permits one value for each single-value definition and resource, and many with a NULL singleValueKey',
+		'%s: permits one value for each single-value definition and resource, and many for multi-select fields',
 		async (table) => {
 			await withContext(async (context) => {
 				const resourceId = await insertResource(context, table);
@@ -252,17 +267,17 @@ describe('CreateCustomFieldTables migration', () => {
 
 				await insertValue(context, table, resourceId, single, {
 					optionId: first,
-					singleValueKey: single,
+					definitionType: 'single-select',
 				});
 				await expect(
 					insertValue(context, table, resourceId, single, {
 						optionId: second,
-						singleValueKey: single,
+						definitionType: 'single-select',
 					}),
 				).rejects.toThrow();
 				await insertValue(context, table, otherResourceId, single, {
 					optionId: second,
-					singleValueKey: single,
+					definitionType: 'single-select',
 				});
 
 				await insertValue(context, table, resourceId, multi, { optionId: a });
@@ -276,23 +291,34 @@ describe('CreateCustomFieldTables migration', () => {
 	);
 
 	it.each<ValueTable>(['workflow_custom_field_value', 'agent_custom_field_value'])(
-		'%s: rejects a singleValueKey of another definition and a user value without one',
+		'%s: rejects a missing or incorrect type and an option from another definition',
 		async (table) => {
 			await withContext(async (context) => {
 				const resourceId = await insertResource(context, table);
 				const single = await insertDefinition(context);
 				const optionId = await insertOption(context, single, 'One');
-				const userDefinitionId = await insertDefinition(context, { type: 'user' });
-				const userId = await insertUser(context);
-
+				const other = await insertDefinition(context);
+				await expect(
+					insertValue(context, table, resourceId, single, { optionId, definitionType: null }),
+				).rejects.toThrow();
 				await expect(
 					insertValue(context, table, resourceId, single, {
 						optionId,
-						singleValueKey: userDefinitionId,
+						definitionType: 'multi-select',
 					}),
 				).rejects.toThrow();
 				await expect(
-					insertValue(context, table, resourceId, userDefinitionId, { userId }),
+					insertValue(context, table, resourceId, other, {
+						optionId,
+						definitionType: 'single-select',
+					}),
+				).rejects.toThrow();
+				const userId = await insertUser(context);
+				await expect(
+					insertValue(context, table, resourceId, single, {
+						userId,
+						definitionType: 'single-select',
+					}),
 				).rejects.toThrow();
 				expect(await countRows(context, table)).toBe(0);
 			});
@@ -320,7 +346,7 @@ describe('CreateCustomFieldTables migration', () => {
 			});
 			await insertValue(context, 'agent_custom_field_value', agentId, userDefinitionId, {
 				userId,
-				singleValueKey: userDefinitionId,
+				definitionType: 'user',
 			});
 
 			await context.runQuery(

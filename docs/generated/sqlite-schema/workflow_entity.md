@@ -368,10 +368,10 @@ erDiagram
   varchar_36_ workflowId FK
 }
 "workflow_custom_field_value" {
-  varchar_36_ definitionId FK
-  varchar_36_ id PK
-  varchar_36_ optionId FK
-  varchar_36_ singleValueKey
+  INTEGER definitionId FK
+  varchar_32_ definitionType FK
+  INTEGER id
+  INTEGER optionId FK
   varchar userId FK
   varchar_36_ workflowId FK
 }

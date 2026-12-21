@@ -6,7 +6,7 @@
 <summary><strong>Table Definition</strong></summary>
 
 ```sql
-CREATE TABLE "custom_field_option" ("id" varchar(36) PRIMARY KEY NOT NULL, "definitionId" varchar(36) NOT NULL, "label" varchar(128) NOT NULL, "labelKey" varchar(128) NOT NULL, "position" integer NOT NULL, CONSTRAINT "FK_custom_field_option_definitionId" FOREIGN KEY ("definitionId") REFERENCES "custom_field_definition" ("id") ON DELETE CASCADE)
+CREATE TABLE "custom_field_option" ("id" integer PRIMARY KEY NOT NULL, "definitionId" integer NOT NULL, "label" varchar(128) NOT NULL, "labelKey" varchar(128) NOT NULL, "position" integer NOT NULL, CONSTRAINT "FK_custom_field_option_definitionId" FOREIGN KEY ("definitionId") REFERENCES "custom_field_definition" ("id") ON DELETE CASCADE)
 ```
 
 </details>
@@ -15,8 +15,8 @@ CREATE TABLE "custom_field_option" ("id" varchar(36) PRIMARY KEY NOT NULL, "defi
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
-| definitionId | varchar(36) |  | false |  | [custom_field_definition](custom_field_definition.md) |  |
-| id | varchar(36) |  | false | [agent_custom_field_value](agent_custom_field_value.md) [workflow_custom_field_value](workflow_custom_field_value.md) |  |  |
+| definitionId | INTEGER |  | false | [agent_custom_field_value](agent_custom_field_value.md) [workflow_custom_field_value](workflow_custom_field_value.md) | [custom_field_definition](custom_field_definition.md) |  |
+| id | INTEGER |  | false | [agent_custom_field_value](agent_custom_field_value.md) [workflow_custom_field_value](workflow_custom_field_value.md) |  |  |
 | label | varchar(128) |  | false |  |  |  |
 | labelKey | varchar(128) |  | false |  |  |  |
 | position | INTEGER |  | false |  |  |  |
@@ -27,14 +27,13 @@ CREATE TABLE "custom_field_option" ("id" varchar(36) PRIMARY KEY NOT NULL, "defi
 | ---- | ---- | ---------- |
 | - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (definitionId) REFERENCES custom_field_definition (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE |
 | id | PRIMARY KEY | PRIMARY KEY (id) |
-| sqlite_autoindex_custom_field_option_1 | PRIMARY KEY | PRIMARY KEY (id) |
 
 ## Indexes
 
 | Name | Definition |
 | ---- | ---------- |
 | IDX_custom_field_option_definitionId_labelKey | CREATE UNIQUE INDEX "IDX_custom_field_option_definitionId_labelKey" ON "custom_field_option" ("definitionId", "labelKey")  |
-| sqlite_autoindex_custom_field_option_1 | PRIMARY KEY (id) |
+| IDX_custom_field_option_id_definitionId | CREATE UNIQUE INDEX "IDX_custom_field_option_id_definitionId" ON "custom_field_option" ("id", "definitionId")  |
 
 ## Relations
 
@@ -42,12 +41,12 @@ CREATE TABLE "custom_field_option" ("id" varchar(36) PRIMARY KEY NOT NULL, "defi
 erDiagram
 
 "custom_field_option" }o--|| "custom_field_definition" : "FOREIGN KEY (definitionId) REFERENCES custom_field_definition (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"agent_custom_field_value" }o--o| "custom_field_option" : "FOREIGN KEY (optionId) REFERENCES custom_field_option (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
-"workflow_custom_field_value" }o--o| "custom_field_option" : "FOREIGN KEY (optionId) REFERENCES custom_field_option (id) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"agent_custom_field_value" }o--|| "custom_field_option" : "FOREIGN KEY (optionId, definitionId) REFERENCES custom_field_option (id, definitionId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
+"workflow_custom_field_value" }o--|| "custom_field_option" : "FOREIGN KEY (optionId, definitionId) REFERENCES custom_field_option (id, definitionId) ON UPDATE NO ACTION ON DELETE CASCADE MATCH NONE"
 
 "custom_field_option" {
-  varchar_36_ definitionId FK
-  varchar_36_ id PK
+  INTEGER definitionId FK
+  INTEGER id
   varchar_128_ label
   varchar_128_ labelKey
   INTEGER position
@@ -55,7 +54,7 @@ erDiagram
 "custom_field_definition" {
   TEXT appliesTo
   datetime_3_ createdAt
-  varchar_36_ id PK
+  INTEGER id
   varchar_64_ key
   varchar_128_ label
   boolean required
@@ -64,17 +63,17 @@ erDiagram
 }
 "agent_custom_field_value" {
   varchar_36_ agentId FK
-  varchar_36_ definitionId FK
-  varchar_36_ id PK
-  varchar_36_ optionId FK
-  varchar_36_ singleValueKey
+  INTEGER definitionId FK
+  varchar_32_ definitionType FK
+  INTEGER id
+  INTEGER optionId FK
   varchar userId FK
 }
 "workflow_custom_field_value" {
-  varchar_36_ definitionId FK
-  varchar_36_ id PK
-  varchar_36_ optionId FK
-  varchar_36_ singleValueKey
+  INTEGER definitionId FK
+  varchar_32_ definitionType FK
+  INTEGER id
+  INTEGER optionId FK
   varchar userId FK
   varchar_36_ workflowId FK
 }
