@@ -64,7 +64,7 @@ describe('N8nV2 log streaming operations', () => {
 				type: 'webhook',
 				url: 'https://example.com/n8n-events',
 				sendHeaders: true,
-				headerParameters: '{"parameters": [{"name": "Authorization", "value": "Bearer token"}]}',
+				headerParameters: { parameters: [{ name: 'Authorization', value: 'Bearer token' }] },
 			},
 			[
 				{
@@ -77,6 +77,38 @@ describe('N8nV2 log streaming operations', () => {
 						specifyHeaders: 'keypair',
 						headerParameters: { parameters: [{ name: 'Authorization', value: 'Bearer token' }] },
 						sendQuery: false,
+					},
+					statusCode: 200,
+					responseBody: webhookDestination,
+				},
+			],
+			[webhookDestination],
+		),
+	);
+
+	harness.setupTest(
+		testData(
+			'should send JSON Query as a JSON string when Specify Query is json',
+			{
+				resource: 'logStreaming',
+				operation: 'createLogStreamingDestination',
+				type: 'webhook',
+				url: 'https://example.com/n8n-events',
+				sendQuery: true,
+				specifyQuery: 'json',
+				jsonQuery: '{"token": "abc"}',
+			},
+			[
+				{
+					method: 'post',
+					path: '/settings/log-streaming/destinations',
+					requestBody: {
+						type: 'webhook',
+						url: 'https://example.com/n8n-events',
+						sendHeaders: false,
+						sendQuery: true,
+						specifyQuery: 'json',
+						jsonQuery: '{"token": "abc"}',
 					},
 					statusCode: 200,
 					responseBody: webhookDestination,

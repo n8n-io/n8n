@@ -30,6 +30,23 @@ const otelSettingsFields: Fields = {
 	startupConnectivityTimeoutMs: { default: 2000 },
 };
 
+const parameterList = (item: string): Partial<INodeProperties> => ({
+	type: 'fixedCollection',
+	typeOptions: { multipleValues: true },
+	placeholder: `Add ${item}`,
+	default: { parameters: [] },
+	options: [
+		{
+			name: 'parameters',
+			displayName: item,
+			values: [
+				{ displayName: 'Name', name: 'name', type: 'string', default: '' },
+				{ displayName: 'Value', name: 'value', type: 'string', default: '' },
+			],
+		},
+	],
+});
+
 const logStreamingDestinationFields: Fields = {
 	subscribedEvents: {
 		hint: 'For example ["*"] for all events, or ["n8n.workflow", "n8n.audit"] for these groups',
@@ -39,24 +56,26 @@ const logStreamingDestinationFields: Fields = {
 	method: { default: 'POST' },
 	specifyHeaders: { default: 'keypair', displayOptions: { show: { sendHeaders: [true] } } },
 	headerParameters: {
-		default: '{"parameters": []}',
-		hint: 'For example {"parameters": [{"name": "Authorization", "value": "Bearer <token>"}]}',
+		...parameterList('Header'),
 		displayOptions: { show: { sendHeaders: [true], specifyHeaders: ['keypair'] } },
 	},
 	jsonHeaders: {
-		required: true,
-		hint: 'For example {"Authorization": "Bearer <token>"}',
+		displayName: 'JSON Headers',
+		type: 'json',
+		default: '{}',
+		hint: 'For example {"Authorization": "Bearer YOUR_TOKEN"}',
 		displayOptions: { show: { sendHeaders: [true], specifyHeaders: ['json'] } },
 	},
 	specifyQuery: { default: 'keypair', displayOptions: { show: { sendQuery: [true] } } },
 	queryParameters: {
-		default: '{"parameters": []}',
-		hint: 'For example {"parameters": [{"name": "token", "value": "<token>"}]}',
+		...parameterList('Query Parameter'),
 		displayOptions: { show: { sendQuery: [true], specifyQuery: ['keypair'] } },
 	},
 	jsonQuery: {
-		required: true,
-		hint: 'For example {"token": "<token>"}',
+		displayName: 'JSON Query',
+		type: 'json',
+		default: '{}',
+		hint: 'For example {"token": "YOUR_TOKEN"}',
 		displayOptions: { show: { sendQuery: [true], specifyQuery: ['json'] } },
 	},
 	options: {

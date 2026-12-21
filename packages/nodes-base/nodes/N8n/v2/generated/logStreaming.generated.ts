@@ -238,10 +238,35 @@ export const properties: INodeProperties[] = [
 	{
 		displayName: "Header Parameters",
 		name: "headerParameters",
-		type: "json",
-		default: "{\"parameters\": []}",
+		type: "fixedCollection",
+		default: {
+			parameters: []
+		},
 		description: "Key-value pairs used when the matching `specify*` field is `keypair`",
-		hint: "For example {\"parameters\": [{\"name\": \"Authorization\", \"value\": \"Bearer <token>\"}]}",
+		typeOptions: {
+			multipleValues: true
+		},
+		placeholder: "Add Header",
+		options: [
+			{
+				name: "parameters",
+				displayName: "Header",
+				values: [
+					{
+						displayName: "Name",
+						name: "name",
+						type: "string",
+						default: ""
+					},
+					{
+						displayName: "Value",
+						name: "value",
+						type: "string",
+						default: ""
+					}
+				]
+			}
+		],
 		routing: {
 			send: {
 				type: "body",
@@ -270,19 +295,18 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
-		displayName: "Json Headers",
+		displayName: "JSON Headers",
 		name: "jsonHeaders",
-		type: "string",
-		default: "",
+		type: "json",
+		default: "{}",
 		description: "Custom headers as a JSON string when `specifyHeaders` is `json`",
-		hint: "For example {\"Authorization\": \"Bearer <token>\"}",
+		hint: "For example {\"Authorization\": \"Bearer YOUR_TOKEN\"}",
 		routing: {
 			send: {
 				type: "body",
 				property: "jsonHeaders"
 			}
 		},
-		required: true,
 		displayOptions: {
 			show: {
 				sendHeaders: [
@@ -371,10 +395,35 @@ export const properties: INodeProperties[] = [
 	{
 		displayName: "Query Parameters",
 		name: "queryParameters",
-		type: "json",
-		default: "{\"parameters\": []}",
+		type: "fixedCollection",
+		default: {
+			parameters: []
+		},
 		description: "Key-value pairs used when the matching `specify*` field is `keypair`",
-		hint: "For example {\"parameters\": [{\"name\": \"token\", \"value\": \"<token>\"}]}",
+		typeOptions: {
+			multipleValues: true
+		},
+		placeholder: "Add Query Parameter",
+		options: [
+			{
+				name: "parameters",
+				displayName: "Query Parameter",
+				values: [
+					{
+						displayName: "Name",
+						name: "name",
+						type: "string",
+						default: ""
+					},
+					{
+						displayName: "Value",
+						name: "value",
+						type: "string",
+						default: ""
+					}
+				]
+			}
+		],
 		routing: {
 			send: {
 				type: "body",
@@ -403,19 +452,18 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
-		displayName: "Json Query",
+		displayName: "JSON Query",
 		name: "jsonQuery",
-		type: "string",
-		default: "",
+		type: "json",
+		default: "{}",
 		description: "Query parameters as a JSON string when `specifyQuery` is `json`",
-		hint: "For example {\"token\": \"<token>\"}",
+		hint: "For example {\"token\": \"YOUR_TOKEN\"}",
 		routing: {
 			send: {
 				type: "body",
 				property: "jsonQuery"
 			}
 		},
-		required: true,
 		displayOptions: {
 			show: {
 				sendQuery: [
@@ -1192,10 +1240,35 @@ export const properties: INodeProperties[] = [
 	{
 		displayName: "Header Parameters",
 		name: "headerParameters",
-		type: "json",
-		default: "{\"parameters\": []}",
+		type: "fixedCollection",
+		default: {
+			parameters: []
+		},
 		description: "Key-value pairs used when the matching `specify*` field is `keypair`",
-		hint: "For example {\"parameters\": [{\"name\": \"Authorization\", \"value\": \"Bearer <token>\"}]}",
+		typeOptions: {
+			multipleValues: true
+		},
+		placeholder: "Add Header",
+		options: [
+			{
+				name: "parameters",
+				displayName: "Header",
+				values: [
+					{
+						displayName: "Name",
+						name: "name",
+						type: "string",
+						default: ""
+					},
+					{
+						displayName: "Value",
+						name: "value",
+						type: "string",
+						default: ""
+					}
+				]
+			}
+		],
 		routing: {
 			send: {
 				type: "body",
@@ -1224,19 +1297,18 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
-		displayName: "Json Headers",
+		displayName: "JSON Headers",
 		name: "jsonHeaders",
-		type: "string",
-		default: "",
+		type: "json",
+		default: "{}",
 		description: "Custom headers as a JSON string when `specifyHeaders` is `json`",
-		hint: "For example {\"Authorization\": \"Bearer <token>\"}",
+		hint: "For example {\"Authorization\": \"Bearer YOUR_TOKEN\"}",
 		routing: {
 			send: {
 				type: "body",
 				property: "jsonHeaders"
 			}
 		},
-		required: true,
 		displayOptions: {
 			show: {
 				sendHeaders: [
@@ -1325,10 +1397,35 @@ export const properties: INodeProperties[] = [
 	{
 		displayName: "Query Parameters",
 		name: "queryParameters",
-		type: "json",
-		default: "{\"parameters\": []}",
+		type: "fixedCollection",
+		default: {
+			parameters: []
+		},
 		description: "Key-value pairs used when the matching `specify*` field is `keypair`",
-		hint: "For example {\"parameters\": [{\"name\": \"token\", \"value\": \"<token>\"}]}",
+		typeOptions: {
+			multipleValues: true
+		},
+		placeholder: "Add Query Parameter",
+		options: [
+			{
+				name: "parameters",
+				displayName: "Query Parameter",
+				values: [
+					{
+						displayName: "Name",
+						name: "name",
+						type: "string",
+						default: ""
+					},
+					{
+						displayName: "Value",
+						name: "value",
+						type: "string",
+						default: ""
+					}
+				]
+			}
+		],
 		routing: {
 			send: {
 				type: "body",
@@ -1357,19 +1454,18 @@ export const properties: INodeProperties[] = [
 		}
 	},
 	{
-		displayName: "Json Query",
+		displayName: "JSON Query",
 		name: "jsonQuery",
-		type: "string",
-		default: "",
+		type: "json",
+		default: "{}",
 		description: "Query parameters as a JSON string when `specifyQuery` is `json`",
-		hint: "For example {\"token\": \"<token>\"}",
+		hint: "For example {\"token\": \"YOUR_TOKEN\"}",
 		routing: {
 			send: {
 				type: "body",
 				property: "jsonQuery"
 			}
 		},
-		required: true,
 		displayOptions: {
 			show: {
 				sendQuery: [
