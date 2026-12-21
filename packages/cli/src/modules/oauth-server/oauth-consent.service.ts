@@ -302,6 +302,9 @@ export class OAuthConsentService {
 		resource?: ProtectedResource,
 	): void {
 		try {
+			if (outcome === 'denied' && resourceUrl === undefined) {
+				resource = this.protectedResourceRegistry.getDefaultResource();
+			}
 			this.eventService.emit('oauth-flow-step', {
 				step: 'consent',
 				outcome,

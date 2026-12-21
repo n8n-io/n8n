@@ -13,9 +13,14 @@ type Connection = Omit<
 	'attempt_id'
 >;
 
+const SCOPED_PACKAGE_NAME = /^@[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/;
+
 // Client labels come from the request. Do not send arbitrary objects, URLs or addresses.
-function clientLabel(value: unknown) {
-	if (typeof value !== 'string' || value.length > 128 || /[:/]/.test(value)) return undefined;
+function clientLabel(value: unknown, allowScopedName = false) {
+	if (typeof value !== 'string' || value.length > 128 || value.includes(':')) return undefined;
+	if (value.includes('/') && !(allowScopedName && SCOPED_PACKAGE_NAME.test(value))) {
+		return undefined;
+	}
 	return redactTelemetryText(value) === value ? value : undefined;
 }
 
@@ -44,7 +49,7 @@ export class McpConnectionTelemetry {
 			this.telemetry.track(TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER, {
 				...payload,
 				...(attemptId && { attempt_id: attemptId }),
-				client_name: clientLabel(payload.client_name),
+				client_name: clientLabel(payload.client_name, true),
 				client_version: clientLabel(payload.client_version),
 				protocol_version: clientLabel(payload.protocol_version),
 			});

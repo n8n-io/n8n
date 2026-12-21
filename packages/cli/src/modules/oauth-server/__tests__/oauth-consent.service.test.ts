@@ -26,6 +26,7 @@ const INSTANCE_SCOPES = ['workflow:read', 'workflow:write', 'execution:read'];
 // plain object: vitest-mock-extended wraps array overrides in proxies,
 // which breaks equality assertions on `scopes`
 const instanceResource = {
+	surface: 'instance-mcp',
 	scopes: INSTANCE_SCOPES,
 	authorize: async () => true,
 } as unknown as ProtectedResource;
@@ -569,7 +570,7 @@ describe('OAuthConsentService', () => {
 			},
 		);
 
-		it('should handle user denial', async () => {
+		it('records user denial for the default resource when the session names none', async () => {
 			const sessionToken = 'valid-session-token';
 			const userId = 'user-123';
 			const sessionPayload = {
@@ -593,6 +594,11 @@ describe('OAuthConsentService', () => {
 			);
 			expect(result.redirectUrl).toContain('state=state-xyz');
 			expect(new URL(result.redirectUrl).searchParams.get('iss')).toBe(issuer);
+			expect(eventService.emit).toHaveBeenCalledExactlyOnceWith('oauth-flow-step', {
+				step: 'consent',
+				outcome: 'denied',
+				surface: 'instance-mcp',
+			});
 			expect(logger.info).toHaveBeenCalledWith('Consent denied', {
 				clientId: 'client-123',
 				userId: 'user-123',

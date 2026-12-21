@@ -68,6 +68,27 @@ describe('McpConnectionTelemetry', () => {
 		]);
 	});
 
+	it.each([
+		['@n8n/agents', '@n8n/agents'],
+		['@scope/client/extra', undefined],
+		['https://example.com/client', undefined],
+		['@scope/192.0.2.1', undefined],
+		['@scope/' + 'a'.repeat(122), undefined],
+	])('filters the client name %s without relaxing version checks', (name, expected) => {
+		service.trackConnection({
+			request_category: 'initialize',
+			mcp_connection_status: 'success',
+			auth_type: 'oauth',
+			client_name: name,
+			client_version: '@n8n/agents',
+		});
+
+		expect(telemetry.track).toHaveBeenCalledExactlyOnceWith(
+			TELEMETRY_EVENT.MCP.USER_CONNECTED_TO_MCP_SERVER,
+			expect.objectContaining({ client_name: expected, client_version: undefined }),
+		);
+	});
+
 	it('links only the first successful handshake for each issued token', () => {
 		events.emit('oauth-flow-step', { ...issued, tokenId: 'client-a' });
 		events.emit('oauth-flow-step', { ...issued, tokenId: 'client-b' });

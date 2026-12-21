@@ -646,19 +646,15 @@ export class OAuthServerService implements OAuthServerProvider {
 				throw new InvalidGrantError('Invalid authorization code');
 			}
 
-			if (authRecord.resource) {
-				resolvedResourceUrl = authRecord.resource;
-			}
-
-			const tokenResource = await this.resolveAndValidateResourceIndicator(resourceStr);
-
 			// RFC 8707 §2.2: the authorization request's resource applies to the whole grant, so
 			// the token request may only name the resource the user approved. A code carrying no
 			// resource was approved against the registry's default resource — that is what the
 			// consent screen showed — so the token request may only name that one.
 			const approvedResource =
 				authRecord.resource ?? this.resourceRegistry.getDefaultResource()?.getResourceUrl();
+			resolvedResourceUrl = approvedResource;
 
+			const tokenResource = await this.resolveAndValidateResourceIndicator(resourceStr);
 			if (
 				tokenResource &&
 				!(

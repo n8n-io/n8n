@@ -1547,7 +1547,7 @@ describe('OAuthServerService', () => {
 					authorize: async () => true,
 				});
 				registry.register({
-					surface: 'instance-mcp',
+					surface: 'mcp-servers',
 					id: 'other-resource',
 					getResourceUrl: () => otherResourceUrl,
 					getAudiences: () => [otherResourceUrl],
@@ -1617,6 +1617,12 @@ describe('OAuthServerService', () => {
 						new URL(otherResourceUrl),
 					),
 				).rejects.toThrow(InvalidTargetError);
+
+				expect(eventService.emit).toHaveBeenCalledExactlyOnceWith('oauth-flow-step', {
+					step: 'token',
+					outcome: 'invalid_target',
+					resourceUrl: TEST_RESOURCE_URL,
+				});
 			});
 
 			it('should accept the default resource at token time when the code carries none', async () => {
