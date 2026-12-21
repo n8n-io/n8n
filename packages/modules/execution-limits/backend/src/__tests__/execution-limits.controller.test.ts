@@ -5,6 +5,7 @@ import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import { mock } from 'vitest-mock-extended';
 
+import type { ExecutionLimitAssignmentService } from '../execution-limit-assignment.service';
 import { ExecutionLimitsController } from '../execution-limits.controller';
 import type { ExecutionLimitsService } from '../execution-limits.service';
 
@@ -17,14 +18,17 @@ describe('ExecutionLimitsController route metadata', () => {
 		route,
 	}));
 
-	it('mounts at /execution-limits with the instance limit, instance usage and project usage routes', () => {
+	it('mounts the limit, usage and scope policy routes at /execution-limits', () => {
 		expect(metadata.basePath).toBe('/execution-limits');
 		expect(routeCases.map(({ handlerName }) => handlerName).sort()).toEqual([
+			'deleteScopePolicy',
 			'getInstanceLimit',
 			'getInstanceUsage',
 			'getProjectUsage',
+			'getScopePolicy',
 			'listProjectUsage',
 			'putInstanceLimit',
+			'putScopePolicy',
 		]);
 	});
 
@@ -46,10 +50,10 @@ describe('ExecutionLimitsController route metadata', () => {
 
 	it.each(routeCases.filter(({ handlerName }) => handlerName !== 'getProjectUsage'))(
 		'$handlerName is gated by a global-only executionLimit:* RBAC scope',
-		({ handlerName, route }) => {
+		({ route }) => {
 			expect(route.accessScope?.globalOnly).toBe(true);
 			expect(route.accessScope?.scope).toBe(
-				handlerName === 'putInstanceLimit' ? 'executionLimit:update' : 'executionLimit:read',
+				route.method === 'get' ? 'executionLimit:read' : 'executionLimit:update',
 			);
 		},
 	);
@@ -63,7 +67,10 @@ describe('ExecutionLimitsController route metadata', () => {
 
 describe('ExecutionLimitsController handlers', () => {
 	const service = mock<ExecutionLimitsService>();
-	const controller = new ExecutionLimitsController(service);
+	const controller = new ExecutionLimitsController(
+		service,
+		mock<ExecutionLimitAssignmentService>(),
+	);
 
 	beforeEach(() => {
 		vi.clearAllMocks();

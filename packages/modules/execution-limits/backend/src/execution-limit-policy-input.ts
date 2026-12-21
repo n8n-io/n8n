@@ -1,10 +1,27 @@
-import { executionLimitMaxExecutionsSchema, executionLimitPeriodUnitSchema } from '@n8n/api-types';
+import {
+	executionLimitMaxExecutionsSchema,
+	executionLimitPeriodUnitSchema,
+	executionLimitPolicyScopeParamSchema,
+} from '@n8n/api-types';
 import { BadRequestError } from '@n8n/errors';
 
 import { isAboveInstanceLimit } from './execution-limit-rules';
-import type { ExecutionLimits, SharedPolicyInput } from './execution-limits.types';
+import type {
+	AssignablePolicyScope,
+	ExecutionLimits,
+	SharedPolicyInput,
+} from './execution-limits.types';
 
 const POLICY_NAME_MAX_LENGTH = 128;
+
+// Internal routes do not apply the schema of a path parameter.
+export function toValidPolicyScope(scope: string): AssignablePolicyScope {
+	const result = executionLimitPolicyScopeParamSchema.safeParse(scope);
+	if (!result.success) {
+		throw new BadRequestError(`request/params/scope ${result.error.issues[0].message}`);
+	}
+	return result.data;
+}
 
 export function toValidLimits({ periodUnit, maxExecutions }: ExecutionLimits): ExecutionLimits {
 	if (!executionLimitPeriodUnitSchema.safeParse(periodUnit).success) {
