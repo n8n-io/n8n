@@ -125,6 +125,8 @@ export default defineConfig({
 			}),
 		],
 		resolve: {
+			// The design system tsconfig maps Element Plus to declaration files, not runtime modules.
+			tsconfigPaths: false,
 			/**
 			 * Resolve `@n8n/design-system` to its source, so docs show uncommitted changes and
 			 * reload when the design system changes. Demos keep the public import paths.

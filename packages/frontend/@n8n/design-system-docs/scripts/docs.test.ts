@@ -1,10 +1,26 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { useDocsFixture } from '../src/lib/__tests__/docs-fixture.ts';
 
-const script = fileURLToPath(new URL('./docs.ts', import.meta.url));
+// The CLI reads pages from its own package. Run a copy with fixture pages and the real generators.
+useDocsFixture({
+	'package.json': '{"type":"module"}',
+	'scripts/docs.ts': readFileSync(new URL('./docs.ts', import.meta.url), 'utf8'),
+	'src/pages/components/button.mdx':
+		'---\ntitle: Button\n---\n\nUse a button to start an action.\n',
+	'src/pages/patterns/forms.mdx': '---\ntitle: Forms\n---\n\nUse a form to collect input.\n',
+});
+
+beforeEach(() => {
+	const lib = fileURLToPath(new URL('../src/lib', import.meta.url));
+	symlinkSync(lib, join(process.cwd(), 'src/lib'), 'junction');
+});
 
 function run(...args: string[]) {
+	const script = join(process.cwd(), 'scripts/docs.ts');
 	return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
 }
 

@@ -6,7 +6,13 @@ import '../styles/docs.css';
 
 interface Props {
 	title?: string;
-	frontmatter?: { title: string; description?: string; source?: string; disableToC?: boolean; hide?: boolean };
+	frontmatter?: {
+		title: string;
+		description?: string;
+		source?: string;
+		disableToC?: boolean;
+		hide?: boolean;
+	};
 	headings?: Array<{ depth: number; slug: string; text: string }>;
 }
 
