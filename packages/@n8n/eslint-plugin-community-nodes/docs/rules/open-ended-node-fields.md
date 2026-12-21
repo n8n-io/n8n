@@ -8,7 +8,7 @@
 
 This rule warns about optional top-level JSON properties in node descriptions. A JSON configuration field can hide parameters from the editor. Typed parameters make configuration easier to find, validate, and change.
 
-Place optional parameters under Additional Options or Additional Fields. The rule does not report required JSON properties or typed collection options.
+Place optional parameters under Additional Options or Additional Fields. The rule does not report required JSON properties or typed collection options. It also checks arrays typed as `INodeProperties[]` in any file, so properties that a node imports from other files are checked too.
 
 ## Examples
 

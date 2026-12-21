@@ -1,6 +1,8 @@
+import { RuleTester } from '@typescript-eslint/rule-tester';
 import { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
+import { OpenEndedNodeFieldsRule } from './open-ended-node-fields.js';
 import { configs } from '../plugin.js';
 
 const linter = new Linter();
@@ -120,3 +122,31 @@ describe.each(['recommended', 'recommendedWithoutN8nCloudSupport'] as const)(
 		});
 	},
 );
+
+new RuleTester().run('open-ended-node-fields: helper files', OpenEndedNodeFieldsRule, {
+	valid: [
+		{
+			name: 'array that is not typed as node properties',
+			filename: '/tmp/resources/create.ts',
+			code: `
+				export const fields = [
+					{ displayName: 'Configuration', name: 'configuration', type: 'json', default: '{}' },
+				];
+			`,
+		},
+	],
+	invalid: [
+		{
+			name: 'optional JSON field in node properties of a helper file',
+			filename: '/tmp/resources/create.ts',
+			code: `
+				import type { INodeProperties } from 'n8n-workflow';
+
+				export const fields: INodeProperties[] = [
+					{ displayName: 'Configuration', name: 'configuration', type: 'json', default: '{}' },
+				];
+			`,
+			errors: [{ messageId: 'optionalJson' }],
+		},
+	],
+});

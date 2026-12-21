@@ -4,8 +4,8 @@ import { AST_NODE_TYPES } from '@typescript-eslint/utils';
 import {
 	isNodeTypeClass,
 	findNodeDescriptionObject,
+	findNodePropertiesArray,
 	getStringLiteralValue,
-	isFileType,
 	createRule,
 } from '../utils/index.js';
 
@@ -32,10 +32,6 @@ export const NoEmojiInOptionsRule = createRule({
 	},
 	defaultOptions: [],
 	create(context) {
-		if (!isFileType(context.filename, '.node.ts')) {
-			return {};
-		}
-
 		const checkLabelValue = (key: string, valueNode: TSESTree.Node): void => {
 			const value = getStringLiteralValue(valueNode);
 			if (value === null) {
@@ -99,6 +95,10 @@ export const NoEmojiInOptionsRule = createRule({
 				}
 
 				traverse(description);
+			},
+			VariableDeclarator(node) {
+				const properties = findNodePropertiesArray(node);
+				if (properties) traverse(properties);
 			},
 		};
 	},
