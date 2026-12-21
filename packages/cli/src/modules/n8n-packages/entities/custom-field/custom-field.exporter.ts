@@ -32,7 +32,8 @@ export class CustomFieldExporter {
 
 	/**
 	 * The values of each resource by key. A key without a value gets `[]`, so that an import
-	 * clears it. `user` keys are in the result only when `includeUserValues` is true.
+	 * clears it. Each key gets a usage, so that the import can compare the definition types
+	 * before it clears a value. `user` keys are in the result only when `includeUserValues` is true.
 	 */
 	async collect(
 		kind: CustomFieldResourceKind,
@@ -53,20 +54,22 @@ export class CustomFieldExporter {
 		if (exported.length === 0) return result;
 
 		for (const id of resourceIds) {
+			const current = valuesById?.get(id) ?? {};
 			const values: PackageCustomFieldValues = {};
 			for (const { key, type } of exported) {
-				values[key] = toPackageValues(valuesById?.get(id)?.[key]);
-				if (values[key].length > 0) {
-					const labels = type === 'user' ? [] : values[key];
-					result.usages.push({ key, labels, consumer: { kind, id } });
-				}
+				const resourceValues = toPackageValues(
+					Object.hasOwn(current, key) ? current[key] : undefined,
+				);
+				values[key] = resourceValues;
+				const labels = type === 'user' ? [] : resourceValues;
+				result.usages.push({ key, labels, consumer: { kind, id } });
 			}
 			result.values.set(id, values);
 		}
 		return result;
 	}
 
-	/** One requirement for each key that a packaged resource uses. */
+	/** One requirement for each key that a packaged resource has, also when its value is empty. */
 	async export(usages: CustomFieldUsage[]): Promise<PackageCustomFieldRequirement[]> {
 		const service = usages.length > 0 ? await this.proxy.definitionsService() : null;
 		if (!service) return [];

@@ -1,6 +1,9 @@
 import {
-	CUSTOM_FIELD_RESOURCE_TYPES,
-	CUSTOM_FIELD_TYPES,
+	customFieldAppliesToSchema,
+	customFieldKeySchema,
+	customFieldLabelSchema,
+	customFieldOptionLabelSchema,
+	customFieldTypeSchema,
 	packageRequirementConsumerSchema,
 } from '@n8n/api-types';
 import { z } from 'zod';
@@ -57,13 +60,14 @@ export const packageTagRequirementSchema = z.object({
 });
 
 // Identity is the definition `key`. Options carry only the labels that packaged values use.
+// The fields use the definition DTO schemas, so that an import can create each definition.
 export const packageCustomFieldRequirementSchema = z.object({
-	key: z.string().min(1),
-	label: z.string().min(1),
-	type: z.enum(CUSTOM_FIELD_TYPES),
+	key: customFieldKeySchema,
+	label: customFieldLabelSchema,
+	type: customFieldTypeSchema,
 	required: z.boolean(),
-	appliesTo: z.array(z.enum(CUSTOM_FIELD_RESOURCE_TYPES)).min(1),
-	options: z.array(z.string().min(1)),
+	appliesTo: customFieldAppliesToSchema,
+	options: z.array(customFieldOptionLabelSchema),
 	...requirementUsage,
 });
 

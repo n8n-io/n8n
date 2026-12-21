@@ -429,7 +429,8 @@ export class ImportOrchestrator {
 		mode: ImportPlanMode = 'enforce',
 	): Promise<ImportPlan[]> {
 		const plans: ImportPlan[] = [];
-		for (const input of inputs) plans.push(await this.planScope(input, mode));
+		const customFieldKeys = new Set<string>();
+		for (const input of inputs) plans.push(await this.planScope(input, mode, customFieldKeys));
 		this.reconcileCredentialStubs(plans);
 		if (!plans.some((plan) => plan.agentPlan)) return plans;
 		this.reconcileSkillWrites(plans);
@@ -486,6 +487,7 @@ export class ImportOrchestrator {
 	private async planScope(
 		input: ImportOrchestrationInput,
 		mode: ImportPlanMode,
+		customFieldKeys: Set<string>,
 	): Promise<ImportPlan> {
 		let agentPlan: AgentImportPlan | undefined;
 		if (input.agents?.length) {
@@ -553,6 +555,7 @@ export class ImportOrchestrator {
 						customFields,
 					})),
 			],
+			customFieldKeys,
 		);
 		const folderContext = {
 			...context,

@@ -47,11 +47,16 @@ export function toCustomFieldSummary(
 export class CustomFieldImporter {
 	constructor(private readonly proxy: CustomFieldValuesProxyService) {}
 
-	/** Plans the values of the resources that the import writes. Give only non-skipped resources. */
+	/**
+	 * Plans the values of the resources that the import writes. Give only non-skipped resources.
+	 * `reservedKeys` holds the keys to create. Share it between the plans of one package, so that
+	 * all plans together stay within the definition limit.
+	 */
 	async plan(
 		context: Pick<ImportContext, 'user' | 'ctx'> & { apiKeyScopes?: string[] },
 		requirements: PackageCustomFieldRequirement[] | undefined,
 		sources: CustomFieldValueSource[],
+		reservedKeys = new Set<string>(),
 	): Promise<CustomFieldImportPlan> {
 		const service = await this.proxy.definitionsService();
 		if (!service) return emptyCustomFieldPlan();
@@ -79,9 +84,9 @@ export class CustomFieldImporter {
 
 		for (const { kind, sourceId, customFields = {} } of withValues) {
 			for (const [key, values] of Object.entries(customFields)) {
-				const drop = (reason: CustomFieldDropReason, dropped = values) => {
-					if (dropped.length > 0)
-						plan.dropped.push({ kind, sourceId, key, values: dropped, reason });
+				const drop = (reason: CustomFieldDropReason, listEmpty = false) => {
+					if (values.length > 0 || listEmpty)
+						plan.dropped.push({ kind, sourceId, key, values, reason });
 				};
 				const target = definitions.get(key);
 				const requirement = requirementByKey.get(key);
@@ -91,8 +96,9 @@ export class CustomFieldImporter {
 					drop('missing-definition');
 					continue;
 				}
-				if (requirement && requirement.type !== definition.type) {
-					drop('type-mismatch');
+				// A clear has no values to check, so it needs a source type that is equal to the target type.
+				if (requirement ? requirement.type !== definition.type : values.length === 0) {
+					drop('type-mismatch', true);
 					continue;
 				}
 				if (!definition.appliesTo.includes(kind)) {
@@ -104,9 +110,15 @@ export class CustomFieldImporter {
 					continue;
 				}
 				if (!target && requirement && !plan.creations.includes(requirement)) {
-					if (definitions.size + plan.creations.length >= MAX_CUSTOM_FIELD_DEFINITIONS) {
+					if (
+						!reservedKeys.has(key) &&
+						definitions.size + reservedKeys.size >= MAX_CUSTOM_FIELD_DEFINITIONS
+					) {
 						overLimit.add(key);
-					} else plan.creations.push(requirement);
+					} else {
+						reservedKeys.add(key);
+						plan.creations.push(requirement);
+					}
 				}
 				if (overLimit.has(key)) {
 					drop('definition-limit');
@@ -153,7 +165,7 @@ export class CustomFieldImporter {
 		}
 		for (const [key, labels] of plan.options) {
 			const definition = definitions.get(key);
-			if (definition) await service.findOrCreateOptions(definition.id, labels, ctx);
+			if (definition) await service.findOrCreateOptions(Number(definition.id), labels, ctx);
 		}
 	}
 
