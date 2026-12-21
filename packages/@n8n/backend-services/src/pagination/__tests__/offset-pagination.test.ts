@@ -1,6 +1,6 @@
 import { BadRequestError } from '@n8n/errors';
 
-import { encodeNextCursor, resolveOffsetPagination } from '../pagination.service';
+import { encodeNextCursor, resolveOffsetPagination } from '../offset-pagination';
 
 function encodeCursor(payload: object): string {
 	return Buffer.from(JSON.stringify(payload)).toString('base64');

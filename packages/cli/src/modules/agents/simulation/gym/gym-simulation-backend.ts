@@ -44,6 +44,13 @@ const HTTP_SCHEMES = new Set(['http:', 'https:']);
 /** A Gym call that does not settle in this time is reported as unavailable. */
 export const GYM_CALL_TIMEOUT_MS = 30_000;
 
+/**
+ * A call that the LLM mock answers in place of the Gym, and that does not settle in this time, is
+ * reported as unavailable. It is the time limit of the first model call of the LLM mock, so its
+ * retries cannot hold the tool call. The LLM mock world continues to open for a later call.
+ */
+export const LLM_MOCK_CALL_TIMEOUT_MS = 120_000;
+
 /** The test chat world that a fallback reply belongs to. */
 interface FallbackScope {
 	input: OpenWorldInput;
@@ -613,23 +620,58 @@ export class GymSimulationBackend implements SimulationBackend {
 		const fallback = this.fallback();
 		const { scope } = world;
 		if (!fallback) return unserved;
-		let mock: SimulationWorld;
-		try {
-			// No deadline here, as for a test chat on the LLM mock: each model call of the LLM mock has
-			// its own time limit. A stopped run ends this wait at once.
-			mock = await untilSettled(this.fallbackWorldOf(world, scope, fallback), call.signal);
-		} catch (error) {
-			if (call.signal?.aborted) throw stoppedError();
-			this.logger.warn('The LLM mock did not open a world for a test chat', {
+		// One deadline for the whole fallback, so an LLM mock that does not answer cannot hold the
+		// tool call. A stopped run ends the wait at once.
+		const deadline = new AbortController();
+		const timer = setTimeout(() => deadline.abort(), LLM_MOCK_CALL_TIMEOUT_MS);
+		const timedOut = () => {
+			this.logger.warn('The LLM mock did not answer a test chat call in time', {
 				agentId: scope.input.agent.agentId,
-				error: error instanceof Error ? error.message : String(error),
+				testChatId: scope.input.testChatId,
+				reason,
+				timeoutMs: LLM_MOCK_CALL_TIMEOUT_MS,
 			});
-			return { outcome: 'unavailable', detail: 'The LLM mock could not start.' };
+			return LLM_MOCK_TIMED_OUT;
+		};
+		try {
+			let mock: SimulationWorld;
+			try {
+				mock = await untilSettled(
+					this.fallbackWorldOf(world, scope, fallback),
+					call.signal,
+					deadline.signal,
+				);
+			} catch (error) {
+				if (call.signal?.aborted) throw stoppedError();
+				if (deadline.signal.aborted) return timedOut();
+				this.logger.warn('The LLM mock did not open a world for a test chat', {
+					agentId: scope.input.agent.agentId,
+					error: error instanceof Error ? error.message : String(error),
+				});
+				return { outcome: 'unavailable', detail: 'The LLM mock could not start.' };
+			}
+			if (!this.isOpen(world.tenant)) return WORLD_CLOSED;
+			// The LLM mock gets the deadline too, so it can stop a model call that nobody waits for.
+			const mockSignal = call.signal
+				? AbortSignal.any([call.signal, deadline.signal])
+				: deadline.signal;
+			let reply: SimulatedReply;
+			try {
+				reply = await untilSettled(
+					mock.handleRequest(request, { ...call, signal: mockSignal }),
+					call.signal,
+					deadline.signal,
+				);
+			} catch (error) {
+				if (call.signal?.aborted) throw stoppedError();
+				if (deadline.signal.aborted) return timedOut();
+				throw error;
+			}
+			if (!this.isOpen(world.tenant)) return WORLD_CLOSED;
+			return this.asFallback(reply, scope, request, call, reason, vendor);
+		} finally {
+			clearTimeout(timer);
 		}
-		if (!this.isOpen(world.tenant)) return WORLD_CLOSED;
-		const reply = await mock.handleRequest(request, call);
-		if (!this.isOpen(world.tenant)) return WORLD_CLOSED;
-		return this.asFallback(reply, scope, request, call, reason, vendor);
 	}
 
 	/**
@@ -776,6 +818,11 @@ const WORLD_CLOSED: SimulatedReply = {
 const TIMED_OUT: SimulatedReply = {
 	outcome: 'unavailable',
 	detail: `The test world did not answer within ${GYM_CALL_TIMEOUT_MS / 1000} seconds.`,
+};
+
+const LLM_MOCK_TIMED_OUT: SimulatedReply = {
+	outcome: 'unavailable',
+	detail: `The LLM mock did not answer within ${LLM_MOCK_CALL_TIMEOUT_MS / 1000} seconds.`,
 };
 
 const KIND_GAPS: Partial<Record<SimulatedTool['kind'], string>> = {

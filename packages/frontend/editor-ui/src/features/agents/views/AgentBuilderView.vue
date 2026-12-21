@@ -3928,7 +3928,11 @@ useKeybindings({
 							@select-prompt="sendPrompt"
 						/>
 					</template>
-					<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
+					<template
+						v-if="isSafeTestingEnabled"
+						#after-reply="{ groupId, toolCalls, complete, streaming }"
+					>
+						<!-- A Run while a reply streams can make that reply lose its simulated world. -->
 						<AgentHeldActionsTray
 							:agent-id="agentId"
 							:reply-id="groupId"
@@ -3936,7 +3940,7 @@ useKeybindings({
 							:committed="heldActionsState.committedByReply.value[groupId]"
 							:busy="heldActionsState.committingReplyId.value === groupId"
 							:complete="complete"
-							:run-disabled="!complete || !effectiveSessionId"
+							:run-disabled="!complete || streaming || !effectiveSessionId"
 							@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
 						/>
 					</template>
@@ -4110,7 +4114,11 @@ useKeybindings({
 							<template v-if="isSafeTestingEnabled" #header-actions>
 								<AgentTestChatSentStatus :sent-count="heldActionsState.sentCount.value" />
 							</template>
-							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
+							<template
+								v-if="isSafeTestingEnabled"
+								#after-reply="{ groupId, toolCalls, complete, streaming }"
+							>
+								<!-- A Run while a reply streams can make that reply lose its simulated world. -->
 								<AgentHeldActionsTray
 									:agent-id="agentId"
 									:reply-id="groupId"
@@ -4118,7 +4126,7 @@ useKeybindings({
 									:committed="heldActionsState.committedByReply.value[groupId]"
 									:busy="heldActionsState.committingReplyId.value === groupId"
 									:complete="complete"
-									:run-disabled="!complete || !effectiveSessionId"
+									:run-disabled="!complete || streaming || !effectiveSessionId"
 									@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
 								/>
 							</template>
