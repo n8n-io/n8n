@@ -385,19 +385,24 @@ export class WorkflowRepository extends BaseRepository<WorkflowEntity> {
 	 * `total` counts every workflow by the engine in its settings. `active` counts
 	 * active workflows by the engine stored on the active version, which is the
 	 * engine that production runs use. A missing engine counts as `v1`.
+	 * With `excludeArchived`, archived workflows are not counted.
 	 */
-	async getCountByEngine(): Promise<WorkflowCountByEngine> {
+	async getCountByEngine({
+		excludeArchived = false,
+	}: { excludeArchived?: boolean } = {}): Promise<WorkflowCountByEngine> {
 		// `SUM` is NULL on an empty table.
 		const v2Count = (field: string) =>
 			`COALESCE(SUM(CASE WHEN ${this.settingsTextValue(field, 'engineType')} = 'v2' THEN 1 ELSE 0 END), 0)`;
 
-		const row = await this.createQueryBuilder('workflow')
+		const query = this.createQueryBuilder('workflow')
 			.leftJoin('workflow.activeVersion', 'activeVersion')
 			.select('COUNT(*)', 'total')
 			.addSelect(v2Count('workflow.settings'), 'totalV2')
 			.addSelect('COUNT(activeVersion.versionId)', 'active')
-			.addSelect(v2Count('activeVersion.settings'), 'activeV2')
-			.getRawOne<WorkflowCountRow>();
+			.addSelect(v2Count('activeVersion.settings'), 'activeV2');
+		if (excludeArchived) query.where('workflow.isArchived = :archived', { archived: false });
+
+		const row = await query.getRawOne<WorkflowCountRow>();
 		if (!row) throw new UnexpectedError('Workflow count query returned no row');
 
 		const total = Number(row.total);

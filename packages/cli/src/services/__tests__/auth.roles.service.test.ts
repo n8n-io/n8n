@@ -10,6 +10,8 @@ import {
 	PROJECT_OWNER_ROLE_SLUG,
 	PROJECT_ADMIN_ROLE_SLUG,
 	PROJECT_EDITOR_ROLE_SLUG,
+	PROJECT_VIEWER_ROLE_SLUG,
+	PROJECT_CHAT_USER_ROLE_SLUG,
 	PERSONAL_SPACE_PUBLISHING_SETTING,
 	PERSONAL_SPACE_SHARING_SETTING,
 	PROMOTION_PROJECT_ACCESS_SETTING_KEYS,
@@ -953,40 +955,94 @@ describe('AuthRolesService', () => {
 			});
 
 			describe('promotion project access', () => {
-				test('should give admin and editor roles exactly the promotion scopes of the stored settings', async () => {
+				const DEFAULT_PROMOTION_SCOPES = [
+					'promotions:apply',
+					'promotions:promote',
+					'promotions:readReviews',
+				];
+
+				const promotionScopesOf = (role: Role | undefined) =>
+					role?.scopes
+						.map((s: Scope) => s.slug)
+						.filter((scope) => scope.startsWith('promotions:'))
+						.sort();
+
+				const createdRole = (slug: string) =>
+					roleRepository.create.mock.calls.find((c) => (c[0] as Role).slug === slug)?.[0] as
+						| Role
+						| undefined;
+
+				test('should give only admin and editor roles promote, apply and readReviews without any setting', async () => {
+					setupDefaultMocks(createAllScopes());
+
+					await authRolesService.init();
+
+					for (const [slug, expected] of [
+						[PROJECT_ADMIN_ROLE_SLUG, DEFAULT_PROMOTION_SCOPES],
+						[PROJECT_EDITOR_ROLE_SLUG, DEFAULT_PROMOTION_SCOPES],
+						[PROJECT_VIEWER_ROLE_SLUG, []],
+						[PROJECT_OWNER_ROLE_SLUG, []],
+						[PROJECT_CHAT_USER_ROLE_SLUG, []],
+					] as const) {
+						expect({ slug, scopes: promotionScopesOf(createdRole(slug)) }).toEqual({
+							slug,
+							scopes: expected,
+						});
+					}
+				});
+
+				test('should add the default promotion scopes to existing admin and editor roles', async () => {
 					const allScopes = createAllScopes();
 					setupDefaultMocks(allScopes);
+					// The stored roles hold their old scopes: the definition without the promotion scopes.
+					const existingRoles = [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG].map((slug) => {
+						const definition = ALL_ROLES.project.find((r) => r.slug === slug)!;
+						return createRole(slug, {
+							displayName: definition.displayName,
+							description: definition.description ?? null,
+							roleType: 'project',
+							scopes: allScopes.filter(
+								(s) => definition.scopes.includes(s.slug) && !s.slug.startsWith('promotions:'),
+							),
+						});
+					});
+					roleRepository.find.mockResolvedValue(existingRoles);
+
+					await authRolesService.init();
+
+					const savedRoles = roleRepository.save.mock.calls.flatMap((call) => call[0] as Role[]);
+					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG]) {
+						const saved = savedRoles.find((r) => r?.slug === slug);
+						expect({ slug, scopes: promotionScopesOf(saved) }).toEqual({
+							slug,
+							scopes: DEFAULT_PROMOTION_SCOPES,
+						});
+					}
+				});
+
+				test('should add approveReviews to the roles that the approve setting names', async () => {
+					setupDefaultMocks(createAllScopes());
 					mockEntityManager.findBy.mockResolvedValue([
 						{
-							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanPromote,
-							value: 'projectAdmins',
-							loadOnStartup: true,
-						},
-						{
 							key: PROMOTION_PROJECT_ACCESS_SETTING_KEYS.whoCanApprove,
-							value: 'projectAdminsAndEditors',
+							value: 'projectAdmins',
 							loadOnStartup: true,
 						},
 					]);
 
 					await authRolesService.init();
 
-					// No apply row is stored, so nobody below instance admin gets `promotions:apply`.
-					const expected = {
-						[PROJECT_ADMIN_ROLE_SLUG]: [
-							'promotions:approveReviews',
-							'promotions:promote',
-							'promotions:readReviews',
+					for (const [slug, expected] of [
+						[
+							PROJECT_ADMIN_ROLE_SLUG,
+							[...DEFAULT_PROMOTION_SCOPES, 'promotions:approveReviews'].sort(),
 						],
-						[PROJECT_EDITOR_ROLE_SLUG]: ['promotions:approveReviews', 'promotions:readReviews'],
-					};
-					for (const slug of [PROJECT_ADMIN_ROLE_SLUG, PROJECT_EDITOR_ROLE_SLUG] as const) {
-						const call = roleRepository.create.mock.calls.find((c) => (c[0] as Role).slug === slug);
-						const promotionScopes = (call?.[0] as Role).scopes
-							.map((s: Scope) => s.slug)
-							.filter((scope) => scope.startsWith('promotions:'))
-							.sort();
-						expect(promotionScopes).toEqual(expected[slug]);
+						[PROJECT_EDITOR_ROLE_SLUG, DEFAULT_PROMOTION_SCOPES],
+					] as const) {
+						expect({ slug, scopes: promotionScopesOf(createdRole(slug)) }).toEqual({
+							slug,
+							scopes: expected,
+						});
 					}
 				});
 			});

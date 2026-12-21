@@ -378,6 +378,7 @@ export class AgentsModule implements ModuleInterface {
 			'./entities/agent-workflow-dependency.entity.js'
 		);
 		const { AgentTask } = await import('./entities/agent-task.entity.js');
+		const { AgentWakeupTimer } = await import('./entities/agent-wakeup-timer.entity.js');
 		const { AgentTaskRunLock } = await import('./entities/agent-task-run-lock.entity.js');
 		const { AgentBudgetSpend } = await import('./entities/agent-budget-spend.entity.js');
 		const { AgentBudgetAppliedCall } = await import(
@@ -430,6 +431,7 @@ export class AgentsModule implements ModuleInterface {
 			AgentCredentialDependency,
 			AgentWorkflowDependency,
 			AgentTask,
+			AgentWakeupTimer,
 			AgentTaskRunLock,
 			AgentBudgetSpend,
 			AgentBudgetAppliedCall,

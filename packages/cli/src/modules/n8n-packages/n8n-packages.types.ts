@@ -479,7 +479,7 @@ export type PromotionLayoutProperties = {
 	excludedProjectIds?: ReadonlySet<string>;
 	/**
 	 * The scope that an import into an existing project needs. Omitted means `project:update`.
-	 * A project Apply uses `promotions:apply`, so that the "Who can apply" setting decides.
+	 * A project Apply uses `promotions:apply`, so that the project role decides.
 	 */
 	projectWriteScope?: 'project:update' | 'promotions:apply';
 };

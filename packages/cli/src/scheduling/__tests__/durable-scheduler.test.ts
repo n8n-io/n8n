@@ -16,6 +16,7 @@ import type { PollTriggerTaskHandler } from '../poll-trigger-node/poll-trigger-t
 import { SCHEDULE_TRIGGER_TASK_TYPE } from '../schedule-trigger-node/schedule-trigger-task';
 import type { ScheduleTriggerTaskHandler } from '../schedule-trigger-node/schedule-trigger-task-handler';
 import type { AgentScheduledJobOwner } from '../agent-scheduled-job-owner';
+import type { AgentSessionScheduledJobOwner } from '../agent-session-scheduled-job-owner';
 import { SystemTaskScheduledJobOwner } from '../system-tasks/system-task-scheduled-job-owner';
 import type { WorkflowScheduledJobOwner } from '../workflow-scheduled-job-owner';
 
@@ -55,6 +56,7 @@ describe('DurableScheduler', () => {
 		const workflowOwner = mock<WorkflowScheduledJobOwner>();
 		const agentOwner = mock<AgentScheduledJobOwner>();
 		const systemTaskOwner = new SystemTaskScheduledJobOwner(mock<ScheduledJobRepository>());
+		const agentSessionOwner = mock<AgentSessionScheduledJobOwner>();
 		const eventService = mock<EventService>();
 		const scheduler = new DurableScheduler(
 			logger,
@@ -90,6 +92,7 @@ describe('DurableScheduler', () => {
 			workflowOwner,
 			agentOwner,
 			systemTaskOwner,
+			agentSessionOwner,
 			eventService,
 		);
 		return {

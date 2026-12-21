@@ -35,6 +35,7 @@ import {
 import AgentSessionTimelineHeader from '@/features/agents/components/AgentSessionTimelineHeader.vue';
 import { useBackOrFallback } from '@/features/agents/composables/useBackOrFallback';
 import AgentSessionTimelinePanel from '@/features/agents/components/AgentSessionTimelinePanel.vue';
+import AgentExampleGoalLine from '@/features/agents/components/quality/AgentExampleGoalLine.vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { getAgent } from '../composables/useAgentApi';
@@ -476,6 +477,13 @@ async function onIncreaseBudget(payload: {
 			@stop="onStopSession"
 			@gold-case-toggle="onToggleGoldCase"
 			@close="closeTimeline"
+		/>
+
+		<AgentExampleGoalLine
+			v-if="goldCaseState === 'gold' && thread"
+			:project-id="projectId"
+			:agent-id="agentId"
+			:thread-id="threadId"
 		/>
 
 		<div :class="$style.content">
