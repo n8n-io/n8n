@@ -18,10 +18,12 @@ export class CodeSandboxModule {
 		private readonly config: CodeSandboxConfig,
 	) {}
 
-	start() {
+	async start() {
 		validateCodeSandboxConfig(this.config);
 
 		Container.set(CodeExecutionBackend, Container.get(CodeSandboxBackend));
+		// A static import registers the handler also in a process that does not start this module.
+		await import('./code-sandbox-lifecycle-handler.js');
 
 		this.logger.warn(
 			`The code sandbox backend is experimental. It runs only JavaScript code, and a result over ${MAX_RESULT_BYTES / 1024 / 1024} MiB fails.`,
