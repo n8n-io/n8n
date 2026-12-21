@@ -7,7 +7,7 @@ import {
 	TransactionRunner,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource } from '@n8n/typeorm';
+import { DataSource, In } from '@n8n/typeorm';
 
 class CustomFieldDefinitionTable extends BaseRepository<CustomFieldDefinition> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -51,6 +51,17 @@ export class CustomFieldDefinitionRepository {
 			where: { id },
 			relations: { options: true },
 			order: { options: { position: 'ASC' } },
+		});
+	}
+
+	async findByKeysWithOptions(
+		keys: string[],
+		ctx: OperationContext,
+	): Promise<CustomFieldDefinition[]> {
+		if (keys.length === 0) return [];
+		return await this.table.managerFor(ctx).find(CustomFieldDefinition, {
+			where: { key: In(keys) },
+			relations: { options: true },
 		});
 	}
 
