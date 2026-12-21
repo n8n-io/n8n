@@ -3,8 +3,7 @@ import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
 import { formatMbOrGb, formatStorageSize } from '@n8n/utils/number/bytes';
 
-/** The names of this many agents fit in a toast. */
-const MAX_NAMED_AGENTS = 5;
+import { formatAgentNames } from './knowledgeStorage';
 
 /** The details of a storage limit refusal from the server, or `undefined` for any other error. */
 export function parseKnowledgeStorageLimitMeta(
@@ -63,19 +62,17 @@ export function useKnowledgeStorageLimitError() {
 				return;
 			case 'agents': {
 				const count = meta.agents.length;
-				const message =
-					count > MAX_NAMED_AGENTS
-						? i18n.baseText('agents.builder.storage.refusal.agentsCount', {
-								interpolate: { count: String(count), limit },
-							})
-						: i18n.baseText('agents.builder.storage.refusal.agentsNamed', {
-								interpolate: {
-									count: String(count),
-									limit,
-									names: meta.agents.map(({ name }) => name).join(', '),
-								},
-								adjustToNumber: count,
-							});
+				const message = i18n.baseText('agents.builder.storage.refusal.agentsNamed', {
+					interpolate: {
+						count: String(count),
+						limit,
+						names: formatAgentNames(
+							meta.agents.map(({ name }) => name),
+							i18n,
+						),
+					},
+					adjustToNumber: count,
+				});
 				showError(new Error(message), i18n.baseText('agents.builder.storage.refusal.title'));
 				return;
 			}

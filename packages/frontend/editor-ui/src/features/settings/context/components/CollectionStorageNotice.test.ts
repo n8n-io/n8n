@@ -66,6 +66,18 @@ describe('CollectionStorageNotice', () => {
 		expect(queryByTestId('collection-storage-near')).not.toBeInTheDocument();
 	});
 
+	it('names three agents and counts the rest', () => {
+		const { getByTestId } = render({
+			props: {
+				agents: Array.from({ length: 5 }, (_, index) => agent(`Agent ${index + 1}`, LIMIT + 1)),
+			},
+		});
+
+		expect(getByTestId('collection-storage-over')).toHaveTextContent(
+			'These agents went over their 10 MB storage limit: Agent 1, Agent 2, Agent 3 and 2 more agents.',
+		);
+	});
+
 	it('shows both the collection and its agents when they went over', () => {
 		const { getByTestId } = render({
 			props: { collectionBytes: LIMIT + 1, agents: [agent('Support agent', LIMIT + 1)] },

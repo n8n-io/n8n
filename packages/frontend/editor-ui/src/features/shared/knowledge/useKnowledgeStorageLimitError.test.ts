@@ -9,6 +9,7 @@ const showError = vi.hoisted(() => vi.fn());
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError }) }));
 vi.mock('@n8n/i18n', () => ({
 	useI18n: () => ({
+		locale: 'en',
 		baseText: (key: string, options?: { interpolate?: Record<string, string> }) =>
 			options?.interpolate ? `${key} ${JSON.stringify(options.interpolate)}` : key,
 	}),
@@ -84,7 +85,7 @@ describe('useKnowledgeStorageLimitError', () => {
 		);
 	});
 
-	it('names the agents for the agents scope, up to five', () => {
+	it('names the agents for the agents scope', () => {
 		const agents = ['A', 'B', 'C'].map((name) => ({
 			id: name,
 			name,
@@ -102,10 +103,10 @@ describe('useKnowledgeStorageLimitError', () => {
 		);
 	});
 
-	it('gives only the number of agents beyond five', () => {
-		const agents = Array.from({ length: 6 }, (_, index) => ({
+	it('names three agents and counts the rest for four or more agents', () => {
+		const agents = Array.from({ length: 4 }, (_, index) => ({
 			id: String(index),
-			name: `Agent ${index}`,
+			name: `Agent ${index + 1}`,
 			projectId: 'p',
 			usedBytes: 1,
 		}));
@@ -116,7 +117,7 @@ describe('useKnowledgeStorageLimitError', () => {
 		);
 
 		expect(shown().message).toBe(
-			'agents.builder.storage.refusal.agentsCount {"count":"6","limit":"1.5 GB"}',
+			'agents.builder.storage.refusal.agentsNamed {"count":"4","limit":"1.5 GB","names":"agents.builder.storage.agentNamesMore {\\"names\\":\\"Agent 1, Agent 2, Agent 3\\",\\"count\\":\\"1\\"}"}',
 		);
 	});
 

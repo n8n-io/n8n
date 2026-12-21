@@ -6,6 +6,7 @@ import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { formatMbOrGb, formatStorageSize } from '@n8n/utils/number/bytes';
 
 import {
+	formatAgentNames,
 	getKnowledgeStorageState,
 	type KnowledgeStorageState,
 } from '@/features/shared/knowledge/knowledgeStorage';
@@ -31,7 +32,13 @@ const agentsIn = (state: KnowledgeStorageState) =>
 function agentsLine(key: BaseTextKey, agents: KnowledgeCollectionAgentUsageDto[]) {
 	return i18n.baseText(key, {
 		adjustToNumber: agents.length,
-		interpolate: { limit: limit.value, names: agents.map(({ name }) => name).join(', ') },
+		interpolate: {
+			limit: limit.value,
+			names: formatAgentNames(
+				agents.map(({ name }) => name),
+				i18n,
+			),
+		},
 	});
 }
 
