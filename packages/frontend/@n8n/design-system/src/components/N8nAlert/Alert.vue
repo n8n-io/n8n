@@ -95,15 +95,15 @@ const alertBoxClassNames = computed(() => {
 
 	&.success {
 		&.light {
-			color: var(--color--success);
+			color: var(--color--success--shade-1);
 
 			&.background {
 				background-color: var.$color-success-lighter;
-				border-color: var(--color--success);
+				border-color: var(--color--success--shade-1);
 			}
 
 			.el-alert__description {
-				color: var(--color--success);
+				color: var(--color--success--shade-1);
 			}
 		}
 
@@ -111,11 +111,11 @@ const alertBoxClassNames = computed(() => {
 			color: var.$color-white;
 
 			&:not(.background) {
-				color: var(--color--success);
+				color: var(--color--success--shade-1);
 			}
 
 			&.background {
-				background-color: var(--color--success);
+				background-color: var(--color--success--shade-1);
 				border-color: var.$color-white;
 			}
 		}
@@ -123,11 +123,11 @@ const alertBoxClassNames = computed(() => {
 
 	&.info {
 		&.light {
-			color: var(--color--info);
+			color: var(--color--text);
 
 			&.background {
 				background-color: var.$alert-info-color;
-				border-color: var(--color--info);
+				border-color: var(--color--text);
 			}
 		}
 
@@ -135,31 +135,31 @@ const alertBoxClassNames = computed(() => {
 			color: var.$color-white;
 
 			&:not(.background) {
-				color: var(--color--info);
+				color: var(--color--text);
 			}
 
 			&.background {
-				background-color: var(--color--info);
+				background-color: var(--color--text);
 				border-color: var.$color-white;
 			}
 		}
 
 		.el-alert__description {
-			color: var(--color--info);
+			color: var(--color--text);
 		}
 	}
 
 	&.warning {
 		&.light {
-			color: var(--color--warning);
+			color: var(--color--gold-700);
 
 			&.background {
 				background-color: var.$alert-warning-color;
-				border-color: var(--color--warning);
+				border-color: var(--color--gold-700);
 			}
 
 			.el-alert__description {
-				color: var(--color--warning);
+				color: var(--color--gold-700);
 			}
 		}
 
@@ -167,11 +167,11 @@ const alertBoxClassNames = computed(() => {
 			color: var.$color-white;
 
 			&:not(.background) {
-				color: var(--color--warning);
+				color: var(--color--gold-700);
 			}
 
 			&.background {
-				background-color: var(--color--warning);
+				background-color: var(--color--gold-700);
 				border-color: var.$color-white;
 			}
 		}

@@ -97,7 +97,10 @@ function onItemFocusIn(event: FocusEvent) {
 	height: var(--spacing--sm);
 	background: var(--background--surface);
 	border: var(--border);
-	border-color: var(--input--border-color, var(--border-color));
+	border-color: var(
+		--input--border-color,
+		light-dark(var(--color--black-alpha-500), var(--color--white-alpha-400))
+	);
 	border-radius: var(--radius--full);
 	cursor: inherit;
 	flex-shrink: 0;
@@ -111,7 +114,7 @@ function onItemFocusIn(event: FocusEvent) {
 	}
 
 	&[data-state='checked']:not([data-disabled]) {
-		background-color: var(--background--brand);
+		background-color: var(--background--brand--active);
 		border-color: var(--input--border-color, var(--background--brand--hover));
 	}
 

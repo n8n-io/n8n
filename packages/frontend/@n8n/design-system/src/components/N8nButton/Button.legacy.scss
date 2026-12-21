@@ -20,11 +20,11 @@
 
 /** @deprecated Use a semantic variant instead of success color */
 .n8n-button--success {
-	--button--color--background: var(--color--success);
+	--button--color--background: var(--color--success--shade-1);
 	--button--color--background-hover: var(--color--success--shade-1);
 	--button--color--background-active: var(--color--success--shade-1);
 	--button--color: var(--color--neutral-white);
-	--button--shadow: 0 0 0 1px var(--color--success);
+	--button--shadow: 0 0 0 1px var(--color--success--shade-1);
 	--button--shadow--hover: 0 0 0 1px var(--color--success--shade-1);
 	--button--shadow--active: 0 0 0 1px var(--color--success--shade-1);
 
@@ -37,11 +37,11 @@
 
 /** @deprecated Use a semantic variant instead of warning color */
 .n8n-button--warning {
-	--button--color--background: var(--color--warning);
+	--button--color--background: var(--color--yellow-900);
 	--button--color--background-hover: var(--color--warning--shade-1);
 	--button--color--background-active: var(--color--warning--shade-1);
 	--button--color: var(--color--neutral-white);
-	--button--shadow: 0 0 0 1px var(--color--warning);
+	--button--shadow: 0 0 0 1px var(--color--yellow-900);
 	--button--shadow--hover: 0 0 0 1px var(--color--warning--shade-1);
 	--button--shadow--active: 0 0 0 1px var(--color--warning--shade-1);
 
