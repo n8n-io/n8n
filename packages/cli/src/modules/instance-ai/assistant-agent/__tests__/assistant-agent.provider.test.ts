@@ -463,6 +463,58 @@ describe('AssistantAgentProvider', () => {
 		);
 	});
 
+	describe('onBackgroundJobCardAnswered', () => {
+		const hostnameCard = {
+			toolName: 'browser_start_session',
+			suspendPayload: { type: 'approval', kind: 'host', hostname: 'github.com' },
+		};
+
+		it('records an answer to an approval card of a background job as an answer in the chat', () => {
+			const { provider, eventService, usageService } = setup();
+
+			provider.onBackgroundJobCardAnswered({
+				user,
+				thread,
+				card: hostnameCard,
+				resumeData: { approved: true, scope: 'session' },
+			});
+
+			expect(eventService.emit).toHaveBeenCalledWith('assistant-approval-decided', {
+				user: expect.objectContaining({ id: 'user-1' }),
+				threadId: 'thread-1',
+				projectId: 'project-1',
+				toolName: 'browser_start_session',
+				approved: true,
+				scope: 'session',
+				decidedBy: 'user',
+			});
+			expect(usageService.recordAction).toHaveBeenCalledWith(
+				{ userId: 'user-1', threadId: 'thread-1', projectId: 'project-1' },
+				{ type: 'card-answered', data: { toolName: 'browser_start_session', approved: true } },
+			);
+		});
+
+		it('records nothing for an answer that approves nothing, such as giving the browser back', () => {
+			const { provider, eventService, usageService } = setup();
+
+			provider.onBackgroundJobCardAnswered({
+				user,
+				thread,
+				card: {
+					toolName: 'browser_request_user_action',
+					suspendPayload: { type: 'userAction', reason: 'Sign in' },
+				},
+				resumeData: { returned: true },
+			});
+
+			expect(eventService.emit).not.toHaveBeenCalledWith(
+				'assistant-approval-decided',
+				expect.anything(),
+			);
+			expect(usageService.recordAction).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('cloud browser logins of a job', () => {
 		const browserJob = (id: string, childThreadId: string) =>
 			({
