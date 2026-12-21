@@ -8,12 +8,12 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type * as AgentThreadsApiModule from '../composables/useAgentThreadsApi';
+import type * as AgentThreadsApiModule from '@/features/agents/composables/useAgentThreadsApi';
 import type {
 	AgentExecutionThread,
 	AgentSessionFilters,
 	ThreadsPage,
-} from '../composables/useAgentThreadsApi';
+} from '@/features/agents/composables/useAgentThreadsApi';
 
 const api = vi.hoisted(() => ({
 	listThreads: vi.fn(),
@@ -25,7 +25,7 @@ const api = vi.hoisted(() => ({
 	canUpdate: null as null | { value: boolean },
 }));
 
-vi.mock('../composables/useAgentThreadsApi', async (importOriginal) => ({
+vi.mock('@/features/agents/composables/useAgentThreadsApi', async (importOriginal) => ({
 	...(await importOriginal<typeof AgentThreadsApiModule>()),
 	listThreads: api.listThreads,
 	listAttentionFlags: api.listAttentionFlags,
@@ -54,7 +54,7 @@ vi.mock('@n8n/composables/useTelemetry', () => ({ useTelemetry: () => ({ track: 
 vi.mock('@/features/agents/composables/useAgentsModelComparisonFlag', () => ({
 	useAgentsModelComparisonFlag: () => ({ value: true }),
 }));
-vi.mock('../composables/useAgentPermissions', async () => {
+vi.mock('@/features/agents/composables/useAgentPermissions', async () => {
 	const { ref } = await import('vue');
 	api.canUpdate ??= ref(true);
 	return {
@@ -85,7 +85,8 @@ vi.mock('@n8n/design-system', () => ({
 	N8nDropdownMenu: { template: '<div><slot name="trigger" /></div>' },
 	N8nEmptyState: {
 		props: ['description'],
-		template: '<div>{{ description }}<slot name="description" /><slot name="additionalContent" /></div>',
+		template:
+			'<div>{{ description }}<slot name="description" /><slot name="additionalContent" /></div>',
 	},
 	N8nCallout: { template: '<div><slot /><slot name="trailingContent" /></div>' },
 	N8nButton: {
@@ -95,7 +96,7 @@ vi.mock('@n8n/design-system', () => ({
 	N8nSwitch: { props: ['modelValue', 'label'], template: '<span />' },
 	N8nText: { template: '<span><slot /></span>' },
 }));
-vi.mock('../components/AgentSessionsFilter.vue', () => ({
+vi.mock('@/features/agents/components/AgentSessionsFilter.vue', () => ({
 	default: {
 		name: 'AgentSessionsFilter',
 		props: ['modelValue', 'showGoldFilter', 'goldOnly'],
@@ -103,24 +104,24 @@ vi.mock('../components/AgentSessionsFilter.vue', () => ({
 		template: '<div />',
 	},
 }));
-vi.mock('../components/AgentSessionListItem.vue', () => ({
+vi.mock('@/features/agents/components/AgentSessionListItem.vue', () => ({
 	default: {
 		name: 'AgentSessionListItem',
 		props: ['row'],
 		template: '<li data-test-id="agent-session-list-item" :data-id="row.thread.id" />',
 	},
 }));
-vi.mock('../components/AgentSessionListItemSkeleton.vue', () => ({
+vi.mock('@/features/agents/components/AgentSessionListItemSkeleton.vue', () => ({
 	default: { template: '<li data-test-id="agent-session-skeleton" />' },
 }));
-vi.mock('../components/AgentSessionFlagCard.vue', () => ({
+vi.mock('@/features/agents/components/AgentSessionFlagCard.vue', () => ({
 	default: { template: '<div />' },
 }));
 vi.mock('@/features/agents/components/AgentTestButton.vue', () => ({
 	default: { template: '<button />' },
 }));
 
-import AgentSessionsListView from '../views/AgentSessionsListView.vue';
+import AgentSessionsListView from '@/features/agents/views/AgentSessionsListView.vue';
 
 function thread(id: string): AgentExecutionThread {
 	return {
@@ -172,7 +173,10 @@ function deferred<T>() {
 /** The history requests: the list requests that are not for the Preview. */
 const historyCalls = () =>
 	api.listThreads.mock.calls
-		.map((call) => call[3] as { cursor?: string; filters?: AgentSessionFilters; previewOnly?: boolean })
+		.map(
+			(call) =>
+				call[3] as { cursor?: string; filters?: AgentSessionFilters; previewOnly?: boolean },
+		)
 		.filter((options) => !options.previewOnly);
 
 /** Answers the history list by cursor, and the Preview with an empty page. */
@@ -197,7 +201,9 @@ async function mountView() {
 
 const filter = (wrapper: VueWrapper) => wrapper.getComponent({ name: 'AgentSessionsFilter' });
 const rows = (wrapper: VueWrapper) =>
-	wrapper.findAll('[data-test-id="agent-session-list-item"]').map((row) => row.attributes('data-id'));
+	wrapper
+		.findAll('[data-test-id="agent-session-list-item"]')
+		.map((row) => row.attributes('data-id'));
 const loadMoreButton = (wrapper: VueWrapper) =>
 	wrapper.find('[data-test-id="agent-sessions-load-more"]');
 
