@@ -1,0 +1,92 @@
+operationId: listCustomFields
+tags:
+  - CustomField
+summary: List custom fields
+description: |-
+  List the custom field definitions of the instance, with their options. The response is one cursor page: read the next page with the cursor query parameter.
+
+  Requires the `customField:read` API key scope.
+x-required-scope: customField:read
+parameters:
+  - $ref: ../../../../shared/spec/parameters/limit.yml
+  - $ref: ../../../../shared/spec/parameters/cursor.yml
+responses:
+  '200':
+    description: Operation successful.
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            data:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  key:
+                    type: string
+                  label:
+                    type: string
+                  type:
+                    type: string
+                    enum:
+                      - single-select
+                      - multi-select
+                      - user
+                  required:
+                    type: boolean
+                  appliesTo:
+                    type: array
+                    items:
+                      type: string
+                      enum:
+                        - workflow
+                        - agent
+                  options:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        label:
+                          type: string
+                        position:
+                          type: number
+                      required:
+                        - id
+                        - label
+                        - position
+                    description: Sorted by position. Always empty for the user type.
+                  createdAt:
+                    type: string
+                    format: date-time
+                  updatedAt:
+                    type: string
+                    format: date-time
+                required:
+                  - id
+                  - key
+                  - label
+                  - type
+                  - required
+                  - appliesTo
+                  - options
+                  - createdAt
+                  - updatedAt
+            nextCursor:
+              type: string
+              nullable: true
+          required:
+            - data
+            - nextCursor
+  '400':
+    $ref: ../../../../shared/spec/responses/badRequest.yml
+  '401':
+    $ref: ../../../../shared/spec/responses/unauthorized.yml
+  '403':
+    $ref: ../../../../shared/spec/responses/forbidden.yml
+  '429':
+    $ref: ../../../../shared/spec/responses/tooManyRequests.yml

@@ -154,6 +154,7 @@ export const API_KEY_RESOURCES = {
 	aiPreference: ['import', 'export', 'read', 'list', 'create', 'update', 'delete'] as const,
 	skill: ['import', 'export', 'read', 'list', 'create', 'update', 'delete'] as const,
 	tag: [...DEFAULT_OPERATIONS] as const,
+	customField: ['create', 'read', 'update', 'delete'] as const,
 	workflow: [
 		...DEFAULT_OPERATIONS,
 		'move',

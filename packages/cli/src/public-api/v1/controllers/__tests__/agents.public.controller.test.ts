@@ -3,6 +3,7 @@ import type { AuthenticatedRequest } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
 import type { Response } from 'express';
+import type { ModuleRegistry } from '@n8n/backend-common';
 import { mock } from 'vitest-mock-extended';
 
 import { BadRequestError, ConflictError, NotFoundError, UserError } from '@n8n/errors';
@@ -14,7 +15,12 @@ import type { AgentPublishService } from '@/modules/agents/agent-publish.service
 import { toAgentPublicDto, type AgentResponseMapper } from '@/modules/agents/agent-response.mapper';
 import type { AgentsService, DeletedAgentSnapshot } from '@/modules/agents/agents.service';
 
+import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
+
 import { AgentsPublicController } from '../agents.public.controller';
+
+/** The real proxy with an inactive module: reads add nothing and writes do nothing. */
+const noCustomFields = () => new CustomFieldValuesProxyService(mock<ModuleRegistry>());
 
 describe('AgentsPublicController route metadata', () => {
 	const metadata = Container.get(ControllerRegistryMetadata).getControllerMetadata(
@@ -277,6 +283,7 @@ describe('AgentsPublicController createAgent', () => {
 		mock<AgentPublicRunService>(),
 		mock<AgentConfigService>(),
 		mock<AgentPublishService>(),
+		noCustomFields(),
 	);
 	const req = mock<AuthenticatedRequest>();
 	const res = mock<Response>();
@@ -418,6 +425,7 @@ describe('AgentsPublicController getAgent', () => {
 		mock<AgentPublicRunService>(),
 		mock<AgentConfigService>(),
 		mock<AgentPublishService>(),
+		noCustomFields(),
 	);
 	const req = mock<AuthenticatedRequest>();
 	const res = mock<Response>();
@@ -474,6 +482,7 @@ describe('AgentsPublicController listAgents', () => {
 		mock<AgentPublicRunService>(),
 		mock<AgentConfigService>(),
 		mock<AgentPublishService>(),
+		noCustomFields(),
 	);
 	const req = mock<AuthenticatedRequest>();
 	const res = mock<Response>();
@@ -583,6 +592,7 @@ describe('AgentsPublicController updateAgent', () => {
 		mock<AgentPublicRunService>(),
 		agentConfigService,
 		mock<AgentPublishService>(),
+		noCustomFields(),
 	);
 	const req = mock<AuthenticatedRequest>();
 	const res = mock<Response>();
@@ -728,6 +738,7 @@ describe('AgentsPublicController deleteAgent', () => {
 		mock<AgentPublicRunService>(),
 		mock<AgentConfigService>(),
 		mock<AgentPublishService>(),
+		noCustomFields(),
 	);
 	const req = mock<AuthenticatedRequest>();
 	const res = mock<Response>();
@@ -778,6 +789,7 @@ describe('AgentsPublicController run and stop', () => {
 		agentPublicRunService,
 		mock<AgentConfigService>(),
 		mock<AgentPublishService>(),
+		noCustomFields(),
 	);
 	const req = mock<AuthenticatedRequest>();
 	const res = mock<Response>();
@@ -842,6 +854,7 @@ describe('AgentsPublicController agent versions', () => {
 		mock<AgentPublicRunService>(),
 		mock<AgentConfigService>(),
 		agentPublishService,
+		noCustomFields(),
 	);
 	const req = mock<AuthenticatedRequest>();
 	const res = mock<Response>();
@@ -953,6 +966,7 @@ describe('AgentsPublicController archive and unarchive', () => {
 		mock<AgentPublicRunService>(),
 		mock<AgentConfigService>(),
 		agentPublishService,
+		noCustomFields(),
 	);
 	const req = mock<AuthenticatedRequest>();
 	const res = mock<Response>();

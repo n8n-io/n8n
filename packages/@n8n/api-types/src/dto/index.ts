@@ -1104,3 +1104,14 @@ export {
 	customFieldsFilterSchema,
 	type CustomFieldsFilter,
 } from './custom-fields/custom-fields-filter.schema';
+export {
+	CreateCustomFieldPublicDto,
+	CustomFieldDefinitionListPublicDto,
+	CustomFieldDefinitionPublicDto,
+	customFieldDefinitionPublicSchema,
+	customFieldsFilterQueryPublicSchema,
+	customFieldValuesInputPublicSchema,
+	customFieldValuesPublicSchema,
+	ListCustomFieldsPublicQueryDto,
+	UpdateCustomFieldPublicDto,
+} from './custom-fields/custom-field-public.dto';
