@@ -257,5 +257,6 @@ describe('agent list custom field filter', () => {
 	test('with the flag off, the filter is ignored', async () => {
 		delete process.env.N8N_ENV_FEAT_CUSTOM_FIELDS;
 		expect(await agentNames(projectAgentsUrl(), { department: 'Finance' })).toHaveLength(3);
+		expect(await agentNames('/mcp/agents', { department: 'Finance' })).toHaveLength(3);
 	});
 });
