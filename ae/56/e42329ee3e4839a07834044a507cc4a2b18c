@@ -1,0 +1,33 @@
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaDemo.vue
+  s_366e9cb0a4ba32::t_f0dd86017f1a47 1-29
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaDemoEdgeFade.vue
+  s_366e9cb0a4ba32::t_b3f3a93d989bde 1-62
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaDemoScrollToBottom.vue
+  s_366e9cb0a4ba32::t_ee419d50073720 1-69
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaDemoType.vue
+  s_366e9cb0a4ba32::t_1a7e8143d3c62d 1-46
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaExampleMetricStrip.vue
+  s_366e9cb0a4ba32::t_34943c9f175027 1-53
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaExamplePullModal.vue
+  s_366e9cb0a4ba32::t_3714fe358f6a6d 1-67
+packages/frontend/@n8n/design-system-docs/src/components/demos/ScrollArea/ScrollAreaExampleSettingsSidebar.vue
+  s_366e9cb0a4ba32::t_4b8b6ad6acdab8 1-77
+packages/frontend/@n8n/design-system-docs/src/pages/components/scroll-area.mdx
+  s_366e9cb0a4ba32::t_d70c7ca1ac9f3c 1-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ae56e42329ee3e4839a07834044a507cc4a2b18c",
+  "prompts": {},
+  "sessions": {
+    "s_366e9cb0a4ba32": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a299ba-48c2-7108-907c-dc912facc9cb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "heymynameisrob <robhough180@gmail.com>"
+    }
+  }
+}

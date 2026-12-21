@@ -1,0 +1,89 @@
+packages/cli/src/modules/n8n-packages/entities/credential/credential.types.ts
+  s_d34a87a8d0948a::t_0c99eb02bf6d96 173
+  s_95fe94dcd074ea::t_c5e68a27343b9c 174
+packages/cli/src/modules/n8n-packages/__tests__/import-package-selection.integration.test.ts
+  s_95fe94dcd074ea::t_c5e68a27343b9c 878,884-889
+  s_95fe94dcd074ea::t_d2b870d9b2b087 840,861,867-877,879-883,890-892
+packages/cli/src/modules/n8n-packages/engine/project-package-importer.ts
+  s_95fe94dcd074ea::t_c5e68a27343b9c 497-498
+packages/cli/src/modules/promotions.ee/promotion-change.service.ts
+  s_95fe94dcd074ea::t_ad7f8dec6f1752 509-511
+  s_d34a87a8d0948a::t_9411fb58de961c 205,267,307,318,508,512
+  s_95fe94dcd074ea::t_55d21f61a50f71 198,330-333,385,410,414,474-477,484,491,507
+packages/cli/src/modules/n8n-packages/entities/credential/credential.exporter.ts
+  s_d34a87a8d0948a::t_0c99eb02bf6d96 33-34
+  s_95fe94dcd074ea::t_02d693219b2d98 66,86,110,116-117,124-125,136,138
+packages/cli/src/modules/n8n-packages/__tests__/import-credential-conflict.integration.test.ts
+  s_d34a87a8d0948a::t_9d12bf1b1aec38 443
+packages/cli/src/modules/n8n-packages/n8n-packages.types.ts
+  s_95fe94dcd074ea::t_c5e68a27343b9c 353,357,462-463
+  s_d34a87a8d0948a::t_0c99eb02bf6d96 321-322
+packages/cli/src/modules/promotions.ee/__tests__/promotions.service.test.ts
+  s_95fe94dcd074ea::t_c5e68a27343b9c 3188,3848
+  s_d34a87a8d0948a::t_e087bc35b0f4d4 922
+packages/cli/src/modules/promotions.ee/__tests__/promotion-changes.integration.test.ts
+  s_95fe94dcd074ea::t_4d3ebd31f1df23 1570-1580
+  s_d34a87a8d0948a::t_37c9eaf6d1c3e3 1636-1658
+packages/cli/src/modules/n8n-packages/n8n-packages.service.ts
+  s_d34a87a8d0948a::t_0c99eb02bf6d96 224-228,235,379
+  s_95fe94dcd074ea::t_c5e68a27343b9c 827
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  s_d34a87a8d0948a::t_62c6034d754ab0 757,811
+packages/cli/test/integration/public-api/n8n-packages-export.test.ts
+  s_d34a87a8d0948a::t_9d12bf1b1aec38 21,283,314-323
+packages/cli/src/modules/promotions.ee/__tests__/promotion-review-changes.integration.test.ts
+  s_d34a87a8d0948a::t_e2eee80cb3a818 407,443-461
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_95fe94dcd074ea::t_c5e68a27343b9c 94
+  s_95fe94dcd074ea::t_a7ddc3b66b0e55 102-103,111-117,246,444,461
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_d34a87a8d0948a::t_7fbe6e2ba3156f 5130,5173-5178,5205,5237-5242
+  s_d34a87a8d0948a::t_014cb06d68a163 5562,5573
+  s_d34a87a8d0948a::t_a26f32ff134313 5074,5517,5526-5531,5533-5537,5549,5557,5582-5585,5587,5590-5593
+  s_d34a87a8d0948a::t_59324169b66f11 5516,5544-5548,5550,5559-5561,5563-5565,5567-5572,5575-5581,5586,5588-5589
+  s_d34a87a8d0948a::t_d9835c0d7cb395 5142,5152,5162-5166,5168-5171
+  s_95fe94dcd074ea::t_23f3fa1cf63a4e 44,5064,5071-5073,5075-5076,5574
+packages/cli/src/modules/promotions.ee/instance-package.ts
+  s_d34a87a8d0948a::t_0c99eb02bf6d96 36
+packages/cli/src/modules/n8n-packages/entities/credential/credential-importer.ts
+  s_d34a87a8d0948a::t_0c99eb02bf6d96 128-129,134
+  s_95fe94dcd074ea::t_c5e68a27343b9c 131,286
+  s_d34a87a8d0948a::t_82f045445b4c04 133,231,280
+  s_95fe94dcd074ea::t_bd5b08ecbed918 127,130,132,135-136,160
+packages/cli/src/modules/n8n-packages/entities/credential/credential-conflict-policy.ts
+  s_95fe94dcd074ea::t_7a3ca7c8162ce1 40-41
+packages/cli/src/modules/promotions.ee/promotion-credential-selection.service.ts
+  s_95fe94dcd074ea::t_104cc055597776 5-7,67-80,82-85
+packages/cli/src/modules/promotions.ee/promotion-review-changes.service.ts
+  s_95fe94dcd074ea::t_ac21873936ce71 44,73,243-244,274
+packages/cli/src/modules/promotions.ee/promotions.service.ts
+  s_95fe94dcd074ea::t_397d3b8aedff25 1362-1365
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getInstanceApplyChangeDetails.generated.yml
+  s_d34a87a8d0948a::t_0cb96715b8cf72 8
+packages/cli/src/public-api/v1/handlers/promotions/spec/paths/getPromotionChangeDetails.generated.yml
+  s_d34a87a8d0948a::t_83f0a4c200137c 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a1cfd515437ceda2ccaede367f8714ee9c8a43eb",
+  "prompts": {},
+  "sessions": {
+    "s_95fe94dcd074ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2894d-0bc8-7a13-a0be-b164c4ba213d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    },
+    "s_d34a87a8d0948a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27b49-a537-70c0-ab31-00001265303f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "kgrhartlage <kai.hartlage@n8n.io>"
+    }
+  }
+}
