@@ -1,0 +1,27 @@
+packages/frontend/@n8n/stores/src/settings.store.ts
+  s_b8b70532fa106e::t_3517a15ff3b391 154
+  s_b8b70532fa106e::t_a467f43b41a1ea 151-152,155-156,632
+  s_b8b70532fa106e::t_e4b7e40ada2595 153
+packages/modules/type-availability-policies/frontend/src/transfer-preview/useTransferPreview.ts
+  ai_agent 70
+packages/frontend/@n8n/stores/src/settings.store.test.ts
+  s_b8b70532fa106e::t_a467f43b41a1ea 245-260
+packages/modules/type-availability-policies/frontend/src/transfer-preview/useTransferPreview.test.ts
+  s_b8b70532fa106e::t_2a8a26c3f68c16 14,26-28,63,136-138,155-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b02a92efcbc80c49e753074545d1db04482fbc3e",
+  "prompts": {},
+  "sessions": {
+    "s_b8b70532fa106e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73d536cb-9801-442e-94e5-ecba4fe7dff6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}
