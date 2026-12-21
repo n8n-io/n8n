@@ -11,7 +11,7 @@ describe('AgentImproveSettingsPanel', () => {
 		localStorage.clear();
 	});
 
-	it('shows the three groups with the default settings', () => {
+	it('shows one setting row for each setting, with the default settings', () => {
 		const { getByTestId, getByText } = renderComponent({
 			pinia: createTestingPinia(),
 		});
@@ -19,7 +19,10 @@ describe('AgentImproveSettingsPanel', () => {
 		expect(getByTestId('agent-improve-settings')).toBeInTheDocument();
 		expect(getByText('When Improve finds a change')).toBeInTheDocument();
 		expect(getByText('Who hears about it')).toBeInTheDocument();
+		expect(getByText('Suggest a better model, or apply it within project rules')).toBeInTheDocument();
+		expect(getByTestId('agent-improve-mode')).toBeInTheDocument();
 		expect(getByTestId('agent-improve-try')).toBeInTheDocument();
+		expect(getByTestId('agent-improve-when')).toBeInTheDocument();
 		expect(getByTestId('agent-improve-channel')).toBeInTheDocument();
 	});
 
@@ -29,8 +32,10 @@ describe('AgentImproveSettingsPanel', () => {
 			props: { disabled: true },
 		});
 
-		const radios = getByTestId('agent-improve-mode').querySelectorAll('button[role="radio"]');
-		expect(radios.length).toBe(3);
-		radios.forEach((radio) => expect(radio).toBeDisabled());
+		for (const id of ['agent-improve-mode', 'agent-improve-try', 'agent-improve-when']) {
+			const control = getByTestId(id);
+			const trigger = control.matches('button') ? control : control.querySelector('button');
+			expect(trigger).toBeDisabled();
+		}
 	});
 });

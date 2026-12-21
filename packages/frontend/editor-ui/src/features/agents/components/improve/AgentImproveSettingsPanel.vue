@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * How Improve works, as the "Improve" panel of the agent Settings tab. Three groups: what Improve
- * does with a change it finds (the mode), what it tries and when, and who hears about it and
- * where. A change applies at once.
+ * How Improve works, as the "Improve" panel of the agent Settings tab. It uses the setting rows of
+ * the other Settings panels: a label and a hint on the left, the control on the right. A change
+ * applies at once.
  *
  * Fixture data: the backend does not keep these settings yet. They stay in this browser, with the
  * defaults, the reviewer and the people from `utils/improveFixtures.ts`.
@@ -11,15 +11,13 @@ import {
 	N8nActionDropdown,
 	N8nButton,
 	N8nIconButton,
-	N8nRadioGroup,
-	N8nRadioGroupItem,
 	N8nSelect2,
 	N8nText,
 } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
 import { useLocalStorage } from '@vueuse/core';
-import { computed, useId } from 'vue';
+import { computed } from 'vue';
 
 import AgentPanel from '@/features/agents/components/AgentPanel.vue';
 import {
@@ -32,12 +30,12 @@ import {
 	type ImproveTry,
 	type ImproveWhen,
 } from '@/features/agents/utils/improveFixtures';
+import shared from '@/features/agents/styles/agent-panel.module.scss';
 
 defineProps<{ disabled?: boolean }>();
 
 const i18n = useI18n();
 const usersStore = useUsersStore();
-const ids = { mode: useId(), hears: useId(), try: useId(), when: useId(), channel: useId() };
 
 const settings = useLocalStorage<ImproveSettings>(
 	'N8N_AGENT_IMPROVE_SETTINGS',
@@ -45,7 +43,8 @@ const settings = useLocalStorage<ImproveSettings>(
 	{ mergeDefaults: true },
 );
 
-// The owner of the agent is the user who is signed in, until the backend names one.
+// The owner of the agent is the user who is signed in, until the backend names one. The owner
+// always hears about a change. The people that the user added show in rows under it.
 const ownerName = computed(
 	() => usersStore.currentUser?.firstName || usersStore.currentUser?.email || '',
 );
@@ -58,6 +57,7 @@ const CHANNEL: ImproveChannel[] = ['inbox', 'inboxSlack', 'inboxEmail'];
 const items = <T extends string>(values: T[], prefix: string) =>
 	values.map((value) => ({ value, label: i18n.baseText(`${prefix}.${value}` as BaseTextKey) }));
 
+const modeItems = computed(() => items(MODES, 'agentImprove.settings.mode'));
 const tryItems = computed(() => items(TRY, 'agentImprove.settings.try'));
 const whenItems = computed(() => items(WHEN, 'agentImprove.settings.when'));
 const channelItems = computed(() => items(CHANNEL, 'agentImprove.settings.channel'));
@@ -82,6 +82,14 @@ function setChannel(value: unknown) {
 
 const off = computed(() => settings.value.mode === 'off');
 
+const modeHint = computed(() =>
+	settings.value.mode === 'apply'
+		? i18n.baseText('agentImprove.settings.mode.apply.description', {
+				interpolate: { name: FIXTURE_PROJECT_REVIEWER },
+			})
+		: i18n.baseText('agentImprove.settings.mode.hint'),
+);
+
 const addable = computed(() =>
 	FIXTURE_PROJECT_PEOPLE.filter((name) => !settings.value.people.includes(name)).map((name) => ({
 		id: name,
@@ -101,190 +109,173 @@ function removePerson(name: string) {
 <template>
 	<AgentPanel
 		:header="i18n.baseText('agentImprove.settings.section')"
+		:description="i18n.baseText('agentImprove.settings.description')"
 		data-test-id="agent-improve-settings"
 	>
-		<div :class="$style.panel">
-			<section :class="$style.group" :aria-labelledby="ids.mode">
-				<N8nText :id="ids.mode" tag="h4" size="small" bold color="text-dark">{{
-					i18n.baseText('agentImprove.settings.mode')
-				}}</N8nText>
-				<N8nRadioGroup
-					:model-value="settings.mode"
-					:aria-labelledby="ids.mode"
-					:disabled="disabled"
-					:class="$style.modes"
-					data-test-id="agent-improve-mode"
-					@update:model-value="setMode"
-				>
-					<N8nRadioGroupItem value="off" :label="i18n.baseText('agentImprove.settings.mode.off')" />
-					<N8nRadioGroupItem
-						value="suggest"
-						:label="i18n.baseText('agentImprove.settings.mode.suggest')"
+		<div :class="$style.content">
+			<div :class="shared.settingRow">
+				<div :class="shared.settingLabel">
+					<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
+						i18n.baseText('agentImprove.settings.mode')
+					}}</N8nText>
+					<N8nText size="small" :class="shared.dataEntrySubLabel">{{ modeHint }}</N8nText>
+				</div>
+				<div :class="shared.settingControlWide">
+					<N8nSelect2
+						:model-value="settings.mode"
+						:items="modeItems"
+						:disabled="disabled"
+						size="medium"
+						:aria-label="i18n.baseText('agentImprove.settings.mode')"
+						data-test-id="agent-improve-mode"
+						@update:model-value="setMode"
 					/>
-					<N8nRadioGroupItem
-						value="apply"
-						:label="i18n.baseText('agentImprove.settings.mode.apply')"
-						:description="
-							i18n.baseText('agentImprove.settings.mode.apply.description', {
-								interpolate: { name: FIXTURE_PROJECT_REVIEWER },
-							})
-						"
-					/>
-				</N8nRadioGroup>
-			</section>
+				</div>
+			</div>
 
-			<section :class="$style.group">
-				<div :class="$style.row">
-					<N8nText tag="label" :for="ids.try" size="small" color="text-dark">{{
+			<div :class="shared.settingRow">
+				<div :class="shared.settingLabel">
+					<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
 						i18n.baseText('agentImprove.settings.try')
 					}}</N8nText>
+					<N8nText size="small" :class="shared.dataEntrySubLabel">{{
+						i18n.baseText('agentImprove.settings.try.hint')
+					}}</N8nText>
+				</div>
+				<div :class="shared.settingControlWide">
 					<N8nSelect2
-						:id="ids.try"
 						:model-value="settings.tryWhat"
 						:items="tryItems"
 						:disabled="disabled || off"
-						size="small"
-						:class="$style.select"
+						size="medium"
+						:aria-label="i18n.baseText('agentImprove.settings.try')"
 						data-test-id="agent-improve-try"
 						@update:model-value="setTry"
 					/>
 				</div>
-				<div :class="$style.row">
-					<N8nText tag="label" :for="ids.when" size="small" color="text-dark">{{
+			</div>
+
+			<div :class="shared.settingRow">
+				<div :class="shared.settingLabel">
+					<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
 						i18n.baseText('agentImprove.settings.when')
 					}}</N8nText>
+					<N8nText size="small" :class="shared.dataEntrySubLabel">{{
+						i18n.baseText('agentImprove.settings.when.hint')
+					}}</N8nText>
+				</div>
+				<div :class="shared.settingControlWide">
 					<N8nSelect2
-						:id="ids.when"
 						:model-value="settings.when"
 						:items="whenItems"
 						:disabled="disabled || off"
-						size="small"
-						:class="$style.select"
+						size="medium"
+						:aria-label="i18n.baseText('agentImprove.settings.when')"
 						data-test-id="agent-improve-when"
 						@update:model-value="setWhen"
 					/>
 				</div>
-			</section>
+			</div>
 
-			<section :class="$style.group" :aria-labelledby="ids.hears">
-				<N8nText :id="ids.hears" tag="h4" size="small" bold color="text-dark">{{
-					i18n.baseText('agentImprove.settings.hears')
-				}}</N8nText>
-				<ul :class="$style.people" data-test-id="agent-improve-people">
-					<li :class="$style.person">
-						<N8nText size="small" color="text-dark">{{ ownerName }}</N8nText>
-					</li>
-					<li v-for="name in settings.people" :key="name" :class="$style.person">
-						<N8nText size="small" color="text-dark">{{ name }}</N8nText>
-						<N8nIconButton
-							variant="ghost"
-							size="mini"
-							icon="x"
-							:disabled="disabled || off"
-							:aria-label="
-								i18n.baseText('agentImprove.settings.hears.remove', { interpolate: { name } })
-							"
-							@click="removePerson(name)"
-						/>
-					</li>
-				</ul>
-				<div :class="$style.peopleFooter">
+			<div :class="$style.settingGroup">
+				<div :class="shared.settingRow">
+					<div :class="shared.settingLabel">
+						<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
+							i18n.baseText('agentImprove.settings.hears')
+						}}</N8nText>
+						<N8nText
+							size="small"
+							:class="shared.dataEntrySubLabel"
+							data-test-id="agent-improve-people"
+							>{{ ownerName }}</N8nText
+						>
+					</div>
 					<N8nActionDropdown
 						v-if="addable.length"
 						:items="addable"
 						:disabled="disabled || off"
-						placement="bottom-start"
+						placement="bottom-end"
+						:class="shared.settingControl"
 						data-test-id="agent-improve-add-person"
 						@select="addPerson"
 					>
 						<template #activator>
-							<N8nButton variant="ghost" size="small" icon="plus" :disabled="disabled || off">{{
+							<N8nButton variant="outline" size="medium" icon="plus" :disabled="disabled || off">{{
 								i18n.baseText('agentImprove.settings.hears.add')
 							}}</N8nButton>
 						</template>
 					</N8nActionDropdown>
 				</div>
-				<div :class="$style.row">
-					<N8nText tag="label" :for="ids.channel" size="small" color="text-dark">{{
+				<div v-if="settings.people.length" :class="$style.subSettings">
+					<div
+						v-for="name in settings.people"
+						:key="name"
+						:class="shared.settingRow"
+						data-test-id="agent-improve-person"
+					>
+						<div :class="shared.settingLabel">
+							<N8nText step="sm" :class="shared.dataEntryLabel">{{ name }}</N8nText>
+						</div>
+						<N8nIconButton
+							variant="ghost"
+							size="small"
+							icon="x"
+							:disabled="disabled || off"
+							:class="shared.settingControl"
+							:aria-label="
+								i18n.baseText('agentImprove.settings.hears.remove', { interpolate: { name } })
+							"
+							@click="removePerson(name)"
+						/>
+					</div>
+				</div>
+			</div>
+
+			<div :class="shared.settingRow">
+				<div :class="shared.settingLabel">
+					<N8nText step="sm" bold :class="shared.dataEntryLabel">{{
 						i18n.baseText('agentImprove.settings.channel')
 					}}</N8nText>
+					<N8nText size="small" :class="shared.dataEntrySubLabel">{{
+						i18n.baseText('agentImprove.settings.channel.hint')
+					}}</N8nText>
+				</div>
+				<div :class="shared.settingControlWide">
 					<N8nSelect2
-						:id="ids.channel"
 						:model-value="settings.channel"
 						:items="channelItems"
 						:disabled="disabled || off"
-						size="small"
-						:class="$style.select"
+						size="medium"
+						:aria-label="i18n.baseText('agentImprove.settings.channel')"
 						data-test-id="agent-improve-channel"
 						@update:model-value="setChannel"
 					/>
 				</div>
-			</section>
+			</div>
 		</div>
 	</AgentPanel>
 </template>
 
 <style module lang="scss">
-// Three groups, set apart by space. Inside a group the rows sit close.
-.panel {
-	--improve-settings--label: 4rem;
-
+// The same spacing as the Advanced panel: rows apart by `sm`, a nested row indented with a line.
+.content {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--lg);
-}
-
-.group {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--2xs);
-
-	h4 {
-		margin: 0;
-	}
-}
-
-.modes {
-	// The DS radio fills its checked state with the brand token. Agents use the V4 near-black
-	// primary for a selected state, as on the solid button, so the group points both at it.
-	--background--brand: var(--color--primary);
-	--background--brand--hover: var(--color--primary);
-
-	gap: var(--spacing--xs);
-}
-
-// A label, then its control. Every row uses the same label column, so the controls start on one
-// line. A longer translated label wraps in its column.
-.row {
-	display: grid;
-	grid-template-columns: var(--improve-settings--label) minmax(0, 15rem);
-	align-items: center;
-	column-gap: var(--spacing--sm);
-	min-height: var(--height--lg);
-}
-
-.select {
+	gap: var(--spacing--sm);
 	width: 100%;
 }
 
-.people {
+.settingGroup {
 	display: flex;
 	flex-direction: column;
-	margin: 0;
-	padding: 0;
-	list-style: none;
+	gap: var(--spacing--2xs);
 }
 
-.person {
+.subSettings {
 	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--spacing--sm);
-	min-height: var(--height--md);
-}
-
-.peopleFooter {
-	display: flex;
-	margin-inline-start: calc(-1 * var(--spacing--2xs));
+	flex-direction: column;
+	gap: var(--spacing--xs);
+	padding-left: var(--spacing--sm);
+	border-left: var(--border);
 }
 </style>
