@@ -47,6 +47,26 @@ describe('test-run', () => {
 		'--shard=1/2',
 	]);
 
+	it.each([
+		{ decision: 'cached', status: 'HIT', scope: undefined },
+		{ decision: 'full', status: 'MISS', scope: { kind: 'full', reason: 'Config changed' } },
+		{ decision: 'skip', status: 'MISS', scope: { kind: 'skip', reason: 'No changes' } },
+	] as const)('plans only the full task for a $decision package', ({ status, scope }) => {
+		const job = deps(scope ? { pkg: scope } : {}, {
+			'test:unit': [task('pkg', 'test:unit', status)],
+		});
+
+		expect(runTestRun(args, job.deps)).toBe(0);
+		expect(job.dryRun.mock.calls).toEqual([['test:unit', [], args.filters, args.taskArgs]]);
+		if (scope?.kind === 'skip') {
+			expect(job.run).not.toHaveBeenCalled();
+		} else {
+			expect(job.run.mock.calls).toEqual([
+				['test:unit', ['--summarize'], ['--filter=pkg'], args.taskArgs],
+			]);
+		}
+	});
+
 	it('replays cached packages, runs full and scoped packages, and skips the rest', () => {
 		const {
 			run,
@@ -79,12 +99,10 @@ describe('test-run', () => {
 
 		// Dry runs keep the job's filters but drop --summarize. The full task never
 		// gets --only: without dependency tasks, turbo's hash misses dependency changes.
-		expect(dryRun).toHaveBeenCalledWith(
-			'test:unit',
-			[],
-			['--filter=!./packages/frontend/**'],
-			['--shard=1/2'],
-		);
+		expect(dryRun.mock.calls).toEqual([
+			['test:unit', [], args.filters, args.taskArgs],
+			['test:unit:changed', ['--only'], args.filters, args.taskArgs],
+		]);
 		expect(run.mock.calls).toEqual([
 			[
 				'test:unit',
@@ -137,7 +155,7 @@ describe('test-run', () => {
 	it.each(['test:unit', 'test:unit:changed'])(
 		'runs the full task with dependencies when the %s dry run fails',
 		(failedTask) => {
-			const job = deps({}, {});
+			const job = deps({ pkg: { kind: 'scoped', files: ['packages/pkg/src/a.ts'] } }, {});
 			job.dryRun.mockImplementation((taskName) => {
 				if (taskName === failedTask) throw new Error('turbo failed');
 				return [task('pkg', taskName)];
@@ -145,6 +163,7 @@ describe('test-run', () => {
 			job.run.mockReturnValue(23);
 
 			expect(runTestRun(args, job.deps)).toBe(23);
+			expect(job.dryRun.mock.calls.at(-1)?.[0]).toBe(failedTask);
 			expect(job.run.mock.calls).toEqual([
 				['test:unit', ['--summarize'], args.filters, args.taskArgs],
 			]);
@@ -193,6 +212,19 @@ describe('test-run', () => {
 		const spawn = vi.mocked(spawnSync);
 		const plan = (...tasks: DryRunTask[]) =>
 			({ status: 0, stdout: JSON.stringify({ tasks }) }) as never;
+
+		it('replays a coverage hit without a scoped dry run after an initial miss', () => {
+			const job = deps({}, { 'test:unit': [task('covered', args.fullTask)] });
+			const report = deps({}, { 'test:unit': [task('covered', args.fullTask, 'HIT')] });
+			const coverage = { fallback: job.deps, forPackage: () => report.deps };
+
+			expect(runTestRun(args, { ...job.deps, coverage })).toBe(0);
+			expect(job.dryRun.mock.calls).toEqual([['test:unit', [], args.filters, args.taskArgs]]);
+			expect(job.run).not.toHaveBeenCalled();
+			expect(report.run.mock.calls).toEqual([
+				['test:unit', ['--summarize'], ['--filter=covered'], args.taskArgs],
+			]);
+		});
 
 		it('rechecks only packages with coverage and keeps the original files for scoped tests', () => {
 			spawn

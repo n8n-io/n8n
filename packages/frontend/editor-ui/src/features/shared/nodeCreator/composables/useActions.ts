@@ -402,12 +402,16 @@ export const useActions = () => {
 			}
 		});
 
-		// Skip auto-added nodes the instance does not load, and their connections.
+		// Skip auto-added nodes the instance does not load or engine v2 does not run, and their
+		// connections. The picked node is then added alone.
 		const keptIndexes = nodes.flatMap((node, index) =>
-			node.isAutoAdd && nodeTypesStore.isNodeTypeUnavailable(node.type) ? [] : [index],
+			node.isAutoAdd &&
+			(nodeTypesStore.isNodeTypeUnavailable(node.type) || isNodeTypeIncompatible(node.type))
+				? []
+				: [index],
 		);
 		const keptNodes = keptIndexes.map((index) => nodes[index]);
-		// The alias rename and the auto-added nodes can bring in a type that engine v2 doesn't run.
+		// The alias rename can bring in a type that engine v2 doesn't run.
 		if (keptNodes.some((node) => isNodeTypeIncompatible(node.type))) {
 			return { nodes: [], connections: [] };
 		}

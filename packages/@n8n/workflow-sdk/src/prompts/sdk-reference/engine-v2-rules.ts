@@ -1,9 +1,12 @@
 import {
+	AI_AGENT_NODE_TYPE,
+	AI_SUB_NODE_DENYLIST,
 	checkEngineV2Eligibility,
+	MIN_AI_AGENT_VERSION,
 	NODE_TYPE_DENYLIST,
 	type EngineV2EligibilityWorkflow,
 } from '@n8n/workflow-engine-check';
-import type { INode } from 'n8n-workflow';
+import { NodeConnectionTypes, type INode } from 'n8n-workflow';
 
 import {
 	ENGINE_V2_NODE_SETTING_RULES,
@@ -134,22 +137,59 @@ function isBlocked(workflow: EngineV2EligibilityWorkflow): boolean {
 	);
 }
 
-/**
- * The node types that engine v2 does not run yet, from the engine check. A package
- * prefix hides the types that it already covers.
- */
+/** The node types that engine v2 does not run yet, from the engine check. */
 function unsupportedNodeTypes(): string[] {
-	const prefixes = NODE_TYPE_DENYLIST.filter((entry) => entry.type.endsWith('.')).map(
-		(entry) => entry.type,
-	);
-	const types = NODE_TYPE_DENYLIST.filter(
-		(entry) =>
-			!entry.type.endsWith('.') && !prefixes.some((prefix) => entry.type.startsWith(prefix)),
-	).map((entry) => `\`${entry.type}\``);
-	return [
-		...new Set(types),
-		...prefixes.map((prefix) => `every node whose type starts with \`${prefix}\``),
-	];
+	return NODE_TYPE_DENYLIST.map((entry) => `\`${entry.type}\``);
+}
+
+/**
+ * The SDK helper that connects a sub-node of each connection type. The prompt names the
+ * helper, not the connection type.
+ */
+const SUB_NODE_HELPERS: Readonly<Record<string, string>> = {
+	[NodeConnectionTypes.AiDocument]: 'documentLoader()',
+	[NodeConnectionTypes.AiEmbedding]: 'embedding()',
+	[NodeConnectionTypes.AiLanguageModel]: 'languageModel()',
+	[NodeConnectionTypes.AiMemory]: 'memory()',
+	[NodeConnectionTypes.AiOutputParser]: 'outputParser()',
+	[NodeConnectionTypes.AiReranker]: 'reranker()',
+	[NodeConnectionTypes.AiRetriever]: 'retriever()',
+	[NodeConnectionTypes.AiTextSplitter]: 'textSplitter()',
+	[NodeConnectionTypes.AiTool]: 'tool()',
+	[NodeConnectionTypes.AiVectorStore]: 'vectorStore()',
+};
+
+function describeType(type: string): string {
+	if (type === '*') return 'every node';
+	const wildcards = type.split('*').length - 1;
+	if (wildcards === 0) return `\`${type}\``;
+	if (wildcards === 1 && type.endsWith('*')) {
+		return `every node whose type starts with \`${type.slice(0, -1)}\``;
+	}
+	return `every node whose type matches \`${type}\` (\`*\` is any text)`;
+}
+
+/**
+ * The AI Agent and the sub-nodes that engine v2 does not run, from the sub-node denylist
+ * of the engine check.
+ */
+function supportedAiNodesLine(): string {
+	const groups = new Map<string, string[]>();
+	for (const entry of AI_SUB_NODE_DENYLIST) {
+		let key = 'with every SDK helper';
+		if (entry.connectionType !== undefined) {
+			const helper = SUB_NODE_HELPERS[entry.connectionType];
+			if (helper === undefined) {
+				throw new Error(`No SDK helper for the sub-node connection type "${entry.connectionType}"`);
+			}
+			key = `\`${helper}\``;
+		}
+		const types = groups.get(key) ?? [];
+		types.push(describeType(entry.type));
+		groups.set(key, types);
+	}
+	const denied = [...groups].map(([key, types]) => `${key}: ${types.join(', ')}`);
+	return `- Engine v2 runs the AI Agent (\`${AI_AGENT_NODE_TYPE}\`) of version ${MIN_AI_AGENT_VERSION} or later. It runs every sub-node of the AI Agent except these, by SDK helper: ${denied.join('; ')}. It also does not run sub-nodes from community packages, or a node as a tool when it does not run that node. Do not set \`retryOnFail\` or \`executeOnce\` on a sub-node, or \`onError\` on a tool: engine v2 does not support these settings on sub-nodes yet.`;
 }
 
 let cachedSettingRules:
@@ -206,6 +246,7 @@ function buildEngineV2BuildRules(): string {
 	if (nodeTypes.length > 0) {
 		lines.push(`- Engine v2 does not run these nodes yet: ${nodeTypes.join(', ')}.`);
 	}
+	lines.push(supportedAiNodesLine());
 
 	const blockedLimits = getBlockedEngineV2Limits();
 	const limits = LIMIT_PROBES.filter((probe) => blockedLimits.has(probe.id)).map(

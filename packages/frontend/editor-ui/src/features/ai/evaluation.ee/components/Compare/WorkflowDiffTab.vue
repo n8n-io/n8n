@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { N8nText } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import { N8nSelect2, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import omit from 'lodash/omit';
 import { deepCopy } from 'n8n-workflow';
@@ -112,14 +111,17 @@ const load = async () => {
 
 // Keep the two sides distinct: picking a version already on the other side
 // swaps them rather than diffing a version against itself.
-const onSourceChange = (next: number) => {
-	if (next === targetIndex.value) targetIndex.value = sourceIndex.value;
-	sourceIndex.value = next;
-};
-const onTargetChange = (next: number) => {
-	if (next === sourceIndex.value) sourceIndex.value = targetIndex.value;
-	targetIndex.value = next;
-};
+function onSourceChange(value: string | number | undefined) {
+	if (typeof value !== 'number') return;
+	if (value === targetIndex.value) targetIndex.value = sourceIndex.value;
+	sourceIndex.value = value;
+}
+
+function onTargetChange(value: string | number | undefined) {
+	if (typeof value !== 'number') return;
+	if (value === sourceIndex.value) sourceIndex.value = targetIndex.value;
+	targetIndex.value = value;
+}
 
 watch([sourceIndex, targetIndex], load, { immediate: true });
 </script>
@@ -138,37 +140,25 @@ watch([sourceIndex, targetIndex], load, { immediate: true });
 					<N8nText size="xsmall" color="text-light" bold>
 						{{ i18n.baseText('evaluation.compare.workflowDiff.base') }}
 					</N8nText>
-					<N8nSelect
+					<N8nSelect2
 						:model-value="sourceIndex"
+						:items="versionOptions"
 						size="small"
 						data-test-id="workflow-diff-source-select"
-						@update:model-value="onSourceChange(Number($event))"
-					>
-						<N8nOption
-							v-for="opt in versionOptions"
-							:key="opt.value"
-							:value="opt.value"
-							:label="opt.label"
-						/>
-					</N8nSelect>
+						@update:model-value="onSourceChange"
+					/>
 				</label>
 				<label :class="$style.control">
 					<N8nText size="xsmall" color="text-light" bold>
 						{{ i18n.baseText('evaluation.compare.workflowDiff.compare') }}
 					</N8nText>
-					<N8nSelect
+					<N8nSelect2
 						:model-value="targetIndex"
+						:items="versionOptions"
 						size="small"
 						data-test-id="workflow-diff-target-select"
-						@update:model-value="onTargetChange(Number($event))"
-					>
-						<N8nOption
-							v-for="opt in versionOptions"
-							:key="opt.value"
-							:value="opt.value"
-							:label="opt.label"
-						/>
-					</N8nSelect>
+						@update:model-value="onTargetChange"
+					/>
 				</label>
 			</div>
 

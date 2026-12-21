@@ -297,18 +297,17 @@ export class EngineV2ExecutionReader {
 			workflow,
 			withCancellationError(
 				snapshot,
-				toV1RunExecutionData(
-					snapshot.graph,
-					snapshot.steps ?? [],
-					workflow.pinData,
-					toExecutionLinks(snapshot),
-				),
+				toV1RunExecutionData(snapshot.graph, snapshot.steps ?? [], {
+					pinData: workflow.pinData,
+					links: toExecutionLinks(snapshot),
+					journal: snapshot.journal ?? [],
+				}),
 			),
 		);
 	}
 
 	private toExecutionBase(snapshot: ExecutionSnapshot): IExecutionBase {
-		// No real run timing yet (CAT-4234), so both come from the row.
+		// No real run timing yet (CET-304), so both come from the row.
 		const startedAt = new Date(snapshot.createdAt);
 
 		return {

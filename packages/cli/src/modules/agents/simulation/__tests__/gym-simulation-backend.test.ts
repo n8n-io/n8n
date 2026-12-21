@@ -164,6 +164,33 @@ const get = (path: string, host = 'slack.com'): OutboundRequest => ({
 	url: `https://${host}${path}`,
 });
 
+/** A request to the MCP server `linear`, with its JSON-RPC message as the test chat sends it. */
+const mcp = (method: string, message?: Record<string, unknown>): OutboundRequest => ({
+	protocol: 'mcp',
+	server: 'linear',
+	method,
+	headers: { 'content-type': 'application/json' },
+	...(message ? { body: { jsonrpc: '2.0', ...message } } : {}),
+});
+
+/** What the MCP client sends to list the tools of a server, before the agent calls a tool. */
+const mcpToolListing = [
+	mcp('POST', { id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18' } }),
+	mcp('POST', { method: 'notifications/initialized' }),
+	mcp('GET'),
+	mcp('POST', { id: 1, method: 'tools/list', params: {} }),
+];
+
+const mcpToolCall = mcp('POST', {
+	id: 2,
+	method: 'tools/call',
+	params: { name: 'create_issue', arguments: { title: 'Bug' } },
+});
+
+/** The session sends the tool listing outside of a tool call. */
+const noToolCall = { toolName: 'unknown' };
+const mcpCall = { toolCallId: 'tc-1', toolName: 'linear_create_issue' };
+
 describe('GymSimulationBackend', () => {
 	it('marks a tool simulated only when the Gym serves it', async () => {
 		const { backend } = setup();
@@ -944,21 +971,45 @@ describe('GymSimulationBackend', () => {
 			});
 		});
 
-		it.each([
-			{ protocol: 'mcp', server: 'linear', method: 'tools/call' },
-			{ protocol: 'web_search', args: { query: 'n8n' } },
-		] as const)('lets the LLM mock answer a $protocol request', async (request) => {
+		it.each([mcpToolCall, { protocol: 'web_search', args: { query: 'n8n' } }] as const)(
+			'lets the LLM mock answer a $protocol request',
+			async (request) => {
+				const fallback = llmMock();
+				const { backend, telemetry } = setup({ fallback: fallback.backend });
+				const world = await backend.openWorld(openInput);
+
+				await expect(world.handleRequest(request, { toolName: 'tool' })).resolves.toEqual(
+					madeUp('gym_unsupported_tool'),
+				);
+				expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
+					agent_id: 'agent-1',
+					user_id: 'user-1',
+					protocol: request.protocol,
+					served_by: 'llm-mock',
+					fallback_reason: 'gym_unsupported_tool',
+				});
+			},
+		);
+
+		it('records an MCP tool call, but not the tool listing that comes before it', async () => {
 			const fallback = llmMock();
 			const { backend, telemetry } = setup({ fallback: fallback.backend });
 			const world = await backend.openWorld(openInput);
 
-			await expect(world.handleRequest(request, { toolName: 'tool' })).resolves.toEqual(
-				madeUp('gym_unsupported_tool'),
-			);
+			for (const request of mcpToolListing) {
+				await expect(world.handleRequest(request, noToolCall)).resolves.toEqual(
+					madeUp('gym_unsupported_tool'),
+				);
+			}
+			expect(telemetry.track).not.toHaveBeenCalled();
+
+			await world.handleRequest(mcpToolCall, mcpCall);
+
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
 			expect(telemetry.track).toHaveBeenCalledWith(SIMULATED, {
 				agent_id: 'agent-1',
 				user_id: 'user-1',
-				protocol: request.protocol,
+				protocol: 'mcp',
 				served_by: 'llm-mock',
 				fallback_reason: 'gym_unsupported_tool',
 			});
@@ -1155,6 +1206,21 @@ describe('GymSimulationBackend', () => {
 			expect(telemetry.track).toHaveBeenCalledWith(
 				SIMULATED,
 				expect.objectContaining({ served_by: 'llm-mock', fallback_reason: 'gym_not_loaded' }),
+			);
+		});
+
+		it('records an MCP tool call, but not the tool listing that comes before it', async () => {
+			const fallback = llmMock();
+			const { backend, telemetry } = setup({ ...options, fallback: fallback.backend });
+			const world = await backend.openWorld(openInput);
+
+			for (const request of mcpToolListing) await world.handleRequest(request, noToolCall);
+			await world.handleRequest(mcpToolCall, mcpCall);
+
+			expect(telemetry.track).toHaveBeenCalledTimes(1);
+			expect(telemetry.track).toHaveBeenCalledWith(
+				SIMULATED,
+				expect.objectContaining({ protocol: 'mcp', fallback_reason: 'gym_not_loaded' }),
 			);
 		});
 
