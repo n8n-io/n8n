@@ -242,6 +242,11 @@ async function onCreate() {
 		emit('update:modelValue', [...props.modelValue, newTag.id]);
 
 		filter.value = '';
+		const input = container.value?.querySelector('input');
+		if (input instanceof HTMLInputElement) {
+			input.value = '';
+			input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+		}
 	} catch (error) {
 		showError(error, i18n.baseText('tagsDropdown.showError.title'), {
 			message: i18n.baseText('tagsDropdown.showError.message', { interpolate: { name } }),

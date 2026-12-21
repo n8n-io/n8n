@@ -89,6 +89,9 @@ describe('TagsDropdown - combobox input', () => {
 			expect(createTag).toHaveBeenCalledWith('new-tag');
 		});
 		expect(emitted()['manage-tags']).toBeUndefined();
+		await waitFor(() => {
+			expect(input).toHaveValue('');
+		});
 	});
 
 	it('emits the selected tag id', async () => {
