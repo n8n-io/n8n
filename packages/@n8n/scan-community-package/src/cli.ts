@@ -79,8 +79,10 @@ const run = async (spec: string): Promise<{ report: JsonReport; exitCode: number
 			console.log(
 				`\n⚠️ ${warnings.length} lint warning${warnings.length === 1 ? '' : 's'}. Warnings do not fail the scan:`,
 			);
-			for (const { file, line, column, rule, message } of warnings) {
-				console.log(`  ${file}:${line}:${column}  ${message}${rule ? `  (${rule})` : ''}`);
+			for (const { file, line, column, rule, message, suppressed } of warnings) {
+				console.log(
+					`  ${file}:${line}:${column}  ${suppressed ? '[turned off by an inline comment] ' : ''}${message}${rule ? `  (${rule})` : ''}`,
+				);
 			}
 		}
 

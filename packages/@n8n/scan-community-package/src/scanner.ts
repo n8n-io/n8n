@@ -43,6 +43,8 @@ export type Finding = {
 	readonly message: string;
 	/** Which download the file is in: the attested source repository or the npm tarball. */
 	readonly origin?: 'source' | 'package';
+	/** An `eslint-disable` comment in the file turns off this finding. */
+	readonly suppressed?: boolean;
 };
 
 export const CHECKS = {
@@ -471,6 +473,18 @@ export const buildScanConfig = async (): Promise<Linter.Config[]> => {
 	);
 };
 
+const toFinding = (
+	packageDir: string,
+	result: ESLint.LintResult,
+	message: Linter.LintMessage,
+): Finding => ({
+	file: path.relative(packageDir, result.filePath),
+	line: message.line,
+	column: message.column,
+	rule: message.ruleId,
+	message: message.message,
+});
+
 const findingsWithSeverity = (
 	packageDir: string,
 	results: readonly ESLint.LintResult[],
@@ -479,22 +493,25 @@ const findingsWithSeverity = (
 	results.flatMap((result) =>
 		result.messages
 			.filter((message) => message.severity === severity)
-			.map((message) => ({
-				file: path.relative(packageDir, result.filePath),
-				line: message.line,
-				column: message.column,
-				rule: message.ruleId,
-				message: message.message,
-			})),
+			.map((message) => toFinding(packageDir, result, message)),
+	);
+
+const suppressedFindings = (packageDir: string, results: readonly ESLint.LintResult[]): Finding[] =>
+	results.flatMap((result) =>
+		result.suppressedMessages.map((message) => ({
+			...toFinding(packageDir, result, message),
+			suppressed: true,
+		})),
 	);
 
 export const lintDirectory = async (
 	packageDir: string,
 	filePatterns = ['**/*.js', '**/*.ts', '**/*.json'],
 ): Promise<AnalysisResult> => {
+	// Inline comments let authors turn off a rule that reports a false positive.
+	// The scan lists each suppressed finding as a warning, so reviewers can see it.
 	const eslint = new ESLint({
 		cwd: packageDir,
-		allowInlineConfig: false,
 		overrideConfigFile: true,
 		overrideConfig: await buildScanConfig(),
 	});
@@ -516,7 +533,10 @@ export const lintDirectory = async (
 
 		const results = await eslint.lintFiles(filesToLint);
 		const findings = findingsWithSeverity(packageDir, results, ESLINT_SEVERITY.ERROR);
-		const warnings = findingsWithSeverity(packageDir, results, ESLINT_SEVERITY.WARNING);
+		const warnings = [
+			...findingsWithSeverity(packageDir, results, ESLINT_SEVERITY.WARNING),
+			...suppressedFindings(packageDir, results),
+		];
 
 		if (findings.length > 0) {
 			const formatter = await eslint.loadFormatter('stylish');

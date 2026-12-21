@@ -80,7 +80,7 @@ The file has this shape:
 - `check` names the check that did not pass: `provenance`, `source` or `eslint`. It is `null` when the package passed, or when the scan stopped before the first check (for example, the package does not exist on npm).
 - `message` gives the reason when the package did not pass.
 - `findings` lists the ESLint errors. `origin` tells if the file is in the attested source repository (`source`) or in the npm tarball (`package`). `file` is relative to that location.
-- `warnings` lists the ESLint warnings, in the same shape as `findings`. Warnings never fail a scan and do not change `status` or the exit code. They are listed on a `passed` scan too, so check them before you submit.
+- `warnings` lists the ESLint warnings, in the same shape as `findings`. A finding that an inline comment turned off has `"suppressed": true` (see [Turn off a rule with an inline comment](#turn-off-a-rule-with-an-inline-comment)). Warnings never fail a scan and do not change `status` or the exit code. They are listed on a `passed` scan too, so check them before you submit.
 - `skippedChecks` lists the checks that did not run, so a `passed` status does not cover them. A local scan skips `provenance` and `source`. A scan of a published package skips nothing.
 - `source` is the GitHub repository and commit that the npm provenance attestation says the package was built from, which is the source that the scan lints. It is `null` when the scan has not fetched the source, for example for a local scan or when the provenance check fails.
 
@@ -95,6 +95,10 @@ The scanner runs these steps in sequence. It stops at the first step that fails.
    - the published npm tarball: all `.js` files and `package.json`
 
    Only ESLint errors make a scan fail. ESLint warnings are reported in the output and in `warnings` in the JSON result, but the package still passes.
+
+### Turn off a rule with an inline comment
+
+If a rule reports a problem that is not correct for your code, you can turn off the rule with an `eslint-disable` comment, for example `// eslint-disable-next-line <rule> -- <reason>`. Write the reason after `--`. The scan does not fail on a finding that a comment turns off. It shows the finding as a warning with `"suppressed": true`, so reviewers can see it.
 
 ### Exit codes
 

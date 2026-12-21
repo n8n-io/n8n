@@ -479,6 +479,35 @@ describe('lintDirectory', () => {
 		});
 	});
 
+	it('lets an inline comment turn off a rule, and reports the suppressed finding as a warning', async () => {
+		fixtureDir = makeFixturePackage({
+			'package.json': {
+				name: 'n8n-nodes-fixture',
+				version: '1.0.0',
+				description: 'A fixture community node package',
+				license: 'MIT',
+				author: { name: 'Test Author', email: 'test@example.com' },
+				keywords: ['n8n-community-node-package'],
+				peerDependencies: { 'n8n-workflow': '*' },
+				n8n: { n8nNodesApiVersion: 1, nodes: ['dist/nodes/Foo/Foo.node.js'] },
+			},
+			'nodes/Foo/Foo.node.ts':
+				"// eslint-disable-next-line no-console -- debug output\nconsole.log('debug');\nexport class Foo {}\n",
+		});
+
+		const result = await lintDirectory(fixtureDir, SOURCE_FILE_PATTERNS);
+
+		expect(result.passed).toBe(true);
+		expect(result.warnings).toContainEqual({
+			file: path.join('nodes', 'Foo', 'Foo.node.ts'),
+			line: 2,
+			column: 1,
+			rule: 'no-console',
+			message: 'Unexpected console statement.',
+			suppressed: true,
+		});
+	});
+
 	it('returns passed when the package contains no lintable files', async () => {
 		fixtureDir = makeFixturePackage({
 			'README.md': '# empty package\n',
