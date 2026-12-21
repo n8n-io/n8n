@@ -63,7 +63,9 @@ function isTool(value: unknown): value is StructuredTool | Tool {
 
 /** A zod 4 object with the keys of the zod 3 HITL schema that parses with it and shows its JSON Schema to the model. */
 function toZod4HitlSchema(hitlNodeSchema: z.AnyZodObject, jsonSchema: Record<string, unknown>) {
-	const shape = Object.fromEntries(Object.keys(hitlNodeSchema.shape).map((key) => [key, z4.any()]));
+	const shape = Object.fromEntries(
+		Object.keys(hitlNodeSchema.shape).map((key) => [key, z4.any().optional()]),
+	);
 
 	return z4
 		.object(shape)
