@@ -15,6 +15,8 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 const props = defineProps<{
 	cases: ModelComparisonCaseRow[];
 	models: ModelAggregate[];
+	/** The builder is embedded in another page: a run shows its mark, but does not open. */
+	embedded?: boolean;
 }>();
 
 const emit = defineEmits<{ 'open-session': [sessionId: string] }>();
@@ -83,7 +85,7 @@ function resultOf(run: ModelComparisonCaseRun): Result {
 							:title="i18n.baseText(RESULT_LABEL_KEYS[resultOf(run)])"
 						>
 							<N8nButton
-								v-if="run.sessionId"
+								v-if="run.sessionId && !embedded"
 								variant="ghost"
 								size="xsmall"
 								icon-only

@@ -60,11 +60,12 @@ const storedSettings = useLocalStorage<ImproveSettings>(
 const demoSettings = ref<ImproveSettings>({ ...FIXTURE_SETTINGS, emails: [] });
 /** What the controls show and change: the demo settings in the demo, else the stored ones. */
 const settings = computed(() => (props.demo ? demoSettings.value : storedSettings.value));
-// A new demo, as after back and forward, starts from the fixture settings again.
+// A new demo, as after back and forward, starts from the fixture settings again. So does another
+// user, project or agent: the panel can stay mounted while they change.
 watch(
-	() => props.demo,
-	(demo) => {
-		if (demo) demoSettings.value = { ...FIXTURE_SETTINGS, emails: [] };
+	[() => props.demo, () => props.projectId, () => props.agentId, () => usersStore.currentUserId],
+	() => {
+		demoSettings.value = { ...FIXTURE_SETTINGS, emails: [] };
 	},
 );
 

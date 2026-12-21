@@ -180,4 +180,29 @@ describe('AgentImproveSettingsPanel', () => {
 
 		expect(tags()).toHaveLength(0);
 	});
+
+	it.each([
+		['agent', { projectId: 'p-1', agentId: 'a-2' }],
+		['project', { projectId: 'p-2', agentId: 'a-1' }],
+	])('forgets the demo recipients when the %s changes in place', async (_, next) => {
+		const { getByRole, getByTestId, rerender } = renderComponent({
+			pinia: pinia(),
+			props: { projectId: 'p-1', agentId: 'a-1', demo: true },
+		});
+		const tags = () =>
+			getByTestId('agent-improve-emails').querySelectorAll('[data-reka-collection-item]');
+		await userEvent.type(
+			getByRole('textbox', { name: 'Who hears about it' }),
+			'demo@example.com{Enter}',
+		);
+		expect(tags()).toHaveLength(1);
+
+		await rerender({ ...next, demo: true });
+
+		expect(tags()).toHaveLength(0);
+		// The demo address is never stored, for any agent.
+		for (let i = 0; i < localStorage.length; i++) {
+			expect(localStorage.getItem(localStorage.key(i) ?? '')).not.toContain('demo@example.com');
+		}
+	});
 });

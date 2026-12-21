@@ -54,10 +54,10 @@ vi.mock('@/features/agents/agentComparisons.store', () => ({
 vi.mock('@/features/agents/components/AgentModelComparisonReport.vue', () => ({
 	default: {
 		name: 'AgentModelComparisonReport',
-		props: ['comparisonId'],
+		props: ['comparisonId', 'embedded'],
 		emits: ['back'],
 		template:
-			'<div data-test-id="comparison-report-stub">{{ comparisonId }}<button data-test-id="report-back" @click="$emit(\'back\')" /></div>',
+			'<div data-test-id="comparison-report-stub" :data-embedded="String(embedded)">{{ comparisonId }}<button data-test-id="report-back" @click="$emit(\'back\')" /></div>',
 	},
 }));
 
@@ -686,6 +686,8 @@ describe('AgentImproveSection', () => {
 			.get(testId('agent-improve-model-details'))
 			.trigger('click');
 		expect(wrapper.get(testId('comparison-report-stub')).text()).toContain('cmp-1');
+		// The report of an embedded builder does not open replays, which would change the host route.
+		expect(wrapper.get(testId('comparison-report-stub')).attributes('data-embedded')).toBe('true');
 
 		await wrapper.get(testId('report-back')).trigger('click');
 		expect(wrapper.find(testId('agent-improve-landing')).exists()).toBe(true);

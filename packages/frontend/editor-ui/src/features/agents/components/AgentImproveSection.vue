@@ -834,10 +834,11 @@ function onUndo() {
 <template>
 	<AgentModelComparisonReport
 		v-if="openComparisonId"
-		:key="`${agentId}:${openComparisonId}`"
+		:key="`${projectId}:${agentId}:${openComparisonId}`"
 		:project-id="projectId"
 		:agent-id="agentId"
 		:comparison-id="openComparisonId"
+		:embedded="embedded"
 		@back="closeReport"
 	/>
 

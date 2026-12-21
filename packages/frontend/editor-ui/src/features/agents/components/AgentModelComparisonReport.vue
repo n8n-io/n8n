@@ -26,7 +26,16 @@ import {
 } from '@/features/agents/composables/useComparisonPolling';
 import { AGENT_SESSION_DETAIL_VIEW } from '@/features/agents/constants';
 
-const props = defineProps<{ projectId: string; agentId: string; comparisonId: string }>();
+const props = defineProps<{
+	projectId: string;
+	agentId: string;
+	comparisonId: string;
+	/**
+	 * The builder is embedded in another page (artifact mode). The replayed sessions do not open,
+	 * because that would change the route of the host.
+	 */
+	embedded?: boolean;
+}>();
 const emit = defineEmits<{ back: [] }>();
 
 const i18n = useI18n();
@@ -63,13 +72,20 @@ onBeforeUnmount(() => {
 	disposed = true;
 });
 
-async function fetchReport() {
+/** The newest report request. Only it may change the page, on success and on failure. */
+let reportRequest = 0;
+
+async function fetchReport(): Promise<{ status: string }> {
+	const own = ++reportRequest;
+	const isNewest = () => !disposed && own === reportRequest;
 	try {
 		const loaded = await comparisonsStore.load(projectId.value, agentId.value, comparisonId.value);
-		errorShown = false;
+		if (isNewest()) errorShown = false;
 		return loaded;
 	} catch (error) {
-		if (disposed) throw error;
+		// An older request, as a poll that ends after Cancel loaded the report again, changes
+		// nothing. It does not stop the polling either, so it ends as a passing result.
+		if (!isNewest()) return { status: disposed ? 'cancelled' : 'running' };
 		// A permanent error ends the polling, also when a report from an earlier load is on the
 		// page: the comparison is gone, or the user has no access to it. The page shows an error
 		// with Retry, and the toast shows once.
@@ -96,6 +112,8 @@ const polling = useComparisonPolling(fetchReport);
 onMounted(() => polling.start());
 
 function retryLoad() {
+	// A request from before Retry must not show the error again.
+	reportRequest += 1;
 	loadFailed.value = false;
 	errorShown = false;
 	polling.start();
@@ -105,19 +123,19 @@ async function onCancel() {
 	cancelling.value = true;
 	try {
 		await comparisonsStore.cancel(projectId.value, agentId.value, comparisonId.value);
-		await fetchReport();
 	} catch (error) {
-		// A permanent load error already shows its own toast and the error state. A closed page
-		// shows nothing.
-		if (!disposed && !loadFailed.value) {
-			toast.showError(error, i18n.baseText('agentComparison.report.cancelError'));
-		}
+		// A closed page shows nothing.
+		if (!disposed) toast.showError(error, i18n.baseText('agentComparison.report.cancelError'));
+		return;
 	} finally {
 		cancelling.value = false;
 	}
+	// The cancel worked. A failed load after it shows its own error, not a cancel error.
+	await fetchReport().catch(() => {});
 }
 
 function openSession(threadId: string) {
+	if (props.embedded) return;
 	void router.push({
 		name: AGENT_SESSION_DETAIL_VIEW,
 		params: { projectId: projectId.value, agentId: agentId.value, threadId },
@@ -219,6 +237,7 @@ function openSession(threadId: string) {
 				<AgentModelComparisonCases
 					:cases="report.cases"
 					:models="report.models"
+					:embedded="embedded"
 					@open-session="openSession"
 				/>
 			</section>

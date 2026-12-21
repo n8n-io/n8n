@@ -98,10 +98,10 @@ const report = (overrides: Partial<ModelComparisonReport> = {}): ModelComparison
 	...overrides,
 });
 
-async function mountReport(current: ModelComparisonReport | null = report()) {
+async function mountReport(current: ModelComparisonReport | null = report(), embedded = false) {
 	state.reports = current ? { 'cmp-1': current } : {};
 	const wrapper = mount(AgentModelComparisonReport, {
-		props: { projectId: 'p-1', agentId: 'a-1', comparisonId: 'cmp-1' },
+		props: { projectId: 'p-1', agentId: 'a-1', comparisonId: 'cmp-1', embedded },
 	});
 	await flushPromises();
 	return wrapper;
@@ -326,5 +326,80 @@ describe('AgentModelComparisonReport', () => {
 		await flushPromises();
 
 		expect(state.showError).not.toHaveBeenCalled();
+	});
+
+	it('does not open a replayed session in an embedded builder, because that would change the host route', async () => {
+		const wrapper = await mountReport(report(), true);
+
+		expect(wrapper.find('[data-test-id="comparison-run"] button').exists()).toBe(false);
+		expect(wrapper.find('[data-test-id="comparison-run"]').exists()).toBe(true);
+		expect(state.routerPush).not.toHaveBeenCalled();
+	});
+
+	it('ignores a late permanent error of an older request after Cancel loaded the report again', async () => {
+		let failPoll: (error: Error) => void = () => {};
+		state.load.mockImplementationOnce(
+			async () =>
+				await new Promise((_, reject) => {
+					failPoll = reject;
+				}),
+		);
+		const wrapper = await mountReport(report({ status: 'running', finishedRuns: 1 }));
+		const poll = state.pollingFetch?.();
+
+		// Cancel, and the newer load works.
+		state.load.mockImplementationOnce(async () => {
+			state.reports = { 'cmp-1': report({ status: 'cancelled' }) };
+			return state.reports['cmp-1'];
+		});
+		await wrapper.get('[data-test-id="comparison-cancel"]').trigger('click');
+		await flushPromises();
+
+		failPoll(Object.assign(new Error('not found'), { httpStatusCode: 404 }));
+		// The older request ends as a passing result, so the polling does not stop on it.
+		await expect(poll).resolves.toEqual({ status: 'running' });
+		await flushPromises();
+
+		expect(state.pollingStop).not.toHaveBeenCalled();
+		expect(state.showError).not.toHaveBeenCalled();
+		expect(wrapper.find('[data-test-id="comparison-load-error"]').exists()).toBe(false);
+	});
+
+	it('ignores a late success of an older request after a newer one failed for good', async () => {
+		let finishPoll: () => void = () => {};
+		state.load.mockImplementationOnce(
+			async () =>
+				await new Promise((resolve) => {
+					finishPoll = () => resolve(report());
+				}),
+		);
+		const wrapper = await mountReport(report({ status: 'running', finishedRuns: 1 }));
+		const older = state.pollingFetch?.();
+
+		state.load.mockRejectedValueOnce(Object.assign(new Error('gone'), { httpStatusCode: 404 }));
+		await state.pollingFetch?.().catch(() => {});
+		await flushPromises();
+		expect(wrapper.find('[data-test-id="comparison-load-error"]').exists()).toBe(true);
+
+		finishPoll();
+		await older;
+		await flushPromises();
+
+		// The error of the newest request stays, with one toast.
+		expect(wrapper.find('[data-test-id="comparison-load-error"]').exists()).toBe(true);
+		expect(state.showError).toHaveBeenCalledTimes(1);
+	});
+
+	it('shows a cancel error only when the cancel fails, not when the load after it fails', async () => {
+		const wrapper = await mountReport(report({ status: 'running', finishedRuns: 1 }));
+		state.load.mockRejectedValueOnce(Object.assign(new Error('busy'), { httpStatusCode: 503 }));
+
+		await wrapper.get('[data-test-id="comparison-cancel"]').trigger('click');
+		await flushPromises();
+
+		expect(state.showError).not.toHaveBeenCalledWith(
+			expect.anything(),
+			'agentComparison.report.cancelError',
+		);
 	});
 });
