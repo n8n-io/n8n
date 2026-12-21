@@ -19,6 +19,9 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 	const summariesAgentId = ref<string | null>(null);
 	const reports = ref<Record<string, ModelComparisonReport>>({});
 	let listRequest = 0;
+	/** The newest report request for each comparison. */
+	const reportRequests = new Map<string, number>();
+	let reportRequest = 0;
 
 	/** The comparisons of an agent. Empty until the list of that agent has loaded. */
 	function summariesFor(agentId: string): ModelComparisonSummary[] {
@@ -53,12 +56,21 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 		agentId: string,
 		comparisonId: string,
 	): Promise<ModelComparisonReport> {
+		const request = ++reportRequest;
+		reportRequests.set(comparisonId, request);
 		const report = await comparisonsApi.getComparison(
 			rootStore.restApiContext,
 			projectId,
 			agentId,
 			comparisonId,
 		);
+		const current = reports.value[comparisonId];
+		// A response older than the newest request for this comparison, or a running report after
+		// a completed one, is out of date. The newer report stays.
+		const outdated =
+			reportRequests.get(comparisonId) !== request ||
+			(current?.status === 'completed' && report.status !== 'completed');
+		if (outdated && current) return current;
 		reports.value = { ...reports.value, [comparisonId]: report };
 		return report;
 	}

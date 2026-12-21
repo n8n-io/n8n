@@ -281,6 +281,46 @@ describe('AgentImproveSection', () => {
 		);
 	});
 
+	it('shows no fixture data after the first comparison starts, also when the list fails to load', async () => {
+		const wrapper = await mountSection();
+		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(true);
+
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		const { data } = state.openModalWithData.mock.calls[0][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+		let failList: (error: Error) => void = () => {};
+		state.list.mockImplementationOnce(
+			async () =>
+				await new Promise<void>((_, reject) => {
+					failList = reject;
+				}),
+		);
+		data.onStarted('cmp-new');
+		await flushPromises();
+
+		// Pending until the list shows the new comparison. No actionable fixture suggestion.
+		expect(wrapper.find(testId('agent-improve-pending')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+
+		failList(new Error('offline'));
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [summary('cmp-new', { status: 'running', finishedRuns: 0 })];
+		});
+		await wrapper.get(testId('agent-improve-start-retry')).trigger('click');
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-running')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-launch')).exists()).toBe(false);
+	});
+
 	it('opens the report of a model in the URL from View details', async () => {
 		const wrapper = await mountSection({
 			summaries: [summary('cmp-1')],

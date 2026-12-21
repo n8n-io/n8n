@@ -85,6 +85,38 @@ describe('useAgentComparisonsStore', () => {
 		expect(store.reports['cmp-1']).toEqual(report);
 	});
 
+	it('keeps the newest report when an older response for the same comparison comes last', async () => {
+		let answerOld: (value: unknown) => void = () => {};
+		api.getComparison
+			.mockReturnValueOnce(
+				new Promise((resolve) => {
+					answerOld = resolve;
+				}),
+			)
+			.mockResolvedValueOnce({ id: 'cmp-1', status: 'completed' });
+		const store = useAgentComparisonsStore();
+
+		const old = store.load('project-1', 'agent-1', 'cmp-1');
+		await store.load('project-1', 'agent-1', 'cmp-1');
+		answerOld({ id: 'cmp-1', status: 'running' });
+		await old;
+
+		expect(store.reports['cmp-1']).toEqual({ id: 'cmp-1', status: 'completed' });
+	});
+
+	it('does not replace a completed report with a running one', async () => {
+		api.getComparison
+			.mockResolvedValueOnce({ id: 'cmp-1', status: 'completed' })
+			.mockResolvedValueOnce({ id: 'cmp-1', status: 'running' });
+		const store = useAgentComparisonsStore();
+
+		await store.load('project-1', 'agent-1', 'cmp-1');
+		const second = await store.load('project-1', 'agent-1', 'cmp-1');
+
+		expect(second).toEqual({ id: 'cmp-1', status: 'completed' });
+		expect(store.reports['cmp-1']).toEqual({ id: 'cmp-1', status: 'completed' });
+	});
+
 	it('estimates and starts a comparison with the input of the user', async () => {
 		api.estimateComparison.mockResolvedValue({ cases: 2, runs: 12 });
 		api.startComparison.mockResolvedValue({ id: 'cmp-1' });

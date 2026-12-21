@@ -130,7 +130,24 @@ const latestCompleted = computed(() =>
 	summaries.value.find((summary) => summary.status === 'completed'),
 );
 /** The agent has a comparison of its own. Then the tab shows no fixture data. */
-const hasRealComparison = computed(() => summaries.value.length > 0);
+/** The comparison that this page started for the agent. The list can still miss it. */
+const startedId = ref<string | null>(null);
+/** The last load of the list for this agent failed. */
+const listFailed = ref(false);
+/**
+ * The agent has a comparison of its own, also one that this page just started. Then the tab shows
+ * no fixture data.
+ */
+const hasRealComparison = computed(() => summaries.value.length > 0 || startedId.value !== null);
+/**
+ * The comparison that this page started, while the list does not show it yet: pending until the
+ * list loads, or an error with Retry when the list fails to load.
+ */
+const startState = computed<'pending' | 'error' | null>(() => {
+	const id = startedId.value;
+	if (id === null || summaries.value.some((summary) => summary.id === id)) return null;
+	return listFailed.value ? 'error' : 'pending';
+});
 /**
  * The comparisons that failed or were cancelled after the newest completed one. Their rows stay,
  * so a run that ends badly does not disappear from the tab.
@@ -155,7 +172,9 @@ async function loadList() {
 		if (agentId !== props.agentId) return { status: 'completed' };
 		loadedAgentId.value = agentId;
 		failedAgentId.value = null;
+		listFailed.value = false;
 	} catch (error) {
+		if (agentId === props.agentId) listFailed.value = true;
 		if (agentId === props.agentId && loadedAgentId.value !== agentId) {
 			// A list that loaded before stays on the page. Without one, the tab shows the error,
 			// and Retry loads it again. Polling stops, so the toast shows once.
@@ -248,7 +267,10 @@ function openCompareModal() {
 			projectId: props.projectId,
 			agentId: props.agentId,
 			// The new comparison shows as rows that run. Its report opens from View details.
-			onStarted: () => refresh(),
+			onStarted: (comparisonId: string) => {
+				startedId.value = comparisonId;
+				refresh();
+			},
 		},
 	});
 }
@@ -552,6 +574,8 @@ watch(
 		undoChange.value = null;
 		localComparisonId.value = null;
 		reportFailedId.value = null;
+		startedId.value = null;
+		listFailed.value = false;
 	},
 );
 
@@ -619,6 +643,32 @@ function onUndo() {
 			</N8nButton>
 		</template>
 	</N8nEmptyState>
+
+	<N8nEmptyState
+		v-else-if="loadedAgentId === agentId && startState === 'error'"
+		:icon="{ type: 'icon', value: 'circle-alert' }"
+		:heading="i18n.baseText('agentComparison.list.loadError')"
+		:description="i18n.baseText('agentImprove.loadError.description')"
+		data-test-id="agent-improve-start-error"
+	>
+		<template #additionalContent>
+			<N8nButton
+				variant="outline"
+				icon="refresh-cw"
+				:loading="retrying"
+				data-test-id="agent-improve-start-retry"
+				@click="retry"
+			>
+				{{ i18n.baseText('generic.retry') }}
+			</N8nButton>
+		</template>
+	</N8nEmptyState>
+
+	<N8nLoading2
+		v-else-if="loadedAgentId === agentId && startState === 'pending'"
+		:rows="4"
+		data-test-id="agent-improve-pending"
+	/>
 
 	<N8nEmptyState
 		v-else-if="loadedAgentId === agentId && reportState === 'error'"
