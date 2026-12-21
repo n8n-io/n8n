@@ -315,7 +315,12 @@ describe('Internal API /rest/execution-limits/scopes/:scope', () => {
 		async (scope) => {
 			const agent = testServer.authAgentFor(owner);
 			const scopePath = `/execution-limits/scopes/${scope}`;
-			const limits = { name: 'Standard', periodUnit: 'month', maxExecutions: 1000 } as const;
+			const limits = {
+				name: 'Standard',
+				description: 'Monthly project limit',
+				periodUnit: 'month',
+				maxExecutions: 1000,
+			} as const;
 			const { id } = await Container.get(ExecutionLimitPolicyService).createPolicy(limits, {
 				userId: owner.id,
 				publicApi: false,
