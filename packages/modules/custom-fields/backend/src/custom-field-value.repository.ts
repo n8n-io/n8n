@@ -136,6 +136,13 @@ export class CustomFieldValueRepository {
 		return await this.table.managerFor(ctx).findBy(Person, { id: In(userIds) });
 	}
 
+	/** The people with the given emails. Emails match without case. */
+	async findPeopleByEmails(emails: string[], ctx: OperationContext): Promise<Person[]> {
+		if (emails.length === 0) return [];
+		const lowerEmails = [...new Set(emails.map((email) => email.toLowerCase()))];
+		return await this.table.managerFor(ctx).findBy(Person, { email: In(lowerEmails) });
+	}
+
 	/** The user of a `user` custom field on a resource, or `undefined` when it has no value. */
 	async findUserId(
 		resource: CustomFieldResource,

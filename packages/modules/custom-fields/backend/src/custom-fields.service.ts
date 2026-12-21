@@ -116,6 +116,11 @@ export class CustomFieldsService {
 		private readonly eventService: EventService,
 	) {}
 
+	/** The key that makes an option label unique without regard to case. */
+	labelKey(label: string) {
+		return toLabelKey(label);
+	}
+
 	async list(ctx: OperationContext = {}): Promise<CustomFieldDefinitionResponse[]> {
 		const definitions = await this.definitionRepository.findAllWithOptions(ctx);
 		return definitions.map(toDefinitionResponse);

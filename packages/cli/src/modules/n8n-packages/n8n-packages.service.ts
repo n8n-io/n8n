@@ -12,11 +12,13 @@ import { emitPackageImportedEvent, type ImportOutcome } from './engine/import-te
 import { N8nPackageParser } from './engine/n8n-package-parser';
 import { ProjectPackageImporter, type PackageImportPlan } from './engine/project-package-importer';
 import { WorkflowPackageImporter } from './engine/workflow-package-importer';
+import type { AgentSelectionExportResult } from './entities/agent/agent-export.types';
 import {
 	AgentSelectionExporter,
 	withoutSkillPins,
 } from './entities/agent/agent-selection.exporter';
 import { CredentialExporter } from './entities/credential/credential.exporter';
+import { CustomFieldExporter } from './entities/custom-field/custom-field.exporter';
 import { DataTableExporter } from './entities/data-table/data-table.exporter';
 import {
 	folderPolicyRejection,
@@ -80,6 +82,7 @@ import {
 } from './n8n-packages.types';
 import { compactRequirements } from './spec/compact-requirements';
 import {
+	CUSTOM_FIELDS_FILE,
 	EXTENDED_FORMAT_VERSION,
 	FORMAT_VERSION,
 	SKILL_SNAPSHOT_FORMAT_VERSION,
@@ -166,6 +169,7 @@ export class N8nPackagesService {
 		private readonly dataTableExporter: DataTableExporter,
 		private readonly variableExporter: VariableExporter,
 		private readonly tagExporter: TagExporter,
+		private readonly customFieldExporter: CustomFieldExporter,
 		private readonly instanceSettings: InstanceSettings,
 		private readonly packageParser: N8nPackageParser,
 		private readonly packageImportConfig: PackageImportConfig,
@@ -241,6 +245,7 @@ export class N8nPackagesService {
 		const isReferenceOnly = dependencyPolicy === ExportDependencyPolicy.ReferenceOnly;
 
 		const includeTags = request.includeTags ?? true;
+		const includeCustomFieldUserValues = request.includeCustomFieldUserValues ?? false;
 		const versionPolicy = request.versionPolicy ?? ExportVersionPolicy.Latest;
 		const credentialExportPolicy =
 			request.credentialExportPolicy ?? CredentialExportPolicy.ExpressionValuesOnly;
@@ -278,6 +283,7 @@ export class N8nPackagesService {
 		const { folderExportResult, workflowExportResult, projectExportResult, agentExportResult } =
 			await this.exportSelectedEntities(writer, request, {
 				includeTags,
+				includeCustomFieldUserValues,
 				versionPolicy,
 				dependencyPolicy,
 				includeArchived,
@@ -355,6 +361,7 @@ export class N8nPackagesService {
 				existingFolderEntries: allFoldersBeforeAutoInclude,
 				existingProjectEntries: allProjectsBeforeAutoInclude,
 				includeTags,
+				includeCustomFieldUserValues,
 				projectTargetsById: projectTargetsBeforeAutoInclude,
 			});
 		}
@@ -441,6 +448,12 @@ export class N8nPackagesService {
 			writer,
 		});
 
+		const customFields = await this.customFieldExporter.export(requirements.customFields ?? []);
+		if (customFields.length > 0) {
+			// A promotion commits no manifest, so the definitions also go in their own file.
+			const definitions = customFields.map(({ usedBy: _, ...definition }) => definition);
+			await writer.writeFile(CUSTOM_FIELDS_FILE, formatEntityFile(definitions));
+		}
 		const manifestRequirements = compactRequirements({
 			agents: agentExportResult?.agentRequirements,
 			credentials: credentialExportResult.requirements,
@@ -448,6 +461,7 @@ export class N8nPackagesService {
 			workflows: workflowRequirementExportResult.requirements,
 			variables: variableExportResult.requirements,
 			tags: tagExportResult.requirements,
+			customFields,
 			nodeTypes: collectNodeTypeUsage(requirements.nodeTypes),
 		});
 
@@ -541,6 +555,7 @@ export class N8nPackagesService {
 		request: ExportPackageRequest,
 		options: {
 			includeTags: boolean;
+			includeCustomFieldUserValues: boolean;
 			versionPolicy: ExportVersionPolicy;
 			dependencyPolicy: ExportDependencyPolicy;
 			includeArchived: boolean;
@@ -549,7 +564,13 @@ export class N8nPackagesService {
 		const workflowIds = request.workflowIds ?? [];
 		const folderIds = request.folderIds ?? [];
 		const projectIds = request.projectIds ?? [];
-		const { includeTags, versionPolicy, dependencyPolicy, includeArchived } = options;
+		const {
+			includeTags,
+			includeCustomFieldUserValues,
+			versionPolicy,
+			dependencyPolicy,
+			includeArchived,
+		} = options;
 
 		const folderExportResult =
 			folderIds.length > 0
@@ -558,6 +579,7 @@ export class N8nPackagesService {
 						folderIds,
 						writer,
 						includeTags,
+						includeCustomFieldUserValues,
 						versionPolicy,
 						includeArchived,
 						includeAgentFolders: request.includeAgents !== false,
@@ -576,6 +598,7 @@ export class N8nPackagesService {
 						workflowIds: workflowsForExport,
 						writer,
 						includeTags,
+						includeCustomFieldUserValues,
 						versionPolicy,
 					})
 				: undefined;
@@ -589,6 +612,7 @@ export class N8nPackagesService {
 						folderIds: request.projectFolderIds,
 						writer,
 						includeTags,
+						includeCustomFieldUserValues,
 						versionPolicy,
 						includeArchived,
 						includeAgentFolders: request.includeAgents !== false,
@@ -615,12 +639,40 @@ export class N8nPackagesService {
 						],
 					});
 		// Skill pins travel only with the preview flag. Without it, Agents follow the latest version.
-		const agentExportResult =
+		const agentExportResult = await this.addAgentCustomFields(
 			preparedAgents && !isAgentSkillPromotionsEnabled()
 				? withoutSkillPins(preparedAgents)
-				: preparedAgents;
+				: preparedAgents,
+			includeCustomFieldUserValues,
+		);
 
 		return { folderExportResult, workflowExportResult, projectExportResult, agentExportResult };
+	}
+
+	private async addAgentCustomFields(
+		selection: AgentSelectionExportResult | undefined,
+		includeUserValues: boolean,
+	): Promise<AgentSelectionExportResult | undefined> {
+		if (!selection?.agents.length) return selection;
+		const { values, usages } = await this.customFieldExporter.collect(
+			'agent',
+			selection.agents.map(({ content }) => content.id),
+			includeUserValues,
+		);
+		if (values.size === 0) return selection;
+		return {
+			...selection,
+			agents: selection.agents.map((snapshot) => {
+				const customFields = values.get(snapshot.content.id);
+				return customFields
+					? { ...snapshot, content: { ...snapshot.content, customFields } }
+					: snapshot;
+			}),
+			requirements: mergeRequirements(selection.requirements, {
+				...mergeRequirements(),
+				customFields: usages,
+			}),
+		};
 	}
 
 	async importPackage(publicRequest: ImportPackageRequest): Promise<ImportResult> {

@@ -9,3 +9,6 @@ export const EXTENDED_FORMAT_VERSION = '2';
 export const SKILL_SNAPSHOT_FORMAT_VERSION = '3';
 
 export const MANIFEST_FILE = 'manifest.json';
+
+/** The custom field definitions that the packaged resources use. */
+export const CUSTOM_FIELDS_FILE = 'custom-fields.json';

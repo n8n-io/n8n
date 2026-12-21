@@ -19,6 +19,7 @@ import type {
 	CredentialBindingRequest,
 	CredentialUpdateScope,
 } from '../entities/credential/credential.types';
+import { toCustomFieldSummary } from '../entities/custom-field/custom-field-importer';
 import type { DataTableImportRequest } from '../entities/data-table/data-table.types';
 import { SKILL_SNAPSHOT_FORMAT_VERSION } from '../spec/constants';
 import type { PreparedAgent, ResolvedAgentSkillRefs } from '../entities/agent/agent-import.types';
@@ -422,6 +423,7 @@ export class ProjectPackageImporter {
 				updated: variablesUpdated,
 			}),
 			tags: unionTagSummaries(tagSummaries),
+			customFields: toCustomFieldSummary(applied.map(({ content }) => content.customFieldPlan)),
 		});
 
 		return { result, scopes, agentOutcomes };
@@ -547,6 +549,8 @@ export class ProjectPackageImporter {
 			dataTableRequest,
 			variableRequest,
 			tagRequest,
+			customFieldRequirements: manifest.requirements?.customFields,
+			apiKeyScopes: request.apiKeyScopes,
 			options: request,
 			projectPendingCreation,
 			importSource,

@@ -49,6 +49,18 @@ export class CustomFieldValuesProxyService {
 		return items.map((item) => ({ ...item, customFields: values.get(item.id) ?? {} }));
 	}
 
+	/** The values of each resource, or `null` when the feature is off. */
+	async read(resource: CustomFieldResource, resourceIds: string[]) {
+		const service = await this.valuesService();
+		return service ? await service.getFor(resource, resourceIds) : null;
+	}
+
+	/** The user ids by lowercase email. Empty when the feature is off. */
+	async findUserIdsByEmail(emails: string[], ctx?: OperationContext) {
+		const service = emails.length > 0 ? await this.valuesService() : null;
+		return service ? await service.findUserIdsByEmail(emails, ctx) : new Map<string, string>();
+	}
+
 	/** Removes the `customFields` list filter when the values are hidden, so that the list ignores it. */
 	async listFilter<F extends { customFields?: unknown }>(filter: F | undefined) {
 		if (filter?.customFields === undefined || (await this.valuesService())) return filter;
@@ -62,7 +74,7 @@ export class CustomFieldValuesProxyService {
 		resourceId: string,
 		customFields: CustomFieldValuesInput,
 		ctx: OperationContext,
-		options?: { isNew?: boolean },
+		options?: { isNew?: boolean; fromImport?: boolean },
 	) {
 		const service = await this.valuesService();
 		await service?.setFor(resource, resourceId, customFields, ctx, options);

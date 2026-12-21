@@ -158,6 +158,37 @@ describe('packageRequirementsSchema', () => {
 		},
 	);
 
+	describe('custom field requirements', () => {
+		const field = {
+			key: 'department',
+			label: 'Department',
+			type: 'single-select',
+			required: false,
+			appliesTo: ['workflow'],
+			options: ['Finance'],
+			usedBy: [{ kind: 'workflow', id: 'wf-1' }],
+		};
+
+		it('accepts a valid requirement', () => {
+			expect(packageRequirementsSchema.parse({ customFields: [field] })).toEqual({
+				customFields: [field],
+			});
+		});
+
+		it.each([
+			{ key: 'Bad Key' },
+			{ key: '1department' },
+			{ key: 'k'.repeat(65) },
+			{ label: '   ' },
+			{ label: 'l'.repeat(129) },
+			{ options: ['   '] },
+		])('rejects a requirement that a definition does not accept: %j', (override) => {
+			expect(() =>
+				packageRequirementsSchema.parse({ customFields: [{ ...field, ...override }] }),
+			).toThrow();
+		});
+	});
+
 	it('rejects duplicate Agent requirement ids', () => {
 		const agent = { id: 'agent-1', usedBy: [{ kind: 'agent', id: 'agent-consumer' }] };
 		expect(() => packageRequirementsSchema.parse({ agents: [agent, agent] })).toThrow(

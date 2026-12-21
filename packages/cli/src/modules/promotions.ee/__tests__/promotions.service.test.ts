@@ -107,6 +107,7 @@ const inventoryOf = (
 	variables: [],
 	dataTables: [],
 	tags: [],
+	customFields: [],
 	...lists,
 });
 

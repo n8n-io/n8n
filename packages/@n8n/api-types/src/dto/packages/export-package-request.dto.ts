@@ -55,6 +55,10 @@ export class ExportPackageRequestDto extends Z.class(
 			.prefault(true)
 			.meta(exportPackageRequestFieldDocs.includeVariableValues),
 		includeTags: z.boolean().prefault(true).meta(exportPackageRequestFieldDocs.includeTags),
+		includeCustomFieldUserValues: z
+			.boolean()
+			.prefault(false)
+			.meta(exportPackageRequestFieldDocs.includeCustomFieldUserValues),
 		dependencyPolicy: z
 			.enum(['fail', 'reference-only', 'include-in-package'])
 

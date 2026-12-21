@@ -1,5 +1,6 @@
 import type { AgentImportOutcome } from '../entities/agent/agent-import.types';
 import type { CredentialApplyResult } from '../entities/credential/credential.types';
+import type { ImportCustomFieldSummary } from '../entities/custom-field/custom-field.types';
 import type { TagImportPlan } from '../entities/tag/tag.types';
 import type { VariableApplyResult, VariableImportPlan } from '../entities/variable/variable.types';
 import type {
@@ -89,6 +90,7 @@ export function buildImportResult(input: {
 	dataTables: ImportDataTableSummary;
 	variables: ImportVariableSummary;
 	tags: ImportTagSummary;
+	customFields?: ImportCustomFieldSummary;
 }): ImportResult {
 	return {
 		package: input.package,
@@ -112,6 +114,7 @@ export function buildImportResult(input: {
 		dataTables: input.dataTables,
 		variables: input.variables,
 		tags: input.tags,
+		...(input.customFields ? { customFields: input.customFields } : {}),
 	};
 }
 

@@ -1,4 +1,11 @@
-import { packageRequirementConsumerSchema } from '@n8n/api-types';
+import {
+	customFieldAppliesToSchema,
+	customFieldKeySchema,
+	customFieldLabelSchema,
+	customFieldOptionLabelSchema,
+	customFieldTypeSchema,
+	packageRequirementConsumerSchema,
+} from '@n8n/api-types';
 import { z } from 'zod';
 
 const requirementUsage = {
@@ -50,6 +57,23 @@ export const packageTagRequirementSchema = z.object({
 	id: z.string().min(1),
 	name: z.string().min(1),
 	usedBy: z.array(packageRequirementConsumerSchema.extend({ kind: z.literal('workflow') })).min(1),
+});
+
+// Identity is the definition `key`. Options carry only the labels that packaged values use.
+// The fields use the definition DTO schemas, so that an import can create each definition.
+export const packageCustomFieldRequirementSchema = z.object({
+	key: customFieldKeySchema,
+	label: customFieldLabelSchema,
+	type: customFieldTypeSchema,
+	required: z.boolean(),
+	appliesTo: customFieldAppliesToSchema,
+	options: z.array(customFieldOptionLabelSchema),
+	...requirementUsage,
+});
+
+/** A definition in `custom-fields.json`. `options` holds all preset options of the definition. */
+export const packageCustomFieldDefinitionSchema = packageCustomFieldRequirementSchema.omit({
+	usedBy: true,
 });
 
 // Node types used by packaged workflows and Agents, folded into unique
@@ -125,6 +149,12 @@ export const packageRequirementsSchema = z.object({
 		.array(packageTagRequirementSchema)
 		.optional()
 		.superRefine((tags, ctx) => assertNoDuplicateKey(tags, ({ id }) => id, 'tag id', ctx)),
+	customFields: z
+		.array(packageCustomFieldRequirementSchema)
+		.optional()
+		.superRefine((fields, ctx) =>
+			assertNoDuplicateKey(fields, ({ key }) => key, 'custom field key', ctx),
+		),
 	nodeTypes: z
 		.array(packageNodeTypeRequirementSchema)
 		.optional()
@@ -145,5 +175,13 @@ export type PackageWorkflowRequirement = z.infer<typeof packageWorkflowRequireme
 export type PackageAgentRequirement = z.infer<typeof packageAgentRequirementSchema>;
 export type PackageTagRequirement = z.infer<typeof packageTagRequirementSchema>;
 export type PackageVariableRequirement = z.infer<typeof packageVariableRequirementSchema>;
+export const packageCustomFieldDefinitionsSchema = z
+	.array(packageCustomFieldDefinitionSchema)
+	.superRefine((fields, ctx) =>
+		assertNoDuplicateKey(fields, ({ key }) => key, 'custom field key', ctx),
+	);
+
+export type PackageCustomFieldRequirement = z.infer<typeof packageCustomFieldRequirementSchema>;
+export type PackageCustomFieldDefinition = z.infer<typeof packageCustomFieldDefinitionSchema>;
 export type PackageNodeTypeRequirement = z.infer<typeof packageNodeTypeRequirementSchema>;
 export type PackageRequirements = z.infer<typeof packageRequirementsSchema>;

@@ -312,6 +312,38 @@ const importTagSummarySchema = z
 			'names only.',
 	});
 
+const importCustomFieldSummarySchema = z
+	.object({
+		created: z.array(z.string()).meta({
+			description: 'Keys of the custom fields that this import created.',
+		}),
+		dropped: z
+			.array(
+				z.object({
+					kind: z.enum(['workflow', 'agent']),
+					sourceId: z.string(),
+					key: z.string(),
+					values: z.array(z.string()),
+					reason: z.enum([
+						'missing-definition',
+						'type-mismatch',
+						'not-applicable',
+						'unknown-user',
+						'definition-limit',
+						'invalid-label',
+					]),
+				}),
+			)
+			.meta({
+				description:
+					'Custom field values that this import did not write. A dropped value does not clear the value on the target.',
+			}),
+	})
+	.meta({
+		description:
+			'Resolution of the custom field values of the imported workflows and Agents, matched by key, option label and user email.',
+	});
+
 const serializedBindingsSchema = z
 	.object({
 		agents: z.record(z.string(), z.string()).meta({
@@ -397,6 +429,7 @@ export const importResultSchema = z.object({
 	dataTables: importDataTableSummarySchema,
 	variables: importVariableSummarySchema,
 	tags: importTagSummarySchema,
+	customFields: importCustomFieldSummarySchema.optional(),
 });
 
 export class ImportResultDto extends Z.class(importResultSchema.shape) {}

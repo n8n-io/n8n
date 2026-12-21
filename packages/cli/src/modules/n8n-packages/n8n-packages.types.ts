@@ -17,6 +17,7 @@ import type {
 	CredentialNotFoundReason,
 	CredentialUpdateForbidden,
 } from './entities/credential/credential.types';
+import type { ImportCustomFieldSummary } from './entities/custom-field/custom-field.types';
 import type { DataTableResolutionFailure } from './entities/data-table/data-table.types';
 import type { PublishingOutcome } from './entities/publishing';
 import type { TagResolutionFailure } from './entities/tag/tag.types';
@@ -318,6 +319,8 @@ export interface ExportPackageRequest {
 	includeVariableValues?: boolean;
 	canExportVariableValues?: boolean;
 	includeTags?: boolean;
+	/** Writes the values of `user` custom fields as emails. Off by default. */
+	includeCustomFieldUserValues?: boolean;
 	/** Whether folder exports include archived workflows and project exports include archived workflows and agents. Explicit ids always export. */
 	includeArchived?: boolean;
 	dependencyPolicy?: ExportDependencyPolicy;
@@ -1013,4 +1016,6 @@ export interface ImportResult {
 	dataTables: ImportDataTableSummary;
 	variables: ImportVariableSummary;
 	tags: ImportTagSummary;
+	/** Absent when the custom fields feature is off. */
+	customFields?: ImportCustomFieldSummary;
 }

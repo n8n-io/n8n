@@ -53,6 +53,8 @@ import { removesUnpackagedWorkflows } from '../entities/folder/folder-conflict-p
 import { FolderImporter, toFolderSummaries } from '../entities/folder/folder-importer';
 import type { FolderRemovalPlan } from '../entities/folder/folder-removal.types';
 import { FolderRemover } from '../entities/folder/folder-remover';
+import { CustomFieldImporter } from '../entities/custom-field/custom-field-importer';
+import type { CustomFieldImportPlan } from '../entities/custom-field/custom-field.types';
 import { TagImporter } from '../entities/tag/tag-importer';
 import { contestedReconcileTargetFailures, droppedTagIds } from '../entities/tag/tag.types';
 import type {
@@ -107,6 +109,7 @@ import type {
 	PackageRequirementConsumer,
 	PackageAgentRequirement,
 	PackageWorkflowRequirement,
+	PackageCustomFieldRequirement,
 } from '../spec/requirements.schema';
 import { ContentImportPolicyGate, contentImportTransport } from './content-import-policy';
 import { CredentialSavePolicyGate } from './credential-save-policy';
@@ -139,6 +142,9 @@ export interface ImportOrchestrationInput {
 	dataTableRequest: DataTableImportRequest;
 	variableRequest: VariableImportRequest;
 	tagRequest: TagImportRequest;
+	customFieldRequirements?: PackageCustomFieldRequirement[];
+	/** Set for a public API import. Without `customField:create` the import creates no definitions. */
+	apiKeyScopes?: string[];
 	options: ImportWorkflowProperties & ResolvedImportFolderProperties;
 	/** The target project does not exist yet and will be created by this import (project packages). */
 	projectPendingCreation?: boolean;
@@ -167,6 +173,7 @@ export interface ImportContentResult {
 	variablePlan: VariableImportPlan;
 	variableResult: VariableApplyResult;
 	tagPlan: TagImportPlan;
+	customFieldPlan?: CustomFieldImportPlan;
 }
 
 export interface ImportPlan {
@@ -179,6 +186,7 @@ export interface ImportPlan {
 	dataTablePlan: DataTableImportPlan;
 	variablePlan: VariableImportPlan;
 	tagPlan: TagImportPlan;
+	customFieldPlan?: CustomFieldImportPlan;
 	removalPlan: WorkflowRemovalPlan;
 	folderRemovalPlan: FolderRemovalPlan;
 	missingNodeTypes: MissingNodeTypeRequirement[];
@@ -202,6 +210,7 @@ export class ImportOrchestrator {
 		private readonly credentialSavePolicyGate: CredentialSavePolicyGate,
 		private readonly nodeTypes: NodeTypes,
 		private readonly licenseState: LicenseState,
+		private readonly customFieldImporter: CustomFieldImporter,
 	) {}
 
 	async assertNotBlocked(
@@ -420,7 +429,8 @@ export class ImportOrchestrator {
 		mode: ImportPlanMode = 'enforce',
 	): Promise<ImportPlan[]> {
 		const plans: ImportPlan[] = [];
-		for (const input of inputs) plans.push(await this.planScope(input, mode));
+		const customFieldKeys = new Set<string>();
+		for (const input of inputs) plans.push(await this.planScope(input, mode, customFieldKeys));
 		this.reconcileCredentialStubs(plans);
 		if (!plans.some((plan) => plan.agentPlan)) return plans;
 		this.reconcileSkillWrites(plans);
@@ -477,6 +487,7 @@ export class ImportOrchestrator {
 	private async planScope(
 		input: ImportOrchestrationInput,
 		mode: ImportPlanMode,
+		customFieldKeys: Set<string>,
 	): Promise<ImportPlan> {
 		let agentPlan: AgentImportPlan | undefined;
 		if (input.agents?.length) {
@@ -527,6 +538,25 @@ export class ImportOrchestrator {
 		// Tags plan after workflows: only tags referenced by non-skipped workflows gate or create.
 		const activeWorkflows = workflowPlan.items.filter((item) => item.action !== 'skip');
 		const tagPlan = await this.tagImporter.plan(context, tagRequest, activeWorkflows);
+		const customFieldPlan = await this.customFieldImporter.plan(
+			{ ...context, apiKeyScopes: input.apiKeyScopes },
+			input.customFieldRequirements,
+			[
+				...activeWorkflows.map(({ sourceWorkflowId, customFields }) => ({
+					kind: 'workflow' as const,
+					sourceId: sourceWorkflowId,
+					customFields,
+				})),
+				...(agentPlan?.items ?? [])
+					.filter(({ action }) => action !== 'skip')
+					.map(({ sourceAgentId, customFields }) => ({
+						kind: 'agent' as const,
+						sourceId: sourceAgentId,
+						customFields,
+					})),
+			],
+			customFieldKeys,
+		);
 		const folderContext = {
 			...context,
 			folderConflictPolicy: options.folderConflictPolicy,
@@ -600,6 +630,7 @@ export class ImportOrchestrator {
 			dataTablePlan,
 			variablePlan,
 			tagPlan,
+			customFieldPlan,
 			removalPlan,
 			folderRemovalPlan,
 			missingNodeTypes,
@@ -630,6 +661,7 @@ export class ImportOrchestrator {
 
 		// Tags go first because the workflow write attaches them by id.
 		await this.tagImporter.apply(context, tagPlan);
+		if (plan.customFieldPlan) await this.customFieldImporter.apply(context, plan.customFieldPlan);
 
 		await this.folderImporter.apply(folderContext, folderPlan);
 
@@ -667,6 +699,10 @@ export class ImportOrchestrator {
 		for (const { sourceAgentId, agent } of agentOutcomes) {
 			bindings.agents.set(sourceAgentId, agent.id);
 		}
+		await this.customFieldImporter.writeValues(context, plan.customFieldPlan, [
+			...outcomes,
+			...agentOutcomes,
+		]);
 
 		// Last of the writes: an overwrite is the only step that rewrites pre-existing data, and no
 		// step above reads a variable, since `$vars` resolves by name at runtime. Still ahead of the
@@ -716,6 +752,7 @@ export class ImportOrchestrator {
 			variablePlan,
 			variableResult,
 			tagPlan,
+			customFieldPlan: plan.customFieldPlan,
 		};
 	}
 

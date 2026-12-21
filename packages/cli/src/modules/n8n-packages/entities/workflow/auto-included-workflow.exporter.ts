@@ -21,6 +21,7 @@ import {
 	ProjectShellExporter,
 	type ProjectShellExportContext,
 } from '../project/project-shell.exporter';
+import { CustomFieldExporter } from '../custom-field/custom-field.exporter';
 import type { ExportRequirements } from '../requirements.types';
 import { TagRequirementsExtractor } from '../tag/tag-requirements.extractor';
 import type { WorkflowTagUsage } from '../tag/tag.types';
@@ -34,6 +35,7 @@ export interface AutoIncludedWorkflowExportRequest {
 	existingFolderEntries: ManifestEntry[];
 	existingProjectEntries: ManifestEntry[];
 	includeTags: boolean;
+	includeCustomFieldUserValues?: boolean;
 	projectTargetsById?: Map<string, string>;
 }
 
@@ -70,6 +72,7 @@ export class AutoIncludedWorkflowExporter {
 		private readonly dataTableRequirementsExtractor: DataTableRequirementsExtractor,
 		private readonly variableRequirementsExtractor: VariableRequirementsExtractor,
 		private readonly tagRequirementsExtractor: TagRequirementsExtractor,
+		private readonly customFieldExporter: CustomFieldExporter,
 	) {}
 
 	async export(
@@ -95,17 +98,27 @@ export class AutoIncludedWorkflowExporter {
 		const variables: WorkflowVariableRequirement[] = [];
 		const tags: WorkflowTagUsage[] = [];
 		const nodeTypes: NodeTypeSource[] = [];
+		const customFields = await this.customFieldExporter.collect(
+			'workflow',
+			request.workflows
+				.map(({ workflow }) => workflow.id)
+				.filter((id) => !workflowEntriesById.has(id)),
+			request.includeCustomFieldUserValues ?? false,
+		);
 
 		for (const included of request.workflows) {
 			if (workflowEntriesById.has(included.workflow.id)) continue;
 
+			const [content, metadata] = this.workflowSerializer.serializeForExport(included.workflow, {
+				includeTags: request.includeTags,
+			});
+			const values = customFields.values.get(included.workflow.id);
 			const entry = await writeWorkflowManifestEntry(
 				request.writer,
 				await this.resolveWorkflowBaseDir(included, shells),
 				included.workflow,
-				...this.workflowSerializer.serializeForExport(included.workflow, {
-					includeTags: request.includeTags,
-				}),
+				values ? { ...content, customFields: values } : content,
+				metadata,
 			);
 			workflowEntries.push(entry);
 			workflowEntriesById.set(entry.id, entry);
@@ -125,7 +138,14 @@ export class AutoIncludedWorkflowExporter {
 			workflowEntries,
 			folderEntries: shells.folderEntries,
 			projectEntries: shells.projectEntries,
-			requirements: { credentials, dataTables, variables, tags, nodeTypes },
+			requirements: {
+				credentials,
+				dataTables,
+				variables,
+				tags,
+				customFields: customFields.usages,
+				nodeTypes,
+			},
 			projectTargetsById: shells.projectTargetsById,
 		};
 	}

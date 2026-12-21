@@ -1095,6 +1095,11 @@ export {
 	CUSTOM_FIELD_SELECT_TYPES,
 	CUSTOM_FIELD_TYPES,
 	MAX_CUSTOM_FIELD_DEFINITIONS,
+	customFieldAppliesToSchema,
+	customFieldKeySchema,
+	customFieldLabelSchema,
+	customFieldOptionLabelSchema,
+	customFieldTypeSchema,
 } from './custom-fields/custom-field-definition.schema';
 export { CreateCustomFieldDefinitionDto } from './custom-fields/create-custom-field-definition.dto';
 export { UpdateCustomFieldDefinitionDto } from './custom-fields/update-custom-field-definition.dto';

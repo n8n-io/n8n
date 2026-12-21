@@ -16,6 +16,12 @@ import type { AutoIncludedWorkflow } from '../auto-included-workflow-resolver';
 import { AutoIncludedWorkflowExporter } from '../auto-included-workflow.exporter';
 import { WorkflowSerializer } from '../workflow.serializer';
 import { PackageWorkflowInvalidError } from '../../package-export.errors';
+import { CustomFieldExporter } from '../../custom-field/custom-field.exporter';
+
+const disabledCustomFieldExporter = () =>
+	mock<CustomFieldExporter>({
+		collect: async () => ({ values: new Map(), usages: [] }),
+	});
 
 function makeWorkflow(overrides: Partial<WorkflowEntity> = {}): WorkflowEntity {
 	return {
@@ -63,6 +69,7 @@ function makeExporter(
 		dataTableExtractor ?? new DataTableRequirementsExtractor(),
 		variableExtractor ?? new VariableRequirementsExtractor(),
 		new TagRequirementsExtractor(),
+		disabledCustomFieldExporter(),
 	);
 }
 

@@ -10,6 +10,7 @@ import type { PackageWriter } from '../../io/package-writer';
 import type { ExportVersionPolicy } from '../../n8n-packages.types';
 import type { WorkflowManifestEntry } from '../../spec/manifest.schema';
 import { CredentialRequirementsExtractor } from '../credential/credential-requirements.extractor';
+import { CustomFieldExporter } from '../custom-field/custom-field.exporter';
 import type { WorkflowCredentialRequirement } from '../credential/credential.types';
 import { DataTableRequirementsExtractor } from '../data-table/data-table-requirements.extractor';
 import type { WorkflowDataTableRequirement } from '../data-table/data-table.types';
@@ -26,6 +27,7 @@ export interface WorkflowExportRequest {
 	workflowIds: string[];
 	writer: PackageWriter;
 	includeTags: boolean;
+	includeCustomFieldUserValues?: boolean;
 	versionPolicy: ExportVersionPolicy;
 
 	/**
@@ -49,6 +51,7 @@ export class WorkflowExporter {
 		private readonly dataTableRequirementsExtractor: DataTableRequirementsExtractor,
 		private readonly variableRequirementsExtractor: VariableRequirementsExtractor,
 		private readonly tagRequirementsExtractor: TagRequirementsExtractor,
+		private readonly customFieldExporter: CustomFieldExporter,
 	) {}
 
 	async export(request: WorkflowExportRequest): Promise<WorkflowExportResult> {
@@ -82,16 +85,24 @@ export class WorkflowExporter {
 		const tags: WorkflowTagUsage[] = [];
 		const nodeTypes: NodeTypeSource[] = [];
 		const workflowsDir = packageDirectory('workflows', request.basePrefix);
+		const customFields = await this.customFieldExporter.collect(
+			'workflow',
+			workflowsForExport.map(({ id }) => id),
+			request.includeCustomFieldUserValues ?? false,
+		);
 
 		for (const workflow of workflowsForExport) {
+			const [content, metadata] = this.workflowSerializer.serializeForExport(workflow, {
+				includeTags: request.includeTags,
+			});
+			const values = customFields.values.get(workflow.id);
 			entries.push(
 				await writeWorkflowManifestEntry(
 					request.writer,
 					workflowsDir,
 					workflow,
-					...this.workflowSerializer.serializeForExport(workflow, {
-						includeTags: request.includeTags,
-					}),
+					values ? { ...content, customFields: values } : content,
+					metadata,
 				),
 			);
 
@@ -102,7 +113,17 @@ export class WorkflowExporter {
 			nodeTypes.push({ workflowId: workflow.id, nodes: workflow.nodes ?? [] });
 		}
 
-		return { entries, requirements: { credentials, dataTables, variables, tags, nodeTypes } };
+		return {
+			entries,
+			requirements: {
+				credentials,
+				dataTables,
+				variables,
+				tags,
+				customFields: customFields.usages,
+				nodeTypes,
+			},
+		};
 	}
 
 	private orderWorkflowsByRequest(

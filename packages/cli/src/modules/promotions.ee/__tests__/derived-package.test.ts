@@ -51,6 +51,7 @@ function emptyInventory(
 		variables: [],
 		dataTables: [],
 		tags: [],
+		customFields: [],
 		...overrides,
 	};
 }
@@ -456,6 +457,61 @@ describe('derivePackage', () => {
 			{ id: 'sub-2', name: 'Report', usedBy: [{ kind: 'workflow', id: 'Y' }] },
 		]);
 	});
+	it('derives custom field requirements from the definitions file and the workflow values', () => {
+		const department = {
+			key: 'department',
+			label: 'Department',
+			type: 'single-select' as const,
+			required: true,
+			appliesTo: ['workflow' as const],
+			options: ['Finance', 'Sales'],
+		};
+		const steward = {
+			...department,
+			key: 'steward',
+			label: 'Steward',
+			type: 'user' as const,
+			options: [],
+		};
+		const unused = { ...department, key: 'unused', label: 'Unused' };
+		const manifest = derivePackage(
+			emptyInventory({
+				workflows: [
+					inventoryWorkflow({
+						id: 'B',
+						name: 'B',
+						path: 'projects/p1/workflows/b/workflow.json',
+						customFields: { department: ['Legal'], steward: ['a@n8n.io'], missing: ['X'] },
+					}),
+					inventoryWorkflow({
+						id: 'A',
+						name: 'A',
+						path: 'projects/p1/workflows/a/workflow.json',
+						customFields: { department: [] },
+					}),
+				],
+				customFields: [unused, steward, department].map((definition) => ({
+					path: 'custom-fields.json',
+					definition,
+				})),
+			}),
+			header,
+			extractors,
+		);
+
+		// The file holds the preset options. A label that only a value has is added.
+		expect(manifest.requirements?.customFields).toEqual([
+			{
+				...department,
+				options: ['Finance', 'Sales', 'Legal'],
+				usedBy: [
+					{ kind: 'workflow', id: 'A' },
+					{ kind: 'workflow', id: 'B' },
+				],
+			},
+			{ ...steward, usedBy: [{ kind: 'workflow', id: 'B' }] },
+		]);
+	});
 });
 
 describe('canonicalizeManifest', () => {
@@ -521,6 +577,46 @@ describe('DerivedPackageReader', () => {
 			),
 		);
 		expect(derived?.inventory.tags).toHaveLength(1);
+	});
+
+	it('reads custom field definitions from custom-fields.json', async () => {
+		const definition = {
+			key: 'region',
+			label: 'Region',
+			type: 'multi-select',
+			required: false,
+			appliesTo: ['workflow'],
+			options: ['EU', 'US', 'APAC'],
+		};
+		const derived = await reader.read(
+			commitFileSource(
+				filesOf({
+					'custom-fields.json': [definition],
+					'projects/p1-p1/project.json': { id: 'p1', name: 'P1' },
+					'projects/p1-p1/workflows/w-w1/workflow.json': serializedWorkflow('w1', 'W', {
+						customFields: { region: ['EU'] },
+					}),
+					'projects/p1-p1/workflows/w-w1/workflow-metadata.json': metadata,
+				}),
+			),
+		);
+
+		expect(derived?.manifest.requirements?.customFields).toEqual([
+			{ ...definition, usedBy: [{ kind: 'workflow', id: 'w1' }] },
+		]);
+	});
+
+	it('throws a UserError when custom-fields.json is invalid', async () => {
+		const read = reader.read(
+			commitFileSource(
+				filesOf({
+					'custom-fields.json': [{ key: 'Bad Key' }],
+					'tags/urgent-t1/tag.json': { id: 't1', name: 'Urgent' },
+				}),
+			),
+		);
+		await expect(read).rejects.toThrow(UserError);
+		await expect(read).rejects.toThrow('custom-fields.json');
 	});
 
 	it('throws a UserError when a node credential has an empty type key', async () => {
