@@ -214,7 +214,6 @@ export class AgentWakeupsController {
 			status: query.status ?? 'pending',
 			from: query.from ? new Date(query.from) : undefined,
 			to: query.to ? new Date(query.to) : undefined,
-			includeHidden: query.includeHidden ?? false,
 			limit: query.limit ?? DEFAULT_WAKEUPS_LIST_LIMIT,
 			callerUserId,
 			callerPrincipalHash,
