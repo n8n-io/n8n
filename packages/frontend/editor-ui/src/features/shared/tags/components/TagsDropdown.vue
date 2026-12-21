@@ -8,7 +8,7 @@ import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { v4 as uuid } from 'uuid';
 import { useToast } from '@n8n/composables/useToast';
 
-import { N8nCombobox } from '@n8n/design-system';
+import { N8nCombobox, type IconOrEmoji } from '@n8n/design-system';
 
 interface TagsDropdownProps {
 	placeholder: string;
@@ -103,7 +103,7 @@ type TagOption = {
 	value: string;
 	label: string;
 	disabled?: boolean;
-	icon?: 'circle-plus' | 'cog';
+	icon?: IconOrEmoji;
 	onSelect?: (event: Event) => void;
 };
 
@@ -132,7 +132,7 @@ const tagItems = computed(() => {
 		items.push({
 			value: CREATE_KEY,
 			label: i18n.baseText(props.createTagI18nKey, { interpolate: { filter: filter.value } }),
-			icon: 'circle-plus',
+			icon: { type: 'icon', value: 'circle-plus' },
 			onSelect: (event: Event) => {
 				event.preventDefault();
 				void onCreate();
@@ -159,7 +159,7 @@ const tagItems = computed(() => {
 		items.push({
 			value: MANAGE_KEY,
 			label: i18n.baseText('tagsDropdown.manageTags'),
-			icon: 'cog',
+			icon: { type: 'icon', value: 'cog' },
 			onSelect: (event: Event) => {
 				event.preventDefault();
 				filter.value = '';
