@@ -241,4 +241,34 @@ describe('AgentModelComparisonReport', () => {
 
 		expect(state.showError).toHaveBeenCalledWith(error, 'agentComparison.report.loadError');
 	});
+
+	it('shows the error once while polling retries a passing failure', async () => {
+		state.load.mockRejectedValue(Object.assign(new Error('offline'), { httpStatusCode: 503 }));
+		const wrapper = await mountReport(null);
+
+		for (let i = 0; i < 3; i++) await state.pollingFetch?.().catch(() => {});
+		await flushPromises();
+
+		expect(state.showError).toHaveBeenCalledTimes(1);
+		expect(state.pollingStop).not.toHaveBeenCalled();
+		expect(wrapper.find('[data-test-id="comparison-load-error"]').exists()).toBe(false);
+	});
+
+	it('stops polling on a missing report, and shows one error with Retry', async () => {
+		state.load.mockRejectedValue(Object.assign(new Error('not found'), { httpStatusCode: 404 }));
+		const wrapper = await mountReport(null);
+
+		await state.pollingFetch?.().catch(() => {});
+		await flushPromises();
+
+		expect(state.showError).toHaveBeenCalledTimes(1);
+		expect(state.pollingStop).toHaveBeenCalled();
+		expect(wrapper.find('[data-test-id="comparison-load-error"]').exists()).toBe(true);
+
+		state.pollingStart.mockClear();
+		await wrapper.get('[data-test-id="comparison-load-retry"]').trigger('click');
+
+		expect(state.pollingStart).toHaveBeenCalledTimes(1);
+		expect(wrapper.find('[data-test-id="comparison-load-error"]').exists()).toBe(false);
+	});
 });

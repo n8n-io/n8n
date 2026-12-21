@@ -5,7 +5,14 @@
  */
 import type { ModelComparisonStatus } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nBadge, N8nButton, N8nCallout, N8nIcon, N8nText } from '@n8n/design-system';
+import {
+	N8nBadge,
+	N8nButton,
+	N8nCallout,
+	N8nEmptyState,
+	N8nIcon,
+	N8nText,
+} from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -42,18 +49,45 @@ const STATUS_KEYS = {
 	cancelled: 'agentComparison.status.cancelled',
 } as const satisfies Record<ModelComparisonStatus, BaseTextKey>;
 
+/** The report did not load and will not load by itself. The page shows an error with Retry. */
+const loadFailed = ref(false);
+/** The error toast for the current attempt has shown. */
+let errorShown = false;
+
+/** A client error, such as 404 for a removed comparison, does not go away on the next try. */
+function isPermanent(error: unknown): boolean {
+	const status = (error as { httpStatusCode?: number } | null)?.httpStatusCode;
+	return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
 async function fetchReport() {
 	try {
-		return await comparisonsStore.load(projectId.value, agentId.value, comparisonId.value);
+		const loaded = await comparisonsStore.load(projectId.value, agentId.value, comparisonId.value);
+		errorShown = false;
+		return loaded;
 	} catch (error) {
-		// Polling retries. Only the first failure, with no report on the page, needs a message.
-		if (!report.value) toast.showError(error, i18n.baseText('agentComparison.report.loadError'));
+		// Only a failure with no report on the page needs a message, and only once. Polling retries
+		// a passing error, and stops on a permanent one.
+		if (!report.value) {
+			if (!errorShown) toast.showError(error, i18n.baseText('agentComparison.report.loadError'));
+			errorShown = true;
+			if (isPermanent(error)) {
+				polling.stop();
+				loadFailed.value = true;
+			}
+		}
 		throw error;
 	}
 }
 
 const polling = useComparisonPolling(fetchReport);
 onMounted(() => polling.start());
+
+function retryLoad() {
+	loadFailed.value = false;
+	errorShown = false;
+	polling.start();
+}
 
 async function onCancel() {
 	cancelling.value = true;
@@ -108,6 +142,25 @@ function openSession(threadId: string) {
 				</N8nButton>
 			</template>
 		</div>
+
+		<N8nEmptyState
+			v-if="!report && loadFailed"
+			:icon="{ type: 'icon', value: 'circle-alert' }"
+			:heading="i18n.baseText('agentComparison.report.loadError')"
+			:description="i18n.baseText('agentImprove.loadError.description')"
+			data-test-id="comparison-load-error"
+		>
+			<template #additionalContent>
+				<N8nButton
+					variant="outline"
+					icon="refresh-cw"
+					data-test-id="comparison-load-retry"
+					@click="retryLoad"
+				>
+					{{ i18n.baseText('generic.retry') }}
+				</N8nButton>
+			</template>
+		</N8nEmptyState>
 
 		<div v-if="report" :class="$style.body">
 			<N8nCallout v-if="report.error" theme="danger" data-test-id="comparison-error">

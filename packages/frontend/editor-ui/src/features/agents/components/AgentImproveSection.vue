@@ -129,11 +129,16 @@ const activeSummaries = computed(() => summaries.value.filter(isActive));
 const latestCompleted = computed(() =>
 	summaries.value.find((summary) => summary.status === 'completed'),
 );
-/** The agent has a comparison of its own. Then the tab shows no fixture data. */
 /** The comparison that this page started for the agent. The list can still miss it. */
 const startedId = ref<string | null>(null);
 /** The last load of the list for this agent failed. */
 const listFailed = ref(false);
+/**
+ * How many loads of the list came back without the comparison that this page started. The list
+ * can lag behind the start, so polling goes on for a while before the tab gives up.
+ */
+const startMisses = ref(0);
+const MAX_START_MISSES = 6;
 /**
  * The agent has a comparison of its own, also one that this page just started. Then the tab shows
  * no fixture data.
@@ -146,7 +151,7 @@ const hasRealComparison = computed(() => summaries.value.length > 0 || startedId
 const startState = computed<'pending' | 'error' | null>(() => {
 	const id = startedId.value;
 	if (id === null || summaries.value.some((summary) => summary.id === id)) return null;
-	return listFailed.value ? 'error' : 'pending';
+	return listFailed.value || startMisses.value >= MAX_START_MISSES ? 'error' : 'pending';
 });
 /**
  * The comparisons that failed or were cancelled after the newest completed one. Their rows stay,
@@ -165,17 +170,22 @@ const latestReport = computed(() => {
 	return report?.status === 'completed' ? report : undefined;
 });
 
+/** The newest load of the list. An older load that ends later changes nothing. */
+let listGeneration = 0;
+
 async function loadList() {
 	const agentId = props.agentId;
+	const generation = ++listGeneration;
 	try {
 		await comparisonsStore.list(props.projectId, agentId);
-		if (agentId !== props.agentId) return { status: 'completed' };
+		if (generation !== listGeneration || agentId !== props.agentId) return { status: 'running' };
 		loadedAgentId.value = agentId;
 		failedAgentId.value = null;
 		listFailed.value = false;
 	} catch (error) {
-		if (agentId === props.agentId) listFailed.value = true;
-		if (agentId === props.agentId && loadedAgentId.value !== agentId) {
+		if (generation !== listGeneration || agentId !== props.agentId) throw error;
+		listFailed.value = true;
+		if (loadedAgentId.value !== agentId) {
 			// A list that loaded before stays on the page. Without one, the tab shows the error,
 			// and Retry loads it again. Polling stops, so the toast shows once.
 			toast.showError(error, i18n.baseText('agentComparison.list.loadError'));
@@ -183,6 +193,12 @@ async function loadList() {
 			polling.stop();
 		}
 		throw error;
+	}
+	// The comparison that this page started is not in the list yet. Poll again, a bounded number
+	// of times, then the tab shows an error with Retry.
+	if (startState.value === 'pending') {
+		startMisses.value += 1;
+		if (startMisses.value < MAX_START_MISSES) return { status: 'running' };
 	}
 	// Polling goes on while a comparison runs, so its rows fill in when it ends.
 	return { status: activeSummaries.value.length ? 'running' : 'completed' };
@@ -197,9 +213,10 @@ function refresh() {
 
 async function retry() {
 	retrying.value = true;
+	startMisses.value = 0;
 	try {
 		await loadList();
-		if (activeSummaries.value.length) refresh();
+		if (activeSummaries.value.length || startState.value === 'pending') refresh();
 	} catch {
 		// The error state stays.
 	} finally {
@@ -269,6 +286,7 @@ function openCompareModal() {
 			// The new comparison shows as rows that run. Its report opens from View details.
 			onStarted: (comparisonId: string) => {
 				startedId.value = comparisonId;
+				startMisses.value = 0;
 				refresh();
 			},
 		},
@@ -576,6 +594,11 @@ watch(
 		reportFailedId.value = null;
 		startedId.value = null;
 		listFailed.value = false;
+		startMisses.value = 0;
+		// The list of the other agent must load again before the tab shows it. A marker from an
+		// earlier visit must not let fixture data show for an agent with real comparisons.
+		loadedAgentId.value = null;
+		failedAgentId.value = null;
 	},
 );
 

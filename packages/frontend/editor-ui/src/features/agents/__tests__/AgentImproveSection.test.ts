@@ -321,6 +321,61 @@ describe('AgentImproveSection', () => {
 		expect(wrapper.find(testId('agent-improve-model-launch')).exists()).toBe(false);
 	});
 
+	it('polls a bounded number of times for a started comparison, then shows an error with Retry', async () => {
+		vi.useFakeTimers();
+		const wrapper = await mountSection();
+		await wrapper.get(testId('agent-improve-try-another')).trigger('click');
+		const { data } = state.openModalWithData.mock.calls[0][0] as {
+			data: { onStarted: (id: string) => void };
+		};
+		state.list.mockClear();
+
+		// The list loads, but without the new comparison.
+		data.onStarted('cmp-new');
+		await flushPromises();
+		expect(wrapper.find(testId('agent-improve-pending')).exists()).toBe(true);
+
+		await vi.advanceTimersByTimeAsync(5000 * 10);
+		await flushPromises();
+
+		expect(state.list).toHaveBeenCalledTimes(6);
+		expect(wrapper.find(testId('agent-improve-pending')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-suggestion')).exists()).toBe(false);
+
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [summary('cmp-new', { status: 'running', finishedRuns: 0 })];
+		});
+		await wrapper.get(testId('agent-improve-start-retry')).trigger('click');
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-start-error')).exists()).toBe(false);
+		expect(wrapper.find(testId('agent-improve-model-running')).exists()).toBe(true);
+	});
+
+	it('loads the list again after A, B and back to A, and shows no fixture data when it fails', async () => {
+		const wrapper = await mountSection({
+			summaries: [summary('cmp-1')],
+			reports: { 'cmp-1': report('cmp-1') },
+		});
+		expect(wrapper.get(testId('agent-improve-model-now')).text()).toContain('gpt-4o-mini');
+
+		// B loads slowly. The store clears the list of A for it.
+		state.list.mockImplementationOnce(async () => await new Promise<void>(() => {}));
+		await wrapper.setProps({ agentId: 'a-2' });
+		live.summaries = [];
+		live.reports = {};
+
+		// Back to A before B loads, and the list of A fails.
+		state.list.mockRejectedValueOnce(new Error('offline'));
+		await wrapper.setProps({ agentId: 'a-1' });
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-error')).exists()).toBe(true);
+		expect(wrapper.find(testId('agent-improve-landing')).exists()).toBe(false);
+		expect(wrapper.text()).not.toContain(FIXTURE_NOW.name);
+	});
+
 	it('opens the report of a model in the URL from View details', async () => {
 		const wrapper = await mountSection({
 			summaries: [summary('cmp-1')],
