@@ -98,7 +98,8 @@ export class ExecutionLimitsController {
 			toValidPolicyScope(scope),
 			this.actor(req),
 		);
-		res.writeHead(204).end();
+		res.statusCode = 204;
+		res.end();
 	}
 
 	// Routes register in declaration order, so this route must stay above any `/projects/:projectId` route.

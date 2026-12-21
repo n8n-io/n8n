@@ -303,6 +303,10 @@ describe('Internal API /rest/execution-limits/scopes/:scope', () => {
 		diagnostics.enabled = wasEnabled;
 	});
 
+	beforeEach(() => {
+		vi.mocked(Container.get(Telemetry).track).mockClear();
+	});
+
 	test('returns no policy to a caller with only the read scope', async () => {
 		const response = await testServer.authAgentFor(readOnlyUser).get(path);
 
@@ -333,20 +337,27 @@ describe('Internal API /rest/execution-limits/scopes/:scope', () => {
 			const read = await agent.get(scopePath);
 			expect(read.statusCode).toBe(200);
 			expect(read.body.data).toEqual(assigned.body.data);
-			expect(Container.get(Telemetry).track).toHaveBeenCalledWith(
-				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS,
-				expect.objectContaining({
-					user_id: owner.id,
-					action: 'assigned',
-					target: scope,
-					policy_id: id,
-					public_api: false,
-				}),
+			const track = vi.mocked(Container.get(Telemetry).track);
+			const event =
+				TELEMETRY_EVENT.EXECUTION_LIMITS.USER_UPDATED_EXECUTION_LIMIT_POLICY_ASSIGNMENTS;
+			const assignment = { user_id: owner.id, target: scope, policy_id: id, public_api: false };
+			expect(track).toHaveBeenCalledWith(
+				event,
+				expect.objectContaining({ ...assignment, action: 'assigned' }),
 			);
 
+			track.mockClear();
 			const removed = await agent.delete(scopePath);
 			expect(removed.statusCode).toBe(204);
+			expect(track).toHaveBeenCalledWith(
+				event,
+				expect.objectContaining({ ...assignment, action: 'unassigned' }),
+			);
 			expect((await agent.get(scopePath)).body.data).toEqual({ policy: null });
+
+			track.mockClear();
+			expect((await agent.delete(scopePath)).statusCode).toBe(204);
+			expect(track).not.toHaveBeenCalledWith(event, expect.anything());
 		},
 	);
 
@@ -368,13 +379,15 @@ describe('Internal API /rest/execution-limits/scopes/:scope', () => {
 	});
 
 	test.each(['get', 'put', 'delete'] as const)(
-		'rejects %s without the required scope or license',
+		'rejects %s without authentication, the required scope or the license',
 		async (method) => {
-			const call = async (user: User) => {
-				const request = testServer.authAgentFor(user)[method](path);
+			const call = async (user?: User) => {
+				const agent = user ? testServer.authAgentFor(user) : testServer.authlessAgent;
+				const request = agent[method](path);
 				return method === 'put' ? await request.send({ policyId: randomUUID() }) : await request;
 			};
 
+			expect((await call()).statusCode).toBe(401);
 			expect((await call(member)).statusCode).toBe(403);
 			if (method !== 'get') expect((await call(readOnlyUser)).statusCode).toBe(403);
 
@@ -382,6 +395,15 @@ describe('Internal API /rest/execution-limits/scopes/:scope', () => {
 			expect((await call(owner)).statusCode).toBe(403);
 		},
 	);
+
+	test('rejects an unknown policy ID on PUT with 404', async () => {
+		const response = await testServer
+			.authAgentFor(owner)
+			.put(path)
+			.send({ policyId: randomUUID() });
+
+		expect(response.statusCode).toBe(404);
+	});
 
 	test('rejects a null policy ID on PUT', async () => {
 		const response = await testServer.authAgentFor(owner).put(path).send({ policyId: null });

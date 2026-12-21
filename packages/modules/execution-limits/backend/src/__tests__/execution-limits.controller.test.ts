@@ -3,6 +3,7 @@ import { LICENSE_FEATURES } from '@n8n/constants';
 import type { AuthenticatedRequest, User } from '@n8n/db';
 import { ControllerRegistryMetadata } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import type { ServerResponse } from 'node:http';
 import { mock } from 'vitest-mock-extended';
 
 import type { ExecutionLimitAssignmentService } from '../execution-limit-assignment.service';
@@ -67,10 +68,12 @@ describe('ExecutionLimitsController route metadata', () => {
 
 describe('ExecutionLimitsController handlers', () => {
 	const service = mock<ExecutionLimitsService>();
-	const controller = new ExecutionLimitsController(
-		service,
-		mock<ExecutionLimitAssignmentService>(),
-	);
+	const assignmentService = mock<ExecutionLimitAssignmentService>();
+	const controller = new ExecutionLimitsController(service, assignmentService);
+	const req = mock<AuthenticatedRequest>({
+		user: mock<User>({ id: 'user-1' }),
+		ctx: { security: mock({ subIdentityId: 'login-1' }) },
+	});
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -171,16 +174,52 @@ describe('ExecutionLimitsController handlers', () => {
 		});
 	});
 
+	it('getScopePolicy returns a null policy for an empty scope', async () => {
+		assignmentService.getScopePolicy.mockResolvedValue(null);
+
+		const result = await controller.getScopePolicy(req, undefined, 'personalProjects');
+
+		expect(assignmentService.getScopePolicy).toHaveBeenCalledExactlyOnceWith('personalProjects');
+		expect(result).toEqual({ policy: null });
+	});
+
+	it('putScopePolicy assigns the policy as the signed-in user and returns it', async () => {
+		const policy = {
+			id: 'policy-1',
+			name: 'Standard',
+			description: 'Monthly limit',
+			periodUnit: 'month',
+			maxExecutions: 1000,
+		} as const;
+		assignmentService.assignPolicyToScope.mockResolvedValue(policy);
+
+		const result = await controller.putScopePolicy(req, undefined, 'newProjects', {
+			policyId: policy.id,
+		});
+
+		expect(assignmentService.assignPolicyToScope).toHaveBeenCalledExactlyOnceWith(
+			'policy-1',
+			'newProjects',
+			{ userId: 'user-1', loginId: 'login-1', publicApi: false },
+		);
+		expect(result).toEqual({ policy });
+	});
+
+	it('deleteScopePolicy removes the policy as the signed-in user and returns 204', async () => {
+		const res = mock<ServerResponse>();
+
+		await controller.deleteScopePolicy(req, res, 'personalProjects');
+
+		expect(assignmentService.unassignPolicyFromScope).toHaveBeenCalledExactlyOnceWith(
+			'personalProjects',
+			{ userId: 'user-1', loginId: 'login-1', publicApi: false },
+		);
+		expect(res.statusCode).toBe(204);
+		expect(res.end).toHaveBeenCalledExactlyOnceWith();
+	});
+
 	it('putInstanceLimit forwards fields, user id and loginId from request context', async () => {
 		service.updateInstanceLimits.mockResolvedValue({ periodUnit: 'week', maxExecutions: 500 });
-		const req = mock<AuthenticatedRequest>({
-			user: mock<User>({ id: 'user-1' }),
-			ctx: {
-				security: {
-					subIdentityId: 'login-1',
-				} as AuthenticatedRequest['ctx'] extends { security?: infer S } ? S : never,
-			},
-		});
 		const dto = {
 			periodUnit: 'week',
 			maxExecutions: 500,
