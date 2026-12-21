@@ -175,6 +175,14 @@ describe('workflow custom field values', () => {
 		const fetched = await ownerAgent.get(`/workflows/${id}`).expect(200);
 		expect(fetched.body.customFields.department.value.label).toBe('Finance');
 
+		const optionId: string = fetched.body.customFields.department.value.id;
+		expect(optionId).toMatch(/^[1-9]\d*$/);
+		const updated = await ownerAgent
+			.put(`/workflows/${id}`)
+			.send(workflowBody('Renamed', { customFields: { department: optionId } }))
+			.expect(200);
+		expect(updated.body.customFields.department.value).toEqual({ id: optionId, label: 'Finance' });
+
 		const cleared = await ownerAgent
 			.put(`/workflows/${id}`)
 			.send(workflowBody('Renamed', { customFields: { department: null } }))
