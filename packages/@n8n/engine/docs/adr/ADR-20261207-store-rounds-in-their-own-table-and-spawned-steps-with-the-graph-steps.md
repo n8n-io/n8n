@@ -34,11 +34,12 @@ outputs and derives inputs.
    repeat harmless.
 5. **A spawned step's node is the action's target node.** Its iteration is the declaring step's
    iteration. Its declaring step can be a graph step or another spawned step.
-6. **A spawned step stores no input.** Its input is the input that its action carries in the round
-   row. The input of an action has a kind. The only kind is `raw`: the action carries the input
-   itself. The round row is the output of one run of the declaring node, so the rule "store outputs,
-   derive inputs" holds. The step worker reads the input of a graph step from its predecessors and
-   the input of a spawned step from the round row. This is the one place where the step worker
+6. **A spawned step stores no input.** Its action in the round row refers to one input item of
+   the declaring step. The input of an action has a kind. The only kind is `inputItem`: the index
+   of an item in the first input of the declaring step. The round row stores no copy of the item,
+   so the rule "store outputs, derive inputs" holds. The step worker reads the input of a graph
+   step from its predecessors. For a spawned step, it reads the referenced item of the declaring
+   step. This is the one place where the step worker
    tells the two kinds apart. A spawned step sees expressions as its declaring step does.
 7. **The engine builds the continuation from all round rows of the step and their spawned
    steps.** The outcome of an action is stored one time, in its spawned step. So a round payload
@@ -55,14 +56,13 @@ A row of the new table `workflow_step_round`:
   "execution_id": "<uuid>",
   "actions": [               // in declared order. The index is the position of the action
     {
-      "node_id": "<id>",     // the target node. The engine reads it
+      "nodeId": "<id>",      // the target node. The engine reads it
       "inputs": {
-        "kind": "raw",       // the engine reads it. "raw" is the only kind. A later kind can
-                             // reference data instead of carrying it
-        "value": []          // opaque. The engine hands it to the spawned step as its inputs:
-                             // one entry for each input of the node
+        "kind": "inputItem", // the engine reads it. "inputItem" is the only kind
+        "itemIndex": 0       // the item of the declaring step's first input that the spawned
+                             // step gets as its input
       },
-      "metadata": {}         // opaque
+      "context": {}          // opaque. The spawned step gets it as `actionContext`
     }
   ],
   "payload": {},             // opaque: what the node needs in later rounds
@@ -97,9 +97,9 @@ The new columns of `workflow_step_execution`:
   round is repaired by reconciliation instead.
 - **Store the input on the spawned step.** Rejected. The step worker would not need to know the
   kind, but the engine would store the same data two times.
-- **An action references data, such as an input item of the declaring step, and the engine
-  derives the input.** Deferred. It would be a second kind of input, next to `raw`. It would
-  store less, but the engine would have to resolve the reference.
+- **An action carries its input itself (kind `raw`).** Deferred. A node could give a spawned
+  step data that it builds, but the round row would store an input item again for each action.
+  It can be a second kind of input later.
 - **Tell spawned steps apart by a null declaring step.** Rejected. An explicit `kind` makes each
   filter visible in the code.
 
@@ -113,8 +113,6 @@ The new columns of `workflow_step_execution`:
 - The step table grows with each action.
 - To continue a step, the engine reads all its round rows and their spawned steps. That cost
   grows with the number of rounds.
-- An input item of the declaring step that an action carries is stored again in the round row.
-  For a v1 agent, that is one item for each tool call.
 - A node that repeats earlier rounds in its payload stores them more than one time. The engine
   does not prevent this.
 - A round payload must be JSON. The node serialises its own state. Payloads and outputs stay

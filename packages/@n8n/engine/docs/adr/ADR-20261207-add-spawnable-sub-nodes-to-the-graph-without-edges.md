@@ -41,12 +41,12 @@ The engine stays free of the sub-node concept. The converter and the shim carry 
    connection type for this.
 6. **The engine plans only the nodes that the trigger reaches over edges.** A node without edges
    runs only as a spawned step.
-7. **The engine does not check the target of an action.** Any step can declare an action on any
-   node of the graph. The converter and the shim are the guard. Engine v1 does not check the target
-   either.
+7. **The engine checks only that the target of an action is a node of the graph.** Any step can
+   declare an action on any node of the graph. Further checks, for example that the target is a
+   tool of the declaring node, are in the shim. Engine v1 does not check the target either.
 8. **The converter validates the sub-node tree.** It drops disabled sub-nodes. It rejects a
    sub-node that the trigger also reaches over `main`, a sub-node that is a trigger, a cycle,
-   and a tool type that engine v2 does not support.
+   and a sub-node type on the denylist of node types that engine v2 does not support.
 
 The converter turns this v1 workflow:
 

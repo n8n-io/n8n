@@ -53,12 +53,13 @@ sequenceDiagram
 1. **A step can declare actions.** This is a fourth kind of step result, next to outputs, a wait
    and a sub-execution. The declaration holds a list of actions and an opaque round payload. The
    shim turns a v1 `EngineRequest` into actions.
-2. **An action names a target node and carries the input of its spawned step.** The input and the
-   metadata are opaque. The declaring node decides what the spawned step gets: one of its items,
-   all of them, or data that it builds. For a v1 agent, the shim merges the agent's item with the
-   tool arguments, as engine v1 does. The position of an action in the list identifies it. The
-   engine does not check the target
-   (ADR-20261207-add-spawnable-sub-nodes-to-the-graph-without-edges).
+2. **An action names a target node, the input of its spawned step and a context.** The input
+   refers to one input item of the declaring step. The engine reads that item when the spawned
+   step runs. The context is opaque. The spawned step gets it as `actionContext`, and the
+   declaring node gets it back in the continuation. For a v1 agent, the context holds the v1 action
+   with the tool arguments, and the shim merges them with the agent's item, as engine v1 does. The position of
+   an action in the list identifies it. The engine checks only that the target is a node of the
+   graph (ADR-20261207-add-spawnable-sub-nodes-to-the-graph-without-edges).
 3. **The step worker only records the round.** It writes the round, sets its step to `waiting` and
    publishes `round:recorded` to the orchestrator. It does not read the actions and it creates no
    spawned step. It runs a spawned step as it runs any step. Only the input differs
@@ -76,11 +77,8 @@ sequenceDiagram
    plus the continuation. The engine calls the executor's `execute` again for this. There is no
    second entry point. The continuation holds every earlier round, in order. The outcomes of a
    round are in the order of its actions.
-8. **A failed action is data, unless its error is marked fatal.** The error goes into the
-   continuation, and the node decides what it means. A fatal error fails the declaring step and
-   the execution, and the engine cancels the pending actions of the round. The engine reads only
-   the flag. The shim sets it when the target node has an explicit on-error setting of "stop
-   workflow".
+8. **A failed action is data.** A failed spawned step does not end the execution. The error goes
+   into the continuation, and the declaring node decides what it means.
 9. **All rounds share one step row and one iteration.** So the editor and expressions see one run
    of the node, as in engine v1. A retry or a timeout applies to one round. The graph successors
    run only after the final outputs.
@@ -110,8 +108,6 @@ sequenceDiagram
   and `$runIndex`, and loop passes, would see each round as a run of the node.
 - **A new step status for a wait that only the engine ends.** Rejected. A step that awaits a
   sub-execution is already `waiting`, and the wait declaration tells the two cases apart.
-- **A failed action is always data.** Rejected. A tool that the user set to stop the workflow
-  would not stop it.
 - **One mechanism for actions and sub-workflow calls.** Deferred. A sub-workflow call has the
   shape of a round with one action. It keeps its own declaration for now
   (ADR-20261020-run-a-sub-workflow-as-its-own-execution).
@@ -142,7 +138,9 @@ sequenceDiagram
 - Reconciliation treats a stale spawned step as it treats a stale graph step. It also cancels a
   pending spawned step whose declaring step has settled.
 - A worker that stops during a round leaves the declaring step `running`. Reconciliation fails it
-  and does not run the round again, because a second run can repeat side effects.
+  and does not run the round again, because a second run can repeat side effects. Exception: when
+  the node is idempotent, reconciliation queues the step again and the next attempt runs the same
+  round again.
 - A `waiting` step does not always wait for something outside the execution. Code that reacts to
   a waiting step must read its wait declaration.
 - The actions of one round can run in any order.
