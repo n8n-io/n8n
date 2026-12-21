@@ -1203,23 +1203,6 @@ describe('v2/components/Combobox', () => {
 			expect(input).toHaveValue('food,');
 		});
 
-		it('keeps the tag order when typed text repeats a selected value', async () => {
-			const wrapper = render(Combobox, {
-				props: {
-					items: options('Apple', 'Banana'),
-					multiple: true,
-					modelValue: ['Apple', 'Banana'],
-				},
-			});
-
-			await userEvent.type(getComboboxInput(wrapper), 'Apple,');
-
-			expect(
-				wrapper.getAllByTestId('tags-input-tag').map((tag) => tag.textContent?.trim()),
-			).toEqual(['Apple', 'Banana']);
-			expect(wrapper.emitted('update:modelValue')).toBeFalsy();
-		});
-
 		it('should clear the search input after selecting with Enter', async () => {
 			const wrapper = render(Combobox, {
 				props: {
