@@ -442,8 +442,11 @@ export class InstanceAiSettingsService {
 	/** The saved on/off choice. Unset means the env var or the license plan decides. */
 	private enabled?: boolean;
 
-	/** Per-action HITL permissions: the saved ones, with the env var's values over them. */
-	private permissions: InstanceAiPermissions;
+	private savedPermissions: Partial<InstanceAiPermissions> = {};
+
+	private get permissions(): InstanceAiPermissions {
+		return this.withEnvironmentPermissions(this.savedPermissions);
+	}
 
 	/** Approval settings from `N8N_INSTANCE_AI_PERMISSIONS`. They win over saved values. */
 	private readonly environmentPermissions: Partial<InstanceAiPermissions>;
@@ -501,7 +504,6 @@ export class InstanceAiSettingsService {
 		const { permissions, invalidEntries } = parseEnvironmentPermissions(this.config.permissions);
 		this.environmentPermissions = permissions;
 		this.invalidEnvironmentPermissions = invalidEntries;
-		this.permissions = { ...DEFAULT_INSTANCE_AI_PERMISSIONS, ...permissions };
 	}
 
 	/** Whether this instance is running on the cloud platform. */
@@ -544,6 +546,14 @@ export class InstanceAiSettingsService {
 		if (this.invalidEnvironmentPermissions.length > 0) {
 			logger.warn(
 				`Ignoring N8N_INSTANCE_AI_PERMISSIONS entries without a known action and mode, or with a repeated action: ${this.invalidEnvironmentPermissions.join(', ')}. Known actions: ${Object.keys(DEFAULT_INSTANCE_AI_PERMISSIONS).join(', ')}`,
+			);
+		}
+		if (
+			this.environmentSearchProvider === 'native' &&
+			this.permissions.webSearch !== 'always_allow'
+		) {
+			logger.warn(
+				`Native web search is off because webSearch=${this.permissions.webSearch}. To enable it, set webSearch=always_allow in N8N_INSTANCE_AI_PERMISSIONS.`,
 			);
 		}
 		try {
@@ -637,6 +647,7 @@ export class InstanceAiSettingsService {
 		const modelConnectionEnvConfigured = this.hasEnvironmentModelConnection();
 		const sandboxEnvConfigured = this.hasEnvironmentSandboxConnection();
 		const searchEnvConfigured = this.hasEnvironmentSearchConnection();
+		const searchProvider = this.environmentSearchProvider;
 		const directEnvironmentConfig = !isManaged;
 		const sandboxProvider = normalizeSandboxProvider(
 			directEnvironmentConfig && sandboxEnvConfigured
@@ -671,8 +682,12 @@ export class InstanceAiSettingsService {
 			modelEnvConfigured: modelConnectionEnvConfigured,
 			sandboxEnvConfigured,
 			searchEnvConfigured,
-			searchDisabled: directEnvironmentConfig && searchEnvConfigured ? false : this.searchDisabled,
-			searchNative: !isManaged && !searchEnvConfigured && this.searchNative,
+			searchDisabled:
+				directEnvironmentConfig && searchEnvConfigured
+					? searchProvider === 'disabled'
+					: this.searchDisabled,
+			searchNative:
+				!isManaged && (searchEnvConfigured ? searchProvider === 'native' : this.searchNative),
 			searchNativeAvailable: credentialSelection.searchNativeAvailable ?? false,
 			n8nSandboxServiceUrl: this.environmentN8nSandboxServiceUrl
 				? null
@@ -701,9 +716,9 @@ export class InstanceAiSettingsService {
 							: Boolean(c.n8nSandboxServiceApiKey.trim()),
 				},
 				search: {
-					provider: Boolean(c.braveSearchApiKey.trim() || c.searxngUrl.trim()),
-					apiKey: Boolean(c.braveSearchApiKey.trim()),
-					url: Boolean(c.searxngUrl.trim()),
+					provider: searchEnvConfigured,
+					apiKey: searchProvider ? searchProvider === 'brave' : Boolean(c.braveSearchApiKey.trim()),
+					url: searchProvider ? searchProvider === 'searxng' : Boolean(c.searxngUrl.trim()),
 				},
 				enabled: this.isEnvManagedSetting('enabled'),
 				sandboxEnabled: this.isEnvManagedSetting('sandboxEnabled'),
@@ -1608,23 +1623,24 @@ export class InstanceAiSettingsService {
 
 	/** Native search uses the instance model only, never a user's fallback credential. */
 	async isNativeSearchEnabled(): Promise<boolean> {
+		if (!this.isDirectSelfManaged() || this.permissions.webSearch !== 'always_allow') return false;
+		const fromEnv = this.environmentSearchProvider === 'native';
 		if (
-			!this.isDirectSelfManaged() ||
-			!this.searchNative ||
-			this.searchDisabled ||
-			this.permissions.webSearch !== 'always_allow' ||
-			this.hasEnvironmentSearchConnection()
+			!fromEnv &&
+			(!this.searchNative || this.searchDisabled || this.hasEnvironmentSearchConnection())
 		)
 			return false;
 		return await this.withPersistedAdminSettings(async (ctx, settings) => {
+			if (this.withEnvironmentPermissions(settings.permissions ?? {}).webSearch !== 'always_allow')
+				return false;
 			if (
-				settings.searchNative !== true ||
-				settings.searchDisabled ||
-				this.withEnvironmentPermissions(settings.permissions ?? {}).webSearch !== 'always_allow' ||
-				(await this.instanceCredentialBroker.getAssignedCredentialId(
-					INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
-					ctx,
-				))
+				!fromEnv &&
+				(settings.searchNative !== true ||
+					settings.searchDisabled ||
+					(await this.instanceCredentialBroker.getAssignedCredentialId(
+						INSTANCE_AI_SEARCH_CREDENTIAL_POLICY,
+						ctx,
+					)))
 			)
 				return false;
 			return Boolean(await this.nativeSearchModel(settings, ctx));
@@ -1647,7 +1663,9 @@ export class InstanceAiSettingsService {
 		settings: PersistedAdminSettings,
 		ctx: OperationContext,
 	): Promise<ModelConfig | null> {
-		if (!this.isDirectSelfManaged() || this.hasEnvironmentSearchConnection()) return null;
+		if (!this.isDirectSelfManaged()) return null;
+		if (this.hasEnvironmentSearchConnection() && this.environmentSearchProvider !== 'native')
+			return null;
 		const format = this.environmentModelApiFormat ?? settings.modelApiFormat;
 		let modelName: string;
 		let provider: string;
@@ -1695,6 +1713,15 @@ export class InstanceAiSettingsService {
 
 	async resolveSearchConfig(): Promise<{ braveApiKey?: string; searxngUrl?: string }> {
 		const { braveSearchApiKey, searxngUrl } = this.config;
+		switch (this.environmentSearchProvider) {
+			case 'native':
+			case 'disabled':
+				return {};
+			case 'brave':
+				return { braveApiKey: braveSearchApiKey };
+			case 'searxng':
+				return { searxngUrl };
+		}
 		const envConfig = {
 			braveApiKey: braveSearchApiKey || undefined,
 			searxngUrl: searxngUrl || undefined,
@@ -2330,7 +2357,11 @@ export class InstanceAiSettingsService {
 
 	/** The saved permissions with their defaults, and the env var's values over them. */
 	private withEnvironmentPermissions(saved: Partial<InstanceAiPermissions>): InstanceAiPermissions {
-		return { ...resolveInstanceAiPermissions(saved), ...this.environmentPermissions };
+		const resolved = resolveInstanceAiPermissions(saved);
+		if (saved.webSearch === undefined && this.environmentSearchProvider === 'native') {
+			resolved.webSearch = 'always_allow';
+		}
+		return { ...resolved, ...this.environmentPermissions };
 	}
 
 	/**
@@ -2372,8 +2403,21 @@ export class InstanceAiSettingsService {
 		return Boolean(this.environmentN8nSandboxServiceUrl.trim());
 	}
 
+	/** An explicit choice never falls back to another provider. */
+	get environmentSearchProvider() {
+		if (!this.isDirectSelfManaged()) return undefined;
+		const { searchProvider, braveSearchApiKey, searxngUrl } = this.config;
+		if (searchProvider === 'brave' && !braveSearchApiKey.trim()) return 'disabled';
+		if (searchProvider === 'searxng' && !searxngUrl.trim()) return 'disabled';
+		return searchProvider;
+	}
+
 	private hasEnvironmentSearchConnection(): boolean {
-		return Boolean(this.config.braveSearchApiKey.trim() || this.config.searxngUrl.trim());
+		return Boolean(
+			this.environmentSearchProvider ||
+				this.config.braveSearchApiKey.trim() ||
+				this.config.searxngUrl.trim(),
+		);
 	}
 
 	private isDirectSelfManaged(): boolean {
@@ -2609,9 +2653,7 @@ export class InstanceAiSettingsService {
 	private applyAdminSettings(persisted: PersistedAdminSettings): void {
 		const c = this.config;
 		if (persisted.enabled !== undefined) this.enabled = persisted.enabled;
-		if (persisted.permissions) {
-			this.permissions = this.withEnvironmentPermissions(persisted.permissions);
-		}
+		this.savedPermissions = persisted.permissions ?? {};
 		for (const key of ENV_BACKED_ADMIN_SWITCHES) {
 			const value = persisted[key];
 			if (value !== undefined && !this.isEnvManagedSetting(key)) c[key] = value;
@@ -2662,17 +2704,17 @@ export class InstanceAiSettingsService {
 		base: PersistedAdminSettings,
 		update: PersistedAdminSettings,
 	): PersistedAdminSettings {
-		return {
-			...base,
-			...update,
-			// Save the full set: a partial set would let `executeNode` follow a blocked `runWorkflow`.
-			permissions: update.permissions
-				? {
-						...resolveInstanceAiPermissions(base.permissions ?? {}),
-						...update.permissions,
-					}
-				: base.permissions,
+		if (!update.permissions) return { ...base, ...update, permissions: base.permissions };
+		// Resolve executeNode before applying a change to runWorkflow.
+		const permissions: Partial<InstanceAiPermissions> = {
+			...resolveInstanceAiPermissions(base.permissions ?? {}),
+			...update.permissions,
 		};
+		// An unrelated edit must not save a default that depends on the search provider.
+		if (base.permissions?.webSearch === undefined && update.permissions.webSearch === undefined) {
+			delete permissions.webSearch;
+		}
+		return { ...base, ...update, permissions };
 	}
 
 	private async readPersistedAdminSettings(): Promise<PersistedAdminSettings> {

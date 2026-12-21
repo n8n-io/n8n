@@ -1833,31 +1833,36 @@ const stepLede = computed(() => {
 							{{ i18n.baseText('instanceAi.onboarding.done.title') }}
 						</N8nDialogTitle>
 						<div v-if="!composeFastPath" :class="$style.summary">
-							<button
+							<component
+								:is="item.locked ? 'div' : 'button'"
 								v-for="item in [
 									{
 										id: 'model' as const,
 										label: i18n.baseText('instanceAi.onboarding.model.label'),
 										description: i18n.baseText('instanceAi.onboarding.model.description'),
 										value: modelValue,
+										locked: false,
 									},
 									{
 										id: 'sandbox' as const,
 										label: i18n.baseText('instanceAi.onboarding.sandbox.label'),
 										description: i18n.baseText('instanceAi.onboarding.sandbox.description'),
 										value: sandboxValue,
+										locked: false,
 									},
 									{
 										id: 'search' as const,
 										label: i18n.baseText('instanceAi.onboarding.search.label'),
-										description: i18n.baseText('instanceAi.onboarding.search.description'),
+										description: searchEnvManaged
+											? i18n.baseText('instanceAi.onboarding.env.title')
+											: i18n.baseText('instanceAi.onboarding.search.description'),
 										value: props.searchValue,
+										locked: searchEnvManaged,
 									},
 								]"
 								:key="item.id"
-								type="button"
 								:class="$style.summaryRow"
-								@click="emit('edit', item.id)"
+								v-bind="item.locked ? {} : { type: 'button', onClick: () => emit('edit', item.id) }"
 							>
 								<span :class="$style.summaryCopy">
 									<N8nText bold>{{ item.label }}</N8nText>
@@ -1866,8 +1871,8 @@ const stepLede = computed(() => {
 								<N8nText step="xs" color="text-light" :class="$style.mono">
 									{{ item.value }}
 								</N8nText>
-								<N8nIcon icon="chevron-right" size="small" color="text-light" />
-							</button>
+								<N8nIcon v-if="!item.locked" icon="chevron-right" size="small" color="text-light" />
+							</component>
 						</div>
 						<N8nText size="small" color="text-light" align="center">
 							{{ i18n.baseText('instanceAi.onboarding.done.footnote') }}
@@ -2156,6 +2161,9 @@ const stepLede = computed(() => {
 	color: var(--text-color);
 	font: inherit;
 	text-align: left;
+}
+
+.summaryRow:enabled {
 	cursor: pointer;
 }
 
@@ -2164,7 +2172,7 @@ const stepLede = computed(() => {
 }
 
 @media (hover: hover) and (pointer: fine) {
-	.summaryRow:hover {
+	.summaryRow:enabled:hover {
 		background: var(--background--hover);
 	}
 }

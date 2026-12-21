@@ -63,6 +63,7 @@ describe('InstanceAiVerificationService', () => {
 
 	beforeEach(() => {
 		vi.resetAllMocks();
+		Object.assign(settingsService, { environmentSearchProvider: undefined });
 		raceWithAbortMock.mockImplementation(
 			async (work: Promise<unknown> | (() => Promise<unknown>)) =>
 				await (typeof work === 'function' ? work() : work),
@@ -498,6 +499,39 @@ describe('InstanceAiVerificationService', () => {
 	});
 
 	describe('verifySearch', () => {
+		it('checks native web search for an empty request when the environment selects it', async () => {
+			Object.assign(settingsService, { environmentSearchProvider: 'native' });
+			settingsService.isNativeSearchEnabled.mockResolvedValue(true);
+			settingsService.resolveNativeSearchModel.mockResolvedValue('openai/gpt-5.4');
+			generateTextMock.mockResolvedValue({
+				toolResults: [{ toolName: 'web_search', providerExecuted: true }],
+				sources: [{ url: 'https://n8n.io' }],
+			} as never);
+
+			await expect(service.verifySearch(user, {})).resolves.toEqual({ ok: true, resultCount: 1 });
+		});
+
+		it.each([
+			['native', {}],
+			['disabled', {}],
+			['disabled', { native: true }],
+			['brave', { native: true }],
+			['searxng', { connection: { type: 'braveSearchApi', data: { apiKey: 'draft' } } }],
+		] as const)('rejects unavailable search with env %s and draft %j', async (env, request) => {
+			Object.assign(settingsService, { environmentSearchProvider: env });
+			settingsService.isNativeSearchEnabled.mockResolvedValue(false);
+			settingsService.resolveNativeSearchModel.mockResolvedValue('openai/gpt-5.4');
+			settingsService.resolveSearchConfig.mockResolvedValue({ braveApiKey: 'saved-key' });
+			settingsService.resolveSearchConnectionForVerification.mockResolvedValue({
+				type: 'braveSearchApi',
+				data: { apiKey: 'draft' },
+			});
+
+			await expect(service.verifySearch(user, request)).resolves.toMatchObject({ ok: false });
+			expect(generateTextMock).not.toHaveBeenCalled();
+			expect(braveSearchMock).not.toHaveBeenCalled();
+		});
+
 		it('verifies Anthropic with the saved model and counts sources', async () => {
 			settingsService.resolveNativeSearchModel.mockResolvedValue('anthropic/claude-sonnet-4-6');
 			generateTextMock.mockResolvedValue({
