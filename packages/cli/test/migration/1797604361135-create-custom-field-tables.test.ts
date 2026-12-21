@@ -144,6 +144,54 @@ describe('CreateCustomFieldTables migration', () => {
 		return Number(count);
 	}
 
+	it.each([
+		{
+			table: 'workflow_custom_field_value',
+			resourceColumn: 'workflowId',
+			resourceTable: 'workflow_entity',
+		},
+		{ table: 'agent_custom_field_value', resourceColumn: 'agentId', resourceTable: 'agents' },
+	])(
+		'$table: has nullable value columns and cascading foreign keys',
+		async ({ table, resourceColumn, resourceTable }) => {
+			await withContext(async (context) => {
+				const schema = await context.queryRunner.getTable(`${context.tablePrefix}${table}`);
+				const nullable = Object.fromEntries(
+					schema!.columns.map((column) => [column.name, column.isNullable]),
+				);
+				expect(nullable).toEqual({
+					id: false,
+					definitionId: false,
+					[resourceColumn]: false,
+					optionId: true,
+					userId: true,
+					singleValueKey: true,
+				});
+
+				const foreignKeys = schema!.foreignKeys.map((foreignKey) => ({
+					column: foreignKey.columnNames[0],
+					referencedTable: foreignKey.referencedTableName,
+					onDelete: foreignKey.onDelete,
+				}));
+				expect(foreignKeys).toEqual(
+					expect.arrayContaining(
+						[
+							['definitionId', 'custom_field_definition'],
+							[resourceColumn, resourceTable],
+							['optionId', 'custom_field_option'],
+							['userId', 'user'],
+						].map(([column, referencedTable]) => ({
+							column,
+							referencedTable: `${context.tablePrefix}${referencedTable}`,
+							onDelete: 'CASCADE',
+						})),
+					),
+				);
+				expect(foreignKeys).toHaveLength(4);
+			});
+		},
+	);
+
 	it('rejects an uppercase key, a duplicate key and an unknown type', async () => {
 		await withContext(async (context) => {
 			await insertDefinition(context, { key: 'team' });
