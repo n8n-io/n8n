@@ -249,8 +249,14 @@ export class AgentWakeupTimerService {
 	}
 
 	async listWakeups(params: ListWakeupsParams): Promise<AgentWakeupTimer[]> {
-		const timers = await this.timerRepository.findByFilter(params);
-		return params.includeHidden ? timers : timers.filter((t) => t.metadata?.hidden !== true);
+		if (params.includeHidden) {
+			return await this.timerRepository.findByFilter(params);
+		}
+		const { limit, includeHidden: _includeHidden, ...filter } = params;
+		const visible = (await this.timerRepository.findByFilter(filter)).filter(
+			(t) => t.metadata?.hidden !== true,
+		);
+		return limit !== undefined ? visible.slice(0, limit) : visible;
 	}
 
 	async listPendingForThread(threadId: string) {
@@ -340,10 +346,7 @@ export class AgentWakeupTimerService {
 	): Promise<number> {
 		const pending = await this.timerRepository.findPendingByThread(threadId);
 		const { cancelledCount, hadConflict } = await this.cancelPendingWithLock(pending);
-		if (!hadConflict) {
-			this.scheduledTaskManager.deregisterGroup(wakeupTaskGroup(`thread:${threadId}`));
-			await this.deprovisionOwnerSafely(this.owner.ref(threadId));
-		}
+		if (!hadConflict) await this.clearOwnerGroup(`thread:${threadId}`, this.owner.ref(threadId));
 		if (cancelledCount > 0 && scope) {
 			this.notifyIfThreaded({ ...scope, threadId, executionId: null });
 		}
@@ -363,13 +366,26 @@ export class AgentWakeupTimerService {
 			}
 		});
 		if (!hadConflict && !options?.publishedOnly) {
-			this.scheduledTaskManager.deregisterGroup(wakeupTaskGroup(`agent:${agentId}`));
-			await this.deprovisionOwnerSafely(this.owner.standaloneRef(agentId));
+			await this.clearOwnerGroup(`agent:${agentId}`, this.owner.standaloneRef(agentId));
 		}
 		if (hadConflict) {
 			throw new ConflictError('Wakeup timer is currently firing and cannot be cancelled.');
 		}
 		return cancelledCount;
+	}
+
+	private async clearOwnerGroup(
+		groupId: string,
+		ownerRef: ReturnType<AgentSessionScheduledJobOwner['ref']>,
+	): Promise<void> {
+		this.scheduledTaskManager.deregisterGroup(wakeupTaskGroup(groupId));
+		await this.runDurableOp(
+			'deprovision wakeup timer owner jobs',
+			{ ownerId: ownerRef.ownerId, ownerType: ownerRef.ownerType },
+			async () => {
+				await this.provisioner.deprovisionOwner(ownerRef);
+			},
+		);
 	}
 
 	private async cancelPendingWithLock<
@@ -405,23 +421,19 @@ export class AgentWakeupTimerService {
 	}
 
 	async cleanupDeletedThread(threadId: string, _knownTimerIds?: string[]): Promise<void> {
-		this.scheduledTaskManager.deregisterGroup(wakeupTaskGroup(`thread:${threadId}`));
-		await this.deprovisionOwnerSafely(this.owner.ref(threadId));
+		await this.clearOwnerGroup(`thread:${threadId}`, this.owner.ref(threadId));
 	}
 
 	@OnPubSubEvent('agent-wakeup-changed', { instanceType: 'main' })
 	async handleWakeupChanged(payload: PubSubCommandMap['agent-wakeup-changed']): Promise<void> {
 		if (this.isDurableSchedulerEnabled() || !this.instanceSettings.isLeader) return;
 		const timer = await this.timerRepository.findById(payload.timerId);
-		if (!timer || timer.status !== 'pending') {
+		if (timer?.status !== 'pending') {
 			this.scheduledTaskManager.deregisterTarget(wakeupTaskGroup(payload.groupId), payload.timerId);
 			return;
 		}
-		if (timer.wakeAt.getTime() <= Date.now()) {
-			this.triggerLocalFire(timer);
-		} else {
-			this.scheduleLocalTimer(timer);
-		}
+		if (timer.wakeAt.getTime() <= Date.now()) this.triggerLocalFire(timer);
+		else this.scheduleLocalTimer(timer);
 	}
 
 	@OnLeaderTakeover()
@@ -433,15 +445,6 @@ export class AgentWakeupTimerService {
 	@OnShutdown()
 	stopAllLocalTimers(): void {
 		this.scheduledTaskManager.deregisterGroups(WAKEUP_TIMER_GROUP_TYPE);
-	}
-
-	async reconcilePendingDurableTimers(): Promise<void> {
-		await this.runDurableOp('reconcile pending durable wakeup timers at startup', {}, async () => {
-			for (const timer of await this.timerRepository.findAllPending()) {
-				const fireAt = new Date(Math.max(timer.wakeAt.getTime(), Date.now() + 1_000));
-				await this.scheduleExecution(timer, fireAt);
-			}
-		});
 	}
 
 	async rearmPendingLocalTimers(): Promise<void> {
@@ -461,7 +464,7 @@ export class AgentWakeupTimerService {
 	async handleScheduledFire(timerId: string): Promise<WakeupFireOutcome> {
 		return await this.withTimerLock(timerId, async () => {
 			const timer = await this.timerRepository.findById(timerId);
-			if (!timer || timer.status !== 'pending') return 'stale';
+			if (timer?.status !== 'pending') return 'stale';
 
 			this.scheduledTaskManager.deregisterTarget(wakeupTaskGroup(groupIdForTimer(timer)), timer.id);
 
@@ -612,6 +615,15 @@ export class AgentWakeupTimerService {
 		if (!options?.skipNotify) this.notifyIfThreaded(timer);
 	}
 
+	private async withTimerLock<T>(timerId: string, fn: () => Promise<T>): Promise<T> {
+		return await Container.get(LockService).withLease(
+			LockNamespace.KNOWN_LOCKS,
+			`agent-wakeup-timer:${timerId}`,
+			fn,
+			{ waitTimeoutMs: WAKE_LOCK_WAIT_MS, leaseTtlMs: WAKE_LOCK_TTL_MS },
+		);
+	}
+
 	private async withTimerLockOrConflict<T>(
 		timerId: string,
 		action: 'updated' | 'cancelled',
@@ -625,18 +637,6 @@ export class AgentWakeupTimerService {
 			}
 			throw error;
 		}
-	}
-
-	private async deprovisionOwnerSafely(
-		ownerRef: ReturnType<AgentSessionScheduledJobOwner['ref']>,
-	): Promise<void> {
-		await this.runDurableOp(
-			'deprovision wakeup timer owner jobs',
-			{ ownerId: ownerRef.ownerId, ownerType: ownerRef.ownerType },
-			async () => {
-				await this.provisioner.deprovisionOwner(ownerRef);
-			},
-		);
 	}
 
 	private async runDurableOp(
@@ -653,15 +653,6 @@ export class AgentWakeupTimerService {
 				error: error instanceof Error ? error.message : String(error),
 			});
 		}
-	}
-
-	private async withTimerLock<T>(timerId: string, fn: () => Promise<T>): Promise<T> {
-		return await Container.get(LockService).withLease(
-			LockNamespace.KNOWN_LOCKS,
-			`agent-wakeup-timer:${timerId}`,
-			fn,
-			{ waitTimeoutMs: WAKE_LOCK_WAIT_MS, leaseTtlMs: WAKE_LOCK_TTL_MS },
-		);
 	}
 
 	private notifyIfThreaded(

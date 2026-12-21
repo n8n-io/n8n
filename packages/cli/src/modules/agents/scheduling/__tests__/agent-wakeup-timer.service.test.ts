@@ -514,16 +514,27 @@ describe('AgentWakeupTimerService', () => {
 			).rejects.toThrow(UserError);
 		});
 
-		it('filters out metadata.hidden timers by default in listWakeups', async () => {
-			const visible = makeTimer({ id: 't1', metadata: { source_app: 'calendar' } });
-			const hidden = makeTimer({ id: 't2', metadata: { hidden: true, source_app: 'cleanup' } });
-			timerRepository.findByFilter.mockResolvedValue([visible, hidden]);
+		it('filters out metadata.hidden timers by default and applies limit after filtering', async () => {
+			const hidden = makeTimer({ id: 't1', metadata: { hidden: true, source_app: 'cleanup' } });
+			const visibleA = makeTimer({ id: 't2', metadata: { source_app: 'calendar' } });
+			const visibleB = makeTimer({ id: 't3', metadata: { source_app: 'calendar' } });
+			timerRepository.findByFilter.mockResolvedValue([hidden, visibleA, visibleB]);
 
-			const defaultList = await service.listWakeups({ projectId: 'project-1' });
-			expect(defaultList.map((t) => t.id)).toEqual(['t1']);
+			const defaultList = await service.listWakeups({ projectId: 'project-1', limit: 1 });
+			expect(timerRepository.findByFilter).toHaveBeenLastCalledWith({ projectId: 'project-1' });
+			expect(defaultList.map((t) => t.id)).toEqual(['t2']);
 
-			const allList = await service.listWakeups({ projectId: 'project-1', includeHidden: true });
-			expect(allList.map((t) => t.id)).toEqual(['t1', 't2']);
+			const allList = await service.listWakeups({
+				projectId: 'project-1',
+				includeHidden: true,
+				limit: 2,
+			});
+			expect(timerRepository.findByFilter).toHaveBeenLastCalledWith({
+				projectId: 'project-1',
+				includeHidden: true,
+				limit: 2,
+			});
+			expect(allList.map((t) => t.id)).toEqual(['t1', 't2', 't3']);
 		});
 
 		it('re-provisions execution when updateWakeup changes wakeAt', async () => {
@@ -624,23 +635,6 @@ describe('AgentWakeupTimerService', () => {
 			});
 			expect(provisioner.deprovisionOwnerMember).toHaveBeenCalledTimes(1);
 			expect(provisioner.deprovisionOwner).not.toHaveBeenCalled();
-		});
-
-		it('reconciles past-due durable timers at now + 1s to avoid colliding with prior completed rows', async () => {
-			const pastWakeAt = new Date(now.getTime() - 30_000);
-			timerRepository.findAllPending.mockResolvedValue([makeTimer({ wakeAt: pastWakeAt })]);
-
-			await service.reconcilePendingDurableTimers();
-
-			expect(provisioner.provision).toHaveBeenCalledWith(
-				expect.objectContaining({
-					desired: [
-						expect.objectContaining({
-							schedule: { kind: 'one_off', fireAt: new Date(now.getTime() + 1_000) },
-						}),
-					],
-				}),
-			);
 		});
 
 		it('re-provisions an early durable fire at wakeAt + 1s so it does not collide with the running row', async () => {
