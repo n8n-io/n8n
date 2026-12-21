@@ -24,10 +24,38 @@ const render = createComponentRenderer(AgentKnowledgeStorageNotice, {
 });
 
 describe('AgentKnowledgeStorageNotice', () => {
-	it('shows nothing while there is room left', () => {
-		const { container } = render();
+	it('shows the usage line with the parts while there is room left', () => {
+		const { getByTestId, queryByTestId } = render();
 
-		expect(container).toBeEmptyDOMElement();
+		expect(getByTestId('agent-storage-usage')).toHaveTextContent(
+			'agents.builder.storage.usage 900 MB|1.5 GB|300 MB|600 MB',
+		);
+		expect(queryByTestId('agent-storage-near')).not.toBeInTheDocument();
+	});
+
+	it('shows sizes below 1 MB in KB, not as 0 MB', () => {
+		const { getByTestId } = render({
+			props: { ownBytes: 125, collectionsBytes: 600 * 1024, usedBytes: 600 * 1024 + 125 },
+		});
+
+		expect(getByTestId('agent-storage-usage')).toHaveTextContent(
+			'agents.builder.storage.usage 600 KB|1.5 GB|1 KB|600 KB',
+		);
+	});
+
+	it('shows only the total when collections are off', () => {
+		const { getByTestId } = render({ props: { filesOnly: true } });
+
+		expect(getByTestId('agent-storage-usage')).toHaveTextContent(
+			'agents.builder.storage.usageFilesOnly',
+		);
+	});
+
+	it.each(['near', 'over'] as const)('keeps the usage line next to the %s callout', (state) => {
+		const { getByTestId } = render({ props: { state } });
+
+		expect(getByTestId('agent-storage-usage')).toBeInTheDocument();
+		expect(getByTestId(`agent-storage-${state}`)).toBeInTheDocument();
 	});
 
 	it('shows a warning near the limit', () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { KnowledgeCollectionAgentUsageDto } from '@n8n/api-types';
-import { N8nCallout } from '@n8n/design-system';
+import { N8nCallout, N8nText } from '@n8n/design-system';
 import { type BaseTextKey, useI18n } from '@n8n/i18n';
 import { formatMbOrGb, formatStorageSize } from '@n8n/utils/number/bytes';
 
@@ -41,6 +41,12 @@ function agentsLine(key: BaseTextKey, agents: KnowledgeCollectionAgentUsageDto[]
 		},
 	});
 }
+
+const usage = computed(() =>
+	i18n.baseText('settings.context.collections.storage.usage', {
+		interpolate: { used: formatStorageSize(props.collectionBytes), limit: limit.value },
+	}),
+);
 
 // The worst state wins: an error lists what went over, a warning lists what is near.
 const notice = computed((): { state: KnowledgeStorageState; lines: string[] } => {
@@ -84,6 +90,9 @@ const notice = computed((): { state: KnowledgeStorageState; lines: string[] } =>
 </script>
 
 <template>
+	<N8nText size="small" color="text-light" data-test-id="collection-storage-usage">
+		{{ usage }}
+	</N8nText>
 	<N8nCallout
 		v-if="notice.state !== 'ok'"
 		:theme="notice.state === 'over' ? 'danger' : 'warning'"
