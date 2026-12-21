@@ -183,13 +183,18 @@ function invalidSitesMessage(error: unknown): string | undefined {
 		:title="i18n.baseText('settings.n8nAgent.savedLogins.label')"
 	>
 		<template #info>
-			<N8nText bold size="medium" color="text-dark">
+			<N8nText bold step="sm" color="text-dark">
 				{{ i18n.baseText('settings.n8nAgent.savedLogins.label') }}
-				<N8nPreviewBadge class="ml-4xs" />
+				<N8nPreviewBadge :class="$style.badge" />
 			</N8nText>
-			<N8nText size="small" color="text-light">
+			<N8nText step="sm" color="text-light">
 				{{ i18n.baseText('settings.n8nAgent.savedLogins.description') }}
-				<N8nExternalLink inline size="xsmall" :href="SAVED_LOGINS_DOCS_URL">
+				<N8nExternalLink
+					:class="$style.docsLink"
+					inline
+					size="xsmall"
+					:href="SAVED_LOGINS_DOCS_URL"
+				>
 					{{ i18n.baseText('generic.learnMore') }}
 				</N8nExternalLink>
 			</N8nText>
@@ -249,6 +254,15 @@ function invalidSitesMessage(error: unknown): string | undefined {
 </template>
 
 <style lang="scss" module>
+.badge {
+	margin-inline-start: var(--spacing--4xs);
+}
+
+// Stays clickable when a dimmed row turns off pointer events.
+.docsLink {
+	pointer-events: auto;
+}
+
 .dim {
 	opacity: 0.5;
 	pointer-events: none;

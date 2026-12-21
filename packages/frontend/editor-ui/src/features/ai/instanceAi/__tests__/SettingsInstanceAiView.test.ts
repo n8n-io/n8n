@@ -1713,6 +1713,18 @@ describe('SettingsInstanceAiView', () => {
 			]);
 		});
 
+		it('keeps the saved logins docs link clickable when the cloud browser is off', () => {
+			enableGatewayCredits();
+			store.settings = { ...store.settings!, cloudBrowserEnabled: false };
+
+			const { getAllByRole } = renderComponent();
+
+			const savedLoginsLink = getAllByRole('link', { name: /generic.learnMore/ }).find((link) =>
+				link.getAttribute('href')?.endsWith('#save-logins-for-later-tasks'),
+			);
+			expect(savedLoginsLink?.className).toMatch(/docsLink/);
+		});
+
 		it('persists turning off the cloud browser, which is on by default', async () => {
 			enableGatewayCredits();
 			const setField = vi.spyOn(store, 'setField');

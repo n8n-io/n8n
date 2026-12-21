@@ -61,28 +61,34 @@ const descriptionLines = computed(() =>
 		:max-description-lines="props.maxDescriptionLines"
 	>
 		<template v-if="lockReason || preview || docsUrl" #info>
-			<N8nText bold size="medium" color="text-dark">
+			<N8nText bold step="sm" color="text-dark">
 				{{ title }}
-				<N8nPreviewBadge v-if="preview" class="ml-4xs" />
+				<N8nPreviewBadge v-if="preview" :class="$style.badge" />
 			</N8nText>
 			<N8nText
 				:class="{ [$style.clamped]: descriptionLines }"
 				:style="
 					descriptionLines ? { '--lockable-row--description-lines': descriptionLines } : undefined
 				"
-				size="small"
+				step="sm"
 				color="text-light"
 				data-test-id="lockable-row-description"
 			>
 				{{ description }}
-				<N8nExternalLink v-if="docsUrl" inline size="xsmall" :href="docsUrl">
+				<N8nExternalLink
+					v-if="docsUrl"
+					:class="$style.docsLink"
+					inline
+					size="xsmall"
+					:href="docsUrl"
+				>
 					{{ i18n.baseText('generic.learnMore') }}
 				</N8nExternalLink>
 			</N8nText>
 			<N8nText
 				v-if="lockReason"
 				:id="reasonId"
-				size="small"
+				step="sm"
 				color="text-light"
 				:data-test-id="reasonTestId"
 			>
@@ -105,6 +111,15 @@ const descriptionLines = computed(() =>
 </template>
 
 <style lang="scss" module>
+.badge {
+	margin-inline-start: var(--spacing--4xs);
+}
+
+// Stays clickable when a dimmed row turns off pointer events.
+.docsLink {
+	pointer-events: auto;
+}
+
 .clamped {
 	display: -webkit-box;
 	-webkit-box-orient: vertical;

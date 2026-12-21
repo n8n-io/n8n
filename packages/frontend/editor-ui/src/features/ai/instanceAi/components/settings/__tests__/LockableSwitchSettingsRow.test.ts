@@ -71,6 +71,13 @@ describe('LockableSwitchSettingsRow', () => {
 		expect(queryByTestId('row-reason')).toBeNull();
 	});
 
+	// A dimmed row turns off pointer events; jsdom doesn't apply CSS, so check the class that turns them back on.
+	it('keeps the docs link clickable in a dimmed row', () => {
+		const { getByRole } = renderComponent({ props: { docsUrl: 'https://docs.n8n.io/x' } });
+
+		expect(getByRole('link', { name: /Learn more/ }).className).toMatch(/docsLink/);
+	});
+
 	it('disables the switch without a reason when only disabled is set', () => {
 		const { getByTestId, queryByTestId } = renderComponent({ props: { disabled: true } });
 
