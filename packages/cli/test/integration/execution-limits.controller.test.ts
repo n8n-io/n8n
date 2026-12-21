@@ -749,7 +749,7 @@ describe('Internal API /rest/execution-limits/policies', () => {
 				periodUnit: values.periodUnit ?? 'month',
 				maxExecutions: values.maxExecutions ?? 1000,
 			},
-			{ userId: owner.id, loginId: null, publicApi: false },
+			{ userId: owner.id, publicApi: false },
 		);
 
 	test('returns named policies sorted by name with project counts and omits unnamed policies', async () => {
@@ -777,7 +777,6 @@ describe('Internal API /rest/execution-limits/policies', () => {
 			[project.id],
 			{
 				userId: owner.id,
-				loginId: null,
 				publicApi: false,
 			},
 		);
