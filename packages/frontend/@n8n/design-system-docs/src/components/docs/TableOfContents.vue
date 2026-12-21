@@ -167,6 +167,7 @@ onUnmounted(() => {
 }
 
 .toc-marker.is-active {
+	height: var(--spacing--4xs);
 	background: var(--text-color);
 }
 .toc-marker-link {
@@ -232,6 +233,10 @@ onUnmounted(() => {
 .toc-links a[aria-current],
 .toc-links a:hover {
 	color: var(--text-color);
+}
+
+.toc-links a[aria-current] {
+	font-weight: var(--font-weight--medium);
 }
 
 @media (width < 64rem) {
