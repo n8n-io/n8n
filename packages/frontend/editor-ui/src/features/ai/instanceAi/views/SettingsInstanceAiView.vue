@@ -190,7 +190,16 @@ const modelSectionWarning = computed(
 	() => showModelConnectionRows.value && !isModelConfigured.value,
 );
 
+const nativeSearch = computed(() => isSelfManaged.value && searchState.value === 'native');
+const searchDescription = computed(() => {
+	if (isSearchEnvManaged.value) return i18n.baseText('settings.n8nAgent.search.env.description');
+	if (!nativeSearch.value) return i18n.baseText('settings.n8nAgent.search.description');
+	return store.settings?.searchNativeAvailable
+		? i18n.baseText('settings.n8nAgent.search.nativeDescription')
+		: i18n.baseText('instanceAi.onboarding.search.unavailable');
+});
 const searchValue = computed(() => {
+	if (nativeSearch.value) return i18n.baseText('instanceAi.onboarding.search.nativeValue');
 	if (isSearchEnvManaged.value) return i18n.baseText('instanceAi.onboarding.foundOnServer');
 	if (searchState.value === 'disabled') return i18n.baseText('instanceAi.onboarding.disabled');
 	return searchCredential.value ? credentialTypeLabel(searchCredential.value.type) : '';
@@ -221,7 +230,7 @@ const PERMISSION_OPTIONS: InstanceAiPermissionMode[] = [
 	'blocked',
 ];
 
-const PREFERENCE_PERMISSION_OPTIONS: InstanceAiPermissionMode[] = ['always_allow', 'blocked'];
+const ALLOW_OR_BLOCK_OPTIONS: InstanceAiPermissionMode[] = ['always_allow', 'blocked'];
 
 const PERMISSION_OPTION_LABEL: Record<InstanceAiPermissionMode, BaseTextKey> = {
 	require_approval: 'settings.n8nAgent.permissions.needsApproval',
@@ -337,7 +346,9 @@ function groupSummary(group: PermissionGroup) {
 }
 
 function permissionOptionsFor(key: keyof InstanceAiPermissions) {
-	if (key === 'createPreference') return PREFERENCE_PERMISSION_OPTIONS;
+	if (key === 'createPreference' || (key === 'webSearch' && nativeSearch.value)) {
+		return ALLOW_OR_BLOCK_OPTIONS;
+	}
 	return PERMISSION_OPTIONS;
 }
 
@@ -835,11 +846,7 @@ const { isLoading: isSavingModelTraining, executeImmediate: handleModelTrainingT
 								</N8nBadge>
 							</span>
 							<N8nText size="small" color="text-light">
-								{{
-									searchState === 'env'
-										? i18n.baseText('settings.n8nAgent.search.env.description')
-										: i18n.baseText('settings.n8nAgent.search.description')
-								}}
+								{{ searchDescription }}
 							</N8nText>
 						</template>
 						<template v-if="!isOff" #action>

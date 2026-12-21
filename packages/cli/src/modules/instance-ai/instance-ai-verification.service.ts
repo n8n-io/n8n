@@ -18,6 +18,7 @@ import { hasGlobalScope } from '@n8n/permissions';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { sanitizeErrorDetail } from '@n8n/utils/redaction/sanitize-error-detail';
+import { z } from 'zod';
 
 import { createAiProxyFetch, createWebSearchFetch } from '@/utils/ai-proxy-fetch';
 
@@ -242,6 +243,42 @@ export class InstanceAiVerificationService {
 		assertCanCheckDraft(user, request.connection);
 		let provider: string | null = null;
 		try {
+			if (request.native) {
+				if (request.connection) throw new Error('Select only one web search option');
+				const model = await this.settingsService.resolveNativeSearchModel();
+				if (!model) throw new Error('The selected model does not support native web search');
+				provider = modelProviderOf(model);
+				const { createModel, providerTools } = await import('@n8n/agents');
+				const { generateText } = await import('ai');
+				const search =
+					provider === 'anthropic'
+						? providerTools.anthropicWebSearch({ maxUses: 1 })
+						: providerTools.openaiWebSearch({ searchContextSize: 'low' });
+				const result = await generateText({
+					model: createModel(model, createAiProxyFetch(this.outboundHttp)),
+					tools: {
+						web_search: {
+							type: 'provider',
+							id: search.name,
+							args: search.args,
+							inputSchema: z.unknown(),
+							isProviderExecuted: true,
+						},
+					},
+					toolChoice: { type: 'tool', toolName: 'web_search' },
+					prompt: 'Search the web once for n8n workflow automation and cite one result.',
+					maxRetries: 0,
+					abortSignal: AbortSignal.timeout(VERIFICATION_TIMEOUT_MS),
+				});
+				if (
+					!result.toolResults.some(
+						(tool) => tool.toolName === 'web_search' && tool.providerExecuted,
+					)
+				) {
+					throw new Error('The provider did not complete a web search');
+				}
+				return { ok: true, resultCount: result.sources.length };
+			}
 			const connection = request.connection
 				? await this.settingsService.resolveSearchConnectionForVerification(request.connection)
 				: undefined;
