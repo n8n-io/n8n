@@ -368,8 +368,9 @@ export async function calledServicesData(
 	requests: string[],
 	logger: EvalLogger,
 ): Promise<Omit<ScenarioData, 'services' | 'unseeded' | 'ids'>> {
+	const empty = { worlds: {}, arrivals: [], faults: [], notes: '' };
 	const withGym = authorContext(context);
-	if (!withGym || services.length === 0) return { worlds: {}, arrivals: [], faults: [], notes: '' };
+	if (!withGym || services.length === 0) return empty;
 	const slugs = services.map((s) => s.slug).sort();
 	// ponytail: kept for this process only, so each CI run writes it again; store it on the case when that costs too much.
 	const key = [caseSource(caseInfo), scenarioSource(scenario), ...slugs, sha(requests)].join(':');
@@ -407,7 +408,15 @@ export async function calledServicesData(
 		calledData.set(key, written);
 		written.catch(() => calledData.delete(key));
 	}
-	return await written;
+	// The data is best effort: without it, the services stay empty.
+	try {
+		return await written;
+	} catch (error) {
+		logger.warn(
+			`    [${scenario.name}] sim data for ${slugs.join(', ')} not written, they stay empty: ${error instanceof Error ? error.message : String(error)}`,
+		);
+		return empty;
+	}
 }
 
 async function readStored(file: string): Promise<SimCaseData | undefined> {
