@@ -6,6 +6,7 @@ import type {
 } from '@n8n/api-types';
 import {
 	type CustomFieldDefinition,
+	type CustomFieldResourceType,
 	isForeignKeyConstraintError,
 	isUniqueConstraintError,
 	type OperationContext,
@@ -18,7 +19,6 @@ import { BadRequestError, ConflictError } from '@n8n/errors';
 import { CustomFieldDefinitionRepository } from './custom-field-definition.repository';
 import { CustomFieldsService } from './custom-fields.service';
 import {
-	type CustomFieldResource,
 	CustomFieldValueRepository,
 	type CustomFieldValueRow,
 } from './custom-field-value.repository';
@@ -49,7 +49,7 @@ export class CustomFieldValuesService {
 
 	/** Returns the values of each workflow or agent, with a constant number of queries. */
 	async getFor(
-		resource: CustomFieldResource,
+		resource: CustomFieldResourceType,
 		resourceIds: string[],
 		ctx: OperationContext = {},
 	): Promise<Map<string, CustomFieldValuesResponse>> {
@@ -96,7 +96,7 @@ export class CustomFieldValuesService {
 	 * create has no link to the source.
 	 */
 	async setFor(
-		resource: CustomFieldResource,
+		resource: CustomFieldResourceType,
 		resourceId: string,
 		input: CustomFieldValuesInput,
 		ctx: OperationContext,
@@ -136,7 +136,7 @@ export class CustomFieldValuesService {
 	}
 
 	private async setValue(
-		resource: CustomFieldResource,
+		resource: CustomFieldResourceType,
 		resourceId: string,
 		definition: CustomFieldDefinition,
 		value: CustomFieldValuesInput[string],

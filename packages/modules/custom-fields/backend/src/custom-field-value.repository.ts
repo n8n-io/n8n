@@ -1,5 +1,6 @@
 import {
 	AgentCustomFieldValue,
+	type CustomFieldResourceType,
 	BaseRepository,
 	type OperationContext,
 	Person,
@@ -8,9 +9,6 @@ import {
 } from '@n8n/db';
 import { Service } from '@n8n/di';
 import { DataSource, In, type EntityManager } from '@n8n/typeorm';
-
-/** A resource that can have custom field values. */
-export type CustomFieldResource = 'workflow' | 'agent';
 
 /** Exactly one of the two is set. */
 export type CustomFieldValueColumn = { optionId: number } | { userId: string };
@@ -44,7 +42,7 @@ export class CustomFieldValueRepository {
 		this.table = new CustomFieldValueTable(dataSource, transactionRunner);
 	}
 
-	private target(resource: CustomFieldResource, ctx: OperationContext) {
+	private target(resource: CustomFieldResourceType, ctx: OperationContext) {
 		const { entity, column } = TABLES[resource];
 		const manager: EntityManager = this.table.managerFor(ctx);
 		const where = (resourceId: unknown, definitionId?: number) => ({
@@ -56,7 +54,7 @@ export class CustomFieldValueRepository {
 
 	/** Loads the definition and the option of each value. */
 	async findByResourceIds(
-		resource: CustomFieldResource,
+		resource: CustomFieldResourceType,
 		resourceIds: string[],
 		ctx: OperationContext,
 	): Promise<CustomFieldValueRow[]> {
@@ -76,7 +74,7 @@ export class CustomFieldValueRepository {
 
 	/** Use the partial unique index for concurrent writes to a single-value field. */
 	async upsertSingleValue(
-		resource: CustomFieldResource,
+		resource: CustomFieldResourceType,
 		resourceId: string,
 		definitionId: number,
 		value: CustomFieldValueColumn,
@@ -105,7 +103,7 @@ export class CustomFieldValueRepository {
 
 	/** Replaces all options of a `multi-select` custom field. */
 	async replaceMultiValues(
-		resource: CustomFieldResource,
+		resource: CustomFieldResourceType,
 		resourceId: string,
 		definitionId: number,
 		optionIds: number[],
@@ -138,7 +136,7 @@ export class CustomFieldValueRepository {
 
 	/** The user of a `user` custom field on a resource, or `undefined` when it has no value. */
 	async findUserId(
-		resource: CustomFieldResource,
+		resource: CustomFieldResourceType,
 		resourceId: string,
 		definitionId: number,
 		ctx: OperationContext,
@@ -149,7 +147,7 @@ export class CustomFieldValueRepository {
 	}
 
 	async deleteValues(
-		resource: CustomFieldResource,
+		resource: CustomFieldResourceType,
 		resourceId: string,
 		definitionId: number,
 		ctx: OperationContext,
