@@ -423,8 +423,8 @@ type ApprovalCard = Omit<ConfirmationSuspendPayload, 'requestId'>;
 
 /**
  * Every write asks first, unless the user allowed this action for the conversation. `delete`
- * has its own admin permission. `delete`, `remove-tool`, `add-node-tool`,
- * `update-node-tool`, and app replacements never take a session grant.
+ * has its own admin permission. `delete`, `remove-tool`, `add-node-tool`, and
+ * `update-node-tool` never take a session grant.
  */
 async function withApproval<T extends object>(
 	context: InstanceAiContext,
@@ -434,13 +434,12 @@ async function withApproval<T extends object>(
 	projectId: string | undefined,
 	request: () => Promise<ApprovalCard | Refusal>,
 	run: () => Promise<T>,
-	options: { alwaysAsk?: boolean } = {},
 ) {
 	const permission = action === 'delete' ? context.permissions?.deleteMcpServer : undefined;
 	if (permission === 'blocked') return BLOCKED_RESULT;
 
 	const { resumeData } = ctx;
-	const grantable = !options.alwaysAsk && SESSION_GRANT_ACTIONS.has(action);
+	const grantable = SESSION_GRANT_ACTIONS.has(action);
 	const granted =
 		permission === 'always_allow' ||
 		(grantable && context.sessionApprovedToolKeys?.has(sessionGrantKey(action)) === true);
@@ -449,7 +448,8 @@ async function withApproval<T extends object>(
 		await requireService(context).assertCanWrite(projectId, WRITE_SCOPE[action]);
 		const card = await request();
 		if ('refused' in card) return card;
-		const message = action === 'delete' ? card.message : `${card.message} ${DRAFT_NOTE}`;
+		const separator = card.message.includes('\n') ? '\n' : ' ';
+		const message = action === 'delete' ? card.message : `${card.message}${separator}${DRAFT_NOTE}`;
 		return await ctx.suspend({ requestId: nanoid(), ...card, message });
 	}
 	if (resumeData && !resumeData.approved) {
@@ -803,7 +803,6 @@ async function handleUpdate(
 			await reportServerArtifact(context, server);
 			return { server: summary(server) };
 		},
-		{ alwaysAsk: changes.apps !== undefined },
 	);
 }
 

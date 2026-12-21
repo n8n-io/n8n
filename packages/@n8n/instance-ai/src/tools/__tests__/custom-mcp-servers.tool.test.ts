@@ -696,12 +696,11 @@ describe('custom-mcp-servers tool', () => {
 		expect(severity).toBe('info');
 	});
 
-	it('requires separate approval to replace draft apps and shows tool visibility by name', async () => {
+	it('lets a session grant cover draft app edits, and shows tool visibility by name on the first card', async () => {
 		service.get.mockResolvedValue({ ...detail, tools: [tool, nodeTool, agentTool], apps: [app] });
 		const grantSessionToolApproval = vi.fn();
 		const mcp = createCustomMcpServersTool(
 			createContext(service, {
-				sessionApprovedToolKeys: new Set(['custom-mcp-servers:update']),
 				grantSessionToolApproval,
 			}),
 		);
@@ -718,6 +717,9 @@ describe('custom-mcp-servers tool', () => {
 				severity: 'warning',
 			}),
 		);
+		expect(suspend.mock.calls[0][0].message).toContain(
+			'\nThe change goes to the draft. Publish the server to make it live.',
+		);
 		expect(service.update).not.toHaveBeenCalled();
 
 		const parsed = parseToolInput(mcp, input);
@@ -728,8 +730,19 @@ describe('custom-mcp-servers tool', () => {
 			{ apps, draftVersionId: DRAFT_VERSION_ID },
 		);
 		expect(result).toMatchObject({ success: true, serverMutated: true });
-		expect(grantSessionToolApproval).not.toHaveBeenCalled();
+		expect(grantSessionToolApproval).toHaveBeenCalledWith('custom-mcp-servers:update');
 		expect(service.publish).not.toHaveBeenCalled();
+
+		// A later app edit in the same session skips the approval card.
+		suspend.mockClear();
+		const grantedMcp = createCustomMcpServersTool(
+			createContext(service, {
+				sessionApprovedToolKeys: new Set(['custom-mcp-servers:update']),
+			}),
+		);
+		const second = await executeTool(grantedMcp, input, suspendCtx(suspend));
+		expect(suspend).not.toHaveBeenCalled();
+		expect(second).toMatchObject({ success: true, serverMutated: true });
 	});
 
 	it('marks its output as untrusted data', () => {
