@@ -243,7 +243,18 @@ describe('custom-mcp-servers tool', () => {
 				serverUrl: 'https://n8n.test/mcp-servers/old-tools',
 				previewUrl: 'https://n8n.test/mcp-servers/marketing-tools/preview',
 				changeset,
-				apps: [app],
+				// The overview has no HTML and no sample data: one app can use 100,000 characters.
+				apps: [
+					{
+						id: 'stats',
+						name: 'Stats',
+						entryToolIds: [TOOL_ID],
+						appOnlyToolIds: [],
+						sharedToolIds: [],
+						sampleToolNames: ['get_campaign_stats'],
+						htmlLength: app.html.length,
+					},
+				],
 			},
 			tools: [
 				{
@@ -257,6 +268,30 @@ describe('custom-mcp-servers tool', () => {
 			],
 			generateAvailable: true,
 		});
+	});
+
+	it('reads the HTML and samples of one app with appId, without its inline base64 data', async () => {
+		const photo = 'iVBORw0KGgo'.repeat(40);
+		service.get.mockResolvedValue({
+			...detail,
+			apps: [{ ...app, html: `<img src="data:image/png;base64,${photo}">` }],
+		});
+		const tool = createCustomMcpServersTool(createContext(service));
+
+		const result = await executeTool(tool, { action: 'get', serverId: SERVER_ID, appId: 'stats' });
+
+		expect(result).toMatchObject({
+			app: {
+				id: 'stats',
+				html: expect.stringMatching(
+					/^<img src="data:image\/png;base64,\[base64 [0-9a-f]{8}, 440 characters omitted\]">$/,
+				),
+				samples: app.samples,
+			},
+		});
+		expect(
+			await executeTool(tool, { action: 'get', serverId: SERVER_ID, appId: 'support' }),
+		).toEqual({ success: false, refused: true, reason: 'The server has no app "support".' });
 	});
 
 	it.each(['publish', 'unpublish', 'revert'] as const)(
@@ -650,50 +685,59 @@ describe('custom-mcp-servers tool', () => {
 		);
 	});
 
-	it.each([undefined, '7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a07'])(
-		'refuses app removal before approval when the draft ID is missing or stale: %s',
-		async (draftVersionId) => {
-			const suspend = vi.fn();
-			const result = await executeTool(
-				createCustomMcpServersTool(createContext(service)),
-				{ action: 'update', serverId: SERVER_ID, name: 'New', apps: [], draftVersionId },
-				suspendCtx(suspend),
-			);
-			expect(result).toMatchObject({
-				refused: true,
-				reason: expect.stringContaining('draftVersionId'),
-			});
-			expect(suspend).not.toHaveBeenCalled();
-			expect(service.update).not.toHaveBeenCalled();
-		},
-	);
+	it('refuses before approval when an HTML edit of an app does not apply', async () => {
+		service.get.mockResolvedValue({ ...detail, apps: [app] });
+		const suspend = vi.fn();
+		const result = await executeTool(
+			createCustomMcpServersTool(createContext(service)),
+			{
+				action: 'update',
+				serverId: SERVER_ID,
+				app: { id: 'stats', htmlEdits: [{ oldString: 'Leads', newString: 'Reach' }] },
+			},
+			suspendCtx(suspend),
+		);
+		expect(result).toMatchObject({
+			refused: true,
+			reason: expect.stringContaining('does not contain "Leads"'),
+		});
+		expect(suspend).not.toHaveBeenCalled();
+		expect(service.update).not.toHaveBeenCalled();
+	});
 
-	it('identifies HTML and sample edits per app without showing their contents', async () => {
+	it('changes only the sent part of one app, and names the edit without showing its contents', async () => {
 		const support = {
 			...app,
 			id: 'support',
 			name: 'Support',
 			entryToolIds: [agentTool.id],
-			samples: {},
+			samples: { support_agent: { data: 'Example reply' } },
 		};
 		service.get.mockResolvedValue({ ...detail, tools: [tool, agentTool], apps: [app, support] });
-		const apps = [
-			{ ...support, samples: { support_agent: { data: 'Example reply' } } },
-			{ ...app, html: '<p>New view</p>' },
-		];
+		const mcp = createCustomMcpServersTool(createContext(service));
+		const input = {
+			action: 'update',
+			serverId: SERVER_ID,
+			app: { id: 'stats', htmlEdits: [{ oldString: 'Campaign', newString: 'New view' }] },
+		};
 		const suspend = vi.fn();
-		await executeTool(
-			createCustomMcpServersTool(createContext(service)),
-			{ action: 'update', serverId: SERVER_ID, apps, draftVersionId: DRAFT_VERSION_ID },
-			suspendCtx(suspend),
-		);
+		await executeTool(mcp, input, suspendCtx(suspend));
 		const [{ message, severity }] = suspend.mock.calls[0];
-		expect(message).toContain('"Support" (support) — Samples changed');
 		expect(message).toContain('"Stats" (stats) — HTML changed');
-		expect(message).not.toMatch(/New view|Campaign|Example reply/);
+		expect(message).not.toMatch(/Support|New view|Campaign|Example reply/);
 		// The tools of the apps did not change, so the card does not list them again.
 		expect(message).not.toMatch(/Entry:|Visibility applies/);
 		expect(severity).toBe('info');
+
+		await executeTool(mcp, input, resumeCtx(true));
+		// The save names the draft that the patch read, so a change in between fails the save.
+		expect(service.update).toHaveBeenCalledWith(
+			{ serverId: SERVER_ID, projectId: undefined },
+			{
+				apps: [{ ...app, html: '<output>New view</output>' }, support],
+				draftVersionId: DRAFT_VERSION_ID,
+			},
+		);
 	});
 
 	it('lets a session grant cover draft app edits, and shows tool visibility by name on the first card', async () => {
@@ -704,8 +748,9 @@ describe('custom-mcp-servers tool', () => {
 				grantSessionToolApproval,
 			}),
 		);
-		const apps = [{ ...app, appOnlyToolIds: [nodeTool.id], sharedToolIds: [agentTool.id] }];
-		const input = { action: 'update', serverId: SERVER_ID, apps, draftVersionId: DRAFT_VERSION_ID };
+		const links = { appOnlyToolIds: [nodeTool.id], sharedToolIds: [agentTool.id] };
+		const apps = [{ ...app, ...links }];
+		const input = { action: 'update', serverId: SERVER_ID, app: { id: 'stats', ...links } };
 		const suspend = vi.fn();
 
 		await executeTool(mcp, input, suspendCtx(suspend));

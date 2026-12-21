@@ -313,6 +313,12 @@ describe('McpCustomServerToolsService', () => {
 			} satisfies McpServerChangeset,
 		};
 		const details = { ...serverResponse, slug: 'revops', ...lifecycle };
+		// The overview has no HTML and no sample data: one app can use 100,000 characters.
+		const { html, samples: _samples, ...links } = app;
+		const overview = {
+			...lifecycle,
+			apps: [{ ...links, sampleToolNames: ['get_pipeline'], htmlLength: html.length }],
+		};
 
 		it('returns the draft apps, tools, pending changes, blockers and both URLs in the personal project', async () => {
 			servers.getWithChangeset.mockResolvedValue({ ...details, projectId: PERSONAL_PROJECT_ID });
@@ -328,9 +334,39 @@ describe('McpCustomServerToolsService', () => {
 			expect(serverTools.listTools).toHaveBeenCalledWith(PERSONAL_PROJECT_ID, SERVER_ID);
 			expect(result.structuredContent).toMatchObject({
 				ok: true,
-				server: { id: SERVER_ID, slug: 'revops', ...lifecycle },
+				server: { id: SERVER_ID, slug: 'revops', ...overview },
 				tools: [{ id: TOOL_ID, toolName: 'get_pipeline', kind: 'workflow', targetId: 'wf-1' }],
 			});
+			expect(result.structuredContent).not.toHaveProperty('app');
+			expect(JSON.stringify(result.structuredContent)).not.toContain(html);
+		});
+
+		it('reads the HTML and samples of one app with appId, without its inline base64 data', async () => {
+			const photo = 'iVBORw0KGgo'.repeat(40);
+			const withPhoto = { ...app, html: `<img src="data:image/png;base64,${photo}">` };
+			servers.getWithChangeset.mockResolvedValue({ ...details, apps: [withPhoto] });
+			serverTools.listTools.mockResolvedValue([workflowTool]);
+
+			const result = await callTool('get_custom_mcp_server', {
+				serverId: SERVER_ID,
+				appId: 'pipeline',
+			});
+
+			expect(result.structuredContent).toMatchObject({
+				app: {
+					id: 'pipeline',
+					html: expect.stringMatching(
+						/^<img src="data:image\/png;base64,\[base64 [0-9a-f]{8}, 440 characters omitted\]">$/,
+					),
+					samples: app.samples,
+				},
+			});
+
+			const missing = await callTool('get_custom_mcp_server', {
+				serverId: SERVER_ID,
+				appId: 'deals',
+			});
+			expect(missing.isError).toBe(true);
 		});
 
 		it('reads one tool detail when toolId is provided', async () => {
@@ -352,7 +388,7 @@ describe('McpCustomServerToolsService', () => {
 			);
 			expect(result.structuredContent).toMatchObject({
 				ok: true,
-				server: lifecycle,
+				server: overview,
 				tool: {
 					id: TOOL_ID,
 					sourceName: 'Pipeline summary',
@@ -423,28 +459,57 @@ describe('McpCustomServerToolsService', () => {
 	});
 
 	describe('update_custom_mcp_server', () => {
-		it('replaces apps only on the specified draft, without publishing it', async () => {
-			servers.update.mockResolvedValue(serverResponse);
+		const other = {
+			...app,
+			id: 'forecast',
+			name: 'Forecast',
+			entryToolIds: ['7b0c2a52-3c1f-4f53-9a51-0c0d8c3a0a09'],
+		};
+		const callUpdate = async (input: Record<string, unknown>) => {
 			const name = 'update_custom_mcp_server';
 			const shape = registered.get(name)?.definition.config.inputSchema;
 			if (!shape) throw new Error('Missing update tool schema');
-			const input = await shapeToStandardSchema(shape)['~standard'].validate({
+			const parsed = await shapeToStandardSchema(shape)['~standard'].validate({
 				projectId: TEAM_PROJECT_ID,
 				serverId: SERVER_ID,
-				apps: [app],
-				draftVersionId: serverResponse.draftVersionId,
+				...input,
 			});
-			if (input.issues) throw new Error(input.issues[0].message);
-			const result = await callTool(name, input.value);
+			if (parsed.issues) throw new Error(parsed.issues[0].message);
+			return await callTool(name, parsed.value);
+		};
+
+		it('changes one place in the HTML of one app on the draft that it read, without publishing it', async () => {
+			servers.get.mockResolvedValue({ ...serverResponse, apps: [other, app] });
+			servers.update.mockResolvedValue(serverResponse);
+
+			const result = await callUpdate({
+				app: { id: 'pipeline', htmlEdits: [{ oldString: 'Deals', newString: 'Open deals' }] },
+			});
 
 			expect(result.structuredContent).toMatchObject({ ok: true, server: { id: SERVER_ID } });
+			expect(servers.get).toHaveBeenCalledWith(TEAM_PROJECT_ID, SERVER_ID);
 			expect(servers.update).toHaveBeenCalledWith(
 				TEAM_PROJECT_ID,
 				SERVER_ID,
-				{ apps: [app], draftVersionId: serverResponse.draftVersionId },
+				{
+					apps: [other, { ...app, html: '<output>Open deals</output>' }],
+					draftVersionId: serverResponse.draftVersionId,
+				},
 				actor,
 			);
 			expect(servers.publish).not.toHaveBeenCalled();
+		});
+
+		it('saves nothing and gives the reason when an HTML edit does not apply', async () => {
+			servers.get.mockResolvedValue({ ...serverResponse, apps: [app] });
+
+			const result = await callUpdate({
+				app: { id: 'pipeline', htmlEdits: [{ oldString: 'Leads', newString: 'Open deals' }] },
+			});
+
+			expect(result.isError).toBe(true);
+			expect(result.structuredContent.error).toContain('does not contain "Leads"');
+			expect(servers.update).not.toHaveBeenCalled();
 		});
 
 		it('checks mcpServer:update and updates name, description, and slug', async () => {

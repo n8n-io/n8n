@@ -5,8 +5,10 @@ import {
 	MCP_SERVER_SKILLS_MAX_COUNT,
 	MCP_SERVER_TOOL_DESCRIPTION_MAX_LENGTH,
 	PublishMcpServerDto,
-	mcpServerAppsSchema,
-	mcpServerDraftVersionIdSchema,
+	applyMcpServerAppPatch,
+	mcpServerAppForReading,
+	mcpServerAppPatchSchema,
+	mcpServerAppSummary,
 	mcpServerNameSchema,
 	mcpServerNodeToolSchema,
 	mcpServerSlugFromName,
@@ -14,6 +16,7 @@ import {
 	mcpServerToolNameSchema,
 	type McpServerAgentToolCandidate,
 	type McpServerApp,
+	type McpServerAppPatch,
 	type McpServerChangeset,
 	type McpServerNodeTool,
 	type McpServerResponse,
@@ -76,9 +79,14 @@ const getAction = z.object({
 	action: z
 		.literal('get')
 		.describe(
-			'Read the draft, all tools, MCP Apps (server.apps), publishState, pending changes and blockers (changeset), Test URL (previewUrl), and Production URL (serverUrl)',
+			'Read the draft, all tools, MCP Apps (server.apps, without their HTML and samples), publishState, pending changes and blockers (changeset), Test URL (previewUrl), and Production URL (serverUrl)',
 		),
 	...serverRefShape,
+	appId: mcpServerAppPatchSchema.shape.id
+		.optional()
+		.describe(
+			'Also read the HTML and samples of this app from server.apps, as `app`. A placeholder replaces each long base64 run',
+		),
 });
 
 const DRAFT_NOTE = 'The change goes to the draft. Publish the server to make it live.';
@@ -128,18 +136,18 @@ const updateAction = z.object({
 	action: z
 		.literal('update')
 		.describe(
-			`Change the name, description, or MCP Apps of a server. The URL does not change. ${DRAFT_NOTE}`,
+			`Change the name or description of a server, or one of its MCP Apps. The URL does not change. ${DRAFT_NOTE}`,
 		),
 	...serverRefShape,
 	name: mcpServerNameSchema.optional(),
 	description: descriptionField,
-	draftVersionId: mcpServerDraftVersionIdSchema
-		.optional()
-		.describe('Required with apps. Use server.changeset.draftVersionId from get.'),
-	apps: mcpServerAppsSchema
+	app: mcpServerAppPatchSchema
 		.optional()
 		.describe(
-			'Load mcp-app-builder first. Replace all draft MCP Apps. Preserve the other server.apps from get. An empty list removes all apps, not their tools. Use tools[].id for bindings and toolName for calls and samples. Give sample data for each entry tool: the preview in n8n shows it.',
+			'Load mcp-app-builder first. Create, change, or remove one MCP App. Send only what changes: n8n keeps the other fields and the other apps. ' +
+				'htmlEdits: replacements in the HTML from get with appId, in order. Do not send the full html for a change. ' +
+				'entryToolIds, appOnlyToolIds, sharedToolIds: tools[].id. Each replaces its list. ' +
+				'samples: by toolName. Each entry replaces the sample of that tool, and null removes it. Give sample data for each entry tool: the preview in n8n shows it.',
 		),
 });
 
@@ -363,7 +371,7 @@ const DESCRIPTION =
 	'To build a server: create it, read tool-candidates, add the workflows that fit with add-tools, then improve the tool text with generate. ' +
 	'For agents, use agent-candidates and add-agent-tool. For a node, use add-node-tool. To change a node tool, use get-node-tool and update-node-tool. ' +
 	'A server can also hold skills: read skill-candidates, then add-skills. ' +
-	'For an MCP App inside a client, load mcp-app-builder. Add ordinary server tools, get the draft, then update apps with sample data for the preview. Show every tool and its visibility and review changeset.appChanges. ' +
+	'For an MCP App inside a client, load mcp-app-builder. Add ordinary server tools, then create the app with update and sample data for the preview. To change an app, read it with get and appId, then send only the change with update. Show every tool and its visibility and review changeset.appChanges. ' +
 	`For edits: ${DRAFT_NOTE} Use get to review the changeset and both URLs. Always get separate approval to publish, unpublish, or revert. ` +
 	'A workflow without a supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger) cannot be a tool. Fix it with the workflow tools first. ' +
 	'n8n checks each node tool. When n8n refuses a node, tell the user the error. Do not try again with values that you guess. ' +
@@ -730,18 +738,21 @@ async function handleUpdate(
 	input: ActionInput<'update'>,
 	ctx: ConfirmationToolContext,
 ) {
-	const { action: _action, serverId: _serverId, projectId: _projectId, ...changes } = input;
-	if (
-		changes.name === undefined &&
-		changes.description === undefined &&
-		changes.apps === undefined
-	) {
+	const { name, description, app } = input;
+	const changes = { name, description };
+	if (name === undefined && description === undefined && app === undefined) {
 		return {
 			success: false,
 			refused: true,
-			reason: 'Pass a name, description, or apps to change.',
+			reason: 'Pass a name, description, or app to change.',
 		};
 	}
+	// The patch applies to the draft of this moment, so it keeps an edit that the user made since
+	// the last read. The save fails when the draft changes between this read and the save.
+	const patchedApps = async (patch: McpServerAppPatch) => {
+		const server = await service.get(toRef(input));
+		return { server, patched: applyMcpServerAppPatch(server.apps ?? [], patch) };
+	};
 	return await withApproval(
 		context,
 		ctx,
@@ -753,32 +764,25 @@ async function handleUpdate(
 				(name) => `Rename the server to "${name}".`,
 				'Change the description of the server. AI clients get it as the server instructions.',
 			);
-			if (changes.apps === undefined) {
+			if (app === undefined) {
 				return {
 					message,
 					resourceName: (await service.getServer(toRef(input))).name,
 					severity: 'info',
 				};
 			}
-			const server = await service.get(toRef(input));
-			if (changes.draftVersionId !== server.changeset.draftVersionId) {
-				return {
-					success: false,
-					refused: true,
-					reason:
-						'Use get to read the current apps and draftVersionId. Merge the changes before you try again.',
-				};
-			}
+			const { server, patched } = await patchedApps(app);
+			if ('error' in patched) return { success: false, refused: true, reason: patched.error };
 			const previous = server.apps ?? [];
 			// A change of the look or the sample data needs no review of the tools again.
-			if (isDeepStrictEqual(appLinks(previous), appLinks(changes.apps))) {
+			if (isDeepStrictEqual(appLinks(previous), appLinks(patched.apps))) {
 				return {
 					resourceName: server.name,
 					severity: 'info',
 					message: [
 						message,
 						'Change the MCP Apps of the server. The tools of each app and their visibility stay the same.',
-						...describeAppEdits(changes.apps, previous),
+						...describeAppEdits(patched.apps, previous),
 					]
 						.filter(Boolean)
 						.join('\n'),
@@ -789,17 +793,23 @@ async function handleUpdate(
 				severity: 'warning',
 				message: [
 					message,
-					'Replace all draft MCP Apps. The server keeps its tools.',
+					'Change the MCP Apps of the server. The server keeps its tools.',
 					APP_VISIBILITY_NOTE,
-					`Before: ${describeApps(server.apps ?? [], server.tools)}`,
-					`After: ${describeApps(changes.apps, server.tools, server.apps)}`,
+					`Before: ${describeApps(previous, server.tools)}`,
+					`After: ${describeApps(patched.apps, server.tools, previous)}`,
 				]
 					.filter(Boolean)
 					.join('\n'),
 			};
 		},
 		async () => {
-			const server = await service.update(toRef(input), changes);
+			let appChanges = {};
+			if (app !== undefined) {
+				const { server, patched } = await patchedApps(app);
+				if ('error' in patched) return { success: false, refused: true, reason: patched.error };
+				appChanges = { apps: patched.apps, draftVersionId: server.changeset.draftVersionId };
+			}
+			const server = await service.update(toRef(input), { ...changes, ...appChanges });
 			await reportServerArtifact(context, server);
 			return { server: summary(server) };
 		},
@@ -1319,7 +1329,17 @@ export function createCustomMcpServersTool(context: InstanceAiContext) {
 						const server = await service.get(toRef(input));
 						const { tools, toolDraftsAvailable, publishState, serverUrl, previewUrl, changeset } =
 							server;
+						const apps = server.apps ?? [];
+						const app = apps.find(({ id }) => id === input.appId);
+						if (input.appId !== undefined && !app) {
+							return {
+								success: false,
+								refused: true,
+								reason: `The server has no app "${input.appId}".`,
+							};
+						}
 						return {
+							...(app && { app: mcpServerAppForReading(app) }),
 							tools: tools.map(toolSummary),
 							generateAvailable: toolDraftsAvailable,
 							server: {
@@ -1328,7 +1348,7 @@ export function createCustomMcpServersTool(context: InstanceAiContext) {
 								serverUrl,
 								previewUrl,
 								changeset,
-								apps: server.apps ?? [],
+								apps: apps.map(mcpServerAppSummary),
 							},
 						};
 					}

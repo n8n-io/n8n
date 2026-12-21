@@ -2,12 +2,14 @@ import {
 	AddMcpServerAgentToolDto,
 	AddMcpServerNodeToolDto,
 	AddMcpServerToolsDto,
+	applyMcpServerAppPatch,
 	CreateMcpServerDto,
 	MCP_SERVER_ACTION_SCOPES,
 	MCP_SERVER_TOOL_INPUTS_MAX_COUNT,
-	mcpServerAppsSchema,
+	mcpServerAppForReading,
+	mcpServerAppPatchSchema,
+	mcpServerAppSummary,
 	mcpServerDescriptionSchema,
-	mcpServerDraftVersionIdSchema,
 	mcpServerNameSchema,
 	mcpServerNodeToolSchema,
 	mcpServerSlugFromName,
@@ -89,6 +91,11 @@ const getServerInput = {
 		.describe(
 			'Optional tool ID from this server. When set, returns full details for that tool (source name, trigger inputs and settings, output fields, or node configuration).',
 		),
+	appId: mcpServerAppPatchSchema.shape.id
+		.optional()
+		.describe(
+			'Optional app ID from server.apps. When set, also returns the HTML and samples of that app as app. A placeholder replaces each long base64 run.',
+		),
 } satisfies z.ZodRawShape;
 
 const createServerInput = {
@@ -110,19 +117,14 @@ const updateServerInput = {
 	serverId: serverIdField,
 	projectId: projectIdField,
 	name: mcpServerNameSchema.optional().describe('New display name for the server'),
-	draftVersionId: mcpServerDraftVersionIdSchema
+	app: mcpServerAppPatchSchema
 		.optional()
 		.describe(
-			'Required with apps. Use server.changeset.draftVersionId from get_custom_mcp_server.',
-		),
-	apps: mcpServerAppsSchema
-		.optional()
-		.describe(
-			'Replace all draft MCP Apps. Preserve other server.apps; [] removes all apps, not their tools. ' +
+			'Create, change, or remove one draft MCP App. Send only what changes: n8n keeps the other fields and the other apps. To change the HTML, read it with get_custom_mcp_server (appId), then send htmlEdits. In html and htmlEdits, copy each base64 placeholder as it is: n8n puts the data back. ' +
 				'First add ordinary server tools. Use tools[].id, not targetId. entryToolIds open this UI for the model and apps; sharedToolIds are visible to both, appOnlyToolIds only to apps. Other tools are model-only. Visibility applies server-wide, not as authorization. ' +
-				'Use a stable lowercase slug for id. Write html as a body fragment with inline styles and scripts only. No network or imports. n8n supplies window.mcpApp. ' +
+				'Write html as a body fragment with inline styles and scripts only. No network or imports. n8n supplies window.mcpApp. ' +
 				'Example: configure a Data Table Get rows node or workflow as list_tasks. Use samples: {"list_tasks":{"data":[{"title":"Plan"}]}}. ' +
-				'Always send samples: the preview in n8n shows them and runs no tool. Each value is fictional structuredContent in the real result shape. A sample for each entry tool is required. Add one for each tool the app calls. The user can edit samples, so keep them from the draft. For a request for other preview data, change only samples. ' +
+				'Send samples with a new app: the preview in n8n shows them and runs no tool. Each value is fictional structuredContent in the real result shape. A sample for each entry tool is required. Add one for each tool the app calls. The user can edit samples, so send only the sample that changes. For a request for other preview data, change only samples. ' +
 				'Initial result: <pre id="rows"></pre><script>window.mcpApp.onResult(r => document.querySelector("#rows").textContent = JSON.stringify(r.structuredContent?.data))</script>. ' +
 				'On user action, await window.mcpApp.callTool(toolName, args). Both give the full CallToolResult. Check isError. Use toolName for calls and samples.',
 		),
@@ -388,7 +390,7 @@ export class McpCustomServerToolsService {
 			name: MCP_GET_CUSTOM_MCP_SERVER_TOOL_NAME,
 			config: {
 				description:
-					'Read the draft, all tools, MCP Apps (server.apps), broken tool reasons, publishState, production URL (serverUrl), Test URL (previewUrl) and pending changes (changeset) of a custom MCP server. Pass toolId to inspect one tool in detail. Before publishing, suggest testing at previewUrl. Sign in as an editor to run workflow and agent drafts. Name the workflows or agents in changeset.blockers that need publication first. Use the n8n UI to revert or view version history.',
+					'Read the draft, all tools, MCP Apps (server.apps, without their HTML and samples; pass appId for those), broken tool reasons, publishState, production URL (serverUrl), Test URL (previewUrl) and pending changes (changeset) of a custom MCP server. Pass toolId to inspect one tool in detail. Before publishing, suggest testing at previewUrl. Sign in as an editor to run workflow and agent drafts. Name the workflows or agents in changeset.blockers that need publication first. Use the n8n UI to revert or view version history.',
 				inputSchema: getServerInput,
 				annotations: {
 					title: 'Get Custom MCP Server',
@@ -411,19 +413,25 @@ export class McpCustomServerToolsService {
 							MCP_SERVER_ACTION_SCOPES.read,
 						);
 						const details = await servers.getWithChangeset(projectId, input.serverId);
+						const apps = details.apps ?? [];
 						const server = {
 							...this.formatServer(details),
 							serverUrl: details.serverUrl,
 							previewUrl: details.previewUrl,
 							changeset: details.changeset,
-							apps: details.apps ?? [],
+							apps: apps.map(mcpServerAppSummary),
 						};
+						const found = apps.find(({ id }) => id === input.appId);
+						if (input.appId && !found) {
+							throw new UserError(`The server has no app "${input.appId}".`);
+						}
+						const app = found ? { app: mcpServerAppForReading(found) } : {};
 						if (input.toolId) {
 							const tool = await tools.getToolDetail(user, projectId, server.id, input.toolId);
-							return { ok: true, server, tool: formatToolDetail(tool) };
+							return { ok: true, server, tool: formatToolDetail(tool), ...app };
 						}
 						const serverTools = await tools.listTools(projectId, server.id);
-						return { ok: true, tools: serverTools.map(formatTool), server };
+						return { ok: true, tools: serverTools.map(formatTool), server, ...app };
 					},
 				),
 		});
@@ -476,7 +484,7 @@ export class McpCustomServerToolsService {
 		registerTool({
 			name: MCP_UPDATE_CUSTOM_MCP_SERVER_TOOL_NAME,
 			config: {
-				description: `Update a custom MCP server name, description, URL slug, or MCP Apps. For apps, read the current draft first. Show all new tools and visibility changes to the user. Read the draft again to review changeset.appChanges. A slug change affects the Test URL now and the production URL only after publication. ${DRAFT_NOTE}`,
+				description: `Update a custom MCP server name, description, URL slug, or one of its MCP Apps. Show all new tools and visibility changes of an app to the user. Read the draft again to review changeset.appChanges. A slug change affects the Test URL now and the production URL only after publication. ${DRAFT_NOTE}`,
 				inputSchema: updateServerInput,
 				annotations: {
 					title: 'Update Custom MCP Server',
@@ -496,22 +504,28 @@ export class McpCustomServerToolsService {
 						changesSlug: input.slug !== undefined,
 					},
 					async () => {
-						const dto = UpdateMcpServerDto.parse({
-							...(input.name !== undefined ? { name: input.name } : {}),
-							...(input.description !== undefined ? { description: input.description } : {}),
-							...(input.slug !== undefined ? { slug: input.slug } : {}),
-							...(input.expectedSlug !== undefined ? { expectedSlug: input.expectedSlug } : {}),
-							...(input.apps !== undefined ? { apps: input.apps } : {}),
-							...(input.draftVersionId !== undefined
-								? { draftVersionId: input.draftVersionId }
-								: {}),
-						});
 						const { servers } = await this.loadServices();
 						const projectId = await this.resolveProjectId(
 							user,
 							input.projectId,
 							MCP_SERVER_ACTION_SCOPES.update,
 						);
+						// The patch applies to the draft of this moment. The save fails when the draft
+						// changes between this read and the save.
+						let appChanges = {};
+						if (input.app !== undefined) {
+							const draft = await servers.get(projectId, input.serverId);
+							const patched = applyMcpServerAppPatch(draft.apps ?? [], input.app);
+							if ('error' in patched) throw new UserError(patched.error);
+							appChanges = { apps: patched.apps, draftVersionId: draft.draftVersionId };
+						}
+						const dto = UpdateMcpServerDto.parse({
+							...(input.name !== undefined ? { name: input.name } : {}),
+							...(input.description !== undefined ? { description: input.description } : {}),
+							...(input.slug !== undefined ? { slug: input.slug } : {}),
+							...(input.expectedSlug !== undefined ? { expectedSlug: input.expectedSlug } : {}),
+							...appChanges,
+						});
 						const server = await servers.update(projectId, input.serverId, dto, actor);
 						return {
 							ok: true,

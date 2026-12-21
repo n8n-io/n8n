@@ -22,10 +22,9 @@ server. Use `list` and `get` first. Create a server only if needed. Do not use
    `add-agent-tool`. Fix the resource, operation, credentials and limits on
    the server. Expose only the necessary arguments. Validate them in the tool.
    A write needs a clear user action. Do not write on load.
-3. Run `get` again. Keep **all** draft `server.apps` and the new
-   `server.changeset.draftVersionId`. Use `tools[].id` in the three lists below,
-   not a node name, workflow ID, or tool name. Do not bind skills. Use the exact
-   `toolName` for calls and samples. Update both if a tool name changes.
+3. Run `get` again. Use `tools[].id` in the three lists below, not a node name,
+   workflow ID, or tool name. Do not bind skills. Use the exact `toolName` for
+   calls and samples. Update both if a tool name changes.
 
 | Field | Who sees the tool |
 | --- | --- |
@@ -76,9 +75,9 @@ secrets. n8n supplies `window.mcpApp`. Both `onResult` on initial load and
 </script>
 ```
 
-Send `update` with `serverId`, `projectId`, `draftVersionId` and the full
-`apps` list. Replace the placeholders below. Keep the app ID stable (a lowercase
-slug of 1–64 characters). Include every array.
+To create the app, send `update` with `serverId`, `projectId` and `app`. Replace
+the placeholders below. Keep the app ID stable (a lowercase slug of 1–64
+characters). n8n keeps the other apps of the server.
 
 ## Sample data for the preview
 
@@ -93,10 +92,9 @@ runs no tool. Each call gets the sample of that tool, so **always** send
   preview.
 - Use fictional data that looks real: some rows with different values, so the
   user sees each state of the view. Do not copy real records.
-- The user can edit the samples on the app page. Read the draft with `get`
-  before each update, and keep the edits of the user.
-- If the user asks for other preview data, change only `samples`. Keep `html`
-  and the tool lists as they are.
+- The user can edit the samples on the app page. Send only the sample of the
+  tool that changes. n8n keeps the other samples.
+- If the user asks for other preview data, send only `samples`.
 
 ```json
 {
@@ -113,9 +111,35 @@ runs no tool. Each call gets the sample of that tool, so **always** send
 }
 ```
 
-Omit `apps` for unrelated edits. `apps: []` removes all apps. If the draft
-changes, read it again and merge the intended edit. Never retry with only a
-new version ID.
+## Change an app
+
+Send only what changes. n8n keeps the other fields and the other apps. Do not
+send the full `html` again for an edit.
+
+1. `get` gives `server.apps` without their HTML and samples. Run `get` with
+   `appId` to read one app as `app`.
+2. Send `update` with `app`: the `id` and only the fields that change.
+   - `htmlEdits`: each entry replaces `oldString` with `newString`. Copy
+     `oldString` from the HTML that you read, with enough text around it to
+     occur one time. Use `replaceAll` to replace each occurrence.
+   - `name`, `entryToolIds`, `appOnlyToolIds`, `sharedToolIds`: the new value.
+   - `samples`: the tools whose sample changes. `null` removes a sample.
+   - `remove: true` removes the app. Its tools stay on the server.
+3. If n8n refuses an edit, read the app again and correct the edit.
+
+```json
+{
+  "id": "tasks",
+  "htmlEdits": [
+    { "oldString": "pre { white-space: pre-wrap; }", "newString": "pre { white-space: pre-wrap; color: #e99a44; }" }
+  ]
+}
+```
+
+The HTML and samples that you read show `[base64 <id>, <n> characters omitted]`
+for each inline image or font. In `html`, `htmlEdits` and `samples`, copy a
+placeholder as it is: n8n puts the data back. Thus an app with inline images
+needs no rebuild and no manual edit by the user.
 
 After each app update, tell the user in one sentence what changed and to look
 at the preview. Do not list the tools again when their lists did not change.
