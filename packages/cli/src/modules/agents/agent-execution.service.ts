@@ -85,7 +85,7 @@ import {
 } from './utils/agent-thread-access';
 import { AgentExecutionThreadRepository } from './repositories/agent-execution-thread.repository';
 import { AgentWakeupTimerRepository } from './repositories/agent-wakeup-timer.repository';
-import { wakeupTargetThreadId } from './scheduling/agent-wakeup-timer-job';
+import { toAgentWakeupTimerDto, wakeupTargetThreadId } from './scheduling/agent-wakeup-timer-job';
 import type { AgentExecutionThreadMetadata } from './repositories/agent-execution-thread.repository';
 import {
 	AgentExecutionRepository,
@@ -855,17 +855,14 @@ export class AgentExecutionService {
 
 			// The memory delete removes the row that lists the bound threads, so read it first.
 			const boundThreadIds = await this.integrationMessageContext.findBoundThreadIds(threadId, ctx);
-			const pendingWakeupIds =
-				(await this.wakeupTimerRepository?.findPendingByThread(threadId, ctx))?.map((t) => t.id) ??
-				[];
 			await this.n8nMemory.getImplementation(agentId).deleteThread(threadId, ctx);
-			return { ...deletion, boundThreadIds, pendingWakeupIds };
+			return { ...deletion, boundThreadIds };
 		});
 		if (!result) return false;
 		if (result.status === 'busy') {
 			throw new ConflictError('The session has active work and cannot be deleted');
 		}
-		const { refs, boundThreadIds, pendingWakeupIds } = result;
+		const { refs, boundThreadIds } = result;
 		// A suspended run does not block the delete. Its run cannot continue now, so release what it holds.
 		this.eventService.emit('agent-run-ended', { threadId });
 
@@ -874,7 +871,7 @@ export class AgentExecutionService {
 			this.agentChatAttachmentService.deleteStoredData(refs.attachmentBinaryDataIds, { threadId }),
 			this.deleteThreadExecutionLogs(agentId, threadId, refs.executionLogs),
 			this.clearSessionBindings(threadId, boundThreadIds),
-			this.cancelDeletedThreadWakeups(threadId, pendingWakeupIds),
+			this.cancelDeletedThreadWakeups(threadId),
 		]);
 		return true;
 	}
@@ -1087,16 +1084,13 @@ export class AgentExecutionService {
 		return await this.agentExecutionThreadRepository.countN8nChatThreadsByAgent(userId, projectIds);
 	}
 
-	private async cancelDeletedThreadWakeups(
-		threadId: string,
-		knownTimerIds: string[],
-	): Promise<void> {
+	private async cancelDeletedThreadWakeups(threadId: string): Promise<void> {
 		try {
 			const { Container } = await import('@n8n/di');
 			const { AgentWakeupTimerService } = await import(
 				'./scheduling/agent-wakeup-timer.service.js'
 			);
-			await Container.get(AgentWakeupTimerService).cleanupDeletedThread(threadId, knownTimerIds);
+			await Container.get(AgentWakeupTimerService).cleanupDeletedThread(threadId);
 		} catch (error) {
 			this.logger.warn('Failed to deprovision wakeup timers for deleted thread', {
 				threadId,
@@ -1172,24 +1166,10 @@ export class AgentExecutionService {
 		]);
 		await this.hydrateExecutionInputs(executions, thread.agentName, agentId);
 		await this.hydrateTimelines(agentId, threadId, executions);
-		const pendingWakeups: AgentWakeupTimerDto[] = pendingTimers.map((timer) => ({
-			id: timer.id,
-			wakeAt: timer.wakeAt.toISOString(),
-			reason: timer.reason,
-			mode: timer.mode,
-			...(timer.metadata ? { metadata: timer.metadata } : {}),
-			createdAt: timer.createdAt.toISOString(),
-		}));
+		const pendingWakeups: AgentWakeupTimerDto[] = pendingTimers.map(toAgentWakeupTimerDto);
 		const firedWakeups: AgentWakeupTimerDto[] = (firedTimers ?? []).map((timer) => ({
-			id: timer.id,
-			wakeAt: timer.wakeAt.toISOString(),
-			reason: timer.reason,
-			mode: timer.mode,
-			status: timer.status,
+			...toAgentWakeupTimerDto(timer),
 			...(timer.mode === 'new_session' ? { targetThreadId: wakeupTargetThreadId(timer) } : {}),
-			firedAt: timer.firedAt?.toISOString() ?? null,
-			...(timer.metadata ? { metadata: timer.metadata } : {}),
-			createdAt: timer.createdAt.toISOString(),
 		}));
 		return {
 			thread,

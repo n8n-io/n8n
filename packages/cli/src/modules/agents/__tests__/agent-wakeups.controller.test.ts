@@ -381,4 +381,83 @@ describe('AgentWakeupsController', () => {
 			controller.cancelWakeup(makeReq(), mock<Response>(), 'agent-1', 'missing-id'),
 		).rejects.toThrow(NotFoundError);
 	});
+
+	it('rejects scheduling and updating wakeups on an archived agent', async () => {
+		agentRepository.findByIdAndProjectId.mockResolvedValue({
+			id: 'agent-1',
+			projectId: 'project-1',
+			isArchived: true,
+		} as ProjectAgent);
+
+		await expect(
+			controller.createWakeup(makeReq(), mock<Response>(), 'agent-1', {
+				wakeAt: futureIso,
+				reason: 'Send reminder',
+			}),
+		).rejects.toThrow(UserError);
+
+		await expect(
+			controller.updateWakeup(makeReq(), mock<Response>(), 'agent-1', 'timer-1', {
+				reason: 'Updated reminder',
+			}),
+		).rejects.toThrow(UserError);
+
+		expect(wakeupTimerService.scheduleWakeup).not.toHaveBeenCalled();
+		expect(wakeupTimerService.updateWakeup).not.toHaveBeenCalled();
+	});
+
+	it('rejects scheduling a wakeup on a simulated test chat thread', async () => {
+		agentRepository.findByIdAndProjectId.mockResolvedValue({
+			id: 'agent-1',
+			projectId: 'project-1',
+			isArchived: false,
+		} as ProjectAgent);
+		threadRepository.findOneBy.mockResolvedValue({
+			id: 'test-chat-1',
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			accessScope: 'user',
+			ownerId: 'user-1',
+			testChat: true,
+		} as AgentExecutionThread);
+
+		await expect(
+			controller.createWakeup(makeReq(), mock<Response>(), 'agent-1', {
+				threadId: 'test-chat-1',
+				wakeAt: futureIso,
+				reason: 'Follow up',
+			}),
+		).rejects.toThrow(UserError);
+		expect(wakeupTimerService.scheduleWakeup).not.toHaveBeenCalled();
+	});
+
+	it('rejects scheduling a thread-bound wakeup when thread memory belongs to another user', async () => {
+		agentRepository.findByIdAndProjectId.mockResolvedValue({
+			id: 'agent-1',
+			projectId: 'project-1',
+			isArchived: false,
+		} as ProjectAgent);
+		threadRepository.findOneBy.mockResolvedValue({
+			id: 'thread-1',
+			projectId: 'project-1',
+			agentId: 'agent-1',
+			accessScope: 'project',
+			ownerId: null,
+			testChat: false,
+		} as AgentExecutionThread);
+		n8nMemory.getImplementation.mockReturnValue(
+			mock<ReturnType<N8nMemory['getImplementation']>>({
+				getThread: vi.fn().mockResolvedValue({ resourceId: 'draft-chat:user-2' }),
+			}),
+		);
+
+		await expect(
+			controller.createWakeup(makeReq('project-1', 'user-1'), mock<Response>(), 'agent-1', {
+				threadId: 'thread-1',
+				wakeAt: futureIso,
+				reason: 'Impersonate user 2',
+			}),
+		).rejects.toThrow(NotFoundError);
+		expect(wakeupTimerService.scheduleWakeup).not.toHaveBeenCalled();
+	});
 });

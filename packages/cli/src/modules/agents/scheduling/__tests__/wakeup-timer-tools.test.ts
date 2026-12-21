@@ -1,5 +1,5 @@
 import type { BuiltTool, ToolContext } from '@n8n/agents';
-import { UserError } from '@n8n/errors';
+import { ConflictError, UserError } from '@n8n/errors';
 import { mock } from 'vitest-mock-extended';
 import { z } from 'zod';
 
@@ -296,15 +296,38 @@ describe('createWakeupTimersTool', () => {
 		expect(wakeupTimerService.scheduleWakeup).not.toHaveBeenCalled();
 	});
 
-	it('instructs the agent to speak in plain language without timer IDs or UTC timestamps', () => {
+	it('returns rejected when cancelling a timer that is currently firing', async () => {
+		const tool = createWakeupTimersTool({
+			agentId: 'agent-1',
+			projectId: 'project-1',
+			wakeupTimerService,
+		});
+		wakeupTimerService.cancelWakeup.mockRejectedValue(
+			new ConflictError('Wakeup timer is currently firing and cannot be cancelled.'),
+		);
+
+		const result = await invoke(
+			tool,
+			{ action: 'cancel', timerId: 'timer-1' },
+			makeCtx({ threadId: 'thread-1', resourceId: 'draft-chat:user-1' }),
+		);
+
+		expect(result).toEqual({
+			status: 'rejected',
+			note: 'Wakeup timer is currently firing and cannot be cancelled.',
+		});
+	});
+
+	it('instructs the agent to speak in plain language and explains new_session isolation', () => {
 		const tool = createWakeupTimersTool({
 			agentId: 'agent-1',
 			projectId: 'project-1',
 			wakeupTimerService,
 		});
 
-		expect(tool.systemInstruction).toContain('plain, natural language');
+		expect(tool.systemInstruction).toContain('plain language');
 		expect(tool.systemInstruction).toContain('timer IDs');
 		expect(tool.systemInstruction).toContain('UTC timestamps');
+		expect(tool.systemInstruction).toContain('does not auto-reply');
 	});
 });

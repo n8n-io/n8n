@@ -1,9 +1,10 @@
 import type { BuiltTool } from '@n8n/agents';
 import { Tool } from '@n8n/agents/tool';
-import { UserError } from '@n8n/errors';
+import { ConflictError, UserError } from '@n8n/errors';
 import { z } from 'zod';
 
 import { decodeAgentSandboxHostMetadata } from '../agent-sandbox-principal';
+import { WAKEUP_TIMERS_TOOL_NAME } from '../tools/built-in-tool-names';
 import { hostMetadataExecutionId } from '../types/agent-queued-message';
 import {
 	integrationTypeFromMemoryResourceId,
@@ -14,6 +15,8 @@ import {
 } from '../utils/agent-memory-scope';
 import type { AgentWakeupTimerService } from './agent-wakeup-timer.service';
 
+export { WAKEUP_TIMERS_TOOL_NAME };
+
 function isSupportedWakeupResourceId(resourceId: string): boolean {
 	return Boolean(
 		userIdFromDraftChatMemoryResourceId(resourceId) ??
@@ -22,8 +25,6 @@ function isSupportedWakeupResourceId(resourceId: string): boolean {
 			integrationTypeFromMemoryResourceId(resourceId),
 	);
 }
-
-export const WAKEUP_TIMERS_TOOL_NAME = 'wakeup_timers';
 
 export interface WakeupTimerToolsOptions {
 	agentId: string;
@@ -59,13 +60,13 @@ const wakeupTimersInputSchema = z.object({
 		.enum(['same_session', 'new_session'])
 		.optional()
 		.describe(
-			'For action "schedule": whether to resume this conversation thread ("same_session", default) or start a fresh ephemeral session ("new_session", like a one-off scheduled run without requiring publishing).',
+			'For action "schedule": "same_session" (default) resumes this conversation; "new_session" starts an isolated one-off session (does not auto-reply in the current external chat thread).',
 		),
 	metadata: z
 		.record(z.string(), z.unknown())
 		.optional()
 		.describe(
-			'For action "schedule": optional JSON metadata object (e.g. { "source_app": "slack", "hidden": true }) for clients or calendar views.',
+			'For action "schedule": optional opaque JSON metadata object (e.g. { "source_app": "slack", "title": "Check deploy" }).',
 		),
 	timerId: z
 		.string()
@@ -86,11 +87,11 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 			'Schedule, list, or cancel ephemeral future wakeups — either resuming the current session or starting a fresh one-off session later.',
 		)
 		.systemInstruction(
-			'Use wakeup_timers when you need to check back on something later, poll an external process after a delay, or run a one-off follow-up at a future time. ' +
-				'Use mode "same_session" (default) to wake up in this conversation with full context, or mode "new_session" to start a fresh ephemeral session at that time without modifying agent configuration. ' +
-				'You can also use action "list" to inspect pending wakeups for this session, and action "cancel" (with timerId or all: true) to stop a previously scheduled wakeup if the user asks to cancel it or it is no longer needed. ' +
-				'After scheduling or cancelling a wakeup, tell the user briefly in plain, natural language (for example, "I\'ll check back in 30 minutes" or "I\'ve cancelled the follow-up") and finish your current turn so the conversation stays responsive. ' +
-				'Do not mention internal scheduling details — such as timer IDs, mode names ("same_session"/"new_session"), or raw ISO/UTC timestamps — unless the user explicitly asks for them.',
+			'Use wakeup_timers to check back later, poll after a delay, or run a one-off follow-up. ' +
+				'Use mode "same_session" (default) to reply in this conversation with full context, or "new_session" for an isolated one-off session that does not auto-reply in the current external chat thread. ' +
+				'Use action "list" to inspect pending wakeups and "cancel" (with timerId or all: true) to stop them. ' +
+				'After scheduling or cancelling, tell the user briefly in plain language (for example, "I\'ll check back in 30 minutes") and finish your turn. ' +
+				'Do not mention timer IDs, mode names, or raw ISO/UTC timestamps unless asked.',
 		)
 		.input(wakeupTimersInputSchema)
 		.handler(async (input, ctx) => {
@@ -132,23 +133,35 @@ export function createWakeupTimersTool(options: WakeupTimerToolsOptions): BuiltT
 			}
 
 			if (input.action === 'cancel') {
-				if (input.all) {
-					const cancelledCount = await options.wakeupTimerService.cancelAllForThread(threadId, {
-						projectId: options.projectId,
-						agentId: options.agentId,
-					});
-					return { status: 'ok', cancelledCount };
-				}
-				if (!input.timerId) {
+				if (!input.all && !input.timerId) {
 					return {
 						status: 'rejected',
 						note: 'Provide either timerId or all: true when cancelling wakeup timers.',
 					};
 				}
-				const cancelled = await options.wakeupTimerService.cancelWakeup(input.timerId, threadId);
-				return cancelled
-					? { status: 'ok', timerId: input.timerId, cancelled: true }
-					: { status: 'not_found', timerId: input.timerId, cancelled: false };
+
+				try {
+					if (input.all) {
+						const cancelledCount = await options.wakeupTimerService.cancelAllForThread(threadId, {
+							projectId: options.projectId,
+							agentId: options.agentId,
+						});
+						return { status: 'ok', cancelledCount };
+					}
+
+					const cancelled = await options.wakeupTimerService.cancelWakeup(input.timerId!, threadId);
+					return cancelled
+						? { status: 'ok', timerId: input.timerId, cancelled: true }
+						: { status: 'not_found', timerId: input.timerId, cancelled: false };
+				} catch (error) {
+					return {
+						status: 'rejected',
+						note:
+							error instanceof ConflictError || error instanceof UserError
+								? error.message
+								: 'Failed to cancel wakeup timer. Try again later.',
+					};
+				}
 			}
 
 			// action === 'schedule'

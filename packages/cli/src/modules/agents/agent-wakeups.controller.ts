@@ -83,7 +83,10 @@ export class AgentWakeupsController {
 		@Body payload: CreateAgentWakeupTimerDto,
 	): Promise<AgentWakeupTimerDto> {
 		const projectId = req.params.projectId;
-		await getAgentOrThrow(this.agentRepository, agentId, projectId);
+		const agent = await getAgentOrThrow(this.agentRepository, agentId, projectId);
+		if (agent.isArchived) {
+			throw new UserError('Cannot schedule wakeup timers for an archived agent.');
+		}
 
 		const threadId = payload.threadId ?? null;
 		const mode = payload.mode ?? (threadId ? 'same_session' : 'new_session');
@@ -106,6 +109,10 @@ export class AgentWakeupsController {
 				throw new NotFoundError(`Thread "${threadId}" not found`);
 			}
 
+			if (thread.testChat) {
+				throw new UserError('Wakeup timers are not available inside test chat sessions.');
+			}
+
 			// Copy memory scope from the thread's own session rather than the agent's publish state.
 			const memoryThread = await this.n8nMemory?.getImplementation(agentId).getThread(threadId);
 			if (memoryThread?.resourceId) {
@@ -117,6 +124,11 @@ export class AgentWakeupsController {
 						'Scheduling a thread-bound wakeup via REST is only supported for chat threads.',
 					);
 				}
+
+				if (chatUserId !== req.user.id) {
+					throw new NotFoundError(`Thread "${threadId}" not found`);
+				}
+
 				resourceId = memoryThread.resourceId;
 				principalHash = hashAgentSandboxPrincipal({ type: 'n8n-user', userId: chatUserId });
 			} else {
@@ -160,7 +172,11 @@ export class AgentWakeupsController {
 		@Body payload: UpdateAgentWakeupTimerDto,
 	): Promise<AgentWakeupTimerDto> {
 		const projectId = req.params.projectId;
-		await getAgentOrThrow(this.agentRepository, agentId, projectId);
+		const agent = await getAgentOrThrow(this.agentRepository, agentId, projectId);
+		if (agent.isArchived) {
+			throw new UserError('Cannot update wakeup timers for an archived agent.');
+		}
+
 		await this.assertCanManageTimer(projectId, agentId, timerId, req.user.id, {
 			requireCallerPrincipal: true,
 		});
@@ -229,7 +245,7 @@ export class AgentWakeupsController {
 		options?: { requireCallerPrincipal?: boolean },
 	): Promise<void> {
 		const timer = await this.wakeupTimerService.findByIdForAgent(timerId, projectId, agentId);
-		if (!timer || timer.status !== 'pending') {
+		if (timer?.status !== 'pending') {
 			throw new NotFoundError(`Pending wakeup timer "${timerId}" not found`);
 		}
 
