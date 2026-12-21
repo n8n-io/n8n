@@ -13,6 +13,7 @@ import { useProjectsStore } from '@/features/collaboration/projects/projects.sto
 import type { Project } from '@/features/collaboration/projects/projects.types';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
+import { useUIStore } from '@/app/stores/ui.store';
 import { mockedStore } from '@/__tests__/utils';
 import type { IWorkflowDb } from '@/Interface';
 import { ResponseError } from '@n8n/rest-api-client';
@@ -655,6 +656,33 @@ describe('useWorkflowInitialization', () => {
 
 			expect(storeRef.value).toBe(refreshedStore);
 			expect(init.isLoading.value).toBe(false);
+		});
+
+		it('does not open an in-flight workflow after a template blank redirect supersedes it', async () => {
+			mockRoute.name = VIEWS.WORKFLOW;
+			const workflowIdRef = ref('wf-x');
+			vi.mocked(useWorkflowId).mockReturnValueOnce(computed(() => workflowIdRef.value));
+			const workflowX = Promise.withResolvers<IWorkflowDb>();
+			mockedStore(useWorkflowsListStore).fetchWorkflow.mockReturnValueOnce(workflowX.promise);
+			const storeRef = shallowRef<typeof mockWorkflowDocumentStore | null>(null);
+
+			let init!: ReturnType<typeof useWorkflowInitialization>;
+			renderWithComposable((composable) => {
+				init = composable;
+			}, storeRef);
+
+			const runX = init.initializeWorkflow(true);
+			await flushPromises();
+			useUIStore().isBlankRedirect = true;
+			workflowIdRef.value = 'new-wf';
+			await init.initializeWorkflow(true);
+
+			workflowX.resolve({ id: 'wf-x', name: 'X' } as IWorkflowDb);
+			const completed = await runX;
+
+			expect(completed).toBe(false);
+			expect(mockInitializeWorkspace).not.toHaveBeenCalled();
+			expect(storeRef.value).toBeNull();
 		});
 	});
 

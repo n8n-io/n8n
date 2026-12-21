@@ -472,6 +472,7 @@ export function useWorkflowInitialization(
 		// The flag is set by openWorkflowTemplate before navigation. We clear it here
 		// when detected, ensuring WorkflowLayout doesn't interfere with template import.
 		if (uiStore.isBlankRedirect) {
+			latestInitializationRun++;
 			uiStore.isBlankRedirect = false;
 			isLoading.value = false;
 			return true;
