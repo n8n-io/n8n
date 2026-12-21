@@ -17,6 +17,7 @@ import { PrometheusSchedulerMetricsService } from '@/metrics/prometheus/schedule
 
 import { AgentQualityCheckScheduledJobOwner } from './agent-quality-check-scheduled-job-owner';
 import { AgentScheduledJobOwner } from './agent-scheduled-job-owner';
+import { AgentSessionScheduledJobOwner } from './agent-session-scheduled-job-owner';
 import { PollTriggerTaskHandler } from './poll-trigger-node/poll-trigger-task-handler';
 import { ScheduleTriggerTaskHandler } from './schedule-trigger-node/schedule-trigger-task-handler';
 import { createScheduledJobOwnerRegistry } from './scheduled-job-owner-registry';
@@ -47,6 +48,7 @@ export class DurableScheduler implements Scheduler {
 		workflowOwner: WorkflowScheduledJobOwner,
 		agentOwner: AgentScheduledJobOwner,
 		systemTaskOwner: SystemTaskScheduledJobOwner,
+		agentSessionOwner: AgentSessionScheduledJobOwner,
 		eventService: EventService,
 		qualityCheckOwner: AgentQualityCheckScheduledJobOwner,
 	) {
@@ -88,6 +90,7 @@ export class DurableScheduler implements Scheduler {
 									agentOwner,
 									systemTaskOwner,
 									qualityCheckOwner,
+									agentSessionOwner,
 								),
 								options: {
 									settleSeconds: config.ownerSettleSeconds,

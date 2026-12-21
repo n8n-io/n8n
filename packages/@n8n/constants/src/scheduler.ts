@@ -171,6 +171,10 @@ export const ScheduledJobOwnerType = {
 	Agent: 'agent',
 	/** The quality checks of an agent. `ownerId` is the agent id. The agent has one check job. */
 	AgentQualityCheck: 'agent-quality-check',
+	/** An agent session thread. `ownerId` is the thread id, `ownerMemberId` is the wakeup timer id. */
+	AgentSession: 'agent-session',
+	/** Standalone agent wakeups not bound to a thread. `ownerId` is the agent id, `ownerMemberId` is the wakeup timer id. */
+	AgentWakeup: 'agent-wakeup',
 } as const;
 
 /** Longest accepted job `name`. */
