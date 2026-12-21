@@ -125,6 +125,8 @@ export type ComboboxEmits = ComboboxRootEmits<ComboboxValue | ComboboxValue[] | 
 	 * Text in the combobox input. Fires as the user types and when a selection resets that text.
 	 */
 	'update:searchTerm': [value: string];
+	/** Escape was pressed in the combobox input. */
+	escape: [];
 };
 
 export type ComboboxSizes = InputSize;

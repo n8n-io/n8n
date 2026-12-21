@@ -1433,6 +1433,20 @@ describe('v2/components/Combobox', () => {
 			expect(input).toHaveValue('lo');
 		});
 
+		it('should emit escape when Escape is pressed in the input', async () => {
+			const wrapper = render(Combobox, {
+				props: {
+					items: options('Apple', 'Banana'),
+					defaultOpen: true,
+				},
+			});
+
+			getComboboxInput(wrapper).focus();
+			await userEvent.keyboard('{Escape}');
+
+			expect(wrapper.emitted('escape')).toHaveLength(1);
+		});
+
 		it('should open on focus, close after selection, and emit update:open', async () => {
 			const wrapper = render(Combobox, {
 				props: {
