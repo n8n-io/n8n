@@ -873,6 +873,26 @@ export interface AgentSessionStopResponse {
 	cancelRequested: boolean;
 }
 
+export type AgentWakeupTimerMode = 'same_session' | 'new_session';
+export type AgentWakeupTimerStatus = 'pending' | 'fired' | 'cancelled';
+
+export interface AgentWakeupTimerDto {
+	id: string;
+	agentId?: string;
+	projectId?: string;
+	threadId?: string | null;
+	wakeAt: string;
+	reason: string;
+	mode?: AgentWakeupTimerMode;
+	status?: AgentWakeupTimerStatus;
+	metadata?: Record<string, unknown> | null;
+	/** Spawned thread ID when `mode === 'new_session'`. */
+	targetThreadId?: string | null;
+	firedAt?: string | null;
+	cancelledAt?: string | null;
+	createdAt: string;
+}
+
 /**
  * Integration type for n8n Chat. Preview injects its tools per run. A configured
  * channel entry enables production chat after publish.
