@@ -207,7 +207,7 @@ describe('getDecoratorGeneratedOperations', () => {
 		const widgetId = z
 			.string()
 			.regex(/^\d+$/)
-			.openapi({ type: 'integer', minimum: 1, description: 'The ID of the widget.' });
+			.meta({ type: 'integer', minimum: 1, description: 'The ID of the widget.' });
 
 		class WidgetsPublicController {
 			@Get('/:widgetId')

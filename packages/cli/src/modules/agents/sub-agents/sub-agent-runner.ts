@@ -10,6 +10,7 @@ import {
 	type BuiltTelemetry,
 	type CredentialProvider,
 	type DelegateSubAgentCancelRequest,
+	type AgentInputBoundary,
 	type DelegateSubAgentResumeRequest,
 	type GenerateResult,
 	type EpisodicScopeDecision,
@@ -129,6 +130,16 @@ export interface SubAgentRunContext {
 	 * is a published/integration run.
 	 */
 	user?: User;
+	/**
+	 * Attribution user of the parent run (published n8n Chat or Public API).
+	 * Inherited so child tool checks use the same acting user as the parent.
+	 */
+	attributionUserId?: string;
+	/**
+	 * Publisher of the parent run. A published parent has no interactive user,
+	 * so the child uses this id for the personal route.
+	 */
+	publishedById?: string;
 	/**
 	 * Runtime instrumentation of the delegating parent run. Threaded into the
 	 * child's reconstruction so delegated runs share the parent's seams
@@ -454,6 +465,7 @@ export class SubAgentRunner {
 		let agent: BuiltAgent | undefined;
 		let finish: FinishUsage | undefined;
 		let activeRun: ActiveRun | undefined;
+		let onRunEnd: ((threadId: string) => Promise<void>) | undefined;
 		const reportSubAgentUsage = subAgentUsageReporter(context, runtimeSource.source, this.logger);
 
 		try {
@@ -478,7 +490,12 @@ export class SubAgentRunner {
 				rootSessionCapUsd: context.rootSessionCapUsd,
 				budgetForwarded: context.budgetForwarded,
 				user: context.user,
+				...(context.attributionUserId !== undefined
+					? { attributionUserId: context.attributionUserId }
+					: {}),
+				...(context.publishedById !== undefined ? { publishedById: context.publishedById } : {}),
 				parentThreadId: operation.request.parentThreadId,
+				backgroundJobId: context.backgroundJobId,
 				instrumentation: context.instrumentation,
 				...(sandboxPrincipalHash !== undefined ? { sandboxPrincipalHash } : {}),
 				...(context.parentWorkspaceHandle !== undefined
@@ -520,6 +537,8 @@ export class SubAgentRunner {
 					: {}),
 				...(forwardBudgetNotice !== undefined ? { onNotice: forwardBudgetNotice } : {}),
 			};
+			const { getPendingInputMessages } = reconstructed;
+			onRunEnd = reconstructed.onRunEnd;
 			const executionOptions = withToolGuardrails(
 				withBudgetGuardrail(
 					{
@@ -537,10 +556,18 @@ export class SubAgentRunner {
 						...modelStreamStallOptions(this.aiConfig),
 						executionCounter: context.executionCounter,
 						shouldPause: context.shouldPause,
+						...(getPendingInputMessages && {
+							onInputBoundary: async (boundary: AgentInputBoundary) =>
+								await getPendingInputMessages(threadId, boundary),
+						}),
 						onThreadTitle: this.turnExecutionService.threadTitleHandler(recording),
 						...this.sideCallUsageOption(
 							executionLinks,
-							{ executionId, threadId },
+							{
+								executionId,
+								threadId,
+								...(context.backgroundJobId && { backgroundJobId: context.backgroundJobId }),
+							},
 							reportSubAgentUsage,
 						),
 					},
@@ -718,6 +745,7 @@ export class SubAgentRunner {
 				this.reportDelegatedRunUsage({
 					executionId,
 					threadId,
+					backgroundJobId: context.backgroundJobId,
 					executionLinks,
 					finish,
 					status: usageStatus,
@@ -734,6 +762,15 @@ export class SubAgentRunner {
 						error: error instanceof Error ? error.message : String(error),
 					});
 				});
+				// A run that waits for the user or a stop continues later, so its tools keep what they hold.
+				if (!recorder.suspended && recorder.getMessageRecord().finishReason !== 'paused') {
+					await onRunEnd?.(threadId).catch((error: unknown) => {
+						this.logger.warn(`Failed to run the run end hook of subagent after ${operation.type}`, {
+							taskPath: operation.taskPath,
+							error: error instanceof Error ? error.message : String(error),
+						});
+					});
+				}
 			}
 		}
 	}
@@ -781,7 +818,7 @@ export class SubAgentRunner {
 	 */
 	private sideCallUsageOption(
 		executionLinks: AgentExecutionLinks | undefined,
-		execution: { executionId: string; threadId: string },
+		execution: { executionId: string; threadId: string; backgroundJobId?: string },
 		reportSubAgentUsage: SubAgentUsageReporter | undefined,
 	): { onSideCallUsage?: (report: SideCallUsageReport) => void } {
 		if (!executionLinks && !reportSubAgentUsage) return {};
@@ -806,6 +843,7 @@ export class SubAgentRunner {
 	private reportDelegatedRunUsage(params: {
 		executionId: string;
 		threadId: string;
+		backgroundJobId: string | undefined;
 		executionLinks: AgentExecutionLinks | undefined;
 		finish: FinishUsage | undefined;
 		status: AgentTurnStatus;
@@ -815,6 +853,7 @@ export class SubAgentRunner {
 		this.usageRelay.reportDelegatedRun({
 			executionId: params.executionId,
 			threadId: params.threadId,
+			...(params.backgroundJobId && { backgroundJobId: params.backgroundJobId }),
 			parentExecutionId: executionLinks.parentExecutionId,
 			status: params.status,
 			model: finish.model,
@@ -950,6 +989,12 @@ async function consumeAgentStream(
 	let finish: FinishUsage | undefined;
 
 	for await (const value of streamAgentChunks(resultStream.stream)) {
+		// The runtime waits at each input boundary until the consumer acknowledges it.
+		if (value.type === 'input-boundary') {
+			value.acknowledge();
+			continue;
+		}
+		if (value.type === 'input') continue;
 		recorder.record(value);
 		if (value.type === 'error') executionError = value.error;
 		// Recorded before the record is read, so the label reaches the child's

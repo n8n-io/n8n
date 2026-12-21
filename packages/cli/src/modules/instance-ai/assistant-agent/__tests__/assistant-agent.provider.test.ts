@@ -10,6 +10,8 @@ import type { GlobalConfig } from '@n8n/config';
 import type { User, UserRepository } from '@n8n/db';
 import { hasGlobalScope } from '@n8n/permissions';
 import { UnexpectedError, UserError } from '@n8n/errors';
+
+import { userHasScopes } from '@/permissions.ee/check-access';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
 import type { ModelConfig } from '@n8n/instance-ai';
 import type { ErrorReporter } from 'n8n-core';
@@ -32,7 +34,10 @@ import type { InstanceAiCreditService } from '../../instance-ai-credit.service';
 import { InstanceAiErrorReporterService } from '../../instance-ai-error-reporter.service';
 import { buildThreadArtifactsBlock, buildThreadContextBlock } from '../../internal-messages';
 import type { InstanceAiSettingsService } from '../../instance-ai-settings.service';
-import type { InstanceAiAdapterService } from '../../instance-ai.adapter.service';
+import type {
+	InstanceAiAdapterService,
+	InstanceAiFeatureFlags,
+} from '../../instance-ai.adapter.service';
 import type { AssistantAgentFactory } from '../../turn-setup/assistant-agent.factory';
 import type {
 	AssistantTurnEnvironment,
@@ -42,11 +47,13 @@ import type {
 	AssistantTurnInput,
 	AssistantTurnInputBuilder,
 } from '../../turn-setup/assistant-turn-input.builder';
+import type { CloudBrowserRunOptions } from '../../browser/instance-ai-cloud-browser-task.service';
 import type { AssistantTurnRuntime } from '../../turn-setup/assistant-turn-runtime';
 import { QuotaExhaustedStreamError } from '../../turn-setup/assistant-credits';
 import { AssistantTurnOverrides } from '../../turn-setup/assistant-turn-overrides';
 import { QUOTA_EXHAUSTED_USER_MESSAGE } from '../../user-facing-errors';
 import { AssistantAgentProvider, FILES_ONLY_MESSAGE } from '../assistant-agent.provider';
+import type { AssistantCloudBrowserTelemetryService } from '../assistant-cloud-browser-telemetry.service';
 import type { AssistantRunDebugService } from '../assistant-run-debug.service';
 import type { AssistantThreadTabsService } from '../assistant-thread-tabs.service';
 import type { AssistantUsageService } from '../../assistant-usage/assistant-usage.service';
@@ -62,6 +69,8 @@ vi.mock('@n8n/permissions', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@n8n/permissions')>()),
 	hasGlobalScope: vi.fn(),
 }));
+
+vi.mock('@/permissions.ee/check-access', () => ({ userHasScopes: vi.fn() }));
 
 const user = { id: 'user-1' } as User;
 const thread = { id: 'thread-1', projectId: 'project-1' } as SystemAgentStartTurn['thread'];
@@ -130,6 +139,7 @@ function setup() {
 	const globalConfig = mock<GlobalConfig>({ ai: {}, agents: { tracingRecordAssistant: false } });
 	const eventService = mock<EventService>();
 	const postHogClient = mock<PostHogClient>();
+	const cloudBrowserTelemetry = mock<AssistantCloudBrowserTelemetryService>();
 	const provider = new AssistantAgentProvider(
 		logger,
 		globalConfig,
@@ -151,8 +161,10 @@ function setup() {
 		usageService,
 		eventService,
 		postHogClient,
+		cloudBrowserTelemetry,
 	);
 	return {
+		cloudBrowserTelemetry,
 		postHogClient,
 		globalConfig,
 		eventService,
@@ -314,8 +326,44 @@ describe('AssistantAgentProvider', () => {
 		});
 	});
 
+	describe('canSaveCloudBrowserLogin', () => {
+		it.each([
+			['the browser sub-agent on a listed site', 'assistant-browser', 'github.com', true],
+			[
+				'the browser sub-agent on a site that is not listed',
+				'assistant-browser',
+				'gitlab.com',
+				false,
+			],
+			['the Assistant itself on a listed site', 'assistant', 'github.com', false],
+		])('decides saved logins for %s', (_, agentId, domain, expected) => {
+			const { provider, settingsService } = setup();
+			settingsService.getCloudBrowserSavedLoginPolicy.mockReturnValue({
+				mode: 'only',
+				sites: ['github.com'],
+			});
+
+			expect(provider.canSaveCloudBrowserLogin(agentId, domain)).toBe(expected);
+		});
+
+		it('reads the admin rules at each call, so a change applies to a running job', () => {
+			const { provider, settingsService } = setup();
+			settingsService.getCloudBrowserSavedLoginPolicy.mockReturnValueOnce({
+				mode: 'all',
+				sites: [],
+			});
+			settingsService.getCloudBrowserSavedLoginPolicy.mockReturnValueOnce({
+				mode: 'off',
+				sites: [],
+			});
+
+			expect(provider.canSaveCloudBrowserLogin('assistant-browser', 'github.com')).toBe(true);
+			expect(provider.canSaveCloudBrowserLogin('assistant-browser', 'github.com')).toBe(false);
+		});
+	});
+
 	describe('cloudBrowserSessionAttribution', () => {
-		it('bills a session of the browser sub-agent to the Assistant thread, with the job thread as the task', () => {
+		it('bills a session of the browser sub-agent to the Assistant thread, with the job as the task', () => {
 			const { provider } = setup();
 
 			expect(
@@ -323,8 +371,9 @@ describe('AssistantAgentProvider', () => {
 					agentId: 'assistant-browser',
 					threadId: 'child-thread-1',
 					parentThreadId: 'thread-1',
+					backgroundJobId: 'job-1',
 				}),
-			).toEqual({ instanceAiThreadId: 'thread-1', instanceAiTaskId: 'child-thread-1' });
+			).toEqual({ instanceAiThreadId: 'thread-1', instanceAiTaskId: 'job-1' });
 		});
 
 		it('leaves the session of any other agent to the default', () => {
@@ -346,63 +395,153 @@ describe('AssistantAgentProvider', () => {
 				provider.cloudBrowserSessionAttribution({
 					agentId: 'assistant-browser',
 					threadId: 'child-thread-1',
+					backgroundJobId: 'job-1',
+				}),
+			).toThrow(UnexpectedError);
+		});
+
+		it('fails a session of the browser sub-agent that has no background job', () => {
+			const { provider } = setup();
+
+			expect(() =>
+				provider.cloudBrowserSessionAttribution({
+					agentId: 'assistant-browser',
+					threadId: 'child-thread-1',
+					parentThreadId: 'thread-1',
 				}),
 			).toThrow(UnexpectedError);
 		});
 	});
 
-	describe('formatBackgroundJobsMessage', () => {
-		it('reports each ended browser job to telemetry, with its outcome and duration, and no other job', () => {
-			const { provider, telemetry } = setup();
-			const createdAt = new Date('2026-12-09T10:00:00Z');
-			const job = (overrides: Partial<SystemAgentEndedBackgroundJob>) =>
-				({
-					id: 'job-1',
-					title: 'Check prices',
-					status: 'completed',
-					subAgentId: 'assistant-browser',
-					result: 'succeeded: the price is 10 EUR',
-					error: null,
-					files: null,
-					skippedFiles: null,
-					createdAt,
-					settledAt: new Date('2026-12-09T10:01:30Z'),
-					...overrides,
-				}) as SystemAgentEndedBackgroundJob;
+	describe('cloud browser telemetry', () => {
+		const scope = { userId: 'user-1', threadId: 'thread-1' };
+		const endedJob = (subAgentId: string) =>
+			({ id: 'job-1', subAgentId, status: 'completed' }) as SystemAgentEndedBackgroundJob;
+		const job = { ...scope, agentId: 'assistant-browser', jobId: 'job-1' };
+		const event = {
+			type: 'sessionStarted' as const,
+			sessionId: 'session-1',
+			openedWithSavedLogin: false,
+		};
 
-			const message = provider.formatBackgroundJobsMessage({
-				user,
-				thread: thread as SystemAgentThread,
-				jobs: [
-					job({}),
-					job({ id: 'job-2', status: 'cancelled', result: null, settledAt: null }),
-					job({ id: 'job-3', subAgentId: 'other-agent' }),
-				],
-			});
+		it('reports an ended browser job', () => {
+			const { provider, cloudBrowserTelemetry } = setup();
 
-			expect(message).toContain('<task taskId="job-1" outcome="succeeded">');
-			expect(telemetry.track.mock.calls).toEqual([
-				[
-					TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED,
-					{
-						user_id: 'user-1',
-						thread_id: 'thread-1',
-						task_id: 'job-1',
-						outcome: 'succeeded',
-						duration_ms: 90000,
-					},
-				],
-				[
-					TELEMETRY_EVENT.INSTANCE_AI.BROWSER_TASK_ENDED,
-					{
-						user_id: 'user-1',
-						thread_id: 'thread-1',
-						task_id: 'job-2',
-						outcome: 'cancelled',
-						duration_ms: null,
-					},
-				],
+			provider.onBackgroundJobEnded(scope, endedJob('assistant-browser'));
+			provider.onBackgroundJobEnded(scope, endedJob('other-agent'));
+
+			expect(cloudBrowserTelemetry.trackTaskEnded.mock.calls).toEqual([
+				[scope, endedJob('assistant-browser')],
 			]);
+		});
+
+		it('reports the session events of the browser agent only', () => {
+			const { provider, cloudBrowserTelemetry } = setup();
+
+			provider.onCloudBrowserSessionEvent(job, event);
+			provider.onCloudBrowserSessionEvent({ ...job, agentId: 'other-agent' }, event);
+
+			expect(cloudBrowserTelemetry.trackSessionEvent.mock.calls).toEqual([[job, event]]);
+		});
+	});
+
+	describe('cloudBrowserCredentialPolicy', () => {
+		it.each([
+			{ createCredential: 'blocked' as const, policy: 'blocked' },
+			{ createCredential: 'require_approval' as const, policy: 'require_approval' },
+			{ createCredential: 'always_allow' as const, policy: 'require_approval' },
+		])(
+			'is $policy when "Create credentials" is $createCredential',
+			({ createCredential, policy }) => {
+				const { provider, settingsService } = setup();
+				settingsService.getPermissions.mockReturnValue({
+					createCredential,
+				} as InstanceAiPermissions);
+
+				expect(provider.cloudBrowserCredentialPolicy()).toBe(policy);
+			},
+		);
+	});
+
+	describe('cloud browser logins of a job', () => {
+		const browserJob = (id: string, childThreadId: string) =>
+			({
+				id,
+				title: 'Sign in to GitHub',
+				status: 'completed',
+				subAgentId: 'assistant-browser',
+				childThreadId,
+				result: 'succeeded: signed in',
+				error: null,
+				files: null,
+				skippedFiles: null,
+				createdAt: new Date('2026-12-09T10:00:00Z'),
+				settledAt: new Date('2026-12-09T10:01:00Z'),
+			}) as SystemAgentEndedBackgroundJob;
+		const format = (provider: AssistantAgentProvider, jobs: SystemAgentEndedBackgroundJob[]) =>
+			provider.formatBackgroundJobsMessage({ user, thread: thread as SystemAgentThread, jobs });
+
+		it('reports the logins of the browser job once, with the result of that job', () => {
+			const { provider } = setup();
+			provider.onCloudBrowserLoginsSettled('assistant-browser', 'job-thread-1', [
+				{ domain: 'github.com', status: 'saved' },
+			]);
+
+			const message = format(provider, [
+				browserJob('job-1', 'job-thread-1'),
+				browserJob('job-2', 'job-thread-2'),
+			]);
+
+			expect(message).toContain(
+				[
+					'<task taskId="job-1" outcome="succeeded">',
+					'Title: Sign in to GitHub',
+					'<untrusted_data source="cloud-browser">',
+					'succeeded: signed in',
+					'</untrusted_data>',
+					'Logins saved: github.com.',
+					'</task>',
+				].join('\n'),
+			);
+			expect(message.match(/Logins saved/g)).toHaveLength(1);
+		});
+
+		it('reports the logins again when a failed delivery formats the result again', () => {
+			const { provider } = setup();
+			provider.onCloudBrowserLoginsSettled('assistant-browser', 'job-thread-1', [
+				{ domain: 'github.com', status: 'saved' },
+			]);
+			format(provider, [browserJob('job-1', 'job-thread-1')]);
+
+			expect(format(provider, [browserJob('job-1', 'job-thread-1')])).toContain(
+				'Logins saved: github.com.',
+			);
+		});
+
+		it('forgets the logins of a job when its results are consumed', () => {
+			const { provider } = setup();
+			provider.onCloudBrowserLoginsSettled('assistant-browser', 'job-thread-1', [
+				{ domain: 'github.com', status: 'saved' },
+			]);
+			provider.onCloudBrowserLoginsSettled('assistant-browser', 'job-thread-2', [
+				{ domain: 'gitlab.com', status: 'saved' },
+			]);
+
+			provider.onBackgroundJobsConsumed({ jobs: [browserJob('job-1', 'job-thread-1')] });
+
+			expect(format(provider, [browserJob('job-1', 'job-thread-1')])).not.toContain('Logins saved');
+			expect(format(provider, [browserJob('job-2', 'job-thread-2')])).toContain(
+				'Logins saved: gitlab.com.',
+			);
+		});
+
+		it('ignores the logins of a thread of another agent', () => {
+			const { provider } = setup();
+			provider.onCloudBrowserLoginsSettled('other-agent', 'job-thread-1', [
+				{ domain: 'github.com', status: 'saved' },
+			]);
+
+			expect(format(provider, [browserJob('job-1', 'job-thread-1')])).not.toContain('Logins saved');
 		});
 	});
 
@@ -438,6 +577,7 @@ describe('AssistantAgentProvider', () => {
 		const runReport = {
 			executionId: 'child-exec-1',
 			threadId: 'child-thread-1',
+			backgroundJobId: 'job-1',
 			parentExecutionId: 'exec-1',
 			status: 'completed',
 			model: 'anthropic/claude-sonnet',
@@ -446,6 +586,7 @@ describe('AssistantAgentProvider', () => {
 		const sideCallReport = {
 			executionId: 'child-exec-1',
 			threadId: 'child-thread-1',
+			backgroundJobId: 'job-1',
 			parentExecutionId: 'exec-1',
 			task: 'title',
 			reportId: 'report-1',
@@ -481,6 +622,8 @@ describe('AssistantAgentProvider', () => {
 				'child-exec-1',
 				items,
 				'completed',
+				'chat',
+				'job-1',
 			);
 		});
 
@@ -509,6 +652,8 @@ describe('AssistantAgentProvider', () => {
 				'thread-1',
 				'child-exec-1:title:report-1',
 				sideCallReport,
+				'chat',
+				'job-1',
 			);
 		});
 
@@ -730,22 +875,44 @@ describe('AssistantAgentProvider', () => {
 
 	describe('cloud browser task', () => {
 		const task = { title: 'Compare plan prices', goal: 'Find the plan prices on example.com' };
+		const startedJob = {
+			status: 'started' as const,
+			jobId: 'job-1',
+			childThreadId: 'job-thread-1',
+		};
 
-		async function cloudBrowserOf(
+		async function setupCloudBrowser(
 			turn: SystemAgentStartTurn<AssistantSandboxLease>,
 			{
 				enabled = true,
 				fetchUrl = 'require_approval',
-			}: { enabled?: boolean; fetchUrl?: InstanceAiPermissions['fetchUrl'] } = {},
+				createCredential = 'require_approval',
+			}: {
+				enabled?: boolean;
+				fetchUrl?: InstanceAiPermissions['fetchUrl'];
+				createCredential?: InstanceAiPermissions['createCredential'];
+			} = {},
 		) {
-			const { provider, turnEnvironment, settingsService, postHogClient } = setup();
+			const { provider, turnEnvironment, settingsService, postHogClient, cloudBrowserTelemetry } =
+				setup();
 			settingsService.isCloudBrowserEnabled.mockReturnValue(enabled);
-			settingsService.getPermissions.mockReturnValue({ fetchUrl } as InstanceAiPermissions);
+			settingsService.getPermissions.mockReturnValue({
+				fetchUrl,
+				createCredential,
+			} as InstanceAiPermissions);
 			postHogClient.getFeatureFlagForInstance.mockResolvedValue(true);
+			vi.mocked(userHasScopes).mockResolvedValue(true);
 			await provider.prepareTurn(turn);
 			const runtime: AssistantTurnRuntime = turnEnvironment.create.mock.calls[0][1];
 			if (!runtime.cloudBrowser) throw new Error('The turn runtime has no cloud browser');
-			return runtime.cloudBrowser;
+			return { provider, cloudBrowserTelemetry, cloudBrowser: runtime.cloudBrowser };
+		}
+
+		async function cloudBrowserOf(
+			turn: SystemAgentStartTurn<AssistantSandboxLease>,
+			options?: Parameters<typeof setupCloudBrowser>[1],
+		) {
+			return (await setupCloudBrowser(turn, options)).cloudBrowser;
 		}
 
 		it.each([
@@ -762,11 +929,11 @@ describe('AssistantAgentProvider', () => {
 			},
 		);
 
-		it('starts the browser sub-agent as a background job of the turn', async () => {
+		it('starts the browser sub-agent as a background job of the turn, and reports the start', async () => {
 			const turn = startTurn({
-				startBackgroundJob: vi.fn(async () => ({ status: 'started' as const, jobId: 'job-1' })),
+				startBackgroundJob: vi.fn(async () => startedJob),
 			});
-			const cloudBrowser = await cloudBrowserOf(turn);
+			const { cloudBrowser, cloudBrowserTelemetry } = await setupCloudBrowser(turn);
 
 			await expect(
 				cloudBrowser.startTask(
@@ -789,11 +956,15 @@ describe('AssistantAgentProvider', () => {
 					'Start URL: https://example.com/pricing',
 				].join('\n'),
 			});
+			expect(cloudBrowserTelemetry.trackTaskStarted).toHaveBeenCalledWith(
+				{ userId: 'user-1', threadId: 'thread-1' },
+				'job-1',
+			);
 		});
 
 		it('removes secrets from every field it passes to the job', async () => {
 			const turn = startTurn({
-				startBackgroundJob: vi.fn(async () => ({ status: 'started' as const, jobId: 'job-1' })),
+				startBackgroundJob: vi.fn(async () => startedJob),
 			});
 			const cloudBrowser = await cloudBrowserOf(turn);
 			const secret = 'Zx8Qw2Lk9Rt4Yu7Pm3Nb6Vc1';
@@ -820,7 +991,7 @@ describe('AssistantAgentProvider', () => {
 
 		it('starts a job without context when the task has none', async () => {
 			const turn = startTurn({
-				startBackgroundJob: vi.fn(async () => ({ status: 'started' as const, jobId: 'job-1' })),
+				startBackgroundJob: vi.fn(async () => startedJob),
 			});
 			const cloudBrowser = await cloudBrowserOf(turn);
 
@@ -832,33 +1003,243 @@ describe('AssistantAgentProvider', () => {
 			});
 		});
 
-		it('tells the model to wait when the conversation runs too many jobs', async () => {
+		it('tells the model to wait when the conversation runs too many jobs, and reports no start', async () => {
 			const turn = startTurn({
 				startBackgroundJob: vi.fn(async () => ({ status: 'limit-reached' as const })),
 			});
-			const cloudBrowser = await cloudBrowserOf(turn);
+			const { cloudBrowser, cloudBrowserTelemetry } = await setupCloudBrowser(turn);
 
 			await expect(cloudBrowser.startTask(task, mock())).resolves.toEqual({
 				status: 'rejected',
 				message:
 					'Too many background tasks are running in this conversation. Wait for one to finish.',
 			});
+			expect(cloudBrowserTelemetry.trackTaskStarted).not.toHaveBeenCalled();
 		});
 
-		it('refuses a task that creates credentials, and starts no job', async () => {
-			const turn = startTurn();
-			const cloudBrowser = await cloudBrowserOf(turn);
+		describe('with credentials to create', () => {
+			const credentialTask = {
+				...task,
+				credentialsToCreate: [{ type: 'openAiApi', name: 'OpenAI' }],
+			};
+			const runOptions = (
+				getCredentialFields: CloudBrowserRunOptions['getCredentialFields'] = async () => [
+					{
+						name: 'apiKey',
+						displayName: 'API Key',
+						type: 'string',
+						required: true,
+						description: 'The secret key,\n  from the API keys page.',
+						password: true,
+					},
+					{
+						name: 'organizationId',
+						displayName: 'Organization ID',
+						type: 'string',
+						required: false,
+					},
+					{
+						name: 'hint',
+						displayName: 'Find the key in Settings',
+						type: 'notice',
+						required: false,
+					},
+				],
+			) => mock<CloudBrowserRunOptions>({ getCredentialFields });
 
-			await expect(
-				cloudBrowser.startTask(
-					{ ...task, credentialsToCreate: [{ type: 'httpBasicAuth', name: 'Example' }] },
-					mock(),
-				),
-			).resolves.toEqual({
-				status: 'rejected',
-				message: 'Creating credentials from the virtual browser is not available.',
+			it('lists the credentials and their fields for the job, marks the secret fields, and lets the job create them in the project of the thread', async () => {
+				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
+				const { cloudBrowser } = await setupCloudBrowser(turn);
+
+				await expect(cloudBrowser.startTask(credentialTask, runOptions())).resolves.toEqual({
+					status: 'started',
+					taskId: 'job-1',
+				});
+
+				expect(vi.mocked(turn.startBackgroundJob).mock.calls[0][0].context).toBe(
+					[
+						'Credentials to create:',
+						'- Name: "OpenAI", type: openAiApi',
+						'  Fields:',
+						'  - apiKey (API Key, string, required, secret): The secret key, from the API keys page.',
+						'  - organizationId (Organization ID, string)',
+					].join('\n'),
+				);
+				expect(
+					vi.mocked(turn.startBackgroundJob).mock.calls[0][0].cloudBrowserAllowedCredentials,
+				).toEqual({
+					projectId: 'project-1',
+					credentials: [{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] }],
+				});
 			});
-			expect(turn.startBackgroundJob).not.toHaveBeenCalled();
+
+			it('marks a json field whose values n8n hides as a secret field', async () => {
+				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
+				const { cloudBrowser } = await setupCloudBrowser(turn);
+
+				await cloudBrowser.startTask(
+					{ ...task, credentialsToCreate: [{ type: 'httpCustomAuth', name: 'Custom' }] },
+					runOptions(async () => [
+						{
+							name: 'json',
+							displayName: 'JSON',
+							type: 'json',
+							required: true,
+							redactJsonLeaves: true,
+						},
+					]),
+				);
+
+				const job = vi.mocked(turn.startBackgroundJob).mock.calls[0][0];
+				expect(job.context).toContain('  - json (JSON, json, required, secret)');
+				expect(job.cloudBrowserAllowedCredentials).toEqual({
+					projectId: 'project-1',
+					credentials: [{ type: 'httpCustomAuth', name: 'Custom', secretFields: ['json'] }],
+				});
+			});
+
+			it('lets a job without credentials create none', async () => {
+				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
+				const { cloudBrowser } = await setupCloudBrowser(turn);
+
+				await cloudBrowser.startTask(task, runOptions());
+
+				expect(vi.mocked(turn.startBackgroundJob).mock.calls[0][0]).not.toHaveProperty(
+					'cloudBrowserAllowedCredentials',
+				);
+			});
+
+			it.each([
+				{
+					reason: 'the admin blocks "Create credentials"',
+					createCredential: 'blocked' as const,
+					options: runOptions(),
+					message: 'Credential creation blocked by admin.',
+				},
+				{
+					reason: 'the run cannot read credential types',
+					createCredential: 'require_approval' as const,
+					options: mock<CloudBrowserRunOptions>({ getCredentialFields: undefined }),
+					message: 'Creating credentials from the virtual browser is not available.',
+				},
+				{
+					reason: 'the credential type keeps values in a list',
+					createCredential: 'require_approval' as const,
+					options: runOptions(async () => [
+						{ name: 'headers', displayName: 'Headers', type: 'fixedCollection', required: false },
+					]),
+					message:
+						'The browser cannot create a credential of type "openAiApi", because it keeps values in a list. Use a type with one field for each secret, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.',
+				},
+				{
+					reason: 'the credential type has no secret field',
+					createCredential: 'require_approval' as const,
+					options: runOptions(async () => [
+						{
+							name: 'organizationId',
+							displayName: 'Organization ID',
+							type: 'string',
+							required: false,
+						},
+					]),
+					message:
+						'The browser cannot create a credential of type "openAiApi", because it has no secret field. Use a type with a secret field, for example httpBearerAuth, httpHeaderAuth, httpQueryAuth or httpBasicAuth.',
+				},
+				{
+					reason: 'the credential type does not exist',
+					createCredential: 'require_approval' as const,
+					options: runOptions(async () => []),
+					message:
+						'There is no credential type "openAiApi". Find the type with search_credential_types.',
+				},
+			])(
+				'refuses the task, and starts no job, when $reason',
+				async ({ createCredential, options, message }) => {
+					const turn = startTurn();
+					const cloudBrowser = await cloudBrowserOf(turn, { createCredential });
+
+					await expect(cloudBrowser.startTask(credentialTask, options)).resolves.toEqual({
+						status: 'rejected',
+						message,
+					});
+					expect(turn.startBackgroundJob).not.toHaveBeenCalled();
+				},
+			);
+
+			it('refuses the task, and starts no job, when the user cannot create credentials in the project of the thread', async () => {
+				const turn = startTurn();
+				const cloudBrowser = await cloudBrowserOf(turn);
+				vi.mocked(userHasScopes).mockResolvedValue(false);
+
+				await expect(cloudBrowser.startTask(credentialTask, runOptions())).resolves.toEqual({
+					status: 'rejected',
+					message: 'The user cannot create credentials in the project of this conversation.',
+				});
+				expect(userHasScopes).toHaveBeenCalledWith(user, ['credential:create'], false, {
+					projectId: 'project-1',
+				});
+				expect(turn.startBackgroundJob).not.toHaveBeenCalled();
+			});
+
+			it('refuses a credential name over 128 characters, and starts no job', async () => {
+				const turn = startTurn();
+				const cloudBrowser = await cloudBrowserOf(turn);
+
+				const result = await cloudBrowser.startTask(
+					{ ...task, credentialsToCreate: [{ type: 'openAiApi', name: 'a'.repeat(129) }] },
+					runOptions(),
+				);
+
+				expect(result).toEqual({
+					status: 'rejected',
+					message: 'A credential name can have at most 128 characters. Use a shorter name.',
+				});
+				expect(turn.startBackgroundJob).not.toHaveBeenCalled();
+			});
+
+			it('starts a task for a credential name of 128 characters', async () => {
+				const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
+				const cloudBrowser = await cloudBrowserOf(turn);
+
+				const result = await cloudBrowser.startTask(
+					{ ...task, credentialsToCreate: [{ type: 'openAiApi', name: 'a'.repeat(128) }] },
+					runOptions(),
+				);
+
+				expect(result).toEqual({ status: 'started', taskId: 'job-1' });
+			});
+
+			it('refuses a credential name that contains what looks like a secret, and does not repeat it', async () => {
+				const turn = startTurn();
+				const cloudBrowser = await cloudBrowserOf(turn, { createCredential: 'require_approval' });
+				const name = 'OpenAI sk-proj-abcdefghijklmnopqrstuvwx1234';
+
+				const result = await cloudBrowser.startTask(
+					{ ...task, credentialsToCreate: [{ type: 'openAiApi', name }] },
+					runOptions(),
+				);
+
+				expect(result).toEqual({
+					status: 'rejected',
+					message: 'A credential name contains what looks like a secret. Use a name without it.',
+				});
+				expect(turn.startBackgroundJob).not.toHaveBeenCalled();
+			});
+
+			it.each(['Ledgerly API key (n8n)', 'Slack Bot Token', 'Stripe secret key'])(
+				'starts a task for the credential name %s',
+				async (name) => {
+					const turn = startTurn({ startBackgroundJob: vi.fn(async () => startedJob) });
+					const cloudBrowser = await cloudBrowserOf(turn, { createCredential: 'require_approval' });
+
+					await cloudBrowser.startTask(
+						{ ...task, credentialsToCreate: [{ type: 'openAiApi', name }] },
+						runOptions(),
+					);
+
+					expect(turn.startBackgroundJob).toHaveBeenCalledOnce();
+				},
+			);
 		});
 
 		it('refuses a task when the browser was turned off after the turn started, and starts no job', async () => {
@@ -1211,6 +1592,34 @@ describe('AssistantAgentProvider', () => {
 				expect.objectContaining({ contextAttachments: [element] }),
 			);
 		});
+
+		// The model reads the chosen actions in the context block.
+		it.each([true, false])(
+			'passes selected actions only with gatewayActionsEnabled=%s',
+			async (gatewayActionsEnabled) => {
+				const { provider, turnInput, adapterService } = setup();
+				adapterService.resolveExperimentGates.mockResolvedValue(
+					mock<InstanceAiFeatureFlags>({ gatewayActionsEnabled }),
+				);
+				const action = {
+					type: 'gateway-action',
+					slug: 'n8n-connect-read-web-page',
+					nodeTypeName: '@n8n/mcp-registry.n8nConnectReadWebPage',
+					title: 'Read web page',
+				};
+				const turn = startTurn({
+					options: { ...startTurn().options, request: { attachments: [action] } },
+				});
+
+				await provider.prepareTurn(turn);
+
+				expect(turnInput.buildInput).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.anything(),
+					expect.objectContaining({ contextAttachments: gatewayActionsEnabled ? [action] : [] }),
+				);
+			},
+		);
 
 		it('gives parse-file the stored files of the thread, and keeps the input as text', async () => {
 			const { provider, turnInput, environment } = setup();
@@ -2257,6 +2666,8 @@ describe('AssistantAgentProvider', () => {
 						'thread-1',
 						`run-1:${task}:report-1`,
 						expect.objectContaining({ model: 'anthropic/claude-haiku-4-5', usage }),
+						'chat',
+						undefined,
 					);
 				},
 			);

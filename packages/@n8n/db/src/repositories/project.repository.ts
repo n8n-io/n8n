@@ -196,8 +196,6 @@ export class ProjectRepository extends BaseRepository<Project> {
 		const where: FindOptionsWhere<Project> = {};
 		if (projectIds) where.id = In(projectIds);
 		if (roleSlugs !== undefined) {
-			// Without explicit IDs, scoped users can list only team projects.
-			if (!projectIds) where.type = 'team';
 			where.projectRelations = { userId, role: { slug: In(roleSlugs) } };
 		}
 
@@ -308,6 +306,18 @@ export class ProjectRepository extends BaseRepository<Project> {
 			.setParameters(idsQuery.getParameters());
 		this.applyActivationOrder(query);
 
+		return await query.getMany();
+	}
+
+	async findAllProjectsByExactName(
+		name: string,
+		options: Pick<ProjectListOptions, 'type' | 'serviceAccounts'>,
+	): Promise<Project[]> {
+		const query = this.createQueryBuilder('project')
+			.leftJoin('project.creator', 'creator')
+			.where('LOWER(project.name) = LOWER(:name)', { name });
+		this.applyFilters(query, options);
+		this.applyActivationOrder(query);
 		return await query.getMany();
 	}
 

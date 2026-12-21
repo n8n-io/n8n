@@ -52,6 +52,8 @@ const tag = computed(() => {
 	return props.clickable ? 'button' : 'span';
 });
 const isButton = computed(() => props.to === undefined && props.clickable);
+// Pass `to` only to RouterLink. A `button` or `span` does not accept it.
+const linkProps = computed(() => (props.to !== undefined ? { to: props.to } : {}));
 
 const i18n = useI18n();
 const reasons = computed(() => (props.invalid ? props.invalidReasons : props.warningReasons));
@@ -76,7 +78,7 @@ const emit = defineEmits<{
 <template>
 	<component
 		:is="tag"
-		:to="props.to"
+		v-bind="linkProps"
 		:type="isButton ? 'button' : undefined"
 		:class="[
 			$style.chip,

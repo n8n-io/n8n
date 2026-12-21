@@ -8,6 +8,7 @@ import type {
 } from '../database/repositories/mcp-server.repository';
 import type { McpServerConnectionRepository } from '../database/repositories/mcp-server-connection.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
+import { McpServerDraftChangedError } from '../errors/mcp-server-draft-changed.error';
 import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
 import { McpServerUrlReservedError } from '../errors/mcp-server-url-reserved.error';
 import { McpServerUrlTakenError } from '../errors/mcp-server-url-taken.error';
@@ -62,13 +63,23 @@ function setup() {
 		server: serverRow(changes),
 		previous: serverRow(),
 		result: apply
-			? await apply({ serverId: SERVER_ID, versionId: 'new-draft', previous: serverRow(), ctx: {} })
+			? await apply({
+					serverId: SERVER_ID,
+					versionId: 'new-draft',
+					slug: serverRow(changes).slug,
+					previous: serverRow(),
+					ctx: {},
+				})
 			: undefined,
 	}));
 	resources.serverUrl.mockImplementation(({ slug }) => `https://n8n.test/mcp-servers/${slug}`);
-	resources.publishedUrl.mockImplementation(({ publishedSlug }) =>
-		publishedSlug === null ? null : `https://n8n.test/mcp-servers/${publishedSlug}`,
+	resources.previewUrl.mockImplementation(
+		({ slug }) => `https://n8n.test/mcp-servers/${slug}/preview`,
 	);
+	resources.urlsOf.mockImplementation(async ({ slug, publishedSlug }) => [
+		...(publishedSlug === null ? [] : [`https://n8n.test/mcp-servers/${publishedSlug}`]),
+		`https://n8n.test/mcp-servers/${slug}/preview`,
+	]);
 	servers.withProjects.mockImplementation(async (rows) =>
 		rows.map((server) => ({ server, project: { name: 'Marketing', type: 'team' as const } })),
 	);
@@ -85,9 +96,53 @@ function setup() {
 		drafts,
 		publishing,
 		files,
+		mock(),
 	);
-	return { service, servers, tools, connections, events, refreshTokens, drafts, files };
+	return { service, servers, tools, connections, events, refreshTokens, drafts, files, publishing };
 }
+
+it('keeps the production URL on the published slug while the Test URL follows the draft', async () => {
+	const { service, servers, publishing } = setup();
+	servers.findInProject.mockResolvedValue(serverRow({ slug: 'new-tools' }));
+	publishing.changeset.mockResolvedValue({
+		draftVersionId: VERSION_ID,
+		publishedVersionNumber: 1,
+		name: { published: 'Sales tools', draft: 'Sales tools' },
+		slug: { published: 'sales-tools', draft: 'new-tools' },
+		description: { published: '', draft: '' },
+		capabilities: [],
+		blockers: [],
+	});
+
+	await expect(service.getWithChangeset(PROJECT_ID, SERVER_ID)).resolves.toMatchObject({
+		serverUrl: 'https://n8n.test/mcp-servers/sales-tools',
+		previewUrl: 'https://n8n.test/mcp-servers/new-tools/preview',
+		changeset: { draftVersionId: VERSION_ID, blockers: [] },
+	});
+});
+
+it('returns the new draft when a save separates the server and changeset reads', async () => {
+	const { service, servers, publishing } = setup();
+	servers.findInProject
+		.mockResolvedValueOnce(serverRow())
+		.mockResolvedValue(serverRow({ draftVersionId: 'new-draft', slug: 'new-tools' }));
+	publishing.changeset.mockResolvedValue(mock({ draftVersionId: 'new-draft' }));
+
+	await expect(service.getWithChangeset(PROJECT_ID, SERVER_ID)).resolves.toMatchObject({
+		draftVersionId: 'new-draft',
+		previewUrl: 'https://n8n.test/mcp-servers/new-tools/preview',
+		changeset: { draftVersionId: 'new-draft' },
+	});
+});
+
+it('refuses to show a review for a different draft', async () => {
+	const { service, publishing } = setup();
+	publishing.changeset.mockResolvedValue(mock({ draftVersionId: 'later-draft' }));
+
+	await expect(service.getWithChangeset(PROJECT_ID, SERVER_ID)).rejects.toThrow(
+		McpServerDraftChangedError,
+	);
+});
 
 describe('McpServersService telemetry', () => {
 	beforeEach(() => {
@@ -132,12 +187,35 @@ describe('McpServersService telemetry', () => {
 		});
 	});
 
-	it('emits no event and ends no connection when only the slug of the draft changes', async () => {
+	it('ends only test connections and emits no event when the draft slug changes', async () => {
 		const { service, events, connections, refreshTokens } = setup();
 
 		await service.update(PROJECT_ID, SERVER_ID, { slug: 'new-slug' }, ACTOR);
 
 		expect(events.emit).not.toHaveBeenCalled();
+		expect(connections.deleteForServer).toHaveBeenCalledExactlyOnceWith(SERVER_ID, {}, 'preview');
+		expect(refreshTokens.deleteForResource).not.toHaveBeenCalledWith(
+			'https://n8n.test/mcp-servers/sales-tools',
+			expect.anything(),
+		);
+	});
+
+	it('ends the tokens of the old and the new Test URL in the save when the draft slug changes', async () => {
+		const { service, refreshTokens } = setup();
+
+		await service.update(PROJECT_ID, SERVER_ID, { slug: 'new-slug' }, ACTOR);
+
+		expect(refreshTokens.deleteForResource.mock.calls).toEqual([
+			['https://n8n.test/mcp-servers/sales-tools/preview', {}],
+			['https://n8n.test/mcp-servers/new-slug/preview', {}],
+		]);
+	});
+
+	it('keeps connections and tokens when the draft slug stays', async () => {
+		const { service, connections, refreshTokens } = setup();
+
+		await service.update(PROJECT_ID, SERVER_ID, { name: 'Renamed' }, ACTOR);
+
 		expect(connections.deleteForServer).not.toHaveBeenCalled();
 		expect(refreshTokens.deleteForResource).not.toHaveBeenCalled();
 	});

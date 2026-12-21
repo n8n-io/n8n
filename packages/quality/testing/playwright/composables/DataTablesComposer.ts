@@ -8,6 +8,8 @@ export class DataTableComposer {
 		await nameInput.fill(name);
 		await this.n8n.dataTable.getFromScratchOption().click();
 		await this.n8n.dataTable.getProceedFromSelectButton().click();
+		// The app opens the details page after the create request completes. A navigation before that cancels the request.
+		await this.n8n.dataTableDetails.getPageWrapper().waitFor({ state: 'visible' });
 	}
 
 	/**
