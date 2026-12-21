@@ -9,6 +9,8 @@ import {
 	instanceAiEvalSeedArtifactIdSchema,
 	instanceAiEvalSeedDataTableSchema,
 	instanceAiEvalSeedFolderSchema,
+	instanceAiEvalSeedKnowledgeCollectionSchema,
+	INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT,
 	resolveBuilderToolName,
 } from '@n8n/api-types';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
@@ -199,6 +201,13 @@ export const ConversationSeedSchema = z.object({
 				ctx.addIssue({ code: 'custom', message });
 			}
 		}),
+	/** Shared knowledge collections created in the thread's project and linked to the
+	 *  seeded agents named in each `agentIds`. Those ids are seed agent ids: the
+	 *  remap gives them the same fresh ids as the agents. */
+	knowledgeCollections: z
+		.array(instanceAiEvalSeedKnowledgeCollectionSchema)
+		.max(INSTANCE_AI_EVAL_SEED_KNOWLEDGE_COLLECTION_MAX_COUNT)
+		.prefault([]),
 	/** Team projects created before the live turn, so a project-scope case has a
 	 *  second project the user can SEE but must not be able to write to. Unlike
 	 *  every other artifact here these are instance-level, not thread-scoped, so
@@ -429,6 +438,7 @@ export function remapSeedArtifactIds(seed: ConversationSeed): ConversationSeed {
 		messages: seed.messages,
 		workflows: seed.workflows.map(({ parentFolderId: _placement, ...workflow }) => workflow),
 		agents: seed.agents,
+		knowledgeCollections: seed.knowledgeCollections,
 	});
 	// Longest id first, for the same reason the name pass below sorts: if one id were a
 	// prefix of another ("abcdefgh" / "abcdefgh12"), rewriting the short one first would

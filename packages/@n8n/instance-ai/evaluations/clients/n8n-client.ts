@@ -30,6 +30,7 @@ import {
 	type InstanceAiEvalSeedAgent,
 	type InstanceAiEvalSeedDataTable,
 	type InstanceAiEvalSeedFolder,
+	type InstanceAiEvalSeedKnowledgeCollection,
 	type InstanceAiEvalSeedWorkflow,
 	type InstanceAiResourceAttachment,
 	type AgentJsonConfig,
@@ -112,6 +113,7 @@ const RestoreThreadEnvelope = z.object({
 		agentIds: z.array(z.string()).prefault([]),
 		folderIds: z.array(z.string()).prefault([]),
 		knowledgeFileCount: z.number().prefault(0),
+		knowledgeCollectionIds: z.array(z.string()).prefault([]),
 	}),
 });
 
@@ -122,6 +124,21 @@ function assertKnowledgeFilesAttached(agents: InstanceAiEvalSeedAgent[], attache
 	if (requested === attached) return;
 	throw new Error(
 		`Restore was asked to attach ${String(requested)} knowledge file(s) but the response carried ${String(attached)} — the backend likely predates knowledge file seeding.`,
+	);
+}
+
+/** Same guard for collections: a backend that ignores the field would leave the
+ *  agent without the documents the case grades it on. */
+function assertKnowledgeCollectionsCreated(
+	collections: InstanceAiEvalSeedKnowledgeCollection[],
+	createdIds: string[],
+): void {
+	if (collections.length === createdIds.length) {
+		return;
+	}
+
+	throw new Error(
+		`Expected ${String(collections.length)} knowledge collections after the restore, but n8n created ${String(createdIds.length)}. The n8n instance probably runs a version without knowledge collection seeding. Run the eval against a build that includes it.`,
 	);
 }
 
@@ -1133,7 +1150,11 @@ export class N8nClient {
 		workflows: InstanceAiEvalSeedWorkflow[],
 		dataTables: InstanceAiEvalSeedDataTable[] = [],
 		agents: InstanceAiEvalSeedAgent[] = [],
-		options: { uniquifyNames?: boolean; folders?: InstanceAiEvalSeedFolder[] } = {},
+		options: {
+			uniquifyNames?: boolean;
+			folders?: InstanceAiEvalSeedFolder[];
+			knowledgeCollections?: InstanceAiEvalSeedKnowledgeCollection[];
+		} = {},
 	): Promise<{
 		restored: number;
 		workflowIds: string[];
@@ -1141,6 +1162,7 @@ export class N8nClient {
 		agentIds: string[];
 		folderIds: string[];
 		knowledgeFileCount: number;
+		knowledgeCollectionIds: string[];
 	}> {
 		const folders = options.folders ?? [];
 		const body: Record<string, unknown> = {
@@ -1151,12 +1173,23 @@ export class N8nClient {
 			agents,
 			folders,
 		};
-		if (options.uniquifyNames !== undefined) body.uniquifyNames = options.uniquifyNames;
+
+		const knowledgeCollections = options.knowledgeCollections ?? [];
+		// Only sent when used, so a seed without collections works on an older backend.
+		if (knowledgeCollections.length > 0) {
+			body.knowledgeCollections = knowledgeCollections;
+		}
+
+		if (options.uniquifyNames !== undefined) {
+			body.uniquifyNames = options.uniquifyNames;
+		}
+
 		const result = await this.fetch(`${this.threadEvalBase}/restore-thread`, {
 			method: 'POST',
 			body,
 			timeoutMs: RESTORE_THREAD_TIMEOUT_MS,
 		});
+
 		const restored = RestoreThreadEnvelope.parse(result).data;
 		// `agentIds` defaults to [] for backends that predate agent seeding, which
 		// would read as "restored fine, zero agents" on a backend that just ignored
@@ -1166,6 +1199,7 @@ export class N8nClient {
 				`Restore was asked to seed ${String(agents.length)} agent(s) but the response carried ${String(restored.agentIds.length)} — the backend likely predates agent seeding.`,
 			);
 		}
+
 		// Same guard for folders: a backend that ignores the field would leave the
 		// case grading the agent against a folder that does not exist.
 		if (folders.length > 0 && restored.folderIds.length !== folders.length) {
@@ -1173,7 +1207,10 @@ export class N8nClient {
 				`Restore was asked to seed ${String(folders.length)} folder(s) but the response carried ${String(restored.folderIds.length)} — the backend likely predates folder seeding.`,
 			);
 		}
+
 		assertKnowledgeFilesAttached(agents, restored.knowledgeFileCount);
+		assertKnowledgeCollectionsCreated(knowledgeCollections, restored.knowledgeCollectionIds);
+
 		return restored;
 	}
 
@@ -1606,6 +1643,38 @@ export class N8nClient {
 		await this.fetch(`/rest/projects/${projectId}/agents/v2/${agentId}`, {
 			method: 'DELETE',
 		});
+	}
+
+	// -- Knowledge collections ----------------------------------------------
+
+	/** Delete a collection with its files and agent links.
+	 *  DELETE /rest/projects/:projectId/knowledge/collections/:collectionId */
+	async deleteKnowledgeCollection(projectId: string, collectionId: string): Promise<void> {
+		await this.fetch(`/rest/projects/${projectId}/knowledge/collections/${collectionId}`, {
+			method: 'DELETE',
+		});
+	}
+
+	/** Turn the collections admin switch on or off while the instance runs. Off:
+	 *  agents lose the collection tools at once, and nothing is deleted. Fails when
+	 *  the environment manages the switch.
+	 *  PUT /rest/knowledge/collections/settings */
+	async setKnowledgeCollectionsEnabled(enabled: boolean): Promise<void> {
+		await this.fetch('/rest/knowledge/collections/settings', {
+			method: 'PUT',
+			body: { enabled },
+		});
+	}
+
+	/** Read the collections admin switch.
+	 *  GET /rest/module-settings (knowledge.collectionsSwitchEnabled) */
+	async getKnowledgeCollectionsEnabled(): Promise<boolean> {
+		const result = await this.fetch('/rest/module-settings');
+		return z
+			.object({
+				data: z.object({ knowledge: z.object({ collectionsSwitchEnabled: z.boolean() }) }),
+			})
+			.parse(result).data.knowledge.collectionsSwitchEnabled;
 	}
 
 	// -- Runtime switch ------------------------------------------------------

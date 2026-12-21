@@ -184,6 +184,23 @@ export async function cleanupBuild(
 		clean = clean && agentsClean;
 	}
 
+	if (build.createdKnowledgeCollectionIds?.length) {
+		const collectionsClean = await deleteEachInProject(
+			build.createdKnowledgeCollectionIds,
+			async (projectId, id) => {
+				await client.deleteKnowledgeCollection(projectId, id);
+			},
+		);
+		clean = clean && collectionsClean;
+		logger.verbose(
+			reportCleanup(
+				'knowledge collection(s)',
+				build.createdKnowledgeCollectionIds.length,
+				collectionsClean,
+			),
+		);
+	}
+
 	if (build.createdDataTableIds.length > 0) {
 		const tablesClean = await deleteEachInProject(
 			build.createdDataTableIds,
