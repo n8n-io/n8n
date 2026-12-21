@@ -1,0 +1,302 @@
+.github/WORKFLOWS.md
+  h_8a472ace01776f 568-573,628-654,692-693,749-751,905,1032,1068-1069,1074,1108-1111,1341,1354,1363,1413,1415-1417,1419-1421,1423-1426,1428-1429,1432-1436,1439-1445
+.github/ci-filters/pull-requests.yml
+  h_8a472ace01776f 295
+.github/scripts/attest-image-sbom.mjs
+  h_8a472ace01776f 29-39
+.github/scripts/attest-image-sbom.test.mjs
+  h_8a472ace01776f 15-30
+.github/scripts/docker/docker-config.mjs
+  h_8a472ace01776f 5-14,16-41,45-48,51-78
+.github/scripts/docker/docker-release.test.mjs
+  h_8a472ace01776f 1-118
+.github/scripts/docker/docker-tags.mjs
+  h_8a472ace01776f 3-33,35,37-38,40-46,48-72,74-76,78,81,83,85-86
+.github/scripts/docker/merge-manifests.integration.mjs
+  h_8a472ace01776f 1-73
+.github/scripts/docker/merge-manifests.mjs
+  h_8a472ace01776f 1-137
+.github/scripts/docker/merge-manifests.test.mjs
+  h_8a472ace01776f 1-70
+.github/scripts/package.json
+  h_8a472ace01776f 10-11
+.github/scripts/visual/compare-visual.mjs
+  h_8a472ace01776f 5-7,15-16,34,139,141,143,145-150,319-378,392,394-395,421
+.github/scripts/visual/compare-visual.test.mjs
+  h_8a472ace01776f 10,14,32,210-273,288-299
+.github/scripts/visual/find-visual-baseline.mjs
+  h_8a472ace01776f 1-97
+.github/scripts/visual/find-visual-baseline.test.mjs
+  h_8a472ace01776f 1-149
+.github/scripts/visual/render-visual-baseline.mjs
+  h_8a472ace01776f 1-37
+.github/scripts/visual/render-visual-baseline.test.mjs
+  h_8a472ace01776f 1-88
+.github/scripts/visual/visual-inputs-hash.mjs
+  h_8a472ace01776f 1-46
+.github/scripts/visual/visual-inputs-hash.test.mjs
+  h_8a472ace01776f 1-96
+.github/test-metrics/playwright.json
+  h_8a472ace01776f 2,7,9,11-14,17,19,22,27,29,31-34,36-39,41-44,47,49,52,54,56-57,59,62,64,66-67,69,71-74,76-79,82,86-89,92,94,96-99,102,104,106-107,109,111-114,116-117,119-124,127,129,131-134,137,139,141-142,144,146-149,151-154,156-158,161-164,166-179,182,184,186-189,191-194,196-198,201-202,204-209,212,214,217,219,222,226-229,231-234,236-237,239-244,247,251-252,254-258,261-264,267,269,271-287,289,291-292,294,297,301-304,306-309,312,314,316-324,327,329-339,342,344,346-347,349,351-354,356-357,359,361-363,366-373,376-377,379,381-382,384,387,389,391-392,396-397,399,401-407,411-412,414,417,419,421-423,426-428,431-442,444,446-449,451-452,454,456-459,461-468,471-472,477,481-490,492,494,496-497,499-503,506-507,509,511-514,516-518,521-523,527,531-535,537,541-560,562,566-567,571-574,576-578,581-584,586-588,591-592,594,596-597,601-610,612,616-618,621-625,627,629,631-633,637,641-643,646-647,649,651-652,654,656-657,659,661-663,666-667,669-673,677,681-682,686-688,691-694,696-698,701-702,704,707,711-714,716-717,719-723,727,731-732,734,736-737,739,741-742,744,747,751-753,756-757,761-763,766-767,772,776-779,781-783,786-789,791-793,796-797,801-802,804,806-807,811-813,816-817,822,824,826-829,831-833,836-837,839,841-844,846-849,852,857,861-862,866-867,871-873,876-877,881-887,891-898,901-903,906-907,911-917,921-932,936-937,939-943,946-947,949,951-968,971-972,976-977,981-983,986-994,997,999,1001-1004,1006-1007,1009,1011-1012,1016-1018,1021-1025,1027,1031-1034,1037,1042,1047,1052,1057,1062-1072,1077,1081-1085,1087,1091-1093,1096-1102,1107,1111-1112,1114,1117,1121-1130,1132,1136-1137,1141-1142,1144,1146-1149,1151-1152,1156-1157,1161-1163,1166-1167,1169-1174,1177,1181-1182,1187,1191-1194,1196-1197,1199,1201-1202,1206-1207,1211-1212,1216-1217,1221-1222,1224,1226-1227,1231-1232,1236-1237,1241-1242,1246-1247,1251-1254,1257,1262,1267,1269,1271-1273,1276-1277,1282,1286-1288,1291-1292,1296-1297,1301-1302,1304,1306-1308,1311-1312,1316-1318,1322,1327,1332,1334-1338,1341-1342,1346-1350,1352,1354-1359,1362,1366-1368,1371-1373,1377,1381-1383,1387,1391-1395,1397,1401-1403,1407,1411-1413,1416-1417,1422,1424,1426-1428,1432,1437,1440-1444
+.github/workflows/docker-build-push.yml
+  h_8a472ace01776f 2,12-20,27,37,41-43,121,126-127,131-156,167-170,181-183,192,194,213,217-224,226-230,233-235,250,260,262-263,274-275,277-278,282-283,285-290,292-293,295-302,315-316,336-341,350-351,353,355,357-358,381-401,403-406,408-411,414,420-421,423-424,427-429,432-434,437,443,445-448,450-471,475-481,489-491,493-495,497,499,505-506,508-521,523-524,527-529,531,533-535,537-542,547-548,560
+.github/workflows/docker-evidence.yml
+  h_8a472ace01776f 1-71
+.github/workflows/release-publish.yml
+  h_8a472ace01776f 164-168,231
+.github/workflows/sbom-generation-callable.yml
+  h_8a472ace01776f 72
+.github/workflows/security-trivy-scan-callable.yml
+  h_8a472ace01776f 13-16,62
+.github/workflows/test-visual-baseline.yml
+  h_8a472ace01776f 1-79
+.github/workflows/test-visual-reusable.yml
+  h_8a472ace01776f 23-24,31,45-67,85-86
+packages/@n8n/ai-gym-ts/PROVIDERS.md
+  h_8a472ace01776f 33-41
+packages/@n8n/ai-gym-ts/src/__tests__/gym.test.ts
+  h_8a472ace01776f 154,165
+packages/@n8n/ai-gym-ts/src/conformance/providers.ts
+  h_8a472ace01776f 3-4,25-29
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/__tests__/conformance.test.ts
+  h_8a472ace01776f 1-3
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/__tests__/golden.json
+  h_8a472ace01776f 1-2242
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/__tests__/google-calendar.test.ts
+  h_8a472ace01776f 1-508
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/__tests__/model.test.ts
+  h_8a472ace01776f 1-64
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/conformance-allowed.ts
+  h_8a472ace01776f 1-21
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/conformance.ts
+  h_8a472ace01776f 1-202
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/events.ts
+  h_8a472ace01776f 1-400
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/index.ts
+  h_8a472ace01776f 1-32
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/model.ts
+  h_8a472ace01776f 1-153
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/replies.ts
+  h_8a472ace01776f 1-48
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/service.ts
+  h_8a472ace01776f 1-148
+packages/@n8n/ai-gym-ts/src/providers/google-calendar/world.ts
+  h_8a472ace01776f 1-18
+packages/@n8n/ai-gym-ts/src/providers/registry.ts
+  h_8a472ace01776f 3,13-14,17
+packages/@n8n/backend-services/src/index.ts
+  h_8a472ace01776f 188,236-242
+packages/@n8n/backend-services/src/pagination/__tests__/offset-pagination.test.ts
+  h_8a472ace01776f 3
+packages/@n8n/backend-services/src/pagination/offset-pagination.ts
+  h_8a472ace01776f 3-15,17
+packages/@n8n/expression-runtime/src/extensions/object-extensions.ts
+  h_8a472ace01776f 232,313
+packages/@n8n/expression-runtime/src/extensions/string-extensions.ts
+  h_8a472ace01776f 519
+packages/@n8n/instance-ai/src/tools/orchestration/__tests__/verify-built-workflow.tool.test.ts
+  h_8a472ace01776f 506,668
+packages/@n8n/telemetry/src/events/instance-ai.ts
+  h_8a472ace01776f 88-96,445-494
+packages/cli/src/modules/agents/simulation/__tests__/gym-simulation-backend.test.ts
+  h_8a472ace01776f 14-18,966-969,1081-1099,1114-1174
+packages/cli/src/modules/agents/simulation/__tests__/ts-ai-gym-providers.test.ts
+  h_8a472ace01776f 62-63,83-92,94,105-107
+packages/cli/src/modules/agents/simulation/gym/gym-simulation-backend.ts
+  h_8a472ace01776f 47-53,623-628,630-632,634-673,823-827
+packages/cli/src/modules/instance-ai/eval/__tests__/llm-mock-simulation-backend.test.ts
+  h_8a472ace01776f 2,14-17,125,349-479
+packages/cli/src/modules/instance-ai/eval/llm-mock-simulation-backend.ts
+  h_8a472ace01776f 147,272-273
+packages/cli/src/modules/instance-ai/eval/mock-handler.ts
+  h_8a472ace01776f 400,406,423,560-564
+packages/cli/src/public-api/v1/controllers/agents.public.controller.ts
+  h_8a472ace01776f 56
+packages/cli/src/public-api/v1/controllers/ai-preferences.public.controller.ts
+  h_8a472ace01776f 11-15
+packages/cli/src/public-api/v1/controllers/credential-type-policies.public.controller.ts
+  h_8a472ace01776f 49
+packages/cli/src/public-api/v1/controllers/credentials.public.controller.ts
+  h_8a472ace01776f 17-23
+packages/cli/src/public-api/v1/controllers/data-tables.public.controller.ts
+  h_8a472ace01776f 65
+packages/cli/src/public-api/v1/controllers/evaluations.public.controller.ts
+  h_8a472ace01776f 36
+packages/cli/src/public-api/v1/controllers/execution-limit-policies.public.controller.ts
+  h_8a472ace01776f 43
+packages/cli/src/public-api/v1/controllers/execution-limits.public.controller.ts
+  h_8a472ace01776f 46
+packages/cli/src/public-api/v1/controllers/executions.public.controller.ts
+  h_8a472ace01776f 23-24
+packages/cli/src/public-api/v1/controllers/ldap.public.controller.ts
+  h_8a472ace01776f 31
+packages/cli/src/public-api/v1/controllers/node-type-policies.public.controller.ts
+  h_8a472ace01776f 52
+packages/cli/src/public-api/v1/controllers/projects.public.controller.ts
+  h_8a472ace01776f 43
+packages/cli/src/public-api/v1/controllers/promotions.public.controller.ts
+  h_8a472ace01776f 84
+packages/cli/src/public-api/v1/controllers/role-mapping-rules.public.controller.ts
+  h_8a472ace01776f 33
+packages/cli/src/public-api/v1/controllers/skills.public.controller.ts
+  h_8a472ace01776f 34
+packages/cli/src/public-api/v1/controllers/tags.public.controller.ts
+  h_8a472ace01776f 30
+packages/cli/src/public-api/v1/controllers/users.public.controller.ts
+  h_8a472ace01776f 14
+packages/cli/src/public-api/v1/controllers/variables.public.controller.ts
+  h_8a472ace01776f 33
+packages/cli/src/public-api/v1/controllers/workflows.public.controller.ts
+  h_8a472ace01776f 41-46
+packages/cli/src/public-api/v1/shared/__tests__/dependency.mapper.test.ts
+  h_8a472ace01776f 3
+packages/cli/src/public-api/v1/shared/dependency.mapper.ts
+  h_8a472ace01776f 4
+packages/cli/test/integration/execution-limits.controller.test.ts
+  h_8a472ace01776f 2,8,12,16,18,295-414
+packages/frontend/@n8n/design-system/README.md
+  h_8a472ace01776f 235-246
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_8a472ace01776f 1795-1875
+packages/frontend/@n8n/stores/src/constants.ts
+  h_8a472ace01776f 81
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.test.ts
+  h_8a472ace01776f 806-832
+packages/frontend/editor-ui/src/app/components/MainHeader/WorkflowHeaderDraftPublishActions.vue
+  h_8a472ace01776f 89-90,956-962,964-976,979-980
+packages/frontend/editor-ui/src/app/components/WorkflowCanvasHost.vue
+  h_8a472ace01776f 20-25,32,74,77-79
+packages/frontend/editor-ui/src/app/components/WorkflowCanvasHostBody.test.ts
+  h_8a472ace01776f 42-54,70-73,141-180
+packages/frontend/editor-ui/src/app/components/WorkflowCanvasHostBody.vue
+  h_8a472ace01776f 2-13,43-48,102-111,151,190-193,197
+packages/frontend/editor-ui/src/app/components/app/AppBanners.test.ts
+  h_8a472ace01776f 1-69
+packages/frontend/editor-ui/src/app/components/app/AppBanners.vue
+  h_8a472ace01776f 3-4,7-9,12,15-27,32
+packages/frontend/editor-ui/src/app/constants/experiments.ts
+  h_8a472ace01776f 337-338,346
+packages/frontend/editor-ui/src/app/router.test.ts
+  h_8a472ace01776f 5,14,20,37-42,47-53,508-605
+packages/frontend/editor-ui/src/app/router.ts
+  h_8a472ace01776f 35-42,194-199,201-214,1093-1114,1274-1280
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowCanvas.vue
+  h_8a472ace01776f 1-51
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowCanvasHeader.vue
+  h_8a472ace01776f 1-64
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowChannelCard.test.ts
+  h_8a472ace01776f 1-115
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowChannelCard.vue
+  h_8a472ace01776f 1-180
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowConnectCard.test.ts
+  h_8a472ace01776f 1-69
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowConnectCard.vue
+  h_8a472ace01776f 1-161
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowFormatPreview.vue
+  h_8a472ace01776f 1-105
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowIntro.vue
+  h_8a472ace01776f 1-36
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowLogos.vue
+  h_8a472ace01776f 1-130
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowMessage.vue
+  h_8a472ace01776f 1-47
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowPublished.test.ts
+  h_8a472ace01776f 1-46
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowPublished.vue
+  h_8a472ace01776f 1-220
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowQuestions.test.ts
+  h_8a472ace01776f 1-312
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowQuestions.vue
+  h_8a472ace01776f 1-432
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowSlackKindCard.test.ts
+  h_8a472ace01776f 1-33
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowSlackKindCard.vue
+  h_8a472ace01776f 1-76
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowTopBar.test.ts
+  h_8a472ace01776f 1-26
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowTopBar.vue
+  h_8a472ace01776f 1-42
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowView.test.ts
+  h_8a472ace01776f 1-703
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowView.vue
+  h_8a472ace01776f 1-1344
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/components/FirstWorkflowWelcome.vue
+  h_8a472ace01776f 1-25
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/composables/useFirstWorkflowTest.test.ts
+  h_8a472ace01776f 1-177
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/composables/useFirstWorkflowTest.ts
+  h_8a472ace01776f 1-91
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/composables/useNumberKeyChoice.test.ts
+  h_8a472ace01776f 1-104
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/composables/useNumberKeyChoice.ts
+  h_8a472ace01776f 1-48
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/composables/useSkipPublishModal.test.ts
+  h_8a472ace01776f 1-166
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/composables/useSkipPublishModal.ts
+  h_8a472ace01776f 1-87
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/constants.ts
+  h_8a472ace01776f 1-25
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/questions.ts
+  h_8a472ace01776f 1-80
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/stores/forceFirstWorkflow.store.test.ts
+  h_8a472ace01776f 1-376
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/stores/forceFirstWorkflow.store.ts
+  h_8a472ace01776f 1-234
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/workflows/dailyInboxDigest.test.ts
+  h_8a472ace01776f 1-497
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/workflows/dailyInboxDigest.ts
+  h_8a472ace01776f 1-461
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/workflows/draftWorkflow.test.ts
+  h_8a472ace01776f 1-154
+packages/frontend/editor-ui/src/experiments/forceFirstWorkflow/workflows/draftWorkflow.ts
+  h_8a472ace01776f 1-102
+packages/frontend/editor-ui/src/experiments/trialIntroModal/stores/trialIntroModal.store.test.ts
+  h_8a472ace01776f 110,210-220
+packages/frontend/editor-ui/src/experiments/trialIntroModal/stores/trialIntroModal.store.ts
+  h_8a472ace01776f 7-9,47-49,66-76
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentBuilderView.test.ts
+  h_8a472ace01776f 8658,8672-8733,8765
+packages/frontend/editor-ui/src/features/agents/__tests__/AgentChatPanel.test.ts
+  h_8a472ace01776f 358,360,639-737
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  h_8a472ace01776f 353-363,1247-1248,2565-2569
+packages/frontend/editor-ui/src/features/agents/views/AgentBuilderView.vue
+  h_8a472ace01776f 3931-3935,3943,4117-4121,4129
+packages/frontend/editor-ui/src/features/ai/instanceAi/module.descriptor.ts
+  h_8a472ace01776f 34-37,215-220,224-241
+packages/frontend/editor-ui/src/features/workflows/canvas/canvas.types.ts
+  h_8a472ace01776f 308-310,312,314
+packages/frontend/editor-ui/src/features/workflows/canvas/components/Canvas.vue
+  h_8a472ace01776f 34,1736,1741-1743,2113,2129,2131,2135,2188-2189
+packages/modules/execution-limits/backend/src/__tests__/execution-limit-policy-input.test.ts
+  h_8a472ace01776f 1-13
+packages/modules/execution-limits/backend/src/__tests__/execution-limits.controller.test.ts
+  h_8a472ace01776f 6,9,22,25,29,32,54,57,71-76,177-220
+packages/modules/execution-limits/backend/src/execution-limit-policy-input.ts
+  h_8a472ace01776f 5,11,19-27
+packages/modules/execution-limits/backend/src/execution-limits.controller.ts
+  h_8a472ace01776f 3,5,9,20,30,32-33,35,39-42,60-104,146,149-152
+packages/quality/testing/playwright/scripts/distribute-tests.mjs
+  h_8a472ace01776f 48
+packages/workflow/src/extensions/object-extensions.ts
+  h_8a472ace01776f 223,304
+packages/workflow/src/extensions/string-extensions.ts
+  h_8a472ace01776f 552
+packages/workflow/src/native-methods/array.methods.ts
+  h_8a472ace01776f 307,312,549
+packages/workflow/test/ExpressionExtensions/object-extensions.test.ts
+  h_8a472ace01776f 233-245
+packages/workflow/test/ExpressionExtensions/string-extensions.test.ts
+  h_8a472ace01776f 6,552-561
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ffe5064c601423cb350b55b6ef665a8fc4ef45a2",
+  "prompts": {},
+  "humans": {
+    "h_8a472ace01776f": {
+      "author": "Thiago Pacheco <hi@sudoish.com>"
+    }
+  }
+}
