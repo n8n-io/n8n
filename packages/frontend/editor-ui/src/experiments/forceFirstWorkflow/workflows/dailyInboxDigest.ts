@@ -202,7 +202,8 @@ function buildReadNode(provider: DigestProvider, name: string): WorkflowNode {
 			operation: 'getAll',
 			returnAll: false,
 			limit: 10,
-			filters: { readStatus: 'unread' },
+			// Only the inbox, so archived mail, such as newsletters that a filter moved, stays out.
+			filters: { readStatus: 'unread', labelIds: ['INBOX'] },
 		},
 		alwaysOutputData: true,
 	};

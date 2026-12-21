@@ -174,11 +174,14 @@ function onRepeatKeydown(event: KeyboardEvent) {
 	);
 }
 
-useNumberKeyChoice(card, (position) => {
-	if (!props.active || !showsOptions.value) return;
-	const choice = choices.value[position];
-	if (choice) commit(choice.answer);
-});
+useNumberKeyChoice(
+	card,
+	(position) => {
+		const choice = choices.value[position];
+		if (choice) commit(choice.answer);
+	},
+	() => props.active && showsOptions.value,
+);
 
 // The heading takes the focus, so a screen reader announces the new question.
 onMounted(() => {

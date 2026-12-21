@@ -7,9 +7,12 @@ import { onBeforeUnmount, onMounted, type Ref } from 'vue';
 export function useNumberKeyChoice(
 	group: Ref<HTMLElement | undefined>,
 	choose: (index: number) => void,
+	/** A group that is not active leaves the key alone, so the active group can take it. */
+	isActive: () => boolean = () => true,
 ) {
 	function onKeydown(event: KeyboardEvent) {
 		if (
+			!isActive() ||
 			event.defaultPrevented ||
 			event.repeat ||
 			event.isComposing ||

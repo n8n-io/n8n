@@ -62,6 +62,8 @@ const i18n = useI18n();
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/mixins';
+
 @keyframes pop {
 	0% {
 		opacity: 0;
@@ -110,6 +112,8 @@ const i18n = useI18n();
 	justify-content: center;
 	min-height: 0;
 	overflow: hidden auto;
+	@include mixins.scroll-bar;
+	@include mixins.scroll-mask(y);
 }
 
 .main {

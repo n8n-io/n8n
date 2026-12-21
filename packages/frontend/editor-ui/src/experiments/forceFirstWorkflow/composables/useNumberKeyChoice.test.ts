@@ -20,6 +20,14 @@ const Host = defineComponent({
 	},
 });
 
+const InactiveHost = defineComponent({
+	setup() {
+		const group = ref<HTMLElement>();
+		useNumberKeyChoice(group, choose, () => false);
+		return () => h('div', { ref: group }, [h('button')]);
+	},
+});
+
 describe('useNumberKeyChoice', () => {
 	beforeEach(() => {
 		choose.mockClear();
@@ -39,6 +47,16 @@ describe('useNumberKeyChoice', () => {
 		await fireEvent.keyDown(document.body, { key: '2' });
 
 		expect(choose).toHaveBeenCalledWith(1);
+	});
+
+	it('leaves the key alone for a group that is not active, so the active one can take it', async () => {
+		render(InactiveHost);
+
+		const event = new KeyboardEvent('keydown', { key: '1', bubbles: true, cancelable: true });
+		document.body.dispatchEvent(event);
+
+		expect(event.defaultPrevented).toBe(false);
+		expect(choose).not.toHaveBeenCalled();
 	});
 
 	it('picks when the focus is on an option', async () => {

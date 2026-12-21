@@ -153,6 +153,14 @@ describe('buildDailyInboxDigestWorkflow', () => {
 		expect(nodeTypes(build({ provider }))).toEqual(types);
 	});
 
+	it('reads only the unread emails of the Gmail inbox', () => {
+		const [, read] = build({ provider: 'gmail' }).nodes ?? [];
+
+		expect(read?.parameters).toMatchObject({
+			filters: { readStatus: 'unread', labelIds: ['INBOX'] },
+		});
+	});
+
 	it('sends an email digest to the recipient', () => {
 		const send = build().nodes?.at(-1);
 
