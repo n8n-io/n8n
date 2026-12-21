@@ -142,7 +142,11 @@ async function mountTab(path: string, { embedded = false } = {}) {
 	router = createRouter({
 		history: createMemoryHistory(),
 		routes: [
-			{ path: '/projects/:projectId/agents/:agentId', name: AGENT_BUILDER_VIEW, component: Builder },
+			{
+				path: '/projects/:projectId/agents/:agentId',
+				name: AGENT_BUILDER_VIEW,
+				component: Builder,
+			},
 		],
 	});
 	await router.push(path);

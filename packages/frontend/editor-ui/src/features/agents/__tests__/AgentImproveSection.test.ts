@@ -170,9 +170,9 @@ describe('AgentImproveSection', () => {
 		const suggestion = wrapper.get(testId('agent-improve-suggestion'));
 		expect(suggestion.text()).toContain(FIXTURE_SUGGESTION?.name);
 		// The suggestion is selected first, so its second line is open.
-		expect(
-			suggestion.get(testId('agent-improve-model-detail')).attributes('data-open'),
-		).toBe('true');
+		expect(suggestion.get(testId('agent-improve-model-detail')).attributes('data-open')).toBe(
+			'true',
+		);
 		expect(wrapper.find(testId('agent-improve-note')).exists()).toBe(false);
 		expect(wrapper.find(testId('agent-improve-tried')).exists()).toBe(false);
 	});

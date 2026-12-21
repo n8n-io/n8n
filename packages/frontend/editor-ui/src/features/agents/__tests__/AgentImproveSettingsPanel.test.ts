@@ -26,7 +26,9 @@ describe('AgentImproveSettingsPanel', () => {
 		expect(getByTestId('agent-improve-settings')).toBeInTheDocument();
 		expect(getByText('When Improve finds a change')).toBeInTheDocument();
 		expect(getByText('Who hears about it')).toBeInTheDocument();
-		expect(getByText('Suggest a better model, or apply it within project rules')).toBeInTheDocument();
+		expect(
+			getByText('Suggest a better model, or apply it within project rules'),
+		).toBeInTheDocument();
 		expect(getByTestId('agent-improve-mode')).toBeInTheDocument();
 		expect(getByTestId('agent-improve-try')).toBeInTheDocument();
 		expect(getByTestId('agent-improve-when')).toBeInTheDocument();
@@ -54,14 +56,21 @@ describe('AgentImproveSettingsPanel', () => {
 		expect(
 			getByText("Changes always show in the agent's Inbox. You can also get them by email."),
 		).toBeInTheDocument();
-		expect(getByTestId('agent-improve-emails').querySelectorAll('[data-reka-collection-item]')).toHaveLength(0);
+		expect(
+			getByTestId('agent-improve-emails').querySelectorAll('[data-reka-collection-item]'),
+		).toHaveLength(0);
 	});
 
 	it('keeps the valid addresses once each and stores them in this browser', async () => {
 		const { getByRole } = renderComponent({ pinia: pinia() });
 		const input = getByRole('textbox', { name: 'Who hears about it' });
 
-		for (const value of ['sam@example.com', 'not an address', 'sam@example.com', 'jo@example.org']) {
+		for (const value of [
+			'sam@example.com',
+			'not an address',
+			'sam@example.com',
+			'jo@example.org',
+		]) {
 			await userEvent.type(input, `${value}{Enter}`);
 		}
 
@@ -78,9 +87,14 @@ describe('AgentImproveSettingsPanel', () => {
 		);
 		const { getByRole, getByTestId } = renderComponent({ pinia: pinia() });
 		// The addresses of another agent do not show here.
-		expect(getByTestId('agent-improve-emails').querySelectorAll('[data-reka-collection-item]')).toHaveLength(0);
+		expect(
+			getByTestId('agent-improve-emails').querySelectorAll('[data-reka-collection-item]'),
+		).toHaveLength(0);
 
-		await userEvent.type(getByRole('textbox', { name: 'Who hears about it' }), 'sam@example.com{Enter}');
+		await userEvent.type(
+			getByRole('textbox', { name: 'Who hears about it' }),
+			'sam@example.com{Enter}',
+		);
 
 		expect(storedEmails('N8N_AGENT_IMPROVE_SETTINGS:u-1:p-1:a-1')).toEqual(['sam@example.com']);
 		expect(storedEmails('N8N_AGENT_IMPROVE_SETTINGS:u-1:p-1:a-2')).toEqual(['other@example.com']);

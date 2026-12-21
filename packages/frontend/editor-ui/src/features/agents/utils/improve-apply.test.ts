@@ -15,10 +15,12 @@ const noReasoning = () => undefined;
 
 describe('modelChangeFor', () => {
 	it('sets the model and the credential of a comparison key', () => {
-		expect(modelChangeFor('anthropic/claude-sonnet-4-6@cred-2', config, noReasoning)).toMatchObject({
-			model: 'anthropic/claude-sonnet-4-6',
-			credential: 'cred-2',
-		});
+		expect(modelChangeFor('anthropic/claude-sonnet-4-6@cred-2', config, noReasoning)).toMatchObject(
+			{
+				model: 'anthropic/claude-sonnet-4-6',
+				credential: 'cred-2',
+			},
+		);
 	});
 
 	it('keeps the credential of the agent for a model of the same provider without one', () => {

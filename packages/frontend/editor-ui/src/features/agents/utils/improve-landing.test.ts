@@ -86,9 +86,12 @@ describe('metricWinners', () => {
 	});
 
 	it('names nobody on a tie, or with one row', () => {
-		expect(metricWinners([{ id: 'now', numbers: now }, { id: 'twin', numbers: { ...now } }])).toEqual(
-			{},
-		);
+		expect(
+			metricWinners([
+				{ id: 'now', numbers: now },
+				{ id: 'twin', numbers: { ...now } },
+			]),
+		).toEqual({});
 		expect(metricWinners([{ id: 'now', numbers: now }])).toEqual({});
 	});
 

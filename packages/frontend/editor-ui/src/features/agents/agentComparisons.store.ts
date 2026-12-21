@@ -117,5 +117,16 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 		);
 	}
 
-	return { summaries, reports, summariesFor, reportFor, list, load, estimate, start, cancel, remove };
+	return {
+		summaries,
+		reports,
+		summariesFor,
+		reportFor,
+		list,
+		load,
+		estimate,
+		start,
+		cancel,
+		remove,
+	};
 });
