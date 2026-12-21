@@ -2,7 +2,7 @@
 import { mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AGENT_MODEL_COMPARISON_REPORT_VIEW } from '@/features/agents/constants';
+import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import AgentModelComparisonModal from '@/features/agents/components/AgentModelComparisonModal.vue';
 
 const state = vi.hoisted(() => ({
@@ -93,9 +93,15 @@ const goldCase = (id: string) => ({
 	firstUserMessage: `Message ${id}`,
 });
 
-function mountModal(agentId = 'a-1') {
+function mountModal(
+	options: { agentId?: string; onStarted?: (comparisonId: string) => void } = {},
+) {
+	const { agentId = 'a-1', onStarted } = options;
 	return mount(AgentModelComparisonModal, {
-		props: { modalName: 'comparison-modal', data: { projectId: 'p-1', agentId } },
+		props: {
+			modalName: 'comparison-modal',
+			data: { projectId: 'p-1', agentId, ...(onStarted ? { onStarted } : {}) },
+		},
 		global: {
 			stubs: { N8nInput: InputStub },
 		},
@@ -164,7 +170,7 @@ describe('AgentModelComparisonModal', () => {
 	});
 
 	it('shows no stale case after a switch to an agent whose load fails, and Retry loads its cases', async () => {
-		const wrapper = mountModal('a-1');
+		const wrapper = mountModal({ agentId: 'a-1' });
 		await settle();
 		expect(checkboxes(wrapper)).toHaveLength(3);
 
@@ -203,7 +209,7 @@ describe('AgentModelComparisonModal', () => {
 					}),
 			)
 			.mockRejectedValueOnce(new Error('Network error'));
-		const wrapper = mountModal('a-1');
+		const wrapper = mountModal({ agentId: 'a-1' });
 		await settle();
 		await wrapper.setProps({ data: { projectId: 'p-1', agentId: 'a-2' } });
 		await settle();
@@ -389,9 +395,24 @@ describe('AgentModelComparisonModal', () => {
 		await settle();
 
 		expect(state.routerPush).toHaveBeenCalledWith({
-			name: AGENT_MODEL_COMPARISON_REPORT_VIEW,
-			params: { projectId: 'p-1', agentId: 'a-1', comparisonId: 'cmp-1' },
+			name: AGENT_BUILDER_VIEW,
+			params: { projectId: 'p-1', agentId: 'a-1' },
+			query: { section: 'improve', comparison: 'cmp-1' },
 		});
+		expect(state.closeModal).toHaveBeenCalledWith('comparison-modal');
+	});
+
+	it('hands the new comparison to the embedded builder instead of changing the URL', async () => {
+		const onStarted = vi.fn();
+		const wrapper = mountModal({ onStarted });
+		await settle();
+		await pickModel(wrapper);
+
+		await compare(wrapper).trigger('click');
+		await settle();
+
+		expect(onStarted).toHaveBeenCalledWith('cmp-1');
+		expect(state.routerPush).not.toHaveBeenCalled();
 		expect(state.closeModal).toHaveBeenCalledWith('comparison-modal');
 	});
 

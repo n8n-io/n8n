@@ -17,6 +17,8 @@ import {
 	AGENT_MODEL_COMPARISON_LIST_VIEW,
 	AGENT_MODEL_COMPARISON_REPORT_VIEW,
 	PROJECT_AGENTS,
+	IMPROVE_SECTION_KEY,
+	COMPARISON_QUERY_PARAM,
 } from '@/features/agents/constants';
 import { isAgentsModelComparisonFlagEnabledOnceEvaluated } from '@/features/agents/composables/useAgentsModelComparisonFlag';
 import { isAgentsN8nChatFlagEnabledOnceEvaluated } from '@/features/agents/composables/useAgentsN8nChatFlag';
@@ -35,13 +37,24 @@ const AgentSessionTimelineView = async (): Promise<unknown> =>
 	await import('@/features/agents/views/AgentSessionTimelineView.vue');
 const AgentModelComparisonListView = async (): Promise<unknown> =>
 	await import('@/features/agents/views/AgentModelComparisonListView.vue');
-const AgentModelComparisonReportView = async (): Promise<unknown> =>
-	await import('@/features/agents/views/AgentModelComparisonReportView.vue');
 // A flag-off user who opens a comparison link lands on the agent instead.
 const modelComparisonRouteGuard = async (to: { params: Record<string, string | string[]> }) =>
 	(await isAgentsModelComparisonFlagEnabledOnceEvaluated())
 		? true
 		: { name: AGENT_BUILDER_VIEW, params: to.params };
+// The report of a model comparison opens in the Improve tab of the agent. While the flag is off,
+// the tab is not there and the builder opens its default tab.
+const toImproveTab = (to: { params: Record<string, string | string[]> }) => {
+	const comparisonId = to.params.comparisonId;
+	return {
+		name: AGENT_BUILDER_VIEW,
+		params: { projectId: to.params.projectId, agentId: to.params.agentId },
+		query: {
+			section: IMPROVE_SECTION_KEY,
+			...(typeof comparisonId === 'string' ? { [COMPARISON_QUERY_PARAM]: comparisonId } : {}),
+		},
+	};
+};
 
 const AgentN8nChatView = async (): Promise<unknown> =>
 	await import('@/features/agents/n8nChatPage/AgentN8nChatView.vue');
@@ -138,8 +151,7 @@ export const AgentsModule = defineFrontendModule({
 				{
 					name: AGENT_MODEL_COMPARISON_REPORT_VIEW,
 					path: 'comparisons/:comparisonId',
-					component: AgentModelComparisonReportView,
-					beforeEnter: modelComparisonRouteGuard,
+					redirect: toImproveTab,
 				},
 			],
 		},

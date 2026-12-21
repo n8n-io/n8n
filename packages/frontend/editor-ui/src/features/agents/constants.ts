@@ -68,6 +68,10 @@ export const ADVANCED_SECTION_KEY = '__advanced';
 export const CONFIG_JSON_SECTION_KEY = '__config_json';
 /** Synthetic tree key for the agent executions tab. */
 export const EXECUTIONS_SECTION_KEY = '__executions';
+/** Section key of the Improve tab, where the model comparisons live. */
+export const IMPROVE_SECTION_KEY = 'improve';
+/** Query parameter that opens the report of one model comparison in the Improve tab. */
+export const COMPARISON_QUERY_PARAM = 'comparison';
 
 /**
  * Rows read in one page of an agent's eval cases. Set to the row route's own ceiling

@@ -1,0 +1,156 @@
+/**
+ * The numbers of the Improve tab: one row for each model on the gold cases, and how each one moved
+ * against the model of now. Pure, so the rules stay testable without the page.
+ */
+import type { ModelAggregate } from '@n8n/api-types';
+
+export type LandingMetricId = 'goals' | 'cost' | 'time';
+export type LandingTone = 'better' | 'worse' | 'same';
+/** What the Improve tab shows under now: a suggestion, or a short note. */
+export type ImproveSlotState = 'suggestion' | 'few' | 'none';
+
+/** A change in words, before i18n: a percent up or down, or a count of goals. */
+export type LandingDelta =
+	| { kind: 'percent'; direction: 'up' | 'down'; percent: number }
+	| { kind: 'goals'; direction: 'more' | 'fewer'; count: number }
+	| { kind: 'same' };
+
+export interface LandingValue {
+	goals?: { reached: number; total: number };
+	/** `null` when the cost is not known. */
+	usd?: number | null;
+	/** `null` when the time is not known. */
+	ms?: number | null;
+}
+
+/** The numbers of one model on the gold cases. */
+export interface ModelNumbers {
+	reached: number;
+	total: number;
+	costUsd: number | null;
+	durationMs: number | null;
+}
+
+/** One cell of a model row: the value, and its change against the model of now. */
+export interface ModelCell {
+	id: LandingMetricId;
+	value: LandingValue;
+	/** `null` on the row of now, and on rows that show no change, such as "At launch". */
+	delta: LandingDelta | null;
+	tone: LandingTone;
+}
+
+export function formatChatTime(ms: number): string {
+	const seconds = Math.round(ms / 1000);
+	if (seconds < 90) return `${seconds}s`;
+	return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
+}
+
+/** `$0.120`, `$0.0153`: four decimals under a cent, so a small cost does not read as zero. */
+export function formatChatCost(usd: number): string {
+	return `$${usd.toFixed(usd < 0.01 ? 4 : 3)}`;
+}
+
+/**
+ * What the Improve tab shows under now. A fixture (`?quality=few-examples`) wins, for screenshots
+ * and reviews. Without one: the suggestion when there is one, else the note that all is good.
+ */
+export function improveSlotState(
+	fixture: string | undefined,
+	hasSuggestion: boolean,
+): ImproveSlotState {
+	if (fixture === 'few-examples') return 'few';
+	return hasSuggestion ? 'suggestion' : 'none';
+}
+
+/** The numbers of one model in a comparison report. Only graded runs count for the goals. */
+export function aggregateNumbers(aggregate: ModelAggregate): ModelNumbers {
+	return {
+		reached: aggregate.achieved,
+		total: aggregate.achieved + aggregate.notAchieved,
+		costUsd: aggregate.meanCostUsd,
+		durationMs: aggregate.meanLatencyMs,
+	};
+}
+
+function percentDelta(from: number | null, to: number | null): LandingDelta | null {
+	if (from === null || to === null || !from) return null;
+	const percent = Math.round(((to - from) / from) * 100);
+	if (percent === 0) return { kind: 'same' };
+	return { kind: 'percent', direction: percent < 0 ? 'down' : 'up', percent: Math.abs(percent) };
+}
+
+const percentTone = (delta: LandingDelta | null): LandingTone =>
+	delta?.kind !== 'percent' ? 'same' : delta.direction === 'down' ? 'better' : 'worse';
+
+/** The share of goals reached, so rows with a different number of runs compare fairly. */
+const goalRate = (numbers: ModelNumbers) => (numbers.total ? numbers.reached / numbers.total : 0);
+
+/**
+ * The cells of a model row. With `now`, each cell also says how it moved against the model of now:
+ * more goals is better, lower cost and time are better. When the two rows have the same number of
+ * graded runs, the goals change is a count. Otherwise it is the percent of the goal rate.
+ */
+export function modelCells(numbers: ModelNumbers, now?: ModelNumbers): ModelCell[] {
+	const goals = { reached: numbers.reached, total: numbers.total };
+	if (!now) {
+		return [
+			{ id: 'goals', value: { goals }, delta: null, tone: 'same' },
+			{ id: 'cost', value: { usd: numbers.costUsd }, delta: null, tone: 'same' },
+			{ id: 'time', value: { ms: numbers.durationMs }, delta: null, tone: 'same' },
+		];
+	}
+	let goalsDelta: LandingDelta;
+	let goalsTone: LandingTone;
+	if (numbers.total === now.total) {
+		const diff = numbers.reached - now.reached;
+		goalsDelta =
+			diff === 0
+				? { kind: 'same' }
+				: { kind: 'goals', direction: diff > 0 ? 'more' : 'fewer', count: Math.abs(diff) };
+		goalsTone = diff === 0 ? 'same' : diff > 0 ? 'better' : 'worse';
+	} else {
+		const diff = goalRate(numbers) - goalRate(now);
+		goalsDelta =
+			Math.round(diff * 100) === 0
+				? { kind: 'same' }
+				: {
+						kind: 'percent',
+						direction: diff > 0 ? 'up' : 'down',
+						percent: Math.abs(Math.round(diff * 100)),
+					};
+		goalsTone = goalsDelta.kind === 'same' ? 'same' : diff > 0 ? 'better' : 'worse';
+	}
+	const cost = percentDelta(now.costUsd, numbers.costUsd);
+	const time = percentDelta(now.durationMs, numbers.durationMs);
+	return [
+		{ id: 'goals', value: { goals }, delta: goalsDelta, tone: goalsTone },
+		{ id: 'cost', value: { usd: numbers.costUsd }, delta: cost, tone: percentTone(cost) },
+		{ id: 'time', value: { ms: numbers.durationMs }, delta: time, tone: percentTone(time) },
+	];
+}
+
+/**
+ * The metrics each row wins: the most goals, the lowest cost, the shortest time. A metric has a
+ * winner only when one row alone has the best value, so a tie names nobody. A row with an unknown
+ * value does not take part in that metric.
+ */
+export function metricWinners(
+	rows: Array<{ id: string; numbers: ModelNumbers }>,
+): Record<string, LandingMetricId[]> {
+	const winners: Record<string, LandingMetricId[]> = {};
+	const pick = (id: LandingMetricId, score: (numbers: ModelNumbers) => number | null) => {
+		const scored = rows
+			.map((row) => ({ id: row.id, score: score(row.numbers) }))
+			.filter((row): row is { id: string; score: number } => row.score !== null);
+		if (scored.length < 2) return;
+		const best = Math.max(...scored.map((row) => row.score));
+		const top = scored.filter((row) => row.score === best);
+		if (top.length !== 1) return;
+		winners[top[0].id] = [...(winners[top[0].id] ?? []), id];
+	};
+	pick('goals', goalRate);
+	pick('cost', (numbers) => (numbers.costUsd === null ? null : -numbers.costUsd));
+	pick('time', (numbers) => (numbers.durationMs === null ? null : -numbers.durationMs));
+	return winners;
+}

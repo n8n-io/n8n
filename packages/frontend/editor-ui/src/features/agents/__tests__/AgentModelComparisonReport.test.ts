@@ -3,7 +3,7 @@ import type { ModelComparisonReport } from '@n8n/api-types';
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import AgentModelComparisonReportView from '@/features/agents/views/AgentModelComparisonReportView.vue';
+import AgentModelComparisonReport from '@/features/agents/components/AgentModelComparisonReport.vue';
 
 const state = vi.hoisted(() => ({
 	reports: {} as Record<string, unknown>,
@@ -23,13 +23,13 @@ vi.mock('@n8n/i18n', () => ({
 	}),
 }));
 vi.mock('vue-router', () => ({
-	useRoute: () => ({ params: { projectId: 'p-1', agentId: 'a-1', comparisonId: 'cmp-1' } }),
 	useRouter: () => ({ push: state.routerPush }),
 }));
 vi.mock('@n8n/composables/useToast', () => ({ useToast: () => ({ showError: state.showError }) }));
 vi.mock('@/features/agents/agentComparisons.store', () => ({
 	useAgentComparisonsStore: () => ({
-		reports: state.reports,
+		reportFor: (agentId: string, id: string) =>
+			agentId === 'a-1' ? (state.reports[id] as ModelComparisonReport | undefined) : undefined,
 		load: state.load,
 		cancel: state.cancel,
 	}),
@@ -97,12 +97,14 @@ const report = (overrides: Partial<ModelComparisonReport> = {}): ModelComparison
 
 async function mountReport(current: ModelComparisonReport | null = report()) {
 	state.reports = current ? { 'cmp-1': current } : {};
-	const wrapper = mount(AgentModelComparisonReportView);
+	const wrapper = mount(AgentModelComparisonReport, {
+		props: { projectId: 'p-1', agentId: 'a-1', comparisonId: 'cmp-1' },
+	});
 	await flushPromises();
 	return wrapper;
 }
 
-describe('AgentModelComparisonReportView', () => {
+describe('AgentModelComparisonReport', () => {
 	beforeEach(() => {
 		state.reports = {};
 		state.load.mockReset().mockResolvedValue(undefined);
@@ -214,15 +216,12 @@ describe('AgentModelComparisonReportView', () => {
 		});
 	});
 
-	it('goes back to the list of comparisons', async () => {
+	it('asks to go back to the list of comparisons', async () => {
 		const wrapper = await mountReport();
 
 		await wrapper.get('[data-test-id="comparison-back"]').trigger('click');
 
-		expect(state.routerPush).toHaveBeenCalledWith({
-			name: 'AgentModelComparisonListView',
-			params: { projectId: 'p-1', agentId: 'a-1' },
-		});
+		expect(wrapper.emitted('back')).toHaveLength(1);
 	});
 
 	it('shows no report and no number before the first report arrives', async () => {

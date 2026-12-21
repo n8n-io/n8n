@@ -117,17 +117,9 @@ function resultOf(run: ModelComparisonCaseRun): Result {
 	width: 100%;
 	font-size: var(--font-size--sm);
 
+	// The columns are model names. Keep their own case.
 	th {
-		padding: var(--spacing--2xs) var(--spacing--xs);
-		color: var(--text-color--subtler);
-		font-weight: var(--font-weight--medium);
-		text-align: left;
-	}
-
-	td {
-		padding: var(--spacing--2xs) var(--spacing--xs);
-		border-top: var(--border);
-		vertical-align: middle;
+		text-transform: none;
 	}
 }
 

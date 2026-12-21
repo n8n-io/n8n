@@ -15,14 +15,37 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 	const rootStore = useRootStore();
 
 	const summaries = ref<ModelComparisonSummary[]>([]);
+	/** The agent that `summaries` belongs to. */
+	const summariesAgentId = ref<string | null>(null);
 	const reports = ref<Record<string, ModelComparisonReport>>({});
+	let listRequest = 0;
+
+	/** The comparisons of an agent. Empty until the list of that agent has loaded. */
+	function summariesFor(agentId: string): ModelComparisonSummary[] {
+		return summariesAgentId.value === agentId ? summaries.value : [];
+	}
+
+	/** The report of a comparison, when it is loaded and belongs to the agent. */
+	function reportFor(agentId: string, comparisonId: string): ModelComparisonReport | undefined {
+		const report = reports.value[comparisonId];
+		return report?.agentId === agentId ? report : undefined;
+	}
 
 	async function list(projectId: string, agentId: string): Promise<void> {
-		summaries.value = await comparisonsApi.listComparisons(
+		// Never show the list of another agent, also when this request fails.
+		if (summariesAgentId.value !== agentId) {
+			summaries.value = [];
+			summariesAgentId.value = agentId;
+		}
+		const request = ++listRequest;
+		const result = await comparisonsApi.listComparisons(
 			rootStore.restApiContext,
 			projectId,
 			agentId,
 		);
+		// A later request, maybe for another agent, owns the list now.
+		if (request !== listRequest) return;
+		summaries.value = result;
 	}
 
 	async function load(
@@ -94,5 +117,5 @@ export const useAgentComparisonsStore = defineStore('agentComparisons', () => {
 		);
 	}
 
-	return { summaries, reports, list, load, estimate, start, cancel, remove };
+	return { summaries, reports, summariesFor, reportFor, list, load, estimate, start, cancel, remove };
 });

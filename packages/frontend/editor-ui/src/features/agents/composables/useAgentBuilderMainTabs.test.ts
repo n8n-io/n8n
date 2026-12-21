@@ -27,6 +27,11 @@ vi.mock('@/features/ai/evaluation.ee/composables/useAgentEvalsFlag', () => ({
 	useAgentEvalsFlag: () => evalsFlag,
 }));
 
+const comparisonFlag = ref(false);
+vi.mock('./useAgentsModelComparisonFlag', () => ({
+	useAgentsModelComparisonFlag: () => comparisonFlag,
+}));
+
 const setup = () => useAgentBuilderMainTabs({ executionsCount: computed(() => 0) });
 
 const tabValues = () => setup().mainTabOptions.value.map((tab) => tab.value);
@@ -35,6 +40,7 @@ describe('useAgentBuilderMainTabs', () => {
 	beforeEach(() => {
 		route.query = {};
 		evalsFlag.value = false;
+		comparisonFlag.value = false;
 		replace.mockClear();
 	});
 
@@ -123,6 +129,68 @@ describe('useAgentBuilderMainTabs', () => {
 			route.query = { section: EXECUTIONS_SECTION_KEY };
 
 			expect(setup().activeMainTab.value).toBe('sessions');
+		});
+	});
+
+	describe('Improve tab', () => {
+		it('puts the Improve tab between Sessions and Settings when the flag is on', () => {
+			comparisonFlag.value = true;
+
+			expect(tabValues()).toEqual(['agent', 'knowledge', 'sessions', 'improve', 'settings']);
+		});
+
+		it('selects the Improve tab from a deep link and writes it back to the query', async () => {
+			comparisonFlag.value = true;
+			route.query = { section: 'improve' };
+			const { activeMainTab } = setup();
+
+			expect(activeMainTab.value).toBe('improve');
+
+			activeMainTab.value = 'settings';
+			await nextTick();
+			activeMainTab.value = 'improve';
+			await nextTick();
+
+			expect(replace).toHaveBeenLastCalledWith({ query: { section: 'improve' } });
+		});
+
+		it('leaves the Improve tab and its report when the flag turns off', async () => {
+			comparisonFlag.value = true;
+			route.query = { section: 'improve', comparison: 'cmp-1' };
+			const { activeMainTab } = setup();
+			expect(activeMainTab.value).toBe('improve');
+
+			comparisonFlag.value = false;
+			await nextTick();
+			await nextTick();
+
+			expect(activeMainTab.value).toBe('agent');
+			expect(replace).toHaveBeenLastCalledWith({
+				query: { section: undefined, comparison: undefined },
+			});
+		});
+
+		it('leaves the Improve tab of a builder that the route does not back when the flag turns off', async () => {
+			comparisonFlag.value = true;
+			const { activeMainTab } = useAgentBuilderMainTabs({
+				executionsCount: computed(() => 0),
+				routeBacked: computed(() => false),
+			});
+			activeMainTab.value = 'improve';
+			await nextTick();
+			expect(activeMainTab.value).toBe('improve');
+
+			comparisonFlag.value = false;
+			await nextTick();
+
+			expect(activeMainTab.value).toBe('agent');
+			expect(replace).not.toHaveBeenCalled();
+		});
+
+		it('falls back to the agent tab for an Improve deep link while the flag is off', () => {
+			route.query = { section: 'improve' };
+
+			expect(setup().activeMainTab.value).toBe('agent');
 		});
 	});
 });

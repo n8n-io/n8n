@@ -13,6 +13,7 @@ import type {
 import type { AgentBuilderMainTab } from '../composables/useAgentBuilderMainTabs';
 import { useAgentTelemetry } from '../composables/useAgentTelemetry';
 import { useAgentTriggerRedesignFlag } from '../composables/useAgentTriggerRedesignFlag';
+import { useAgentsModelComparisonFlag } from '../composables/useAgentsModelComparisonFlag';
 import { useAgentCapabilitiesSubSectionsFlag } from '../composables/useAgentCapabilitiesSubSectionsFlag';
 import type { SetupTask } from './AgentSetupTasks/agentSetupTasks.registry';
 import type {
@@ -53,6 +54,8 @@ import AgentSubAgentsPanel from './AgentSubAgentsPanel.vue';
 import AgentBuilderTabPanel from './AgentBuilderTabPanel.vue';
 import AgentPanel from './AgentPanel.vue';
 import AgentEvalsSection from './AgentEvalsSection.vue';
+import AgentImproveSection from './AgentImproveSection.vue';
+import AgentImproveSettingsPanel from './improve/AgentImproveSettingsPanel.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
 import type { KnowledgeFileSummary } from '@/features/agents/utils/knowledgeFile';
@@ -202,6 +205,7 @@ const guardrailApprovalContext: AgentHitlContext = {
 };
 
 const isTriggerRedesignEnabled = useAgentTriggerRedesignFlag();
+const isImproveEnabled = useAgentsModelComparisonFlag();
 const isCapabilitiesSubSectionsEnabled = useAgentCapabilitiesSubSectionsFlag();
 
 // The saved schedules the Test agent button lists in its menu. The column loads them itself, so the
@@ -275,7 +279,8 @@ const agentInfoPanel = ref<InstanceType<typeof AgentInfoPanel>>();
 const agentTriggersSection = ref<InstanceType<typeof AgentTriggersSection>>();
 
 function onMainTabSelect(tab: AgentBuilderMainTab['value']) {
-	if (tab !== 'evals') {
+	// The telemetry event has no name for the flagged Evals and Improve tabs yet.
+	if (tab !== 'evals' && tab !== 'improve') {
 		agentTelemetry.trackClickedAgentsTab({
 			agentId: props.agentId,
 			name: tab === 'agent' ? 'build' : tab,
@@ -653,6 +658,21 @@ defineExpose({ onSetupTaskAction });
 				</AgentBuilderTabPanel>
 
 				<AgentBuilderTabPanel
+					v-else-if="activeMainTab === 'improve'"
+					data-testid="agent-improve-tab-content"
+				>
+					<AgentImproveSection
+						:project-id="projectId"
+						:agent-id="agentId"
+						:config="localConfig"
+						:can-run="canExecuteAgent ?? false"
+						:can-edit="canEditAgent"
+						:embedded="artifactMode"
+						@update:config="emit('update:config', $event)"
+					/>
+				</AgentBuilderTabPanel>
+
+				<AgentBuilderTabPanel
 					v-else-if="activeMainTab === 'settings'"
 					data-testid="agent-settings-tab-content"
 				>
@@ -689,6 +709,7 @@ defineExpose({ onSetupTaskAction });
 								@update:collect-traces="emit('update:collect-traces', $event)"
 							/>
 						</N8nCard>
+						<AgentImproveSettingsPanel v-if="isImproveEnabled" :disabled="childrenDisabled" />
 						<AgentAdvancedPanel
 							:config="localConfig"
 							:disabled="childrenDisabled"

@@ -44,11 +44,13 @@ const roundOne = (value: number) => String(Math.round(value * 10) / 10);
 				data-test-id="comparison-row"
 				:data-model-key="model.modelKey"
 			>
-				<td :class="$style.modelCell">
-					<N8nText size="small" color="text-dark">{{ model.model }}</N8nText>
-					<N8nBadge v-if="model.isBaseline">{{
-						i18n.baseText('agentComparison.baseline')
-					}}</N8nBadge>
+				<td>
+					<div :class="$style.modelCell">
+						<N8nText size="small" color="text-dark">{{ model.model }}</N8nText>
+						<N8nBadge v-if="model.isBaseline">{{
+							i18n.baseText('agentComparison.baseline')
+						}}</N8nBadge>
+					</div>
 				</td>
 				<td data-test-id="comparison-runs">{{ model.runs }}</td>
 				<td data-test-id="comparison-rate">
@@ -162,23 +164,22 @@ const roundOne = (value: number) => String(Math.round(value * 10) / 10);
 	width: 100%;
 	font-size: var(--font-size--sm);
 
+	// Model names and metric labels keep their own case. Long labels wrap, so the table fits its
+	// container.
 	th {
-		padding: var(--spacing--2xs) var(--spacing--xs);
-		color: var(--text-color--subtler);
-		font-weight: var(--font-weight--medium);
-		text-align: left;
+		text-transform: none;
+		white-space: normal;
 	}
 
 	td {
-		padding: var(--spacing--xs);
-		border-top: var(--border);
+		padding-block: var(--spacing--xs);
 		vertical-align: top;
 	}
 }
 
+// The Baseline tag stays on the line of the model name, so every row has the same height.
 .modelCell {
 	display: flex;
-	flex-wrap: wrap;
 	align-items: center;
 	gap: var(--spacing--2xs);
 }
@@ -207,5 +208,7 @@ const roundOne = (value: number) => String(Math.round(value * 10) / 10);
 
 .note {
 	display: block;
+	// The counts wrap. The numbers above them stay on one line.
+	white-space: normal;
 }
 </style>
