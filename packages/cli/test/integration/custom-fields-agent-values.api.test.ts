@@ -165,7 +165,7 @@ describe('agent custom field values', () => {
 
 		const saved = await getAgent(agentId);
 		expect(saved.config.instructions).toBe('Answer in short sentences');
-		expect(saved.customFields.department).toMatchObject({ label: 'Sales' });
+		expect(saved.customFields.department).toMatchObject({ value: { label: 'Sales' } });
 		expect(saved.customFields.region).toMatchObject({ value: [{ label: 'EU' }] });
 	});
 

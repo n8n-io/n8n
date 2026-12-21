@@ -280,10 +280,10 @@ export class AgentConfigService {
 			const { customFields } = options;
 			if (customFields) {
 				assertAgentNotArchived(entity);
-				await this.transactionRunner.run(
-					{},
-					async (ctx) => await this.customFieldValues.write('agent', agentId, customFields, ctx),
-				);
+				await this.transactionRunner.run({}, async (ctx) => {
+					await this.agentRepository.lockById(agentId, ctx);
+					await this.customFieldValues.write('agent', agentId, customFields, ctx);
+				});
 			}
 			return {
 				config: composeJsonConfig(entity, previousSkillRefs) ?? replacement.nextSchema,
