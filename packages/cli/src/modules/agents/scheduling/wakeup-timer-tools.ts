@@ -66,7 +66,7 @@ const wakeupTimersInputSchema = z.object({
 		.enum(['same_session', 'new_session'])
 		.optional()
 		.describe(
-			'For action "schedule": "same_session" (default) resumes this conversation; "new_session" starts an isolated one-off session (does not auto-reply in the current external chat thread).',
+			'For action "schedule": "same_session" (default) resumes this conversation; "new_session" starts an isolated one-off session.',
 		),
 	metadata: z
 		.record(z.string(), z.unknown())
