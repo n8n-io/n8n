@@ -350,8 +350,16 @@ defineSlots<{
 	 * `executionId` is the agent execution of the turn, when it is known.
 	 */
 	'message-actions'?: (props: { message: ChatMessage; executionId?: string }) => unknown;
-	/** Content rendered directly below an assistant reply that executed tool calls. */
-	'after-reply'?: (props: { groupId: string; toolCalls: ToolCall[]; complete: boolean }) => unknown;
+	/**
+	 * Content rendered directly below an assistant reply that executed tool calls.
+	 * `streaming` is true while a reply of this chat streams, also below a complete reply.
+	 */
+	'after-reply'?: (props: {
+		groupId: string;
+		toolCalls: ToolCall[];
+		complete: boolean;
+		streaming: boolean;
+	}) => unknown;
 	/** Content below the composer. */
 	'input-footer'?: () => unknown;
 	/** The `references` of a user message, for example mentioned workflows. */
@@ -2551,7 +2559,7 @@ onBeforeUnmount(() => {
 					<slot name="message-actions" v-bind="actionProps" />
 				</template>
 				<template v-if="$slots['after-reply']" #after-reply="replyProps">
-					<slot name="after-reply" v-bind="replyProps" />
+					<slot name="after-reply" v-bind="replyProps" :streaming="isStreaming" />
 				</template>
 				<template
 					v-if="$slots['user-message-references']"
