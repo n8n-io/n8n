@@ -1,6 +1,6 @@
 import { h } from 'vue';
 import type { IRunData } from 'n8n-workflow';
-import { N8nButton } from '@n8n/design-system';
+import { N8nLink } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useToast, type NotificationHandle } from '@n8n/composables/useToast';
 import type { WorkflowDocumentId } from '@/app/stores/workflowDocument.store';
@@ -61,13 +61,15 @@ export function useGatewayCreditsBackupRunToast() {
 					interpolate: { nodes: nodes.map((node) => `"${node}"`).join(', ') },
 				}),
 				' ',
-				h(N8nButton, {
-					variant: 'ghost',
-					size: 'xsmall',
-					label: i18n.baseText('experiments.gatewayCreditsByokFallback.runToast.checkCredential'),
-					onClick: openNode,
-					'data-test-id': 'gateway-credits-backup-toast-open-node',
-				}),
+				h(
+					N8nLink,
+					{
+						size: 'small',
+						onClick: openNode,
+						'data-test-id': 'gateway-credits-backup-toast-open-node',
+					},
+					() => i18n.baseText('experiments.gatewayCreditsByokFallback.runToast.checkCredential'),
+				),
 			]),
 		});
 		return true;
