@@ -1,9 +1,8 @@
 import { EventService } from '@n8n/backend-services';
 import { PrometheusMetricsConfig } from '@n8n/config';
+import type { PrometheusMetricsCollector } from '@n8n/decorators';
 import { Service } from '@n8n/di';
 import promClient from 'prom-client';
-
-import type { PrometheusMetricsCollector } from '../../metrics/prometheus/base.js';
 
 @Service()
 export class PrometheusMcpPostSaveMetricsService implements PrometheusMetricsCollector {
