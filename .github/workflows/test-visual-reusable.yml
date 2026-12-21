@@ -34,7 +34,7 @@ jobs:
       errors: ${{ steps.compare.outputs.errors }}
     steps:
       - name: Checkout
-        uses: useblacksmith/checkout@bcec731f1eb1367240608d1c889a75b96db6ec53 # v1.5.0
+        uses: useblacksmith/checkout@75c49b6ed30ce59336e9252425796cfcfac155f8 # v1.8.3
         with:
           ref: ${{ inputs.ref }}
           # The merge commit and its parents, so the base renders from the same clone.
@@ -55,6 +55,8 @@ jobs:
       - name: Compare screenshots
         id: compare
         env:
+          # Use each checkout’s pinned pnpm to read its frozen lockfile.
+          PNPM_CONFIG_PM_ON_FAIL: download
           BASE_REF: ${{ inputs.base-ref }}
           REFERENCE_DIR: ${{ runner.temp }}/visual-references
           DIFF_ARTIFACT_DIR: ${{ runner.temp }}/visual-test-diffs

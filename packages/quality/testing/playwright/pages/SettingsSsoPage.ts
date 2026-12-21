@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
 
 import { BasePage } from './BasePage';
 
@@ -48,7 +48,7 @@ export class SettingsSsoPage extends BasePage {
 		await this.getVisiblePopoverOption('Enabled').click();
 	}
 
-	/** Fill the OIDC form. Discovery endpoint default value is cleared first. */
+	/** Fill the OIDC form. */
 	async fillOidcForm(config: {
 		discoveryEndpoint: string;
 		clientId: string;
@@ -56,9 +56,9 @@ export class SettingsSsoPage extends BasePage {
 		enableLogin?: boolean;
 	}): Promise<void> {
 		const discoveryInput = this.getOidcDiscoveryEndpointInput();
-		await discoveryInput.click();
-		await this.page.keyboard.press('ControlOrMeta+a');
-		await discoveryInput.pressSequentially(config.discoveryEndpoint, { delay: 10 });
+		// Wait for the saved or default URL so the initial load cannot overwrite the new value.
+		await expect(discoveryInput).toHaveValue(/.+/);
+		await discoveryInput.fill(config.discoveryEndpoint);
 
 		await this.getOidcClientIdInput().fill(config.clientId);
 		await this.getOidcClientSecretInput().fill(config.clientSecret);

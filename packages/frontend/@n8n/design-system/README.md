@@ -149,7 +149,22 @@ condition.
 | `@n8n/design-system/style.css`    | The component styles.                                                                        |
 | `@n8n/design-system/theme.css`    | The design tokens, the CSS reset, four `@font-face` rules, and the element-plus overrides.   |
 | `@n8n/design-system/css/*`        | The SCSS sources: mixins, token maps, and one stylesheet per component. You must add `sass`. |
+| `@n8n/design-system/node-icons/*` | The built-in node icons as plain SVG files. See [Node icons](#node-icons).                   |
 | `@n8n/design-system/package.json` | The manifest.                                                                                |
+
+### Node icons
+
+Each built-in node icon `node:<name>` is available as the plain SVG file
+`node-icons/<name>.svg`. Use it in tools that run outside the editor. You do not need Vue
+or a build tool:
+
+```js
+const file = require.resolve('@n8n/design-system/node-icons/http-request.svg');
+const svg = fs.readFileSync(file, 'utf8');
+```
+
+The SVGs use `currentColor`. The matching colours are the
+`--node--icon--color--<iconColor>` tokens in `theme.css`.
 
 ## Develop the package
 
@@ -159,7 +174,7 @@ Run these commands from this directory.
 | ---------------- | ---------------------------------------------------------------------- |
 | `pnpm dev`       | It starts Storybook on http://localhost:6006.                          |
 | `pnpm build`     | It builds `dist`. Build the workspace dependencies first — see step 2. |
-| `pnpm typecheck` | It runs `vue-tsc --noEmit` on `src`.                                   |
+| `pnpm typecheck` | It runs `vize check` on `src`.                                         |
 | `pnpm test`      | It runs the unit tests one time.                                       |
 | `pnpm lint`      | It lints `src`. `pnpm lint:fix` applies the fixes.                     |
 | `pnpm clean`     | It removes `dist` and `.turbo`.                                        |

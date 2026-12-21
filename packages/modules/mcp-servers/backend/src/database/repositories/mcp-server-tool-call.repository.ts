@@ -3,6 +3,7 @@ import {
 	type McpServerToolCallSortBy,
 	type McpServerToolCallSortDirection,
 	type McpServerToolCallStatus,
+	type McpServerUrlTarget,
 } from '@n8n/api-types';
 import {
 	BaseRepository,
@@ -12,10 +13,11 @@ import {
 	type OperationContext,
 } from '@n8n/db';
 import { Service } from '@n8n/di';
-import { DataSource, type SelectQueryBuilder } from '@n8n/typeorm';
+import { DataSource, In, type SelectQueryBuilder } from '@n8n/typeorm';
 
 import { McpServerToolCall } from '../entities/mcp-server-tool-call.entity';
 import { McpServerTool } from '../entities/mcp-server-tool.entity';
+import { McpServerVersion } from '../entities/mcp-server-version.entity';
 
 class McpServerToolCallTable extends BaseRepository<McpServerToolCall> {
 	constructor(dataSource: DataSource, transactionRunner: TransactionRunner) {
@@ -66,6 +68,7 @@ export interface McpServerToolCallQuery {
 	toolName?: string;
 	userId?: string;
 	status?: McpServerToolCallStatus;
+	target?: McpServerUrlTarget;
 	startedAfter?: Date;
 	startedBefore?: Date;
 	sortBy: McpServerToolCallSortBy;
@@ -254,6 +257,9 @@ export class McpServerToolCallRepository {
 		if (query.status) {
 			qb.andWhere('call.status = :status', { status: query.status });
 		}
+		if (query.target) {
+			qb.andWhere('call.isPreview = :isPreview', { isPreview: query.target === 'preview' });
+		}
 		if (query.startedAfter) {
 			qb.andWhere('call.startedAt >= :startedAfter', { startedAfter: query.startedAfter });
 		}
@@ -261,6 +267,21 @@ export class McpServerToolCallRepository {
 			qb.andWhere('call.startedAt <= :startedBefore', { startedBefore: query.startedBefore });
 		}
 		return qb;
+	}
+
+	/** The version numbers for one page of the server's tool calls. */
+	async versionNumbersById(
+		serverId: string,
+		versionIds: string[],
+		ctx: OperationContext = {},
+	): Promise<Map<string, number | null>> {
+		const ids = [...new Set(versionIds)];
+		if (ids.length === 0) return new Map();
+		const versions = await this.table.managerFor(ctx).find(McpServerVersion, {
+			select: ['id', 'number'],
+			where: { serverId, id: In(ids) },
+		});
+		return new Map(versions.map((version) => [version.id, version.number]));
 	}
 
 	/** Distinct tool names and non-null caller user IDs from the server's most recent calls. */

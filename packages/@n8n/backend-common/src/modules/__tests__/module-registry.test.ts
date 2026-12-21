@@ -50,6 +50,15 @@ describe('eligibleModules', () => {
 		expect(Container.get(ModuleRegistry).eligibleModules).toContain('durable-leases');
 	});
 
+	it('should not include model-catalog by default', () => {
+		expect(Container.get(ModuleRegistry).eligibleModules).not.toContain('model-catalog');
+	});
+
+	it('should include model-catalog when N8N_ENABLED_MODULES names it', () => {
+		process.env.N8N_ENABLED_MODULES = 'model-catalog';
+		expect(Container.get(ModuleRegistry).eligibleModules).toContain('model-catalog');
+	});
+
 	it('should include policy-infrastructure by default', () => {
 		expect(Container.get(ModuleRegistry).eligibleModules).toContain('policy-infrastructure');
 	});
@@ -208,6 +217,7 @@ describe('eligibleModules', () => {
 			'instance-ai',
 			'knowledge',
 			'agents',
+			'hardening-rules',
 			'agent-evals',
 			'scim',
 			'type-availability-policies',
@@ -261,6 +271,7 @@ describe('eligibleModules', () => {
 			'instance-ai',
 			'knowledge',
 			'agents',
+			'hardening-rules',
 			'agent-evals',
 			'scim',
 			'type-availability-policies',

@@ -5,6 +5,7 @@ import {
 	getWorkspaceRoot,
 	PORTABLE_WORKSPACE_ROOT,
 } from '@n8n/agents/sandbox';
+import { enrichModelCallContext } from '@n8n/ai-utilities/model-usage';
 import { applyBranchReadOnlyOverrides, buildProxyHeaders } from '@n8n/api-types';
 import { getN8nVersion, Logger, ModuleRegistry } from '@n8n/backend-common';
 import { InstanceWriteAccessService, UrlService, TelemetryProxy } from '@n8n/backend-services';
@@ -282,6 +283,8 @@ export class AssistantTurnEnvironmentFactory {
 				`Instance AI thread "${threadId}" has no bound project; it must be created via POST /instance-ai/threads before a run can start`,
 			);
 		}
+		// The model calls of the run start after this point, so they all carry the project.
+		enrichModelCallContext({ projectId: boundProjectId });
 
 		const adminSettings = await this.settingsService.getAdminSettings();
 		const browserUseEnabledGlobally = adminSettings.browserUseEnabled;

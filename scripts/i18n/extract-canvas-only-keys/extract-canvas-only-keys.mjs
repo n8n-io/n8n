@@ -4,6 +4,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { flattenCatalog } from '../shared/flatten-catalog.mjs';
+import { isMainModule } from '../shared/is-main-module.mjs';
+import { readJsonFile } from '../shared/read-json-file.mjs';
 import { extractCanvasOnlyKeys } from './extract-canvas-only-keys.lib.mjs';
 
 const USAGE =
@@ -20,9 +22,9 @@ export function run({ argv, root, config, stdout, stderr }) {
 	const inputPath = args[0];
 	let catalog;
 	try {
-		catalog = JSON.parse(readFileSync(inputPath, 'utf8'));
+		catalog = readJsonFile(inputPath);
 	} catch (error) {
-		stderr.write(`Cannot read ${inputPath}: ${error.message}\n`);
+		stderr.write(`${error.message}\n`);
 		return 1;
 	}
 	if (catalog === null || typeof catalog !== 'object' || Array.isArray(catalog)) {
@@ -58,9 +60,8 @@ export function run({ argv, root, config, stdout, stderr }) {
 	return 0;
 }
 
-const scriptPath = fileURLToPath(import.meta.url);
-if (process.argv[1] && resolve(process.argv[1]) === scriptPath) {
-	const scriptDir = dirname(scriptPath);
+if (isMainModule(import.meta.url)) {
+	const scriptDir = dirname(fileURLToPath(import.meta.url));
 	process.exitCode = run({
 		argv: process.argv.slice(2),
 		root: resolve(scriptDir, '../../..'),

@@ -4,7 +4,8 @@ import type { InlineConfig } from 'vitest/node';
 
 import { changedFileCoverage } from './changed-file-coverage.js';
 import { coverageExcludes } from './coverage-excludes.js';
-import { profilingConfig, profilingReporters } from './profiling.js';
+import { profilingConfig } from './profiling.js';
+import { testReporters } from './reporters.js';
 import { retryConfig } from './retry.js';
 import { shardConfig } from './shard.js';
 
@@ -68,9 +69,7 @@ export const createVitestConfig = (options: InlineConfig = {}) => {
 				},
 			},
 			...options,
-			reporters: profilingReporters(
-				options.reporters ?? (process.env.CI === 'true' ? ['default', 'junit'] : ['default']),
-			),
+			reporters: testReporters(options.reporters),
 		},
 	});
 
