@@ -1071,9 +1071,9 @@ describe('SystemAgentExecutionService', () => {
 			await expect(turn.sessionGrants.load()).resolves.toEqual(new Set(['tool:run']));
 			await turn.sessionGrants.grant('tool:write');
 			await turn.sessionGrants.revoke('tool:run');
-			expect(threadGrants.findKeys).toHaveBeenCalledWith('thread-1');
-			expect(threadGrants.grant).toHaveBeenCalledWith('thread-1', 'tool:write');
-			expect(threadGrants.revoke).toHaveBeenCalledWith('thread-1', 'tool:run');
+			expect(threadGrants.findKeys).toHaveBeenCalledWith('thread-1', {});
+			expect(threadGrants.grant).toHaveBeenCalledWith('thread-1', 'tool:write', {});
+			expect(threadGrants.revoke).toHaveBeenCalledWith('thread-1', 'tool:run', {});
 		});
 
 		it.each([true, false])(
