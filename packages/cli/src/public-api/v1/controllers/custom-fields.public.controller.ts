@@ -25,14 +25,11 @@ import {
 	PublicApiController,
 	Query,
 } from '@n8n/decorators';
+import { encodeNextCursor, resolveOffsetPagination } from '@n8n/backend-services';
 import { Container } from '@n8n/di';
 import { NotFoundError } from '@n8n/errors';
 import type { Response } from 'express';
 
-import {
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
 import { CustomFieldValuesProxyService } from '@/services/custom-field-values-proxy.service';
 
 const tags = ['CustomField'];
