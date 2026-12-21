@@ -1,9 +1,7 @@
 import type { CustomFieldValuesInput, CustomFieldValuesResponse } from '@n8n/api-types';
 import { ModuleRegistry } from '@n8n/backend-common';
-import type { OperationContext } from '@n8n/db';
+import type { CustomFieldResourceType, OperationContext } from '@n8n/db';
 import { Container, Service } from '@n8n/di';
-
-type CustomFieldResource = 'workflow' | 'agent';
 
 /**
  * Reads and writes the custom field values of workflows and agents through the custom
@@ -24,7 +22,7 @@ export class CustomFieldValuesProxyService {
 
 	/** Adds `customFields` to each item, with one batched read for all of them. */
 	async addTo<T extends { id: string }>(
-		resource: CustomFieldResource,
+		resource: CustomFieldResourceType,
 		items: T[],
 	): Promise<Array<T & { customFields?: CustomFieldValuesResponse }>> {
 		const service = items.length > 0 ? await this.valuesService() : null;
@@ -38,7 +36,7 @@ export class CustomFieldValuesProxyService {
 
 	/** Pass the `ctx` of the resource write, so that both writes are in one transaction. */
 	async write(
-		resource: CustomFieldResource,
+		resource: CustomFieldResourceType,
 		resourceId: string,
 		customFields: CustomFieldValuesInput,
 		ctx: OperationContext,

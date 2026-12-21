@@ -493,6 +493,7 @@ export class UpdateAgentConfigDto extends Z.class({
 	 * tags alone"; an empty array clears them.
 	 */
 	tags: z.array(z.string().min(1)).max(50).optional(),
+	customFields: customFieldValuesInputSchema.optional(),
 }) {}
 
 function isPlainObject(value: unknown): boolean {

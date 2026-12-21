@@ -145,6 +145,30 @@ describe('agent custom field values', () => {
 		});
 	});
 
+	test('PUT /config saves config and values in one request', async () => {
+		const agentId = (
+			await createAgent({
+				customFields: { department: { label: 'Finance' } },
+			}).expect(200)
+		).body.data.id;
+		const loaded = await getAgent(agentId);
+
+		await testServer
+			.authAgentFor(owner)
+			.put(`${agentsUrl()}/${agentId}/config`)
+			.send({
+				config: { ...loaded.config, instructions: 'Answer in short sentences' },
+				baseConfigHash: loaded.configHash,
+				customFields: { department: { label: 'Sales' }, region: [{ label: 'EU' }] },
+			})
+			.expect(200);
+
+		const saved = await getAgent(agentId);
+		expect(saved.config.instructions).toBe('Answer in short sentences');
+		expect(saved.customFields.department).toMatchObject({ label: 'Sales' });
+		expect(saved.customFields.region).toMatchObject({ value: [{ label: 'EU' }] });
+	});
+
 	test('PUT with only changed values fails for an archived agent', async () => {
 		const agentId = (await createAgent({}).expect(200)).body.data.id;
 		const loaded = await getAgent(agentId);
