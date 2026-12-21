@@ -79,7 +79,7 @@ const catalog = computed(() =>
 	getMcpClientCatalog(props.server.serverUrl, { serverName: props.server.slug }),
 );
 
-const activeClientId = ref<McpClientId>('claude-ai');
+const activeClientId = ref<McpClientId>('n8n-werk');
 const clients = computed(() => catalog.value.flatMap((group) => group.clients));
 const activeClient = computed(() =>
 	clients.value.find((client) => client.id === activeClientId.value),
