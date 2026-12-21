@@ -54,6 +54,8 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 	const backgroundJobRepository = mock<Dependencies[10]>();
 	const chatAttachments = mock<Dependencies[11]>();
 	const executionLogs = mock<Dependencies[12]>();
+	const knowledgeStorageUsage = mock<Dependencies[13]>();
+	knowledgeStorageUsage.getOverLimitMessage.mockResolvedValue(undefined);
 	const txCtx = { transaction: mock() } as unknown as Parameters<
 		Parameters<Dependencies[8]['run']>[1]
 	>[0];
@@ -84,7 +86,9 @@ function setup(config: AgentJsonConfig | null = baseConfig) {
 			backgroundJobRepository,
 			chatAttachments,
 			executionLogs,
+			knowledgeStorageUsage,
 		),
+		knowledgeStorageUsage,
 		settings,
 		executions,
 		repository,
@@ -128,6 +132,25 @@ describe('AgentEvaluationService', () => {
 			),
 		});
 		expect(repository.findByIdAndProjectId).not.toHaveBeenCalled();
+	});
+
+	it('lists knowledge as skipped with the reason while the agent is over its storage limit', async () => {
+		const { service, knowledgeStorageUsage } = setup();
+		const reason = 'Knowledge is off: this agent is over its 1.5 GB storage limit.';
+		knowledgeStorageUsage.getOverLimitMessage.mockResolvedValue(reason);
+
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+
+		expect(knowledgeStorageUsage.getOverLimitMessage).toHaveBeenCalledWith('agent-1', {});
+		expect(preparation?.skippedFeatures).toContainEqual({ feature: 'knowledge', reason });
+	});
+
+	it('does not list knowledge as skipped while the agent is within its storage limit', async () => {
+		const { service } = setup();
+
+		const { preparation } = await service.prepare(user, 'proj-1', 'agent-1');
+
+		expect(preparation?.skippedFeatures.map(({ feature }) => feature)).not.toContain('knowledge');
 	});
 
 	it.each(['missing', 'configless'])('reports an unavailable draft: %s', async (failure) => {

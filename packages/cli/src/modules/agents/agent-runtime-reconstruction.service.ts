@@ -1815,8 +1815,9 @@ export class AgentRuntimeReconstructionService {
 					retriever: this.knowledgeRetriever,
 					startToolCall: (runId, call) => this.knowledgeUsageTracker.startToolCall(runId, call),
 					collectionsEnabled,
-					// A published agent keeps its knowledge when it is over its limit. Asked at each
-					// tool call: a cached runtime lives on while the user makes room.
+					// Over the limit, every draft run (test chat, evals, Run now, workflow runs of the draft)
+					// has knowledge off; a published agent keeps it. Asked at each tool call: a cached
+					// runtime lives on while the user makes room.
 					getKnowledgeUnavailableReason:
 						params.runType === 'test'
 							? async () => await this.knowledgeStorageUsage.getOverLimitMessage(agentId, {})
