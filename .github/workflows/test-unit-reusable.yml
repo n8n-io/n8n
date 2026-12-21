@@ -76,9 +76,13 @@ env:
 
 jobs:
   unit-test-backend:
-    name: Backend Unit Tests
+    name: Backend Unit Tests (${{ matrix.group }})
     runs-on: blacksmith-4vcpu-bmi-n8n
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [longest, remaining]
     env:
       COVERAGE_ENABLED: ${{ inputs.collectCoverage }}
       AFFECTED_PACKAGES: ${{ inputs.affectedPackages }}
@@ -93,30 +97,27 @@ jobs:
         with:
           node-version: ${{ inputs.nodeVersion }}
 
-      # cli is excluded: a dedicated sharded job below runs its scoped variant.
-      # nodes-base is excluded too: it has its own (change-scoped) unit-test-nodes
-      # job, so its `test:unit` script must only run in the full nightly, not here.
-      # The bulk run is change-scoped: janitor skips packages with no in-package
-      # changes and no affected workspace dependency, runs `vitest related` for
-      # packages that define `test:changed` (core, workflow), and runs the full
-      # suite for changed packages without the script. Sink packages (@n8n/db,
-      # workflow, core, @n8n/vitest-config) force full runs in themselves and
-      # their dependents; master CI runs the full suites after each merge.
-      #
-      # --concurrency=2 bounds how many suites turbo runs at once. Combined with
-      # the in-CI per-suite cap (each vitest suite uses half the cores, see
-      # @n8n/vitest-config/node), peak forks ≈ 2 × 50% ≈ the core count, instead
-      # of ~10 concurrent suites each spawning a core-sized pool and pegging CPU.
-      # `janitor test-run` replays cached package results first, then runs the
-      # rest with janitor scoping: skip, scoped (vitest related), or full.
-      # rig is excluded too: it is local dev tooling, so its tests run only in
-      # the next step, when its own files change or the changed-file list is
-      # unknown (empty).
-      - name: Test Unit (backend, except cli, nodes-base and rig)
-        run: node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:unit --scoped-task=test:changed --continue --concurrency=2 --filter='!./packages/frontend/**' --filter='!./packages/modules/*/frontend' --filter='!n8n' --filter='!n8n-nodes-base' --filter='!@n8n/rig' --summarize
+      # These six suites took about half of the backend test time. Use the
+      # same list for both groups. New packages go to the remaining group.
+      # Two suites with two workers each fit on a four-core runner.
+      - name: Test Unit (backend)
+        shell: bash
+        env:
+          GROUP: ${{ matrix.group }}
+        run: |
+          longest=(@n8n/instance-ai @n8n/n8n-nodes-langchain n8n-workflow @n8n/agents @n8n/db n8n-core)
+          filters=()
+          if [[ "$GROUP" == longest ]]; then
+            for package in "${longest[@]}"; do filters+=("--filter=$package"); done
+          else
+            # CLI and nodes-base have their own jobs. Rig runs separately below.
+            filters=(--filter='!./packages/frontend/**' --filter='!./packages/modules/*/frontend' --filter='!n8n' --filter='!n8n-nodes-base' --filter='!@n8n/rig')
+            for package in "${longest[@]}"; do filters+=("--filter=!$package"); done
+          fi
+          node packages/quality/testing/janitor/dist/cli.js test-run --full-task=test:unit --scoped-task=test:changed --continue --concurrency=2 "${filters[@]}" --summarize
 
       - name: Test Unit (rig)
-        if: ${{ !cancelled() && (inputs.changedFiles == '' || contains(inputs.changedFiles, 'scripts/experimental/rig/')) }}
+        if: ${{ !cancelled() && matrix.group == 'remaining' && (inputs.changedFiles == '' || contains(inputs.changedFiles, 'scripts/experimental/rig/')) }}
         run: pnpm --filter=@n8n/rig test:unit
 
       - name: Send Test Stats
@@ -133,7 +134,7 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           report_type: test_results
-          name: backend-unit-tests
+          name: backend-unit-tests-${{ matrix.group }}
 
       - name: Upload coverage to Codecov
         if: env.COVERAGE_ENABLED == 'true'
@@ -141,7 +142,7 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           flags: backend-unit
-          name: backend-unit
+          name: backend-unit-${{ matrix.group }}
           files: ./packages/**/coverage/lcov.info
 
   unit-test-cli:
