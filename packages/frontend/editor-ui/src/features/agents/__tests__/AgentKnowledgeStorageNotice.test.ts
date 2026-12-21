@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createComponentRenderer } from '@/__tests__/render';
-import AgentKnowledgeStorageNotice from '../components/AgentKnowledgeStorageNotice.vue';
+import AgentKnowledgeStorageNotice from '@/features/agents/components/AgentKnowledgeStorageNotice.vue';
 
 vi.mock('@n8n/i18n', () => {
 	const i18n = {
