@@ -1,0 +1,47 @@
+packages/cli/src/modules/promotions.ee/instance-package.ts
+  s_353eae32c201fe::t_76a3679f975a6f 121-129
+  s_353eae32c201fe::t_4efeecc1ab350f 86
+  s_353eae32c201fe::t_e7f7d8640d8a83 119
+  s_353eae32c201fe::t_11c14a94519a9a 15-18,26-27
+  s_353eae32c201fe::t_6b59bfbbd9c562 103-108
+packages/cli/src/modules/promotions.ee/promotion-change.service.ts
+  s_353eae32c201fe::t_0061ba1f13057c 48-52
+  s_353eae32c201fe::t_1981c3cace6218 60
+  s_353eae32c201fe::t_e3915dabb59965 263
+  s_353eae32c201fe::t_b09dbcd4d2bda1 197-199
+  s_353eae32c201fe::t_5d6bad7125511f 369-371
+  s_353eae32c201fe::t_3944c42bb247d1 446-447,452,457
+packages/cli/src/modules/promotions.ee/apply-preview.service.ts
+  s_353eae32c201fe::t_4bfbda6f53c89a 63
+  s_353eae32c201fe::t_0c18db89dc4107 521,530
+  s_353eae32c201fe::t_66517d01af28cc 51-55
+  s_353eae32c201fe::t_2f33233eedf294 528-529,531
+  s_353eae32c201fe::t_89e941e0d83de4 497-501
+packages/cli/src/modules/promotions.ee/__tests__/promotions-package.integration.test.ts
+  s_353eae32c201fe::t_0cd60b0d93b6f6 5212-5242,5244-5252,5254-5256,5265-5269
+  s_353eae32c201fe::t_a3d24ccbc995d3 5253,5257-5264
+  s_353eae32c201fe::t_ff6bc357c4a745 5207-5211,5243,5270-5272
+packages/cli/src/modules/promotions.ee/workflow-blob-without-credential-names.ts
+  s_353eae32c201fe::t_550cf6eb0ffa53 1-35
+  s_353eae32c201fe::t_448786d96572cc 36-40
+packages/cli/src/modules/promotions.ee/__tests__/workflow-blob-without-credential-names.test.ts
+  s_353eae32c201fe::t_14b4a45f752ac1 1-62
+packages/cli/src/modules/promotions.ee/__tests__/promote-dependency-check.integration.test.ts
+  s_353eae32c201fe::t_83f22414a19577 765,771-773
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "146b83221dd735b3c2195f018d7db776b41e99f5",
+  "prompts": {},
+  "sessions": {
+    "s_353eae32c201fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "974a0f7e-a2e0-43c4-ab8f-6e96a3eb9e25",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sandra Zollner <sandra.zollner@n8n.io>"
+    }
+  }
+}
