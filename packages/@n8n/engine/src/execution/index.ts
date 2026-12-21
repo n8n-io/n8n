@@ -97,6 +97,7 @@ export { ExecutionQueryService } from './execution-query.service';
 export { OrchestrationWorker } from './orchestration-worker';
 export { StepSettledHandler } from './step-settled-handler';
 export { neverRetry, type RetryDecision } from './retry-decision';
+export { retryByNodePolicy } from './retry-policy';
 export { RoundRecordedHandler } from './round-recorded-handler';
 export { StepReadyHandler } from './step-ready-handler';
 export { attachStepErrorDetails, stepErrorDetails } from './step-error-details';

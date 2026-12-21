@@ -1808,6 +1808,41 @@ describe('step execution (integration)', () => {
 			expect(step?.outputs).toEqual([[{ json: { ok: true } }]]);
 		});
 
+		it('runs a failed step again by the retry policy of its node', async () => {
+			let runs = 0;
+			const executor: IStepExecutor = {
+				execute: async () => {
+					await Promise.resolve();
+					if (++runs === 1) throw new Error('service unavailable');
+					return { outputs: [[{ json: { ok: true } }]] };
+				},
+			};
+			const retryGraph: WorkflowGraph = {
+				...graph,
+				nodes: graph.nodes.map((node) =>
+					node.id === 'node-a'
+						? {
+								...node,
+								retryPolicy: {
+									retryOn: 'any-error',
+									stopAfter: { attempts: 2 },
+									initialDelayMs: 50,
+								},
+							}
+						: node,
+				),
+			};
+
+			const { execution, steps } = await runWorkflow(executor, [{}], {
+				graph: retryGraph,
+				waitSweepIntervalMs: 10,
+			});
+
+			expect(runs).toBe(2);
+			expect(execution.status).toBe('completed');
+			expect(steps.find(({ nodeId }) => nodeId === 'node-a')).toMatchObject({ attempt: 2 });
+		});
+
 		it('fails the execution with the error of the last run', async () => {
 			let runs = 0;
 			const executor: IStepExecutor = {
