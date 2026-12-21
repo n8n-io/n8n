@@ -15,6 +15,12 @@ vi.mock('@n8n/design-system', () => ({
 	N8nButton: {
 		template: '<button v-bind="$attrs"><slot /></button>',
 	},
+	N8nCheckbox: {
+		props: ['modelValue', 'label'],
+		emits: ['update:modelValue'],
+		template:
+			'<input type="checkbox" v-bind="$attrs" :checked="modelValue" @change="$emit(\'update:modelValue\', $event.target.checked)" />',
+	},
 	N8nTagsInput2: {
 		props: ['modelValue'],
 		emits: ['update:modelValue'],
@@ -70,6 +76,38 @@ describe('AgentSessionsFilter', () => {
 		expect(wrapper.find('[data-test-id="agent-sessions-filter-dot"]').exists()).toBe(true);
 		await wrapper.get('[data-test-id="agent-sessions-filter-reset"]').trigger('click');
 
+		expect(wrapper.emitted('filterChanged')?.at(-1)).toEqual([defaultAgentSessionFilters()]);
+	});
+
+	it('hides the gold case filter unless the list offers it', () => {
+		const wrapper = mount(AgentSessionsFilter, {
+			props: { modelValue: defaultAgentSessionFilters() },
+		});
+
+		expect(wrapper.find('[data-test-id="agent-sessions-filter-gold-only"]').exists()).toBe(false);
+	});
+
+	it('emits the gold case filter and counts it as an active filter', async () => {
+		const wrapper = mount(AgentSessionsFilter, {
+			props: { modelValue: defaultAgentSessionFilters(), showGoldFilter: true, goldOnly: false },
+		});
+		expect(wrapper.find('[data-test-id="agent-sessions-filter-dot"]').exists()).toBe(false);
+
+		await wrapper.get('[data-test-id="agent-sessions-filter-gold-only"]').setValue(true);
+		expect(wrapper.emitted('update:goldOnly')?.at(-1)).toEqual([true]);
+
+		await wrapper.setProps({ goldOnly: true });
+		expect(wrapper.find('[data-test-id="agent-sessions-filter-dot"]').exists()).toBe(true);
+	});
+
+	it('clears the gold case filter on reset', async () => {
+		const wrapper = mount(AgentSessionsFilter, {
+			props: { modelValue: defaultAgentSessionFilters(), showGoldFilter: true, goldOnly: true },
+		});
+
+		await wrapper.get('[data-test-id="agent-sessions-filter-reset"]').trigger('click');
+
+		expect(wrapper.emitted('update:goldOnly')?.at(-1)).toEqual([false]);
 		expect(wrapper.emitted('filterChanged')?.at(-1)).toEqual([defaultAgentSessionFilters()]);
 	});
 });

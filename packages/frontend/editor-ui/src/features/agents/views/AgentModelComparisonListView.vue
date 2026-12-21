@@ -2,7 +2,15 @@
 /** The model comparisons of one agent. A row opens its report. */
 import type { ModelComparisonStatus } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nBadge, N8nButton, N8nIcon, N8nTableBase, N8nText } from '@n8n/design-system';
+import {
+	N8nBadge,
+	N8nButton,
+	N8nEmptyState,
+	N8nIcon,
+	N8nIconButton,
+	N8nTableBase,
+	N8nText,
+} from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -104,13 +112,14 @@ async function onDelete(comparisonId: string) {
 				</div>
 			</template>
 
-			<N8nText
+			<N8nEmptyState
 				v-if="comparisonsStore.summaries.length === 0"
-				color="text-light"
+				:class="$style.empty"
+				:icon="{ type: 'icon', value: 'scale' }"
+				:heading="i18n.baseText('agentComparison.list.empty')"
+				:description="i18n.baseText('agentComparison.list.emptyDescription')"
 				data-test-id="comparison-list-empty"
-			>
-				{{ i18n.baseText('agentComparison.list.empty') }}
-			</N8nText>
+			/>
 
 			<N8nTableBase v-else :class="$style.table">
 				<tbody>
@@ -144,14 +153,14 @@ async function onDelete(comparisonId: string) {
 							</N8nText>
 						</td>
 						<td :class="$style.actions">
-							<N8nButton
+							<N8nIconButton
+								icon="trash-2"
 								variant="ghost"
 								size="small"
+								:aria-label="i18n.baseText('agentComparison.list.delete')"
 								data-test-id="comparison-list-delete"
 								@click.stop="onDelete(summary.id)"
-							>
-								{{ i18n.baseText('agentComparison.list.delete') }}
-							</N8nButton>
+							/>
 						</td>
 					</tr>
 				</tbody>
@@ -177,12 +186,17 @@ async function onDelete(comparisonId: string) {
 	margin-bottom: var(--spacing--md);
 }
 
+// The page content is a full-height grid. Keep the empty state at its own height.
+.empty {
+	align-self: start;
+}
+
 .row {
 	cursor: pointer;
 
 	&:hover,
 	&:focus-visible {
-		background-color: var(--color--background--light-1);
+		background-color: var(--background--hover);
 		outline: none;
 	}
 }

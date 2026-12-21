@@ -1,16 +1,15 @@
 <script setup lang="ts">
 /**
- * The toggle that marks a session as a gold case: a bare medal for a row of the Sessions list
- * (`icon`) and a gold pill with a label for the header of a session (`pill`). A click on a gold case
+ * The toggle that marks a session as a gold case: an icon button for a row of the Sessions list
+ * (`icon`) and a labelled button for the header of a session (`pill`). A click on a gold case
  * removes it. A click on any other state makes the session a gold case. The parent owns the state
  * and the request.
  */
-import { N8nButton, N8nIconButton, N8nText, N8nTooltip } from '@n8n/design-system';
+import { N8nButton, N8nIconButton, N8nTooltip } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed } from 'vue';
 
 import type { GoldCaseUiState } from '@/features/agents/agentGoldCases.store';
-import AgentGoldMedalIcon from '@/features/agents/components/AgentGoldMedalIcon.vue';
 
 const props = withDefaults(
 	defineProps<{
@@ -51,6 +50,8 @@ const TOOLTIP_BODY_KEYS = {
 } as const satisfies Record<GoldCaseUiState, BaseTextKey>;
 
 const isGold = computed(() => props.state === 'gold');
+// The filled star is the gold case. Favorites use the same on and off pair.
+const icon = computed(() => (isGold.value ? 'star-filled' : 'star'));
 const ariaLabel = computed(() => i18n.baseText(ARIA_KEYS[props.state]));
 </script>
 
@@ -60,23 +61,20 @@ const ariaLabel = computed(() => i18n.baseText(ARIA_KEYS[props.state]));
 			v-if="props.variant === 'icon'"
 			variant="ghost"
 			size="small"
-			:class="[$style.toggle, $style.icon, { [$style.gold]: isGold }]"
+			:icon="icon"
+			:class="{ [$style.subtle]: !isGold }"
 			:disabled="props.disabled"
 			:aria-label="ariaLabel"
 			:aria-pressed="isGold"
 			:data-state="props.state"
 			data-test-id="agent-gold-case-toggle"
 			@click.stop="emit('toggle')"
-		>
-			<template #icon>
-				<AgentGoldMedalIcon :filled="isGold" />
-			</template>
-		</N8nIconButton>
+		/>
 		<N8nButton
 			v-else
 			variant="outline"
 			size="medium"
-			:class="[$style.toggle, $style.pill, { [$style.gold]: isGold }]"
+			:icon="icon"
 			:disabled="props.disabled"
 			:aria-label="ariaLabel"
 			:aria-pressed="isGold"
@@ -84,12 +82,7 @@ const ariaLabel = computed(() => i18n.baseText(ARIA_KEYS[props.state]));
 			data-test-id="agent-gold-case-toggle"
 			@click.stop="emit('toggle')"
 		>
-			<template #icon>
-				<AgentGoldMedalIcon :filled="isGold" />
-			</template>
-			<N8nText size="small" bold :color="isGold ? 'warning' : 'text-base'">
-				{{ i18n.baseText(PILL_KEYS[props.state]) }}
-			</N8nText>
+			{{ i18n.baseText(PILL_KEYS[props.state]) }}
 		</N8nButton>
 		<template #content>
 			<div :class="$style.tooltip">
@@ -103,26 +96,9 @@ const ariaLabel = computed(() => i18n.baseText(ARIA_KEYS[props.state]));
 </template>
 
 <style module lang="scss">
-.toggle {
-	--button--color: var(--color--text--tint-1);
-
-	&:hover:not(:disabled) {
-		--button--color: var(--color--warning);
-	}
-}
-
-.icon {
-	--button--font-size: var(--font-size--lg);
-}
-
-.toggle.gold {
-	--button--color: var(--color--warning);
-}
-
-// The Figma pill: a dark gold fill and a gold border around the medal and the label.
-.toggle.pill.gold {
-	--button--border-color: var(--callout--border-color--warning);
-	--button--color--background: var(--callout--color--background--warning);
+// An unmarked star stays quiet in the row, as the other row metadata does.
+.subtle {
+	--button--color: var(--text-color--subtler);
 }
 
 .tooltip {

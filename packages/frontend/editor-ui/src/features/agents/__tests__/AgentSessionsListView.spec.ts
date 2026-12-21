@@ -159,7 +159,7 @@ vi.mock('@n8n/design-system', () => ({
 	N8nEmptyState: {
 		props: ['description'],
 		template:
-			'<div><slot name="heading" /><slot name="description" /><slot name="additionalContent" /></div>',
+			'<div><slot name="heading" />{{ description }}<slot name="description" /><slot name="additionalContent" /></div>',
 	},
 	N8nBadge: {
 		props: ['leadingIcon'],
@@ -228,10 +228,19 @@ vi.mock('../components/AgentSessionFlagCard.vue', () => ({
 	},
 }));
 
+vi.mock('@/features/agents/components/AgentComparisonsMenu.vue', () => ({
+	default: {
+		name: 'AgentComparisonsMenu',
+		emits: ['compare', 'open-past'],
+		template: '<div data-test-id="agent-comparisons-menu" />',
+	},
+}));
+
 vi.mock('../components/AgentSessionsFilter.vue', () => ({
 	default: {
 		name: 'AgentSessionsFilter',
-		emits: ['filterChanged'],
+		props: ['modelValue', 'showGoldFilter', 'goldOnly'],
+		emits: ['filterChanged', 'update:goldOnly'],
 		template:
 			"<button data-test-id=\"agent-sessions-filter\" @click=\"$emit('filterChanged', { status: 'error', origin: 'all', startDate: '', endDate: '' })\" />",
 	},
@@ -1385,7 +1394,8 @@ describe('AgentSessionsListView model comparison entry points', () => {
 		const wrapper = await mountView();
 		const uiStore = useUIStore();
 
-		await wrapper.get('[data-test-id="agent-compare-models"]').trigger('click');
+		wrapper.getComponent({ name: 'AgentComparisonsMenu' }).vm.$emit('compare');
+		await flushPromises();
 
 		expect(uiStore.openModalWithData).toHaveBeenCalledWith({
 			name: 'agentModelComparisonModal',
@@ -1396,7 +1406,8 @@ describe('AgentSessionsListView model comparison entry points', () => {
 	it('opens the list of past comparisons', async () => {
 		const wrapper = await mountView();
 
-		await wrapper.get('[data-test-id="agent-comparisons-link"]').trigger('click');
+		wrapper.getComponent({ name: 'AgentComparisonsMenu' }).vm.$emit('open-past');
+		await flushPromises();
 
 		expect(routerPush).toHaveBeenCalledWith({
 			name: 'AgentModelComparisonListView',
@@ -1408,15 +1419,14 @@ describe('AgentSessionsListView model comparison entry points', () => {
 		goldCases.enabled.value = false;
 		const wrapper = await mountView();
 
-		expect(wrapper.find('[data-test-id="agent-compare-models"]').exists()).toBe(false);
-		expect(wrapper.find('[data-test-id="agent-comparisons-link"]').exists()).toBe(false);
+		expect(wrapper.findComponent({ name: 'AgentComparisonsMenu' }).exists()).toBe(false);
 	});
 
 	it('shows no entry point without the permission to run the agent', async () => {
 		agentPermissions.canExecute.value = false;
 		const wrapper = await mountView();
 
-		expect(wrapper.find('[data-test-id="agent-compare-models"]').exists()).toBe(false);
+		expect(wrapper.findComponent({ name: 'AgentComparisonsMenu' }).exists()).toBe(false);
 	});
 });
 
@@ -1433,32 +1443,34 @@ describe('AgentSessionsListView gold case filter', () => {
 		goldCases.enabled.value = false;
 	});
 
-	const filterButton = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
-		wrapper.find('[data-test-id="agent-sessions-gold-filter"]');
+	const filter = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
+		wrapper.getComponent({ name: 'AgentSessionsFilter' });
+	const setGoldOnly = async (wrapper: Awaited<ReturnType<typeof mountView>>, value: boolean) => {
+		filter(wrapper).vm.$emit('update:goldOnly', value);
+		await flushPromises();
+	};
 	const listedRows = (wrapper: Awaited<ReturnType<typeof mountView>>) =>
 		wrapper.findAll('[data-test-id="agent-session-list-item"]').map((row) => row.attributes());
 
-	it('shows a gold cases filter with the number of gold cases', async () => {
-		goldCases.state = { 'thread-1': 'gold', 'thread-9': 'gold' };
+	it('offers the gold case filter in the filter popover', async () => {
 		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
 		await flushPromises();
 
-		expect(filterButton(wrapper).exists()).toBe(true);
-		expect(filterButton(wrapper).text()).toContain('agentSessions.goldCase.filter.label');
-		expect(filterButton(wrapper).text()).toContain('2');
+		expect(filter(wrapper).props('showGoldFilter')).toBe(true);
+		expect(filter(wrapper).props('goldOnly')).toBe(false);
 	});
 
-	it('shows no filter when the evals flag is off or the user cannot update the agent', async () => {
+	it('hides the gold case filter when the evals flag is off or the user cannot update the agent', async () => {
 		goldCases.enabled.value = false;
 		const off = await mountView();
 		await flushPromises();
-		expect(filterButton(off).exists()).toBe(false);
+		expect(filter(off).props('showGoldFilter')).toBe(false);
 
 		goldCases.enabled.value = true;
 		agentPermissions.canUpdate.value = false;
 		const noScope = await mountView();
 		await flushPromises();
-		expect(filterButton(noScope).exists()).toBe(false);
+		expect(filter(noScope).props('showGoldFilter')).toBe(false);
 	});
 
 	it('shows only the gold cases while the filter is on', async () => {
@@ -1469,27 +1481,37 @@ describe('AgentSessionsListView gold case filter', () => {
 		await flushPromises();
 		expect(listedRows(wrapper)).toHaveLength(2);
 
-		await filterButton(wrapper).trigger('click');
-		await flushPromises();
+		await setGoldOnly(wrapper, true);
 
 		expect(listedRows(wrapper)).toHaveLength(1);
-		expect(filterButton(wrapper).attributes('aria-pressed')).toBe('true');
+		expect(filter(wrapper).props('goldOnly')).toBe(true);
 
-		await filterButton(wrapper).trigger('click');
-		await flushPromises();
+		await setGoldOnly(wrapper, false);
 		expect(listedRows(wrapper)).toHaveLength(2);
 	});
 
-	it('says that there is no gold case when the filter is on and none shows', async () => {
+	it('says that there is no gold case yet when the filter is on and none exists', async () => {
 		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
 		await flushPromises();
 
-		await filterButton(wrapper).trigger('click');
-		await flushPromises();
+		await setGoldOnly(wrapper, true);
 
 		expect(listedRows(wrapper)).toHaveLength(0);
 		expect(wrapper.get('[data-test-id="agent-sessions-empty"]').text()).toContain(
 			'agentSessions.goldCase.filter.empty',
+		);
+	});
+
+	it('shows the filtered empty state when gold cases exist but none matches', async () => {
+		goldCases.state = { 'thread-9': 'gold' };
+		const wrapper = await mountView({ threads: [makeThread({ id: 'thread-1' })] });
+		await flushPromises();
+
+		await setGoldOnly(wrapper, true);
+
+		expect(listedRows(wrapper)).toHaveLength(0);
+		expect(wrapper.get('[data-test-id="agent-sessions-empty"]').text()).toContain(
+			'No sessions match these filters',
 		);
 	});
 
@@ -1504,8 +1526,7 @@ describe('AgentSessionsListView gold case filter', () => {
 		});
 		await flushPromises();
 
-		await filterButton(wrapper).trigger('click');
-		await flushPromises();
+		await setGoldOnly(wrapper, true);
 
 		expect(loadMore).toHaveBeenCalledTimes(1);
 	});
@@ -1516,8 +1537,7 @@ describe('AgentSessionsListView gold case filter', () => {
 		storeState.nextCursor = 'cursor-2';
 		await flushPromises();
 
-		await filterButton(wrapper).trigger('click');
-		await flushPromises();
+		await setGoldOnly(wrapper, true);
 
 		expect(loadMore).not.toHaveBeenCalled();
 	});

@@ -12,7 +12,7 @@ import { MODAL_CONFIRM } from '@/app/constants';
 import { useAgentSessionsStore } from '@/features/agents/agentSessions.store';
 import { useAgentGoldCasesStore } from '@/features/agents/agentGoldCases.store';
 import { useAgentPermissions } from '@/features/agents/composables/useAgentPermissions';
-import AgentGoldMedalIcon from '@/features/agents/components/AgentGoldMedalIcon.vue';
+import AgentComparisonsMenu from '@/features/agents/components/AgentComparisonsMenu.vue';
 import { useAgentsModelComparisonFlag } from '@/features/agents/composables/useAgentsModelComparisonFlag';
 import {
 	AGENT_MODEL_COMPARISON_LIST_VIEW,
@@ -43,7 +43,7 @@ import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { N8nButton, N8nEmptyState, N8nSwitch, N8nText } from '@n8n/design-system';
+import { N8nButton, N8nEmptyState, N8nSwitch } from '@n8n/design-system';
 import type { DropdownMenuItemProps } from '@n8n/design-system';
 
 const sessionFilterFields: Array<[keyof AgentSessionFilters, AgentSessionFilterName]> = [
@@ -139,8 +139,8 @@ async function loadRemainingGoldCases() {
 	}
 }
 
-function toggleGoldOnly() {
-	goldOnly.value = !goldOnly.value;
+function onGoldOnlyChange(value: boolean) {
+	goldOnly.value = value;
 	if (goldOnly.value) void loadRemainingGoldCases();
 }
 
@@ -188,10 +188,13 @@ const hasActiveFilters = computed(() => {
 	);
 });
 
-const emptyMessageKey = computed(() => {
-	if (goldOnly.value) return 'agentSessions.goldCase.filter.empty';
-	return hasActiveFilters.value ? 'agentSessions.emptyWithFilters' : 'agentSessions.empty';
-});
+const isFiltered = computed(() => hasActiveFilters.value || goldOnly.value);
+
+const filteredEmptyMessageKey = computed<BaseTextKey>(() =>
+	goldOnly.value && goldCaseCount.value === 0
+		? 'agentSessions.goldCase.filter.empty'
+		: 'agentSessions.emptyWithFilters',
+);
 
 /** AgentBuilderView provides the Assistant. It is available when Instance AI is ready. */
 const hasAssistantEnabled = computed(() => sessionAssistant?.isAvailable.value ?? false);
@@ -608,40 +611,17 @@ async function onFiltersChange(value: AgentSessionFilters) {
 				@update:model-value="onAutoRefreshChange"
 			/>
 			<div :class="$style.toolbar">
-				<N8nButton
-					v-if="goldCaseEnabled"
-					:variant="goldOnly ? 'outline' : 'ghost'"
-					size="small"
-					:class="{ [$style.goldFilterActive]: goldOnly }"
-					:aria-pressed="goldOnly"
-					data-test-id="agent-sessions-gold-filter"
-					@click="toggleGoldOnly"
-				>
-					<AgentGoldMedalIcon :filled="goldOnly" />
-					{{ i18n.baseText('agentSessions.goldCase.filter.label') }}
-					<N8nText size="small" color="text-light">{{ goldCaseCount }}</N8nText>
-				</N8nButton>
-				<template v-if="comparisonEnabled">
-					<N8nButton
-						variant="ghost"
-						size="small"
-						data-test-id="agent-comparisons-link"
-						@click="openComparisons"
-					>
-						{{ i18n.baseText('agentComparison.pastComparisons') }}
-					</N8nButton>
-					<N8nButton
-						variant="outline"
-						size="small"
-						data-test-id="agent-compare-models"
-						@click="openCompareModal"
-					>
-						{{ i18n.baseText('agentComparison.compareButton') }}
-					</N8nButton>
-				</template>
+				<AgentComparisonsMenu
+					v-if="comparisonEnabled"
+					@compare="openCompareModal"
+					@open-past="openComparisons"
+				/>
 				<AgentSessionsFilter
 					:model-value="sessionsStore.filters"
+					:show-gold-filter="goldCaseEnabled"
+					:gold-only="goldOnly"
 					@filter-changed="onFiltersChange"
+					@update:gold-only="onGoldOnlyChange"
 				/>
 			</div>
 		</div>
@@ -657,16 +637,23 @@ async function onFiltersChange(value: AgentSessionFilters) {
 			<AgentSessionListItemSkeleton v-if="sessionsStore.loading && !sessionsStore.threads.length" />
 			<li v-if="!visibleThreads.length && !sessionsStore.loading">
 				<N8nEmptyState
+					v-if="isFiltered"
+					size="small"
+					:description="i18n.baseText(filteredEmptyMessageKey)"
+					data-test-id="agent-sessions-empty"
+				/>
+				<N8nEmptyState
+					v-else
 					:class="$style.emptyState"
 					:icon="{ type: 'icon', value: 'bot' }"
 					:hide-border="true"
 				>
 					<template #heading>
 						<span data-test-id="agent-sessions-empty">
-							{{ i18n.baseText(emptyMessageKey) }}
+							{{ i18n.baseText('agentSessions.empty') }}
 						</span>
 					</template>
-					<template v-if="!hasActiveFilters && !goldOnly && openAgentPreview" #additionalContent>
+					<template v-if="openAgentPreview" #additionalContent>
 						<AgentTestButton
 							variant="solid"
 							:is-runnable="openAgentPreview.isRunnable.value"
@@ -674,7 +661,7 @@ async function onFiltersChange(value: AgentSessionFilters) {
 							@open-preview="openAgentPreview.open()"
 						/>
 					</template>
-					<template v-if="!hasActiveFilters && !goldOnly" #description>
+					<template #description>
 						<span data-test-id="agent-sessions-empty-description">
 							{{ i18n.baseText('agentSessions.emptyDescription') }}
 						</span>
@@ -741,10 +728,6 @@ async function onFiltersChange(value: AgentSessionFilters) {
 	max-width: var(--content-container--width);
 	margin-inline: auto;
 	box-sizing: border-box;
-}
-
-.goldFilterActive {
-	color: var(--color--warning);
 }
 
 .listContainer {

@@ -5,7 +5,7 @@
  */
 import type { ModelComparisonStatus } from '@n8n/api-types';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nBadge, N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
+import { N8nBadge, N8nButton, N8nCallout, N8nIcon, N8nText } from '@n8n/design-system';
 import { useI18n, type BaseTextKey } from '@n8n/i18n';
 import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -122,13 +122,13 @@ function openSession(threadId: string) {
 			</template>
 
 			<div v-if="report" :class="$style.body">
-				<N8nText v-if="report.error" color="danger" data-test-id="comparison-error">
+				<N8nCallout v-if="report.error" theme="danger" data-test-id="comparison-error">
 					{{
 						i18n.baseText('agentComparison.report.error', {
 							interpolate: { message: report.error },
 						})
 					}}
-				</N8nText>
+				</N8nCallout>
 				<section
 					v-if="report.skipped.length"
 					:class="$style.section"

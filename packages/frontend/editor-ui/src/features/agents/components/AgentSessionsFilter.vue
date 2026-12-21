@@ -2,6 +2,7 @@
 import { n8nChatOriginLabelKey } from '../composables/useAgentsN8nChatVariantC';
 import {
 	N8nButton,
+	N8nCheckbox,
 	N8nPopover,
 	N8nSelect2 as N8nSelect,
 	N8nTagsInput2 as N8nTagsInput,
@@ -19,10 +20,16 @@ import {
 
 const DATE_TIME_MASK = 'YYYY-MM-DD HH:mm';
 
-const props = defineProps<{ modelValue: AgentSessionFilters }>();
+const props = defineProps<{
+	modelValue: AgentSessionFilters;
+	/** Shows the gold case filter. The list applies it, not the sessions request. */
+	showGoldFilter?: boolean;
+	goldOnly?: boolean;
+}>();
 
 const emit = defineEmits<{
 	filterChanged: [value: AgentSessionFilters];
+	'update:goldOnly': [value: boolean];
 }>();
 
 const i18n = useI18n();
@@ -80,6 +87,7 @@ const activeFilterCount = computed(
 			Boolean(props.modelValue.startDate),
 			Boolean(props.modelValue.endDate),
 			props.modelValue.sessionIds !== undefined,
+			props.showGoldFilter && props.goldOnly,
 		].filter(Boolean).length,
 );
 
@@ -105,6 +113,7 @@ function updateFilter(value: Partial<AgentSessionFilters>) {
 }
 
 function reset() {
+	if (props.showGoldFilter && props.goldOnly) emit('update:goldOnly', false);
 	emit('filterChanged', defaultAgentSessionFilters());
 }
 </script>
@@ -164,6 +173,15 @@ function reset() {
 						:items="originItems"
 						size="large"
 						@update:model-value="onOriginChange"
+					/>
+				</div>
+
+				<div v-if="props.showGoldFilter" :class="$style.checkboxGroup">
+					<N8nCheckbox
+						:model-value="props.goldOnly"
+						:label="i18n.baseText('agentSessions.filters.goldOnly')"
+						data-test-id="agent-sessions-filter-gold-only"
+						@update:model-value="emit('update:goldOnly', $event === true)"
 					/>
 				</div>
 
@@ -234,6 +252,10 @@ function reset() {
 		color: var(--color--text--shade-1);
 		font-size: var(--font-size--2xs);
 	}
+}
+
+.checkboxGroup {
+	margin-top: var(--spacing--sm);
 }
 
 .dates {

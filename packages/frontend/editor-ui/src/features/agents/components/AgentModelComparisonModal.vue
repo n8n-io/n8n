@@ -6,7 +6,15 @@
  */
 import type { ModelComparisonEstimate, ModelRef } from '@n8n/api-types';
 import { getDebounceTime } from '@n8n/composables/useDebounce';
-import { N8nButton, N8nCheckbox, N8nIconButton, N8nInput, N8nText } from '@n8n/design-system';
+import {
+	N8nButton,
+	N8nCallout,
+	N8nCheckbox,
+	N8nIconButton,
+	N8nInput,
+	N8nTag,
+	N8nText,
+} from '@n8n/design-system';
 import { DEBOUNCE_TIME } from '@n8n/frontend-constants/durations';
 import { useI18n } from '@n8n/i18n';
 import { useUsersStore } from '@n8n/stores/users.store';
@@ -238,25 +246,31 @@ async function onCompare() {
 					{{ i18n.baseText('agentComparison.modal.modelsHint') }}
 				</N8nText>
 				<ul :class="$style.models">
-					<li
-						v-for="item in models"
-						:key="`${item.model}@${item.credential}`"
-						:class="$style.model"
-						data-test-id="comparison-modal-model"
-					>
-						<N8nText size="small">{{ item.model }}</N8nText>
-						<N8nIconButton
-							icon="x"
-							variant="ghost"
-							size="xsmall"
-							:aria-label="
-								i18n.baseText('agentComparison.modal.removeModel', {
-									interpolate: { model: item.model },
-								})
-							"
-							data-test-id="comparison-modal-remove-model"
-							@click="removeModel(item)"
-						/>
+					<li v-for="item in models" :key="`${item.model}@${item.credential}`">
+						<N8nTag
+							:text="item.model"
+							:clickable="false"
+							size="md"
+							data-test-id="comparison-modal-model"
+						>
+							<template #tag>
+								<span :class="$style.model">
+									{{ item.model }}
+									<N8nIconButton
+										icon="x"
+										variant="ghost"
+										size="xsmall"
+										:aria-label="
+											i18n.baseText('agentComparison.modal.removeModel', {
+												interpolate: { model: item.model },
+											})
+										"
+										data-test-id="comparison-modal-remove-model"
+										@click="removeModel(item)"
+									/>
+								</span>
+							</template>
+						</N8nTag>
 					</li>
 				</ul>
 				<!-- The picker is an "add" control: it has no selection, and every pick joins the list. -->
@@ -291,9 +305,9 @@ async function onCompare() {
 			<N8nText v-if="error" size="small" color="danger" data-test-id="comparison-modal-error">
 				{{ error }}
 			</N8nText>
-			<N8nText size="small" color="warning" data-test-id="comparison-modal-warning">
+			<N8nCallout theme="warning" data-test-id="comparison-modal-warning">
 				{{ i18n.baseText('agentComparison.modal.warning') }}
-			</N8nText>
+			</N8nCallout>
 		</div>
 		<template #footerActions>
 			<N8nButton
@@ -343,8 +357,5 @@ async function onCompare() {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing--4xs);
-	padding: var(--spacing--5xs) var(--spacing--2xs);
-	border: var(--border);
-	border-radius: var(--radius--xl);
 }
 </style>
