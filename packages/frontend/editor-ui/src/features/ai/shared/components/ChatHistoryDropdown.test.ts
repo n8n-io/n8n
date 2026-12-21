@@ -60,8 +60,10 @@ const dropdownStub = {
 		searchPlaceholder: String,
 		width: String,
 		extraPopperClass: String,
+		hasMore: Boolean,
+		loadingMore: Boolean,
 	},
-	emits: ['update:modelValue', 'search', 'select'],
+	emits: ['update:modelValue', 'search', 'select', 'load-more'],
 	methods: { close: vi.fn() },
 };
 
@@ -101,6 +103,20 @@ function mountHistory(
 }
 
 describe('ChatHistoryDropdown', () => {
+	it('forwards paging state and re-emits load-more', async () => {
+		const wrapper = mountHistory([item('a', 0)], false, { hasMore: true, loadingMore: true });
+		const dropdown = wrapper.getComponent({ name: 'N8nDropdownMenu' });
+
+		expect(dropdown.props('hasMore')).toBe(true);
+		expect(dropdown.props('loadingMore')).toBe(true);
+
+		dropdown.vm.$emit('load-more');
+		expect(wrapper.emitted('load-more')).toHaveLength(1);
+
+		await wrapper.setProps({ loading: true });
+		expect(dropdown.props('hasMore')).toBe(false);
+	});
+
 	it('sorts same-day items from newest to oldest', () => {
 		const wrapper = mountHistory([item('older', 0, 9), item('newer', 0, 15)]);
 

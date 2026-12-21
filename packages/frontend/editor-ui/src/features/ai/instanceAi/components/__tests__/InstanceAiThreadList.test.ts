@@ -14,7 +14,6 @@ import { useInstanceAiStore } from '../../instanceAi.store';
 import { useAssistantAgentThreadsStore } from '../../assistantAgent/assistantAgentThreads.store';
 import {
 	INSTANCE_AI_THREAD_VIEW,
-	INSTANCE_AI_THREADS_VIEW,
 	INSTANCE_AI_VIEW,
 } from '../../constants';
 import { useSettingsStore } from '@n8n/stores/settings.store';
@@ -163,7 +162,8 @@ describe('InstanceAiThreadList', () => {
 			await renderList();
 
 		const rows = getAllByTestId('instance-ai-thread-item');
-		expect(rows.at(-1)).toContainElement(getByTestId('instance-ai-thread-sentinel'));
+		expect(rows).not.toHaveLength(0);
+		expect(getByTestId('dropdown-menu-load-more')).toBeInTheDocument();
 
 		await rerender({ filter: () => false });
 		expect(queryAllByTestId('instance-ai-thread-item')).toHaveLength(0);
@@ -188,7 +188,7 @@ describe('InstanceAiThreadList', () => {
 		};
 		const { queryByTestId } = await renderList();
 
-		expect(queryByTestId('instance-ai-thread-sentinel')).not.toBeInTheDocument();
+		expect(queryByTestId('dropdown-menu-load-more')).toBeInTheDocument();
 
 		store.threadHistory = {
 			...store.threadHistory,
@@ -198,8 +198,7 @@ describe('InstanceAiThreadList', () => {
 		await nextTick();
 		await nextTick();
 
-		expect(queryByTestId('instance-ai-thread-sentinel')).not.toBeInTheDocument();
-		expect(observe).not.toHaveBeenCalled();
+		expect(queryByTestId('dropdown-menu-load-more')).not.toBeInTheDocument();
 	});
 
 	it('renames a thread and restores focus without selecting it', async () => {
@@ -281,34 +280,12 @@ describe('InstanceAiThreadList', () => {
 		expect(getAllByTestId('instance-ai-thread-item')).toHaveLength(2);
 	});
 
-	it('renders selectable menu items and hides "View all" when navigation is disabled', async () => {
-		const { getAllByTestId, queryByTestId } = await renderList({ props: { navigate: false } });
+	it('renders selectable menu items when navigation is disabled', async () => {
+		const { getAllByTestId } = await renderList({ props: { navigate: false } });
 
 		const rows = getAllByTestId('instance-ai-thread-item');
 		expect(rows[0].querySelector('a')).toBeNull();
 		expect(rows[0]).toHaveAttribute('role', 'menuitem');
-		expect(queryByTestId('instance-ai-view-all-threads')).not.toBeInTheDocument();
-	});
-
-	it('opens all threads from the "View all" menu item with the keyboard', async () => {
-		const user = userEvent.setup();
-		const { getByPlaceholderText, getByTestId, emitted } = await renderList();
-		const searchInput = getByPlaceholderText('Search conversations');
-
-		expect(getByTestId('instance-ai-view-all-threads')).toHaveAttribute('role', 'menuitem');
-
-		searchInput.focus();
-		await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
-		await vi.waitFor(() => {
-			expect(searchInput).toHaveAttribute(
-				'aria-activedescendant',
-				getByTestId('instance-ai-view-all-threads').id,
-			);
-		});
-		await user.keyboard('{Enter}');
-
-		expect(routerPush).toHaveBeenCalledWith({ name: INSTANCE_AI_THREADS_VIEW });
-		expect(emitted().close).toHaveLength(1);
 	});
 
 	it('shows a "Retry" menu item after a page fails and loads the page again on select', async () => {
@@ -582,7 +559,7 @@ describe('InstanceAiThreadList', () => {
 			store.threadHistory.threads[0].updatedAt = '2026-01-01T00:00:00.000Z';
 		});
 
-		it('shows only the 5 most recent chats, like the sidebar, with "View all" and no paging', async () => {
+		it('shows only the 5 most recent chats, like the sidebar, with no paging', async () => {
 			const store = mockedStore(useInstanceAiStore);
 			store.threadHistory.threads = ['a', 'b', 'c', 'd'].map((id, index) => ({
 				...thread(id),
@@ -595,7 +572,7 @@ describe('InstanceAiThreadList', () => {
 				agentThread('g3', '2026-01-07T00:00:00.000Z'),
 			];
 
-			const { findAllByTestId, queryAllByTestId, queryByTestId, getByRole } = await renderList();
+			const { findAllByTestId, queryAllByTestId, queryByTestId } = await renderList();
 
 			await findAllByTestId('instance-ai-agent-thread-item');
 			const rows = [
@@ -603,11 +580,7 @@ describe('InstanceAiThreadList', () => {
 				...queryAllByTestId('instance-ai-thread-item'),
 			];
 			expect(rows).toHaveLength(5);
-			expect(queryByTestId('instance-ai-thread-sentinel')).toBeNull();
-			const viewAll = getByRole('menuitem', { name: 'View all' });
-			await vi.waitFor(() => {
-				expect(viewAll.querySelector('[data-icon="list"]')).toBeInTheDocument();
-			});
+			expect(queryByTestId('dropdown-menu-load-more')).toBeNull();
 		});
 
 		it('keeps an older active assistant thread visible past the top-5 cutoff', async () => {
@@ -637,7 +610,7 @@ describe('InstanceAiThreadList', () => {
 
 			expect(getAllByTestId('instance-ai-thread-item')).toHaveLength(7);
 			expect(queryAllByTestId('instance-ai-agent-thread-item')).toHaveLength(0);
-			expect(getByTestId('instance-ai-thread-sentinel')).toBeInTheDocument();
+			expect(getByTestId('dropdown-menu-load-more')).toBeInTheDocument();
 		});
 
 		it('merges agent threads found by the server with exactly one request carrying the search term', async () => {

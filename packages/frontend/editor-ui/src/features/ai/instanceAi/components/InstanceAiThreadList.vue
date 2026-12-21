@@ -39,7 +39,7 @@ const props = withDefaults(
 		/** Scope the history shown — applied to `history.threads` before grouping, and to the
 		 * Assistant agent threads in the store. */
 		filter?: (thread: InstanceAiThreadSummary | SystemAgentThreadSummary) => boolean;
-		/** False → selecting a row emits `select` without routing, "View all" is hidden,
+		/** False → selecting a row emits `select` without routing,
 		 * and deleting the active thread emits `deleted(true)` instead of navigating. Use this for an
 		 * embedding host that has no thread route of its own. */
 		navigate?: boolean;
@@ -88,8 +88,8 @@ const activeThreadId = computed(
 		props.activeThreadId ??
 		(typeof route.params.threadId === 'string' ? route.params.threadId : undefined),
 );
-// When n8n Chat is available, the dropdown shows the same few recent chats as the sidebar; "View all"
-// leads to the full, paged list. Reads the store directly, rather than the `history` below:
+// When n8n Chat is available, the dropdown shows the same few recent chats as the sidebar.
+// Reads the store directly, rather than the `history` below:
 // `useMergedChatHistory`'s `enabled` option needs this to be built before it hands `history`
 // back.
 const isRecentOnly = computed(() => showChatIcons.value && !store.threadHistory.search);
@@ -205,7 +205,7 @@ const scopedItems = computed<RecentChatItem[]>(() => {
 	].sort((a, b) => Date.parse(b.thread.updatedAt) - Date.parse(a.thread.updatedAt));
 });
 
-// The recent-only list never pages; "View all" opens the full list.
+// The recent-only list never pages.
 const hasMore = computed(() => {
 	if (isRecentOnly.value) return false;
 	if (usesMergedHistory.value) return mergedHasMore.value;
