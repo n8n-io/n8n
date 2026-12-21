@@ -88,11 +88,16 @@ export class CustomFieldValuesService {
 	 * Applies a partial map of values to a workflow. Keys that are not in the map stay
 	 * unchanged. Pass the `ctx` of the workflow write, so that both writes are in one
 	 * transaction. Rejects a write that clears a required custom field.
+	 *
+	 * A disabled user is accepted when the user is already the stored value, or when
+	 * `isNewWorkflow` is true. A duplicate sends the values of its source workflow
+	 * through create, and create has no link to the source workflow.
 	 */
 	async setForWorkflow(
 		workflowId: string,
 		input: CustomFieldValuesInput,
 		ctx: OperationContext,
+		{ isNewWorkflow = false }: { isNewWorkflow?: boolean } = {},
 	): Promise<void> {
 		const keys = Object.keys(input);
 		if (keys.length === 0) return;
@@ -109,7 +114,7 @@ export class CustomFieldValuesService {
 					if (!definition || !appliesToWorkflows(definition)) {
 						throw new BadRequestError(`The custom field "${key}" does not exist for workflows`);
 					}
-					await this.setValue(workflowId, definition, value, txCtx);
+					await this.setValue(workflowId, definition, value, isNewWorkflow, txCtx);
 				}
 			})
 			.catch((error: unknown) => {
@@ -131,6 +136,7 @@ export class CustomFieldValuesService {
 		workflowId: string,
 		definition: CustomFieldDefinition,
 		value: CustomFieldValuesInput[string],
+		isNewWorkflow: boolean,
 		ctx: OperationContext,
 	) {
 		const { id: definitionId, key, type } = definition;
@@ -153,7 +159,12 @@ export class CustomFieldValuesService {
 		}
 
 		if (type === 'user') {
-			const userId = await this.resolveUserId(key, refs[0], ctx);
+			const storedUserId = isNewWorkflow
+				? undefined
+				: await this.valueRepository.findUserId(workflowId, definitionId, ctx);
+			const userId = await this.resolveUserId(key, refs[0], ctx, (id) =>
+				isNewWorkflow ? true : id === storedUserId,
+			);
 			await this.valueRepository.upsertSingleValue(workflowId, definitionId, { userId }, ctx);
 			return;
 		}
@@ -195,11 +206,16 @@ export class CustomFieldValuesService {
 		return [...optionIds];
 	}
 
-	private async resolveUserId(key: string, ref: CustomFieldValueRef, ctx: OperationContext) {
+	private async resolveUserId(
+		key: string,
+		ref: CustomFieldValueRef,
+		ctx: OperationContext,
+		acceptDisabled: (userId: string) => boolean,
+	) {
 		const userId = 'id' in ref ? ref.id : undefined;
 		const [person] =
 			userId && UUID_REGEX.test(userId) ? await this.valueRepository.findPeople([userId], ctx) : [];
-		if (!person || person.disabled) {
+		if (!person || (person.disabled && !acceptDisabled(person.id))) {
 			throw new BadRequestError(`The custom field "${key}" takes the id of an active member`);
 		}
 		return person.id;

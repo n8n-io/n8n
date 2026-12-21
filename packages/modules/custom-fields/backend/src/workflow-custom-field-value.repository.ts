@@ -99,6 +99,18 @@ export class WorkflowCustomFieldValueRepository {
 		return await this.table.managerFor(ctx).findBy(Person, { id: In(userIds) });
 	}
 
+	/** The user of a `user` custom field on a workflow, or `undefined` when it has no value. */
+	async findUserId(
+		workflowId: string,
+		definitionId: string,
+		ctx: OperationContext,
+	): Promise<string | undefined> {
+		const row = await this.table
+			.managerFor(ctx)
+			.findOneBy(WorkflowCustomFieldValue, { workflowId, definitionId });
+		return row?.userId ?? undefined;
+	}
+
 	async deleteValues(workflowId: string, definitionId: string, ctx: OperationContext) {
 		await this.table.managerFor(ctx).delete(WorkflowCustomFieldValue, { workflowId, definitionId });
 	}

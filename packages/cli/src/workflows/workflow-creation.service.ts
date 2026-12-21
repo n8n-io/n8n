@@ -459,7 +459,9 @@ export class WorkflowCreationService {
 				await transactionManager.save<SharedWorkflow>(newSharedWorkflow);
 
 				if (customFields) {
-					await this.workflowCustomFields.write(workflow.id, customFields, trxCtx);
+					await this.workflowCustomFields.write(workflow.id, customFields, trxCtx, {
+						isNewWorkflow: true,
+					});
 				}
 
 				if (!skipHistoryVersion) {

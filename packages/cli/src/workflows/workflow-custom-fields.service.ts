@@ -33,8 +33,13 @@ export class WorkflowCustomFieldsService {
 	}
 
 	/** Pass the `ctx` of the workflow write, so that both writes are in one transaction. */
-	async write(workflowId: string, customFields: CustomFieldValuesInput, ctx: OperationContext) {
+	async write(
+		workflowId: string,
+		customFields: CustomFieldValuesInput,
+		ctx: OperationContext,
+		options?: { isNewWorkflow?: boolean },
+	) {
 		const service = await this.valuesService();
-		await service?.setForWorkflow(workflowId, customFields, ctx);
+		await service?.setForWorkflow(workflowId, customFields, ctx, options);
 	}
 }

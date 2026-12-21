@@ -1,7 +1,7 @@
 import type { CustomFieldDefinitionResponse } from '@n8n/api-types';
 import { createWorkflow, testDb } from '@n8n/backend-test-utils';
 import type { User } from '@n8n/db';
-import { WorkflowCustomFieldValue } from '@n8n/db';
+import { Person, WorkflowCustomFieldValue } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { DataSource } from '@n8n/typeorm';
 
@@ -18,7 +18,7 @@ const testServer = utils.setupTestServer({
 });
 
 let owner: User;
-let member: User;
+let member: Person;
 let department: CustomFieldDefinitionResponse;
 let region: CustomFieldDefinitionResponse;
 let tier: CustomFieldDefinitionResponse;
@@ -194,6 +194,25 @@ describe('workflow custom field values', () => {
 			.expect(200);
 
 		expect(copy.body.data.customFields).toEqual(customFields);
+	});
+
+	test('a disabled user stays a valid value, but a write cannot set a disabled user', async () => {
+		const leaver = await createMember();
+		const workflow = await createWorkflow({}, owner);
+		await patch(workflow.id, { customFields: { steward: leaver.id } }).expect(200);
+		await Container.get(DataSource).getRepository(Person).update(leaver.id, { disabled: true });
+		const { name, nodes, connections, settings, customFields } = await getWorkflow(workflow.id);
+
+		await patch(workflow.id, { customFields }).expect(200);
+		const copy = await testServer
+			.authAgentFor(owner)
+			.post('/workflows')
+			.send({ name: `${name} copy`, nodes, connections, settings, customFields })
+			.expect(200);
+		expect(copy.body.data.customFields.steward.value.id).toBe(leaver.id);
+
+		const other = await createWorkflow({}, owner);
+		await patch(other.id, { customFields: { steward: leaver.id } }).expect(400);
 	});
 
 	test('concurrent single-value writes leave one row', async () => {
