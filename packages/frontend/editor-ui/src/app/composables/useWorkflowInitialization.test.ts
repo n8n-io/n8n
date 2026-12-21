@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ref, reactive, shallowRef, defineComponent, h } from 'vue';
+import { ref, computed, reactive, shallowRef, defineComponent, h } from 'vue';
 import { setActivePinia } from 'pinia';
 import { useRoute } from 'vue-router';
 import { createTestingPinia } from '@pinia/testing';
@@ -502,8 +502,10 @@ describe('useWorkflowInitialization', () => {
 
 		async function startNewWorkflowThenOpenExisting() {
 			const workflowIdRef = ref('new-wf');
-			vi.mocked(useWorkflowId).mockReturnValueOnce(workflowIdRef);
-			const route = reactive({ ...mockRoute, query: { new: 'true' }, meta: { nodeView: true } });
+			vi.mocked(useWorkflowId).mockReturnValueOnce(computed(() => workflowIdRef.value));
+			const route = reactive({ ...mockRoute });
+			route.query = { new: 'true' };
+			route.meta = { nodeView: true };
 			vi.mocked(useRoute).mockReturnValueOnce(route as unknown as ReturnType<typeof useRoute>);
 
 			const newWorkflowStore = createDocumentStore('new-wf');
