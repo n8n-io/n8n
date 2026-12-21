@@ -19,8 +19,8 @@ const props = defineProps<{
 	environment: PromotionEnvironmentSummary;
 	from?: PromotionEnvironmentProject;
 	to?: PromotionEnvironmentProject;
-	/** The default instance environment of the same direction. */
-	instanceEnvironmentName?: string;
+	/** The default environment of the same direction. */
+	defaultEnvironmentName?: string;
 }>();
 
 const emit = defineEmits<{
@@ -55,9 +55,9 @@ const title = computed(() =>
 
 const fromLine = computed(() => {
 	if (!props.from || fromRemoved.value) return undefined;
-	const effect = props.instanceEnvironmentName
+	const effect = props.defaultEnvironmentName
 		? i18n.baseText(isPromote.value ? `${key}.effect.from.promote` : `${key}.effect.from.apply`, {
-				interpolate: { project: props.from.name, environment: props.instanceEnvironmentName },
+				interpolate: { project: props.from.name, environment: props.defaultEnvironmentName },
 			})
 		: i18n.baseText(
 				isPromote.value ? `${key}.effect.from.none.promote` : `${key}.effect.from.none.apply`,
@@ -76,9 +76,9 @@ const toLine = computed(() =>
 
 // A Promote link moves the project out of the default repository with a commit.
 const removesFilesLine = computed(() =>
-	isPromote.value && props.to && props.instanceEnvironmentName
+	isPromote.value && props.to && props.defaultEnvironmentName
 		? i18n.baseText(`${key}.effect.to.removesFiles`, {
-				interpolate: { project: props.to.name, environment: props.instanceEnvironmentName },
+				interpolate: { project: props.to.name, environment: props.defaultEnvironmentName },
 			})
 		: undefined,
 );

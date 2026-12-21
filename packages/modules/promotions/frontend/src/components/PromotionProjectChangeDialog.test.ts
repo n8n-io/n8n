@@ -50,15 +50,15 @@ describe('PromotionProjectChangeDialog', () => {
 	it.each([
 		{
 			change: 'add on Promote with a default environment',
-			props: { to: finance, instanceEnvironmentName: 'Production' },
+			props: { to: finance, defaultEnvironmentName: 'Production' },
 			title: 'Use Staging for Finance?',
 			text: "Finance will promote to Staging. This will remove Finance's files from the Production repository.",
 		},
 		{
 			change: 'change on Promote with a default environment',
-			props: { from: billing, to: finance, instanceEnvironmentName: 'Production' },
+			props: { from: billing, to: finance, defaultEnvironmentName: 'Production' },
 			title: 'Use Staging for Finance?',
-			text: "Once confirmed, Billing promotes to Production, the default instance environment. The previously connected repository stays as is. Finance will promote to Staging. This will remove Finance's files from the Production repository.",
+			text: "Once confirmed, Billing promotes to Production, the default environment. The previously connected repository stays as is. Finance will promote to Staging. This will remove Finance's files from the Production repository.",
 		},
 		{
 			change: 'remove on Promote without a default environment',
@@ -68,15 +68,15 @@ describe('PromotionProjectChangeDialog', () => {
 		},
 		{
 			change: 'add on Apply with a default environment',
-			props: { environment: environment('apply'), to: finance, instanceEnvironmentName: 'Prod' },
+			props: { environment: environment('apply'), to: finance, defaultEnvironmentName: 'Prod' },
 			title: 'Use Staging for Finance?',
 			text: 'Finance will apply from Staging.',
 		},
 		{
 			change: 'remove on Apply with a default environment',
-			props: { environment: environment('apply'), from: billing, instanceEnvironmentName: 'Prod' },
+			props: { environment: environment('apply'), from: billing, defaultEnvironmentName: 'Prod' },
 			title: 'Stop using Staging for Billing?',
-			text: 'Once confirmed, Billing applies from Prod, the default instance environment. The previously connected repository stays as is.',
+			text: 'Once confirmed, Billing applies from Prod, the default environment. The previously connected repository stays as is.',
 		},
 	])(
 		'says what happens on $change, and sends nothing before the confirm',
@@ -155,7 +155,7 @@ describe('PromotionProjectChangeDialog', () => {
 			new Error('The Git host rejected the push.'),
 		);
 		const { emitted } = renderDialog({
-			props: { from: billing, to: finance, instanceEnvironmentName: 'Production' },
+			props: { from: billing, to: finance, defaultEnvironmentName: 'Production' },
 		});
 		const element = await dialog();
 

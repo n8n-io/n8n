@@ -522,7 +522,7 @@ describe('PromotionProjectEnvironmentsView', () => {
 			const dialog = await pick('Orders production', 'Billing');
 
 			expect(dialog).toHaveTextContent(
-				"Once confirmed, Orders promotes to Production, the default instance environment. The previously connected repository stays as is. Billing will promote to Orders production. This will remove Billing's files from the Production repository.",
+				"Once confirmed, Orders promotes to Production, the default environment. The previously connected repository stays as is. Billing will promote to Orders production. This will remove Billing's files from the Production repository.",
 			);
 		});
 

@@ -71,7 +71,7 @@ const projectChange = ref<{
 	from?: PromotionEnvironmentProject;
 	to?: PromotionEnvironmentProject;
 }>();
-const instanceEnvironmentNames = ref<Partial<Record<PromotionDirection, string>>>({});
+const defaultEnvironmentNames = ref<Partial<Record<PromotionDirection, string>>>({});
 type ApplyPackageProjects = PromotionApplyPackageProjectListPublicDto['data'];
 /** The repository read of the open Apply picker. An empty search reads again; a search or a pick reuses it. */
 const applyReads = new Map<string, Promise<ApplyPackageProjects>>();
@@ -118,7 +118,7 @@ async function load() {
 			fetchPromotionEnvironments(rootStore.publicApiContext, { scope: 'instance' }),
 		]);
 		environments.value = projectEnvironments;
-		instanceEnvironmentNames.value = Object.fromEntries(
+		defaultEnvironmentNames.value = Object.fromEntries(
 			instanceEnvironments.map(({ direction: value, name }) => [value, name]),
 		);
 		loadError.value = false;
@@ -591,7 +591,7 @@ async function onRemoved() {
 			:environment="projectChange.environment"
 			:from="projectChange.from"
 			:to="projectChange.to"
-			:instance-environment-name="instanceEnvironmentNames[projectChange.environment.direction]"
+			:default-environment-name="defaultEnvironmentNames[projectChange.environment.direction]"
 			@update:open="onChangeDialogOpen"
 			@done="onProjectChanged"
 			@outdated="onChangeOutdated"
