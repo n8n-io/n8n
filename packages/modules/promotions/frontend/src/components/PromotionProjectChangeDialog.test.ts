@@ -58,7 +58,7 @@ describe('PromotionProjectChangeDialog', () => {
 			change: 'change on Promote with a default environment',
 			props: { from: billing, to: finance, defaultEnvironmentName: 'Production' },
 			title: 'Use Staging for Finance?',
-			text: 'Once confirmed, Billing promotes to Production, the default environment. The previously connected repository stays as is. Finance will promote to Staging.',
+			text: "Once confirmed, Billing promotes to Production, the default environment. The previously connected repository stays as is. Finance will promote to Staging. This will remove Finance's files from the Production repository.",
 		},
 		{
 			change: 'remove on Promote without a default environment',

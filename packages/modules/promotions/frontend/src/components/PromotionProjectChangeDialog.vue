@@ -74,9 +74,9 @@ const toLine = computed(() =>
 		: undefined,
 );
 
-// Only an add on Promote says it, as in the design.
+// A Promote link removes the project's files from the default repository, on add and on change.
 const removesFilesLine = computed(() =>
-	mode.value === 'add' && isPromote.value && props.to && props.defaultEnvironmentName
+	isPromote.value && props.to && props.defaultEnvironmentName
 		? i18n.baseText(`${key}.effect.to.removesFiles`, {
 				interpolate: { project: props.to.name, environment: props.defaultEnvironmentName },
 			})
