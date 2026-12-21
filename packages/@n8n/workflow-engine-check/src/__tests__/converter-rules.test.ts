@@ -74,12 +74,6 @@ describe('converter rules', () => {
 			kind: 'temporary',
 		},
 		{
-			shape: 'a node with Retry On Fail and On Error "Continue"',
-			target: node({ retryOnFail: true, onError: 'continueRegularOutput' }),
-			code: 'RETRY_ON_FAIL_WITH_CONTINUE',
-			kind: 'temporary',
-		},
-		{
 			shape: 'a Merge node in chooseBranch mode',
 			target: merge(3, 'chooseBranch'),
 			code: 'MERGE_CHOOSE_BRANCH',
@@ -215,6 +209,10 @@ describe('converter rules', () => {
 		{ shape: 'a node with Always Output Data', target: node({ alwaysOutputData: true }) },
 		{ shape: 'a node with Execute Once', target: node({ executeOnce: true }) },
 		{ shape: 'a node with Retry On Fail', target: node({ retryOnFail: true }) },
+		{
+			shape: 'a node with Retry On Fail and On Error "Continue"',
+			target: node({ retryOnFail: true, onError: 'continueRegularOutput' }),
+		},
 		{
 			shape: 'a disabled node with Retry On Fail',
 			target: node({ retryOnFail: true, disabled: true }),

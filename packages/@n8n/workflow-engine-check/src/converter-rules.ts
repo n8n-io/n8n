@@ -42,16 +42,6 @@ function findNodeReasons(node: INode): EngineV2Reason[] {
 	if (node.onError === 'continueErrorOutput') {
 		reasons.push(temporaryReason(node, 'CONTINUE_ERROR_OUTPUT', 'it uses the error output'));
 	}
-	const continues = node.continueOnFail === true || node.onError === 'continueRegularOutput';
-	if (node.retryOnFail === true && continues) {
-		reasons.push(
-			temporaryReason(
-				node,
-				'RETRY_ON_FAIL_WITH_CONTINUE',
-				'it uses Retry On Fail with On Error set to continue',
-			),
-		);
-	}
 
 	if (node.type === MERGE_NODE_TYPE) reasons.push(...findMergeReasons(node));
 	if (node.type === SPLIT_IN_BATCHES_NODE_TYPE) reasons.push(...findSplitInBatchesReasons(node));

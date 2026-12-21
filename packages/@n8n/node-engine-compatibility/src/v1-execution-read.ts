@@ -157,7 +157,7 @@ export interface ExecutionProgressRead {
 export function toV1RunsByNodeId({ steps, subExecutions }: ExecutionProgressRead): IRunData {
 	const runs: Array<{ step: StepProgressDetail; taskData: ITaskData }> = [];
 	for (const step of steps) {
-		const executionStatus = TASK_STATUS_V1.get(step.status);
+		const executionStatus = taskStatusV1(step.status, step.hasError === true);
 		if (executionStatus === undefined) continue;
 
 		runs.push({
@@ -228,7 +228,7 @@ function toStepRuns(graph: WorkflowGraph, steps: StepDetail[]): StepRun[] {
 
 	const runs: StepRun[] = [];
 	for (const step of steps) {
-		const executionStatus = TASK_STATUS_V1.get(step.status);
+		const executionStatus = taskStatusV1(step.status, step.error !== null);
 		if (executionStatus === undefined) continue;
 
 		const nodeName = lineage.namesById.get(step.nodeId);
@@ -276,6 +276,15 @@ function toLineage(graph: WorkflowGraph, steps: StepDetail[]): SourceLineage {
 	);
 }
 
+/**
+ * A step that completed with an error is one the engine went on past. v1 marks
+ * such a node `error`, and keeps the data that it passed through.
+ */
+function taskStatusV1(status: StepStatus, hasError: boolean): ExecutionStatus | undefined {
+	if (status === 'completed' && hasError) return 'error';
+	return TASK_STATUS_V1.get(status);
+}
+
 function toTaskData(
 	step: StepDetail,
 	executionStatus: ExecutionStatus,
@@ -288,8 +297,10 @@ function toTaskData(
 		executionIndex,
 		source,
 		executionStatus,
-		// Every output slot is `main`: no other connection type exists here.
-		...(step.outputs === null
+		// Every output slot is `main`: no other connection type exists here. A
+		// failed step can hold the outputs that the engine emits if it goes on
+		// past the failure. v1 shows no data for a failed node.
+		...(step.outputs === null || step.status === 'failed'
 			? {}
 			: { data: { [MAIN_CONNECTION_TYPE]: toMainOutputs(step, namesById) } }),
 		...(step.error === null ? {} : { error: toV1Error(step.error) }),

@@ -21,7 +21,10 @@ type Run = {
 };
 
 /** The node settings of the node under test, as the editor writes them. */
-type NodeSettings = Pick<INode, 'retryOnFail' | 'maxTries' | 'waitBetweenTries'>;
+type NodeSettings = Pick<
+	INode,
+	'retryOnFail' | 'maxTries' | 'waitBetweenTries' | 'onError' | 'continueOnFail'
+>;
 
 /** A manual trigger, then the node under test with the given node settings. */
 function workflowWith(subject: ReturnType<typeof node>, settings: NodeSettings): IWorkflowBase {
@@ -48,6 +51,22 @@ function flakyRequestWorkflow(path: string, settings: NodeSettings): IWorkflowBa
 		},
 	});
 	return workflowWith(request, settings);
+}
+
+/**
+ * The HTTP Request node handles continue-on-failure for each item itself, so
+ * it never throws then. This node always throws, so the engine decides.
+ */
+function alwaysThrowsWorkflow(settings: NodeSettings): IWorkflowBase {
+	const stop = node({
+		type: 'n8n-nodes-base.stopAndError',
+		version: 1,
+		config: {
+			name: SUBJECT_NAME,
+			parameters: { errorType: 'errorMessage', errorMessage: 'still down' },
+		},
+	});
+	return workflowWith(stop, settings);
 }
 
 async function respond(
@@ -140,6 +159,93 @@ test.describe(
 			expect(runs[0].error?.message).toContain('Service unavailable');
 			expect(error).toBeDefined();
 			expect(await services.proxy.wasRequestMade({ method: 'GET', path }, 2)).toBe(true);
+		});
+
+		// A node that continues on failure for each item returns an error item
+		// instead of throwing. v1 runs it again when its first item is an error.
+		test('should run the node again when its first item is an error @engine:v2', async ({
+			api,
+			services,
+		}) => {
+			const path = `/${nanoid()}`;
+			await respond(services.proxy, path, 500, { remainingTimes: 1, unlimited: false });
+			await respond(services.proxy, path, 200, { unlimited: true });
+
+			const { execution, runs } = await runAndRead(
+				api,
+				flakyRequestWorkflow(path, {
+					retryOnFail: true,
+					maxTries: 3,
+					waitBetweenTries: SHORTEST_WAIT_MS,
+					onError: 'continueRegularOutput',
+				}),
+			);
+
+			expect(execution.status).toBe('success');
+			expect(runs).toHaveLength(1);
+			expect(runs[0].executionStatus).toBe('success');
+			expect(runs[0].data?.main[0].map(({ json }) => json)).toEqual([{ ok: true }]);
+			expect(await services.proxy.wasRequestMade({ method: 'GET', path }, 2)).toBe(true);
+		});
+
+		// The API answers 200 with an error field, so the node returns an error
+		// item without any On Error setting. v1 tries again, then keeps the
+		// output of the last try and goes on.
+		test('should keep the error item of the last try and go on @engine:v2', async ({
+			api,
+			services,
+		}) => {
+			const path = `/${nanoid()}`;
+			await services.proxy.createExpectation({
+				httpRequest: { method: 'GET', path },
+				httpResponse: {
+					statusCode: 200,
+					headers: { 'Content-Type': ['application/json'] },
+					body: JSON.stringify({ error: 'channel_not_found' }),
+				},
+				times: { unlimited: true },
+			});
+
+			const { execution, runs } = await runAndRead(
+				api,
+				flakyRequestWorkflow(path, {
+					retryOnFail: true,
+					maxTries: 2,
+					waitBetweenTries: SHORTEST_WAIT_MS,
+				}),
+			);
+
+			expect(execution.status).toBe('success');
+			expect(runs).toHaveLength(1);
+			expect(runs[0].executionStatus).toBe('success');
+			expect(runs[0].data?.main[0].map(({ json }) => json)).toEqual([
+				{ error: 'channel_not_found' },
+			]);
+			expect(await services.proxy.wasRequestMade({ method: 'GET', path }, 2)).toBe(true);
+		});
+
+		test('should go on past the node after the last try when it continues on failure @engine:v2', async ({
+			api,
+		}) => {
+			const { execution, runs, error } = await runAndRead(
+				api,
+				alwaysThrowsWorkflow({
+					retryOnFail: true,
+					maxTries: 2,
+					waitBetweenTries: WAIT_BETWEEN_TRIES_MS,
+					onError: 'continueRegularOutput',
+				}),
+			);
+
+			expect(execution.status).toBe('success');
+			expect(error).toBeUndefined();
+			expect(runs).toHaveLength(1);
+			// The run spans both tries and the wait between them, so the node ran again.
+			expect(runs[0].executionTime).toBeGreaterThanOrEqual(WAIT_BETWEEN_TRIES_MS);
+			// The node keeps its error, and passes its input through.
+			expect(runs[0].executionStatus).toBe('error');
+			expect(runs[0].error).toMatchObject({ message: 'still down' });
+			expect(runs[0].data?.main[0]).toHaveLength(1);
 		});
 	},
 );

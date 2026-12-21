@@ -85,14 +85,6 @@ export const engineRefusals: EngineRefusal[] = [
 		check: { code: 'CONTINUE_ERROR_OUTPUT' },
 	},
 	{
-		name: 'a node has Retry On Fail and continues on failure',
-		workflow: fromTrigger('Node', [
-			{ ...noOp('Node'), retryOnFail: true, onError: 'continueRegularOutput' },
-		]),
-		engineError: 'Retry On Fail with On Error set to continue',
-		check: { code: 'RETRY_ON_FAIL_WITH_CONTINUE' },
-	},
-	{
 		name: 'a Split In Batches node has Execute Once on',
 		workflow: fromTrigger('Loop', [{ ...splitInBatches('Loop'), executeOnce: true }]),
 		engineError: 'Split In Batches node with Execute Once',

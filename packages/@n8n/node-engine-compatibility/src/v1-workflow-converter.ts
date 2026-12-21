@@ -222,14 +222,6 @@ export class V1WorkflowConverter {
 			return { id: node.id, name: node.name, type: 'batch', config: toBatchConfig(node) };
 		}
 
-		// The step executor goes on past such a node's errors itself, so the
-		// engine would never see a failure to retry.
-		if (node.retryOnFail === true && continuesOnFailure(node)) {
-			throw new UnsupportedWorkflowError(
-				`Node "${node.name}" uses Retry On Fail with On Error set to continue, which is not supported yet.`,
-			);
-		}
-
 		const config = toV1NodeStepConfig(node, subNodeTrees.subNodesOf(node));
 		const graphNode: GraphNode = { id: node.id, name: node.name, type: 'v1-node', config };
 		// Set only when true, so every other node serializes without the key.
@@ -492,29 +484,36 @@ export class V1WorkflowConverter {
 	}
 }
 
-/** Whether the node goes on past an error, as v1's On Error settings say. */
+/** Whether the node goes on past an error that it throws, as v1's On Error settings say. */
 function continuesOnFailure(node: INode): boolean {
 	return node.continueOnFail === true || node.onError === 'continueRegularOutput';
 }
 
 /**
- * The retry policy of a node, from its Retry On Fail setting, with v1's
- * defaults and bounds. Later sources, such as an instance default, merge into
- * the same policy.
+ * The retry policy of a node, from the node's own settings: Retry On Fail,
+ * with v1's defaults and bounds, and On Error, which makes the execution go
+ * on past the failure of the last run. Later sources, such as an instance
+ * default, merge into the same policy.
  */
 function toRetryPolicy(node: INode): RetryPolicy | undefined {
-	if (node.retryOnFail !== true) return undefined;
-	return {
-		retryOn: 'any-error',
-		stopAfter: {
-			// Rounded up: v1 loops while the try index is below the setting, so 2.5 means 3 tries.
-			attempts: clamp(Math.ceil(node.maxTries || RETRY_DEFAULTS.maxTries), RETRY_BOUNDS.maxTries),
-		},
-		initialDelayMs: clamp(
+	const retries = node.retryOnFail === true;
+	const continues = continuesOnFailure(node);
+	if (!retries && !continues) return undefined;
+
+	const policy: RetryPolicy = { retryOn: 'any-error', stopAfter: { attempts: 1 } };
+	if (retries) {
+		// Rounded up: v1 loops while the try index is below the setting, so 2.5 means 3 tries.
+		policy.stopAfter.attempts = clamp(
+			Math.ceil(node.maxTries || RETRY_DEFAULTS.maxTries),
+			RETRY_BOUNDS.maxTries,
+		);
+		policy.initialDelayMs = clamp(
 			node.waitBetweenTries || RETRY_DEFAULTS.waitBetweenTriesMs,
 			RETRY_BOUNDS.waitBetweenTriesMs,
-		),
-	};
+		);
+	}
+	if (continues) policy.onExhausted = 'continue';
+	return policy;
 }
 
 function toV1NodeStepConfig(node: INode, subNodes: SubNode[]): V1NodeStepConfig {
@@ -522,6 +521,7 @@ function toV1NodeStepConfig(node: INode, subNodes: SubNode[]): V1NodeStepConfig 
 		nodeType: node.type,
 		typeVersion: node.typeVersion,
 		parameters: node.parameters,
+		// Read by nodes that go on past an error for one item, inside their own run.
 		continueOnFail: continuesOnFailure(node),
 	};
 	// Set only when present, so a node without them serializes without the keys.

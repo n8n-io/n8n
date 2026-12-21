@@ -367,6 +367,8 @@ describe('V1WorkflowConverter', () => {
 					parameters: { mode: 'manual', includeOtherFields: true },
 					continueOnFail: true,
 				},
+				// The engine goes on past the failure of the node's only run.
+				retryPolicy: { retryOn: 'any-error', stopAfter: { attempts: 1 }, onExhausted: 'continue' },
 			});
 		});
 
@@ -407,11 +409,13 @@ describe('V1WorkflowConverter', () => {
 			it.each([
 				['continueOnFail', { continueOnFail: true }],
 				['On Error "Continue"', { onError: 'continueRegularOutput' as const }],
-			])('refuses Retry On Fail together with %s, which is not supported yet', (_, settings) => {
-				expect(() => convert({ retryOnFail: true, ...settings })).toThrow(UnsupportedWorkflowError);
-				expect(() => convert({ retryOnFail: true, ...settings })).toThrow(
-					'Retry On Fail with On Error set to continue',
-				);
+			])('goes on past the failure of the last try with %s', (_, settings) => {
+				expect(convert({ retryOnFail: true, ...settings })?.retryPolicy).toEqual({
+					retryOn: 'any-error',
+					stopAfter: { attempts: 3 },
+					initialDelayMs: 1000,
+					onExhausted: 'continue',
+				});
 			});
 
 			it('puts no retry policy on a node that does not retry', () => {
@@ -419,7 +423,10 @@ describe('V1WorkflowConverter', () => {
 			});
 		});
 
-		it('gives a node without Retry On Fail no retry policy, also when it continues on failure', () => {
+		it.each([
+			['continueOnFail', { continueOnFail: true }],
+			['On Error "Continue"', { onError: 'continueRegularOutput' as const }],
+		])('goes on past the failure of a node with %s', (_, settings) => {
 			const graph = converter.convert(
 				workflow({
 					nodes: [
@@ -431,7 +438,32 @@ describe('V1WorkflowConverter', () => {
 							typeVersion: 3.4,
 							position: [200, 0],
 							parameters: {},
-							continueOnFail: true,
+							...settings,
+						},
+					],
+					connections: { 'When clicking Execute': { main: [[main('Edit Fields')]] } },
+				}),
+			);
+
+			expect(graph.nodes.find((node) => node.id === 'set-uuid')?.retryPolicy).toEqual({
+				retryOn: 'any-error',
+				stopAfter: { attempts: 1 },
+				onExhausted: 'continue',
+			});
+		});
+
+		it('gives a node that stops on failure no retry policy', () => {
+			const graph = converter.convert(
+				workflow({
+					nodes: [
+						manualTrigger,
+						{
+							id: 'set-uuid',
+							name: 'Edit Fields',
+							type: 'n8n-nodes-base.set',
+							typeVersion: 3.4,
+							position: [200, 0],
+							parameters: {},
 						},
 					],
 					connections: { 'When clicking Execute': { main: [[main('Edit Fields')]] } },

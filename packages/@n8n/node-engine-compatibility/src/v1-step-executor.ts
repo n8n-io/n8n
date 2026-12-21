@@ -5,7 +5,7 @@ import type {
 	StepExecutionResult,
 	StepSlots,
 } from '@n8n/engine';
-import { attachStepErrorDetails } from '@n8n/engine';
+import { attachContinueOutputs, attachStepErrorDetails } from '@n8n/engine';
 import { UnrecognizedNodeTypeError } from 'n8n-core';
 import type { EngineRequest, INode, INodeExecutionData, INodeType, Workflow } from 'n8n-workflow';
 import {
@@ -22,6 +22,7 @@ import { UnexpectedError } from '@n8n/errors';
 
 import {
 	EngineRequestNotSupportedError,
+	ErrorItemOutputError,
 	InvalidWaitDateError,
 	MalformedStepConfigError,
 	UnsupportedNodeTypeError,
@@ -63,6 +64,22 @@ import {
 	toV1Workflow,
 } from './v1-adapters';
 import { nodeNamesById } from './v1-run-data';
+
+/**
+ * v1 retries a node whose first output item is an error (`checkFailure` in
+ * `workflow-execute.ts`), but only when Retry On Fail is on: here, when the
+ * retry policy gives the step more than one run. Such an item comes from a
+ * node that goes on past an error for one item.
+ */
+function errorItemFailure(
+	graphNode: GraphNode,
+	outputs: INodeExecutionData[][],
+): Error | undefined {
+	if ((graphNode.retryPolicy?.stopAfter.attempts ?? 1) <= 1) return undefined;
+	const error = outputs[0]?.[0]?.json?.error;
+	if (error === undefined || error === null || error === false) return undefined;
+	return new ErrorItemOutputError(graphNode.name, error);
+}
 
 /**
  * Turns what the node recorded into a wait declaration.
@@ -207,20 +224,32 @@ export class V1StepExecutor implements IStepExecutor {
 
 		try {
 			return await workflow.expression.withIsolate(async () => {
-				const nodeResult = await this.runNode({ nodeType, context, stepConfig, response });
-				if (Array.isArray(nodeResult)) {
+				const run = await this.runNode({ nodeType, context, stepConfig, response });
+				if (run.kind === 'outputs') {
 					const outputs = stepConfig.alwaysOutputData
 						? ensureAlwaysOutputData(
-								nodeResult,
+								run.outputs,
 								request.inputs,
 								countMainOutputs(workflow, node, nodeType),
 							)
-						: nodeResult;
-					return toStepResult(context, relinkOutputItems(outputs, links));
+						: run.outputs;
+					const relinked = relinkOutputItems(outputs, links);
+					// A graph stored before retry policies existed has no policy that
+					// continues, so the input items pass through here, as they did then.
+					const policyContinues = request.node.retryPolicy?.onExhausted === 'continue';
+					if (run.failure && !policyContinues) return toStepResult(context, relinked);
+					const failure = run.failure ?? errorItemFailure(request.node, relinked);
+					if (failure === undefined) return toStepResult(context, relinked);
+					// The node's retry policy decides if the node runs again, or if the
+					// execution goes on past the failure. If it goes on, the step emits
+					// these outputs, and not a wait that the node declared before.
+					throw attachContinueOutputs(failure, toStepOutputs(relinked), {
+						returned: run.failure === undefined,
+					});
 				} else {
 					return {
 						actions: toActionsDeclaration(
-							nodeResult,
+							run.request,
 							node.name,
 							stepConfig.subNodes ?? [],
 							items[0]?.length ?? 0,
@@ -307,9 +336,10 @@ export class V1StepExecutor implements IStepExecutor {
 	/**
 	 * Runs the node and settles its cleanup functions.
 	 *
-	 * Cleanup errors propagate only when the node itself succeeded. A node
-	 * failure with `continueOnFail` passes the input items through as output.
-	 * A null result yields no output.
+	 * A cleanup error fails the run only when the node itself succeeded. A node
+	 * failure with `continueOnFail` returns the failure, with the input items
+	 * as the outputs to pass through if the engine goes on past it. A null
+	 * result yields no output.
 	 * Only a node with sub-nodes may return an `EngineRequest`.
 	 */
 	private async runNode({
@@ -317,7 +347,10 @@ export class V1StepExecutor implements IStepExecutor {
 		context,
 		stepConfig,
 		response,
-	}: RunNodeParams): Promise<INodeExecutionData[][] | EngineRequest<unknown>> {
+	}: RunNodeParams): Promise<
+		| { kind: 'outputs'; outputs: INodeExecutionData[][]; failure?: Error }
+		| { kind: 'request'; request: EngineRequest<unknown> }
+	> {
 		let result: NodeRunResult;
 		try {
 			const value = isNodeClassInstance(nodeType)
@@ -335,12 +368,18 @@ export class V1StepExecutor implements IStepExecutor {
 				const rejected = closeResults.find(
 					(closeResult): closeResult is PromiseRejectedResult => closeResult.status === 'rejected',
 				);
+				// A failed cleanup fails the run, as a node error does, so a node
+				// that continues on failure passes its input items through, as in v1.
 				if (rejected) {
-					throw rejected.reason instanceof Error
-						? rejected.reason
-						: new UnexpectedError("Error on node's close function", {
-								extra: { nodeName: context.getNode().name },
-							});
+					result = {
+						ok: false,
+						error:
+							rejected.reason instanceof Error
+								? rejected.reason
+								: new UnexpectedError("Error on node's close function", {
+										extra: { nodeName: context.getNode().name },
+									}),
+					};
 				}
 			}
 		}
@@ -356,15 +395,25 @@ export class V1StepExecutor implements IStepExecutor {
 			// The node failed, so do not start a sub-execution it may have declared
 			// before failing. This holds for continueOnFail too.
 			context.subWorkflowCalls.declaration = undefined;
-			if (!context.continueOnFail()) throw withV1ErrorDetails(result.error);
-			return [context.getInputData()];
+			const failure = withV1ErrorDetails(result.error);
+			if (!context.continueOnFail()) throw failure;
+			return {
+				kind: 'outputs',
+				outputs: [context.getInputData()],
+				failure: failure instanceof Error ? failure : new Error(String(failure)),
+			};
 		}
 
-		if (result.value === null || result.value === undefined) return [];
+		if (result.value === null || result.value === undefined)
+			return { kind: 'outputs', outputs: [] };
 
-		if (Array.isArray(result.value)) return result.value as INodeExecutionData[][];
+		if (Array.isArray(result.value)) {
+			return { kind: 'outputs', outputs: result.value as INodeExecutionData[][] };
+		}
 
-		if (stepConfig.subNodes && isEngineRequest(result.value)) return result.value;
+		if (stepConfig.subNodes && isEngineRequest(result.value)) {
+			return { kind: 'request', request: result.value };
+		}
 
 		throw new EngineRequestNotSupportedError(context.getNode().type);
 	}
