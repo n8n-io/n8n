@@ -1,0 +1,28 @@
+packages/cli/src/modules/runtime-credentials/runtime-credentials-execute-start.handler.ts
+  s_7020bbf2fe55c6::t_2d40e6febe772c 1-3,6-10,15-22,54
+  s_7020bbf2fe55c6::t_b0c544b2d1feaf 4-5,11-14,23-53
+packages/cli/src/modules/runtime-credentials/runtime-credentials.module.ts
+  s_7020bbf2fe55c6::t_173400c3762bd4 17
+packages/cli/src/external-hooks.ts
+  s_7020bbf2fe55c6::t_2907f9ddbe38bf 15
+  s_7020bbf2fe55c6::t_dc2c20d83817b2 29-38
+  s_7020bbf2fe55c6::t_2c73d42fbb155b 171-176
+packages/cli/src/modules/runtime-credentials/__tests__/runtime-credentials-execute-start.handler.test.ts
+  s_7020bbf2fe55c6::t_07379f1ccb067c 1-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1b295d6d92a3aac42fb2048f476292a790098106",
+  "prompts": {},
+  "sessions": {
+    "s_7020bbf2fe55c6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8e00c1a5-09f0-454d-8620-5605176273ca",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

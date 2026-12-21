@@ -1,0 +1,34 @@
+packages/frontend/@n8n/i18n/src/locales/en.json
+  h_23d60aac2fe72e 11501-11502
+packages/frontend/editor-ui/src/features/agents/__tests__/toolDisplayName.test.ts
+  h_23d60aac2fe72e 145-151,172-216
+packages/frontend/editor-ui/src/features/agents/components/AgentChatPanel.vue
+  h_23d60aac2fe72e 2906
+packages/frontend/editor-ui/src/features/agents/components/AgentSessionTimelinePanel.vue
+  h_23d60aac2fe72e 656
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelineChart.vue
+  h_23d60aac2fe72e 3,36,146-148,152
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelineRow.vue
+  h_23d60aac2fe72e 26,110
+packages/frontend/editor-ui/src/features/agents/components/SessionTimelineTable.vue
+  h_23d60aac2fe72e 26,302,372
+packages/frontend/editor-ui/src/features/agents/components/timeline-items/SessionCapabilityItem.vue
+  h_23d60aac2fe72e 20,72-73,78,87
+packages/frontend/editor-ui/src/features/agents/composables/useAgentBackgroundJobs.ts
+  h_23d60aac2fe72e 63,179,190-192,194,196,204,216,220,248,264
+packages/frontend/editor-ui/src/features/agents/utils/relative-time.ts
+  h_23d60aac2fe72e 137-146,148-152
+packages/frontend/editor-ui/src/features/agents/utils/toolDisplayName.ts
+  h_23d60aac2fe72e 83,93-100,104-116,131,159,164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4ec3f7b878c76558e7f4e106db325c9a6ce33552",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

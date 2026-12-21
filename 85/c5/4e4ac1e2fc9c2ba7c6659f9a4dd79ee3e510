@@ -1,0 +1,37 @@
+packages/cli/src/services/locales/translated-type-files.service.ts
+  s_90e5fb92934817::t_8545208576f7af 49-50
+packages/cli/src/controllers/node-types.controller.ts
+  s_90e5fb92934817::t_8545208576f7af 85,93
+packages/cli/src/services/locales/__tests__/translated-type-files.service.test.ts
+  s_90e5fb92934817::t_8545208576f7af 223,226
+packages/cli/src/services/locales/locales.service.ts
+  s_90e5fb92934817::t_8545208576f7af 110
+packages/cli/src/services/locales/__tests__/node-translations.service.test.ts
+  s_90e5fb92934817::t_4b2a9350659030 1-10,12-85
+  s_90e5fb92934817::t_196ae542e1bd42 11
+packages/cli/src/services/locales/node-translations.service.ts
+  s_90e5fb92934817::t_8545208576f7af 3,22-37,41,49-58,60-62,64,66-70,89,93-94,96-110,128-129
+packages/cli/src/controllers/__tests__/node-types.controller.test.ts
+  s_90e5fb92934817::t_8545208576f7af 21-28,50,70,83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "85c54e4ac1e2fc9c2ba7c6659f9a4dd79ee3e510",
+  "prompts": {},
+  "humans": {
+    "h_c63dce324dfc7b": {
+      "author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  },
+  "sessions": {
+    "s_90e5fb92934817": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc1694d1-4c88-4d2a-9468-c6028aa83a58",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "konstantintieber <konstantin.tieber@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+packages/modules/code-sandbox/backend/src/__tests__/code-sandbox-backend.test.ts
+  h_8fb27e0cdf6d1e 219-240
+packages/modules/code-sandbox/backend/src/code-sandbox-backend.ts
+  h_8fb27e0cdf6d1e 50
+packages/modules/code-sandbox/backend/src/task-metrics.ts
+  h_8fb27e0cdf6d1e 8,29,38-40
+packages/modules/code-sandbox/backend/src/task-outcome.ts
+  h_8fb27e0cdf6d1e 32-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fd09157cdffb4f0c5ccf2760be405b7171cd43cf",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}

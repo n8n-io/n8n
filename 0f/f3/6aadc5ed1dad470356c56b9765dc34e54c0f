@@ -1,0 +1,25 @@
+packages/cli/src/modules/promotions.ee/promotion-environments.service.ts
+  s_4f8332eb120f3a::t_d38bef0473d22a 355,481
+packages/cli/src/events/__tests__/log-streaming-event-relay.test.ts
+  s_4f8332eb120f3a::t_890fa1f2abc980 6032
+packages/cli/src/events/relays/log-streaming.event-relay.ts
+  s_4f8332eb120f3a::t_890fa1f2abc980 2652,2663
+packages/cli/src/events/maps/relay.event-map.ts
+  s_4f8332eb120f3a::t_890fa1f2abc980 2106-2107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0ff36aadc5ed1dad470356c56b9765dc34e54c0f",
+  "prompts": {},
+  "sessions": {
+    "s_4f8332eb120f3a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "941149f6-633b-4fcc-9219-19ee3c724a97",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andreas Fitzek <andreas.fitzek@n8n.io>"
+    }
+  }
+}

@@ -1,0 +1,102 @@
+packages/frontend/@n8n/design-system/src/components/N8nMarkdown/Markdown.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 7-13,65,112,115-116,162,231
+packages/frontend/@n8n/design-system/src/components/N8nMarkdownEditor/MarkdownEditor.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 41
+packages/frontend/@n8n/design-system/src/components/N8nPulse/Pulse.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 8
+packages/frontend/@n8n/design-system/src/components/N8nStatusDot/StatusDot.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 8
+packages/frontend/@n8n/design-system/src/components/N8nPopover/Popover.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 23
+packages/frontend/@n8n/design-system/src/components/N8nSuggestedActions/SuggestedActions.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 10
+packages/frontend/@n8n/design-system/src/components/N8nUserInfo/UserInfo.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 8
+packages/frontend/@n8n/design-system/src/components/N8nSendStopButton/N8nSendStopButton.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 8
+packages/frontend/@n8n/design-system/src/components/N8nScrollArea/N8nScrollArea.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 8
+packages/frontend/@n8n/design-system/src/components/N8nResizeWrapper/ResizeWrapper.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 11
+packages/frontend/@n8n/design-system/src/components/TableHeaderControlsButton/TableHeaderControlsButton.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 19
+packages/frontend/@n8n/design-system/src/components/N8nToggle/Toggle.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 9
+packages/frontend/@n8n/design-system/src/components/N8nSidebar/Sidebar.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 45
+packages/frontend/@n8n/design-system/src/components/N8nUserSelect/UserSelect.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 9
+packages/frontend/@n8n/design-system/src/components/N8nVisuallyHidden/VisuallyHidden.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 8
+packages/frontend/@n8n/design-system/src/components/N8nNodeCreatorNode/NodeCreatorNode.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 6-12,16,28,37,55,68
+packages/frontend/@n8n/design-system/src/components/N8nRadioGroup/RadioGroup.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 15
+packages/frontend/@n8n/design-system/src/components/N8nSegmentControl/SegmentControl.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 16
+packages/frontend/@n8n/design-system/src/components/N8nSpinner/Spinner.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 8
+packages/frontend/@n8n/design-system/src/components/N8nMenuItem/MenuItem.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 10
+packages/frontend/@n8n/design-system/src/components/N8nTimeAgo/TimeAgo.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 11
+packages/frontend/@n8n/design-system/src/components/N8nSticky/Sticky.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 11,112-114
+  s_81521b37f1cd53::t_75e29bdd76360f 115
+packages/frontend/@n8n/design-system/src/components/N8nSelectableList/SelectableList.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 10
+packages/frontend/@n8n/design-system/src/components/N8nText/Text.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 8
+packages/frontend/@n8n/design-system/src/components/N8nToggleGroup/ToggleGroup.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 15
+packages/frontend/@n8n/design-system/src/components/N8nUsersList/UsersList.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 10
+packages/frontend/@n8n/design-system/src/components/PreviewBadge/PreviewBadge.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 9
+packages/frontend/@n8n/design-system/src/components/N8nStepper/Stepper.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 22
+packages/frontend/@n8n/design-system/src/components/N8nRadioGroup/Radio.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 17
+packages/frontend/@n8n/design-system/src/components/N8nRecycleScroller/RecycleScroller.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 9
+packages/frontend/@n8n/design-system/src/components/N8nSelectedItemsInfo/SelectedItemsInfo.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 10
+packages/frontend/@n8n/design-system/src/components/N8nSwitch/Switch.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 10
+packages/frontend/@n8n/design-system/src/components/N8nSlider/Slider.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 10
+packages/frontend/@n8n/design-system/src/components/N8nNodeIcon/NodeIcon.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 14,42,45
+packages/frontend/@n8n/design-system/src/components/N8nTag/Tag.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 9
+packages/frontend/@n8n/design-system/src/components/N8nTooltip/TooltipProvider.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 10
+packages/frontend/@n8n/design-system/src/components/N8nTree/Tree.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 8
+packages/frontend/@n8n/design-system/src/components/N8nNotice/Notice.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 8
+packages/frontend/@n8n/design-system/src/components/N8nPagination/Pagination.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 10
+packages/frontend/@n8n/design-system/src/components/N8nTabs/Tabs.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 13
+packages/frontend/@n8n/design-system/src/components/N8nUserStack/UserStack.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 9
+packages/frontend/@n8n/design-system/src/components/NewBadge/NewBadge.stories.ts
+  s_81521b37f1cd53::t_49c371be7fb4e2 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "560f10cff4126e8d0d4b6736c330015855db86ed",
+  "prompts": {},
+  "sessions": {
+    "s_81521b37f1cd53": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "42ce2c09-279a-4d98-8b80-bd4cf533304a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "alex <alex@n8n.io>"
+    }
+  }
+}

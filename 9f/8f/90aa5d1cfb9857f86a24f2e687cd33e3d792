@@ -12,6 +12,14 @@ packages/cli/src/workflows/publication/workflow-publication-applier.ts
   "base_commit_sha": "9f8f90aa5d1cfb9857f86a24f2e687cd33e3d792",
   "prompts": {},
   "sessions": {
+    "s_21c35c11af013f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "21291d16-1f81-46bc-b5ee-47e7ffc98d64",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    },
     "s_59c80e1e92410b": {
       "agent_id": {
         "tool": "claude",

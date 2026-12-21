@@ -1,0 +1,18 @@
+packages/@n8n/agents/src/index.ts
+  h_23d60aac2fe72e 245
+packages/@n8n/agents/src/sdk/__tests__/tool-deferral.test.ts
+  h_23d60aac2fe72e 5,125-152
+packages/@n8n/agents/src/sdk/agent.ts
+  h_23d60aac2fe72e 190-203,367,795,797,1300,1304-1309,1359-1370
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c5953de768072fa12a1dd0023cd7f3461fe205ba",
+  "prompts": {},
+  "humans": {
+    "h_23d60aac2fe72e": {
+      "author": "Michael Drury <michael.drury@n8n.io>"
+    }
+  }
+}

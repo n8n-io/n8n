@@ -1,0 +1,21 @@
+packages/modules/promotions/frontend/src/components/PromotionProjectPicker.test.ts
+  s_a400446307307e::t_9ca5a65153d78d 235-255
+packages/modules/promotions/frontend/src/components/PromotionProjectPicker.vue
+  s_a400446307307e::t_9ca5a65153d78d 51,110-111,115-116,197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "81e595f8e7df658bcc56f735617246a3c78aa30d",
+  "prompts": {},
+  "sessions": {
+    "s_a400446307307e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3588d77c-b868-4d1a-b3d7-3bb78cb3b2de",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jan K. <jan.kalkan@n8n.io>"
+    }
+  }
+}

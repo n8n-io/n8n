@@ -1,0 +1,58 @@
+packages/quality/testing/engine-parity/oxlint.config.mts
+  h_8fb27e0cdf6d1e 1-8
+packages/quality/testing/engine-parity/package.json
+  h_8fb27e0cdf6d1e 1-34
+packages/quality/testing/engine-parity/src/compile/to-sdk.ts
+  h_8fb27e0cdf6d1e 1-128
+packages/quality/testing/engine-parity/src/grammar/arbitrary.ts
+  h_8fb27e0cdf6d1e 1-167
+packages/quality/testing/engine-parity/src/grammar/catalog/conditions.ts
+  h_8fb27e0cdf6d1e 1-69
+packages/quality/testing/engine-parity/src/grammar/catalog/if.ts
+  h_8fb27e0cdf6d1e 1-28
+packages/quality/testing/engine-parity/src/grammar/catalog/index.ts
+  h_8fb27e0cdf6d1e 1-38
+packages/quality/testing/engine-parity/src/grammar/catalog/merge.ts
+  h_8fb27e0cdf6d1e 1-21
+packages/quality/testing/engine-parity/src/grammar/catalog/no-op.ts
+  h_8fb27e0cdf6d1e 1-14
+packages/quality/testing/engine-parity/src/grammar/catalog/set.ts
+  h_8fb27e0cdf6d1e 1-78
+packages/quality/testing/engine-parity/src/grammar/catalog/split-out.ts
+  h_8fb27e0cdf6d1e 1-24
+packages/quality/testing/engine-parity/src/grammar/catalog/triggers.ts
+  h_8fb27e0cdf6d1e 1-15
+packages/quality/testing/engine-parity/src/grammar/catalog/types.ts
+  h_8fb27e0cdf6d1e 1-40
+packages/quality/testing/engine-parity/src/grammar/combinators.ts
+  h_8fb27e0cdf6d1e 1-138
+packages/quality/testing/engine-parity/src/grammar/data.ts
+  h_8fb27e0cdf6d1e 1-36
+packages/quality/testing/engine-parity/src/grammar/expressions.ts
+  h_8fb27e0cdf6d1e 1-187
+packages/quality/testing/engine-parity/src/grammar/grammar.test.ts
+  h_8fb27e0cdf6d1e 1-70
+packages/quality/testing/engine-parity/src/grammar/ir.ts
+  h_8fb27e0cdf6d1e 1-34
+packages/quality/testing/engine-parity/src/grammar/resolve.ts
+  h_8fb27e0cdf6d1e 1-45
+packages/quality/testing/engine-parity/src/grammar/rules.ts
+  h_8fb27e0cdf6d1e 1-52
+packages/quality/testing/engine-parity/tsconfig.json
+  h_8fb27e0cdf6d1e 1-15
+packages/quality/testing/engine-parity/vitest.config.ts
+  h_8fb27e0cdf6d1e 1-3
+pnpm-lock.yaml
+  h_8fb27e0cdf6d1e 9771-9810
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "59b1b8e793e98d0a508e9bf64b1065b01698a3ca",
+  "prompts": {},
+  "humans": {
+    "h_8fb27e0cdf6d1e": {
+      "author": "Tomi Turtiainen <10324676+tomi@users.noreply.github.com>"
+    }
+  }
+}
