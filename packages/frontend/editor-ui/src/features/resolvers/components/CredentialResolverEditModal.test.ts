@@ -1,5 +1,10 @@
 import { createComponentRenderer } from '@/__tests__/render';
 import { type MockedStore, mockedStore } from '@/__tests__/utils';
+import { screen, within } from '@testing-library/vue';
+import userEvent from '@testing-library/user-event';
+import { routerKey } from 'vue-router';
+import router from '@/app/router';
+import { useUIStore } from '@/app/stores/ui.store';
 import { createTestingPinia } from '@pinia/testing';
 import CredentialResolverEditModal from '@/features/resolvers/components/CredentialResolverEditModal.vue';
 import { useRootStore } from '@n8n/stores/useRootStore';
@@ -14,6 +19,7 @@ vi.mock('@n8n/composables/useToast', () => {
 	return {
 		useToast: () => ({
 			showError,
+			showMessage: vi.fn(),
 		}),
 	};
 });
@@ -24,6 +30,8 @@ vi.mock('@n8n/rest-api-client', async (importOriginal) => {
 		...actual,
 		getCredentialResolverTypes: vi.fn(),
 		getCredentialResolver: vi.fn(),
+		getCredentialResolverWorkflows: vi.fn(),
+		deleteCredentialResolver: vi.fn(),
 		createCredentialResolver: vi.fn(),
 		updateCredentialResolver: vi.fn(),
 	};
@@ -263,6 +271,47 @@ describe('CredentialResolverEditModal', () => {
 					'existing-resolver-id',
 				);
 			});
+		});
+	});
+
+	describe('Delete resolver', () => {
+		it('notifies the caller and closes the editor after confirmation', async () => {
+			const uiStore = mockedStore(useUIStore);
+			uiStore.modalsById = { [CREDENTIAL_RESOLVER_EDIT_MODAL_KEY]: { open: true } };
+			const onDelete = vi.fn();
+			vi.mocked(restApiClient.getCredentialResolver).mockResolvedValue({
+				id: 'resolver-1',
+				name: 'Existing Resolver',
+				type: 'test-resolver',
+				config: '{}',
+				createdAt: new Date(),
+				updatedAt: new Date(),
+			});
+			vi.mocked(restApiClient.getCredentialResolverWorkflows).mockResolvedValue([
+				{ id: 'wf-1', name: 'My Workflow' },
+			]);
+			renderModal({
+				props: {
+					modalName: CREDENTIAL_RESOLVER_EDIT_MODAL_KEY,
+					data: { resolverId: 'resolver-1', onDelete },
+				},
+				pinia,
+				global: { provide: { [routerKey]: router } },
+			});
+
+			await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+			const dialog = within(
+				await screen.findByRole('dialog', { name: 'Delete Credential Resolver?' }),
+			);
+			expect(await dialog.findByRole('link', { name: 'My Workflow' })).toHaveAttribute(
+				'href',
+				'/workflow/wf-1',
+			);
+			expect(onDelete).not.toHaveBeenCalled();
+			await userEvent.click(dialog.getByRole('button', { name: 'Delete' }));
+
+			expect(onDelete).toHaveBeenCalledWith('resolver-1');
+			expect(uiStore.closeModal).toHaveBeenCalledWith(CREDENTIAL_RESOLVER_EDIT_MODAL_KEY);
 		});
 	});
 

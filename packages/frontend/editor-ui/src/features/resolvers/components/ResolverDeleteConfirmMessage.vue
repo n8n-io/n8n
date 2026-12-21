@@ -3,16 +3,18 @@ import type { CredentialResolverAffectedWorkflow } from '@n8n/api-types';
 import { N8nLink, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
+import { useRouter } from 'vue-router';
+import { VIEWS } from '@n8n/frontend-constants/views';
 
 const MAX_DISPLAYED_WORKFLOWS = 5;
 
 const props = defineProps<{
 	resolverName: string;
 	affectedWorkflows: CredentialResolverAffectedWorkflow[];
-	workflowHref: (workflowId: string) => string;
 }>();
 
 const i18n = useI18n();
+const router = useRouter();
 
 const displayed = computed(() => props.affectedWorkflows.slice(0, MAX_DISPLAYED_WORKFLOWS));
 const remaining = computed(() => props.affectedWorkflows.length - displayed.value.length);
@@ -40,7 +42,10 @@ const messageParts = computed(() => {
 		</N8nText>
 		<ul v-if="affectedWorkflows.length > 0" :class="$style.workflowList">
 			<li v-for="workflow in displayed" :key="workflow.id" :class="$style.workflowItem">
-				<N8nLink :href="workflowHref(workflow.id)" new-window>
+				<N8nLink
+					:href="router.resolve({ name: VIEWS.WORKFLOW, params: { workflowId: workflow.id } }).href"
+					new-window
+				>
 					{{ workflow.name }}
 				</N8nLink>
 			</li>
