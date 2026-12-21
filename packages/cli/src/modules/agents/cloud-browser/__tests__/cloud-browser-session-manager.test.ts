@@ -294,6 +294,7 @@ describe('CloudBrowserSessionManager', () => {
 	it('keeps the credentials of a run, with no session, until the run ends', async () => {
 		const allowed = {
 			projectId: 'project-1',
+			projectLabel: 'your personal project',
 			credentials: [{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] }],
 		};
 		manager.setAllowedCredentials('thread-1', allowed);

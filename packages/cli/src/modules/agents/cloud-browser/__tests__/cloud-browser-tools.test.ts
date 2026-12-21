@@ -145,6 +145,7 @@ describe('createCloudBrowserTools', () => {
 		credentialPolicy = 'require_approval';
 		allowedCredentials = {
 			projectId: 'team-project-1',
+			projectLabel: 'the "Marketing" project',
 			credentials: [
 				{ type: 'openAiApi', name: 'OpenAI', secretFields: ['apiKey'] },
 				{ type: 'httpCustomAuth', name: 'Custom', secretFields: ['json'] },
@@ -395,18 +396,20 @@ describe('createCloudBrowserTools', () => {
 			expect(execute).not.toHaveBeenCalled();
 		});
 
-		it.each([{ allowed: undefined }, { allowed: { projectId: 'project-1', credentials: [] } }])(
-			'captures nothing when the run lists no credentials ($allowed)',
-			async ({ allowed }) => {
-				allowedCredentials = allowed;
-				const execute = openSessionWith('browser_capture_secret', { content: [] });
-
-				expect(await callTool('browser_capture_secret', captureInput)).toEqual(
-					failedWith('This task has no credentials to create.'),
-				);
-				expect(execute).not.toHaveBeenCalled();
+		it.each([
+			{ allowed: undefined },
+			{
+				allowed: { projectId: 'project-1', projectLabel: 'your personal project', credentials: [] },
 			},
-		);
+		])('captures nothing when the run lists no credentials ($allowed)', async ({ allowed }) => {
+			allowedCredentials = allowed;
+			const execute = openSessionWith('browser_capture_secret', { content: [] });
+
+			expect(await callTool('browser_capture_secret', captureInput)).toEqual(
+				failedWith('This task has no credentials to create.'),
+			);
+			expect(execute).not.toHaveBeenCalled();
+		});
 
 		it('captures nothing when the thread has no session', async () => {
 			expect(await callTool('browser_capture_secret', captureInput)).toEqual(
@@ -542,7 +545,8 @@ describe('createCloudBrowserTools', () => {
 					type: 'approval',
 					toolName: 'browser_create_credential',
 					displayName: 'Create credential',
-					description: 'OpenAI (openAiApi), with a secret from platform.openai.com',
+					description:
+						'OpenAI (openAiApi) in the "Marketing" project, with a secret from platform.openai.com',
 					args: {
 						name: 'OpenAI',
 						type: 'openAiApi',
@@ -565,7 +569,7 @@ describe('createCloudBrowserTools', () => {
 			await callTool('browser_create_credential', createInput);
 
 			expect(suspend).toHaveBeenCalledWith(
-				expect.objectContaining({ description: 'OpenAI (openAiApi)' }),
+				expect.objectContaining({ description: 'OpenAI (openAiApi) in the "Marketing" project' }),
 				expect.anything(),
 			);
 		});
