@@ -116,4 +116,14 @@ describe('PrometheusModelUsageMetricsService', () => {
 			[{ reason: 'unstorable' }],
 		]);
 	});
+
+	it('counts the model calls without usage by their API format', () => {
+		service.init();
+
+		emit('model-usage-call-without-usage', { apiFormat: 'openai' });
+
+		expect(counter('model_usage_calls_without_usage_total')?.mock.calls).toEqual([
+			[{ api_format: 'openai' }],
+		]);
+	});
 });

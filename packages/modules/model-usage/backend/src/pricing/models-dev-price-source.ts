@@ -38,7 +38,7 @@ type PriceTable = Map<string, Map<string, ModelPrices>>;
 /**
  * Prices from models.dev, which agents also use for the cost of their calls. It is the price
  * source until the n8n model catalog replaces it. models.dev has no long-context prices and no
- * unit prices, and it has no prices for deprecated models.
+ * unit prices.
  *
  * It loads in the background, at the first lookup and then once a day. A failed load, or a
  * response without prices, keeps the last good prices and tries again an hour later.
@@ -144,6 +144,13 @@ function toPriceTable(catalog: ProviderCatalog): PriceTable {
 	const table: PriceTable = new Map();
 	for (const [providerId, provider] of Object.entries(catalog)) {
 		const models = new Map<string, ModelPrices>();
+		// A deprecated model still runs until the provider shuts it down, so its calls still cost
+		// money. A live model with the same ID wins.
+		for (const [modelId, model] of Object.entries(provider.deprecatedModels ?? {})) {
+			if (model.cost && isUsableCost(model.cost)) {
+				models.set(modelId, toPricesPerToken(model.cost));
+			}
+		}
 		for (const [modelId, model] of Object.entries(provider.models)) {
 			if (model.cost && isUsableCost(model.cost)) {
 				models.set(modelId, toPricesPerToken(model.cost));

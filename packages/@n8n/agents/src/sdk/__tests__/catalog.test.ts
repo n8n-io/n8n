@@ -219,6 +219,36 @@ describe('fetchProviderCatalog', () => {
 		expect(catalog.anthropic.models['claude-beta-model'].status).toBe('beta');
 	});
 
+	it('keeps the cost of a deprecated model, which still runs until the provider shuts it down', async () => {
+		const fetchMock = vi.fn().mockResolvedValue({
+			ok: true,
+			json: async () =>
+				await Promise.resolve({
+					openai: {
+						id: 'openai',
+						name: 'OpenAI',
+						models: {
+							'gpt-5.4-nano': {
+								id: 'gpt-5.4-nano',
+								name: 'GPT-5.4 nano',
+								status: 'deprecated',
+								cost: { input: 0.2, output: 1.25, cache_read: 0.02 },
+							},
+						},
+					},
+				}),
+		});
+
+		const catalog = await fetchProviderCatalog({ fetch: fetchMock as typeof fetch });
+
+		expect(catalog.openai.models['gpt-5.4-nano']).toBeUndefined();
+		expect(catalog.openai.deprecatedModels?.['gpt-5.4-nano'].cost).toEqual({
+			input: 0.2,
+			output: 1.25,
+			cacheRead: 0.02,
+		});
+	});
+
 	it('records the family, reasoning and temperature support of deprecated models', async () => {
 		const fetchMock = vi.fn().mockResolvedValue({
 			ok: true,
@@ -526,5 +556,54 @@ describe('getCachedCatalog without an injected fetch', () => {
 
 		expect(injected).toHaveBeenCalledWith('https://models.dev/api.json', { signal: undefined });
 		expect(tunnelTargets).toEqual([]);
+	});
+});
+
+describe('getModelCost', () => {
+	/** Loads a new copy of the module, so the cached catalog of other tests does not apply. */
+	async function loadCatalog() {
+		vi.resetModules();
+		// The shared test setup mocks this module and keeps one instance. These tests need a new one.
+		vi.doUnmock('../catalog');
+		return await import('../catalog.js');
+	}
+
+	const fetchMock = vi.fn().mockResolvedValue({
+		ok: true,
+		json: async () =>
+			await Promise.resolve({
+				openai: {
+					id: 'openai',
+					name: 'OpenAI',
+					models: {
+						'gpt-5.4-mini': {
+							id: 'gpt-5.4-mini',
+							name: 'GPT-5.4 mini',
+							cost: { input: 0.75, output: 4.5 },
+						},
+						'gpt-5.4-nano': {
+							id: 'gpt-5.4-nano',
+							name: 'GPT-5.4 nano',
+							status: 'deprecated',
+							cost: { input: 0.2, output: 1.25 },
+						},
+					},
+				},
+			}),
+	});
+
+	it('gives the cost of a live model and of a deprecated model that still runs', async () => {
+		const catalog = await loadCatalog();
+		const fetch = fetchMock as typeof globalThis.fetch;
+
+		expect(await catalog.getModelCost('openai/gpt-5.4-mini', fetch)).toEqual({
+			input: 0.75,
+			output: 4.5,
+		});
+		expect(await catalog.getModelCost('openai/gpt-5.4-nano', fetch)).toEqual({
+			input: 0.2,
+			output: 1.25,
+		});
+		expect(await catalog.getModelCost('openai/gpt-unknown', fetch)).toBeUndefined();
 	});
 });

@@ -86,6 +86,11 @@ export interface DeprecatedModelInfo {
 	reasoning?: boolean;
 	/** Whether the model accepts a temperature sampling parameter. */
 	temperature?: boolean;
+	/**
+	 * Cost per million tokens. A deprecated model can still run until the provider shuts it down,
+	 * and its calls are billed.
+	 */
+	cost?: ModelCost;
 }
 
 /** Information about a provider. */
@@ -234,6 +239,14 @@ export async function fetchProviderCatalog(options: {
 					...(model.reasoning !== undefined && { reasoning: model.reasoning }),
 					...(model.temperature !== undefined && { temperature: model.temperature }),
 				};
+				if (model.cost?.input !== undefined && model.cost?.output !== undefined) {
+					info.cost = {
+						input: model.cost.input,
+						output: model.cost.output,
+						...(model.cost.cache_read !== undefined && { cacheRead: model.cost.cache_read }),
+						...(model.cost.cache_write !== undefined && { cacheWrite: model.cost.cache_write }),
+					};
+				}
 				for (const id of [modelId, model.id]) {
 					deprecatedModelIds.add(id);
 					deprecatedModels[id] = info;
@@ -343,7 +356,9 @@ export async function getModelCost(
 	const catalog = await getCachedCatalog({ fetch });
 	if (!catalog) return undefined;
 
-	return catalog[provider]?.models[modelName]?.cost;
+	// A deprecated model still runs, so its calls still cost money.
+	const providerInfo = catalog[provider];
+	return providerInfo?.models[modelName]?.cost ?? providerInfo?.deprecatedModels?.[modelName]?.cost;
 }
 
 /**

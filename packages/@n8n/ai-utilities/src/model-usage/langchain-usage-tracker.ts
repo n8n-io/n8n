@@ -45,6 +45,17 @@ function bedrockCacheTokens(metadata: Record<string, unknown>) {
 }
 
 /**
+ * The cache writes with the 1-hour lifetime of an Anthropic call. LangChain's Anthropic adapter
+ * keeps this count only in the raw usage of a response. A stream loses it, so its writes are
+ * priced at the 5-minute rate.
+ */
+function longTtlCacheWrites(metadata: Record<string, unknown>) {
+	const usage = metadata.usage;
+	if (!isRecord(usage) || !isRecord(usage.cache_creation)) return undefined;
+	return asCount(usage.cache_creation.ephemeral_1h_input_tokens);
+}
+
+/**
  * Keeps the start of each LangChain LLM run and reports its usage when it ends. One callback
  * handler owns it, so the run map is freed with the handler and cannot grow across executions.
  */
@@ -119,6 +130,7 @@ export class LangChainUsageTracker {
 				reasoningTokens: usage.output_token_details?.reasoning,
 				cacheReadTokens,
 				cacheWriteTokens,
+				cacheWriteLongTtlTokens: longTtlCacheWrites(metadata),
 			});
 		}
 		if (usages.length > 0) return usages;

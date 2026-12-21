@@ -126,6 +126,7 @@ describe('model-usage', () => {
 					reasoningTokens: 1.4,
 					cacheReadTokens: -1,
 					cacheWriteTokens: Number.POSITIVE_INFINITY,
+					cacheWriteLongTtlTokens: 2.4,
 				}),
 			);
 
@@ -135,7 +136,18 @@ describe('model-usage', () => {
 				reasoningTokens: 1,
 				cacheReadTokens: 0,
 				cacheWriteTokens: 0,
+				cacheWriteLongTtlTokens: 2,
 			});
+		});
+
+		it('keeps the estimated flag only when it is true, so a bad value cannot fail a write', () => {
+			useCollectingSink();
+
+			reportModelUsage(usage({ usageEstimated: true }));
+			reportModelUsage(usage({ usageEstimated: 'yes' as unknown as boolean }));
+
+			expect(records[0].usageEstimated).toBe(true);
+			expect(records[1].usageEstimated).toBeUndefined();
 		});
 
 		it('leaves out an invalid start and takes the report time for an invalid finish', () => {

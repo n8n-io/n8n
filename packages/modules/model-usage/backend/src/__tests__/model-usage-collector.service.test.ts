@@ -111,12 +111,35 @@ describe('ModelUsageCollector', () => {
 				providerResponseId: 'resp-call-1',
 				inputTokens: 10,
 				outputTokens: 5,
+				reasoningTokens: 0,
 				cacheReadTokens: 0,
 				cacheWriteTokens: 0,
+				cacheWriteLongTtlTokens: 0,
+				usageEstimated: false,
 				units: null,
 				estimatedCostUsd: null,
 			},
 		]);
+	});
+
+	it('stores the reasoning tokens, the long cache writes and whether the counts are estimated', async () => {
+		collector.write(
+			record('call-1', {
+				outputTokens: 20,
+				reasoningTokens: 12,
+				cacheWriteTokens: 30,
+				cacheWriteLongTtlTokens: 10,
+				usageEstimated: true,
+			}),
+		);
+		await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+
+		expect(insertedRows()[0]).toMatchObject({
+			reasoningTokens: 12,
+			cacheWriteTokens: 30,
+			cacheWriteLongTtlTokens: 10,
+			usageEstimated: true,
+		});
 	});
 
 	it('stores who manages the key of a call that no credential pays for', async () => {
@@ -438,6 +461,14 @@ describe('ModelUsageCollector', () => {
 			expect(insertedRows()).toEqual([
 				expect.objectContaining({ callId: 'call-1', capturedBy: null }),
 			]);
+		});
+
+		it('reports a model call without usage by its API format', () => {
+			const withoutUsage = emitted('model-usage-call-without-usage');
+
+			collector.countCallWithoutUsage('anthropic');
+
+			expect(withoutUsage).toEqual([{ apiFormat: 'anthropic' }]);
 		});
 
 		it('reports the written rows and how many of them have no price', async () => {

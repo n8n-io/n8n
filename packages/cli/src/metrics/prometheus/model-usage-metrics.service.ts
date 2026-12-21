@@ -58,6 +58,12 @@ export class PrometheusModelUsageMetricsService implements PrometheusMetricsColl
 			labelNames: ['reason'],
 		});
 
+		const callsWithoutUsage = new promClient.Counter({
+			name: `${prefix}model_usage_calls_without_usage_total`,
+			help: 'Total number of node HTTP requests that were model calls, but whose response held no usage. These calls are not recorded.',
+			labelNames: ['api_format'],
+		});
+
 		this.eventService.on('model-usage-call-captured', ({ callerType, capturedBy }) => {
 			callsCaptured.inc({ caller_type: callerType, captured_by: capturedBy });
 		});
@@ -73,6 +79,10 @@ export class PrometheusModelUsageMetricsService implements PrometheusMetricsColl
 
 		this.eventService.on('model-usage-records-dropped', ({ reason }) => {
 			recordsDropped.inc({ reason });
+		});
+
+		this.eventService.on('model-usage-call-without-usage', ({ apiFormat }) => {
+			callsWithoutUsage.inc({ api_format: apiFormat });
 		});
 	}
 }

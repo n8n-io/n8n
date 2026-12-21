@@ -1,7 +1,8 @@
 import type { FrontendModuleSettings } from '@n8n/api-types';
-import type { ModuleInterface } from '@n8n/decorators';
+import type { ModuleContext, ModuleInterface } from '@n8n/decorators';
 import { BackendModule, OnShutdown } from '@n8n/decorators';
 import { Container } from '@n8n/di';
+import type { ModelUsageRequest } from 'n8n-core';
 
 import type { ModelUsageCollector } from './model-usage-collector.service';
 
@@ -25,6 +26,23 @@ export class ModelUsageModule implements ModuleInterface {
 		this.collector = Container.get(ModelUsageCollector);
 		this.collector.start();
 		setModelUsageSink(this.collector);
+
+		const { ModelUsagePricing } = await import('./pricing/model-usage-pricing.service.js');
+		Container.get(ModelUsagePricing).startLoading();
+	}
+
+	/**
+	 * The hooks of the module on `additionalData['model-usage']`: the sink of model nodes, and the
+	 * inspector of the requests that nodes send. No hooks with capture off: then nodes report no calls.
+	 */
+	async context(): Promise<ModuleContext> {
+		const { collector } = this;
+		if (!collector) return {};
+		const { inspectModelCall } = await import('./model-usage-request-inspector.js');
+		return {
+			sink: collector,
+			inspectRequest: (request: ModelUsageRequest) => inspectModelCall(request, collector),
+		};
 	}
 
 	/** Tells the settings page whether calls are recorded, and how far back it can read them. */

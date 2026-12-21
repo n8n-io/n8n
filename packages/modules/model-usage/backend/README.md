@@ -20,6 +20,39 @@ column.
   includes `reasoningTokens`. Do not add them up.
 - `ModelUsageRepository` is the only reader and writer of the table.
 
+## Capture
+
+Three kinds of capture points report calls. They get their hooks only with capture on.
+
+- **Agents and the n8n Assistant** report through the process sink that `init()` sets.
+- **Model nodes**, such as the LangChain chat models, find the collector at
+  `additionalData['model-usage'].sink`. The module gives it in `context()`.
+- **Nodes that call a model over HTTP**, such as the HTTP Request node, vendor nodes and community
+  nodes. The request helpers in `n8n-core` ask `additionalData['model-usage'].inspectRequest` about
+  each request. The detector decides whether the request is a model call. For a model call, the
+  inspector reads the usage from the whole or streamed response and writes one record with
+  `capturedBy: 'http'`.
+
+For HTTP calls:
+
+- The host that bills the call is AWS Bedrock for both Bedrock formats, `google-vertex-anthropic`
+  for Claude on Vertex AI, else the provider of the node credential (a DeepSeek credential in the
+  OpenAI format means `deepseek`), else the provider of the response format.
+- Vertex AI Gemini paths bill as `google-vertex`, and Azure OpenAI deployment paths as
+  `azure-openai`, also when a generic credential pays.
+- The model is the one in the response, else the requested one, else `unknown`. Bedrock and Claude
+  on Vertex AI take the model of the path first, because their prices list that ID.
+- The inspector reads SSE, line-delimited JSON (Ollama), JSON and the AWS event stream. A stream
+  that stops early records what it read. A stream that closes before any chunk records and counts
+  nothing.
+- An OpenAI-format SSE stream without usage gets an estimate of one token for each 4 characters,
+  and the row has `usageEstimated`. There is no tokenizer, because it would block the event loop.
+  Streams in other formats without usage record nothing.
+- A response without usage records nothing. The
+  `n8n_model_usage_calls_without_usage_total{api_format}` counter counts these calls.
+- Core never shows the inspector a request of a language model sub-node, because LangChain
+  capture records it. So no call is counted twice.
+
 ## Retention
 
 The `model-usage-pruning` system task deletes calls older than the retention period. It runs every
@@ -43,6 +76,8 @@ always models.dev.
 - models.dev lists the cache write with the 5-minute lifetime. A write with the 1-hour lifetime
   costs 1.6 times that rate, and a model without a write price pays 1.25 times its input price.
   The agents runtime uses the same rules, so both give a call the same cost.
+- A streamed call of a LangChain Anthropic model has no count of its 1-hour cache writes, because
+  LangChain drops it. Its writes get the 5-minute rate, so the cost is too low.
 - Batch discounts are not priced. A call paid with Gateway credits gets the same price as other
   calls.
 

@@ -74,8 +74,11 @@ function toRow(record: ModelUsageRecord): NewModelUsageRow {
 		providerResponseId: record.providerResponseId ?? null,
 		inputTokens: record.inputTokens,
 		outputTokens: record.outputTokens,
+		reasoningTokens: record.reasoningTokens ?? 0,
 		cacheReadTokens: record.cacheReadTokens ?? 0,
 		cacheWriteTokens: record.cacheWriteTokens ?? 0,
+		cacheWriteLongTtlTokens: record.cacheWriteLongTtlTokens ?? 0,
+		usageEstimated: record.usageEstimated ?? false,
 		units: record.units ?? null,
 		// Priced when its batch is written: the prices can load after the call.
 		estimatedCostUsd: null,
@@ -153,6 +156,11 @@ export class ModelUsageCollector implements ModelUsageSink {
 		}
 		this.buffer.push(row);
 		if (this.writeAtOnce || this.buffer.length >= FLUSH_SIZE) void this.flush();
+	}
+
+	/** Counts a model call that a node sent, whose response held no usage to record. */
+	countCallWithoutUsage(apiFormat: string) {
+		this.emitMetric('model-usage-call-without-usage', { apiFormat });
 	}
 
 	/** Writes the buffer. A call while a write runs waits for it, then writes what is left. */
