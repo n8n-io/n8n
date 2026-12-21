@@ -1,0 +1,104 @@
+---
+layout: ../../layouts/DocsLayout.astro
+title: Card
+description: A raised container for related UI elements.
+source: https://github.com/n8n-io/n8n/tree/master/packages/frontend/%40n8n/design-system/src/components/N8nCard
+---
+
+import CardDemo from "../../components/demos/Card/CardDemo.vue";
+import CodeExample from "../../components/docs/CodeExample.astro";
+import RefTable from "../../components/docs/RefTable.astro";
+import CodeLink from "../../components/docs/CodeLink.astro";
+import CardDemoHeaderFooter from "../../components/demos/Card/CardDemoHeaderFooter.vue";
+import CardDemoCustomContent from "../../components/demos/Card/CardDemoCustomContent.vue";
+import CardDemoClickable from "../../components/demos/Card/CardDemoClickable.vue";
+import CardExampleEmptyState from "../../components/demos/Card/CardExampleEmptyState.vue";
+import CardExampleNotFound from "../../components/demos/Card/CardExampleNotFound.vue";
+import CardExampleWorker from "../../components/demos/Card/CardExampleWorker.vue";
+
+<CodeExample code="CardDemo">
+  <CardDemo client:only="vue" />
+</CodeExample>
+
+## Import
+
+```ts
+import { N8nCard } from "@n8n/design-system";
+```
+
+## Usage
+
+Use a card to combine objects, atrributes, and actions togethers as one unit.
+Optionally, provide a `header` and `footer` via slots.
+
+### Header and footer
+
+Put the title in `header` and metadata or actions in `footer`. The card does
+not add borders between sections. To separate them, add a subtle border to the
+slot content with the `--border` token.
+
+<CodeExample code="CardDemoHeaderFooter">
+  <CardDemoHeaderFooter client:only="vue" />
+</CodeExample>
+
+### Custom content
+
+The default slot accepts any content. Use it without `header` and `footer` when
+the content has its own layout, for example a group of stats.
+
+<CodeExample code="CardDemoCustomContent">
+  <CardDemoCustomContent client:only="vue" />
+</CodeExample>
+
+### Clickable card
+
+Set `hoverable` or add `@click` to show the hover style. The card does not add
+keyboard access. Add `role`, `tabindex="0"`, and key handlers yourself.
+
+<CodeExample code="CardDemoClickable">
+  <CardDemoClickable client:only="vue" />
+</CodeExample>
+
+## Examples
+
+### Empty state tiles
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/app/components/layouts/EmptyStateLayout.vue">EmptyStateLayout</CodeLink> shows each first step as a hoverable card with one icon
+and one label. The full card is the click target.
+
+<CodeExample showCode={false}>
+  <CardExampleEmptyState client:only="vue" />
+</CodeExample>
+
+### Not found page
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/app/views/EntityNotFound.vue">EntityNotFound</CodeLink> view uses a static card to hold an icon, a message, and
+one action. The card is not clickable. The button inside it is the action.
+
+<CodeExample showCode={false}>
+  <CardExampleNotFound client:only="vue" />
+</CodeExample>
+
+### Worker status
+
+The <CodeLink href="https://github.com/n8n-io/n8n/blob/master/packages/frontend/editor-ui/src/features/settings/orchestration.ee/components/WorkerCard.vue">WorkerCard</CodeLink> shows one worker per card. The header has the worker name,
+and the body has status details.
+
+<CodeExample showCode={false}>
+  <CardExampleWorker client:only="vue" />
+</CodeExample>
+
+## Rules
+
+- **Must** make a clickable card keyboard accessible. Add `tabindex="0"`, a
+  `role` (`button` or `link`), and an Enter handler (also Space for `button`).
+  Or put a real link or button inside the card.
+- **Use** `default` slot and define content outside component.
+- **Use** `header` for the title. Use a heading element when the card is in a
+  list of cards.
+- **Use** `--card--padding` to change the padding.
+- **Consider** using cards to create sections in busy UI screens
+
+## API Reference
+
+<RefTable component="N8nCard" />
