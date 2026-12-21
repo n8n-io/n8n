@@ -225,7 +225,7 @@ upper-stack drafts lives on the `pr-policy` job `if:` in `ci-pull-requests.yml`.
 `ci-pull-requests.yml` scopes work on draft PRs to keep fast feedback without
 flooding runners on WIP stacks:
 
-- **Upper-stack drafts** (`draft == true` and `base.ref` is not `master`, `3.x`,
+- **Upper-stack drafts** (`draft == true` and `base.ref` is not `master`,
   `1.x`, `2.x`, `release/*`, `release-candidate/*`, or `bundle/*`): all jobs in
   `ci-pull-requests.yml` (including `Required Checks`) are skipped. Add the
   `run-ci` label to opt in while still in draft. CI runs automatically once the
@@ -766,28 +766,6 @@ For older release refs without the verifier package, the verification job emits 
 notice and skips dependency verification, even in blocking mode. Release PR creation
 can continue without that check.
 
-### First normal v3 release
-
-1. Record the current `master` SHA and the `stable` and `beta` tag targets. Keep the
-   v2 beta version for the v2 maintenance handoff.
-2. Finish the final sync and stop the old sync workflow. Check for open PRs that
-   target `3.x` and retarget or close them. Merge `3.x` into `master` with the
-   `n8n@3.4.1` tag in its history.
-3. Verify the published `3.4.1` n8n and runner images and smoke-test the installer.
-   Dispatch **Release: Create Minor Release PR** on `master`. If the cadence guard
-   reports a minor release in the same UTC week, dispatch with `force: true` for
-   this planned cutover.
-4. Verify that the Git `beta` and `stable` tags point to the same commits as
-   `n8n@3.5.0` and `n8n@3.4.1`, respectively. Check `beta`/`next` and
-   `stable`/`latest` in both image registries. Check GitHub Releases, the Cloud
-   release record, and the Public API schema. Do not rebuild `3.4.1` to promote it.
-5. Before the first external dispatch, run **Release: Update pointer tag** on
-   `2.x` with track `v2` and the v2 beta version tag recorded in step 1. Verify
-   that `v2` points to that release commit and that pending v2 fixes are on `2.x`.
-
-The old standalone prerelease mode is no longer available. Experimental releases
-still use **Release: Create Experiment PR**.
-
 ### Major releases
 
 A major release marks every public package as dirty and increments every package
@@ -1022,7 +1000,7 @@ Workflows with `workflow_call` trigger:
 | `test-linting-reusable.yml`        | `ref`, `nodeVersion`, `affectedBase`          | Lint (affected packages when `affectedBase` is set) |
 | `test-e2e-reusable.yml`            | `branch`, `test-mode`, `shards`, `runner`     | Core E2E executor     |
 | `test-workflows-callable.yml`      | `git_ref`, `compare_schemas`                  | Workflow tests        |
-| `docker-build-push.yml`            | `n8n_version`, `release_type`, `push_enabled`, `ref`, `date_tag`, `create_attestations` | Docker build |
+| `docker-build-push.yml`            | `n8n_version`, `release_type`, `push_enabled`, `ref`, `create_attestations` | Docker build |
 | `sec-ci-reusable.yml`              | `ref`                                         | Security orchestrator |
 | `sec-poutine-reusable.yml`         | `ref`                                         | Poutine scanner       |
 | `sec-sync-retarget-prs.yml`        | none                                          | Move bundle PRs back onto `bundle/*` |
@@ -1119,13 +1097,12 @@ report has one, a phase line never does.
 
 ### Branch Replay Scripts
 
-Both keep a long-lived branch that is "base + its own commits" in sync by rebasing those
-commits onto the base and force-pushing, sharing the merge-tree content guard that makes the
-rewrite safe.
+Keeps a long-lived bundle branch in sync with its public base by merging the base in,
+using the merge-tree content guard to verify the resulting tree before pushing.
 
 | Script                     | Purpose                                                              | Called By                          |
 |----------------------------|----------------------------------------------------------------------|------------------------------------|
-| `branch-replay.mjs`        | Shared primitives: merge-tree, tree guard, marker scan               | the two scripts below              |
+| `branch-replay.mjs`        | Shared primitives: merge-tree, tree guard, marker scan               | `sync-bundle-branch.mjs`           |
 | `sync-bundle-branch.mjs`   | base → `bundle/*` in n8n-private, merged; skips while the base is unpublished; fail-loud, never resolves conflicts | `sec-sync-bundle-branches.yml`   |
 
 ### Slack Scripts
@@ -1480,8 +1457,7 @@ commits when judging "ahead". A skipped branch, or a hard failure, is reported t
 [`util-backport-bundle.yml`](workflows/util-backport-bundle.yml) opens backport PRs to
 `bundle/2.x` and `bundle/1.x` only when a PR merges into `bundle/3.x`. A merge into
 `bundle/2.x` does not trigger a backport. For a manual run, use the number of a PR
-merged into `bundle/3.x`. Remove the old backport workflow from public `2.x` and
-sync both bundles from their public bases before merging backports.
+merged into `bundle/3.x`.
 
 Once a bundle branch merges into its private base as a `chore: Bundle/*` PR,
 `sec-publish-fix.yml` (or `sec-publish-fix-1x.yml` for `1.x`) cherry-picks that commit
