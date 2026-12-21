@@ -47,10 +47,8 @@ export class WorkflowCustomFieldValue {
 	optionId: number | null;
 
 	@ManyToOne('CustomFieldOption', { onDelete: 'CASCADE', nullable: true })
-	@JoinColumn([
-		{ name: 'optionId', referencedColumnName: 'id' },
-		{ name: 'definitionId', referencedColumnName: 'definitionId' },
-	])
+	// The database also checks definitionId. Only the definition relation can map that column.
+	@JoinColumn({ name: 'optionId' })
 	option: CustomFieldOption | null;
 
 	@Column({ type: 'uuid', nullable: true })
