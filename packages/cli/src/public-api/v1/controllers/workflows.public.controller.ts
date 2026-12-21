@@ -38,7 +38,12 @@ import {
 	workflowIdParamSchema,
 	workflowVersionIdParamSchema,
 } from '@n8n/api-types';
-import { EventService } from '@n8n/backend-services';
+import {
+	EventService,
+	decodeCursor,
+	encodeNextCursor,
+	resolveOffsetPagination,
+} from '@n8n/backend-services';
 import { LICENSE_FEATURES } from '@n8n/constants';
 import type {
 	AuthenticatedRequest,
@@ -81,11 +86,6 @@ import { WorkflowDependencyQueryService } from '@/modules/workflow-index/workflo
 import { PolicyViolationError } from '@/policy/policy-violation.error';
 import { toDependencyListPublicDto } from '@/public-api/v1/shared/dependency.mapper';
 import { toPublicProject } from '@/public-api/v1/shared/project.mapper';
-import {
-	decodeCursor,
-	encodeNextCursor,
-	resolveOffsetPagination,
-} from '@/public-api/v1/shared/services/pagination.service';
 import { TagService } from '@/services/tag.service';
 import { WorkflowCreationService } from '@/workflows/workflow-creation.service';
 import { createWorkflowEntityFromPayload } from '@/workflows/workflow-entity-mapper';
