@@ -1,8 +1,6 @@
 import {
 	MCP_SERVER_RESOURCE_TOOL_NAMES,
 	MCP_SERVER_SKILL_TOOL_NAMES,
-	mcpServerSchema,
-	type PreviewMcpServerAppDto,
 	type McpServerFileDto,
 	type CustomMcpWorkflowTriggerKind,
 	type McpServerToolCallStatus,
@@ -10,14 +8,7 @@ import {
 	type McpServerToolRefusalReason,
 } from '@n8n/api-types';
 import { Logger } from '@n8n/backend-common';
-import {
-	CacheService,
-	EventService,
-	InstanceWriteAccessService,
-	ProjectScopeService,
-} from '@n8n/backend-services';
-import type { User } from '@n8n/db';
-import { ForbiddenError } from '@n8n/errors';
+import { CacheService, EventService, InstanceWriteAccessService } from '@n8n/backend-services';
 import { ensureError } from '@n8n/utils/errors/ensure-error';
 import { isRecord } from '@n8n/utils/is-record';
 import { lazyImport } from '@n8n/utils/lazy-import';
@@ -35,15 +26,9 @@ import type { SecurityContext } from '@n8n/permissions';
 import { z } from 'zod/v3';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
-import {
-	McpServerRepository,
-	type McpServerRecord,
-} from '../database/repositories/mcp-server.repository';
+import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
-import { McpServerDraftChangedError } from '../errors/mcp-server-draft-changed.error';
-import { McpServerNotFoundError } from '../errors/mcp-server-not-found.error';
-import { McpServerToolNotFoundError } from '../errors/mcp-server-tool-not-found.error';
 import { AgentToolPort, type AgentToolRefusal } from '../ports/agent-tool.port';
 import { McpServerFilePort } from '../ports/file.port';
 import { NodeToolPort, type NodeToolRefusal } from '../ports/node-tool.port';
@@ -367,43 +352,8 @@ export class McpServerRuntimeService {
 		private readonly clientUsage: OAuthClientUsagePort,
 		private readonly files: McpServerFilePort,
 		private readonly instanceWriteAccess: InstanceWriteAccessService,
-		private readonly servers: McpServerRepository,
-		private readonly projectScope: ProjectScopeService,
 		private readonly cache: CacheService,
 	) {}
-
-	/** The editor calls a tool of one saved app, with the same checks and run limits as the Test URL. */
-	async previewAppCall(
-		user: User,
-		projectId: string,
-		serverId: string,
-		dto: PreviewMcpServerAppDto,
-	): Promise<CallToolResult> {
-		if (!mcpServerSchema.shape.id.safeParse(serverId).success) throw new McpServerNotFoundError();
-		const server = await this.servers.findInProject(projectId, serverId);
-		if (!server) throw new McpServerNotFoundError();
-		if (
-			!(await this.resources.canConnect({ server, target: 'preview' }, user)) ||
-			!(await this.projectScope.hasScopes(user, projectId, [
-				'mcpServer:update',
-				'workflow:execute',
-			]))
-		) {
-			throw new ForbiddenError('Cannot preview this MCP app.');
-		}
-		if (server.versionId !== dto.draftVersionId) throw new McpServerDraftChangedError();
-		const app = server.apps?.find(({ id }) => id === dto.appId);
-		if (!app || !appDeclaresTool(app, dto.toolId)) throw new McpServerToolNotFoundError();
-		const tool = await this.tools.findInVersion(server.versionId, dto.toolId);
-		if (!tool || tool.kind === 'skill') throw new McpServerToolNotFoundError();
-		try {
-			const outcome = await this.callTool(server, tool, dto.arguments, { userId: user.id }, true);
-			return 'invalidInput' in outcome ? errorResult(outcome.invalidInput) : outcome.result;
-		} catch (error) {
-			this.logger.error('MCP app preview call failed', { error: ensureError(error).message });
-			return errorResult(UNEXPECTED_FAILURE_MESSAGE);
-		}
-	}
 
 	/** Checks the token and the scopes of the person for this URL of this server. */
 	async admit(served: McpServerServed, req: RuntimeHttpRequest): Promise<AdmissionResult> {

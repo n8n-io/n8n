@@ -285,13 +285,25 @@ export class McpServersService {
 			if (!slugChanged && !appsChanged && updatedFields.length === 0) return current;
 			if (appsChanged && apps.length) {
 				const tools = await this.tools.listByVersion(current.versionId);
-				const callable = new Set(
-					tools.filter((tool) => tool.kind !== 'skill').map((tool) => tool.key),
+				const callable = new Map(
+					tools.filter((tool) => tool.kind !== 'skill').map((tool) => [tool.key, tool.toolName]),
 				);
+				const saved = new Map(current.apps?.map((app) => [app.id, app]));
 				for (const app of apps) {
 					const ids = [...app.entryToolIds, ...app.appOnlyToolIds, ...app.sharedToolIds];
 					if (ids.some((id) => !callable.has(id))) {
 						throw new BadRequestError(`Use only tools on this server for the app ${app.name}.`);
+					}
+					// The preview shows the sample of the tool that opens the app. An app that this
+					// save does not change keeps its data, so one old app does not stop all saves.
+					if (isDeepStrictEqual(app, saved.get(app.id))) continue;
+					const missing = app.entryToolIds
+						.map((id) => callable.get(id) ?? id)
+						.filter((name) => !Object.hasOwn(app.samples, name));
+					if (missing.length) {
+						throw new BadRequestError(
+							`Add sample data for ${missing.join(', ')} to the app ${app.name}. The preview shows it.`,
+						);
 					}
 				}
 			}

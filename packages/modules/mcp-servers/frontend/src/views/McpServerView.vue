@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import type { InstanceAiPrefillPayload, McpServerResponse } from '@n8n/api-types';
+import type {
+	InstanceAiPrefillPayload,
+	McpServerApp,
+	McpServerDetailResponse,
+	McpServerResponse,
+} from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useTelemetry } from '@n8n/composables/useTelemetry';
 import { useToast } from '@n8n/composables/useToast';
@@ -20,7 +25,7 @@ import { useI18n } from '@n8n/i18n';
 import { ResponseError } from '@n8n/rest-api-client';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
-import { computed, ref, useId, watch } from 'vue';
+import { computed, defineAsyncComponent, ref, useId, useTemplateRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import CreateMcpServerDialog from '../components/CreateMcpServerDialog.vue';
@@ -34,6 +39,10 @@ import McpServerPublishDialog from '../components/McpServerPublishDialog.vue';
 import McpServerVersionHistoryPanel from '../components/McpServerVersionHistoryPanel.vue';
 import RenameMcpServerDialog from '../components/RenameMcpServerDialog.vue';
 import { useCreateMcpServerDialog } from '../composables/useCreateMcpServerDialog';
+import {
+	requestMcpServerAppFocus,
+	takeMcpServerAppFocus,
+} from '../composables/useMcpServerAppFocus';
 import { useMcpServerConnections } from '../composables/useMcpServerConnections';
 import { liveSlug, useMcpServerUrl } from '../composables/useMcpServerUrl';
 import {
@@ -45,12 +54,18 @@ import {
 	updateMcpServer,
 } from '../mcp-servers.api';
 import {
+	MCP_SERVER_APP_VIEW,
 	MCP_SERVER_CONNECTIONS_VIEW,
 	MCP_SERVER_LOGS_VIEW,
 	MCP_SERVER_VIEW,
 	MCP_SERVERS_LIST_VIEW,
 } from '../mcp-servers.constants';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
+
+// Lazy, because only the app page needs the MCP Apps host bridge.
+const McpServerAppPage = defineAsyncComponent(
+	async () => (await import('../components/McpServerAppPage.vue')).default,
+);
 
 const props = withDefaults(
 	defineProps<{
@@ -155,6 +170,22 @@ const activePeopleCount = computed<number | null>(() => {
 });
 
 const localTab = ref<string>(MCP_SERVER_VIEW);
+/** The open app in an Assistant preview tab, which has no route of its own. */
+const localAppId = ref<string | null>(
+	props.artifactMode ? takeMcpServerAppFocus(serverId.value) : null,
+);
+/** The app whose page shows in place of the tabs of the server. */
+const appId = computed(() => {
+	if (props.artifactMode) return localAppId.value;
+	return route.name === MCP_SERVER_APP_VIEW ? String(route.params.appId) : null;
+});
+const scrollArea = useTemplateRef<HTMLElement>('scrollArea');
+// The page of an app, and the server page after it, start at the top.
+watch(appId, () => {
+	if (scrollArea.value) scrollArea.value.scrollTop = 0;
+});
+/** The apps of the last load, by ID, to find the app that the Assistant changed. */
+let loadedApps = new Map<string, string>();
 /** A new value makes the Build tab load the server again. */
 const contentsRefreshKey = ref(0);
 
@@ -243,6 +274,7 @@ async function load({ silent = false } = {}) {
 		const response = await getMcpServer(rootStore.restApiContext, projectId.value, serverId.value);
 		if (!isLatest()) return;
 		server.value = response;
+		loadedApps = appsById(response);
 		shareableToolCount.value = response.tools.filter((tool) => tool.brokenReason === null).length;
 	} catch (error) {
 		if (!isLatest()) return;
@@ -271,7 +303,34 @@ watch(
 
 watch(serverId, () => {
 	localTab.value = MCP_SERVER_VIEW;
+	localAppId.value = null;
 });
+
+function appsById({ apps }: McpServerDetailResponse) {
+	return new Map(apps?.map((app) => [app.id, JSON.stringify(app)]));
+}
+
+async function openApp(id: string) {
+	if (props.artifactMode) {
+		localAppId.value = id;
+		return;
+	}
+	await router.push({
+		name: MCP_SERVER_APP_VIEW,
+		params: { projectId: projectId.value, serverId: serverId.value, appId: id },
+	});
+}
+
+async function closeApp() {
+	if (props.artifactMode) {
+		localAppId.value = null;
+		return;
+	}
+	await router.push({
+		name: MCP_SERVER_VIEW,
+		params: { projectId: projectId.value, serverId: serverId.value },
+	});
+}
 
 watch(
 	() => server.value?.name,
@@ -281,17 +340,29 @@ watch(
 );
 
 async function openAssistant(prefill?: InstanceAiPrefillPayload) {
-	if (!server.value) return;
+	if (!server.value) return false;
 	telemetry.track(
 		TELEMETRY_EVENT.CUSTOM_MCP_SERVERS.USER_OPENED_ASSISTANT_ON_CUSTOM_MCP_SERVER_PAGE,
 		{ server_id: server.value.id },
 	);
-	await assistant.openServer({
+	return await assistant.openServer({
 		serverId: server.value.id,
 		projectId: server.value.projectId,
 		serverName: server.value.name,
 		...(prefill ? { prefill } : {}),
 	});
+}
+
+/** Opens the Assistant with the page of the app next to the chat. */
+async function onEditAppWithAssistant(app: McpServerApp) {
+	if (!server.value) return;
+	const { id } = server.value;
+	requestMcpServerAppFocus(id, app.id);
+	const opened = await openAssistant({
+		text: i18n.baseText('mcpServers.apps.editPrompt', { interpolate: { name: app.name } }),
+		prefillType: 'mcp_server_build_prompt',
+	});
+	if (!opened) takeMcpServerAppFocus(id);
 }
 
 async function onBuildWithAssistant(prompt?: string) {
@@ -309,6 +380,7 @@ async function onBuildWithAssistant(prompt?: string) {
 /** Reloads the server, its tools, and its connections in place after an Assistant change. */
 async function refresh() {
 	const name = server.value?.name ?? '';
+	const appsBefore = loadedApps;
 	await load({ silent: true });
 	if (notFound.value) {
 		toast.showMessage({
@@ -322,8 +394,22 @@ async function refresh() {
 		}
 		return;
 	}
+	if (props.artifactMode) showChangedApp(appsBefore);
 	contentsRefreshKey.value++;
 	await connections.load();
+}
+
+/**
+ * Next to the chat, shows the app that the Assistant added or changed, so the user sees the
+ * result at once. An app that the Assistant removed gives the page of the server again.
+ */
+function showChangedApp(appsBefore: Map<string, string>) {
+	const changed = [...loadedApps].find(([id, app]) => appsBefore.get(id) !== app);
+	if (changed) {
+		localAppId.value = changed[0];
+	} else if (localAppId.value && !loadedApps.has(localAppId.value)) {
+		localAppId.value = null;
+	}
 }
 
 async function onSelectTab(tab: string) {
@@ -535,7 +621,7 @@ defineExpose({ refresh });
 			@switch-server="onSwitchServer"
 			@create-server="createDialog.open(projectId)"
 		/>
-		<div :class="$style.panelArea">
+		<div ref="scrollArea" :class="$style.panelArea" data-test-id="mcp-server-scroll-area">
 			<div v-if="loading && !server" :class="$style.panelAreaContainer">
 				<N8nLoading :rows="3" />
 			</div>
@@ -552,7 +638,26 @@ defineExpose({ refresh });
 				/>
 			</div>
 			<template v-else-if="server">
-				<div :class="$style.identityHeaderRow" data-test-id="mcp-server-identity-header">
+				<div v-if="appId" :class="$style.panelAreaContainer">
+					<McpServerAppPage
+						:project-id="projectId"
+						:server-id="serverId"
+						:app-id="appId"
+						:server-name="server.name"
+						:can-update="permissions.canUpdate"
+						:assistant-available="canUseAssistant"
+						:artifact-mode="props.artifactMode"
+						:refresh-key="contentsRefreshKey"
+						@back="closeApp"
+						@server-updated="applyResponse"
+						@edit-with-assistant="onEditAppWithAssistant"
+					/>
+				</div>
+				<div
+					v-if="!appId"
+					:class="$style.identityHeaderRow"
+					data-test-id="mcp-server-identity-header"
+				>
 					<div :class="$style.identityHeader">
 						<div :class="$style.identityContent">
 							<div :class="$style.serverIcon" aria-hidden="true" data-test-id="mcp-server-icon">
@@ -631,7 +736,7 @@ defineExpose({ refresh });
 					</div>
 				</div>
 
-				<div :class="$style.tabsRow">
+				<div v-if="!appId" :class="$style.tabsRow">
 					<div :class="$style.tabsRule">
 						<N8nTabs
 							:model-value="selectedTab"
@@ -644,7 +749,7 @@ defineExpose({ refresh });
 					</div>
 				</div>
 
-				<div :class="$style.panelAreaContainer">
+				<div v-if="!appId" :class="$style.panelAreaContainer">
 					<McpServerContentsTab
 						v-if="selectedTab === MCP_SERVER_VIEW"
 						:key="serverId"
@@ -657,6 +762,7 @@ defineExpose({ refresh });
 						@server-updated="applyResponse"
 						@tools-changed="shareableToolCount = $event"
 						@draft-changed="onDraftChanged"
+						@open-app="openApp"
 					/>
 					<McpServerConnectionsTab
 						v-else-if="selectedTab === MCP_SERVER_CONNECTIONS_VIEW"

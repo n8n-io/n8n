@@ -6,6 +6,7 @@ import { useRBACStore } from '@n8n/stores/rbac.store';
 import type { NavigationGuard } from 'vue-router';
 
 import {
+	MCP_SERVER_APP_VIEW,
 	MCP_SERVER_CONNECTIONS_VIEW,
 	MCP_SERVER_LOGS_VIEW,
 	MCP_SERVER_SHARE_PATH,
@@ -92,6 +93,13 @@ export const McpServersModule = defineFrontendModule({
 		{
 			name: MCP_SERVER_LOGS_VIEW,
 			path: 'mcp-servers/:serverId/logs',
+			component: McpServerView,
+			meta: { projectRoute: true, middleware: ['authenticated', 'custom'] },
+			beforeEnter: guardProjectRoute('canRead'),
+		},
+		{
+			name: MCP_SERVER_APP_VIEW,
+			path: 'mcp-servers/:serverId/apps/:appId',
 			component: McpServerView,
 			meta: { projectRoute: true, middleware: ['authenticated', 'custom'] },
 			beforeEnter: guardProjectRoute('canRead'),

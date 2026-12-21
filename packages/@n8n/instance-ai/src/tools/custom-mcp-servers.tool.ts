@@ -139,7 +139,7 @@ const updateAction = z.object({
 	apps: mcpServerAppsSchema
 		.optional()
 		.describe(
-			'Load mcp-app-builder first. Replace all draft MCP Apps. Preserve the other server.apps from get. An empty list removes all apps, not their tools. Use tools[].id for bindings and toolName for calls and samples.',
+			'Load mcp-app-builder first. Replace all draft MCP Apps. Preserve the other server.apps from get. An empty list removes all apps, not their tools. Use tools[].id for bindings and toolName for calls and samples. Give sample data for each entry tool: the preview in n8n shows it.',
 		),
 });
 
@@ -363,7 +363,7 @@ const DESCRIPTION =
 	'To build a server: create it, read tool-candidates, add the workflows that fit with add-tools, then improve the tool text with generate. ' +
 	'For agents, use agent-candidates and add-agent-tool. For a node, use add-node-tool. To change a node tool, use get-node-tool and update-node-tool. ' +
 	'A server can also hold skills: read skill-candidates, then add-skills. ' +
-	'For an MCP App inside a client, load mcp-app-builder. Add ordinary server tools, get the draft, then update apps. Show every tool and its visibility and review changeset.appChanges. ' +
+	'For an MCP App inside a client, load mcp-app-builder. Add ordinary server tools, get the draft, then update apps with sample data for the preview. Show every tool and its visibility and review changeset.appChanges. ' +
 	`For edits: ${DRAFT_NOTE} Use get to review the changeset and both URLs. Always get separate approval to publish, unpublish, or revert. ` +
 	'A workflow without a supported trigger (When Executed by Another Workflow, Webhook, Form Trigger, Chat Trigger, or Schedule Trigger) cannot be a tool. Fix it with the workflow tools first. ' +
 	'n8n checks each node tool. When n8n refuses a node, tell the user the error. Do not try again with values that you guess. ' +
@@ -676,6 +676,31 @@ async function handleLifecycle(
 	};
 }
 
+/** The apps and the tools of each app. An update that keeps them changes only names, HTML, or samples. */
+function appLinks(apps: McpServerApp[]) {
+	return apps
+		.map(({ id, entryToolIds, appOnlyToolIds, sharedToolIds }) => ({
+			id,
+			entryToolIds,
+			appOnlyToolIds,
+			sharedToolIds,
+		}))
+		.sort((a, b) => a.id.localeCompare(b.id, 'en'));
+}
+
+/** One line for each app that the update changes, without the contents of the app. */
+function describeAppEdits(apps: McpServerApp[], previous: McpServerApp[]) {
+	return apps.flatMap((app) => {
+		const before = previous.find(({ id }) => id === app.id);
+		if (!before || isDeepStrictEqual(before, app)) return [];
+		const edits = appContentChanges(
+			before.html !== app.html,
+			!isDeepStrictEqual(before.samples, app.samples),
+		);
+		return [`"${app.name}" (${app.id})${edits}`];
+	});
+}
+
 function describeApps(
 	apps: McpServerApp[],
 	tools: McpServerToolResponse[],
@@ -742,6 +767,21 @@ async function handleUpdate(
 					refused: true,
 					reason:
 						'Use get to read the current apps and draftVersionId. Merge the changes before you try again.',
+				};
+			}
+			const previous = server.apps ?? [];
+			// A change of the look or the sample data needs no review of the tools again.
+			if (isDeepStrictEqual(appLinks(previous), appLinks(changes.apps))) {
+				return {
+					resourceName: server.name,
+					severity: 'info',
+					message: [
+						message,
+						'Change the MCP Apps of the server. The tools of each app and their visibility stay the same.',
+						...describeAppEdits(changes.apps, previous),
+					]
+						.filter(Boolean)
+						.join('\n'),
 				};
 			}
 			return {

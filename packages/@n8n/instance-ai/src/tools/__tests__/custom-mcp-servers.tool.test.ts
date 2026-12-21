@@ -687,10 +687,13 @@ describe('custom-mcp-servers tool', () => {
 			{ action: 'update', serverId: SERVER_ID, apps, draftVersionId: DRAFT_VERSION_ID },
 			suspendCtx(suspend),
 		);
-		const [{ message }] = suspend.mock.calls[0];
-		expect(message).toContain('"Support" (support) — Samples changed:');
-		expect(message).toContain('"Stats" (stats) — HTML changed:');
+		const [{ message, severity }] = suspend.mock.calls[0];
+		expect(message).toContain('"Support" (support) — Samples changed');
+		expect(message).toContain('"Stats" (stats) — HTML changed');
 		expect(message).not.toMatch(/New view|Campaign|Example reply/);
+		// The tools of the apps did not change, so the card does not list them again.
+		expect(message).not.toMatch(/Entry:|Visibility applies/);
+		expect(severity).toBe('info');
 	});
 
 	it('requires separate approval to replace draft apps and shows tool visibility by name', async () => {

@@ -13,13 +13,12 @@ import type {
 } from '@n8n/api-types';
 import { useLatestFetch } from '@n8n/composables/useLatestFetch';
 import { useToast } from '@n8n/composables/useToast';
-import { N8nButton } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nText } from '@n8n/design-system';
 import { N8nLoading } from '@n8n/design-system/legacy';
 import { capabilities, capabilityRegistry } from '@n8n/frontend-module-sdk';
 import { AGENT_BUILDER_VIEW } from '@n8n/frontend-constants/agents';
 import { VIEWS } from '@n8n/frontend-constants/views';
 import { useI18n } from '@n8n/i18n';
-import { ResponseError } from '@n8n/rest-api-client';
 import { useSettingsStore } from '@n8n/stores/settings.store';
 import { useRootStore } from '@n8n/stores/useRootStore';
 import { generateNanoId } from '@n8n/utils/generate-nano-id';
@@ -39,11 +38,11 @@ import {
 	updateTool,
 } from '../mcp-servers.api';
 import { getMcpServerPermissions } from '../mcp-servers.permissions';
+import { appTools } from '../utils/app-tools';
 import { urlTargetFor } from '../utils/server-url-target';
 import { brokenReasonText } from '../utils/tool-broken-reason';
 import McpAgentAddModal from './McpAgentAddModal.vue';
 import McpNodeToolModal from './McpNodeToolModal.vue';
-import McpServerAppDialog from './McpServerAppDialog.vue';
 import McpServerCapabilitySubSection from './McpServerCapabilitySubSection.vue';
 import McpServerDescriptionPanel from './McpServerDescriptionPanel.vue';
 import McpServerFilesSection from './McpServerFilesSection.vue';
@@ -73,6 +72,8 @@ const emit = defineEmits<{
 	'tools-changed': [count: number];
 	/** A tool add, edit, or remove moved the draft, so the publish state of the server changed. */
 	'draft-changed': [];
+	/** The user picked an app to open its page. */
+	'open-app': [appId: string];
 }>();
 
 const i18n = useI18n();
@@ -118,8 +119,6 @@ const agentPickerOpen = ref(false);
 const agentCandidates = ref<McpServerAgentToolCandidate[]>([]);
 const agentCandidatesLoading = ref(false);
 const latestAgentCandidatesFetch = useLatestFetch();
-const savingApps = ref(false);
-const selectedApp = ref<McpServerApp | null>(null);
 const selectedToolId = ref<string | null>(null);
 const pickerToReturnTo = ref<McpServerToolResponse['kind'] | null>(null);
 /** Tracks the last `?expand=` value already opened so closing the modal does not reopen it. */
@@ -767,37 +766,14 @@ async function onGenerateInput(tool: McpServerToolResponse, inputName: string) {
 	}
 }
 
-async function saveApp(app: McpServerApp | null, draftVersionId: string) {
-	const current = server.value;
-	if (!canUpdate.value || savingApps.value || !current?.apps || !selectedApp.value) return;
-	if (draftVersionId !== current.draftVersionId) return;
-	const apps = app
-		? current.apps.map((item) => (item.id === app.id ? app : item))
-		: current.apps.filter(({ id }) => id !== selectedApp.value?.id);
-	savingApps.value = true;
-	try {
-		const updated = await updateMcpServer(
-			rootStore.restApiContext,
-			props.projectId,
-			props.serverId,
-			{ apps, draftVersionId },
-		);
-		latestChangesFetch.invalidate();
-		server.value = { ...current, ...updated, apps };
-		selectedApp.value = null;
-		emit('server-updated', updated);
-	} catch (error) {
-		if (error instanceof ResponseError && error.httpStatusCode === 409) {
-			toast.showError(error, i18n.baseText('mcpServers.apps.conflict'));
-		} else {
-			toast.showError(
-				error,
-				i18n.baseText(app ? 'mcpServers.apps.saveError' : 'mcpServers.apps.removeError'),
-			);
-		}
-	} finally {
-		savingApps.value = false;
-	}
+/** The tools that open an app, for the line under its name. */
+function appSummary(app: McpServerApp) {
+	const entries = appTools(app, server.value?.tools ?? [])
+		.filter(({ entry }) => entry)
+		.map(({ name }) => name);
+	return entries.length
+		? i18n.baseText('mcpServers.apps.opensFrom', { interpolate: { tools: entries.join(', ') } })
+		: i18n.baseText('mcpServers.apps.noEntry');
 }
 
 async function onSave(tool: McpServerToolResponse, changes: UpdateMcpServerToolDto) {
@@ -912,29 +888,31 @@ onBeforeUnmount(() => {
 						@click="emit('build-with-assistant', i18n.baseText('mcpServers.apps.prompt'))"
 					/>
 				</template>
-				<div v-if="server.apps?.length" :class="$style.apps">
-					<N8nButton
-						v-for="app in server.apps"
-						:key="app.id"
-						icon="app-window"
-						variant="outline"
-						:label="app.name"
-						:title="app.name"
-						@click="selectedApp = app"
-					/>
-				</div>
+				<ul v-if="server.apps?.length" :class="$style.apps" data-test-id="mcp-server-apps">
+					<li v-for="app in server.apps" :key="app.id">
+						<button
+							type="button"
+							:class="$style.app"
+							data-test-id="mcp-server-app-row"
+							data-attr="mcp-server-app-row"
+							@click="emit('open-app', app.id)"
+						>
+							<span :class="$style.appIcon" aria-hidden="true">
+								<N8nIcon icon="app-window" size="large" />
+							</span>
+							<span :class="$style.appCopy">
+								<N8nText size="small" bold color="text-dark" :class="$style.appText">
+									{{ app.name }}
+								</N8nText>
+								<N8nText size="small" color="text-light" :class="$style.appText">
+									{{ appSummary(app) }}
+								</N8nText>
+							</span>
+							<N8nIcon icon="chevron-right" :class="$style.appChevron" />
+						</button>
+					</li>
+				</ul>
 			</McpServerPanel>
-
-			<McpServerAppDialog
-				v-if="selectedApp"
-				:initial-app="selectedApp"
-				:server="server"
-				:can-update="canUpdate"
-				:saving="savingApps"
-				@save="saveApp"
-				@close="selectedApp = null"
-				@inspect="selectedToolId = $event"
-			/>
 
 			<McpServerPanel
 				:header="i18n.baseText('mcpServers.server.capabilities.title')"
@@ -1143,6 +1121,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style lang="scss" module>
+@use '@n8n/design-system/css/mixins/focus';
+
 .contents {
 	display: flex;
 	flex: 0 0 auto;
@@ -1154,8 +1134,64 @@ onBeforeUnmount(() => {
 
 .apps {
 	display: flex;
-	flex-wrap: wrap;
+	flex-direction: column;
 	gap: var(--spacing--2xs);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.app {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--sm);
+	width: 100%;
+	padding: var(--spacing--xs) var(--spacing--sm);
+	border: var(--border);
+	border-radius: var(--radius--lg);
+	background: light-dark(var(--background--surface), var(--background--subtle));
+	font-family: inherit;
+	text-align: start;
+	cursor: pointer;
+
+	&:hover {
+		background-color: var(--background--hover);
+	}
+
+	&:focus-visible {
+		@include focus.focus-ring-with-border;
+	}
+}
+
+.appIcon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	width: var(--height--xl);
+	height: var(--height--xl);
+	border-radius: var(--radius);
+	background-color: var(--background--subtle);
+	color: var(--text-color);
+}
+
+.appCopy {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	flex: 1;
+	min-width: 0;
+}
+
+.appText {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.appChevron {
+	flex-shrink: 0;
+	color: var(--text-color--subtler);
 }
 
 .toastToolName {

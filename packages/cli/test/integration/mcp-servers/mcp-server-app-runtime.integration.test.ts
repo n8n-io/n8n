@@ -8,7 +8,6 @@ import {
 	createMcpServer,
 	createMcpServerBlock,
 	createMcpServerTool,
-	findMcpServerToolCalls,
 } from '@n8n/backend-module-mcp-servers/testing';
 import {
 	CacheService,
@@ -21,17 +20,14 @@ import { createTeamProject, linkUserToProject } from '@n8n/backend-test-utils';
 import type { Project, User } from '@n8n/db';
 import { Container } from '@n8n/di';
 import { LocalAuthorizationServer } from '@n8n/inbound-auth';
-import type { AssignableProjectRole } from '@n8n/permissions';
 import { DataSource } from '@n8n/typeorm';
 import type { AddressInfo } from 'node:net';
-import { v7 as uuidv7 } from 'uuid';
 import { mock } from 'vitest-mock-extended';
 
 import { TrustedSourceDiscoveryService } from '@/modules/inbound-auth-core/trusted-source-discovery.service';
 import { TrustedSourceDbStore } from '@/modules/inbound-auth-core/trusted-source.store';
 import { OAuthClient } from '@/modules/oauth-server/database/entities/oauth-client.entity';
 import { OAuthTokenService } from '@/modules/oauth-server/oauth-token.service';
-import { createCustomRoleWithScopeSlugs } from '@test-integration/db/roles';
 import { createMember } from '@test-integration/db/users';
 import { setupTestServer } from '@test-integration/utils';
 
@@ -47,11 +43,8 @@ let project: Project;
 let editor: User;
 let serverId: string;
 let toolId: string;
-let otherToolId: string;
 let draftVersionId: string;
 const base = () => `/projects/${project.id}/mcp-servers/${serverId}`;
-const preview = () => `${base()}/apps/preview-call`;
-const request = () => ({ draftVersionId, appId: 'report', toolId, arguments: { month: 'May' } });
 
 beforeAll(async () => {
 	await Container.get(CacheService).init();
@@ -99,7 +92,7 @@ beforeEach(async () => {
 	const addTool = async (toolName: string, targetId: string, position: number) =>
 		(await createMcpServerTool({ serverId, toolName, targetId, position })).key;
 	toolId = await addTool('get_report', 'wf-1', 0);
-	otherToolId = await addTool('other', 'wf-2', 1);
+	await addTool('other', 'wf-2', 1);
 	const app = {
 		id: 'report',
 		name: 'Sales report',
@@ -107,7 +100,7 @@ beforeEach(async () => {
 		entryToolIds: [toolId],
 		appOnlyToolIds: [await addTool('refresh', 'wf-3', 2)],
 		sharedToolIds: [],
-		samples: {},
+		samples: { get_report: { data: [{ count: 2 }] } },
 	};
 	const saved = await testServer
 		.authAgentFor(editor)
@@ -189,6 +182,17 @@ it('requires removing the app link before deleting the tool it opens', async () 
 	]);
 });
 
+it('requires sample data for the tool that opens a changed app', async () => {
+	const agent = testServer.authAgentFor(editor);
+	const detail = await agent.get(base()).expect(200);
+	const [app] = detail.body.data.apps;
+	const response = await agent
+		.patch(base())
+		.send({ draftVersionId, apps: [{ ...app, samples: {} }] })
+		.expect(400);
+	expect(response.body.message).toContain('get_report');
+});
+
 describe('MCP app preview', () => {
 	it('serves only the static, isolated preview host to server readers', async () => {
 		const path = `${base()}/apps/sandbox`;
@@ -199,81 +203,8 @@ describe('MCP app preview', () => {
 		expect(response.text).not.toContain('Sales report');
 	});
 
-	it('requires a session and an enabled server feature', async () => {
-		await testServer.authlessAgent.post(preview()).send(request()).expect(401);
+	it('requires an enabled server feature', async () => {
 		vi.mocked(Container.get(PostHogClient).getFeatureFlagForInstance).mockResolvedValue(undefined);
-		await testServer.authAgentFor(editor).post(preview()).send(request()).expect(404);
-	});
-
-	it('refuses a blocked editor', async () => {
-		await createMcpServerBlock({ serverId, userId: editor.id });
-		await testServer.authAgentFor(editor).post(preview()).send(request()).expect(403);
-	});
-
-	it.each(['project:viewer', 'project:chatUser'] as const)('refuses %s', async (role) => {
-		const member = await createMember();
-		await linkUserToProject(member, project, role);
-		await testServer.authAgentFor(member).post(preview()).send(request()).expect(403);
-	});
-
-	it.each([
-		['mcpServer:connect', 'mcpServer:update'],
-		['mcpServer:update', 'workflow:execute'],
-		['mcpServer:connect', 'workflow:execute'],
-	] as const)('refuses a role with only %s and %s', async (first, second) => {
-		const role = await createCustomRoleWithScopeSlugs([first, second]);
-		const member = await createMember();
-		await linkUserToProject(member, project, role.slug as AssignableProjectRole);
-		await testServer.authAgentFor(member).post(preview()).send(request()).expect(403);
-	});
-
-	it('refuses a stale draft and tools outside the selected app or project', async () => {
-		const agent = testServer.authAgentFor(editor);
-		await agent
-			.post(preview())
-			.send({ ...request(), draftVersionId: uuidv7() })
-			.expect(409);
-		await agent
-			.post(preview())
-			.send({ ...request(), toolId: otherToolId })
-			.expect(404);
-		await agent
-			.post(preview())
-			.send({ ...request(), appId: 'unlisted' })
-			.expect(404);
-		const other = await createTeamProject('Other');
-		await linkUserToProject(editor, other, 'project:editor');
-		await agent
-			.post(`/projects/${other.id}/mcp-servers/${serverId}/apps/preview-call`)
-			.send(request())
-			.expect(404);
-		expect(await findMcpServerToolCalls(serverId)).toEqual([]);
-	});
-
-	it('runs the saved draft as the editor and records a preview call', async () => {
-		const run = vi.spyOn(Container.get(WorkflowToolPort), 'run').mockResolvedValue({
-			status: 'success',
-			executionId: 'exec-1',
-			output: [{ count: 2 }],
-			finished: Promise.resolve(),
-		});
-		const result = await testServer
-			.authAgentFor(editor)
-			.post(preview())
-			.send(request())
-			.expect(200);
-		expect(result.body.data).toEqual({
-			content: [{ type: 'text', text: '[{"count":2}]' }],
-			structuredContent: { data: [{ count: 2 }] },
-		});
-		expect(run).toHaveBeenCalledWith(
-			project.id,
-			'wf-1',
-			{ month: 'May' },
-			expect.objectContaining({ draft: { userId: editor.id } }),
-		);
-		expect(await findMcpServerToolCalls(serverId)).toMatchObject([
-			{ userId: editor.id, versionId: draftVersionId, isPreview: true, toolName: 'get_report' },
-		]);
+		await testServer.authAgentFor(editor).get(`${base()}/apps/sandbox`).expect(404);
 	});
 });

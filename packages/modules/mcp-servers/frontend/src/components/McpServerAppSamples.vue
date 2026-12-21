@@ -1,0 +1,211 @@
+<script setup lang="ts">
+import type { McpServerApp } from '@n8n/api-types';
+import { N8nButton, N8nInput, N8nText } from '@n8n/design-system';
+import { useI18n } from '@n8n/i18n';
+import { isRecord } from '@n8n/utils/is-record';
+import { computed, ref, useId, watch } from 'vue';
+
+import McpServerPanel from './McpServerPanel.vue';
+
+type Samples = McpServerApp['samples'];
+type Focusable = { focus: () => void };
+
+// The sample data of an app, as one JSON object for each tool of the app. The preview shows the
+// edits at once. Only Save writes them to the draft.
+const props = defineProps<{
+	/** The tools of the app, the entry tools first. */
+	tools: Array<{ name: string; entry: boolean }>;
+	/** The saved sample data, by tool name. */
+	samples: Samples;
+	canUpdate: boolean;
+	saving: boolean;
+}>();
+
+const emit = defineEmits<{
+	/** The edited sample data while every field is valid, or `null` with no edit. */
+	edit: [samples: Samples | null];
+	save: [samples: Samples];
+}>();
+
+const i18n = useI18n();
+const errorId = useId();
+const texts = ref<Record<string, string>>({});
+const inputs = new Map<string, Focusable>();
+
+function format(sample: Samples[string] | undefined) {
+	return sample === undefined ? '' : JSON.stringify(sample, null, 2);
+}
+
+/** An empty field means no sample. `null` means that the text is not a JSON object. */
+function parse(text: string): Samples[string] | undefined | null {
+	if (text.trim() === '') return undefined;
+	try {
+		const value: unknown = JSON.parse(text);
+		return isRecord(value) ? value : null;
+	} catch {
+		return null;
+	}
+}
+
+function reset() {
+	texts.value = Object.fromEntries(
+		props.tools.map(({ name }) => [name, format(props.samples[name])]),
+	);
+}
+
+const parsed = computed(() =>
+	props.tools.map(({ name, entry }) => ({ name, entry, value: parse(texts.value[name] ?? '') })),
+);
+/** The fields that stop a save, with the text that says why. */
+const errors = computed(() => {
+	const result = new Map<string, string>();
+	for (const { name, entry, value } of parsed.value) {
+		if (value === null) {
+			result.set(name, i18n.baseText('mcpServers.apps.samples.invalid'));
+		} else if (entry && value === undefined) {
+			// The preview opens with the sample of this tool, so the server does not save without it.
+			result.set(name, i18n.baseText('mcpServers.apps.samples.required'));
+		}
+	}
+	return result;
+});
+const dirty = computed(() =>
+	props.tools.some(({ name }) => (texts.value[name] ?? '') !== format(props.samples[name])),
+);
+const edited = computed<Samples | null>(() => {
+	if (errors.value.size > 0) return null;
+	const samples = { ...props.samples };
+	for (const { name, value } of parsed.value) {
+		if (value) samples[name] = value;
+		else delete samples[name];
+	}
+	return samples;
+});
+const canSave = computed(() => dirty.value && edited.value !== null && !props.saving);
+
+// A save, or a change by the Assistant, gives new saved data. It replaces the fields.
+watch(() => JSON.stringify([props.tools, props.samples]), reset, { immediate: true });
+watch([edited, dirty], ([samples, isDirty]) => {
+	if (!isDirty) emit('edit', null);
+	else if (samples) emit('edit', samples);
+});
+
+function save() {
+	if (canSave.value && edited.value) emit('save', edited.value);
+}
+
+function setInput(name: string, input: unknown) {
+	if (isRecord(input) && typeof input.focus === 'function') {
+		inputs.set(name, input as Focusable);
+	} else {
+		inputs.delete(name);
+	}
+}
+
+defineExpose({
+	focus: (toolName: string) => inputs.get(toolName)?.focus(),
+});
+</script>
+
+<template>
+	<McpServerPanel
+		:header="i18n.baseText('mcpServers.apps.samples')"
+		:description="i18n.baseText('mcpServers.apps.samples.description')"
+		data-test-id="mcp-app-samples"
+	>
+		<N8nText v-if="tools.length === 0" size="small" color="text-light">
+			{{ i18n.baseText('mcpServers.apps.samples.empty') }}
+		</N8nText>
+		<div v-for="tool in tools" :key="tool.name" :class="$style.tool">
+			<div :class="$style.toolHeader">
+				<code :class="$style.toolName">{{ tool.name }}</code>
+				<N8nText size="small" color="text-light">
+					{{
+						i18n.baseText(
+							tool.entry ? 'mcpServers.apps.samples.entry' : 'mcpServers.apps.samples.call',
+						)
+					}}
+				</N8nText>
+			</div>
+			<N8nInput
+				:ref="(input: unknown) => setInput(tool.name, input)"
+				:model-value="texts[tool.name]"
+				type="textarea"
+				:autosize="{ minRows: 3, maxRows: 16 }"
+				:readonly="!canUpdate || saving"
+				:spellcheck="false"
+				:placeholder="canUpdate ? i18n.baseText('mcpServers.apps.samples.placeholder') : ''"
+				:aria-label="
+					i18n.baseText('mcpServers.apps.samples.label', { interpolate: { tool: tool.name } })
+				"
+				:aria-invalid="errors.has(tool.name) ? 'true' : undefined"
+				:aria-describedby="errors.has(tool.name) ? `${errorId}-${tool.name}` : undefined"
+				:class="$style.code"
+				:data-test-id="`mcp-app-sample-${tool.name}`"
+				@update:model-value="texts[tool.name] = String($event)"
+				@keydown.enter.meta.prevent="save"
+				@keydown.enter.ctrl.prevent="save"
+			/>
+			<N8nText
+				v-if="errors.has(tool.name)"
+				:id="`${errorId}-${tool.name}`"
+				size="small"
+				color="danger"
+			>
+				{{ errors.get(tool.name) }}
+			</N8nText>
+		</div>
+		<div v-if="canUpdate && dirty" :class="$style.footer">
+			<N8nButton
+				variant="ghost"
+				size="small"
+				:label="i18n.baseText('mcpServers.apps.samples.discard')"
+				:disabled="saving"
+				data-test-id="mcp-app-samples-discard"
+				@click="reset"
+			/>
+			<N8nButton
+				variant="solid"
+				size="small"
+				:label="i18n.baseText('generic.save')"
+				:disabled="!canSave"
+				:loading="saving"
+				data-test-id="mcp-app-samples-save"
+				@click="save"
+			/>
+		</div>
+	</McpServerPanel>
+</template>
+
+<style lang="scss" module>
+.tool {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--3xs);
+}
+
+.toolHeader {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--spacing--2xs);
+}
+
+.toolName {
+	font-family: var(--font-family--monospace);
+	font-size: var(--font-size--xs);
+	font-weight: var(--font-weight--bold);
+	overflow-wrap: anywhere;
+}
+
+.code textarea {
+	font-family: var(--font-family--monospace);
+	font-size: var(--font-size--xs);
+}
+
+.footer {
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--spacing--2xs);
+}
+</style>

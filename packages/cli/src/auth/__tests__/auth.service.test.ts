@@ -1110,7 +1110,7 @@ describe('AuthService', () => {
 			expect(res.cookie).not.toHaveBeenCalled();
 		});
 
-		it('loads the static MCP app frame by navigation but still checks live calls', async () => {
+		it('loads the static MCP app frame by navigation but still checks other requests', async () => {
 			personRepository.findByIdWithRole.mockResolvedValue(person);
 			const baseUrl = '/rest/projects/abc/mcp-servers/def';
 			const frame = mock<AuthenticatedRequest>({
@@ -1127,7 +1127,7 @@ describe('AuthService', () => {
 				method: 'POST',
 				baseUrl,
 				browserId: undefined,
-				route: { path: '/apps/preview-call' },
+				route: { path: '/tools' },
 			});
 			await expect(authService.resolveJwt(validToken, call, res)).rejects.toThrow('Unauthorized');
 		});

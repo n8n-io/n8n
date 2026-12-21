@@ -122,6 +122,7 @@ const updateServerInput = {
 				'First add ordinary server tools. Use tools[].id, not targetId. entryToolIds open this UI for the model and apps; sharedToolIds are visible to both, appOnlyToolIds only to apps. Other tools are model-only. Visibility applies server-wide, not as authorization. ' +
 				'Use a stable lowercase slug for id. Write html as a body fragment with inline styles and scripts only. No network or imports. n8n supplies window.mcpApp. ' +
 				'Example: configure a Data Table Get rows node or workflow as list_tasks. Use samples: {"list_tasks":{"data":[{"title":"Plan"}]}}. ' +
+				'Always send samples: the preview in n8n shows them and runs no tool. Each value is fictional structuredContent in the real result shape. A sample for each entry tool is required. Add one for each tool the app calls. The user can edit samples, so keep them from the draft. For a request for other preview data, change only samples. ' +
 				'Initial result: <pre id="rows"></pre><script>window.mcpApp.onResult(r => document.querySelector("#rows").textContent = JSON.stringify(r.structuredContent?.data))</script>. ' +
 				'On user action, await window.mcpApp.callTool(toolName, args). Both give the full CallToolResult. Check isError. Use toolName for calls and samples.',
 		),

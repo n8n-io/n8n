@@ -9,7 +9,6 @@ import {
 	MCP_SERVER_ACTION_SCOPES,
 	McpServerDraftVersionQueryDto,
 	McpServerSkillCandidatesQueryDto,
-	PreviewMcpServerAppDto,
 	UpdateMcpServerNodeToolDto,
 	UpdateMcpServerToolDto,
 } from '@n8n/api-types';
@@ -30,7 +29,6 @@ import type { Response } from 'express';
 
 import { CustomMcpServersGate } from '../services/custom-mcp-servers-gate';
 import { McpServerDraftsService } from '../services/mcp-server-drafts.service';
-import { McpServerRuntimeService } from '../services/mcp-server-runtime.service';
 import { McpServerToolsService } from '../services/mcp-server-tools.service';
 import { previewPolicy, previewSandbox } from '../utils/mcp-app-preview-sandbox';
 import { setDraftVersionHeader } from './draft-version-header';
@@ -49,7 +47,6 @@ export class McpServerToolsController {
 		private readonly gate: CustomMcpServersGate,
 		private readonly toolsService: McpServerToolsService,
 		private readonly drafts: McpServerDraftsService,
-		private readonly runtime: McpServerRuntimeService,
 	) {}
 
 	@Get('/apps/sandbox', { usesTemplates: true })
@@ -59,14 +56,6 @@ export class McpServerToolsController {
 		res.setHeader('Content-Security-Policy', previewPolicy);
 		res.setHeader('Cache-Control', 'no-store');
 		res.type('html').send(previewSandbox);
-	}
-
-	@Post('/apps/preview-call')
-	@ProjectScope(MCP_SERVER_ACTION_SCOPES.update)
-	async previewAppCall(req: ToolsRequest, _res: unknown, @Body dto: PreviewMcpServerAppDto) {
-		await this.gate.assertEnabled();
-		const { projectId, serverId } = req.params;
-		return await this.runtime.previewAppCall(req.user, projectId, serverId, dto);
 	}
 
 	/**

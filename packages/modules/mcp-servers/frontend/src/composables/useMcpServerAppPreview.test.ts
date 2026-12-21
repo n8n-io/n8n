@@ -1,139 +1,123 @@
 import type { McpServerApp, McpServerDetailResponse } from '@n8n/api-types';
-import { makeRestApiRequest } from '@n8n/rest-api-client';
-import { effectScope, reactive } from 'vue';
+import { effectScope, nextTick, reactive } from 'vue';
 
 import { useMcpServerAppPreview } from './useMcpServerAppPreview';
 
-vi.mock('@n8n/rest-api-client', () => ({ makeRestApiRequest: vi.fn() }));
-vi.mock('@n8n/stores/useRootStore', () => ({ useRootStore: () => ({ restApiContext: {} }) }));
+const app: McpServerApp = {
+	id: 'app',
+	name: 'Orders',
+	html: '<main></main>',
+	entryToolIds: ['a', 'b'],
+	appOnlyToolIds: ['c'],
+	sharedToolIds: ['d'],
+	samples: {
+		list_orders: { data: [1] },
+		recent: { data: [1, 2] },
+		details: { data: { id: 2 } },
+		other: { data: [3] },
+	},
+};
+const tools = [
+	{ id: 'a', toolName: 'list_orders' },
+	{ id: 'b', toolName: 'recent' },
+	{ id: 'c', toolName: 'details' },
+	{ id: 'd', toolName: 'save' },
+	// On the server, but not a tool of the app.
+	{ id: 'e', toolName: 'other' },
+] as McpServerDetailResponse['tools'];
 
 function setup() {
-	const app: McpServerApp = {
-		id: 'app',
-		name: 'Orders',
-		html: '<main></main>',
-		entryToolIds: ['a', 'b'],
-		appOnlyToolIds: ['c'],
-		sharedToolIds: ['d'],
-		samples: { recent: { data: [1, 2] }, details: { data: { id: 2 } }, other: { data: [3] } },
-	};
-	const server = reactive({
-		id: 'server',
-		projectId: 'project',
-		draftVersionId: 'v1',
-		tools: [
-			{ id: 'a', toolName: 'all' },
-			{ id: 'b', toolName: 'recent' },
-			{ id: 'c', toolName: 'details' },
-			{ id: 'd', toolName: 'save' },
-			{ id: 'e', toolName: 'other' },
-		],
-	} as McpServerDetailResponse);
+	const props = reactive<{
+		app: McpServerApp;
+		server: Pick<McpServerDetailResponse, 'tools'>;
+		samples?: McpServerApp['samples'];
+	}>({ app, server: { tools } });
 	const scope = effectScope();
 	onTestFinished(() => scope.stop());
-	return { server, preview: scope.run(() => useMcpServerAppPreview({ app, server }))! };
+	return { props, preview: scope.run(() => useMcpServerAppPreview(props))! };
 }
 
-describe('MCP app preview', () => {
-	beforeEach(() => vi.clearAllMocks());
+describe('useMcpServerAppPreview', () => {
+	afterEach(() => vi.useRealTimers());
 
-	it('uses sample data for the selected entry and app calls, and records their input and output', async () => {
+	it('starts at once with the first tool that opens the app, and gives each call its sample', () => {
 		const { preview } = setup();
-		expect(preview.session.value).toBeNull();
-		preview.entryId.value = 'b';
-		preview.input.value = '{"limit":2}';
-		preview.start();
 		const session = preview.session.value!;
-		expect(session.entry).toEqual({ name: 'recent', arguments: { limit: 2 } });
-		expect(await session.call(session.entry)).toMatchObject({
-			structuredContent: { data: [1, 2] },
-		});
-		const details = await session.call({ name: 'details', arguments: { id: 2 } });
-		expect(details.structuredContent).toEqual({ data: { id: 2 } });
-		expect(preview.calls.value[0]).toMatchObject({
-			name: 'details',
-			input: { id: 2 },
-			result: details,
-		});
-		expect(makeRestApiRequest).not.toHaveBeenCalled();
-	});
-
-	it.each(['other', 'save'])(
-		'does not send sample data for an unavailable tool or missing sample: %s',
-		async (name) => {
-			const { preview } = setup();
-			preview.start();
-			const result = await preview.session.value!.call({ name });
-			expect(result.isError).toBe(true);
-			expect(result.structuredContent).toBeUndefined();
-			expect(makeRestApiRequest).not.toHaveBeenCalled();
-		},
-	);
-
-	it('asks before each draft call, including the first, and uses the saved tool ID', async () => {
-		const { preview } = setup();
-		preview.mode.value = 'live';
-		preview.start();
-		const session = preview.session.value!;
-		const first = session.call(session.entry);
-		expect(preview.pending.value).toMatchObject({ name: 'all', input: {} });
-		expect(makeRestApiRequest).not.toHaveBeenCalled();
-		vi.mocked(makeRestApiRequest).mockResolvedValueOnce({
+		expect(session.entry).toBe('list_orders');
+		expect(session.call({ name: 'list_orders' })).toEqual({
 			content: [],
-			structuredContent: { data: [5] },
+			structuredContent: { data: [1] },
 		});
-		preview.pending.value!.decide(true);
-		expect(await first).toMatchObject({ structuredContent: { data: [5] } });
-		expect(makeRestApiRequest).toHaveBeenCalledWith(
-			{},
-			'POST',
-			'/projects/project/mcp-servers/server/apps/preview-call',
-			{
-				draftVersionId: 'v1',
-				appId: 'app',
-				toolId: 'a',
-				arguments: {},
-			},
-		);
-		const next = session.call({ name: 'save', arguments: { id: 5 } });
-		expect(preview.pending.value).toMatchObject({ name: 'save', input: { id: 5 } });
-		preview.pending.value!.decide(false);
-		expect((await next).isError).toBe(true);
-		expect(preview.pending.value).toBeNull();
-		expect(makeRestApiRequest).toHaveBeenCalledTimes(1);
+		expect(session.call({ name: 'details' }).structuredContent).toEqual({ data: { id: 2 } });
+		expect(preview.missingSamples.value).toEqual([]);
 	});
 
-	it('keeps only one pending call and does not pass request errors to the app', async () => {
+	it('gives an error, and no data, to a call of a tool that is not a tool of the app', () => {
 		const { preview } = setup();
-		preview.mode.value = 'live';
-		preview.start();
-		const session = preview.session.value!;
-		const first = session.call(session.entry);
-		const second = session.call({ name: 'save' });
-		expect(preview.pending.value?.name).toBe('all');
-		expect((await second).isError).toBe(true);
-		vi.mocked(makeRestApiRequest).mockRejectedValueOnce(new Error('Request details'));
-		preview.pending.value!.decide(true);
-		const result = await first;
+		const result = preview.session.value!.call({ name: 'other' });
 		expect(result.isError).toBe(true);
-		expect(JSON.stringify(result)).not.toContain('Request details');
-		expect(preview.busy.value).toBe(false);
+		expect(result.structuredContent).toBeUndefined();
+		// The tool has a sample, so this is not a sample that the user must add.
+		expect(preview.missingSamples.value).toEqual([]);
 	});
 
-	it('discards an approval and closes the previous session when the draft changes', async () => {
-		const { preview, server } = setup();
-		preview.mode.value = 'live';
-		preview.start();
+	it('names each tool of the app that was called and has no sample, one time', () => {
+		const { preview } = setup();
 		const session = preview.session.value!;
-		const request = session.call(session.entry);
-		preview.pending.value!.decide(true);
-		server.draftVersionId = 'v2';
-		expect(preview.mode.value).toBe('sample');
+		expect(session.call({ name: 'save' }).isError).toBe(true);
+		session.call({ name: 'save' });
+		expect(preview.missingSamples.value).toEqual(['save']);
+	});
+
+	it('starts again when the user picks another tool that opens the app', async () => {
+		const { preview } = setup();
+		const first = preview.session.value!;
+		first.call({ name: 'save' });
+		preview.entryId.value = 'b';
+		await nextTick();
+		expect(preview.session.value!.id).not.toBe(first.id);
+		expect(preview.session.value!.entry).toBe('recent');
+		expect(preview.missingSamples.value).toEqual([]);
+	});
+
+	it('gives edited sample data to the running app, with no new start', async () => {
+		const { props, preview } = setup();
+		const first = preview.session.value!;
+		first.call({ name: 'save' });
+		const revision = preview.sampleRevision.value;
+
+		props.samples = { list_orders: { data: ['New order'] }, save: { ok: true } };
+		await nextTick();
+
+		expect(preview.session.value).toBe(first);
+		expect(preview.sampleRevision.value).toBe(revision + 1);
+		expect(first.call({ name: 'list_orders' }).structuredContent).toEqual({ data: ['New order'] });
+		// The tool has a sample now.
+		expect(preview.missingSamples.value).toEqual([]);
+	});
+
+	it('keeps the running app when a reload of the server gives the same app', async () => {
+		const { props, preview } = setup();
+		const first = preview.session.value;
+		props.app = structuredClone(app);
+		props.server = { tools: structuredClone(tools) };
+		await nextTick();
+		expect(preview.session.value).toBe(first);
+	});
+
+	it('starts again when the app changes', async () => {
+		const { props, preview } = setup();
+		const first = preview.session.value!;
+		props.app = { ...app, html: '<main>New</main>' };
+		await nextTick();
+		expect(preview.session.value!.id).not.toBe(first.id);
+	});
+
+	it('has nothing to run when no tool on the server opens the app', async () => {
+		const { props, preview } = setup();
+		props.server = { tools: tools.filter(({ id }) => id !== 'a' && id !== 'b') };
+		await nextTick();
 		expect(preview.session.value).toBeNull();
-		expect(preview.pending.value).toBeNull();
-		expect((await request).isError).toBe(true);
-		expect((await session.call({ name: 'recent' })).isError).toBe(true);
-		expect(preview.calls.value).toEqual([]);
-		expect(makeRestApiRequest).not.toHaveBeenCalled();
+		expect(preview.entries.value).toEqual([]);
 	});
 });

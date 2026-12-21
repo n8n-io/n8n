@@ -145,7 +145,8 @@ it('refuses to show a review for a different draft', async () => {
 });
 
 it('saves apps against the reviewed draft and only accepts its callable tools', async () => {
-	const { service, drafts, tools } = setup();
+	const { service, servers, drafts, tools } = setup();
+	servers.findInProject.mockResolvedValue({ ...serverRow(), apps: null });
 	const apps = [
 		{
 			id: 'tasks',
@@ -154,11 +155,13 @@ it('saves apps against the reviewed draft and only accepts its callable tools', 
 			entryToolIds: [SERVER_ID],
 			sharedToolIds: [],
 			appOnlyToolIds: [],
-			samples: {},
+			samples: { list_tasks: { data: [] } },
 		},
 	];
 	const update = { apps, draftVersionId: VERSION_ID };
-	tools.listByVersion.mockResolvedValue([mock({ key: SERVER_ID, kind: 'workflow' })]);
+	tools.listByVersion.mockResolvedValue([
+		mock({ key: SERVER_ID, kind: 'workflow', toolName: 'list_tasks' }),
+	]);
 	await service.update(PROJECT_ID, SERVER_ID, update, ACTOR);
 	expect(drafts.save).toHaveBeenCalledWith(
 		PROJECT_ID,
@@ -171,6 +174,35 @@ it('saves apps against the reviewed draft and only accepts its callable tools', 
 	);
 	tools.listByVersion.mockResolvedValue([]);
 	await expect(service.update(PROJECT_ID, SERVER_ID, update, ACTOR)).rejects.toThrow('tool');
+});
+
+it('requires sample data for the tool that opens an app, only for the apps that change', async () => {
+	const { service, servers, drafts, tools } = setup();
+	tools.listByVersion.mockResolvedValue(
+		['a', 'b'].map((key) => mock({ key, kind: 'workflow', toolName: `list_${key}` })),
+	);
+	const [old, changed] = ['a', 'b'].map((id) => ({
+		id,
+		name: id,
+		entryToolIds: [id],
+		appOnlyToolIds: [],
+		sharedToolIds: [],
+		html: '<p>Hello</p>',
+		samples: {},
+	}));
+	servers.findInProject.mockResolvedValue({ ...serverRow(), apps: [old, changed] });
+	const save = async (samples: Record<string, Record<string, unknown>>) =>
+		await service.update(
+			PROJECT_ID,
+			SERVER_ID,
+			{ apps: [old, { ...changed, html: '<p>New</p>', samples }], draftVersionId: VERSION_ID },
+			ACTOR,
+		);
+
+	await expect(save({})).rejects.toThrow('Add sample data for list_b to the app b');
+	expect(drafts.save).not.toHaveBeenCalled();
+	await save({ list_b: { data: [] } });
+	expect(drafts.save).toHaveBeenCalled();
 });
 
 it('does not create a pending version when only the app order changes', async () => {

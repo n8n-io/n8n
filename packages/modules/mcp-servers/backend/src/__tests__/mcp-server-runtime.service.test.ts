@@ -1,12 +1,6 @@
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import type { Logger } from '@n8n/backend-common';
-import type {
-	CacheService,
-	EventService,
-	InstanceWriteAccessService,
-	ProjectScopeService,
-} from '@n8n/backend-services';
-import type { User } from '@n8n/db';
+import type { CacheService, EventService, InstanceWriteAccessService } from '@n8n/backend-services';
 import {
 	SYSTEM_TRUSTED_SOURCE_ID,
 	type ProtectedResource,
@@ -17,10 +11,7 @@ import { setImmediate } from 'node:timers/promises';
 import { mock } from 'vitest-mock-extended';
 
 import type { McpServerTool } from '../database/entities/mcp-server-tool.entity';
-import type {
-	McpServerRecord,
-	McpServerRepository,
-} from '../database/repositories/mcp-server.repository';
+import type { McpServerRecord } from '../database/repositories/mcp-server.repository';
 import type { McpServerToolCallRepository } from '../database/repositories/mcp-server-tool-call.repository';
 import type { McpServerToolRepository } from '../database/repositories/mcp-server-tool.repository';
 import type { McpServerProtectedResource } from '../services/mcp-server-protected-resource.service';
@@ -77,8 +68,6 @@ function setup() {
 	const logger = mock<Logger>();
 	const instanceWriteAccess = mock<InstanceWriteAccessService>();
 	const ports = mockMcpServerPorts();
-	const servers = mock<McpServerRepository>();
-	const projectScope = mock<ProjectScopeService>();
 
 	instanceWriteAccess.isReadOnly.mockReturnValue(false);
 	runCap.tryAcquire.mockReturnValue(vi.fn());
@@ -103,8 +92,6 @@ function setup() {
 		ports.clientUsage,
 		ports.files,
 		instanceWriteAccess,
-		servers,
-		projectScope,
 		cache,
 	);
 	return {
@@ -116,9 +103,6 @@ function setup() {
 		events,
 		ports,
 		instanceWriteAccess,
-		servers,
-		projectScope,
-		resources,
 	};
 }
 
@@ -384,58 +368,6 @@ describe('McpServerRuntimeService apps', () => {
 		expect(result).toEqual({
 			content: [{ type: 'text', text: '[{"count":42}]' }],
 			structuredContent: { data: [{ count: 42 }] },
-		});
-	});
-});
-
-describe('MCP app preview', () => {
-	const user = mock<User>({ id: 'editor-1' });
-	const dto = {
-		draftVersionId: PUBLISHED_VERSION_ID,
-		appId: 'sales',
-		toolId: TOOL_ID,
-		arguments: {},
-	};
-
-	it.each([
-		[false, true],
-		[true, false],
-	])('refuses a preview with connect %s and execute %s', async (connect, execute) => {
-		const { service, resources, servers, projectScope } = setup();
-		servers.findInProject.mockResolvedValue(makeServer({ apps: [app] }));
-		resources.canConnect.mockResolvedValue(connect);
-		projectScope.hasScopes.mockResolvedValue(execute);
-		await expect(service.previewAppCall(user, 'project-1', SERVER_ID, dto)).rejects.toThrow(
-			'Cannot preview',
-		);
-	});
-
-	it('does not grant a preview the tools of another app on the server', async () => {
-		const { service, resources, servers, projectScope, tools, ports } = setup();
-		const other = { ...app, id: 'other', entryToolIds: ['other'], appOnlyToolIds: [] };
-		servers.findInProject.mockResolvedValue(makeServer({ apps: [app, other] }));
-		resources.canConnect.mockResolvedValue(true);
-		projectScope.hasScopes.mockResolvedValue(true);
-		tools.findInVersion.mockResolvedValue(makeTool());
-		ports.workflows.run.mockResolvedValue({ status: 'busy' });
-
-		await expect(
-			service.previewAppCall(user, 'project-1', SERVER_ID, { ...dto, appId: 'other' }),
-		).rejects.toThrow('Tool not found');
-		expect(ports.workflows.run).not.toHaveBeenCalled();
-	});
-
-	it('does not send unexpected run errors to the preview', async () => {
-		const { service, resources, servers, projectScope, tools, ports } = setup();
-		servers.findInProject.mockResolvedValue(makeServer({ apps: [app] }));
-		resources.canConnect.mockResolvedValue(true);
-		projectScope.hasScopes.mockResolvedValue(true);
-		tools.findInVersion.mockResolvedValue(makeTool());
-		ports.workflows.run.mockRejectedValue(new Error('Internal details'));
-
-		expect(await service.previewAppCall(user, 'project-1', SERVER_ID, dto)).toEqual({
-			isError: true,
-			content: [{ type: 'text', text: 'The tool call failed. Check the server logs for details.' }],
 		});
 	});
 });

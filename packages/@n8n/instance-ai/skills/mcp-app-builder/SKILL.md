@@ -78,8 +78,25 @@ secrets. n8n supplies `window.mcpApp`. Both `onResult` on initial load and
 
 Send `update` with `serverId`, `projectId`, `draftVersionId` and the full
 `apps` list. Replace the placeholders below. Keep the app ID stable (a lowercase
-slug of 1–64 characters). Include every array. Key `samples` by tool name with
-fictional `structuredContent` values, not entire tool results.
+slug of 1–64 characters). Include every array.
+
+## Sample data for the preview
+
+The user reviews the app in a preview in n8n, next to this chat. The preview
+runs no tool. Each call gets the sample of that tool, so **always** send
+`samples` with the app:
+
+- Key `samples` by tool name. Each value is the `structuredContent` of a
+  result, not the entire tool result. Use the real result shape of the tool.
+- n8n refuses an app without a sample for each entry tool. Add a sample for
+  each tool that the app calls. Without it, that control shows an error in the
+  preview.
+- Use fictional data that looks real: some rows with different values, so the
+  user sees each state of the view. Do not copy real records.
+- The user can edit the samples on the app page. Read the draft with `get`
+  before each update, and keep the edits of the user.
+- If the user asks for other preview data, change only `samples`. Keep `html`
+  and the tool lists as they are.
 
 ```json
 {
@@ -99,6 +116,9 @@ fictional `structuredContent` values, not entire tool results.
 Omit `apps` for unrelated edits. `apps: []` removes all apps. If the draft
 changes, read it again and merge the intended edit. Never retry with only a
 new version ID.
+
+After each app update, tell the user in one sentence what changed and to look
+at the preview. Do not list the tools again when their lists did not change.
 
 ## Review before publication
 
