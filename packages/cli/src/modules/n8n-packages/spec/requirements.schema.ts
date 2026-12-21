@@ -1,4 +1,8 @@
-import { packageRequirementConsumerSchema } from '@n8n/api-types';
+import {
+	CUSTOM_FIELD_RESOURCE_TYPES,
+	CUSTOM_FIELD_TYPES,
+	packageRequirementConsumerSchema,
+} from '@n8n/api-types';
 import { z } from 'zod';
 
 const requirementUsage = {
@@ -50,6 +54,17 @@ export const packageTagRequirementSchema = z.object({
 	id: z.string().min(1),
 	name: z.string().min(1),
 	usedBy: z.array(packageRequirementConsumerSchema.extend({ kind: z.literal('workflow') })).min(1),
+});
+
+// Identity is the definition `key`. Options carry only the labels that packaged values use.
+export const packageCustomFieldRequirementSchema = z.object({
+	key: z.string().min(1),
+	label: z.string().min(1),
+	type: z.enum(CUSTOM_FIELD_TYPES),
+	required: z.boolean(),
+	appliesTo: z.array(z.enum(CUSTOM_FIELD_RESOURCE_TYPES)).min(1),
+	options: z.array(z.string().min(1)),
+	...requirementUsage,
 });
 
 // Node types used by packaged workflows and Agents, folded into unique
@@ -125,6 +140,12 @@ export const packageRequirementsSchema = z.object({
 		.array(packageTagRequirementSchema)
 		.optional()
 		.superRefine((tags, ctx) => assertNoDuplicateKey(tags, ({ id }) => id, 'tag id', ctx)),
+	customFields: z
+		.array(packageCustomFieldRequirementSchema)
+		.optional()
+		.superRefine((fields, ctx) =>
+			assertNoDuplicateKey(fields, ({ key }) => key, 'custom field key', ctx),
+		),
 	nodeTypes: z
 		.array(packageNodeTypeRequirementSchema)
 		.optional()
@@ -145,5 +166,6 @@ export type PackageWorkflowRequirement = z.infer<typeof packageWorkflowRequireme
 export type PackageAgentRequirement = z.infer<typeof packageAgentRequirementSchema>;
 export type PackageTagRequirement = z.infer<typeof packageTagRequirementSchema>;
 export type PackageVariableRequirement = z.infer<typeof packageVariableRequirementSchema>;
+export type PackageCustomFieldRequirement = z.infer<typeof packageCustomFieldRequirementSchema>;
 export type PackageNodeTypeRequirement = z.infer<typeof packageNodeTypeRequirementSchema>;
 export type PackageRequirements = z.infer<typeof packageRequirementsSchema>;

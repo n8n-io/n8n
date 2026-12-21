@@ -1,0 +1,365 @@
+import type { CustomFieldValueResponse } from '@n8n/api-types';
+import { LicenseState } from '@n8n/backend-common';
+import {
+	createTeamProject,
+	createWorkflow,
+	linkUserToProject,
+	testDb,
+	testModules,
+} from '@n8n/backend-test-utils';
+import { CustomFieldsService, CustomFieldValuesService } from '@n8n/backend-module-custom-fields';
+import type { User } from '@n8n/db';
+import { UserRepository, WorkflowRepository } from '@n8n/db';
+import { Container } from '@n8n/di';
+
+import { createMember, createOwner } from '@test-integration/db/users';
+import { LicenseMocker } from '@test-integration/license';
+import { initNodeTypes } from '@test-integration/utils';
+
+import { N8nPackagesService } from '../n8n-packages.service';
+import type { ImportPackageRequest } from '../n8n-packages.types';
+import { importPackageRequest } from './fixtures/import-request';
+import { streamToBuffer } from './utils/tar-support';
+
+process.env.N8N_ENV_FEAT_CUSTOM_FIELDS = 'true';
+
+let service: N8nPackagesService;
+let fields: CustomFieldsService;
+let values: CustomFieldValuesService;
+let owner: User;
+let member: User;
+
+const licenseMocker = new LicenseMocker();
+
+beforeAll(async () => {
+	await testModules.loadModules(['n8n-packages', 'custom-fields'], {
+		'custom-fields': async () => await import('@n8n/backend-module-custom-fields/module'),
+	});
+	await testDb.init();
+	await initNodeTypes();
+	licenseMocker.mockLicenseState(Container.get(LicenseState));
+	service = Container.get(N8nPackagesService);
+	fields = Container.get(CustomFieldsService);
+	values = Container.get(CustomFieldValuesService);
+});
+
+afterAll(async () => {
+	delete process.env.N8N_ENV_FEAT_CUSTOM_FIELDS;
+	await testDb.terminate();
+});
+
+beforeEach(async () => {
+	process.env.N8N_ENV_FEAT_CUSTOM_FIELDS = 'true';
+	await testDb.truncate([
+		'WorkflowCustomFieldValue',
+		'CustomFieldDefinition',
+		'WorkflowEntity',
+		'SharedWorkflow',
+		'ProjectRelation',
+		'Project',
+		'User',
+	]);
+	owner = await createOwner();
+	member = await createMember();
+	const actor = { id: owner.id };
+	await fields.create(
+		actor,
+		{
+			key: 'department',
+			label: 'Department',
+			type: 'single-select',
+			required: true,
+			appliesTo: ['workflow'],
+			options: ['Finance', 'Sales'],
+		},
+		{},
+	);
+	await fields.create(
+		actor,
+		{
+			key: 'region',
+			label: 'Region',
+			type: 'multi-select',
+			required: false,
+			appliesTo: ['workflow'],
+			options: ['EU', 'US', 'APAC'],
+		},
+		{},
+	);
+	await fields.create(
+		actor,
+		{ key: 'steward', label: 'Steward', type: 'user', required: false, appliesTo: ['workflow'] },
+		{},
+	);
+});
+
+async function exportPackage(workflowIds: string[], includeCustomFieldUserValues?: boolean) {
+	const { stream } = await service.exportPackage({
+		user: owner,
+		workflowIds,
+		includeCustomFieldUserValues,
+	});
+	return await streamToBuffer(stream);
+}
+
+async function importPackage(
+	params: { user: User; projectId: string; packageBuffer: Buffer } & Partial<ImportPackageRequest>,
+) {
+	return await service.importPackage(importPackageRequest(params));
+}
+
+/** A workflow with a value for each custom field, in a new source project. */
+async function sourceWorkflow() {
+	const project = await createTeamProject('Source', owner);
+	const workflow = await createWorkflow({ name: 'With custom fields' }, project);
+	await values.setFor(
+		'workflow',
+		workflow.id,
+		{
+			department: { label: 'Finance' },
+			region: [{ label: 'EU' }, { label: 'US' }],
+			steward: { id: member.id },
+		},
+		{},
+	);
+	return { project, workflow };
+}
+
+const toPlain = (value: CustomFieldValueResponse) =>
+	value.type === 'multi-select'
+		? value.value.map(({ label }) => label)
+		: value.type === 'single-select'
+			? value.value.label
+			: value.value.email;
+
+async function valuesOf(workflowId: string) {
+	const map = (await values.getFor('workflow', [workflowId])).get(workflowId) ?? {};
+	return Object.fromEntries(Object.entries(map).map(([key, value]) => [key, toPlain(value)]));
+}
+
+const deleteDefinition = async (key: string) => {
+	const definition = (await fields.list()).find((field) => field.key === key)!;
+	await fields.delete({ id: owner.id }, definition.id, {});
+};
+
+describe('custom field values in packages', () => {
+	it('keeps select, multi-select and user values in a round trip with the user opt-in', async () => {
+		const { workflow } = await sourceWorkflow();
+		const packageBuffer = await exportPackage([workflow.id], true);
+		await Container.get(WorkflowRepository).delete(workflow.id);
+		const target = await createTeamProject('Target', owner);
+
+		const result = await importPackage({ user: owner, projectId: target.id, packageBuffer });
+
+		expect(result.customFields).toEqual({ created: [], dropped: [] });
+		expect(await valuesOf(result.workflows[0].localId)).toEqual({
+			department: 'Finance',
+			region: ['EU', 'US'],
+			steward: member.email,
+		});
+	});
+
+	it('does not export user values by default', async () => {
+		const { workflow } = await sourceWorkflow();
+		const packageBuffer = await exportPackage([workflow.id]);
+		await Container.get(WorkflowRepository).delete(workflow.id);
+		const target = await createTeamProject('Target', owner);
+
+		const result = await importPackage({ user: owner, projectId: target.id, packageBuffer });
+
+		expect(await valuesOf(result.workflows[0].localId)).toEqual({
+			department: 'Finance',
+			region: ['EU', 'US'],
+		});
+	});
+
+	it('creates missing definitions and options when the owner imports', async () => {
+		const { workflow } = await sourceWorkflow();
+		const packageBuffer = await exportPackage([workflow.id]);
+		await Container.get(WorkflowRepository).delete(workflow.id);
+		await deleteDefinition('department');
+		await deleteDefinition('region');
+		const target = await createTeamProject('Target', owner);
+
+		const result = await importPackage({ user: owner, projectId: target.id, packageBuffer });
+
+		expect(result.customFields?.created.toSorted()).toEqual(['department', 'region']);
+		expect(result.customFields?.dropped).toEqual([]);
+		const byKey = new Map((await fields.list()).map((field) => [field.key, field]));
+		// Only the options that the package uses travel.
+		expect(byKey.get('region')?.options.map(({ label }) => label)).toEqual(['EU', 'US']);
+		expect(byKey.get('department')).toMatchObject({ type: 'single-select', required: true });
+		expect(await valuesOf(result.workflows[0].localId)).toEqual({
+			department: 'Finance',
+			region: ['EU', 'US'],
+		});
+	});
+
+	it('drops and lists the values of missing definitions when a member imports', async () => {
+		const { workflow } = await sourceWorkflow();
+		const packageBuffer = await exportPackage([workflow.id]);
+		await Container.get(WorkflowRepository).delete(workflow.id);
+		await deleteDefinition('department');
+		const target = await createTeamProject('Target', owner);
+		await linkUserToProject(member, target, 'project:admin');
+
+		const result = await importPackage({ user: member, projectId: target.id, packageBuffer });
+
+		expect(result.customFields).toEqual({
+			created: [],
+			dropped: [
+				{
+					kind: 'workflow',
+					sourceId: workflow.id,
+					key: 'department',
+					values: ['Finance'],
+					reason: 'missing-definition',
+				},
+			],
+		});
+		expect((await fields.list()).map(({ key }) => key)).not.toContain('department');
+		expect(await valuesOf(result.workflows[0].localId)).toEqual({ region: ['EU', 'US'] });
+	});
+
+	it('drops and lists a user value whose email is unknown on the target', async () => {
+		const { workflow } = await sourceWorkflow();
+		const packageBuffer = await exportPackage([workflow.id], true);
+		await Container.get(WorkflowRepository).delete(workflow.id);
+		await Container.get(UserRepository).update(member.id, { email: 'renamed@n8n.io' });
+		const target = await createTeamProject('Target', owner);
+
+		const result = await importPackage({ user: owner, projectId: target.id, packageBuffer });
+
+		expect(result.customFields?.dropped).toEqual([
+			{
+				kind: 'workflow',
+				sourceId: workflow.id,
+				key: 'steward',
+				values: [member.email],
+				reason: 'unknown-user',
+			},
+		]);
+		expect(await valuesOf(result.workflows[0].localId)).toEqual({
+			department: 'Finance',
+			region: ['EU', 'US'],
+		});
+	});
+
+	it('keeps the target value of a matched workflow when the import drops every value of a key', async () => {
+		const { project, workflow } = await sourceWorkflow();
+		const packageBuffer = await exportPackage([workflow.id], true);
+		await values.setFor('workflow', workflow.id, { steward: { id: owner.id } }, {});
+		await Container.get(UserRepository).update(member.id, { email: 'renamed@n8n.io' });
+
+		const result = await importPackage({
+			user: owner,
+			projectId: project.id,
+			packageBuffer,
+			conflictPolicy: 'new-version',
+		});
+
+		expect(result.workflows[0]).toMatchObject({ localId: workflow.id, status: 'updated' });
+		expect(result.customFields?.dropped).toEqual([
+			expect.objectContaining({ key: 'steward', reason: 'unknown-user' }),
+		]);
+		expect((await valuesOf(workflow.id)).steward).toBe(owner.email);
+	});
+
+	it('replaces the keys in the package and keeps omitted keys under new-version', async () => {
+		const { project, workflow } = await sourceWorkflow();
+		const packageBuffer = await exportPackage([workflow.id]);
+		await fields.create(
+			{ id: owner.id },
+			{
+				key: 'team',
+				label: 'Team',
+				type: 'single-select',
+				required: false,
+				appliesTo: ['workflow'],
+				options: ['Core'],
+			},
+			{},
+		);
+		await values.setFor(
+			'workflow',
+			workflow.id,
+			{ department: { label: 'Sales' }, region: [{ label: 'APAC' }], team: { label: 'Core' } },
+			{},
+		);
+
+		await importPackage({
+			user: owner,
+			projectId: project.id,
+			packageBuffer,
+			conflictPolicy: 'new-version',
+		});
+
+		expect(await valuesOf(workflow.id)).toEqual({
+			department: 'Finance',
+			region: ['EU', 'US'],
+			// The package has no "team" or "steward" key, so both stay.
+			team: 'Core',
+			steward: member.email,
+		});
+	});
+
+	it('drops the values of a definition that the instance limit blocks', async () => {
+		const { workflow } = await sourceWorkflow();
+		const packageBuffer = await exportPackage([workflow.id]);
+		await Container.get(WorkflowRepository).delete(workflow.id);
+		await deleteDefinition('department');
+		for (let index = (await fields.list()).length; index < 50; index++) {
+			await fields.create(
+				{ id: owner.id },
+				{
+					key: `filler_${index}`,
+					label: `Filler ${index}`,
+					type: 'user',
+					required: false,
+					appliesTo: ['agent'],
+				},
+				{},
+			);
+		}
+		const target = await createTeamProject('Target', owner);
+
+		const result = await importPackage({ user: owner, projectId: target.id, packageBuffer });
+
+		expect(result.customFields).toEqual({
+			created: [],
+			dropped: [expect.objectContaining({ key: 'department', reason: 'definition-limit' })],
+		});
+		expect(await valuesOf(result.workflows[0].localId)).toEqual({ region: ['EU', 'US'] });
+	});
+
+	describe('with the feature flag off', () => {
+		it('exports no values and no requirements', async () => {
+			const { workflow } = await sourceWorkflow();
+			process.env.N8N_ENV_FEAT_CUSTOM_FIELDS = 'false';
+			const packageBuffer = await exportPackage([workflow.id], true);
+			process.env.N8N_ENV_FEAT_CUSTOM_FIELDS = 'true';
+			await Container.get(WorkflowRepository).delete(workflow.id);
+			const target = await createTeamProject('Target', owner);
+
+			const result = await importPackage({ user: owner, projectId: target.id, packageBuffer });
+
+			expect(result.customFields).toEqual({ created: [], dropped: [] });
+			expect(await valuesOf(result.workflows[0].localId)).toEqual({});
+		});
+
+		it('ignores the values of a package without an error', async () => {
+			const { workflow } = await sourceWorkflow();
+			const packageBuffer = await exportPackage([workflow.id], true);
+			await Container.get(WorkflowRepository).delete(workflow.id);
+			await deleteDefinition('department');
+			const target = await createTeamProject('Target', owner);
+			process.env.N8N_ENV_FEAT_CUSTOM_FIELDS = 'false';
+
+			const result = await importPackage({ user: owner, projectId: target.id, packageBuffer });
+
+			expect(result.customFields).toBeUndefined();
+			expect(await valuesOf(result.workflows[0].localId)).toEqual({});
+			expect((await fields.list()).map(({ key }) => key)).not.toContain('department');
+		});
+	});
+});

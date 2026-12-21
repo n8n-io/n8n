@@ -23,6 +23,7 @@ export interface ProjectExportRequest {
 	projectIds: string[];
 	writer: PackageWriter;
 	includeTags: boolean;
+	includeCustomFieldUserValues?: boolean;
 	versionPolicy: ExportVersionPolicy;
 	includeArchived: boolean;
 	includeAgentFolders?: boolean;
@@ -160,6 +161,7 @@ export class ProjectExporter {
 			folderIds,
 			writer: request.writer,
 			includeTags: request.includeTags,
+			includeCustomFieldUserValues: request.includeCustomFieldUserValues,
 			versionPolicy: request.versionPolicy,
 			includeArchived: request.includeArchived,
 			includeAgentFolders: request.includeAgentFolders,
@@ -192,6 +194,7 @@ export class ProjectExporter {
 			workflowIds: selected,
 			writer: request.writer,
 			includeTags: request.includeTags,
+			includeCustomFieldUserValues: request.includeCustomFieldUserValues,
 			versionPolicy: request.versionPolicy,
 			basePrefix: target,
 		});

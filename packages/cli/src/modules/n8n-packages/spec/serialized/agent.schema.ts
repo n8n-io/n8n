@@ -5,6 +5,7 @@ import {
 	agentTaskSchema,
 	AGENT_TASK_ID_MAX_LENGTH,
 	CUSTOM_TOOL_ID_REGEX,
+	packageCustomFieldValuesSchema,
 } from '@n8n/api-types';
 import { isRecord } from '@n8n/utils/is-record';
 import { z } from 'zod';
@@ -53,6 +54,8 @@ export const serializedAgentSchema = z
 		isArchived: z.boolean().optional(),
 		tools: z.record(customToolIdSchema, serializedAgentToolSchema),
 		tasks: z.record(taskIdSchema, serializedAgentTaskSchema),
+		// Packages from instances without custom fields omit this key.
+		customFields: packageCustomFieldValuesSchema.optional(),
 	})
 	.strict();
 

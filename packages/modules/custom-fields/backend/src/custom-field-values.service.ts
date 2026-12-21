@@ -94,13 +94,16 @@ export class CustomFieldValuesService {
 	 * A disabled user is accepted when the user is already the stored value, or when
 	 * `isNew` is true. A duplicate sends the values of its source through create, and
 	 * create has no link to the source.
+	 *
+	 * `fromImport` skips the required check and accepts a disabled user, so that a package
+	 * import always finishes.
 	 */
 	async setFor(
 		resource: CustomFieldResource,
 		resourceId: string,
 		input: CustomFieldValuesInput,
 		ctx: OperationContext,
-		{ isNew = false }: { isNew?: boolean } = {},
+		{ isNew = false, fromImport = false }: { isNew?: boolean; fromImport?: boolean } = {},
 	): Promise<void> {
 		const keys = Object.keys(input);
 		if (keys.length === 0) return;
@@ -117,7 +120,14 @@ export class CustomFieldValuesService {
 					if (!definition?.appliesTo.includes(resource)) {
 						throw new BadRequestError(`The custom field "${key}" does not exist for ${resource}s`);
 					}
-					await this.setValue(resource, resourceId, definition, value, isNew, txCtx);
+					await this.setValue(
+						resource,
+						resourceId,
+						definition,
+						value,
+						{ isNew, fromImport },
+						txCtx,
+					);
 				}
 			})
 			.catch((error: unknown) => {
@@ -135,19 +145,25 @@ export class CustomFieldValuesService {
 			});
 	}
 
+	/** The user ids by lowercase email. Emails without a person are not in the map. */
+	async findUserIdsByEmail(emails: string[], ctx: OperationContext = {}) {
+		const people = await this.valueRepository.findPeopleByEmails(emails, ctx);
+		return new Map(people.map((person) => [person.email.toLowerCase(), person.id]));
+	}
+
 	private async setValue(
 		resource: CustomFieldResource,
 		resourceId: string,
 		definition: CustomFieldDefinition,
 		value: CustomFieldValuesInput[string],
-		isNew: boolean,
+		{ isNew, fromImport }: { isNew: boolean; fromImport: boolean },
 		ctx: OperationContext,
 	) {
 		const { id: definitionId, key, type } = definition;
 		const refs = value === null ? [] : Array.isArray(value) ? value : [value];
 
 		if (refs.length === 0) {
-			if (definition.required) {
+			if (definition.required && !fromImport) {
 				throw new BadRequestError(`The custom field "${key}" is required and cannot be empty`);
 			}
 			await this.valueRepository.deleteValues(resource, resourceId, definitionId, ctx);
@@ -163,11 +179,12 @@ export class CustomFieldValuesService {
 		}
 
 		if (type === 'user') {
-			const storedUserId = isNew
+			const acceptAll = isNew || fromImport;
+			const storedUserId = acceptAll
 				? undefined
 				: await this.valueRepository.findUserId(resource, resourceId, definitionId, ctx);
 			const userId = await this.resolveUserId(key, refs[0], ctx, (id) =>
-				isNew ? true : id === storedUserId,
+				acceptAll ? true : id === storedUserId,
 			);
 			await this.valueRepository.upsertSingleValue(
 				resource,

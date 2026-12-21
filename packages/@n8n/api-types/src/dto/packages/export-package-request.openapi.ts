@@ -48,6 +48,11 @@ export const exportPackageRequestFieldDocs = {
 		description:
 			'Whether tags assigned to the exported workflows are bundled into the package. When `false`, no tag files, tag references, or tag requirements travel with the package.',
 	},
+	includeCustomFieldUserValues: {
+		description:
+			'Whether the values of `user` custom fields travel with the package, as user emails. When `false` (default), the package omits these keys, and an import keeps the values on the target.',
+		example: false,
+	},
 	dependencyPolicy: {
 		description:
 			'Policy for workflow and agent dependencies outside the selected package contents. Includes static workflow references and disabled agent references. `fail` aborts when a required workflow or agent is absent from the package. `include-in-package` adds accessible dependencies recursively. `reference-only` records external requirements without including those definitions. The same policy applies to workflows and agents.',

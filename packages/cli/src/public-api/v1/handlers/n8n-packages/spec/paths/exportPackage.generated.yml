@@ -116,6 +116,11 @@ requestBody:
             type: boolean
             default: true
             description: Whether tags assigned to the exported workflows are bundled into the package. When `false`, no tag files, tag references, or tag requirements travel with the package.
+          includeCustomFieldUserValues:
+            type: boolean
+            default: false
+            description: Whether the values of `user` custom fields travel with the package, as user emails. When `false` (default), the package omits these keys, and an import keeps the values on the target.
+            example: false
           dependencyPolicy:
             type: string
             enum:
