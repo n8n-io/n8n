@@ -95,6 +95,25 @@ await new Promise((done) => setTimeout(done, 0));`,
 		expect(await rule.analyze({ rootDir, changedFiles, baseRef })).toEqual([]);
 	});
 
+	it('checks new waits in a renamed test without reporting unchanged waits', async () => {
+		const oldFile = write(
+			'packages/core/src/old name.test.ts',
+			`import { sleep } from '@n8n/utils/sleep';
+await sleep(100);
+await sleep(200);
+`,
+		);
+		const baseRef = saveBase();
+		const file = 'packages/core/src/new name.test.ts';
+		execFileSync('git', ['mv', oldFile, file], { cwd: rootDir });
+		const context = { rootDir, changedFiles: [file], baseRef };
+		expect(await rule.analyze(context)).toEqual([]);
+		expect(await rule.analyze({ ...context, addedFiles: [file] })).toEqual([]);
+
+		fs.appendFileSync(path.join(rootDir, file), 'await sleep(300);\n');
+		expect((await rule.analyze(context)).map((v) => v.line)).toEqual([4]);
+	});
+
 	it('reports only new fixed delays in a modified unit test', async () => {
 		const file = write(
 			'packages/cli/src/example.test.ts',

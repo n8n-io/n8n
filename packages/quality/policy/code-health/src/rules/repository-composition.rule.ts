@@ -68,7 +68,7 @@ function sleepTimer(newExpr: Node): CallExpression | undefined {
 	return undefined;
 }
 
-function fixedDelays(source: SourceFile, rootDir: string, file: string, baseRef?: string) {
+function fixedDelays(source: SourceFile) {
 	const helpers = new Set<string>();
 	for (const declaration of source.getImportDeclarations()) {
 		const module = declaration.getModuleSpecifierValue();
@@ -79,7 +79,7 @@ function fixedDelays(source: SourceFile, rootDir: string, file: string, baseRef?
 			}
 		}
 	}
-	const waits = source.getDescendantsOfKind(SyntaxKind.AwaitExpression).filter((wait) => {
+	return source.getDescendantsOfKind(SyntaxKind.AwaitExpression).filter((wait) => {
 		const expr = wait.getExpression();
 		const delay =
 			Node.isCallExpression(expr) && helpers.has(expr.getExpression().getText())
@@ -87,22 +87,38 @@ function fixedDelays(source: SourceFile, rootDir: string, file: string, baseRef?
 				: sleepTimer(expr)?.getArguments()[1];
 		return Node.isNumericLiteral(delay) && delay.getLiteralValue() > 0;
 	});
-	if (!baseRef || waits.length === 0) return waits;
-
-	// A change can be on the line with the delay, not the line with the await.
-	const ranges = changedRanges(rootDir, baseRef, file);
-	return waits.filter((wait) =>
-		ranges.some(
-			({ start, end }) => start <= wait.getEndLineNumber() && end >= wait.getStartLineNumber(),
-		),
-	);
 }
 
-// Only request a diff for modified tests that contain a fixed wait.
-function changedRanges(rootDir: string, baseRef: string, file: string) {
+// A path-limited diff sees only the new file. Give Git both paths for a rename.
+function renamedTests(rootDir: string, baseRef: string) {
+	const entries = execFileSync(
+		'git',
+		['diff', '--find-renames', '--diff-filter=R', '--name-status', '-z', baseRef, '--'],
+		{ cwd: rootDir, encoding: 'utf8' },
+	).split('\0');
+	const paths = new Map<string, string>();
+	for (let i = 0; i + 2 < entries.length; i += 3) {
+		const [, from, to] = entries.slice(i, i + 3);
+		paths.set(to, from);
+	}
+	return paths;
+}
+
+function changedRanges(rootDir: string, baseRef: string, file: string, from?: string) {
 	const diff = execFileSync(
 		'git',
-		['--literal-pathspecs', 'diff', '--no-ext-diff', '--no-color', '-U0', baseRef, '--', file],
+		[
+			'--literal-pathspecs',
+			'diff',
+			'--find-renames',
+			'--no-ext-diff',
+			'--no-color',
+			'-U0',
+			baseRef,
+			'--',
+			file,
+			...(from ? [from] : []),
+		],
 		{ cwd: rootDir, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
 	);
 	return Array.from(diff.matchAll(/^@@ -[\d,]+ \+(\d+)(?:,(\d+))? @@/gm), ([, line, count]) => ({
@@ -162,6 +178,7 @@ export class RepositoryCompositionRule extends BaseRule<CodeHealthContext> {
 			violations.push(...this.analyzeProdFile(file, rel));
 		}
 
+		let renames: Map<string, string> | undefined;
 		for (const rel of testTargets) {
 			if (!rel.startsWith('packages/') || !/\.(test|spec)\.ts$/.test(rel)) continue;
 			const cliTest = added.has(rel) && rel.startsWith('packages/cli/') && rel.endsWith('.test.ts');
@@ -173,12 +190,21 @@ export class RepositoryCompositionRule extends BaseRule<CodeHealthContext> {
 			if (!fs.existsSync(fullPath)) continue;
 			const file = project.addSourceFileAtPath(fullPath);
 			if (unitTest) {
-				const diffBase = added.has(rel) ? undefined : baseRef;
-				for (const wait of fixedDelays(file, rootDir, rel, diffBase)) {
+				const waits = fixedDelays(file);
+				if (baseRef && waits.length) renames ??= renamedTests(rootDir, baseRef);
+				const from = renames?.get(rel);
+				const ranges =
+					baseRef && waits.length && (from || !added.has(rel))
+						? changedRanges(rootDir, baseRef, rel, from)
+						: undefined;
+				for (const wait of waits) {
+					const first = wait.getStartLineNumber();
+					const last = wait.getEndLineNumber();
+					if (ranges && !ranges.some(({ start, end }) => start <= last && end >= first)) continue;
 					violations.push(
 						this.createViolation(
 							fullPath,
-							wait.getStartLineNumber(),
+							first,
 							1,
 							'Wait for the result or advance a fake clock instead of using a fixed delay.',
 						),
