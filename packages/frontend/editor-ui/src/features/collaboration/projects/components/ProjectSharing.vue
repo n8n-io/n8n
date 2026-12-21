@@ -3,7 +3,7 @@ import { isIconOrEmoji, type IconOrEmoji, type SelectSize } from '@n8n/design-sy
 import { useI18n } from '@n8n/i18n';
 import type { AllRolesMap } from '@n8n/permissions';
 import { useDebounceFn } from '@vueuse/core';
-import { computed, ref, onMounted } from 'vue';
+import { computed, nextTick, ref, onMounted, useTemplateRef } from 'vue';
 import { ProjectTypes, type ProjectListItem, type ProjectSharingData } from '../projects.types';
 import { compareSharingEntries, type ProjectSearchFn } from '../projects.utils';
 import ProjectSharingInfo from './ProjectSharingInfo.vue';
@@ -11,8 +11,14 @@ import { getDebounceTime } from '@n8n/composables/useDebounce';
 import { DEBOUNCE_TIME, MODAL_CONFIRM } from '@/app/constants';
 import { useMessage } from '@/app/composables/useMessage';
 
-import { N8nBadge, N8nButton, N8nIcon, N8nText, N8nTooltip } from '@n8n/design-system';
-import { N8nOption, N8nSelect } from '@n8n/design-system/legacy';
+import {
+	N8nBadge,
+	N8nButton,
+	N8nCombobox,
+	N8nSelect2,
+	N8nText,
+	N8nTooltip,
+} from '@n8n/design-system';
 
 const locale = useI18n();
 
@@ -32,7 +38,8 @@ type Props = {
 	allUsersLabel?: string;
 	disabledTooltip?: string;
 	teleported?: boolean;
-	// Show the dropdown chevron even in remote+filterable mode (element-plus hides it by default)
+	// Kept so callers that showed the Element Plus chevron still type-check.
+	// The combobox always shows its chevron.
 	showSuffix?: boolean;
 	roleDescriptions?: Record<string, string>;
 	/**
@@ -61,8 +68,8 @@ const props = withDefaults(defineProps<Props>(), {
 
 const message = useMessage();
 
-// Keep an in-place popper outside a scroll container's clipping area.
-const inPlacePopperOptions: { strategy: 'fixed' } = { strategy: 'fixed' };
+const SEARCH_HINT_VALUE = '__search_hint__';
+const MORE_RESULTS_VALUE = '__more_results__';
 
 const GLOBAL_GROUP: ProjectListItem = {
 	id: 'all_users',
@@ -73,6 +80,11 @@ const GLOBAL_GROUP: ProjectListItem = {
 	createdAt: `${Date.now()}`,
 	updatedAt: `${Date.now()}`,
 };
+
+// A multi-select add leaves the chosen id in the field. Remount after the menu
+// closes so the next search starts empty.
+const lookupGeneration = ref(0);
+const projectLookup = useTemplateRef<{ focusOnInput: () => void }>('projectLookup');
 
 const model = defineModel<(ProjectSharingData | null) | ProjectSharingData[]>({
 	required: true,
@@ -88,7 +100,6 @@ const emit = defineEmits<{
 const selectedSingleProject = computed(() =>
 	Array.isArray(model.value) ? null : (model.value ?? null),
 );
-const selectedProject = computed(() => selectedSingleProject.value?.id ?? '');
 
 type ListEntry =
 	| { kind: 'shared'; project: ProjectSharingData }
@@ -146,15 +157,11 @@ const filteredProjects = computed(() => {
 	return list;
 });
 
-// The select shows a name only for a matching option, and search results can miss the
-// selected project. List it while the search is empty; Element Plus keeps its label after.
+// The closed field shows a name only when the value is one of the items.
+// Keep the selected project in the list when a search does not return it.
 const selectedProjectOption = computed((): ProjectSharingData | null => {
 	const selected = selectedSingleProject.value;
-	if (
-		!selected ||
-		filter.value !== '' ||
-		filteredProjects.value.some((p) => p.id === selected.id)
-	) {
+	if (!selected || filteredProjects.value.some((p) => p.id === selected.id)) {
 		return null;
 	}
 	return selected;
@@ -185,20 +192,58 @@ const showSearchHint = computed(
 	() => filter.value === '' && sortedProjects.value.length === 0 && moreResultsCount.value > 0,
 );
 
-const projectIcon = computed<IconOrEmoji>(() => {
-	const defaultIcon: IconOrEmoji = { type: 'icon', value: 'layers' };
-	const project =
-		searchResults.value.find((p) => p.id === selectedProject.value) ?? selectedSingleProject.value;
+type ShareItem = {
+	value: string;
+	label: string;
+	icon?: IconOrEmoji;
+	disabled?: boolean;
+};
 
+function projectIcon(project: ProjectSharingData | null | undefined): IconOrEmoji {
+	const defaultIcon: IconOrEmoji = { type: 'icon', value: 'layers' };
 	if (project?.type === ProjectTypes.Personal) {
 		return { type: 'icon', value: 'user' };
-	} else if (project && isIconOrEmoji(project.icon)) {
+	}
+	if (project && isIconOrEmoji(project.icon)) {
 		// Team projects, and items such as the instance scope in the skill move dialog.
 		return project.icon;
 	}
-
 	return defaultIcon;
+}
+
+const selectedProjectIcon = computed(() => projectIcon(selectedSingleProject.value));
+
+const shareItems = computed(() => {
+	const items: ShareItem[] = sortedProjects.value.map((project) => ({
+		value: project.id,
+		label: project.name || project.id,
+		icon: projectIcon(project),
+	}));
+
+	if (showSearchHint.value) {
+		items.push({
+			value: SEARCH_HINT_VALUE,
+			label: locale.baseText('projects.sharing.startTypingToSearch', {
+				interpolate: { count: searchCount.value },
+			}),
+			disabled: true,
+		});
+	} else if (moreResultsCount.value > 0) {
+		items.push({
+			value: MORE_RESULTS_VALUE,
+			label: locale.baseText('projects.sharing.moreResults', {
+				interpolate: { count: moreResultsCount.value },
+			}),
+			disabled: true,
+		});
+	}
+
+	return items;
 });
+
+function projectById(id: string): ProjectSharingData | undefined {
+	return sortedProjects.value.find((project) => project.id === id);
+}
 
 // ── Search logic ──
 let searchGeneration = 0;
@@ -220,6 +265,17 @@ const executeSearch = async (query: string) => {
 const debouncedSearch = useDebounceFn(executeSearch, getDebounceTime(DEBOUNCE_TIME.INPUT.SEARCH));
 
 const setFilter = (query: string) => {
+	const selected = selectedSingleProject.value;
+	const selectedLabel = selected ? selected.name || selected.id : '';
+	// The closed field writes the chosen name into the input. That is not a search.
+	if (selectedLabel && query === selectedLabel) {
+		if (filter.value !== '') {
+			filter.value = '';
+			void debouncedSearch('');
+		}
+		return;
+	}
+
 	filter.value = query;
 	void debouncedSearch(query);
 };
@@ -229,7 +285,15 @@ onMounted(() => {
 	void executeSearch('');
 });
 
-const onProjectSelected = (projectId: string) => {
+const onProjectSelected = (projectId: unknown) => {
+	if (projectId === undefined) {
+		emit('clear');
+		return;
+	}
+
+	if (typeof projectId !== 'string') return;
+	if (projectId === SEARCH_HINT_VALUE || projectId === MORE_RESULTS_VALUE) return;
+
 	if (projectId === GLOBAL_GROUP.id) {
 		emit('update:shareWithAllUsers', true);
 		return;
@@ -243,11 +307,29 @@ const onProjectSelected = (projectId: string) => {
 
 	if (Array.isArray(model.value)) {
 		model.value = [...model.value, project];
+		void nextTick(() => {
+			lookupGeneration.value += 1;
+			// The new field replaces the old one. Focus it so the next add can start.
+			void nextTick(() => {
+				projectLookup.value?.focusOnInput();
+			});
+		});
 	} else {
 		model.value = project;
 	}
 	emit('projectAdded', project);
 };
+
+const roleItems = computed(() =>
+	(props.roles ?? []).flatMap((role) =>
+		role.slug && role.displayName ? [{ value: role.slug, label: role.displayName }] : [],
+	),
+);
+
+function onRoleSelect(project: ProjectSharingData, value: unknown) {
+	if (typeof value !== 'string') return;
+	void onRoleAction(project, value);
+}
 
 const showStaticRole = computed(() => !!props.roleDescriptions && !!props.roles?.length);
 const staticRole = computed(() => (showStaticRole.value ? props.roles?.[0] : undefined));
@@ -295,64 +377,31 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 	<div>
 		<N8nTooltip :disabled="!props.disabledTooltip" placement="top">
 			<template #content>{{ props.disabledTooltip }}</template>
-			<N8nSelect
+			<N8nCombobox
 				v-if="!props.static || props.disabledTooltip"
-				:model-value="selectedProject"
+				:key="lookupGeneration"
+				ref="projectLookup"
+				:model-value="Array.isArray(model) ? undefined : selectedSingleProject?.id"
 				data-test-id="project-sharing-select"
-				filterable
-				remote
-				:remote-show-suffix="props.showSuffix"
-				:remote-method="setFilter"
+				ignore-filter
+				:items="shareItems"
 				:placeholder="selectPlaceholder"
-				:default-first-option="true"
-				:no-data-text="noDataText"
+				:empty-text="noDataText"
 				:size="size ?? 'medium'"
 				:disabled="props.readonly || !!props.disabledTooltip"
 				:clearable
 				:teleported="props.teleported"
-				:popper-options="props.teleported ? undefined : inPlacePopperOptions"
+				:icon="selectedProjectIcon"
 				@update:model-value="onProjectSelected"
-				@clear="emit('clear')"
+				@update:search-term="setFilter"
 			>
-				<template #prefix>
-					<N8nIcon v-if="projectIcon.type === 'icon'" :icon="projectIcon.value" color="text-dark" />
-					<N8nText
-						v-else-if="projectIcon.type === 'emoji'"
-						color="text-light"
-						:class="$style.emoji"
-					>
-						{{ projectIcon.value }}
-					</N8nText>
+				<template #item-label="{ item }">
+					<template v-for="project in [projectById(item.value)]" :key="project?.id ?? 'notice'">
+						<ProjectSharingInfo v-if="project" :project="project" />
+						<N8nText v-else size="small" color="text-light">{{ item.label }}</N8nText>
+					</template>
 				</template>
-				<N8nOption
-					v-for="project in sortedProjects"
-					:key="project.id"
-					:value="project.id"
-					:label="project.name ?? ''"
-				>
-					<ProjectSharingInfo :project="project" />
-				</N8nOption>
-				<N8nOption
-					v-if="showSearchHint || moreResultsCount > 0"
-					:key="'more-results'"
-					:value="''"
-					:label="''"
-					disabled
-					:class="$style.searchNotice"
-				>
-					<N8nText size="small" color="text-light">
-						{{
-							showSearchHint
-								? locale.baseText('projects.sharing.startTypingToSearch', {
-										interpolate: { count: searchCount },
-									})
-								: locale.baseText('projects.sharing.moreResults', {
-										interpolate: { count: moreResultsCount },
-									})
-						}}
-					</N8nText>
-				</N8nOption>
-			</N8nSelect>
+			</N8nCombobox>
 		</N8nTooltip>
 		<ul
 			v-if="listEntries"
@@ -411,7 +460,7 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 							</N8nTooltip>
 						</span>
 					</ProjectSharingInfo>
-					<N8nSelect
+					<N8nSelect2
 						v-if="
 							props.roles?.length &&
 							!props.static &&
@@ -419,19 +468,13 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 							canRemoveProject(entry.project)
 						"
 						:class="$style.projectRoleSelect"
-						:model-value="props.roles[0]"
+						:model-value="props.roles[0]?.slug"
+						:items="roleItems"
 						:disabled="props.readonly"
 						data-test-id="project-sharing-role-select"
 						size="small"
-						@update:model-value="onRoleAction(entry.project, $event)"
-					>
-						<N8nOption
-							v-for="role in roles"
-							:key="role.slug"
-							:value="role.slug"
-							:label="role.displayName"
-						/>
-					</N8nSelect>
+						@update:model-value="onRoleSelect(entry.project, $event)"
+					/>
 					<N8nTooltip
 						v-if="!props.static && !showStaticRole && canRemoveProject(entry.project)"
 						as-child
@@ -509,14 +552,5 @@ const onRoleAction = async (project: ProjectSharingData, role: string) => {
 
 .projectRoleSelect {
 	width: auto;
-}
-
-.emoji {
-	font-size: var(--font-size--sm);
-}
-
-.searchNotice {
-	cursor: default;
-	text-align: center;
 }
 </style>

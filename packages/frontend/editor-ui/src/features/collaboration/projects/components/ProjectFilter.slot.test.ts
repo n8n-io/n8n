@@ -127,8 +127,8 @@ describe('project-filter slot, composed', () => {
 		// ProjectSharing's own default, 'Select project or user'.
 		const input = select.querySelector('input') as HTMLInputElement;
 		expect(input.placeholder).toBe('All projects');
-		// `size="mini"` crosses the slot; N8nSelect maps it onto element-plus `small`.
-		expect(select.querySelector('.el-select--small')).toBeInTheDocument();
+		// `size="mini"` crosses the slot onto the combobox.
+		expect(select.className).toMatch(/mini/);
 		// The module styles the picker for its own layout (`.projectSelect` sets its
 		// width), so `class` is forwarded explicitly past `inheritAttrs: false`.
 		const styled = document.querySelector('[class*="projectSelect"]');

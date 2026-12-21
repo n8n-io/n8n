@@ -344,7 +344,8 @@ describe('MoveToFolderModal', () => {
 		await clickDropdownItem(projectSelectDropdownItems[0]);
 		expect(queryByTestId('project-sharing-list-item')).not.toBeInTheDocument();
 
-		selectedValue = await getSelectedDropdownValue(projectSelectDropdownItems);
+		const itemsAfterSelect = await getDropdownItems(projectSelect);
+		selectedValue = await getSelectedDropdownValue(itemsAfterSelect);
 		const selectedProject = projects.find((p) => p.name === selectedValue);
 		expect(selectedProject).toBeDefined();
 	});
