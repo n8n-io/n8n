@@ -59,7 +59,7 @@ const listWorkflows = async (
 		.get('/workflows')
 		.query({ filter: JSON.stringify({ projectId: project.id, ...filter }), ...query })
 		.expect(200);
-	return response.body as { count: number; data: Array<{ name: string; resource?: string }> };
+	return response.body as { count: number; data: { name: string; resource?: string }[] };
 };
 
 const workflowNames = async (customFields: Record<string, string>) =>
@@ -122,6 +122,11 @@ describe('workflow list custom field filter', () => {
 			'sales-eu',
 		]);
 		expect(await workflowNames({ department: 'Marketing' })).toEqual([]);
+	});
+
+	test('numeric labels do not match an option ID by implicit conversion', async () => {
+		expect(await workflowNames({ department: `0${optionId(department, 'Sales')}` })).toEqual([]);
+		expect(await workflowNames({ department: '2147483648' })).toEqual([]);
 	});
 
 	test('a multi-select matches when one of its values matches', async () => {
@@ -198,7 +203,7 @@ describe('agent list custom field filter', () => {
 			.get(url)
 			.query({ filter: JSON.stringify({ customFields }) })
 			.expect(200);
-		return (response.body.data as Array<{ name: string }>).map((agent) => agent.name).sort();
+		return (response.body.data as { name: string }[]).map((agent) => agent.name).sort();
 	};
 
 	beforeEach(async () => {

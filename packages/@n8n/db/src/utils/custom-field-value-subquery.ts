@@ -45,6 +45,13 @@ export function buildCustomFieldValueSubquery<T extends ObjectLiteral>(
 	const labelParam = `customFieldFilterLabel${index}`;
 	const userParam = `customFieldFilterUser${index}`;
 
+	const matches = [`cfo.labelKey = :${labelParam}`];
+	// Only compare IDs with values that the database can store in the ID column.
+	if (/^[1-9]\d*$/.test(value) && Number(value) <= 2_147_483_647) {
+		matches.push(`cfv.optionId = :${valueParam}`);
+	}
+	if (UUID_PATTERN.test(value)) matches.push(`cfv.userId = :${userParam}`);
+
 	return qb
 		.subQuery()
 		.select(`cfv.${resourceIdColumn}`)
@@ -52,14 +59,10 @@ export function buildCustomFieldValueSubquery<T extends ObjectLiteral>(
 		.innerJoin(CustomFieldDefinition, 'cfd', 'cfd.id = cfv.definitionId')
 		.leftJoin(CustomFieldOption, 'cfo', 'cfo.id = cfv.optionId')
 		.where(`cfd.key = :${keyParam}`)
-		.andWhere(
-			UUID_PATTERN.test(value)
-				? `(cfv.optionId = :${valueParam} OR cfv.userId = :${userParam} OR cfo.labelKey = :${labelParam})`
-				: `(cfv.optionId = :${valueParam} OR cfo.labelKey = :${labelParam})`,
-		)
+		.andWhere(`(${matches.join(' OR ')})`)
 		.setParameters({
 			[keyParam]: key.toLowerCase(),
-			[valueParam]: value,
+			[valueParam]: Number(value),
 			[labelParam]: value.toLowerCase(),
 			[userParam]: value,
 		});
