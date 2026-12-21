@@ -4669,6 +4669,91 @@ describe('AgentExecutionOrchestratorService', () => {
 		},
 	);
 
+	it('runs a new_session integration wake in isolation without auto-delivering to the old thread', async () => {
+		const {
+			service,
+			runtimeCacheService,
+			integrationMessageContextService,
+			executionService,
+			bridge,
+		} = makeService();
+		const runtime = makeRuntime([
+			{ type: 'text-delta', id: 'text-1', delta: 'Started fresh.' },
+			{ type: 'finish', finishReason: 'stop' },
+		]);
+		runtimeCacheService.getRuntime.mockResolvedValue(runtime);
+		const onAdmitted = vi.fn(async () => {});
+
+		await service.executeForWake({
+			agentId,
+			projectId,
+			message: 'Wake up in a new session.',
+			memory: { threadId: 'thread-new', resourceId: 'integration:slack:user-1' },
+			sessionMode: 'new',
+			onAdmitted,
+			identity: {
+				type: 'published',
+				integrationType: 'slack',
+				principalHash: integrationPrincipalHash,
+			},
+			abortSignal: new AbortController().signal,
+		});
+
+		expect(integrationMessageContextService.getLatest).not.toHaveBeenCalled();
+		expect(integrationMessageContextService.getEpisodicScope).not.toHaveBeenCalled();
+		expect(integrationMessageContextService.setLatest).not.toHaveBeenCalled();
+		expect(integrationMessageContextService.setEpisodicScope).not.toHaveBeenCalled();
+		expect(bridge.deliverWakeResponse).not.toHaveBeenCalled();
+		expect(onAdmitted).toHaveBeenCalledOnce();
+		expect(runtimeCacheService.getRuntime).toHaveBeenCalledWith(
+			expect.objectContaining({ allowBackgroundTasks: false }),
+		);
+		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
+			expect.objectContaining({
+				threadId: 'thread-new',
+				sessionMode: 'new',
+			}),
+			expect.any(Date),
+		);
+	});
+
+	it('records a failed start with sessionMode new when runtime creation fails on a new_session wake', async () => {
+		const { service, agentRepository, executionService, runtimeCacheService } = makeService();
+		agentRepository.findByIdAndProjectId.mockResolvedValue({
+			id: agentId,
+			name: 'Support Agent (draft)',
+			schema: { name: 'Support Agent (draft)', tools: [], skills: [] },
+			activeVersion: { schema: { name: 'Support Agent', tools: [], skills: [] } },
+			integrations: [],
+		} as unknown as ProjectAgent);
+		const runtimeError = new Error('Model credentials missing');
+		runtimeCacheService.getRuntime.mockRejectedValue(runtimeError);
+
+		await expect(
+			service.executeForWake({
+				agentId,
+				projectId,
+				message: 'Wake up in a new session.',
+				memory: { threadId: 'thread-new', resourceId: 'integration:slack:user-1' },
+				sessionMode: 'new',
+				identity: {
+					type: 'published',
+					integrationType: 'slack',
+					principalHash: integrationPrincipalHash,
+				},
+				abortSignal: new AbortController().signal,
+			}),
+		).rejects.toBe(runtimeError);
+
+		expect(executionService.startExecutionRecording).toHaveBeenCalledWith(
+			expect.objectContaining({
+				threadId: 'thread-new',
+				sessionMode: 'new',
+			}),
+			expect.any(Date),
+		);
+	});
+
 	it('adds the max-iterations assistant text before the finish chunk and persists it', async () => {
 		const { service, executionService } = makeService();
 		const runtime = makeRuntime([{ type: 'finish', finishReason: 'max-iterations' }]);
