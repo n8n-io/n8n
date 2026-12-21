@@ -32,14 +32,6 @@ vi.mock('@/permissions.ee/check-access', () => ({
 	userHasScopes: vi.fn(),
 }));
 
-vi.mock('@n8n/agents', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@n8n/agents')>()),
-	fetchProviderCatalog: vi.fn().mockResolvedValue({
-		openai: { id: 'openai', name: 'OpenAI', models: { 'gpt-a': {}, 'gpt-b': {} } },
-		'not-offered': { id: 'not-offered', name: 'Not Offered', models: { x: {} } },
-	}),
-}));
-
 const { listMcpServerToolsMock } = vi.hoisted(() => ({ listMcpServerToolsMock: vi.fn() }));
 vi.mock('@/modules/agents/json-config/mcp-client-factory', () => ({
 	listMcpServerTools: listMcpServerToolsMock,
@@ -2107,7 +2099,9 @@ describe('McpAgentToolsService', () => {
 
 	describe('discover_agent_assets', () => {
 		it('lists Ollama as a provider that needs a credential, without a static model count', async () => {
-			outboundHttp.transport.mockReturnValue({ asCustomFetch: () => vi.fn() } as never);
+			agentModelCatalogService.getCatalog.mockReturnValue({
+				openai: { id: 'openai', name: 'OpenAI', models: { 'gpt-a': {}, 'gpt-b': {} } as never },
+			});
 			const result = await callTool('discover_agent_assets', {
 				projectId: 'project-1',
 				kind: 'models',
@@ -2128,6 +2122,18 @@ describe('McpAgentToolsService', () => {
 					],
 					hint: expect.stringContaining('list_credentials'),
 				},
+			});
+		});
+
+		it('lists only Ollama while the model catalog is not loaded', async () => {
+			agentModelCatalogService.getCatalog.mockReturnValue(undefined);
+			const result = await callTool('discover_agent_assets', {
+				projectId: 'project-1',
+				kind: 'models',
+			});
+
+			expect(result.structuredContent).toMatchObject({
+				data: { providers: [expect.objectContaining({ provider: 'ollama' })] },
 			});
 		});
 

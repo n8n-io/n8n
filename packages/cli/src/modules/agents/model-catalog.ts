@@ -74,10 +74,7 @@ export function toAgentProviderInfo(id: string, host: CatalogHost): AgentProvide
 }
 
 /** The picker providers that the catalog knows, in the shared provider order. */
-export function toAgentProviderCatalog(
-	catalog: CatalogV1 | undefined,
-): Record<string, AgentProviderInfo> {
-	if (!catalog) return {};
+export function toAgentProviderCatalog(catalog: CatalogV1): Record<string, AgentProviderInfo> {
 	return filterOfferedAgentModelProviders(
 		Object.fromEntries(
 			Object.entries(catalog.providers).map(([id, host]) => [id, toAgentProviderInfo(id, host)]),

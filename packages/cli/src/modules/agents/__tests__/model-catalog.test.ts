@@ -67,10 +67,6 @@ describe('toAgentProviderCatalog', () => {
 			},
 		});
 	});
-
-	it('is empty when the catalog is not loaded', () => {
-		expect(toAgentProviderCatalog(undefined)).toEqual({});
-	});
 });
 
 describe('filterOfferedAgentModelProviders', () => {

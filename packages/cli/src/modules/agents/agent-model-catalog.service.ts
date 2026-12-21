@@ -21,7 +21,11 @@ import {
 import type { ModelChoice } from './builder/model-lookup.types';
 import { AgentDefaultModelResolverService } from './agent-default-model-resolver.service';
 import { CHAT_MODEL_NODE_PROVIDER } from './json-config/chat-model-node';
-import { toAgentProviderInfo } from './model-catalog';
+import {
+	toAgentProviderCatalog,
+	toAgentProviderInfo,
+	type AgentProviderInfo,
+} from './model-catalog';
 import { normalizeProviderModelId } from './utils/provider-model-id';
 
 function getProviderCredentialType(provider: string): string | undefined {
@@ -60,6 +64,12 @@ export class AgentModelCatalogService {
 		private readonly agentDefaultModelResolverService: AgentDefaultModelResolverService,
 		private readonly modelCatalogService: ModelCatalogService,
 	) {}
+
+	/** The picker providers with their catalog models, or `undefined` before the catalog loads. */
+	getCatalog(): Record<string, AgentProviderInfo> | undefined {
+		const snapshot = this.modelCatalogService.getCatalog();
+		return snapshot && toAgentProviderCatalog(snapshot.catalog);
+	}
 
 	/** Returns the provider's models according to the live lookup's catalog policy. */
 	async getProviderModels(

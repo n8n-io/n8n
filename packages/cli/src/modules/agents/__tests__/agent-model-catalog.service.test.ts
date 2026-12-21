@@ -65,6 +65,22 @@ describe('AgentModelCatalogService', () => {
 		setCatalog(catalogFixture);
 	});
 
+	it('maps the loaded catalog to the picker providers', () => {
+		const catalog = makeService().service.getCatalog();
+
+		expect(Object.keys(catalog ?? {})).toEqual(['anthropic', 'google']);
+		expect(catalog?.anthropic.models['claude-sonnet-4-6']).toMatchObject({
+			name: 'Claude Sonnet 4.6',
+			cost: { input: 3, output: 15 },
+		});
+	});
+
+	it('has no catalog while the catalog is not loaded', () => {
+		setCatalog(undefined);
+
+		expect(makeService().service.getCatalog()).toBeUndefined();
+	});
+
 	it('lists Ollama models with endpoint metadata and no static pricing', async () => {
 		const { service, lookupService } = makeService();
 		lookupService.lookup.mockResolvedValue({

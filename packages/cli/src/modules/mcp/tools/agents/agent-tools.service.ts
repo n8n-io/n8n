@@ -68,7 +68,6 @@ import type { ProjectAgent } from '@/modules/agents/entities/agent.entity';
 import { composeJsonConfig } from '@/modules/agents/json-config/agent-config-composition';
 import { listMcpServerTools } from '@/modules/agents/json-config/mcp-client-factory';
 import { sanitizeUnknownAgentCredentials } from '@/modules/agents/json-config/sanitize-unknown-agent-credentials';
-import { filterOfferedAgentModelProviders } from '@/modules/agents/model-catalog';
 import { AgentSecureRuntime } from '@/modules/agents/runtime/agent-secure-runtime';
 import { getAgentConfigHash, getAgentSkillHash } from '@/modules/agents/utils/agent-config-hash';
 import { createAgentCredentialProvider } from '@/modules/agents/utils/agent-credential-provider';
@@ -84,7 +83,7 @@ import {
 	TelemetryProxy,
 	UrlService,
 } from '@n8n/backend-services';
-import { createAiMcpFetch, createAiProxyFetch } from '@/utils/ai-proxy-fetch';
+import { createAiMcpFetch } from '@/utils/ai-proxy-fetch';
 
 import { McpAgentSlackSetup, SLACK_INTEGRATION_TYPE } from './agent-slack-setup';
 import {
@@ -2002,11 +2001,7 @@ export class McpAgentToolsService {
 				}
 				// The full catalog runs to hundreds of KB вЂ” far past MCP client
 				// token limits вЂ” so without a provider return a summary instead.
-				const catalog = filterOfferedAgentModelProviders(
-					await (await import('@n8n/agents')).fetchProviderCatalog({
-						fetch: createAiProxyFetch(this.outboundHttp),
-					}),
-				);
+				const catalog = this.agentModelCatalogService.getCatalog() ?? {};
 				return {
 					providers: [
 						...Object.values(catalog).map((provider) => ({

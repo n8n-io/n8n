@@ -1,10 +1,9 @@
 import type { AgentProviderModelsQueryDto } from '@n8n/api-types';
-import type { ModelCatalogService } from '@n8n/backend-module-model-catalog';
 import type { AuthenticatedRequest } from '@n8n/db';
 import type { Response } from 'express';
 import { mock } from 'vitest-mock-extended';
 
-import { BadRequestError } from '@n8n/errors';
+import { BadRequestError, ServiceUnavailableError } from '@n8n/errors';
 
 import type { AgentIntegrationPersistenceService } from '../agent-integration-persistence.service';
 import type { AgentModelCatalogService } from '../agent-model-catalog.service';
@@ -29,17 +28,33 @@ describe('AgentsCatalogController route access scopes', () => {
 	});
 });
 
-describe('AgentsCatalogController — getProviderModels', () => {
-	function makeController() {
-		const modelCatalogService = mock<AgentModelCatalogService>();
-		const controller = new AgentsCatalogController(
-			mock<AgentIntegrationPersistenceService>(),
-			modelCatalogService,
-			mock<ModelCatalogService>(),
-		);
-		return { controller, modelCatalogService };
-	}
+function makeController() {
+	const modelCatalogService = mock<AgentModelCatalogService>();
+	const controller = new AgentsCatalogController(
+		mock<AgentIntegrationPersistenceService>(),
+		modelCatalogService,
+	);
+	return { controller, modelCatalogService };
+}
 
+describe('AgentsCatalogController — getModelCatalog', () => {
+	it('returns the catalog', () => {
+		const { controller, modelCatalogService } = makeController();
+		const catalog = { openai: { id: 'openai', name: 'OpenAI', models: {} } };
+		modelCatalogService.getCatalog.mockReturnValue(catalog);
+
+		expect(controller.getModelCatalog()).toBe(catalog);
+	});
+
+	it('responds with 503 while the catalog is not loaded', () => {
+		const { controller, modelCatalogService } = makeController();
+		modelCatalogService.getCatalog.mockReturnValue(undefined);
+
+		expect(() => controller.getModelCatalog()).toThrow(ServiceUnavailableError);
+	});
+});
+
+describe('AgentsCatalogController — getProviderModels', () => {
 	const req = mock<AuthenticatedRequest<{ projectId: string }>>({
 		user: { id: 'user-1' },
 		params: { projectId: 'project-1' },

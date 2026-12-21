@@ -5,30 +5,31 @@ import {
 	type AgentProviderModelsResponse,
 	type ChatIntegrationDescriptor,
 } from '@n8n/api-types';
-import { ModelCatalogService } from '@n8n/backend-module-model-catalog';
 import type { AuthenticatedRequest } from '@n8n/db';
 import { Get, Param, ProjectScope, Query, RestController } from '@n8n/decorators';
 import type { Response } from 'express';
 
-import { BadRequestError } from '@n8n/errors';
+import { BadRequestError, ServiceUnavailableError } from '@n8n/errors';
 
 import { AgentIntegrationPersistenceService } from './agent-integration-persistence.service';
 import { AgentModelCatalogService } from './agent-model-catalog.service';
 import { CHAT_MODEL_NODE_PROVIDER, listChatModelNodes } from './json-config/chat-model-node';
-import { toAgentProviderCatalog, type AgentProviderInfo } from './model-catalog';
+import type { AgentProviderInfo } from './model-catalog';
 
 @RestController('/projects/:projectId/agents/v2')
 export class AgentsCatalogController {
 	constructor(
 		private readonly agentIntegrationPersistenceService: AgentIntegrationPersistenceService,
 		private readonly agentModelCatalogService: AgentModelCatalogService,
-		private readonly modelCatalogService: ModelCatalogService,
 	) {}
 
 	@Get('/catalog/models')
 	@ProjectScope('agent:read')
 	getModelCatalog(): Record<string, AgentProviderInfo> {
-		return toAgentProviderCatalog(this.modelCatalogService.getCatalog()?.catalog);
+		const catalog = this.agentModelCatalogService.getCatalog();
+		// An error, not an empty catalog: the editor keeps a good response and asks again after an error.
+		if (!catalog) throw new ServiceUnavailableError('The model catalog is not loaded yet');
+		return catalog;
 	}
 
 	@Get('/catalog/models/:provider')
