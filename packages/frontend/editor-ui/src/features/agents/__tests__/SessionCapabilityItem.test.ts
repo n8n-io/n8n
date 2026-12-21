@@ -17,10 +17,14 @@ vi.mock('@/app/utils/formatters/dateFormatter', () => ({
 	convertToDisplayDate: () => ({ time: '00:00' }),
 }));
 
-vi.mock('../utils/toolDisplayName', () => ({
-	formatToolNameForDisplay: (name: string) => name,
-	resolveToolNameForDisplay: (name: string) => name,
-}));
+vi.mock('../utils/toolDisplayName', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../utils/toolDisplayName')>();
+	return {
+		...actual,
+		formatToolNameForDisplay: (name: string) => name,
+		resolveToolNameForDisplay: (name: string) => name,
+	};
+});
 
 // Reads useRootStore for download URLs; shows the file ids and thread instead.
 vi.mock('../components/AgentChatMessageAttachments.vue', () => ({
@@ -173,5 +177,18 @@ describe('SessionCapabilityItem wakeup timer spinner', () => {
 			pendingWakeupIds: new Set(),
 		});
 		expect(cancelledWrapper.findComponent(N8nSpinner).exists()).toBe(false);
+
+		const overduePendingWrapper = renderItem(
+			{
+				...wakeupItem,
+				toolOutput: JSON.stringify({
+					status: 'scheduled',
+					timerId: 'timer-2',
+					wakeAt: new Date(Date.now() - 5_000).toISOString(),
+				}),
+			},
+			{ pendingWakeupIds: new Set(['timer-2']) },
+		);
+		expect(overduePendingWrapper.getComponent(N8nSpinner).props('type')).toBe('grid');
 	});
 });

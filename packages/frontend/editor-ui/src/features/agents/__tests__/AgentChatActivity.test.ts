@@ -2,14 +2,17 @@ import { createTestingPinia } from '@pinia/testing';
 import { flushPromises, mount } from '@vue/test-utils';
 import { setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import type { PolicyViolation } from '@n8n/api-types';
 import { createTestProject } from '@/features/collaboration/projects/__tests__/utils';
 import AgentChatActivity from '../components/AgentChatActivity.vue';
 import { usePostHog } from '@/app/stores/posthog.store';
 import { useWorkflowsListStore } from '@/app/stores/workflowsList.store';
-import { AGENT_TOOL_STEP_LABEL_KEY } from '../components/agentChatInjectionKeys';
+import {
+	AGENT_PENDING_WAKEUP_IDS_KEY,
+	AGENT_TOOL_STEP_LABEL_KEY,
+} from '../components/agentChatInjectionKeys';
 import {
 	AGENTS_CHAT_INTERACTION_EXTENSIONS,
 	type AgentsChatHostEventItem,
@@ -135,12 +138,15 @@ vi.mock('@n8n/i18n', () => {
 	const i18n = {
 		translations: {
 			'agentSessions.status.cancelled': 'Canceled',
+			'agentSessions.waiting.wakingUpIn': 'Waking up in {duration}',
+			'agentSessions.waiting.wakingUpSoon': 'Waking up soon',
+			'agentSessions.waiting.scheduledFor': 'Scheduled for {time}',
 			'agents.chat.plan.error.rejected':
 				'The plan change was rejected. Expand this step for details.',
 			'agents.chat.toolNames.webSearch': 'Web search',
 			'agents.chat.toolNames.flagMemory': 'Memory noted',
 			'agents.chat.toolNames.wakeup': 'Scheduling',
-			'agents.chat.toolNames.wakeupCancel': 'Cancelling wakeup',
+			'agents.chat.toolNames.wakeupCancel': 'Canceling wakeup',
 			'agents.chat.toolNames.wakeupList': 'Checking schedule',
 			'agents.chat.toolStep.inputRejected': 'Invalid input',
 			'instanceAi.tools.agent_builder_search_nodes': 'Search nodes',
@@ -168,7 +174,15 @@ vi.mock('@n8n/i18n', () => {
 		} as Record<string, string>,
 		baseText(
 			key: string,
-			opts?: { interpolate?: { name?: string; count?: string; type?: string } },
+			opts?: {
+				interpolate?: {
+					name?: string;
+					count?: string;
+					type?: string;
+					duration?: string;
+					time?: string;
+				};
+			},
 		) {
 			if (key === 'agents.chat.delegate.label' && opts?.interpolate?.name) {
 				return `Sub-agent · ${opts.interpolate.name}`;
@@ -189,6 +203,12 @@ vi.mock('@n8n/i18n', () => {
 			}
 			if (opts?.interpolate?.name) {
 				text = text.replace('{name}', opts.interpolate.name);
+			}
+			if (opts?.interpolate?.duration) {
+				text = text.replace('{duration}', opts.interpolate.duration);
+			}
+			if (opts?.interpolate?.time) {
+				text = text.replace('{time}', opts.interpolate.time);
 			}
 			return text;
 		},
@@ -822,9 +842,93 @@ describe('AgentChatActivity', () => {
 				output: { cancelled: true, timerId: 'timer-1' },
 			},
 		]);
-		expect(cancelled.text()).toContain('Cancelling wakeup');
+		expect(cancelled.text()).toContain('Canceling wakeup');
 		expect(cancelled.text()).not.toContain('Scheduling');
 		expect(cancelled.find('button').exists()).toBe(true);
+	});
+
+	it('updates scheduled wakeup label reactively as time passes and when cancelled', async () => {
+		vi.useFakeTimers();
+		try {
+			vi.setSystemTime(new Date('2026-12-14T12:00:00.000Z'));
+			const pendingIds = ref<ReadonlySet<string>>(new Set(['timer-1']));
+			const wrapper = mount(AgentChatActivity, {
+				props: {
+					projectId: 'project-1',
+					toolCalls: [
+						{
+							tool: 'wakeup_timers',
+							toolCallId: 'tc-wakeup-schedule',
+							state: TOOL_CALL_STATE.DONE,
+							input: { action: 'schedule', delaySeconds: 120, reason: 'Check status' },
+							output: {
+								status: 'scheduled',
+								timerId: 'timer-1',
+								wakeAt: '2026-12-14T12:02:00.000Z',
+							},
+						},
+					],
+				},
+				global: {
+					provide: {
+						[AGENT_PENDING_WAKEUP_IDS_KEY as symbol]: computed(() => pendingIds.value),
+					},
+				},
+			});
+
+			expect(wrapper.text()).toContain('Waking up in 2m');
+
+			await vi.advanceTimersByTimeAsync(60_000);
+			expect(wrapper.text()).toContain('Waking up in 1m');
+
+			await vi.advanceTimersByTimeAsync(65_000);
+			expect(wrapper.text()).toContain('Waking up soon');
+
+			pendingIds.value = new Set();
+			await flushPromises();
+			expect(wrapper.text()).toContain('Scheduled for');
+			expect(wrapper.text()).not.toContain('Waking up');
+
+			wrapper.unmount();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('shows "Scheduled for" instead of a countdown when a future wakeup is no longer pending', () => {
+		vi.useFakeTimers();
+		try {
+			vi.setSystemTime(new Date('2026-12-14T12:00:00.000Z'));
+			const wrapper = mount(AgentChatActivity, {
+				props: {
+					projectId: 'project-1',
+					toolCalls: [
+						{
+							tool: 'wakeup_timers',
+							toolCallId: 'tc-wakeup-cancelled',
+							state: TOOL_CALL_STATE.DONE,
+							input: { action: 'schedule', delaySeconds: 3600, reason: 'Check status' },
+							output: {
+								status: 'scheduled',
+								timerId: 'timer-cancelled',
+								wakeAt: '2026-12-14T13:00:00.000Z',
+							},
+						},
+					],
+				},
+				global: {
+					provide: {
+						[AGENT_PENDING_WAKEUP_IDS_KEY as symbol]: computed(() => new Set<string>()),
+					},
+				},
+			});
+
+			expect(wrapper.text()).toContain('Scheduled for');
+			expect(wrapper.text()).not.toContain('Waking up in');
+			wrapper.unmount();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('shows one Fix with Assistant callout with deduplicated failures', async () => {

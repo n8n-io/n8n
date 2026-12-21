@@ -310,7 +310,7 @@ function originPresentation(thread: AgentExecutionThread): OriginPresentation {
 						</N8nText>
 					</N8nTooltip>
 				</RouterLink>
-				<template v-if="row.thread.status === 'awaiting' && row.thread.nextWakeAt">
+				<template v-if="row.thread.nextWakeAt">
 					<N8nText step="sm" color="text-light" :class="$style.wakeSeparator" aria-hidden="true">
 						-
 					</N8nText>

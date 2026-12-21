@@ -93,7 +93,9 @@ function parseToolOutputRecord(output: unknown): Record<string, unknown> | undef
 	return parsed as Record<string, unknown>;
 }
 
-function extractScheduledWakeup(output: unknown): { wakeAt: string; timerId?: string } | undefined {
+export function extractScheduledWakeup(
+	output: unknown,
+): { wakeAt: string; timerId?: string } | undefined {
 	const record = parseToolOutputRecord(output);
 	if (!record || record.status !== 'scheduled' || typeof record.wakeAt !== 'string') {
 		return undefined;

@@ -32,7 +32,11 @@ import {
 	timelineItemGuardrailStop,
 } from '../../session-timeline.utils';
 import { getToolOutputAttachments } from '../../utils/tool-output-files';
-import { formatToolNameForDisplay, resolveToolNameForDisplay } from '../../utils/toolDisplayName';
+import {
+	extractScheduledWakeup,
+	formatToolNameForDisplay,
+	resolveToolNameForDisplay,
+} from '../../utils/toolDisplayName';
 import AgentChatGuardrailStopCallout from '../AgentChatGuardrailStopCallout.vue';
 import AgentChatMessageAttachments from '../AgentChatMessageAttachments.vue';
 import SessionTimelinePill from '../SessionTimelinePill.vue';
@@ -120,15 +124,8 @@ const isRunning = computed(() => props.item.activityStatus === 'running');
 
 const isPendingWakeupTool = computed(() => {
 	if (props.item.kind !== 'tool' || props.item.toolName !== 'wakeup_timers') return false;
-	const output = props.item.toolOutput;
-	if (!output || typeof output !== 'object') return false;
-	const record = output as Record<string, unknown>;
-	if (record.status !== 'scheduled' || typeof record.wakeAt !== 'string') return false;
-	if (typeof record.timerId !== 'string' || !props.pendingWakeupIds?.has(record.timerId)) {
-		return false;
-	}
-	const wakeMs = Date.parse(record.wakeAt);
-	return !Number.isNaN(wakeMs) && wakeMs > now.value.getTime();
+	const scheduled = extractScheduledWakeup(props.item.toolOutput);
+	return Boolean(scheduled?.timerId && props.pendingWakeupIds?.has(scheduled.timerId));
 });
 
 const isInterrupted = computed(() => props.item.activityStatus === 'interrupted');

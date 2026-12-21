@@ -145,7 +145,7 @@ describe('formatToolNameForDisplay', () => {
 					return 'Scheduling';
 				}
 				if (key === 'agents.chat.toolNames.wakeupCancel') {
-					return 'Cancelling wakeup';
+					return 'Canceling wakeup';
 				}
 				if (key === 'agents.chat.toolNames.wakeupList') {
 					return 'Checking schedule';
@@ -203,7 +203,7 @@ describe('formatToolNameForDisplay', () => {
 				status: 'ok',
 				cancelled: true,
 			}),
-		).toBe('Cancelling wakeup');
+		).toBe('Canceling wakeup');
 
 		expect(
 			resolveToolNameForDisplay('wakeup_timers', translator, {

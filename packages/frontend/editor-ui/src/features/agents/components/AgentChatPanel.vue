@@ -133,7 +133,7 @@ import {
 import { useAgentTestRunTools } from '@/features/agents/composables/useAgentTestRunTools';
 import type { AgentTestSimulationBackend } from '@/features/agents/components/chatMode/testSimulationBackend';
 import { useAgentSafeTestingFlag } from '@/features/agents/composables/useAgentSafeTestingFlag';
-import { AGENT_ATTACHMENT_URL_KEY } from './agentChatInjectionKeys';
+import { AGENT_ATTACHMENT_URL_KEY, AGENT_PENDING_WAKEUP_IDS_KEY } from './agentChatInjectionKeys';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
 
 const IME_COMPOSITION_KEYCODE = 229;
@@ -687,6 +687,11 @@ const {
 	hasPendingApprovals: () => hasDockedCard.value,
 	focusInput,
 });
+
+provide(
+	AGENT_PENDING_WAKEUP_IDS_KEY,
+	computed(() => new Set(pendingWakeups.value.map((timer) => timer.id))),
+);
 
 /**
  * The user took control of the job's browser without a request. The job waits for them to give

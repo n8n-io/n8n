@@ -103,4 +103,15 @@ describe('AgentSessionListItem', () => {
 		expect(wrapper.find('i[data-icon="circle"][data-color="secondary"]').exists()).toBe(true);
 		expect(wrapper.find('[data-test-id="agent-session-wake-label"]').exists()).toBe(false);
 	});
+
+	it('still shows the pending wake time when the latest turn errored', () => {
+		const futureWakeAt = new Date(Date.now() + 20 * 60 * 1000).toISOString();
+		const wrapper = mountItem({ status: 'error', nextWakeAt: futureWakeAt });
+
+		expect(wrapper.find('i[data-icon="circle-alert"][data-color="danger"]').exists()).toBe(true);
+		expect(wrapper.find('[data-spinner="true"]').exists()).toBe(false);
+		expect(wrapper.get('[data-test-id="agent-session-wake-label"]').text()).toContain(
+			'Waking up in 20m',
+		);
+	});
 });

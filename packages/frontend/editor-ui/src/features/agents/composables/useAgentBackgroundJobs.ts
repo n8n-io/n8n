@@ -80,7 +80,7 @@ export function useAgentBackgroundJobs(target: BackgroundJobsTarget) {
 		const agentId = toValue(target.agentId);
 		const threadId = toValue(target.threadId);
 		if (disposed || !active.value || !threadId) return;
-		if (inFlight || isStopping.value) {
+		if (inFlight || isStopping.value || isCancellingWakeups.value) {
 			queued = true;
 			return;
 		}
