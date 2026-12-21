@@ -15,10 +15,12 @@ import {
 	type EngineV2NodeSettingRule,
 } from '../../validation/engine-v2-support';
 
-type NodeSettings = Partial<Pick<INode, 'retryOnFail' | 'onError'>>;
+type NodeSettings = Partial<Pick<INode, 'onError'>>;
 
 type ProbeNode = Pick<INode, 'type'> &
-	Partial<Pick<INode, 'typeVersion' | 'parameters' | 'alwaysOutputData' | 'executeOnce'>> &
+	Partial<
+		Pick<INode, 'typeVersion' | 'parameters' | 'alwaysOutputData' | 'executeOnce' | 'retryOnFail'>
+	> &
 	NodeSettings;
 
 /**
@@ -26,7 +28,6 @@ type ProbeNode = Pick<INode, 'type'> &
  * engine check blocks its probe, so the text drops a rule when engine v2 supports the setting.
  */
 const NODE_SETTING_PROBES: Record<EngineV2NodeSettingCode, NodeSettings> = {
-	RETRY_ON_FAIL: { retryOnFail: true },
 	CONTINUE_ERROR_OUTPUT: { onError: 'continueErrorOutput' },
 };
 
@@ -39,7 +40,8 @@ export type EngineV2LimitId =
 	| 'community-nodes'
 	| 'merge-choose-branch'
 	| 'loop-always-output-data'
-	| 'loop-execute-once';
+	| 'loop-execute-once'
+	| 'loop-retry-on-fail';
 
 const LIMIT_PROBES: Array<{
 	id: EngineV2LimitId;
@@ -70,6 +72,11 @@ const LIMIT_PROBES: Array<{
 		id: 'loop-execute-once',
 		text: 'Execute Once (`executeOnce`) on a Loop Over Items node',
 		workflow: loopProbeWorkflow({ executeOnce: true }),
+	},
+	{
+		id: 'loop-retry-on-fail',
+		text: 'Retry On Fail (`retryOnFail`) on a Loop Over Items node',
+		workflow: loopProbeWorkflow({ retryOnFail: true }),
 	},
 ];
 
@@ -103,7 +110,7 @@ function probeWorkflow(
 
 /** A Loop Over Items node with a body that returns to it, so only `settings` can block it. */
 function loopProbeWorkflow(
-	settings: Partial<Pick<INode, 'alwaysOutputData' | 'executeOnce'>>,
+	settings: Partial<Pick<INode, 'alwaysOutputData' | 'executeOnce' | 'retryOnFail'>>,
 ): EngineV2EligibilityWorkflow {
 	const workflow = probeWorkflow({
 		type: 'n8n-nodes-base.splitInBatches',

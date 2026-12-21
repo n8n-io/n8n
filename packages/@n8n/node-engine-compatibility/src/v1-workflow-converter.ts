@@ -1,5 +1,11 @@
 import { isBatchStepConfig } from '@n8n/engine';
-import type { BatchStepConfig, GraphEdge, GraphNode, WorkflowGraph } from '@n8n/engine';
+import type {
+	BatchStepConfig,
+	GraphEdge,
+	GraphNode,
+	RetryPolicy,
+	WorkflowGraph,
+} from '@n8n/engine';
 import type { IConnection, INode, INodeConnections, IWorkflowBase } from 'n8n-workflow';
 import { NodeConnectionTypes, getChildNodes, isTriggerNodeType } from 'n8n-workflow';
 
@@ -25,14 +31,22 @@ import type { SubNode, TriggerStepConfig, V1NodeStepConfig } from './types';
 
 type ExecutionSetting = [keyof Pick<INode, 'retryOnFail' | 'executeOnce'>, string];
 
-/** Node settings the step executor ignores, with the label the editor shows for each. */
-const UNSUPPORTED_EXECUTION_SETTINGS: ExecutionSetting[] = [['retryOnFail', 'Retry On Fail']];
-
-/** Execute Once is only checked against the v1 semantics for main-flow nodes so far. */
+/**
+ * Node settings that a sub-node cannot use yet, with the label the editor
+ * shows for each. Both are only checked against the v1 semantics for
+ * main-flow nodes so far.
+ */
 const UNSUPPORTED_SUB_NODE_EXECUTION_SETTINGS: ExecutionSetting[] = [
-	...UNSUPPORTED_EXECUTION_SETTINGS,
+	['retryOnFail', 'Retry On Fail'],
 	['executeOnce', 'Execute Once'],
 ];
+
+/** The bounds v1 applies to the retry settings of a node (`getRetryParams` in `workflow-execute.ts`). */
+const RETRY_DEFAULTS = { maxTries: 3, waitBetweenTriesMs: 1000 };
+const RETRY_BOUNDS = { maxTries: [2, 5], waitBetweenTriesMs: [0, 5000] } as const;
+
+const clamp = (value: number, [min, max]: readonly [number, number]) =>
+	Math.min(max, Math.max(min, value));
 
 /**
  * Converts a v1 workflow (node-based JSON) into the Engine v2 `WorkflowGraph`.
@@ -185,7 +199,6 @@ export class V1WorkflowConverter {
 				`Node "${node.name}" uses onError=continueErrorOutput, which is not supported yet.`,
 			);
 		}
-		assertSupportedExecutionSettings(node);
 
 		if (node.type === MERGE_TYPE) this.assertSupportedMergeMode(node);
 
@@ -201,13 +214,28 @@ export class V1WorkflowConverter {
 					`Node "${node.name}" is a Split In Batches node with Execute Once, which is not supported yet.`,
 				);
 			}
+			if (node.retryOnFail === true) {
+				throw new UnsupportedWorkflowError(
+					`Node "${node.name}" is a Split In Batches node with Retry On Fail, which is not supported yet.`,
+				);
+			}
 			return { id: node.id, name: node.name, type: 'batch', config: toBatchConfig(node) };
+		}
+
+		// The step executor goes on past such a node's errors itself, so the
+		// engine would never see a failure to retry.
+		if (node.retryOnFail === true && continuesOnFailure(node)) {
+			throw new UnsupportedWorkflowError(
+				`Node "${node.name}" uses Retry On Fail with On Error set to continue, which is not supported yet.`,
+			);
 		}
 
 		const config = toV1NodeStepConfig(node, subNodeTrees.subNodesOf(node));
 		const graphNode: GraphNode = { id: node.id, name: node.name, type: 'v1-node', config };
 		// Set only when true, so every other node serializes without the key.
 		if (isIdempotent?.(node) === true) graphNode.idempotent = true;
+		const retryPolicy = toRetryPolicy(node);
+		if (retryPolicy) graphNode.retryPolicy = retryPolicy;
 		return graphNode;
 	}
 
@@ -464,12 +492,37 @@ export class V1WorkflowConverter {
 	}
 }
 
+/**
+ * The retry policy of a node, from its Retry On Fail setting, with v1's
+ * defaults and bounds. Later sources, such as an instance default, merge into
+ * the same policy.
+ */
+/** Whether the node goes on past an error, as v1's On Error settings say. */
+function continuesOnFailure(node: INode): boolean {
+	return node.continueOnFail === true || node.onError === 'continueRegularOutput';
+}
+
+function toRetryPolicy(node: INode): RetryPolicy | undefined {
+	if (node.retryOnFail !== true) return undefined;
+	return {
+		retryOn: 'any-error',
+		stopAfter: {
+			// Rounded up: v1 loops while the try index is below the setting, so 2.5 means 3 tries.
+			attempts: clamp(Math.ceil(node.maxTries || RETRY_DEFAULTS.maxTries), RETRY_BOUNDS.maxTries),
+		},
+		initialDelayMs: clamp(
+			node.waitBetweenTries || RETRY_DEFAULTS.waitBetweenTriesMs,
+			RETRY_BOUNDS.waitBetweenTriesMs,
+		),
+	};
+}
+
 function toV1NodeStepConfig(node: INode, subNodes: SubNode[]): V1NodeStepConfig {
 	const config: V1NodeStepConfig = {
 		nodeType: node.type,
 		typeVersion: node.typeVersion,
 		parameters: node.parameters,
-		continueOnFail: node.continueOnFail === true || node.onError === 'continueRegularOutput',
+		continueOnFail: continuesOnFailure(node),
 	};
 	// Set only when present, so a node without them serializes without the keys.
 	if (node.alwaysOutputData === true) config.alwaysOutputData = true;
@@ -483,10 +536,7 @@ function toV1NodeStepConfig(node: INode, subNodes: SubNode[]): V1NodeStepConfig 
  * The step executor does not apply these node settings yet, so a workflow
  * that relies on one is refused instead of run with the setting ignored.
  */
-function assertSupportedExecutionSettings(
-	node: INode,
-	settings: ExecutionSetting[] = UNSUPPORTED_EXECUTION_SETTINGS,
-): void {
+function assertSupportedExecutionSettings(node: INode, settings: ExecutionSetting[]): void {
 	const unsupported = settings.find(([key]) => node[key] === true);
 	if (unsupported) {
 		throw new UnsupportedWorkflowError(
