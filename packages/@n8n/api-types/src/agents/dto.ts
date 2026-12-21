@@ -257,6 +257,8 @@ export class ListAgentSessionsQueryDto extends Z.class({
 	origin: z.enum(AGENT_SESSION_ORIGINS).optional(),
 	/** `mine` keeps only the sessions the requesting user owns. */
 	scope: z.enum(['all', 'mine']).optional(),
+	/** Leaves out the sessions that a model comparison replayed. */
+	excludeReplays: booleanFromString.optional(),
 	updatedAfter: z.coerce.date().optional(),
 	updatedBefore: z.coerce.date().optional(),
 	/** Comma-separated session IDs, or repeated query parameters. An empty list matches nothing. */
@@ -274,7 +276,14 @@ export class ListAgentSessionsQueryDto extends Z.class({
 
 export type AgentSessionQueryFilters = Pick<
 	ListAgentSessionsQueryDto,
-	'status' | 'origin' | 'scope' | 'updatedAfter' | 'updatedBefore' | 'previewOnly' | 'sessionIds'
+	| 'status'
+	| 'origin'
+	| 'scope'
+	| 'updatedAfter'
+	| 'updatedBefore'
+	| 'previewOnly'
+	| 'sessionIds'
+	| 'excludeReplays'
 >;
 
 export class ListAgentMemoryEntriesQueryDto extends Z.class({
@@ -1342,3 +1351,41 @@ export class AgentHitlOptionsQueryDto extends Z.class(AgentHitlOptionsQuerySchem
 export class AgentSlackAccessOptionsQueryDto extends Z.class(
 	AgentHitlOptionsQuerySchema.pick({ credentialId: true, query: true, cursor: true }).shape,
 ) {}
+
+const wakeupTimerMetadataSchema = z.record(z.string(), z.unknown());
+// The pattern lets an impossible offset such as `+25:00` through, so the parse is checked too.
+const wakeupDatetimeSchema = isoDateTime({ offset: true }).refine(
+	(value) => !Number.isNaN(Date.parse(value)),
+	'Invalid ISO-8601 datetime',
+);
+
+export class CreateAgentWakeupTimerDto extends Z.class({
+	wakeAt: wakeupDatetimeSchema,
+	reason: z.string().trim().min(1).max(1000),
+	mode: z.enum(['same_session', 'new_session']).optional(),
+	threadId: z.string().min(1).max(128).nullable().optional(),
+	metadata: wakeupTimerMetadataSchema.nullable().optional(),
+}) {}
+
+export class UpdateAgentWakeupTimerDto extends Z.class({
+	wakeAt: wakeupDatetimeSchema.optional(),
+	reason: z.string().trim().min(1).max(1000).optional(),
+	metadata: wakeupTimerMetadataSchema.nullable().optional(),
+}) {}
+
+export class ListAgentWakeupTimersQueryDto extends Z.class({
+	agentId: z.string().min(1).max(36).optional(),
+	threadId: z.string().min(1).max(128).optional(),
+	status: z.enum(['pending', 'fired', 'cancelled', 'all']).optional(),
+	from: wakeupDatetimeSchema.optional(),
+	to: wakeupDatetimeSchema.optional(),
+	includeHidden: booleanFromString.optional(),
+	limit: z
+		.string()
+		.regex(/^\d+$/, 'Param `limit` must be a positive integer')
+		.transform(Number)
+		.refine((limit) => limit >= 1 && limit <= 200, {
+			message: 'Param `limit` must be between 1 and 200',
+		})
+		.optional(),
+}) {}

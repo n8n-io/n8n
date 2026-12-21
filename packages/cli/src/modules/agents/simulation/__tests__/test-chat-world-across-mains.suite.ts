@@ -49,7 +49,7 @@ import type { AgentExecutionRepository } from '../../repositories/agent-executio
 import type { AgentRepository } from '../../repositories/agent.repository';
 import type { TestChatSimulatorChoice } from '../../types/test-chat-simulator';
 import { AgentSimulationGymProvider } from '../gym/agent-simulation-gym';
-import { GymSimulationBackend } from '../gym/gym-simulation-backend';
+import { GymSimulationBackend, LLM_MOCK_CALL_TIMEOUT_MS } from '../gym/gym-simulation-backend';
 import { TsAiGym } from '../gym/ts-ai-gym';
 import { HeldActionCommitService } from '../held-action-commit.service';
 import type { SafeTestingFlagGate } from '../safe-testing-flag-gate';
@@ -246,6 +246,8 @@ export function describeTestChatAcrossMains(
 		let store: SimulationWorldStore;
 		let toolCalls = 0;
 		let chats = 0;
+		/** The saved draft of the agent, shared by the mains as the database is. */
+		let draft: AgentJsonConfig = agentConfig;
 
 		/**
 		 * `shared: null` starts a main without a shared store. `wrap` changes the connection of the
@@ -277,12 +279,15 @@ export function describeTestChatAcrossMains(
 			const flagGate = mock<SafeTestingFlagGate>();
 			flagGate.isEnabled.mockResolvedValue(true);
 			const agentRepository = mock<AgentRepository>();
-			agentRepository.findByIdAndProjectId.mockResolvedValue({
-				id: 'agent-1',
-				schema: agentConfig,
-				tools: {},
-				integrations: [],
-			} as unknown as ProjectAgent);
+			agentRepository.findByIdAndProjectId.mockImplementation(
+				async () =>
+					({
+						id: 'agent-1',
+						schema: draft,
+						tools: {},
+						integrations: [],
+					}) as unknown as ProjectAgent,
+			);
 			const skillRefs = mock<AgentSkillRefsService>();
 			skillRefs.refsForDraft.mockResolvedValue([]);
 			const threadRepository = mock<AgentExecutionThreadRepository>();
@@ -365,6 +370,7 @@ export function describeTestChatAcrossMains(
 
 		beforeEach(() => {
 			store = worldStore.create();
+			draft = agentConfig;
 			const stored = [mock<CredentialsEntity>({ id: 'cred-1', name: 'Slack', type: 'slackApi' })];
 			credentialsRepository.findCredentialsUsableInProject.mockImplementation(
 				async (_projectId, ids) => stored.filter((credential) => ids?.includes(credential.id)),
@@ -571,6 +577,58 @@ export function describeTestChatAcrossMains(
 				);
 			});
 
+			it('saves the world of a turn whose LLM mock world does not open in time, without that world', async () => {
+				const llmMock = mock<SimulationBackend>({ id: 'llm-mock' });
+				llmMock.describeTools.mockImplementation(async (agent) =>
+					agent.tools.map((tool) => ({
+						toolName: tool.toolName,
+						kind: tool.kind,
+						testability: 'simulated' as const,
+					})),
+				);
+				// The scenario seed of the LLM mock never comes.
+				llmMock.openWorld.mockReturnValue(new Promise(() => {}));
+				const [mainA, mainB] = [
+					startMain('main-a', undefined, store, undefined, llmMock),
+					startMain('main-b'),
+				];
+				const testChatId = newTestChat();
+				const session = await startTurn(mainA, testChatId);
+				const post = await callTool(session, 'Send_Slack');
+				vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+				try {
+					const find = callTool(session, 'Find_Contact').catch(() => undefined);
+					await vi.waitFor(() => expect(llmMock.openWorld).toHaveBeenCalled());
+					await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
+					await find;
+
+					// The end of the turn: the save must not wait for the LLM mock world.
+					let saved = false;
+					void session.saveWorld().then(() => {
+						saved = true;
+					});
+					await vi.waitFor(async () => {
+						await vi.advanceTimersByTimeAsync(LLM_MOCK_CALL_TIMEOUT_MS);
+						expect(saved).toBe(true);
+					});
+				} finally {
+					vi.useRealTimers();
+				}
+				expect(logger.warn).toHaveBeenCalledWith(
+					'The LLM mock world of a test chat did not open in time, so it is not saved',
+					{ worldId: session.worldId, timeoutMs: LLM_MOCK_CALL_TIMEOUT_MS },
+				);
+
+				// The next turn on another main gets the Gym world of the turn, with its held action.
+				const read = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(read.session.worldId).toBe(session.worldId);
+				expect(messageTexts(read.output)).toContain(MESSAGE);
+				expect(read.session.listHeldActions().map((action) => action.actionId)).toEqual([
+					post.toolCallId,
+				]);
+			});
+
 			it('shows the writes of earlier turns to turn 3, whichever main runs each turn', async () => {
 				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
 				const testChatId = newTestChat();
@@ -618,6 +676,55 @@ export function describeTestChatAcrossMains(
 					results.flatMap((result) => result.results.map((item) => item.status)).sort(),
 				).toEqual(['already_committed', 'done']);
 				expect(mainA.replay.mock.calls.length + mainB.replay.mock.calls.length).toBe(1);
+			});
+
+			it('keeps the restored world and its connection digest for the next turns', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const key = keyOf(testChatId);
+				const post = await turn(mainA, testChatId, 'Send_Slack');
+				const { bindingDigest } = JSON.parse((await store.load(key))!.data) as {
+					bindingDigest?: string;
+				};
+
+				const restored = await turn(mainB, testChatId, 'Read_Slack');
+				const next = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(next.session).toBe(restored.session);
+				expect(next.session.worldId).toBe(post.session.worldId);
+				expect(messageTexts(next.output)).toContain(MESSAGE);
+				expect(bindingDigest).toMatch(/^[0-9a-f]{64}$/);
+				expect(JSON.parse((await store.load(key))!.data)).toMatchObject({
+					worldId: post.session.worldId,
+					bindingDigest,
+				});
+			});
+
+			it('starts a new world when the connections of the draft changed since the save', async () => {
+				const [mainA, mainB] = [startMain('main-a'), startMain('main-b')];
+				const testChatId = newTestChat();
+				const key = keyOf(testChatId);
+				const post = await turn(mainA, testChatId, 'Send_Slack');
+				const before = JSON.parse((await store.load(key))!.data) as { bindingDigest?: string };
+				draft = {
+					...agentConfig,
+					mcpServers: [{ name: 'tracker', url: 'https://mcp.example.com/mcp' }],
+				} as AgentJsonConfig;
+
+				const read = await turn(mainB, testChatId, 'Read_Slack');
+
+				expect(read.session.worldId).not.toBe(post.session.worldId);
+				expect(messageTexts(read.output)).not.toContain(MESSAGE);
+				// A change that the user made is not a lost world.
+				expect(read.session.takeDecision(read.toolCallId)?.detail).toBeUndefined();
+				// The new world took the place of the saved world, with the digest of the new connections.
+				const after = JSON.parse((await store.load(key))!.data) as {
+					worldId: string;
+					bindingDigest?: string;
+				};
+				expect(after.worldId).toBe(read.session.worldId);
+				expect(after.bindingDigest).toMatch(/^[0-9a-f]{64}$/);
+				expect(after.bindingDigest).not.toBe(before.bindingDigest);
 			});
 		});
 

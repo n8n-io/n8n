@@ -94,7 +94,7 @@ export class ModelComparisonPlanner {
 		projectId: string,
 		agentId: string,
 		input: StartModelComparisonDto,
-		options: { resolveGoals: boolean },
+		options: { resolveGoals: boolean; onlyCandidates?: boolean },
 	): Promise<ComparisonPlan> {
 		// A replay must never write to a real service. The MCP guard stops it, and the safe testing
 		// flag of the user turns the guard on in the replays.
@@ -161,7 +161,9 @@ export class ModelComparisonPlanner {
 				reason: UNREADABLE_SESSION_REASON,
 			}));
 		if (rows.length === 0) throw noCaseToReplay(unreadable);
-		const runsPerCase = (1 + candidates.length) * repeats;
+		// A replay runs the candidates again and keeps the baseline runs.
+		const modelsPerCase = options.onlyCandidates ? candidates.length : 1 + candidates.length;
+		const runsPerCase = modelsPerCase * repeats;
 		if (rows.length * runsPerCase > MAX_RUNS_PER_COMPARISON) {
 			throw new BadRequestError(
 				`This comparison needs ${rows.length * runsPerCase} runs. The limit is ${MAX_RUNS_PER_COMPARISON}. Pick fewer cases, models or repeats.`,
