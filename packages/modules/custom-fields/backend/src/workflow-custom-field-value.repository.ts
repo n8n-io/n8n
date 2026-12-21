@@ -1,6 +1,5 @@
 import {
 	BaseRepository,
-	generateNanoId,
 	type OperationContext,
 	Person,
 	TransactionRunner,
@@ -16,7 +15,7 @@ class WorkflowCustomFieldValueTable extends BaseRepository<WorkflowCustomFieldVa
 }
 
 /** Exactly one of the two is set. */
-export type CustomFieldValueColumn = { optionId: string } | { userId: string };
+export type CustomFieldValueColumn = { optionId: number } | { userId: string };
 
 @Service()
 export class WorkflowCustomFieldValueRepository {
@@ -38,39 +37,39 @@ export class WorkflowCustomFieldValueRepository {
 		});
 	}
 
-	/**
-	 * Sets the value of a `single-select` or `user` custom field. The unique index on
-	 * `(singleValueKey, workflowId)` keeps one row, also for writes at the same time.
-	 * `values` skips `@BeforeInsert`, so this method sets the id.
-	 */
+	/** Use the partial unique index for concurrent writes to a single-value field. */
 	async upsertSingleValue(
 		workflowId: string,
-		definitionId: string,
+		definitionId: number,
 		value: CustomFieldValueColumn,
 		ctx: OperationContext,
 	): Promise<void> {
-		await this.table
-			.managerFor(ctx)
+		const manager = this.table.managerFor(ctx);
+		await manager
 			.createQueryBuilder()
 			.insert()
 			.into(WorkflowCustomFieldValue)
 			.values({
-				id: generateNanoId(),
 				workflowId,
 				definitionId,
-				singleValueKey: definitionId,
+				definitionType: 'optionId' in value ? 'single-select' : 'user',
 				optionId: 'optionId' in value ? value.optionId : null,
 				userId: 'userId' in value ? value.userId : null,
 			})
-			.orUpdate(['optionId', 'userId'], ['singleValueKey', 'workflowId'])
+			// SQLite supports a targetless upsert. PostgreSQL needs the partial index predicate.
+			.orUpdate(
+				['optionId', 'userId'],
+				manager.connection.options.type === 'postgres' ? ['definitionId', 'workflowId'] : undefined,
+				{ indexPredicate: '"definitionType" <> \'multi-select\'' },
+			)
 			.execute();
 	}
 
 	/** Replaces all options of a `multi-select` custom field. */
 	async replaceMultiValues(
 		workflowId: string,
-		definitionId: string,
-		optionIds: string[],
+		definitionId: number,
+		optionIds: number[],
 		ctx: OperationContext,
 	): Promise<void> {
 		await this.deleteValues(workflowId, definitionId, ctx);
@@ -82,12 +81,11 @@ export class WorkflowCustomFieldValueRepository {
 			.into(WorkflowCustomFieldValue)
 			.values(
 				optionIds.map((optionId) => ({
-					id: generateNanoId(),
 					workflowId,
 					definitionId,
 					optionId,
 					userId: null,
-					singleValueKey: null,
+					definitionType: 'multi-select' as const,
 				})),
 			)
 			.execute();
@@ -102,7 +100,7 @@ export class WorkflowCustomFieldValueRepository {
 	/** The user of a `user` custom field on a workflow, or `undefined` when it has no value. */
 	async findUserId(
 		workflowId: string,
-		definitionId: string,
+		definitionId: number,
 		ctx: OperationContext,
 	): Promise<string | undefined> {
 		const row = await this.table
@@ -111,7 +109,7 @@ export class WorkflowCustomFieldValueRepository {
 		return row?.userId ?? undefined;
 	}
 
-	async deleteValues(workflowId: string, definitionId: string, ctx: OperationContext) {
+	async deleteValues(workflowId: string, definitionId: number, ctx: OperationContext) {
 		await this.table.managerFor(ctx).delete(WorkflowCustomFieldValue, { workflowId, definitionId });
 	}
 }

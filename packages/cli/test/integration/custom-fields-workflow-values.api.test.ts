@@ -229,7 +229,7 @@ describe('workflow custom field values', () => {
 
 		const rows = await Container.get(DataSource)
 			.getRepository(WorkflowCustomFieldValue)
-			.countBy({ workflowId: workflow.id, definitionId: department.id });
+			.countBy({ workflowId: workflow.id, definitionId: Number(department.id) });
 		expect(rows).toBe(1);
 	});
 

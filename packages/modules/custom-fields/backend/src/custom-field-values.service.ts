@@ -68,7 +68,7 @@ export class CustomFieldValuesService {
 			if (!values || !appliesToWorkflows(definition)) continue;
 			const person = userId ? personById.get(userId) : undefined;
 			const optionValue: CustomFieldOptionValue | undefined = option
-				? { id: option.id, label: option.label }
+				? { id: String(option.id), label: option.label }
 				: undefined;
 
 			if (definition.type === 'multi-select' && optionValue) {
@@ -187,14 +187,14 @@ export class CustomFieldValuesService {
 		definition: CustomFieldDefinition,
 		refs: CustomFieldValueRef[],
 		ctx: OperationContext,
-	): Promise<string[]> {
-		const optionIds = new Set<string>();
+	): Promise<number[]> {
+		const optionIds = new Set<number>();
 		const labels: string[] = [];
 		for (const ref of refs) {
 			if ('label' in ref) {
 				labels.push(ref.label);
-			} else if (definition.options.some((option) => option.id === ref.id)) {
-				optionIds.add(ref.id);
+			} else if (definition.options.some((option) => String(option.id) === ref.id)) {
+				optionIds.add(Number(ref.id));
 			} else {
 				throw new BadRequestError(
 					`The option "${ref.id}" is not an option of the custom field "${definition.key}"`,
