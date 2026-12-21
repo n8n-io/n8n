@@ -12,7 +12,9 @@ import {
 	deltaTone,
 	formatCostUsd,
 	formatLatency,
+	formatPointsChange,
 	formatRate,
+	rateChangeToPoints,
 	formatSignedPercent,
 	formatTokens,
 } from '@/features/agents/utils/comparison-format';
@@ -70,7 +72,7 @@ const roundOne = (value: number) => String(Math.round(value * 10) / 10);
 						{{
 							model.delta.achievedRate === null
 								? ''
-								: formatSignedPercent(model.delta.achievedRate * 100)
+								: formatPointsChange(i18n, rateChangeToPoints(model.delta.achievedRate))
 						}}
 					</span>
 					<N8nText size="xsmall" color="text-light" :class="$style.note">

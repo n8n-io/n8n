@@ -89,7 +89,10 @@ describe('AgentModelComparisonTable', () => {
 		const wrapper = render([baseline, aggregate()]);
 		const key = 'openai/gpt-4o@c1';
 
-		expect(cell(wrapper, key, 'delta-rate').text()).toBe('+10%');
+		// A rate changes in percentage points, not in percent of itself.
+		expect(cell(wrapper, key, 'delta-rate').text()).toBe(
+			'agentImprove.delta.pointsUp:{"points":"10"}',
+		);
 		expect(cell(wrapper, key, 'delta-rate').attributes('data-tone')).toBe('better');
 		expect(cell(wrapper, key, 'delta-cost').text()).toBe('-62%');
 		expect(cell(wrapper, key, 'delta-cost').attributes('data-tone')).toBe('better');

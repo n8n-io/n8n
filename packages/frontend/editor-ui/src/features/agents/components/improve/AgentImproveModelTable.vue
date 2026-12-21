@@ -18,6 +18,7 @@ import { N8nButton, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
+import { formatPointsChange } from '@/features/agents/utils/comparison-format';
 import {
 	formatChatCost,
 	formatChatTime,
@@ -130,12 +131,7 @@ function formatDelta(delta: LandingDelta | null): string {
 				{ interpolate: { percent: String(delta.percent) } },
 			);
 		case 'points':
-			return i18n.baseText(
-				delta.direction === 'down'
-					? 'agentImprove.delta.pointsDown'
-					: 'agentImprove.delta.pointsUp',
-				{ interpolate: { points: String(delta.points) } },
-			);
+			return formatPointsChange(i18n, delta.direction === 'down' ? -delta.points : delta.points);
 		case 'goals':
 			return i18n.baseText(
 				delta.direction === 'fewer' ? 'agentImprove.delta.fewer' : 'agentImprove.delta.more',

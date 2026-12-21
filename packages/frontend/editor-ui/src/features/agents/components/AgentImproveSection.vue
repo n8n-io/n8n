@@ -51,6 +51,7 @@ import {
 } from '@/features/agents/utils/improveFixtures';
 import {
 	aggregateNumbers,
+	formatShortDate,
 	IMPROVE_DEMO_QUERY_PARAM,
 	improveSlotState,
 	metricWinners,
@@ -265,7 +266,20 @@ async function retry() {
 }
 
 /** The row applied to the draft from this page, until you undo it or leave. */
-const appliedId = ref<string | null>(null);
+/**
+ * The change applied to the draft from this page, until you undo it or leave. It keeps its own
+ * copy of the row, so a newer comparison that replaces the rows does not take away its Undo.
+ */
+interface AppliedChange {
+	rowId: string;
+	/** The full model key, with the credential. */
+	modelKey: string;
+	/** The comparison of the row, so View details still opens its report. */
+	comparisonId?: string;
+	/** The row as it was when you applied it. Shows when the rows no longer have the model. */
+	row?: ModelTableRow;
+}
+const applied = ref<AppliedChange | null>(null);
 const undoChange = ref<Partial<AgentJsonConfig> | null>(null);
 /** The row you picked. Until then, our suggestion, or now. */
 const selectedId = ref<string | null>(null);
@@ -278,7 +292,7 @@ watch(
 	() => props.agentId,
 	() => {
 		selectedId.value = null;
-		appliedId.value = null;
+		applied.value = null;
 		undoChange.value = null;
 		localComparisonId.value = null;
 		reportFailedId.value = null;
@@ -309,7 +323,7 @@ watch(demoInUrl, (next) => {
 	if (next === demo.value) return;
 	demo.value = next;
 	selectedId.value = null;
-	appliedId.value = null;
+	applied.value = null;
 	undoChange.value = null;
 	if (next === null && openComparisonId.value === null) refresh();
 	else polling.stop();
@@ -419,7 +433,7 @@ function openCompareModal() {
 					// A real comparison ends the demo. What the demo picked and applied stays in it.
 					demo.value = null;
 					selectedId.value = null;
-					appliedId.value = null;
+					applied.value = null;
 					undoChange.value = null;
 					if (!props.embedded) {
 						void router.replace({
@@ -464,26 +478,34 @@ interface NowModel {
 	modelKey: string;
 	/** Not known while the agent has comparisons but none completed. */
 	numbers?: ModelNumbers;
+	/**
+	 * When the comparison started. With it, the row is history: the agent no longer runs this
+	 * model, or its model is not known. Without it, the row is "Now".
+	 */
+	since?: string;
 }
 
 /**
- * Now. In a demo, the fixture. With real data, the baseline of the newest completed comparison,
- * else the baseline model of the newest comparison, without numbers. `null` without comparisons.
+ * The baseline row. In a demo, the fixture. With real data, the baseline of the newest completed
+ * comparison, else the baseline model of the newest comparison, without numbers. `null` without
+ * comparisons. It is "Now" only while the agent runs the same model. Else it shows the date of
+ * its comparison.
  */
 const now = computed<NowModel | null>(() => {
 	if (demo.value) return FIXTURE_NOW;
-	if (baseline.value) {
-		return {
-			name: shortName(baseline.value.modelKey),
-			modelKey: modelOfKey(baseline.value.modelKey),
-			numbers: aggregateNumbers(baseline.value),
-		};
-	}
-	const newest = summaries.value[0];
-	if (!newest) return null;
+	const source = baseline.value
+		? { modelKey: baseline.value.modelKey, createdAt: latestCompleted.value?.createdAt }
+		: summaries.value[0] && {
+				modelKey: summaries.value[0].baselineModelKey,
+				createdAt: summaries.value[0].createdAt,
+			};
+	if (!source) return null;
+	const modelKey = modelOfKey(source.modelKey);
 	return {
-		name: shortName(newest.baselineModelKey),
-		modelKey: modelOfKey(newest.baselineModelKey),
+		name: shortName(source.modelKey),
+		modelKey,
+		numbers: baseline.value ? aggregateNumbers(baseline.value) : undefined,
+		since: props.config?.model === modelKey ? undefined : (source.createdAt ?? ''),
 	};
 });
 
@@ -662,10 +684,18 @@ const baselineRows = computed<ModelTableRow[]>(() => {
 		});
 	}
 	if (now.value) {
+		const since = now.value.since;
 		rows.push({
 			id: NOW_ID,
 			kind: 'now',
-			label: i18n.baseText('agentImprove.now'),
+			label:
+				since === undefined
+					? i18n.baseText('agentImprove.now')
+					: since
+						? i18n.baseText('agentImprove.baselineOn', {
+								interpolate: { date: formatShortDate(since) },
+							})
+						: i18n.baseText('agentImprove.baseline'),
 			model: now.value.name,
 			cells: now.value.numbers ? modelCells(now.value.numbers) : [],
 		});
@@ -685,12 +715,13 @@ const suggestionRows = computed<ModelTableRow[]>(() => {
 			cells,
 			wins: winners.value[SUGGESTION_ID],
 			summary: summaryOf(cells),
-			applied: appliedId.value === SUGGESTION_ID,
+			applied: applied.value?.rowId === SUGGESTION_ID,
 		},
 	];
 });
 
-const triedRows = computed<ModelTableRow[]>(() =>
+/** The rows of the models you test, without the applied change. */
+const latestTriedRows = computed<ModelTableRow[]>(() =>
 	triedModels.value.map((tried) => {
 		const cells = tried.numbers ? modelCells(tried.numbers, now.value?.numbers) : [];
 		return {
@@ -709,10 +740,28 @@ const triedRows = computed<ModelTableRow[]>(() =>
 			openable: !tried.pending,
 			running: tried.running,
 			ended: tried.ended,
-			applied: appliedId.value === tried.id,
 		};
 	}),
 );
+
+/**
+ * The models you test. The row of the applied model says so, with Undo. When the rows no longer
+ * have the applied model with results, its row from when you applied it stays at the end, without
+ * the changes against a baseline that it was not measured with.
+ */
+const triedRows = computed<ModelTableRow[]>(() => {
+	const change = applied.value;
+	const appliedHere = (row: ModelTableRow) => {
+		const tried = triedModels.value.find((model) => model.id === row.id);
+		return Boolean(change && tried?.numbers && tried.modelKey === change.modelKey);
+	};
+	const rows: ModelTableRow[] = latestTriedRows.value.map((row) => ({
+		...row,
+		applied: appliedHere(row),
+	}));
+	if (change?.row && !rows.some((row) => row.applied)) rows.push(change.row);
+	return rows;
+});
 
 const shownSelectedId = computed(() => {
 	const rows = [...suggestionRows.value, ...triedRows.value];
@@ -722,7 +771,14 @@ const shownSelectedId = computed(() => {
 
 function onOpen(rowId: string) {
 	const tried = triedModels.value.find((model) => model.id === rowId);
-	if (tried && !tried.pending) openReport(tried.comparisonId);
+	if (tried && !tried.pending) {
+		openReport(tried.comparisonId);
+		return;
+	}
+	// The applied row from an older comparison.
+	if (applied.value?.rowId === rowId && applied.value.comparisonId) {
+		openReport(applied.value.comparisonId);
+	}
 }
 
 function modelKeyOfRow(rowId: string): string | undefined {
@@ -734,7 +790,9 @@ function modelKeyOfRow(rowId: string): string | undefined {
 function onApply(rowId: string) {
 	// In a demo, Apply and Undo change only this page. The draft keeps its model.
 	if (demo.value) {
-		if (rowId === SUGGESTION_ID) appliedId.value = rowId;
+		if (rowId === SUGGESTION_ID && suggestion.value) {
+			applied.value = { rowId, modelKey: suggestion.value.modelKey };
+		}
 		return;
 	}
 	const modelKey = modelKeyOfRow(rowId);
@@ -748,14 +806,28 @@ function onApply(rowId: string) {
 	if (!change) return;
 	emit('update:config', change);
 	undoChange.value = before;
-	appliedId.value = rowId;
+	const row = latestTriedRows.value.find((item) => item.id === rowId);
+	const tried = triedModels.value.find((model) => model.id === rowId);
+	applied.value = {
+		rowId,
+		modelKey,
+		comparisonId: tried?.comparisonId,
+		row: row && {
+			...row,
+			// Its changes were measured against an older baseline. The values stay.
+			cells: tried?.numbers ? modelCells(tried.numbers) : [],
+			wins: undefined,
+			openable: row.openable,
+			applied: true,
+		},
+	};
 }
 
 /** Puts the model of the draft back. */
 function onUndo() {
 	if (undoChange.value) emit('update:config', undoChange.value);
 	undoChange.value = null;
-	appliedId.value = null;
+	applied.value = null;
 }
 </script>
 

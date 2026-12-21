@@ -4,9 +4,11 @@ import {
 	deltaTone,
 	formatCostUsd,
 	formatLatency,
+	formatPointsChange,
 	formatRate,
 	formatSignedPercent,
 	formatTokens,
+	rateChangeToPoints,
 } from '@/features/agents/utils/comparison-format';
 
 describe('comparison-format', () => {
@@ -59,5 +61,17 @@ describe('comparison-format', () => {
 		['higherIsBetter', null, 'neutral'],
 	] as const)('rates a change of a value where %s (%s) as %s', (direction, change, tone) => {
 		expect(deltaTone(direction, change)).toBe(tone);
+	});
+
+	it('formats a change of a rate in percentage points, as the landing does', () => {
+		const i18n = {
+			baseText: (key: string, options?: { interpolate?: Record<string, string> }) =>
+				`${key}${options?.interpolate ? JSON.stringify(options.interpolate) : ''}`,
+		};
+		expect(rateChangeToPoints(0.1)).toBe(10);
+		expect(rateChangeToPoints(-0.054)).toBe(-5);
+		expect(formatPointsChange(i18n, 10)).toBe('agentImprove.delta.pointsUp{"points":"10"}');
+		expect(formatPointsChange(i18n, -5)).toBe('agentImprove.delta.pointsDown{"points":"5"}');
+		expect(formatPointsChange(i18n, 0)).toBe('agentImprove.delta.same');
 	});
 });

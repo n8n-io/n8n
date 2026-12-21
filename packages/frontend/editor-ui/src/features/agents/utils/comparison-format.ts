@@ -1,3 +1,5 @@
+import type { BaseTextKey } from '@n8n/i18n';
+
 const tokenFormatter = new Intl.NumberFormat('en-US');
 
 /** `0.4` is `40%`. One decimal at most. */
@@ -18,6 +20,27 @@ export const formatTokens = (tokens: number): string => tokenFormatter.format(Ma
 export function formatSignedPercent(percent: number): string {
 	const rounded = Math.round(percent);
 	return `${rounded > 0 ? '+' : ''}${rounded}%`;
+}
+
+/** A change of a rate, as `0.4` to `0.52`, in whole percentage points: `12`. */
+export const rateChangeToPoints = (change: number): number => Math.round(change * 100);
+
+interface BaseTextOnly {
+	baseText: (key: BaseTextKey, options?: { interpolate?: Record<string, string> }) => string;
+}
+
+/**
+ * A change of the goal rate in percentage points, with its sign: `+12 pts`, `−5 pts`, `same`. A
+ * rate does not change by a percent of itself, so it never shows as `%`.
+ */
+export function formatPointsChange(i18n: BaseTextOnly, points: number): string {
+	if (points === 0) return i18n.baseText('agentImprove.delta.same');
+	return i18n.baseText(
+		points > 0 ? 'agentImprove.delta.pointsUp' : 'agentImprove.delta.pointsDown',
+		{
+			interpolate: { points: String(Math.abs(points)) },
+		},
+	);
 }
 
 export type DeltaTone = 'better' | 'worse' | 'neutral';

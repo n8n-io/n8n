@@ -377,9 +377,13 @@ describe('AgentImproveSection', () => {
 			reports: { 'cmp-1': report('cmp-1') },
 		});
 		expect(real.get(testId('agent-improve-intro')).text()).toBe('agentImprove.introManual');
+		// Real data has no launch row, so the card does not claim one.
+		expect(real.find('[aria-label="agentImprove.baselineTitleReal"]').exists()).toBe(true);
+		expect(real.find('[aria-label="agentImprove.baselineTitle"]').exists()).toBe(false);
 
 		const demo = await mountSection({ query: { improveDemo: 'good' } });
 		expect(demo.get(testId('agent-improve-intro')).text()).toBe('agentImprove.intro');
+		expect(demo.find('[aria-label="agentImprove.baselineTitle"]').exists()).toBe(true);
 	});
 
 	it('does not poll after the page closed when a late Retry works', async () => {
@@ -981,5 +985,98 @@ describe('AgentImproveSection', () => {
 		expect(wrapper.text()).not.toContain('agentImprove.models.applied');
 		// Now is selected, as on a fresh page.
 		expect(wrapper.find(testId('agent-improve-undo')).exists()).toBe(false);
+	});
+
+	it('labels the baseline Now only while the agent runs its model, else with its date', async () => {
+		const wrapper = await mountSection({
+			summaries: [summary('cmp-1')],
+			reports: { 'cmp-1': report('cmp-1') },
+		});
+		// The agent runs openai/gpt-5.4. The baseline of the comparison is gpt-4o-mini.
+		const label = () =>
+			wrapper
+				.get(testId('agent-improve-model-now'))
+				.get(testId('agent-improve-model-label'))
+				.text();
+		expect(label()).toContain('agentImprove.baselineOn');
+		expect(label()).not.toBe('agentImprove.now');
+
+		await wrapper.setProps({
+			config: { ...config, model: 'openai/gpt-4o-mini' } as AgentJsonConfig,
+		});
+		expect(label()).toBe('agentImprove.now');
+	});
+
+	it('keeps the applied model and its Undo when a newer comparison replaces the rows', async () => {
+		vi.useFakeTimers();
+		const wrapper = await mountSection({
+			summaries: [
+				summary('cmp-2', { status: 'running', finishedRuns: 1, modelKeys: ['openai/o3@c1'] }),
+				summary('cmp-1'),
+			],
+			reports: { 'cmp-1': report('cmp-1') },
+		});
+		const appliedRow = () => wrapper.find(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1'));
+		await appliedRow().get(testId('agent-improve-model-row')).trigger('click');
+		await appliedRow().get(testId('agent-improve-apply')).trigger('click');
+		expect(wrapper.emitted('update:config')).toHaveLength(1);
+
+		// cmp-2 completes without gpt-4o: the newest rows no longer have the applied model.
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [summary('cmp-2', { modelKeys: ['openai/o3@c1'] }), summary('cmp-1')];
+			live.reports = {
+				...live.reports,
+				'cmp-2': {
+					...report('cmp-2'),
+					models: [
+						aggregate('openai/gpt-4o-mini@c1', { isBaseline: true, meanCostUsd: 0.01 }),
+						aggregate('openai/o3@c1'),
+					],
+				},
+			};
+		});
+		await vi.advanceTimersByTimeAsync(5000);
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-model-cmp-2:openai/o3@c1')).exists()).toBe(true);
+		const row = appliedRow();
+		expect(row.exists()).toBe(true);
+		expect(row.get(testId('agent-improve-model-summary')).text()).toBe(
+			'agentImprove.models.applied',
+		);
+		// Its changes were measured against another baseline, so it shows none.
+		expect(row.text()).not.toContain('agentImprove.delta');
+
+		await row.get(testId('agent-improve-undo')).trigger('click');
+		expect(wrapper.emitted('update:config')?.[1][0]).toMatchObject({ model: 'openai/gpt-5.4' });
+		expect(appliedRow().exists()).toBe(false);
+	});
+
+	it('moves the applied state to the newer row of the same model', async () => {
+		vi.useFakeTimers();
+		const wrapper = await mountSection({
+			summaries: [
+				summary('cmp-2', { status: 'running', finishedRuns: 1, modelKeys: ['openai/o3@c1'] }),
+				summary('cmp-1'),
+			],
+			reports: { 'cmp-1': report('cmp-1') },
+		});
+		const oldRow = wrapper.get(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1'));
+		await oldRow.get(testId('agent-improve-model-row')).trigger('click');
+		await oldRow.get(testId('agent-improve-apply')).trigger('click');
+
+		state.list.mockImplementationOnce(async () => {
+			live.summaries = [summary('cmp-2'), summary('cmp-1')];
+			live.reports = { ...live.reports, 'cmp-2': report('cmp-2') };
+		});
+		await vi.advanceTimersByTimeAsync(5000);
+		await flushPromises();
+
+		expect(wrapper.find(testId('agent-improve-model-cmp-1:openai/gpt-4o@c1')).exists()).toBe(false);
+		const row = wrapper.get(testId('agent-improve-model-cmp-2:openai/gpt-4o@c1'));
+		expect(row.get(testId('agent-improve-model-summary')).text()).toBe(
+			'agentImprove.models.applied',
+		);
+		expect(row.find(testId('agent-improve-undo')).exists()).toBe(true);
 	});
 });

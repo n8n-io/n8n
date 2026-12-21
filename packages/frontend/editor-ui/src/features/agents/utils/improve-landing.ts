@@ -4,6 +4,8 @@
  */
 import type { ModelAggregate } from '@n8n/api-types';
 
+import { rateChangeToPoints } from '@/features/agents/utils/comparison-format';
+
 export type LandingMetricId = 'goals' | 'cost' | 'time';
 export type LandingTone = 'better' | 'worse' | 'same';
 /**
@@ -51,6 +53,13 @@ export function formatChatTime(ms: number): string {
 	const seconds = Math.round(ms / 1000);
 	if (seconds < 90) return `${seconds}s`;
 	return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`;
+}
+
+const shortDateFormatter = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+
+/** `Dec 20`, in the language of the browser. */
+export function formatShortDate(iso: string): string {
+	return shortDateFormatter.format(new Date(iso));
 }
 
 /** `$0.120`, `$0.0153`: four decimals under a cent, so a small cost does not read as zero. */
@@ -141,7 +150,7 @@ export function modelCells(numbers: ModelNumbers, now?: ModelNumbers): ModelCell
 				: { kind: 'goals', direction: diff > 0 ? 'more' : 'fewer', count: Math.abs(diff) };
 		goalsTone = diff === 0 ? 'same' : diff > 0 ? 'better' : 'worse';
 	} else {
-		const points = Math.round((rate - nowRate) * 100);
+		const points = rateChangeToPoints(rate - nowRate);
 		goalsDelta =
 			points === 0
 				? { kind: 'same' }

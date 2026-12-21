@@ -79,7 +79,9 @@ const note = computed(() =>
 			:rows="baselineRows"
 			:selected-id="selectedId"
 			:radio-name="radioName"
-			:table-label="i18n.baseText('agentImprove.baselineTitle')"
+			:table-label="
+				i18n.baseText(demo ? 'agentImprove.baselineTitle' : 'agentImprove.baselineTitleReal')
+			"
 			show-head
 		/>
 
