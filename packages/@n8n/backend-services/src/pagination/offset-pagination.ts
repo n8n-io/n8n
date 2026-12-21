@@ -1,14 +1,20 @@
-import { jsonParse } from 'n8n-workflow';
-
 import { MAX_ITEMS_PER_PAGE } from '@n8n/api-types';
 import { BadRequestError } from '@n8n/errors';
+import { jsonParse } from 'n8n-workflow';
 
-import type {
-	CursorPagination,
-	OffsetPagination,
-	PaginationCursorDecoded,
-	PaginationOffsetDecoded,
-} from '../../../types';
+type PaginationBase = { limit: number };
+
+export type PaginationOffsetDecoded = PaginationBase & { offset: number };
+
+export type PaginationCursorDecoded = PaginationBase & { lastId: string };
+
+export type OffsetPagination = PaginationBase & {
+	offset: number;
+	numberOfTotalRecords: number;
+	cursorState?: Record<string, string>;
+};
+
+export type CursorPagination = PaginationBase & { lastId: string; numberOfNextRecords: number };
 
 export const decodeCursor = (cursor: string): PaginationOffsetDecoded | PaginationCursorDecoded => {
 	return jsonParse(Buffer.from(cursor, 'base64').toString());
