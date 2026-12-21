@@ -316,7 +316,7 @@ describe('useNodeTypesStore', () => {
 			setActivePinia(createTestingPinia({ stubActions: false }));
 		});
 
-		it('should update computed dependents when the catalog is replaced', () => {
+		it('should update computed dependents when the catalog is replaced', async () => {
 			const store = useNodeTypesStore();
 
 			// Read before writing so the computeds cache and track the catalog ref
@@ -328,7 +328,7 @@ describe('useNodeTypesStore', () => {
 			expect(store.allNodeTypes).toEqual([nodeType]);
 			expect(store.getNodeType(nodeType.name)).toEqual(nodeType);
 
-			store.removeNodeTypes([nodeType]);
+			await store.removeNodeTypes([nodeType]);
 
 			expect(store.allNodeTypes).toEqual([]);
 			expect(store.getNodeType(nodeType.name)).toBeNull();

@@ -676,17 +676,12 @@ describe('N8nContextMenu', () => {
 		});
 
 		it('should open a submenu on hover and show children', async () => {
-			await renderOpen({ items: submenuItems });
+			const wrapper = await renderOpen({ items: submenuItems });
 
-			const trigger = document.querySelector(
-				'[data-test-id="context-menu-item-export"]',
-			) as HTMLElement;
-			await userEvent.hover(trigger);
+			await userEvent.hover(wrapper.getByTestId('context-menu-item-export'));
 
-			await waitFor(() => {
-				expect(document.body.textContent).toContain('JSON');
-				expect(document.body.textContent).toContain('CSV');
-			});
+			expect(await wrapper.findByText('CSV')).toBeInTheDocument();
+			expect(wrapper.getByText('JSON')).toBeInTheDocument();
 		});
 
 		it('should emit submenu:toggle when a submenu opens', async () => {

@@ -52,13 +52,13 @@ const methodTabs = computed<Array<TabOptions<ConnectMethod>>>(() => [
 	{ label: i18n.baseText('settings.mcp.connectDialog.method.apiKey'), value: 'apiKey' },
 ]);
 
-// Experiment cleanup (175_surface_mcp_to_trial_users_v2): restore activeClientId = ref('claude-ai').
+// Experiment cleanup (175_surface_mcp_to_trial_users_v2): restore activeClientId = ref('n8n-werk').
 const trial = capabilityRegistry.tryUse(capabilities.mcpTrial);
 const isTrial = computed(() => trial?.isActive() ?? false);
 const selectedClientId = ref('');
 const activeClientId = computed(() => {
 	if (isTrial.value) return selectedClientId.value;
-	return clientsById.value.has(selectedClientId.value) ? selectedClientId.value : 'claude-ai';
+	return clientsById.value.has(selectedClientId.value) ? selectedClientId.value : 'n8n-werk';
 });
 const isOtherClient = computed(() => activeClientId.value === 'other');
 watch(
@@ -182,6 +182,7 @@ const addButtonLabel = computed(() =>
 	}),
 );
 const sharedConfigFileDescriptionKeys: Partial<Record<string, BaseTextKey>> = {
+	'n8n-werk': 'settings.mcp.connectDialog.configure.n8nWerk.description',
 	antigravity: 'settings.mcp.connectDialog.configure.antigravity.description',
 	devin: 'settings.mcp.connectDialog.configure.devin.description',
 };
@@ -195,6 +196,9 @@ const serverUrlDescription = computed(() => {
 	// Experiment cleanup (175_surface_mcp_to_trial_users_v2)
 	if (isOtherClient.value) return i18n.baseText('experiments.mcpTrial.picker.otherDescription');
 	// EOF Experiment cleanup
+	if (activeClient.value?.id === 'nod') {
+		return i18n.baseText('settings.mcp.connectDialog.serverUrl.nod.description');
+	}
 	return i18n.baseText('settings.mcp.connectDialog.serverUrl.description', {
 		interpolate: { client: activeClient.value?.name ?? '' },
 	});
@@ -468,6 +472,7 @@ const onPreferencesLinkClick = () => {
 						</template>
 					</N8nItem>
 					<N8nItem
+						v-if="activeClient.configSnippet"
 						orientation="vertical"
 						data-divider="none"
 						:title="i18n.baseText('settings.mcp.connectDialog.configure.title')"

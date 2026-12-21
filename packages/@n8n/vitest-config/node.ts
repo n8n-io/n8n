@@ -10,7 +10,9 @@ import { profilingConfig } from './profiling.js';
 import { testReporters } from './reporters.js';
 import { retryConfig } from './retry.js';
 import { shardConfig } from './shard.js';
+import { forkPoolOptions } from './worker-pool.js';
 
+export { forkPoolOptions };
 export { profilingReporters } from './profiling.js';
 
 /**
@@ -32,25 +34,6 @@ export const cjsPinAliases = (deps: string[], from: string = process.cwd()): Ali
 			return [];
 		}
 	});
-};
-
-/**
- * Per-suite fork-pool cap, applied only in CI.
- *
- * CI runs many package test suites concurrently under turbo. Without a cap, each
- * suite's fork pool is sized to the full core count, so a small runner ends up
- * massively oversubscribed (e.g. ~10 suites × 4 forks on a 4-vCPU box): CPU is
- * pegged for the whole run and timing-sensitive tests flake into timeouts.
- *
- * Capping each suite to half the available cores keeps the product with turbo's
- * `--concurrency` near the core count, and adapts to the runner size instead of
- * a hardcoded value. Off outside CI, so a single-package `pnpm test` keeps full
- * parallelism and behaviour is unchanged.
- */
-export const forkPoolOptions = (): InlineConfig => {
-	if (process.env.CI !== 'true') return {};
-	// Vitest accepts a percentage for `maxWorkers` (half of availableParallelism).
-	return { pool: 'forks', maxWorkers: '50%' };
 };
 
 /**
