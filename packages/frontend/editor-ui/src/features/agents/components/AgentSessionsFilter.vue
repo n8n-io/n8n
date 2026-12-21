@@ -298,7 +298,13 @@ function reset() {
 	inset-block-start: 0;
 	inset-inline-end: 0;
 	transform: translate(50%, -50%);
+	font-variant-numeric: tabular-nums;
 	pointer-events: none;
+
+	// `translate` has no logical form, so mirror it for right-to-left text.
+	[dir='rtl'] & {
+		transform: translate(-50%, -50%);
+	}
 }
 
 // The popover scroll area clips its content, so keep the padding inside it. This leaves room

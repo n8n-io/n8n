@@ -71,6 +71,7 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 		threadId: string,
 		state: GoldCaseUiState,
 	): Promise<void> {
+		const key = `${projectId}:${agentId}`;
 		const before = records.value;
 		records.value = withState(before, threadId, state);
 		try {
@@ -82,9 +83,13 @@ export const useAgentGoldCasesStore = defineStore('agentGoldCases', () => {
 				state,
 			);
 		} catch (error) {
-			records.value = before;
+			// The user can have opened another agent meanwhile. Its records stay.
+			if (latestKey === key) records.value = before;
 			throw error;
 		}
+		// When the user has opened another agent meanwhile, a reload of this one would replace the
+		// load of the other agent, so do not reload.
+		if (latestKey !== key) return;
 		try {
 			await load(projectId, agentId);
 		} catch {

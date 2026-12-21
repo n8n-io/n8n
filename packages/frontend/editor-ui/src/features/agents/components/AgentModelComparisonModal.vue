@@ -357,7 +357,8 @@ async function onCompare() {
 			<N8nText v-if="error" size="small" color="danger" data-test-id="comparison-modal-error">
 				{{ error }}
 			</N8nText>
-			<N8nCallout theme="warning" data-test-id="comparison-modal-warning">
+			<!-- Fixed advice, not an urgent error: a note, not an alert. -->
+			<N8nCallout theme="warning" role="note" data-test-id="comparison-modal-warning">
 				{{ i18n.baseText('agentComparison.modal.warning') }}
 			</N8nCallout>
 		</div>

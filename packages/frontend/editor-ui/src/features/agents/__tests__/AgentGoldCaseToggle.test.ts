@@ -54,6 +54,18 @@ describe('AgentGoldCaseToggle', () => {
 		},
 	);
 
+	it.each([
+		['gold', 'agentSessions.goldCase.pillAria.gold'],
+		['rejected', 'agentSessions.goldCase.pillAria.rejected'],
+		['empty', 'agentSessions.goldCase.aria.empty'],
+	] as const)('starts the name of the pill with its visible text (%s)', (state, key) => {
+		const wrapper = render({ state, variant: 'pill' });
+
+		expect(wrapper.get('[data-test-id="agent-gold-case-toggle"]').attributes('aria-label')).toBe(
+			key,
+		);
+	});
+
 	it.each(['gold', 'rejected', 'empty'] as const)(
 		'shows the label of the state in the pill variant (%s)',
 		(state) => {

@@ -228,9 +228,10 @@ describe('AgentModelComparisonModal', () => {
 		const wrapper = mountModal();
 		await settle();
 
-		expect(wrapper.get('[data-test-id="comparison-modal-warning"]').text()).toContain(
-			'agentComparison.modal.warning',
-		);
+		const warning = wrapper.get('[data-test-id="comparison-modal-warning"]');
+		expect(warning.text()).toContain('agentComparison.modal.warning');
+		// Fixed advice is a note, not an urgent alert.
+		expect(warning.attributes('role')).toBe('note');
 	});
 
 	it('cannot compare before a model is picked', async () => {

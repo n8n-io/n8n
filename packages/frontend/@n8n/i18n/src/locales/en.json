@@ -11817,6 +11817,8 @@
 	"agentSessions.goldCase.aria.gold": "Remove example",
 	"agentSessions.goldCase.aria.rejected": "Add back as example",
 	"agentSessions.goldCase.aria.empty": "Mark as example",
+	"agentSessions.goldCase.pillAria.gold": "Example, remove it",
+	"agentSessions.goldCase.pillAria.rejected": "Removed from examples, add it back",
 	"agentSessions.goldCase.tooltip.gold.title": "Example",
 	"agentSessions.goldCase.tooltip.gold.body": "An example of good, expected behaviour. After changes, we check the agent still behaves like this. Click to remove.",
 	"agentSessions.goldCase.tooltip.rejected.title": "Removed from examples",

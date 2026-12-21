@@ -52,7 +52,15 @@ const TOOLTIP_BODY_KEYS = {
 const isGold = computed(() => props.state === 'gold');
 // The filled star is the gold case. Favorites use the same on and off pair.
 const icon = computed(() => (isGold.value ? 'star-filled' : 'star'));
+// The pill names what a click does after its visible text, so voice control can use the text.
+const PILL_ARIA_KEYS = {
+	gold: 'agentSessions.goldCase.pillAria.gold',
+	rejected: 'agentSessions.goldCase.pillAria.rejected',
+	empty: 'agentSessions.goldCase.aria.empty',
+} as const satisfies Record<GoldCaseUiState, BaseTextKey>;
+
 const ariaLabel = computed(() => i18n.baseText(ARIA_KEYS[props.state]));
+const pillAriaLabel = computed(() => i18n.baseText(PILL_ARIA_KEYS[props.state]));
 </script>
 
 <template>
@@ -76,7 +84,7 @@ const ariaLabel = computed(() => i18n.baseText(ARIA_KEYS[props.state]));
 			size="medium"
 			:icon="icon"
 			:disabled="props.disabled"
-			:aria-label="ariaLabel"
+			:aria-label="pillAriaLabel"
 			:aria-pressed="isGold"
 			:data-state="props.state"
 			data-test-id="agent-gold-case-toggle"

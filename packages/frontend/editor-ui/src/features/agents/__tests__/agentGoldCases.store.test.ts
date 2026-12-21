@@ -146,4 +146,26 @@ describe('useAgentGoldCasesStore', () => {
 
 		expect(store.goldCases.map((item) => item.threadId)).toEqual(['t2']);
 	});
+
+	it('does not reload an agent that the user left while its save ran', async () => {
+		listGoldCases.mockResolvedValueOnce([]);
+		const store = useAgentGoldCasesStore();
+		await store.load('project-1', 'agent-1');
+
+		let answerSave: () => void = () => {};
+		setGoldCaseState.mockReturnValueOnce(
+			new Promise<void>((resolve) => {
+				answerSave = resolve;
+			}),
+		);
+		const save = store.setState('project-1', 'agent-1', 't1', 'gold');
+		listGoldCases.mockResolvedValueOnce([record('t2', 'gold')]);
+		await store.load('project-1', 'agent-2');
+		answerSave();
+		await save;
+
+		expect(listGoldCases).toHaveBeenCalledTimes(2);
+		expect(store.isLoadedFor('project-1', 'agent-2')).toBe(true);
+		expect(store.goldCases.map((item) => item.threadId)).toEqual(['t2']);
+	});
 });
